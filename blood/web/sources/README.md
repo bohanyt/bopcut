@@ -112,10 +112,10 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 
 **Texts.** The browser sets the letters, so Arabic, Hindi and emoji come out as in any page. The rules are those of `docs/agent`; where they are silent, this is assumed:
 
-- `fontSize` is a share of the height: size × height / 90 pixels. Letter spacing, the offsets of the box, outlines and the blur of a shadow are pixels of the film. The padding of the box is too, for a text of size 15, and grows with the size.
+- `fontSize` is a share of the height: size × height / 90 pixels. Letter spacing, the offsets of the box, outlines and the blur of a shadow are pixels of the film. The padding of the box and the line around it are too, for a text of size 15, and grow with the size; a text made smaller to fit has them smaller. One that is still too long at half its size keeps to `fit.lines` and runs past `fit.width`.
 - A corner radius of 100 is half the shorter side.
 - A line stands with the middle the browser gives its letters in the middle of its room (size × `lineHeight`), and the boxes of lines and words are as high as that room.
-- Letters and words that come one by one: each takes 2/n of the time, between 0.2 and 0.6 (`write-on` 3/n), and they start evenly spread over the rest. That, how far they rise, how soft they start and how large a `pop` gets are measured from pictures of the first editor; `scramble` is of our own making.
+- Letters and words that come one by one: each takes 2/n of the time, between 0.2 and 0.6 (`write-on` 3/n, between 0.3 and 0.7), and they start evenly spread over the rest; one alone takes all of it. That, how far they rise, how soft they start and how large a `pop` gets are measured from pictures of the first editor. In `scramble` letter i of n stands from i/n on, and until then any letter of the alphabet does, small or large as its own; how often it changes is of our own making.
 - A word that never comes keeps its room. There is no setting for a glow in the frame; a glow is a layer effect.
 - `texts.widths(list, style, height)` answers how wide each text is in one line, once `texts.ready([style])` has brought its font.
 

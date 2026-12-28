@@ -170,6 +170,16 @@ await step("a server that does not answer is said in the language of the page", 
 	await card.getByRole("button", { name: "Coba lagi" }).click();
 	await card.getByText(/kata mungkin salah|Belum ada caption/).waitFor();
 });
+await step("when nothing could be heard, the reason stays on the card and no captions are asked for", async () => {
+	await trial("keepNone", "The disk is full.");
+	const before = (await trial("posts")).length;
+	await trial("begin", 20);
+	await card.getByRole("alert").getByText("The disk is full.").waitFor();
+	assert.equal((await trial("posts")).length, before);
+	await trial("keepNone", "");
+	await card.getByRole("button", { name: "Coba lagi" }).click();
+	await card.getByText(/kata mungkin salah|Belum ada caption/).waitFor();
+});
 await step("no error was thrown in the page", async () => assert.deepEqual(errors, []));
 
 await browser.close();

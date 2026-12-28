@@ -16,16 +16,16 @@ const MOST = 4096;
 /** A text is painted for the next of these sizes above the one it has on the screen: each is this much larger than the last. */
 const LADDER = Math.SQRT2;
 /**
- * A text that comes piece by piece: each letter, or word, takes the time of this many of them, but never a smaller or a
- * larger share of the whole time than these. They start evenly spread over the rest. Measured in the first editor.
+ * A text that comes piece by piece: each letter, or word, takes the time of `of` of them, but never a smaller share of the
+ * whole time than `least` or a larger one than `most`. They start evenly spread over the rest, and one alone takes all of
+ * the time. Measured in the first editor.
  */
-const TOGETHER = { letters: 2, "write-on": 3 };
-const LEAST_SHARE = 0.2;
-const MOST_SHARE = 0.6;
+const TURNS = { of: 2, least: 0.2, most: 0.6 };
+const PEN_TURNS = { of: 3, least: 0.3, most: 0.7 };
 /** A piece that rises starts this share of the letters' height lower. */
 const RISE = 0.35;
-/** How large a piece that pops is at each eighth of its way, as measured in the first editor (the ends and the last but one are guessed). */
-const POP = [0.4, 0.685, 0.915, 1.02, 1.085, 1.11, 1.1, 1.06, 1];
+/** How large a piece that pops is at each eighth of its way, as measured in the first editor . */
+const POP = [0.35, 0.685, 0.915, 1.03, 1.085, 1.11, 1.095, 1.02, 1];
 const POP_PAST = Math.max(...POP);
 /** A piece that comes into focus starts with a blur of this share of the letters' height. */
 const BLUR = 0.2;
@@ -36,14 +36,15 @@ const LINE = 0.065;
 const UNDER = 0.12;
 /**
  * The pen of `write-on`: its width, and how long the outline of a letter is taken to be, as shares of the letters' height.
- * It draws in the first part of a letter's way, faster and faster, and the letter fills in during the rest.
+ * It draws evenly, and after the first part of a letter's way the letter fills in.
  */
 const PEN = 0.035;
-const PEN_LENGTH = 9;
+const PEN_LENGTH = 7.5;
 const PEN_PART = 0.55;
-const PEN_POWER = 1.7;
-/** The room between a text and the edge of its box is given for a text of this `fontSize`, and grows with the size. */
-const PADDING_SIZE = 15;
+/** The room between a text and the edge of its box, and the line around the box, are given for a text of this `fontSize` and grow with the size. */
+const BOX_SIZE = 15;
+/** What `scramble` puts in the place of a letter of these scripts until its turn has come. */
+const POOLS = [[/^[a-z]$/, "abcdefghijklmnopqrstuvwxyz"], [/^[A-Z]$/, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"], [/^\d$/, "0123456789"]];
 
 const RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/;
 /** Scripts whose letters change shape with their neighbours: a word of them is drawn in one piece. */
@@ -367,14 +368,14 @@ export class Texts {
 			}
 		} else for (const row of content.split("\n")) paragraphs.push(row.split(" ").map((text) => ({ text, isKey: false, isSpoken: false, shown: 1, isCut: false, scale: 1 })));
 
-		const [padX] = paddingOf(style);
-		const fitWidth = !isCaption && style["fit.width"] > 0 ? Math.max(1, style["fit.width"] - 2 * padX) : 0;
-		const limit = isCaption ? style["caption.maxWidth"] : fitWidth;
+		const fitWidth = !isCaption && style["fit.width"] > 0 ? style["fit.width"] : 0;
 		const mostLines = !isCaption && fitWidth > 0 ? style["fit.lines"] : 0;
 
 		const wrap = (px) => {
 			this.#use(fontOf(style, px), style.letterSpacing, style.fontKerning);
 			const space = this.#width(" ") + (style["caption.wordSpacing"] || 0) * px;
+			// The room in the box gets smaller with the letters.
+			const limit = isCaption ? style["caption.maxWidth"] : fitWidth > 0 ? Math.max(1, fitWidth - 2 * boxOf(style, px / base).padX) : 0;
 			const lines = [];
 			let tooWide = false;
 			for (const words of paragraphs) {
@@ -386,7 +387,7 @@ export class Texts {
 					const wider = line.words.length ? line.width + space * Math.max(word.scale, line.words[line.words.length - 1].scale) + word.width : word.width;
 					if (limit > 0 && line.words.length && wider > limit) {
 						lines.push(line);
-						line = { words: [word], width: word.width };
+						line = { words: [word], width: word.width, isRest: true };
 					} else {
 						line.words.push(word);
 						line.width = wider;
@@ -426,6 +427,8 @@ export class Texts {
 			}
 			px = base * (best ?? 0.5);
 			made = wrap(px);
+			// Still too long: what has no line of its own any more goes on in the last one and runs past the width.
+			while (mostLines > 0 && made.lines.length > mostLines && made.lines[made.lines.length - 1].isRest) made.lines[made.lines.length - 2].words.push(...made.lines.pop().words);
 		}
 		this.#use(fontOf(style, px), style.letterSpacing, style.fontKerning);
 		const metrics = this.#ink.measureText("Hg");
@@ -491,7 +494,7 @@ export class Texts {
 		const one = style.lineHeight * px;
 		const grow = style["fit.grow"];
 		const shift = fitWidth > 0 && grow === "up" ? -(height - one) / 2 : fitWidth > 0 && grow === "down" ? (height - one) / 2 : 0;
-		return { lines: made.lines, px, ascent, descent, left: -width * from, width, height, shift, isCaption, count: index };
+		return { lines: made.lines, px, ascent, descent, box: boxOf(style, px / base), left: -width * from, width, height, shift, isCaption, count: index };
 	}
 
 	#paint(entry, style, layer, frame, sharp) {
@@ -503,7 +506,7 @@ export class Texts {
 		const ring = Math.max(outer, inner);
 		const hasBox = !!style["background.enabled"];
 		const shape = style["background.shape"];
-		const [padX, padY] = paddingOf(style);
+		const { padX, padY } = made.box;
 		const shadowOn = style["shadow.opacity"] > 0;
 		blockOf(made, padX, padY, entry.source.block);
 		const now = layer.letters;
@@ -597,7 +600,7 @@ export class Texts {
 						// The pen draws the outline; the letters fill in after it.
 						ink.strokeStyle = colour;
 						ink.lineWidth = px * PEN;
-						const drawn = Math.min(1, p.pen / PEN_PART) ** PEN_POWER * px * PEN_LENGTH * p.size;
+						const drawn = p.pen * px * PEN_LENGTH * p.size;
 						ink.setLineDash([drawn, px * PEN_LENGTH * p.size * 2]);
 						ink.globalAlpha = p.alpha * (1 - filled(p.pen));
 						if (p.maxWidth) ink.strokeText(p.text, p.x, p.base, p.maxWidth);
@@ -707,7 +710,8 @@ export class Texts {
 				}
 			}
 		}
-		const span = now ? Math.min(MOST_SHARE, Math.max(LEAST_SHARE, (TOGETHER[now.kind] ?? TOGETHER.letters) / Math.max(1, units))) : 1;
+		const turns = now?.kind === "write-on" ? PEN_TURNS : TURNS;
+		const span = units > 1 ? Math.min(turns.most, Math.max(turns.least, turns.of / units)) : 1;
 		const howFar = (unit) => clamp01((now.share - (units > 1 ? (unit / (units - 1)) * (1 - span) : 0)) / span);
 		for (const line of lines) {
 			const base = line.base;
@@ -773,10 +777,11 @@ export class Texts {
 					}
 					const eased = easeOut(here);
 					if (now.kind === "scramble") {
-						// Any of the text's own letters stands in its place until its turn has come.
+						// Another letter stands in its place until its turn has come; the turns are evenly spread.
 						piece.alpha *= now.leaves ? eased : 1;
-						if (here < 1 && !single) {
-							const pool = line.words.flatMap((w) => w.letters).filter((l) => STRONG.test(l) || /\d/.test(l));
+						const isTurned = now.leaves ? now.share <= (word.unit + i) / units + 1e-6 : now.share >= (word.unit + i + 1) / units - 1e-6;
+						if (!isTurned && !single) {
+							const pool = POOLS.find(([is]) => is.test(piece.text))?.[1] ?? line.words.flatMap((w) => w.letters).filter((l) => STRONG.test(l));
 							if (pool.length) {
 								// In the middle of the room of the letter it stands for, at its own width.
 								piece.text = pool[(Math.imul(now.step * 2654435761 + (word.first + i) * 40503, 2246822519) >>> 8) % pool.length];
@@ -850,7 +855,7 @@ export class Texts {
 			for (const [left, top, right, tall, alpha] of byLine.values()) rects.push([left - padX + dx, top - padY + dy, right - left + 2 * padX, tall + 2 * padY, alpha]);
 		} else rects.push([made.left - padX + dx, -made.height / 2 - padY + dy, made.width + 2 * padX, made.height + 2 * padY, 1]);
 
-		const border = style["background.borderWidth"];
+		const { border } = made.box;
 		const draw = (list, alpha) => {
 			if (!list.length) return;
 			main.save();
@@ -891,11 +896,11 @@ function popped(here) {
 	return POP[i] + (POP[i + 1] - POP[i]) * (at - i);
 }
 
-/** The room between a text and the edges of its box, in pixels of the frame: `[across, down]`. */
-function paddingOf(style) {
-	if (!style["background.enabled"]) return [0, 0];
-	const by = style.fontSize / PADDING_SIZE;
-	return [style["background.paddingX"] * by, style["background.paddingY"] * by];
+/** The room between a text and the edges of its box, and the line around it, in pixels of the frame. `fitted`: how much smaller the text is than its size says. */
+function boxOf(style, fitted) {
+	if (!style["background.enabled"]) return { padX: 0, padY: 0, border: 0 };
+	const by = (style.fontSize * fitted) / BOX_SIZE;
+	return { padX: style["background.paddingX"] * by, padY: style["background.paddingY"] * by, border: style["background.borderWidth"] * by };
 }
 
 function rounded(ink, x, y, w, h, r) {
