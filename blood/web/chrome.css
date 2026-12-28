@@ -436,8 +436,9 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #rules { width: 420px; }
 #rules .inside { flex: 1; min-height: 0; overflow: auto; }
 #rules .panel { position: static; overflow: visible; padding: var(--dialog-pad); }
-#rules .line { padding: 0 var(--dialog-pad) var(--dialog-pad); color: var(--quiet); }
-#rules .line:empty { display: none; }
+/* The strokes of a drawing are a "line" too. */
+#rules > .line { padding: 0 var(--dialog-pad) var(--dialog-pad); color: var(--quiet); }
+#rules > .line:empty { display: none; }
 
 /* The export (export.js). Its choices are parts of a panel. */
 #export { width: 420px; }
@@ -453,6 +454,7 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #export .texts h3 { font-size: inherit; }
 #export .texts :is(ul, p) { margin: 0; padding: 0; list-style: none; font: 400 var(--quiet-text) / 1.5 system-ui, sans-serif; }
 #export .texts p { color: var(--quiet); }
+#export .texts li::first-letter { text-transform: uppercase; }
 #export .texts pre { max-height: 120px; margin: 0; padding: var(--gap) var(--edge); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font: 400 var(--quiet-text) system-ui, sans-serif; background: var(--button); border-radius: var(--radius); }
 #export .panel[inert] { opacity: var(--off); }
 #export footer { display: flex; align-items: center; flex: none; gap: var(--edge); padding: var(--edge) var(--dialog-pad); border-top: 1px solid var(--line); }

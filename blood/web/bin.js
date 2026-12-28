@@ -53,6 +53,9 @@ export function binParts([bring, , hint, missing]) {
 	return [...parts, ...inFolders];
 }
 
+/** What a file does to the selected clips, as if its panel had been used. */
+const onSelected = (feature, does, key, text = "") => send({ kind: "panel", place: "bin", feature, does, key, text, held: false });
+
 /** What a person does in the bin. */
 export async function binDid({ does, key, text }) {
 	if (does === "typed" && key === "link" && text.trim()) await askMedia({ do: "fetch", url: text.trim() }).then(({ name }) => note(name ?? ""), (error) => note(error.message));
@@ -63,9 +66,9 @@ export async function binDid({ does, key, text }) {
 	else if (gone) findAgain(gone);
 	else if (await goInto(key)) return;
 	// A table of colors goes on the selected clips, as a press in the panel of the looks does.
-	else if (media.get(key)?.what === "lut") send({ kind: "panel", place: "bin", feature: "looks", does: "press", key: `lut:${key}` });
+	else if (media.get(key)?.what === "lut") onSelected("looks", "press", `lut:${key}`);
 	// A font goes on the selected texts.
-	else if (media.get(key)?.what === "font") send({ kind: "panel", place: "bin", feature: "text", does: "typed", key: "font", text: media.get(key).font.family });
+	else if (media.get(key)?.what === "font") onSelected("text", "typed", "font", media.get(key).font.family);
 	// Pictures go after the end of the main track, sound to the playhead.
 	else placeFile(key, 0, 0, newDrop());
 }

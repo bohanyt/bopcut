@@ -428,6 +428,7 @@ export default async function (page, check, { steps }) {
 		await page.tab.keyboard.press("Enter");
 		await becomes(page, "Captions above the logo");
 		await page.look("rules");
+		equal(await page.tab.locator("#rules header .sign path").isVisible(), true, "the cross that closes it");
 		await page.key("Escape");
 		equal(await page.tab.locator("#rules").isVisible(), false, "the window after Escape");
 		await open(other);
