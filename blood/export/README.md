@@ -28,7 +28,7 @@ What the project doesn't hold comes with the message, from who has it:
 
 **The plan** has `ticks` (from and to, exact), `width`, `height`, `scale` (what the frame is multiplied with), `fps` as a fraction, `frames`, `video` (the codec) with `bitrate`, `sound` (or `false`), `media` (what shows and what is heard), about how many `bytes`, and the name of the `file`. `subtitles` is the message of `text` that writes the file. `chapters` and `emptyStart` are there when there are any.
 
-**A size** is the shorter side of the frame: 1080 is 1080 x 1920 for a tall one. A larger one than the frame draws texts sharper; a recording gets no better. A bitrate goes with the number of pixels, doubles over 30 frames a second, and is 0.6 of it for WebM.
+**A size** is the shorter side of the frame: 1080 is 1080 x 1920 for a tall one. A larger one than the frame draws texts sharper; a recording gets no better. A bitrate goes with the number of pixels to the power of 0.95, doubles over 30 frames a second, and is 0.6 of it for WebM.
 
 ## What is held by a test
 

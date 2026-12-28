@@ -194,6 +194,7 @@ priv fn use_moment(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let f = moment_in(ask, p)?
     let m = f.all[f.index].clone()
+    if m.state == "rejected" && !is_person(ask)? { fail stop("The person rejected the moment \"${m.id}\" (${m.title}). Use another one: review.moments lists them.") }
     let whole = length_of(ask, p, f.media)?
     let start = number_in(ask, "start")? ?? m.start
     let end = number_in(ask, "end")? ?? m.end

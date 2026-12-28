@@ -18,11 +18,17 @@ test "a size keeps the shape of the frame, with even sides" {
     assert output_of(wide, .Some(540.0)) == Output { width: 960.0, height: 540.0, scale: 0.5 }
     assert output_of(project.Size { width: 1080.0, height: 1350.0 }, .Some(540.0)) == Output { width: 540.0, height: 676.0, scale: 0.5 }
     assert output_of(hd, .None) == Output { width: 1280.0, height: 720.0, scale: 1.0 } && output_of(hd, .Some(720.0)) == output_of(hd, .None)
+    // The shorter side is even first, and the longer one follows it.
+    let odd = output_of(wide, .Some(333.0))
+    assert odd.width == 594.0 && odd.height == 334.0
     // Larger: the same layout, drawn sharper.
     assert output_of(hd, .Some(1080.0)) == Output { width: 1920.0, height: 1080.0, scale: 1.5 }
     assert output_of(tall, .Some(2160.0)) == Output { width: 2160.0, height: 3840.0, scale: 2.0 }
     assert value(send(podcast(), "plan", r#"{"size":1440}"#), "scale") == "1.333333333333"
 }
+
+/// Megabits a second to two places.
+priv fn about(quality: str, width: f64, height: f64, fps: tempo.Rate) -> f64 { std.f64.round(bitrate_of(quality, false, Output { width, height, scale: 1.0 }, fps) / 10000.0) / 100.0 }
 
 test "a preset follows the size and the frame rate" {
     let full = Output { width: 1920.0, height: 1080.0, scale: 1.0 }
@@ -30,9 +36,12 @@ test "a preset follows the size and the frame rate" {
     assert bitrate_of("very_high", false, full, tempo.Rate.AT_60) == 24000000.0 && bitrate_of("very_high", false, full, tempo.Rate.AT_24) == 12000000.0
     assert bitrate_of("very_high", false, Output { width: 2560.0, height: 1440.0, scale: 1.0 }, tempo.Rate.AT_30) > 20000000.0
     assert bitrate_of("very_high", true, full, tempo.Rate.AT_30) == 7200000.0
+    // Four times the pixels need less than four times the bits, and small pictures more than their share.
+    assert about("low", 3840.0, 2160.0, tempo.Rate.AT_30) == 6.72 && about("low", 640.0, 360.0, tempo.Rate.AT_30) == 0.22
+    assert about("high", 426.0, 240.0, tempo.Rate.AT_30) == 0.34 && about("medium", 320.0, 180.0, tempo.Rate.AT_60) == 0.2
     assert value(send(podcast(), "plan", r#"{"quality":"low","bitrate":24}"#), "bitrate") == "24000000"
     let small = send(podcast(), "plan", r#"{"preview":true}"#)
-    assert value(small, "height") == "540" && value(small, "bitrate") == "450000"
+    assert value(small, "height") == "540" && value(small, "bitrate") == "482298"
     assert value(send(podcast(), "plan", r#"{"preview":true,"size":720,"quality":"medium"}"#), "height") == "720"
 }
 
@@ -67,6 +76,8 @@ test "a GIF goes by its width, and has no sound" {
     assert gif_output(project.Size { width: 640.0, height: 360.0 }, 800.0) == Output { width: 640.0, height: 360.0, scale: 1.0 }
     let flat = gif_output(project.Size { width: 3840.0, height: 1080.0 }, 320.0)
     assert flat.width == 512.0 && flat.height == 144.0
+    let odd = gif_output(wide, 300.0)
+    assert odd.width == 302.0 && odd.height == 170.0
     assert send(podcast(), "plan", r#"{"as":"gif","to":2}"#) == both(r#"{"as":"gif","scene":"s","from":0,"to":2,"ticks":[0,240000],"width":480,"height":270,"scale":0.25,"fps":[15,1],"frames":30,"colors":"smaller","loop":true,"sound":false,"media":[{"id":"m-a","picture":true,"sound":true}],"bytes":1166400,"file":"Podcast - 0m00s-0m02s.gif"}"#, "Podcast - 0m00s-0m02s.gif: 480 x 270, 15 fps, 0 to 2 s, about 1.2 MB")
     let better = send(podcast(), "plan", r#"{"as":"gif","width":320,"fps":12,"colors":"better","loop":false}"#)
     assert value(better, "width") == "320" && value(better, "fps") == "[12,1]" && value(better, "loop") == "false" && value(better, "colors") == "\"better\""

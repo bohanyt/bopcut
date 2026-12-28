@@ -1,0 +1,128 @@
+/// A model on the timeline: put in, and where it stands, how large it is and where it faces.
+namespace model
+
+priv const WHERE: str = "x y z turn tip roll size opacity on toward facing shadow at seconds ease easing"
+
+/// The short names of a place and what they are on this clip. A model turns by its own settings, a flat clip in a 3D
+/// scene by those of its place.
+priv fn place_names(c: project.Clip) -> Vec<Short> {
+    let out: Vec<Short> = [
+        Short { name: "x", key: "transform.positionX" }, Short { name: "y", key: "transform.positionY" }, Short { name: "z", key: "transform.positionZ" },
+        Short { name: "opacity", key: "opacity" }, Short { name: "facing", key: "transform.faceCamera" }, Short { name: "shadow", key: "transform.castShadow" },
+    ]
+    if is_model(c) {
+        out.append_move([Short { name: "turn", key: "rotationY" }, Short { name: "tip", key: "rotationX" }, Short { name: "roll", key: "rotationZ" }, Short { name: "size", key: "modelScale" }])
+    } else {
+        out.append_move([Short { name: "turn", key: "transform.rotateY" }, Short { name: "tip", key: "transform.rotateX" }, Short { name: "roll", key: "transform.rotate" }])
+    }
+    out
+}
+
+/// Puts the clip where the message says. Answers how many settings that were.
+priv fn put_place(ask: std.json.DocNode, p: project.Project, s: project.Scene, mut c: project.Clip, over: Option<Span>) -> u64 fails { animation.Stop } {
+    let room = s.is_3d()
+    if !room {
+        for name in ["z", "on", "toward", "facing", "shadow"] { if feature.has(ask, name) { fail animation.stop("\"${name}\" is for a clip in a 3D scene. Send model.scene with \"clips\":[${feature.quoted(called(c))}] first.") } }
+        if !is_model(c) { fail animation.stop("\"${called(c)}\" is no 3D clip here: agent.transform moves it. To give it depth, send model.scene with \"clips\":[${feature.quoted(called(c))}]. If its file is a 3D model, send \"file\":{} along.") }
+    }
+    if is_graphic(c, CAMERA) { fail animation.stop("\"${called(c)}\" is a camera: model.camera moves it.") }
+    if is_graphic(c, LIGHT) { fail animation.stop("\"${called(c)}\" is a light: model.light moves it.") }
+    let when = if over is .Some(span) { span.end } else { tempo.Time.ZERO }
+    let time = c.start.add(when)
+    let count = put_named(ask, mut c, place_names(c), over)?
+    if feature.has(ask, "size") && !is_model(c) {
+        for key in ["transform.scaleX", "transform.scaleY"] {
+            let set = setting_for(c, key) ?? continue
+            set.name = "size"
+            put(mut c, set, value_for(set, ask, "size")?, over)?
+        }
+        count += 1
+    }
+    if feature.has(ask, "on") {
+        if (animation.field_text(ask, "on")? ?? "") != "ground" { fail animation.stop("\"on\" is \"ground\": the clip then stands on the ground of its scene. For any other height send \"y\".") }
+        let y = ground_at(p, s, time)
+        if is_model(c) && (c.params.text("modelPlacement") ?? "fit") != "file" { y -= floor_of(frame_of(p, s)) * now_of(c, "modelScale", when) * now_of(c, "transform.scaleY", when) }
+        let set = setting_for(c, "transform.positionY") ?? fail animation.stop("\"on\" is for a clip in the picture.")
+        put(mut c, set, .Number(std.f64.round(y)), over)?
+        count += 1
+    }
+    if animation.field_text(ask, "toward")? is .Some(name) {
+        let here = point_of(c, when)
+        let there = if name == "camera" { eye_at(p, s, time) } else {
+            let id = named_in(s, name) ?? fail animation.stop("There is no clip \"${name}\" in this scene to turn to. Send the name of one, or \"camera\".")
+            if s.clip(id) is .Some(other) { point_of(other, time.sub(other.start)) } else { here }
+        }
+        let key = if is_model(c) { "rotationY" } else { "transform.rotateY" }
+        let set = setting_for(c, key) ?? fail animation.stop("\"${called(c)}\" can't turn.")
+        put(mut c, set, .Number(animation_round(nearest_turn(now_of(c, key, when), turn_to(here, there)))), over)?
+        count += 1
+    }
+    count
+}
+
+/// Three places after the point are enough for degrees and pixels, and keep the project small.
+priv fn animation_round(x: f64) -> f64 { std.f64.round(x * 1000.0) / 1000.0 }
+
+/// Moves, turns and sizes a clip, at once or over time.
+priv fn place(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "clip ${WHERE} placement")?
+    let at = spot_of(ask, p, "clip")?
+    need_free(p, at)?
+    let s = p.scene(at.scene) ?? fail animation.stop(animation.NO_SCENE)
+    let old = s.clip(at.clip) ?? fail animation.stop(clips_line(p))
+    let new = old.to_owned()
+    take_file(ask, mut new)?
+    let count = put_placement(ask, mut new)?
+    count += put_place(ask, p, s, mut new, span_of(ask, new, 0.5)?)?
+    if count == 0 { fail animation.stop("Send where it goes: \"x\", \"y\", \"z\" in pixels from the middle, \"turn\" in degrees, \"size\" (1 is as it is), \"on\":\"ground\" or \"toward\" with a clip.") }
+    changed(ask, p, "Place", at.scene, old, new)?
+}
+
+priv fn put_placement(ask: std.json.DocNode, mut c: project.Clip) -> u64 fails { animation.Stop } {
+    put_named(ask, mut c, [Short { name: "placement", key: "modelPlacement" }], .None)?
+}
+
+/// The step that makes the clip `old` into `new`, with the clip's name in the answer.
+priv fn changed(ask: std.json.DocNode, p: project.Project, label: str, scene: str, old: project.Clip, new: project.Clip) -> feature.Reply fails { animation.Stop } {
+    let edits: Vec<project.Edit> = []
+    animation.add_changes(mut edits, scene, old, new)
+    let v = feature.Values.new()
+    v.text("clip", called(new))
+    animation.step(ask, p, label, move edits, v)?
+}
+
+/// Puts a model on the timeline, or into a 3D scene.
+priv fn add(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "media start duration id name track pixel ${WHERE} placement")?
+    let media = animation.field_text(ask, "media")? ?? fail animation.stop("Send \"media\" with the id of the model's file, as {\"media\":\"m1\",\"start\":0,\"duration\":5}.")
+    let scene = scene_id(ask, p)?
+    let s = p.scene(scene) ?? fail animation.stop(animation.NO_SCENE)
+    let id = animation.field_text(ask, "id")? ?? ""
+    if id.is_empty() { id = free_name(p, "model-") } else if named_in(s, id).is_some() { fail animation.stop("There is a clip \"${id}\" already. Send another \"id\", or model.place to move it.") }
+    let start = tempo.Time.seconds(animation.number_in(ask, "start", 0.0, 1000000.0)? ?? 0.0)
+    let left = s.duration().sub(start)
+    let usual = if s.is_3d() && left > tempo.Time.ZERO { left } else { tempo.Time.seconds(5.0) }
+    let long = animation.number_in(ask, "duration", 0.01, 1000000.0)?
+    let c = project.Clip { id: id.clone(), content: .Image(media.clone()), name: animation.field_text(ask, "name")? ?? id.clone(), start, duration: if long is .Some(x) { tempo.Time.seconds(x) } else { usual }, agent_id: .Some(id.clone()) }
+    c.params.set("modelPlacement", .Text("fit"))
+    take_file(ask, mut c)?
+    // People and buildings that share a scene keep the size their files give them.
+    if s.is_3d() && file_of(c) is .Some(f) { if is_character(f) { c.params.set("modelPlacement", .Text("file")) } }
+    let _ = put_placement(ask, mut c)?
+    if animation.flag_in(ask, "pixel")? ?? false { c.params.set("modelTexture", .Text("pixel")) }
+    let _ = put_place(ask, p, s, mut c, span_of(ask, c, 0.5)?)?
+    let how = animation.how_of(ask, p)?
+    let ids = timeline.Ids.new("model-track-")
+    let on = track_named(ask, s)?
+    let edits = timeline.add(s, how, mut ids, move c, on) catch { why => fail animation.stopped(why, s) }
+    let v = feature.Values.new()
+    v.text("clip", id)
+    animation.step(ask, p, "Add 3D clip", move edits, v)?
+}
+
+/// The track a message names with "track", by its id or its name.
+priv fn track_named(ask: std.json.DocNode, s: project.Scene) -> timeline.Where fails { animation.Stop } {
+    let name = animation.field_text(ask, "track")? ?? return .Auto
+    for at in s.track_places() { if s.track_at(at) is .Some(t) { if t.id == name || t.name.lower() == name.lower() { return .On(t.id.clone()) } } }
+    fail animation.stop("There is no track \"${name}\". Leave \"track\" out for a free one.")
+}

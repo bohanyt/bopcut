@@ -7,6 +7,9 @@ priv const WORDS_FORM: str = "\"words\" is a list of the words said, in seconds 
 priv const MOST_WORDS: u64 = 50000
 /// A longer silence between two words starts a new caption, in seconds.
 priv const PAUSE: f64 = 0.5
+/// Nobody says one word for longer, in seconds. A recogniser that lets a word last up to the next one hides the pause
+/// between them.
+priv const LONGEST_WORD: f64 = 1.5
 /// How long a caption stays at least when nothing comes after it, in seconds.
 priv const SHORTEST: f64 = 0.8
 /// A word that takes no time gets this long, in seconds.
@@ -83,9 +86,49 @@ priv fn cut_words(words: Vec<project.Word>, count: u64, parts: (u64, u64) -> boo
     for i in 0..words.len() {
         let last = i + 1 == words.len()
         let full = i + 1 - first >= count
-        if last || full || ends_sentence(words[i].text) || words[i + 1].start - words[i].end > PAUSE || parts(i, i + 1) {
+        if last || full || ends_sentence(words[i].text) || words[i + 1].start - said_until(words[i]) > PAUSE || parts(i, i + 1) {
             out.push((first, i))
             first = i + 1
+        }
+    }
+    out
+}
+
+/// When a word is over. The time of one that is a guess is taken as it is.
+priv fn said_until(w: project.Word) -> f64 { if w.approximate { w.end } else { std.f64.min(w.end, w.start + LONGEST_WORD) } }
+
+/// Whether these are phrases rather than words: at least half of them have a space inside.
+priv fn are_phrases(words: Vec<project.Word>) -> bool {
+    let many: u64 = 0
+    for w in words { if std.text.split_whitespace(w.text).len() > 1 { many += 1 } }
+    many > 0 && many * 2 >= words.len()
+}
+
+/// The words of each phrase, in the order of time, none running into the next phrase.
+priv fn phrase_words(words: Vec<project.Word>) -> Vec<Vec<project.Word>> {
+    let all = words.clone()
+    all.sort_by({ a, b => ticks_of(a.start).cmp(ticks_of(b.start)) })
+    let out: Vec<Vec<project.Word>> = []
+    for i in 0..all.len() {
+        let one = all[i].clone()
+        if i + 1 < all.len() { one.end = std.f64.max(one.start, std.f64.min(one.end, all[i + 1].start)) }
+        let some = tidied([move one])
+        if !some.is_empty() { out.push(move some) }
+    }
+    out
+}
+
+/// The captions of one phrase as first and last word: as few as `count` lets, all about as long.
+priv fn even_shares(words: Vec<project.Word>, count: u64, cut: Vec<bool>) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for (first, last) in cut_words(words, std.num.max(words.len(), 1), { _, j => cut[j] }) {
+        let n = last + 1 - first
+        let parts = (n + count - 1) / count
+        let from = first
+        for k in 1..parts + 1 {
+            let next = first + (n * k + parts - 1) / parts
+            out.push((from, next - 1))
+            from = next
         }
     }
     out

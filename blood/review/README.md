@@ -20,20 +20,20 @@ What a person and an agent tell each other about a timeline: notes and their ans
 | `review.resolve` | `note`, `resolved` | Marks it as done, or opens it again |
 | `review.delete` | `note` | An agent only takes away its own that nobody answered |
 | `review.note` with `"review":true` | | Stages an edit: its clips are held until the person answers. Without `clip` those across the span, or on both sides of the frame |
-| `review.held` | `clip` | What is held, or whether this clip is |
+| `review.held` | `clip` | What is held, or whether this clip is. No other package has to ask: `core` refuses each step of an agent's message that changes, moves or removes a held clip, or its note, also with `"over":true` (`held_after`). What is before a held clip may change; the clip then goes along, and its note with it |
 | `review.keep`, `review.reject` | `note`, `undone` | The person's answer. `undone` says that the edit was taken back already; otherwise the note tells the agent to |
 
 `agent.note`, `agent.resolve_note` and `agent.delete_note` write the same notes, in fewer words.
 
 ## Versions
 
-The server keeps the files. It sends the text of a project after the first line of a message, and the list as `versions`: `[{"id","at","kind","label","seconds","clips","draft":{"at","changes"}}]`.
+The server keeps the files (`server/versions.js`), in the folder `versions` of the project. It keeps one before the first change of an agent's draft (`draft`), before `review.restore` (`restore`), and when a page or an agent asks for one. A draft ends after ten minutes, or when the agent sends another `label`. An agent and a page name a version by its id, as `"version":"v3"`, or two for `compare` as `"from":"v1","to":"v3"`: the server takes the id out and sends the text of that project after the first line of the message, and the list as `versions`: `[{"id","at","kind","label","seconds","clips","draft":{"at","changes"}}]`.
 
 | Message | Fields | Answers |
 |---|---|---|
 | `review.version` | `kind` (`draft`, `export`, `saved`, `restore`), `label`, `versions`, and the text of the latest one | `make`: keep the project as it is now, with `seconds`, `clips` and which old ones are `gone`. Or, when the latest is the same, its `id` and the reason that stays |
 | `review.versions` | `versions` | A line each, and which are `gone`: the latest 12 stay, then the last of each of 8 earlier days, and all that a person saved |
-| `review.restore` | `label`, and the text | Brings it back in one step. `media` names files that nothing used any more. An agent needs `"over":true` |
+| `review.restore` | `label`, and the text | Brings it back in one step. `media` names files that nothing used any more; the server answers `missing` instead, those of them that are not in the bin. An agent needs `"over":true` |
 | `review.compare` | `limit` (40), and the text, or `{"from":…,"to":…}` with two | A line for each difference |
 | `review.away` | the same | The same, and the notes that are open: for an agent that comes back |
 | `review.since` | `since`, `versions` | For a person who comes back: how many changes drafts made, and the `version` to compare with |
@@ -51,7 +51,7 @@ note n1: the person answered "Yes"
 |---|---|---|
 | `review.offer` | `goal`, `label`, `start`, `duration`, `track`, `replaces`, `items` | Offers 1 to 6 files for a place: `{"media","title","why","kind","from","to","length"}`. Again for the same goal: new cards, and what the person said about a file stays |
 | `review.offers` | `goal` | The goals, their cards, and what the person chose |
-| `review.pick` | `goal`, `item` | Puts it on the timeline. Another pick takes its place: the same clip, start, track and look |
+| `review.pick` | `goal`, `item` | Puts it on the timeline. Another pick takes its place: the same clip, start, track and look. What `replaces` names goes with its captions and transitions; on a main track that closes its gaps the others make room |
 | `review.pass` | `goal`, `item`, `back` | Turns one down, or takes that back |
 | `review.propose` | `media` or `clip`, `length`, `items` | 1 to 12 moments of a recording: `{"title","start","end","why"}`. They take the place of those that wait. A person's are kept for later |
 | `review.moments` | `media` or `clip` | A line each, with what became of it |
@@ -75,7 +75,7 @@ Goals and moments are settings of a clip (`review.goal.NAME`, `review.moments.FI
 | Bring one back, in one step | `versions_tests` "an earlier version comes back" |
 | Compare two | `versions_tests` "two versions are compared", "a clip that went to another track" |
 | While the agent or the person was away | `versions_tests` "what a person did", "a person who comes back" |
-| Pick, pick another, a placeholder, room | `offers_tests` "a pick goes to its place", "a pick takes the place of a placeholder" |
+| Pick, pick another, a placeholder, room | `offers_tests` "a pick goes to its place", "a pick takes the place of a placeholder", "on a main track that closes its gaps" |
 | Offered again; a clip that was cut | `offers_tests` "files proposed again", "what is kept on a clip" |
 | Moments | `offers_tests` "moments are proposed" |
 | The guides for agents | `guide_tests` runs each of their lines |
@@ -85,9 +85,11 @@ Not in this package:
 
 | Behaviour | Why |
 |---|---|
-| A held clip can't be changed by an agent | Every message that edits has to ask. `held_by` and `holder_of` in `held.blood` answer it, for `core` or `timeline` to call |
 | A rejected edit is taken back at once | The editor undoes its step, then sends `review.reject` with `undone` |
-| Keeping and deleting the files of versions, before and after a draft or an export | The server |
+| Keeping and deleting the files of versions | The server: `server/tests/versions.test.mjs` |
+| A version after an export | Who exports tells the server: `POST /versions/PROJECT {"kind":"export"}` |
+| Files that left the bin come back with a version | The bin does not remember them yet. They are named, and are brought in again |
+| A damaged project goes on from its latest version | The server, when it opens the project: `server/tests/room.test.mjs` |
 | Pictures of a note, of a past state, or of two versions | The player and the server |
 | Finding moments in a recording | It needs its sound and its pictures |
 | Moving, stretching and rewriting a note by hand | `timeline` has it (`notes.blood`) |

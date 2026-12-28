@@ -1,0 +1,201 @@
+/// Acting: who does what to whom, and when. Blood reads the script, finds everybody and every time in it, and says what it
+/// needs. The engine works out how the bodies move and sends the same script again with "acted". Then it is one step.
+namespace model
+
+priv const ACTIONS: str = "nod, shake-head, shrug, point, wave, shout, angry, shocked, jump, cheer, laugh, type, hold-out, hold-up, cross-arms, point-at-camera, think, head-down, chin-up, relax, sit, stand, walk, run, turn, take-out, put-away, offer, give, take, tap, insert, check, show, look, lean-in, feel"
+
+priv const ACT_FORM: str = "Send \"actions\" as [{\"who\":\"ann\",\"do\":\"wave\",\"at\":\"ben\",\"when\":1.5}]: \"when\" is a second of the scene or words that are said."
+
+/// Where the script is kept: on the clip that shows the scene.
+priv const SCRIPT: str = "model.act"
+
+/// The mark of a key that acting put there. The next acting of the same scene takes it away.
+priv const ACTED: str = ":act"
+
+/// The script with its people as ids and its times as seconds, and who is in it.
+priv struct Script { actions: Vec<str>, people: Vec<str> }
+
+priv fn act(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "actions lines things moves alive characters acted")?
+    let all = ask.get("actions") ?? fail animation.stop(ACT_FORM)
+    if !all.is_array() || all.len() == 0 { fail animation.stop(ACT_FORM) }
+    let scene = act_scene(ask, p, all)?
+    let s = p.scene(scene) ?? fail animation.stop(animation.NO_SCENE)
+    let own = own_moves(ask)?
+    let script = read_script(p, s, all, own)?
+    animation.need_unlocked(s, script.people)?
+    let v = feature.Values.new()
+    if ask.get("acted") is .Some(acted) { return acted_step(ask, p, s, acted, script)? }
+    v.json("needs", "[\"acted\"]")
+    v.text("scene", scene)
+    v.json("people", "[${std.text.join([feature.quoted(x) for x in script.people], ",")}]")
+    v.json("actions", "[${std.text.join(script.actions, ",")}]")
+    feature.says(v)
+}
+
+/// The scene the people are in, when the message names none.
+priv fn act_scene(ask: std.json.DocNode, p: project.Project, all: std.json.DocNode) -> str fails { animation.Stop } {
+    if feature.has(ask, "scene") {
+        let id = scene_id(ask, p)?
+        if p.scene(id) is .Some(s) { if s.is_3d() { return id } }
+        fail animation.stop("Acting is for a 3D scene. ${scenes_line(p)}")
+    }
+    let who = ""
+    if all.at(0) is .Some(first) { if first.is_object() { who = animation.field_text(first, "who")? ?? "" } }
+    for s in p.scenes { if s.is_3d() && named_in(s, who).is_some() { return s.id.clone() } }
+    fail animation.stop(if who.is_empty() { ACT_FORM.clone() } else { "\"${who}\" is in no 3D scene. ${scenes_line(p)}" })
+}
+
+/// The names of the moves the message brings along.
+priv fn own_moves(ask: std.json.DocNode) -> Vec<str> fails { animation.Stop } {
+    let out: Vec<str> = []
+    let all = ask.get("moves") ?? return out
+    let form = "\"moves\" has moves of your own, as [{\"name\":\"proud\",\"pose\":{\"ArmR\":[10,0,-40]}}]."
+    if !all.is_array() { fail animation.stop(form) }
+    for i in 0..all.len() {
+        let one = all.at(i) ?? continue
+        if !one.is_object() { fail animation.stop(form) }
+        out.push(animation.field_text(one, "name")? ?? fail animation.stop(form))
+    }
+    out
+}
+
+priv fn read_script(p: project.Project, s: project.Scene, all: std.json.DocNode, own: Vec<str>) -> Script fails { animation.Stop } {
+    let out = Script { actions: [], people: [] }
+    for i in 0..std.num.min(all.len(), 2000) {
+        let one = all.at(i) ?? continue
+        let where_it_is = "actions[${i}]"
+        if !one.is_object() { fail animation.stop("${where_it_is}: ${ACT_FORM}") }
+        let who = animation.field_text(one, "who")? ?? fail animation.stop("${where_it_is} has no \"who\". ${ACT_FORM}")
+        let id = named_in(s, who) ?? fail animation.stop("${where_it_is}: there is no \"${who}\" in this scene. ${clips_line(p)}")
+        let c = s.clip(id) ?? continue
+        if !is_model(c) { fail animation.stop("${where_it_is}: \"${who}\" is no character that can act.") }
+        let what = animation.field_text(one, "do")? ?? fail animation.stop("${where_it_is} has no \"do\". It is one of: ${ACTIONS}.")
+        if !std.text.split(ACTIONS, ", ").contains(what) && !own.contains(what) { fail animation.stop("${where_it_is}: nobody knows how to \"${what}\". \"do\" is one of: ${ACTIONS}${if own.is_empty() { "" } else { ", ${std.text.join(own, ", ")}" }}, or a name in \"moves\".") }
+        if !out.people.contains(id) { out.people.push(id.clone()) }
+        let row: Vec<str> = []
+        let fields = one.fields()
+        while fields.next(one) is .Some(at) {
+            let key = at.key_str()
+            if key == "who" { row.push("\"who\":${feature.quoted(id)}") } else if key == "when" || key == "until" {
+                let seconds = at.value.as_f64() ?? -1.0
+                if at.value.as_str() is .Some(words) { seconds = time_said(p, s.id, words)?.to_seconds() }
+                if !(seconds >= 0.0 && seconds <= long_of(s).to_seconds()) { fail animation.stop("${where_it_is}: \"${key}\" is a second of the scene, from 0 to ${animation.sec(long_of(s))}, or words that are said.") }
+                row.push("${feature.quoted(key)}:${animation.num(seconds)}")
+            } else if key == "at" {
+                let name = at.value.as_str() ?? fail animation.stop("${where_it_is}: \"at\" is a name: a person, a thing, one of its parts as \"Machine.Slot\", or \"camera\".")
+                let words = std.text.split(name, ".")
+                if named_in(s, name) is .Some(other) { row.push("\"at\":${feature.quoted(other)}") } else if words.len() == 2 && named_in(s, words[0]).is_some() {
+                    row.push("\"at\":${feature.quoted("${named_in(s, words[0]) ?? ""}.${words[1]}")}")
+                } else { row.push("\"at\":${feature.quoted(name)}") }
+            } else { row.push("${feature.quoted(key)}:${std.text.from_utf8_lossy(at.value.raw_bytes())}") }
+        }
+        out.actions.push(braced(row))
+    }
+    out
+}
+
+priv fn braced(fields: Vec<str>) -> str { std.text.join(["{", "}"], std.text.join(fields, ",")) }
+
+priv const ACTED_FORM: str = "\"acted\" is what the engine worked out: {\"ann\":{\"part.ArmR.rotationX\":[[0,0],[0.4,-80],[1,true,\"hold\"]]}}. Leave it out."
+
+/// Puts the keyframes of the engine on everybody who acts, in place of those of the last time, and keeps the script.
+priv fn acted_step(ask: std.json.DocNode, p: project.Project, s: project.Scene, acted: std.json.DocNode, script: Script) -> feature.Reply fails { animation.Stop } {
+    if !acted.is_object() { fail animation.stop(ACTED_FORM) }
+    let edits: Vec<project.Edit> = []
+    let count: u64 = 0
+    let people = acted.fields()
+    while people.next(acted) is .Some(one) {
+        let name = one.key_str()
+        let id = named_in(s, name) ?? fail animation.stop("\"acted\" has \"${name}\", and there is no such clip in the scene.")
+        let old = s.clip(id) ?? continue
+        let new = old.to_owned()
+        drop_acted(mut new)
+        let settings = one.value
+        if !settings.is_object() { fail animation.stop(ACTED_FORM) }
+        let rows = settings.fields()
+        while rows.next(settings) is .Some(row) {
+            count += put_acted(mut new, row.key_str(), row.value)?
+        }
+        animation.add_changes(mut edits, s.id, old, new)
+    }
+    if count == 0 { fail animation.stop(ACTED_FORM) }
+    // The script stays with the scene, so that it can be read and sent again with a change.
+    let kept: Vec<str> = []
+    let fields = ask.fields()
+    while fields.next(ask) is .Some(at) {
+        let key = at.key_str()
+        if ["lines", "things", "moves", "alive", "characters"].any({ x => x == key }) { kept.push("${feature.quoted(key)}:${std.text.from_utf8_lossy(at.value.raw_bytes())}") }
+    }
+    kept.push("\"actions\":[${std.text.join(script.actions, ",")}]")
+    for host in p.scenes {
+        for at in host.clips_where({ c => if c.content is .Compound { scene, .. } { scene == s.id } else { false } }) {
+            if host.clip_at(at) is .Some(c) { edits.push(project.Edit.set_param(host.id, c.id, SCRIPT, .Some(.Json(braced(kept))))) }
+        }
+    }
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    v.json("people", "[${std.text.join([feature.quoted(x) for x in script.people], ",")}]")
+    v.count("keyframes", count)
+    animation.step(ask, p, "Act", move edits, v)?
+}
+
+/// Takes away what an earlier acting put on the clip.
+priv fn drop_acted(mut c: project.Clip) {
+    for i in 0..c.animations.len() {
+        if c.animations[i].channels is .One(channel) {
+            if !channel.keys.any({ k => k.id.ends_with(ACTED) }) { continue }
+            let left = channel.clone()
+            left.keys.retain({ k => !k.id.ends_with(ACTED) })
+            c.animations[i].channels = .One(move left)
+        }
+    }
+    c.animations.retain({ a => if a.channels is .One(channel) { !channel.keys.is_empty() || channel.rule.is_some() || channel.follow.is_some() } else { true } })
+}
+
+/// The keyframes of one setting. Those of a person in the same stretch make way.
+priv fn put_acted(mut c: project.Clip, key: str, all: std.json.DocNode) -> u64 fails { animation.Stop } {
+    let set = setting_for(c, key) ?? fail animation.stop("\"acted\" has \"${key}\" for \"${called(c)}\", and a model has no such setting.")
+    if !all.is_array() { fail animation.stop(ACTED_FORM) }
+    if all.len() == 0 { return 0 }
+    let rest = if c.params.get_view(key) is .Some(own) { own.to_owned() } else { set.rest.clone() }
+    let rows = take_rows(mut c, set, rest)
+    let channel = rows[0].channel.clone()
+    let keys: Vec<project.Keyframe> = []
+    for i in 0..all.len() {
+        let one = all.at(i) ?? continue
+        if !one.is_array() || one.len() < 2 { fail animation.stop(ACTED_FORM) }
+        let seconds = number_of(one, 0)
+        if !(seconds >= 0.0 && seconds < 1000000.0) { fail animation.stop(ACTED_FORM) }
+        let time = tempo.Time.seconds(seconds).min(c.duration)
+        if keys.any({ k => k.time == time }) { continue }
+        let value: Option<project.Value> = .None
+        if one.at(1) is .Some(x) {
+            match set.rest {
+                .Number(_) => if x.as_f64() is .Some(n) { if n.is_finite() { value = .Some(.Number(n)) } },
+                .Flag(_) => if x.as_bool() is .Some(on) { value = .Some(.Flag(on)) },
+                .Text(_) => if x.as_str() is .Some(text) { value = .Some(.Text(text.clone())) },
+                .Json(_) => {}
+            }
+        }
+        let worn = value ?? fail animation.stop(ACTED_FORM)
+        let how = ""
+        if one.at(2) is .Some(x) { how = x.as_str() ?? "" }
+        let id = "${c.id}:${set.path}:${time.ticks}${ACTED}"
+        let k = project.Keyframe { id, time, value: worn }
+        if set.rest is .Number(_) {
+            k.segment = .Some(if how == "hold" { "step" } else { "linear" })
+            k.tangent = .Some("flat")
+        }
+        keys.push(move k)
+    }
+    keys.sort_by_key { k => k.time.ticks }
+    let count = keys.len()
+    let from = keys[0].time
+    let to = keys[count - 1].time
+    channel.keys.retain({ k => k.time < from || k.time > to })
+    channel.keys.append_move(move keys)
+    channel.keys.sort_by_key { k => k.time.ticks }
+    c.animations.push(project.Animation { path: set.path.clone(), channels: .One(move channel) })
+    count
+}

@@ -37,6 +37,9 @@ pub struct Step {
     pub seq: u64
     /// The number of the last step of the log the writer had seen. Only to tell it what happened since.
     pub base: u64 = 0
+    /// The count of the writer's oldest step that waited for the log when this one was made, 0 for none: the
+    /// step is built on it, and the log may have refused it since.
+    pub after: u64 = 0
     /// For the person: "Trim clip".
     pub label: str = ""
     pub mode: Mode = .Strict
@@ -122,6 +125,7 @@ pub fn Edit.thing(e: Edit) -> str {
         .ReplaceScene { id, .. } => "scene \"$id\"",
         .SetSettings { .. } => "the project's settings",
         .OpenScene { .. } => "the scene that is open",
+        .SetData { to } => "\"${to.key}\" of the project",
         .In { scene, edit } => match edit {
             .InsertClip { clip, .. } => "clip \"${clip.view().id}\" in \"$scene\"",
             .RemoveClip { id, .. } => "clip \"$id\" in \"$scene\"",

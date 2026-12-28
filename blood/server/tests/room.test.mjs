@@ -8,6 +8,7 @@ import { take } from "../../web/host/keep.js";
 import { directLink } from "../link.js";
 import { Seat } from "../seat.js";
 import { adoptProject, originalChanged } from "../store.js";
+import { Versions } from "../versions.js";
 import { Died, faultyDisk } from "./faulty-disk.mjs";
 import {
 	allSettled,
@@ -176,7 +177,8 @@ test("a page that loads again goes on with its history and the steps it had not 
 	await until(() => a.tells.some((told) => told.kind === "offline"), "the tab to notice");
 	lineA.mend();
 	await allSettled(room, [a, b], "the tab to come back");
-	assert.deepEqual(a.tells.map((told) => told.kind), ["offline", "online"]);
+	// What is no step may have changed meanwhile: the page asks for it again.
+	assert.deepEqual(a.tells.map((told) => told.kind), ["offline", "online", "files", "versions"]);
 	assert.match(a.tells[1].why, /heard again/);
 
 	// Lost again. The person goes on, and then the page loads again: what it has goes into the storage.
@@ -666,6 +668,42 @@ test("a damaged or too new file, or none, gives its reason", TIME, async (t) => 
 	await tick();
 	assert.equal(rooms.size, 0);
 	await rooms.close();
+});
+
+test("a file that was cut short goes on from the latest version that opens, and is kept beside it", TIME, async (t) => {
+	const root = await tempRoot(t);
+	const versions = new Versions({ root });
+	const cut = makeProject(5).slice(0, 300);
+	const made = makeHost();
+	made.open(makeProject(3), { as: "log" });
+	const good = textOf(made);
+	made.dispose();
+	for (const id of ["cut", "later"]) {
+		await newProject(root, id, id === "cut" ? cut : makeProject(2).replace('"version":31', '"version":99'));
+		versions.add(id, { at: "2026-01-02T03:04:05.000Z", kind: "draft" }, good);
+		versions.add(id, { at: "2026-01-02T03:04:06.000Z", kind: "draft" }, "half a ver");
+	}
+	const rooms = makeRooms(root);
+	const room = await rooms.open("cut");
+	assert.equal(textOf(room.host), good);
+	const a = makeSeat(rooms, "cut", "tab-1");
+	await joinAll([a]);
+	const told = a.tells.find((one) => one.kind === "recovered");
+	assert.match(told.why, /^The project's file was damaged\. This is the version of 2026-01-02 03:04 \(UTC\)\. The damaged file is kept as project\.damaged-\d+\.json\.$/);
+	assert.equal(await readFile(`${root}/cut/${told.why.match(/project\.damaged-\d+\.json/)[0]}`, "utf8"), cut);
+	// Work goes on, and the next time it opens like any other.
+	assert.equal(a.run("One", [rename("c0", "one")]).ok, true);
+	await allSettled(room, [a]);
+	const now = textOf(room.host);
+	leaveAll([a]);
+	await rooms.close();
+	const next = makeRooms(root);
+	const again = await next.open("cut");
+	assert.deepEqual([textOf(again.host), again.notes], [now, []]);
+	// A file of a newer version is not damaged: nothing takes its place.
+	await assert.rejects(next.open("later"), (error) => error.kind === "damage");
+	assert.match(await readFile(`${root}/later/project.json`, "utf8"), /"version":99/);
+	await next.close();
 });
 
 test("the project's file was changed by another program: its text counts, and the steps since are kept beside it", TIME, async (t) => {
