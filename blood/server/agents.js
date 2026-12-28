@@ -20,8 +20,9 @@
 // with one id), a few times, and then the agent is told to read and send again.
 
 import { createHash } from "node:crypto";
-import { readFile, rm, stat } from "node:fs/promises";
+import { readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname } from "node:path";
+import { buildingModel } from "./buildings.js";
 import { below, Files } from "./files.js";
 import { directLink } from "./link.js";
 import { Links } from "./links.js";
@@ -60,23 +61,48 @@ const NOTES = Symbol("notes");
 const STILL = Symbol("still");
 /**
  * What is brought in as one kind and kept as another. A GIF as a video has a length, so it can be trimmed and played
- * slower. A photo with real light becomes the picture a 3D scene reads it from.
+ * slower. A photo with real light becomes the picture a 3D scene reads it from. A building saved in Minecraft becomes a
+ * model, of all of it or of one place in it. `make` answers what an agent should hear of it, as lines, or null when the
+ * file stays what it is; `of` are the fields of the operation it depends on.
  */
 const OTHERS = {
-	gif: { is: "gif", ending: /\.gif$/i, becomes: ".mp4", make: (files, from, to) => files.video(from, to) },
+	gif: { is: "gif", ending: /\.gif$/i, becomes: ".mp4", make: async ({ files }, from, to) => ((await files.video(from, to)) ? [] : null) },
 	hdr: {
 		is: "hdr",
 		ending: /\.hdr$/i,
 		becomes: ".png",
 		make: (_, from, to) =>
 			hdrPicture(from, to).then(
-				() => true,
+				() => [],
 				(error) => {
 					throw error.name === "Refusal" ? new Refusal("call", `"${basename(from)}": ${error.message}`) : error;
 				},
 			),
 	},
+	building: {
+		is: "building",
+		ending: /\.(litematic|schem|schematic|nbt)$/i,
+		becomes: ".glb",
+		of: ["area", "sun"],
+		async make({ wait }, from, to, { area, sun }) {
+			const { glb, about } = await wait((how) => buildingModel(from, { area, sun }, how));
+			await writeFile(to, glb);
+			return aboutBuilding(about);
+		},
+	},
 };
+
+/** What an agent hears of a building it brought in. */
+function aboutBuilding({ size, blocks, looks, left, mobs, area, areas }) {
+	const unknown = Object.entries(left).sort((a, b) => b[1] - a[1]);
+	return [
+		`${size.join("x")} blocks, ${blocks} set, looks of ${looks}${area ? `; the model is "${area}" of it` : ""}`,
+		...areas.map(({ name, what, spots }) => `area "${name}": ${what}${spots.length ? `; spots: ${spots.join(", ")}` : ""}`),
+		...(!area && areas.length ? ['To act in one of them, bring the file in again with its name, as "area":"' + areas[0].name + '".'] : []),
+		...(unknown.length ? [`no looks for ${some(unknown.map(([name, many]) => `${name} (${many})`), 8)}: they are left out`] : []),
+		...(mobs ? [`${mobs} mob${mobs === 1 ? " is" : "s are"} left out`] : []),
+	];
+}
 const PICTURE = /\.(png|jpe?g|webp|gif|bmp|avif|heic|svg)$/i;
 
 const no = (why, more) => ({ ok: false, ...more, why });
@@ -251,8 +277,12 @@ export class Agents {
 				}
 			});
 			const { unread } = await this.files.facts(path);
-			const answer = await this.tool("do", { project, ops: [{ ...(unread && known), do: "media.add", path, name }] }, who);
-			const result = answer.results?.[0] ?? answer;
+			let result;
+			do {
+				const answer = await this.tool("do", { project, ops: [{ ...(unread && known), do: "media.add", path, name }] }, who);
+				result = answer.results?.[0] ?? answer;
+				// What is made of it is not done yet: it is waited for, as the file goes when nothing plays it.
+			} while (result.fetching);
 			// A GIF that became a video is not needed any more, nor a photo with light that became a picture.
 			const used = result.ok && (this.outside.kept(project, "media")?.files ?? []).some((one) => one.path === path);
 			if (!used) await this.files.drop(project, path);
@@ -733,7 +763,7 @@ export class Agents {
 		if (name !== "media.add" && name !== "media.found") return this.#sought(seat, project, name, op, until);
 		try {
 			// Where a file was fetched from is the server's to say.
-			const { copy, copied: _, origin: _o, credit: _c, link: _l, linkFrom: _f, linkTo: _t, ...fields } = op;
+			const { copy, area, sun, copied: _, origin: _o, credit: _c, link: _l, linkFrom: _f, linkTo: _t, ...fields } = op;
 			let was = {};
 			if (name === "media.found" && fields.path === undefined) {
 				const bin = this.outside.kept(project, "media") ?? {};
@@ -747,15 +777,16 @@ export class Agents {
 			const real = await this.files.find(project, fields.path);
 			const { unread, ...known } = await this.files.facts(real);
 			const file = basename(real);
+			if (name === "media.found" && [OTHERS.building, OTHERS.hdr].some(({ ending }) => ending.test(file))) throw new Refusal("call", `"${file}" is kept as another file when it is brought in: media.add does that.`);
 			if (known.kind === null) throw new Refusal("call", `"${file}" is no video, picture, sound, 3D model or file of colors.`);
 			// A file found again is asked for its length by the package, which knows how long it was.
 			if (name === "media.add" && unread && fields.duration === undefined && !PICTURE.test(file))
 				throw new Refusal("call", `The server can't read "${file}": ffprobe of FFmpeg is not installed. Send "duration" in seconds too, and "width" and "height" for a video.`);
 			const own = await this.files.own(project);
 			const there = (this.outside.kept(project, "media")?.files ?? []).some((one) => one.path === real);
-			const other = name !== "media.add" || there ? null : /\.hdr$/i.test(file) ? OTHERS.hdr : fields.kind !== "image" && /\.gif$/i.test(file) ? OTHERS.gif : null;
+			const other = name !== "media.add" || there ? null : OTHERS.building.ending.test(file) ? OTHERS.building : /\.hdr$/i.test(file) ? OTHERS.hdr : fields.kind !== "image" && /\.gif$/i.test(file) ? OTHERS.gif : null;
 			if (other) {
-				const made = await this.#asOther(seat, project, real, other);
+				const made = await this.#asOther(seat, project, real, other, { area, sun }, until);
 				if (made) return { ...fields, ...(typeof fields.name === "string" && { name: fields.name.replace(other.ending, other.becomes) }), ...made };
 			}
 			let path = real;
@@ -770,7 +801,7 @@ export class Agents {
 			return { ...was, ...known, ...fields, path, ...(below(own, path) && { copied: true }), ...(copied && { [COPIED]: copied }) };
 		} catch (error) {
 			if (error?.name !== "Refusal") throw error;
-			return { do: name, [REFUSED]: error.message };
+			return { do: name, [REFUSED]: error.message, ...(error.fetching && { [FETCHING]: error.fetching }) };
 		}
 	}
 
@@ -778,18 +809,26 @@ export class Agents {
 	 * A file that is kept as one of another kind (OTHERS), in the project's own folder, and what `media.add` is told
 	 * of it. Null when it stays what it is. The same file twice is one.
 	 */
-	async #asOther(seat, project, real, { is, ending, becomes, make }) {
-		const origin = `${is} ${createHash("sha256").update(await readFile(real)).digest("hex").slice(0, 32)}`;
+	async #asOther(seat, project, real, { is, ending, becomes, make, of = [] }, asked, until) {
+		const ways = Object.fromEntries(of.filter((key) => asked[key] !== undefined).map((key) => [key, asked[key]]));
+		const sum = createHash("sha256").update(await readFile(real));
+		if (Object.keys(ways).length) sum.update(JSON.stringify(ways));
+		const origin = `${is} ${sum.digest("hex").slice(0, 32)}`;
+		const wait = (work) => this.#inTime(`${origin} ${real}`, until, work, { holds: 60000, says: "being made" });
 		const kept = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.origin === origin);
-		if (kept && !this.files.gone({ files: [kept] }).length) return { path: kept.path };
+		// What there is to say of it is said each time.
+		const there = kept && !this.files.gone({ files: [kept] }).length;
+		if (there && !of.length) return { path: kept.path };
 		const part = await this.files.place(project);
 		try {
-			if (!(await make(this.files, real, part))) return null;
-			const named = seat.message("media.name", { name: basename(real).replace(ending, becomes), taken: await this.files.copies(project) });
+			const notes = await make({ files: this.files, wait }, real, part, ways);
+			if (!notes) return null;
+			if (there) return { path: kept.path, [NOTES]: notes };
+			const named = seat.message("media.name", { name: basename(real).replace(ending, `${typeof ways.area === "string" ? ` ${ways.area}` : ""}${becomes}`), taken: await this.files.copies(project) });
 			if (!named.ok) return null;
 			const path = await this.files.settle(project, part, named.got.name);
 			const { unread: _, ...known } = await this.files.facts(path);
-			return { ...known, path, copied: true, origin, [COPIED]: path };
+			return { ...known, path, copied: true, origin, [COPIED]: path, [NOTES]: notes };
 		} finally {
 			await rm(part, { force: true }).catch(() => {});
 		}

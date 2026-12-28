@@ -421,6 +421,7 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `look.js` | `lookAt`: up to 12 pictures or moments of videos on one sheet, which an agent gets as a picture. Each file is opened by a program of its own |
 | `needs.js`, `needs-worker.js` | What a 3D operation asks for before it can be done (`"needs"` in its answer): how people act, where a hand is, how a camera shook. `agents.js` works it out and sends the operation once more, so an agent never sees it; `three` has to be where `web/space` finds it, and `reel.wasm` beside |
 | `hdr.js`, `hdr-worker.js` | A photo with real light (`.hdr`) as the picture a 3D scene reads |
+| `buildings.js`, `buildings-worker.js`, `blocks/`, `thread.js` | A building saved in Minecraft as a 3D model; `thread.js` runs what takes long beside the server |
 | `same.js` | Media that several projects have is stored once |
 | `takeover.js` | Projects of the editor before this one: what comes along, and the copy (`app/takeover.js`, and its `.bopcut` files in `bundle.js`) |
 | `versions.js`, `versions-http.js` | `Versions`: the earlier versions in a project's folder. `versionsHandler(agents)`: the same for the pages. When one is kept: `agents.js`; which stay: `review` |

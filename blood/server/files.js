@@ -12,6 +12,7 @@ import { mkdir, open, readdir, realpath, rename, rm, stat, writeFile } from "nod
 import { basename, extname, isAbsolute, parse, relative, resolve } from "node:path";
 import { modelOf } from "./model-file.js";
 import { Refusal } from "./refusal.js";
+import { isBuilding, LARGEST } from "./buildings.js";
 import { headOfHdr } from "./hdr.js";
 import { copyOne, shareOne } from "./same.js";
 
@@ -21,7 +22,7 @@ const KINDS = {
 	video: ["mp4", "m4v", "mov", "webm", "mkv", "avi", "mts", "m2ts", "mpg", "mpeg", "ogv", "wmv", "flv", "3gp"],
 	audio: ["mp3", "m4a", "aac", "wav", "ogg", "opus", "flac", "wma", "aif", "aiff"],
 	image: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "svg", "heic", "hdr"],
-	model: ["glb"],
+	model: ["glb", "litematic", "schem", "schematic", "nbt"],
 	lut: ["cube"],
 };
 /** The most entries of one folder that are answered. */
@@ -363,6 +364,11 @@ export class Files {
 	/** What a file is, with its length in bytes. `unread` when nothing here can read it. */
 	async facts(path) {
 		const { size } = await stat(path);
+		if (isBuilding(path)) {
+			// What it holds is read when its model is made (buildings.js).
+			if (size > LARGEST) throw new Refusal("call", `"${basename(path)}" is larger than ${LARGEST / 1048576} MB. Save a smaller part of it.`);
+			return { kind: "model", bytes: size };
+		}
 		if (kindOf(path) === "model") {
 			if (!modelOf(path)) throw new Refusal("call", `"${basename(path)}" can't be read as a 3D model.`);
 			return { kind: "model", bytes: size };

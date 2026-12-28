@@ -221,7 +221,7 @@ async function takeFile(request, response, agents, project, asked) {
 	const known = {};
 	for (const key of ["duration", "width", "height"]) if (Number(asked.get(key)) > 0) known[key] = Number(asked.get(key));
 	const result = await agents.received(project, part, name, known);
-	if (result.ok) say(response, 200, { ok: true, ...result.got });
+	if (result.ok) say(response, 200, { ok: true, ...result.got, ...(result.text && { text: result.text }) });
 	else refuse(response, 422, "call", result.why);
 }
 
