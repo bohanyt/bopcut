@@ -344,6 +344,21 @@ export default async function (first, check, { steps }) {
 		sameColor(await seen("other"), [0, 0, 255], "at the start of the other", 24);
 	});
 
+	await check("the export says what is worth a look, and goes there", async () => {
+		await page.press("Export", "#head");
+		const rows = () => tab.evaluate(() => [...document.querySelectorAll("#export .looks button")].map((one) => one.textContent).join("; "));
+		await page.until(() => document.querySelector("#export .looks button"), "what is worth a look", 10000);
+		const said = await rows();
+		if (!said.includes("0:02.0Nothing shows at the end")) throw Error(said);
+		await page.until(() => /^About/.test(document.querySelector("#export footer .line")?.textContent), "the plan", 10000);
+		await page.look("look-first");
+		await tab.locator("#export .looks button", { hasText: "at the end" }).click();
+		await page.wait(200);
+		equal((await page.report()).playhead, 2 * S, "the playhead");
+		equal(await tab.locator("#export").isVisible(), false, "the window");
+		return said;
+	});
+
 	await page.noErrors();
 	await page.close();
 }

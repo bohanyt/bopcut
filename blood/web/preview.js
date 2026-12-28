@@ -44,6 +44,10 @@ export function addPreview(surface) {
 		get export() {
 			return view.export && ((how) => view.export(how));
 		},
+		/** The kinds of file it writes. */
+		get formats() {
+			return view.formats ?? ["mp4"];
+		},
 		/** The second that is seen and heard now. */
 		get clock() {
 			return view.clock;

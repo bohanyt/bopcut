@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { boxesOf, cursorOf, held, inBox, isIn, pulled, turned } from "../web/box.js";
+import { folded } from "../web/look-first.js";
 import { inStyle } from "../web/names.js";
 
 test("the settings have the names of the style, and keep their keys", () => {
@@ -70,4 +71,9 @@ test("a box in a picture is moved and pulled, also turned and outside of it", ()
 	near([now[2] * 1600], [0.2 * 1600 + 0.1 * 900]);
 	near(inBox(now, [-1, 0], how), inBox(was, [-1, 0], how));
 	near(inBox(now, [1, 0], how), [0.5, inBox(was, [1, 0], how)[1] + 0.1]);
+});
+
+test("three findings of a kind are one row, at the first", () => {
+	const list = [{ kind: "gap", from: 4 }, { kind: "flash", from: 2 }, { kind: "gap", from: 6 }, { kind: "gap", from: 9 }, { kind: "nobody knows", from: 1 }, { kind: "flash", from: 5 }];
+	assert.deepEqual(folded(list), [{ kind: "flash", from: 2, count: 1 }, { kind: "gap", from: 4, count: 3 }, { kind: "flash", from: 5, count: 1 }]);
 });

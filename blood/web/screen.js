@@ -5,11 +5,12 @@ import { hearLevels, levelsPlay, showLevels } from "./levels.js";
 import { addressOf, media, SECOND } from "./media.js";
 import { sendQuick } from "./quick.js";
 import { saveAs } from "./save-as.js";
-import { Show } from "./sources/show.js";
+import * as drawer from "./sources/show.js";
 import { tellSizes } from "./wants.js";
 
 /** Finer than this no screen of today needs the preview. */
 const SHARPEST = 3;
+const { Show } = drawer;
 
 export class Screen {
 	#inside;
@@ -201,6 +202,10 @@ export class Screen {
 	export(how) {
 		if (!this.#show) throw Error("The preview is still opening. Try again in a moment.");
 		return this.#show.export(how);
+	}
+
+	get formats() {
+		return drawer.FORMATS ?? ["mp4"];
 	}
 
 	set quality(name) {

@@ -1,8 +1,9 @@
-// Exports the open scene as a video. The package `export` says how large and how good the file gets
-// (`export.presets`, `export.plan`), and the drawer of the preview writes it (sources/README.md). What is written is
-// the project as it was when the export began, so the person can go on.
-import { frozenFilm, projectHost, report, send, wake } from "./bridge.js";
-import { media } from "./media.js";
+// Exports the open scene. The package `export` says how large and how good the file gets (`export.presets`,
+// `export.plan`) and what is worth a look before (`export.check`), and the drawer of the preview writes it
+// (sources/README.md). What is written is the project as it was when the export began, so the person can go on.
+import { frozenFilm, projectHost, report, send, wake, where } from "./bridge.js";
+import { findingRows } from "./look-first.js";
+import { media, SECOND } from "./media.js";
 import { panelIn } from "./panel.js";
 import { givenBy, sharedSeat } from "./projects.js";
 import { saveAs } from "./save-as.js";
@@ -11,6 +12,10 @@ import { fileList } from "./wants.js";
 import { say } from "./words.js";
 
 const QUALITIES = { very_high: ["Best", "Terbaik"], high: ["High", "Tinggi"], medium: ["Normal", "Sedang"], low: ["Low", "Rendah"] };
+const FORMATS = { mp4: ["Video (MP4)", "Video (MP4)"], webm: ["Video (WebM)", "Video (WebM)"], gif: ["GIF", "GIF"], wav: ["Sound only (WAV)", "Suara saja (WAV)"] };
+const TYPES = { mp4: "video/mp4", webm: "video/webm", gif: "image/gif", wav: "audio/wav" };
+/** What each kind of file is asked with, besides its name and part. */
+const ASKED = { mp4: ["size", "fps", "quality", "loudness"], webm: ["size", "fps", "quality", "loudness"], gif: ["width", "colors"], wav: ["loudness"] };
 const MB = 1e6;
 
 const make = (tag, properties = {}, ...inside) => {
@@ -20,12 +25,20 @@ const make = (tag, properties = {}, ...inside) => {
 };
 const note = (text) => send({ kind: "note", text });
 
-/** Asks the package of exports. Nothing in the project changes. */
-async function ask(name, fields = {}) {
+/** Asks a package. Nothing in the project changes. */
+async function answerOf(name, fields = {}) {
 	const { fields: given, after } = await givenBy(name, fields);
 	const answer = (sharedSeat() ?? projectHost()).message(name, given, after);
 	if (!answer.ok) throw Error(answer.why);
-	return answer.got;
+	return answer;
+}
+const ask = async (name, fields) => (await answerOf(name, fields)).got;
+
+/** In and Out of the open scene in seconds, or null when neither is set. */
+function marked() {
+	const { scene, marked: on, from, to } = where();
+	if (on !== scene || (from < 0 && to < 0)) return null;
+	return { ...(from >= 0 && { from: from / SECOND }), ...(to >= 0 && { to: to / SECOND }) };
 }
 
 /** `view` is the preview: its `export` writes a film, and is missing where the browser can't draw one. */
@@ -34,14 +47,15 @@ export function exportDialog(surface, view) {
 	const close = make("button", { type: "button", className: "signed" }, sign("close"));
 	const form = make("div", { className: "panel" });
 	const line = make("p", { className: "text line" });
+	const looks = make("div", { className: "looks" });
 	const bar = make("progress", { max: 1, value: 0, hidden: true });
 	const go = make("button", { type: "button", className: "go" }, make("span", { className: "label" }));
-	const dialog = make("dialog", { id: "export" }, make("header", {}, title, close), form, make("footer", {}, line, bar, go));
+	const dialog = make("dialog", { id: "export" }, make("header", {}, title, close), make("div", { className: "inside" }, form, looks), make("footer", {}, line, bar, go));
 	dialog.setAttribute("aria-labelledby", title.id);
 	line.setAttribute("role", "status");
 	document.body.append(dialog);
 
-	let choice = { size: "", fps: "", quality: "very_high", name: "", skip: true };
+	let choice = { as: "mp4", part: "all", size: "", fps: "", quality: "very_high", width: "", colors: "smaller", loudness: "", name: "", skip: true };
 	let presets = null;
 	let plan = null;
 	/** While a film is written: what stops it, and how far it is. */
@@ -51,9 +65,13 @@ export function exportDialog(surface, view) {
 	const panel = panelIn(form, surface, ({ does, key, text }) => {
 		if (does === "typed") choice[key] = text;
 		else if (key === "skip") choice.skip = !choice.skip;
-		else return;
+		else {
+			if (does === "press") EXTRAS[key]?.().catch((error) => (line.textContent = error.message));
+			return;
+		}
 		draw();
 		planning = plans();
+		if (key === "part") look();
 	});
 
 	function draw() {
@@ -68,51 +86,131 @@ export function exportDialog(surface, view) {
 		if (!presets) return;
 		const [own] = presets.sizes;
 		const { fps } = report();
-		const parts = [
-			{ kind: "field", key: "name", label: say("Name", "Nama"), side: choice.name || (plan?.file.replace(/\.\w+$/, "") ?? "") },
-			{
+		const formats = view.formats;
+		if (!formats.includes(choice.as)) choice.as = formats[0];
+		const listed = (names, wanted) => wanted.map((key) => ({ key, label: say(...names[key]) }));
+		const parts = [{ kind: "field", key: "name", label: say("Name", "Nama"), side: choice.name || (plan?.file.replace(/\.\w+$/, "") ?? "") }];
+		if (formats.length > 1) parts.push({ kind: "choice", key: "as", label: "Format", side: choice.as, items: listed(FORMATS, formats) });
+		if (marked())
+			parts.push({ kind: "choice", key: "part", label: say("Part", "Bagian"), side: choice.part, items: [{ key: "all", label: say("All", "Semua") }, { key: "marks", label: say("In to Out", "In sampai Out") }] });
+		const asked = {
+			size: () => ({
 				kind: "choice",
 				key: "size",
 				label: say("Size", "Ukuran"),
 				side: choice.size || String(own.size),
 				items: presets.sizes.map(({ size, width, height, name }) => ({ key: String(size), label: `${name}  (${width} × ${height})` })),
-			},
-			{
+			}),
+			fps: () => ({
 				kind: "choice",
 				key: "fps",
 				label: "FPS",
 				side: choice.fps || String(fps),
 				items: [...new Set([...presets.fps, fps])].sort((a, b) => a - b).map((rate) => ({ key: String(rate), label: `${Math.round(rate * 100) / 100}` })),
-			},
-			{
+			}),
+			quality: () => ({
 				kind: "choice",
 				key: "quality",
 				label: say("Quality", "Kualitas"),
 				side: choice.quality,
-				items: presets.qualities.map(({ quality }) => ({ key: quality, label: say(...QUALITIES[quality]) })),
-			},
-		];
+				items: listed(QUALITIES, presets.qualities.map(({ quality }) => quality)),
+			}),
+			width: () => ({
+				kind: "choice",
+				key: "width",
+				label: say("Width", "Lebar"),
+				side: choice.width || String(plan?.width ?? ""),
+				items: presets.gifWidths.map((width) => ({ key: String(width), label: `${width} px` })),
+			}),
+			colors: () => ({
+				kind: "choice",
+				key: "colors",
+				label: say("Colors", "Warna"),
+				side: choice.colors,
+				items: [{ key: "smaller", label: say("Smaller file", "File lebih kecil") }, { key: "better", label: say("Better", "Lebih bagus") }],
+			}),
+			loudness: () => ({
+				kind: "choice",
+				key: "loudness",
+				label: say("Loudness", "Keras suara"),
+				side: choice.loudness,
+				items: [{ key: "", label: say("As it is", "Apa adanya") }, { key: "-14", label: "-14 LUFS (YouTube, TikTok)" }, { key: "-16", label: "-16 LUFS (podcast)" }],
+			}),
+		};
+		// Loudness comes with the writers that measure the sound.
+		for (const key of ASKED[choice.as]) if (key !== "loudness" || formats.includes("wav")) parts.push(asked[key]());
 		if (plan?.emptyStart)
 			parts.push({ kind: "switch", key: "skip", label: say("Skip the empty start", "Lewati awal yang kosong"), side: choice.skip ? "on" : "" });
+		const extras = [
+			[plan?.subtitles, "subtitles", say("Subtitles (SRT)", "Subtitle (SRT)")],
+			[plan?.chapters, "chapters", say("Copy chapters", "Salin bab")],
+			[credits().length > 0, "credits", say("Copy credits", "Salin kredit")],
+		];
+		for (const [there, key, label] of extras) if (there) parts.push({ kind: "button", key, label });
 		panel.show("export", parts);
 		if (!writing && plan) line.textContent = say(`About ${sizeOf(plan.bytes)}`, `Sekitar ${sizeOf(plan.bytes)}`);
 	}
+
+	/** Who has to be named for the files that are in it: a line for each. */
+	function credits() {
+		const used = new Set(plan?.media?.map(({ id }) => id));
+		return fileList()
+			.filter(({ id, credit }) => credit && used.has(id))
+			.map(({ name, credit: { by, licence, page } }) => [by ? `${name} (${by})` : name, licence, page].filter(Boolean).join(", "));
+	}
+
+	const copy = async (text) => {
+		await navigator.clipboard.writeText(text);
+		line.textContent = say("Copied", "Disalin");
+	};
+	const EXTRAS = {
+		async subtitles() {
+			const { do: name, ...fields } = plan.subtitles;
+			const { text } = await answerOf(name, fields);
+			saveAs(new Blob([text], { type: "application/x-subrip" }), plan.file.replace(/\.\w+$/, ".srt"));
+		},
+		chapters: () => copy(plan.chapters),
+		credits: () => copy(credits().join("\n")),
+	};
+
+	/** What is worth a look before. A later question wins. */
+	let looked = 0;
+	async function look() {
+		const mine = ++looked;
+		const found = await ask("export.check", { ...ownFiles(), ...partOf(), list: true }).catch((error) => {
+			console.info(`No look at the film: ${error.message}`);
+			return {};
+		});
+		if (mine !== looked) return;
+		looks.replaceChildren(
+			...findingRows(found.list ?? [], (at) => {
+				shut();
+				send({ kind: "go", scene: where().scene, at: Math.round(at * SECOND) });
+			}),
+		);
+	}
+
+	/** The server knows its files itself. */
+	const ownFiles = () => (sharedSeat() ? {} : { media: fileList() });
+	const partOf = () => (choice.part === "marks" && marked()) || {};
 
 	/** Asks for the plan of what is chosen. A later choice wins over an answer that is on its way. */
 	let asked = 0;
 	async function plans() {
 		const mine = ++asked;
-		const { size, fps, quality, name } = choice;
+		const { as, name } = choice;
 		try {
-			// The server knows its files itself.
-			const files = sharedSeat() ? {} : { media: fileList() };
-			const made = await ask("export.plan", { ...files, quality, ...(size && { size: Number(size) }), ...(fps && { fps: Number(fps) }), ...(name.trim() && { name }) });
+			// A missing file is among what is worth a look, and holds nothing back.
+			const fields = { as, allowMissing: true, ...partOf(), ...(name.trim() && { name }), ...(as !== "gif" && { subtitles: "srt" }) };
+			for (const key of ASKED[as]) if (choice[key]) fields[key] = Number(choice[key]) || choice[key];
+			const made = await ask("export.plan", { ...ownFiles(), ...fields });
 			if (mine !== asked) return;
 			plan = made;
 		} catch (error) {
 			if (mine !== asked) return;
 			plan = null;
-			line.textContent = error.message;
+			// That line is for an agent.
+			line.textContent = /^Nothing (shows|is heard)/.test(error.message) ? say("There is nothing here to export", "Tidak ada yang bisa diekspor di sini") : error.message;
 		}
 		draw();
 	}
@@ -126,13 +224,15 @@ export function exportDialog(surface, view) {
 		if (!writing) {
 			plan = null;
 			line.textContent = "";
-			choice = { ...choice, name: "", size: "", fps: "" };
+			choice = { ...choice, name: "", size: "", fps: "", width: "", part: "all" };
+			looks.replaceChildren();
 		}
 		draw();
 		dialog.showModal();
 		if (writing) return;
 		try {
 			presets = await ask("export.presets");
+			look();
 			await (planning = plans());
 		} catch (error) {
 			line.textContent = error.message;
@@ -153,7 +253,7 @@ export function exportDialog(surface, view) {
 		let file = null;
 		if (window.showSaveFilePicker) {
 			try {
-				file = await showSaveFilePicker({ suggestedName: mine.file, types: [{ description: "MP4", accept: { "video/mp4": [".mp4"] } }] });
+				file = await showSaveFilePicker({ suggestedName: mine.file, types: [{ description: mine.as.toUpperCase(), accept: { [TYPES[mine.as]]: [`.${mine.as}`] } }] });
 			} catch {
 				// The person closed the window.
 				return;
@@ -163,20 +263,23 @@ export function exportDialog(surface, view) {
 		bar.value = 0;
 		line.textContent = say("Getting ready", "Bersiap");
 		draw();
-		const [top, under] = mine.fps;
+		const [top, under] = mine.fps ?? [30, 1];
 		let film = null;
 		try {
 			film = await frozenFilm(media.facts());
 			const from = choice.skip && mine.emptyStart ? mine.emptyStart : mine.from;
 			const made = await view.export({
 				film,
+				as: mine.as,
 				from,
 				to: mine.to,
-				width: mine.width,
-				height: mine.height,
-				fps: top / under,
+				...(mine.width && { width: mine.width, height: mine.height, fps: top / under }),
 				bitrate: mine.bitrate,
+				colors: mine.colors,
+				loop: mine.loop,
 				sound: !!mine.sound,
+				loudness: mine.sound?.loudness,
+				ceiling: mine.sound?.ceiling,
 				...(file && { file }),
 				signal: writing.signal,
 				progress(share) {
@@ -184,7 +287,7 @@ export function exportDialog(surface, view) {
 					line.textContent = `${Math.floor(share * 100)}%`;
 				},
 			});
-			if (made.bytes) saveAs(new Blob([made.bytes], { type: "video/mp4" }), mine.file);
+			if (made.bytes) saveAs(new Blob([made.bytes], { type: TYPES[mine.as] }), mine.file);
 			line.textContent = say(`Done: ${mine.file}, ${sizeOf(made.size)}`, `Selesai: ${mine.file}, ${sizeOf(made.size)}`);
 			const problems = made.notes.map(({ name, problem }) => (name ? `${media.get(name)?.info.name ?? name}: ${problem}` : problem));
 			note([line.textContent, ...new Set(problems)].join(". "));
