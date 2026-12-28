@@ -59,6 +59,8 @@ function putBack({ parts, moved, node }) {
  */
 export function pose(model, settings, clock) {
 	const { parts, moved, node } = model;
+	// A text has no file: its letters are set anew.
+	model.set?.(settings);
 	putBack(model);
 	animate(model, settings, clock);
 	for (const [name, change] of settings.parts) {
@@ -151,7 +153,8 @@ export function copyOf(model, nth) {
 	return nth === 0 ? model : model.copies[nth - 1];
 }
 
-export function dispose({ root, copies }) {
+export function dispose({ root, copies, letGo }) {
+	if (letGo) return letGo();
 	for (const { root: copy } of copies) {
 		for (const material of releaseShading(copy)) material.dispose();
 		copy.traverse((object) => object.isSkinnedMesh && object.skeleton.dispose());

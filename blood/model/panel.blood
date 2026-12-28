@@ -1,11 +1,11 @@
-/// The tab "3D" of the settings: a model, and the camera, the lights and the ground of a 3D scene. `press.blood` does
+/// The tab "3D" of the settings: a model, a text in 3D, and the camera, the lights and the ground of a 3D scene. `press.blood` does
 /// what a press or a typed value asks for. The key of a slider or a color is the setting's own name, that of a list
 /// "pick:NAME", that of a switch "flag:NAME".
 namespace model
 
 /// What the selected clips are.
 @derive(Eq)
-priv enum Kind { Alone, Stands, Camera, Light, Ground, Room, Nothing }
+priv enum Kind { Alone, Stands, Letters, Camera, Light, Ground, Room, Nothing }
 
 /// A setting with a slider, or a color: its name for a person, and what a person sees of it.
 priv struct Slide { key: str, en: str, id: str, slider: animation.Slider }
@@ -24,6 +24,13 @@ priv fn tint_line(key: str, en: str, id: str) -> Slide { Slide { key: key.clone(
 
 priv fn placing_lines() -> Vec<Slide> {
     [line("modelScale", "Scale", "Skala", 0.1, 5.0, 0.01, ""), degrees("rotationX", "Rotation X", "Putaran X"), degrees("rotationY", "Rotation Y", "Putaran Y"), degrees("rotationZ", "Rotation Z", "Putaran Z")]
+}
+
+/// How a text in 3D is made. Flat and toon shading have neither shine nor metal.
+priv fn letter_lines(how: str) -> Vec<Slide> {
+    let out: Vec<Slide> = [line("text3d.depth", "Depth", "Ketebalan", 0.0, 150.0, 0.5, "%"), tint_line("text3d.sideColor", "Side color", "Warna sisi")]
+    if how == "file" { out.append_move([line("text3d.shine", "Shine", "Kilau", 0.0, 100.0, 1.0, "%"), line("text3d.metal", "Metal", "Logam", 0.0, 100.0, 1.0, "%")]) }
+    out
 }
 
 /// `own`: the camera of a model alone, which looks at a point in the model's units.
@@ -109,6 +116,7 @@ priv fn edge_line() -> Slide { line("modelSoftEdge", "Feather", "Kelembutan tepi
 /// Numbers with one value for the whole clip.
 priv fn still_lines() -> Vec<Slide> {
     [
+        line("text3d.edge", "Edge size", "Ukuran tepi", 0.0, 8.0, 0.1, "%")
         line("modelAnimationSpeed", "Animation speed", "Kecepatan animasi", 0.0, 4.0, 0.05, "x"), line("modelAnimationStart", "Start at", "Mulai di", 0.0, 60.0, 0.01, "s")
         share("held.strength", "Strength", "Kekuatan", 200.0), share("held.smooth", "Smoothing", "Penghalusan", 100.0), Slide { key: "held.start", en: "Starts at", id: "Mulai di", slider: animation.Slider { least: 0.0, most: std.f64.INFINITY, step: 0.1, unit: "s" } }
     ]
@@ -117,7 +125,7 @@ priv fn still_lines() -> Vec<Slide> {
 /// The slider or color of this name, wherever it stands.
 priv fn line_of(key: str) -> Option<Slide> {
     let all = placing_lines()
-    for more in [camera_lines(true), camera_lines(false), look_lines(), own_light_lines(), light_lines("spot", ""), light_lines("surroundings", "sky"), light_lines("surroundings", "photo"), shadow_lines(), ground_lines(true), ground_lines(false), shading_lines("flat"), shading_lines("toon"), own_shadow_lines(), background_lines("gradient"), background_lines("sky"), [edge_line()], still_lines()] { all.append_cloned(more) }
+    for more in [letter_lines("file"), camera_lines(true), camera_lines(false), look_lines(), own_light_lines(), light_lines("spot", ""), light_lines("surroundings", "sky"), light_lines("surroundings", "photo"), shadow_lines(), ground_lines(true), ground_lines(false), shading_lines("flat"), shading_lines("toon"), own_shadow_lines(), background_lines("gradient"), background_lines("sky"), [edge_line()], still_lines()] { all.append_cloned(more) }
     let i = all.find_index({ x => x.key == key })?
     .Some(all[i].clone())
 }
@@ -128,6 +136,7 @@ priv fn word(key: str, en: str, id: str) -> animation.Item { animation.item(key,
 priv fn list_of(key: str) -> Option<(str, str, Vec<animation.Item>)> {
     .Some(match key {
         "modelPlacement" => ("Placement", "Penempatan", [word("fit", "Fit to the frame", "Pas di layar"), word("file", "As in the file", "Sesuai file")]),
+        "text3d.edgeShape" => ("Edge shape", "Bentuk tepi", [word("round", "Rounded edge", "Tepi membulat"), word("straight", "Straight edge", "Tepi lurus")]),
         "modelTexture" => ("Textures", "Tekstur", [word("smooth", "Smooth", "Halus"), word("pixel", "Pixel (crisp)", "Pixel (tajam)")]),
         "modelShading" => ("Shading", "Pencahayaan", [word("file", "As in the file", "Sesuai file"), word("flat", "Flat light", "Cahaya datar"), word("toon", "Toon (cel shading)", "Toon (cel shading)")]),
         "modelAnimation" => ("File animation", "Animasi file", [word("play", "Play", "Putar"), word("still", "Hold one frame", "Tahan satu frame")]),
@@ -153,6 +162,8 @@ priv const MOTIONS: [(str, str, str); 10] = [
     ("cheer", "Cheer", "Sorak"), ("walk", "Walk", "Jalan"), ("jump", "Jump", "Lompat"), ("talk", "Talk", "Bicara"), ("idle", "Breathe", "Bernapas"),
 ]
 
+priv const LETTER_NAMES: [(str, str, str); 4] = [("clean", "Clean", "Polos"), ("gold", "Gold", "Emas"), ("chrome", "Chrome", "Krom"), ("toon", "Toon", "Toon")]
+
 priv const LIGHTINGS: [(str, str, str); 6] = [
     ("three-point", "Three-point", "Tiga titik"), ("sunny", "Sunny day", "Siang cerah"), ("soft", "Bright room", "Ruangan terang"), ("sunset", "Sunset", "Matahari terbenam"), ("neon", "Neon", "Neon"), ("night", "Night", "Malam"),
 ]
@@ -162,7 +173,7 @@ priv fn kind_of(p: project.Project, s: project.Scene, ids: Vec<str>) -> Kind {
     let out: Option<Kind> = .None
     for id in ids {
         let c = s.clip(id) ?? continue
-        let now: Kind = if is_model(c) { if s.is_3d() { .Stands } else { .Alone } } else if is_graphic(c, CAMERA) { .Camera } else if is_graphic(c, LIGHT) { .Light } else if is_graphic(c, GROUND) { .Ground } else if room_in(p, c).is_some() { .Room } else { .Nothing }
+        let now: Kind = if is_model(c) { if s.is_3d() { .Stands } else { .Alone } } else if is_solid(c) { .Letters } else if is_graphic(c, CAMERA) { .Camera } else if is_graphic(c, LIGHT) { .Light } else if is_graphic(c, GROUND) { .Ground } else if room_in(p, c).is_some() { .Room } else { .Nothing }
         if out is .Some(was) { if was != now { return .Nothing } }
         out = .Some(now)
     }
@@ -185,6 +196,7 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     match kind_of(p, s, ids) {
         .Alone => model_parts(mut sheet, p, s, ids, at, true),
         .Stands => model_parts(mut sheet, p, s, ids, at, false),
+        .Letters => letter_parts(mut sheet, p, s, ids, at),
         .Camera => camera_parts(mut sheet, ask, p, s, ids, at),
         .Light => light_parts(mut sheet, p, s, ids, at),
         .Ground => {
@@ -200,12 +212,7 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
 priv fn model_parts(mut sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time, alone: bool) {
     pick(mut sheet, s, ids, "modelPlacement")
     sliders(mut sheet, p, s, ids, at, placing_lines())
-    if !alone {
-        for key in ["transform.castShadow", "transform.receiveShadow"] { flag(mut sheet, s, ids, key) }
-        sheet.hint("room", "This clip uses the 3D scene's camera and lights.", "Klip ini memakai kamera dan lampu adegan 3D.")
-    } else {
-        sheet.button("into", "Put in a 3D scene", "Gabungkan ke adegan 3D", true)
-    }
+    room_or_into(mut sheet, s, ids, alone)
     if ids.all({ id => if s.clip(id) is .Some(c) { can_act(c) } else { false } }) {
         sheet.fold("motions", "Ready-made motions", "Gerakan siap pakai", true)
         sheet.hint("motionsHint", "Added at the playhead, as keyframes. Breathing fills the whole clip.", "Masuk di playhead sebagai keyframe. Bernapas mengisi seluruh klip.")
@@ -226,19 +233,50 @@ priv fn model_parts(mut sheet: animation.Sheet, p: project.Project, s: project.S
         }
         still(mut sheet, s, ids, "modelAnimationStart")
     }
-    if alone {
-        sheet.fold("camera", "Camera", "Kamera", false)
-        sliders(mut sheet, p, s, ids, at, camera_lines(true))
-        sheet.fold("light", "Light", "Cahaya", false)
-        sliders(mut sheet, p, s, ids, at, own_light_lines())
-        sheet.fold("stage", "Shadow & background", "Bayangan & latar", false)
-        pick(mut sheet, s, ids, "modelShadow")
-        if word_of_all(s, ids, "modelShadow") != "off" { sliders(mut sheet, p, s, ids, at, own_shadow_lines()) }
-        pick(mut sheet, s, ids, "modelBackground")
-        sliders(mut sheet, p, s, ids, at, background_lines(word_of_all(s, ids, "modelBackground")))
-        sliders(mut sheet, p, s, ids, at, [edge_line()])
-    }
+    if alone { stage_parts(mut sheet, p, s, ids, at) }
     sheet.fold_ends()
+}
+
+/// What one can do about the space a clip stands in, or could.
+priv fn room_or_into(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, alone: bool) {
+    if alone {
+        sheet.button("into", "Put in a 3D scene", "Gabungkan ke adegan 3D", true)
+        return
+    }
+    for key in ["transform.castShadow", "transform.receiveShadow"] { flag(mut sheet, s, ids, key) }
+    sheet.hint("room", "This clip uses the 3D scene's camera and lights.", "Klip ini memakai kamera dan lampu adegan 3D.")
+}
+
+/// The camera, the light and the background that a model or a text alone has for itself.
+priv fn stage_parts(mut sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
+    sheet.fold("camera", "Camera", "Kamera", false)
+    sliders(mut sheet, p, s, ids, at, camera_lines(true))
+    sheet.fold("light", "Light", "Cahaya", false)
+    sliders(mut sheet, p, s, ids, at, own_light_lines())
+    sheet.fold("stage", "Shadow & background", "Bayangan & latar", false)
+    pick(mut sheet, s, ids, "modelShadow")
+    if word_of_all(s, ids, "modelShadow") != "off" { sliders(mut sheet, p, s, ids, at, own_shadow_lines()) }
+    pick(mut sheet, s, ids, "modelBackground")
+    sliders(mut sheet, p, s, ids, at, background_lines(word_of_all(s, ids, "modelBackground")))
+    sliders(mut sheet, p, s, ids, at, [edge_line()])
+}
+
+/// A text in 3D. The switch that makes it one is with the other settings of a text.
+priv fn letter_parts(mut sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
+    sheet.title("looks", "3D look", "Tampilan 3D")
+    for x in LETTER_NAMES { sheet.button("look:${x.0}", x.1, x.2, true) }
+    let how = word_of_all(s, ids, "modelShading")
+    sliders(mut sheet, p, s, ids, at, letter_lines(how))
+    still(mut sheet, s, ids, "text3d.edge")
+    pick(mut sheet, s, ids, "text3d.edgeShape")
+    sliders(mut sheet, p, s, ids, at, placing_lines())
+    room_or_into(mut sheet, s, ids, !s.is_3d())
+    sheet.fold("shading", "Shading", "Pencahayaan", false)
+    pick(mut sheet, s, ids, "modelShading")
+    sliders(mut sheet, p, s, ids, at, shading_lines(how))
+    if !s.is_3d() { stage_parts(mut sheet, p, s, ids, at) }
+    sheet.fold_ends()
+    sheet.hint("flatParts", "3D text has no outline, glow, background box or underline. For an outline, pick the Toon look.", "Teks 3D tidak punya garis tepi, pendar, kotak latar, atau garis bawah. Untuk garis luar, pilih tampilan Toon.")
 }
 
 /// Whether the ready-made motions have limbs to move. Of a file nobody has read yet it is not known: they are offered.
@@ -362,6 +400,11 @@ priv fn still(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, key: 
 
 priv fn pick(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, key: str) {
     let (en, id, items) = list_of(key) ?? return
+    // A text has no file.
+    if ids.all({ x => if s.clip(x) is .Some(c) { is_solid(c) } else { false } }) {
+        if key == "modelShading" { items[0] = word("file", "Realistic", "Realistis") }
+        if key == "modelShadow" { items[2] = word("all", "On the ground and the text", "Di tanah dan teks") }
+    }
     sheet.choice("pick:${key}", en, id, word_of_all(s, ids, key), items)
 }
 

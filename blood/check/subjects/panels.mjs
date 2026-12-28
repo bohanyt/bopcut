@@ -40,6 +40,22 @@ const BIN = [
 	{ kind: "end", key: "e" },
 ];
 
+const CURVES = [
+	{
+		kind: "curve",
+		key: "tones",
+		label: "Curves",
+		channels: [
+			{ key: "tones.all", label: "All colors", color: "#ffffff", side: "0/0 0.5/0.7 1/1" },
+			{ key: "tones.red", label: "Red", color: "#ff5a52", side: "0/0 1/1" },
+		],
+		least: 2,
+		most: 16,
+	},
+	{ kind: "area", key: "area", label: "Area", clip: "c4", side: "0.6 0.1 0.2 0.3" },
+	{ kind: "pick", key: "follow", label: "Follow a point", clip: "c4", color: true },
+];
+
 export default async function (page, check) {
 	const { tab } = page;
 	/** Shows a made-up panel. What a person does in it is kept in `window.did`. */
@@ -68,6 +84,65 @@ export default async function (page, check) {
 	};
 	/** An input of the settings by its name. */
 	const input = (label, type = "text") => tab.locator(`#settings input[type="${type}"][aria-label="${label}"]`);
+
+	await check("a curve is drawn by hand", async () => {
+		await page.readZoom();
+		await page.seek(12000);
+		await page.click((await page.clip("Reaction")).x + 20, FILM);
+		await show("settings", CURVES);
+		await page.wait();
+		const graph = tab.locator("#settings .graph");
+		const at = async (x, y) => {
+			await graph.evaluate((element) => element.scrollIntoView({ block: "center" }));
+			const box = await graph.boundingBox();
+			return [box.x + box.width * x, box.y + box.height * (1 - y)];
+		};
+		const drag = async (from, to) => {
+			await tab.mouse.move(...(await at(...from)));
+			await tab.mouse.down();
+			await tab.mouse.move(...(await at(...to)), { steps: 4 });
+			await tab.mouse.up();
+			return (await did()).pop();
+		};
+		const [, , now] = /^typed (\S+) (.*)$/.exec(await drag([0.5, 0.7], [0.5, 0.4])) ?? [];
+		if (!/^0\/0 0\.5\d*\/0\.4\d* 1\/1$/.test(now ?? "")) throw Error(`the points after a drag: "${now}"`);
+		await show("settings", CURVES);
+		await page.wait();
+		const gone = await drag([0.5, 0.7], [0.5, 1.4]);
+		equal(gone, "typed tones.all 0/0 1/1", "after a point is dragged out");
+		await tab.locator('#settings .channels button[aria-label="Red"]').click();
+		const more = await drag([0.25, 0.25], [0.25, 0.4]);
+		if (!/^typed tones\.red 0\/0 0\.2\d*\/0\.\d+ 1\/1$/.test(more)) throw Error(`a new point of the other channel: "${more}"`);
+		await page.look("curve");
+	});
+
+	await check("a box and a cross lie over the clip in the preview", async () => {
+		await show("settings", CURVES);
+		await page.wait();
+		const stage = await tab.locator("#preview").boundingBox();
+		const on = (x, y) => [stage.x + stage.width * x, stage.y + stage.height * y];
+		await page.look("area");
+		await tab.mouse.move(...on(0.7, 0.25));
+		await tab.mouse.down();
+		await tab.mouse.move(...on(0.5, 0.45), { steps: 4 });
+		await tab.mouse.up();
+		const moved = (await did()).pop();
+		const [x, y, w, h] = moved.replace("typed area ", "").split(" ").map(Number);
+		if (Math.abs(x - 0.4) > 0.02 || Math.abs(y - 0.3) > 0.02 || w !== 0.2 || h !== 0.3) throw Error(`the box after a drag: "${moved}"`);
+		await tab.locator("#settings .pick").click();
+		await page.look("pick");
+		await page.click(...on(0.05, 0.9));
+		let picked = "";
+		for (let i = 0; i < 50 && !/^typed follow/.test(picked); i++) {
+			await page.wait(100);
+			picked = (await did()).pop() ?? "";
+		}
+		if (!/^typed follow 0\.0[45]\d* 0\.(89|9)\d* #[0-9a-f]{6}$/.test(picked)) throw Error(`the place and its color: "${picked}"`);
+		await tab.evaluate(() => editor.showSample(null));
+		await page.wait();
+		equal(await tab.locator("#over").isVisible(), false, "the box, once the panel is another");
+		return picked.replace("typed follow ", "");
+	});
 
 	await check("the clip's name, kind and times stand over the settings", async () => {
 		await page.click((await page.clip("Reaction")).x + 20, FILM);

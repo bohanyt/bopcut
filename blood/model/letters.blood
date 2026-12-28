@@ -1,0 +1,55 @@
+/// Text in 3D: letters with a thickness. Alone they have a camera and a light of their own, as a model has; in a 3D
+/// scene they have those of the scene. Each word and letter is a part, "word_1", "letter_1", counted as they are read.
+namespace model
+
+priv fn letter_names() -> Vec<Short> {
+    [
+        Short { name: "depth", key: "text3d.depth" }, Short { name: "edge", key: "text3d.edge" }, Short { name: "edges", key: "text3d.edgeShape" }, Short { name: "color", key: "color" },
+        Short { name: "side", key: "text3d.sideColor" }, Short { name: "shine", key: "text3d.shine" }, Short { name: "metal", key: "text3d.metal" },
+    ]
+}
+
+/// Whether the clip has a body in space: a model, or a text in 3D.
+priv fn has_body(c: project.Clip) -> bool { is_model(c) || is_solid(c) }
+
+/// Refuses a clip that has no body, and says how a text gets one.
+priv fn need_body(c: project.Clip) fails { animation.Stop } {
+    if is_solid(c) { return }
+    if c.content is .Text(said) { if said is .None { fail animation.stop("The letters of \"${called(c)}\" are flat. Send model.letters with {\"clip\":${feature.quoted(called(c))}} to give them a thickness.") } }
+    need_model(c)?
+}
+
+/// The part of a text in 3D that a message names.
+priv fn letter_part(c: project.Clip, sent: str) -> str fails { animation.Stop } {
+    let name = sent.trim().lower().replace(" ", "_").replace("-", "_")
+    for kind in ["word_", "letter_"] {
+        let nth = std.text.strip_prefix(name, kind) catch { std.NotFound { .. } => continue }
+        let n = std.num.parse_f64(nth) catch { std.Malformed { .. } => 0.0 }
+        if n >= 1.0 && n < 100000.0 && animation.num(n) == nth { return name }
+    }
+    fail animation.stop("The parts of the text \"${called(c)}\" are its words and letters, counted from 1 without the spaces: \"word_1\", \"letter_3\".")
+}
+
+priv fn letters(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "clip on look ${names_said(letter_names())} at seconds ease easing")?
+    let at = spot_of(ask, p, "clip")?
+    need_free(p, at)?
+    let s = p.scene(at.scene) ?? fail animation.stop(animation.NO_SCENE)
+    let old = s.clip(at.clip) ?? fail animation.stop(clips_line(p))
+    let .Text(said) = old.content else { fail animation.stop("\"${called(old)}\" is ${old.content.kind()}, and has no letters. Send the name of a text.") }
+    if said is .Some(_) { fail animation.stop("\"${called(old)}\" is a caption, and those stay flat: its words are timed one by one. Use a text of its own.") }
+    let new = old.to_owned()
+    let on = animation.flag_in(ask, "on")? ?? true
+    let look = animation.field_text(ask, "look")? ?? ""
+    let asks = !look.is_empty() || letter_names().any({ x => feature.has(ask, x.name) })
+    if !on {
+        if asks { fail animation.stop("\"on\":false makes the letters flat again. Send it alone.") }
+        new.params.set("text3d.enabled", .Flag(false))
+        return changed(ask, p, "Flat text", at.scene, old, new)?
+    }
+    if is_solid(old) && !asks { fail animation.stop("\"${called(old)}\" is in 3D already. Send \"look\" (${std.text.join([x.clone() for x in picture.LETTER_LOOKS], ", ")}), ${std.text.join(["\"${x.name}\"" for x in letter_names()], ", ")}. model.place turns it, model.camera, model.light and model.style work as on a model.") }
+    if !is_solid(old) { picture.stand_letters_up(mut new) }
+    if !look.is_empty() && !picture.put_letter_look(mut new, look) { fail animation.stop("\"look\" is one of: ${std.text.join([x.clone() for x in picture.LETTER_LOOKS], ", ")}.") }
+    let _ = put_named(ask, mut new, letter_names(), span_of(ask, new, 0.5)?)?
+    changed(ask, p, "3D text", at.scene, old, new)?
+}

@@ -69,6 +69,8 @@
 /* A number: its slider, the number itself, the mark of a keyframe. */
 .panel .number .box { grid-column: 3; display: flex; align-items: center; width: 62px; padding: 0 6px; }
 .panel .number > .name + .box { grid-column: 2 / 4; justify-self: end; width: 84px; }
+/* Without a mark it ends where the other controls end. */
+.panel .number > .box:last-child { grid-column-end: -1; }
 .panel .number .box:focus-within { border-color: var(--accent); }
 .panel .number .box input { flex: 1; height: 100%; padding: 0; border: 0; background: none; text-align: end; font-variant-numeric: tabular-nums; }
 .panel .number .box input:not(:focus) { cursor: ew-resize; }
@@ -94,6 +96,12 @@
 .panel button.mark[aria-pressed="true"] { color: var(--accent); }
 .panel button.mark[aria-pressed="true"] path { fill: currentColor; }
 
+/* In a narrow panel the names get the room. */
+@container (width < 260px) {
+	.panel .row { grid-template-columns: minmax(56px, 40%) minmax(0, 1fr) auto auto; column-gap: 6px; }
+	.panel .number .box { width: 58px; padding: 0 4px; }
+}
+
 /* Numbers without a box, in the colour of what can be changed. */
 .plain-numbers .panel .number .box { border-color: transparent; background: none; }
 .plain-numbers .panel .number .box input:not(:focus) { color: color-mix(in srgb, var(--accent) 78%, #fff); text-decoration: underline dotted 1px; text-underline-offset: 3px; }
@@ -116,6 +124,8 @@
 .panel .color button.signed { grid-column: 2; width: 20px; height: 20px; color: var(--quiet); }
 
 .panel .buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Many of them stand in columns. */
+.panel .buttons:has(> :nth-child(5)) { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }
 .panel .buttons button {
 	display: flex;
 	align-items: center;
@@ -137,7 +147,13 @@
 .panel button.more:hover { background: none; color: var(--ink); }
 .panel button.more svg { width: 12px; height: 12px; color: var(--quiet); transition: transform 0.12s; }
 .panel button.more[aria-expanded="true"] svg { transform: rotate(90deg); }
-.panel * + button.more { margin-top: 10px; padding-top: 0; }
+.panel * + :is(button.more, .plays) { margin-top: 10px; padding-top: 0; }
+.panel .inside:not([hidden]) + :not(button.more, .plays) { margin-top: 10px; }
+.panel button.more .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.panel button.more .side { flex: none; color: var(--quiet); font-weight: 400; }
+.panel .plays { display: flex; align-items: center; gap: 4px; }
+.panel .plays button.more { flex: 1; min-width: 0; margin: 0; }
+.panel .plays .signed { flex: none; }
 
 .panel .search { position: sticky; top: calc(-1 * var(--edge)); z-index: 1; display: flex; align-items: center; margin: 0 0 8px; padding: 2px 0; background: var(--panel); }
 .panel .search svg { position: absolute; left: 8px; width: 13px; height: 13px; color: var(--quiet); }
@@ -151,9 +167,31 @@
 .panel .sample .word { max-width: 100%; padding: 0.08em 0.2em; font-size: 14px; line-height: 1.15; text-align: center; white-space: normal; overflow-wrap: break-word; paint-order: stroke fill; }
 .panel .sample .word span { paint-order: stroke fill; }
 
+/* A curve that is drawn by hand, with a dot for each of its channels. */
+.panel .curve .row { grid-template-columns: minmax(0, 1fr) auto; }
+.panel .channels { display: flex; gap: 2px; }
+.panel .channels button { display: grid; place-items: center; width: 24px; min-width: 0; height: 24px; padding: 0; background: none; border-radius: var(--radius); }
+.panel .channels button::before { content: ""; width: 11px; height: 11px; border-radius: 50%; background: var(--of); opacity: 0.55; }
+.panel .channels button[aria-selected="true"] { background: var(--button); }
+.panel .channels button[aria-selected="true"]::before { opacity: 1; }
+.panel .graph { display: block; width: 100%; max-width: min(300px, 26vh); aspect-ratio: 1; margin: 4px auto 0; overflow: visible; border-radius: var(--radius); background: var(--field); color: var(--ink); touch-action: none; cursor: crosshair; }
+.panel .graph path { fill: none; vector-effect: non-scaling-stroke; }
+.panel .graph .grid { stroke: var(--line); stroke-width: 1px; }
+.panel .graph .line { stroke: currentColor; stroke-width: 1.5px; }
+.panel .graph.differ { color: var(--quiet) !important; }
+.panel .graph circle { fill: var(--field); stroke: currentColor; stroke-width: 1.5px; vector-effect: non-scaling-stroke; cursor: grab; outline: none; }
+.panel .graph circle:is(:hover, :focus) { fill: currentColor; }
+
+.panel .area .size { grid-column: 2 / -1; justify-self: end; color: var(--field-ink); font: 400 var(--quiet-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.panel button.pick { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; }
+.panel button.pick svg { width: 15px; height: 15px; }
+.panel button.pick[aria-pressed="true"] { background: var(--accent); color: #fff; }
+
 .panel .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px 8px; }
 .panel button.tile { display: block; height: auto; min-width: 0; padding: 0; background: none; text-align: start; cursor: grab; }
 .panel button.tile:hover { background: none; }
+.panel button.tile.opens { cursor: pointer; }
+.panel button.tile.opens .add { display: none; }
 .panel .face { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius); background: var(--field); color: var(--quiet); }
 .panel .face canvas { grid-area: 1 / 1; width: 100%; height: 100%; }
 .panel .face svg.kind { grid-area: 1 / 1; width: 22px; height: 22px; }

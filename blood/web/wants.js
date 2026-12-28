@@ -1,0 +1,118 @@
+// What the messages of the panels need from outside the project, for `Editor.learn` in editor/wants.blood: the
+// files, the date, and the words somebody speaks.
+import { onFrame, onMade, onStartedAgain, send, tell } from "./bridge.js";
+import { media, SECOND } from "./media.js";
+import { giveBack, givenBy } from "./projects.js";
+
+/** The messages that want the words of every file. The server has them. */
+const WORDS = new Set(["text.press", "moments.press", "moments.typed"]);
+const KINDS = { video: "video", image: "image", sound: "audio", lut: "lut", model: "model" };
+
+const know = (field, value, by = tell) => by({ kind: "known", field, json: JSON.stringify(value) });
+
+/** The files of the project as the packages take them: `media` in `wants.txt`. */
+export const fileList = () => [
+	...media.all().map(({ what, info, seconds, width, height, silent, credit, words }) => ({
+		id: info.id,
+		name: info.name,
+		kind: KINDS[what],
+		...((what === "video" || what === "sound") && { length: info.len / SECOND || seconds }),
+		...(width > 0 && height > 0 && { width, height }),
+		...(silent && { silent }),
+		...(words !== undefined && { words }),
+		...(credit && { credit }),
+	})),
+	...media.gone.map(({ id, name, kind, credit }) => ({ id, name, kind, missing: true, ...(credit && { credit }) })),
+];
+
+/** What a window that starts again has to hear again, by its field. */
+const lasting = new Map();
+
+/** Tells something that holds until it is told anew: what the recorder does ("recorder"), what was found ("finding"). */
+export function tellLasting(field, value) {
+	lasting.set(field, value);
+	know(field, value, send);
+}
+
+/** The packages that keep something for the person beside all projects, and what that is now. */
+const KEEPING = ["text"];
+const libraries = new Map();
+function keepLibrary(pack, library, by = send) {
+	libraries.set(pack, library);
+	know(`library.${pack}`, library, by);
+}
+async function askLibraries() {
+	for (const pack of KEEPING) {
+		const { fields } = await givenBy(`${pack}.panel`);
+		if (fields.library) keepLibrary(pack, fields.library);
+	}
+}
+onMade(({ ok, name, got }) => {
+	if (!ok || got?.library === undefined) return;
+	giveBack(name, { library: got.library });
+	// The answer comes in the middle of a frame.
+	setTimeout(() => keepLibrary(name.split(".")[0], got.library));
+});
+
+/** Tells of the files whenever there are others. */
+export function tellFiles() {
+	let told = "";
+	let opened = -1;
+	onStartedAgain(() => {
+		told = "";
+		sizes = "{}";
+		for (const [field, value] of lasting) know(field, value);
+		for (const [pack, library] of libraries) keepLibrary(pack, library, tell);
+	});
+	onFrame(({ state }) => {
+		if (state.opened !== opened) {
+			opened = state.opened;
+			// Another project: its window knows nothing yet.
+			lasting.clear();
+			for (const [pack, library] of libraries) setTimeout(() => keepLibrary(pack, library));
+			askLibraries().catch((error) => console.info(`Nothing kept beside the projects: ${error.message}`));
+		}
+		const now = `${state.opened}/${media.changes}`;
+		if (now === told) return;
+		told = now;
+		sizes = "{}";
+		// The listener is called in the middle of a frame.
+		setTimeout(() => {
+			const files = fileList();
+			know("files", files.filter((file) => file.width).map(({ id, width, height }) => ({ id, width, height })));
+			know("media", files, send);
+		});
+	});
+}
+
+let sizes = "{}";
+/**
+ * Tells how large the selected texts are, and where, from `Screen.textSizes`. For the package `place` the middle of a picture is at
+ * the place of its clip: a text that stands beside it is the filled part of a larger picture.
+ */
+export function tellSizes(texts) {
+	const now = {};
+	const areas = {};
+	for (const [clip, [width, height, x, y]] of Object.entries(texts)) {
+		const [wide, high] = [width + 2 * Math.abs(x), height + 2 * Math.abs(y)];
+		now[clip] = [wide, high];
+		if (x || y) areas[clip] = [x > 0 ? 1 - width / wide : 0, y > 0 ? 1 - height / high : 0, x < 0 ? width / wide : 1, y < 0 ? height / high : 1];
+	}
+	const text = JSON.stringify([now, areas]);
+	if (text === sizes) return;
+	sizes = text;
+	know("sizes", now, send);
+	know("areas", areas, send);
+}
+
+/** What a person did in the panel of a feature: `{ place, feature, does, key, text, held }`. */
+export async function panelDid(what) {
+	if (what.does === "press") know("now", new Date().toISOString());
+	const message = `${what.feature}.${what.does}`;
+	if (WORDS.has(message)) {
+		const given = await givenBy(message).catch(() => null);
+		for (const field of ["words", "heard", "loud"]) if (given?.fields[field]) know(field, given.fields[field]);
+		if (given?.fields.library) keepLibrary(what.feature, given.fields.library);
+	}
+	send({ kind: "panel", ...what });
+}

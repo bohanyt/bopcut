@@ -83,7 +83,18 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         }
         return t.done("Light 3D scene")
     }
-    if key == "into" && kind == .Alone {
+    if animation.after_word(key, "look:") is .Some(name) {
+        if !LETTER_NAMES.any({ x => x.0 == name }) || kind != .Letters { return .Unknown }
+        for id in ids {
+            let v = feature.Values.new()
+            v.text("scene", s.id)
+            v.text("clip", id)
+            v.text("look", name)
+            tell(mut t, "letters", v)?
+        }
+        return t.done("3D look")
+    }
+    if key == "into" && (kind == .Alone || (kind == .Letters && !s.is_3d())) {
         let v = animation.for_clips(s, ids)
         v.text("now", animation.field_text(ask, "now")? ?? "")
         tell(mut t, "scene", v)?

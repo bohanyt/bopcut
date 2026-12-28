@@ -6,16 +6,31 @@
 // a dialog that keeps the rest of the page out of reach.
 import { binDid, binParts } from "./bin.js";
 import { chrome, inject, keepSettings, onFrame, send, wake } from "./bridge.js";
+import { exportDialog } from "./export.js";
 import { setKeys, toEditor, typesIn } from "./keys.js";
+import { levels } from "./levels.js";
 import { media } from "./media.js";
+import { drawOver } from "./over.js";
 import { showOverlays } from "./overlays.js";
+import { inStyle } from "./names.js";
 import { panelIn } from "./panel.js";
+import { showHandles } from "./handles.js";
+import { smallCard } from "./small.js";
+import { versionsDialog } from "./versions.js";
+import { lookInFolders } from "./folders.js";
+import { tileMenus } from "./tile-menu.js";
 import { sign } from "./signs.js";
 import { EV } from "./ui/abi.js";
+import { panelDid } from "./wants.js";
+import { say } from "./words.js";
 
 /** The rooms the interface keeps free, see editor/parts.blood. */
+const PREVIEW_SLOT = 1;
 const BAR_SLOT = 2;
 const PATH_SLOT = 3;
+/** The feature that stands in the panels of others (`guest_of` in shell/panels.blood). Its keys begin with this. */
+const GUEST = "moments";
+const isGuest = (key) => key?.startsWith(`${GUEST} `);
 /** News stays this long, in milliseconds. */
 const NEWS = 8000;
 const ESCAPE = 27;
@@ -41,9 +56,11 @@ let showAgain = () => {};
 export function showSample(given) {
 	sample = given;
 	showAgain();
+	drawOver();
 }
 
-export function showPageChrome(surface) {
+/** `player` is what `addPreview` answered, `recordKey` what the key for recording does. */
+export function showPageChrome(surface, player, recordKey) {
 	const bar = make("div", { id: "bar", role: "toolbar", ariaLabel: "Tools" });
 	const path = make("nav", { id: "path", ariaLabel: "Scenes" });
 	const details = make("div", { id: "details" });
@@ -71,15 +88,19 @@ export function showPageChrome(surface) {
 	/** The features whose panels are open, and the words of the bin. */
 	const open = { bin: "", settings: "" };
 	let words = [];
+	let guests = [];
 	const did = (place) => (what) => {
 		if (sample?.place === place) return sample.act(what);
-		if (place === "bin" && open.bin === "media") binDid(what);
-		else send({ kind: "panel", place, feature: open[place], ...what });
+		if (isGuest(what.key)) panelDid({ place, feature: GUEST, ...what, key: what.key.slice(GUEST.length + 1) });
+		else if (place === "bin" && open.bin === "media") binDid(what);
+		else panelDid({ place, feature: open[place], ...what });
 	};
 	const binPanel = panelIn(inBin, surface, did("bin"));
 	const settingsPanel = panelIn(inSettings, surface, did("settings"));
+	tileMenus(inBin);
 	const showNews = newsIn(news);
-	const showOver = showOverlays(surface);
+	const handles = showHandles(surface, player);
+	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions: versionsDialog(surface), small: smallCard(surface), record: () => recordKey(), frame: () => player.saveFrame(), quality: (name) => (player.quality = name) });
 
 	const showBar = strip(bar, "bar", surface);
 	const showPath = strip(path, "path", surface);
@@ -103,6 +124,7 @@ export function showPageChrome(surface) {
 			if (room.key !== "bin" && room.key !== "settings") room.show(now.parts);
 		}
 		showPanels(laid);
+		handles.show(laid.placed);
 		showNews(laid.note);
 		bar.classList.toggle("upright", laid.upright);
 		document.body.classList.toggle("plain-numbers", laid.plain_numbers);
@@ -124,14 +146,21 @@ export function showPageChrome(surface) {
 		asked = laid.asked;
 	}
 	function showPanels(laid) {
+		const { style, lang } = JSON.parse(laid.kept);
 		const partsOf = (place, feature) => {
 			const found = laid.panels.find((one) => one.place === place && one.feature === feature);
-			return found ? (JSON.parse(found.answer).got?.parts ?? []) : [];
+			return inStyle(style, lang, feature, found ? (JSON.parse(found.answer).got?.parts ?? []) : []);
 		};
 		showAgain = () => showPanels(laid);
+		/** What the guest has to do here; a hint alone is no reason to show it. */
+		const guestIn = (place) => {
+			const parts = partsOf(place, GUEST).map((part) => ({ ...part, key: `${GUEST} ${part.key}` }));
+			return parts.some(({ kind }) => kind !== "text") ? parts : [];
+		};
 		open.bin = laid.open;
 		open.settings = laid.open_settings;
 		words = laid.bin_words;
+		guests = guestIn("bin");
 		const inPlace = partsOf("bin", laid.open);
 		// A tab whose feature shows nothing yet has its name.
 		const name = laid.rooms.find((room) => room.key === "bin")?.name ?? "";
@@ -140,12 +169,19 @@ export function showPageChrome(surface) {
 		else if (laid.open !== "media") binPanel.show(laid.open, inPlace.length ? inPlace : empty);
 		else showFiles();
 		if (sample?.place === "settings") settingsPanel.show("sample", sample.parts);
-		else settingsPanel.show(laid.open_settings, partsOf("settings", laid.open_settings));
+		else {
+			const quick = guestIn("settings");
+			const line = quick.length ? [{ kind: "more", key: GUEST, label: say("Quick tools", "Alat cepat") }, ...quick, { kind: "end", key: `${GUEST} end` }] : [];
+			settingsPanel.show(laid.open_settings, [...line, ...partsOf("settings", laid.open_settings)]);
+		}
 	}
+	// Files come into a folder while the person is elsewhere.
+	window.addEventListener("focus", () => open.bin === "media" && lookInFolders());
 	let files = -1;
+	let project = -1;
 	function showFiles() {
 		files = media.changes;
-		binPanel.show("media", binParts(words));
+		binPanel.show("media", [...binParts(words), ...guests]);
 	}
 	onFrame(({ state, surfaces }) => {
 		let changed = state.chrome !== seen;
@@ -160,16 +196,22 @@ export function showPageChrome(surface) {
 		for (const room of rooms)
 			if (place(room.box, surface, slot(room.slot))) changed = true;
 		if (changed) for (const fit of fits) fit();
+		if (open.bin === "media" && project !== state.opened) {
+			project = state.opened;
+			lookInFolders();
+		}
 		if (open.bin === "media" && !sample && files !== media.changes) showFiles();
 		binPanel.drawTiles();
 		settingsPanel.drawTiles();
+		drawOver();
+		handles.draw(state, slot(PREVIEW_SLOT));
 	});
 }
 
 /** Every text the page laid out, for the checks: `{ text, x, y, w, h, page }` like a text of a frame. */
 export function pageTexts() {
 	const found = document.querySelectorAll(
-		":is(.room, #bar, #path, #menu, #dialog, #keys, #projects) :is(.label, .text, .side, .mark, .name, h2), #note",
+		":is(.room, #bar, #path, #menu, #dialog, #keys, #projects, #export, #small) :is(.label, .text, .side, .mark, .name, h2), #note",
 	);
 	return [...found]
 		.filter((element) => element.textContent && element.getClientRects().length)
@@ -286,6 +328,7 @@ function tabsArrow(tabs, surface) {
 function build({ kind, side, sign: drawn }) {
 	if (kind === "space") return make("span", { className: "space" });
 	if (kind === "gap") return make("span", { className: "gap" });
+	if (kind === "levels") return levels;
 	if (kind === "text") return make("span", { className: "text" });
 	if (kind === "mark") return make("span", { className: "mark", ariaHidden: "true" });
 	if (kind === "field") {
@@ -321,7 +364,9 @@ function fill(box, parts, role) {
 			? `${kind}/${key}/${!side}/${side === NOW}/${!drawn}`
 			: `${kind}/${key}`,
 	);
-	if (box.dataset.shape !== String(shape)) {
+	// The meter is one element: another bar may have taken it since.
+	const lost = levels.parentNode !== box && parts.some(({ kind }) => kind === "levels");
+	if (lost || box.dataset.shape !== String(shape)) {
 		box.dataset.shape = shape;
 		box.replaceChildren(
 			...parts.map((part) => {
@@ -341,7 +386,7 @@ function fill(box, parts, role) {
 				element.value = side;
 			return;
 		}
-		if (kind === "space" || kind === "gap") return;
+		if (kind === "space" || kind === "gap" || kind === "levels") return;
 		const signed = element.className === "signed";
 		if (signed) {
 			if (element.dataset.sign !== drawn) {
@@ -486,8 +531,14 @@ function popup(menu, shade, surface) {
 		shade.hidden = false;
 		// Inside the window, as near to the press as it fits.
 		const box = surface.getBoundingClientRect();
-		const left = Math.min(box.left + x, innerWidth - menu.offsetWidth);
-		const top = Math.min(box.top + y, innerHeight - menu.offsetHeight);
+		let [left, top] = [box.left + x, box.top + y];
+		if (x < 0) {
+			// Over the button it came from.
+			const from = document.querySelector('[data-key="view"]')?.getBoundingClientRect() ?? box;
+			[left, top] = [from.right - menu.offsetWidth, from.top - menu.offsetHeight - 4];
+		}
+		left = Math.min(left, innerWidth - menu.offsetWidth);
+		top = Math.min(top, innerHeight - menu.offsetHeight);
 		menu.style.left = `${Math.max(0, left)}px`;
 		menu.style.top = `${Math.max(0, top)}px`;
 		if (!menu.contains(document.activeElement))

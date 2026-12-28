@@ -50,7 +50,8 @@ export class Sources {
 		this.videos = new Videos({ ...more, exact });
 		this.cutouts = new Cutouts({ videos: this.videos, pictures: this.pictures, exact });
 		const flat = (read, frame, scale, keep) => this.player?.flat(read, frame, scale, keep) ?? null;
-		this.threeD = space?.({ ...more, exact, flat, arrived: () => this.#arrived }) ?? null;
+		const standing = (read, frame) => this.texts.standing(read, frame);
+		this.threeD = space?.({ ...more, exact, flat, standing, arrived: () => this.#arrived }) ?? null;
 		// The player calls these by themselves.
 		for (const name of ["begin", "layer", "cutout", "picture", "lut", "space"]) this[name] = this[name].bind(this);
 	}
@@ -77,7 +78,10 @@ export class Sources {
 
 	/** The picture of a layer of the reader that stands in `frame`. */
 	layer(read, frame) {
-		if (this.threeD && isSolid(read)) return this.threeD.layer(read, frame, this.scale);
+		if (this.threeD && isSolid(read)) {
+			if (read.source === "text") this.#blocks.set(read.clip, this.texts.standing(read, frame).block);
+			return this.threeD.layer(read, frame, this.scale);
+		}
 		switch (read.source) {
 			case "text": {
 				const source = this.texts.source(read, frame, this.scale);

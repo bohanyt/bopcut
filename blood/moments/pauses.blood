@@ -198,7 +198,8 @@ priv fn ranges_in(ask: std.json.DocNode, s: project.Scene, clips: Vec<str>) -> V
     joined
 }
 
-/// `moments.tighten`: cuts the pauses out. With `"try":true` it only says which.
+/// `moments.tighten`: cuts the pauses out. With `"try":true` it only says which, or what
+/// stands in the way, such as a lock.
 priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
     if s.is_compound() { fail no("This is the inside of a compound clip. Cut in the scene that shows it.") }
@@ -250,7 +251,8 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
         v.json("unknown", list_json(h.unknown_clips))
     }
     if !on_voice.is_empty() { v.json("onVoice", list_json(on_voice)) }
-    if field_flag(ask, "try")? ?? false { return .Says { values: v.done(), text: if lines.is_empty() { "No pause is long enough." } else { std.text.join(lines, "\n") } } }
+    let only_tries = field_flag(ask, "try")? ?? false
+    if only_tries && frames.is_empty() { return .Says { values: v.done(), text: "No pause is long enough." } }
     if frames.is_empty() {
         if !skipped.is_empty() { fail no("The pauses are where ${some_of(h.unknown_clips)} is heard, and nobody knows what is said in it. If it is music, send \"music\":${list_json(h.unknown_clips)}. If somebody speaks in it, send its words once with media.words.") }
         fail no("No pause here is as long as ${num(wish.shortest)} s, and nobody says \"eh\". Nothing changes.")
@@ -269,8 +271,30 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     }
     let edits = difference(s, work.scenes[0])
     if edits.is_empty() { fail no(SAME) }
+    let gone = gone_from(s, work.scenes[0])
+    if !gone.is_empty() { v.json("gone", list_json(gone)) }
+    if only_tries { return .Says { values: v.done(), text: std.text.join(lines, "\n") } }
     if person { edits = timeline.claimed(p, move edits) }
     .Does { label: "Tighten pauses", edits, values: v.done() }
+}
+
+/// The clips of which nothing is left, as a title that stood in a pause. A caption and a part of a transition go with
+/// their clip. A clip that was cut in two may live on under the name it has, with another id.
+priv fn gone_from(old: project.Scene, new: project.Scene) -> Vec<str> {
+    let left: Vec<str> = []
+    for place in new.track_places() {
+        let t = new.track_at(place) ?? continue
+        for c in t.clips { if old.clip(c.id).is_none() { left.push(c.name.clone()) } }
+    }
+    let out: Vec<str> = []
+    for place in old.track_places() {
+        let t = old.track_at(place) ?? continue
+        for c in t.clips {
+            if new.clip(c.id).is_some() || c.links.caption_of.is_some() || c.links.transition_of.is_some() || left.contains(c.name) { continue }
+            out.push(c.id.clone())
+        }
+    }
+    out
 }
 
 /// What it takes to make the scene `old` into `new`, when clips were cut, moved and taken away. Many cuts move the same

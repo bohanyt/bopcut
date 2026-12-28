@@ -50,8 +50,24 @@ jobs:
       - name: Check that the module has what the page calls
         run: node check/exports.mjs
 
+      - name: Check that the page gives the panels what they want
+        run: node check/wants.mjs
+
       - name: Check that the page reads a frame as the toolkit writes it
         run: node check/layout.mjs
+
+      - name: Put the reader of media files and three.js beside the page
+        run: |
+          version=$(node -p 'JSON.parse(fs.readFileSync("web/sources/package.json", "utf8")).dependencies.mediabunny')
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/reader" "mediabunny@$version" "three@$(node -p 'JSON.parse(fs.readFileSync("web/space/package.json", "utf8")).dependencies.three')"
+          mkdir -p web/vendor
+          cp "$RUNNER_TEMP/reader/node_modules/mediabunny/dist/bundles/mediabunny.mjs" web/vendor/
+          cp "$RUNNER_TEMP/reader/node_modules/mediabunny/LICENSE" web/vendor/mediabunny-LICENSE
+          three="$RUNNER_TEMP/reader/node_modules/three"
+          mkdir -p web/vendor/three/build web/vendor/three/examples
+          cp "$three/LICENSE" web/vendor/three/
+          cp "$three"/build/three.module.js "$three"/build/three.core.js web/vendor/three/build/
+          cp -r "$three/examples/jsm" web/vendor/three/examples/
 
       - name: Keep the page
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -142,9 +158,65 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
 
+  film:
+    name: play a film in the page
+    needs: [page, steps]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Take the page
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: blood-page
+          path: blood/web
+
+      - name: Take the module of the server
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: blood-steps
+          path: ${{ runner.temp }}
+
+      - name: Install a software Vulkan, and make a video of three colours
+        run: |
+          sudo apt-get update > /dev/null || true
+          sudo apt-get install -y -qq --no-install-recommends mesa-vulkan-drivers libvulkan1 ffmpeg > /dev/null
+          # In the colours of an ordinary HD video, and it says so: without that a small one is read one way or the other.
+          of() { echo "-f lavfi -i color=$1:s=320x180:r=30:d=2,format=gbrp"; }
+          hd='scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709'
+          said='-colorspace bt709 -color_primaries bt709 -color_trc bt709'
+          ffmpeg -hide_banner -loglevel error -y $(of red) $(of lime) $(of blue) -filter_complex "concat=n=3,$hd" $said -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 30 -bf 2 "$RUNNER_TEMP/colors.mp4"
+          # The same with a small thing that goes across, for what follows a point.
+          thing='testsrc2=s=40x40:r=30:d=6,trim=end_frame=1,loop=loop=-1:size=1,setpts=N/30/TB'
+          ffmpeg -hide_banner -loglevel error -y -i "$RUNNER_TEMP/colors.mp4" -f lavfi -i "$thing" -filter_complex "[0][1]overlay=x='40+20*t':y=120:shortest=1,$hd" $said -t 6 -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 45 -bf 2 "$RUNNER_TEMP/thing.mp4"
+
+      - name: Play it in Chrome
+        run: |
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+          node check/run.mjs film
+        env:
+          FILM: ${{ runner.temp }}/colors.mp4
+          THING: ${{ runner.temp }}/thing.mp4
+          CHROME_ARGS: --enable-features=Vulkan --use-angle=swiftshader --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist
+          CORE_WASM: ${{ runner.temp }}/steps.wasm
+          PLAYWRIGHT: ${{ runner.temp }}/driver/node_modules/playwright-core/index.mjs
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-pictures-film
+          path: blood/check/pictures
+          retention-days: 3
+          if-no-files-found: ignore
+
   pictures:
     name: join the pictures
-    needs: click
+    needs: [click, film]
     if: ${{ !cancelled() && needs.click.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -169,6 +241,11 @@ jobs:
 
       - name: Compare with the tree this was forked from
         run: node check/origin/check.mjs --no-main
+
+
+      - name: Try the small parts of the page
+        if: always()
+        run: node --test check/page.test.mjs
 
       # A rule that is new on main has to be named in check/BEHAVIOUR.md.
       - name: Compare with the rules written down on main
@@ -200,6 +277,8 @@ jobs:
         run: sh check/install-compiler.sh "$RUNNER_TEMP/blood"
 
       - name: Run every test
+        # They take a minute or two: longer is a test that never ends.
+        timeout-minutes: 6
         run: blood test ${{ matrix.packages }}
         env:
           BLOOD_DB: ${{ runner.temp }}/blood-db

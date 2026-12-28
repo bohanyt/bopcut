@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { register } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { crane, dice } from "./made-up.mjs";
+import { crane, dice, hall } from "./made-up.mjs";
 import { camera, image, keys, model, scene } from "./scenes.mjs";
 
 const { SCRATCH: scratch, PACKAGES: packages } = process.env;
@@ -25,7 +25,7 @@ const near = (a, b, by = 0.6) => a.length === b.length && a.every((x, i) => Math
 
 // The same crane with the ball under a name that arms have.
 const armed = Buffer.from(crane().toString("latin1").replace('"name":"load"', '"name":"ArmR"'), "latin1");
-const files = { "dice.glb": dice(), "crane.glb": crane(), "armed.glb": armed };
+const files = { "dice.glb": dice(), "crane.glb": crane(), "armed.glb": armed, "hall.glb": hall(), "yard.glb": hall([["Floor", [10, 0.2, 8], [0, -0.1, 0]], ["Post", [0.4, 3, 0.4], [3, 1.5, 3.5]]], []) };
 const wasm = (await WebAssembly.instantiate(fs.readFileSync(path.join(scratch, "core.wasm")), {})).instance.exports;
 wasm._initialize?.();
 const list = Object.keys(files).map((id) => ({ id, model: true, silent: true }));
@@ -34,6 +34,14 @@ const points = async (clips, of, from, until) => {
 	const film = openFilm(wasm, scene(clips), { scene: "s1", files: list });
 	try {
 		return (await answer({ needs: ["points"], scene: "s1", of, from, until }, { film, bytes: async (name) => (asked++, files[name]) })).points;
+	} finally {
+		film.close();
+	}
+};
+const about = async (clips, reply) => {
+	const film = openFilm(wasm, scene(clips), { scene: "s1", files: list });
+	try {
+		return await answer({ scene: "s1", from: 0, ...reply }, { film, bytes: async (name) => files[name] });
 	} finally {
 		film.close();
 	}
@@ -84,6 +92,26 @@ const unit = (2 * 3.5 * Math.tan(Math.PI / 8)) / 360;
 	check(arm[0][5] > 1.3 * px, "the box of a part has all in it that hangs on it", String(arm[0].slice(4)));
 	const { "c.ArmR": hand } = await points([model("c", "armed.glb")], ["c.ArmR"], 0, 0);
 	check(hand[0].length === 4, "of a hand only its place", String(hand[0]));
+}
+{
+	// A hall 10.4 wide, 3 high and 8.2 deep, whose file is placed as it is: its middle is where its clip is.
+	const placed = (more = {}) => model("hall", "hall.glb", { modelPlacement: "file", ...more });
+	const of = ["hall.Stage", "hall.Window", "hall.Door"];
+	const { rooms } = await about([placed(), model("a", "yard.glb", { modelPlacement: "file" })], { needs: ["rooms"], rooms: ["hall", "a"] });
+	check(near([rooms.hall.side, rooms.hall.back], [4.7, -3.7], 0.11), "how far a camera may go in a place", JSON.stringify(rooms.hall));
+	check(JSON.stringify(rooms.a) === "{}", "a yard has no walls", JSON.stringify(rooms.a));
+	const { spots } = await about([placed()], { needs: ["spots"], of });
+	const far = (x) => x.map((value) => value * unit);
+	check(near(far(spots["hall.Stage"]), [0, -0.4, -2.5], 0.02), "one stands on a low part", far(spots["hall.Stage"]).map((x) => x.toFixed(2)).join(" "));
+	check(near(far(spots["hall.Window"]), [-4.5, 0, 1], 0.02), "an empty is a spot on the floor under it", far(spots["hall.Window"]).map((x) => x.toFixed(2)).join(" "));
+	const door = far(spots["hall.Door"]);
+	check(Math.abs(door[1]) < 0.02 && door[2] > -3.9 && door[2] < -3, "one stands before a door", door.map((x) => x.toFixed(2)).join(" "));
+	const { spots: turned } = await about([placed({ x: 100, turnY: 90, scaleX: 0.5, scaleY: 0.5 })], { needs: ["spots"], of: ["hall.Stage"] });
+	check(near(far(turned["hall.Stage"]), [100 * unit - 1.25, -0.2, 0], 0.02), "they go with the place, its turn and its size", far(turned["hall.Stage"]).map((x) => x.toFixed(2)).join(" "));
+	const both = await about([placed()], { needs: ["points", "rooms"], of: ["hall.Door"], rooms: ["hall"], until: 1 });
+	check(both.points["hall.Door"].length === 21 && both.rooms.hall.side > 0, "both at once");
+	check((await said(about([placed()], { needs: ["spots"], of: ["hall.Attic"] }))).startsWith('"hall" has no spot "Attic". It has: '), "a spot that is not there");
+	check((await said(about([placed()], { needs: ["rooms"], rooms: ["b"] }))) === '"b" is not there at 0 s of the scene.', "a place that is not there");
 }
 {
 	// 8 s of a camera that pans to the right all the time and shakes in a known way, as vid.stab writes it in whole pixels.

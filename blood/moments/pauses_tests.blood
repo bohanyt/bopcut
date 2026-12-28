@@ -13,6 +13,15 @@ test "pauses, the start and every ehm go, in one step, and the music plays on" {
     assert project.save(c.project) == before
 }
 
+test "a title that stands in a pause goes with it, and the answer says so before" {
+    let c = talk()
+    let titles: Vec<project.Clip> = [clip_from("inside", .Text(.None), 2.2, 1.6, 0.0), clip_from("over", .Text(.None), 5.5, 2.0, 0.0)]
+    c.project.scenes[0].tracks.overlay = [project.Track { id: "titles", kind: .Text, clips: titles }]
+    assert send(mut c, "tighten", with(r#"{"music":["song"],"try":true}"#, WORDS)).contains("\"gone\":[\"inside\"]")
+    assert send(mut c, "tighten", with(r#"{"music":["song"]}"#, WORDS)).contains("\"gone\":[\"inside\"]")
+    assert c.project.scenes[0].clip("inside").is_none() && c.project.scenes[0].clip("over").is_some()
+}
+
 test "how long a pause is, what stays, and which ends go" {
     let c = talk()
     assert send(mut c, "tighten", with(r#"{"music":["song"],"try":true,"lead":false,"fillers":false,"shortest":1.5}"#, WORDS)).contains("{\"cuts\":1,\"removed\":1.8,")
@@ -48,4 +57,13 @@ test "backwards the words of a recording come the other way round" {
     let out: Vec<str> = []
     for x in [Span { from: 4.0, to: 5.0 }, Span { from: 9.0, to: 12.0 }, Span { from: 20.0, to: 30.0 }] { if on_timeline(c, x) is .Some(on) { out.push("${num(on.from)}-${num(on.to)}") } }
     assert std.text.join(out, ", ") == "5-6, 0-1"
+}
+
+test "trying says what stands in the way, as doing it does" {
+    for locked in ["clip", "track"] {
+        let c = talk()
+        if locked == "clip" { c.project.scenes[0].tracks.main.clips[0].locked = true } else { c.project.scenes[0].tracks.main.locked = true }
+        let tried = send(mut c, "tighten", with(r#"{"music":["song"],"try":true}"#, WORDS))
+        assert !tried.starts_with("{") && tried == send(mut c, "tighten", with(r#"{"music":["song"]}"#, WORDS))
+    }
 }

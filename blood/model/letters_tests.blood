@@ -1,0 +1,79 @@
+/// Text in 3D by message and in the tab.
+namespace model
+
+test "a flat text gets a thickness, turned a little, and keeps its color" {
+    let c = film()
+    let _ = try c.run("Red", [project.Edit.set_param("s", "title", "color", .Some(.Text("#ff0000")))], .Strict)
+    assert send(mut c, "letters", r#"{"clip":"title"}"#) == "ok {\"clip\":\"title\"}"
+    let k = clip(c, "title")
+    assert k.params.flag("text3d.enabled") == .Some(true) && text(c, "title", "color") == "#ff0000" && text(c, "title", "text3d.sideColor") == "#950000"
+    assert number(c, "title", "text3d.depth") == 30.0 && number(c, "title", "rotationX") == 6.0 && number(c, "title", "rotationY") == 26.0
+    // Flat again, and back as it was.
+    let _ = send(mut c, "place", r#"{"clip":"title","turn":-40}"#)
+    assert send(mut c, "letters", r#"{"clip":"title","on":false}"#).starts_with("ok ") && !is_solid(clip(c, "title"))
+    let _ = send(mut c, "letters", r#"{"clip":"title"}"#)
+    assert number(c, "title", "rotationY") == -40.0
+}
+
+test "looks, and what is sent beside them" {
+    let c = film()
+    assert send(mut c, "letters", r##"{"clip":"title","look":"gold","depth":50}"##).starts_with("ok ")
+    assert text(c, "title", "color") == "#ffc53d" && text(c, "title", "text3d.sideColor") == "#b8741a" && number(c, "title", "text3d.metal") == 100.0 && number(c, "title", "text3d.depth") == 50.0
+    // The gold is not the person's own color, and nothing of it stays.
+    let _ = send(mut c, "letters", r#"{"clip":"title","look":"toon"}"#)
+    assert text(c, "title", "color") == "#ffffff" && number(c, "title", "text3d.metal") == 0.0 && text(c, "title", "modelShading") == "toon" && number(c, "title", "toonOutline") == 6.0
+    let _ = send(mut c, "letters", r##"{"clip":"title","depth":90,"side":"#204080","at":1,"seconds":1}"##)
+    assert keys(c, "title", "text3d.depth") == "1=40 2=90" && clip(c, "title").animations.any({ a => a.path == "text3d.sideColor" })
+}
+
+test "letters have a camera, a light and a turn of their own, and words and letters move by themselves" {
+    let c = film()
+    let _ = send(mut c, "letters", r#"{"clip":"title"}"#)
+    assert send(mut c, "camera", r#"{"clip":"title","up":12}"#).starts_with("ok ") && number(c, "title", "cameraElevation") == 12.0
+    assert send(mut c, "light", r#"{"clip":"title","strength":5,"at":1,"seconds":1}"#).starts_with("ok ") && keys(c, "title", "lightIntensity") == "1=3.5 2=5"
+    assert send(mut c, "place", r#"{"clip":"title","turn":0,"at":0,"seconds":1}"#).starts_with("ok ") && keys(c, "title", "rotationY") == "0=26 1=0"
+    assert send(mut c, "style", r#"{"clip":"title","shading":"toon"}"#).starts_with("ok ")
+    assert send(mut c, "pose", r#"{"clip":"title","parts":{"Word 2":{"y":80},"letter_1":{"turn":360}},"at":1,"seconds":0.5}"#).starts_with("ok ")
+    assert keys(c, "title", "part.word_2.positionY") == "1=0 1.5=80" && keys(c, "title", "part.letter_1.rotationY") == "1=0 1.5=360"
+    let said = send(mut c, "read", r#"{"clip":"title"}"#)
+    assert said.contains("depth 30") && said.contains("shading toon")
+    assert send(mut c, "read", "{}").contains("title (3D text)")
+}
+
+test "in a 3D scene letters have its camera and its light" {
+    let c = film()
+    let _ = send(mut c, "letters", r#"{"clip":"title"}"#)
+    assert send(mut c, "scene", r#"{"clips":["robot","title"],"id":"stage"}"#).starts_with("ok ")
+    assert send(mut c, "place", r#"{"clip":"title","z":-400,"turn":20,"size":1.5}"#).starts_with("ok ")
+    let k = clip(c, "title")
+    assert k.params.number("rotationY") == .Some(20.0) && k.params.number("modelScale") == .Some(1.5) && k.params.number("transform.positionZ") == .Some(-400.0)
+    let all = tab_of(c, 1, "\"title\"")
+    assert all.contains("|switch flag:transform.castShadow=on|") && !all.contains("more camera") && !all.contains("button into")
+}
+
+test "refusals of letters name the right form" {
+    let c = film()
+    assert send(mut c, "letters", r#"{"clip":"robot"}"#).starts_with("\"robot\" is image, and has no letters.")
+    assert send(mut c, "camera", r#"{"clip":"title","up":12}"#).starts_with("The letters of \"title\" are flat. Send model.letters with")
+    let _ = send(mut c, "letters", r#"{"clip":"title"}"#)
+    assert send(mut c, "letters", r#"{"clip":"title"}"#).starts_with("\"title\" is in 3D already. Send \"look\" (clean, gold, chrome, toon), \"depth\", ")
+    assert send(mut c, "letters", r#"{"clip":"title","look":"wood"}"#) == "\"look\" is one of: clean, gold, chrome, toon."
+    assert send(mut c, "letters", r#"{"clip":"title","edges":"soft"}"#) == "\"edges\" is one of: round, straight."
+    assert send(mut c, "letters", r#"{"clip":"title","on":false,"depth":3}"#) == "\"on\":false makes the letters flat again. Send it alone."
+    assert send(mut c, "pose", r#"{"clip":"title","pose":"wave"}"#).starts_with("\"title\" is a text and takes no pose.")
+    assert send(mut c, "pose", r#"{"clip":"title","parts":{"Head":{"turn":5}}}"#).starts_with("The parts of the text \"title\" are its words and letters")
+    assert send(mut c, "move", r#"{"clip":"title","move":"wave"}"#).contains("not a 3D model")
+}
+
+test "the tab of a text in 3D" {
+    let c = film()
+    let _ = send(mut c, "letters", r#"{"clip":"title"}"#)
+    let all = tab_of(c, 0, "\"title\"")
+    assert all.starts_with("|text looks=title|button look:clean=|button look:gold=|button look:chrome=|button look:toon=|number text3d.depth=30-|color text3d.sideColor=#8f96a8-|number text3d.shine=30-|number text3d.metal=0-|number text3d.edge=2|choice pick:text3d.edgeShape=round|number modelScale=1-|number rotationX=6-|")
+    assert all.contains("|more light=|number lightIntensity=3.5-|") && all.contains("|number ambientIntensity=1.2-|") && !all.contains("modelPlacement") && !all.contains("modelTexture") && !all.contains("move:wave")
+    assert pressed(mut c, 0, "\"title\"", 0.0, "look:toon") == "ok 3D look" && !tab_of(c, 0, "\"title\"").contains("text3d.shine")
+    assert wrote(mut c, 0, "\"title\"", 0.0, "text3d.depth", "60") == "ok Set depth" && number(c, "title", "text3d.depth") == 60.0
+    assert wrote(mut c, 0, "\"title\"", 0.0, "text3d.edge", "4") == "ok Edge size" && number(c, "title", "text3d.edge") == 4.0
+    assert wrote(mut c, 0, "\"title\"", 0.0, "pick:text3d.edgeShape", "straight") == "ok Edge shape" && pressed(mut c, 0, "\"title\"", 0.0, "look:wood") == "unknown"
+    assert pressed(mut c, 0, "\"title\"", 0.0, "into") == "ok Put in a 3D scene" && c.project.scenes[1].is_3d()
+}

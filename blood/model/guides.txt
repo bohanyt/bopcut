@@ -50,7 +50,9 @@ A hand holds another part of the same model, and the arm goes along:
 == model.show
 Lets something come or go at a moment, a whole clip or a "part" of a model:
 {"do":"model.show","clip":"title","on":true,"at":1}
-"pop":true lets a model spring up.
+"pop":true lets a model spring up. A thing that breaks or opens gets a new look, by names of its parts or {"media":"m2"} for another model in its place:
+{"do":"model.show","clip":"hero","state":{"hide":["Shovel"],"show":["Smoke"]},"at":2}
+Each look is all of it: parts it does not name are as the clip begins, and "there" is that look.
 == model.camera
 What the camera of a 3D scene sees. It turns around what it looks at:
 {"do":"model.camera","scene":"stage","look":"hero","orbit":25,"up":8,"distance":2}
@@ -84,6 +86,11 @@ After pauses are cut out of the voice send "again":true in place of "actions": t
 How a model is drawn, here as a cartoon:
 {"do":"model.style","clip":"hero","shading":"toon","outline":4}
 "texture":"pixel" keeps a blocky skin sharp. A model alone can have a "background": a color, "gradient" or "sky". More: {"do":"model.kinds","of":"style"}
+== model.letters
+Gives the letters of a text a thickness: clean, gold, chrome or toon.
+{"do":"model.letters","clip":"title","look":"gold","depth":45}
+"depth" and "edge" are percents of its size; "side" is the color of the sides. "on":false is flat again. model.place, camera, light and style work on it, and its parts are "word_1", "letter_1":
+{"do":"model.pose","clip":"title","parts":{"letter_1":{"turn":360}},"at":1,"seconds":0.6}
 == model.read
 What stands in the 3D scenes, where, and what moves:
 {"do":"model.read"}
