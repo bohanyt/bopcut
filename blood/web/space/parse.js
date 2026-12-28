@@ -41,6 +41,35 @@ export function check(bytes) {
 	for (const name of json.extensionsRequired ?? json.extensionsUsed ?? []) if (PACKED[name]) throw Error(`it is packed with ${PACKED[name]}, which is not read yet`);
 }
 
+/**
+ * The same model without its materials and pictures, which only a page can read: enough to know where its parts are.
+ * `bytes` as an ArrayBuffer or a part of one; the answer is an ArrayBuffer.
+ */
+export function shapesOnly(bytes) {
+	const all = ArrayBuffer.isView(bytes) ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) : bytes;
+	const json = described(all);
+	for (const name of ["materials", "textures", "images", "samplers"]) delete json[name];
+	for (const name of ["extensionsUsed", "extensionsRequired"]) if (json[name]) json[name] = json[name].filter((each) => !/texture|materials/.test(each));
+	for (const mesh of json.meshes ?? [])
+		for (const primitive of mesh.primitives ?? []) {
+			delete primitive.material;
+			delete primitive.extensions?.KHR_materials_variants;
+		}
+	const view = new DataView(all);
+	const isGlb = view.getUint32(0, true) === 0x46546c67;
+	const text = new TextEncoder().encode(JSON.stringify(json));
+	if (!isGlb) return text.buffer;
+	const said = Math.ceil(text.length / 4) * 4;
+	// The numbers of the shapes come after the description.
+	const rest = new Uint8Array(all, 20 + view.getUint32(12, true));
+	const out = new Uint8Array(20 + said + rest.length).fill(0x20);
+	const head = new DataView(out.buffer);
+	for (const [i, word] of [0x46546c67, 2, out.length, said, 0x4e4f534a].entries()) head.setUint32(i * 4, word, true);
+	out.set(text, 20);
+	out.set(rest, 20 + said);
+	return out.buffer;
+}
+
 /** `{ root, animations, isNode }` of a file's bytes; `isNode(object)` tells what is a node of the file itself. */
 export async function parse(bytes) {
 	check(bytes);

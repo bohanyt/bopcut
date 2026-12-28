@@ -5,9 +5,9 @@ priv fn hands(like: str, more: Vec<(str, f64)>, seconds: f64) -> str {
     let params = project.Params.new()
     if like.starts_with("h1") {
         params.set("held.like", .Text("video"))
-        params.set("held.curve", .Text(like))
+        params.set("held.curve", .Text(like.clone()))
     } else {
-        params.set("held.like", .Text(like))
+        params.set("held.like", .Text(like.clone()))
     }
     for (key, value) in more { params.set("held.$key", .Number(value)) }
     let h = hand_at(params, seconds)

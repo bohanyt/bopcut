@@ -6,6 +6,9 @@ const radians = (degrees) => (degrees * Math.PI) / 180;
 const WET = /^part\.(.+)\.(wet|puddles)$/;
 const PART = /^part\.(.+)\.(visible|positionX|positionY|positionZ|rotationX|rotationY|rotationZ|scale)$/;
 
+/** Whether a layer is a 3D model: only those say how they are placed. */
+export const isModel = (layer) => layer.source === "image" && layer.settings.has("modelPlacement");
+
 /**
  * A model at a moment. `values` is an object with the settings by name; one that is missing counts as at rest.
  * Angles come in radians, except `fov`.

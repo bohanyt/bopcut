@@ -121,7 +121,8 @@ void main() {
 		const { uniforms } = ball.material;
 		[uniforms.photo.value, uniforms.turn.value, uniforms.strength.value] = [kept.seen, THREE.MathUtils.degToRad(turn), strength];
 		ball.position.copy(camera.position);
-		ball.scale.setScalar(camera.near * 4);
+		// So far away that the floor of a mirror picture, which cuts off all that lies under it, leaves the rest of it whole.
+		ball.scale.setScalar(camera.far * 0.9);
 		return ball;
 	}
 

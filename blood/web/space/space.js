@@ -10,10 +10,11 @@ import { Ground, Lamps, ballsOf, fadedCaster } from "./lamps.js";
 import { Lens } from "./lens.js";
 import { copyOf, fitLamps, pose } from "./model.js";
 import { lightByPlace, lightWithFiles } from "./own-light.js";
-import { atMoment, depthOf, fittedScale, shadingLight, unitsPerPixel } from "./scene.js";
+import { atMoment, depthOf, shadingLight, unitsPerPixel } from "./scene.js";
 import { applyShading } from "./shading.js";
 import { softened } from "./soft-edge.js";
 import { casts } from "./stage.js";
+import { stand, standModel } from "./stand.js";
 import { sampleTextures } from "./textures.js";
 import { Wet, wetUniforms } from "./wet.js";
 
@@ -27,19 +28,9 @@ const CASTER = 4;
 /** Nothing nearer to the camera than this share of its distance is drawn: depth is finest when it begins far out. */
 const NEAR = 0.02;
 const FAR = 5000;
-const DEGREES = Math.PI / 180;
 /** How large a puddle on a part of a model is, in heights of the canvas. */
 const PUDDLE_ON_MODEL = 0.2;
 const TONES = { none: THREE.LinearToneMapping, natural: THREE.NeutralToneMapping, film: THREE.ACESFilmicToneMapping };
-const FRONT = new THREE.Vector3(0, 0, 1);
-
-/** Stands an object at its place: turned around z first, then x, then y. */
-function stand(object, { x, y, z, turn, turnX, turnY, facesCamera }, unit, camera) {
-	object.position.set(x * unit, -y * unit, z * unit);
-	if (facesCamera) object.quaternion.copy(camera.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(FRONT, -turn * DEGREES));
-	else object.rotation.set(-turnX * DEGREES, turnY * DEGREES, -turn * DEGREES, "YXZ");
-}
-
 /** The settings of a model with the light of the space in place of its own, and nothing behind it. */
 const inSpace = (settings, light) => ({ ...settings, light: { from: light.from, color: light.color, share: light.strength }, ambient: { parts: light.even } });
 
@@ -187,10 +178,7 @@ export class SpaceDrawing {
 				const settings = inSpace(thing.settings, shadingLight(lights, place, canvas.height));
 				const posed = pose(model, settings, thing.clock);
 				applyShading(model.root, settings);
-				const holder = new THREE.Group().add(posed);
-				stand(holder, { ...place, facesCamera: false }, unit, camera);
-				const size = settings.placement === "fit" ? fittedScale(canvas) : 1;
-				holder.scale.set(place.scaleX * size, place.scaleY * size, Math.sqrt(Math.abs(place.scaleX * place.scaleY)) * size);
+				const holder = standModel(posed, place, settings, canvas, unit);
 				scene.add(holder);
 				fitLamps(posed);
 				const meshes = [];

@@ -4,7 +4,8 @@ Plain modules, no build step. A page needs `show.js` only.
 
 | file | holds |
 |---|---|
-| `show.js` | `Show`: a film in a canvas, with its sound: a moment, playing, a still picture, an export. `openFilm`: a film from a project's text |
+| `show.js` | `Show`: a film in a canvas, with its sound: a moment, playing, a still picture, an export |
+| `film.js` | `openFilm`: a film from a project's text. `show.js` hands it on; by itself it needs no page |
 | `sources.js` | `Sources`: what the player asks for, from the files below |
 | `text.js`, `graphics.js`, `moving.js` | texts, shapes, hit effects and marks drawn by hand, painted when they change |
 | `pictures.js`, `video.js` | pictures, moving pictures, stickers; frames of videos by time |

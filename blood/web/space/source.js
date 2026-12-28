@@ -8,7 +8,7 @@
 import { Flats, Shelf, contentOf } from "./flats.js";
 import { aboveAndBelow, pointsOf } from "./photo.js";
 import { atMoment, depthOf, isTool, nearness, sceneOf, unitsPerPixel, withPictures } from "./scene.js";
-import { animationClock, animationTime, modelOf, shownOf, sizeOf } from "./settings.js";
+import { animationClock, animationTime, isModel, modelOf, shownOf, sizeOf } from "./settings.js";
 
 /** No side of the picture of a model alone has more pixels than this, and none of a flat clip more than that. */
 const MOST = 2048;
@@ -22,7 +22,6 @@ const TRIES = 3;
 
 export const space3d = (given) => new Space3d(given);
 
-const isModel = (layer) => layer.source === "image" && layer.settings.has("modelPlacement");
 const isText = (layer) => layer.source === "text" && layer.settings.get("text3d.enabled", false) === true;
 const isSolid = (layer) => isModel(layer) || isText(layer);
 const newLook = () => ({ x: 0, y: 0, z: 0, turn: 0, turnX: 0, turnY: 0, scaleX: 1, scaleY: 1, opacity: 1, effects: [], masks: [] });

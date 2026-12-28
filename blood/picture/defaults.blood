@@ -180,7 +180,7 @@ priv const HELD: [Setting; 5] = [
     Setting { key: "held.like", rest: .Text("none") },
     Setting { key: "held.strength", rest: .Number(1.0), limits: Limits { min: 0.0, max: 2.0 } },
     Setting { key: "held.smooth", rest: .Number(0.0), limits: Limits { min: 0.0, max: 1.0 } },
-    Setting { key: "held.start", rest: .Number(0.0) },
+    Setting { key: "held.start", rest: .Number(0.0), limits: Limits { min: -1000000.0, max: 1000000.0 } },
     Setting { key: "held.curve", rest: .Text("") },
 ]
 
