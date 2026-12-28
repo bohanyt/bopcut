@@ -175,6 +175,7 @@ The project's text has no place for the data of a package, and the module reads 
 | `file` | `"file"`: what is in the 3D model that `"media"` names or the clip in `"clip"` shows, `{"parts":["Head"],"animations":[{"name","seconds"}],"height":1.9}`; left out for any other file |
 | `words` | `"words"`: the words of that file, `[{"text","start","end","highlight"}]` in seconds of the file. When there are none the server refuses the call and says how to send them. With `"voice"` naming a clip they are the words of what that clip plays, left out when there are none; a 3D model has none |
 | `gone` | `"gone"`: the ids of the project's files that are not where they were |
+| `opened` | `"opened"`: what lies in the opened folders and is not in the project yet, `[{"folder","files","more"}]`; left out unless the project has no files or the message has `"folders":true` |
 | `files` | `"files"`: the project's files with a picture, `[{"id","width","height"}]` |
 | `media` | `"media"`: every file of the project, `[{"id","name","kind","length","missing","width","height","silent"}]`; `kind` is video, image or audio, `length` in seconds, `missing` for one that is not where it was, `silent` for a video without sound |
 | `spoken` | `"words"`: the words of every file that has some, by its id: `{"take-1":[["so",0.5,0.8]]}` |

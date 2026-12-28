@@ -23,9 +23,10 @@ export class Player {
 	 * `width` and `height` are the pixels to draw: the frame's own for an export, fewer for a preview.
 	 * `sources` are those of `Join`; its `lut(mediaId)` answers the text of a `.cube` file, or nothing while it
 	 * is not there yet (`setLut` gives it later). `onLost` is told when the device is gone: `rebuild` goes on.
+	 * `onAgain` is told when the picture drawn last has to be drawn once more: see `Drawer`.
 	 */
-	constructor(device, { width, height, sources = {}, onLost } = {}) {
-		this.drawer = new Drawer(device, { width, height, onLost });
+	constructor(device, { width, height, sources = {}, onLost, onAgain } = {}) {
+		this.drawer = new Drawer(device, { width, height, onLost, onAgain });
 		this.#lutOf = sources.lut;
 		this.#join = new Join({ ...sources, lut: (id) => this.#lut(id) });
 	}
@@ -43,6 +44,11 @@ export class Player {
 		this.#luts.add(id);
 	}
 
+	/** A colour table has other bytes: it is asked for again. The old one stays in use until the new one is there. */
+	forgetLut(id) {
+		this.#luts.delete(id);
+	}
+
 	/**
 	 * Reads the frame that begins at byte `at` of `memory` and draws it: into `target`, a texture such as a
 	 * canvas's current one, or without one onto the card, for `bytes`. False when the device is lost.
@@ -53,11 +59,35 @@ export class Player {
 	}
 
 	/**
+	 * Reads the frame at `at` of `memory` and asks the sources for its pictures, without drawing: an export does so
+	 * until all of them are there, and draws with `again`. Answers what nobody could give, as `left`.
+	 */
+	prepare(memory, at = 0) {
+		this.#frame = this.#join.frame(this.#reader.read(memory, at));
+		return this.left;
+	}
+
+	/** What fills the room is another one than before, such as a project opened anew: its texts are read afresh. */
+	fresh() {
+		this.#reader = new Reader();
+		this.#frame = null;
+	}
+
+	/**
 	 * The frame read last, drawn again: after `resize`, or when a source has a new picture and the frame is the same.
 	 * It must not be called after the memory it was read from has changed.
 	 */
 	again(target) {
 		return this.#frame ? this.drawer.draw(this.#frame, target) : false;
+	}
+
+	/**
+	 * The picture of one layer of the reader, upright and with its effects and masks: see `flat` of the drawer. For
+	 * who draws a 3D space and is asked for it between two pictures; `within` is the frame the layer stands in.
+	 */
+	flat(read, within, scale, keep) {
+		const layer = this.#join.one(read, within);
+		return layer ? this.drawer.flat(layer, within.width, within.height, scale, keep) : null;
 	}
 
 	/** The frame at `at` of `memory` as `{ width, height, data }`: RGBA of 8 bits, not multiplied by the opacity. */

@@ -11,7 +11,7 @@ priv fn style_names() -> Vec<Short> {
 }
 
 priv fn style(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
-    check_names(ask, "clip set ${names_said(style_names())} at seconds ease easing")?
+    check_names(ask, "clip set part wet puddles ${names_said(style_names())} at seconds ease easing")?
     let at = spot_of(ask, p, "clip")?
     need_free(p, at)?
     let s = p.scene(at.scene) ?? fail animation.stop(animation.NO_SCENE)
@@ -31,6 +31,14 @@ priv fn style(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         count += 1
     }
     count += put_named(ask, mut new, names, over)?
+    if ["part", "wet", "puddles"].any({ x => feature.has(ask, x) }) {
+        let form = "\"wet\" (0 to 1) and \"puddles\" are for a part of a model that is a floor, as {\"part\":\"Road\",\"wet\":0.7}. For the ground of a scene send them with model.scene."
+        let name = animation.field_text(ask, "part")? ?? fail animation.stop(form)
+        if !feature.has(ask, "wet") && !feature.has(ask, "puddles") { fail animation.stop(form) }
+        if !s.is_3d() { fail animation.stop("Only in a 3D scene a floor can be wet. Send model.scene with \"clips\":[${feature.quoted(called(new))}] first.") }
+        let part = part_name(new, name)?
+        count += put_named(ask, mut new, [Short { name: "wet", key: "part.${part}.wet" }, Short { name: "puddles", key: "part.${part}.puddles" }], over)?
+    }
     if ask.get("set") is .Some(more) {
         if !more.is_object() { fail animation.stop("\"set\" has settings by their own names, as {\"set\":{\"flatGain\":1.2}}. model.kinds lists them.") }
         let fields = more.fields()

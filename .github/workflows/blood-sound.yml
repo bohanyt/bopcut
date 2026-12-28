@@ -5,7 +5,7 @@ name: Blood sound
 on:
   workflow_dispatch:
   push:
-    branches: [sound-play, blood-sound, blood]
+    branches: [sound-play, blood-sound, blood-gabung]
     paths: ['blood/web/sound/**', 'blood/check/sound/**', 'blood/sound/kinds.blood', '.github/workflows/blood-sound.yml']
 
 permissions:

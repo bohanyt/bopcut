@@ -12,9 +12,12 @@
 // while a write failed until it works again, one while nobody listens until the project is closed.
 // A project that is open and quiet has none, and nothing is asked again and again.
 
+import { randomUUID } from "node:crypto";
+import { rename, rm } from "node:fs/promises";
 import { whoOf } from "../web/host/host.js";
 import { failure, toBytes } from "../web/host/message.js";
 import { disk as realDisk, whyNotWritten } from "./disk.js";
+import { Lock } from "./lock.js";
 import { Refusal } from "./refusal.js";
 import { isProject, makeProject, Store } from "./store.js";
 import { Versions } from "./versions.js";
@@ -50,6 +53,8 @@ export class Room {
 	saves = 0;
 
 	#owed = [];
+	/** The save of a file that was put right, until the first step. */
+	#right = null;
 	#working = null;
 	#wantSave = false;
 	#sinceSave = 0;
@@ -119,22 +124,18 @@ export class Room {
 			}
 		}
 		if (!repaired) return new Room({ id, host, store, opened, place, build, options, onClose });
-		// It is stored before the first step is taken: the text on the disk is then the one every
-		// stored step was made on, also for a later version that puts such a file right another way.
-		const now = host.save({ length: true });
-		try {
-			await store.save(now.text, { last: now.last, answered: now.answered });
-		} catch (error) {
-			host.dispose();
-			await store.close();
-			throw new Refusal("trouble", `This project's file was put right, and that can't be stored now: ${error.message}`);
-		}
-		host.saved(now);
-		place = now.place;
+		// Somebody who only looks at a project does not change its file. The text that was put right
+		// waits, and goes to the disk just before the first step does.
+		const right = host.save({ length: true });
+		place = right.place;
 		const room = new Room({ id, host, store, opened: { ...opened, records: [] }, place, build, options, onClose });
-		room.saves = 1;
-		room.repaired = true;
+		room.#right = right;
 		return room;
+	}
+
+	/** Set while the project's file is one that was put right when it opened, and is not stored so yet. */
+	get repaired() {
+		return this.#right !== null;
 	}
 
 	get unsaved() {
@@ -359,6 +360,7 @@ export class Room {
 				if (this.#owed.length) {
 					const batch = this.#owed.slice();
 					try {
+						await this.#storeRight();
 						await this.store.append(batch.map((entry) => entry.record));
 					} catch (error) {
 						this.#troubled(error, batch);
@@ -402,6 +404,19 @@ export class Room {
 			this.#working = null;
 			this.#after();
 		}
+	}
+
+	/**
+	 * The text on the disk has to be the one every stored step was made on, also for a later version
+	 * that puts such a file right another way.
+	 */
+	async #storeRight() {
+		const right = this.#right;
+		if (!right) return;
+		await this.store.save(right.text, { last: right.last, answered: right.answered });
+		this.host.saved(right);
+		this.#right = null;
+		this.saves += 1;
 	}
 
 	#after() {
@@ -510,6 +525,8 @@ function newestThatOpens(host, versions, id) {
 /** The open projects of a server, each in its folder under `root`. */
 export class Rooms {
 	#rooms = new Map();
+	/** The projects that are being deleted right now. */
+	#going = new Set();
 
 	/**
 	 * `makeHost()` answers a new host for one project (web/host/host.js); `build` is the hash of
@@ -530,6 +547,7 @@ export class Rooms {
 		/** The builds whose steps this server takes: its own, and those of modules that have the same rules in them. */
 		this.builds = [...new Set([build, ...builds])];
 		this.disk = disk;
+		this.owner = owner;
 		this.versions = new Versions({ root: this.root });
 		this.makeStore = (folder) => new Store(folder, { disk, owner });
 		this.options = { saveAfter, saveEvery, closeAfter, retry, builds: this.builds };
@@ -549,6 +567,7 @@ export class Rooms {
 	async open(id) {
 		const folder = this.folderOf(id);
 		for (;;) {
+			if (this.#going.has(id)) throw new Refusal("gone", "This project was deleted.");
 			let pending = this.#rooms.get(id);
 			if (!pending) {
 				const forget = () => {
@@ -596,6 +615,31 @@ export class Rooms {
 	/** Makes the project `id` with `text` as its file. Refused when there is one of that name. */
 	async create(id, text) {
 		await makeProject(this.folderOf(id), typeof text === "string" ? new TextEncoder().encode(text) : text, { disk: this.disk });
+	}
+
+	/**
+	 * Deletes a project with everything in its folder. Its room is closed first, and who listens to it
+	 * hears that it is gone. The folder gets another name before anything in it goes, so that no half
+	 * of a project is ever left: refused when another server or program has it.
+	 */
+	async remove(id) {
+		const folder = this.folderOf(id);
+		if (this.#going.has(id)) throw new Refusal("gone", "This project was deleted.");
+		this.#going.add(id);
+		try {
+			await (await this.#rooms.get(id)?.catch(() => null))?.close();
+			const lock = await Lock.take(folder, { disk: this.disk, owner: this.owner });
+			const away = `${this.root}/.deleted-${randomUUID()}`;
+			await lock.free();
+			try {
+				await rename(folder, away);
+			} catch (error) {
+				throw new Refusal("trouble", `A file of this project is in use, so nothing was deleted (${error.code}). Close what plays it and try again.`);
+			}
+			await rm(away, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+		} finally {
+			this.#going.delete(id);
+		}
 	}
 
 	/** How many projects are open. */

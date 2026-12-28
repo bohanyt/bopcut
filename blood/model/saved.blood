@@ -109,7 +109,8 @@ priv fn note_part(mut parts: Vec<str>, key: str) {
 priv fn lamp_json(c: project.Clip, height: f64) -> str {
     let v = feature.Values.new()
     for e in c.params.entries_view() {
-        if setting_for(c, e.key).is_none() { continue }
+        // A picture belongs to one project, and these are for all.
+        if e.key == "mediaId" || setting_for(c, e.key).is_none() { continue }
         match e.value {
             .Number(x) => v.json(e.key, "${if is_length(e.key) { x / height } else { x }}"),
             .Text(x) => v.text(e.key, x),

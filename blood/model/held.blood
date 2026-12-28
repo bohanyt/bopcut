@@ -1,0 +1,115 @@
+/// A camera held by hand: all cameras of a scene move as a phone in somebody's hands does, or as the camera of a video did.
+/// The settings say which movement; the engine works it out for every frame.
+namespace model
+
+priv const HANDS: str = "calm, walk, run, jolt"
+
+priv const HELD_FORM: str = "\"held\" is calm, walk, run or jolt, false for none, or more of it: {\"like\":\"walk\",\"strength\":0.8,\"smooth\":0.5}, {\"like\":\"jolt\",\"at\":1.5}, or the movement of a video: {\"video\":\"m1\",\"start\":2,\"seconds\":6}."
+
+/// What a message says about it. `jolt` is the second of the scene a jolt comes at. `video` still has to be measured.
+priv struct Held { values: Vec<(str, project.Value)> = [], jolt: Option<f64> = .None, video: str = "", from: f64 = 0.0, long: f64 = 6.0 }
+
+priv fn held_of(ask: std.json.DocNode) -> Held fails { animation.Stop } {
+    let out = Held {}
+    let at = ask.get("held") ?? return out
+    if at.as_bool() is .Some(on) { if on { fail animation.stop(HELD_FORM) } else { return out } }
+    if !at.is_object() {
+        let like = at.as_str() ?? fail animation.stop(HELD_FORM)
+        if like == "none" { return out }
+        need_hand(like)?
+        out.values = moved_like(like)
+        return out
+    }
+    let fields = at.fields()
+    while fields.next(at) is .Some(x) { if !["like", "strength", "smooth", "start", "at", "video", "seconds"].any({ name => name == x.key_str() }) { fail animation.stop(HELD_FORM) } }
+    let like = animation.field_text(at, "like")? ?? ""
+    let video = animation.field_text(at, "video")? ?? ""
+    if like.is_empty() == video.is_empty() { fail animation.stop(HELD_FORM) }
+    if feature.has(at, "at") && (like != "jolt" || feature.has(at, "start")) { fail animation.stop("\"at\" is the second a jolt comes at: send it with \"like\":\"jolt\" and without \"start\".") }
+    if feature.has(at, "seconds") && video.is_empty() { fail animation.stop("\"seconds\" is how much of a \"video\" is measured.") }
+    let start = animation.number_in(at, "start", 0.0, 1000000.0)? ?? 0.0
+    if video.is_empty() {
+        if like == "none" { return out }
+        need_hand(like)?
+        out.values = moved_like(like)
+        out.values.push(("held.start", .Number(start)))
+        out.jolt = animation.number_in(at, "at", 0.0, 1000000.0)?
+    } else {
+        out.from = start
+        out.long = animation.number_in(at, "seconds", 1.0, 20.0)? ?? 6.0
+        let curve = animation.field_text(ask, "curve")? ?? ""
+        if curve.is_empty() { out.video = video } else {
+            if !is_curve(curve) { fail animation.stop("\"curve\" is the movement the engine measured in the video. Leave it out.") }
+            out.values = [("held.like", .Text("video")), ("held.curve", .Text(curve)), ("held.start", .Number(0.0))]
+        }
+    }
+    if animation.number_in(at, "strength", 0.0, 2.0)? is .Some(x) { out.values.push(("held.strength", .Number(x))) }
+    if animation.number_in(at, "smooth", 0.0, 1.0)? is .Some(x) { out.values.push(("held.smooth", .Number(x))) }
+    out
+}
+
+priv fn need_hand(like: str) fails { animation.Stop } {
+    if !std.text.split(HANDS, ", ").contains(like) { fail animation.stop("Nobody holds a camera like \"${like}\". ${HELD_FORM}") }
+}
+
+priv fn moved_like(like: str) -> Vec<(str, project.Value)> { [("held.like", .Text(like.clone())), ("held.start", .Number(0.0))] }
+
+/// "h1", how many moments a second, the moments, and after them where they are from.
+priv fn is_curve(text: str) -> bool {
+    let words = std.text.split(text, ":")
+    if words.len() < 3 || text.len() > 6000 || words[0] != "h1" { return false }
+    let rate = std.text.parse_u64(words[1]) ?? 0
+    rate >= 1 && rate <= 120 && words[2].len() >= 12
+}
+
+/// Holds the camera so. What was said before about its holding goes, and without values it stands still again.
+priv fn put_held(mut c: project.Clip, h: Held) {
+    let left = project.Params.new()
+    for e in c.params.entries_view() { if !e.key.starts_with("held.") { left.set(e.key, e.value.clone()) } }
+    c.params = left
+    for x in h.values { c.params.set(x.0, x.1.clone()) }
+    if h.jolt is .Some(at) { c.params.set("held.start", .Number(animation_round(at - c.start.to_seconds()))) }
+}
+
+/// The camera after a cut is held as the one before it was. A jolt comes at the same moment of the scene.
+priv fn hold_on(was: project.Clip, mut c: project.Clip) {
+    for e in was.params.entries_view() { if e.key.starts_with("held.") { c.params.set(e.key, e.value.clone()) } }
+    if (c.params.text("held.like") ?? "") == "jolt" { c.params.set("held.start", .Number(animation_round((c.params.number("held.start") ?? 0.0) - c.start.sub(was.start).to_seconds()))) }
+}
+
+/// The step that holds the cameras of a scene by hand, all or the one that is `named`, and does the rest of the message
+/// with the one that shows.
+priv fn hold_cameras(ask: std.json.DocNode, p: project.Project, s: project.Scene, named: Option<str>) -> feature.Reply fails { animation.Stop } {
+    let h = held_of(ask)?
+    if !h.video.is_empty() {
+        let v = feature.Values.new()
+        v.json("needs", "[\"curve\"]")
+        v.text("video", h.video)
+        v.number("start", h.from)
+        v.number("seconds", h.long)
+        return feature.says(v)
+    }
+    let more = std.text.split(CAMERA_FIELDS, " ").any({ x => x != "clip" && x != "held" && feature.has(ask, x) })
+    let ids: Vec<str> = []
+    if named is .Some(id) { ids.push(id.clone()) } else { for at in s.clips_where({ c => is_graphic(c, CAMERA) }) { if s.clip_at(at) is .Some(c) { ids.push(c.id.clone()) } } }
+    if ids.is_empty() {
+        let name = free_name(p, "camera-")
+        let c = project.Clip { id: name.clone(), content: .Graphic(CAMERA.clone()), name: "Camera", start: tempo.Time.ZERO, duration: long_of(s), agent_id: .Some(name.clone()) }
+        put_held(mut c, h)
+        if more { aim(ask, p, s, mut c, false, tempo.Time.ZERO)? }
+        return put_on_top(ask, p, s, "Camera", move c)?
+    }
+    animation.need_unlocked(s, ids)?
+    let mine = if named is .Some(id) { id.clone() } else { shown_of(s, CAMERA, tempo.Time.seconds(animation.number_in(ask, "at", 0.0, 1000000.0)? ?? 0.0)) ?? "" }
+    let edits: Vec<project.Edit> = []
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        let new = old.to_owned()
+        put_held(mut new, h)
+        if more && id == mine { aim(ask, p, s, mut new, false, if named is .Some(_) { tempo.Time.ZERO } else { old.start })? }
+        animation.add_changes(mut edits, s.id, old, new)
+    }
+    let v = feature.Values.new()
+    if ids.len() == 1 { if s.clip(ids[0]) is .Some(c) { v.text("clip", called(c)) } } else { v.count("cameras", ids.len()) }
+    animation.step(ask, p, "Held by hand", move edits, v)?
+}
