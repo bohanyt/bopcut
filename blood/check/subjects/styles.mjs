@@ -62,6 +62,8 @@ export default async function (page, check) {
 				// The tabs go on under the edge when there are more than fit.
 				if (room.id === "tabs") continue;
 				for (const control of room.querySelectorAll("button, input")) {
+					// Folded away: it has no place.
+					if (!control.checkVisibility()) continue;
 					const inner = control.getBoundingClientRect();
 					// A panel goes on under its edge, and is scrolled.
 					if (control.closest(".panel") && inner.left >= box.left - 0.5 && inner.right <= box.right + 0.5) continue;
