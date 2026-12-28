@@ -7,7 +7,7 @@ namespace text
 @derive(Copy)
 priv struct Stretch { from: f64, to: f64 }
 
-fn Stretch.long(x: Stretch) -> f64 { x.to - x.from }
+priv fn lasting(x: Stretch) -> f64 { x.to - x.from }
 
 /// A file that clips of the scene play.
 priv struct Source { file: str, plays: Vec<Stretch>, lacks: Vec<Stretch>, alone: bool, said: u64, beats: bool }
@@ -72,7 +72,7 @@ priv fn ask_to_hear(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
             if !file.name.is_empty() { row.text("name", file.name) }
             row.json("from", num(part.from))
             row.json("until", num(part.to))
-            total += part.long()
+            total += lasting(part)
             rows.push(row.done())
         }
     }

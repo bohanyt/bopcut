@@ -148,8 +148,8 @@ priv fn seen_in(ask: std.json.DocNode, p: project.Project, s: project.Scene, sho
         let c = s.clip(x.clip) ?? continue
         if is_graphic(c, CAMERA) || is_graphic(c, LIGHT) { continue }
         let b = body_of(p, s, c, time)
-        let called_so = x.name()
-        if parts.find_index({ y => y.name() == called_so }) is .Some(i) { if !x.part.is_empty() { b = part_body(b, dots[i], time.to_seconds()) } }
+        let called_so = part_said(x)
+        if parts.find_index({ y => part_said(y) == called_so }) is .Some(i) { if !x.part.is_empty() { b = part_body(b, dots[i], time.to_seconds()) } }
         out.push(move b)
     }
     let alone = shot == "close" || shot == "face" || shot == "detail" || shot == "thing"

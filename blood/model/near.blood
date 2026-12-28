@@ -5,7 +5,7 @@ namespace model
 /// A part whose place is needed: "ann.HandR".
 priv struct Part { clip: str, part: str }
 
-priv fn Part.name(x: Part) -> str { "${x.clip}.${x.part}" }
+priv fn part_said(x: Part) -> str { "${x.clip}.${x.part}" }
 
 /// Where a part is at a moment, in seconds of the scene, and how large it is in pixels when the engine says so.
 @derive(Copy)
@@ -21,7 +21,7 @@ priv fn dots_of(ask: std.json.DocNode, x: Part) -> Vec<Dot> fails { animation.St
     let out: Vec<Dot> = []
     let all = ask.get("points") ?? return out
     if !all.is_object() { fail animation.stop(POINTS_FORM) }
-    let rows = all.get(x.name()) ?? fail animation.stop("\"points\" has nothing about \"${x.name()}\". ${POINTS_FORM}")
+    let rows = all.get(part_said(x)) ?? fail animation.stop("\"points\" has nothing about \"${part_said(x)}\". ${POINTS_FORM}")
     if !rows.is_array() || rows.len() == 0 { fail animation.stop(POINTS_FORM) }
     for i in 0..std.num.min(rows.len(), 20000) {
         let row = rows.at(i) ?? continue
@@ -86,7 +86,7 @@ priv fn asks_points(s: project.Scene, parts: Vec<Part>, from: tempo.Time, until:
     let v = feature.Values.new()
     v.json("needs", "[\"points\"]")
     v.text("scene", s.id)
-    v.json("of", "[${std.text.join([feature.quoted(x.name()) for x in parts], ",")}]")
+    v.json("of", "[${std.text.join([feature.quoted(part_said(x)) for x in parts], ",")}]")
     v.number("from", from.to_seconds())
     v.number("until", until.to_seconds())
     feature.says(v)

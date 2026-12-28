@@ -21,11 +21,11 @@ priv fn clean_heard(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
     let pauses: Vec<Stretch> = []
     if feature.has(ask, "levels") {
         let l = levels_from(ask)?
-        pauses = l.pauses(l.pause_line(), LEAST_PAUSE)
+        pauses = pauses_in(l, pause_line(l), LEAST_PAUSE)
         // Nobody was heard before the first number and after the last one either.
         for q in mut pauses {
             if q.from <= l.from + 0.0001 { q.from = 0.0 - FOREVER }
-            if q.to >= l.end() - 0.0001 { q.to = FOREVER }
+            if q.to >= levels_end(l) - 0.0001 { q.to = FOREVER }
         }
     }
     let kept: Vec<project.Word> = []
@@ -36,10 +36,12 @@ priv fn clean_heard(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
         let raw = raw_words(n)
         let nobody = field_number(n, "nobody")? ?? 0.0
         let sure = field_number(n, "sure")? ?? 0.0
-        if (nobody > MADE_UP && sure < UNSURE) || is_noise(joined(raw)) { dropped += raw.len(); continue }
-        for w in raw {
+        if (nobody > MADE_UP && sure < UNSURE) { dropped += raw.len(); continue }
+        let noises = noises_in(raw)
+        for i in 0..raw.len() {
+            let w = raw[i].clone()
             let middle = (w.start + w.end) / 2.0
-            if middle < from || middle >= until || is_mark(w.text) { continue }
+            if middle < from || middle >= until || noises[i] || is_mark(w.text) { continue }
             if fit_to_voice(w, pauses) is .Some(fitted) { kept.push(fitted.clone()) } else { dropped += 1 }
         }
     }
@@ -79,12 +81,25 @@ priv fn raw_words(n: std.json.DocNode) -> Vec<project.Word> {
     out
 }
 
-/// What a recogniser writes for a sound that is no word: "[Music]", "(laughs)", "*sighs*".
-priv fn is_noise(text: str) -> bool {
-    let t = text.trim()
-    if t.len() < 3 { return false }
-    (t.starts_with("[") && t.ends_with("]")) || (t.starts_with("(") && t.ends_with(")")) || (t.starts_with("*") && t.ends_with("*")) || (t.starts_with("♪") && t.ends_with("♪"))
+/// Which words are what a recogniser writes for a sound that is no word: "[Music]", "(laughs)", "*sighs*", each of a
+/// few words at most.
+priv fn noises_in(words: Vec<project.Word>) -> Vec<bool> {
+    let out: Vec<bool> = [false for _w in words]
+    for i in 0..words.len() {
+        let end = closing(words[i].text)
+        if end.is_empty() || out[i] { continue }
+        for k in i..std.num.min(i + 6, words.len()) {
+            if words[k].text.trim_matches(".").trim_matches(",").ends_with(end) && (k > i || words[k].text.len() > 2) {
+                for n in i..k + 1 { out[n] = true }
+                break
+            }
+        }
+    }
+    out
 }
+
+/// The sign that ends what this word begins, or nothing.
+priv fn closing(word: str) -> str { if word.starts_with("[") { "]" } else if word.starts_with("(") { ")" } else if word.starts_with("*") { "*" } else { "" } }
 
 /// Only signs, such as a note or a dash.
 priv fn is_mark(text: str) -> bool {

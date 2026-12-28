@@ -46,7 +46,7 @@ priv fn levels_of(ask: std.json.DocNode) -> Levels fails { Stop } {
     Levels { from, step, db }
 }
 
-fn Levels.end(l: Levels) -> f64 { l.from + l.step * l.db.len().to_f64() }
+priv fn levels_end(l: Levels) -> f64 { l.from + l.step * l.db.len().to_f64() }
 
 /// The first and the last number of some seconds, the last one not included.
 fn Levels.span(l: Levels, x: Stretch) -> (u64, u64) {
@@ -79,7 +79,7 @@ fn Levels.is_lone_voice(l: Levels, x: Stretch) -> bool {
 }
 
 /// Below this somebody pauses: -40 dB, or less in a quiet recording.
-fn Levels.pause_line(l: Levels) -> f64 {
+priv fn pause_line(l: Levels) -> f64 {
     let sorted: Vec<i64> = [std.f64.round(x * 100.0).to_i64() for x in l.db]
     sorted.sort()
     let loud = sorted[(sorted.len() - 1) * 19 / 20].to_f64() / 100.0
@@ -87,7 +87,7 @@ fn Levels.pause_line(l: Levels) -> f64 {
 }
 
 /// Where it is below `line` for at least `least` seconds.
-fn Levels.pauses(l: Levels, line: f64, least: f64) -> Vec<Stretch> {
+priv fn pauses_in(l: Levels, line: f64, least: f64) -> Vec<Stretch> {
     let out: Vec<Stretch> = []
     let first: u64 = 0
     let all = l.db.len()
@@ -137,9 +137,9 @@ priv fn shared_out(x: Stretch, long: f64) -> Vec<Stretch> {
 /// what it said as `"doubts"`. Then `"write"`: the parts to write down, and what to hear for each.
 priv fn find_speech(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
     let l = levels_of(ask)?
-    let whole = Stretch { from: l.from, to: field_number(ask, "until")? ?? l.end() }
+    let whole = Stretch { from: l.from, to: field_number(ask, "until")? ?? levels_end(l) }
     if !(whole.to >= whole.from && whole.to < FOREVER) { fail stop("\"until\" is the second of the file where these levels end.") }
-    let long = field_number(ask, "length")? ?? whole.long()
+    let long = field_number(ask, "length")? ?? lasting(whole)
     let spent = field_number(ask, "spent")? ?? 0.0
     let asks = (field_flag(ask, "asks")? ?? true) && spent < std.f64.max(ASKING_LEAST, long * ASKING_SHARE)
     let doubts = doubts_of(ask)
@@ -149,7 +149,7 @@ priv fn find_speech(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
     if !want.is_empty() {
         let rows: Vec<str> = []
         let total = 0.0
-        for x in want { if total < AT_ONCE { rows.push("[${num(x.from)},${num(x.to)}]"); total += x.long() } }
+        for x in want { if total < AT_ONCE { rows.push("[${num(x.from)},${num(x.to)}]"); total += lasting(x) } }
         v.json("ask", "[${std.text.join(rows, ",")}]")
         return feature.says(v)
     }
@@ -228,7 +228,7 @@ priv fn first_said(doubts: Vec<Doubt>, pieces: Vec<Stretch>, asks: bool, mut wan
 /// Speech in parts the model can hear at once, cut where it is quiet.
 priv fn parts_in(l: Levels, x: Stretch) -> Vec<Stretch> {
     let out: Vec<Stretch> = []
-    let line = l.pause_line()
+    let line = pause_line(l)
     let at = x.from
     while x.to - at > LONGEST_PART {
         let cut = quiet_place(l, Stretch { from: at + LONGEST_PART - LOOK_BACK, to: at + LONGEST_PART }, line)
