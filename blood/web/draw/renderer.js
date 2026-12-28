@@ -1,11 +1,10 @@
-// Draws the frames of the interface. toolkit/host.js gets this instead of toolkit/render.js (see
-// the import map in index.html).
+// Draws the frames of the interface for ui/host.js.
 //
-// The toolkit draws text on two window-sized 2D canvases, every frame anew, and that was most of
-// the cost of a frame. Here text and pictures are drawn by the graphics card, a frame that looks
-// like the one before is skipped, and losing the graphics card costs a frame and not the edit.
+// Text and pictures are drawn by the graphics card, a frame that looks like the one before is
+// skipped, and losing the graphics card costs a frame and not the edit. Without a graphics card
+// only the places that changed are drawn (canvas.js).
 import { wake } from "../bridge.js";
-import { load as loadFile } from "../toolkit/render.js";
+import { load as loadFile } from "../ui/render.js";
 import { openCanvas } from "./canvas.js";
 import { readFrame } from "./frame.js";
 import { openGpu } from "./gpu.js";
@@ -13,8 +12,8 @@ import { levels } from "./levels.js";
 import { LastFrame } from "./unchanged.js";
 import { pictures } from "./pictures.js";
 
-/** Lost this often within a minute, the graphics card is not tried again. */
-const MOST_LOSSES = 3;
+/** Lost this often, the graphics card is not tried again: the page stays on Canvas 2D. */
+const MOST_LOSSES = 2;
 
 /** What the renderer did so far, for the checks. */
 export const stats = {
@@ -25,25 +24,36 @@ export const stats = {
 	pictures: 0,
 	missing: 0,
 	levels: 0,
+	/** Frames of which only the places that changed were drawn, and how much of the canvas the last frame was. */
+	partly: 0,
+	share: 1,
+	/** The places the last frame was drawn in, in pixels, or null for all of the canvas. */
+	places: null,
 };
 let machine = null;
 let drawAgain = () => {};
-/** Draws a frame that did not come through the host, at the size of the last one. */
-export const redraw = (frame) => drawAgain(frame);
+/**
+ * Draws a frame that did not come through the host, at the size of the last one. `whole` when
+ * it is known that most of it changed.
+ */
+export const redraw = (frame, whole = false) => drawAgain(frame, whole);
 /** For the checks: takes the graphics card away. */
 export const loseGraphics = () => machine?.lose?.();
+let wholeNext = () => {};
+/** For the checks: draws the last frame again, all of it. */
+export function drawWhole() {
+	wholeNext();
+	wake();
+}
 
 export const load = (path) =>
 	loadFile(path === "surface.wasm" ? "editor.wasm" : path);
 
-/**
- * What toolkit/render.js exports, with the same arguments. The second one would end the session when
- * the graphics card is lost, so it is not used.
- */
-export async function renderer(_back, _fail, _overlay) {
+/** `[kind, draw, stop]` for the host. The canvases are found by their ids, as they get replaced. */
+export async function renderer() {
 	const last = new LastFrame();
 	let turn = 0;
-	let losses = [];
+	let losses = 0;
 	let closed = false;
 
 	async function open() {
@@ -51,14 +61,13 @@ export async function renderer(_back, _fail, _overlay) {
 		machine = null;
 		const lost = () => {
 			if (closed || mine !== turn) return;
-			const now = performance.now();
-			losses = [...losses.filter((time) => now - time < 60_000), now];
+			losses++;
 			stats.losses++;
 			open().then(wake);
 		};
 		const next =
-			(losses.length < MOST_LOSSES && (await tryGpu(lost))) ||
-			(await openCanvas(canvases(true)));
+			(losses < MOST_LOSSES && (await tryGpu(lost))) ||
+			openCanvas(canvases(true));
 		if (closed || mine !== turn) return next.stop();
 		next.start();
 		last.forget();
@@ -67,9 +76,9 @@ export async function renderer(_back, _fail, _overlay) {
 	}
 
 	/** Returns false: the host never has to draw a frame again by itself. */
-	function draw(frame, width, height, scale) {
+	function draw(frame, width, height, scale, whole = false) {
 		if (!machine || !(width > 0 && height > 0)) return false;
-		drawAgain = (next) => draw(next, width, height, scale);
+		drawAgain = (next, whole) => draw(next, width, height, scale, whole);
 		if (last.same(frame, width, height, scale, pictures.changes)) {
 			stats.skipped++;
 			return false;
@@ -79,13 +88,27 @@ export async function renderer(_back, _fail, _overlay) {
 		document.getElementById("overlay").style.visibility = overlay.length
 			? ""
 			: "hidden";
-		const layers = [levels(base), overlay.length ? levels(overlay) : null];
-		stats.missing = machine.draw(frame, layers, width, height, scale);
+		const lists = [base, overlay.length ? overlay : null];
+		if (machine.takesItems) {
+			const made = machine.draw(frame, lists, width, height, scale, whole);
+			stats.missing = made.missing;
+			stats.levels = made.levels;
+			stats.share = made.share;
+			stats.places = made.places;
+			if (made.share < 1) stats.partly++;
+		} else {
+			const layers = lists.map((items) => items && levels(items));
+			stats.missing = machine.draw(frame, layers, width, height, scale);
+			stats.levels = layers[0].length;
+		}
 		stats.pictures = frame.imageCount;
-		stats.levels = layers[0].length;
 		stats.drawn++;
 		return false;
 	}
+	wholeNext = () => {
+		last.forget();
+		machine?.forget?.();
+	};
 
 	await open();
 	return [

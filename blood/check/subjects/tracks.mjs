@@ -97,6 +97,46 @@ export default async function (page, check) {
 		await page.button("Hide Titles");
 		await page.button("Mute Audio");
 	});
+	await check("a button with only a sign says its name in a tip", async () => {
+		const tip = () =>
+			tab.evaluate(() => {
+				const tip = document.getElementById("tip");
+				if (tip.hidden) return null;
+				return { text: tip.textContent, ...tip.getBoundingClientRect().toJSON() };
+			});
+		const box = await page.button("Mute Audio");
+		const middle = [box.x + box.width / 2, box.y + box.height / 2];
+		await tab.mouse.move(...middle);
+		equal(await tip(), null, "tip at once");
+		await page.wait(800);
+		const shown = await tip();
+		equal(shown?.text, "Mute Audio", "tip");
+		const under = shown.y - (box.y + box.height);
+		if (shown.x < 0 || under < 0 || under > 12)
+			throw Error(`the tip is at ${shown.x}, ${shown.y}`);
+		await page.look("tip");
+		// A clip that shows all of its name needs none.
+		const clip = await page.clip("Music");
+		await tab.mouse.move(clip.x + 60, clip.y + clip.height / 2);
+		await page.wait(800);
+		equal(await tip(), null, "tip of a clip that shows its name");
+		// A press takes it away.
+		await tab.mouse.move(...middle);
+		await page.wait(800);
+		equal((await tip())?.text, "Mute Audio", "tip again");
+		await page.click(...middle);
+		equal(await tip(), null, "tip after a press");
+		// With the keyboard it comes with the focus.
+		let at = "";
+		for (let i = 0; i < 80 && !/^(Hide|Show|Lock|Unlock) /.test(at); i++) {
+			await page.key("Tab");
+			at = await tab.evaluate(() => document.activeElement.ariaLabel ?? "");
+		}
+		equal((await tip())?.text, at || "a button of a track", "tip at the keyboard");
+		await page.key("Escape");
+		equal(await tip(), null, "tip after a key");
+		await page.press("Unmute Audio");
+	});
 	await check("dozens of tracks scroll up and down", async () => {
 		await page.openProject(manyTracks(20));
 		equal((await page.report()).rows, 41, "tracks");

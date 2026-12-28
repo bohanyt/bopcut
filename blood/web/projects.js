@@ -1,5 +1,5 @@
 // Opens projects, and offers the text of the open one as a file.
-import { learn, onFrame, projectText, report, send } from "./bridge.js";
+import { onFrame, projectText, report, send } from "./bridge.js";
 import { media } from "./media.js";
 
 /** Characters that no name of a file can have. */
@@ -10,7 +10,6 @@ const NOT_IN_NAMES = /[\\/:*?"<>|\p{Cc}]+/gu;
  * the project's media, as `media.add` takes them.
  */
 export function openProject(text, files = []) {
-	learn(text);
 	const before = report()?.opened;
 	const understood = send({ kind: "project", text });
 	// The one before stays when this one is damaged.
@@ -23,7 +22,6 @@ export function openProject(text, files = []) {
 /** Tells the interface about files of the open project. */
 export function addFiles(files) {
 	const list = files.map((file) => media.add(file));
-	learn(list.map((info) => info.name).join(""));
 	if (list.length) send({ kind: "media", list });
 }
 
@@ -77,6 +75,5 @@ function save() {
 	link.download = name;
 	link.click();
 	setTimeout(() => URL.revokeObjectURL(url), 10_000);
-	learn(name);
 	send({ kind: "note", text: `Saved ${name}` });
 }

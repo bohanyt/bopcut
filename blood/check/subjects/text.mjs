@@ -30,6 +30,17 @@ export default async function (page, check) {
 		);
 		await page.look("letters");
 		await page.noTextTooWide();
+		// A cut never goes through a letter that is made of several signs.
+		const whole = [...names, "two lines", "A track with a really quite long name"];
+		const parts = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+		const cuts = whole.flatMap((name) => {
+			const list = Array.from(parts.segment(name), (part) => part.segment);
+			return list.map((_, i) => `${list.slice(0, i).join("").trimEnd()}…`);
+		});
+		const cut = (await page.texts()).filter((text) => text.endsWith("…"));
+		if (cut.length < 3) throw Error(`only these were cut: ${cut}`);
+		for (const text of cut)
+			if (!cuts.includes(text)) throw Error(`"${text}" is cut inside a letter`);
 		await page.click(300, 392);
 		await page.noTextTooWide();
 		for (let i = 0; i < 3; i++) await page.press("Zoom out");

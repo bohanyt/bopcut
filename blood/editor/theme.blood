@@ -43,6 +43,8 @@ pub struct Theme {
     pub menu_hover: u32 = 0x3f6fb5
     /// How much is left of a switched-off button or command.
     pub off: f32 = 0.4
+    /// How dark the window gets behind a dialog.
+    pub dim: f32 = 0.5
 
     // The clips.
     pub video: u32 = 0x3f6fb5
@@ -108,12 +110,14 @@ pub struct Theme {
     pub note_line: f32 = 3.0
     pub menu_w: f32 = 208.0
     pub menu_row: f32 = 28.0
+    pub dialog_w: f32 = 320.0
 
     // Distances.
     pub edge: f32 = 12.0
     pub gap: f32 = 6.0
     pub menu_pad: f32 = 4.0
     pub menu_edge: f32 = 10.0
+    pub dialog_pad: f32 = 16.0
 
     // Corners and borders.
     pub radius: f32 = 6.0
@@ -131,14 +135,43 @@ pub fn Theme.clip(th: Theme, c: project.Content) -> u32 {
     }
 }
 
-/// Every font and size the theme uses, once each: the page measures the letters of these.
-pub fn Theme.fonts(th: Theme) -> Vec<(u8, f32)> {
-    let out: Vec<(u8, f32)> = []
-    for s in [th.button_text, th.time_text, th.menu_text, th.clip_text, th.note_text, th.quiet_text] {
-        let known = false
-        for f in out { if f.0 == s.face && f.1 == s.size { known = true } }
-        if !known { out.push((s.face, s.size)) }
-    }
+priv fn tone(name: str, hex: u32) -> Var { Var { name: name.clone(), kind: "color", value: hex.to_f64() } }
+priv fn length(name: str, pt: f32) -> Var { Var { name: name.clone(), kind: "length", value: pt.to_f64() } }
+priv fn number(name: str, value: f32) -> Var { Var { name: name.clone(), kind: "number", value: value.to_f64() } }
+
+/// The values the page's own style sheet takes from the theme, by the names they have there
+/// (`web/chrome.css`). A face is given as its weight.
+pub fn Theme.vars(th: Theme) -> Vec<Var> {
+    let out: Vec<Var> = []
+    out.push(tone("ink", th.button_text.ink))
+    out.push(tone("quiet", th.quiet_text.ink))
+    out.push(tone("toolbar", th.toolbar))
+    out.push(tone("ruler", th.ruler))
+    out.push(tone("button", th.button))
+    out.push(tone("button-hover", th.button_hover))
+    out.push(tone("button-pressed", th.button_pressed))
+    out.push(tone("menu", th.menu))
+    out.push(tone("menu-line", th.menu_line))
+    out.push(tone("menu-hover", th.menu_hover))
+    out.push(tone("field", th.field))
+    out.push(tone("field-ink", th.field_ink))
+    out.push(number("off", th.off))
+    out.push(number("dim", th.dim))
+    out.push(length("text", th.button_text.size))
+    out.push(length("quiet-text", th.quiet_text.size))
+    out.push(length("control", th.control_h))
+    out.push(length("field-wide", th.field_w))
+    out.push(length("time", th.time_w))
+    out.push(length("edge", th.edge))
+    out.push(length("gap", th.gap))
+    out.push(length("radius", th.radius))
+    out.push(length("menu-wide", th.menu_w))
+    out.push(length("menu-row", th.menu_row))
+    out.push(length("menu-pad", th.menu_pad))
+    out.push(length("menu-edge", th.menu_edge))
+    out.push(length("menu-radius", th.menu_radius))
+    out.push(length("dialog-wide", th.dialog_w))
+    out.push(length("dialog-pad", th.dialog_pad))
     out
 }
 

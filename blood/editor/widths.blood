@@ -1,0 +1,33 @@
+/// How wide whole texts are. Only the browser knows what its fonts make of the letters of a text
+/// together, so the page measures each text as a whole and tells (`News.Widths`). Until it has, and in
+/// tests, the width is a guess.
+namespace editor
+
+priv struct Measured { face: u8, size: f32, of: Map<str, f32> }
+
+pub struct Widths { priv fonts: Vec<Measured> = [] }
+
+/// Before the page has measured anything.
+pub fn Widths.none() -> Widths { Widths {} }
+
+/// Remembers how wide each of `texts` is in one font at one size.
+pub fn Widths.learn(mut w: Widths, face: u8, size: f32, texts: Vec<str>, widths: Vec<f32>) {
+    let at = w.fonts.len()
+    for i in 0..w.fonts.len() { if w.fonts[i].face == face && w.fonts[i].size == size { at = i } }
+    if at == w.fonts.len() { w.fonts.push(Measured { face, size, of: Map.new() }) }
+    for i in 0..texts.len() {
+        if i >= widths.len() { return }
+        w.fonts[at].of.insert(texts[i].clone(), widths[i])
+    }
+}
+
+pub fn Widths.of(w: Widths, text: str, face: u8, size: f32) -> f32 {
+    for f in w.fonts {
+        if f.face != face || f.size != size { continue }
+        if f.of.lookup(text) is .Some(known) { return known }
+    }
+    // Asian letters and emoji are about as wide as the font is high, others at most 0.62 of that.
+    let guess: f32 = 0.0
+    for c in text.chars() { guess += if c < 0x1100 { size * 0.62 } else { size * 1.3 } }
+    guess
+}

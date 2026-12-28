@@ -1,20 +1,45 @@
 /// The buttons between the preview and the timeline.
 namespace editor
 
+fn Editor.bar_parts(s: Editor) -> Vec<Part> {
+    let out: Vec<Part> = []
+    out.push(press_part("split", "Split", !s.under_playhead().is_empty()))
+    out.push(press_part("delete", "Delete", !s.picked.is_empty() || s.noted.is_some()))
+    out.push(press_part("note", "Note", s.length > 0))
+    out.push(press_part("undo", "Undo", s.work.undo_label().is_some()))
+    out.push(press_part("redo", "Redo", s.work.redo_label().is_some()))
+    out.push(space_part("left"))
+    out.push(press_part("play", if s.playing { "Pause" } else { "Play" }, s.length > 0))
+    out.push(text_part("time", "${clock_text(s.playhead)} / ${clock_text(s.length)}", "time"))
+    out.push(space_part("right"))
+    out.push(press_part("out", "Zoom out", s.zoom > 0))
+    out.push(press_part("in", "Zoom in", s.can_zoom_in()))
+    out
+}
+
+fn bar_msg(key: str) -> Option<Msg> {
+    match key {
+        "split" => .Some(Msg.Split)
+        "delete" => .Some(Msg.Delete)
+        "note" => .Some(Msg.AddNote)
+        "undo" => .Some(Msg.Undo)
+        "redo" => .Some(Msg.Redo)
+        "play" => .Some(Msg.Play)
+        "out" => .Some(Msg.ZoomOut)
+        "in" => .Some(Msg.ZoomIn)
+        _ => .None
+    }
+}
+
 fn draw_toolbar(s: Editor, mut v: ui.View<Msg>) {
     let th = s.theme
+    // The page puts its own toolbar in this room.
+    if s.chrome == Chrome.Page {
+        v.surface("bar", BAR_SLOT, .Fill, px(th.toolbar_h))
+        return
+    }
     let bar = v.style(ui.Style { bg: .Some(rgb(th.toolbar)), pad: ui.Insets.xy(th.edge, (th.toolbar_h - th.control_h) / 2.0) })
     v.row("bar", ui.Box { h: px(th.toolbar_h), gap: th.gap, align: .Center, style: bar }) { mut v =>
-        button(s, mut v, "split", "Split", !s.under_playhead().is_empty(), .Split)
-        button(s, mut v, "delete", "Delete", !s.picked.is_empty() || s.noted.is_some(), .Delete)
-        button(s, mut v, "note", "Note", s.length > 0, .AddNote)
-        button(s, mut v, "undo", "Undo", s.work.undo_label().is_some(), .Undo)
-        button(s, mut v, "redo", "Redo", s.work.redo_label().is_some(), .Redo)
-        v.space()
-        button(s, mut v, "play", if s.playing { "Pause" } else { "Play" }, s.length > 0, .Play)
-        let _ = say(s, mut v, "time", "${clock_text(s.playhead)} / ${clock_text(s.length)}", th.time_text, th.time_w)
-        v.space()
-        button(s, mut v, "out", "Zoom out", s.zoom > 0, .ZoomOut)
-        button(s, mut v, "in", "Zoom in", s.can_zoom_in(), .ZoomIn)
+        for p in s.bar_parts() { paint_part(s, p, bar_msg(p.key), mut v) }
     }
 }

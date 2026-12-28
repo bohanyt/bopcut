@@ -5,13 +5,13 @@
 import { hostFrame, ready, stepAlone, tell, wake } from "./bridge.js";
 import { redraw } from "./draw/renderer.js";
 import { positionIn } from "./pointer.js";
-import { EV, ROLE } from "./toolkit/abi.js";
+import { EV, ROLE } from "./ui/abi.js";
 
 /** The buttons follow this long after the last movement, in milliseconds. */
 const REST = 100;
 /** During a long movement they follow this often. */
 const LONGEST = 500;
-/** What a browser means by a line and a page of scrolling, in points. As in toolkit/host.js. */
+/** What a browser means by a line and a page of scrolling, in points. As in ui/host.js. */
 const LINE = 24;
 
 let timer = 0;
@@ -39,9 +39,11 @@ export function scrollQuick(surface) {
 		quickStep(EV.scroll, 0, dx, dy);
 	};
 	surface.addEventListener("wheel", scroll, { capture: true, passive: false });
-	surface.addEventListener("pointermove", () => {
-		last = "";
-	});
+	// The interface forgets the pointer when it leaves, also for a part the page laid out.
+	for (const kind of ["pointermove", "pointerleave"])
+		surface.addEventListener(kind, () => {
+			last = "";
+		});
 }
 
 function quickStep(...event) {
@@ -50,7 +52,8 @@ function quickStep(...event) {
 	const next = stepAlone(...event);
 	if (!next) return;
 	next.pointerFocus = frame.pointerFocus;
-	redraw(next);
+	// While it scrolls, nearly everything moves: looking for what stayed is wasted there.
+	redraw(next, event[0] === EV.scroll);
 	clearTimeout(timer);
 	cancelAnimationFrame(animation);
 	if (needsHost(next, frame) || performance.now() - time > LONGEST) {
