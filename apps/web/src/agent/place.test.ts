@@ -308,7 +308,9 @@ describe("place", () => {
 			else onFace(mirrored.scenes, 2);
 			// The same again keeps it, and 1 turns it back.
 			expect(shape(ok(mirrored.scenes, set("head", { params: { "transform.scaleX": -1 }, place })).scenes)).toBeCloseTo(-0.8, 4);
-			expect(shape(ok(mirrored.scenes, set("head", { params: { "transform.scaleX": 1 }, place })).scenes)).toBeCloseTo(0.8, 4);
+			const back = ok(mirrored.scenes, set("head", { params: { "transform.scaleX": 1 }, place }));
+			expect(shape(back.scenes)).toBeCloseTo(0.8, 4);
+			expect(String(back.results[0].warnings)).not.toContain("do nothing");
 			expect(shape(ok(scenes, set("head", { params: { "transform.scaleX": -1, "transform.scaleY": 1 }, place })).scenes)).toBeCloseTo(-0.8, 4);
 		}
 		const photoAt = ok(empty(), photo({}, { place: { fill: true, point: FACE } })).scenes, flipped = ok(photoAt, set("photo", { params: { "transform.scaleX": -1 }, place: { fill: true, point: FACE } })).scenes;

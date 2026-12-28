@@ -1004,8 +1004,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 						link.place = undefined;
 					} else {
 						const given = placePaths(op.place, is3d(hit.sceneId))
-							// Below 0 a scale mirrors it, and that stays.
-							.filter((path) => op.params && Object.hasOwn(op.params, path) && !(path.startsWith("transform.scale") && Number(op.params[path]) < 0));
+							// Below 0 a scale mirrors it, and that stays; above 0 it turns a mirrored one back.
+							.filter((path) => op.params && Object.hasOwn(op.params, path) && !(path.startsWith("transform.scale") && (Number(op.params[path]) < 0 || Number(hit.element.params[path]) < 0)));
 						if (given.length) warn(result, [`${link.label}: place sets ${given.join(", ")}, so those in params do nothing`]);
 					}
 				}
