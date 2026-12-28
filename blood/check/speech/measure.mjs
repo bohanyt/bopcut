@@ -134,7 +134,7 @@ const spread = (list) => [0.1, 0.5, 0.9].map((p) => at(list, p).toFixed(2)).join
 const near = (list, limit) => percent(list.filter((x) => Math.abs(x) <= limit).length / (list.length || 1));
 const result = {
 	name, language, noise: noise === "noise", clips: clips.length, words: sum.said,
-	right: sum.right / sum.said, wrong: (sum.other + sum.missing + sum.more) / sum.said, ...sum, threads: loaded.threads, found, empty,
+	...sum, right: sum.right / sum.said, wrong: (sum.other + sum.missing + sum.more) / sum.said, threads: loaded.threads, found, empty,
 };
 writeFileSync(`${clipsAt}/result.json`, JSON.stringify({ ...result, rows }));
 console.log(`

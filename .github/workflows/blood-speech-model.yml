@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [blood-model]
-    paths: ['.github/workflows/blood-speech-model.yml']
+    paths: ['.github/workflows/blood-speech-model.yml', 'blood/check/speech/share.py']
 
 permissions:
   contents: read
@@ -63,6 +63,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/make"
           env/bin/python -m scripts.convert --quantize --modes q8 --model_id "weights/whisper-$SIZE" --task automatic-speech-recognition-with-past --output_attentions
+          env/bin/python "$GITHUB_WORKSPACE/blood/check/speech/share.py" "models/weights/whisper-$SIZE/onnx/decoder_model_merged_quantized.onnx"
           find models -type f -exec ls -l {} +
 
       - name: Put it together
@@ -76,7 +77,8 @@ jobs:
           Weights: https://huggingface.co/$OWNER/whisper-$SIZE at $AT,
           model.safetensors with the SHA-256 $SHA.
           Changed: exported to ONNX with the cross attentions as outputs, and its weights rounded to 8 bits, with
-          scripts/convert.py of https://github.com/huggingface/transformers.js at $SCRIPTS.
+          scripts/convert.py of https://github.com/huggingface/transformers.js at $SCRIPTS;
+          the table of words is stored once.
           END
           cd "$to"
           python3 -c "import json; heads = json.load(open('generation_config.json'))['alignment_heads']; assert heads; print(len(heads), 'heads for the seconds')"
