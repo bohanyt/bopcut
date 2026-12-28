@@ -104,6 +104,13 @@ test "two people in one recording: each gets captions of a color, from when they
     assert send_with(mut c, "caption", r##"{"clip":"take","said":[[0,3]],"count":6,"replace":true}"##, TALK).starts_with("ok {\"captions\":1")
     assert texts(c.project) == "0.5-2.6 Halo semua, apa kabar hari ini? | 4-4.8 Oke."
     assert send_with(mut c, "caption", r#"{"clip":"take","said":[[3,3.5]]}"#, TALK).starts_with("No word lies in \"said\". Its times are those of the words, of the file, in seconds.")
+    // By the clock of the timeline too, where the other one speaks in between.
+    let d = tall()
+    let words = r#""timeline":true,"words":[["one",0,1],["two",3,4],["three",6,7]]"#
+    assert send(mut d, "caption", "{${words},\"said\":[[0,2],[5,9]]}").starts_with("ok {\"captions\":2")
+    assert send(mut d, "caption", "{${words},\"said\":[[2,5]]}").starts_with("ok {\"captions\":1")
+    assert send(mut d, "caption", "{${words},\"said\":[[0,2],[5,9]],\"replace\":true}").starts_with("ok {\"captions\":2")
+    assert texts(d.project) == "0-1 one | 3-4 two | 6-7 three"
     for wrong in ["4", "[]", "[4]", "[[3,1]]", "[[1,2,3]]"] { assert send_with(mut c, "caption", "{\"clip\":\"take\",\"said\":${wrong}}", TALK).starts_with("\"said\" is when one person speaks") }
 }
 

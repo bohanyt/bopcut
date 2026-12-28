@@ -100,7 +100,7 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     if anew {
         // Those of the other times stay: somebody else says them.
         if !said.is_empty() { old = in_time(s, { c => old.contains(c.id) && cues.any({ cue => c.start.ticks < ticks_of(cue.to) && c.end().ticks > ticks_of(cue.from) }) }) }
-        let more = in_the_way(s, name, cues, voices.is_empty(), old)
+        let more = in_the_way(s, name, cues, voices.is_empty() && said.is_empty(), old)
         old.append_move(more)
         gone = replaced(ask, s, old)?
     } else {
