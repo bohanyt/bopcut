@@ -3,13 +3,13 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makeHost, textOf } from "../../web/host/tests/setup.mjs";
+import { makeHost } from "../../web/host/tests/setup.mjs";
 import { directLink } from "../link.js";
 import { Rooms } from "../room.js";
 import { Seat } from "../seat.js";
 import { makeProject as storeProject } from "../store.js";
 
-export { REAL, makeHost, textOf, trapNext } from "../../web/host/tests/setup.mjs";
+export { REAL, makeHost, trapNext } from "../../web/host/tests/setup.mjs";
 
 const probe = makeHost();
 export const BUILD = probe.build;
@@ -70,6 +70,12 @@ export function makeSeat(rooms, id, writer, { link, mode = "forced", ...more } =
 	seat.tells = tells;
 	return seat;
 }
+
+/**
+ * A host's project as the server stores it: with the length worked out. Two hosts with the same
+ * clips have this text in common also when one of them opened the file before it got longer.
+ */
+export const textOf = (host) => decoder.decode(host.save({ length: true }).text);
 
 export const fileText = async (root, id) => decoder.decode(await readFile(`${root}/${id}/project.json`));
 

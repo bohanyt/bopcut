@@ -188,7 +188,8 @@ priv fn read_metadata(mut r: Reader, n: std.json.DocNode) -> Metadata fails { Da
     m
 }
 
-priv fn write_metadata(mut w: Writer, m: Metadata) {
+/// `length` is written as the length: the one the project has, or the one worked out for the file.
+priv fn write_metadata(mut w: Writer, m: Metadata, length: tempo.Time) {
     write_fields(mut w, m.layout, METADATA_FIELDS) { w, key =>
         match key {
             "id" => write_text(mut w, m.id),
@@ -196,7 +197,7 @@ priv fn write_metadata(mut w: Writer, m: Metadata) {
             "mode" => write_text_opt(mut w, m.mode),
             "autoNamed" => write_switch(mut w, m.auto_named),
             "thumbnail" => write_text_opt(mut w, m.thumbnail),
-            "duration" => if wants(w, m.duration != tempo.Time.ZERO) { write_time(mut w, m.duration) },
+            "duration" => if wants(w, length != tempo.Time.ZERO) { write_time(mut w, length) },
             "createdAt" => if wants(w, !m.created_at.is_empty()) { write_text(mut w, m.created_at) },
             "updatedAt" => if wants(w, !m.updated_at.is_empty()) { write_text(mut w, m.updated_at) },
             _ => {}

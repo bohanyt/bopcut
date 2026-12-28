@@ -27,7 +27,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     if rest_after(key, "template:") is .Some(name) {
         v.text("template", name)
         v.json("start", playhead(ask)?)
-        return again(p, "template", v)?
+        return selecting(again(p, "template", v)?)
     }
     if rest_after(key, "forget:") is .Some(name) {
         v.text("name", name)
@@ -188,7 +188,19 @@ priv fn new_text(ask: std.json.DocNode, p: project.Project, name: str, style: st
     v.text("text", if name == "title" { talk.say("Your title", "Judul kamu") } else { talk.say("Your text", "Teks kamu") })
     v.json("start", playhead(ask)?)
     if !style.is_empty() { v.text("style", style) }
-    again(p, name, v)?
+    selecting(again(p, name, v)?)
+}
+
+/// The page selects what the step has put in, so that its settings are there to be changed.
+priv fn selecting(move reply: feature.Reply) -> feature.Reply {
+    match move reply {
+        .Does { label, edits, values: _ } => {
+            let v = feature.Values.new()
+            v.json("select", "[${std.text.join([feature.quoted(id) for id in timeline.new_clips(edits)], ",")}]")
+            .Does { label, edits, values: v.done() }
+        }
+        other => other,
+    }
 }
 
 /// The edits that stand texts at the top, in the middle or at the bottom, each by its own height.

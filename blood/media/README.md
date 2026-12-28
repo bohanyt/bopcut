@@ -14,7 +14,9 @@ The project's text knows a file by its id only. What else is known of it (its na
 |---|---|---|
 | `media.list` | | A line for each file: `take-1 video 62.5s 1920x1080 30fps 2 audio tracks "take 1.mp4"`. `MISSING` when it is not where it was, with the clips that play it |
 | `media.add` | `path`; `name`, `id`, `kind`, `copy` | Brings a file in. The id is made of the name (`Take 1.mp4` gives `take-1`, then `take-1-2`). The same file is not put in twice. With `copy` the server keeps a copy in the project's folder |
-| `media.found` | `media`, `path`; `over` | A missing file is somewhere else now. It has to be the same kind and as long to a tenth of a second, unless `over` |
+| `media.found` | `media`, `path`; `over` | A missing file is somewhere else now. It has to be the same kind and as long to a tenth of a second, unless `over`. Where the length can't be read, send `duration` or `over` |
+| `media.words` | `media`, `words` | The words said in a recording: `[{"text","start","end","highlight"}]` or `[["so",0.5,0.8]]`, in seconds of the file. They are put in the order of their starts. An empty list takes them away |
+| `media.said` | `media` or `clip`; `from`, `to` | What is said, a line for each stretch of speech: `6-6.9 So this works.` A pause, the end of a sentence or 14 words end a line; 60 lines at most, then where to go on |
 | `media.rename` | `media`, `name` | Another name in the list. The file on disk keeps its own |
 | `media.remove` | `media` | Takes a file out. Refused while clips play it; it names them. A copy in the project's folder goes with it |
 
@@ -38,17 +40,20 @@ The server asks two more itself: `media.of` with `clip` (the file a clip plays, 
 | The list, missing files with their clips | `media_tests` "the list says what a file is" |
 | A clip's file, renaming, a file that clips play stays | `media_tests` "the file of a clip" |
 | A file found again is the same recording | `media_tests` "a file found again" |
+| Words: checked, in order, given back; another recording's; what is said as lines | `media_tests` "the words of a recording", "what is said reads as lines" |
 | Paths: outside the folders, `..`, a link that leads out, the project's text | `server/tests/media.test.mjs` "a path leads to a file" |
 | ffprobe's answer: video, turned, picture, sound with a cover | the same file, "what ffprobe says" |
 | An agent brings a file in; `fill` and the length of the file; no ffprobe | the same file, "an agent brings a file in" |
 | A copy, missing and found again, removal | the same file, "a copy with the project" |
+| Words kept beside the project, captions of a clip without sending them, the export's check | the same file, "the words of a recording" |
 | Two agents at once | the same file, "two agents bring in files of one name" |
 
 ## What waits
 
 | What | Why |
 |---|---|
-| The words of a recording (`media.words`, `media.said`), and `text.caption` that names only the clip | Next |
+| A caption call gets all the words of its file; only those the clip plays would do | The journal holds the call: worth it for long recordings |
+| Hearing the words: a program outside does it and sends them with `media.words` | No such program is part of the server yet |
 | A file's bytes in ranges for the page, a file sent from the page | Next |
 | A search for a missing file in the opened folders | Next |
 | Parts of a recording, links, sounds and music from outside | After the above |

@@ -28,12 +28,13 @@ test "the bin adds a text and a title at the playhead, in the language of the pa
     assert bin.starts_with("|button add=|button title=|text captions=title|button caption=|") && bin.contains("|sample style:Bold=|") && bin.contains("|more more=|button template:margin-name=|")
     assert !bin.contains("count") && !bin.contains("fillers")
     // One frame of 30 is 4000 ticks.
-    assert send(mut c, "press", r#"{"key":"add","clips":[],"at":4000,"lang":"id"}"#).starts_with("ok ")
+    assert send(mut c, "press", r#"{"key":"add","clips":[],"at":4000,"lang":"id"}"#) == r#"ok {"select":["text-1"]}"#
     assert send(mut c, "press", r#"{"key":"title","clips":[],"at":360000,"lang":"en"}"#).starts_with("ok ")
     assert send(mut c, "press", r#"{"key":"style:Box","clips":[],"at":960000,"lang":"en"}"#).starts_with("ok ")
     assert texts(c.project) == "0.033-3.033 Teks kamu | 3-6 Your title | 8-11 Your text"
     assert c.project.scenes[0].clip("text-1") is .Some(k) && k.start.ticks == 4000
     assert setting(c.project, "text-3", "background.enabled") == "true"
+    assert send(mut c, "press", r#"{"key":"template:slab-title","clips":[],"at":0,"lang":"en"}"#) == r#"ok {"select":["template-1"]}"#
     assert undone(mut c) == project.save(tall().project)
 }
 

@@ -63,7 +63,7 @@ test "a clip plays faster or slower, with a ramp or without, and read says so" {
     assert send(mut c, "speed", r#"{"clip":"take","rate":9}"#) == "Send \"rate\" from 0.01 to 5, as \"rate\":2. 2 is twice as fast, 1 as recorded."
     assert send(mut c, "speed", r#"{"clip":"take"}"#) == "Send \"rate\" from 0.01 to 5, as \"rate\":2. 2 is twice as fast, 1 as recorded."
     assert send(mut c, "ramp", r#"{"clip":"take","kind":"slow-in"}"#) == r#"ok {"clip":"take"}"#
-    assert line_of(c.project, "take").ends_with(" of rec from 30 speed ramp")
+    assert line_of(c.project, "take").ends_with(" of rec from 30 ramped speed")
     assert send(mut c, "ramp", r#"{"clip":"take","kind":"wavy"}"#) == "\"kind\" is slow-in, slow-out, fast-middle or slow-moment, or none to take the ramp away."
     assert send(mut c, "ramp", r#"{"clip":"take","kind":"none"}"#) == r#"ok {"clip":"take"}"#
     assert line_of(c.project, "take").ends_with(" of rec from 30 speed 2")
@@ -87,7 +87,7 @@ test "clips of a group, and notes for the person" {
     let c = with_take()
     let _ = send(mut c, "place", r#"{"text":"HI","duration":2,"id":"hook"}"#)
     assert send(mut c, "group", r#"{"clips":["take","hook"]}"#) == r#"ok {"clips":2}"#
-    assert line_of(c.project, "hook") == "hook text 0-2 \"HI\" group g1" && line_of(c.project, "take") == "take video 0-10 of rec from 30 group g1"
+    assert line_of(c.project, "hook") == "hook text 0-2 \"HI\" in group g1" && line_of(c.project, "take") == "take video 0-10 of rec from 30 in group g1"
     assert send(mut c, "group", r#"{"clips":"take, hook"}"#) == "Nothing changes: it is so already."
     assert send(mut c, "group", r#"{"clips":["take"]}"#) == "A group is two clips or more. Send at least two ids in \"clips\"."
     assert send(mut c, "group", r#"{"clips":["take",7]}"#) == "\"clips\" is a list of texts, as \"clips\":[\"a1\",\"a2\"]."
@@ -126,7 +126,7 @@ test "clips become one compound clip and come back out of it" {
     let made = send(mut c, "compound", r#"{"clips":["take","a1"],"name":"Intro","now":"2026-01-02T03:04:05.000Z"}"#)
     let id = last_compound(c.project)
     assert !id.is_empty() && made.starts_with("ok ")
-    assert line_of(c.project, id).starts_with("${id} compound 0-7 scene ") && c.project.scenes.len() == 2
+    assert line_of(c.project, id).starts_with("${id} compound 0-7 of scene ") && c.project.scenes.len() == 2
     assert send(mut c, "read", "{}").starts_with(r#"{"scene":"s","clips":2,"duration":10}"#)
     let ask = feature.Values.new()
     ask.text("clip", id)

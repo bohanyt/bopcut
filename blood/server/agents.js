@@ -262,7 +262,7 @@ export class Agents {
 			const failed = await within(place.ready, this.settleWithin);
 			if (failed) {
 				// The reason the seat was told, as another server that has the project.
-				const why = failed === "late" ? (place.tells.findLast((told) => told.why)?.why ?? "The project did not open in time. Call again.") : failed.message;
+				const why = failed === "late" ? (place.tells.findLast((told) => told.why && told.kind !== "online")?.why ?? "The project did not open in time. Call again.") : failed.message;
 				throw Object.assign(new Refusal(failed.kind ?? "again", why), { letGo: true });
 			}
 			// The steps of the others that are on their way are here after this.
@@ -439,7 +439,8 @@ export class Agents {
 			const { unread, ...known } = await this.files.facts(real);
 			const file = basename(real);
 			if (known.kind === null) throw new Refusal("call", `"${file}" is no video, picture or sound.`);
-			if (unread && fields.duration === undefined && !PICTURE.test(file))
+			// A file found again is asked for its length by the package, which knows how long it was.
+			if (name === "media.add" && unread && fields.duration === undefined && !PICTURE.test(file))
 				throw new Refusal("call", `The server can't read "${file}": ffprobe of FFmpeg is not installed. Send "duration" in seconds too, and "width" and "height" for a video.`);
 			const own = this.outside.copies(project);
 			const there = (this.outside.kept(project, "media")?.files ?? []).some((one) => one.path === real);
@@ -477,8 +478,27 @@ export class Agents {
 		if (things.has("now")) filled.now = this.now();
 		if (things.has("kept")) own.kept = this.outside.kept(project, pack) ?? {};
 		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
-		const bin = things.has("gone") || things.has("facts") || things.has("files") ? (this.outside.kept(project, "media") ?? {}) : {};
+		const needsBin = ["gone", "facts", "files", "media", "spoken"].some((thing) => things.has(thing));
+		const bin = needsBin ? (this.outside.kept(project, "media") ?? {}) : {};
 		if (things.has("gone")) filled.gone = this.files.gone(bin);
+		if (things.has("media")) {
+			const gone = this.files.gone(bin);
+			filled.media = (bin.files ?? []).map((one) => ({
+				id: one.id,
+				name: one.name,
+				...(gone.includes(one.id) && { missing: true }),
+				...(one.width > 0 && one.height > 0 && { width: one.width, height: one.height }),
+				...(one.kind === "video" && one.audio === 0 && { silent: true }),
+			}));
+		}
+		if (things.has("spoken") && sent.words === undefined) {
+			const spoken = {};
+			for (const one of bin.files ?? []) {
+				const words = one.words > 0 ? this.outside.words(project, one.id) : null;
+				if (words) spoken[one.id] = words.map((word) => [word.text, word.start, word.end]);
+			}
+			filled.words = spoken;
+		}
 		if (things.has("files")) filled.files = (bin.files ?? []).filter((one) => one.width > 0 && one.height > 0).map(({ id, width, height }) => ({ id, width, height }));
 		const lacks = things.has("words") && sent.words === undefined;
 		if (things.has("facts") || lacks) {
@@ -506,6 +526,11 @@ export class Agents {
 		if (got.library !== undefined && things.has("library")) this.outside.setLibrary(pack, got.library);
 		delete got.kept;
 		delete got.library;
+		if (name === "media.words") {
+			// The words a package checked are kept beside the project, by the id of their file.
+			if (Array.isArray(got.words)) this.outside.setWords(project, got.media, got.words.length ? got.words : null);
+			delete got.words;
+		}
 		if (name === "media.remove") {
 			// The words of a file go with it, and its copy in the project's folder.
 			this.outside.setWords(project, got.media, null);
