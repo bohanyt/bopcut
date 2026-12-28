@@ -194,10 +194,18 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     let chosen = animation.picked(ask, s)?
     let at = animation.playhead(ask)?
     let t = animation.turn_of(p)
-    if key == "speed" || key == "ramp" {
+    if key == "speed" || key == "ramp" || key == "paceLine" {
         let ids = playing_of(s, chosen)
         if ids.is_empty() { fail sheet.nothing_picked() }
         sheet.need_free(s, ids)?
+        if key == "paceLine" {
+            for id in ids {
+                let c = s.clip(id) ?? continue
+                let new = pace_drawn(c, value) ?? fail sheet.stop("Draw a line with 2 to 16 points.", "Gambar garis dengan 2 sampai 16 titik.")
+                pace(mut t, sheet, s.id, id, new)?
+            }
+            return t.done("Speed ramp")
+        }
         if key == "speed" {
             let rate = std.f64.clamp(sheet.typed_number(value, 1.0)?, timeline.SLOWEST, timeline.FASTEST)
             for id in ids {

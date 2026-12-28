@@ -33,7 +33,7 @@ priv fn copy(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             }
             new.params.set(x.key, x.value.clone())
         }
-        if what != "place" { copy_effects(source.to_owned(), mut new) }
+        if what != "place" { animation.copy_effects(source.to_owned(), mut new) }
         animation.add_changes(mut edits, s.id, old, new)
         reached.push(id.clone())
     }
@@ -83,32 +83,5 @@ priv fn usual_of(key: str) -> Option<project.Value> {
         "blendMode" => .Some(.Text("normal")),
         "box.fit" => .Some(.Text("contain")),
         _ => .None,
-    }
-}
-
-/// The second blur of one clip gives its settings to the second blur of the other. What that one doesn't have comes in
-/// after its own.
-priv fn copy_effects(from: project.Clip, mut to: project.Clip) {
-    for i in 0..from.effects.len() {
-        let e = from.effects[i]
-        let nth: u64 = 0
-        for before in 0..i { if from.effects[before].kind == e.kind { nth += 1 } }
-        let there: Option<u64> = .None
-        for k in 0..to.effects.len() {
-            if to.effects[k].kind != e.kind { continue }
-            if nth == 0 {
-                there = .Some(k)
-                break
-            }
-            nth -= 1
-        }
-        if there is .Some(k) {
-            to.effects[k].enabled = e.enabled
-            to.effects[k].params = e.params.clone()
-        } else {
-            let new = e.clone()
-            new.id = animation.new_effect_id(to, e.kind)
-            to.effects.push(move new)
-        }
     }
 }

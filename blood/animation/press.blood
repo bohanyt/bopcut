@@ -209,6 +209,12 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
             t.send("shake", v)?
             return t.done("Shake")
         }
+        "shutter" => {
+            let one = feature.Values.new()
+            one.json("shutter", exact(std.f64.clamp(sheet.typed_number(value, 1.0)?, 1.0, 360.0)))
+            t.send("blur", one)?
+            return t.done("Motion blur")
+        }
         "held" => {
             // "As in a video" is only there to show what it has.
             if value == "video" { return t.done("Held by hand") }

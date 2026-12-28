@@ -52,9 +52,9 @@ test "the tab shows place, size, layers and speed of a clip, and nothing without
     let parts = tab_of(c, r#""clip""#)
     assert parts.starts_with("|number scale=100-|number x=0-|number y=0-|number turn=0-|number opacity=100-|text size=title|button fit=|button part:whole=|button part:top=|")
     assert parts.contains("|button layer:front=|button layer:forward=|button layer:backward=!|button layer:back=!|space room=|button reset=|more placeMore=|number crop:left=0|")
-    assert parts.contains("|switch mirror=|switch flip=|") && parts.ends_with("|more pace=|number speed=1|choice ramp=none|switch backwards=|end end=|")
+    assert parts.contains("|switch mirror=|switch flip=|") && parts.ends_with("|more pace=|number speed=1|choice ramp=none|curve paceLine=|switch backwards=|end end=|")
     // A sound has only its speed.
-    assert tab_of(c, r#""song""#) == "|text pace=title|number speed=1|choice ramp=none|switch backwards=|end end=|"
+    assert tab_of(c, r#""song""#) == "|text pace=title|number speed=1|choice ramp=none|curve paceLine=|switch backwards=|end end=|"
     // A text covers no half of the frame. While nobody says how large it is, it lines up with the middle only.
     let words = parts_of(bare(c.project, "panel", asked(r#""hey""#, 0, "")))
     assert words.contains("|button fit=!|button part:whole=!|") && words.contains("|button align:left=!|button align:center-x=|button align:right=!|") && !words.contains("crop:")
@@ -117,7 +117,7 @@ test "layers: over and under the others, and never under the main track" {
 test "speed, a ramp, and the pitch" {
     let c = alone()
     assert wrote(mut c, r#""clip""#, "speed", "2") == "ok Speed" && clip(c, "clip").duration == seconds(2.0)
-    assert tab_of(c, r#""clip""#).contains("|number speed=2|choice ramp=none|switch backwards=|switch pitch=|")
+    assert tab_of(c, r#""clip""#).contains("|number speed=2|choice ramp=none|curve paceLine=|switch backwards=|switch pitch=|")
     assert pressed(mut c, r#""clip""#, "pitch") == "ok Keep pitch" && retime_of(clip(c, "clip")).keeps_pitch == .Some(true)
     assert wrote(mut c, r#""next""#, "ramp", "slow-in") == "ok Speed ramp" && !retime_of(clip(c, "next")).points.is_empty()
     assert tab_of(c, r#""next""#).contains("|choice ramp=own|")
@@ -194,4 +194,21 @@ test "a click in the video asks for the way of that point, and what follows it c
     assert wrote(mut c, r#""hey""#, "point", "here") == "Type a number here." && wrote(mut c, r#""hey""#, "point", "0.3") == "Click the point in the video."
     assert send(mut c, "follow", r#"{"clip":"hey","video":"clip","points":[[0,0.2,0.2],[3,0.7,0.8]]}"#).contains("\"clip\":\"hey\"")
     assert tab_of(c, r#""hey""#).contains("|button letGo=|") && pressed(mut c, r#""hey""#, "letGo") == "ok Detach" && clip(c, "hey").links.attached.is_none()
+}
+
+test "the speed is a line that is drawn, slow at the bottom and fast at the top" {
+    let c = alone()
+    assert pace_side(clip(c, "clip")) == "0/0.5 1/0.5"
+    // Even all along is one speed: the top is five times as fast.
+    assert wrote(mut c, r#""next""#, "paceLine", "0/1 1/1") == "ok Speed ramp" && retime_of(clip(c, "next")).points.is_empty() && near(retime_of(clip(c, "next")).rate, 5.0)
+    assert wrote(mut c, r#""next""#, "paceLine", "0/0.5 1/0.5") == "ok Speed ramp" && clip(c, "next").retime.is_none()
+    let d = alone()
+    assert wrote(mut d, r#""next""#, "paceLine", "0/0.5 0.5/0 1/0.5") == "ok Speed ramp"
+    let points = retime_of(clip(d, "next")).points
+    assert points.len() == 3 && near(points[0].rate, 1.0) && near(points[1].rate, 0.2) && points[1].time == seconds(2.0) && clip(d, "next").duration > seconds(6.0)
+    let side = pace_side(clip(d, "next"))
+    assert side.starts_with("0/0.5 0.5/0 ") && side.ends_with("/0.5")
+    // The same line again changes nothing.
+    assert wrote(mut d, r#""next""#, "paceLine", side) == "same"
+    assert wrote(mut d, r#""next""#, "paceLine", "0/2 1/0") == "Draw a line with 2 to 16 points."
 }

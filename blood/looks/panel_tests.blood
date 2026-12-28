@@ -148,7 +148,7 @@ test "a look, and the sliders for colors that put their effect on when they move
 
 test "chroma key, outline, colors of a file and curves are there with a press" {
     let c = project.Client.alone(film())
-    assert pressed(mut c, r#""one""#, "has:green-screen") == "ok Add effect" && panel_of(c, r#""one""#).contains("|switch has:green-screen=on|color effects.one:green-screen.color=#00b140-|")
+    assert pressed(mut c, r#""one""#, "has:green-screen") == "ok Add effect" && panel_of(c, r#""one""#).contains("|switch has:green-screen=on|pick keyColor:one:green-screen=|color effects.one:green-screen.color=#00b140-|")
     assert pressed(mut c, r#""one""#, "effects.one:green-screen.showMask") == "ok Change effect"
     assert pressed(mut c, r#""one""#, "has:green-screen") == "ok Take off" && clip(c, "one").effects.is_empty()
     assert pressed(mut c, r#""hey""#, "has:outline") == "ok Add effect" && wrote(mut c, r#""hey""#, "effects.hey:outline.color", "#ff0000") == "ok Set color"
@@ -170,7 +170,7 @@ test "masks: one that is chosen, more that are combined" {
     let c = project.Client.alone(film())
     assert wrote(mut c, r#""one""#, "mask", "ellipse") == "ok Change mask"
     let parts = panel_of(c, r#""one""#)
-    assert parts.contains("|choice mask=ellipse|") && parts.contains("|more masks.one:ellipse=open|number masks.one:ellipse.centerX=0-|") && parts.contains("|switch masks.one:ellipse.inverted=|")
+    assert parts.contains("|choice mask=ellipse|") && parts.contains("|more masks.one:ellipse=open|area maskArea:one:ellipse=0.2 0.2 0.6 0.6|number masks.one:ellipse.centerX=0-|") && parts.contains("|switch masks.one:ellipse.inverted=|")
     assert wrote(mut c, r#""one""#, "masks.one:ellipse.width", "80") == "ok Set width" && clip(c, "one").masks[0].params.number("width") == .Some(0.8)
     assert pressed(mut c, r#""one""#, "masks.one:ellipse.inverted") == "ok Change mask" && clip(c, "one").masks[0].params.flag("inverted") == .Some(true)
     // Another shape takes its place, as one step.
@@ -260,4 +260,23 @@ test "a person's press marks what it sets" {
     p.scenes[0].tracks.main.locked = true
     let d = project.Client.alone(p)
     assert pressed(mut d, r#""one""#, "has:outline") == "This track is locked. Unlock it first."
+}
+
+test "a mask is dragged on the picture, and gets keyframes where it has some" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "mask", r#"{"clip":"one","shape":"rectangle","width":0.5,"height":0.4,"centerX":0.1}"#)
+    assert panel_of(c, r#""one""#).contains("|area maskArea:one:rectangle=0.35 0.3 0.5 0.4|")
+    // It can go out of the picture.
+    assert wrote(mut c, r#""one""#, "maskArea:one:rectangle", "-0.25 0.3 0.5 0.4") == "ok Change mask" && clip(c, "one").masks[0].params.number("centerX") == .Some(-0.5) && clip(c, "one").masks[0].params.number("width") == .Some(0.5)
+    assert pressed(mut c, r#""one""#, "keyed masks.one:rectangle.centerX") == "ok Keyframe"
+    assert wrote(mut c, r#""one""#, "maskArea:one:rectangle", "0.25 0.3 0.5 0.6") == "ok Change mask"
+    assert clip(c, "one").animations.len() == 1 && clip(c, "one").masks[0].params.number("height") == .Some(0.6) && panel_of(c, r#""one""#).contains("|area maskArea:one:rectangle=0.25 0.3 0.5 0.6|")
+    assert wrote(mut c, r#""one""#, "maskArea:one:rectangle", "0 0 0 0") == "Draw a box on the picture."
+}
+
+test "a click on the background sets the color of the chroma key" {
+    let c = project.Client.alone(film())
+    let _ = pressed(mut c, r#""one""#, "has:green-screen")
+    assert wrote(mut c, r#""one""#, "keyColor:one:green-screen", "0.1 0.2 #12c050") == "ok Set color" && clip(c, "one").effects[0].params.text("color") == .Some("#12c050")
+    assert wrote(mut c, r#""one""#, "keyColor:one:green-screen", "0.1 0.2") == "Click the background in the picture."
 }

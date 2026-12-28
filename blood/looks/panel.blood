@@ -249,6 +249,7 @@ priv fn clip_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project
         sheet.choice("mask", "Mask", "Masker", now, shapes)
     }
     sheet.choice("blend", "Blend", "Campuran", animation.same_of(s, ids) { c => c.params.text("blendMode") ?? "normal" }, [blend_item(x) for x in BLENDS])
+    copy_parts(mut sheet, s, ids)
     if !cuts.is_empty() { cut_parts(mut sheet, s, cuts, true) }
 
     for own in listed(s, ids) {
@@ -270,7 +271,15 @@ priv fn clip_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project
         let (en, id) = called(EFFECT_NAMES, kind)
         sheet.fold("is:${kind}", en, id, false)
         sheet.toggle("has:${kind}", en, id, !name.is_empty())
-        if !name.is_empty() { setting_parts(mut sheet, p, s, ids, "effects", Own { name, kind: kind.clone() }, at) }
+        if !name.is_empty() {
+            if kind == "green-screen" {
+                let v = feature.Values.new()
+                v.text("clip", ids[0])
+                let label = sheet.say("Click the background in the picture", "Klik latarnya di gambar")
+                sheet.put("pick", "keyColor:${name}", label, v)
+            }
+            setting_parts(mut sheet, p, s, ids, "effects", Own { name, kind: kind.clone() }, at)
+        }
     }
     mark_parts(mut sheet, s, ids, at)
     lut_parts(mut sheet, ask, p, s, ids, at)
@@ -344,6 +353,7 @@ priv fn mask_parts(mut sheet: animation.Sheet, p: project.Project, s: project.Sc
             let now = animation.same_of(s, ids) { c => if mask_named(c, own.name) is .Some(i) { c.masks[i].mode.clone() ?? "none" } else { "" } }
             sheet.choice("how:${own.name}", "With the masks before", "Dengan masker sebelumnya", now, [item_of(HOW_NAMES, x.key) for x in HOW_NAMES])
         }
+        mask_area_part(mut sheet, s, ids, own, at)
         setting_parts(mut sheet, p, s, ids, "masks", own, at)
         if own.name == all[all.len() - 1].name { sheet.choice("maskMore", "One more mask", "Tambah masker", "", shape_items()) }
         sheet.button("unmask:${own.name}", "Remove", "Hapus", true)
@@ -373,6 +383,7 @@ priv fn mark_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, 
         sheet.put("area", "area:${name}", label, area)
         let fill = animation.same_of(s, ids) { c => if effect_named(c, name) is .Some(i) { c.effects[i].params.text("fill") ?? "around" } else { "" } }
         sheet.choice("fill:${name}", "Fill it with", "Isi dengan", fill, [item_of(FILL_NAMES, x.key) for x in FILL_NAMES])
+        if n == 0 { sheet.hint("fillHint", "The box is filled with the colors next to it, or made unclear. What was behind the mark does not come back.", "Kotaknya diisi warna di sekitarnya, atau dibuat tidak jelas. Yang ada di balik tandanya tidak muncul lagi.") }
         if ids.len() == 1 && s.clip(ids[0]) is .Some(c) {
             if c.content is .Video(_) && effect_named(c, name) is .Some(i) { sheet.toggle("goes:${name}", "It moves: go along", "Bergerak: ikuti", goes_along(c, i)) }
         }

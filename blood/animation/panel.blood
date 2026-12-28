@@ -60,7 +60,7 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         held_parts(mut sheet, s, ids)
     }
     more_keys(mut sheet, p, s, ids, at)
-    if all_shown { follow_parts(mut sheet, s, ids) }
+    if all_shown { follow_parts(mut sheet, p, s, ids) }
     sheet.fold_ends()
     sheet.reply()
 }
@@ -332,12 +332,13 @@ priv fn leaders(s: project.Scene, ids: Vec<str>) -> Vec<Item> {
     out
 }
 
-priv fn follow_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
+priv fn follow_parts(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>) {
     let all = leaders(s, ids)
     let now = same_of(s, ids) { c => leader_now(s, c) }
     let blurred = same_of(s, ids) { c => if c.params.flag("motionBlur") ?? false { "on" } else { "off" } }
     sheet.fold("moveMore", "Follow and blur", "Ikuti dan blur", !(now == "none" && blurred != "on"))
     sheet.toggle("blur", "Motion blur", "Blur gerakan", blurred == "on")
+    if blurred == "on" { sheet.number("shutter", "How long the trail is, for the whole project", "Panjang jejaknya, untuk satu project", .Some(p.settings.shutter_angle ?? 180.0), Slider { least: 10.0, most: 360.0, step: 10.0, unit: "°" }) }
     if all.len() < 2 { return }
     sheet.choice("follow", "Go along with", "Ikut gerakan", now, all)
     if now == "none" || now.is_empty() { return }

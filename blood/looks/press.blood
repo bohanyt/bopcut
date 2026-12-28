@@ -83,6 +83,16 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         send_to(mut t, "erase", v)?
         return t.done("Remove a mark")
     }
+    if key == "likeFirst" || key == "likeTrack" {
+        let to: Vec<str> = if key == "likeTrack" { track_mates(s, own[0]) } else { [id.clone() for id in own if id != own[0]] }
+        if to.is_empty() { return .Unknown }
+        let one = feature.Values.new()
+        one.text("scene", s.id)
+        one.text("clip", own[0])
+        one.json("to", animation.names_json(to))
+        send_to(mut t, "copy", one)?
+        return t.done("Copy look")
+    }
     if key == "erase" {
         let able: Vec<str> = [id.clone() for id in own if can_key(s, id)]
         if able.is_empty() { return .Unknown }
@@ -345,6 +355,18 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
         v.json("area", said_area(b, ","))
         send_to(mut t, "erase", v)?
         return t.done("Remove a mark")
+    }
+    if animation.after_word(key, "maskArea:") is .Some(name) {
+        drag_mask(mut t, sheet, p, s, ids, name, at, value)?
+        return t.done("Change mask")
+    }
+    if animation.after_word(key, "keyColor:") is .Some(name) {
+        // "x y #rrggbb": the color that was clicked, as it is in the file.
+        let color = ""
+        for word in std.text.split(value, " ") { if word.starts_with("#") { color = word.clone() } }
+        if picture.Color.read(color).is_none() { fail sheet.stop("Click the background in the picture.", "Klik latarnya di gambar.") }
+        t.set(sheet, p, s, ids, "effects.${name}.color", at, .Text(color))?
+        return t.done("Set color")
     }
     if animation.after_word(key, "fill:") is .Some(name) {
         v.text("effect", name)

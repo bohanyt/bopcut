@@ -158,7 +158,7 @@ test "a person is told in plain words what an agent gets as a line to send" {
     let keys: Vec<(str, str)> = [
         ("keyed x", ""), ("keyed scale", ""), ("keyed volume", ""), ("keyed fill", ""), ("blur", ""), ("on", ""), ("x:follow", ""),
         ("in", "typewriter"), ("in", "pop"), ("in", "nothing"), ("combo", "pop"), ("inTime", "x"), ("loop", "float"), ("loop", "nothing"),
-        ("repeat", "loop"), ("repeat", "mirror"), ("curve", "bounce"), ("shake", "hit"), ("shake", "nothing"), ("held", "nothing"), ("held", "jolt"), ("heldFar", "900"), ("shakeFar", ""),
+        ("repeat", "loop"), ("repeat", "mirror"), ("curve", "bounce"), ("shake", "hit"), ("shake", "nothing"), ("held", "nothing"), ("held", "jolt"), ("heldFar", "900"), ("shutter", "x"), ("shakeFar", ""),
         ("follow", "box"), ("follow", "dot"), ("follow", "take"), ("follow", "gone"), ("followLate", "3"), ("x", "40"), ("scale", "-5"), ("opacity", "abc"), ("volume", "3"), ("fill", "red"),
     ]
     assert odd_words(c, ["hook", "box", "dot", "late", "take", "song", "gone"], keys, [0, 60000, 9000000]) == ""
@@ -195,4 +195,11 @@ test "filmed by hand in the tab, and how much it moves" {
     assert wrote(mut c, r#""box""#, 0, "heldFar", "900") == "ok Held by hand" && number(c, "box", "held.strength") == 2.0
     assert wrote(mut c, r#""box""#, 120000, "held", "jolt") == "ok Held by hand" && number(c, "box", "held.start") == 1.0
     assert wrote(mut c, r#""box""#, 0, "held", "none") == "ok Held by hand" && shown(c, asked(r#""box""#, 0, "")).contains("|choice held=none|more")
+}
+
+test "how long the trail of motion blur is, for the whole project" {
+    let c = project.Client.alone(film())
+    assert !shown(c, asked(r#""box""#, 0, "")).contains("shutter")
+    assert pressed(mut c, r#""box""#, 0, "blur").starts_with("ok") && shown(c, asked(r#""box""#, 0, "")).contains("|switch blur=on|number shutter=180|")
+    assert wrote(mut c, r#""box""#, 0, "shutter", "900") == "ok Motion blur" && c.project.settings.shutter_angle == .Some(360.0)
 }

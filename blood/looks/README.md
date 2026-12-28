@@ -10,6 +10,7 @@ How things look: effects, masks, blending, and the transitions between clips. Ea
 | `looks.lut`, `looks.curves`, `looks.greenscreen`, `looks.outline` | The same for one kind. `media` for a LUT; `master`, `red`, `green`, `blue` as lists of points |
 | `looks.erase` | A box over a logo, a mark or a passer-by of a video or an image. `area` `[left, top, width, height]` from 0 to 1; `fill`: `around`, `blur`, `pixelate`; `new`: one more; `effect`: which one. `follow` with `at`: it moves (below); `"follow":false`: it stands still |
 | `looks.look` | `look`: a few effects at once; `none` takes them off |
+| `looks.copy` | `to`: the clips that get the effects, the filter, the blend mode and the opacity of `clip`. What has keyframes stays; a box over a mark goes only to clips of the same file |
 | `looks.switch`, `looks.order` | `effect` and `on`; `effects` in the order they work in |
 | `looks.mask` | `shape` (or `mask`: an id, a shape, a place from 0) and its settings; `how`: `add`, `subtract`, `intersect`, `none`; `new`. For `freeform`: `points`, each `[x, y]` from the middle of the clip, or `[x, y, inX, inY, outX, outY]` for a curve |
 | `looks.remove` | `effect` or `mask`, or `"all":"effects"`, `"all":"masks"`, or `"all":true` for both |
@@ -41,10 +42,13 @@ For a thing that moves, `"follow":true` answers `"needs":["path"]` as `place.fol
 | Bin: search, tiles for filters, `.cube` files, effects, transitions | On the selected clips. Without one an effect is a layer of 3 s at the playhead, a filter goes on the clip there, a transition to the nearest cut | the bin has tiles; a tile goes on the selected clips |
 | A tile let go over the timeline (`drop`) | On the clip under it, or at the nearest cut of the track | a tile let go over the timeline |
 | Filter, and the list of effects: settings, keyframes, on, earlier, later, remove | `look`, `effect`, `switch`, `order`, `remove`, and `animation` for keyframes. The effects of a filter are listed once somebody changed one | the effects of a clip; a look, and the sliders for colors |
+| This look for the whole track; same look as the first one | `copy`. Locked clips stay | the look of a clip goes to others |
 | Several clips | The effects and masks all of them have, by their kind; a slider is empty where they differ | several clips share the settings of one kind |
 | Adjust | Sliders that put the effect on when one moves | a look, and the sliders for colors |
 | Remove a mark: the box, what fills it, going along, more boxes | `erase`, `remove`. The part `area` is the box on the picture, "left top width height" from 0 to 1; a new box stands still | the box in the panel |
 | Mask, more masks and how they combine | `mask`, `remove` | masks: one that is chosen, more that are combined |
+| A mask dragged on the picture | The part `area` with `"loose":true` (it can go outside), `"turn"` in degrees and `"shape"`. A mask that stays on the frame has none | a mask is dragged on the picture |
+| The color of the background, clicked in the picture | The part `pick`, back as "x y #rrggbb" | a click on the background |
 | Blend, chroma key, outline, LUT, curves | `blend`, `effect`, `remove` | chroma key, outline, colors of a file and curves |
 | The transition at a cut, its length and settings, to all cuts | `transition`. The cut is that of a selected transition, the one before a lone clip, or those between clips selected together | the transition at the selected cut |
 | An effect layer | Its settings | an effect layer shows its settings |

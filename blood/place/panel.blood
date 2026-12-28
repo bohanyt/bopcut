@@ -169,6 +169,7 @@ priv fn pace_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>) 
     if has_ramp { list.push(animation.item("own", "The one it has", "Yang sekarang")) }
     let now = animation.same_of(s, ids) { c => if retime_of(c).points.is_empty() { "none" } else { "own" } }
     sheet.choice("ramp", "Change of speed", "Perubahan kecepatan", now, list)
+    pace_parts_drawn(mut sheet, s, ids)
     let files = turning(s, ids)
     if !files.is_empty() { sheet.toggle("backwards", "Play backwards", "Putar mundur", all_backwards(s, files)) }
     // At the speed of the recording there is no pitch to keep.
