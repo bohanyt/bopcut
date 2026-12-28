@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [gpu-drawer, blood-gabung]
-    paths: ['blood/web/measure/**', 'blood/check/measure/**', '.github/workflows/blood-measure.yml']
+    paths: ['blood/web/measure/**', 'blood/web/sources/parts.js', 'blood/check/measure/**', '.github/workflows/blood-measure.yml']
 
 permissions:
   contents: read

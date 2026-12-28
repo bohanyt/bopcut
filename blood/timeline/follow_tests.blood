@@ -127,6 +127,20 @@ test "a transition that runs out of footage holds the last picture" {
     assert last.duration == sec(1.0) && last.trim_start == sec(19.99) && last.retime is .Some(slow) && slow.rate == SLOWEST && slow.points.is_empty()
 }
 
+test "the part of a transition goes on in the direction of its clip" {
+    let s = faded()
+    s.tracks.main.clips[0].source_duration = .Some(sec(20.0))
+    s.tracks.main.clips[0].trim_start = sec(2.0)
+    s.tracks.overlay[0].clips[0].source_duration = .Some(sec(20.0))
+    s.tracks.overlay[0].clips[0].trim_start = sec(6.0)
+    // It shows 6 to 2 s of the file, and the part goes on to 1 s.
+    let out = after(s, turn_around(s, steady(), mut fresh(), "a")?)?
+    let x = out.tracks.overlay[0].clips[0].clone()
+    assert look(out) == "video v: x 4-5 +18\nmain m: a 0-4 +14, b 4-8" && back_of(x) == .Some(sec(20.0)) && file_time(x, x.end()) == sec(1.0)
+    let home = after(out, turn_around(out, steady(), mut fresh(), "a")?)?
+    assert look(home) == look(s) && !is_backwards(home.tracks.overlay[0].clips[0])
+}
+
 test "a part of a compound clip gets shorter and still fades over all of it" {
     let s = faded()
     let fade: Vec<project.Keyframe> = [project.Keyframe { id: "k1", time: sec(0.0), value: .Number(1.0) }, project.Keyframe { id: "k2", time: sec(1.0), value: .Number(0.0) }]

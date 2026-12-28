@@ -256,6 +256,20 @@ export class Links {
 		return { path, ...(start !== undefined && { start, end }) };
 	}
 
+	/** Videos by a few words: `[{ ref, name, seconds, by, page }]`, in the order of the site. Streams that run are left out. */
+	async search(words, most = 15, { signal } = {}) {
+		const { out } = await this.#run(["-J", "--flat-playlist"], `ytsearch${most}:${words}`, { signal, time: 60000 });
+		let entries;
+		try {
+			({ entries = [] } = JSON.parse(out));
+		} catch {
+			throw cant("The site's answer can't be read.");
+		}
+		return entries
+			.filter((one) => typeof one?.url === "string" && !["is_live", "is_upcoming"].includes(one.live_status))
+			.map((one) => ({ ref: one.url, name: String(one.title ?? "").slice(0, 200), seconds: Number(one.duration) || 0, by: String(one.channel ?? one.uploader ?? "").slice(0, 200), page: one.url }));
+	}
+
 	/** The words said in a video, by its captions: `{ language, auto, words }`. `language`: one of them, or the best there is. */
 	async words(address, language, { signal } = {}) {
 		const url = linkOf(address, this.anywhere).href;

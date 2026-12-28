@@ -131,6 +131,25 @@ test "long silences get short in one step, and the ends of the clip stay" {
     assert send(mut c, "tighten", "{\"clip\":\"$id\",\"pauses\":[[2,1]]}").starts_with("\"pauses\" is when it is quiet")
 }
 
+test "a voice in pieces is one voice, and one file" {
+    let c = talk()
+    let _ = recorded(mut c, "v1", "3", "\"at\":0")
+    let id = voice_id(c.project, "v1")
+    let _ = recorded(mut c, "v2", "6", "\"again\":\"$id\"")
+    let _ = recorded(mut c, "v3", "2", "\"at\":20")
+    let other = voice_id(c.project, "v3")
+    let pauses = "\"pauses\":[[0,0.9],[1,2],[2.2,2.6],[3,4.5],[5,6]]"
+    assert send(mut c, "tighten", "{\"clip\":\"$id\",\"person\":true,\"whole\":true,\"at\":0,$pauses}").starts_with("ok ")
+    assert voices(c.project).starts_with("v2 0-1.167 0, v2 1.167-2.5 0, v2 2.5-4.167 0")
+    let said = send(mut c, "takes", "{}")
+    assert said.starts_with("{\"voices\":2}\n") && said.contains("$id at 0, in 3 clips: 1 \"Take v1\" 3s, 2 \"Take v2\" 6s (plays)")
+    assert said.contains("$other at 20: 1 \"Take v3\" 2s (plays)")
+    let files = "\"media\":[{\"id\":\"v2\",\"name\":\"Voice 2 · A01\",\"length\":6}]"
+    let saved = send(mut c, "take_files", "{\"script\":\"A01. One line only.\",$files}")
+    assert std.text.split(saved, "\"file\":").len() == 2 && saved.contains("\"file\":\"A01.wav\"")
+    assert std.text.split(saved, "\"from\":").len() == 4
+}
+
 priv fn named(names: Vec<str>, more: str) -> str {
     let end = "}"
     let list: Vec<str> = ["{\"id\":\"m\",\"name\":${feature.quoted(n)}$end" for n in names]
