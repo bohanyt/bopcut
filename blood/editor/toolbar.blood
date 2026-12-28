@@ -1,33 +1,63 @@
-/// The buttons between the preview and the timeline.
+/// The tools of the timeline, in the order the editor style has them, and what each tool sends. A key of
+/// `view.blood` and a button here send the same.
 namespace editor
 
 fn Editor.bar_parts(s: Editor) -> Vec<Part> {
     let out: Vec<Part> = []
-    out.push(press_part("split", "Split", !s.under_playhead().is_empty()))
-    out.push(press_part("delete", "Delete", !s.picked.is_empty() || s.noted.is_some()))
-    out.push(press_part("note", "Note", s.length > 0))
-    out.push(press_part("undo", "Undo", s.work.undo_label().is_some()))
-    out.push(press_part("redo", "Redo", s.work.redo_label().is_some()))
-    out.push(space_part("left"))
-    out.push(press_part("play", if s.playing { "Pause" } else { "Play" }, s.length > 0))
-    out.push(text_part("time", "${clock_text(s.playhead)} / ${clock_text(s.length)}", "time"))
-    out.push(space_part("right"))
-    out.push(press_part("out", "Zoom out", s.zoom > 0))
-    out.push(press_part("in", "Zoom in", s.can_zoom_in()))
+    let k: u64 = 0
+    for tool in s.style.stands.bar {
+        k += 1
+        if tool == "~" {
+            out.push(space_part("room $k"))
+        } else if tool == "|" {
+            out.push(Part { kind: "gap", key: "gap $k", label: "", side: "", on: true })
+        } else if tool == "time" {
+            out.push(text_part("time", "${clock_text(s.playhead)} / ${clock_text(s.length)}", "time"))
+        } else {
+            out.push(s.tool_part(tool))
+        }
+    }
     out
 }
 
-fn bar_msg(key: str) -> Option<Msg> {
-    match key {
+fn bar_msg(key: str) -> Option<Msg> { tool_msg(key) }
+
+/// What a tool does, by its name in `shell`.
+fn tool_msg(tool: str) -> Option<Msg> {
+    match tool {
+        "play" => .Some(Msg.Play)
         "split" => .Some(Msg.Split)
         "delete" => .Some(Msg.Delete)
-        "note" => .Some(Msg.AddNote)
         "undo" => .Some(Msg.Undo)
         "redo" => .Some(Msg.Redo)
-        "play" => .Some(Msg.Play)
-        "out" => .Some(Msg.ZoomOut)
-        "in" => .Some(Msg.ZoomIn)
+        "save" => .Some(Msg.Save)
+        "note" => .Some(Msg.AddNote)
+        "zoom-in" => .Some(Msg.ZoomIn)
+        "zoom-out" => .Some(Msg.ZoomOut)
+        "show-all" => .Some(Msg.Choose(Command.ShowAll))
+        "cut" => .Some(Msg.Choose(Command.Cut))
+        "copy" => .Some(Msg.Choose(Command.Copy))
+        "paste" => .Some(Msg.Choose(Command.Paste))
+        "duplicate" => .Some(Msg.Choose(Command.Duplicate))
+        "group" => .Some(Msg.Choose(Command.Group))
+        "ungroup" => .Some(Msg.Choose(Command.Ungroup))
+        "delete-left" => .Some(Msg.Choose(Command.DeleteLeft))
+        "delete-right" => .Some(Msg.Choose(Command.DeleteRight))
+        "cut-start" => .Some(Msg.Choose(Command.CutStart))
+        "cut-out" => .Some(Msg.Choose(Command.CutOut))
+        "mark-in" => .Some(Msg.Choose(Command.MarkIn))
+        "mark-out" => .Some(Msg.Choose(Command.MarkOut))
+        "next-cut" => .Some(Msg.Choose(Command.NextCut))
+        "previous-cut" => .Some(Msg.Choose(Command.PreviousCut))
+        "next-note" => .Some(Msg.Choose(Command.NextNote))
+        "previous-note" => .Some(Msg.Choose(Command.PreviousNote))
+        "nudge-back" => .Some(Msg.Choose(Command.NudgeBack))
+        "nudge-on" => .Some(Msg.Choose(Command.NudgeOn))
+        "nudge-far-back" => .Some(Msg.Choose(Command.NudgeFarBack))
+        "nudge-far-on" => .Some(Msg.Choose(Command.NudgeFarOn))
+        "select-track" => .Some(Msg.Choose(Command.SelectTrack))
+        "select-after" => .Some(Msg.Choose(Command.SelectAfter))
+        "select-before" => .Some(Msg.Choose(Command.SelectBefore))
         _ => .None
     }
 }
-

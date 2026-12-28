@@ -1,27 +1,63 @@
-/// Where the parts of the window are, from its size: the preview and the tracks share what the fixed
-/// rows leave.
+/// Where the parts of the window are, from its size and the editor style: the header and the upper row
+/// (bin, preview, settings) share the height with the tracks, which get what the fixed rows leave.
 namespace editor
 
 /// The row with the way back is only there inside a compound clip.
 fn Editor.path_h(s: Editor) -> f32 { if s.path.len() > 1 { s.theme.path_h } else { 0.0 } }
 
+/// The row of tools above the timeline, where the style has it there.
+fn Editor.bar_h(s: Editor) -> f32 { if s.style.stands.tools == .Above { s.theme.toolbar_h } else { 0.0 } }
+
 priv fn Editor.shared_h(s: Editor) -> f32 {
     let th = s.theme
-    s.height - th.toolbar_h - s.path_h() - th.ruler_h - th.scroll_h - th.details_h
+    s.height - s.bar_h() - s.path_h() - th.ruler_h - th.scroll_h - th.details_h
 }
 
-fn Editor.preview_h(s: Editor) -> f32 {
+/// The header and the upper row together, with the line under them.
+fn Editor.upper_h(s: Editor) -> f32 {
     let most = std.num.max(s.shared_h() - s.theme.tracks_min, 0.0)
-    std.f32.round(std.num.min(std.num.max(s.height * s.theme.preview_part, s.theme.preview_min), most))
+    let part = shell.upper_part(s.style.stands, s.settings.dragged)
+    std.f32.round(std.num.min(std.num.max(s.height * part, s.theme.preview_min), most))
+}
+
+/// The header, and the tools under it where the style has them there.
+fn Editor.top_h(s: Editor) -> f32 {
+    let th = s.theme
+    std.num.min(th.header_h + (if s.style.stands.tools == .Top { th.toolbar_h } else { 0.0 }), s.upper_h())
+}
+
+/// How high the places of the upper row are.
+fn Editor.places_h(s: Editor) -> f32 { std.num.max(s.upper_h() - s.top_h() - s.theme.hold_w, 0.0) }
+
+/// How wide they are.
+fn Editor.places_w(s: Editor) -> shell.Widths { shell.widths(s.style.stands, s.settings.dragged, s.width) }
+
+/// The room for the picture in the preview's place: what the row under it and the bar of the whole video leave.
+fn Editor.picture_h(s: Editor) -> f32 {
+    let th = s.theme
+    let st = s.style.stands
+    let under = (if st.player { th.player_h } else { 0.0 }) + (if st.whole_bar { th.whole_h } else { 0.0 })
+    std.num.max(s.places_h() - under, 0.0)
+}
+
+/// A bin beside the timeline, and the tools as a column: what stands left of the names of the tracks.
+fn Editor.bin_beside(s: Editor) -> f32 { shell.bin_beside(s.style.stands, s.settings.dragged, s.width) }
+fn Editor.tools_beside(s: Editor) -> f32 { if s.style.stands.tools == .Beside { s.theme.tools_w } else { 0.0 } }
+pub fn Editor.left(s: Editor) -> f32 {
+    let bin = s.bin_beside()
+    bin + (if bin > 0.0 { s.theme.hold_w } else { 0.0 }) + s.tools_beside()
 }
 
 /// How much of the tracks is in view, from top to bottom.
-fn Editor.tracks_h(s: Editor) -> f32 { std.num.max(s.shared_h() - s.preview_h(), s.theme.tracks_min) }
+fn Editor.tracks_h(s: Editor) -> f32 { std.num.max(s.shared_h() - s.upper_h(), s.theme.tracks_min) }
 
 /// Where the first track begins when nothing is scrolled.
-pub fn Editor.tracks_y(s: Editor) -> f32 { s.preview_h() + s.theme.toolbar_h + s.path_h() + s.theme.ruler_h }
+pub fn Editor.tracks_y(s: Editor) -> f32 { s.upper_h() + s.bar_h() + s.path_h() + s.theme.ruler_h }
+
+/// Where the times of the tracks begin, from the left edge of the window.
+pub fn Editor.tracks_x(s: Editor) -> f32 { s.left() + s.theme.side_w }
 
 fn Editor.most_down(s: Editor) -> f32 { std.num.max(s.rows_h() - s.tracks_h(), 0.0) }
 
 /// How wide the part between the names and the bar on the right is.
-fn tracks_w(s: Editor) -> f32 { std.num.max(s.width - s.theme.side_w - s.theme.down_bar_w, 1.0) }
+fn tracks_w(s: Editor) -> f32 { std.num.max(s.width - s.left() - s.theme.side_w - s.theme.down_bar_w, 1.0) }

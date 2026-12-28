@@ -82,6 +82,29 @@ const onAgain = new Set();
 let counted = null;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
+/** Where the browser keeps the person's settings (`Kept` in shell/settings.blood), and what it has. */
+const SETTINGS = "editor.settings";
+let settings = stored();
+
+function stored() {
+	try {
+		return localStorage.getItem(SETTINGS);
+	} catch {
+		// No storage: the settings last as long as the page.
+		return null;
+	}
+}
+
+/** Keeps the person's settings for the next window and the next visit. */
+export function keepSettings(text) {
+	if (text === settings) return;
+	settings = text;
+	try {
+		localStorage.setItem(SETTINGS, text);
+	} catch {
+		// See `stored`.
+	}
+}
 
 export async function openWindow(bytes, width, height, reduced) {
 	compiled = await compile(bytes);
@@ -195,6 +218,8 @@ function adopt() {
 	if (counted) tell({ kind: "counts", ...counted });
 	// New clips get ids that no other computer gives.
 	tell({ kind: "ids", start: crypto.randomUUID().slice(0, 8) });
+	// The editor style, the language, the sizes of the places and the keys.
+	if (settings) tell({ kind: "settings", text: settings });
 }
 
 /** The host of the open project. */

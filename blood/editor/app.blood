@@ -57,6 +57,16 @@ pub enum Msg {
     DialogDone, DialogClose
     /// Marks the selected note as done, or takes that back.
     ResolveNote
+    /// A line between two places of the frame: taken, moved with the pointer, let go.
+    HoldLine(shell.Line)
+    LineTo { x: f32, y: f32 }
+    LineEnd
+    /// The bar of the whole video: the playhead goes to this part of it.
+    ShowAt { part: f32, start: bool }
+    /// The menus of the header, and closing the list of shortcuts or the page of projects.
+    OpenGear, OpenProject, CloseOverlay
+    /// A tab of the bin.
+    OpenTab(u64)
     News(News)
 }
 
@@ -89,6 +99,21 @@ pub struct Editor {
     /// An answer to the page's host that is not the session's.
     reply: Option<str> = .None
     pub theme: Theme = Theme {}
+    /// The person's settings, and what they make: the editor style, its words and its keys.
+    pub settings: shell.Settings = shell.Settings {}
+    pub style: shell.Style = shell.style(shell.Kind.Own)
+    words: shell.Words = shell.words_of(shell.Tongue.English, shell.Kind.Own)
+    pub binds: Vec<shell.Bind> = shell.defaults(shell.Kind.Own)
+    /// The line of the frame that is held, the open tab of the bin, whether the list of shortcuts and the
+    /// page of projects are open, and the tool that waits for its new key.
+    pub held_line: Option<shell.Line> = .None
+    pub tab: u64 = 0
+    pub shortcuts: bool = false
+    pub projects: bool = false
+    key_for: str = ""
+    /// What the page is to do, see `Laid.act`.
+    act: str = ""
+    acted: u64 = 0
     /// The way to the open scene, which is the last one.
     pub path: Vec<Stop>
     here: u64 = 0
@@ -189,6 +214,12 @@ fn Editor.zoom_that_fits(s: Editor) -> u64 {
     best
 }
 
+/// All of the scene in view, from its start.
+fn Editor.show_all(mut s: Editor) {
+    s.zoom = s.zoom_that_fits()
+    s.scroll_to(0)
+}
+
 fn Editor.scroll_to(mut s: Editor, at: i64) { s.scroll = std.num.clamp(at, 0, s.length) }
 fn Editor.scroll_down(mut s: Editor, to: f32) { s.down = std.num.clamp(to, 0.0, s.most_down()) }
 
@@ -247,6 +278,8 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
             s.laid_rev = std.num.max(s.laid_rev, laid) + 1
         }
         .Note { text } => s.note = move text
+        .Settings { text } => s.settle_in(shell.read_settings(text))
+        .Key { key } => s.take_key(key)
         .Dropped { ticket, name, x, y, drop } => s.wait_for(ticket, move name, x, y, drop)
         .Opened { ticket, what, media } => s.place_file(ticket, what, move media)
         .Failed { ticket, why } => s.failed(ticket, why)
@@ -275,6 +308,7 @@ priv fn Editor.pick_for_action(mut s: Editor, id: str) { if !s.picked.contains(i
 /// What still gets through while a dialog is open.
 priv fn for_dialog(msg: Msg) -> bool {
     match msg {
+        .CloseOverlay => true
         .DialogText(_) => true
         .DialogDone => true
         .DialogClose => true
@@ -288,7 +322,7 @@ impl ui.App<Msg> for Editor {
 
     fn on(mut s: Self, msg: Msg, mut cmds: ui.Cmds<Msg>) {
         // An open dialog has all of the keyboard: nothing behind it is done meanwhile.
-        if s.dialog.is_some() && !for_dialog(msg) { return }
+        if (s.dialog.is_some() || s.shortcuts || s.projects) && !for_dialog(msg) { return }
         match msg {
             .Split => s.split(false)
             .Delete => { if s.noted.is_some() { s.delete_note() } else { s.delete() } }
@@ -337,7 +371,7 @@ impl ui.App<Msg> for Editor {
                 let below = y - s.tracks_y() + s.down
                 let id = if below < s.rows_h() { s.rows[s.row_at(below)].id.clone() } else { "" }
                 // Before 0 when it is over the names.
-                let at = if x < s.theme.side_w { -1i64 } else { s.scroll + s.ticks(x - s.theme.side_w) }
+                let at = if x < s.tracks_x() { -1i64 } else { s.scroll + s.ticks(x - s.tracks_x()) }
                 s.menu = .Some(Menu { about: .Track { id, at }, x, y })
             }
             .CloseMenu => s.menu = .None
@@ -350,12 +384,24 @@ impl ui.App<Msg> for Editor {
             .LeaveNote => s.leave_note()
             .WriteNote(text) => s.write_note(text)
             .ResolveNote => s.resolve_note()
+            .HoldLine(line) => s.held_line = .Some(line)
+            .LineTo { x, y } => s.line_to(x, y)
+            .LineEnd => s.held_line = .None
+            .ShowAt { part, start } => {
+                if start { s.scrubbing = true }
+                s.seek((s.length.to_f64() * std.num.clamp(part, 0.0, 1.0).to_f64()).to_i64())
+            }
+            .OpenGear => s.menu = .Some(Menu { about: .Gear, x: std.num.max(s.width - s.theme.menu_w - s.theme.menu_edge, 0.0), y: s.theme.header_h })
+            .OpenProject => s.menu = .Some(Menu { about: .Project, x: s.theme.menu_edge, y: s.theme.header_h })
+            .CloseOverlay => s.close_overlay()
+            .OpenTab(k) => s.tab = k
             .DialogText(text) => s.dialog_text(text)
             .DialogDone => s.name_track()
             .DialogClose => s.dialog = .None
             .News(n) => {
                 if n is .Press { part, key } {
-                    if s.pressed(part, key) is .Some(m) { cmds.send(m.clone()) }
+                    // The list of shortcuts and the page of projects lie over everything else.
+                    if part == "keys" || part == "projects" { s.overlay_press(part, key) } else if s.pressed(part, key) is .Some(m) { cmds.send(m.clone()) }
                 } else if n is .Typed { key, text } {
                     if s.typed(key, text) is .Some(m) { cmds.send(m.clone()) }
                 } else {

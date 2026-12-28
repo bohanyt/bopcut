@@ -1,0 +1,50 @@
+// The drawings on buttons that show no words: drawn here, sixteen points wide, in the colour of the text.
+const NS = "http://www.w3.org/2000/svg";
+
+/** Lines of each sign; `fill` is drawn full, `dash` is what a tool takes away. */
+const SIGNS = {
+	menu: { line: "M2.5 4.5h11M2.5 8h11M2.5 11.5h11" },
+	gear: {
+		line: "M2.5 5h4.6M10.9 5h2.6M2.5 11h1.6M7.9 11h5.6M9 3.1a1.9 1.9 0 1 0 0 3.8a1.9 1.9 0 1 0 0-3.8M6 9.1a1.9 1.9 0 1 0 0 3.8a1.9 1.9 0 1 0 0-3.8",
+	},
+	play: { fill: "M5 3.2v9.6l8-4.8z" },
+	pause: { fill: "M4.5 3.5h2.5v9h-2.5zM9 3.5h2.5v9H9z" },
+	split: { line: "M8 1.5v13M5.5 5H2.5v6h3M10.5 5h3v6h-3" },
+	"delete-left": { line: "M8 1.5v13M10.5 5h3v6h-3", dash: "M5.5 5H2.5v6h3" },
+	"delete-right": { line: "M8 1.5v13M5.5 5H2.5v6h3", dash: "M10.5 5h3v6h-3" },
+	delete: {
+		line: "M3 4.5h10M6.5 4.5V3h3v1.5M4.4 4.5l.6 8.5h6l.6-8.5M6.9 7v3.5M9.1 7v3.5",
+	},
+	note: { line: "M4.5 2.5h7v8.2L8 13.5l-3.5-2.8z" },
+	undo: { line: "M5.5 3.2 2.5 6.2l3 3M2.5 6.2H9.2a3.4 3.4 0 0 1 0 6.8H6" },
+	redo: { line: "M10.5 3.2l3 3-3 3M13.5 6.2H6.8a3.4 3.4 0 0 0 0 6.8H10" },
+	"zoom-in": {
+		line: "M7 2.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9M10.3 10.3 13.8 13.8M5 7h4M7 5v4",
+	},
+	"zoom-out": {
+		line: "M7 2.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9M10.3 10.3 13.8 13.8M5 7h4",
+	},
+	close: { line: "M4 4l8 8M12 4l-8 8" },
+	check: { line: "M3.5 8.5 6.5 11.5 12.5 4.5" },
+	reset: { line: "M3.2 8.4a4.9 4.9 0 1 0 1.3-3.7M3 2.6v2.6h2.6" },
+	off: { line: "M8 2.6a5.4 5.4 0 1 0 0 10.8a5.4 5.4 0 1 0 0-10.8M4.3 11.7 11.7 4.3" },
+};
+
+export const hasSign = (name) => name in SIGNS;
+
+/** The drawing with this name, or null when there is none. */
+export function sign(name) {
+	const drawn = SIGNS[name];
+	if (!drawn) return null;
+	const svg = document.createElementNS(NS, "svg");
+	svg.setAttribute("viewBox", "0 0 16 16");
+	svg.setAttribute("aria-hidden", "true");
+	svg.classList.add("sign");
+	for (const [kind, d] of Object.entries(drawn)) {
+		const path = document.createElementNS(NS, "path");
+		path.setAttribute("d", d);
+		path.classList.add(kind);
+		svg.append(path);
+	}
+	return svg;
+}

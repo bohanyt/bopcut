@@ -117,6 +117,12 @@ test "a key reads as a person writes it" {
     assert shown_key(defaults(.CapCut), "split") == "Ctrl+B" && shown_key(defaults(.Own), "select-track") == ""
 }
 
+test "every tool has a name in the table of words" {
+    let all = table()
+    for b in own_keys() { assert all.any({ w => w.en == tool_name(b.tool) }) }
+    assert parse_key("ctrl+shift+z") == .Some(Key { ctrl: true, alt: false, shift: true, name: "z" }) && parse_key("z+ctrl").is_none()
+}
+
 test "English says the text itself, Indonesian what the table has" {
     let en = words_of(.English, .Own)
     let id = words_of(.Indonesian, .Own)

@@ -32,7 +32,7 @@ fn Editor.run(mut s: Editor, label: str, move edits: Vec<project.Edit>) -> bool 
         s.step(s.scene().id.clone(), label, move edits)?
         s.look()
         if behind > 0 {
-            s.note = "${clips_text(behind)} on other tracks stayed in place"
+            s.note = if behind == 1 { s.t("1 clip on another track stayed in place") } else { s.fill("{1} clips on other tracks stayed in place", "$behind") }
             s.hinted = true
         }
         some
@@ -399,8 +399,8 @@ fn Editor.cancel_drag(mut s: Editor) {
 
 /// A file was dropped at `x`, `y` of the window. Its clip goes there when it is open.
 fn Editor.wait_for(mut s: Editor, ticket: u64, move name: str, x: f32, y: f32, drop: u64) {
-    s.note = "Opening $name"
-    let at = std.num.max(s.scroll + s.ticks(x - s.theme.side_w), 0)
+    s.note = s.fill("Opening {1}", name)
+    let at = std.num.max(s.scroll + s.ticks(x - s.tracks_x()), 0)
     let row = s.row_at(y - s.tracks_y() + s.down)
     let track = if row < s.rows.len() { s.rows[row].id.clone() } else { "" }
     s.waiting.push(Waiting { ticket, name, track, at: s.on_frame(at), drop })
@@ -416,7 +416,7 @@ fn Editor.failed(mut s: Editor, ticket: u64, why: str) {
     let w = s.arrived(ticket) ?? return
     // The others of its drop go in without it.
     if w.drop != 0 { s.place_drop(w.drop) }
-    s.note = "Can't open ${w.name}: $why"
+    s.note = s.fill_two("Can't open {1}: {2}", w.name, why)
 }
 
 /// The file is open. Alone, all of it goes on the track it was dropped on, or on one with room for it; files
@@ -445,7 +445,7 @@ fn Editor.place_file(mut s: Editor, ticket: u64, kind: FileKind, move media: Med
     let new = timeline.new_clips(edits)
     if s.run("Add ${w.name}", move edits) {
         s.picked = set_of(move new)
-        s.note = "Added ${w.name}"
+        s.note = s.fill("Added {1}", w.name)
     }
 }
 
@@ -465,6 +465,6 @@ priv fn Editor.place_drop(mut s: Editor, drop: u64) {
     let label = if clips.len() == 1 { "Add ${clips[0].name}" } else { "Add ${clips.len()} files" }
     if s.run(label, move edits) {
         s.picked = set_of(move new)
-        s.note = if clips.len() == 1 { "Added ${clips[0].name}" } else { "Added ${clips.len()} files" }
+        s.note = if clips.len() == 1 { s.fill("Added {1}", clips[0].name) } else { s.fill("Added {1} files", "${clips.len()}") }
     }
 }

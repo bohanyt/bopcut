@@ -1,10 +1,13 @@
-// Everything that is text and controls, as elements of the page: the toolbar, the way back out of a
-// scene, the row at the bottom, a menu and a dialog. The interface says what is in them, as lists of
+// Everything that is text and controls, as elements of the page: the header, the tabs and the places
+// of the frame, the toolbar, the way back out of a scene, the row at the bottom, a menu and a dialog. The interface says what is in them, as lists of
 // parts (`Laid` in editor/parts.blood); the page builds, lays out and draws them, and answers with a
 // press or with what was typed. So the browser gives them what it gives every page: text in any
 // writing, the order of Tab, names and states for a screen reader, typing with an input method, and
 // a dialog that keeps the rest of the page out of reach.
-import { chrome, inject, onFrame, send, wake } from "./bridge.js";
+import { chrome, inject, keepSettings, onFrame, send, wake } from "./bridge.js";
+import { setKeys } from "./keys.js";
+import { showOverlays } from "./overlays.js";
+import { sign } from "./signs.js";
 import { EV } from "./ui/abi.js";
 
 /** The rooms the interface keeps free, see editor/parts.blood. */
@@ -13,6 +16,20 @@ const PATH_SLOT = 3;
 const DETAILS_SLOT = 4;
 const SHIFT = 2;
 const ESCAPE = 27;
+/** The `side` of the command of a menu that is the one in use, such as the editor style. */
+const NOW = "now";
+/**
+ * The rooms of the frame (`Editor.rooms` in editor/frame.blood), in the order of Tab: the name of each
+ * in a press, its element and what a screen reader takes it for.
+ */
+const ROOMS = [
+	["header", "header", null],
+	["tabs", "div", "tablist"],
+	["bin", "div", "tabpanel"],
+	["player", "div", "toolbar"],
+	["title", "div", null],
+	["settings", "div", "region"],
+];
 
 export function showPageChrome(surface) {
 	const bar = make("div", { id: "bar", role: "toolbar", ariaLabel: "Tools" });
@@ -22,10 +39,17 @@ export function showPageChrome(surface) {
 	const menu = make("div", { id: "menu", role: "menu", hidden: true });
 	const dialog = make("dialog", { id: "dialog" });
 	dialog.setAttribute("aria-labelledby", "dialog-title");
-	for (const row of [bar, path, details]) row.hidden = true;
+	const rooms = ROOMS.map(([key, tag, role]) => {
+		const box = make(tag, { id: key === "header" ? "head" : key, className: "room" });
+		if (role) box.role = role;
+		return { key, box, slot: -1, show: strip(box, key, surface) };
+	});
+	for (const row of [bar, path, details, ...rooms.map((room) => room.box)])
+		row.hidden = true;
 	// In the order they have on the screen, which is the order of Tab.
-	surface.before(bar, path);
+	surface.before(...rooms.map((room) => room.box), bar, path);
 	surface.after(details, shade, menu, dialog);
+	const showOver = showOverlays(surface);
 
 	const showBar = strip(bar, "bar", surface);
 	const showPath = strip(path, "path", surface);
@@ -34,21 +58,27 @@ export function showPageChrome(surface) {
 	const showDialog = modal(dialog);
 	let seen = -1;
 	let asked = null;
-	onFrame(({ state, surfaces }) => {
-		const slot = (id) => surfaces.find((slot) => slot.slotId === id);
-		place(bar, surface, slot(BAR_SLOT));
-		place(path, surface, slot(PATH_SLOT));
-		place(details, surface, slot(DETAILS_SLOT));
-		if (state.chrome === seen) return;
-		seen = state.chrome;
-		const laid = chrome();
-		if (!laid) return;
+	function show(laid) {
 		setLook(laid.look);
+		if (document.documentElement.lang !== laid.lang)
+			document.documentElement.lang = laid.lang;
+		setKeys(laid.keys);
+		keepSettings(laid.kept);
+		for (const room of rooms) {
+			const now = laid.rooms.find((one) => one.key === room.key);
+			room.slot = now?.slot ?? -1;
+			if (!now) continue;
+			if (room.box.ariaLabel !== now.name) room.box.ariaLabel = now.name;
+			room.show(now.parts);
+		}
+		bar.classList.toggle("upright", laid.upright);
+		bar.ariaOrientation = laid.upright ? "vertical" : null;
 		showBar(laid.bar);
 		showPath(laid.path);
 		showDetails(laid.details);
 		showMenu(laid);
 		showDialog(laid);
+		showOver(laid);
 		// A command asked for a field, for example Rename.
 		if (asked !== null && laid.asked !== asked) {
 			const field = [...details.querySelectorAll("input")].find(
@@ -58,13 +88,25 @@ export function showPageChrome(surface) {
 			field?.setSelectionRange(field.value.length, field.value.length);
 		}
 		asked = laid.asked;
+	}
+	onFrame(({ state, surfaces }) => {
+		if (state.chrome !== seen) {
+			seen = state.chrome;
+			const laid = chrome();
+			if (laid) show(laid);
+		}
+		const slot = (id) => surfaces.find((slot) => slot.slotId === id);
+		place(bar, surface, slot(BAR_SLOT));
+		place(path, surface, slot(PATH_SLOT));
+		place(details, surface, slot(DETAILS_SLOT));
+		for (const room of rooms) place(room.box, surface, slot(room.slot));
 	});
 }
 
 /** Every text the page laid out, for the checks: `{ text, x, y, w, h, page }` like a text of a frame. */
 export function pageTexts() {
 	const found = document.querySelectorAll(
-		":is(#bar, #path, #details, #menu, #dialog) :is(.label, .text, .side, .mark, h2)",
+		":is(.room, #bar, #path, #details, #menu, #dialog, #keys, #projects) :is(.label, .text, .side, .mark, h2)",
 	);
 	return [...found]
 		.filter((element) => element.textContent && element.offsetParent)
@@ -114,8 +156,9 @@ function place(bar, surface, slot) {
 }
 
 /** An element for one part. */
-function build({ kind, side }) {
+function build({ kind, side, sign: drawn }) {
 	if (kind === "space") return make("span", { className: "space" });
+	if (kind === "gap") return make("span", { className: "gap" });
 	if (kind === "text") return make("span", { className: "text" });
 	if (kind === "mark") return make("span", { className: "mark", ariaHidden: "true" });
 	if (kind === "field") {
@@ -124,8 +167,20 @@ function build({ kind, side }) {
 		return input;
 	}
 	const button = make("button", { type: "button" });
+	if (kind === "tab") button.role = "tab";
+	// A drawing in place of the words, which are its tip then.
+	if (drawn && sign(drawn)) {
+		button.className = "signed";
+		return button;
+	}
 	button.append(make("span", { className: "label" }));
-	if (side) {
+	if (side === NOW) {
+		// The one of several that is in use.
+		const mark = make("span", { className: "side", ariaHidden: "true" });
+		mark.append(sign("check"));
+		button.append(mark);
+		button.ariaCurrent = "true";
+	} else if (side && kind === "button") {
 		button.append(make("span", { className: "side", ariaHidden: "true" }));
 		button.ariaKeyShortcuts = side;
 	}
@@ -134,8 +189,10 @@ function build({ kind, side }) {
 
 /** Makes `box` show `parts`. Elements stay as long as their kinds and keys do, so the focus stays. */
 function fill(box, parts, role) {
-	const shape = parts.map(({ kind, key, side }) =>
-		kind === "button" ? `${kind}/${key}/${!side}` : `${kind}/${key}`,
+	const shape = parts.map(({ kind, key, side, sign: drawn }) =>
+		kind === "button"
+			? `${kind}/${key}/${!side}/${side === NOW}/${!drawn}`
+			: `${kind}/${key}`,
 	);
 	if (box.dataset.shape !== String(shape)) {
 		box.dataset.shape = shape;
@@ -148,7 +205,7 @@ function fill(box, parts, role) {
 			}),
 		);
 	}
-	parts.forEach(({ kind, label, side, on, says }, i) => {
+	parts.forEach(({ kind, label, side, on, says, sign: drawn }, i) => {
 		const element = box.children[i];
 		if (kind === "field") {
 			if (element.ariaLabel !== label) element.ariaLabel = label;
@@ -157,16 +214,40 @@ function fill(box, parts, role) {
 				element.value = side;
 			return;
 		}
-		const text = kind === "button" ? element.firstChild : element;
-		if (text.textContent !== label) text.textContent = label;
+		if (kind === "space" || kind === "gap") return;
+		const signed = element.className === "signed";
+		if (signed) {
+			if (element.dataset.sign !== drawn) {
+				element.dataset.sign = drawn;
+				element.replaceChildren(sign(drawn));
+			}
+			const tip = side ? `${label}  ${side}` : label;
+			if (element.dataset.tip !== tip) element.dataset.tip = tip;
+			const keys = side || null;
+			if (element.ariaKeyShortcuts !== keys) element.ariaKeyShortcuts = keys;
+		} else {
+			const text = kind === "button" || kind === "tab" ? element.firstChild : element;
+			if (text.textContent !== label) text.textContent = label;
+		}
 		if (kind === "text" || kind === "mark") {
 			const look = `${kind} ${side}`;
 			if (element.className !== look) element.className = look;
+			return;
 		}
-		if (kind !== "button") return;
-		if (side && element.lastChild.textContent !== side)
+		if (kind === "tab") {
+			const open = side === "open";
+			if (element.ariaSelected !== String(open)) {
+				element.ariaSelected = String(open);
+				// In a row with more names than fit, the open one is in view.
+				if (open) element.scrollIntoView({ block: "nearest", inline: "nearest" });
+			}
+			// Tab goes to the open one, the arrows to the others.
+			if (element.tabIndex !== (open ? 0 : -1)) element.tabIndex = open ? 0 : -1;
+			return;
+		}
+		if (!signed && side && side !== NOW && element.lastChild.textContent !== side)
 			element.lastChild.textContent = side;
-		const name = says || null;
+		const name = says || (signed ? label : null);
 		if (element.ariaLabel !== name) element.ariaLabel = name;
 		// Not `disabled`: the focus would fall off a button that switches off under it.
 		const off = on ? null : "true";
