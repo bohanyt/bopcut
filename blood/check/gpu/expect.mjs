@@ -158,7 +158,7 @@ function place(canvas, p, size, k, blend) {
 	// A picture as large as it is drawn, on whole pixels, keeps its own.
 	const left = cx - w / 2;
 	const top = cy - h / 2;
-	const whole = k.turn === 0 && w === p.width && h === p.height && Number.isInteger(left) && Number.isInteger(top) && k.scaleX > 0 && k.scaleY > 0;
+	const whole = k.turn === 0 && w === p.width && h === p.height && Number.isInteger(left) && Number.isInteger(top);
 	const far = Math.hypot(w, h) / 2 + 2;
 	const s = [0, 0, 0, 0];
 	const one = [0, 0, 0, 0];
@@ -167,7 +167,8 @@ function place(canvas, p, size, k, blend) {
 			const i = (y * canvas.width + x) * 4;
 			if (whole) {
 				if (x < left || y < top || x >= left + w || y >= top + h) continue;
-				const from = ((y - top) * w + x - left) * 4;
+				const across = k.scaleX < 0 ? w - 1 - (x - left) : x - left;
+				const from = ((k.scaleY < 0 ? h - 1 - (y - top) : y - top) * w + across) * 4;
 				for (let c = 0; c < 4; c++) s[c] = p.d[from + c] * k.opacity;
 				composite(canvas.d, i, s, blend);
 				continue;
