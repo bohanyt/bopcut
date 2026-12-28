@@ -1,0 +1,166 @@
+/// Rolling, slipping and sliding.
+namespace timeline
+
+priv fn trimmed(s: project.Scene, clip: str, kind: Fine, frames: i64) -> FineTrim fails { Refusal } { fine_trim(project_of(s.clone()), "s", closing(.All), mut fresh(), clip, kind, frames, true)? }
+
+priv fn cut_at_start() -> Fine { .Roll { side: .Start } }
+
+priv fn stop_of(t: FineTrim) -> str { if t.stopped is .Some(x) { "${x.why} ${x.clip}".replace("Stop.", "") } else { "" } }
+
+test "a roll moves the cut, a slip the footage, a slide the clip" {
+    let s = scene_of("text t: w 5-6\nmain m: a 0-2 +3, b 2-4 +3, c 4-6 +3")
+    let out = trimmed(s, "b", cut_at_start(), 15)?
+    assert out.frames == 15 && out.stopped is .None
+    assert look(after(s, out.edits.clone())?) == "text t: w 5-6\nmain m: a 0-2.5 +3, b 2.5-4 +3.5, c 4-6 +3"
+    assert look(after(s, trimmed(s, "b", cut_at_start(), -15)?.edits.clone())?) == "text t: w 5-6\nmain m: a 0-1.5 +3, b 1.5-4 +2.5, c 4-6 +3"
+    assert look(after(s, trimmed(s, "b", .Roll { side: .End }, 15)?.edits.clone())?) == "text t: w 5-6\nmain m: a 0-2 +3, b 2-4.5 +3, c 4.5-6 +3.5"
+    let slid = after(s, trimmed(s, "b", .Slip, 30)?.edits.clone())?
+    assert look(slid) == "text t: w 5-6\nmain m: a 0-2 +3, b 2-4 +4, c 4-6 +3" && slid.tracks.main.clips[1].trim_end == sec(14.0)
+    assert look(after(s, trimmed(s, "b", .Slide, -15)?.edits.clone())?) == "text t: w 5-6\nmain m: a 0-1.5 +3, b 1.5-3.5 +3, c 3.5-6 +2.5"
+}
+
+test "it goes as far as it can, and says what stops it" {
+    let s = scene_of("main m: a 0-2 +17, b 2-4 +0.5, c 4-6 +1")
+    let far = trimmed(s, "b", cut_at_start(), 45)?
+    assert far.frames == 30 && far.least == -15 && far.most == 30 && stop_of(far) == "Recording a"
+    let near = trimmed(s, "b", cut_at_start(), -45)?
+    assert near.frames == -15 && stop_of(near) == "Recording b"
+    let free = scene_of("main m: a 0-2 +3, b 2-4 +3")
+    let short = trimmed(free, "b", cut_at_start(), 500)?
+    assert short.frames == 59 && stop_of(short) == "Length b"
+    assert trimmed(s, "b", .Slip, -99)?.frames == -15 && trimmed(s, "b", .Slip, 9999)?.frames == 525
+    let slide = trimmed(s, "b", .Slide, -99)?
+    assert slide.frames == -30 && stop_of(slide) == "Recording c"
+    assert trimmed(s, "b", cut_at_start(), 0)?.edits.is_empty()
+}
+
+test "what a fine trim needs" {
+    let s = scene_of("text t: w 0-2, x 2-4\nmain m: a 0-2, b 3-5 +1, c! 5-6")
+    assert (try trimmed(s, "b", cut_at_start(), 1)) is .Err(.NoNeighbour(_))
+    assert (try trimmed(s, "b", .Slide, 1)) is .Err(.NoNeighbour(_))
+    assert (try trimmed(s, "b", .Roll { side: .End }, 1)) is .Err(.Locked)
+    assert (try trimmed(s, "w", .Slip, 1)) is .Err(.NoRecording(_))
+    assert (try trimmed(s, "gone", .Slip, 1)) is .Err(.NoClip(_))
+    // A text never runs out.
+    let long = after(s, trimmed(s, "x", cut_at_start(), -59)?.edits.clone())?
+    assert look(long).starts_with("text t: w 0-0.033, x 0.033-4")
+}
+
+test "at another speed a slip keeps the length and stays in the media" {
+    let s = scene_of("main m: a 0-2 +3")
+    s.tracks.main.clips[0].retime = at_rate(2.0)
+    s.tracks.main.clips[0].trim_end = sec(13.0)
+    let fast = trimmed(s, "a", .Slip, 30)?
+    assert fast.most == 195 && look(after(s, fast.edits.clone())?) == "main m: a 0-2 +5"
+    s.tracks.main.clips[0].retime = .Some(project.Retime { points: [project.SpeedPoint { time: sec(4.0), rate: 1.0 }, project.SpeedPoint { time: sec(6.0), rate: 0.5 }] })
+    let last = after(s, trimmed(s, "a", .Slip, 9999)?.edits.clone())?.tracks.main.clips[0].clone()
+    assert last.duration == sec(2.0) && last.trim_start > sec(18.9) && media_time(last, last.end()).ticks <= sec(20.0).ticks + 2
+}
+
+/// Three videos whose sound is taken out, on one track, and music from 5 s on.
+priv fn with_sounds() -> project.Scene {
+    let s = scene_of("main m: a 0-2 +3, b 2-4 +3, c 4-6 +3\naudio x: sa 0-2 +3, sb 2-4 +3, sc 4-6 +3")
+    for i in 0u64..3 {
+        s.tracks.main.clips[i].source_audio = false
+        let id = s.tracks.main.clips[i].id.clone()
+        s.tracks.audio[0].clips[i].content = .Sound("media-$id")
+    }
+    s
+}
+
+test "the sound taken out of a video goes along, unless it is asked to stay" {
+    let s = with_sounds()
+    for kind in [cut_at_start(), .Slip, .Slide] {
+        let out = after(s, trimmed(s, "b", kind, 9)?.edits.clone())?
+        for i in 0u64..3 {
+            let (a, b) = (out.tracks.main.clips[i].clone(), out.tracks.audio[0].clips[i].clone())
+            assert a.start == b.start && a.duration == b.duration && a.trim_start == b.trim_start
+        }
+    }
+    let alone = fine_trim(project_of(s.clone()), "s", steady(), mut fresh(), "b", cut_at_start(), 15, false)?
+    assert look(after(s, alone.edits.clone())?) == "main m: a 0-2.5 +3, b 2.5-4 +3.5, c 4-6 +3\naudio x: sa 0-2 +3, sb 2-4 +3, sc 4-6 +3"
+    assert look(after(s, trimmed(s, "sb", cut_at_start(), -15)?.edits.clone())?) == "main m: a 0-2 +3, b 2-4 +3, c 4-6 +3\naudio x: sa 0-1.5 +3, sb 1.5-4 +2.5, sc 4-6 +3"
+    s.tracks.audio[0].clips[1].content = .Sound("music")
+    s.tracks.audio[0].clips[1].start = sec(2.5)
+    s.tracks.audio[0].clips[1].duration = sec(1.0)
+    let far = trimmed(s, "b", cut_at_start(), 60)?
+    assert far.frames == 15 && stop_of(far) == "Clip sb"
+    s.tracks.audio[0].clips[0].locked = true
+    assert (try trimmed(s, "b", cut_at_start(), 1)) is .Err(.Locked)
+}
+
+test "a transition keeps its footage and its room" {
+    let s = scene_of("video v: x 2-2.5 +19\nmain m: a 0-2 +17, b 2-4 +3, c 4-6 +3")
+    let x = s.tracks.overlay[0].clips[0].clone()
+    x.content = .Video("media-a")
+    x.links = project.Links { transition_of: .Some("b"), transition_from: .Some("a") }
+    s.tracks.overlay[0].clips[0] = move x
+    let far = trimmed(s, "b", cut_at_start(), 60)?
+    assert far.frames == 15 && stop_of(far) == "Transition a"
+    assert look(after(s, far.edits.clone())?) == "video v: x 2.5-3 +19.5\nmain m: a 0-2.5 +17, b 2.5-4 +3.5, c 4-6 +3"
+    assert trimmed(s, "a", .Slip, 60)?.frames == 15
+    s.tracks.main.clips[0].trim_start = sec(3.0)
+    s.tracks.main.clips[0].trim_end = sec(15.0)
+    s.tracks.overlay[0].clips[0].trim_start = sec(5.0)
+    s.tracks.overlay[0].clips[0].trim_end = sec(14.5)
+    let room = trimmed(s, "b", cut_at_start(), 60)?
+    assert room.frames == 45 && stop_of(room) == "Transition b"
+    // The keys that slide `b` in stay at its start, others on their pictures.
+    s.tracks.main.clips[1].animations = [moves("transform.positionX", 0.0, 0.5), moves("opacity", 1.0, 1.5)]
+    let slid = after(s, trimmed(s, "b", cut_at_start(), 15)?.edits.clone())?
+    let slide = key_times(slid.tracks.main.clips[1], "transform.positionX")
+    let fade = key_times(slid.tracks.main.clips[1], "opacity")
+    assert slide == "0 0.5" && fade == "0.5 1"
+}
+
+priv fn moves(path: str, from: f64, to: f64) -> project.Animation {
+    let keys: Vec<project.Keyframe> = [project.Keyframe { id: "k1", time: sec(from), value: .Number(100.0) }, project.Keyframe { id: "k2", time: sec(to), value: .Number(0.0) }]
+    project.Animation { path: path.clone(), channels: .One(project.Channel { keys: move keys }) }
+}
+
+priv fn key_times(c: project.Clip, path: str) -> str {
+    let out: Vec<str> = []
+    for a in c.animations { if a.path == path { a.each_channel { channel => for k in channel.keys { out.push(show(k.time)) } } } }
+    std.text.join(out, " ")
+}
+
+test "only what was asked for is marked as a person's" {
+    let s = with_sounds()
+    for c in mut s.tracks.main.clips { c.agent_id = .Some("agent-${c.id}") }
+    for c in mut s.tracks.audio[0].clips { c.agent_id = .Some("agent-${c.id}") }
+    assert marks(after(s, trimmed(s, "b", cut_at_start(), 9)?.edits.clone())?) == "a: duration, b: duration start trimStart"
+    assert marks(after(s, trimmed(s, "b", .Slip, 9)?.edits.clone())?) == "b: trimStart"
+    assert marks(after(s, trimmed(s, "b", .Slide, 9)?.edits.clone())?) == "a: duration, b: start, c: duration start trimStart"
+}
+
+test "the timeline keeps its length at any frame rate and speed" {
+    for fps in [clock.FrameRate.FPS_30, clock.FrameRate.FPS_29_97, clock.FrameRate.FPS_23_976, clock.FrameRate.FPS_25] {
+        let how = How { fps }
+        let frame = how.frame().ticks
+        for rate in [1.0f64, 0.7, 1.3] {
+            let s = scene_of("main m: a 0-1, b 1-2, c 2-3")
+            for i in 0u64..3 {
+                let c = s.tracks.main.clips[i].clone()
+                c.start = clock.MediaTime { ticks: 50 * frame * i.to_i64() }
+                c.duration = clock.MediaTime { ticks: 50 * frame }
+                c.trim_start = clock.MediaTime { ticks: 240084 }
+                c.source_duration = .Some(sec(10.0))
+                c.retime = at_rate(rate)
+                c.trim_end = sec(10.0).sub(media_time(c, c.end()))
+                s.tracks.main.clips[i] = move c
+            }
+            for kind in [cut_at_start(), .Slip, .Slide] {
+                for frames in [-9999i64, -37, 1, 9999] {
+                    let out = after(s, fine_trim(project_of(s.clone()), "s", how, mut fresh(), "b", kind, frames, true)?.edits.clone())?
+                    let end = clock.MediaTime.ZERO
+                    for c in out.tracks.main.clips {
+                        assert c.start == end && c.start.ticks % frame == 0
+                        assert (media_time(c, c.end()).add(c.trim_end).ticks - sec(10.0).ticks).abs() <= 2
+                        end = c.end()
+                    }
+                    assert end.ticks == 150 * frame
+                }
+            }
+        }
+    }
+}

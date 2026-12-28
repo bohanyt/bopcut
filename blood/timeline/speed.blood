@@ -82,6 +82,21 @@ priv fn curve_media(v: Speed, time: f64) -> f64 {
     v.steps[len - 1].time + left * v.steps[len - 1].rate
 }
 
+/// How fast the media goes when it is at `media`.
+priv fn rate_at(v: Speed, media: f64) -> f64 {
+    if v.steps.is_empty() { return v.rate }
+    let len = v.steps.len()
+    if media <= v.steps[0].time { return v.steps[0].rate }
+    for i in 0..len - 1 {
+        if media >= v.steps[i + 1].time { continue }
+        let from = v.steps[i].rate
+        let to = v.steps[i + 1].rate
+        let u = step_part(from, to, step_length(v, i), v.steps[i].way, media - v.steps[i].time)
+        return match v.steps[i].way { .Hold => from, .Straight => from + (to - from) * u, .Smooth => from + (to - from) * (3.0 * u * u - 2.0 * u * u * u) }
+    }
+    v.steps[len - 1].rate
+}
+
 /// Whole ticks, and none that an f64 can't hold exactly.
 priv fn whole(ticks: f64) -> clock.MediaTime {
     clock.MediaTime { ticks: std.f64.round(ticks.clamp(-9_000_000_000_000_000.0, 9_000_000_000_000_000.0)).to_i64() }

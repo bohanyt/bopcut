@@ -63,17 +63,17 @@ test "a compound clip never comes under switches that were not for all of it" {
     assert look(sound.scenes[0]).starts_with("main m: a 0-5, b 5-8\naudio x: n")
 }
 
-test "volume, mute and speed go over to the clips" {
+test "volume and mute go over to the clips, and it has no speed" {
     let p = project_of(scene_of("text t: w 0-4\nmain m: a 0-4"))
     let made = done(p, make_compound(p, "s", steady(), mut fresh(), ["w", "a"], .None, "")?)?
     let id = made.scenes[0].tracks.main.clips[0].id.clone()
     made.scenes[0].tracks.main.clips[0].params.set("volume", .Number(-12.0))
     made.scenes[0].tracks.main.clips[0].params.set("muted", .Flag(true))
-    let fast = done(made, set_speed(made.scenes[0], steady(), mut fresh(), [id.clone()], at_rate(2.0))?)?
-    let back = done(fast, open_compound(fast, "s", steady(), mut Ids.new("k"), id)?)?
-    assert look(back.scenes[0]) == "text k1: w 0-2\nmain m: a 0-2"
+    assert (try set_speed(made.scenes[0], steady(), mut fresh(), [id.clone()], at_rate(2.0))) is .Err(.NoSpeed)
+    let back = done(made, open_compound(made, "s", steady(), mut Ids.new("k"), id)?)?
+    assert look(back.scenes[0]) == look(p.scenes[0]).replace("text t:", "text k1:")
     let a = back.scenes[0].tracks.main.clips[0]
-    assert a.params.number("volume") == .Some(-12.0) && a.params.flag("muted") == .Some(true) && same_speed(a.retime, at_rate(2.0))
+    assert a.params.number("volume") == .Some(-12.0) && a.params.flag("muted") == .Some(true)
     assert back.scenes[0].tracks.overlay[0].clips[0].params.number("volume").is_none()
 }
 
@@ -148,14 +148,14 @@ priv fn pieces_of(p: project.Project) -> str {
 
 test "an angle shows from the playhead on, and back joins the pieces" {
     let p = talk()
-    let one = done(p, switch_angle(p, "s", steady(), mut fresh(), "e", "two", sec(8.0), false)?)?
+    let one = done(p, switch_angle(p, "s", steady(), mut fresh(), "e", "two", sec(8.0), false)?.edits.clone())?
     // The camera stops at 54.5 s, and the first one shows again.
     assert pieces_of(one) == "0-8 one, 8-54.5 two, 54.5-60 one"
     let id = one.scenes[0].tracks.main.clips.find_index({ c => c.start == sec(8.0) }) ?? 0
-    let back = done(one, switch_angle(one, "s", steady(), mut Ids.new("k"), one.scenes[0].tracks.main.clips[id].id, "one", sec(8.0), false)?)?
+    let back = done(one, switch_angle(one, "s", steady(), mut Ids.new("k"), one.scenes[0].tracks.main.clips[id].id, "one", sec(8.0), false)?.edits.clone())?
     assert pieces_of(back) == "0-60 one" && back.scenes[0].tracks.main.clips[0].id == "e"
-    assert pieces_of(done(p, switch_angle(p, "s", steady(), mut fresh(), "e", "two", sec(8.0), true)?)?) == "0-60 two"
-    assert switch_angle(p, "s", steady(), mut fresh(), "e", "one", sec(8.0), false)?.is_empty()
+    assert pieces_of(done(p, switch_angle(p, "s", steady(), mut fresh(), "e", "two", sec(8.0), true)?.edits.clone())?) == "0-60 two"
+    assert switch_angle(p, "s", steady(), mut fresh(), "e", "one", sec(8.0), false)?.edits.is_empty()
     assert (try switch_angle(p, "s", steady(), mut fresh(), "e", "two", sec(2.0), false)) is .Err(.NotRecorded)
     assert (try switch_angle(p, "s", steady(), mut fresh(), "e", "three", sec(8.0), false)) is .Err(.NoAngle(_))
 }
@@ -163,18 +163,26 @@ test "an angle shows from the playhead on, and back joins the pieces" {
 test "a piece with another look stays apart" {
     let p = talk()
     let one = done(p, split(p.scenes[0], steady(), mut fresh(), ["e"], sec(10.0), .Both)?)?
-    let other = done(one, switch_angle(one, "s", steady(), mut fresh(), "n1", "two", sec(10.0), true)?)?
-    assert pieces_of(done(other, switch_angle(other, "s", steady(), mut fresh(), "n1", "one", sec(10.0), true)?)?) == "0-60 one"
+    let other = done(one, switch_angle(one, "s", steady(), mut fresh(), "n1", "two", sec(10.0), true)?.edits.clone())?
+    assert pieces_of(done(other, switch_angle(other, "s", steady(), mut fresh(), "n1", "one", sec(10.0), true)?.edits.clone())?) == "0-60 one"
     let i = other.scenes[0].tracks.main.clips.find_index({ c => c.id == "n1" }) ?? 0
     other.scenes[0].tracks.main.clips[i].params.set("opacity", .Number(0.5))
-    assert pieces_of(done(other, switch_angle(other, "s", steady(), mut fresh(), "n1", "one", sec(10.0), true)?)?) == "0-10 one, 10-60 one"
+    assert pieces_of(done(other, switch_angle(other, "s", steady(), mut fresh(), "n1", "one", sec(10.0), true)?.edits.clone())?) == "0-10 one, 10-60 one"
 }
 
 test "a multicam piece comes apart into its angle and the sound" {
     let p = talk()
     let cut = done(p, split(p.scenes[0], steady(), mut fresh(), ["e"], sec(10.0), .Both)?)?
-    let two = done(cut, switch_angle(cut, "s", steady(), mut fresh(), "n1", "two", sec(10.0), true)?)?
+    let two = done(cut, switch_angle(cut, "s", steady(), mut fresh(), "n1", "two", sec(10.0), true)?.edits.clone())?
     let out = done(two, open_compound(two, "s", steady(), mut Ids.new("k"), "n1")?)?
     assert look(out.scenes[0]) == "main m: e 0-10, guest 10-54.5 +5.5\naudio k1: voice 10-60 +10" && out.scenes.len() == 2
     assert out.scenes[0].clip("guest") is .Some(c) && c.params.flag("muted") == .Some(true)
+}
+
+test "the fastest clip goes into a compound clip and plays no further than its source" {
+    let p = layered()
+    let fast = done(p, set_speed(p.scenes[0], steady(), mut fresh(), ["a"], at_rate(5.0))?)?
+    let made = done(fast, make_compound(fast, "s", steady(), mut fresh(), ["a"], .None, "")?)?
+    assert made.scenes[1].clip("a") is .Some(c) && c.duration == sec(1.0) && media_time(c, c.end()) == sec(5.0)
+    assert (try set_speed(made.scenes[0], steady(), mut fresh(), ["n1"], at_rate(2.0))) is .Err(_)
 }

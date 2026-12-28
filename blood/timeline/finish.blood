@@ -7,6 +7,7 @@ priv fn finish(s: project.Scene, how: How, mut ids: Ids, move w: Work) -> Vec<pr
     follow(s, how, mut ids, mut w)
     make_room(s, mut ids, mut w)
     check_room(s, w)?
+    if how.by == .Person { claim(s, mut w) }
     edits_of(s, mut w)
 }
 
@@ -111,13 +112,22 @@ priv fn start_main(s: project.Scene, mut w: Work) {
 
 priv fn meet(a: Piece, b: Piece) -> bool { a.start < end_of(b) && b.start < end_of(a) }
 
-/// The two were on one track before and overlapped there: a file can have that.
+/// The two, or the clips they were cut off from, were on one track before and overlapped there at least as long:
+/// a file can have that. It never gets worse.
 priv fn met_before(s: project.Scene, w: Work, a: u64, b: u64) -> bool {
-    if a >= w.old || b >= w.old { return false }
-    let c = old_clip(s, w, a)
-    let d = old_clip(s, w, b)
-    w.pieces[a].was == w.pieces[b].was && c.start < d.end() && d.start < c.end()
+    let .Some(i) = first_piece(w, a) else { return false }
+    let .Some(j) = first_piece(w, b) else { return false }
+    if i == j || w.pieces[i].was != w.pieces[j].was { return false }
+    let c = old_clip(s, w, i)
+    let d = old_clip(s, w, j)
+    let now = shared_time(w.pieces[a].start, end_of(w.pieces[a]), w.pieces[b].start, end_of(w.pieces[b]))
+    now <= shared_time(c.start, c.end(), d.start, d.end())
 }
+
+/// The clip of the scene that a piece is, or was cut off from.
+priv fn first_piece(w: Work, i: u64) -> Option<u64> { if i < w.old { .Some(i) } else { w.pieces[i].cut_from } }
+
+priv fn shared_time(a: clock.MediaTime, a_end: clock.MediaTime, b: clock.MediaTime, b_end: clock.MediaTime) -> clock.MediaTime { a_end.min(b_end).sub(a.max(b)).max(clock.MediaTime.ZERO) }
 
 /// Whether the piece is on another one that it wasn't on before.
 priv fn collides(s: project.Scene, w: Work, i: u64) -> bool {

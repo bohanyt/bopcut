@@ -55,11 +55,37 @@ test "groups" {
     assert group(s, mut fresh(), ["a"])?.is_empty()
 }
 
+test "a clip brings its whole group into the new one" {
+    let s = scene_of("text t: w 0-1\nmain m: a 0-4, b 4-6, c 6-8")
+    let made = after(s, group(s, mut fresh(), ["a", "w"])?)?
+    let more = after(made, group(made, mut fresh(), ["a", "b"])?)?
+    assert with_groups(more, ["w"]).len() == 3 && with_groups(more, ["c"]) == ["c"]
+    assert group(more, mut fresh(), ["a", "b"])?.is_empty()
+}
+
+test "a locked clip keeps a group from being made or taken apart" {
+    let s = scene_of("text t: w 0-1, v 1-2\nmain m: a 0-4, b 4-6")
+    let one = after(s, set_clips_locked(s, ["w"], true)?)?
+    assert (try group(one, mut fresh(), ["a", "w"])) is .Err(.Locked)
+    assert group(one, mut fresh(), ["a", "b"])?.len() == 2
+    let track = scene_of("text t: w 0-1, v 1-2\nmain m: a 0-4, b 4-6")
+    track.tracks.overlay[0].locked = true
+    assert (try group(track, mut fresh(), ["a", "w"])) is .Err(.Locked)
+    // Also when the locked clip is only in the group of one that is named.
+    let made = after(s, group(s, mut fresh(), ["a", "w"])?)?
+    let held = after(made, set_clips_locked(made, ["w"], true)?)?
+    assert (try ungroup(held, ["a"])) is .Err(.Locked) && (try group(held, mut fresh(), ["a", "b"])) is .Err(.Locked)
+    made.tracks.overlay[0].locked = true
+    assert (try ungroup(made, ["a", "b"])) is .Err(.Locked)
+    // A locked clip without a group has nothing to lose.
+    assert ungroup(one, ["w"])?.is_empty()
+}
+
 test "switches skip locked clips" {
     let s = scene_of("text t: w! 0-1\nmain m: a 0-4, b 4-6")
     let off = after(s, set_clips_hidden(s, ["a", "w"], true)?)?
     assert off.tracks.main.clips[0].hidden && !off.tracks.overlay[0].clips[0].hidden
-    assert after(s, set_clips_muted(s, ["a"], true)?)?.tracks.main.clips[0].params.flag("muted") == .Some(true)
+    assert after(s, set_clips_muted(s, steady(), ["a"], true)?)?.tracks.main.clips[0].params.flag("muted") == .Some(true)
     assert !after(s, set_clips_locked(s, ["w"], false)?)?.tracks.overlay[0].clips[0].locked
     assert (try set_clips_hidden(s, ["w"], true)) is .Err(.Locked) && set_clips_hidden(s, ["a"], false)?.is_empty()
     assert after(s, rename_clip(s, "a", "  Hero ")?)?.tracks.main.clips[0].name == "Hero" && rename_clip(s, "a", "  ")?.is_empty()

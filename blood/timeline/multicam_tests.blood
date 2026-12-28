@@ -1,0 +1,257 @@
+/// Choosing who shows when.
+namespace timeline
+
+/// The talk cut into pieces, said as `pieces_of` says them. Their ids are e, p2, p3, ...
+priv fn cut_into(text: str) -> project.Project {
+    let p = talk()
+    let whole = p.scenes[0].tracks.main.clips[0].clone()
+    p.scenes[0].tracks.main.clips.clear()
+    for item in std.text.split(text, ", ") {
+        let words = std.text.split(item, " ")
+        let times = std.text.split(words[0], "-")
+        let c = whole.clone()
+        let n = p.scenes[0].tracks.main.clips.len() + 1
+        if n > 1 { c.id = "p$n" }
+        c.start = sec(number_in(times[0]))
+        c.trim_start = c.start
+        c.duration = sec(number_in(times[1])).sub(c.start)
+        c.trim_end = sec(60.0).sub(c.start).sub(c.duration)
+        c.content = .Compound { scene: "talk", angle: .Some(words[1].clone()) }
+        p.scenes[0].tracks.main.clips.push(move c)
+    }
+    p
+}
+
+priv fn piece_at(p: project.Project, time: f64) -> str {
+    for c in p.scenes[0].tracks.main.clips { if c.is_at(sec(time)) { return c.id.clone() } }
+    ""
+}
+
+/// What there is after `angle` was chosen at `time`.
+priv fn pressed(text: str, time: f64, angle: str, whole: bool) -> str needs { std.test.Asserts } fails { Refusal, project.Refused } {
+    let p = cut_into(text)
+    pieces_of(done(p, switch_angle(p, "s", steady(), mut fresh(), piece_at(p, time), angle, sec(time), whole)?.edits.clone())?)
+}
+
+test "an angle shows until the next cut" {
+    assert pressed("0-20 one, 20-60 two", 8.0, "two", false)? == "0-8 one, 8-60 two"
+    assert pressed("0-10 two, 10-30 one, 30-60 two", 20.0, "two", false)? == "0-10 two, 10-20 one, 20-60 two"
+    assert pressed("0-10 one, 10-30 one, 30-60 one", 10.0, "two", false)? == "0-10 one, 10-30 two, 30-60 one"
+    assert pressed("0-10 one, 10-30 two", 10.0, "one", false)? == "0-30 one"
+    assert pressed("0-10 one, 10-30 two", 15.0, "two", false)? == "0-10 one, 10-30 two"
+    // Cuts elsewhere stay, also between the same angle.
+    assert pressed("0-5 one, 5-10 one, 10-30 one, 30-40 one, 40-60 one", 20.0, "two", false)? == "0-5 one, 5-10 one, 10-20 one, 20-30 two, 30-40 one, 40-60 one"
+    assert pressed("0-10 one, 10-30 one, 30-60 two", 20.0, "two", true)? == "0-10 one, 10-60 two"
+    assert pressed("0-60 one", 20.0, "two", true)? == "0-60 two"
+}
+
+test "where a camera stops, the angle from before comes back, and it says so" {
+    let p = talk()
+    let out = switch_angle(p, "s", steady(), mut fresh(), "e", "two", sec(50.0), false)?
+    assert out.ended.len() == 1 && out.ended[0].time == sec(54.5) && out.ended[0].angle == "two" && out.ended[0].back == "one"
+    assert pieces_of(done(p, out.edits.clone())?) == "0-50 one, 50-54.5 two, 54.5-60 one"
+}
+
+/// Until when a choice for the piece at `time` lasts.
+priv fn lasts(text: str, time: f64) -> f64 {
+    let p = cut_into(text)
+    let end = try { choice_end(p, "s", steady(), piece_at(p, time))? } catch { _ => return -1.0 }
+    end.to_seconds()
+}
+
+test "a choice lasts until the next cut that somebody made" {
+    assert lasts("0-10 one, 10-30 two, 30-60 one", 15.0) == 30.0
+    assert lasts("0-10 one, 10-54.5 two, 54.5-60 one", 15.0) == 60.0
+    assert lasts("0-10 two, 10-60 one", 5.0) == 10.0
+    assert lasts("0-10 one, 10-54.5 two, 54.5-60 one", 55.0) == 60.0
+    assert lasts("0-10 one, 10-50 two, 50-60 one", 15.0) == 50.0
+    assert lasts("5-54.5 two, 54.5-60 one", 10.0) == 60.0
+    // A camera that stops and goes on again is one choice, with what stands in between.
+    let p = cut_into("0-10 one, 10-20 two, 20-22 one, 22-40 two, 40-60 one")
+    let guest = p.scenes[1].tracks.overlay[1].clips[0].clone()
+    guest.duration = sec(15.5)
+    let again = p.scenes[1].tracks.overlay[1].clips[0].clone()
+    again.id = "again"
+    again.start = sec(22.0)
+    again.duration = sec(30.0)
+    p.scenes[1].tracks.overlay[1].clips = [move guest, move again]
+    assert choice_end(p, "s", steady(), "p2")? == sec(40.0)
+    p.scenes[0].tracks.main.clips[2].locked = true
+    assert choice_end(p, "s", steady(), "p2")? == sec(20.0)
+}
+
+priv fn cuts(text: str) -> Vec<AngleCut> {
+    let out: Vec<AngleCut> = []
+    for item in std.text.split(text, ", ") {
+        let words = std.text.split(item, " ")
+        out.push(AngleCut { time: sec(number_in(words[0])), angle: words[1].clone() })
+    }
+    out
+}
+
+test "a list is what shows from its first time on, and the same list again changes nothing" {
+    let p = cut_into("0-10 one, 10-12 one, 12-60 two")
+    let list = cuts("0 one, 12.4 two, 18 one")
+    let out = done(p, switch_angles(p, "s", steady(), mut fresh(), "p2", list, .None, [])?.edits.clone())?
+    assert pieces_of(out) == "0-12.4 one, 12.4-18 two, 18-60 one"
+    assert switch_angles(out, "s", steady(), mut fresh(), "e", list, .None, [])?.edits.is_empty()
+    let part = switch_angles(p, "s", steady(), mut fresh(), "e", cuts("12.4 two, 18 one"), .Some(sec(30.0)), [])?
+    assert pieces_of(done(p, part.edits.clone())?) == "0-10 one, 10-12 one, 12-18 two, 18-30 one, 30-60 two"
+    let kept = switch_angles(p, "s", steady(), mut fresh(), "e", cuts("0 two"), .None, ["p2"])?
+    assert pieces_of(done(p, kept.edits.clone())?) == "0-4.5 one, 4.5-10 two, 10-12 one, 12-54.5 two, 54.5-60 one"
+    p.scenes[0].tracks.main.clips[2].locked = true
+    assert (try switch_angles(p, "s", steady(), mut fresh(), "e", cuts("20 one"), .None, [])) is .Err(.Locked)
+    assert (try switch_angles(p, "s", steady(), mut fresh(), "e", cuts("2 none"), .None, [])) is .Err(.NoAngle(_))
+}
+
+test "a cut where a part was taken out stays, and names stay with their pieces" {
+    let p = cut_into("0-10 one, 10-30 one")
+    p.scenes[0].tracks.main.clips[1].trim_start = sec(20.0)
+    p.scenes[0].tracks.main.clips[1].trim_end = sec(20.0)
+    assert pieces_of(done(p, switch_angles(p, "s", steady(), mut fresh(), "e", cuts("0 one, 8 two"), .None, [])?.edits.clone())?) == "0-8 one, 8-10 two, 10-30 two"
+    let named = cut_into("0-10 one, 10-30 one, 30-60 one")
+    for i in 0u64..3 { named.scenes[0].tracks.main.clips[i].name = if i == 1 { "Interview" } else { "Episode" } }
+    let out = done(named, switch_angles(named, "s", steady(), mut fresh(), "e", cuts("0 one, 10 two, 20 one"), .None, [])?.edits.clone())?
+    let w = work_on(out.scenes[0])
+    assert [old_clip(out.scenes[0], w, i).name.clone() for i in on_row(w, main_row(w))] == ["Episode", "Interview", "Interview"]
+}
+
+/// The number of clips when a piece is made to show what the one before it does, after `edit`.
+priv fn joined(edit: (mut project.Scene) -> ()) -> u64 {
+    let p = cut_into("0-10 one, 10-30 two")
+    edit(mut p.scenes[0])
+    let new = try { switch_angle(p, "s", steady(), mut fresh(), "p2", "one", sec(10.0), false)? } catch { _ => return 0 }
+    let _ = try { p.apply_all(new.edits.clone())? } catch { _ => return 0 }
+    p.scenes[0].tracks.main.clips.len()
+}
+
+priv fn linked(mut s: project.Scene, links: project.Links) {
+    let c = s.tracks.main.clips[1].clone()
+    c.id = "link"
+    c.start = sec(40.0)
+    c.links = links.clone()
+    s.tracks.overlay = [project.Track { id: "o", kind: .Video, clips: [move c] }]
+}
+
+test "pieces do not become one when somebody could tell" {
+    assert joined { mut s => s.name = "x" } == 1
+    assert joined { mut s => s.tracks.main.clips[1].params.set("volume", .Number(-6.0)) } == 2
+    assert joined { mut s => s.tracks.main.clips[1].animations = [moves("opacity", 0.0, 1.0)] } == 2
+    assert joined { mut s => linked(mut s, project.Links { transition_of: .Some("p2") }) } == 2
+    assert joined { mut s => linked(mut s, project.Links { attached: .Some(project.Attachment { to: ["p2"] }) }) } == 2
+}
+
+test "a press marks what it changed on an agent's pieces" {
+    let p = talk()
+    p.scenes[0].tracks.main.clips[0].agent_id = .Some("pod")
+    let out = done(p, switch_angle(p, "s", steady(), mut fresh(), "e", "two", sec(8.0), false)?.edits.clone())?
+    // The parts are made from the end, so the last one has the first id.
+    assert marks(out.scenes[0]) == "e: duration, n1: duration start trimStart, n2: angle duration start trimStart"
+    assert out.scenes[0].clip("n2") is .Some(c) && c.agent_id == .Some("n2")
+    let agents = How { by: .Agent, ..steady() }
+    assert marks(done(p, switch_angle(p, "s", agents, mut fresh(), "e", "two", sec(8.0), false)?.edits.clone())?.scenes[0]) == ""
+}
+
+priv fn blank_in(p: project.Project, from: f64, to: f64) -> str {
+    let c = p.scenes[0].tracks.main.clips[0].clone()
+    c.content = .Compound { scene: "talk", angle: .Some("two") }
+    c.trim_start = sec(from)
+    c.duration = sec(to - from)
+    std.text.join(["${show(a)}-${show(b)}" for (a, b) in blank_parts(p.scenes[1], c)], " ")
+}
+
+test "where a piece has no picture" {
+    let p = talk()
+    assert blank_in(p, 0.0, 60.0) == "0-4.5 54.5-60" && blank_in(p, 50.0, 60.0) == "4.5-10" && blank_in(p, 10.0, 20.0) == ""
+    let piece = p.scenes[0].tracks.main.clips[0]
+    assert !is_recorded(p.scenes[1], piece, "two", sec(4.0)) && is_recorded(p.scenes[1], piece, "two", sec(4.5)) && !is_recorded(p.scenes[1], piece, "two", sec(54.5))
+}
+
+test "another order of the angles leaves what the pieces show" {
+    let p = cut_into("0-10 one, 10-60 two")
+    p.scenes[0].tracks.main.clips[0].content = .Compound { scene: "talk", angle: .None }
+    let out = done(p, move_angle(p, "talk", "two", 0)?)?
+    assert out.scenes[1].angles is .Some(a) && a.tracks == ["two", "one"]
+    assert pieces_of(out) == "0-10 one, 10-60 two"
+    assert move_angle(p, "talk", "one", 0)?.is_empty() && (try move_angle(p, "talk", "x", 0)) is .Err(.NoAngle(_)) && (try move_angle(p, "s", "x", 0)) is .Err(.NotCompound)
+}
+
+/// Two cameras and a microphone, lined up.
+priv fn recordings() -> project.Scene {
+    let s = scene_of("video b: guest 4.5-14.5\nmain m: host 0-15\naudio x: mic 0-18")
+    s.tracks.main.clips[0].name = "Host.mp4"
+    s.tracks.overlay[0].clips[0].name = "Guest.mp4"
+    s.tracks.audio[0].clips[0].name = "Mic.wav"
+    s
+}
+
+priv fn together(s: project.Scene, clips: Vec<str>, with: Cameras) -> project.Project needs { std.test.Asserts } fails { Refusal, project.Refused } {
+    let p = project_of(s.clone())
+    done(p, make_multicam(p, "s", steady(), mut fresh(), clips, with, "")?)?
+}
+
+/// Name, state and clips of each track.
+priv fn tracks_of(s: project.Scene) -> str {
+    let out: Vec<str> = []
+    for place in s.track_places() { if s.track_at(place) is .Some(t) { if !t.clips.is_empty() { out.push("${t.name}${if t.muted { "" } else { " heard" }}: ${std.text.join(["${c.id} ${show(c.start)}-${show(c.end())}" for c in t.clips], " ")}") } } }
+    std.text.join(out, ", ")
+}
+
+test "recordings become one clip with an angle for each camera" {
+    let s = recordings()
+    let p = together(s, ["guest", "mic", "host"], Cameras {})?
+    let inner = p.scenes[1]
+    assert tracks_of(inner) == "Host: host 0-15, Guest: guest 4.5-14.5, Mic heard: mic 0-18"
+    assert inner.name == "Multicam clip 1" && inner.is_compound() && inner.tracks.main.clips.is_empty()
+    assert inner.angles is .Some(a) && a.tracks == [inner.tracks.overlay[0].id.clone(), inner.tracks.overlay[1].id.clone()]
+    let c = p.scenes[0].tracks.main.clips[0].clone()
+    assert p.scenes[0].tracks.overlay.is_empty() && p.scenes[0].tracks.audio.is_empty()
+    assert c.start == sec(0.0) && c.trim_start == sec(0.0) && c.duration == sec(15.0) && c.trim_end == sec(3.0) && shown_in(inner, c) == inner.tracks.overlay[0].id
+    let named = together(s, ["host", "guest", "mic"], Cameras { names: ["Ana", " "], heard: .Some(["guest"]), name: .Some("Talk") })?
+    assert tracks_of(named.scenes[1]) == "Ana: host 0-15, Guest heard: guest 4.5-14.5, Mic: mic 0-18" && named.scenes[1].name == "Talk"
+    // It starts and ends with what is heard.
+    assert named.scenes[0].tracks.main.clips[0].trim_start == sec(4.5) && named.scenes[0].tracks.main.clips[0].duration == sec(10.0)
+}
+
+/// The timeline after the two cameras and the microphone became one clip.
+priv fn placed_on(s: project.Scene) -> str {
+    let p = project_of(s.clone())
+    let edits = try { make_multicam(p, "s", steady(), mut fresh(), ["host", "guest", "mic"], Cameras {}, "")? } catch { r => return r.message() }
+    let _ = try { p.apply_all(move edits)? } catch { _ => return "refused" }
+    look(p.scenes[0])
+}
+
+test "a multicam clip starts where the first camera and the sound run, but moves nothing" {
+    let s = recordings()
+    s.tracks.audio[0].clips[0].start = sec(3.0)
+    assert placed_on(s) == "main m: n6 0-12 +3"
+    s.tracks.overlay.push(project.Track { id: "t", kind: .Text, clips: [project.Clip { id: "w", content: .Text(.None), start: sec(5.0), duration: sec(2.0), links: project.Links { caption_of: .Some("host") } }] })
+    assert placed_on(s) == "text t: w 5-7\nmain m: n6 0-15"
+    let late = scene_of("video b: guest 9-15\nmain m: z 0-5, host 5-15\naudio x: mic 2-20")
+    assert placed_on(late) == "video n6: n7 5-15 +3\nmain m: z 0-5"
+}
+
+test "one file on two tracks gives two angles, and sound taken out of a camera comes along" {
+    let s = scene_of("video c: again 10-15\nvideo b: guest 0-12\nmain m: host 0-15\naudio x: sound 0-15")
+    for t in mut s.tracks.overlay { for c in mut t.clips { c.content = .Video("media-guest") } }
+    s.tracks.main.clips[0].source_audio = false
+    s.tracks.audio[0].clips[0].content = .Sound("media-host")
+    s.tracks.overlay[0].clips[0].name = "guest"
+    let p = together(s, ["host", "guest", "again"], Cameras {})?
+    assert tracks_of(p.scenes[1]) == "host heard: host 0-15, guest: guest 0-12, guest (2): again 10-15, host heard: sound 0-15"
+    assert p.scenes[0].tracks.audio.is_empty()
+    let none: Option<project.Project> = try together(s, ["sound"], Cameras {})
+    assert none is .None
+    s.tracks.overlay[1].clips[0].locked = true
+    let q = project_of(s.clone())
+    assert (try make_multicam(q, "s", steady(), mut fresh(), ["host", "guest"], Cameras {}, "")) is .Err(.Locked)
+}
+
+test "a multicam clip has at most nine angles" {
+    let p = project_of(scene_of("main m: a 0-2, b 2-4, c 4-6, d 6-8, e 8-10, f 10-12, g 12-14, h 14-16, i 16-18, j 18-20"))
+    let all: Vec<str> = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]
+    assert (try make_multicam(p, "s", steady(), mut fresh(), all, Cameras {}, "")) is .Err(.TooManyAngles)
+    all.truncate(9)
+    assert make_multicam(p, "s", steady(), mut fresh(), all, Cameras {}, "")?.len() > 0
+    assert (try make_multicam(p, "s", steady(), mut fresh(), [], Cameras {}, "")) is .Err(.NoVideo)
+}

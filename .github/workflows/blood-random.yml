@@ -1,0 +1,43 @@
+name: Blood random
+# Long random runs of the timeline's rules, on a branch of their own.
+on:
+  push:
+    branches: [blood-timeline]
+permissions:
+  contents: read
+concurrency:
+  group: blood-random-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: blood
+jobs:
+  random:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - run: sh check/install-compiler.sh "$RUNNER_TEMP/blood"
+      - name: Run
+        env:
+          BLOOD_DB: ${{ runner.temp }}/blood-db
+          PART: ${{ matrix.part }}
+        run: |
+          fails=0; t() { "$@" > out.txt 2>&1 || { fails=$((fails+1)); echo "FAILED $*"; tail -40 out.txt; }; tail -1 out.txt; }
+          if [ "$PART" = 0 ]; then
+            t blood check timeline; t blood lint timeline; t blood check editor
+            for f in person fine freeze multicam follow compound pose ramp stretch copy pace trim gaps place snap tracks kit; do echo "== $f"; t blood test timeline/${f}_tests.blood --engine vm --shrink-probes 0; done
+            for n in $(seq 200 20 600); do t blood test timeline/pose_tests.blood --engine vm -k "whatever it" --shrink-probes 0 --seeds $n:20; done
+            cp timeline/finish.blood finish.keep; sed -i '9{/check_room(s, w)?/d}' timeline/finish.blood; cmp -s timeline/finish.blood finish.keep && echo "BREAK DID NOTHING"
+            blood test timeline/random_tests.blood --engine vm --shrink-probes 0 --seeds 1000:4 > out.txt 2>&1 && echo "BREAK NOT NOTICED" || echo "break noticed"; tail -3 out.txt
+            cp finish.keep timeline/finish.blood
+          else
+            for n in $(seq $((996 + PART * 4)) 12 1400); do t blood test timeline/random_tests.blood --engine vm --shrink-probes 0 --seeds $n:4; done
+          fi
+          echo "$fails failed"; [ $fails = 0 ]

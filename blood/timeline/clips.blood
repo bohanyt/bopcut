@@ -1,18 +1,37 @@
 /// Switches and links of clips.
 namespace timeline
 
-/// Makes one group of the clips. They leave the groups they were in. A single clip is no group.
+/// Makes one group of the clips and of all that are in a group with one of them. A single clip is no group, and
+/// clips that are one group already stay it. Refuses when one of them is locked.
 pub fn group(s: project.Scene, mut ids: Ids, clips: Vec<str>) -> Vec<project.Edit> fails { Refusal } {
     need_clips(s, clips)?
     if clips.len() < 2 { return [] }
+    let all = with_groups(s, clips)
+    let first = group_of(s, all[0])
+    if first.is_some() && all.all({ id => group_of(s, id) == first }) { return [] }
+    need_unlocked(s, all)?
     let id = new_id(mut ids) { id => s.clips_where({ c => c.group is .Some(g) && g == id }).len() > 0 }
-    each_clip(s, clips) { mut c => c.group = .Some(id.clone()) }
+    each_clip(s, all) { mut c => c.group = .Some(id.clone()) }
 }
 
-/// Takes the groups apart that any of the clips is in.
+/// Takes the groups apart that any of the clips is in. Refuses when a clip of such a group is locked.
 pub fn ungroup(s: project.Scene, clips: Vec<str>) -> Vec<project.Edit> fails { Refusal } {
     need_clips(s, clips)?
-    each_clip(s, with_groups(s, clips)) { mut c => c.group = .None }
+    let all = with_groups(s, clips)
+    all.retain({ id => group_of(s, id).is_some() })
+    need_unlocked(s, all)?
+    each_clip(s, all) { mut c => c.group = .None }
+}
+
+priv fn group_of(s: project.Scene, id: str) -> Option<str> {
+    let c = s.clip(id)?
+    c.group.clone()
+}
+
+/// For what is done to all of the clips or to none.
+priv fn need_unlocked(s: project.Scene, clips: Vec<str>) fails { Refusal } {
+    let w = work_on(s)
+    for id in clips { if find_piece(s, w, id) is .Some(i) { if w.pieces[i].locked { fail .Locked } } }
 }
 
 priv fn need_clips(s: project.Scene, clips: Vec<str>) fails { Refusal } {
@@ -43,8 +62,13 @@ pub fn set_clips_hidden(s: project.Scene, clips: Vec<str>, hidden: bool) -> Vec<
     each_clip(s, unlocked(s, clips)?) { mut c => c.hidden = hidden }
 }
 
-pub fn set_clips_muted(s: project.Scene, clips: Vec<str>, muted: bool) -> Vec<project.Edit> fails { Refusal } {
-    each_clip(s, unlocked(s, clips)?) { mut c => if (c.params.flag("muted") ?? false) != muted { c.params.set("muted", .Flag(muted)) } }
+pub fn set_clips_muted(s: project.Scene, how: How, clips: Vec<str>, muted: bool) -> Vec<project.Edit> fails { Refusal } {
+    each_clip(s, unlocked(s, clips)?) { mut c =>
+        if (c.params.flag("muted") ?? false) != muted {
+            c.params.set("muted", .Flag(muted))
+            if how.by == .Person && is_agents(c) { c.human_fields = with_marks(c, ["params.muted"]) }
+        }
+    }
 }
 
 pub fn set_clips_locked(s: project.Scene, clips: Vec<str>, locked: bool) -> Vec<project.Edit> fails { Refusal } {
@@ -60,15 +84,19 @@ pub fn rename_clip(s: project.Scene, clip: str, name: str) -> Vec<project.Edit> 
     each_clip(s, [clip.clone()]) { mut c => c.name = new.clone() }
 }
 
-/// Lets a clip follow others in the picture: `link` names them, and where they were.
+/// Lets a clip follow others in the picture: `link` names them, and where they were. `attach_at` works that out.
 pub fn attach(s: project.Scene, clip: str, link: project.Attachment) -> Vec<project.Edit> fails { Refusal } {
+    can_follow(s, clip, link.to)?
+    each_clip(s, [clip.clone()]) { mut c => c.links.attached = .Some(link.clone()) }
+}
+
+priv fn can_follow(s: project.Scene, clip: str, to: Vec<str>) fails { Refusal } {
     let _ = unlocked(s, [clip.clone()])?
-    need_clips(s, link.to)?
-    let both = link.to.clone()
+    need_clips(s, to)?
+    let both = to.clone()
     both.push(clip.clone())
     for id in both { if s.clip(id) is .Some(c) { if c.content is .Sound(_) | .LibrarySound(_) | .Effect(_) { fail .NoPicture } } }
-    if link.to.any({ id => is_behind(s, id, clip, 0) }) { fail .FollowsItself }
-    each_clip(s, [clip.clone()]) { mut c => c.links.attached = .Some(link.clone()) }
+    if to.any({ id => is_behind(s, id, clip, 0) }) { fail .FollowsItself }
 }
 
 /// Whether `id` is `leader` or follows it, also by way of others. A file can have a ring, so `depth` ends it.
@@ -76,9 +104,4 @@ priv fn is_behind(s: project.Scene, id: str, leader: str, depth: u64) -> bool {
     if id == leader || depth > 100 { return true }
     let .Some(c) = s.clip(id) else { return false }
     if c.links.attached is .Some(a) { a.to.any({ next => is_behind(s, next, leader, depth + 1) }) } else { false }
-}
-
-pub fn detach(s: project.Scene, clip: str) -> Vec<project.Edit> fails { Refusal } {
-    let _ = unlocked(s, [clip.clone()])?
-    each_clip(s, [clip.clone()]) { mut c => c.links.attached = .None }
 }

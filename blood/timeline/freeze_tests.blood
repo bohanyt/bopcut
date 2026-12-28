@@ -1,0 +1,74 @@
+/// Freeze frames.
+namespace timeline
+
+priv fn frozen(s: project.Scene, how: How, clip: str, at: f64, length: f64) -> project.Scene needs { std.test.Asserts } fails { Refusal, project.Refused } {
+    after(s, freeze(s, how, mut fresh(), clip, sec(at), sec(length), "still")?.edits.clone())?
+}
+
+test "a still stands between the two parts of the clip, and what comes later makes way" {
+    let s = scene_of("text t: w 1-2, x 3-4\nmain m: a 0-4 +1, b 4-6 +1")
+    let out = freeze(s, steady(), mut fresh(), "a", sec(1.5), sec(2.0), "still")?
+    assert out.still == "n1" && out.after == "n2"
+    let new = after(s, out.edits.clone())?
+    assert look(new) == "text t: w 1-2, x 3-4\nmain m: a 0-1.5 +1, n1 1.5-3.5, n2 3.5-6 +2.5, b 6-8 +1"
+    assert new.clip("n1") is .Some(c) && c.content is .Image(media) && media == "still" && c.source_duration.is_none()
+    assert look(frozen(s, closing(.Main), "a", 1.5, 2.0)?) == look(new)
+    assert look(frozen(s, closing(.All), "a", 1.5, 2.0)?).starts_with("text t: w 1-2, x 5-6\n")
+    // On its first frame the still goes before all of the clip.
+    assert look(frozen(s, steady(), "a", 0.0, 1.0)?) == "text t: w 1-2, x 3-4\nmain m: n1 0-1, a 1-5 +1, b 5-7 +1"
+}
+
+test "what a freeze needs" {
+    let s = scene_of("text t: w 0-4\nvideo v: p 5-6, q! 7-8\nmain m: a 0-4, b! 6-8")
+    assert (try freeze(s, steady(), mut fresh(), "a", sec(4.0), sec(1.0), "x")) is .Err(.NotThere)
+    assert (try freeze(s, steady(), mut fresh(), "a", sec(1.0), sec(0.0), "x")) is .Err(.TooShort)
+    assert (try freeze(s, steady(), mut fresh(), "w", sec(1.0), sec(1.0), "x")) is .Err(.NoVideo)
+    assert (try freeze(s, steady(), mut fresh(), "b", sec(7.0), sec(1.0), "x")) is .Err(.Locked)
+    assert (try freeze(s, steady(), mut fresh(), "a", sec(1.0), sec(1.0), "x")) is .Err(.LockedInTheWay)
+}
+
+test "captions stay on their words, and followers and transitions with their clips" {
+    let s = scene_of("text t: c 1-3, d 5-7, e 9-11\nvideo v: x 7.8-8.3\ngraphic g: star 0-1\nmain m: a 0-8, b 8-12")
+    for i in 0u64..3 {
+        s.tracks.overlay[0].clips[i].content = .Text(.Some(project.Caption { words: [word("one", 0.2, 0.8), word("two", 1.2, 1.8)] }))
+        s.tracks.overlay[0].clips[i].links.caption_of = .Some(if i == 2 { "b" } else { "a" })
+    }
+    s.tracks.overlay[1].clips[0].links.transition_of = .Some("b")
+    s.tracks.overlay[2].clips[0].links.attached = .Some(project.Attachment { to: ["a"] })
+    for ripple in [Ripple.Off, .All] {
+        let out = frozen(s, closing(ripple), "a", 2.0, 2.0)?
+        assert look(out) == "text t: c 1-1.8, n3 4.2-5, d 7-9, e 11-13\nvideo v: x 9.8-10.3\ngraphic g: star 0-1\nmain m: a 0-2, n1 2-4, n2 4-10 +2, b 10-14"
+        assert out.clip("star") is .Some(c) && c.links.attached is .Some(a) && a.to == ["a", "n2"]
+        assert out.clip("d") is .Some(d) && d.links.caption_of == .Some("n2")
+    }
+}
+
+test "the still looks as the clip did, and has no sound" {
+    let s = scene_of("main m: a 0-4")
+    let c = s.tracks.main.clips[0].clone()
+    c.name = "shot (left) (right)"
+    c.group = .Some("g")
+    for key in ["volume", "fadeIn", "eqMid2Db", "compRatio", "gateOn", "deessAmount", "pitch"] { c.params.set(key, .Number(3.0)) }
+    c.params.set("audioEffect", .Text("echo"))
+    c.params.set("animation.in", .Text("pop"))
+    c.params.set("opacity", .Number(0.9))
+    c.effects = [project.Effect { id: "e1", kind: "blur" }]
+    c.effects[0].params.set("intensity", .Number(5.0))
+    c.masks = [project.Mask { id: "k1", kind: "rectangle" }]
+    c.masks[0].params.set("centerX", .Number(0.4))
+    c.masks[0].params.set("centerY", .Number(0.2))
+    c.animations = [ramp("transform.scaleX", 1.0, 2.0), ramp("effects.e1.params.intensity", 0.0, 80.0), ramp("masks.k1.params.centerX", -1.0, 1.0)]
+    s.tracks.main.clips[0] = move c
+    let out = frozen(s, steady(), "a", 3.0, 1.0)?
+    let still = out.tracks.main.clips.find({ c => c.id == "n1" }) ?? fail Refusal.NotThere
+    assert still.name == "shot (freeze)" && still.group.is_none() && still.animations.is_empty()
+    assert still.params.number("transform.scaleX") == .Some(1.75) && still.params.number("opacity") == .Some(0.9) && still.params.len() == 2
+    assert still.effects[0].params.number("intensity") == .Some(60.0)
+    assert still.masks[0].params.number("centerX") == .Some(0.5) && still.masks[0].params.number("centerY") == .Some(0.2)
+}
+
+/// Goes evenly from one value to another in four seconds.
+priv fn ramp(path: str, from: f64, to: f64) -> project.Animation {
+    let keys: Vec<project.Keyframe> = [project.Keyframe { id: "k1", time: sec(0.0), value: .Number(from), segment: .Some("linear") }, project.Keyframe { id: "k2", time: sec(4.0), value: .Number(to), segment: .Some("linear") }]
+    project.Animation { path: path.clone(), channels: .One(project.Channel { keys: move keys }) }
+}

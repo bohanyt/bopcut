@@ -2,5 +2,5 @@
 Package {
     name: "timeline"
     caps: []
-    deps: [Dep { name: "clock" }, Dep { name: "project" }]
+    deps: [Dep { name: "clock" }, Dep { name: "project" }, Dep { name: "picture" }]
 }

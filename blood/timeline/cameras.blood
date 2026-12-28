@@ -1,0 +1,179 @@
+/// Making a multicam clip of recordings that are lined up already.
+namespace timeline
+
+pub const MOST_ANGLES: u64 = 9
+
+pub struct Cameras {
+    /// The names of the angles, from the main track upward. The names of the clips when left out.
+    pub names: Vec<str> = []
+    /// The clips that are heard. Left out it is the sounds, or without any the first camera.
+    pub heard: Option<Vec<str>> = .None
+    pub name: Option<str> = .None
+}
+
+/// The clips of one file on one track: an angle or a sound.
+priv struct Reel { row: u64, media: str, clips: Vec<u64>, name: str, sound: bool }
+
+/// Puts videos and sounds into one clip that shows one camera at a time. Each camera is an angle, from the main
+/// track upward. Sound taken out of one of the videos comes along. It starts where the first camera and what is
+/// heard both run, and ends where one of them has no more. `now` is the date for the new scene.
+pub fn make_multicam(p: project.Project, scene: str, how: How, mut ids: Ids, clips: Vec<str>, with: Cameras, now: str) -> Vec<project.Edit> fails { Refusal } {
+    let s = p.scene(scene) ?? fail .NoScene { id: scene.clone() }
+    let w = work_on(s)
+    let picked = pick(s, w, clips)?
+    picked.retain({ i => old_clip(s, w, i).content is .Video(_) | .Sound(_) })
+    for i in 0..w.old {
+        if !picked.contains(i) && picked.any({ j => sounds_for(s, w, i, j) }) { picked.push(i) }
+    }
+    if clips.any({ id => find_piece(s, w, id) is .Some(i) && w.pieces[i].locked }) || picked.any({ i => w.pieces[i].locked }) { fail .Locked }
+    let reels = reels_of(s, w, picked)
+    let cameras: u64 = 0
+    for r in reels { if !r.sound { cameras += 1 } }
+    if cameras == 0 { fail .NoVideo }
+    if cameras > MOST_ANGLES { fail .TooManyAngles }
+    name_reels(mut reels, with.names)
+    let heard = heard_media(s, reels, with.heard)
+    let from = first_start(w, reels[0].clips)
+    let zero = first_start(w, picked)
+    let title = if with.name is .Some(text) && !text.trim().is_empty() { text.trim() } else { next_name(p, "Multicam clip ") }
+    let id = new_id(mut ids) { id => p.scene(id).is_some() }
+    let inside = camera_scene(s, w, mut ids, reels, picked, heard, zero, id, title, now)
+    let total = inside.duration()
+    // What is heard, or without sound the first camera, says how long it goes on.
+    let listened: Vec<u64> = []
+    let seen: Vec<u64> = []
+    for r in reels {
+        if heard.contains(r.media) { listened.append_copy(r.clips) }
+        if !r.sound { seen.append_copy(r.clips) }
+    }
+    if listened.is_empty() { listened = reels[0].clips.clone() }
+    let end = last_end(w, seen).min(last_end(w, listened))
+    let own_row = reels[0].row
+    for i in picked { w.pieces[i].gone = true }
+    // Captions of the recordings stay as plain texts.
+    for j in 0..w.old { if old_clip(s, w, j).links.caption_of is .Some(of) && find_piece(s, w, of) is .Some(k) && picked.contains(k) { w.pieces[j].touched = true } }
+    let on_main = own_row == main_row(w) && !has_clips(w, own_row)
+    let alone = !w.pieces.any({ x => !x.gone })
+    // On the main track with other clips above it, it starts where that did: nothing may shift.
+    let start = frame_after(how, if on_main && !alone { from } else { from.max(first_start(w, listened)) })
+    end = on_frame_before(how, end)
+    if end <= start {
+        start = from
+        end = zero.add(total)
+    }
+    let row = if on_main { own_row } else {
+        let index = order_of(w, main_row(w))
+        put_row(s, mut w, mut ids, index, .Video)
+    }
+    let first = inside.angles is .Some(a) && a.tracks.len() > 0
+    let camera: Option<str> = if first && inside.angles is .Some(a) { .Some(a.tracks[0].clone()) } else { .None }
+    let c = project.Clip { id: new_clip_id(s, w, mut ids), content: .Compound { scene: id, angle: camera }, name: title, start: if on_main && alone { clock.MediaTime.ZERO } else { start }, duration: end.sub(start), trim_start: start.sub(zero), source_duration: .Some(total) }
+    c.trim_end = total.sub(c.trim_start).sub(c.duration).max(clock.MediaTime.ZERO)
+    c.params.set("opacity", .Number(1.0))
+    c.params.set("volume", .Number(0.0))
+    let _ = put_new(mut w, move c, row)
+    let edits = [new_scene_edit(p, move inside)]
+    edits.append_move(finish(s, how, mut ids, move w)?)
+    edits
+}
+
+priv fn on_frame_before(how: How, time: clock.MediaTime) -> clock.MediaTime { time.floor_to_frame(how.fps) ?? time }
+
+priv fn first_start(w: Work, clips: Vec<u64>) -> clock.MediaTime {
+    let out = w.pieces[clips[0]].start
+    for i in clips { out = out.min(w.pieces[i].start) }
+    out
+}
+
+priv fn last_end(w: Work, clips: Vec<u64>) -> clock.MediaTime {
+    let out = end_of(w.pieces[clips[0]])
+    for i in clips { out = out.max(end_of(w.pieces[i])) }
+    out
+}
+
+/// The cameras from the main track upward, then the sounds from there downward.
+priv fn reels_of(s: project.Scene, w: Work, picked: Vec<u64>) -> Vec<Reel> {
+    let rows: Vec<u64> = []
+    let main = order_of(w, main_row(w))
+    for k in 0..main + 1 { rows.push(w.order[main - k]) }
+    for k in main + 1..w.order.len() { rows.push(w.order[k]) }
+    let out: Vec<Reel> = []
+    for row in rows {
+        for i in on_row(w, row) {
+            if !picked.contains(i) { continue }
+            let c = old_clip(s, w, i)
+            let media = (c.media() ?? "").to_owned()
+            if out.find_index({ r => r.row == row && r.media == media }) is .Some(at) { out[at].clips.push(i) } else {
+                out.push(Reel { row, media, clips: [i], name: without_ending(c.name), sound: c.content is .Sound(_) })
+            }
+        }
+    }
+    out
+}
+
+/// The name of a file without ".mp4" and the like.
+priv fn without_ending(name: str) -> str {
+    let parts = std.text.split(name.trim(), ".")
+    let last = parts[parts.len() - 1]
+    if parts.len() < 2 || last.is_empty() || last.len() > 4 || last.contains(" ") || parts[0].is_empty() { return name.trim() }
+    parts.truncate(parts.len() - 1)
+    std.text.join(parts, ".")
+}
+
+/// Gives the angles the names that were asked for, and tells angles with one name apart. The sound taken out of
+/// a camera is named after it.
+priv fn name_reels(mut reels: Vec<Reel>, names: Vec<str>) {
+    let used: Vec<str> = []
+    for k in 0..reels.len() {
+        if reels[k].sound {
+            if reels.find_index({ r => !r.sound && r.media == reels[k].media }) is .Some(at) { reels[k].name = reels[at].name.clone() }
+            continue
+        }
+        let wanted = if k < names.len() && !names[k].trim().is_empty() { names[k].trim() } else { reels[k].name.clone() }
+        let name = wanted.clone()
+        let n: u64 = 2
+        while used.contains(name) {
+            name = "$wanted ($n)"
+            n += 1
+        }
+        used.push(name.clone())
+        reels[k].name = move name
+    }
+}
+
+/// The files that are heard.
+priv fn heard_media(s: project.Scene, reels: Vec<Reel>, heard: Option<Vec<str>>) -> Vec<str> {
+    if heard is .Some(ids) {
+        let out: Vec<str> = []
+        for id in ids { if s.clip(id) is .Some(c) { if c.media() is .Some(media) { out.push(media.to_owned()) } } }
+        return out
+    }
+    let sounds = [r.media.clone() for r in reels if r.sound && !reels.any({ x => !x.sound && x.media == r.media })]
+    if sounds.is_empty() { [reels[0].media.clone()] } else { sounds }
+}
+
+/// The scene with a track for each angle over an empty main track, and one for each sound. Of all tracks only
+/// those of the files `heard` sound. Times count from `zero`.
+priv fn camera_scene(s: project.Scene, w: Work, mut ids: Ids, reels: Vec<Reel>, picked: Vec<u64>, heard: Vec<str>, zero: clock.MediaTime, id: str, name: str, now: str) -> project.Scene {
+    let used = [w.pieces[i].id.clone() for i in picked]
+    let origin = project.CompoundOrigin { host_tracks: [w.rows[row].id.clone() for row in w.order] }
+    let angles = project.Angles { tracks: [] }
+    let main = project.Track { id: new_id(mut ids) { id => s.find_track(id).is_some() }, kind: .Video, name: "Main" }
+    let out = project.Scene { id: id.clone(), name: name.clone(), kind: .Some("compound"), created_at: now.clone(), updated_at: now.clone(), tracks: project.Tracks { main: move main } }
+    for r in reels {
+        let t = project.Track { id: new_id(mut ids) { id => s.find_track(id).is_some() }, kind: if r.sound { .Audio } else { .Video }, name: r.name.clone(), muted: !heard.contains(r.media) }
+        if w.rows[r.row].at is .Some(place) { if s.track_at(place) is .Some(old) { t.audio_fx = old.audio_fx.clone() } }
+        for i in r.clips {
+            let c = old_clip(s, w, i).to_owned()
+            c.start = c.start.sub(zero)
+            drop_links(mut c, { id => used.contains(id) })
+            t.clips.push(move c)
+        }
+        origin.sources.set(t.id, .Text(w.rows[r.row].id.clone()))
+        if !r.sound { angles.tracks.push(t.id.clone()) }
+        if r.sound { out.tracks.audio.push(move t) } else { out.tracks.overlay.push(move t) }
+    }
+    out.origin = .Some(move origin)
+    out.angles = .Some(move angles)
+    out
+}

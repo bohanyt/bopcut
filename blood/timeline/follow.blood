@@ -12,7 +12,7 @@ priv fn follow(s: project.Scene, how: How, mut ids: Ids, mut w: Work) {
         }
     }
     follow_picture(s, mut w)
-    relink(s, mut w)
+    relink(s, how, mut ids, mut w)
 }
 
 /// What is left of the clip `j` of the scene: itself and the parts cut off from it, in the order of time.
@@ -89,6 +89,7 @@ priv fn follow_words(s: project.Scene, how: How, mut ids: Ids, mut w: Work, i: u
             let copy = c.to_owned()
             copy.id = id.clone()
             copy.agent_id = .None
+            copy.human_fields = .None
             at = put_new(mut w, move copy, w.pieces[i].row)
             w.pieces[at].cut_from = .Some(i)
             w.pieces[at].touched = false
@@ -188,7 +189,8 @@ priv fn follow_cut(s: project.Scene, how: How, mut w: Work, i: u64, j: u64) {
         if ends != ended || !speed_same || clip_of(s, w, last).media() != old_clip(s, w, k).media() {
             if end_of(w.pieces[last]) != now { return end_cut(s, mut w, i, into) }
             if c.content is .Video(_) | .Compound { .. } { trim_start = ends.add(start).sub(now).max(clock.MediaTime.ZERO) }
-            if !speed_same || clip_of(s, w, last).media() != old_clip(s, w, k).media() {
+            // A part that held its last picture had another speed for that.
+            if !speed_same || clip_of(s, w, last).media() != old_clip(s, w, k).media() || !same_retime(c.retime, clip_of(s, w, last).retime) {
                 let shown = clip_of(s, w, last).to_owned()
                 change(s, mut w, i) { mut c =>
                     c.retime = shown.retime.clone()
@@ -204,7 +206,32 @@ priv fn follow_cut(s: project.Scene, how: How, mut w: Work, i: u64, j: u64) {
         start = clock.MediaTime.ZERO
     }
     duration = duration.min(run_end(w, into).sub(start))
-    if c.source_duration is .Some(all) { duration = duration.min(speed.time_between(trim_start, all)) }
+    if c.source_duration is .Some(all) {
+        if c.content is .Video(_) {
+            if duration >= how.frame() && speed.media_after(trim_start, duration).ticks > all.ticks + 2 {
+                let held = hold_last(speed, trim_start, all, duration, how.frame())
+                trim_start = held.from
+                let slow: Option<project.Retime> = .Some(held.speed.clone())
+                speed = Speed.of(slow)
+                change(s, mut w, i) { mut c =>
+                    c.retime = slow.clone()
+                    c.source_audio = false
+                }
+            }
+        } else {
+            let left = speed.time_between(trim_start, all)
+            if left < how.frame() { return end_cut(s, mut w, i, into) }
+            if left < duration {
+                // What fades or slides over the whole part still does so.
+                let long = move_length(c)
+                change(s, mut w, i) { mut c => move_last_keys(mut c, long, left) { a => true } }
+                if !w.pieces[into[0]].locked && clip_of(s, w, into[0]).animations.any({ a => is_slide(a, long) }) {
+                    change(s, mut w, into[0]) { mut c => move_last_keys(mut c, long, left) { a => is_slide(a, long) } }
+                }
+                duration = left
+            }
+        }
+    }
     if duration < how.frame() { return end_cut(s, mut w, i, into) }
     let played = speed.media_after(trim_start, duration)
     let trim_end = if c.source_duration is .Some(all) { all.sub(played) } else { c.trim_end.add(media_time(c, c.end())).sub(played) }
@@ -212,6 +239,33 @@ priv fn follow_cut(s: project.Scene, how: How, mut w: Work, i: u64, j: u64) {
     w.pieces[i].duration = duration
     w.pieces[i].trim_start = trim_start
     w.pieces[i].trim_end = trim_end.max(clock.MediaTime.ZERO)
+}
+
+/// The clip `c` moves its keys at `was` to `now`, on the animations that `on` picks.
+priv fn move_last_keys(mut c: project.Clip, was: clock.MediaTime, now: clock.MediaTime, on: project.Animation -> bool) {
+    for a in mut c.animations {
+        if !on(a) { continue }
+        let channels = std.mem.replace(mut a.channels, .Json(""))
+        a.channels = change_channels(move channels) { move channel =>
+            for key in mut channel.keys { if key.time == was { key.time = now } }
+            channel
+        }
+    }
+}
+
+priv struct Held { from: clock.MediaTime, speed: project.Retime }
+
+/// The speed at which media from `from` to its end at `all` lasts for `duration`: as `v` goes there, and then its
+/// last picture as slowly as the editor can play. With less than a frame left it is the last picture only.
+priv fn hold_last(v: Speed, from: clock.MediaTime, all: clock.MediaTime, duration: clock.MediaTime, frame: clock.MediaTime) -> Held {
+    let rate = rate_at(v, from.ticks.to_f64())
+    let left = all.sub(from).ticks.to_f64()
+    let slow = SLOWEST * duration.ticks.to_f64()
+    if left < frame.ticks.to_f64() * rate || left <= slow || rate <= SLOWEST {
+        return Held { from: all.sub(whole(slow)).max(clock.MediaTime.ZERO), speed: project.Retime { rate: SLOWEST } }
+    }
+    let turn = from.add(whole(rate * (left - slow) / (rate - SLOWEST)))
+    Held { from, speed: project.Retime { rate, points: [project.SpeedPoint { time: from, rate, easing: .Some("hold") }, project.SpeedPoint { time: turn, rate: SLOWEST }] } }
 }
 
 priv fn piece_media_end(s: project.Scene, w: Work, i: u64) -> clock.MediaTime {
@@ -222,9 +276,16 @@ priv fn piece_media_end(s: project.Scene, w: Work, i: u64) -> clock.MediaTime {
 priv fn end_cut(s: project.Scene, mut w: Work, i: u64, into: Vec<u64>) {
     w.pieces[i].gone = true
     if into.is_empty() || w.pieces[into[0]].locked { return }
-    let length = old_clip(s, w, i).duration
+    let length = move_length(old_clip(s, w, i))
     if !clip_of(s, w, into[0]).animations.any({ a => is_slide(a, length) }) { return }
     change(s, mut w, into[0]) { mut c => c.animations.retain({ a => !is_slide(a, length) }) }
+}
+
+/// How long the part of a transition fades or slides: to its last key. It can be cut shorter than that.
+priv fn move_length(part: project.Clip) -> clock.MediaTime {
+    let last = clock.MediaTime.ZERO
+    for a in part.animations { a.each_channel { channel => for k in channel.keys { last = last.max(k.time) } } }
+    if last == clock.MediaTime.ZERO { part.duration } else { last }
 }
 
 priv fn is_slide(a: project.Animation, length: clock.MediaTime) -> bool {
@@ -257,8 +318,9 @@ priv fn follow_picture(s: project.Scene, mut w: Work) {
     }
 }
 
-/// Links to clips that are gone go, and those to clips that were split go on to their parts.
-priv fn relink(s: project.Scene, mut w: Work) {
+/// Links to clips that are gone go, and those to clips that were split go on to their parts. A clip that followed
+/// only what is gone keeps its way.
+priv fn relink(s: project.Scene, how: How, mut ids: Ids, mut w: Work) {
     let now: Map<str, Vec<str>> = Map.new()
     for j in 0..w.old {
         let cut = w.pieces.len() > w.old && heirs(w, j).len() > 1
@@ -268,7 +330,12 @@ priv fn relink(s: project.Scene, mut w: Work) {
     if now.is_empty() { return }
     for i in 0..w.pieces.len() {
         if w.pieces[i].gone || !points_at(clip_of(s, w, i), { id => now.get_view_str(id).is_some() }) { continue }
-        change(s, mut w, i) { mut c => relink_clip(mut c, now) }
+        let begin = w.pieces[i].start.sub(w.pieces[i].carried)
+        let length = w.pieces[i].duration
+        change(s, mut w, i) { mut c =>
+            if c.links.attached is .Some(a) { if all_now(a.to, now).is_empty() { stand_alone(poses_of(s, c), how, mut ids, mut c, begin, length) } }
+            relink_clip(mut c, now)
+        }
     }
 }
 

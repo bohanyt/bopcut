@@ -47,3 +47,53 @@ test "pasting on the main track" {
     let empty = scene_of("main m:")
     assert look(after(empty, paste(empty, steady(), mut fresh(), taken, sec(4.0))?)?) == "text n3: n1 1-2\nmain m: n2 0-2"
 }
+
+/// A star and a video in a compound clip, copied.
+priv fn packed() -> project.Project fails { Refusal, project.Refused } {
+    let p = project_of(scene_of("graphic g: star 0-2\nmain m: a 0-3, b 3-5"))
+    let _ = p.apply_all(make_compound(p, "s", steady(), mut fresh(), ["star", "a"], .Some("Both"), "")?)?
+    p
+}
+
+test "a compound clip can be pasted when it is gone, with a scene of its own" {
+    let p = packed()?
+    let box = p.scenes[1].id.clone()
+    let id = p.scenes[0].tracks.main.clips[1].id.clone()
+    let taken = copy_from(p, "s", [id.clone()])?
+    let _ = p.apply_all(open_compound(p, "s", steady(), mut Ids.new("o"), id)?)?
+    assert p.scenes.len() == 1
+    let _ = p.apply_all(paste_into(p, "s", steady(), mut Ids.new("x"), taken, sec(8.0), Set.new())?)?
+    assert p.scenes.len() == 2 && p.scenes[1].id != box && look(p.scenes[1]).contains("a 0-3") && p.scenes[1].name == "Both"
+}
+
+test "clips from another project need their media here" {
+    let p = packed()?
+    let taken = copy_from(p, "s", [p.scenes[0].tracks.main.clips[1].id.clone(), "b"])?
+    let q = project_of(scene_of("main m:"))
+    q.metadata.id = "q"
+    assert (try paste_into(q, "s", steady(), mut fresh(), taken, sec(0.0), Set.new())) is .Err(.NoMedia(list)) && list.len() == 2 && list.contains("media-a") && list.contains("media-b")
+    let has: Set<str> = Set.new()
+    for id in ["media-a", "media-b"] { let _ = has.insert(id.clone()) }
+    let _ = q.apply_all(paste_into(q, "s", steady(), mut fresh(), taken, sec(0.0), has)?)?
+    assert q.scenes.len() == 2 && q.scenes[0].tracks.main.clips.len() == 2
+}
+
+test "a piece of a multicam clip stays one on its own timeline" {
+    let p = packed()?
+    p.scenes[1].angles = .Some(project.Angles { tracks: [p.scenes[1].tracks.main.id.clone()] })
+    let taken = copy_from(p, "s", [p.scenes[0].tracks.main.clips[1].id.clone()])?
+    let here = p.clone()
+    let _ = here.apply_all(paste_into(here, "s", steady(), mut Ids.new("x"), taken, sec(8.0), Set.new())?)?
+    assert here.scenes.len() == 2
+    // On another one it gets recordings of its own.
+    let mix = scene_of("main m9:")
+    mix.id = "mix"
+    p.scenes.push(move mix)
+    let _ = p.apply_all(paste_into(p, "mix", steady(), mut Ids.new("x"), taken, sec(0.0), Set.new())?)?
+    assert p.scenes.len() == 4 && p.scenes[3].angles.is_some()
+    // And so it does here when no piece is left.
+    let _ = p.apply_all(delete(p.scenes[0], steady(), mut fresh(), [taken.clips[0].clip.id.clone()])?)?
+    let count = p.scenes.len()
+    let _ = p.apply_all(paste_into(p, "s", steady(), mut Ids.new("y"), taken, sec(8.0), Set.new())?)?
+    assert p.scenes.len() == count + 1
+}

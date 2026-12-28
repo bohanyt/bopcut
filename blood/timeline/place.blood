@@ -75,6 +75,7 @@ pub fn move_clips(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by:
     for i in moving {
         w.pieces[i].start = w.pieces[i].start.add(shift)
         w.pieces[i].touched = true
+        w.pieces[i].asked = true
         w.pieces[i].placed = true
     }
     match to {
@@ -186,6 +187,8 @@ pub fn insert_on_main(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>,
         next = next.add(w.pieces[i].duration)
         w.pieces[i].row = main
         w.pieces[i].touched = true
+        w.pieces[i].asked = true
+        w.pieces[i].placed = true
     }
     Inserted { edits: finish(s, how, mut ids, move w)?, line }
 }

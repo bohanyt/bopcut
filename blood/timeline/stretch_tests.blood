@@ -1,0 +1,60 @@
+namespace timeline
+
+/// A template of 5 s at 1 s: 0.7 s to come in, 0.4 s to go out. The line fades in, moves, and leaves.
+priv fn named() -> project.Project {
+    let s = scene_of("video v: name 1-6\nmain m: a 0-10")
+    s.tracks.overlay[0].clips[0].content = .Compound { scene: "t", angle: .None }
+    s.tracks.overlay[0].clips[0].source_duration = .Some(sec(5.0))
+    s.tracks.overlay[0].clips[0].trim_end = clock.MediaTime.ZERO
+    let inner = scene_of("text t1: line 0-5\ngraphic g1: plate 0.3-4.8\nmain m1:")
+    inner.id = "t"
+    inner.is_main = false
+    inner.kind = .Some("compound")
+    inner.template = .Some(project.Template { lead_in: sec(0.7), lead_out: sec(0.4) })
+    inner.tracks.overlay[0].clips[0].animations = [moving("opacity", [(0.0, 0.0), (0.3, 0.0), (0.7, 1.0), (4.6, 1.0), (4.85, 0.0)])]
+    let p = project_of(move s)
+    p.scenes.push(move inner)
+    p
+}
+
+priv fn times_in(p: project.Project) -> str {
+    let c = p.scenes[1].tracks.overlay[0].clips[0].clone()
+    if c.animations[0].channels is .One(channel) { return std.text.join([show(k.time) for k in channel.keys], " ") }
+    ""
+}
+
+test "a template gets longer and shorter in its middle" {
+    let p = named()
+    assert stretches(p, p.scenes[0].tracks.overlay[0].clips[0])
+    let longer = done(p, trim_in(p, "s", steady(), mut fresh(), ["name"], .End, sec(4.0), [])?)?
+    assert look(longer.scenes[0]) == "video v: name 1-10\nmain m: a 0-10" && look(longer.scenes[1]) == "text t1: line 0-9\ngraphic g1: plate 0.3-8.8\nmain m1:"
+    assert times_in(longer) == "0 0.3 0.7 8.6 8.85" && stretches(longer, longer.scenes[0].tracks.overlay[0].clips[0])
+    let early = done(p, trim_in(p, "s", steady(), mut fresh(), ["name"], .Start, sec(-2.0), [])?)?
+    assert look(early.scenes[0]) == "video v: name 0-6\nmain m: a 0-10" && times_in(early) == "0 0.3 0.7 5.6 5.85"
+    // In 1 s the start and the end get shorter together, and a tenth stays for the middle.
+    let short = done(p, trim_in(p, "s", steady(), mut fresh(), ["name"], .End, sec(-4.0), [])?)?
+    assert times_in(short) == "0 0.245 0.573 0.673 0.877" && look(short.scenes[0]) == "video v: name 1-2\nmain m: a 0-10"
+    // With the first content at hand it comes back as it was, also from one frame.
+    let frame = done(p, trim_in(p, "s", steady(), mut fresh(), ["name"], .End, sec(-5.0), [])?)?
+    let back = done(frame, trim_in(frame, "s", steady(), mut fresh(), ["name"], .End, sec(5.0).sub(steady().frame()), [p.scenes[1].clone()])?)?
+    assert project.save(back) == project.save(p)
+    // Changed since, it is worked out from what is there.
+    let other = frame.clone()
+    other.scenes[1].tracks.overlay[0].clips[0].hidden = true
+    let kept = done(other, trim_in(other, "s", steady(), mut fresh(), ["name"], .End, sec(2.0), [p.scenes[1].clone()])?)?
+    assert kept.scenes[1].tracks.overlay[0].clips[0].hidden
+}
+
+test "a template that is cut or has a video in it is trimmed as any clip" {
+    let p = named()
+    let cut = done(p, split(p.scenes[0], steady(), mut fresh(), ["name"], sec(3.0), .Both)?)?
+    assert !stretches(cut, cut.scenes[0].tracks.overlay[0].clips[0])
+    let longer = done(cut, trim_in(cut, "s", steady(), mut fresh(), ["n1"], .End, sec(4.0), [])?)?
+    assert longer.scenes[0].clip("n1") is .Some(c) && c.duration == sec(3.0)
+    let filmed = named()
+    filmed.scenes[1].tracks.main.clips.push(clip_in("v 0-5", .Video))
+    assert !stretches(filmed, filmed.scenes[0].tracks.overlay[0].clips[0])
+    // Others in the selection are cut as always.
+    let both = done(p, trim_in(p, "s", steady(), mut fresh(), ["name", "a"], .End, sec(-1.0), [])?)?
+    assert look(both.scenes[0]) == "video v: name 1-5\nmain m: a 0-9" && look(both.scenes[1]) == "text t1: line 0-4\ngraphic g1: plate 0.3-3.8\nmain m1:"
+}

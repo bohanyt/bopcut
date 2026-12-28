@@ -91,6 +91,49 @@ test "a transition stays at its cut" {
     assert look(in_part) == "video v: x 4-5 +4\nmain m: a 0-4, b 4-4.5, n1 4.5-8 +0.5"
 }
 
+test "a transition that runs out of footage holds the last picture" {
+    let s = faded()
+    s.tracks.main.clips[0].trim_start = sec(0.2)
+    s.tracks.overlay[0].clips[0].trim_start = sec(4.2)
+    s.tracks.overlay[0].clips[0].trim_end = sec(14.8)
+    // Backwards it ends where the media ends, but for 0.2 s.
+    let out = after(s, reverse(s, steady(), mut fresh(), "a", "back")?)?
+    let x = out.tracks.overlay[0].clips[0].clone()
+    assert look(out) == "video v: x 4-5 +19.8\nmain m: a 0-4 +15.8, b 4-8" && x.trim_end == sec(0.0) && !x.source_audio && x.media() == Option.Some("back")
+    let r = x.retime.clone() ?? project.Retime {}
+    assert r.rate == 1.0 && r.points.len() == 2 && r.points[0].easing == .Some("hold")
+    assert r.points[0].time == sec(19.8) && r.points[1].time == sec(19.8).add(clock.MediaTime { ticks: 23030 }) && r.points[1].rate == SLOWEST
+    let again = after(out, reverse(out, steady(), mut fresh(), "a", "media-a")?)?
+    assert look(again) == look(s) && again.tracks.overlay[0].clips[0].retime is .None
+    // With nothing left it is that picture only.
+    s.tracks.main.clips[0].trim_start = sec(0.0)
+    s.tracks.overlay[0].clips[0].trim_start = sec(4.0)
+    s.tracks.overlay[0].clips[0].trim_end = sec(15.0)
+    let last = after(s, reverse(s, steady(), mut fresh(), "a", "back")?)?.tracks.overlay[0].clips[0].clone()
+    assert last.duration == sec(1.0) && last.trim_start == sec(19.99) && last.retime is .Some(slow) && slow.rate == SLOWEST && slow.points.is_empty()
+}
+
+test "a part of a compound clip gets shorter and still fades over all of it" {
+    let s = faded()
+    let fade: Vec<project.Keyframe> = [project.Keyframe { id: "k1", time: sec(0.0), value: .Number(1.0) }, project.Keyframe { id: "k2", time: sec(1.0), value: .Number(0.0) }]
+    s.tracks.overlay[0].clips[0].animations = [project.Animation { path: "opacity", channels: .One(project.Channel { keys: move fade }) }]
+    s.tracks.overlay[0].clips[0].content = .Compound { scene: "in", angle: .None }
+    s.tracks.main.clips[0].content = .Compound { scene: "in", angle: .None }
+    s.tracks.main.clips[0].trim_start = sec(15.0)
+    s.tracks.main.clips[0].trim_end = sec(1.0)
+    s.tracks.overlay[0].clips[0].trim_start = sec(19.0)
+    s.tracks.overlay[0].clips[0].trim_end = sec(0.0)
+    let slid = fine_trim(project_of(s.clone()), "s", steady(), mut fresh(), "a", .Slip, -1, true)?
+    assert slid.edits.len() > 0
+    s.tracks.overlay[0].clips[0].source_duration = .Some(sec(19.5))
+    let out = after(s, fine_trim(project_of(s.clone()), "s", steady(), mut fresh(), "a", .Slip, -6, true)?.edits.clone())?
+    let x = out.tracks.overlay[0].clips[0].clone()
+    assert x.duration == sec(0.7) && x.trim_start == sec(18.8)
+    let times: Vec<str> = []
+    for a in x.animations { a.each_channel { channel => for k in channel.keys { times.push(show(k.time)) } } }
+    assert times == ["0", "0.7"]
+}
+
 test "a slide stops when its transition goes" {
     let s = faded()
     let keys: Vec<project.Keyframe> = [project.Keyframe { id: "k1", time: sec(0.0), value: .Number(1920.0) }, project.Keyframe { id: "k2", time: sec(1.0), value: .Number(0.0) }]
