@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { EditorPage } from "./page.mjs";
 
@@ -10,6 +11,27 @@ async function playwright() {
 	return import(fs.existsSync(from) ? pathToFileURL(from).href : from);
 }
 
+/** Two seconds of a tone that swells and fades like somebody who talks, as a file. */
+function microphone(path) {
+	const rate = 48000;
+	const wav = Buffer.alloc(44 + rate * 4);
+	wav.write("RIFF", 0);
+	wav.writeUInt32LE(wav.length - 8, 4);
+	wav.write("WAVEfmt ", 8);
+	wav.writeUInt32LE(16, 16);
+	wav.writeUInt16LE(1, 20);
+	wav.writeUInt16LE(1, 22);
+	wav.writeUInt32LE(rate, 24);
+	wav.writeUInt32LE(rate * 2, 28);
+	wav.writeUInt16LE(2, 32);
+	wav.writeUInt16LE(16, 34);
+	wav.write("data", 36);
+	wav.writeUInt32LE(wav.length - 44, 40);
+	for (let i = 0; i < rate * 2; i++) wav.writeInt16LE(Math.round((6000 + 3000 * Math.sin((i / rate) * 4 * Math.PI)) * Math.sin((i / rate) * 440 * Math.PI)), 44 + i * 2);
+	fs.writeFileSync(path, wav);
+	return resolve(path);
+}
+
 /** Starts Chrome. `newPage` opens the editor in a tab of its own and waits until it has drawn. */
 export async function openBrowser(address, pictures) {
 	const { chromium } = await playwright();
@@ -18,8 +40,9 @@ export async function openBrowser(address, pictures) {
 	const args = [
 		"--autoplay-policy=no-user-gesture-required",
 		"--disable-lcd-text",
-		// A microphone that beeps every second.
+		// A microphone with a voice in it all the time: the browser's own only beeps, and a short take may miss that.
 		"--use-fake-device-for-media-stream",
+		`--use-file-for-fake-audio-capture=${microphone(`${pictures}/microphone.wav`)}`,
 		"--use-fake-ui-for-media-stream",
 	];
 	if (!withoutGpu) args.push("--enable-unsafe-webgpu", ...(process.env.CHROME_ARGS ?? "").split(" ").filter(Boolean));
