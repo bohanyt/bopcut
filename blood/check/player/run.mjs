@@ -4,8 +4,10 @@
 //
 //   SCRATCH=<a folder outside the repository> [PLAYWRIGHT=<playwright-core's index.mjs>] [PORT=3128] node run.mjs
 //
-// CHROME_ARGS and CHROME_TRIES are those of check/gpu/run.mjs, and the switches that worked there are taken
-// from SCRATCH/chrome-args.txt. The pictures go to SCRATCH/player/<frame>.png.
+// CHROME_ARGS and CHROME_TRIES are those of check/gpu/run.mjs; the switches that worked there, in
+// SCRATCH/chrome-args.txt, are tried first. Before the frames it asks the page what this browser can do with a
+// canvas at all (`?probe`), and takes the first switches with which a canvas's texture can be copied back.
+// The pictures go to SCRATCH/player/<frame>.png.
 
 import fs from "node:fs";
 import http from "node:http";
@@ -42,33 +44,68 @@ function serve() {
 	return new Promise((done, fail) => server.once("error", fail).listen(port, "127.0.0.1", () => done(server)));
 }
 
-async function open() {
+/** Chrome with these switches and the check page in it, or nothing where that gives no WebGPU. */
+async function launch(extra, query = "") {
 	const from = process.env.PLAYWRIGHT;
 	const { chromium } = await import(from ? pathToFileURL(from).href : "playwright-core");
+	const chrome = await chromium.launch({ channel: "chrome", headless: true, args: ["--enable-unsafe-webgpu", ...extra.split(" ").filter(Boolean)] });
+	const page = await chrome.newPage();
+	const said = [];
+	page.on("console", (m) => said.push(m.text()));
+	page.on("pageerror", (e) => said.push(String(e)));
+	await page.goto(`http://127.0.0.1:${port}/check/player/page.html${query}`);
+	await page.waitForFunction(() => window.playerCheck?.ready, null, { timeout: 120000 });
+	const state = await page.evaluate(() => ({ error: window.playerCheck.error, none: window.playerCheck.none, faults: window.playerCheck.faults, card: window.playerCheck.card, format: window.playerCheck.format, probe: window.playerCheck.probe }));
+	if (state.none) {
+		await chrome.close();
+		return null;
+	}
+	return { chrome, page, said, state };
+}
+
+/**
+ * Which switches to draw with, and how a canvas can be read back with them: "copy", its texture copied to a
+ * buffer; "flat", the canvas drawn on a 2D one; or "none". The switches the drawer's check kept come first.
+ */
+async function choose() {
 	const kept = path.join(scratch, "chrome-args.txt");
-	const tries = fs.existsSync(kept) ? [fs.readFileSync(kept, "utf8").trim()] : (process.env.CHROME_TRIES ?? process.env.CHROME_ARGS ?? "").split("|").map((s) => s.trim());
-	for (const [at, extra] of tries.entries()) {
-		const chrome = await chromium.launch({ channel: "chrome", headless: true, args: ["--enable-unsafe-webgpu", ...extra.split(" ").filter(Boolean)] });
-		const page = await chrome.newPage();
-		const said = [];
-		page.on("console", (m) => said.push(m.text()));
-		page.on("pageerror", (e) => said.push(String(e)));
-		await page.goto(`http://127.0.0.1:${port}/check/player/page.html`);
-		await page.waitForFunction(() => window.playerCheck?.ready, null, { timeout: 60000 });
-		const state = await page.evaluate(() => ({ error: window.playerCheck.error, none: window.playerCheck.none, faults: window.playerCheck.faults, card: window.playerCheck.card, format: window.playerCheck.format }));
-		if (state.none && at < tries.length - 1) {
-			await chrome.close();
+	const tries = [...(fs.existsSync(kept) ? [fs.readFileSync(kept, "utf8")] : []), ...(process.env.CHROME_TRIES ?? process.env.CHROME_ARGS ?? "").split("|")].map((s) => s.trim().replace(/\s+/g, " "));
+	const seen = [];
+	for (const extra of tries.filter((t, i) => tries.indexOf(t) === i)) {
+		let got = null;
+		try {
+			got = await launch(extra, "?probe");
+		} catch (e) {
+			console.log(`switches "${extra}": ${String(e?.message ?? e).split("\n")[0]}`);
 			continue;
 		}
-		console.log(`card: ${state.card}; the canvas holds ${state.format}; switches: "${extra}"`);
-		if (state.error || state.faults) {
-			console.error(state.error ?? state.faults);
-			console.error(said.join("\n"));
-			await chrome.close();
-			process.exit(1);
+		if (!got) {
+			console.log(`switches "${extra}": no WebGPU`);
+			continue;
 		}
-		return { chrome, page, said };
+		await got.chrome.close();
+		const probe = got.state.probe ?? [];
+		const works = (how) => probe.filter((p) => p.how === how).every((p) => p.ok);
+		const how = works("copied to a buffer") ? "copy" : works("drawn on a 2D canvas") ? "flat" : "none";
+		console.log(`switches "${extra}" (${got.state.card}): a canvas can be read back by: ${how}`);
+		for (const p of probe) if (!p.ok || how === "none") console.log(`  a canvas ${p.where}, ${p.how}: ${p.said}`);
+		seen.push({ extra, how });
+		if (how === "copy") break;
 	}
+	return seen.find((s) => s.how === "copy") ?? seen.find((s) => s.how === "flat") ?? seen[0] ?? null;
+}
+
+async function open(extra) {
+	const got = await launch(extra);
+	if (!got) throw new Error(`no WebGPU with the switches "${extra}"`);
+	const { state } = got;
+	if (state.error || state.faults) {
+		console.error(state.error ?? state.faults);
+		console.error(got.said.join("\n"));
+		await got.chrome.close();
+		throw new Error("the page did not start");
+	}
+	return got;
 }
 
 /** PSNR of two pictures of one size, over colour and opacity, and the largest difference. */
@@ -105,20 +142,52 @@ function halved(p) {
 
 const all = frames();
 const server = await serve();
-const { chrome, page, said } = await open();
 let failed = false;
 const fail = (text) => {
 	failed = true;
 	console.log(`FAILS: ${text}`);
 };
+const cellsOf = (f) => Buffer.from(f.cells.buffer, f.cells.byteOffset, f.cells.byteLength).toString("base64");
+let now = null;
 try {
+	const chosen = await choose();
+	if (!chosen) throw new Error("no switches give this Chrome WebGPU");
+	let { extra, how } = chosen;
+	now = await open(extra);
+	console.log(`card: ${now.state.card}; the canvas holds ${now.state.format}; switches: "${extra}"; a canvas is read back by: ${how}`);
+	if (how === "none") fail("no canvas can be read back in this browser: a preview and an export are not compared");
+	if (how === "flat") console.log("a canvas is read back through a 2D canvas, where the browser divides by the opacity: there one step of difference from the bytes read is the browser's rounding");
+
+	/** Draws a frame; when the page or the device does not live through it, once more in a new browser without the watchdog of the card's process. */
+	const draw = async (f, way) => {
+		for (let round = 0; ; round++) {
+			try {
+				return await now.page.evaluate(([c, w, h, k]) => window.playerCheck.draw(c, w, h, k), [cellsOf(f), f.width, f.height, way]);
+			} catch (e) {
+				console.log(`${f.name}: ${String(e?.message ?? e).split("\n")[0]}`);
+				await now.chrome.close().catch(() => {});
+				if (round === 0 && !extra.includes("--disable-gpu-watchdog")) {
+					extra = `${extra} --disable-gpu-watchdog`;
+					console.log(`from here on with the switches "${extra}"`);
+				}
+				now = await open(extra);
+				if (round > 0) return null;
+			}
+		}
+	};
+
 	fs.mkdirSync(path.join(scratch, "player"), { recursive: true });
 	const pictures = new Map();
+	let broken = 0;
 	console.log("| frame | drawn at | against the answer | worst | preview and export differ by | left out |");
 	console.log("|---|---|---|---|---|---|");
-	for (const f of all) {
-		const cells = Buffer.from(f.cells.buffer, f.cells.byteOffset, f.cells.byteLength).toString("base64");
-		const out = await page.evaluate(([c, w, h]) => window.playerCheck.draw(c, w, h), [cells, f.width, f.height]);
+	// The small ones first: a frame that is too much for this card then does not hide the others.
+	for (const f of [...all].sort((a, b) => a.width * a.height - b.width * b.height)) {
+		const out = await draw(f, how);
+		if (!out) {
+			fail(`${f.name} was not drawn`);
+			continue;
+		}
 		const picture = { width: out.width, height: out.height, data: new Uint8ClampedArray(Buffer.from(out.data, "base64")) };
 		pictures.set(f.name, picture);
 		fs.writeFileSync(path.join(scratch, "player", `${f.name}.png`), encode(picture, 1));
@@ -134,8 +203,21 @@ try {
 				if (score.db < LEAST.answer) fail(`${f.name} is ${against} dB from its answer, under ${LEAST.answer}`);
 			}
 		}
-		if (out.canvases !== 0 || out.read !== 0) fail(`${f.name}: a preview and an export are not the same bytes (canvas against canvas ${out.canvases}, canvas against the bytes read ${out.read})`);
-		console.log(`| ${f.name} | ${f.width}x${f.height} | ${against} | ${worst} | ${out.canvases + out.read} bytes | ${out.left.sources} sources, ${out.left.spaces} spaces |`);
+		if (out.errors?.length) fail(`${f.name}: ${out.errors.join("\n")}`);
+		let same = "not compared";
+		if (out.failed) {
+			fail(`${f.name}: its canvases were not read back: ${out.failed}`);
+			// A device may be gone with it: the next frame gets a new browser, and after two of these no canvas is tried.
+			await now.chrome.close().catch(() => {});
+			now = await open(extra);
+			if (++broken >= 2) how = "none";
+		} else if (out.canvases) {
+			const most = Math.max(out.canvases.most, out.read.most);
+			same = `${out.canvases.count} bytes between the canvases, ${out.read.count} from the bytes read${most ? `, at most by ${most}` : ""}`;
+			const allowed = how === "flat" ? 1 : 0;
+			if (out.canvases.count !== 0 || out.read.most > allowed) fail(`${f.name}: a preview and an export are not the same bytes (${same})`);
+		}
+		console.log(`| ${f.name} | ${f.width}x${f.height} | ${against} | ${worst} | ${same} | ${out.left.sources} sources, ${out.left.spaces} spaces |`);
 	}
 	const whole = pictures.get("sample");
 	const half = pictures.get("sample-half");
@@ -144,18 +226,19 @@ try {
 		console.log(`the sample at half the size against the whole one made half as large: ${score.db.toFixed(1)} dB`);
 		if (score.db < LEAST.half) fail(`the half-size sample is under ${LEAST.half} dB`);
 	}
-	const first = all[0];
-	const steady = await page.evaluate(([c, w, h]) => window.playerCheck.steady(c, w, h, 60), [Buffer.from(first.cells.buffer, first.cells.byteOffset, first.cells.byteLength).toString("base64"), first.width, first.height]);
-	console.log(`the sample shown again: the first frame made ${steady.first.made} pictures, the second ${steady.second.made}; the 60 after them made ${steady.made} pictures and ${steady.joined} objects; ${steady.last.passes} passes a frame`);
+	// Shown again at the size of a preview: the whole size is the drawer's own check (check/gpu, `steady`).
+	const again = all.find((f) => f.name === "sample-half") ?? all[0];
+	const steady = await now.page.evaluate(([c, w, h]) => window.playerCheck.steady(c, w, h, 60), [cellsOf(again), again.width, again.height]);
+	console.log(`${again.name} shown again: the first frame made ${steady.first.made} pictures, the second ${steady.second.made}; the 60 after them made ${steady.made} pictures and ${steady.joined} objects; ${steady.last.passes} passes a frame`);
 	if (steady.made !== 0 || steady.joined !== 0) fail("a frame shown again makes something new");
-	const errors = await page.evaluate(() => window.playerCheck.errors ?? []);
+	const errors = await now.page.evaluate(() => window.playerCheck.errors ?? []);
 	if (errors.length) fail([...new Set(errors)].slice(0, 12).join("\n"));
 } catch (e) {
 	failed = true;
 	console.error(String(e?.stack ?? e).slice(0, 3000));
-	console.error(said.slice(-20).join("\n"));
+	console.error((now?.said ?? []).slice(-20).join("\n"));
 } finally {
-	await chrome.close();
+	await now?.chrome.close().catch(() => {});
 	server.close();
 }
 process.exit(failed ? 1 : 0);
