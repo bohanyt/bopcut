@@ -109,6 +109,8 @@ export async function actedOf(reply, { film, look, message = {} }) {
 	}
 	if (!people.length) throw Error("Nobody who acts is seen in this scene.");
 	const cast = people.map((each) => ({ ...each, stands: standsOf(each) }));
+	const led = cast.find(({ clip }) => clip.attachedTo);
+	if (led) throw Error(`"${led.name}" is attached to another clip and goes where that one goes. Detach it first.`);
 	const lying = cast.find(({ stands }) => stands.leans);
 	if (lying) throw Error(`"${lying.name}" leans or lies. Stand them upright first.`);
 

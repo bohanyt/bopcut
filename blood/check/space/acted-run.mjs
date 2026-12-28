@@ -71,6 +71,7 @@ const [ann, ben] = [model("ann", "plain.glb", { x: -60 }), model("ben", "odd.glb
 	const { acted, notes } = await act([ann], actions("ann"));
 	console.log(`       a wave of 4 s took ${Math.round(performance.now() - start)} ms, ${Object.values(acted.ann).flat().length} keyframes`);
 	check(!notes.length && Object.keys(acted).join() === "ann", "one waves: keyframes for one, and nothing to remark", String(notes));
+	check(Object.values(acted.ann).every((rows) => rows.every(([second], i) => !i || second > rows[i - 1][0])), "no two keyframes of a setting at one time");
 	check(JSON.stringify((await act([ann], actions("ann"))).acted) === JSON.stringify(acted), "the same script gives the same keyframes");
 	const one = await limbs(having([ann], acted), all.map((each) => `ann.${each}`));
 	const hand = [...one["ann.HandR"]];
@@ -138,6 +139,7 @@ const [ann, ben] = [model("ann", "plain.glb", { x: -60 }), model("ben", "odd.glb
 	const reasons = [
 		["one without joints", act([model("ann", "dice.glb")], wave), /^"ann" cannot act: /],
 		["one who lies", act([model("ann", "plain.glb", { turnX: 80 })], wave), /^"ann" leans or lies\. Stand them upright first\.$/],
+		["one who is attached to a clip", act([{ ...ann, attachedTo: { to: ["ben"] } }, ben], wave), /^"ann" is attached to another clip/],
 		["a thing the file has not", act([ann], [{ who: "ann", do: "take-out", what: "Phone", when: 1 }]), /has no Phone to hold/],
 		["things of one's own", act([ann], wave, { things: [{ name: "key", file: "key.glb" }] }), /^"things" cannot be put into hands here yet/],
 		["somebody who is not there", act([ann], [{ who: "ann", do: "tap", at: "cid", when: 1 }]), /cid/],
