@@ -32,7 +32,7 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 
 ## Nothing that was said gets lost
 
-- **While it records,** ten pieces a second go from the thread of the sound (`capture.js`) into the store of the browser (`keep.js`). The server is not needed until somebody keeps the take. A page that dies loses a tenth of a second at most, and `look()` finds the rest. A second page leaves it alone as long as the first one is there.
+- **While it records,** ten pieces a second go from the thread of the sound (`capture.js`) into the store of the browser (`keep.js`). The server is not needed until somebody keeps the take. A page that dies loses a tenth of a second at most, and `look()` finds the rest. A second page leaves it alone as long as the first one is there: the first holds a Web Lock, and a browser gives both the microphone and Web Locks only to a page that is `https` or `localhost`, so there is no recording without the lock.
 - **When the store is full or closed,** as in a private window, the pieces stay in memory until the page closes.
 - **When it is saved,** the browser forgets a take only after the project has its clip. Each step can be done again: the file is looked up by its name before it is sent twice, and `sound.take` puts one recording on the timeline once. A server that is away is tried every five seconds.
 - **Pressing stop, a pause, a jump, a microphone that is pulled out and closing the panel** all end the take and keep it. Only "Throw away" throws it away, and "Record it again" keeps the last one as another take.

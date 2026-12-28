@@ -32,11 +32,11 @@ end(node, seconds);                   // the clip ends at this time of the conte
 drop(node);                           // takes it out and lets it go
 ```
 
-- **`ready(context)`** loads the worklet. It fails where the browser has no `AudioWorklet` (a page that is neither `https` nor `localhost`). Then `new Chain(rate, settings).run(left, right)` still does an export: it changes arrays in place, from the first sample to the last, in pieces of any size.
+- **`ready(context)`** loads the worklet. It fails where the browser has no `AudioWorklet` (a page that is neither `https` nor `localhost`). Then `new Chain(rate, settings).run(left, right)` still does an export: it changes arrays in place, from the first sample to the last, in pieces of any size. An array does not end with its clip as a node does: cut it at the clip's end plus `tail(settings)` yourself.
 - **`make(context, settings, { end })`** answers at once. In an `OfflineAudioContext` give `end` here, not later: a message may come after the mix has begun.
 - **`change(node, settings)`** takes everything: numbers, an effect on or off, another style, another order. A strip can keep its node for as long as its clip plays. A node with nothing at work passes the sound on, bit for bit.
 - **`works(settings)`** is false when no effect changes the sound. Such a strip needs no node, until it does.
-- **`end`** is for clips, not for tracks. An echo stops with its clip, also one in front of a reverb; a reverb rings on until it has faded. For arrays it is `chain.end`, as a sample on the count of the chain.
+- **`end`** is for clips, not for tracks. An echo stops with its clip, also one in front of a reverb; a reverb rings on until it has faded. In a `Chain` over arrays, `chain.end` (a sample on its own count) only keeps an echo out of the reverb behind it; the node also goes silent after the clip and its reverb.
 
 What a mix has to know, each from the settings alone:
 
