@@ -68,12 +68,14 @@ async function goTo({ seconds, n, words }) {
 	const began = performance.now();
 	let [right, last, took] = [false, null, 0];
 	const looks = [];
+	const all = [];
 	listen = ({ kind }) => {
 		if (kind !== "picture") return;
 		const at = performance.now() - began;
 		looks.push(
 			seen().then((one) => {
 				last = one;
+				all.push([Math.round(at), one.n, one.isLight ? "light" : "file", one.green > 60]);
 				if (right || one.n !== n || one.green > 60 !== words) return;
 				[right, took] = [true, at];
 			}),
@@ -85,7 +87,7 @@ async function goTo({ seconds, n, words }) {
 	while (!right && performance.now() - began < 10000) await pause(5);
 	listen = () => {};
 	await Promise.all(looks);
-	return { seconds, right, ms: took, held, pictures: looks.length, last };
+	return { seconds, right, ms: took, held, pictures: looks.length, last, all: took > 1000 || !right ? all : [] };
 }
 
 report.open = ({ text, files, first }) =>

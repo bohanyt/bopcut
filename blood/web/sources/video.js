@@ -393,6 +393,8 @@ export class Videos {
 			if (!file.address) throw Error("it has no address");
 			file.input = openInput(file.address, {
 				cache: CACHE,
+				// The server may throw a light copy away at any time.
+				mayGo: file.isLight,
 				changed: () => {
 					if (this.#files.get(file.key) !== file) return;
 					if (file.isLight) {
