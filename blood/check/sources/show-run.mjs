@@ -1,0 +1,155 @@
+// Opens projects through the module of `reel` in Chrome and does what a page does: a moment, playing, a change
+// while it plays, an export. Which frame of the video is seen is read from the bars it carries.
+//
+//   SCRATCH=<a folder outside the repository, with media/ from make-media.sh and core.wasm> node show-run.mjs
+
+import { open, serve, tally } from "./lib.mjs";
+import { files, place, project, T, text, video } from "./projects.mjs";
+
+/** The number the picture of a second carries. */
+const wanted = (time) => {
+	const k = Math.floor(time * 30 + 1e-4);
+	return k < 30 ? 30 + k : k < 60 ? k - 30 : Math.min(89, 30 + (k - 60) * 2);
+};
+
+const t = tally();
+const { server } = await serve();
+const { chrome, tab, said } = await open("show.html", { gpu: true });
+const ask = (what, x) => tab.evaluate(([w, y]) => window.check[w](y), [what, x]);
+const part = async (what, work) => {
+	try {
+		await work();
+	} catch (e) {
+		t.fail(`${what}: ${String(e?.stack ?? e).slice(0, 700)}`);
+	}
+};
+try {
+	const info = await ask("open", { text: project(), files });
+	t.check(info.width === 640 && info.height === 360 && info.fps === 30 && info.seconds === 3, "a project opens through the module", JSON.stringify(info));
+
+	await part("stills", async () => {
+		const times = Array.from({ length: 30 }, (_, i) => i / 10 + 1 / 60);
+		const out = await ask("stills", times);
+		const wrong = times.flatMap((time, i) => (out.pictures[i].n === wanted(time) ? [] : [`${time.toFixed(3)}: ${out.pictures[i].n} for ${wanted(time)}`]));
+		t.check(wrong.length === 0 && out.notes.length === 0, "a still picture of 30 moments, across two cuts and a clip at twice the speed, is the exact frame", `${wrong.length} wrong ${wrong.slice(0, 6).join(", ")} ${JSON.stringify(out.notes)}`);
+		const lit = times.map((time, i) => [time, out.pictures[i].green]);
+		t.check(lit.every(([time, green]) => (time > 0.5 && time < 1.5 ? green > 500 : green === 0)), "the text stands in them from 0.5 to 1.5 s and at no other time", `at most ${Math.max(...lit.map(([, g]) => g))} green pixels`);
+	});
+
+	await part("moments", async () => {
+		const times = [0.25, 1.75, 0.95, 1.05, 2.5, 0];
+		const out = await ask("at", times);
+		t.check(times.every((time, i) => out[i]?.n === wanted(time)), "the canvas shows the moment it is asked for, and the video when it has come", out.map((one, i) => `${times[i]}: ${one?.n} for ${wanted(times[i])}`).join(", "));
+	});
+
+	const told = (out) => {
+		const lates = out.pictures.map(([at, , { n }]) => Math.abs(n - wanted(at)));
+		const close = lates.filter((late) => late <= 2).length / Math.max(1, lates.length);
+		// The ones that are off: when, which was seen, which was wanted.
+		const off = out.pictures.filter((_, i) => lates[i] > 2).slice(0, 5).map(([at, , { n }]) => `${at.toFixed(3)}: ${n} for ${wanted(at)}`);
+		const gaps = out.pictures.slice(1).map(([at], i) => at - out.pictures[i][0]);
+		return { close, off, worst: Math.max(...lates), count: lates.length, gap: Math.max(...gaps), first: out.pictures[0]?.[0] };
+	};
+	await part("playing", async () => {
+		const out = await ask("play", { from: 0 });
+		const { close, off, worst, count, gap } = told(out);
+		t.check(close > 0.95 && count > 60 && out.left === 0 && out.late === 0 && !out.playing && Math.abs(out.stoppedAt - 3) < 0.01, "played to its end, the picture follows the sound across the cuts, and no clip is missing when it begins", `${(close * 100).toFixed(0)} % of ${count} pictures within 2 frames, the worst ${worst} off (${off.join(", ")}), ${out.left} without their video, longest wait ${(gap * 1000).toFixed(0)} ms, ${out.late} pieces of sound late, started in ${out.started} ms, ended at ${out.stoppedAt}`);
+		const green = out.pictures.filter(([at, , { green: g }]) => (at > 0.55 && at < 1.45 ? g < 500 : (at < 0.45 || at > 1.55) && g > 0)).length;
+		t.check(green === 0, "the text comes and goes at its time while it plays", `${green} pictures wrong`);
+	});
+
+	await part("a change while it plays", async () => {
+		// The first two clips change places.
+		const other = project({ words: null, main: [video("b", 0, 1, 0), video("a", 1, 1, 1), video("c", 2, 1, 1)] });
+		const out = await ask("play", { from: 0.2, to: 1.8, edit: other, editAt: 0.6 });
+		const after = out.pictures.filter(([at]) => at > 0.85 && at < 1.8);
+		const now = (at) => (at < 1 ? Math.floor(at * 30 + 1e-4) : 30 + Math.floor((at - 1) * 30 + 1e-4));
+		const isRight = ([at, , { n }]) => Math.abs(n - now(at)) <= 2;
+		const right = after.filter(isRight).length;
+		const off = after.filter((one) => !isRight(one)).map(([at, , { n }]) => `${at.toFixed(3)}: ${n} for ${now(at)}`);
+		const green = after.filter(([, , { green: g }]) => g > 0).length;
+		t.check(after.length > 15 && right / after.length > 0.95 && green === 0 && out.late === 0, "changed while it plays, it goes on with the new cut", `${right} of ${after.length} pictures right after it (${off.join(", ")}), ${green} with the text that is gone, ${out.late} pieces of sound late, stopped at ${out.stoppedAt.toFixed(2)}`);
+		await tab.evaluate(([one]) => window.check.edit(one), [project()]);
+	});
+
+	await part("export", async () => {
+		const times = Array.from({ length: 90 }, (_, i) => i / 30 + 1 / 60);
+		const out = await ask("export", { name: "show.mp4", times, seconds: 3 });
+		const wrong = times.filter((time, i) => out.frames.numbers[i] !== wanted(time)).length;
+		t.check(wrong === 0 && out.made.frames === 90 && out.last === 1 && out.frames.size?.join("x") === "640x360", "exported while the preview is moved about: all 90 frames are the right ones", `${wrong} wrong, ${out.ms} ms, ${out.moves} moves of the preview, ${JSON.stringify(out.made)}`);
+		const level = 20 * Math.log10(out.rms / (0.125 / Math.SQRT2));
+		t.check(Math.abs(level) < 0.3, "its sound is as loud as the project says", `${level.toFixed(2)} dB off, ${JSON.stringify(out.heard)}`);
+		const part = await ask("export", { name: "part.mp4", times: [1 / 60, 0.5, 0.98], from: 1.5, to: 2.5, width: 320, height: 180, sound: false });
+		t.check([1 / 60, 0.5, 0.98].every((time, i) => part.frames.numbers[i] === wanted(1.5 + time)) && part.made.frames === 30 && part.made.sound === null && part.frames.size?.join("x") === "320x180", "a part of it, smaller and without sound", `${part.frames.numbers.join(" ")} of ${[1 / 60, 0.5, 0.98].map((time) => wanted(1.5 + time)).join(" ")}, ${JSON.stringify(part.made)}`);
+		const no = await ask("stopped");
+		t.check(no.failure === "AbortError" && no.small !== null, "stopped, it fails as asked and the preview goes on", JSON.stringify(no));
+	});
+
+	await part("a lost card", async () => {
+		await tab.evaluate(([one, list]) => Object.assign(window.check, { text: one, files: list }), [project(), files]);
+		const out = await ask("lose");
+		t.check(out.before?.n === 45 && out.after?.n === 45, "when the card goes away, the same picture comes back from another one", JSON.stringify(out));
+	});
+
+	await part("boxes", async () => {
+		const photo = (params) => project({ words: null, main: [{ type: "image", id: "p", name: "p", mediaId: "still.png", startTime: 0, duration: 3 * T, trimStart: 0, trimEnd: 0, hidden: false, params: { ...place, ...params } }] });
+		const list = [...files, { id: "still.png", width: 64, height: 32 }];
+		// Red left, blue right, twice as wide as high. In a square box of a film of 640 by 360: 360 by 360 in the middle.
+		const points = [[0.2, 0.5], [0.24, 0.05], [0.24, 0.5], [0.45, 0.5], [0.55, 0.5], [0.76, 0.95], [0.8, 0.5]];
+		const named = ([r, g, b]) => (r > 200 && b < 60 ? "red" : b > 200 && r < 60 ? "blue" : r + g + b < 60 ? "black" : `${r},${g},${b}`);
+		const look = async (params) => (await ask("colours", { text: photo(params), files: list, seconds: 1, points })).out.map(named).join(" ");
+		const [free, cover, contain] = [await look({}), await look({ "box.shape": 1, "box.fit": "cover" }), await look({ "box.shape": 1, "box.fit": "contain" })];
+		t.check(free === "red black red red blue black blue" && cover === "black red red red blue blue black" && contain === "black black red red blue black black", "a photo stands whole in the film, is cut to its box, or stands whole in it", `free: ${free}; cover: ${cover}; contain: ${contain}`);
+	});
+
+	await part("photos at their limit", async () => {
+		// Six photos of 24 MB, shown one after the other and then all once more, with room for two of them.
+		const names = ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#00ffff", "#ff00ff"];
+		const photos = names.map((left, i) => [left, names[(i + 2) % 6]]);
+		const list = photos.map((_, i) => ({ id: `photo-${i}`, width: 3000, height: 2000 }));
+		const main = Array.from({ length: 12 }, (_, i) => ({ type: "image", id: `p${i}`, name: `p${i}`, mediaId: `photo-${i % 6}`, startTime: i * T, duration: T, trimStart: 0, trimEnd: 0, hidden: false, params: place }));
+		// The first and last frame of each photo, and one in the middle.
+		const times = main.flatMap((_, i) => [i + 1 / 60, i + 0.5, i + 1 - 1 / 60]);
+		const out = await ask("photos", { text: project({ seconds: 12, main, overlay: [], audio: [] }), files: list, photos, size: [3000, 2000], photoBytes: 50e6, times });
+		const isRight = ([seconds, , both]) => both.every((colour, side) => names.indexOf(photos[Math.floor(seconds + 1e-4) % 6][side]) >= 0 && colour.every((n, k) => Math.abs(n - parseInt(photos[Math.floor(seconds + 1e-4) % 6][side].slice(1 + 2 * k, 3 + 2 * k), 16)) < 40));
+		const { seen, reads, most } = out.played;
+		const [missing, wrong] = [seen.filter((one) => one[1] > 0), seen.filter((one) => one[1] === 0 && !isRight(one))];
+		const twice = (all) => list.every(({ id }) => all[id] === 2);
+		t.check(most > 24e6 && most <= 75e6 && twice(reads), "with room for two photos of six, the others are thrown out and read again when they come back", `at most ${(most / 1e6).toFixed(0)} MB kept, read ${JSON.stringify(reads)}`);
+		t.check(seen.length > 100 && wrong.length === 0 && missing.length <= seen.length * 0.05, "and each picture that is played has the right one", `${seen.length} pictures, ${wrong.length} wrong ${JSON.stringify(wrong.slice(0, 3))}, ${missing.length} before the photo was there`);
+		const bad = out.written.filter((one) => !isRight(one));
+		t.check(bad.length === 0 && twice(out.reads) && out.notes.length === 0, "so does each of an export", `${bad.length} of ${out.written.length} wrong ${JSON.stringify(bad.slice(0, 3))}, read ${JSON.stringify(out.reads)}`);
+	});
+
+	await part("sizes of texts", async () => {
+		// Bold letters of 10 steps are 40 pixels high in a film of 360; they stand twice as large, which does not count.
+		const sizes = async (params) => {
+			const words = text("words", 0.5, 1, "GREEN");
+			Object.assign(words.params, { "transform.scaleX": 2, "transform.scaleY": 2, lineHeight: 1.5, ...params });
+			return ask("sizes", { text: project({ overlay: [{ id: "t2", name: "Text", type: "text", hidden: false, elements: [words] }] }), files, clip: "words", times: [0.2, 1], font: 'bold 40px "Liberation Sans"', content: "GREEN" });
+		};
+		const box = { "background.enabled": true, "background.color": "#ff0000", "background.paddingX": 30, "background.paddingY": 20 };
+		const [bare, boxed, lined] = [await sizes({ "stroke.outer.width": 0.2 }), await sizes({ ...box, "background.shape": "block" }), await sizes({ ...box, "background.shape": "line" })];
+		const is = ({ out, width }, w, h) => Object.keys(out[0]).length === 0 && Object.keys(out[1]).join() === "words" && Math.abs(out[1].words[0] - width - w) < 0.1 && Math.abs(out[1].words[1] - h) < 0.1;
+		t.check(is(bare, 0, 60) && is(boxed, 60, 100) && is(lined, 60, lined.tall + 40), "it says how large a text of the picture stands, with its box, and leaves out one that is not in it", `${JSON.stringify(bare.out)} for ${bare.width.toFixed(2)} by 60, with a box ${JSON.stringify(boxed.out[1])}, a box for each line ${JSON.stringify(lined.out[1])}`);
+	});
+
+	await part("a 3D scene", async () => {
+		const times = [0.25, 1.75, 2.5];
+		const out = await ask("space", { text: project({ words: null, scene: { space: "3d" } }), files, times });
+		t.check(out.stills.join(" ") === times.map(wanted).join(" ") && out.live === wanted(times[0]) && out.calls.made === 4 && out.calls.closed === 4 && out.calls.used === 4, "a 3D scene is drawn by who was given for it, with the pictures of its flat clips", JSON.stringify(out));
+	});
+
+	const bytes = await ask("close");
+	t.ok(`closed; the module holds ${(bytes / 1e6).toFixed(1)} MB`);
+	const bad = said.filter((line) => /error|invalid/i.test(line) && !/404/.test(line));
+	t.check(bad.length === 0, "the browser complained of nothing", bad.slice(0, 4).join(" | "));
+} catch (e) {
+	t.fail(String(e?.stack ?? e).slice(0, 2000));
+	console.log(said.slice(-20).join("\n"));
+} finally {
+	await chrome.close();
+	server.close();
+}
+console.log(t.failed ? `${t.failed} failed` : "all passed");
+process.exit(t.failed ? 1 : 0);

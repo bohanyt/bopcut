@@ -12,23 +12,35 @@
 //   words    the words of that file, as [{"text","start","end"}] in seconds of the file. A message
 //            that names a clip in "voice" gets the words of what that clip plays; a 3D model has none
 //   gone     the ids of the project's files that are not where they were
+//   opened   what lies in the folders the person opened and is not in the project yet, as
+//            [{"folder","files":["take 1.mp4"],"more"}]: only for a project without files, or when the
+//            message has "folders":true
 //   files    the project's files with a picture, as [{"id","width","height"}]
 //   media    every file of the project as "media": [{"id","name","kind","length","missing","width","height","silent"}],
-//            "missing" for one that is not where it was, "silent" for a video without sound
+//            "missing" for one that is not where it was, or that clips play and nobody brought, "silent" for a video without sound
 //   versions the earlier versions of the project, as [{"id","at","kind","label","seconds","clips","draft"}]
 //   version  the text of the earlier version whose id is in "version", after the first line of the
 //            call; or of two, in "from" and "to", as {"from":…,"to":…}. Those fields are taken out
+//   found    what the sources of sounds have by the name in "query" (sounds.js), for a "kind" ("effect" or
+//            "music") and in "sources": {"results":[{"source","ref","name","tags","seconds","by","page",
+//            "preview","licence","licenceUrl"}],"errors":[{"source","why"}]}
+//   fetched  the sound that "source" and "ref" name, brought into the project's files:
+//            {"id","name","length","credit":{"licence","licenceUrl","by","title","page"}}
+//   places   where the files of the clips in "clips" belong beside each other, by what they heard:
+//            {"cam":{"at":0,"sure":true},"mic":{"why":"no-sound"}}, in seconds (places.js)
+//   before   the words the file that "media" names has already, when "heard" says that these are of a part
+//   heard    {"take-1":[[0,60]]}: the seconds that were listened to, of the files not heard as a whole
 //   spoken   the words of every file that has some, as "words": {"take-1":[["so",0.5,0.8]]}
 //
 // The server puts them into the first line of the call (agents.js), so they are part of the call the
 // journal holds, and a replay needs neither the files nor a clock. A field the caller sends itself
-// wins over a filled one, but not "kept" and "library": those nobody outside can forge. A message
+// wins over a filled one, but not "kept", "library", "found" and "fetched": those nobody outside can forge. A message
 // gives "kept" or "library" back as a value of its answer, and the server stores it.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const THINGS = ["now", "kept", "library", "facts", "file", "words", "gone", "files", "media", "spoken", "versions", "version"];
+export const THINGS = ["now", "kept", "library", "facts", "file", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard"];
 
 /** The lines of one file, as `[[message, things]]`. */
 export function wantsOf(text, where = "wants.txt") {

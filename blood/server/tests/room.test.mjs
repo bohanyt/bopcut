@@ -865,7 +865,7 @@ test("a lock file that is not whole, or of a server that is gone, does not keep 
 	assert.ok(room.host.broken);
 });
 
-test("a file that is put right when it opens is stored before its first step", { ...TIME, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+test("a file that is put right when it opens stays as it is until the first step, and is stored before that", { ...TIME, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
 	const root = await tempRoot(t);
 	// Two clips with one id: the log gives the second one an id of its own.
 	const twins = makeProject(3).replace('"id":"c1"', '"id":"c0"');
@@ -876,26 +876,42 @@ test("a file that is put right when it opens is stored before its first step", {
 	t.after(() => second.close());
 	let now = first;
 	const room = await first.open("p");
-	const stored = await fileText(root, "p");
-	assert.notEqual(stored, twins, "the text on the disk is the one that was put right");
-	assert.match(stored, /"id":"c0-2"/);
-	assert.equal(textOf(room.host), stored);
-	assert.equal(room.saves, 1);
-	assert.equal(room.unsaved, false);
+	const right = textOf(room.host);
+	assert.match(right, /"id":"c0-2"/);
+	const files = async () => (await readdir(`${root}/p`)).filter((name) => !name.startsWith("lock")).sort();
+	const before = await files();
+	const looks = makeSeat(first, "p", "looks", { link: directLink(() => now, "p") });
+	await joinAll([looks]);
+	leaveAll([looks]);
+	assert.deepEqual(await room.flush(), { ok: true, last: 0 });
+	assert.deepEqual([room.repaired, room.saves, room.unsaved], [true, 0, false]);
+	// Closed without a step, and opened again: still the file as it was.
+	await room.close();
+	assert.equal(await fileText(root, "p"), twins);
+	assert.deepEqual(await files(), before);
+	const again = await first.open("p");
+	assert.equal(textOf(again.host), right);
 
-	// A step on the clip with the new id is on the disk only as a step. The server stops there.
+	// The first step can't be written: neither is the text, and the step waits with its writer.
 	const a = makeSeat(first, "p", "tab", { link: directLink(() => now, "p") });
 	await joinAll([a]);
+	disk.state.full = true;
 	a.run("Name", [rename("c0-2", "second")]);
-	await allSettled(room, [a]);
-	assert.equal(await fileText(root, "p"), stored, "no save since");
+	await until(() => again.trouble, "the trouble");
+	assert.equal(await fileText(root, "p"), twins);
+	// The disk works again: the text that was put right is stored, and the step after it. The server stops there.
+	disk.state.full = false;
+	await allSettled(again, [a]);
+	const stored = await fileText(root, "p");
+	assert.equal(stored, right);
+	assert.deepEqual([again.repaired, again.saves], [false, 1]);
 	disk.state.dead = true;
 	now = second;
 	await first.close();
 
 	// The next server plays the step on the stored text as it is: nothing is put right again.
 	const room2 = await second.open("p");
-	assert.equal(room2.repaired, undefined);
+	assert.equal(room2.repaired, false);
 	assert.equal(room2.delivered, 1);
 	assert.match(textOf(room2.host), /"second"/);
 	await allSettled(room2, [a], "the tab at the second server");

@@ -1,0 +1,333 @@
+// A project as one file (`.bopcut`), to send or to keep: its text, what is kept beside it, the words of
+// its recordings and, when asked, the files themselves. It is a tar archive, so any archive program
+// opens it:
+//
+//   project/project.json          the text
+//   project/kept/<package>.json   what the packages keep; in the bin a file has its name, and no path
+//   project/words/<id>.json       the words of a recording
+//   project/media/<number>.mp4    the files, when they come along
+//   bopcut-project.json           the list, last: { format, version, id, name, media, files: [{ path,
+//                                 bytes, sha256, id, name }], missing }
+//
+// Where the files lie on this computer is not told, and neither are the earlier versions of the
+// project: who gets the file sees the project as it is now. A file that is opened is not trusted: only
+// these places, each named in the list, with its length and its sum, and a project the editor opens.
+// Until all of that is looked at it lies beside the projects, and a project that is there is never replaced.
+
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { mkdir, open, readdir, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
+import { basename, extname } from "node:path";
+import { kindOf } from "./files.js";
+import { Refusal } from "./refusal.js";
+import { makeProject } from "./store.js";
+
+const FORMAT = "bopcut-steps-project";
+const VERSION = 1;
+const LIST = "bopcut-project.json";
+const BLOCK = 512;
+/** The most a list, a text or what is kept may take: they are held in memory. */
+const SMALL = 512 * 1048576;
+/** What stays free on the disk after a project was opened. */
+const SPARE = 256 * 1048576;
+const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
+const PLACES = /^project\/(project\.json|kept\/[a-z][a-z0-9]*\.json|words\/[\p{L}\p{N}_-]{1,60}\.json|media\/\d{1,6}\.[a-z0-9]{1,5})$/u;
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder("utf-8", { fatal: true });
+const damaged = (why) => Object.assign(new Refusal("damage", `This project file can't be opened: ${why}.`), { status: 422 });
+const padded = (size) => Math.ceil(size / BLOCK) * BLOCK;
+
+/** The block before a file in a tar archive. */
+function headOf(path, size) {
+	const block = Buffer.alloc(BLOCK);
+	const name = encoder.encode(path);
+	if (name.length > 100) throw new Refusal("call", `"${path}" is too long a name.`);
+	block.set(name, 0);
+	block.write("0000644\0", 100);
+	block.write("0000000\0", 108);
+	block.write("0000000\0", 116);
+	// From 8 GB on the length is written in bytes and not in digits.
+	if (size < 8 ** 11) block.write(`${size.toString(8).padStart(11, "0")}\0`, 124);
+	else {
+		block[124] = 0x80;
+		block.writeBigUInt64BE(BigInt(size), 128);
+	}
+	block.write("00000000000\0", 136);
+	block.write("        ", 148);
+	block.write("0", 156);
+	block.write("ustar\0", 257);
+	block.write("00", 263);
+	block.write(`${sumOf(block).toString(8).padStart(6, "0")}\0 `, 148);
+	return block;
+}
+
+const sumOf = (block) => block.reduce((sum, byte, at) => sum + (at >= 148 && at < 156 ? 32 : byte), 0);
+
+function readHead(block) {
+	const text = (from, to) => {
+		const end = block.indexOf(0, from);
+		return block.toString("utf8", from, end < 0 || end > to ? to : end);
+	};
+	if (Number.parseInt(text(148, 156).trim(), 8) !== sumOf(block)) throw damaged("it is no project file, or it is damaged");
+	const kind = text(156, 157);
+	const size = block[124] & 0x80 ? Number(block.readBigUInt64BE(128)) : Number.parseInt(text(124, 136).trim() || "0", 8);
+	if (kind !== "0" && kind !== "") throw damaged("it holds something that is no file");
+	if (!Number.isSafeInteger(size) || size < 0) throw damaged("a length in it makes no sense");
+	const before = text(345, 500);
+	return { path: `${before ? `${before}/` : ""}${text(0, 100)}`, size };
+}
+
+/**
+ * What goes into the file of a project. `text` is the project as it is now, `outside` and `files` are
+ * where the rest is (outside.js, files.js). Answers `{ name, bytes, stream(), missing }`: `stream()` gives
+ * the parts one after another, `missing` the names of files that are not where they were.
+ */
+export async function packed(id, text, { outside, files, media = true }) {
+	const name = JSON.parse(decoder.decode(text)).metadata?.name || id;
+	const parts = [{ path: "project/project.json", body: text }];
+	const missing = [];
+	const folder = `${outside.root}/${id}`;
+	for (const file of (await readdir(`${folder}/kept`).catch(() => [])).sort()) {
+		if (!/^[a-z][a-z0-9]*\.json$/.test(file) || file === "media.json") continue;
+		parts.push({ path: `project/kept/${file}`, body: encoder.encode(JSON.stringify(outside.kept(id, file.slice(0, -5)))) });
+	}
+	const bin = outside.kept(id, "media");
+	if (bin) {
+		const told = [];
+		for (const { path, copied: _, ...file } of bin.files ?? []) {
+			// Where it was is nobody else's: its name is enough to look for it.
+			const one = { ...file, path: basename(String(path ?? "")) };
+			told.push(one);
+			const words = outside.words(id, file.id);
+			if (words) parts.push({ path: `project/words/${file.id}.json`, body: encoder.encode(JSON.stringify(words)) });
+			if (!media) continue;
+			// Only what the server would serve to a page comes along.
+			const real = await files.find(id, path).catch(() => null);
+			const size = real && (await stat(real).catch(() => null))?.size;
+			if (!size) {
+				missing.push(file.name);
+				continue;
+			}
+			const number = parts.filter((part) => part.from).length + 1;
+			parts.push({ path: `project/media/${number}${extname(real).toLowerCase()}`, from: real, size, id: file.id, name: basename(real) });
+		}
+		parts.push({ path: "project/kept/media.json", body: encoder.encode(JSON.stringify({ ...bin, files: told })) });
+	}
+	const listed = (sums) =>
+		encoder.encode(JSON.stringify({ format: FORMAT, version: VERSION, id, name, media, files: parts.map((part, i) => ({ path: part.path, bytes: part.body?.length ?? part.size, sha256: sums[i], ...(part.id && { id: part.id, name: part.name }) })), missing }));
+	// A sum is always as long, so the whole length is known before anything is read.
+	const last = listed(parts.map(() => "0".repeat(64))).length;
+	const bytes = [...parts.map((part) => part.body?.length ?? part.size), last].reduce((sum, size) => sum + BLOCK + padded(size), 0) + 2 * BLOCK;
+	async function* stream() {
+		const sums = [];
+		for (const { path, body, from, size } of parts) {
+			const sum = createHash("sha256");
+			yield headOf(path, body?.length ?? size);
+			let sent = 0;
+			for await (const part of body ? [body] : createReadStream(from, { highWaterMark: 1 << 18 })) {
+				sent += part.length;
+				if (sent > (body?.length ?? size)) break;
+				sum.update(part);
+				yield part;
+			}
+			if (sent !== (body?.length ?? size)) throw new Refusal("trouble", `"${basename(from)}" changed while it was read. Try again.`);
+			yield Buffer.alloc(padded(sent) - sent);
+			sums.push(sum.digest("hex"));
+		}
+		const list = listed(sums);
+		yield headOf(LIST, list.length);
+		yield list;
+		yield Buffer.alloc(padded(list.length) - list.length + 2 * BLOCK);
+	}
+	return { name, bytes, stream, missing };
+}
+
+/** Reads so many bytes at a time from what is sent. */
+class Reader {
+	#parts;
+	#rest = Buffer.alloc(0);
+	constructor(stream) {
+		this.#parts = stream[Symbol.asyncIterator]();
+	}
+	/** Lets go of the stream, so that its owner can read the rest of it, or not. */
+	async close() {
+		await this.#parts.return?.();
+	}
+	/** Hands `size` bytes to `take`, part by part, and answers how many there were. */
+	async pass(size, take) {
+		let left = size;
+		while (left > 0) {
+			if (!this.#rest.length) {
+				const { value, done } = await this.#parts.next();
+				if (done) break;
+				this.#rest = Buffer.from(value.buffer, value.byteOffset, value.length);
+				continue;
+			}
+			const part = this.#rest.subarray(0, left);
+			this.#rest = this.#rest.subarray(part.length);
+			left -= part.length;
+			await take(part);
+		}
+		return size - left;
+	}
+	async whole(size) {
+		const parts = [];
+		const got = await this.pass(size, (part) => void parts.push(Buffer.from(part)));
+		if (got < size) throw damaged("it ends too early: it was not copied or downloaded whole");
+		return Buffer.concat(parts);
+	}
+}
+
+/**
+ * Opens the file of a project that comes in as `stream`, and makes a project of it under `root`. `makeHost()`
+ * answers a host to look at its text with. Answers `{ id, name, media, missing }`.
+ */
+export async function unpacked(stream, { root, makeHost }) {
+	const beside = `${root}/.opened-${randomUUID()}`;
+	const reader = new Reader(stream);
+	const got = new Map();
+	let list = null;
+	try {
+		for (const name of await readdir(root)) {
+			// What a server that stopped left behind.
+			if (/^\.opened-/.test(name) && Date.now() - (await stat(`${root}/${name}`)).mtimeMs > 86400000) await rm(`${root}/${name}`, { recursive: true, force: true });
+		}
+		await mkdir(`${beside}/media`, { recursive: true });
+		for (;;) {
+			const block = await reader.whole(BLOCK);
+			if (block.every((byte) => byte === 0)) break;
+			const { path, size } = readHead(block);
+			if (list || got.has(path) || (path !== LIST && !PLACES.test(path))) throw damaged(`it holds "${path.slice(0, 80)}", which has no place in it`);
+			const small = !path.startsWith("project/media/");
+			if (small && size > SMALL) throw damaged("a part of it is too large");
+			const { bavail, bsize } = await statfs(root);
+			if (size > bavail * bsize - SPARE) throw Object.assign(new Refusal("full", "There is not enough room on the disk for this project."), { status: 507 });
+			const sum = createHash("sha256");
+			if (small) {
+				const body = await reader.whole(size);
+				if (path === LIST) list = JSON.parse(decoder.decode(body));
+				else got.set(path, { size, sum: sum.update(body).digest("hex"), body });
+			} else {
+				const file = await open(`${beside}/media/${basename(path)}`, "wx");
+				try {
+					const came = await reader.pass(size, async (part) => {
+						sum.update(part);
+						await file.writeFile(part);
+					});
+					if (came < size) throw damaged("it ends too early: it was not copied or downloaded whole");
+				} finally {
+					await file.close();
+				}
+				got.set(path, { size, sum: sum.digest("hex") });
+			}
+			await reader.whole(padded(size) - size);
+		}
+		return await checked(list, got, { root, beside, makeHost });
+	} catch (error) {
+		if (error instanceof SyntaxError || error?.code === "ERR_ENCODING_INVALID_ENCODED_DATA") throw damaged("what it says of itself can't be read");
+		throw error;
+	} finally {
+		await reader.close();
+		await rm(beside, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+	}
+}
+
+async function checked(list, got, { root, beside, makeHost }) {
+	if (list?.format !== FORMAT) throw damaged(list ? "another program made it" : "its list is missing");
+	if (!(list.version <= VERSION)) throw damaged("it is from a newer version of the editor");
+	const { id, files } = list;
+	if (!ID.test(String(id)) || !Array.isArray(files)) throw damaged("its list makes no sense");
+	const text = got.get("project/project.json")?.body;
+	if (!text || files.length !== got.size || new Set(files.map((one) => one?.path)).size !== got.size) throw damaged("its list and what is in it are not the same");
+	for (const { path, bytes, sha256 } of files) {
+		const one = got.get(path);
+		if (!one || one.size !== bytes || one.sum !== sha256) throw damaged(`"${String(path).slice(0, 80)}" in it is not what its list says`);
+	}
+	const taken = () => stat(`${root}/${id}`).then(() => true, () => false);
+	const there = () => Object.assign(new Refusal("taken", `There is a project "${id}" here already, and it is not replaced.`), { status: 409 });
+	if (await taken()) throw there();
+	const host = makeHost();
+	const names = [];
+	const told = new Map();
+	try {
+		if (host.ready) await host.ready;
+		const at = host.open(text, { as: "writer", writer: "nobody", seen: 0 });
+		if (!at.ok) throw damaged(at.why ?? "its timeline can't be read");
+		for (const file of files.filter((one) => one.path.startsWith("project/media/"))) {
+			// The name comes from who made the file: it becomes one that is a name on this computer too.
+			const named = host.message("media.name", { name: String(file.name ?? basename(file.path)), taken: names });
+			const name = named.ok ? named.got.name : basename(file.path);
+			if (!kindOf(name) || extname(name).toLowerCase() !== extname(file.path)) throw damaged(`"${name.slice(0, 80)}" in it is no video, picture, sound or 3D model`);
+			names.push(name);
+			await rename(`${beside}/media/${basename(file.path)}`, `${beside}/media/${name}`);
+			told.set(file.id, name);
+		}
+	} finally {
+		host.dispose();
+	}
+	for (const [path, { body }] of got) {
+		if (!/^project\/(kept|words)\//.test(path)) continue;
+		let value = JSON.parse(decoder.decode(body));
+		if (path === "project/kept/media.json") {
+			// A file that did not come along has only its name: it is missing, and can be found again.
+			value = { ...value, files: (value.files ?? []).map(({ path: was, copied: _, ...file }) => (told.has(file.id) ? { ...file, path: `${root}/${id}/media/${told.get(file.id)}`, copied: true } : { ...file, path: basename(String(was ?? "")) })) };
+		}
+		await mkdir(`${beside}/${path.split("/")[1]}`, { recursive: true });
+		await writeFile(`${beside}/${path.slice(8)}`, JSON.stringify(value));
+	}
+	await makeProject(beside, text, { from: { what: "file", of: String(list.name ?? "").slice(0, 200) } });
+	if (await taken()) throw there();
+	await rename(beside, `${root}/${id}`);
+	return { id, name: String(list.name ?? id), media: told.size, missing: (Array.isArray(list.missing) ? list.missing : []).map(String) };
+}
+
+/** The bytes of all files in a folder and the folders in it. */
+async function sizeOf(folder, keep = () => true) {
+	let bytes = 0;
+	for (const one of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
+		const path = `${folder}/${one.name}`;
+		if (one.isDirectory()) bytes += await sizeOf(path, keep);
+		else if (one.isFile() && keep(one.name)) bytes += (await stat(path).catch(() => null))?.size ?? 0;
+	}
+	return bytes;
+}
+
+/**
+ * What takes space, looked at when somebody asks: `projects` as `[{ id, bytes, media, versions, loose }]`, the
+ * largest first, `fetching`, what lies there of links, `library`, the person's own sounds and styles, and `models`. `loose` are copies in a project's folder that
+ * its bin does not have. Files in the folders a person opened are theirs, and not counted.
+ */
+export async function space(root, ids, outside) {
+	const projects = [];
+	for (const id of ids) {
+		const folder = `${root}/${id}`;
+		const [bytes, media, versions, loose] = [await sizeOf(folder), await sizeOf(`${folder}/media`), await sizeOf(`${folder}/versions`), await sizeOf(`${folder}/media`, looseIn(outside, id))];
+		projects.push({ id, bytes, media, versions, loose });
+	}
+	projects.sort((a, b) => b.bytes - a.bytes || (a.id < b.id ? -1 : 1));
+	const [fetching, library, models] = [await sizeOf(`${root}/.fetch`), await sizeOf(`${root}/.library`), await sizeOf(`${root}/.models`)];
+	return { projects, fetching, library, models };
+}
+
+/** Whether a file in a project's own folder is one nothing knows of. One that is just being sent is left alone. */
+function looseIn(outside, id) {
+	const known = new Set((outside.kept(id, "media")?.files ?? []).map((file) => basename(String(file.path ?? ""))));
+	return (name) => !known.has(name) && !name.endsWith(".part");
+}
+
+/** Takes the loose copies of a project away. Answers how many bytes that made free. */
+export async function clear(root, id, outside) {
+	const folder = `${root}/${id}/media`;
+	const isLoose = looseIn(outside, id);
+	let bytes = 0;
+	for (const one of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
+		if (!one.isFile() || !isLoose(one.name)) continue;
+		const facts = await stat(`${folder}/${one.name}`).catch(() => null);
+		// One that came a moment ago may still be on its way into the bin.
+		if (!facts || Date.now() - facts.mtimeMs < 600000) continue;
+		await rm(`${folder}/${one.name}`, { force: true });
+		bytes += facts.size;
+	}
+	return bytes;
+}

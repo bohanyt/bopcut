@@ -1,0 +1,211 @@
+/// Takes of a voice: where they go, choosing one, shorter silences, names and files.
+namespace sound
+
+/// The clips of recorded voices as "file from-to track", from the first audio track down.
+priv fn voices(p: project.Project) -> str {
+    let out: Vec<str> = []
+    let tracks = p.scenes[0].tracks.audio.clone()
+    for i in 0..tracks.len() {
+        let row = tracks[i].clips.clone()
+        row.sort_by({ a, b => a.start.cmp(b.start) })
+        for c in row { if !takes_of(c).is_empty() { out.push("${source_of(c)} ${sec(c.start)}-${sec(c.end())} $i") } }
+    }
+    std.text.join(out, ", ")
+}
+
+priv fn voice_id(p: project.Project, media: str) -> str { holder_of(p.scenes[0], media) ?? "none" }
+
+priv fn recorded(mut c: project.Client, media: str, length: str, more: str) -> str {
+    let end = "}"
+    send(mut c, "take", "{\"media\":\"$media\",\"length\":$length,\"name\":\"Take $media\",\"person\":true,$more$end")
+}
+
+test "a take gets a track that has room; another take is in its place, and each is one step" {
+    let c = talk()
+    let before = project.save(c.project)
+    // The song plays over this moment.
+    assert recorded(mut c, "v1", "3.2", "\"at\":2").ends_with(r#","take":1,"takes":1}"#) && voices(c.project) == "v1 2-5.2 0"
+    assert spans(c.project, "music") == "song 0-15"
+    let one = project.save(c.project)
+    let id = voice_id(c.project, "v1")
+    assert recorded(mut c, "v2", "4", "\"again\":\"$id\",\"at\":2") == "ok {\"clip\":\"$id\",\"take\":2,\"takes\":2}" && voices(c.project) == "v2 2-6 0"
+    let two = project.save(c.project)
+    // Sent again after an answer that was lost: it is there already.
+    assert recorded(mut c, "v2", "4", "\"at\":9") == "{\"clip\":\"$id\",\"take\":2,\"takes\":2}" && voices(c.project) == "v2 2-6 0"
+    assert send(mut c, "choose_take", "{\"clip\":\"$id\",\"take\":1}").starts_with("ok ") && voices(c.project) == "v1 2-5.2 0"
+    assert send(mut c, "choose_take", "{\"clip\":\"$id\",\"take\":1}") == SAME
+    assert send(mut c, "choose_take", "{\"clip\":\"$id\",\"take\":\"v2\"}").starts_with("ok ") && voices(c.project) == "v2 2-6 0"
+    assert send(mut c, "choose_take", "{\"clip\":\"$id\",\"take\":3}").starts_with("\"take\" is a number from 1 to 2")
+    assert send(mut c, "choose_take", r#"{"clip":"song","take":1}"#).starts_with("\"song\" has no takes")
+    assert send(mut c, "takes", "{}") == "{\"voices\":1}\n$id at 2: 1 \"Take v1\" 3.2s, 2 \"Take v2\" 4s (plays)"
+    for _i in 0..2 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == two
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == one
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
+test "a longer take that has no room goes to another track, and the clip stays the same one" {
+    let c = talk()
+    let _ = recorded(mut c, "v1", "2", "\"at\":16,\"track\":\"music\"")
+    let _ = recorded(mut c, "v2", "2", "\"at\":19,\"track\":\"music\"")
+    assert voices(c.project) == "v1 16-18 0, v2 19-21 0"
+    let id = voice_id(c.project, "v1")
+    assert recorded(mut c, "v3", "5", "\"again\":\"$id\"").starts_with("ok ") && voices(c.project) == "v3 16-21 0, v2 19-21 1"
+    assert voice_id(c.project, "v3") == id
+}
+
+test "a clip that was cut, trimmed, moved or locked stays, and the new take gets a clip of its own" {
+    for how in ["trimmed", "moved", "locked", "gone"] {
+        let c = talk()
+        let _ = recorded(mut c, "v1", "3", "\"at\":2")
+        let id = voice_id(c.project, "v1")
+        let track = "${c.project.scenes[0].track_of(id) ?? ""}"
+        let k = c.project.scenes[0].tracks.audio.find_index({ t => t.id == track }) ?? 0
+        match how {
+            "trimmed" => {
+                c.project.scenes[0].tracks.audio[k].clips[0].trim_end = at(1.0)
+                c.project.scenes[0].tracks.audio[k].clips[0].duration = at(2.0)
+            }
+            "moved" => { c.project.scenes[0].tracks.audio[k].clips[0].start = at(3.0) }
+            "locked" => { c.project.scenes[0].tracks.audio[k].locked = true }
+            _ => {}
+        }
+        let was = spans(c.project, track)
+        if how == "gone" {
+            assert recorded(mut c, "v2", "3", "\"again\":\"nobody\",\"at\":2").starts_with("There is no clip \"nobody\".")
+            continue
+        }
+        assert recorded(mut c, "v2", "3", "\"again\":\"$id\",\"at\":2").ends_with(r#","take":2,"takes":2}"#)
+        assert spans(c.project, track) == was && voice_id(c.project, "v2") != id
+        if how == "trimmed" { assert send(mut c, "choose_take", "{\"clip\":\"$id\",\"take\":\"v1\"}") == SAME }
+    }
+}
+
+test "a new take is put where it is heard, and one said again stays on its track" {
+    let c = talk()
+    c.project.scenes[0].tracks.audio[0].muted = true
+    let _ = recorded(mut c, "v1", "3", "\"at\":20,\"track\":\"music\"")
+    assert spans(c.project, "music") == "song 0-15"
+    let id = voice_id(c.project, "v1")
+    let track = "${c.project.scenes[0].track_of(id) ?? ""}"
+    let k = c.project.scenes[0].tracks.audio.find_index({ t => t.id == track }) ?? 0
+    c.project.scenes[0].tracks.audio[k].muted = true
+    let _ = recorded(mut c, "v2", "2", "\"again\":\"$id\"")
+    assert spans(c.project, track) == "$id 20-22"
+}
+
+test "what a take needs" {
+    let c = talk()
+    assert send(mut c, "take", r#"{"length":2,"at":0}"#).starts_with("\"media\" is missing")
+    assert send(mut c, "take", r#"{"media":"v1","at":0}"#).starts_with("\"length\" is how long")
+    assert send(mut c, "take", r#"{"media":"v1","length":2}"#).starts_with("\"at\" is missing")
+    assert send(mut c, "takes", "{}").starts_with("No voice was recorded here yet.")
+    // Longer than the file by nothing at all.
+    let _ = send(mut c, "take", r#"{"media":"v1","length":2.00099,"at":0}"#)
+    assert voices(c.project) == "v1 0-2 0"
+}
+
+test "long silences get short in one step, and the ends of the clip stay" {
+    let c = talk()
+    let _ = recorded(mut c, "v1", "6", "\"at\":0")
+    let id = voice_id(c.project, "v1")
+    let whole = project.save(c.project)
+    let said = send(mut c, "tighten", "{\"clip\":\"$id\",\"person\":true,\"whole\":true,\"at\":0,\"pauses\":[[0,0.9],[1,2],[2.2,2.6],[3,4.5],[5,6]]}")
+    assert said.starts_with("ok ") && said.ends_with(r#""removed":1.833,"end":4.167}"#)
+    assert voices(c.project) == "v1 0-1.167 0, v1 1.167-2.5 0, v1 2.5-4.167 0"
+    let parts = c.project.scenes[0].tracks.audio[0].clips.clone()
+    parts.sort_by({ a, b => a.start.cmp(b.start) })
+    assert sec(parts[1].trim_start) == "1.833" && sec(parts[2].trim_start) == "4.333"
+    // Somebody's cuts stay when only a whole take was meant.
+    assert send(mut c, "tighten", "{\"clip\":\"$id\",\"whole\":true,\"pauses\":[[0.2,1.1]]}").starts_with("Somebody changed ")
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == whole
+    // The words of the recording tell it too.
+    let words = "\"words\":{\"v1\":[[\"satu\",0.5,1],[\"dua\",2,3],[\"tiga\",4.5,5]]}"
+    assert send(mut c, "tighten", "{\"clip\":\"$id\",$words}").ends_with(r#""removed":1.833,"end":4.167}"#)
+    let _ = try c.undo(.Strict)
+    assert send(mut c, "tighten", "{\"clip\":\"$id\",\"longest\":2,$words}").starts_with("No silence inside ")
+    assert send(mut c, "tighten", "{\"clip\":\"$id\"}").starts_with("It is not known when ")
+    assert send(mut c, "tighten", "{\"clip\":\"$id\",\"pauses\":[[2,1]]}").starts_with("\"pauses\" is when it is quiet")
+}
+
+priv fn named(names: Vec<str>, more: str) -> str {
+    let end = "}"
+    let list: Vec<str> = ["{\"id\":\"m\",\"name\":${feature.quoted(n)}$end" for n in names]
+    let c = talk()
+    let said = send(mut c, "take_name", "{\"media\":[${std.text.join(list, ",")}]$more$end")
+    said.replace("{\"name\":\"", "").replace("\"}", "")
+}
+
+test "a take gets the first number nobody has, and the lines of the script that were on screen" {
+    assert named(["Voice 1", "Voice 2 · A03–A05.wav", "Rekaman 3.wav", "Voiceover 4", "music"], "") == "Voice 4"
+    assert named(["Voice 2"], "") == "Voice 1"
+    assert named([], ",\"first\":\"A03\",\"last\":\"A03\"") == "Voice 1 · A03" && named([], ",\"last\":\"B01\"") == "Voice 1 · B01"
+    assert named([], ",\"first\":\"A03\",\"last\":\"A05\",\"lang\":\"id\"") == "Rekaman 1 · A03–A05"
+}
+
+priv const SCRIPT: str = r#""script":"A01. One.\nA02. Two.\nA03. Three.\nA04. Four.\nnot a line","#
+
+/// Files by id and name, and clips of them that play one after another, from 0 on.
+priv fn files_of(names: Vec<(str, str)>, clips: Vec<str>, more: str) -> str {
+    let sounds: Vec<project.Clip> = []
+    for x in clips { sounds.push(project.Clip { id: "c-$x", content: .Sound(x.clone()), start: at(sounds.len().to_f64() * 4.0), duration: at(2.0), source_duration: .Some(at(2.0)) }) }
+    let c = project.Client.alone(project_with([], move sounds))
+    let list: Vec<str> = []
+    for x in names {
+        let v = feature.Values.new()
+        v.text("id", x.0)
+        v.text("name", x.1)
+        v.number("length", 2.0)
+        list.push(v.done())
+    }
+    let end = "}"
+    let said = send(mut c, "take_files", "{$more\"media\":[${std.text.join(list, ",")}]$end")
+    let doc = std.json.Doc.parse(said) catch { _bad => return said }
+    let rows = doc.root().get("takes") ?? return said
+    let out: Vec<str> = []
+    let items = rows.elems()
+    while items.next(rows) is .Some(n) { out.push("${word_in(n, "file")}=${word_in(n, "media")}") }
+    let missing = field_texts(doc.root(), "missing") catch { _bad => return said }
+    "${std.text.join(out, ", ")}; ${std.text.join(missing, " ")}"
+}
+
+test "which recordings are saved for the lines of a script" {
+    // One file for each line, in the order of the script; other sounds never.
+    assert files_of([("b", "Voice 2 · A02"), ("a", "Voice 1 · A01"), ("m", "Night drive")], ["b", "a", "m"], SCRIPT) == "A01.wav=a, A02.wav=b; A03 A04"
+    // Of two takes the one that plays; none does: the last; both do: both.
+    let twice: Vec<(str, str)> = [("old", "Rekaman 1 · A01"), ("new", "Voice 2 · A01")]
+    assert files_of(twice, ["old"], SCRIPT) == "A01.wav=old; A02 A03 A04"
+    assert files_of(twice, [], SCRIPT) == "A01.wav=new; A02 A03 A04"
+    assert files_of(twice, ["new", "old"], SCRIPT) == "A01.wav=new, A01-2.wav=old; A02 A03 A04"
+    // A take of several lines stands for an older one of a single line.
+    assert files_of([("x", "Voice 1 · A02"), ("y", "Voice 2 · A01–A03")], ["y"], SCRIPT) == "A01-A03.wav=y; A04"
+    // Without a script those that play, under their own names.
+    assert files_of([("a", "Rekaman 1"), ("b", "Rekaman 2.wav"), ("c", "Voice over the hill"), ("d", "Voice 3 · B07")], ["b", "c", "d"], "") == "Rekaman 2.wav=b, B07.wav=d; "
+    assert files_of([], [], "").starts_with("There are no takes to save yet.")
+}
+
+priv fn at_recorder(now: str) -> str {
+    let end = "}"
+    "{\"place\":\"bin\",\"clips\":[],\"at\":0,\"lang\":\"en\",\"recorder\":$now$end"
+}
+
+test "the tab shows what the recorder does, and a press tells it what to do" {
+    let c = talk()
+    assert shown(c, at_recorder(r#"{"phase":"idle"}"#)).starts_with("|text voice=title|button record:open=|button record:files=|field find:effect=|field find:music=|space found=|tile file:tune=")
+    let ready = shown(c, at_recorder(r#"{"phase":"setup","ready":true,"told":"good","countIn":3,"device":"usb","devices":[{"id":"usb","name":"USB"}]}"#))
+    assert ready.starts_with("|text voice=title|choice record:device=usb|choice record:countIn=3|switch record:quieter=|text record:told=quiet|button record:start=|button record:close=|")
+    assert shown(c, at_recorder(r#"{"phase":"recording","seconds":61}"#)).contains("|button record:stop=1:01|")
+    assert shown(c, at_recorder(r#"{"phase":"review","saves":0.8,"tighten":true}"#)).contains("|switch record:tighten=on|button record:keep=|button record:next=|button record:again=|button record:discard=|")
+    assert shown(c, at_recorder(r#"{"phase":"recovery","told":"away","retry":true}"#)).contains("|button record:retry=|button record:file=|button record:discard=|")
+    assert !shown(c, r#"{"place":"bin","clips":[],"at":0}"#).contains("record")
+    assert push(mut c, "a", "record:start") == r#"{"recorder":{"do":"start"}}"# && wrote(mut c, "a", "record:device", "usb") == r#"same{"recorder":{"do":"device","value":"usb"}}"#
+    let _ = recorded(mut c, "v1", "3", "\"at\":2")
+    let id = voice_id(c.project, "v1")
+    let _ = recorded(mut c, "v2", "4", "\"again\":\"$id\"")
+    assert shown(c, at_settings(id, "")).contains("|text takes=title|button take:1=0:03|button take:2=now|button takeAgain=|text loudness=title|")
+    assert push(mut c, id, "take:1").starts_with("ok ") && voices(c.project) == "v1 2-5 0"
+    assert push(mut c, id, "takeAgain") == "{\"recorder\":{\"do\":\"again\",\"value\":\"$id\"}}"
+}

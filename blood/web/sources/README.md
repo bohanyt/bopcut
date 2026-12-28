@@ -1,0 +1,179 @@
+# sources: real pictures and sound for the player
+
+Plain modules, no build step. A page needs `show.js` only.
+
+| file | holds |
+|---|---|
+| `show.js` | `Show`: a film in a canvas, with its sound: a moment, playing, a still picture, an export |
+| `film.js` | `openFilm`: a film from a project's text. `show.js` hands it on; by itself it needs no page |
+| `sources.js` | `Sources`: what the player asks for, from the files below |
+| `text.js`, `graphics.js`, `moving.js` | texts, shapes, hit effects and marks drawn by hand, painted when they change |
+| `pictures.js`, `video.js` | pictures, moving pictures, stickers; frames of videos by time |
+| `sound.js` | `Mix`: the sounds, played or mixed without a loudspeaker, through the effects of `web/sound` |
+| `files.js` | reads a file in parts, all of them from one version of it |
+| `export.js` | `exportFilm`: pictures and a mix as an MP4 |
+
+## Use
+
+```js
+import { openFilm, Show } from "./sources/show.js";
+
+const film = openFilm(core, projectText, { files });   // or an object of your own: see "The film"
+const show = await Show.open({ canvas, film, address: (kind, name) => (kind === "media" ? `/media/${project}/${name}` : null), told });
+
+show.resize(960, 540);          // pixels of the canvas, not of the page
+show.at(12.5);                  // the picture of that second
+await show.play();              // from where it stands; call it from a click or a key
+show.time;                      // the second that is heard and seen now
+show.stop();
+show.changed();                 // the project or a file changed: shows it, also while playing
+
+const made = await show.export({ file, progress: (share) => …, signal });
+show.close();
+```
+
+| call | does |
+|---|---|
+| `Show.open({ canvas, film, address, told, device, space, photoBytes })` | Answers a `Show`. Fails in plain words where the browser has no WebGPU. `device` is a `GPUDevice` the page has already; else it asks for one, and for a new one when that is lost. One of the page's own is never replaced: it is told `"lost"`. `photoBytes`: see "What stays in memory" |
+| `use(device)` | Goes on with the page's next device after its own was lost |
+| `resize(width, height)` | Sets the canvas and draws again. Keep the shape of the film. Fewer pixels are quicker: texts are painted for the size they are seen at |
+| `at(seconds)` | Shows that moment at once with what is there. What is still on its way comes into the picture when it arrives; nothing has to be called again. While playing it goes on from there |
+| `play(seconds)` | Plays, with the clock of the sound leading the picture. Resolves when the sound starts. Fails when the browser wants a click first |
+| `stop()` | Stops picture and sound at once. Answers the second |
+| `changed()` | Asks the film for its picture and sounds once more. Call it after every change of the project; it costs one frame. Sound that is already on its way is mixed anew |
+| `forget(name)` | A file has other bytes or is back: it is read again |
+| `textSizes([clip, …])` | How large texts stand in the picture that is shown now, such as for lining them up: `{ clip: [width, height] }`, in pixels of the frame before the clip's own scale. It is the block of letters, or its box when it has one, without outline and shadow, and all of it also while its letters are still coming. A clip that is not in the picture is left out. When a font arrives sizes change: ask again after `"picture"` |
+| `still({ seconds, width, height, notes })` | That moment as an `ImageBitmap`, with every frame of a video exact. For a cover or a picture for an agent. The canvas is not touched. `notes`, when it is given, is a list that gets what could not be shown |
+| `export(…)` | See below |
+| `close()` | Lets go of everything. Not of a `device` or a `film` you gave |
+
+`show.time`, `show.playing`, `show.notes`. **`notes`** is a list of `{ name, problem }` in plain words: files that cannot be read, sound effects that could not be loaded, kinds that are not drawn. Show them; the film goes on without those parts.
+
+`told({ kind })` is called when something happened by itself: `"picture"` with its `seconds` each time the canvas has a new picture, so also when something arrived, `"ended"`, `"note"` when `notes` grew, `"lost"` when the graphics card could not be had again, or the device the page gave is gone.
+
+### The export
+
+```js
+const file = await showSaveFilePicker({ suggestedName: "film.mp4" });
+const stop = new AbortController();
+const made = await show.export({ file, signal: stop.signal, progress, film: openFilm(core, projectText, { files }) });
+```
+
+| field | is |
+|---|---|
+| `film` | The film to write. **Give one that does not change**, opened from the saved text; else the one that is shown, and every edit goes into it |
+| `file` or `writable` | A file handle or a stream. Without either `made.bytes` is the whole film: for short ones |
+| `width`, `height`, `fps` | Else those of the film |
+| `from`, `to` | Seconds. Else all of it |
+| `sound` | `false` for a film without sound |
+| `bitrate`, `soundBitrate` | Bits a second |
+| `progress(share)`, `signal` | How far, 0 to 1; an `AbortSignal` that stops it |
+
+It answers `{ bytes, type, size, frames, seconds, picture, sound, times, notes }`; `times` are the milliseconds each part took. The preview can go on meanwhile. Stopped, failed or with the page closed there is no file, and a file that was there before stays as it was. An export that is stopped is over within a second or so: it waits for the piece of sound at hand. A `writable` of your own is closed only when the film is whole, and aborted otherwise: a server keeps it under another name until it is closed.
+
+H.264 and AAC where the browser has them. Else the next best, and `notes` says so: Chrome on Linux has no AAC and writes Opus.
+
+### The film
+
+What `Show` asks. `openFilm(wasm, text, { scene, files })` makes one from the module of `reel/core.blood`; `files` is the list `media_core` takes. `film.files(list)` tells it of new ones, `film.open(text)` gives it another text, `film.close()` ends it. An editor whose module already holds the project gives an object of its own, and saves reading the text after each edit:
+
+```js
+{
+	wasm,                                  // its exports: memory, blood_alloc, blood_free
+	width, height, fps, seconds,           // of the scene; asked anew each time
+	frame(ticks, at, cells),               // as frame_core answers, without handle and scene
+	sounds(from, to, at, cells),           // as sounds_core answers
+	again(),                               // as again_core
+	made,                                  // a number that changes when the module starts counting anew: another
+	                                       // handle, or a new window after it stopped
+}
+```
+
+### What the page and the server have to give
+
+- **`address(kind, name)`**: a URL, or a promise of one. `media` is a file of the project by its id: videos, pictures, sounds, colour tables. `sticker` is a sticker by its id. `sound` is a sound of the library: its name in the frame is where it came from, usually a URL that can be answered as it is, or by a copy the server keeps. `null` when there is none: a note says so.
+- **A route with ranges.** Videos and sounds are read in parts of 0.5 to 8 MB: `Range: bytes=a-b` has to answer 206 with `Content-Range`. Without it a file is loaded whole. `Accept-Ranges`, a `Content-Length` and a stable URL for the same bytes. With an `ETag`, each part is asked for with `If-Match`; a 412 means the file changed: it is opened again, and `notes` says so. The server's `/media/PROJECT/ID` does all of this.
+- **The size of each picture and video**, and whether it has sound (`silent`), for `files`. Without a size a picture is drawn at its own pixels instead of fitted into the film.
+- **The fonts** of the texts, in `document.fonts`. A text is painted again when its font comes; an export waits for it.
+- **`mediabunny`** by its name, in an import map of the page: `{ "imports": { "mediabunny": "…/mediabunny/dist/bundles/mediabunny.mjs" } }`. The version is in `package.json` here.
+
+## What it draws, and how
+
+Texts and shapes are painted with the browser's 2D canvas when they change, at the next size of a ladder above the one on screen, and lie on the card after that. A picture that stays the same costs nothing.
+
+**Texts.** The browser sets the letters, so Arabic, Hindi and emoji come out as in any page. The rules are those of `docs/agent`; where they are silent, this is assumed:
+
+- `fontSize` is a share of the height: size × height / 90 pixels. Letter spacing, the padding and offsets of the box, outlines and the blur of a shadow are pixels of the film.
+- A corner radius of 100 is half the shorter side.
+- How far letters rise, how soft they start and how large a `pop` gets are of our own making.
+- A word that never comes keeps its room. There is no setting for a glow in the frame; a glow is a layer effect.
+- `texts.widths(list, style, height)` answers how wide each text is in one line.
+
+**Shapes.** Rectangle, ellipse, polygon, star, line, arrow, path, icon. Corner radius: a share of the shorter side. Depth of a star: how far its inner corners go in. Dash and line width: pixels of the film. Head of an arrow: a share of its length. A line may reach out of its box and is not cut.
+
+**Hit effects and marks drawn by hand** follow what `docs/agent/models.md` says of them. How the clouds, sparks and lines look in detail is of our own making. A moment always looks the same, since what is random comes from `seed`.
+
+**Boxes.** An image in a box (`box.shape`, `box.fit`) is cut to it or stands whole in its middle, as `reel/README.md` says.
+
+**Moving pictures** (GIF, WebP, PNG, AVIF) go round and round. A photo stands as its file says. Larger than 4096 pixels a side is made smaller once.
+
+**Videos.** The frame of a moment is the last one that has begun; one that begins within a millisecond counts, since WebM rounds to those. One file is opened once, each clip has a decoder of its own. While playing, the nearest decoded frame shows; `still` and `export` wait for the exact one. A damaged stretch keeps the last good picture. A format the browser cannot decode by frames goes through its own player: a frame may be off, and `notes` says so.
+
+**Sound.** Effects, pitch and speed at a kept pitch are those of [`web/sound`](../sound/README.md): one chain for each strip a sound goes through, with tails that ring on after the clip. An export begins its strips early enough that a piece from the middle of a film sounds as it does in the whole. Speed, ramps and playing backwards are read from the points of `reel`, sample by sample. The mix for an export is the one that plays. Of a file with several sound tracks the first is heard.
+
+## A source of its own: 3D
+
+`Show.open({ …, space })` takes a function `(given) => source`. It is called once for the preview, and once more for each still and export: each has a source of its own. `given` is
+
+- `address(kind, name)`, as above, and `changed()`: call it when something arrived and the same moment looks different now.
+- `exact`: true for a still or an export. Then answer nothing until everything of the moment is there.
+- `arrived()`: a number that is another one when a picture, a font or a file has come: a flat clip whose settings are the same can look different then.
+- `flat(layer, frame, scale, keep)`: the picture of a flat clip in the space (video, text, sticker, compound clip) with its effects and masks: `{ texture, width, height }`, or nothing yet. `width` and `height` are how large it stands, in pixels of the frame, with its `scale x` and `scale y` in it and the room a glow takes. Place, turns, opacity and mirroring (a scale below 0) are yours. `scale` is how many pixels you want for one of the frame. Hand the last answer in as `keep`, one for each layer and frame: its texture is used again, or destroyed and replaced. Destroy it when the clip is gone.
+
+| the source has | |
+|---|---|
+| `use(device)` | the `GPUDevice` to draw with, before the first picture and **again after a lost one**: nothing of the old device works any more, make everything anew |
+| `begin()` | a frame begins (may be missing) |
+| `space(frame, layer, scale)` | the picture of a whole space. `frame` and its `items` are those of `web/frame/read.js`, `layer` is the compound clip it is, or null when it is the scene itself |
+| `layer(layer, frame, scale)` | a 3D model, or a text with `text3d.enabled`, that stands alone on a flat canvas. In a space it comes with the `items` |
+| `waiting`, `settled()` | something of the last moment is still on its way; resolves when it is there or cannot come |
+| `notes`, `forget(name)`, `warm(layer, early)` | `{ name, problem }` in plain words; a file has other bytes; this comes in less than a second (the last two may be missing) |
+| `close()` | let go of every texture, buffer and file |
+
+- **The answer** of `space` and `layer` is `{ texture }`, or null: then the clip is left out. The texture is `rgba8unorm`, of that device, usable as `TEXTURE_BINDING`, with colours multiplied by their opacity, and stays yours. **Submit your work before you answer**: the frame is drawn right after. Write into the same texture again, and keep it as it is until the next `begin()`.
+- **Size.** A space is `frame.width × scale` by `frame.height × scale` pixels, and at most the 8192 a card takes. A picture alone says how large it stands with `size: [w, h]` in pixels of the frame, when it is not `layer.width` by `layer.height`; a text has neither, so there always. The drawer puts it at `x`, `y`, turns it by `turn`, scales it and does its effects, masks and opacity.
+- **Time.** `layer.seconds` is the clock of a model, `layer.time` (ticks, 120,000 a second) that of a video. There is no other clock: the same frame has to give the same picture, in any order.
+- **The same moment** can be asked for several times (`exact` asks until nothing is waiting). What did not change should cost nothing. The reader writes into the same objects each frame, so keep values and not its objects; `layer.clip` is the name to keep things by.
+
+## What stays in memory
+
+A project may have any number of files and clips: what is kept has bounds, and what falls out of them is read again when it is needed. All of it for one `Show`; a `still` or an export has the same once more, until it is over.
+
+| | at most |
+|---|---|
+| video files that are open | those the decoders read, and the 6 used before them |
+| video decoders | those on screen or about to begin, and 6 more for 4 seconds; each with some 8 frames, 40 for a moment when it starts |
+| sound files that are open | those heard, and the 8 used last |
+| of each file, bytes as they lie on the disk | 24 MB of a video, 16 MB of a sound |
+| photos and moving pictures, decoded | `photoBytes`, else 384 MB; or what the last 8 pictures of the film and the one to come need |
+| on the graphics card: photos, texts, results that stay the same | 512 MB, or what one moment shows |
+| the project itself | its text, read into the memory of the module: that is the film's, and goes with `film.close()` |
+
+`show.stats` has the numbers of now: `videoFiles`, `decoders`, `soundFiles`, `photos`, `photoBytes`, `kept`, `keptBytes`. `close()` lets go of all of it at once.
+
+A page has one `GPUDevice` for everything that draws: give it to each `Show` with `device`, and shaders are made once.
+
+## Not yet
+
+- 3D spaces and 3D models without `space`: give `space3d` of [`web/space`](../space/README.md). It loads three.js when a film shows the first of them.
+
+## Checks
+
+In [`blood/check/sources`](../../check/sources), all in Chrome with made-up media, by the workflow `blood-sources`: texts, pictures and shapes, video, sound, export, and with real projects through the real module
+
+- `show`: played, stopped, changed, written to a file; boxes, and a 3D scene with a made-up drawer
+- `letgo`: what is stopped, closed, changed or broken while something is on its way
+- `server`: the files come from [`blood/server`](../../server), and one changes while it is open
+- `keeps`: opened and closed 20 times, and a project of 100 files and 1,000 clips
+- `process`: what the process of the page gains in 240 rounds, beside the browser alone with the same requests
+- `long`: an export of three minutes, every frame read again, with the time each part takes

@@ -1,0 +1,107 @@
+/// What the settings are called on the page, and what their sliders go through.
+namespace animation
+
+/// The name of a setting in both languages, by the last part of its name in the project.
+pub fn label_of(key: str) -> Option<(str, str)> {
+    let (en, id): (str, str) = match key {
+        "x" | "centerX" => ("Left and right", "Kiri kanan"),
+        "y" | "centerY" => ("Up and down", "Atas bawah"),
+        "scale" => ("Size", "Ukuran"),
+        "turn" | "rotation" => ("Turn", "Putar"),
+        "opacity" => ("How solid", "Kepekatan"),
+        "volume" => ("Loudness", "Volume"),
+        "z" => ("Near and far", "Maju mundur"),
+        "turnX" => ("Tip over", "Miring depan belakang"),
+        "turnY" => ("Turn sideways", "Miring kiri kanan"),
+        "fontSize" => ("Text size", "Ukuran teks"),
+        "color" => ("Color", "Warna"),
+        "letterSpacing" => ("Space between letters", "Jarak huruf"),
+        "background.color" => ("Box behind", "Kotak di belakang"),
+        "stroke.inner.color" => ("Outline color", "Warna garis tepi"),
+        "fill" => ("Fill color", "Warna isi"),
+        "stroke" | "strokeColor" => ("Line color", "Warna garis"),
+        "strokeWidth" => ("Line width", "Tebal garis"),
+        "strokeAlign" => ("Line lies", "Letak garis"),
+        "cornerRadius" => ("Round corners", "Sudut bulat"),
+        "drawProgress" => ("How much is drawn", "Seberapa tergambar"),
+        "morph" => ("Into the other shape", "Jadi bentuk lain"),
+        "accent" => ("Second color", "Warna kedua"),
+        "bend" => ("Bend", "Lengkung"),
+        "headSize" => ("Arrow head", "Ujung panah"),
+        "width" => ("Width", "Lebar"),
+        "height" => ("Height", "Tinggi"),
+        "feather" | "softness" => ("Soft edge", "Tepi lembut"),
+        "inverted" => ("Turn it over", "Balik"),
+        "intensity" | "strength" => ("Strength", "Kekuatan"),
+        "brightness" => ("Brightness", "Kecerahan"),
+        "contrast" => ("Contrast", "Kontras"),
+        "saturation" => ("Saturation", "Saturasi"),
+        "temperature" => ("Warmth", "Suhu warna"),
+        "tint" => ("Tint", "Rona"),
+        "radius" => ("Reach", "Jangkauan"),
+        "size" => ("Size", "Ukuran"),
+        "colored" => ("In colors", "Berwarna"),
+        "threshold" => ("Only from this bright", "Mulai dari seterang ini"),
+        "amount" => ("How close", "Seberapa dekat"),
+        "ease" => ("Time to get there", "Lama mendekat"),
+        "wear" => ("Dust and scratches", "Debu dan goresan"),
+        "distance" => ("Distance", "Jarak"),
+        "angle" => ("Angle", "Sudut"),
+        "side" => ("Which side", "Sisi mana"),
+        "position" => ("Where", "Posisi"),
+        "similarity" => ("How much goes", "Seberapa banyak hilang"),
+        "spill" => ("Color on the edges", "Warna di tepi"),
+        "showMask" => ("Show what goes", "Lihat yang hilang"),
+        "content" => ("Words", "Kata-kata"),
+        "direction" => ("Direction", "Arah"),
+        "master" => ("All colors", "Semua warna"),
+        "red" => ("Red", "Merah"),
+        "green" => ("Green", "Hijau"),
+        "blue" => ("Blue", "Biru"),
+        _ => return .None,
+    }
+    .Some((en, id))
+}
+
+/// The same, or for a setting without one its key in words: "lightAngle" is "Light angle".
+pub fn label_for(key: str) -> (str, str) {
+    if label_of(key) is .Some(both) { return both }
+    let out = ""
+    let first = true
+    for c in key.replace(".", " ").chars() {
+        let is_upper = c >= 0x41 && c <= 0x5A
+        let is_lower = c >= 0x61 && c <= 0x7A
+        if is_upper && !first { std.text.push_scalar(mut out, 0x20) }
+        std.text.push_scalar(mut out, if is_upper && !first { c + 0x20 } else if is_lower && first { c - 0x20 } else { c })
+        first = false
+    }
+    (out.clone(), out)
+}
+
+/// The slider for the setting `name`: percent for shares, and as far as is usual where the setting itself has no end.
+/// `is_mask`: places and sizes are shares of the clip.
+pub fn slider_of(name: str, limits: picture.Limits, is_mask: bool) -> Slider {
+    let key = name
+    if is_mask {
+        match key {
+            "centerX" | "centerY" => return Slider { least: -100.0, most: 100.0, step: 1.0, unit: "%", scale: 100.0 },
+            "width" | "height" | "scale" => return Slider { least: 0.0, most: 300.0, step: 1.0, unit: "%", scale: 100.0 },
+            "feather" => return Slider { least: 0.0, most: 200.0, step: 1.0 },
+            _ => {}
+        }
+    }
+    match key {
+        "x" | "y" | "z" => Slider { least: -2000.0, most: 2000.0, step: 1.0, unit: "px" },
+        "scale" => Slider { least: 0.0, most: 400.0, step: 1.0, unit: "%", scale: 100.0 },
+        "turn" | "turnX" | "turnY" | "rotation" | "angle" => Slider { least: -180.0, most: 180.0, step: 1.0, unit: "°" },
+        "opacity" | "drawProgress" | "morph" => Slider { least: 0.0, most: 100.0, step: 1.0, unit: "%", scale: 100.0 },
+        "volume" => Slider { least: -60.0, most: 20.0, step: 0.5, unit: "dB" },
+        "fontSize" => Slider { least: 1.0, most: 40.0, step: 0.5 },
+        "letterSpacing" => Slider { least: -20.0, most: 60.0, step: 1.0 },
+        "ease" => Slider { least: 0.0, most: 3.0, step: 0.1, unit: "s" },
+        _ => {
+            let span = limits.max - limits.min
+            Slider { least: limits.min, most: limits.max, step: if span <= 2.0 { 0.01 } else if span <= 20.0 { 0.1 } else { 1.0 } }
+        }
+    }
+}

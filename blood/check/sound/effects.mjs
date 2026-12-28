@@ -8,8 +8,8 @@ import { atWork, CHOICES, delay, FLAGS, lead, NUMBERS, tail, works } from "../..
 import { apart, bend, check, db, finish, make, noise, peak, RATE, rms, sharper, sine, tone, within } from "./lib.mjs";
 
 /** A sound through effects. `then` changes the settings at a second. */
-function through(settings, sound, { then = [], rate = RATE, piece = 4800, right = null } = {}) {
-	const chain = new Chain(rate, settings);
+function through(settings, sound, { then = [], rate = RATE, piece = 4800, right = null, ends = Infinity } = {}) {
+	const chain = new Chain(rate, settings, 0, ends);
 	const [left, other] = [Float64Array.from(sound), Float64Array.from(right ?? sound)];
 	const turns = then.map(([at, next]) => [Math.round(at * rate), next]);
 	for (let at = 0; at < left.length; ) {
@@ -276,6 +276,18 @@ for (const slope of [12, 24, 48]) {
 	const long = make(2, noise(0.2));
 	const drags = Array.from({ length: 60 }, (_, i) => [1 + i / 60, room({ revSize: 50 + (i % 40) })]);
 	const dragged = through(room(), long, { then: drags });
+	// A clip of a second, and how much quieter it gets from 0.1 to 0.5 seconds after its end.
+	const clip = make(2, (i) => (i < RATE ? long[i] : 0));
+	const fades = (settings, ends) => {
+		const out = through(settings, clip, { ends });
+		const tenth = RATE / 10;
+		return db(rms(out, 15 * tenth, 16 * tenth) / rms(out, 11 * tenth, 12 * tenth));
+	};
+	const small = { revOn: true, revMix: 60, revDecay: 0.6 };
+	const echo = { ...small, audioEffect: "echo", audioEffectAmount: 100 };
+	const alone = fades(small, RATE);
+	check("an echo before a reverb goes on until the clip ends", fades(echo, Infinity) > alone + 15, `${fades(echo, Infinity).toFixed(1)} dB, the reverb alone ${alone.toFixed(1)}`);
+	within("and then only the reverb rings", fades(echo, RATE) - alone, -4, 4, " dB");
 	within("a size dragged for a second is still heard", rms(dragged, 1.2 * RATE) / rms(dragged, 0.5 * RATE, RATE), 0.5, 2);
 }
 

@@ -102,7 +102,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 	]);
 	if (guides.packages.includes("animation")) assert.match(guides.get("animation.set").text, /^"set", "value"; "at" when the setting has keys\.$/);
 	// No message of a package is without a guide, but those the server asks for itself.
-	const asked = ["media.of", "media.name"];
+	const asked = ["media.of", "media.name", "media.lost", "media.plan"];
 	// Those of a panel are for the page (contracts/features.md, "A panel").
 	const page = ["panel", "press", "typed", "drop"];
 	for (const pack of guides.packages) {
@@ -149,7 +149,7 @@ test("an agent's four calls: a project, a list that stops at its first refusal, 
 	assert.equal(got.clips, 2);
 	assert.equal(
 		got.text,
-		"project my-short\nscene s: 1080 x 1920, 20 s, gaps on main close\nmain main: take video 0-3 of recording from 95 | a1 video 3-20 of recording from 98",
+		"project my-short\nscene s: 1080 x 1920, 20 s, gaps on main close\ntrack main (main), clips: take video 0-3 of recording from 95 | a1 video 3-20 of recording from 98",
 	);
 	got = await agents.tool("check", { project: "my-short" });
 	assert.deepEqual({ ok: got.ok, problems: got.problems, text: got.text }, { ok: true, problems: 0, text: "Nothing is wrong." });
@@ -176,10 +176,10 @@ test("an agent's four calls: a project, a list that stops at its first refusal, 
 
 	// Its own steps back and forth, and nothing more than it made.
 	got = await agents.tool("do", { ops: [{ do: "undo" }, { do: "undo" }, { do: "redo" }] });
-	assert.equal(got.text, "1 undo: ok\n2 undo: ok\n3 redo: ok");
+	assert.match(got.text, /^1 undo: ok\nTook back \d+ ".+": .+\.\nThe next undo takes \d+ ".+\.\n2 undo: ok\nTook back .+\n.+\n3 redo: ok\nDid again \d+ ".+\.\nThe next redo does \d+ ".+\.$/);
 	got = await agents.tool("read");
 	// What is set on a clip and is not as usual shows on its part of the line.
-	assert.match(got.text, /main main: take video 0-3 of recording from 95 volume -6 \| a1 video 3-20 of recording from 98$/);
+	assert.match(got.text, /track main \(main\), clips: take video 0-3 of recording from 95 volume -6 \| a1 video 3-20 of recording from 98$/);
 	const room = await rooms.open("my-short");
 	assert.equal((await room.flush()).ok, true);
 	const stored = JSON.parse(await fileText(root, "my-short"));
@@ -195,7 +195,7 @@ test("an agent's four calls: a project, a list that stops at its first refusal, 
 	got = await agents.tool("read");
 	assert.equal(got.why, 'There are 2 projects. Send "project" with one of: my-short, my-short-2.');
 	got = await agents.tool("read", { project: "my-short-2" });
-	assert.equal(got.text, "project my-short-2\nscene s: 1920 x 1080, 0 s, gaps on main close\nmain main: empty");
+	assert.equal(got.text, "project my-short-2\nscene s: 1920 x 1080, 0 s, gaps on main close\ntrack main (main): empty");
 });
 
 test("every sample line of the guides runs, in the order of the topics", TIME, async (t) => {
@@ -234,6 +234,47 @@ test("the operations of another feature package run by their full name, and its 
 	assert.equal(got.text, '1 animation.set: "over" is true or false, as "over":true.');
 	const read = await agents.tool("read");
 	assert.match(read.text, /take video 0-20 of recording from 95 opacity 0\.5/);
+});
+
+test("undo says what it took, takes several, or one out of the middle", TIME, async (t) => {
+	const { agents, rooms } = await start(t);
+	const ask = (...ops) => agents.tool("do", { ops }).then((got) => got.text);
+	await ask({ do: "new", name: "Back" });
+	const texts = [["hook", "WAIT FOR IT, it is worth waiting for"], ["end", "Bye"]].map(([id, text], i) => ({ do: "place", text, id, start: i * 3, duration: 2 }));
+	await ask(...texts, { do: "transform", clip: "hook", y: -100 }, { do: "transform", clip: "end", y: -200 }, { do: "transform", clip: "hook", y: -300 });
+	const room = await rooms.open("back");
+	// A field that went and came back can stand at another place of its record.
+	const whole = () => JSON.parse(textOf(room.host));
+	const start_ = whole();
+	const y = (id) => {
+		const { tracks } = JSON.parse(textOf(room.host)).scenes[0];
+		return [tracks.main, ...tracks.overlay].flatMap((track) => track.elements).find((clip) => clip.id === id).params["transform.positionY"];
+	};
+	assert.match(await ask({ do: "undo", list: true }), /^1 undo: ok\n5 ".+": hook "WAIT FOR IT, it is worth\.\.\."\n4 ".+": end "Bye"\n3 .+\n2 .+\n1 .+$/);
+	// The fourth of five: the others stay.
+	assert.match(await ask({ do: "undo", step: 4 }), /^1 undo: ok\nTook back 4 ".+": end "Bye"\.\nThe next undo takes 5 ".+\.$/);
+	assert.deepEqual([y("hook"), y("end") ?? 0], [-300, 0]);
+	assert.match(await ask({ do: "redo" }), /^1 redo: ok\nDid again 4 ".+\.\nNothing is left to redo\.$/);
+	assert.deepEqual(whole(), start_);
+	// What a later step changed too is refused, and that step is named.
+	assert.match(await ask({ do: "undo", step: 3 }), /^1 undo: Step 3 ".+" can't be taken back: your step 5 ".+": hook ".+" changed the same later\. Take that one back first, or leave this one\.$/);
+	assert.deepEqual(whole(), start_);
+	// Several at once, the newest first, and forward again.
+	assert.match(await ask({ do: "undo", steps: 3 }), /^1 undo: ok\nTook back 4 ".+; 5 ".+; 3 ".+\.\nThe next undo takes 2 ".+\.$/);
+	assert.match(await ask({ do: "redo", steps: 3 }), /^1 redo: ok\nDid again 3 ".+; 5 ".+; 4 ".+\.\nNothing is left to redo\.$/);
+	assert.deepEqual(whole(), start_);
+	assert.match(await ask({ do: "undo", steps: 9 }), /^1 undo: There are only 5 steps to undo\.$/);
+	assert.match(await ask({ do: "undo", step: 12 }), /^1 undo: You have no step 12 to take back\. You have: 4 ".+\.$/);
+	assert.match(await ask({ do: "undo", clip: "hook" }), /^1 undo: "clip" means nothing here\. undo takes "step":4/);
+	assert.match(await ask({ do: "undo", steps: 0 }), /"steps" is how many steps to undo/);
+	// Another writer changed it: nobody's step of this agent is to blame, and none of the three goes.
+	const other = await agents.tool("do", { ops: [{ do: "transform", clip: "end", y: 50 }] }, "someone");
+	assert.equal(other.ok, true, other.text);
+	const now = whole();
+	assert.match(await ask({ do: "undo", steps: 3 }), /^1 undo: Step 4 ".+" can't be taken back: .+somebody changed it since\. Leave it as it is\.$/);
+	assert.match(await ask({ do: "undo", step: 5 }), /^1 undo: ok/);
+	assert.match(await ask({ do: "redo" }), /^1 redo: ok/);
+	assert.deepEqual(whole(), now);
 });
 
 test('a list with "one" is one step: one undo takes all of it back', TIME, async (t) => {
@@ -322,16 +363,16 @@ test("a step the log refuses each time is told, with what to send", TIME, async 
 	assert.equal(agents.again, 2);
 	assert.equal(textOf(room.host), before);
 	const read = await agents.tool("read");
-	assert.match(read.text, /main main: take video 0-3 of recording from 95 \| a1 video 3-6 of recording from 98 \| a2 video 6-20 of recording from 101$/);
+	assert.match(read.text, /track main \(main\), clips: take video 0-3 of recording from 95 \| a1 video 3-6 of recording from 98 \| a2 video 6-20 of recording from 101$/);
 	room.host.propose = propose;
 	// An agent that asks for the gap gets it.
 	assert.equal((await agents.tool("do", { ops: [{ do: "delete", clip: "a1", ripple: false }] })).text, "1 delete: ok deleted=a1");
-	assert.match((await agents.tool("read")).text, /main main: take video 0-3 of recording from 95 \| a2 video 6-20 of recording from 101$/);
+	assert.match((await agents.tool("read")).text, /track main \(main\), clips: take video 0-3 of recording from 95 \| a2 video 6-20 of recording from 101$/);
 	assert.equal((await agents.tool("do", { ops: [{ do: "undo" }] })).ok, true);
 	// Without the field the gap closes, as it does for a person here.
 	const closed = await agents.tool("do", { ops: [{ do: "delete", clip: "a1" }] });
 	assert.equal(closed.text, "1 delete: ok deleted=a1");
-	assert.match((await agents.tool("read")).text, /main main: take video 0-3 of recording from 95 \| a2 video 3-17 of recording from 101$/);
+	assert.match((await agents.tool("read")).text, /track main \(main\), clips: take video 0-3 of recording from 95 \| a2 video 3-17 of recording from 101$/);
 });
 
 // Over HTTP
@@ -378,7 +419,7 @@ test("the four calls over HTTP, for this computer only and for no other site", T
 	got = await post(`${at}/do`, { ops: [{ do: "check" }] });
 	assert.equal(got.json.text, "1 check: ok problems=0 duration=8");
 	got = await ask(`${at}/read`);
-	assert.equal(got.json.text, "project web\nscene s: 1920 x 1080, 8 s, gaps on main close\nmain main: take video 0-8 of recording from 95");
+	assert.equal(got.json.text, "project web\nscene s: 1920 x 1080, 8 s, gaps on main close\ntrack main (main), clips: take video 0-8 of recording from 95");
 	got = await post(`${at}/read`, { project: "web", scene: "s" });
 	assert.equal(got.json.clips, 1);
 	got = await ask(`${at}/check?project=web`);
@@ -387,9 +428,9 @@ test("the four calls over HTTP, for this computer only and for no other site", T
 	got = await post(`${at}/do?agent=other`, [{ do: "place", text: "Hi", duration: 1, id: "hi" }]);
 	assert.equal(got.json.text, "1 place: ok clip=hi");
 	got = await post(`${at}/do`, { ops: [{ do: "undo" }, { do: "undo" }, { do: "undo" }] });
-	assert.equal(got.json.text, "1 undo: ok\n2 undo: There is nothing to undo.\nStopped at 2 of 3. 1 is done. 1 after it was not run.");
+	assert.match(got.json.text, /^1 undo: ok\nTook back 1 ".+\.\nNothing is left to undo\.\n2 undo: There is nothing to undo\.\nStopped at 2 of 3\. 1 is done\. 1 after it was not run\.$/);
 	got = await ask(`${at}/read`);
-	assert.match(got.json.text, /hi text 0-1 "Hi"\nmain main: empty$/);
+	assert.match(got.json.text, /hi text 0-1 "Hi"\ntrack main \(main\): empty$/);
 
 	// What is no call.
 	got = await ask(`${at}/fly`);
@@ -417,7 +458,7 @@ test("the four calls over HTTP, for this computer only and for no other site", T
 	}
 	got = await ask(`${at}/read`, { headers: { host: `localhost:${web.port}`, origin: `http://localhost:${web.port}`, "sec-fetch-site": "same-origin" } });
 	assert.equal(got.status, 200);
-	assert.match(got.json.text, /main main: empty$/, "a refused call changed the project");
+	assert.match(got.json.text, /track main \(main\): empty$/, "a refused call changed the project");
 });
 
 test("the protocol over HTTP: four tools, each program an agent of its own", TIME, async (t) => {
@@ -469,7 +510,7 @@ test("the protocol over HTTP: four tools, each program an agent of its own", TIM
 	got = await post(at, call(9, "do", { ops: [{ do: "undo" }] }), second);
 	assert.equal(got.json.result.content[0].text, "1 undo: There is nothing to undo.");
 	got = await post(at, call(10, "do", { ops: [{ do: "undo" }] }), first);
-	assert.equal(got.json.result.content[0].text, "1 undo: ok");
+	assert.match(got.json.result.content[0].text, /^1 undo: ok\nTook back /);
 
 	// What the protocol has and this server does not.
 	got = await post(at, { jsonrpc: "2.0", id: 11, method: "resources/list" }, first);
@@ -612,14 +653,15 @@ test("the server as run.js starts it, and the protocol passed on to it by anothe
 	await chat.ask("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "check", version: "1" } });
 	assert.deepEqual((await chat.ask("tools/list")).result.tools, TOOLS);
 	let told = await chat.tool("read");
-	assert.equal(told.content[0].text, "project served\nscene s: 1920 x 1080, 20 s, gaps on main close\nmain main: take video 0-20 of recording from 95");
+	assert.equal(told.content[0].text, "project served\nscene s: 1920 x 1080, 20 s, gaps on main close\ntrack main (main), clips: take video 0-20 of recording from 95");
 	told = await chat.tool("do", { ops: [{ do: "split", clip: "take", at: 3 }, { do: "undo" }] });
-	assert.deepEqual(told, { content: [{ type: "text", text: "1 split: ok left=take right=a1\n2 undo: ok" }], isError: false });
+	assert.equal(told.isError, false);
+	assert.match(told.content[0].text, /^1 split: ok left=take right=a1\n2 undo: ok\nTook back \d+ ".+": a1, take\./);
 	// The other program's step is not this one's to undo.
 	told = await chat.tool("do", { ops: [{ do: "undo" }] });
 	assert.equal(told.content[0].text, "1 undo: There is nothing to undo.");
 	got = await ask(`${at}/read`);
-	assert.match(got.json.text, /main main: take video 0-20 of recording from 95$/);
+	assert.match(got.json.text, /track main \(main\), clips: take video 0-20 of recording from 95$/);
 
 	// The server stops: the project is stored, and the chat program is told what to do.
 	server.child.kill("SIGTERM");

@@ -20,10 +20,17 @@ pub fn tabs(kind: Kind) -> Vec<Tab> {
     if kind == .CapCut || kind == .Filmora { out.push(tab(.Bin, "transitions", "Transitions")) }
     out.push(tab(.Bin, "scenes", "Scenes"))
     out.push(tab(.Bin, "setup", "Setup"))
-    out.push(tab(.Settings, "properties", "Properties"))
-    out.push(tab(.Settings, "sound", "Sounds"))
+    // Beside the preview a tab is only there while its panel has parts for what is selected.
+    out.push(tab(.Settings, "text", "Text"))
+    out.push(tab(.Settings, "place", "Transform"))
+    out.push(tab(.Settings, "sound", "Sound"))
+    out.push(tab(.Settings, "looks", "Effects"))
+    out.push(tab(.Settings, "animation", "Animation"))
     out
 }
+
+/// Whether some tab is of this feature.
+pub fn is_feature(feature: str) -> bool { tabs(.CapCut).any({ one => one.feature == feature }) }
 
 /// Which of these tabs is the open one, by its feature: a style can have more tabs than another, so its number
 /// says nothing. Transitions are with the effects where they have no tab of their own.

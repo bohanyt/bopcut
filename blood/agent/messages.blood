@@ -174,8 +174,9 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
             }
             count += t.clips.len()
             let locked = if t.locked { " (locked)" } else { "" }
-            let all = if spans.is_empty() { "empty" } else { std.text.join(spans, " | ") }
-            lines.push("${kind} ${t.id}${locked}: ${all}")
+            // The id of a track and those of its clips look alike: the line says which is which.
+            let all = if spans.is_empty() { ": empty" } else { ", clips: ${std.text.join(spans, " | ")}" }
+            lines.push("track ${t.id} (${kind})${locked}${all}")
         }
     }
     // What a person or an agent left to be read, and is not done yet.

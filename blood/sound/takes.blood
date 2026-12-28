@@ -1,0 +1,307 @@
+/// Takes of a voice: recordings of the same words said again, of which one plays. The clip of a voice remembers all of
+/// them, so that another one can be chosen at any time, also after the project was closed.
+namespace sound
+
+/// `[{"media":"voice-1","length":3.2,"name":"Voice 1"}]`, in the order they were recorded.
+priv const TAKES: str = "voice.takes"
+
+priv struct Take { media: str, length: f64, name: str }
+
+priv fn takes_in(list: std.json.DocNode) -> Vec<Take> {
+    let out: Vec<Take> = []
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(item) {
+        let media = word_in(item, "media")
+        let read = feature.number(item, "length") catch { _wrong => .None }
+        let length = read ?? 0.0
+        if media.is_empty() || !(length > 0.0) { continue }
+        out.push(Take { media, length, name: word_in(item, "name") })
+    }
+    out
+}
+
+priv fn takes_of(c: project.Clip) -> Vec<Take> {
+    let .Some(.Json(text)) = c.params.get_view(TAKES) else { return [] }
+    let doc = std.json.Doc.parse(text) catch { _bad => return [] }
+    takes_in(doc.root())
+}
+
+priv fn takes_json(all: Vec<Take>) -> str {
+    let out: Vec<str> = []
+    for t in all {
+        let v = feature.Values.new()
+        v.text("media", t.media)
+        v.number("length", t.length)
+        v.text("name", t.name)
+        out.push(v.done())
+    }
+    "[${std.text.join(out, ",")}]"
+}
+
+/// The take that a clip plays, as its place in the list.
+priv fn playing(c: project.Clip) -> Option<u64> {
+    let media = source_of(c)
+    takes_of(c).find_index({ t => t.media == media })
+}
+
+/// Whether the clip still plays all of its take, at its own speed.
+priv fn is_whole(c: project.Clip) -> bool {
+    let all = takes_of(c)
+    let media = source_of(c)
+    let i = all.find_index({ t => t.media == media }) ?? return false
+    c.trim_start == tempo.Time.ZERO && c.trim_end == tempo.Time.ZERO && c.retime.is_none() && c.duration == tempo.Time.seconds(all[i].length)
+}
+
+/// The clip that has this recording among its takes.
+priv fn holder_of(s: project.Scene, media: str) -> Option<str> {
+    for at in s.clips_where({ c => c.params.get_view(TAKES).is_some() }) {
+        let c = s.clip_at(at) ?? continue
+        if takes_of(c).any({ t => t.media == media }) { return .Some(c.id.clone()) }
+    }
+    .None
+}
+
+priv fn has_room(t: project.Track, from: tempo.Time, to: tempo.Time, without: str) -> bool {
+    t.kind == .Audio && !t.locked && !t.clips.any({ c => c.id != without && c.start < to && from < c.end() })
+}
+
+/// The audio track for a new take: the one asked for, or the first that has room and is heard.
+priv fn seat_for(s: project.Scene, wanted: str, from: tempo.Time, to: tempo.Time) -> Option<str> {
+    if s.track(wanted) is .Some(t) { if !t.muted && has_room(t, from, to, "") { return .Some(t.id.clone()) } }
+    for t in s.tracks.audio { if !t.muted && has_room(t, from, to, "") { return .Some(t.id.clone()) } }
+    .None
+}
+
+/// Puts a new clip on such a track, or on one of its own.
+priv fn put_voice(mut b: Bench, move c: project.Clip, wanted: str) fails { No } {
+    let to: timeline.Where = .New { at: .First }
+    if seat_for(b.p.scenes[0], wanted, c.start, c.end()) is .Some(track) { to = .On(track) }
+    let edits = timeline.add(b.p.scenes[0], b.how, mut b.ids, move c, to) catch { why => fail said(why, b.p.scenes[0]) }
+    use_edits(mut b, move edits)?
+}
+
+/// The scene alone on a bench, for a step made of several actions.
+priv fn bench_for(ask: std.json.DocNode, p: project.Project, s: project.Scene, prefix: str) -> Bench fails { No } {
+    Bench {
+        p: project.Project { metadata: project.Metadata { id: "" }, settings: p.settings.clone(), scenes: [s.clone()] }
+        // The marks of a person are added at the end, once.
+        how: timeline.How { fps: p.settings.fps, by: .Agent, over: is_person(ask)? || may_change_all(ask)? }
+        ids: timeline.Ids.new(prefix)
+    }
+}
+
+/// The clip plays the take `i` of `all` from now on. A take too long for the place goes to another track.
+priv fn swap_take(mut b: Bench, id: str, all: Vec<Take>, i: u64) fails { No } {
+    let s = b.p.scenes[0].clone()
+    let old = s.clip(id) ?? fail no_clip(s, id)
+    let c = old.to_owned()
+    let whole = tempo.Time.seconds(all[i].length)
+    c.content = .Sound(all[i].media.clone())
+    c.name = all[i].name.clone()
+    c.duration = whole
+    c.source_duration = .Some(whole)
+    c.params.set(TAKES, .Json(takes_json(all)))
+    let track = "${s.track_of(id) ?? ""}"
+    let fits = if s.track(track) is .Some(t) { has_room(t, c.start, c.end(), id) } else { false }
+    if fits {
+        use_edits(mut b, [.In { scene: s.id.clone(), edit: .ReplaceClip { id: id.clone(), clip: Box.new(move c) } }])?
+        return
+    }
+    let gone = timeline.delete(s, b.how, mut b.ids, [id.clone()]) catch { why => fail said(why, s) }
+    use_edits(mut b, move gone)?
+    put_voice(mut b, move c, "")?
+}
+
+priv fn take_answer(id: str, all: Vec<Take>, i: u64) -> feature.Values {
+    let v = feature.Values.new()
+    v.text("clip", id)
+    v.count("take", i + 1)
+    v.count("takes", all.len())
+    v
+}
+
+/// `sound.take`: puts a recording on the timeline. With `"again"` it is another take of what that clip says, and takes
+/// its place. Where somebody cut, trimmed or moved that clip since, or locked it, it stays, and the take gets a clip of
+/// its own. Sent twice, it is done once.
+priv fn take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let media = field_text(ask, "media")? ?? fail no("\"media\" is missing: the id of the recording among the project's files.")
+    let long = field_number(ask, "length")? ?? 0.0
+    // Never longer than the file, not by a part of a millisecond either.
+    let length = std.f64.floor(long * 1000.0) / 1000.0
+    if !(length > 0.0) { fail no("\"length\" is how long the recording is, in seconds, as \"length\":3.2.") }
+    let at = number_from(ask, "at", 0.0, 1000000.0, " seconds")?
+    let new = Take { media: media.clone(), length, name: field_text(ask, "name")? ?? media.clone() }
+    if holder_of(s, media) is .Some(id) {
+        let c = s.clip(id) ?? fail no_clip(s, id)
+        return feature.says(take_answer(id, takes_of(c), playing(c) ?? 0))
+    }
+    let b = bench_for(ask, p, s, "take")?
+    let all: Vec<Take> = []
+    let start = tempo.Time.seconds(at ?? 0.0)
+    if field_text(ask, "again")? is .Some(id) {
+        let c = s.clip(id) ?? fail no_clip(s, id)
+        all = takes_of(c)
+        if at.is_none() { start = c.start }
+        if is_whole(c) && c.start == start && !is_locked(s, id) {
+            all.push(move new)
+            let i = all.len() - 1
+            swap_take(mut b, id, all, i)?
+            return answer(ask, p, "Another take", std.mem.take(mut b.edits), take_answer(id, all, i))?
+        }
+    } else if at.is_none() { fail no("\"at\" is missing: where the recording starts on the timeline, in seconds, as \"at\":12.5.") }
+    let name = new.name.clone()
+    all.push(move new)
+    let whole = tempo.Time.seconds(length)
+    let c = project.Clip { id: "", name, content: .Sound(media.clone()), start, duration: whole, source_duration: .Some(whole) }
+    c.params.set(TAKES, .Json(takes_json(all)))
+    put_voice(mut b, move c, field_text(ask, "track")? ?? "")?
+    let made = timeline.new_clips(b.edits)
+    answer(ask, p, "Record a voice", std.mem.take(mut b.edits), take_answer(if made.is_empty() { "" } else { made[0] }, all, all.len() - 1))?
+}
+
+/// `sound.choose_take`: another take of a voice, by its number from 1 or by its file.
+priv fn choose_take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let id = field_text(ask, "clip")? ?? fail no("\"clip\" is missing. sound.takes lists the voices that were recorded.")
+    let c = s.clip(id) ?? fail no_clip(s, id)
+    let all = takes_of(c)
+    if all.is_empty() { fail no("\"${id}\" has no takes: it was not recorded here. sound.takes lists those that were.") }
+    let wanted = field_text(ask, "take")? ?? ""
+    let i = all.find_index({ t => t.media == wanted }) ?? all.len()
+    if i == all.len() { for k in 0..all.len() { if "${k + 1}" == wanted { i = k } } }
+    if i == all.len() { fail no("\"take\" is a number from 1 to ${all.len()}, as \"take\":1. sound.takes lists them.") }
+    if playing(c) == .Some(i) { fail no(SAME) }
+    if is_locked(s, id) { fail no("Locked: ${id}. Only a person unlocks a clip or its track. Leave it as it is.") }
+    if !is_whole(c) { fail no("\"${id}\" was cut or trimmed since it was recorded, and another take has its words at other times. Place that one yourself: it is the file \"${all[i].media}\".") }
+    let b = bench_for(ask, p, s, "take")?
+    swap_take(mut b, id, all, i)?
+    answer(ask, p, "Choose a take", std.mem.take(mut b.edits), take_answer(id, all, i))?
+}
+
+/// `sound.takes`: every voice that was recorded here, a line each.
+priv fn list_takes(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let only = field_text(ask, "clip")? ?? ""
+    let rows: Vec<str> = []
+    let count: u64 = 0
+    for place in s.clips_where({ c => c.params.get_view(TAKES).is_some() && (only.is_empty() || c.id == only) }) {
+        let c = s.clip_at(place) ?? continue
+        let all = takes_of(c)
+        let now = playing(c) ?? all.len()
+        let row: Vec<str> = []
+        for i in 0..all.len() {
+            let plays = if i == now { " (plays)" } else { "" }
+            row.push("${i + 1} \"${all[i].name}\" ${num(all[i].length)}s$plays")
+        }
+        if row.is_empty() { continue }
+        rows.push("${c.id} at ${sec(c.start)}: ${std.text.join(row, ", ")}")
+        count += 1
+    }
+    if count == 0 { fail no(if only.is_empty() { "No voice was recorded here yet. A person does that in the Sounds tab." } else { "\"${only}\" has no takes: it was not recorded here." }) }
+    let v = feature.Values.new()
+    v.count("voices", count)
+    .Says { values: v.done(), text: std.text.join(rows, "\n") }
+}
+
+/// A silence this long is made shorter, to so many seconds: half of them stay on each side.
+priv const LONG_PAUSE: f64 = 0.6
+priv const LEFT_OF_IT: f64 = 0.3
+
+/// The seconds of a clip's file in which it is quiet: `"pauses"`, or what lies between the words of the file.
+priv fn pauses_in(ask: std.json.DocNode, c: project.Clip) -> Vec<(f64, f64)> fails { No } {
+    let out: Vec<(f64, f64)> = []
+    if ask.get("pauses") is .Some(list) {
+        let wrong = "\"pauses\" is when it is quiet, in seconds of the file, as \"pauses\":[[0.9,2.1],[4,5.3]]."
+        if !list.is_array() { fail no(wrong) }
+        let items = list.elems()
+        while items.next(list) is .Some(item) {
+            let pair = numbers_of(item) ?? fail no(wrong)
+            if pair.len() != 2 || pair[1] < pair[0] { fail no(wrong) }
+            out.push((pair[0], pair[1]))
+        }
+        return out
+    }
+    let said = word_times(ask, source_of(c))
+    if said.is_empty() { fail no("It is not known when \"${c.id}\" is quiet. Send \"pauses\" in seconds of its file, as \"pauses\":[[0.9,2.1]], or the words of the recording once with media.words.") }
+    let end = said[0].1
+    for x in said {
+        if x.0 > end { out.push((end, x.0)) }
+        end = std.f64.max(end, x.1)
+    }
+    out
+}
+
+/// The stretches of the timeline to take out of a clip, on whole frames, in the order of time.
+priv fn cuts_for(how: timeline.How, c: project.Clip, pauses: Vec<(f64, f64)>, longest: f64, leave: f64) -> Vec<(tempo.Time, tempo.Time)> {
+    let speed = picture.Speed.new(c.retime, c.trim_start)
+    let grid = how.fps.grid()
+    let out: Vec<(tempo.Time, tempo.Time)> = []
+    for x in pauses {
+        if x.1 - x.0 < longest { continue }
+        let one = speed.clip_at((x.0 + leave / 2.0) * tempo.SECOND.to_f64())
+        let two = speed.clip_at((x.1 - leave / 2.0) * tempo.SECOND.to_f64())
+        let from = grid.ceil(c.start.add(tempo.Time.nearest(std.f64.min(one, two))))
+        let to = grid.floor(c.start.add(tempo.Time.nearest(std.f64.max(one, two))))
+        // Silence at the ends of a clip stays: a trim takes it, and what was said keeps its place.
+        let begins = speed.clip_at(x.0 * tempo.SECOND.to_f64())
+        let ends = speed.clip_at(x.1 * tempo.SECOND.to_f64())
+        if std.f64.min(begins, ends) <= 0.0 || std.f64.max(begins, ends) >= c.duration.ticks.to_f64() { continue }
+        if from <= c.start || to >= c.end() || to.sub(from) < how.frame() { continue }
+        out.push((from, to))
+    }
+    out.sort_by({ a, b => a.0.cmp(b.0) })
+    out
+}
+
+/// Cuts a clip in two, and answers the part from `at` on.
+priv fn cut_at(mut b: Bench, id: str, at: tempo.Time) -> str fails { No } {
+    let edits = timeline.split(b.p.scenes[0], b.how, mut b.ids, [id.clone()], at, .Both) catch { why => fail said(why, b.p.scenes[0]) }
+    use_edits(mut b, move edits)?
+    let track = "${b.p.scenes[0].track_of(id) ?? ""}"
+    let t = b.p.scenes[0].track(track) ?? fail no(SAME)
+    for c in t.clips { if c.start == at { return c.id.clone() } }
+    fail no("The clip can't be cut at ${sec(at)} s.")
+}
+
+/// `sound.tighten`: makes the long silences of a recording short. The parts after them move up; other clips stay.
+priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let id = field_text(ask, "clip")? ?? fail no("\"clip\" is missing. Send the id of the recording's clip. Clips with sound: ${some_of(heard_clips(s))}.")
+    let c = s.clip(id) ?? fail no_clip(s, id)
+    if !is_heard(c) { fail no(silent_line(s, c)) }
+    if is_compound(c) { fail no("\"${id}\" is a compound clip. Open it, and send a clip inside it.") }
+    if is_locked(s, id) { fail no("Locked: ${id}. Only a person unlocks a clip or its track. Leave it as it is.") }
+    let at = field_number(ask, "at")?
+    if field_flag(ask, "whole")? == Option.Some(true) {
+        let moved = if at is .Some(x) { c.start != tempo.Time.seconds(x) } else { false }
+        if moved || !is_whole(c) { fail no("Somebody changed \"${id}\" since it was recorded. It stays as it is.") }
+    }
+    let longest = number_from(ask, "longest", 0.2, 10.0, " seconds")? ?? LONG_PAUSE
+    let leave = number_from(ask, "leave", 0.0, 5.0, " seconds")? ?? LEFT_OF_IT
+    let b = bench_for(ask, p, s, "part")?
+    let cuts = cuts_for(b.how, c, pauses_in(ask, c)?, longest, leave)
+    if cuts.is_empty() { fail no("No silence inside \"${id}\" is as long as ${num(longest)} s. Nothing changes.") }
+    let parts: Vec<str> = []
+    let removed = tempo.Time.ZERO
+    // From the last one on, so that the times of the others stay right.
+    for i in 0..cuts.len() {
+        let from = cuts[cuts.len() - 1 - i].0
+        let to = cuts[cuts.len() - 1 - i].1
+        parts.push(cut_at(mut b, id, to)?)
+        let middle = cut_at(mut b, id, from)?
+        let gone = timeline.delete(b.p.scenes[0], b.how, mut b.ids, [middle]) catch { why => fail said(why, s) }
+        use_edits(mut b, move gone)?
+        shift_on(mut b, parts, from.sub(to))?
+        removed = removed.add(to.sub(from))
+    }
+    parts.push(id.clone())
+    parts.reverse()
+    let v = feature.Values.new()
+    v.text("clip", id)
+    v.json("parts", list_json(parts))
+    v.number("removed", removed.to_seconds())
+    v.number("end", end_on(b, parts[parts.len() - 1]).to_seconds())
+    answer(ask, p, "Tighten pauses", std.mem.take(mut b.edits), v)?
+}

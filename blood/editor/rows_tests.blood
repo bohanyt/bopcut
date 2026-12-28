@@ -27,8 +27,8 @@ test "a track is muted, hidden and locked from its buttons, and undo takes that 
 }
 
 test "dozens of tracks scroll up and down, names and clips together" {
-    let p = open_with(many_tracks(20)) // 41 tracks of 32 points; 264 are in view
-    assert p.app.rows.len() == 41 && p.shows(lane(8)) && !p.shows(lane(9))
+    let p = open_with(many_tracks(20)) // 41 tracks of 32 points; 318 are in view
+    assert p.app.rows.len() == 41 && p.shows(lane(9)) && !p.shows(lane(10))
     let few = p.win.node_count()
     p.wheel(500.0, DOWN + 100.0, 0, 330)
     assert p.app.down == 330.0 && p.app.scroll == 0
@@ -46,9 +46,9 @@ test "dozens of tracks scroll up and down, names and clips together" {
     p.press(clip(12, 112))
     assert p.picked() == "c112"
     p.wheel(60.0, DOWN + 100.0, 0, 9000) // over the names
-    assert p.app.down == 41.0 * 32.0 - 264.0 && p.rect(lane(40)).bottom() == DOWN + 264.0
+    assert p.app.down == 41.0 * 32.0 - 318.0 && p.rect(lane(40)).bottom() == DOWN + 318.0
     let thumb = p.rect(root().child("tl").child("down").child("thumb"))
-    assert thumb.bottom() <= DOWN + 264.0 && thumb.bottom() > DOWN + 260.0
+    assert thumb.bottom() <= DOWN + 318.0 && thumb.bottom() > DOWN + 314.0
     p.drag(thumb.x + 4.0, thumb.y + 10.0, 0.0)
     p.at(ui.engine.EV_DOWN, thumb.x + 4.0, thumb.y + 10.0)
     p.at(ui.engine.EV_MOVE, thumb.x + 4.0, 0.0)
@@ -59,7 +59,7 @@ test "dozens of tracks scroll up and down, names and clips together" {
 test "a larger window shows more tracks and never scrolls past the end" {
     let p = open_with(many_tracks(8)) // 17 tracks, 544 points
     p.wheel(500.0, DOWN + 100.0, 0, 9000)
-    assert p.app.down == 280.0
+    assert p.app.down == 226.0
     p.app.resize(1000.0, 1000.0)
     p.send(ui.engine.EV_RESIZE, 0, 1000 * 16, 1000 * 16)
     assert p.rect(lane(16)).bottom() == p.app.tracks_y() + 544.0 - p.app.down && p.app.down < 200.0

@@ -7,6 +7,7 @@
 //         http://127.0.0.1:3127/media   the files of a project's bin, for the pages (media-http.js)
 //         http://127.0.0.1:3127/folders the folders the person opens (folders-http.js)
 //         http://127.0.0.1:3127/versions the earlier versions of a project (versions-http.js)
+//         http://127.0.0.1:3127/projects a project as one file, what takes space (projects-http.js)
 //         http://127.0.0.1:3127/given   what a message needs from outside (given-http.js)
 //         http://127.0.0.1:3127/agent   the agents' calls (agent-http.js), /agent/mcp for the protocol
 //
@@ -36,6 +37,8 @@ import { givenHandler } from "./given-http.js";
 import { serve } from "./http.js";
 import { mcp, remote, stdio } from "./mcp.js";
 import { mediaHandler } from "./media-http.js";
+import { projectsHandler } from "./projects-http.js";
+import { soundsHandler } from "./sounds-http.js";
 import { startRooms } from "./server.js";
 import { versionsHandler } from "./versions-http.js";
 
@@ -105,7 +108,7 @@ if (asked.help !== undefined || asked._[0] === "help") {
 	const agents = agentsOf(open, asked.folders);
 	const port = Number(asked.port ?? 3127);
 	if (!Number.isInteger(port) || port < 0 || port > 65535) stop("--port is a number from 0 to 65535.");
-	const web = await serve(open, { port, also: [mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), givenHandler(agents), agentHandler(agents)] }).catch((error) =>
+	const web = await serve(open, { port, also: [mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), agentHandler(agents)] }).catch((error) =>
 		stop(error.code === "EADDRINUSE" ? `Port ${port} is taken. Name another one with --port.` : `The server did not start: ${error.message}`),
 	);
 	console.log(`steps   ${web.url}`);

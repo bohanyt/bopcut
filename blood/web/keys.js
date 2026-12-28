@@ -79,6 +79,18 @@ const LISTS = "#menu, dialog";
 /** The tool of each key. */
 let tools = new Map();
 
+/** Whether a person types letters in this control. A slider and a colour are inputs too, and have none. */
+export const typesIn = (target) =>
+	target instanceof HTMLTextAreaElement ||
+	(target instanceof HTMLInputElement && !/^(range|color)$/.test(target.type));
+
+/** Gives a plain key pressed on a control of the page to the editor. */
+export function toEditor(event) {
+	event.preventDefault();
+	const code = event.key === "Escape" ? 27 : event.key.codePointAt(0);
+	if (!event.repeat) inject(EV.key, event.shiftKey ? SHIFT : 0, code, 0);
+}
+
 /** Takes the list of shortcuts in use. */
 export function setKeys(list) {
 	tools = new Map(list.map(({ key, tool }) => [key, tool]));
@@ -141,7 +153,9 @@ export function passKeys() {
 			const tool = tools.get(key);
 			if (!tool) return;
 			const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
-			if (target instanceof HTMLInputElement && tool !== "save") return;
+			if (typesIn(target) && tool !== "save") return;
+			// The arrows and letters of a slider or an open list are its own.
+			if (plain && target.matches?.("input, select")) return;
 			if (plain && target.closest?.(LISTS)) return;
 			// Space on a button presses the button.
 			if (key === "space" && target.closest?.("button, a, [role=button]")) return;

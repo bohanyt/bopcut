@@ -79,7 +79,7 @@ The guides an agent reads are in `guides.txt`: a topic for each operation, with 
 
 | Message | Fields | Does |
 |---|---|---|
-| `agent.read` | | The scene in a few lines, after the first line of the answer: one line for each track, its clips in their order as `id kind start-end` and what they show. A clip's part also names what is set on it and is not as usual (`x`, `y`, `scale`, `turn`, `opacity`, `volume`, `moves` for keyframes), its speed, its group, the scene a compound clip shows and the angle of a multicam clip. The notes that are open follow, a line each |
+| `agent.read` | | The scene in a few lines, after the first line of the answer: one line for each track, as `track a1 (audio), clips: song audio 0-20 of music \| end audio 20-25 of music`: the track's id, then its clips in their order as `id kind start-end` and what they show. A clip's part also names what is set on it and is not as usual (`x`, `y`, `scale`, `turn`, `opacity`, `volume`, `moves` for keyframes), its speed, its group, the scene a compound clip shows and the angle of a multicam clip. The notes that are open follow, a line each |
 | `agent.check` | | What is wrong, a line each with what to send: a timeline without clips, a main track that starts late or has a gap, clips on each other, an empty text. `got.problems` counts them |
 | `agent.place` | `duration`; `media` and `kind` (`video`, `image`, `audio`), or `text`; `start`, `from` (where in the file it begins), `length` (of the whole file), `rate` (its speed; `duration` stays the time on the timeline), `track`, `id`, `name`; `insert`; `fill` (`top`, `bottom`, `left`, `right`) with `width`, `height` | Puts a new clip in. Without `track` it goes to the first track with room, or a new one; a video starts an empty main track. A file lies in the middle, as large as fits in the frame; `fill` makes it cover the frame, and needs the size of the file in pixels |
 | `agent.split` | `clip`, `at` | Cuts a clip in two. The left part keeps the id, `got.right` is the new one |
@@ -105,7 +105,7 @@ The guides an agent reads are in `guides.txt`: a topic for each operation, with 
 | `agent.note` | `text`, `start`, `end`, `clips` | Leaves the person a note at that time, or about the time up to `end`. `got.note` is its id |
 | `agent.resolve_note` | `note`, `resolved` | Marks a note as done, so that `read` no longer lists it |
 | `agent.delete_note` | `note` | Takes away a note an agent wrote that nobody answered. A person's note stays |
-| `undo`, `redo` | | Take the agent's last step back, or do it again |
+| `undo`, `redo` | `steps`: how many; for `undo` also `step`: one by its number, or `list` | Take the agent's last step back, or do it again, and say which it was and which is next. A step out of the middle goes alone when no later one changed the same; otherwise the refusal names that one. Several go all or not at all |
 
 Every message may name a `scene`; without it the open one is meant.
 

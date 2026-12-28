@@ -3,7 +3,7 @@
 // The levels are those of the old editor's test of its pitch.
 
 import { Stretch } from "../../web/sound/stretch.js";
-import { apart, bend, check, finish, make, noise, peak, RATE, rms, tone, within } from "./lib.mjs";
+import { apart, bend, check, db, finish, make, noise, peak, RATE, rms, tone, within } from "./lib.mjs";
 
 /** Four seconds of 200 Hz with an overtone, silent from 1 to 1.5. */
 const tones = (i) => (i < 0 || i >= 4 * RATE || (i >= RATE && i < 1.5 * RATE) ? 0 : 0.3 * Math.sin((2 * Math.PI * 200 * i) / RATE) + 0.1 * Math.sin((2 * Math.PI * 600 * i) / RATE));
@@ -75,8 +75,19 @@ for (const [name, speed, more] of [["1.5 times as fast", 1.5, { keepsPitch: true
 const steady = play([[0, 1, 1.6], [2, 1, 3.6]], { pitch: 4 });
 within("no click where two rows of grains meet", bend(steady) / (0.3 * (0.0333 ** 2) + 0.1 * (0.0989 ** 2)), 0, 3);
 
+// A tone of the file that would come out higher than the mix can hold must not come back as another one.
+const high = (hz) => (i) => 0.3 * Math.sin((2 * Math.PI * hz * i) / RATE);
+for (const [name, points, more, hz, comes] of [["twice as fast as a tape", [[0, 1, 0], [2, 1, 4]], {}, 16000, 9000], ["an octave up", [[0, 1, 0], [2, 1, 2]], { pitch: 12 }, 16000, 9000], ["four times as fast as a tape", [[0, 1, 0], [1, 1, 4]], {}, 9000, 4500], ["backwards, twice as fast", [[0, 1, 4], [2, 1, 0]], {}, 16000, 9000]]) {
+	const gone = play(points, more, { sound: high(hz) });
+	within(`${name}: ${hz} Hz is silent`, db(rms(gone, 9600, gone.length - 9600) / rms(make(1, high(hz)))), -200, -50, " dB");
+	const there = play(points, more, { sound: high(comes) });
+	within(`${name}: ${comes} Hz is as loud as it was`, db(rms(there, 9600, there.length - 9600) / rms(make(1, high(comes)))), -1, 0.5, " dB");
+}
+const tape = play([[0, 1, 0], [2, 1, 4]], {}, { sound: long });
+within("a tape stays a tape", apart(tape, make(2, (i) => long(2 * i)), 100, 95000), 0, 0.001);
+
 const flat = (list) => Float64Array.from(list.flat());
-check("who needs it", !Stretch.needed(flat([[0, 1, 0], [1, 1, 1]]), { keepsPitch: true }) && !Stretch.needed(flat([[0, 1, 0], [1, 1, 2]]), {}) && !Stretch.needed(flat([[0, 1, 0], [1, 1, 1]]), { pitch: "up" }) && Stretch.needed(flat([[0, 1, 0], [1, 1, 2]]), { keepsPitch: true }) && Stretch.needed(flat([[0, 1, 0], [1, 1, 1]]), { pitch: 0.1 }));
+check("who needs it", !Stretch.needed(flat([[0, 1, 0], [1, 1, 1]]), { keepsPitch: true }) && !Stretch.needed(flat([[0, 1, 0], [1, 1, 1.1]]), {}) && Stretch.needed(flat([[0, 1, 0], [1, 1, 2]]), {}) && Stretch.needed(flat([[0, 1, 2], [1, 1, 0]]), {}) && !Stretch.needed(flat([[0, 1, 0], [1, 1, 1]]), { pitch: "up" }) && Stretch.needed(flat([[0, 1, 0], [1, 1, 2]]), { keepsPitch: true }) && Stretch.needed(flat([[0, 1, 0], [1, 1, 1]]), { pitch: 0.1 }));
 
 const hiss = make(30, noise(0.2));
 const read = (i) => hiss[i] ?? 0;

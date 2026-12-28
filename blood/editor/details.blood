@@ -1,5 +1,5 @@
-/// The row at the bottom: the name of the selected clip or the text of the note, or a hint, and news for
-/// the user.
+/// What is selected, at the top of the place beside the preview: the name of the clip or the text of the note
+/// in a field, what it is and when it plays, or a hint.
 namespace editor
 
 fn Editor.details_parts(s: Editor) -> Vec<Part> {
@@ -13,11 +13,11 @@ fn Editor.details_parts(s: Editor) -> Vec<Part> {
         out.push(Part { kind: "field", key: "note $id", label: s.t("Note text"), side: s.text_of(id, kept), on: true })
         out.push(press_part("done", s.t(if n.resolved { "Open again" } else { "Done" }), true))
         out.push(text_part("at", clock_text(n.time.ticks), "quiet"))
-        out.push(text_part("note", s.t(s.note), "plain"))
         return out
     }
     let c = s.only_picked() ?? {
-        out.push(text_part("hint", if s.note.is_empty() { s.hint() } else { s.t(s.note) }, "quiet"))
+        let hint = s.hint()
+        if !hint.is_empty() { out.push(text_part("hint", hint, "empty")) }
         return out
     }
     out.push(text_part("label", s.t(kind_name(c.content)), "quiet"))
@@ -27,7 +27,6 @@ fn Editor.details_parts(s: Editor) -> Vec<Part> {
     if c.content is .Compound { .. } { out.push(press_part("open", s.t("Open"), true)) }
     let speed = if c.retime.is_some() { ", ${speed_name(c)}" } else { "" }
     out.push(text_part("span", "${s.fill_two("{1} to {2}", clock_text(c.start.ticks), clock_text(c.end().ticks))}$speed", "quiet"))
-    out.push(text_part("note", s.t(s.note), "plain"))
     out
 }
 
@@ -40,5 +39,5 @@ fn details_msg(s: Editor, key: str) -> Option<Msg> {
 
 priv fn Editor.hint(s: Editor) -> str {
     if s.picked.len() > 1 { return s.fill("{1} clips selected", "${s.picked.len()}") }
-    s.t(if s.clips > 0 { "Click a clip to select it" } else { "Drop a project file, or a video, picture or sound" })
+    if s.clips > 0 { s.t("Click a clip to select it") } else { "" }
 }

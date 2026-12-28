@@ -27,6 +27,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | `place.drag` | `dx`, `dy`, or the pointer's `from` and `to`; `line` for straight on |
 | `place.resize` | `handle` (`top-left`, `right`, ...), `from` and `to`, or `times` |
 | `place.turn` | `by`, or `from` and `to` |
+| `place.panel`, `place.press`, `place.typed` | See `contracts/features.md`, "A panel". For the page, not for agents |
 
 `drag`, `resize` and `turn` take what a clip is grouped with along, unless `"alone":true`. `"snap":8` lets them stop at the frame and its middle from 8 pixels away (degrees for `turn`), `"safe":true` or a box of shares adds the safe part of the frame, and `"others":true` other clips. The answer's `lines` are what to draw.
 
@@ -41,6 +42,8 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 ```
 
 `from`, `to` and `at` are seconds of the file `media`, `x`, `y`, `width` and `height` shares of its upright picture. Who measures it sends `send` again with `"path"`: rows as those of `points`, with the seconds of the file. The way from there to the timeline (trim, speed) is this package's.
+
+**The tab.** `panel.blood` says what stands in the settings of a selected clip: size, place, turn and how solid, each with its keyframe at the playhead; fitting the frame, filling it or a half of it; lining up, mirror, layers, and behind "more" crop, width and height, and the speed. `press.blood` does a press with the messages above, as one step of a person; the speed goes by the rules of `timeline`, as `agent.speed` does. The page gets the sizes of the files from the server. For a text, whose size only the page knows, it can send `"sizes"` along; without it a text lines up with the middle only.
 
 **Files that are made.** Playing backwards and keeping steady need another file. The clip only says so, in settings that begin with `place.`; `place.wanted` lists the files, each made from a part of the clip's own with a second more on both sides; `place.made` puts it in. A later wish is made from the clip's own file again, and taking all back needs none.
 
@@ -102,6 +105,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | Whatever is sent, nothing breaks, and undo gives the bytes of before | an odd message is answered with a line, and never with a step that can't be made; steps in any order can all be taken back |
 | The sizes of files that the server adds are enough | the sizes of the files that the server adds are enough, and those of the caller go first |
 | A field of the wrong kind is refused, and never read as if it were absent | a field of the wrong kind is refused by its name, and never passed over |
+| The tab for place and size: what it shows, and each press | `panel_tests` |
 | Refusals say what to send | a wrong message is refused with one line that says what to send |
 
 In `timeline`: keyframes at the playhead, loops, sizes that never go through nothing, and clips by a point of a video, in `placing_tests.blood`.

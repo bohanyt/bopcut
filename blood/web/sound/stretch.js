@@ -15,6 +15,17 @@ const FIXED = 5;
 const MEET = 25;
 /** The first look is at every eighth sample. */
 const COARSE = 8;
+/** From this speed on a sound is read here too when its pitch goes up with it: read plainly, its highest tones fold back. */
+const FAST = 1.2;
+/** A sinc in a Hann window: so many of its waves on each side, each in so many steps. */
+const WAVES = 8;
+const FINE = 256;
+const SINC = Float64Array.from({ length: WAVES * FINE + 2 }, (_, i) => {
+	const x = i / FINE;
+	return x >= WAVES ? 0 : x === 0 ? 1 : (Math.sin(Math.PI * x) / (Math.PI * x)) * Math.cos((Math.PI * x) / (2 * WAVES)) ** 2;
+});
+/** Faster than this, only every so many samples are kept from folding. */
+const MOST = 16;
 
 const semitones = (pitch) => {
 	const x = Number(pitch);
@@ -25,10 +36,12 @@ export class Stretch {
 	/** Whether a sound needs this at all: else it is read at the speed of its points. */
 	static needed(points, { pitch = 0, keepsPitch = false } = {}) {
 		if (semitones(pitch) !== 0) return true;
-		if (!keepsPitch) return false;
 		for (let p = 3; p < points.length; p += 3) {
 			const time = points[p] - points[p - 3];
-			if (time > 0 && Math.abs(Math.abs((points[p + 2] - points[p - 1]) / time) - 1) > 1e-3) return true;
+			// A jump takes one tick of the timeline: no speed.
+			if (!(time > 1e-4)) continue;
+			const speed = Math.abs((points[p + 2] - points[p - 1]) / time);
+			if (keepsPitch ? Math.abs(speed - 1) > 1e-3 : speed > FAST) return true;
 		}
 		return false;
 	}
@@ -131,7 +144,7 @@ export class Stretch {
 			}
 		}
 		if (low > high) return [0, 0];
-		const margin = Math.ceil((REACH + LOOK + 1.1 * this.#fastest * HOP * 1.5) * this.#rate) + 4 * COARSE;
+		const margin = Math.ceil((REACH + LOOK + 1.1 * this.#fastest * HOP * 1.5) * this.#rate + WAVES * Math.min(MOST, this.#fastest)) + 4 * COARSE;
 		return [Math.floor(low) - margin, Math.ceil(high) + margin];
 	}
 
@@ -155,6 +168,12 @@ export class Stretch {
 		const { homes, steps, hop, grains, ahead } = part;
 		const far = hop * this.#rate;
 		if (part.meet >= 0) return;
+		if (!this.#keeps && this.#ratio === 1) {
+			// Read like a tape, every grain goes on from the one before it by itself.
+			part.ahead = new Array(grains + 1).fill(0);
+			part.meet = grains;
+			return;
+		}
 		for (let k = ahead.length; k <= Math.min(last, grains - 1); k++) ahead.push(file.like(homes[k - 1] + ahead[k - 1] + steps[k - 1] * far, homes[k], this.#rate));
 		if (last < grains) return;
 		// From the fixed grain at the end backwards, then the place where the two rows differ least.
@@ -197,8 +216,8 @@ export class Stretch {
 			const comes = 0.5 - 0.5 * Math.cos(Math.PI * share);
 			const a = here + steps[k] * share * hop * rate;
 			const b = next + steps[k + 1] * (share - 1) * hop * rate;
-			left[i] = gain * ((1 - comes) * file.at(file.left, a) + comes * file.at(file.left, b));
-			right[i] = gain * ((1 - comes) * file.at(file.right, a) + comes * file.at(file.right, b));
+			left[i] = gain * ((1 - comes) * file.read(file.left, a, steps[k]) + comes * file.read(file.left, b, steps[k + 1]));
+			right[i] = gain * ((1 - comes) * file.read(file.right, a, steps[k]) + comes * file.read(file.right, b, steps[k + 1]));
 		}
 	}
 }
@@ -230,6 +249,24 @@ class Source {
 		if (t < 1e-6) return b;
 		// Lagrange's cubic.
 		return b + t * ((-2 * a - 3 * b + 6 * c - d) / 6 + t * ((a - 2 * b + c) / 2 + (t * (d - a + 3 * (b - c))) / 6));
+	}
+
+	/** A sample of a sound that is read at a speed: tones that would then lie beyond what the mix can hold are left out. */
+	read(data, place, speed) {
+		const every = Math.min(MOST, Math.abs(speed));
+		if (every <= 1) return this.at(data, place);
+		const from = place - this.first;
+		const wide = WAVES * every;
+		const last = Math.min(data.length - 1, Math.floor(from + wide));
+		let [sum, all] = [0, 0];
+		for (let i = Math.max(0, Math.ceil(from - wide)); i <= last; i++) {
+			const at = (Math.abs(i - from) / every) * FINE;
+			const step = at | 0;
+			const share = SINC[step] + (SINC[step + 1] - SINC[step]) * (at - step);
+			sum += data[i] * share;
+			all += share;
+		}
+		return all ? sum / all : 0;
 	}
 
 	/** How far to move away from `home` to find what the file has around `wanted`, in samples. */

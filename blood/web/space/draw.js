@@ -1,0 +1,164 @@
+// Draws a 3D model at a moment into a canvas, or a whole space, with three.js. `source.js` loads this file when a film
+// shows the first of them.
+
+import * as THREE from "three";
+import { dispose, fitLamps, pose, prepare } from "./model.js";
+import { Outline } from "./outline.js";
+import { parse } from "./parse.js";
+import { applyShading } from "./shading.js";
+import { softened } from "./soft-edge.js";
+import { SpaceDrawing } from "./space.js";
+import { Stage, standingBox } from "./stage.js";
+import { sampleTextures } from "./textures.js";
+
+/** One graphics context, and the models that were read for it. */
+export class Painter {
+	#gl;
+	#stage = new Stage();
+	#outline = new Outline();
+	#space = null;
+	#models = new Set();
+	#onLost;
+
+	/** `onLost()` is called when the graphics card was lost; nothing of this painter can be used after that. */
+	constructor({ onLost } = {}) {
+		this.#onLost = onLost;
+		const gl = new THREE.WebGLRenderer({ canvas: new OffscreenCanvas(1, 1), alpha: true, antialias: true });
+		gl.setPixelRatio(1);
+		gl.setClearColor(0x000000, 0);
+		// Costs nothing until a light casts a shadow.
+		gl.shadowMap.enabled = true;
+		gl.shadowMap.type = THREE.PCFShadowMap;
+		gl.domElement.addEventListener("webglcontextlost", this.#isGone);
+		this.#gl = gl;
+	}
+
+	#isGone = () => this.#onLost?.();
+
+	/** A model from the bytes of its file. */
+	async read(bytes) {
+		const { root, animations, isNode } = await parse(bytes);
+		const model = prepare(root, animations, isNode);
+		this.#models.add(model);
+		return model;
+	}
+
+	/**
+	 * Draws `model` as `settings` (see settings.js) say it is when its clip has run to `clock`, into `canvas`, which
+	 * gets this many pixels. `sharp`: pixels for one of the frame. False when the graphics card is gone.
+	 */
+	draw(model, settings, clock, { width, height, sharp, canvas }) {
+		const gl = this.#gl;
+		if (gl.getContext().isContextLost()) return false;
+		gl.setSize(width, height, false);
+		this.#render(model, settings, clock, width, height, sharp);
+		if (canvas.width !== width || canvas.height !== height) [canvas.width, canvas.height] = [width, height];
+		const ink = canvas.getContext("2d");
+		ink.clearRect(0, 0, width, height);
+		const { mode, color, bottom } = settings.background;
+		if (mode === "color" || mode === "gradient") {
+			ink.fillStyle = color;
+			if (mode === "gradient") {
+				ink.fillStyle = ink.createLinearGradient(0, 0, 0, height);
+				ink.fillStyle.addColorStop(0, color);
+				ink.fillStyle.addColorStop(1, bottom);
+			}
+			ink.fillRect(0, 0, width, height);
+		}
+		// With something behind it a picture has no edge.
+		if (mode === "none") softened(ink, gl.domElement, (settings.softEdge / 2) * sharp);
+		else ink.drawImage(gl.domElement, 0, 0);
+		return !gl.getContext().isContextLost();
+	}
+
+	#render(model, settings, clock, width, height, sharp) {
+		const gl = this.#gl;
+		const { scene } = model;
+		const posed = pose(model, settings, clock);
+		applyShading(model.root, settings);
+		sampleTextures(model.root, settings.pixelTextures);
+		scene.add(posed);
+		fitLamps(posed);
+		const camera = cameraOf(settings.camera, width / height);
+		const ground = this.#stage.light(scene, posed, settings, standingBox(model.rest, model.node.object));
+		try {
+			const hasSky = settings.background.mode === "sky";
+			if (hasSky) this.#stage.drawSky(gl, camera, settings);
+			gl.autoClear = !hasSky;
+			gl.render(scene, camera);
+			if (settings.shading === "toon" && settings.toon.outline > 0) {
+				// The line goes around the model, not its ground, and the shadows are there already.
+				if (ground) ground.visible = false;
+				gl.shadowMap.autoUpdate = false;
+				this.#outline.draw(gl, scene, camera, posed, { width: settings.toon.outline * sharp, color: settings.toon.outlineColor, size: [width, height] });
+			}
+		} finally {
+			gl.autoClear = true;
+			gl.shadowMap.autoUpdate = true;
+			if (ground) ground.visible = true;
+			scene.clear();
+		}
+	}
+
+	/**
+	 * Draws a space (see space.js) and answers the canvas it is on, which holds it until the end of the task. `{ canvas,
+	 * isWhole }`, or null when the graphics card is gone.
+	 */
+	space(scene, size) {
+		const gl = this.#gl;
+		if (gl.getContext().isContextLost()) return null;
+		gl.setSize(size.width, size.height, false);
+		this.#space ??= new SpaceDrawing(gl, { cameraOf, outline: this.#outline });
+		const isWhole = this.#space.draw(scene, size);
+		return gl.getContext().isContextLost() ? null : { canvas: gl.domElement, isWhole };
+	}
+
+	/** Whether what `device` drew on a canvas arrives here when it is taken from there: with some cards it does not. */
+	takes(device) {
+		const canvas = new OffscreenCanvas(4, 4);
+		const context = canvas.getContext("webgpu");
+		context.configure({ device, format: "rgba8unorm", alphaMode: "premultiplied" });
+		const encoder = device.createCommandEncoder();
+		encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), clearValue: { r: 0, g: 1, b: 0, a: 1 }, loadOp: "clear", storeOp: "store" }] }).end();
+		device.queue.submit([encoder.finish()]);
+		const ink = this.#gl.getContext();
+		const [texture, frame, pixel] = [ink.createTexture(), ink.createFramebuffer(), new Uint8Array(4)];
+		ink.bindTexture(ink.TEXTURE_2D, texture);
+		ink.texImage2D(ink.TEXTURE_2D, 0, ink.RGBA, ink.RGBA, ink.UNSIGNED_BYTE, canvas);
+		ink.bindFramebuffer(ink.FRAMEBUFFER, frame);
+		ink.framebufferTexture2D(ink.FRAMEBUFFER, ink.COLOR_ATTACHMENT0, ink.TEXTURE_2D, texture, 0);
+		ink.readPixels(2, 2, 1, 1, ink.RGBA, ink.UNSIGNED_BYTE, pixel);
+		ink.deleteFramebuffer(frame);
+		ink.deleteTexture(texture);
+		this.#gl.resetState();
+		context.unconfigure();
+		return pixel[1] > 250;
+	}
+
+	/** Lets go of a model. */
+	release(model) {
+		if (this.#models.delete(model)) dispose(model);
+	}
+
+	close() {
+		for (const model of this.#models) dispose(model);
+		this.#models.clear();
+		this.#stage.close();
+		this.#space?.close();
+		this.#outline.close();
+		this.#gl.domElement.removeEventListener("webglcontextlost", this.#isGone);
+		this.#gl.dispose();
+		this.#gl.forceContextLoss();
+	}
+}
+
+/** A camera `distance` from what it looks at, turned around it and raised above it, then rolled. */
+function cameraOf({ orbit, elevation, roll, distance, fov, target }, aspect) {
+	const camera = new THREE.PerspectiveCamera(fov, aspect, 0.01, 1000);
+	camera.position.setFromSphericalCoords(distance, Math.PI / 2 - elevation, orbit).add(new THREE.Vector3(...target));
+	camera.lookAt(...target);
+	camera.rotateZ(roll);
+	camera.updateMatrixWorld();
+	return camera;
+}
+

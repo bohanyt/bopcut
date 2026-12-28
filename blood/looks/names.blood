@@ -1,0 +1,113 @@
+/// What the effects, looks, masks and transitions are called on the page, and in Indonesian what each does. The English
+/// line of what one does is in the list of its kind.
+namespace looks
+
+priv struct Named { key: str, en: str, id: str, does: str }
+
+priv const EFFECT_NAMES: [Named; 16] = [
+    Named { key: "blur", en: "Blur", id: "Blur", does: "tidak fokus" },
+    Named { key: "color-adjust", en: "Adjust", id: "Penyesuaian", does: "kecerahan, kontras, saturasi, suhu warna" },
+    Named { key: "curves", en: "Curves", id: "Kurva", does: "seterang apa tiap nada" },
+    Named { key: "lut", en: "LUT", id: "LUT", does: "warna dari file .cube" },
+    Named { key: "sharpen", en: "Sharpen", id: "Tajamkan", does: "tepi lebih tajam" },
+    Named { key: "grain", en: "Film grain", id: "Bintik film", does: "bintik seperti film" },
+    Named { key: "glow", en: "Glow", id: "Bercahaya", does: "bagian terang bersinar" },
+    Named { key: "zoom", en: "Zoom", id: "Zoom", does: "mendekat ke satu titik" },
+    Named { key: "vignette", en: "Dark corners", id: "Sudut gelap", does: "sudut jadi gelap" },
+    Named { key: "black-white", en: "Black and white", id: "Hitam putih", does: "tanpa warna" },
+    Named { key: "old-film", en: "Old film", id: "Film lama", does: "pudar, berdebu dan tergores" },
+    Named { key: "rgb-split", en: "Split colors", id: "Warna terpisah", does: "merah dan biru bergeser" },
+    Named { key: "pixelate", en: "Pixels", id: "Piksel", does: "jadi kotak-kotak" },
+    Named { key: "mirror", en: "Mirror", id: "Cermin", does: "satu sisi dipantulkan" },
+    Named { key: "green-screen", en: "Chroma key", id: "Chroma key", does: "latar satu warna dihilangkan" },
+    Named { key: "outline", en: "Outline", id: "Garis tepi", does: "garis di sekeliling potongan, teks atau bentuk" },
+]
+
+priv const LOOK_NAMES: [Named; 8] = [
+    Named { key: "none", en: "None", id: "Tidak ada", does: "" },
+    Named { key: "warm", en: "Warm", id: "Hangat", does: "keemasan, warna sedikit lebih kuat" },
+    Named { key: "cold", en: "Cold", id: "Dingin", does: "biru dan tenang" },
+    Named { key: "dramatic", en: "Dramatic", id: "Dramatis", does: "kontras keras, sudut gelap" },
+    Named { key: "dreamy", en: "Dreamy", id: "Lembut", does: "halus dan bersinar" },
+    Named { key: "retro", en: "Retro", id: "Retro", does: "film lama yang pudar" },
+    Named { key: "noir", en: "Noir", id: "Noir", does: "hitam putih, sudut gelap" },
+    Named { key: "vhs", en: "VHS", id: "VHS", does: "warna bergeser, berbintik" },
+]
+
+priv const SHAPE_NAMES: [Named; 9] = [
+    Named { key: "rectangle", en: "Rectangle", id: "Persegi", does: "" },
+    Named { key: "ellipse", en: "Circle", id: "Lingkaran", does: "" },
+    Named { key: "split", en: "Split line", id: "Garis belah", does: "" },
+    Named { key: "cinematic-bars", en: "Film bars", id: "Bar film", does: "" },
+    Named { key: "heart", en: "Heart", id: "Hati", does: "" },
+    Named { key: "diamond", en: "Diamond", id: "Belah ketupat", does: "" },
+    Named { key: "star", en: "Star", id: "Bintang", does: "" },
+    Named { key: "text", en: "Words", id: "Kata-kata", does: "" },
+    Named { key: "freeform", en: "Own shape", id: "Bentuk sendiri", does: "" },
+]
+
+priv const MOVER_NAMES: [Named; 22] = [
+    Named { key: "crossfade", en: "Dissolve", id: "Larut", does: "yang satu memudar ke yang lain" },
+    Named { key: "flash", en: "White flash", id: "Kilat putih", does: "putih sekejap" },
+    Named { key: "dip", en: "Through black", id: "Lewat hitam", does: "gelap dulu, lalu terang lagi" },
+    Named { key: "slide-left", en: "Push left", id: "Dorong kiri", does: "terdorong ke kiri" },
+    Named { key: "slide-right", en: "Push right", id: "Dorong kanan", does: "terdorong ke kanan" },
+    Named { key: "slide-up", en: "Push up", id: "Dorong atas", does: "terdorong ke atas" },
+    Named { key: "slide-down", en: "Push down", id: "Dorong bawah", does: "terdorong ke bawah" },
+    Named { key: "whip", en: "Whip", id: "Sabetan", does: "bergeser cepat sambil blur" },
+    Named { key: "blur", en: "Blur", id: "Blur", does: "memudar sambil tidak fokus" },
+    Named { key: "zoom-in", en: "Grow", id: "Membesar", does: "membesar dan memudar" },
+    Named { key: "zoom-out", en: "Shrink", id: "Mengecil", does: "mengecil dan memudar" },
+    Named { key: "spin", en: "Spin", id: "Berputar", does: "berputar, mengecil dan memudar" },
+    Named { key: "wipe", en: "Wipe", id: "Sapuan", does: "satu tepi menyapu layar" },
+    Named { key: "circle", en: "Circle", id: "Lingkaran", does: "lingkaran membuka atau menutup" },
+    Named { key: "cross-zoom", en: "Rush through", id: "Melesat", does: "melesat masuk ke gambar" },
+    Named { key: "glitch", en: "Glitch", id: "Glitch", does: "sinyal rusak" },
+    Named { key: "film-burn", en: "Film burn", id: "Film terbakar", does: "cahaya bocor" },
+    Named { key: "warp", en: "Warp", id: "Melengkung", does: "gambar melengkung ke sisi lain" },
+    Named { key: "pixelize", en: "Pixels", id: "Piksel", does: "jadi kotak-kotak lalu kembali" },
+    Named { key: "ripple", en: "Ripple", id: "Riak", does: "gelombang air" },
+    Named { key: "burn", en: "Burn away", id: "Hangus", does: "terbakar habis" },
+    Named { key: "cube", en: "Cube", id: "Kubus", does: "berputar seperti kubus" },
+]
+
+priv const HOW_NAMES: [Named; 4] = [
+    Named { key: "add", en: "Shows too", id: "Ikut tampil", does: "" },
+    Named { key: "subtract", en: "Cuts out", id: "Memotong", does: "" },
+    Named { key: "intersect", en: "Only inside", id: "Hanya di dalam", does: "" },
+    Named { key: "none", en: "Off", id: "Mati", does: "" },
+]
+
+priv const WAY_NAMES: [Named; 9] = [
+    Named { key: "left", en: "To the left", id: "Ke kiri", does: "" }, Named { key: "right", en: "To the right", id: "Ke kanan", does: "" },
+    Named { key: "up", en: "Up", id: "Atas", does: "" }, Named { key: "down", en: "Down", id: "Bawah", does: "" },
+    Named { key: "top", en: "Top", id: "Atas", does: "" }, Named { key: "bottom", en: "Bottom", id: "Bawah", does: "" },
+    Named { key: "open", en: "Opens", id: "Membuka", does: "" }, Named { key: "close", en: "Closes", id: "Menutup", does: "" },
+    Named { key: "quarter", en: "A quarter", id: "Seperempat", does: "" },
+]
+
+/// The points of a curve by a name.
+priv const TONES: [Named; 5] = [
+    Named { key: "0/0 1/1", en: "None", id: "Tidak ada", does: "" },
+    Named { key: "0/0 0.25/0.15 0.75/0.85 1/1", en: "More contrast", id: "Lebih kontras", does: "" },
+    Named { key: "0/0.12 1/0.92", en: "Faded", id: "Pudar", does: "" },
+    Named { key: "0/0 0.5/0.62 1/1", en: "Brighter", id: "Lebih terang", does: "" },
+    Named { key: "0/0 0.5/0.38 1/1", en: "Darker", id: "Lebih gelap", does: "" },
+]
+
+/// The name of `key` in both languages. One without a name shows its key in words.
+priv fn called(list: [Named], key: str) -> (str, str) {
+    for x in list { if x.key == key { return (x.en.clone(), x.id.clone()) } }
+    animation.label_for(key.replace("-", " "))
+}
+
+priv fn item_of(list: [Named], key: str) -> animation.Item {
+    let (en, id) = called(list, key)
+    animation.item(key, en, id)
+}
+
+/// What one does, in the language of the page.
+priv fn told(sheet: animation.Sheet, list: [Named], key: str, english: str) -> str {
+    for x in list { if x.key == key && !x.does.is_empty() { return sheet.say(english, x.does) } }
+    english.clone()
+}
