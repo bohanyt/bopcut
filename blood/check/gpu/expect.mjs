@@ -151,7 +151,10 @@ function place(canvas, p, size, k, blend) {
 	const turn = (k.turn * Math.PI) / 180;
 	const cos = Math.cos(turn);
 	const sin = Math.sin(turn);
-	const whole = k.turn === 0 && k.x === 0 && k.y === 0 && w === canvas.width && h === canvas.height && p.width === canvas.width && p.height === canvas.height && k.scaleX > 0 && k.scaleY > 0;
+	// A picture as large as it is drawn, on whole pixels, keeps its own.
+	const left = cx - w / 2;
+	const top = cy - h / 2;
+	const whole = k.turn === 0 && w === p.width && h === p.height && Number.isInteger(left) && Number.isInteger(top) && k.scaleX > 0 && k.scaleY > 0;
 	const far = Math.hypot(w, h) / 2 + 2;
 	const s = [0, 0, 0, 0];
 	const one = [0, 0, 0, 0];
@@ -159,7 +162,9 @@ function place(canvas, p, size, k, blend) {
 		for (let x = 0; x < canvas.width; x++) {
 			const i = (y * canvas.width + x) * 4;
 			if (whole) {
-				for (let c = 0; c < 4; c++) s[c] = p.d[i + c] * k.opacity;
+				if (x < left || y < top || x >= left + w || y >= top + h) continue;
+				const from = ((y - top) * w + x - left) * 4;
+				for (let c = 0; c < 4; c++) s[c] = p.d[from + c] * k.opacity;
 				composite(canvas.d, i, s, blend);
 				continue;
 			}
@@ -228,7 +233,7 @@ function own(l, canvas) {
 	for (const e of k.effects) {
 		const f = EFFECT[e.kind];
 		// An effect counted in px shrinks with its layer: by the root of the share of the canvas the layer fills.
-		p = f ? f(p, e.settings, unit, e.seconds, Math.sqrt((w * h) / (canvas.width * canvas.height))) : null;
+		p = f ? f(p, e.settings, unit, e.seconds, Math.sqrt((w * h) / (canvas.width * canvas.height)), l.source.crop ?? [0, 0, 1, 1]) : null;
 		if (!p) return null;
 	}
 	if (k.masks.length) {
@@ -709,6 +714,50 @@ define({
 			if ((s.side === "top" || s.side === "quarter") && v > k) v = 2 * k - v;
 			if (s.side === "bottom" && v < k) v = 2 * k - v;
 			at(p, mirrored(u), mirrored(v), o);
+		});
+	},
+	// A box, in shares of the whole picture of the file, is filled from what lies around it, or with its own means.
+	erase: (p, s, unit, seconds, scale, part) => {
+		const side = (at, whole, from, share, n) => Math.round(((at + whole / 2 - from) / share) * n);
+		const [left, right] = [-s.width, s.width].map((w) => side(s.x, w, part[0], part[2], p.width));
+		const [top, bottom] = [-s.height, s.height].map((h) => side(s.y, h, part[1], part[3], p.height));
+		const isIn = (x, y) => x >= left && x < right && y >= top && y < bottom;
+		if (s.fill === "around")
+			return eachPixel(p, (x, y, o, i) => {
+				o.splice(0, 4, ...p.d.subarray(i, i + 4));
+				if (!isIn(x, y)) return;
+				const sum = [0, 0, 0, 0];
+				for (const [u, v] of [[left - 2, y], [right + 1, y], [x, top - 2], [x, bottom + 1]]) {
+					if (u < 0 || v < 0 || u >= p.width || v >= p.height) continue;
+					const near = 1 / Math.hypot(u - x, v - y);
+					for (let c = 0; c < 4; c++) sum[c] += near * p.d[(v * p.width + u) * 4 + c];
+				}
+				for (let c = 0; c < 3 && sum[3] > 0; c++) o[c] = (sum[c] / sum[3]) * o[3];
+			});
+		// The box by itself; what lies outside of the picture is nothing, and counts for nothing in a mean.
+		const box = eachPixel(blank(right - left, bottom - top), (x, y, o) => {
+			const is = x + left >= 0 && y + top >= 0 && x + left < p.width && y + top < p.height;
+			const from = ((y + top) * p.width + x + left) * 4;
+			o.splice(0, 4, ...(is ? p.d.subarray(from, from + 4) : [0, 0, 0, 0]));
+		});
+		const quarter = Math.min(box.width, box.height) / 4;
+		let fill;
+		if (s.fill === "pixelate") fill = EFFECT.pixelate(box, { size: quarter }, 1);
+		else {
+			// Room of nothing around it, so that the curve finds nothing there.
+			const room = Math.ceil(quarter * 3) + 1;
+			const wide = blank(box.width + 2 * room, box.height + 2 * room);
+			for (let y = 0; y < box.height; y++) wide.d.set(box.d.subarray(y * box.width * 4, (y + 1) * box.width * 4), ((y + room) * wide.width + room) * 4);
+			const soft = blurredBy(wide, quarter);
+			fill = eachPixel(box, (x, y, o) => {
+				const from = ((y + room) * wide.width + x + room) * 4;
+				o.splice(0, 4, ...soft.d.subarray(from, from + 4));
+			});
+		}
+		return eachPixel(p, (x, y, o, i) => {
+			o.splice(0, 4, ...p.d.subarray(i, i + 4));
+			const from = ((y - top) * box.width + x - left) * 4;
+			if (isIn(x, y) && fill.d[from + 3] > 0) for (let c = 0; c < 3; c++) o[c] = (fill.d[from + c] / fill.d[from + 3]) * o[3];
 		});
 	},
 	// Red from one side, blue from the other, green from here.

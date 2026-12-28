@@ -66,7 +66,7 @@ export class Drawer {
 	#keptBytes = 0;
 	#last = null;
 	#target = { view: null, format: COLOR };
-	#env = { width: 0, height: 0, unit: 1, scale: 1, seconds: 0, open: false, short: 0, tables: null };
+	#env = { width: 0, height: 0, unit: 1, scale: 1, seconds: 0, open: false, short: 0, tables: null, part: WHOLE, room: 0, texel: [1, 1] };
 	#drawn = [null, null, null];
 	#color = new Float32Array(4);
 	#scratch = new Uint8Array(0);
@@ -81,14 +81,14 @@ export class Drawer {
 	#caught = null;
 
 	#start(device) {
+		// What lay on the card before: it may still be there, when the page changed cards by itself.
+		if (this.#stage) this.#empty();
 		this.device = device;
 		this.lost = null;
 		this.#stage = new Stage(device);
 		this.#shapes = new Shapes(this.#stage);
 		this.#tables = new Tables(this.#stage, this.luts);
 		this.#env.tables = this.#tables;
-		this.#kept.clear();
-		this.#keptBytes = 0;
 		this.#last = null;
 		this.#query = null;
 		this.#takes = null;
@@ -256,6 +256,11 @@ export class Drawer {
 
 	close() {
 		this.#leave();
+		this.#empty();
+	}
+
+	/** Lets go of everything on the card. */
+	#empty() {
 		this.#shapes.close();
 		this.#tables.close();
 		for (const kept of this.#kept.values()) kept.entry.texture.destroy();
@@ -462,6 +467,11 @@ export class Drawer {
 		env.height = lh;
 		// How large the layer is beside the canvas: a blur is that much narrower.
 		env.scale = Math.sqrt((fullW * fullH) / (w * h));
+		// Which part of the file's picture the layer shows, and how large one pixel of the file is on it.
+		env.part = source.part ?? crop;
+		env.room = 0;
+		env.texel[0] = entry && !source.color ? lw / (entry.width * crop[2]) : 1;
+		env.texel[1] = entry && !source.color ? lh / (entry.height * crop[3]) : 1;
 		let active = 0;
 		let room = 0;
 		if (effects)
@@ -492,6 +502,7 @@ export class Drawer {
 		}
 		env.width = pw;
 		env.height = ph;
+		env.room = room;
 		if (effects)
 			for (const e of effects) {
 				const fx = EFFECTS[e.kind];

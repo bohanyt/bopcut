@@ -49,6 +49,46 @@ report.rounds = ({ text, files, times, own = false }) =>
 		})(),
 	);
 
+/**
+ * A film whose cards change: `lost` breaks its card so many times, each time it has shown a moment; else the page hands it
+ * another one while the first still works. What is held at the end, and with `midway` closed while the card is gone.
+ */
+report.cards = ({ text, files, times, lost, midway = false }) =>
+	limited(
+		(async () => {
+			const cards = [];
+			const next = async () => (cards.push(await (await navigator.gpu.requestAdapter()).requestDevice()), cards.at(-1));
+			// A film with cards of its own asks for them itself: they are caught on the way.
+			const ask = GPUAdapter.prototype.requestDevice;
+			if (lost) GPUAdapter.prototype.requestDevice = async function (...args) {
+				const made = await ask.apply(this, args);
+				cards.push(made);
+				return made;
+			};
+			const film = openFilm(await module(), text, { files });
+			const canvas = Object.assign(document.createElement("canvas"), { width: 320, height: 180 });
+			let pictures = 0;
+			const show = await Show.open({ canvas, film, address, device: lost ? null : await next(), told: ({ kind }) => kind === "picture" && pictures++ });
+			const most = [];
+			for (let i = 0; i < times; i++) {
+				show.at(0.7 + i * 0.1);
+				await pause(400);
+				most.push(held().textures);
+				if (lost) cards.at(-1).destroy();
+				else show.use(await next());
+				if (!(midway && i === times - 1)) await pause(500);
+			}
+			const seen = pictures;
+			show.close();
+			film.close();
+			await pause(1500);
+			GPUAdapter.prototype.requestDevice = ask;
+			const after = now();
+			for (const one of cards) one.destroy();
+			return { most, seen, cards: cards.length, after };
+		})(),
+	);
+
 /** The browser alone, without anything of ours: the same requests, `[address, range]`, read to their ends, so many times. */
 report.bare = ({ requests, times }) =>
 	limited(
