@@ -56,6 +56,17 @@ await part("opened and closed", async () => {
 		console.log(`       5 times, ${what}: ${["heap", "bytes", "page", "card"].map((name) => `${name} ${(after[name] - before[name]).toFixed(2)}`).join(", ")} MB more; page ${purged.page - before.page} MB more when it had to save`);
 	}
 	await ask("hush");
+	const pages = [(await memoryOf(tab, { purged: true })).page];
+	for (let i = 0; i < 2; i++) {
+		await ask("bare", { name: "long.wav", times: 20 });
+		pages.push((await memoryOf(tab)).page);
+	}
+	console.log(`       the browser alone, 20 and 40 times the start of the long sound: page ${pages.join(", ")} MB`);
+	for (let i = 0; i < 3; i++) {
+		await ask("rounds", { ...film, times: 20 });
+		pages.push((await memoryOf(tab)).page);
+	}
+	console.log(`       the film 20, 40 and 60 times more: page ${pages.slice(3).join(", ")} MB`);
 	t.check(open.textures > 0 && open.buffers > 0 && open.frames > 0 && open.decoders > 0 && open.clocks === 1, "while a film plays the counters see what it holds", told(open));
 	const [first, end] = [seen[0], seen.at(-1)];
 	t.check(seen.every((one) => ITEMS.every((name) => one[name] === 0)), "opened, played and closed 20 times: every texture, buffer, frame, sound, picture, decoder and clock is let go");
