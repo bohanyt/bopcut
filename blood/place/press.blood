@@ -230,7 +230,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
 priv fn pace(mut t: animation.Turn, sheet: animation.Sheet, scene: str, id: str, speed: project.Retime) fails { animation.Stop } {
     let s = t.now.scene(scene) ?? fail animation.stop(animation.NO_SCENE)
     let ids = timeline.Ids.new("v")
-    let edits = timeline.set_speed(s, persons_way(t.now), mut ids, [id.clone()], .Some(speed)) catch { why => fail no_speed(sheet, s, why) }
+    let edits = timeline.set_speed(s, persons_way(t.now), mut ids, [id.clone()], .Some(speed.clone())) catch { why => fail no_speed(sheet, s, why) }
     as_step(mut t, "Speed", move edits)?
 }
 
