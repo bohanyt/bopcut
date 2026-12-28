@@ -14,7 +14,7 @@ priv fn write_subtitles(ask: std.json.DocNode, p: project.Project) -> feature.Re
     let to = time_of(ask, "to") ?? tempo.Time.MOST
     if from < tempo.Time.ZERO || to <= from { fail stop("Send \"from\" and \"to\" in seconds of the timeline, \"to\" after \"from\", or leave both out.") }
     let lines: Vec<Line> = []
-    lines_in(p, s, 0, { a => a }, from, to, mut lines)
+    lines_in(p, s, [], from, to, mut lines)
     if lines.is_empty() { fail stop("There are no captions to write. Send text.caption first.") }
     lines.sort_by({ a, b => a.from.cmp(b.from) })
     let blocks: Vec<str> = []
@@ -32,9 +32,22 @@ priv fn write_subtitles(ask: std.json.DocNode, p: project.Project) -> feature.Re
     .Says { values: v.done(), text: std.text.join(blocks, "\n") }
 }
 
-/// Adds the captions of the scene and of the compound clips in it, as they show from `from` to `to`. `outside` says
-/// when a time of this scene is in the one that is written.
-priv fn lines_in(p: project.Project, s: project.Scene, depth: u64, outside: tempo.Time -> tempo.Time, from: tempo.Time, to: tempo.Time, mut lines: Vec<Line>) {
+/// A compound clip that is looked into: where it is, and which part of its scene it plays.
+priv struct Window { start: tempo.Time, end: tempo.Time, cut: tempo.Time, speed: timeline.Speed }
+
+/// When a time of the innermost scene shows in the one that is written, held to each clip around it.
+priv fn outside(around: Vec<Window>, time: tempo.Time) -> tempo.Time {
+    let at = time
+    for k in 0..around.len() {
+        let w = around[around.len() - 1 - k]
+        at = if at <= w.cut { w.start } else { w.start.add(w.speed.time_between(w.cut, at)).min(w.end) }
+    }
+    at
+}
+
+/// Adds the captions of the scene and of the compound clips in it, as they show from `from` to `to`. `around` are the
+/// clips the scene is in, the outer one first.
+priv fn lines_in(p: project.Project, s: project.Scene, around: Vec<Window>, from: tempo.Time, to: tempo.Time, mut lines: Vec<Line>) {
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
         if t.hidden { continue }
@@ -42,33 +55,25 @@ priv fn lines_in(p: project.Project, s: project.Scene, depth: u64, outside: temp
             if c.hidden { continue }
             // A compound clip can't have itself inside, but a damaged file can say so.
             if c.content is .Compound { scene, .. } {
-                if depth > 8 { continue }
+                if around.len() > 8 { continue }
                 if p.scene(scene) is .Some(inner) {
-                    let speed = timeline.Speed.of(c.retime)
-                    let start = c.start
-                    let end = c.end()
-                    let cut = c.trim_start
-                    let opens = from.max(outside(start))
-                    let closes = to.min(outside(end))
+                    let opens = from.max(outside(around, c.start))
+                    let closes = to.min(outside(around, c.end()))
                     if closes <= opens { continue }
-                    lines_in(p, inner, depth + 1, { time => outside(moment(start, end, cut, speed, time)) }, opens, closes, mut lines)
+                    let deeper = around.clone()
+                    deeper.push(Window { start: c.start, end: c.end(), cut: c.trim_start, speed: timeline.Speed.of(c.retime) })
+                    lines_in(p, inner, deeper, opens, closes, mut lines)
                 }
                 continue
             }
             if !is_caption(c) { continue }
-            let a = outside(c.start).max(from)
-            let b = outside(c.end()).min(to)
+            let a = outside(around, c.start).max(from)
+            let b = outside(around, c.end()).min(to)
             let text = seen_text(c)
             if b <= a || text.is_empty() { continue }
             lines.push(Line { from: a, to: b, text })
         }
     }
-}
-
-/// When the time `time` of what is inside a compound clip shows, held to the clip.
-priv fn moment(start: tempo.Time, end: tempo.Time, cut: tempo.Time, speed: timeline.Speed, time: tempo.Time) -> tempo.Time {
-    if time <= cut { return start }
-    start.add(speed.time_between(cut, time)).min(end)
 }
 
 /// The lines of a caption without empty ones. Where words come in as they are said, one that was cut off never shows,
@@ -159,9 +164,15 @@ priv fn in_lanes(mut cues: Vec<Cue>) {
             if k < cues.len() && cues[n].to > cues[k].from {
                 let limit = cues[k].from
                 cues[n].to = limit
-                for w in mut cues[n].words {
-                    w.start = std.f64.min(w.start, limit)
-                    w.end = std.f64.min(w.end, limit)
+                if cues[n].words.all({ w => w.approximate }) {
+                    // Times that are a guess are guessed again, so that no word is left without any.
+                    let again = even_words(cues[n].text, cues[n].from, limit)
+                    cues[n].words = move again
+                } else {
+                    for w in mut cues[n].words {
+                        w.start = std.f64.min(w.start, limit)
+                        w.end = std.f64.min(w.end, limit)
+                    }
                 }
             }
         }
@@ -268,7 +279,7 @@ priv fn tag_at(text: str, at: u64) -> Option<Tag> {
         return .Some(Tag { at: .None, end: at + n + 1 })
     }
     let n = rest.find(">") catch { NotFound => return .None }
-    let inside = rest[1..n].to_owned()
+    let inside = rest[1..n]
     if clock_of(inside) is .Some(time) { return .Some(Tag { at: .Some(time), end: at + n + 1 }) }
     let name = ""
     for c in inside.replace("/", "").chars() { if std.text.is_alphanumeric(c) { std.text.push_char(mut name, c) } else { break } }

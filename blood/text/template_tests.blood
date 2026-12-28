@@ -27,8 +27,8 @@ test "a template goes above the pictures, filled in and as long as asked, and un
 
 test "each design fits a wide and a tall frame, and each of its fields changes something" {
     for d in DESIGNS {
-        for c in [wide(), tall()] {
-            let now = c
+        for is_wide in [true, false] {
+            let now = if is_wide { wide() } else { tall() }
             assert send(mut now, "template", "{\"template\":\"${d.id}\",\"start\":0,\"id\":\"x\"}").starts_with("ok {\"clip\":\"x\",\"warnings\":[")
             for field in [d.first.field, d.second.field] {
                 assert send(mut now, "fill", "{\"clip\":\"x\",\"fields\":{\"${field}\":\"Else\"}}") == r#"ok {"clip":"x"}"#

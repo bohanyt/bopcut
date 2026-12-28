@@ -72,7 +72,7 @@ priv fn in_time(s: project.Scene, wanted: project.Clip -> bool) -> Vec<str> {
 
 priv fn no_text(s: project.Scene, id: str) -> str {
     let ids = ids_of(s, { c => is_text(c) })
-    let what = if s.clip(id) is .Some(c) { "The clip \"${id}\" is a ${c.content.kind()}, not a text." } else { "There is no clip \"${id}\"." }
+    let what = if s.clip(id) is .Some(c) { "The clip \"${id}\" is ${c.content.kind()}, not a text." } else { "There is no clip \"${id}\"." }
     if ids.is_empty() { return "${what} This scene has no texts: send text.add or text.caption first." }
     "${what} Send one of: ${ids}."
 }
@@ -136,7 +136,7 @@ priv fn check_names(ask: std.json.DocNode, known: str, looks: bool) fails { Stop
     while fields.next(ask) is .Some(x) {
         let key = x.key_str()
         if names.contains(key) || EVERYWHERE.any({ n => n == key }) || (looks && LOOK_NAMES.any({ n => n == key })) { continue }
-        let more = if looks { ", or of the look: ${std.text.join([n.to_owned() for n in LOOK_NAMES], ", ")}" } else { "" }
+        let more = if looks { ", or of the look: ${std.text.join([n.clone() for n in LOOK_NAMES], ", ")}" } else { "" }
         fail stop("\"${key}\" means nothing here. Send one of: ${std.text.join(names, ", ")}${more}.")
     }
 }
@@ -154,10 +154,11 @@ priv fn how_of(ask: std.json.DocNode, p: project.Project) -> timeline.How {
 /// The step of a message, all of it or none. What a person set on a clip stays, unless the message says `"over"`.
 priv fn step(ask: std.json.DocNode, p: project.Project, label: str, move edits: Vec<project.Edit>, v: feature.Values) -> feature.Reply fails { Stop } {
     let done = allowed(ask, p, move edits)
-    if done.kept.get_view(0) is .Some(first) {
+    if done.kept.len() > 0 {
+        let first = done.kept[0].clip.clone()
         let fields: Vec<str> = []
-        for k in done.kept { if k.clip == first.clip { fields.push(k.field.clone()) } }
-        fail stop(persons_line(first.clip, fields))
+        for k in done.kept { if k.clip == first { fields.push(k.field.clone()) } }
+        fail stop(persons_line(first, fields))
     }
     if done.edits.is_empty() { fail stop(SAME) }
     let timeline.Kept { edits: left, .. } = move done
@@ -174,7 +175,7 @@ priv fn made(label: str, move edits: Vec<project.Edit>, v: feature.Values) -> fe
 priv fn step_where_free(ask: std.json.DocNode, p: project.Project, label: str, move edits: Vec<project.Edit>, move v: feature.Values) -> feature.Reply fails { Stop } {
     let done = allowed(ask, p, move edits)
     if done.edits.is_empty() {
-        if done.kept.get_view(0) is .Some(first) { fail stop(persons_line(first.clip, [first.field.clone()])) }
+        if done.kept.len() > 0 { fail stop(persons_line(done.kept[0].clip, [done.kept[0].field.clone()])) }
         fail stop(SAME)
     }
     if !done.kept.is_empty() {

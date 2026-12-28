@@ -83,7 +83,7 @@ priv fn switch_of(at: std.json.DocNode, said: str) -> bool fails { Stop } {
 
 /// Sets `key` to the value of the message when it is one this setting can have. `said` is its name in the message.
 priv fn put(mut out: project.Params, key: str, at: std.json.DocNode, said: str) fails { Stop } {
-    let setting = setting_of(key) ?? fail stop("There is no text setting \"${said}\". Send one of: ${std.text.join([n.to_owned() for n in LOOK_NAMES], ", ")}.")
+    let setting = setting_of(key) ?? fail stop("There is no text setting \"${said}\". Send one of: ${std.text.join([n.clone() for n in LOOK_NAMES], ", ")}.")
     match setting.rest {
         .Number(rest) => {
             let x = at.as_f64() ?? fail stop(number_line(said, setting, rest))

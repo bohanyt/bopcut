@@ -107,7 +107,7 @@ priv fn build(d: Design, frame: project.Size, length: tempo.Time, id: str, prefi
         c.params.set("animation.inDuration", .Number(0.4))
         c.params.set("animation.out", .Text("fade"))
         c.params.set("animation.outDuration", .Number(0.3))
-        let targets = [project.TemplateTarget { clip: clip.clone(), param: "color" }]
+        let targets: Vec<project.TemplateTarget> = [project.TemplateTarget { clip: clip.clone(), param: "color" }]
         if slot.plate {
             c.params.set("background.enabled", .Flag(true))
             c.params.set("background.color", .Text(color.clone()))

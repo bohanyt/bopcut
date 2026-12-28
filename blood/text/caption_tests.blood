@@ -50,7 +50,7 @@ test "words with odd times are put right, and filler words can stay out" {
     let c = tall()
     let words = r#"[{"text":"two words","start":1,"end":2},{"text":" ","start":2,"end":2.1},{"text":"over","start":2,"end":3},{"text":"umm","start":2.5,"end":2.9},{"text":"zero","start":2.9,"end":2.9}]"#
     let _ = send_with(mut c, "caption", r#"{"clip":"take","count":9,"fillers":false}"#, words)
-    assert times(c.project, "cap-1") == "two 0-0.5~, words 0.5-1~, over 1-1.9, zero 1.9-1.91"
+    assert times(c.project, "cap-1") == "two 0-0.5~, words 0.5-1~, over 1-1.5, zero 1.9-1.91"
 }
 
 test "the same words are not captioned twice, but new captions can take the place of the old" {

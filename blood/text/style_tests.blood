@@ -87,7 +87,7 @@ test "refusals of a look say what to send" {
     assert send(mut c, "style", r#"{"style":"Bold"}"#) == "There are no captions here. Send \"clip\" with the id of a text, or text.caption first."
     let _ = send(mut c, "add", r#"{"text":"Hi","id":"a"}"#)
     assert send(mut c, "style", r#"{"clip":"zz","style":"Bold"}"#) == "There is no clip \"zz\". Send one of: a."
-    assert send(mut c, "style", r#"{"clip":"take","style":"Bold"}"#) == "The clip \"take\" is a audio, not a text. Send one of: a."
+    assert send(mut c, "style", r#"{"clip":"take","style":"Bold"}"#) == "The clip \"take\" is audio, not a text. Send one of: a."
     assert send(mut c, "style", r#"{"clip":"a","color":"redish"}"#) == r##""color" is a color, as {"color":"#ffd60a"}."##
     assert send(mut c, "style", r#"{"clip":"a","size":0}"#) == r#""size" is a number from 1, as {"size":15}."#
     assert send(mut c, "style", r#"{"clip":"a","align":"middle"}"#) == r#""align" is one of: left, center, right."#

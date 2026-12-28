@@ -292,7 +292,7 @@ priv fn fitted(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: p
     let new = build(d, frame, inner.duration(), inner.id, prefix)
     let free = (feature.flag(ask, "over") ?? false) || (feature.flag(ask, "person") ?? false)
     for f in old.fields {
-        for t in f.targets { if inner.clip(t.clip) is .Some(was) { if was.params.get_view(t.param) is .Some(value) { put_change(mut new, Change { clip: t.clip.clone(), param: t.param.clone(), value: value.clone() }) } } }
+        for t in f.targets { if inner.clip(t.clip) is .Some(was) { if was.params.get_view(t.param) is .Some(value) { put_change(mut new, Change { clip: t.clip.clone(), param: t.param.clone(), value: value.to_owned() }) } } }
     }
     for at in inner.clips_where({ _ => true }) {
         let was = inner.clip_at(at) ?? continue

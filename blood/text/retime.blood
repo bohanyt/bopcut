@@ -85,7 +85,7 @@ priv fn flush(s: project.Scene, t: project.Track, mut run: Vec<u64>, count: u64,
         to = to.max(from.add(tempo.Time.seconds(SHORTEST))).min(if n + 1 < spans.len() { starts[n + 1] } else { limit })
         let old = t.clips[owner[first]]
         let some = [words[i].clone() for i in first..last + 1]
-        let new = old.to_owned()
+        let new = old.clone()
         new.params.set("content", .Text(joined(some)))
         set_spoken(mut new, some, from, to)
         if !kept.contains(owner[first]) {
@@ -330,7 +330,7 @@ priv fn mark_words(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
 /// Sets which words matter, longer ones first, each word once. Answers how many it found.
 priv fn mark_in(mut c: project.Clip, wanted: Vec<Vec<str>>, on: bool) -> u64 {
     let .Text(.Some(caption)) = c.content else { return 0 }
-    let new = caption.to_owned()
+    let new = caption.clone()
     let keys = [key_of(w.text) for w in new.words]
     let count: u64 = 0
     let i: u64 = 0
@@ -436,7 +436,7 @@ priv fn take_fillers(ask: std.json.DocNode, p: project.Project) -> feature.Reply
     for id in ids {
         let c = s.clip(id) ?? continue
         let .Text(.Some(caption)) = c.content else { continue }
-        let left = caption.to_owned()
+        let left = caption.clone()
         left.words.retain({ w => !is_filler(w.text) })
         let n = caption.words.len() - left.words.len()
         if n == 0 { continue }
