@@ -4,7 +4,7 @@
 //   CHROME_ARGS  what the browser is started with, as the way to draw without a graphics card
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { person } from "../space/made-up.mjs";
 
@@ -15,6 +15,10 @@ const chrome = await chromium.launch({ channel: "chrome", headless: true, args: 
 const page = await (await chrome.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
 const wrong = [];
 page.on("pageerror", (error) => wrong.push(String(error)));
+/** What the browser and the page say by themselves: told when something is wrong. */
+const heard = [];
+page.on("console", (line) => heard.push(`${line.type()}: ${line.text()}`.slice(0, 600)));
+page.on("crash", () => heard.push("the page crashed"));
 page.on("response", (answer) => answer.status() >= 400 && wrong.push(`${answer.status()} ${answer.url()}`));
 
 let calls = 0;
@@ -49,16 +53,23 @@ function tone() {
 	return wav;
 }
 
-/** What the preview shows now, as 64x36 points, and the whole window beside it as a picture. */
+/**
+ * The picture under the playhead as 64x36 points, none before the preview is there, and two files: the whole window, and
+ * that picture. The drawer is asked for it: a program in place of a card shows nothing on the canvas in the window.
+ */
 async function shown(name) {
-	const place = await page.evaluate(() => {
-		const { x, y, width, height } = document.getElementById("preview").getBoundingClientRect();
-		return { x, y, width, height };
+	await page.screenshot({ path: `${pictures}/${name}.png` });
+	const png = await page.evaluate(async () => {
+		if (!("left" in (window.editor.picture() ?? {}))) return "";
+		const bitmap = await window.editor.still({ width: 320, height: 180 });
+		const canvas = Object.assign(document.createElement("canvas"), { width: bitmap.width, height: bitmap.height });
+		canvas.getContext("2d").drawImage(bitmap, 0, 0);
+		return canvas.toDataURL().split(",")[1];
 	});
-	const whole = await page.screenshot({ path: `${pictures}/${name}.png` });
-	if (!(place.width > 0)) return Buffer.alloc(0);
-	const cut = `crop=${Math.floor(place.width)}:${Math.floor(place.height)}:${Math.ceil(place.x)}:${Math.ceil(place.y)},scale=64:36:flags=area`;
-	return execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-f", "png_pipe", "-i", "pipe:0", "-vf", cut, "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], { input: whole, windowsHide: true });
+	if (!png) return Buffer.alloc(0);
+	const picture = Buffer.from(png, "base64");
+	writeFileSync(`${pictures}/${name}-preview.png`, picture);
+	return execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-f", "png_pipe", "-i", "pipe:0", "-vf", "scale=64:36:flags=area", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], { input: picture, windowsHide: true });
 }
 
 /** How many clearly different colours there are: a black preview has one. */
@@ -179,6 +190,9 @@ try {
 	if (process.env.FILM) await playFilm(readFileSync(process.env.FILM));
 	assert.deepEqual(wrong, []);
 	console.log("PASS  the page");
+} catch (error) {
+	console.log(`The browser said:\n${heard.slice(-60).join("\n")}`);
+	throw error;
 } finally {
 	await page.screenshot({ path: `${pictures}/last.png` }).catch(() => {});
 	if (wrong.length) console.log(wrong.join("\n"));
