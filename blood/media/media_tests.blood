@@ -69,6 +69,9 @@ test "a name Windows refuses becomes one it takes" {
 
 test "the list says what a file is, and names what is missing with the clips that play it" {
     assert send("list", "{}") == "{\"files\":0}\nThe project has no files yet. Add one with media.add and its \"path\"."
+    // What was kept is damaged and has one id twice: the first one counts.
+    assert send("list", r#"{"kept":{"files":[{"id":"a","name":"a.mp4","kind":"video","duration":2},{"id":"a","name":"b.mp4","kind":"video","duration":3}]}}"#) == "{\"files\":1}\na video 2s \"a.mp4\""
+    assert send("rename", r#"{"media":"a","name":"c.mp4","kept":{"files":[{"id":"a","name":"a.mp4","kind":"video","duration":2},{"id":"a","name":"b.mp4","kind":"video","duration":3}]}}"#) == r#"{"media":"a","name":"c.mp4","kept":{"files":[{"id":"a","name":"c.mp4","path":"","kind":"video","duration":2}]}}"#
     assert send("list", with_two("")) == "{\"files\":2}\ntake-1 video 62.5s 1920x1080 30fps 2 audio tracks words \"Take 1.mp4\"\nsong audio 180s \"song.mp3\""
     assert send("list", with_two(r#""gone":["take-1","song"]"#)) == "{\"files\":2,\"missing\":2}\ntake-1 video 62.5s 1920x1080 30fps 2 audio tracks words \"Take 1.mp4\" MISSING, played by c0\nsong audio 180s \"song.mp3\" MISSING"
 }
@@ -90,5 +93,8 @@ test "a file found again has to be the same recording" {
     assert send("found", with_two(r#""media":"take-1","path":"E:/moved/song.mp3","kind":"audio","duration":62.5"#)) == r#"The file there is audio, and "Take 1.mp4" was video. Send "over":true to take it anyway."#
     assert send("found", with_two(r#""media":"take-1","path":"E:/moved/other.mp4","duration":12.5,"over":"true""#)).starts_with(r#"{"media":"take-1","name":"Take 1.mp4","kept":{"files":[{"id":"take-1","name":"Take 1.mp4","path":"E:/moved/other.mp4","kind":"video","duration":12.5,"#)
     assert send("found", with_two(r#""media":"take-1""#)) == r#""path" is missing: where the file is now, as "path":"D:/footage/take 1.mp4"."#
+    // Where nobody could read how long the file is, the caller says it, or takes the file as it is.
+    assert send("found", with_two(r#""media":"take-1","path":"E:/moved/Take 1.mp4""#)) == r#"The length of the file there is not known, and "Take 1.mp4" was 62.5 s. Send "duration" in seconds, or "over":true to take it as it is."#
+    assert send("found", with_two(r#""media":"take-1","path":"E:/moved/Take 1.mp4","over":true"#)).starts_with(r#"{"media":"take-1","name":"Take 1.mp4","kept":{"files":[{"id":"take-1","name":"Take 1.mp4","path":"E:/moved/Take 1.mp4","kind":"video","duration":62.5,"#)
     assert send("fly", "{}") == "unknown"
 }

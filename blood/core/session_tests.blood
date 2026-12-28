@@ -246,6 +246,50 @@ test "a message of a feature package: a read changes nothing, a change is one st
     assert saved(mut s) == before
 }
 
+test "a writer that lives outside the session is lent for a call, and the answers are those of a session that holds it" {
+    let inside = writer("tab", sample())
+    let holder = writer("tab", sample())
+    let ran = false
+    // The holder opens with `call` and takes the writer out: from here on it lends it.
+    if std.mem.take(mut holder.writer) is .Some(taken) {
+        let c = move taken
+        let calls: Vec<str> = [
+            with(r#"{"v":1,"do":"run","label":"Rename","mode":"forced"}"#, rename("c1", "B")),
+            r#"{"v":1,"do":"state"}"#,
+            r#"{"v":1,"do":"example.nudge","clip":"c2","by":50}"#,
+            r#"{"v":1,"do":"example.where","clip":"c2"}"#,
+            r#"{"v":1,"do":"example.nudge","clip":"c9","by":50}"#,
+            r#"{"v":1,"do":"example.fly"}"#,
+            r#"{"v":1,"do":"fly"}"#,
+            r#"{"v":1,"do":"begin","label":"Drag","mode":"forced"}"#,
+            with(r#"{"v":1,"do":"again"}"#, rename("c0", "dragged")),
+            r#"{"v":1,"do":"end"}"#,
+            r#"{"v":1,"do":"undo","mode":"forced"}"#,
+            r#"{"v":1,"do":"history"}"#,
+            r#"{"v":1,"do":"save"}"#,
+            r#"{"v":1}"#,
+            "no call",
+        ]
+        for call in calls {
+            let _ = holder.call_with(mut c, call)
+            assert holder.said() == inside.ask(call)
+        }
+        assert holder.writer.is_none()
+        assert c.next() > 3
+        // Who holds the project opens and closes it; a lent writer is no log.
+        let _ = holder.call_with(mut c, r#"{"v":1,"do":"close"}"#)
+        assert line(holder.said()).contains(r#""kind":"call""#)
+        let _ = holder.call_with(mut c, with(r#"{"v":1,"do":"open","as":"alone"}"#, sample()))
+        assert line(holder.said()).contains(r#""kind":"call""#)
+        let _ = holder.call_with(mut c, r#"{"v":1,"do":"since","number":0}"#)
+        assert line(holder.said()).contains(r#""kind":"closed""#)
+        let _ = holder.call_with(mut c, r#"{"v":1,"do":"save"}"#)
+        assert rest(holder.said()) == saved(mut inside)
+        ran = true
+    }
+    assert ran
+}
+
 test "messages between begin and end are one step: each sees the one before, and one undo takes all back" {
     let s = writer("tab", sample())
     let before = saved(mut s)
