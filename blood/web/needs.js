@@ -72,8 +72,16 @@ async function fill(got) {
 		fields.places = await placesFor(clips);
 	}
 	if (needs.includes("path")) {
-		fields.path = await pathOf(got, goOn);
+		const { at, x, y, width, height, from, to } = got;
+		fields.path = await watched(file, goOn, say("Following", "Mengikuti"), async (url, more, { follow, pathOf }) => pathOf(await follow(url, { at, x, y, width, height, from, to, ...more })));
 		if (!fields.path) return;
+	}
+	if (needs.includes("shake")) {
+		const { from, to } = got;
+		fields.shake = await watched(file, goOn, say("Stabilizing", "Menstabilkan"), async (url, more, { measureShake, shakeOf }) => shakeOf(await measureShake(url, { from, to, ...more })));
+		if (!fields.shake) return;
+		const { width, height } = media.get(file) ?? {};
+		if (width) fields.sizes = { ...fields.sizes, [file]: [width, height] };
 	}
 	if (!needs.includes("measured")) {
 		if (goOn()) await post(name, fields);
@@ -196,9 +204,12 @@ async function wholeFile(clip, hear) {
 	}
 }
 
-/** The way of a point through a video, or null when the person stopped it or went elsewhere. */
-async function pathOf(asked, goOn) {
-	const url = media.get(asked.media)?.url;
+/**
+ * What `measure` finds in the pictures of a file (measure/README.md), with a line that says how far it is. Null when the
+ * person stopped it or went elsewhere.
+ */
+async function watched(id, goOn, doing, measure) {
+	const url = media.get(id)?.url;
 	if (!url) throw Error(say("This file is gone.", "File ini sudah tidak ada."));
 	const stop = new AbortController();
 	const onKey = (event) => {
@@ -214,13 +225,11 @@ async function pathOf(asked, goOn) {
 		const now = Math.floor(share * 100);
 		if (now === said) return;
 		said = now;
-		note(say(`Following ${now}%. Esc stops it.`, `Mengikuti ${now}%. Esc untuk berhenti.`));
+		note(`${doing} ${now}%. ${say("Esc stops it.", "Esc untuk berhenti.")}`);
 	};
 	try {
 		told(0);
-		const { follow, pathOf: rowsOf } = await import("./measure/measure.js");
-		const { at, x, y, width, height, from, to } = asked;
-		return rowsOf(await follow(url, { at, x, y, width, height, from, to, progress: told, signal: stop.signal }));
+		return await measure(url, { progress: told, signal: stop.signal }, await import("./measure/measure.js"));
 	} catch (error) {
 		if (stop.signal.aborted) return null;
 		throw error;
