@@ -1,6 +1,27 @@
+import { promises as fs } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "bun:test";
-import { insidePath } from "./inside";
+import { fileInside, insidePath, isFolderInside } from "./inside";
+
+test("a path that leads out of the folder is refused alike, whether something is there or not", async () => {
+	const root = await fs.mkdtemp(path.join(os.tmpdir(), "inside-")), files = path.join(root, "files"), refused = "not a file inside its folder";
+	try {
+		await fs.mkdir(path.join(files, "art"), { recursive: true });
+		await fs.mkdir(path.join(root, "other"));
+		await fs.writeFile(path.join(root, "other", "there.txt"), "");
+		await fs.writeFile(path.join(files, "own.txt"), "");
+		// A junction needs no rights on Windows.
+		await fs.symlink(path.join(root, "other"), path.join(files, "out"), "junction");
+		for (const file of ["../other/there.txt", "../other/not-there.txt", "../other", "../gone/file.txt", "art/../../other/there.txt", "out/there.txt", "out", "art", "."]) await expect(fileInside(files, file)).rejects.toThrow(refused);
+		expect(await fileInside(files, "gone.txt")).toBeNull();
+		expect(await fileInside(path.join(root, "gone"), "../other/there.txt")).toBeNull();
+		for (const file of ["own.txt", "art/../own.txt"]) expect(await fileInside(files, file)).toBe(path.join(await fs.realpath(files), "own.txt"));
+		expect(await Promise.all(["art", ".", "own.txt", "gone", "..", "../other", "../gone", "out"].map((folder) => isFolderInside(files, folder)))).toEqual([true, true, false, false, false, false, false, false]);
+	} finally {
+		await fs.rm(root, { recursive: true, force: true });
+	}
+});
 
 describe("inside", () => {
 	test("win32 drive root and media folder", () => {

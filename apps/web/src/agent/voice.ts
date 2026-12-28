@@ -99,7 +99,7 @@ export async function voiceCommand(input: VoiceInput, filesRoot: string, signal:
 	if (style.length > MAX_VOICE_STYLE) throw new Error(`Describe the style in up to ${MAX_VOICE_STYLE} characters.`);
 	let text = input.text;
 	if (input.textFile !== undefined) {
-		const file = await fileInside(filesRoot, input.textFile);
+		const file = await fileInside(filesRoot, input.textFile).catch(() => null);
 		if (!file) throw new Error(`No text file at ${input.textFile} under AGENT_FILES_ROOT.`);
 		text = await fs.readFile(file, "utf8");
 	}

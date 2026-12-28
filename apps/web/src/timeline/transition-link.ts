@@ -18,7 +18,7 @@ import { type Attachment, attachmentOfCopy } from "@/attach/follow";
 import { getNormalizedCubicBezierForScalarSegment } from "@/animation/curve-bridge";
 import { applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
 import { isElementSilent } from "@/timeline/audio-state";
-import { slideOnCanvas, withoutSlideIn, withSlideInKept } from "@/timeline/slide-in";
+import { slideArrives, slideMadeShorter, slideOnCanvas, withoutSlideIn, withSlideInKept } from "@/timeline/slide-in";
 import { looksChanged, looksFollowed } from "@/timeline/transition-looks";
 import { isTrackSilent } from "@/timeline/track-capabilities";
 import { trackHasEffects } from "@/media/track-sound";
@@ -390,19 +390,38 @@ export function continues({ source, piece }: { source: TimelineElement; piece: T
  * clip: a clip trimmed or moved shorter cuts its parts there (pieces split off the clip in the same
  * edit count as the clip). A clip that only a piece of is left (trimmed to the playhead) passes its
  * parts to that piece, and a clip a draft replaced (a new element with its agentId) to the new one.
- * A slide that goes takes its slide-in off the clip it led into. Locked parts are left alone. `after` comes
- * back as it is when nothing follows.
+ * A slide that goes takes its slide-in off the clip it led into, and one that got shorter arrives as its
+ * part ends. Locked parts are left alone. `after` comes back as it is when nothing follows.
  */
 export function followTransitionSources({ before, after }: { before: SceneTracks; after: SceneTracks }): SceneTracks {
 	if (before === after) return after;
-	return withSlidesInPlace({ before, after: followParts({ before, after }) });
+	const follow = (now: SceneTracks) => {
+		const followed = followParts({ before, after: now });
+		return { followed, slid: withSlidesInPlace({ before, edited: after, after: followed }) };
+	};
+	const { followed, slid } = follow(after);
+	if (slid === followed) return slid;
+	// The transition out of a clip starts from how the clip looks as it ends: with its slide in its place.
+	const was = indexById(followed);
+	const out = new Set(tracksOf(slid).flatMap((track) => (track.elements as TimelineElement[]).flatMap((part) => (isPart(part) && part.transitionFrom ? [part.transitionFrom] : []))));
+	const clips = new Map<string, TimelineElement>();
+	for (const [id, { element }] of indexById(slid)) if (out.has(id) && was.get(id)?.element !== element) clips.set(id, element);
+	return clips.size === 0 ? slid : follow(withElements(after, clips)).slid;
+}
+
+/** The tracks with the elements of `changed` (by id) in the place of what they were. */
+function withElements(tracks: SceneTracks, changed: ReadonlyMap<string, TimelineElement>): SceneTracks {
+	const swap = <TTrack extends TimelineTrack>(track: TTrack): TTrack => track.elements.some(({ id }) => changed.has(id))
+		? { ...track, elements: track.elements.map((element) => changed.get(element.id) ?? element) } as TTrack : track;
+	return { ...tracks, main: swap(tracks.main), overlay: tracks.overlay.map(swap) };
 }
 
 /**
  * `after` with the clips that lost a slide into them (`before` still had it) in their own place from the start,
- * and those that still have it coming in at their start, whatever was trimmed off it and at whatever speed.
+ * and those that still have it coming in at their start, whatever was trimmed off it and at whatever speed. A slide
+ * whose part got shorter with its clips (it is longer in `edited`, the tracks as the edit left them) is that much quicker.
  */
-function withSlidesInPlace({ before, after }: { before: SceneTracks; after: SceneTracks }): SceneTracks {
+function withSlidesInPlace({ before, edited, after }: { before: SceneTracks; edited: SceneTracks; after: SceneTracks }): SceneTracks {
 	const slides = (tracks: SceneTracks) => tracksOf(tracks).flatMap((track) => (track.elements as TimelineElement[]).flatMap((part) => {
 		const type = isPart(part) ? transitionPartType(part) : undefined;
 		const slide = type && SLIDE_IN[type];
@@ -412,6 +431,7 @@ function withSlidesInPlace({ before, after }: { before: SceneTracks; after: Scen
 	if (had.length === 0) return after;
 	const left = slides(after);
 	const kept = new Map(left.map(({ part }) => [part.id, part]));
+	const lengths = new Map(slides(edited).map(({ part }) => [part.id, part.duration]));
 	const was = indexById(before);
 	const now = indexById(after);
 	const cleared = new Map<string, TimelineElement>();
@@ -419,11 +439,15 @@ function withSlidesInPlace({ before, after }: { before: SceneTracks; after: Scen
 		const partNow = kept.get(part.id);
 		const from = partNow && sourceOf({ part, byId: was })?.element;
 		const clip = partNow && sourceOf({ part: partNow, byId: now });
-		if (!from || !clip || clip.element === from || clip.element.locked || clip.track.locked) continue;
-		// Its footage plays from where it did, at its speed: its keys are where they were.
-		if (clip.element.id === from.id && clip.element.trimStart === from.trimStart && sameSpeed(retimeOf(clip.element), retimeOf(from))) continue;
-		const slid = withSlideInKept({ element: from, part, type, now: clip.element });
-		if (slid !== clip.element) cleared.set(slid.id, slid);
+		if (!from || !clip || clip.element.locked || clip.track.locked) continue;
+		// Its slide is right as it is: an edit whose steps were followed one by one.
+		if (slideArrives({ element: clip.element, part: partNow, type })) continue;
+		// Where its footage plays from where it did, at its speed, its keys are where they were.
+		const inPlace = clip.element.id === from.id && clip.element.trimStart === from.trimStart && sameSpeed(retimeOf(clip.element), retimeOf(from));
+		const slid = inPlace ? clip.element : withSlideInKept({ element: from, part, type, now: clip.element });
+		const shorter = partNow.duration < (lengths.get(part.id) ?? 0) ? slideMadeShorter({ element: from, part, type, now: slid, partNow }) : undefined;
+		if (shorter && shorter.part !== partNow) cleared.set(partNow.id, shorter.part);
+		if ((shorter?.element ?? slid) !== clip.element) cleared.set(clip.element.id, shorter?.element ?? slid);
 	}
 	const gone = had.filter(({ part }) => !kept.has(part.id));
 	for (const { part, type, path } of gone) {
@@ -435,10 +459,7 @@ function withSlidesInPlace({ before, after }: { before: SceneTracks; after: Scen
 		const without = withoutSlideIn({ element: clip, part, type });
 		if (without !== clip) cleared.set(clip.id, without);
 	}
-	if (cleared.size === 0) return after;
-	const swap = <TTrack extends TimelineTrack>(track: TTrack): TTrack => track.elements.some(({ id }) => cleared.has(id))
-		? { ...track, elements: track.elements.map((element) => cleared.get(element.id) ?? element) } as TTrack : track;
-	return { ...after, main: swap(after.main), overlay: after.overlay.map(swap) };
+	return cleared.size === 0 ? after : withElements(after, cleared);
 }
 
 /**
@@ -454,10 +475,7 @@ export function slidesOnCanvas(tracks: SceneTracks, canvas: { width: number; hei
 		const slid = into && slideOnCanvas({ element: changed.get(into.element.id) ?? into.element, part, type: transitionPartType(part), canvas });
 		if (slid) for (const element of [slid.part, slid.element]) changed.set(element.id, element);
 	}
-	if (changed.size === 0) return tracks;
-	const swap = <TTrack extends TimelineTrack>(track: TTrack): TTrack => track.elements.some(({ id }) => changed.has(id))
-		? { ...track, elements: track.elements.map((element) => changed.get(element.id) ?? element) } as TTrack : track;
-	return { ...tracks, main: swap(tracks.main), overlay: tracks.overlay.map(swap) };
+	return changed.size === 0 ? tracks : withElements(tracks, changed);
 }
 
 function followParts({ before, after }: { before: SceneTracks; after: SceneTracks }): SceneTracks {

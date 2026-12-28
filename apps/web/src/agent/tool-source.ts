@@ -46,7 +46,7 @@ async function projectMedia(projectId: string, media: string) {
 /** The file to read, the audio track it is heard on, how answers name it, and the words stored with a project's media. */
 export async function toolSourceFile(input: ToolSource, filesRoot: string): Promise<{ file: string; audioTrack: number; label: string; words?: SourceWord[] }> {
 	if (input.file !== undefined) {
-		const file = await fileInside(filesRoot, input.file);
+		const file = await fileInside(filesRoot, input.file).catch(() => null);
 		if (!file) throw new Error(`No file at ${input.file} under AGENT_FILES_ROOT.`);
 		return { file, audioTrack: 0, label: input.file };
 	}
