@@ -95,8 +95,9 @@ test "in the frame: a place in pixels, shares of it, and a size that keeps its p
     assert box_said(c, "bar", 0.0) == "-540 480 540 960"
     let _ = send(mut c, "add", r#"{"kind":"line","point":[1,0.5],"from":[0,0.5],"draw":1,"id":"l"}"#)
     assert ends_said(c, "l", 0.0) == "-540 0 540 0"
-    let drawn = clip(c, "l").animations.count({ a => a.path == "drawProgress" })
-    assert drawn == 1
+    // The picture has half of it, or more as it slows down, and later all.
+    let share = drawn_at(c, "l", 0.5)
+    assert share > 0.4 && share < 1.0 && near(drawn_at(c, "l", 0.0), 0.0) && near(drawn_at(c, "l", 1.5), 1.0)
     let _ = send(mut c, "add", r#"{"kind":"speed-lines","id":"fast"}"#)
     assert near(seen(c, "fast", 0.0).scale_y, 1920.0 / 1080.0) && near(clip(c, "fast").duration.to_seconds(), 0.8)
 }

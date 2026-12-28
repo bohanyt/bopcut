@@ -16,7 +16,7 @@ const t = tally();
 const SCREEN = { id: "screen.png", width: 960, height: 540 };
 /** The button, as shares of the picture: what an agent sends as "area". */
 const AREA = [0.6, 0.1, 0.2, 0.08];
-const INK = { button: [0, 170, 0], line: [255, 0, 255], arrow: [0, 255, 255] };
+const INK = { button: [0, 170, 0], line: [255, 0, 255], arrow: [0, 255, 255], drawn: [255, 128, 0] };
 
 /** A window with a bar, a few lines of text and the button. */
 function screen() {
@@ -118,12 +118,13 @@ try {
 			{ do: "shapes.add", kind: "arrow", hand: true, on: "take", area: AREA, color: "#00ffff", line: 6 },
 			{ do: "shapes.add", kind: "star", x: 380, y: 180, width: 120, color: "yellow" },
 			{ do: "shapes.add", kind: "speed-lines", start: 2 },
+			{ do: "shapes.add", kind: "line", from: [0.05, 0.95], point: [0.6, 0.95], color: "#ff8000", line: 8, draw: 1 },
 		]);
 		const out = await looked("hand", made, [0.3, 1.5, 2.3], false);
 		const [early, late] = out.stills;
 		const { button, line: ring, arrow } = late;
 		t.check(ring[0] < button[0] && ring[1] < button[1] && ring[2] > button[2] && ring[3] > button[3] && ring[2] - ring[0] < (button[2] - button[0]) * 2, "a circle drawn by hand goes around the button of a mirrored, turned clip", JSON.stringify(late));
-		t.check(early.arrow && early.arrow[2] - early.arrow[0] + early.arrow[3] - early.arrow[1] < arrow[2] - arrow[0] + arrow[3] - arrow[1], "they draw themselves on", JSON.stringify([early, late]));
+		t.check(early.drawn && early.drawn[2] < late.drawn[2] - 50 && early.arrow && early.arrow[2] - early.arrow[0] + early.arrow[3] - early.arrow[1] < arrow[2] - arrow[0] + arrow[3] - arrow[1], "they draw themselves on, and so does a line", JSON.stringify([early, late]));
 		t.check(agree(out, 3), "the preview shows them as a still does", JSON.stringify([out.stills, out.canvas]));
 	}
 	{

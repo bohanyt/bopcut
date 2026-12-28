@@ -86,6 +86,13 @@ priv fn ends_said(c: project.Client, id: str, time: f64) -> str {
     std.text.join([animation.num(std.f64.round(x) + 0.0) for x in [ax, ay, bx, by]], " ")
 }
 
+/// How much of a line the picture has at a second.
+priv fn drawn_at(c: project.Client, id: str, time: f64) -> f64 {
+    let frame = picture.frame_at(c.project, "s", seconds(time), picture.Media {}) ?? return -1.0
+    for item in frame.items { if item is .Layer(layer) { if layer.clip == id { return layer.settings.number("drawProgress") ?? 1.0 } } }
+    -1.0
+}
+
 priv fn change(mut c: project.Client, id: str, settings: Vec<(str, f64)>) {
     let edits: Vec<project.Edit> = []
     for (path, x) in settings { edits.push(project.Edit.set_param("s", id, path, .Some(.Number(x)))) }

@@ -21,7 +21,7 @@ priv fn set_shapes(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
         let kind = kind_of(old) ?? fail animation.stop(no_shape(s, id))
         let c = old.to_owned()
         let set = dress(ask, kind, mut c.params, known)?
-        for key in set { if old.animations.any({ a => a.path == key }) { fail animation.stop("\"${key}\" has keyframes on \"${id}\", which show instead of its value. Send animation.set with \"set\":\"${key}\" and \"at\", or animation.clear first.") } }
+        for key in set { if has_keys(old.to_owned(), key) { fail animation.stop("\"${key}\" has keyframes on \"${id}\", which show instead of its value. Send animation.set with \"set\":\"${key}\" and \"at\", or animation.clear first.") } }
         let _ = draw_in(ask, mut c, kind)?
         if moves {
             let goal = moved(ask, p, s, mut c, kind, set, mut notes)?

@@ -78,7 +78,7 @@ priv fn one_part(mut sheet: animation.Sheet, p: project.Project, s: project.Scen
         sheet.choice(x.key, en, id, now, [animation.item(word, choice_said(word).0, choice_said(word).1) for word in choices])
         return
     }
-    let is_keyed = ids.any({ one => if s.clip(one) is .Some(c) { c.animations.any({ a => a.path == x.key }) } else { false } })
+    let is_keyed = ids.any({ one => if s.clip(one) is .Some(c) { has_keys(c, x.key) } else { false } })
     if x.key == "fill" && !is_keyed {
         // One can look through a shape: its inside is switched off.
         let now = animation.same_of(s, ids, { c => c.params.text("fill") ?? "#ffffff" })

@@ -41,12 +41,12 @@ test "the settings of a selected shape: color, line, size" {
     let _ = sent(mut c, "typed", r#"{"key":"fill","clips":["old"],"at":120000}"#, "")
     assert clip(c, "old").params.text("fill") == .Some("transparent")
     let _ = sent(mut c, "press", r#"{"key":"keyed strokeWidth","clips":["old"],"at":120000}"#, "")
-    assert clip(c, "old").animations.any({ a => a.path == "strokeWidth" })
+    assert has_keys(clip(c, "old"), "strokeWidth")
 }
 
 test "a line draws itself on" {
     let c = alone()
     let _ = sent(mut c, "press", r#"{"key":"shape:line","at":0}"#, "")
     let _ = sent(mut c, "press", r#"{"key":"draw","clips":["shape-1"],"at":0}"#, "")
-    assert clip(c, "shape-1").animations.any({ a => a.path == "drawProgress" })
+    assert has_keys(clip(c, "shape-1"), "drawProgress")
 }

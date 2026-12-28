@@ -174,6 +174,11 @@ priv fn no_setting(kind: str, key: str, known: Vec<str>) -> str {
     "\"${key}\" means nothing for ${kind}. Send one of: ${std.text.join(known, ", ")}, color, fill, line, or of its settings: ${std.text.join([said_key(x.key) for x in settings_for(kind)], ", ")}."
 }
 
+/// Where the project keeps the keyframes of a setting of a shape.
+priv fn keys_of(key: str) -> str { "params.${key}" }
+
+priv fn has_keys(c: project.Clip, key: str) -> bool { c.animations.any({ a => a.path == keys_of(key) }) }
+
 /// Lets a line draw itself on in this many seconds, 0 to have it at once. False when the kind doesn't do that.
 priv fn draw_on(mut c: project.Clip, kind: str, seconds: f64) -> bool {
     if kind.starts_with("hand-") {
@@ -181,7 +186,7 @@ priv fn draw_on(mut c: project.Clip, kind: str, seconds: f64) -> bool {
         return true
     }
     if kind != "line" && kind != "arrow" && kind != "path" { return false }
-    c.animations.retain({ a => a.path != "drawProgress" })
+    c.animations.retain({ a => a.path != keys_of("drawProgress") })
     if seconds <= 0.0 { return true }
     let end = tempo.Time.seconds(seconds).min(c.duration)
     let keys: Vec<project.Keyframe> = [
@@ -189,7 +194,7 @@ priv fn draw_on(mut c: project.Clip, kind: str, seconds: f64) -> bool {
         project.Keyframe { id: "${c.id}-draw-2", time: end, value: .Number(1.0), segment: .Some("linear"), tangent: .Some("flat") },
     ]
     if animation.ease_named("ease-out") is .Some(ease) { animation.shape(mut keys, 0, ease, "${c.id}-draw") }
-    c.animations.push(project.Animation { path: "drawProgress", channels: .One(project.Channel { keys }) })
+    c.animations.push(project.Animation { path: keys_of("drawProgress"), channels: .One(project.Channel { keys }) })
     true
 }
 
