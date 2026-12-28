@@ -1,0 +1,189 @@
+/// What the tests share: a small project, sending the message, and a reader of the file that knows nothing of how it is
+/// written.
+namespace handover
+
+priv fn at(seconds: f64) -> tempo.Time { tempo.Time.seconds(seconds) }
+
+/// "a" plays the file "f-a" from `trim` seconds on. All files are 12 s long.
+priv fn of(id: str, move content: project.Content, start: f64, length: f64, trim: f64) -> project.Clip {
+    project.Clip { id: id.clone(), name: id.clone(), content, start: at(start), duration: at(length), trim_start: at(trim), source_duration: .Some(at(12.0)) }
+}
+
+priv fn video(id: str, start: f64, length: f64, trim: f64) -> project.Clip { of(id, .Video("f-${id}"), start, length, trim) }
+priv fn voice(id: str, start: f64, length: f64, trim: f64) -> project.Clip { of(id, .Sound("f-${id}"), start, length, trim) }
+
+priv fn photo(id: str, start: f64, length: f64) -> project.Clip {
+    let c = of(id, .Image("f-${id}"), start, length, 0.0)
+    c.source_duration = .None
+    c
+}
+
+priv fn words(id: str, text: str, start: f64, length: f64) -> project.Clip {
+    let c = of(id, .Text(.None), start, length, 0.0)
+    c.params.set("content", .Text(text.clone()))
+    c
+}
+
+/// A key goes in a straight line to the next one.
+priv fn keyed(mut c: project.Clip, path: str, keys: [(f64, f64)]) {
+    let list: Vec<project.Keyframe> = []
+    for (time, value) in keys { list.push(project.Keyframe { id: "${path}${list.len()}", time: at(time), value: .Number(value), segment: .Some("linear") }) }
+    c.animations.push(project.Animation { path: path.clone(), channels: .One(project.Channel { keys: move list }) })
+}
+
+priv fn track(id: str, kind: project.TrackKind, move clips: Vec<project.Clip>) -> project.Track { project.Track { id: id.clone(), name: id.clone(), kind, clips: move clips } }
+
+/// The project "Trip", 1920 x 1080 at 30 frames a second, with these clips on the main track, on one above it and on one
+/// for sounds.
+priv fn trip(move main: Vec<project.Clip>, move above: Vec<project.Clip>, move sounds: Vec<project.Clip>) -> project.Project {
+    project.Project {
+        metadata: project.Metadata { id: "p", name: "Trip" }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1920.0, height: 1080.0 } }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks { overlay: [track("above", .Video, move above)], main: track("main", .Video, move main), audio: [track("sound", .Audio, move sounds)] } }]
+    }
+}
+
+/// The files of "a" to "h" as the server tells them: "a" to "d" 1280 x 720 with stereo sound, "e" and "f" 800 x 600 without
+/// any, "g" with one channel, "h" with two sound tracks, of one channel and of two.
+priv fn known_files() -> str {
+    let rows: Vec<str> = []
+    for id in ["a", "b", "c", "d"] { rows.push(file_row(id, "mp4", "\"width\":1280,\"height\":720,\"fps\":[30,1],\"channels\":[2]")) }
+    for id in ["e", "f"] { rows.push(file_row(id, "png", "\"width\":800,\"height\":600")) }
+    rows.push(file_row("g", "wav", "\"channels\":[1]"))
+    rows.push(file_row("h", "wav", "\"channels\":[1,2]"))
+    "[${std.text.join(rows, ",")}]"
+}
+
+priv fn file_row(id: str, ending: str, more: str) -> str {
+    let end = "}"
+    "{\"id\":\"f-${id}\",\"name\":\"${id}.${ending}\",\"path\":\"/clips/${id}.${ending}\",\"length\":12,${more}${end}"
+}
+
+/// The values and the file that the message answers with, or the line of a refusal and nothing.
+priv fn send(p: project.Project, line: str) -> (str, str) {
+    let doc = std.json.Doc.parse(line) catch { _bad => return ("no JSON", "") }
+    match call("write", doc.root(), "", p) {
+        .Says { values, text } => (values.clone(), text.clone()),
+        .Refuses { why } => (why.clone(), ""),
+        .Does { .. } => ("changes the project", ""),
+        .Unknown => ("unknown", ""),
+    }
+}
+
+/// The file for one of the two editors, with what is known of the files.
+priv fn handed(p: project.Project, to: str) -> (str, str) {
+    let end = "}"
+    send(p, "{\"for\":\"${to}\",\"paths\":${known_files()}${end}")
+}
+
+/// One element of the file: its name, what is written in its first line (`id="…"`), its text, and what is in it.
+priv struct Node { name: str, marks: str, text: str, kids: Vec<Node> }
+
+priv struct Eye { at: u64 = 0 }
+
+priv fn read_xml(text: str) -> Node {
+    let eye = Eye {}
+    let raw: [u8] = text
+    // What stands before the first element says only that this is such a file.
+    while eye.at + 1 < raw.len() && !(raw[eye.at] == '<' && is_letter(raw[eye.at + 1])) { eye.at += 1 }
+    read_node(text, mut eye)
+}
+
+/// Fails the test by reading past the end when an element is not closed.
+priv fn read_node(text: str, mut eye: Eye) -> Node {
+    let raw: [u8] = text
+    let from = eye.at + 1
+    while raw[eye.at] != '>' { eye.at += 1 }
+    let is_empty = raw[eye.at - 1] == '/'
+    let end = if is_empty { eye.at - 1 } else { eye.at }
+    let head = "${text[from..end]}"
+    eye.at += 1
+    let parts = std.text.splitn(head, " ", 2)
+    let node = Node { name: parts[0].clone(), marks: if parts.len() > 1 { parts[1].clone() } else { "" }, text: "", kids: [] }
+    if is_empty { return node }
+    let start = eye.at
+    while true {
+        while raw[eye.at] != '<' { eye.at += 1 }
+        if raw[eye.at + 1] == '/' { break }
+        node.kids.push(read_node(text, mut eye))
+    }
+    if node.kids.is_empty() { node.text = text[start..eye.at].replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&") }
+    while raw[eye.at] != '>' { eye.at += 1 }
+    eye.at += 1
+    node
+}
+
+/// The text of what lies this way, as "media/video/format": the first of each name. Nothing when there is none.
+priv fn Node.at(n: Node, way: str) -> str {
+    let names = std.text.splitn(way, "/", 2)
+    for k in n.kids { if k.name == names[0] { return if names.len() > 1 { k.at(names[1]) } else { k.text.clone() } } }
+    "none"
+}
+
+/// Every element of this name, however deep, in the order of the file.
+priv fn Node.all(n: Node, name: str) -> Vec<Node> {
+    let out: Vec<Node> = []
+    gather_nodes(n, name, mut out)
+    out
+}
+
+priv fn gather_nodes(n: Node, name: str, mut out: Vec<Node>) {
+    for k in n.kids {
+        if k.name == name { out.push(k.clone()) }
+        gather_nodes(k, name, mut out)
+    }
+}
+
+/// The setting of an effect of a clip in the other editor.
+priv fn dial_of(clip: Node, key: str) -> Option<Node> {
+    for k in clip.kids {
+        if k.name != "filter" { continue }
+        for d in k.all("parameter") { if d.at("parameterid") == key { return .Some(d.clone()) } }
+    }
+    .None
+}
+
+priv fn read_number(text: str) -> f64 { std.num.parse_f64(text) catch { std.Malformed { .. } => -99999.0 } }
+
+/// What a setting is on a frame of the media, going straight from key to key. `part` is "" for a number, else horiz or vert.
+priv fn dial_at(d: Node, frame: f64, part: str) -> f64 {
+    let way = if part.is_empty() { "value" } else { "value/${part}" }
+    let before: f64 = -1.0
+    let was = read_number(d.at(way))
+    for k in d.all("keyframe") {
+        let when = read_number(k.at("when"))
+        let value = read_number(k.at(way))
+        if when >= frame { return if before < 0.0 || when == frame { value } else { was + (value - was) * (frame - before) / (when - before) } }
+        before = when
+        was = value
+    }
+    was
+}
+
+/// The clips of the file as the other editor has them, a line for each track, the lowest picture first:
+/// "a 0-120 30-150 f-a.mp4 x1".
+priv fn clips_in(n: Node, medium: str) -> str {
+    let rows: Vec<str> = []
+    for side in n.kids {
+        if side.name != "media" { continue }
+        for m in side.kids {
+            if m.name != medium { continue }
+            for t in m.kids {
+                if t.name != "track" { continue }
+                let clips: Vec<str> = []
+                for c in t.kids {
+                    if c.name != "clipitem" { continue }
+                    let speed = if dial_of(c, "speed") is .Some(d) { "x${figure(read_number(d.at("value")) / 100.0, false)}" } else { "x1" }
+                    let back = if dial_of(c, "reverse") is .Some(d) && d.at("value") == "TRUE" { " back" } else { "" }
+                    let off = if c.at("enabled") == "FALSE" { " off" } else { "" }
+                    clips.push("${c.at("name")} ${c.at("start")}-${c.at("end")} ${c.at("in")}-${c.at("out")} ${speed}${back}${off}")
+                }
+                rows.push("${std.text.join(clips, ", ")}${if t.at("enabled") == "FALSE" { " (off)" } else { "" }}")
+            }
+        }
+    }
+    std.text.join(rows, " | ")
+}
+
+/// The timeline in the file.
+priv fn timeline_in(file: str) -> Node { read_xml(file).kids[0].clone() }

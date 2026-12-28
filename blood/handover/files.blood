@@ -18,7 +18,7 @@ priv struct File {
 
 priv struct Files { all: Vec<File> = [], by_id: Map<str, u64> = Map.new() }
 
-priv fn Files.get(f: Files, id: str) -> Option<view File> { f.all.get_view(*f.by_id.get_view(id)?) }
+priv fn Files.get(f: Files, id: str) -> Option<view File> { f.all.get_view(f.by_id.get_cloned(id)?) }
 
 /// `"media"` has the names, lengths and sizes, and `"paths"` where each file lies, its frame rate and its channels.
 priv fn files_in(ask: std.json.DocNode) -> Files fails { Stop } {
@@ -34,7 +34,7 @@ priv fn files_in(ask: std.json.DocNode) -> Files fails { Stop } {
                 out.by_id.insert(id.clone(), out.all.len())
                 out.all.push(File { id: id.clone() })
             }
-            let at = *(out.by_id.get_view(id) ?? continue)
+            let at = out.by_id.get_cloned(id) ?? continue
             read_file(mut out.all[at], n)?
         }
     }

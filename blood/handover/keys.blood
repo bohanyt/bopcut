@@ -1,0 +1,64 @@
+/// From how a clip is on each of its frames to keys that play the same with straight lines between them, only as many as
+/// it takes. An ease, an animation, a clip it follows and a hand that holds the camera all become that.
+namespace handover
+
+/// Values on the frames of one clip, each a number or a point.
+priv struct Way { frames: Vec<i64> = [], x: Vec<f64> = [], y: Vec<f64> = [] }
+
+priv fn Way.put(mut w: Way, frame: i64, x: f64, y: f64) {
+    w.frames.push(frame)
+    w.x.push(x)
+    w.y.push(y)
+}
+
+/// The most frames of a clip that are looked at. A longer one is looked at in larger steps.
+priv const MOST_FRAMES: i64 = 20000
+
+/// The frames of a clip of `count` frames at which it is looked at: the first and the last are always among them.
+priv fn looked_at(count: i64, moves: bool) -> Vec<i64> {
+    let out: Vec<i64> = [0]
+    if !moves || count < 2 { return out }
+    let every = 1 + count / MOST_FRAMES
+    let at = every
+    while at < count - 1 {
+        out.push(at)
+        at += every
+    }
+    out.push(count - 1)
+    out
+}
+
+/// The places in the list that need a key, for lines that pass every value at less than `near`. One place when it
+/// stays where it is.
+priv fn bends(w: Way, near: f64) -> Vec<u64> {
+    let out: Vec<u64> = [0]
+    let n = w.frames.len()
+    let rests = true
+    for i in 1..n { if std.f64.abs(w.x[i] - w.x[0]) > near || std.f64.abs(w.y[i] - w.y[0]) > near { rests = false } }
+    if rests { return out }
+    let from: u64 = 0
+    while from + 1 < n {
+        // The slopes of the lines from here that pass all values so far closely enough, for each number of its own.
+        let least_x = -std.f64.INFINITY
+        let most_x = std.f64.INFINITY
+        let least_y = -std.f64.INFINITY
+        let most_y = std.f64.INFINITY
+        let to = from + 1
+        let j = from + 1
+        while j < n {
+            let far = (w.frames[j] - w.frames[from]).to_f64()
+            let sx = (w.x[j] - w.x[from]) / far
+            let sy = (w.y[j] - w.y[from]) / far
+            if sx < least_x || sx > most_x || sy < least_y || sy > most_y { break }
+            to = j
+            least_x = std.f64.max(least_x, sx - near / far)
+            most_x = std.f64.min(most_x, sx + near / far)
+            least_y = std.f64.max(least_y, sy - near / far)
+            most_y = std.f64.min(most_y, sy + near / far)
+            j += 1
+        }
+        out.push(to)
+        from = to
+    }
+    out
+}

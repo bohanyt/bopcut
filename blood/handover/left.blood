@@ -1,0 +1,48 @@
+/// What does not go along, or goes along simpler than it is: told with how many clips and which.
+namespace handover
+
+priv struct Kind { key: str, en: str, id: str }
+
+/// In the order they are told.
+priv const KINDS: [Kind; 16] = [
+    Kind { key: "files", en: "files that are not here (their clips are in place: show the other editor where the files are)", id: "file yang tidak ada di sini (klipnya tetap di tempatnya: tunjukkan letak filenya di editor lain)" },
+    Kind { key: "texts", en: "texts: a marker stands where each one was", id: "teks: ada penanda di tempat masing-masing" },
+    Kind { key: "captions", en: "captions: they go along as a file of subtitles", id: "caption: ikut sebagai file subtitle" },
+    Kind { key: "shapes", en: "shapes and stickers: a marker stands where each one was", id: "bentuk dan stiker: ada penanda di tempat masing-masing" },
+    Kind { key: "effects", en: "effects and looks on clips (the clip is there without them)", id: "efek dan tampilan di klip (klipnya ada, tanpa itu)" },
+    Kind { key: "masks", en: "masks and crops (the clip is there whole)", id: "mask dan potongan gambar (klipnya ada, utuh)" },
+    Kind { key: "blend", en: "blend modes the other editor has no name for", id: "mode campur yang tidak dikenal editor lain" },
+    Kind { key: "layers", en: "effects over all tracks below", id: "efek untuk semua trek di bawahnya" },
+    Kind { key: "transitions", en: "transitions that mix two pictures (there is a cut)", id: "transisi yang mencampur dua gambar (jadi potongan biasa)" },
+    Kind { key: "ramps", en: "speed ramps (the clip is there at one average speed)", id: "kecepatan yang berubah-ubah (klipnya ada dengan kecepatan rata-rata)" },
+    Kind { key: "steady", en: "stabilized clips (they shake as they were filmed: stabilize them there)", id: "klip yang distabilkan (goyang lagi seperti aslinya: stabilkan di sana)" },
+    Kind { key: "stretched", en: "stretched or mirrored clips (they have their own shape)", id: "klip yang ditarik atau dicerminkan (bentuknya kembali seperti aslinya)" },
+    Kind { key: "space", en: "3D: its clips lie flat in the middle", id: "3D: klipnya datar di tengah" },
+    Kind { key: "sounds", en: "effects and another pitch on sounds (they sound as they were recorded)", id: "efek dan nada lain pada suara (suaranya seperti saat direkam)" },
+    Kind { key: "short", en: "clips shorter than a frame", id: "klip yang lebih pendek dari satu frame" },
+    Kind { key: "background", en: "the background behind the clips (it is black)", id: "latar di belakang klip (jadi hitam)" },
+]
+
+/// One clip that a kind is about.
+priv struct Left { kind: str, clip: str }
+
+/// Each clip once for each kind, however often its scene is shown.
+priv fn leave(mut left: Vec<Left>, kind: str, clip: str) {
+    if !left.any({ x => x.kind == kind && x.clip == clip }) { left.push(Left { kind: kind.clone(), clip: clip.clone() }) }
+}
+
+priv fn left_json(left: Vec<Left>, lang: str) -> str {
+    let out: Vec<str> = []
+    for k in KINDS {
+        let clips: Vec<str> = []
+        for x in left { if x.kind == k.key { clips.push(feature.quoted(x.clip)) } }
+        if clips.is_empty() { continue }
+        let v = feature.Values.new()
+        v.text("kind", k.key)
+        v.text("what", if lang == "id" { k.id } else { k.en })
+        v.count("count", clips.len())
+        if k.key != "background" { v.json("clips", "[${std.text.join(clips, ",")}]") }
+        out.push(v.done())
+    }
+    "[${std.text.join(out, ",")}]"
+}

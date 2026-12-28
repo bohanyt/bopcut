@@ -1,9 +1,29 @@
 // The timeline handed to another editor: the file each of the two writes for the same project.
 import { act, add, asked, clip, film, keyed, music, set, sound, text } from "./kit.mjs";
+import { besides, readTimeline } from "./xmeml.mjs";
 
 const cards = (...elements) => elements.map((element) => add("Cards", "video", element));
 const second = (id, start, duration, more = {}) => ({ op: "add", track: { name: "Main", type: "video" }, element: clip(id, "second", start, duration, { trimStart: 0.5, ...more }) });
-const forEditor = (name, editor) => asked(name, { tool: "save_editor_timeline", for: editor }, [], () => [], { setup: true });
+
+/** What the server says of the files, as their sizes and lengths are in the scripts' made-up media. */
+const FACTS = {
+	film: { path: "mp4", length: 12, width: 1280, height: 720, fps: [30, 1], channels: [1] },
+	second: { path: "mp4", length: 6, width: 1280, height: 720, fps: [30, 1], channels: [1] },
+	photo: { path: "png", width: 800, height: 600 },
+	tall: { path: "png", width: 600, height: 900 },
+	voice: { path: "wav", length: 10, channels: [1] },
+	song: { path: "wav", length: 16, channels: [1] },
+};
+const paths = (files) => Object.entries(FACTS).filter(([name]) => files[name]).map(([name, fact]) => ({ id: files[name], name, ...fact, path: `/project/media/${files[name]}.${fact.path}` }));
+/** What stays behind, by the first words of the first editor's lines. */
+const kind = ({ what, count }) => `${/^(texts|captions|shapes|effects|masks|transitions|speed ramps|stretched)/.exec(what)?.[1].replace("speed ", "") ?? what} ${count}`;
+
+const forEditor = (name, editor) =>
+	asked(name, { tool: "save_editor_timeline", for: editor }, ({ files }) => ({ do: "handover.write", for: editor, paths: paths(files) }), (old, [now]) => [
+		["the name of the file", old.file.split("/").at(-1), now.file],
+		["what stays behind", old.left.map(kind).sort(), now.left.map((one) => `${one.kind} ${one.count}`).sort()],
+		...besides(readTimeline(old.fileText), readTimeline(typeof now.text === "string" ? now.text : new TextDecoder().decode(now.text))),
+	]);
 const both = [forEditor("for Premiere", "premiere"), forEditor("for Resolve", "resolve")];
 
 export const handoverScripts = [
