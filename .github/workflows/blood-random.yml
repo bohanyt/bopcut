@@ -2,7 +2,7 @@ name: Blood random
 # Long random runs of the timeline's rules, on a branch of their own.
 on:
   push:
-    branches: [blood-timeline]
+    branches: [blood-timeline, blood-joined]
 permissions:
   contents: read
 concurrency:
