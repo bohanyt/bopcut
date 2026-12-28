@@ -5,9 +5,15 @@
 //   const steps = handler(rooms);                         // (request, response) => was it for the steps
 //   …on shutdown:  await rooms.close();
 //
-// Code in the server that changes a project (an agent's operations) takes a seat like any writer:
+// An AI program outside reaches the projects through `Agents` (agents.js): four calls, over HTTP
+// (`agentHandler`) and as a server of the Model Context Protocol (`mcp`). run.js starts all of it.
 //
-//   const seat = new Seat({ host: new Host(compiled), link: directLink(rooms, id), writer: "agent-1", mode: "strict" });
+//   const agents = new Agents({ rooms });
+//   const forAgents = agentHandler(agents);               // (request, response) => was it for the agents
+//
+// Other code in the server that changes a project takes a seat like any writer:
+//
+//   const seat = new Seat({ host: rooms.writerHost(), link: directLink(rooms, id), writer: "tool-1", mode: "strict" });
 //   await seat.join();
 
 import { Host } from "../web/host/host.js";
@@ -15,9 +21,13 @@ import { compile } from "../web/host/module.js";
 import { Rooms } from "./room.js";
 
 export { whyNotWritten } from "./disk.js";
+export { agentHandler } from "./agent-http.js";
+export { Agents } from "./agents.js";
+export { Guides, loadGuides } from "./guides.js";
 export { handler, serve } from "./http.js";
 export { directLink, httpLink } from "./link.js";
 export { Lock, thisProcess } from "./lock.js";
+export { mcp, remote, stdio } from "./mcp.js";
 export { Room, Rooms } from "./room.js";
 export { Seat } from "./seat.js";
 export { adoptProject, makeProject, originalChanged, Refusal, Store } from "./store.js";
@@ -28,11 +38,14 @@ export { adoptProject, makeProject, originalChanged, Refusal, Store } from "./st
  */
 export async function startRooms({ wasm, root, ...options }) {
 	const compiled = await compile(wasm);
-	return new Rooms({
+	const rooms = new Rooms({
 		root,
 		build: compiled.hash,
 		// The log's journal is cut by its saves, not by a count of calls.
 		makeHost: () => new Host(compiled, { checkpointAfter: 0 }),
 		...options,
 	});
+	/** A host for a writer that lives in the server, as an agent's seat. */
+	rooms.writerHost = () => new Host(compiled);
+	return rooms;
 }

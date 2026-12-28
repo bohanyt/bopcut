@@ -1,0 +1,172 @@
+/// Fine trims, speed, the freeze frame, groups, notes, compound and multicam clips, as an agent sends them.
+namespace agent
+
+/// The recording in three parts: take 0-4, a1 4-7, a2 7-10.
+priv fn three_parts() -> project.Client {
+    let c = with_take()
+    let _ = send(mut c, "split", r#"{"clip":"take","at":4}"#)
+    let _ = send(mut c, "split", r#"{"clip":"a1","at":7}"#)
+    c
+}
+
+/// The compound clip on the main track that starts last. Empty when there is none.
+priv fn last_compound(p: project.Project) -> str {
+    let found = ""
+    let from = tempo.Time.LEAST
+    for c in p.scenes[0].tracks.main.clips {
+        let is_one = match c.content {
+            .Compound { .. } => true,
+            _ => false,
+        }
+        if is_one && c.start >= from {
+            found = c.id.clone()
+            from = c.start
+        }
+    }
+    found
+}
+
+test "a roll moves the cut, a slip the part that shows, a slide the clip, and each says how far it went" {
+    let c = three_parts()
+    assert send(mut c, "roll", r#"{"clip":"a1","by":1}"#) == r#"ok {"clip":"a1","by":1}"#
+    assert line_of(c.project, "take") == "take video 0-5 of rec from 30" && line_of(c.project, "a1") == "a1 video 5-7 of rec from 35"
+    assert send(mut c, "roll", r#"{"clip":"a1","by":-0.5,"edge":"end"}"#) == r#"ok {"clip":"a1","by":-0.5}"#
+    assert line_of(c.project, "a1") == "a1 video 5-6.5 of rec from 35" && line_of(c.project, "a2") == "a2 video 6.5-10 of rec from 36.5"
+    assert send(mut c, "slip", r#"{"clip":"a1","by":2}"#) == r#"ok {"clip":"a1","by":2}"#
+    assert line_of(c.project, "a1") == "a1 video 5-6.5 of rec from 37"
+    assert send(mut c, "slide", r#"{"clip":"a1","by":"-1"}"#) == r#"ok {"clip":"a1","by":-1}"#
+    assert line_of(c.project, "take") == "take video 0-4 of rec from 30" && line_of(c.project, "a1") == "a1 video 4-5.5 of rec from 37"
+    assert line_of(c.project, "a2") == "a2 video 5.5-10 of rec from 35.5"
+    // Further than the recording goes: as far as it can, and why it stopped.
+    assert send(mut c, "slip", r#"{"clip":"a1","by":-100}"#) == r#"ok {"clip":"a1","by":-37,"stopped":"the recording of a1 ends"}"#
+    assert line_of(c.project, "a1") == "a1 video 4-5.5 of rec"
+    assert send(mut c, "slip", r#"{"clip":"a1","by":-1}"#).starts_with("It can't go that way: the recording of a1 ends. \"by\" can be from 0 to ")
+}
+
+test "a fine trim that can't be made says what to send" {
+    let c = three_parts()
+    let _ = send(mut c, "place", r#"{"text":"HI","duration":2,"id":"hook"}"#)
+    assert send(mut c, "roll", r#"{"clip":"take","by":1}"#) == "No clip touches \"take\" there. A roll needs a clip that touches that edge, a slide one on both sides: agent.read shows them."
+    assert send(mut c, "slide", r#"{"clip":"a2","by":1}"#).starts_with("No clip touches \"a2\" there.")
+    assert send(mut c, "slip", r#"{"clip":"hook","by":1}"#) == "The clip \"hook\" is no recording, so it has no other part to show. Send the id of a video or a sound."
+    assert send(mut c, "roll", r#"{"clip":"a1","by":1,"edge":"left"}"#) == "\"edge\" is start or end: the cut at the start of the clip, or the one at its end."
+    assert send(mut c, "roll", r#"{"clip":"a1"}"#) == "Send \"by\" in seconds, as \"by\":0.5. Above 0 is later, below 0 earlier."
+    assert send(mut c, "roll", r#"{"clip":"a1","by":0.001}"#).starts_with("\"by\" is less than a frame (0.033 s).")
+    assert send(mut c, "slip", r#"{"clip":"a9","by":1}"#).starts_with("There is no clip \"a9\". Send one of: hook, take, ")
+    assert line_of(c.project, "a1") == "a1 video 4-7 of rec from 34"
+}
+
+test "a clip plays faster or slower, with a ramp or without, and read says so" {
+    let c = with_take()
+    assert send(mut c, "speed", r#"{"clip":"take","rate":2}"#) == r#"ok {"clip":"take"}"#
+    assert line_of(c.project, "take") == "take video 0-5 of rec from 30 speed 2"
+    assert send(mut c, "speed", r#"{"clip":"take","rate":9}"#) == "Send \"rate\" from 0.01 to 5, as \"rate\":2. 2 is twice as fast, 1 as recorded."
+    assert send(mut c, "speed", r#"{"clip":"take"}"#) == "Send \"rate\" from 0.01 to 5, as \"rate\":2. 2 is twice as fast, 1 as recorded."
+    assert send(mut c, "ramp", r#"{"clip":"take","kind":"slow-in"}"#) == r#"ok {"clip":"take"}"#
+    assert line_of(c.project, "take").ends_with(" of rec from 30 speed ramp")
+    assert send(mut c, "ramp", r#"{"clip":"take","kind":"wavy"}"#) == "\"kind\" is slow-in, slow-out, fast-middle or slow-moment, or none to take the ramp away."
+    assert send(mut c, "ramp", r#"{"clip":"take","kind":"none"}"#) == r#"ok {"clip":"take"}"#
+    assert line_of(c.project, "take").ends_with(" of rec from 30 speed 2")
+    assert send(mut c, "speed", r#"{"clip":"take","rate":1}"#) == r#"ok {"clip":"take"}"#
+    assert line_of(c.project, "take").ends_with(" of rec from 30")
+    let _ = send(mut c, "place", r#"{"text":"HI","duration":2,"id":"hook"}"#)
+    assert send(mut c, "speed", r#"{"clip":"hook","rate":2}"#) == "Only a video or a sound has a speed. Send the id of one."
+}
+
+test "a freeze frame holds a picture, and the video goes on after it" {
+    let c = with_take()
+    assert send(mut c, "freeze", r#"{"clip":"take","at":4,"duration":1.5,"image":"still"}"#) == r#"ok {"still":"a1","after":"a2"}"#
+    assert line_of(c.project, "take") == "take video 0-4 of rec from 30" && line_of(c.project, "a1") == "a1 image 4-5.5 of still"
+    assert line_of(c.project, "a2") == "a2 video 5.5-11.5 of rec from 34"
+    assert send(mut c, "freeze", r#"{"clip":"take","at":2}"#) == "\"image\" is missing: the id of a picture of that moment among the project's files."
+    assert send(mut c, "freeze", r#"{"clip":"take","at":9,"image":"still"}"#) == "The clip \"take\" plays from 0 to 4 s. Send \"at\" between them, in seconds."
+    assert send(mut c, "freeze", r#"{"clip":"a1","at":4.5,"image":"still"}"#) == "This needs a video. Send the id of a video clip."
+}
+
+test "clips of a group, and notes for the person" {
+    let c = with_take()
+    let _ = send(mut c, "place", r#"{"text":"HI","duration":2,"id":"hook"}"#)
+    assert send(mut c, "group", r#"{"clips":["take","hook"]}"#) == r#"ok {"clips":2}"#
+    assert line_of(c.project, "hook") == "hook text 0-2 \"HI\" group g1" && line_of(c.project, "take") == "take video 0-10 of rec from 30 group g1"
+    assert send(mut c, "group", r#"{"clips":"take, hook"}"#) == "Nothing changes: it is so already."
+    assert send(mut c, "group", r#"{"clips":["take"]}"#) == "A group is two clips or more. Send at least two ids in \"clips\"."
+    assert send(mut c, "group", r#"{"clips":["take",7]}"#) == "\"clips\" is a list of texts, as \"clips\":[\"a1\",\"a2\"]."
+    assert send(mut c, "group", "{}") == "\"clips\" is missing. Send the ids of the clips as a list, as \"clips\":[\"a1\",\"a2\"]: agent.read lists them."
+    assert send(mut c, "ungroup", r#"{"clip":"hook"}"#) == r#"ok {"clips":1}"#
+    assert line_of(c.project, "take") == "take video 0-10 of rec from 30"
+
+    assert send(mut c, "note", r#"{"text":"Is this pause meant?","start":7.5,"end":8,"now":"2026-01-02T03:04:05.000Z"}"#) == r#"ok {"note":"n1"}"#
+    let told = send(mut c, "read", "{}")
+    assert told.starts_with(r#"{"scene":"s","clips":2,"duration":10,"notes":1}"#) && told.ends_with("\nnote n1 at 7.5-8 by agent: Is this pause meant?")
+    assert send(mut c, "note", r#"{"text":"x"}"#) == "\"start\" is missing: the second of the timeline the note is about, as \"start\":7.5."
+    assert send(mut c, "note", r#"{"start":1}"#) == "Send \"text\" with what the person should read."
+    assert send(mut c, "resolve_note", r#"{"note":"n9"}"#) == "There is no note \"n9\". Send one of: n1."
+    assert send(mut c, "resolve_note", r#"{"note":"n1"}"#) == r#"ok {"note":"n1"}"#
+    assert send(mut c, "read", "{}").ends_with("main main: take video 0-10 of rec from 30")
+    assert send(mut c, "delete_note", r#"{"note":"n1"}"#) == r#"ok {"note":"n1"}"#
+    // A person's note is listed for the agent, and stays theirs.
+    let ids = timeline.Ids.new("u")
+    let theirs = project.Note { time: tempo.Time.seconds(1.0), id: .Some("p1"), text: .Some("Shorter here"), author: .Some("user") }
+    let edits = timeline.add_note(c.project.scenes[0], mut ids, move theirs)
+    let put = try c.run("Note", move edits, .Strict)
+    let is_put = match put {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+    assert is_put
+    assert send(mut c, "read", "{}").ends_with("\nnote p1 at 1 by user: Shorter here")
+    assert send(mut c, "delete_note", r#"{"note":"p1"}"#) == "The note \"p1\" is a person's, or has an answer. Leave it, or send agent.resolve_note when it is done."
+    assert send(mut c, "resolve_note", r#"{"note":"p1"}"#) == r#"ok {"note":"p1"}"#
+}
+
+test "clips become one compound clip and come back out of it" {
+    let c = three_parts()
+    assert send(mut c, "angle", r#"{"clip":"take","angle":1}"#) == "The clip \"take\" is no multicam clip. Send the id of one: agent.read shows its angle."
+    assert send(mut c, "uncompound", r#"{"clip":"take"}"#) == "This is not a compound clip. Send the id of one: agent.read shows it as compound."
+    let made = send(mut c, "compound", r#"{"clips":["take","a1"],"name":"Intro","now":"2026-01-02T03:04:05.000Z"}"#)
+    let id = last_compound(c.project)
+    assert !id.is_empty() && made.starts_with("ok ")
+    assert line_of(c.project, id).starts_with("${id} compound 0-7 scene ") && c.project.scenes.len() == 2
+    assert send(mut c, "read", "{}").starts_with(r#"{"scene":"s","clips":2,"duration":10}"#)
+    let ask = feature.Values.new()
+    ask.text("clip", id)
+    assert send(mut c, "uncompound", ask.done()).starts_with("ok ")
+    assert c.project.scenes.len() == 1 && send(mut c, "read", "{}").starts_with(r#"{"scene":"s","clips":3,"duration":10}"#)
+    assert line_of(c.project, "take") == "take video 0-4 of rec from 30" && line_of(c.project, "a1") == "a1 video 4-7 of rec from 34"
+}
+
+test "two cameras become one multicam clip, and an angle shows from a time on" {
+    let c = with_take()
+    assert send(mut c, "place", r#"{"media":"cam2","duration":10,"from":5,"length":600,"id":"side"}"#) == r#"ok {"clip":"side"}"#
+    let made = send(mut c, "multicam", r#"{"clips":["take","side"],"names":["Wide","Close"]}"#)
+    let id = last_compound(c.project)
+    assert !id.is_empty() && made.starts_with("ok ")
+    assert send(mut c, "read", "{}").ends_with(" angle 1 of 2")
+    assert send(mut c, "angle", r#"{"angle":5,"at":4}"#) == "The clip \"${id}\" has 2 angles. Send \"angle\" from 1 to 2."
+    assert send(mut c, "angle", r#"{"angle":1,"at":4}"#) == "Nothing changes: it is so already."
+    assert send(mut c, "angle", r#"{"angle":2,"at":40}"#) == "No multicam clip plays there. Send \"clip\" with the id of one: agent.read shows its angle."
+    // From second 4 on the second camera shows: the clip is cut there.
+    assert send(mut c, "angle", r#"{"angle":2,"at":4}"#).starts_with("ok ")
+    let told = send(mut c, "read", "{}")
+    assert told.ends_with(" angle 2 of 2") && told.starts_with(r#"{"scene":"s","clips":2,"duration":10}"#)
+    // The whole of the first piece, named by its id.
+    let ask = feature.Values.new()
+    ask.text("clip", id)
+    ask.count("angle", 2)
+    assert send(mut c, "angle", ask.done()).starts_with("ok ")
+}
+
+test "a file covers the frame with fill, and read shows what is set on a clip" {
+    let c = project.Client.alone(empty())
+    assert send(mut c, "place", r#"{"media":"rec","duration":10,"id":"take","fill":true,"width":1920,"height":1080}"#) == r#"ok {"clip":"take"}"#
+    // A wide file in a tall frame: as large as fits, it is as wide as the frame, and 3.16 times that covers the height.
+    assert line_of(c.project, "take") == "take video 0-10 of rec scale 3.16"
+    assert send(mut c, "transform", r#"{"clip":"take","scale":1}"#) == r#"ok {"clip":"take"}"#
+    assert line_of(c.project, "take") == "take video 0-10 of rec"
+    assert send(mut c, "transform", r#"{"clip":"take","fill":true}"#) == "\"fill\" needs the size of the file in pixels: send \"width\" and \"height\" too, as \"width\":1920,\"height\":1080."
+    assert send(mut c, "transform", r#"{"clip":"take","fill":true,"scale":2,"width":1920,"height":1080}"#) == "Send \"fill\" or \"scale\", one of them."
+    // A file of the frame's own shape covers it as it lies.
+    assert send(mut c, "transform", r#"{"clip":"take","fill":true,"width":1080,"height":1920,"x":40,"turn":-5,"opacity":0.8}"#) == r#"ok {"clip":"take"}"#
+    assert line_of(c.project, "take") == "take video 0-10 of rec x 40 turn -5 opacity 0.8"
+    assert send(mut c, "place", r#"{"text":"HI","duration":2,"fill":true}"#) == "\"fill\" is for a video or an image. Leave it out."
+}

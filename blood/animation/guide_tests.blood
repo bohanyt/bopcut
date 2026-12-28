@@ -1,0 +1,44 @@
+/// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, and runs.
+namespace animation
+
+priv const GUIDE: [str; 13] = [
+    r#"{"do":"animation.zoom","from":4,"seconds":3,"amount":140,"ease":1}"#,
+    r#"{"do":"animation.keys","clip":"take","set":"scale","keys":[[4,1,"ease-in-out"],[5,1.4]]}"#,
+    r#"{"do":"animation.keys","clip":"hook","set":"y","keys":[[0,400,"ease-out"],[0.5,0]]}"#,
+    r#"{"do":"animation.keys","clip":"hook","set":"content","keys":[[0,"3"],[0.5,"2"],[1,"1"]]}"#,
+    r#"{"do":"animation.clear","clip":"hook"}"#,
+    r#"{"do":"animation.shake","clip":"take","at":2,"seconds":1}"#,
+    r#"{"do":"animation.shake","clip":"take","kind":"hand-held"}"#,
+    r#"{"do":"animation.animate","clip":"hook","in":"pop","out":"fade","inSeconds":0.3}"#,
+    r#"{"do":"animation.sway","clip":"hook","how":"float"}"#,
+    r#"{"do":"animation.wiggle","clip":"hook","set":"turn","amount":3}"#,
+    r#"{"do":"animation.stop","clip":"hook"}"#,
+    r#"{"do":"animation.attach","clip":"hook","to":"box"}"#,
+    r#"{"do":"animation.follow","clip":"dot","set":"x","to":"box","delay":0.1}"#,
+]
+
+/// Sends a line as the server does: "do" names the message.
+priv fn follow_guide(mut c: project.Client, line: str) -> str {
+    let doc = std.json.Doc.parse(line) catch { _bad => return "no JSON" }
+    let name = doc.root().get("do") ?? return "no \"do\""
+    let sent = name.as_str() ?? return "no \"do\""
+    send(mut c, std.text.strip_prefix(sent, "animation.") ?? sent.clone(), line)
+}
+
+test "every line of the guides runs" {
+    let c = project.Client.alone(film())
+    for line in GUIDE { assert follow_guide(mut c, line).starts_with("ok ") }
+}
+
+test "the wishes of the guides: a smooth zoom at 4 s, and a shake for a second" {
+    let c = project.Client.alone(film())
+    let _ = follow_guide(mut c, GUIDE[1])
+    assert at(c, "take", "scaleX", 3.9) == 1.0 && near(at(c, "take", "scaleX", 4.5), 1.2) && at(c, "take", "scaleX", 9.0) == 1.4
+    let _ = follow_guide(mut c, GUIDE[5])
+    assert at(c, "take", "shake", 1.9) == 0.0 && at(c, "take", "shake", 2.0) == 30.0 && near(at(c, "take", "shake", 2.5), 15.0) && at(c, "take", "shake", 3.0) == 0.0
+    let _ = follow_guide(mut c, GUIDE[0])
+    let .Some(frame) = picture.frame_at(c.project, "s", seconds(6.0), picture.Media {}) else { return assert false }
+    let closer = false
+    for item in frame.items { if item is .Adjust { effect, .. } && effect.kind == "zoom" { closer = effect.settings.number("amount") == .Some(140.0) && effect.seconds == .Some(2.0) } }
+    assert closer
+}

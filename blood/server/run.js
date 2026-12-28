@@ -1,0 +1,94 @@
+#!/usr/bin/env node
+// Starts the server of the steps, with the agents' way in:
+//
+//   node server/run.js --root FOLDER --wasm core.wasm [--port 3127]
+//       The projects in FOLDER (made when it is not there), for this computer only:
+//         http://127.0.0.1:3127/steps   the steps, for the editor's pages (http.js)
+//         http://127.0.0.1:3127/agent   the agents' calls (agent-http.js), /agent/mcp for the protocol
+//
+//   node server/run.js mcp --url http://127.0.0.1:3127 [--agent NAME]
+//       A server of the Model Context Protocol over this process's input and output, for a chat
+//       program that starts its servers itself. It passes every call on to the server that runs.
+//
+//   node server/run.js mcp --root FOLDER --wasm core.wasm
+//       The same with the projects in this process, and no port. Only while no other server has
+//       FOLDER: a folder has one server (lock.js).
+//
+// `--wasm` is the editor's module, `core.wasm`. Without it, the one beside this file is taken.
+
+import { existsSync } from "node:fs";
+import { mkdir, readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { agentHandler } from "./agent-http.js";
+import { Agents } from "./agents.js";
+import { serve } from "./http.js";
+import { mcp, remote, stdio } from "./mcp.js";
+import { startRooms } from "./server.js";
+
+const USAGE = `node server/run.js --root FOLDER --wasm core.wasm [--port 3127]
+node server/run.js mcp --url http://127.0.0.1:3127 [--agent NAME]
+node server/run.js mcp --root FOLDER --wasm core.wasm`;
+
+function options(words) {
+	const out = { _: [] };
+	for (let i = 0; i < words.length; i += 1) {
+		const word = words[i];
+		if (!word.startsWith("--")) out._.push(word);
+		else if (word.includes("=")) out[word.slice(2, word.indexOf("="))] = word.slice(word.indexOf("=") + 1);
+		else {
+			out[word.slice(2)] = words[i + 1] ?? "";
+			i += 1;
+		}
+	}
+	return out;
+}
+
+function stop(why) {
+	console.error(why);
+	process.exit(2);
+}
+
+async function rooms(asked) {
+	if (!asked.root) stop(`--root is missing: the folder of the projects.\n${USAGE}`);
+	const beside = fileURLToPath(new URL("./core.wasm", import.meta.url));
+	const module = asked.wasm || (existsSync(beside) ? beside : "");
+	if (!module) stop(`--wasm is missing: the editor's module, core.wasm.\n${USAGE}`);
+	await mkdir(asked.root, { recursive: true });
+	return startRooms({ wasm: await readFile(module), root: asked.root.replaceAll("\\", "/") });
+}
+
+const asked = options(process.argv.slice(2));
+if (asked.help !== undefined || asked._[0] === "help") {
+	console.log(USAGE);
+} else if (asked._[0] === "mcp") {
+	// The output is the protocol's alone: everything else goes to the error stream.
+	const open = asked.url ? null : await rooms(asked);
+	const agents = open ? new Agents({ rooms: open }) : null;
+	await stdio(mcp(agents ?? remote(asked.url)), { who: asked.agent || "agent" });
+	agents?.close();
+	await open?.close();
+	process.exit(0);
+} else if (asked._.length) {
+	stop(`There is no "${asked._[0]}".\n${USAGE}`);
+} else {
+	const open = await rooms(asked);
+	const agents = new Agents({ rooms: open });
+	const port = Number(asked.port ?? 3127);
+	if (!Number.isInteger(port) || port < 0 || port > 65535) stop("--port is a number from 0 to 65535.");
+	const web = await serve(open, { port, also: [agentHandler(agents)] }).catch((error) =>
+		stop(error.code === "EADDRINUSE" ? `Port ${port} is taken. Name another one with --port.` : `The server did not start: ${error.message}`),
+	);
+	console.log(`steps   ${web.url}`);
+	console.log(`agents  ${web.at}/agent`);
+	let ending = false;
+	const end = async () => {
+		if (ending) return;
+		ending = true;
+		agents.close();
+		await web.close();
+		await open.close();
+		process.exit(0);
+	};
+	process.on("SIGINT", end);
+	process.on("SIGTERM", end);
+}

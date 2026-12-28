@@ -134,5 +134,5 @@ priv fn sent_settings(ask: std.json.DocNode, owner: picture.Owner, kind: str, kn
 
 priv fn value_of_setting(all: Vec<Known>, key: str, at: std.json.DocNode, kind: str) -> project.Value fails { animation.Stop } {
     for x in all { if x.key == key { return value_for(x, at, kind)? } }
-    fail animation.stop("${kind} has no \"${key}\". It has: ${std.text.join([x.key.clone() for x in all], ", ")}.")
+    fail animation.stop("${kind} has no \"${key}\". It has: ${std.text.join([x.key.clone() for x in all], ", ")}${if kind == "freeform" { ", points" } else { "" }}.")
 }

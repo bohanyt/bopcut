@@ -2,7 +2,7 @@
 /// both. `picture` draws it, and `timeline` keeps it in place when the clips change.
 namespace looks
 
-priv const PARTS_TRACK: str = "Transition parts"
+priv const PARTS_TRACK: str = "Transitions"
 priv const FLASH_TRACK: str = "Transition flashes"
 
 /// A transition as it is wanted. What isn't said is `.None`.

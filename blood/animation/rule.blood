@@ -33,7 +33,7 @@ priv fn sway(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let names: Vec<str> = []
     let amount = number_in(ask, "amount", -100000.0, 100000.0)?
     if feature.has(ask, "how") {
-        let how = feature.text(ask, "how") ?? ""
+        let how = field_text(ask, "how")? ?? ""
         for x in HABITS {
             if x.name != how { continue }
             names.push(x.set.clone())
@@ -74,6 +74,7 @@ priv fn give_rule(ask: std.json.DocNode, p: project.Project, label: str, names: 
         let new = old.to_owned()
         for name in names {
             for f in settings_of(s, old, name)? {
+                if f.is_choice { fail jumps(f) }
                 if f.is_color && kind != "loop" { fail stop("\"${name}\" is a color, and only animation.loop works on one. Send another \"set\".") }
                 let lanes = take_lanes(mut new, f)
                 need_own(old, f, lanes)?

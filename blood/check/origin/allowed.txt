@@ -22,6 +22,8 @@ text Speed
 text Note
 text Done
 text Next
+text Volume
+text Transform
 
 # Key names of the browser (KeyboardEvent.key).
 text Backspace
@@ -29,6 +31,9 @@ text Enter
 text Home
 text End
 text Escape
+
+# The track that parts of a transition go on. docs/agent/visuals.md gives it this name, and saved projects have it.
+text Transitions
 
 # Two-word labels as other editors have them too.
 text New project
@@ -38,9 +43,11 @@ text Unmute track
 text Show track
 text Hide track
 
-# Made-up data in tests that came out the same.
+# Made-up data in tests that came out the same. "Name" is the label a check of the server gives
+# a step that sets a clip's name.
 text no scene
 text Sound $n
+text Name
 
 # Kept on purpose: what the old editor writes into a project file, or takes for a field that is
 # missing. The new editor has to write and read the same file (format 31), so these are part of
@@ -61,3 +68,7 @@ text Arial
 seen blood/check/lib/page.mjs apps/web/src/media/mediabunny.ts
 # 11 of about 7,000 numbers in a made-up sample, all round places such as "center x = 0.3".
 seen blood/picture/samples/pictures_tests.blood apps/web/src/masks/__tests__/snap.test.ts
+# 5 of some 900 numbers in the made-up cases of the drawing checks: round places of a mask's middle
+# (0.1, 0.2) and a text 15 units high. The old editor's pictures of these cases were made with
+# exactly these numbers, so they stay.
+seen blood/check/gpu/cases.mjs apps/web/src/masks/__tests__/snap.test.ts
