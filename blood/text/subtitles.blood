@@ -148,6 +148,7 @@ priv fn read_subtitles(ask: std.json.DocNode, body: [u8], p: project.Project) ->
     v.text("track", name)
     if !asked.name.is_empty() { v.text("style", asked.name) }
     if skipped > 0 { v.count("skipped", skipped) }
+    tell_font(ask, mut v, caption_params(frame_of(p, s), asked))?
     made("Import subtitles", move edits, v)?
 }
 

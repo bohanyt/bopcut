@@ -18,7 +18,7 @@ test "every short name of a look sets what the picture reads" {
     let _ = send(mut c, "add", r#"{"text":"Hi","id":"a","size":9}"#)
     assert setting(c.project, "a", "fontSize") == "9" && setting(c.project, "a", "fit.width") == "null"
     let look = r##"{"clip":"a","font":"Inter","color":"#ff0000","align":"left","bold":true,"italic":true,"underline":true,"case":"upper","lineHeight":1.4,"spacing":2,"background":"#000000","box":"line","radius":12,"outline":"#112233","glow":"#00ffff","x":100,"y":-200,"opacity":0.5,"in":"pop","out":"fade","spoken":"#ffff00","important":"#00ff00","importantSize":1.3,"reveal":true}"##
-    assert send(mut c, "style", look) == r#"ok {"texts":1}"#
+    assert send(mut c, "style", look).starts_with(r#"ok {"texts":1,"font":"\"Inter\" does not come with the editor."#)
     let wanted: Vec<(str, str)> = [
         ("fontFamily", "\"Inter\""), ("color", "\"#ff0000\""), ("textAlign", "\"left\""), ("fontWeight", "\"bold\""), ("fontStyle", "\"italic\""),
         ("textDecoration", "\"underline\""), ("textCase", "\"upper\""), ("lineHeight", "1.4"), ("letterSpacing", "2"), ("background.enabled", "true"),
@@ -50,7 +50,7 @@ test "a look is saved under a name, used again, chosen for what comes, replaced 
     let before = project.save(c.project)
     let _ = send(mut c, "add", r##"{"text":"Hi","id":"a","size":9,"color":"#ff8800","in":"pop"}"##)
     assert send(mut c, "save", r#"{"clip":"a","name":"Mine","default":true}"#) == r#"ok {"style":"Mine"}"#
-    assert send(mut c, "styles", "{}") == "{\"saved\":[\"Mine\"],\"starters\":[\"Bold\",\"Outline\",\"Box\",\"Keyword\",\"Pop\",\"Title\"],\"default\":\"Mine\"}\n"
+    assert send(mut c, "styles", "{}") == "{\"saved\":[\"Mine\"],\"starters\":[\"Bold\",\"Outline\",\"Box\",\"Keyword\",\"Pop\",\"Title\"],\"default\":\"Mine\",\"fonts\":[\"Anton\",\"Archivo Narrow\",\"Barlow Condensed\",\"Bebas Neue\",\"Chivo Mono\",\"Hanken Grotesk\",\"Luckiest Guy\",\"Montserrat\",\"Newsreader\",\"Poppins\",\"Arial\"]}\n"
     assert send(mut c, "add", r#"{"text":"Two","id":"b","start":4}"#) == r#"ok {"clip":"b","style":"Mine"}"#
     assert setting(c.project, "b", "color") == "\"#ff8800\"" && setting(c.project, "b", "fontSize") == "9" && setting(c.project, "b", "animation.in") == "\"pop\""
     // The file keeps it.

@@ -96,15 +96,12 @@ priv const SLIDERS: [Slider; 11] = [
 
 priv const COUNT: Slider = Slider { key: "count", least: 1.0, most: 12.0, step: 1.0, setting: "" }
 
-/// The fonts of the list. A text can have any other: the panel takes its name as well.
-priv const FONTS: [str; 10] = ["Montserrat", "Anton", "Bebas Neue", "Poppins", "Roboto", "Oswald", "Bangers", "Arial", "Impact", "Comic Sans MS"]
-
 /// What the panel shows: the bin, or the settings of the selected texts. Those are empty when no text is selected.
 priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let sheet = Sheet { rows: [], id: (field_text(ask, "lang")? ?? "en") == "id" }
     let ids = picked(ask, s)?
-    if (field_text(ask, "place")? ?? "bin") == "settings" { if !ids.is_empty() { settings_sheet(mut sheet, p, s, ids) } } else { bin_sheet(mut sheet, p, s) }
+    if (field_text(ask, "place")? ?? "bin") == "settings" { if !ids.is_empty() { settings_sheet(mut sheet, p, s, ids, shelf_in(ask)?) } } else { bin_sheet(mut sheet, p, s) }
     let v = feature.Values.new()
     v.json("parts", "[${std.text.join(sheet.rows, ",")}]")
     feature.says(v)
@@ -274,7 +271,7 @@ priv fn has_shadow(c: project.Clip, below: bool) -> bool {
     amount_of(c, "shadow.opacity") > 0.0 && down == below
 }
 
-priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>) {
+priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, shelf: Shelf) {
     let c = s.clip(ids[0]) ?? return
     let spoken = is_caption(c)
     let frame = frame_of(p, s)
@@ -290,9 +287,13 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, i
         sheet.put("text", "reach", hint, with_side("quiet"))
     }
     let font = word_of(c, "fontFamily")
-    let fonts = [Item { key: name.clone(), en: name.clone(), id: name.clone() } for name in FONTS]
-    if !FONTS.any({ name => name == font }) { fonts.insert(0, Item { key: font.clone(), en: font.clone(), id: font.clone() }) catch { NotFound => {} } }
-    sheet.choice("font", sheet.say("Font", "Font"), font, fonts, true)
+    let names = shelf.names()
+    if !names.contains(font) { names.insert(0, font.clone()) catch { NotFound => {} } }
+    sheet.choice("font", sheet.say("Font", "Font"), font, [Item { key: name.clone(), en: name.clone(), id: name.clone() } for name in names], true)
+    if !shelf.has(font) {
+        let gone = if shelf.is_told { sheet.say("${font} is not here. This text is shown in ${PLAIN}.", "${font} tidak ada di sini. Teks ini tampil dengan ${PLAIN}.") } else { sheet.say("${font} does not come with the editor. Where it is missing, this text is shown in ${PLAIN}.", "${font} bukan font bawaan. Kalau tidak ada, teks ini tampil dengan ${PLAIN}.") }
+        sheet.put("text", "fontGone", gone, with_side("quiet"))
+    }
     slider_part(mut sheet, s, ids, "size", "Font size", "Ukuran font")
     let color = sheet.say("Text color", "Warna teks")
     sheet.color("color", color, word_of(c, "color"), false)

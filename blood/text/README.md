@@ -16,7 +16,7 @@ Texts, their look, captions from the words of a recording, subtitle files and te
 | `text.add` | `text`, `start`, `duration` (3), `id`, `track`, `style`, a look | Puts a text in. Without a size it gets one that fits the frame |
 | `text.title` | the same | The same in the style Title, high in the frame |
 | `text.style` | `clip` or `track`, `style`, a look | A look for one text, a track, or all captions. A style with a name replaces the old look; size and place stay unless they are named |
-| `text.styles` | | The names there are, and the one chosen for what comes |
+| `text.styles` | | The names there are, the one chosen for what comes, and the `fonts` that are here |
 | `text.save` | `clip`, `name`, `default` | Keeps the look of a text under a name. `default` chooses it for new texts and captions |
 | `text.forget` | `name` | Takes a saved style away |
 | `text.caption` | `words`; `clip`, `media` or `timeline`; `count` (3), `style`, `track`, `fillers`, `replace`, `names`, a look | Captions a recording |
@@ -63,6 +63,8 @@ A clip that plays backwards has no words: it is neither heard nor captioned.
 
 Different from the first editor: it hears the mix of the timeline, here each file is heard by itself. So a file is heard once, its words follow its clips, and agents read the same words. Two voices in two files at once are written apart. In a quiet recording a pause is lower than -40 dB: 25 dB under its loud parts.
 
+**Fonts.** Ten families come with the editor (`web/fonts`): those of `SHIPPED` in `fonts.blood`. `"fonts":["My Font"]` in a message names the ones that are here besides them, of files a person brought and, from the page, of the computer. A text may name any other: it is drawn in Arial then, and the answer of the message, the panel and `export.check` say so. Nothing is fetched from the internet; the first editor can do that for other families.
+
 **Saved styles** are in the data of the project (`text.saved.NAME`, and `text.default` for the one new texts get), so they stay when a text goes. A project from before has them on its texts: they are read there, and the next save or forget brings them over.
 
 ## The Text tab
@@ -75,6 +77,7 @@ Different from the first editor: it hears the mix of the timeline, here each fil
 |---|---|
 | A text, its words, size and place | `style_tests` "a title in one message" |
 | Font, color, alignment, background, outline, glow, shadow, line height | `style_tests` "every short name of a look" |
+| A font that is not here is named, with what is drawn instead | `fonts_tests` |
 | Styles with a name | `style_tests` "a style by its name", "a look is saved under a name", "saved styles stay", "a style from before" |
 | What a person set stays | `style_tests` "what a person set", "a person's own change"; `retime_tests` "captions that are locked"; `template_tests` "what a person filled in" |
 | Words to captions, breaks, the look for the frame | `caption_tests` "a recording is captioned", "without a style", "a caption has at most count words" |

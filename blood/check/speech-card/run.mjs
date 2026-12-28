@@ -110,9 +110,16 @@ await step("a word that can't be changed is in question again, and nothing is of
 	assert.deepEqual((await trial("notes")).splice(0), ["The words were changed meanwhile."]);
 	await page.evaluate(() => window.trial.notes.splice(0));
 });
+await step("the same word elsewhere is changed with one press", async () => {
+	await card.getByRole("button", { name: /"five" to "lima lima" in 7 more/ }).click();
+	await card.getByText("No unsure words left.").waitFor();
+	const fix = (await trial("posts")).at(-1);
+	assert.deepEqual([fix.heard, fix.written], ["five", "lima lima"]);
+	await seen("done");
+});
 await step("what was written after a refused word goes to the right word", async () => {
 	const row = card.locator(".captions > p").first();
-	await trial("refuse", "Not now.");
+	await trial("refuse", "The project was being saved.");
 	await row.locator("button.word", { hasText: "one" }).click();
 	await card.locator("input.word").fill("satu satu");
 	await page.keyboard.press("Enter");
@@ -125,13 +132,6 @@ await step("what was written after a refused word goes to the right word", async
 	await row.locator("button.word", { hasText: "tiga" }).waitFor();
 	assert.deepEqual(await row.locator("button.word").allTextContents(), ["one", "two", "tiga"]);
 	await page.evaluate(() => window.trial.notes.splice(0));
-});
-await step("the same word elsewhere is changed with one press", async () => {
-	await card.getByRole("button", { name: /"five" to "lima lima" in 7 more/ }).click();
-	await card.getByText("No unsure words left.").waitFor();
-	const fix = (await trial("posts")).at(-1);
-	assert.deepEqual([fix.heard, fix.written], ["five", "lima lima"]);
-	await seen("done");
 });
 await step("a click on any word writes it, and a word that is emptied is gone", async () => {
 	await card.locator("button.word", { hasText: "one" }).first().click();

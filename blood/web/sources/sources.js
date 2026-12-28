@@ -74,11 +74,14 @@ export class Sources {
 
 	/** The picture of a layer of the reader that stands in `frame`. */
 	layer(read, frame) {
+		// The drawer sets the letters of a mask by itself, once: not before their font is here.
+		const written = (read.look?.masks ?? []).filter((mask) => mask.kind === "text");
+		if (written.map((mask) => mask.settings.all()).filter((settings) => !this.texts.has(settings, settings.content ?? "")).length) return null;
 		if (this.threeD && isSolid(read)) return this.threeD.layer(read, frame, this.scale);
 		switch (read.source) {
 			case "text": {
 				const source = this.texts.source(read, frame, this.scale);
-				this.#blocks.set(read.clip, source.block);
+				if (source) this.#blocks.set(read.clip, source.block);
 				return source;
 			}
 			case "video":
@@ -162,7 +165,7 @@ export class Sources {
 
 	/** What cannot be shown and why, in plain words: `{ name, problem }`. */
 	get notes() {
-		return [...this.#notes, ...this.graphics.notes, ...this.pictures.notes, ...this.videos.notes, ...(this.threeD?.notes ?? [])];
+		return [...this.#notes, ...this.texts.notes, ...this.graphics.notes, ...this.pictures.notes, ...this.videos.notes, ...(this.threeD?.notes ?? [])];
 	}
 
 	#note(name, problem) {

@@ -161,8 +161,8 @@ priv fn check_names(ask: std.json.DocNode, known: str, looks: bool) fails { Stop
     }
 }
 
-/// The names every message has.
-priv const EVERYWHERE: [str; 6] = ["v", "do", "mode", "scene", "over", "person"]
+/// The names every message has. "fonts" comes from outside, as `wants.txt` says.
+priv const EVERYWHERE: [str; 7] = ["v", "do", "mode", "scene", "over", "person", "fonts"]
 
 /// How the rules of `timeline` are to take the message: as an agent's, or with `"person":true` as a person's.
 priv fn how_of(ask: std.json.DocNode, p: project.Project) -> timeline.How fails { Stop } {

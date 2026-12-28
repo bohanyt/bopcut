@@ -6,6 +6,7 @@
 //   const source = texts.source(layer, frame, scale);   // a source of the drawer, with its size in frame pixels
 //   const widths = texts.widths(["one line", "another"], style, frame.height);
 
+import { fonts, PLAIN } from "../fonts/fonts.js";
 import { gradientCanvas } from "../gpu/gradient.js";
 
 /** A text of `fontSize` 1 is this share of the canvas height: docs/agent/captions.md. */
@@ -158,16 +159,22 @@ export function fontOf(style, px) {
 	const weight = /^(bold|normal|bolder|lighter|[1-9]00)$/.test(asked) ? asked : "normal";
 	const slant = style.fontStyle === "italic" || style.fontStyle === "oblique" ? style.fontStyle : "normal";
 	const family = String(style.fontFamily || "Arial").replace(/["\\]/g, "");
-	// The order CSS asks for: slant, weight, size, then the families, the browser's own plain font last.
-	return [slant, weight, `${px}px`, JSON.stringify(family)].join(" ").concat(", sans-serif");
+	// The order CSS asks for: slant, weight, size, then the families. A font that is not here is drawn in the plain one.
+	return [slant, weight, `${px}px`, JSON.stringify(family)].join(" ").concat(`, ${PLAIN}, sans-serif`);
 }
+
+/** A text with its letters in both cases: what `textCase` may ask for is here with it. */
+const everyCase = (text) => {
+	const all = String(text ?? "");
+	return `${all}${all.toLocaleUpperCase()}${all.toLocaleLowerCase()}`;
+};
 
 const cased = (text, how) => (how === "upper" ? text.toLocaleUpperCase() : how === "lower" ? text.toLocaleLowerCase() : text);
 
 export class Texts {
 	/** How many texts were painted so far. A text that shows the same as before is not painted again. */
 	painted = 0;
-	/** Goes up when a font has arrived: every text is painted again with it. */
+	/** Goes up when the project has other fonts of its own: every text is painted again with them. */
 	fontsSeen = 0;
 	#of = new WeakMap();
 	#ink = makeCanvas(8, 8).getContext("2d");
@@ -175,52 +182,77 @@ export class Texts {
 	#widths = new Map();
 	#font = "";
 	#sign = new Signature();
-	#asked = new Set();
-	#fonts = typeof document !== "undefined" ? document.fonts : typeof self !== "undefined" ? self.fonts : null;
-	#waits = new Set();
+	/** The families that were asked for. */
+	#families = new Set();
+	/** What is on its way, by the promise the fonts gave for it. */
+	#waits = new Map();
 	#changed;
-	#arrived = () => {
-		this.fontsSeen++;
-		this.#widths.clear();
-		this.#changed();
-	};
+	#ends;
 
-	/** `changed()` is called when a font has arrived and the texts look different. */
+	/** `changed()` is called when a font has arrived and there is a text to paint with it. */
 	constructor({ changed } = {}) {
 		this.#changed = changed ?? (() => {});
-		this.#fonts?.addEventListener?.("loadingdone", this.#arrived);
+		this.#ends = fonts.onOthers(() => {
+			this.fontsSeen++;
+			this.#widths.clear();
+			this.#changed();
+		});
 	}
 
-	/** Whether a font of a text that was painted is still on its way. */
+	/** Whether a font of a text that was asked for is still on its way. */
 	get waiting() {
 		return this.#waits.size > 0;
 	}
 
 	/** Resolves when no font is on its way: each is there or cannot come. */
 	async settled() {
-		while (this.#waits.size) await Promise.all([...this.#waits]);
+		while (this.#waits.size) await Promise.all([...this.#waits.values()]);
 	}
 
 	close() {
-		this.#fonts?.removeEventListener?.("loadingdone", this.#arrived);
+		this.#ends();
+	}
+
+	/** The fonts of texts that are not here, and what those texts are drawn in: `{ name, problem }`. */
+	get notes() {
+		const out = [];
+		for (const family of this.#families) {
+			const other = fonts.instead(family);
+			if (other) out.push({ name: family, problem: `The font "${family}" is not here: its texts are drawn in ${other}.` });
+		}
+		return out;
 	}
 
 	/**
-	 * Waits until the fonts of these texts are there: an export does, so that it paints with the same letters
-	 * as the preview. `styles` are objects with `fontFamily`, `fontWeight` and `fontStyle`, such as `layer.settings.all()`.
+	 * Whether `text` can be drawn in the font of `style` now. If not its letters are on their way, and
+	 * `changed()` is called when they are here: nothing is drawn in another font meanwhile.
 	 */
+	has(style, text) {
+		this.#families.add(String(style.fontFamily || PLAIN));
+		// The height of a line is that of "Hg", whatever letters it has.
+		const coming = fonts.wait(fontOf(style, 16), `Hg ${text}`);
+		if (!coming) return true;
+		if (!this.#waits.has(coming)) {
+			const done = () => {
+				this.#waits.delete(coming);
+				this.#widths.clear();
+				this.#changed();
+			};
+			this.#waits.set(coming, coming.then(done));
+		}
+		return false;
+	}
+
+	/** Waits until the fonts of these texts are here. `styles` are objects with `content`, `fontFamily`, `fontWeight` and `fontStyle`, such as `layer.settings.all()`. */
 	async ready(styles) {
-		if (!this.#fonts) return;
-		const waits = [];
-		for (const style of styles) waits.push(this.#fonts.load(fontOf(style, 40), style.content || "A").catch(() => []));
-		await Promise.all(waits);
-		await this.#fonts.ready;
+		await Promise.all(styles.map((style) => fonts.wait(fontOf(style, 16), `Hg ${everyCase(style.content)}`)));
 	}
 
 	/**
 	 * How wide each text is in one line, in pixels of a frame `frameHeight` high: what the browser draws, not
 	 * letters added up. `style` has `fontFamily`, `fontSize`, `fontWeight`, `fontStyle`, `letterSpacing`,
-	 * `fontKerning` and `textCase`, as the settings of a text.
+	 * `fontKerning` and `textCase`, as the settings of a text. `await ready([{ ...style, content }])` first: what is
+	 * measured before its font is here is as wide as another font.
 	 */
 	widths(texts, style, frameHeight) {
 		const px = ((style.fontSize ?? 15) * frameHeight) / SIZE_STEPS;
@@ -236,20 +268,6 @@ export class Texts {
 		ink.font = font;
 		if ("letterSpacing" in ink) ink.letterSpacing = `${spacing}px`;
 		if ("fontKerning" in ink) ink.fontKerning = kerningOf(kerning);
-		if (this.#fonts && !this.#asked.has(font)) {
-			// A font that is not there yet is asked for; when it comes, `loadingdone` paints the texts again.
-			this.#asked.add(font);
-			if (!this.#fonts.check(font)) {
-				const wait = this.#fonts.load(font).then(
-					(faces) => {
-						this.#waits.delete(wait);
-						if (faces.length) this.#arrived();
-					},
-					() => this.#waits.delete(wait),
-				);
-				this.#waits.add(wait);
-			}
-		}
 	}
 
 	#width(text) {
@@ -267,12 +285,13 @@ export class Texts {
 	/**
 	 * The picture of a text layer of the reader, as a source of the drawer: `{ image, slot, version, size }`.
 	 * `block` is how large its letters stand in the frame, with their box: see `blockOf`. `frame` is the frame it stands in, `scale` how many pixels of the target one pixel of that frame is.
-	 * The same object comes back while the text shows the same.
+	 * The same object comes back while the text shows the same. While its font is on its way that is the picture the
+	 * clip had before, or null when it had none.
 	 */
 	source(layer, frame, scale = 1) {
 		let entry = this.#of.get(layer);
 		if (!entry) {
-			entry = { a: -1, b: -1, style: {}, canvas: null, source: { image: null, slot: null, version: 0, size: [1, 1], block: [0, 0] } };
+			entry = { a: -1, b: -1, style: {}, canvas: null, clip: null, source: { image: null, slot: null, version: 0, size: [1, 1], block: [0, 0] } };
 			entry.source.slot = entry;
 			this.#of.set(layer, entry);
 		}
@@ -302,10 +321,13 @@ export class Texts {
 			sign.number(word.shown);
 		}
 		if (sign.a === entry.a && sign.b === entry.b && entry.canvas) return entry.source;
-		entry.a = sign.a;
-		entry.b = sign.b;
+		const { a, b } = sign;
 		const style = entry.style;
 		for (const [name, rest] of SETTINGS) style[name] = s.get(name, rest);
+		if (!this.has(style, everyCase([style.content, ...layer.words.map((word) => word.text)].join(" ")))) return entry.canvas && entry.clip === layer.clip ? entry.source : null;
+		entry.a = a;
+		entry.b = b;
+		entry.clip = layer.clip;
 		this.#paint(entry, style, layer, frame, sharp);
 		return entry.source;
 	}

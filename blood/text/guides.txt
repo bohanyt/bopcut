@@ -51,9 +51,9 @@ A text in the middle. It takes the same as text.title.
 The look of all captions, or of one text with "clip". "spoken" is the colour of the word that is said now. For single words that matter: text.mark.
 {"do":"text.style","style":"Box","spoken":"#ffd60a"}
 {"do":"text.style","clip":"hook","size":9,"color":"#ffffff","outline":"#000000","y":-500}
-More: font, bold, case (upper), background, glow, shadow, opacity, in, out. false switches one off.
+More: font (text.styles lists them), bold, case (upper), background, glow, shadow, opacity, in, out. false switches one off.
 == text.styles
-The names of the styles, for "style" of a text or captions.
+The names of the styles, for "style" of a text or captions, and the fonts there are, for "font".
 {"do":"text.styles"}
 == text.save
 Keeps the look of a text under a name. "default":true makes it the look of new ones.

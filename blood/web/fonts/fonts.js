@@ -1,0 +1,137 @@
+// The fonts of the texts: those that come with the editor, a person's own of this project, and what the computer
+// has. A font is fetched when a text or a list needs its letters, never before, and never from the internet.
+//
+//   const wait = fonts.wait(`16px "Anton"`, "HELLO");   // null: the letters are here, or can't come
+//   fonts.own([{ id, family, weight, italic, url }]);    // the project's own files, again whenever there are others
+//   fonts.here();                                        // ["My Pen", "Georgia"]: what is here besides the editor's
+//   fonts.instead("Roboto");                             // "Arial" when Roboto is not here, else null
+
+import { SHIPPED } from "./list.js";
+
+/** What a text of a font that is not here is drawn in. */
+export const PLAIN = "Arial";
+/** A font that has not come after so many milliseconds counts as one that can't come. */
+const LONGEST = 30_000;
+/** Fonts that come with Windows, macOS, Android or Linux: those a computer has are offered on it. */
+const USUAL = ["Arial Black", "Avenir Next", "Bahnschrift", "Calibri", "Cambria", "Comic Sans MS", "Consolas", "Courier New", "DejaVu Sans", "Futura", "Georgia", "Helvetica Neue", "Impact", "Noto Sans", "Roboto", "Segoe UI", "Tahoma", "Times New Roman", "Trebuchet MS", "Verdana"];
+/** Letters whose widths differ in any two fonts. */
+const PROBE = "mmMWQ@il1.,agRS";
+
+const keyOf = (family) => String(family).trim().toLowerCase();
+
+export class Fonts {
+	#set;
+	/** The names of the families that come with the editor. */
+	shipped = [...new Set(SHIPPED.map(([family]) => family))];
+	#shipped = new Set(this.shipped.map(keyOf));
+	/** The project's own: `{ family, face, is }` by the id of the file. */
+	#own = new Map();
+	/** What was asked for and is settled: these letters of this font are here, or can't come. */
+	#settled = new Set();
+	/** What is on its way, by the same words. */
+	#coming = new Map();
+	#listeners = new Set();
+	#installed = new Map();
+	#ink = null;
+
+	constructor(set) {
+		this.#set = set;
+		if (!set) return;
+		for (const [family, weight, style, file, unicodeRange] of SHIPPED) {
+			set.add(new FontFace(family, `url("${new URL(file, import.meta.url)}")`, { weight: String(weight), style, unicodeRange, display: "swap" }));
+		}
+	}
+
+	/** Calls `told()` when there are other own fonts: a text drawn before can look different now. Answers a function that ends it. */
+	onOthers(told) {
+		this.#listeners.add(told);
+		return () => this.#listeners.delete(told);
+	}
+
+	/** Takes the project's own fonts. `family`, `weight` (400, or [100, 900] of a font that has all between) and `italic` are what the file says of itself. */
+	own(list) {
+		if (!this.#set) return;
+		const now = new Map(list.map((one) => [one.id, one]));
+		let isOther = false;
+		for (const [id, { face, is }] of this.#own) {
+			if (now.has(id) && is === JSON.stringify(now.get(id))) continue;
+			this.#set.delete(face);
+			this.#own.delete(id);
+			isOther = true;
+		}
+		for (const [id, one] of now) {
+			if (this.#own.has(id)) continue;
+			const face = new FontFace(one.family, `url(${JSON.stringify(one.url)})`, { weight: [one.weight ?? 400].flat().join(" "), style: one.italic ? "italic" : "normal", display: "swap" });
+			this.#set.add(face);
+			this.#own.set(id, { family: one.family, face, is: JSON.stringify(one) });
+			isOther = true;
+		}
+		if (!isOther) return;
+		this.#settled.clear();
+		for (const told of [...this.#listeners]) told();
+	}
+
+	/**
+	 * A promise that ends when the letters of `text` in `font`, a font as CSS writes it, are here or can't come;
+	 * null when that is so already. Before that nobody should draw them: the browser would take another font.
+	 */
+	wait(font, text) {
+		if (!this.#set) return null;
+		const key = `${font}|${text}`;
+		if (this.#settled.has(key)) return null;
+		let wait = this.#coming.get(key);
+		if (wait) return wait;
+		if (this.#settled.size > 20_000) this.#settled.clear();
+		if (this.#set.check(font, text)) {
+			this.#settled.add(key);
+			return null;
+		}
+		let clock;
+		const late = new Promise((done) => {
+			clock = setTimeout(done, LONGEST);
+		});
+		wait = Promise.race([this.#set.load(font, text).catch(() => []), late]).then(() => {
+			clearTimeout(clock);
+			this.#coming.delete(key);
+			this.#settled.add(key);
+		});
+		this.#coming.set(key, wait);
+		return wait;
+	}
+
+	/** Whether the computer itself has this family: its letters are as wide as those of no plain font. */
+	#isInstalled(family) {
+		const key = keyOf(family);
+		let has = this.#installed.get(key);
+		if (has === undefined) {
+			this.#ink ??= new OffscreenCanvas(1, 1).getContext("2d");
+			const wide = (font) => {
+				this.#ink.font = `40px ${font}`;
+				return this.#ink.measureText(PROBE).width;
+			};
+			const name = JSON.stringify(family.replace(/["\\]/g, ""));
+			has = ["monospace", "serif"].some((plain) => wide(`${name}, ${plain}`) !== wide(plain));
+			this.#installed.set(key, has);
+		}
+		return has;
+	}
+
+	/** The families besides those of the editor that are here: the project's own, then usual ones and `more` that the computer has. */
+	here(more = []) {
+		const out = new Map([...this.#own.values()].map(({ family }) => [keyOf(family), family]));
+		for (const family of [...USUAL, ...more].sort()) if (!out.has(keyOf(family)) && !this.#shipped.has(keyOf(family)) && this.#isInstalled(family)) out.set(keyOf(family), family);
+		return [...out.values()];
+	}
+
+	/** Null when the letters of this family are drawn in it, else the font they are drawn in. */
+	instead(family) {
+		const key = keyOf(family);
+		const faces = this.#shipped.has(key) || [...this.#own.values()].some((one) => keyOf(one.family) === key);
+		const isBroken = faces && [...(this.#set ?? [])].filter((face) => keyOf(face.family.replace(/^["']|["']$/g, "")) === key).every((face) => face.status === "error");
+		if (faces ? !isBroken : this.#isInstalled(family)) return null;
+		return this.#isInstalled(PLAIN) ? PLAIN : "the plain font of this computer";
+	}
+}
+
+/** The fonts of this page, or of this worker. */
+export const fonts = new Fonts(typeof document !== "undefined" ? document.fonts : typeof self !== "undefined" ? self.fonts : null);
