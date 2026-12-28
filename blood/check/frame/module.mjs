@@ -182,7 +182,9 @@ for (const line of heard.SOUNDS.split("\n")) {
 			const time = sound.start + at;
 			// The points are only for the stretch that was asked for.
 			if (time < start || time > end) continue;
-			assert.ok(Math.abs(sound.points.gainAt(time) - gain) < 0.001 + gain * 0.0001, `${words[0]} at ${time}: ${sound.points.gainAt(time)}, not ${gain}`);
+			const now = sound.points.gainAt(time);
+			// Lines between points may be 0.0005 off, and the table is rounded.
+			assert.ok(Math.abs(now - gain) < 0.0005 + gain * 0.0001, `${words[0]} at ${time}: ${now}, not ${gain}`);
 			gains += 1;
 		}
 		sounds += 1;
