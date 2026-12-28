@@ -79,7 +79,7 @@ fn Editor.ask_panels(mut s: Editor) {
     let open = shell.open_tab(bin, s.tab)
     if open < bin.len() { if s.ask_panel("bin", bin[open].feature, about) is .Some(one) { out.push(one.clone()) } }
     if !s.picked.is_empty() {
-        for tab in shell.tabs_in(kind, .Settings) { if s.ask_panel("settings", tab.feature, about) is .Some(one) { out.push(one.clone()) } }
+        for tab in s.tabs_beside() { if s.ask_panel("settings", tab.feature, about) is .Some(one) { out.push(one.clone()) } }
     }
     s.panels = move out
     s.ask_placed()
@@ -102,15 +102,29 @@ pub fn Editor.settings_tabs(s: Editor) -> Vec<Part> {
     let open = s.settings_open()
     if open.is_empty() { return [text_part("name", s.t("Properties"), "title")] }
     let out: Vec<Part> = []
-    for tab in shell.tabs_in(s.settings.kind, .Settings) {
+    for tab in s.tabs_beside() {
         if !s.panels.any({ one => one.place == "settings" && one.feature == tab.feature }) { continue }
-        // Two of the programs call the settings of a picture so.
-        let name = if tab.feature != "place" || !s.picks_picture() { tab.name.clone() } else {
+        // Two of the programs call the settings of a picture so. A sound has no place, only its speed.
+        let name = if tab.feature != "place" { tab.name.clone() } else if s.picks_sounds() { "Speed" } else if !s.picks_picture() { tab.name.clone() } else {
             match s.settings.kind { .CapCut => "Video", .Premiere => "Motion", _ => tab.name.clone() }
         }
         out.push(Part { kind: "tab", key: tab.feature.clone(), label: s.t(name), side: if tab.feature == open { "open" } else { "" }, on: true })
     }
     out
+}
+
+/// The tabs of the settings in their order: for a sound the first is Sound.
+priv fn Editor.tabs_beside(s: Editor) -> Vec<shell.Tab> {
+    let all = shell.tabs_in(s.settings.kind, .Settings)
+    if !s.picks_sounds() { return all }
+    let first = [one.clone() for one in all if one.feature == "sound"]
+    first.append_move([one.clone() for one in all if one.feature != "sound"])
+    first
+}
+
+priv fn Editor.picks_sounds(s: Editor) -> bool {
+    for id in s.picked.items_view() { if s.scene().clip(id) is .Some(c) { if !(c.content is .Sound(_)) { return false } } }
+    !s.picked.is_empty()
 }
 
 priv fn Editor.picks_picture(s: Editor) -> bool {

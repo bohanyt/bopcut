@@ -155,3 +155,12 @@ text Medium
 
 # A font's name. The styles Bold and Keyword of saved projects use it, so new ones have to say the same.
 text Montserrat
+
+# The names other programs give these settings, for people who come from one (web/names.js).
+text Font Size
+text Font
+text Blend Mode
+text Stroke
+text Rotate
+text Curve
+text Adjustment

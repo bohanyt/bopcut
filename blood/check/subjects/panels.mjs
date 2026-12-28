@@ -132,9 +132,12 @@ export default async function (page, check) {
 		await tab.locator("#settings .pick").click();
 		await page.look("pick");
 		await page.click(...on(0.05, 0.9));
-		await page.wait(400);
-		const picked = (await did()).pop();
-		if (!/^typed follow 0\.0[45]\d* 0\.(89|9)\d* #[0-9a-f]{6}$/.test(picked ?? "")) throw Error(`the place and its color: "${picked}"`);
+		let picked = "";
+		for (let i = 0; i < 50 && !/^typed follow/.test(picked); i++) {
+			await page.wait(100);
+			picked = (await did()).pop() ?? "";
+		}
+		if (!/^typed follow 0\.0[45]\d* 0\.(89|9)\d* #[0-9a-f]{6}$/.test(picked)) throw Error(`the place and its color: "${picked}"`);
 		await tab.evaluate(() => editor.showSample(null));
 		await page.wait();
 		equal(await tab.locator("#over").isVisible(), false, "the box, once the panel is another");

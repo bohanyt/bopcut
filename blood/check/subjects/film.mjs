@@ -214,8 +214,8 @@ export default async function (first, check, { steps }) {
 			window.showSaveFilePicker = undefined;
 		});
 		await page.press("Export", "#head");
-		await page.until(() => /^About/.test(document.querySelector("#export .line")?.textContent), "how large the file gets", 40000).catch(async (error) => {
-			throw Error(`${error.message}. It says "${await tab.evaluate(() => `${document.querySelector("#export .line")?.textContent} / ${document.querySelector("#note")?.textContent}`)}", and asked ${await asked()}`);
+		await page.until(() => /^About/.test(document.querySelector("#export footer .line")?.textContent), "how large the file gets", 40000).catch(async (error) => {
+			throw Error(`${error.message}. It says "${await tab.evaluate(() => `${document.querySelector("#export footer .line")?.textContent} / ${document.querySelector("#note")?.textContent}`)}", and asked ${await asked()}`);
 		});
 		const planned = await asked();
 		await tab.locator('#export select[aria-label="Size"]').selectOption("540");
@@ -226,12 +226,12 @@ export default async function (first, check, { steps }) {
 		await page.until(() => document.querySelector("#export progress").value > 0, "the first frames", 60000);
 		await page.look("exporting");
 		await tab.locator("#export .go").click();
-		await page.until(() => document.querySelector("#export .line").textContent === "Stopped", "the end of it", 20000);
+		await page.until(() => document.querySelector("#export footer .line").textContent === "Stopped", "the end of it", 20000);
 		const began = Date.now();
 		const download = tab.waitForEvent("download", { timeout: 150000 });
 		await tab.locator("#export .go").click();
 		const file = await download.catch(async () => {
-			throw Error(`no file. The dialog says "${await tab.textContent("#export .line")}"`);
+			throw Error(`no file. The dialog says "${await tab.textContent("#export footer .line")}"`);
 		});
 		equal(file.suggestedFilename(), "My film.mp4", "its name");
 		const took = ((Date.now() - began) / 1000).toFixed(1);

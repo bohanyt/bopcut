@@ -23,10 +23,11 @@ export default async function (page, check) {
 	const drawn = async () => (await page.stats()).drawn;
 
 	await check("a frame that looks like the last one is not drawn", async () => {
-		await tab.mouse.move(600, 100);
+		// Below the tracks.
+		await tab.mouse.move(600, 600);
 		await page.wait();
 		const before = await page.stats();
-		await tab.mouse.move(640, 120, { steps: 10 });
+		await tab.mouse.move(640, 620, { steps: 10 });
 		await page.wait();
 		const after = await page.stats();
 		equal(after.drawn, before.drawn, "frames drawn");

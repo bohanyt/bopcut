@@ -68,12 +68,16 @@ scrollQuick(surface);
 acceptDrops(surface);
 
 // The host looks at the size of the window only, and not whether it moved to a finer screen.
-let sharpness = devicePixelRatio;
-onFrame(() => {
-	if (devicePixelRatio === sharpness) return;
-	sharpness = devicePixelRatio;
-	window.dispatchEvent(new Event("resize"));
-});
+const watchSharpness = () =>
+	matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
+		"change",
+		() => {
+			window.dispatchEvent(new Event("resize"));
+			watchSharpness();
+		},
+		{ once: true },
+	);
+watchSharpness();
 
 // For the console and the checks in blood/check. `texts` is every text on the screen with its box:
 // those of the last frame, and those the page laid out itself.
