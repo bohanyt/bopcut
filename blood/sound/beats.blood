@@ -21,9 +21,11 @@ priv fn beats_in(n: std.json.DocNode) -> Option<Beats> {
         if x < 0.0 || x < last + 0.01 { return .None }
         last = x
     }
-    let bar = feature.number(n, "bar") ?? 0.0
+    let bar_read = feature.number(n, "bar") catch { _wrong => return .None }
+    let bar = bar_read ?? 0.0
     if !(bar >= 0.0 && bar <= 1000000.0) || bar != std.f64.round(bar) { return .None }
-    .Some(Beats { at, bar: bar.to_i64(), hidden: feature.flag(n, "hidden") ?? false })
+    let hidden = feature.flag(n, "hidden") catch { _wrong => return .None }
+    .Some(Beats { at, bar: bar.to_i64(), hidden: hidden ?? false })
 }
 
 priv fn beats_json(b: Beats) -> str {
@@ -103,20 +105,22 @@ priv fn rhythm(p: project.Project, s: project.Scene, how: timeline.How, moving: 
 /// these it answers when they are on the timeline.
 priv fn beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
-    let id = feature.text(ask, "clip") ?? fail no("\"clip\" is missing. Send the id of the song's clip. Clips with sound: ${some_of(heard_clips(s))}.")
+    let id = field_text(ask, "clip")? ?? fail no("\"clip\" is missing. Send the id of the song's clip. Clips with sound: ${some_of(heard_clips(s))}.")
     let c = s.clip(id) ?? fail no_clip(s, id)
     let source = source_of(c)
     if source.is_empty() { fail no("\"${id}\" plays no file. Send the clip of the song.") }
     let v = feature.Values.new()
     v.text("clip", id)
-    let off = feature.flag(ask, "off") ?? false
+    let off = field_flag(ask, "off")? ?? false
     if !off && !feature.has(ask, "at") && !feature.has(ask, "hidden") {
         let b = beats_for(p, c) ?? fail no("Nobody found the beats of \"${id}\" yet. Send them as {\"clip\":\"${id}\",\"at\":[0.25,0.75],\"bar\":0}: seconds of the file, and which of them begins the first bar.")
-        let marks = marks_of(how_of(ask, p), c, b)
+        let marks = marks_of(how_of(ask, p)?, c, b)
         v.count("beats", marks.len())
         let bars: Vec<str> = [sec(m.time) for m in marks if m.count % BEATS_IN_BAR == 0]
         return .Says { values: v.done(), text: "beats: ${std.text.join([sec(m.time) for m in marks], " ")}\nbars: ${std.text.join(bars, " ")}" }
     }
+    let hidden = field_flag(ask, "hidden")? ?? false
+    let _ = field_number(ask, "bar")?
     let new: Option<Beats> = .None
     if !off {
         if feature.has(ask, "at") {
@@ -124,7 +128,7 @@ priv fn beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             if new.is_none() { fail no("\"at\" is the beats in seconds of the file, each after the one before, and \"bar\" the number of the first that begins a bar, from 0: {\"at\":[0.25,0.75,1.25],\"bar\":0}.") }
         } else {
             let b = beats_for(p, c) ?? fail no("Nobody found the beats of \"${id}\" yet. Send \"at\" with them, in seconds of the file.")
-            b.hidden = feature.flag(ask, "hidden") ?? false
+            b.hidden = hidden
             new = .Some(move b)
         }
     }
@@ -152,11 +156,11 @@ priv fn snap(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
     let at = number_from(ask, "at", 0.0, 1000000.0, " seconds")? ?? fail no("\"at\" is missing. Send a time in seconds, as {\"at\":4.2}.")
     let reach = number_from(ask, "reach", 0.0, 3600.0, " seconds")? ?? 0.25
-    let to = texts_in(ask, "to")?
+    let to = field_texts(ask, "to")?
     if to.is_empty() { to = ["beats", "words"] }
     for name in to { if !(name == "beats" || name == "words" || name == "clips" || name == "notes") { fail no("\"to\" is what to snap to: beats, words, clips or notes. \"${name}\" is none of them.") } }
-    let moving = texts_in(ask, "clip")?
-    let how = how_of(ask, p)
+    let moving = field_texts(ask, "clip")?
+    let how = how_of(ask, p)?
     let marks: Vec<tempo.Time> = []
     if to.contains("beats") { marks = [m.time for m in rhythm(p, s, how, moving).marks] }
     let points = timeline.snap_points(s, how, timeline.SnapTo { moving, beats: marks, clips: to.contains("clips"), notes: to.contains("notes"), words: to.contains("words") })

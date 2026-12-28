@@ -4,15 +4,18 @@ Several cuts of the same media in one project, covers, compound clips and multic
 
 Every message is one step. Times are seconds. `"scene"` names a cut by its id or its name; without it the open one is meant. A person's interface sends `"by":"person"`: without it a message comes from an AI, which leaves alone what a person set unless it says `"over":true`. Without a clock of its own, a new cut gets its date from `"now"`.
 
+A field of the wrong kind is refused by its name. A number or a switch in quotes counts, and `null` is as if it were not there. `guides.txt` is what an agent reads: one line to copy for each job. `compound`, `uncompound`, `multicam` and `angle` are operations of `agent` too, with their guides there. `wants.txt` says what the server fills in: the date, and the pixels of the files.
+
 | Message | Fields | Does |
 |---|---|---|
 | `scenes.kinds` | | What can be made, and the sizes with a name |
 | `scenes.read` | | Every cut and compound clip, a line each |
+| `scenes.open` | `scene` | The scene that messages without `scene` are about, and that an interface shows |
 | `scenes.new` | `name`, `from`, `size` or `width` and `height`, `empty` | Another cut: a copy of one, or empty |
 | `scenes.size` | `scene`; `size` or `width` and `height` | The frame: `9:16` (`tall`), `16:9` (`wide`), `1:1` (`square`), `4:5` (`post`), or pixels |
 | `scenes.rename` | `scene`, `name` | Names a cut, or a compound clip and all that show it |
 | `scenes.delete` | `scene` | Takes a cut away, with the insides nothing else shows |
-| `scenes.fill` | `sizes`; `clip`, `on` | Pictures of the main track, or every camera of a multicam clip, cover the frame; `"on":false` shows them whole |
+| `scenes.fill` | `sizes` (width and height by file, `{"rec":[1920,1080]}`); `clip`, `on` | Pictures of the main track, or every camera of a multicam clip, cover the frame; `"on":false` shows them whole |
 | `scenes.cover` | `at`; `lines`, `frame`, `name`, `clip`, `picture`, `subject` | A cover as a cut of its own |
 | `scenes.cover_source` | `at`; `clip` | Which file a cover at this time takes its picture from, and where in it |
 | `scenes.subject` | `scene`, `subject` | Puts the person in a cover that is there already |
@@ -38,6 +41,22 @@ Saving a frame and cutting a person out of it is JavaScript. For a video `scenes
 
 A copied cut keeps the ids of its clips and tracks, which count in their own scene: so links, templates and the names an agent gave stay right. The old editor gave them new ones. Keyframes get new ids, and settings that shared one go on sharing it. Compound and multicam clips get insides of their own, each once.
 
+## Own values
+
+The look of a cover is this package's own. A person should judge it by eye; all of it is in `cover.blood`.
+
+| What | Value |
+|---|---|
+| Letters | 0.16 of the shorter side, bold, lines 1.065 letters apart |
+| Colours | first line white, second #ffd60a, black outline of 0.06 letters |
+| Wide frame | from 1.7 times as wide as high: text to the left, else in the middle |
+| Text in a tall frame | starts at 1/8 of the height, in others at 0.05 |
+| Room for the person | wide: 0.52 of the width and 0.92 of the height; else 0.92 of the width, below the text |
+| Outline of the person | white, 24 pixels where the shorter side is 1080 |
+| Picture behind a person | blur 25, brightness -25, 1.08 times as large |
+| Nobody was found | a box below 0.015 of the picture, or over 0.99 of it both ways |
+| Length of a cover | 5 s |
+
 ## Behaviour and tests
 
 | Behaviour | Test |
@@ -49,6 +68,9 @@ A copied cut keeps the ids of its clips and tracks, which count in their own sce
 | The main cut's size is the project's and counts as chosen; another's doesn't | "the size of the main cut is the project's…" |
 | A compound clip uses the frame of what holds it | "a compound clip has no size of its own" |
 | Rename, delete | "a cut and a compound clip get another name", "a cut is deleted with the insides…" |
+| Open another cut; deleting the open one opens the main one | "another cut is opened…" |
+| Fields of the wrong kind, numbers and switches in quotes, `null` | "a field of the wrong kind…" |
+| Every line of the guide runs, and does what it says | `guide_tests` |
 | Fill and fit; mirroring stays; what a person sized stays | "pictures fill the frame…", "a size that a person set stays…", `compounds_tests`: "every camera fills a tall frame at once" |
 | The clean frame of a cover: selected clip, main track, topmost; time in the file at its speed | `cover_tests`: "the picture of a cover is the one that shows…" |
 | Also inside compound clips and at the camera that shows | "it is found in compound clips…" |
@@ -68,6 +90,5 @@ A copied cut keeps the ids of its clips and tracks, which count in their own sce
 ## Not here
 
 - Lining recordings up by their sound, saving a frame, cutting a person out, finding out how large a file is: JavaScript measures, and sends it with the message.
-- Opening another cut: there is no edit for the open scene. An interface changes its own view.
-- A compound clip that gets longer because its inside did: that is `timeline.follow_inside`, and belongs in the step that changes the inside.
+- A compound clip that gets longer because its inside did: `core` adds that to the step that changes the inside.
 - The first clip sizing a new project or an empty cut: that belongs to adding media.

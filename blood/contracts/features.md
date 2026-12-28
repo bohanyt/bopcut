@@ -155,7 +155,7 @@ What the agent reads about your messages is `NAME/guides.txt`. A line `== topic`
 - **What another package does.** A line `[animation] …` is read only while there is a feature package of that name, a line `[no text] …` only while there is none. Say in one line what has no operation yet, so that a model does not search for it.
 - **Without the file.** A package with a message `kinds` that needs no fields explains itself: its name is a topic of `guide`, and the text is what `NAME.kinds` says, with the first word of a line as the name of an operation.
 - **The time.** The module has no clock. The server tells the date and time as `"now"` (`2026-01-02T03:04:05.000Z`) to the messages of `agent`; another package gets it when it asks for it.
-- **What follows.** Pass the edits of a step that moves a clip or changes its settings through `animation.with_follows`, or clips that follow others fall behind.
+- **What follows.** Pass the edits of a step that moves a clip or changes its settings through `animation.with_follows`, or clips that follow others fall behind. `core` adds two things to every step of a message by itself: a compound clip gets as long as the scene it shows, and a new clip plays the audio track that was chosen for its file.
 
 ## From JavaScript
 

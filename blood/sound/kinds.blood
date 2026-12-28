@@ -277,19 +277,21 @@ priv fn takes(k: Knob) -> str {
 }
 
 /// The value as the project keeps it, on the step of its setting. Refuses what the setting doesn't take.
-priv fn value_for(k: Knob, n: std.json.DocNode) -> project.Value fails { No } {
+priv fn value_for(k: Knob, ask: std.json.DocNode, key: str) -> project.Value fails { No } {
     let wrong = "\"${k.name}\" is ${takes(k)}."
     match k.shape {
         .Number { low, high, per, .. } => {
-            let x = n.as_f64() ?? fail no(wrong)
+            let read = feature.number(ask, key) catch { _wrong => fail no(wrong) }
+            let x = read ?? fail no(wrong)
             if !(x >= low && x <= high) { fail no(wrong) }
             .Number(std.f64.round(x * per) / per + 0.0)
         }
         .Switch { .. } => {
-            let on = n.as_bool() ?? fail no(wrong)
-            .Flag(on)
+            let read = feature.flag(ask, key) catch { _wrong => fail no(wrong) }
+            .Flag(read ?? fail no(wrong))
         }
         .Choice { names, .. } => {
+            let n = ask.get(key) ?? fail no(wrong)
             let name = ""
             if n.as_str() is .Some(text) { name = plain(text) } else if n.as_f64() is .Some(x) { name = num(x) }
             if !names.contains(name) { fail no(wrong) }
@@ -302,7 +304,7 @@ priv fn value_for(k: Knob, n: std.json.DocNode) -> project.Value fails { No } {
 priv fn kinds(ask: std.json.DocNode) -> feature.Reply fails { No } {
     let v = feature.Values.new()
     let lines: Vec<str> = []
-    if feature.text(ask, "effect") is .Some(name) {
+    if field_text(ask, "effect")? is .Some(name) {
         let e = effect_named(name) ?? fail no_effect(name)
         v.text("effect", plain(e.title))
         lines.push("${plain(e.title)}: ${e.says}")

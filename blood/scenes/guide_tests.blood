@@ -1,0 +1,60 @@
+/// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
+namespace scenes
+
+priv const GUIDE: [str; 12] = [
+    r#"{"do":"scenes.read"}"#,
+    r#"{"do":"scenes.new","name":"Short","size":"9:16"}"#,
+    r#"{"do":"scenes.open","scene":"Short"}"#,
+    r#"{"do":"scenes.size","size":"4:5"}"#,
+    r#"{"do":"scenes.fill","sizes":{"recording":[1920,1080]}}"#,
+    r#"{"do":"scenes.cover","at":4.2,"lines":["HE SAID NO"],"picture":{"media":"still","width":1920,"height":1080}}"#,
+    r#"{"do":"scenes.subject","scene":"Cover","subject":{"media":"person","width":1920,"height":1080,"box":[0.3,0.1,0.6,1]}}"#,
+    r#"{"do":"scenes.rename","scene":"Short","name":"Teaser"}"#,
+    r#"{"do":"scenes.delete","scene":"Teaser"}"#,
+    r#"{"do":"scenes.cameras","clip":"talk"}"#,
+    r#"{"do":"scenes.angles","clip":"talk","cuts":[[0,1],[12.4,2],[18,1]]}"#,
+    r#"{"do":"scenes.camera","clip":"talk","angle":2,"name":"Guest","heard":true}"#,
+]
+
+/// Sends a line as the server does: "do" names the message.
+priv fn follow_guide(mut c: project.Client, line: str) -> str {
+    let doc = std.json.Doc.parse(line) catch { _bad => return "no JSON" }
+    let name = doc.root().get("do") ?? return "no \"do\""
+    let sent = name.as_str() ?? return "no \"do\""
+    send(mut c, std.text.strip_prefix(sent, "scenes.") ?? sent.clone(), line)
+}
+
+/// A multicam clip `talk`, and after it two takes of a recording.
+priv fn film() -> project.Client {
+    let c = recordings()
+    let id = cameras_of(mut c)
+    let made = clip_of(c.project, "s", id)
+    made.id = "talk"
+    let edits: Vec<project.Edit> = [
+        .In { scene: "s", edit: .ReplaceClip { id, clip: Box.new(move made) } }
+        project.Edit.insert_clip("s", "main", clip_from("take", .Video("recording"), 40.0, 12.0), .None)
+        project.Edit.insert_clip("s", "main", clip_from("a2", .Video("recording"), 52.0, 8.0), .None)
+    ]
+    let _ = try c.run("Film", move edits, .Strict)
+    c
+}
+
+test "every line of the guides runs" {
+    let c = film()
+    for line in GUIDE {
+        let said = follow_guide(mut c, line)
+        // A read answers its values, everything else a step.
+        assert said.starts_with(if line.contains("scenes.read") || line.contains("scenes.cameras") { "{" } else { "ok " })
+    }
+}
+
+test "the wishes of the guides: a tall cut that is filled, and a cover" {
+    let c = film()
+    for i in 0..6 { let _ = follow_guide(mut c, GUIDE[i]) }
+    let short = c.project.current_scene.clone()
+    assert scene_in(c.project, short).name == "Short" && scene_in(c.project, short).canvas == .Some(project.Size { width: 1080.0, height: 1350.0 })
+    // A wide picture is 607.5 pixels high in this frame, which is 1350 high.
+    assert settings(c.project, short, "take", ["transform.scaleX"]) == "transform.scaleX 2.222"
+    assert settings(c.project, "s", "take", ["transform.scaleX"]) == ""
+    assert scene_in(c.project, "cover1").name == "Cover" && settings(c.project, "cover1", "line1", ["content"]) == "content HE SAID NO"
+}

@@ -1,0 +1,59 @@
+== sound.set
+How loud clips are, how they begin and end. "volume" is in dB: 0 is as recorded, -60 silent, 20 the most. "louder" is dB more than now, or less with a minus. A louder voice:
+{"do":"sound.set","clip":"take","louder":6}
+Music under a voice, that comes and goes softly ("fadeIn" and "fadeOut" in seconds):
+{"do":"sound.set","clip":"song","volume":-18,"fadeIn":1,"fadeOut":2}
+Also "pitch" (semitones, -12 to 12) and "muted" (true or false). "clips" takes a list of ids, or "all".
+== sound.duck
+Music that goes down while somebody speaks, and comes back. "clip" is the music. "speech" is when somebody speaks: [from, to] in seconds of the timeline. Without it the captions say when.
+{"do":"sound.duck","clip":"song","speech":[[0.5,3.2],[4,7.1]],"amount":-12}
+"amount" is how far down, in dB (-12 when left out). "off":true ends it.
+== sound.mute
+Silent, or with "on":false heard again. "clip", "clips", or "track" for a whole track.
+{"do":"sound.mute","clip":"a2"}
+== sound.normalize
+Makes clips equally loud. "measured" is what a loudness meter read for each clip, in LUFS. Don't guess it: without a meter use sound.set with "louder".
+{"do":"sound.normalize","measured":{"take":-23.4,"a2":-19},"to":"voice"}
+"to": voice (-16 LUFS, when left out), music (-14), or a number from -40 to -5.
+== sound.clean
+A clearer voice in one go: quiet between words, no rumble, even, softer s sounds.
+{"do":"sound.clean","clip":"take"}
+== sound.effect
+One effect on a clip, or with "track" on a whole track. "effect": gate, equalizer, compressor, saturation, de-esser, reverb, limiter, or a changed voice: muffled, echo, radio, robot.
+{"do":"sound.effect","clip":"take","effect":"reverb","style":"bathroom","mix":20}
+{"do":"sound.effect","clip":"take","effect":"radio"}
+"on":false switches it off, "remove":true takes it out. The styles and settings of one:
+{"do":"sound.kinds","effect":"reverb"}
+== sound.copy
+Gives the effects of the clip "from" to "clips", in place of theirs.
+{"do":"sound.copy","from":"take","clips":["a2"]}
+== sound.order
+The order the sound goes through its effects, the first one first.
+{"do":"sound.order","clip":"take","order":["reverb","voice"]}
+== sound.clear
+Takes all effects off. Volume and fades stay.
+{"do":"sound.clear","clip":"a2"}
+== sound.read
+How clips sound now, a line each. Without "clip" all of them.
+{"do":"sound.read","clip":"take"}
+== sound.beats
+Keeps where the beats of a song are. "at" is every beat in seconds of the song's file, "bar" the number of the first beat that begins a bar, counted from 0.
+{"do":"sound.beats","clip":"song","at":[0.5,1,1.5,2,2.5,3,3.5,4,4.5,5],"bar":0}
+With "clip" alone it answers where the beats are on the timeline. "off":true forgets them.
+== sound.cut_to_beats
+Clips that follow each other on one track get shorter or longer, so that each cut is on a beat. The song needs its beats first: sound.beats.
+{"do":"sound.cut_to_beats","clips":["take","a2","a3"],"every":4,"ripple":true}
+"every": 1 for each beat, 2, 4 for each bar, or 8. "ripple":true moves what comes after along. Without "clips" it is all of the main track.
+== sound.snap
+The beat or word nearest to a time, to put a clip or a cut there. "reach" is how far to look, in seconds (0.25 when left out).
+{"do":"sound.snap","at":2.4,"reach":0.5}
+"to" is a list of what counts: beats, words, clips, notes. Beats and words when left out.
+== sound.apart
+The sound of a video as a clip of its own, to cut or move it alone.
+{"do":"sound.apart","clip":"take"}
+== sound.together
+Puts it back into its video, which "clip" names.
+{"do":"sound.together","clip":"take"}
+== sound.recording
+Which audio track of a recording plays, counted from 0: the second is often the microphone. It counts for every clip of that file, also for new ones.
+{"do":"sound.recording","clip":"take","number":1}

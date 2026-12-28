@@ -39,6 +39,18 @@ test "louder moves the volume and all its keys alike, as far as they have room" 
     assert send(mut c, "set", r#"{"clip":"a","volume":0}"#).starts_with("The volume of \"a\" has keys. Send \"louder\"")
 }
 
+test "ducking says which keys made by hand it takes the place of" {
+    let c = keyed()
+    let before = project.save(c.project)
+    assert send(mut c, "duck", r#"{"clips":["a","song"],"speech":[[2,4]]}"#) == "ok {\"clips\":[\"a\",\"song\"],\"keys\":10,\"note\":\"Volume keys made by hand are gone: 2 on \\\"a\\\". undo brings them back.\"}"
+    // Its own keys are nobody's work.
+    assert send(mut c, "duck", r#"{"clip":"a","speech":[[3,4]]}"#) == r#"ok {"clip":"a","keys":5}"#
+    let _ = try c.undo(.Strict)
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    assert send(mut c, "duck", r#"{"clip":"a","off":true}"#).contains("made by hand are gone: 2 on") && keys_line(c.project, "a") == "no keys"
+}
+
 /// The steps of a clip whose loudness goes up `slope` for each decibel, up to four of them.
 priv fn steps(start: f64, target: f64, slope: f64, room: Room) -> str {
     let tries: Vec<Try> = []
@@ -163,6 +175,13 @@ test "every clip of a recording plays the audio track that is chosen" {
     assert send(mut c, "recording", r#"{"clip":"a","number":1}"#) == r#"ok {"media":"rec","clips":2}"#
     assert settings(c.project, "b", "") == "sound.track 1" && settings(c.project, "song", "") == ""
     assert send(mut c, "recording", r#"{"media":"rec","number":0}"#) == r#"ok {"media":"rec","clips":2}"# && settings(c.project, "a", "") == ""
+    assert c.project.settings.audio_tracks.is_empty()
+    let _ = try c.undo(.Strict)
+    // The file keeps the choice, so a clip that comes later plays the same track.
+    assert c.project.settings.audio_tracks.number("rec") == .Some(1.0) && settings(c.project, "a", "") == "sound.track 1"
+    c.project.scenes[0].tracks.main.clips[1].params = project.Params.new()
+    assert send(mut c, "recording", r#"{"clip":"a","number":1}"#) == r#"ok {"media":"rec","clips":2}"#
+    assert send(mut c, "recording", r#"{"clip":"a","number":1}"#) == SAME
     assert send(mut c, "recording", r#"{"clip":"a","number":1.5}"#).starts_with("\"number\" is which audio track")
     assert send(mut c, "recording", r#"{"media":"none","number":1}"#) == "No clip plays \"none\". Put it on the timeline first."
 }

@@ -9,19 +9,43 @@ priv fn no(why: str) -> No { No { why: why.clone() } }
 priv const NO_SCENE: str = "There is no such scene. Leave \"scene\" out for the one that is open."
 priv const SAME: str = "Nothing changes: it is so already."
 
-/// `"by":"person"` says that a person does it. Everybody else is an agent, who leaves alone what a person set.
-priv fn is_person(ask: std.json.DocNode) -> bool { (feature.text(ask, "by") ?? "") == "person" }
+// The fields of a message, read with the readers of `feature`. A value of the wrong kind stops the message with
+// the line that names the field: it is never passed over as if it were not there.
 
-priv fn may_change_all(ask: std.json.DocNode) -> bool { feature.flag(ask, "over") ?? false }
+priv fn field_text(ask: std.json.DocNode, key: str) -> Option<str> fails { No } {
+    let read = feature.text(ask, key) catch { wrong => fail no(wrong.why) }
+    read
+}
+
+priv fn field_number(ask: std.json.DocNode, key: str) -> Option<f64> fails { No } {
+    let read = feature.number(ask, key) catch { wrong => fail no(wrong.why) }
+    read
+}
+
+priv fn field_flag(ask: std.json.DocNode, key: str) -> Option<bool> fails { No } {
+    let read = feature.flag(ask, key) catch { wrong => fail no(wrong.why) }
+    read
+}
+
+/// The texts under `key`: one text, or a list of them. Empty when there is nothing.
+priv fn field_texts(ask: std.json.DocNode, key: str) -> Vec<str> fails { No } {
+    let read = feature.texts(ask, key) catch { wrong => fail no(wrong.why) }
+    read ?? []
+}
+
+/// `"by":"person"` says that a person does it. Everybody else is an agent, who leaves alone what a person set.
+priv fn is_person(ask: std.json.DocNode) -> bool fails { No } { (field_text(ask, "by")? ?? "") == "person" }
+
+priv fn may_change_all(ask: std.json.DocNode) -> bool fails { No } { field_flag(ask, "over")? ?? false }
 
 /// How an action of `timeline` is done here. Clips after one that got shorter stay, unless the project closes gaps
 /// or the message says `"ripple":true`.
-priv fn how_of(ask: std.json.DocNode, p: project.Project) -> timeline.How {
-    let ripple: timeline.Ripple = match feature.flag(ask, "ripple") {
+priv fn how_of(ask: std.json.DocNode, p: project.Project) -> timeline.How fails { No } {
+    let ripple: timeline.Ripple = match field_flag(ask, "ripple")? {
         .Some(on) => if on { .All } else { .Off },
         .None => if p.settings.ripples_main { .Main } else { .Off },
     }
-    timeline.How { fps: p.settings.fps, ripple, by: if is_person(ask) { .Person } else { .Agent }, over: may_change_all(ask) }
+    timeline.How { fps: p.settings.fps, ripple, by: if is_person(ask)? { .Person } else { .Agent }, over: may_change_all(ask)? }
 }
 
 /// A number with at most three places after the point.
@@ -46,21 +70,6 @@ priv fn plain(text: str) -> str {
     std.text.from_utf8_lossy(out.view_of())
 }
 
-/// The texts under `key`: one text, or a list of them. Empty when there is nothing.
-priv fn texts_in(ask: std.json.DocNode, key: str) -> Vec<str> fails { No } {
-    let at = ask.get(key) ?? return []
-    if at.as_str() is .Some(one) { return [one.clone()] }
-    let wrong = "\"${key}\" is a list of names, as {\"${key}\":[\"a1\",\"a2\"]}."
-    if !at.is_array() { fail no(wrong) }
-    let out: Vec<str> = []
-    let items = at.elems()
-    while items.next(at) is .Some(item) {
-        let one = item.as_str() ?? fail no(wrong)
-        out.push(one.clone())
-    }
-    out
-}
-
 /// The numbers of a list. None when it is no list of numbers.
 priv fn numbers_of(n: std.json.DocNode) -> Option<Vec<f64>> {
     if !n.is_array() { return .None }
@@ -77,7 +86,8 @@ priv fn numbers_of(n: std.json.DocNode) -> Option<Vec<f64>> {
 /// The number under `key` when it is one from `low` to `high`; none when it isn't there.
 priv fn number_from(ask: std.json.DocNode, key: str, low: f64, high: f64, unit: str) -> Option<f64> fails { No } {
     if !feature.has(ask, key) { return .None }
-    let x = feature.number(ask, key) ?? std.f64.INFINITY
+    let read = feature.number(ask, key) catch { _wrong => .Some(std.f64.INFINITY) }
+    let x = read ?? std.f64.INFINITY
     if !(x >= low && x <= high) { fail no("\"${key}\" is a number from ${num(low)} to ${num(high)}${unit}, as {\"${key}\":${num(low + (high - low) / 2.0)}}.") }
     .Some(x)
 }
@@ -138,8 +148,8 @@ priv struct Picked { ids: Vec<str>, stayed: Vec<str> }
 
 /// `"clip"` with an id, `"clips"` with a list, or `"clips":"all"` for every clip that is heard.
 priv fn pick(ask: std.json.DocNode, s: project.Scene) -> Picked fails { No } {
-    let wanted = texts_in(ask, "clips")?
-    for id in texts_in(ask, "clip")? { wanted.push(id.clone()) }
+    let wanted = field_texts(ask, "clips")?
+    for id in field_texts(ask, "clip")? { wanted.push(id.clone()) }
     if wanted.len() == 1 && wanted[0] == "all" && s.find_clip("all").is_none() { wanted = heard_clips(s) }
     pick_of(s, wanted)?
 }
@@ -175,15 +185,15 @@ priv fn silent_line(s: project.Scene, c: project.Clip) -> str {
 /// The step of an answer. What a person set on a clip stays: an agent is told, and sends `"over":true` to change it.
 priv fn answer(ask: std.json.DocNode, p: project.Project, label: str, move edits: Vec<project.Edit>, v: feature.Values) -> feature.Reply fails { No } {
     if edits.is_empty() { fail no(SAME) }
-    let how = how_of(ask, p)
+    let how = how_of(ask, p)?
     let all = edits
-    if !is_person(ask) && !may_change_all(ask) {
+    if !is_person(ask)? && !may_change_all(ask)? {
         let kept = timeline.keep_persons(p, move all)
         if !kept.kept.is_empty() { fail no(persons_line(kept.kept[0].clip, [k.field.replace("params.", "").replace("keyframes.", "keys of ") for k in kept.kept if k.clip == kept.kept[0].clip])) }
         all = kept.edits
     }
     all = timeline.with_looks(p, how, move all)
-    if is_person(ask) { all = timeline.claimed(p, move all) }
+    if is_person(ask)? { all = timeline.claimed(p, move all) }
     .Does { label: label.clone(), edits: move all, values: v.done() }
 }
 

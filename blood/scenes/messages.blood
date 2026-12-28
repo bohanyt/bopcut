@@ -13,6 +13,7 @@ priv fn reply_to(name: str, ask: std.json.DocNode, p: project.Project) -> featur
     match name {
         "kinds" => kinds(),
         "read" => read(p),
+        "open" => open(ask, p)?,
         "new" => make(ask, p)?,
         "size" => resize(ask, p)?,
         "rename" => rename(ask, p)?,

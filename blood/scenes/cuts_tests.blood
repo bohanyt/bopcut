@@ -122,6 +122,44 @@ test "a cut is deleted with the insides that nothing else shows" {
     assert send(mut c, "delete", "{}").starts_with("\"scene\" is missing.")
 }
 
+test "another cut is opened, what follows is about it, and deleting it opens the main one" {
+    let c = talk()
+    assert send(mut c, "new", r#"{"name":"Short"}"#).starts_with("ok ")
+    let before = project.save(c.project)
+    assert send(mut c, "open", r#"{"scene":"Short"}"#) == r#"ok {"scene":"cut1"}"# && c.project.current_scene == "cut1"
+    assert send(mut c, "open", r#"{"scene":"cut1"}"#) == "\"cut1\" is open already."
+    assert send(mut c, "open", r#"{"scene":"Long"}"#) == "There is no cut \"Long\". Send one of: s (Main), cut1 (Short)."
+    assert send(mut c, "open", "{}") == "\"scene\" is missing. Send the cut to open, one of: s (Main), cut1 (Short)."
+    assert send(mut c, "size", r#"{"size":"tall"}"#) == r#"ok {"scene":"cut1","width":1080,"height":1920}"#
+    let open = project.save(c.project)
+    assert send(mut c, "delete", r#"{"scene":"Short"}"#) == r#"ok {"deleted":"cut1"}"# && c.project.current_scene == "s"
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == open
+    let _ = try c.undo(.Strict)
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
+test "a field of the wrong kind is refused by its name, and one in quotes counts" {
+    let c = talk()
+    assert send(mut c, "new", r#"{"empty":"no"}"#) == "\"empty\" is true or false, as \"empty\":true."
+    assert send(mut c, "new", r#"{"name":["Short"]}"#) == "\"name\" is a text in quotes, as \"name\":\"a1\"."
+    assert send(mut c, "size", r#"{"width":"wide","height":10}"#) == "\"width\" is a number, as \"width\":3.5."
+    assert send(mut c, "rename", r#"{"scene":{},"name":"x"}"#) == "\"scene\" is a text in quotes, as \"scene\":\"a1\"."
+    assert send(mut c, "fill", r#"{"on":0}"#) == "\"on\" is true or false, as \"on\":true."
+    assert send(mut c, "cover", r#"{"at":"soon"}"#).starts_with("\"at\" is a time in seconds")
+    assert send(mut c, "compound", r#"{"clips":[1,2]}"#) == "\"clips\" is a list of texts, as \"clips\":[\"a1\",\"a2\"]."
+    assert send(mut c, "rename", r#"{"name":"x","over":"please"}"#) == "\"over\" is true or false, as \"over\":true."
+    assert c.project.scenes.len() == 1
+    assert send(mut c, "size", r#"{"scene":null,"width":"1000","height":"500"}"#) == r#"ok {"scene":"s","width":1000,"height":500}"#
+    assert send(mut c, "fill", r#"{"on":"false","clip":null}"#) == SAME
+    assert send(mut c, "compound", r#"{"clips":"a, b"}"#).starts_with("ok ")
+    // The lines of a cover keep their commas, and nobody in front is said in words too.
+    let picture = r#""picture":{"media":"still","width":"1920","height":1080}"#
+    assert send(mut c, "cover", "{\"at\":\"1\",\"lines\":\"WAIT, WHAT\",\"subject\":\"false\",${picture}}").starts_with("ok ")
+    assert settings(c.project, "cover1", "line1", ["content"]) == "content WAIT, WHAT"
+}
+
 test "pictures fill the frame, mirrored ones stay so, and back" {
     let c = talk()
     assert send(mut c, "size", r#"{"size":"tall"}"#).starts_with("ok ")
@@ -135,6 +173,10 @@ test "pictures fill the frame, mirrored ones stay so, and back" {
     assert send(mut c, "fill", r#"{"sizes":{"rec":[1440,1080]}}"#).starts_with("ok ")
     assert settings(c.project, "s", "a", scales) == "transform.scaleX 2.37, transform.scaleY 2.37"
     assert send(mut c, "fill", "{}").starts_with("\"sizes\" has the pixels of each file")
+    // The server says the pixels of the files it knows, and a size in the message counts more.
+    let files = r#""files":[{"id":"rec","width":1920,"height":1080},{"id":"sound"}]"#
+    assert send(mut c, "fill", "{${files}}").starts_with("ok ") && settings(c.project, "s", "a", scales) == "transform.scaleX 3.16, transform.scaleY 3.16"
+    assert send(mut c, "fill", "{${files},\"sizes\":{\"rec\":[1440,1080]}}").starts_with("ok ") && settings(c.project, "s", "a", scales) == "transform.scaleX 2.37, transform.scaleY 2.37"
     assert send(mut c, "fill", r#"{"sizes":{"other":[10,10]}}"#).starts_with("None of these pictures can change")
 }
 

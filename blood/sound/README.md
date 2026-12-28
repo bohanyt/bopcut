@@ -21,7 +21,9 @@ Every message is one step. Times are seconds, loudness is decibels. `"clip"` nam
 | `sound.cut_to_beats` | `clips`, `every`, `ripple` | Clips one after another, each until a beat |
 | `sound.snap` | `at`; `to`, `reach`, `clip` | The nearest beat, word, clip end or note |
 | `sound.apart`, `sound.together` | clips | The sound of a video as a clip of its own, and back |
-| `sound.recording` | `clip` or `media`; `number` | Which audio track of a recording plays, in all its clips |
+| `sound.recording` | `clip` or `media`; `number` | Which audio track of a recording plays, from 0, in all its clips and in those that come later |
+
+A field of the wrong kind is refused by its name. A number or a switch in quotes counts, and `null` is as if it were not there. `guides.txt` is what an agent reads: one line to copy for each job.
 
 ```json
 {"do":"sound.effect","clip":"take","effect":"reverb","style":"bathroom","mix":20}
@@ -46,7 +48,23 @@ For `sound.clean` the measure is of the clip with its new effects: `"try":true` 
 | `sound.beats` | `{"at":[seconds of the file],"bar":0}`: `bar` is the first beat that begins a bar |
 | `sound.track` | Which audio track of the recording plays, from 1. Left out for the first, 0 |
 
-A track has the same settings of effects in its `audioFx`.
+A track has the same settings of effects in its `audioFx`. The project keeps the chosen audio track of a file in its settings too, `audioTracks`: `core` gives it to every clip that a message puts in (`Project.with_audio_tracks`). An interface that puts clips in with edits of its own calls the same function.
+
+## Own values
+
+These are nobody's yet but this package's. A person should judge them by ear; each is one line in the file named.
+
+| What | Value | Where |
+|---|---|---|
+| Equalizer, "flat" | nothing | `kinds` |
+| Equalizer, "podcast" | cut below 70 Hz, +2 dB at 120 Hz, -2 dB at 350 Hz, +2.5 dB at 4000 Hz | `kinds` |
+| Equalizer, "warm" | +3 dB below 160 Hz, -2.5 dB above 8000 Hz | `kinds` |
+| Equalizer, "less mud" | cut below 60 Hz, -4 dB at 300 Hz, Q 1.3 | `kinds` |
+| Equalizer, "telephone" | 420 to 3300 Hz at 24 dB an octave, +4 dB at 1700 Hz | `kinds` |
+| Equalizer, "old radio" | 220 to 4800 Hz at 24 dB an octave, +5 dB at 1400 Hz, Q 0.8 | `kinds` |
+| Gate, "silence between words" | threshold -40 dB, reduction -60 dB | `kinds` |
+| De-esser, "strong" | threshold -36 dB, at most 12 dB | `kinds` |
+| Loudness that counts as reached | within 0.3 LU | `loudness`, `NEAR` |
 
 ## Behaviour and tests
 
@@ -66,8 +84,11 @@ A track has the same settings of effects in its `audioFx`.
 | Cut on the beats | the six tests from "clips play one after another…" to "sound that was taken out…" |
 | Snap to words (#2265) | "a time snaps to the nearest beat or word" |
 | Sound apart from its picture | `volume_tests`: "the sound of a video apart from it…" |
-| Several audio tracks of a recording | "every clip of a recording plays the audio track…" |
+| Several audio tracks of a recording; the choice stays with the file | "every clip of a recording plays the audio track…", `core`: "a clip that a message puts in…" |
+| Keys made by hand that ducking takes the place of are named | "ducking says which keys made by hand…" |
 | What a person set, locked clips | `effects_tests`: "a locked clip stays…" |
+| Fields of the wrong kind, numbers and switches in quotes, `null` | `effects_tests`: "a field of the wrong kind…" |
+| Every line of the guide runs, and does what it says | `guide_tests` |
 
 Not here, with the reason:
 

@@ -60,7 +60,7 @@ priv fn set(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { 
     let fade_in = number_from(ask, "fadeIn", 0.0, 3600.0, " seconds")?
     let fade_out = number_from(ask, "fadeOut", 0.0, 3600.0, " seconds")?
     let pitch = number_from(ask, "pitch", -12.0, 12.0, " semitones")?
-    let muted = feature.flag(ask, "muted")
+    let muted = field_flag(ask, "muted")?
     if volume.is_none() && by.is_none() && fade_in.is_none() && fade_out.is_none() && pitch.is_none() && muted.is_none() {
         fail no("Send at least one of \"volume\" (-60 to 20 dB, 0 is as recorded), \"louder\" (dB more or less), \"fadeIn\", \"fadeOut\" (seconds), \"pitch\" (-12 to 12), \"muted\".")
     }
@@ -94,18 +94,18 @@ priv fn set(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { 
 /// `sound.mute`: clips or a whole track, or with `"on":false` heard again.
 priv fn mute(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
-    let on = feature.flag(ask, "on") ?? true
+    let on = field_flag(ask, "on")? ?? true
     let label = if on { "Silence" } else { "Let sound" }
     let v = feature.Values.new()
     if feature.has(ask, "track") {
-        let id = track_named(s, feature.text(ask, "track") ?? "")?
+        let id = track_named(s, field_text(ask, "track")? ?? "")?
         let edits = timeline.set_track_muted(s, id, on) catch { why => fail said(why, s) }
         v.text("track", id)
         return answer(ask, p, label, move edits, v)?
     }
     let picked = pick(ask, s)?
     // The marks of a person are added by `answer`.
-    let edits = timeline.set_clips_muted(s, timeline.How { by: .Agent, ..how_of(ask, p) }, picked.ids, on) catch { why => fail said(why, s) }
+    let edits = timeline.set_clips_muted(s, timeline.How { by: .Agent, ..how_of(ask, p)? }, picked.ids, on) catch { why => fail said(why, s) }
     say_clips(mut v, picked)
     answer(ask, p, label, move edits, v)?
 }
@@ -118,12 +118,12 @@ priv fn apart(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     for id in picked.ids { if s.clip(id) is .Some(c) { if c.content is .Video(_) { videos.push(id.clone()) } } }
     if videos.is_empty() { fail no("Only the sound of a video can be a clip of its own. Send the id of a video.") }
     let ids = timeline.Ids.new("sound")
-    let edits = timeline.take_out_sound(s, how_of(ask, p), mut ids, videos) catch { why => fail said(why, s) }
+    let edits = timeline.take_out_sound(s, how_of(ask, p)?, mut ids, videos) catch { why => fail said(why, s) }
     let more: Vec<project.Edit> = []
     let keys = effect_keys()
     keys.push("pitch")
     keys.push(BEATS.clone())
-    keys.push(STREAM.clone())
+    keys.push(project.AUDIO_TRACK.clone())
     let new: Vec<str> = []
     for e in edits {
         let .In { edit: .InsertClip { clip, .. }, .. } = e else { continue }
@@ -145,11 +145,11 @@ priv fn apart(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
 /// `sound.together`: videos sound themselves again, and the clips with their sound go.
 priv fn together(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
-    let wanted = texts_in(ask, "clips")?
-    for id in texts_in(ask, "clip")? { wanted.push(id.clone()) }
+    let wanted = field_texts(ask, "clips")?
+    for id in field_texts(ask, "clip")? { wanted.push(id.clone()) }
     if wanted.is_empty() { fail no("\"clip\" is missing. Send the id of a video whose sound was taken out.") }
     let ids = timeline.Ids.new("sound")
-    let edits = timeline.put_sound_back(s, how_of(ask, p), mut ids, wanted) catch {
+    let edits = timeline.put_sound_back(s, how_of(ask, p)?, mut ids, wanted) catch {
         timeline.Refusal.NoSound => fail no("The sound of these clips is not apart. Send the id of a video whose sound was taken out."),
         why => fail said(why, s),
     }
@@ -158,16 +158,14 @@ priv fn together(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
     answer(ask, p, "Put sound back", move edits, v)?
 }
 
-/// Which of the audio tracks of a recording plays, counted from 0.
-priv const STREAM: str = "sound.track"
-
-/// `sound.recording`: every clip of a file plays another audio track of it, such as the microphone of a screen recording.
+/// `sound.recording`: every clip of a file plays another audio track of it, such as the microphone of a screen
+/// recording. The project keeps the choice with the file, so that new clips of it play that track too.
 priv fn recording(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
-    let number = feature.number(ask, "number") ?? -1.0
+    let number = field_number(ask, "number")? ?? -1.0
     if !(number >= 0.0 && number <= 63.0) || number != std.f64.round(number) { fail no("\"number\" is which audio track of the recording plays: 0 is the first, 1 the second.") }
-    let media = feature.text(ask, "media") ?? ""
-    if feature.text(ask, "clip") is .Some(id) {
+    let media = field_text(ask, "media")? ?? ""
+    if field_text(ask, "clip")? is .Some(id) {
         let c = s.clip(id) ?? fail no_clip(s, id)
         media = "${c.media() ?? ""}"
     }
@@ -180,13 +178,19 @@ priv fn recording(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
             if !(c.content is .Video(_) | .Sound(_)) { continue }
             count += 1
             let new = c.params.clone()
-            new.set(STREAM, .Number(number))
+            new.set(project.AUDIO_TRACK, .Number(number))
             // The first one is what plays when nobody chose.
-            if number == 0.0 { new = left_after(new, [STREAM.clone()]) }
+            if number == 0.0 { new = left_after(new, [project.AUDIO_TRACK.clone()]) }
             edits.append_move(param_edits(scene.id, c, new))
         }
     }
     if count == 0 { fail no("No clip plays \"${media}\". Put it on the timeline first.") }
+    if (p.settings.audio_tracks.number(media) ?? 0.0) != number {
+        let new = p.settings.clone()
+        new.audio_tracks = left_after(new.audio_tracks, [media.clone()])
+        if number != 0.0 { new.audio_tracks.set(media, .Number(number)) }
+        edits.push(.SetSettings { settings: Box.new(move new) })
+    }
     let v = feature.Values.new()
     v.text("media", media)
     v.count("clips", count)

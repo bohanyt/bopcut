@@ -1,0 +1,3 @@
+# What the server gives with a message of this package, once it reads these files.
+new, cover, compound, multicam: now
+fill: files

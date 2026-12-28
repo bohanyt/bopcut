@@ -148,6 +148,27 @@ test "a refusal is one line that says what to send instead" {
     assert send(mut c, "fly", "{}") == "unknown"
 }
 
+test "a field of the wrong kind is refused by its name, and one in quotes counts" {
+    let c = talk()
+    assert send(mut c, "cut_to_beats", r#"{"ripple":"no"}"#) == "\"ripple\" is true or false, as \"ripple\":true."
+    assert send(mut c, "mute", r#"{"clip":"a","on":0}"#) == "\"on\" is true or false, as \"on\":true."
+    assert send(mut c, "set", r#"{"clip":"a","volume":-3,"over":"yes"}"#) == "\"over\" is true or false, as \"over\":true."
+    assert send(mut c, "set", r#"{"clip":"a","volume":-3,"by":["person"]}"#) == "\"by\" is a text in quotes, as \"by\":\"a1\"."
+    assert send(mut c, "set", r#"{"clip":"a","volume":"loud"}"#).starts_with("\"volume\" is a number from -60 to 20 dB")
+    assert send(mut c, "set", r#"{"clips":[1],"volume":-3}"#) == "\"clips\" is a list of texts, as \"clips\":[\"a1\",\"a2\"]."
+    assert send(mut c, "effect", r#"{"clip":"a","effect":true}"#) == "\"effect\" is a text in quotes, as \"effect\":\"a1\"."
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"reverb","mix":"wet"}"#) == "\"mix\" is a number from 0 to 100."
+    assert send(mut c, "beats", r#"{"clip":"song","at":[1,2],"hidden":"no"}"#) == "\"hidden\" is true or false, as \"hidden\":true."
+    assert send(mut c, "normalize", r#"{"measured":{"a":"soft"}}"#).starts_with("\"measured\" is the loudness of each clip")
+    assert send(mut c, "normalize", r#"{"measured":{"a":-20},"to":true}"#).starts_with("\"to\" is \"voice\"")
+    assert settings(c.project, "a", "") == ""
+    // Small models write numbers and switches in quotes, and null for what they don't mean.
+    assert send(mut c, "set", r#"{"clips":"a,b","volume":"-3.5","muted":"false","pitch":null}"#) == r#"ok {"clips":["a","b"]}"#
+    assert settings(c.project, "b", "") == "volume -3.5"
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"reverb","mix":"40","size":null}"#).starts_with("ok ") && settings(c.project, "a", "revMix") == "revMix 40"
+    assert send(mut c, "normalize", r#"{"clip":"b","measured":{"b":"-20"},"to":"-18"}"#).starts_with("ok ") && settings(c.project, "b", "volume") == "volume -1.5"
+}
+
 test "a locked clip stays, and what a person set stays unless the message says over" {
     let c = talk()
     c.project.scenes[0].tracks.main.clips[1].locked = true

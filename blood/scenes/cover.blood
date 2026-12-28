@@ -42,7 +42,7 @@ priv fn shot_at(p: project.Project, scene: str, time: tempo.Time, wanted: str, c
 priv fn shot_of(ask: std.json.DocNode, p: project.Project, scene: str) -> Shot fails { No } {
     let time = time_in(ask, "at")? ?? fail no("\"at\" is missing. Send the time of the picture in seconds, as {\"at\":4.2}.")
     let s = p.scene(scene) ?? fail no("There is no cut \"${scene}\".")
-    let wanted = feature.text(ask, "clip") ?? ""
+    let wanted = field_text(ask, "clip")? ?? ""
     if !wanted.is_empty() && s.clip(wanted).is_none() { fail no_clip(s, wanted) }
     shot_at(p, scene, time, wanted, "", 0) ?? fail no("There is no video or picture at ${sec(time)}. Send another \"at\", from 0 to ${sec(s.duration())}.")
 }
@@ -70,19 +70,22 @@ priv struct Cutout { still: Still, bounds: Vec<f64> }
 
 priv fn still_in(ask: std.json.DocNode, key: str, media: str) -> Still fails { No } {
     let wrong = "\"${key}\" is a picture with its pixels, as {\"${key}\":{\"media\":\"m1\",\"width\":1920,\"height\":1080}}."
-    let at = ask.get(key) ?? return Still { media: media.clone(), size: project.Size { width: 0.0, height: 0.0 } }
+    if !feature.has(ask, key) { return Still { media: media.clone(), size: project.Size { width: 0.0, height: 0.0 } } }
+    let at = ask.get(key) ?? fail no(wrong)
     if !at.is_object() { fail no(wrong) }
-    let file = feature.text(at, "media") ?? media.clone()
-    let width = feature.number(at, "width") ?? 0.0
-    let height = feature.number(at, "height") ?? 0.0
+    let file = field_text(at, "media")? ?? media.clone()
+    let width = field_number(at, "width")? ?? 0.0
+    let height = field_number(at, "height")? ?? 0.0
     if file.is_empty() || !(width >= 1.0 && height >= 1.0) { fail no(wrong) }
     Still { media: file, size: project.Size { width, height } }
 }
 
 /// The cutout of a message. None without one, and when it is too small or all of the picture: that is no person.
 priv fn cutout_in(ask: std.json.DocNode) -> Option<Cutout> fails { No } {
+    if !feature.has(ask, "subject") { return .None }
     let at = ask.get("subject") ?? return .None
-    if feature.flag(ask, "subject") == Option.Some(false) { return .None }
+    let given = feature.flag(ask, "subject") catch { _picture => .None }
+    if given == Option.Some(false) { return .None }
     let still = still_in(ask, "subject", "")?
     let wrong = "\"box\" is where the person is in the picture, as shares from its left and top: {\"box\":[left,top,right,bottom]}, such as [0.3,0.1,0.7,1]."
     let list = at.get("box") ?? fail no(wrong)
@@ -221,10 +224,10 @@ priv fn place_params(mut c: project.Clip, put: Put) {
 
 priv const COVER_LENGTH: f64 = 5.0
 
-priv fn cover_clip(ask: std.json.DocNode, id: str, name: str, move content: project.Content) -> project.Clip {
+priv fn cover_clip(ask: std.json.DocNode, id: str, name: str, move content: project.Content) -> project.Clip fails { No } {
     let c = project.Clip { id: id.clone(), name: name.clone(), content, duration: tempo.Time.seconds(COVER_LENGTH) }
     // What an agent named is an agent's, until a person changes it.
-    if !is_person(ask) { c.agent_id = .Some(id.clone()) }
+    if !is_person(ask)? { c.agent_id = .Some(id.clone()) }
     c.params.set("opacity", .Number(1.0))
     c
 }
@@ -238,8 +241,8 @@ priv fn quiet_effects() -> Vec<project.Effect> {
     [move blur, move shade]
 }
 
-priv fn person_clip(ask: std.json.DocNode, frame: project.Size, cut: Cutout, put: Put) -> project.Clip {
-    let c = cover_clip(ask, "subject", "Subject", .Image(cut.still.media.clone()))
+priv fn person_clip(ask: std.json.DocNode, frame: project.Size, cut: Cutout, put: Put) -> project.Clip fails { No } {
+    let c = cover_clip(ask, "subject", "Subject", .Image(cut.still.media.clone()))?
     place_params(mut c, put)
     let edge = project.Effect { id: "outline", kind: "outline" }
     edge.params.set("color", .Text("#ffffff"))
@@ -251,8 +254,8 @@ priv fn person_clip(ask: std.json.DocNode, frame: project.Size, cut: Cutout, put
     c
 }
 
-priv fn line_clip(ask: std.json.DocNode, frame: project.Size, plan: Plan, i: u64, text: str) -> project.Clip {
-    let c = cover_clip(ask, "line${i + 1}", text, .Text(.None))
+priv fn line_clip(ask: std.json.DocNode, frame: project.Size, plan: Plan, i: u64, text: str) -> project.Clip fails { No } {
+    let c = cover_clip(ask, "line${i + 1}", text, .Text(.None))?
     c.params.set("content", .Text(text.clone()))
     // A text of size 90 is as high as the frame.
     c.params.set("fontSize", .Number(std.f64.round(plan.letter * 90.0 / frame.height * 100.0) / 100.0))
@@ -267,11 +270,17 @@ priv fn line_clip(ask: std.json.DocNode, frame: project.Size, plan: Plan, i: u64
     c
 }
 
+/// A list of texts, or one text, with its commas: these are lines to read, not names.
+priv fn whole_texts(ask: std.json.DocNode, key: str) -> Vec<str> fails { No } {
+    if ask.get(key) is .Some(at) { if at.as_str() is .Some(one) { return [one.clone()] } }
+    field_texts(ask, key)?
+}
+
 /// The one or two lines of a cover.
 priv fn lines_in(ask: std.json.DocNode) -> Vec<str> fails { No } {
-    if !feature.has(ask, "lines") { return if is_person(ask) { ["YOUR TITLE", "GOES HERE"] } else { [] } }
+    if !feature.has(ask, "lines") { return if is_person(ask)? { ["YOUR TITLE", "GOES HERE"] } else { [] } }
     let out: Vec<str> = []
-    for line in texts_in(ask, "lines")? { if !line.trim().is_empty() { out.push(line.trim()) } }
+    for line in whole_texts(ask, "lines")? { if !line.trim().is_empty() { out.push(line.trim()) } }
     if out.len() > 2 { fail no("A cover has one or two lines, two to four words each, as {\"lines\":[\"HE SAID NO\"]}.") }
     out
 }
@@ -284,9 +293,9 @@ priv fn cover(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     if s.is_compound() { fail no("\"${id}\" is the inside of a compound clip. Send \"scene\" with a cut: ${cut_names(p)}.") }
     let shot = shot_of(ask, p, id)?
     let lines = lines_in(ask)?
-    let wanted = feature.text(ask, "frame") ?? "same"
+    let wanted = field_text(ask, "frame")? ?? "same"
     if wanted != "same" && wanted != "16:9" { fail no("\"frame\" is \"same\", the frame of the cut, or \"16:9\".") }
-    let name = new_name(p, feature.text(ask, "name"), "Cover")?
+    let name = new_name(p, field_text(ask, "name")?, "Cover")?
     if shot.video && !feature.has(ask, "picture") {
         let v = feature.Values.new()
         v.json("needs", "[\"picture\"]")
@@ -299,21 +308,21 @@ priv fn cover(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let plan = plan_of(frame, lines.len())
     let place = Put { x: 0.0, y: 0.0, scale: 1.0 }
     if cut is .Some(person) { place = stand(frame, plan, person) }
-    let back = cover_clip(ask, "picture", "Picture", .Image(still.media.clone()))
+    let back = cover_clip(ask, "picture", "Picture", .Image(still.media.clone()))?
     place_params(mut back, behind(frame, still, cut, place))
     if cut.is_some() { back.effects = quiet_effects() }
     let overlay: Vec<project.Track> = []
     let made: Vec<str> = ["picture"]
     for i in 0..lines.len() {
-        overlay.push(project.Track { id: "text${i + 1}", kind: .Text, name: "Line ${i + 1}", clips: [line_clip(ask, frame, plan, i, lines[i])] })
+        overlay.push(project.Track { id: "text${i + 1}", kind: .Text, name: "Line ${i + 1}", clips: [line_clip(ask, frame, plan, i, lines[i])?] })
         made.push("line${i + 1}")
     }
     if cut is .Some(person) {
-        overlay.push(project.Track { id: "subjects", kind: .Video, name: "Subject", clips: [person_clip(ask, frame, person, place)] })
+        overlay.push(project.Track { id: "subjects", kind: .Video, name: "Subject", clips: [person_clip(ask, frame, person, place)?] })
         made.push("subject")
     }
     let new_id = free_scene(p, [], "cover")
-    let now = now_of(ask)
+    let now = now_of(ask)?
     let out = project.Scene { id: new_id.clone(), name: name.clone(), canvas: .Some(frame), created_at: now.clone(), updated_at: now, tracks: project.Tracks {
         overlay: move overlay
         main: project.Track { id: "main", kind: .Video, name: "Main", clips: [move back] }
@@ -350,7 +359,7 @@ priv fn subject(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
         if back.effects.any({ e => e.id == item.id }) { continue }
         edits.push(project.Edit.set_clip(id, "picture", .Effect(.Insert { item: item.clone(), before: .None })))
     }
-    let track = project.Track { id: "subjects", kind: .Video, name: "Subject", clips: [person_clip(ask, frame, cut, place)] }
+    let track = project.Track { id: "subjects", kind: .Video, name: "Subject", clips: [person_clip(ask, frame, cut, place)?] }
     if s.track("subjects").is_some() { fail no("\"${id}\" has a track for its person already. Put the picture on that.") }
     edits.push(.In { scene: id.clone(), edit: .InsertTrack { track: Box.new(move track), to: project.TrackSpot { layer: .Overlay, before: .None } } })
     let v = feature.Values.new()

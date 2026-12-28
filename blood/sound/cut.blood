@@ -84,9 +84,9 @@ priv fn with_sounds(s: project.Scene, clips: Vec<str>) -> Vec<str> {
 /// the main track.
 priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
-    let every = feature.number(ask, "every") ?? 1.0
+    let every = field_number(ask, "every")? ?? 1.0
     if !(every == 1.0 || every == 2.0 || every == 4.0 || every == 8.0) { fail no("\"every\" is 1 for every beat, 2, 4 for every bar, or 8.") }
-    let wanted = texts_in(ask, "clips")?
+    let wanted = field_texts(ask, "clips")?
     if wanted.is_empty() || (wanted.len() == 1 && wanted[0] == "all") { wanted = [c.id.clone() for c in s.tracks.main.clips] }
     for id in wanted { if s.clip(id).is_none() { fail no("There is no clip \"${id}\". agent.read lists the clips.") } }
     if wanted.len() < 2 { fail no("Send \"clips\" with two or more that follow each other on a track.") }
@@ -103,7 +103,7 @@ priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply
     if clips.len() != wanted.len() { fail no("These clips don't follow each other on one track. Send some that do, from \"${track}\": ${some_of([c.id.clone() for c in row])}.") }
     for c in clips { if is_locked(s, c.id) { fail no("The clip \"${c.id}\" is locked, and only a person unlocks it. Leave it out.") } }
 
-    let how = how_of(ask, p)
+    let how = how_of(ask, p)?
     let beat = rhythm(p, s, how, wanted)
     if beat.marks.is_empty() { fail no("No song here has beats. Send sound.beats with the song's clip first.") }
     if !beat.marks.any({ m => m.time > clips[0].start }) { fail no("The last beat is before these clips. Move them to the music.") }
@@ -113,7 +113,7 @@ priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply
     let b = Bench {
         p: project.Project { metadata: project.Metadata { id: "" }, settings: p.settings.clone(), scenes: [s.to_owned()] }
         // The marks of a person are added at the end, once.
-        how: timeline.How { fps: how.fps, by: .Agent, over: is_person(ask) || may_change_all(ask) }
+        how: timeline.How { fps: how.fps, by: .Agent, over: is_person(ask)? || may_change_all(ask)? }
         ids: timeline.Ids.new("beat")
     }
     let rest = with_sounds(s, [c.id.clone() for c in after])

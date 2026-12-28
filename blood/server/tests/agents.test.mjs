@@ -47,7 +47,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 	assert.match(first.text, /^The editor holds/);
 	// The agent's own topics come first; other packages add theirs after them.
 	assert.match(first.text, /\nTopics: short, new, place, split, trim, cut, delete, move, text, volume, transform, undo, over[.,]/);
-	assert.ok(first.text.length < 900, "the first guide is long");
+	assert.ok(first.text.length < 1300, "the first guide is long");
 	assert.deepEqual(guides.operations.slice(0, 11), ["new", "place", "split", "trim", "cut", "delete", "move", "text", "volume", "transform", "undo"]);
 	assert.equal(guides.get("agent.Split").topic, "split");
 	assert.equal(guides.get("fly").why, `There is no guide "fly". The topics are: ${[...guides.names, ...guides.packages].join(", ")}.`);

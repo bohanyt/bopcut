@@ -91,6 +91,23 @@ priv fn speech_in(ask: std.json.DocNode) -> Vec<Span> fails { No } {
     out
 }
 
+/// The keys of a volume that ducking didn't make, for the line that says they are gone: "2 on a". Empty without any.
+priv fn own_keys(c: project.Clip) -> str {
+    for a in c.animations {
+        if a.path != "volume" { continue }
+        let .One(channel) = a.channels else { continue }
+        let count: u64 = 0
+        for k in channel.keys { if !k.id.contains("-duck-") { count += 1 } }
+        if count > 0 { return "${count} on \"${c.id}\"" }
+    }
+    ""
+}
+
+/// Says which keys somebody made by hand are gone.
+priv fn say_gone(mut v: feature.Values, gone: Vec<str>) {
+    if !gone.is_empty() { v.text("note", "Volume keys made by hand are gone: ${std.text.join(gone, ", ")}. undo brings them back.") }
+}
+
 /// `sound.duck`: turns music down while somebody speaks. `"off":true` takes the keys of its volume away.
 priv fn duck(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
@@ -98,11 +115,14 @@ priv fn duck(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let v = feature.Values.new()
     say_clips(mut v, picked)
     let edits: Vec<project.Edit> = []
-    if feature.flag(ask, "off") == Option.Some(true) {
+    let gone: Vec<str> = []
+    if field_flag(ask, "off")? == Option.Some(true) {
         for id in picked.ids {
             let c = s.clip(id) ?? continue
+            if !own_keys(c).is_empty() { gone.push(own_keys(c)) }
             if c.animations.any({ a => a.path == "volume" }) { edits.push(project.Edit.set_clip(s.id, id, .Animation(project.AnimationChange { path: "volume", channels: .None }))) }
         }
+        say_gone(mut v, gone)
         return answer(ask, p, "Stop ducking", move edits, v)?
     }
     let d = Duck {
@@ -125,10 +145,12 @@ priv fn duck(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             channel.keys.push(project.Keyframe { id: "${id}-duck-${channel.keys.len() + 1}", time: tempo.Time.seconds(x.time), value: .Number(x.db), segment: .Some("linear") })
         }
         if has_channel(c, channel) { continue }
+        if !own_keys(c).is_empty() { gone.push(own_keys(c)) }
         edits.push(project.Edit.set_clip(s.id, id, .Animation(project.AnimationChange { path: "volume", channels: .Some(.One(move channel)) })))
     }
     if count == 0 { fail no("Nobody speaks while this plays. \"speech\" counts in seconds of the timeline, not of the clip.") }
     v.count("keys", count)
+    say_gone(mut v, gone)
     answer(ask, p, "Duck", move edits, v)?
 }
 

@@ -18,13 +18,13 @@ priv const LARGEST: f64 = 8192.0
 
 /// The size a message asks for: `"size"` by name, or `"width"` and `"height"`.
 priv fn size_in(ask: std.json.DocNode) -> Option<project.Size> fails { No } {
-    if feature.text(ask, "size") is .Some(name) {
+    if field_text(ask, "size")? is .Some(name) {
         for x in shapes() { if x.name == name || x.also == name { return .Some(project.Size { width: x.width, height: x.height }) } }
         fail no("There is no size \"${name}\". Send one of: ${std.text.join([x.name.clone() for x in shapes()], ", ")}, or \"width\" and \"height\".")
     }
     if !feature.has(ask, "width") && !feature.has(ask, "height") { return .None }
-    let width = feature.number(ask, "width") ?? 0.0
-    let height = feature.number(ask, "height") ?? 0.0
+    let width = field_number(ask, "width")? ?? 0.0
+    let height = field_number(ask, "height")? ?? 0.0
     for x in [width, height] {
         if !(x >= SMALLEST && x <= LARGEST) || x != std.f64.round(x) { fail no("Send \"width\" and \"height\", both whole pixels from 2 to 8192, as {\"width\":1080,\"height\":1920}.") }
     }
@@ -162,11 +162,11 @@ priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let from = p.scene(id) ?? fail no("There is no cut \"${id}\".")
     if from.is_compound() { fail no("\"${id}\" is the inside of a compound clip. Send \"from\" with a cut: ${cut_names(p)}.") }
     let size = size_in(ask)? ?? frame_of(p, from)
-    let name = new_name(p, feature.text(ask, "name"), if from.name.is_empty() { "Cut" } else { from.name.clone() })?
+    let name = new_name(p, field_text(ask, "name")?, if from.name.is_empty() { "Cut" } else { from.name.clone() })?
     let new_id = free_scene(p, [], "cut")
-    let now = now_of(ask)
+    let now = now_of(ask)?
     let edits: Vec<project.Edit> = []
-    let out = if feature.flag(ask, "empty") == Option.Some(true) {
+    let out = if field_flag(ask, "empty")? == Option.Some(true) {
         project.Scene { id: new_id.clone(), tracks: project.Tracks { main: project.Track { id: "${new_id}-main", kind: .Video, name: "Main" } } }
     } else {
         let w = Copying { made: Map.new(), taken: [new_id.clone()], inside: [] }
@@ -222,7 +222,7 @@ priv fn resize(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
 priv fn rename(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let id = scene_named(ask, p, "scene")?
     let s = p.scene(id) ?? fail no("There is no cut \"${id}\".")
-    let name = (feature.text(ask, "name") ?? "").trim()
+    let name = (field_text(ask, "name")? ?? "").trim()
     if name.is_empty() { fail no("\"name\" is missing. Send the new name, as {\"name\":\"Short\"}.") }
     if s.name == name { fail no(SAME) }
     if p.scenes.any({ other => other.id != id && other.name == name }) { fail no("Another cut or compound clip is called \"${name}\". Send another name.") }
@@ -233,6 +233,18 @@ priv fn rename(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     v.text("scene", id)
     v.text("name", name)
     answer(ask, p, "Rename", move edits, v)?
+}
+
+/// `scenes.open`: the scene that messages without `"scene"` are about, and that an interface shows. It can be the
+/// inside of a compound clip too.
+priv fn open(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    if !feature.has(ask, "scene") { fail no("\"scene\" is missing. Send the cut to open, one of: ${cut_names(p)}.") }
+    let id = scene_named(ask, p, "scene")?
+    if id == p.current_scene { fail no("\"${id}\" is open already.") }
+    let v = feature.Values.new()
+    v.text("scene", id)
+    let edits: Vec<project.Edit> = [.OpenScene { id: id.clone() }]
+    answer(ask, p, "Open cut", move edits, v)?
 }
 
 /// `scenes.delete`: takes a cut away, and the insides of its compound clips that nothing else shows.
@@ -255,9 +267,13 @@ priv fn delete(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
             gone.push(inner.clone())
         }
     }
+    let all: Vec<project.Edit> = []
+    // First, so that undo opens it again after it is back.
+    if gone.contains(p.current_scene) && p.main_scene() is .Some(main) { all.push(.OpenScene { id: main.id.clone() }) }
+    all.append_move(move edits)
     let v = feature.Values.new()
     v.text("deleted", id)
-    answer(ask, p, "Delete cut", move edits, v)?
+    answer(ask, p, "Delete cut", move all, v)?
 }
 
 /// The scenes that the compound clips of a scene show.
@@ -276,11 +292,21 @@ priv fn insides_of(p: project.Project, scene: str) -> Vec<str> {
 priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let id = scene_named(ask, p, "scene")?
     let s = p.scene(id) ?? fail no("There is no cut \"${id}\".")
-    let on = feature.flag(ask, "on") ?? true
+    let on = field_flag(ask, "on")? ?? true
     let frame = frame_of(p, s)
     let wrong = "\"sizes\" has the pixels of each file, as {\"sizes\":{\"cam1\":[1920,1080]}}."
     let sizes: Map<str, project.Size> = Map.new()
-    if on {
+    // What the server knows of the files (`wants.txt`), for a message without `"sizes"`.
+    if on && ask.get("files") is .Some(known) && known.is_array() {
+        let files = known.elems()
+        while files.next(known) is .Some(file) {
+            if !file.is_object() { continue }
+            let width = field_number(file, "width")? ?? 0.0
+            let height = field_number(file, "height")? ?? 0.0
+            if width >= 1.0 && height >= 1.0 { sizes.insert(field_text(file, "id")? ?? "", project.Size { width, height }) }
+        }
+    }
+    if on && (feature.has(ask, "sizes") || sizes.is_empty()) {
         let given = ask.get("sizes") ?? fail no(wrong)
         if !given.is_object() { fail no(wrong) }
         let fields = given.fields()
@@ -293,7 +319,7 @@ priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     }
     let within = id.clone()
     let tracks: Vec<str> = [s.tracks.main.id.clone()]
-    if feature.text(ask, "clip") is .Some(clip) {
+    if field_text(ask, "clip")? is .Some(clip) {
         let c = s.clip(clip) ?? fail no_clip(s, clip)
         let .Compound { scene: shown, .. } = c.content else { fail no("\"${clip}\" is no multicam clip. Leave \"clip\" out for the main track.") }
         let inner = p.scene(shown) ?? fail no("\"${clip}\" has nothing inside.")
