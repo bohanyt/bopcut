@@ -24,6 +24,12 @@ test("the files in a template get other names where clips and masks name them, a
 	});
 });
 
+test("an agent reads an answer whose values have parts", TIME, async (t) => {
+	const { run } = await start(t);
+	const many = `[${Array.from({ length: 12 }, (_, x) => `[${x}]`).join(",")}] and 2 more`;
+	assert.equal(await run("one", { do: "cards.about" }), `1 cards.about: ok words=a,b none= one={"x":1} few=[{"id":"a"}] many=${many}`);
+});
+
 /** Two projects, "one" with files and "two" without, and a package that keeps and places templates: it stands in for `text`. */
 async function start(t) {
 	const [root, footage] = (await Promise.all([tempRoot(t), tempRoot(t)])).map((path) => path.replaceAll("\\", "/"));
@@ -39,6 +45,7 @@ async function start(t) {
 		const message = host.message.bind(host);
 		host.message = (name, fields, ...rest) => {
 			if (name === "cards.save") return { ok: true, seq: null, got: { keep_template: { id: fields.id, file: fields.file ?? null } } };
+			if (name === "cards.about") return { ok: true, seq: null, got: { words: ["a", "b"], none: [], one: { x: 1 }, few: [{ id: "a" }], many: Array.from({ length: 14 }, (_, x) => [x]) } };
 			if (name !== "cards.place") return message(name, fields, ...rest);
 			given.push(fields.template_file);
 			if (fields.refuse || !fields.template_file) return { ok: false, kind: "call", why: "No such place." };
