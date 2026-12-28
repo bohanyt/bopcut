@@ -5,6 +5,10 @@
 //   now      the date and time, as text ("2026-01-02T03:04:05.000Z"): the module has no clock
 //   kept     what the package keeps beside the project, as the JSON it gave back last
 //   library  what the package keeps for the person, outside every project
+//   templates  the person's own templates, as "templates": [{"id","name","group","seconds","fields":[{"id",
+//            "name"}]}]. When the message names one, as "template":"own:ID" or in a "key" of the panel that ends so,
+//            that one whole instead, as "template_file"; nothing when it is gone. A message keeps one with
+//            "keep_template":{"id","file"} in its answer, and takes it away with "file":null
 //   facts    "kind", "length", "width" and "height" (of a font its "family") of the file that "media" names, or that the clip
 //            in "clip" plays
 //   file     what is in the 3D model file that "media" names or the clip in "clip" shows, as
@@ -50,13 +54,13 @@
 //
 // The server puts them into the first line of the call (agents.js), so they are part of the call the
 // journal holds, and a replay needs neither the files nor a clock. A field the caller sends itself
-// wins over a filled one, but not "kept", "library", "found", "fetched", "look", "chat" and "paths": those nobody outside can forge. A message
+// wins over a filled one, but not "kept", "library", "found", "fetched", "look", "chat", "paths" and "templates": those nobody outside can forge. A message
 // gives "kept" or "library" back as a value of its answer, and the server stores it.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const THINGS = ["now", "kept", "library", "facts", "file", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look", "loud", "chat", "paths", "fonts"];
+export const THINGS = ["now", "kept", "library", "facts", "file", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look", "loud", "chat", "paths", "fonts", "templates"];
 
 /** The lines of one file, as `[[message, things]]`. */
 export function wantsOf(text, where = "wants.txt") {

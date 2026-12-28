@@ -1449,6 +1449,14 @@ export class Agents {
 		if (things.has("now")) filled.now = this.now();
 		if (things.has("kept")) own.kept = this.outside.kept(project, pack) ?? {};
 		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
+		if (things.has("templates")) {
+			delete sent.templates;
+			delete sent.template_file;
+			const wanted = [sent.template, sent.key].map((one) => /(?:^|:)own:([^:]+)$/.exec(typeof one === "string" ? one : "")?.[1]).find(Boolean);
+			const file = wanted && this.outside.template(wanted);
+			if (file && typeof file === "object" && !Array.isArray(file)) own.template_file = file;
+			if (!wanted) own.templates = this.outside.templates();
+		}
 		const needsBin = ["before", "gone", "facts", "file", "files", "fonts", "heard", "media", "opened", "spoken", "words"].some((thing) => things.has(thing));
 		const bin = needsBin ? (this.outside.kept(project, "media") ?? {}) : {};
 		if (things.has("versions")) filled.versions = this.versions.list(project);
@@ -1572,8 +1580,8 @@ export class Agents {
 
 	/** Stores what a page's message gave back to be kept, when its package asked for it. */
 	keepGiven(project, name, got) {
-		const { kept, library } = got ?? {};
-		this.#keep(project, name, this.wants.of(name), { kept, library });
+		const { kept, library, keep_template } = got ?? {};
+		this.#keep(project, name, this.wants.of(name), { kept, library, ...(keep_template !== undefined && { keep_template }) });
 	}
 
 	/** What a package gave back to be kept outside the project: it is stored, and not shown. */
@@ -1592,8 +1600,11 @@ export class Agents {
 			if (pack === "media") this.rooms.tell?.(project, { e: "files" });
 		}
 		if (got.library !== undefined && things.has("library")) this.outside.setLibrary(pack, got.library);
+		const template = got.keep_template;
 		delete got.kept;
 		delete got.library;
+		delete got.keep_template;
+		if (template !== undefined && things.has("templates")) this.outside.setTemplate(template?.id, template?.file ?? null);
 		if (name === "media.words") {
 			// The words a package checked are kept beside the project, by the id of their file.
 			if (Array.isArray(got.words)) this.outside.setWords(project, got.media, got.words.length ? got.words : null);
@@ -1717,7 +1728,12 @@ export class Agents {
 		if (answer.ok) {
 			if (before && !answer.got.unchanged) before.store();
 			const got = { ...answer.got };
-			this.#keep(project, full, given.things, got);
+			try {
+				this.#keep(project, full, given.things, got);
+			} catch (error) {
+				if (error?.name !== "Refusal") throw error;
+				return no(error.message, { do: name });
+			}
 			if (typeof got.save === "string" && answer.text) {
 				try {
 					return this.#saved(seat, project, name, got, answer.text);

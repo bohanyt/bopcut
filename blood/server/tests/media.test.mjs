@@ -539,6 +539,44 @@ test("a page gets what a message needs, and does it at its own seat", TIME, asyn
 	assert.equal((await ask({ do: "agent.say" }, "no-such"))[0], 404);
 });
 
+test("a person's own templates are a file each, for every project: the list is short, the one that is named comes whole", TIME, async (t) => {
+	const { root, rooms, agents, outside } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "Cards" }] });
+	const web = await serve(rooms, { also: [givenHandler(agents)] });
+	t.after(() => web.close());
+	const ask = async (body) => {
+		const got = await fetch(`${web.at}/given/cards`, { method: "POST", body: JSON.stringify(body) });
+		return [got.status, await got.json()];
+	};
+	const given = async (body) => (await ask({ do: "agent.say", ...body }))[1].fields;
+	const file = { about: { name: "Rain card", group: "cards", seconds: 4, fields: [{ id: "title", name: "Title" }] }, clips: [{ id: "a" }] };
+	const listed = { id: "rain-card", name: "Rain card", group: "cards", seconds: 4, fields: [{ id: "title", name: "Title" }] };
+	// Kept only where the package asked for it.
+	await ask({ do: "agent.say", got: { keep_template: { id: "rain-card", file } } });
+	assert.deepEqual(outside.templates(), []);
+	agents.wants.add("agent", "say: templates", "a check");
+	assert.equal((await ask({ do: "agent.say", got: { keep_template: { id: "rain-card", file } } }))[0], 200);
+	// Nobody outside can make one up, and the list says no more than it has to.
+	assert.deepEqual(await given({ templates: [{ id: "forged" }], template_file: { forged: true } }), { templates: [listed] });
+	assert.deepEqual(await given({ template: "own:rain-card", template_file: {} }), { template: "own:rain-card", template_file: file });
+	assert.deepEqual(await given({ key: "template:own:rain-card" }), { key: "template:own:rain-card", template_file: file });
+	for (const template of ["own:no-such", "own:../text", "own:nul"]) assert.deepEqual(await given({ template }), { template });
+	assert.deepEqual(await given({ template: "slab-title" }), { template: "slab-title", templates: [listed] });
+	// A file somebody put there counts, one that is damaged or too large does not.
+	const folder = `${root}/.library/templates`;
+	await writeFile(`${folder}/by-hand.json`, '{"clips":[]}');
+	await writeFile(`${folder}/half.json`, '{"about":');
+	await writeFile(`${folder}/Big Name.json`, "{}");
+	await writeFile(`${folder}/large.json`, JSON.stringify({ more: "x".repeat(300000) }));
+	assert.deepEqual((await given({})).templates, [{ id: "by-hand", name: "by-hand", fields: [] }, listed]);
+	// Changed, it is listed as it is now; taken away, it is gone.
+	outside.setTemplate("rain-card", { about: { name: "Snow card" } });
+	assert.deepEqual((await given({})).templates.map(({ name }) => name), ["by-hand", "Snow card"]);
+	for (const bad of [{ id: "../x", file }, { id: "nul", file }, { id: "big", file: { more: "x".repeat(300000) } }]) assert.equal((await ask({ do: "agent.say", got: { keep_template: bad } }))[0], 422);
+	await ask({ do: "agent.say", got: { keep_template: { id: "rain-card", file: null } } });
+	assert.deepEqual((await given({})).templates.map(({ id }) => id), ["by-hand"]);
+});
+
 /** The text of a project the editor before this one left: its clips know the files by their ids, and nothing else does. */
 function oldProject() {
 	const clip = (id, type, mediaId, name, more) => ({ id, type, mediaId, name, startTime: 0, duration: 240000, trimStart: 0, trimEnd: 0, params: {}, ...more });

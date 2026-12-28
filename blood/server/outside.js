@@ -8,12 +8,13 @@
 //   <project>/chat/<file id>.json    how much was written beside it, for one of a stream (chat.js)
 //   <project>/versions/              the earlier versions (versions.js)
 //   .library/<package>.json          what a package keeps for the person, for every project
+//   .library/templates/<id>.json     the person's own templates, a file each. One that somebody copies there counts too
 //
 // A file is written whole beside its place and renamed into it, so a reader never sees half of
 // one. They are read and written in one go, without waiting: they are small, and a call that is
 // given one is made in the same breath (agents.js).
 
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { Refusal } from "./refusal.js";
 
@@ -21,6 +22,13 @@ const PACKAGE = /^[a-z][a-z0-9]*$/;
 const PROJECT = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 /** An id of a file: letters and digits of any writing, dashes and lines below. */
 const FILE = /^[\p{L}\p{N}_-]{1,60}$/u;
+
+/** An id of a template. Windows keeps a few names for its devices. */
+const TEMPLATE = /^(?!(con|prn|aux|nul|com\d|lpt\d)$)[a-z0-9-]{1,60}$/;
+/** It travels with the call that places it, into the journal: so large it may be, in bytes. */
+const LARGEST_TEMPLATE = 256 << 10;
+/** So many are listed. */
+const MOST_TEMPLATES = 300;
 
 let writes = 0;
 
@@ -52,6 +60,15 @@ export function put(file, text) {
 	renameSync(beside, file);
 }
 
+/** What a list says of a template, or null when the file is none. */
+function aboutOf(id, file) {
+	if (!file || typeof file !== "object" || Array.isArray(file)) return null;
+	const { name, group, seconds, fields } = file.about ?? {};
+	const word = (value) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 100) : undefined);
+	const known = (Array.isArray(fields) ? fields : []).filter((one) => word(one?.id)).slice(0, 40);
+	return { id, name: word(name) ?? id, ...(word(group) && { group: word(group) }), ...(seconds > 0 && Number.isFinite(seconds) && { seconds }), fields: known.map((one) => ({ id: word(one.id), name: word(one.name) ?? word(one.id) })) };
+}
+
 export class Outside {
 	constructor({ root }) {
 		this.root = root.replace(/[\\/]+$/, "");
@@ -81,6 +98,41 @@ export class Outside {
 
 	setLibrary(pack, value) {
 		write(this.#library(pack), value);
+	}
+
+	/** What the list says of each template file, as long as the file is the same: `{ stamp, about }` by id. */
+	#templates = new Map();
+
+	/** The person's own templates, by their names: `[{ id, name, group, seconds, fields: [{ id, name }] }]`, as `"about"` in each file says. */
+	templates() {
+		const folder = `${this.root}/.library/templates`;
+		const out = [];
+		for (const file of existsSync(folder) ? readdirSync(folder).sort() : []) {
+			const id = file.replace(/\.json$/, "");
+			if (id === file || !TEMPLATE.test(id)) continue;
+			const { size, mtimeMs } = statSync(`${folder}/${file}`, { throwIfNoEntry: false }) ?? {};
+			if (!(size <= LARGEST_TEMPLATE)) continue;
+			const stamp = `${size} ${mtimeMs}`;
+			if (this.#templates.get(id)?.stamp !== stamp) this.#templates.set(id, { stamp, about: aboutOf(id, read(`${folder}/${file}`)) });
+			const { about } = this.#templates.get(id);
+			if (about) out.push(about);
+			if (out.length === MOST_TEMPLATES) break;
+		}
+		return out.sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
+	}
+
+	/** One of them whole, or null. */
+	template(id) {
+		const path = `${this.root}/.library/templates/${id}.json`;
+		if (!TEMPLATE.test(String(id)) || !(statSync(path, { throwIfNoEntry: false })?.size <= LARGEST_TEMPLATE)) return null;
+		return read(path);
+	}
+
+	/** Keeps a template, or with null takes it away. */
+	setTemplate(id, file) {
+		if (typeof id !== "string" || !TEMPLATE.test(id)) throw new Refusal("call", `A template can't be kept as "${String(id).slice(0, 60)}". Send another name.`);
+		if (file && Buffer.byteLength(JSON.stringify(file)) > LARGEST_TEMPLATE) throw new Refusal("call", `This template is larger than ${LARGEST_TEMPLATE >> 10} kB. Save fewer clips.`);
+		write(`${this.root}/.library/templates/${id}.json`, file);
 	}
 
 	/** The words of a file, or null. */

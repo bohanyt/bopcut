@@ -171,6 +171,7 @@ The project's text has no place for the data of a package, and the module reads 
 | `now` | `"now"`: the date and time as text, `2026-01-02T03:04:05.000Z` |
 | `kept` | `"kept"`: what the package keeps beside this project, as the JSON it gave back last; `{}` at first |
 | `library` | `"library"`: what the package keeps for the person, for every project (styles, templates, presets); `{}` at first |
+| `templates` | `"templates"`: the person's own templates, `[{"id","name","group","seconds","fields":[{"id","name"}]}]`, from the `"about"` of each file. When the call names one (`"template":"own:ID"`, or a panel's `"key"` that ends so), that one whole instead, as `"template_file"`, left out when it is gone. `"keep_template":{"id","file"}` in an answer keeps one of 256 kB at most, `"file":null` takes it away. Always the server's own |
 | `facts` | `"kind"`, `"length"` (seconds), `"width"`, `"height"` of the file that `"media"` names, or that the clip in `"clip"` plays |
 | `file` | `"file"`: what is in the 3D model that `"media"` names or the clip in `"clip"` shows, `{"parts":["Head"],"animations":[{"name","seconds"}],"height":1.9}`; left out for any other file |
 | `words` | `"words"`: the words of that file, `[{"text","start","end","highlight"}]` in seconds of the file. When there are none the server refuses the call and says how to send them. With `"voice"` naming a clip they are the words of what that clip plays, left out when there are none; a 3D model has none |
