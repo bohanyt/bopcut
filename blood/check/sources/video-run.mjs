@@ -115,7 +115,7 @@ try {
 			execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...inputs, "-filter_complex", `hstack=inputs=6,scale=${width}:${height}:flags=neighbor:out_color_matrix=${matrix}:out_range=tv,format=yuv420p`, ...codec, ...more, path.join(media, name)]);
 			const { ours, theirs, space } = await tab.evaluate((x) => window.check.colours(x), { name });
 			const off = Math.max(...ours.flatMap((colour, i) => colour.map((x, k) => Math.abs(x - theirs[i][k]))));
-			t.check(off <= 3, `${name}: its colours are those of the browser's own player`, `${off} of 255 off; ${ours.map((one) => one.join(",")).join(" ")}, the player ${theirs.map((one) => one.join(",")).join(" ")}; ${JSON.stringify(space)}`);
+			t.check(off >= 0 && off <= 3 && ours[0][0] > 200 && ours[2][0] < 60, `${name}: its colours are those of the browser's own player`, `${off} of 255 off; ${ours.map((one) => one.join(",")).join(" ")}, the player ${theirs.map((one) => one.join(",")).join(" ")}; ${JSON.stringify(space)}`);
 		});
 
 	await part("without WebCodecs", async () => {

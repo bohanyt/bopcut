@@ -167,15 +167,14 @@ report.side = ({ name }) =>
 report.colours = ({ name }) =>
 	limited(
 		(async () => {
-			const six = (image, width, height) => {
-				const { data } = row({ image }, 0.5);
+			const six = (image) => {
+				const { width, data } = row({ image }, 0.5);
 				return Array.from({ length: 6 }, (_, i) => [...data.subarray(Math.floor(((i + 0.5) / 6) * width) * 4, Math.floor(((i + 0.5) / 6) * width) * 4 + 3)]);
 			};
 			const videos = new Videos({ address, exact: true });
 			const [source] = await exactly(videos, [["a", name, 0.5]]);
-			const { displayWidth: width, displayHeight: height, colorSpace } = source.image;
-			const ours = six(source.image, width, height);
-			const space = colorSpace?.toJSON?.() ?? null;
+			const ours = six(source.image);
+			const space = { kind: source.image.constructor.name, ...source.image.colorSpace?.toJSON?.() };
 			videos.close();
 			const player = Object.assign(document.createElement("video"), { src: address("media", name), muted: true, preload: "auto" });
 			await new Promise((done, fail) => {
@@ -184,7 +183,7 @@ report.colours = ({ name }) =>
 			});
 			player.currentTime = 0.5;
 			await new Promise((done) => (player.onseeked = done));
-			const theirs = six(player, width, height);
+			const theirs = six(player);
 			player.removeAttribute("src");
 			return { ours, theirs, space };
 		})(),
