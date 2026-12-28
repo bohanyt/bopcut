@@ -224,6 +224,14 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 	});
 	const floor = ground ? -numbers(ground)("transform.positionY")(0) / pixels : !heights.length || heights.some((each) => Math.abs(each) < 0.1) ? 0 : Math.min(...heights);
 
+	// What else a foot stands on: a stage, a step or a crate of the place, or a thing.
+	const solid = actors.filter(({ model }) => !model.acts && model.surface);
+	const stoodOn = (foot: Vec3, time: number) => solid.some((other) => {
+		if (time < other.from || time >= other.to) return false;
+		const { place, turn } = other.root(time), large = size(turned(turn, [1, 0, 0])) || 1, reach = 0.1 / large;
+		return other.model.surface!.distance(turned(back(turn), minus(foot, place)).map((value) => value / large / large) as Vec3, reach) < reach;
+	});
+
 	for (const actor of people) {
 		const { name, model, from, to } = actor, sits = (time: number) => SIDES.some(([side]) => { const leg = actor.at(`Leg${side}`, time); return !!leg && upOf(leg.turn, [0, -1, 0])[1] > -0.5; });
 		for (const [side, word] of SIDES) {
@@ -255,7 +263,7 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 		}
 		if (SIDES.every(([side]) => actor.sole(side, from))) {
 			const lowest = (time: number) => Math.min(...SIDES.map(([side]) => actor.sole(side, time)![1])) - floor;
-			watch(from, to, 0.8, (time) => !sits(time) && lowest(time) > 0.08 && lowest(time), (most) => `${name} hangs ${units(most)} above the floor. transform.positionY goes down as it grows, ${Math.round(pixels)} for 1`);
+			watch(from, to, 0.8, (time) => !sits(time) && lowest(time) > 0.08 && !SIDES.some(([side]) => stoodOn(actor.sole(side, time)!, time)) && lowest(time), (most) => `${name} hangs ${units(most)} above the floor. transform.positionY goes down as it grows, ${Math.round(pixels)} for 1`);
 			watch(from, to, 0.3, (time) => !sits(time) && lowest(time) < -0.1 && -lowest(time), (most) => `${name}'s feet are ${units(most)} under the floor`);
 		}
 		if (model.upright.has("Head")) watch(from, to, 0.2, (time) => {
