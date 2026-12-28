@@ -39,6 +39,8 @@ const CARDS = {
 const USUAL_SPEED = 3840 * 2160 * 60;
 /** Bytes of a copy for a second of film, about. */
 const USUAL_BYTES = 500000;
+/** How a reason begins that lies with FFmpeg and not with the file: another FFmpeg may make the copy. */
+const FAILED = "FFmpeg can't make it:";
 
 /** Whether a file of the bin is large enough for a small copy. One that is small itself for now has none. */
 export const isLarge = ({ kind, width, height, light }) => kind === "video" && !light && width * height > LARGE;
@@ -104,7 +106,19 @@ export async function copyOf(path, to, { card, ...how } = {}) {
 	return encoded(path, to, picture, how);
 }
 
-async function encoded(path, to, picture, { signal, card, ffmpeg = PROGRAMS.ffmpeg, ffprobe = PROGRAMS.ffprobe }) {
+/** The times of the frames as fine as the file has them: how FFmpeg is asked for it since 6.1, and before. Each knows one of them only. */
+const CLOCKS = ["demux", "-1"];
+
+async function encoded(path, to, picture, how) {
+	let why = null;
+	for (const clock of CLOCKS) {
+		why = await encodedWith(clock, path, to, picture, how);
+		if (!why?.startsWith(FAILED) || !/time ?base/i.test(why)) break;
+	}
+	return why;
+}
+
+async function encodedWith(clock, path, to, picture, { signal, card, ffmpeg = PROGRAMS.ffmpeg, ffprobe = PROGRAMS.ffprobe }) {
 	const wide = "gte(iw*sar,ih)";
 	const filter = [
 		`scale=w='if(${wide},${LONGER},2*round(${LONGER / 2}*iw*sar/ih))':h='if(${wide},2*round(${LONGER / 2}*ih/(iw*sar)),${LONGER})':in_color_matrix=bt709:out_color_matrix=bt709:out_range=tv:flags=bicubic`,
@@ -117,14 +131,16 @@ async function encoded(path, to, picture, { signal, card, ffmpeg = PROGRAMS.ffmp
 	].join();
 	const threads = String(Math.max(1, availableParallelism() >> 1));
 	const args = ["-hide_banner", "-nostdin", "-nostats", "-y", "-threads", threads, ...(card ? CARDS[card].read : []), "-copyts", "-i", path, "-map", "0:V:0", "-map_metadata", "-1", "-map_chapters", "-1", "-vf", filter];
-	// No frame twice and none left out, and their times as fine as the file has them.
-	args.push("-fps_mode", "passthrough", "-enc_time_base", "-1", "-video_track_timescale", "90000");
+	// No frame twice and none left out.
+	args.push("-fps_mode", "passthrough", "-enc_time_base", clock, "-video_track_timescale", "90000");
 	// How late the first one is, is written in thousandths of a second otherwise.
 	if (Number(picture.start_time) > 0) args.push("-movie_timescale", "90000");
 	args.push(...(card ? ["-c:v", card, ...CARDS[card].write] : ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23"]), "-bf", "0", "-g", "1000", "-force_key_frames", "expr:isnan(prev_forced_t)+gte(t,prev_forced_t+0.45)", "-threads", threads);
 	args.push("-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart", "-f", "mp4", to);
 	const times = [];
+	// The last line only says that it ends: the first one that speaks of a mistake says why.
 	let last = "";
+	let first = "";
 	const code = await new Promise((done, fail) => {
 		const child = gently(spawn(ffmpeg, args, { windowsHide: true, stdio: ["ignore", "ignore", "pipe"], signal }));
 		let line = "";
@@ -134,7 +150,10 @@ async function encoded(path, to, picture, { signal, card, ffmpeg = PROGRAMS.ffmp
 			for (const one of lines) {
 				const pts = /showinfo.*\bn: *\d+ pts: *(-?\d+)/.exec(one)?.[1];
 				if (pts) times.push(Number(pts) / 1e6);
-				else if (one.trim() && !/showinfo/.test(one)) last = one.trim();
+				else if (one.trim() && !/showinfo/.test(one)) {
+					last = one.trim();
+					if (!first && /error|invalid|unable|cannot|can't|failed/i.test(last)) first = last;
+				}
 			}
 		});
 		// Only when it is closed is its file free to be taken away.
@@ -145,7 +164,7 @@ async function encoded(path, to, picture, { signal, card, ffmpeg = PROGRAMS.ffmp
 		});
 		child.once("close", (ended) => (failed ? fail(failed) : done(ended)));
 	});
-	if (code) return `FFmpeg can't make it: ${last.slice(0, 200)}`;
+	if (code) return `${FAILED} ${(first || last).slice(0, 200)}`;
 	const { packets = [] } = JSON.parse(await told(ffprobe, ["-of", "json", "-select_streams", "v:0", "-show_entries", "packet=pts_time,flags", to], signal));
 	const have = packets.map((one) => Number(one.pts_time));
 	if (!sameTimes(times, have)) return "Its frames are not at the same times in a copy.";
@@ -170,7 +189,10 @@ export class Small {
 	#timer = null;
 	#isClosed = false;
 	#why = "";
-	/** Those that had to go for others since the start: they are not made again, or two would push each other out forever. */
+	/**
+	 * Those that had to go for others since the start: they are not made again, or two would push each other out forever.
+	 * And those that FFmpeg failed at: the next start tries them again.
+	 */
 	#gone = new Set();
 
 	/** `most`: how many bytes the copies take together. `spare`: how many stay free on the disk. `make` is `copyOf`. */
@@ -279,6 +301,7 @@ export class Small {
 		await this.#run;
 		for (const name of await readdir(this.folder).catch(() => [])) if (/^[0-9a-f]{32}\.(mp4|no|part)$/.test(name)) await rm(`${this.folder}/${name}`, { force: true }).catch(() => {});
 		this.#gone.clear();
+		this.#why = "";
 	}
 
 	/** Ends for good. It is over when what is being made has stopped. */
@@ -344,7 +367,8 @@ export class Small {
 				stop.signal.throwIfAborted();
 				const took = (performance.now() - began) / 1000;
 				if (!why && one.work > 0 && took > 1) this.#write({ speed: Math.round(one.work / took) });
-				if (why) await writeFile(`${this.folder}/${one.key}.no`, why);
+				if (why?.startsWith(FAILED)) this.#gone.add(one.key);
+				else if (why) await writeFile(`${this.folder}/${one.key}.no`, why);
 				else await rename(part, `${this.folder}/${one.key}.mp4`);
 			} catch (error) {
 				// Paused, it stays the first one. Turned off or cleared, it is not in the row any more.
@@ -357,7 +381,8 @@ export class Small {
 				await rm(part, { force: true }).catch(() => {});
 			}
 			if (this.#queue[0] === one) this.#queue.shift();
-			this.#why = "";
+			// Nobody would know otherwise that there are no copies.
+			this.#why = why?.startsWith(FAILED) ? why : "";
 			if (why) continue;
 			await this.#fit(one.key);
 			for (const call of one.calls) call();

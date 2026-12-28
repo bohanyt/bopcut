@@ -60,3 +60,35 @@ jobs:
           path: blood/web/host/tests/out
           retention-days: 7
           if-no-files-found: ignore
+
+  # Linux has an older FFmpeg than the one that the editor fetches on Windows, and options of FFmpeg come and go.
+  fetched:
+    name: the server with the FFmpeg that the editor fetches
+    needs: host
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Take the modules
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: blood-host
+          path: blood/web/host/tests/out
+
+      - name: Check
+        shell: bash
+        run: |
+          set -o pipefail
+          node check/app/fetched.mjs "$RUNNER_TEMP/data"
+          export PATH="$(cygpath -u "$RUNNER_TEMP")/data/tools:$PATH"
+          test "$(cygpath -u "$(command -v ffmpeg)")" = "$(cygpath -u "$RUNNER_TEMP")/data/tools/ffmpeg"
+          ffmpeg -version | head -1
+          out="$PWD/web/host/tests/out"
+          CORE_WASM="$out/core-check.wasm" REEL_WASM="$out/reel.wasm" SHIP_WASM="$out/core.wasm" CHECK_OUT="$out" \
+            node --test $(grep -lE 'ffmpeg|FFMPEG' server/tests/*.test.mjs)
+        env:
+          FFMPEG_NEEDED: 1

@@ -164,6 +164,15 @@ test("copies are made one at a time, not in a pause, and the oldest go when ther
 	await writeFile(path(4), "another film of four");
 	await want(4);
 	assert.equal((await small.state()).left, 1);
+	await next();
+	// Where FFmpeg fails the reason is told, and only the next start tries again.
+	await writeFile(path(5), "film of five");
+	await want(5);
+	await next("FFmpeg can't make it: Invalid time base: -1");
+	await until(async () => (await small.state()).why, "the reason");
+	await want(5);
+	assert.deepEqual([(await small.state()).left, (await small.state()).why], [0, "FFmpeg can't make it: Invalid time base: -1"]);
+	assert.equal((await readdir(`${root}/small`)).filter((name) => name.endsWith(".no")).length, 1);
 	await small.clear();
 	assert.deepEqual([await small.state(), await readdir(`${root}/small`)], [{ on: true, chosen: true, files: 0, bytes: 0, left: 0 }, ["settings.json"]]);
 });
