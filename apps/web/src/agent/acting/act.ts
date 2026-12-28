@@ -13,7 +13,7 @@ import type { AgentElement } from "../elements";
 import { timelineTranscript } from "../packed-transcript";
 import { readReviewableProject } from "../transcript-view-server";
 import { actingLines } from "./check-timeline";
-import { type Args, type Context, glbOf, modelSource, slug, textMeasure } from "./make";
+import { type Args, type Context, glbOf, hitSounds, modelSource, slug, textMeasure } from "./make";
 import { few, sent } from "./remake";
 import type { Clip } from "./kept";
 import { movesFor } from "./moves-server";
@@ -124,6 +124,8 @@ export async function act(args: Args, context: Context) {
 	const plain = (problem: string) => problem.replace(/^scenes\[0\]\.?/, "").replace(/^cast\[(\d+)\]/, (_, i) => `characters ${names[Number(i)]}`).replace(/^cast\b/, "characters").replace(/\bholds in cast\b/g, "holds in characters").replace(/\bgive cast holds\b/g, "give holds in characters");
 	const { animation, problems: wrong } = readAnimation(input, names, { heard, length: null, wardrobe, things: [...things.keys()], moves, within: { from: stage.zero, to: end, ground } });
 	// Somebody who cannot act is told already, not once more for all they do.
+	const heardAt = await hitSounds(animation as Animation, context);
+	problems.push(...heardAt.problems.map(plain));
 	const missing = doers.filter((name) => !names.includes(find(name) ?? ""));
 	problems.push(...wrong.map(plain).filter((problem) => !missing.some((name) => problem.includes(`no ${JSON.stringify(find(name) ?? name)}`) && /\.who\b/.test(problem))));
 	if (problems.length) throw refused([...new Set(problems), ...(unheard.length && wrong.some((problem) => /when|until|lines/.test(problem)) ? [`The words of ${few(unheard)} are not known: get_words first, or give seconds of the timeline`] : [])]);
@@ -139,7 +141,7 @@ export async function act(args: Args, context: Context) {
 		models.set(name, await modelSource(projectId, clip.name, own.build(holds), context));
 	}
 	for (const [name, { glb }] of things) if (held.has(name)) models.set(name, await modelSource(projectId, name, glb, context)); else notes.push(`${name} is in nobody's hand: give it to somebody with holds or take-out.`);
-	const built = buildAnimation(animation as Animation, { canvas, id, assets: { character: (who) => ({ ...models.get(who)!, own: byName.get(who)!.own }), thing: (name) => ({ ...models.get(name)!, own: things.get(name)!.own }), place: () => ({}), sky: () => ({}) } });
+	const built = buildAnimation(animation as Animation, { canvas, id, assets: { character: (who) => ({ ...models.get(who)!, own: byName.get(who)!.own }), thing: (name) => ({ ...models.get(name)!, own: things.get(name)!.own }), place: () => ({}), sky: () => ({}), sound: (file) => heardAt.seconds.get(file) ?? 0 } });
 	const elements = (built.scenes[0].compound as { elements: AgentElement[] }).elements, before = stage.clips.filter(({ agentId }) => names.some((who) => agentId?.startsWith(heldBy(id, who))));
 	const ops: Args[] = [
 		// By their own id: a scene of the same name can hold things called the same.

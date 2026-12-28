@@ -28,7 +28,7 @@ import { type Heard, type Line, type LineInput, momentOf, spreadWords, timeLines
 import { type AngleName, ANGLES, type LensName, LENSES, MOVES, type MoveName, type Person, SHORTEST_SHOT, SHOTS, type Shot, type ShotName, type Sight, VIAS, type ViaName, cameraClips, eyeOf, inFrame, inPicture, isOfThing, nearerShots, planShots, viewOf } from "./shots";
 import { between, meets, type Solid, solidOf } from "./sight";
 import { type Part, timeAfter } from "./tighten";
-import { actTogether, insertLength, SHOWS_BOTH, isProp, isTogether, placeOfTarget, type Player, pointAt, type Target, thickOf, roomFor, apartOf, turnOver, TOGETHER, TOGETHER_NAMES, hasScreen, typeOn, pinches, showThin } from "./together";
+import { actTogether, insertLength, SHOWS_BOTH, isProp, isTogether, placeOfTarget, type Player, pointAt, type Target, thickOf, roomFor, apartOf, turnOver, TOGETHER, TOGETHER_NAMES, hasScreen, typeOn, pinches, showThin, HIT_LANDS, hitLands } from "./together";
 import type { Reach } from "./body";
 import { BLOCKY_RIG } from "./rig";
 import { keepApart } from "./apart";
@@ -41,17 +41,19 @@ const headingOf = ({ faces = "camera" }: { faces?: string }) => HEADINGS[faces a
 /** Whoever speaks without being seen. */
 export const NARRATOR = "narrator";
 export const NAME = /^[\p{L}\p{N}_-]{1,32}$/u;
-const MAX_SCENES = 40, MAX_CAST = 6;
+const MAX_SCENES = 40, MAX_CAST = 6, MOST_HIT_TEXT = 24;
+/** How long what a hit says is read. */
+const HIT_READ = 0.6;
 export const MAX_SECONDS = 600;
 
 const FIELDS = {
 	character: ["name", "skin", "parts", "look", "slim"], line: ["who", "says", "from", "to"], scene: ["from", "place", "area", "light", "cast", "things", "actions", "shots"], thing: ["name", "model", "size", "grip", "at", "front", "states"], stands: ["what", "at", "faces", "state", "from", "pop"],
-	cast: ["who", "at", "faces", "holds", "face"], action: ["who", "do", "at", "when", "until", "to", "faces", "what", "face", "hand", "side", "strength", "speed", "tries", "back"], shot: ["shot", "on", "when", "via", "move", "lens", "angle"],
+	cast: ["who", "at", "faces", "holds", "face"], action: ["who", "do", "at", "when", "until", "to", "faces", "what", "face", "hand", "side", "strength", "speed", "tries", "back", "text", "sound"], shot: ["shot", "on", "when", "via", "move", "lens", "angle"],
 } as const;
 export type AnimationInput = { characters?: unknown; things?: unknown; lines?: unknown; scenes?: unknown; captions?: unknown; alive?: unknown };
 type Raw = Record<string, unknown>;
 type Cast = { who: string; at: string; faces?: string; holds?: string; face?: Face };
-type Action = { who: string; do: ActionName; from: number; to: number; spot?: string; faces?: string; what?: string; at?: Target; /** What the face says from then on. */ face?: Face; /** Its end was asked for. */ ends?: true; label: string; manner?: Manner; /** What its hand does, by name. */ hand?: HandName; /** How often something is pushed until it goes in. */ tries?: number; /** What is shown is turned round too. */ back?: true; /** The arms it needs. */ arms: readonly Side[]; /** A move of one's own, under the name in `do`. */ own?: Gesture };
+type Action = { who: string; do: ActionName; from: number; to: number; spot?: string; faces?: string; what?: string; at?: Target; /** What the face says from then on. */ face?: Face; /** Its end was asked for. */ ends?: true; label: string; manner?: Manner; /** What its hand does, by name. */ hand?: HandName; /** How often something is pushed until it goes in. */ tries?: number; /** What is shown is turned round too. */ back?: true; /** Of a hit: what is read as it lands, and the sound file that is heard then. */ text?: string; sound?: string; /** The arms it needs. */ arms: readonly Side[]; /** A move of one's own, under the name in `do`. */ own?: Gesture };
 /** A thing that stands in the scene. */
 export type Stands = { what: string; at: string; faces?: string; /** How it looks as the scene begins, when not as its file is. */ state?: string };
 /** Another look of a thing: another file, or parts of its own that go and come. A part some state shows is not seen until then. */
@@ -330,12 +332,17 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 			if (what === "insert" && each.tries !== undefined && !tries) problems.push(`${where}.tries: how often it is pushed until it goes in, 1 to 4`);
 			if (each.back !== undefined && (what !== "show" || typeof each.back !== "boolean")) problems.push(`${where}.back: only for show, true to turn its back to them too`);
 			const round = what === "show" && each.back === true, length = lengthOf(what, round ? 1 : tries, manner?.speed);
-			// A gesture is seen a little before its word is heard.
-			const starts = Math.max(0, when - (typeof each.when === "string" ? 0.1 : 0)), ends = Math.min(to - from, until ?? starts + length);
+			for (const field of ["text", "sound"] as const) if (each[field] !== undefined && what !== "hit") problems.push(`${where}.${field}: only for hit`);
+			const text = what === "hit" && typeof each.text === "string" ? each.text.trim() : undefined, sound = what === "hit" && typeof each.sound === "string" ? each.sound.trim() : undefined;
+			if (what === "hit" && each.text !== undefined && (!text || text.length > MOST_HIT_TEXT)) problems.push(`${where}.text: a word or two that is read as it lands, such as "BAM", at most ${MOST_HIT_TEXT} letters`);
+			if (what === "hit" && each.sound !== undefined && !sound) problems.push(`${where}.sound: the path of a sound file under the agent files folder (find_media type audio)`);
+			// A gesture is seen a little before its word is heard; a hit lands on it.
+			const starts = Math.max(0, when - (what === "hit" ? HIT_LANDS : typeof each.when === "string" ? 0.1 : 0)), ends = Math.min(to - from, until ?? starts + length);
+			if (what === "hit" && ends - starts < HIT_LANDS + 0.25) { problems.push(`${where}: a hit takes 0.5 s, half of it before it lands at when, and the scene ends at ${to} s. Give it an earlier when`); return []; }
 			if (until !== undefined && until <= when) { problems.push(`${where}.until: after when`); return []; }
 			if (ends - starts < 0.15) { problems.push(`${where}: no time left in the scene, which ends at ${to} s`); return []; }
 			if ((what === "give" || what === "take" || what === "insert") && ends - starts < 0.75) { problems.push(`${where}: ${what} needs 0.8 s, and the scene ends at ${to} s. Start earlier`); return []; }
-			return [{ who, do: what, from: starts, to: ends, ...(spot && { spot }), ...(faces && { faces }), ...(prop && { what: prop }), ...(face && { face }), ...(until !== undefined && { ends: true as const }), ...(aimed && { aim }), ...(manner && { manner }), ...(own && { own }), ...(hand && { hand }), ...(tries && { tries }), ...(round && { back: true as const }), arms: armsOf(what, own, manner?.side), label: where }];
+			return [{ who, do: what, from: starts, to: ends, ...(spot && { spot }), ...(faces && { faces }), ...(prop && { what: prop }), ...(face && { face }), ...(until !== undefined && { ends: true as const }), ...(aimed && { aim }), ...(manner && { manner }), ...(own && { own }), ...(hand && { hand }), ...(tries && { tries }), ...(round && { back: true as const }), ...(text && { text }), ...(sound && { sound }), arms: armsOf(what, own, manner?.side), label: where }];
 		}).sort((a, b) => a.from - b.from).map(({ aim, ...action }: Action & { aim?: unknown }) => ({ action, aim }));
 		// Who holds what changes along the way, so what each is done to is found in the order they happen.
 		const held = new Map(cast.map(({ who, holds }) => [who, holds])), passed = new Map<string, string>(), inside = new Map<string, { name: string; at: string }>(), busy = new Map<string, Action>();
@@ -470,7 +477,7 @@ function aimed(action: Action, aim: unknown, { here, held, passed, inside, parts
 		const [name, part] = [thing3[1].name, thing3[1].at.slice(thing3[1].name.length + 1)], spot = spots[stands.find((each) => each.what === name)!.at];
 		return { action: { ...action, to: Math.min(last, ends), what: thing3[0], at: { x: spot?.x ?? 0, y: 1, z: spot?.z ?? 0, thing: name, ...(part && { part }) } }, hands: [who] };
 	}
-	const list = exchange ? others : what === "insert" ? there : what === "tap" ? [...others, ...things, ...there] : [...others, ...things, ...there, ...Object.keys(spots), "camera"];
+	const list = exchange || what === "hit" ? others : what === "insert" ? there : what === "tap" ? [...others, ...things, ...there] : [...others, ...things, ...there, ...Object.keys(spots), "camera"];
 	if (aim === undefined) {
 		if (what === "point") return { action, hands: [who] };
 		aim = what === "insert" ? (there.length === 1 ? there[0] : undefined) : what === "tap" ? things[0] ?? there[0] ?? (others.length === 1 ? others[0] : undefined) : others.length === 1 ? others[0] : undefined;
@@ -581,7 +588,7 @@ export const wardrobeOf = (own?: Pick<OwnCharacter, "joints"> & Partial<Pick<Own
 
 /** A model as a new file or as media of the project. */
 type Source = Pick<AgentElement, "asset" | "mediaId">;
-type Assets = { character: (name: string) => Source & { /** Somebody else's model (own-character.ts). */ own?: Pick<OwnCharacter, "joints" | "neck" | "hips" | "head"> & Partial<Pick<OwnCharacter, "pupils" | "stickers" | "rig" | "rest" | "legs" | "skull">> }; place: (name: string, light: LightName) => Source & { /** Its triangles, all of them or in parts, for the camera to see past them. */ shape?: Float32Array | readonly Float32Array[] | null }; thing?: (name: string) => Source & { own: OwnThing; shape?: Float32Array | null; /** Its other looks: another model that stands as it does, or parts of its own that go and come. */ states?: Readonly<Record<string, { model?: Source & { own: OwnThing }; hide?: readonly string[]; show?: readonly string[] }>> }; sky: (name: SkyName) => Source };
+type Assets = { character: (name: string) => Source & { /** Somebody else's model (own-character.ts). */ own?: Pick<OwnCharacter, "joints" | "neck" | "hips" | "head"> & Partial<Pick<OwnCharacter, "pupils" | "stickers" | "rig" | "rest" | "legs" | "skull">> }; place: (name: string, light: LightName) => Source & { /** Its triangles, all of them or in parts, for the camera to see past them. */ shape?: Float32Array | readonly Float32Array[] | null }; thing?: (name: string) => Source & { own: OwnThing; shape?: Float32Array | null; /** Its other looks: another model that stands as it does, or parts of its own that go and come. */ states?: Readonly<Record<string, { model?: Source & { own: OwnThing }; hide?: readonly string[]; show?: readonly string[] }>> }; sky: (name: SkyName) => Source; /** How long a sound file is that is heard as a hit lands, in seconds; left out, no hit has a sound. */ sound?: (path: string) => number };
 /** So long before its end a hand shot may give way to the next one, in seconds. */
 const TURNS_AWAY = 0.6;
 type Built = { scenes: AgentElement[]; captions: AgentElement[]; shots: { at: number; shot: ShotName; on: string[] }[]; notes: string[]; /** What somebody does and no shot shows, each with its second. */ unseen: string[] };
@@ -766,8 +773,24 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			}),
 			...carried([...stage.values()], length, px, (what) => assets.thing!(what).own, ground && { ...ground.where, scale: ground.scale }).map(({ what, holder, scale, turned: [x, y, z], ...clip }, i) => { const { own: _, shape: __, ...source } = assets.thing!(what); return track({ agent_id: `${ground ? heldBy(id, [...stage].find(([, each]) => each === holder)![0]) : `${key}-thing-`}${what.toLowerCase()}-${i + 1}`, name: what, ...source, model3d: { params: { modelPlacement: "file", modelScale: scale * (ground?.scale ?? 1), rotationX: x, rotationY: y, rotationZ: z } }, ...clip } as AgentElement, what); }),
 		];
+		// A hit: what is read and what is heard start on the frame it lands on, the first of the frames that stand still.
+		const hits: ReturnType<typeof track>[] = [];
+		scene.actions.forEach((action, n) => {
+			if (action.do !== "hit" || !action.at || !("who" in action.at) || !(action.text || action.sound)) return;
+			const lands = hitLands(action.from), left = length - lands, them = stage.get(action.at.who);
+			if (!them || left < 2 / RATE) return;
+			const stands = them.body.placeAt(lands), over: Vec3 = [stands.x, (them.body.start.y ?? 0) + 1.6 + 0.9 * them.head, stands.z + 0.35], [x, y, z] = ground ? inThere(ground.where, over) : over;
+			const hit = `${ground ? heldBy(id, action.who) : `${key}-`}hit-${n + 1}`, seconds = action.sound ? assets.sound?.(action.sound) : undefined;
+			if (action.text) hits.push(track({
+				agent_id: hit, name: action.text, text: action.text, start: lands, duration: Math.min(HIT_READ, left),
+				params: { fontFamily: "Montserrat", fontWeight: "bold", fontSize: Math.round(((0.5 * px * 90) / canvas.height) * 100) / 100, color: "#ffffff", "stroke.inner.color": "#000000", "stroke.inner.width": 0.09, "stroke.outer.color": "#c8281e", "stroke.outer.width": 0.22, "transform.positionX": Math.round(x * px), "transform.positionY": Math.round(-y * px), "transform.positionZ": Math.round(z * px), "transform.faceCamera": true, "transform.castShadow": false },
+				// Large as it lands, and its own size when everybody moves again.
+				keyframes: (["transform.scaleX", "transform.scaleY"] as const).flatMap((path) => [{ path, time: 0, value: 1.5, easing: "linear" as const }, { path, time: 2 / RATE, value: 1 }]),
+			}, `Hit ${n + 1}`));
+			if (action.sound && seconds) hits.push(track({ agent_id: `${hit}-sound`, name: `Hit ${n + 1}`, asset: { path: action.sound, type: "audio", name: action.sound.split("/").pop()! }, start: lands, duration: Math.min(seconds, left) }, `Hit sound ${n + 1}`));
+		});
 		// The scene that is there keeps its camera, its lights and its place.
-		if (ground) return { agent_id: key, name: key, start: start + scene.from, duration: length, compound: { space: "3d", elements: acting } };
+		if (ground) return { agent_id: key, name: key, start: start + scene.from, duration: length, compound: { space: "3d", elements: [...acting, ...hits] } };
 		const holderAt = (name: string, time: number) => [...stage.get(name)!.held].sort((a, b) => a.from - b.from).findLast(({ from }) => from <= time)?.what;
 		/** The middle of the hand that does something, or else of the right one. */
 		const sideAt = (name: string, time: number): Side => {
@@ -910,6 +933,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 				...cameraClips(shots.length ? shots : [{ shot: "wide", on: [], from: 0, to: length, move: "still" }], people.length ? people : [{ name: "", at: () => ({ x: 0, z: 0 }), facing: () => 0, low: () => false }], { canvas, pixels, id: key, seed: index * 3.1, walls: place.walls, solids, rises: place.rises, told: (shot, through) => { unseen.push(`${Math.round((start + scene.from + shot.from) * 100) / 100} s: on its way to the ${shot.shot} shot the camera goes through ${through}, whichever way round it was tried. Give that shot "via": "through" if it is meant to, or leave via out for a cut.`); } }).map((clip) => track(clip, "Camera")),
 				...lightClips(scene.light, { id: key, length, pixels, full: isBuildingPlace(scene.place), ...(scene.lit && { own: scene.lit }) }).map((clip) => track(clip, `Light ${clip.name}`)),
 				...acting,
+				...hits,
 				...scene.things.flatMap(({ what, at, faces, state = "there" }) => {
 					const { own, shape: _, states = {}, ...source } = assets.thing!(what), steps = lookOf(what, state), appears = [...new Set(Object.values(states).flatMap(({ show = [] }) => show))];
 					/** The parts that are not seen in one of its looks: those another look shows, and those this one hides. Another file is as it is. */

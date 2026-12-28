@@ -1,0 +1,76 @@
+import { expect, test } from "bun:test";
+import type { AgentElement } from "../elements";
+import { RATE } from "./body";
+import { buildAnimation, readAnimation } from "./script";
+import { HIT_FROZEN } from "./together";
+
+const canvas = { width: 1920, height: 1080 };
+const assets = { character: (name: string) => ({ mediaId: name }), place: (name: string) => ({ mediaId: name }), sky: (name: string) => ({ mediaId: name }), sound: (file: string) => (file === "thud.wav" ? 0.4 : 0) };
+const lines = [{ who: "Ann", says: "take that", from: 0.6, to: 1.6 }];
+const cast = [{ who: "Ann", at: "left" }, { who: "Dad", at: "right" }];
+const read = (actions: object[]) => readAnimation({ lines, scenes: [{ place: "yard", cast, actions }] }, ["Ann", "Dad"], { heard: null, length: 4 });
+const clips = (actions: object[]): AgentElement[] => {
+	const { animation, problems } = read(actions);
+	expect(problems).toEqual([]);
+	return buildAnimation(animation, { canvas, assets, id: "a" }).scenes[0].compound!.elements!;
+};
+/** The value of a setting at a time, as the timeline plays it. */
+const valueAt = ({ keyframes = [], params = {} }: AgentElement, path: string, time: number) => {
+	const keys = keyframes.filter((key) => key.path === path && key.interpolation !== "hold"), next = keys.findIndex((key) => key.time > time + 1e-6);
+	if (!keys.length) return Number(params[path] ?? 0);
+	if (next <= 0) return Number(keys[next < 0 ? keys.length - 1 : 0].value);
+	const [a, b] = [keys[next - 1], keys[next]];
+	return Number(a.value) + ((Number(b.value) - Number(a.value)) * (time - a.time)) / (b.time - a.time);
+};
+/** Everything a clip's keyframes move, at a time. */
+const poseAt = (clip: AgentElement, time: number) => [...new Set((clip.keyframes ?? []).filter((key) => key.interpolation !== "hold").map((key) => key.path))].sort().map((path) => `${path} ${valueAt(clip, path, time).toFixed(2)}`).join("; ");
+const LANDS = 2, GOES = LANDS + HIT_FROZEN / RATE;
+
+test("a hit lands at its when: both stand still for two frames, and then whoever is hit is knocked back", () => {
+	const made = clips([{ who: "Ann", do: "hit", at: "Dad", when: LANDS }]), [ann, dad] = ["Ann", "Dad"].map((name) => made.find((clip) => clip.name === name)!);
+	for (const clip of [ann, dad]) {
+		// As it lands and on the two frames after, nothing of them moves; before and after, something does.
+		expect(poseAt(clip, LANDS + 1 / RATE)).toBe(poseAt(clip, LANDS));
+		expect(poseAt(clip, GOES)).toBe(poseAt(clip, LANDS));
+		expect(poseAt(clip, LANDS - 1 / RATE)).not.toBe(poseAt(clip, LANDS));
+		expect(poseAt(clip, GOES + 1 / RATE)).not.toBe(poseAt(clip, LANDS));
+	}
+	// The fist is out as it lands: the arm that was back is forward.
+	expect(valueAt(ann, "part.ArmR.rotationX", LANDS - 0.2)).toBeGreaterThan(10);
+	expect(valueAt(ann, "part.ArmR.rotationX", LANDS)).toBeLessThan(-45);
+	// Dad stood still until then, and ends up further from Ann, along the line between them.
+	const apart = (time: number) => valueAt(dad, "transform.positionX", time) - valueAt(ann, "transform.positionX", time), dadAt = (time: number) => valueAt(dad, "transform.positionX", time);
+	expect(Math.abs(dadAt(LANDS) - dadAt(0.2))).toBeLessThan(12);
+	expect(dadAt(3.5) - dadAt(LANDS)).toBeGreaterThan(80);
+	expect(apart(3.5)).toBeGreaterThan(apart(LANDS) + 80);
+	// His chest goes back as it lands.
+	expect(valueAt(dad, "part.Chest.rotationX", LANDS) - valueAt(dad, "part.Chest.rotationX", LANDS - 0.2)).toBeLessThan(-6);
+});
+
+test("what is read and what is heard start on the frame the hit lands on", () => {
+	const made = clips([{ who: "Ann", do: "hit", at: "Dad", when: LANDS, text: "BAM", sound: "thud.wav" }]);
+	const word = made.find((clip) => clip.text === "BAM")!, sound = made.find((clip) => typeof clip.asset === "object" && clip.asset.type === "audio")!;
+	expect([word.start, sound.start]).toEqual([LANDS, LANDS]);
+	expect(sound).toMatchObject({ agent_id: "a-scene-1-hit-1-sound", asset: { path: "thud.wav", type: "audio", name: "thud.wav" }, duration: 0.4 });
+	expect(word).toMatchObject({ agent_id: "a-scene-1-hit-1", duration: 0.6, params: { "transform.faceCamera": true } });
+	// Large while everybody stands still, its own size when they move again.
+	expect(word.keyframes).toEqual(["transform.scaleX", "transform.scaleY"].flatMap((path) => [{ path, time: 0, value: 1.5, easing: "linear" }, { path, time: HIT_FROZEN / RATE, value: 1 }]));
+	// Over the one who is hit, not over the one who hits.
+	const [ann, dad] = ["Ann", "Dad"].map((name) => made.find((clip) => clip.name === name)!), x = Number(word.params!["transform.positionX"]);
+	expect(Math.abs(x - valueAt(dad, "transform.positionX", LANDS))).toBeLessThan(Math.abs(x - valueAt(ann, "transform.positionX", LANDS)));
+	// Without them a hit is the movement alone; a sound that cannot be read is left out.
+	expect(clips([{ who: "Ann", do: "hit", at: "Dad", when: LANDS }]).filter((clip) => clip.text !== undefined || (typeof clip.asset === "object" && clip.asset.type === "audio"))).toEqual([]);
+	expect(clips([{ who: "Ann", do: "hit", at: "Dad", when: LANDS, sound: "missing.wav" }]).some((clip) => typeof clip.asset === "object" && clip.asset.type === "audio")).toBe(false);
+});
+
+test("a hit says what it takes instead of what was sent", () => {
+	const told = (actions: object[]) => read(actions).problems.join(" | ");
+	expect(told([{ who: "Ann", do: "wave", text: "BAM" }])).toContain("scenes[0].actions[0].text: only for hit");
+	expect(told([{ who: "Ann", do: "wave", sound: "thud.wav" }])).toContain("scenes[0].actions[0].sound: only for hit");
+	expect(told([{ who: "Ann", do: "hit", at: "Tree" }])).toContain('scenes[0].actions[0].at: no "Tree". Pick one of Dad');
+	expect(told([{ who: "Ann", do: "hit", at: "Dad", text: "" }])).toContain('scenes[0].actions[0].text: a word or two that is read as it lands, such as "BAM", at most 24 letters');
+	expect(told([{ who: "Ann", do: "hit", at: "Dad", sound: 3 }])).toContain("scenes[0].actions[0].sound: the path of a sound file");
+	expect(told([{ who: "Ann", do: "hit", at: "Dad", when: 3.9 }])).toContain("scenes[0].actions[0]: a hit takes 0.5 s, half of it before it lands at when, and the scene ends at 4 s. Give it an earlier when");
+	// With nobody else named, it is the only other person there.
+	expect(read([{ who: "Ann", do: "hit", when: LANDS }]).problems).toEqual([]);
+});
