@@ -17,11 +17,12 @@ const FOREVER: i64 = 0x10_0000_0000_0000
 /// The drawing of one clip in view.
 @derive(Copy, Eq, Show)
 pub struct Wave {
-    /// Its first picture.
+    /// The first of its numbers. It has some for every step of the zoom, so that zooming tells the page nothing new.
+    pub base: u32
+    /// Its first picture at the zoom of now.
     pub first: u32
     pub high: f32
     pub ink: u32
-    zoom: u64
     /// `changed` of the clip when it got its numbers.
     seen: u64
     /// Its own number, see `waves_told`.
@@ -55,6 +56,13 @@ fn Editor.wave_high(s: Editor, c: project.Clip, row_h: f32) -> f32 {
         row_h - th.row_gap - th.clip_border - th.clip_title_h + 4.0
     }
     if high < LEAST_WAVE { 0.0 } else { high }
+}
+
+/// How many pictures a clip of so many ticks has at all steps of the zoom before `zoom`. web/clip-waves.js counts the same.
+priv fn pictures_before(ticks: i64, zoom: u64) -> u64 {
+    let sum: u64 = 0
+    for z in 0..zoom { sum += (ticks.to_f64() * (ZOOM[z].to_f64() / SECOND.to_f64()) / WAVE_W.to_f64()).to_u64() + 1 }
+    sum
 }
 
 /// `part` of the way from a colour to white.
@@ -110,15 +118,16 @@ priv fn Editor.waves_in_view(s: Editor) -> InView {
             let high = s.wave_high(c, r.height)
             if high == 0.0 { continue }
             let ink = s.wave_ink(t, c)
+            let before = pictures_before(c.duration.ticks, s.zoom)
             if s.waves.lookup(c.id) is .Some(was) {
-                if was.seen == c.changed && was.zoom == s.zoom && was.high == high && was.ink == ink {
-                    now.insert(c.id.clone(), Wave { place: r.place, index: r.order[i], ..was })
+                if was.seen == c.changed && was.high == high && was.ink == ink {
+                    now.insert(c.id.clone(), Wave { first: was.base + before.to_u32(), place: r.place, index: r.order[i], ..was })
                     continue
                 }
             }
             serial += 1
-            now.insert(c.id.clone(), Wave { first: (FIRST_WAVE + next).to_u32(), high, ink, zoom: s.zoom, seen: c.changed, serial, place: r.place, index: r.order[i] })
-            next += (wide / WAVE_W.to_f64()).to_u64() + 1
+            now.insert(c.id.clone(), Wave { base: (FIRST_WAVE + next).to_u32(), first: (FIRST_WAVE + next + before).to_u32(), high, ink, seen: c.changed, serial, place: r.place, index: r.order[i] })
+            next += pictures_before(c.duration.ticks, ZOOM.len())
         }
     }
     InView { of: now, next, serial }
@@ -138,10 +147,9 @@ pub fn Editor.wave_sounds(s: Editor, files: picture.Media) -> Vec<picture.Sound>
         // The effects of a sound are not drawn.
         let own = project.Params.new()
         if sound.settings.number("sound.track") is .Some(track) { own.set("sound.track", .Number(track)) }
-        own.set("wave.first", .Number(x.first.to_f64()))
+        own.set("wave.first", .Number(x.base.to_f64()))
         own.set("wave.high", .Number(x.high.to_f64()))
         own.set("wave.ink", .Number(x.ink.to_f64()))
-        own.set("wave.pps", .Number(ZOOM[x.zoom].to_f64()))
         sound.settings = move own
         out.push(move sound)
     }

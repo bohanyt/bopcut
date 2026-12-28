@@ -78,7 +78,7 @@ priv fn has_for(from: project.Clip, to: project.Clip, group: str) -> bool {
     let changed = changed_in(from, group)
     for x in changed.entries_view() { if fits_on(from, to, x.key) { return true } }
     if group == "look" { return !from.effects.is_empty() && takes_effects(from, to) }
-    group == "keys" && from.animations.any({ a => a.path.starts_with("effects.") || fits_on(from, to, a.path) })
+    group == "keys" && from.animations.any({ a => a.path.starts_with("effects.") || path_on(from, to, a.path).is_some() })
 }
 
 priv fn takes_effects(from: project.Clip, to: project.Clip) -> bool { is_alike(from, to) || (in_picture(from) && in_picture(to)) }
@@ -107,9 +107,10 @@ priv fn take_keys(from: project.Clip, mut to: project.Clip, a: project.Animation
     if to.animations.find_index({ was => was.path == path }) is .Some(i) { to.animations[i].channels = move channels } else { to.animations.push(project.Animation { path, channels: move channels }) }
 }
 
-/// What the setting is called on `to`: an effect has another id there.
+/// What the setting is called on `to`: an effect or a mask has another id there.
 priv fn path_on(from: project.Clip, to: project.Clip, path: str) -> Option<str> {
-    if !path.starts_with("effects.") { return if !path.starts_with("masks.") && fits_on(from, to, path) { .Some(path.clone()) } else { .None } }
+    if path.starts_with("masks.") { return mask_path_on(from, to, path) }
+    if !path.starts_with("effects.") { return if fits_on(from, to, path) { .Some(path.clone()) } else { .None } }
     for i in 0..from.effects.len() {
         let start = "effects.${from.effects[i].id}."
         if !path.starts_with(start) { continue }
@@ -125,6 +126,24 @@ priv fn path_on(from: project.Clip, to: project.Clip, path: str) -> Option<str> 
         return .None
     }
     .None
+}
+
+/// The same for a mask: the first ellipse there takes what the first one here has. None when there is no such mask.
+priv fn mask_path_on(from: project.Clip, to: project.Clip, path: str) -> Option<str> {
+    for i in 0..from.masks.len() {
+        let start = "masks.${from.masks[i].id}."
+        if !path.starts_with(start) { continue }
+        let nth: u64 = 0
+        for k in 0..i { if from.masks[k].kind == from.masks[i].kind { nth += 1 } }
+        for m in to.masks {
+            if m.kind != from.masks[i].kind { continue }
+            if nth == 0 { return .Some(path.replace(start, "masks.${m.id}.")) }
+            nth -= 1
+        }
+        return .None
+    }
+    // By its shape instead of its id.
+    if to.masks.any({ m => path.starts_with("masks.${m.kind}.") }) { .Some(path.clone()) } else { .None }
 }
 
 /// The keyframes up to the end of the clip `id`. None when nothing is left, or when they follow another clip.

@@ -8,12 +8,14 @@ import { Reader, Room } from "./frame/read.js";
 import { media, SECOND } from "./media.js";
 import { heightOf, onWaves, waveOf } from "./waves.js";
 
-/** `FIRST_WAVE` and `WAVE_W` in editor/waves.blood. */
+/** `FIRST_WAVE` and `WAVE_W` in editor/waves.blood, and the points per second of every zoom step in editor/app.blood. */
 const FIRST = 0x80000000;
 const WIDE = 128;
+const ZOOM = Float32Array.of(0.2, 0.5, 1, 2, 5, 10, 20, 40, 80, 160, 320, 640, 1280, 2560);
 /** What was not on the screen for so many frames can go when there are more than so many. */
 const FRAMES = 200;
 const MOST = 1500;
+const MOST_OF_ONE = 200;
 
 /** `{ first, count, clip }`, the lowest number first. */
 let drawings = [];
@@ -28,8 +30,6 @@ class Clip {
 	constructor(sound) {
 		const { settings, points, start } = sound;
 		Object.assign(this, { source: sound.source, name: sound.name, track: settings.get("sound.track", 0), high: settings.get("wave.high", 0), ink: settings.get("wave.ink", 0) });
-		/** Ticks of the timeline a point is wide. */
-		this.ticks = SECOND / settings.get("wave.pps", 1);
 		this.points = new Float64Array(points.count * 3);
 		for (let i = 0; i < points.count; i++) {
 			this.points[3 * i] = points.time(i) - start;
@@ -37,13 +37,16 @@ class Clip {
 			this.points[3 * i + 2] = points.media(i) / SECOND;
 		}
 		this.long = sound.duration;
+		/** How many pictures it has before those of each zoom step, and in all (`pictures_before` in editor/waves.blood). */
+		this.before = [0];
+		for (const pps of ZOOM) this.before.push(this.before.at(-1) + Math.floor((this.long * (pps / SECOND)) / WIDE) + 1);
 		// The same clip in another project has another file.
 		this.url = sound.source === "media" ? (media.get(sound.name)?.url ?? "") : "";
 	}
 
 	/** Everything the drawing depends on. */
 	get key() {
-		return [this.source, this.name, this.url, this.track, this.high, this.ink, this.ticks, this.points.join()].join("|");
+		return [this.source, this.name, this.url, this.track, this.high, this.ink, this.long, this.points.join()].join("|");
 	}
 
 	/** Asked for when it is drawn: only then its file is heard. */
@@ -51,10 +54,16 @@ class Clip {
 		return (this.#wave ??= waveOf(this.source, this.name, this.track));
 	}
 
-	picture(index) {
+	/** Its picture with the number `n`, counted over all steps of the zoom. */
+	picture(n) {
 		const scale = devicePixelRatio;
-		let picture = this.#pictures.get(index);
-		if (picture?.scale !== scale) this.#pictures.set(index, (picture = new Picture(this, index, scale)));
+		let picture = this.#pictures.get(n);
+		if (picture?.scale !== scale) {
+			const zoom = this.before.findLastIndex((before) => before <= n);
+			this.#pictures.set(n, (picture = new Picture(this, n - this.before[zoom], SECOND / ZOOM[zoom], scale)));
+			if (this.#pictures.size > MOST_OF_ONE) for (const [n, one] of this.#pictures) if (one !== picture && stats.drawn - one.used > FRAMES) this.#pictures.delete(n);
+		}
+		picture.used = stats.drawn;
 		return picture;
 	}
 
@@ -73,18 +82,20 @@ let bytes = new Uint32Array(0);
 class Picture {
 	/** The first second of the file it lacks, or null. */
 	lacks = null;
+	used = 0;
 	#canvas = null;
 
-	constructor(clip, index, scale) {
-		Object.assign(this, { clip, index, scale, width: Math.ceil(WIDE * scale - 0.01), height: Math.max(1, Math.round(clip.high * scale)) });
+	/** The picture `index` of those where a point is `ticks` of the timeline wide. */
+	constructor(clip, index, ticks, scale) {
+		Object.assign(this, { clip, index, ticks, scale, width: Math.ceil(WIDE * scale - 0.01), height: Math.max(1, Math.round(clip.high * scale)) });
 	}
 
 	/** How high the sound stands in each column, in pixels. */
 	#columns() {
-		const { clip, index, scale, width, height } = this;
+		const { clip, index, ticks, scale, width, height } = this;
 		const { points, long, wave } = clip;
 		const out = new Float32Array(width);
-		const step = clip.ticks / scale;
+		const step = ticks / scale;
 		let p = 0;
 		// Where the file is at a time of the clip, and how loud it plays there. The times only go up.
 		let gain = 0;
@@ -96,9 +107,9 @@ class Picture {
 			return points[p + 2] + (points[p + 5] - points[p + 2]) * share;
 		};
 		if (points.length < 6) return out;
-		let from = look(index * WIDE * clip.ticks);
+		let from = look(index * WIDE * ticks);
 		for (let x = 0; x < width; x++) {
-			const time = index * WIDE * clip.ticks + x * step;
+			const time = index * WIDE * ticks + x * step;
 			if (time >= long) break;
 			const loud = gain;
 			const to = look(time + step);
@@ -184,7 +195,7 @@ beforeDraw(() => {
 		const clip = clips.get(key) ?? made;
 		clips.set(key, clip);
 		clip.used = used;
-		return { first: sound.settings.get("wave.first", 0), count: Math.floor(clip.long / clip.ticks / WIDE) + 1, clip, used };
+		return { first: sound.settings.get("wave.first", 0), count: clip.before.at(-1), clip, used };
 	});
 	fresh.sort((a, b) => a.first - b.first);
 	// Its numbers begin again.

@@ -9,6 +9,7 @@ fn Page.sounds_told(mut p: Page) -> Vec<picture.Sound> {
     list
 }
 
+fn base_of(p: Page, clip: str) -> u32 { if p.app.waves.lookup(clip) is .Some(x) { x.base } else { 0 } }
 fn wave_of(p: Page, clip: str) -> u32 { if p.app.waves.lookup(clip) is .Some(x) { x.first } else { 0 } }
 
 test "a clip shows the sound of a file the page can read" {
@@ -22,7 +23,7 @@ test "a clip shows the sound of a file the page can read" {
     assert one.x == c.x && one.w == 128.0 && one.bottom() == c.bottom() - 2.0 && one.y > c.y + 8.0
     // The page hears of it once.
     let told = p.sounds_told()
-    assert told.len() == 1 && told[0].clip == "c8" && told[0].settings.number("wave.first") == .Some(wave_of(p, "c8").to_f64()) && told[0].settings.number("wave.pps") == .Some(40.0)
+    assert told.len() == 1 && told[0].clip == "c8" && told[0].settings.number("wave.first") == .Some(base_of(p, "c8").to_f64())
     assert told[0].source == .Media("s1") && p.sounds_told().is_empty()
 }
 
@@ -36,8 +37,11 @@ test "the drawing stays while nothing about the clip changes" {
     p.press(clip(1, 3))
     assert wave_of(p, "c8") == first && p.sounds_told().is_empty()
     p.tool("in")
+    // It has other pictures from closer by, and the page knows them already.
     let closer = wave_of(p, "c8")
-    assert closer > first && p.sounds_told().len() == 1
+    assert closer > first && p.sounds_told().is_empty()
+    p.tool("out")
+    assert wave_of(p, "c8") == first && p.sounds_told().is_empty()
     // A clip that is muted keeps its drawing, paler.
     let ink = if p.app.waves.lookup("c8") is .Some(x) { x.ink } else { 0 }
     p.app.work.project.apply(project.Edit.set_param("s", "c8", "muted", .Some(.Flag(true))))?
