@@ -88,24 +88,4 @@ export const allowed = [
 
 	// Export
 	{ script: /^export-check/, at: /finds/, when: (d) => d.now.replace("empty-start, ", "") === d.old, why: "an empty start is told by the check too; the first editor tells it only after the export" },
-
-	// Open
-	{ open: "sound", script: ["sound-effects", "sound-buttons"], at: at("/params/eqLowCutSlope"), when: (d) => String(d.old) === String(d.now), why: "a slope is saved as a number and is a text in a project file" },
-	{ open: "sound", script: "sound-buttons", action: "a clean voice", at: at("/params/(gate(Hold|Release)|eq(Mid3Q|High(Hz|Db))|deessThreshold)"), why: "a clean voice has other values" },
-	{
-		open: "scenes", script: /^scenes-cover/, at: /\/params\/(font(Family|Weight)|textCase|fit\.width|stroke\.(inner\.width|outer\.widthPx)|shadow\.(offsetY|blur|opacity)|transform\.positionY)$/,
-		why: "the letters of a cover look different and stand elsewhere",
-	},
-	{ open: "timeline", script: "scenes-one-clip", action: "apart again", at: /^\/tracks\/over 1\/name$/, when: (d) => d.old === "Titles", why: "a track that comes back out of a compound clip has lost its name" },
-	{ open: "timeline", script: "review-held", action: ["it can't be changed", "nor taken away", "so the second waits too"], at: /^\/yes$/, why: "an agent can change a clip that waits for the person's answer" },
-	{ open: "export", script: /^export/, at: /^\/(bits of a second|width|height)$/, why: "the bits go with the number of pixels to the power of 0.95 (720p: 5.56 of 12), and the longer side follows the shorter one after that is even (333 high: 594 x 334, a GIF 300 wide: 302 x 170)" },
-	{
-		open: "text", script: /^captions/, action: /^captions /, at: at("/params/transform\\.positionY"),
-		why: "captions stand elsewhere: in the first editor their lower edge is 0.45 of the frame's height below its middle, 0.3 in a tall frame, however many lines they have",
-	},
-	{
-		open: "text", script: /^captions/, action: /^captions /, at: at("/params/(font(Family|Weight)|textCase|text\\.style|stroke\\.inner\\.width|shadow\\.(blur|opacity)|caption\\.(wordSpacing|active\\w+|highlight\\w+))"),
-		why: "the starter styles have other values, and plain captions are bold in the first editor",
-	},
-	{ open: "text", ...captions, action: "one text said another way", at: at("/caption/approximate"), when: (d) => d.old === true, why: "a word that was written another way has a guessed time, and the caption doesn't say so (docs/agent/captions.md)" },
 ];

@@ -33,7 +33,7 @@ The server keeps the files (`server/versions.js`), in the folder `versions` of t
 |---|---|---|
 | `review.version` | `kind` (`draft`, `export`, `saved`, `restore`), `label`, `versions`, and the text of the latest one | `make`: keep the project as it is now, with `seconds`, `clips` and which old ones are `gone`. Or, when the latest is the same, its `id` and the reason that stays |
 | `review.versions` | `versions` | A line each, and which are `gone`: the latest 12 stay, then the last of each of 8 earlier days, and all that a person saved |
-| `review.restore` | `label`, and the text | Brings it back in one step. `media` names files that nothing used any more; the server answers `missing` instead, those of them that are not in the bin. An agent needs `"over":true` |
+| `review.restore` | `label`, and the text | Brings it back in one step, with what other packages keep in the project. What the person chose since stays. `media` names files that nothing used any more; the server answers `missing` instead, those of them that are not in the bin. An agent needs `"over":true` |
 | `review.compare` | `limit` (40), and the text, or `{"from":…,"to":…}` with two | A line for each difference |
 | `review.away` | the same | The same, and the notes that are open: for an agent that comes back |
 | `review.since` | `since`, `versions` | For a person who comes back: how many changes drafts made, and the `version` to compare with |
@@ -58,7 +58,7 @@ note n1: the person answered "Yes"
 | `review.mark` | `moment`, `as` (`kept`, `rejected`, `waiting`, `gone`) | What the person says about it |
 | `review.use` | `moment`, `at`, `start`, `end`, `kind` | Puts it on the timeline, at the end when nothing is said |
 
-Goals and moments are settings of a clip (`review.goal.NAME`, `review.moments.FILE`), since the project has no place for the data of a package. They go when that clip goes, and need one clip to be there.
+Goals and moments are in the data of the project (`review.goal.NAME`, `review.moments.FILE`), so they are there without a clip, and stay when clips go. Projects from before have them as settings of a clip: they are read there, and the next change of one brings it over. An earlier version that comes back leaves them as they are today, and `review.compare` says nothing about them.
 
 ## What is held by a test
 
@@ -72,11 +72,12 @@ Goals and moments are settings of a clip (`review.goal.NAME`, `review.moments.FI
 | Edits that wait, keep, reject, keep after all | `notes_tests` "a staged edit", "a rejected edit" |
 | Which versions stay | `versions_tests` "the latest twelve stay" |
 | A version is kept once | `versions_tests` "a version is kept once" |
-| Bring one back, in one step | `versions_tests` "an earlier version comes back" |
+| Bring one back, in one step | `versions_tests` "an earlier version comes back", "an earlier version without the open scene", "a version restored twice" |
 | Compare two | `versions_tests` "two versions are compared", "a clip that went to another track" |
 | While the agent or the person was away | `versions_tests` "what a person did", "a person who comes back" |
 | Pick, pick another, a placeholder, room | `offers_tests` "a pick goes to its place", "a pick takes the place of a placeholder", "on a main track that closes its gaps" |
-| Offered again; a clip that was cut | `offers_tests` "files proposed again", "what is kept on a clip" |
+| Offered again; a clip that was cut | `offers_tests` "files proposed again", "a goal from before" |
+| Kept in the project: without clips, held clips, versions | `offers_tests` "goals and moments need no clip", "a held clip", "an earlier version keeps" |
 | Moments | `offers_tests` "moments are proposed" |
 | The guides for agents | `guide_tests` runs each of their lines |
 | Refusals in one line, and nothing stops the module | the tests "refusals of …", `offers_tests` "no message stops the module" |

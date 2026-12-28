@@ -63,7 +63,7 @@ priv fn goal_read(id: str, text: str) -> Option<Goal> {
 priv fn goals(p: project.Project) -> Vec<Goal> {
     let out: Vec<Goal> = []
     for name in kept_names(p, GOAL) {
-        if kept(p, "${GOAL}${name}") is .Some(k) { if goal_read(name, k.text) is .Some(g) { out.push(g) } }
+        if kept(p, "${GOAL}${name}") is .Some(k) { if goal_read(name, k) is .Some(g) { out.push(g) } }
     }
     out.sort_by({ a, b => tempo.Time.seconds(a.start).cmp(tempo.Time.seconds(b.start)) })
     out
@@ -77,7 +77,7 @@ priv fn offer(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let id = text_in(ask, "goal")? ?? fail stop("\"goal\" is missing: a short name for the place to fill, as {\"goal\":\"intro\"}.")
     if id.is_empty() || id.len() > 60 || id.contains(" ") || id.contains("\n") { fail stop("\"goal\" is a short name without spaces, as {\"goal\":\"intro\"}.") }
     let key = "${GOAL}${id}"
-    let old: Option<Goal> = if kept(p, key) is .Some(k) { goal_read(id, k.text) } else { .None }
+    let old: Option<Goal> = if kept(p, key) is .Some(k) { goal_read(id, k) } else { .None }
     if old.is_none() && kept_names(p, GOAL).len() >= 100 { fail stop("There are 100 goals already. Send one of those again: review.offers lists them.") }
     let start = number_in(ask, "start")? ?? fail stop("\"start\" is missing: the second of the timeline the pick goes to, as {\"start\":12}.")
     if !(start >= 0.0 && start <= 1000000.0) { fail stop("\"start\" is a time of the timeline in seconds, 0 or later.") }
@@ -93,7 +93,7 @@ priv fn offer(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         g.picked = was.picked.clone()
         g.done = was.done.clone()
     }
-    let edits = keep_text(p, key, goal_json(g), home_for(p, s, replaces)?)
+    let edits = keep_text(p, key, goal_json(g))
     let v = feature.Values.new()
     v.text("goal", id)
     v.json("items", list_json([c.id.clone() for c in g.cards]))
@@ -188,7 +188,7 @@ priv fn no_goal(p: project.Project, id: str) -> str {
 priv fn goal_in(ask: std.json.DocNode, p: project.Project) -> Goal fails { Stop } {
     let id = text_in(ask, "goal")? ?? fail stop("\"goal\" is missing: review.offers lists them.")
     let k = kept(p, "${GOAL}${id}") ?? fail stop(no_goal(p, id))
-    let g = goal_read(id, k.text) ?? fail stop("The goal \"${id}\" can't be read. Send review.offer for it again.")
+    let g = goal_read(id, k) ?? fail stop("The goal \"${id}\" can't be read. Send review.offer for it again.")
     g
 }
 
@@ -217,7 +217,7 @@ priv fn pass(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let v = feature.Values.new()
     v.text("goal", g.id)
     v.text("item", id)
-    step(if back { "Take back a card" } else { "Pass on a card" }, keep_text(p, "${GOAL}${g.id}", goal_json(g), ("", "")), v)?
+    step(if back { "Take back a card" } else { "Pass on a card" }, keep_text(p, "${GOAL}${g.id}", goal_json(g)), v)?
 }
 
 /// What a card plays: from where in its file, and how long.
@@ -271,7 +271,7 @@ priv fn pick(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             let shorter = end < old.end()
             work.take([.In { scene: s.id.clone(), edit: .ReplaceClip { id: old.id.clone(), clip: Box.new(move new) } }])?
             if shorter { work.take(closed_up(work.scene(s.id)?, how, g.clip, end)?)? }
-            work.take(keep_text(work.c.project, key, goal_json(g), ("", "")))?
+            work.take(keep_text(work.c.project, key, goal_json(g)))?
             let v = feature.Values.new()
             v.text("clip", g.clip)
             return step("Pick a file", work.edits.clone(), v)?
@@ -287,16 +287,12 @@ priv fn pick(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         if is_shut(s, c) { fail stop("The clip \"${c.id}\" is locked, and only a person unlocks it.") }
         // On a main track that closes its gaps the new one goes in where the old one was, and the others make room.
         inserts = how.ripple == .Main && card.kind != "audio" && c.start == new.start && s.tracks.main.clips.any({ x => x.id == c.id })
+        // What clips from before keep for others doesn't go with them.
+        work.take(brought_over(p))?
         let ids = timeline.Ids.new("a")
         work.take(timeline.delete(s, how, mut ids, [goes.clone()]) catch { why => fail stop(why.message()) })?
     }
     let rest = work.scene(s.id)?
-    // What the clips that go kept for others goes along.
-    for id in clips_of(s) {
-        if rest.clip(id).is_some() { continue }
-        let c = s.clip(id) ?? continue
-        for e in c.params.entries_view() { if e.key.starts_with("review.") && e.key != key { new.params.set(e.key, e.value.clone()) } }
-    }
     let start = new.start
     let added = placed(rest, how, new, on, start)?
     let id = timeline.new_clips(added)[0].clone()
@@ -308,8 +304,7 @@ priv fn pick(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         if (try timeline.insert_on_main(now, how, mut ids, [id.clone()], start)) is .Ok(put) { work.take(put.edits.clone())? }
     }
     note_picked(mut g, card, id)
-    // On the clip where it is kept, or on the new one when that clip is gone.
-    work.take(keep_text(work.c.project, key, goal_json(g), (s.id.clone(), id.clone())))?
+    work.take(keep_text(work.c.project, key, goal_json(g)))?
     let v = feature.Values.new()
     v.text("clip", id)
     step("Pick a file", work.edits.clone(), v)?
