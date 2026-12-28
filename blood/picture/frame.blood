@@ -46,9 +46,10 @@ pub struct Layer {
     pub clip: str
     pub source: Source
     /// How large the source is on the canvas before its place scales it: as large as fits. Nothing when only the
-    /// one who draws it knows, as for a text.
+    /// one who draws it knows, as for a text. An image with a box is as large as its box.
     pub size: Option<project.Size>
-    /// The settings of its kind, each with its value now: those of a text, a graphic or a 3D model.
+    /// The settings of its kind, each with its value now: those of a text, a graphic or a 3D model, or the box of
+    /// an image.
     pub settings: project.Params = project.Params.new()
     pub blend: str = "normal"
     pub look: Look
@@ -176,6 +177,23 @@ pub fn fitted(size: project.Size, canvas: project.Size) -> Option<project.Size> 
     if !(size.width > 0.0 && size.height > 0.0) { return .None }
     let scale = std.f64.min(canvas.width / size.width, canvas.height / size.height)
     .Some(project.Size { width: size.width * scale, height: size.height * scale })
+}
+
+/// The box an image stands in, whatever its own shape is.
+@derive(Copy, Eq, Show)
+pub struct ImageBox {
+    /// Its width divided by its height.
+    pub shape: f64
+    /// The image fills the box and is cut off around it, in place of standing whole in it.
+    pub covers: bool
+}
+
+/// The box of an image that has one.
+pub fn box_of(c: project.Clip) -> Option<ImageBox> {
+    let .Image(_) = c.content else { return .None }
+    let shape = c.params.number("box.shape")?
+    if !(shape > 0.0) { return .None }
+    .Some(ImageBox { shape, covers: c.params.text("box.fit") == .Some("cover") })
 }
 
 /// What a frame needs to know about the files a project uses.

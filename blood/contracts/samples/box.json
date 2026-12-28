@@ -1,0 +1,47 @@
+{
+	"width": 1920,
+	"height": 1080,
+	"isSpace": false,
+	"background": {
+		"kind": "color",
+		"css": "#000000ff"
+	},
+	"items": [
+		{
+			"kind": "layer",
+			"layer": {
+				"clip": "c1",
+				"source": "image",
+				"name": "photo",
+				"time": null,
+				"frame": null,
+				"width": 1080,
+				"height": 1080,
+				"blend": "normal",
+				"look": {
+					"x": 0,
+					"y": 0,
+					"z": 0,
+					"turn": 0,
+					"turnX": 0,
+					"turnY": 0,
+					"scaleX": 0.5,
+					"scaleY": 0.5,
+					"opacity": 0.8,
+					"effects": [],
+					"masks": []
+				},
+				"motion": [],
+				"settings": {
+					"box.shape": 1,
+					"box.fit": "cover"
+				},
+				"seconds": null,
+				"duration": null,
+				"typed": 1,
+				"letters": null,
+				"words": []
+			}
+		}
+	]
+}
