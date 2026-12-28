@@ -88,7 +88,7 @@ priv fn fitting(f: Found, x: project.Value) -> project.Value fails { Stop } {
         return .Text(text)
     }
     let n = x.number() ?? fail stop("\"${f.name}\" is a number, not a text.")
-    if !(std.f64.abs(n) <= 1000000000.0) { fail stop("${num(n)} is too large for \"${f.name}\".") }
+    if !(std.f64.abs(n) <= 1000000000.0) { fail stop("${num(n)} is too large for \"${f.name}\".").told("This number is too large. Type a smaller one.", "Angka ini terlalu besar. Tulis yang lebih kecil.") }
     .Number(held(f, n * f.times))
 }
 

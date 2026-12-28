@@ -21,7 +21,7 @@ priv fn follow(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     put_clips(mut v, ids)
     let nth = 0.0
     for id in ids {
-        if id == leader.id { fail stop("The clip \"${id}\" can't follow itself. Send another \"to\", or leave it out of \"clips\".") }
+        if id == leader.id { fail stop("The clip \"${id}\" can't follow itself. Send another \"to\", or leave it out of \"clips\".").told("A clip can't go along with itself. Pick another one.", "Klip tidak bisa ikut dirinya sendiri. Pilih klip lain.") }
         let old = s.clip(id) ?? continue
         let new = old.to_owned()
         let late = delay + by * nth
@@ -37,7 +37,7 @@ priv fn follow(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
                 if f.is_choice { fail jumps(f) }
                 if there.is_choice { fail stop("\"${their_name}\" is no number, and only numbers can be followed. Send another \"their\".") }
                 if f.is_color || there.is_color { fail stop("\"${if f.is_color { name.clone() } else { their_name.clone() }}\" is a color, and only numbers can follow. Send another \"set\".") }
-                if goes_round(s, leader.id, there.path, id, f.path) { fail stop("\"${there.name}\" of \"${leader.id}\" already follows \"${name}\" of \"${id}\", also by way of others. Send animation.stop for one of them first.") }
+                if goes_round(s, leader.id, there.path, id, f.path) { fail stop("\"${there.name}\" of \"${leader.id}\" already follows \"${name}\" of \"${id}\", also by way of others. Send animation.stop for one of them first.").told("These clips would go along with each other. Pick another clip.", "Klip-klip ini jadi saling mengikuti. Pilih klip lain.") }
                 let link = project.ParamFollow { to: [leader.id.clone()], path: there.path.clone(), amount: amount ?? 1.0, offset: offset ?? 0.0, delay: late }
                 if keep { keep_distance(ask, old, f, leader, there, amount.is_some(), mut link)? }
                 let lanes = take_lanes(mut new, f)
@@ -65,7 +65,7 @@ priv fn keep_distance(ask: std.json.DocNode, c: project.Clip, f: Found, leader: 
     let mine = value_at_time(c, f, time)
     let theirs = value_at_time(leader, there, time)
     if f.limits.away > 0.0 && !has_amount {
-        if theirs == 0.0 { fail stop("\"${leader.id}\" has no size at ${sec(time)} s. Send \"at\" with another time.") }
+        if theirs == 0.0 { fail stop("\"${leader.id}\" has no size at ${sec(time)} s. Send \"at\" with another time.").told("The other clip is too small to see here. Move the playhead to where it shows.", "Klip satunya terlalu kecil di sini. Geser playhead ke saat klip itu terlihat.") }
         link.amount = mine / theirs
         return
     }

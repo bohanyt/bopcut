@@ -263,6 +263,7 @@ priv fn pick(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         if (old.content.kind() == "audio") == (card.kind == "audio") {
             new = old.to_owned()
             new.content = content_of(card)
+            timeline.forget_file(mut new)
             // It is another recording: a ramp or a taken-out part of the old one means nothing in it.
             new.retime = .None
             set_part(mut new, card, part, room_after(s, old))

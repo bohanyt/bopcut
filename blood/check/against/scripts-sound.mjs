@@ -46,7 +46,7 @@ export const soundScripts = [
 			act("a stronger one", params("voice", { audioEffectAmount: 80 }), sounds("effect", "voice", { effect: "radio", amount: 80 })),
 			act("switched off", params("voice", { audioEffectOff: true }), sounds("effect", "voice", { effect: "radio", on: false })),
 			act("no effect", params("voice", { audioEffect: "none", audioEffectOff: false }), sounds("effect", "voice", { effect: "radio", remove: true })),
-			act("an equalizer for a voice", params("next", EQ), sounds("effect", "next", { effect: "equalizer", style: "clear voice" })),
+			act("an equalizer for a voice", params("next", EQ), sounds("effect", "next", { effect: "equalizer", lowCut: true, lowCutHz: 80, lowCutSlope: 24, mid1Hz: 300, mid1Db: -3, mid3Hz: 3500, mid3Db: 3 })),
 			act("a compressor for speech", params("next", COMP), sounds("effect", "next", { effect: "compressor", threshold: -20, ratio: 3, attack: 5, release: 100, makeup: 5 })),
 			act("a bathroom", params("one", { revOn: true, revType: "room", revSize: 20, revDecay: 1.1, revPreDelay: 0, revTone: 80, revMix: 35 }), sounds("effect", "one", { effect: "reverb", style: "bathroom" })),
 			act("a gate", params("voice", { gateOn: true, gateThreshold: -50, gateReduction: -12 }), sounds("effect", "voice", { effect: "gate", threshold: -50, reduction: -12 })),

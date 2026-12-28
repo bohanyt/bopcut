@@ -2,7 +2,7 @@
 namespace animation
 
 /// Why a message is refused: one line that also says what to send instead.
-pub struct Stop { pub why: str }
+pub struct Stop { pub why: str, pub plain: Option<Plain> = .None }
 
 pub fn stop(why: str) -> Stop { Stop { why: why.clone() } }
 
@@ -88,7 +88,7 @@ pub fn clips_under(ask: std.json.DocNode, s: project.Scene, key: str) -> Vec<str
     if sent.is_empty() { fail stop(NO_CLIP) }
     let out: Vec<str> = []
     for name in sent {
-        let id = id_of(s, name) ?? fail stop(no_clip(s, name))
+        let id = id_of(s, name) ?? fail stop(no_clip(s, name)).told("This clip is gone. Select another one.", "Klip ini sudah tidak ada. Pilih klip lain.")
         if !out.contains(id) { out.push(move id) }
     }
     out
@@ -110,7 +110,7 @@ pub fn free_clips(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { S
 }
 
 pub fn need_unlocked(s: project.Scene, ids: Vec<str>) fails { Stop } {
-    for id in ids { if is_locked(s, id) { fail stop("The clip \"${id}\" is locked, and only a person unlocks it. Leave it out.") } }
+    for id in ids { if is_locked(s, id) { fail stop("The clip \"${id}\" is locked, and only a person unlocks it. Leave it out.").told("This clip is locked. Unlock it first.", "Klip ini dikunci. Buka kuncinya dulu.") } }
 }
 
 pub fn is_locked(s: project.Scene, id: str) -> bool {
@@ -143,7 +143,7 @@ pub fn is_shown(c: project.Clip) -> bool {
 }
 
 pub fn need_shown(c: project.Clip) fails { Stop } {
-    if !is_shown(c) { fail stop("The clip \"${c.id}\" is a ${c.content.kind()} and has no place in the picture. Send the id of a video, an image, a text or a shape.") }
+    if !is_shown(c) { fail stop("The clip \"${c.id}\" is a ${c.content.kind()} and has no place in the picture. Send the id of a video, an image, a text or a shape.").told("This clip has no picture. Select a video, an image, a text or a shape.", "Klip ini tidak punya gambar. Pilih video, gambar, teks, atau bentuk.") }
 }
 
 pub fn is_text(c: project.Clip) -> bool { c.content is .Text(_) }
@@ -204,7 +204,7 @@ pub fn bound_in(c: project.Clip, seconds: f64) -> tempo.Time fails { Stop } {
 /// messages can have.
 pub fn others_in(ask: std.json.DocNode, known: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
-    let common: Vec<str> = ["v", "do", "mode", "scene", "clip", "clips", "over", "person"]
+    let common: Vec<str> = ["v", "do", "mode", "scene", "clip", "clips", "over", "person", "lang"]
     if !ask.is_object() { return out }
     let fields = ask.fields()
     while fields.next(ask) is .Some(at) {
@@ -228,5 +228,5 @@ pub fn stopped(why: timeline.Refusal, s: project.Scene) -> Stop {
         .NothingToSee => "The clip to follow is too small to see then. Send \"at\" with a time at which it shows.",
         _ => why.message(),
     }
-    stop(line)
+    Stop { why: line, plain: plain_refusal(why) }
 }

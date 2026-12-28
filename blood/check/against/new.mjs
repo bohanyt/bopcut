@@ -130,8 +130,8 @@ for (const script of scripts) {
 			}
 		}
 		for (const message of messages) {
-			const { do: message_name, ...fields } = resolve(message, saved(), { files, after });
-			const answer = host.message(message_name, { ...given(message_name, files), ...(action.person && AS_PERSON), ...fields });
+			const { do: message_name, body, ...fields } = resolve(message, saved(), { files, after });
+			const answer = host.message(message_name, { ...given(message_name, files), ...(action.person && AS_PERSON), ...fields }, body);
 			answers.push(answer);
 			if (!answer.ok) {
 				refused = `${message_name} ${JSON.stringify(fields).slice(0, 200)}: ${answer.why}`;

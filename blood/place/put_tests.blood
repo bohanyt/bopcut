@@ -140,3 +140,13 @@ test "a clip on a point of a photo, a tenth as wide as it" {
     set(mut c, "photo", [("transform.rotate", 71.0), ("transform.scaleX", 0.6), ("transform.scaleY", 0.6)])
     assert apart(c, "head", (0.5, 0.5), "photo", (0.25, 0.5), 1.0) < 0.5
 }
+
+test "a clip without a size gets none from a width" {
+    let c = with_params("head", [("transform.scaleX", 0.0), ("transform.scaleY", 0.0)])
+    let wanted = "\"head\" has no size at "
+    assert send(mut c, "put", r#"{"clip":"head","beside":"photo","side":"right","width":0.3}"#).starts_with(wanted)
+    assert send(mut c, "put", r#"{"clip":"head","on":"photo","width":0.3}"#).starts_with(wanted)
+    assert send(mut c, "set", r#"{"clip":"head","width":0.3}"#).starts_with(wanted)
+    let _ = send(mut c, "set", r#"{"clip":"head","scale":0.5,"width":0.3}"#)
+    assert number(c, "head", "transform.scaleX") > 0.1
+}

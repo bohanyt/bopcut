@@ -29,12 +29,13 @@ export function compare(theirs, ours, read) {
 	for (const title of here) if (!there.includes(title)) wrong.push(`check/BEHAVIOUR.md has a row that docs/behaviour.md has not: "${title}".`);
 	for (const [n, title] of here.entries()) if (here.indexOf(title) !== n) wrong.push(`"${title}" is there twice.`);
 	for (const [title, , held = ""] of rowsOf(ours)) {
-		const tests = [...held.matchAll(/`([\w/.-]+_tests\.blood|[\w/.-]+\.test\.mjs)` "([^"]+)"/g)];
+		const tests = [...held.matchAll(/`([\w/.-]+_tests\.blood|[\w/.-]+\.mjs)` "([^"]+)"/g)];
 		if (!tests.length && !/^open: \S/.test(held)) wrong.push(`"${title}" names no test and is not open.`);
 		for (const [, file, name] of tests) {
 			const text = read(file);
 			if (text === null) wrong.push(`"${title}": there is no ${file}.`);
-			else if (!text.includes(`test "${name}"`) && !text.includes(`test("${name}"`)) wrong.push(`"${title}": ${file} has no test "${name}".`);
+			// The runs in check/ give the name to their own check.
+			else if (!(/^check\//.test(file) ? [`"${name}"`] : [`test "${name}"`, `test("${name}"`]).some((words) => text.includes(words))) wrong.push(`"${title}": ${file} has no test "${name}".`);
 		}
 	}
 	return wrong;
@@ -51,6 +52,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url).toLowerCase() === process.
 	const wrong = compare(theirs, ours, text);
 	for (const line of wrong) console.error(line);
 	const rows = rowsOf(ours);
-	console.log(`${rows.length} rows: ${rows.filter(([, , held]) => !held.startsWith("open:")).length} held, ${rows.filter(([, , held]) => held.startsWith("open:")).length} open`);
+	const open = rows.filter(([, , held]) => held.startsWith("open:")).length;
+	const inPart = rows.filter(([, , held]) => /\. Open: /.test(held)).length;
+	console.log(`${rows.length} rows: ${rows.length - open - inPart} held, ${inPart} held in part, ${open} open`);
 	process.exitCode = wrong.length ? 1 : 0;
 }

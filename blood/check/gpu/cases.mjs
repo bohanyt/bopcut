@@ -343,6 +343,7 @@ gone("outside", "scene", [erase({ x: 1.4 })]);
 add("own-erase-crop", "own", [{ layer: layer("under") }, { layer: { source: { name: "over", crop: [0.25, 0.25, 0.5, 0.5] }, size: [270, 480], blend: "normal", looks: [look({ effects: [erase({ x: 0.5, y: 0.5, width: 0.2, height: 0.2 })] })] } }], { own: true });
 add("own-crop-blur", "own", [{ layer: layer("under") }, { layer: { source: { name: "over", crop: [0.25, 0.25, 0.5, 0.5] }, size: [270, 480], blend: "normal", looks: [look({ effects: [effect("blur", { intensity: 10 })] })] } }], { own: true });
 cases.push({ name: "own-gradient", group: "own", own: true, frame: { ...CANVAS, background: "linear-gradient(135deg, #ff0000 0%, #00ff00 50%, #0000ff 100%)", items: [{ layer: layer("shapes") }] } });
+cases.push({ name: "own-round-gradient", group: "own", own: true, frame: { ...CANVAS, background: "radial-gradient(ellipse at 25% 40%, #ff0000 0%, #00ff00 50%, #0000ff 100%)", items: [{ layer: layer("shapes") }] } });
 cases.push({ name: "own-blurred-back", group: "own", own: true, frame: { ...CANVAS, background: { pictures: ["card"], intensity: 20 }, items: [{ layer: layer("card") }] } });
 
 /**

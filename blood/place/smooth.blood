@@ -1,0 +1,264 @@
+/// From how the camera of a video shook to how each picture has to be moved. The way of the camera is added up picture by
+/// picture, smoothed, and each picture is laid where the smooth way has it. Only arithmetic: what was measured comes in
+/// a message, and the answer is a text for the clip.
+namespace place
+
+/// Where a picture lies in the first one: its middle in shares of the width for both ways, its turn in degrees, and the
+/// logarithm of its size. Also a step: how what is in a picture moved to the next one.
+@derive(Copy)
+priv struct Pose { x: f64 = 0.0, y: f64 = 0.0, turn: f64 = 0.0, size: f64 = 0.0 }
+
+priv const RADIAN: f64 = 0.017453292519943295
+/// In place of a step: another scene begins with this picture.
+priv const NEW_SCENE: i64 = -32768
+
+/// So many shares of the longest smoothing are tried, from none to all of it.
+priv const LEVELS: u64 = 16
+/// Seconds to each side over which the smoothing becomes another one.
+priv const EASES: f64 = 0.4
+/// Near an end the smoothing looks so many seconds farther to one side than to the other at most.
+priv const ONE_SIDED: f64 = 0.5
+/// A bell curve is over after so many times its width.
+priv const WIDE_ENOUGH: f64 = 2.5
+/// A little more than touches the corners, so that no edge shines in.
+priv const SPARE: f64 = 1.001
+
+/// A bell curve of so many seconds is laid over the way at most, and the picture is enlarged so many times at most.
+priv fn strength_of(like: str) -> (f64, f64) {
+    match like {
+        "light" => (0.3, 1.08),
+        "strong" => (1.2, 1.25),
+        _ => (0.6, 1.14),
+    }
+}
+
+/// The pose of the next picture.
+priv fn onwards(p: Pose, step: Pose) -> Pose {
+    let turn = p.turn - step.turn
+    let size = p.size - step.size
+    let c = std.f64.cos(turn * RADIAN) * std.f64.exp(size)
+    let s = std.f64.sin(turn * RADIAN) * std.f64.exp(size)
+    Pose { x: p.x - c * step.x + s * step.y, y: p.y - s * step.x - c * step.y, turn, size }
+}
+
+/// The step from one pose to another: the other way round.
+priv fn step_to(from: Pose, to: Pose) -> Pose {
+    let c = std.f64.cos(to.turn * RADIAN) / std.f64.exp(to.size)
+    let s = std.f64.sin(to.turn * RADIAN) / std.f64.exp(to.size)
+    let dx = from.x - to.x
+    let dy = from.y - to.y
+    Pose { x: c * dx + s * dy, y: c * dy - s * dx, turn: from.turn - to.turn, size: from.size - to.size }
+}
+
+/// Two poses added up, each number of them so many times.
+priv fn sum_of(a: Pose, times: f64, b: Pose, others: f64) -> Pose {
+    Pose { x: times * a.x + others * b.x, y: times * a.y + others * b.y, turn: times * a.turn + others * b.turn, size: times * a.size + others * b.size }
+}
+
+/// Part of the way from one pose to another.
+priv fn mixed(a: Pose, b: Pose, t: f64) -> Pose { sum_of(a, 1.0 - t, b, t) }
+
+/// How a picture with the pose `own` has to lie to be seen from the pose `to`: moved in shares of the width, turned, and
+/// the logarithm of how much larger.
+priv fn laid(own: Pose, to: Pose) -> Pose {
+    let c = std.f64.cos(to.turn * RADIAN) * std.f64.exp(-to.size)
+    let s = std.f64.sin(to.turn * RADIAN) * std.f64.exp(-to.size)
+    let dx = own.x - to.x
+    let dy = own.y - to.y
+    Pose { x: c * dx + s * dy, y: c * dy - s * dx, turn: own.turn - to.turn, size: own.size - to.size }
+}
+
+/// How many times larger all of it has to be for a picture that lies like this to fill the frame.
+priv fn zoom_for(p: Pose, shape: f64) -> f64 {
+    let c = std.f64.cos(p.turn * RADIAN)
+    let s = std.f64.sin(p.turn * RADIAN)
+    let size = std.f64.exp(p.size)
+    // Its middle in its own directions, and how far a corner of the frame reaches in them.
+    let u = abs(c * p.x + s * p.y) / size
+    let v = abs(c * p.y - s * p.x) / size
+    let w = 0.5
+    let h = 0.5 / shape
+    if u >= w || v >= h { return 1000.0 }
+    std.f64.max((abs(c) * w + abs(s) * h) / size / (w - u), (abs(s) * w + abs(c) * h) / size / (h - v)) * SPARE
+}
+
+/// One picture of what was measured. Without `known` nobody knows how it moved.
+@derive(Copy)
+priv struct Shook { time: f64, step: Pose, known: bool }
+
+/// The pictures of one scene, and where each lies.
+priv struct Shot { times: Vec<f64>, poses: Vec<Pose> }
+
+/// One picture of which nobody knows how it moved, between others where that is known, begins another scene. Some of them
+/// together are a flash or a dark moment: there it goes on as it did. After more than half a second it is another scene.
+priv fn shots_in(steps: Vec<Shook>) -> Vec<Shot> {
+    let out: Vec<Shot> = []
+    let times: Vec<f64> = [steps[0].time]
+    let poses: Vec<Pose> = [Pose {}]
+    let before = Pose {}
+    for i in 1..steps.len() {
+        let step = steps[i].step
+        if !steps[i].known {
+            let low = i
+            let high = i
+            while low > 1 && !steps[low - 1].known { low -= 1 }
+            while high + 1 < steps.len() && !steps[high + 1].known { high += 1 }
+            if high == low || steps[high].time - steps[low - 1].time > 0.5 {
+                out.push(Shot { times: times.clone(), poses: poses.clone() })
+                times = [steps[i].time]
+                poses = [Pose {}]
+                continue
+            }
+            step = before
+        }
+        before = step
+        times.push(steps[i].time)
+        let next = onwards(poses[poses.len() - 1], step)
+        poses.push(next)
+    }
+    out.push(Shot { times, poses })
+    out
+}
+
+/// Pictures a second. Times of a file are rounded: over all of it the rate is exact, when no picture is missing.
+priv fn pictures_a_second(steps: Vec<Shook>) -> f64 {
+    let apart: Vec<f64> = [steps[i].time - steps[i - 1].time for i in 1..steps.len()]
+    apart.sort_by_key { x => (x * 1000000.0).to_i64() }
+    let usual = apart[apart.len() / 2]
+    let over = (steps.len() - 1).to_f64() / (steps[steps.len() - 1].time - steps[0].time)
+    std.f64.clamp(if abs(over * usual - 1.0) < 0.02 { over } else { 1.0 / usual }, 1.0, 120.0)
+}
+
+/// The way of the camera as a text, with one step for each picture. None when it has too many pictures.
+priv fn way_of(steps: Vec<Shook>, shape: f64) -> Option<str> {
+    let shots = shots_in(steps)
+    let rate = pictures_a_second(steps)
+    let from = steps[0].time
+    let count = std.num.max(std.f64.round((steps[steps.len() - 1].time - from) * rate).to_u64() + 1, 2)
+    if count > picture.MOST_PICTURES { return .None }
+    let numbers: Vec<i64> = []
+    let shot: u64 = 0
+    let last: u64 = 0
+    let at: u64 = 0
+    // The way is written, not the steps: what one number loses the next one has back, and nothing adds up.
+    let written = Pose {}
+    for i in 0..count {
+        let time = from + i.to_f64() / rate
+        while shot + 1 < shots.len() && shots[shot + 1].times[0] <= time + 0.25 / rate { shot += 1 }
+        if i == 0 || shot != last {
+            last = shot
+            at = 0
+            written = Pose {}
+            numbers.append_move([if i > 0 { NEW_SCENE } else { 0 }, 0, 0, 0])
+            continue
+        }
+        let n = shots[shot].times.len()
+        while at + 2 < n && shots[shot].times[at + 1] <= time { at += 1 }
+        let pose = Pose {}
+        if n > 1 {
+            let a = shots[shot].times[at]
+            let b = shots[shot].times[at + 1]
+            pose = mixed(shots[shot].poses[at], shots[shot].poses[at + 1], std.f64.clamp((time - a) / (b - a), 0.0, 1.0))
+        }
+        let four = fine(step_to(written, pose))
+        written = onwards(written, coarse(four[0], four[1], four[2], four[3]))
+        numbers.append_move(four)
+    }
+    .Some(picture.track_text(rate, from, shape, numbers))
+}
+
+/// The whole numbers a pose or a step is written with, and the other way round.
+priv fn fine(p: Pose) -> Vec<i64> { [nearest(p.x * picture.UNITS[0]), nearest(p.y * picture.UNITS[1]), nearest(p.turn * picture.UNITS[2]), nearest(p.size * picture.UNITS[3])] }
+priv fn coarse(x: i64, y: i64, turn: i64, size: i64) -> Pose { Pose { x: x.to_f64() / picture.UNITS[0], y: y.to_f64() / picture.UNITS[1], turn: turn.to_f64() / picture.UNITS[2], size: size.to_f64() / picture.UNITS[3] } }
+priv fn nearest(x: f64) -> i64 { std.f64.round(std.f64.clamp(x, -32767.0, 32767.0)).to_i64() }
+
+/// How each picture of a way has to be moved, as a text, and how much larger all of them have to be for no edge to show.
+priv fn steadier(way: str, like: str) -> Option<(str, f64)> {
+    let t = picture.track_from(way)?
+    let (longest, most) = strength_of(like)
+    let count = t.count()
+    let numbers: Vec<i64> = []
+    let zoom = 1.0
+    let first: u64 = 0
+    while first < count {
+        let poses: Vec<Pose> = [Pose {}]
+        let end = first + 1
+        while end < count && t.number(end, 0) != NEW_SCENE {
+            let next = onwards(poses[poses.len() - 1], coarse(t.number(end, 0), t.number(end, 1), t.number(end, 2), t.number(end, 3)))
+            poses.push(next)
+            end += 1
+        }
+        for p in steadied_shot(poses, t.shape, longest * t.rate, most, t.rate) {
+            zoom = std.f64.max(zoom, zoom_for(p, t.shape))
+            numbers.append_move(fine(p))
+        }
+        first = end
+    }
+    .Some((picture.track_text(t.rate, t.from, t.shape, numbers), std.f64.ceil(zoom * 10000.0) / 10000.0))
+}
+
+/// How each picture of a scene has to lie. Where the camera swings, all of the smoothing would push the picture out of
+/// its frame: there it is less.
+priv fn steadied_shot(way: Vec<Pose>, shape: f64, longest: f64, most: f64, rate: f64) -> Vec<Pose> {
+    let ease = std.f64.round(EASES * rate).to_u64()
+    // The way smoothed more and more.
+    let levels: Vec<Vec<Pose>> = [way.clone()]
+    for k in 1..LEVELS + 1 { levels.push(smoothed(way, longest * k.to_f64() / LEVELS.to_f64(), ONE_SIDED * rate)) }
+    // How much each picture can take, then no more than the pictures near it, and no sudden change.
+    let much: Vec<f64> = []
+    for i in 0..way.len() {
+        let level: u64 = 0
+        while level < LEVELS && zoom_for(laid(way[i], levels[level + 1][i]), shape) <= most { level += 1 }
+        much.push(level.to_f64())
+    }
+    let least: Vec<f64> = []
+    for i in 0..much.len() {
+        let low = much[i]
+        for k in i - std.num.min(i, ease)..std.num.min(i + ease + 1, much.len()) { low = std.f64.min(low, much[k]) }
+        least.push(low)
+    }
+    let out: Vec<Pose> = []
+    for i in 0..way.len() {
+        let sum = 0.0
+        // Outside of the scene its first and last picture stand for the others.
+        for k in 0..2 * ease + 1 { sum += least[if i + k < ease { 0 } else { std.num.min(i + k - ease, way.len() - 1) }] }
+        let level = sum / (2 * ease + 1).to_f64()
+        let low = std.num.min(std.f64.floor(level).to_u64(), LEVELS - 1)
+        out.push(laid(way[i], mixed(levels[low][i], levels[low + 1][i], level - low.to_f64())))
+    }
+    out
+}
+
+/// Each number as a straight line through those around it has it, near ones counting more: at an end the line goes on.
+/// There the curve is narrower, so that a swing shortly before the end doesn't carry the line past where it came to rest.
+priv fn smoothed(way: Vec<Pose>, widest: f64, spare: f64) -> Vec<Pose> {
+    // Away from the ends all pictures share these.
+    let weights: Vec<f64> = [std.f64.exp(-0.5 * i.to_f64() * i.to_f64() / (widest * widest)) for i in 0..std.f64.ceil(WIDE_ENOUGH * widest).to_u64() + 2]
+    let out: Vec<Pose> = []
+    for i in 0..way.len() {
+        let room = std.num.min(i, way.len() - 1 - i).to_f64() + spare
+        let wide = std.f64.min(widest, room / WIDE_ENOUGH)
+        let reach = std.num.max(std.f64.ceil(WIDE_ENOUGH * wide).to_u64(), 1)
+        let n = 0.0
+        let u = 0.0
+        let uu = 0.0
+        let sum = Pose {}
+        let along = Pose {}
+        for k in i - std.num.min(i, reach)..std.num.min(i + reach + 1, way.len()) {
+            let d = k.to_f64() - i.to_f64()
+            let w = if wide == widest { weights[if k < i { i - k } else { k - i }] } else { std.f64.exp(-0.5 * d * d / (wide * wide)) }
+            let p = way[k]
+            n += w
+            u += w * d
+            uu += w * d * d
+            sum = sum_of(sum, 1.0, p, w)
+            along = sum_of(along, 1.0, p, w * d)
+        }
+        let whole = n * uu - u * u
+        let is_line = whole > 0.000000001 * n * uu
+        let a: f64 = if is_line { uu / whole } else { 1.0 / n }
+        let b: f64 = if is_line { u / whole } else { 0.0 }
+        out.push(sum_of(sum, a, along, -b))
+    }
+    out
+}
