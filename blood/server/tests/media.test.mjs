@@ -50,7 +50,8 @@ async function start(t) {
 	const at = await folders(t);
 	const rooms = makeRooms(root);
 	const outside = new Outside({ root });
-	const files = new Files({ root, outside, folders: [at.footage, at.more], probe });
+	const still = async (path, second, to) => writeFile(to, `${path.split("/").at(-1)} ${second}`).then(() => true);
+	const files = new Files({ root, outside, folders: [at.footage, at.more], probe, still });
 	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files });
 	t.after(async () => {
 		agents.close();
@@ -350,6 +351,30 @@ test("two agents bring in files of one name at once: each gets an id of its own"
 	]);
 	assert.deepEqual(got.map((text) => /media=(\S+)/.exec(text)?.[1]).sort(), ["take-1", "take-1-2"], got.join("\n"));
 	assert.deepEqual(outside.kept("my-files", "media").files.map((file) => file.name).sort(), ["take 1 (2).mp4", "take 1.mp4"]);
+});
+
+test("a freeze gets its picture out of the video, also in a list that makes the clip", TIME, async (t) => {
+	const { root, agents, files, outside } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "My files" }, { do: "media.add", path: "take 1.mp4" }, { do: "place", media: "take-1", duration: 10, from: 20, id: "take" }] });
+	const bin = () => outside.kept("my-files", "media").files.map((file) => file.name);
+	const got = await agents.tool("do", { ops: [{ do: "speed", clip: "take", rate: 2 }, { do: "freeze", clip: "take", at: 1.5 }] });
+	assert.equal(got.ok, true, got.text);
+	assert.deepEqual(bin(), ["take 1.mp4", "take 1 at 23 s.png"]);
+	assert.equal(readFileSync(`${root}/my-files/media/take 1 at 23 s.png`, "utf8"), "take 1.mp4 23");
+	const picture = outside.kept("my-files", "media").files[1];
+	assert.deepEqual([picture.kind, picture.width, picture.height, picture.copied], ["image", 1920, 1080, true]);
+	assert.match((await agents.tool("read")).text, new RegExp(`image 1\\.5-3\\.5 of ${picture.id}`));
+	// In one step too. A freeze that is refused leaves no picture, and one outside the clip takes none.
+	assert.equal((await agents.tool("do", { ops: [{ do: "freeze", clip: "take", at: 0.5, duration: 1 }], one: true })).ok, true);
+	assert.equal(bin().length, 3);
+	assert.match(await one(agents, { do: "freeze", clip: "take", at: 0.25, duration: -1 }), /has to be above 0/);
+	await until(async () => (await files.copies("my-files")).length === 2, "the picture to go");
+	assert.equal(bin().length, 3);
+	assert.match(await one(agents, { do: "freeze", clip: "take", at: 99 }), /Send "at" between them/);
+	assert.equal(bin().length, 3);
+	files.still = async () => false;
+	assert.match(await one(agents, { do: "freeze", clip: "take", at: 0.25 }), /FFmpeg is not installed/);
+	assert.deepEqual((await readdir(`${root}/my-files/media`)).length, 2);
 });
 
 test("a 3D model comes into the bin, and a message about it is told what is in it", TIME, async (t) => {

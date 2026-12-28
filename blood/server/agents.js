@@ -19,6 +19,7 @@
 // writer was first: the operation is made again on what that writer left (so two agents never end
 // with one id), a few times, and then the agent is told to read and send again.
 
+import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import { below, Files } from "./files.js";
 import { directLink } from "./link.js";
@@ -40,6 +41,8 @@ const decoder = new TextDecoder();
 const REFUSED = Symbol("refused");
 /** Where the copy lies that was made for an operation. */
 const COPIED = Symbol("copied");
+/** The picture that was taken out of a video for an operation. */
+const STILL = Symbol("still");
 const PICTURE = /\.(png|jpe?g|webp|gif|bmp|avif|heic|svg)$/i;
 
 const no = (why, more) => ({ ok: false, ...more, why });
@@ -398,8 +401,11 @@ export class Agents {
 		}
 		// One operation sent bare, as {"do":"split","clip":"a1","at":3}.
 		if (ops === null && typeof args.do === "string") {
-			const { project: _p, one: _o, label: _l, ...op } = args;
-			ops = [op];
+			const { project: _p, one: _o, label, ...op } = args;
+			// The label of a list is its step's name. That of a package's operation is a field of it.
+			const own = label !== undefined && args.do.includes(".");
+			ops = [own ? { ...op, label } : op];
+			if (own) args = { ...args, label: undefined };
 		}
 		if (ops && !Array.isArray(ops)) ops = [ops];
 		if (!ops?.length) return no(NO_OPS);
@@ -500,9 +506,14 @@ export class Agents {
 		// What needs the disk is looked at first: the operations themselves then run in one breath.
 		const ops = [];
 		try {
-			for (const op of asked) ops.push(await this.#prepare(seat, project, op));
+			for (const op of asked) {
+				const ready = await this.#prepare(seat, project, op);
+				ops.push(one ? await this.#frozen(seat, project, ready) : ready);
+			}
 			return await this.#runAll(place, project, ops, one, results, label);
 		} finally {
+			// A picture whose freeze was refused goes too. One that a clip plays stays: the package says so.
+			for (const op of ops) if (op?.[STILL]) this.#send(seat, project, { do: "media.remove", media: op[STILL] }, false);
 			// A copy whose file did not come into the bin after all goes again.
 			const copies = ops.map((op) => op?.[COPIED]).filter(Boolean);
 			if (copies.length) {
@@ -549,7 +560,10 @@ export class Agents {
 				this.again += 1;
 			}
 		}
-		for (const op of ops) {
+		for (let i = 0; i < ops.length; i += 1) {
+			// The clip may be one that an operation before this made.
+			ops[i] = await this.#frozen(seat, project, ops[i]);
+			const op = ops[i];
 			let result;
 			let late = false;
 			for (let attempt = 1; ; attempt += 1) {
@@ -613,6 +627,57 @@ export class Agents {
 		} catch (error) {
 			if (error?.name !== "Refusal") throw error;
 			return { do: name, [REFUSED]: error.message };
+		}
+	}
+
+	/**
+	 * Takes the picture a video of the bin shows at `second` of the file into the bin, for the page
+	 * or an agent. Answers what `media.add` does.
+	 */
+	async still(project, media, second, who = "page") {
+		return this.#at(project, who, ({ seat }) => this.#still(seat, project, media, second)).catch((error) => {
+			if (error?.name === "Refusal") return no(error.message);
+			throw error;
+		});
+	}
+
+	async #still(seat, project, media, second) {
+		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === media);
+		if (file?.kind !== "video") throw new Refusal("call", `"${media}" is no video of this project: media.list shows the files.`);
+		if (!(typeof second === "number" && second >= 0)) throw new Refusal("call", '"second" is a moment of the file, in seconds.');
+		const real = await this.files.find(project, file.path);
+		const part = await this.files.place(project);
+		let path = part;
+		try {
+			if (!(await this.files.still(real, second, part))) throw new Refusal("call", 'The server can\'t take a picture out of a video: FFmpeg is not installed. Send "image" with the id of one.');
+			const wanted = `${file.name.replace(/\.[^.]*$/, "")} at ${Math.round(second * 100) / 100} s.png`;
+			const named = seat.message("media.name", { name: wanted, taken: await this.files.copies(project) });
+			if (!named.ok) throw new Refusal("call", named.why);
+			path = await this.files.settle(project, part, named.got.name);
+			const { size: bytes } = await stat(path);
+			const { width, height } = file;
+			const result = this.#send(seat, project, { do: "media.add", path, name: named.got.name, kind: "image", width, height, bytes, copied: true }, false);
+			if (!result.ok) throw new Refusal("call", result.why);
+			return result;
+		} catch (error) {
+			await this.files.drop(project, path).catch(() => {});
+			throw error;
+		}
+	}
+
+	/** An operation `freeze` without a picture gets one, taken out of the video at that moment. */
+	async #frozen(seat, project, op) {
+		if (!/^(agent\.)?freeze$/.test(String(op?.do)) || op.image !== undefined || typeof op.clip !== "string" || typeof op.at !== "number") return op;
+		const of = seat.message("media.of", { clip: op.clip, at: op.at, ...(op.scene !== undefined && { scene: op.scene }) });
+		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => of.ok && one.id === of.got.media);
+		// No such clip, a picture, or a moment outside the clip: `freeze` says so itself.
+		if (file?.kind !== "video" || of.got.second === undefined) return op;
+		try {
+			const { got } = await this.#still(seat, project, of.got.media, of.got.second);
+			return { ...op, image: got.media, [STILL]: got.media };
+		} catch (error) {
+			if (error?.name !== "Refusal") throw error;
+			return { do: op.do, [REFUSED]: error.message };
 		}
 	}
 
