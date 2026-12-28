@@ -1,0 +1,97 @@
+/// Captions from the words of a recording, and what happens to them when it is cut.
+namespace text
+
+test "a recording is captioned in one message, in a style with a name" {
+    let c = tall()
+    let before = project.save(c.project)
+    assert send(mut c, "caption", "{\"clip\":\"take\",\"style\":\"Bold\",\"words\":${TALK}}") == r#"ok {"captions":3,"track":"Captions","style":"Bold","from":0.5,"to":4.8}"#
+    assert texts(c.project) == "0.5-1.5 Halo semua, apa | 1.5-2.6 kabar hari ini? | 4-4.8 Oke."
+    assert times(c.project, "cap-2") == "kabar 0-0.4, hari 0.4-0.7, ini? 0.7-1.1"
+    assert setting(c.project, "cap-1", "fontSize") == "5" && setting(c.project, "cap-1", "caption.maxWidth") == "810"
+    assert setting(c.project, "cap-1", "transform.positionY") == "538" && setting(c.project, "cap-1", "caption.activeEnabled") == "true"
+    if c.project.scenes[0].clip("cap-1") is .Some(cap) { assert (cap.links.caption_of ?? "") == "take" && (cap.agent_id ?? "") == "cap-1" } else { assert false }
+    if c.project.scenes[0].tracks.overlay.get_view(0) is .Some(t) { assert t.name == "Captions" && t.kind == .Text } else { assert false }
+    assert undone(mut c) == before
+}
+
+test "without a style captions get the chosen one, or Bold in a tall frame and Keyword in a wide one" {
+    let c = tall()
+    assert send_with(mut c, "caption", r#"{"clip":"take"}"#, TALK).contains(r#""style":"Bold""#)
+    let d = wide()
+    assert send_with(mut d, "caption", r#"{"clip":"take"}"#, TALK).contains(r#""style":"Keyword""#)
+    let plain = wide()
+    assert !send_with(mut plain, "caption", r#"{"clip":"take","style":{}}"#, TALK).contains("style")
+    assert setting(plain.project, "cap-1", "fontWeight") == "null"
+}
+
+test "a caption has at most count words, and ends at a pause and at the end of a sentence" {
+    let c = tall()
+    let words = r#"[["the",0,0.4],["baker",0.5,0.9],["opens",1,1.4],["his",1.5,1.9],["shop",2,2.4]]"#
+    assert send_with(mut c, "caption", r#"{"clip":"take"}"#, words).starts_with("ok {\"captions\":2")
+    assert texts(c.project) == "0-1.4 the baker opens | 1.5-2.4 his shop"
+    let two = tall()
+    let _ = send_with(mut two, "caption", r#"{"clip":"take","count":2}"#, TALK)
+    assert texts(two.project) == "0.5-1.3 Halo semua, | 1.3-1.9 apa kabar | 1.9-2.7 hari ini? | 4-4.8 Oke."
+}
+
+test "times are seconds of the file: a clip that starts later in it, or plays faster, shows them where they are heard" {
+    let c = tall()
+    if c.project.scenes[0].clip("take") is .None { assert false }
+    assert act(mut c, [
+        project.Edit.set_clip("s", "take", .TrimStart(tempo.Time.seconds(30.0))), project.Edit.set_clip("s", "take", .TrimEnd(tempo.Time.seconds(10.0))),
+        project.Edit.set_clip("s", "take", .Retime(.Some(project.Retime { rate: 2.0 }))),
+    ])
+    assert send_with(mut c, "caption", r#"{"clip":"take"}"#, r#"[["before",29,29.5],["fast",32,34],["talk",34,35]]"#) == r#"ok {"captions":1,"track":"Captions","style":"Bold","from":1,"to":2.5,"notHeard":1}"#
+    assert texts(c.project) == "1-2.5 fast talk" && times(c.project, "cap-1") == "fast 0-1, talk 1-1.5"
+    assert send_with(mut c, "caption", r#"{"clip":"take","replace":true}"#, r#"[["never",1,2]]"#) == "None of these words are heard: \"take\" plays 30 to 50 s of its file. Send the times in seconds of the file."
+}
+
+test "words with odd times are put right, and filler words can stay out" {
+    let c = tall()
+    let words = r#"[{"text":"two words","start":1,"end":2},{"text":" ","start":2,"end":2.1},{"text":"over","start":2,"end":3},{"text":"umm","start":2.5,"end":2.9},{"text":"zero","start":2.9,"end":2.9}]"#
+    let _ = send_with(mut c, "caption", r#"{"clip":"take","count":9,"fillers":false}"#, words)
+    assert times(c.project, "cap-1") == "two 0-0.5~, words 0.5-1~, over 1-1.5, zero 1.9-1.91"
+}
+
+test "the same words are not captioned twice, but new captions can take the place of the old" {
+    let c = captioned()
+    assert send_with(mut c, "caption", r#"{"clip":"take"}"#, TALK).starts_with("7 of these words have captions already. Send text.count")
+    assert send_with(mut c, "caption", r#"{"clip":"take","count":6,"replace":true}"#, TALK).starts_with("ok {\"captions\":2")
+    assert texts(c.project) == "0.5-2.6 Halo semua, apa kabar hari ini? | 4-4.8 Oke."
+    let d = captioned()
+    assert persons(mut d, "cap-1", "caption")
+    assert send_with(mut d, "caption", r#"{"clip":"take","replace":true}"#, TALK).starts_with("A person set caption on the clip \"cap-1\".")
+}
+
+test "captions follow their recording when it moves, is cut, or gets another speed" {
+    let how = timeline.How { fps: tempo.Rate.AT_30, by: .Agent }
+    let moved = captioned()
+    let ids = timeline.Ids.new("n")
+    let edits = timeline.move_clips(moved.project.scenes[0], how, mut ids, ["take"], tempo.Time.seconds(1.0), .None) catch { _why => [] }
+    assert act(mut moved, move edits)
+    assert texts(moved.project) == "1.5-2.5 Halo semua, apa | 2.5-3.6 kabar hari ini? | 5-5.8 Oke."
+
+    let cut = captioned()
+    let less = timeline.cut_range(cut.project.scenes[0], how, mut ids, tempo.Time.seconds(1.5), tempo.Time.seconds(4.0)) catch { _why => [] }
+    assert act(mut cut, move less)
+    assert texts(cut.project) == "0.5-1.5 Halo semua, apa | 1.5-2.3 Oke."
+
+    let fast = captioned()
+    let twice = timeline.set_speed(fast.project.scenes[0], how, mut ids, ["take"], .Some(project.Retime { rate: 2.0 })) catch { _why => [] }
+    assert act(mut fast, move twice)
+    assert texts(fast.project) == "0.25-0.75 Halo semua, apa | 0.75-1.3 kabar hari ini? | 2-2.4 Oke."
+}
+
+test "refusals of captions say what to send" {
+    let c = tall()
+    assert send_with(mut c, "caption", "{}", TALK) == "Say what these words are of. Send \"clip\" with one of: take, or \"timeline\":true when the times are those of the timeline."
+    assert send(mut c, "caption", r#"{"clip":"take"}"#) == "The words are missing. ${WORDS_FORM}"
+    assert send(mut c, "caption", r#"{"clip":"take","words":[{"text":"a","start":1}]}"#) == "Word 1 (\"a\") has no end. ${WORDS_FORM}"
+    assert send(mut c, "caption", r#"{"clip":"take","words":[["a",-1,2]]}"#).starts_with("Word 1 (\"a\") plays from -1 to 2 s.")
+    assert send_with(mut c, "caption", r#"{"clip":"take","count":0}"#, TALK) == r#""count" is how many words a caption has at most, from 1 to 20, as {"count":3}."#
+    assert send_with(mut c, "caption", r#"{"media":"other"}"#, TALK).starts_with("No clip here plays the file \"other\". Send \"clip\" with one of: take")
+    assert send_with(mut c, "caption", r#"{"clip":"take","track":"main"}"#, TALK).starts_with("The track \"main\" is for video, not for texts.")
+    assert send_with(mut c, "caption", r#"{"timeline":true}"#, TALK).starts_with("ok")
+    assert send_with(mut c, "caption", r#"{"media":"rec"}"#, TALK).starts_with("The track \"Captions\" has a clip at 0.5 s already.")
+    assert send_with(mut c, "caption", r#"{"media":"rec","track":"Second"}"#, TALK).starts_with("ok")
+}

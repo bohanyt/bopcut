@@ -1,0 +1,7 @@
+/// Text and captions: titles, captions from the words of a recording, their styles, subtitle files and templates,
+/// as messages "text.NAME". `README.md` lists them.
+Package {
+    name: "text"
+    caps: []
+    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }, Dep { name: "picture" }]
+}

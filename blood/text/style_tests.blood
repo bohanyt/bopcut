@@ -1,0 +1,103 @@
+/// New texts, their look, and styles with a name.
+namespace text
+
+test "a title in one message: inside the frame, in its style, and undo gives the bytes of before" {
+    let c = tall()
+    let before = project.save(c.project)
+    assert send(mut c, "title", r#"{"text":"WAIT FOR IT","start":0,"duration":2,"id":"hook"}"#) == r#"ok {"clip":"hook","style":"Title"}"#
+    assert texts(c.project) == "0-2 WAIT FOR IT"
+    assert setting(c.project, "hook", "transform.positionY") == "-480" && setting(c.project, "hook", "textCase") == "\"upper\""
+    assert setting(c.project, "hook", "fontSize") == "15" && setting(c.project, "hook", "fit.width") == "810"
+    assert send(mut c, "add", r#"{"text":"An unbelievable championship","start":3}"#) == r#"ok {"clip":"text-1"}"#
+    assert setting(c.project, "text-1", "fontSize") == "5.2" && texts(c.project) == "0-2 WAIT FOR IT | 3-6 An unbelievable championship"
+    assert undone(mut c) == before
+}
+
+test "every short name of a look sets what the picture reads" {
+    let c = tall()
+    let _ = send(mut c, "add", r#"{"text":"Hi","id":"a","size":9}"#)
+    assert setting(c.project, "a", "fontSize") == "9" && setting(c.project, "a", "fit.width") == "null"
+    let look = r##"{"clip":"a","font":"Inter","color":"#ff0000","align":"left","bold":true,"italic":true,"underline":true,"case":"upper","lineHeight":1.4,"spacing":2,"background":"#000000","box":"line","radius":12,"outline":"#112233","glow":"#00ffff","x":100,"y":-200,"opacity":0.5,"in":"pop","out":"fade","spoken":"#ffff00","important":"#00ff00","importantSize":1.3,"reveal":true}"##
+    assert send(mut c, "style", look) == r#"ok {"texts":1}"#
+    let wanted: Vec<(str, str)> = [
+        ("fontFamily", "\"Inter\""), ("color", "\"#ff0000\""), ("textAlign", "\"left\""), ("fontWeight", "\"bold\""), ("fontStyle", "\"italic\""),
+        ("textDecoration", "\"underline\""), ("textCase", "\"upper\""), ("lineHeight", "1.4"), ("letterSpacing", "2"), ("background.enabled", "true"),
+        ("background.color", "\"#000000\""), ("background.shape", "\"line\""), ("background.cornerRadius", "12"), ("stroke.inner.color", "\"#112233\""),
+        ("stroke.inner.width", "0.12"), ("shadow.color", "\"#00ffff\""), ("shadow.offsetY", "0"), ("shadow.opacity", "1"), ("transform.positionX", "100"),
+        ("transform.positionY", "-200"), ("opacity", "0.5"), ("animation.in", "\"pop\""), ("animation.out", "\"fade\""), ("caption.activeEnabled", "true"),
+        ("caption.activeColor", "\"#ffff00\""), ("caption.highlightColor", "\"#00ff00\""), ("caption.highlightScale", "1.3"), ("caption.reveal", "true"),
+    ]
+    for (key, value) in wanted { assert setting(c.project, "a", key) == value }
+    assert send(mut c, "style", r#"{"clip":"a","glow":false,"outline":false,"background":false,"spoken":false,"style":{"caption.wordSpacing":0.5}}"#) == r#"ok {"texts":1}"#
+    assert setting(c.project, "a", "shadow.opacity") == "0" && setting(c.project, "a", "stroke.inner.width") == "0" && setting(c.project, "a", "background.enabled") == "false"
+    assert setting(c.project, "a", "caption.activeEnabled") == "false" && setting(c.project, "a", "caption.wordSpacing") == "0.5"
+}
+
+test "a style by its name replaces the old look, and leaves words, size and place" {
+    let c = tall()
+    let _ = send(mut c, "add", r#"{"text":"Hi","id":"a","size":9,"y":300}"#)
+    assert send(mut c, "style", r#"{"clip":"a","style":"box"}"#) == r#"ok {"texts":1,"style":"Box"}"#
+    assert setting(c.project, "a", "background.enabled") == "true" && setting(c.project, "a", "color") == "\"#111111\""
+    assert send(mut c, "style", r##"{"clip":"a","style":"Bold","color":"#eeeeee"}"##) == r#"ok {"texts":1,"style":"Bold"}"#
+    assert setting(c.project, "a", "background.enabled") == "null" && setting(c.project, "a", "color") == "\"#eeeeee\""
+    assert setting(c.project, "a", "caption.activeColor") == "\"#ffd60a\"" && setting(c.project, "a", "stroke.inner.width") == "0.12"
+    assert setting(c.project, "a", "fontSize") == "9" && setting(c.project, "a", "transform.positionY") == "300" && texts(c.project) == "0-3 Hi"
+    assert send(mut c, "style", r##"{"clip":"a","style":"Bold","color":"#eeeeee"}"##) == SAME
+}
+
+test "a look is saved under a name, used again, chosen for what comes, replaced and forgotten" {
+    let c = tall()
+    let before = project.save(c.project)
+    let _ = send(mut c, "add", r##"{"text":"Hi","id":"a","size":9,"color":"#ff8800","in":"pop"}"##)
+    assert send(mut c, "save", r#"{"clip":"a","name":"Mine","default":true}"#) == r#"ok {"style":"Mine"}"#
+    assert send(mut c, "styles", "{}") == "{\"saved\":[\"Mine\"],\"starters\":[\"Bold\",\"Outline\",\"Box\",\"Keyword\",\"Pop\",\"Title\"],\"default\":\"Mine\"}\n"
+    assert send(mut c, "add", r#"{"text":"Two","id":"b","start":4}"#) == r#"ok {"clip":"b","style":"Mine"}"#
+    assert setting(c.project, "b", "color") == "\"#ff8800\"" && setting(c.project, "b", "fontSize") == "9" && setting(c.project, "b", "animation.in") == "\"pop\""
+    // The file keeps it.
+    let again = project.open(project.save(c.project)) catch { _bad => { assert false; return } }
+    assert std.text.join(saved_names(again), ",") == "Mine" && (chosen_style(again) ?? "") == "Mine"
+    // The same name from another text is the new look.
+    let _ = send(mut c, "style", r##"{"clip":"b","color":"#0000ff"}"##)
+    assert send(mut c, "save", r#"{"clip":"b","name":"Mine"}"#) == r#"ok {"style":"Mine"}"#
+    assert send(mut c, "style", r#"{"clip":"a","style":"Mine"}"#) == r#"ok {"texts":1,"style":"Mine"}"#
+    assert setting(c.project, "a", "color") == "\"#0000ff\""
+    assert send(mut c, "forget", r#"{"name":"Mine"}"#) == r#"ok {"forgotten":"Mine"}"#
+    assert saved_names(c.project).is_empty() && chosen_style(c.project).is_none()
+    assert undone(mut c) == before
+}
+
+test "what a person set on a text stays, unless the message says over" {
+    let c = captioned()
+    assert persons(mut c, "cap-1", "params.color")
+    assert send(mut c, "style", r##"{"clip":"cap-1","color":"#ff0000"}"##) == "A person set params.color on the clip \"cap-1\". Send the same with \"over\":true to change it anyway."
+    assert send(mut c, "style", r##"{"color":"#ff0000"}"##) == r#"ok {"texts":3,"kept":["cap-1 params.color"]}"#
+    assert setting(c.project, "cap-1", "color") == "null" && setting(c.project, "cap-2", "color") == "\"#ff0000\""
+    assert send(mut c, "style", r##"{"clip":"cap-1","color":"#ff0000","over":true}"##) == r#"ok {"texts":1}"#
+    assert setting(c.project, "cap-1", "color") == "\"#ff0000\""
+}
+
+test "a person's own change is marked, so that an agent leaves it" {
+    let c = captioned()
+    assert send(mut c, "style", r##"{"clip":"cap-2","color":"#00ff00","person":true}"##) == r#"ok {"texts":1}"#
+    assert send(mut c, "style", r##"{"clip":"cap-2","color":"#ff0000"}"##).starts_with("A person set params.color on")
+}
+
+test "refusals of a look say what to send" {
+    let c = tall()
+    assert send(mut c, "style", r#"{"style":"Bold"}"#) == "There are no captions here. Send \"clip\" with the id of a text, or text.caption first."
+    let _ = send(mut c, "add", r#"{"text":"Hi","id":"a"}"#)
+    assert send(mut c, "style", r#"{"clip":"zz","style":"Bold"}"#) == "There is no clip \"zz\". Send one of: a."
+    assert send(mut c, "style", r#"{"clip":"take","style":"Bold"}"#) == "The clip \"take\" is audio, not a text. Send one of: a."
+    assert send(mut c, "style", r#"{"clip":"a","color":"redish"}"#) == r##""color" is a color, as {"color":"#ffd60a"}."##
+    assert send(mut c, "style", r#"{"clip":"a","size":0}"#) == r#""size" is a number from 1, as {"size":15}."#
+    assert send(mut c, "style", r#"{"clip":"a","align":"middle"}"#) == r#""align" is one of: left, center, right."#
+    assert send(mut c, "style", r#"{"clip":"a","style":"Neon"}"#) == "There is no style \"Neon\". Send one of: Bold, Outline, Box, Keyword, Pop, Title."
+    assert send(mut c, "style", r##"{"clip":"a","colour":"#fff"}"##).starts_with("\"colour\" means nothing here. Send one of: clip, track, style, or of the look: font, size, color")
+    assert send(mut c, "style", r#"{"clip":"a","style":{"glow.size":3}}"#).starts_with("There is no text setting \"glow.size\". Send one of: font")
+    assert send(mut c, "style", r#"{"clip":"a"}"#).starts_with("Send \"style\" with a name (Bold, Outline")
+    assert send(mut c, "add", "{}") == r#"Send "text" with the words to show, as {"text":"WAIT FOR IT","start":0,"duration":2}."#
+    assert send(mut c, "add", r#"{"text":"Hi","id":"a"}"#).starts_with("There is a clip \"a\" already.")
+    assert send(mut c, "save", r#"{"clip":"a","name":"  "}"#).starts_with("Send \"name\" with what the style is called")
+    assert send(mut c, "forget", r#"{"name":"Mine"}"#) == "There is no saved style \"Mine\". There are no saved styles: text.save makes one."
+    assert send(mut c, "fly", "{}") == "unknown"
+}

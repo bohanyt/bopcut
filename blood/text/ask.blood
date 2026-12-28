@@ -1,0 +1,261 @@
+/// What the messages here share: reading their line, naming what there is in a refusal, and making a step.
+namespace text
+
+/// Why a message can't be done: one line, with what to send instead.
+priv struct Stop { why: str }
+
+priv fn stop(why: str) -> Stop { Stop { why: why.clone() } }
+
+priv const NO_SCENE: str = "There is no such scene. Leave \"scene\" out for the one that is open."
+priv const SAME: str = "Nothing changes: it is so already."
+
+/// A time of the message, given in seconds.
+// A field of the wrong kind stops the message with the line that names it and what to send.
+
+priv fn field_text(ask: std.json.DocNode, key: str) -> Option<str> fails { Stop } {
+    let read = feature.text(ask, key) catch { wrong => fail stop(wrong.why) }
+    read
+}
+
+priv fn field_number(ask: std.json.DocNode, key: str) -> Option<f64> fails { Stop } {
+    let read = feature.number(ask, key) catch { wrong => fail stop(wrong.why) }
+    read
+}
+
+priv fn field_flag(ask: std.json.DocNode, key: str) -> Option<bool> fails { Stop } {
+    let read = feature.flag(ask, key) catch { wrong => fail stop(wrong.why) }
+    read
+}
+
+priv fn time_of(ask: std.json.DocNode, key: str) -> Option<tempo.Time> fails { Stop } {
+    let seconds = field_number(ask, key)? ?? return .None
+    .Some(tempo.Time.seconds(seconds))
+}
+
+priv fn sec(t: tempo.Time) -> str { num(t.to_seconds()) }
+
+/// A number with at most three places after the point.
+priv fn num(x: f64) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, x, 3)
+    out
+}
+
+priv fn is_text(c: project.Clip) -> bool {
+    match c.content {
+        .Text(_) => true,
+        _ => false,
+    }
+}
+
+/// A text that shows spoken words: it has their times, or it goes with a recording.
+priv fn is_caption(c: project.Clip) -> bool {
+    match c.content {
+        .Text(.Some(_)) => true,
+        .Text(.None) => c.links.caption_of.is_some(),
+        _ => false,
+    }
+}
+
+priv fn is_heard(c: project.Clip) -> bool {
+    match c.content {
+        .Video(_) => c.source_audio,
+        .Sound(_) => true,
+        .LibrarySound(_) => true,
+        _ => false,
+    }
+}
+
+/// The ids of the clips for which `wanted` holds, in the order of time: at most twelve, for a refusal.
+priv fn ids_of(s: project.Scene, wanted: project.Clip -> bool) -> str {
+    let ids: Vec<str> = []
+    let count: u64 = 0
+    for at in in_time(s, wanted) {
+        if ids.len() < 12 { ids.push(at.clone()) }
+        count += 1
+    }
+    if count > 12 { ids.push("and ${count - 12} more") }
+    std.text.join(ids, ", ")
+}
+
+/// The ids of the clips for which `wanted` holds, in the order of time.
+priv fn in_time(s: project.Scene, wanted: project.Clip -> bool) -> Vec<str> {
+    let places = s.clips_where(wanted)
+    let found: Vec<(i64, str)> = []
+    for place in places { if s.clip_at(place) is .Some(c) { found.push((c.start.ticks, c.id.clone())) } }
+    found.sort_by({ a, b => a.0.cmp(b.0) })
+    [x.1.clone() for x in found]
+}
+
+priv fn no_text(s: project.Scene, id: str) -> str {
+    let ids = ids_of(s, { c => is_text(c) })
+    let what = if s.clip(id) is .Some(c) { "The clip \"${id}\" is ${c.content.kind()}, not a text." } else { "There is no clip \"${id}\"." }
+    if ids.is_empty() { return "${what} This scene has no texts: send text.add or text.caption first." }
+    "${what} Send one of: ${ids}."
+}
+
+/// The text clip that `"clip"` names, which nobody locked.
+priv fn one_text(ask: std.json.DocNode, s: project.Scene) -> str fails { Stop } {
+    let id = field_text(ask, "clip")? ?? fail stop("\"clip\" is missing. Send the id of a text, as {\"clip\":\"cap-1\"}: text.list shows them.")
+    let c = s.clip(id) ?? fail stop(no_text(s, id))
+    if !is_text(c) { fail stop(no_text(s, id)) }
+    if is_shut(s, c) { fail stop(shut_line(id)) }
+    id
+}
+
+priv fn shut_line(id: str) -> str { "The clip \"${id}\" is locked, and only a person unlocks it. Leave it as it is." }
+
+/// The clip or its track is locked.
+priv fn is_shut(s: project.Scene, c: project.Clip) -> bool {
+    if c.locked { return true }
+    let track = s.track_of(c.id) ?? return false
+    if s.track(track) is .Some(t) { t.locked } else { false }
+}
+
+/// The track with this id, or else the first with this name.
+priv fn named_track(s: project.Scene, name: str) -> Option<view project.Track> {
+    if s.track(name) is .Some(t) { return .Some(t) }
+    for place in s.track_places() {
+        if s.track_at(place) is .Some(t) { if t.name == name { return .Some(t) } }
+    }
+    .None
+}
+
+/// The names of the tracks for texts, or their ids where they have none.
+priv fn text_tracks(s: project.Scene) -> str {
+    let names: Vec<str> = []
+    for t in s.tracks.overlay { if t.kind == .Text { names.push(if t.name.is_empty() { t.id.clone() } else { t.name.clone() }) } }
+    if names.is_empty() { "none yet" } else { std.text.join(names, ", ") }
+}
+
+/// The texts a message is about: the one in `"clip"`, those on the track `"track"`, or without both all captions of
+/// the scene. Locked ones are left out, but one that is named is refused.
+priv fn texts_of(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { Stop } {
+    if feature.has(ask, "clip") { return [one_text(ask, s)?] }
+    let on_track = field_text(ask, "track")?
+    if on_track is .Some(name) {
+        let t = named_track(s, name) ?? fail stop("There is no track \"${name}\". Send one of: ${text_tracks(s)}.")
+        let on = t.id.clone()
+        let ids = in_time(s, { c => is_text(c) && !is_shut(s, c) && (s.track_of(c.id) ?? "") == on })
+        if ids.is_empty() { fail stop("The track \"${name}\" has no texts that can be changed. Send one of: ${text_tracks(s)}.") }
+        return ids
+    }
+    let ids = in_time(s, { c => is_caption(c) && !is_shut(s, c) })
+    if ids.is_empty() { fail stop("There are no captions here. Send \"clip\" with the id of a text, or text.caption first.") }
+    ids
+}
+
+/// Refuses a name of the line that means nothing here, so that a slip is not lost. `known` are the names of the
+/// message, with a space between them; `looks` lets those of a look through as well.
+priv fn check_names(ask: std.json.DocNode, known: str, looks: bool) fails { Stop } {
+    let names = std.text.split(known, " ")
+    if !ask.is_object() { return }
+    let fields = ask.fields()
+    while fields.next(ask) is .Some(x) {
+        let key = x.key_str()
+        if names.contains(key) || EVERYWHERE.any({ n => n == key }) || (looks && LOOK_NAMES.any({ n => n == key })) { continue }
+        let more = if looks { ", or of the look: ${std.text.join([n.clone() for n in LOOK_NAMES], ", ")}" } else { "" }
+        fail stop("\"${key}\" means nothing here. Send one of: ${std.text.join(names, ", ")}${more}.")
+    }
+}
+
+/// The names every message has.
+priv const EVERYWHERE: [str; 6] = ["v", "do", "mode", "scene", "over", "person"]
+
+/// How the rules of `timeline` are to take the message: as an agent's, or with `"person":true` as a person's.
+priv fn how_of(ask: std.json.DocNode, p: project.Project) -> timeline.How fails { Stop } {
+    let ripple: timeline.Ripple = if p.settings.ripples_main { .Main } else { .Off }
+    let person = field_flag(ask, "person")? ?? false
+    let over = field_flag(ask, "over")? ?? false
+    timeline.How { fps: p.settings.fps, ripple, by: if person { .Person } else { .Agent }, over }
+}
+
+/// The step of a message, all of it or none. What a person set on a clip stays, unless the message says `"over"`.
+priv fn step(ask: std.json.DocNode, p: project.Project, label: str, move edits: Vec<project.Edit>, v: feature.Values) -> feature.Reply fails { Stop } {
+    let done = allowed(ask, p, move edits)?
+    if done.kept.len() > 0 {
+        let first = done.kept[0].clip.clone()
+        let fields: Vec<str> = []
+        for k in done.kept { if k.clip == first { fields.push(k.field.clone()) } }
+        fail stop(persons_line(first, fields))
+    }
+    if done.edits.is_empty() { fail stop(SAME) }
+    let timeline.Kept { edits: left, .. } = move done
+    .Does { label: label.clone(), edits: left, values: v.done() }
+}
+
+/// The step of edits that `timeline` made. It has looked after what a person set already.
+priv fn made(label: str, move edits: Vec<project.Edit>, v: feature.Values) -> feature.Reply fails { Stop } {
+    if edits.is_empty() { fail stop(SAME) }
+    .Does { label: label.clone(), edits, values: v.done() }
+}
+
+/// As `step`, but what a person set is left out, and the rest is done. `"kept"` in the answer names it.
+priv fn step_where_free(ask: std.json.DocNode, p: project.Project, label: str, move edits: Vec<project.Edit>, move v: feature.Values) -> feature.Reply fails { Stop } {
+    let done = allowed(ask, p, move edits)?
+    if done.edits.is_empty() {
+        if done.kept.len() > 0 { fail stop(persons_line(done.kept[0].clip, [done.kept[0].field.clone()])) }
+        fail stop(SAME)
+    }
+    if !done.kept.is_empty() {
+        let names = std.text.join([feature.quoted("${k.clip} ${k.field}") for k in done.kept], ",")
+        v.json("kept", "[${names}]")
+    }
+    let timeline.Kept { edits: left, .. } = move done
+    .Does { label: label.clone(), edits: left, values: v.done() }
+}
+
+priv fn allowed(ask: std.json.DocNode, p: project.Project, move edits: Vec<project.Edit>) -> timeline.Kept fails { Stop } {
+    if (field_flag(ask, "person")? ?? false) { return timeline.Kept { edits: timeline.claimed(p, move edits), kept: [] } }
+    if (field_flag(ask, "over")? ?? false) { return timeline.Kept { edits, kept: [] } }
+    timeline.keep_persons(p, move edits)
+}
+
+priv fn persons_line(clip: str, fields: Vec<str>) -> str {
+    "A person set ${std.text.join(fields, ", ")} on the clip \"${clip}\". Send the same with \"over\":true to change it anyway."
+}
+
+/// The first words of a text, on one line: what a clip is called.
+priv fn short(text: str) -> str {
+    let words = std.text.split_whitespace(text)
+    if words.len() <= 8 { return std.text.join(words, " ") }
+    words.truncate(8)
+    let first = std.text.join(words, " ")
+    "${first}..."
+}
+
+/// The frame a scene is shown in.
+priv fn frame_of(p: project.Project, s: project.Scene) -> project.Size {
+    let size = if s.canvas is .Some(own) { own } else { p.settings.canvas }
+    // A file can have any numbers.
+    let good = size.width.is_finite() && size.height.is_finite() && size.width >= 1.0 && size.height >= 1.0
+    if good { size } else { project.Size { width: 1920.0, height: 1080.0 } }
+}
+
+priv fn is_tall(frame: project.Size) -> bool { frame.height > frame.width }
+
+/// The share of the frame's width that a text may take. A phone's buttons lie over the right edge of a tall one.
+priv fn width_share(frame: project.Size) -> f64 { if is_tall(frame) { 0.75 } else { 0.8 } }
+
+/// The ids of all clips of the project, and the names agents gave them.
+priv fn names_used(p: project.Project) -> Set<str> {
+    let used: Set<str> = Set.new()
+    for s in p.scenes {
+        for at in s.clips_where({ _ => true }) {
+            if s.clip_at(at) is .Some(c) {
+                let _ = used.insert(c.id.clone())
+                if c.agent_id is .Some(name) { let _ = used.insert(name.clone()) }
+            }
+        }
+    }
+    used
+}
+
+/// The first of "cap-1", "cap-2" and so on that nobody has, from the number `next` on. From then on it is taken.
+priv fn next_name(mut used: Set<str>, prefix: str, mut next: u64) -> str {
+    loop {
+        let name = "${prefix}${next}"
+        next += 1
+        if used.insert(name.clone()) { return name }
+    }
+}
