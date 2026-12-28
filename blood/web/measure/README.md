@@ -55,11 +55,11 @@ Checked by [`blood/check/measure`](../../check/measure) on made-up films of 640 
 | it leaves the picture and comes in elsewhere | 0.4 | 0.1 |
 | something like it passes in front | 0.3; 2.4 while half of it is hidden | 0.05 |
 | its look becomes another one within 3 seconds | 3.0 | 1.6 |
-| the shake, from one picture to the next | SHAKE | 0.1 |
-| the way the steps add up to, over 2 to 3 seconds | 1 held by hand; 3.2 over a swing of 800 points | |
+| the shake, from one picture to the next | 0.21, a quarter of the picture hidden by somebody who goes by included | 0.09 |
+| the way the steps add up to, over 2 to 3 seconds | 0.5 held by hand; 3.2 over a swing of 800 points | |
 | scene changes: 4 cuts, a slow change, one through black | the picture itself; 2 pictures; 8 pictures | none missing, none too many |
 
-On a computer without a graphics card one picture takes 6 to 18 ms with following, 15 ms with the shake, 5 ms with scene changes, most of it for reading the film. The page is not held up.
+On a computer without a graphics card one picture takes 8 to 37 ms with following, 20 ms with the shake, 6 ms with scene changes, most of it for reading the film. The page is not held up.
 
 | file | holds |
 |---|---|

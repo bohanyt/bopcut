@@ -5,7 +5,7 @@ name: Blood measuring
 on:
   workflow_dispatch:
   push:
-    branches: [gpu-drawer, blood-gabung, measure-try]
+    branches: [gpu-drawer, blood-gabung]
     paths: ['blood/web/measure/**', 'blood/check/measure/**', '.github/workflows/blood-measure.yml']
 
 permissions:

@@ -151,7 +151,10 @@ function place(canvas, p, size, k, blend) {
 	const turn = (k.turn * Math.PI) / 180;
 	const cos = Math.cos(turn);
 	const sin = Math.sin(turn);
-	const whole = k.turn === 0 && k.x === 0 && k.y === 0 && w === canvas.width && h === canvas.height && p.width === canvas.width && p.height === canvas.height && k.scaleX > 0 && k.scaleY > 0;
+	// A picture as large as it is drawn, on whole pixels, keeps its own.
+	const left = cx - w / 2;
+	const top = cy - h / 2;
+	const whole = k.turn === 0 && w === p.width && h === p.height && Number.isInteger(left) && Number.isInteger(top) && k.scaleX > 0 && k.scaleY > 0;
 	const far = Math.hypot(w, h) / 2 + 2;
 	const s = [0, 0, 0, 0];
 	const one = [0, 0, 0, 0];
@@ -159,7 +162,9 @@ function place(canvas, p, size, k, blend) {
 		for (let x = 0; x < canvas.width; x++) {
 			const i = (y * canvas.width + x) * 4;
 			if (whole) {
-				for (let c = 0; c < 4; c++) s[c] = p.d[i + c] * k.opacity;
+				if (x < left || y < top || x >= left + w || y >= top + h) continue;
+				const from = ((y - top) * w + x - left) * 4;
+				for (let c = 0; c < 4; c++) s[c] = p.d[from + c] * k.opacity;
 				composite(canvas.d, i, s, blend);
 				continue;
 			}
