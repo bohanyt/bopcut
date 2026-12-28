@@ -98,7 +98,8 @@ test("the steps of the guide `talk` run as they stand, and cameras, microphones 
 		],
 	);
 	for (const scene of cuts) {
-		const main = scene.tracks.main.elements;
+		// A piece that was cut off stands at the end of the list.
+		const main = scene.tracks.main.elements.toSorted((a, b) => a.startTime - b.startTime);
 		const sounds = scene.tracks.audio.flatMap((track) => track.elements);
 		const texts = scene.tracks.overlay.flatMap((track) => track.elements).filter((clip) => clip.captionOf);
 		const inner = project.scenes.find((one) => one.id === main[0].sceneId);
@@ -108,7 +109,7 @@ test("the steps of the guide `talk` run as they stand, and cameras, microphones 
 
 		const end = main.at(-1).startTime + main.at(-1).duration;
 		// Before the first word 1 s, and 2.5, 3 and 7.5 s without a word are gone, but for the breath that stays.
-		assert.ok(end / SECOND < 60 - 12 && end / SECOND > 60 - 14.5, `${end / SECOND} s long`);
+		assert.ok(end / SECOND < 60 - 12 && end / SECOND > 60 - 14.5, `${end / SECOND} s long: ${JSON.stringify(main.map((clip) => [clip.startTime / SECOND, clip.duration / SECOND, clip.trimStart / SECOND]))}`);
 		let looked = 0;
 		for (let at = 0.25; at < end / SECOND; at += 0.5) {
 			const shown = main.find((clip) => isAt(clip, at));
