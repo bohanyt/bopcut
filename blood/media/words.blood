@@ -1,0 +1,122 @@
+/// The words of a recording: what is said in it, each word with its start and its end in seconds of the file.
+/// A program that hears them makes the list. Here it is checked and put in order; the server keeps it beside
+/// the project and gives it to the messages that ask for it (`wants.txt`: words).
+namespace media
+
+priv struct Word { text: str, start: f64, end: f64, highlight: bool }
+
+priv const WORDS_FORM: str = "Send \"words\" as a list with times in seconds of the file: {\"words\":[{\"text\":\"so\",\"start\":0.5,\"end\":0.8}]}, or [[\"so\",0.5,0.8]]."
+/// More than a recording of a whole day holds.
+priv const MOST_WORDS: u64 = 200000
+/// So many lines an agent gets of what is said, and then where to go on.
+priv const MOST_LINES: u64 = 60
+
+priv fn wrong_words(why: str) -> feature.Wrong { feature.Wrong { why: why.clone() } }
+
+/// Reads a list of words, each an object or a list of the word, its start and its end. In the order of their
+/// starts.
+priv fn words_of(list: std.json.DocNode) -> Vec<Word> fails { feature.Wrong } {
+    let out: Vec<Word> = []
+    if !list.is_array() { fail wrong_words(WORDS_FORM) }
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        if out.len() >= MOST_WORDS { fail wrong_words("These are more than ${MOST_WORDS} words. Send the words of one recording.") }
+        let text: Option<str> = if n.is_array() { if n.at(0) is .Some(x) { x.as_str() } else { .None } } else if n.is_object() { if n.get("text") is .Some(x) { x.as_str() } else { .None } } else { .None }
+        let from: Option<f64> = if n.is_array() { if n.at(1) is .Some(x) { x.as_f64() } else { .None } } else if n.is_object() { if n.get("start") is .Some(x) { x.as_f64() } else { .None } } else { .None }
+        let to: Option<f64> = if n.is_array() { if n.at(2) is .Some(x) { x.as_f64() } else { .None } } else if n.is_object() { if n.get("end") is .Some(x) { x.as_f64() } else { .None } } else { .None }
+        let word = text ?? ""
+        let start = from ?? -1.0
+        let end = to ?? -1.0
+        if word.trim().is_empty() || !(start >= 0.0 && end >= start && end < 1000000.0) {
+            fail wrong_words("Word ${out.len() + 1} lacks its text or its times. ${WORDS_FORM}")
+        }
+        let highlight: bool = if n.is_object() { flag_in(n, "highlight") ?? false } else { false }
+        out.push(Word { text: word, start, end, highlight })
+    }
+    out.sort_by({ a, b => tempo.Time.seconds(a.start).cmp(tempo.Time.seconds(b.start)) })
+    out
+}
+
+priv fn word_json(w: Word) -> str {
+    let v = feature.Values.new()
+    v.text("text", w.text)
+    v.number("start", w.start)
+    v.number("end", w.end)
+    if w.highlight { v.flag("highlight", true) }
+    v.done()
+}
+
+priv fn words_json(words: Vec<Word>) -> str {
+    let parts: Vec<str> = []
+    for w in words { parts.push(word_json(w)) }
+    let inner = std.text.join(parts, ",")
+    "[${inner}]"
+}
+
+/// Takes the words of a recording. The answer gives them back in their order, for the server to keep, and the
+/// bin with their count. An empty list takes them away.
+priv fn set_words(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
+    let b = bin_of(ask)
+    let id = feature.text(ask, "media")? ?? return feature.refuses(NO_FILE)
+    let i = place_of(b, id) ?? return feature.refuses(no_file(b, id))
+    let name = b.files[i].name.clone()
+    if b.files[i].kind == "image" { return feature.refuses("\"${name}\" is a picture: nothing is said in it.") }
+    let list = ask.get("words") ?? return feature.refuses("\"words\" is missing. ${WORDS_FORM}")
+    let words = words_of(list)?
+    let count = words.len()
+    if count > 0 {
+        if b.files[i].duration is .Some(long) {
+            let last = words[count - 1].end
+            if last > long + 1.0 { return feature.refuses("The last word ends at ${num(last)} s, and \"${name}\" is ${num(long)} s long. These are the words of another recording, or their times are not seconds of the file.") }
+        }
+    }
+    b.files[i].words = if count > 0 { .Some(count.to_i64().to_f64()) } else { .None }
+    let v = feature.Values.new()
+    v.text("media", id)
+    v.count("count", count)
+    v.json("words", words_json(words))
+    keeps(b, mut v)
+}
+
+priv fn ends_sentence(line: str) -> bool { line.ends_with(".") || line.ends_with("?") || line.ends_with("!") }
+
+/// What is said in a recording, for an agent that looks for a moment: a line for each stretch of speech with
+/// its seconds in the file. A pause, the end of a sentence or 14 words end a line. `"from"` and `"to"` pick a
+/// part. The server gives the words with the call.
+priv fn said(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
+    let list = ask.get("words") ?? return feature.refuses("Whose words? Send \"media\" with the id of a file, or \"clip\": media.list marks the files that have words.")
+    let words = words_of(list)?
+    let from = feature.number(ask, "from")? ?? 0.0
+    let to = feature.number(ask, "to")? ?? 1000000.0
+    if to < from { return feature.refuses("\"to\" is before \"from\". Send seconds of the file, as \"from\":10,\"to\":40.") }
+    let lines: Vec<str> = []
+    let line = ""
+    let start = 0.0
+    let end = 0.0
+    let count: u64 = 0
+    let next = -1.0
+    for w in words {
+        if w.end < from || w.start > to { continue }
+        if count > 0 && (w.start - end > 0.7 || count >= 14 || ends_sentence(line)) {
+            if lines.len() < MOST_LINES { lines.push("${num(start)}-${num(end)} ${line}") } else if next < 0.0 { next = start }
+            line = ""
+            count = 0
+        }
+        if count == 0 {
+            start = w.start
+            line = w.text.clone()
+        } else {
+            line = "${line} ${w.text}"
+        }
+        end = w.end
+        count += 1
+    }
+    if count > 0 {
+        if lines.len() < MOST_LINES { lines.push("${num(start)}-${num(end)} ${line}") } else if next < 0.0 { next = start }
+    }
+    let v = feature.Values.new()
+    v.count("lines", lines.len())
+    if lines.is_empty() { return .Says { values: v.done(), text: "Nothing is said there." } }
+    if next >= 0.0 { lines.push("More follows: send \"from\":${num(next)}.") }
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}

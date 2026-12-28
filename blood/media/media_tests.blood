@@ -87,6 +87,31 @@ test "the file of a clip, a new name, and a file that clips play stays in the bi
     assert send("remove", "{}") == r#""media" is missing. Send the id of a file, as "media":"take-1": media.list shows them."#
 }
 
+test "the words of a recording are checked, put in order and given back for the server to keep" {
+    let got = send("words", with_two(r#""media":"song","words":[["there",0.9,1.2],{"text":"Hello","start":0.5,"end":0.8,"highlight":true}]"#))
+    assert got.starts_with(r#"{"media":"song","count":2,"words":[{"text":"Hello","start":0.5,"end":0.8,"highlight":true},{"text":"there","start":0.9,"end":1.2}],"kept":{"files":["#)
+    assert got.ends_with(r#"{"id":"song","name":"song.mp3","path":"D:/in/song.mp3","kind":"audio","duration":180,"words":2}]}}"#)
+    // None takes them away.
+    assert send("words", with_two(r#""media":"take-1","words":[]"#)).contains(r#""bytes":1000},{"#)
+    assert send("words", with_two(r#""media":"song","words":[["late",200,200.5]]"#)) == r#"The last word ends at 200.5 s, and "song.mp3" is 180 s long. These are the words of another recording, or their times are not seconds of the file."#
+    assert send("words", with_two(r#""media":"song","words":[["a",0,1],["",1,2]]"#)).starts_with("Word 2 lacks its text or its times. Send \"words\" as a list")
+    assert send("words", with_two(r#""media":"song","words":[["a",2,1]]"#)).starts_with("Word 1 lacks its text or its times.")
+    assert send("words", with_two(r#""media":"song","words":"hello""#)).starts_with("Send \"words\" as a list")
+    assert send("words", with_two(r#""media":"song""#)).starts_with("\"words\" is missing. Send \"words\" as a list")
+    assert send("words", with_two(r#""media":"sing","words":[]"#)) == r#"There is no file "sing". Send one of: take-1, song."#
+}
+
+test "what is said reads as lines with their seconds, and a pause or the end of a sentence ends a line" {
+    let talk = r#""words":[["So",0.5,0.7],["this",0.7,0.9],["works.",0.9,1.4],["Then",1.5,1.8],["wait",1.8,2.1],["look",3.5,3.9],["here",3.9,4.2]]"#
+    let open = "{"
+    let close = "}"
+    assert send("said", "${open}${talk}${close}") == "{\"lines\":3}\n0.5-1.4 So this works.\n1.5-2.1 Then wait\n3.5-4.2 look here"
+    assert send("said", "${open}\"from\":1.6,\"to\":3,${talk}${close}") == "{\"lines\":1}\n1.5-2.1 Then wait"
+    assert send("said", "${open}\"from\":50,${talk}${close}") == "{\"lines\":0}\nNothing is said there."
+    assert send("said", "${open}\"from\":5,\"to\":2,${talk}${close}") == r#""to" is before "from". Send seconds of the file, as "from":10,"to":40."#
+    assert send("said", "{}") == r#"Whose words? Send "media" with the id of a file, or "clip": media.list marks the files that have words."#
+}
+
 test "a file found again has to be the same recording" {
     assert send("found", with_two(r#""media":"take-1","path":"E:/moved/Take 1.mp4","duration":62.52"#)).starts_with(r#"{"media":"take-1","name":"Take 1.mp4","kept":{"files":[{"id":"take-1","name":"Take 1.mp4","path":"E:/moved/Take 1.mp4","kind":"video","duration":62.52,"#)
     assert send("found", with_two(r#""media":"take-1","path":"E:/moved/other.mp4","duration":12.5"#)) == r#"The file there is 12.5 s long, and "Take 1.mp4" was 62.5 s: another recording. Send "over":true to take it anyway."#
