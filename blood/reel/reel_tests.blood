@@ -113,44 +113,80 @@ priv fn cell(r: Reel, table: u64, row: u64, n: u64) -> f64 {
     std.f64.from_bits(r.view()[std.f64.from_bits(r.view()[DIRECTORY + 2 * table]).to_u64() + row * WIDTH[table] + n])
 }
 
+/// How far the lines between the points of the sounds are from the sounds, looked at every `step` ticks.
+priv struct Apart { gain: f64 = 0.0, media: f64 = 0.0, points: f64 = 0.0, looks: f64 = 0.0 }
+
+priv fn compare_lines(mut apart: Apart, r: Reel, all: Vec<picture.Sound>, from: i64, to: i64, step: f64) needs { std.test.Asserts } {
+    for i in 0..all.len() {
+        let row = cell(r, SOUNDS, i, 12).to_u64()
+        apart.points += cell(r, SOUNDS, i, 13)
+        let time = std.num.max(from, all[i].start.ticks).to_f64()
+        let end = std.num.min(to, all[i].start.ticks + all[i].duration.ticks).to_f64()
+        assert cell(r, POINTS, row, 0) == time
+        assert cell(r, POINTS, row + cell(r, SOUNDS, i, 13).to_u64() - 1, 0) == end
+        while time < end {
+            while cell(r, POINTS, row + 1, 0) <= time { row += 1 }
+            let (a, b) = (cell(r, POINTS, row, 0), cell(r, POINTS, row + 1, 0))
+            assert a <= time && time < b
+            let share = (time - a) / (b - a)
+            let gain = cell(r, POINTS, row, 1) * (1.0 - share) + cell(r, POINTS, row + 1, 1) * share
+            let media = cell(r, POINTS, row, 2) * (1.0 - share) + cell(r, POINTS, row + 1, 2) * share
+            apart.gain = std.f64.max(apart.gain, std.f64.abs(gain - all[i].gain_at(time)))
+            apart.media = std.f64.max(apart.media, std.f64.abs(media - all[i].source_at(time)))
+            apart.looks += 1.0
+            time += step
+        }
+    }
+}
+
+/// What the README promises of the points.
+priv const PROMISED_GAIN: f64 = 0.0005
+priv const PROMISED_MEDIA: f64 = 1.0
+
 test "lines between the points of a sound are the sound" {
     let film = project.open(picture.samples.SOUNDS_PROJECT)?
     let pic = picture.Picture.new()
     let r = Reel.new()
-    let (worst_gain, worst_media, points, looked): (f64, f64, f64, f64) = (0.0, 0.0, 0.0, 0.0)
+    let apart = Apart {}
     let count: u64 = 0
     for scene in film.scenes {
         if count >= 12 { break }
         let all = pic.sounds(film, scene.id, ticks(1000), ticks(241000), picture.Media {})
         count += all.len()
         let _ = r.write_sounds(all, ticks(1000), ticks(241000))
-        for i in 0..all.len() {
-            let row = cell(r, SOUNDS, i, 12).to_u64()
-            points += cell(r, SOUNDS, i, 13)
-            let end = std.num.min(241000, all[i].start.ticks + all[i].duration.ticks).to_f64()
-            assert cell(r, POINTS, row, 0) == std.num.max(1000, all[i].start.ticks).to_f64()
-            while cell(r, POINTS, row, 0) < end {
-                let (a, b) = (cell(r, POINTS, row, 0), cell(r, POINTS, row + 1, 0))
-                assert b > a
-                let time = a
-                while time < b {
-                    let share = (time - a) / (b - a)
-                    let gain = cell(r, POINTS, row, 1) * (1.0 - share) + cell(r, POINTS, row + 1, 1) * share
-                    let media = cell(r, POINTS, row, 2) * (1.0 - share) + cell(r, POINTS, row + 1, 2) * share
-                    worst_gain = std.f64.max(worst_gain, std.f64.abs(gain - all[i].gain_at(time)))
-                    worst_media = std.f64.max(worst_media, std.f64.abs(media - all[i].source_at(time)))
-                    looked += 1.0
-                    time += EVERY.to_f64()
-                }
-                row += 1
-            }
-        }
+        // Not a part of the way between two looks of the writer.
+        compare_lines(mut apart, r, all, 1000, 241000, 151.0)
     }
     assert count >= 12
-    assert worst_gain <= NEAR_GAIN * 1.01
-    assert worst_media <= NEAR_MEDIA * 1.01
+    assert apart.gain <= PROMISED_GAIN
+    assert apart.media <= PROMISED_MEDIA
     // And there are far fewer of them than looks.
-    assert points * 4.0 < looked
+    assert apart.points * 6.0 < apart.looks
+}
+
+test "also where it gets loud at once inside a compound clip" {
+    let film = project.open(picture.samples.SOUNDS_PROJECT)?
+    let r = Reel.new()
+    let all = picture.sounds_in(film, "x1", ticks(327000), ticks(334000), picture.Media {})
+    assert all.any({ s => s.clip == "in1-6" && s.within == ["x1-1"] })
+    let _ = r.write_sounds(all, ticks(327000), ticks(334000))
+    let apart = Apart {}
+    compare_lines(mut apart, r, all, 327000, 334000, 1.0)
+    assert apart.gain <= PROMISED_GAIN
+    assert apart.media <= PROMISED_MEDIA
+}
+
+test "and where it jumps, dips shortly, and is silent while its speed changes" {
+    let keys = r##"{"fadeOut":0.05},"animations":{"volume":{"keys":[{"id":"1","time":1000,"value":0,"segmentToNext":"linear","tangentMode":"flat"},{"id":"2","time":1100,"value":-40,"segmentToNext":"linear","tangentMode":"flat"},{"id":"3","time":1200,"value":0,"segmentToNext":"step","tangentMode":"flat"},{"id":"4","time":3333,"value":6,"segmentToNext":"step","tangentMode":"flat"},{"id":"5","time":3334,"value":-6,"segmentToNext":"step","tangentMode":"flat"}]}},"retime":{"rate":1,"muteRamp":true,"points":[{"time":0,"rate":1,"easing":"hold"},{"time":20000,"rate":4,"easing":"hold"},{"time":60000,"rate":1,"easing":"linear"},{"time":70000,"rate":3,"easing":"smooth"},{"time":76000,"rate":1}]}"##
+    let p = project.open(TWO_SOUNDS.replace("{\"fadeOut\":0.5}", keys))?
+    let all = picture.sounds_in(p, "s", ticks(0), ticks(90000), picture.Media {})
+    assert all.len() == 1 && all[0].is_ramp()
+    let r = Reel.new()
+    let _ = r.write_sounds(all, ticks(0), ticks(90000))
+    let apart = Apart {}
+    compare_lines(mut apart, r, all, 0, 90000, 7.0)
+    assert apart.gain <= PROMISED_GAIN
+    assert apart.media <= PROMISED_MEDIA
 }
 
 test "the same frame again is told, and is copied once" {

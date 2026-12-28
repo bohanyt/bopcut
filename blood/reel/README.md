@@ -258,7 +258,7 @@ Buffer 2 has a row for each sound that plays in the time asked for.
 
 `buses`: 0 is the track, 1 and 2 a list in `names` with the compound clips the track is in, 3 and 4 the settings of its effects. Sounds whose bus has the same track and the same compound clips go through one and the same bus.
 
-`points`: 0 is the time on the timeline, 1 the gain (1 is unchanged, 0 silent; 20 · log10 gives decibels), 2 the time in the media in ticks. Between two points both run in a straight line. The gain is then within 0.0005 of the exact one and the media time within one tick. The speed is the change of the media time over the change of the time. A sound that doesn't change has two points.
+`points`: 0 is the time on the timeline, 1 the gain (1 is unchanged, 0 silent; 20 · log10 gives decibels), 2 the time in the media in ticks. Between two points both run in a straight line. On every whole tick the gain is then within 0.0005 of the exact one and the media time within one tick, also where a volume jumps: that takes one tick. Only a volume that loops in under 1,200 ticks can be further off. The speed is the change of the media time over the change of the time. A sound that doesn't change has two points.
 
 Volume, fades, the volume of compound clips around it and the silence at a jump in speed are all in the gain. A sound from the library that is not on the computer, or a file that has gone, is still listed: who plays it leaves it out.
 

@@ -54,10 +54,9 @@ export default async function (page, check) {
 		equal(await clips(), before + 1, "clips after Ctrl+V");
 		await press("я", "KeyZ", { ctrlKey });
 		await press("ь", "KeyM");
-		equal(
-			await tab.evaluate(() => document.activeElement?.ariaLabel),
-			"Note text",
-			"focus",
+		await page.until(
+			() => document.activeElement?.ariaLabel === "Note text",
+			"the field of the note",
 		);
 		await page.key("Escape");
 		await press("я", "KeyZ", { ctrlKey });

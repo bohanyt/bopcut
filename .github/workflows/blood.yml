@@ -48,14 +48,6 @@ jobs:
       - name: Check that the module has what the page calls
         run: node check/exports.mjs
 
-      - name: Read frames from the module without a page
-        run: |
-          blood build reel.core.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/core.wasm"
-          node check/frame/read.mjs
-          node check/frame/module.mjs "$RUNNER_TEMP/core.wasm"
-        env:
-          BLOOD_DB: ${{ runner.temp }}/blood-db
-
       - name: Keep the page
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -80,6 +72,15 @@ jobs:
           path: blood/check/pictures
           retention-days: 3
           if-no-files-found: ignore
+
+      - name: Read frames from the module without a page
+        if: always()
+        run: |
+          blood build reel.core.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/core.wasm"
+          node check/frame/read.mjs
+          node check/frame/module.mjs "$RUNNER_TEMP/core.wasm"
+        env:
+          BLOOD_DB: ${{ runner.temp }}/blood-db
 
   tests:
     name: native tests

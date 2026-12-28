@@ -143,7 +143,7 @@ priv fn rows(mut r: Reel, table: u64, n: u64) -> u64 {
 
 priv fn put(mut r: Reel, table: u64, row: u64, cell: u64, x: f64) {
     // One spelling for 0 and one for no value, so that equal frames have equal cells.
-    let bits = if x == 0.0 { 0u64 } else if std.f64.is_nan(x) { 0x7ff8_0000_0000_0000 } else { std.f64.to_bits(x) }
+    let bits = if x == 0.0 { 0u64 } else if !std.f64.is_finite(x) { 0x7ff8_0000_0000_0000 } else { std.f64.to_bits(x) }
     r.tables[table][row * WIDTH[table] + cell] = bits
 }
 
