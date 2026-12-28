@@ -154,6 +154,7 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 /* What is selected, over the panels: its name in a field, and under it what it is and when it plays. */
 #details { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: var(--edge) var(--edge) 0; }
 #details:empty { display: none; }
+#details:has(+ .panel:not(:empty)) { padding-bottom: var(--edge); border-bottom: 1px solid var(--line); }
 #details input { flex: 1 0 100%; order: -1; min-width: 0; font-size: var(--quiet-text); }
 #details [data-key="span"], #details [data-key="at"] { flex: 1 1 0; min-width: 0; }
 #details button { order: 1; height: calc(var(--control) - 4px); font-size: var(--quiet-text); }

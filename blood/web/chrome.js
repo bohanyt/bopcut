@@ -409,6 +409,8 @@ function strip(box, part, surface) {
 		if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented)
 			return;
 		const { key, target } = event;
+		// A panel sees to its keys itself (panel.js): Enter is a new line in some of its fields.
+		if (target.closest(".panel")) return;
 		if (typesIn(target)) {
 			if (event.isComposing || (key !== "Escape" && key !== "Enter")) return;
 			// Done with the text: the keys are the timeline's again.

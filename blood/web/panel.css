@@ -148,7 +148,7 @@
 .panel button.sample { display: grid; place-items: center; height: 52px; padding: 4px; overflow: hidden; border-radius: var(--radius); background: var(--preview); }
 .panel button.sample:hover { background: color-mix(in srgb, var(--preview) 82%, #fff); }
 .panel button.sample[aria-current="true"] { box-shadow: inset 0 0 0 1.5px var(--accent); }
-.panel .sample .word { max-width: 100%; padding: 0.08em 0.3em; font-size: 15px; line-height: 1.15; text-align: center; white-space: normal; overflow-wrap: anywhere; paint-order: stroke fill; }
+.panel .sample .word { max-width: 100%; padding: 0.08em 0.2em; font-size: 14px; line-height: 1.15; text-align: center; white-space: normal; overflow-wrap: break-word; paint-order: stroke fill; }
 .panel .sample .word span { paint-order: stroke fill; }
 
 .panel .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px 8px; }
