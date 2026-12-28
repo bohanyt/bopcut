@@ -310,6 +310,11 @@ export class Videos {
 		}
 	}
 
+	/** Whether a file that was asked for cannot be read. */
+	isBroken(media) {
+		return this.#files.get(media)?.state === "broken";
+	}
+
 	/** What a file is like, for who lays out the project: `{ width, height, seconds, turned }`, or null. */
 	async describe(media) {
 		const file = this.#file(media);
@@ -494,6 +499,10 @@ export class Videos {
 			reader.at = 0;
 			if (!reader.pump && !reader.ended && reader.badUntil === null) this.#pump(reader, newest, newest);
 		}
+		// Which stretch of the file the frame that shows stands for, as far as that is known.
+		const next = reader.have[reader.at + 1];
+		reader.source.from = reader.shown;
+		reader.source.to = next ? next.timestamp : reader.ended ? Infinity : null;
 		reader.wake?.();
 	}
 
@@ -640,6 +649,7 @@ export class Videos {
 		reader.epoch++;
 		reader.badFrom = at;
 		reader.badUntil = Infinity;
+		reader.source.to = Infinity;
 		this.#note(file.name, `This video is damaged near ${clock(at)} (${error?.message ?? error}). The picture before it stays until the file can be read again.`);
 		this.#answered(reader);
 		this.#changed();
@@ -665,7 +675,7 @@ export class Videos {
 				if (player.readyState < 2 || player.seeking) return;
 				reader.source.image = player;
 				reader.source.version++;
-				reader.shown = player.currentTime;
+				reader.source.from = reader.shown = player.currentTime;
 				if (reader.goal !== null && Math.abs(reader.goal - reader.want) < EPS) this.#answered(reader);
 				reader.moving = false;
 				this.#changed();
@@ -768,7 +778,7 @@ function newReader(file) {
 		goal: null,
 		moving: false,
 		broken: false,
-		source: { image: null, slot: null, version: 0 },
+		source: { image: null, slot: null, version: 0, from: null, to: null },
 	};
 	reader.source.slot = reader;
 	return reader;

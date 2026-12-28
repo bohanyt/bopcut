@@ -107,6 +107,13 @@ const MAKERS = {
 			c[2] = band === 0 || band === 3 ? level : 0;
 			c[3] = 1;
 		}),
+	/** What is kept of a picture four times as large: a disc with a soft edge, and thin lines beside it. White stays. */
+	kept: () =>
+		make(WIDTH / 4, HEIGHT / 4, (x, y, c) => {
+			const far = Math.hypot(x - 70, y - 110);
+			c[0] = c[1] = c[2] = y > 190 ? (Math.floor(x / 6) % 2) * 0.7 : 1 - smooth(40, 56, far);
+			c[3] = 1;
+		}),
 	/** Edges to read a blur from: one upright, one level, one disc. Black and white, opaque. */
 	step: () =>
 		make(WIDTH, HEIGHT, (x, y, c) => {

@@ -6,6 +6,7 @@
 //
 // With `exact` a layer has no picture until the very frame is there: ask, `await settled()`, ask again.
 
+import { cutoutOf, Cutouts } from "./cutout.js";
 import { Graphics } from "./graphics.js";
 import { Pictures } from "./pictures.js";
 import { Texts } from "./text.js";
@@ -47,16 +48,18 @@ export class Sources {
 		this.graphics = new Graphics(more);
 		this.pictures = new Pictures({ ...more, most: photoBytes });
 		this.videos = new Videos({ ...more, exact });
+		this.cutouts = new Cutouts({ videos: this.videos, pictures: this.pictures, exact });
 		const flat = (read, frame, scale, keep) => this.player?.flat(read, frame, scale, keep) ?? null;
 		this.threeD = space?.({ ...more, exact, flat, arrived: () => this.#arrived }) ?? null;
 		// The player calls these by themselves.
-		for (const name of ["begin", "layer", "picture", "lut", "space"]) this[name] = this[name].bind(this);
+		for (const name of ["begin", "layer", "cutout", "picture", "lut", "space"]) this[name] = this[name].bind(this);
 	}
 
 	begin() {
 		this.#blocks.clear();
 		this.videos.begin();
 		this.pictures.begin();
+		this.cutouts.begin();
 		this.threeD?.begin?.();
 	}
 
@@ -93,6 +96,11 @@ export class Sources {
 				this.#note(read.name ?? read.source, `Clips of the kind "${read.name ?? read.source}" are not drawn yet.`);
 				return null;
 		}
+	}
+
+	/** The picture of a layer, as `layer` answered it, and what is kept of it: see cutout.js. */
+	cutout(read, settings, source) {
+		return this.cutouts.pair(read, settings, source);
 	}
 
 	/** How large a text of the last frame stands, `[width, height]` before its own scale, or nothing when it is not in it. */
@@ -146,6 +154,8 @@ export class Sources {
 			if (!read) return;
 			if (isSolid(read) || (read.source === "scene" && read.frame?.isSpace)) this.threeD?.warm?.(read, early);
 			if (isSolid(read)) return;
+			const cut = cutoutOf(read);
+			if (cut) this.cutouts.warm(read, cut.settings, early);
 			if (read.source === "video") this.videos.warm(read.clip, read.name, (read.time ?? 0) - early);
 			else if (read.source === "image") this.pictures.source("media", read.name, read.seconds);
 			else if (read.source === "sticker") this.pictures.source("sticker", read.name, read.seconds);
@@ -172,7 +182,7 @@ export class Sources {
 
 	/** What cannot be shown and why, in plain words: `{ name, problem }`. */
 	get notes() {
-		return [...this.#notes, ...this.graphics.notes, ...this.pictures.notes, ...this.videos.notes, ...(this.threeD?.notes ?? [])];
+		return [...this.#notes, ...this.graphics.notes, ...this.pictures.notes, ...this.videos.notes, ...this.cutouts.notes, ...(this.threeD?.notes ?? [])];
 	}
 
 	#note(name, problem) {
@@ -183,6 +193,7 @@ export class Sources {
 	forget(name) {
 		this.pictures.forget(name);
 		this.videos.forget(name);
+		this.cutouts.forget(name);
 		this.threeD?.forget?.(name);
 		this.#luts.delete(name);
 		this.#notes = this.#notes.filter((n) => n.name !== name);
@@ -190,6 +201,7 @@ export class Sources {
 
 	close() {
 		this.texts.close();
+		this.cutouts.close();
 		this.pictures.close();
 		this.videos.close();
 		this.threeD?.close();

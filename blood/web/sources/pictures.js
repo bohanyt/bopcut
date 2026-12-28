@@ -87,6 +87,11 @@ export class Pictures {
 		return null;
 	}
 
+	/** Whether a picture that was asked for cannot be shown. */
+	isBroken(kind, name) {
+		return this.#of.get(`${kind}:${name}`)?.state === "broken";
+	}
+
 	/** Whether a picture that was asked for is still on its way. */
 	get waiting() {
 		return this.#waits.size > 0;
