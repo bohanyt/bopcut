@@ -335,11 +335,13 @@ const KINDS = {
 							if (font) option.style.fontFamily = `"${item.label}", system-ui`;
 							return option;
 						}),
+						make("option", { value: "", textContent: "–", hidden: true }),
 					);
 				}
-				// Nothing is chosen where the selected clips differ.
+				// The last one, a dash, where nothing is in use or the selected clips differ.
 				const at = part.items.findIndex((item) => item.key === part.side);
-				if (list.selectedIndex !== at) list.selectedIndex = at;
+				const used = at < 0 ? part.items.length : at;
+				if (list.selectedIndex !== used) list.selectedIndex = used;
 				if (font) list.style.fontFamily = at < 0 ? "" : `"${part.items[at].label}", system-ui`;
 			},
 		};

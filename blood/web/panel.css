@@ -69,6 +69,8 @@
 /* A number: its slider, the number itself, the mark of a keyframe. */
 .panel .number .box { grid-column: 3; display: flex; align-items: center; width: 62px; padding: 0 6px; }
 .panel .number > .name + .box { grid-column: 2 / 4; justify-self: end; width: 84px; }
+/* Without a mark it ends where the other controls end. */
+.panel .number > .box:last-child { grid-column-end: -1; }
 .panel .number .box:focus-within { border-color: var(--accent); }
 .panel .number .box input { flex: 1; height: 100%; padding: 0; border: 0; background: none; text-align: end; font-variant-numeric: tabular-nums; }
 .panel .number .box input:not(:focus) { cursor: ew-resize; }
@@ -93,6 +95,12 @@
 .panel button.mark svg { width: 14px; height: 14px; }
 .panel button.mark[aria-pressed="true"] { color: var(--accent); }
 .panel button.mark[aria-pressed="true"] path { fill: currentColor; }
+
+/* In a narrow panel the names get the room. */
+@container (width < 260px) {
+	.panel .row { grid-template-columns: minmax(56px, 40%) minmax(0, 1fr) auto auto; column-gap: 6px; }
+	.panel .number .box { width: 54px; }
+}
 
 /* Numbers without a box, in the colour of what can be changed. */
 .plain-numbers .panel .number .box { border-color: transparent; background: none; }
@@ -158,7 +166,7 @@
 .panel .channels button::before { content: ""; width: 11px; height: 11px; border-radius: 50%; background: var(--of); opacity: 0.55; }
 .panel .channels button[aria-selected="true"] { background: var(--button); }
 .panel .channels button[aria-selected="true"]::before { opacity: 1; }
-.panel .graph { display: block; width: 100%; max-width: 300px; aspect-ratio: 1; margin: 4px auto 0; overflow: visible; border-radius: var(--radius); background: var(--field); color: var(--ink); touch-action: none; cursor: crosshair; }
+.panel .graph { display: block; width: 100%; max-width: min(300px, 26vh); aspect-ratio: 1; margin: 4px auto 0; overflow: visible; border-radius: var(--radius); background: var(--field); color: var(--ink); touch-action: none; cursor: crosshair; }
 .panel .graph path { fill: none; vector-effect: non-scaling-stroke; }
 .panel .graph .grid { stroke: var(--line); stroke-width: 1px; }
 .panel .graph .line { stroke: currentColor; stroke-width: 1.5px; }

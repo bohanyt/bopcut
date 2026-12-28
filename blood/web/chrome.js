@@ -333,7 +333,9 @@ function fill(box, parts, role) {
 			? `${kind}/${key}/${!side}/${side === NOW}/${!drawn}`
 			: `${kind}/${key}`,
 	);
-	if (box.dataset.shape !== String(shape)) {
+	// The meter is one element: another bar may have taken it since.
+	const lost = levels.parentNode !== box && parts.some(({ kind }) => kind === "levels");
+	if (lost || box.dataset.shape !== String(shape)) {
 		box.dataset.shape = shape;
 		box.replaceChildren(
 			...parts.map((part) => {

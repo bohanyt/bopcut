@@ -189,7 +189,11 @@ export default async function (page, check) {
 		const names = await tab.locator('#title [role="tab"]').allTextContents();
 		if (!names.includes("Audio")) throw Error(`the tabs of the selected clip: ${names.join(", ")}, expected Audio among them`);
 		equal(await tab.textContent("#stage"), "Player", "the name of the preview");
-		if (!(await boxOf("#player"))) throw Error("no row under the preview");
+		const under = await boxOf("#player");
+		if (!under) throw Error("no row under the preview");
+		const play = await boxOf('#player [data-key="play"]');
+		const aside = Math.round(play.x + play.width / 2 - under.x - under.width / 2);
+		if (Math.abs(aside) > 2) throw Error(`the play button is ${aside} px beside the middle of the preview`);
 		// S is not CapCut's key for a split.
 		await page.key("s");
 		equal(await clips(), 10, "clips after S");
