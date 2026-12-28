@@ -45,6 +45,7 @@ import { Seat } from "./seat.js";
 import { Versions } from "./versions.js";
 import { Small } from "./small.js";
 import { SOURCES, Sounds } from "./sounds.js";
+import { renamed, Templates } from "./templates.js";
 import { loadWants } from "./wants.js";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
@@ -61,16 +62,18 @@ const FETCHING = Symbol("fetching");
 const COPIED = Symbol("copied");
 /** What was found and fetched outside for an operation, before it runs. */
 const OUTSIDE = Symbol("outside");
+/** What still goes on after an answer: the files of a template are being kept. */
+const KEEPING = Symbol("keeping");
 /** The picture an operation answers with. */
 const SHEET = Symbol("sheet");
 /** What was said of the fields that were worked out for an operation. */
 const NOTES = Symbol("notes");
 /** The shorter side of a copy that comes first, in points: it is there in seconds. */
 const LIGHT = 360;
-/** What a message may need that is worked out by listening (hear.js). */
 /** What a call hears that comes while the program ends, and so many milliseconds it waits for what is half done. */
 const ENDING = "The editor is closing: nothing was done. Start it, then send this again.";
 const ENDS_WITHIN = 5000;
+/** What a message may need that is worked out by listening (hear.js) or by looking (measure.js). */
 const HEARS = new Set(["typing", "covered", "loud", "picture", "colors", ...MEASURES]);
 /** Messages of a page for each press of a key: nothing is measured for them. */
 const ONLY_KNOWN = new Set(["moments.press", "moments.typed"]);
@@ -126,6 +129,8 @@ function aboutBuilding({ size, blocks, looks, left, mobs, area, areas }) {
 		...(mobs ? [`${mobs} mob${mobs === 1 ? " is" : "s are"} left out`] : []),
 	];
 }
+/** The id of the person's own template that a field names, as "own:rain-card" or a key that ends so. */
+const ownTemplate = (text) => /(?:^|:)own:([^:]+)$/.exec(typeof text === "string" ? text : "")?.[1] ?? null;
 const PICTURE = /\.(png|jpe?g|webp|gif|bmp|avif|hei[cf]|svg)$/i;
 
 const no = (why, more) => ({ ok: false, ...more, why });
@@ -240,6 +245,8 @@ export class Agents {
 		this.wants = wants;
 		this.outside = outside;
 		this.files = files;
+		// The files that the person's own templates play (templates.js).
+		this.templates = new Templates({ root: rooms.root, outside, files });
 		// The earlier versions (versions.js). Before an agent's first change the project is kept as it
 		// was; so much later, or with a "label", its next change begins another draft.
 		this.versions = versions;
@@ -414,7 +421,6 @@ export class Agents {
 		return { made: true, store };
 	}
 
-	/** Lets every agent go, and ends what is being fetched. */
 	/**
 	 * Ends: nothing new begins, what is fetched or worked out is stopped, and what is just being put into a project is
 	 * waited for. After this nothing of an agent is written any more, and the rooms can close.
@@ -431,7 +437,7 @@ export class Agents {
 		for (const { end } of running) end.abort();
 		this.links.close();
 		this.sounds.close();
-		const ends = [this.small.close(), ...running.map(({ done }) => done)];
+		const ends = [this.small.close(), this.templates.idle(), ...running.map(({ done }) => done)];
 		for (const [key, place] of [...this.#places]) {
 			if (place.busy) ends.push(place.queue);
 			else this.#drop(key);
@@ -714,13 +720,17 @@ export class Agents {
 			for (const op of asked) {
 				const ready = await this.#prepare(seat, project, op, until);
 				// What comes after a file that is not there yet is not run, so nothing more is fetched for it.
-				ops.push(one ? await this.#frozen(seat, project, ready) : ready);
+				ops.push(one ? await this.#withTemplate(seat, project, await this.#frozen(seat, project, ready)) : ready);
 				if (ready?.[REFUSED]) break;
 			}
-			return await this.#runAll(place, project, ops, one, results, label, until);
+			const late = await this.#runAll(place, project, ops, one, results, label, until);
+			for (const [i, result] of results.entries()) results[i] = await this.#whenKept(result);
+			return late;
 		} finally {
 			// A picture whose freeze was refused goes too. One that a clip plays stays: the package says so.
 			for (const op of ops) if (op?.[STILL]) this.#send(seat, project, { do: "media.remove", media: op[STILL] }, false);
+			// What came with a template that was refused goes too.
+			for (const op of ops) this.#unbrought(seat, project, op?.[OUTSIDE]?.brought);
 			// A copy whose file did not come into the bin after all goes again.
 			const copies = ops.map((op) => op?.[COPIED]).filter(Boolean);
 			if (copies.length) {
@@ -793,7 +803,7 @@ export class Agents {
 		}
 		for (let i = 0; i < ops.length; i += 1) {
 			// The clip may be one that an operation before this made.
-			ops[i] = await this.#frozen(seat, project, ops[i]);
+			ops[i] = await this.#withTemplate(seat, project, await this.#frozen(seat, project, ops[i]));
 			const op = ops[i];
 			let result;
 			let late = false;
@@ -822,6 +832,7 @@ export class Agents {
 				}
 				this.again += 1;
 			}
+			result = await this.#whenKept(result);
 			results.push(result);
 			if (!result.ok) return false;
 			if (late) return true;
@@ -1489,6 +1500,55 @@ export class Agents {
 		}
 	}
 
+	/** The files of the person's own template that an operation places, brought into the project before it. */
+	async #withTemplate(seat, project, op) {
+		if (!op || op[REFUSED]) return op;
+		const name = String(op.do).replaceAll("-", "_");
+		if (!this.wants.of(name.includes(".") ? name : `agent.${name}`).has("template_files")) return op;
+		const id = ownTemplate(op.template) ?? (/^template:/.test(op.key) ? ownTemplate(op.key) : null);
+		if (!id) return op;
+		const brought = [];
+		try {
+			const names = await this.templates.bring(project, id, async ({ path, name, ...facts }) => {
+				const ending = extname(path);
+				const named = seat.message("media.name", { name: name.toLowerCase().endsWith(ending) ? name : `${name}${ending}`, taken: await this.files.copies(project) });
+				if (!named.ok) throw new Refusal("call", named.why);
+				const copy = await this.files.copy(project, path, named.got.name);
+				const { unread: _, kind: _kind, ...known } = await this.files.facts(copy);
+				const result = this.#send(seat, project, { do: "media.add", ...facts, ...known, path: copy, name: named.got.name, copied: true }, false);
+				if (result.ok) {
+					brought.push(result.got.media);
+					return result.got.media;
+				}
+				await this.files.drop(project, copy).catch(() => {});
+				throw new Refusal("call", result.why);
+			});
+			return { ...op, [OUTSIDE]: { ...op[OUTSIDE], names, brought } };
+		} catch (error) {
+			this.#unbrought(seat, project, brought);
+			if (error?.name !== "Refusal") throw error;
+			return { do: op.do, [REFUSED]: error.message };
+		}
+	}
+
+	/** Takes the files that came with a template out again. One that a clip plays stays: the package says so. */
+	#unbrought(seat, project, brought = []) {
+		for (const media of brought) this.#send(seat, project, { do: "media.remove", media }, false);
+	}
+
+	/** An answer whose files are being kept, when they are; it is none when they can't be. */
+	async #whenKept(result) {
+		const { [KEEPING]: waits, ...plain } = result;
+		if (!waits) return result;
+		try {
+			await waits;
+			return plain;
+		} catch (error) {
+			if (error?.name !== "Refusal") throw error;
+			return no(error.message, { do: result.do });
+		}
+	}
+
 	/** The files that clips play and the bin does not know: an old project comes without its bin. */
 	#lost(seat, bin) {
 		const answer = seat.message("media.lost", { kept: bin });
@@ -1542,9 +1602,13 @@ export class Agents {
 		if (things.has("templates")) {
 			delete sent.templates;
 			delete sent.template_file;
-			const wanted = [sent.template, sent.key].map((one) => /(?:^|:)own:([^:]+)$/.exec(typeof one === "string" ? one : "")?.[1]).find(Boolean);
+			const wanted = ownTemplate(sent.template) ?? ownTemplate(sent.key);
 			const file = wanted && this.outside.template(wanted);
-			if (file && typeof file === "object" && !Array.isArray(file)) own.template_file = file;
+			if (file && typeof file === "object" && !Array.isArray(file)) {
+				// Its files have other ids in this project, and where they are kept is the server's to know.
+				const { files: _files, ...plain } = file;
+				own.template_file = renamed(plain, (id) => outside.names?.get(id) ?? id);
+			}
 			if (!wanted) own.templates = this.outside.templates();
 		}
 		const needsBin = ["before", "gone", "facts", "file", "files", "fonts", "heard", "media", "models", "opened", "spoken", "words"].some((thing) => things.has(thing));
@@ -1668,20 +1732,25 @@ export class Agents {
 			if (ready[REFUSED]) throw Object.assign(new Refusal("call", ready[REFUSED]), { fetching: ready[FETCHING] });
 			delete ready.do;
 		}
-		return this.#at(project, "page", ({ seat }) => {
-			const { why, body, notes, fields: filled } = this.#given(seat, project, name, ready);
+		return this.#at(project, "page", async ({ seat }) => {
+			const { do: _, ...with_ } = await this.#withTemplate(seat, project, { ...ready, do: name });
+			if (with_[REFUSED]) throw new Refusal("call", with_[REFUSED]);
+			const { why, body, notes, fields: filled } = this.#given(seat, project, name, with_);
 			if (why) throw new Refusal("call", why);
 			return { fields: filled, ...(notes.length && { notes }), ...(body && { after: typeof body === "string" ? body : decoder.decode(body) }) };
 		});
 	}
 
 	/** Stores what a page's message gave back to be kept, when its package asked for it. */
-	keepGiven(project, name, got) {
+	async keepGiven(project, name, got) {
 		const { kept, library, keep_template } = got ?? {};
-		this.#keep(project, name, this.wants.of(name), { kept, library, ...(keep_template !== undefined && { keep_template }) });
+		await this.#keep(project, name, this.wants.of(name), { kept, library, ...(keep_template !== undefined && { keep_template }) });
 	}
 
-	/** What a package gave back to be kept outside the project: it is stored, and not shown. */
+	/**
+	 * What a package gave back to be kept outside the project: it is stored, and not shown. Answers a promise when that
+	 * goes on: a template takes its files along.
+	 */
 	#keep(project, name, things, got) {
 		if (name === "review.restore" && Array.isArray(got.media)) {
 			// Files the version shows again: those that left the bin meanwhile are to be brought in again.
@@ -1701,7 +1770,7 @@ export class Agents {
 		delete got.kept;
 		delete got.library;
 		delete got.keep_template;
-		if (template !== undefined && things.has("templates")) this.outside.setTemplate(template?.id, template?.file ?? null);
+		const waits = template !== undefined && things.has("templates") ? this.templates.keep(project, template?.id, template?.file ?? null) : undefined;
 		if (name === "media.words") {
 			// The words a package checked are kept beside the project, by the id of their file.
 			if (Array.isArray(got.words)) this.outside.setWords(project, got.media, got.words.length ? got.words : null);
@@ -1714,6 +1783,7 @@ export class Agents {
 			if (got.copy) this.files.drop(project, got.copy).catch(() => {});
 			delete got.copy;
 		}
+		return waits;
 	}
 
 	/**
@@ -1825,8 +1895,11 @@ export class Agents {
 		if (answer.ok) {
 			if (before && !answer.got.unchanged) before.store();
 			const got = { ...answer.got };
+			let waits;
 			try {
-				this.#keep(project, full, given.things, got);
+				waits = this.#keep(project, full, given.things, got);
+				// Who does not wait for it hears of nothing.
+				waits?.catch(() => {});
 			} catch (error) {
 				if (error?.name !== "Refusal") throw error;
 				return no(error.message, { do: name });
@@ -1840,7 +1913,7 @@ export class Agents {
 				}
 			}
 			const text = [answer.text && decoder.decode(answer.text), ...(op[NOTES] ?? []), ...given.notes].filter(Boolean).join("\n");
-			return { ok: true, do: name, seq: answer.seq, got, ...(text && { text }) };
+			return { ok: true, do: name, seq: answer.seq, got, ...(text && { text }), ...(waits && { [KEEPING]: waits }) };
 		}
 		if (answer.kind === "call" && answer.same) return no(`There is no operation "${name}". ${known()}`, { do: name });
 		return no(answer.why ?? "The editor refused this.", { do: name });

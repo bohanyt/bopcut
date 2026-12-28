@@ -8,7 +8,11 @@
 //   templates  the person's own templates, as "templates": [{"id","name","group","seconds","fields":[{"id",
 //            "name"}]}]. When the message names one, as "template":"own:ID" or in a "key" of the panel that ends so,
 //            that one whole instead, as "template_file"; nothing when it is gone. A message keeps one with
-//            "keep_template":{"id","file"} in its answer, and takes it away with "file":null
+//            "keep_template":{"id","file"} in its answer, and takes it away with "file":null. The files of the
+//            project that its clips play ("mediaId", masks, fonts by their family) are kept with it (templates.js)
+//   template_files  no field: when the message places one of these templates ("template":"own:ID", or the "key"
+//            "template:own:ID"), the files it plays are brought into the project first, and "template_file" has the
+//            ids they have there
 //   facts    "kind", "length", "width" and "height" (of a font its "family") of the file that "media" names, or that the clip
 //            in "clip" plays
 //   file     what is in the 3D model file that "media" names or the clip in "clip" shows, as
@@ -62,7 +66,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const THINGS = ["now", "kept", "library", "facts", "file", "models", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look", "loud", "chat", "paths", "fonts", "templates"];
+export const THINGS = ["now", "kept", "library", "facts", "file", "models", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look", "loud", "chat", "paths", "fonts", "templates", "template_files"];
 
 /** The lines of one file, as `[[message, things]]`. */
 export function wantsOf(text, where = "wants.txt") {
