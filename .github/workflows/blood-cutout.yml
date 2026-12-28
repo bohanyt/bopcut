@@ -1,6 +1,7 @@
 name: Blood cutout
 
-# Cutting the background away (blood/web/cutout): the arithmetic of the masks and what the follower remembers.
+# Cutting the background away (blood/web/cutout): the arithmetic of the masks and what the follower remembers, and
+# made-up films cut out in Chrome with the models themselves.
 on:
   workflow_dispatch:
   push:
@@ -31,3 +32,40 @@ jobs:
 
       - name: Masks, edges and what is remembered
         run: node --test
+
+  models:
+    name: cutout, ${{ matrix.scenes }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # "card" is a look on the graphics card, one that the processor pretends to be.
+        scenes: [even, uneven turned still, two, cup, card]
+    env:
+      SCENES: ${{ matrix.scenes }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Fetch the browser driver, the file reader and the library
+        run: |
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0 mediabunny@1.41.0
+          node ../../web/cutout/get.mjs
+          if [ "$SCENES" = card ]; then sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 > /dev/null || true; fi
+          mkdir -p "$RUNNER_TEMP/cutout"
+
+      - name: Cut them out
+        run: |
+          export SCRATCH="$RUNNER_TEMP/cutout" PACKAGES="$RUNNER_TEMP/driver/node_modules" PLAYWRIGHT="$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs"
+          node real.mjs $SCENES
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cutout-${{ matrix.scenes }}
+          path: ${{ runner.temp }}/cutout/out/*.png
+          retention-days: 14
