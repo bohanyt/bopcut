@@ -429,6 +429,7 @@ owner.json     says that this folder is written by this server, and where the pr
 - **A step:** the module takes it in memory, its record is added to the log and waited for (`fdatasync`), then the answer and the step go out. Steps that come fast are written together.
 - **A save:** `project.json.new` and `steps.log.new` (a start record for the new text) are written and waited for, then the first is renamed into place, then the second. From the first rename on the new text counts.
 - **After a stop at any place** the folder has a text and a log that names it: the old pair, or the new text with `steps.log.new`, which `open` puts in place. A record at the end that is not whole was never answered and is cut off.
+- **A text that is no JSON**, as half a file after a power cut, is kept beside it as `project.damaged-….json`, and the project goes on from the latest version that opens, under a new `line`. The pages are told (`recovered`). A file of a newer format, or one with a wrong value in it, is refused with its reason and never replaced.
 - **A text no log names** was written by another program. It is taken as it is under a new `line`, the old log is kept beside it as `steps.aside-….log`, and the writers are told and load the text.
 - The text is stored `saveAfter` milliseconds after the last step (1.5 s), at the latest after `saveEvery` steps (512), when a project closes, and when `flush` or `POST …/save` asks.
 
