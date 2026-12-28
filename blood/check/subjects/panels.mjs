@@ -200,6 +200,27 @@ export default async function (page, check) {
 		equal(pulled.filter((one) => !one.endsWith("held")).length, 1, "values that stay");
 	});
 
+	await check("a number is short to read, and keeps all of its digits", async () => {
+		const parts = [
+			{ kind: "number", key: "size", label: "Size", side: "158.0254", least: 0, most: 400, step: 1, unit: "%" },
+			{ kind: "number", key: "turn", label: "Rotation", side: "-3.14159", step: 0.5, unit: "°" },
+			{ kind: "number", key: "late", label: "Delay", side: "0.125", least: 0, most: 3, step: 0.05, unit: "s" },
+		];
+		await show("settings", parts);
+		const seen = async () => (await tab.locator('#settings input[role="spinbutton"]').evaluateAll((all) => all.map((one) => `${one.value} ${one.parentElement.querySelector(".unit").textContent}`))).join(", ");
+		equal(await seen(), "158 %, -3.1 °, 0.13 s", "what is read");
+		equal(await input("Size").getAttribute("aria-valuenow"), "158.0254", "the value itself");
+		// It is looked at and left.
+		await input("Size").click();
+		await tab.keyboard.press("Tab");
+		await page.click(600, FILM);
+		equal((await did()).join("; "), "", "after it was only looked at");
+		await page.setStyle("capcut", "id");
+		await show("settings", parts);
+		equal(await seen(), "158 %, -3.1 °, 0.13 dtk", "in Indonesian");
+		await settle("bopcut");
+	});
+
 	await check("a slider tells its values on the way and one at the end", async () => {
 		await show("settings", SETTINGS);
 		const box = await input("Size", "range").boundingBox();
@@ -237,7 +258,7 @@ export default async function (page, check) {
 		await tab.keyboard.press("Control+End");
 		await tab.keyboard.press("Enter");
 		await tab.keyboard.type("s");
-		equal((await did()).join("; "), "", "while typing");
+		equal((await did()).at(-1), "typed words The best part\ns held", "while typing");
 		await tab.keyboard.press("Control+Enter");
 		equal((await did()).join("; "), "typed words The best part\ns", "several lines");
 		equal((await page.report()).clips, 10, "clips after an S in a text");
