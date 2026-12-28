@@ -7,7 +7,10 @@
 //   library  what the package keeps for the person, outside every project
 //   facts    "kind", "length", "width" and "height" of the file that "media" names, or that the clip
 //            in "clip" plays
-//   words    the words of that file, as [{"text","start","end"}] in seconds of the file
+//   file     what is in the 3D model file that "media" names or the clip in "clip" shows, as
+//            {"parts":["Head"],"animations":[{"name","seconds"}],"height"} (model-file.js)
+//   words    the words of that file, as [{"text","start","end"}] in seconds of the file. A message
+//            that names a clip in "voice" gets the words of what that clip plays; a 3D model has none
 //   gone     the ids of the project's files that are not where they were
 //   files    the project's files with a picture, as [{"id","width","height"}]
 //   media    every file of the project as "media": [{"id","name","missing","width","height","silent"}],
@@ -25,7 +28,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const THINGS = ["now", "kept", "library", "facts", "words", "gone", "files", "media", "spoken", "versions", "version"];
+export const THINGS = ["now", "kept", "library", "facts", "file", "words", "gone", "files", "media", "spoken", "versions", "version"];
 
 /** The lines of one file, as `[[message, things]]`. */
 export function wantsOf(text, where = "wants.txt") {

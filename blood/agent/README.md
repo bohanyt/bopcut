@@ -93,7 +93,7 @@ The guides an agent reads are in `guides.txt`: a topic for each operation, with 
 | `agent.roll` | `clip`, `by`, `edge` (`start` or `end`), `sound` | Moves the cut between the clip and the one that touches it at that edge, by seconds in whole frames. `got.by` is how far it went, `got.stopped` why not further |
 | `agent.slip` | `clip`, `by`, `sound` | Shows another part of the recording, at the same place and length |
 | `agent.slide` | `clip`, `by`, `sound` | Moves the clip between the two that touch it, which give and take the room |
-| `agent.freeze` | `clip`, `at`, `duration` (2), `image` | Holds the picture `image` (a file of the project, the frame of that moment) and plays the video on after it. `got.still` and `got.after` are the new clips |
+| `agent.freeze` | `clip`, `at`, `duration` (2), `image` | Holds the picture `image` (a file of the project; left out, the server takes the frame of that moment out of the video) and plays the video on after it. `got.still` and `got.after` are the new clips |
 | `agent.speed` | `clip`, `rate` | Plays it faster or slower, from 0.01 to 5; 1 is as recorded. A ramp it had goes |
 | `agent.ramp` | `clip`, `kind` (`slow-in`, `slow-out`, `fast-middle`, `slow-moment`, `none`), `at` | A ready-made speed ramp around that moment of the timeline, or none |
 | `agent.group` | `clips` | Makes one group of the clips: they are picked and moved together |
@@ -143,7 +143,6 @@ These need rules or data that are not behind a message yet. An agent that sends 
 | Captions from what is said | `text.caption` makes them; the words of a recording come with the next part of the media package |
 | Looking at a frame | The frames come from `reel` in the server (the player) |
 | Templates, and the size, font and colours of a text | The text package has them (`text.style`, `text.template`). Transitions, effects and masks are `looks`, keyframes and animations `animation`: `guide` lists their topics |
-| The picture of a freeze frame made by the server | `agent.freeze` takes the picture as a file of the project; cutting it out of the video comes with the media package |
 | Speed points by hand, playing backwards | The rules are in `timeline` (`add_speed_point`, `reverse`); backwards needs a file made by the server |
 | An answer to a note | `timeline` has no rule that adds one |
 | Several angles in one message, lining recordings up by their sound | `timeline.switch_angles` takes a list; lining up needs the sound of the files |

@@ -170,7 +170,8 @@ The project's text has no place for the data of a package, and the module reads 
 | `kept` | `"kept"`: what the package keeps beside this project, as the JSON it gave back last; `{}` at first |
 | `library` | `"library"`: what the package keeps for the person, for every project (styles, templates, presets); `{}` at first |
 | `facts` | `"kind"`, `"length"` (seconds), `"width"`, `"height"` of the file that `"media"` names, or that the clip in `"clip"` plays |
-| `words` | `"words"`: the words of that file, `[{"text","start","end","highlight"}]` in seconds of the file. When there are none the server refuses the call and says how to send them |
+| `file` | `"file"`: what is in the 3D model that `"media"` names or the clip in `"clip"` shows, `{"parts":["Head"],"animations":[{"name","seconds"}],"height":1.9}`; left out for any other file |
+| `words` | `"words"`: the words of that file, `[{"text","start","end","highlight"}]` in seconds of the file. When there are none the server refuses the call and says how to send them. With `"voice"` naming a clip they are the words of what that clip plays, left out when there are none; a 3D model has none |
 | `gone` | `"gone"`: the ids of the project's files that are not where they were |
 | `files` | `"files"`: the project's files with a picture, `[{"id","width","height"}]` |
 | `media` | `"media"`: every file of the project, `[{"id","name","missing","width","height","silent"}]`; `missing` for one that is not where it was, `silent` for a video without sound |
@@ -179,6 +180,7 @@ The project's text has no place for the data of a package, and the module reads 
 | `version` | not a field: the text of the project as it was in the version the caller names (`"version":"v3"`) follows the first line, or `{"from":…,"to":…}` with two of them. The server takes those names out of the line |
 
 - **To keep something**, put it into the answer as a value of the same name: `v.json("kept", …)` or `v.json("library", …)`. The server stores it and takes it out of what the caller sees. Keep it small: it travels with every call that wants it.
+- **A message a page sends at its own seat** needs the same: the page asks the server for it (`POST /given/PROJECT`, NOTES.md), and sends back what is to be kept.
 - **Who wins.** A field the caller sends itself wins over a filled one. Not `"kept"` and `"library"`: those are the server's alone, and what a caller sends under these names is dropped.
 - **Not a step.** What is kept outside the project is not undone by undo. A change that has to be undone belongs into the project, as an edit.
 - **Nothing else is added** to a call: a package may refuse fields it does not know.

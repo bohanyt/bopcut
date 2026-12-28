@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { copyFile, mkdir, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, parse, relative, resolve } from "node:path";
+import { modelOf } from "./model-file.js";
 import { Refusal } from "./refusal.js";
 
 const FOLDERS = ".folders.json";
@@ -18,6 +19,7 @@ const KINDS = {
 	video: ["mp4", "m4v", "mov", "webm", "mkv", "avi", "mts", "m2ts", "mpg", "mpeg", "ogv", "wmv", "flv", "3gp"],
 	audio: ["mp3", "m4a", "aac", "wav", "ogg", "opus", "flac", "wma", "aif", "aiff"],
 	image: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "svg", "heic"],
+	model: ["glb"],
 };
 /** The most entries of one folder that are answered. */
 const MOST_ENTRIES = 5000;
@@ -81,7 +83,21 @@ export function ffprobe(path, command = process.env.BLOOD_FFPROBE || "ffprobe") 
 	});
 }
 
-/** What a file is by its name: video, audio, image, or null. */
+/**
+ * Writes the picture a video shows at `seconds` to `to`, as a PNG. False when FFmpeg is not installed.
+ * At the very end a video has no picture for the last moment: then it is the one just before.
+ */
+export async function ffmpegStill(path, seconds, to, command = process.env.BLOOD_FFMPEG || "ffmpeg") {
+	for (const at of [seconds, Math.max(0, seconds - 0.1)]) {
+		const args = ["-v", "error", "-nostdin", "-y", "-ss", at.toFixed(4), "-i", path, "-map", "0:v:0", "-frames:v", "1", "-c:v", "png", "-f", "image2", "-update", "1", to];
+		const error = await new Promise((done) => execFile(command, args, { windowsHide: true, timeout: 60000 }, (failed) => done(failed)));
+		if (error?.code === "ENOENT") return false;
+		if ((await stat(to).catch(() => null))?.size > 0) return true;
+	}
+	throw new Refusal("call", `No picture could be taken out of "${basename(path)}" at ${seconds} s.`);
+}
+
+/** What a file is by its name: video, audio, image, model (3D), or null. */
 export function kindOf(name) {
 	const ending = extname(name).slice(1).toLowerCase();
 	return Object.keys(KINDS).find((kind) => KINDS[kind].includes(ending)) ?? null;
@@ -93,12 +109,14 @@ export class Files {
 	/**
 	 * `root` is the folder of the projects, `outside` what is kept there (outside.js). `folders` are
 	 * opened from the start; the ones a person opened later are remembered in the root. `probe(path)`
-	 * answers what a file is, as `factsOf`, or null when it can't say.
+	 * answers what a file is, as `factsOf`, or null when it can't say. `still(path, seconds, to)` writes
+	 * a picture of a video.
 	 */
-	constructor({ root, outside, folders = [], probe = ffprobe }) {
+	constructor({ root, outside, folders = [], probe = ffprobe, still = ffmpegStill }) {
 		this.root = root.replace(/[\\/]+$/, "");
 		this.outside = outside;
 		this.probe = probe;
+		this.still = still;
 		let remembered = [];
 		try {
 			if (existsSync(`${this.root}/${FOLDERS}`)) remembered = JSON.parse(readFileSync(`${this.root}/${FOLDERS}`, "utf8"));
@@ -232,6 +250,10 @@ export class Files {
 	/** What a file is, with its length in bytes. `unread` when nothing here can read it. */
 	async facts(path) {
 		const { size } = await stat(path);
+		if (kindOf(path) === "model") {
+			if (!modelOf(path)) throw new Refusal("call", `"${basename(path)}" can't be read as a 3D model.`);
+			return { kind: "model", bytes: size };
+		}
 		const read = await this.probe(path);
 		return read ? { ...read, bytes: size } : { bytes: size, unread: true };
 	}

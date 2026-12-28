@@ -8,7 +8,9 @@
 //                                        `duration`, `width` and `height` beside `name` are used
 //                                        where the server can't read the file itself (no ffprobe)
 //   POST      {prefix}/{project}         a message of the package `media`, as {"do":"add","path":"…"}:
-//                                        add, found, rename, remove, list, words, said (media/README.md)
+//                                        add, found, rename, remove, list, words, said (media/README.md);
+//                                        or {"do":"still","media":ID,"second":6.5}: the picture a
+//                                        video shows then comes into the bin
 //
 // When the bin changes, by a page or an agent, everybody who listens to the project hears it on the
 // stream of the steps: { "e": "files" }, which a seat tells as `files`.
@@ -45,7 +47,7 @@ const SPARE = 256 * 1024 * 1024;
 const LARGEST = 32 * 1024 * 1024;
 /** How long the rest of a refused file is read before the connection is cut. */
 const LINGER = 3000;
-const MESSAGES = ["add", "found", "rename", "remove", "list", "words", "said"];
+const MESSAGES = ["add", "found", "rename", "remove", "list", "words", "said", "still"];
 const TYPES = {
 	mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm", mkv: "video/x-matroska",
 	mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", ogg: "audio/ogg", opus: "audio/ogg", flac: "audio/flac",
@@ -223,8 +225,12 @@ async function doMessage(request, response, agents, project) {
 	const { do: asked, ...fields } = await messageOf(request, response);
 	const name = String(asked ?? "").replace(/^media\./, "");
 	if (!MESSAGES.includes(name)) return refuse(response, 400, "call", `"do" is one of: ${MESSAGES.join(", ")}.`);
-	const answer = await agents.tool("do", { project, ops: [{ ...fields, do: `media.${name}` }] }, "page");
-	const result = answer.results?.[0] ?? answer;
+	let result;
+	if (name === "still") result = await agents.still(project, fields.media, fields.second);
+	else {
+		const answer = await agents.tool("do", { project, ops: [{ ...fields, do: `media.${name}` }] }, "page");
+		result = answer.results?.[0] ?? answer;
+	}
 	if (result.ok) say(response, 200, { ok: true, ...result.got, ...(result.text && { text: result.text }) });
 	else refuse(response, 422, "call", result.why);
 }

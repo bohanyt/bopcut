@@ -332,6 +332,7 @@ priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
             "video" => .Video(media.clone()),
             "image" => .Image(media.clone()),
             "audio" => .Sound(media.clone()),
+            "model" => return feature.refuses("\"${media}\" is a 3D model: model.add puts it on the timeline."),
             _ => return feature.refuses("\"kind\" is video, image or audio. Leave it out for a video."),
         }
     } else {

@@ -51,7 +51,8 @@ test("the project is kept before the first change of an agent's draft, and an ea
 	await ask({ ops: [{ do: "split", clip: "take", at: 5 }, { do: "review.notes" }, { do: "split", clip: "no-such", at: 1 }] });
 	assert.deepEqual(kept().map((one) => [one.id, one.draft.changes]), [["v1", 2]]);
 	// A label begins another one, a list with "one" too.
-	await ask({ ops: [{ do: "text", text: "HELLO", start: 1, duration: 2, id: "hello" }], one: true, label: "Titles" });
+	await ask({ ops: [{ do: "place", text: "HELLO", start: 1, duration: 2, id: "hello" }], one: true, label: "Titles" });
+	assert.match((await agents.tool("read")).text, /hello/);
 	assert.deepEqual(kept().map((one) => [one.id, one.label, one.clips, one.draft.changes]), [["v2", "Titles", 2, 1], ["v1", undefined, 0, 2]]);
 	// Another agent has a draft of its own, and one that changes nothing keeps nothing.
 	await ask({ ops: [{ do: "review.versions" }], label: "Looking" }, "other");

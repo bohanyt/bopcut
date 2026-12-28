@@ -19,10 +19,12 @@
 // writer was first: the operation is made again on what that writer left (so two agents never end
 // with one id), a few times, and then the agent is told to read and send again.
 
+import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import { below, Files } from "./files.js";
 import { directLink } from "./link.js";
 import { loadGuides } from "./guides.js";
+import { modelOf } from "./model-file.js";
 import { Outside } from "./outside.js";
 import { Refusal } from "./refusal.js";
 import { Seat } from "./seat.js";
@@ -39,6 +41,8 @@ const decoder = new TextDecoder();
 const REFUSED = Symbol("refused");
 /** Where the copy lies that was made for an operation. */
 const COPIED = Symbol("copied");
+/** The picture that was taken out of a video for an operation. */
+const STILL = Symbol("still");
 const PICTURE = /\.(png|jpe?g|webp|gif|bmp|avif|heic|svg)$/i;
 
 const no = (why, more) => ({ ok: false, ...more, why });
@@ -397,8 +401,11 @@ export class Agents {
 		}
 		// One operation sent bare, as {"do":"split","clip":"a1","at":3}.
 		if (ops === null && typeof args.do === "string") {
-			const { project: _p, one: _o, label: _l, ...op } = args;
-			ops = [op];
+			const { project: _p, one: _o, label, ...op } = args;
+			// The label of a list is its step's name. That of a package's operation is a field of it.
+			const own = label !== undefined && args.do.includes(".");
+			ops = [own ? { ...op, label } : op];
+			if (own) args = { ...args, label: undefined };
 		}
 		if (ops && !Array.isArray(ops)) ops = [ops];
 		if (!ops?.length) return no(NO_OPS);
@@ -499,9 +506,14 @@ export class Agents {
 		// What needs the disk is looked at first: the operations themselves then run in one breath.
 		const ops = [];
 		try {
-			for (const op of asked) ops.push(await this.#prepare(seat, project, op));
+			for (const op of asked) {
+				const ready = await this.#prepare(seat, project, op);
+				ops.push(one ? await this.#frozen(seat, project, ready) : ready);
+			}
 			return await this.#runAll(place, project, ops, one, results, label);
 		} finally {
+			// A picture whose freeze was refused goes too. One that a clip plays stays: the package says so.
+			for (const op of ops) if (op?.[STILL]) this.#send(seat, project, { do: "media.remove", media: op[STILL] }, false);
 			// A copy whose file did not come into the bin after all goes again.
 			const copies = ops.map((op) => op?.[COPIED]).filter(Boolean);
 			if (copies.length) {
@@ -548,7 +560,10 @@ export class Agents {
 				this.again += 1;
 			}
 		}
-		for (const op of ops) {
+		for (let i = 0; i < ops.length; i += 1) {
+			// The clip may be one that an operation before this made.
+			ops[i] = await this.#frozen(seat, project, ops[i]);
+			const op = ops[i];
 			let result;
 			let late = false;
 			for (let attempt = 1; ; attempt += 1) {
@@ -593,7 +608,7 @@ export class Agents {
 			const real = await this.files.find(project, fields.path);
 			const { unread, ...known } = await this.files.facts(real);
 			const file = basename(real);
-			if (known.kind === null) throw new Refusal("call", `"${file}" is no video, picture or sound.`);
+			if (known.kind === null) throw new Refusal("call", `"${file}" is no video, picture, sound or 3D model.`);
 			// A file found again is asked for its length by the package, which knows how long it was.
 			if (name === "media.add" && unread && fields.duration === undefined && !PICTURE.test(file))
 				throw new Refusal("call", `The server can't read "${file}": ffprobe of FFmpeg is not installed. Send "duration" in seconds too, and "width" and "height" for a video.`);
@@ -612,6 +627,57 @@ export class Agents {
 		} catch (error) {
 			if (error?.name !== "Refusal") throw error;
 			return { do: name, [REFUSED]: error.message };
+		}
+	}
+
+	/**
+	 * Takes the picture a video of the bin shows at `second` of the file into the bin, for the page
+	 * or an agent. Answers what `media.add` does.
+	 */
+	async still(project, media, second, who = "page") {
+		return this.#at(project, who, ({ seat }) => this.#still(seat, project, media, second)).catch((error) => {
+			if (error?.name === "Refusal") return no(error.message);
+			throw error;
+		});
+	}
+
+	async #still(seat, project, media, second) {
+		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === media);
+		if (file?.kind !== "video") throw new Refusal("call", `"${media}" is no video of this project: media.list shows the files.`);
+		if (!(typeof second === "number" && second >= 0)) throw new Refusal("call", '"second" is a moment of the file, in seconds.');
+		const real = await this.files.find(project, file.path);
+		const part = await this.files.place(project);
+		let path = part;
+		try {
+			if (!(await this.files.still(real, second, part))) throw new Refusal("call", 'The server can\'t take a picture out of a video: FFmpeg is not installed. Send "image" with the id of one.');
+			const wanted = `${file.name.replace(/\.[^.]*$/, "")} at ${Math.round(second * 100) / 100} s.png`;
+			const named = seat.message("media.name", { name: wanted, taken: await this.files.copies(project) });
+			if (!named.ok) throw new Refusal("call", named.why);
+			path = await this.files.settle(project, part, named.got.name);
+			const { size: bytes } = await stat(path);
+			const { width, height } = file;
+			const result = this.#send(seat, project, { do: "media.add", path, name: named.got.name, kind: "image", width, height, bytes, copied: true }, false);
+			if (!result.ok) throw new Refusal("call", result.why);
+			return result;
+		} catch (error) {
+			await this.files.drop(project, path).catch(() => {});
+			throw error;
+		}
+	}
+
+	/** An operation `freeze` without a picture gets one, taken out of the video at that moment. */
+	async #frozen(seat, project, op) {
+		if (!/^(agent\.)?freeze$/.test(String(op?.do)) || op.image !== undefined || typeof op.clip !== "string" || typeof op.at !== "number") return op;
+		const of = seat.message("media.of", { clip: op.clip, at: op.at, ...(op.scene !== undefined && { scene: op.scene }) });
+		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => of.ok && one.id === of.got.media);
+		// No such clip, a picture, or a moment outside the clip: `freeze` says so itself.
+		if (file?.kind !== "video" || of.got.second === undefined) return op;
+		try {
+			const { got } = await this.#still(seat, project, of.got.media, of.got.second);
+			return { ...op, image: got.media, [STILL]: got.media };
+		} catch (error) {
+			if (error?.name !== "Refusal") throw error;
+			return { do: op.do, [REFUSED]: error.message };
 		}
 	}
 
@@ -645,7 +711,7 @@ export class Agents {
 		if (things.has("now")) filled.now = this.now();
 		if (things.has("kept")) own.kept = this.outside.kept(project, pack) ?? {};
 		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
-		const needsBin = ["gone", "facts", "files", "media", "spoken"].some((thing) => things.has(thing));
+		const needsBin = ["gone", "facts", "file", "files", "media", "spoken", "words"].some((thing) => things.has(thing));
 		const bin = needsBin ? (this.outside.kept(project, "media") ?? {}) : {};
 		if (things.has("versions")) filled.versions = this.versions.list(project);
 		let body;
@@ -678,15 +744,23 @@ export class Agents {
 		}
 		if (things.has("files")) filled.files = (bin.files ?? []).filter((one) => one.width > 0 && one.height > 0).map(({ id, width, height }) => ({ id, width, height }));
 		const lacks = things.has("words") && sent.words === undefined;
-		if (things.has("facts") || lacks) {
+		if (things.has("facts") || things.has("file") || lacks) {
 			const id = this.#fileOf(seat, sent);
-			const file = things.has("facts") ? (bin.files ?? []).find((one) => one.id === id) : null;
-			if (file) {
+			const file = (bin.files ?? []).find((one) => one.id === id);
+			if (file?.kind === "model" && things.has("file") && typeof file.path === "string") {
+				const inside = modelOf(file.path);
+				if (inside) filled.file = inside;
+			}
+			if (file && things.has("facts")) {
 				filled.kind = file.kind;
 				if (file.duration !== undefined) filled.length = file.duration;
 				if (file.width !== undefined) Object.assign(filled, { width: file.width, height: file.height });
 			}
-			if (lacks && id) {
+			if (lacks && typeof sent.voice === "string" && sent.voice) {
+				// The message says itself what it lacks: a voice can do without its words.
+				const words = this.outside.words(project, this.#fileOf(seat, { clip: sent.voice, scene: sent.scene }) ?? "none");
+				if (words) filled.words = words;
+			} else if (lacks && id && file?.kind !== "model") {
 				const words = this.outside.words(project, id);
 				if (!words)
 					return { why: `The file "${id}" has no words yet. Send them once with {"do":"media.words","media":"${id}","words":[{"text":"so","start":0.5,"end":0.8}]}, then send this again.` };
@@ -694,6 +768,24 @@ export class Agents {
 			}
 		}
 		return { things, body, fields: { ...filled, ...sent, ...own } };
+	}
+
+	/**
+	 * What a page sends with a message at its own seat: `{ fields, after }`, filled as an agent's
+	 * message is (given-http.js).
+	 */
+	async givenTo(project, name, fields = {}) {
+		return this.#at(project, "page", ({ seat }) => {
+			const { why, body, fields: filled } = this.#given(seat, project, name, fields);
+			if (why) throw new Refusal("call", why);
+			return { fields: filled, ...(body && { after: typeof body === "string" ? body : decoder.decode(body) }) };
+		});
+	}
+
+	/** Stores what a page's message gave back to be kept, when its package asked for it. */
+	keepGiven(project, name, got) {
+		const { kept, library } = got ?? {};
+		this.#keep(project, name, this.wants.of(name), { kept, library });
 	}
 
 	/** What a package gave back to be kept outside the project: it is stored, and not shown. */
