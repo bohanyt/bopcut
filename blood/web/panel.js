@@ -52,6 +52,8 @@ export function panelIn(box, surface, act) {
 	/** The part that is being dragged, and its value that was not told yet. */
 	let held = null;
 	let waiting = null;
+	/** The parts of a panel that has to be built anew once nothing is dragged. */
+	let late = null;
 	let frame = 0;
 
 	/** A value on the way: told at most once a frame. */
@@ -71,7 +73,10 @@ export function panelIn(box, surface, act) {
 		waiting = null;
 		act({ does: "typed", key, text, held: false });
 		// A refused value goes back to what the project has.
-		setTimeout(refresh);
+		setTimeout(() => {
+			if (late && !held) show(of, late);
+			refresh();
+		});
 	}
 	const press = (key) => {
 		act({ does: "press", key, text: "", held: false });
@@ -121,6 +126,18 @@ export function panelIn(box, surface, act) {
 
 	function show(feature, parts) {
 		const next = JSON.stringify([feature, parts.map(shapeOf)]);
+		late = null;
+		// A value on its way can bring another part, as a speed brings its pitch. What is dragged stays where it is until then.
+		if (next !== shape && held && feature === of && parts.some((part) => part.key === held.key)) {
+			late = parts;
+			for (const made of shown) {
+				const part = parts.find(({ kind, key }) => kind === made.part?.kind && key === made.part.key);
+				if (!part) continue;
+				made.part = part;
+				made.set?.(part);
+			}
+			return;
+		}
 		if (next !== shape) {
 			if (held) act({ does: "leave", key: held.key, text: "", held: false });
 			held = null;
