@@ -203,6 +203,28 @@ test("where a module can't start at once, the host is busy until it is there, al
 	assert.equal(host.run("After", [rename("c2", "after")]).ok, true);
 });
 
+test("closing while the module starts again after a trap answers busy and keeps the unsent steps", async () => {
+	const host = makeHost({ start: async () => startModule() });
+	const text = makeProject(3);
+	await host.ready;
+	assert.equal(host.open(text, { as: "writer", writer: "tab" }).ok, true);
+	assert.equal(host.run("One", [rename("c0", "one")], "forced").send.length, 1);
+	trapNext(host, 1);
+	const trapped = host.run("Trapped", [rename("c1", "trapped")], "forced");
+	assert.equal(trapped.leftOut, true);
+	const calls = host.journal.calls.length;
+	const closed = host.close();
+	assert.equal(closed.kind, "busy");
+	assert.equal(host.pending.size, 1, "the step that was not sent is still there");
+	assert.equal(host.journal.calls.length, calls, "and so is the journal that is being played");
+	assert.equal(host.role, "writer");
+	assert.equal(await trapped.ready, null, "the journal played");
+	assert.equal(name(textOf(host), "c0"), "one");
+	assert.equal(host.pending.size, 1);
+	assert.equal(host.close().ok, true, "when the module is there, the project closes");
+	assert.equal(host.pending.size, 0);
+});
+
 test("a drag is one `again` in the journal, and a trap in the drag keeps the drag", () => {
 	const room = makeRoom(makeProject(3), ["tab"]);
 	const [tab] = room.writers;

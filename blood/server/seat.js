@@ -41,6 +41,8 @@ export class Seat {
 	#timer = null;
 	#wake = null;
 	#endListen = null;
+	/** Why the server did not let this seat listen, in its words. */
+	#notLet = null;
 
 	/**
 	 * `mode`: "forced" for a person, "strict" for an agent. `onTell({ kind, why, label })` gets what
@@ -130,7 +132,9 @@ export class Seat {
 				why = await this.#listen();
 				if (this.#needLoad) why = "load";
 				failures = why === "closed" || why === "failed" ? failures + 1 : 0;
-				if (failures === 1 && !this.stopped) this.#tell({ kind: "offline", why: "The connection to the server was lost. Your changes stay in this window." });
+				if (failures === 1 && !this.stopped)
+					this.#tell({ kind: "offline", why: this.#notLet ?? "The connection to the server was lost. Your changes stay in this window." });
+				this.#notLet = null;
 			} catch (error) {
 				if (error.kind === "build") return this.#stop("build", error.message);
 				if (["damage", "gone", "notOurs", "call"].includes(error.kind)) return this.#stop(error.kind, error.message);
@@ -238,6 +242,8 @@ export class Seat {
 				break;
 			case "failed":
 				if (["build", "damage", "gone", "notOurs", "call"].includes(head.kind)) this.#stop(head.kind, head.why);
+				// Another server has the project, or this one is in trouble: the seat asks again later.
+				else if (head.why && head.kind !== "offline" && head.kind !== "closed") this.#notLet = `${head.why} Your changes stay in this window.`;
 				break;
 			default:
 				break;

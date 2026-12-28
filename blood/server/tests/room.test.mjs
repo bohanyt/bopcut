@@ -238,7 +238,7 @@ test("the server stops at every place of a write: nothing it answered is lost, a
 			await rooms.close();
 		}
 	}
-	t.diagnostic(`${stops} stops, at each of ${writes} writes and renames: before it, half-way through it, after it`);
+	t.diagnostic(`${stops} stops, at each of ${writes} writes and renames (the lock's two among them): before it, half-way through it, after it`);
 });
 
 test("a full disk: steps are held and the reason is told, the write is tried again, nothing is lost", TIME, async (t) => {
@@ -423,6 +423,61 @@ test("two tabs cut one clip at different times before they hear of each other: n
 	leaveAll([a, b]);
 });
 
+test("two tabs delete different clips of the main track at once, each closing its gap: no gap is left", { ...TIME, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	const made = JSON.parse(makeProject(4));
+	// A project whose main track closes its gaps.
+	made.settings.ripplesMain = true;
+	const text = JSON.stringify(made);
+	await newProject(root, "p", text);
+	const rooms = makeRooms(root);
+	t.after(() => rooms.close());
+	const room = await rooms.open("p");
+	const a = makeSeat(rooms, "p", "tab-1");
+	const b = makeSeat(rooms, "p", "tab-2");
+	await joinAll([a, b]);
+
+	const mainOf = (host) => JSON.parse(textOf(host)).scenes[0].tracks.main.elements;
+	// What a tab makes of "delete this clip and close the gap", from what it sees.
+	const deleteAndClose = (host, id) => {
+		const clips = mainOf(host);
+		const gone = clips.find((one) => one.id === id);
+		return [
+			{ do: "removeClip", scene: "s", id },
+			...clips
+				.filter((one) => one.startTime > gone.startTime)
+				.map((one) => ({ do: "setClip", scene: "s", id: one.id, set: "start", to: one.startTime - gone.duration })),
+		];
+	};
+	const closed = (host) => {
+		let end = 0;
+		for (const one of mainOf(host).sort((x, y) => x.startTime - y.startTime)) {
+			if (one.startTime !== end) return `clip ${one.id} starts at ${one.startTime}, the one before it ends at ${end}`;
+			end += one.duration;
+		}
+		return "";
+	};
+	assert.equal(closed(room.host), "");
+
+	assert.equal(a.run("Delete", deleteAndClose(a.host, "c0")).ok, true);
+	assert.equal(b.run("Delete", deleteAndClose(b.host, "c2")).ok, true);
+	await allSettled(room, [a, b]);
+	assert.equal(closed(room.host), "");
+	assert.deepEqual(mainOf(room.host).map((one) => one.id).sort(), ["c1", "c2", "c3"], "the first delete is there, the second is not");
+	const refused = b.tells.filter((told) => told.kind === "refused");
+	assert.equal(refused.length, 1);
+	assert.match(refused[0].why, /the main track would have a gap before clip "c3"/);
+	assert.equal(textOf(b.host), textOf(room.host));
+
+	// The second tab sees what is there now, and deletes again.
+	assert.equal(b.run("Delete", deleteAndClose(b.host, "c2")).ok, true);
+	await allSettled(room, [a, b]);
+	assert.equal(closed(room.host), "");
+	assert.deepEqual(mainOf(room.host).map((one) => one.id).sort(), ["c1", "c3"]);
+	assert.equal(textOf(a.host), textOf(room.host));
+	leaveAll([a, b]);
+});
+
 test("a step that makes the module fail in the server is refused there, and the project goes on", TIME, async (t) => {
 	const root = await tempRoot(t);
 	const text = makeProject(3);
@@ -486,7 +541,7 @@ test("a project of the editor before this one is opened as a copy, and its folde
 	assert.match(await fileText(`${root}/new`, "p1"), /changed in the new editor/);
 	assert.equal(await readFile(`${old}/project.json`, "utf8"), text, "the original is as it was");
 	assert.deepEqual(await readdir(old), ["project.json"]);
-	assert.deepEqual((await readdir(`${root}/new/p1`)).sort(), ["owner.json", "project.json", "steps.log"]);
+	assert.deepEqual((await readdir(`${root}/new/p1`)).sort(), ["lock-1", "owner.json", "project.json", "steps.log"]);
 
 	// The copy knows its original, and whether that changed since.
 	assert.equal(await originalChanged(`${root}/new/p1`, `${old}/project.json`), false);
@@ -570,7 +625,8 @@ test("an open project that nobody changes costs nothing, and closes when the las
 	a.leave();
 	await until(() => rooms.size === 0, "the project to close");
 	assert.ok(room.host.broken, "its module is let go");
-	assert.equal(disk.state.calls, calls, "closing a stored project writes nothing");
+	assert.equal(disk.state.calls, calls + 1, "closing a stored project writes nothing but that its lock is free");
+	assert.deepEqual((await readdir(`${root}/p`)).filter((name) => name.startsWith("lock")), ["lock-1.free"]);
 
 	// A caller without a seat (one request, no listening) opens it again, and it closes again.
 	const tool = makeHost();
@@ -579,4 +635,91 @@ test("an open project that nobody changes costs nothing, and closes when the las
 	assert.equal(answer.answer, "accepted");
 	await until(() => rooms.size === 0, "the project to close again");
 	assert.match(await fileText(root, "p"), /"two"/);
+});
+
+const locksOf = async (root, id) => (await readdir(`${root}/${id}`)).filter((name) => name.startsWith("lock")).sort();
+
+test("a second server on the same folder is refused with the reason, and takes the project over when the first is gone", TIME, async (t) => {
+	const root = await tempRoot(t);
+	const text = makeProject(3);
+	await newProject(root, "p", text);
+	const disk = faultyDisk(realDisk);
+	const first = makeRooms(root, { disk });
+	const second = makeRooms(root);
+	t.after(() => second.close());
+	let now = first;
+	const room = await first.open("p");
+	const a = makeSeat(first, "p", "tab-1", { link: directLink(() => now, "p") });
+	await joinAll([a]);
+	a.run("One", [rename("c0", "one")]);
+	await allSettled(room, [a]);
+
+	// The second server may not have the project, and says who has it.
+	await assert.rejects(
+		second.open("p"),
+		(error) =>
+			error.kind === "elsewhere" &&
+			/^Another server has this project open \(process \d+ on this computer, since [\d-]+ [\d:]+\)\. Only one at a time writes a project\. If that server is gone, delete the file lock-1 in the project's folder\.$/.test(
+				error.message,
+			),
+	);
+	assert.equal(second.size, 0);
+	assert.deepEqual(await locksOf(root, "p"), ["lock-1"]);
+
+	// A tab that asks the second server is told, and asks again by itself.
+	const b = makeSeat(second, "p", "tab-2");
+	const joined = b.join();
+	await until(() => b.tells.some((told) => told.kind === "offline"), "the second tab to be told");
+	assert.match(b.tells.find((told) => told.kind === "offline").why, /^Another server has this project open/);
+	a.run("Two", [rename("c1", "two")]);
+	await allSettled(room, [a]);
+	assert.equal(room.delivered, 2, "the first server works on");
+	assert.equal(b.online, false);
+
+	// The first server is killed: it writes nothing more, not even that its lock is free.
+	disk.state.dead = true;
+	a.run("Three", [rename("c2", "three")]);
+	now = second;
+	await first.close();
+	await soon(joined, "the second tab to get in");
+	const room2 = await second.open("p");
+	await allSettled(room2, [a, b], "both tabs at the second server");
+	assert.equal(room2.delivered, 3, "the step the first server could not write came again from its tab");
+	assert.equal(room2.line, room.line);
+	const want = textOf(room2.host);
+	assert.equal(textOf(a.host), want);
+	assert.equal(textOf(b.host), want);
+	assert.match(want, /"three"/);
+	assert.deepEqual(await locksOf(root, "p"), ["lock-2"]);
+	leaveAll([a, b]);
+});
+
+test("servers that open one project at the same moment: one of them gets it", TIME, async (t) => {
+	const root = await tempRoot(t);
+	await newProject(root, "p", makeProject(3));
+	const rounds = 25;
+	for (let round = 0; round < rounds; round += 1) {
+		const servers = [makeRooms(root), makeRooms(root), makeRooms(root)];
+		const got = await Promise.allSettled(servers.map((one) => one.open("p")));
+		const won = got.filter((one) => one.status === "fulfilled");
+		for (const one of got) if (one.status === "rejected") assert.equal(one.reason.kind, "elsewhere", one.reason.message);
+		assert.equal(won.length, 1, `round ${round}: one server has the project`);
+		await Promise.all(servers.map((one) => one.close()));
+	}
+	assert.deepEqual(await locksOf(root, "p"), [`lock-${rounds}.free`]);
+});
+
+test("a lock file that is not whole, or of a server that is gone, does not keep the project shut", TIME, async (t) => {
+	const root = await tempRoot(t);
+	await newProject(root, "p", makeProject(3));
+	await writeFile(`${root}/p/lock-7`, '{"v":1,"pid":');
+	const rooms = makeRooms(root);
+	t.after(() => rooms.close());
+	const room = await rooms.open("p");
+	assert.deepEqual(await locksOf(root, "p"), ["lock-8"]);
+	// A lock of another computer can't be asked about: it stays until a person removes it.
+	await rooms.close();
+	await writeFile(`${root}/p/lock-12`, JSON.stringify({ v: 1, pid: 1, host: "another", since: "2026-01-02T03:04:05.000Z", token: "t" }));
+	await assert.rejects(rooms.open("p"), (error) => error.kind === "elsewhere" && /\(process 1 on the computer "another", since 2026-01-02 03:04\)/.test(error.message));
+	assert.ok(room.host.broken);
 });

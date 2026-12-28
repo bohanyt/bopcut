@@ -138,12 +138,17 @@ export class Host {
 		return this.state();
 	}
 
-	/** Closes the project. The module stays for the next one. */
+	/**
+	 * Closes the project. The module stays for the next one. While the module starts again the answer
+	 * is `busy` and nothing changes: the journal is being played, and the unsent steps stay.
+	 */
 	close() {
+		const not = this.#notNow();
+		if (not?.kind === "busy") return not;
 		this.journal.clear();
 		this.pending.clear();
 		this.role = null;
-		if (this.#notNow()) return failure("closed", "no project is open");
+		if (not) return failure("closed", "no project is open");
 		return this.#ask("close", encodeCall("close")).head;
 	}
 

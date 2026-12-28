@@ -14,7 +14,10 @@ pub struct Log {
     /// With this, a step is refused when it leaves a clip it placed on another clip of its track, unless
     /// the two lay on each other before. Two writers that each make room for themselves (both cut one
     /// clip, both move a clip to one free place) fit field by field and still end on each other; only
-    /// the log sees that. Off for a log that is fed by hand; `core` turns it on.
+    /// the log sees that. The same goes for the main track: a step is refused when it leaves the first
+    /// clip there starting later than it did, or, in a project whose main track closes its gaps, a gap
+    /// where none was. Two writers that each close the gap they made (both delete a clip and pull the
+    /// rest back) would leave one. Off for a log that is fed by hand; `core` turns it on.
     pub keep_apart: bool = false
 }
 
@@ -75,6 +78,7 @@ pub fn Log.propose(mut l: Log, text: str) -> Answer {
     let things: Vec<str> = [e.thing() for e in s.edits]
     let placed: Vec<Placed> = if l.keep_apart { placed_by(s.edits) } else { [] }
     let before: Vec<Vec<str>> = [lying_on(l.project, x.scene, x.clip) for x in placed]
+    let main: Vec<MainWas> = if l.keep_apart { main_was(l.project, s.edits) } else { [] }
     let edits = std.mem.take(mut s.edits)
     match try apply_step(mut l.project, move edits, was, s.mode) {
         .Ok(applied) => {
@@ -83,6 +87,10 @@ pub fn Log.propose(mut l: Log, text: str) -> Answer {
                 take_back(mut l.project, move back)
                 let by = l.who("clip \"${met.other}\" in \"${met.scene}\"", s.base, s.writer)
                 .Refused { at: met.at, why: .Over { clip: met.clip.clone(), other: met.other.clone() }, by, now: "" }
+            } else if l.main_worse(main) is .Some(worse) {
+                take_back(mut l.project, move back)
+                let why: Refused = if worse.late { .MainLate { clip: worse.clip.clone() } } else { .MainGap { clip: worse.clip.clone() } }
+                .Refused { at: 0, why, by: l.other_since(s.base, s.writer), now: "" }
             } else {
                 let overwrote: Vec<Overwrote> = [Overwrote { what: m.what.clone(), by: l.who(m.thing, s.base, s.writer) } for m in over]
                 l.last += 1
@@ -153,6 +161,101 @@ priv fn Log.lies_on(l: Log, placed: Vec<Placed>, before: Vec<Vec<str>>) -> Optio
         for other in lying_on(l.project, x.scene, x.clip) {
             if !before[i].contains(other) { return .Some(Lies { at: x.at, scene: x.scene.clone(), clip: x.clip.clone(), other: other.clone() }) }
         }
+    }
+    .None
+}
+
+/// How the main track of a scene stood before a step: where its first clip started, and the clips that
+/// had a gap right before them.
+priv struct MainWas { scene: str, lead: clock.MediaTime, after_gaps: Vec<str> }
+
+/// What a step made worse on a main track: `late` when it starts later, else a gap. `clip` is the clip
+/// after the empty stretch.
+priv struct Worse { late: bool, clip: str }
+
+/// The main tracks of the scenes the edits change, as they are now.
+priv fn main_was(p: Project, edits: Vec<Edit>) -> Vec<MainWas> {
+    let out: Vec<MainWas> = []
+    for e in edits {
+        match e {
+            .In { scene, .. } => {
+                if out.find_index({ m => m.scene == scene }).is_none() {
+                    if p.scene(scene) is .Some(s) {
+                        let lead = if first_index(s.tracks.main) is .Some(i) { s.tracks.main.clips[i].start } else { clock.MediaTime.ZERO }
+                        out.push(MainWas { scene: scene.clone(), lead, after_gaps: after_gaps(s.tracks.main) })
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The clip of the track that starts first. None for a track without clips.
+priv fn first_index(t: Track) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..t.clips.len() {
+        if found is .Some(j) {
+            if t.clips[i].start < t.clips[j].start { found = .Some(i) }
+        } else {
+            found = .Some(i)
+        }
+    }
+    found
+}
+
+/// The clips of the track that have a gap right before them: a clip of the track starts earlier, and
+/// none of them plays up to where this one starts.
+priv fn after_gaps(t: Track) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in t.clips {
+        let earlier = false
+        let joined = false
+        for d in t.clips {
+            if d.id != c.id && d.start < c.start {
+                earlier = true
+                if c.start <= d.end() { joined = true }
+            }
+        }
+        if earlier && !joined { out.push(c.id.clone()) }
+    }
+    out
+}
+
+/// A clip that stays where it is when the clips of its track close up: it is locked, or its place comes
+/// from another clip. The rules of the timeline leave a gap before it.
+priv fn stays_put(c: Clip) -> bool { c.locked || c.links.caption_of.is_some() || c.links.transition_of.is_some() }
+
+/// What the step left worse on a main track than `was` says it stood: see `keep_apart`.
+priv fn Log.main_worse(l: Log, was: Vec<MainWas>) -> Option<Worse> {
+    for m in was {
+        if l.project.scene(m.scene) is .Some(s) {
+            if s.tracks.main.locked { continue }
+            if first_index(s.tracks.main) is .Some(i) {
+                let lead = s.tracks.main.clips[i]
+                if lead.start > m.lead && !stays_put(lead) { return .Some(Worse { late: true, clip: lead.id.clone() }) }
+            }
+            if !l.project.settings.ripples_main { continue }
+            for id in after_gaps(s.tracks.main) {
+                if m.after_gaps.contains(id) { continue }
+                if s.clip(id) is .Some(c) {
+                    if !stays_put(c) { return .Some(Worse { late: false, clip: id.clone() }) }
+                }
+            }
+        }
+    }
+    .None
+}
+
+/// The writer of the newest kept step after `base`, other than `writer`.
+priv fn Log.other_since(l: Log, base: u64, writer: str) -> Option<str> {
+    let i = l.entries.len()
+    while i > 0 {
+        i -= 1
+        let e = l.entries[i]
+        if e.number <= base { return .None }
+        if e.writer != writer { return .Some(e.writer.clone()) }
     }
     .None
 }

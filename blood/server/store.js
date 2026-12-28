@@ -3,6 +3,7 @@
 //   project.json   the project's file: its whole text, put in place in one go by a rename
 //   steps.log      what the log took since that text was written, added at the end
 //   owner.json     says that this folder is written by this server, and where the project came from
+//   lock-<n>       says which server has the project open now (lock.js)
 //
 // steps.log is records, one after the other. A record is one line of JSON, and when the line has
 // "len", that many bytes and a line break after it:
@@ -27,6 +28,8 @@
 
 import { createHash } from "node:crypto";
 import { disk as realDisk } from "./disk.js";
+import { Lock } from "./lock.js";
+import { Refusal } from "./refusal.js";
 
 export const LOG_FORMAT = 1;
 const PROJECT = "project.json";
@@ -41,15 +44,7 @@ const decoder = new TextDecoder();
 export const hashOf = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const sumOf = (bytes) => hashOf(bytes).slice(0, 16);
 
-/** A failure with a reason for a person, and a `kind` as the module's answers have it. */
-export class Refusal extends Error {
-	constructor(kind, why, more) {
-		super(why);
-		this.name = "Refusal";
-		this.kind = kind;
-		Object.assign(this, more);
-	}
-}
+export { Refusal };
 
 function concat(parts) {
 	let length = 0;
@@ -126,10 +121,14 @@ export class Store {
 	#length = null;
 	/** Set when project.json is new and steps.log.new still has to take the log's place. */
 	#unfinished = null;
+	/** Held from `open` to `close`: no other server writes this folder meanwhile. */
+	#lock = null;
 
-	constructor(folder, { disk = realDisk } = {}) {
+	/** `owner` is who takes the folder's lock (lock.js): this process, when it is left out. */
+	constructor(folder, { disk = realDisk, owner } = {}) {
 		this.folder = folder.replace(/[\\/]+$/, "");
 		this.disk = disk;
+		this.owner = owner;
 	}
 
 	#path(name) {
@@ -137,19 +136,40 @@ export class Store {
 	}
 
 	/**
-	 * Reads the folder. Answers the text, where its log stood (`line`, `last`, `answered`), the
-	 * records to play after it, and `notes` for the writers: `{ kind, why }`.
+	 * Takes the folder's lock and reads the folder. Answers the text, where its log stood (`line`,
+	 * `last`, `answered`), the records to play after it, and `notes` for the writers: `{ kind, why }`.
+	 * Refuses with kind "elsewhere" when another server has the project open. `close` lets go of it.
 	 */
 	async open() {
 		const { disk } = this;
-		const text = await disk.read(this.#path(PROJECT));
-		if (!text) throw new Refusal("gone", "There is no project in this folder.");
-		const owner = await disk.read(this.#path(OWNER));
-		if (!owner)
+		// A folder that is not this server's gets no lock either: nothing is written there.
+		if (!(await disk.read(this.#path(OWNER)))) {
+			if (!(await disk.read(this.#path(PROJECT)))) throw new Refusal("gone", "There is no project in this folder.");
 			throw new Refusal(
 				"notOurs",
 				"This project belongs to the editor before this one. It is opened as a copy, and the folder it is in is not written to.",
 			);
+		}
+		this.#lock ??= await Lock.take(this.folder, { disk, owner: this.owner });
+		try {
+			return await this.#read();
+		} catch (error) {
+			await this.close();
+			throw error;
+		}
+	}
+
+	/** Lets go of the folder's lock. Nothing is written after this. */
+	async close() {
+		const lock = this.#lock;
+		this.#lock = null;
+		await lock?.free();
+	}
+
+	async #read() {
+		const { disk } = this;
+		const text = await disk.read(this.#path(PROJECT));
+		if (!text) throw new Refusal("gone", "There is no project in this folder.");
 		const notes = [];
 		this.#sum = hashOf(text);
 		let log = readRecords(await disk.read(this.#path(LOG)));
