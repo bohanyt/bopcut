@@ -23,7 +23,7 @@ const SEEN = {
 /** The effects of a sound as they are when nobody set them (the tables of docs/agent/audio.md). */
 const THROUGH = {
 	eqLowCut: false, eqLowCutHz: 80, eqLowCutSlope: "12", eqLowHz: 100, eqLowDb: 0, eqMid1Hz: 300, eqMid2Hz: 1000, eqMid3Hz: 3500, eqMid1Db: 0, eqMid2Db: 0, eqMid3Db: 0, eqMid1Q: 1, eqMid2Q: 1, eqMid3Q: 1,
-	eqHighHz: 8000, eqHighDb: 0, eqHighCut: false, eqHighCutHz: 16000, eqHighCutSlope: "12",
+	eqHighHz: 8000, eqHighDb: 0, eqHighCut: false, eqHighCutHz: 16000, eqHighCutSlope: "12", eqBypass: false,
 	compOn: false, compStyle: "clean", compAll: false, compThreshold: -18, compRatio: 4, compAttack: 10, compRelease: 150, compKnee: 6, compMakeup: 0, compAutoMakeup: false,
 	satOn: false, satStyle: "tape", satDrive: 6, satTone: 0, satMix: 100, satOutput: 0,
 	revOn: false, revType: "room", revMix: 25, revDecay: 1, revSize: 50, revTone: 0, revPreDelay: 10,
@@ -70,10 +70,10 @@ const TOLD = new Set(["id", "agentId", "type", "startTime", "params", "effects",
 
 export function meaning(project) {
 	const scene = project.scenes.find((s) => s.isMain) ?? project.scenes[0];
-	const { fps, canvasSize, background } = project.settings;
+	const { fps, canvasSize, background, audioTracks } = project.settings;
 	const cuts = project.scenes.filter((s) => s !== scene && s.kind !== "compound");
 	return {
-		fps, canvasSize, background, tracks: tracksOf(project, scene, 0), notes: notesOf(scene),
+		fps, canvasSize, background, audioTracks, tracks: tracksOf(project, scene, 0), notes: notesOf(scene),
 		// By their names: another order of the same cuts is not seen in one of them.
 		...(cuts.length && { cuts: Object.fromEntries(cuts.map((s) => [s.name, { canvasSize: s.canvasSize ?? canvasSize, tracks: tracksOf(project, s, 0), notes: notesOf(s) }])) }),
 	};
@@ -85,7 +85,7 @@ function notesOf(scene) {
 	const { point } = places(scene);
 	return [...scene.bookmarks]
 		.sort((a, b) => a.time - b.time || String(a.note).localeCompare(String(b.note)))
-		.map(({ id, createdAt, updatedAt, ...note }) => JSON.parse(JSON.stringify(pointed(note, point)), (key, value) => (["id", "createdAt", "updatedAt", "at"].includes(key) && typeof value === "string" ? undefined : value === false || value === null ? undefined : value)));
+		.map(({ id, createdAt, updatedAt, ...note }) => JSON.parse(JSON.stringify(pointed(note, point)), (key, value) => (["id", "createdAt", "updatedAt", "at"].includes(key) && typeof value === "string" ? undefined : Array.isArray(value) && !value.length ? undefined : value === false || value === null ? undefined : value)));
 }
 
 /** The tracks of a scene from the top, and how a clip in it is called instead of by its id. */

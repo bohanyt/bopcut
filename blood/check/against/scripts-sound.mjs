@@ -7,8 +7,9 @@ const COMP = { compOn: true, compThreshold: -20, compRatio: 3, compAttack: 5, co
 /** Seconds of the song in which somebody speaks, as the first editor's server heard it. */
 const heard = ({ answer }) => answer.segments.map((s) => (Array.isArray(s) ? s : [s.start ?? s.from, s.end ?? s.to]));
 
-/** The beats of the song, as it was made (media.sh). */
-const BEATS = Array.from({ length: 32 }, (_, i) => i / 2);
+/** The beats of the song as it was made (media.sh), from the first one that has something before it. */
+const BEATS = Array.from({ length: 31 }, (_, i) => (i + 1) / 2);
+const onBeats = (clips, every) => [sounds("beats", "song", { at: BEATS, bar: 0 }), { do: "sound.cut_to_beats", clips, every }];
 const clipIn = (project, name) => project.scenes.flatMap((s) => [...s.tracks.overlay, s.tracks.main, ...s.tracks.audio]).flatMap((t) => t.elements).find((c) => c.agentId === name);
 /** What the meter read, worked out from how far the first editor moved the volume to reach `target`. */
 const measured = (target, ...names) => ({ before, after }) => Object.fromEntries(names.map((name) => [clipIn(before, name).id, target - (first(after, name) - first(before, name))]));
@@ -90,8 +91,8 @@ export const soundScripts = [
 		start: [film("one", 0, 3.3), add("Main", "video", clip("photo", "photo", 3.3, 2.1)), add("Main", "video", clip("second", "second", 5.4, 2)), music("song", "song", 0, 14)],
 		actions: [
 			person("its beats", async (o) => { await o.select("song"); await o.press("Show beats"); await o.page.waitForTimeout(4000); }, sounds("beats", "song", { at: BEATS, bar: 0 })),
-			...[["cuts on every second beat", /^Every 2 beats/, 2], ["on every bar", /^Every 4 beats/, 4]].map(([name, label, every]) =>
-				person(name, async (o) => { await o.select("film", "photo", "second"); await o.menu("photo", "Edit", label); }, [sounds("beats", "song", { at: BEATS, bar: 0 }), { do: "sound.cut_to_beats", clips: ["@one", "@photo", "@second"], every }])),
+			person("cuts on every second beat", async (o) => { await o.select("film", "photo", "second"); await o.menu("photo", "Edit", /^Every 2 beats/); }, onBeats(["@one", "@photo", "@second"], 2)),
+			person("the last two on every bar", async (o) => { await o.select("photo", "second"); await o.menu("second", "Edit", /^Every 4 beats/); }, onBeats(["@photo", "@second"], 4)),
 		],
 	},
 ];

@@ -43,6 +43,8 @@ export async function openPage(projectId) {
 			await page.keyboard.press("Control+A");
 			await page.keyboard.type(String(value));
 			await page.keyboard.press("Enter");
+			// The fields of several clips take their value when they are left.
+			await page.keyboard.press("Tab");
 		},
 		/** The menu of a clip (of all that are selected, when it is one of them), and what is chosen there. */
 		async menu(name, ...way) {

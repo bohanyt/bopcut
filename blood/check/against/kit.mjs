@@ -27,7 +27,7 @@ export const sound = (agent_id, asset, start, duration, more = {}) => add("Sound
 export const set = (id, more) => ({ op: "set", match: { agentId: id }, ...more });
 
 /** An action: its name, what the first editor is told, what the new one is. */
-export const act = (name, old, now, more = {}) => ({ name, old: [old].flat(), new: [now].flat(), ...more });
+export const act = (name, old, now, more = {}) => ({ name, old: [old].flat(), new: typeof now === "function" ? now : [now].flat(), ...more });
 
 // A message to the new one, short
 
@@ -51,7 +51,7 @@ export const caption = (agent_id, start, duration, words, more = {}) =>
 /** Steps on the page (person.mjs). The messages may be a function of what is there: `{ before, after, answer, clip }`. */
 export const person = (name, steps, now, more = {}) => ({ name, old: [], person: steps, new: typeof now === "function" ? now : [now].flat(), ...more });
 /** A question. `told` picks what counts from both answers: `[what, first, new]` for each. */
-export const asked = (name, ask, now, told, more = {}) => ({ name, old: [], ask, new: [now].flat(), told, ...more });
+export const asked = (name, ask, now, told, more = {}) => ({ name, old: [], ask, new: typeof now === "function" ? now : [now].flat(), told, ...more });
 export const sounds = (name, clip, more) => say(`sound.${name}`, clip, more);
 export const place = (name, clip, more) => say(`place.${name}`, clip, more);
 export const scenes = (name, more) => say(`scenes.${name}`, null, more);

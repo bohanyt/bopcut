@@ -38,6 +38,9 @@ const given = (name, files) => {
 	};
 };
 
+/** What an interface adds for a person: without it a message comes from an agent, which leaves alone what a person set. */
+const asPerson = (name) => (/^(sound|scenes)\./.test(name) ? { by: "person" } : { person: true });
+
 /** "@take", "@Main:2", "@#Main", "@file:film" and "@still:take~freeze" as the ids they stand for. */
 function resolve(value, project, { files, after }) {
 	if (Array.isArray(value)) return value.map((one) => resolve(one, project, { files, after }));
@@ -128,14 +131,20 @@ for (const script of scripts) {
 		}
 		for (const message of messages) {
 			const { do: message_name, ...fields } = resolve(message, saved(), { files, after });
-			const answer = host.message(message_name, { ...given(message_name, files), ...fields });
+			const answer = host.message(message_name, { ...given(message_name, files), ...(action.person && asPerson(message_name)), ...fields });
 			answers.push(answer);
 			if (!answer.ok) {
 				refused = `${message_name} ${JSON.stringify(fields).slice(0, 200)}: ${answer.why}`;
 				break;
 			}
 		}
-		if (action.no) {
+		if (action.no && !/knows no/.test(refused ?? "")) {
+			const entry = no && !refused && entryFor(script.name, action.name, { at: "/yes" });
+			if (entry) {
+				count[entry.open ? "open" : "allowed"] += 1;
+				tell(`${entry.open ? "open " : "ok * "}${name}: ${entry.open ? `OPEN for ${entry.open}: ` : ""}${entry.why}`);
+				return;
+			}
 			count[refused && no ? "equal" : "different"] += 1;
 			tell(`${refused && no ? "ok   " : "DIFF "}${name}: ${no ? "no" : "yes"} -> ${refused ? "no" : "yes"} (${no ?? ""} | ${refused ?? ""})`.slice(0, 420));
 			return;

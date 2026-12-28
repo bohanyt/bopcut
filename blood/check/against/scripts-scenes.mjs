@@ -5,14 +5,10 @@ const cutsOf = (project) => project.scenes.filter((s) => s.kind !== "compound");
 /** The cut that is there after the action and was not before. */
 const added = ({ before, after }) => cutsOf(after).find((s) => !before.scenes.some((b) => b.id === s.id));
 const everything = (s) => [...s.tracks.overlay, s.tracks.main, ...s.tracks.audio].flatMap((t) => t.elements);
-/** The picture that the first editor saved for a cover, with the pixels of the frame it is of. */
-const still = (now) => {
-	const cover = added(now);
-	const { width, height } = now.after.settings.canvasSize;
-	return { media: everything(cover).find((c) => c.type === "image").mediaId, width, height };
-};
-const cover = (name, at, lines, more = {}) =>
-	act(name, { op: "cover", at, lines, subject: false, name, ...more }, (now) => scenes("cover", { at, lines, name, picture: still(now) }));
+/** The picture of a cover as the first editor saved it, or the photo itself, with its pixels. */
+const still = (now, width, height) => ({ media: everything(added(now)).find((c) => c.type === "image").mediaId, width, height });
+const cover = (name, at, lines, [width, height] = [1280, 720]) =>
+	act(name, { op: "cover", at, lines, subject: false, name }, (now) => scenes("cover", { at, lines, name, picture: still(now, width, height) }));
 
 const three = [film("one", 0, 4, { sourceAudio: true }), add("Main", "video", clip("photo", "photo", 4, 2)), add("Titles", "text", { agent_id: "title", name: "title", text: "Hello there", start: 1, duration: 2 })];
 
@@ -58,7 +54,7 @@ export const sceneScripts = [
 		actions: [
 			cover("Cover of a film", 2, ["HE SAID NO"]),
 			cover("Two lines", 1, ["HE SAID", "NO"]),
-			cover("Cover of a photo", 5, ["LOOK"]),
+			cover("Cover of a photo", 5, ["LOOK"], [800, 600]),
 		],
 	},
 	{
