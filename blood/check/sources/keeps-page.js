@@ -49,22 +49,20 @@ report.rounds = ({ text, files, times, own = false }) =>
 		})(),
 	);
 
-/**
- * The browser alone, without anything of ours: so many times a file is asked for from its start, to `end` or to its
- * own end, and left when `enough` bytes of it were read, or read to the end.
- */
-report.bare = ({ name, times, end = "", enough = Infinity }) =>
+/** The browser alone, without anything of ours: the same requests, `[address, range]`, read to their ends, so many times. */
+report.bare = ({ requests, times }) =>
 	limited(
 		(async () => {
 			for (let i = 0; i < times; i++) {
-				const stop = new AbortController();
-				const reader = (await fetch(address("media", name), { headers: { Range: `bytes=0-${end}` }, signal: stop.signal })).body.getReader();
-				for (let got = 0; got < enough; ) {
-					const { done, value } = await reader.read();
-					if (done) break;
-					got += value.length;
+				const held = [];
+				for (const [from, range] of requests) {
+					const reader = (await fetch(from, { headers: range ? { Range: range } : {} })).body.getReader();
+					for (;;) {
+						const { done, value } = await reader.read();
+						if (done) break;
+						held.push(value);
+					}
 				}
-				stop.abort();
 				await pause(100);
 			}
 		})(),

@@ -173,5 +173,5 @@ In [`blood/check/sources`](../../check/sources), all in Chrome with made-up medi
 - `letgo`: what is stopped, closed, changed or broken while something is on its way
 - `server`: the files come from [`blood/server`](../../server), and one changes while it is open
 - `keeps`: opened and closed 20 times, and a project of 100 files and 1,000 clips
-- `process`: what the process of the page gains in 60 rounds, beside the browser alone
+- `process`: what the process of the page gains in 240 rounds, beside the browser alone with the same requests
 - `long`: an export of three minutes, every frame read again, with the time each part takes

@@ -2,9 +2,9 @@
 // must not be read half old and half new: the first answer names its bytes (`ETag`), each part asks for the same
 // ones (`If-Match`), and when the server says they are gone, `changed()` is told once.
 //
-// The reader asks for all that follows a place, and hangs up when it has enough. The browser does not give back all
-// the memory of an answer that was left in the middle, so each request ends where the reader is going to stop: it
-// reads half a megabyte, and when it goes on, twice as much each time.
+// The reader asks for all that follows a place, and hangs up when it has enough. By then more was sent than anybody
+// reads, so each request ends where the reader is going to stop: after half a megabyte, and when it goes on, after
+// twice as much each time.
 
 import { ALL_FORMATS, Input, UrlSource } from "mediabunny";
 
