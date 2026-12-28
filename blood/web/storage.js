@@ -71,9 +71,10 @@ export function storageDialog(surface) {
 		const small = first ? await askSmall(first.id).catch(() => null) : null;
 		if (mine !== turn) return;
 		projects.replaceChildren(
-			...sizes.projects.map(({ id, bytes }) =>
+			...sizes.projects.map(({ id, bytes, shared }) =>
 				projectLine(names?.find((one) => one.id === id) ?? { id, name: id }, {
-					side: sizeOf(bytes),
+					// What other projects have too stays when this one goes.
+					side: shared ? say(`${sizeOf(bytes)} + ${sizeOf(shared)} shared`, `${sizeOf(bytes)} + ${sizeOf(shared)} bersama`) : sizeOf(bytes),
 					gone: () => look().then(() => (line.textContent = freed(bytes)), fails),
 					fails: (why) => fails({ message: why }),
 				}),

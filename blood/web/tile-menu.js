@@ -15,7 +15,7 @@ export function tileMenus(bin) {
 	bin.addEventListener("contextmenu", (event) => {
 		event.preventDefault();
 		const tile = event.target.closest(".tile, .more");
-		const items = tile && itemsOf(tile, tile.dataset.key) ?? [];
+		const items = (tile && itemsOf(tile, tile.dataset.key)) ?? [];
 		if (!items.length) return;
 		menu.replaceChildren(...items.map(([label, does]) => itemOf(menu, label, does)));
 		menu.showPopover();

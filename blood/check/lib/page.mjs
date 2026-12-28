@@ -236,7 +236,7 @@ export class EditorPage {
 	/** `given` is handed to `condition`, which runs in the page. */
 	async until(condition, what, timeout = 8000, given = null) {
 		await this.tab.waitForFunction(condition, given, { timeout }).catch(() => {
-			throw Error(`waited too long for ${what}`);
+			throw Error([`waited too long for ${what}`, ...this.errors].join("; "));
 		});
 	}
 
