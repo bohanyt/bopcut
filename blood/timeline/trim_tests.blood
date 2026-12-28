@@ -72,6 +72,20 @@ test "a split shares out the media" {
     assert split(s, steady(), mut fresh(), ["a", "b"], sec(2.0), .Both)?.is_empty()
 }
 
+test "the parts of a split share the animations: the first comes in, the last goes out" {
+    let s = scene_of("text t: w 0-4\nmain m: a 0-2")
+    for (key, x) in [("animation.in", "pop"), ("animation.out", "fade"), ("color", "red")] { s.tracks.overlay[0].clips[0].params.set(key, .Text(x.clone())) }
+    s.tracks.overlay[0].clips[0].params.set("animation.inDuration", .Number(0.5))
+    s.tracks.overlay[0].clips[0].params.set("animation.outDuration", .Number(0.3))
+    let out = after(s, split(s, steady(), mut fresh(), ["w"], sec(2.0), .Both)?)?
+    let names: Vec<str> = []
+    for c in out.tracks.overlay[0].clips { names.push(std.text.join([x.key.clone() for x in c.params.entries_view() if x.key.starts_with("animation.") || x.key == "color"], " ")) }
+    assert std.text.join(names, ", ") == "animation.in color animation.inDuration, animation.out color animation.outDuration"
+    // A clip that is only cut shorter keeps both.
+    let left = after(s, split(s, steady(), mut fresh(), ["w"], sec(2.0), .Left)?)?
+    assert left.tracks.overlay[0].clips[0].params.text("animation.out") == .Some("fade")
+}
+
 test "a split can keep one part, and closes the gap when asked" {
     let s = scene_of("main m: a 0-2, b 2-5, d 5-6")
     assert look(after(s, split(s, steady(), mut fresh(), ["b"], sec(3.0), .Left)?)?) == "main m: a 0-2, b 2-3, d 5-6"
@@ -101,6 +115,7 @@ test "a clip that is first behind a gap is cut where it is, and goes to 0 when i
     assert look(after(s, trim_start(s, steady(), mut fresh(), ["b"], sec(0.5))?)?) == "main m: b 2.5-5 +0.5, d 5-6"
     assert look(after(s, split(s, steady(), mut fresh(), ["b"], sec(3.0), .Right)?)?) == "main m: b 3-5 +1, d 5-6"
     assert look(after(s, move_clips(s, steady(), mut fresh(), ["b"], sec(-0.5), .None)?)?) == "main m: b 0-3, d 5-6"
+    assert look(after(s, move_clips(s, agents_steady(), mut fresh(), ["b"], sec(-0.5), .None)?)?) == "main m: b 1.5-4.5, d 5-6"
 }
 
 test "clips behind a locked one don't close up" {

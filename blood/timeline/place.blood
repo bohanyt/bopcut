@@ -131,7 +131,7 @@ pub fn move_clips(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by:
         }
         .Some(.Auto) => move_to_new(s, mut w, mut ids, moving, .None),
     }
-    lead_from_start(mut w, moving)
+    if how.by == .Person || ripples(how, .Main) || s.tracks.main.clips.is_empty() { lead_from_start(mut w, moving) }
     for i in moving {
         let was = w.pieces[i].was
         let c = old_clip(s, w, i)
@@ -234,6 +234,7 @@ pub fn insert_on_main(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>,
         length = length.add(w.pieces[i].duration)
     }
     let before = on_row(w, main)
+    let began = if before.is_empty() { tempo.Time.ZERO } else { w.pieces[before[0]].start }
     let rest = before.clone()
     rest.retain({ i => !moving.contains(i) })
     let at = rest.find_index({ i => pointer.sub(w.pieces[i].start) < w.pieces[i].duration.div(2) }) ?? rest.len()
@@ -270,7 +271,12 @@ pub fn insert_on_main(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>,
         w.pieces[i].asked = true
         w.pieces[i].placed = true
     }
-    // The track closed up over what left, so it also starts at 0 where gaps stay open.
-    let closing_up = if how.ripple == .Off { How { ripple: .Main, ..how } } else { how }
-    Inserted { edits: finish(s, closing_up, mut ids, move w)?, line }
+    // The track closed up over what left, so it doesn't start later than it did.
+    let now = on_row(w, main)
+    let late = if before.is_empty() { tempo.Time.ZERO } else { w.pieces[now[0]].start.sub(began) }
+    if late > tempo.Time.ZERO && !now.any({ i => w.pieces[i].locked }) {
+        for i in now { carry(mut w, i, late.neg()) }
+        line = line.sub(late)
+    }
+    Inserted { edits: finish(s, how, mut ids, move w)?, line }
 }

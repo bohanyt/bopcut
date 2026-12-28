@@ -130,6 +130,8 @@ priv fn check_main(was: project.Scene, s: project.Scene) needs { std.test.Assert
     if at > start && !stayed { assert "${look(was)}\n->\n${look(s)}" == "" }
 }
 
+/// An agent's action where gaps stay open.
+priv fn agents_steady() -> How { How { by: .Agent, over: true, ..steady() } }
 priv fn steady() -> How { How { fps: tempo.Rate.AT_30 } }
 priv fn closing(ripple: Ripple) -> How { How { fps: tempo.Rate.AT_30, ripple } }
 /// New ids are n1, n2, ...

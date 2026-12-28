@@ -96,8 +96,9 @@ priv fn carry(mut w: Work, i: u64, by: tempo.Time) {
 }
 
 /// The main track starts at 0. A clip that was put first goes there alone. When the first one left and gaps close, the
-/// others move up together, as far as a clip that is locked or was put where it is; where gaps stay open they stay, and
-/// a clip that is first behind such a gap can be cut there. A gap the file came with stays.
+/// others move up together, as far as a clip that is locked or was put where it is. Where gaps stay open they stay, an
+/// agent's clip stays where it was put, and a clip that is first behind a gap can be cut there. The first clip on an
+/// empty main track starts at 0 for everyone. A gap the file came with stays.
 priv fn start_main(s: project.Scene, how: How, mut w: Work) {
     let row = main_row(w)
     let pieces = on_row(w, row)
@@ -108,8 +109,11 @@ priv fn start_main(s: project.Scene, how: How, mut w: Work) {
     let closes = ripples(how, .Main)
     let i = pieces[0]
     if w.pieces[i].placed {
-        let is_late = if was is .Some(x) { x > tempo.Time.ZERO } else { false }
-        if !closes && is_late && i < w.old && old_clip(s, w, i).duration != w.pieces[i].duration { return }
+        if !closes && was is .Some(x) {
+            let is_cut = i < w.old && old_clip(s, w, i).duration != w.pieces[i].duration
+            let stays = if is_cut { x > tempo.Time.ZERO } else { how.by == .Agent }
+            if stays { return }
+        }
         return carry(mut w, i, first.neg())
     }
     if !closes || (was is .Some(x) && first <= x) { return }

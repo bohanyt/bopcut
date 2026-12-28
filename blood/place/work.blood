@@ -159,7 +159,7 @@ priv fn changes(w: Work, new: Vec<project.Clip>) -> Vec<project.Edit> {
         let old = w.s.clip(c.id) ?? continue
         let more: Vec<project.Edit> = []
         animation.add_changes(mut more, w.s.id, old, c)
-        // `edits_to` has the settings and keys. What it doesn't look at are effects, masks and settings taken away.
+        // `edits_to` has the settings and keys. What it doesn't look at are effects and masks.
         for e in more { if is_extra(e) { edits.push(e.clone()) } }
     }
     edits
@@ -170,7 +170,6 @@ priv fn is_extra(e: project.Edit) -> bool {
     match change {
         .Effect(_) => true,
         .Mask(_) => true,
-        .Param(x) => x.value.is_none(),
         _ => false,
     }
 }
