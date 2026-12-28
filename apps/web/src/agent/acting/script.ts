@@ -24,7 +24,7 @@ import { add, anglesOf, inThere, minus, type RigJoint, type Side, size, turned, 
 import { legsOf } from "./feet";
 import { LIGHTS, LIGHT_NAMES, type LightName, lightClips } from "./lights";
 import { type Heard, type Line, type LineInput, momentOf, spreadWords, timeLines } from "./said";
-import { type AngleName, ANGLES, type LensName, LENSES, MOVES, type MoveName, type Person, SHORTEST_SHOT, SHOTS, type Shot, type ShotName, type Sight, cameraClips, eyeOf, inFrame, inPicture, isOfThing, nearerShots, planShots, viewOf } from "./shots";
+import { type AngleName, ANGLES, type LensName, LENSES, MOVES, type MoveName, type Person, SHORTEST_SHOT, SHOTS, type Shot, type ShotName, type Sight, VIAS, type ViaName, cameraClips, eyeOf, inFrame, inPicture, isOfThing, nearerShots, planShots, viewOf } from "./shots";
 import { between, meets, type Solid, solidOf } from "./sight";
 import { type Part, timeAfter } from "./tighten";
 import { actTogether, insertLength, SHOWS_BOTH, isProp, isTogether, placeOfTarget, type Player, pointAt, type Target, thickOf, roomFor, apartOf, turnOver, TOGETHER, TOGETHER_NAMES, hasScreen, typeOn, pinches, showThin } from "./together";
@@ -45,7 +45,7 @@ export const MAX_SECONDS = 600;
 
 const FIELDS = {
 	character: ["name", "skin", "parts", "look", "slim"], line: ["who", "says", "from", "to"], scene: ["from", "place", "area", "light", "cast", "things", "actions", "shots"], thing: ["name", "model", "size", "grip", "at", "front"], stands: ["what", "at", "faces"],
-	cast: ["who", "at", "faces", "holds", "face"], action: ["who", "do", "at", "when", "until", "to", "faces", "what", "face", "hand", "side", "strength", "speed", "tries", "back"], shot: ["shot", "on", "when", "move", "lens", "angle"],
+	cast: ["who", "at", "faces", "holds", "face"], action: ["who", "do", "at", "when", "until", "to", "faces", "what", "face", "hand", "side", "strength", "speed", "tries", "back"], shot: ["shot", "on", "when", "via", "move", "lens", "angle"],
 } as const;
 export type AnimationInput = { characters?: unknown; things?: unknown; lines?: unknown; scenes?: unknown; captions?: unknown; alive?: unknown };
 type Raw = Record<string, unknown>;
@@ -301,6 +301,7 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 		const shots = objects(raw.shots, FIELDS.shot, `${label}.shots`).flatMap((each, at): Shot[] => {
 			const where = `${label}.shots[${at}]`, kind = pick(each.shot, SHOTS, `${where}.shot`), move = each.move === undefined ? "still" as MoveName : pick(each.move, MOVES, `${where}.move`);
 			const angle = each.angle === undefined ? undefined : pick(each.angle, Object.keys(ANGLES) as AngleName[], `${where}.angle`);
+			const comes = each.via === undefined ? undefined : pick(each.via, VIAS, `${where}.via`), via: ViaName | undefined = comes === "cut" ? undefined : comes;
 			const asked: unknown[] = each.on === undefined ? (kind && isOfThing(kind) ? [] : here) : Array.isArray(each.on) ? each.on : [each.on];
 			// Who is in it, and which things, parts of them and spots of the place.
 			const things: string[] = [], given = asked.flatMap((name) => {
@@ -334,9 +335,13 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 			if (each.when === undefined && at > 0) problems.push(`${where}.when: when this shot starts, in seconds or as the words said there`);
 			if (!shot || !move || when === undefined || (isOfThing(shot) && !things.length)) return [];
 			if (!here.length && !isOfThing(shot) && shot !== "wide" && shot !== "far") problems.push(`${where}: nobody is in this scene, so only wide${there.length ? `, or thing, detail and inside of ${there.join(", ")}` : ""}`);
-			return [{ shot, on, ...(things.length && { things }), move, ...(each.move !== undefined && { sure: true as const }), ...(lens && { lens }), ...(angle && { angle }), from: Math.max(0, when - (typeof each.when === "string" ? 0.05 : 0)), to: to - from }];
+			// A camera that comes without a cut is there on the word itself, on a picture of the film.
+			return [{ shot, on, ...(things.length && { things }), ...(via && { via }), move, ...(each.move !== undefined && { sure: true as const }), ...(lens && { lens }), ...(angle && { angle }), from: via ? Math.max(0, frame(from + when) - from) : Math.max(0, when - (typeof each.when === "string" ? 0.05 : 0)), to: to - from }];
 		}).sort((a, b) => a.from - b.from);
 		if (shots.length) shots[0].from = 0;
+		if (shots[0]?.via) { problems.push(`${label}.shots: the first shot of a scene has no shot before it to come from with via: ${JSON.stringify(shots[0].via)}. Leave its via out`); delete shots[0].via; }
+		// One camera through several shots is not cut into by itself.
+		shots.forEach((shot, at) => { if (shot.via || shots[at + 1]?.via) shot.sure = true; });
 		shots.forEach((shot, at) => {
 			const next = shots[at + 1];
 			if (next) shot.to = next.from;
@@ -827,7 +832,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		return {
 			agent_id: key, name: `${index + 1} ${placeTitle(scene.place)}`, start: start + scene.from, duration: length,
 			compound: { space: "3d", elements: [
-				...cameraClips(shots.length ? shots : [{ shot: "wide", on: [], from: 0, to: length, move: "still" }], people.length ? people : [{ name: "", at: () => ({ x: 0, z: 0 }), facing: () => 0, low: () => false }], { canvas, pixels, id: key, seed: index * 3.1, walls: place.walls, solids, rises: place.rises }).map((clip) => track(clip, "Camera")),
+				...cameraClips(shots.length ? shots : [{ shot: "wide", on: [], from: 0, to: length, move: "still" }], people.length ? people : [{ name: "", at: () => ({ x: 0, z: 0 }), facing: () => 0, low: () => false }], { canvas, pixels, id: key, seed: index * 3.1, walls: place.walls, solids, rises: place.rises, told: (shot, through) => { unseen.push(`${Math.round((start + scene.from + shot.from) * 100) / 100} s: on its way to the ${shot.shot} shot the camera goes through ${through}, whichever way round it was tried. Give that shot "via": "through" if it is meant to, or leave via out for a cut.`); } }).map((clip) => track(clip, "Camera")),
 				...lightClips(scene.light, { id: key, length, pixels, full: isBuildingPlace(scene.place) }).map((clip) => track(clip, `Light ${clip.name}`)),
 				...acting,
 				...scene.things.map(({ what, at, faces }) => { const { own, shape: _, ...source } = assets.thing!(what), { place: [x, y, z], turn } = asClip(own, standing(own, spotOf(at), headingOf({ faces }))), turned = anglesOf(turn); return model(`thing-${what.toLowerCase()}`, what, source, { model3d: { params: { modelPlacement: "file", modelScale: own.scale, rotationX: turned[0], rotationY: turned[1], rotationZ: turned[2] } }, params: { "transform.positionX": Math.round(x * pixels), "transform.positionY": Math.round(-y * pixels), "transform.positionZ": Math.round(z * pixels), "transform.castShadow": true } }); }),

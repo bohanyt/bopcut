@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { getBezierPoint } from "@/animation/bezier";
 import { buildPlace } from "@/model3d/blocky-place";
 import { emptyGeometry, GlbWriter } from "@/model3d/glb-writer";
 import { partsOf } from "@/model3d/named-parts";
@@ -6,7 +7,7 @@ import { NECK } from "@/model3d/own-character";
 import { readOwnThing } from "@/model3d/own-thing";
 import { trianglesOf } from "@/model3d/surface";
 import { CANVAS_UNITS } from "@/space3d/units";
-import type { AgentElement } from "../elements";
+import { type AgentElement, agentEasingCurve } from "../elements";
 import type { Vec3 } from "./rig";
 import type { Heard } from "./said";
 import { buildAnimation, readAnimation } from "./script";
@@ -41,8 +42,20 @@ const built = (scene: object, canvas = tall, words = talk) => {
 const STANDS = { things: [{ what: "Tower", at: "back" }, { what: "Car", at: "right", faces: "half-left" }], cast: [{ who: "Ann", at: "left" }] };
 
 /** A camera clip at its start as numbers: where it stands, and where a place of the scene is in its picture (1: an edge). */
+/** A number of a camera clip at a time: its keyframes with their easing, as the editor plays them, or its setting. */
+export function valueOf(camera: AgentElement, path: string, at: number): number {
+	const keys = (camera.keyframes ?? []).filter((key) => key.path === path), next = keys.findIndex((key) => key.time > at);
+	if (!keys.length) return Number(camera.params?.[path] ?? camera.graphic!.params![path]);
+	if (next <= 0) return Number(keys.at(next < 0 ? -1 : 0)!.value);
+	const [a, b] = [keys[next - 1], keys[next]], curve = agentEasingCurve(a.easing), share = (at - a.time) / (b.time - a.time);
+	if (!curve) return Number(a.value) + (Number(b.value) - Number(a.value)) * share;
+	// The moment on the curve whose time is this one, then its height.
+	let [low, high] = [0, 1];
+	for (let i = 0; i < 40; i++) { const mid = (low + high) / 2; if (getBezierPoint({ progress: mid, p0: 0, p1: curve[0], p2: curve[2], p3: 1 }) < share) low = mid; else high = mid; }
+	return Number(a.value) + (Number(b.value) - Number(a.value)) * getBezierPoint({ progress: (low + high) / 2, p0: 0, p1: curve[1], p2: curve[3], p3: 1 });
+}
 export function pictureOf(camera: AgentElement, canvas: { width: number; height: number }, at = 0) {
-	const pixels = canvas.height / CANVAS_UNITS, value = (path: string) => { const keys = (camera.keyframes ?? []).filter((key) => key.path === path), next = keys.findIndex((key) => key.time > at); if (!keys.length) return Number(camera.params?.[path] ?? camera.graphic!.params![path]); if (next <= 0) return Number(keys.at(next < 0 ? -1 : 0)!.value); const [a, b] = [keys[next - 1], keys[next]]; return Number(a.value) + ((Number(b.value) - Number(a.value)) * (at - a.time)) / (b.time - a.time); };
+	const pixels = canvas.height / CANVAS_UNITS, value = (path: string) => valueOf(camera, path, at);
 	const [orbit, elevation] = [value("cameraOrbit"), value("cameraElevation")].map((degrees) => (degrees * Math.PI) / 180), distance = value("cameraDistance"), high = Math.tan((value("cameraFov") * Math.PI) / 360);
 	const looks: Vec3 = [value("transform.positionX") / pixels, -value("transform.positionY") / pixels, value("transform.positionZ") / pixels];
 	const to: Vec3 = [Math.sin(orbit) * Math.cos(elevation), Math.sin(elevation), Math.cos(orbit) * Math.cos(elevation)], right: Vec3 = [Math.cos(orbit), 0, -Math.sin(orbit)], up: Vec3 = [-Math.sin(orbit) * Math.sin(elevation), Math.cos(elevation), -Math.cos(orbit) * Math.sin(elevation)];

@@ -59,7 +59,7 @@ import { createProject, SHAPES } from "./new-project";
 import { FEELING_NAMES } from "./acting/faces";
 import { ACTIONS, FACES, NARRATOR } from "./acting/script";
 import { LIGHT_NAMES } from "./acting/lights";
-import { ANGLES, LENSES, MOVES, SHOTS } from "./acting/shots";
+import { ANGLES, LENSES, MOVES, SHOTS, VIAS } from "./acting/shots";
 import { PLACE_NAMES, placeOf } from "@/model3d/blocky-place";
 import { PROPS } from "@/model3d/blocky-props";
 
@@ -905,7 +905,7 @@ export const MCP_TOOLS = [
 					things: { type: "array", description: "Your things that stand here, on a spot nobody stands on.", items: { type: "object", additionalProperties: false, required: ["what", "at"], properties: { what: { type: "string" }, at: { type: "string", description: "A spot of the place." }, faces: { type: "string", enum: [...FACES] } } } },
 					actions: ACTING.actions,
 					shots: { type: "array", description: "Leave out to have the camera follow who speaks.", items: { type: "object", additionalProperties: false, required: ["shot"], properties: {
-						shot: { type: "string", enum: [...SHOTS], description: "far: a building whole, with them small before it. hand: near what a hand does, going along with it. over-shoulder: on is who is seen. thing: all of something that stands there. detail: near it. inside: from inside it, looking out." }, on: { type: ["string", "array"], items: { type: "string" }, description: "Who is in it. For thing, detail and inside: what it is of (one of the scene's things, a part of it as Tower.Door, or a spot of the place), and who is seen with it: [\"Tower\", \"Ann\"]." }, when: { type: ["number", "string"] }, move: { type: "string", enum: [...MOVES], description: "Default still." },
+						shot: { type: "string", enum: [...SHOTS], description: "far: a building whole, with them small before it. hand: near what a hand does, going along with it. over-shoulder: on is who is seen. thing: all of something that stands there. detail: near it. inside: from inside it, looking out." }, on: { type: ["string", "array"], items: { type: "string" }, description: "Who is in it. For thing, detail and inside: what it is of (one of the scene's things, a part of it as Tower.Door, or a spot of the place), and who is seen with it: [\"Tower\", \"Ann\"]." }, when: { type: ["number", "string"] }, via: { type: "string", enum: [...VIAS], description: "How the camera comes from the shot before, to be here on that word: cut (default), or without a cut: whip (a fast turn), sweep (slow), through (straight on, through what is between)." }, move: { type: "string", enum: [...MOVES], description: "Default still." },
 						lens: { type: "string", enum: Object.keys(LENSES), description: "wide is near and pushy, long calm." }, angle: { type: "string", enum: Object.keys(ANGLES), description: "low makes them strong, high small." },
 					} } },
 				} } },

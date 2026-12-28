@@ -66,6 +66,7 @@ const LISTS = {
 			JSON.stringify([{ shot: "thing", on: "Tower", angle: "low", when: "the tower" }, { shot: "thing", on: ["Car", "Ann"], when: "my car" }, { shot: "inside", on: ["Car.Window", "Ann"], when: "get in" }]),
 			"The last one: from in the car, Ann seen through its window.",
 			"angle: low looks up from the floor, high looks down. lens: wide, long. move: in, out, orbit-left, orbit-right, handheld, jolt.",
+			'No cut: a shot with via: whip (fast turn), sweep (slow) or through (straight on, as out of a window) is reached by the camera of the shot before, on the word: {"shot":"close","on":"Dad","when":"no","via":"whip"}.',
 			"check in the answer names what hides a thing, and a thing that is said and not shown.",
 		].join("\n"),
 	},
