@@ -91,6 +91,12 @@ priv fn write_edit(mut w: Writer, e: Edit) {
             put_key(mut w, "value")
             write_settings(mut w, settings.view())
         }
+        .SetName { name, auto } => {
+            start_edit(mut w, "setName")
+            put_text(mut w, "name", name)
+            put_key(mut w, "auto")
+            write_flag(mut w, auto)
+        }
         .OpenScene { id } => {
             start_edit(mut w, "openScene")
             // Which one was open before is no part of the judgement: two writers may each open another.

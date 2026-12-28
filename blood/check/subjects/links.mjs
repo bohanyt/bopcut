@@ -1,0 +1,154 @@
+// Videos from links and by words, with a program that only acts as if it fetched (server/tests/fake-ytdlp.mjs).
+import { equal } from "../lib/checks.mjs";
+import { FILM, TITLES } from "../lib/page.mjs";
+import { SAMPLE } from "../lib/project.mjs";
+
+const SITE = "https://videos.test";
+
+export const seconds = 180;
+
+export default async function (page, check, { steps }) {
+	if (!steps) {
+		await check("the server of the steps runs", () => {
+			throw Error("CORE_WASM is not set: see check/run.mjs");
+		});
+		return;
+	}
+	const { tab } = page;
+	const id = `links-${Date.now().toString(36)}`;
+	const window = tab.locator("#links");
+	const note = () => tab.evaluate(() => document.querySelector("#note")?.textContent ?? "");
+	const line = () => tab.evaluate(() => document.querySelector("#links footer .line").textContent);
+	/** The names of the files in the bin that begin so. */
+	const files = (start) => tab.evaluate((start) => [...document.querySelectorAll("#bin .tile")].map((tile) => tile.textContent).filter((text) => text.includes(start)), start);
+	// The server writes "_" for what a file name can't hold.
+	const arrived = (start) => page.until((start) => [...document.querySelectorAll("#bin .tile")].some((tile) => tile.textContent.includes(start)), `"${start}" in the bin (${start})`, 15000, start);
+	const copied = (text) => tab.evaluate((text) => navigator.clipboard.writeText(text), text);
+	const asks = (what) => page.until((what) => document.querySelector("#links .about")?.textContent.includes(what), `the window to know "${what}"`, 15000, what);
+	const pastes = async (link, title) => {
+		await copied(link);
+		await page.key("Control+v");
+		await window.waitFor();
+		await asks(title);
+	};
+
+	await check("a link that is pasted asks which part to take", async () => {
+		await tab.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+		await steps.make(id, JSON.stringify(SAMPLE));
+		equal(await tab.evaluate((id) => editor.openShared(id), id), true, "opened");
+		await page.settle();
+		await page.readZoom();
+		await page.click(page.x(9000), FILM - 40);
+		await pastes(`${SITE}/long?t=1m35s`, "Big: day?");
+		// An hour is too long for all of it.
+		equal(await window.locator('[name="what"]').count(), 1, "choices");
+		equal(await window.locator('[name="from"]').inputValue(), "1:35", "the moment of the link");
+		await page.look("long");
+		await window.locator('[name="to"]').fill("1:30");
+		await page.press("Fetch", "#links");
+		equal(await line(), "The end comes after the start", "what is wrong");
+		await window.locator('[name="to"]').fill("1:55");
+		await page.key("Enter");
+		equal(await window.isVisible(), false, "the window is still open");
+		await arrived("Big_ day_ 95-115");
+		equal(await tab.locator(".coming").count(), 0, "lines at the edge");
+	});
+
+	await check("it says how far a slow one is, and stops when it is told to", async () => {
+		await pastes(`${SITE}/slow`, "Slow");
+		equal(await window.locator('[name="what"]:checked').inputValue(), "all", "what is chosen");
+		// The window has the focus on the button.
+		await page.key("Enter");
+		await page.until(() => /\d%/.test(document.querySelector(".coming .side")?.textContent), "how far it is", 10000);
+		await page.look("fetching");
+		await page.press("Stop: Slow", ".coming");
+		equal(await tab.locator(".coming").count(), 0, "lines at the edge");
+		await page.wait(3000);
+		equal((await files("Slow")).length, 0, "files that came anyway");
+	});
+
+	await check("a link dropped on the timeline lands there when it is fetched", async () => {
+		await page.dropLink(952, FILM, `${SITE}/clip`);
+		await asks("Clip");
+		await page.press("Fetch", "#links");
+		await page.until(() => editor.report().clips === 11, "the new clip", 15000);
+		await page.settle();
+		const clip = await page.clip("Clip.mp4");
+		if (Math.abs(clip.x - 952) > 2) throw Error(`the clip is at ${clip.x} (${await note()})`);
+	});
+
+	await check("one dropped on the bin stays there", async () => {
+		const box = await tab.locator("#bin").boundingBox();
+		await page.dropLink(box.x + box.width / 2, box.y + box.height - 20, `${SITE}/long`);
+		await asks("Big: day?");
+		await window.locator('[name="to"]').fill("9");
+		await page.press("Fetch", "#links");
+		await arrived("Big_ day_ 0-9");
+		equal((await page.report()).clips, 11, "clips");
+	});
+
+	await check("words find videos, and a press takes one", async () => {
+		const field = tab.locator('#bin [data-key="link"] input, #bin input[data-key="link"]').first();
+		await field.fill("rain");
+		await field.press("Enter");
+		await window.locator("li button").first().waitFor({ timeout: 15000 });
+		equal((await window.locator("li .label").allTextContents()).join("; "), "Rain song; Rain, ten hours", "videos");
+		equal(await window.locator("li .side").first().textContent(), "Ann · 0:02", "who made it, and how long it is");
+		await page.look("found");
+		await page.press("Rain song", "#links");
+		await asks("Rain song");
+		equal(await tab.locator("#links-field").inputValue(), `${SITE}/song`, "the link");
+		await page.key("Escape");
+		equal(await window.isVisible(), false, "the window after Escape");
+	});
+
+	await check("of a stream that still runs it takes the last minutes", async () => {
+		let asked = null;
+		await tab.route("**/media/**", async (route) => {
+			const sent = route.request().postDataJSON?.();
+			if (sent?.do === "link") return route.fulfill({ json: { ok: true, title: "Now", by: "Ann", live: true, from: 0, to: 7200, long: 7200 } });
+			if (sent?.do !== "fetch") return route.fallback();
+			asked = sent;
+			return route.fulfill({ status: 422, json: { ok: false, kind: "call", why: "This stream can't be fetched: the site gives no list of its pieces." } });
+		});
+		await pastes(`${SITE}/live`, "live now");
+		await page.look("live");
+		await window.locator('[name="last"]').fill("3");
+		await page.press("Fetch", "#links");
+		await tab.locator(".coming.failed").waitFor();
+		equal(JSON.stringify([asked.url, asked.last]), JSON.stringify([`${SITE}/live`, 180]), "what the server was asked");
+		// It says why, and stays until it was read.
+		equal(await tab.locator(".coming .side").textContent(), "This stream can't be fetched: the site gives no list of its pieces.", "why");
+		await page.look("failed");
+		await page.press("Close: Now", ".coming");
+		equal(await tab.locator(".coming").count(), 0, "lines at the edge");
+		await tab.unroute("**/media/**");
+	});
+
+	await check("a link that leads nowhere says so", async () => {
+		await copied(`${SITE}/gone`);
+		await page.key("Control+v");
+		await page.until(() => document.querySelector("#links footer .line").textContent === "This link can't be fetched: Video unavailable.", "the reason", 15000);
+		await page.key("Escape");
+	});
+
+	await check("a clip that is copied after a link is what is pasted", async () => {
+		await copied(`${SITE}/clip`);
+		await page.click(page.x(1900), TITLES);
+		await page.key("Control+c");
+		await page.key("Control+v");
+		await page.wait(300);
+		equal(await window.isVisible(), false, "the window for links");
+		equal((await page.report()).clips, 12, `clips (${await note()})`);
+	});
+
+	await check("the window in both languages and sizes", () =>
+		page.pictures("window", "#links", async () => {
+			await tab.evaluate(() => document.getElementById("surface").focus());
+			await pastes(`${SITE}/clip`, "Clip");
+		}),
+	);
+
+	// The browser itself writes down every answer that was a no: those above are meant.
+	page.errors = page.errors.filter((one) => !one.includes("status of 422"));
+}

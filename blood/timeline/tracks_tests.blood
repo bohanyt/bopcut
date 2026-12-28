@@ -30,6 +30,20 @@ test "tracks move among their own" {
     assert move_track(s, "x", .First)?.is_empty() && move_track(s, "t", .Before("u"))?.is_empty() && (try move_track(s, "m", .First)) is .Err(.MainStays)
 }
 
+test "a project gets its name from its first file, until somebody names it" {
+    let p = project_of(scene_of("main m:"))
+    p.metadata.name = "Untitled"
+    p.metadata.auto_named = true
+    let _ = p.apply_all(name_after_file(p, "Street day.v2.mp4"))?
+    assert p.metadata.name == "Street day.v2" && p.metadata.auto_named
+    // With something in it the next file changes nothing.
+    p.scenes[0] = scene_of("main m: a 0-2")
+    assert name_after_file(p, "other.mp4").is_empty() && name_project(p, "  ").is_empty()
+    let _ = p.apply_all(name_project(p, " Mine "))?
+    p.scenes[0] = scene_of("main m:")
+    assert p.metadata.name == "Mine" && name_after_file(p, "other.mp4").is_empty() && name_project(p, "Mine").is_empty()
+}
+
 test "names and switches of tracks" {
     let s = scene_of("text t: w 1-2\nmain m: a 0-2")
     assert after(s, rename_track(s, "t", " Titles ")?)?.tracks.overlay[0].name == "Titles" && rename_track(s, "t", " ")?.is_empty()

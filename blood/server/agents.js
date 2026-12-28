@@ -76,6 +76,8 @@ const SHEET = Symbol("sheet");
 const NOTES = Symbol("notes");
 /** The shorter side of a copy that comes first, in points: it is there in seconds. */
 const LIGHT = 360;
+/** How long a page waits for what is being fetched, before it hears how far that is. */
+const FOR_PAGE = 1000;
 /** What a call hears that comes while the program ends, and so many milliseconds it waits for what is half done. */
 const ENDING = "The editor is closing: nothing was done. Start it, then send this again.";
 const ENDS_WITHIN = 5000;
@@ -156,10 +158,10 @@ function some(names, most = 20) {
 }
 
 /** The file of a project with nothing in it. Gaps on its main track close by themselves. */
-export function emptyProject({ id, name, width, height, fps = 30, now = new Date().toISOString() }) {
+export function emptyProject({ id, name, auto = false, width, height, fps = 30, now = new Date().toISOString() }) {
 	return JSON.stringify({
 		version: 31,
-		metadata: { id, name, duration: 0, createdAt: now, updatedAt: now },
+		metadata: { id, name, ...(auto && { autoNamed: true }), duration: 0, createdAt: now, updatedAt: now },
 		scenes: [
 			{
 				id: "s",
@@ -521,7 +523,7 @@ export class Agents {
 			const id = n === 1 ? base : `${base}-${n}`;
 			if (taken.has(id)) continue;
 			try {
-				await this.rooms.create(id, emptyProject({ id, name: name.trim(), width: size[0], height: size[1], fps }));
+				await this.rooms.create(id, emptyProject({ id, name: name.trim(), auto: op.name === undefined, width: size[0], height: size[1], fps }));
 			} catch (error) {
 				// Somebody made it in this moment: the next name is free.
 				if (error?.kind === "taken") continue;
@@ -699,7 +701,7 @@ export class Agents {
 				id ??= await this.#project(args);
 				const project = id;
 				late = await this.#at(id, who, (place) => {
-					const work = () => this.#run(place, project, rest, args.one === true, results, args.label);
+					const work = () => this.#run(place, project, rest, args.one === true, results, args.label, who);
 					// What brings an earlier version back keeps what was there itself, and ends the draft.
 					if (restores) place.draft = null;
 					return restores || who === "page" ? work() : this.#draft(place, project, args.label, results, work);
@@ -770,11 +772,13 @@ export class Agents {
 	}
 
 	/** Runs `ops` at a seat and puts what each did in `results`. Answers whether the log is late. */
-	async #run(place, project, asked, one, results, label) {
+	async #run(place, project, asked, one, results, label, who) {
 		const { seat } = place;
 		// What needs the disk is looked at first: the operations themselves then run in one breath.
 		const ops = [];
-		const until = Date.now() + this.patience;
+		// A page shows how far a link is and lets the person stop it: it asks again and again, and hears soon.
+		const shows = who === "page" && asked.every((op) => /^media\.(fetch|link|search|said)$/.test(op?.do));
+		const until = Date.now() + (shows ? Math.min(this.patience, FOR_PAGE) : this.patience);
 		try {
 			for (const op of asked) {
 				const ready = await this.#prepare(seat, project, op, until);
@@ -1280,7 +1284,7 @@ export class Agents {
 			let first = seat.message("media.plan", { url: wish.url });
 			if (!first.ok) throw new Refusal("call", first.why);
 			const { url } = first.got;
-			if (name === "media.link") return { do: name, link: await this.#inTime(`about ${url}`, until, () => this.links.info(url)) };
+			if (name === "media.link") return { do: name, ...(wish.person !== undefined && { person: wish.person }), link: await this.#inTime(`about ${url}`, until, () => this.links.info(url)) };
 			if (name === "media.said") {
 				const language = typeof wish.language === "string" ? wish.language : undefined;
 				const { words } = await this.#inTime(`words ${url} ${language ?? ""}`, until, (how) => this.links.words(url, language, how), { holds: 600000 });

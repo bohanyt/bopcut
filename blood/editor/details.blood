@@ -11,7 +11,13 @@ fn Editor.details_parts(s: Editor) -> Vec<Part> {
         let kept = ""
         if n.text is .Some(t) { kept = "$t" }
         out.push(Part { kind: "field", key: "note $id", label: s.t("Note text"), side: s.text_of(id, kept), on: true })
-        out.push(press_part("done", s.t(if n.resolved { "Open again" } else { "Done" }), true))
+        // An edit that waits is kept or not, and never just done.
+        if s.is_staged(id) {
+            out.push(press_part("keep", s.t("Keep"), true))
+            out.push(press_part("reject", s.t("Reject"), true))
+        } else {
+            out.push(press_part("done", s.t(if n.resolved { "Open again" } else { "Done" }), true))
+        }
         out.push(text_part("at", clock_text(n.time.ticks), "quiet"))
         return out
     }
@@ -33,9 +39,13 @@ fn Editor.details_parts(s: Editor) -> Vec<Part> {
 /// What a button of the row sends.
 fn details_msg(s: Editor, key: str) -> Option<Msg> {
     if key == "done" { return .Some(Msg.ResolveNote) }
+    if key == "keep" || key == "reject" { return .Some(Msg.Choose(Command.Answer { keep: key == "keep" })) }
     let c = s.only_picked() ?? return .None
     if key == "open" { .Some(Msg.Enter(c.id.clone())) } else { .None }
 }
+
+/// Whether this note of the open scene stages an edit that waits for the person.
+priv fn Editor.is_staged(s: Editor, note: str) -> bool { review.waiting(s.work.project).any({ one => one.note == note && one.scene == s.scene().id }) }
 
 priv fn Editor.hint(s: Editor) -> str {
     if s.picked.len() > 1 { return s.fill("{1} clips selected", "${s.picked.len()}") }

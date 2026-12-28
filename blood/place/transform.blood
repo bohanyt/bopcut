@@ -172,6 +172,7 @@ priv fn spread(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
 
 /// The whole clip in the frame, as large as goes.
 priv fn fit(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    if feature.has(ask, "part") || feature.has(ask, "point") || feature.has(ask, "area") || feature.has(ask, "fill") { fail animation.stop("place.fit shows all of the clip and takes only its id. To cover the frame or a half of it, with a point or a box of the picture, send place.fill.") }
     need_names(ask, [])?
     let w = work_of(ask, p)?
     need_flat(w, "Send place.set with \"scale\".")?
@@ -191,13 +192,15 @@ priv fn fit(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { 
 /// A photo or video over the whole frame, just large enough, with "point" of its picture as near the middle as goes
 /// without a bar. With "part" over a half of the frame, and cut off there; a clip that is over a half stays so.
 priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
-    need_names(ask, ["point", "part"])?
+    need_names(ask, ["point", "part", "area"])?
     let named = word_in(ask, "part", ["whole", "top", "bottom", "left", "right"])?
     let w = work_of(ask, p)?
     w.at = .None
     need_flat(w, "Send place.set with \"scale\".")?
+    let area = area_in(ask)?
+    if area.is_some() && feature.has(ask, "point") { fail animation.stop("Send \"area\" or \"point\", one of them: the middle of the box is the point.") }
     let (fx, fy) = share_in(ask, "point")? ?? (0.5, 0.5)
-    let made = covers(w, named, [(fx, fy) for _ in w.ids])?
+    let made = covers(w, named, [(fx, fy) for _ in w.ids], area)?
     let v = feature.Values.new()
     put_notes(mut v, made.notes)
     v.json("zoom", "[${std.text.join(made.zooms, ",")}]")
@@ -208,8 +211,9 @@ priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
 /// Clips that cover the frame, what is odd about them, and the zooms that would go to their points.
 priv struct Covers { clips: Vec<project.Clip>, notes: Vec<str>, zooms: Vec<str>, parts: Vec<str> }
 
-/// The clips of the message over the frame or the part `named`, each with its own point near the middle.
-priv fn covers(w: Work, named: Option<str>, points: Vec<(f64, f64)>) -> Covers fails { animation.Stop } {
+/// The clips of the message over the frame or the part `named`, each with its own point near the middle, or with only
+/// a box of its picture.
+priv fn covers(w: Work, named: Option<str>, points: Vec<(f64, f64)>, area: Option<Area>) -> Covers fails { animation.Stop } {
     let new: Vec<project.Clip> = []
     let notes: Vec<str> = []
     let zooms: Vec<str> = []
@@ -223,6 +227,12 @@ priv fn covers(w: Work, named: Option<str>, points: Vec<(f64, f64)>) -> Covers f
         let body = need_body(w, c)?
         let held = held_part(c, project.Size { width: body.whole_width, height: body.whole_height }, w.canvas)
         let part = if named is .Some(name) { part_named(name) ?? held } else { held }
+        if area is .Some(only) {
+            if goes_by_keys(c) { fail animation.stop("\"${c.id}\" has keyframes for its place or size, so one box of it can't stay in the frame. Send animation.clear with \"set\":[\"x\",\"y\",\"scale\"] first.").told("This clip moves by keyframes. Remove those of its place and size first.", "Klip ini bergerak dengan keyframe. Hapus keyframe posisi dan ukurannya dulu.") }
+            new.push(over_area(c, project.Size { width: body.whole_width, height: body.whole_height }, w.canvas, part, only))
+            parts.push(name_of_part(part))
+            continue
+        }
         let pans = timeline.stilled(c).animations.any({ a => a.path.starts_with("transform.position") && moves(a) })
         if part != .Whole || held != .Whole || pans {
             let made = cover_part(c, project.Size { width: body.whole_width, height: body.whole_height }, w.canvas, part, (fx, fy))?
@@ -370,7 +380,9 @@ priv fn crop(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let fits = word_in(ask, "fit", ["cover", "contain"])?
     if !is_off && !cuts && shape.is_none() && fits.is_none() { fail animation.stop("Send how much to cut off each side, as {\"clip\":\"a1\",\"left\":0.1,\"right\":0.1}, or \"off\":true. An image can have a \"shape\": its width divided by its height.") }
     let w = work_of(ask, p)?
+    let is_person = animation.flag_in(ask, "person")? ?? false
     let new: Vec<project.Clip> = []
+    let parts: Vec<str> = []
     for i in 0..w.ids.len() {
         let c = nth_clip(w, i)
         if is_off { drop_crop(mut c) }
@@ -379,29 +391,55 @@ priv fn crop(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             if shape is .Some(x) { c.params.set("box.shape", .Number(x)) }
             if fits is .Some(how) { c.params.set("box.fit", .Text(how.clone())) } else if c.params.text("box.fit").is_none() { c.params.set("box.fit", .Text("cover")) }
         }
-        if cuts { cut_sides(ask, mut c)? }
+        // The sides of one that fills a half are those of its picture for an agent: what is left of it fills the half.
+        let held: Option<(Part, project.Size)> = if cuts && !is_person { held_half(w, c) } else { .None }
+        if held is .Some((part, size)) {
+            let b = sides_of(ask, c.id, Box4 { left: -0.5, top: -0.5, right: 0.5, bottom: 0.5 })?
+            c = over_area(c, size, w.canvas, part, Area { point: (middle_x(b) + 0.5, middle_y(b) + 0.5), only: (b.right - b.left, b.bottom - b.top) })
+            parts.push(name_of_part(part))
+        } else if cuts { cut_sides(ask, mut c)? }
         new.push(move c)
     }
     let v = feature.Values.new()
     animation.put_clips(mut v, w.ids)
+    if !parts.is_empty() {
+        v.text("part", std.text.join(parts, ","))
+        v.text("note", "What is left of the picture fills its half of the frame.")
+    }
     animation.step(ask, p, "Crop", changes(w, new), v)?
+}
+
+/// The half that a clip without a way of its own fills, and the size of its picture.
+priv fn held_half(w: Work, c: project.Clip) -> Option<(Part, project.Size)> {
+    if !(c.content is .Video(_) | .Image(_)) || window_of(c).is_some() || goes_by_keys(c) { return .None }
+    // One that turns leaves its half, and a crop with keyframes goes through several boxes.
+    if c.animations.any({ a => a.path == "transform.rotate" || a.path.starts_with("masks.") }) { return .None }
+    let body = body_for(w, c.id) ?? return .None
+    let size = project.Size { width: body.whole_width, height: body.whole_height }
+    let part = held_part(c, size, w.canvas)
+    if part == .Whole { .None } else { .Some((part, size)) }
+}
+
+/// What the message leaves of a picture, in shares from its middle. A side that isn't sent stays as it was.
+priv fn sides_of(ask: std.json.DocNode, id: str, was: Box4) -> Box4 fails { animation.Stop } {
+    let left = animation.number_in(ask, "left", 0.0, 0.99)? ?? (was.left + 0.5)
+    let top = animation.number_in(ask, "top", 0.0, 0.99)? ?? (was.top + 0.5)
+    let right = animation.number_in(ask, "right", 0.0, 0.99)? ?? (0.5 - was.right)
+    let bottom = animation.number_in(ask, "bottom", 0.0, 0.99)? ?? (0.5 - was.bottom)
+    if left + right > 0.99 || top + bottom > 0.99 { fail animation.stop("That leaves nothing of \"${id}\". \"left\" and \"right\" together, and \"top\" and \"bottom\" together, are at most 0.99.").told("This would cut everything off. Leave some of the picture.", "Ini memotong semuanya. Sisakan sebagian gambarnya.") }
+    Box4 { left: left - 0.5, top: top - 0.5, right: 0.5 - right, bottom: 0.5 - bottom }
 }
 
 priv fn cut_sides(ask: std.json.DocNode, mut c: project.Clip) fails { animation.Stop } {
     let n = crop_of(c)
     let was = if n is .Some(i) { crop_box(project.Size { width: 1.0, height: 1.0 }, c.masks[i].params) } else { Box4 { left: -0.5, top: -0.5, right: 0.5, bottom: 0.5 } }
-    // A side that isn't sent stays as it was.
-    let left = animation.number_in(ask, "left", 0.0, 0.99)? ?? (was.left + 0.5)
-    let top = animation.number_in(ask, "top", 0.0, 0.99)? ?? (was.top + 0.5)
-    let right = animation.number_in(ask, "right", 0.0, 0.99)? ?? (0.5 - was.right)
-    let bottom = animation.number_in(ask, "bottom", 0.0, 0.99)? ?? (0.5 - was.bottom)
-    if left + right > 0.99 || top + bottom > 0.99 { fail animation.stop("That leaves nothing of \"${c.id}\". \"left\" and \"right\" together, and \"top\" and \"bottom\" together, are at most 0.99.").told("This would cut everything off. Leave some of the picture.", "Ini memotong semuanya. Sisakan sebagian gambarnya.") }
+    let left_over = sides_of(ask, c.id, was)?
     if n is .Some(i) {
         if window_of(c).is_some() { fail animation.stop("\"${c.id}\" moves behind a half of the frame, so its sides are never the same. Send place.fill with \"part\":\"whole\" first, or place.crop with \"off\":true.").told("This clip moves inside a half of the frame. Fill the whole frame first.", "Klip ini bergerak di setengah frame. Penuhi seluruh frame dulu.") }
         let prefix = "masks.${c.masks[i].id}."
         if c.animations.any({ a => a.path.starts_with(prefix) }) { fail animation.stop("The crop of \"${c.id}\" has keyframes. Send animation.set with \"at\" for one of them, or place.crop with \"off\":true first.").told("The crop of this clip has keyframes. Take its crop off first.", "Crop klip ini punya keyframe. Lepaskan crop-nya dulu.") }
     }
-    set_crop(mut c, Box4 { left: left - 0.5, top: top - 0.5, right: 0.5 - right, bottom: 0.5 - bottom })
+    set_crop(mut c, left_over)
 }
 
 /// Leaves the part `b` of a clip, in shares of its box from the middle.

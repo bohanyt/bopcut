@@ -24,6 +24,11 @@ test "a setting with keyframes gets one at the second asked for, and goes along 
     assert keys(c, "box", "transform.positionX") == "0=0 2=80 4=100"
 }
 
+test "how fast a clip plays is another message, and the refusal names it" {
+    let c = alone()
+    assert send(mut c, "set", r#"{"clip":"box","rate":2}"#) == "How fast a clip plays is another message: send {\"do\":\"speed\",\"clip\":\"ID\",\"rate\":2}."
+}
+
 test "a mirrored clip stays mirrored, and a width can be a share of the frame" {
     let c = with_params("photo", [("transform.scaleX", -0.5), ("transform.scaleY", 0.8)])
     let _ = send(mut c, "set", r#"{"clip":"photo","times":2}"#)
@@ -241,6 +246,46 @@ test "a photo covers a half of the frame, and stays there until another part is 
     assert send(mut c, "fill", r#"{"clip":"photo","part":"middle"}"#).starts_with("\"part\" is")
 }
 
+test "a half shows only a box of the picture, and is full of it" {
+    let c = alone()
+    let size = project.Size { width: 1600.0, height: 1200.0 }
+    let frame = project.Size { width: 1080.0, height: 1920.0 }
+    // The box is 270 by 202.5 where the photo fits the frame, and the half 1080 by 960.
+    let said = send(mut c, "fill", r#"{"clip":"photo","part":"bottom","area":[0.5,0.5,0.25,0.25]}"#)
+    assert said.starts_with("ok ") && said.contains(r#""part":"bottom""#)
+    assert near(number(c, "photo", "transform.scaleX"), 4.740741) && near(number(c, "photo", "transform.positionX"), -640.0) && near(number(c, "photo", "transform.positionY"), 0.0)
+    assert held_part(clip(c, "photo"), size, frame) == .Bottom
+    // The same by its sides: what an agent leaves of a clip that fills a half fills that half.
+    let _ = send(mut c, "fill", r#"{"clip":"photo","part":"bottom"}"#)
+    let cropped = send(mut c, "crop", r#"{"clip":"photo","left":0.5,"top":0.5,"right":0.25,"bottom":0.25}"#)
+    assert cropped.contains(r#""part":"bottom""#) && cropped.contains("fills its half")
+    assert near(number(c, "photo", "transform.scaleX"), 4.740741) && near(number(c, "photo", "transform.positionX"), -640.0)
+    assert held_part(clip(c, "photo"), size, frame) == .Bottom
+    // A side that isn't sent is that of the picture, not of what showed: 0.25 of the width is 270, 0.5 of it 540.
+    let _ = send(mut c, "crop", r#"{"clip":"photo","left":0.5,"right":0.25}"#)
+    assert near(number(c, "photo", "transform.scaleX"), 4.0) && held_part(clip(c, "photo"), size, frame) == .Bottom
+    assert send(mut c, "crop", r#"{"clip":"photo","left":0.8,"right":0.5}"#).starts_with("That leaves nothing")
+    // A person who drags a side sees that side cut off.
+    let _ = send(mut c, "crop", r#"{"clip":"photo","left":0.5,"person":true}"#)
+    assert near(number(c, "photo", "transform.scaleX"), 4.740741)
+    assert send(mut c, "fill", r#"{"clip":"photo","part":"top","area":[0.9,0,0.5,1]}"#).starts_with("\"area\" is a box of the picture")
+    assert send(mut c, "fill", r#"{"clip":"photo","area":[0,0,1,1],"point":[0.5,0.5]}"#).starts_with("Send \"area\" or \"point\"")
+    assert send(mut c, "fill", r#"{"clip":"photo","part":"top","area":[1,0,0.01,0.5]}"#).starts_with("\"area\" is a box of the picture")
+    // Over the whole frame: the box is 540 by 405, and the frame 1920 high.
+    let _ = send(mut c, "fill", r#"{"clip":"photo","part":"whole","area":[0.25,0.25,0.5,0.5]}"#)
+    assert near(number(c, "photo", "transform.scaleX"), 4.740741) && held_part(clip(c, "photo"), size, frame) == .Whole
+    assert send(mut c, "fit", r#"{"clip":"photo","part":"top"}"#).contains("send place.fill")
+    assert send(mut c, "reset", r#"{"clip":"photo","x":0}"#).starts_with("There is no \"x\" here. Leave it out")
+}
+
+test "a crop of a half that turns, or whose crop has keyframes, stays a crop" {
+    let c = alone()
+    let _ = send(mut c, "fill", r#"{"clip":"photo","part":"bottom"}"#)
+    key(mut c, "photo", "transform.rotate", [(0.0, 0.0), (4.0, 30.0)])
+    assert !send(mut c, "crop", r#"{"clip":"photo","left":0.2}"#).contains("fills its half")
+    assert near(number(c, "photo", "transform.scaleX"), 1.185185)
+}
+
 /// The photo covers the box at every tenth of a second.
 priv fn covers_all_the_time(c: project.Client, b: Box4) -> bool {
     for n in 0..41 {
@@ -257,6 +302,7 @@ test "a photo that zooms goes to a half with its zoom, and is seen in that half 
     let whole = Box4 { left: -540.0, top: -960.0, right: 540.0, bottom: 960.0 }
     key(mut c, "photo", "transform.scaleX", [(0.0, 1.0), (4.0, 2.0)])
     key(mut c, "photo", "transform.scaleY", [(0.0, 1.0), (4.0, 2.0)])
+    assert send(mut c, "fill", r#"{"clip":"photo","part":"top","area":[0,0,0.5,0.5]}"#).contains("Send animation.clear")
     assert send(mut c, "fill", r#"{"clip":"photo","part":"top"}"#).contains(r#""part":"top""#)
     assert keys(c, "photo", "transform.scaleX") == "0=1.185 4=2.37" && keys(c, "photo", "transform.scaleY") == "0=1.185 4=2.37"
     assert window_of(clip(c, "photo")) == .Some(.Top) && covers_all_the_time(c, top)

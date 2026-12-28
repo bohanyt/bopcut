@@ -127,8 +127,7 @@ priv fn misplaced(frame: project.Size, b: Box) -> Option<(str, str)> {
     if b.left < 0.0 - slack || b.right > frame.width + slack || b.top < 0.0 - slack || b.bottom > frame.height + slack {
         if wide > frame.width || high > frame.height {
             let share = std.f64.min(frame.width * 0.85 / wide, frame.height * 0.85 / high)
-            let size = std.f64.max(std.f64.floor(b.size * share * 10.0) / 10.0, 1.0)
-            return .Some(("text-outside", "${what} is larger than the frame. ${style},\"size\":${num(size)}}, or break its lines."))
+            return .Some(("text-outside", "${what} is larger than the frame. ${style},\"size\":${num(size_at(b, share))}}, or break its lines."))
         }
         return .Some(("text-outside", "${what} goes outside the frame. ${style},${place(clamped(x, far_x), clamped(y, far_y))}}."))
     }
@@ -141,16 +140,29 @@ priv fn misplaced(frame: project.Size, b: Box) -> Option<(str, str)> {
             let to = if bottom { frame.height * 0.32 - high / 2.0 } else { 0.0 - frame.height * 0.4 + high / 2.0 }
             return .Some(("text-under-buttons", "${what} is where a phone app covers the ${if bottom { "bottom" } else { "top" }} of the video. ${style},\"y\":${num(std.f64.round(to))}}."))
         }
+        // One across the frame has only its end there, and moving it does not help.
+        let beside = overlap(b.top, b.bottom, frame.height * 0.4, frame.height * 0.84) > high * 0.3
+        if beside && wide > frame.width * 0.76 && b.right > frame.width * 0.88 {
+            return .Some(("text-under-buttons", "${what} is so wide that a phone app's buttons, on the right, cover its end. ${style},\"size\":${num(size_at(b, frame.width * 0.72 / wide))}}, or break its lines."))
+        }
         if right {
             let to = std.f64.max(frame.width * 0.36 - wide / 2.0, 0.0)
             return .Some(("text-under-buttons", "${what} is where a phone app has its buttons, on the right. ${style},\"x\":${num(std.f64.round(to))}}."))
         }
+    }
+    // No other place helps one that is nearly as large as the frame.
+    if wide > frame.width - slack * 2.0 || high > frame.height - slack * 2.0 {
+        let share = std.f64.min(frame.width * 0.85 / wide, frame.height * 0.85 / high)
+        return .Some(("text-at-edge", "${what} reaches from edge to edge. ${style},\"size\":${num(size_at(b, share))}}, or break its lines."))
     }
     if b.left < slack || b.right > frame.width - slack || b.top < slack || b.bottom > frame.height - slack {
         return .Some(("text-at-edge", "${what} touches the edge of the frame. ${style},${place(clamped(x, far_x), clamped(y, far_y))}}."))
     }
     .None
 }
+
+/// The size of its letters that makes a text this share as large.
+priv fn size_at(b: Box, share: f64) -> f64 { std.f64.max(std.f64.floor(b.size * share * 10.0) / 10.0, 1.0) }
 
 priv fn place(x: f64, y: f64) -> str { "\"x\":${num(std.f64.round(x))},\"y\":${num(std.f64.round(y))}" }
 

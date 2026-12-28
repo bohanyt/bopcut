@@ -100,7 +100,8 @@ export default async function (page, check) {
 		if (bin.bottom > bar.y) throw Error("the bin reaches into the tools");
 		// A place nobody fills yet has its name, and nothing made up.
 		const texts = await page.texts();
-		for (const name of ["Trip", "Media", "Sounds", "Text", "Effects", "Scenes", "Properties"])
+		equal(await tab.inputValue('#head input[aria-label="Project name"]'), "Trip", "the name of the project");
+		for (const name of ["Media", "Sounds", "Text", "Effects", "Scenes", "Properties"])
 			if (!texts.includes(name)) throw Error(`no "${name}"`);
 		equal(await tab.locator("#bin .tile").count(), 7, "files in the bin");
 		equal(await tab.textContent("#settings"), "Click a clip to select it", "the settings with nothing selected");

@@ -23,6 +23,8 @@ What a person and an agent tell each other about a timeline: notes and their ans
 | `review.held` | `clip` | What is held, or whether this clip is. No other package has to ask: `core` refuses each step of an agent's message that changes, moves or removes a held clip, or its note, also with `"over":true` (`held_after`). What is before a held clip may change; the clip then goes along, and its note with it |
 | `review.keep`, `review.reject` | `note`, `undone` | The person's answer. `undone` says that the edit was taken back already; otherwise the note tells the agent to |
 
+The page lists the edits that wait with the function `waiting`: each with its text and the part to look at.
+
 `agent.note`, `agent.resolve_note` and `agent.delete_note` write the same notes, in fewer words.
 
 ## Versions

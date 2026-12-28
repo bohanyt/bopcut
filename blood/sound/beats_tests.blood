@@ -155,7 +155,8 @@ test "which clips can be cut to beats" {
     assert cut_to(three(), r#"{"clips":["a","c"]}"#) == "These clips don't follow each other on one track. Send some that do, from \"main\": a, b, c."
     assert cut_to(three(), r#"{"clips":["a"]}"#) == "Send \"clips\" with two or more that follow each other on a track."
     assert cut_to(three(), r#"{"clips":["a","zz"]}"#) == "There is no clip \"zz\". agent.read lists the clips."
-    assert cut_to(three(), r#"{"every":3}"#) == "\"every\" is 1 for every beat, 2, 4 for every bar, or 8."
+    assert cut_to(three(), r#"{"every":2.5}"#) == "\"every\" is how many beats each clip plays: 1, 2, 4 for a bar, up to 32."
+    assert cut_to(three(), r#"{"every":6}"#) == "a 0-3.267, b 3.267-6.267, c 6.267-9.267"
     let locked = three()
     locked[1].locked = true
     assert cut_to(move locked, "{}") == "The clip \"b\" is locked, and only a person unlocks it. Leave it out."

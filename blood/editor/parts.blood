@@ -38,6 +38,8 @@ pub struct Laid {
     pub path: Vec<Part>
     /// What is selected, over the panels beside the preview, and the panels.
     pub details: Vec<Part>
+    /// The edits of an agent that wait for the person's answer.
+    pub staged: Vec<review.Waiting>
     pub panels: Vec<Panel>
     /// Where the selected clips are in the picture, for the handles: an answer of `place.read`, or nothing.
     pub placed: str
@@ -109,7 +111,7 @@ pub fn Editor.lay_out(s: Editor) -> Laid {
     let keys: Vec<KeyOf> = []
     for b in s.binds { for key in b.keys { keys.push(KeyOf { key: key.clone(), tool: b.tool.clone() }) } }
     Laid {
-        look: s.theme.vars(), bar: s.bar_parts(), path, details: s.details_parts(), panels: s.panels.clone(), placed: s.placed.clone(), open: s.open_bin(), open_settings: s.settings_open(), bin_words: s.bin_words(), note: s.t(s.note), focus: s.wish.clone(), asked: s.wished, menu, about, x, y, dialog, title
+        look: s.theme.vars(), bar: s.bar_parts(), path, details: s.details_parts(), staged: review.waiting(s.work.project), panels: s.panels.clone(), placed: s.placed.clone(), open: s.open_bin(), open_settings: s.settings_open(), bin_words: s.bin_words(), note: s.t(s.note), focus: s.wish.clone(), asked: s.wished, menu, about, x, y, dialog, title
         rooms: s.rooms(), angles: s.angles(), upright: s.style.stands.tools == .Beside, hand: s.hand.key(), plain_numbers: s.style.stands.plain_numbers, keys, shortcuts: s.shortcut_rows(), shortcut_words: s.shortcut_words(), projects: s.projects_parts()
         kept: s.settings.text(), lang: s.settings.tongue.key(), act: s.act.clone(), acted: s.acted
     }
@@ -122,7 +124,7 @@ priv fn Editor.bin_words(s: Editor) -> Vec<str> {
 
 /// What a menu is about, for a screen reader.
 fn about_name(about: About) -> str {
-    match about { .Clip { .. } => "Clip", .Speed { .. } => "Speed", .Fine { .. } => "Fine trim", .Track { .. } => "Track", .Gear => "Settings", .Project => "Project", .View => "Preview" }
+    match about { .Clip { .. } => "Clip", .Speed { .. } => "Speed", .Fine { .. } => "Fine trim", .Leaders { .. } => "Attach to…", .Track { .. } => "Track", .Gear => "Settings", .Project => "Project", .View => "Preview" }
 }
 
 /// Reads what `Editor.laid` holds.
@@ -150,6 +152,7 @@ fn Editor.ask_focus(mut s: Editor, key: str) {
 /// What typing in a field of the page sends. Nothing for a field that is not there any more.
 fn Editor.typed(s: Editor, key: str, text: str) -> Option<Msg> {
     if key == "name" { return .Some(Msg.DialogText(text.clone())) }
+    if key == PROJECT_NAME { return .Some(Msg.NameProject(text.clone())) }
     for p in s.details_parts() {
         if p.kind == "field" && p.key == key {
             return .Some(if key.starts_with("note ") { Msg.WriteNote(text.clone()) } else { Msg.Rename(text.clone()) })
@@ -178,7 +181,7 @@ fn Editor.pressed(s: Editor, part: str, key: str) -> Option<Msg> {
     if part == "header" || part == "tabs" || part == "title" || part == "player" { return s.frame_msg(part, key) }
     if key == "close" { return .Some(Msg.CloseMenu) }
     if s.menu is .Some(m) {
-        for one in s.items(m.about) { if one.key == key && one.on { return .Some(Msg.Choose(one.does)) } }
+        for one in s.items(m.about) { if one.key == key && one.on { return .Some(if one.does == .GoWith { Msg.GoWith(std.text.strip_prefix(key, GO_WITH) ?? key.clone()) } else { Msg.Choose(one.does) }) } }
     }
     .None
 }

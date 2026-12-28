@@ -197,7 +197,7 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
 /// A clip in a line: its id, its kind, when it plays, and what it shows.
 priv fn span(c: project.Clip) -> str {
     let words = c.params.text("content") ?? ""
-    let what = if is_text(c) { " \"${short(words)}\"" } else if c.media() is .Some(media) { " of ${media}" } else { inside_of(c) }
+    let what = if is_text(c) { " \"${short(words)}\"" } else if c.media() is .Some(media) { " of ${media}" } else if c.content is .Effect { effect } { " ${effect} on all below" } else { inside_of(c) }
     let from = if timeline.is_backwards(c) { " backwards from ${sec(timeline.file_time(c, c.start))}" } else if c.trim_start == tempo.Time.ZERO { "" } else { " from ${sec(c.trim_start)}" }
     let pace = pace_of(c)
     let set = set_of(c)
@@ -317,7 +317,9 @@ priv fn problems(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
 /// with `"text"` or with what follows the first line.
 priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { feature.Wrong } {
     let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
-    let duration = time_of(ask, "duration")? ?? return feature.refuses("\"duration\" is missing. Send how long the clip plays, in seconds, as {\"duration\":4.5}.")
+    if feature.text(ask, "clip")? is .Some(there) { return feature.refuses("\"place\" puts in a new clip. For \"${there}\", which is there, send speed (\"rate\"), freeze, trim, move, transform or place.set.") }
+    let asked = time_of(ask, "duration")?
+    let duration = asked ?? rest_of_file(ask)? ?? return feature.refuses("\"duration\" is missing. Send how long the clip plays, in seconds, as {\"duration\":4.5}.")
     if duration <= tempo.Time.ZERO { return feature.refuses("\"duration\" has to be above 0, in seconds, as {\"duration\":4.5}.") }
     let start = time_of(ask, "start")? ?? tempo.Time.ZERO
     let from = time_of(ask, "from")? ?? tempo.Time.ZERO
@@ -362,7 +364,11 @@ priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
     }
     let fill = fill_in(ask)?
     if !(fill is .No) && (shows_words || is_sound(c)) { return feature.refuses("\"fill\" is for a video or an image. Leave it out.") }
-    if fill is .Named { part } && part != .Whole { c = place.over_part(c, file_size(ask)?, s.canvas ?? p.settings.canvas, part, (0.5, 0.5)) } else if !(fill is .No) {
+    let area = place.area_in(ask) catch { why => return feature.refuses(why.why) }
+    if area is .Some(only) {
+        if fill is .No { return feature.refuses("\"area\" is the box of the picture that fills the frame or a half of it. Send \"fill\" too, as {\"fill\":\"bottom\",\"area\":[0.75,0.65,0.23,0.3]}.") }
+        c = place.over_area(c, file_size(ask)?, s.canvas ?? p.settings.canvas, if fill is .Named { part } { part } else { .Whole }, only)
+    } else if fill is .Named { part } && part != .Whole { c = place.over_part(c, file_size(ask)?, s.canvas ?? p.settings.canvas, part, (0.5, 0.5)) } else if !(fill is .No) {
         let scale = cover(ask, p, s)?
         c.params.set("transform.scaleX", .Number(scale))
         c.params.set("transform.scaleY", .Number(scale))
@@ -391,12 +397,19 @@ priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
     let ids = timeline.Ids.new("a")
     let how = how_of(ask, p)?
     let v = feature.Values.new()
+    // What nobody sent is said.
+    if asked.is_none() { v.number("duration", duration.to_seconds()) }
     if feature.flag(ask, "insert")? ?? false {
         if shows_words || is_sound(c) { return feature.refuses(INSERTS_PICTURES) }
         if on is .Some(track) { if track != s.tracks.main.id { return feature.refuses(inserts_on_main(s)) } }
-        let put = timeline.insert_new(s, how, mut ids, move c, start) catch { why => return refused(why, s) }
+        // Several sent one after the other without a time play in that order.
+        let last = tempo.Time.ZERO
+        for x in s.tracks.main.clips { last = last.max(x.end()) }
+        let put = timeline.insert_new(s, how, mut ids, move c, if feature.has(ask, "start") { start } else { last }) catch { why => return refused(why, s) }
         v.text("clip", std.text.join(timeline.new_clips(put.edits), ","))
         v.number("start", put.line.to_seconds())
+        let where_to = if put.line == tempo.Time.ZERO { "first on" } else if put.line >= last { "last on" } else { "between two clips of" }
+        if feature.has(ask, "start") && put.line.sub(start).abs() >= how.fps.grid().frame() { v.text("note", "It goes ${where_to} the main track, so it starts at ${sec(put.line)} s, not at ${sec(start)}.") }
         return step(p, "Insert", put.edits.clone(), v)
     }
     let edits = timeline.add(s, how, mut ids, move c, to) catch { why => return refused(why, s) }
@@ -420,6 +433,16 @@ priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
         }
     }
     step(p, "Place", move edits, v)
+}
+
+/// How long a video or a sound plays from `"from"` to its end, when the message says how long the file is.
+priv fn rest_of_file(ask: std.json.DocNode) -> Option<tempo.Time> fails { feature.Wrong } {
+    if !feature.has(ask, "media") || (feature.text(ask, "kind")? ?? "video") == "image" { return .None }
+    let length = time_of(ask, "length")? ?? return .None
+    let left = length.sub(time_of(ask, "from")? ?? tempo.Time.ZERO)
+    let rate = feature.number(ask, "rate")? ?? 1.0
+    if left <= tempo.Time.ZERO || !(rate > 0.0) { return .None }
+    .Some(tempo.Time { ticks: std.f64.floor(left.ticks.to_f64() / rate).to_i64() })
 }
 
 /// The track the clip goes to that these edits put in.
@@ -617,6 +640,7 @@ priv fn transform(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     if is_sound(c) { return feature.refuses("The clip \"${id}\" is a sound and is not in the picture. Send the id of a video, an image or a text.") }
     let keys: Vec<str> = []
     let numbers: Vec<f64> = []
+    if feature.has(ask, "area") { return feature.refuses("A box of the picture is shown by another message: send {\"do\":\"place.fill\",\"clip\":${feature.quoted(id)},\"part\":\"bottom\",\"area\":[0.75,0.65,0.23,0.3]}.") }
     let right = feature.number(ask, "x")?
     if right is .Some(x) { keys.push("transform.positionX"); numbers.push(x) }
     let down = feature.number(ask, "y")?

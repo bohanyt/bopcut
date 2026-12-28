@@ -317,7 +317,7 @@ priv fn signs_after(word: str) -> str {
 
 /// Says which words matter: they get the color and the size a style has for them. `"on":false` takes that back.
 priv fn mark_words(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
-    check_names(ask, "clip track words on color size", false)?
+    check_names(ask, "clip track words on color size from to", false)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let form = "Send \"words\" with the words that matter, as {\"words\":[\"Rockstar\",\"GTA VI\"],\"color\":\"#37d67a\",\"size\":1.2}."
     let list = ask.get("words") ?? fail stop(form)
@@ -334,10 +334,15 @@ priv fn mark_words(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     let look = project.Params.new()
     if ask.get("color") is .Some(n) { put(mut look, "caption.highlightColor", n, "color")? }
     if ask.get("size") is .Some(n) { put(mut look, "caption.highlightScale", n, "size")? }
+    // Only the captions that show in a part of the timeline: a word that matters in the chorus and not after it.
+    let from = field_number(ask, "from")? ?? 0.0
+    let to = field_number(ask, "to")? ?? FOREVER
+    if from >= to { fail stop("\"from\" has to be before \"to\", both in seconds of the timeline.") }
     let edits: Vec<project.Edit> = []
     let count: u64 = 0
     for id in texts_of(ask, s)? {
         let c = s.clip(id) ?? continue
+        if c.end().to_seconds() <= from || c.start.to_seconds() >= to { continue }
         let new = c.to_owned()
         let n = mark_in(mut new, wanted, on)
         if n == 0 { continue }
@@ -349,7 +354,7 @@ priv fn mark_words(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
         edits.append_move(caption_edits(s, c, new))
         edits.append_move(look_edits(s, c, look, false))
     }
-    if count == 0 { fail stop("No caption here has these words. text.list shows what they say.") }
+    if count == 0 { fail stop("No caption ${if to < FOREVER || from > 0.0 { "then" } else { "here" }} has these words. text.list shows what they say.") }
     let v = feature.Values.new()
     v.count("marked", count)
     step_where_free(ask, p, "Important words", move edits, move v)?

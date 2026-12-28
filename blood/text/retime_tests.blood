@@ -92,6 +92,7 @@ test "words that matter get their own color and size" {
     let _ = send(mut c, "count", r#"{"count":1}"#)
     assert texts(c.project).contains("*hari* | 2.2-3 *ini?* |")
     assert send(mut c, "mark", r#"{"words":"oke","on":false}"#) == r#"ok {"marked":1}"# && texts(c.project).ends_with("4-4.8 Oke.")
+    assert send(mut c, "mark", r#"{"words":"oke","to":4}"#).starts_with("No caption then has these words.") && send(mut c, "mark", r#"{"words":"oke","from":4}"#) == r#"ok {"marked":1}"#
     assert send(mut c, "mark", r#"{"words":["nothing"]}"#) == "No caption here has these words. text.list shows what they say."
 }
 

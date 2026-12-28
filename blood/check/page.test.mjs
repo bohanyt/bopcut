@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { boxesOf, cursorOf, held, inBox, isIn, pulled, turned } from "../web/box.js";
+import { partsBetween } from "../web/changes.js";
 import { folded } from "../web/look-first.js";
 import { inStyle } from "../web/names.js";
 import { TOPS, Tops } from "../web/tops.js";
@@ -99,4 +100,23 @@ test("a box in a picture is moved and pulled, also turned and outside of it", ()
 test("three findings of a kind are one row, at the first", () => {
 	const list = [{ kind: "gap", from: 4 }, { kind: "flash", from: 2 }, { kind: "gap", from: 6 }, { kind: "gap", from: 9 }, { kind: "nobody knows", from: 1 }, { kind: "flash", from: 5 }];
 	assert.deepEqual(folded(list), [{ kind: "flash", from: 2, count: 1 }, { kind: "gap", from: 4, count: 3 }, { kind: "flash", from: 5, count: 1 }]);
+});
+
+test("the parts of the film that are different from an earlier version", () => {
+	const S = 120000;
+	const clip = (id, start, length, more = {}) => ({ id, type: "video", startTime: start * S, duration: length * S, params: {}, ...more });
+	const film = (...scenes) => ({ scenes: scenes.map(([id, ...elements]) => ({ id, tracks: { overlay: [], main: { id: "main", elements }, audio: [] } })) });
+	const was = film(["s", clip("a", 0, 2), clip("b", 2, 2), clip("c", 4, 2), clip("d", 20, 2)], ["in", clip("x", 0, 5)]);
+	assert.equal(partsBetween(was, was, "s"), null);
+	// Who changed a clip last is no change of it.
+	assert.equal(partsBetween(was, film(["s", clip("a", 0, 2, { agentId: "w" }), clip("b", 2, 2), clip("c", 4, 2), clip("d", 20, 2)], ["in", clip("x", 0, 5)]), "s"), null);
+	// One that is shorter, one that is new, and one that only moved up.
+	assert.deepEqual(partsBetween(was, film(["s", clip("a", 0, 1), clip("b", 1, 2), clip("c", 3, 2), clip("e", 10, 1), clip("d", 20, 2)], ["in", clip("x", 0, 5)]), "s"), { scene: "s", parts: [[0, S], [10 * S, 11 * S]] });
+	assert.deepEqual(partsBetween(was, film(["s", clip("a", 0, 2), clip("b", 2, 2), clip("c", 4, 2), clip("d", 9, 2)], ["in", clip("x", 0, 5)]), "s"), { scene: "s", parts: [[9 * S, 11 * S]] });
+	// One that is gone, close to one that is changed: they play as one part.
+	assert.deepEqual(partsBetween(was, film(["s", clip("a", 0, 2, { muted: true }), clip("c", 4, 2), clip("d", 20, 2)], ["in", clip("x", 0, 5)]), "s"), { scene: "s", parts: [[0, 2.5 * S]] });
+	// The open scene comes first, and another one when nothing is different there.
+	const inside = film(["s", clip("a", 0, 1), clip("b", 2, 2), clip("c", 4, 2), clip("d", 20, 2)], ["in", clip("x", 0, 4)]);
+	assert.equal(partsBetween(was, inside, "in").scene, "in");
+	assert.equal(partsBetween(was, film(["s", clip("a", 0, 2), clip("b", 2, 2), clip("c", 4, 2), clip("d", 20, 2)], ["in", clip("x", 0, 4)]), "s").scene, "in");
 });

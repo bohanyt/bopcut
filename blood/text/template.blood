@@ -51,7 +51,9 @@ priv fn place_template(ask: std.json.DocNode, p: project.Project) -> feature.Rep
     for one in given { for change in one.changes { put_change(mut inner, change) } }
     let v = feature.Values.new()
     v.text("clip", id)
-    let warnings = field_warnings(inner, [x.field.clone() for x in given])
+    // An agent that says one of its texts leaves the others out: nobody wants a design's own words in a video.
+    let left = if made_here.is_some() && !(field_flag(ask, "person")? ?? false) { take_out_unsaid(mut inner, [x.field.clone() for x in given]) } else { [] }
+    let warnings = field_warnings(inner, [x.field.clone() for x in given], left)
     if !warnings.is_empty() { v.json("warnings", "[${std.text.join([feature.quoted(w) for w in warnings], ",")}]") }
 
     let c = project.Clip { id: id.clone(), content: .Compound { scene: scene.clone(), angle: .None }, name: title, start, duration: length, source_duration: .Some(length), agent_id: .Some(id.clone()) }
@@ -192,6 +194,20 @@ priv fn put_change(mut s: project.Scene, change: Change) {
     for t in mut s.tracks.overlay { for c in mut t.clips { if c.id == change.clip { c.params.set(change.param, change.value.clone()) } } }
 }
 
+/// Empties the texts that are not among the `given` fields, once one text is, and answers which.
+priv fn take_out_unsaid(mut s: project.Scene, given: Vec<str>) -> Vec<str> {
+    let fields: Vec<project.TemplateField> = if s.template is .Some(t) { [f.clone() for f in t.fields] } else { [] }
+    fields.retain({ f => f.targets.get_view(0) is .Some(at) && at.param == "content" })
+    if !fields.any({ f => given.contains(f.id) }) { return [] }
+    let out: Vec<str> = []
+    for f in fields {
+        if given.contains(f.id) { continue }
+        for at in f.targets { if at.param == "content" { put_change(mut s, Change { clip: at.clip.clone(), param: "content", value: .Text("") }) } }
+        out.push(f.id.clone())
+    }
+    out
+}
+
 /// The edits of a change to a template in the project.
 priv fn change_edits(inner: project.Scene, change: Change) -> Vec<project.Edit> {
     let out: Vec<project.Edit> = []
@@ -211,13 +227,18 @@ priv fn change_edits(inner: project.Scene, change: Change) -> Vec<project.Edit> 
 }
 
 /// What to say about the texts of a template: those that still have the design's own words, and those that are long.
-priv fn field_warnings(inner: project.Scene, given: Vec<str>) -> Vec<str> {
+/// `left` are those nobody sent a text for, and that show nothing now.
+priv fn field_warnings(inner: project.Scene, given: Vec<str>, left: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
     let .Some(t) = inner.template else { return out }
     for f in t.fields {
         let at = f.targets.get_view(0) ?? continue
         if at.param != "content" { continue }
         let c = inner.clip(at.clip) ?? continue
+        if left.contains(f.id) {
+            out.push("${f.id} (${f.name}) is left out: nothing was sent for it. text.fill puts it in")
+            continue
+        }
         let words = words_text(c)
         if !given.contains(f.id) { out.push("${f.id} (${f.name}) is not filled in: the video shows \"${words}\". Send text.fill with it, or \"\" to leave it out") }
         let most = f.fits ?? continue

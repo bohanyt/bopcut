@@ -40,7 +40,8 @@ pub fn Editor.clip_name(s: Editor, c: project.Clip) -> str {
 
 pub fn track_name(t: project.Track) -> str {
     let own = one_line(t.name)
-    if !own.is_empty() { return own }
+    // The name a new track gets says no more than its kind, which is shorter and in the person's language.
+    if !own.is_empty() && own != timeline.track_name(t.kind) { return own }
     match t.kind { .Video => "Video", .Text => "Text", .Audio => "Sound", .Graphic => "Graphics", .Effect => "Effects", .Other(name) => plain(name) }
 }
 

@@ -48,7 +48,7 @@ jobs:
           BLOOD_DB: ${{ runner.temp }}/blood-db
 
       - name: Check that every script can be read
-        run: node check/syntax.mjs
+        run: node check/syntax.mjs && node check/names.mjs
 
       - name: Check that the module has what the page calls
         run: node check/exports.mjs

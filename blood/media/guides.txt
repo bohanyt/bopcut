@@ -1,4 +1,4 @@
-The project's files: add, list, find.
+The project's files: add, list, find again.
 == media.list
 The files of the project, a line each: id, kind, length, size, name. MISSING: the file is not where it was. "folders":true also shows the files media.add can bring in; a project without files shows them by itself.
 {"do":"media.list"}

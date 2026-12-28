@@ -44,7 +44,7 @@ export default async function (page, check) {
 			equal(await tab.evaluate(() => heldBack), true, "browser menu held back");
 			equal(
 				await names(),
-				"Split,Cut,Copy,Duplicate,Detach sound,Speed,Reverse,Fine trim,Rename,Delete",
+				"Split,Cut,Copy,Duplicate,Detach sound,Speed,Reverse,Fine trim,Attach to…,Rename,Delete",
 				"menu",
 			);
 			await menuShows("open");

@@ -515,6 +515,21 @@ export class EditorPage {
 		);
 	}
 
+	/** Drops a link out of another tab at this point, on what is there. */
+	async dropLink(x, y, link) {
+		await this.tab.evaluate(
+			([x, y, link]) => {
+				const dataTransfer = new DataTransfer();
+				dataTransfer.setData("text/uri-list", link);
+				const where = { clientX: x, clientY: y, bubbles: true, cancelable: true };
+				for (const kind of ["dragover", "drop"])
+					document.elementFromPoint(x, y).dispatchEvent(new DragEvent(kind, { ...where, dataTransfer }));
+			},
+			[x, y, link],
+		);
+		await this.wait();
+	}
+
 	/** Drags from one point to another, in steps as a hand does. */
 	async drag(from, to, { drop = true } = {}) {
 		await this.tab.mouse.move(...from);

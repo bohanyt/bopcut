@@ -3,8 +3,9 @@
 import { ready, send } from "./bridge.js";
 import { bringFromFolder, canOpenFolders, folderParts, goInto, isInFolder, openFolderHere } from "./folders.js";
 import { media, SECOND } from "./media.js";
+import { openLinks } from "./links.js";
 import { FOR_SERVER } from "./open-file.js";
-import { askMedia, isProjectFile, isShared, openProjectFile, takeIn } from "./projects.js";
+import { cannotOpen, isProjectFile, isShared, openProjectFile, takeIn } from "./projects.js";
 import { findAgain } from "./tile-menu.js";
 import { openTrimmer } from "./trimmer.js";
 import { say } from "./words.js";
@@ -63,7 +64,7 @@ const onSelected = (feature, does, key, text = "") => send({ kind: "panel", plac
 
 /** What a person does in the bin. */
 export async function binDid({ does, key, text }) {
-	if (does === "typed" && key === "link" && text.trim()) await askMedia({ do: "fetch", url: text.trim() }).then(({ name }) => note(name ?? ""), (error) => note(error.message));
+	if (does === "typed" && key === "link" && text.trim()) openLinks(text.trim());
 	if (does !== "press") return;
 	const gone = media.gone.find(({ id }) => id === key);
 	if (key === "import") chooseFiles();
@@ -98,7 +99,7 @@ export async function bringIn(files) {
 		try {
 			await takeIn(file);
 		} catch (error) {
-			send({ kind: "note", text: `Can't open ${file.name}: ${error.message}` });
+			send({ kind: "note", text: cannotOpen(file.name, error) });
 		}
 	}
 }

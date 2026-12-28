@@ -137,6 +137,8 @@ priv fn emit_scene_change(mut e: Emit, move change: project.SceneChange) { emit(
 priv fn new_scene_edit(move scene: project.Scene) -> project.Edit { .InsertScene { scene: Box.new(move scene), before: .None } }
 priv fn remove_scene_edit(id: str) -> project.Edit { .RemoveScene { id: id.clone() } }
 
+priv fn name_edit(name: str, auto: bool) -> project.Edit { .SetName { name: name.clone(), auto } }
+
 /// The ids of the clips that `edits` put in, to select them.
 pub fn new_clips(edits: Vec<project.Edit>) -> Vec<str> {
     let out: Vec<str> = []

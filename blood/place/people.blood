@@ -67,7 +67,7 @@ priv fn people(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let w = work_on(ask, after, now, [x.0.clone() for x in parts], [])?
     w.at = .None
     need_flat(w, "Send place.set with \"scale\".")?
-    let made = covers(w, .None, [who[x.1.shown].point for x in parts])?
+    let made = covers(w, .None, [who[x.1.shown].point for x in parts], .None)?
     edits.append_move(changes(w, made.clips))
     let v = feature.Values.new()
     let lines: Vec<str> = []

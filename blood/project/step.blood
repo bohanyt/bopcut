@@ -124,6 +124,7 @@ pub fn Edit.thing(e: Edit) -> str {
         .RemoveScene { id } => "scene \"$id\"",
         .ReplaceScene { id, .. } => "scene \"$id\"",
         .SetSettings { .. } => "the project's settings",
+        .SetName { .. } => "the project's name",
         .OpenScene { .. } => "the scene that is open",
         .SetData { to } => "\"${to.key}\" of the project",
         .In { scene, edit } => match edit {

@@ -32,6 +32,14 @@ test "the name field renames the selected clip in one step, with accents, Chines
     assert p.app.scene().clip("c1") is .Some(c) && c.name == "Opening" && p.app.work.undo_label().is_none()
 }
 
+test "the name in the header renames the project in one step" {
+    let p = open()
+    let was = "${p.app.work.project.metadata.name}"
+    assert p.type_in("project name", " 2") && p.type_in("project name", "4") && p.app.work.project.metadata.name == "$was 24"
+    p.tool("undo")
+    assert p.app.work.project.metadata.name == was && p.app.work.undo_label().is_none()
+}
+
 test "a space at the end of a name stays while typing" {
     let p = open()
     p.press(clip(1, 1))
@@ -156,4 +164,18 @@ test "a message about a file shows beside a selected clip until the next press" 
     assert p.app.note == "Added trip.webm" && p.said() == "Added trip.webm"
     p.press(clip(1, 1))
     assert p.app.note.is_empty() && p.said() == ""
+}
+
+test "the first file is in view from its start to its end, however long it is" {
+    let p = open_empty()
+    p.drop_with(1, "talk.mp4", 0.0, 0.0, 1)
+    p.opened(1, "video", "{\"id\":\"m9\",\"name\":\"talk.mp4\",\"len\":36000000,\"first\":0,\"count\":0}")
+    assert p.app.length == 36000000 && p.app.scroll == 0 && p.app.x_of(p.app.length) < 1000.0 - SIDE
+    let zoom = p.app.zoom
+    // The next one goes behind it, out of view, and is shown at the same zoom.
+    p.app.zoom = 7
+    p.drop_with(2, "trip.webm", 0.0, 0.0, 2)
+    p.opened(2, "video", TRIP)
+    let x = p.app.x_of(36000000)
+    assert zoom < 7 && p.app.zoom == 7 && x > 0.0 && x < 1000.0 - SIDE
 }

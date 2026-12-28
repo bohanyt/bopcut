@@ -20,7 +20,15 @@
 <ul></ul>
 <p id="none" hidden>Nothing here yet.</p>
 <script type="module">
-	const words = navigator.language.startsWith("id") ? { title: "Proyek", make: "Proyek baru", none: "Belum ada apa-apa di sini." } : null;
+	/** The language chosen in the editor, or the browser's. */
+	function language() {
+		try {
+			return JSON.parse(localStorage.getItem("editor.settings"))?.lang ?? navigator.language;
+		} catch {
+			return navigator.language;
+		}
+	}
+	const words = language().startsWith("id") ? { title: "Proyek", make: "Proyek baru", none: "Belum ada apa-apa di sini." } : null;
 	if (words) {
 		document.documentElement.lang = "id";
 		document.title = document.querySelector("h1").textContent = words.title;

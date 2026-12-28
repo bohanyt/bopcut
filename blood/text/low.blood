@@ -66,10 +66,27 @@ priv fn low_place(c: project.Clip, frame: project.Size) -> f64 {
 }
 
 /// Whether a caption is where captions are put, and nobody gave it a place of its own.
-priv fn stands_low(c: project.Clip, frame: project.Size) -> bool {
+pub fn stands_low(c: project.Clip, frame: project.Size) -> bool {
     if !is_caption(c) || timeline.is_persons(c, "params.transform.positionY") || c.animations.any({ a => a.path == DOWN }) { return false }
     let y = c.params.number(DOWN) ?? return false
     (y - low_place(c, frame)).abs() <= 1.0
+}
+
+/// Puts a caption where captions are put in this frame.
+pub fn put_low(mut c: project.Clip, frame: project.Size) { c.params.set(DOWN, .Number(low_place(c, frame))) }
+
+/// Gives the lines of a text their share of another frame. False when they have no width of their own.
+pub fn widen(mut c: project.Clip, old: project.Size, new: project.Size) -> bool {
+    if !is_text(c) { return false }
+    let by = new.width * width_share(new) / (old.width * width_share(old))
+    let has_width = false
+    for key in ["caption.maxWidth", "fit.width"] {
+        let wide = c.params.number(key) ?? continue
+        if wide < 1.0 { continue }
+        c.params.set(key, .Number(std.f64.round(wide * by)))
+        has_width = true
+    }
+    has_width
 }
 
 /// Keeps the lower edge of a caption that gets other words or another look, when `old` stood where captions are put.

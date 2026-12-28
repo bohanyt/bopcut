@@ -23,6 +23,7 @@ fn Editor.cut(mut s: Editor) {
     let edits = std.mem.replace(mut out.edits, [])
     if !s.run("Cut", move edits) { return }
     s.copied = .Some(move out.copied)
+    s.ask_page("copied")
     if !s.hinted { s.note = s.fill("Cut {1}", s.clips_text(count)) }
 }
 

@@ -36,6 +36,8 @@ pub enum Msg {
     BarTo { at: f32, per_pt: f32 }
     BarEnd
     Rename(str)
+    NameProject(str)
+    GoWith(str)
     /// Opens the scene of a compound clip.
     Enter(str)
     /// Goes back to this scene of the way here.
@@ -115,7 +117,7 @@ pub struct Editor {
     pub held_line: Option<shell.Line> = .None
     pub tab: str = "media"
     /// What the open panels show, for whom they were asked, the features that have none, the tab beside the
-    /// preview that was opened last, and whether a slider of a panel is held.
+    /// preview that was opened last for what has this first tab, and whether a slider of a panel is held.
     pub panels: Vec<Panel> = []
     panels_for: str = ""
     silent: Vec<str> = []
@@ -131,7 +133,7 @@ pub struct Editor {
     waves_told: u64 = 0
     /// What the page told of the world outside the project, see `wants.blood`.
     known: Map<str, str> = Map.new()
-    settings_tab: str = ""
+    settings_tabs_opened: Map<str, str> = Map.new()
     sliding: bool = false
     /// Where the selected clips are in the picture, as `place` said it. Empty when none can be held there.
     pub placed: str = ""
@@ -188,6 +190,10 @@ pub struct Editor {
     wish: str = ""
     wished: u64 = 0
     pub playing: bool = false
+    /// The parts that play one after another, the first one now. Empty when the film just plays on.
+    tour: Vec<(i64, i64)> = []
+    /// The parts began while the film played, so the page may tell once more of where it was.
+    tour_jumps: bool = false
     waiting: Vec<Waiting> = []
     /// The clips that were taken along to paste.
     pub copied: Option<timeline.Copied> = .None
@@ -269,11 +275,13 @@ priv fn Editor.zoom_to(mut s: Editor, zoom: u64) {
 
 /// Puts the playhead on the frame closest to `at`.
 fn Editor.seek(mut s: Editor, at: i64) {
+    s.tour = []
     s.playhead = s.on_frame(std.num.max(at, 0))
 }
 
 priv fn Editor.play(mut s: Editor) {
     s.playing = !s.playing && s.length > 0
+    s.tour = []
     if s.playing && s.playhead >= s.length {
         s.playhead = 0
         s.scroll_to(0)
@@ -281,9 +289,27 @@ priv fn Editor.play(mut s: Editor) {
     if !s.playing { s.seek(s.playhead) }
 }
 
-/// Moves the playhead while playing, turns the page when it leaves the view, stops at the end.
-priv fn Editor.played_to(mut s: Editor, at: i64) {
+/// Moves the playhead while playing, turns the page when it leaves the view, stops at the end. Where only parts play,
+/// the next one follows, and it stops on the last frame of the last.
+priv fn Editor.played_to(mut s: Editor, told: i64) {
     if !s.playing { return }
+    let at = told
+    if !s.tour.is_empty() {
+        let (from, end) = s.tour[0]
+        let jumps = std.mem.replace(mut s.tour_jumps, false)
+        if jumps && at > end + SECOND / 2 { return }
+        // The page still told of the part before this one.
+        if at < from - SECOND / 2 { return }
+        if at >= end {
+            let _ = try s.tour.remove(0)
+            if s.tour.is_empty() {
+                s.playing = false
+                s.show_time(std.num.max(end - s.work.project.settings.fps.grid().frame().ticks, from))
+                return
+            }
+            at = s.tour[0].0
+        }
+    }
     if at >= s.length { s.playing = false }
     s.playhead = std.num.clamp(at, 0, s.length)
     let x = s.x_of(s.playhead)
@@ -332,6 +358,7 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Angle { key, whole } => s.show_angle(key, whole)
         .Multicam { clips, places, now } => s.make_multicam(clips, places, now)
         .Go { scene, at } => { if s.scene().id == scene { s.show_time(at) } }
+        .PlayParts { scene, parts } => s.play_parts(scene, parts)
         .PlayedTo { at } => s.played_to(at)
     }
 }
@@ -408,6 +435,8 @@ impl ui.App<Msg> for Editor {
             }
             .BarEnd => s.bar = .None
             .Rename(name) => s.rename(name)
+            .NameProject(name) => s.name_project(name)
+            .GoWith(to) => s.go_with(to)
             .Enter(id) => s.enter(id)
             .BackTo(k) => s.back_to(k)
             .Switch { track, state } => s.switch_state(track, state)
@@ -445,7 +474,10 @@ impl ui.App<Msg> for Editor {
             .OpenView => s.menu = .Some(Menu { about: .View, x: -1.0, y: -1.0 })
             .CloseOverlay => s.close_overlay()
             .OpenTab(k) => { if k < shell.tabs_in(s.settings.kind, .Bin).len() { s.tab = shell.tabs_in(s.settings.kind, .Bin)[k].feature.clone() } }
-            .OpenSettings(feature) => s.settings_tab = feature.clone()
+            .OpenSettings(feature) => {
+                let kind = s.first_settings()
+                s.settings_tabs_opened.insert(move kind, feature.clone())
+            }
             .DialogText(text) => s.dialog_text(text)
             .DialogDone => s.name_track()
             .DialogClose => s.dialog = .None

@@ -93,6 +93,20 @@ test "a staged edit holds its clips until the person keeps it" {
     assert send(mut c, "resolve", r#"{"note":"n1","resolved":false}"#).starts_with("ok") && c.project.scenes[0].notes[0].review == .Some("kept")
 }
 
+test "the edits that wait, with the part to look at" {
+    let c = studio()
+    assert waiting(c.project).is_empty()
+    assert send(mut c, "note", r#"{"text":"A question","start":0.5}"#).starts_with("ok")
+    assert send(mut c, "note", r#"{"text":"Cut the pause","start":2,"review":true}"#).starts_with("ok")
+    assert send(mut c, "note", r#"{"text":"Too much?","clip":"hook","review":true}"#).starts_with("ok")
+    let all = waiting(c.project)
+    all.sort_by({ a, b => std.text.cmp(a.note, b.note) })
+    // The cut at 2 s with what is around it, and the clip as long as it plays.
+    assert all.len() == 2 && all[0] == Waiting { scene: "s", note: "n2", text: "Cut the pause", from: 0, to: 480000 }
+    assert all[1] == Waiting { scene: "s", note: "n3", text: "Too much?", from: 0, to: 180000 }
+    assert send(mut c, "keep", r#"{"note":"n2","person":true}"#).starts_with("ok") && waiting(c.project).len() == 1
+}
+
 /// What `held_after` says of these edits: "" and how many notes follow, or the line.
 priv fn stepped(c: project.Client, move edits: Vec<project.Edit>) -> str {
     let next = c.project.clone()

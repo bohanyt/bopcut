@@ -84,10 +84,43 @@ pub fn rename_clip(s: project.Scene, clip: str, name: str) -> Vec<project.Edit> 
     each_clip(s, [clip.clone()]) { mut c => c.name = new.clone() }
 }
 
+/// Names the project. A blank name changes nothing.
+pub fn name_project(p: project.Project, name: str) -> Vec<project.Edit> {
+    let new = name.trim()
+    if new.is_empty() || (new == p.metadata.name && !p.metadata.auto_named) { return [] }
+    [name_edit(new, false)]
+}
+
+/// The name of its first file for a project that nobody named, without the ending of the file. Nothing for one that
+/// has a name or already shows something.
+pub fn name_after_file(p: project.Project, file: str) -> Vec<project.Edit> {
+    if !p.metadata.auto_named || p.scenes.any({ s => s.track_places().any({ place => if s.track_at(place) is .Some(t) { !t.clips.is_empty() } else { false } }) }) { return [] }
+    let bare = without_ending(file)
+    if bare.trim().is_empty() { return [] }
+    [name_edit(bare.trim(), true)]
+}
+
 /// Lets a clip follow others in the picture: `link` names them, and where they were. `attach_at` works that out.
 pub fn attach(s: project.Scene, clip: str, link: project.Attachment) -> Vec<project.Edit> fails { Refusal } {
     can_follow(s, clip, link.to)?
     each_clip(s, [clip.clone()]) { mut c => c.links.attached = .Some(link.clone()) }
+}
+
+/// The clips in the picture that all of `clips` can go with, from the top: each is there at a time with the first of
+/// them, is none of them and follows none of them.
+pub fn leaders_for(s: project.Scene, clips: Vec<str>) -> Vec<str> {
+    if clips.is_empty() { return [] }
+    let first = s.clip(clips[0]) ?? return []
+    let out: Vec<str> = []
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for c in t.clips {
+            if clips.contains(c.id) || c.links.transition_of.is_some() || c.start >= first.end() || first.start >= c.end() { continue }
+            let refused = clips.any({ id => (try can_follow(s, id, [c.id.clone()])) is .Err(_) })
+            if !refused { out.push(c.id.clone()) }
+        }
+    }
+    out
 }
 
 priv fn can_follow(s: project.Scene, clip: str, to: Vec<str>) fails { Refusal } {

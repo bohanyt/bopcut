@@ -185,6 +185,9 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - What takes space: `web/storage.js`, from the gear. It measures when it is opened, and looks for files that are there more than once after the rest is shown (`?repeated=1`). What several projects share is told beside each, and counted once in the total. A project is deleted from there through `web/project-list.js`, with its question.
 - The page of projects: `web/project-list.js` with those of the server (`/projects?names=1`), or what this browser opened when there is no server. The open project has no Delete. `openProjectFile` in `web/projects.js` takes a `.json` and a `.bopcut`; the second goes to the server.
 - What a browser can not read goes to the server unread (`FOR_SERVER` in `web/open-file.js`), and the bin shows the name and kind of the answer.
+- Videos from links: `web/links.js`. A paste with nothing to type in, a link dropped on the bin or on the timeline and the field of the bin open the same window. Whether a link was copied only the browser's `paste` event says, so `web/keys.js` leaves Ctrl+V its own and pastes clips when no link came. After a copy of clips the page empties the clipboard, or an older link would win. What is fetched goes on without the window; a stop is asked for only when the ask before it is answered, or that one would begin it again. The server answers a page's ask about links after a second (`FOR_PAGE` in `agents.js`).
+- Edits that wait: `review.waiting` says which, `Laid.staged` has them, `web/waiting.js` lists them under the button of the header. `News.PlayParts` plays parts one after another (`Editor.tour`); any other move of the playhead ends that.
+- While the person was away: `web/away.js`. The browser keeps when each project was open last, `review.since` says what an agent changed after that, and `web/changes.js` finds the parts that are different.
 - Earlier versions: `web/versions.js`. A page waits for `seat.settled()` before it asks to keep one, since the server keeps what it has.
 - What the page has to know: `Editor.report` after every frame, the frames and sounds of `film.blood` for the preview (`plays` where there is no WebGPU). What it tells is `News`. A new number in the report goes in `REPORT` of `web/bridge.js` too.
 - The preview: `web/screen.js` shows the open scene with `web/sources/show.js`, and the playhead follows the sound. Every window of the module has a `Show` and a canvas of its own (`openFilm` in `web/bridge.js`). Without WebGPU `web/player.js` plays the files as they are. The subjects `film`, `cameras` and `hearing` of the checks are the only ones with the real drawer.
@@ -284,6 +287,7 @@ Frozen. A change that an older reader can't ignore raises `STEP_FORMAT`; a reade
 | `removeScene` | `id` |
 | `replaceScene` | `id`, `value`, `keys` |
 | `setSettings` | `value` |
+| `setName` | `name`, `auto`: whether it only has the name of its first file |
 | `openScene` | `id` |
 | `setData` | `key`, `to`, `at`: what a package keeps in the project as a whole (`packageData` of the file). Without `to` it is taken away |
 | `insertClip` | `scene`, `track`, `value`, `hint`, `home`: `{value, layer, before}` |
