@@ -189,6 +189,12 @@ fn Editor.show_time(mut s: Editor, at: i64) {
     if x < 0.0 || x >= tracks_w(s) { s.scroll_to(s.playhead - s.ticks(tracks_w(s) / 4.0)) }
 }
 
+/// Moves the playhead by whole frames.
+fn Editor.go_frames(mut s: Editor, frames: i64) {
+    let grid = timeline.How.of(s.work.project).fps.grid()
+    s.show_time(grid.start_of(std.num.max(grid.nearest_frame(time(s.playhead)) + frames, 0)).ticks)
+}
+
 /// Moves the selected clips by whole frames, as one step.
 fn Editor.nudge(mut s: Editor, frames: i64) {
     if s.picked.is_empty() { return }

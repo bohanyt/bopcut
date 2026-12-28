@@ -51,6 +51,7 @@ let showAgain = () => {};
 export function showSample(given) {
 	sample = given;
 	showAgain();
+	drawOver();
 }
 
 /** `player` is what `addPreview` answered, `recordKey` what the key for recording does. */

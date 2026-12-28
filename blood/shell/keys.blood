@@ -53,6 +53,9 @@ pub fn own_keys() -> Vec<Bind> {
         bind("note", ["m"]), bind("next-note", ["shift+m"]), bind("previous-note", ["ctrl+shift+m"])
         bind("record", ["shift+r"])
         bind("next-cut", ["down"]), bind("previous-cut", ["up"])
+        bind("frame-back", ["left"]), bind("frame-on", ["right"])
+        bind("frame-far-back", ["shift+left"]), bind("frame-far-on", ["shift+right"])
+        bind("to-start", ["home"]), bind("to-end", ["end"])
         bind("nudge-back", ["alt+left"]), bind("nudge-on", ["alt+right"])
         bind("nudge-far-back", ["alt+shift+left"]), bind("nudge-far-on", ["alt+shift+right"])
         bind("zoom-in", ["="]), bind("zoom-out", ["-"]), bind("show-all", ["shift+z"])
@@ -241,6 +244,8 @@ pub fn tool_name(tool: str) -> str {
         "undo" => "Undo", "redo" => "Redo", "save" => "Save", "cut" => "Cut", "copy" => "Copy", "paste" => "Paste"
         "duplicate" => "Duplicate", "group" => "Group", "ungroup" => "Ungroup", "note" => "Note"
         "record" => "Record a voice", "next-note" => "Next note", "previous-note" => "Previous note", "next-cut" => "Next cut", "previous-cut" => "Previous cut"
+        "frame-back" => "Back one frame", "frame-on" => "On one frame", "frame-far-back" => "Back five frames", "frame-far-on" => "On five frames"
+        "to-start" => "Go to start", "to-end" => "Go to end"
         "nudge-back" => "Move back one frame", "nudge-on" => "Move on one frame"
         "nudge-far-back" => "Move back five frames", "nudge-far-on" => "Move on five frames"
         "zoom-in" => "Zoom in", "zoom-out" => "Zoom out", "show-all" => "Show all"

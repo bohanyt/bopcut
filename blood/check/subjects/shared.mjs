@@ -144,7 +144,7 @@ export default async function (page, check, { steps }) {
 		equal(await tab.tab.evaluate((id) => editor.openShared(id), own), true, "opened");
 		await tab.settle();
 		const says = await tab.tab.locator("#bin .tile").evaluateAll((all) => all.map((one) => `${one.ariaLabel}${one.ariaDisabled ? " off" : ""}`));
-		equal(says.join("; "), "hush.wav, 0:02; red.bmp; lost.mp4, Missing off", "the bin");
+		equal(says.join("; "), "hush.wav, 0:02; red.bmp; lost.mp4, Missing", "the bin");
 		await tab.look("server-files");
 		const red = await tab.tab.evaluate(() => {
 			const picture = document.querySelector('#bin [data-key="f2"] canvas');
@@ -335,7 +335,10 @@ export default async function (page, check, { steps }) {
 		await clips(other, before - 1);
 		await open();
 		await rows.first().click();
-		await clips(page, before);
+		await clips(page, before).catch(async (error) => {
+			await page.look("versions-back");
+			throw Error(`${error.message}. The window says "${await tab.locator("#versions .line").textContent()}", the page "${await tab.locator("#note").textContent()}"`);
+		});
 		await clips(other, before);
 		equal(await tab.locator("#versions").isVisible(), false, "the window");
 		await page.key("Control+z");

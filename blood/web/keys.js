@@ -62,10 +62,14 @@ const AGAIN = new Set([
 	"undo",
 	"redo",
 	"paste",
-	"nudge-left",
-	"nudge-right",
-	"nudge-far-left",
-	"nudge-far-right",
+	"nudge-back",
+	"nudge-on",
+	"nudge-far-back",
+	"nudge-far-on",
+	"frame-back",
+	"frame-on",
+	"frame-far-back",
+	"frame-far-on",
 	"next-cut",
 	"previous-cut",
 	"next-note",
@@ -74,7 +78,9 @@ const AGAIN = new Set([
 	"zoom-out",
 ]);
 /** Where the keys without Ctrl and Alt belong to a list of the page. */
-const LISTS = "#menu, dialog";
+const LISTS = "#menu, #tile-menu, dialog, .graph, #over";
+/** In these the arrows to the side go from button to button. */
+const ROWS = ".room, #bar, #path";
 
 /** The tool of each key. */
 let tools = new Map();
@@ -157,6 +163,7 @@ export function passKeys() {
 			// The arrows and letters of a slider or an open list are its own.
 			if (plain && target.matches?.("input, select")) return;
 			if (plain && target.closest?.(LISTS)) return;
+			if (plain && (name === "left" || name === "right") && target.closest?.(ROWS) && !target.closest(".panel")) return;
 			// Space on a button presses the button.
 			if (key === "space" && target.closest?.("button, a, [role=button]")) return;
 			// The host passes this one on by itself.

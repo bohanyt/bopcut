@@ -343,7 +343,7 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #projects h3 { padding: var(--gap) var(--dialog-pad) 2px; }
 #projects ul { margin: 0; padding: 0 var(--gap); overflow-y: auto; list-style: none; }
 #projects a { display: block; padding: 7px calc(var(--dialog-pad) - var(--gap)); overflow: hidden; text-overflow: ellipsis; white-space: pre; border-radius: var(--radius); color: inherit; font-weight: 400; text-decoration: none; }
-#projects li { display: flex; align-items: center; gap: 2px; border-radius: var(--radius); }
+#projects li { position: relative; display: flex; align-items: center; gap: 2px; min-height: 30px; border-radius: var(--radius); }
 #projects li:is(:hover, :focus-within) { background: var(--menu-hover); }
 #projects li .label { flex: 1; min-width: 0; }
 #projects li span.label { padding: 7px calc(var(--dialog-pad) - var(--gap)); overflow: hidden; text-overflow: ellipsis; white-space: pre; font-weight: 400; }
@@ -352,8 +352,11 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #projects li button:not(.signed, .key) { flex: none; margin-inline-start: var(--gap); }
 #projects li button.bad:not(.signed, .key) { background: #b3362f; color: #fff; }
 #projects li button.bad:not(.signed, .key):hover { background: #c8443c; }
+/* Under a mouse the buttons take the place of the date. */
 @media (hover: hover) {
-	#projects li:not(:hover, :focus-within) .signed { opacity: 0; }
+	#projects li .tools { position: absolute; inset-inline-end: 2px; }
+	#projects li:not(:hover, :focus-within) .tools { opacity: 0; }
+	#projects li:is(:hover, :focus-within) .side { visibility: hidden; }
 }
 #projects p { padding: 2px var(--dialog-pad); }
 #projects p:last-child { padding-bottom: var(--dialog-pad); }
@@ -418,8 +421,8 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #export .panel { position: static; overflow: visible; padding: var(--dialog-pad); }
 #export .looks:not(:empty) { padding: 0 var(--dialog-pad) var(--dialog-pad); }
 #export .looks h3 { margin: 0 0 var(--gap); font-size: inherit; }
-#export .looks button { display: flex; gap: var(--edge); width: 100%; justify-content: flex-start; background: none; text-align: start; }
-#export .looks button:hover { background: var(--button); }
+#export .looks button:not(.signed, .key) { display: flex; gap: var(--edge); width: calc(100% + 2 * var(--gap)); margin-inline: calc(-1 * var(--gap)); padding: 0 var(--gap); justify-content: flex-start; background: none; text-align: start; }
+#export .looks button:not(.signed, .key):hover { background: var(--button); }
 #export .looks time { flex: none; width: 5.5em; color: var(--quiet); font-family: ui-monospace, monospace; }
 #export .panel[inert] { opacity: var(--off); }
 #export footer { display: flex; align-items: center; flex: none; gap: var(--edge); padding: var(--edge) var(--dialog-pad); border-top: 1px solid var(--line); }

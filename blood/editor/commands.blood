@@ -19,6 +19,8 @@ pub enum Command {
     /// The part between In and Out goes, or the selected clips with the room they took.
     CutOut, MarkIn, MarkOut
     NextCut, PreviousCut, NextNote, PreviousNote
+    /// The playhead by frames, and to either end of the film.
+    FrameBack, FrameOn, FrameFarBack, FrameFarOn, ToStart, ToEnd
     /// One frame, or five.
     NudgeBack, NudgeOn, NudgeFarBack, NudgeFarOn
     SelectTrack, SelectAfter, SelectBefore
@@ -221,6 +223,12 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .PreviousCut => s.go(false, false)
         .NextNote => s.go(true, true)
         .PreviousNote => s.go(true, false)
+        .FrameBack => s.go_frames(-1)
+        .FrameOn => s.go_frames(1)
+        .FrameFarBack => s.go_frames(-FAR_NUDGE)
+        .FrameFarOn => s.go_frames(FAR_NUDGE)
+        .ToStart => s.show_time(0)
+        .ToEnd => s.show_time(s.length)
         .NudgeBack => s.nudge(-1)
         .NudgeOn => s.nudge(1)
         .NudgeFarBack => s.nudge(-FAR_NUDGE)

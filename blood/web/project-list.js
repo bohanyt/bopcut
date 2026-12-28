@@ -38,7 +38,8 @@ export function projectLine({ id, name, changed }, { gone, fails }) {
 		if (isOpen) await sharedSeat().settled();
 		make("a", { href: `${address}/file`, download: "" }).click();
 	});
-	const line = make("li", {}, link, make("time", { className: "side", dateTime: changed, textContent: when.format(new Date(changed)) }), save);
+	const tools = make("span", { className: "tools" }, save);
+	const line = make("li", {}, link, make("time", { className: "side", dateTime: changed, textContent: when.format(new Date(changed)) }), tools);
 	if (isOpen) return line;
 
 	const shown = [...line.childNodes];
@@ -66,7 +67,6 @@ export function projectLine({ id, name, changed }, { gone, fails }) {
 		line.replaceChildren(make("span", { className: "label", textContent: say(`Delete ${name} for good?`, `Hapus ${name} selamanya?`) }), keep, sure);
 		keep.focus();
 	});
-	shown.push(ask);
-	line.append(ask);
+	tools.append(ask);
 	return line;
 }
