@@ -1,6 +1,7 @@
 name: Installer
 
 # Sets bopcut up on Windows as a person does who has none of its tools, starts it, and removes it again.
+# The folder has signs in its name that Windows also uses in commands, as a user name can.
 on:
   pull_request:
     branches: [main]
@@ -43,7 +44,7 @@ jobs:
 
       - name: Install
         run: |
-          $place = Join-Path $env:RUNNER_TEMP "place"
+          $place = Join-Path $env:RUNNER_TEMP "a (b&c)"
           $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
           New-Item -ItemType Directory -Force "$place\desktop" | Out-Null
           & script\install.ps1 -Dir "$place\bopcut" -ToolsDir "$place\tools" -ShortcutDirs "$place\desktop" -NoStart
@@ -63,7 +64,7 @@ jobs:
       # What a first start leaves when its build fails: an older version, no editor, and nothing that says to download one.
       - name: Installing again repairs a copy without an editor
         run: |
-          $place = Join-Path $env:RUNNER_TEMP "place"
+          $place = Join-Path $env:RUNNER_TEMP "a (b&c)"
           $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
           $git = "$place\tools\git\cmd\git.exe"
           $installed = & $git -C "$place\bopcut" rev-parse HEAD
@@ -78,7 +79,7 @@ jobs:
       # What a closed window leaves of the clone: Git's folder with a lock, and a few files.
       - name: Installing again goes on with a download that was stopped
         run: |
-          $place = Join-Path $env:RUNNER_TEMP "place"
+          $place = Join-Path $env:RUNNER_TEMP "a (b&c)"
           $env:Path = "$place\tools\git\cmd;$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
           $half = Join-Path $env:RUNNER_TEMP "half"
           git init --quiet $half
@@ -105,7 +106,7 @@ jobs:
         env:
           BOPCUT_PREBUILT: "1"
         run: |
-          $place = Join-Path $env:RUNNER_TEMP "place"
+          $place = Join-Path $env:RUNNER_TEMP "a (b&c)"
           $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
           $env:BOPCUT_TOOLS = "$place\tools"
           # The launcher of this change, in the published copy that was installed.
@@ -173,7 +174,7 @@ jobs:
 
       - name: Installing again keeps a copy with an editor as it is
         run: |
-          $place = Join-Path $env:RUNNER_TEMP "place"
+          $place = Join-Path $env:RUNNER_TEMP "a (b&c)"
           $git = "$place\tools\git\cmd\git.exe"
           & $git -C "$place\bopcut" reset --quiet --hard HEAD~1
           $before = & $git -C "$place\bopcut" rev-parse HEAD
@@ -182,7 +183,7 @@ jobs:
 
       - name: Remove
         run: |
-          $place = Join-Path $env:RUNNER_TEMP "place"
+          $place = Join-Path $env:RUNNER_TEMP "a (b&c)"
           New-Item -ItemType Directory -Force "$place\documents", "$place\temp", "$place\bopcut\workspace\projects\kept" | Out-Null
           Set-Content "$place\bopcut\workspace\projects\kept\project.json" "{}"
           # While it runs behind its icon.

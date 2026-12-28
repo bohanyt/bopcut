@@ -208,7 +208,7 @@ async function startInWindow() {
 	if (processPlatform !== "win32") return;
 	const starter = path.join(repo, "script", "bopcut.cmd");
 	const flags = args.filter((argument) => argument !== "--tray").join(" ");
-	const starting = spawn("cmd.exe", ["/d", "/s", "/c", `"start "bopcut" cmd.exe /d /s /c ""${starter}" --console ${flags}""`], {
+	const starting = spawn("cmd.exe", ["/d", "/s", "/c", `"start "bopcut" cmd.exe /d /c call "${starter}" --console ${flags}"`], {
 		cwd: repo, stdio: "ignore", windowsHide: true, windowsVerbatimArguments: true,
 	});
 	await handedOver(starting);
@@ -1126,6 +1126,8 @@ async function main() {
 		downloads = await readySource();
 		// With an editor here already, nobody waits for a download: it is for the next start.
 		const later = update && !updateNow && downloads !== null && await serverFile(path.join(state, "builds", current)) !== null;
+		// Going back can take the icon's script away, so it has to be running by then. Without it, the window goes back.
+		if (previously && icon && !await icon.shown) return 0;
 		if (previously) running = await goBack(state);
 		else if (update) {
 			try {

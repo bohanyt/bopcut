@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -37,7 +37,7 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);`;
 
 test("--tray leaves bopcut behind an icon that opens, stops and explains it", async () => {
 	const root = await fs.mkdtemp(path.join(os.tmpdir(), "bopcut-tray-"));
-	const clone = path.join(root, "a copy");
+	const clone = path.join(root, "a copy (b&c)");
 	const state = path.join(clone, ".git", "bopencut-local");
 	const file = (name: string) => path.join(root, name);
 	const read = (name: string) => fs.readFile(file(name), "utf8").catch(() => "");
@@ -160,8 +160,27 @@ test("bopcut.cmd starts the icon, and the window only when asked or when that fa
 	const starter = await fs.readFile(fileURLToPath(new URL("../../../script/bopcut.cmd", import.meta.url)), "utf8");
 	const last = starter.trimEnd().split(/\r?\n/).at(-1);
 	expect(last).toStartWith('call "%~dp0start-local.cmd" --tray %* || (if defined BOPCUT_CONSOLE ');
-	expect(last).toContain('else start "bopcut" cmd.exe /d /s /c ""%~f0" --console %*"');
-});
+	expect(last).toContain('else start "bopcut" cmd.exe /d /c call "%~f0" --console %*)');
+	if (!windows) return;
+	// Also in a folder with signs that cmd reads as its own.
+	const root = await fs.mkdtemp(path.join(os.tmpdir(), "bopcut-starter-"));
+	try {
+		const script = path.join(root, "a (b&c)");
+		await fs.mkdir(script);
+		await fs.writeFile(path.join(script, "bopcut.cmd"), starter);
+		await fs.writeFile(path.join(script, "start-local.cmd"), '@if not defined BOPCUT_CONSOLE exit /b 1\r\n@echo %*> "%~dp0..\\window.txt"\r\n');
+		const child = spawnSync("cmd.exe", ["/d", "/s", "/c", `""${path.join(script, "bopcut.cmd")}" --no-update"`], { cwd: root, encoding: "utf8", windowsHide: true, windowsVerbatimArguments: true, timeout: 10_000 });
+		expect(child.stderr).toBe("");
+		let written = "";
+		for (let attempt = 0; attempt < 200 && !written; attempt++) {
+			written = (await fs.readFile(path.join(root, "window.txt"), "utf8").catch(() => "")).trim();
+			await Bun.sleep(50);
+		}
+		expect(written).toBe("--tray --console --no-update");
+	} finally {
+		await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+	}
+}, 20_000);
 
 test("the icon's script only does what it says: nothing encoded, fetched or started with Windows", async () => {
 	const script = await fs.readFile(fileURLToPath(new URL("../../../script/tray.ps1", import.meta.url)), "utf8");
