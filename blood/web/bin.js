@@ -10,7 +10,7 @@ import { say } from "./words.js";
 
 const TYPES = ["video/*", "audio/*", "image/*", ".cube", ".glb", ".json", ".bopcut"];
 /** What stands on the tile of a file that has no length. */
-const CORNERS = { image: "", lut: "LUT", model: "3D" };
+const CORNERS = { image: "", lut: "LUT", model: "3D", font: "FONT" };
 
 let nextTicket = 1;
 /** Files that go in together have the same number, so that they go in one after another. */
@@ -38,7 +38,8 @@ export function binParts([bring, , hint, missing]) {
 		label: info.name,
 		side: CORNERS[what] ?? clock(info.len / SECOND),
 		media: info.id,
-		drag: true,
+		// A font has no place on the timeline.
+		drag: what !== "font",
 	}));
 	for (const { id, name } of media.gone)
 		tiles.push({ kind: "tile", key: id, label: name, side: missing, media: id, on: isShared() });
@@ -63,6 +64,8 @@ export async function binDid({ does, key, text }) {
 	else if (await goInto(key)) return;
 	// A table of colors goes on the selected clips, as a press in the panel of the looks does.
 	else if (media.get(key)?.what === "lut") send({ kind: "panel", place: "bin", feature: "looks", does: "press", key: `lut:${key}` });
+	// A font goes on the selected texts.
+	else if (media.get(key)?.what === "font") send({ kind: "panel", place: "bin", feature: "text", does: "typed", key: "font", text: media.get(key).font.family });
 	// Pictures go after the end of the main track, sound to the playhead.
 	else placeFile(key, 0, 0, newDrop());
 }

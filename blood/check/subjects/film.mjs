@@ -96,9 +96,13 @@ export default async function (first, check, { steps }) {
 		await page.readZoom();
 		await page.until(() => "left" in (editor.picture() ?? {}), "the drawer", 30000);
 		await page.seek(1000);
+		await page.wait(500);
+		// As a person sees it, before anything asked for a still picture.
+		await page.look("untouched");
 		sameColor(await seen("red"), [255, 0, 0], "at 1 s", 24);
 		await page.seek(3000);
 		sameColor(await seen("green"), [0, 255, 0], "at 3 s", 24);
+		await page.look("after-a-still");
 		equal(JSON.stringify((await film()).notes), "[]", "what is not as it should be");
 	});
 
@@ -330,8 +334,6 @@ export default async function (first, check, { steps }) {
 		const gif = await exported([["Format", "gif"]]);
 		equal(`${gif.name.split(".").at(-1)}, ${gif.codec_name}`, "gif, gif", "the GIF");
 		if (Math.abs(gif.long - 6) > 0.3) throw Error(`the GIF is ${gif.long} s long`);
-		// The server of these checks does not know small copies yet, and refuses to pause them.
-		page.errors = page.errors.filter((text) => !text.includes("400"));
 		// As it was, for the next one.
 		await page.press("Export", "#head");
 		await choose("Format", "mp4");

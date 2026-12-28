@@ -156,14 +156,6 @@ export function exportDialog(surface, view) {
 		if (!writing && plan?.bytes) line.textContent = say(`About ${sizeOf(plan.bytes)}`, `Sekitar ${sizeOf(plan.bytes)}`);
 	}
 
-	/** Who has to be named for the files that are in it: a line for each. */
-	function credits() {
-		const used = new Set(plan?.media?.map(({ id }) => id));
-		return fileList()
-			.filter(({ id, credit }) => credit && used.has(id))
-			.map(({ name, credit: { by, licence, page } }) => [by ? `${name} (${by})` : name, licence, page].filter(Boolean).join(", "));
-	}
-
 	/** What goes along to another editor, what does not, and what to do there. */
 	async function handOver(as) {
 		line.textContent = say("Getting ready", "Bersiap");
@@ -183,7 +175,7 @@ export function exportDialog(surface, view) {
 		}
 	}
 
-	function showTexts({ chapters, credits: named = credits().join("\n") }) {
+	function showTexts({ chapters, credits: named }) {
 		const both = [[say("Chapters", "Bab"), chapters], [say("Credits", "Kredit"), named]].filter(([, text]) => text);
 		texts.replaceChildren(
 			...both.map(([name, text]) => {

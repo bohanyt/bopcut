@@ -386,6 +386,31 @@ export default async function (page, check, { steps }) {
 		return allTheSame([page, other, third]);
 	});
 
+	await check("a font file comes into the bin, and goes on the selected text", async () => {
+		const { tab } = page;
+		const faces = () => tab.evaluate(() => [...document.fonts].filter(({ family }) => /anton/i.test(family)).length);
+		const before = await faces();
+		await page.press("Media", "#tabs");
+		const chooser = tab.waitForEvent("filechooser");
+		await page.press("Import", "#bin");
+		await (await chooser).setFiles({ name: "poster.woff2", mimeType: "font/woff2", buffer: fs.readFileSync(new URL("../../web/fonts/anton-400-latin.woff2", import.meta.url)) });
+		const tile = tab.locator('#bin .tile[aria-label^="poster.woff2"]');
+		await tile.waitFor({ timeout: 10000 }).catch(async () => {
+			throw Error(`no tile. The page says "${await tab.textContent("#note")}"`);
+		});
+		equal(await tile.locator(".letters").textContent(), "Aa", "its letters on the tile");
+		equal(await faces(), before + 1, "fonts of that family in the page");
+		await tile.scrollIntoViewIfNeeded();
+		await page.look("font");
+		const text = await page.clip("Title");
+		await page.click(text.x + 10, text.y + text.height / 2);
+		await tile.dblclick();
+		await page.until(() => editor.projectText().includes('"fontFamily":"Anton"'), "the font on the text", 5000).catch(async (error) => {
+			throw Error(`${error.message}. The page says "${await tab.textContent("#note")}"`);
+		});
+		await page.key("Control+z");
+	});
+
 	await check("a rule for the AI is written, is still there in another tab, and goes", async () => {
 		const open = async (one) => {
 			await one.tab.bringToFront();

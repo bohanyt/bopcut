@@ -36,7 +36,12 @@ export function rulesDialog(surface) {
 		return got;
 	}
 
-	const draw = async () => panel.show("habits", (await ask("habits.panel")).parts);
+	const draw = async () => {
+		const { parts } = await ask("habits.panel");
+		// The window has that name already.
+		const isAsked = parts.some(({ key }) => key === "asked");
+		panel.show("habits", isAsked ? parts : parts.filter(({ key }) => key !== "rules"));
+	};
 	/** One after the other, each with the book of the one before. */
 	let last = Promise.resolve();
 	const next = (does) => {

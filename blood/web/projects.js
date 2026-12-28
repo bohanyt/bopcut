@@ -144,7 +144,7 @@ async function takeFiles() {
 		files
 			.filter((file) => !file.missing && !media.get(file.id))
 			.map(({ words, ...file }) => ({ ...file, words: saysIn({ ...file, words }) }))
-			.map(({ id, name, kind, duration, width, height, audio, credit, words, small }) => ({
+			.map(({ id, name, kind, duration, width, height, audio, credit, words, small, family, weight, italic }) => ({
 				id,
 				name,
 				what: kind === "audio" ? "sound" : kind,
@@ -155,6 +155,7 @@ async function takeFiles() {
 				credit,
 				words,
 				light: !!small,
+				font: kind === "font" ? { family, weight, italic } : undefined,
 				url: new URL(`${address}/${encodeURIComponent(id)}`, location.href).href,
 			})),
 	);
@@ -294,10 +295,10 @@ export async function post(name, fields, goesOn) {
 	return answer.got;
 }
 
-/** What a message gave back to be kept beside the project goes to the server. */
-export function giveBack(name, { kept, library } = {}) {
-	if (!shared || (kept === undefined && library === undefined)) return;
-	fetch(addressAt("given"), { method: "POST", body: JSON.stringify({ do: name, got: { kept, library } }) }).catch(() => {});
+/** What a message gave back to be kept beside the project goes to the server. Resolves when it is there. */
+export async function giveBack(name, { kept, library, keep_template } = {}) {
+	if (!shared || (kept === undefined && library === undefined && keep_template === undefined)) return;
+	await fetch(addressAt("given"), { method: "POST", body: JSON.stringify({ do: name, got: { kept, library, keep_template } }) }).catch(() => {});
 }
 
 /** This tab's name among the writers of a project. It stays the same when the page loads again. */

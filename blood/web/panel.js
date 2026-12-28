@@ -750,6 +750,15 @@ function tile({ key, media: id, drag, draws }, { press }, feature) {
 					drawn = "tried";
 					return;
 				}
+				if (file?.font) {
+					if (drawn === file.font.family) return;
+					drawn = file.font.family;
+					face.querySelector(".letters")?.remove();
+					const letters = make("span", { className: "letters", textContent: "Aa" });
+					letters.style.fontFamily = `${JSON.stringify(drawn)}, system-ui`;
+					face.prepend(letters);
+					return;
+				}
 				const plays = source() && source() === heard();
 				const drawing = draws ?? (plays ? "pause" : sound ? "sound" : id ? (DRAWINGS[file?.what] ?? "sound") : "effect");
 				if (drawn !== drawing) {
