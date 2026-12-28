@@ -1298,7 +1298,8 @@ export class Agents {
 	/** Where a file is that is to be looked at: one of the project, or one in an opened folder. */
 	async #toSee(project, { media, path }) {
 		if (typeof media !== "string") return { name: basename(path), path: await this.files.find(project, path) };
-		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === media);
+		const wanted = this.#idOf(project, media);
+		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === wanted);
 		if (!file) throw new Refusal("call", "There is no such file in the project: media.list shows them.");
 		if (file.kind !== "video" && file.kind !== "image") throw new Refusal("call", "It is no picture and no video.");
 		return { name: file.name, path: await this.files.find(project, file.path) };
@@ -1618,6 +1619,15 @@ export class Agents {
 		throw new Refusal("call", `"${file.name}" ${where}. The person can open the folder it is in, in the editor; or send "path".`);
 	}
 
+	/** The id of the file somebody means who sends its name, as "take 1.mp4", in place of the id. Anything else stays as it is. */
+	#idOf(project, media) {
+		const files = typeof media === "string" && media ? (this.outside.kept(project, "media")?.files ?? []) : [];
+		if (files.some(({ id }) => id === media)) return media;
+		const name = media && files.length ? media.slice(media.search(/[^\\/]*$/)).toLowerCase() : "";
+		const named = name ? files.filter((one) => String(one.name).toLowerCase() === name) : [];
+		return named.length === 1 ? named[0].id : media;
+	}
+
 	/** The file an operation is about: the one `"media"` names, or the one the clip in `"clip"` plays. */
 	#fileOf(seat, fields) {
 		if (typeof fields.media === "string" && fields.media) return fields.media;
@@ -1638,6 +1648,7 @@ export class Agents {
 		const notes = [];
 		if (name === "habits.list" || name === "habits.start") this.#gather(seat, project);
 		const { [OUTSIDE]: outside = {} } = sent;
+		if (typeof sent.media === "string") sent.media = this.#idOf(project, sent.media);
 		for (const thing of ["found", "fetched", "look", "paths"]) {
 			if (!things.has(thing)) continue;
 			delete sent[thing];
