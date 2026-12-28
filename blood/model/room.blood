@@ -122,7 +122,7 @@ priv fn inside_walls(halls: Vec<Hall>, from: View, frame: project.Size, may_turn
             v.orbit = animation_round(orbit)
             continue
         }
-        let share = 1.0
+        let share: f64 = 1.0
         while share > 0.05 && !is_within(h, eye_from(v, unit, v.orbit, share)) { share -= 0.02 }
         v.distance = animation_round(std.f64.max(v.distance * share, 0.1))
         if may_widen {

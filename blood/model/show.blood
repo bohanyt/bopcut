@@ -1,8 +1,9 @@
-/// Things that come and go: a whole clip, or one part of a model.
+/// Things that come and go: a whole clip, or one part of a model. `state.blood` has whole looks.
 namespace model
 
 /// Shows or hides from a moment on. With "pop" what comes is small for a moment and a little too large before it is itself.
 priv fn show(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    if feature.has(ask, "state") { return show_state(ask, p)? }
     check_names(ask, "clip part on at pop")?
     let at = spot_of(ask, p, "clip")?
     need_free(p, at)?
@@ -37,15 +38,7 @@ priv fn show(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     wear(mut new, step, start, until)?
     if animation.flag_in(ask, "pop")? ?? false {
         if !on { fail animation.stop("\"pop\" is for what comes: send it with \"on\":true.") }
-        let set = setting_for(new, size) ?? fail animation.stop("\"pop\" is for a model or a part of one.")
-        let whole = now_of(new, size, start)
-        let end = start.add(tempo.Time.seconds(0.18)).min(new.duration)
-        let steps: Vec<(f64, f64)> = [(0.0, 0.3), (0.08, 1.18), (0.18, 1.0)]
-        for (after, share) in steps {
-            let time = start.add(tempo.Time.seconds(after)).min(end)
-            let before = if after == 0.0 { time } else { start.add(tempo.Time.seconds(if after == 0.08 { 0.0 } else { 0.08 })).min(end) }
-            put(mut new, set, .Number(animation_round(whole * share)), .Some(Span { at: before, end: time, ease: animation.Ease.Line }))?
-        }
+        spring_up(mut new, size, start)?
     }
     changed(ask, p, if on { "Show clip" } else { "Hide clip" }, at.scene, old, new)?
 }

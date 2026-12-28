@@ -50,7 +50,9 @@ A hand holds another part of the same model, and the arm goes along:
 == model.show
 Lets something come or go at a moment, a whole clip or a "part" of a model:
 {"do":"model.show","clip":"title","on":true,"at":1}
-"pop":true lets a model spring up.
+"pop":true lets a model spring up. A thing that breaks or opens gets a new look, by names of its parts or {"media":"m2"} for another model in its place:
+{"do":"model.show","clip":"hero","state":{"hide":["Shovel"],"show":["Smoke"]},"at":2}
+Each look is all of it: parts it does not name are as the clip begins, and "there" is that look.
 == model.camera
 What the camera of a 3D scene sees. It turns around what it looks at:
 {"do":"model.camera","scene":"stage","look":"hero","orbit":25,"up":8,"distance":2}

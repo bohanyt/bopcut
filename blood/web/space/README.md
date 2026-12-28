@@ -20,7 +20,7 @@ Plain modules, no build step. three.js is the library; it is loaded when a proje
 | `answer.js` | what a message of `model` needs before it can be done, such as where a hand is |
 | `curve.js` | the shake of a camera, from what FFmpeg measured in a video |
 | `acted.js` | people who act: from who does what in a scene to the keyframes of their clips |
-| `act/` | what acting is made of. `read.js` reads the script, `stage.js` says who stands where, `play.js` goes through it, `body.js` moves a body, `keys.js` tells that in the bones of a file |
+| `act/` | what acting is made of. `read.js` reads the script, `stage.js` says who stands where, `play.js` goes through it, `own-place.js` finds the spots, the floor and the walls of a model that is the place, `body.js` moves a body, `keys.js` tells that in the bones of a file |
 | `look.js` | the frames and models of a scene, for `answer.js` |
 | `model.js`, `parse.js` | a model posed at a moment; reads `.glb` and `.gltf` |
 | `stage.js`, `shading.js`, `outline.js`, `soft-edge.js`, `textures.js` | a model alone: light, ground, sky; flat and cartoon shading, the line around it, a soft edge, pixel art |
@@ -53,6 +53,10 @@ const more = await answer(reply, { film, message, bytes: async (name) => (await 
 ```
 
 `message` is what was sent; only `acted` needs it. Everything here works without a graphics card and without a page, so the server can do it too, when it finds `three`.
+
+**`rooms`**: how far a camera may go to the sides and back in a model that is a place (`act/own-place.js`), in the units of its file: `{ "hall": { "side": 4.7, "back": -3.7 } }`, and `{}` for one without walls.
+
+**`spots`**: where one stands at a named part of a model, or at an empty of it: `{ "hall.Stage": [x, y, z] }` in pixels of the scene, as the clip stands at `from`.
 
 **`points`**: the middle of a part of a model, 20 times a second, in seconds and pixels of the scene, and of a part that is no hand also how wide and high it is.
 
