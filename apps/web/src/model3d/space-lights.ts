@@ -25,6 +25,9 @@ const KEEP_RENDERS = 8;
 /** A part of something that casts a shadow or takes one, which is within its parts (`Extent[]`): a ball, or a point. */
 export type Extent = { center: THREE.Vector3; radius: number };
 
+/** How high a mesh reaches in the scene: the top of its box (a wet part mirrors at that height), or its highest bone. */
+export const topOf = (mesh: THREE.Object3D): number => Math.max(-Infinity, ...meshExtents(mesh).map(({ center }) => center.y));
+
 /** See-through (blended) materials cast no shadow, as glass or a painted shadow under a model should not. */
 export function castsShadow(material: THREE.Material | THREE.Material[]): boolean {
 	return (Array.isArray(material) ? material : [material]).some((m) => m.visible && (!m.transparent || m.alphaTest > 0));

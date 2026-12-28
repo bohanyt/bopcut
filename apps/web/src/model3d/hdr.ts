@@ -59,9 +59,11 @@ export function readHdr(bytes: Uint8Array): BrightPicture {
 					if (count > 128) {
 						count -= 128;
 						if (x + count > width) throw new Error("This .hdr has a row longer than it says.");
+						if (at >= bytes.length) throw new Error("This .hdr ends before its last row.");
 						row.fill(bytes[at++], channel * width + x, channel * width + x + count);
 					} else {
 						if (count === 0 || x + count > width) throw new Error("This .hdr has a row longer than it says.");
+						if (at + count > bytes.length) throw new Error("This .hdr ends before its last row.");
 						row.set(bytes.subarray(at, at + count), channel * width + x);
 						at += count;
 					}

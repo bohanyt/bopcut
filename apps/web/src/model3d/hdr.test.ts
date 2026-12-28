@@ -62,6 +62,13 @@ test("a file that is no .hdr says what is wrong with it", () => {
 	expect(() => readHdr(Uint8Array.from(text("#?RADIANCE\nFORMAT=32-bit_rle_xyze\n\n-Y 1 +X 1\n")))).toThrow("only 32-bit_rle_rgbe can be read");
 	expect(() => readHdr(Uint8Array.from(text("#?RADIANCE\n\n")))).toThrow("does not say how large it is");
 	expect(() => readHdr(hdr(2, [LAMP, WALL]).slice(0, -3))).toThrow("ends before its last row");
+	// Packed in runs, cut off in the last run: one that repeats a byte, and one of bytes as they are.
+	const same = hdr(8, [LAMP, WALL, DARK, WALL, LAMP, LAMP, LAMP, LAMP, ...Array<number[]>(8).fill(WALL)], { runs: true });
+	const mixed = hdr(8, [...Array<number[]>(8).fill(WALL), LAMP, WALL, DARK, WALL, LAMP, WALL, DARK, [500, 300, 152]], { runs: true });
+	for (const whole of [same, mixed]) {
+		expect(readHdr(whole).height).toBe(2);
+		for (const less of [1, 2, 3]) expect(() => readHdr(whole.slice(0, -less))).toThrow("This .hdr ends before its last row.");
+	}
 	expect(() => readHdr(Uint8Array.from(text("#?RADIANCE\n\n-Y 9000 +X 9000\n")))).toThrow("larger than 8192 by 4096");
 });
 

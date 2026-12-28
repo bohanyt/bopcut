@@ -43,7 +43,7 @@ uniform vec2 wetSize;
 	uniform sampler2D wetMask;
 	uniform vec4 wetArea;
 #endif
-float wetness = 0.0;
+float wetEdge = 0.0;
 float wetGloss = 0.0;
 float wetHash( vec2 p ) {
 	vec3 q = fract( vec3( p.xyx ) * 0.1031 );
@@ -57,9 +57,10 @@ float wetNoise( vec2 p ) {
 }`;
 
 /**
- * How wet this point is: all of the surface, or its puddles, where it lies flat. Water darkens what it soaks
- * (`wetness`) and fills what is uneven (`wetGloss`): a puddle is as smooth at its edge as in its middle, so its edge is
- * sharp, while the ground about it is damp a little further out.
+ * How much of this point is under water (`wetEdge`): all of the surface, or its puddles, where it lies flat. At the edge
+ * of the water the dry surface and the wet one are each lit whole and then mixed (`DRY`, `MIXED`), so nothing there is
+ * lighter than both. A surface whose gloss went from dry to wet instead would be half rough along the edge, and a half
+ * rough surface spreads a lamp's glint wide: a bright line around every puddle.
  */
 const SURFACE = `
 {
@@ -75,11 +76,39 @@ const SURFACE = `
 	#endif
 	vec3 wetUp = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );
 	wetCover *= smoothstep( 0.6, 0.9, dot( nonPerturbedNormal, wetUp ) );
-	wetness = wetHow.x * wetCover;
-	wetGloss = wetHow.x * smoothstep( 0.4, 0.6, wetCover );
+	wetEdge = wetHow.x > 0.0 ? wetCover : 0.0;
+}`;
+
+const NO_LIGHT = "ReflectedLight( vec3( 0.0 ), vec3( 0.0 ), vec3( 0.0 ), vec3( 0.0 ) )";
+/** What the lights add besides `reflectedLight`, on materials that have a coat or a sheen. */
+const BESIDES = [["USE_CLEARCOAT", "clearcoatSpecularDirect"], ["USE_CLEARCOAT", "clearcoatSpecularIndirect"], ["USE_SHEEN", "sheenSpecularDirect"], ["USE_SHEEN", "sheenSpecularIndirect"]] as const;
+const besides = (line: (name: string) => string) => BESIDES.map(([when, name]) => `#ifdef ${when}\n${line(name)}\n#endif`).join("\n");
+
+/** At the edge of the water, the dry surface lit first (`lights` is the material's own lighting); then the surface as wet as the scene has it. */
+const DRY = (lights: string) => `
+bool wetBand = wetEdge > 0.0 && wetEdge < 1.0;
+ReflectedLight wetDry = ${NO_LIGHT};
+${besides((name) => `vec3 wetDry_${name} = vec3( 0.0 );`)}
+if ( wetBand ) {
+	ReflectedLight wetBefore = reflectedLight;
+	{
+${lights}
+	}
+	wetDry = reflectedLight;
+	reflectedLight = wetBefore;
+${besides((name) => `	wetDry_${name} = ${name};\n	${name} = vec3( 0.0 );`)}
+}
+if ( wetEdge > 0.0 ) {
+	wetGloss = wetHow.x;
 	roughnessFactor = mix( roughnessFactor, 0.03, wetGloss );
-	diffuseColor.rgb *= mix( 1.0, 0.6, wetness );
+	diffuseColor.rgb *= mix( 1.0, 0.6, wetGloss );
 	normal = normalize( mix( normal, nonPerturbedNormal, wetGloss ) );
+}`;
+
+const MIXED = `
+if ( wetBand ) {
+${["directDiffuse", "directSpecular", "indirectDiffuse", "indirectSpecular"].map((part) => `	reflectedLight.${part} = mix( wetDry.${part}, reflectedLight.${part}, wetEdge );`).join("\n")}
+${besides((name) => `	${name} = mix( wetDry_${name}, ${name}, wetEdge );`)}
 }`;
 
 const SHINE = `
@@ -100,16 +129,18 @@ ${TAPS.map(([x, y]) => `	mirrored += textureLod( wetMirror, wetUv + vec2( ${numb
 	radiance = radiance * ( 1.0 - mirrored.a * wetGloss ) + mirrored.rgb * wetGloss;
 }`;
 
+const FIRST = "#include <lights_physical_fragment>", LAST = "#include <lights_fragment_end>";
 const CHANGES: readonly (readonly [after: string, add: string])[] = [
-	["#include <common>", PARS], ["#include <normal_fragment_maps>", SURFACE], ["#include <lights_physical_fragment>", SHINE], ["#include <lights_fragment_maps>", MIRRORED],
+	["#include <common>", PARS], ["#include <normal_fragment_maps>", SURFACE], [FIRST, SHINE], ["#include <lights_fragment_maps>", MIRRORED], [LAST, MIXED],
 ];
 
 /** Makes the shader of a standard material one of a wet surface, told how by `uniforms`. */
 export function wetShader(shader: { fragmentShader: string; uniforms: Record<string, THREE.IUniform> }, uniforms: WetUniforms): void {
-	for (const [after, add] of CHANGES) {
-		if (!shader.fragmentShader.includes(after)) throw new Error(`wet floor: three.js shader has no ${after}`);
-		shader.fragmentShader = shader.fragmentShader.replace(after, `${after}\n${add}`);
-	}
+	for (const [after] of CHANGES) if (!shader.fragmentShader.includes(after)) throw new Error(`wet floor: three.js shader has no ${after}`);
+	// The lighting as the material has it by now (a building's own light is in it), for the dry side of an edge.
+	const from = shader.fragmentShader.indexOf(FIRST), lights = shader.fragmentShader.slice(from, shader.fragmentShader.indexOf(LAST, from) + LAST.length);
+	for (const [after, add] of CHANGES) shader.fragmentShader = shader.fragmentShader.replace(after, () => `${after}\n${add}`);
+	shader.fragmentShader = shader.fragmentShader.replace(FIRST, () => `${DRY(lights)}\n${FIRST}`);
 	Object.assign(shader.uniforms, uniforms);
 }
 
@@ -119,18 +150,21 @@ export function setWet(uniforms: WetUniforms, { amount, puddles, puddleSize }: S
 }
 
 type Wet = { material: THREE.MeshStandardMaterial; uniforms: WetUniforms };
-const copies = new WeakMap<THREE.Material, Wet>();
+const copies = new WeakMap<object, WeakMap<THREE.Material, Wet>>();
 const made = new Set<THREE.Material>();
 
 /** Whether a material can be wet: one that the lights shine on, with gloss of its own. */
 export const canBeWet = (material: THREE.Material): material is THREE.MeshStandardMaterial => material instanceof THREE.MeshStandardMaterial;
 
 /**
- * The wet twin of a model's material: as the material is at this moment, with what else changes its shader
+ * The wet twin of a model's material for one wet part (`part`: two parts that share a material are each as wet as
+ * they are, and mirror at their own height): as the material is at this moment, with what else changes its shader
  * (the light of a building, its own look) still in it.
  */
-export function wetCopy(material: THREE.MeshStandardMaterial): Wet {
-	let wet = copies.get(material);
+export function wetCopy(material: THREE.MeshStandardMaterial, part: object): Wet {
+	let ofPart = copies.get(part);
+	if (!ofPart) copies.set(part, ofPart = new WeakMap());
+	let wet = ofPart.get(material);
 	if (!wet) {
 		const twin = material.clone(), uniforms = wetUniforms();
 		twin.onBeforeCompile = (shader, gl) => {
@@ -138,7 +172,7 @@ export function wetCopy(material: THREE.MeshStandardMaterial): Wet {
 			wetShader(shader, uniforms);
 		};
 		twin.customProgramCacheKey = () => `${material.customProgramCacheKey()} bopcut-wet`;
-		copies.set(material, wet = { material: twin, uniforms });
+		ofPart.set(material, wet = { material: twin, uniforms });
 		made.add(twin);
 		material.addEventListener("dispose", () => {
 			twin.dispose();
@@ -148,6 +182,7 @@ export function wetCopy(material: THREE.MeshStandardMaterial): Wet {
 	}
 	// What a clip changed since (a color, a texture, how see-through it is) is in the twin as well.
 	wet.material.copy(material);
+	made.add(wet.material);
 	return wet;
 }
 
@@ -248,4 +283,8 @@ export function releaseMirror(): void {
 	nothing?.dispose();
 	nothing = undefined;
 	for (const twin of made) twin.dispose();
+	made.clear();
 }
+
+/** How many wet twins hold something on the graphics card. */
+export const wetCopies = (): number => made.size;
