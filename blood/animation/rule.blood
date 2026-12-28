@@ -266,7 +266,7 @@ priv fn fitted_keys(clip: str, path: str, part: str, end: tempo.Time, grid: temp
         if to > from + 1 {
             let span = samples[to].time - samples[from].time
             out[i].segment = .Some("bezier")
-            out[i].tangent = .Some("broken")
+            out[i].tangent = .Some("flat")
             out[i].right = .Some(project.Handle { dt: tempo.Time.nearest(span / 3.0), dv: slope_at(samples, from) * span / 3.0 })
             next.left = .Some(project.Handle { dt: tempo.Time.nearest(span / -3.0), dv: slope_at(samples, to) * span / -3.0 })
         }

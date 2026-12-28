@@ -48,6 +48,7 @@ priv fn continued(p: project.Project, s: project.Scene, c: project.Clip, track: 
     let canvas = s.canvas ?? p.settings.canvas
     let part = as_it_ends(before, frame, canvas.height)
     part.id = free_clip_id(s, "${c.id}~${wish.kind}")
+    part.name = "${before.name} (${wish.kind})"
     part.start = c.start
     part.duration = time
     let held = go_on(mut part, before, ends, frame)
@@ -176,7 +177,11 @@ priv fn times(mut c: project.Clip, key: str, by: f64) { c.params.set(key, .Numbe
 /// last picture: as slowly as the editor can play. Answers whether it does.
 priv fn go_on(mut part: project.Clip, before: project.Clip, ends: tempo.Time, frame: tempo.Time) -> bool {
     let is_played = match before.content { .Video(_) => true, .Compound { .. } => true, _ => false }
-    if !is_played { return false }
+    if !is_played {
+        // The part of a caption has all its words said, whenever it is.
+        if !(part.content is .Text(.Some(_))) { part.trim_start = ends }
+        return false
+    }
     let speed = timeline.Speed.of(before.retime)
     part.trim_start = ends
     let played = speed.media_after(ends, part.duration)

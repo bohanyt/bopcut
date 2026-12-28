@@ -1,0 +1,62 @@
+/// What this package keeps in a project: goals with files to choose from, and the moments of recordings. The project has
+/// no place of its own for that, so it is a setting of a clip, under a name that begins with "review.".
+namespace review
+
+priv const GOAL: str = "review.goal."
+priv const MOMENTS: str = "review.moments."
+
+/// The first clip that has this setting, and what it says.
+priv struct Kept { scene: str, clip: str, text: str }
+
+priv fn kept(p: project.Project, key: str) -> Option<Kept> {
+    for s in p.scenes {
+        for at in s.clips_where({ c => c.params.get_view(key).is_some() }) {
+            let c = s.clip_at(at) ?? continue
+            if c.params.get_view(key) is .Some(.Json(text)) { return .Some(Kept { scene: s.id.clone(), clip: c.id.clone(), text: text.clone() }) }
+        }
+    }
+    .None
+}
+
+/// The names that follow `prefix` in the settings of the clips, each once.
+priv fn kept_names(p: project.Project, prefix: str) -> Vec<str> {
+    let names: Vec<str> = []
+    for s in p.scenes {
+        for at in s.clips_where({ c => c.params.entries_view().any({ e => e.key.starts_with(prefix) }) }) {
+            let c = s.clip_at(at) ?? continue
+            for e in c.params.entries_view() {
+                if !e.key.starts_with(prefix) { continue }
+                let name = std.text.splitn(e.key, prefix, 2)[1].clone()
+                if !names.contains(name) { names.push(name) }
+            }
+        }
+    }
+    names
+}
+
+/// Keeps `text` under `key`, where it is already or on the clip `home`. A clip that was cut left it on both parts:
+/// only the first keeps it.
+priv fn keep_text(p: project.Project, key: str, text: str, home: (str, str)) -> Vec<project.Edit> {
+    let edits: Vec<project.Edit> = []
+    let first = true
+    for s in p.scenes {
+        for at in s.clips_where({ c => c.params.get_view(key).is_some() }) {
+            let c = s.clip_at(at) ?? continue
+            if first {
+                let same = if c.params.get_view(key) is .Some(.Json(old)) { old == text } else { false }
+                if !same { edits.push(project.Edit.set_param(s.id, c.id, key, .Some(.Json(text.clone())))) }
+                first = false
+            } else { edits.push(project.Edit.set_param(s.id, c.id, key, .None)) }
+        }
+    }
+    if first { edits.push(project.Edit.set_param(home.0, home.1, key, .Some(.Json(text.clone())))) }
+    edits
+}
+
+/// The clip that new data goes on: the one that is wished, or the first there is.
+priv fn home_for(p: project.Project, s: project.Scene, wish: str) -> (str, str) fails { Stop } {
+    if !wish.is_empty() && s.clip(wish).is_some() { return (s.id.clone(), wish.clone()) }
+    for id in clips_of(s) { return (s.id.clone(), id.clone()) }
+    for other in p.scenes { for id in clips_of(other) { return (other.id.clone(), id.clone()) } }
+    fail stop("The project has no clip yet, and this is kept on one. Send agent.place with a clip first.")
+}

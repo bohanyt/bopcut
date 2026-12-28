@@ -1,0 +1,103 @@
+/// Chapters for the description of a video, from the notes that begin with "Chapter:".
+namespace export
+
+/// A chapter as a note says it.
+priv struct Chapter { at: tempo.Time, title: str }
+
+/// What stands in front of the title, in small letters.
+priv const MARKS: [str; 2] = ["chapter:", "bab:"]
+
+/// The chapters of a scene in the order of time. Only the first line of a note counts, and one without a title is none.
+priv fn chapters_of(s: project.Scene) -> Vec<Chapter> {
+    let out: Vec<Chapter> = []
+    for n in s.notes {
+        if n.time < tempo.Time.ZERO { continue }
+        let first = std.text.splitn((n.text ?? "").trim_start(), "\n", 2)
+        let line = first[0].trim()
+        for mark in MARKS {
+            if !line.lower().starts_with(mark) || line.len() < mark.len() { continue }
+            let title = "${line[mark.len()..]}"
+            if !title.trim().is_empty() { out.push(Chapter { at: n.time, title: title.trim() }) }
+        }
+    }
+    out.sort_by({ a, b => a.at.cmp(b.at) })
+    out
+}
+
+/// The lines, and why a video site would not show them.
+priv struct Lines { lines: Vec<str>, warnings: Vec<str> }
+
+/// The chapters of a part, counted from its start. The first line is at 0:00: the chapter that runs there, or `opening`.
+/// None when no chapter is in the part.
+priv fn chapter_lines(s: project.Scene, part: Part, opening: str) -> Option<Lines> {
+    let out = Lines { lines: [], warnings: [] }
+    let all = chapters_of(s)
+    let first = opening.clone()
+    let next: Vec<Chapter> = []
+    let any = false
+    for c in all {
+        if c.at >= s.duration() {
+            out.warnings.push("The chapter \"${c.title}\" at ${short_clock(c.at.sub(part.from))} is after the end of the video, and is left out.")
+            continue
+        }
+        if c.at >= part.to { continue }
+        any = true
+        if c.at <= part.from { first = c.title.clone() } else { next.push(Chapter { at: c.at.sub(part.from), title: c.title.clone() }) }
+    }
+    if !any { return .None }
+    let starts: Vec<u64> = [0]
+    let titles: Vec<str> = [first]
+    let is_named = titles[0] != opening
+    for c in next {
+        // A video site reads whole seconds.
+        let second = std.f64.floor(c.at.to_seconds()).to_u64()
+        let last = starts.len() - 1
+        if second == starts[last] {
+            if last == 0 && !is_named {
+                titles[0] = c.title.clone()
+                is_named = true
+            } else { out.warnings.push("The chapter \"${c.title}\" comes in the same second as \"${titles[last]}\", and is left out.") }
+            continue
+        }
+        starts.push(second)
+        titles.push(c.title.clone())
+    }
+    let end = std.f64.floor(length_of(part).to_seconds()).to_u64()
+    for i in 0..starts.len() {
+        out.lines.push("${short_clock(tempo.Time.seconds(starts[i].to_f64()))} ${titles[i]}")
+        let until = if i + 1 < starts.len() { starts[i + 1] } else { end }
+        if until < starts[i] + 10 { out.warnings.push("The chapter \"${titles[i]}\" is shorter than 10 s. A video site wants at least 10.") }
+    }
+    if starts.len() < 3 { out.warnings.push("A video site shows chapters when there are at least 3. There ${if starts.len() == 1 { "is 1" } else { "are 2" }}.") }
+    .Some(out)
+}
+
+/// "1:05", and with hours "1:02:31".
+priv fn short_clock(t: tempo.Time) -> str {
+    let all = std.f64.floor(std.f64.max(t.to_seconds(), 0.0)).to_u64()
+    let seconds = all % 60
+    let minutes = all / 60 % 60
+    let end = "${if seconds < 10 { "0" } else { "" }}${seconds}"
+    if all < 3600 { return "${minutes}:${end}" }
+    "${all / 3600}:${if minutes < 10 { "0" } else { "" }}${minutes}:${end}"
+}
+
+priv const NO_CHAPTERS: str = "There are no chapters here. Put a note at the start of each, as {\"do\":\"review.note\",\"start\":0,\"text\":\"Chapter: Intro\"}."
+
+priv fn list_chapters(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "from to title")?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let part = part_of(ask, s, p.settings.fps)?
+    let found = chapter_lines(s, part, text_in(ask, "title")? ?? "The beginning") ?? fail stop(NO_CHAPTERS)
+    let v = feature.Values.new()
+    v.count("chapters", found.lines.len())
+    if !found.warnings.is_empty() { v.json("warnings", list_of(found.warnings)) }
+    .Says { values: v.done(), text: std.text.join(found.lines, "\n") }
+}
+
+/// Texts as a JSON list.
+priv fn list_of(texts: Vec<str>) -> str {
+    let all: Vec<str> = []
+    for t in texts { all.push(feature.quoted(t)) }
+    "[${std.text.join(all, ",")}]"
+}

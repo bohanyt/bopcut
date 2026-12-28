@@ -149,13 +149,32 @@ Between `begin` and `end` of a writer, what a message does is more of the step t
 
 An AI program reaches every message of every feature package through the server's `do` (`agent/README.md`): `{"do":"NAME.message", ...}`. Nothing is to be added to the server for it.
 
-What the agent reads about your messages is `NAME/guides.txt`. A line `== topic` starts a topic; name it after the message, as `== NAME.message`. Say in two or three lines what it takes, and show one call that runs, on a line of its own that starts with `{`. A small model pays for every word, each time it asks. The check of the server lists the topics and reads every sample line as JSON.
+What the agent reads about your messages is `NAME/guides.txt`. Its first line, before the first topic, says what a person would want from the package, in at most 60 characters ("The project's files: add one, list them, find one again."). That line is all the first guide says of the package, so the first guide grows by a line with a package and not with every message; `guide NAME` then lists the package's topics. A line `== topic` starts a topic; name it after the message, as `== NAME.message`. A topic `== NAME` is the package's own guide, told after the list of its topics. A message without a topic is told by its row in the table of `NAME/README.md` (`| `NAME.message` | fields | what it does |`, or two columns; a row may name several messages), and a package without the first line by the first sentence of its README. Say in two or three lines what it takes, and show one call that runs, on a line of its own that starts with `{`. A small model pays for every word, each time it asks. The check of the server lists the topics, reads every sample line as JSON, and fails when a message has no guide or the line of a package is longer than 60 characters.
 
 - **The samples run.** Hold every sample line by a test of your package that runs it (`animation/guide_tests.blood` is one). The check of the server runs those of `agent`, in the order of the topics, in one project. What a sample needs and that is not there yet, a line `#{"do":…}` before it makes: the check runs it, an agent never reads it.
 - **What another package does.** A line `[animation] …` is read only while there is a feature package of that name, a line `[no text] …` only while there is none. Say in one line what has no operation yet, so that a model does not search for it.
-- **Without the file.** A package with a message `kinds` that needs no fields explains itself: its name is a topic of `guide`, and the text is what `NAME.kinds` says, with the first word of a line as the name of an operation.
 - **The time.** The module has no clock. The server tells the date and time as `"now"` (`2026-01-02T03:04:05.000Z`) to the messages of `agent`; another package gets it when it asks for it.
 - **What follows.** Pass the edits of a step that moves a clip or changes its settings through `animation.with_follows`, or clips that follow others fall behind.
+
+### What a package keeps outside the project
+
+The project's text has no place for the data of a package, and the module reads no files and has no clock. What a message needs from outside, the package names in `NAME/wants.txt`, a line each: `caption: words`, or `*: kept` for every message. The server fills it into the first line of the call before the module sees it, so it is part of the call the journal holds, and a replay needs neither the files nor a clock.
+
+| Thing | The field a message reads |
+|---|---|
+| `now` | `"now"`: the date and time as text, `2026-01-02T03:04:05.000Z` |
+| `kept` | `"kept"`: what the package keeps beside this project, as the JSON it gave back last; `{}` at first |
+| `library` | `"library"`: what the package keeps for the person, for every project (styles, templates, presets); `{}` at first |
+| `facts` | `"kind"`, `"length"` (seconds), `"width"`, `"height"` of the file that `"media"` names, or that the clip in `"clip"` plays |
+| `words` | `"words"`: the words of that file, `[{"text","start","end","highlight"}]` in seconds of the file. When there are none the server refuses the call and says how to send them |
+| `gone` | `"gone"`: the ids of the project's files that are not where they were |
+| `files` | `"files"`: the project's files with a picture, `[{"id","width","height"}]` |
+
+- **To keep something**, put it into the answer as a value of the same name: `v.json("kept", …)` or `v.json("library", …)`. The server stores it and takes it out of what the caller sees. Keep it small: it travels with every call that wants it.
+- **Who wins.** A field the caller sends itself wins over a filled one. Not `"kept"` and `"library"`: those are the server's alone, and what a caller sends under these names is dropped.
+- **Not a step.** What is kept outside the project is not undone by undo. A change that has to be undone belongs into the project, as an edit.
+- **Nothing else is added** to a call: a package may refuse fields it does not know.
+- The files are `<project>/kept/NAME.json` and `.library/NAME.json` in the folder of the projects (`server/outside.js`). `media` is the package to copy from.
 
 ## A panel
 

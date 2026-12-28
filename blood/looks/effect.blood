@@ -155,22 +155,30 @@ priv fn remove(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
     let ids = animation.free_clips(ask, s)?
     let wrong = "Send \"effect\" with the effect to take off, \"mask\" with the mask, or one of them with \"all\"."
-    if !feature.has(ask, "effect") && !feature.has(ask, "mask") { fail animation.stop(wrong) }
+    // "all" can also say which: all effects, all masks, or with true both, when none is named.
+    let every = ""
+    if ask.get("all") is .Some(at) {
+        if at.as_str() is .Some(which) { every = which.clone() }
+        if at.as_bool() == Option.Some(true) && !feature.has(ask, "effect") && !feature.has(ask, "mask") { every = "both" }
+    }
+    let all_effects = every == "both" || every == "effects"
+    let all_masks = every == "both" || every == "masks"
+    if !feature.has(ask, "effect") && !feature.has(ask, "mask") && !all_effects && !all_masks { fail animation.stop(wrong) }
     let edits: Vec<project.Edit> = []
     for id in ids {
         let old = s.clip(id) ?? continue
         need_own_look(s, old)?
         let new = old.to_owned()
-        if feature.has(ask, "effect") {
-            let name = animation.field_text(ask, "effect")? ?? fail animation.stop(wrong)
+        if feature.has(ask, "effect") || all_effects {
+            let name = if all_effects { "all" } else { animation.field_text(ask, "effect")? ?? fail animation.stop(wrong) }
             if name == "all" {
                 while !new.effects.is_empty() { animation.remove_effect(mut new, 0) }
             } else {
                 animation.remove_effect(mut new, need_effect(old, name)?)
             }
         }
-        if feature.has(ask, "mask") {
-            if animation.field_text(ask, "mask")? == .Some("all") {
+        if feature.has(ask, "mask") || all_masks {
+            if all_masks || animation.field_text(ask, "mask")? == .Some("all") {
                 while !new.masks.is_empty() { remove_mask(mut new, 0) }
             } else {
                 remove_mask(mut new, need_mask(ask, old)?)

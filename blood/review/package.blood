@@ -1,0 +1,7 @@
+/// Working with an agent: notes and their answers, edits that wait for the person, earlier versions, and files and
+/// moments to choose from, as messages "review.NAME". `README.md` lists them.
+Package {
+    name: "review"
+    caps: []
+    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }, Dep { name: "picture" }]
+}

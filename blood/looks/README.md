@@ -11,7 +11,7 @@ How things look: effects, masks, blending, and the transitions between clips. Ea
 | `looks.look` | `look`: a few effects at once; `none` takes them off |
 | `looks.switch`, `looks.order` | `effect` and `on`; `effects` in the order they work in |
 | `looks.mask` | `shape` (or `mask`: an id, a shape, a place from 0) and its settings; `how`: `add`, `subtract`, `intersect`, `none`; `new`. For `freeform`: `points`, each `[x, y]` from the middle of the clip, or `[x, y, inX, inY, outX, outY]` for a curve |
-| `looks.remove` | `effect` or `mask`, or `all` for them |
+| `looks.remove` | `effect` or `mask`, or `"all":"effects"`, `"all":"masks"`, or `"all":true` for both |
 | `looks.blend`, `looks.opacity` | `blend`; `opacity` from 0 to 1 |
 | `looks.transition` | `clip` (the one after the cut) or `all` with an optional `track`; `kind`, `seconds`, `ease`, and the settings of the kind. `none` takes it away |
 
