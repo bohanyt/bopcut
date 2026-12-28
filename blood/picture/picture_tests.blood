@@ -93,7 +93,7 @@ priv fn match_of(text: str, table: str) -> Match fails { project.Damage, std.Mal
         let cells = line.split("\t")
         let ticks = std.num.parse_i64(cells[1])?
         let wanted = cells[2].split_whitespace()
-        let now = if pic.frame(p, cells[0], clock.MediaTime { ticks }, media) is .Some(frame) { written(frame, cells[3].split(" ")).split_whitespace() } else { [] }
+        let now = if pic.frame(p, cells[0], tempo.Time { ticks }, media) is .Some(frame) { written(frame, cells[3].split(" ")).split_whitespace() } else { [] }
         let there = parting(now, wanted)
         out.frames += 1
         for word in wanted { if word == "L" { out.layers += 1 } }

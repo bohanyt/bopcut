@@ -7,10 +7,12 @@ pub enum Ripple { Off, Main, All }
 
 @derive(Copy)
 pub struct How {
-    pub fps: clock.FrameRate
+    pub fps: tempo.Rate
     pub ripple: Ripple = .Off
     /// Whose action it is: a person's leaves marks, see `Clip.human_fields`.
     pub by: By = .Person
+    /// An agent's action may change what a person set. Without this it is refused.
+    pub over: bool = false
 }
 
 /// The project's frame rate, and its setting for the main track.
@@ -19,9 +21,9 @@ pub fn How.of(p: project.Project) -> How {
 }
 
 /// The length of one frame. An impossible frame rate counts as 30.
-pub fn How.frame(how: How) -> clock.MediaTime { clock.MediaTime { ticks: std.num.max(how.fps.ticks_per_frame() ?? 4000, 1) } }
+pub fn How.frame(how: How) -> tempo.Time { how.fps.grid().frame() }
 
-priv fn on_frame(how: How, time: clock.MediaTime) -> clock.MediaTime { time.round_to_frame(how.fps) ?? time }
+priv fn on_frame(how: How, time: tempo.Time) -> tempo.Time { how.fps.grid().nearest(time) }
 
 priv fn ripples(how: How, layer: Layer) -> bool {
     match how.ripple { .Off => false, .Main => layer == .Main, .All => true }
@@ -94,6 +96,10 @@ pub enum Refusal {
     NothingToPaste
     /// The copied clips use media that this project doesn't have.
     NoMedia { media: Vec<str> }
+    /// What is heard and the cameras have no moment in common.
+    NeverTogether
+    /// A person set these fields of the clip, see `Clip.human_fields`. Only an agent's action is refused so.
+    Persons { clip: str, fields: Vec<str> }
 }
 
 pub fn Refusal.message(r: Refusal) -> str {
@@ -130,6 +136,8 @@ pub fn Refusal.message(r: Refusal) -> str {
         .NoAngle(id) => "There is no angle \"$id\".",
         .TooManyAngles => "A multicam clip has at most $MOST_ANGLES angles.",
         .NoMedia(_) => "These clips use media that isn't in this project. Import it here first.",
+        .NeverTogether => "The cameras and what is heard never play at the same time.",
+        .Persons { clip, fields } => "A person set this on the clip \"$clip\": ${std.text.join(fields, ", ")}.",
         .NothingToPaste => "There is nothing to paste.",
     }
 }

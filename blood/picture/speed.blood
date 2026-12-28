@@ -27,7 +27,7 @@ priv enum Ease { Hold, Linear, Smooth }
 priv const SLOWEST: f64 = 0.01
 priv const FASTEST: f64 = 5.0
 
-pub fn Speed.new(retime: Option<project.Retime>, trim_start: clock.MediaTime) -> Speed {
+pub fn Speed.new(retime: Option<project.Retime>, trim_start: tempo.Time) -> Speed {
     let trim = trim_start.ticks.to_f64()
     let s = Speed { rate: 1.0, points: [], begins: 0.0, trim }
     let .Some(set) = retime else { return s }
@@ -132,8 +132,6 @@ priv fn along(a: RampPoint, b: RampPoint, u: f64) -> f64 {
 
 /// The moment of its media that clip `c` shows at `time` of the timeline, on a whole tick. The media can be
 /// shorter: a renderer shows its last frame then.
-pub fn source_time(c: project.Clip, time: clock.MediaTime) -> clock.MediaTime {
-    whole_tick(Speed.new(c.retime, c.trim_start).source_at((time.ticks - c.start.ticks).to_f64()))
+pub fn source_time(c: project.Clip, time: tempo.Time) -> tempo.Time {
+    tempo.Time.nearest(Speed.new(c.retime, c.trim_start).source_at((time.ticks - c.start.ticks).to_f64()))
 }
-
-priv fn whole_tick(ticks: f64) -> clock.MediaTime { clock.MediaTime { ticks: std.f64.floor(ticks + 0.5).to_i64() } }

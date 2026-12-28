@@ -723,3 +723,46 @@ test("a lock file that is not whole, or of a server that is gone, does not keep 
 	await assert.rejects(rooms.open("p"), (error) => error.kind === "elsewhere" && /\(process 1 on the computer "another", since 2026-01-02 03:04\)/.test(error.message));
 	assert.ok(room.host.broken);
 });
+
+test("a file that is put right when it opens is stored before its first step", { ...TIME, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	// Two clips with one id: the log gives the second one an id of its own.
+	const twins = makeProject(3).replace('"id":"c1"', '"id":"c0"');
+	await newProject(root, "p", twins);
+	const disk = faultyDisk(realDisk);
+	const first = makeRooms(root, { disk });
+	const second = makeRooms(root);
+	t.after(() => second.close());
+	let now = first;
+	const room = await first.open("p");
+	const stored = await fileText(root, "p");
+	assert.notEqual(stored, twins, "the text on the disk is the one that was put right");
+	assert.match(stored, /"id":"c0-2"/);
+	assert.equal(textOf(room.host), stored);
+	assert.equal(room.saves, 1);
+	assert.equal(room.unsaved, false);
+
+	// A step on the clip with the new id is on the disk only as a step. The server stops there.
+	const a = makeSeat(first, "p", "tab", { link: directLink(() => now, "p") });
+	await joinAll([a]);
+	a.run("Name", [rename("c0-2", "second")]);
+	await allSettled(room, [a]);
+	assert.equal(await fileText(root, "p"), stored, "no save since");
+	disk.state.dead = true;
+	now = second;
+	await first.close();
+
+	// The next server plays the step on the stored text as it is: nothing is put right again.
+	const room2 = await second.open("p");
+	assert.equal(room2.repaired, undefined);
+	assert.equal(room2.delivered, 1);
+	assert.match(textOf(room2.host), /"second"/);
+	await allSettled(room2, [a], "the tab at the second server");
+	assert.equal(textOf(a.host), textOf(room2.host));
+
+	// A file that needs nothing is not stored when it opens.
+	await newProject(root, "q", makeProject(3));
+	const plain = await second.open("q");
+	assert.equal(plain.saves, 0);
+	leaveAll([a]);
+});

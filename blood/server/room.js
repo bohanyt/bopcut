@@ -27,6 +27,12 @@ const later = (run, after) => {
 	return timer;
 };
 
+function sameBytes(a, b) {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
+	return true;
+}
+
 export class Room {
 	listeners = new Set();
 	/** The number of the last step that is on the disk and went out. */
@@ -80,7 +86,10 @@ export class Room {
 			await store.close();
 			throw new Refusal(at.kind === "damage" ? "damage" : "broken", at.why ?? "This project can't be opened.");
 		}
-		const place = host.journal.place;
+		// A file the module put right when it opened it. Its text is not the one on the disk.
+		const first = host.save();
+		const repaired = first.ok && !sameBytes(first.text, opened.text);
+		let place = host.journal.place;
 		for (const record of opened.records) {
 			const done =
 				record.k === "step"
@@ -94,7 +103,23 @@ export class Room {
 				throw new Refusal("broken", `The step log of this project can't be played: ${done.why}`);
 			}
 		}
-		return new Room({ id, host, store, opened, place, build, options, onClose });
+		if (!repaired) return new Room({ id, host, store, opened, place, build, options, onClose });
+		// It is stored before the first step is taken: the text on the disk is then the one every
+		// stored step was made on, also for a later version that puts such a file right another way.
+		const now = host.save();
+		try {
+			await store.save(now.text, { last: now.last, answered: now.answered });
+		} catch (error) {
+			host.dispose();
+			await store.close();
+			throw new Refusal("trouble", `This project's file was put right, and that can't be stored now: ${error.message}`);
+		}
+		host.saved(now);
+		place = now.place;
+		const room = new Room({ id, host, store, opened: { ...opened, records: [] }, place, build, options, onClose });
+		room.saves = 1;
+		room.repaired = true;
+		return room;
 	}
 
 	get unsaved() {

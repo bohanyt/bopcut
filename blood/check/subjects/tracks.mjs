@@ -59,7 +59,7 @@ export default async function (page, check) {
 		const added = (await names()).split(",")[0];
 		await page.chooseInMenu(60, "Move track down", TITLES);
 		equal(await names(), `Titles,${added},Video,Audio`, "after moving");
-		await page.chooseInMenu(60, "Delete track", TITLES + 32);
+		await page.chooseInMenu(60, "Remove track", TITLES + 32);
 		equal(await names(), "Titles,Video,Audio", "after deleting");
 	});
 	await check("the menu of a gap closes it", async () => {

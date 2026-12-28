@@ -1,2 +1,0 @@
-/// Time arithmetic for editing: frame rates, times in ticks, and timecodes.
-Package { name: "clock", caps: [] }

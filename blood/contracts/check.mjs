@@ -99,7 +99,11 @@ function plain(value) {
 	if (Array.isArray(value)) return value.map(plain);
 	if (value === null || typeof value !== "object") return value;
 	const entries = Object.entries(value).filter(([key]) => !["lettersNow", "back", "serial"].includes(key));
-	return Object.fromEntries(entries.map(([key, one]) => [key, plain(one)]));
+	const all = Object.fromEntries(entries.map(([key, one]) => [key, plain(one)]));
+	// The reader keeps its objects from frame to frame: what a kind doesn't have is left out here.
+	if (all.kind === "layer" && "layer" in all) return { kind: all.kind, layer: all.layer };
+	if ("css" in all && "pictures" in all && all.kind !== "blur") return { kind: all.kind, css: all.css };
+	return all;
 }
 
 const MEDIA = [

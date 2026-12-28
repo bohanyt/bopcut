@@ -181,8 +181,8 @@ priv fn note_texts(p: Project) -> str {
 }
 
 priv fn rename(id: str, to: str) -> Edit { Edit.set_clip("s-main", id, .Name(to.clone())) }
-priv fn start(id: str, to: i64) -> Edit { Edit.set_clip("s-main", id, .Start(clock.MediaTime { ticks: to })) }
+priv fn start(id: str, to: i64) -> Edit { Edit.set_clip("s-main", id, .Start(tempo.Time { ticks: to })) }
 priv fn image(id: str) -> Clip { Clip { id: id.clone(), content: .Image("m") } }
 priv fn note(id: str, text: str) -> Edit {
-    .In { scene: "s-main", edit: .InsertNote { note: Box.new(Note { time: clock.MediaTime { ticks: 5 }, id: .Some(id.clone()), text: .Some(text.clone()) }), before: .Some("~0") } }
+    .In { scene: "s-main", edit: .InsertNote { note: Box.new(Note { time: tempo.Time { ticks: 5 }, id: .Some(id.clone()), text: .Some(text.clone()) }), before: .Some("~0") } }
 }

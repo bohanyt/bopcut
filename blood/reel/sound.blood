@@ -3,7 +3,7 @@ namespace reel
 
 /// Writes the sounds that play from `from` up to `to`, with how loud each is and where its media is all that time.
 /// False when it is what was written last.
-pub fn Reel.write_sounds(mut r: Reel, sounds: Vec<picture.Sound>, from: clock.MediaTime, to: clock.MediaTime) -> bool {
+pub fn Reel.write_sounds(mut r: Reel, sounds: Vec<picture.Sound>, from: tempo.Time, to: tempo.Time) -> bool {
     begin(mut r)
     let first = rows(mut r, SOUNDS, sounds.len())
     for i in 0..sounds.len() { write_sound(mut r, first + i, sounds[i], from.ticks, to.ticks) }

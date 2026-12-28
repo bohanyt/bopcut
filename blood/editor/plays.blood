@@ -29,8 +29,8 @@ pub fn Editor.plays(s: Editor) -> Vec<Play> {
 priv struct Listen { scene: str, at: i64, gain: f64, inside: str, only: Option<str>, depth: u64 }
 
 priv fn Editor.gather(s: Editor, mut out: Vec<Play>, move l: Listen) {
-    let scene = s.p.scene(l.scene) ?? return
-    let now = clock.MediaTime { ticks: l.at }
+    let scene = s.work.project.scene(l.scene) ?? return
+    let now = tempo.Time { ticks: l.at }
     let ahead = if s.playing { AHEAD } else { 0 }
     for place in scene.track_places() {
         let t = scene.track_at(place) ?? continue
@@ -54,15 +54,15 @@ priv fn Editor.gather(s: Editor, mut out: Vec<Play>, move l: Listen) {
             let wait = std.num.max(c.start.ticks - l.at, 0)
             if picture && wait == 0 && out.any({ p => p.picture && p.wait == 0.0 }) { picture = false }
             if !picture && loud == 0.0 { continue }
-            let from = clock.MediaTime { ticks: l.at + wait }
+            let from = tempo.Time { ticks: l.at + wait }
             let at = timeline.media_time(c, from).ticks
-            let later = timeline.media_time(c, from.add(clock.MediaTime { ticks: 1200 })).ticks
+            let later = timeline.media_time(c, from.add(tempo.Time { ticks: 1200 })).ticks
             out.push(Play { key, media: m.id.clone(), at: seconds(at), rate: (later - at).to_f64() / 1200.0, gain: loud, wait: seconds(wait), picture })
         }
     }
 }
 
-priv fn seconds(ticks: i64) -> f64 { ticks.to_f64() / SECOND.to_f64() }
+priv fn seconds(ticks: i64) -> f64 { time(ticks).to_seconds() }
 
 /// The loudness of a clip at `at`: its volume in decibels, and its fades in seconds.
 priv fn gain_of(c: project.Clip, at: i64) -> f64 {

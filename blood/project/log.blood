@@ -167,7 +167,7 @@ priv fn Log.lies_on(l: Log, placed: Vec<Placed>, before: Vec<Vec<str>>) -> Optio
 
 /// How the main track of a scene stood before a step: where its first clip started, and the clips that
 /// had a gap right before them.
-priv struct MainWas { scene: str, lead: clock.MediaTime, after_gaps: Vec<str> }
+priv struct MainWas { scene: str, lead: tempo.Time, after_gaps: Vec<str> }
 
 /// What a step made worse on a main track: `late` when it starts later, else a gap. `clip` is the clip
 /// after the empty stretch.
@@ -181,7 +181,7 @@ priv fn main_was(p: Project, edits: Vec<Edit>) -> Vec<MainWas> {
             .In { scene, .. } => {
                 if out.find_index({ m => m.scene == scene }).is_none() {
                     if p.scene(scene) is .Some(s) {
-                        let lead = if first_index(s.tracks.main) is .Some(i) { s.tracks.main.clips[i].start } else { clock.MediaTime.ZERO }
+                        let lead = if first_index(s.tracks.main) is .Some(i) { s.tracks.main.clips[i].start } else { tempo.Time.ZERO }
                         out.push(MainWas { scene: scene.clone(), lead, after_gaps: after_gaps(s.tracks.main) })
                     }
                 }

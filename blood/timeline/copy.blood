@@ -2,25 +2,27 @@
 namespace timeline
 
 /// Copies clips to the same time on new tracks above all others, sound to tracks right below the main one.
-/// The clips of one track share a new one. What goes with a clip is copied with it.
+/// The clips of one track share a new one, but for clips that play at once there, as a file can have them: each
+/// goes on a track with room. What goes with a clip is copied with it.
 pub fn duplicate(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>) -> Vec<project.Edit> fails { Refusal } {
     let taken = copy(s, clips)?
     if taken.clips.is_empty() { return [] }
     let w = work_on(s)
-    let new: Map<str, u64> = Map.new()
+    let new: Vec<(str, u64)> = []
     let above: u64 = 0
     let below: u64 = 0
     let ready = ready_to_paste(s, w, how, mut ids, taken)
     for k in 0..ready.len() {
         let from = taken.clips[k]
-        let row = new.get_cloned(from.track) ?? NOWHERE
+        let own = new.find_index({ x => x.0 == from.track && is_free(w, x.1, from.clip.start, from.clip.end()) })
+        let row = if own is .Some(at) { new[at].1 } else { NOWHERE }
         if row == NOWHERE {
             let sound = from.kind == .Audio
             let index = if sound { order_of(w, main_row(w)) + 1 + below } else { above }
             row = put_row(s, mut w, mut ids, index, from.kind.clone())
             set_row_sound(mut w, row, from.audio_fx)
             if sound { below += 1 } else { above += 1 }
-            new.insert(from.track.clone(), row)
+            new.push((from.track.clone(), row))
         }
         let c = ready[k].clone()
         c.name = "${c.name} (copy)"
@@ -83,14 +85,14 @@ pub fn copy_from(p: project.Project, scene: str, clips: Vec<str>) -> Copied fail
     let out = copy(s, clips)?
     out.project = p.metadata.id.clone()
     let open: Vec<str> = []
-    for x in out.clips { if x.clip.content is .Compound { scene, .. } { open.push(scene.clone()) } }
+    for x in out.clips { if x.clip.content is .Compound { scene: shown, .. } { open.push(shown.clone()) } }
     while open.try_pop() is .Some(id) {
         if out.insides.any({ taken => taken.id == id }) { continue }
         let inner = p.scene(id) ?? continue
         out.insides.push(inner.to_owned())
         for place in inner.track_places() {
             let t = inner.track_at(place) ?? continue
-            for c in t.clips { if c.content is .Compound { scene, .. } { open.push(scene.clone()) } }
+            for c in t.clips { if c.content is .Compound { scene: shown, .. } { open.push(shown.clone()) } }
         }
     }
     out
@@ -99,7 +101,7 @@ pub fn copy_from(p: project.Project, scene: str, clips: Vec<str>) -> Copied fail
 /// Pastes as `paste`, and gives compound clips a scene of their own, as they were when they were copied. Pieces of
 /// a multicam clip stay pieces of it on the timeline they are from, as long as it has others. `media` is what the
 /// project has: clips from another project that need something else are refused.
-pub fn paste_into(p: project.Project, scene: str, how: How, mut ids: Ids, from: Copied, at: clock.MediaTime, media: Set<str>) -> Vec<project.Edit> fails { Refusal } {
+pub fn paste_into(p: project.Project, scene: str, how: How, mut ids: Ids, from: Copied, at: tempo.Time, media: Set<str>) -> Vec<project.Edit> fails { Refusal } {
     let s = p.scene(scene) ?? fail .NoScene { id: scene.clone() }
     if from.project != p.metadata.id {
         let missing = media_of(from)
@@ -117,7 +119,7 @@ pub fn paste_into(p: project.Project, scene: str, how: How, mut ids: Ids, from: 
 /// The files that copied clips play, also inside compound clips, each once.
 priv fn media_of(from: Copied) -> Vec<str> {
     let main = project.Track { id: "", kind: .Video, clips: [x.clip.clone() for x in from.clips] }
-    let all = project.Project { metadata: project.Metadata { id: "" }, settings: project.Settings { fps: clock.FrameRate.FPS_30, canvas: project.DEFAULT_CANVAS }, scenes: from.insides.clone() }
+    let all = project.Project { metadata: project.Metadata { id: "" }, settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.DEFAULT_CANVAS }, scenes: from.insides.clone() }
     all.scenes.push(project.Scene { id: "", tracks: project.Tracks { main: move main } })
     let used = all.media_used()
     [id.clone() for id in used.items_view()]
@@ -158,6 +160,7 @@ priv fn ready_to_paste(s: project.Scene, w: Work, how: How, mut ids: Ids, from: 
             }
             c.group = groups.get_cloned(group)
         }
+        own_keys(mut c, mut ids)
         out.push(move c)
     }
     out
@@ -189,7 +192,7 @@ priv fn drop_lost(mut c: project.Clip, there: str -> bool) {
 /// Puts copied clips in with the first of them at `at`. Clips of a track go back to it when there is room, or to
 /// one above it, or to a new one. An empty main track starts at 0. While the main track closes gaps, what comes
 /// after its end goes right to its end.
-pub fn paste(s: project.Scene, how: How, mut ids: Ids, from: Copied, at: clock.MediaTime) -> Vec<project.Edit> fails { Refusal } {
+pub fn paste(s: project.Scene, how: How, mut ids: Ids, from: Copied, at: tempo.Time) -> Vec<project.Edit> fails { Refusal } {
     if from.clips.is_empty() { fail .NothingToPaste }
     let w = work_on(s)
     let clips = ready_to_paste(s, w, how, mut ids, from)
@@ -199,26 +202,32 @@ pub fn paste(s: project.Scene, how: How, mut ids: Ids, from: Copied, at: clock.M
         if shows(c, s.id) { fail .InsideItself }
     }
     let main = main_row(w)
-    let first_main: Option<clock.MediaTime> = .None
+    let first_main: Option<tempo.Time> = .None
     for k in 0..clips.len() {
         if from.clips[k].track == w.rows[main].id { first_main = .Some((first_main ?? clips[k].start).min(clips[k].start)) }
     }
-    let shift = at.max(clock.MediaTime.ZERO).sub(earliest)
+    let shift = at.max(tempo.Time.ZERO).sub(earliest)
     if first_main is .Some(first) && !w.rows[main].locked {
-        let last = clock.MediaTime.ZERO
+        let last = tempo.Time.ZERO
         for i in on_row(w, main) { last = last.max(end_of(w.pieces[i])) }
         if !has_clips(w, main) || (ripples(how, .Main) && first.add(shift) > last) { shift = last.sub(first).max(earliest.neg()) }
     }
     for c in mut clips { c.start = c.start.add(shift) }
-    let done: Vec<str> = []
+    let done: Vec<bool> = [false for _ in clips]
     for k in 0..clips.len() {
-        let track = from.clips[k].track
-        if done.contains(track) { continue }
-        done.push(track.clone())
+        if done[k] { continue }
+        // The clips of its track that go with it. Two that play at once there go on two tracks.
         let spans: Vec<Span> = []
-        for n in k..clips.len() { if from.clips[n].track == track { spans.push(Span { from: clips[n].start, to: clips[n].end() }) } }
+        let with: Vec<u64> = []
+        for n in k..clips.len() {
+            let x = Span { from: clips[n].start, to: clips[n].end() }
+            if done[n] || from.clips[n].track != from.clips[k].track || spans.any({ y => x.from < y.to && y.from < x.to }) { continue }
+            done[n] = true
+            spans.push(x)
+            with.push(n)
+        }
         let row = paste_row(s, mut w, mut ids, from.clips[k], spans)
-        for n in k..clips.len() { if from.clips[n].track == track { let _ = put_new(mut w, clips[n].clone(), row) } }
+        for n in with { let _ = put_new(mut w, clips[n].clone(), row) }
     }
     finish(s, how, mut ids, move w)?
 }

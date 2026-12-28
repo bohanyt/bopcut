@@ -8,7 +8,7 @@ A feature package holds the rules of one part of the editor: what a message does
 
 | File | Holds |
 |---|---|
-| `NAME/package.blood` | The name, small letters and digits. It is the prefix of the messages. Deps: `project`, `feature`, and `clock` for times |
+| `NAME/package.blood` | The name, small letters and digits. It is the prefix of the messages. Deps: `project`, `feature`, and `tempo` for times |
 | `NAME/messages.blood` | `pub fn call(name, ask, body, p) -> feature.Reply`. Having this file makes the package a feature package |
 | `NAME/*_tests.blood` | Its rules as tests, without a module |
 

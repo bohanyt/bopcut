@@ -4,7 +4,7 @@ namespace project
 /// A benchmark can't fail, so a sample that doesn't open stops the run here.
 priv fn opened() -> Project {
     let p = open(samples.long(3000)) catch { Damage => Project {
-        metadata: Metadata { id: "" }, scenes: [], settings: Settings { fps: clock.FrameRate.FPS_30, canvas: Size { width: 0.0, height: 0.0 } }
+        metadata: Metadata { id: "" }, scenes: [], settings: Settings { fps: tempo.Rate.AT_30, canvas: Size { width: 0.0, height: 0.0 } }
     } }
     assert p.scenes.len() == 1
     p
@@ -27,7 +27,7 @@ pub fn bench_save_3000(mut b: std.perf.Bencher) -> u64 {
 pub fn bench_clips_at_3000(mut b: std.perf.Bencher) -> u64 {
     let p = opened()
     let sum: u64 = 0
-    while b.step() { sum = sum.wrapping_add(p.scenes[0].clips_at(clock.MediaTime { ticks: 90_000_000 }).len()) }
+    while b.step() { sum = sum.wrapping_add(p.scenes[0].clips_at(tempo.Time { ticks: 90_000_000 }).len()) }
     sum
 }
 

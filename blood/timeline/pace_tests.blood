@@ -131,7 +131,7 @@ test "a frame that is left over has footage at any speed" {
     let s = scene_of("main m: a 0-1")
     let c = s.tracks.main.clips[0].clone()
     c.trim_start = sec(19.99)
-    c.trim_end = clock.MediaTime.ZERO
+    c.trim_end = tempo.Time.ZERO
     c.retime = at_rate(0.01)
     s.tracks.main.clips = [move c]
     let new = after(s, set_speed(s, steady(), mut fresh(), ["a"], at_rate(0.75))?)?.tracks.main.clips[0].clone()

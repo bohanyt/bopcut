@@ -35,7 +35,7 @@ pub fn move_track(s: project.Scene, track: str, to: Spot) -> Vec<project.Edit> f
     let before: Option<str> = .None
     if index < w.order.len() { if w.rows[w.order[index]].layer == w.rows[row].layer { before = .Some(w.rows[w.order[index]].id.clone()) } }
     let e = emit_for(s)
-    emit_track_move(mut e, track, before)
+    emit_track_move(mut e, track, w.rows[row].kind, before)
     e.edits
 }
 

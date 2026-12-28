@@ -176,7 +176,7 @@ pub fn Edit.part(e: Edit) -> str {
             .Muted(_) => "muted",
             .Hidden(_) => "hidden",
             .Locked(_) => "locked",
-            .AudioFx(_) => "sound effects",
+            .AudioFx(_) => "effects on the sound",
         },
         .SetScene { change } => match change {
             .Name(_) => "name",

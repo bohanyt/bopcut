@@ -5,12 +5,12 @@ namespace core
 priv fn sample() -> str {
     let main = project.Track { id: "t", kind: .Video }
     for i in 0..3 {
-        main.clips.push(project.Clip { id: "c$i", name: "clip $i", content: .Video("m"), start: clock.MediaTime { ticks: i.to_i64() * 100 }, duration: clock.MediaTime { ticks: 100 } })
+        main.clips.push(project.Clip { id: "c$i", name: "clip $i", content: .Video("m"), start: tempo.Time { ticks: i.to_i64() * 100 }, duration: tempo.Time { ticks: 100 } })
     }
     let p = project.Project {
         metadata: project.Metadata { id: "p" }
-        settings: project.Settings { fps: clock.FrameRate.FPS_30, canvas: project.Size { width: 1920.0, height: 1080.0 } }
-        scenes: [project.Scene { id: "s", tracks: project.Tracks { main: move main } }]
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1920.0, height: 1080.0 } }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks { main: move main } }]
     }
     project.save(p)
 }
@@ -257,4 +257,60 @@ test "a feature package refuses in one line that says what to send, and a messag
     let l = Session.new()
     let _ = l.ask(with(r#"{"v":1,"do":"open","as":"log"}"#, sample()))
     assert line(l.ask(r#"{"v":1,"do":"example.where","clip":"c1"}"#)) == r#"{"v":1,"ok":false,"kind":"closed","why":"no project is open here as a writer"}"#
+}
+
+/// What a log saves that opened `text`.
+priv fn resaved(text: str) -> str {
+    let l = log(text)
+    saved(mut l)
+}
+
+/// `sample`, with one id for its first two clips.
+priv fn twins() -> str { sample().replace("\"id\":\"c1\"", "\"id\":\"c0\"") }
+
+test "a file with one id twice is put right by the log, and all start from that" {
+    let l = log(twins())
+    let first = saved(mut l)
+    assert first != twins() && first.contains("\"id\":\"c0\"") && first.contains("\"id\":\"c0-2\"") && first.contains("\"id\":\"c2\"")
+    // Writers open what the log hands out, and have the same.
+    let a = writer("tab", first)
+    let b = writer("agent", first)
+    assert saved(mut a) == first && saved(mut b) == first
+    // A step of one of them on the clip with the new id fits at the log and at the other.
+    let did = run(mut a, "One", "strict", rename("c0-2", "second"))
+    assert pass_on(mut l, did, mut a, mut b) == 1
+    let now = saved(mut l)
+    assert now == saved(mut a) && now == saved(mut b) && now.contains("\"second\"")
+    // The saved text needs nothing any more, opened as new or where the log stood.
+    assert resaved(now) == now
+    let on = Session.new()
+    let _ = on.ask(with(r#"{"v":1,"do":"open","as":"log","last":1,"answered":[["tab",1]]}"#, now))
+    assert saved(mut on) == now
+    // The same file gives the same project each time, and so does a tool without a log.
+    let alone = Session.new()
+    let _ = alone.ask(with(r#"{"v":1,"do":"open","as":"alone"}"#, twins()))
+    assert resaved(twins()) == first && saved(mut alone) == first
+}
+
+test "a writer that comes later has what the log has" {
+    // A compound clip whose stored length is wrong, over a scene of three times 100.
+    let outer = project.Track { id: "o", kind: .Video, clips: [
+        project.Clip { id: "box", content: .Compound { scene: "s", angle: .None }, duration: tempo.Time { ticks: 100 }, trim_end: tempo.Time { ticks: 7 } },
+    ] }
+    let p = project.open(sample())?
+    p.scenes[0].kind = .Some("compound")
+    p.scenes[0].is_main = false
+    p.scenes.push(project.Scene { id: "top", is_main: true, tracks: project.Tracks { main: move outer } })
+    let l = log(project.save(p))
+    let a = writer("tab", saved(mut l))
+    let idle = Session.new()
+    // The scene gets longer. The clip that shows it was not told.
+    let did = run(mut a, "Longer", "strict", r#"[{"do":"setClip","scene":"s","id":"c2","set":"duration","to":500}]"#)
+    assert pass_on(mut l, did, mut a, mut idle) == 1
+    // A writer that loads the project now, and one that was there, can both change that clip.
+    let late = Session.new()
+    let _ = late.ask(with(r#"{"v":1,"do":"open","as":"writer","writer":"late","seen":1}"#, saved(mut l)))
+    let trim = run(mut late, "Trim", "strict", r#"[{"do":"setClip","scene":"top","id":"box","set":"trimEnd","to":40}]"#)
+    assert pass_on(mut l, trim, mut a, mut late) == 2
+    assert saved(mut late) == saved(mut l) && saved(mut a) == saved(mut l)
 }

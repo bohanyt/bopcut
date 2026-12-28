@@ -4,7 +4,7 @@ namespace editor.window_tests
 test "a new window has an empty project that can be saved" {
     let p = open_empty()
     assert p.app.clips == 0 && p.app.rows.len() == 1 && p.app.length == 0
-    let again = project.open(project.save(p.app.p))?
+    let again = project.open(project.save(p.app.work.project))?
     assert again.scenes.len() == 1 && again.main_scene().is_some()
 }
 
@@ -16,7 +16,7 @@ test "a project is saved as it was, also after a look around" {
     p.app.back_to(0)
     p.key(115, 1)
     assert p.app.saves == 1 && p.app.clips == 3 // Ctrl+S saves, it doesn't split.
-    assert project.save(p.app.p) == text
+    assert project.save(p.app.work.project) == text
 }
 
 test "a changed project is saved with the change and its new length" {
@@ -24,7 +24,7 @@ test "a changed project is saved with the change and its new length" {
     p.press(clip(2, 10))
     p.press(tool("delete"))
     p.key(115, 1)
-    let again = project.open(project.save(p.app.p))?
+    let again = project.open(project.save(p.app.work.project))?
     assert again.scenes[0].clip("c10").is_none() && again.metadata.duration.ticks == 16000 * 120
 }
 
@@ -35,10 +35,10 @@ test "a file that can't be opened says why and changes nothing" {
     for (text, why) in [("{}", "\"version\" is missing"), ("", "the file is empty"), ("{\"version\":30}", "older version"), (sample().replace("\"duration\":360000", "\"duration\":\"long\""), "duration")] {
         p.tell_project(text)
         assert p.app.note.starts_with("Can't open the project. ") && p.app.note.contains(why)
-        assert p.app.clips == 9 && p.app.h.undo_label() is .Some(label) && label == "Delete"
+        assert p.app.clips == 9 && p.app.work.undo_label() is .Some(label) && label == "Delete"
     }
     p.tell_project(sample())
-    assert p.app.clips == 10 && p.app.note == "Opened Trip" && p.app.h.undo_label().is_none() && p.app.opened == 2
+    assert p.app.clips == 10 && p.app.note == "Opened Trip" && p.app.work.undo_label().is_none() && p.app.opened == 2
 }
 
 test "a project opens where the person was" {

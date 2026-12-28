@@ -53,7 +53,7 @@ priv fn write_text(mut w: Writer, text: str) {
     w.out.push_str(text)
     w.out.push_byte('"')
 }
-priv fn write_time(mut w: Writer, time: clock.MediaTime) { write_whole(mut w, time.ticks) }
+priv fn write_time(mut w: Writer, time: tempo.Time) { write_whole(mut w, time.ticks) }
 priv fn write_flag(mut w: Writer, on: bool) { w.out.push_str(if on { "true" } else { "false" }) }
 
 @inline
@@ -67,7 +67,7 @@ priv fn write_list<T>(mut w: Writer, items: Vec<T>, item: (mut Writer, T) -> ())
 }
 
 priv fn write_text_opt(mut w: Writer, text: Option<str>) { if text is .Some(t) { write_text(mut w, t) } }
-priv fn write_time_opt(mut w: Writer, time: Option<clock.MediaTime>) { if time is .Some(t) { write_time(mut w, t) } }
+priv fn write_time_opt(mut w: Writer, time: Option<tempo.Time>) { if time is .Some(t) { write_time(mut w, t) } }
 priv fn write_number_opt(mut w: Writer, value: Option<f64>) { if value is .Some(x) { write_number(mut w, x) } }
 
 /// A switch that can be left out of the file, and is then off.

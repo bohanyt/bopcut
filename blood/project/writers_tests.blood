@@ -2,10 +2,10 @@
 /// in the end every side has to save the same bytes as the log.
 namespace project
 
-priv fn any_time(mut t: std.Tape) -> clock.MediaTime {
+priv fn any_time(mut t: std.Tape) -> tempo.Time {
     // Now and then a time no file can hold: it has to be refused, not saved.
-    if t.pick(25) == 0 { return clock.MediaTime { ticks: if t.pick(2) == 0 { MAX_WHOLE + 1 } else { std.i64.MIN + 7 } } }
-    clock.MediaTime { ticks: t.pick(1_000_000).to_i64() }
+    if t.pick(25) == 0 { return tempo.Time { ticks: if t.pick(2) == 0 { MAX_WHOLE + 1 } else { std.i64.MIN + 7 } } }
+    tempo.Time { ticks: t.pick(1_000_000).to_i64() }
 }
 
 /// Mostly the id of a clip that is there.
@@ -93,7 +93,7 @@ priv fn any_scene(mut t: std.Tape, who: u64) -> Box<Scene> {
     let main = Track { id: "t", kind: .Video, clips: [any_new_clip(mut t, who)] }
     // Now and then one clip id twice: such a scene would not open again.
     let audio: Vec<Track> = if t.pick(6) == 0 { [Track { id: "u", kind: .Audio, clips: [Clip { id: main.clips[0].id.clone(), content: .Sound("m") }] }] } else { [] }
-    Box.new(Scene { id: any_new_id(mut t, who), tracks: Tracks { main, audio }, notes: [Note { time: clock.MediaTime.ZERO, key: "~0" }] })
+    Box.new(Scene { id: any_new_id(mut t, who), tracks: Tracks { main, audio }, notes: [Note { time: tempo.Time.ZERO, key: "~0" }] })
 }
 
 priv fn any_edit(mut t: std.Tape, p: Project, who: u64) -> Edit {
@@ -176,7 +176,7 @@ priv const OWN_TRACK: [str; 3] = ["t-main", "t-audio", "t-text"]
 priv fn own_edit(mut t: std.Tape, who: u64) -> Edit {
     let clip = OWN_CLIP[who]
     let made = "w$who-c${t.pick(3)}"
-    let time = clock.MediaTime { ticks: t.pick(1_000_000).to_i64() }
+    let time = tempo.Time { ticks: t.pick(1_000_000).to_i64() }
     match t.pick(12) {
         0 => rename(clip, "n${t.pick(9)}"),
         1 => Edit.set_clip("s-main", clip, .Start(time)),

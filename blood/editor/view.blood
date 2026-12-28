@@ -26,7 +26,7 @@ fn draw_window(s: Editor, mut v: ui.View<Msg>) {
 /// The room for the page's own picture, in the shape of the scene's frame.
 priv fn draw_preview(s: Editor, mut v: ui.View<Msg>) {
     let room = s.preview_h()
-    let frame = s.scene().canvas ?? s.p.settings.canvas
+    let frame = s.scene().canvas ?? s.work.project.settings.canvas
     let shape = if frame.width > 0.0 && frame.height > 0.0 { std.num.clamp((frame.width / frame.height).to_f32(), 0.1, 10.0) } else { 16.0 / 9.0 }
     let w = std.f32.floor(std.num.min(room * shape, s.width))
     let h = std.f32.floor(w / shape)

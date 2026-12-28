@@ -32,11 +32,11 @@ priv fn Editor.pasted(mut s: Editor, from: timeline.Copied) -> Vec<project.Edit>
     for x in from.clips {
         let .Compound { scene: inside, .. } = x.clip.content else { continue }
         // Undo can have taken it away since.
-        if s.p.scene(inside).is_none() { fail .NoScene { id: inside.clone() } }
-        if timeline.holds(s.p, inside, s.scene().id) { fail .InsideItself }
+        if s.work.project.scene(inside).is_none() { fail .NoScene { id: inside.clone() } }
+        if timeline.holds(s.work.project, inside, s.scene().id) { fail .InsideItself }
     }
-    let edits = timeline.paste(s.p.scenes[s.here], timeline.How.of(s.p), mut s.ids, from, time(s.playhead))?
-    timeline.with_own_insides(s.p, mut s.ids, move edits)
+    let edits = timeline.paste(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, from, time(s.playhead))?
+    timeline.with_own_insides(s.work.project, mut s.ids, move edits)
 }
 
 fn Editor.duplicate(mut s: Editor) {
@@ -46,8 +46,8 @@ fn Editor.duplicate(mut s: Editor) {
 }
 
 priv fn Editor.doubled(mut s: Editor) -> Vec<project.Edit> fails { timeline.Refusal } {
-    let edits = timeline.duplicate(s.p.scenes[s.here], timeline.How.of(s.p), mut s.ids, s.picked.items())?
-    timeline.with_own_insides(s.p, mut s.ids, move edits)
+    let edits = timeline.duplicate(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, s.picked.items())?
+    timeline.with_own_insides(s.work.project, mut s.ids, move edits)
 }
 
 /// Does edits that bring new clips, selects those and shows the first of them.

@@ -5,6 +5,6 @@ Package {
     name: "core"
     entry: "core.wasm.root"
     caps: []
-    deps: [Dep { name: "project" }, Dep { name: "clock" }, Dep { name: "feature" }, Dep { name: "example" }]
+    deps: [Dep { name: "project" }, Dep { name: "tempo" }, Dep { name: "feature" }, Dep { name: "example" }]
     ffi: Ffi { symbols: ["core_*"] }
 }

@@ -71,8 +71,8 @@ priv fn read_whole(mut r: Reader, n: std.json.DocNode) -> i64 fails { Damage } {
     value
 }
 
-priv fn read_time(mut r: Reader, n: std.json.DocNode) -> clock.MediaTime fails { Damage } {
-    clock.MediaTime { ticks: read_whole(mut r, n)? }
+priv fn read_time(mut r: Reader, n: std.json.DocNode) -> tempo.Time fails { Damage } {
+    tempo.Time { ticks: read_whole(mut r, n)? }
 }
 
 @inline

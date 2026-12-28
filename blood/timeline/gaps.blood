@@ -3,7 +3,7 @@ namespace timeline
 
 /// An empty stretch between two clips of a track.
 @derive(Eq, Show)
-pub struct Gap { pub track: str, pub from: clock.MediaTime, pub to: clock.MediaTime }
+pub struct Gap { pub track: str, pub from: tempo.Time, pub to: tempo.Time }
 
 /// The gaps of a track, or of all of them. What is before the first clip is none.
 pub fn gaps(s: project.Scene, track: Option<str>) -> Vec<Gap> {
@@ -11,7 +11,7 @@ pub fn gaps(s: project.Scene, track: Option<str>) -> Vec<Gap> {
     let out: Vec<Gap> = []
     for row in 0..w.rows.len() {
         if track is .Some(id) && id != w.rows[row].id { continue }
-        let end: Option<clock.MediaTime> = .None
+        let end: Option<tempo.Time> = .None
         for i in on_row(w, row) {
             let p = w.pieces[i]
             if end is .Some(from) && from < p.start { out.push(Gap { track: w.rows[row].id.clone(), from, to: p.start }) }
@@ -32,7 +32,7 @@ pub fn close_gaps(s: project.Scene, how: How, mut ids: Ids, gaps: Vec<Gap>) -> V
         w.rows[row].freed.push(Span { from: gap.from, to: gap.to })
         let next = on_row(w, row).find_index({ i => w.pieces[i].start >= gap.to }) ?? continue
         let i = on_row(w, row)[next]
-        if w.pieces[i].locked { why = .Some(.LockedInTheWay) } else if is_wall(s, w, i) { why = .Some(.HeldByAnother) } else { closes = true }
+        if w.pieces[i].locked { why = .Some(.LockedInTheWay) } else if keeps_start(s, how, w, i) { why = .Some(.Persons { clip: w.pieces[i].id.clone(), fields: ["start"] }) } else if is_wall(s, how, w, i) { why = .Some(.HeldByAnother) } else { closes = true }
     }
     if !closes { if why is .Some(refusal) { fail refusal.clone() } }
     finish(s, how, mut ids, move w)?
@@ -40,9 +40,10 @@ pub fn close_gaps(s: project.Scene, how: How, mut ids: Ids, gaps: Vec<Gap>) -> V
 
 /// Takes the time from `from` to `to` out of all tracks and moves everything after it up, notes included. The
 /// ends go to whole frames inside the span. A locked clip can move up, but not be cut.
-pub fn cut_range(s: project.Scene, how: How, mut ids: Ids, from: clock.MediaTime, to: clock.MediaTime) -> Vec<project.Edit> fails { Refusal } {
-    let start = clock.MediaTime.ZERO.max(from).add(how.frame()).sub(clock.MediaTime.ONE_TICK).floor_to_frame(how.fps) ?? from
-    let end = to.floor_to_frame(how.fps) ?? to
+pub fn cut_range(s: project.Scene, how: How, mut ids: Ids, from: tempo.Time, to: tempo.Time) -> Vec<project.Edit> fails { Refusal } {
+    let grid = how.fps.grid()
+    let start = grid.ceil(from.max(tempo.Time.ZERO))
+    let end = grid.floor(to)
     if end.sub(start) < how.frame() { fail .TooShort }
     let length = end.sub(start)
     let w = work_on(s)
@@ -67,40 +68,40 @@ pub fn cut_range(s: project.Scene, how: How, mut ids: Ids, from: clock.MediaTime
             w.pieces[after].placed = false
         }
     }
-    let edits = finish(s, how, mut ids, move w)?
+    // A person's length and start change with all else here: that is what was asked.
+    let edits = finish(s, How { over: true, ..how }, mut ids, move w)?
     edits.append_move(cut_notes(s, how, start, end))
     edits
 }
 
 /// A caption or a part of a transition whose clip the cut reaches: it follows that clip.
-priv fn goes_along(s: project.Scene, w: Work, i: u64, start: clock.MediaTime) -> bool {
+priv fn goes_along(s: project.Scene, w: Work, i: u64, start: tempo.Time) -> bool {
     let c = old_clip(s, w, i)
     if w.pieces[i].locked || (c.links.caption_of.is_none() && c.links.transition_of.is_none()) { return false }
     if leader(s, w, i) is .Some(j) { old_clip(s, w, j).end() > start } else { false }
 }
 
 /// Notes after the cut move up. Those inside go to where it was, a frame apart, to be told from each other.
-priv fn cut_notes(s: project.Scene, how: How, start: clock.MediaTime, end: clock.MediaTime) -> Vec<project.Edit> {
+priv fn cut_notes(s: project.Scene, how: How, start: tempo.Time, end: tempo.Time) -> Vec<project.Edit> {
     let e = emit_for(s)
     let next = start
-    for index in 0..s.notes.len() {
-        let old = s.notes[index]
+    for old in s.notes {
         let new = old.clone()
         let inside = old.time >= start && old.time < end
         if inside {
             new.time = next
-            next = next.add(how.frame())
+            next = how.fps.grid().step(next, 1)
         } else { new.time = without(old.time, start, end) }
         if old.duration is .Some(length) {
             let left = without(old.time.add(length), start, end).sub(without(old.time, start, end))
-            new.duration = if left > clock.MediaTime.ZERO { .Some(left) } else { .None }
+            new.duration = if left > tempo.Time.ZERO { .Some(left) } else { .None }
         }
-        if new.time != old.time || new.duration != old.duration { emit_note_change(mut e, s, note_key(s, index), move new) }
+        if new.time != old.time || new.duration != old.duration { emit_note_change(mut e, old.key, move new) }
     }
     e.edits
 }
 
 /// Where `time` is when the span is taken out.
-priv fn without(time: clock.MediaTime, start: clock.MediaTime, end: clock.MediaTime) -> clock.MediaTime {
+priv fn without(time: tempo.Time, start: tempo.Time, end: tempo.Time) -> tempo.Time {
     if time <= start { time } else if time < end { start } else { time.sub(end.sub(start)) }
 }

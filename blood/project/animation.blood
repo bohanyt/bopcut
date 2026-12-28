@@ -27,7 +27,7 @@ pub struct Channel {
 pub struct Keyframe {
     pub id: str
     /// From the start of the clip.
-    pub time: clock.MediaTime
+    pub time: tempo.Time
     pub value: Value
     pub left: Option<Handle> = .None
     pub right: Option<Handle> = .None
@@ -39,7 +39,7 @@ pub struct Keyframe {
 
 /// Where a curve leaves or enters a key: a time and a value from it.
 @derive(Copy, Eq, Show)
-pub struct Handle { pub dt: clock.MediaTime, pub dv: f64 }
+pub struct Handle { pub dt: tempo.Time, pub dv: f64 }
 
 /// A setting that goes as one of another clip does: that one times `amount`, plus `offset`.
 @derive(Eq, Show)
@@ -150,7 +150,7 @@ priv const KEYFRAME_FIELDS: [str; 7] = ["id", "time", "value", "leftHandle", "ri
 
 priv fn read_keyframe(mut r: Reader, n: std.json.DocNode) -> Keyframe fails { Damage } {
     need_fields(r, n, ["id", "time", "value"])?
-    let k = Keyframe { id: "", time: clock.MediaTime.ZERO, value: .Flag(false) }
+    let k = Keyframe { id: "", time: tempo.Time.ZERO, value: .Flag(false) }
     k.layout = read_fields(mut r, n, KEYFRAME_FIELDS) { r, key, at =>
         match key {
             "id" => k.id = read_text(mut r, at)?,
@@ -184,7 +184,7 @@ priv fn write_keyframe(mut w: Writer, k: Keyframe) {
 
 priv fn read_handle(mut r: Reader, n: std.json.DocNode) -> Handle fails { Damage } {
     let dt = number_at(mut r, n, "dt")?
-    let handle = Handle { dt: clock.MediaTime { ticks: std.f64.round(dt).to_i64() }, dv: number_at(mut r, n, "dv")? }
+    let handle = Handle { dt: tempo.Time.nearest(dt), dv: number_at(mut r, n, "dv")? }
     let w = new_writer()
     write_handle(mut w, handle)
     r.odd = .None

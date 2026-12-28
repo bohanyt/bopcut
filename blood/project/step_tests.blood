@@ -54,7 +54,7 @@ test "a deleted clip comes back with its track when the other writer removed the
     let r = room(samples.EVERYTHING, 2)?
     assert act(mut r.sides[0], "Delete", [Edit.remove_clip("s-main", "c-effect")], .Strict)
     settle(mut r)
-    assert act(mut r.sides[1], "Delete track", [.In { scene: "s-main", edit: .RemoveTrack { id: "t-effect" } }], .Strict)
+    assert act(mut r.sides[1], "Remove track", [.In { scene: "s-main", edit: .RemoveTrack { id: "t-effect" } }], .Strict)
     settle(mut r)
     assert undo(mut r.sides[0], .Strict)
     settle(mut r)
@@ -62,7 +62,7 @@ test "a deleted clip comes back with its track when the other writer removed the
     // The agent's undo of the track's removal now finds the track there: refused, with a reason, and kept.
     assert !undo(mut r.sides[1], .Strict)
     assert told(r.sides[1]) == "not undone: \"t-effect\" is there already\n"
-    assert r.sides[1].c.history.undo_label() == .Some("Delete track")
+    assert r.sides[1].c.history.undo_label() == .Some("Remove track")
 }
 
 test "an edit made before a track was added lands on its track" {
@@ -387,7 +387,7 @@ priv fn ripple_delete(p: Project, id: str) -> Vec<Edit> {
 }
 
 /// A trim at the end that closes its gap: the clip gets shorter by `by`, and the clips after it come back.
-priv fn ripple_trim(p: Project, id: str, by: clock.MediaTime) -> Vec<Edit> {
+priv fn ripple_trim(p: Project, id: str, by: tempo.Time) -> Vec<Edit> {
     let out: Vec<Edit> = []
     let s = p.scene("s-main") ?? return out
     let cut = s.clip(id) ?? return out
@@ -400,7 +400,7 @@ priv fn ripple_trim(p: Project, id: str, by: clock.MediaTime) -> Vec<Edit> {
 }
 
 /// A new clip in front of the clip `id` of the main track: that one and the clips after it make room.
-priv fn ripple_insert(p: Project, id: str, new: str, length: clock.MediaTime) -> Vec<Edit> {
+priv fn ripple_insert(p: Project, id: str, new: str, length: tempo.Time) -> Vec<Edit> {
     let out: Vec<Edit> = []
     let s = p.scene("s-main") ?? return out
     let next = s.clip(id) ?? return out

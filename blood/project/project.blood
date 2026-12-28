@@ -25,14 +25,14 @@ pub const MULTICAM_VERSION: i64 = 32
 priv const PROJECT_FIELDS: [str; 6] = ["metadata", "scenes", "currentSceneId", "settings", "version", "timelineViewState"]
 
 /// Opens a project file. What this package has no type for is kept, and `save` writes it again.
-/// Run `repaired` on the result: a file can lack things the editor counts on, such as a main scene.
+/// A file can lack things the editor counts on, such as a main scene: `open_first` puts them right.
 pub fn open(text: str) -> Project fails { Damage } {
     let doc = std.json.Doc.parse(text) catch { bad => fail not_json(text, bad) }
     let r = Reader {}
     let n = doc.root()
     check_version(mut r, n)?
     need_fields(r, n, ["metadata"])?
-    let p = Project { metadata: Metadata { id: "" }, scenes: [], settings: Settings { fps: clock.FrameRate.FPS_30, canvas: DEFAULT_CANVAS } }
+    let p = Project { metadata: Metadata { id: "" }, scenes: [], settings: Settings { fps: tempo.Rate.AT_30, canvas: DEFAULT_CANVAS } }
     p.layout = read_fields(mut r, n, PROJECT_FIELDS) { r, key, at =>
         match key {
             "metadata" => p.metadata = read_metadata(mut r, at)?,

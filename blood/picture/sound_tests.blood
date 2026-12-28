@@ -12,7 +12,7 @@ priv fn path_of(within: Vec<str>, name: str) -> str {
 /// A sound in the words of the table, read at the times of `wanted`.
 priv fn written_sound(s: Sound, wanted: Vec<str>) -> str fails { std.Malformed } {
     let from = s.start.ticks.to_f64()
-    let out = "${path_of(s.within, s.clip)} ${s.start.ticks} ${s.duration.ticks} ${whole_tick(s.source_at(from)).ticks} bus "
+    let out = "${path_of(s.within, s.clip)} ${s.start.ticks} ${s.duration.ticks} ${tempo.Time.nearest(s.source_at(from)).ticks} bus "
     if s.buses.is_empty() { out.push("-") }
     for i in 0..s.buses.len() { out.push("${if i > 0 { "," } else { "" }}${path_of(s.buses[i].within, "track:${s.buses[i].track}")}") }
     for i in 6..wanted.len() {
@@ -49,7 +49,7 @@ test "which sounds play, where, from where, through which tracks and how loud" {
         let cells = line.split("\t")
         let from = std.num.parse_i64(cells[1])?
         let to = from + std.num.parse_i64(cells[2])?
-        let now = pic.sounds(p, cells[0], clock.MediaTime { ticks: from }, clock.MediaTime { ticks: to }, media)
+        let now = pic.sounds(p, cells[0], tempo.Time { ticks: from }, tempo.Time { ticks: to }, media)
         let found: u64 = 0
         for i in 3..cells.len() {
             let wanted = cells[i].split_whitespace()
@@ -79,7 +79,7 @@ test "which sounds play, where, from where, through which tracks and how loud" {
 
 priv fn heard(p: project.Project) -> str {
     let out = ""
-    for s in sounds_in(p, "s", clock.MediaTime.ZERO, clock.MediaTime { ticks: 1000 }, Media {}) { out.push("${path_of(s.within, s.clip)} ") }
+    for s in sounds_in(p, "s", tempo.Time.ZERO, tempo.Time { ticks: 1000 }, Media {}) { out.push("${path_of(s.within, s.clip)} ") }
     out
 }
 
@@ -101,10 +101,10 @@ test "all tracks of a multicam clip that are not muted are heard, whatever shows
 
 test "a sound that never changes is steady, and equal to itself" {
     let p = project_of(scene_of("s", clip_of("a", "video", 0, 100, ",\"mediaId\":\"a\",\"params\":{\"volume\":-6}"), "", ""))?
-    let all = sounds_in(p, "s", clock.MediaTime.ZERO, clock.MediaTime { ticks: 100 }, Media {})
+    let all = sounds_in(p, "s", tempo.Time.ZERO, tempo.Time { ticks: 100 }, Media {})
     assert all.len() == 1 && all[0].is_steady()
-    assert all == sounds_in(p, "s", clock.MediaTime { ticks: 50 }, clock.MediaTime { ticks: 60 }, Media {})
-    assert sounds_in(p, "s", clock.MediaTime { ticks: 100 }, clock.MediaTime { ticks: 200 }, Media {}).is_empty()
+    assert all == sounds_in(p, "s", tempo.Time { ticks: 50 }, tempo.Time { ticks: 60 }, Media {})
+    assert sounds_in(p, "s", tempo.Time { ticks: 100 }, tempo.Time { ticks: 200 }, Media {}).is_empty()
 }
 
 priv fn piece_of(id: str, start: i64, trim: i64, more: str) -> str {
@@ -117,7 +117,7 @@ test "pieces of a compound clip that go on from each other are one sound" {
     let same = "${piece_of("one", 0, 0, plain)},${piece_of("three", 40, 40, ",\"params\":{\"volume\":0}")},${piece_of("two", 20, 20, ",\"angle\":\"x\",\"params\":{}")}"
     let p = project_of("${scene_of("s", same, "", "")},$inside")?
     for (from, to) in [(0i64, 100i64), (45, 50)] {
-        let all = sounds_in(p, "s", clock.MediaTime { ticks: from }, clock.MediaTime { ticks: to }, Media {})
+        let all = sounds_in(p, "s", tempo.Time { ticks: from }, tempo.Time { ticks: to }, Media {})
         assert all.len() == 1 && all[0].within == ["one"] && all[0].start.ticks == 0 && all[0].duration.ticks == 60
     }
     for other in [piece_of("two", 20, 30, plain), piece_of("two", 21, 21, plain), piece_of("two", 20, 20, ",\"params\":{\"volume\":-3}")] {

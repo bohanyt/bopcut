@@ -10,8 +10,8 @@ pub struct Sound {
     pub within: Vec<str>
     pub source: SoundSource
     /// What is heard of it: a compound clip cuts off what is inside it.
-    pub start: clock.MediaTime
-    pub duration: clock.MediaTime
+    pub start: tempo.Time
+    pub duration: tempo.Time
     /// Speeding up and slowing down leave its pitch.
     pub keeps_pitch: bool
     /// What its clip has set of its pitch and its effects.
@@ -117,7 +117,7 @@ priv fn open_at(silences: [Silence], local: f64) -> f64 {
 
 /// The sounds of `scene` that play anywhere from `from` up to, but not at, `to`. Those that are off are not among
 /// them: of a muted clip, a muted or hidden track, or a video whose own sound is switched off.
-pub fn Picture.sounds(mut pic: Picture, p: project.Project, scene: str, from: clock.MediaTime, to: clock.MediaTime, media: Media) -> Vec<Sound> {
+pub fn Picture.sounds(mut pic: Picture, p: project.Project, scene: str, from: tempo.Time, to: tempo.Time, media: Media) -> Vec<Sound> {
     follow_project(mut pic, p)
     let out: Vec<Sound> = []
     let .Some(s) = p.scene(scene) else { return out }
@@ -126,7 +126,7 @@ pub fn Picture.sounds(mut pic: Picture, p: project.Project, scene: str, from: cl
 }
 
 /// The same, for whoever needs it once.
-pub fn sounds_in(p: project.Project, scene: str, from: clock.MediaTime, to: clock.MediaTime, media: Media) -> Vec<Sound> {
+pub fn sounds_in(p: project.Project, scene: str, from: tempo.Time, to: tempo.Time, media: Media) -> Vec<Sound> {
     let pic = Picture.new()
     pic.sounds(p, scene, from, to, media)
 }
@@ -190,8 +190,8 @@ priv fn gather(ear: Ear, s: project.Scene, around: Around, mut out: Vec<Sound>) 
                 clip: c.id.clone(),
                 within: around.within.clone(),
                 source,
-                start: clock.MediaTime { ticks: opens },
-                duration: clock.MediaTime { ticks: closes - opens },
+                start: tempo.Time { ticks: opens },
+                duration: tempo.Time { ticks: closes - opens },
                 keeps_pitch: c.retime is .Some(retime) && retime.keeps_pitch == .Some(true),
                 settings: sound_settings(c.params),
                 buses,

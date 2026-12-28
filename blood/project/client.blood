@@ -183,6 +183,18 @@ pub fn Client.begin(mut c: Client, label: str, mode: Mode) {
     c.open = .Some(Open { label: label.clone(), mode })
 }
 
+/// What undo would take back now: the open step when it changed something, else the last one of the history.
+pub fn Client.undo_label(c: Client) -> Option<view str> {
+    if c.open is .Some(o) && !o.back.is_empty() { return .Some(o.label) }
+    c.history.undo_label()
+}
+
+/// What redo would do now. While an open step has changed something there is nothing to redo.
+pub fn Client.redo_label(c: Client) -> Option<view str> {
+    if c.open is .Some(o) && !o.back.is_empty() { return .None }
+    c.history.redo_label()
+}
+
 /// Whether a step is open.
 pub fn Client.is_open(c: Client) -> bool { c.open.is_some() }
 

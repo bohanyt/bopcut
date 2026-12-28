@@ -40,7 +40,7 @@ test "a note is dragged along the ruler as one step, and Escape puts it back" {
     p.at(ui.engine.EV_MOVE, m.x + 90.0, m.y + 20.0)
     assert p.note_at(0) > 7000
     p.key(27, 0)
-    assert p.note_at(0) == 5000 && p.app.h.redo_label().is_none()
+    assert p.note_at(0) == 5000 && p.app.work.redo_label() == .Some("Move note")
     p.at(ui.engine.EV_UP, m.x + 90.0, m.y + 20.0)
     // It never leaves the view, not even far outside the window.
     p.at(ui.engine.EV_DOWN, m.x + 4.0, m.y + 20.0)
@@ -79,10 +79,10 @@ test "a note is marked as done, and open again" {
 test "old bookmarks without an id can be used too" {
     let p = open_with(sample().replace("\"isMain\":true,", "\"isMain\":true,\"bookmarks\":[{\"time\":240000},{\"time\":480000,\"note\":\"cut\",\"duration\":240000}],"))
     assert p.app.scene().notes.len() == 2
-    p.press(mark("#1"))
+    p.press(mark("~1"))
     assert p.app.playhead == 480000 && p.app.picked_note() is .Some(n) && n.text == .Some("cut")
     // Its span is a line up to 6 s.
-    assert p.rect(area().child("notes").child("marks").child("note #1").child("span")).right() == SIDE + 240.0
+    assert p.rect(area().child("notes").child("marks").child("note ~1").child("span")).right() == SIDE + 240.0
     p.wheel(500.0, DOWN + 60.0, 200, 0) // 5 s: the mark is out, the span not
-    assert !p.shows(mark("#1")) && p.rect(area().child("notes").child("marks").child("note #1").child("span")).x == SIDE
+    assert !p.shows(mark("~1")) && p.rect(area().child("notes").child("marks").child("note ~1").child("span")).x == SIDE
 }

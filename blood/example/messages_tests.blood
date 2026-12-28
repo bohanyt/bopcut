@@ -6,11 +6,11 @@ namespace example
 priv fn three() -> project.Project {
     let main = project.Track { id: "t", kind: .Video }
     for i in 0..3 {
-        main.clips.push(project.Clip { id: "c$i", name: "clip $i", content: .Video("m"), start: clock.MediaTime { ticks: i.to_i64() * 100 }, duration: clock.MediaTime { ticks: 100 } })
+        main.clips.push(project.Clip { id: "c$i", name: "clip $i", content: .Video("m"), start: tempo.Time { ticks: i.to_i64() * 100 }, duration: tempo.Time { ticks: 100 } })
     }
     project.Project {
         metadata: project.Metadata { id: "p" }
-        settings: project.Settings { fps: clock.FrameRate.FPS_30, canvas: project.Size { width: 1920.0, height: 1080.0 } }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1920.0, height: 1080.0 } }
         scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks { main: move main } }]
     }
 }

@@ -8,7 +8,7 @@ priv fn track_with(clip: str) -> Box<Track> {
     Box.new(Track { id: "new", kind: .Video, clips: [Clip { id: clip.clone(), content: .Image("m") }] })
 }
 priv fn empty_scene() -> Box<Scene> { Box.new(Scene { id: "new", tracks: Tracks { main: Track { id: "t", kind: .Video } } }) }
-priv fn ticks(n: i64) -> clock.MediaTime { clock.MediaTime { ticks: n } }
+priv fn ticks(n: i64) -> tempo.Time { tempo.Time { ticks: n } }
 priv fn key_named(id: str) -> Keyframe { Keyframe { id: id.clone(), time: ticks(9), value: .Number(0.25) } }
 
 /// The JSON of the edit that `text` reads as. An edit and what was read from its JSON write the same.
@@ -91,11 +91,11 @@ test "insert a note" {
 }
 test "remove a note" { check_edit(in_main(.RemoveNote { id: "n1" }))? }
 test "remove a note without an id" { check_edit(in_main(.RemoveNote { id: "~0" }))? }
-test "replace a note" { check_edit(in_main(.ReplaceNote { id: "n1", note: Box.new(Note { time: clock.MediaTime.ZERO }) }))? }
+test "replace a note" { check_edit(in_main(.ReplaceNote { id: "n1", note: Box.new(Note { time: tempo.Time.ZERO }) }))? }
 test "remove a scene" { check_edit(.RemoveScene { id: "s-cam" })? }
 test "remove the scene with a note without an id" { check_edit(.RemoveScene { id: "s-main" })? }
 test "change the settings" {
-    check_edit(.SetSettings { settings: Box.new(Settings { fps: clock.FrameRate.FPS_60, canvas: Size { width: 10.0, height: 10.0 } }) })?
+    check_edit(.SetSettings { settings: Box.new(Settings { fps: tempo.Rate.AT_60, canvas: Size { width: 10.0, height: 10.0 } }) })?
 }
 test "insert and replace a scene" {
     check_edit(.InsertScene { scene: empty_scene(), before: .Some("s-mix") })?

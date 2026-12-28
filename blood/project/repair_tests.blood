@@ -54,7 +54,7 @@ test "a length the file leaves out is that of the main scene, and stays out of t
     assert save(done.project) == text
     // Once it is another length, that is written.
     let p = done.project
-    p.metadata.duration = clock.MediaTime { ticks: 5 }
+    p.metadata.duration = tempo.Time { ticks: 5 }
     assert save(p).contains("\"updatedAt\":\"2026-01-02T03:04:05.678Z\",\"duration\":5}")
     assert repairs_of(text.replace("\"name\":\"Untitled\",", "\"name\":\"Untitled\",\"duration\":null,"))? == ["assumed metadata.duration:  -> 240000"]
 }
@@ -67,7 +67,7 @@ test "a file without settings gets the usual ones" {
     let done = repaired(open(text)?, fresh())
     let usual = r##"{"fps":{"numerator":30,"denominator":1},"canvasSize":{"width":1920,"height":1080},"background":{"type":"color","color":"#000000"}}"##
     assert [repair_line(r) for r in done.repairs] == ["assumed settings:  -> $usual"]
-    assert done.project.settings.fps == clock.FrameRate.FPS_30 && done.project.settings.canvas == DEFAULT_CANVAS
+    assert done.project.settings.fps == tempo.Rate.AT_30 && done.project.settings.canvas == DEFAULT_CANVAS
     assert done.project.settings.background.text("color") == .Some("#000000")
     assert save(done.project) == text
     let p = done.project
@@ -83,9 +83,9 @@ test "a frame rate or a frame that can't be used is the usual one" {
         "assumed settings.fps: {\"numerator\":30,\"denominator\":0} -> {\"numerator\":30,\"denominator\":1}",
         "assumed settings.canvasSize: {\"width\":-4,\"height\":1080} -> {\"width\":1920,\"height\":1080}",
     ]
-    assert done.project.settings.fps == clock.FrameRate.FPS_30 && done.project.settings.canvas == DEFAULT_CANVAS
+    assert done.project.settings.fps == tempo.Rate.AT_30 && done.project.settings.canvas == DEFAULT_CANVAS
     assert save(done.project) == text
-    assert open(empty_with("\"fps\":{\"numerator\":30,\"denominator\":1},", ""))?.settings.fps == clock.FrameRate.FPS_30
+    assert open(empty_with("\"fps\":{\"numerator\":30,\"denominator\":1},", ""))?.settings.fps == tempo.Rate.AT_30
     assert open(empty_with("{\"width\":1920,\"height\":1080}", "{\"width\":1280.5,\"height\":720}"))?.settings.canvas == DEFAULT_CANVAS
     assert damage_of(empty_with("\"numerator\":30", "\"numerator\":29.97")).starts_with("settings.fps: a frame rate in whole numbers is needed")
 }
@@ -199,7 +199,7 @@ test "a compound clip is as long as its scene" {
     let at = "scenes[0].tracks.main.elements[0]"
     assert [repair_line(r) for r in done.repairs] == ["assumed $at.sourceDuration: 7 -> 360000", "assumed $at.trimEnd: 600000 -> 120000"]
     let c = done.project.scenes[0].tracks.main.clips[0]
-    assert c.source_duration == .Some(clock.MediaTime { ticks: 360_000 }) && c.trim_end.ticks == 120_000
+    assert c.source_duration == .Some(tempo.Time { ticks: 360_000 }) && c.trim_end.ticks == 120_000
     assert save(done.project) == text
     // Left out, it is counted too. A scene that isn't there, or isn't a compound scene, says nothing.
     let bare = text.replace(",\"trimEnd\":600000,\"sourceDuration\":7", "")
@@ -319,4 +319,35 @@ test "the recorded projects are repaired as the old editor did" {
         std.test.assert_eq(pair.name, lines, pair.repairs)
         std.test.assert_eq(pair.name, save(done.project), if pair.saved.is_empty() { pair.file } else { pair.saved })
     }
+}
+
+test "a file that needs nothing is opened as it is" {
+    for text in [samples.compact(samples.EMPTY), samples.long(3)] { assert save(open_first(text)?) == text }
+}
+
+test "a file is put right once" {
+    let files: Vec<str> = [with_clip("$CLIP,$CLIP"), empty_with("\"isMain\":true", "\"isMain\":false"), with_clip(CLIP).replace("\"duration\":0,", "")]
+    let twins = with_scene("{\"id\":\"s0\",\"isMain\":true,\"tracks\":{\"main\":{\"id\":\"t1\",\"type\":\"video\",\"elements\":[]}}}")
+    files.push(twins)
+    files.push(with_notes("{\"time\":5,\"author\":\"bot\",\"box\":{\"x\":1.5,\"y\":-0.1,\"width\":0.5,\"height\":0.5}},{\"note\":\"lost\"},7"))
+    files.push(with_clip(CLIP.replace("}", ",\"agentId\":\"a\",\"humanFields\":[\"start\",\"name\",\"start\"]}")))
+    for pair in samples.repair_pairs() { files.push(pair.file.clone()) }
+    for file in files {
+        let saved = save(open_first(file)?)
+        // The same file again, the saved one again, and the saved one as a writer opens it.
+        assert save(open_first(file)?) == saved && save(open_first(saved)?) == saved && save(open(saved)?) == saved
+        assert !repaired(open(saved)?, fresh()).changes_file()
+    }
+}
+
+test "a length that another scene decides is written, and what a field decides stays as it was" {
+    let inside = compound_scene("in", "{\"id\":\"n\",\"type\":\"image\",\"mediaId\":\"m\",\"startTime\":0,\"duration\":360000}")
+    let clip = "{\"id\":\"c\",\"type\":\"compound\",\"sceneId\":\"in\",\"startTime\":0,\"duration\":120000,\"trimStart\":120000,\"trimEnd\":600000,\"sourceDuration\":7}"
+    let text = with_scene(inside).replace("\"type\":\"video\",\"elements\":[],", "\"type\":\"video\",\"elements\":[$clip],")
+    let p = open_first(text)?
+    assert p.scenes[0].tracks.main.clips[0].trim_end.ticks == 120_000
+    assert save(p) == text.replace("\"trimEnd\":600000,\"sourceDuration\":7", "\"trimEnd\":120000,\"sourceDuration\":360000")
+    let bare = text.replace(",\"trimEnd\":600000,\"sourceDuration\":7", "")
+    assert save(open_first(bare)?) == text.replace("\"trimEnd\":600000,\"sourceDuration\":7", "\"trimEnd\":120000,\"sourceDuration\":360000")
+    for odd in [with_notes("{\"time\":1,\"author\":\"bot\"}"), with_clip(CLIP).replace("\"duration\":0,", "")] { assert save(open_first(odd)?) == odd }
 }

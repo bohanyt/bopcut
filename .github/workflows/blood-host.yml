@@ -6,7 +6,7 @@ name: Blood host
 on:
   workflow_dispatch:
   push:
-    branches: [blood-host]
+    branches: [blood-host, blood-joined]
 
 permissions:
   contents: read

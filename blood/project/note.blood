@@ -3,12 +3,12 @@ namespace project
 /// A note on the timeline, or a plain bookmark when it has no text.
 pub struct Note {
     /// A note whose file names no time is dropped by `repaired`.
-    pub time: clock.MediaTime
+    pub time: tempo.Time
     /// Old bookmarks have none.
     pub id: Option<str> = .None
     pub text: Option<str> = .None
     pub color: Option<str> = .None
-    pub duration: Option<clock.MediaTime> = .None
+    pub duration: Option<tempo.Time> = .None
     /// "user" or "agent".
     pub author: Option<str> = .None
     pub resolved: bool = false
@@ -52,7 +52,7 @@ priv fn read_note(mut r: Reader, n: std.json.DocNode) -> Note fails { Damage } {
         r.odd = .None
         return Note { time }
     }
-    let note = Note { time: clock.MediaTime.ZERO }
+    let note = Note { time: tempo.Time.ZERO }
     note.layout = read_fields(mut r, n, NOTE_FIELDS) { r, key, at =>
         match key {
             "id" => note.id = .Some(read_text(mut r, at)?),
@@ -78,7 +78,7 @@ priv fn write_note(mut w: Writer, note: Note) {
     write_fields(mut w, note.layout, NOTE_FIELDS) { w, key =>
         match key {
             "id" => write_text_opt(mut w, note.id),
-            "time" => if wants(w, note.time != clock.MediaTime.ZERO) { write_time(mut w, note.time) },
+            "time" => if wants(w, note.time != tempo.Time.ZERO) { write_time(mut w, note.time) },
             "note" => write_text_opt(mut w, note.text),
             "color" => write_text_opt(mut w, note.color),
             "duration" => write_time_opt(mut w, note.duration),

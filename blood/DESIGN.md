@@ -76,7 +76,7 @@ Cost: a round trip to the local server for every step (under a millisecond), and
 
 | Module | Packages | Runs |
 |---|---|---|
-| `core.wasm` | `clock`, `project`, `timeline`, `picture`, later the agents' operations and checks | In the server; in the export worker |
+| `core.wasm` | `tempo`, `project`, `timeline`, `picture`, later the agents' operations and checks | In the server; in the export worker |
 | `editor.wasm` | all of `core`, plus `editor` and the toolkit | The page's main thread |
 
 `editor.wasm` links `core` in instead of talking to a second module: the timeline reads thousands of clips each frame, and two modules share no memory. The price is that a trap in drawing code ends the module that holds the project. The journal pays for that (below).
@@ -209,7 +209,7 @@ If `scan` ever finds one: a package `old`, pure functions from JSON to JSON, wri
 | Package | Border | Done when |
 |---|---|---|
 | F1 Steps (built) | `project`: ids, item edits, `Step`, its JSON, the log, the writer's side, undo per writer | The five cases of proof 2 end right; random steps of three writers, in any order of arrival, give the same file on every side; every edit round-trips through JSON; the 199 files still save byte for byte |
-| F1b Contracts | The frozen answer of `picture` for one frame; how a feature package adds its messages | F4 and the feature packages start from a written contract with samples, not from each other's code |
+| F1b Contracts (built: `contracts/`) | The frozen answer of `picture` for one frame; how a feature package adds its messages | F4 and the feature packages start from a written contract with samples, not from each other's code |
 | F2 Host and journal (built) | `core`: one project behind calls and answers. `web/host`: memory ahead, the journal, trap, replay, build hash, crash file | A trap forced at a random call, 10,000 times: no answered step is ever lost; a 16 MB file opens under 0.5 s; two hosts and a log end with the same text; 40 rounds of open and close leak nothing; a damaged file gives its reason |
 | F3 Server (built) | `server/`: `core.wasm` in the server, the step log on disk, the step API, file writes | The file on disk equals the log played from the start; an agent and two tabs edit one project at once in a test, also with lost connections; a server stopped at any write and a full disk lose no answered step; two tabs that cut one clip never leave clips on each other |
 | F4 Player | The frame format, the player, the golden harness | Ten sample timelines within tolerance of the old renderer; preview and export of one frame are the same bytes |
@@ -217,7 +217,7 @@ If `scan` ever finds one: a package `old`, pure functions from JSON to JSON, wri
 
 F1 comes first. F2 and F5 can start beside it; F3 needs F1, and F4 needs the frame contract of F1b.
 
-A feature package adds no edit of its own: it builds steps from the edits of `project`, and keeps its data in a clip's settings. A new kind of edit is a change to `project` in five places (`NOTES.md`). Its messages go by its own prefix, and it is listed once, in a file a script writes from the workspace's members, so no feature touches another's file.
+A feature package adds no edit of its own: it builds steps from the edits of `project`, and keeps its data in a clip's settings. A new kind of edit is a change to `project` in five places (`NOTES.md`). Its messages go by its own prefix, and it is listed once, in a file a script writes from the workspace's members, so no feature touches another's file. `contracts/features.md` is the contract, and `example/` a whole package to copy.
 
 ### Features, in parallel after the foundation
 

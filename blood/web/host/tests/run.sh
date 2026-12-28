@@ -33,7 +33,7 @@ crash_in_vm() {
 NO_TRAP="opens, changes|damaged or too new|two hosts and a log|loads again, and sent|newer format|40 times|16 MB file opens|without memory grown"
 
 stage "the list of feature packages" node check/features.mjs --check
-stage "check the packages" blood check clock project feature example core corecheck
+stage "check the packages" blood check tempo project feature example core corecheck
 stage "build the module that ships" build core.wasm.root "$out/core.wasm"
 stage "build the module of the checks" build corecheck.wasm.root "$out/core-check.wasm"
 stage "what the two modules export" node web/host/tests/exports.mjs "$out/core.wasm" "$out/core-check.wasm"

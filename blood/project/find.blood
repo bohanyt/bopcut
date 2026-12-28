@@ -87,7 +87,7 @@ pub fn Scene.clip_at(s: Scene, place: ClipPlace) -> Option<view Clip> { s.track_
 pub fn Scene.clip(s: Scene, id: str) -> Option<view Clip> { s.clip_at(s.find_clip(id)?) }
 
 /// The clips that play at `time`, in the order of the tracks.
-pub fn Scene.clips_at(s: Scene, time: clock.MediaTime) -> Vec<ClipPlace> { s.clips_where({ c => c.is_at(time) }) }
+pub fn Scene.clips_at(s: Scene, time: tempo.Time) -> Vec<ClipPlace> { s.clips_where({ c => c.is_at(time) }) }
 
 pub fn Scene.group(s: Scene, id: str) -> Vec<ClipPlace> { s.clips_where({ c => c.group is .Some(group) && group == id }) }
 
@@ -102,8 +102,8 @@ pub fn Scene.clips_where(s: Scene, wanted: Clip -> bool) -> Vec<ClipPlace> {
 }
 
 /// The end of the last clip.
-pub fn Scene.duration(s: Scene) -> clock.MediaTime {
-    let last = clock.MediaTime.ZERO
+pub fn Scene.duration(s: Scene) -> tempo.Time {
+    let last = tempo.Time.ZERO
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
         for c in t.clips { last = last.max(c.end()) }

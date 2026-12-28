@@ -6,10 +6,10 @@ priv const CLIPS: u64 = 3000
 priv fn large() -> Project {
     let main = Track { id: "t", kind: .Video }
     for i in 0..CLIPS {
-        main.clips.push(Clip { id: "c$i", content: .Video("m"), start: clock.MediaTime { ticks: i.to_i64() * 100 }, duration: clock.MediaTime { ticks: 100 } })
+        main.clips.push(Clip { id: "c$i", content: .Video("m"), start: tempo.Time { ticks: i.to_i64() * 100 }, duration: tempo.Time { ticks: 100 } })
     }
     let p = Project {
-        metadata: Metadata { id: "p" }, settings: Settings { fps: clock.FrameRate.FPS_30, canvas: Size { width: 1920.0, height: 1080.0 } }
+        metadata: Metadata { id: "p" }, settings: Settings { fps: tempo.Rate.AT_30, canvas: Size { width: 1920.0, height: 1080.0 } }
         scenes: [Scene { id: "s", tracks: Tracks { main: move main } }]
     }
     remember_spots(mut p.scenes[0])
@@ -42,10 +42,10 @@ priv fn change_one_read(mut p: Project, move edit: Edit) fails { Refused } {
 test "one change costs the same whatever the number of clips" {
     let p = large()
     change_one(mut p, Edit.set_clip("s", "c2999", .Name("x")))?
-    change_one(mut p, Edit.set_clip("s", "c0", .Start(clock.MediaTime { ticks: 5 })))?
+    change_one(mut p, Edit.set_clip("s", "c0", .Start(tempo.Time { ticks: 5 })))?
     change_one(mut p, Edit.set_param("s", "c1500", "opacity", .Some(.Number(0.5))))?
     change_one_read(mut p, Edit.set_clip("s", "c2999", .Name("x")))?
-    change_one_read(mut p, Edit.set_clip("s", "c0", .Start(clock.MediaTime { ticks: 5 })))?
+    change_one_read(mut p, Edit.set_clip("s", "c0", .Start(tempo.Time { ticks: 5 })))?
     assert p.revision == 10
 }
 
@@ -53,7 +53,7 @@ test "one change costs the same whatever the number of clips" {
 @timeout(ms: 90000)
 test "moving all clips is one step" {
     let c = Client.alone(large())
-    let edits = [Edit.set_clip("s", "c$i", .Start(clock.MediaTime { ticks: i.to_i64() * 100 + 50 })) for i in 0..CLIPS]
+    let edits = [Edit.set_clip("s", "c$i", .Start(tempo.Time { ticks: i.to_i64() * 100 + 50 })) for i in 0..CLIPS]
     let _ = c.run("Move", move edits, .Strict)?
     assert c.project.scenes[0].duration().ticks == 300_050
     let _ = c.undo(.Strict)?

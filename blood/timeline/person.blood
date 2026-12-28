@@ -8,8 +8,8 @@ namespace timeline
 @derive(Copy, Eq, Show)
 pub enum By { Person, Agent }
 
-/// Whether the setting `field` of the clip is as a person wanted it.
-pub fn is_persons(c: project.Clip, field: str) -> bool { if c.human_fields is .Some(fields) { fields.contains(field) } else { false } }
+/// Whether the setting `field` of the clip is as a person wanted it. Marks on a clip no agent named say nothing.
+pub fn is_persons(c: project.Clip, field: str) -> bool { is_agents(c) && (if c.human_fields is .Some(fields) { fields.contains(field) } else { false }) }
 
 /// Adds the marks to edits a person made without the actions here: a setting, keyframes, a text. The actions mark
 /// what they change themselves. Only settings that get another value are marked.
@@ -44,8 +44,8 @@ pub struct Kept { pub edits: Vec<project.Edit>, pub kept: Vec<KeptField> }
 pub struct KeptField { pub scene: str, pub clip: str, pub field: str }
 
 /// Leaves out of an agent's edits what would change a setting that is a person's. For settings, keyframes and
-/// texts. Before an agent changes a start, a length, a track or a speed, ask `is_persons`: such an action has
-/// more edits than the one that would be left out.
+/// texts. An action that changes a start, a length, a track or a speed has more edits than the one that would be
+/// left out: called with `How.by` as `.Agent` it is refused as a whole, with `.Persons`.
 pub fn keep_persons(p: project.Project, move edits: Vec<project.Edit>) -> Kept {
     let out = Kept { edits: [], kept: [] }
     for e in move edits {
@@ -58,6 +58,14 @@ pub fn keep_persons(p: project.Project, move edits: Vec<project.Edit>) -> Kept {
                 }
             }
         }
+        if e is .In { scene, edit: .MoveClip { id, track, .. } } {
+            if p.scene(scene) is .Some(s) {
+                if s.clip(id) is .Some(c) {
+                    let there = s.find_track(track) is .Some(to) && s.find_clip(id) is .Some(at) && at.track == to
+                    if is_persons(c, "track") && !there { mark = .Some(KeptField { scene: scene.clone(), clip: id.clone(), field: "track" }) }
+                }
+            }
+        }
         if move mark is .Some(m) {
             if !out.kept.any({ k => k.scene == m.scene && k.clip == m.clip && k.field == m.field }) { out.kept.push(move m) }
         } else { out.edits.push(move e) }
@@ -65,11 +73,11 @@ pub fn keep_persons(p: project.Project, move edits: Vec<project.Edit>) -> Kept {
     out
 }
 
-/// Lets agents change these settings of the clips again, or all of them without `fields`.
+/// Lets agents change these settings of the clips again, or all of them without `fields`. Locked clips stay.
 pub fn release(s: project.Scene, clips: Vec<str>, fields: Option<Vec<str>>) -> Vec<project.Edit> fails { Refusal } {
-    need_clips(s, clips)?
+    let free = unlocked(s, clips)?
     let e = emit_for(s)
-    for id in clips {
+    for id in free {
         let c = s.clip(id) ?? continue
         let .Some(marks) = c.human_fields else { continue }
         let left = marks.clone()
@@ -82,6 +90,8 @@ pub fn release(s: project.Scene, clips: Vec<str>, fields: Option<Vec<str>>) -> V
 
 priv fn is_agents(c: project.Clip) -> bool { if c.agent_id is .Some(name) { !name.is_empty() } else { false } }
 
+priv fn mark_of(what: str, setting: str) -> str { "$what.$setting" }
+
 /// The mark for a change. Empty for one that leaves none.
 priv fn field_of(c: project.Clip, change: project.ClipChange) -> str {
     match change {
@@ -91,8 +101,8 @@ priv fn field_of(c: project.Clip, change: project.ClipChange) -> str {
         .Retime(_) => "retime",
         .Content(.Text(_)) => "caption",
         .Content(.Compound { .. }) => "angle",
-        .Param(x) => if x.key == "content" && c.content is .Text(.Some(_)) { "caption" } else { "params.${x.key}" },
-        .Animation(x) => if x.path.starts_with("effects.") || x.path.starts_with("masks.") { "" } else { "keyframes.${x.path}" },
+        .Param(x) => if x.key == "content" && c.content is .Text(.Some(_)) { "caption" } else { mark_of("params", x.key) },
+        .Animation(x) => if x.path.starts_with("effects.") || x.path.starts_with("masks.") { "" } else { mark_of("keyframes", x.path) },
         _ => "",
     }
 }
@@ -135,19 +145,54 @@ priv fn claim(s: project.Scene, mut w: Work) {
     for i in 0..w.pieces.len() {
         let from = if i < w.old { i } else { w.pieces[i].cut_from ?? continue }
         if w.pieces[i].gone || !w.pieces[i].asked { continue }
-        let old = clip_from(s, place_of(w, from))
-        if !is_agents(clip_of(s, w, i)) { continue }
-        let p = w.pieces[i]
-        let fields: Vec<str> = []
-        if p.start.sub(p.carried) != old.start || (p.placed && p.start != old.start) { fields.push("start") }
-        if p.duration != old.duration { fields.push("duration") }
-        if p.trim_start != old.trim_start { fields.push("trimStart") }
-        if p.row != p.was { fields.push("track") }
         let now = clip_of(s, w, i)
-        if !same_retime(now.retime, old.retime) { fields.push("retime") }
-        if now.content is .Compound { .. } && !same_content(now.content, old.content) { fields.push("angle") }
-        let marks = with_marks(now, fields)
+        if !is_agents(now) { continue }
+        let marks = with_marks(now, changed_fields(s, w, i, from))
         if marks == now.human_fields { continue }
         change(s, mut w, i) { mut c => c.human_fields = marks.clone() }
+    }
+}
+
+/// What the action gave the piece `i` another value for, next to the clip `from` that it is or was cut off from.
+priv fn changed_fields(s: project.Scene, w: Work, i: u64, from: u64) -> Vec<str> {
+    let old = clip_from(s, place_of(w, from))
+    let now = clip_of(s, w, i)
+    let p = w.pieces[i]
+    let fields: Vec<str> = []
+    if p.start.sub(p.carried) != old.start || (p.placed && p.start != old.start) { fields.push("start") }
+    if p.duration != old.duration { fields.push("duration") }
+    if p.trim_start != old.trim_start { fields.push("trimStart") }
+    if p.row != p.was { fields.push("track") }
+    if !same_retime(now.retime, old.retime) { fields.push("retime") }
+    if now.content is .Compound { .. } && !same_content(now.content, old.content) { fields.push("angle") }
+    fields
+}
+
+/// An agent's action that has to leave alone what a person set.
+priv fn is_guarded(how: How) -> bool { how.by == .Agent && !how.over }
+
+/// Whether a person set the start of the clip, so that it doesn't close up or make way for an agent's action.
+priv fn keeps_start(s: project.Scene, how: How, w: Work, i: u64) -> bool { is_guarded(how) && i < w.old && is_persons(old_clip(s, w, i), "start") }
+
+/// Refuses when the action changes what a person set on a clip that it was asked to change. A cut that takes
+/// nothing away changes no length: both parts keep the marks.
+priv fn need_free(s: project.Scene, w: Work) fails { Refusal } {
+    for i in 0..w.old {
+        if w.pieces[i].gone || !w.pieces[i].asked { continue }
+        let old = clip_from(s, place_of(w, i))
+        let .Some(marks) = old.human_fields else { continue }
+        if !is_agents(old) { continue }
+        let parts = heirs(w, i)
+        let length = tempo.Time.ZERO
+        for k in parts { length = length.add(w.pieces[k].duration) }
+        let touched: Vec<str> = []
+        for k in parts {
+            for f in changed_fields(s, w, k, i) {
+                if k != i && f != "angle" && f != "retime" { continue }
+                if f == "duration" && parts.len() > 1 && length == old.duration { continue }
+                if marks.contains(f) && !touched.contains(f) { touched.push(f.clone()) }
+            }
+        }
+        if !touched.is_empty() { fail .Persons { clip: w.pieces[i].id.clone(), fields: touched } }
     }
 }

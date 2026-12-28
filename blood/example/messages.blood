@@ -42,7 +42,7 @@ priv fn nudge(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
     let v = feature.Values.new()
     v.text("clip", id)
     v.whole("start", to)
-    .Does { label: "Nudge", edits: [project.Edit.set_clip(s.id, id, .Start(clock.MediaTime { ticks: to }))], values: v.done() }
+    .Does { label: "Nudge", edits: [project.Edit.set_clip(s.id, id, .Start(tempo.Time { ticks: to }))], values: v.done() }
 }
 
 /// Takes what follows the first line: the new name of a clip, as bytes.

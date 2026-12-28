@@ -14,7 +14,7 @@ fn draw_path(s: Editor, mut v: ui.View<Msg>) {
     v.row("path", ui.Box { h: px(th.path_h), gap: th.gap, align: .Center, style: bar, pad: ui.Insets.xy(th.edge, 0.0) }) { mut v =>
         for k in 0..=last {
             if k > 0 && k + fits <= last + 1 { continue }
-            let scene = s.p.scene(s.path[k].scene) ?? continue
+            let scene = s.work.project.scene(s.path[k].scene) ?? continue
             let name = scene_name(scene)
             v.row_at("stop", k, ui.Box { w: .Hug, h: .Fill, gap: th.gap, align: .Center }) { mut v =>
                 if k > 0 { let _ = say(s, mut v, "then", "›", th.quiet_text, 12.0) }

@@ -5,11 +5,11 @@ namespace project
 
 pub enum ClipChange {
     Name { to: str }
-    Start { to: clock.MediaTime }
-    Duration { to: clock.MediaTime }
-    TrimStart { to: clock.MediaTime }
-    TrimEnd { to: clock.MediaTime }
-    SourceDuration { to: Option<clock.MediaTime> }
+    Start { to: tempo.Time }
+    Duration { to: tempo.Time }
+    TrimStart { to: tempo.Time }
+    TrimEnd { to: tempo.Time }
+    SourceDuration { to: Option<tempo.Time> }
     Hidden { to: bool }
     Locked { to: bool }
     SourceAudio { to: bool }
