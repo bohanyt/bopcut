@@ -22,14 +22,14 @@ priv fn goes(path: str, from: f64, to: f64) -> str {
 
 test "a ground is dry until somebody makes it wet" {
     let wanted = "groundWet groundPuddles groundPuddleSize mediaId"
-    assert said_in_space("graphic", graphic_of("ground3d", "", ""), 0, wanted)? == "groundWet=0 groundPuddles=0 groundPuddleSize=600 mediaId=% "
+    assert said_in_space("graphic", graphic_of("ground3d", "", ""), 0, wanted)? == "groundWet=0.0 groundPuddles=0.0 groundPuddleSize=600.0 mediaId=% "
     let wet = graphic_of("ground3d", "\"groundShow\":\"color\",\"groundWet\":0.7,\"groundPuddles\":0.5,\"mediaId\":\"where\"", goes("params.groundWet", 0.25, 0.75))
-    assert said_in_space("graphic", wet, 120000, wanted)? == "groundWet=0.5 groundPuddles=0.5 groundPuddleSize=600 mediaId=where "
+    assert said_in_space("graphic", wet, 120000, wanted)? == "groundWet=0.5 groundPuddles=0.5 groundPuddleSize=600.0 mediaId=where "
 }
 
 test "light from a photo: which one, how far it is turned, and whether it is seen" {
     let wanted = "lightRoom mediaId lightTurn lightShown"
-    assert said_in_space("graphic", graphic_of("light3d", "", ""), 0, wanted)? == "lightRoom=sky mediaId=% lightTurn=0 lightShown=false "
+    assert said_in_space("graphic", graphic_of("light3d", "", ""), 0, wanted)? == "lightRoom=sky mediaId=% lightTurn=0.0 lightShown=false "
     let photo = graphic_of("light3d", "\"lightKind\":\"surroundings\",\"lightRoom\":\"photo\",\"mediaId\":\"place\",\"lightShown\":true", goes("params.lightTurn", 0.0, 90.0))
     assert said_in_space("graphic", photo, 60000, wanted)? == "lightRoom=photo mediaId=place lightTurn=22.5 lightShown=true "
 }
@@ -37,4 +37,9 @@ test "light from a photo: which one, how far it is turned, and whether it is see
 test "a wet part of a model, also with keyframes alone" {
     let road = ",\"mediaId\":\"street\",\"params\":{\"part.road.wet\":0.6}"
     assert said_in_space("image", "$road${goes("part.road.puddles", 0.0, 1.0)}", 60000, "part.road.wet part.road.puddles part.wall.wet")? == "part.road.wet=0.6 part.road.puddles=0.25 part.wall.wet=nothing "
+}
+
+test "a picture that is no model has none of a model's settings, although older projects keep them with it" {
+    let picture = ",\"mediaId\":\"poster\",\"params\":{\"modelPlacement\":\"fit\",\"part.road.wet\":1,\"transform.castShadow\":true}"
+    assert said_in_space("image", picture, 0, "modelPlacement part.road.wet transform.castShadow")? == "modelPlacement=nothing part.road.wet=nothing transform.castShadow=true "
 }

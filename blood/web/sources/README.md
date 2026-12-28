@@ -41,7 +41,7 @@ show.close();
 | `stop()` | Stops picture and sound at once. Answers the second |
 | `changed()` | Asks the film for its picture and sounds once more. Call it after every change of the project; it costs one frame. Sound that is already on its way is mixed anew |
 | `forget(name)` | A file has other bytes or is back: it is read again |
-| `still({ seconds, width, height })` | That moment as an `ImageBitmap`, with every frame of a video exact. For a cover or a picture for an agent. The canvas is not touched |
+| `still({ seconds, width, height, notes })` | That moment as an `ImageBitmap`, with every frame of a video exact. For a cover or a picture for an agent. The canvas is not touched. `notes`, when it is given, is a list that gets what could not be shown |
 | `export(…)` | See below |
 | `close()` | Lets go of everything. Not of a `device` or a `film` you gave |
 

@@ -141,6 +141,24 @@ try {
 		t.check(near(wide(facing), 160, 2) && near(high(facing), 90, 2), "one that faces the camera is flat to it from any side", `${wide(facing)}x${high(facing)}`);
 		await drawn("higher-camera", [image("a", "red.png", { scaleX: 0.25, scaleY: 0.25 }), camera({ cameraDistance: 7 }), graphic("camera3d", "second", { cameraDistance: 1.75 })], { isKept: false });
 		t.check(near(wide(await where("higher-camera", RED)), 320, 3), "of two cameras the higher one counts");
+
+		// Held: a movement kept as numbers, here the same at each of its two moments.
+		const hands = (...four) => ({ "held.like": "video", "held.curve": `h1:2:${Buffer.from(new Int16Array([...four, ...four]).buffer).toString("base64")}` });
+		const target = image("a", "red.png", { scaleX: 0.2, scaleY: 0.2 });
+		const lens = 180 / Math.tan((22.5 * Math.PI) / 180);
+		const tan = (degrees) => Math.tan((degrees * Math.PI) / 180);
+		await drawn("held", [target, camera(hands(400, 300, 0, 0))]);
+		const held = (await where("held", RED)).middle;
+		t.check(near(held[0], 320 - (lens * tan(4)) / Math.cos((3 * Math.PI) / 180), 1.5) && near(held[1], 180 + lens * tan(3), 1.5), "hands that turn a camera to the right and up move the picture to the left and down", String(held.map((m) => m.toFixed(1))));
+		await drawn("held-near", [target, camera(hands(0, 0, 0, 2000))], { isKept: false });
+		t.check(near(wide(await where("held-near", RED)), 128 * Math.exp(0.2), 2), "nearer makes it larger");
+		await drawn("held-rolled", [target, camera(hands(0, 0, 1000, 0))], { isKept: false });
+		await drawn("rolled", [target, camera({ cameraRoll: -10 })], { isKept: false });
+		t.check((await apart("held-rolled", "rolled")).most <= 1, "hands that roll it clockwise do what its own roll does the other way round");
+		const walk = await drawn("walk", [target, camera({ "held.like": "walk" })], { isKept: false, seconds: 1.3 });
+		const calm = await drawn("walk-later", [target, camera({ "held.like": "walk" })], { isKept: false, seconds: 1.5 });
+		const again = await drawn("walk", [target, camera({ "held.like": "walk" })], { isKept: false, seconds: 1.3 });
+		t.check(walk.print === again.print && walk.print !== calm.print, "somebody who walks holds it elsewhere at each moment, and at the same one always alike");
 	});
 
 	await part("models", async () => {
@@ -274,10 +292,12 @@ try {
 		t.check(same(white.colors[0], [231, 231, 231], 5), "in a white place a surface has its own colour", String(white.colors[0]));
 		const bright = await drawn("photo-bright", [ball, place("around-bright.png", { lightIntensity: 0.5 }), dark], { isKept: false });
 		t.check(same(bright.colors[0], [230, 230, 230], 5), "one brighter than white lights as much more", String(bright.colors[0]));
-		const parts = await drawn("photo-parts", [ball, place("around-parts.png", { lightShown: true }), dark], { at: [[0.05, 0.5], [0.5, 0.05]] });
-		t.check(parts.colors.every((c) => same(c, GREEN, 4)), "it stands behind the scene: a quarter in from its left edge is straight ahead", parts.colors.join(" "));
-		const turned = await drawn("photo-turned", [ball, place("around-parts.png", { lightShown: true, lightTurn: 90 }), dark], { at: [[0.05, 0.5]] });
-		t.check(same(turned.colors[0], RED, 4), "turned by 90 its middle is", String(turned.colors[0]));
+		const parts = await drawn("photo-parts", [ball, place("around-parts.png", { lightShown: true }), dark], { at: [[0.05, 0.5], [0.95, 0.5]] });
+		t.check(same(parts.colors[0], [255, 255, 0], 4) && same(parts.colors[1], GREEN, 4), "it stands behind the scene: a quarter in from its left edge is straight ahead", parts.colors.join(" "));
+		const turned = await drawn("photo-turned", [ball, place("around-parts.png", { lightShown: true, lightTurn: 90 }), dark], { at: [[0.05, 0.5], [0.95, 0.5]] });
+		t.check(same(turned.colors[0], GREEN, 4) && same(turned.colors[1], RED, 4), "turned by 90 its middle is", turned.colors.join(" "));
+		const inFloor = await drawn("photo-in-floor", [place("around-parts.png", { lightShown: true, lightTurn: 45 }), ground({ y: 60, groundShow: "color", groundColor: "#101010", groundWet: 1 }), camera({ cameraElevation: 12 }), dark], { at: [[0.5, 0.85]] });
+		t.check(inFloor.colors[0][1] > inFloor.colors[0][0] + 20 && inFloor.colors[0][1] > inFloor.colors[0][2] + 20, "a wet floor mirrors the photo that is seen", String(inFloor.colors[0]));
 		const [left, right] = (await drawn("photo-sides", [ball, place("around-parts.png"), dark], { at: [[0.42, 0.5], [0.58, 0.5]] })).colors;
 		t.check(right[0] > right[2] + 30 && left[2] > left[0] - 90 && right[1] < left[1] + 60, "each side has the light of what is there", `${left} and ${right}`);
 		const none = await ask("scene", { name: "photo-gone", text: scene([ball, place("gone.png"), dark]), files, seconds: 0, at: [[0.5, 0.5]] });

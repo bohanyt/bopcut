@@ -211,7 +211,18 @@ priv fn kind_settings(work: Work, c: project.Clip, local: f64) -> project.Params
     for e in c.params.entries_view() { if !is_said(e.key) { own.set(e.key, e.value.clone()) } }
     match c.content {
         .Text(_) => settled(.Text, "", own, c.animations, "", local),
-        .Graphic(kind) => settled(.Graphic, kind, own, c.animations, "params.", local),
+        .Graphic(kind) => {
+            let out = settled(.Graphic, kind, own, c.animations, "params.", local)
+            // The camera of a 3D scene turns where it stands, which its look cannot say.
+            if kind == "camera3d" && c.params.get_view("held.like") is .Some(_) {
+                let hand = hand_at(c.params, local / TICKS)
+                out.set("held.turn", .Number(hand.turn))
+                out.set("held.up", .Number(hand.up))
+                out.set("held.roll", .Number(hand.roll))
+                out.set("held.near", .Number(hand.near))
+            }
+            out
+        }
         .Image(media) if work.media.by_id.get_view(media) is .Some(facts) && facts.is_model => {
             // The parts of a model can have keyframes without a setting.
             for a in c.animations {
@@ -223,6 +234,12 @@ priv fn kind_settings(work: Work, c: project.Clip, local: f64) -> project.Params
             settled(.Model, "", own, c.animations, "", local)
         }
         _ => {
+            // Older projects keep the settings of a 3D model with every image.
+            if c.content is .Image(_) {
+                let kept = project.Params.new()
+                for e in own.entries_view() { if e.key.starts_with("transform.") { kept.set(e.key, e.value.clone()) } }
+                own = kept
+            }
             let out = settled(.Model, "none", own, c.animations, "", local)
             if drawn_box(work, c) is .Some(box) {
                 out.set("box.shape", .Number(box.shape))
@@ -238,7 +255,7 @@ priv fn is_said(key: str) -> bool {
     match key {
         "opacity" | "blendMode" | "motionBlur" | "volume" | "fadeIn" | "fadeOut" | "muted" | "pitch" | "audioEffect" | "audioEffectAmount" | "box.shape" | "box.fit" => true,
         "transform.faceCamera" | "transform.castShadow" | "transform.receiveShadow" => false,
-        _ => key.starts_with("transform.") || key.starts_with("shake.") || key.starts_with("animation.") || key.starts_with("transition."),
+        _ => key.starts_with("transform.") || key.starts_with("shake.") || key.starts_with("held.") || key.starts_with("animation.") || key.starts_with("transition."),
     }
 }
 

@@ -10,7 +10,7 @@ import { Ground, Lamps, ballsOf, fadedCaster } from "./lamps.js";
 import { Lens } from "./lens.js";
 import { copyOf, fitLamps, pose } from "./model.js";
 import { lightByPlace, lightWithFiles } from "./own-light.js";
-import { PUDDLE, atMoment, depthOf, fittedScale, shadingLight, unitsPerPixel } from "./scene.js";
+import { atMoment, depthOf, fittedScale, shadingLight, unitsPerPixel } from "./scene.js";
 import { applyShading } from "./shading.js";
 import { softened } from "./soft-edge.js";
 import { casts } from "./stage.js";
@@ -28,6 +28,8 @@ const CASTER = 4;
 const NEAR = 0.02;
 const FAR = 5000;
 const DEGREES = Math.PI / 180;
+/** How large a puddle on a part of a model is, in heights of the canvas. */
+const PUDDLE_ON_MODEL = 0.2;
 const TONES = { none: THREE.LinearToneMapping, natural: THREE.NeutralToneMapping, film: THREE.ACESFilmicToneMapping };
 const FRONT = new THREE.Vector3(0, 0, 1);
 
@@ -263,12 +265,13 @@ export class SpaceDrawing {
 			for (const [rank, { objects }] of last.entries()) for (const object of objects) object.renderOrder = rank + 1;
 
 			for (const { root, settings } of standing) sampleTextures(root, settings.pixelTextures);
-			const surfaces = this.#wetIn(space, floor, standing, unit);
+			const surfaces = this.#wetIn(space, floor, standing, canvas, unit);
 			if (surfaces.length) {
-				// Not in the mirror: a photo behind it all, which the surroundings show; the ground itself, and the pictures of models that were drawn by themselves.
-				const hidden = [behind, floor?.solid, floor?.soft, ...screens].filter(Boolean);
-				this.#wet.mirror(gl, camera, surfaces, { width, height }, (through) => {
+				this.#wet.mirror(gl, camera, surfaces, { width, height }, (through, own) => {
+					// Not in the mirror: what it lies on, and the pictures of models that were drawn by themselves, which are as the camera sees them.
+					const hidden = [...own.flatMap(({ meshes }) => meshes), ...screens].filter((object) => object.visible);
 					for (const object of hidden) object.visible = false;
+					behind?.position.copy(through.position);
 					cards.areLight = true;
 					gl.autoClear = true;
 					render(SOLID, through);
@@ -276,6 +279,7 @@ export class SpaceDrawing {
 					if (last.length) render(SEE_THROUGH, through);
 					gl.autoClear = true;
 					cards.areLight = false;
+					behind?.position.copy(camera.position);
 					for (const object of hidden) object.visible = true;
 				});
 				for (const { wear } of surfaces) undo.push(wear());
@@ -325,7 +329,7 @@ export class SpaceDrawing {
 	 * What is wet: the ground first, then parts of models, each at the height of its top. `wear()` has it drawn wet, once
 	 * the mirror pictures are there, and answers how it is dry again.
 	 */
-	#wetIn({ ground }, floor, standing, unit) {
+	#wetIn({ ground }, floor, standing, canvas, unit) {
 		const surfaces = [];
 		if (floor && ground.wet) {
 			const { amount, puddles, puddleSize, picture = null } = ground.wet;
@@ -339,6 +343,7 @@ export class SpaceDrawing {
 				mask: picture,
 				area: [at.x * unit, at.z * unit, 1 / (2 * size * unit)],
 				uniforms,
+				meshes: [floor.solid, floor.soft].filter(Boolean),
 				wear: () => {
 					this.#ground.wear(uniforms);
 					return () => this.#ground.wear(null);
@@ -367,9 +372,10 @@ export class SpaceDrawing {
 					height: box.max.y,
 					amount,
 					puddles,
-					puddleSize: PUDDLE * unit,
+					puddleSize: PUDDLE_ON_MODEL * canvas.height * unit,
 					mask: null,
 					uniforms: first,
+					meshes: twins.map(({ mesh }) => mesh),
 					wear: () => {
 						for (const other of others) for (const key in first) other[key].value = first[key].value;
 						for (const { mesh, after } of twins) mesh.material = after;

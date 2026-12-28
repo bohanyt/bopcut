@@ -245,13 +245,19 @@ export class Wet {
 
 	/**
 	 * The mirror pictures for `surfaces`, each with its `height`, `amount`, `puddles`, `puddleSize`, `mask` and `area`, and
-	 * the `uniforms` that are told of them. `draw(camera)` draws the space into the picture that is set, as light.
+	 * the `uniforms` that are told of them. `draw(camera, own)` draws the space into the picture that is set, as light;
+	 * `own` are the surfaces that show it, which are not in it.
 	 */
 	mirror(gl, camera, surfaces, { width, height }, draw) {
-		const mirrors = [];
+		const levels = [];
 		for (const surface of surfaces) {
-			let mirror = mirrors.find((one) => Math.abs(one.height - surface.height) <= LEVEL);
-			if (!mirror && mirrors.length < MOST) mirrors.push((mirror = this.#mirror(gl, camera, surface.height, mirrors.length, width, height, draw)));
+			const level = levels.find((one) => Math.abs(one.height - surface.height) <= LEVEL);
+			if (level) level.own.push(surface);
+			else if (levels.length < MOST) levels.push({ height: surface.height, own: [surface] });
+		}
+		const mirrors = levels.map(({ height: level, own }, nth) => ({ own, ...this.#mirror(gl, camera, level, nth, width, height, (seen) => draw(seen, own)) }));
+		for (const surface of surfaces) {
+			const mirror = mirrors.find(({ own }) => own.includes(surface));
 			const { wetMirror, wetMatrix, wetWorld, wetHow, wetSize, wetMask, wetArea } = surface.uniforms;
 			wetMirror.value = mirror?.target?.texture ?? this.#none();
 			if (mirror) wetMatrix.value.copy(mirror.matrix);
@@ -268,7 +274,7 @@ export class Wet {
 	#mirror(gl, camera, height, nth, wide, high, draw) {
 		const matrix = new THREE.Matrix4();
 		const seen = mirroredCamera(camera, height, matrix);
-		if (!seen) return { height, matrix, target: null };
+		if (!seen) return { matrix, target: null };
 		const [across, down] = [wide, high].map((side) => Math.max(1, Math.ceil(side / 2)));
 		const key = `${across}x${down}:${nth}`;
 		const target = this.#targets.get(key) ?? new THREE.WebGLRenderTarget(across, down, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
@@ -281,7 +287,7 @@ export class Wet {
 		} finally {
 			gl.setRenderTarget(null);
 		}
-		return { height, matrix, target };
+		return { matrix, target };
 	}
 
 	#none() {

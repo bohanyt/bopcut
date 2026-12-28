@@ -5,13 +5,15 @@ Plain modules, no build step. three.js is the library; it is loaded when a proje
 | file | holds |
 |---|---|
 | `source.js` | `space3d`: the 3D source of a player. All a caller needs |
-| `scene.js` | what the frame says of a 3D scene, as numbers: things and their places, camera, lights, ground. No three.js |
+| `scene.js` | what the frame says of a 3D scene, as numbers: things and their places, the camera and the hands that hold it, lights, ground. No three.js |
 | `settings.js` | what a model's settings say, as numbers; the clock of its animations. No three.js |
 | `flats.js` | pictures of flat clips on their way from the drawer (WebGPU) to three.js (WebGL) |
 | `draw.js` | `Painter`: one graphics context, the models read for it, a model alone or a whole space drawn at a moment |
 | `space.js` | a space drawn: things, light, shadow, camera, moments of a motion blur |
 | `cards.js` | flat clips as cards that stand in a space |
 | `lamps.js`, `around.js`, `own-light.js` | lights and their shadows, the ground; light from all around; lamps in the files of models |
+| `wet.js` | wet floors and wet parts of models: the scene seen from below the floor, and where it shows |
+| `photo.js` | a photo once around the scene as light |
 | `lens.js`, `average.js` | dark corners, glow, blur, tone; the mean of several pictures |
 | `model.js`, `parse.js` | a model posed at a moment; reads `.glb` and `.gltf` |
 | `stage.js`, `shading.js`, `outline.js`, `soft-edge.js`, `textures.js` | a model alone: light, ground, sky; flat and cartoon shading, the line around it, a soft edge, pixel art |
@@ -47,7 +49,9 @@ The version is in `package.json` here. Without them 3D clips are left out and `n
 
 ## Not yet
 
-- Wet floors, light from a photo, held cameras, hands that hold a part (`hold.*`).
+- Hands that hold a part (`hold.*`).
+- More than two wet heights in one scene: the ground and the first part of a model.
+- Raw `.hdr` files as a photo: only one an earlier editor already kept as a picture.
 - Texts with a thickness (`text3d.enabled`): a note says so.
 - Motion blur of settings, such as a camera that goes round, or of what a model does. The frame gives settings only for the moment itself; places are blurred.
 - Models packed with Draco or KTX2, and other formats than glTF: a note says so.

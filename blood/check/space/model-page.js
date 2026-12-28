@@ -159,14 +159,15 @@ const pictures = new Map();
 
 /** The exact picture of a second, kept as `name`: its print and the colours at `at`, shares of its width and height. */
 report.still = async ({ name, seconds, at = [], png = false, ...size }) => {
-	const image = await show.still({ seconds, ...size });
+	const notes = [];
+	const image = await show.still({ seconds, notes, ...size });
 	const ink = copyOf(image);
 	image.close();
 	const picture = ink.getImageData(0, 0, ink.canvas.width, ink.canvas.height);
 	pictures.set(name, picture);
 	const { width, height, data } = picture;
 	const colors = at.map(([u, v]) => [...data.subarray((Math.floor(v * height) * width + Math.floor(u * width)) * 4).subarray(0, 3)]);
-	return { print: printOf(picture), colors, width, height, notes: show.notes, png: png ? await base64(ink.canvas) : null };
+	return { print: printOf(picture), colors, width, height, notes, png: png ? await base64(ink.canvas) : null };
 };
 /** Another project in the same page, and its picture. */
 report.scene = async ({ text, files, ...what }) => {

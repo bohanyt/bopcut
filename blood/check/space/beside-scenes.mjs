@@ -44,5 +44,6 @@ export const cases = [
 	{ name: "floor-where", ops: space({ ...floor({ groundColor: "#30343c", groundWet: 0.9, groundSize: 900 }), asset: { path: FILES.where, type: "image", name: "where" }, name: "where" }, ...things, sun(), camera()) },
 	{ name: "photo", ops: space(floor(), ...things, photo({ lightTurn: 60 }), sun(), camera({ cameraTone: "natural" })) },
 	{ name: "photo-shown", ops: space(floor({ groundColor: "#30343c", groundWet: 0.8, groundSize: 1500 }), ...things, photo({ lightTurn: 100, lightShown: true }), sun({ lightIntensity: 1.5 }), camera({ cameraTone: "natural" })) },
+	{ name: "space-held", times: [0.6, 2.3], ops: space(floor(), ...things, sun(), camera({ "held.like": "walk", "held.strength": 1.5, "held.smooth": 0.3, "held.start": 0.4 })) },
 	{ name: "space-moves", times: [1, 3], ops: space(floor(), ...things, sun(), camera({}, { keyframes: [{ path: "cameraOrbit", time: 0, value: -40, easing: "ease-in-out" }, { path: "cameraOrbit", time: 4, value: 40 }] })) },
 ];

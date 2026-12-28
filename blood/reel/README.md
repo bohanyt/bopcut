@@ -222,6 +222,7 @@ Three graphics draw nothing themselves. In a frame that isn't a space they don't
 | `cameraFov` | degrees from the top of the picture to its bottom, 5 to 150, as a rule 45 |
 | `cameraBlur`, `cameraGlow`, `cameraCorners` | 0 to 100: blur away from the point it looks at, glow of bright things, dark corners where things meet |
 | `cameraTone`, `cameraExposure` | `none`, `natural` or `film`; -5 to 5 stops |
+| `held.turn`, `held.up`, `held.roll`, `held.near` | only for a camera in somebody's hands: degrees it is turned where it stands, to its right, up and clockwise, and how much nearer it comes along the way it looks (things are `exp` of it larger) |
 
 Without a camera: orbit, elevation, roll 0, distance 3.5, 45 degrees, at the middle of the canvas.
 

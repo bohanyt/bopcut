@@ -334,11 +334,13 @@ export class Show {
 		this.changed();
 	}
 
-	/** The picture of a second as an ImageBitmap, everything in it exact. */
-	async still({ seconds = this.time, width = this.#film.width, height = this.#film.height, film = this.#film } = {}) {
+	/** The picture of a second as an ImageBitmap, everything in it exact. `notes`: a list that gets what could not be shown. */
+	async still({ seconds = this.time, width = this.#film.width, height = this.#film.height, film = this.#film, notes = null } = {}) {
 		const exact = new Exact(this.#device, film, { width, height, address: this.#address, space: this.#space });
 		try {
-			return await createImageBitmap(await exact.draw(seconds));
+			const picture = await createImageBitmap(await exact.draw(seconds));
+			notes?.push(...exact.sources.notes);
+			return picture;
 		} finally {
 			exact.close();
 		}

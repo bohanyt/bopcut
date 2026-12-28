@@ -38,13 +38,13 @@ const readerOf = (settings) => ({
 
 export const REST_CAMERA = Object.freeze({ orbit: 0, elevation: 0, roll: 0, distance: DISTANCE, fov: FOV, target: { x: 0, y: 0, z: 0 }, look: null, tone: null });
 
-/** The camera that a layer `camera3d` is, with `look` for its place. It looks at that place, and its turn rolls it. */
-export function cameraOf({ settings }, look) {
+/** The camera that a layer `camera3d` is, with `look` for its place. It looks at that place, and its turn rolls it. `unit`: a pixel in units. */
+export function cameraOf({ settings }, look, unit) {
 	const { number, choice } = readerOf(settings);
 	const share = (name) => number(name, 0, 0, 100) / 100;
 	const added = { blur: share("cameraBlur"), glow: share("cameraGlow"), corners: share("cameraCorners") };
 	const tone = { kind: choice("cameraTone", "none", "natural", "film"), exposure: number("cameraExposure", 0, -5, 5) };
-	return {
+	const camera = {
 		orbit: radians(number("cameraOrbit", 0)),
 		elevation: radians(number("cameraElevation", 0, -89, 89)),
 		roll: radians(number("cameraRoll", 0) + look.turn),
@@ -54,6 +54,43 @@ export function cameraOf({ settings }, look) {
 		look: added.blur + added.glow + added.corners > 0 ? added : null,
 		tone: tone.kind !== "none" || tone.exposure !== 0 ? tone : null,
 	};
+	const [turn, up, roll, near] = ["turn", "up", "roll", "near"].map((name) => number(`held.${name}`, 0));
+	return turn || up || roll || near ? inHands(camera, { turn, up, roll, near }, unit) : camera;
+}
+
+/**
+ * A camera as hands hold it: it stays where it is and is turned about its own axes, so the place it looks at moves and
+ * the picture goes the other way. Nearer is along the way it looks.
+ */
+export function inHands(camera, { turn, up, roll, near }, unit) {
+	const far = (camera.distance * Math.exp(-near)) / unit;
+	const { target } = camera;
+	const mix = (a, b, cos, sin) => a.map((each, i) => each * cos + b[i] * sin);
+	const cross = ([a, b, c], [x, y, z]) => [b * z - c * y, c * x - a * z, a * y - b * x];
+	const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+	const level = (orbit) => [Math.cos(orbit), 0, -Math.sin(orbit)];
+	// Its own axes: from what it looks at to it, to its right and up, with its roll.
+	const back = towardCamera(camera);
+	const flat = level(camera.orbit);
+	const upright = cross(back, flat);
+	const right = mix(flat, upright, Math.cos(camera.roll), Math.sin(camera.roll));
+	const above = mix(upright, flat, Math.cos(camera.roll), -Math.sin(camera.roll));
+	const eye = { x: target.x + back[0] * far, y: target.y - back[1] * far, z: target.z + back[2] * far };
+	// To its right about what is up for it, then up about its new right, then clockwise about the way it looks.
+	const [a, b, c] = [turn, up, roll].map(radians);
+	const back1 = mix(back, right, Math.cos(a), -Math.sin(a));
+	const right1 = mix(right, back, Math.cos(a), Math.sin(a));
+	const back2 = mix(back1, above, Math.cos(b), -Math.sin(b));
+	const above2 = mix(above, back1, Math.cos(b), Math.sin(b));
+	const right3 = mix(right1, above2, Math.cos(c), -Math.sin(c));
+	// The way back as the angles a camera is kept in. Over the top it looks down the other side; straight up or down is not one of them.
+	const most = radians(89.9);
+	const elevation = Math.max(-most, Math.min(most, Math.asin(Math.max(-1, Math.min(1, back2[1])))));
+	const orbit = Math.atan2(back2[0], back2[2]);
+	const held = { ...camera, orbit, elevation, distance: far * unit };
+	const way = towardCamera(held);
+	const flat3 = level(orbit);
+	return { ...held, roll: Math.atan2(dot(right3, cross(way, flat3)), dot(right3, flat3)), target: { x: eye.x - way[0] * far, y: eye.y + way[1] * far, z: eye.z - way[2] * far } };
 }
 
 /** From what the camera looks at to the camera, one unit long: x right, y up, z towards the viewer. */
@@ -94,8 +131,8 @@ export function lightOf({ settings, look }) {
 	};
 }
 
-/** How large a puddle is when nothing says it, in pixels of the canvas. */
-export const PUDDLE = 600;
+/** How large a puddle of the ground is when nothing says it, in pixels of the canvas. */
+const PUDDLE = 600;
 
 /** The ground that a layer `ground3d` is. */
 export function groundOf({ settings, look }) {
@@ -235,7 +272,7 @@ export function sceneOf(frame, isSolid) {
 		else if (layer.name === "light3d") lights.unshift(lightOf(layer));
 		else ground = groundOf(layer);
 	}
-	const cameras = camera ? (camera.motion.length ? camera.motion : [camera.look]).map((look) => cameraOf(camera, look)) : [REST_CAMERA];
+	const cameras = camera ? (camera.motion.length ? camera.motion : [camera.look]).map((look) => cameraOf(camera, look, unitsPerPixel(frame.height))) : [REST_CAMERA];
 	return { things, cameras, ground, lights: lightsOf(lights, ground), moments: Math.max(cameras.length, ...things.map(({ places }) => places.length)) };
 }
 
