@@ -236,6 +236,7 @@ Frozen. A change that an older reader can't ignore raises `STEP_FORMAT`; a reade
 | `replaceScene` | `id`, `value`, `keys` |
 | `setSettings` | `value` |
 | `openScene` | `id` |
+| `setData` | `key`, `to`, `at`: what a package keeps in the project as a whole (`packageData` of the file). Without `to` it is taken away |
 | `insertClip` | `scene`, `track`, `value`, `hint`, `home`: `{value, layer, before}` |
 | `removeClip` | `scene`, `id`, `andTrack` |
 | `replaceClip` | `scene`, `id`, `value` |

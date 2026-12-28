@@ -97,6 +97,35 @@ test "remove the scene with a note without an id" { check_edit(.RemoveScene { id
 test "change the settings" {
     check_edit(.SetSettings { settings: Box.new(Settings { fps: tempo.Rate.AT_60, canvas: Size { width: 10.0, height: 10.0 } }) })?
 }
+test "what a package keeps in the project comes, changes and goes, and stays when the clips go" {
+    check_edit(Edit.set_data("review.goal.jump", .Some(.Json("{\"items\":[1,null]}"))))?
+    let p = open(samples.EVERYTHING)?
+    let before = save(p)
+    let _ = p.apply(Edit.set_data("a.one", .Some(.Text("x"))))?
+    let _ = p.apply(Edit.set_data("b.two", .Some(.Number(2.0))))?
+    assert save(p).ends_with(r#""packageData":{"a.one":"x","b.two":2}}"#) && save(open(save(p))?) == save(p)
+    let _ = p.apply(.RemoveScene { id: "s-cam" })?
+    assert p.data.text("a.one") == .Some("x")
+    // Taken away and brought back it is where it was.
+    let full = save(p)
+    let back = p.apply(Edit.set_data("a.one", .None))?
+    assert p.data.len() == 1 && back.json() == r#"{"do":"setData","key":"a.one","to":"x","at":0}"#
+    let _ = p.apply(move back)?
+    assert save(p) == full
+    // Nothing kept: the file is as if there never was any.
+    let q = open(before)?
+    let gone = q.apply(Edit.set_data("a.one", .Some(.Flag(true))))?
+    let _ = q.apply(move gone)?
+    assert save(q) == before
+    assert refusal(Edit.set_data("a.one", .Some(.Json("{no")))) is .Some(.Unwritable { .. })
+}
+test "two writers change what a package keeps: a strict step that saw something else is refused" {
+    let c = Client.new(open(samples.EVERYTHING)?, "a", 0, 1)
+    let _ = c.run("Goal", [Edit.set_data("review.goal", .Some(.Text("mine")))], .Strict)?
+    let theirs = Step { writer: "b", seq: 1, label: "Goal", edits: [Edit.set_data("review.goal", .Some(.Text("theirs")))], back: [Edit.set_data("review.goal", .None)] }
+    let out = c.receive(1, theirs.json())?
+    assert out.set_aside.len() == 1 && c.project.data.text("review.goal") == .Some("theirs")
+}
 test "open another scene, and never refuse it" {
     check_edit(.OpenScene { id: "s-cam" })?
     let p = open(samples.EVERYTHING)?

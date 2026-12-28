@@ -17,7 +17,7 @@ A feature package holds the rules of one part of the editor: what a message does
 
 The scripts of the checks take the names from there, so every feature package is checked and tested on its own. After a merge, run `node check/features.mjs` again.
 
-A package keeps its own data in the settings of a clip (`project.Edit.set_param`), under names that begin with its prefix. It adds no kind of edit: that is a change of `project` (`NOTES.md`).
+What a package keeps about one clip goes in the settings of that clip (`project.Edit.set_param`), and what it keeps about the project in `Project.data` (`project.Edit.set_data`); both under names that begin with its prefix, as `review.goal.jump`. What lies on a clip goes and is copied with that clip; what lies in the project stays, also when no clip is left. It adds no kind of edit: that is a change of `project` (`NOTES.md`).
 
 ## A call
 
@@ -140,6 +140,10 @@ Undo takes a feature's step back like any other:
 ```
 
 After these, and one more undo, the project saves to the bytes of `samples/project.json`. `check.mjs` checks that too.
+
+## Clips that wait for the person
+
+An agent can stage an edit for the person (`review.note` with `"review":true`). Until the person keeps or rejects it, `core` refuses each step of an agent's message that changes, moves or removes a clip the note holds, or the note itself: a package does not have to ask, and `"over"` does not help. A change before such a clip is free; the clip goes along and `core` moves its note with it, in the same step. An agent is a writer named `agent`, or `agent-` and more. What it sends with `"person":true` counts as the person's. Undo takes back only the writer's own last step and is not held.
 
 ## Several messages as one step
 

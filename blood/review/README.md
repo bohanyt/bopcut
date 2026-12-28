@@ -20,7 +20,7 @@ What a person and an agent tell each other about a timeline: notes and their ans
 | `review.resolve` | `note`, `resolved` | Marks it as done, or opens it again |
 | `review.delete` | `note` | An agent only takes away its own that nobody answered |
 | `review.note` with `"review":true` | | Stages an edit: its clips are held until the person answers. Without `clip` those across the span, or on both sides of the frame |
-| `review.held` | `clip` | What is held, or whether this clip is |
+| `review.held` | `clip` | What is held, or whether this clip is. No other package has to ask: `core` refuses each step of an agent's message that changes, moves or removes a held clip, or its note, also with `"over":true` (`held_after`). What is before a held clip may change; the clip then goes along, and its note with it |
 | `review.keep`, `review.reject` | `note`, `undone` | The person's answer. `undone` says that the edit was taken back already; otherwise the note tells the agent to |
 
 `agent.note`, `agent.resolve_note` and `agent.delete_note` write the same notes, in fewer words.
