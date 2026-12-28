@@ -1438,6 +1438,7 @@ export class Agents {
 		const things = this.wants.of(name);
 		const filled = {};
 		const own = {};
+		const notes = [];
 		const { [OUTSIDE]: outside = {} } = sent;
 		for (const thing of ["found", "fetched", "look", "paths"]) {
 			if (!things.has(thing)) continue;
@@ -1534,19 +1535,24 @@ export class Agents {
 				// A compound clip plays no file: the words of those that sound inside, by their ids.
 				const inside = this.#heardInside(seat, sent) ?? [];
 				const said = inside.map((one) => [one, this.outside.words(project, one)]).filter(([, words]) => words);
-				if (said.length) filled.words = Object.fromEntries(said);
-				else if (inside.length) {
-					const by = inside.find((one) => !(bin.files ?? []).find(({ id: other }) => other === one)?.heard);
+				const unheard = inside.filter((one) => !said.some(([id]) => id === one) && !(bin.files ?? []).find(({ id }) => id === one)?.heard);
+				if (said.length) {
+					filled.words = Object.fromEntries(said);
+					// Half of the captions look like all of them, unless it is said.
+					const way = this.wants.of("text.hear").size ? `Send {"do":"text.hear","clips":["${sent.clip}"]} while the project is open in the editor` : 'Send them with "media.words"';
+					if (unheard.length) notes.push(`Without captions: ${some(unheard, 5)}, which ${unheard.length > 1 ? "have" : "has"} no words yet. ${way}, then this again with "replace":true.`);
+				} else if (inside.length) {
+					const [by] = unheard;
 					if (!by) return { why: `Nobody speaks in what was heard of the files in "${sent.clip}": ${some(inside, 5)}.` };
 					return { why: noWords(by, `, which plays in "${sent.clip}",`) };
 				}
 			}
 		}
-		return { things, body, fields: { ...filled, ...sent, ...own } };
+		return { things, body, notes, fields: { ...filled, ...sent, ...own } };
 	}
 
 	/**
-	 * What a page sends with a message at its own seat: `{ fields, after }`, filled as an agent's
+	 * What a page sends with a message at its own seat: `{ fields, after, notes }`, filled as an agent's
 	 * message is (given-http.js).
 	 */
 	async givenTo(project, name, fields = {}) {
@@ -1558,9 +1564,9 @@ export class Agents {
 			delete ready.do;
 		}
 		return this.#at(project, "page", ({ seat }) => {
-			const { why, body, fields: filled } = this.#given(seat, project, name, ready);
+			const { why, body, notes, fields: filled } = this.#given(seat, project, name, ready);
 			if (why) throw new Refusal("call", why);
-			return { fields: filled, ...(body && { after: typeof body === "string" ? body : decoder.decode(body) }) };
+			return { fields: filled, ...(notes.length && { notes }), ...(body && { after: typeof body === "string" ? body : decoder.decode(body) }) };
 		});
 	}
 
@@ -1720,7 +1726,7 @@ export class Agents {
 					return no(error.message, { do: name });
 				}
 			}
-			const text = [answer.text && decoder.decode(answer.text), ...(op[NOTES] ?? [])].filter(Boolean).join("\n");
+			const text = [answer.text && decoder.decode(answer.text), ...(op[NOTES] ?? []), ...given.notes].filter(Boolean).join("\n");
 			return { ok: true, do: name, seq: answer.seq, got, ...(text && { text }) };
 		}
 		if (answer.kind === "call" && answer.same) return no(`There is no operation "${name}". ${known()}`, { do: name });

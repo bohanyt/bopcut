@@ -276,19 +276,28 @@ test("the words of a recording: kept beside the project, read as lines, and give
 });
 
 test("captions of a compound clip need only its id: the words of the files inside are given", TIME, async (t) => {
-	const { agents } = await start(t);
-	await agents.tool("do", { ops: [{ do: "new", name: "Box" }, { do: "media.add", path: "take 1.mp4" }, { do: "place", media: "take-1", duration: 10, id: "take" }] });
-	const { results } = await agents.tool("do", { ops: [{ do: "compound", clips: ["take"], name: "Shore, both takes" }] });
+	const { at, agents } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "Box" }, { do: "media.add", path: "take 1.mp4" }, { do: "media.add", path: `${at.more}/take 1.mp4`, id: "guest" }, { do: "place", media: "take-1", duration: 10, id: "take" }, { do: "place", media: "guest", start: 10, duration: 5, id: "second" }] });
+	const { results } = await agents.tool("do", { ops: [{ do: "compound", clips: ["take", "second"], name: "Shore, both takes" }] });
 	assert.equal(results[0].ok, true, results[0].why);
 	const [, clip] = /(\S+) compound /.exec(await one(agents, { do: "read" }));
 	assert.match(await one(agents, { do: "text.caption", clip }), /The file "take-1", which plays in ".+", has no words yet\. Send them once with .*or send text\.hear/);
-	await one(agents, { do: "media.words", media: "take-1", words: [], heard: [[0, 5]] });
-	assert.match(await one(agents, { do: "text.caption", clip }), /Nobody speaks in what was heard of the files in ".+": take-1\./);
+	for (const media of ["take-1", "guest"]) await one(agents, { do: "media.words", media, words: [], heard: [[0, 5]] });
+	assert.match(await one(agents, { do: "text.caption", clip }), /Nobody speaks in what was heard of the files in ".+": take-1, guest\./);
 	await one(agents, { do: "media.words", media: "take-1", words: [["Under", 6, 6.4], ["water", 6.4, 6.9]] });
 	const { fields } = await agents.givenTo("box", "text.caption", { clip });
 	assert.deepEqual(fields.words, { "take-1": [{ text: "Under", start: 6, end: 6.4 }, { text: "water", start: 6.4, end: 6.9 }] });
-	assert.match(await one(agents, { do: "text.caption", clip }), /^1 text\.caption: ok /);
+	// In one of them nobody speaks, and nothing is missing.
+	const whole = await one(agents, { do: "text.caption", clip });
+	assert.match(whole, /^1 text\.caption: ok /);
+	assert.doesNotMatch(whole, /Without captions/);
 	assert.match(await one(agents, { do: "text.list" }), /water/);
+	// One that nobody listened to yet is named, with the way to its words.
+	await agents.tool("do", { ops: [{ do: "undo" }, { do: "media.add", path: "voice.wav", duration: 4 }, { do: "place", media: "voice", kind: "audio", start: 20, duration: 4, id: "talk" }] });
+	await agents.tool("do", { ops: [{ do: "compound", clips: [clip, "talk"], name: "Shore and talk" }] });
+	const [, outer] = /(\S+) compound /.exec(await one(agents, { do: "read" }));
+	assert.match(await one(agents, { do: "text.caption", clip: outer }), /^1 text\.caption: ok .*\n(.*\n)*Without captions: voice, which has no words yet\. Send \{"do":"text\.hear","clips":\[".+"\]\} while the project is open in the editor, then this again with "replace":true\./);
+	assert.match((await agents.givenTo("box", "text.caption", { clip: outer })).notes[0], /^Without captions: voice,/);
 });
 
 test("words of a part of a recording join those that are there, and who asks learns which seconds were heard", TIME, async (t) => {
