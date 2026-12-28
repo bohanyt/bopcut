@@ -69,17 +69,19 @@ priv fn part_of(size: project.Size, a: Box4) -> Box4 {
     Box4 { left: (a.left - 0.5) * size.width, top: (a.top - 0.5) * size.height, right: (a.right - 0.5) * size.width, bottom: (a.bottom - 0.5) * size.height }
 }
 
-/// What the object `key` has under `id`.
-priv fn sent_for(ask: std.json.DocNode, key: str, id: str) -> Option<std.json.DocNode> from { ask } fails { animation.Stop } {
-    let all = ask.get(key) ?? return .None
-    if all.is_null() { return .None }
+/// Whether the message has `key`, which holds something for each id.
+priv fn has_ids(ask: std.json.DocNode, key: str) -> bool fails { animation.Stop } {
+    if !feature.has(ask, key) { return false }
+    let all = ask.get(key) ?? return false
     if !all.is_object() { fail animation.stop("\"${key}\" is an object with ids, as \"${key}\":{\"m1\":${if key == "sizes" { "[1920,1080]" } else { "[0.1,0,0.9,1]" }}}.") }
-    let at = all.get(id) ?? return .None
-    if at.is_null() { .None } else { .Some(at) }
+    true
 }
 
 priv fn sent_size(ask: std.json.DocNode, id: str) -> Option<project.Size> fails { animation.Stop } {
-    let at = sent_for(ask, "sizes", id)? ?? return .None
+    if !has_ids(ask, "sizes")? { return .None }
+    let all = ask.get("sizes") ?? return .None
+    let at = all.get(id) ?? return .None
+    if at.is_null() { return .None }
     let (width, height) = pair_of(at) ?? fail animation.stop("\"sizes\" has [width,height] for each id.")
     if !(width > 0.0 && height > 0.0 && width < 1000000.0 && height < 1000000.0) { fail animation.stop("\"sizes\" has [width,height] in pixels for each id.") }
     .Some(project.Size { width, height })
@@ -87,7 +89,10 @@ priv fn sent_size(ask: std.json.DocNode, id: str) -> Option<project.Size> fails 
 
 /// The part of a clip that has something in it: [left, top, right, bottom] as shares of its box.
 priv fn sent_area(ask: std.json.DocNode, id: str) -> Option<Box4> fails { animation.Stop } {
-    let at = sent_for(ask, "areas", id)? ?? return .None
+    if !has_ids(ask, "areas")? { return .None }
+    let all = ask.get("areas") ?? return .None
+    let at = all.get(id) ?? return .None
+    if at.is_null() { return .None }
     let numbers: Vec<f64> = []
     for i in 0..at.len() { if at.at(i) is .Some(x) { numbers.push(x.as_f64() ?? -9.0) } }
     if numbers.len() != 4 || numbers.any({ x => !(x >= 0.0 && x <= 1.0) }) || numbers[0] >= numbers[2] || numbers[1] >= numbers[3] {

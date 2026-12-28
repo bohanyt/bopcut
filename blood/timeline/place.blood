@@ -270,5 +270,7 @@ pub fn insert_on_main(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>,
         w.pieces[i].asked = true
         w.pieces[i].placed = true
     }
-    Inserted { edits: finish(s, how, mut ids, move w)?, line }
+    // The track closed up over what left, so it also starts at 0 where gaps stay open.
+    let closing_up = if how.ripple == .Off { How { ripple: .Main, ..how } } else { how }
+    Inserted { edits: finish(s, closing_up, mut ids, move w)?, line }
 }

@@ -91,18 +91,18 @@ test "a transition stays at its cut" {
     assert look(in_part) == "video v: x 4-5 +4\nmain m: a 0-4, b 4-4.5, n1 4.5-8 +0.5"
 }
 
-test "a transition on the main track goes with its clips and leaves no gap" {
+test "a transition on the main track goes with its clips, and leaves no gap where gaps close" {
     let s = scene_of("main m: a 0-4, x 4-5 +4, b 5-9, d 9-11")
     s.tracks.main.clips[1].links = project.Links { transition_of: .Some("b"), transition_from: .Some("a") }
-    for ripple in [Ripple.Off, .Main] {
-        assert look(after(s, delete(s, closing(ripple), mut fresh(), ["a"])?)?) == "main m: b 0-4, d 4-6"
-        assert look(after(s, delete(s, closing(ripple), mut fresh(), ["a", "b"])?)?) == "main m: d 0-2"
-    }
+    assert look(after(s, delete(s, steady(), mut fresh(), ["a"])?)?) == "main m: b 5-9, d 9-11"
+    assert look(after(s, delete(s, closing(.Main), mut fresh(), ["a"])?)?) == "main m: b 0-4, d 4-6"
+    assert look(after(s, delete(s, steady(), mut fresh(), ["a", "b"])?)?) == "main m: d 9-11"
+    assert look(after(s, delete(s, closing(.Main), mut fresh(), ["a", "b"])?)?) == "main m: d 0-2"
     assert look(after(s, delete(s, closing(.Main), mut fresh(), ["b"])?)?) == "main m: a 0-4, d 4-6"
     // Out of its place, and the cut opens: it goes as well.
     let first = scene_of("main m: x 0-1 +4, d 1-3, a 3-7, b 7-11")
     first.tracks.main.clips[0].links = project.Links { transition_of: .Some("b"), transition_from: .Some("a") }
-    assert look(after(first, trim_end(first, steady(), mut fresh(), ["a"], sec(-1.0))?)?) == "main m: d 0-2, a 2-5, b 6-10"
+    assert look(after(first, trim_end(first, steady(), mut fresh(), ["a"], sec(-1.0))?)?) == "main m: d 1-3, a 3-6, b 7-11"
 }
 
 test "a transition that runs out of footage holds the last picture" {

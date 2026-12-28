@@ -57,7 +57,8 @@ priv fn new_controller(ask: std.json.DocNode, p: project.Project, s: project.Sce
     c.params.set("transform.positionX", .Number(tidied(middle_x(b))))
     c.params.set("transform.positionY", .Number(tidied(middle_y(b))))
     let made = timeline.Ids.new("controller")
-    let edits = timeline.add(s, animation.how_of(ask, p)?, mut made, move c, .Auto) catch { why => fail animation.stopped(why, s) }
+    let how = animation.how_of(ask, p)?
+    let edits = timeline.add(s, how, mut made, move c, .Auto) catch { why => fail animation.stopped(why, s) }
     let new = timeline.new_clips(edits)
     if new.is_empty() { fail animation.stop("There is no room for a controller.") }
     (edits.clone(), new[0].clone())

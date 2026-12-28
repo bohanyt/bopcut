@@ -83,7 +83,8 @@ priv fn at_home(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: 
     let is_back = (c.params.text(MADE) ?? "").starts_with("reverse")
     let to = timeline.Remade { media: source, backwards: is_back, zero: .Some(if is_back { ticks_of(c, TO) } else { ticks_of(c, FROM).neg() }), length: .Some(ticks_of(c, LENGTH)) }
     let ids = timeline.Ids.new("r")
-    timeline.play_remade(s, animation.how_of(ask, p)?, mut ids, c.id, to) catch { why => fail animation.stopped(why, s) }
+    let how = animation.how_of(ask, p)?
+    timeline.play_remade(s, how, mut ids, c.id, to) catch { why => fail animation.stopped(why, s) }
 }
 
 /// The part of its own file that a clip plays, also while it plays a made one.
@@ -156,7 +157,8 @@ priv fn made(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let is_back = old.params.flag(REVERSE) ?? false
     let names = timeline.Ids.new("r")
     let file = timeline.Remade { media: media.clone(), backwards: is_back, zero: .Some(if is_back { to } else { from }), length: .Some(to.sub(from)) }
-    edits.append_move(timeline.play_remade(now, animation.how_of(ask, p)?, mut names, old.id, file) catch { why => fail animation.stopped(why, s) })
+    let how = animation.how_of(ask, p)?
+    edits.append_move(timeline.play_remade(now, how, mut names, old.id, file) catch { why => fail animation.stopped(why, s) })
     for (key, value) in [(FROM, from.ticks.to_f64()), (TO, to.ticks.to_f64()), (LENGTH, all.ticks.to_f64())] { edits.push(project.Edit.set_param(s.id, old.id, key, .Some(.Number(value)))) }
     edits.push(project.Edit.set_param(s.id, old.id, SOURCE, .Some(.Text(source))))
     edits.push(project.Edit.set_param(s.id, old.id, MADE, .Some(.Text(asks))))

@@ -48,8 +48,8 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | Clips move together, none before 0 | clips move together and none goes before 0 |
 | To another track, also several clips of several tracks | a clip goes to another track, and an emptied track goes; clips of several tracks keep their distance in tracks |
 | From another track to an empty main one | clips from another track start an empty main track, with the same time between them |
-| The main track starts at 0: a clip moved to its front goes there. When its first clip leaves, the others move up while gaps close, and stay while they are open | the clip that starts the main track goes to 0; deleting leaves a gap, or closes it on the tracks asked for; a clip that is first behind a gap is cut where it is, and goes to 0 when it is moved |
-| Dragged along the main track, the others make room | clips go in between two others of the main track; a locked clip doesn't make way |
+| The main track starts at 0: a clip moved to its front goes there. When its first clip leaves, the others move up while gaps close, and stay while they are open | the clip that starts the main track goes to 0; deleting leaves a gap, or closes it on the tracks asked for; a range cut out leaves the rest of all tracks together, also behind a gap at the start; a clip that is first behind a gap is cut where it is, and goes to 0 when it is moved |
+| Dragged along the main track, the others make room, and the track still starts at 0 | a clip dragged along the main track leaves no gap at its start; clips go in between two others of the main track; a locked clip doesn't make way |
 | Clips that overlap in the file | clips that overlap in the file can be edited, but never overlap longer; a selection that overlaps already moves as one, but not onto a clip that stays |
 | Nudge by frames | a nudge goes from frame to frame; a nudge stops at another clip, and all of the clips go or none |
 | Locked clips and tracks | locked clips stay, and a locked track takes none |
@@ -93,8 +93,8 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | Groups | groups; a clip brings its whole group into the new one; a locked clip keeps a group from being made or taken apart |
 | Hide, mute and lock clips | switches skip locked clips |
 | Captions follow their clip | a caption moves with its clip, unless it is moved as well or locked; a caption that would land on another clip goes to a track with room; a split clip shares out its caption |
-| Transitions follow their cut, and a slide goes with its transition, also when only that is deleted | a transition stays at its cut; a slide stops when its transition goes; a transition on the main track goes with its clips and leaves no gap |
-| Sound comes out of a video and goes back | sound comes out of a video and goes back; sound taken out goes to a track with the same effects |
+| Transitions follow their cut, and a slide goes with its transition, also when only that is deleted | a transition stays at its cut; a slide stops when its transition goes; a transition on the main track goes with its clips, and leaves no gap where gaps close |
+| Sound comes out of a video and goes back | sound comes out of a video and goes back; sound taken out goes to a track with the same effects; sound taken out keeps the pitch and the effects of the clip |
 
 ## Places in the picture
 
