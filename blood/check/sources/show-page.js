@@ -94,10 +94,12 @@ const next = (kind, seconds = 10) =>
 		};
 	});
 
-report.open = ({ text, files }) =>
+/** `own`: the canvas gets the size of the film, as on the page, so that places on it can be compared with a still. */
+report.open = ({ text, files, own = false }) =>
 	limited(
 		(async () => {
 			film = openFilm(await module(), text, { files });
+			if (own) [canvas.width, canvas.height] = [film.width, film.height];
 			show = await Show.open({ canvas, film, address, told: (one) => (told.push(one.kind), listen(one)) });
 			return { width: film.width, height: film.height, fps: film.fps, seconds: film.seconds };
 		})(),
@@ -545,13 +547,18 @@ report.spots = ({ times, colours, name, exported = false }) =>
 			const boxes = ({ width, height, data }) =>
 				Object.fromEntries(
 					Object.entries(colours).map(([key, [r, g, b]]) => {
-						let box = null;
+						// A row or a column with less than three of them is a crumb that the compression of the film left.
+						const across = new Uint32Array(width);
+						const down = new Uint32Array(height);
 						for (let y = 0; y < height; y++)
 							for (let x = 0; x < width; x++) {
 								const i = (y * width + x) * 4;
 								if (Math.abs(data[i] - r) > 60 || Math.abs(data[i + 1] - g) > 60 || Math.abs(data[i + 2] - b) > 60) continue;
-								box = box ? [Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x + 1), Math.max(box[3], y + 1)] : [x, y, x + 1, y + 1];
+								across[x]++;
+								down[y]++;
 							}
+						const many = (n) => n > 2;
+						const box = across.some(many) && down.some(many) ? [across.findIndex(many), down.findIndex(many), across.findLastIndex(many) + 1, down.findLastIndex(many) + 1] : null;
 						return [key, box];
 					}),
 				);
@@ -585,7 +592,9 @@ report.spots = ({ times, colours, name, exported = false }) =>
 						source = videos.frame("a", `out/${name}.mp4`, Math.round(seconds * TICKS));
 						if (!source) await videos.settled(8000);
 					}
-					out.film.push(source ? boxes(flat(source.image)) : null);
+					const picture = source && flat(source.image);
+					if (picture) await kept(`${name}-film-${out.film.length + 1}.png`, await pngOf(await createImageBitmap(picture)));
+					out.film.push(picture ? boxes(picture) : null);
 				}
 				videos.close();
 			}

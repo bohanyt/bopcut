@@ -16,7 +16,7 @@ const t = tally();
 const SCREEN = { id: "screen.png", width: 960, height: 540 };
 /** The button, as shares of the picture: what an agent sends as "area". */
 const AREA = [0.6, 0.1, 0.2, 0.08];
-const INK = { button: [0, 170, 0], line: [255, 0, 255], arrow: [0, 255, 255], drawn: [255, 128, 0] };
+const INK = { button: [0, 170, 0], line: [255, 0, 255], arrow: [0, 255, 255], drawn: [0, 0, 255] };
 
 /** A window with a bar, a few lines of text and the button. */
 function screen() {
@@ -82,7 +82,7 @@ const { chrome, tab, said } = await open("show.html", { gpu: true });
 const looked = async (name, text, times, exported) => {
 	await tab.reload();
 	await tab.waitForFunction(() => window.check?.ready, null, { timeout: 120000 });
-	const out = await tab.evaluate(async (ask) => (await window.check.open({ text: ask.text, files: ask.files }), window.check.spots(ask)), { text, files: [SCREEN], name, times, colours: INK, exported });
+	const out = await tab.evaluate(async (ask) => (await window.check.open({ text: ask.text, files: ask.files, own: true }), window.check.spots(ask)), { text, files: [SCREEN], name, times, colours: INK, exported });
 	for (const file of fs.readdirSync(path.join(scratch, "out"))) if (file.startsWith(`${name}-`)) fs.copyFileSync(path.join(scratch, "out", file), path.join(scratch, "sources", "shapes", file));
 	return out;
 };
@@ -118,7 +118,7 @@ try {
 			{ do: "shapes.add", kind: "arrow", hand: true, on: "take", area: AREA, color: "#00ffff", line: 6 },
 			{ do: "shapes.add", kind: "star", x: 380, y: 180, width: 120, color: "yellow" },
 			{ do: "shapes.add", kind: "speed-lines", start: 2 },
-			{ do: "shapes.add", kind: "line", from: [0.05, 0.95], point: [0.6, 0.95], color: "#ff8000", line: 8, draw: 1 },
+			{ do: "shapes.add", kind: "line", from: [0.05, 0.95], point: [0.6, 0.95], color: "#0000ff", line: 8, draw: 1 },
 		]);
 		const out = await looked("hand", made, [0.3, 1.5, 2.3], false);
 		const [early, late] = out.stills;
