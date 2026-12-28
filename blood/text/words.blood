@@ -2,7 +2,7 @@
 /// text of a caption changes. Here a word's times are seconds of whatever it is counted in; `caption.blood` says which.
 namespace text
 
-priv const WORDS_FORM: str = "\"words\" is a list of the words said, in seconds of the file: {\"words\":[{\"text\":\"hello\",\"start\":0.1,\"end\":0.4}]}."
+priv const WORDS_FORM: str = "\"words\" is a list of the words said, in seconds of the file, or of the timeline with \"timeline\":true, as {\"words\":[{\"text\":\"hello\",\"start\":0.1,\"end\":0.4}]}."
 /// More would take too long for one step.
 priv const MOST_WORDS: u64 = 50000
 /// A longer silence between two words starts a new caption, in seconds.

@@ -60,7 +60,7 @@ Every message may name a `scene`. `"over":true` changes what a person set, `"per
 | Words per caption, and back | `retime_tests` "words are shared out again" |
 | A misheard word everywhere | `retime_tests` "a word is fixed" |
 | Other words, times kept | `retime_tests` "one text gets other words", "words and their times", "times that don't fit" |
-| Words that matter | `retime_tests` "words that matter" |
+| Words that matter | `retime_tests` "words that matter"; `guide_tests` "who tries to mark a word with a look" |
 | In two and in one | `retime_tests` "a caption is cut in two" |
 | Filler words | `retime_tests` "filler words", "fillers are sounds" |
 | `.srt` and `.vtt` out, in compound clips too | `subtitles_tests` "captions go out", "times are written", "captions in a compound clip" |

@@ -1,24 +1,38 @@
 == review.note
-Leaves the person a note at "start", or about the time up to "end" or a "clip". review.notes lists the open ones, the person's for you too.
+Leaves the person a note at "start", or about the time up to "end" or a "clip".
 {"do":"review.note","text":"Is this pause meant?","start":2.5,"end":3}
-{"do":"review.notes"}
-Answer a note, and resolve it when it is done:
-{"do":"review.answer","note":"n1","text":"I made it shorter."}
-{"do":"review.resolve","note":"n1"}
-== review.held
-An edit you are not sure of: do it, then leave a note with "review":true that names its clip. The person keeps or rejects it. Until then leave the clip as it is.
+For an edit you are not sure of, add "review":true and the clip. The person keeps or rejects it; until then leave the clip as it is.
 {"do":"review.note","text":"I zoomed in here. Too much?","clip":"take","review":true}
+== review.notes
+The open notes, the newest first, the person's for you too. One that says rejected: take that edit back, then resolve it.
+{"do":"review.notes"}
+== review.answer
+{"do":"review.answer","note":"n1","text":"I made it shorter."}
+== review.resolve
+Marks a note as done.
+{"do":"review.resolve","note":"n1"}
+== review.delete
+Takes away a note you wrote that nobody answered.
+#{"do":"review.note","text":"Old","start":1}
+{"do":"review.delete","note":"n3"}
+== review.held
+The clips that wait until the person keeps or rejects an edit. Leave them as they are.
 {"do":"review.held"}
-A note that review.notes shows as rejected: take that edit back, then send review.resolve.
-== review.moments
+== review.propose
 Passages of a recording for the person to choose from, 1 to 12, in seconds of its file. From the setup to right after the payoff.
 {"do":"review.propose","clip":"take","items":[{"title":"The jump","start":12,"end":31,"why":"he falls"}]}
-What became of them, and one on the timeline:
+== review.moments
+The proposed moments, and what became of them.
 {"do":"review.moments"}
+== review.use
+Puts a moment on the timeline, at the end or at "at".
 {"do":"review.use","moment":"m1"}
 == review.offer
 A few files for one place, from which the person picks. "from" and "to" are seconds of the file. "kind": video, image or audio.
 {"do":"review.offer","goal":"jump","label":"The jump","start":3,"duration":2,"items":[{"media":"m1","title":"Wide","from":12},{"media":"m2","title":"Close","kind":"image"}]}
-What they chose. review.pick puts one on the timeline:
+== review.offers
+The files on offer, and what the person chose.
 {"do":"review.offers"}
+== review.pick
+Puts an offered file on the timeline. Another pick for the same goal takes its place.
 {"do":"review.pick","goal":"jump","item":"1"}

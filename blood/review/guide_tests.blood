@@ -1,12 +1,14 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
 namespace review
 
-priv const GUIDE: [str; 12] = [
+priv const GUIDE: [str; 14] = [
     r#"{"do":"review.note","text":"Is this pause meant?","start":2.5,"end":3}"#,
+    r#"{"do":"review.note","text":"I zoomed in here. Too much?","clip":"take","review":true}"#,
     r#"{"do":"review.notes"}"#,
     r#"{"do":"review.answer","note":"n1","text":"I made it shorter."}"#,
     r#"{"do":"review.resolve","note":"n1"}"#,
-    r#"{"do":"review.note","text":"I zoomed in here. Too much?","clip":"take","review":true}"#,
+    r#"{"do":"review.note","text":"Old","start":1}"#,
+    r#"{"do":"review.delete","note":"n3"}"#,
     r#"{"do":"review.held"}"#,
     r#"{"do":"review.propose","clip":"take","items":[{"title":"The jump","start":12,"end":31,"why":"he falls"}]}"#,
     r#"{"do":"review.moments"}"#,

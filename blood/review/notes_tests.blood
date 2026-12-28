@@ -10,7 +10,7 @@ test "an agent leaves a note, the person answers, and the agent resolves it" {
     assert send(mut c, "delete", r#"{"note":"n1"}"#) == "The person answered the note \"n1\", so it stays. Send review.answer or review.resolve."
     assert send(mut c, "resolve", r#"{"note":"n1"}"#) == r#"ok {"note":"n1"}"#
     assert told(send(mut c, "notes", "{}")) == "No open notes."
-    assert told(send(mut c, "notes", r#"{"all":true}"#)).ends_with("Done.")
+    assert told(send(mut c, "notes", r#"{"all":true}"#)).contains("\"Is this pause meant?\" Done.")
     assert send(mut c, "resolve", r#"{"note":"n1"}"#) == "The note \"n1\" is done already."
     assert send(mut c, "resolve", r#"{"note":"n1","resolved":false}"#) == r#"ok {"note":"n1"}"#
     let n = c.project.scenes[0].notes[0].clone()

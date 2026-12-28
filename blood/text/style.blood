@@ -145,6 +145,11 @@ priv fn asked_look(ask: std.json.DocNode, p: project.Project, usual: str) -> Ask
 /// Changes how texts look: one with `"clip"`, all of a `"track"`, or all captions of the scene. A style by its name
 /// replaces the old look; settings change only themselves.
 priv fn restyle(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    for key in ["word", "words"] {
+        let n = ask.get(key) ?? continue
+        let word = if n.is_array() { if n.at(0) is .Some(first) { first.as_str() ?? "me" } else { "me" } } else { n.as_str() ?? "me" }
+        fail stop(mark_line(word))
+    }
     check_names(ask, "clip track style", true)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let ids = texts_of(ask, s)?
