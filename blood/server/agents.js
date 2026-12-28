@@ -527,8 +527,7 @@ export class Agents {
 		const { seat, tells } = place;
 		const start = results.length;
 		const byLog = (refused, name) => {
-			const hint = /main track/.test(refused.why) ? 'Send it again without "ripple".' : "Call read, then send it again.";
-			return no(`The editor refused this (${refused.why}). Nothing changed. ${hint}`, { do: name });
+			return no(`The editor refused this (${refused.why}). Nothing changed. Call read, then send it again.`, { do: name });
 		};
 		if (one) {
 			for (let attempt = 1; ; attempt += 1) {

@@ -221,7 +221,7 @@ Frozen. A change that an older reader can't ignore raises `STEP_FORMAT`; a reade
  "back":[{"do":"setClip","scene":"s-main","id":"c-image","set":"name","to":"Photo"}]}
 ```
 
-`mode` is `strict` or `forced`. `undo` or `redo` holds the id of the step it takes back or makes again; a fresh step has neither. `back[n-1-i]` belongs to `edits[i]`.
+`mode` is `strict` or `forced`. `undo` or `redo` holds the id of the step it takes back or makes again; a fresh step has neither. `after`, when it is there, is the count of the writer's oldest step that waited for its answer when this one was made. `back[n-1-i]` belongs to `edits[i]`.
 
 | `do` | Keys |
 | --- | --- |
@@ -429,6 +429,7 @@ owner.json     says that this folder is written by this server, and where the pr
 - **A step:** the module takes it in memory, its record is added to the log and waited for (`fdatasync`), then the answer and the step go out. Steps that come fast are written together.
 - **A save:** `project.json.new` and `steps.log.new` (a start record for the new text) are written and waited for, then the first is renamed into place, then the second. From the first rename on the new text counts.
 - **After a stop at any place** the folder has a text and a log that names it: the old pair, or the new text with `steps.log.new`, which `open` puts in place. A record at the end that is not whole was never answered and is cut off.
+- **A text that is no JSON**, as half a file after a power cut, is kept beside it as `project.damaged-….json`, and the project goes on from the latest version that opens, under a new `line`. The pages are told (`recovered`). A file of a newer format, or one with a wrong value in it, is refused with its reason and never replaced.
 - **A text no log names** was written by another program. It is taken as it is under a new `line`, the old log is kept beside it as `steps.aside-….log`, and the writers are told and load the text.
 - The text is stored `saveAfter` milliseconds after the last step (1.5 s), at the latest after `saveEvery` steps (512), when a project closes, and when `flush` or `POST …/save` asks.
 
@@ -525,7 +526,7 @@ Wanted from `core`, `web/host` and `server` (used as they are, with these ways a
 
 ### The main track in the log
 
-With `keep_apart`, and where gaps on Main close by themselves (`ripplesMain`), the log also refuses a step that leaves the main track worse than it was: starting later than before (`MainLate`), or with a gap that was not there (`MainGap`). Where gaps stay open neither is refused: the rest stays when the first clip goes, and the export asks about the empty start. A locked main track is passed over: nothing ripples on it, so nobody could keep the rule there. A clip that stays where it is (locked, a caption, part of a transition) may have a gap before it. The rule holds for every step, not only for two at the same moment: a writer's later step can be built on an earlier one that the log refuses. Ripple edits of three writers in any order of arrival, 60 rounds: Main starts at 0 and has no gap and no overlap on every side. A writer that deletes on Main sends the delete and the moves that close the gap as one step.
+With `keep_apart`, and where gaps on Main close by themselves (`ripplesMain`), the log also refuses a step that was made without knowing what the log did meanwhile, when it leaves the main track worse than it was: starting later than before (`MainLate`), or with more empty time between its clips (`MainGap`). Without knowing: another writer's step was taken since the step's `base`, or the log refused a step it is built on. For that a step names the oldest step of its writer that waited when it was made, as `"after":SEQ`; it is left out when none waited. A writer that nobody came between may leave a gap, as with `"ripple":false`. Where gaps stay open neither is refused: the rest stays when the first clip goes, and the export asks about the empty start. A locked main track is passed over: nothing ripples on it, so nobody could keep the rule there. A clip that stays where it is (locked, a caption, part of a transition) may have a gap before it. Ripple edits of three writers in any order of arrival, 60 rounds: Main starts at 0 and has no gap and no overlap on every side. A writer that deletes on Main sends the delete and the moves that close the gap as one step.
 
 ## Contracts and feature packages: `contracts/`, `feature/`, `example/`
 
