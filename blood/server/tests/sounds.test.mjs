@@ -61,7 +61,7 @@ async function start(t) {
 	const links = new Links({ root, command: COMMAND });
 	const sounds = new Sounds({ root, links, dirs: { effect: [`${root}/mine`], music: [] }, sites: both, anywhere: true });
 	const outside = new Outside({ root });
-	const files = new Files({ root, outside });
+	const files = new Files({ root, outside, folders: [`${root}/mine`] });
 	const rooms = makeRooms(root);
 	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files, links, sounds, patience: 30000 });
 	t.after(async () => {
@@ -139,6 +139,19 @@ test("a page finds, hears and is told to wait", NEEDS, async (t) => {
 	assert.match(await ask({ do: "media.list" }), /Vine/);
 });
 
+test("lining up hears the audio track that a clip plays", NEEDS, async (t) => {
+	const { root, agents, ask } = await start(t);
+	ffmpeg("-f", "lavfi", "-i", "anoisesrc=d=24:c=pink:r=8000:a=0.5:seed=7", "-af", "volume='0.1+0.9*gt(sin(t*t*0.9)+sin(t*3.1),0.4)':eval=frame", `${root}/mine/cam.wav`);
+	ffmpeg("-f", "lavfi", "-i", "anullsrc=r=8000:cl=mono:d=16", "-ss", "2", "-t", "16", "-i", `${root}/mine/cam.wav`, "-map", "0", "-map", "1", `${root}/mine/two.mka`);
+	await agents.tool("do", { ops: [{ do: "new", name: "Film" }] });
+	assert.match(await ask({ do: "media.add", path: `${root}/mine/cam.wav` }, { do: "media.add", path: `${root}/mine/two.mka` }, { do: "place", media: "cam", duration: 20, id: "cam" }, { do: "place", media: "two", duration: 10, id: "mic" }), /4 place: ok/);
+	const lined = () => ask({ do: "sound.line_up", clips: ["cam", "mic"], move: false });
+	assert.match(await lined(), /no-sound/);
+	assert.match(await ask({ do: "sound.recording", clip: "mic", number: 1 }), /ok/);
+	const heard = await lined();
+	assert.match(heard, /"clip":"mic","by":(2|1\.9\d*|2\.0\d*),"confidence":1/);
+});
+
 test("where recordings of one moment belong", NEEDS, async (t) => {
 	const root = await tempRoot(t);
 	// Noise with a rhythm nobody else has; the second recorder began two seconds later.
@@ -149,6 +162,10 @@ test("where recordings of one moment belong", NEEDS, async (t) => {
 	assert.equal(places.cam.at, 0);
 	assert.ok(Math.abs(places.mic.at - 2) < 0.02 && places.mic.sure, JSON.stringify(places));
 	assert.deepEqual(places.mute, { why: "no-sound" });
+	// The microphone is the second audio track of a film whose first one is silent.
+	ffmpeg("-f", "lavfi", "-i", "anullsrc=r=8000:cl=mono:d=16", "-i", `${root}/mic.wav`, "-map", "0", "-map", "1", `${root}/two.mkv`);
+	const second = await placesOfFiles({ cam: `${root}/cam.wav`, two: [`${root}/two.mkv`, 1] });
+	assert.ok(Math.abs(second.two.at - 2) < 0.02 && second.two.sure, JSON.stringify(second));
 	await writeFile(`${root}/none.txt`, "");
 	await assert.rejects(placesOfFiles({ a: `${root}/cam.wav`, b: `${root}/mic.wav` }, { ffmpeg: "no-such-program" }), /FFmpeg is not installed/);
 });

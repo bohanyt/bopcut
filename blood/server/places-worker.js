@@ -8,9 +8,9 @@ const RATE = 8000;
 /** Four hours are heard at most. */
 const MOST = 14400;
 
-/** The sound of a file as one channel, in pieces. A file without sound has none. */
-async function* heard(path) {
-	const child = spawn(workerData.ffmpeg, ["-v", "error", "-nostdin", "-i", path, "-map", "0:a:0", "-ac", "1", "-ar", String(RATE), "-t", String(MOST), "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+/** One audio track of a file as one channel, in pieces. A file without sound has none. */
+async function* heard(path, track = 0) {
+	const child = spawn(workerData.ffmpeg, ["-v", "error", "-nostdin", "-i", path, "-map", `0:a:${track}`, "-ac", "1", "-ar", String(RATE), "-t", String(MOST), "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
 	const started = new Promise((done, fail) => child.once("spawn", done).once("error", fail));
 	await started;
 	let rest = Buffer.alloc(0);
@@ -27,7 +27,7 @@ async function* heard(path) {
 
 try {
 	const prints = {};
-	for (const [name, path] of Object.entries(workerData.files)) prints[name] = await printOf(heard(path), { rate: RATE });
+	for (const [name, file] of Object.entries(workerData.files)) prints[name] = await printOf(heard(...[file].flat()), { rate: RATE });
 	parentPort.postMessage({ places: placesOf(prints) });
 } catch (error) {
 	parentPort.postMessage({ why: error.code === "ENOENT" ? "Recordings can't be compared here: FFmpeg is not installed." : `The recordings can't be compared: ${error.message}` });

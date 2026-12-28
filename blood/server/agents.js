@@ -208,6 +208,15 @@ function said(result) {
 	return ["ok", ...got].join(" ") + (result.text ? `\n${result.text}` : "");
 }
 
+/** Which audio track of its recording a clip plays, from 0. `text` is the project. */
+function trackOf(text, scene, clip) {
+	const { scenes = [], currentSceneId } = JSON.parse(text);
+	const { overlay = [], main, audio = [] } = (scenes.find(({ id }) => id === (scene ?? currentSceneId)) ?? {}).tracks ?? {};
+	for (const track of [main, ...audio, ...overlay])
+		for (const { id, params } of track?.elements ?? []) if (id === clip) return Math.max(0, Math.floor(Number(params?.["sound.track"]) || 0));
+	return 0;
+}
+
 export class Agents {
 	/** How often an operation was made again because the log had refused its step. */
 	again = 0;
@@ -1352,17 +1361,19 @@ export class Agents {
 	async #placesOf(seat, project, op, until) {
 		const files = this.outside.kept(project, "media")?.files ?? [];
 		const plays = {};
+		const text = decoder.decode(seat.host.save().text);
 		for (const clip of op.clips.slice(0, 40)) {
 			if (typeof clip !== "string") continue;
 			const id = this.#fileOf(seat, { clip, ...(op.scene !== undefined && { scene: op.scene }) });
 			const file = files.find((one) => one.id === id);
-			if (file) plays[clip] = await this.files.find(project, file.path);
+			if (file) plays[clip] = JSON.stringify([await this.files.find(project, file.path), trackOf(text, op.scene, clip)]);
 		}
-		// Two clips may play the same file, which is heard once.
-		const paths = [...new Set(Object.values(plays))].sort();
-		if (!paths.length) return undefined;
-		const places = await this.#inTime(`places ${project} ${JSON.stringify(paths)}`, until, (how) => placesOfFiles(Object.fromEntries(paths.entries()), how), { holds: 600000 });
-		return Object.fromEntries(Object.entries(plays).map(([clip, path]) => [clip, places[paths.indexOf(path)]]));
+		// Two clips may play the same file and the same audio track of it, which is heard once.
+		const all = [...new Set(Object.values(plays))].sort();
+		if (!all.length) return undefined;
+		const sounds = Object.fromEntries(all.map((one, i) => [i, JSON.parse(one)]));
+		const places = await this.#inTime(`places ${project} ${JSON.stringify(all)}`, until, (how) => placesOfFiles(sounds, how), { holds: 600000 });
+		return Object.fromEntries(Object.entries(plays).map(([clip, one]) => [clip, places[all.indexOf(one)]]));
 	}
 
 	/** What is being fetched now, or was and nobody has heard of it yet. */

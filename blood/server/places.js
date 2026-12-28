@@ -10,7 +10,7 @@ import { Refusal } from "./refusal.js";
 const LONGEST = 600000;
 
 /**
- * `files` is `{ name: path }`. Answers `{ name: { at, sure } }`, or `{ why }` for one that can't be placed:
+ * `files` is `{ name: path }`, or `{ name: [path, track] }` for another audio track than the first, 0. Answers `{ name: { at, sure } }`, or `{ why }` for one that can't be placed:
  * `at` is when its file begins, in seconds on the clock of the longest one.
  */
 export function placesOfFiles(files, { signal, ffmpeg = process.env.BLOOD_FFMPEG || "ffmpeg" } = {}) {
