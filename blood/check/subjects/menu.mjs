@@ -1,9 +1,8 @@
 import { equal, sameColor } from "../lib/checks.mjs";
 import { FILM, MAIN_FLOOR, MENU, MENUS } from "../lib/page.mjs";
 
-/** On the second clip, and a point of the menu that opens there. */
+/** On the second clip. */
 const HERE = 330;
-const ON_MENU = [430, FILM + 2];
 
 export default async function (page, check) {
 	const { tab } = page;
@@ -22,8 +21,14 @@ export default async function (page, check) {
 					.join(),
 			MENUS,
 		);
-	const menuShows = async (name) =>
-		sameColor(await (await page.look(name))(...ON_MENU), MENU, "menu", 20);
+	const menuShows = async (name) => {
+		// Under its last line, where nothing is marked.
+		const [x, y] = await tab.evaluate(() => {
+			const { left, right, bottom } = [...document.querySelectorAll("#menu button")].at(-1).getBoundingClientRect();
+			return [(left + right) / 2, bottom + 2];
+		});
+		sameColor(await (await page.look(name))(x, y), MENU, "menu", 20);
+	};
 
 	await check(
 		"a right click opens our own menu, and Escape closes it",

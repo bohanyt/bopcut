@@ -84,7 +84,9 @@ function build() {
 		const near = ["from", "to"].map((end) => [end, Math.abs(x - xOf(now[end]))]).sort(([, a], [, b]) => a - b)[0];
 		held = near[1] <= NEAR ? near[0] : "head";
 		bar.setPointerCapture(event.pointerId);
+		// The picture shows the end that is held, and I and O mark what is seen.
 		if (held === "head") seek(event);
+		else goTo(now[held]);
 	});
 	bar.addEventListener("pointermove", (event) => {
 		const x = event.clientX - bar.getBoundingClientRect().left;

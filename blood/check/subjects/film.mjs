@@ -583,6 +583,7 @@ export default async function (first, check, { steps }) {
 		const { x, y, height } = await page.clip("Colors");
 		await page.click(x + 20, y + height / 2);
 		await page.press("Effects", "#title");
+		await tab.locator("#settings button", { hasText: "Background" }).first().click();
 		await tab.locator("#settings button", { hasText: "Cut out people" }).waitFor({ timeout: 10000 });
 		await tab.locator("#settings button", { hasText: "Cut out people" }).scrollIntoViewIfNeeded();
 		await page.look("cut-out");
