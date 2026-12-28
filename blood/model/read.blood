@@ -22,12 +22,13 @@ priv fn kinds(ask: std.json.DocNode) -> feature.Reply fails { animation.Stop } {
         lines.push("lens: natural, wide, long")
     }
     if of == "style" { lines.push("style: ${std.text.join(["${x.name}${said(x.key)}" for x in style_names()], ", ")}") }
+    if of == "letters" { lines.push("letters: look (${std.text.join([x.clone() for x in picture.LETTER_LOOKS], ", ")}), ${std.text.join(["${x.name}${said(x.key)}" for x in letter_names()], ", ")}") }
     if of == "set" {
         let all: Vec<str> = []
         picture.each_setting(.Model, "") { x => all.push("${x.key}${said(x.key)}") }
         lines.push("set: ${std.text.join(all, ", ")}")
     }
-    if lines.is_empty() { fail animation.stop("\"of\" is pose, light, camera, style or set.") }
+    if lines.is_empty() { fail animation.stop("\"of\" is pose, light, camera, style, letters or set.") }
     if of.is_empty() || of == "pose" || of == "light" {
         let own = [x.name.clone() for x in kept_of(ask, "poses")]
         if !own.is_empty() { lines.push("saved poses: ${std.text.join(own, ", ")}") }
@@ -38,13 +39,15 @@ priv fn kinds(ask: std.json.DocNode) -> feature.Reply fails { animation.Stop } {
     .Says { values: "", text: std.text.join(lines, "\n") }
 }
 
-/// What a setting of a model can be and what it is at first: " (2 to 5, 3)".
+/// What a setting of a model or of a text in 3D can be and what it is at first: " (2 to 5, 3)".
 priv fn said(key: str) -> str {
     let out = ""
-    picture.each_setting(.Model, "") { x => if x.key == key {
-        let choices = choices_of(key)
-        out = if !choices.is_empty() { " (${choices})" } else { "${range_said(x.limits)} (${plain(x.rest)})" }
-    } }
+    for owner in [picture.Owner.Solid, picture.Owner.Model] {
+        picture.each_setting(owner, "") { x => if x.key == key {
+            let choices = choices_of(key)
+            out = if !choices.is_empty() { " (${choices})" } else { "${range_said(x.limits)} (${plain(x.rest)})" }
+        } }
+    }
     out
 }
 
@@ -79,7 +82,7 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         if p.scene(id) is .Some(s) { lines = scene_lines(p, s) }
     } else {
         for s in p.scenes {
-            if s.is_3d() || !s.clips_where({ c => is_model(c) }).is_empty() { lines.append_move(scene_lines(p, s)) }
+            if s.is_3d() || !s.clips_where({ c => has_body(c) }).is_empty() { lines.append_move(scene_lines(p, s)) }
         }
         if lines.is_empty() { lines.push("There is no 3D clip yet. model.add puts a model in, model.scene makes a space for several.") }
     }
@@ -88,7 +91,7 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
 
 priv fn scene_lines(p: project.Project, s: project.Scene) -> Vec<str> {
     let out: Vec<str> = ["${if s.is_3d() { "3D scene" } else { "timeline" }} ${feature.quoted(if s.name.is_empty() { s.id.clone() } else { s.name.clone() })}, ${animation.sec(s.duration())} s:"]
-    for at in s.clips_where({ c => s.is_3d() || is_model(c) || c.content is .Compound { .. } }) {
+    for at in s.clips_where({ c => s.is_3d() || has_body(c) || c.content is .Compound { .. } }) {
         let c = s.clip_at(at) ?? continue
         if c.content is .Compound { scene, .. } && !s.is_3d() { if p.scene(scene) is .Some(inner) { if !inner.is_3d() { continue } } }
         out.push(clip_line(p, c))
@@ -107,7 +110,7 @@ priv fn clip_line(p: project.Project, c: project.Clip) -> str {
     out = "${out} at x ${animation.num(at.x)} y ${animation.num(at.y)} z ${animation.num(at.z)}"
     if is_graphic(c, CAMERA) { out = "${out}, orbit ${animation.num(now_of(c, "cameraOrbit", zero))}, up ${animation.num(now_of(c, "cameraElevation", zero))}, distance ${animation.num(now_of(c, "cameraDistance", zero))}, lens ${animation.num(now_of(c, "cameraFov", zero))}" }
     if is_graphic(c, LIGHT) { out = "${out}, strength ${animation.num(now_of(c, "lightIntensity", zero))}, ${c.params.text("lightColor") ?? "#ffffff"}" }
-    if is_model(c) {
+    if has_body(c) {
         let turn = now_of(c, "rotationY", zero)
         if turn != 0.0 { out = "${out}, turn ${animation.num(turn)}" }
         let playing = c.params.text("modelAnimationName") ?? ""
@@ -125,6 +128,7 @@ priv fn what_of(p: project.Project, c: project.Clip) -> str {
     if is_graphic(c, LIGHT) { return "${c.params.text("lightKind") ?? "directional"} light" }
     if is_model(c) { return if file_of(c) is .Some(f) { if is_character(f) { "character" } else { "model" } } else { "model" } }
     if c.content is .Compound { scene, .. } { if p.scene(scene) is .Some(inner) { if inner.is_3d() { return "3D scene" } } }
+    if is_solid(c) { return "3D text" }
     c.content.kind().clone()
 }
 
@@ -184,6 +188,10 @@ priv fn names_of(c: project.Clip) -> Vec<Short> {
     if is_model(c) {
         out.append_move(style_names())
         out.append_move([Short { name: "animation", key: "modelAnimationName" }, Short { name: "speed", key: "modelAnimationSpeed" }, Short { name: "loop", key: "modelAnimationLoop" }, Short { name: "from", key: "modelAnimationStart" }])
+    }
+    if is_solid(c) {
+        out.append_move(style_names())
+        out.append_move(letter_names())
     }
     out
 }

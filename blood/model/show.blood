@@ -16,13 +16,13 @@ priv fn show(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let switch = ""
     let size = ""
     if animation.field_text(ask, "part")? is .Some(name) {
-        need_model(new)?
+        need_body(new)?
         let part = part_name(new, name)?
         switch = "part.${part}.visible"
         size = "part.${part}.scale"
     } else {
         switch = "opacity"
-        if is_model(new) { size = "modelScale" }
+        if has_body(new) { size = "modelScale" }
     }
     let to: project.Value = if switch == "opacity" { .Number(if on { 1.0 } else { 0.0 }) } else { .Flag(on) }
     if from.is_none() {

@@ -84,6 +84,11 @@ After pauses are cut out of the voice send "again":true in place of "actions": t
 How a model is drawn, here as a cartoon:
 {"do":"model.style","clip":"hero","shading":"toon","outline":4}
 "texture":"pixel" keeps a blocky skin sharp. A model alone can have a "background": a color, "gradient" or "sky". More: {"do":"model.kinds","of":"style"}
+== model.letters
+Gives the letters of a text a thickness: clean, gold, chrome or toon.
+{"do":"model.letters","clip":"title","look":"gold","depth":45}
+"depth" and "edge" are percents of its size; "side" is the color of the sides. "on":false is flat again. model.place, camera, light and style work on it, and its parts are "word_1", "letter_1":
+{"do":"model.pose","clip":"title","parts":{"letter_1":{"turn":360}},"at":1,"seconds":0.6}
 == model.read
 What stands in the 3D scenes, where, and what moves:
 {"do":"model.read"}

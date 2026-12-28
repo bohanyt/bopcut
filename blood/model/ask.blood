@@ -73,7 +73,7 @@ priv fn need_free(p: project.Project, at: Spot) fails { animation.Stop } {
 priv fn clips_line(p: project.Project) -> str {
     let names: Vec<str> = []
     for s in p.scenes {
-        for at in s.clips_where({ c => is_model(c) || (s.is_3d() && !(c.content is .Sound(_))) }) { if s.clip_at(at) is .Some(c) { if names.len() < 12 && !names.contains(called(c)) { names.push(called(c)) } } }
+        for at in s.clips_where({ c => has_body(c) || (s.is_3d() && !(c.content is .Sound(_))) }) { if s.clip_at(at) is .Some(c) { if names.len() < 12 && !names.contains(called(c)) { names.push(called(c)) } } }
     }
     if names.is_empty() { "There is no 3D clip yet: model.add puts one in." } else { "Send one of: ${std.text.join(names, ", ")}." }
 }

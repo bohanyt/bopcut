@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [model, film, space, film3d, building, answer, acted, server]
+        part: [model, film, space, film3d, letters, building, answer, acted, server]
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -45,7 +45,7 @@ jobs:
         run: |
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0 mediabunny@1.41.0 three@0.186.1
           sudo apt-get update > /dev/null || true
-          sudo apt-get install -y --no-install-recommends fonts-liberation mesa-vulkan-drivers libvulkan1 > /dev/null || true
+          sudo apt-get install -y --no-install-recommends fonts-liberation fonts-noto-color-emoji mesa-vulkan-drivers libvulkan1 > /dev/null || true
           google-chrome --version || true
 
       # A whole project goes through the module of `reel`, as it will in the page.

@@ -161,6 +161,7 @@ text Animation
 # The tab of 3D: how a picture on a model looks close up, and what a ground shows.
 text Smooth
 text Show
+text Depth
 
 # A font's name. The styles Bold and Keyword of saved projects use it, so new ones have to say the same.
 text Montserrat

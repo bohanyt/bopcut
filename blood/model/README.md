@@ -13,6 +13,7 @@
 | Its parts | `part.NAME.positionX/Y/Z`, `rotationX/Y/Z`, `scale`, `visible`, and for a floor `wet` and `puddles`. A pose, an own move and a face are values and keyframes of these. NAME is the part's name in the file with spaces as `_`, without `.:/[]` | Blood; keyframes of a worked-out act come from the engine |
 | What a hand holds | `hold.HAND.object`, `positionX/Y/Z`, `strength`, `elbow`, `forearm`, `upperArm` | Blood; the bones' names come from the engine |
 | How it is drawn | `modelShading`, `modelTexture`, `toon...`, `flat...`, `modelSoftEdge`, `modelBackground...`, `sky...` | Blood |
+| A text in 3D | `text3d.enabled` on the text's clip; `text3d.depth`, `edge`, `shine`, `metal` in percent, `edgeShape` (`round`, `straight`), `sideColor`; `color` is the front. The rest as on a model, but `modelPlacement`, `modelTexture` and `modelAnimation...`; its light starts at 3.5 and 1.2. Its parts are `word_1`, `letter_1`, counted as they are read. A caption stays flat | Blood: `picture/solid.blood` has the looks and what the switch does, for the packages `model` and `text` |
 | A camera and a light of its own, for a model alone | `cameraOrbit`, `Elevation`, `Roll`, `Distance`, `Fov`, `cameraTargetX/Y/Z`; `lightX/Y/Z`, `lightColor`, `lightIntensity`, `ambient...`, `modelShadow...` | Blood |
 | A 3D scene | A compound clip whose scene has `space: "3d"` | Blood |
 | Who did what in a scene | `model.act` on the clip that shows it: the script as it was sent, with ids and seconds. `said` has the words that were a time: `[[0,"when","but why"]]` | Blood |
@@ -59,6 +60,7 @@ Times are seconds: `"at"` from the start of the clip, over `"seconds"` (0.5; 0 f
 | `model.save` | Keeps a pose, or the lights of a scene, for every project |
 | `model.forget` | Forgets one of them |
 | `model.style` | Shading, outline, background, a part that is a wet floor, and any other setting of a model by its own name |
+| `model.letters` | Gives the letters of a text a thickness, in a ready-made look or with sizes and colors of one's own, and makes them flat again. Then `model.place`, `camera`, `light`, `style`, `show`, and `pose` with `"parts"` work on it |
 | `model.read` | What stands where, or what one clip has |
 | `model.kinds` | The poses, presets, moves and settings there are |
 
@@ -120,6 +122,7 @@ Not yet: `held` on a clip that is no camera has no message here; the settings ar
 | A thing in a hand is a clip until the next acting | `act_tests` "a thing in a hand", "what is carried" |
 | Poses and lights of one's own | `act_tests` "a saved pose" |
 | The tab "3D": what it shows for each kind of clip, and each press | `panel_tests` |
+| A text in 3D: its first look, its own camera and light, its parts, the tab | `letters_tests` |
 | Refusals name the right form, and nothing stops the module | the tests "refusals of ...", `scene_tests` "no message stops the module" |
 | The guides | `guide_tests` runs each of their lines |
 

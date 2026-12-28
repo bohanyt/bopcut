@@ -10,7 +10,7 @@ priv fn place_names(c: project.Clip) -> Vec<Short> {
         Short { name: "x", key: "transform.positionX" }, Short { name: "y", key: "transform.positionY" }, Short { name: "z", key: "transform.positionZ" },
         Short { name: "opacity", key: "opacity" }, Short { name: "facing", key: "transform.faceCamera" }, Short { name: "shadow", key: "transform.castShadow" },
     ]
-    if is_model(c) {
+    if has_body(c) {
         out.append_move([Short { name: "turn", key: "rotationY" }, Short { name: "tip", key: "rotationX" }, Short { name: "roll", key: "rotationZ" }, Short { name: "size", key: "modelScale" }])
     } else {
         out.append_move([Short { name: "turn", key: "transform.rotateY" }, Short { name: "tip", key: "transform.rotateX" }, Short { name: "roll", key: "transform.rotate" }])
@@ -23,14 +23,14 @@ priv fn put_place(ask: std.json.DocNode, p: project.Project, s: project.Scene, m
     let room = s.is_3d()
     if !room {
         for name in ["z", "on", "toward", "facing", "shadow"] { if feature.has(ask, name) { fail animation.stop("\"${name}\" is for a clip in a 3D scene. Send model.scene with \"clips\":[${feature.quoted(called(c))}] first.") } }
-        if !is_model(c) { fail animation.stop("\"${called(c)}\" is no 3D clip here: agent.transform moves it. To give it depth, send model.scene with \"clips\":[${feature.quoted(called(c))}]. If its file is a 3D model, send \"file\":{} along.") }
+        if !has_body(c) { fail animation.stop("\"${called(c)}\" is no 3D clip here: agent.transform moves it. To give it depth, send model.scene with \"clips\":[${feature.quoted(called(c))}]. If its file is a 3D model, send \"file\":{} along.") }
     }
     if is_graphic(c, CAMERA) { fail animation.stop("\"${called(c)}\" is a camera: model.camera moves it.") }
     if is_graphic(c, LIGHT) { fail animation.stop("\"${called(c)}\" is a light: model.light moves it.") }
     let when = if over is .Some(span) { span.end } else { tempo.Time.ZERO }
     let time = c.start.add(when)
     let count = put_named(ask, mut c, place_names(c), over)?
-    if feature.has(ask, "size") && !is_model(c) {
+    if feature.has(ask, "size") && !has_body(c) {
         for key in ["transform.scaleX", "transform.scaleY"] {
             let set = setting_for(c, key) ?? continue
             set.name = "size"
@@ -52,7 +52,7 @@ priv fn put_place(ask: std.json.DocNode, p: project.Project, s: project.Scene, m
             let id = named_in(s, name) ?? fail animation.stop("There is no clip \"${name}\" in this scene to turn to. Send the name of one, or \"camera\".")
             if s.clip(id) is .Some(other) { point_of(other, time.sub(other.start)) } else { here }
         }
-        let key = if is_model(c) { "rotationY" } else { "transform.rotateY" }
+        let key = if has_body(c) { "rotationY" } else { "transform.rotateY" }
         let set = setting_for(c, key) ?? fail animation.stop("\"${called(c)}\" can't turn.")
         put(mut c, set, .Number(animation_round(nearest_turn(now_of(c, key, when), turn_to(here, there)))), over)?
         count += 1

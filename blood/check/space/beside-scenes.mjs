@@ -12,8 +12,11 @@ const seen = (id, params = {}, own = {}, more = {}) => {
 	return { agent_id: id, name: id, asset: { path: file, type: type(file), name: id.split("-")[0] }, ...LONG, params, ...(type(file) === "model" && { model3d: { params: own } }), ...more };
 };
 const alone = (id, own, more) => [{ op: "add", track: track(id), element: seen(id, {}, own, more) }];
+/** A text with a thickness. */
+const text = (words, params = {}, more = {}) => ({ agent_id: "title", name: "title", text: words, ...LONG, params: { fontFamily: "Liberation Sans", fontWeight: "bold", fontSize: 22, color: "#ffd24a", "text3d.enabled": true, "text3d.depth": 45, "text3d.sideColor": "#a8452a", ...params }, ...more });
+const title = (...all) => [{ op: "add", track: { name: "title", type: "text" }, element: text(...all) }];
 const drawn = (id, definitionId, params = {}, place = {}, more = {}) => ({ agent_id: id, name: id, graphic: { definitionId, params }, ...LONG, params: place, ...more });
-const space = (...elements) => [{ op: "compound", agent_id: "room", name: "Room", start: 0, space: "3d", track: track("Main"), elements: elements.map((each) => ({ ...each, track: { name: each.name, ...(each.asset && { type: "video" }), ...(each.graphic && { type: "graphic" }) } })) }];
+const space = (...elements) => [{ op: "compound", agent_id: "room", name: "Room", start: 0, space: "3d", track: track("Main"), elements: elements.map((each) => ({ ...each, track: { name: each.name, ...(each.asset && { type: "video" }), ...(each.graphic && { type: "graphic" }), ...(each.text && { type: "text" }) } })) }];
 const at = (x, y, z, more) => ({ "transform.positionX": x, "transform.positionY": y, "transform.positionZ": z, ...more });
 const size = (by) => ({ "transform.scaleX": by, "transform.scaleY": by });
 
@@ -34,6 +37,13 @@ export const cases = [
 	{ name: "model-light", ops: alone("ball", { lightX: -4, lightY: 3, lightZ: 2, lightIntensity: 3, lightColor: "#ffd0a0", ambientColor: "#4060c0", modelShadow: "ground", modelShadowOpacity: 0.6, modelBackground: "sky", cameraElevation: 15 }) },
 	{ name: "model-toon", ops: alone("ball", { modelShading: "toon", lightX: -3, lightY: 3, lightZ: 3 }) },
 	{ name: "model-moves", times: [0.5, 1.7], ops: alone("crane", { cameraOrbit: -30 }) },
+	{ name: "text", ops: title("Game over", { rotationY: 26, rotationX: 6 }) },
+	{ name: "text-gold", ops: title("GOLD\nand big", { rotationY: -20, "text3d.metal": 100, "text3d.shine": 80, "text3d.edge": 6, "text3d.edgeShape": "straight", textAlign: "left", letterSpacing: 6 }) },
+	{ name: "text-toon", ops: title("Toon &c", { rotationY: 30, modelShading: "toon", toonOutline: 6, fontWeight: "normal" }) },
+	{ name: "text-parts", times: [0.5, 1.4], ops: title("Move me", { rotationY: 20, "part.word_2.positionY": 40, "part.letter_1.rotationZ": 25, modelShadow: "ground", cameraElevation: 15 }, { keyframes: [{ path: "part.letter_5.positionY", time: 0, value: 200 }, { path: "part.letter_5.positionY", time: 1, value: 0 }, { path: "text3d.depth", time: 0, value: 5 }, { path: "text3d.depth", time: 2, value: 80 }] }) },
+	{ name: "text-comes", times: [0.4, 0.9], ops: title("Coming in", { rotationY: 20, "animation.in": "letters", "animation.inDuration": 1.2 }) },
+	{ name: "text-typed", times: [0.5], ops: title("Typed out", { rotationY: 20, "animation.in": "typewriter", "animation.inDuration": 1 }) },
+	{ name: "space-text", ops: space(floor(), text("ROOM", at(0, -30, 60, { "transform.rotateY": 20 })), sun(), drawn("dim", "light3d", { lightKind: "ambient", lightIntensity: 0.4 }), camera()) },
 	{ name: "space", ops: space(floor(), ...things, sun(), camera()) },
 	{ name: "space-usual", ops: space(...things) },
 	{ name: "space-lamps", ops: space(floor(), ...things, drawn("red", "light3d", { lightKind: "point", lightColor: "#ff4020", lightIntensity: 3 }, at(-300, -60, 200)), drawn("spot", "light3d", { lightKind: "spot", lightIntensity: 5, lightAngle: 40, lightShadow: true, shadowSoftness: 24 }, at(0, -420, 260)), drawn("dim", "light3d", { lightKind: "ambient", lightIntensity: 0.15 }), camera()) },

@@ -16,6 +16,7 @@ Plain modules, no build step. three.js is the library; it is loaded when a proje
 | `photo.js` | a photo once around the scene as light |
 | `lens.js`, `average.js` | dark corners, glow, blur, tone; the mean of several pictures |
 | `stand.js` | where a thing of a space stands |
+| `letters/` | text in 3D. `place.js` says what the letters are and where, `shapes.js` and `trace.js` find their outlines in what the browser draws, `solid.js` gives them a thickness, `model.js` makes a model of them |
 | `answer.js` | what a message of `model` needs before it can be done, such as where a hand is |
 | `curve.js` | the shake of a camera, from what FFmpeg measured in a video |
 | `acted.js` | people who act: from who does what in a scene to the keyframes of their clips |
@@ -74,6 +75,10 @@ A building saved in Minecraft becomes a model beside the server: `buildingModel(
 
 Such a set brings two things along in the extras of its file. `bakedAir` and the attributes `_AROUND`, `_LAMPS` and `_KEY` are its light, worked out once ([own-light.js](own-light.js) draws it). `place.spots` are the places in it by name (`{ x, z, turned, looks }` in the units of the file), and `model.act` takes those names: `{"who":"Ann","do":"walk","to":"chest"}`. Any model may bring `place.spots` along on its top node. Put the set and the people into the scene with `modelPlacement: "file"`, so that a block is a unit for all of them.
 
+## Text in 3D
+
+A text clip with `text3d.enabled` is a model without a file. Its letters stand where the flat text has them ([`Texts.standing`](../sources/text.js)) in any font the page has, and the rest is as on a model: turn, camera, light, shading, shadow, parts. Each word and each letter is a part, `word_1` and `letter_1`, counted in reading order; a word whose letters join is one letter. The front has the text's `color`. Letters that come in grow, in place of fading. Outlines, glow, the box behind a text, underlines, gradients and the typing cursor belong to flat text only, and captions stay flat.
+
 ## What holds
 
 - **A picture depends on the frame and the files**, on nothing drawn before it. Every moment sets a model back as stored, then its animations to their second, then the settings on top. Animations are never stepped. The preview and an export show the same.
@@ -92,7 +97,6 @@ Such a set brings two things along in the extras of its file. `bakedAir` and the
 - A move taken from another character. It is sent as a pose or as keys.
 - More than two wet heights in one scene: the ground and the first part of a model.
 - Raw `.hdr` files as a photo: only one an earlier editor already kept as a picture.
-- Texts with a thickness (`text3d.enabled`): a note says so.
 - Motion blur of settings, such as a camera that goes round, or of what a model does. The frame gives settings only for the moment itself; places are blurred.
 - Models packed with Draco or KTX2, and other formats than glTF: a note says so.
 
@@ -103,6 +107,7 @@ Such a set brings two things along in the extras of its file. `bakedAir` and the
 - `model`: a model alone. Places, movement, light, shading, damaged files, a lost graphics card.
 - `space`: whole 3D scenes. Places, what hides what, light, shadow, the lens, cuts, compound clips.
 - `film`, `film3d`: whole projects through the module and the drawer; a 3D film as an MP4, every frame of it looked up.
+- `letters`: text in 3D. The shapes of letters, where they stand, sides, light, parts, and how they come in.
 - `building`: a house of made-up blocks as a place: its lamp, and somebody in its room and before it.
 - `answer`, `acted`: what `model` asks for, without a browser. Whoever acted is looked at again with the keyframes in the project.
 - `server`: the same through the server, also the movement out of a real video.
