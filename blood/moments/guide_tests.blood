@@ -1,7 +1,7 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
 namespace moments
 
-priv const GUIDE: [str; 17] = [
+priv const GUIDE: [str; 20] = [
     r#"{"do":"moments.find","media":"rec","most":5}"#,
     r#"{"do":"moments.find","media":"rec","keep":true}"#,
     r#"{"do":"moments.search","media":"rec","query":"no way"}"#,
@@ -15,6 +15,9 @@ priv const GUIDE: [str; 17] = [
     r#"{"do":"moments.reject","moment":"m2"}"#,
     r#"{"do":"moments.restore","moment":"m2"}"#,
     r#"{"do":"moments.forget","moment":"m2"}"#,
+    r#"{"do":"moments.footage","goal":"A03","label":"The harbour","start":12,"duration":4,"items":[{"media":"rec","from":61,"to":66,"why":"he laughs"},{"media":"rec","from":10,"to":15,"why":"quiet"}]}"#,
+    r#"{"do":"moments.cards"}"#,
+    r#"{"do":"moments.pick","card":"f1"}"#,
     r#"{"do":"moments.tighten","music":["song"],"try":true}"#,
     r#"{"do":"moments.tighten","music":["song"],"shortest":0.4}"#,
     r#"{"do":"moments.tools","clip":"song"}"#,
@@ -43,7 +46,7 @@ test "every line of the guides runs" {
     for line in GUIDE {
         let said = follow_guide(mut c, line)
         // A read answers its values, everything else a step.
-        let reads = (line.contains("moments.find") && !line.contains("keep")) || line.contains("moments.search") || line.contains("moments.sounds") || line.contains("moments.list") || line.contains("moments.tools") || line.contains("try")
+        let reads = (line.contains("moments.find") && !line.contains("keep")) || line.contains("moments.search") || line.contains("moments.sounds") || line.contains("moments.list") || line.contains("moments.cards") || line.contains("moments.tools") || line.contains("try")
         assert said.starts_with(if reads { "{" } else { "ok " })
     }
     assert c.project.scenes.len() == 2
