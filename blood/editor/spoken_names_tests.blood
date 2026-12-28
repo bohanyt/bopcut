@@ -8,8 +8,9 @@ test "clips and buttons have names and states for a screen reader" {
     assert c.role == ui.engine.Role.Button && (c.flags & ui.SELECTED) != 0
     let .Some(other) = p.win.a11y.node(clip(1, 2)) else { assert false; return }
     assert (other.flags & ui.SELECTED) == 0
-    let .Some(u) = p.win.a11y.node(tool("undo")) else { assert false; return }
-    assert (u.flags & ui.DISABLED) != 0
+    // The buttons are the page's: it gets their names and whether they are on.
+    let laid = p.app.lay_out()
+    assert laid.bar[3].label == "Undo" && !laid.bar[3].on && laid.bar[0].label == "Split"
     let names = std.text.from_utf8_slice(p.win.a11y.curr.name_bytes())?
     assert names.contains("Boss fight") && names.contains("0:08.0 to 0:10.5")
 }
@@ -23,15 +24,14 @@ test "every control has its full name, without the shortcut" {
     assert p.win.a11y.speak(area()) == "group"
     assert p.win.a11y.speak(clip(1, 2)).starts_with("Stream start, 0:03.0 to 0:07.2, ")
     assert p.win.a11y.speak(clip(2, 9)).starts_with("Boom, ") // Drawn as "Bo…"
-    assert p.win.a11y.speak(tool("in")).starts_with("Zoom in, ")
-    p.press(tool("out"))
-    p.press(tool("out")) // The clip of one second is 10 points wide and shows no name.
+    p.tool("out")
+    p.tool("out") // The clip of one second is 10 points wide and shows no name.
     assert p.win.a11y.speak(clip(2, 9)).starts_with("Boom, ")
-    p.press(tool("in"))
-    p.press(tool("in"))
+    p.tool("in")
+    p.tool("in")
     p.seek(5000) // Split needs the playhead on the clip.
     p.right_click(clip(1, 2))
-    assert p.win.a11y.speak(menu("split")).starts_with("Split, ")
-    assert p.win.a11y.speak(menu("delete")).starts_with("Delete, ")
-    assert p.win.a11y.node(ui.key("window").child("menu").child("behind")) is .None
+    // In a menu the shortcut is beside the name, not in it.
+    let laid = p.app.lay_out()
+    assert laid.about == "Clip" && laid.menu[0].label == "Split" && laid.menu[0].side == "S"
 }

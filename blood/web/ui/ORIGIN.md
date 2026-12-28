@@ -19,8 +19,9 @@ Changes are marked `Ours:` in the files.
   adds is drawn and mirrored like one of its own; has no canvases for text; Enter in a field of a
   dialog goes to the dialog; the focus still counts as the surface's after the control that had it
   went away; fields take their direction from their text.
-- `window.js`: also answers the module's exports and its handle.
+- `window.js`: also answers the module's exports and its handle; takes a compiled module in place
+  of its bytes, so that a new window after a trap starts at once.
 - `render.js`: the renderer that owned the canvases and drew text on two more is gone. In its place
   `gpuShapes` and `canvasShapes` draw only the boxes and lines, on what the caller hands them.
-  `readRuns` reads the three marks the interface puts in a text's size (`editor/text.blood`).
+  `readRuns` reads the two marks the interface puts in a text's size (`editor/text.blood`).
 - `abi.js`, `editor.js`, `trap.js`, `ui.wgsl`: unchanged.

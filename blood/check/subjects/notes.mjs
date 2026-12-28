@@ -17,11 +17,14 @@ export default async function (page, check) {
 		);
 
 	await check(
-		"M puts a note at the playhead and asks for its text",
+		"M puts a note at the playhead, and its text is typed in the row below",
 		async () => {
 			await page.seek(5000);
 			await tab.keyboard.press("m");
 			await page.wait(250);
+			// The keys stay the timeline's, so that M can mark the next moment.
+			equal(await tab.evaluate(() => document.activeElement?.ariaLabel === "Note text"), false, "focus in the field");
+			await tab.locator('input[aria-label="Note text"]').focus();
 			await tab.keyboard.type("look here");
 			await page.wait(250);
 			equal(await says(), "Note look here, 0:05.0", "note");
@@ -46,6 +49,23 @@ export default async function (page, check) {
 		await page.key("Delete");
 		equal(await says(), "", "notes");
 		equal((await page.report()).clips, 10, "clips");
+	});
+	await check("M on a note takes it away, and Shift+M goes to the next one", async () => {
+		const notes = async () => (await says()).split("; ").filter(Boolean).length;
+		await page.seek(3000);
+		await page.key("m");
+		await page.seek(6000);
+		await page.key("m");
+		equal(await notes(), 2, "notes");
+		await page.key("m");
+		equal(await notes(), 1, "notes after M on one");
+		await page.seek(1000);
+		await page.key("Shift+M");
+		equal((await page.report()).playhead, 3000 * 120, "playhead after Shift+M");
+		await page.key("Control+z");
+		await page.key("Control+z");
+		await page.key("Control+z");
+		equal(await notes(), 0, "notes after undo");
 	});
 	await check("no text is wider than its box", () => page.noTextTooWide());
 }

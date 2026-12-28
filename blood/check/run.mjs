@@ -6,6 +6,8 @@
 // Everything they use is made here; no files are needed. Pictures go to check/pictures/.
 //
 //   NO_GPU=1     hides WebGPU from the page, for a computer without a graphics card
+//   CORE_WASM    the module of `core`, for the server of the steps. Without it the subjects that
+//                need a server fail and say so.
 //   PORT=3118    the port of the page while the check runs
 //   PLAYWRIGHT   where Playwright is, when it is not installed as `playwright-core`
 import fs from "node:fs";
@@ -13,6 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { openBrowser } from "./lib/browser.mjs";
 import { serve } from "./lib/server.mjs";
+import { startSteps } from "./lib/steps.mjs";
 import { Checks } from "./lib/checks.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -29,21 +32,37 @@ if (!fs.existsSync(path.join(web, "editor.wasm")))
 
 const started = Date.now();
 const checks = new Checks();
-const server = await serve(web, Number(process.env.PORT ?? 3118));
-const browser = await openBrowser(server.address, path.join(here, "pictures"));
+// The page is at /web/: it finds the server's own files beside it, as on a real server.
+const steps = process.env.CORE_WASM
+	? await startSteps(process.env.CORE_WASM)
+	: null;
+const server = await serve(
+	path.join(here, ".."),
+	Number(process.env.PORT ?? 3118),
+	steps?.handle,
+);
+steps?.at(server.address);
+const browser = await openBrowser(
+	`${server.address}web/`,
+	path.join(here, "pictures"),
+);
 try {
 	for (const name of names) {
-		const { default: subject } = await import(`./subjects/${name}.mjs`);
+		// A subject that needs longer says so as `seconds`.
+		const { default: subject, seconds = 60 } = await import(
+			`./subjects/${name}.mjs`
+		);
 		checks.begin(name);
-		await checks.limit(60, async () => {
+		await checks.limit(seconds, async () => {
 			const page = await browser.newPage(name);
-			await subject(page, (what, run) => checks.run(what, run));
+			await subject(page, (what, run) => checks.run(what, run), { steps });
 			await checks.run("no errors in the page", () => page.noErrors());
 			await page.close();
 		});
 	}
 } finally {
 	await browser.close();
+	await steps?.close();
 	server.close();
 }
 const seconds = ((Date.now() - started) / 1000).toFixed(0);

@@ -7,13 +7,16 @@ const BLUE = [0, 0, 192];
 
 const NAME = "a recording with quite a long name.webm";
 
-/** Records a video of 2.2 seconds, green for the first second and then blue. */
+/**
+ * Records a video of 2.2 seconds, green for the first second and then blue. The clock starts when the
+ * recorder does: on a busy machine that can be half a second after it was asked to.
+ */
 async function record(name) {
 	const canvas = document.createElement("canvas");
 	canvas.width = 320;
 	canvas.height = 180;
 	const ink = canvas.getContext("2d");
-	const started = performance.now();
+	let started = Infinity;
 	const paint = () => {
 		ink.fillStyle = performance.now() - started < 1000 ? "#00a000" : "#0000c0";
 		ink.fillRect(0, 0, 320, 180);
@@ -26,8 +29,15 @@ async function record(name) {
 	const stopped = new Promise((done) => {
 		recorder.onstop = done;
 	});
+	const running = new Promise((done) => {
+		recorder.onstart = () => {
+			started = performance.now();
+			done();
+		};
+	});
 	recorder.start();
 	const timer = setInterval(paint, 30);
+	await running;
 	await new Promise((done) => setTimeout(done, 2200));
 	recorder.stop();
 	clearInterval(timer);
@@ -105,6 +115,25 @@ export default async function (page, check) {
 		);
 		equal((await page.report()).clips, clips, "clips");
 	});
+	await check("files dropped together go in one after another, in one step", async () => {
+		const { clips, length } = await page.report();
+		await page.drop(500, FILM, { copies: 2 });
+		await page.until(
+			(wanted) => editor.report().clips === wanted,
+			"both clips",
+			8000,
+			clips + 2,
+		);
+		await page.settle();
+		if (!(await says("Added 2 files"))) throw Error("nothing says that both are in");
+		const after = (await page.report()).length;
+		// Each is as long as the recording, and they follow the last clip of the main track.
+		const added = (after - length) / 120_000;
+		if (added < 3 || added > 7) throw Error(`the timeline got ${added} s longer`);
+		await page.key("Control+z");
+		equal((await page.report()).clips, clips, "clips after one undo");
+		await page.key("Control+Shift+z");
+	});
 	await check("another project lets go of the files of this one", async () => {
 		await tab.evaluate(() => {
 			window.released = [];
@@ -125,13 +154,13 @@ export default async function (page, check) {
 		await page.openProject(SAMPLE);
 		await page.wait(300);
 		equal(await videos(), 0, "open videos");
-		// The recording, and the three tones of the project before.
-		equal(await tab.evaluate(() => released.length), 4, "released files");
+		// The three recordings, and the three tones of the project before.
+		equal(await tab.evaluate(() => released.length), 6, "released files");
 	});
 	await check("a file that opens after that stays out", async () => {
 		await page.drop(952, FILM, {});
 		await page.openProject(SAMPLE);
-		await page.until(() => released.length === 8, "the end of the opening");
+		await page.until(() => released.length === 10, "the end of the opening");
 		await page.wait();
 		equal((await page.report()).clips, 10, "clips");
 	});

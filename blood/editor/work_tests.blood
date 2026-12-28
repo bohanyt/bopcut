@@ -1,0 +1,241 @@
+/// The project behind calls: what the editor makes for the page's journal, and what it does with the calls of
+/// the page's host. The log of these tests is a `core.Session`, as on the server.
+namespace editor.window_tests
+
+fn name_of(m: editor.Made) -> str {
+    for name in ["begin", "again", "extend", "end", "cancel", "undo", "redo"] { if m.call.starts_with("{\"v\":1,\"do\":\"$name\"") { return "$name" } }
+    "?"
+}
+
+/// The names of the calls the editor made and the page did not take yet.
+fn Page.calls(p: Page) -> str {
+    let names: Vec<str> = [name_of(m) for m in p.app.made]
+    std.text.join(names, " ")
+}
+
+/// What follows the first line of a call or an answer.
+fn rest_of(text: str) -> str {
+    let raw: [u8] = text
+    let at: u64 = 0
+    while at < raw.len() && raw[at] != '\n' { at += 1 }
+    if at >= raw.len() { return "" }
+    "${text[at + 1..text.len()]}"
+}
+
+/// Plays the calls `from` made into `to`, as the page's host does after a trap. Of the moves of a drag its
+/// journal keeps the last (`web/host/journal.js`). Answers how many calls it played.
+fn replay(from: Page, mut to: Page) -> u64 {
+    let played: u64 = 0
+    for i in 0..from.app.made.len() {
+        let last = i + 1 >= from.app.made.len() || name_of(from.app.made[i + 1]) != "again"
+        if name_of(from.app.made[i]) == "again" && !last { continue }
+        let _ = to.app.host_call(from.app.made[i].call)
+        played += 1
+    }
+    to.redraw()
+    played
+}
+
+/// Holds clip `id` of `row` and moves it by `by` points in `moves` moves, without letting go.
+fn Page.hold(mut p: Page, row: u64, id: u64, by: f32, moves: u64) {
+    let r = p.rect(clip(row, id))
+    p.at(ui.engine.EV_DOWN, r.x + r.w / 2.0, r.y + 10.0)
+    for k in 1..moves + 1 { p.at(ui.engine.EV_MOVE, r.x + r.w / 2.0 + by * k.to_f32() / moves.to_f32(), r.y + 10.0) }
+}
+
+fn Page.let_go(mut p: Page) { p.at(ui.engine.EV_UP, p.x, p.y) }
+
+fn text_of_project(p: Page) -> str { project.save(p.app.work.project) }
+
+/// A call of the page's host, and its answer.
+fn Page.host(mut p: Page, call: str) -> str {
+    let n = p.app.host_call(call)
+    let out = Vec.filled<u8>(n, 0)
+    let _ = p.app.host_answer(mut out.view_of_mut())
+    p.redraw()
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+const AS_A: str = "{\"v\":1,\"do\":\"open\",\"as\":\"writer\",\"writer\":\"a\",\"seen\":0,\"next\":1}"
+
+test "every change of the editor is a call the page can keep" {
+    let p = open()
+    assert p.app.made.is_empty()
+    p.press(clip(1, 2))
+    assert p.app.made.is_empty()
+    p.tool("delete")
+    assert p.calls() == "begin extend end"
+    assert p.app.made[0].call.contains("\"label\":\"Delete\"") && p.app.made[0].call.contains("\"mode\":\"forced\"")
+    assert p.app.made[1].call.contains("\n[{\"do\":")
+    assert p.app.made[2].answer.starts_with("{\"v\":1,\"ok\":true,\"seq\":1") && p.app.made[2].answer.contains("\"undo\":\"Delete\"")
+    p.tool("undo")
+    assert p.calls() == "begin extend end undo" && p.app.clips == 10
+    // What the page takes is in one text: the lengths, and then the bytes.
+    let all = p.app.made_text()
+    assert all.starts_with("[[${p.app.made[0].call.len()},${p.app.made[0].answer.len()}],[") && all.contains("]]\n{\"v\":1,\"do\":\"begin\"")
+}
+
+test "a drag is one open step, and each move stands in the place of the one before" {
+    let p = open()
+    p.hold(0, 6, 80.0, 8)
+    assert p.app.work.is_open() && p.spot(6).0 == 7000
+    // Only the last of these counts for the journal.
+    assert p.calls().starts_with("begin again again again") && !p.calls().contains("extend")
+    let q = open()
+    assert replay(p, mut q) == 2 && q.app.work.is_open() && q.spot(6).0 == 7000
+    p.let_go()
+    assert !p.app.work.is_open() && p.calls().ends_with("again end") && p.app.work.undo_label() is .Some(label) && label == "Move"
+    p.hold(0, 6, 40.0, 2)
+    p.key(27, 0)
+    assert p.calls().ends_with("again cancel") && p.spot(6).0 == 7000 && !p.app.work.is_open()
+}
+
+test "the calls of a session played into a new editor give the same project and the same history" {
+    let p = open()
+    p.press(clip(1, 2))
+    p.tool("delete")
+    p.hold(0, 6, 80.0, 6)
+    p.let_go()
+    p.press(clip(0, 5))
+    assert p.type_name(5, " card") && p.type_name(5, "s")
+    p.seek(13000)
+    p.tool("split")
+    p.tool("undo")
+    p.tool("undo")
+    p.tool("redo")
+    let q = open()
+    let played = replay(p, mut q)
+    assert played < p.app.made.len()
+    assert text_of_project(q) == text_of_project(p) && text_of_project(p) != sample()
+    assert q.app.work.undo_label() is .Some(a) && p.app.work.undo_label() is .Some(b) && a == b
+    assert q.app.work.redo_label() is .Some(c) && p.app.work.redo_label() is .Some(d) && c == d
+    assert q.app.clips == p.app.clips
+}
+
+test "a name that was typed is one step, which ends when the field is left" {
+    let p = open()
+    p.press(clip(0, 5))
+    assert p.type_name(5, " c") && p.type_name(5, "ard")
+    assert p.calls() == "begin extend extend" && p.app.work.is_open()
+    p.tell("{\"kind\":\"done\",\"key\":\"name c5\"}")
+    assert p.calls() == "begin extend extend end" && !p.app.work.is_open()
+    assert p.app.scene().clip("c5") is .Some(c) && c.name == "Title card"
+    // Selecting something else ends it too.
+    assert p.type_name(5, "s")
+    p.press(clip(1, 3))
+    assert p.calls().ends_with("begin extend end") && !p.app.work.is_open()
+    p.tool("undo")
+    assert p.app.scene().clip("c5") is .Some(c) && c.name == "Title card"
+}
+
+test "a file that can't be opened is answered with the reason, and the open project stays" {
+    let p = open()
+    p.press(clip(1, 2))
+    p.tool("delete")
+    let said = p.host("{\"v\":1,\"do\":\"open\",\"as\":\"alone\"}\n{\"version\":30}")
+    assert said.starts_with("{\"v\":1,\"ok\":false,\"kind\":\"damage\"") && said.contains("older version")
+    assert p.app.clips == 9 && p.app.opened == 1 && p.app.note.starts_with("Can't open the project. ")
+    // A project without a scene is one the editor can't show.
+    let none = "{\"metadata\":{\"id\":\"e\",\"name\":\"Empty\"},\"scenes\":[],\"currentSceneId\":\"\",\"settings\":{\"fps\":{\"numerator\":30,\"denominator\":1},\"canvasSize\":{\"width\":1920,\"height\":1080}},\"version\":31}"
+    let why = p.host("$AS_A\n$none")
+    assert why.starts_with("{\"v\":1,\"ok\":false,\"kind\":\"damage\"") && why.contains("no scene") && p.app.clips == 9
+    p.tool("undo")
+    assert p.app.clips == 10
+}
+
+/// An editor at the server's project, as the writer `writer`.
+fn open_as(writer: str) -> Page {
+    let p = open_empty()
+    assert p.host("{\"v\":1,\"do\":\"open\",\"as\":\"writer\",\"writer\":\"$writer\",\"seen\":0,\"next\":1}\n${sample()}").starts_with("{\"v\":1,\"ok\":true")
+    p
+}
+
+/// Gives the steps `p` made to the log, and answers them as the log hands them out to every writer.
+fn Page.post(mut p: Page, mut log: core.Session) -> Vec<str> {
+    let out: Vec<str> = []
+    for m in p.app.made {
+        // A call makes one step at most: it follows the first line of the answer.
+        if !m.answer.contains("\"send\":[[") { continue }
+        let said = log.ask("{\"v\":1,\"do\":\"propose\"}\n${rest_of(m.answer)}")
+        assert said.contains("\"answer\":\"accepted\"")
+        out.push(rest_of(said))
+    }
+    p.app.made.clear()
+    out
+}
+
+/// Takes steps of the log, the first of which has the number `first`.
+fn Page.receive(mut p: Page, first: u64, steps: Vec<str>) {
+    for i in 0..steps.len() { assert p.host("{\"v\":1,\"do\":\"receive\",\"number\":${first + i}}\n${steps[i]}").starts_with("{\"v\":1,\"ok\":true") }
+}
+
+test "two editors at one log see each other's steps and end with the same project" {
+    let log = core.Session.new()
+    assert log.ask("{\"v\":1,\"do\":\"open\",\"as\":\"log\"}\n${sample()}").starts_with("{\"v\":1,\"ok\":true")
+    let a = open_as("a")
+    let b = open_as("b")
+    assert a.app.clips == 10 && a.app.opened == 1 && a.app.note == ""
+    // One deletes a clip; the other sees it go while it holds another clip, and goes on holding it.
+    a.press(clip(2, 9))
+    a.tool("delete")
+    assert a.calls() == "begin extend end" && a.app.made[2].answer.contains("\"send\":[[1,")
+    b.hold(0, 6, 80.0, 4)
+    let first = a.post(mut log)
+    assert first.len() == 1
+    a.receive(1, first)
+    b.receive(1, first)
+    assert b.app.clips == 9 && b.app.work.is_open() && b.app.drag.is_some() && b.spot(6).0 == 7000
+    b.at(ui.engine.EV_MOVE, b.x + 20.0, b.y)
+    b.let_go()
+    assert b.spot(6).0 == 7500 && b.app.work.undo_label() is .Some(label) && label == "Move"
+    let second = b.post(mut log)
+    assert second.len() == 1
+    a.receive(2, second)
+    b.receive(2, second)
+    assert a.spot(6).0 == 7500 && a.app.clips == 9
+    // Each takes back its own step only.
+    a.tool("undo")
+    let third = a.post(mut log)
+    a.receive(3, third)
+    b.receive(3, third)
+    assert a.app.clips == 10 && b.app.clips == 10 && b.spot(6).0 == 7500
+    assert text_of_project(a) == text_of_project(b)
+    assert log.ask("{\"v\":1,\"do\":\"save\"}").ends_with(text_of_project(a))
+}
+
+test "a writer that loads the server's text again stays where it is" {
+    let p = open_as("a")
+    p.press(clip(1, 3))
+    p.seek(9000)
+    p.tool("in")
+    let zoom = p.app.zoom
+    assert p.host("$AS_A\n${sample()}").starts_with("{\"v\":1,\"ok\":true")
+    assert p.app.opened == 1 && p.app.playhead == 9000 * 120 && p.app.zoom == zoom && p.picked() == "c3"
+    // Another project starts from its own beginning.
+    let other = sample().replace("\"id\":\"p\"", "\"id\":\"other\"")
+    let _ = p.host("$AS_A\n$other")
+    assert p.app.opened == 2 && p.app.playhead == 0 && p.picked() == ""
+}
+
+test "an editor that started again comes back to the place, and the step that was held stays as far as it got" {
+    let p = open()
+    p.press(clip(1, 2))
+    p.tool("delete")
+    p.seek(9000)
+    p.tool("in")
+    p.hold(0, 6, 80.0, 5)
+    let back = std.json.encode(p.app.way_back())
+    assert back.starts_with("{\"kind\":\"back\",\"scene\":\"s\",\"playhead\":1080000")
+    // The window is gone. A new one gets the journal, and then the place.
+    let q = open()
+    let _ = replay(p, mut q)
+    assert q.app.work.is_open() && q.app.zoom != p.app.zoom
+    q.tell(back)
+    assert !q.app.work.is_open() && q.calls() == "end"
+    assert q.app.zoom == p.app.zoom && q.app.scroll == p.app.scroll && q.app.playhead == 9000 * 120 && q.picked() == "c6"
+    assert q.spot(6).0 == p.spot(6).0 && q.app.clips == 9
+    assert q.app.work.undo_label() is .Some(label) && label == "Move"
+    q.tool("undo")
+    q.tool("undo")
+    assert q.spot(6).0 == 5000 && q.app.clips == 10
+}

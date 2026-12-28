@@ -34,12 +34,12 @@ test "dragging a clip moves it, snaps it, and undo puts it back" {
     let r = p.rect(clip(1, 4)) // 11.0 s; the boss fight ends at 10.5 s
     p.drag(r.x + 60.0, r.y + 10.0, 90.0)
     assert p.spot(4) == (13250, 5000) || p.spot(4) == (13266, 5000)
-    p.press(tool("undo"))
+    p.tool("undo")
     assert p.spot(4).0 == 11000
     p.drag(r.x + 60.0, r.y + 10.0, -17.0)
     assert p.spot(4).0 == 10500
-    p.press(tool("undo"))
-    p.press(tool("redo"))
+    p.tool("undo")
+    p.tool("redo")
     assert p.spot(4).0 == 10500 && p.app.work.redo_label().is_none()
 }
 
@@ -62,7 +62,7 @@ test "a drag goes to another track and back, and not on one for other clips" {
     p.app.scroll = 0
     p.redraw()
     assert p.shows(clip(1, 2))
-    p.press(tool("undo"))
+    p.tool("undo")
     assert p.shows(clip(2, 2)) && p.app.work.undo_label().is_none()
 }
 

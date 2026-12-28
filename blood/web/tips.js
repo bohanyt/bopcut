@@ -27,7 +27,7 @@ function buttonAt(x, y) {
 /** Whether the canvas shows all of a name in this box: some text, and none that was cut. */
 function saysItself([left, top, width, height]) {
 	const inside = (hostFrame()?.frame.runs ?? []).filter((run) => {
-		if (run.page || !run.text.trim()) return false;
+		if (!run.text.trim()) return false;
 		const x = run.x + run.w / 2;
 		const y = run.y + run.h / 2;
 		return x >= left && y >= top && x < left + width && y < top + height;

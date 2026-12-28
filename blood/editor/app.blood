@@ -78,8 +78,16 @@ struct Typed { of: str, text: str, step: bool }
 priv struct Held { at: f32, from: f64, down: bool }
 
 pub struct Editor {
-    /// The project, with the steps to undo.
+    /// The project, with the steps to undo. It is read here and changed by calls only, see `work.blood`.
     pub work: project.Client
+    /// Takes the calls. It holds the project only during one.
+    session: core.Session = core.Session.new()
+    /// What stands in `work` during a call.
+    spare: Option<project.Client> = .None
+    /// The calls the editor made that the page did not take yet.
+    pub made: Vec<Made> = []
+    /// An answer to the page's host that is not the session's.
+    reply: Option<str> = .None
     pub theme: Theme = Theme {}
     /// The way to the open scene, which is the last one.
     pub path: Vec<Stop>
@@ -115,9 +123,7 @@ pub struct Editor {
     pub widths: Widths = Widths.none()
     pub menu: Option<Menu> = .None
     pub dialog: Option<Dialog> = .None
-    /// Who lays out the toolbar, menus and dialogs. What the page lays out is `laid`, as JSON; `laid_rev`
-    /// goes up when that changes.
-    pub chrome: Chrome = .Boxes
+    /// What the page lays out, as JSON (`Laid`); `laid_rev` goes up when that changes.
     pub laid: str = ""
     laid_rev: u64 = 0
     /// The field of the page that should get the focus, and how often one was wished for.
@@ -137,6 +143,10 @@ pub struct Editor {
     pub opened: u64 = 0
     /// News for the user, such as a file that did not open. Gone with the next press on the tracks.
     pub note: str = ""
+    /// The last step left a hint in `note`, which says more than that it was done.
+    hinted: bool = false
+    /// In and Out. They are the person's, not the project's.
+    pub marks: timeline.Marks = timeline.Marks {}
 }
 
 pub fn Editor.open(width: f32, height: f32) -> Editor {
@@ -144,6 +154,7 @@ pub fn Editor.open(width: f32, height: f32) -> Editor {
     let s = Editor { work: project.Client.alone(move p), path: [Stop { scene: "main-scene" }] }
     s.resize(width, height)
     s.look()
+    s.lay()
     s
 }
 
@@ -215,23 +226,28 @@ priv fn Editor.played_to(mut s: Editor, at: i64) {
 priv fn Editor.hear(mut s: Editor, move n: News) {
     match move n {
         .Widths { face, size, texts, widths } => s.widths.learn(face, size, texts, widths)
-        .Chrome { page } => s.chrome = if page { Chrome.Page } else { Chrome.Boxes }
         // `on` sends what these mean.
         .Press { .. } => {}
         .Typed { .. } => {}
+        // The kept text shows again, without the spaces at its ends.
+        .Done { .. } => s.renaming = .None
         .Media { list } => {
             for m in list { s.files.insert(m.id.clone(), m.clone()) }
             s.stale = true
         }
-        .Project { text } => {
-            try {
-                s.open_project(text)?
-                s.note = "Opened ${s.work.project.metadata.name}"
-            } catch { project.Damage { place, why } => s.note = "Can't open the project. ${project.Damage { place, why }.message()}" }
+        .Back { scene, playhead, scroll, down, zoom, picked, marked, from, to } => {
+            s.come_back(scene, playhead, scroll, down, zoom, picked)
+            s.marks = timeline.Marks { scene: marked.clone(), from: if from < 0 { .None } else { .Some(time(from)) }, to: if to < 0 { .None } else { .Some(time(to)) } }
         }
         .Ids { start } => s.ids = timeline.Ids.new("$FIRST_IDS$start-")
+        .Counts { saves, asked, laid } => {
+            s.saves = std.num.max(s.saves, saves)
+            s.asked = std.num.max(s.asked, asked)
+            // Never the number the page saw last: it lays everything out again.
+            s.laid_rev = std.num.max(s.laid_rev, laid) + 1
+        }
         .Note { text } => s.note = move text
-        .Dropped { ticket, name, x, y } => s.wait_for(ticket, move name, x, y)
+        .Dropped { ticket, name, x, y, drop } => s.wait_for(ticket, move name, x, y, drop)
         .Opened { ticket, what, media } => s.place_file(ticket, what, move media)
         .Failed { ticket, why } => s.failed(ticket, why)
         .Reversed { ticket, media } => s.play_reversed(ticket, move media)
@@ -274,7 +290,7 @@ impl ui.App<Msg> for Editor {
         // An open dialog has all of the keyboard: nothing behind it is done meanwhile.
         if s.dialog.is_some() && !for_dialog(msg) { return }
         match msg {
-            .Split => s.split()
+            .Split => s.split(false)
             .Delete => { if s.noted.is_some() { s.delete_note() } else { s.delete() } }
             .Undo => s.undo()
             .Redo => s.redo()
@@ -325,8 +341,8 @@ impl ui.App<Msg> for Editor {
                 s.menu = .Some(Menu { about: .Track { id, at }, x, y })
             }
             .CloseMenu => s.menu = .None
-            .Choose(command) => s.choose(command, mut cmds)
-            .AddNote => s.add_note(mut cmds)
+            .Choose(command) => s.choose(command)
+            .AddNote => s.add_note()
             .PickNote(id) => s.pick_note(id)
             .GrabNote { id, x } => { s.note = ""; s.grab_note(id, x) }
             .NoteTo(x) => s.note_to(x)
@@ -347,6 +363,7 @@ impl ui.App<Msg> for Editor {
                 }
             }
         }
+        s.end_left_step()
         s.look()
         s.lay()
     }

@@ -12,8 +12,10 @@ const file = process.argv[2] ?? path.join(web, "editor.wasm");
 /** Every file that calls the module, and the name the module has in it. */
 const CALLERS = [
 	["bridge.js", "wasm"],
+	["bridge.js", "exports"],
 	["ui/window.js", "e"],
 	["ui/trap.js", "exports"],
+	["host/module.js", "exports"],
 ];
 /** The toolkit asks whether these are there before it uses them. */
 const OPTIONAL = ["__wasm_call_ctors", "__blood_last_trap"];
@@ -26,6 +28,11 @@ for (const [caller, name] of CALLERS) {
 	))
 		used.add(word);
 }
+// The host of the project is told the names of its two calls as texts.
+for (const [, word] of fs
+	.readFileSync(path.join(web, "bridge.js"), "utf8")
+	.matchAll(/"(\w+_surface)"/g))
+	used.add(word);
 const module = new WebAssembly.Module(fs.readFileSync(file));
 const has = new Set(WebAssembly.Module.exports(module).map(({ name }) => name));
 const missing = [...used].filter(

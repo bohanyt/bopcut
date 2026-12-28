@@ -4,10 +4,12 @@ namespace editor.window_tests
 test "the parts fill the window from top to bottom" {
     let p = open()
     assert p.app.tracks_y() == DOWN && p.app.theme.side_w == SIDE
-    assert p.rect(lane(0)).y == DOWN && p.rect(root().child("details")).bottom() == 700.0
+    let .Some(low) = p.win.surface(editor.DETAILS_SLOT) else { assert false; return }
+    assert p.rect(lane(0)).y == DOWN && low.rect.y + low.rect.h == 700.0
     p.app.resize(1000.0, 500.0)
     p.send(ui.engine.EV_RESIZE, 0, 1000 * 16, 500 * 16)
-    assert p.rect(root().child("details")).bottom() == 500.0 && p.rect(lane(0)).y == p.app.tracks_y() && p.app.tracks_y() < DOWN
+    let .Some(lower) = p.win.surface(editor.DETAILS_SLOT) else { assert false; return }
+    assert lower.rect.y + lower.rect.h == 500.0 && p.rect(lane(0)).y == p.app.tracks_y() && p.app.tracks_y() < DOWN
 }
 
 test "another theme moves and resizes everything without other changes" {
