@@ -382,6 +382,19 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `room.js` | `Room`: one open project (the module as the log, the folder, who listens). `Rooms`: the open projects by name |
 | `link.js` | `directLink`: a link for code in the server itself. The writer's side that a page loads too is in `web/host/`: `frames.js` (the events as bytes), `link.js` (`httpLink`), `seat.js` (`Seat`, which stays connected and sends steps on); `server/` has their names still |
 | `http.js` | `handler(rooms)` for a server that has its own way of taking requests, and `serve` for a tool or a check |
+| `media-http.js` | `mediaHandler(agents)`: the files of a project's bin for the pages, whole or in parts |
+
+### The files of a project, for a page
+
+| Call | Answer |
+| --- | --- |
+| `GET /media/PROJECT` | `{"ok":true,"files":[{"id","name","kind","duration","width","height","fps","audio","words","missing"}]}`: what is not known is left out; `audio` counts the audio tracks (0: silent), `words` the known words, `missing` says the file is not where it was. No paths |
+| `GET /media/PROJECT/ID` | the bytes: 200, or 206 with `Range: bytes=0-65535`, `bytes=65536-` or `bytes=-1024`; `ETag`, `Accept-Ranges`, `Content-Range`, `Content-Length` |
+| `HEAD /media/PROJECT/ID` | the same without the bytes: the length and the `ETag` |
+
+A reader of parts sends the `ETag` of its first answer as `If-Match` with each part: when the file changed in between it gets 412 and no bytes, and begins again. `If-Range` gives the whole file then (200), and `If-None-Match` answers 304 when nothing changed. A part past the end is 416, with the length in `Content-Range: bytes */N`. Several parts in one request get the whole file. Refusals are `{"ok":false,"kind","why"}`, with `kind` `gone` (no such file in the bin), `missing`, `closed` (outside the opened folders), `changed` or `call`.
+
+The path is the bin's, never the caller's, and it is followed to where it really is and compared with the opened folders at every request. Only this server's own pages on this computer are answered.
 
 ### A project's folder
 
