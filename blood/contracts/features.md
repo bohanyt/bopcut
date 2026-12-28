@@ -1,0 +1,116 @@
+# A feature package
+
+A feature package holds the rules of one part of the editor: what a message does to a project. It never changes the project itself. It reads the project and answers what is to be done; `core` does it. So every change is one step: it goes to the server, is in the journal, and undo takes it back.
+
+`example/` is a whole package with three messages. Copy it.
+
+## The parts
+
+| File | Holds |
+|---|---|
+| `NAME/package.blood` | The name, small letters and digits. It is the prefix of the messages. Deps: `project`, `feature`, and `clock` for times |
+| `NAME/messages.blood` | `pub fn call(name, ask, body, p) -> feature.Reply`. Having this file makes the package a feature package |
+| `NAME/*_tests.blood` | Its rules as tests, without a module |
+
+1. Add the folder to `members` in `workspace.blood`.
+2. Run `node check/features.mjs`. It writes `core/features.blood` and the `deps` of `core/package.blood` from the members that have a `messages.blood`. No feature edits those two files, or a file of another feature.
+3. Add the package to the two lists of `web/host/tests/run.sh` (`blood check`, `blood test`).
+
+A package keeps its own data in the settings of a clip (`project.Edit.set_param`), under names that begin with its prefix. It adds no kind of edit: that is a change of `project` (`NOTES.md`).
+
+## A call
+
+A call is one line of JSON, and after a line break any bytes. `"do"` is `"NAME.message"`. Every other name on the line is the feature's own, but for `"v"`, `"do"` and `"mode"` (`"strict"`, or `"forced"` to write over what another writer changed since).
+
+```blood
+pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply
+```
+
+`name` is what follows the point. `ask` is the first line: read it with `feature.text`, `feature.number`, `feature.flag`, `feature.has`. `feature.scene_of(ask, p)` is the scene named by `"scene"`, or the one that is open. `body` is what follows the first line.
+
+The same call on the same project must give the same answer: no clock, no random numbers, nothing kept between calls. A host plays its journal again after a trap and has to arrive at the same project. Nothing a caller sends may trap: check a number before it is used as an index or added to a time.
+
+Times are ticks, 120,000 a second.
+
+## The four answers
+
+| `feature.Reply` | The caller gets |
+|---|---|
+| `.Says { values, text }` | `"ok":true,"same":true`, the values as `"got"`, and `text` after the first line. Nothing changed |
+| `.Does { label, edits, values }` | The edits run as one step under `label`. `"ok":true`, its count as `"seq"`, the values as `"got"`, and the step to send. When `project` refuses an edit, the step is not made and the answer is `"kind":"refused"` with the reason of `project` |
+| `.Refuses { why }` | `"ok":false,"kind":"refused","same":true` and the line. Nothing changed |
+| `.Unknown` | `"ok":false,"kind":"call"`: no such message |
+
+`"same":true` says that the project is as it was. A host does not keep such a call in its journal.
+
+Values are written with `feature.Values`: `text`, `count`, `whole`, `number`, `flag`, `json`.
+
+A refusal is one line for a person or a small model. It says what is wrong and what to send instead: the name that is missing with a sample, the ids there are, the smallest number that works.
+
+## Samples
+
+`check.mjs` opens `samples/project.json` as the writer `tab` and sends these in this order. `>` is the call, `|` what follows its first line, `<` the first line of the answer, `=` what the step it sends holds. A `*` stands for a count that is not part of the contract.
+
+A message that reads:
+
+```sample
+> {"v":1,"do":"example.where","clip":"c2"}
+< {"v":1,"ok":true,"same":true,"got":{"clip":"c2","track":"t-main","start":360000,"duration":240000}}
+```
+
+A message that changes. The answer is that of `run`: `send` lists the steps to send on, as their count and length, and their texts follow the first line.
+
+```sample
+> {"v":1,"do":"example.nudge","clip":"c2","by":4000}
+< {"v":1,"ok":true,"seq":1,"got":{"clip":"c2","start":364000},"send":[[1,*]],"writer":"tab","seen":0,"next":2,"waiting":1,"open":false,"quiet":false,"undo":"Nudge"}
+= {"writer":"tab","seq":1,"label":"Nudge","edits":[{"do":"setClip","scene":"s","id":"c2","set":"start","to":364000}]}
+```
+
+A message with bytes after its first line:
+
+```sample
+> {"v":1,"do":"example.rename","clip":"c0"}
+| Cold open
+< {"v":1,"ok":true,"seq":2,"send":[[2,*]],"writer":"tab","seen":0,"next":3,"waiting":2,"open":false,"quiet":false,"undo":"Rename"}
+= {"writer":"tab","seq":2,"label":"Rename","edits":[{"do":"setClip","scene":"s","id":"c0","set":"name","to":"Cold open"}]}
+```
+
+A refusal, and a message nobody has:
+
+```sample
+> {"v":1,"do":"example.nudge","clip":"c9","by":4000}
+< {"v":1,"ok":false,"kind":"refused","why":"There is no clip \"c9\". Send one of: title, c0, c1, c2.","same":true}
+```
+
+```sample
+> {"v":1,"do":"example.nudge","clip":"c0","by":-4000}
+< {"v":1,"ok":false,"kind":"refused","why":"The clip would start before 0. Send \"by\" of 0 or more.","same":true}
+```
+
+```sample
+> {"v":1,"do":"example.fly"}
+< {"v":1,"ok":false,"kind":"call","why":"this editor knows no \"example.fly\"","same":true}
+```
+
+Undo takes a feature's step back like any other:
+
+```sample
+> {"v":1,"do":"undo"}
+< {"v":1,"ok":true,"seq":3,"send":[[3,*]],"writer":"tab","seen":0,"next":4,"waiting":3,"open":false,"quiet":false,"undo":"Nudge","redo":"Rename"}
+```
+
+After these, and one more undo, the project saves to the bytes of `samples/project.json`. `check.mjs` checks that too.
+
+## From JavaScript
+
+```js
+host.message("example.nudge", { clip: "c2", by: 4000 });   // web/host/host.js
+seat.message("example.nudge", { clip: "c2", by: 4000 });   // server/seat.js: sends the step on by itself
+```
+
+Both answer the first line as an object. A read has what followed the first line as `text`.
+
+## Tests
+
+- **In the package:** call `call` with a project made in the test, and run the step of the answer with `project.Client.alone`, as `example/messages_tests.blood` does. State each rule, each refusal, and that undo gives the bytes of before.
+- **Through the module:** a sample on this page, or a check beside the server's (`server/tests/`), when the message matters to an agent or a page.

@@ -388,3 +388,39 @@ test("closing and opening 40 times leaks nothing", () => {
 	console.log(`memory after rounds 1, 2, 3, 10 and 40: ${[0, 1, 2, 9, 39].map((i) => (sizes[i] / 1048576).toFixed(1)).join(", ")} MB`);
 	assert.equal(sizes[39], sizes[9], `memory after each round: ${sizes.map((s) => (s / 1048576).toFixed(1)).join(" ")}`);
 });
+
+test(
+	"a message of a feature package: a read is not kept, a change is a step that comes back after a trap",
+	{ skip: !REAL && "needs the real module: set CORE_WASM" },
+	() => {
+		const host = makeHost();
+		const text = makeProject(3);
+		assert.equal(host.open(text, { as: "writer", writer: "tab" }).ok, true);
+		const kept = host.journal.calls.length;
+		const read = host.message("example.where", { clip: "c1" });
+		assert.equal(read.ok, true);
+		assert.equal(read.same, true);
+		assert.equal(read.got.clip, "c1");
+		assert.equal(host.journal.calls.length, kept, "a read is not in the journal");
+		const no = host.message("example.nudge", { clip: "nobody", by: 4000 });
+		assert.equal(no.kind, "refused");
+		assert.match(no.why, /Send one of: c0, c1, c2/);
+		assert.equal(host.journal.calls.length, kept, "a refusal of the package is not in the journal");
+		const did = host.message("example.nudge", { clip: "c1", by: 4000 });
+		assert.equal(did.ok, true);
+		assert.equal(did.seq, 1);
+		assert.equal(did.send.length, 1);
+		assert.equal(host.journal.calls.length, kept + 1);
+		const moved = textOf(host);
+		assert.notEqual(moved, text);
+		// A trap in a read: the module starts again from the journal, with the step in it.
+		trapNext(host, 0);
+		assert.equal(host.state().kind, "trap");
+		assert.equal(textOf(host), moved);
+		assert.equal(host.message("example.where", { clip: "c1" }).got.start, did.got.start);
+		assert.equal(host.undo().ok, true);
+		assert.equal(textOf(host), text);
+		assert.equal(host.message("fly").kind, "call");
+		assert.equal(host.message("example.nudge", { clip: "c1", do: "x" }).kind, "call");
+	},
+);

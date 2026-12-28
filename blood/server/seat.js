@@ -77,6 +77,11 @@ export class Seat {
 		return this.sent(this.host.run(label, edits, this.mode));
 	}
 
+	/** A message of a feature package: the host's `message`. */
+	message(name, fields, body) {
+		return this.sent(this.host.message(name, fields, body, this.mode));
+	}
+
 	undo(mode = this.mode) {
 		return this.sent(this.host.undo(mode));
 	}

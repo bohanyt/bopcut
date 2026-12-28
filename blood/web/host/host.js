@@ -271,6 +271,20 @@ export class Host {
 		return this.#change("cancel", {}, undefined, this.openLabel);
 	}
 
+	/**
+	 * A message of a feature package, as "example.nudge", with its fields and what follows the first
+	 * line. `got` holds the values of the answer. One that changed nothing says `same`, is not kept
+	 * in the journal, and has what follows its first line as `text`; a change is one step, as `run`.
+	 * contracts/features.md is the contract.
+	 */
+	message(name, fields = {}, body, mode = "strict") {
+		if (!/^[a-z][a-z0-9]*\.\w+$/.test(name))
+			return failure("call", `a message is named "package.name", not "${name}"`);
+		for (const taken of ["v", "do", "mode"])
+			if (taken in fields) return failure("call", `"${taken}" is no name for a field of a message`);
+		return this.#change(name, { ...fields, mode }, body, name);
+	}
+
 	/** Applies step `number` of the log. `told` holds what the person has to hear about their own steps. */
 	receive(number, step) {
 		const bytes = toBytes(step);
@@ -381,6 +395,8 @@ export class Host {
 		const bytes = encodeCall(name, fields, body);
 		const { head, body: rest } = this.#ask(name, bytes, label);
 		if (!head.ok && NOTHING_DONE.has(head.kind)) return head;
+		// A message of a feature package that changed nothing.
+		if (head.same) return rest.length ? { ...head, text: rest.slice() } : head;
 		this.journal.add(name, bytes, head.ok === true);
 		this.#noted(head);
 		const answer = { ...head, send: [] };

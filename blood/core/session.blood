@@ -15,6 +15,8 @@
 ///   "refused"  the edits can't be applied; the project is as it was
 ///   "lost"     this copy can't follow the log any more: load the project again
 ///
+/// A name with a point in it, as "example.nudge", is a message of a feature package: `message` below.
+///
 /// Nothing here traps on what a caller sends. A call changes the project wholly or not at all, and
 /// the same calls in the same order always give the same answers: a host that keeps the calls can
 /// make the project again (`web/host/`).
@@ -41,7 +43,7 @@ pub fn Session.call(mut s: Session, data: [u8]) -> u64 {
     let cut = line_end(data)
     let body: [u8] = if cut < data.len() { data[cut + 1..data.len()] } else { data[0..0] }
     match try read_ask(data[0..cut]) {
-        .Ok(ask) => s.act(ask, body),
+        .Ok(ask) => s.act(ask, data[0..cut], body),
         .Err(wrong) => s.put(failed("call", wrong.why)),
     }
     s.reply.len()
@@ -211,7 +213,7 @@ priv fn Session.put_with(mut s: Session, move h: Head, text: str) {
     s.reply.push_str(text)
 }
 
-priv fn Session.act(mut s: Session, ask: Ask, body: [u8]) {
+priv fn Session.act(mut s: Session, ask: Ask, line: [u8], body: [u8]) {
     match ask.name {
         "open" => s.open(ask, body),
         "close" => {
@@ -241,8 +243,58 @@ priv fn Session.act(mut s: Session, ask: Ask, body: [u8]) {
         "history" => s.history(ask, body),
         "setHistory" => s.history(ask, body),
         "" => s.put(failed("call", "\"do\" is missing")),
-        other => s.put(failed("call", "this editor knows no \"$other\"")),
+        _ => s.message(ask, line, body),
     }
+}
+
+priv fn unknown(name: str) -> Head { failed("call", "this editor knows no \"$name\"") }
+
+/// A message of a feature package, "package.name". The package reads the project and answers what is to be
+/// done (`feature.Reply`); it is done here, so that a change is one step of this writer like any other.
+/// An answer that changed nothing says `"same":true`: a host does not keep such a call.
+priv fn Session.message(mut s: Session, ask: Ask, line: [u8], body: [u8]) {
+    let parts = ask.name.split_once(".") catch { std.NotFound { .. } => { s.put(unknown(ask.name)); return } }
+    if std.mem.take(mut s.writer) is .Some(taken) {
+        let c = move taken
+        let reply = reply_of(parts.before, parts.after, line, body, c.project)
+        match move reply {
+            .Says { values, text } => {
+                let h = head(true)
+                put_flag(mut h, "same", true)
+                put_json(mut h, "got", values)
+                s.put_with(move h, text)
+            }
+            .Does { label, edits, values } => {
+                let h = match try c.run(label, move edits, ask.mode) {
+                    .Ok(seq) => {
+                        let ok = done(seq)
+                        put_json(mut ok, "got", values)
+                        ok
+                    }
+                    .Err(why) => refused(why),
+                }
+                s.hand_out(move h, c)
+            }
+            .Refuses { why } => {
+                let h = failed("refused", why)
+                put_flag(mut h, "same", true)
+                s.put(move h)
+            }
+            .Unknown => {
+                let h = unknown(ask.name)
+                put_flag(mut h, "same", true)
+                s.put(move h)
+            }
+        }
+        s.writer = .Some(move c)
+    } else {
+        s.put(failed("closed", "no project is open here as a writer"))
+    }
+}
+
+priv fn reply_of(prefix: str, name: str, line: [u8], body: [u8], p: project.Project) -> feature.Reply {
+    let doc = std.json.Doc.parse_bytes(line) catch { _bad => return .Unknown }
+    features(prefix, name, doc.root(), body, p)
 }
 
 priv fn body_text(body: [u8]) -> str fails { Wrong } {
@@ -368,25 +420,29 @@ priv fn Session.at_writer(mut s: Session, ask: Ask, body: [u8]) {
     if std.mem.take(mut s.writer) is .Some(taken) {
         let c = move taken
         let h = writer_call(mut c, ask, body)
-        // The steps this call made are handed out once, as they are sent.
-        let out = c.unanswered_from(s.posted)
-        if !out.is_empty() {
-            put_key(mut h, "send")
-            h.out.push_byte('[')
-            for i in 0..out.len() {
-                if i > 0 { h.out.push_byte(',') }
-                h.out.push_str("[${out[i].number},${out[i].text.len()}]")
-            }
-            h.out.push_byte(']')
-            s.posted = out[out.len() - 1].number + 1
-        }
-        put_writer(mut h, c)
-        s.put(move h)
-        for sent in out { s.reply.push_str(sent.text) }
+        s.hand_out(move h, c)
         s.writer = .Some(move c)
     } else {
         s.put(failed("closed", "no project is open here as a writer"))
     }
+}
+
+/// Closes the answer of a writer's call. The steps the call made are handed out once, as they are sent.
+priv fn Session.hand_out(mut s: Session, move h: Head, c: project.Client) {
+    let out = c.unanswered_from(s.posted)
+    if !out.is_empty() {
+        put_key(mut h, "send")
+        h.out.push_byte('[')
+        for i in 0..out.len() {
+            if i > 0 { h.out.push_byte(',') }
+            h.out.push_str("[${out[i].number},${out[i].text.len()}]")
+        }
+        h.out.push_byte(']')
+        s.posted = out[out.len() - 1].number + 1
+    }
+    put_writer(mut h, c)
+    s.put(move h)
+    for sent in out { s.reply.push_str(sent.text) }
 }
 
 priv fn refused(why: project.Refused) -> Head { failed("refused", why.message()) }

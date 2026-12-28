@@ -1,0 +1,7 @@
+/// A feature package as small as it can be, to copy from: a message that reads, one that changes, and one
+/// that takes what follows its first line. `contracts/features.md` goes through it.
+Package {
+    name: "example"
+    caps: []
+    deps: [Dep { name: "clock" }, Dep { name: "project" }, Dep { name: "feature" }]
+}

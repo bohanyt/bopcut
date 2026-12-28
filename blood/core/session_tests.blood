@@ -230,3 +230,31 @@ test "bytes pass as they are" {
     let short: [u8; 8] = [0; 8]
     assert s.answer(mut short) == 0
 }
+
+test "a message of a feature package: a read changes nothing, a change is one step with undo" {
+    let s = writer("tab", sample())
+    let before = saved(mut s)
+    assert line(s.ask(r#"{"v":1,"do":"example.where","clip":"c1"}"#)) == r#"{"v":1,"ok":true,"same":true,"got":{"clip":"c1","track":"t","start":100,"duration":100}}"#
+    let did = line(s.ask(r#"{"v":1,"do":"example.nudge","clip":"c2","by":50}"#))
+    assert did.starts_with(r#"{"v":1,"ok":true,"seq":1,"got":{"clip":"c2","start":250},"send":[[1,"#) && did.contains(r#""undo":"Nudge""#)
+    assert line(s.ask(r#"{"v":1,"do":"example.where","clip":"c2"}"#)).contains(r#""start":250"#)
+    let named = line(s.ask(with(r#"{"v":1,"do":"example.rename","clip":"c0"}"#, "Opening")))
+    assert named.starts_with(r#"{"v":1,"ok":true,"seq":2,"send":[[2,"#) && named.contains(r#""undo":"Rename""#)
+    assert saved(mut s).contains("\"Opening\"")
+    assert line(s.ask(r#"{"v":1,"do":"undo"}"#)).contains(r#""seq":3"#)
+    assert line(s.ask(r#"{"v":1,"do":"undo"}"#)).contains(r#""seq":4"#)
+    assert saved(mut s) == before
+}
+
+test "a feature package refuses in one line that says what to send, and a message nobody knows is no call" {
+    let s = writer("tab", sample())
+    let before = saved(mut s)
+    assert line(s.ask(r#"{"v":1,"do":"example.nudge","clip":"c9","by":1}"#)) == r#"{"v":1,"ok":false,"kind":"refused","why":"There is no clip \"c9\". Send one of: c0, c1, c2.","same":true}"#
+    assert line(s.ask(r#"{"v":1,"do":"example.fly"}"#)) == r#"{"v":1,"ok":false,"kind":"call","why":"this editor knows no \"example.fly\"","same":true}"#
+    assert line(s.ask(r#"{"v":1,"do":"nobody.fly"}"#)) == r#"{"v":1,"ok":false,"kind":"call","why":"this editor knows no \"nobody.fly\"","same":true}"#
+    assert line(s.ask(r#"{"v":1,"do":"fly"}"#)) == r#"{"v":1,"ok":false,"kind":"call","why":"this editor knows no \"fly\""}"#
+    assert saved(mut s) == before
+    let l = Session.new()
+    let _ = l.ask(with(r#"{"v":1,"do":"open","as":"log"}"#, sample()))
+    assert line(l.ask(r#"{"v":1,"do":"example.where","clip":"c1"}"#)) == r#"{"v":1,"ok":false,"kind":"closed","why":"no project is open here as a writer"}"#
+}

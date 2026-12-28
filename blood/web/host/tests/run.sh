@@ -32,7 +32,8 @@ crash_in_vm() {
 # The checks that force no trap, by their names: the module that ships has no call for that.
 NO_TRAP="opens, changes|damaged or too new|two hosts and a log|loads again, and sent|newer format|40 times|16 MB file opens|without memory grown"
 
-stage "check the packages" blood check clock project core corecheck
+stage "the list of feature packages" node check/features.mjs --check
+stage "check the packages" blood check clock project feature example core corecheck
 stage "build the module that ships" build core.wasm.root "$out/core.wasm"
 stage "build the module of the checks" build corecheck.wasm.root "$out/core-check.wasm"
 stage "what the two modules export" node web/host/tests/exports.mjs "$out/core.wasm" "$out/core-check.wasm"
@@ -41,8 +42,10 @@ stage "the host on the module that ships" env CORE_WASM=$out/core.wasm node --te
 stage "the host on the module of the checks" env CORE_WASM=$out/core-check.wasm node --test "web/host/tests/*.test.mjs"
 stage "the server on the stand-in" env CORE_WASM= node --test "server/tests/*.test.mjs"
 stage "the server on the module of the checks" env CORE_WASM=$out/core-check.wasm node --test "server/tests/*.test.mjs"
+stage "build the module of reel" build reel.core.root "$out/reel.wasm"
+stage "the samples of the contracts" env CORE_WASM=$out/core.wasm REEL_WASM=$out/reel.wasm node contracts/check.mjs "$out/contracts"
 stage "a crash file plays in the VM" crash_in_vm
-stage "the tests of core and project" blood test core project
+stage "the tests of core, project and the feature packages" blood test core project feature example
 echo
 echo "=== $failed stage(s) failed"
 [ "$failed" -eq 0 ]
