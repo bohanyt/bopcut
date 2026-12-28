@@ -275,3 +275,15 @@ test "a photo that zooms goes to a half with its zoom, and is seen in that half 
     key(mut c, "photo", "transform.positionX", [(0.0, 0.0), (4.0, -9000.0)])
     assert send(mut c, "fill", r#"{"clip":"photo","part":"top"}"#).starts_with("\"photo\" moves so far that it can't cover the frame all the time.")
 }
+
+test "a turned text is stretched and mirrored along its own box" {
+    // 400 by 100, twice as wide and turned by 30 degrees: its right side lies 400 pixels along the box.
+    let c = with_params("hey", [("transform.rotate", 30.0), ("transform.scaleX", 2.0)])
+    let (x, y) = spot(c, "hey", (1.0, 0.5), 1.0)
+    assert near(x, 346.4102) && near(y, 200.0)
+    let (down_x, down_y) = spot(c, "hey", (0.5, 1.0), 1.0)
+    assert near(down_x, -25.0) && near(down_y, 43.3013)
+    set(mut c, "hey", [("transform.scaleX", -2.0)])
+    let (left, up) = spot(c, "hey", (1.0, 0.5), 1.0)
+    assert near(left, -346.4102) && near(up, -200.0)
+}

@@ -77,7 +77,8 @@ test "a transition into a compound clip leads into its first clip when that come
         let s = apart.scenes[0]
         assert links_said(s, "x") == "${from ?? "-"} > b" && !has_loose_part(s)
         assert s.clip("x") is .Some(x) && x.start == sec(start) && x.duration == sec(1.0)
-        assert after(s, delete(s, steady(), mut fresh(), ["b"])?)?.clip("x").is_none()
+        let without = after(s, delete(s, steady(), mut fresh(), ["b"])?)?
+        assert links_said(without, "x") == "gone"
     }
     // Where nothing is seen as it starts, the transition goes, with its track.
     let late = made.clone()
@@ -98,7 +99,7 @@ test "a transition out of a compound clip goes on when that comes apart, and nam
     let was = cut.scenes[0].tracks.overlay[0].clips[0].clone()
     let apart = done(cut, open_compound(cut, "s", steady(), mut Ids.new("k"), id)?)?
     assert links_said(apart.scenes[0], "x") == "- > b" && !has_loose_part(apart.scenes[0]) && apart.scene(scene).is_some()
-    assert apart.scenes[0].clip("x") is .Some(x) && x.start == was.start && x.duration == was.duration && x.content == was.content
+    assert apart.scenes[0].clip("x") is .Some(x) && x.start == was.start && x.duration == was.duration && x.content is .Compound { scene: shown, .. } && shown == scene
 }
 
 test "no part of a transition stays behind a compound clip that is taken apart" {

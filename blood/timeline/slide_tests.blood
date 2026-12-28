@@ -140,7 +140,7 @@ test "a slide out of a clip that got shorter starts from where that clip is as i
     y.content = .Video("media-b")
     y.start = sec(4.0)
     y.links = project.Links { transition_of: .Some("c"), transition_from: .Some("b") }
-    s.tracks.overlay.insert(0, project.Track { id: "u", kind: .Video, clips: [move y] })
+    s.tracks.overlay.insert(0, project.Track { id: "u", kind: .Video, clips: [move y] })?
     s.tracks.main.clips[2].animations = [project.Animation { path: "transform.positionX", channels: .One(project.Channel { keys: [slide_key("t1", 0.0, 1080.0), slide_key("t2", 0.5, 0.0)] }) }]
     let out = after(s, trim_end(s, closing(.Main), mut fresh(), ["b"], sec(-1.7))?)?
     assert way_said(out, "b") == "0:1080 0.3:0"
