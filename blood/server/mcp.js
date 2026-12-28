@@ -72,7 +72,8 @@ export function mcp(backend, { name = "bopcut", version = "1" } = {}) {
 			if (!TOOLS.some((tool) => tool.name === params?.name))
 				return error(-32602, `There is no tool "${params?.name}". The tools are read, do, check and guide.`);
 			const got = await backend.tool(params.name, params.arguments ?? {}, who);
-			return result({ content: [{ type: "text", text: got.text ?? got.why ?? "" }], isError: !got.ok });
+			const pictures = (got.results ?? []).filter((one) => one.image).map(({ image }) => ({ type: "image", data: image.data, mimeType: image.type }));
+			return result({ content: [{ type: "text", text: got.text ?? got.why ?? "" }, ...pictures], isError: !got.ok });
 		}
 		if (method.startsWith("notifications/")) return null;
 		return error(-32601, `This server has no "${method}".`);
