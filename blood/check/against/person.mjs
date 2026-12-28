@@ -51,6 +51,13 @@ export async function openPage(projectId) {
 			for (let i = 0; i < times; i++) await page.keyboard.press(key);
 			await page.keyboard.press("Tab");
 		},
+		/** Drags the unit that stands before a field, which changes it by how far the mouse goes. */
+		async pull(name, far) {
+			const field = page.getByRole("textbox", named(name)).last();
+			await field.scrollIntoViewIfNeeded();
+			const { x, y, height } = await field.boundingBox();
+			await me.drag([x - 10, y + height / 2], [far, 0]);
+		},
 		/** The menu of a clip (of all that are selected, when it is one of them), and what is chosen there. */
 		async menu(name, ...way) {
 			await clip(name).click({ position: ON, button: "right" });
