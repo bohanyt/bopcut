@@ -34,7 +34,7 @@ show.close();
 
 | call | does |
 |---|---|
-| `Show.open({ canvas, film, address, told, device, space })` | Answers a `Show`. Fails in plain words where the browser has no WebGPU. `device` is a `GPUDevice` the page has already; else it asks for one, and for a new one when that is lost. One of the page's own is never replaced: it is told `"lost"` |
+| `Show.open({ canvas, film, address, told, device, space, photoBytes })` | Answers a `Show`. Fails in plain words where the browser has no WebGPU. `device` is a `GPUDevice` the page has already; else it asks for one, and for a new one when that is lost. One of the page's own is never replaced: it is told `"lost"`. `photoBytes`: see "What stays in memory" |
 | `use(device)` | Goes on with the page's next device after its own was lost |
 | `resize(width, height)` | Sets the canvas and draws again. Keep the shape of the film. Fewer pixels are quicker: texts are painted for the size they are seen at |
 | `at(seconds)` | Shows that moment at once with what is there. What is still on its way comes into the picture when it arrives; nothing has to be called again. While playing it goes on from there |
@@ -92,7 +92,7 @@ What `Show` asks. `openFilm(wasm, text, { scene, files })` makes one from the mo
 ### What the page and the server have to give
 
 - **`address(kind, name)`**: a URL, or a promise of one. `media` is a file of the project by its id: videos, pictures, sounds, colour tables. `sticker` is a sticker by its id. `sound` is a sound of the library: its name in the frame is where it came from, usually a URL that can be answered as it is, or by a copy the server keeps. `null` when there is none: a note says so.
-- **A route with ranges.** Videos and sounds are read in parts: `Range: bytes=a-b` has to answer 206 with `Content-Range`. Without it a file is loaded whole. `Accept-Ranges`, a `Content-Length` and a stable URL for the same bytes. With an `ETag`, each part is asked for with `If-Match`; a 412 means the file changed: it is opened again, and `notes` says so. The server's `/media/PROJECT/ID` does all of this.
+- **A route with ranges.** Videos and sounds are read in parts of 0.5 to 8 MB: `Range: bytes=a-b` has to answer 206 with `Content-Range`. Without it a file is loaded whole. `Accept-Ranges`, a `Content-Length` and a stable URL for the same bytes. With an `ETag`, each part is asked for with `If-Match`; a 412 means the file changed: it is opened again, and `notes` says so. The server's `/media/PROJECT/ID` does all of this.
 - **The size of each picture and video**, and whether it has sound (`silent`), for `files`. Without a size a picture is drawn at its own pixels instead of fitted into the film.
 - **The fonts** of the texts, in `document.fonts`. A text is painted again when its font comes; an export waits for it.
 - **`mediabunny`** by its name, in an import map of the page: `{ "imports": { "mediabunny": "…/mediabunny/dist/bundles/mediabunny.mjs" } }`. The version is in `package.json` here.
@@ -155,7 +155,7 @@ A project may have any number of files and clips: what is kept has bounds, and w
 | video decoders | those on screen or about to begin, and 6 more for 4 seconds; each with some 8 frames, 40 for a moment when it starts |
 | sound files that are open | those heard, and the 8 used last |
 | of each file, bytes as they lie on the disk | 24 MB of a video, 16 MB of a sound |
-| photos and moving pictures, decoded | 384 MB, or what one moment shows |
+| photos and moving pictures, decoded | `photoBytes`, else 384 MB; or what the last 8 pictures of the film and the one to come need |
 | on the graphics card: photos, texts, results that stay the same | 512 MB, or what one moment shows |
 | the project itself | its text, read into the memory of the module: that is the film's, and goes with `film.close()` |
 
@@ -175,4 +175,5 @@ In [`blood/check/sources`](../../check/sources), all in Chrome with made-up medi
 - `letgo`: what is stopped, closed, changed or broken while something is on its way
 - `server`: the files come from [`blood/server`](../../server), and one changes while it is open
 - `keeps`: opened and closed 20 times, and a project of 100 files and 1,000 clips
+- `process`: what the process of the page gains in 240 rounds, beside the browser alone with the same requests
 - `long`: an export of three minutes, every frame read again, with the time each part takes

@@ -229,6 +229,7 @@ A person's tab, a second tab and an agent are writers. Each sends steps to one `
 - **A refused step of a person.** The page takes its own version back, with the steps made after it that no longer fit, and `Outcome.refused` holds the label and the reason to show.
 - **Undo** is a new step of the same writer: its edits are the kept `back`, and it says it replaces the kept `edits`. Redo is the other way round. The caller picks the mode; strict is the safe one.
 - **Undo across writers.** When another writer changed the same field since, a strict undo is refused and the step stays in the history. The person can undo by force, or `History.skip()` it: older steps can then be undone, the skipped one stays done, and `unskip()` brings it back.
+- **One step out of the middle** (`Client.undo_step`) is the same undo with the same rule: its `back`, strict against what it made. What a later step changed too is refused, and `Client.changed_by` names that step. Clips that would lie on each other afterwards, or a gap, are for the log to refuse, as after any step.
 - **Undo after a forced step.** Undoing the forced step puts back what it wrote over, and then the other writer's undo is exact again. Before that, the other writer's strict undo is refused with the reason.
 - **Undo of a removed clip whose track is gone.** The reverse of a removal carries the track without its clips and where it was (`home`). The undo brings the track back with the clip; redo takes both away again. The main track can't be removed, so its clips need none.
 - **A drag** is an open step: `begin`, then `again` (replace what the drag did so far) or `extend` (add to it), then `end` or `cancel`. Only the open step is touched by these. It is not sent before `end` and follows other writers' steps while open. When its clip is deleted meanwhile, the open step is dropped, `Outcome.open_lost` holds the reason, and `end` gives nothing.
@@ -330,7 +331,8 @@ One line of JSON, a line break, then bytes that are passed on as they are. The a
 | `close`, `state` | | | |
 | `save` | `length` | | the file's text after the first line; with `"length":true` the length of the project is worked out in it, as the one who stores the file wants it: no edit keeps that length, so a writer's plain text says the one it was opened with |
 | `run` | `label`, `mode` | a list of edits | `seq` |
-| `undo`, `redo` | `mode` | | `seq` when there was a step |
+| `undo`, `redo` | `mode`; for `undo` `step`: the count of one step to take back, and the later ones stay | | `seq` when there was a step. In a refusal of one with `step`, `later` is the step of this writer that changed the same since |
+| `past` | | | `done` and `undone`: this writer's last 30 steps, the next one to undo or redo first, each `{"step","label","about"}`, with the ids of the clips it changed |
 | `skip`, `unskip` | | | `done` |
 | `begin` | `label`, `mode` | | |
 | `again`, `extend` | | a list of edits | |
@@ -404,6 +406,8 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `media-http.js` | `mediaHandler(agents)`: the files of a project's bin for the pages, whole or in parts, and the files a page sends |
 | `links.js`, `live.js`, `public.js` | Files from links: `Links` runs the program that fetches, `live.js` takes the last minutes of a stream, `public.js` keeps every address inside this network out |
 | `bundle.js`, `projects-http.js` | A project as one file, and what takes space. `projectsHandler(agents)`: the same for the pages |
+| `sounds.js`, `sounds-http.js` | `Sounds`: sounds and songs by name, in the person's folders and on the sites, fetched once into `<root>/.library` with their loudness set and who made them beside. `soundsHandler(agents)`: hearing one first |
+| `places.js`, `places-worker.js` | Where recordings of one moment belong beside each other: `web/sound/align.js` in a thread of its own |
 | `versions.js`, `versions-http.js` | `Versions`: the earlier versions in a project's folder. `versionsHandler(agents)`: the same for the pages. When one is kept: `agents.js`; which stay: `review` |
 | `model-file.js` | `modelOf(path)`: the parts, animations and height of a .glb, without a 3D library |
 | `given-http.js` | `givenHandler(agents)`: what a message of a page's own seat needs from outside |
@@ -422,6 +426,7 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `GET /versions/PROJECT/ID` | the text of one, for `review.restore` and `review.compare`: a page sends it after the first line of the message at its own seat, so that undo takes it back |
 | `POST /versions/PROJECT` | `{"kind":"saved","label":"Before the music"}` keeps the project as the server has it now (wait for `seat.settled()` first): `{"ok":true,"version","made"}`. `made` is false when the newest one is the same. Also `export`, after an export, and `restore`, before the page brings one back |
 | `POST /given/PROJECT` | `{"do":"text.caption","clip":"take"}`: what the message needs from outside, filled in as for an agent: `{"ok":true,"fields","after"}`. The page sends `fields` with the message at its own seat, and `after`, when it is there, as what follows the first line. The step is the person's then, for their undo. 422 with the reason when something is missing, as the words of a file. `{"do":NAME,"got":{"library","kept"}}` stores what the answer gave back to be kept |
+| `GET /sounds/preview?kind=effect&source=openverse&ref=…` | the bytes of a sound that `sound.find` found, before it is in the project. The address stands in its `"preview"`. A site hears of the server only |
 | `GET /folders` | `{"ok":true,"folders":[{"path","name"}]}` |
 | `GET /folders?in=PATH` | what lies in an opened folder or below it: `{"ok":true,"path","entries":[{"name","path","kind","bytes"}],"more"}`, folders first. `kind` is `folder`, `video`, `audio`, `image` or `model` (.glb); other files are left out |
 | `POST /folders` | `{"choose":true}` shows this computer's own window to choose a folder, since a browser never tells a page a path; the answer comes when the person chose, with `opened` (`null`: they closed the window). `{"open":PATH}`, `{"close":PATH}` |

@@ -148,7 +148,7 @@ priv fn changes(c: project.Clip) -> bool {
         let how = c.params.text(key) ?? "none"
         if how != "none" && !how.is_empty() { return true }
     }
-    if (c.params.number("shake.intensity") ?? 0.0) > 0.0 { return true }
+    if (c.params.number("shake.intensity") ?? 0.0) > 0.0 || (c.params.text("held.like") ?? "none") != "none" { return true }
     match c.content {
         .Graphic(definition) => !STILL_GRAPHICS.any({ g => g == definition }),
         _ => false,

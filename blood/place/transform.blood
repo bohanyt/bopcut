@@ -205,15 +205,16 @@ priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         let c = nth_clip(w, i)
         if !(c.content is .Video(_) | .Image(_)) { fail animation.stop("Only a photo or a video fills the frame, and \"${c.id}\" is a ${c.content.kind()}. Send place.set with \"width\" for it.") }
         if c.links.attached is .Some(_) { fail animation.stop("\"${c.id}\" goes with another clip. Send place.detach first, or fill the frame with that clip.") }
-        for (path, name) in [("transform.positionX", "x"), ("transform.positionY", "y"), ("transform.rotate", "turn")] {
-            if timeline.stilled(c).animations.any({ a => a.path == path && moves(a) }) { fail animation.stop("\"${c.id}\" has keyframes for \"${name}\", which would show a bar. Send animation.clear with \"set\":\"${name}\" first.") }
-        }
+        if timeline.stilled(c).animations.any({ a => a.path == "transform.rotate" && moves(a) }) { fail animation.stop(turns_line(c.id)) }
         let body = need_body(w, c)?
         let held = held_part(c, project.Size { width: body.whole_width, height: body.whole_height }, w.canvas)
         let part = if named is .Some(name) { part_named(name) ?? held } else { held }
-        if part != .Whole || held != .Whole {
-            if timeline.stilled(c).animations.any({ a => a.path.starts_with("transform.") && moves(a) }) { fail animation.stop("\"${c.id}\" has keyframes for its place or size, so it can't stay in a half of the frame. Send animation.clear first.") }
-            new.push(over_part(c, project.Size { width: body.whole_width, height: body.whole_height }, w.canvas, part, (fx, fy)))
+        let pans = timeline.stilled(c).animations.any({ a => a.path.starts_with("transform.position") && moves(a) })
+        if part != .Whole || held != .Whole || pans {
+            let made = cover_part(c, project.Size { width: body.whole_width, height: body.whole_height }, w.canvas, part, (fx, fy))?
+            need_own_way(c, made.clip)?
+            if made.has_gaps { notes.push(small_line(c.id)) }
+            new.push(made.clip.clone())
             parts.push(name_of_part(part))
             continue
         }
@@ -228,7 +229,7 @@ priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         let (px, py) = point_at(largest, (fx - 0.5) * body.whole_width, (fy - 0.5) * body.whole_height)
         let (sx, sy) = (px / w.canvas.width + 0.5, py / w.canvas.height + 0.5)
         if !(sx > 0.0 && sx < 1.0 && sy > 0.0 && sy < 1.0) { notes.push("The point of \"${c.id}\" is too near the edge of its picture: it lies outside of the frame.") }
-        if filled.has_gaps { notes.push("\"${c.id}\" gets very small on its way, and the frame is not covered then.") }
+        if filled.has_gaps { notes.push(small_line(c.id)) }
         if c.masks.len() > (if crop_of(c).is_some() { 1u64 } else { 0u64 }) { notes.push("\"${c.id}\" has a mask, so parts of the frame can stay empty.") }
         zooms.push("{\"clip\":\"${c.id}\",\"from\":${animation.sec(c.start)},\"seconds\":${animation.sec(c.duration)},\"amount\":120,\"x\":${animation.num(clamped(sx) * 100.0)},\"y\":${animation.num(clamped(sy) * 100.0)}}")
         new.push(move out)
@@ -238,6 +239,8 @@ priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     if !parts.is_empty() { v.text("part", std.text.join(parts, ",")) }
     placed_step(ask, p, w, "Fill frame", new, v)?
 }
+
+priv fn small_line(id: str) -> str { "\"${id}\" gets very small on its way, and the frame is not covered then." }
 
 priv fn clamped(x: f64) -> f64 { x.clamp(0.0, 1.0) }
 
@@ -383,6 +386,7 @@ priv fn cut_sides(ask: std.json.DocNode, mut c: project.Clip) fails { animation.
     let bottom = animation.number_in(ask, "bottom", 0.0, 0.99)? ?? (0.5 - was.bottom)
     if left + right > 0.99 || top + bottom > 0.99 { fail animation.stop("That leaves nothing of \"${c.id}\". \"left\" and \"right\" together, and \"top\" and \"bottom\" together, are at most 0.99.") }
     if n is .Some(i) {
+        if window_of(c).is_some() { fail animation.stop("\"${c.id}\" moves behind a half of the frame, so its sides are never the same. Send place.fill with \"part\":\"whole\" first, or place.crop with \"off\":true.") }
         let prefix = "masks.${c.masks[i].id}."
         if c.animations.any({ a => a.path.starts_with(prefix) }) { fail animation.stop("The crop of \"${c.id}\" has keyframes. Send animation.set with \"at\" for one of them, or place.crop with \"off\":true first.") }
     }

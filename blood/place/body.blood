@@ -57,7 +57,8 @@ priv fn body_of(ask: std.json.DocNode, p: project.Project, canvas: project.Size,
         shows = overlap(around(size), around(whole))
     }
     if sent_area(ask, c.id)? is .Some(a) { shows = overlap(shows, part_of(size, a)) }
-    if crop_of(c) is .Some(i) { shows = overlap(shows, crop_box(size, c.masks[i].params)) }
+    // Behind a part of the frame it shows another part of itself each moment: the whole picture counts.
+    if crop_of(c) is .Some(i) && window_of(c).is_none() { shows = overlap(shows, crop_box(size, c.masks[i].params)) }
     .Some(Body { width: size.width, height: size.height, whole_width: whole.width, whole_height: whole.height, shows })
 }
 

@@ -95,6 +95,7 @@ priv fn look_at(stage: Stage, c: project.Clip, time: f64, size: Option<project.S
     let preset = preset_at(c.params, local, c.duration.ticks.to_f64(), stage.canvas.height)
     let shake = shake_at(c.params, c.animations, local)
     let place = place_at(stage, c, time, [])
+    if !is_of_space(c) { place = seen_by(hand_at(c.params, local / TICKS), place, stage.canvas) }
     place.x += shake.x
     place.y += shake.y + preset.drop
     place.turn += shake.turn + preset.turn
@@ -115,6 +116,25 @@ priv fn look_at(stage: Stage, c: project.Clip, time: f64, size: Option<project.S
         look.effects.push(EffectNow { kind: "blur", settings })
     }
     look
+}
+
+/// A camera, a light or the ground of a 3D scene. Such a camera turns where it stands when it is held by hand.
+priv fn is_of_space(c: project.Clip) -> bool { c.content is .Graphic(kind) && (kind == "camera3d" || kind == "light3d" || kind == "ground3d") }
+
+/// How many pixels a camera is from its picture: one that sees 79 degrees from corner to corner, as a phone does.
+priv fn lens_of(canvas: project.Size) -> f64 { std.f64.hypot(canvas.width, canvas.height) / 2.0 / std.f64.tan(radians(39.5)) }
+
+/// The place of a clip that is filmed by a camera in somebody's hands: it goes the other way.
+priv fn seen_by(hand: Hand, place: Place, canvas: project.Size) -> Place {
+    let at = place
+    let lens = lens_of(canvas)
+    let larger = std.f64.exp(hand.near)
+    at.x -= lens * std.f64.tan(radians(hand.turn))
+    at.y += lens * std.f64.tan(radians(hand.up))
+    at.turn -= hand.roll
+    at.scale_x *= larger
+    at.scale_y *= larger
+    at
 }
 
 /// Puts the effects and masks of `c` on a look, with their keyframes at `local`.
