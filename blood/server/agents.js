@@ -31,6 +31,7 @@ import { placesOfFiles } from "./places.js";
 import { loadGuides } from "./guides.js";
 import { hdrPicture } from "./hdr.js";
 import { countChat } from "./chat.js";
+import { colorsOf } from "./colors.js";
 import { keep, known, MEASURES, rowsOf } from "./measure.js";
 import { clicksOf, coveredIn, loudOf } from "./hear.js";
 import { heicPicture } from "./heic.js";
@@ -67,7 +68,7 @@ const NOTES = Symbol("notes");
 /** The shorter side of a copy that comes first, in points: it is there in seconds. */
 const LIGHT = 360;
 /** What a message may need that is worked out by listening (hear.js). */
-const HEARS = new Set(["typing", "covered", "loud", "picture", ...MEASURES]);
+const HEARS = new Set(["typing", "covered", "loud", "picture", "colors", ...MEASURES]);
 /** Messages of a page for each press of a key: nothing is measured for them. */
 const ONLY_KNOWN = new Set(["moments.press", "moments.typed"]);
 /** The picture that was taken out of a video for an operation. */
@@ -834,7 +835,7 @@ export class Agents {
 		return { fields, notes };
 	}
 
-	/** What a message needs that is in a file: the clicks of a text, what is lost under others, how loud it is, a picture, how it moves. */
+	/** What a message needs that is in a file: the clicks of a text, what is lost under others, how loud it is, a picture, its colors, how it moves. */
 	async #heard(project, got, lacks, text, until) {
 		const { do: _, ...fields } = got.send ?? {};
 		if (lacks.includes("typing")) fields.typing = await this.#typed(project, got.sounds ?? []);
@@ -843,6 +844,7 @@ export class Agents {
 			fields.loud = this.#loudness(project, [got.media].flat());
 		}
 		for (const what of lacks) if (MEASURES.has(what)) fields[what] = await this.#rows(project, what, got, until);
+		if (lacks.includes("colors")) fields.colors = await this.#colors(project, got, until);
 		if (lacks.includes("picture")) {
 			const { got: made } = await this.#at(project, "sounds", ({ seat }) => this.#still(seat, project, got.media, got.time));
 			const { width, height } = this.outside.kept(project, "media").files.find((one) => one.id === made.media);
@@ -855,6 +857,17 @@ export class Agents {
 			fields.covered = await this.#inTime(`covered ${project} ${key}`, until, (how) => this.covered({ text, scene, sounds, files, core: this.reel }, how), { holds: 600000, says: "being listened to" });
 		}
 		return fields;
+	}
+
+	/** One picture of a file, very small, with its colors (colors.js). */
+	async #colors(project, { media, time = 0, size = 64 }, until) {
+		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === media);
+		if (!file) throw new Refusal("call", `"${media}" is no file of this project: media.list shows them.`);
+		if (file.kind !== "video" && file.kind !== "image") throw new Refusal("call", `"${media}" is no picture and no video.`);
+		const path = await this.files.find(project, file.path);
+		const { size: bytes, mtimeMs } = await stat(path);
+		const work = async () => colorsOf(path, { kind: file.kind, time, size }, { still: this.files.still, part: await this.files.place(project) });
+		return this.#inTime(`colors ${project} ${media} ${bytes} ${Math.round(mtimeMs)} ${time} ${size}`, until, work, { holds: 60000, says: "being looked at" });
 	}
 
 	/** The way of a point, the shake or the scene changes of a file: measured once, and kept beside the project. */

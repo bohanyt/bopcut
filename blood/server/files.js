@@ -152,9 +152,13 @@ const BACK = [0, 5, 60, Infinity];
 export async function ffmpegStill(path, seconds, to, command = process.env.BLOOD_FFMPEG || "ffmpeg", asked = process.env.BLOOD_FFPROBE || "ffprobe") {
 	const none = () => new Refusal("call", `No picture could be taken out of "${basename(path)}" at ${seconds} s.`);
 	try {
-		const read = await ran(asked, ["-v", "error", "-of", "json", "-show_entries", "format=start_time", path], 20000);
+		const read = await ran(asked, ["-v", "error", "-of", "json", "-select_streams", "v:0", "-show_entries", "format=start_time:stream=color_space,height", path], 20000);
 		if (read === null) return false;
 		const file = JSON.parse(read);
+		// Without a word of how its colours were written, FFmpeg takes a video for Rec. 601. The preview does
+		// so with a small one only (web/sources/video.js).
+		const { color_space: matrix = "unknown", height } = file.streams?.[0] ?? {};
+		const colours = matrix === "unknown" && height >= 720 ? ["scale=in_color_matrix=bt709"] : [];
 		const at = seconds + startOf(file);
 		// FFmpeg counts from the very first sound or picture, also from one before zero.
 		const early = Math.max(0, -(Number(file.format?.start_time) || 0));
@@ -173,8 +177,9 @@ export async function ffmpegStill(path, seconds, to, command = process.env.BLOOD
 		const jump = Math.max(0, (shown.key ?? 0) - 1);
 		// Between two pictures, and not close to one: FFmpeg rounds when they start.
 		// And by the file's own clock: older ones count wrong after a jump in some files (.ts).
-		const on = shown.after === undefined ? [] : ["-vf", `select=gte(t\\,${((shown.after + shown.start) / 2 + startOf(file)).toFixed(6)})`];
-		const args = ["-v", "error", "-nostdin", "-y", "-copyts", "-ss", (jump + early).toFixed(6), "-i", path, ...on];
+		const on = shown.after === undefined ? [] : [`select=gte(t\\,${((shown.after + shown.start) / 2 + startOf(file)).toFixed(6)})`];
+		const looks = [...on, ...colours].join();
+		const args = ["-v", "error", "-nostdin", "-y", "-copyts", "-ss", (jump + early).toFixed(6), "-i", path, ...(looks ? ["-vf", looks] : [])];
 		args.push("-map", "0:v:0", "-frames:v", "1", "-c:v", "png", "-f", "image2", "-update", "1", to);
 		if ((await ran(command, args, 60000)) === null) return false;
 	} catch {
