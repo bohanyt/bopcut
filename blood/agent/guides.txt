@@ -6,7 +6,7 @@ do runs "ops" in order and stops at the first refusal, which says what to send. 
 == short
 A short from a recording: send these in order, with your names and times.
 1. {"do":"new","name":"My short","shape":"tall"}
-[media] 2. Files: {"do":"media.add","path":"take 1.mp4"} {"do":"media.add","path":"song.mp3"}
+[media] 2. Files, the answers name their ids: {"do":"media.add","path":"take 1.mp4"} {"do":"media.add","path":"song.mp3"}
 [no media] 2. media.list shows the files.
 3. The part to keep, "from" in the file: {"do":"place","media":"take-1","from":95,"duration":30,"fill":true,"id":"take"}
 4. Dull parts out, the last one first: {"do":"cut","from":20,"to":24} {"do":"cut","from":6,"to":8.5}
@@ -59,7 +59,7 @@ How loud a clip is, as "db": 0 is as recorded, -60 is silent, 20 is the most.
 {"do":"volume","clip":"take","db":-4.5}
 == transform
 Where a clip is in the picture. Any of "x" and "y" (pixels from the middle, y down), "scale", "turn" (degrees), "opacity" (0 to 1).
-At scale 1 a file is as large as fits in the frame. "fill":true covers the frame, "fill":"top" a half of it (bottom, left, right): the game above, the face below.
+At scale 1 a file is as large as fits in the frame. "fill":true covers the frame, "fill":"top" a half of it (bottom, left, right): the game above, the face below. A clip in a half stays there until "fill":"whole".
 [animation] A zoom or a move over time: guide animation.zoom, animation.keys.
 [no animation] A zoom or a move over time has no operation yet.
 {"do":"transform","clip":"take","scale":1.2,"y":-160}

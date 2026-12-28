@@ -55,7 +55,7 @@ The protocol's messages are written by hand in `server/mcp.js` (JSON-RPC, four r
 2 delete: ok deleted=a1
 ```
 
-- The operations run in order. The first one that is refused stops the list; its line says what to send instead, and the last line says which were done and how many were not run.
+- The operations run in order. The first one that is refused stops the list; its line says what to send instead, and the last line says which were done and how many were not run. One that finds everything as it asks for is no refusal: `ok unchanged=true`, and the list goes on.
 - With `"one":true` the list is one step: one undo takes all of it back. Each operation still sees what the ones before it did. Without it, each operation is a step of its own.
 - An operation is answered when the server has taken its step. So what the answer names is there.
 - `"project"` names the project. It can be left out while there is one. `{"do":"new","name":…,"shape":"tall"}` as the first operation makes one, and the rest of the list goes on in it.

@@ -129,6 +129,24 @@ test("the guides: every operation has a topic, every sample line is an operation
 	assert.throws(() => new Guides().add("A.\nalso: more words than fit in it\n== e.f\nG.", "e", [], "e"), /longer than 24/);
 });
 
+test("an operation that finds everything as it asks for stops nothing", TIME, async (t) => {
+	const { agents } = await start(t);
+	let got = await agents.tool("do", { ops: [{ do: "new", name: "Same" }, TAKE, { do: "split", clip: "take", at: 3 }, { do: "volume", clip: "take", db: -6 }] });
+	assert.equal(got.ok, true);
+	// What is so already stops nothing, also in a list that is one step.
+	for (const one of [false, true]) {
+		const db = one ? -5 : -4;
+		got = await agents.tool("do", { one, ops: [{ do: "volume", clip: "take", db: one ? -4 : -6 }, { do: "volume", clip: "a1", db }, { do: "volume", clip: "take", db }] });
+		assert.equal(got.text, "1 volume: ok unchanged=true\n2 volume: ok clip=a1\n3 volume: ok clip=take");
+		assert.deepEqual([got.ok, got.done, got.results[0].got], [true, 3, { unchanged: true }]);
+	}
+	// Nothing but such steps: nothing is stored, and there is no step to take back.
+	got = await agents.tool("do", { one: true, ops: [{ do: "volume", clip: "take", db: -5 }] });
+	assert.deepEqual([got.ok, got.text], [true, "1 volume: ok unchanged=true"]);
+	got = await agents.tool("do", { ops: [{ do: "split", at: 2 }] });
+	assert.equal(got.text, '1 split: "clip" is missing. Send the id of a clip, as {"clip":"a1"}: read lists them.');
+});
+
 test("an agent's four calls: a project, a list that stops at its first refusal, read, check and guide", TIME, async (t) => {
 	const { agents, root, rooms } = await start(t);
 	let got = await agents.tool("read");
