@@ -60,6 +60,14 @@ test "who moves the playhead while parts play sees the film go on from there" {
     // A part that is no part any more is only shown.
     p.tell("{\"kind\":\"playParts\",\"scene\":\"s\",\"parts\":[240000,240000]}")
     assert !p.app.playing && p.app.playhead == 240000
+    // From a film that plays further on, the page tells once more of that.
+    p.tell("{\"kind\":\"playParts\",\"scene\":\"s\",\"parts\":[600000,720000]}")
+    p.tell("{\"kind\":\"playParts\",\"scene\":\"s\",\"parts\":[120000,240000]}")
+    p.tell("{\"kind\":\"playedTo\",\"at\":602000}")
+    assert p.app.playing && p.app.playhead == 120000
+    p.tell("{\"kind\":\"playedTo\",\"at\":602000}")
+    assert !p.app.playing && p.app.playhead == 236000
+    p.seek(2000)
     p.tell("{\"kind\":\"playParts\",\"scene\":\"gone\",\"parts\":[0,120000]}")
     assert !p.app.playing && p.app.playhead == 240000
 }

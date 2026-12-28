@@ -57,13 +57,12 @@ priv fn reshape_track(mut t: project.Track, sizes: Map<str, project.Size>, f: Fr
         change_by(mut c, "transform.positionX", across, 0.0, 0.0)
         change_by(mut c, "transform.positionY", down, 0.0, 0.0)
         // Letters grow with the height of the frame. Lines with a width of their own break again, as in a new text.
-        if text.widen(mut c, f.old, f.new) {
-            if was_low { text.put_low(mut c, f.new) }
-        } else if c.content is .Text(_) && across < down {
+        if !text.widen(mut c, f.old, f.new) && c.content is .Text(_) && across < down {
             // The others would run out at the sides of a narrower one.
             change_by(mut c, "transform.scaleX", across / down, 0.0, 1.0)
             change_by(mut c, "transform.scaleY", across / down, 0.0, 1.0)
         }
+        if was_low { text.put_low(mut c, f.new) }
     }
 }
 

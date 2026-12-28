@@ -125,7 +125,10 @@ fn draw_effects_mark(s: Editor, track: str, name: str, mut v: ui.View<Msg>) {
 fn Editor.open_effects(mut s: Editor, track: str) {
     s.note = ""
     s.select_all(timeline.clips_on(s.scene(), track))
-    s.settings_tab = "sound"
+    // What is open is kept for each kind of clip, so the panels of these clips come first.
+    s.ask_panels()
+    let kind = s.first_settings()
+    s.settings_tabs_opened.insert(move kind, "sound")
     s.ask_page("effects")
 }
 

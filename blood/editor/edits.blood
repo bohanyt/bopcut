@@ -375,7 +375,9 @@ priv fn Editor.dragged(mut s: Editor, d: Drag, x: f32, y: f32) -> Vec<project.Ed
         .Body => {
             let from = s.rows.find_index({ r => r.place == at.track }) ?? 0
             let to = s.row_at(y + s.down)
-            let on_main = s.rows[to].place == .Main
+            let above = y + s.down < 0.0
+            // Over the first track there is room for a new one, also where that is the main track.
+            let on_main = s.rows[to].place == .Main && !above
             if on_main && how.ripple == .Main {
                 let along = s.rows[from].place == .Main
                 match try timeline.insert_on_main(s.work.project.scenes[s.here], how, mut s.ids, d.ids, time(s.scroll + s.ticks(x - s.tracks_x()))) {
@@ -387,7 +389,6 @@ priv fn Editor.dragged(mut s: Editor, d: Drag, x: f32, y: f32) -> Vec<project.Ed
                     .Err(why) => { if along { fail why } }
                 }
             }
-            let above = y + s.down < 0.0
             let below = y + s.down > s.rows_h()
             let place: Option<timeline.Where> = if above { .Some(.New { at: .First }) } else if below { .Some(.New { at: .Last }) } else if to != from { .Some(.On { track: s.rows[to].id.clone() }) } else { .None }
             let elsewhere = place.is_some()
