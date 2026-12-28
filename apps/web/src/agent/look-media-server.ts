@@ -12,7 +12,7 @@ import { handlePhoto } from "@/media/photo-server";
 import { runProcess, withToolScratch } from "@/retrieval/process";
 import { fileProbeCommand, type Runner, toolsFromEnv } from "@/retrieval/server";
 import { atomicWrite } from "@/services/storage/server/files";
-import { fileInside } from "./inside";
+import { fileInside, isFolderInside } from "./inside";
 import { drawSheet, seeThrough, type SheetCell } from "./media-sheet";
 import { trimAgentOutputsLater } from "./output-budget";
 import { type PictureSize, pictureSize } from "./picture-header";
@@ -80,7 +80,9 @@ async function findFile({ file, projectId, filesRoot }: { file: string; projectI
 		if (!(media instanceof Error)) return media.file;
 		if (/media are named/.test(media.message)) throw new NotShown(media.message);
 	}
-	const found = await fileInside(filesRoot, file).catch(() => { throw new NotShown("It is outside AGENT_FILES_ROOT; find_media lists the files there are."); });
+	const found = await fileInside(filesRoot, file).catch(async () => {
+		throw new NotShown(await isFolderInside(filesRoot, file) ? "It is a folder; find_media with it as folder lists its files." : "It is outside AGENT_FILES_ROOT; find_media lists the files there are.");
+	});
 	if (!found) throw new NotShown(`No such file under AGENT_FILES_ROOT${projectId === undefined ? "" : ", and no media with that name in the project"}; find_media lists the files.`);
 	return found;
 }
