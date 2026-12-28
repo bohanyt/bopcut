@@ -90,6 +90,11 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
         let to: Option<project.Value> = if value == "auto" { .None } else { .Some(.Text(value.clone())) }
         return persons_step(p, "Language", [project.Edit.set_data(SPOKEN_IN, to)])
     }
+    if key == "names" {
+        let all = names_in(value)
+        if all == own_names(p) { return feature.says(feature.Values.new()) }
+        return persons_step(p, "Names", [names_edit(all)])
+    }
     if key == "count" {
         // In the bin it counts for all captions, in the settings for those of the track.
         let n = std.f64.round(number_typed(value, talk)?)

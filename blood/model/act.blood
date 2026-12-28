@@ -173,7 +173,7 @@ priv fn notes_in(ask: std.json.DocNode) -> Vec<str> {
     let all = ask.get("notes") ?? return out
     if !all.is_array() { return out }
     for i in 0..std.num.min(all.len(), 20) {
-        if all.at(i) is .Some(one) { if one.as_str() is .Some(text) { out.push(text.to_owned()) } }
+        if all.at(i) is .Some(one) { if one.as_str() is .Some(text) { out.push(text.clone()) } }
     }
     out
 }

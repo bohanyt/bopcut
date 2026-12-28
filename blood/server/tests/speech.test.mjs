@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { levels } from "../../web/speech/loudness.js";
+import { chancesOf } from "../../web/speech/model.js";
 import { fromBytes, soundOf } from "../../web/speech/sound.js";
 import { Speech } from "../../web/speech/speech.js";
 import { answer } from "../../web/speech/stand-in.js";
@@ -185,4 +186,16 @@ test("the page asks the server for the sound, and hears why there is none", asyn
 	await assert.rejects(sound("bad", 0, 1), /It has no sound\./);
 	await assert.rejects(sound("old", 0, 1), /too large to be read without FFmpeg/);
 	assert.deepEqual(asked, ["/voice/p/take?from=1&until=2", "/voice/p/bad?from=0&until=1", "/voice/p/old?from=0&until=1", "/media/p/old"]);
+});
+
+test("a word is as sure as its least likely part", () => {
+	const parts = [" Ha", "lo", " sem", "ua", ",", " ap", "a"];
+	const decode = (tokens) => {
+		// As the library does.
+		if (tokens.length === 0) throw new Error("nothing to decode");
+		return tokens.map((i) => parts[i]).join("");
+	};
+	const letters = [0.9, 0.5, 0.8, 0.7, 0.3, 0.95, 0.99].map((chance, i) => [i, chance]);
+	assert.deepEqual(chancesOf([" Halo", " semua,", " apa"], letters, decode), [0.5, 0.3, 0.95]);
+	assert.deepEqual(chancesOf([], [], decode), []);
 });

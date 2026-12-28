@@ -19,8 +19,9 @@ Texts, their look, captions from the words of a recording, subtitle files and te
 | `text.styles` | | The names there are, and the one chosen for what comes |
 | `text.save` | `clip`, `name`, `default` | Keeps the look of a text under a name. `default` chooses it for new texts and captions |
 | `text.forget` | `name` | Takes a saved style away |
-| `text.caption` | `words`; `clip`, `media` or `timeline`; `count` (3), `style`, `track`, `fillers`, `replace`, a look | Captions a recording |
+| `text.caption` | `words`; `clip`, `media` or `timeline`; `count` (3), `style`, `track`, `fillers`, `replace`, `names`, a look | Captions a recording |
 | `text.hear` | `clips`, or `file` with `from` and `to`; `language`, `without`, `again` | Which seconds of which files still have to be heard: `"hear":[{"media","name","from","until"}]`. With `"needs":["heard"]` the engine in the page hears them. `without` names files not to listen to |
+| `text.names` | `names`: `["Dewi Lestari","Bali"]` | How names and special words are written in every caption made from now on. The list takes the place of the old one |
 | `text.speech`, `text.heard` | see "Captions from speech" | For that engine, not for agents |
 | `text.count` | `count`, `clip`, `track` | Shares the words out again, at most so many in a caption |
 | `text.list` | `clip`, `track`, `from`, `to` | A line for each text: `cap-1 0.5-1.5: Hello there.`, words that matter in stars |
@@ -45,6 +46,10 @@ Every message may name a `scene`. `"over":true` changes what a person set, `"per
 **Words** are `[{"text","start","end","highlight"}]` or `[["Hello",0.5,0.8]]`, in seconds of the file, so they stay right for a clip that is trimmed, cut or played faster. With `timeline` they are seconds of the timeline. They may come after the first line of the message instead. This package reads no files: who has the words sends them.
 
 **Captions** end after `count` words, at the end of a sentence, at a pause of half a second, and where a recording goes on with another part of its file, so that a pause that was cut out counts too. No word is taken to last longer than 1.5 s, so one that lasts up to the next hides no pause. A list of phrases ("okay so today" as one item) keeps each as a caption of its own; one longer than `count` becomes a few of about the same length. With `timeline` and `replace` the new captions take the place of all captions of their track in that time, with `clip` or `media` of those of that recording and of no recording. Something else there refuses it by name. One that nothing follows stays at least 0.8 s. They belong to their recording and follow it. Their lower edge is 0.45 of the frame's height below its middle, 0.3 in a tall frame, however many lines they have, until somebody gives them a `y`. How many lines that is, is worked out from about how wide bold letters are (`low.blood`), since nobody measures letters here: near the edge of a line it can be one off.
+
+**Words without full stops**, as some recognisers write and some people paste: twelve or more with less than one end of a sentence in forty. Then a pause of 0.3 s ends a caption, and the words between two pauses are shared out evenly, 3, 2 and 2 rather than 3, 3 and 1.
+
+**Names.** `text.names` keeps a list in `Project.data`, with a comma between two of them, and the Text tab has a field for it. Every new caption writes them like that, whatever was heard as "bali" or "dewi lestari"; signs around a word stay. Words without any capital also get the names that stand inside the sentences of the other texts of the project.
 
 **Captions from speech.** Three messages that change nothing hold the rules; the engine (`web/speech/`) only measures and runs the model.
 
@@ -95,6 +100,8 @@ Different from the first editor: it hears the mix of the timeline, here each fil
 | A template that was very short is whole again (#2281) | `template_tests` "a short template is whole again" |
 | Another frame | `template_tests` "a template is laid out again" |
 | The Text tab: what it shows, and each press | `panel_tests` |
+| Words without full stops: shorter pauses, even shares | `names_tests` "words without full stops" |
+| Names as the person writes them | `names_tests` "names are written", "other texts" |
 | Captions in one press: the engine listens when words are missing; language and files that are listened to | `panel_tests` "captions are made of the words", "the language that is spoken" |
 | The guides for agents | `guide_tests` runs each of their lines |
 | Refusals in one line, and nothing stops the module | the tests "refusals of …", `template_tests` "no message stops the module" |

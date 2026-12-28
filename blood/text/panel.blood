@@ -162,7 +162,7 @@ priv const SPOKEN: [(str, str); 13] = [
     ("hi", "हिन्दी"),
 ]
 
-/// The language that is spoken, and which files are listened to when there is something to choose.
+/// The language that is spoken, names as they are to be written, and which files are listened to when there is something to choose.
 priv fn listen_parts(mut sheet: Sheet, p: project.Project, s: project.Scene) {
     let doc = std.json.Doc.parse("{}") catch { _bad => return }
     let all = sources_of(doc.root(), p, s, sounding(s), false)
@@ -173,6 +173,8 @@ priv fn listen_parts(mut sheet: Sheet, p: project.Project, s: project.Scene) {
     if !items.any({ x => x.key == now }) { items.push(Item { key: now.clone(), en: now.clone(), id: now.clone() }) }
     let label = sheet.say("Spoken language", "Bahasa ucapan")
     sheet.choice("language", label, now, items, false)
+    let names = sheet.say("Names and special words", "Nama dan kata khusus")
+    sheet.put("field", "names", names, with_side(std.text.join(own_names(p), ", ")))
     if !has_choice(all) { return }
     let more = sheet.say("Listen to", "Dengarkan")
     sheet.put("more", "listen", more, feature.Values.new())

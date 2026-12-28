@@ -73,7 +73,7 @@ priv fn flush(s: project.Scene, t: project.Track, frame: project.Size, joints: V
     }
     // Captions of a recording are one run for each part of it. Those of none may lie over a place where one was cut.
     let cut: Vec<bool> = if t.clips[run[0]].links.caption_of.is_none() { cut_at(words, joints) } else { [false for _w in words] }
-    let spans = cut_words(words, count, { _, j => cut[j] })
+    let spans = word_shares(words, count, cut)
     after += spans.len()
     let starts: Vec<tempo.Time> = []
     for (first, _last) in spans {

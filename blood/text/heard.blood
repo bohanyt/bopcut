@@ -43,7 +43,7 @@ priv fn clean_heard(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
         let sure = field_number(n, "sure")? ?? 0.0
         if (nobody > MADE_UP && sure < UNSURE) { dropped += raw.len(); continue }
         if sure < LESS_SURE || nobody > LESS_VOICE {
-            let all = std.text.join([key_of(w.text) for w in raw], " ").trim().to_owned()
+            let all = std.text.join([key_of(w.text) for w in raw], " ").trim()
             if FAREWELLS.any({ x => x == all }) { dropped += raw.len(); continue }
         }
         let noises = noises_in(raw)

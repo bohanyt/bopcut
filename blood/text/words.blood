@@ -7,6 +7,8 @@ priv const WORDS_FORM: str = "\"words\" is a list of the words said, in seconds 
 priv const MOST_WORDS: u64 = 50000
 /// A longer silence between two words starts a new caption, in seconds.
 priv const PAUSE: f64 = 0.5
+/// The same where no full stop tells the end of a sentence.
+priv const BREATH: f64 = 0.3
 /// Nobody says one word for longer, in seconds. A recogniser that lets a word last up to the next one hides the pause
 /// between them.
 priv const LONGEST_WORD: f64 = 1.5
@@ -78,15 +80,31 @@ priv fn ends_sentence(word: str) -> bool {
     bare.ends_with(".") || bare.ends_with("?") || bare.ends_with("!") || bare.ends_with("…")
 }
 
+/// Words that nobody put full stops in, as some recognisers write and some people paste. Fewer than twelve may be one
+/// sentence, and nobody speaks forty without the end of one.
+priv fn are_bare(words: Vec<project.Word>) -> bool {
+    let ends: u64 = 0
+    for w in words { if ends_sentence(w.text) { ends += 1 } }
+    words.len() >= 12 && ends * 40 < words.len()
+}
+
+/// The first and the last word of each caption. `cut` says for each word whether it can't stand with the one before it.
+/// Without full stops a shorter pause ends a caption, and the words between two pauses are shared out evenly, so that
+/// no word is left over alone.
+priv fn word_shares(words: Vec<project.Word>, count: u64, cut: Vec<bool>) -> Vec<(u64, u64)> {
+    if are_bare(words) { return even_shares(words, count, BREATH, cut) }
+    cut_words(words, count, PAUSE, { _, j => cut[j] })
+}
+
 /// The first and the last word of each caption: at most `count` words, and none goes on over a pause, the end of a
 /// sentence, or where `parts` says so (it is asked for a word and the one after it).
-priv fn cut_words(words: Vec<project.Word>, count: u64, parts: (u64, u64) -> bool) -> Vec<(u64, u64)> {
+priv fn cut_words(words: Vec<project.Word>, count: u64, pause: f64, parts: (u64, u64) -> bool) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
     let first: u64 = 0
     for i in 0..words.len() {
         let last = i + 1 == words.len()
         let full = i + 1 - first >= count
-        if last || full || ends_sentence(words[i].text) || words[i + 1].start - said_until(words[i]) > PAUSE || parts(i, i + 1) {
+        if last || full || ends_sentence(words[i].text) || words[i + 1].start - said_until(words[i]) > pause || parts(i, i + 1) {
             out.push((first, i))
             first = i + 1
         }
@@ -118,10 +136,10 @@ priv fn phrase_words(words: Vec<project.Word>) -> Vec<Vec<project.Word>> {
     out
 }
 
-/// The captions of one phrase as first and last word: as few as `count` lets, all about as long.
-priv fn even_shares(words: Vec<project.Word>, count: u64, cut: Vec<bool>) -> Vec<(u64, u64)> {
+/// The captions of what is said without a longer `pause`, as first and last word: as few as `count` lets, all about as long.
+priv fn even_shares(words: Vec<project.Word>, count: u64, pause: f64, cut: Vec<bool>) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
-    for (first, last) in cut_words(words, std.num.max(words.len(), 1), { _, j => cut[j] }) {
+    for (first, last) in cut_words(words, std.num.max(words.len(), 1), pause, { _, j => cut[j] }) {
         let n = last + 1 - first
         let parts = (n + count - 1) / count
         let from = first

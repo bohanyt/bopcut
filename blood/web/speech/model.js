@@ -33,10 +33,12 @@ export function chancesOf(words, letters, decode) {
 	const out = words.map(() => 1);
 	const tokens = [];
 	let at = 0;
+	let written = 0;
 	for (const [token, chance] of letters) {
-		tokens.push(token);
-		while (at < ends.length - 1 && ends[at] <= bare(decode(tokens.slice(0, -1)))) at += 1;
+		while (at < ends.length - 1 && ends[at] <= written) at += 1;
 		if (at < out.length) out[at] = Math.min(out[at], chance);
+		tokens.push(token);
+		written = bare(decode(tokens));
 	}
 	return out;
 }

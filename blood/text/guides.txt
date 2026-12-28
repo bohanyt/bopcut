@@ -10,6 +10,8 @@ The look goes in the same message: "style" (see text.styles), "size", "color", "
 Which seconds of the recordings have no words yet. The editor hears them while the project is open in it; then send text.caption:
 {"do":"text.hear"}
 "language":"id" is what is spoken; left out, it is found. "clips" for some of them, or "file" with "from" and "to".
+Names as they are to be written in every caption that comes:
+{"do":"text.names","names":["Dewi Lestari","Bali"]}
 == text.mark
 Colours single words that matter, in all captions, or with "clip" or "track" only there:
 {"do":"text.mark","words":["saw","that"],"color":"#ff3b30"}
