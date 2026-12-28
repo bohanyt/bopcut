@@ -48,7 +48,7 @@ priv fn persons_step(p: project.Project, label: str, move edits: Vec<project.Edi
 }
 
 /// Nothing to change is no refusal here: a slider can be let go where it was.
-priv fn settled(move r: Result<feature.Reply, No>) -> feature.Reply fails { No } {
+priv fn unless_same(move r: Result<feature.Reply, No>) -> feature.Reply fails { No } {
     match move r {
         .Ok(reply) => reply,
         .Err(refused) => {
@@ -75,8 +75,8 @@ priv fn having(s: project.Scene, ids: Vec<str>, effect: str) -> Vec<str> {
     out
 }
 
-priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } { settled(try pressed(ask, p))? }
-priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { No } { settled(try written(ask, body, p))? }
+priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } { unless_same(try pressed(ask, p))? }
+priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { No } { unless_same(try written(ask, body, p))? }
 
 /// `sound.press`: a button, a switch or a tile.
 priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {

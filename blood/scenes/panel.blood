@@ -125,7 +125,7 @@ priv fn again(p: project.Project, name: str, v: feature.Values) -> feature.Reply
 }
 
 /// Nothing to change is no refusal here: the cut that is open already can be pressed.
-priv fn settled(move r: Result<feature.Reply, No>) -> feature.Reply fails { No } {
+priv fn unless_same(move r: Result<feature.Reply, No>) -> feature.Reply fails { No } {
     match move r {
         .Ok(reply) => reply,
         .Err(refused) => {
@@ -135,8 +135,8 @@ priv fn settled(move r: Result<feature.Reply, No>) -> feature.Reply fails { No }
     }
 }
 
-priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } { settled(try pressed(ask, p))? }
-priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { No } { settled(try written(ask, body, p))? }
+priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } { unless_same(try pressed(ask, p))? }
+priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { No } { unless_same(try written(ask, body, p))? }
 
 /// `scenes.press`: a button.
 priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
