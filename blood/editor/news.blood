@@ -1,6 +1,7 @@
 /// The bridge from the page: finished jobs and other news from JavaScript, as messages.
 /// On the wire each one is JSON with a `kind`, for example `{"kind":"playedTo","at":120000}`.
-/// What the page reads back is `Editor.report`, `Editor.plays` and `Editor.wishes`.
+/// What the page reads back is `Editor.report`, `Editor.plays` and `Editor.wishes`. A project comes as a call
+/// of the page's host, see `work.blood`.
 namespace editor
 
 @derive(Eq, Show, std.Json) @std.Json(tag: "kind", rename_all: "camelCase")
@@ -11,10 +12,12 @@ pub enum News {
     Press { part: str, key: str }
     /// What is in a field the page laid out.
     Typed { key: str, text: str }
+    /// The person left a field: its text is one step, which ends here.
+    Done { key: str }
     /// Files of the project that clips can show now.
     Media { list: Vec<Media> }
-    /// The text of a project file.
-    Project { text: str }
+    /// Where the person was, for an editor that started again: `Editor.way_back` made it.
+    Back { scene: str, playhead: i64, scroll: i64, down: f32, zoom: u64, picked: Vec<str> }
     /// Something random for the ids of new clips.
     Ids { start: str }
     /// Something to tell the user.

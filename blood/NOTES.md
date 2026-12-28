@@ -46,6 +46,7 @@ node check/frame/module.mjs core.wasm             # frames and sounds out of tha
 node check/exports.mjs                            # the module has what the page calls
 node check/layout.mjs                             # the page reads a frame as the toolkit writes it
 node check/run.mjs                                # clicks through the page in Chrome; names of subjects run only those
+CORE_WASM=core.wasm node check/run.mjs shared     # with the real server of the steps: two tabs and an agent on one project
 sh check/vm-tests.sh                              # the tests of editor/ without a C compiler
 ```
 
@@ -121,7 +122,7 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 
 - `app.blood` holds the state and one message for everything a person can do. `view.blood` draws it and has the keys. All looks are in `theme.blood`.
 - The editor has no editing rules. `edits.blood`, `clip_edits.blood`, `copies.blood` and `notes.blood` ask `timeline`, do its edits as one step, and show the reason when it refuses.
-- Use `Editor.step`, not `Client.run`: it also keeps the compound clips right that show the changed scene.
+- Use `Editor.step`, never the `Client`: it makes the calls the journal keeps (`work.blood`), and keeps the compound clips right that show the changed scene.
 - `commands.blood` is the list of what the menus offer. A new command is a line there and one in `choose`; a key for it goes in `view.blood` and, with Ctrl, in `web/keys.js`.
 - `Editor.look` runs after every message and looks again only at tracks that changed.
 - A held clip or note is worked out from where it was at the press: it is the open step of the `Client`, which each move does anew. So is a text that is typed. The toolkit sends the moves to the element of the press, so that one must stay declared (`draw_grip`).
@@ -131,7 +132,8 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - A control that shows no name, or only a part of it, says its name in a tip (`web/tips.js`).
 - A switched-off button is not among the controls of the page. In a check, ask `page.offers(name)`.
 - What the page has to know: `Editor.report` after every frame, `plays` for the preview, `wishes` for files only the page can make. What it tells is `News`. A new number in the report goes in `REPORT` of `web/bridge.js` too.
-- `?project=<folder>` opens `project.json` of a folder on the same server, with its files as `media.json` lists them (`web/projects.js`).
+- `?project=<folder>` opens `project.json` of a folder on the same server, with its files as `media.json` lists them (`web/projects.js`). `?shared=<id>` opens a project of the server of the steps.
+- Every change of the project is a call through `Editor.session`: see "The interface on this host".
 
 ## Text and controls are the page's
 
@@ -432,14 +434,30 @@ Code in the server that changes a project (an agent's operations) takes a seat w
 - The timer that tries a failed write again keeps the server's process going: something is owed. The timers for a save and for closing a project nobody listens to do not.
 - Reading a file no longer refuses a scene that has one id twice (it is put right when the file is opened). An edit that brings such a scene is still refused: `ids_once` in `wire_read.blood`.
 
-### Moving the interface onto this host
+### The interface on this host (`editor/work.blood`, `web/bridge.js`, `web/calls.js`, `web/projects.js`)
 
-The interface module holds the project itself, so that it reads thousands of clips a frame without a call. It keeps doing that, and gets the journal by sending every change as a call:
+The interface module holds the project itself, so that it reads thousands of clips a frame without a call. Every change of it is a call:
 
-- `editor/exports.blood`: the window's `Page` gets a `core.Session` beside `app`. Two more exports with the forms of `core/exports.blood`, `core_call` and `core_answer`, take the window's handle and pass on to that session; `editor_root` runs them once, and `ffi.symbols` gets `"core_*"`. The interface reads the project at `page.core.writer`, and changes it only through `Session.call`, also for its own edits.
-- `web/bridge.js` today gets the module's exports and the window's handle from `web/ui/window.js`, which opens the toolkit's window. That becomes the host's `start`: open the window, and answer `new Module({ exports }, { handle })` with the window's handle. Then `host.open`, `host.run`, `host.receive` work on the interface module as on `core.wasm`.
-- A trap in `step_surface` or `edit_surface` is given to `host.recover(error)`. It calls `start` again (a new window; the widths of texts are learned again) and plays the journal into it. Nothing is left out.
-- `check/exports.mjs` then also reads `host/module.js` for the names the page calls.
+- **One way to change.** `Editor.work` is the writer the drawing reads. A change lends it to `Editor.session` (a `core.Session`) for one call and takes it back. `editor/work.blood` has the calls the editor makes itself: a step is `begin`, `again` or `extend`, `end` or `cancel`. Nothing else in `editor` calls `apply`, `undo` or `open`.
+- **The host's calls** reach the module through the exports `call_surface` and `answer_surface`, which take the window's handle. `web/host`'s `Module` gets them by its `names`. The names `core_call` and `core_answer` are taken: the module links `core` in.
+- **The editor's own calls** (a click, a drag, a key) happen inside `step_surface`. Each is kept with its answer in `Editor.made`; after every step the page takes them with `made_surface` and puts them into the host's journal (`web/calls.js`), and the steps in their answers go to the seat.
+- **A drag is one call in the journal.** While it is open, every move is an `again`, and the journal keeps the last one of a row. A typed name is a step that ends when the field is left or something else is done.
+- **One host for each opened project,** each on a new window of the same compiled module. A file that does not open leaves the open project and its journal alone, and the note says why.
+- **A trap** anywhere in the module is given to `host.recover`. The host opens a new window and plays the journal. The page then takes that window, tells it the media and the place (scene, playhead, scroll, zoom, selection; read with `back_surface` at most every 200 ms) and says in one line that the editor was started again. A drag that was open is still open in the journal and can go on. A journal that can't be played is told too, and the project opens as it was when opened.
+- **A project of the server** opens with `?shared=ID` or `openShared(id)`: a `Seat` of `server/seat.js` over `server/link.js`, mode `forced`. Steps of others arrive through `host.receive` and show after the next frame. A lost connection is a line at the top that stays until the seat is settled; then "Connected again." once. Save writes on the server.
+- **Saving a file.** The length in `metadata.duration` has no edit. `Editor.file_text()` writes it into the text for the person and leaves the project as it is. The text the server stores has the length of the file as it was opened.
+- `check/run.mjs` serves `blood/` with the page at `/web/`, because the page loads `../server/seat.js`. With `CORE_WASM` set it starts the real server of the steps for the subject `shared`.
+
+Wanted from `core`, `web/host` and `server` (used as they are, with these ways around):
+
+1. A method of `Host` for calls the module made itself. Now `web/calls.js` writes `journal`, `pending`, `writer`, `seen`, `next` and `quiet` and calls `checkpoint()`.
+2. `Module` runs `__wasm_call_ctors` also when it is given a handle. The page hands it the exports without that one.
+3. `seat.js`, `link.js` and `frames.js` run in a page but live in `server/`. A page that is served alone can't load them.
+4. `httpLink`'s `build` compares with the build of `core.wasm`. The interface module is another build, so the page sends none.
+5. `Host.open` clears the journal before it knows that the file opens. The page makes a new host for each project.
+6. The seat tells nothing when it is online again; the page waits for `settled()`. It also can't start from what `keep.js` kept, so a reloaded tab loses its history and the steps it had not sent.
+7. An edit for `metadata.duration`, or the server working it out when it stores a save.
+8. `Session.call` with a borrowed writer, so that the editor need not lend its client and take it back around every call.
 
 ### One server for a folder, and limits (`lock.js`, `http.js`, `frames.js`)
 

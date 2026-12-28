@@ -78,8 +78,16 @@ struct Typed { of: str, text: str, step: bool }
 priv struct Held { at: f32, from: f64, down: bool }
 
 pub struct Editor {
-    /// The project, with the steps to undo.
+    /// The project, with the steps to undo. It is read here and changed by calls only, see `work.blood`.
     pub work: project.Client
+    /// Takes the calls. It holds the project only during one.
+    session: core.Session = core.Session.new()
+    /// What stands in `work` during a call.
+    spare: Option<project.Client> = .None
+    /// The calls the editor made that the page did not take yet.
+    pub made: Vec<Made> = []
+    /// An answer to the page's host that is not the session's.
+    reply: Option<str> = .None
     pub theme: Theme = Theme {}
     /// The way to the open scene, which is the last one.
     pub path: Vec<Stop>
@@ -217,16 +225,13 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         // `on` sends what these mean.
         .Press { .. } => {}
         .Typed { .. } => {}
+        // The kept text shows again, without the spaces at its ends.
+        .Done { .. } => s.renaming = .None
         .Media { list } => {
             for m in list { s.files.insert(m.id.clone(), m.clone()) }
             s.stale = true
         }
-        .Project { text } => {
-            try {
-                s.open_project(text)?
-                s.note = "Opened ${s.work.project.metadata.name}"
-            } catch { project.Damage { place, why } => s.note = "Can't open the project. ${project.Damage { place, why }.message()}" }
-        }
+        .Back { scene, playhead, scroll, down, zoom, picked } => s.come_back(scene, playhead, scroll, down, zoom, picked)
         .Ids { start } => s.ids = timeline.Ids.new("$FIRST_IDS$start-")
         .Note { text } => s.note = move text
         .Dropped { ticket, name, x, y } => s.wait_for(ticket, move name, x, y)
@@ -345,6 +350,7 @@ impl ui.App<Msg> for Editor {
                 }
             }
         }
+        s.end_left_step()
         s.look()
         s.lay()
     }

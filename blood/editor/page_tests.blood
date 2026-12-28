@@ -27,7 +27,11 @@ fn open_with(text: str) -> Page {
     p
 }
 
-fn Page.tell_project(mut p: Page, text: str) { p.tell("{\"kind\":\"project\",\"text\":${std.json.encode(text)}}") }
+/// Opens the text of a project file, as the page's host does.
+fn Page.tell_project(mut p: Page, text: str) {
+    let _ = p.app.open_project(text)
+    p.redraw()
+}
 
 fn Page.step(mut p: Page) { let _ = p.win.step(p.app, mut p.shell, ui.OutlineText {}) }
 

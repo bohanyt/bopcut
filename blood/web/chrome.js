@@ -192,6 +192,11 @@ function strip(box, part, surface) {
 	box.addEventListener("input", ({ target }) => {
 		send({ kind: "typed", key: target.dataset.key, text: target.value });
 	});
+	// Done with a text: what was typed is one step, and others see it from here on.
+	box.addEventListener("focusout", ({ target }) => {
+		if (target instanceof HTMLInputElement)
+			send({ kind: "done", key: target.dataset.key });
+	});
 	box.addEventListener("keydown", (event) => {
 		if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented)
 			return;

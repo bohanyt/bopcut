@@ -1,23 +1,161 @@
-// Opens projects, and offers the text of the open one as a file.
-import { onFrame, projectText, report, send } from "./bridge.js";
+// Opens projects, and saves the open one. A project is a file the person edits alone, or one of a
+// server, which everybody who has it open edits together: this tab is then one of its writers.
+import {
+	newHost,
+	onFrame,
+	onMade,
+	onStartedAgain,
+	openText,
+	projectText,
+	send,
+	shut,
+	use,
+} from "./bridge.js";
 import { media } from "./media.js";
 
 /** Characters that no name of a file can have. */
 const NOT_IN_NAMES = /[\\/:*?"<>|\p{Cc}]+/gu;
+/** About a step of the person that the server or another writer's step undid. */
+const ABOUT_STEP = {
+	refused: "was taken back",
+	setAside: "was set aside",
+	openLost: "could not go on",
+};
+
+/** This tab's place at the project of a server (server/seat.js), and where that is. */
+let seat = null;
+let shared = null;
+/** The line that stays while the server can't be heard or can't write. */
+let trouble = null;
 
 /**
- * Opens the text of a project file. The interface checks it and says what is wrong with it. `files` are
- * the project's media, as `media.add` takes them.
+ * Opens the text of a project file, to be edited alone. The open project stays when the file can't
+ * be opened, and the page says why. `files` are the project's media, as `media.add` takes them.
  */
-export function openProject(text, files = []) {
-	const before = report()?.opened;
-	const understood = send({ kind: "project", text });
-	// The one before stays when this one is damaged.
-	if (report()?.opened === before) return understood;
+export async function openProject(text, files = []) {
+	const opened = await openText(text);
+	if (!opened.ok) {
+		send({ kind: "note", text: `Can't open the project. ${opened.why}` });
+		return false;
+	}
+	leave();
 	media.clear();
 	addFiles(files);
-	return understood;
+	return true;
 }
+
+/**
+ * Opens the project `id` of this page's server, with everybody else who has it open. The steps
+ * are under `base`. The open project stays until the server's is there.
+ */
+export async function openShared(id, base = new URL("../steps", location.href).pathname) {
+	// They run in a page too, and are the server's: a page without one never loads them.
+	const [{ Seat }, { httpLink }] = await Promise.all([
+		import("../server/seat.js"),
+		import("../server/link.js"),
+	]);
+	const host = await newHost();
+	const joining = new Seat({
+		host,
+		link: httpLink(base, id),
+		writer: writerName(id),
+		mode: "forced",
+		onTell: (told) => hear(joining, told),
+	});
+	try {
+		await joining.join();
+	} catch (error) {
+		shut(host.module?.window);
+		setTrouble(null);
+		send({ kind: "note", text: `Can't open the project. ${error.message}` });
+		return false;
+	}
+	leave();
+	seat = joining;
+	shared = { id, base };
+	use(host);
+	media.clear();
+	return true;
+}
+
+/** This tab's name among the writers of a project. It stays the same when the page loads again. */
+function writerName(id) {
+	const key = `editor.writer.${id}`;
+	let name = null;
+	try {
+		name = sessionStorage.getItem(key);
+		if (!name) {
+			name = `tab-${crypto.randomUUID().slice(0, 8)}`;
+			sessionStorage.setItem(key, name);
+		}
+	} catch {
+		// No storage: a new name every time.
+	}
+	return name ?? `tab-${crypto.randomUUID().slice(0, 8)}`;
+}
+
+/** Lets go of the server's project, before another one opens. */
+function leave() {
+	seat?.leave();
+	seat = null;
+	shared = null;
+	setTrouble(null);
+}
+
+/** What a seat has to tell the person. */
+function hear(from, { kind, why, label }) {
+	if (seat && from !== seat) return;
+	if (kind === "offline" || kind === "trouble") {
+		setTrouble(why);
+		// The seat finds its way back by itself.
+		if (kind === "offline")
+			setTimeout(() =>
+				from.settled({ quiet: false }).then(
+					() => {
+						if (from !== seat || !trouble) return;
+						setTrouble(null);
+						send({ kind: "note", text: "Connected again." });
+					},
+					() => {},
+				),
+			);
+		return;
+	}
+	if (kind === "fine") setTrouble(null);
+	// It stopped for good: another version, a project that is gone.
+	if (from.stopped) setTrouble(why);
+	const about = ABOUT_STEP[kind];
+	send({ kind: "note", text: about ? `"${label}" ${about}. ${why}` : why });
+}
+
+function setTrouble(line) {
+	trouble = line;
+	let box = document.getElementById("link");
+	if (!line) {
+		box?.remove();
+		return;
+	}
+	if (!box) {
+		box = document.createElement("p");
+		box.id = "link";
+		box.setAttribute("role", "status");
+		document.body.append(box);
+	}
+	box.textContent = line;
+}
+
+/** For the checks: the seat at the server's project, when there is one. */
+export const sharedSeat = () => seat;
+
+// What the editor changed by itself goes to the server like the host's own answers.
+onMade((answer) => seat?.sent(answer));
+onStartedAgain(({ lost }) => {
+	// The new window has not heard of the files.
+	const list = media.all().map((file) => file.info);
+	if (list.length) send({ kind: "media", list });
+	// The journal did not play: the server has the project.
+	if (lost && shared) openShared(shared.id, shared.base);
+});
 
 /** Tells the interface about files of the open project. */
 export function addFiles(files) {
@@ -51,14 +189,33 @@ export async function openFolder(address) {
 
 let saves = 0;
 
-/** Saves when the interface says so. Until there is a server, the browser downloads the file. */
+/** Saves when the interface says so: at the server, or as a file the browser downloads. */
 export function offerSaves() {
 	onFrame(({ state }) => {
 		if (state.saves === saves) return;
 		saves = state.saves;
 		// The listener is called in the middle of a frame.
-		setTimeout(save);
+		setTimeout(shared ? saveShared : save);
 	});
+}
+
+/** Asks the server to store the project now. It stores it by itself too. */
+async function saveShared() {
+	const address = `${shared.base}/${encodeURIComponent(shared.id)}/save`;
+	let why = "The server can't be reached.";
+	try {
+		const response = await fetch(address, { method: "POST", cache: "no-store" });
+		const line = (await response.text()).split("\n", 1)[0];
+		const head = JSON.parse(line);
+		if (response.ok && head.ok !== false) {
+			send({ kind: "note", text: "Saved" });
+			return;
+		}
+		why = head.why ?? why;
+	} catch {
+		// The reason above.
+	}
+	send({ kind: "note", text: `Not saved. ${why}` });
 }
 
 function save() {

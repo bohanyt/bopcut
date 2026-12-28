@@ -1,10 +1,16 @@
 // The bridge to the wasm module. ui/host.js opens its window here, so the page can send news to
 // the interface, read its report, and be told about every frame.
+//
+// The project is in the same module, behind the host of host/host.js: every change of it is a call
+// that host keeps. When the module traps, the host starts a new window and plays its calls into it,
+// and the page goes on there: see `startAgain`.
+import { keepMade } from "./calls.js";
 import { cutTexts } from "./draw/cut.js";
+import { Host } from "./host/host.js";
+import { compile, Module, readTrap, Trap } from "./host/module.js";
 import { EV } from "./ui/abi.js";
-import { formatTrap } from "./ui/trap.js";
 import { openWindow as openInner } from "./ui/window.js";
-import { learnWidths } from "./widths.js";
+import { forgetWidths, learnWidths } from "./widths.js";
 
 /** The numbers of `Editor.report` in editor/app.blood, in their order. */
 const REPORT = [
@@ -27,41 +33,81 @@ const BUFFER_BYTES = 256;
 /** Keys that are held during another event, as the wire has them. */
 export const CTRL = 1;
 export const SHIFT = 2;
-/** For the user, when the module broke down. */
+/** The exports the host of the project calls, in place of those of a module without a window. */
+const NAMES = { call: "call_surface", answer: "answer_surface" };
+/** For the user, when the module broke down and no new one starts. */
 const STOPPED =
 	"The editor stopped. Reload the page to go on; changes since the last save are lost.";
+/** When the module broke down on something the person did. Otherwise the host's own line is shown. */
+const LEFT_OUT =
+	"The editor started again. What you did last may be missing; nothing else is lost.";
+/** The place is read at most this often, in milliseconds: it is for after a trap only. */
+const PLACE_EVERY = 200;
 
+let compiled = null;
+let size = { width: 0, height: 0, reduced: false };
+/** The host of the project, and the window of its module. */
+let host = null;
 let wasm = null;
 let handle = 0n;
 let buffer = 0;
 /** Room for texts, which grows with them. */
 let room = { at: 0, size: 0 };
 let inner = null;
-/** The module broke down and must not be called again. `over` when the host knows it too. */
+/** A promise while a new window starts after a trap. Nothing is called meanwhile. */
+let starting = null;
+/** No window starts any more. `over` when the toolkit's host knows it too. */
 let broken = false;
 let over = false;
 let hosted = null;
+/** Where the person is, as the news that brings a new window there, and when that was read. */
+let place = "";
+let placedAt = 0;
+let placeTimer = null;
 /** The host's own step: draws a frame and moves its controls and the focus. */
 let hostStep = null;
 /** Ctrl and Shift during the last event of the pointer, as the wire has them. */
 let withPointer = 0;
+let waking = false;
+/** How many projects were opened in place of the one the page started with. */
+let projects = -1;
+/** Something the person did was under way when the module trapped. */
+let leftOut = false;
+/** What the open project was opened from when it is edited alone, for a journal that does not play. */
+let lastOpened = null;
 const listeners = new Set();
+const onSent = new Set();
+const onAgain = new Set();
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 export async function openWindow(bytes, width, height, reduced) {
-	inner = await openInner(bytes, width, height, reduced);
-	wasm = inner.exports;
-	handle = inner.handle;
-	buffer = wasm.blood_alloc(BUFFER_BYTES, 16) >>> 0;
-	// New clips get ids that no other computer gives.
-	tell({ kind: "ids", start: crypto.randomUUID().slice(0, 8) });
-	if (broken) throw Error(STOPPED);
+	compiled = await compile(bytes);
+	size = { width, height, reduced };
+	const first = await newHost();
+	use(first);
+	// The project every window starts with becomes the start of the journal.
+	lastOpened = { text: projectText(), options: { as: "alone" } };
+	const opened = first.open(lastOpened.text, lastOpened.options);
+	if (!opened.ok) throw Error(opened.why);
+	tell({ kind: "note", text: "" });
 	return {
 		get dead() {
 			return over;
 		},
-		edit: (...args) => hosts(() => inner.edit(...args)),
+		edit(...args) {
+			if (starting) return false;
+			if (broken) return stop();
+			try {
+				const done = inner.edit(...args);
+				keep();
+				return done;
+			} catch (error) {
+				if (!isTrap(error)) throw error;
+				startAgain(error, true);
+				return broken ? stop() : false;
+			}
+		},
 		close() {
 			const window = inner;
 			inner = null;
@@ -71,16 +117,123 @@ export async function openWindow(bytes, width, height, reduced) {
 	};
 }
 
+/**
+ * A host of a project on a new window of the module. The host's calls go to that window; when it
+ * traps, the host asks for another one here.
+ */
+export async function newHost() {
+	const start = async () => {
+		const window = await openInner(
+			compiled.module,
+			size.width,
+			size.height,
+			size.reduced,
+		);
+		// The window ran them already.
+		const { __wasm_call_ctors, ...exports } = window.exports;
+		const call_surface = (...words) => {
+			const length = exports.call_surface(...words);
+			// A step of another writer: there is something new to draw.
+			if (window === inner) wakeSoon();
+			return length;
+		};
+		const module = new Module(
+			{ exports: { ...exports, call_surface } },
+			{ handle: window.handle, names: NAMES },
+		);
+		module.window = window;
+		return module;
+	};
+	const made = new Host(compiled, {
+		start,
+		onTell: (line, head) => told(made, line, head),
+	});
+	await made.ready;
+	return made;
+}
+
+/**
+ * Goes on with another host, and the window of its module. The window before is closed. `alone`:
+ * what the project was opened from, when no server has it.
+ */
+export function use(next, alone = null) {
+	const before = inner;
+	host = next;
+	lastOpened = alone;
+	starting = null;
+	projects += 1;
+	adopt();
+	shut(before);
+	wake();
+}
+
+/** Closes a window that is not used any more. */
+export function shut(window) {
+	try {
+		if (window && !window.dead) window.close();
+	} catch {
+		// Its module trapped before.
+	}
+}
+
+/** Whether an error says that the module trapped. */
+const isTrap = (error) =>
+	inner?.dead ||
+	error instanceof Trap ||
+	error instanceof WebAssembly.RuntimeError;
+
+function adopt() {
+	inner = host.module.window;
+	wasm = inner.exports;
+	handle = inner.handle;
+	buffer = wasm.blood_alloc(BUFFER_BYTES, 16) >>> 0;
+	room = { at: 0, size: 0 };
+	forgetWidths();
+	// New clips get ids that no other computer gives.
+	tell({ kind: "ids", start: crypto.randomUUID().slice(0, 8) });
+}
+
+/** The host of the open project. */
+export const projectHost = () => host;
+
+/** Calls `listener(answer)` for every answer to a call the editor made itself, as the host gives its own. */
+export function onMade(listener) {
+	onSent.add(listener);
+}
+
+/** Calls `listener()` when a new window took the place of one that trapped. */
+export function onStartedAgain(listener) {
+	onAgain.add(listener);
+}
+
 /** The host tells how the page asks it for a step. */
 export function hostedBy(send) {
 	hostStep = send;
 }
 
+function stop() {
+	over = true;
+	throw Error(STOPPED);
+}
+
 function step(now, kind = 0, mods = 0, a = 0, b = 0) {
+	// While a new window starts, the last frame stays.
+	if (starting && hosted) return hosted.frame;
+	if (broken || starting) return stop();
+	if (kind === EV.resize) size = { ...size, width: a / 16, height: b / 16 };
 	// The host leaves these out.
 	if (kind === EV.down || kind === EV.move || kind === EV.up)
 		mods |= withPointer;
-	const frame = hosts(() => whole(inner.step(now, kind, mods, a, b), now));
+	let frame;
+	try {
+		frame = whole(inner.step(now, kind, mods, a, b), now);
+		keep();
+	} catch (error) {
+		if (!isTrap(error)) throw error;
+		startAgain(error, kind !== 0 && kind !== EV.resize);
+		if (broken || !hosted) return stop();
+		return hosted.frame;
+	}
 	hosted = { frame, time: performance.now() };
 	// After the host has painted: the frame's bytes are gone with the next call into the module.
 	queueMicrotask(() => tellListeners(frame));
@@ -93,39 +246,138 @@ function step(now, kind = 0, mods = 0, a = 0, b = 0) {
  * their boxes.
  */
 function whole(frame, now) {
-	if (learnWidths(frame.runs, tell)) {
+	if (learnWidths(frame.runs, tellNow)) {
 		frame = inner.step(now);
-		if (learnWidths(frame.runs, tell)) setTimeout(wake);
+		if (learnWidths(frame.runs, tellNow)) setTimeout(wake);
 	}
 	cutTexts(frame.runs);
 	return frame;
 }
 
-/** A call of the host's. When the module is broken it gets an error, which it shows, and stops. */
-function hosts(call) {
-	try {
-		if (!broken) return call();
-	} catch (error) {
-		if (!inner.dead) throw error;
-		console.error(error);
-		broken = true;
+/**
+ * Takes the calls the editor made itself into the host's journal, and tells who sends steps on.
+ * Now and then it also reads where the person is.
+ */
+function keep() {
+	let length = wasm.made_surface(handle, room.at, room.size) >>> 0;
+	if (length > room.size) {
+		grow(length);
+		length = wasm.made_surface(handle, room.at, room.size) >>> 0;
 	}
-	over = true;
-	throw Error(STOPPED);
+	if (length) {
+		const bytes = new Uint8Array(wasm.memory.buffer, room.at, length).slice();
+		for (const answer of keepMade(host, bytes))
+			for (const listener of onSent) listener(answer);
+	}
+	// Read again once things are quiet: the last look has to be a fresh one.
+	if (performance.now() - placedAt < PLACE_EVERY) {
+		placeTimer ??= setTimeout(() => {
+			placeTimer = null;
+			guarded(readPlace);
+		}, PLACE_EVERY);
+		return;
+	}
+	readPlace();
+}
+
+function readPlace() {
+	placedAt = performance.now();
+	place = readText(wasm.back_surface);
+}
+
+function grow(length) {
+	if (room.at) wasm.blood_free(room.at, room.size);
+	const wanted = Math.max(length * 2, 4096);
+	room = { at: wasm.blood_alloc(wanted, 16) >>> 0, size: wanted };
+	if (!room.at) throw Error("No room in the memory of the editor");
+}
+
+/**
+ * The module trapped outside a call of the project's host. The host starts a new window and plays
+ * its journal into it; `told` goes on from there. `acted`: something the person did was under way,
+ * and what it had changed so far is not in the journal.
+ */
+function startAgain(error, acted) {
+	if (starting || broken) return;
+	console.error(error);
+	leftOut = acted;
+	const trap =
+		error instanceof Trap ? error : new Trap(readTrap(wasm), error);
+	host.recover(trap);
+	if (!starting) broken = true;
+}
+
+/** The host says that a module trapped. It is starting a new one, or can't. */
+function told(from, line, head) {
+	// A host that is not used yet: who opens a project with it hears the answer.
+	if (from !== host) return;
+	console.warn(line, head.message ?? "");
+	const playing = host.ready;
+	if (!playing && !host.broken) return;
+	starting = (playing ?? Promise.resolve(head))
+		.then((failed) => (failed || from.broken ? fromStart(from) : false))
+		.then((lost) => {
+			if (from === host) comeBack(lost, lost ? LOST : leftOut ? LEFT_OUT : line);
+		})
+		.catch((error) => {
+			console.error(error);
+			if (from !== host) return;
+			starting = null;
+			broken = true;
+			setTimeout(() => hostStep?.());
+		});
+}
+
+const LOST = "The editor could not go on and opened the project again.";
+
+/**
+ * A new module for a host whose journal does not play. A project that is edited alone opens as it
+ * was opened; one of a server is loaded again by who listens there (`onStartedAgain`).
+ */
+async function fromStart(from) {
+	await from.restart();
+	if (from === host && lastOpened) from.open(lastOpened.text, lastOpened.options);
+	return true;
+}
+
+/** The new window is there, with the project as the journal has it. */
+function comeBack(lost, line) {
+	starting = null;
+	leftOut = false;
+	adopt();
+	for (const listener of onAgain) listener({ lost });
+	if (place && !lost) tell(JSON.parse(place));
+	send({ kind: "note", text: line });
+}
+
+/**
+ * Opens the text of a project in place of the open one, in a module of its own: a file that can't
+ * be opened, or makes the module fail, leaves the open project as it is. Answers the host's answer.
+ */
+export async function openText(text) {
+	const next = await newHost();
+	const options = { as: "alone" };
+	let opened;
+	try {
+		opened = next.open(text, options);
+	} catch (error) {
+		opened = { ok: false, kind: "damage", why: error.message };
+	}
+	if (opened.ok) use(next, { text, options });
+	else shut(next.module?.window);
+	return opened;
 }
 
 /** A call the host knows nothing of. When the module breaks down, the answer is undefined. */
-function guarded(call) {
+function guarded(call, acted = false) {
 	if (!ready()) return undefined;
 	try {
 		return call();
 	} catch (error) {
-		if (!inner.dead && !(error instanceof WebAssembly.RuntimeError))
-			throw error;
-		console.error(formatTrap(wasm, error));
-		broken = true;
+		if (!isTrap(error)) throw error;
+		startAgain(error, acted);
 		// The host only shows errors of its own calls.
-		setTimeout(() => hostStep?.());
+		if (broken) setTimeout(() => hostStep?.());
 		return undefined;
 	}
 }
@@ -133,7 +385,11 @@ function guarded(call) {
 /** A step the host knows nothing of. Who takes it has to draw it, if there is one: see quick.js. */
 export function stepAlone(...event) {
 	const now = performance.now();
-	const frame = guarded(() => whole(inner.step(now, ...event), now));
+	const frame = guarded(() => {
+		const drawn = whole(inner.step(now, ...event), now);
+		keep();
+		return drawn;
+	}, true);
 	if (frame) queueMicrotask(() => tellListeners(frame));
 	return frame;
 }
@@ -148,7 +404,7 @@ function tellListeners({ surfaces, runs }) {
 	for (const listener of listeners) listener({ surfaces, runs, state });
 }
 
-export const ready = () => !!inner && !inner.dead && !broken;
+export const ready = () => !!inner && !inner.dead && !broken && !starting;
 
 /** Calls `listener({ surfaces, runs, state })` after every frame. `state` is what `report` gives. */
 export function onFrame(listener) {
@@ -164,16 +420,23 @@ export function send(news) {
 
 /** Sends one `News` without drawing. */
 export function tell(news) {
-	const data = encoder.encode(JSON.stringify(news));
 	const understood = guarded(() => {
-		const at = wasm.blood_alloc(data.length, 16) >>> 0;
-		if (!at) throw Error("No room in the memory of the editor");
-		new Uint8Array(wasm.memory.buffer, at, data.length).set(data);
-		const answer = wasm.tell_surface(handle, at, data.length);
-		wasm.blood_free(at, data.length);
-		return answer === 1;
-	});
+		const answer = tellNow(news);
+		keep();
+		return answer;
+	}, true);
 	return understood ?? false;
+}
+
+/** Sends one `News` in the middle of another call. */
+function tellNow(news) {
+	const data = encoder.encode(JSON.stringify(news));
+	const at = wasm.blood_alloc(data.length, 16) >>> 0;
+	if (!at) throw Error("No room in the memory of the editor");
+	new Uint8Array(wasm.memory.buffer, at, data.length).set(data);
+	const answer = wasm.tell_surface(handle, at, data.length);
+	wasm.blood_free(at, data.length);
+	return answer === 1;
 }
 
 /** Reads `Editor.report`: what the page itself needs to know. Times are in ticks. */
@@ -188,6 +451,8 @@ export function report() {
 		state[name] = words[i];
 	});
 	state.playing = state.playing === 1;
+	// Every project has a window of its own, which only counts itself.
+	state.opened = projects;
 	return state;
 }
 
@@ -208,16 +473,13 @@ export function projectText() {
 
 /** Reads what `copy(handle, at, size)` writes. It answers its size, and writes nothing without room. */
 function readText(copy, twice = false) {
-	let size = copy(handle, room.at, twice ? 0 : room.size) >>> 0;
-	if (size > room.size) {
-		if (room.at) wasm.blood_free(room.at, room.size);
-		const wanted = Math.max(size * 2, 4096);
-		room = { at: wasm.blood_alloc(wanted, 16) >>> 0, size: wanted };
-		if (!room.at) throw Error("No room in the memory of the editor");
+	let length = copy(handle, room.at, twice ? 0 : room.size) >>> 0;
+	if (length > room.size) {
+		grow(length);
 		twice = true;
 	}
-	if (twice) size = copy(handle, room.at, room.size) >>> 0;
-	return decoder.decode(new Uint8Array(wasm.memory.buffer, room.at, size));
+	if (twice) length = copy(handle, room.at, room.size) >>> 0;
+	return decoder.decode(new Uint8Array(wasm.memory.buffer, room.at, length));
 }
 
 /** An input event that the host does not listen for. It takes the same way as one it does. */
@@ -228,6 +490,16 @@ export function inject(kind, mods, a, b) {
 /** Asks the host for a new frame. */
 export function wake() {
 	if (ready()) hostStep?.();
+}
+
+/** Asks for one new frame after whatever is going on now. */
+function wakeSoon() {
+	if (waking) return;
+	waking = true;
+	queueMicrotask(() => {
+		waking = false;
+		wake();
+	});
 }
 
 /** What the page lays out itself, see `Laid` in editor/parts.blood. Null when that is nothing. */

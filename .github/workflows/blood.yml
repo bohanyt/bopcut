@@ -58,6 +58,12 @@ jobs:
           path: blood/web
           retention-days: 7
 
+      # The server of the steps runs the project in this module; the page has its own in editor.wasm.
+      - name: Build the module of the server
+        run: blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/steps.wasm"
+        env:
+          BLOOD_DB: ${{ runner.temp }}/blood-db
+
       # The runner has no graphics card, and no font for Hindi.
       - name: Click through it in Chrome
         run: |
@@ -66,6 +72,7 @@ jobs:
           node check/run.mjs
         env:
           NO_GPU: 1
+          CORE_WASM: ${{ runner.temp }}/steps.wasm
           PLAYWRIGHT: ${{ runner.temp }}/driver/node_modules/playwright-core/index.mjs
 
       - name: Keep the pictures

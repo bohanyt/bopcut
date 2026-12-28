@@ -29,27 +29,41 @@ fn Editor.run(mut s: Editor, label: str, move edits: Vec<project.Edit>) -> bool 
 
 /// Applies `edits` of a scene as one step, together with what they mean for the compound clips that show it.
 /// What the pointer holds stays where it is: that is a step before this one.
-fn Editor.step(mut s: Editor, scene: str, label: str, move edits: Vec<project.Edit>) fails { project.Refused } {
+fn Editor.step(mut s: Editor, scene: str, label: str, move edits: Vec<project.Edit>) fails { NotDone } {
     s.drop_drag()
     s.held_note = .None
-    s.work.begin(label, .Forced)
+    s.open_step(label)
     let done = try s.put(scene, move edits)
     match move done {
-        .Ok(_) => { let _ = s.work.end()? }
-        .Err(why) => { s.work.cancel(); fail why }
+        .Ok(_) => { s.close_step()? }
+        .Err(why) => { s.drop_step(); fail why }
     }
 }
 
 /// Does `edits` of a scene in the open step, and what they mean for the compound clips that show it. Answers
 /// all of them.
-fn Editor.put(mut s: Editor, scene: str, move edits: Vec<project.Edit>) -> Vec<project.Edit> fails { project.Refused } {
+fn Editor.put(mut s: Editor, scene: str, move edits: Vec<project.Edit>) -> Vec<project.Edit> fails { NotDone } {
     if edits.is_empty() { return [] }
-    let all = edits.clone()
-    s.work.extend(move edits)?
+    s.step_more(edits)?
+    let all = move edits
     let more = timeline.follow_inside(s.work.project, scene)
     if !more.is_empty() {
-        all.append_move(more.clone())
-        s.work.extend(move more)?
+        s.step_more(more)?
+        all.append_move(move more)
+    }
+    all
+}
+
+/// Like `put`, but in place of all the open step did so far. A drag does this for each move of the pointer,
+/// and its calls take each other's place in the page's journal.
+fn Editor.put_again(mut s: Editor, scene: str, move edits: Vec<project.Edit>) -> Vec<project.Edit> fails { NotDone } {
+    if edits.is_empty() { return [] }
+    s.step_again(edits)?
+    let all = move edits
+    let more = timeline.follow_inside(s.work.project, scene)
+    if !more.is_empty() {
+        all.append_move(move more)
+        s.step_again(all)?
     }
     all
 }
@@ -60,9 +74,9 @@ fn Editor.type_step(mut s: Editor, of: str, text: str, label: str, move edits: V
     let step = s.work.is_open() && s.renaming is .Some(now) && now.of == of && now.step
     if !step {
         step = !edits.is_empty()
-        s.work.begin(label, .Forced)
+        s.open_step(label)
     }
-    s.work.extend(move edits) catch { why => { s.note = why.message(); return } }
+    s.step_more(edits) catch { why => { s.note = why.message(); return } }
     s.renaming = .Some(Typed { of: of.clone(), text: text.clone(), step })
 }
 
@@ -114,14 +128,14 @@ fn Editor.undo(mut s: Editor) {
     s.cancel_drag()
     s.leave_note()
     s.renaming = .None
-    let _ = s.work.undo(.Forced) catch { why => { s.note = why.message(); return } }
+    s.undo_step() catch { why => { s.note = why.message(); return } }
 }
 
 fn Editor.redo(mut s: Editor) {
     s.cancel_drag()
     s.leave_note()
     s.renaming = .None
-    let _ = s.work.redo(.Forced) catch { why => { s.note = why.message(); return } }
+    s.redo_step() catch { why => { s.note = why.message(); return } }
 }
 
 /// The selected clip, when it is only one.
@@ -160,9 +174,17 @@ fn Editor.switch_state(mut s: Editor, track: str, state: TrackState) {
 }
 
 /// Asks the page to take the text of the project. That it was saved is the page's news.
-fn Editor.save(mut s: Editor) {
-    if s.work.project.revision > 0 { if s.work.project.main_scene() is .Some(main) { s.work.project.metadata.duration = main.duration() } }
-    s.saves += 1
+fn Editor.save(mut s: Editor) { s.saves += 1 }
+
+/// The text of the project's file for the person, with the length of a changed project as it is now. No step
+/// keeps that length: it is written into the text only, and the project is as before.
+pub fn Editor.file_text(mut s: Editor) -> str {
+    if s.work.project.revision == 0 { return project.save(s.work.project) }
+    let length = if s.work.project.main_scene() is .Some(main) { main.duration() } else { return project.save(s.work.project) }
+    let was = std.mem.replace(mut s.work.project.metadata.duration, length)
+    let text = project.save(s.work.project)
+    s.work.project.metadata.duration = was
+    text
 }
 
 // Dragging ----------------------------------------------------------------------------------------
@@ -180,20 +202,21 @@ fn Editor.grab(mut s: Editor, id: str, grip: Grip, x: f32, y: f32) {
 fn Editor.drag_to(mut s: Editor, x: f32, y: f32) {
     let d = std.mem.take(mut s.drag) ?? return
     if !d.open {
-        s.work.begin(if d.grip == .Body { "Move" } else { "Trim" }, .Forced)
+        s.open_step(if d.grip == .Body { "Move" } else { "Trim" })
         d.open = true
     }
     s.snap = .None
-    s.work.again([]) catch { why => { s.note = why.message(); return } }
+    // Back to how it was at the start, to work the move out from there.
+    if !d.done.is_empty() { s.step_again([]) catch { why => { s.note = why.message(); return } } }
     match try s.dragged(d, x, y) {
         .Ok(edits) => {
             s.note = ""
             let scene = s.scene().id.clone()
-            d.done = s.put(scene, move edits) catch { why => { s.note = why.message(); [] } }
+            d.done = s.put_again(scene, move edits) catch { why => { s.note = why.message(); [] } }
         }
         .Err(why) => {
             s.note = why.message()
-            s.work.extend(d.done.clone()) catch { gone => s.note = gone.message() }
+            if !d.done.is_empty() { s.step_again(d.done) catch { gone => s.note = gone.message() } }
         }
     }
     s.drag = .Some(move d)
@@ -252,14 +275,14 @@ fn Editor.on_frame(s: Editor, at: i64) -> i64 { s.work.project.settings.fps.grid
 fn Editor.drop_drag(mut s: Editor) {
     let d = std.mem.take(mut s.drag) ?? return
     s.snap = .None
-    if d.open { let _ = s.work.end() catch { why => { s.note = why.message(); return } } }
+    if d.open { s.close_step() catch { why => { s.note = why.message(); return } } }
 }
 
 /// Puts the held clips back.
 fn Editor.cancel_drag(mut s: Editor) {
     let d = std.mem.take(mut s.drag) ?? return
     s.snap = .None
-    if d.open { s.work.cancel() }
+    if d.open { s.drop_step() }
 }
 
 // Files -------------------------------------------------------------------------------------------

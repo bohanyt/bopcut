@@ -56,13 +56,51 @@ export class EditorPage {
 			const shown = await this.tab.textContent("#error");
 			throw shown ? Error(shown) : error;
 		});
+		await this.prepare();
 		if (project) await this.openProject(project);
 	}
 
 	/** Opens a project, with the made-up media of `FILES`. */
 	async openProject(project) {
 		const opened = await this.tab.evaluate(
-			([text, files]) => {
+			async ([text, files]) => {
+				const list = madeUpFiles(files);
+				const before = editor.report().opened;
+				await editor.openProject(text, list);
+				return editor.report().opened - before;
+			},
+			[JSON.stringify(project), FILES],
+		);
+		equal(opened, 1, "projects opened");
+		await this.settle();
+		await this.readZoom();
+	}
+
+	/** Opens the project `id` of the server in this tab, with the made-up media of `FILES`. */
+	async openShared(id) {
+		const opened = await this.tab.evaluate(
+			async ([id, files]) => {
+				const opened = await editor.openShared(id);
+				if (opened) editor.addFiles(madeUpFiles(files));
+				return opened;
+			},
+			[id, FILES],
+		);
+		equal(opened, true, "the server's project opened");
+		await this.settle();
+		await this.readZoom();
+	}
+
+	/** Waits until the server has every step of this tab, and this tab every step of the server. */
+	async settled() {
+		await this.tab.evaluate(() => editor.seat().settled());
+		await this.wait();
+	}
+
+	/** Puts `madeUpFiles` into the page: the files of `FILES` as pictures and tones made there. */
+	async prepare() {
+		await this.tab.evaluate(() => {
+			window.madeUpFiles = (files) => {
 				const paint =
 					({ hue, seconds }) =>
 					(ink, w, h, at) => {
@@ -100,20 +138,13 @@ export class EditorPage {
 				window.madeUp = Object.fromEntries(
 					files.map((file) => [file.id, { ...file, paint: paint(file) }]),
 				);
-				const list = files.map(({ hue, tone: hertz, ...file }) =>
+				return files.map(({ hue, tone: hertz, ...file }) =>
 					hertz
 						? { ...file, url: tone({ ...file, tone: hertz }) }
 						: { ...file, paint: madeUp[file.id].paint },
 				);
-				const before = editor.report().opened;
-				editor.openProject(text, list);
-				return editor.report().opened - before;
-			},
-			[JSON.stringify(project), FILES],
-		);
-		equal(opened, 1, "projects opened");
-		await this.settle();
-		await this.readZoom();
+			};
+		});
 	}
 
 	/** Finds the zoom from the first clip that is wholly in view, by its times and its width. */
@@ -166,8 +197,9 @@ export class EditorPage {
 		return this.tab.waitForTimeout(ms);
 	}
 
-	async until(condition, what, timeout = 8000) {
-		await this.tab.waitForFunction(condition, null, { timeout }).catch(() => {
+	/** `given` is handed to `condition`, which runs in the page. */
+	async until(condition, what, timeout = 8000, given = null) {
+		await this.tab.waitForFunction(condition, given, { timeout }).catch(() => {
 			throw Error(`waited too long for ${what}`);
 		});
 	}

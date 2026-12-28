@@ -144,3 +144,22 @@
 	font: 400 var(--quiet-text, 12px) system-ui, sans-serif;
 }
 #tip[hidden] { display: none; }
+
+/* While the server can't be heard or can't write (projects.js). */
+#link {
+	position: fixed;
+	z-index: 2;
+	top: 10px;
+	left: 50%;
+	box-sizing: border-box;
+	max-width: min(560px, 100vw - 24px);
+	margin: 0;
+	padding: 6px 12px;
+	transform: translateX(-50%);
+	color: #1c1708;
+	background: #f2c14e;
+	border-radius: var(--radius, 6px);
+	box-shadow: 0 4px 12px rgb(0 0 0 / 0.4);
+	font: 500 var(--text, 13px) system-ui, sans-serif;
+	text-align: center;
+}

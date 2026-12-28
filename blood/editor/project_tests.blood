@@ -24,8 +24,12 @@ test "a changed project is saved with the change and its new length" {
     p.press(clip(2, 10))
     p.tool("delete")
     p.key(115, 1)
-    let again = project.open(project.save(p.app.work.project))?
+    assert p.app.saves == 1
+    let before = project.save(p.app.work.project)
+    let again = project.open(p.app.file_text())?
     assert again.scenes[0].clip("c10").is_none() && again.metadata.duration.ticks == 16000 * 120
+    // Writing the length into the file is no change of the project.
+    assert project.save(p.app.work.project) == before
 }
 
 test "a file that can't be opened says why and changes nothing" {

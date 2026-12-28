@@ -112,27 +112,27 @@ fn Editor.note_to(mut s: Editor, x: f32) {
     // A press can end in a move by nothing.
     if !held.changed && x == held.x { s.held_note = .Some(move held); return }
     if !held.open {
-        s.work.begin("Move note", .Forced)
+        s.open_step("Move note")
         held.open = true
     }
-    s.work.again([]) catch { why => { s.note = why.message(); return } }
+    if held.changed { s.step_again([]) catch { why => { s.note = why.message(); return } } }
     let last = std.num.max(s.scroll, s.scroll + s.ticks(tracks_w(s) - s.theme.note_w))
     let to = std.num.clamp(held.from + s.ticks(x - held.x), s.scroll, last)
     let edits = timeline.move_note(s.scene(), timeline.How.of(s.work.project), held.id, time(to)) catch { why => { s.note = why.message(); return } }
     held.changed = !edits.is_empty()
-    s.work.extend(move edits) catch { why => { s.note = why.message(); held.changed = false } }
+    if held.changed { s.step_again(edits) catch { why => { s.note = why.message(); held.changed = false } } }
     s.held_note = .Some(move held)
 }
 
 /// Letting go of a mark that didn't move goes to its time.
 fn Editor.drop_note(mut s: Editor) {
     let held = std.mem.take(mut s.held_note) ?? return
-    if held.open { let _ = s.work.end() catch { why => { s.note = why.message(); return } } }
+    if held.open { s.close_step() catch { why => { s.note = why.message(); return } } }
     if !held.changed { s.seek(held.from) }
 }
 
 /// Puts the held mark back.
 fn Editor.leave_note(mut s: Editor) {
     let held = std.mem.take(mut s.held_note) ?? return
-    if held.open { s.work.cancel() }
+    if held.open { s.drop_step() }
 }

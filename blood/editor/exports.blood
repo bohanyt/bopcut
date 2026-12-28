@@ -124,11 +124,53 @@ pub fn chrome(handle: u64, mut out: [u8]) -> u32 {
 @export("project_surface")
 pub fn project_text(handle: u64, mut out: [u8]) -> u32 {
     let p = std.hot.box_take<Page>(handle)
-    if out.is_empty() { p.text = project.save(p.app.work.project) }
+    if out.is_empty() { p.text = p.app.file_text() }
     let size = copy(p.text, mut out)
     if !out.is_empty() { p.text = "" }
     std.hot.box_put<Page>(handle, move p)
     size
+}
+
+/// A call to the project of this window, with the form of `core_call`: the page's host sends it
+/// (`web/host/module.js`). Answers the length of the answer.
+@export("call_surface")
+pub fn call(handle: u64, data: [u8]) -> u32 {
+    let p = std.hot.box_take<Page>(handle)
+    let n = p.app.host_call(data)
+    std.hot.box_put<Page>(handle, move p)
+    n.to_u32()
+}
+
+/// Copies the answer of the last call out. 0 when `out` is too short.
+@export("answer_surface")
+pub fn answer(handle: u64, mut out: [u8]) -> u32 {
+    let p = std.hot.box_take<Page>(handle)
+    let n = p.app.host_answer(mut out)
+    std.hot.box_put<Page>(handle, move p)
+    n.to_u32()
+}
+
+/// Copies the calls the editor made itself out, like `plays`: see `Editor.made_text`. Once they are
+/// copied they are forgotten here. 0 when there are none.
+@export("made_surface")
+pub fn made(handle: u64, mut out: [u8]) -> u32 {
+    let p = std.hot.box_take<Page>(handle)
+    let size: u32 = 0
+    if !p.app.made.is_empty() {
+        size = copy(p.app.made_text(), mut out)
+        if out.len() >= size.to_u64() { p.app.made.clear() }
+    }
+    std.hot.box_put<Page>(handle, move p)
+    size
+}
+
+/// Copies `Editor.way_back` out as JSON, like `plays`: the news that brings a new window back to this place.
+@export("back_surface")
+pub fn back(handle: u64, mut out: [u8]) -> u32 {
+    let p = std.hot.box_take<Page>(handle)
+    let text = std.json.encode(p.app.way_back())
+    std.hot.box_put<Page>(handle, move p)
+    copy(text, mut out)
 }
 
 priv fn copy(text: str, mut out: [u8]) -> u32 {
@@ -181,6 +223,13 @@ pub fn root(keep: u32) -> u32 {
         let _ = chrome(h, mut no_chrome)
         let no_project: Vec<u8> = []
         let _ = project_text(h, mut no_project)
+        let _ = call(h, "{}")
+        let no_answer: Vec<u8> = []
+        let _ = answer(h, mut no_answer)
+        let no_made: Vec<u8> = []
+        let _ = made(h, mut no_made)
+        let no_back: Vec<u8> = []
+        let _ = back(h, mut no_back)
         close(h)
     }
     keep
