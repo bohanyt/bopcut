@@ -48,6 +48,7 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
     let v = feature.Values.new()
     v.text("clip", std.text.join(timeline.new_clips(edits), ","))
     if !asked.name.is_empty() { v.text("style", asked.name) }
+    tell_font(ask, mut v, look)?
     made(if title { "Add title" } else { "Add text" }, move edits, v)?
 }
 

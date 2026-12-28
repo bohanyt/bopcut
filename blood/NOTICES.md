@@ -46,9 +46,24 @@ Checked by reading every `import`, `src`, `href` and `url()` in `web/`: nothing 
 | `mediabunny` 1.41.0, asked for by `web/sources/` to read and write media files | [mediabunny](https://github.com/Vanilagy/mediabunny), installed as it is, not changed, pinned in `web/sources/package.json` | MPL-2.0, Copyright (c) 2026-present, Vanilagy and contributors | `LICENSE` in the package; each of its files keeps its header |
 | `three` 0.186.1, asked for by `web/space/` when a project has a 3D model, with `three/addons/loaders/GLTFLoader.js`, `three/addons/objects/Sky.js`, `three/addons/utils/SkeletonUtils.js` and the decoder of meshoptimizer, `three/addons/libs/meshopt_decoder.module.js`, from the same package. The camera that sees what a wet floor mirrors is worked out as in its `Reflector` (`examples/jsm/objects/Reflector.js`): that part of `web/space` follows it | [three.js](https://github.com/mrdoob/three.js), installed as it is, not changed, pinned in `web/space/package.json` | MIT, Copyright © 2010-2026 three.js authors; the decoder: MIT, Copyright (C) 2016-2026, by Arseny Kapoulkine | `LICENSE` in the package; the decoder keeps its header |
 
-- **Fonts:** none are shipped. The page asks the system for its own.
+- **Fonts:** the ten families below. A project can bring files of its own, which are the person's; for the rest the page asks the system.
 - **Icons:** none are copied. The few signs are drawn by `editor/icons.blood`.
 - **Pictures, sounds:** none.
+
+The fonts in `web/fonts/`, each a part of the family for some scripts, as WOFF2, not changed here. They were in this repository before, in `apps/web/public/fonts/text/`. Each licence text travels beside its files.
+
+| Family | From | Licence | Text of the licence | Files |
+| --- | --- | --- | --- | --- |
+| Anton | [Anton](https://github.com/googlefonts/AntonFont) | SIL Open Font License 1.1, Copyright 2020 The Anton Project Authors | `web/fonts/anton-OFL.txt` | `web/fonts/anton-400-latin-ext.woff2`, `web/fonts/anton-400-latin.woff2`, `web/fonts/anton-400-vietnamese.woff2` |
+| Archivo Narrow | [Archivo Narrow](https://github.com/Omnibus-Type/ArchivoNarrow) | SIL Open Font License 1.1, Copyright 2019 The Archivo Narrow Project Authors | `web/fonts/archivo-narrow-OFL.txt` | `web/fonts/archivo-narrow-700-latin-ext.woff2`, `web/fonts/archivo-narrow-700-latin.woff2`, `web/fonts/archivo-narrow-700-vietnamese.woff2` |
+| Barlow Condensed | [Barlow](https://github.com/jpt/barlow) | SIL Open Font License 1.1, Copyright 2017 The Barlow Project Authors | `web/fonts/barlow-condensed-OFL.txt` | `web/fonts/barlow-condensed-700-latin-ext.woff2`, `web/fonts/barlow-condensed-700-latin.woff2`, `web/fonts/barlow-condensed-700-vietnamese.woff2` |
+| Bebas Neue | [Bebas Neue](https://github.com/dharmatype/Bebas-Neue) | SIL Open Font License 1.1, Copyright © 2010 by Dharma Type. | `web/fonts/bebas-neue-OFL.txt` | `web/fonts/bebas-neue-400-latin-ext.woff2`, `web/fonts/bebas-neue-400-latin.woff2` |
+| Chivo Mono | [Chivo](https://github.com/Omnibus-Type/Chivo) | SIL Open Font License 1.1, Copyright 2019 The Chivo Project Authors | `web/fonts/chivo-mono-OFL.txt` | `web/fonts/chivo-mono-700-latin-ext.woff2`, `web/fonts/chivo-mono-700-latin.woff2`, `web/fonts/chivo-mono-700-vietnamese.woff2` |
+| Hanken Grotesk | [Hanken Grotesk](https://github.com/marcologous/hanken-grotesk) | SIL Open Font License 1.1, Copyright 2021 The Hanken Grotesk Project Authors | `web/fonts/hanken-grotesk-OFL.txt` | `web/fonts/hanken-grotesk-700-cyrillic-ext.woff2`, `web/fonts/hanken-grotesk-700-latin-ext.woff2`, `web/fonts/hanken-grotesk-700-latin.woff2`, `web/fonts/hanken-grotesk-700-vietnamese.woff2` |
+| Luckiest Guy | Luckiest Guy, by Astigmatic | Apache-2.0, Copyright (c) 2010 by Brian J. Bonislawsky DBA Astigmatic (AOETI) | `web/fonts/luckiest-guy-LICENSE.txt` | `web/fonts/luckiest-guy-400-latin-ext.woff2`, `web/fonts/luckiest-guy-400-latin.woff2` |
+| Montserrat | [Montserrat](https://github.com/JulietaUla/Montserrat) | SIL Open Font License 1.1, Copyright 2024 The Montserrat.Git Project Authors | `web/fonts/montserrat-OFL.txt` | `web/fonts/montserrat-700-cyrillic-ext.woff2`, `web/fonts/montserrat-700-cyrillic.woff2`, `web/fonts/montserrat-700-latin-ext.woff2`, `web/fonts/montserrat-700-latin.woff2`, `web/fonts/montserrat-700-vietnamese.woff2` |
+| Newsreader | [Newsreader](https://github.com/productiontype/Newsreader) | SIL Open Font License 1.1, Copyright 2020 The Newsreader Project Authors | `web/fonts/newsreader-OFL.txt` | `web/fonts/newsreader-400-latin-ext.woff2`, `web/fonts/newsreader-400-latin.woff2`, `web/fonts/newsreader-400-vietnamese.woff2`, `web/fonts/newsreader-400i-latin-ext.woff2`, `web/fonts/newsreader-400i-latin.woff2`, `web/fonts/newsreader-400i-vietnamese.woff2` |
+| Poppins | [Poppins](https://github.com/itfoundry/Poppins) | SIL Open Font License 1.1, Copyright 2020 The Poppins Project Authors | `web/fonts/poppins-OFL.txt` | `web/fonts/poppins-700-devanagari.woff2`, `web/fonts/poppins-700-latin-ext.woff2`, `web/fonts/poppins-700-latin.woff2` |
 
 The model for captions from speech runs with a library that `web/speech/get.mjs` puts into `web/speech/lib/`, each file by its SHA-256. It is not in the repository.
 
@@ -66,7 +81,7 @@ Nothing of this is in the repository or in a build. The server fetches it after 
 | The speech model "small", 252 MB | [whisper-small_timestamped](https://huggingface.co/onnx-community/whisper-small_timestamped/tree/65caa70f294b46e1c33ff820aae6b16d048ab818) by onnx-community: the weights as ONNX, rounded to 8 bits | Apache-2.0, as the page of the original weights says. The page of the export names no licence, only the original |
 | The speech model "base", 80 MB | [whisper-base_timestamped](https://huggingface.co/onnx-community/whisper-base_timestamped/tree/608c49e61301901684bc36cac8f74b95ff6b5a8e) by onnx-community, made the same way | the same |
 
-The original weights of both are by Alec Radford, Jong Wook Kim, Tao Xu, Greg Brockman, Christine McLeavey and Ilya Sutskever ("Robust Speech Recognition via Large-Scale Weak Supervision", 2022).
+The original weights of both ([small](https://huggingface.co/openai/whisper-small), [base](https://huggingface.co/openai/whisper-base), Apache-2.0) are from OpenAI, as their pages say, by Alec Radford, Jong Wook Kim, Tao Xu, Greg Brockman, Christine McLeavey and Ilya Sutskever ("Robust Speech Recognition via Large-Scale Weak Supervision", 2022). The code they were published with is MIT, "Copyright (c) 2022 OpenAI" ([its licence](https://github.com/openai/whisper/blob/main/LICENSE)); none of it is used here.
 
 ## In the repository, not in the build
 

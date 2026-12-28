@@ -14,6 +14,10 @@ let fetched = [202, 202, 202, 202, 200];
 let ready = false;
 const trial = { notes: [], posts: [], played: [], places: [], shares: [], pause: 500, serve: (states) => { fetched = states; ready = false; } };
 
+/** Why the next correction is refused, a moment after it was sent. */
+let refusal = "";
+trial.refuse = (why) => { refusal = why; };
+
 /** The words of the file as they were kept, and the captions made of them. */
 let kept = [];
 let captions = [];
@@ -73,6 +77,12 @@ trial.card = speechCard({
 	}),
 	post: async (name, fields) => {
 		trial.posts.push({ do: name, ...fields });
+		if (refusal) {
+			const why = refusal;
+			refusal = "";
+			await new Promise((done) => setTimeout(done, 1500));
+			throw Error(why);
+		}
 		does[name](fields);
 		return {};
 	},

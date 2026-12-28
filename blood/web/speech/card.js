@@ -231,14 +231,21 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 		}
 		/** Words somebody looked at and left as they are. */
 		const seen = new Set();
-		/** The changes go one after the other. */
+		/** The changes go one after the other: those that were not answered yet. */
+		const going = [];
 		let last = Promise.resolve();
+		/** The word that is being written, and the captions that could not be shown anew because of one. */
+		let writing = null;
+		const late = new Set();
 		const placeOf = (clip, from) => `${clip} ${Math.round(from * 100)}`;
 		const line = make("p", { className: "line" });
 		line.setAttribute("role", "status");
 		const more = make("div", { className: "more" });
+		/** Why a word could not be changed. It stays until that word is written again. */
+		const trouble = make("p", { hidden: true });
+		trouble.setAttribute("role", "alert");
 		const list = make("div", { className: "captions" });
-		body.append(line, more, list);
+		body.append(line, trouble, more, list);
 		const next = button(say("Next unsure word", "Kata ragu berikutnya"), () => step(null, 1), true);
 		foot.append(next);
 
@@ -249,12 +256,16 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 			next.hidden = left === 0;
 		};
 
-		const wordOf = (clip, [number, text, from, to, unsure]) => {
-			const asked = unsure === 1 && !seen.has(placeOf(clip, from));
-			const made = make("button", { type: "button", className: asked ? "word unsure" : "word", textContent: text, tabIndex: asked ? 0 : -1, data: { clip, number, from, to } });
-			if (asked) made.ariaLabel = say(`${text}, may be wrong`, `${text}, mungkin salah`);
-			return made;
+		/** Whether a word is in question: marked, read out as such, and reached with Tab. */
+		const question = (word, asked) => {
+			word.classList.toggle("unsure", asked);
+			word.tabIndex = asked ? 0 : -1;
+			if (asked) word.setAttribute("aria-label", say(`${word.textContent}, may be wrong`, `${word.textContent}, mungkin salah`));
+			else word.removeAttribute("aria-label");
+			return word;
 		};
+		const wordOf = (clip, [number, text, from, to, unsure]) =>
+			question(make("button", { type: "button", className: "word", textContent: text, data: { clip, number, from, to } }), unsure === 1 && !seen.has(placeOf(clip, from)));
 		const fill = (row, { clip, words }) => {
 			row.replaceChildren(make("span", { className: "time", textContent: clock(words[0]?.[2] ?? 0) }), ...words.flatMap((word) => [wordOf(clip, word), " "]));
 			row.hidden = !words.length;
@@ -275,6 +286,9 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 		function write(word) {
 			const { clip, from, to } = word.dataset;
 			const was = word.textContent;
+			const place = placeOf(clip, Number(from));
+			if (trouble.dataset.place === place) trouble.hidden = true;
+			writing = word;
 			const field = make("input", { type: "text", className: "word", value: was, spellcheck: false, ariaLabel: say(`Instead of ${was}`, `Ganti ${was}`) });
 			field.size = Math.max(3, was.length + 1);
 			let over = false;
@@ -282,21 +296,34 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 				if (over) return;
 				over = true;
 				const text = field.value.trim().replace(/\s+/g, " ");
-				seen.add(placeOf(clip, Number(from)));
-				word.classList.remove("unsure");
-				word.tabIndex = -1;
+				// A change of this word that was refused meanwhile has put back what it was.
+				const was = word.textContent;
+				const asked = word.classList.contains("unsure");
+				seen.add(place);
+				question(word, false);
+				if (writing === word) writing = null;
 				field.replaceWith(word);
 				const changed = keeps && text !== was;
 				const number = Number(word.dataset.number);
+				// The words after it have other numbers when it is two words now, or none.
+				const others = (text ? text.split(" ").length : 0) - 1;
 				if (changed) {
 					word.textContent = text;
-					// The words after it have other numbers when it is two words now, or none.
-					const others = (text ? text.split(" ").length : 0) - 1;
-					for (const one of word.parentNode.querySelectorAll("button.word")) if (Number(one.dataset.number) > number) one.dataset.number = Number(one.dataset.number) + others;
+					renumber(clip, number, others);
 				}
 				count();
 				if (way) step(word, way);
-				if (changed) await (last = last.then(() => change({ clip, number, was, text })));
+				if (!changed) return late.has(clip) ? show(clip) : undefined;
+				const back = () => {
+					seen.delete(place);
+					word.textContent = was;
+					question(word, asked);
+					// All after it, also what was written since, counted with its new words.
+					renumber(clip, number + others, -others, word);
+					for (const one of going) if (one.clip === clip && one.number > number + others) one.number -= others;
+				};
+				going.push({ clip, number, was, text, place, back });
+				await (last = last.then(() => change(going[0])));
 			};
 			field.addEventListener("keydown", (event) => {
 				if (event.key === "Tab" || event.key === "Enter") {
@@ -318,15 +345,35 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 			play(Math.max(0, Number(from) - AROUND), Number(to) + AROUND);
 		}
 
-		/** Writes the word into the project, and shows its caption as it is then. */
-		async function change({ clip, number, was, text }) {
+		/** Gives the words of a caption after this number others, also the one that is being written, but not `but`. */
+		function renumber(clip, number, others, but = null) {
+			const row = [...list.children].find((one) => one.dataset.clip === clip);
+			for (const one of [...(row?.querySelectorAll("button.word") ?? []), ...(writing?.dataset.clip === clip ? [writing] : [])]) {
+				if (one !== but && Number(one.dataset.number) > number) one.dataset.number = Number(one.dataset.number) + others;
+			}
+		}
+
+		/** Writes the word into the project, and shows its caption as it is then. One that is refused is in question as before. */
+		async function change(edit) {
+			const { clip, number, was, text, place } = edit;
+			let refused = null;
 			try {
 				await post("text.fix", { ...(fields.scene && { scene: fields.scene }), clip, word: number, was, text, person: true });
 			} catch (error) {
-				note(error.message);
+				refused = error;
 			}
+			going.shift();
+			if (refused) edit.back();
 			await show(clip);
-			offer(was, text);
+			if (refused) refuse(refused, place);
+			else offer(was, text);
+		}
+
+		function refuse(error, place = "") {
+			trouble.textContent = say(`Not changed: ${error.message}`, `Tidak diganti: ${error.message}`);
+			trouble.dataset.place = place;
+			trouble.hidden = false;
+			note(error.message);
 		}
 
 		/** Shows a caption anew, or all of them. A word that is being written stays on the card. */
@@ -334,7 +381,13 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 			const now = await load(clip ? { clip } : {}).catch(() => []);
 			for (const caption of now) {
 				const row = [...list.children].find((one) => one.dataset.clip === caption.clip);
-				if (row && !row.querySelector("input")) fill(row, caption);
+				if (!row) continue;
+				// The numbers there count with changes the project does not have yet.
+				if (row.querySelector("input") || going.some((one) => one.clip === caption.clip)) late.add(caption.clip);
+				else {
+					late.delete(caption.clip);
+					fill(row, caption);
+				}
 			}
 			count();
 		}
@@ -352,7 +405,7 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 					try {
 						await post("text.fix", { ...(fields.scene && { scene: fields.scene }), heard: was, written: text, person: true });
 					} catch (error) {
-						note(error.message);
+						refuse(error);
 					}
 					await show();
 				}),

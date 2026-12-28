@@ -128,7 +128,8 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
         }
         "font" | "otherFont" => {
             if value.is_empty() { return feature.says(feature.Values.new()) }
-            look.set("fontFamily", .Text(value.clone()))
+            let shelf = shelf_in(ask)?
+            look.set("fontFamily", .Text(shelf.written(value)))
         }
         "align" | "in" | "out" => {
             let setting = match key { "align" => "textAlign", "in" => "animation.in", _ => "animation.out" }

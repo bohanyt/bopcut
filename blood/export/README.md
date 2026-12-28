@@ -13,7 +13,7 @@ Each may name a `scene`. `from` and `to` are seconds of the timeline, on whole f
 
 | Message | Fields | Answers |
 |---|---|---|
-| `export.check` | `from`, `to`, `media`, `words`, `texts`, `list` | A line for each thing that is likely wrong, with what to send about it. With `"list":true` the first line has them too, as `kind`, `clip`, `from`, `to` for a page |
+| `export.check` | `from`, `to`, `media`, `words`, `texts`, `fonts`, `list` | A line for each thing that is likely wrong, with what to send about it. With `"list":true` the first line has them too, as `kind`, `clip`, `from`, `to` for a page |
 | `export.plan` | `as` (`mp4`, `webm`, `gif`, `wav`), `from`, `to`, `size`, `fps`, `quality`, `bitrate`, `preview`, `sound`, `loudness`, `subtitles`, `title`, `name`; for a GIF `width`, `fps`, `colors`, `loop`; `media`, `allowMissing`, `limit`, `pace` | The plan, and one line about it |
 | `export.presets` | | Sizes, frame rates, qualities, GIF widths, loudness, and how much a device draws |
 | `export.picture` | `at`, `size`, `transparent`, `name`, `media`, `allowMissing` | The plan of a PNG of one moment. Without `at` the scene has to be a still picture |
@@ -24,6 +24,7 @@ What the project doesn't hold comes with the message, from who has it:
 - `media`: `[{"id","name","missing","light","width","height","silent","moves","model"}]`. `missing` is a file that is not here, `light` one that is here only as a small copy.
 - `words`: `{"file id":[["Hello",0.5,0.8]]}` in seconds of the file, also after the first line of the message. Only then are cut words found.
 - `texts`: `{"clip id":[width,height]}` in pixels of the frame, from who measures letters. Without it the size is worked out from the number of letters.
+- `fonts`: `["My Font"]`, the font families that are here besides those of the editor.
 - `limit`: the most pixels on a side that this computer draws.
 
 **The plan** has `ticks` (from and to, exact), `width`, `height`, `scale` (what the frame is multiplied with), `fps` as a fraction, `frames`, `video` (the codec) with `bitrate`, `sound` (or `false`), `media` (what shows and what is heard), about how many `bytes`, and the name of the `file`. `subtitles` is the message of `text` that writes the file. `chapters` and `emptyStart` are there when there are any.
@@ -40,6 +41,7 @@ What the project doesn't hold comes with the message, from who has it:
 | Gaps, and pictures of a frame or two | `check_tests` "a gap under a voice", "clips and gaps of a frame or two" |
 | A word that is cut | `check_tests` "a word is only cut" |
 | Texts outside the frame, at its edge, under the buttons of an app | `check_tests` "on a tall frame", "a text that is too large" |
+| A text in a font that is not here | `check_tests` "a font that is not here" |
 | Captions over each other, and none at all | `check_tests` "captions on top of each other", "a tall video in which somebody talks" |
 | Bars beside the picture, an icon as large as the frame | `check_tests` "a wide recording in a tall frame" |
 | Edits that wait for the person's answer | `check_tests` "edits that wait for an answer" |

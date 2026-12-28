@@ -108,7 +108,7 @@ What `Show` asks. `openFilm(wasm, text, { scene, files })` makes one from the mo
 - **`address(kind, name)`**: a URL, or a promise of one. `media` is a file of the project by its id: videos, pictures, sounds, colour tables. `sticker` is a sticker by its id. `sound` is a sound of the library: its name in the frame is where it came from, usually a URL that can be answered as it is, or by a copy the server keeps. `null` when there is none: a note says so.
 - **A route with ranges.** Videos and sounds are read in parts of 0.5 to 8 MB: `Range: bytes=a-b` has to answer 206 with `Content-Range`. Without it a file is loaded whole. `Accept-Ranges`, a `Content-Length` and a stable URL for the same bytes. With an `ETag`, each part is asked for with `If-Match`; a 412 means the file changed: it is opened again, and `notes` says so. The server's `/media/PROJECT/ID` does all of this.
 - **The size of each picture and video**, and whether it has sound (`silent`), for `files`. Without a size a picture is drawn at its own pixels instead of fitted into the film.
-- **The fonts** of the texts, in `document.fonts`. A text is painted again when its font comes; an export waits for it.
+- **The fonts a person brought**, as `fonts.own([{ id, family, weight, italic, url }])` of [`web/fonts`](../fonts/README.md). Those that come with the editor are there by themselves. A text is not painted before its font is here; an export waits for it. One of a font nobody has is painted in Arial, and `notes` says so.
 - **`mediabunny`** by its name, in an import map of the page: `{ "imports": { "mediabunny": "…/mediabunny/dist/bundles/mediabunny.mjs" } }`. The version is in `package.json` here.
 
 ## What it draws, and how
@@ -121,7 +121,7 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 - A corner radius of 100 is half the shorter side.
 - How far letters rise, how soft they start and how large a `pop` gets are of our own making.
 - A word that never comes keeps its room. There is no setting for a glow in the frame; a glow is a layer effect.
-- `texts.widths(list, style, height)` answers how wide each text is in one line.
+- `texts.widths(list, style, height)` answers how wide each text is in one line, once `texts.ready([style])` has brought its font.
 
 **Shapes.** Rectangle, ellipse, polygon, star, line, arrow, path, icon. Corner radius: a share of the shorter side. Depth of a star: how far its inner corners go in. Dash and line width: pixels of the film. Head of an arrow: a share of its length. A line may reach out of its box and is not cut.
 

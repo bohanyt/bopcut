@@ -88,12 +88,50 @@ await step("a word is played and written anew, and Tab goes to the next one", as
 	await page.keyboard.press("Shift+Tab");
 	await page.keyboard.press("Escape");
 });
+await step("a word that can't be changed is in question again, and nothing is offered for it", async () => {
+	const left = await card.locator("button.unsure").count();
+	const offered = await card.locator(".more").textContent();
+	await trial("refuse", "The words were changed meanwhile.");
+	await card.locator("button.unsure").last().click();
+	await card.locator("input.word").fill("kalian");
+	await page.keyboard.press("Enter");
+	await card.getByRole("alert").getByText("Not changed: The words were changed meanwhile.").waitFor();
+	await page.keyboard.press("Escape");
+	await card.getByText(`${left - 1} words may be wrong`).waitFor();
+	assert.equal(await card.locator("button.word", { hasText: "kalian" }).count(), 0);
+	assert.equal(await card.locator(".more").textContent(), offered);
+	assert.ok(await card.locator("button.unsure").last().getAttribute("aria-label"));
+	await seen("refused");
+	// It stays until that word is written again, and leaving a word as it is takes it out of question.
+	await card.locator("button.unsure").last().click();
+	assert.equal(await card.getByRole("alert").count(), 0);
+	await page.keyboard.press("Escape");
+	await card.getByText(`${left - 2} words may be wrong`).waitFor();
+	assert.deepEqual((await trial("notes")).splice(0), ["The words were changed meanwhile."]);
+	await page.evaluate(() => window.trial.notes.splice(0));
+});
 await step("the same word elsewhere is changed with one press", async () => {
 	await card.getByRole("button", { name: /"five" to "lima lima" in 7 more/ }).click();
 	await card.getByText("No unsure words left.").waitFor();
 	const fix = (await trial("posts")).at(-1);
 	assert.deepEqual([fix.heard, fix.written], ["five", "lima lima"]);
 	await seen("done");
+});
+await step("what was written after a refused word goes to the right word", async () => {
+	const row = card.locator(".captions > p").first();
+	await trial("refuse", "The project was being saved.");
+	await row.locator("button.word", { hasText: "one" }).click();
+	await card.locator("input.word").fill("satu satu");
+	await page.keyboard.press("Enter");
+	await row.locator("button.word", { hasText: "three" }).click();
+	await card.locator("input.word").fill("tiga");
+	await card.getByText("Check the words").click();
+	await page.waitForFunction(() => window.trial.posts.at(-1).text === "tiga");
+	const fix = (await trial("posts")).at(-1);
+	assert.deepEqual([fix.clip, fix.word, fix.was], ["cap-1", 3, "three"]);
+	await row.locator("button.word", { hasText: "tiga" }).waitFor();
+	assert.deepEqual(await row.locator("button.word").allTextContents(), ["one", "two", "tiga"]);
+	await page.evaluate(() => window.trial.notes.splice(0));
 });
 await step("a click on any word writes it, and a word that is emptied is gone", async () => {
 	await card.locator("button.word", { hasText: "one" }).first().click();

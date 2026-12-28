@@ -170,3 +170,15 @@ test "refusals of a check say what to send" {
     assert send(film(640.0, 360.0, [], [], []), "check", "{}") == "The timeline is empty. Send agent.place with a video first."
     assert send(p, "check", r#"{"scene":"x"}"#) == NO_SCENE
 }
+
+test "a font that is not here is named once, with what is drawn instead" {
+    let odd = words("t", "Hello", 1.0, 1.0, 0.0, 0.0)
+    odd.params.set("fontFamily", .Text("Roboto"))
+    let again = words("u", "Hello", 2.0, 1.0, 0.0, 0.0)
+    again.params.set("fontFamily", .Text("roboto"))
+    let fine = words("v", "Hello", 3.0, 1.0, 0.0, 0.0)
+    fine.params.set("fontFamily", .Text("Anton"))
+    let p = film(640.0, 360.0, [video("a", 0.0, 4.0)], [move odd, move again, move fine], [])
+    assert told(p, "{}") == "The text \"t\" at 1 s is in \"Roboto\", which does not come with the editor. Unless the project or the computer has it, it is drawn in Arial. Send {\"do\":\"text.style\",\"clip\":\"t\",\"font\":\"Montserrat\"}, or bring the font's file."
+    assert found(p, r#"{"fonts":["Roboto"]}"#) == "nothing"
+}

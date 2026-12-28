@@ -154,6 +154,10 @@ priv fn asked_look(ask: std.json.DocNode, p: project.Project, usual: str) -> Ask
     let look = if name.is_empty() { project.Params.new() } else { style_named(p, name)? }
     if saved_style(p, name).is_none() { name = titled(name.lower()) }
     wear(mut own, look_of(ask, false)?, false)
+    if own.text("fontFamily") is .Some(given) {
+        let shelf = shelf_in(ask)?
+        own.set("fontFamily", .Text(shelf.written(given)))
+    }
     Asked { name, look, own }
 }
 
@@ -177,6 +181,7 @@ priv fn restyle(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let v = feature.Values.new()
     v.count("texts", ids.len())
     if !asked.name.is_empty() { v.text("style", asked.name) }
+    tell_font(ask, mut v, look)?
     if ids.len() == 1 { return step(ask, p, "Style", move edits, v)? }
     step_where_free(ask, p, "Style", move edits, move v)?
 }
@@ -198,12 +203,14 @@ priv fn dressed(p: project.Project, s: project.Scene, ids: Vec<str>, look: proje
     edits
 }
 
-/// The names there are, and the one new captions get.
-priv fn list_styles(p: project.Project) -> feature.Reply {
+/// The names there are, the one new captions get, and the fonts that are here.
+priv fn list_styles(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
     let v = feature.Values.new()
     v.json("saved", "[${std.text.join([feature.quoted(n) for n in saved_names(p)], ",")}]")
     v.json("starters", "[${std.text.join([feature.quoted(titled(n)) for n in STARTERS], ",")}]")
     if chosen_style(p) is .Some(name) { v.text("default", name) }
+    let shelf = shelf_in(ask)?
+    v.json("fonts", "[${std.text.join([feature.quoted(n) for n in shelf.names()], ",")}]")
     feature.says(v)
 }
 

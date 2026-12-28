@@ -79,6 +79,39 @@ priv fn find_texts(s: project.Scene, look: Look, mut out: Vec<Finding>) {
     find_over(look, mut boxes, mut out)
 }
 
+/// The families that come with the editor (`web/fonts`), and the one everything else is drawn in. `check/fonts/list.mjs`
+/// compares them with the files.
+priv const SHIPPED: [str; 10] = ["Anton", "Archivo Narrow", "Barlow Condensed", "Bebas Neue", "Chivo Mono", "Hanken Grotesk", "Luckiest Guy", "Montserrat", "Newsreader", "Poppins"]
+priv const PLAIN: str = "Arial"
+
+priv fn fonts_in(ask: std.json.DocNode) -> Vec<str> fails { Stop } {
+    let read = feature.texts(ask, "fonts") catch { wrong => fail stop(wrong.why) }
+    let out: Vec<str> = []
+    for name in read ?? [] { out.push(name.lower()) }
+    for name in SHIPPED { out.push(name.lower()) }
+    out.push(PLAIN.lower())
+    out
+}
+
+/// Texts in a font that is not here: each font once, with the first text that has it.
+priv fn find_fonts(s: project.Scene, look: Look, mut out: Vec<Finding>) {
+    let told: Vec<str> = []
+    for t in s.tracks.overlay {
+        if t.hidden { continue }
+        for c in t.clips {
+            if c.content.kind() != "text" || c.hidden || c.end() <= look.part.from || c.start >= look.part.to { continue }
+            let family = c.params.text("fontFamily") ?? continue
+            let key = family.lower()
+            if family.is_empty() || look.fonts.contains(key) || told.contains(key) { continue }
+            told.push(key)
+            out.push(Finding {
+                kind: "font", from: c.start.max(look.part.from), to: c.end().min(look.part.to), clip: c.id.clone()
+                say: "The text \"${c.id}\" at ${sec(c.start)} s is in \"${family}\", which does not come with the editor. Unless the project or the computer has it, it is drawn in ${PLAIN}. Send {\"do\":\"text.style\",\"clip\":\"${c.id}\",\"font\":\"Montserrat\"}, or bring the font's file."
+            })
+        }
+    }
+}
+
 /// What is wrong with the place of a text, and the message that puts it right.
 priv fn misplaced(frame: project.Size, b: Box) -> Option<(str, str)> {
     let what = "The text \"${b.clip}\" (${b.words}) at ${sec(b.from)} s"
