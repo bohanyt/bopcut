@@ -112,7 +112,7 @@ export default async function (first, check, { steps }) {
 			["no-card", () => (GPU.prototype.requestAdapter = async () => null), /graphics acceleration/],
 			["no-webgpu", () => Object.defineProperty(navigator, "gpu", { value: undefined }), /no WebGPU/],
 		]) {
-			const other = await page.another({ film: true, project: null, prepare });
+			const other = await page.another({ film: true, prepare });
 			const line = () => other.tab.evaluate(() => document.querySelector("#preview").shadowRoot.querySelector("[role=status]")?.textContent ?? "");
 			await other.until(() => document.querySelector("#preview").shadowRoot.querySelector("[role=status]"), "the line", 15000);
 			await other.look(name);

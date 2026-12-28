@@ -462,6 +462,7 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #export progress { flex: 2; height: 4px; accent-color: var(--accent); }
 #export button.go:not(.signed, .key), #head [data-key="export"] { flex: none; padding: 0 var(--dialog-pad); border-radius: var(--radius); background: var(--accent); font-weight: 600; }
 #export button.go:not(.signed, .key):hover, #head [data-key="export"]:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
+#head [data-key="export"][aria-disabled="true"] { opacity: var(--off); background: var(--accent); }
 #export button.go.stops:not(.signed, .key) { background: var(--button); }
 #export button.go:disabled { opacity: var(--off); }
 #head [data-key="export"] { margin-inline-start: var(--gap); }
