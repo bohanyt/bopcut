@@ -20,7 +20,34 @@ const SEEN = {
 	motionBlur: false, opacity: 1, blendMode: "normal",
 	"animation.in": "none", "animation.out": "none",
 };
-const HEARD = { volume: 0, fadeIn: 0, fadeOut: 0, muted: false, pitch: 0, audioEffect: "none", audioEffectAmount: 50 };
+/** The effects of a sound as they are when nobody set them (the tables of docs/agent/audio.md). */
+const THROUGH = {
+	eqLowCut: false, eqLowCutHz: 80, eqLowCutSlope: "12", eqLowHz: 100, eqLowDb: 0, eqMid1Hz: 300, eqMid2Hz: 1000, eqMid3Hz: 3500, eqMid1Db: 0, eqMid2Db: 0, eqMid3Db: 0, eqMid1Q: 1, eqMid2Q: 1, eqMid3Q: 1,
+	eqHighHz: 8000, eqHighDb: 0, eqHighCut: false, eqHighCutHz: 16000, eqHighCutSlope: "12", eqBypass: false,
+	compOn: false, compStyle: "clean", compAll: false, compThreshold: -18, compRatio: 4, compAttack: 10, compRelease: 150, compKnee: 6, compMakeup: 0, compAutoMakeup: false,
+	satOn: false, satStyle: "tape", satDrive: 6, satTone: 0, satMix: 100, satOutput: 0,
+	revOn: false, revType: "room", revMix: 25, revDecay: 1, revSize: 50, revTone: 0, revPreDelay: 10,
+	gateOn: false, gateThreshold: -45, gateReduction: -24, gateAttack: 1, gateHold: 60, gateRelease: 150,
+	deessOn: false, deessFrequency: 6000, deessThreshold: -30, deessAmount: 6,
+	limitOn: false, limitCeiling: -1, limitRelease: 50,
+	audioEffect: "none", audioEffectAmount: 50, audioEffectOff: false,
+};
+const HEARD = { volume: 0, fadeIn: 0, fadeOut: 0, muted: false, pitch: 0, ...THROUGH };
+/** Each effect of the order, `audioChain`, with whether a sound goes through it. */
+const CHAIN = {
+	gate: (p) => p.gateOn, eq: (p) => Object.keys(p).some((key) => key.startsWith("eq")), comp: (p) => p.compOn, sat: (p) => p.satOn,
+	deess: (p) => p.deessOn, fx: (p) => p.audioEffect && !p.audioEffectOff, rev: (p) => p.revOn, limit: (p) => p.limitOn,
+};
+/** The settings of a sound; its order only of what it goes through, the rest where it usually is (docs/agent/audio.md). */
+function heard(params) {
+	const { audioChain, ...told } = params;
+	const order = (audioChain ?? "").split(",").filter(Boolean);
+	for (const [i, name] of Object.keys(CHAIN).entries())
+		if (!order.includes(name)) order.splice(1 + Math.max(-1, ...Object.keys(CHAIN).slice(0, i).map((one) => order.indexOf(one))), 0, name);
+	const through = order.filter((name) => CHAIN[name](told));
+	if (through.length > 1) told.through = through.join(", ");
+	return told;
+}
 const BOX = ["rectangle", "ellipse", "heart", "diamond", "star"];
 const of = {
 	clip: (clip) => ({
@@ -43,22 +70,42 @@ const TOLD = new Set(["id", "agentId", "type", "startTime", "params", "effects",
 
 export function meaning(project) {
 	const scene = project.scenes.find((s) => s.isMain) ?? project.scenes[0];
-	const { fps, canvasSize, background } = project.settings;
-	return { fps, canvasSize, background, tracks: tracksOf(project, scene, 0) };
+	const { fps, canvasSize, background, audioTracks } = project.settings;
+	const cuts = project.scenes.filter((s) => s !== scene && s.kind !== "compound");
+	return {
+		fps, canvasSize, background, audioTracks, tracks: tracksOf(project, scene, 0), notes: notesOf(scene),
+		// By their names: another order of the same cuts is not seen in one of them.
+		...(cuts.length && { cuts: Object.fromEntries(cuts.map((s) => [s.name, { canvasSize: s.canvasSize ?? canvasSize, tracks: tracksOf(project, s, 0), notes: notesOf(s) }])) }),
+	};
+}
+
+/** Notes by their time. When they were written is not compared. */
+function notesOf(scene) {
+	if (!scene.bookmarks?.length) return undefined;
+	const { point } = places(scene);
+	return [...scene.bookmarks]
+		.sort((a, b) => a.time - b.time || String(a.note).localeCompare(String(b.note)))
+		.map(({ id, createdAt, updatedAt, ...note }) => JSON.parse(JSON.stringify(pointed(note, point)), (key, value) => (["id", "createdAt", "updatedAt", "at"].includes(key) && typeof value === "string" ? undefined : Array.isArray(value) && !value.length ? undefined : value === false || value === null ? undefined : value)));
+}
+
+/** The tracks of a scene from the top, and how a clip in it is called instead of by its id. */
+function places(scene) {
+	const rows = [...scene.tracks.overlay.map((t, i) => [`over ${i + 1}`, t]), ["main", scene.tracks.main], ...scene.tracks.audio.map((t, i) => [`sound ${i + 1}`, t])];
+	const where = new Map();
+	for (const [place, track] of rows) for (const clip of track.elements) where.set(clip.id, `${place} at ${seconds(clip.startTime)}`);
+	return { rows, point: (id) => (id === undefined || id === null ? undefined : (where.get(id) ?? "a clip that is not there")) };
 }
 
 function tracksOf(project, scene, depth) {
 	if (!scene || depth > 8) return null;
-	const rows = [...scene.tracks.overlay.map((t, i) => [`over ${i + 1}`, t]), ["main", scene.tracks.main], ...scene.tracks.audio.map((t, i) => [`sound ${i + 1}`, t])];
-	const where = new Map();
-	for (const [place, track] of rows) for (const clip of track.elements) where.set(clip.id, `${place} at ${seconds(clip.startTime)}`);
-	const point = (id) => (id === undefined || id === null ? undefined : (where.get(id) ?? "a clip that is not there"));
+	const { rows, point } = places(scene);
 	// A track without clips says nothing, and only the first editor's tidying decides whether it stays.
 	return rows
 		.filter(([place, track]) => place === "main" || track.elements.length)
 		.map(([place, track]) => ({
 			// The main track is called by either of two names, which stand for each other (docs/agent/workspace.md).
 			place: place.split(" ")[0], ...(place !== "main" && { name: track.name }), type: track.type, muted: !!track.muted, hidden: !!track.hidden, locked: !!track.locked,
+			...(track.audioFx && { audioFx: heard(without(track.audioFx.params ?? track.audioFx, THROUGH)) }),
 			clips: [...track.elements].sort((a, b) => a.startTime - b.startTime).map((clip) => clipOf(project, clip, point, depth)),
 		}));
 }
@@ -78,7 +125,7 @@ function clipOf(project, clip, point, depth) {
 		told.attachedTo = { ...more, to: pointed(to, point), rest: { z: 0, rotateX: 0, rotateY: 0, ...rest } };
 	}
 	if (clip.caption) told.caption = { ...clip.caption, approximate: !!clip.caption.approximate };
-	told.params = without(clip.params, of.clip(clip));
+	told.params = heard(without(clip.params, of.clip(clip)));
 	// The length of an animation there is not.
 	for (const side of ["in", "out"]) if ((clip.params?.[`animation.${side}`] ?? "none") === "none") delete told.params[`animation.${side}Duration`];
 	const names = new Map();

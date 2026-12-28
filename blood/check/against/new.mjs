@@ -5,6 +5,8 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeHost } from "../../web/host/tests/setup.mjs";
 import { allowed } from "./allowed.mjs";
+import { loadWants } from "../../server/wants.js";
+import { noteId } from "./old.mjs";
 import { differences, meaning } from "./meaning.mjs";
 import { unpack } from "./pack.mjs";
 import { scripts } from "./scripts.mjs";
@@ -25,6 +27,20 @@ const tracksOf = (project) => {
 	return [...overlay, main, ...audio].map((track) => ({ ...track, name: track === main ? "Main" : track.name }));
 };
 
+/** What the server gives with a message of a package that asks for it (wants.txt). */
+const wants = loadWants();
+const PIXELS = { film: [1280, 720], second: [1280, 720], tracks: [1280, 720], photo: [800, 600], tall: [600, 900] };
+const given = (name, files) => {
+	const asked = wants.of(name);
+	return {
+		...(asked.has("now") && { now: "2026-01-02T03:04:05.000Z" }),
+		...(asked.has("files") && { files: Object.entries(files).filter(([one]) => PIXELS[one]).map(([one, id]) => ({ id, width: PIXELS[one][0], height: PIXELS[one][1] })) }),
+	};
+};
+
+/** What an interface adds for a person: without it a message comes from an agent, which leaves alone what a person set. */
+const asPerson = (name) => (/^(sound|scenes)\./.test(name) ? { by: "person" } : { person: true });
+
 /** "@take", "@Main:2", "@#Main", "@file:film" and "@still:take~freeze" as the ids they stand for. */
 function resolve(value, project, { files, after }) {
 	if (Array.isArray(value)) return value.map((one) => resolve(one, project, { files, after }));
@@ -33,6 +49,7 @@ function resolve(value, project, { files, after }) {
 	const name = value.slice(1);
 	const clips = (p) => tracksOf(p).flatMap((t) => t.elements);
 	if (name.startsWith("file:")) return files[name.slice(5)];
+	if (name.startsWith("note:")) return noteId(project, name.slice(5));
 	if (name.startsWith("still:")) return clips(after).find((c) => c.agentId === name.slice(6))?.mediaId;
 	if (name.startsWith("#")) return tracksOf(project).find((t) => t.name === name.slice(1))?.id;
 	const [track, place] = name.split(":");
@@ -47,11 +64,17 @@ const entryFor = (script, action, one) => {
 	return entry;
 };
 
-function compare(script, action, old, now) {
+const compare = (script, action, old, now) => sorted(script, action, differences(meaning(old), meaning(now)));
+
+/** The answers to a question, by what counts in them. */
+const answered = (script, action, old, now) =>
+	sorted(script, action.name, action.told(old, now).filter(([, a, b]) => JSON.stringify(a) !== JSON.stringify(b)).map(([what, a, b]) => ({ at: `/${what}`, old: a, now: b })));
+
+function sorted(script, action, all) {
 	const left = [];
 	const reasons = new Set();
 	let open = false;
-	for (const one of differences(meaning(old), meaning(now))) {
+	for (const one of all) {
 		const entry = entryFor(script, action, one);
 		if (!entry) left.push(one);
 		else reasons.add(entry.open ? `OPEN for ${entry.open}: ${entry.why}` : entry.why);
@@ -67,7 +90,7 @@ function print(name, left) {
 
 for (const script of scripts) {
 	if (!names.has(script.name)) continue;
-	const { states, said, files } = unpack(JSON.parse(readFileSync(join(folder, `${script.name}.json`), "utf8")));
+	const { states, said, files, answers: told = {} } = unpack(JSON.parse(readFileSync(join(folder, `${script.name}.json`), "utf8")));
 	const host = makeHost();
 	const open = (text) => {
 		const opened = host.open(text, { as: "writer", writer: "agent" });
@@ -96,16 +119,32 @@ for (const script of scripts) {
 		if (action.setup) return;
 		const answers = [];
 		let refused = null;
-		for (const message of action.new) {
+		let messages = action.new;
+		if (typeof messages === "function") {
+			try {
+				messages = [messages({ before, after, files, answer: told[i + 1] })].flat();
+			} catch (error) {
+				count.unrecorded += 1;
+				tell(`-    ${name}: the first editor did something else than the script says: ${error.message}`);
+				return;
+			}
+		}
+		for (const message of messages) {
 			const { do: message_name, ...fields } = resolve(message, saved(), { files, after });
-			const answer = host.message(message_name, fields);
+			const answer = host.message(message_name, { ...given(message_name, files), ...(action.person && asPerson(message_name)), ...fields });
 			answers.push(answer);
 			if (!answer.ok) {
 				refused = `${message_name} ${JSON.stringify(fields).slice(0, 200)}: ${answer.why}`;
 				break;
 			}
 		}
-		if (action.no) {
+		if (action.no && !/knows no/.test(refused ?? "")) {
+			const entry = no && !refused && entryFor(script.name, action.name, { at: "/yes" });
+			if (entry) {
+				count[entry.open ? "open" : "allowed"] += 1;
+				tell(`${entry.open ? "open " : "ok * "}${name}: ${entry.open ? `OPEN for ${entry.open}: ` : ""}${entry.why}`);
+				return;
+			}
 			count[refused && no ? "equal" : "different"] += 1;
 			tell(`${refused && no ? "ok   " : "DIFF "}${name}: ${no ? "no" : "yes"} -> ${refused ? "no" : "yes"} (${no ?? ""} | ${refused ?? ""})`.slice(0, 420));
 			return;
@@ -118,7 +157,7 @@ for (const script of scripts) {
 			return;
 		}
 		const now = saved();
-		const { left, reasons, open: waits } = compare(script.name, action.name, after, now);
+		const { left, reasons, open: waits } = action.told ? answered(script.name, action, told[i + 1], answers) : compare(script.name, action.name, after, now);
 		if (left.length) {
 			count.different += 1;
 			tell(`DIFF ${name}`);
