@@ -18,7 +18,7 @@ const LADDER = Math.SQRT2;
 /** How many letters, or words, are on their way at once while a text comes in piece by piece. */
 const TOGETHER = { letters: 4, words: 2, scramble: 6, "write-on": 2 };
 /** A piece that rises starts this share of the letters' height lower; one that pops starts this small and passes this size. */
-const RISE = 0.45;
+const RISE = 0.35;
 const POP_FROM = 0.4;
 const POP_PAST = 1.15;
 /** A piece that comes into focus starts with a blur of this share of the letters' height. */
@@ -291,7 +291,7 @@ export class Texts {
 	source(layer, frame, scale = 1) {
 		let entry = this.#of.get(layer);
 		if (!entry) {
-			entry = { a: -1, b: -1, style: {}, canvas: null, clip: null, source: { image: null, slot: null, version: 0, size: [1, 1], block: [0, 0] } };
+			entry = { a: -1, b: -1, style: {}, canvas: null, clip: null, source: { image: null, slot: null, version: 0, size: [1, 1], block: [0, 0, 0, 0] } };
 			entry.source.slot = entry;
 			this.#of.set(layer, entry);
 		}
@@ -418,6 +418,10 @@ export class Texts {
 		const metrics = this.#ink.measureText("Hg");
 		const ascent = metrics.fontBoundingBoxAscent ?? metrics.actualBoundingBoxAscent ?? px * 0.8;
 		const descent = metrics.fontBoundingBoxDescent ?? metrics.actualBoundingBoxDescent ?? px * 0.2;
+		// A line stands with what the browser calls the middle of its letters in the middle of its room: so far below that is its base line.
+		this.#ink.textBaseline = "middle";
+		const drop = ascent - (this.#ink.measureText("Hg").fontBoundingBoxAscent ?? ascent - px * 0.28);
+		this.#ink.textBaseline = "alphabetic";
 
 		// Places. A line's words keep the places the browser gives them in the whole line, where that can be asked.
 		let width = 0;
@@ -450,15 +454,17 @@ export class Texts {
 			if (line.isMixed) reorder(line, made.space);
 			line.pitch = style.lineHeight * px * line.grow;
 			line.top = height;
-			line.base = height + (line.pitch - (ascent + descent) * line.grow) / 2 + ascent * line.grow;
+			line.middle = height + line.pitch / 2;
 			height += line.pitch;
 			width = Math.max(width, line.width);
 		}
+		// The place of the clip is the left edge of a text aligned to the left, the right edge of one to the right, and else its middle.
+		const from = { left: 0, right: 1 }[style.textAlign] ?? 0.5;
 		for (const line of made.lines) {
-			const align = style.textAlign;
-			line.left = align === "left" ? -width / 2 : align === "right" ? width / 2 - line.width : -line.width / 2;
+			line.left = -line.width * from;
 			line.top -= height / 2;
-			line.base -= height / 2;
+			line.middle -= height / 2;
+			line.base = line.middle + drop * line.grow;
 			for (const word of line.words) {
 				// From the left edge of the block; a line from right to left counts from its right end.
 				word.x = line.isRight && !line.isMixed ? line.left + line.width - word.at - word.width : line.left + word.at;
@@ -468,7 +474,7 @@ export class Texts {
 		const one = style.lineHeight * px;
 		const grow = style["fit.grow"];
 		const shift = fitWidth > 0 && grow === "up" ? -(height - one) / 2 : fitWidth > 0 && grow === "down" ? (height - one) / 2 : 0;
-		return { lines: made.lines, px, ascent, descent, width, height, shift, isCaption, count: index };
+		return { lines: made.lines, px, ascent, descent, left: -width * from, width, height, shift, isCaption, count: index };
 	}
 
 	#paint(entry, style, layer, frame, sharp) {
@@ -486,7 +492,7 @@ export class Texts {
 		blockOf(made, hasBox ? shape : null, padX, padY, entry.source.block);
 		const now = layer.letters;
 		// How far anything can reach out of the block: the picture is as much larger, the same on both sides, so
-		// that its middle stays the middle of the text.
+		// that its middle stays the place of the clip.
 		const widest = lines.reduce((m, l) => l.words.reduce((n, w) => Math.max(n, w.width), m), 0);
 		const swell = Math.max(style["caption.activeScale"] || 1, style["caption.revealPop"] || 1, now ? POP_PAST : 1) - 1;
 		const tall = (made.ascent + made.descent) * lines.reduce((m, l) => Math.max(m, l.grow), 1);
@@ -500,7 +506,7 @@ export class Texts {
 			reachX += Math.abs(style["shadow.offsetX"]) + style["shadow.blur"] * 1.5;
 			reachY += Math.abs(style["shadow.offsetY"]) + style["shadow.blur"] * 1.5;
 		}
-		const halfW = made.width / 2 + reachX + 2;
+		const halfW = Math.max(-made.left, made.left + made.width) + reachX + 2;
 		const halfH = made.height / 2 + Math.abs(made.shift) + reachY + 2;
 		let q = sharp;
 		if (2 * halfW * q > MOST || 2 * halfH * q > MOST) q = Math.min(MOST / (2 * halfW), MOST / (2 * halfH));
@@ -524,7 +530,7 @@ export class Texts {
 		main.clearRect(0, 0, w, h);
 		ink.setTransform(1, 0, 0, 1, 0, 0);
 		ink.clearRect(0, 0, scratch.width, scratch.height);
-		// Frame pixels from the middle of the block; the block itself may stand above or below the middle of the picture.
+		// Frame pixels from the place of the clip; the block may stand above or below it, or beside it.
 		const place = (c) => c.setTransform(q, 0, 0, q, w / 2, h / 2 + made.shift * q);
 		place(main);
 		place(ink);
@@ -538,7 +544,7 @@ export class Texts {
 		const pieces = this.#pieces(made, style, layer);
 		if (hasBox) this.#boxes(main, made, style, pieces, padX, padY);
 
-		const block = { left: -made.width / 2, top: -made.height / 2, width: made.width, height: made.height };
+		const block = { left: made.left, top: -made.height / 2, width: made.width, height: made.height };
 		const paintOf = (css) => {
 			if (!isGradient(css)) return css;
 			const picture = gradientCanvas(css, Math.max(1, Math.ceil(block.width)), Math.max(1, Math.ceil(block.height)));
@@ -692,7 +698,7 @@ export class Texts {
 		};
 		for (const line of lines) {
 			const base = line.base;
-			const middle = base - (made.ascent - made.descent) * 0.5 * line.grow;
+			const { middle } = line;
 			for (const word of line.words) {
 				if (word.isCut || word.text === "") continue;
 				const shown = clamp01(word.shown);
@@ -807,8 +813,8 @@ export class Texts {
 			for (const p of pieces) {
 				if (!(p.alpha > 0)) continue;
 				const line = p.word.line;
-				const top = line.base - made.ascent * line.grow;
 				const tall = (made.ascent + made.descent) * line.grow;
+				const top = line.middle - tall / 2;
 				if (shape === "word") {
 					const g = p.grow;
 					const key = p.word;
@@ -828,7 +834,7 @@ export class Texts {
 				}
 			}
 			for (const [left, top, right, tall, alpha] of byLine.values()) rects.push([left - padX + dx, top - padY + dy, right - left + 2 * padX, tall + 2 * padY, alpha]);
-		} else rects.push([-made.width / 2 - padX + dx, -made.height / 2 - padY + dy, made.width + 2 * padX, made.height + 2 * padY, 1]);
+		} else rects.push([made.left - padX + dx, -made.height / 2 - padY + dy, made.width + 2 * padX, made.height + 2 * padY, 1]);
 
 		const border = style["background.borderWidth"];
 		const draw = (list, alpha) => {
@@ -925,12 +931,16 @@ function reorder(line, space) {
  * Rings and shadows reach further and do not count, nor how much of the text has come so far.
  */
 function blockOf(made, shape, padX, padY, out) {
-	let height = made.height;
+	let { height } = made;
+	let top = -height / 2;
 	if (shape === "line" || shape === "word") {
 		// These boxes lie around the letters of each line, not around the room between the lines.
-		const top = Math.min(...made.lines.map((line) => line.base - made.ascent * line.grow));
-		height = Math.max(...made.lines.map((line) => line.base + made.descent * line.grow)) - top;
+		const half = (made.ascent + made.descent) / 2;
+		top = Math.min(...made.lines.map((line) => line.middle - half * line.grow));
+		height = Math.max(...made.lines.map((line) => line.middle + half * line.grow)) - top;
 	}
 	out[0] = made.width + 2 * padX;
 	out[1] = height + 2 * padY;
+	out[2] = made.left + made.width / 2;
+	out[3] = top + height / 2 + made.shift;
 }

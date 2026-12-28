@@ -134,6 +134,10 @@ try {
 		const [bare, boxed, lined] = [await sizes({ "stroke.outer.width": 0.2 }), await sizes({ ...box, "background.shape": "block" }), await sizes({ ...box, "background.shape": "line" })];
 		const is = ({ out, width }, w, h) => Object.keys(out[0]).length === 0 && Object.keys(out[1]).join() === "words" && Math.abs(out[1].words[0] - width - w) < 0.1 && Math.abs(out[1].words[1] - h) < 0.1;
 		t.check(is(bare, 0, 60) && is(boxed, 60, 100) && is(lined, 60, lined.tall + 40), "it says how large a text of the picture stands, with its box, and leaves out one that is not in it", `${JSON.stringify(bare.out)} for ${bare.width.toFixed(2)} by 60, with a box ${JSON.stringify(boxed.out[1])}, a box for each line ${JSON.stringify(lined.out[1])}`);
+		// The place of the clip is the left edge of a text aligned to the left, the right edge of one to the right.
+		const [left, right] = [await sizes({ textAlign: "left" }), await sizes({ ...box, "background.shape": "block", textAlign: "right" })];
+		const stands = ({ middle, width }, share) => Object.keys(middle).join() === "words" && Math.abs(middle.words[0] - width * share) < 0.1 && Math.abs(middle.words[1]) < 0.1;
+		t.check(stands(bare, 0) && stands(left, 0.5) && stands(right, -0.5), "and where its middle is from the place of its clip", JSON.stringify([bare.middle, left.middle, right.middle, bare.width]));
 	});
 
 	await part("the quality of the preview", async () => {

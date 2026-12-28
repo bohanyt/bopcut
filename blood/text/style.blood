@@ -238,7 +238,7 @@ priv fn save_style(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     let edits = brought_over(p, name)
     let json = look.done()
     let same = if p.data.get_view("${SAVED}${name}") is .Some(.Json(old)) { old == json } else { false }
-    if !same { edits.push(project.Edit.set_data("${SAVED}${name}", .Some(.Json(json)))) }
+    if !same { edits.push(project.Edit.set_data("${SAVED}${name}", .Some(.Json(json.clone())))) }
     let usual = field_flag(ask, "default")?
     if usual is .Some(on) { if on { edits.append_move(choose(p, name)) } else if (chosen_of(wardrobe(ask, p)) ?? "") == name { edits.append_move(choose(p, "")) } }
     let kept = library_of(ask)
