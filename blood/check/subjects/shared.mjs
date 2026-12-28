@@ -43,8 +43,9 @@ export default async function (page, check, { steps }) {
 		);
 	};
 	/** The project as a tab's module holds it: the bytes every writer has to end with. */
+	// As the server stores it: with the length of the project worked out.
 	const textOf = (tab) =>
-		tab.tab.evaluate(() => new TextDecoder().decode(editor.host().save().text));
+		tab.tab.evaluate(() => new TextDecoder().decode(editor.host().save({ length: true }).text));
 	const seenBy = (tab) => tab.tab.evaluate(() => editor.host().seen);
 	const last = async () => {
 		const response = await fetch(`${steps.address()}/${id}`);

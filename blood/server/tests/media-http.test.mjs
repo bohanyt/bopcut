@@ -1,23 +1,25 @@
 // The files of a project's bin over HTTP: the list a page gets, whole files and parts of them, a
-// file that changed, and what is never served (media-http.js):
+// file that changed, what is never served, and files a page sends (media-http.js); the folders the
+// person opens (folders-http.js). What the module says to a new file is in media.test.mjs.
 //   node --test blood/server/tests/media-http.test.mjs
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Files } from "../files.js";
+import { foldersHandler } from "../folders-http.js";
 import { serve } from "../http.js";
 import { mediaHandler, partOf } from "../media-http.js";
 import { Outside } from "../outside.js";
-import { makeRooms, tempRoot } from "./setup.mjs";
+import { makeRooms, tempRoot, until } from "./setup.mjs";
 
 /** The file of the checks: larger than what is read at once, and every place has its own bytes. */
 const BYTES = Buffer.alloc(700001);
 for (let i = 0; i + 4 <= BYTES.length; i += 4) BYTES.writeUInt32LE(i, i);
 
-function ask(url, { method = "GET", headers = {} } = {}) {
+function ask(url, { method = "GET", headers = {}, body } = {}) {
 	return new Promise((resolve, reject) => {
 		const sent = request(url, { method, headers, agent: false }, (response) => {
 			const parts = [];
@@ -30,7 +32,7 @@ function ask(url, { method = "GET", headers = {} } = {}) {
 			});
 		});
 		sent.on("error", reject);
-		sent.end();
+		sent.end(body);
 	});
 }
 
@@ -181,4 +183,99 @@ test("a page that leaves in the middle of a file leaves nothing open", async (t)
 	// Where an open file can't be taken away, this would fail.
 	await rm(`${base}/footage/take 1.mp4`);
 	assert.deepEqual((await ask(`${at}/take-1`)).json.kind, "missing");
+});
+
+test("a file the page sends lies whole in the project's folder, and half of one is gone", async (t) => {
+	const root = await tempRoot(t);
+	const outside = new Outside({ root });
+	const files = new Files({ root, outside });
+	const got = [];
+	// What agents.js does with a file that came.
+	const received = async (project, part, name, known) => {
+		got.push({ project, name, known, path: await files.settle(project, part, name) });
+		return name === "bad.mp4" ? { ok: false, why: "No." } : { ok: true, got: { media: "take-1", name } };
+	};
+	const web = await serve(makeRooms(root), { also: [mediaHandler({ files, outside, received, rooms: { list: async () => ["p"] } })] });
+	t.after(() => web.close());
+	const url = `${web.at}/media/p`;
+	const sent = await ask(`${url}?name=take%201.mp4&duration=62.5&width=x`, { method: "PUT", body: BYTES });
+	assert.deepEqual([sent.status, sent.json], [200, { ok: true, media: "take-1", name: "take 1.mp4" }]);
+	assert.deepEqual([got[0].project, got[0].known], ["p", { duration: 62.5 }]);
+	assert.ok((await readFile(got[0].path)).equals(BYTES));
+	const no = await ask(`${url}?name=bad.mp4`, { method: "PUT", body: "x" });
+	assert.deepEqual([no.status, no.json], [422, { ok: false, kind: "call", why: "No." }]);
+	assert.equal((await ask(url, { method: "PUT", body: "x" })).status, 400);
+	assert.equal((await ask(`${url}?name=a.mp4`, { method: "PUT", headers: { "content-length": 0 } })).status, 400);
+	assert.equal((await ask(`${web.at}/media/other?name=a.mp4`, { method: "PUT", body: "x" })).status, 404);
+	assert.equal((await ask(`${url}?name=a.mp4`, { method: "PUT", body: "x", headers: { origin: "https://example.com" } })).status, 403);
+	assert.equal((await ask(url, { method: "POST", body: '{"do":"place"}' })).status, 400);
+	assert.equal((await ask(url, { method: "POST", body: "[1]" })).status, 400);
+
+	// The page goes away in the middle of a file.
+	const before = await readdir(outside.copies("p"));
+	const half = request(`${url}?name=half.mp4`, { method: "PUT", agent: false, headers: { "content-length": 1000000 } });
+	half.on("error", () => {});
+	half.write(BYTES.subarray(0, 300000));
+	await until(async () => (await readdir(outside.copies("p"))).length > before.length, "the first bytes to be written");
+	half.destroy();
+	await until(async () => (await readdir(outside.copies("p"))).length === before.length, "what came of it to go");
+	assert.equal(got.length, 2);
+});
+
+test("the person opens a folder in the page, looks into it and closes it; nobody else does", async (t) => {
+	const root = await tempRoot(t);
+	const base = (await realpath(await mkdtemp(join(tmpdir(), "folders-")))).replaceAll("\\", "/");
+	t.after(() => rm(base, { recursive: true, force: true }));
+	await mkdir(`${base}/footage/day 2`, { recursive: true });
+	for (const name of ["take 10.mp4", "take 2.MP4", "notes.txt", ".hidden.mp4", "logo.png"]) await writeFile(`${base}/footage/${name}`, "12345");
+	const outside = new Outside({ root });
+	const files = new Files({ root, outside });
+	let choice = `${base}/footage`;
+	const web = await serve(makeRooms(root), { also: [foldersHandler({ files }, { choose: async () => choice })] });
+	t.after(() => web.close());
+	const url = `${web.at}/folders`;
+	const own = { origin: web.at };
+	const send = async (body, headers = own) => {
+		const got = await ask(url, { method: "POST", headers, body: JSON.stringify(body) });
+		return [got.status, got.json];
+	};
+	const look = async (folder) => {
+		const got = await ask(`${url}?in=${encodeURIComponent(folder)}`);
+		return [got.status, got.json];
+	};
+	assert.deepEqual((await ask(url)).json, { ok: true, folders: [] });
+	assert.deepEqual((await look(`${base}/footage`))[0], 403);
+	// No page: a program on this computer, as an agent's.
+	assert.deepEqual((await send({ open: `${base}/footage` }, {}))[0], 403);
+	assert.deepEqual((await send({ open: `${base}/footage` }, { origin: "https://example.com" }))[0], 403);
+	assert.deepEqual(files.folders, []);
+
+	const opened = { path: `${base}/footage`, name: "footage" };
+	assert.deepEqual(await send({ choose: true }), [200, { ok: true, opened: opened.path, folders: [opened] }]);
+	assert.deepEqual(new Files({ root, outside }).folders, [opened.path], "it is opened for good");
+	assert.deepEqual(await look(opened.path), [
+		200,
+		{
+			ok: true,
+			path: opened.path,
+			entries: [
+				{ name: "day 2", path: `${base}/footage/day 2`, kind: "folder" },
+				{ name: "logo.png", path: `${base}/footage/logo.png`, kind: "image", bytes: 5 },
+				{ name: "take 2.MP4", path: `${base}/footage/take 2.MP4`, kind: "video", bytes: 5 },
+				{ name: "take 10.mp4", path: `${base}/footage/take 10.mp4`, kind: "video", bytes: 5 },
+			],
+			more: 0,
+		},
+	]);
+	assert.deepEqual((await look(`${opened.path}/day 2`))[1].entries, []);
+	for (const out of [base, `${opened.path}/..`, "footage", ""]) assert.equal((await look(out))[0], 403, out);
+
+	choice = null;
+	assert.deepEqual(await send({ choose: true }), [200, { ok: true, opened: null, folders: [opened] }]);
+	choice = undefined;
+	assert.deepEqual((await send({ choose: true }))[0], 501);
+	for (const wrong of [{ open: `${base}/none` }, { open: "footage" }, { open: "/" }, { close: `${base}/none` }]) assert.equal((await send(wrong))[0], 422, JSON.stringify(wrong));
+	assert.equal((await send({}))[0], 400);
+	assert.deepEqual(await send({ close: opened.path }), [200, { ok: true, folders: [] }]);
+	assert.equal((await look(opened.path))[0], 403);
 });

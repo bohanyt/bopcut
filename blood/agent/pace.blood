@@ -61,7 +61,7 @@ priv fn freeze(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     if at < c.start || at >= c.end() { return feature.refuses(inside) }
     let length = time_of(ask, "duration")? ?? tempo.Time.seconds(2.0)
     if length <= tempo.Time.ZERO { return feature.refuses("\"duration\" has to be above 0: how many seconds the picture stands still.") }
-    let image = feature.text(ask, "image")? ?? return feature.refuses("\"image\" is missing: the id of a picture of that moment among the project's files.")
+    let image = feature.text(ask, "image")? ?? return feature.refuses("\"image\" is missing: the id of a picture of that moment among the project's files. The editor takes it itself when the clip plays one of the project's videos.")
     let ids = timeline.Ids.new("a")
     let how = how_of(ask, p)?
     let frozen = timeline.freeze(s, how, mut ids, id, at, length, image) catch { why => return refused(why, s) }

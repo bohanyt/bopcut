@@ -19,13 +19,16 @@
 // writer was first: the operation is made again on what that writer left (so two agents never end
 // with one id), a few times, and then the agent is told to read and send again.
 
+import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import { below, Files } from "./files.js";
 import { directLink } from "./link.js";
 import { loadGuides } from "./guides.js";
+import { modelOf } from "./model-file.js";
 import { Outside } from "./outside.js";
 import { Refusal } from "./refusal.js";
 import { Seat } from "./seat.js";
+import { Versions } from "./versions.js";
 import { loadWants } from "./wants.js";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
@@ -36,6 +39,10 @@ const MOST_OPS = 200;
 const decoder = new TextDecoder();
 /** An operation that was refused before it reached the module, and why. */
 const REFUSED = Symbol("refused");
+/** Where the copy lies that was made for an operation. */
+const COPIED = Symbol("copied");
+/** The picture that was taken out of a video for an operation. */
+const STILL = Symbol("still");
 const PICTURE = /\.(png|jpe?g|webp|gif|bmp|avif|heic|svg)$/i;
 
 const no = (why, more) => ({ ok: false, ...more, why });
@@ -125,6 +132,8 @@ export class Agents {
 		wants = loadWants(),
 		outside = new Outside({ root: rooms.root }),
 		files = new Files({ root: rooms.root, outside }),
+		versions = new Versions({ root: rooms.root }),
+		draftLasts = 600000,
 	}) {
 		this.rooms = rooms;
 		this.makeHost = makeHost;
@@ -138,6 +147,10 @@ export class Agents {
 		this.wants = wants;
 		this.outside = outside;
 		this.files = files;
+		// The earlier versions (versions.js). Before an agent's first change the project is kept as it
+		// was; so much later, or with a "label", its next change begins another draft.
+		this.versions = versions;
+		this.draftLasts = draftLasts;
 		if (idleAfter) {
 			this.#sweep = setInterval(() => this.#letGo(), Math.min(idleAfter, 60000));
 			this.#sweep.unref?.();
@@ -166,6 +179,79 @@ export class Agents {
 			if (error?.name === "Refusal" || error?.name === "LinkError" || error?.kind) return no(error.message);
 			return no(`The editor failed: ${error?.message ?? error}`);
 		}
+	}
+
+	/**
+	 * A file a page sent lies in the project's folder as `part`: it gets a name there and comes into the
+	 * bin. `known` is what the page knows of it, for a computer without ffprobe. Answers what `media.add`
+	 * does, `{ ok, got }` or `{ ok: false, why }`; then the file is gone again.
+	 */
+	async received(project, part, name, known = {}, who = "page") {
+		let path = null;
+		try {
+			path = await this.#at(project, who, async ({ seat }) => {
+				for (let attempt = 1; ; attempt += 1) {
+					const named = seat.message("media.name", { name, taken: await this.files.copies(project) });
+					if (!named.ok) throw new Refusal("call", named.why ?? `"${name}" is no name for a file.`);
+					try {
+						return await this.files.settle(project, part, named.got.name);
+					} catch (error) {
+						// Another file took the name in this moment.
+						if (error?.name !== "Refusal" || attempt >= 3) throw error;
+					}
+				}
+			});
+			const { unread } = await this.files.facts(path);
+			const answer = await this.tool("do", { project, ops: [{ ...(unread && known), do: "media.add", path, name }] }, who);
+			const result = answer.results?.[0] ?? answer;
+			if (!result.ok) await this.files.drop(project, path);
+			return result;
+		} catch (error) {
+			await this.files.drop(project, path ?? part);
+			if (error?.name === "Refusal") return no(error.message);
+			throw error;
+		}
+	}
+
+	/**
+	 * Keeps a project as the server has it now as an earlier version. `made` is false when the newest
+	 * one is the same already; it then has the reason that says more.
+	 */
+	async keepVersion(project, { kind = "saved", label = "" } = {}, who = "page") {
+		return this.#at(project, who, ({ seat }) => {
+			const kept = this.#version(seat, project, { kind, ...(label && { label }) });
+			return { version: kept.store(), made: kept.made };
+		});
+	}
+
+	/**
+	 * What the project is at this seat now, for a version of it. The package says whether one is to be
+	 * made and which old ones go. Nothing is written before `store()`, which answers the id.
+	 */
+	#version(seat, project, fields) {
+		const all = this.versions.list(project);
+		// Never the same moment as the one before: the order is by the time.
+		const last = Date.parse(all[0]?.at ?? "");
+		const now = Date.parse(this.now()) > last || !Number.isFinite(last) ? this.now() : new Date(last + 1).toISOString();
+		const answer = seat.message("review.version", { ...fields, versions: all, now }, all.length ? this.versions.text(project, all[0].id) : undefined);
+		if (!answer.ok) throw new Refusal("call", answer.why);
+		const { make, gone = [], id, changed, kind, label, at = now, seconds, clips } = answer.got;
+		const says = { kind, ...(label && { label }) };
+		if (!make) {
+			const store = () => {
+				if (changed) this.versions.change(project, id, () => says);
+				if (changed) this.rooms.tell?.(project, { e: "versions" });
+				return id;
+			};
+			return { made: false, store };
+		}
+		const { text } = seat.host.save({ length: true });
+		const store = () => {
+			const made = this.versions.add(project, { at, ...says, seconds, clips }, text, gone);
+			this.rooms.tell?.(project, { e: "versions" });
+			return made;
+		};
+		return { made: true, store };
 	}
 
 	/** Lets every agent go. */
@@ -315,8 +401,11 @@ export class Agents {
 		}
 		// One operation sent bare, as {"do":"split","clip":"a1","at":3}.
 		if (ops === null && typeof args.do === "string") {
-			const { project: _p, one: _o, label: _l, ...op } = args;
-			ops = [op];
+			const { project: _p, one: _o, label, ...op } = args;
+			// The label of a list is its step's name. That of a package's operation is a field of it.
+			const own = label !== undefined && args.do.includes(".");
+			ops = [own ? { ...op, label } : op];
+			if (own) args = { ...args, label: undefined };
 		}
 		if (ops && !Array.isArray(ops)) ops = [ops];
 		if (!ops?.length) return no(NO_OPS);
@@ -332,11 +421,21 @@ export class Agents {
 			rest = ops.slice(1);
 		}
 		let late = false;
+		const restores = rest.some((op) => op?.do === "review.restore");
+		if (restores && ops.length > 1) {
+			results.push(no('"review.restore" is the only operation of its call. Nothing after it was run: send it alone.', { do: "review.restore" }));
+			return this.#told(results, ops.length, id);
+		}
 		if (rest.length) {
 			try {
 				id ??= await this.#project(args);
 				const project = id;
-				late = await this.#at(id, who, (place) => this.#run(place, project, rest, args.one === true, results, args.label));
+				late = await this.#at(id, who, (place) => {
+					const work = () => this.#run(place, project, rest, args.one === true, results, args.label);
+					// What brings an earlier version back keeps what was there itself, and ends the draft.
+					if (restores) place.draft = null;
+					return restores || who === "page" ? work() : this.#draft(place, project, args.label, results, work);
+				});
 			} catch (error) {
 				// What was done before this stays told.
 				if (!results.length) throw error;
@@ -354,23 +453,79 @@ export class Agents {
 			const after = results.length < asked ? `${asked - results.length} after it ${asked - results.length === 1 ? "was" : "were"} not run.` : "";
 			lines.push(`Stopped at ${results.length} of ${asked}. ${before}${after}`.trim());
 		}
+		for (const { unkept } of results) if (unkept) lines.push(unkept);
 		if (late) lines.push("The editor has not stored this yet. It goes on trying; nothing is lost.");
 		return {
 			ok: !failed,
 			...(id && { project: id }),
 			done: results.filter((result) => result.ok).length,
-			results: results.map(({ seq, ...result }) => result),
+			results: results.map(({ seq, unkept, ...result }) => result),
 			text: lines.join("\n"),
 		};
 	}
 
+	/**
+	 * Does `work`, the operations of an agent, and keeps the project as it was before the first change
+	 * of the draft they are part of. The version says when the draft changed the project last, and how
+	 * often: a person who comes back sees it.
+	 */
+	async #draft(place, project, label, results, work) {
+		const { seat } = place;
+		const named = typeof label === "string" && label.trim() ? label.trim().slice(0, 80) : "";
+		const start = results.length;
+		const goesOn = !named && place.draft && Date.now() - place.draft.since < this.draftLasts;
+		let before = null;
+		if (!goesOn) {
+			try {
+				before = this.#version(seat, project, { kind: "draft", ...(named && { label: named }) });
+			} catch (error) {
+				// An edit does not wait for its version: undo has it too.
+				before = { failed: error };
+			}
+		}
+		try {
+			return await work();
+		} finally {
+			const changes = results.slice(start).filter((result) => result.ok && result.seq).length;
+			if (changes) {
+				try {
+					if (before?.failed) throw before.failed;
+					if (before) place.draft = { id: before.store(), since: Date.now() };
+					this.versions.change(project, place.draft.id, ({ draft }) => ({ draft: { at: this.now(), changes: (draft?.changes ?? 0) + changes } }));
+				} catch (error) {
+					place.draft = null;
+					results.at(-1).unkept = `The project as it was before was not kept as a version: ${error.message}`;
+				}
+			}
+		}
+	}
+
 	/** Runs `ops` at a seat and puts what each did in `results`. Answers whether the log is late. */
 	async #run(place, project, asked, one, results, label) {
-		const { seat, tells } = place;
-		const start = results.length;
+		const { seat } = place;
 		// What needs the disk is looked at first: the operations themselves then run in one breath.
 		const ops = [];
-		for (const op of asked) ops.push(await this.#prepare(seat, project, op));
+		try {
+			for (const op of asked) {
+				const ready = await this.#prepare(seat, project, op);
+				ops.push(one ? await this.#frozen(seat, project, ready) : ready);
+			}
+			return await this.#runAll(place, project, ops, one, results, label);
+		} finally {
+			// A picture whose freeze was refused goes too. One that a clip plays stays: the package says so.
+			for (const op of ops) if (op?.[STILL]) this.#send(seat, project, { do: "media.remove", media: op[STILL] }, false);
+			// A copy whose file did not come into the bin after all goes again.
+			const copies = ops.map((op) => op?.[COPIED]).filter(Boolean);
+			if (copies.length) {
+				const kept = new Set((this.outside.kept(project, "media")?.files ?? []).map((file) => file.path));
+				for (const path of copies) if (!kept.has(path)) await this.files.drop(project, path).catch(() => {});
+			}
+		}
+	}
+
+	async #runAll(place, project, ops, one, results, label) {
+		const { seat, tells } = place;
+		const start = results.length;
 		const byLog = (refused, name) => {
 			const hint = /main track/.test(refused.why) ? 'Send it again without "ripple".' : "Call read, then send it again.";
 			return no(`The editor refused this (${refused.why}). Nothing changed. ${hint}`, { do: name });
@@ -392,7 +547,10 @@ export class Agents {
 				}
 				if (!ended.seq) return false;
 				const { refused, late } = await this.#answered(place);
-				if (!refused) return late;
+				if (!refused) {
+					for (const result of results.slice(start)) result.seq = ended.seq;
+					return late;
+				}
 				// Another writer was first. All of the list is taken back: make it again on what is there now.
 				results.length = start;
 				if (attempt >= this.tries) {
@@ -402,7 +560,10 @@ export class Agents {
 				this.again += 1;
 			}
 		}
-		for (const op of ops) {
+		for (let i = 0; i < ops.length; i += 1) {
+			// The clip may be one that an operation before this made.
+			ops[i] = await this.#frozen(seat, project, ops[i]);
+			const op = ops[i];
 			let result;
 			let late = false;
 			for (let attempt = 1; ; attempt += 1) {
@@ -435,27 +596,99 @@ export class Agents {
 		if (name !== "media.add" && name !== "media.found") return op;
 		try {
 			const { copy, copied: _, ...fields } = op;
+			let was = {};
+			if (name === "media.found" && fields.path === undefined) {
+				const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === fields.media);
+				// A file the bin does not have is left to the package to refuse.
+				if (typeof file?.path !== "string") return op;
+				fields.path = await this.#searched(file);
+				// The same bytes play as long as they did, also where nothing here can read them.
+				if (file.bytes !== undefined && file.duration !== undefined) was = { duration: file.duration };
+			}
 			const real = await this.files.find(project, fields.path);
 			const { unread, ...known } = await this.files.facts(real);
 			const file = basename(real);
-			if (known.kind === null) throw new Refusal("call", `"${file}" is no video, picture or sound.`);
+			if (known.kind === null) throw new Refusal("call", `"${file}" is no video, picture, sound or 3D model.`);
 			// A file found again is asked for its length by the package, which knows how long it was.
 			if (name === "media.add" && unread && fields.duration === undefined && !PICTURE.test(file))
 				throw new Refusal("call", `The server can't read "${file}": ffprobe of FFmpeg is not installed. Send "duration" in seconds too, and "width" and "height" for a video.`);
-			const own = this.outside.copies(project);
+			const own = await this.files.own(project);
 			const there = (this.outside.kept(project, "media")?.files ?? []).some((one) => one.path === real);
 			let path = real;
+			let copied = null;
 			if ((copy === true || copy === "true") && !there && !below(own, real)) {
 				const named = seat.message("media.name", { name: file, taken: await this.files.copies(project) });
 				if (!named.ok) throw new Refusal("call", named.why ?? `"${file}" can't be copied.`);
 				path = await this.files.copy(project, real, named.got.name);
+				copied = path;
 			}
 			// What the caller says of the file itself wins over what was read; where it is does not.
-			return { ...known, ...fields, path, ...(below(own, path) && { copied: true }) };
+			return { ...was, ...known, ...fields, path, ...(below(own, path) && { copied: true }), ...(copied && { [COPIED]: copied }) };
 		} catch (error) {
 			if (error?.name !== "Refusal") throw error;
 			return { do: name, [REFUSED]: error.message };
 		}
+	}
+
+	/**
+	 * Takes the picture a video of the bin shows at `second` of the file into the bin, for the page
+	 * or an agent. Answers what `media.add` does.
+	 */
+	async still(project, media, second, who = "page") {
+		return this.#at(project, who, ({ seat }) => this.#still(seat, project, media, second)).catch((error) => {
+			if (error?.name === "Refusal") return no(error.message);
+			throw error;
+		});
+	}
+
+	async #still(seat, project, media, second) {
+		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === media);
+		if (file?.kind !== "video") throw new Refusal("call", `"${media}" is no video of this project: media.list shows the files.`);
+		if (!(typeof second === "number" && second >= 0)) throw new Refusal("call", '"second" is a moment of the file, in seconds.');
+		const real = await this.files.find(project, file.path);
+		const part = await this.files.place(project);
+		let path = part;
+		try {
+			if (!(await this.files.still(real, second, part))) throw new Refusal("call", 'The server can\'t take a picture out of a video: FFmpeg is not installed. Send "image" with the id of one.');
+			const wanted = `${file.name.replace(/\.[^.]*$/, "")} at ${Math.round(second * 100) / 100} s.png`;
+			const named = seat.message("media.name", { name: wanted, taken: await this.files.copies(project) });
+			if (!named.ok) throw new Refusal("call", named.why);
+			path = await this.files.settle(project, part, named.got.name);
+			const { size: bytes } = await stat(path);
+			const { width, height } = file;
+			const result = this.#send(seat, project, { do: "media.add", path, name: named.got.name, kind: "image", width, height, bytes, copied: true }, false);
+			if (!result.ok) throw new Refusal("call", result.why);
+			return result;
+		} catch (error) {
+			await this.files.drop(project, path).catch(() => {});
+			throw error;
+		}
+	}
+
+	/** An operation `freeze` without a picture gets one, taken out of the video at that moment. */
+	async #frozen(seat, project, op) {
+		if (!/^(agent\.)?freeze$/.test(String(op?.do)) || op.image !== undefined || typeof op.clip !== "string" || typeof op.at !== "number") return op;
+		const of = seat.message("media.of", { clip: op.clip, at: op.at, ...(op.scene !== undefined && { scene: op.scene }) });
+		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => of.ok && one.id === of.got.media);
+		// No such clip, a picture, or a moment outside the clip: `freeze` says so itself.
+		if (file?.kind !== "video" || of.got.second === undefined) return op;
+		try {
+			const { got } = await this.#still(seat, project, of.got.media, of.got.second);
+			return { ...op, image: got.media, [STILL]: got.media };
+		} catch (error) {
+			if (error?.name !== "Refusal") throw error;
+			return { do: op.do, [REFUSED]: error.message };
+		}
+	}
+
+	/** Where a missing file of the bin is now, looked for in the opened folders. */
+	async #searched(file) {
+		if (!this.files.gone({ files: [file] }).length) throw new Refusal("call", `"${file.name}" is where it was. Send "path" to take another file in its place.`);
+		const { path, named = [], whole } = await this.files.search({ name: basename(file.path), bytes: file.bytes });
+		if (path) return path;
+		if (named.length) throw new Refusal("call", `"${file.name}" was not found as it was. It may be: ${some(named, 5)}. Send the right one as "path".`);
+		const where = this.files.folders.length ? `is not in the opened folders${whole ? "" : ", as far as was looked"}` : "was not looked for: no folder is opened";
+		throw new Refusal("call", `"${file.name}" ${where}. The person can open the folder it is in, in the editor; or send "path".`);
 	}
 
 	/** The file an operation is about: the one `"media"` names, or the one the clip in `"clip"` plays. */
@@ -478,8 +711,18 @@ export class Agents {
 		if (things.has("now")) filled.now = this.now();
 		if (things.has("kept")) own.kept = this.outside.kept(project, pack) ?? {};
 		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
-		const needsBin = ["gone", "facts", "files", "media", "spoken"].some((thing) => things.has(thing));
+		const needsBin = ["gone", "facts", "file", "files", "media", "spoken", "words"].some((thing) => things.has(thing));
 		const bin = needsBin ? (this.outside.kept(project, "media") ?? {}) : {};
+		if (things.has("versions")) filled.versions = this.versions.list(project);
+		let body;
+		if (things.has("version")) {
+			const { version, from, to, ...rest } = sent;
+			const text = (id) => this.versions.text(project, id);
+			if (from !== undefined && to !== undefined) body = `{"from":${decoder.decode(text(from))},"to":${decoder.decode(text(to))}}`;
+			else if (version !== undefined) body = text(version);
+			else return { why: `"version" is missing: the id of an earlier version, as {"do":"${name}","version":"v1"}. review.versions lists them.` };
+			sent = rest;
+		}
 		if (things.has("gone")) filled.gone = this.files.gone(bin);
 		if (things.has("media")) {
 			const gone = this.files.gone(bin);
@@ -501,28 +744,65 @@ export class Agents {
 		}
 		if (things.has("files")) filled.files = (bin.files ?? []).filter((one) => one.width > 0 && one.height > 0).map(({ id, width, height }) => ({ id, width, height }));
 		const lacks = things.has("words") && sent.words === undefined;
-		if (things.has("facts") || lacks) {
+		if (things.has("facts") || things.has("file") || lacks) {
 			const id = this.#fileOf(seat, sent);
-			const file = things.has("facts") ? (bin.files ?? []).find((one) => one.id === id) : null;
-			if (file) {
+			const file = (bin.files ?? []).find((one) => one.id === id);
+			if (file?.kind === "model" && things.has("file") && typeof file.path === "string") {
+				const inside = modelOf(file.path);
+				if (inside) filled.file = inside;
+			}
+			if (file && things.has("facts")) {
 				filled.kind = file.kind;
 				if (file.duration !== undefined) filled.length = file.duration;
 				if (file.width !== undefined) Object.assign(filled, { width: file.width, height: file.height });
 			}
-			if (lacks && id) {
+			if (lacks && typeof sent.voice === "string" && sent.voice) {
+				// The message says itself what it lacks: a voice can do without its words.
+				const words = this.outside.words(project, this.#fileOf(seat, { clip: sent.voice, scene: sent.scene }) ?? "none");
+				if (words) filled.words = words;
+			} else if (lacks && id && file?.kind !== "model") {
 				const words = this.outside.words(project, id);
 				if (!words)
 					return { why: `The file "${id}" has no words yet. Send them once with {"do":"media.words","media":"${id}","words":[{"text":"so","start":0.5,"end":0.8}]}, then send this again.` };
 				filled.words = words;
 			}
 		}
-		return { things, fields: { ...filled, ...sent, ...own } };
+		return { things, body, fields: { ...filled, ...sent, ...own } };
+	}
+
+	/**
+	 * What a page sends with a message at its own seat: `{ fields, after }`, filled as an agent's
+	 * message is (given-http.js).
+	 */
+	async givenTo(project, name, fields = {}) {
+		return this.#at(project, "page", ({ seat }) => {
+			const { why, body, fields: filled } = this.#given(seat, project, name, fields);
+			if (why) throw new Refusal("call", why);
+			return { fields: filled, ...(body && { after: typeof body === "string" ? body : decoder.decode(body) }) };
+		});
+	}
+
+	/** Stores what a page's message gave back to be kept, when its package asked for it. */
+	keepGiven(project, name, got) {
+		const { kept, library } = got ?? {};
+		this.#keep(project, name, this.wants.of(name), { kept, library });
 	}
 
 	/** What a package gave back to be kept outside the project: it is stored, and not shown. */
 	#keep(project, name, things, got) {
+		if (name === "review.restore" && Array.isArray(got.media)) {
+			// Files the version shows again: those that left the bin meanwhile are to be brought in again.
+			const bin = (this.outside.kept(project, "media")?.files ?? []).map((file) => file.id);
+			const missing = got.media.filter((id) => !bin.includes(id));
+			delete got.media;
+			if (missing.length) got.missing = missing;
+		}
 		const pack = name.slice(0, name.indexOf("."));
-		if (got.kept !== undefined && things.has("kept")) this.outside.setKept(project, pack, got.kept);
+		if (got.kept !== undefined && things.has("kept")) {
+			this.outside.setKept(project, pack, got.kept);
+			// The pages show the bin: they ask for it again.
+			if (pack === "media") this.rooms.tell?.(project, { e: "files" });
+		}
 		if (got.library !== undefined && things.has("library")) this.outside.setLibrary(pack, got.library);
 		delete got.kept;
 		delete got.library;
@@ -563,10 +843,24 @@ export class Agents {
 		// A package gets what it names in its wants.txt, and nothing else is added: it may refuse a
 		// field it does not know.
 		const full = name.includes(".") ? name : `agent.${name}`;
-		const given = this.#given(seat, project, full, fields);
+		let given;
+		let before;
+		try {
+			if (full === "review.version") {
+				const kept = this.#version(seat, project, fields);
+				return { ok: true, do: name, got: { version: kept.store(), ...(!kept.made && { same: true }) } };
+			}
+			given = this.#given(seat, project, full, fields);
+			// What is there now is kept before an earlier version takes its place.
+			if (full === "review.restore" && !given.why) before = this.#version(seat, project, { kind: "restore" });
+		} catch (error) {
+			if (error?.name !== "Refusal") throw error;
+			return no(error.message, { do: name });
+		}
 		if (given.why) return no(given.why, { do: name });
-		const answer = seat.message(full, given.fields);
+		const answer = seat.message(full, given.fields, given.body);
 		if (answer.ok) {
+			if (before && !answer.got.unchanged) before.store();
 			const got = { ...answer.got };
 			this.#keep(project, full, given.things, got);
 			return { ok: true, do: name, seq: answer.seq, got, ...(answer.text && { text: decoder.decode(answer.text) }) };
