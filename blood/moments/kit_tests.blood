@@ -1,0 +1,79 @@
+/// A long recording, a scene that plays some of it over a song, and messages for the tests here.
+namespace moments
+
+priv fn at(x: f64) -> tempo.Time { tempo.Time.seconds(x) }
+
+/// A clip from `start` for `length` seconds, of a file of two minutes from its second `from` on.
+priv fn clip_from(id: str, move content: project.Content, start: f64, length: f64, from: f64) -> project.Clip {
+    project.Clip { id: id.clone(), name: id.clone(), content, start: at(start), duration: at(length), source_duration: .Some(at(120.0)), trim_start: at(from), trim_end: at(120.0 - length - from) }
+}
+
+/// Clips on the main track, and sounds on one audio track, `music`.
+priv fn project_with(move main: Vec<project.Clip>, move sounds: Vec<project.Clip>) -> project.Project {
+    project.Project {
+        metadata: project.Metadata { id: "p" }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1920.0, height: 1080.0 } }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks {
+            main: project.Track { id: "main", kind: .Video, clips: move main }
+            audio: [project.Track { id: "music", name: "Music", kind: .Audio, clips: move sounds }]
+        } }]
+    }
+}
+
+/// Ten seconds of the recording `rec` over a song.
+priv fn talk() -> project.Client { project.Client.alone(project_with([clip_from("take", .Video("rec"), 0.0, 10.0, 0.0)], [clip_from("song", .Sound("tune"), 0.0, 20.0, 0.0)])) }
+
+/// What is said in the first ten seconds of `rec`.
+priv const WORDS: str = r#""words":{"rec":[["so",0.5,1],["this",1.2,2],["door",4,5],["ehm",6,6.3],["opens.",7,8]]}"#
+
+/// Something funny a minute into it.
+priv const LAUGH: str = r#""words":{"rec":[["so",57.95,58.5],["haha",61,61.6],["stop",62,62.5],["it.",62.6,63]]}"#
+
+/// How loud `rec` is, a level for each second: -40 dB, but -15 from `from` to `to`. `quiet` as it stands in the message.
+priv fn loud_at(from: u64, to: u64, quiet: str) -> str {
+    let levels: Vec<str> = []
+    for i in 0..120 { levels.push(if i >= from && i < to { "-15" } else { "-40" }) }
+    let end = "}}"
+    "\"loud\":{\"rec\":{\"step\":1,\"levels\":[${std.text.join(levels, ",")}],\"quiet\":$quiet$end"
+}
+
+/// A message, with what the server fills in after its own fields.
+priv fn with(line: str, more: str) -> str {
+    let end = "}"
+    let own = line[0..line.len() - 1].clone()
+    if own == "{" { "$own$more$end" } else { "$own,$more$end" }
+}
+
+priv fn message(p: project.Project, name: str, line: str) -> feature.Reply {
+    let doc = std.json.Doc.parse(line) catch { _bad => return .Unknown }
+    call(name, doc.root(), "", p)
+}
+
+/// Does what `core` does with an answer. Answers "ok" and the values, what a read says, or the line of a refusal.
+priv fn done(mut c: project.Client, move reply: feature.Reply) -> str {
+    match move reply {
+        .Does { label, edits, values } => match try c.run(label, move edits, .Strict) {
+            .Ok(_) => "ok ${values}",
+            .Err(why) => "project: ${why.message()}",
+        },
+        .Says { values, text } => if text.is_empty() { values } else { "${values}\n${text}" },
+        .Refuses { why } => why,
+        .Unknown => "unknown",
+    }
+}
+
+priv fn send(mut c: project.Client, name: str, line: str) -> str {
+    let reply = message(c.project, name, line)
+    done(mut c, move reply)
+}
+
+/// The clips of a track as "id start-end @from", in the order of time, `from` where in the file they begin.
+priv fn spans(p: project.Project, scene: u64, track: str) -> str {
+    let t = p.scenes[scene].track(track) ?? return "no such track"
+    let row: Vec<project.Clip> = [c.clone() for c in t.clips]
+    row.sort_by({ a, b => a.start.cmp(b.start) })
+    std.text.join(["${num(c.start.to_seconds())}-${num(c.end().to_seconds())}@${num(c.trim_start.to_seconds())}" for c in row], ", ")
+}
+
+/// The moments of the project as "id state title".
+priv fn kept(p: project.Project) -> str { std.text.join(["${m.id} ${state_key(m.state)} ${m.title}" for m in moments_of(p)], ", ") }

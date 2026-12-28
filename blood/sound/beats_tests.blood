@@ -28,6 +28,11 @@ test "beats stay on the music when it is moved, trimmed or sped up, on whole fra
     c.project.scenes[0].tracks.audio[0].clips[0].trim_start = at(0.0)
     c.project.scenes[0].tracks.audio[0].clips[0].retime = .Some(project.Retime { rate: 2.0 })
     assert marks(c) == "10.133 -2, 10.367 -1, 10.633 0, 10.867 1"
+    // Backwards, from the second 19 of the song to 18: the later beat comes first.
+    c.project.scenes[0].tracks.audio[0].clips[0].retime = .None
+    c.project.scenes[0].tracks.audio[0].clips[0].trim_start = at(41.0)
+    c.project.scenes[0].tracks.audio[0].clips[0].params.set(timeline.BACK, .Number(at(60.0).ticks.to_f64()))
+    assert marks(c) == "10.767 34, 10.267 35"
 }
 
 test "beats are kept with the song, found by its other clips, hidden and forgotten" {

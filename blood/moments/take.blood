@@ -1,0 +1,152 @@
+/// Taking a moment: a scene of its own is made of it, through `scenes.new`, or it goes to the end of the open scene. Both
+/// are one step, and what became of the moment is part of it.
+namespace moments
+
+/// The clips of a moment, one for each of its parts, in whole frames, one after another.
+priv fn clips_for(m: Moment, how: timeline.How) -> Vec<project.Clip> {
+    let grid = how.fps.grid()
+    let all = tempo.Time.seconds(std.f64.max(m.length, m.whole.to))
+    let at = tempo.Time.ZERO
+    let out: Vec<project.Clip> = []
+    for x in m.parts {
+        let first = tempo.Time.seconds(x.from)
+        // A frame more rather than a word cut short, as far as the file goes.
+        let length = grid.ceil(tempo.Time.seconds(x.to).sub(first)).min(grid.floor(all.sub(first)))
+        if length < how.frame() { continue }
+        let content: project.Content = if m.kind == "audio" { .Sound(m.media.clone()) } else { .Video(m.media.clone()) }
+        out.push(project.Clip { id: "", name: m.title.clone(), content, start: at, duration: length, trim_start: first, trim_end: all.sub(first).sub(length), source_duration: .Some(all) })
+        at = at.add(length)
+    }
+    out
+}
+
+/// The moment a message is about: a kept one, or a passage of a recording that nobody kept.
+priv fn moment_in(ask: std.json.DocNode, p: project.Project) -> Moment fails { No } {
+    if feature.has(ask, "moment") {
+        let named = moments_named(ask, p)?
+        if named.len() != 1 { fail no("One moment at a time.") }
+        return named[0].clone()
+    }
+    if !feature.has(ask, "media") && !feature.has(ask, "clip") { fail no("Send \"moment\" with an id of moments.list, or \"media\" with \"from\" and \"to\" in seconds of the file.") }
+    let r = recording_in(ask, p)?
+    let from = seconds_from(ask, "from")? ?? fail no("\"from\" is missing: where the passage begins, in seconds of the file.")
+    let to = seconds_from(ask, "to")? ?? fail no("\"to\" is missing: where the passage ends, in seconds of the file.")
+    passage(r, from, to, field_flag(ask, "tight")? ?? true, (field_text(ask, "title")? ?? "").trim(), "")?
+}
+
+/// A name no scene has yet: "The door", then "The door 2".
+priv fn free_name(p: project.Project, wanted: str) -> str {
+    let start = if wanted.trim().is_empty() { "Moment" } else { wanted.trim() }
+    if !p.scenes.any({ s => s.name == start }) { return start }
+    let n: u64 = 2
+    while p.scenes.any({ s => s.name == "$start $n" }) { n += 1 }
+    "$start $n"
+}
+
+/// The pixels of a file, as `"sizes"` of `scenes.fill`. Empty when the server doesn't know them.
+priv fn sizes_for(ask: std.json.DocNode, media: str) -> str {
+    let files = ask.get("files") ?? return ""
+    if !files.is_array() { return "" }
+    let items = files.elems()
+    while items.next(files) is .Some(n) {
+        if word_in(n, "id") != media { continue }
+        let width = number_in(n, "width")
+        let height = number_in(n, "height")
+        if !(width >= 1.0 && height >= 1.0) { return "" }
+        let v = feature.Values.new()
+        v.json(media, "[${num(width)},${num(height)}]")
+        return v.done()
+    }
+    ""
+}
+
+/// `moments.take`: a scene of its own, with the moment in it. The picture covers its frame.
+priv fn take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let m = moment_in(ask, p)?
+    let person = is_person(ask)?
+    let new = feature.Values.new()
+    new.flag("empty", true)
+    new.text("name", free_name(p, field_text(ask, "name")? ?? m.title))
+    if field_text(ask, "size")? is .Some(size) { new.text("size", size) }
+    if number_from(ask, "width", 1.0, 100000.0, " pixels")? is .Some(x) { new.number("width", x) }
+    if number_from(ask, "height", 1.0, 100000.0, " pixels")? is .Some(x) { new.number("height", x) }
+    if field_flag(ask, "open")? is .Some(on) { new.flag("open", on) }
+    if person { new.flag("person", true) }
+    new.text("now", field_text(ask, "now")? ?? "")
+    let doc = sent_on(new.done())?
+    let reply = scenes.call("new", doc.root(), "", p)
+    if reply is .Refuses { why } { fail no(why) }
+    let .Does { edits: made, values: told, .. } = reply else { fail no("No scene could be made.") }
+    let scene = ""
+    for e in made { if e is .InsertScene { scene: one, .. } { scene = one.view().id.clone() } }
+
+    let work = p.clone()
+    let edits = made.clone()
+    let _ = work.apply_all(made.clone()) catch { why => fail no(why.message()) }
+    let how = timeline.How { over: true, ..how_of(ask, p)? }
+    let ids = timeline.Ids.new("moment")
+    let s = work.scene(scene) ?? fail no("No scene could be made.")
+    let more = timeline.add_all(s, how, mut ids, clips_for(m, how), tempo.Time.ZERO) catch { why => fail no(why.message()) }
+    edits.append_cloned(more)
+    let clips = timeline.new_clips(more)
+    let _ = work.apply_all(move more) catch { why => fail no(why.message()) }
+    let sizes = sizes_for(ask, m.media)
+    let fills = (field_flag(ask, "fill")? ?? true) && m.kind == "video"
+    if fills && !sizes.is_empty() {
+        let v = feature.Values.new()
+        v.text("scene", scene)
+        v.json("sizes", sizes)
+        let wish = sent_on(v.done())?
+        // Nothing to do is no failure: then it covers the frame already.
+        if scenes.call("fill", wish.root(), "", work) is .Does { edits: own, .. } { edits.append_cloned(own) }
+    }
+
+    let values = feature.Values.new()
+    if !m.id.is_empty() {
+        let done = m.clone()
+        done.state = .Taken
+        done.scene = scene.clone()
+        edits.push(set_moment(done))
+        values.text("moment", m.id)
+    }
+    values.text("scene", scene)
+    values.json("clips", list_json(clips))
+    values.number("length", length_of(m.parts))
+    if fills && sizes.is_empty() && (feature.has(ask, "size") || feature.has(ask, "width")) { values.text("look", "It is not known how large the picture is, so it may not fill the frame. Send scenes.fill with \"sizes\".") }
+    // Which scene is open now, and what to send to work on the new one.
+    let answer = sent_on(told)?
+    for key in ["name", "open", "note"] { if !word_in(answer.root(), key).is_empty() { values.text(key, word_in(answer.root(), key)) } }
+    .Does { label: "Take a moment", edits, values: values.done() }
+}
+
+/// `moments.add`: the passage at the end of the open scene: a video on the main track after its last clip, a sound on a
+/// track for sound after everything.
+priv fn add(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    // Several at once are one step, in the order they are named.
+    let all: Vec<Moment> = if feature.has(ask, "moment") { moments_named(ask, p)? } else { [moment_in(ask, p)?] }
+    let how = how_of(ask, p)?
+    let ids = timeline.Ids.new("moment")
+    let work = project.Project { metadata: project.Metadata { id: "" }, settings: p.settings.clone(), scenes: [s.to_owned()] }
+    let edits: Vec<project.Edit> = []
+    let done: Vec<project.Edit> = []
+    for m in all {
+        let now = work.scenes.get_view(0) ?? fail no(NO_SCENE)
+        let more = timeline.add_all(now, how, mut ids, clips_for(m, how), now.duration()) catch { why => fail said(why, s) }
+        edits.append_cloned(more)
+        let _ = work.apply_all(move more) catch { why => fail no(why.message()) }
+        if !m.id.is_empty() {
+            let new = m.clone()
+            new.state = .Added
+            done.push(set_moment(new))
+        }
+    }
+    if edits.is_empty() { fail no("There is nothing to add.") }
+    let clips = timeline.new_clips(edits)
+    let v = feature.Values.new()
+    v.json("clips", list_json(clips))
+    if clips.get_view(0) is .Some(first) { if work.scenes[0].clip(first) is .Some(c) { v.number("start", c.start.to_seconds()) } }
+    if is_person(ask)? { edits = timeline.claimed(p, move edits) }
+    edits.append_move(done)
+    .Does { label: "Add a moment", edits, values: v.done() }
+}

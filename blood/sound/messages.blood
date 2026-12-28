@@ -38,6 +38,8 @@ priv fn reply_to(name: str, ask: std.json.DocNode, body: [u8], p: project.Projec
         "use" => use_found(ask, p)?,
         "credits" => credits(ask, p)?,
         "line_up" => line_up(ask, p)?,
+        "typing" => typing(ask, p)?,
+        "unheard" => unheard(ask, p)?,
         "panel" => panel(ask, p)?,
         "press" => press(ask, p)?,
         "typed" => typed(ask, body, p)?,
