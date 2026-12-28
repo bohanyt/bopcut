@@ -1,41 +1,96 @@
-/// The preview and playing.
+/// What plays at the playhead, and playing.
 namespace editor.window_tests
+
+const FILES: str = "{\"kind\":\"media\",\"list\":[{\"id\":\"m1\",\"name\":\"a\",\"len\":1200000,\"first\":1,\"count\":8},{\"id\":\"m2\",\"name\":\"b\",\"len\":1320000,\"first\":11,\"count\":8},{\"id\":\"s1\",\"name\":\"song\",\"len\":1680000,\"first\":0,\"count\":0}]}"
+
+/// The file and moment of the picture that shows.
+fn Page.picture(p: Page) -> (str, f64) {
+    for one in p.app.plays() { if one.picture && one.wait == 0.0 { return (one.media.clone(), one.at) } }
+    ("", 0.0)
+}
 
 test "the picture under the playhead follows a scrub" {
     let p = open()
-    p.tell(FILE_2)
-    let r = p.rect(area())
-    p.at(ui.engine.EV_DOWN, r.x + 160.0, r.y + 10.0)
-    let first = p.app.report()
-    assert first[1] == 4000 && first[2] == 2 && first[3] == 3000
-    p.at(ui.engine.EV_MOVE, r.x + 300.0, r.y + 10.0) // between two video clips
-    assert p.app.report()[2] == 0
+    p.tell(FILES)
+    p.at(ui.engine.EV_DOWN, SIDE + 160.0, DOWN - 14.0)
+    assert p.app.report()[1] == 480000.0 && p.picture() == ("m2", 3.0)
+    p.at(ui.engine.EV_MOVE, SIDE + 300.0, DOWN - 14.0) // between two video clips
+    assert p.picture() == ("", 0.0)
 }
 
-test "the preview has a 16 to 9 place in the middle of the top" {
+test "sounds play with their loudness, and not when they are muted or hidden" {
+    let p = open()
+    p.tell(FILES)
+    p.seek(4000)
+    let now = p.app.plays()
+    // The sound of the video, and the music.
+    assert now.len() == 2 && now[0].media == "m2" && now[0].gain == 1.0 && now[1].media == "s1" && now[1].at == 6.0 && !now[1].picture
+    let scene = "s"
+    p.app.p.apply(project.Edit.set_param(scene, "c8", "volume", .Some(.Number(-20.0))))?
+    assert (p.app.plays()[1].gain - 0.1).abs() < 0.0001
+    p.app.p.apply(project.Edit.set_param(scene, "c8", "fadeIn", .Some(.Number(8.0))))?
+    assert (p.app.plays()[1].gain - 0.05).abs() < 0.0001
+    p.app.p.apply(project.Edit.set_param(scene, "c8", "muted", .Some(.Flag(true))))?
+    assert p.app.plays().len() == 1
+    p.app.p.apply(.In { scene: "s", edit: .SetTrack { id: "t2", change: .Muted(true) } })?
+    assert p.app.plays().len() == 1 && p.app.plays()[0].gain == 0.0 && p.app.plays()[0].picture
+    p.app.p.apply(project.Edit.set_clip(scene, "c2", .Hidden(true)))?
+    assert p.app.plays().is_empty()
+}
+
+test "a compound clip plays what is in it, at its own time and speed" {
+    let p = open_with(nested("s"))
+    p.tell(FILES)
+    p.seek(5000) // 1 s into the compound clip: 3 s of its scene, 5 s of the one in that, 7 s of the file
+    assert p.picture() == ("m1", 7.0)
+    assert p.app.plays()[0].key == "c2/c1/c1"
+    p.app.p.apply(project.Edit.set_clip("s", "c2", .Retime(.Some(project.Retime { rate: 2.0 }))))?
+    let one = p.app.plays()[0].clone()
+    assert one.at == 8.0 && one.key == "c2/c1/c1"
+}
+
+test "what comes next is named while playing, so that it starts in time" {
+    let p = open()
+    p.tell(FILES)
+    p.seek(2500)
+    assert !p.app.plays().any({ one => one.media == "m2" })
+    p.key(32, 0)
+    let next = p.app.plays()
+    next.retain({ one => one.media == "m2" })
+    assert next.len() == 1 && next[0].wait == 0.5 && next[0].at == 2.0 && p.picture().0 == "m1"
+}
+
+test "the preview has a place in the shape of the picture in the middle of the top" {
     let p = open()
     let .Some(s) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
-    assert s.visible && s.rect.y == 0.0 && s.rect.h == 236.0
-    assert (s.rect.w - 236.0 * 16.0 / 9.0).abs() < 0.01 && (s.rect.x + s.rect.w / 2.0 - 500.0).abs() < 0.01
+    assert s.visible && s.rect.y == 0.0 && s.rect.w == 522.0 && s.rect.h == 293.0 && s.rect.x == 239.0
+    let q = open_with(sample().replace("\"width\":1920,\"height\":1080", "\"width\":1080,\"height\":1920"))
+    let .Some(tall) = q.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
+    assert tall.rect.w == 165.0 && tall.rect.h == 293.0
 }
 
 test "Space plays and pauses, and playing stops at the end" {
     let p = open()
-    p.tell("{\"kind\":\"playedTo\",\"at\":900,\"width\":1000}")
-    assert p.app.t.playhead == 0 && !p.app.playing
+    p.tell("{\"kind\":\"playedTo\",\"at\":108000}")
+    assert p.app.playhead == 0 && !p.app.playing
     p.key(32, 0)
-    assert p.app.playing && p.app.report()[0] == 1
-    p.tell("{\"kind\":\"playedTo\",\"at\":900,\"width\":1000}")
-    assert p.app.t.playhead == 900
+    assert p.app.playing && p.app.report()[0] == 1.0
+    p.tell("{\"kind\":\"playedTo\",\"at\":108001}")
+    assert p.app.playhead == 108001
     p.key(32, 0)
+    assert !p.app.playing && p.app.playhead == 108000 // on a frame again
+    p.key(32, 0)
+    p.tell("{\"kind\":\"playedTo\",\"at\":10800000}")
+    assert !p.app.playing && p.app.playhead == 17000 * 120
+    p.key(32, 0)
+    assert p.app.playing && p.app.playhead == 0
+    p.tell("{\"kind\":\"pause\"}")
+    assert !p.app.playing
+    p.tell("{\"kind\":\"pause\"}")
     assert !p.app.playing
     p.key(32, 0)
-    p.tell("{\"kind\":\"playedTo\",\"at\":90000,\"width\":1000}")
-    assert !p.app.playing && p.app.t.playhead == 17000
-    p.key(32, 0)
-    assert p.app.playing && p.app.t.playhead == 0
     // The view turns the page when the playhead leaves it.
-    p.app.zoom = 5
-    p.tell("{\"kind\":\"playedTo\",\"at\":5000,\"width\":1000}")
-    assert p.app.scroll == 5000
+    for _ in 0..3u64 { p.press(tool("in")) }
+    p.tell("{\"kind\":\"playedTo\",\"at\":600000}")
+    assert p.app.scroll == 600000
 }

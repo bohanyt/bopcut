@@ -1,0 +1,132 @@
+/// Times as text, and typed text as times.
+namespace tempo
+
+priv fn sec(seconds: f64) -> Time { Time.seconds(seconds) }
+priv fn typed(text: str, rate: Rate) -> Option<Time> { (try Time.read(text, rate)).ok() }
+priv fn refused(text: str, rate: Rate) -> Option<Misread> { (try Time.read(text, rate)).err() }
+priv fn frame(rate: Rate, number: i64) -> Time { rate.grid().start_of(number) }
+
+test "minutes and seconds, with hours only when there are any" {
+    let r = Rate.AT_30
+    assert Time.ZERO.text(.Clock, r) == "0:00" && sec(90.0).text(.Clock, r) == "1:30" && sec(59.999).text(.Clock, r) == "0:59"
+    assert sec(3599.0).text(.Clock, r) == "59:59" && sec(3600.0).text(.Clock, r) == "1:00:00" && sec(3723.0).text(.Clock, r) == "1:02:03"
+    assert sec(360_000.0).text(.Clock, r) == "100:00:00"
+}
+
+test "tenths and hundredths show the one that has begun" {
+    let r = Rate.AT_30
+    assert sec(90.5).text(.Tenths, r) == "1:30.5" && sec(90.5).text(.Hundredths, r) == "1:30.50"
+    assert sec(1.999).text(.Tenths, r) == "0:01.9" && sec(1.999).text(.Hundredths, r) == "0:01.99"
+    assert sec(3661.25).text(.Tenths, r) == "1:01:01.2" && sec(3661.25).text(.Hundredths, r) == "1:01:01.25"
+    assert at(1199).text(.Hundredths, r) == "0:00.00" && at(1200).text(.Hundredths, r) == "0:00.01"
+}
+
+test "a time before zero has a minus, unless what is shown is zero" {
+    let r = Rate.AT_30
+    assert sec(-90.0).text(.Clock, r) == "-1:30" && sec(-0.5).text(.Clock, r) == "0:00" && sec(-0.05).text(.Tenths, r) == "0:00.0"
+    assert sec(-0.05).text(.Hundredths, r) == "-0:00.05" && sec(-3600.0).text(.Tenths, r) == "-1:00:00.0"
+    assert at(-124_000).text(.Frames, r) == "-00:00:01:01" && at(-1).text(.Frames, r) == "00:00:00:00"
+    assert Time.LEAST.text(.Clock, r) == "-20849998:16:29" && at(std.i64.MIN).text(.Clock, r) == "-20849998:16:29"
+}
+
+test "frames at rates with whole frames in a second" {
+    assert frame(Rate.AT_30, 2712).text(.Frames, Rate.AT_30) == "00:01:30:12" && at(10_851_999).text(.Frames, Rate.AT_30) == "00:01:30:12"
+    assert frame(Rate.AT_25, 93_099).text(.Frames, Rate.AT_25) == "01:02:03:24" && frame(Rate.AT_25, 93_100).text(.Frames, Rate.AT_25) == "01:02:04:00"
+    assert sec(360_000.0).text(.Frames, Rate.AT_60) == "100:00:00:00"
+    // Three digits where a second has more than a hundred frames.
+    assert frame(Rate { numerator: 120, denominator: 1 }, 239).text(.Frames, Rate { numerator: 120, denominator: 1 }) == "00:00:01:119"
+    // Nothing is left out there, so both shapes are the same.
+    assert frame(Rate.AT_30, 2712).text(.DropFrames, Rate.AT_30) == "00:01:30:12" && frame(Rate.AT_23_976, 1440).text(.DropFrames, Rate.AT_23_976) == "00:01:00:00"
+}
+
+test "at 29.97 and 59.94 frames are counted 30 and 60 to a second: non-drop" {
+    let r = Rate.AT_29_97
+    assert frame(r, 29).text(.Frames, r) == "00:00:00:29" && frame(r, 30).text(.Frames, r) == "00:00:01:00"
+    assert frame(r, 108_000).text(.Frames, r) == "01:00:00:00" && frame(r, 108_000) == sec(3603.6)
+    // One hour is 3.6 s short of that.
+    assert sec(3600.0).text(.Frames, r) == "00:59:56:12"
+    assert frame(Rate.AT_59_94, 59).text(.Frames, Rate.AT_59_94) == "00:00:00:59" && frame(Rate.AT_59_94, 216_000).text(.Frames, Rate.AT_59_94) == "01:00:00:00"
+    assert frame(Rate.AT_23_976, 24).text(.Frames, Rate.AT_23_976) == "00:00:01:00"
+}
+
+test "drop-frame leaves numbers out at each minute but the tenth" {
+    let r = Rate.AT_29_97
+    assert frame(r, 1799).text(.DropFrames, r) == "00:00:59;29" && frame(r, 1800).text(.DropFrames, r) == "00:01:00;02"
+    assert frame(r, 3597).text(.DropFrames, r) == "00:01:59;29" && frame(r, 3598).text(.DropFrames, r) == "00:02:00;02"
+    assert frame(r, 17_981).text(.DropFrames, r) == "00:09:59;29" && frame(r, 17_982).text(.DropFrames, r) == "00:10:00;00"
+    assert frame(r, 107_892).text(.DropFrames, r) == "01:00:00;00" && frame(r, 2_589_408).text(.DropFrames, r) == "24:00:00;00"
+    // It stays with the hour, but for a frame in ten hours.
+    assert sec(3600.0).text(.DropFrames, r) == "01:00:00;00" && sec(36_000.0).text(.DropFrames, r) == "10:00:00;01"
+    let double = Rate.AT_59_94
+    assert frame(double, 3599).text(.DropFrames, double) == "00:00:59;59" && frame(double, 3600).text(.DropFrames, double) == "00:01:00;04"
+    assert frame(double, 35_964).text(.DropFrames, double) == "00:10:00;00" && frame(double, 215_784).text(.DropFrames, double) == "01:00:00;00"
+}
+
+test "what people type is read by its number of parts" {
+    let r = Rate.AT_30
+    assert typed("90", r) == .Some(sec(90.0)) && typed("1:30", r) == .Some(sec(90.0)) && typed("1:30.5", r) == .Some(sec(90.5))
+    assert typed("0:01:30:12", r) == .Some(at(10_848_000)) && typed("1:02:03", r) == .Some(sec(3723.0)) && typed("90:00", r) == .Some(sec(5400.0))
+    assert typed("100:00:00", r) == .Some(sec(360_000.0)) && typed("0", r) == .Some(Time.ZERO) && typed("007", r) == .Some(sec(7.0))
+}
+
+test "spaces, a comma, a sign and a missing zero are taken" {
+    let r = Rate.AT_30
+    assert typed("  1:30 ", r) == .Some(sec(90.0)) && typed("1 : 30", r) == .Some(sec(90.0)) && typed("\t0 :01: 30 :12\t", r) == .Some(at(10_848_000))
+    assert typed("1:30\r\n", r) == .Some(sec(90.0))
+    assert typed("1:30,25", r) == .Some(sec(90.25)) && typed("90.5", r) == .Some(sec(90.5)) && typed(".5", r) == .Some(sec(0.5)) && typed("1:.5", r) == .Some(sec(60.5))
+    assert typed("-1:30", r) == .Some(sec(-90.0)) && typed("+2", r) == .Some(sec(2.0)) && typed(" - 0:00:00:01", r) == .Some(at(-4000))
+}
+
+test "a fraction of a second goes to the nearest tick" {
+    let r = Rate.AT_30
+    assert typed("0.0000042", r) == .Some(Time.TICK) && typed("0.0000041", r) == .Some(Time.ZERO) && typed("0.00000625", r) == .Some(Time.TICK)
+    assert typed("0.999999999999", r) == .Some(sec(1.0)) && typed("1.123456789", r) == .Some(at(134_815))
+}
+
+test "text with frames gives the first tick of that frame" {
+    let r = Rate.AT_29_97
+    assert typed("0:01:30:12", r) == .Some(at(10_858_848)) && typed("01:00:00:00", r) == .Some(sec(3603.6))
+    assert typed("00:01:00;02", r) == .Some(at(7_207_200)) && typed("01:00:00;00", r) == .Some(at(431_999_568)) && typed("00:10:00;00", r) == .Some(at(71_999_928))
+    // `;` makes the last part frames, with fewer parts too.
+    assert typed("1:00;02", r) == .Some(at(7_207_200)) && typed("59;29", r) == .Some(frame(r, 1799))
+    assert typed("00:01:00;04", Rate.AT_59_94) == .Some(at(7_207_200)) && typed("1:30;12", Rate.AT_30) == .Some(at(10_848_000))
+    let odd = Rate { numerator: 144, denominator: 1 }
+    assert typed("0:00:00:01", odd) == .Some(at(834)) && typed("0:00:01:00", odd) == .Some(sec(1.0))
+}
+
+test "nonsense is refused with its reason" {
+    let r = Rate.AT_30
+    assert refused("", r) == .Some(.Empty) && refused("   ", r) == .Some(.Empty) && refused("-", r) == .Some(.NoNumber)
+    assert refused("abc", r) == .Some(.Strange(0)) && refused("1h", r) == .Some(.Strange(1)) && refused("1e3", r) == .Some(.Strange(1))
+    assert refused("1 30", r) == .Some(.Strange(2)) && refused("1:30 x", r) == .Some(.Strange(5)) && refused("1.5.5", r) == .Some(.Strange(3))
+    assert refused("1::30", r) == .Some(.NoNumber) && refused(":30", r) == .Some(.NoNumber) && refused("30:", r) == .Some(.NoNumber) && refused("5.", r) == .Some(.NoNumber)
+    assert refused("1:75", r) == .Some(.SecondsOver59) && refused("1:75:00", r) == .Some(.MinutesOver59) && refused("0:00:60:00", r) == .Some(.SecondsOver59)
+    assert refused("1:2:3:4:5", r) == .Some(.TooManyParts) && refused("1;2;3", r) == .Some(.Strange(3)) && refused("1;2:3", r) == .Some(.Strange(3))
+    assert refused("0:00:01:30", r) == .Some(.FramesOver(29)) && refused("0:00:01:24", Rate.AT_23_976) == .Some(.FramesOver(23))
+    assert refused("0:00:01:12.5", r) == .Some(.FractionWithFrames) && refused("1:30;12.5", r) == .Some(.FractionWithFrames)
+    assert refused("1.5:30", r) == .Some(.Strange(3))
+}
+
+test "drop-frame text is refused where there is none, and for a number that is left out" {
+    assert refused("0:01;02", Rate.AT_23_976) == .Some(.NoDropFrames)
+    assert refused("00:01:00;00", Rate.AT_29_97) == .Some(.LeftOut(2)) && refused("00:01:00;01", Rate.AT_29_97) == .Some(.LeftOut(2))
+    assert refused("00:01:00;03", Rate.AT_59_94) == .Some(.LeftOut(4)) && typed("00:20:00;00", Rate.AT_29_97) == .Some(frame(Rate.AT_29_97, 35_964))
+    // With `:` the same text is a frame like any other.
+    assert typed("00:01:00:00", Rate.AT_29_97) == .Some(frame(Rate.AT_29_97, 1800))
+}
+
+test "a time too long for a project is refused" {
+    let r = Rate.AT_30
+    assert refused("9999999999999999", r) == .Some(.TooLong) && refused("999999999999:00:00", r) == .Some(.TooLong)
+    assert refused("75059993790", r) == .Some(.TooLong) && typed("75059993789", r) == .Some(at(9_007_199_254_680_000))
+    assert refused("75059993789.9", r) == .Some(.TooLong) && refused("20849998:16:29:29", r) == .Some(.TooLong)
+    assert typed("20849998:16:29:14", r) == .Some(at(9_007_199_254_736_000))
+}
+
+test "every reason has words for a person" {
+    assert Misread.FramesOver(29).message() == "Frames go up to 29 at this frame rate."
+    assert Misread.LeftOut(2).message() == "Drop-frame time has no such frame: this minute begins at frame 2."
+    for why in [Misread.Empty, Misread.Strange(0), Misread.NoNumber, Misread.TooManyParts, Misread.MinutesOver59, Misread.SecondsOver59, Misread.FractionWithFrames, Misread.NoDropFrames, Misread.TooLong] {
+        assert why.message().len() > 10
+    }
+}

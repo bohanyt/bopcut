@@ -1,0 +1,219 @@
+/// The end of every action: what has to follow does, then the table becomes edits.
+namespace timeline
+
+priv fn finish(s: project.Scene, how: How, mut ids: Ids, move w: Work) -> Vec<project.Edit> fails { Refusal } {
+    close_freed(s, mut w)
+    start_main(s, mut w)
+    follow(s, how, mut ids, mut w)
+    make_room(s, mut ids, mut w)
+    check_room(s, w)?
+    edits_of(s, mut w)
+}
+
+/// The parts of `freed` where nothing plays now, in their order.
+priv fn clear_spans(w: Work, freed: Vec<Span>, pieces: Vec<u64>) -> Vec<Span> {
+    let spans = freed.clone()
+    spans.sort_by({ a, b => a.from.cmp(b.from) })
+    let out: Vec<Span> = []
+    let done = clock.MediaTime { ticks: std.i64.MIN }
+    for x in spans {
+        let from = done.max(x.from)
+        for i in pieces {
+            let p = w.pieces[i]
+            if end_of(p) <= from || p.start >= x.to { continue }
+            if p.start > from { out.push(Span { from, to: p.start }) }
+            from = from.max(end_of(p))
+        }
+        if from < x.to { out.push(Span { from, to: x.to }) }
+        done = done.max(x.to)
+    }
+    out
+}
+
+/// It never closes up by itself: it is locked, or its place comes from another clip.
+priv fn is_wall(s: project.Scene, w: Work, i: u64) -> bool { w.pieces[i].locked || leader(s, w, i).is_some() }
+
+/// The clip that says where this one goes: that of its words, its transition or its picture.
+priv fn leader(s: project.Scene, w: Work, i: u64) -> Option<u64> {
+    let c = clip_of(s, w, i)
+    if c.links.caption_of is .Some(id) { return find_piece(s, w, id) }
+    if c.links.transition_of is .Some(id) { return find_piece(s, w, id) }
+    if w.pieces[i].touched || i >= w.old || !(c.content is .Sound(_)) { return .None }
+    for j in 0..w.old { if sounds_for(s, w, i, j) { return .Some(j) } }
+    .None
+}
+
+/// Whether `i` is the sound taken out of the video `j`, and still plays along with it.
+priv fn sounds_for(s: project.Scene, w: Work, i: u64, j: u64) -> bool {
+    let sound = old_clip(s, w, i)
+    let video = old_clip(s, w, j)
+    if video.source_audio || !(video.content is .Video(_)) || !(sound.content is .Sound(_)) { return false }
+    plays_along(sound, video)
+}
+
+/// The same moment of the same media at the same time, at the same speed.
+priv fn plays_along(sound: project.Clip, video: project.Clip) -> bool {
+    if video.media() != sound.media() || !same_speed(video.retime, sound.retime) { return false }
+    if sound.start >= video.end() || video.start >= sound.end() { return false }
+    let apart = media_time(video, sound.start).sub(sound.trim_start).ticks
+    apart.abs() <= 120
+}
+
+priv fn same_speed(a: Option<project.Retime>, b: Option<project.Retime>) -> bool {
+    let one = Speed.of(a)
+    let two = Speed.of(b)
+    if one.steps.len() != two.steps.len() || (one.steps.is_empty() && one.rate != two.rate) { return false }
+    for i in 0..one.steps.len() {
+        if one.steps[i].time != two.steps[i].time || one.steps[i].rate != two.steps[i].rate || one.steps[i].way != two.steps[i].way { return false }
+    }
+    true
+}
+
+/// The clips after what went close up. Those behind a locked clip don't: they would run into it.
+priv fn close_freed(s: project.Scene, mut w: Work) {
+    for row in 0..w.rows.len() {
+        if w.rows[row].freed.is_empty() { continue }
+        let pieces = on_row(w, row)
+        let clear = clear_spans(w, w.rows[row].freed, pieces)
+        let shift = clock.MediaTime.ZERO
+        let next: u64 = 0
+        for i in pieces {
+            while next < clear.len() && clear[next].to <= w.pieces[i].start {
+                shift = shift.add(clear[next].to.sub(clear[next].from))
+                next += 1
+            }
+            if is_wall(s, w, i) { shift = clock.MediaTime.ZERO } else { carry(mut w, i, shift.neg()) }
+        }
+    }
+}
+
+priv fn carry(mut w: Work, i: u64, by: clock.MediaTime) {
+    w.pieces[i].start = w.pieces[i].start.add(by)
+    w.pieces[i].carried = w.pieces[i].carried.add(by)
+}
+
+/// The main track starts at 0. A clip that was put first goes there alone; when the first one left, the
+/// others move up together, as far as a clip that is locked or was put where it is. A gap the file came with stays.
+priv fn start_main(s: project.Scene, mut w: Work) {
+    let row = main_row(w)
+    let pieces = on_row(w, row)
+    if pieces.is_empty() { return }
+    let first = w.pieces[pieces[0]].start
+    if w.pieces[pieces[0]].placed { return carry(mut w, pieces[0], first.neg()) }
+    let was: Option<clock.MediaTime> = .None
+    for c in s.tracks.main.clips { if was is .Some(x) { was = .Some(x.min(c.start)) } else { was = .Some(c.start) } }
+    if was is .Some(x) && first <= x { return }
+    for i in pieces {
+        if is_wall(s, w, i) || w.pieces[i].placed { return }
+        carry(mut w, i, first.neg())
+    }
+}
+
+priv fn meet(a: Piece, b: Piece) -> bool { a.start < end_of(b) && b.start < end_of(a) }
+
+/// The two were on one track before and overlapped there: a file can have that.
+priv fn met_before(s: project.Scene, w: Work, a: u64, b: u64) -> bool {
+    if a >= w.old || b >= w.old { return false }
+    let c = old_clip(s, w, a)
+    let d = old_clip(s, w, b)
+    w.pieces[a].was == w.pieces[b].was && c.start < d.end() && d.start < c.end()
+}
+
+/// Whether the piece is on another one that it wasn't on before.
+priv fn collides(s: project.Scene, w: Work, i: u64) -> bool {
+    let row = w.pieces[i].row
+    for j in 0..w.pieces.len() {
+        if j == i || w.pieces[j].row != row || w.pieces[j].gone { continue }
+        if meet(w.pieces[i], w.pieces[j]) && !met_before(s, w, i, j) { return true }
+    }
+    false
+}
+
+/// What follows another clip goes to a track with room for it, the nearest or a new one.
+priv fn make_room(s: project.Scene, mut ids: Ids, mut w: Work) {
+    for i in 0..w.pieces.len() {
+        if w.pieces[i].gone || !w.pieces[i].follows || !collides(s, w, i) { continue }
+        let row = w.pieces[i].row
+        w.pieces[i].row = NOWHERE
+        let here = order_of(w, row)
+        let best: Option<u64> = .None
+        let far = std.u64.MAX
+        for at in 0..w.order.len() {
+            let other = w.order[at]
+            let away = if at > here { at - here } else { here - at }
+            if away >= far || w.rows[other].layer == .Main || w.rows[other].locked || w.rows[other].kind != w.rows[row].kind { continue }
+            if !is_free(w, other, w.pieces[i].start, end_of(w.pieces[i])) { continue }
+            best = .Some(other)
+            far = away
+        }
+        let kind = w.rows[row].kind.clone()
+        let above = if kind == .Audio || w.rows[row].layer == .Main { new_index(w, kind) } else { here }
+        w.pieces[i].row = best ?? put_row(s, mut w, mut ids, above, move kind)
+    }
+}
+
+priv fn new_index(w: Work, kind: project.TrackKind) -> u64 { if kind == .Audio { order_of(w, main_row(w)) + 1 } else { order_of(w, main_row(w)) } }
+
+/// Refuses when two clips would play at once on a track.
+priv fn check_room(s: project.Scene, w: Work) fails { Refusal } {
+    for row in 0..w.rows.len() {
+        let open: Vec<u64> = []
+        for i in on_row(w, row) {
+            let start = w.pieces[i].start
+            open.retain({ j => end_of(w.pieces[j]) > start })
+            for j in open { if meet(w.pieces[i], w.pieces[j]) && !met_before(s, w, i, j) { fail .NoRoom } }
+            open.push(i)
+        }
+    }
+}
+
+priv fn edits_of(s: project.Scene, mut w: Work) -> Vec<project.Edit> {
+    let e = emit_for(s)
+    for row in 0..w.rows.len() { if !w.rows[row].keeps && !has_clips(w, row) { w.rows[row].gone = true } }
+    // From the bottom up, so that the track a new one goes above is there.
+    let below: Option<u64> = .None
+    for k in 0..w.order.len() {
+        let row = w.order[w.order.len() - 1 - k]
+        let is_new = w.rows[row].at.is_none()
+        if is_new && w.rows[row].gone { continue }
+        if is_new {
+            let before: Option<str> = if below is .Some(next) && w.rows[next].layer == w.rows[row].layer { .Some(w.rows[next].id.clone()) } else { .None }
+            if std.mem.take(mut w.rows[row].track) is .Some(track) { emit_track(mut e, track.take(), before) }
+        }
+        below = .Some(row)
+    }
+    for i in 0..w.old { if w.pieces[i].gone { emit_clip_gone(mut e, w.rows[w.pieces[i].was].id, w.pieces[i].id) } }
+    for i in 0..w.pieces.len() {
+        let p = w.pieces[i]
+        if p.gone { continue }
+        let track = w.rows[p.row].id
+        if i >= w.old { emit_clip(mut e, track, whole_clip(s, w, i)) } else if w.rows[w.pieces[i].was].id != track { emit_clip_move(mut e, p.id, w.rows[w.pieces[i].was].id, track) }
+    }
+    for i in 0..w.old {
+        let p = w.pieces[i]
+        let c = old_clip(s, w, i)
+        if p.gone || (p.clip.is_none() && p.start == c.start && p.duration == c.duration && p.trim_start == c.trim_start && p.trim_end == c.trim_end) { continue }
+        emit_difference(mut e, c, whole_clip(s, w, i))
+    }
+    for r in w.rows { if r.gone && r.at.is_some() { emit_track_gone(mut e, r.id) } }
+    if s.angles is .Some(angles) {
+        if angles.tracks.any({ id => w.rows.any({ r => r.gone && r.id == id }) }) {
+            let left = angles.clone()
+            left.tracks.retain({ id => !w.rows.any({ r => r.gone && r.id == id }) })
+            emit_scene_change(mut e, .Angles(.Some(move left)))
+        }
+    }
+    e.edits
+}
+
+/// The clip with its own times put in.
+priv fn whole_clip(s: project.Scene, w: Work, i: u64) -> project.Clip {
+    let c = clip_of(s, w, i).to_owned()
+    let p = w.pieces[i]
+    c.id = p.id.clone()
+    c.start = p.start
+    c.duration = p.duration
+    c.trim_start = p.trim_start
+    c.trim_end = p.trim_end
+    c
+}

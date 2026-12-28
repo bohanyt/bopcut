@@ -1,32 +1,29 @@
 // Starts the page: the toolkit's own host (toolkit/host.js, unchanged) and what it does not have.
-import { onFrame, report, send, wake } from "./bridge.js";
+import { onFrame, plays, projectText, report, send, wake } from "./bridge.js";
 import { loseGraphics, stats } from "./draw/renderer.js";
-import { acceptDrops, openProject } from "./drop.js";
+import { acceptDrops } from "./drop.js";
+import { filmsReady } from "./film.js";
 import { passKeys } from "./keys.js";
-import { media } from "./media.js";
 import { passRightClicks } from "./pointer.js";
 import { addPreview } from "./preview.js";
+import { offerSaves, openFolder, openProject } from "./projects.js";
 import { scrollQuick } from "./quick.js";
-import { addSamples } from "./sample.js";
+import { grantWishes } from "./reverse.js";
 
 const surface = document.getElementById("surface");
-addPreview(surface);
+const player = addPreview(surface);
+offerSaves();
+grantWishes();
 
-// The interface says how high it wants to be; that changes with the number of tracks.
-let height = 0;
 let texts = [];
-onFrame(({ state, runs }) => {
+onFrame(({ runs }) => {
 	texts = runs;
-	if (!state?.height || state.height === height) return;
-	height = state.height;
-	surface.style.height = `${height}px`;
 });
 
 const firstFrame = new Promise((done) => onFrame(done));
 await import("./toolkit/host.js");
 await firstFrame;
 
-for (const info of addSamples()) send({ kind: "media", media: info });
 passKeys();
 passRightClicks(surface);
 scrollQuick(surface);
@@ -44,10 +41,20 @@ onFrame(() => {
 window.editor = {
 	send,
 	report,
+	plays,
+	projectText,
 	openProject,
-	media,
 	stats,
 	loseGraphics,
+	filmsReady,
 	texts: () => texts,
+	picture: () => player.picture,
+	sounds: () => player.sounds,
 };
 wake();
+
+const folder = new URLSearchParams(location.search).get("project");
+if (folder)
+	openFolder(folder).catch((error) =>
+		send({ kind: "note", text: error.message }),
+	);

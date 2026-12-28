@@ -1,0 +1,98 @@
+/// Trimming, splitting and deleting.
+namespace timeline
+
+test "an end moves as far as the clip, its media and its neighbours let it" {
+    let s = scene_of("video v: c 0-2\nmain m: a 0-2 +3, b 4-6")
+    let one = after(s, trim_end(s, steady(), mut fresh(), ["a"], sec(-0.5))?)?
+    assert look(one) == "video v: c 0-2\nmain m: a 0-1.5 +3, b 4-6" && one.tracks.main.clips[0].trim_end == sec(15.5)
+    assert look(after(s, trim_end(s, steady(), mut fresh(), ["a"], sec(9.0))?)?) == "video v: c 0-2\nmain m: a 0-4 +3, b 4-6"
+    assert look(after(s, trim_end(s, steady(), mut fresh(), ["c"], sec(50.0))?)?) == "video v: c 0-20\nmain m: a 0-2 +3, b 4-6"
+    assert look(after(s, trim_end(s, steady(), mut fresh(), ["c"], sec(-50.0))?)?) == "video v: c 0-0.033\nmain m: a 0-2 +3, b 4-6"
+    // All of them move by what the one with the least room can.
+    assert look(after(s, trim_end(s, steady(), mut fresh(), ["a", "c"], sec(5.0))?)?) == "video v: c 0-4\nmain m: a 0-4 +3, b 4-6"
+    // Whole frames.
+    assert look(after(s, trim_end(s, steady(), mut fresh(), ["a"], sec(0.05))?)?) == "video v: c 0-2\nmain m: a 0-2.067 +3, b 4-6"
+    assert trim_end(s, steady(), mut fresh(), ["a"], sec(0.01))?.is_empty()
+}
+
+test "a start moves with its media" {
+    let s = scene_of("video v: c 1-3 +0.5, d 5-7\ntext t: w 1-2\nmain m: a 0-2 +3")
+    let one = after(s, trim_start(s, steady(), mut fresh(), ["c"], sec(0.5))?)?
+    assert look(one) == "video v: c 1.5-3 +1, d 5-7\ntext t: w 1-2\nmain m: a 0-2 +3"
+    // Back to the start of the media, and of the clip before.
+    assert look(after(s, trim_start(s, steady(), mut fresh(), ["c"], sec(-3.0))?)?) == "video v: c 0.5-3, d 5-7\ntext t: w 1-2\nmain m: a 0-2 +3"
+    assert trim_start(s, steady(), mut fresh(), ["d"], sec(-3.0))?.is_empty()
+    // A text has no media, and the first clip of the main track goes back to 0.
+    assert look(after(s, trim_start(s, steady(), mut fresh(), ["w"], sec(-3.0))?)?) == "video v: c 1-3 +0.5, d 5-7\ntext t: w 0-2\nmain m: a 0-2 +3"
+    assert look(after(s, trim_start(s, steady(), mut fresh(), ["a"], sec(0.5))?)?) == "video v: c 1-3 +0.5, d 5-7\ntext t: w 1-2\nmain m: a 0-1.5 +3.5"
+}
+
+test "at double speed a trim takes twice the media" {
+    let s = scene_of("main m: a 0-2, b 2-4 +4")
+    s.tracks.main.clips[1].retime = .Some(project.Retime { rate: 2.0 })
+    s.tracks.main.clips[1].trim_end = sec(12.0)
+    let left = after(s, trim_start(s, steady(), mut fresh(), ["b"], sec(1.0))?)?
+    assert look(left) == "main m: a 0-2, b 3-4 +6"
+    let right = after(s, trim_end(s, steady(), mut fresh(), ["b"], sec(-1.0))?)?
+    assert right.tracks.main.clips[1].trim_end == sec(14.0)
+    assert look(after(s, trim_end(s, steady(), mut fresh(), ["b"], sec(50.0))?)?) == "main m: a 0-2, b 2-10 +4"
+}
+
+test "keys stay on their pictures when the start moves" {
+    let s = scene_of("main m: a 0-4")
+    let key = project.Keyframe { id: "k", time: sec(1.0), value: .Number(0.5) }
+    let rule = project.Params.new()
+    rule.set("kind", .Text("wiggle"))
+    s.tracks.main.clips[0].animations = [
+        project.Animation { path: "opacity", channels: .One(project.Channel { keys: [move key] }) }
+        project.Animation { path: "transform.rotate", channels: .One(project.Channel { rule: .Some(move rule) }) }
+    ]
+    let out = after(s, trim_start(s, steady(), mut fresh(), ["a"], sec(3.0))?)?
+    let a = out.tracks.main.clips[0]
+    assert a.animations[0].channels is .One(channel) && channel.keys[0].time == sec(-2.0)
+    assert a.animations[1].channels is .One(channel) && channel.rule is .Some(rule) && rule.number("shift") == .Some(360_000.0)
+    let back = after(out, trim_start(out, steady(), mut fresh(), ["a"], sec(-3.0))?)?
+    assert back.tracks.main.clips[0].animations[0].channels is .One(channel) && channel.keys.len() == 1
+}
+
+test "a split shares out the media" {
+    let s = scene_of("text t: w 0-4\nmain m: a 0-2, b 2-5 +1\naudio x: s 0-5")
+    s.tracks.main.clips[1].params.set("fadeIn", .Number(0.5))
+    s.tracks.main.clips[1].params.set("fadeOut", .Number(0.25))
+    s.tracks.main.clips[1].agent_id = .Some("hero")
+    s.tracks.main.clips[1].group = .Some("g")
+    let out = after(s, split(s, steady(), mut fresh(), ["a", "b", "w", "s"], sec(3.0), .Both)?)?
+    assert look(out) == "text t: w 0-3, n2 3-4 +3\nmain m: a 0-2, b 2-3 +1, n1 3-5 +2\naudio x: s 0-3, n3 3-5 +3"
+    let b = out.tracks.main.clips[1]
+    let right = out.tracks.main.clips[2]
+    assert b.trim_end == sec(18.0) && right.trim_end == sec(16.0)
+    assert b.params.number("fadeIn") == .Some(0.5) && b.params.number("fadeOut") == .Some(0.0)
+    assert right.params.number("fadeIn") == .Some(0.0) && right.params.number("fadeOut") == .Some(0.25)
+    assert b.agent_id.is_some() && right.agent_id.is_none() && right.group == .Some("g") && right.name == "b"
+    assert split(s, steady(), mut fresh(), ["a", "b"], sec(2.0), .Both)?.is_empty()
+}
+
+test "a split can keep one part, and closes the gap when asked" {
+    let s = scene_of("main m: a 0-2, b 2-5, d 5-6")
+    assert look(after(s, split(s, steady(), mut fresh(), ["b"], sec(3.0), .Left)?)?) == "main m: a 0-2, b 2-3, d 5-6"
+    assert look(after(s, split(s, steady(), mut fresh(), ["b"], sec(3.0), .Right)?)?) == "main m: a 0-2, b 3-5 +1, d 5-6"
+    assert look(after(s, split(s, closing(.Main), mut fresh(), ["b"], sec(3.0), .Left)?)?) == "main m: a 0-2, b 2-3, d 3-4"
+    assert look(after(s, split(s, closing(.Main), mut fresh(), ["b"], sec(3.0), .Right)?)?) == "main m: a 0-2, b 2-4 +1, d 4-5"
+}
+
+test "deleting leaves a gap, or closes it on the tracks asked for" {
+    let s = scene_of("text t: w 0-1, v 2-3\nmain m: a 0-2, b 2-5, d 6-7\naudio x: s 0-5")
+    assert look(after(s, delete(s, steady(), mut fresh(), ["b", "w"])?)?) == "text t: v 2-3\nmain m: a 0-2, d 6-7\naudio x: s 0-5"
+    assert look(after(s, delete(s, closing(.Main), mut fresh(), ["b", "w"])?)?) == "text t: v 2-3\nmain m: a 0-2, d 3-4\naudio x: s 0-5"
+    assert look(after(s, delete(s, closing(.All), mut fresh(), ["b", "w", "s"])?)?) == "text t: v 1-2\nmain m: a 0-2, d 3-4"
+    // The main track starts at 0 whatever the setting.
+    assert look(after(s, delete(s, steady(), mut fresh(), ["a"])?)?) == "text t: w 0-1, v 2-3\nmain m: b 0-3, d 4-5\naudio x: s 0-5"
+}
+
+test "clips behind a locked one don't close up" {
+    let s = scene_of("main m: a 0-2, b 2-5, d! 5-6, e 6-7, f 8-9")
+    assert look(after(s, delete(s, closing(.Main), mut fresh(), ["b", "e"])?)?) == "main m: a 0-2, d 5-6, f 7-8"
+    let lead = scene_of("main m: a 0-2, b 2-5, d! 5-6")
+    assert look(after(lead, delete(lead, steady(), mut fresh(), ["a"])?)?) == "main m: b 0-3, d 5-6"
+    assert (try delete(s, steady(), mut fresh(), ["d"])) is .Err(.Locked)
+}

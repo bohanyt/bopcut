@@ -25,16 +25,14 @@ pub const MULTICAM_VERSION: i64 = 32
 priv const PROJECT_FIELDS: [str; 6] = ["metadata", "scenes", "currentSceneId", "settings", "version", "timelineViewState"]
 
 /// Opens a project file. What this package has no type for is kept, and `save` writes it again.
+/// Run `repaired` on the result: a file can lack things the editor counts on, such as a main scene.
 pub fn open(text: str) -> Project fails { Damage } {
     let doc = std.json.Doc.parse(text) catch { bad => fail not_json(text, bad) }
     let r = Reader {}
     let n = doc.root()
     check_version(mut r, n)?
-    need_fields(r, n, ["metadata", "scenes", "settings"])?
-    let p = Project {
-        metadata: Metadata { id: "" }, scenes: []
-        settings: Settings { fps: clock.FrameRate.FPS_30, canvas: Size { width: 0.0, height: 0.0 } }
-    }
+    need_fields(r, n, ["metadata"])?
+    let p = Project { metadata: Metadata { id: "" }, scenes: [], settings: Settings { fps: clock.FrameRate.FPS_30, canvas: DEFAULT_CANVAS } }
     p.layout = read_fields(mut r, n, PROJECT_FIELDS) { r, key, at =>
         match key {
             "metadata" => p.metadata = read_metadata(mut r, at)?,
@@ -47,8 +45,6 @@ pub fn open(text: str) -> Project fails { Damage } {
         }
         true
     }?
-    let ids: Set<str> = Set.new()
-    for s in p.scenes { if !ids.insert(s.id.clone()) { fail damage_at(r, "two scenes have the id \"${s.id}\"") } }
     if has_multicam(p) { p.version = VERSION }
     p
 }
@@ -61,9 +57,9 @@ pub fn save(p: Project) -> str {
     write_fields(mut w, p.layout, PROJECT_FIELDS) { w, key =>
         match key {
             "metadata" => write_metadata(mut w, p.metadata),
-            "scenes" => write_list(mut w, p.scenes) { w, s => write_scene(mut w, s) },
+            "scenes" => if wants(w, !p.scenes.is_empty()) { write_list(mut w, p.scenes) { w, s => write_scene(mut w, s) } },
             "currentSceneId" => if wants(w, !p.current_scene.is_empty()) { write_text(mut w, p.current_scene) },
-            "settings" => write_settings(mut w, p.settings),
+            "settings" => if wants(w, !says_the_usual(p.settings)) { write_settings(mut w, p.settings) },
             "version" => write_whole(mut w, version),
             "timelineViewState" => if p.view_state is .Some(v) { write_view_state(mut w, v) },
             _ => {}
@@ -91,8 +87,35 @@ priv fn not_json(text: str, bad: std.json.Bad) -> Damage {
     if text.trim().is_empty() { return Damage { place: "", why: "the file is empty" } }
     if at >= text.len() { return Damage { place: "", why: "the file stops too early" } }
     let spot = bad.location(text)
+    let depth = depth_at(text, at)
+    if depth >= MAX_DEPTH { return Damage { place: "line ${spot.line}, column ${spot.column}", why: "the file has lists inside lists $depth deep, more than this editor reads" } }
     let from = text.floor_char_boundary(at - std.num.min(at, 30))
     let to = text.floor_char_boundary(std.num.min(at + 10, text.len()))
     let near: view str = text[from..to]
     Damage { place: "line ${spot.line}, column ${spot.column}", why: "the file is damaged near `$near`" }
+}
+
+/// A project is some twenty levels deep. The parser stops between 100 and 1,000.
+priv const MAX_DEPTH: u64 = 100
+
+/// How many lists and objects are open at byte `at`.
+priv fn depth_at(text: str, at: u64) -> u64 {
+    let bytes: [u8] = text
+    let depth: u64 = 0
+    let in_text = false
+    let i: u64 = 0
+    while i < at {
+        let b = bytes[i]
+        if in_text {
+            if b == '\\' { i += 1 } else if b == '"' { in_text = false }
+        } else if b == '"' {
+            in_text = true
+        } else if b == '[' || b == '{' {
+            depth += 1
+        } else if (b == ']' || b == '}') && depth > 0 {
+            depth -= 1
+        }
+        i += 1
+    }
+    depth
 }

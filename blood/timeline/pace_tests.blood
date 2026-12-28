@@ -1,0 +1,128 @@
+/// Speed, playing backwards, and sound as a clip of its own.
+namespace timeline
+
+priv fn at_rate(rate: f64) -> Option<project.Retime> { .Some(project.Retime { rate }) }
+priv fn point(time: f64, rate: f64, easing: Option<str>) -> project.SpeedPoint { project.SpeedPoint { time: sec(time), rate, easing: easing.clone() } }
+
+priv fn near(a: f64, b: f64) -> bool { (a - b).abs() < 0.001 }
+
+test "a ramp plays its media at the speed between its points" {
+    let c = scene_of("main m: a 0-4").tracks.main.clips[0].clone()
+    c.retime = .Some(project.Retime { points: [point(0.0, 1.0, .None), point(8.0, 3.0, .None)] })
+    // 8 s of media at 2 on average take 4 s. The way there is smooth, or straight, or none.
+    assert near(media_time(c, sec(4.0)).to_seconds(), 8.0) && near(media_time(c, sec(0.5)).to_seconds(), 0.5147)
+    c.retime = .Some(project.Retime { points: [point(0.0, 1.0, .Some("linear")), point(8.0, 3.0, .None)] })
+    assert near(media_time(c, sec(1.0)).to_seconds(), 1.25) && near(media_time(c, sec(5.0)).to_seconds(), 11.0)
+    c.retime = .Some(project.Retime { points: [point(1.0, 1.0, .Some("hold")), point(3.0, 3.0, .None)] })
+    assert near(media_time(c, sec(2.5)).to_seconds(), 2.5) && near(media_time(c, sec(4.0)).to_seconds(), 6.0)
+    let speed = Speed.of(c.retime)
+    for tenth in 0i64..60 {
+        let time = sec(tenth.to_f64() / 10.0)
+        assert speed.time_between(sec(0.5), speed.media_after(sec(0.5), time)).sub(time).ticks.abs() <= 1
+    }
+}
+
+test "stored speeds are ones the editor can play" {
+    assert stored_speed(project.Retime { rate: 1.0 }).is_none()
+    assert stored_speed(project.Retime { rate: 9.0 }) is .Some(r) && r.rate == 5.0
+    assert stored_speed(project.Retime { rate: 0.001 }) is .Some(r) && r.rate == 0.01
+    let messy = project.Retime { points: [point(2.0, 3.0, .None), point(1.0, 0.5, .None), point(2.0, 9.0, .None), point(3.0, 0.0, .None)] }
+    assert stored_speed(messy) is .Some(r) && r.points.len() == 2 && r.points[0].rate == 0.5 && r.points[1].rate == 5.0
+    assert stored_speed(project.Retime { points: [point(2.0, 3.0, .None)] }) is .Some(r) && r.points.is_empty() && r.rate == 3.0
+}
+
+test "a faster clip is shorter, a slower one needs room or makes it" {
+    let s = scene_of("text t: c 3-4\nmain m: a 0-2, b 2-6 +1, d 6-8")
+    s.tracks.overlay[0].clips[0].links.caption_of = .Some("b")
+    let fast = after(s, set_speed(s, steady(), mut fresh(), ["b"], at_rate(2.0))?)?
+    assert look(fast) == "text t: c 2.5-3\nmain m: a 0-2, b 2-4 +1, d 6-8" && fast.tracks.main.clips[1].trim_end == sec(15.0)
+    assert look(after(s, set_speed(s, closing(.Main), mut fresh(), ["b"], at_rate(2.0))?)?) == "text t: c 2.5-3\nmain m: a 0-2, b 2-4 +1, d 4-6"
+    let refused = try set_speed(s, steady(), mut fresh(), ["b"], at_rate(0.5))
+    assert refused is .Err(why) && why.message() == "This speed would overlap the next clip. Turn on Ripple or make room on the track."
+    assert look(after(s, set_speed(s, closing(.Main), mut fresh(), ["b"], at_rate(0.5))?)?) == "text t: c 4-6\nmain m: a 0-2, b 2-10 +1, d 10-12"
+    // And back to where it was.
+    assert look(after(fast, set_speed(fast, steady(), mut fresh(), ["b"], .None)?)?) == look(s)
+    assert (try set_speed(s, steady(), mut fresh(), ["c"], at_rate(2.0))) is .Err(.NoSpeed)
+}
+
+test "a locked clip is a wall for a slower one" {
+    let s = scene_of("main m: a 0-2, b 2-3, d! 5-6")
+    assert look(after(s, set_speed(s, closing(.Main), mut fresh(), ["a"], at_rate(0.5))?)?) == "main m: a 0-4, b 4-5, d 5-6"
+    assert (try set_speed(s, closing(.Main), mut fresh(), ["a"], at_rate(0.25))) is .Err(.SpeedMeetsLocked)
+}
+
+test "keys stay on their pictures at another speed" {
+    let s = scene_of("main m: a 0-4")
+    let key = project.Keyframe { id: "k", time: sec(2.0), value: .Number(0.5), right: .Some(project.Handle { dt: sec(1.0), dv: 0.0 }) }
+    s.tracks.main.clips[0].animations = [project.Animation { path: "opacity", channels: .One(project.Channel { keys: [move key] }) }]
+    let out = after(s, set_speed(s, steady(), mut fresh(), ["a"], at_rate(2.0))?)?
+    assert out.tracks.main.clips[0].animations[0].channels is .One(channel) && channel.keys[0].time == sec(1.0) && channel.keys[0].right == .Some(project.Handle { dt: sec(0.5), dv: 0.0 })
+}
+
+/// A video with its sound taken out.
+priv fn apart() -> project.Scene needs { std.test.Asserts } fails { Refusal, project.Refused } {
+    let s = scene_of("main m: a 0-4 +1, b 4-6")
+    s.tracks.main.clips[0].params.set("volume", .Number(-6.0))
+    after(s, take_out_sound(s, steady(), mut fresh(), ["a"])?)?
+}
+
+test "sound comes out of a video and goes back" {
+    let s = apart()?
+    assert look(s) == "main m: a 0-4 +1, b 4-6\naudio n2: n1 0-4 +1" && !s.tracks.main.clips[0].source_audio
+    let sound = s.tracks.audio[0].clips[0]
+    assert sound.params.number("volume") == .Some(-6.0) && sound.media() == .Some("media-a") && sound.source_duration == .Some(sec(20.0))
+    let back = after(s, put_sound_back(s, steady(), mut fresh(), ["a"])?)?
+    assert look(back) == "main m: a 0-4 +1, b 4-6" && back.tracks.main.clips[0].source_audio
+    assert (try take_out_sound(s, steady(), mut fresh(), ["a"])) is .Err(.NoSound)
+    // What no longer plays along stays.
+    let moved = after(s, move_clips(s, steady(), mut fresh(), ["n1"], sec(1.0), .None)?)?
+    assert look(after(moved, put_sound_back(moved, steady(), mut fresh(), ["a"])?)?) == "main m: a 0-4 +1, b 4-6\naudio n2: n1 1-5 +1"
+}
+
+test "sound taken out goes to a track with the same effects" {
+    let s = scene_of("main m: a 0-4\naudio x: s 5-6")
+    let fx = project.Params.new()
+    fx.set("gain", .Number(2.0))
+    assert look(after(s, take_out_sound(s, steady(), mut fresh(), ["a"])?)?) == "main m: a 0-4\naudio x: n1 0-4, s 5-6"
+    s.tracks.main.audio_fx = .Some(move fx)
+    let out = after(s, take_out_sound(s, steady(), mut fresh(), ["a"])?)?
+    assert look(out) == "main m: a 0-4\naudio n2: n1 0-4\naudio x: s 5-6" && out.tracks.audio[0].audio_fx.is_some()
+}
+
+test "sound that was taken out takes the video's speed" {
+    let s = apart()?
+    let out = after(s, set_speed(s, steady(), mut fresh(), ["a"], at_rate(2.0))?)?
+    assert look(out) == "main m: a 0-2 +1, b 4-6\naudio n2: n1 0-2 +1" && same_speed(out.tracks.audio[0].clips[0].retime, at_rate(2.0))
+    let split_sound = after(s, split(s, steady(), mut Ids.new("p"), ["n1"], sec(1.0), .Both)?)?
+    assert look(after(split_sound, set_speed(split_sound, steady(), mut fresh(), ["a"], at_rate(2.0))?)?) == "main m: a 0-2 +1, b 4-6\naudio n2: n1 0-0.5 +1, p1 0.5-2 +2"
+}
+
+test "a clip played backwards shows the same part" {
+    let s = apart()?
+    s.tracks.main.clips[0].retime = .None
+    let out = after(s, reverse(s, steady(), mut fresh(), "a", "backwards")?)?
+    let a = out.tracks.main.clips[0]
+    assert look(out) == "main m: a 0-4 +15, b 4-6\naudio n2: n1 0-4 +15" && a.trim_end == sec(1.0) && a.media() == .Some("backwards")
+    assert out.tracks.audio[0].clips[0].media() == .Some("backwards")
+}
+
+test "a ramp is played backwards too" {
+    let ramps: Vec<Vec<project.SpeedPoint>> = [
+        [point(0.0, 1.0, .None), point(4.0, 2.0, .Some("linear")), point(12.0, 0.5, .None)],
+        [point(1.0, 2.0, .Some("hold")), point(3.0, 0.75, .None)],
+        [point(1.0, 2.0, .Some("hold")), point(2.0, 0.75, .Some("hold")), point(3.0, 1.0, .Some("hold"))],
+    ]
+    for points in ramps {
+        let s = scene_of("main m: a 0-4")
+        s.tracks.main.clips[0].retime = .Some(project.Retime { points: points.clone() })
+        let c = s.tracks.main.clips[0]
+        let end = media_length(c)
+        let out = after(s, reverse(s, steady(), mut fresh(), "a", "backwards")?)?
+        let back = out.tracks.main.clips[0]
+        for tenth in 0i64..=40 {
+            let time = sec(tenth.to_f64() / 10.0)
+            let shown = media_time(back, time).sub(back.trim_start)
+            assert shown.add(media_time(c, sec(4.0).sub(time))).sub(end).ticks.abs() <= 3
+        }
+    }
+}

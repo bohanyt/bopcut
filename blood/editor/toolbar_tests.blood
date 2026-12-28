@@ -3,49 +3,49 @@ namespace editor.window_tests
 
 test "split works from the button and the S key" {
     let p = open()
-    let r = p.rect(area())
-    p.press(clip(0, 2))
-    p.at(ui.engine.EV_DOWN, r.x + 200.0, r.y + 10.0)
-    p.at(ui.engine.EV_UP, r.x + 200.0, r.y + 10.0)
+    p.press(clip(1, 2))
+    p.seek(5500)
     p.key(115, 0)
-    assert p.app.t.clips.len() == 11 && p.spot(2) == (3000, 2000) && p.spot(11) == (5000, 2200)
+    // The selected clip is cut, not the text and the sound there.
+    assert p.app.clips == 11 && p.spot(2) == (3000, 2500) && p.new_one().1 == 5500
     p.press(tool("undo"))
+    assert p.app.clips == 10
+    p.app.picked = Set.new()
     p.press(tool("split"))
-    assert p.app.t.clips.len() == 11
+    assert p.app.clips == 13
 }
 
 test "delete works from the button and the Delete key" {
     let p = open()
-    p.press(clip(0, 2))
+    p.press(clip(1, 2))
     p.press(tool("delete"))
-    assert p.app.t.clips.len() == 9 && !p.shows(clip(0, 2))
-    p.press(clip(0, 3))
+    assert p.app.clips == 9 && !p.shows(clip(1, 2)) && p.picked() == ""
+    p.press(clip(1, 3))
     p.key(63272, 0)
-    assert p.app.t.clips.len() == 8
+    assert p.app.clips == 8
 }
 
 test "Ctrl+Z and Ctrl+Shift+Z undo and redo" {
     let p = open()
-    p.press(clip(0, 2))
+    p.press(clip(1, 2))
     p.press(tool("delete"))
     p.key(122, 1)
-    assert p.app.t.clips.len() == 10
+    assert p.app.clips == 10
     p.key(122, 3)
-    assert p.app.t.clips.len() == 9
+    assert p.app.clips == 9
     p.key(122, 1)
     p.key(90, 3)
-    assert p.app.t.clips.len() == 9
+    assert p.app.clips == 9
 }
 
-test "zoom keeps the playhead in place, and off at both ends" {
+test "zoom keeps the playhead in place, and is off at both ends" {
     let p = open()
-    let r = p.rect(area())
-    p.at(ui.engine.EV_DOWN, r.x + 400.0, r.y + 10.0)
-    p.at(ui.engine.EV_UP, r.x + 400.0, r.y + 10.0)
+    p.seek(10000)
     p.press(tool("in"))
-    assert p.app.pps() == 80.0 && p.app.x_of(p.app.t.playhead) == 400.0
-    for _ in 0..9u64 { p.press(tool("in")) }
-    assert p.app.pps() == 320.0
-    for _ in 0..9u64 { p.press(tool("out")) }
-    assert p.app.pps() == 10.0
+    assert p.app.pps() == 80.0 && p.app.x_of(p.app.playhead) == 400.0
+    for _ in 0..14u64 { p.press(tool("in")) }
+    let most = p.app.pps()
+    assert !p.app.can_zoom_in() && most > 1000.0
+    for _ in 0..14u64 { p.press(tool("out")) }
+    assert p.app.zoom == 0 && p.app.pps() < 0.5
 }

@@ -1,0 +1,68 @@
+/// Multicam clips: pieces of one recording, each showing the angle of its choice.
+namespace timeline
+
+/// The track that a piece shows: the angle it names, or the first when that is gone.
+pub fn shown_angle(inner: project.Scene, angle: Option<str>) -> str {
+    let .Some(angles) = inner.angles else { return "" }
+    if angle is .Some(id) && angles.tracks.contains(id) { return id.clone() }
+    if angles.tracks.is_empty() { "" } else { angles.tracks[0].clone() }
+}
+
+/// How long the angle goes on recording from `time` on. None when it doesn't record then.
+priv fn recorded_until(inner: project.Scene, angle: str, time: clock.MediaTime) -> Option<clock.MediaTime> {
+    let t = inner.track(angle)?
+    let end = time
+    let clips = [c.clone() for c in t.clips]
+    clips.sort_by({ a, b => a.start.cmp(b.start) })
+    for c in clips { if c.start <= end && c.end() > end { end = c.end() } }
+    if end == time { .None } else { .Some(end) }
+}
+
+/// Shows another angle from `at` to the end of the piece, or in all of it with `whole`. Where the camera stops
+/// before, the angle from before comes back. Pieces that go on from each other in the same way become one again.
+pub fn switch_angle(p: project.Project, scene: str, how: How, mut ids: Ids, clip: str, angle: str, at: clock.MediaTime, whole: bool) -> Vec<project.Edit> fails { Refusal } {
+    let s = p.scene(scene) ?? fail .NoScene { id: scene.clone() }
+    let w = work_on(s)
+    let i = pick(s, w, [clip.clone()])?[0]
+    let c = old_clip(s, w, i).to_owned()
+    let .Compound { scene: shown, angle: was } = c.content else { fail .NotCompound }
+    let inner = p.scene(shown) ?? fail .NoScene { id: shown.clone() }
+    if !(inner.angles is .Some(angles) && angles.tracks.contains(angle)) { fail .NoAngle { id: angle.clone() } }
+    if shown_angle(inner, was) == angle { return [] }
+    let target = i
+    let last = i
+    if !whole {
+        if at < c.start || at >= c.end() { return [] }
+        let end = recorded_until(inner, angle, media_time(c, at)) ?? fail .NotRecorded
+        let stops = c.start.add(Speed.of(c.retime).time_between(c.trim_start, end)).round_to_frame(how.fps) ?? c.end()
+        if stops > at && stops < c.end() { last = cut_in_two(s, mut w, mut ids, i, stops) }
+        if at > c.start { target = cut_in_two(s, mut w, mut ids, i, at) }
+        if last == i { last = target }
+    }
+    change(s, mut w, target) { mut c => c.content = .Compound { scene: shown.clone(), angle: .Some(angle.clone()) } }
+    let row = on_row(w, w.pieces[i].row)
+    let first = row.find_index({ k => k == target }) ?? 0
+    let end = row.find_index({ k => k == last }) ?? 0
+    // From the end, so that the piece that stays is the first of them.
+    if end + 1 < row.len() { join(s, inner, mut w, row[end], row[end + 1]) }
+    if first > 0 { join(s, inner, mut w, row[first - 1], row[first]) }
+    finish(s, how, mut ids, move w)?
+}
+
+/// Makes one piece of two when nobody could tell the difference: the second goes on right where the first ends,
+/// looks and sounds the same, and nothing follows it.
+priv fn join(s: project.Scene, inner: project.Scene, mut w: Work, a: u64, b: u64) {
+    let one = whole_clip(s, w, a)
+    let two = whole_clip(s, w, b)
+    let .Compound { scene, angle } = one.content else { return }
+    let .Compound { scene: other, angle: shown } = two.content else { return }
+    if scene != other || shown_angle(inner, angle) != shown_angle(inner, shown) || w.pieces[a].locked || w.pieces[b].locked { return }
+    if one.end() != two.start || media_time(one, one.end()) != two.trim_start || !same_retime(one.retime, two.retime) { return }
+    if one.params != two.params || !one.animations.is_empty() || !two.animations.is_empty() || one.hidden != two.hidden || one.group != two.group { return }
+    if !one.effects.is_empty() || !two.effects.is_empty() || !one.masks.is_empty() || !two.masks.is_empty() { return }
+    for i in 0..w.pieces.len() { if !w.pieces[i].gone && points_at(clip_of(s, w, i), { id => id == two.id }) { return } }
+    w.pieces[a].duration = one.duration.add(two.duration)
+    w.pieces[a].trim_end = two.trim_end
+    w.pieces[a].touched = true
+    w.pieces[b].gone = true
+}

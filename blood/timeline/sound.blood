@@ -1,0 +1,65 @@
+/// The sound of a video as a clip of its own, and back.
+namespace timeline
+
+/// Takes the sound out of videos: each gets a clip on an audio track that sounds the same, at the same time and
+/// speed, and is silent itself.
+pub fn take_out_sound(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    let videos = pick(s, w, clips)?
+    videos.retain({ i => old_clip(s, w, i).content is .Video(_) && old_clip(s, w, i).source_audio })
+    if videos.is_empty() { fail .NoSound }
+    for i in videos {
+        let video = old_clip(s, w, i).to_owned()
+        let sound = project.Clip {
+            id: new_clip_id(s, w, mut ids), content: .Sound((video.media() ?? "").to_owned()), name: video.name.clone()
+            start: video.start, duration: video.duration, trim_start: video.trim_start, trim_end: video.trim_end
+            source_duration: video.source_duration, retime: video.retime.clone()
+        }
+        sound.params.set("volume", .Number(video.params.number("volume") ?? 0.0))
+        sound.params.set("muted", .Flag(false))
+        for key in ["fadeIn", "fadeOut"] { if video.params.number(key) is .Some(length) { sound.params.set(key, .Number(length)) } }
+        for a in video.animations { if a.path == "volume" { sound.animations.push(a.clone()) } }
+        let fx: Option<project.Params> = .None
+        if video_track(s, w, i) is .Some(t) { fx = t.audio_fx.clone() }
+        let row = sound_row(s, mut w, mut ids, sound, fx)
+        let _ = put_new(mut w, move sound, row)
+        change(s, mut w, i) { mut c => c.source_audio = false }
+    }
+    finish(s, how, mut ids, move w)?
+}
+
+priv fn video_track(s: project.Scene, w: Work, i: u64) -> Option<view project.Track> from { s } { s.track_at(place_of(w, i).track) }
+
+/// An audio track with the sound effects `fx` and room, or a new one.
+priv fn sound_row(s: project.Scene, mut w: Work, mut ids: Ids, sound: project.Clip, fx: Option<project.Params>) -> u64 {
+    for row in w.order {
+        if w.rows[row].kind != .Audio || w.rows[row].locked || !is_free(w, row, sound.start, sound.end()) { continue }
+        if row_sound(s, w, row) == fx { return row }
+    }
+    let row = new_row(s, mut w, mut ids, .Audio)
+    set_row_sound(mut w, row, fx)
+    row
+}
+
+priv fn row_sound(s: project.Scene, w: Work, row: u64) -> Option<project.Params> {
+    if w.rows[row].track is .Some(new) { return new.view().audio_fx.clone() }
+    if w.rows[row].at is .Some(place) { if s.track_at(place) is .Some(t) { return t.audio_fx.clone() } }
+    .None
+}
+
+/// Lets videos sound themselves again. The clips with their sound that still play along go.
+pub fn put_sound_back(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    let videos = pick(s, w, clips)?
+    videos.retain({ i => old_clip(s, w, i).content is .Video(_) && !old_clip(s, w, i).source_audio })
+    if videos.is_empty() { fail .NoSound }
+    for i in videos {
+        for j in 0..w.old {
+            if w.pieces[j].gone || !sounds_for(s, w, j, i) { continue }
+            if w.pieces[j].locked { fail .Locked }
+            w.pieces[j].gone = true
+        }
+        change(s, mut w, i) { mut c => c.source_audio = true }
+    }
+    finish(s, how, mut ids, move w)?
+}

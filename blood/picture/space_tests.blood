@@ -1,0 +1,87 @@
+/// 3D scenes against what the editor before this one gave to its 3D code: see `samples/spaces_tests.blood`. The
+/// camera, lights and ground are read from their layers in the way reel/README.md tells whoever draws them.
+namespace picture
+
+priv fn number_in(l: Layer, key: str) -> f64 { l.settings.number(key) ?? std.f64.NAN }
+priv fn text_in(l: Layer, key: str) -> str { l.settings.text(key) ?? "" }
+
+priv fn space_said(f: Frame) -> str {
+    let camera = "C 0 0 0 3.5 45 0 0 0 0 0 0 none 0"
+    let (objects, lights, ambient, around, ground): (str, str, str, str, str) = ("", "", "", "", "")
+    // The highest first: of a camera, a ground and surroundings that one counts, and lights are in this order.
+    let seen = false
+    for i in 0..f.items.len() {
+        if f.items[f.items.len() - 1 - i] is .Layer(l) {
+            let at = l.look.place
+            match l.source {
+                .Graphic("camera3d") => {
+                    if seen { continue }
+                    seen = true
+                    camera = "C ${radians(number_in(l, "cameraOrbit"))} ${radians(number_in(l, "cameraElevation"))} ${radians(number_in(l, "cameraRoll") + at.turn)} ${number_in(l, "cameraDistance")} ${number_in(l, "cameraFov")} ${at.x} ${at.y} ${at.z} ${number_in(l, "cameraBlur") / 100.0} ${number_in(l, "cameraGlow") / 100.0} ${number_in(l, "cameraCorners") / 100.0} ${text_in(l, "cameraTone")} ${number_in(l, "cameraExposure")}"
+                }
+                .Graphic("light3d") => {
+                    let strength = number_in(l, "lightIntensity") * l.look.opacity
+                    let kind = text_in(l, "lightKind")
+                    if kind == "ambient" { ambient.push("|ambient ${text_in(l, "lightColor")} $strength") } else if kind == "surroundings" {
+                        if around.is_empty() { around = "|around ${text_in(l, "lightColor")} ${text_in(l, "lightGround")} ${text_in(l, "lightRoom")} $strength" }
+                    } else {
+                        lights.push("|light $kind ${text_in(l, "lightColor")} $strength ${at.x} ${at.y} ${at.z} ${number_in(l, "lightTargetX")} ${number_in(l, "lightTargetY")} ${number_in(l, "lightTargetZ")} ${number_in(l, "lightAngle")} ${number_in(l, "lightEdge")} ")
+                        lights.push(if l.settings.flag("lightShadow") == .Some(true) { "${number_in(l, "shadowOpacity") * std.f64.min(1.0, strength)} ${number_in(l, "shadowSoftness")}" } else { "no no" })
+                    }
+                }
+                .Graphic("ground3d") => if ground.is_empty() { ground = "|ground ${at.x} ${at.y} ${at.z} ${text_in(l, "groundShow")} ${text_in(l, "groundColor")} ${text_in(l, "groundShadowColor")} ${number_in(l, "groundSize")} ${l.look.opacity}" },
+                _ => objects = "${object_said(l)}$objects",
+            }
+        }
+    }
+    if lights.is_empty() { lights = "|light directional #ffffff 2 3 -4 5 0 0 0 45 0.3 ${if ground.is_empty() { "no no" } else { "0.5 10" }}" }
+    if ambient.is_empty() && around.is_empty() { ambient = "|ambient #ffffff 0.5" }
+    "$camera$objects$lights$ambient$around$ground"
+}
+
+priv fn object_said(l: Layer) -> str {
+    let at = l.look.place
+    let is_model = l.settings.index_of("modelPlacement") is .Some(_)
+    let out = "|${if is_model { "model" } else { "card" }} ${at.x} ${at.y} ${at.z} ${at.turn} ${at.turn_x} ${at.turn_y} ${!is_model && l.settings.flag("transform.faceCamera") == .Some(true)} ${l.settings.flag("transform.castShadow") ?? is_model} ${l.settings.flag("transform.receiveShadow") ?? true} ${l.look.opacity} ${l.blend} "
+    if is_model { out.push("${at.scale_x} ${at.scale_y} ${if l.clock is .Some(now) { now.seconds } else { std.f64.NAN }}") } else if l.size is .Some(size) { out.push("${size.width * at.scale_x} ${size.height * at.scale_y}") }
+    out
+}
+
+priv fn spaces_apart(first: i64, last: i64) -> str fails { project.Damage, std.Malformed, std.Overflow } {
+    let p = project.open(samples.SPACES_PROJECT)?
+    let media = Media {}
+    media.by_id.insert("robot", MediaFacts { is_model: true })
+    let pic = Picture.new()
+    let wrong = ""
+    for line in samples.SPACES.lines() {
+        let cells = line.split("\t")
+        let nth = std.num.parse_i64(cells[0][1..cells[0].len()])?
+        if nth < first || nth > last { continue }
+        let .Some(frame) = pic.frame(p, cells[0], clock.MediaTime { ticks: std.num.parse_i64(cells[1])? }, media) else { return "no ${cells[0]}" }
+        if !frame.is_space { return "${cells[0]} is flat" }
+        let now = space_said(frame).split("|")
+        let wanted = cells[2].split("|")
+        for i in 0..std.num.max(now.len(), wanted.len()) {
+            let mine = if i < now.len() { now[i].split_whitespace() } else { [] }
+            let its = if i < wanted.len() { wanted[i].split_whitespace() } else { [] }
+            if parting(mine, its).at is .Some(k) { wrong.push("${cells[0]} ${cells[1]} $i.$k: ${words_from(mine, k)}/ ${words_from(its, k)}; ") }
+        }
+        let models = cells[3].split("|")
+        let n: u64 = 0
+        for item in frame.items {
+            if item is .Layer(l) && l.settings.index_of("modelPlacement") is .Some(_) {
+                for word in models[n].split_whitespace() {
+                    // Whoever draws takes a whole number of these.
+                    if word.starts_with("toonSteps") { continue }
+                    let mine = settings_said(l.settings, [word.clone()]).split_whitespace()[0].clone()
+                    if far_from(mine, word) > NEAR_PLACE { wrong.push("${cells[0]} ${cells[1]} $mine/ $word; ") }
+                }
+                n += 1
+            }
+        }
+    }
+    wrong
+}
+
+test "3D scenes: places, camera, lights, ground and models, first half" { assert spaces_apart(0, 6)? == "" }
+test "3D scenes: places, camera, lights, ground and models, second half" { assert spaces_apart(7, 13)? == "" }

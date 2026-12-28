@@ -1,27 +1,54 @@
-/// The row at the bottom: the name of the selected clip, or a hint, and news for the user.
+/// The row at the bottom: the name of the selected clip or the text of the note, or a hint, and news for
+/// the user.
 namespace editor
 
 /// The field with the name of this clip. The clip is part of the key, so another clip starts with a
 /// fresh field.
-fn name_field(clip: u64) -> ui.Id { ui.key("window").child("root").child("details").child("name$clip") }
+fn name_field(clip: str) -> ui.Id { ui.key("window").child("root").child("details").child("name $clip") }
 
 fn draw_details(s: Editor, mut v: ui.View<Msg>) {
     let th = s.theme
-    v.row("details", ui.Box { gap: th.edge, align: .Center, pad: ui.Insets.all(th.edge) }) { mut v =>
-        let room = v.width() - 2.0 * th.edge
-        let id = s.t.selected ?? {
+    v.row("details", ui.Box { gap: th.edge, align: .Center, h: px(th.details_h), pad: ui.Insets.all(th.edge) }) { mut v =>
+        let room = s.width - 2.0 * th.edge
+        if s.picked_note() is .Some(n) { draw_note_text(s, n, room, mut v); return }
+        let c = s.only_picked() ?? {
             v.row("hint", ui.Box { h: px(th.control_h), align: .Center }) { mut v =>
-                let _ = say(s, mut v, "text", if s.note.is_empty() { "Click a clip to select it" } else { s.note }, th.quiet_text, room)
+                let _ = say(s, mut v, "text", if s.note.is_empty() { s.hint() } else { s.note.clone() }, th.quiet_text, room)
             }
             return
         }
-        let i = s.t.index(id) ?? return
-        let c = s.t.clips[i]
-        room -= th.field_w + 3.0 * th.edge
-        room -= say(s, mut v, "label", "Name", th.quiet_text, 60.0)
-        let field = v.style(ui.Style { bg: .Some(rgb(th.field)), color: .Some(rgb(th.field_ink)), radius: th.radius, pad: ui.Insets.xy(10.0, 0.0) })
-        v.field("name$id", "Clip name", c.name, ui.FieldSpec { w: px(th.field_w), h: px(th.control_h), style: field }, { move name => Msg.Rename(name) })
-        room -= say(s, mut v, "span", "${clock(c.at)} to ${clock(c.end())}", th.quiet_text, 200.0)
+        room -= th.field_w + 4.0 * th.edge
+        room -= say(s, mut v, "label", kind_name(c.content), th.quiet_text, 80.0)
+        v.field("name ${c.id}", "Clip name", s.text_of(c.id, c.name), field_spec(th, th.field_w, mut v), { move name => Msg.Rename(name) })
+        if c.content is .Compound { .. } {
+            room -= button_w(s, "Open") + th.edge
+            button(s, mut v, "open", "Open", true, .Enter(c.id.clone()))
+        }
+        let speed = if c.retime.is_some() { ", ${speed_name(c)}" } else { "" }
+        room -= say(s, mut v, "span", "${clock_text(c.start.ticks)} to ${clock_text(c.end().ticks)}$speed", th.quiet_text, 200.0)
         let _ = say(s, mut v, "note", s.note, th.note_text, room)
     }
+}
+
+priv fn field_spec(th: Theme, w: f32, mut v: ui.View<Msg>) -> ui.FieldSpec {
+    let style = v.style(ui.Style { bg: .Some(rgb(th.field)), color: .Some(rgb(th.field_ink)), radius: th.radius, pad: ui.Insets.xy(10.0, 0.0) })
+    ui.FieldSpec { w: px(w), h: px(th.control_h), style }
+}
+
+priv fn draw_note_text(s: Editor, n: project.Note, max: f32, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let id = s.noted.clone() ?? return
+    let w = 2.0 * th.field_w
+    let done = if n.resolved { "Open again" } else { "Done" }
+    let room = max - w - 4.0 * th.edge - button_w(s, done)
+    room -= say(s, mut v, "label", "Note", th.quiet_text, 80.0)
+    v.field("note $id", "Note text", s.text_of(id, n.text ?? ""), field_spec(th, w, mut v), { move text => Msg.WriteNote(text) })
+    button(s, mut v, "done", done, true, .ResolveNote)
+    room -= say(s, mut v, "at", clock_text(n.time.ticks), th.quiet_text, 80.0)
+    let _ = say(s, mut v, "note", s.note, th.note_text, room)
+}
+
+priv fn Editor.hint(s: Editor) -> str {
+    if s.picked.len() > 1 { return "${s.picked.len()} clips selected" }
+    if s.clips > 0 { "Click a clip to select it" } else { "Drop a project file, or a video, picture or sound" }
 }

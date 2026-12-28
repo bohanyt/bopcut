@@ -1,0 +1,69 @@
+/// Tracks: adding, removing, moving and switching them.
+namespace timeline
+
+/// Adds an empty track.
+pub fn add_track(s: project.Scene, mut ids: Ids, kind: project.TrackKind, at: Spot) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    let index = row_index(w, at, kind)?
+    let row = put_row(s, mut w, mut ids, index, kind.clone())
+    w.rows[row].keeps = true
+    edits_of(s, mut w)
+}
+
+/// Removes a track with its clips. The main track stays, and so does one that is locked or has a locked clip.
+pub fn remove_track(s: project.Scene, how: How, mut ids: Ids, track: str) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    let row = w.rows.find_index({ r => r.id == track }) ?? fail .NoTrack { id: track.clone() }
+    if w.rows[row].layer == .Main { fail .MainStays }
+    if w.rows[row].locked { fail .TrackLocked }
+    w.rows[row].keeps = false
+    for i in on_row(w, row) {
+        if w.pieces[i].locked { fail .Locked }
+        w.pieces[i].gone = true
+    }
+    finish(s, how, mut ids, move w)?
+}
+
+/// Moves a track among those of its layer: pictures stay above the main track, sound below it.
+pub fn move_track(s: project.Scene, track: str, to: Spot) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    let row = w.rows.find_index({ r => r.id == track }) ?? fail .NoTrack { id: track.clone() }
+    if w.rows[row].layer == .Main { fail .MainStays }
+    let index = row_index(w, to, w.rows[row].kind)?
+    // Right above itself or the next one is where it is.
+    if index == order_of(w, row) || index == order_of(w, row) + 1 { return [] }
+    let before: Option<str> = .None
+    if index < w.order.len() { if w.rows[w.order[index]].layer == w.rows[row].layer { before = .Some(w.rows[w.order[index]].id.clone()) } }
+    let e = emit_for(s)
+    emit_track_move(mut e, track, before)
+    e.edits
+}
+
+/// Names a track. A blank name changes nothing.
+pub fn rename_track(s: project.Scene, track: str, name: str) -> Vec<project.Edit> fails { Refusal } {
+    let t = s.track(track) ?? fail .NoTrack { id: track.clone() }
+    let new = name.trim()
+    if new.is_empty() || new == t.name { return [] }
+    set_track(s, track, .Name(new))
+}
+
+pub fn set_track_muted(s: project.Scene, track: str, muted: bool) -> Vec<project.Edit> fails { Refusal } {
+    let t = s.track(track) ?? fail .NoTrack { id: track.clone() }
+    if t.muted == muted { [] } else { set_track(s, track, .Muted(muted)) }
+}
+
+pub fn set_track_hidden(s: project.Scene, track: str, hidden: bool) -> Vec<project.Edit> fails { Refusal } {
+    let t = s.track(track) ?? fail .NoTrack { id: track.clone() }
+    if t.hidden == hidden { [] } else { set_track(s, track, .Hidden(hidden)) }
+}
+
+pub fn set_track_locked(s: project.Scene, track: str, locked: bool) -> Vec<project.Edit> fails { Refusal } {
+    let t = s.track(track) ?? fail .NoTrack { id: track.clone() }
+    if t.locked == locked { [] } else { set_track(s, track, .Locked(locked)) }
+}
+
+priv fn set_track(s: project.Scene, track: str, move change: project.TrackChange) -> Vec<project.Edit> {
+    let e = emit_for(s)
+    emit_track_change(mut e, track, move change)
+    e.edits
+}

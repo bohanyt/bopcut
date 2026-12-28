@@ -1,0 +1,113 @@
+/// Where a clip is in the picture, and what following another clip does to that.
+namespace picture
+
+/// A place on the canvas, or in the space of a 3D scene: from the middle, in canvas pixels, y down, and
+/// degrees. A size below 0 is mirrored. A turn is first around z, then x, then y.
+@derive(Copy, Eq, Show)
+pub struct Place {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub z: f64 = 0.0
+    pub turn: f64 = 0.0
+    pub turn_x: f64 = 0.0
+    pub turn_y: f64 = 0.0
+    pub scale_x: f64 = 1.0
+    pub scale_y: f64 = 1.0
+}
+
+/// Nothing goes back from a size of 0, so a smaller one counts as this.
+priv const LEAST_SIZE: f64 = 0.001
+
+/// `own` is a place seen from `holder`: where that is on the canvas.
+pub fn placed(holder: Place, own: Place) -> Place {
+    let (mx, my) = (side(holder.scale_x), side(holder.scale_y))
+    let size = Vec3 { x: abs(holder.scale_x), y: abs(holder.scale_y), z: 1.0 }
+    size.z = std.f64.sqrt(size.x * size.y)
+    let own_turn = turn_of(own, mx, my)
+    let frame = turn_of(holder, 1.0, 1.0)
+    let at = frame.of(Vec3 { x: own.x * size.x * mx, y: own.y * size.y * my, z: own.z * size.z })
+    let turned = flat_turn(holder, own, mx * my) ?? frame.times(own_turn).angles()
+    Place {
+        x: holder.x + at.x,
+        y: holder.y + at.y,
+        z: holder.z + at.z,
+        turn: turned.x,
+        turn_x: turned.y,
+        turn_y: turned.z,
+        scale_x: own.scale_x * mx * own_turn.x.scaled(size).length(),
+        scale_y: own.scale_y * my * own_turn.y.scaled(size).length(),
+    }
+}
+
+/// The other way round: `there` is a place on the canvas, and this is where it is seen from `holder`.
+pub fn within(holder: Place, there: Place) -> Place {
+    let (mx, my) = (side(holder.scale_x), side(holder.scale_y))
+    let size = Vec3 { x: std.f64.max(abs(holder.scale_x), LEAST_SIZE), y: std.f64.max(abs(holder.scale_y), LEAST_SIZE), z: 1.0 }
+    size.z = std.f64.sqrt(size.x * size.y)
+    let back = turn_of(holder, 1.0, 1.0).back()
+    let at = back.of(Vec3 { x: there.x - holder.x, y: there.y - holder.y, z: there.z - holder.z })
+    let turned = flat_turn(there, holder, -1.0) ?? back.times(turn_of(there, 1.0, 1.0)).angles()
+    let own = Place {
+        x: at.x / size.x * mx,
+        y: at.y / size.y * my,
+        z: at.z / size.z,
+        turn: turned.x * mx * my,
+        turn_x: turned.y * my,
+        turn_y: turned.z * mx,
+    }
+    let own_turn = turn_of(own, mx, my)
+    own.scale_x = there.scale_x * mx / own_turn.x.scaled(size).length()
+    own.scale_y = there.scale_y * my / own_turn.y.scaled(size).length()
+    own
+}
+
+/// The turn of `a` with that of `b` added, `times` over, when neither turns in space. On a flat canvas turns add
+/// up, also past a full round.
+priv fn flat_turn(a: Place, b: Place, times: f64) -> Option<Vec3> {
+    let flat = a.turn_x == 0.0 && a.turn_y == 0.0 && b.turn_x == 0.0 && b.turn_y == 0.0
+    if flat { .Some(Vec3 { x: a.turn + times * b.turn, y: 0.0, z: 0.0 }) } else { .None }
+}
+
+priv fn side(scale: f64) -> f64 { if scale < 0.0 { -1.0 } else { 1.0 } }
+
+@derive(Copy)
+priv struct Vec3 { x: f64, y: f64, z: f64 }
+
+priv fn Vec3.scaled(v: Vec3, by: Vec3) -> Vec3 { Vec3 { x: v.x * by.x, y: v.y * by.y, z: v.z * by.z } }
+priv fn Vec3.length(v: Vec3) -> f64 { std.f64.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) }
+
+/// A turn in space: where the three axes point.
+@derive(Copy)
+priv struct Turn { x: Vec3, y: Vec3, z: Vec3 }
+
+priv fn turn_of(p: Place, mx: f64, my: f64) -> Turn {
+    let (sin_z, cos_z) = std.f64.sin_cos(radians(p.turn * mx * my))
+    let (sin_x, cos_x) = std.f64.sin_cos(radians(p.turn_x * my))
+    let (sin_y, cos_y) = std.f64.sin_cos(radians(p.turn_y * mx))
+    Turn {
+        x: Vec3 { x: cos_y * cos_z + sin_y * sin_x * sin_z, y: cos_x * sin_z, z: cos_y * sin_x * sin_z - sin_y * cos_z },
+        y: Vec3 { x: sin_y * sin_x * cos_z - cos_y * sin_z, y: cos_x * cos_z, z: sin_y * sin_z + cos_y * sin_x * cos_z },
+        z: Vec3 { x: sin_y * cos_x, y: -sin_x, z: cos_y * cos_x },
+    }
+}
+
+priv fn Turn.of(t: Turn, v: Vec3) -> Vec3 {
+    Vec3 { x: t.x.x * v.x + t.y.x * v.y + t.z.x * v.z, y: t.x.y * v.x + t.y.y * v.y + t.z.y * v.z, z: t.x.z * v.x + t.y.z * v.y + t.z.z * v.z }
+}
+
+priv fn Turn.times(a: Turn, b: Turn) -> Turn { Turn { x: a.of(b.x), y: a.of(b.y), z: a.of(b.z) } }
+
+priv fn Turn.back(t: Turn) -> Turn {
+    Turn { x: Vec3 { x: t.x.x, y: t.y.x, z: t.z.x }, y: Vec3 { x: t.x.y, y: t.y.y, z: t.z.y }, z: Vec3 { x: t.x.z, y: t.y.z, z: t.z.z } }
+}
+
+/// The degrees around z, x and y, in the parts x, y and z of the answer.
+priv fn Turn.angles(t: Turn) -> Vec3 {
+    let sin_x = between(-t.z.y, -1.0, 1.0)
+    // Looking straight up or down, a turn around z and one around y are the same: it counts as around z.
+    if abs(sin_x) > 0.9999999 { return Vec3 { x: degrees(std.f64.atan2(-t.y.x, t.x.x)), y: degrees(std.f64.asin(sin_x)), z: 0.0 } }
+    Vec3 { x: degrees(std.f64.atan2(t.x.y, t.y.y)), y: degrees(std.f64.asin(sin_x)), z: degrees(std.f64.atan2(t.z.x, t.z.z)) }
+}
+
+priv fn radians(degrees: f64) -> f64 { degrees * std.f64.PI / 180.0 }
+priv fn degrees(radians: f64) -> f64 { radians * 180.0 / std.f64.PI }

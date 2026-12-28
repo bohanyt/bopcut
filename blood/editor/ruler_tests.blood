@@ -3,28 +3,40 @@ namespace editor.window_tests
 
 test "the ruler moves the playhead while the button is held" {
     let p = open()
-    let r = p.rect(area())
-    p.at(ui.engine.EV_DOWN, r.x + 40.0, r.y + 10.0)
-    assert p.app.t.playhead == 1000
-    p.at(ui.engine.EV_MOVE, r.x + 200.0, r.y + 90.0)
-    assert p.app.t.playhead == 5000
-    p.at(ui.engine.EV_UP, r.x + 200.0, r.y + 90.0)
-    p.at(ui.engine.EV_MOVE, r.x + 300.0, r.y + 10.0)
-    assert p.app.t.playhead == 5000
+    p.at(ui.engine.EV_DOWN, SIDE + 40.0, DOWN - 14.0)
+    assert p.app.playhead == 120000
+    p.at(ui.engine.EV_MOVE, SIDE + 200.0, DOWN + 60.0)
+    assert p.app.playhead == 600000
+    p.at(ui.engine.EV_MOVE, SIDE + 200.7, DOWN + 60.0)
+    assert p.app.playhead % 4000 == 0 // on a frame
+    p.at(ui.engine.EV_UP, SIDE + 200.0, DOWN + 60.0)
+    p.at(ui.engine.EV_MOVE, SIDE + 300.0, DOWN - 14.0)
+    assert p.app.playhead < 610000
 }
 
-test "the wheel over a clip and the scroll bar scroll sideways" {
+test "the wheel and the scroll bar scroll sideways" {
     let p = open()
-    let r = p.rect(clip(0, 2))
-    p.at(ui.engine.EV_MOVE, r.x + 50.0, r.y + 10.0)
-    p.send(ui.engine.EV_SCROLL, 0, 0, -80 * 16)
-    assert p.app.scroll == 2000
-    p.send(ui.engine.EV_SCROLL, 0, -40 * 16, 0)
-    assert p.app.scroll == 3000
+    p.wheel(400.0, DOWN + 50.0, 80, 0)
+    assert p.app.scroll == 240000
+    p.wheel(400.0, DOWN + 50.0, 40, 0)
+    assert p.app.scroll == 360000
     // The opening is out of view, so it isn't declared at all.
-    assert !p.shows(clip(0, 1)) && p.rect(clip(0, 2)).x == 72.0
-    let b = p.rect(ui.key("window").child("root").child("scroll").child("thumb"))
+    assert !p.shows(clip(1, 1)) && p.rect(clip(1, 2)).x == SIDE
+    let b = p.rect(root().child("scroll").child("thumb"))
     p.drag(b.x + 20.0, b.y + 4.0, -900.0)
-    assert p.app.scroll == 0
-    assert p.shows(clip(0, 1))
+    assert p.app.scroll == 0 && p.shows(clip(1, 1))
+}
+
+/// The text of a mark on the ruler.
+fn at(k: u64) -> ui.Id { area().child("rows").child("ruler").index(k).child("at") }
+
+test "a time that doesn't fit at the end of the ruler is left out" {
+    let p = open()
+    // The tracks are 816 points wide, and there is a time every 80 points.
+    assert p.shows(at(9)) && !p.shows(at(10)) && p.rect(at(9)).right() <= SIDE + 816.0
+    p.wheel(400.0, DOWN + 50.0, 60, 0)
+    assert p.shows(at(10)) && p.rect(at(10)).right() <= SIDE + 816.0
+    p.wheel(400.0, DOWN + 50.0, 4, 0) // 80 points later the next one is whole
+    p.wheel(400.0, DOWN + 50.0, 60, 0)
+    assert p.shows(at(11))
 }

@@ -1,0 +1,73 @@
+/// The rows of the timeline: their names and states, their order, and scrolling them.
+namespace editor.window_tests
+
+fn name(row: u64) -> ui.Id { root().child("tl").child("side").child("names").child("rows").child("name").index(row).child("row") }
+
+test "tracks show from the top of the picture down to the sound, each with its name" {
+    let p = open()
+    assert p.app.rows.len() == 3 && p.app.rows[0].id == "t1" && p.app.rows[1].id == "t2" && p.app.rows[2].id == "t3"
+    let text = std.text.from_utf8_slice(p.win.slab.v.decl.bytes.view_of())?
+    for want in ["Titles", "Video", "Audio"] { assert text.contains(want) }
+    for k in 0..3u64 { assert p.rect(name(k)).y == p.rect(lane(k)).y }
+}
+
+test "a track is muted, hidden and locked from its buttons, and undo takes that back" {
+    let p = open()
+    assert !p.shows(name(0).child("mute")) && !p.shows(name(2).child("hide")) // A text has no sound, a sound no picture.
+    p.press(name(1).child("mute"))
+    p.press(name(1).child("hide"))
+    p.press(name(1).child("lock"))
+    let t = p.app.scene().tracks.main.clone()
+    assert t.muted && t.hidden && t.locked
+    assert p.win.a11y.speak(name(1).child("lock")).starts_with("Unlock Video, ")
+    assert p.win.a11y.speak(clip(1, 2)).contains("hidden, locked")
+    for _ in 0..3u64 { p.press(tool("undo")) }
+    let back = p.app.scene().tracks.main.clone()
+    assert !back.muted && !back.hidden && !back.locked && p.app.h.undo_label().is_none()
+}
+
+test "dozens of tracks scroll up and down, names and clips together" {
+    let p = open_with(many_tracks(20)) // 41 tracks of 32 points; 264 are in view
+    assert p.app.rows.len() == 41 && p.shows(lane(8)) && !p.shows(lane(9))
+    let few = p.win.node_count()
+    p.wheel(500.0, DOWN + 100.0, 0, 330)
+    assert p.app.down == 330.0 && p.app.scroll == 0
+    // Ten tracks are above, and the next one shows its lower 22 points.
+    assert !p.shows(lane(9)) && p.rect(lane(10)).y == DOWN && p.rect(lane(10)).h == 22.0
+    assert p.rect(lane(11)).y == DOWN + 22.0 && p.rect(name(11)).y == DOWN + 22.0
+    let c = p.rect(clip(10, 110))
+    assert c.y == DOWN - 10.0 + 2.0 && c.h == 28.0
+    assert p.win.node_count() < few + 60
+    let lock = p.rect(name(12).child("lock"))
+    p.wheel(lock.x + 5.0, lock.y + 5.0, 0, -30) // Over a button
+    assert p.app.down == 300.0
+    p.wheel(20.0, DOWN + 100.0, 0, 30)
+    assert p.app.down == 330.0
+    p.press(clip(12, 112))
+    assert p.picked() == "c112"
+    p.wheel(60.0, DOWN + 100.0, 0, 9000) // over the names
+    assert p.app.down == 41.0 * 32.0 - 264.0 && p.rect(lane(40)).bottom() == DOWN + 264.0
+    let thumb = p.rect(root().child("tl").child("down").child("thumb"))
+    assert thumb.bottom() <= DOWN + 264.0 && thumb.bottom() > DOWN + 260.0
+    p.drag(thumb.x + 4.0, thumb.y + 10.0, 0.0)
+    p.at(ui.engine.EV_DOWN, thumb.x + 4.0, thumb.y + 10.0)
+    p.at(ui.engine.EV_MOVE, thumb.x + 4.0, 0.0)
+    p.at(ui.engine.EV_UP, thumb.x + 4.0, 0.0)
+    assert p.app.down == 0.0
+}
+
+test "a larger window shows more tracks and never scrolls past the end" {
+    let p = open_with(many_tracks(8)) // 17 tracks, 544 points
+    p.wheel(500.0, DOWN + 100.0, 0, 9000)
+    assert p.app.down == 280.0
+    p.app.resize(1000.0, 1000.0)
+    p.send(ui.engine.EV_RESIZE, 0, 1000 * 16, 1000 * 16)
+    assert p.rect(lane(16)).bottom() == p.app.tracks_y() + 544.0 - p.app.down && p.app.down < 200.0
+}
+
+test "clips are drawn in the order of time, whatever the order in the file" {
+    let texts: Vec<str> = [clip_json(1, "b", TEXT, 4000, 1000), clip_json(2, "a", TEXT, 0, 1000), clip_json(3, "c", TEXT, 9000, 1000)]
+    let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [track_json("t", "", "text", texts)], track_json("m", "", "video", []), [])]))
+    assert p.app.rows[0].order == [1u64, 0, 2] && p.app.length == 1200000
+    assert p.rect(clip(0, 2)).x < p.rect(clip(0, 1)).x && p.rect(clip(0, 1)).x < p.rect(clip(0, 3)).x
+}

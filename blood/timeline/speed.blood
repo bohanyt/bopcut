@@ -1,0 +1,110 @@
+/// The speed of a clip: which moment of its media plays when.
+namespace timeline
+
+/// `Speed.of` a clip's `retime`. Without one, or with a broken rate, the speed is 1.
+pub struct Speed { priv rate: f64 = 1.0, priv steps: Vec<Step> = [] }
+
+@derive(Copy)
+priv struct Step { time: f64, rate: f64, way: Way }
+
+@derive(Copy, Eq)
+priv enum Way { Smooth, Straight, Hold }
+
+pub const SLOWEST: f64 = 0.01
+pub const FASTEST: f64 = 5.0
+
+/// A rate the editor can play.
+pub fn valid_rate(rate: f64) -> f64 { if rate.is_finite() && rate > 0.0 { rate.clamp(SLOWEST, FASTEST) } else { 1.0 } }
+
+pub fn Speed.of(retime: Option<project.Retime>) -> Speed {
+    let .Some(r) = retime else { return Speed {} }
+    let steps: Vec<Step> = []
+    for p in r.points {
+        if !p.rate.is_finite() || p.rate <= 0.0 { continue }
+        let way: Way = if p.easing == .Some("hold") { .Hold } else if p.easing == .Some("linear") { .Straight } else { .Smooth }
+        steps.push(Step { time: p.time.ticks.to_f64(), rate: valid_rate(p.rate), way })
+    }
+    Speed { rate: valid_rate(r.rate), steps }
+}
+
+/// The same speed all the way, and it is 1.
+priv fn is_plain(v: Speed) -> bool { v.steps.is_empty() && v.rate == 1.0 }
+
+/// How long the way from step `i` to the next takes on the timeline.
+priv fn step_length(v: Speed, i: u64) -> f64 {
+    let media = v.steps[i + 1].time - v.steps[i].time
+    if v.steps[i].way == .Hold { media / v.steps[i].rate } else { 2.0 * media / (v.steps[i].rate + v.steps[i + 1].rate) }
+}
+
+/// The media played after the part `u` (0 to 1) of the way between two rates that takes `length`.
+priv fn step_media(from: f64, to: f64, length: f64, way: Way, u: f64) -> f64 {
+    let gone = match way { .Hold => 0.0, .Straight => u * u / 2.0, .Smooth => u * u * u - u * u * u * u / 2.0 }
+    length * (from * u + (to - from) * gone)
+}
+
+/// The reverse of `step_media`.
+priv fn step_part(from: f64, to: f64, length: f64, way: Way, media: f64) -> f64 {
+    if length <= 0.0 { return 0.0 }
+    let low = 0.0
+    let high = 1.0
+    for _ in 0..52 {
+        let middle = (low + high) / 2.0
+        if step_media(from, to, length, way, middle) < media { low = middle } else { high = middle }
+    }
+    (low + high) / 2.0
+}
+
+/// The time on the timeline at which the media is at `media`, counted from the first step.
+priv fn curve_time(v: Speed, media: f64) -> f64 {
+    let len = v.steps.len()
+    if media <= v.steps[0].time { return (media - v.steps[0].time) / v.steps[0].rate }
+    let time = 0.0
+    for i in 0..len - 1 {
+        let length = step_length(v, i)
+        if media < v.steps[i + 1].time {
+            return time + length * step_part(v.steps[i].rate, v.steps[i + 1].rate, length, v.steps[i].way, media - v.steps[i].time)
+        }
+        time += length
+    }
+    time + (media - v.steps[len - 1].time) / v.steps[len - 1].rate
+}
+
+/// The reverse of `curve_time`.
+priv fn curve_media(v: Speed, time: f64) -> f64 {
+    let len = v.steps.len()
+    if time <= 0.0 { return v.steps[0].time + time * v.steps[0].rate }
+    let left = time
+    for i in 0..len - 1 {
+        let length = step_length(v, i)
+        if left < length { return v.steps[i].time + step_media(v.steps[i].rate, v.steps[i + 1].rate, length, v.steps[i].way, left / length) }
+        left -= length
+    }
+    v.steps[len - 1].time + left * v.steps[len - 1].rate
+}
+
+/// Whole ticks, and none that an f64 can't hold exactly.
+priv fn whole(ticks: f64) -> clock.MediaTime {
+    clock.MediaTime { ticks: std.f64.round(ticks.clamp(-9_000_000_000_000_000.0, 9_000_000_000_000_000.0)).to_i64() }
+}
+
+/// The moment of the media that plays `time` after `from` does. `time` can be negative.
+pub fn Speed.media_after(v: Speed, from: clock.MediaTime, time: clock.MediaTime) -> clock.MediaTime {
+    if is_plain(v) || time == clock.MediaTime.ZERO { return from.add(time) }
+    if v.steps.is_empty() { return from.add(whole(time.ticks.to_f64() * v.rate)) }
+    whole(curve_media(v, curve_time(v, from.ticks.to_f64()) + time.ticks.to_f64()))
+}
+
+/// How long the media takes from `from` to `to` on the timeline.
+pub fn Speed.time_between(v: Speed, from: clock.MediaTime, to: clock.MediaTime) -> clock.MediaTime {
+    if is_plain(v) || from == to { return to.sub(from) }
+    if v.steps.is_empty() { return whole(to.sub(from).ticks.to_f64() / v.rate) }
+    whole(curve_time(v, to.ticks.to_f64()) - curve_time(v, from.ticks.to_f64()))
+}
+
+/// The moment of its media a clip shows at `time` on the timeline.
+pub fn media_time(c: project.Clip, time: clock.MediaTime) -> clock.MediaTime {
+    Speed.of(c.retime).media_after(c.trim_start, time.sub(c.start))
+}
+
+/// How much of its media a clip plays.
+pub fn media_length(c: project.Clip) -> clock.MediaTime { media_time(c, c.end()).sub(c.trim_start) }

@@ -1,0 +1,130 @@
+// Gets single frames out of videos and pictures, with one hidden video at a time.
+const LOAD_TIMEOUT = 8000;
+/** How long to wait for a frame that may never be announced, because it is on the screen already. */
+const FRAME_TIMEOUT = 300;
+/** The hidden video goes when nobody needed it for this long, in milliseconds. */
+const REST = 3000;
+
+let video = null;
+let timer = 0;
+
+/** Calls `use(paint)`, where `paint(ink, width, height)` fills a box with the file at that moment. */
+export async function withFrame({ what, url, paint }, seconds, use) {
+	if (paint) return use((ink, w, h) => paint(ink, w, h, seconds));
+	if (what === "image") {
+		const bitmap = await openPicture(url);
+		const { width, height } = bitmap;
+		const answer = use((ink, w, h) => cover(ink, w, h, bitmap, width, height));
+		// A large photo takes hundreds of megabytes.
+		bitmap.close();
+		return answer;
+	}
+	clearTimeout(timer);
+	if (video?.src !== new URL(url, location.href).href) {
+		release();
+		video = await openVideo(url);
+	}
+	const shown = video;
+	timer = setTimeout(release, REST);
+	if (!shown.videoWidth) throw Error("it has no picture");
+	await showFrame(shown, seconds);
+	const { videoWidth, videoHeight } = shown;
+	return use((ink, w, h) => cover(ink, w, h, shown, videoWidth, videoHeight));
+}
+
+function release() {
+	video?.removeAttribute("src");
+	video?.load();
+	video = null;
+}
+
+async function openPicture(url) {
+	const response = await fetch(url);
+	const picture = createImageBitmap(await response.blob());
+	return picture.catch(() => {
+		throw Error("the browser can’t read it");
+	});
+}
+
+export async function openVideo(url) {
+	const opened = document.createElement("video");
+	opened.muted = true;
+	opened.playsInline = true;
+	opened.preload = "auto";
+	const loaded = when(opened, "loadeddata");
+	opened.src = url;
+	await loaded;
+	return opened;
+}
+
+/** A recording made in a browser does not say how long it is until you go past its end. */
+export async function lengthOf(opened) {
+	if (!Number.isFinite(opened.duration)) await seek(opened, 1e9);
+	const length = Number.isFinite(opened.duration)
+		? opened.duration
+		: opened.currentTime;
+	if (!(length > 0)) throw Error("it has no length");
+	return length;
+}
+
+/**
+ * Goes to a time and waits until its frame can be drawn. `seeked` alone is not enough: it can come
+ * before the frame does, and then the picture stays empty.
+ */
+async function showFrame(opened, seconds) {
+	if (Math.abs(opened.currentTime - seconds) < 0.001) return;
+	const shown = frameAt(opened, seconds);
+	await seek(opened, seconds);
+	const tooLong = new Promise((done) => setTimeout(done, FRAME_TIMEOUT));
+	await Promise.race([shown, tooLong]);
+}
+
+/** Asked before the seek, as the frame can also come before `seeked`. */
+function frameAt(opened, seconds) {
+	return new Promise((done) => {
+		if (!opened.requestVideoFrameCallback) return;
+		const look = () =>
+			opened.requestVideoFrameCallback((_, { mediaTime }) => {
+				const early = opened.seeking && Math.abs(mediaTime - seconds) > 0.1;
+				if (early) look();
+				else done();
+			});
+		look();
+	});
+}
+
+async function seek(opened, seconds) {
+	const arrived = when(opened, "seeked");
+	opened.currentTime = seconds;
+	await arrived;
+}
+
+function when(target, name) {
+	return new Promise((done, fail) => {
+		const stop = new AbortController();
+		const { signal } = stop;
+		const end = (finish, value) => {
+			clearTimeout(timer);
+			stop.abort();
+			finish(value);
+		};
+		const timer = setTimeout(
+			() => end(fail, Error("it took too long to open")),
+			LOAD_TIMEOUT,
+		);
+		target.addEventListener(name, () => end(done), { signal });
+		target.addEventListener(
+			"error",
+			() => end(fail, Error("the browser can’t play it")),
+			{ signal },
+		);
+	});
+}
+
+/** Draws a picture so that it fills the whole box, and cuts what sticks out. */
+function cover(ink, w, h, source, sourceW, sourceH) {
+	const scale = Math.max(w / sourceW, h / sourceH);
+	const wide = sourceW * scale;
+	const high = sourceH * scale;
+	ink.drawImage(source, (w - wide) / 2, (h - high) / 2, wide, high);
+}

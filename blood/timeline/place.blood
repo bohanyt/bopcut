@@ -1,0 +1,191 @@
+/// Putting clips on tracks: a new one, and those that are moved.
+namespace timeline
+
+/// Which track clips go to.
+pub enum Where {
+    /// The first track with room, or a new one. A video starts an empty main track.
+    Auto
+    On { track: str }
+    /// A new track.
+    New { at: Spot }
+}
+
+/// Where a new track goes among the others. Sound always comes below the main track, a picture above it.
+pub enum Spot {
+    /// On top of all, or right below the main track for sound.
+    First
+    /// Right above another track.
+    Before { track: str }
+    /// Right above the main track, or below all for sound.
+    Last
+}
+
+/// Puts in a new clip, at its own start. It gets an id when it has none or its id is taken.
+pub fn add(s: project.Scene, how: How, mut ids: Ids, move clip: project.Clip, to: Where) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    if clip.id.is_empty() || is_taken(s, w, clip.id) { clip.id = new_clip_id(s, w, mut ids) }
+    if shows(clip, s.id) { fail .InsideItself }
+    clip.start = clip.start.max(clock.MediaTime.ZERO)
+    let kind = home(clip.content) ?? fail .WrongTrack { clip: clip.content.kind().to_owned(), track: "" }
+    let row = match to {
+        .Auto => seat(s, mut w, mut ids, move kind, [Span { from: clip.start, to: clip.end() }]),
+        .On(track) => fit_row(w, track, kind)?,
+        .New(at) => {
+            let index = row_index(w, at, kind)?
+            put_row(s, mut w, mut ids, index, move kind)
+        }
+    }
+    let _ = put_new(mut w, move clip, row)
+    finish(s, how, mut ids, move w)?
+}
+
+priv fn shows(c: project.Clip, scene: str) -> bool { c.content is .Compound { scene: shown, .. } && shown == scene }
+
+/// The row of the track `id`, for a clip that goes on tracks of `kind`.
+priv fn fit_row(w: Work, id: str, kind: project.TrackKind) -> u64 fails { Refusal } {
+    let row = w.rows.find_index({ r => r.id == id }) ?? fail .NoTrack { id: id.clone() }
+    if w.rows[row].kind != kind { fail .WrongTrack { clip: kind.name().to_owned(), track: w.rows[row].kind.name().to_owned() } }
+    if w.rows[row].locked { fail .TrackLocked }
+    row
+}
+
+/// Where a new row for `kind` goes in the order when it is wanted at `at`.
+priv fn row_index(w: Work, at: Spot, kind: project.TrackKind) -> u64 fails { Refusal } {
+    let main = order_of(w, main_row(w))
+    let sound = kind == .Audio
+    match at {
+        .First => if sound { main + 1 } else { 0 },
+        .Last => if sound { w.order.len() } else { main },
+        .Before(track) => {
+            let row = w.rows.find_index({ r => r.id == track }) ?? fail .NoTrack { id: track.clone() }
+            if sound { std.num.max(order_of(w, row), main + 1) } else { std.num.min(order_of(w, row), main) }
+        }
+    }
+}
+
+/// Moves clips by the same time, no clip before 0. `to` says where the first of them goes; the others go as
+/// many tracks up or down, or stay on theirs where that is no track for them. Without `to` all stay on their
+/// tracks. The clips left behind stay where they are.
+pub fn move_clips(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by: clock.MediaTime, to: Option<Where>) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    let moving = pick(s, w, clips)?
+    if moving.is_empty() || (to.is_none() && by == clock.MediaTime.ZERO) { return [] }
+    let shift = by
+    for i in moving { shift = shift.max(w.pieces[i].start.neg()) }
+    for i in moving {
+        w.pieces[i].start = w.pieces[i].start.add(shift)
+        w.pieces[i].touched = true
+        w.pieces[i].placed = true
+    }
+    match to {
+        .None => {}
+        .Some(.On(track)) => move_rows(s, mut w, moving, fit_row(w, track, kind_for(s, w, moving[0]))?),
+        .Some(.New(at)) => {
+            let index = row_index(w, at, kind_for(s, w, moving[0]))?
+            move_to_new(s, mut w, mut ids, moving, .Some(index))
+        }
+        .Some(.Auto) => move_to_new(s, mut w, mut ids, moving, .None),
+    }
+    lead_from_start(mut w, moving)
+    finish(s, how, mut ids, move w)?
+}
+
+/// Puts the first of `moving` on the row `target` and the others as far from theirs.
+priv fn move_rows(s: project.Scene, mut w: Work, moving: Vec<u64>, target: u64) {
+    let held = w.pieces[moving[0]].row
+    let sound = w.rows[held].layer == .Audio
+    let from = order_of(w, held)
+    let to = order_of(w, target)
+    for i in moving {
+        let row = w.pieces[i].row
+        if (w.rows[row].layer == .Audio) != sound { continue }
+        let at = order_of(w, row) + to
+        if at < from || at - from >= w.order.len() { continue }
+        let new = w.order[at - from]
+        if w.rows[new].kind == kind_for(s, w, i) && !w.rows[new].locked { w.pieces[i].row = new }
+    }
+}
+
+/// Gives each row of the clips that go with the first one a new row from `at` of the order on, or without it one with room.
+priv fn move_to_new(s: project.Scene, mut w: Work, mut ids: Ids, moving: Vec<u64>, at: Option<u64>) {
+    let sound = w.rows[w.pieces[moving[0]].row].layer == .Audio
+    let below: u64 = 0
+    let order = w.order.clone()
+    for row in order {
+        let here = moving.clone()
+        here.retain({ i => w.pieces[i].row == row })
+        if here.is_empty() || (w.rows[row].layer == .Audio) != sound { continue }
+        let kind = kind_for(s, w, here[0])
+        for i in here { w.pieces[i].row = NOWHERE }
+        let new = match at {
+            .Some(index) => put_row(s, mut w, mut ids, index + below, move kind),
+            .None => seat(s, mut w, mut ids, move kind, [Span { from: w.pieces[i].start, to: end_of(w.pieces[i]) } for i in here]),
+        }
+        below += 1
+        for i in here { w.pieces[i].row = new }
+    }
+}
+
+/// When one of `moving` comes first on the main track, all go back so far that it starts at 0.
+priv fn lead_from_start(mut w: Work, moving: Vec<u64>) {
+    let main = on_row(w, main_row(w))
+    if main.is_empty() || !moving.contains(main[0]) { return }
+    let back = w.pieces[main[0]].start
+    for i in moving { back = back.min(w.pieces[i].start) }
+    for i in moving { w.pieces[i].start = w.pieces[i].start.sub(back) }
+}
+
+/// What `insert_on_main` does, and the time of the line that shows where the clips go in.
+pub struct Inserted { pub edits: Vec<project.Edit>, pub line: clock.MediaTime }
+
+/// Puts clips on the main track between two others, for a drag there while it closes gaps: before the clip
+/// under the pointer on its first half, after it on its second. They go in together in the order of their
+/// starts, the clips after them make way, and the place they left closes.
+pub fn insert_on_main(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, pointer: clock.MediaTime) -> Inserted fails { Refusal } {
+    let w = work_on(s)
+    let main = main_row(w)
+    if w.rows[main].locked { fail .TrackLocked }
+    let moving = pick(s, w, clips)?
+    moving.sort_by({ a, b => w.pieces[a].start.cmp(w.pieces[b].start) })
+    let length = clock.MediaTime.ZERO
+    for i in moving {
+        if kind_for(s, w, i) != w.rows[main].kind { fail .WrongTrack { clip: clip_of(s, w, i).content.kind().to_owned(), track: w.rows[main].kind.name().to_owned() } }
+        length = length.add(w.pieces[i].duration)
+    }
+    let before = on_row(w, main)
+    let rest = before.clone()
+    rest.retain({ i => !moving.contains(i) })
+    let at = rest.find_index({ i => pointer.sub(w.pieces[i].start).ticks < w.pieces[i].duration.ticks / 2 }) ?? rest.len()
+    let after = at == rest.len() || pointer < w.pieces[rest[at]].start
+    // The clips close up over the place that `moving` left, and make way from `at` on.
+    let line = clock.MediaTime.ZERO
+    let shift = clock.MediaTime.ZERO
+    let order: Vec<u64> = []
+    let left: u64 = 0
+    for k in 0..rest.len() {
+        while left < before.len() && before[left] != rest[k] {
+            shift = shift.sub(w.pieces[before[left]].duration)
+            left += 1
+        }
+        left += 1
+        if k == at {
+            if !after { line = w.pieces[rest[k]].start.add(shift) }
+            order.append_copy(moving)
+        }
+        let by = if k >= at { shift.add(length) } else { shift }
+        order.push(rest[k])
+        if by != clock.MediaTime.ZERO && w.pieces[rest[k]].locked { fail .LockedInTheWay }
+        carry(mut w, rest[k], by)
+        if after && k + 1 == at { line = end_of(w.pieces[rest[k]]) }
+    }
+    if at == rest.len() { order.append_copy(moving) }
+    if order == before { return Inserted { edits: [], line: w.pieces[moving[0]].start } }
+    let next = line
+    for i in moving {
+        carry(mut w, i, next.sub(w.pieces[i].start))
+        next = next.add(w.pieces[i].duration)
+        w.pieces[i].row = main
+        w.pieces[i].touched = true
+    }
+    Inserted { edits: finish(s, how, mut ids, move w)?, line }
+}

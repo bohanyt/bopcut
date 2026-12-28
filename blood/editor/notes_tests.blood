@@ -1,0 +1,88 @@
+/// Notes on the ruler.
+namespace editor.window_tests
+
+fn mark(id: str) -> ui.Id { area().child("notes").child("marks").child("note $id").child("mark") }
+/// The time of a note in milliseconds.
+fn Page.note_at(p: Page, i: u64) -> i64 { p.app.scene().notes[i].time.ticks / 120 }
+/// The id of the selected note.
+fn Page.noted(p: Page) -> str { if p.app.picked_note() is .Some(n) { n.id.clone() ?? "" } else { "none" } }
+
+test "M puts a note at the playhead, and its text is one step" {
+    let p = open()
+    p.press(clip(1, 1))
+    p.seek(5000)
+    p.letter('m', 0)
+    let id = p.noted()
+    assert p.app.scene().notes.len() == 1 && p.note_at(0) == 5000 && p.picked() == ""
+    assert p.win.focused() == field("note $id")
+    assert p.type_in(field("note $id"), "look ") && p.type_in(field("note $id"), "here")
+    assert p.app.picked_note() is .Some(n) && n.text == .Some("look here") && n.author == .Some("user")
+    p.press(tool("undo"))
+    assert p.app.picked_note() is .Some(n) && n.text.is_none()
+    // A second one at the same time is the first.
+    p.press(tool("note"))
+    assert p.app.scene().notes.len() == 1
+    p.press(tool("undo"))
+    assert p.app.scene().notes.is_empty() && p.app.picked_note().is_none()
+}
+
+test "a note is dragged along the ruler as one step, and Escape puts it back" {
+    let p = open()
+    p.seek(5000)
+    p.press(tool("note"))
+    let m = p.rect(mark(p.noted()))
+    assert m.x == SIDE + 200.0 && m.bottom() == DOWN
+    p.drag(m.x + 4.0, m.y + 20.0, 40.0)
+    assert p.note_at(0) == 6000 && p.rect(mark(p.noted())).x == SIDE + 240.0 && p.app.playhead == 600000
+    p.press(tool("undo"))
+    assert p.note_at(0) == 5000
+    p.at(ui.engine.EV_DOWN, m.x + 4.0, m.y + 20.0)
+    p.at(ui.engine.EV_MOVE, m.x + 90.0, m.y + 20.0)
+    assert p.note_at(0) > 7000
+    p.key(27, 0)
+    assert p.note_at(0) == 5000 && p.app.h.redo_label().is_none()
+    p.at(ui.engine.EV_UP, m.x + 90.0, m.y + 20.0)
+    // It never leaves the view, not even far outside the window.
+    p.at(ui.engine.EV_DOWN, m.x + 4.0, m.y + 20.0)
+    p.at(ui.engine.EV_MOVE, -900.0, m.y)
+    p.at(ui.engine.EV_MOVE, 3000.0, m.y)
+    assert p.shows(mark(p.noted()))
+    p.at(ui.engine.EV_MOVE, m.x + 44.0, m.y)
+    p.at(ui.engine.EV_UP, m.x + 44.0, m.y)
+    assert p.note_at(0) == 6000 && p.app.held_note is .None
+}
+
+test "a press on a note goes to its time, and Delete removes it" {
+    let p = open()
+    p.seek(5000)
+    p.press(tool("note"))
+    let id = p.noted()
+    p.seek(1000)
+    p.press(clip(1, 1))
+    assert p.app.picked_note().is_none()
+    p.press(mark(id))
+    assert p.app.playhead == 600000 && p.noted() == id && p.picked() == ""
+    p.press(tool("delete"))
+    assert p.app.scene().notes.is_empty() && p.app.clips == 10
+}
+
+test "a note is marked as done, and open again" {
+    let p = open()
+    p.seek(5000)
+    p.press(tool("note"))
+    p.press(field("done"))
+    assert p.app.picked_note() is .Some(n) && n.resolved
+    p.press(field("done"))
+    assert p.app.picked_note() is .Some(n) && !n.resolved
+}
+
+test "old bookmarks without an id can be used too" {
+    let p = open_with(sample().replace("\"isMain\":true,", "\"isMain\":true,\"bookmarks\":[{\"time\":240000},{\"time\":480000,\"note\":\"cut\",\"duration\":240000}],"))
+    assert p.app.scene().notes.len() == 2
+    p.press(mark("#1"))
+    assert p.app.playhead == 480000 && p.app.picked_note() is .Some(n) && n.text == .Some("cut")
+    // Its span is a line up to 6 s.
+    assert p.rect(area().child("notes").child("marks").child("note #1").child("span")).right() == SIDE + 240.0
+    p.wheel(500.0, DOWN + 60.0, 200, 0) // 5 s: the mark is out, the span not
+    assert !p.shows(mark("#1")) && p.rect(area().child("notes").child("marks").child("note #1").child("span")).x == SIDE
+}

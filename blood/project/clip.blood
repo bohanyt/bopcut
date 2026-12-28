@@ -100,23 +100,26 @@ pub fn Content.kind(c: Content) -> view str {
     }
 }
 
+/// A clip that lacks what its kind plays (a video without `mediaId`, a sound without `sourceType`) is
+/// `.Other`: the editor opened those too, and so it is saved as it was.
 priv fn read_content(mut r: Reader, n: std.json.DocNode) -> Content fails { Damage } {
     let kind = text_at(mut r, n, "type")?
-    match kind {
-        "video" => .Video(text_at(mut r, n, "mediaId")?),
-        "image" => .Image(text_at(mut r, n, "mediaId")?),
-        "text" => .Text(.None),
-        "sticker" => .Sticker { sticker: text_at(mut r, n, "stickerId")?, width: .None, height: .None },
-        "graphic" => .Graphic(text_at(mut r, n, "definitionId")?),
-        "effect" => .Effect(text_at(mut r, n, "effectType")?),
-        "compound" => .Compound { scene: text_at(mut r, n, "sceneId")?, angle: .None },
-        "audio" => match text_at(mut r, n, "sourceType")? {
-            "upload" => .Sound(text_at(mut r, n, "mediaId")?),
-            "library" => .LibrarySound(text_at(mut r, n, "sourceUrl")?),
-            _ => .Other(move kind),
+    let known: Option<Content> = match kind {
+        "video" => if text_if(mut r, n, "mediaId")? is .Some(media) { .Some(.Video(move media)) } else { .None },
+        "image" => if text_if(mut r, n, "mediaId")? is .Some(media) { .Some(.Image(move media)) } else { .None },
+        "text" => .Some(.Text(.None)),
+        "sticker" => if text_if(mut r, n, "stickerId")? is .Some(sticker) { .Some(.Sticker { sticker, width: .None, height: .None }) } else { .None },
+        "graphic" => if text_if(mut r, n, "definitionId")? is .Some(definition) { .Some(.Graphic(move definition)) } else { .None },
+        "effect" => if text_if(mut r, n, "effectType")? is .Some(effect) { .Some(.Effect(move effect)) } else { .None },
+        "compound" => if text_if(mut r, n, "sceneId")? is .Some(scene) { .Some(.Compound { scene, angle: .None }) } else { .None },
+        "audio" => match text_if(mut r, n, "sourceType")? ?? "" {
+            "upload" => if text_if(mut r, n, "mediaId")? is .Some(media) { .Some(.Sound(move media)) } else { .None },
+            "library" => if text_if(mut r, n, "sourceUrl")? is .Some(url) { .Some(.LibrarySound(move url)) } else { .None },
+            _ => .None,
         },
-        _ => .Other(move kind),
+        _ => .None,
     }
+    known ?? .Other(move kind)
 }
 
 priv const CLIP_FIELDS: [str; 34] = [

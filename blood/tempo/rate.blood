@@ -1,0 +1,206 @@
+/// Frame rates, and the frames of a rate on the line of ticks.
+namespace tempo
+
+/// Frames a second as a fraction, in the two whole numbers a project file stores. 30000/1001 is not
+/// 30/1 and not 60000/2002 to `==`: that compares what is written. `same_speed` compares the speed.
+@derive(Copy, Eq, Hash, Show)
+pub struct Rate { pub numerator: u32, pub denominator: u32 }
+
+pub const Rate.AT_24: Rate = Rate { numerator: 24, denominator: 1 }
+pub const Rate.AT_25: Rate = Rate { numerator: 25, denominator: 1 }
+pub const Rate.AT_30: Rate = Rate { numerator: 30, denominator: 1 }
+pub const Rate.AT_50: Rate = Rate { numerator: 50, denominator: 1 }
+pub const Rate.AT_60: Rate = Rate { numerator: 60, denominator: 1 }
+pub const Rate.AT_23_976: Rate = Rate { numerator: 24000, denominator: 1001 }
+pub const Rate.AT_29_97: Rate = Rate { numerator: 30000, denominator: 1001 }
+pub const Rate.AT_59_94: Rate = Rate { numerator: 60000, denominator: 1001 }
+/// What a project without a rate has.
+pub const Rate.USUAL: Rate = Rate.AT_30
+
+/// Above zero, and with frames of at least one tick: up to 120,000 a second.
+pub fn Rate.is_usable(r: Rate) -> bool {
+    r.numerator >= 1 && r.denominator >= 1 && r.numerator.to_u64() <= SECOND.to_u64() * r.denominator.to_u64()
+}
+
+/// Frames a second as one number. A rate that is not usable counts as the usual one, here and below.
+pub fn Rate.per_second(r: Rate) -> f64 {
+    let rate = sound(r)
+    rate.numerator.to_f64() / rate.denominator.to_f64()
+}
+
+pub fn Rate.same_speed(a: Rate, b: Rate) -> bool {
+    let (x, y) = (sound(a), sound(b))
+    x.numerator.to_u64() * y.denominator.to_u64() == y.numerator.to_u64() * x.denominator.to_u64()
+}
+
+priv fn sound(r: Rate) -> Rate { if r.is_usable() { r } else { Rate.USUAL } }
+
+/// Whether a second is a whole number of frames.
+priv fn counts_whole(r: Rate) -> bool {
+    let rate = sound(r)
+    rate.numerator % rate.denominator == 0
+}
+
+/// The fraction a rate written with a point stands for: 29.97 is 30000/1001, 23.976 and 23.98 are
+/// 24000/1001, 59.94 is 60000/1001, 12.5 is 25/2. First a whole number within 0.0005, then a whole
+/// number times 1000/1001 within 0.005, then the simplest fraction within 0.0005. `None` for what is
+/// not a usable rate.
+pub fn Rate.matching(per_second: f64) -> Option<Rate> {
+    if !per_second.is_finite() || per_second <= 0.0 || per_second > SECOND.to_f64() { return .None }
+    let whole = std.f64.round(per_second)
+    if whole >= 1.0 && (per_second - whole).abs() <= 0.0005 { return .Some(Rate { numerator: whole.to_u32(), denominator: 1 }) }
+    let above = std.f64.round(per_second * 1.001)
+    if above >= 1.0 && (per_second - above * 1000.0 / 1001.0).abs() <= 0.005 { return .Some(Rate { numerator: above.to_u32() * 1000, denominator: 1001 }) }
+    simplest(per_second)
+}
+
+/// The first step of the continued fraction of `x` that is within 0.0005 of it.
+priv fn simplest(x: f64) -> Option<Rate> {
+    let rest = x
+    let top: f64 = 1.0
+    let top_before: f64 = 0.0
+    let bottom: f64 = 0.0
+    let bottom_before: f64 = 1.0
+    for _ in 0..40u64 {
+        let whole = std.f64.floor(rest)
+        let next_top = whole * top + top_before
+        let next_bottom = whole * bottom + bottom_before
+        if next_top > 4_000_000_000.0 || next_bottom > 4_000_000_000.0 { return .None }
+        if next_top >= 1.0 && (x - next_top / next_bottom).abs() <= 0.0005 {
+            let found = Rate { numerator: next_top.to_u32(), denominator: next_bottom.to_u32() }
+            return if found.is_usable() { .Some(found) } else { .None }
+        }
+        top_before = top
+        top = next_top
+        bottom_before = bottom
+        bottom = next_bottom
+        let part = rest - whole
+        if part < 0.000_000_000_001 { return .None }
+        rest = 1.0 / part
+    }
+    .None
+}
+
+/// How many frames a second of a timecode counts: 30 at 29.97, 24 at 23.976, 13 at 12.5.
+pub fn Rate.counted(r: Rate) -> u64 {
+    let rate = sound(r)
+    (rate.numerator.to_u64() + rate.denominator.to_u64() - 1) / rate.denominator.to_u64()
+}
+
+/// The frame numbers drop-frame timecode leaves out at the start of a minute: 2 at 29.97, 4 at 59.94,
+/// 8 at 119.88. 0 where there is no drop-frame timecode.
+pub fn Rate.dropped(r: Rate) -> u64 {
+    let rate = sound(r)
+    let left = rate.numerator.to_u64() * 1001
+    let right = rate.denominator.to_u64() * 30000
+    if left == right { 2 } else if left == right * 2 { 4 } else if left == right * 4 { 8 } else { 0 }
+}
+
+/// The frames of a rate on the line of ticks: `frames` frames take `ticks` ticks, in lowest terms. Make it
+/// once where many times are asked; making it costs one division for the usual rates.
+///
+/// Frame `n` begins at `n * ticks / frames`. Where that is no whole tick, its first tick is the next whole
+/// one. A tick belongs to the frame that has begun: the one before it, never the nearer one.
+@derive(Copy, Eq, Show)
+pub struct Grid { priv ticks: u64, priv frames: u64 }
+
+pub fn Rate.grid(r: Rate) -> Grid { Grid.of(r) }
+
+pub fn Grid.of(r: Rate) -> Grid {
+    let rate = sound(r)
+    let ticks = SECOND.to_u64() * rate.denominator.to_u64()
+    let frames = rate.numerator.to_u64()
+    if ticks % frames == 0 { return Grid { ticks: ticks / frames, frames: 1 } }
+    let shared = common(ticks, frames)
+    Grid { ticks: ticks / shared, frames: frames / shared }
+}
+
+priv fn common(a: u64, b: u64) -> u64 {
+    loop (x: u64 = a, y: u64 = b) {
+        if y == 0 { break x }
+        continue(y, x % y)
+    }
+}
+
+/// `a * b / c` rounded down, and whether something was left over. `None` when it does not fit.
+priv fn times_over(a: u64, b: u64, c: u64) -> Option<(u64, bool)> {
+    let wide = std.u64.mul_wide(a, b)
+    if wide.hi == 0 { return .Some((wide.lo / c, wide.lo % c != 0)) }
+    let (whole, left) = std.u64.div_rem_wide(wide, c) ?? return .None
+    .Some((whole, left != 0))
+}
+
+/// Whether every frame is a whole number of ticks, as at all the usual rates.
+pub fn Grid.is_whole(g: Grid) -> bool { g.frames == 1 }
+
+/// The length of one frame. Where frames are no whole ticks, two lengths a tick apart take turns: this is
+/// the shorter one.
+pub fn Grid.frame(g: Grid) -> Time { Time { ticks: (g.ticks / g.frames).to_i64() } }
+
+/// The number of the frame that shows at `t`: the last one that has begun. Frame 0 begins at zero; before
+/// zero the numbers are negative.
+pub fn Grid.frame_at(g: Grid, t: Time) -> i64 {
+    let ticks = within(t.ticks)
+    if g.frames == 1 { return std.i64.div_floor(ticks, g.ticks.to_i64()) }
+    // A frame is at least a tick, so there are never more frames than ticks: this fits.
+    let (whole, left) = times_over(ticks.unsigned_abs(), g.frames, g.ticks) ?? (0, false)
+    if ticks >= 0 { return whole.to_i64() }
+    0 - whole.to_i64() - (if left { 1 } else { 0 })
+}
+
+/// The first tick of frame `frame`. Worked out from the number alone, so nothing adds up over hours.
+pub fn Grid.start_of(g: Grid, frame: i64) -> Time {
+    if g.frames == 1 { return Time.of(std.i64.saturating_mul(frame, g.ticks.to_i64())) }
+    let limit = if frame < 0 { Time.LEAST } else { Time.MOST }
+    let (whole, left) = times_over(frame.unsigned_abs(), g.ticks, g.frames) ?? return limit
+    if whole >= MOST.to_u64() { return limit }
+    if frame < 0 { Time { ticks: 0 - whole.to_i64() } } else { Time { ticks: whole.to_i64() + (if left { 1 } else { 0 }) } }
+}
+
+/// The length of `count` frames from zero; below zero, that of as many frames with a minus. From another
+/// frame it can differ by a tick where frames are no whole ticks: there, take
+/// `start_of(first + count).sub(start_of(first))`.
+pub fn Grid.length(g: Grid, count: i64) -> Time {
+    if count < 0 { g.start_of(std.i64.saturating_sub(0, count)).neg() } else { g.start_of(count) }
+}
+
+/// The start of the frame that shows at `t`.
+pub fn Grid.floor(g: Grid, t: Time) -> Time { g.start_of(g.frame_at(t)) }
+
+/// `t` when a frame begins there, else the start of the next frame.
+pub fn Grid.ceil(g: Grid, t: Time) -> Time {
+    let before = g.floor(t)
+    if before.ticks == within(t.ticks) { before } else { g.start_of(g.frame_at(t) + 1) }
+}
+
+/// The frame start nearest to `t`. Exactly between two it is the later one, also before zero.
+pub fn Grid.nearest(g: Grid, t: Time) -> Time {
+    let at = within(t.ticks)
+    let frame = g.frame_at(t)
+    let before = g.start_of(frame)
+    let after = g.start_of(frame + 1)
+    if at - before.ticks < after.ticks - at { before } else { after }
+}
+
+/// The number of the frame that begins nearest to `t`.
+pub fn Grid.nearest_frame(g: Grid, t: Time) -> i64 { g.frame_at(g.nearest(t)) }
+
+pub fn Grid.is_on(g: Grid, t: Time) -> bool { t.fits() && g.floor(t) == t }
+
+/// `count` frame starts on from `t`, or back when `count` is below zero. From between two frames the
+/// first step goes to the start next to it, so one step never passes more than a frame.
+pub fn Grid.step(g: Grid, t: Time, count: i64) -> Time {
+    if count == 0 { return Time.of(t.ticks) }
+    let frame = g.frame_at(t)
+    let between = count < 0 && !g.is_on(t)
+    g.start_of(std.i64.saturating_add(frame, if between { count + 1 } else { count }))
+}
+
+/// How many frames begin before `length` is over: the frames of a film that long.
+pub fn Grid.frames_in(g: Grid, length: Time) -> i64 {
+    if length.ticks <= 0 { return 0 }
+    g.frame_at(Time { ticks: length.ticks - 1 }) + 1
+}
+
+/// The start of the last frame of a film that long. Zero for a film without frames.
+pub fn Grid.last_start(g: Grid, length: Time) -> Time { g.start_of(std.num.max(g.frames_in(length) - 1, 0)) }

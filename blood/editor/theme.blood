@@ -27,6 +27,8 @@ pub struct Theme {
     pub ruler: u32 = 0x1a1c21
     pub track_even: u32 = 0x1b1d22
     pub track_odd: u32 = 0x181a1e
+    /// The main track, between those above it and the sound below it.
+    pub track_main: u32 = 0x22262e
     pub field: u32 = 0x23262c
     pub field_ink: u32 = INK
 
@@ -42,38 +44,69 @@ pub struct Theme {
     /// How much is left of a switched-off button or command.
     pub off: f32 = 0.4
 
-    // The timeline.
+    // The clips.
     pub video: u32 = 0x3f6fb5
-    pub title: u32 = 0x8a5cc2
-    pub audio: u32 = 0x2f8f6b
+    pub image: u32 = 0x2f7d92
+    pub words: u32 = 0x8a5cc2
+    pub sticker: u32 = 0xa84a80
+    pub graphic: u32 = 0x9c6229
+    pub effect: u32 = 0x67707f
+    pub sound: u32 = 0x2b8462
+    pub compound: u32 = 0x9a4a52
+    pub unknown: u32 = 0x555b66
+
+    // The timeline.
     pub picked: u32 = 0xffffff
     pub playhead: u32 = 0xff4d5e
+    pub snap: u32 = 0xffd166
+    /// A state of a track that is on: muted, hidden, locked. The rest of its button is quiet.
+    pub state_on: u32 = 0xffd166
+    pub state_off: u32 = 0x5d636f
     pub tick: u32 = 0x4a4f5a
+    /// The marks of notes on the ruler.
+    pub note: u32 = 0x4fc3a1
 
-    // Heights from top to bottom, in points.
-    pub preview_h: f32 = 236.0
+    // Heights from top to bottom, in points. The tracks get what is left.
+    /// The part of the window that is preview, and the least it gets.
+    pub preview_part: f32 = 0.42
+    pub preview_min: f32 = 120.0
     pub toolbar_h: f32 = 46.0
+    pub path_h: f32 = 28.0
     pub ruler_h: f32 = 28.0
-    pub track_h: f32 = 64.0
+    pub tracks_min: f32 = 80.0
     pub scroll_h: f32 = 14.0
     pub details_h: f32 = 54.0
 
     // Sizes.
     /// The column with the names of the tracks.
-    pub side_w: f32 = 72.0
-    pub clip_h: f32 = 56.0
+    pub side_w: f32 = 172.0
+    /// One of its buttons.
+    pub state_w: f32 = 22.0
+    /// A track with film strips, and one without.
+    pub film_row_h: f32 = 56.0
+    pub row_h: f32 = 32.0
+    /// What stays free between the clips of two tracks.
+    pub row_gap: f32 = 4.0
     pub clip_title_h: f32 = 17.0
     /// One picture of a clip's film strip.
-    pub film_w: f32 = 64.0
-    pub film_h: f32 = 36.0
+    pub film_w: f32 = 57.0
+    pub film_h: f32 = 32.0
+    /// A clip narrower than this is only a bar.
+    pub bar_w: f32 = 5.0
     /// Buttons and the name field.
     pub control_h: f32 = 30.0
     pub field_w: f32 = 220.0
-    pub time_w: f32 = 80.0
+    pub time_w: f32 = 180.0
     pub thumb_h: f32 = 8.0
     pub thumb_min: f32 = 24.0
+    /// The room of the bar right of the tracks.
+    pub down_bar_w: f32 = 12.0
     pub playhead_w: f32 = 2.0
-    pub menu_w: f32 = 180.0
+    /// The mark of a note, and the line that shows how long it is about.
+    pub note_w: f32 = 11.0
+    pub note_h: f32 = 10.0
+    pub note_line: f32 = 3.0
+    pub menu_w: f32 = 208.0
     pub menu_row: f32 = 28.0
 
     // Distances.
@@ -90,13 +123,13 @@ pub struct Theme {
 }
 
 /// The colour of a kind of clip.
-pub fn Theme.clip(th: Theme, k: Kind) -> u32 { match k { .Video => th.video, .Title => th.title, .Audio => th.audio } }
-
-/// Where the first track begins.
-pub fn Theme.tracks_y(th: Theme) -> f32 { th.preview_h + th.toolbar_h + th.ruler_h }
-
-/// How high the window is with this many tracks.
-pub fn Theme.window_h(th: Theme, tracks: u64) -> f32 { th.tracks_y() + th.track_h * tracks.to_f32() + th.scroll_h + th.details_h }
+pub fn Theme.clip(th: Theme, c: project.Content) -> u32 {
+    match c {
+        .Video(_) => th.video, .Image(_) => th.image, .Text(_) => th.words, .Sticker { .. } => th.sticker
+        .Graphic(_) => th.graphic, .Effect(_) => th.effect, .Sound(_) | .LibrarySound(_) => th.sound
+        .Compound { .. } => th.compound, .Other(_) => th.unknown
+    }
+}
 
 /// Every font and size the theme uses, once each: the page measures the letters of these.
 pub fn Theme.fonts(th: Theme) -> Vec<(u8, f32)> {

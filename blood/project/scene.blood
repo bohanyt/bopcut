@@ -54,9 +54,10 @@ priv fn read_scene(mut r: Reader, n: std.json.DocNode) -> Scene fails { Damage }
             "kind" => s.kind = .Some(read_text(mut r, at)?),
             "space" => s.space = .Some(read_text(mut r, at)?),
             "compoundOrigin" => s.origin = .Some(read_origin(mut r, at)?),
-            "multicam" => s.angles = .Some(read_angles(mut r, at)?),
-            "template" => s.template = .Some(read_template(mut r, at)?),
-            "canvasSize" => s.canvas = .Some(read_size(mut r, at)?),
+            // The editor takes these three as not there when they lack what makes them. The file keeps them.
+            "multicam" => if has_list(at, "angles") { s.angles = .Some(read_angles(mut r, at)?) } else { r.odd = .Some("") },
+            "template" => if has_list(at, "fields") { s.template = .Some(read_template(mut r, at)?) } else { r.odd = .Some("") },
+            "canvasSize" => if frame_of(at).is_some() { s.canvas = .Some(read_size(mut r, at)?) } else { r.odd = .Some("") },
             "tracks" => s.tracks = read_tracks(mut r, at)?,
             "bookmarks" => s.notes = read_list(mut r, at) { r, item => read_note(mut r, item)? }?,
             "createdAt" => s.created_at = read_text(mut r, at)?,
@@ -65,10 +66,14 @@ priv fn read_scene(mut r: Reader, n: std.json.DocNode) -> Scene fails { Damage }
         }
         true
     }?
-    check_ids(r, s)?
     remember_spots(mut s)
     name_notes(mut s.notes)
     s
+}
+
+priv fn has_list(n: std.json.DocNode, key: str) -> bool {
+    if !n.is_object() { return false }
+    if n.get(key) is .Some(list) { list.is_array() } else { false }
 }
 
 priv fn write_scene(mut w: Writer, s: Scene) {
@@ -89,17 +94,6 @@ priv fn write_scene(mut w: Writer, s: Scene) {
             "updatedAt" => if wants(w, !s.updated_at.is_empty()) { write_text(mut w, s.updated_at) },
             _ => {}
         }
-    }
-}
-
-/// Edits name tracks and clips by id, so within a scene an id is there once.
-priv fn check_ids(r: Reader, s: Scene) fails { Damage } {
-    let tracks: Set<str> = Set.new()
-    let clips: Set<str> = Set.new()
-    for place in s.track_places() {
-        let t = s.track_at(place) ?? continue
-        if !tracks.insert(t.id.clone()) { fail damage_at(r, "two tracks have the id \"${t.id}\"") }
-        for c in t.clips { if !clips.insert(c.id.clone()) { fail damage_at(r, "two clips have the id \"${c.id}\"") } }
     }
 }
 

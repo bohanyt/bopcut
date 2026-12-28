@@ -1,0 +1,32 @@
+/// The way back out of a compound clip: the scenes around the open one, from the main scene on.
+namespace editor
+
+/// The names of the scenes stay this short, so that some of them fit.
+const NAME_W: f32 = 160.0
+
+fn draw_path(s: Editor, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let last = s.path.len() - 1
+    // Of a long way, the scenes in the middle are left out.
+    let each = 2.0 * th.gap + 14.0
+    let fits = std.num.max(((s.width - 2.0 * th.edge) / (NAME_W + each)).to_u64(), 2)
+    let bar = v.style(ui.Style { bg: .Some(rgb(th.ruler)) })
+    v.row("path", ui.Box { h: px(th.path_h), gap: th.gap, align: .Center, style: bar, pad: ui.Insets.xy(th.edge, 0.0) }) { mut v =>
+        for k in 0..=last {
+            if k > 0 && k + fits <= last + 1 { continue }
+            let scene = s.p.scene(s.path[k].scene) ?? continue
+            let name = scene_name(scene)
+            v.row_at("stop", k, ui.Box { w: .Hug, h: .Fill, gap: th.gap, align: .Center }) { mut v =>
+                if k > 0 { let _ = say(s, mut v, "then", "›", th.quiet_text, 12.0) }
+                if k == last { let _ = say(s, mut v, "here", name, th.note_text, NAME_W); return }
+                let shown = std.num.min(s.width_of(name, th.quiet_text), NAME_W)
+                let st = v.style(ui.Style { radius: th.radius, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(th.button_hover)), pressed_bg: .Some(rgb(th.button_pressed)) })
+                v.row("back", ui.Box { style: st, w: px(shown + 2.0 * th.gap), h: px(th.path_h - 6.0), align: .Center, pad: ui.Insets.xy(th.gap, 0.0) }) { mut v =>
+                    v.on_click(.BackTo(k))
+                    tell(mut v, "Back to $name", 4.0)
+                    if say(s, mut v, "name", name, th.quiet_text, shown) > 0.0 { v.decorative() }
+                }
+            }
+        }
+    }
+}

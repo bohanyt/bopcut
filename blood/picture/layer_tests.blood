@@ -1,0 +1,187 @@
+/// The rules of layers that need no table: which clips show, and that a frame costs little.
+namespace picture
+
+/// A project of these scenes, on a canvas of 1000 by 500.
+priv fn project_of(scenes: str) -> project.Project fails { project.Damage } {
+    let text = r##"{"version":32,"metadata":{"id":"p","name":"Rules","duration":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"currentSceneId":"s","settings":{"fps":{"numerator":30,"denominator":1},"canvasSize":{"width":1000,"height":500},"background":{"type":"color","color":"#102030"}},"scenes":["##
+    text.push(scenes)
+    text.push("]}")
+    project.open(text)?
+}
+
+priv fn scene_of(id: str, main: str, overlay: str, more: str) -> str {
+    "{\"id\":\"$id\",\"name\":\"$id\",\"isMain\":${id == "s"},\"tracks\":{\"main\":{\"id\":\"$id-main\",\"name\":\"\",\"type\":\"video\",\"muted\":false,\"hidden\":false,\"elements\":[$main]},\"overlay\":[$overlay],\"audio\":[]},\"bookmarks\":[],\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\"$more}"
+}
+
+priv fn track_of(id: str, clips: str, hidden: bool) -> str {
+    "{\"id\":\"$id\",\"name\":\"\",\"type\":\"video\",\"muted\":false,\"hidden\":$hidden,\"elements\":[$clips]}"
+}
+
+/// `more` are further fields, each with a comma before it.
+priv fn clip_of(id: str, kind: str, start: i64, duration: i64, more: str) -> str {
+    "{\"id\":\"$id\",\"type\":\"$kind\",\"name\":\"\",\"startTime\":$start,\"duration\":$duration,\"trimStart\":0,\"trimEnd\":0$more}"
+}
+
+priv fn image_of(id: str, start: i64, duration: i64) -> str { clip_of(id, "image", start, duration, ",\"mediaId\":\"a\",\"params\":{}") }
+priv fn compound_of(id: str, scene: str, more: str) -> str { clip_of(id, "compound", 0, 100, ",\"sceneId\":\"$scene\",\"params\":{}$more") }
+
+/// The clips of a frame, the lowest first, with what is inside a compound clip in brackets.
+priv fn names(f: Frame) -> str {
+    let out = ""
+    for item in f.items {
+        if !out.is_empty() { out.push(" ") }
+        match item {
+            .Layer(layer) => {
+                out.push(layer.clip)
+                if layer.source is .Scene { frame, .. } { out.push("(${names(frame)})") }
+            }
+            .Adjust { clip, .. } => out.push("adjust:$clip"),
+            .Transition(mix) => out.push("${mix.from.clip}>${mix.to.clip}"),
+        }
+    }
+    out
+}
+
+priv fn shown(p: project.Project, ticks: i64) -> str {
+    let .Some(frame) = frame_at(p, "s", clock.MediaTime { ticks }, sample_media()) else { return "no scene" }
+    names(frame)
+}
+
+test "tracks from the lowest up, and in a track by start" {
+    let low = track_of("low", image_of("low", 0, 100), false)
+    let high = track_of("high", "${image_of("later", 5, 95)},${image_of("sooner", 0, 100)}", false)
+    let p = project_of(scene_of("s", image_of("main", 0, 100), "$high,$low", ""))?
+    assert shown(p, 10) == "main low sooner later"
+    assert shown(p, 4) == "main low sooner"
+    assert shown(p, 100) == ""
+}
+
+test "hidden clips, hidden tracks and the parts of a transition into them" {
+    let hidden = clip_of("away", "image", 0, 100, ",\"mediaId\":\"a\",\"params\":{},\"hidden\":true")
+    let part = clip_of("part", "image", 0, 50, ",\"mediaId\":\"a\",\"params\":{},\"transitionOf\":\"away\"")
+    let tracks = "${track_of("t1", part, false)},${track_of("t2", image_of("under", 0, 100), true)}"
+    let p = project_of(scene_of("s", hidden, tracks, ""))?
+    assert shown(p, 10) == ""
+}
+
+test "a scene is not shown in itself, also not through another" {
+    let a = scene_of("a", image_of("inside", 0, 100), track_of("a-top", compound_of("back", "s", ""), false), "")
+    let own = track_of("t", "${compound_of("self", "s", "")},${compound_of("other", "a", "")},${compound_of("lost", "nowhere", "")}", false)
+    let p = project_of("${scene_of("s", "", own, "")},$a")?
+    assert shown(p, 10) == "other(inside)"
+}
+
+test "a multicam clip shows the angle it names, or else the first" {
+    let angles = "${track_of("two", image_of("second", 0, 100), true)},${track_of("title", image_of("title", 0, 100), false)}"
+    let cams = scene_of("cams", image_of("first", 0, 100), angles, ",\"multicam\":{\"angles\":[\"cams-main\",\"two\"]}")
+    for (angle, wanted) in [("", "c(first title)"), (",\"angle\":\"two\"", "c(title second)"), (",\"angle\":\"gone\"", "c(first title)")] {
+        let p = project_of("${scene_of("s", compound_of("c", "cams", angle), "", "")},$cams")?
+        assert shown(p, 10) == wanted
+    }
+}
+
+priv fn behind(p: project.Project) -> Option<Background> { frame_at(p, "s", clock.MediaTime.ZERO, Media {})?.background }
+
+test "what lies behind the layers" {
+    let hidden = clip_of("away", "image", 0, 100, ",\"mediaId\":\"b\",\"params\":{},\"hidden\":true")
+    let p = project_of(scene_of("s", "${image_of("main", 0, 100)},$hidden", track_of("t", image_of("over", 0, 100), false), ""))?
+    assert behind(p) == .Some(.Color("#102030"))
+    p.settings.background.set("type", .Text("blur"))
+    assert behind(p) == .Some(.Blur { pictures: [.Image("a")], intensity: 10.0 })
+    assert frame_at(p, "gone", clock.MediaTime.ZERO, Media {}) == .None
+}
+
+test "frames that look the same are equal, others are not" {
+    let still = project_of(scene_of("s", image_of("main", 0, 100), "", ""))?
+    let first = frame_at(still, "s", clock.MediaTime { ticks: 1 }, sample_media())
+    assert first == frame_at(still, "s", clock.MediaTime { ticks: 99 }, sample_media())
+    assert first != frame_at(still, "s", clock.MediaTime { ticks: 100 }, sample_media())
+    let film = project_of(scene_of("s", clip_of("main", "video", 0, 100, ",\"mediaId\":\"a\",\"params\":{}"), "", ""))?
+    assert frame_at(film, "s", clock.MediaTime { ticks: 1 }, sample_media()) != frame_at(film, "s", clock.MediaTime { ticks: 2 }, sample_media())
+    // An image that moves by itself is another one each time.
+    let moving = sample_media()
+    moving.by_id.insert("a", MediaFacts { moves: true })
+    assert frame_at(still, "s", clock.MediaTime { ticks: 1 }, moving) != frame_at(still, "s", clock.MediaTime { ticks: 2 }, moving)
+}
+
+test "the words of a caption" {
+    let words = "{\"text\":\"one\",\"start\":0,\"end\":0.5},{\"text\":\"two\",\"start\":0.5,\"end\":1,\"highlight\":true}"
+    let more = ",\"params\":{\"content\":\"one two\",\"caption.activeEnabled\":true,\"caption.reveal\":true,\"caption.revealFade\":0.2},\"caption\":{\"words\":[$words]}"
+    let p = project_of(scene_of("s", "", track_of("t", clip_of("said", "text", 0, 120000, more), false), ""))?
+    let said = p.scenes[0].tracks.overlay[0].clips[0]
+    assert said.content is .Text(.Some(_))
+    let now = caption_words(if said.content is .Text(.Some(caption)) { caption.clone() } else { return assert false }, said, 66000.0)
+    assert !now[0].is_spoken && now[0].shown == 1.0
+    assert now[1].is_spoken && now[1].is_key && abs(now[1].shown - 0.25) < 0.000001
+}
+
+/// Clips one after another, and a long one below them all.
+priv fn many(n: i64) -> str {
+    let clips = image_of("long", 0, n * 100)
+    for i in 0..n { clips.push(",${image_of("c$i", i * 100, 100)}") }
+    scene_of("s", "", track_of("t", clips, false), "")
+}
+
+test "of 3,000 clips a frame looks at the ones that play" {
+    let p = project_of(many(3000))?
+    assert shown(p, 150050) == "long c1500"
+    let row = p.scenes[0].tracks.overlay[0]
+    // Under a clip that plays all the time, on the same track, every clip before is passed. Without it, one is.
+    let _ = row.clips.try_remove(0)
+    let ix = index_track(row)
+    let at = first_after(ix.starts, 150050)
+    assert at == 1501 && ix.reach[at - 1] > 150050 && ix.reach[at - 2] <= 150050
+}
+
+test "a picture follows the changes of its project" {
+    let p = project_of(scene_of("s", image_of("main", 0, 100), "${track_of("t1", image_of("one", 0, 100), false)},${track_of("t2", image_of("two", 0, 100), false)}", ""))?
+    let pic = Picture.new()
+    let at = clock.MediaTime { ticks: 60 }
+    assert pic.frame(p, "s", at, sample_media()) is .Some(f) && names(f) == "main two one"
+    let back = p.apply(.In { scene: "s", edit: .MoveClip { id: "one", to: project.ClipPlace { track: .Main, index: 0 } } })?
+    assert pic.frame(p, "s", at, sample_media()) is .Some(f) && names(f) == "main one two"
+    let _ = p.apply(move back)?
+    let _ = p.apply(.In { scene: "s", edit: .RemoveTrack { id: "t2" } })?
+    assert pic.frame(p, "s", at, sample_media()) is .Some(f) && names(f) == "main one"
+}
+
+test "a text that comes in by typing, letters or words" {
+    let typed = clip_of("a", "text", 0, 120000, ",\"params\":{\"content\":\"hello\",\"animation.in\":\"typewriter\",\"animation.inDuration\":0.5}")
+    let p = project_of(scene_of("s", "", track_of("t", typed, false), ""))?
+    for (ticks, whole) in [(30000i64, false), (90000, true)] {
+        let .Some(frame) = frame_at(p, "s", clock.MediaTime { ticks }, sample_media()) else { return assert false }
+        if frame.items[0] is .Layer(layer) {
+            if whole { assert layer.reveal is .None } else { assert layer.reveal is .Some(reveal) && reveal.typed > 0.0 && reveal.typed < 1.0 }
+        } else { assert false }
+    }
+}
+
+test "a compound clip has no speed: what is in it plays on as it was" {
+    // As in the editor before this one, whatever its file says: 1 s into it, a trim of 1 s shows second 2.
+    let inside = scene_of("in", clip_of("v", "video", 0, 1000, ",\"mediaId\":\"a\",\"params\":{}"), "", "")
+    for speed in ["", ",\"retime\":{\"rate\":2}"] {
+        let compound = clip_of("c", "compound", 0, 200, ",\"sceneId\":\"in\",\"trimStart\":100,\"params\":{}$speed").replace("\"trimStart\":0,", "")
+        let .Some(f) = frame_at(project_of("${scene_of("s", compound, "", "")},$inside")?, "s", clock.MediaTime { ticks: 50 }, Media {}) else { return assert false }
+        assert f.items[0] is .Layer(layer) && layer.source is .Scene { frame, .. } && frame.items[0] is .Layer(inner) && inner.source is .Video { time, .. } && time.ticks == 150
+    }
+}
+
+test "a size of 0 or almost 0 is drawn as it is, stored or with keyframes" {
+    for (size, wanted) in [("0", 0.0f64), ("0.001", 0.001), ("-0.001", -0.001)] {
+        let keys = "{\"keys\":[{\"id\":\"0\",\"time\":0,\"value\":$size,\"segmentToNext\":\"linear\",\"tangentMode\":\"broken\"}]}"
+        for more in ["\"params\":{\"transform.scaleX\":$size}", "\"params\":{},\"animations\":{\"transform.scaleX\":$keys}"] {
+            let .Some(f) = frame_at(project_of(scene_of("s", clip_of("a", "image", 0, 100, ",\"mediaId\":\"a\",$more"), "", ""))?, "s", clock.MediaTime { ticks: 10 }, Media {}) else { return assert false }
+            assert f.items[0] is .Layer(layer) && layer.look.place.scale_x == wanted
+        }
+    }
+}
+
+test "seen from a clip of size 0, a place is lost, and no number runs off" {
+    // What the editor before this one gives: a size below 0.001 counts as that.
+    let own = Place { x: 1.0, y: 1.0 }
+    for (size, back) in [(0.0f64, 0.0f64), (0.0005, 0.5), (0.01, 1.0)] {
+        let holder = Place { scale_x: size, scale_y: size }
+        let seen = within(holder, placed(holder, own))
+        assert abs(seen.x - back) < 0.000001 && abs(seen.scale_y - back) < 0.000001
+    }
+}

@@ -1,0 +1,164 @@
+/// Whole frames here against those the editor before this one drew: see `samples/pictures_tests.blood`.
+namespace picture
+
+/// The sizes of the pictures the samples use.
+priv fn sample_media() -> Media {
+    let media = Media {}
+    let sizes: [(str, f64, f64); 4] = [("wide", 1920.0, 1080.0), ("small", 100.0, 50.0), ("a", 1000.0, 1000.0), ("b", 1000.0, 1000.0)]
+    for (id, width, height) in sizes { media.by_id.insert(id.clone(), MediaFacts { size: .Some(project.Size { width, height }) }) }
+    media
+}
+
+/// A frame in the words of the table. `gone` are texts that are off the canvas: the old editor left those out.
+priv fn written(f: Frame, gone: Vec<str>) -> str {
+    let out = ""
+    for item in f.items {
+        match item {
+            .Layer(layer) => if !gone.any({ id => id == layer.clip }) { out.push(written_layer(layer, f.canvas, gone)) },
+            .Adjust { .. } => out.push("A "),
+            .Transition(mix) => {
+                if gone.any({ id => id == mix.to.clip }) {
+                    let from = mix.from.clone()
+                    fade(mut from.look, 1.0 - mix.share)
+                    out.push(written_layer(from, f.canvas, gone))
+                    continue
+                }
+                out.push("T ${mix.kind} ${mix.share} ${mix.settings.len()} ")
+                for x in mix.settings { out.push("$x ") }
+                out.push(written_layer(mix.from, f.canvas, gone))
+                out.push(written_layer(mix.to, f.canvas, gone))
+            }
+        }
+    }
+    out
+}
+
+priv fn written_layer(l: Layer, canvas: project.Size, gone: Vec<str>) -> str {
+    let out = "L ${l.clip} "
+    let at = l.look.place
+    if l.size is .Some(size) {
+        let q = quad_of(at, size, canvas)
+        out.push("Q ${q.center_x} ${q.center_y} ${q.width} ${q.height} ${q.turn} ${if q.flip_x { 1u64 } else { 0u64 }} ${if q.flip_y { 1u64 } else { 0u64 }} ")
+    } else { out.push("P ${at.x} ${at.y} ${at.scale_x} ${at.scale_y} ${at.turn} ") }
+    out.push("o ${l.look.opacity} ${l.blend} fx ${l.look.effects.len()} ")
+    for e in l.look.effects {
+        out.push("${e.kind} ")
+        if e.kind == "blur" { out.push("${e.settings.number("intensity") ?? std.f64.NAN} ") }
+    }
+    out.push("m ${l.look.masks.len()} ")
+    for m in l.look.masks {
+        let mode = match m.mode { .Add => "add", .Subtract => "subtract", .Intersect => "intersect" }
+        out.push("${m.kind} $mode ")
+        for key in ["feather", "centerX", "centerY", "width", "height", "rotation"] { out.push("${m.settings.number(key) ?? std.f64.NAN} ") }
+    }
+    // How many moments a text gets depends on its size, which is not known here.
+    if l.size is .None { out.push(if l.motion.is_empty() { "v 0 " } else { "v some " }) } else { out.push("v ${l.motion.len()} ") }
+    if l.size is .Some(size) && !l.motion.is_empty() {
+        let first = quad_of(l.motion[0].place, size, canvas)
+        let last = quad_of(l.motion[l.motion.len() - 1].place, size, canvas)
+        out.push("${first.center_x} ${last.center_y} ${first.turn} ")
+    }
+    if l.source is .Scene { frame, .. } { out.push("( ${written(frame, gone)}) ") }
+    out
+}
+
+/// How far a place, a size or an angle may be from the table, for its size.
+priv const NEAR_PLACE: f64 = 0.0001
+
+/// Where two lists of words part, with the largest distance between their numbers.
+@derive(Copy)
+priv struct Parting { worst: f64 = 0.0, at: Option<u64> = .None }
+
+priv fn parting(now: Vec<str>, wanted: Vec<str>) -> Parting {
+    let out = Parting {}
+    for i in 0..std.num.max(now.len(), wanted.len()) {
+        if i >= now.len() || i >= wanted.len() { return Parting { worst: out.worst, at: .Some(i) } }
+        if now[i] == wanted[i] { continue }
+        let far = gap_of(now[i], wanted[i])
+        if far > NEAR_PLACE { return Parting { worst: out.worst, at: .Some(i) } }
+        out.worst = std.f64.max(out.worst, far)
+    }
+    out
+}
+
+priv struct Match { frames: u64 = 0, layers: u64 = 0, worst: f64 = 0.0, wrong: str = "" }
+
+/// Makes every frame of a table and compares it.
+priv fn match_of(text: str, table: str) -> Match fails { project.Damage, std.Malformed, std.Overflow } {
+    let p = project.open(text)?
+    let media = sample_media()
+    let pic = Picture.new()
+    let out = Match {}
+    for line in table.lines() {
+        let cells = line.split("\t")
+        let ticks = std.num.parse_i64(cells[1])?
+        let wanted = cells[2].split_whitespace()
+        let now = if pic.frame(p, cells[0], clock.MediaTime { ticks }, media) is .Some(frame) { written(frame, cells[3].split(" ")).split_whitespace() } else { [] }
+        let there = parting(now, wanted)
+        out.frames += 1
+        for word in wanted { if word == "L" { out.layers += 1 } }
+        out.worst = std.f64.max(out.worst, there.worst)
+        if there.at is .Some(i) { out.wrong.push("${cells[0]} $ticks $i: ${words_from(now, i)}/ ${words_from(wanted, i)}\n") }
+    }
+    out
+}
+
+test "pictures, shapes and transitions, first part" {
+    let out = match_of(samples.PROJECT_1, samples.PICTURES_1)?
+    assert out.wrong == ""
+    assert out.frames == 60
+    assert out.layers > 80
+    assert out.worst < NEAR_PLACE
+}
+
+test "pictures, shapes and transitions, second part" {
+    let out = match_of(samples.PROJECT_2, samples.PICTURES_2)?
+    assert out.wrong == ""
+}
+
+test "pictures, shapes and transitions, third part" {
+    let out = match_of(samples.PROJECT_3, samples.PICTURES_3)?
+    assert out.wrong == ""
+}
+
+test "pictures, shapes and transitions, fourth part" {
+    let out = match_of(samples.PROJECT_4, samples.PICTURES_4)?
+    assert out.wrong == ""
+}
+
+priv fn words_from(words: Vec<str>, from: u64) -> str {
+    let out = ""
+    for i in from..std.num.min(words.len(), from + 3) { out.push("${words[i]} ") }
+    out
+}
+
+test "places in space, of a clip that is attached to another" {
+    let worst = 0.0
+    for line in samples.PLACES.lines() {
+        let cells = line.split("\t")
+        let holder = read_place(cells[0])?
+        let own = read_place(cells[1])?
+        worst = std.f64.max(worst, far_between(placed(holder, own), read_place(cells[2])?))
+        worst = std.f64.max(worst, far_between(within(holder, own), read_place(cells[3])?))
+    }
+    assert worst < 0.000001
+}
+
+priv fn read_place(text: str) -> Place fails { std.Malformed } {
+    let n: Vec<f64> = []
+    for word in text.split_whitespace() { n.push(std.num.parse_f64(word)?) }
+    Place { x: n[0], y: n[1], z: n[2], turn: n[3], turn_x: n[4], turn_y: n[5], scale_x: n[6], scale_y: n[7] }
+}
+
+/// Angles are compared by what they do: 180 and -180 are one.
+priv fn far_between(a: Place, b: Place) -> f64 {
+    let most = 0.0
+    for (x, y) in [(a.x, b.x), (a.y, b.y), (a.z, b.z), (a.scale_x, b.scale_x), (a.scale_y, b.scale_y)] { most = std.f64.max(most, abs(x - y) / std.f64.max(1.0, abs(y))) }
+    let ends: [(f64, f64); 2] = [(1.0, 0.0), (0.0, 1.0)]
+    for (x, y) in ends {
+        let from = placed(Place { turn: a.turn, turn_x: a.turn_x, turn_y: a.turn_y }, Place { x, y })
+        let to = placed(Place { turn: b.turn, turn_x: b.turn_x, turn_y: b.turn_y }, Place { x, y })
+        most = std.f64.max(most, abs(from.x - to.x) + abs(from.y - to.y) + abs(from.z - to.z))
+    }
+    most
+}

@@ -1,0 +1,7 @@
+/// What a project shows and plays at a moment: which layers, in which order, with which values. The preview and
+/// the export both draw this answer.
+Package {
+    name: "picture"
+    caps: []
+    deps: [Dep { name: "clock" }, Dep { name: "project" }]
+}

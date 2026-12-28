@@ -1,0 +1,117 @@
+/// The in and out animations of a clip, on top of its own keyframes.
+namespace picture
+
+priv struct Preset {
+    opacity: f64 = 1.0
+    scale: f64 = 1.0
+    /// Canvas pixels down.
+    drop: f64 = 0.0
+    turn: f64 = 0.0
+    /// The intensity of a "blur" effect.
+    blur: f64 = 0.0
+    typed: f64 = 1.0
+    letters: Option<Letters> = .None
+}
+
+priv const LONGEST_PRESET: f64 = 10.0
+
+/// How long the preset `name` takes when nobody says, or nothing when there is no such preset.
+priv fn usual_seconds(name: str, leaves: bool) -> Option<f64> {
+    match name {
+        "fade" => .Some(0.3),
+        "pop" if !leaves => .Some(0.35),
+        "impact" if !leaves => .Some(0.25),
+        "push" if !leaves => .Some(1.0),
+        "blur" if !leaves => .Some(0.4),
+        "fall" | "dissolve" if leaves => .Some(0.5),
+        "typewriter" => .Some(if leaves { 0.6 } else { 1.0 }),
+        "letters" | "letters-pop" | "letters-blur" | "scramble" => .Some(if leaves { 0.8 } else { 1.0 }),
+        "words" | "words-pop" | "words-blur" => .Some(if leaves { 0.6 } else { 0.8 }),
+        "write-on" => .Some(if leaves { 1.5 } else { 2.0 }),
+        _ => .None,
+    }
+}
+
+/// The ticks the preset in the setting `key` asks for, 0 without one.
+priv fn preset_ticks(params: project.Params, key: str, length_key: str, leaves: bool) -> f64 {
+    let .Some(usual) = usual_seconds(params.text(key) ?? "none", leaves) else { return 0.0 }
+    let asked = params.number(length_key) ?? 0.0
+    std.f64.min(if asked > 0.0 { asked } else { usual }, LONGEST_PRESET) * TICKS
+}
+
+/// What the presets do at `time`, in ticks from the start of a clip that is `duration` long.
+priv fn preset_at(params: project.Params, time: f64, duration: f64, canvas_height: f64) -> Preset {
+    let p = Preset {}
+    let comes = preset_ticks(params, "animation.in", "animation.inDuration", false)
+    let goes = preset_ticks(params, "animation.out", "animation.outDuration", true)
+    if comes + goes <= 0.0 { return p }
+    // Both get shorter alike when there is no room, so that the clip is whole for a moment: on its last frame at least.
+    let room = std.f64.max(0.0, std.f64.min(duration * 0.9, duration - TICKS / 24.0))
+    let fit = std.f64.min(1.0, room / (comes + goes))
+    comes *= fit
+    goes *= fit
+    let now = between(time, 0.0, duration)
+    let step = std.f64.floor(time * 20.0 / TICKS).to_i64()
+    if comes > 0.0 && now < comes { come_in(mut p, params.text("animation.in") ?? "", now / comes, step) }
+    if goes > 0.0 && now > duration - goes { go_out(mut p, params.text("animation.out") ?? "", (now - duration + goes) / goes, step, canvas_height) }
+    p
+}
+
+/// `u` is how much of it has passed.
+priv fn come_in(mut p: Preset, name: str, u: f64, step: i64) {
+    match name {
+        "fade" => p.opacity = ease_out(u),
+        "pop" => {
+            p.opacity = ease_out(u / 0.4)
+            p.scale = if u < 0.65 { 0.5 + 0.6 * ease_out(u / 0.65) } else { 1.1 - 0.1 * ease_both((u - 0.65) / 0.35) }
+        }
+        "impact" => {
+            p.opacity = ease_out(u / 0.3)
+            p.scale = 1.6 - 0.6 * u * u * u
+        }
+        "push" => p.scale = 0.92 + 0.08 * std.f64.sin(u * std.f64.HALF_PI),
+        "blur" => {
+            p.opacity = ease_out(u * 2.0)
+            p.blur = 30.0 * (1.0 - ease_out(u))
+        }
+        "typewriter" => p.typed = u,
+        _ => p.letters = letters_of(name, u, step, false),
+    }
+}
+
+priv fn go_out(mut p: Preset, name: str, u: f64, step: i64, canvas_height: f64) {
+    let cube = u * u * u
+    match name {
+        "fade" => p.opacity = 1.0 - cube,
+        "fall" => {
+            let late = std.f64.max(0.0, (u - 0.3) / 0.7)
+            p.opacity = 1.0 - late * late * late
+            p.drop = canvas_height * 0.25 * cube
+            p.turn = 8.0 * cube
+        }
+        "dissolve" => {
+            p.opacity = 1.0 - cube
+            p.scale = 1.0 + 0.05 * ease_out(u)
+            p.blur = 30.0 * cube
+        }
+        "typewriter" => p.typed = 1.0 - u,
+        _ => p.letters = letters_of(name, 1.0 - u, step, true),
+    }
+}
+
+priv fn letters_of(name: str, share: f64, step: i64, leaves: bool) -> Option<Letters> {
+    for motion in ["pop", "blur"] {
+        let kind = name.strip_suffix("-$motion") catch { std.NotFound { .. } => continue }
+        return .Some(Letters { kind, motion: .Some(motion.clone()), share, step, leaves })
+    }
+    .Some(Letters { kind: name.clone(), share, step, leaves })
+}
+
+/// Fast at first. Past the end it stays there.
+priv fn ease_out(u: f64) -> f64 {
+    let left = std.f64.max(0.0, 1.0 - u)
+    1.0 - left * left * left
+}
+
+/// Slow at both ends.
+priv fn ease_both(u: f64) -> f64 { if u < 0.5 { 4.0 * u * u * u } else { 1.0 - 4.0 * (1.0 - u) * (1.0 - u) * (1.0 - u) } }

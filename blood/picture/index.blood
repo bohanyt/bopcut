@@ -1,0 +1,89 @@
+/// The clips of a scene by time, so that a frame looks at the few that play and not at all of them.
+namespace picture
+
+/// The clips of one track in the order they start, which is also the order they are drawn in.
+priv struct TrackIndex {
+    id: str
+    /// The revision of the track this was made of.
+    changed: u64
+    /// Places in the track's list of clips.
+    order: Vec<u64>
+    starts: Vec<i64>
+    /// The latest end of this clip and all before it. Where that has passed, nothing before it plays.
+    reach: Vec<i64>
+}
+
+/// In the order of `Scene.track_places`.
+priv struct SceneIndex { id: str, changed: u64, tracks: Vec<TrackIndex> }
+
+priv fn index_track(t: project.Track) -> TrackIndex {
+    let clips = t.clips.view_of()
+    let order: Vec<u64> = []
+    let sorted = true
+    for i in 0..clips.len() {
+        order.push(i)
+        if i > 0 && !starts_before(clips[i - 1], clips[i]) { sorted = false }
+    }
+    if !sorted {
+        order.sort_by { a, b => if starts_before(clips[a], clips[b]) { std.Ordering.Less } else if starts_before(clips[b], clips[a]) { std.Ordering.Greater } else { std.Ordering.Equal } }
+    }
+    let ix = TrackIndex { id: t.id.clone(), changed: t.changed, order, starts: [], reach: [] }
+    let latest = std.i64.MIN
+    for i in 0..ix.order.len() {
+        let c = clips[ix.order[i]]
+        latest = std.num.max(latest, c.end().ticks)
+        ix.starts.push(c.start.ticks)
+        ix.reach.push(latest)
+    }
+    ix
+}
+
+priv fn starts_before(a: project.Clip, b: project.Clip) -> bool { a.start < b.start || (a.start == b.start && a.id < b.id) }
+
+priv fn index_scene(s: project.Scene) -> SceneIndex {
+    let ix = SceneIndex { id: s.id.clone(), changed: s.changed, tracks: [] }
+    for place in s.track_places() { if s.track_at(place) is .Some(t) { ix.tracks.push(index_track(t)) } }
+    ix
+}
+
+/// Brings it up to date: only the tracks that changed are looked through again.
+priv fn follow_scene(mut ix: SceneIndex, s: project.Scene) {
+    if ix.changed == s.changed { return }
+    ix.changed = s.changed
+    let places = s.track_places()
+    for i in 0..places.len() {
+        let t = s.track_at(places[i]) ?? continue
+        if i < ix.tracks.len() {
+            let same = ix.tracks[i].id == t.id && ix.tracks[i].changed == t.changed && ix.tracks[i].order.len() == t.clips.len()
+            if !same { ix.tracks[i] = index_track(t) }
+        } else { ix.tracks.push(index_track(t)) }
+    }
+    ix.tracks.truncate(places.len())
+}
+
+/// The clips that play at `time`, by their places in the track's list, in the order they start.
+priv fn playing(ix: TrackIndex, clips: [project.Clip], time: clock.MediaTime) -> Vec<u64> { playing_in(ix, clips, time.ticks, time.ticks + 1) }
+
+/// The clips that play anywhere from `from` up to, but not at, `to`.
+priv fn playing_in(ix: TrackIndex, clips: [project.Clip], from: i64, to: i64) -> Vec<u64> {
+    let found: Vec<u64> = []
+    let i = first_after(ix.starts, to - 1)
+    while i > 0 && ix.reach[i - 1] > from {
+        i -= 1
+        let c = clips[ix.order[i]]
+        if c.start.ticks < to && c.end().ticks > from && c.duration.ticks > 0 { found.push(ix.order[i]) }
+    }
+    found.reverse()
+    found
+}
+
+/// How many of `starts` are at or before `time`.
+priv fn first_after(starts: [i64], time: i64) -> u64 {
+    let lo: u64 = 0
+    let hi = starts.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if starts[mid] <= time { lo = mid + 1 } else { hi = mid }
+    }
+    lo
+}

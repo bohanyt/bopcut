@@ -1,0 +1,97 @@
+/// One number that changes over time: its keyframes, what comes before and after them, and what its rule adds.
+/// Times are ticks from the start of the clip, as `f64`: a loop or a slow clip ends up between two ticks.
+namespace picture
+
+/// The value of `c` at `time`. `rest` is what the setting is without keyframes.
+pub fn number_at(c: project.Channel, time: f64, rest: f64, limits: Limits) -> f64 {
+    if in_order(c.keys) { return ruled(c.keys, c, time, rest, limits) }
+    let keys: Vec<project.Keyframe> = c.keys.clone()
+    keys.sort_by_key { k => k.time.ticks }
+    ruled(keys, c, time, rest, limits)
+}
+
+/// The text or switch of `c` at `time`: the last key's up to then, before the first one `rest`.
+pub fn choice_at(c: project.Channel, time: f64, rest: project.Value) -> project.Value {
+    let latest: Option<view project.Keyframe> = .None
+    for k in c.keys {
+        let at = k.time.ticks.to_f64()
+        if at <= time && (latest is .None || latest is .Some(was) && was.time <= k.time) { latest = .Some(k) }
+    }
+    if latest is .Some(k) { k.value.clone() } else { rest.clone() }
+}
+
+priv fn in_order(keys: [project.Keyframe]) -> bool {
+    for i in 1..keys.len() { if keys[i].time < keys[i - 1].time { return false } }
+    true
+}
+
+priv fn time_of(k: project.Keyframe) -> f64 { k.time.ticks.to_f64() }
+priv fn value_of(k: project.Keyframe, other: f64) -> f64 { k.value.number() ?? other }
+
+/// The keyframes alone. `keys` are in the order of time.
+priv fn keyed(keys: [project.Keyframe], beyond: Option<project.Params>, time: f64, rest: f64) -> f64 {
+    let n = keys.len()
+    if n == 0 { return rest }
+    if n == 1 { return value_of(keys[0], rest) }
+    if time < time_of(keys[0]) || time > time_of(keys[n - 1]) {
+        let before = time < time_of(keys[0])
+        let (a, b, near): (u64, u64, u64) = if before { (0, 1, 0) } else { (n - 2, n - 1, n - 1) }
+        let span = time_of(keys[b]) - time_of(keys[a])
+        if span <= 0.0 || !goes_on(beyond, if before { "before" } else { "after" }) { return value_of(keys[near], rest) }
+        return value_of(keys[near], rest) + (time - time_of(keys[near])) * (value_of(keys[b], rest) - value_of(keys[a], rest)) / span
+    }
+    // The last key up to `time`: of two at one moment, the later one counts.
+    let lo: u64 = 0
+    let hi = n
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2
+        if time_of(keys[mid]) <= time { lo = mid } else { hi = mid }
+    }
+    if lo == n - 1 { return value_of(keys[lo], rest) }
+    way(keys[lo], keys[lo + 1], value_of(keys[lo], rest), value_of(keys[lo + 1], rest), time)
+}
+
+/// Whether the line goes on past the keys, instead of staying at the last value.
+priv fn goes_on(beyond: Option<project.Params>, side: str) -> bool {
+    let .Some(modes) = beyond else { return false }
+    let .Some(mode) = modes.get_view(side) else { return false }
+    match mode {
+        .Text(text) => text != "hold",
+        .Json(text) => text != "null",
+        _ => true,
+    }
+}
+
+/// From key `a` to key `b`, which is later.
+priv fn way(a: project.Keyframe, b: project.Keyframe, from: f64, to: f64, time: f64) -> f64 {
+    let start = time_of(a)
+    let span = time_of(b) - start
+    let share = (time - start) / span
+    match a.segment ?? "linear" {
+        "step" => from,
+        "linear" => from + (to - from) * share,
+        _ => {
+            // A handle never reaches past the other key, so the curve doesn't turn back in time.
+            let (out_x, out_y): (f64, f64) = if a.right is .Some(h) { (between(h.dt.ticks.to_f64() / span, 0.0, 1.0), h.dv) } else { (1.0 / 3.0, (to - from) / 3.0) }
+            let (in_x, in_y): (f64, f64) = if b.left is .Some(h) { (between(h.dt.ticks.to_f64() / span, -1.0, 0.0), h.dv) } else { (-1.0 / 3.0, (from - to) / 3.0) }
+            let u = halving({ u => bezier(0.0, out_x, 1.0 + in_x, 1.0, u) }, share)
+            bezier(from, from + out_y, to + in_y, to, u)
+        }
+    }
+}
+
+priv fn bezier(a: f64, b: f64, c: f64, d: f64, u: f64) -> f64 {
+    let v = 1.0 - u
+    v * v * v * a + 3.0 * v * v * u * b + 3.0 * v * u * u * c + u * u * u * d
+}
+
+/// Where a rising `f` over 0 to 1 reaches `target`.
+priv fn halving(f: f64 -> f64, target: f64) -> f64 {
+    let lo = 0.0
+    let hi = 1.0
+    for _ in 0..48 {
+        let mid = (lo + hi) / 2.0
+        if f(mid) < target { lo = mid } else { hi = mid }
+    }
+    (lo + hi) / 2.0
+}

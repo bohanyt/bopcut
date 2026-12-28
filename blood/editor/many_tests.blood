@@ -1,36 +1,31 @@
-/// Thousands of clips.
+/// Hundreds of clips. `check/subjects/many.mjs` does the same with thousands, in a browser.
 namespace editor.window_tests
 
-test "three thousand clips declare only the ones in view" {
-    let p = open()
-    let few = p.win.node_count()
-    for i in 0..3000u64 { let _ = p.app.t.add(i % 3, 60000 + (i / 3).to_i64() * 1000, 900, "clip $i", .Video) }
-    p.win.invalidate()
-    p.step()
-    assert p.app.t.clips.len() == 3010 && p.win.node_count() == few
-    p.app.scroll = 500000
-    p.win.invalidate()
-    p.step()
-    // 928 points at 40 a second: 24 clips of a second on each of three tracks, 5 nodes each.
-    assert p.in_view() >= 69 && p.in_view() <= 75
-    assert p.win.node_count() <= 100 + p.in_view() * 5
-    p.drag(200.0, DOWN + 110.0, 6.0)
-    assert p.app.t.selected is .Some(id) && id > 10
+const PER_TRACK: u64 = 200
+
+fn Page.in_view(p: Page) -> u64 {
+    let n: u64 = 0
+    for id in 0..3 * PER_TRACK { if p.shows(clip(id / PER_TRACK, id)) { n += 1 } }
+    n
 }
 
-test "a project with three thousand clips loads, draws only what is in view, and edits undo" {
-    let p = open()
-    p.tell("{\"kind\":\"media\",\"media\":{\"id\":1,\"name\":\"a\",\"len\":5000,\"first\":1,\"count\":8}}")
-    p.tell("{\"kind\":\"project\",\"text\":${std.json.encode(big_project(1000))}}")
-    assert p.app.t.clips.len() == 3000 && p.app.note == "Project opened, 3000 clips" && !p.app.t.can_undo()
-    assert p.in_view() >= 69 && p.in_view() <= 75
-    // Three more for the film strip of a video clip, which is every third one.
-    assert p.win.node_count() <= 100 + p.in_view() * 6
-    p.press(clip(0, 5))
+test "a long project draws only what is in view, and edits undo" {
+    let p = open_with(big_project(PER_TRACK))
+    assert p.app.clips == 600 && p.app.length == 199900 * 120
+    let nodes = p.win.node_count()
+    // All of it fits in, two points a second: every clip is a bar of its own.
+    assert p.app.pps() == 2.0 && p.in_view() == 600
+    p.app.zoom = 7 // 40 points a second
+    p.redraw()
+    // 816 points: 21 clips of a second on each of three tracks.
+    assert p.in_view() >= 60 && p.in_view() <= 66 && p.win.node_count() < nodes / 4
+    let few = p.win.node_count()
+    p.wheel(500.0, DOWN + 60.0, 2000, 0) // 50 s
+    assert p.app.scroll == 6000000 && p.shows(clip(0, 50)) && !p.shows(clip(0, 49))
+    assert p.in_view() >= 60 && p.in_view() <= 66 && p.win.node_count() <= few + 10
+    p.press(clip(1, PER_TRACK + 55))
     p.press(tool("delete"))
-    assert p.app.t.clips.len() == 2999
+    assert p.app.clips == 599
     p.press(tool("undo"))
-    assert p.app.t.clips.len() == 3000 && p.shows(clip(0, 5))
-    p.tell("{\"kind\":\"project\",\"text\":\"{}\"}")
-    assert p.app.note.starts_with("Can't open the project: ") && p.app.t.clips.len() == 3000
+    assert p.app.clips == 600 && p.shows(clip(1, PER_TRACK + 55))
 }

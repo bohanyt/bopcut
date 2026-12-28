@@ -1,0 +1,31 @@
+/// A shaking picture: it moves and turns around its place, more or less as `shake.intensity` says.
+namespace picture
+
+/// How far the picture is from its place: in canvas pixels and degrees.
+@derive(Copy, Eq, Show)
+pub struct Shake { pub x: f64 = 0.0, pub y: f64 = 0.0, pub turn: f64 = 0.0 }
+
+/// The shake of a clip with these settings, `time` ticks after its start.
+pub fn shake_at(params: project.Params, animations: Vec<project.Animation>, time: f64) -> Shake {
+    let rest = params.number("shake.intensity") ?? 0.0
+    let intensity = std.f64.max(0.0, number_of(animations, "shake.intensity", time, rest))
+    if intensity <= 0.0 { return Shake {} }
+    let peak = std.f64.max(rest, intensity)
+    if channel_of(animations, "shake.intensity") is .Some(channel) { for k in channel.keys { peak = std.f64.max(peak, k.value.number() ?? 0.0) } }
+    let u = std.f64.TAU * (time / TICKS) * between(params.number("shake.frequency") ?? 8.0, 0.1, 60.0)
+    let h = to_u32(std.f64.floor((params.number("shake.seed") ?? 1.0) + 0.5) * 2654435761.0)
+    let phase: Vec<f64> = []
+    for _ in 0..6 {
+        h = next_phase(h)
+        phase.push(std.f64.TAU * h.to_f64() / MOST_U32)
+    }
+    let turn = std.f64.max(0.0, params.number("shake.rotation") ?? 0.0) * intensity / peak
+    Shake {
+        x: intensity * (0.62 * std.f64.sin(u + phase[0]) + 0.38 * std.f64.sin(1.73 * u + phase[1])),
+        y: intensity * (0.62 * std.f64.sin(1.11 * u + phase[2]) + 0.38 * std.f64.sin(2.07 * u + phase[3])),
+        turn: turn * (0.6 * std.f64.sin(0.93 * u + phase[4]) + 0.4 * std.f64.sin(1.61 * u + phase[5])),
+    }
+}
+
+@overflow(wrap)
+priv fn next_phase(h: u32) -> u32 { (h ^ (h >> 13)) * 0x5bd1e995 }

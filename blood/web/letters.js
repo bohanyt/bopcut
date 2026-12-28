@@ -4,8 +4,8 @@ import { cssFont } from "./draw/text.js";
 
 const range = (from, count) =>
 	String.fromCodePoint(...Array.from({ length: count }, (_, i) => from + i));
-/** The letters nearly every text is made of: ASCII and Latin-1. */
-const COMMON = `${range(32, 95)}${range(160, 96)}…`;
+/** The letters nearly every text is made of, ASCII and Latin-1, and the others the interface has itself. */
+const COMMON = `${range(32, 95)}${range(160, 96)}…›`;
 
 const known = new Set();
 const ink = document.createElement("canvas").getContext("2d");

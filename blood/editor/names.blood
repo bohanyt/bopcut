@@ -1,0 +1,62 @@
+/// What clips, tracks and scenes are called on the screen.
+namespace editor
+
+/// The kind of a clip in a word.
+pub fn kind_name(c: project.Content) -> str {
+    match c {
+        .Video(_) => "Video", .Image(_) => "Picture", .Text(_) => "Text", .Sticker { .. } => "Sticker"
+        .Graphic(definition) => graphic_name(definition), .Effect(_) => "Effect", .Sound(_) | .LibrarySound(_) => "Sound"
+        .Compound { .. } => "Compound", .Other(kind) => plain(kind)
+    }
+}
+
+priv fn graphic_name(definition: str) -> str {
+    match definition { "camera3d" => "Camera", "light3d" => "Light", "model3d" => "Model", _ => plain(definition) }
+}
+
+/// "drop-shadow" as "Drop shadow".
+priv fn plain(name: str) -> str {
+    let out = ""
+    for c in name.chars() {
+        let shown = if c == '-' || c == '_' { 32u32 } else if out.is_empty() && c >= 'a' && c <= 'z' { c - 32 } else { c + 0u32 }
+        std.text.push_scalar(mut out, shown)
+    }
+    if out.is_empty() { "Something" } else { out }
+}
+
+/// Its own name on one line. A clip without one is called after what it shows.
+pub fn Editor.clip_name(s: Editor, c: project.Clip) -> str {
+    let own = one_line(c.name)
+    if !own.is_empty() { return own }
+    let shown = match c.content {
+        .Text(_) => one_line(c.params.text("content") ?? "")
+        .Video(_) | .Image(_) | .Sound(_) => if s.file_of(c) is .Some(m) { one_line(m.name) } else { "" }
+        .Compound { scene, .. } => if s.p.scene(scene) is .Some(inside) { one_line(inside.name) } else { "" }
+        .Effect(effect) => plain(effect)
+        _ => ""
+    }
+    if shown.is_empty() { kind_name(c.content) } else { shown }
+}
+
+pub fn track_name(t: project.Track) -> str {
+    let own = one_line(t.name)
+    if !own.is_empty() { return own }
+    match t.kind { .Video => "Video", .Text => "Text", .Audio => "Sound", .Graphic => "Graphics", .Effect => "Effects", .Other(name) => plain(name) }
+}
+
+pub fn scene_name(s: project.Scene) -> str {
+    let own = one_line(s.name)
+    if !own.is_empty() { own } else if s.is_main { "Main scene" } else if s.is_compound() { "Compound" } else { "Scene" }
+}
+
+/// Spaces instead of line breaks and other signs that can't be drawn, one at a time.
+priv fn one_line(text: str) -> str {
+    let out = ""
+    let space = true
+    for c in text.chars() {
+        let blank = c <= 32 || c == 127 || std.text.is_whitespace(c)
+        if !blank { std.text.push_scalar(mut out, c) } else if !space { out.push(" ") }
+        space = blank
+    }
+    out.trim()
+}

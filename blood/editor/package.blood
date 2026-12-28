@@ -5,8 +5,11 @@ Package {
     entry: "editor.wasm.root"
     caps: []
     deps: [
+        Dep { name: "clock" },
+        Dep { name: "project" },
+        Dep { name: "timeline" },
         Dep { name: "ui", allow_ffi: true },
         Dep { name: "ui.web", allow_ffi: true },
     ]
-    ffi: Ffi { symbols: ["editor_root", "open_surface", "close_surface", "step_surface", "edit_surface", "read_surface_*", "tell_surface", "report_surface", "fonts_surface"] }
+    ffi: Ffi { symbols: ["editor_root", "open_surface", "close_surface", "step_surface", "edit_surface", "read_surface_*", "tell_surface", "report_surface", "fonts_surface", "plays_surface", "project_surface", "wishes_surface"] }
 }

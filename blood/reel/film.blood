@@ -1,0 +1,175 @@
+/// A frame as rows.
+namespace reel
+
+/// Writes a frame. False when it is the one written last: then there is nothing to draw.
+pub fn Reel.write(mut r: Reel, f: picture.Frame) -> bool {
+    begin(mut r)
+    let row = rows(mut r, FRAMES, 1)
+    write_frame(mut r, row, f)
+    finish(mut r, 1)
+}
+
+priv fn write_frame(mut r: Reel, row: u64, f: picture.Frame) {
+    put(mut r, FRAMES, row, 0, f.canvas.width)
+    put(mut r, FRAMES, row, 1, f.canvas.height)
+    put(mut r, FRAMES, row, 2, yes(f.is_space))
+    match f.background {
+        .None => {}
+        .Some(.Color(css)) => {
+            if color_number(css) is .Some(color) {
+                put(mut r, FRAMES, row, 3, 1.0)
+                put(mut r, FRAMES, row, 4, color)
+            } else {
+                put(mut r, FRAMES, row, 3, 2.0)
+                put_text(mut r, FRAMES, row, 4, css)
+            }
+        }
+        .Some(.Blur { pictures, intensity }) => {
+            put(mut r, FRAMES, row, 3, 3.0)
+            put(mut r, FRAMES, row, 5, intensity)
+            let first = rows(mut r, PICTURES, pictures.len())
+            for i in 0..pictures.len() { write_picture(mut r, first + i, pictures[i]) }
+            put_range(mut r, FRAMES, row, 6, Range { first, count: pictures.len() })
+        }
+    }
+    let first = rows(mut r, ITEMS, f.items.len())
+    put_range(mut r, FRAMES, row, 8, Range { first, count: f.items.len() })
+    for i in 0..f.items.len() { write_item(mut r, first + i, f.items[i]) }
+}
+
+priv fn write_picture(mut r: Reel, row: u64, source: picture.Source) {
+    match source {
+        .Image(media) => {
+            put(mut r, PICTURES, row, 0, IMAGE)
+            put_text(mut r, PICTURES, row, 1, media)
+            put(mut r, PICTURES, row, 2, NOTHING)
+        }
+        .Video { media, time } => {
+            put(mut r, PICTURES, row, 0, VIDEO)
+            put_text(mut r, PICTURES, row, 1, media)
+            put(mut r, PICTURES, row, 2, time.ticks.to_f64())
+        }
+        _ => {}
+    }
+}
+
+priv fn write_item(mut r: Reel, row: u64, item: picture.Item) {
+    match item {
+        .Layer(layer) => {
+            let at = write_layer(mut r, layer)
+            put(mut r, ITEMS, row, 2, at.to_f64())
+            put(mut r, ITEMS, row, 1, NOTHING)
+        }
+        .Adjust { clip, effect } => {
+            put(mut r, ITEMS, row, 0, 1.0)
+            put_text(mut r, ITEMS, row, 1, clip)
+            let at = rows(mut r, EFFECTS, 1)
+            write_effect(mut r, at, effect)
+            put(mut r, ITEMS, row, 2, at.to_f64())
+        }
+        .Transition(mix) => {
+            put(mut r, ITEMS, row, 0, 2.0)
+            put_text(mut r, ITEMS, row, 1, mix.kind)
+            let from = write_layer(mut r, mix.from)
+            let to = write_layer(mut r, mix.to)
+            put(mut r, ITEMS, row, 2, from.to_f64())
+            put(mut r, ITEMS, row, 3, to.to_f64())
+            put(mut r, ITEMS, row, 4, mix.share)
+            let first = rows(mut r, NUMBERS, mix.settings.len())
+            for i in 0..mix.settings.len() { put(mut r, NUMBERS, first + i, 0, mix.settings[i]) }
+            put_range(mut r, ITEMS, row, 5, Range { first, count: mix.settings.len() })
+        }
+    }
+}
+
+priv const IMAGE: f64 = 0.0
+priv const VIDEO: f64 = 1.0
+priv const WRITTEN: f64 = 2.0
+priv const STICKER: f64 = 3.0
+priv const GRAPHIC: f64 = 4.0
+priv const SCENE: f64 = 5.0
+priv const OTHER: f64 = 6.0
+
+priv fn write_layer(mut r: Reel, l: picture.Layer) -> u64 {
+    let row = rows(mut r, LAYERS, 1)
+    put_text(mut r, LAYERS, row, 0, l.clip)
+    for cell in 2..5 { put(mut r, LAYERS, row, cell, NOTHING) }
+    match l.source {
+        .Image(media) => put_source(mut r, row, IMAGE, media),
+        .Video { media, time } => {
+            put_source(mut r, row, VIDEO, media)
+            put(mut r, LAYERS, row, 3, time.ticks.to_f64())
+        }
+        .Text => put(mut r, LAYERS, row, 1, WRITTEN),
+        .Sticker(sticker) => put_source(mut r, row, STICKER, sticker),
+        .Graphic(definition) => put_source(mut r, row, GRAPHIC, definition),
+        .Scene { scene, frame } => {
+            put_source(mut r, row, SCENE, scene)
+            let at = rows(mut r, FRAMES, 1)
+            put(mut r, LAYERS, row, 4, at.to_f64())
+            write_frame(mut r, at, frame)
+        }
+        .Other(kind) => put_source(mut r, row, OTHER, kind),
+    }
+    put(mut r, LAYERS, row, 5, if l.size is .Some(size) { size.width } else { NOTHING })
+    put(mut r, LAYERS, row, 6, if l.size is .Some(size) { size.height } else { NOTHING })
+    put_text(mut r, LAYERS, row, 7, l.blend)
+    let look = rows(mut r, LOOKS, 1 + l.motion.len())
+    put_range(mut r, LAYERS, row, 8, Range { first: look, count: 1 + l.motion.len() })
+    write_look(mut r, look, l.look)
+    for i in 0..l.motion.len() { write_look(mut r, look + 1 + i, l.motion[i]) }
+    let own = settings(mut r, l.settings)
+    put_range(mut r, LAYERS, row, 10, own)
+    put(mut r, LAYERS, row, 12, if l.clock is .Some(now) { now.seconds } else { NOTHING })
+    put(mut r, LAYERS, row, 13, if l.clock is .Some(now) { now.duration } else { NOTHING })
+    put(mut r, LAYERS, row, 14, if l.reveal is .Some(reveal) { reveal.typed } else { 1.0 })
+    put(mut r, LAYERS, row, 15, NOTHING)
+    put(mut r, LAYERS, row, 16, NOTHING)
+    if l.reveal is .Some(reveal) && reveal.letters is .Some(letters) {
+        put_text(mut r, LAYERS, row, 15, letters.kind)
+        if letters.motion is .Some(motion) { put_text(mut r, LAYERS, row, 16, motion) }
+        put(mut r, LAYERS, row, 17, letters.share)
+        put(mut r, LAYERS, row, 18, letters.step.to_f64())
+        put(mut r, LAYERS, row, 19, yes(letters.leaves))
+    }
+    let first = rows(mut r, WORDS, l.words.len())
+    put_range(mut r, LAYERS, row, 20, Range { first, count: l.words.len() })
+    for i in 0..l.words.len() {
+        put_text(mut r, WORDS, first + i, 0, l.words[i].text)
+        put(mut r, WORDS, first + i, 1, yes(l.words[i].is_key))
+        put(mut r, WORDS, first + i, 2, yes(l.words[i].is_spoken))
+        put(mut r, WORDS, first + i, 3, l.words[i].shown)
+        put(mut r, WORDS, first + i, 4, yes(l.words[i].is_cut))
+    }
+    row
+}
+
+priv fn put_source(mut r: Reel, row: u64, kind: f64, name: str) {
+    put(mut r, LAYERS, row, 1, kind)
+    put_text(mut r, LAYERS, row, 2, name)
+}
+
+priv fn write_look(mut r: Reel, row: u64, look: picture.Look) {
+    let p = look.place
+    let parts: [f64; 9] = [p.x, p.y, p.z, p.turn, p.turn_x, p.turn_y, p.scale_x, p.scale_y, look.opacity]
+    for i in 0..9 { put(mut r, LOOKS, row, i, parts[i]) }
+    let first = rows(mut r, EFFECTS, look.effects.len())
+    put_range(mut r, LOOKS, row, 9, Range { first, count: look.effects.len() })
+    for i in 0..look.effects.len() { write_effect(mut r, first + i, look.effects[i]) }
+    let first = rows(mut r, MASKS, look.masks.len())
+    put_range(mut r, LOOKS, row, 11, Range { first, count: look.masks.len() })
+    for i in 0..look.masks.len() {
+        let m = look.masks[i]
+        put_text(mut r, MASKS, first + i, 0, m.kind)
+        put(mut r, MASKS, first + i, 1, match m.mode { .Add => 0.0, .Subtract => 1.0, .Intersect => 2.0 })
+        let own = settings(mut r, m.settings)
+        put_range(mut r, MASKS, first + i, 2, own)
+    }
+}
+
+priv fn write_effect(mut r: Reel, row: u64, e: picture.EffectNow) {
+    put_text(mut r, EFFECTS, row, 0, e.kind)
+    let own = settings(mut r, e.settings)
+    put_range(mut r, EFFECTS, row, 1, own)
+    put(mut r, EFFECTS, row, 3, e.seconds ?? NOTHING)
+}

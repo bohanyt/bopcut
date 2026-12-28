@@ -1,0 +1,107 @@
+/// The values and speeds here against those the editor before this one gave: see `samples/values_tests.blood`.
+namespace picture
+
+/// One value of the table: the clip and setting it is of, and what it should be at `time`.
+priv struct Case { path: str, rest: str, time: f64 }
+
+/// The table against `f`, which answers the values it finds and what the table says, as numbers.
+priv struct Outcome { cases: u64 = 0, worst: f64 = 0.0, wrong: str = "" }
+
+priv fn compare(kind: str, f: (project.Clip, Case) -> str) -> Outcome fails { project.Damage, std.Malformed } {
+    let p = project.open(samples.VALUES_PROJECT)?
+    let out = Outcome {}
+    for line in samples.VALUES.lines() {
+        let cells = line.split("\t")
+        if cells[0] != kind { continue }
+        let c = p.scenes[0].clip(cells[1]) ?? continue
+        for i in 4..cells.len() {
+            let pair = cells[i].split("=")
+            let now = f(c, Case { path: cells[2].clone(), rest: cells[3].clone(), time: std.num.parse_f64(pair[0])? })
+            let off = gap_of(now, pair[1])
+            out.cases += 1
+            out.worst = std.f64.max(out.worst, off)
+            if off > NEAR && out.wrong.len() < 1000 { out.wrong.push("${c.id} ${cells[2]} at ${pair[0]}: $now, not ${pair[1]}\n") }
+        }
+    }
+    out
+}
+
+/// How far a value may be from the table, for its size: the old editor's curves end their search at a
+/// millionth of their length.
+priv const NEAR: f64 = 0.0001
+
+/// The largest distance between the numbers of two lists. For texts it is 0 or 1. Colours may be one step of
+/// 255 apart, where the exact value is halfway.
+priv fn gap_of(now: str, wanted: str) -> f64 {
+    if now == wanted { return 0.0 }
+    if now.starts_with("#") && now.len() == wanted.len() {
+        for i in 0..now.len() / 2 {
+            let step = hex_byte(now, 1 + 2 * i) - hex_byte(wanted, 1 + 2 * i)
+            if step > 1 || step < -1 { return 1.0 }
+        }
+        return 0.0
+    }
+    let a = now.split(",")
+    let b = wanted.split(",")
+    if a.len() != b.len() { return 1.0 }
+    let most = 0.0
+    for i in 0..a.len() {
+        let x = std.num.parse_f64(a[i]) catch { std.Malformed { .. } => return 1.0 }
+        let y = std.num.parse_f64(b[i]) catch { std.Malformed { .. } => return 1.0 }
+        most = std.f64.max(most, abs(x - y) / std.f64.max(1.0, abs(y)))
+    }
+    most
+}
+
+priv fn hex_byte(text: str, at: u64) -> i64 {
+    if at + 1 >= text.len() { return 0 }
+    (hex_digit(text.byte(at)) ?? 0).to_i64() * 16 + (hex_digit(text.byte(at + 1)) ?? 0).to_i64()
+}
+
+test "numbers with keyframes, curves, limits and rules" {
+    let out = compare("number") { c, k =>
+        let rest = std.num.parse_f64(k.rest) catch { std.Malformed { .. } => return "?" }
+        "${value_at(c.animations, k.path, k.time, .Number(rest), limits_of(k.path)).number() ?? std.f64.NAN}"
+    }?
+    assert out.wrong == ""
+    assert out.cases > 1500
+}
+
+test "colours" {
+    let out = compare("color") { c, k => value_at(c.animations, k.path, k.time, .Text(k.rest.clone()), Limits.NONE).text() ?? "?" }?
+    assert out.wrong == ""
+    assert out.cases > 100
+}
+
+test "texts and switches" {
+    let out = compare("choice") { c, k =>
+        let rest: project.Value = if k.path == "content" { .Text(k.rest.clone()) } else { .Flag(k.rest == "true") }
+        match value_at(c.animations, k.path, k.time, rest, Limits.NONE) {
+            .Flag(on) => "$on",
+            v => v.text() ?? "?",
+        }
+    }?
+    assert out.wrong == ""
+    assert out.cases > 50
+}
+
+test "shakes" {
+    let out = compare("shake") { c, k =>
+        let now = shake_at(c.params, c.animations, k.time)
+        "${now.x},${now.y},${now.turn}"
+    }?
+    assert out.wrong == ""
+    assert out.cases > 100
+    assert out.worst < 0.000000001
+}
+
+test "the moment of the media, and back, and the speed" {
+    let out = compare("speed") { c, k =>
+        let speed = Speed.new(c.retime, c.trim_start)
+        let source = speed.source_at(k.time)
+        "$source,${speed.clip_at(source)},${speed.rate_at(k.time)}"
+    }?
+    assert out.wrong == ""
+    assert out.cases > 300
+    assert out.worst < 0.000000001
+}

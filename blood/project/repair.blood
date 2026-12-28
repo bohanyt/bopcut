@@ -1,0 +1,661 @@
+/// What the editor does to a project when it opens one, beyond reading the file.
+namespace project
+
+/// One thing `repaired` did.
+@derive(Eq, Show)
+pub struct Repair {
+    /// Where, as in `Damage`: `scenes[1].tracks.main.elements[0].humanFields`.
+    pub place: str
+    pub kind: RepairKind
+    /// What the file has there, as JSON. Empty when it has nothing.
+    pub was: str = ""
+    /// What the project has there now, as JSON. Empty when it has nothing.
+    pub now: str = ""
+}
+
+@derive(Copy, Eq, Show)
+pub enum RepairKind {
+    /// The file leaves it out, or has what the editor can't use, and the project has what the editor
+    /// takes instead. `save` goes on writing what the file had, until that value is changed.
+    Assumed
+    /// A value was replaced, and `save` writes the new one.
+    Changed
+    /// Something was dropped, and `save` leaves it out.
+    Removed
+    /// Something was made, and `save` writes it.
+    Added
+}
+
+pub struct Repaired { pub project: Project, pub repairs: Vec<Repair> }
+
+/// Whether `save` now writes another file than the one that was opened.
+pub fn Repaired.changes_file(r: Repaired) -> bool { r.repairs.any({ x => x.kind != .Assumed }) }
+
+/// What a repair needs that only the caller has.
+pub struct Fresh {
+    /// For a main scene and its track, when the project has none.
+    pub scene_id: str
+    pub track_id: str
+    /// The time now, as the file writes dates: "2026-01-31T12:00:00.000Z".
+    pub now: str
+}
+
+/// The project as the editor has it after opening: with a main scene, ids that are there once, the
+/// values it takes for what a file leaves out, and without the notes and links it can't use.
+/// Run it on what `open` gives. A project that needs nothing comes back as it was.
+pub fn repaired(move p: Project, fresh: Fresh) -> Repaired {
+    let project = move p
+    let out: Vec<Repair> = []
+    let length = length_shown(project)
+    repair_main_scene(mut project, fresh, mut out)
+    repair_ids(mut project, mut out)
+    repair_settings(mut project, mut out)
+    let lengths = compound_lengths(project)
+    for i in 0..project.scenes.len() { repair_scene(mut project.scenes[i], "scenes[$i]", lengths, mut out) }
+    repair_metadata(mut project, length, mut out)
+    Repaired { project, repairs: out }
+}
+
+/// Says that the field `key` now has a value the editor took by itself, which the writer writes as
+/// `usual` (nothing when empty). `save` goes on writing what the file has there: `was` when the field
+/// is in the file as the writer writes it, its own text when it is spelled another way, nothing when
+/// the file leaves it out.
+priv fn assume(mut layout: Layout, names: [str], key: str, was: str, usual: str) {
+    let name = index_of_name(names, key) ?? return
+    for x in mut layout.extras {
+        if x.name == .Some(name) {
+            x.usual = usual.clone()
+            return
+        }
+    }
+    for i in 0..layout.order.len() {
+        if layout.order[i] != name { continue }
+        layout.order[i] = EXTRA + layout.extras.len().to_u32()
+        layout.extras.push(Extra { key: key.clone(), json: was.clone(), name: .Some(name), usual: usual.clone() })
+        return
+    }
+    if !usual.is_empty() { layout.fills.push(Fill { name, usual: usual.clone() }) }
+}
+
+/// The text the file has for the field `key`, when that is not what the writer writes for its value.
+priv fn odd_json(layout: Layout, names: [str], key: str) -> Option<str> {
+    let name = index_of_name(names, key)?
+    for x in layout.extras { if x.name == .Some(name) { return .Some(x.json.clone()) } }
+    .None
+}
+
+/// Whether the file has no `key` here, or an empty one.
+priv fn left_out(layout: Layout, names: [str], key: str) -> bool {
+    let name = index_of_name(names, key) ?? return true
+    if !has_field(layout, name) { return true }
+    odd_json(layout, names, key) == .Some("null")
+}
+
+priv fn written(move w: Writer) -> str {
+    let Writer { out, .. } = move w
+    out.into_str_lossy()
+}
+
+priv fn quoted(text: str) -> str { std.text.from_utf8_lossy(text_json(text)) }
+
+priv fn params_text(p: Params) -> str {
+    let w = new_writer()
+    write_params(mut w, p)
+    written(move w)
+}
+
+priv fn texts_text(texts: Vec<str>) -> str { std.text.from_utf8_lossy(texts_json(texts)) }
+
+/// `wanted`, or that with a number after it, whichever `taken` doesn't have yet. It has it afterwards.
+priv fn free_id(mut taken: Set<str>, wanted: str) -> str {
+    if taken.insert(wanted.clone()) { return wanted.clone() }
+    let n: u64 = 2
+    loop {
+        let id = "$wanted-$n"
+        if taken.insert(id.clone()) { return id }
+        n += 1
+    }
+}
+
+/// The editor counts on one main scene. The first one that says so is it; a project with scenes
+/// and none that says so gets a new, empty one in front.
+priv fn repair_main_scene(mut p: Project, fresh: Fresh, mut out: Vec<Repair>) {
+    if p.scenes.is_empty() { return }
+    if p.scenes.find_index({ s => s.is_main }) is .Some(main) {
+        for i in (main + 1)..p.scenes.len() {
+            if !p.scenes[i].is_main { continue }
+            p.scenes[i].is_main = false
+            assume(mut p.scenes[i].layout, SCENE_FIELDS, "isMain", "true", "false")
+            out.push(Repair { place: "scenes[$i].isMain", kind: .Assumed, was: "true", now: "false" })
+        }
+        return
+    }
+    let ids: Set<str> = Set.new()
+    for s in p.scenes { let _ = ids.insert(s.id.clone()) }
+    let track = Track { id: fresh.track_id.clone(), kind: .Video, name: "Main Track" }
+    let scene = Scene {
+        id: free_id(mut ids, fresh.scene_id), tracks: Tracks { main: track }, name: "Main scene", is_main: true
+        created_at: fresh.now.clone(), updated_at: fresh.now.clone()
+    }
+    let w = new_writer()
+    write_scene(mut w, scene)
+    out.push(Repair { place: "scenes[0]", kind: .Added, now: written(move w) })
+    insert_at(mut p.scenes, 0, move scene)
+}
+
+priv struct Ids { tracks: Set<str>, clips: Set<str>, seen_tracks: Set<str>, seen_clips: Set<str> }
+
+/// Edits name scenes, tracks and clips by id. Of two with one id, the later one gets another.
+priv fn repair_ids(mut p: Project, mut out: Vec<Repair>) {
+    let scenes: Set<str> = Set.new()
+    for s in p.scenes { let _ = scenes.insert(s.id.clone()) }
+    let seen: Set<str> = Set.new()
+    for i in 0..p.scenes.len() {
+        if !seen.insert(p.scenes[i].id.clone()) {
+            let id = free_id(mut scenes, p.scenes[i].id)
+            out.push(Repair { place: "scenes[$i].id", kind: .Changed, was: quoted(p.scenes[i].id), now: quoted(id) })
+            p.scenes[i].id = move id
+        }
+        repair_scene_ids(mut p.scenes[i], "scenes[$i].tracks", mut out)
+    }
+}
+
+priv fn repair_scene_ids(mut s: Scene, at: str, mut out: Vec<Repair>) {
+    let ids = Ids { tracks: Set.new(), clips: Set.new(), seen_tracks: Set.new(), seen_clips: Set.new() }
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        let _ = ids.tracks.insert(t.id.clone())
+        for c in t.clips { let _ = ids.clips.insert(c.id.clone()) }
+    }
+    let before = out.len()
+    for i in 0..s.tracks.overlay.len() { repair_track_ids(mut s.tracks.overlay[i], "$at.overlay[$i]", mut ids, mut out) }
+    repair_track_ids(mut s.tracks.main, "$at.main", mut ids, mut out)
+    for i in 0..s.tracks.audio.len() { repair_track_ids(mut s.tracks.audio[i], "$at.audio[$i]", mut ids, mut out) }
+    if out.len() != before { remember_spots(mut s) }
+}
+
+priv fn repair_track_ids(mut t: Track, at: str, mut ids: Ids, mut out: Vec<Repair>) {
+    if !ids.seen_tracks.insert(t.id.clone()) {
+        let id = free_id(mut ids.tracks, t.id)
+        out.push(Repair { place: "$at.id", kind: .Changed, was: quoted(t.id), now: quoted(id) })
+        t.id = move id
+    }
+    for i in 0..t.clips.len() {
+        if ids.seen_clips.insert(t.clips[i].id.clone()) { continue }
+        let id = free_id(mut ids.clips, t.clips[i].id)
+        out.push(Repair { place: "$at.elements[$i].id", kind: .Changed, was: quoted(t.clips[i].id), now: quoted(id) })
+        t.clips[i].id = move id
+    }
+}
+
+priv fn black() -> Params {
+    let p = Params {}
+    p.set("type", .Text("color"))
+    p.set("color", .Text("#000000"))
+    p
+}
+
+/// The background as the editor takes it, or none when it is that already: a color, or a blur with
+/// its strength, and nothing else.
+priv fn usual_background(bg: Params) -> Option<Params> {
+    let kind = bg.text("type") ?? ""
+    let out = Params {}
+    if kind == "blur" {
+        let strength = bg.number("blurIntensity") ?? -1.0
+        if strength >= 0.0 && bg.len() == 2 { return .None }
+        out.set("type", .Text("blur"))
+        out.set("blurIntensity", .Number(if strength >= 0.0 { strength } else { 10.0 }))
+        return .Some(out)
+    }
+    if kind != "color" { return .Some(black()) }
+    let color = bg.text("color")
+    if color.is_some() && bg.len() == 2 { return .None }
+    out.set("type", .Text("color"))
+    out.set("color", .Text(color ?? "#000000"))
+    .Some(out)
+}
+
+priv fn settings_text(s: Settings) -> str {
+    let w = new_writer()
+    write_settings(mut w, s)
+    written(move w)
+}
+
+priv fn repair_settings(mut p: Project, mut out: Vec<Repair>) {
+    if left_out(p.layout, PROJECT_FIELDS, "settings") {
+        p.settings.background = black()
+        let now = settings_text(p.settings)
+        assume(mut p.layout, PROJECT_FIELDS, "settings", "", now)
+        out.push(Repair { place: "settings", kind: .Assumed, now })
+        return
+    }
+    let w = new_writer()
+    write_fps(mut w, p.settings.fps)
+    report_assumed(p.settings.layout, "fps", written(move w), Pair { first: "numerator", a: p.settings.fps.numerator.to_f64(), second: "denominator", b: p.settings.fps.denominator.to_f64() }, mut out)
+    let w = new_writer()
+    write_size(mut w, p.settings.canvas)
+    report_assumed(p.settings.layout, "canvasSize", written(move w), Pair { first: "width", a: p.settings.canvas.width, second: "height", b: p.settings.canvas.height }, mut out)
+    let usual = usual_background(p.settings.background) ?? return
+    let was = if left_out(p.settings.layout, SETTINGS_FIELDS, "background") { "" } else { params_text(p.settings.background) }
+    let now = params_text(usual)
+    p.settings.background = move usual
+    assume(mut p.settings.layout, SETTINGS_FIELDS, "background", was, now)
+    out.push(Repair { place: "settings.background", kind: .Assumed, was, now })
+}
+
+/// Two numbers of a record, by their names in the file.
+priv struct Pair { first: str, a: f64, second: str, b: f64 }
+
+/// Whether the JSON object `json` has the number `value` under `key`.
+priv fn says(json: str, key: str, value: f64) -> bool {
+    let doc = std.json.Doc.parse(json) catch { std.json.Bad { .. } => return false }
+    let root = doc.root()
+    if !root.is_object() { return false }
+    if root.get(key) is .Some(at) { at.as_f64() == .Some(value) } else { false }
+}
+
+/// Lists the setting `key` when `open` read it as `now`, the numbers of `pair`, though the file leaves
+/// it out or has other numbers there.
+priv fn report_assumed(layout: Layout, key: str, now: str, pair: Pair, mut out: Vec<Repair>) {
+    let was = odd_json(layout, SETTINGS_FIELDS, key) ?? ""
+    if left_out(layout, SETTINGS_FIELDS, key) {
+        out.push(Repair { place: "settings.$key", kind: .Assumed, was, now: now.clone() })
+    } else if !was.is_empty() && !(says(was, pair.first, pair.a) && says(was, pair.second, pair.b)) {
+        out.push(Repair { place: "settings.$key", kind: .Assumed, was, now: now.clone() })
+    }
+}
+
+/// How long the project is in the list of projects: its main scene, or its first scene when none says it is that.
+priv fn length_shown(p: Project) -> clock.MediaTime {
+    if p.main_scene() is .Some(main) { return main.duration() }
+    if p.scenes.get_view(0) is .Some(first) { first.duration() } else { clock.MediaTime.ZERO }
+}
+
+priv fn repair_metadata(mut p: Project, length: clock.MediaTime, mut out: Vec<Repair>) {
+    if p.metadata.mode is .Some(mode) && mode != "editing" && mode != "creating" && mode != "generating" {
+        let was = quoted(mode)
+        p.metadata.mode = .None
+        assume(mut p.metadata.layout, METADATA_FIELDS, "mode", was, "")
+        out.push(Repair { place: "metadata.mode", kind: .Assumed, was })
+    }
+    if !left_out(p.metadata.layout, METADATA_FIELDS, "duration") { return }
+    if length == clock.MediaTime.ZERO { return }
+    p.metadata.duration = length
+    let now = "${length.ticks}"
+    assume(mut p.metadata.layout, METADATA_FIELDS, "duration", "", now)
+    out.push(Repair { place: "metadata.duration", kind: .Assumed, now })
+}
+
+/// How long each compound scene is, by its id.
+priv fn compound_lengths(p: Project) -> Map<str, clock.MediaTime> {
+    let out: Map<str, clock.MediaTime> = Map.new()
+    for s in p.scenes { if s.is_compound() && out.get_view(s.id).is_none() { out.insert(s.id.clone(), s.duration()) } }
+    out
+}
+
+priv fn repair_scene(mut s: Scene, at: str, lengths: Map<str, clock.MediaTime>, mut out: Vec<Repair>) {
+    for key in ["multicam", "template", "canvasSize"] {
+        if odd_json(s.layout, SCENE_FIELDS, key) is .Some(was) {
+            let unused = match key { "multicam" => s.angles.is_none(), "template" => s.template.is_none(), _ => s.canvas.is_none() }
+            if unused && was != "null" { out.push(Repair { place: "$at.$key", kind: .Assumed, was }) }
+        }
+    }
+    repair_follows(mut s, at, mut out)
+    for i in 0..s.tracks.overlay.len() { repair_clips(mut s.tracks.overlay[i], "$at.tracks.overlay[$i]", lengths, mut out) }
+    repair_clips(mut s.tracks.main, "$at.tracks.main", lengths, mut out)
+    for i in 0..s.tracks.audio.len() { repair_clips(mut s.tracks.audio[i], "$at.tracks.audio[$i]", lengths, mut out) }
+    repair_notes(mut s, at, mut out)
+}
+
+priv fn repair_clips(mut t: Track, at: str, lengths: Map<str, clock.MediaTime>, mut out: Vec<Repair>) {
+    for i in 0..t.clips.len() { repair_clip(mut t.clips[i], "$at.elements[$i]", lengths, mut out) }
+}
+
+/// What a person changed is only kept for a clip an agent named: each name once, in the order of the
+/// alphabet. None when the list is that already. The editor also drops names that kind of clip doesn't have.
+priv fn usual_human_fields(c: Clip) -> Option<Vec<str>> {
+    let fields = c.human_fields?
+    let out: Vec<str> = []
+    if c.agent_id is .Some(agent) && !agent.is_empty() {
+        for f in fields { if !out.contains(f) { out.push(f.clone()) } }
+    }
+    out.sort()
+    if out == fields && !out.is_empty() { .None } else { .Some(out) }
+}
+
+priv fn repair_clip(mut c: Clip, at: str, lengths: Map<str, clock.MediaTime>, mut out: Vec<Repair>) {
+    if usual_human_fields(c) is .Some(fields) {
+        let was = if c.human_fields is .Some(old) { texts_text(old) } else { "" }
+        let now = if fields.is_empty() { "" } else { texts_text(fields) }
+        c.human_fields = if fields.is_empty() { .None } else { .Some(fields) }
+        assume(mut c.layout, CLIP_FIELDS, "humanFields", was, now)
+        out.push(Repair { place: "$at.humanFields", kind: .Assumed, was, now })
+    }
+    let shown: Option<str> = match c.content { .Compound { scene, .. } => .Some(scene.clone()), _ => .None }
+    let found = lengths.get_view(shown ?? return) ?? return
+    let length = clock.MediaTime { ticks: found.ticks }
+    // A compound clip plays a scene of the project: how long that is, is counted again each time.
+    if c.source_duration != .Some(length) {
+        let was = if c.source_duration is .Some(old) { "${old.ticks}" } else { "" }
+        let now = "${length.ticks}"
+        c.source_duration = .Some(length)
+        assume(mut c.layout, CLIP_FIELDS, "sourceDuration", was, now)
+        out.push(Repair { place: "$at.sourceDuration", kind: .Assumed, was, now })
+    }
+    let rest = clock.MediaTime { ticks: std.num.max(0, length.ticks - c.trim_start.ticks - c.duration.ticks) }
+    if c.trim_end != rest {
+        let was = "${c.trim_end.ticks}"
+        let now = "${rest.ticks}"
+        c.trim_end = rest
+        assume(mut c.layout, CLIP_FIELDS, "trimEnd", was, now)
+        out.push(Repair { place: "$at.trimEnd", kind: .Assumed, was, now })
+    }
+}
+
+priv fn note_text(note: Note) -> str {
+    let w = new_writer()
+    write_note(mut w, note)
+    written(move w)
+}
+
+priv fn reply_text(reply: Reply) -> str {
+    let w = new_writer()
+    write_reply(mut w, reply)
+    written(move w)
+}
+
+@derive(Copy)
+priv struct Span { start: f64, length: f64 }
+
+/// Whether one side of an area is inside the picture and at least a hundredth long.
+priv fn is_inside(start: f64, length: f64) -> bool { start >= 0.0 && length >= 0.01 && start + length <= 1.0 }
+
+priv fn into_picture(x: f64) -> f64 { if x < 0.0 { 0.0 } else if x > 1.0 { 1.0 } else { x } }
+
+/// One side of an area, pulled into the picture: both ends go to the nearest edge, and it is at least a
+/// hundredth long. The length is counted between the ends, as the editor does.
+priv fn fit(start: f64, length: f64) -> Span {
+    let from = into_picture(start)
+    let between = into_picture(start + length) - from
+    let size = if between < 0.01 { 0.01 } else { between }
+    Span { start: if from > 1.0 - size { 1.0 - size } else { from }, length: size }
+}
+
+/// The part of the picture a note is about, as the editor takes it: four numbers, inside the picture.
+/// Empty when it can't be used.
+priv fn usual_area(area: Params) -> Params {
+    let out = Params {}
+    let x = area.number("x") ?? return out
+    let y = area.number("y") ?? return out
+    let width = area.number("width") ?? return out
+    let height = area.number("height") ?? return out
+    if !(width > 0.0) || !(height > 0.0) { return out }
+    // An area that is inside stays as it is. Otherwise both sides are counted again.
+    let fits = is_inside(x, width) && is_inside(y, height)
+    let across = if fits { Span { start: x, length: width } } else { fit(x, width) }
+    let down = if fits { Span { start: y, length: height } } else { fit(y, height) }
+    out.set("x", .Number(across.start))
+    out.set("y", .Number(down.start))
+    out.set("width", .Number(across.length))
+    out.set("height", .Number(down.length))
+    out
+}
+
+priv fn usable_reply(reply: Reply) -> bool {
+    if reply.author != "user" && reply.author != "agent" { return false }
+    !left_out(reply.layout, REPLY_FIELDS, "id") && !left_out(reply.layout, REPLY_FIELDS, "text") && !left_out(reply.layout, REPLY_FIELDS, "createdAt")
+}
+
+priv fn repair_notes(mut s: Scene, at: str, mut out: Vec<Repair>) {
+    let kept: u64 = 0
+    for i in 0..s.notes.len() {
+        let place = "$at.bookmarks[$i]"
+        // An old bookmark is only a number. It is written as a note from now on.
+        if !s.notes[kept].layout.opened {
+            out.push(Repair { place: place.clone(), kind: .Changed, was: "${s.notes[kept].time.ticks}", now: note_text(s.notes[kept]) })
+        } else if left_out(s.notes[kept].layout, NOTE_FIELDS, "time") {
+            out.push(Repair { place, kind: .Removed, was: note_text(s.notes[kept]) })
+            let _ = s.notes.try_remove(kept)
+            continue
+        }
+        repair_note(mut s.notes[kept], place, mut out)
+        kept += 1
+    }
+}
+
+priv fn repair_note(mut note: Note, at: str, mut out: Vec<Repair>) {
+    if note.author is .Some(author) && author != "user" && author != "agent" {
+        let was = quoted(author)
+        note.author = .None
+        assume(mut note.layout, NOTE_FIELDS, "author", was, "")
+        out.push(Repair { place: "$at.author", kind: .Assumed, was })
+    }
+    if note.review is .Some(review) && review != "open" && review != "kept" && review != "rejected" {
+        let was = quoted(review)
+        note.review = .None
+        assume(mut note.layout, NOTE_FIELDS, "review", was, "")
+        out.push(Repair { place: "$at.review", kind: .Assumed, was })
+    }
+    if note.area is .Some(area) {
+        let usual = usual_area(area)
+        if usual != area {
+            let was = params_text(area)
+            let now = if usual.is_empty() { "" } else { params_text(usual) }
+            note.area = if usual.is_empty() { .None } else { .Some(usual) }
+            assume(mut note.layout, NOTE_FIELDS, "box", was, now)
+            out.push(Repair { place: "$at.box", kind: .Assumed, was, now })
+        }
+    }
+    let kept: u64 = 0
+    for i in 0..note.replies.len() {
+        if usable_reply(note.replies[kept]) {
+            kept += 1
+            continue
+        }
+        out.push(Repair { place: "$at.replies[$i]", kind: .Removed, was: reply_text(note.replies[kept]) })
+        let _ = note.replies.try_remove(kept)
+    }
+}
+
+/// A setting that goes as one of other clips does: where it is, and what it follows.
+priv struct Follower { track: TrackPlace, clip: u64, path: str, key: str, leaders: Vec<str> }
+
+priv fn follow_key(clip: str, path: str) -> str { "$clip\n$path" }
+
+priv fn followers(s: Scene) -> Vec<Follower> {
+    let out: Vec<Follower> = []
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for i in 0..t.clips.len() {
+            for a in t.clips[i].animations {
+                let .One(channel) = a.channels else { continue }
+                if channel.follow is .Some(f) {
+                    let leaders = [follow_key(id, f.path) for id in f.to]
+                    out.push(Follower { track: place, clip: i, path: a.path.clone(), key: follow_key(t.clips[i].id, a.path), leaders })
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Puts `i` in `order` after the followers it follows. One met again while it is being placed (a
+/// circle) is not waited for.
+priv fn place_follower(i: u64, all: Vec<Follower>, by_key: Map<str, u64>, mut met: Vec<bool>, mut order: Vec<u64>) {
+    if met[i] { return }
+    met[i] = true
+    for key in all[i].leaders {
+        if by_key.get_view(key) is .Some(j) { place_follower(j.clone(), all, by_key, mut met, mut order) }
+    }
+    order.push(i)
+}
+
+/// A setting can go as that of another clip of the scene. Its keys are those of that clip, moved to
+/// its own time and scaled, and the editor makes them again each time it opens the project.
+priv fn repair_follows(mut s: Scene, at: str, mut out: Vec<Repair>) {
+    let all = followers(s)
+    if all.is_empty() { return }
+    let by_key: Map<str, u64> = Map.new()
+    for i in 0..all.len() { if by_key.get_view(all[i].key).is_none() { by_key.insert(all[i].key.clone(), i) } }
+    let met: Vec<bool> = [false for _ in 0..all.len()]
+    let order: Vec<u64> = []
+    for i in 0..all.len() { place_follower(i, all, by_key, mut met, mut order) }
+    for i in order {
+        let fix = follow_fix(s, all[i]) ?? continue
+        match fix.track {
+            .Overlay(n) => apply_follow(mut s.tracks.overlay[n], "$at.tracks.overlay[$n]", move fix, mut out),
+            .Main => apply_follow(mut s.tracks.main, "$at.tracks.main", move fix, mut out),
+            .Audio(n) => apply_follow(mut s.tracks.audio[n], "$at.tracks.audio[$n]", move fix, mut out),
+        }
+    }
+}
+
+/// What a setting is when nothing says it. Only those the editor was seen to take.
+priv fn usual_value(path: str) -> Option<f64> {
+    match path {
+        "opacity" | "transform.scaleX" | "transform.scaleY" => .Some(1.0),
+        "volume" | "transform.positionX" | "transform.positionY" | "transform.rotate" => .Some(0.0),
+        _ => .None,
+    }
+}
+
+/// What to do about the followed setting at `spot`.
+priv struct FollowFix {
+    track: TrackPlace
+    clip: u64
+    path: str
+    /// The clip it follows isn't there: the link goes, and the setting too when it has no keys of its own.
+    gone: bool = false
+    keys: Vec<Keyframe> = []
+    rule: Option<Params> = .None
+    extrapolation: Option<Params> = .None
+}
+
+/// What the setting at `spot` has to be. None when it is that already, and when this package can't
+/// say: more than one clip followed (the keys are then cut together from curves, which takes the
+/// editor's own reading of a curve), or a setting with more than one part.
+priv fn follow_fix(s: Scene, spot: Follower) -> Option<FollowFix> {
+    let c = s.track_at(spot.track)?.clips.get_view(spot.clip)?
+    let index = c.animations.find_index({ a => a.path == spot.path })?
+    let .One(own) = c.animations[index].channels else { return .None }
+    let f = own.follow?
+    let fix = FollowFix { track: spot.track, clip: spot.clip, path: spot.path.clone() }
+    let named: Set<str> = Set.new()
+    let leaders: Vec<ClipPlace> = []
+    for id in f.to { if id != c.id && named.insert(id.clone()) { if s.find_clip(id) is .Some(at) { leaders.push(at) } } }
+    if leaders.is_empty() {
+        fix.gone = true
+        return .Some(fix)
+    }
+    if leaders.len() > 1 { return .None }
+    let leader = s.clip_at(leaders[0])?
+    let shift = leader.start.ticks - c.start.ticks + std.f64.round(f.delay * clock.TICKS_PER_SECOND.to_f64()).to_i64()
+    if leader.animations.find_index({ a => a.path == f.path }) is .Some(theirs_at) {
+        let .One(theirs) = leader.animations[theirs_at].channels else { return .None }
+        for k in theirs.keys {
+            let key = copy_key(k)?
+            key.time = clock.MediaTime { ticks: k.time.ticks + shift }
+            if key.segment.is_none() { key.segment = .Some("linear") }
+            if key.tangent.is_none() { key.tangent = .Some("flat") }
+            if f.amount != 1.0 || f.offset != 0.0 {
+                key.value = .Number(k.value.number()? * f.amount + f.offset)
+                if k.left is .Some(h) { key.left = .Some(Handle { dt: h.dt, dv: h.dv * f.amount }) }
+                if k.right is .Some(h) { key.right = .Some(Handle { dt: h.dt, dv: h.dv * f.amount }) }
+            }
+            fix.keys.push(key)
+        }
+        if theirs.rule is .Some(rule) { fix.rule = .Some(followed_rule(rule, f, shift)) }
+        if theirs.extrapolation is .Some(beyond) { fix.extrapolation = .Some(copy_params(beyond)) }
+    }
+    if fix.keys.is_empty() {
+        // The clip it follows has no keys there: one key holds that clip's value.
+        let still = (leader.params.number(f.path) ?? usual_value(f.path)?) * f.amount + f.offset
+        fix.keys.push(Keyframe { id: "still", time: clock.MediaTime.ZERO, value: .Number(still), segment: .Some("linear"), tangent: .Some("flat") })
+    }
+    if same_keys(own.keys, fix.keys) && own.rule == fix.rule && own.extrapolation == fix.extrapolation { return .None }
+    .Some(fix)
+}
+
+/// The rule of the clip followed, as the follower has it. A wiggle is scaled with the keys, and
+/// moved so that it shakes at the same moments of the scene.
+priv fn followed_rule(rule: Params, f: ParamFollow, shift: i64) -> Params {
+    let out = copy_params(rule)
+    if (rule.text("kind") ?? "") != "wiggle" { return out }
+    if rule.number("amount") is .Some(amount) { out.set("amount", .Number(amount * f.amount)) }
+    let moved = std.f64.round((rule.number("shift") ?? 0.0) - shift.to_f64())
+    if moved != 0.0 {
+        out.set("shift", .Number(moved))
+    } else if out.index_of("shift") is .Some(at) {
+        let _ = out.entries.try_remove(at)
+    }
+    out
+}
+
+priv fn same_keys(a: Vec<Keyframe>, b: Vec<Keyframe>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        let same = a[i].id == b[i].id && a[i].time == b[i].time && a[i].value == b[i].value && a[i].left == b[i].left
+            && a[i].right == b[i].right && a[i].segment == b[i].segment && a[i].tangent == b[i].tangent
+        if !same { return false }
+    }
+    true
+}
+
+/// A key with all the file has for it, also what this package has no type for.
+priv fn copy_key(k: Keyframe) -> Option<Keyframe> {
+    let w = new_writer()
+    write_keyframe(mut w, k)
+    let text = written(move w)
+    let doc = std.json.Doc.parse(text) catch { std.json.Bad { .. } => return .None }
+    let r = Reader {}
+    let key = read_keyframe(mut r, doc.root()) catch { Damage { .. } => return .None }
+    .Some(key)
+}
+
+priv fn copy_params(p: Params) -> Params {
+    let out = Params {}
+    for e in p.entries {
+        let value: Value = match e.value {
+            .Number(x) => .Number(x),
+            .Text(text) => .Text(text.clone()),
+            .Flag(on) => .Flag(on),
+            .Json(text) => .Json(text.clone()),
+        }
+        out.set(e.key, move value)
+    }
+    out
+}
+
+priv fn channel_text(c: Channel) -> str {
+    let w = new_writer()
+    write_channel(mut w, c)
+    written(move w)
+}
+
+priv fn apply_follow(mut t: Track, at: str, move fix: FollowFix, mut out: Vec<Repair>) {
+    let FollowFix { clip, path: wanted, gone, keys, rule, extrapolation, .. } = move fix
+    let index = t.clips[clip].animations.find_index({ a => a.path == wanted }) ?? return
+    let old = t.clips[clip].animations.try_remove(index) ?? return
+    let Animation { path, channels } = move old
+    let place = "$at.elements[$clip].animations.$path"
+    match move channels {
+        .One(channel) => {
+            let was = channel_text(channel)
+            let own = move channel
+            if !gone {
+                own.keys = keys
+                own.rule = rule
+                own.extrapolation = extrapolation
+                out.push(Repair { place, kind: .Changed, was, now: channel_text(own) })
+            } else if own.keys.is_empty() {
+                out.push(Repair { place, kind: .Removed, was })
+                return
+            } else {
+                own.follow = .None
+                out.push(Repair { place: "$place.follow", kind: .Removed, was, now: channel_text(own) })
+            }
+            insert_at(mut t.clips[clip].animations, index, Animation { path, channels: .One(own) })
+        }
+        other => insert_at(mut t.clips[clip].animations, index, Animation { path, channels: other }),
+    }
+}

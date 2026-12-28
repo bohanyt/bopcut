@@ -1,0 +1,187 @@
+/// Moving the ends of clips, splitting them, and taking them away.
+namespace timeline
+
+/// Moves the start of all `clips` by the same whole frames, as far as each of them can: a frame stays, it ends
+/// at the clip before it, and at the start of its media when that has a known length. A text or an image grows
+/// without end.
+pub fn trim_start(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by: clock.MediaTime) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    let picked = pick(s, w, clips)?
+    let least = clock.MediaTime { ticks: std.i64.MIN }
+    let most = clock.MediaTime { ticks: std.i64.MAX }
+    for i in picked {
+        let p = w.pieces[i]
+        least = least.max(p.start.neg().min(clock.MediaTime.ZERO))
+        for q in w.pieces { if q.row == p.row && q.id != p.id && q.start <= p.start { least = least.max(end_of(q).sub(p.start).min(clock.MediaTime.ZERO)) } }
+        let c = old_clip(s, w, i)
+        if c.source_duration.is_some() { least = least.max(Speed.of(c.retime).time_between(clock.MediaTime.ZERO, p.trim_start).neg().min(clock.MediaTime.ZERO)) }
+        most = most.min(p.duration.sub(how.frame()).max(clock.MediaTime.ZERO))
+    }
+    let shift = on_frame(how, by).max(least).min(most)
+    if picked.is_empty() || shift == clock.MediaTime.ZERO { return [] }
+    for i in picked { cut_start(s, how, mut w, i, shift) }
+    finish(s, how, mut ids, move w)?
+}
+
+/// As `trim_start`, for the ends. A clip never pushes the one after it.
+pub fn trim_end(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by: clock.MediaTime) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    let picked = pick(s, w, clips)?
+    let least = clock.MediaTime { ticks: std.i64.MIN }
+    let most = clock.MediaTime { ticks: std.i64.MAX }
+    for i in picked {
+        let p = w.pieces[i]
+        least = least.max(how.frame().sub(p.duration).min(clock.MediaTime.ZERO))
+        for q in w.pieces { if q.row == p.row && q.id != p.id && q.start >= p.start { most = most.min(q.start.sub(end_of(p)).max(clock.MediaTime.ZERO)) } }
+        let c = old_clip(s, w, i)
+        if c.source_duration is .Some(all) { most = most.min(Speed.of(c.retime).time_between(p.trim_start, all).sub(p.duration).max(clock.MediaTime.ZERO)) }
+    }
+    let shift = on_frame(how, by).max(least).min(most)
+    if picked.is_empty() || shift == clock.MediaTime.ZERO { return [] }
+    for i in picked { cut_end(s, how, mut w, i, shift) }
+    finish(s, how, mut ids, move w)?
+}
+
+/// Moves the start of the piece by `by` in the timeline and in its media.
+priv fn cut_start(s: project.Scene, how: How, mut w: Work, i: u64, by: clock.MediaTime) {
+    let start = w.pieces[i].start
+    let from = Speed.of(clip_of(s, w, i).retime).media_after(w.pieces[i].trim_start, by)
+    w.pieces[i].start = start.add(by)
+    w.pieces[i].duration = w.pieces[i].duration.sub(by)
+    w.pieces[i].trim_start = from.max(clock.MediaTime.ZERO)
+    w.pieces[i].touched = true
+    w.pieces[i].placed = true
+    let early = from.neg().max(clock.MediaTime.ZERO)
+    if early > clock.MediaTime.ZERO || !clip_of(s, w, i).animations.is_empty() {
+        change(s, mut w, i) { mut c =>
+            shift_keys(mut c, by)
+            // The clip now starts before its words were counted from.
+            if early > clock.MediaTime.ZERO { shift_words(mut c, early.to_seconds()) }
+        }
+    }
+    let row = w.pieces[i].row
+    if by > clock.MediaTime.ZERO && ripples(how, w.rows[row].layer) { w.rows[row].freed.push(Span { from: start, to: start.add(by) }) }
+}
+
+/// Moves the end of the piece by `by`.
+priv fn cut_end(s: project.Scene, how: How, mut w: Work, i: u64, by: clock.MediaTime) {
+    let end = end_of(w.pieces[i])
+    let was = piece_media_end(s, w, i)
+    w.pieces[i].duration = w.pieces[i].duration.add(by)
+    let left = if clip_of(s, w, i).source_duration is .Some(all) { all.sub(piece_media_end(s, w, i)) } else { w.pieces[i].trim_end.add(was).sub(piece_media_end(s, w, i)) }
+    w.pieces[i].trim_end = left.max(clock.MediaTime.ZERO)
+    w.pieces[i].touched = true
+    let row = w.pieces[i].row
+    if by < clock.MediaTime.ZERO && ripples(how, w.rows[row].layer) { w.rows[row].freed.push(Span { from: end.add(by), to: end }) }
+}
+
+/// Counts the keys of the clip from `by` later, so that they stay on their pictures. Keys outside the clip are
+/// kept for when it is made longer again.
+priv fn shift_keys(mut c: project.Clip, by: clock.MediaTime) {
+    for a in mut c.animations {
+        let channels = std.mem.replace(mut a.channels, .Json(""))
+        a.channels = change_channels(move channels) { move channel => shift_channel(move channel, by) }
+    }
+}
+
+priv fn change_channels(move channels: project.Channels, f: (move project.Channel) -> project.Channel) -> project.Channels {
+    match move channels {
+        .One(channel) => .One(f(move channel)),
+        .Parts(parts) => {
+            let new: Vec<project.ChannelPart> = []
+            for part in move parts {
+                let project.ChannelPart { name, channel } = move part
+                new.push(project.ChannelPart { name, channel: f(move channel) })
+            }
+            .Parts(move new)
+        }
+        .Json(text) => .Json(move text),
+    }
+}
+
+priv fn shift_channel(move channel: project.Channel, by: clock.MediaTime) -> project.Channel {
+    for key in mut channel.keys { key.time = key.time.sub(by) }
+    if channel.rule is .Some(rule) {
+        let kind = rule.text("kind") ?? ""
+        if kind == "wiggle" || kind == "sway" {
+            let new = rule.clone()
+            new.set("shift", .Number((rule.number("shift") ?? 0.0) + by.ticks.to_f64()))
+            channel.rule = .Some(move new)
+        }
+    }
+    channel
+}
+
+priv fn shift_words(mut c: project.Clip, by: f64) {
+    let .Text(.Some(old)) = c.content else { return }
+    let caption = old.clone()
+    for word in mut caption.words {
+        word.start += by
+        word.end += by
+    }
+    c.content = .Text(.Some(move caption))
+}
+
+/// What stays after a split.
+@derive(Copy, Eq, Show)
+pub enum Keep { Both, Left, Right }
+
+/// Cuts the clips that play at `at` in two there. The left part keeps the id. With `keep` the other part goes,
+/// and the clip keeps its id either way.
+pub fn split(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, at: clock.MediaTime, keep: Keep) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    let picked = pick(s, w, clips)?
+    picked.retain({ i => w.pieces[i].start < at && at < end_of(w.pieces[i]) })
+    if picked.is_empty() { return [] }
+    let cut = picked.clone()
+    for i in picked {
+        // The words of a clip that is cut as well are shared out with it.
+        if leader(s, w, i) is .Some(j) && cut.contains(j) && old_clip(s, w, i).links.caption_of.is_some() { continue }
+        match keep {
+            .Both => {
+                let _ = cut_in_two(s, mut w, mut ids, i, at)
+            }
+            .Left => cut_end(s, how, mut w, i, at.sub(end_of(w.pieces[i]))),
+            .Right => cut_start(s, how, mut w, i, at.sub(w.pieces[i].start)),
+        }
+    }
+    finish(s, how, mut ids, move w)?
+}
+
+/// Cuts the piece at `at` and answers the part after it.
+priv fn cut_in_two(s: project.Scene, mut w: Work, mut ids: Ids, i: u64, at: clock.MediaTime) -> u64 {
+    let end = piece_media_end(s, w, i)
+    let by = at.sub(w.pieces[i].start)
+    let middle = Speed.of(clip_of(s, w, i).retime).media_after(w.pieces[i].trim_start, by)
+    let right = whole_clip(s, w, i)
+    right.id = new_clip_id(s, w, mut ids)
+    right.agent_id = .None
+    right.start = at
+    right.duration = right.duration.sub(by)
+    right.trim_start = middle
+    stop_fade(mut right, "fadeIn")
+    shift_keys(mut right, by)
+    let new = put_new(mut w, move right, w.pieces[i].row)
+    w.pieces[new].placed = false
+    w.pieces[new].cut_from = .Some(w.pieces[i].cut_from ?? i)
+    w.pieces[i].duration = by
+    w.pieces[i].trim_end = w.pieces[i].trim_end.add(end.sub(middle))
+    w.pieces[i].touched = true
+    if clip_of(s, w, i).params.get_view("fadeOut").is_some() { change(s, mut w, i) { mut c => stop_fade(mut c, "fadeOut") } }
+    new
+}
+
+priv fn stop_fade(mut c: project.Clip, key: str) { if c.params.get_view(key).is_some() { c.params.set(key, .Number(0.0)) } }
+
+/// Takes clips away, with their captions and the parts of their transitions. Sound taken out of them stays.
+pub fn delete(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    for i in pick(s, w, clips)? { take_away(how, mut w, i) }
+    finish(s, how, mut ids, move w)?
+}
+
+priv fn take_away(how: How, mut w: Work, i: u64) {
+    w.pieces[i].gone = true
+    let row = w.pieces[i].row
+    if ripples(how, w.rows[row].layer) { w.rows[row].freed.push(Span { from: w.pieces[i].start, to: end_of(w.pieces[i]) }) }
+}

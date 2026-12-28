@@ -1,0 +1,98 @@
+/// What a setting does by itself, on top of its keyframes: loop, wiggle, sway or spring.
+namespace picture
+
+/// `keys` are those of `c` in the order of time.
+priv fn ruled(keys: [project.Keyframe], c: project.Channel, time: f64, rest: f64, limits: Limits) -> f64 {
+    let .Some(rule) = c.rule else { return keyed(keys, c.extrapolation, time, rest) }
+    let kind = rule.text("kind") ?? ""
+    let at = if kind == "loop" { looped(keys, time, rule.text("mode") == .Some("mirror")) } else { time }
+    let base = keyed(keys, c.extrapolation, at, rest)
+    let added = match kind {
+        "wiggle" => direction(limits, base) * setting(rule, "amount") * noise_at((time + setting(rule, "shift")) * setting(rule, "perSecond") / TICKS, setting(rule, "seed")),
+        "sway" => {
+            let round = setting(rule, "seconds") * TICKS
+            if round == 0.0 { 0.0 } else { direction(limits, base) * setting(rule, "amount") * std.f64.sin(std.f64.TAU * (time + setting(rule, "shift")) / round) }
+        }
+        "spring" => sprung(keys, time, setting(rule, "past"), setting(rule, "settle") * TICKS),
+        _ => return base,
+    }
+    held(limits, base + added, base)
+}
+
+priv fn setting(rule: project.Params, key: str) -> f64 { rule.number(key) ?? 0.0 }
+
+/// Ticks in a second.
+priv const TICKS: f64 = 120000.0
+
+/// The moment within the keys that shows at `time`. Before the first key a loop hasn't begun.
+priv fn looped(keys: [project.Keyframe], time: f64, mirror: bool) -> f64 {
+    if keys.len() < 2 { return time }
+    let first = time_of(keys[0])
+    let length = time_of(keys[keys.len() - 1]) - first
+    if length <= 0.0 || time <= first + length { return time }
+    let rounds = (time - first) / length
+    let whole = std.f64.floor(rounds)
+    let part = (time - first) - whole * length
+    let turned = mirror && std.f64.rem_euclid(whole, 2.0) == 1.0
+    if turned { return first + length - part }
+    // The end of a round shows the last key, not the first one again.
+    if !mirror && part <= 0.0 { first + length } else { first + part }
+}
+
+/// A smooth way through random points between -1 and 1, one for each whole `x`.
+priv fn noise_at(x: f64, seed: f64) -> f64 {
+    let whole = std.f64.floor(x)
+    let i = whole.to_i64()
+    let u = x - whole
+    let s = to_u32(seed)
+    let a = random_point(s, i.saturating_sub(1))
+    let b = random_point(s, i)
+    let c = random_point(s, i.saturating_add(1))
+    let d = random_point(s, i.saturating_add(2))
+    b + 0.5 * u * (c - a + u * (2.0 * a - 5.0 * b + 4.0 * c - d + u * (3.0 * (b - c) + d - a)))
+}
+
+/// The low 32 bits of the whole part of `x`.
+priv fn to_u32(x: f64) -> u32 { if std.f64.is_finite(x) { std.f64.rem_euclid(std.f64.trunc(x), 4294967296.0).to_u32() } else { 0 } }
+
+priv const MOST_U32: f64 = 4294967295.0
+
+@overflow(wrap)
+priv fn random_point(seed: u32, index: i64) -> f64 {
+    let i = (index & 0xffff_ffff).to_u32()
+    let h = ((seed ^ 0x9e3779b9) * 0x85ebca6b) ^ (i * 0xc2b2ae35 + 0x95b3e29a)
+    h = (h ^ (h >> 15)) * 0x2c1b3c6d
+    h = (h ^ (h >> 12)) * 0x297a2d39
+    (h ^ (h >> 15)).to_f64() / MOST_U32 * 2.0 - 1.0
+}
+
+/// How far a spring is past the keyframes: after each change that ends, it goes past it and comes to rest in
+/// two rounds. `past` is the share of the change it goes past at first, `settle` the ticks until it rests.
+priv fn sprung(keys: [project.Keyframe], time: f64, past: f64, settle: f64) -> f64 {
+    if keys.len() < 2 || settle <= 0.0 { return 0.0 }
+    let damping = -std.f64.ln(0.45) / 0.25
+    let speed = 4.0 * std.f64.PI
+    // So that the first top is exactly `past`.
+    let top = std.f64.atan(speed / damping) / speed
+    let scale = past * std.f64.exp(damping * top) / std.f64.sin(speed * top)
+    let sum = 0.0
+    for i in 1..keys.len() {
+        let x = (time - time_of(keys[i])) / settle
+        if x < 0.0 || x >= 1.0 { continue }
+        let change = arriving(keys, i)
+        if change != 0.0 { sum += change * scale * std.f64.exp(-damping * x) * std.f64.sin(speed * x) }
+    }
+    sum
+}
+
+priv fn steps(k: project.Keyframe) -> bool { k.segment is .Some(name) && name == "step" }
+
+/// The change that ends at key `i`, or 0 where the value goes on the same way.
+priv fn arriving(keys: [project.Keyframe], i: u64) -> f64 {
+    let last = value_of(keys[i], 0.0) - value_of(keys[i - 1], 0.0)
+    if last == 0.0 { return 0.0 }
+    if i + 1 < keys.len() && !steps(keys[i]) && (value_of(keys[i + 1], 0.0) - value_of(keys[i], 0.0)) * last > 0.0 { return 0.0 }
+    let from = i - 1
+    if !steps(keys[i - 1]) { while from > 0 && !steps(keys[from - 1]) && (value_of(keys[from], 0.0) - value_of(keys[from - 1], 0.0)) * last > 0.0 { from -= 1 } }
+    value_of(keys[i], 0.0) - value_of(keys[from], 0.0)
+}

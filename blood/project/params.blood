@@ -24,16 +24,21 @@ pub fn Params.get_view(p: Params, key: str) -> Option<view Value> {
     .None
 }
 
-pub fn Params.number(p: Params, key: str) -> Option<f64> {
-    match p.get_view(key)? {
+pub fn Params.number(p: Params, key: str) -> Option<f64> { p.get_view(key)?.number() }
+pub fn Params.text(p: Params, key: str) -> Option<str> { p.get_view(key)?.text() }
+
+/// The number it is, also one that is kept as its JSON text.
+pub fn Value.number(v: Value) -> Option<f64> {
+    match v {
         .Number(value) => .Some(value),
         .Json(text) => std.json.Value.as_f64(try { std.json.Value.parse(text)? } catch { std.json.Bad { .. } => return .None }),
         _ => .None,
     }
 }
 
-pub fn Params.text(p: Params, key: str) -> Option<str> {
-    match p.get_view(key)? {
+/// The text it is, also one that is kept as its JSON text.
+pub fn Value.text(v: Value) -> Option<str> {
+    match v {
         .Text(text) => .Some(text.clone()),
         .Json(text) => std.json.Value.as_str(try { std.json.Value.parse(text)? } catch { std.json.Bad { .. } => return .None }),
         _ => .None,

@@ -1,0 +1,77 @@
+/// What can be seen and heard at the playhead, for the page that plays the files. Only the picture
+/// on top: how pictures lie over each other, and their effects, are not worked out here.
+namespace editor
+
+/// A file that plays now, or in `wait` seconds.
+@derive(Eq, Show, std.Json)
+pub struct Play {
+    /// The clip, with the compound clips around it: the same as long as it plays.
+    pub key: str
+    pub media: str
+    /// The moment of the file, in seconds, and how fast that goes on.
+    pub at: f64
+    pub rate: f64
+    /// How loud: 1 is as it is in the file. 0 for a picture without sound.
+    pub gain: f64
+    pub wait: f64
+    pub picture: bool
+}
+
+/// Files that begin this soon are named before, so that they can start in time.
+const AHEAD: i64 = 144_000
+
+pub fn Editor.plays(s: Editor) -> Vec<Play> {
+    let out: Vec<Play> = []
+    s.gather(mut out, Listen { scene: s.scene().id.clone(), at: s.playhead, gain: 1.0, inside: "", only: .None, depth: 0 })
+    out
+}
+
+priv struct Listen { scene: str, at: i64, gain: f64, inside: str, only: Option<str>, depth: u64 }
+
+priv fn Editor.gather(s: Editor, mut out: Vec<Play>, move l: Listen) {
+    let scene = s.p.scene(l.scene) ?? return
+    let now = clock.MediaTime { ticks: l.at }
+    let ahead = if s.playing { AHEAD } else { 0 }
+    for place in scene.track_places() {
+        let t = scene.track_at(place) ?? continue
+        // Of a multicam clip only one angle shows, and all are heard.
+        let shows = !t.hidden && (if l.only is .Some(id) { id == t.id } else { true })
+        for c in t.clips {
+            if c.hidden || c.start.ticks > l.at + ahead || c.end().ticks <= l.at { continue }
+            let gain = if t.muted { 0.0 } else { l.gain * gain_of(c, l.at) }
+            let key = "${l.inside}${c.id}"
+            if c.content is .Compound { scene: inside, angle } {
+                if c.is_at(now) && l.depth < DEEPEST {
+                    let only: Option<str> = if angle is .Some(id) { .Some(id.clone()) } else { .None }
+                    let shown: Option<str> = if shows { only } else { .Some("") }
+                    s.gather(mut out, Listen { scene: inside.clone(), at: timeline.media_time(c, now).ticks, gain, inside: "$key/", only: move shown, depth: l.depth + 1 })
+                }
+                continue
+            }
+            let m = s.file_of(c) ?? continue
+            let picture = shows && m.count > 0 && c.content is .Video(_) | .Image(_)
+            let loud = if c.content is .Sound(_) || (c.content is .Video(_) && c.source_audio) { gain } else { 0.0 }
+            let wait = std.num.max(c.start.ticks - l.at, 0)
+            if picture && wait == 0 && out.any({ p => p.picture && p.wait == 0.0 }) { picture = false }
+            if !picture && loud == 0.0 { continue }
+            let from = clock.MediaTime { ticks: l.at + wait }
+            let at = timeline.media_time(c, from).ticks
+            let later = timeline.media_time(c, from.add(clock.MediaTime { ticks: 1200 })).ticks
+            out.push(Play { key, media: m.id.clone(), at: seconds(at), rate: (later - at).to_f64() / 1200.0, gain: loud, wait: seconds(wait), picture })
+        }
+    }
+}
+
+priv fn seconds(ticks: i64) -> f64 { ticks.to_f64() / SECOND.to_f64() }
+
+/// The loudness of a clip at `at`: its volume in decibels, and its fades in seconds.
+priv fn gain_of(c: project.Clip, at: i64) -> f64 {
+    if c.params.flag("muted") == .Some(true) { return 0.0 }
+    let gain = std.f64.pow(10.0, (c.params.number("volume") ?? 0.0) / 20.0)
+    let begins = c.params.number("fadeIn") ?? 0.0
+    let ends = c.params.number("fadeOut") ?? 0.0
+    if begins > 0.0 { gain *= std.num.clamp(seconds(at - c.start.ticks) / begins, 0.0, 1.0) }
+    if ends > 0.0 { gain *= std.num.clamp(seconds(c.end().ticks - at) / ends, 0.0, 1.0) }
+    // As quiet as nothing.
+    if gain > 0.001 { gain } else { 0.0 }
+}

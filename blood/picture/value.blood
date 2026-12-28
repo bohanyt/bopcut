@@ -1,0 +1,73 @@
+/// The settings of a clip at one moment.
+namespace picture
+
+/// What the setting `path` is at `time`, in ticks from the start of the clip. `rest` is its value without
+/// keyframes, which also says what kind it is.
+pub fn value_at(animations: Vec<project.Animation>, path: str, time: f64, rest: project.Value, limits: Limits) -> project.Value {
+    for a in animations { if a.path == path { return animated(a.channels, time, rest, limits) } }
+    rest.clone()
+}
+
+/// The same for a setting that is a number.
+pub fn number_of(animations: Vec<project.Animation>, path: str, time: f64, rest: f64) -> f64 {
+    if channel_of(animations, path) is .Some(channel) { number_at(channel, time, rest, limits_of(path)) } else { rest }
+}
+
+/// The keyframes of a setting that is a number, a text or a switch.
+priv fn channel_of(animations: Vec<project.Animation>, path: str) -> Option<view project.Channel> {
+    for a in animations { if a.path == path { return if a.channels is .One(channel) { .Some(channel) } else { .None } } }
+    .None
+}
+
+/// Whether anything of the clip under this name changes over time: "effects.", "masks.".
+priv fn has_animation(animations: Vec<project.Animation>, prefix: str) -> bool { animations.any({ a => a.path.starts_with(prefix) }) }
+
+/// The settings of an effect, a mask, a graphic, a text or a model at `time`: those of its kind with what they are
+/// when nobody set them, then others it has. Their keyframes are under `prefix`.
+priv fn settled(owner: Owner, name: str, params: project.Params, animations: Vec<project.Animation>, prefix: str, time: f64) -> project.Params {
+    let moves = has_animation(animations, prefix)
+    let out = project.Params.new()
+    each_setting(owner, name) { s =>
+        let set: project.Value = s.rest.clone()
+        if params.get_view(s.key) is .Some(value) { set = value.to_owned() }
+        // The choices of a graphic, such as how its corners look, stay what they are whatever keyframes they have.
+        let is_fixed = owner == .Graphic && set.number() is .None && Color.read(set.text() ?? "") is .None
+        if moves && !is_fixed { set = value_at(animations, "$prefix${s.key}", time, set, s.limits) }
+        out.set(s.key, set)
+    }
+    for p in params.entries_view() {
+        if out.index_of(p.key) is .Some(_) { continue }
+        out.set(p.key, if moves { value_at(animations, "$prefix${p.key}", time, p.value, Limits.NONE) } else { p.value.clone() })
+    }
+    out
+}
+
+/// What a setting is when nobody set it, or nothing when the kind has no such setting.
+priv fn default_of(owner: Owner, name: str, key: str) -> Option<project.Value> {
+    let found: Option<project.Value> = .None
+    each_setting(owner, name) { s => if s.key == key { found = .Some(s.rest.clone()) } }
+    found
+}
+
+priv fn animated(channels: project.Channels, time: f64, rest: project.Value, limits: Limits) -> project.Value {
+    match channels {
+        .One(channel) => if rest.number() is .Some(x) { .Number(number_at(channel, time, x, limits)) } else { choice_at(channel, time, rest) },
+        .Parts(parts) => if color_at(parts, time, rest.text() ?? "") is .Some(c) { .Text(c.write()) } else { rest.clone() },
+        .Json(_) => rest.clone(),
+    }
+}
+
+/// A colour of which each part has its own keyframes. `rest` is the colour without them.
+pub fn color_at(parts: [project.ChannelPart], time: f64, rest: str) -> Option<Color> {
+    let c = Color.read(rest)?
+    for part in parts {
+        match part.name {
+            "r" => c.r = number_at(part.channel, time, c.r, Limits.NONE),
+            "g" => c.g = number_at(part.channel, time, c.g, Limits.NONE),
+            "b" => c.b = number_at(part.channel, time, c.b, Limits.NONE),
+            "a" => c.a = number_at(part.channel, time, c.a, Limits.NONE),
+            _ => {}
+        }
+    }
+    .Some(c)
+}

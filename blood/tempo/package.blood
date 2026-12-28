@@ -1,0 +1,6 @@
+/// Time for a video editor: moments and lengths in ticks, frame rates as fractions, and times as text.
+Package {
+    name: "tempo"
+    caps: []
+    deps: []
+}

@@ -1,0 +1,168 @@
+/// Random rates, frames and times: what has to hold for all of them.
+///   blood test tempo/random_tests.blood --engine vm --seeds 100:40
+namespace tempo
+
+priv fn any_rate(mut t: std.Tape) -> Rate {
+    match t.pick(5) {
+        0 => [Rate.AT_24, Rate.AT_25, Rate.AT_30, Rate.AT_50, Rate.AT_60, Rate.AT_23_976, Rate.AT_29_97, Rate.AT_59_94][t.pick(8)],
+        1 => Rate { numerator: (t.pick(480) + 1).to_u32(), denominator: 1 },
+        2 => Rate { numerator: (t.pick(240) + 1).to_u32() * 1000, denominator: 1001 },
+        3 => Rate { numerator: (t.pick(120_000) + 1).to_u32(), denominator: (t.pick(2002) + 1).to_u32() },
+        _ => {
+            // Any two numbers a file can hold, as long as a frame is a tick or more.
+            let numerator = t.pick(4_294_967_295) + 1
+            let least = (numerator + 119_999) / 120_000
+            let denominator = least + t.pick(4_294_967_296 - least)
+            Rate { numerator: numerator.to_u32(), denominator: denominator.to_u32() }
+        },
+    }
+}
+
+priv fn any_frame(mut t: std.Tape) -> i64 {
+    match t.pick(4) {
+        0 => t.int_span(-2000, 2000),
+        1 => t.int_span(0, 30 * 3600 * 24 * 40),
+        2 => t.int_span(-4_000_000_000, 4_000_000_000),
+        _ => t.int_span(-1_000_000_000_000_000, 1_000_000_000_000_000),
+    }
+}
+
+priv fn any_time(mut t: std.Tape) -> Time {
+    match t.pick(4) {
+        0 => at(t.int_span(-20_000, 20_000)),
+        1 => at(t.int_span(0, 120_000 * 3600 * 100)),
+        2 => at(t.int_span(-9_007_199_254_740_991, 9_007_199_254_740_991)),
+        _ => Time.seconds(t.int_span(-400_000, 400_000).to_f64() / 4.0),
+    }
+}
+
+test "frame to tick to frame is the same frame, for any rate" (seed: u64, mut t: std.Tape) {
+    for _ in 0..150u64 {
+        let rate = any_rate(mut t)
+        let g = rate.grid()
+        let frame = any_frame(mut t)
+        let start = g.start_of(frame)
+        if start.at_limit() { continue }
+        assert rate.is_usable() && g.frame() >= Time.TICK
+        assert g.frame_at(start) == frame
+        assert g.start_of(g.frame_at(start)) == start
+        assert g.is_on(start) && g.floor(start) == start && g.ceil(start) == start && g.nearest(start) == start && g.nearest_frame(start) == frame
+        // The tick before it is in the frame before it, and the next frame begins later.
+        assert g.frame_at(start.sub(Time.TICK)) == frame - 1
+        let next = g.start_of(frame + 1)
+        assert next > start || next.at_limit()
+        // A frame is one of its two lengths.
+        if !next.at_limit() { assert next.sub(start) == g.frame() || next.sub(start) == g.frame().add(Time.TICK) }
+    }
+}
+
+test "tick to frame to tick to frame stays where it is, for any rate" (seed: u64, mut t: std.Tape) {
+    for _ in 0..150u64 {
+        let g = any_rate(mut t).grid()
+        let time = any_time(mut t)
+        let frame = g.frame_at(time)
+        let start = g.start_of(frame)
+        assert start <= time && g.frame_at(start) == frame && g.start_of(g.frame_at(start)) == start
+        assert g.floor(time) == start && g.floor(start) == start
+        let next = g.start_of(frame + 1)
+        if next.at_limit() { continue }
+        assert time < next && g.ceil(time) == (if start == time { time } else { next }) && g.ceil(g.ceil(time)) == g.ceil(time)
+        let near = g.nearest(time)
+        assert (near == start || near == next) && g.nearest(near) == near
+        assert near.sub(time).abs() <= next.sub(time).abs() && near.sub(time).abs() <= time.sub(start)
+        assert g.step(time, 1) == next && g.step(g.step(time, 1), -1) == start && g.step(time, 0) == time
+        assert g.step(time, -1) == (if start == time { g.start_of(frame - 1) } else { start })
+        let count = t.int_span(-50, 50)
+        let far = g.start_of(frame + count)
+        if !far.at_limit() { assert g.step(start, count) == far && g.frame_at(far) == frame + count }
+    }
+}
+
+test "at rates with whole ticks a frame is its number times the length" (seed: u64, mut t: std.Tape) {
+    for _ in 0..150u64 {
+        let rate = [Rate.AT_24, Rate.AT_25, Rate.AT_30, Rate.AT_50, Rate.AT_60, Rate.AT_23_976, Rate.AT_29_97, Rate.AT_59_94][t.pick(8)]
+        let g = rate.grid()
+        let frame = t.int_span(-100_000_000_000, 100_000_000_000)
+        assert g.is_whole() && g.start_of(frame).ticks == frame * g.frame().ticks && g.length(frame) == g.start_of(frame)
+        let time = at(t.int_span(-400_000_000_000_000, 400_000_000_000_000))
+        assert g.frame_at(time) == std.i64.div_floor(time.ticks, g.frame().ticks)
+        if time.ticks > 0 {
+            assert g.frames_in(time) == (time.ticks + g.frame().ticks - 1) / g.frame().ticks
+            assert g.last_start(time) < time && time.sub(g.last_start(time)) <= g.frame()
+        }
+    }
+}
+
+priv fn last_field(text: str) -> u64 {
+    let parts = text.replace(";", ":").split(":")
+    std.num.parse_u64(parts[parts.len() - 1]) ?? std.u64.MAX
+}
+
+test "the text of a frame reads back as that frame, and its frame field stays under the rate" (seed: u64, mut t: std.Tape) {
+    for _ in 0..60u64 {
+        let rate = any_rate(mut t)
+        let g = rate.grid()
+        let frame = if t.pick(2) == 0 { t.int_span(0, 200_000) } else { t.int_span(0, 30 * 3600 * 24 * 10) }
+        let start = g.start_of(frame)
+        if start.at_limit() { continue }
+        for shape in [Shape.Frames, Shape.DropFrames] {
+            let text = start.text(shape, rate)
+            assert last_field(text) < rate.counted()
+            assert (try Time.read(text, rate)).ok() == .Some(start)
+            // Any tick of the frame shows the same text, and before zero the same with a minus.
+            assert g.start_of(frame + 1).sub(Time.TICK).text(shape, rate) == text
+            if frame > 0 { assert start.neg().text(shape, rate) == "-$text" && (try Time.read("-$text", rate)).ok() == .Some(start.neg()) }
+        }
+    }
+}
+
+test "a clock's text reads back as the part of the time it shows" (seed: u64, mut t: std.Tape) {
+    for _ in 0..60u64 {
+        let time = any_time(mut t)
+        let size = time.abs()
+        let rate = Rate.USUAL
+        let whole = (try Time.read(time.text(.Clock, rate), rate)).ok() ?? Time.MOST
+        let tenth = (try Time.read(time.text(.Tenths, rate), rate)).ok() ?? Time.MOST
+        let hundredth = (try Time.read(time.text(.Hundredths, rate), rate)).ok() ?? Time.MOST
+        assert whole.abs() <= size && size.sub(whole.abs()) < at(SECOND) && whole.ticks % SECOND == 0
+        assert tenth.abs() <= size && size.sub(tenth.abs()) < at(12_000) && tenth.ticks % 12_000 == 0
+        assert hundredth.abs() <= size && size.sub(hundredth.abs()) < at(1200) && hundredth.ticks % 1200 == 0
+        assert (hundredth == Time.ZERO || (hundredth < Time.ZERO) == (time < Time.ZERO)) && hundredth.text(.Hundredths, rate) == time.text(.Hundredths, rate)
+    }
+}
+
+test "sums stay within the limits and are exact when they fit" (seed: u64, mut t: std.Tape) {
+    for _ in 0..200u64 {
+        let a = at(if t.pick(3) == 0 { t.pick_any().cast_signed() } else { t.int_span(-9_007_199_254_740_991, 9_007_199_254_740_991) })
+        let b = at(if t.pick(3) == 0 { t.pick_any().cast_signed() } else { t.int_span(-9_007_199_254_740_991, 9_007_199_254_740_991) })
+        let sum = a.add(b)
+        let rest = a.sub(b)
+        assert sum.fits() && rest.fits() && a.neg().fits() && a.abs().fits() && a.abs() >= Time.ZERO
+        let exact_sum = (try a.ticks.checked_add(b.ticks)).ok()
+        if exact_sum is .Some(x) && at(x).fits() { assert sum.ticks == x } else { assert sum.at_limit() }
+        let exact_rest = (try a.ticks.checked_sub(b.ticks)).ok()
+        if exact_rest is .Some(x) && at(x).fits() { assert rest.ticks == x } else { assert rest.at_limit() }
+        let scaled = a.scale(t.int_span(-64, 64).to_f64() / 16.0)
+        assert scaled.fits()
+        assert a.clamp(b.min(a), b.max(a)) == a && a.min(b) <= a.max(b)
+    }
+}
+
+test "ticks to seconds and back are the same ticks" (seed: u64, mut t: std.Tape) {
+    for _ in 0..200u64 {
+        let time = at(t.int_span(-200_000_000_000_000, 200_000_000_000_000))
+        assert Time.from_seconds(time.to_seconds()) == .Some(time) && Time.seconds(time.to_seconds()) == time
+        assert Time.nearest(time.ticks.to_f64()) == time && time.scale(1.0) == time && time.scale(-1.0) == time.neg()
+    }
+}
+
+test "a matched rate is within the distance it was matched by" (seed: u64, mut t: std.Tape) {
+    for _ in 0..200u64 {
+        let typed = t.int_span(1, 120_000).to_f64() / [1.0f64, 2.0, 4.0, 100.0, 1000.0][t.pick(5)]
+        let found = Rate.matching(typed) ?? Rate { numerator: 0, denominator: 0 }
+        assert found.is_usable() && (found.per_second() - typed).abs() <= 0.005
+        // What a fraction's own value matches has the same speed, as near.
+        let again = Rate.matching(found.per_second()) ?? Rate { numerator: 0, denominator: 0 }
+        assert again.is_usable() && (again.per_second() - found.per_second()).abs() <= 0.005
+    }
+}

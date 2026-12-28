@@ -1,183 +1,313 @@
-/// The state of the window and what every message does to it. How it looks is in `view.blood`.
+/// The state of the window and what every message does to it. How it looks is in `view.blood`, what
+/// edits do to the project in `edits.blood`.
 namespace editor
 
-/// Points per second for every zoom step.
-const ZOOM: [f32; 6] = [10.0, 20.0, 40.0, 80.0, 160.0, 320.0]
+/// Points per second for every zoom step: from an hour in the window to a frame as wide as a name.
+const ZOOM: [f32; 14] = [0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 40.0, 80.0, 160.0, 320.0, 640.0, 1280.0, 2560.0]
+/// The zoom of a project that is empty.
+const FIRST_ZOOM: u64 = 7
 /// A dragged clip jumps to an edge this close, in points.
 const SNAP_PT: f32 = 8.0
+/// All times here are in ticks, as in the project.
+const SECOND: i64 = clock.TICKS_PER_SECOND
+
+@derive(Copy, Eq, Show)
+pub enum Grip { Body, Left, Right }
+
+@derive(Copy, Eq, Show)
+pub enum TrackState { Muted, Hidden, Locked }
 
 @derive(Eq, Show)
 pub enum Msg {
-    Split, Delete, Undo, Redo, ZoomIn, ZoomOut, Deselect
-    Select(u64)
-    Grab { id: u64, grip: Grip, x: f32 }
-    DragTo(f32)
+    Split, Delete, Undo, Redo, ZoomIn, ZoomOut, Deselect, Play, Save
+    /// `more` keeps what is selected already.
+    Select { id: str, more: bool }
+    Grab { id: str, grip: Grip, x: f32, y: f32, more: bool }
+    DragTo { x: f32, y: f32 }
     Drop
     CancelDrag
     Scrub { x: f32, start: bool }
     ScrubEnd
-    Scroll(f32)
-    BarGrab(f32)
-    BarTo { x: f32, ms_per_pt: f32 }
+    /// The wheel over the tracks, and over what is above and below them.
+    Scroll { dx: f32, dy: f32 }
+    Sideways(f32)
+    BarGrab { at: f32, down: bool }
+    BarTo { at: f32, per_pt: f32 }
     BarEnd
     Rename(str)
-    Play
-    OpenMenu { id: u64, x: f32, y: f32 }
+    /// Opens the scene of a compound clip.
+    Enter(str)
+    /// Goes back to this scene of the way here.
+    BackTo(u64)
+    Switch { track: str, state: TrackState }
+    OpenMenu { id: str, x: f32, y: f32 }
     CloseMenu
-    MenuSplit, MenuDelete, MenuRename
+    /// The menu of the track there, or of the empty ground.
+    OpenTrackMenu { x: f32, y: f32 }
+    /// From the open menu, or from a key.
+    Choose(Command)
+    AddNote
+    PickNote(str)
+    GrabNote { id: str, x: f32 }
+    NoteTo(f32)
+    DropNote, LeaveNote
+    WriteNote(str)
+    /// Marks the selected note as done, or takes that back.
+    ResolveNote
     News(News)
 }
 
-/// The menu of clip `id`, with its corner at `x`, `y`.
-@derive(Copy, Eq, Show)
-pub struct Menu { pub id: u64, pub x: f32, pub y: f32 }
+/// An open menu, with its corner at `x`, `y`.
+@derive(Eq, Show)
+pub struct Menu { pub about: About, pub x: f32, pub y: f32 }
 
-/// A dropped file that is still being opened, and where its clip goes.
-priv struct Waiting { ticket: u64, name: str, track: u64, at: i64 }
+/// A clip or an edge of it that the pointer holds. Every move is worked out from how the project was
+/// at the start: a step of `History` that is taken back before the next move.
+/// `row` is where the press was: the pointer stays with the element of that row, see `draw_grip`.
+pub struct Drag { pub id: str, pub grip: Grip, pub changed: bool = false, x: f32, y: f32, ids: Vec<str>, row: u64 }
+
+/// The name of a clip or the text of a note as it was typed, which can end in a space or be empty while what
+/// is kept can't. `step` tells that it is already a step of the history: one step covers the whole text.
+struct Typed { of: str, text: str, step: bool }
+
+/// A scroll bar that is held: where the pointer took it, and the scroll at that time.
+@derive(Copy)
+priv struct Held { at: f32, from: f64, down: bool }
 
 pub struct Editor {
-    pub t: Timeline
+    pub p: project.Project
+    pub h: project.History
     pub theme: Theme = Theme {}
-    pub zoom: u64 = 2
-    /// The time at the left edge of the tracks.
+    /// The way to the open scene, which is the last one.
+    pub path: Vec<Stop>
+    here: u64 = 0
+    pub rows: Vec<Row> = []
+    /// The revision `rows` were looked at, and whether that is not enough.
+    seen: u64 = 0
+    stale: bool = true
+    /// The end of the last clip of the open scene, and how many it has.
+    pub length: i64 = 0
+    pub clips: u64 = 0
+    pub files: Map<str, Media> = Map.new()
+    /// The selected clips.
+    pub picked: Set<str> = Set.new()
+    pub playhead: i64 = 0
+    pub zoom: u64 = FIRST_ZOOM
+    /// The time at the left edge of the tracks, and the points the tracks are scrolled down.
     pub scroll: i64 = 0
-    hold_x: f32 = 0.0
+    pub down: f32 = 0.0
+    /// The size of the window.
+    width: f32 = 1000.0
+    height: f32 = 700.0
+    pub drag: Option<Drag> = .None
+    /// Where the held clip met something, for the line that shows it.
+    pub snap: Option<i64> = .None
+    /// The selected note. Only clips or a note are selected.
+    noted: Option<str> = .None
+    held_note: Option<HeldNote> = .None
+    /// The text that is being typed.
+    renaming: Option<Typed> = .None
     scrubbing: bool = false
-    bar: Option<i64> = .None
+    bar: Option<Held> = .None
     pub letters: Letters
     pub menu: Option<Menu> = .None
     pub playing: bool = false
     waiting: Vec<Waiting> = []
+    /// The clips that were taken along to paste.
+    pub copied: Option<timeline.Copied> = .None
+    /// What the page still has to make, and how often it was asked for something.
+    pub wishes: Vec<Wish> = []
+    asked: u64 = 0
+    /// Makes the ids of new clips.
+    ids: timeline.Ids = timeline.Ids.new(FIRST_IDS)
+    /// Goes up with every wish to save and every opened project, for the page.
+    pub saves: u64 = 0
+    pub opened: u64 = 0
     /// News for the user, such as a file that did not open. Gone with the next press on the tracks.
     pub note: str = ""
 }
 
-pub fn Editor.open() -> Editor { Editor { t: Timeline.sample(), letters: Letters.guess() } }
+pub fn Editor.open(width: f32, height: f32) -> Editor {
+    let p = empty_project()
+    let s = Editor { p, h: project.History.new(), path: [Stop { scene: "main-scene" }], letters: Letters.guess() }
+    s.resize(width, height)
+    s.look()
+    s
+}
+
+pub fn Editor.resize(mut s: Editor, width: f32, height: f32) {
+    s.width = width
+    s.height = height
+    s.down = std.num.clamp(s.down, 0.0, s.most_down())
+}
 
 pub fn Editor.pps(s: Editor) -> f32 { ZOOM[s.zoom] }
-pub fn Editor.x_of(s: Editor, ms: i64) -> f32 { (ms - s.scroll).to_f32() * s.pps() / 1000.0 }
-fn Editor.ms(s: Editor, pt: f32) -> i64 { std.f32.round(pt * 1000.0 / s.pps()).to_i64() }
+/// Where a time is, in points right of the names of the tracks.
+pub fn Editor.x_of(s: Editor, at: i64) -> f32 { ((at - s.scroll).to_f64() * s.pps().to_f64() / SECOND.to_f64()).to_f32() }
+fn Editor.ticks(s: Editor, pt: f32) -> i64 { std.f64.round(pt.to_f64() * SECOND.to_f64() / s.pps().to_f64()).to_i64() }
 fn Editor.can_zoom_in(s: Editor) -> bool { s.zoom + 1 < ZOOM.len() }
 
-/// What the page reads after every frame, see `web/bridge.js`. The last one is how high the window
-/// wants to be.
-pub fn Editor.report(s: Editor) -> [u32; 9] {
-    let (file, at) = s.t.picture() ?? (0u64, 0i64)
+/// What the page reads after every frame, see `web/bridge.js`. Times are in ticks.
+pub fn Editor.report(s: Editor) -> [f64; 13] {
     [
-        if s.playing { 1u32 } else { 0u32 }, s.t.playhead.to_u32(), file.to_u32(), at.to_u32()
-        s.t.clips.len().to_u32(), s.scroll.to_u32(), s.t.duration().to_u32(), (s.t.selected ?? 0).to_u32()
-        s.theme.window_h(s.t.tracks.len()).to_u32()
+        if s.playing { 1.0 } else { 0.0 }, s.playhead.to_f64(), s.length.to_f64(), s.scroll.to_f64()
+        s.down.to_f64(), s.clips.to_f64(), s.rows.len().to_f64(), s.picked.len().to_f64()
+        s.path.len().to_f64(), s.p.revision.to_f64(), s.saves.to_f64(), s.opened.to_f64()
+        s.asked.to_f64()
     ]
 }
 
-priv fn Editor.scroll_to(mut s: Editor, ms: i64) { s.scroll = std.num.clamp(ms, 0, s.t.duration()) }
+/// The largest step at which all of the scene is in view.
+fn Editor.zoom_that_fits(s: Editor) -> u64 {
+    if s.length == 0 { return FIRST_ZOOM }
+    let best: u64 = 0
+    let room = tracks_w(s) * 0.95
+    for i in 0..ZOOM.len() { if ZOOM[i] <= ZOOM[FIRST_ZOOM + 2] && s.length.to_f64() / SECOND.to_f64() * ZOOM[i].to_f64() <= room.to_f64() { best = i } }
+    best
+}
 
-/// Changes the zoom and keeps the playhead where it is on the screen.
+fn Editor.scroll_to(mut s: Editor, at: i64) { s.scroll = std.num.clamp(at, 0, s.length) }
+fn Editor.scroll_down(mut s: Editor, to: f32) { s.down = std.num.clamp(to, 0.0, s.most_down()) }
+
+/// Changes the zoom and keeps the playhead where it is on the screen, or brings it into view.
 priv fn Editor.zoom_to(mut s: Editor, zoom: u64) {
-    let x = s.x_of(s.t.playhead)
+    let x = s.x_of(s.playhead)
+    if x < 0.0 || x > tracks_w(s) { x = tracks_w(s) / 2.0 }
     s.zoom = zoom
-    s.scroll_to(s.t.playhead - s.ms(x))
+    s.scroll_to(s.playhead - s.ticks(x))
+}
+
+/// Puts the playhead on the frame closest to `at`.
+fn Editor.seek(mut s: Editor, at: i64) {
+    let time = clock.MediaTime { ticks: std.num.max(at, 0) }
+    s.playhead = (time.round_to_frame(s.p.settings.fps) ?? time).ticks
 }
 
 priv fn Editor.play(mut s: Editor) {
-    s.playing = !s.playing && s.t.duration() > 0
-    if s.playing && s.t.playhead >= s.t.duration() {
-        s.t.seek(0)
+    s.playing = !s.playing && s.length > 0
+    if s.playing && s.playhead >= s.length {
+        s.playhead = 0
         s.scroll_to(0)
     }
+    if !s.playing { s.seek(s.playhead) }
 }
 
 /// Moves the playhead while playing, turns the page when it leaves the view, stops at the end.
-priv fn Editor.played_to(mut s: Editor, at: i64, width: f32) {
+priv fn Editor.played_to(mut s: Editor, at: i64) {
     if !s.playing { return }
-    let end = s.t.duration()
-    if at >= end { s.playing = false }
-    s.t.seek(std.num.min(at, end))
-    let x = s.x_of(s.t.playhead)
-    if x < 0.0 || x > width - s.theme.side_w { s.scroll_to(s.t.playhead) }
-}
-
-priv fn Editor.waiting_at(s: Editor, ticket: u64) -> Option<u64> {
-    for i in 0..s.waiting.len() { if s.waiting[i].ticket == ticket { return .Some(i) } }
-    .None
+    if at >= s.length { s.playing = false }
+    s.playhead = std.num.clamp(at, 0, s.length)
+    let x = s.x_of(s.playhead)
+    if x < 0.0 || x > tracks_w(s) { s.scroll_to(s.playhead) }
 }
 
 priv fn Editor.hear(mut s: Editor, move n: News) {
     match move n {
         .Letters { face, size, text, widths } => s.letters.learn(face, size, text, widths)
-        .Media { media } => s.t.add_media(move media)
+        .Media { list } => {
+            for m in list { s.files.insert(m.id.clone(), m.clone()) }
+            s.stale = true
+        }
         .Project { text } => {
             try {
-                s.t.open_project(text)?
-                s.scroll = 0
-                s.playing = false
-                s.menu = .None
-                s.note = "Project opened, ${s.t.clips.len()} clips"
-            } catch { BadProject { why } => s.note = "Can't open the project: $why" }
+                s.open_project(text)?
+                s.note = "Opened ${s.p.metadata.name}"
+            } catch { project.Damage { place, why } => s.note = "Can't open the project. ${project.Damage { place, why }.message()}" }
         }
-        .Dropped { ticket, name, x, y } => {
-            let row = std.num.max((y - s.theme.tracks_y()) / s.theme.track_h, 0.0).to_u64()
-            let at = std.num.max(s.scroll + s.ms(x - s.theme.side_w), 0)
-            s.t.select(.None)
-            s.note = "Opening $name"
-            s.waiting.push(Waiting { ticket, name: move name, track: std.num.min(row, s.t.tracks.len() - 1), at })
-        }
-        .Opened { ticket, media } => {
-            let i = s.waiting_at(ticket) ?? return
-            let _ = s.t.insert(s.waiting[i].track, s.waiting[i].at, media)
-            s.note = "Opened ${media.name}"
-            s.t.add_media(move media)
-            let _ = try s.waiting.remove(i)
-        }
-        .Failed { ticket, why } => {
-            let i = s.waiting_at(ticket) ?? return
-            s.note = "Can't open ${s.waiting[i].name}: $why"
-            let _ = try s.waiting.remove(i)
-        }
-        .PlayedTo { at, width } => s.played_to(at, width)
+        .Ids { start } => s.ids = timeline.Ids.new("$FIRST_IDS$start-")
+        .Note { text } => s.note = move text
+        .Dropped { ticket, name, x, y } => s.wait_for(ticket, move name, x, y)
+        .Opened { ticket, what, media } => s.place_file(ticket, what, move media)
+        .Failed { ticket, why } => s.failed(ticket, why)
+        .Reversed { ticket, media } => s.play_reversed(ticket, move media)
+        .NotReversed { ticket, why } => s.not_reversed(ticket, why)
+        .Pause => { if s.playing { s.play() } }
+        .PlayedTo { at } => s.played_to(at)
     }
 }
+
+/// Selects a clip, or takes it out when it is selected and `more` is asked for.
+fn Editor.pick(mut s: Editor, id: str, more: bool) {
+    let had = s.picked.contains(id)
+    if !more { s.picked.clear() }
+    // The rest of its group comes along.
+    for one in timeline.with_groups(s.scene(), [id.clone()]) {
+        if more && had { let _ = s.picked.remove(one) } else { let _ = s.picked.insert(one.clone()) }
+    }
+    s.renaming = .None
+    s.noted = .None
+}
+
+/// Selects a clip that a press or the menu is about, but keeps the others when it was one of them.
+priv fn Editor.pick_for_action(mut s: Editor, id: str) { if !s.picked.contains(id) { s.pick(id, false) } }
 
 impl ui.App<Msg> for Editor {
     fn draw(s: Self, mut v: ui.View<Msg>) { draw_window(s, mut v) }
 
     fn on(mut s: Self, msg: Msg, mut cmds: ui.Cmds<Msg>) {
         match msg {
-            .Split => { let _ = s.t.split() }
-            .Delete => { let _ = s.t.delete_selected() }
-            .Undo => { let _ = s.t.undo_step() }
-            .Redo => { let _ = s.t.redo_step() }
+            .Split => s.split()
+            .Delete => { if s.noted.is_some() { s.delete_note() } else { s.delete() } }
+            .Undo => s.undo()
+            .Redo => s.redo()
             .ZoomIn => { if s.can_zoom_in() { s.zoom_to(s.zoom + 1) } }
             .ZoomOut => { if s.zoom > 0 { s.zoom_to(s.zoom - 1) } }
-            .Deselect => { s.note = ""; s.t.select(.None) }
-            .Select(id) => s.t.select(.Some(id))
-            .Grab { id, grip, x } => { s.note = ""; s.hold_x = x; let _ = s.t.grab(id, grip) }
-            .DragTo(x) => s.t.drag_by(s.ms(x - s.hold_x), s.ms(SNAP_PT))
-            .Drop => s.t.drop_clip()
-            .CancelDrag => s.t.cancel_drag()
+            .Deselect => { s.note = ""; s.picked.clear(); s.noted = .None; s.renaming = .None }
+            .Save => s.save()
+            // A press has selected it already; this comes from the keyboard and screen readers.
+            .Select { id, more } => { if more || !s.picked.contains(id) { s.pick(id, more) } }
+            .Grab { id, grip, x, y, more } => {
+                s.note = ""
+                if more { s.pick(id, true) } else { s.pick_for_action(id); s.grab(id, grip, x, y) }
+            }
+            .DragTo { x, y } => s.drag_to(x, y)
+            .Drop => s.drop_drag()
+            .CancelDrag => s.cancel_drag()
             .Scrub { x, start } => {
                 if start { s.scrubbing = true }
-                s.t.seek(s.scroll + s.ms(x))
+                s.seek(s.scroll + s.ticks(x))
             }
             .ScrubEnd => s.scrubbing = false
-            .Scroll(pt) => s.scroll_to(s.scroll + s.ms(pt))
-            .BarGrab(x) => { s.hold_x = x; s.bar = .Some(s.scroll) }
-            .BarTo { x, ms_per_pt } => {
-                if s.bar is .Some(from) { s.scroll_to(from + ((x - s.hold_x) * ms_per_pt).to_i64()) }
+            // A plain mouse wheel only has `dy`. It goes sideways when all tracks are in view.
+            .Scroll { dx, dy } => {
+                if s.most_down() > 0.0 { s.scroll_down(s.down + dy) } else if dx == 0.0 { s.scroll_to(s.scroll + s.ticks(dy)) }
+                if dx != 0.0 { s.scroll_to(s.scroll + s.ticks(dx)) }
+            }
+            .Sideways(pt) => s.scroll_to(s.scroll + s.ticks(pt))
+            .BarGrab { at, down } => s.bar = .Some(Held { at, down, from: if down { s.down.to_f64() } else { s.scroll.to_f64() } })
+            .BarTo { at, per_pt } => {
+                if s.bar is .Some(held) {
+                    let to = held.from + (at - held.at).to_f64() * per_pt.to_f64()
+                    if held.down { s.scroll_down(to.to_f32()) } else { s.scroll_to(to.to_i64()) }
+                }
             }
             .BarEnd => s.bar = .None
-            .Rename(name) => { let _ = s.t.rename(name) }
+            .Rename(name) => s.rename(name)
+            .Enter(id) => s.enter(id)
+            .BackTo(k) => s.back_to(k)
+            .Switch { track, state } => s.switch_state(track, state)
             .Play => s.play()
-            .OpenMenu { id, x, y } => { s.note = ""; s.t.select(.Some(id)); s.menu = .Some(Menu { id, x, y }) }
-            .CloseMenu => s.menu = .None
-            .MenuSplit => { s.menu = .None; let _ = s.t.split() }
-            .MenuDelete => { s.menu = .None; let _ = s.t.delete_selected() }
-            .MenuRename => {
-                let m = s.menu ?? return
-                s.menu = .None
-                cmds.focus(name_field(m.id))
+            .OpenMenu { id, x, y } => { s.note = ""; s.pick_for_action(id); s.menu = .Some(Menu { about: .Clip { id: id.clone() }, x, y }) }
+            .OpenTrackMenu { x, y } => {
+                s.note = ""
+                let below = y - s.tracks_y() + s.down
+                let id = if below < s.rows_h() { s.rows[s.row_at(below)].id.clone() } else { "" }
+                // Before 0 when it is over the names.
+                let at = if x < s.theme.side_w { -1i64 } else { s.scroll + s.ticks(x - s.theme.side_w) }
+                s.menu = .Some(Menu { about: .Track { id, at }, x, y })
             }
+            .CloseMenu => s.menu = .None
+            .Choose(command) => s.choose(command, mut cmds)
+            .AddNote => s.add_note(mut cmds)
+            .PickNote(id) => s.pick_note(id)
+            .GrabNote { id, x } => { s.note = ""; s.grab_note(id, x) }
+            .NoteTo(x) => s.note_to(x)
+            .DropNote => s.drop_note()
+            .LeaveNote => s.leave_note()
+            .WriteNote(text) => s.write_note(text)
+            .ResolveNote => s.resolve_note()
             .News(n) => s.hear(n.clone())
         }
+        s.look()
     }
 }

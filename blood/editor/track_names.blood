@@ -1,0 +1,54 @@
+/// The column left of the tracks: the name of each, and whether it is muted, hidden or locked.
+namespace editor
+
+fn draw_names(s: Editor, mut v: ui.View<Msg>) {
+    let th = s.theme
+    v.col("side", ui.Box { w: px(th.side_w), h: .Fill }) { mut v =>
+        v.spacer_styled("corner", .Fill, px(th.ruler_h), v.style(ui.Style { bg: .Some(rgb(th.ruler)) }))
+        v.stack("names", ui.Box { h: px(s.tracks_h()), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            // For the wheel and the menu. `decorative` on the box itself would hide the buttons in it as well.
+            v.rect("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+            v.decorative()
+            v.on_input({ move e =>
+                match e.kind {
+                    .Wheel { dy, .. } => wheel(0.0, dy)
+                    .Down { button, .. } if button == ui.Button.Right => .Send(.OpenTrackMenu { x: e.rect.x + e.x, y: e.rect.y + e.y })
+                    _ => ui.Reply.Pass
+                }
+            })
+            v.col("rows", ui.Box { h: .Fill }) { mut v =>
+                for_rows_in_view(s) { k, shown => draw_name(s, k, shown, mut v) }
+            }
+        }
+    }
+}
+
+priv fn draw_name(s: Editor, k: u64, shown: f32, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let r = s.rows[k]
+    let t = s.scene().track_at(r.place) ?? return
+    let lane = v.style(ui.Style { bg: .Some(rgb(lane_color(th, r, k))), clip_children: true })
+    v.col_at("name", k, ui.Box { h: px(shown), justify: .End, style: lane }) { mut v =>
+        v.row("row", ui.Box { h: px(r.height), align: .Center, pad: ui.Insets { left: th.edge, top: 0.0, right: 4.0, bottom: 0.0 } }) { mut v =>
+            let sounds = t.kind is .Audio | .Video
+            let shows = !(t.kind is .Audio)
+            let buttons: f32 = if sounds && shows { 3.0 } else { 2.0 }
+            let name = track_name(t)
+            let _ = say(s, mut v, "name", name, th.quiet_text, th.side_w - th.edge - 8.0 - buttons * th.state_w)
+            v.space()
+            if sounds { state(s, mut v, "mute", t.id, .Muted, t.muted, if t.muted { "Unmute $name" } else { "Mute $name" }) }
+            if shows { state(s, mut v, "hide", t.id, .Hidden, t.hidden, if t.hidden { "Show $name" } else { "Hide $name" }) }
+            state(s, mut v, "lock", t.id, .Locked, t.locked, if t.locked { "Unlock $name" } else { "Lock $name" })
+        }
+    }
+}
+
+priv fn state(s: Editor, mut v: ui.View<Msg>, key: str, track: str, what: TrackState, on: bool, label: str) {
+    let th = s.theme
+    let st = v.style(ui.Style { radius: th.radius, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(th.button_hover)), pressed_bg: .Some(rgb(th.button_pressed)) })
+    v.stack(key, ui.Box { style: st, w: px(th.state_w), h: px(th.state_w) }) { mut v =>
+        v.on_click(.Switch { track: track.clone(), state: what })
+        tell(mut v, label, th.state_w)
+        draw_state(mut v, what, on, th.state_w, rgb(if on { th.state_on } else { th.state_off }))
+    }
+}

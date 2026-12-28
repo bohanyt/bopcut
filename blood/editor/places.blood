@@ -1,0 +1,27 @@
+/// Where the parts of the window are, from its size: the preview and the tracks share what the fixed
+/// rows leave.
+namespace editor
+
+/// The row with the way back is only there inside a compound clip.
+fn Editor.path_h(s: Editor) -> f32 { if s.path.len() > 1 { s.theme.path_h } else { 0.0 } }
+
+priv fn Editor.shared_h(s: Editor) -> f32 {
+    let th = s.theme
+    s.height - th.toolbar_h - s.path_h() - th.ruler_h - th.scroll_h - th.details_h
+}
+
+fn Editor.preview_h(s: Editor) -> f32 {
+    let most = std.num.max(s.shared_h() - s.theme.tracks_min, 0.0)
+    std.f32.round(std.num.min(std.num.max(s.height * s.theme.preview_part, s.theme.preview_min), most))
+}
+
+/// How much of the tracks is in view, from top to bottom.
+fn Editor.tracks_h(s: Editor) -> f32 { std.num.max(s.shared_h() - s.preview_h(), s.theme.tracks_min) }
+
+/// Where the first track begins when nothing is scrolled.
+pub fn Editor.tracks_y(s: Editor) -> f32 { s.preview_h() + s.theme.toolbar_h + s.path_h() + s.theme.ruler_h }
+
+fn Editor.most_down(s: Editor) -> f32 { std.num.max(s.rows_h() - s.tracks_h(), 0.0) }
+
+/// How wide the part between the names and the bar on the right is.
+fn tracks_w(s: Editor) -> f32 { std.num.max(s.width - s.theme.side_w - s.theme.down_bar_w, 1.0) }

@@ -1,22 +1,32 @@
 import { equal } from "./checks.mjs";
+import { FILES, SAMPLE } from "./project.mjs";
 
-// Where things are in the window, from editor/theme.blood.
+// Where things are in a window of 1100 by 720 points, from editor/theme.blood.
 /** The left edge of the timeline, right of the names of the tracks. */
-export const SIDE = 72;
+export const SIDE = 172;
 /** The top of the first track, and the middle of the ruler. */
-export const TRACKS = 310;
+export const TRACKS = 376;
 export const RULER = TRACKS - 14;
-/** A line through the film strips of the first track. */
-export const FILM = TRACKS + 28;
-export const FILM_W = 64;
+/** The height of a track with film strips and of one without. */
+export const HIGH = 56;
+export const LOW = 32;
+/** In `SAMPLE`: the middle of the texts, and a line through the film strips above their middle. */
+export const TITLES = TRACKS + LOW / 2;
+export const FILM = TRACKS + LOW + 24;
+export const SOUND = TRACKS + LOW + HIGH + LOW / 2;
+export const FILM_W = 57;
+/** The colours of the tracks, the main one second, and of a menu. */
 export const FLOOR = [0x1b, 0x1d, 0x22];
+export const MAIN_FLOOR = [0x22, 0x26, 0x2e];
 export const MENU = [0x2a, 0x2d, 0x34];
 /** Points per second for every zoom step, from editor/app.blood. */
-const ZOOM = [10, 20, 40, 80, 160, 320];
+const ZOOM = [0.2, 0.5, 1, 2, 5, 10, 20, 40, 80, 160, 320, 640, 1280, 2560];
+const TICKS = 120;
 
 /** The editor in a browser tab, with what a user does in it and what can be seen. */
 export class EditorPage {
-	zoom = 2;
+	/** The step of `ZOOM` the timeline has. A project opens with the one that shows all of it. */
+	zoom = 7;
 	errors = [];
 
 	/** `eye` is a second tab that reads the pictures. */
@@ -32,19 +42,103 @@ export class EditorPage {
 		tab.on("pageerror", (error) => this.errors.push(String(error)));
 	}
 
-	async open(address) {
+	/** Opens the page, and `project` in it. */
+	async open(address, project = SAMPLE) {
 		await this.tab.bringToFront();
 		await this.tab.goto(address);
 		await this.until(
-			() =>
-				window.editor?.media.all().length === 4 && editor.stats.pictures > 0,
-			"the first pictures",
+			() => window.editor?.stats.drawn > 0 && editor.report(),
+			"the first frame",
 			20000,
 		).catch(async (error) => {
 			const shown = await this.tab.textContent("#error");
 			throw shown ? Error(shown) : error;
 		});
-		await this.wait(200);
+		if (project) await this.openProject(project);
+	}
+
+	/** Opens a project, with the made-up media of `FILES`. */
+	async openProject(project) {
+		const opened = await this.tab.evaluate(
+			([text, files]) => {
+				const paint =
+					({ hue, seconds }) =>
+					(ink, w, h, at) => {
+						const part = at / seconds;
+						ink.fillStyle = `hsl(${hue + 60 * part} 65% 45%)`;
+						ink.fillRect(0, 0, w, h);
+						ink.fillStyle = "#fff";
+						ink.fillRect(w * 0.9 * part, h * 0.4, w * 0.1, h * 0.2);
+					};
+				const tone = ({ tone, seconds }) => {
+					const samples = 8000 * seconds;
+					const wav = new DataView(new ArrayBuffer(44 + samples));
+					const write = (at, letters) =>
+						[...letters].forEach((c, i) =>
+							wav.setUint8(at + i, c.charCodeAt(0)),
+						);
+					write(0, "RIFF");
+					wav.setUint32(4, 36 + samples, true);
+					write(8, "WAVEfmt ");
+					wav.setUint32(16, 16, true);
+					wav.setUint16(20, 1, true);
+					wav.setUint16(22, 1, true);
+					wav.setUint32(24, 8000, true);
+					wav.setUint32(28, 8000, true);
+					wav.setUint16(32, 1, true);
+					wav.setUint16(34, 8, true);
+					write(36, "data");
+					wav.setUint32(40, samples, true);
+					for (let i = 0; i < samples; i++) {
+						const wave = Math.sin((i * tone * 2 * Math.PI) / 8000);
+						wav.setUint8(44 + i, 128 + 4 * wave);
+					}
+					return URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
+				};
+				window.madeUp = Object.fromEntries(
+					files.map((file) => [file.id, { ...file, paint: paint(file) }]),
+				);
+				const list = files.map(({ hue, tone: hertz, ...file }) =>
+					hertz
+						? { ...file, url: tone({ ...file, tone: hertz }) }
+						: { ...file, paint: madeUp[file.id].paint },
+				);
+				const before = editor.report().opened;
+				editor.openProject(text, list);
+				return editor.report().opened - before;
+			},
+			[JSON.stringify(project), FILES],
+		);
+		equal(opened, 1, "projects opened");
+		await this.settle();
+		await this.readZoom();
+	}
+
+	/** Finds the zoom from the first clip that is wholly in view, by its times and its width. */
+	async readZoom() {
+		const found = await this.tab.evaluate(() => {
+			const right = document.getElementById("surface").clientWidth - 14;
+			for (const button of document.querySelectorAll("#access button")) {
+				const span = /, (\d+):([\d.]+) to (\d+):([\d.]+)/.exec(
+					button.ariaLabel,
+				);
+				const { width, right: end } = button.getBoundingClientRect();
+				if (!span || end >= right) continue;
+				const [, m0, s0, m1, s1] = span.map(Number);
+				return width / ((m1 - m0) * 60 + s1 - s0);
+			}
+			return 0;
+		});
+		if (!found) return;
+		const off = (points) => Math.abs(Math.log(points / found));
+		this.zoom = ZOOM.indexOf(ZOOM.toSorted((a, b) => off(a) - off(b))[0]);
+	}
+
+	/** Waits until the frame is drawn and all of its small pictures are there. */
+	async settle() {
+		await this.wait(100);
+		await this.until(() => editor.filmsReady(), "the film strips");
+		await this.wait();
 	}
 
 	/** Loses the graphics card, for the time `times`. */
@@ -156,9 +250,9 @@ export class EditorPage {
 		await this.wait(300);
 	}
 
-	/** Where a time is on the screen. */
+	/** Where a time is on the screen. `scroll` is in ticks, as in the report. */
 	x(ms, scroll = 0) {
-		return SIDE + ((ms - scroll) * ZOOM[this.zoom]) / 1000;
+		return SIDE + ((ms - scroll / TICKS) * ZOOM[this.zoom]) / 1000;
 	}
 
 	/**
@@ -171,10 +265,14 @@ export class EditorPage {
 		const into = Math.round(((step + 0.5) * FILM_W * 1000) / ZOOM[this.zoom]);
 		return this.tab.evaluate(
 			([id, ms]) => {
-				const { info, small } = editor.media.get(id);
-				const at = Math.floor((ms * info.count) / info.len);
-				const ink = small[Math.min(info.count - 1, at)].getContext("2d");
-				return [...ink.getImageData(4, 14, 1, 1).data.slice(0, 3)];
+				const { seconds, paint } = madeUp[id];
+				// One picture for every second, from its middle.
+				const count = Math.round(seconds);
+				const at = Math.floor((ms / 1000 / seconds) * count);
+				const middle = (Math.min(count - 1, at) + 0.5) * (seconds / count);
+				const ink = new OffscreenCanvas(8, 8).getContext("2d");
+				paint(ink, 8, 8, middle);
+				return [...ink.getImageData(1, 1, 1, 1).data.slice(0, 3)];
 			},
 			[clip.media, clip.offset + into],
 		);
@@ -218,6 +316,14 @@ export class EditorPage {
 		return box;
 	}
 
+	/** Whether a button can be pressed. One that is switched off is not among the controls. */
+	offers(name) {
+		return this.button(name).then(
+			() => true,
+			() => false,
+		);
+	}
+
 	async press(name, inside) {
 		const box = await this.button(name, inside);
 		await this.click(box.x + box.width / 2, box.y + box.height / 2);
@@ -238,12 +344,35 @@ export class EditorPage {
 		return this.click(this.x(ms), RULER);
 	}
 
+	/** The box of the clip with this name, as far as it is in view. */
+	clip(name) {
+		return this.tab.evaluate((name) => {
+			const found = [...document.querySelectorAll("#access button")].find(
+				(button) => button.ariaLabel.startsWith(`${name}, `),
+			);
+			if (!found) throw Error(`no clip "${name}"`);
+			const { x, y, width, height } = found.getBoundingClientRect();
+			return { x, y, width, height, says: found.ariaLabel };
+		}, name);
+	}
+
+	/** What a screen reader is told of every clip with this name. */
+	clips(name) {
+		return this.tab.evaluate(
+			(name) =>
+				[...document.querySelectorAll("#access button")]
+					.map((button) => button.ariaLabel)
+					.filter((label) => label.startsWith(`${name}, `)),
+			name,
+		);
+	}
+
 	async openMenu(x, y = FILM) {
 		await this.click(x, y, { button: "right" });
 	}
 
-	async chooseInMenu(x, command) {
-		await this.openMenu(x);
+	async chooseInMenu(x, command, y = FILM) {
+		await this.openMenu(x, y);
 		await this.press(command, "#access-overlay");
 	}
 
@@ -273,38 +402,15 @@ export class EditorPage {
 		);
 	}
 
-	/** Opens a project with these tracks, as if its file was dropped. */
-	async openProject(tracks) {
-		const text = JSON.stringify({ version: 1, tracks });
-		equal(
-			await this.tab.evaluate((t) => editor.openProject(t), text),
-			true,
-			"sent",
-		);
-		await this.wait(250);
-	}
-
-	/** A project of `count` clips on three tracks, 1.5 seconds each. */
-	openBigProject(count) {
-		const track = (name, type) => ({
-			name,
-			clips: Array.from({ length: count / 3 }, (_, i) => ({
-				name: `${name} ${i + 1}`,
-				type,
-				start: i * 1600,
-				length: 1500,
-				trim: (i % 5) * 500,
-				source: 6500,
-				media: type === "video" ? (i % 4) + 1 : 0,
-			})),
-		});
-		return this.openProject([
-			track("Video", "video"),
-			track("Titles", "title"),
-			track("Audio", "audio"),
-		]);
+	/** Drags from one point to another, in steps as a hand does. */
+	async drag(from, to, { drop = true } = {}) {
+		await this.tab.mouse.move(...from);
+		await this.tab.mouse.down();
+		await this.tab.mouse.move(...to, { steps: 5 });
+		if (drop) await this.tab.mouse.up();
+		await this.wait();
 	}
 }
 
-/** The second clip of the timeline the editor starts with. */
-export const SECOND = { at: 3000, offset: 2000, media: 2 };
+/** The second video of `SAMPLE`. */
+export const SECOND = { at: 3000, offset: 2000, media: "m2" };

@@ -2,12 +2,20 @@ namespace project
 
 /// How a record was written in the file: the order of its fields, and everything this package has no
 /// type for. Each typed record has one, so that saving gives back what was opened.
+@derive(Eq, Show)
 pub struct Layout {
     /// Each field: its index in the record's list of names, or `EXTRA` plus an index in `extras`.
     priv order: Vec<u32> = []
     priv extras: Vec<Extra> = []
     priv opened: bool = false
+    /// Fields the file left out, with what the editor takes for them.
+    priv fills: Vec<Fill> = []
 }
+
+/// A field the file left out and `repaired` gave a value. `usual` is what the writer writes for that
+/// value: as long as it still does, the field stays out of the file.
+@derive(Eq, Show)
+priv struct Fill { name: u32, usual: str }
 
 priv const EXTRA: u32 = 256
 
@@ -19,10 +27,19 @@ priv const TAIL: str = "~tail"
 
 /// A field kept as it was. A field with a type is here too when its value is odd: `usual` is then what
 /// the writer writes for that value. As long as it still does, the value is as it was and `json` is written.
+@derive(Eq, Show)
 priv struct Extra { key: str, json: str, name: Option<u32>, usual: str }
 
 priv fn has_field(layout: Layout, name: u32) -> bool {
     layout.order.contains(name) || layout.extras.any({ x => x.name == .Some(name) })
+}
+
+priv fn is_fill(layout: Layout, name: u32, written: [u8]) -> bool {
+    for f in layout.fills {
+        let usual: [u8] = f.usual
+        if f.name == name && usual == written { return true }
+    }
+    false
 }
 
 priv fn index_of_name(names: [str], key: str) -> Option<u32> {
@@ -120,6 +137,10 @@ priv fn write_fields(mut w: Writer, layout: Layout, names: [str], field: (mut Wr
         w.fresh = !layout.opened
         field(mut w, names[i])
         if w.out.len() == at { continue }
+        if is_fill(layout, i.to_u32(), w.out.view_range(at, w.out.len())) {
+            w.out.truncate(at)
+            continue
+        }
         // Most of these write nothing, so the name comes after the value is known.
         let value = w.out.view_range(at, w.out.len()).to_vec()
         w.out.truncate(at)

@@ -1,0 +1,206 @@
+/// The buffer against numbers worked out by another program from the description: see `samples/cells_tests.blood`.
+namespace reel
+
+priv fn number(n: f64) -> project.Value { .Number(n) }
+priv fn text(t: str) -> project.Value { .Text(t.clone()) }
+priv fn params(list: Vec<(str, project.Value)>) -> project.Params {
+    let out = project.Params.new()
+    for (key, value) in list { out.set(key, value.clone()) }
+    out
+}
+priv fn at(x: f64, y: f64) -> picture.Place { picture.Place { x, y } }
+priv fn look(place: picture.Place, opacity: f64) -> picture.Look { picture.Look { place, opacity } }
+priv fn layer(clip: str, source: picture.Source, size: Option<project.Size>) -> picture.Layer {
+    picture.Layer { clip: clip.clone(), source: source.clone(), size, look: look(at(0.0, 0.0), 1.0) }
+}
+priv fn size(width: f64, height: f64) -> Option<project.Size> { .Some(project.Size { width, height }) }
+
+/// The frame of check/frame/sample.mjs, with the ways its two opaque colours are written.
+priv fn sample_frame(shade: str, fill: str) -> picture.Frame {
+    let one = layer("one", .Image("beach"), size(1440.0, 1080.0))
+    one.blend = "multiply"
+    one.look = look(picture.Place { x: -12.25, y: 40.0, turn: -30.0, scale_x: -0.5, scale_y: 0.75 }, 0.8)
+    one.look.effects.push(picture.EffectNow { kind: "blur", settings: params([("intensity", number(15.0))]) })
+    one.look.effects.push(picture.EffectNow { kind: "grain", settings: params([("amount", number(0.1)), ("tint", text("#FF800040"))]), seconds: .Some(1.5) })
+    one.look.masks.push(picture.MaskNow { kind: "ellipse", mode: .Add, settings: params([("feather", number(4.0)), ("inverted", .Flag(true))]) })
+    one.look.masks.push(picture.MaskNow { kind: "split", mode: .Subtract, settings: params([]) })
+    one.look.masks.push(picture.MaskNow { kind: "text", mode: .Intersect, settings: params([("content", text("#fff"))]) })
+    one.motion.push(look(at(-13.0, -0.0), 1.0))
+    one.motion.push(look(at(-11.5, 0.0), 0.8))
+    let title = layer("title", .Text, .None)
+    title.settings = params([("content", text("Olá, 世界 🌊")), ("fontSize", number(15.0)), ("color", text(fill)), ("bold", .Flag(false)), ("runs", .Json("[{\"from\":0,\"to\":3}]"))])
+    title.reveal = .Some(picture.Reveal { typed: 0.25, letters: .Some(picture.Letters { kind: "scramble", motion: .Some("pop"), share: 0.4, step: 21, leaves: true }) })
+    title.words.push(picture.CaptionWord { text: "Olá,", is_spoken: true })
+    title.words.push(picture.CaptionWord { text: "世界", is_key: true, shown: 0.5, is_cut: true })
+    let robot = layer("robot", .Other("model"), .None)
+    robot.look = look(picture.Place { z: -200.0, turn_x: 10.0, turn_y: 45.0 }, 1.0)
+    robot.clock = .Some(picture.Clock { seconds: 0.5, duration: 4.0 })
+    let cam = layer("cam", .Graphic("camera3d"), .None)
+    cam.settings = params([("fov", number(50.0))])
+    let inner = picture.Frame { canvas: project.Size { width: 1080.0, height: 1920.0 }, is_space: true, items: [.Layer(cam), .Layer(robot)] }
+    let waves = clock.MediaTime { ticks: 361200 }
+    picture.Frame {
+        canvas: project.Size { width: 1920.0, height: 1080.0 }
+        background: .Some(.Blur { pictures: [.Image("beach"), .Video { media: "waves", time: clock.MediaTime { ticks: 360000 } }], intensity: 12.5 })
+        items: [
+            .Layer(one),
+            .Adjust { clip: "shade", effect: picture.EffectNow { kind: "tint", settings: params([("color", text(shade))]) } },
+            .Layer(title),
+            .Transition(picture.Mix {
+                kind: "wipe"
+                settings: [0.0, 0.25, -1.0]
+                share: 0.375
+                from: layer("two", .Video { media: "waves", time: waves }, size(1920.0, 1080.0))
+                to: layer("three", .Sticker("icons:sun"), size(200.0, 200.0))
+            }),
+            .Layer(layer("group", .Scene { scene: "inner", frame: inner }, size(1920.0, 1080.0)))
+        ]
+    }
+}
+
+/// The first cells that are not those of the sample.
+priv fn differs(cells: [u64], sample: str) -> str fails { std.Malformed, std.Overflow } {
+    let out = ""
+    let n: u64 = 0
+    for word in sample.split_whitespace() {
+        if n >= cells.len() { return "${cells.len()} cells and not more" }
+        let wanted = if word == "-" { 0x7ff8_0000_0000_0000u64 } else if word.starts_with("x") { hex_of(word) } else { std.f64.to_bits(std.num.parse_f64(word)?) }
+        if cells[n] != wanted && out.len() < 120 { out.push("$n: ${std.f64.from_bits(cells[n])}, not $word; ") }
+        n += 1
+    }
+    if n != cells.len() { out.push("${cells.len()} cells, not $n") }
+    out
+}
+
+priv fn hex_of(word: str) -> u64 {
+    let bytes: [u8] = word
+    let n: u64 = 0
+    for i in 1..bytes.len() { n = (n << 4) | (if bytes[i] >= 'a' { bytes[i] - 'a' + 10 } else { bytes[i] - '0' }).to_u64() }
+    n
+}
+
+test "a frame with every field in use" {
+    let r = Reel.new()
+    assert r.write(sample_frame("rgb(51, 102, 153)", "#fff"))
+    assert differs(r.view(), samples.FRAME)? == ""
+}
+
+priv const TWO_SOUNDS: str = r##"{"version":32,"metadata":{"id":"p","name":"Sounds","duration":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"currentSceneId":"s","settings":{"fps":{"numerator":30,"denominator":1},"canvasSize":{"width":1000,"height":500},"background":{"type":"color","color":"#102030"}},"scenes":[{"id":"s","name":"s","isMain":true,"tracks":{"main":{"id":"m","name":"","type":"video","muted":false,"hidden":false,"elements":[{"id":"a","type":"video","mediaId":"waves","name":"","startTime":120000,"duration":240000,"trimStart":6000,"trimEnd":0,"params":{}}]},"overlay":[{"id":"o","name":"","type":"video","muted":false,"hidden":false,"elements":[{"id":"b","type":"video","mediaId":"waves","name":"","startTime":0,"duration":90000,"trimStart":0,"trimEnd":0,"params":{"fadeOut":0.5}}]}],"audio":[]},"bookmarks":[],"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"}]}"##
+priv fn ticks(n: i64) -> clock.MediaTime { clock.MediaTime { ticks: n } }
+
+test "sounds with every field in use" {
+    let p = project.open(TWO_SOUNDS.replace("{\"fadeOut\":0.5}", "{}"))?
+    let all = picture.sounds_in(p, "s", ticks(60000), ticks(180000), picture.Media {})
+    assert all.len() == 2
+    if all[0].clip == "b" { all.reverse() }
+    all[0].clip = "song"
+    all[0].keeps_pitch = false
+    all[0].settings = params([("volume", number(0.0))])
+    all[0].within = ["group", "inner-group"]
+    all[0].buses = [picture.Bus { track: "music", within: ["group"], settings: params([("pan", number(0.5))]) }, picture.Bus { track: "all", within: [], settings: params([]) }]
+    all[1].clip = "bell"
+    all[1].source = .Library("https://example.com/bell.mp3")
+    all[1].keeps_pitch = true
+    all[1].settings = params([])
+    all[1].within = []
+    all[1].buses = []
+    let r = Reel.new()
+    assert r.write_sounds(all, ticks(60000), ticks(180000))
+    assert differs(r.view(), samples.SOUNDS)? == ""
+}
+
+priv fn cell(r: Reel, table: u64, row: u64, n: u64) -> f64 {
+    std.f64.from_bits(r.view()[std.f64.from_bits(r.view()[DIRECTORY + 2 * table]).to_u64() + row * WIDTH[table] + n])
+}
+
+test "lines between the points of a sound are the sound" {
+    let film = project.open(picture.samples.SOUNDS_PROJECT)?
+    let pic = picture.Picture.new()
+    let r = Reel.new()
+    let (worst_gain, worst_media, points, looked): (f64, f64, f64, f64) = (0.0, 0.0, 0.0, 0.0)
+    let count: u64 = 0
+    for scene in film.scenes {
+        if count >= 12 { break }
+        let all = pic.sounds(film, scene.id, ticks(1000), ticks(241000), picture.Media {})
+        count += all.len()
+        let _ = r.write_sounds(all, ticks(1000), ticks(241000))
+        for i in 0..all.len() {
+            let row = cell(r, SOUNDS, i, 12).to_u64()
+            points += cell(r, SOUNDS, i, 13)
+            let end = std.num.min(241000, all[i].start.ticks + all[i].duration.ticks).to_f64()
+            assert cell(r, POINTS, row, 0) == std.num.max(1000, all[i].start.ticks).to_f64()
+            while cell(r, POINTS, row, 0) < end {
+                let (a, b) = (cell(r, POINTS, row, 0), cell(r, POINTS, row + 1, 0))
+                assert b > a
+                let time = a
+                while time < b {
+                    let share = (time - a) / (b - a)
+                    let gain = cell(r, POINTS, row, 1) * (1.0 - share) + cell(r, POINTS, row + 1, 1) * share
+                    let media = cell(r, POINTS, row, 2) * (1.0 - share) + cell(r, POINTS, row + 1, 2) * share
+                    worst_gain = std.f64.max(worst_gain, std.f64.abs(gain - all[i].gain_at(time)))
+                    worst_media = std.f64.max(worst_media, std.f64.abs(media - all[i].source_at(time)))
+                    looked += 1.0
+                    time += EVERY.to_f64()
+                }
+                row += 1
+            }
+        }
+    }
+    assert count >= 12
+    assert worst_gain <= NEAR_GAIN * 1.01
+    assert worst_media <= NEAR_MEDIA * 1.01
+    // And there are far fewer of them than looks.
+    assert points * 4.0 < looked
+}
+
+test "the same frame again is told, and is copied once" {
+    let r = Reel.new()
+    let f = sample_frame("rgb(51, 102, 153)", "#fff")
+    assert r.write(f) && !r.write(f) && r.serial() == 1
+    let none: Vec<u64> = []
+    let need = r.copy_to(mut none)
+    assert need == r.view().len()
+    // Not copied yet, so a frame that is written again still waits for it.
+    let _ = r.write(f)
+    let room: Vec<u64> = [0u64; 4096].to_vec()
+    assert r.copy_to(mut room) == need && r.copy_to(mut room) == 0
+    f.canvas.width = 100.0
+    assert r.write(f) && r.serial() == 2
+    let texts = r.view()[TEXTS_SERIAL]
+    f.items.clear()
+    assert r.write(f) && r.view()[TEXTS_SERIAL] != texts
+    assert r.copy_to(mut room) == r.view().len()
+}
+
+@budget(max_heap_allocs: 0)
+priv fn without_memory(mut r: Reel, f: picture.Frame) -> bool { r.write(f) }
+
+test "once it has its room, writing a frame takes no memory" {
+    let r = Reel.new()
+    // Only a colour that is not written as #rrggbb needs some, to be read.
+    let (a, b) = (sample_frame("#336699", "#ffffff"), sample_frame("#336699", "#ffffffff"))
+    b.canvas.width = 640.0
+    for _ in 0..2 {
+        let _ = r.write(a)
+        let _ = r.write(b)
+    }
+    for _ in 0..5 {
+        assert without_memory(mut r, a)
+        assert without_memory(mut r, b)
+        assert !without_memory(mut r, b)
+    }
+}
+
+test "many texts find their places" {
+    let f = sample_frame("rgb(51, 102, 153)", "#fff")
+    f.items.clear()
+    for i in 0..300 { f.items.push(.Layer(layer("clip-${i % 200}", .Image("m$i"), .None))) }
+    let r = Reel.new()
+    for _ in 0..2 {
+        assert r.write(f)
+        // 200 clips, 300 pictures, the blend mode, and the two pictures behind.
+        assert std.f64.from_bits(r.view()[DIRECTORY + 2 * TEXTS + 1]) == 503.0
+        assert cell(r, LAYERS, 5, 0) == cell(r, LAYERS, 205, 0)
+        f.canvas.width += 1.0
+    }
+}

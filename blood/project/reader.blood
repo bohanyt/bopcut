@@ -114,6 +114,16 @@ priv fn text_at(mut r: Reader, n: std.json.DocNode, key: str) -> str fails { Dam
     text
 }
 
+/// The text under `key`, or none when the object has no such field or an empty one.
+priv fn text_if(mut r: Reader, n: std.json.DocNode, key: str) -> Option<str> fails { Damage } {
+    let at = n.get(key) ?? return .None
+    if at.is_null() { return .None }
+    enter_field(mut r, key)
+    let text = read_text(mut r, at)?
+    leave_field(mut r)
+    .Some(move text)
+}
+
 priv fn number_at(mut r: Reader, n: std.json.DocNode, key: str) -> f64 fails { Damage } {
     need_fields(r, n, [key.clone()])?
     enter_field(mut r, key)

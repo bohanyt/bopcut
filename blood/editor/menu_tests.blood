@@ -3,33 +3,44 @@ namespace editor.window_tests
 
 test "a right click opens a menu on that clip, and its three commands work" {
     let p = open()
-    let r = p.rect(area())
-    p.at(ui.engine.EV_DOWN, r.x + 200.0, r.y + 10.0)
-    p.at(ui.engine.EV_UP, r.x + 200.0, r.y + 10.0)
-    p.right_click(clip(0, 2))
-    let c = p.rect(clip(0, 2))
-    assert p.app.t.selected == .Some(2) && p.app.t.drag is .None
+    p.seek(5000)
+    p.right_click(clip(1, 2))
+    let c = p.rect(clip(1, 2))
+    assert p.picked() == "c2" && p.app.drag is .None
     let panel = p.rect(ui.key("window").child("menu").child("place").child("panel"))
-    assert panel.x == c.x + 30.0 && panel.w == 180.0 && panel.bottom() <= 570.0
+    assert panel.x == c.x + 30.0 && panel.w == 208.0 && panel.bottom() <= 700.0
     p.press(menu("split"))
-    assert p.app.t.clips.len() == 11 && p.app.menu is .None && !p.shows(menu("split"))
-    p.right_click(clip(0, 3))
+    // Only the clip of the menu is cut, not the text and the sound there.
+    assert p.app.clips == 11 && p.app.menu is .None && !p.shows(menu("split"))
+    p.right_click(clip(1, 3))
     p.press(menu("delete"))
-    assert p.app.t.clips.len() == 10 && p.app.t.index(3) is .None
-    p.right_click(clip(0, 1))
+    assert p.app.scene().clip("c3").is_none()
+    p.right_click(clip(1, 1))
     p.press(menu("rename"))
     assert p.app.menu is .None
-    assert p.win.focused() == ui.key("window").child("root").child("details").child("name1")
+    assert p.win.focused() == root().child("details").child("name c1")
+}
+
+test "every line of the menu fits, also in a low window" {
+    let p = open()
+    p.app.resize(1000.0, 330.0)
+    p.send(ui.engine.EV_RESIZE, 0, 1000 * 16, 330 * 16)
+    p.right_click(clip(0, 6))
+    let first = p.rect(menu("split"))
+    let last = p.rect(menu("delete"))
+    assert first.y >= 0.0 && last.bottom() <= 330.0 && last.y > first.y && last.h > 17.0
+    p.press(menu("delete"))
+    assert p.app.clips == 9
 }
 
 test "the menu closes with Escape or a press outside, and Split is off away from the playhead" {
     let p = open()
-    p.right_click(clip(0, 2))
+    p.right_click(clip(1, 2))
     p.press(menu("split"))
-    assert p.app.menu is .Some(_) && p.app.t.clips.len() == 10
+    assert p.app.menu is .Some(_) && p.app.clips == 10
     p.key(27, 0)
-    assert p.app.menu is .None && p.app.t.selected == .Some(2)
-    p.right_click(clip(0, 2))
+    assert p.app.menu is .None && p.picked() == "c2"
+    p.right_click(clip(1, 2))
     p.at(ui.engine.EV_DOWN, 900.0, 20.0)
     p.at(ui.engine.EV_UP, 900.0, 20.0)
     assert p.app.menu is .None

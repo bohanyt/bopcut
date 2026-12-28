@@ -1,76 +1,105 @@
 /// The timeline: names of the tracks on the left, then the ruler, the tracks and the playhead.
 namespace editor
 
-/// How wide the part right of the names is.
-fn tracks_w(s: Editor, window_w: f32) -> f32 { std.num.max(window_w - s.theme.side_w, 1.0) }
-
 fn draw_timeline(s: Editor, mut v: ui.View<Msg>) {
     let th = s.theme
-    let w = tracks_w(s, v.width())
-    v.row("tl", ui.Box { h: px(th.ruler_h + th.track_h * s.t.tracks.len().to_f32()) }) { mut v =>
+    let w = tracks_w(s)
+    let h = s.tracks_h()
+    v.row("tl", ui.Box { h: px(th.ruler_h + h) }) { mut v =>
         draw_names(s, mut v)
         v.stack("area", ui.Box { w: px(w), h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             // Takes what no clip takes. Anything with `on_input` becomes a button for screen readers;
-            // `decorative` keeps this one, the ruler and the scroll bar out.
+            // `decorative` keeps this one, the ruler and the scroll bars out.
             v.rect("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
             v.decorative()
             v.on_input({ move e => ground_input(move e) })
             v.col("rows", ui.Box { h: .Fill }) { mut v =>
                 draw_ruler(s, w, mut v)
-                for k in 0..s.t.tracks.len() { draw_track(s, k, w, mut v) }
-            }
-            let x = s.x_of(s.t.playhead)
-            if x >= 0.0 && x < w {
-                v.row("head", ui.Box { h: .Fill }) { mut v =>
-                    v.spacer("x", px(x), .Fill)
-                    v.rect("line", ui.Box { w: px(th.playhead_w), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(th.playhead)) }) })
+                v.col("lanes", ui.Box { h: px(h), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                    for_rows_in_view(s) { k, shown => draw_track(s, k, shown, w, mut v) }
+                    if s.drag is .Some(d) && !s.row_in_view(d.row) {
+                        v.col_at("track", d.row, ui.Box { h: px(0.0) }) { mut v =>
+                            v.row("clips", ui.Box { h: px(0.0) }) { mut v => draw_grip(s, d.id, mut v) }
+                        }
+                    }
                 }
             }
+            draw_notes(s, w, mut v)
+            if s.snap is .Some(at) { draw_line("snap", s.x_of(at), w, 1.0, th.snap, mut v) }
+            draw_line("head", s.x_of(s.playhead), w, th.playhead_w, th.playhead, mut v)
         }
+        draw_down_bar(s, h, mut v)
     }
 }
 
-priv fn draw_names(s: Editor, mut v: ui.View<Msg>) {
-    let th = s.theme
-    v.col("side", ui.Box { w: px(th.side_w), pad: ui.Insets { left: th.edge, top: th.ruler_h, right: 0.0, bottom: 0.0 } }) { mut v =>
-        for k in 0..s.t.tracks.len() {
-            v.row_ix(k, ui.Box { h: px(th.track_h), align: .Center }) { mut v =>
-                let _ = say(s, mut v, "name", s.t.tracks[k], th.quiet_text, th.side_w - th.edge - 4.0)
-            }
-        }
+/// Calls `draw` with each row in view, and how much of its height that is. Only the first one can be
+/// cut at the top; the box of all rows cuts the last.
+@inline
+fn for_rows_in_view(s: Editor, draw: (u64, f32) -> ()) {
+    let end = s.down + s.tracks_h()
+    for k in s.row_at(s.down)..s.rows.len() {
+        let r = s.rows[k]
+        if r.top >= end { break }
+        draw(k, std.num.min(r.top + r.height - s.down, r.height))
     }
 }
+
+priv fn Editor.row_in_view(s: Editor, k: u64) -> bool { k < s.rows.len() && k >= s.row_at(s.down) && s.rows[k].top < s.down + s.tracks_h() }
+
+priv fn draw_line(key: str, x: f32, w: f32, wide: f32, color: u32, mut v: ui.View<Msg>) {
+    if x < 0.0 || x >= w { return }
+    v.row(key, ui.Box { h: .Fill }) { mut v =>
+        v.spacer("x", px(x), .Fill)
+        v.rect("line", ui.Box { w: px(wide), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(color)) }) })
+    }
+}
+
+fn lane_color(th: Theme, r: Row, k: u64) -> u32 { if r.place == .Main { th.track_main } else if k % 2 == 0 { th.track_even } else { th.track_odd } }
 
 /// The clips of one track, in time order, with gaps between them. Only clips in view are declared.
-priv fn draw_track(s: Editor, track: u64, w: f32, mut v: ui.View<Msg>) {
+/// `shown` is how much of the row is in view, from its bottom up.
+priv fn draw_track(s: Editor, k: u64, shown: f32, w: f32, mut v: ui.View<Msg>) {
     let th = s.theme
-    let order: Vec<u64> = []
-    for i in 0..s.t.clips.len() {
-        let c = s.t.clips[i]
-        if c.track == track && s.x_of(c.end()) > 0.0 && s.x_of(c.at) < w { order.push(i) }
-    }
-    order.sort_by({ (a: u64, b: u64) -> Ordering => s.t.clips[a].at.cmp(s.t.clips[b].at) })
-    let lane = v.style(ui.Style { bg: .Some(rgb(if track % 2 == 0 { th.track_even } else { th.track_odd })) })
-    v.row_at("track", track, ui.Box { h: px(th.track_h), align: .Center, style: lane }) { mut v =>
-        let x: f32 = 0.0
-        for i in order {
-            let c = s.t.clips[i]
-            let from = std.num.max(s.x_of(c.at), 0.0)
-            v.spacer("gap${c.id}", px(from - x), .Fill)
-            x = std.num.min(s.x_of(c.end()), w)
-            draw_clip(s, c, from, x, w, mut v)
+    let r = s.rows[k]
+    let t = s.scene().track_at(r.place) ?? return
+    let lane = v.style(ui.Style { bg: .Some(rgb(lane_color(th, r, k))), clip_children: true })
+    v.col_at("track", k, ui.Box { h: px(shown), justify: .End, style: lane }) { mut v =>
+        let quiet = v.style(ui.Style { opacity: if t.hidden { th.off } else { 1.0 } })
+        v.row("clips", ui.Box { h: px(r.height), align: .Center, style: quiet }) { mut v =>
+            let x: f32 = 0.0
+            let grip = if s.drag is .Some(d) { d.row == k } else { false }
+            for i in r.first_after(s.scroll)..r.order.len() {
+                let c = t.clips[r.order[i]]
+                let from = s.x_of(c.start.ticks)
+                if from >= w { break }
+                let to = s.x_of(c.end().ticks)
+                // A clip that lies over the end of this one hides that.
+                let covered = i + 1 < r.order.len() && t.clips[r.order[i + 1]].start < c.end()
+                if covered { to = std.num.max(s.x_of(t.clips[r.order[i + 1]].start.ticks), 0.0) }
+                let a = std.num.max(from, x)
+                let b = std.num.min(std.num.max(to, from + 1.0), w)
+                // Thousands of clips in a few points: what has no point of its own is left out.
+                if b - a < 0.5 { continue }
+                if a > x { v.spacer("gap ${c.id}", px(a - x), .Fill) }
+                x = b
+                if s.drag is .Some(d) && d.id == c.id { grip = false }
+                draw_clip(s, t, c, Span { from, a, b, ends: to <= w && !covered, starts: from >= 0.0 }, r.height, mut v)
+            }
+            if grip && s.drag is .Some(d) { draw_grip(s, d.id, mut v) }
         }
     }
 }
 
-/// The wheel scrolls sideways; a plain mouse wheel only has `dy`. Only the innermost `on_input`
-/// under the pointer gets the wheel, even when it answers `.Pass`, so all of them call this.
-fn wheel(dx: f32, dy: f32) -> ui.Reply<Msg> { .Send(.Scroll(if dx == 0.0 { dy } else { dx })) }
+/// Only the innermost `on_input` under the pointer gets the wheel, even when it answers `.Pass`, so
+/// all of them call one of these two.
+fn wheel(dx: f32, dy: f32) -> ui.Reply<Msg> { .Send(.Scroll { dx, dy }) }
+fn wheel_sideways(dx: f32, dy: f32) -> ui.Reply<Msg> { .Send(.Sideways(if dx == 0.0 { dy } else { dx })) }
 
 priv fn ground_input(move e: ui.InputEvent) -> ui.Reply<Msg> {
     match e.kind {
         .Wheel { dx, dy, .. } => wheel(dx, dy)
         .Down { button, .. } if button == ui.Button.Left => .Send(.Deselect)
+        .Down { button, .. } if button == ui.Button.Right => .Send(.OpenTrackMenu { x: e.rect.x + e.x, y: e.rect.y + e.y })
         _ => .Pass
     }
 }

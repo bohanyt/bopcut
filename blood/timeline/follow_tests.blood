@@ -1,0 +1,127 @@
+/// What goes along with a clip: captions, transitions, sound taken out of it, and clips that follow it.
+namespace timeline
+
+priv fn word(text: str, from: f64, to: f64) -> project.Word { project.Word { text: text.clone(), start: from, end: to } }
+
+/// A voice with a caption of four words, and a second clip.
+priv fn spoken() -> project.Scene {
+    let s = scene_of("text t: c 1-5\nmain m: a 0-6, b 6-8\n")
+    s.tracks.overlay[0].clips[0].links.caption_of = .Some("a")
+    s.tracks.overlay[0].clips[0].content = .Text(.Some(project.Caption { words: [word("one", 0.0, 0.8), word("two", 1.0, 1.8), word("three", 2.0, 2.8), word("four", 3.0, 3.8)] }))
+    s.tracks.overlay[0].clips[0].params.set("content", .Text("one two three four"))
+    s
+}
+
+/// The words of a caption with the seconds each is said on the timeline.
+priv fn words_said(c: project.Clip) -> str {
+    let out: Vec<str> = []
+    for w in words_of(c) { out.push("${w.text} ${show(c.start.sub(c.trim_start).add(sec(w.start)))}-${show(c.start.sub(c.trim_start).add(sec(w.end)))}") }
+    std.text.join(out, ", ")
+}
+
+test "a caption moves with its clip, unless it is moved as well or locked" {
+    let s = scene_of("text t: c 0.5-1.5\nvideo v: a 0-2\nmain m: b 0-3")
+    s.tracks.overlay[0].clips[0].links.caption_of = .Some("a")
+    assert look(after(s, move_clips(s, steady(), mut fresh(), ["a"], sec(2.0), .None)?)?) == "text t: c 2.5-3.5\nvideo v: a 2-4\nmain m: b 0-3"
+    assert look(after(s, move_clips(s, steady(), mut fresh(), ["a", "c"], sec(2.0), .None)?)?) == "text t: c 2.5-3.5\nvideo v: a 2-4\nmain m: b 0-3"
+    s.tracks.overlay[0].clips[0].locked = true
+    assert look(after(s, move_clips(s, steady(), mut fresh(), ["a"], sec(2.0), .None)?)?) == "text t: c 0.5-1.5\nvideo v: a 2-4\nmain m: b 0-3"
+    let gone = after(s, delete(s, steady(), mut fresh(), ["a"])?)?
+    assert look(gone) == "text t: c 0.5-1.5\nmain m: b 0-3" && gone.tracks.overlay[0].clips[0].links.caption_of.is_none()
+}
+
+test "a caption that would land on another clip goes to a track with room" {
+    let s = scene_of("text u: x 0-9\ntext t: c 0.5-1.5, w 2-4\nvideo v: a 0-2\nmain m: b 0-3")
+    s.tracks.overlay[1].clips[0].links.caption_of = .Some("a")
+    let out = after(s, move_clips(s, steady(), mut fresh(), ["a"], sec(2.0), .None)?)?
+    assert look(out) == "text u: x 0-9\ntext n1: c 2.5-3.5\ntext t: w 2-4\nvideo v: a 2-4\nmain m: b 0-3"
+}
+
+test "a caption loses the words that are cut off" {
+    let s = spoken()
+    let right = after(s, trim_end(s, steady(), mut fresh(), ["a"], sec(-2.0))?)?
+    let c = right.tracks.overlay[0].clips[0]
+    // The middle of "four" is at 4.4 s, that of "three" at 3.4 s.
+    assert words_said(c) == "one 1-1.8, two 2-2.8, three 3-3.8" && show(c.end()) == "3.8" && c.params.text("content") == .Some("one two three")
+    let part = after(s, trim_end(s, steady(), mut fresh(), ["a"], sec(-2.5))?)?
+    assert words_said(part.tracks.overlay[0].clips[0]) == "one 1-1.8, two 2-2.8, three 3-3.5"
+    let none = after(s, trim_end(s, steady(), mut fresh(), ["a"], sec(-5.0))?)?
+    assert look(none) == "main m: a 0-1, b 6-8"
+    // The clip goes back to 0, and its words with it.
+    let left = after(s, trim_start(s, steady(), mut fresh(), ["a"], sec(2.0))?)?
+    assert words_said(left.tracks.overlay[0].clips[0]) == "two 0-0.8, three 1-1.8, four 2-2.8" && show(left.tracks.overlay[0].clips[0].end()) == "3"
+}
+
+test "a split clip shares out its caption" {
+    let s = spoken()
+    let out = after(s, split(s, steady(), mut fresh(), ["a"], sec(2.5), .Both)?)?
+    let row = out.tracks.overlay[0]
+    assert row.clips.len() == 2 && row.clips[0].id == "c"
+    assert words_said(row.clips[0]) == "one 1-1.8, two 2-2.5" && row.clips[0].links.caption_of == .Some("a")
+    assert words_said(row.clips[1]) == "three 3-3.8, four 4-4.8" && row.clips[1].links.caption_of == .Some("n1") && row.clips[1].params.text("content") == .Some("three four")
+    // The same when the caption is split with it.
+    let both = after(s, split(s, steady(), mut fresh(), ["a", "c"], sec(2.5), .Both)?)?
+    assert look(both) == look(out)
+    // Alone, a caption keeps all words in both halves.
+    let alone = after(s, split(s, steady(), mut fresh(), ["c"], sec(2.5), .Both)?)?
+    assert words_said(alone.tracks.overlay[0].clips[1]) == words_said(s.tracks.overlay[0].clips[0]) && alone.tracks.overlay[0].clips[1].links.caption_of == .Some("a")
+}
+
+/// Two clips with a crossfade of a second over the cut at 4 s.
+priv fn faded() -> project.Scene {
+    let s = scene_of("video v: x 4-5 +4\nmain m: a 0-4, b 4-8")
+    let x = s.tracks.overlay[0].clips[0].clone()
+    x.content = .Video("media-a")
+    x.links = project.Links { transition_of: .Some("b"), transition_from: .Some("a") }
+    s.tracks.overlay[0].clips[0] = move x
+    s
+}
+
+test "a transition stays at its cut" {
+    let s = faded()
+    assert look(after(s, trim_end(s, steady(), mut fresh(), ["b"], sec(-3.5))?)?) == "video v: x 4-4.5 +4\nmain m: a 0-4, b 4-4.5"
+    // The clip before ends earlier, and the next one closes up to it: the part goes on from the new end.
+    assert look(after(s, trim_end(s, closing(.Main), mut fresh(), ["a"], sec(-1.0))?)?) == "video v: x 3-4 +3\nmain m: a 0-3, b 3-7"
+    assert look(after(s, trim_end(s, steady(), mut fresh(), ["a"], sec(-1.0))?)?) == "main m: a 0-3, b 4-8"
+    assert look(after(s, delete(s, steady(), mut fresh(), ["a"])?)?) == "main m: b 0-4"
+    assert look(after(s, delete(s, steady(), mut fresh(), ["b"])?)?) == "main m: a 0-4"
+    let cut = after(s, split(s, steady(), mut fresh(), ["a", "b"], sec(2.0), .Both)?)?
+    assert cut.tracks.overlay[0].clips[0].links.transition_from == .Some("n1") && look(cut) == "video v: x 4-5 +4\nmain m: a 0-2, n1 2-4 +2, b 4-8"
+    let in_part = after(s, split(s, steady(), mut fresh(), ["b"], sec(4.5), .Both)?)?
+    assert look(in_part) == "video v: x 4-5 +4\nmain m: a 0-4, b 4-4.5, n1 4.5-8 +0.5"
+}
+
+test "a slide stops when its transition goes" {
+    let s = faded()
+    let keys: Vec<project.Keyframe> = [project.Keyframe { id: "k1", time: sec(0.0), value: .Number(1920.0) }, project.Keyframe { id: "k2", time: sec(1.0), value: .Number(0.0) }]
+    s.tracks.main.clips[1].animations = [project.Animation { path: "transform.positionX", channels: .One(project.Channel { keys: move keys }) }]
+    assert after(s, delete(s, steady(), mut fresh(), ["a"])?)?.tracks.main.clips[0].animations.is_empty()
+    assert !after(s, delete(s, steady(), mut fresh(), ["b"])?)?.tracks.main.clips.is_empty()
+}
+
+test "sound taken out of a video closes up with it, and stays when it is moved alone" {
+    let s = scene_of("main m: a 0-2, b 2-5 +1, d 5-7\naudio x: sa 0-2, sb 2-5 +1, sd 5-7")
+    for i in 0u64..3 {
+        s.tracks.main.clips[i].source_audio = false
+        let id = s.tracks.main.clips[i].id.clone()
+        s.tracks.audio[0].clips[i].content = .Sound("media-$id")
+    }
+    assert look(after(s, delete(s, closing(.Main), mut fresh(), ["a", "sa"])?)?) == "main m: b 0-3 +1, d 3-5\naudio x: sb 0-3 +1, sd 3-5"
+    // The sound of `a` is in the way for that of `b`, so that one stays.
+    assert look(after(s, delete(s, closing(.Main), mut fresh(), ["a"])?)?) == "main m: b 0-3 +1, d 3-5\naudio x: sa 0-2, sb 2-5 +1, sd 5-7"
+    assert look(after(s, trim_end(s, closing(.All), mut fresh(), ["a"], sec(-1.0))?)?) == "main m: a 0-1, b 1-4 +1, d 4-6\naudio x: sa 0-2, sb 2-5 +1, sd 5-7"
+    assert look(after(s, move_clips(s, steady(), mut fresh(), ["d"], sec(1.0), .None)?)?) == "main m: a 0-2, b 2-5 +1, d 6-8\naudio x: sa 0-2, sb 2-5 +1, sd 5-7"
+}
+
+test "a clip goes on following the parts of a split clip" {
+    let s = scene_of("graphic g: star 0-4, moon 4-5\nmain m: a 0-4")
+    s.tracks.overlay[0].clips[0].links.attached = .Some(project.Attachment { to: ["a"] })
+    let follow = project.ParamFollow { to: ["star", "a"], path: "opacity" }
+    s.tracks.overlay[0].clips[1].animations = [project.Animation { path: "opacity", channels: .One(project.Channel { follow: .Some(move follow) }) }]
+    let out = after(s, split(s, steady(), mut fresh(), ["a"], sec(1.0), .Both)?)?
+    assert out.tracks.overlay[0].clips[0].links.attached is .Some(a) && a.to == ["a", "n1"]
+    let left = after(out, delete(out, steady(), mut fresh(), ["a", "star"])?)?
+    assert left.tracks.overlay[0].clips[0].animations[0].channels is .One(channel) && channel.follow is .Some(f) && f.to == ["n1"]
+    let gone = after(out, delete(out, steady(), mut fresh(), ["a", "n1"])?)?
+    assert gone.tracks.overlay[0].clips[0].links.attached.is_none()
+}

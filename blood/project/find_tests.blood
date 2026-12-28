@@ -90,3 +90,32 @@ test "the spot that puts a track at a place" {
     assert s.spot_at(.Audio(0), "") == .Some(TrackSpot { layer: .Audio, before: .Some("t-audio") })
     assert s.spot_at(.Main, "").is_none()
 }
+
+test "a setting is read as a number, a text or a switch, however it was written" {
+    let number: Value = .Number(2.5)
+    let odd: Value = .Json("1.0")
+    let text: Value = .Text("blue")
+    let on: Value = .Flag(true)
+    assert number.number() == .Some(2.5) && odd.number() == .Some(1.0) && text.number() == .None && on.number() == .None
+    assert text.text() == .Some("blue") && number.text() == .None && on.text() == .None
+    let params = Params.new()
+    params.set("size", move odd)
+    assert params.number("size") == .Some(1.0) && params.text("size") == .None && params.number("gone") == .None
+}
+
+test "keyframes with the same content are equal" {
+    let one = open(samples.EVERYTHING)?
+    let two = open(samples.EVERYTHING)?
+    let found: u64 = 0
+    for i in 0..one.scenes[0].tracks.main.clips.len() {
+        let a = one.scenes[0].tracks.main.clips[i].animations.clone()
+        let b = two.scenes[0].tracks.main.clips[i].animations.clone()
+        for k in 0..a.len() {
+            if a[k].channels is .One(x) && b[k].channels is .One(y) {
+                found += 1
+                assert x == y
+            }
+        }
+    }
+    assert found > 0
+}

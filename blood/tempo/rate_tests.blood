@@ -1,0 +1,152 @@
+/// Frame rates and the frames on the line of ticks.
+namespace tempo
+
+priv fn rate(numerator: u32, denominator: u32) -> Rate { Rate { numerator, denominator } }
+
+test "a usable rate is above zero and has frames of at least a tick" {
+    assert Rate.AT_30.is_usable() && rate(120_000, 1).is_usable() && rate(240_000, 2).is_usable() && rate(1, 4_294_967_295).is_usable()
+    assert !rate(0, 1).is_usable() && !rate(30, 0).is_usable() && !rate(0, 0).is_usable() && !rate(120_001, 1).is_usable()
+    // What is not usable counts as 30 a second.
+    assert rate(0, 0).grid() == Rate.USUAL.grid() && rate(120_001, 1).grid() == Rate.AT_30.grid() && rate(30, 0).per_second() == 30.0
+}
+
+test "the usual rates have frames of whole ticks" {
+    assert Rate.AT_24.grid().frame() == at(5000) && Rate.AT_25.grid().frame() == at(4800) && Rate.AT_30.grid().frame() == at(4000)
+    assert Rate.AT_50.grid().frame() == at(2400) && Rate.AT_60.grid().frame() == at(2000)
+    assert Rate.AT_23_976.grid().frame() == at(5005) && Rate.AT_29_97.grid().frame() == at(4004) && Rate.AT_59_94.grid().frame() == at(2002)
+    assert Rate.AT_29_97.grid().is_whole() && !rate(144, 1).grid().is_whole() && !rate(48_000, 1001).grid().is_whole()
+}
+
+test "rates compare as they are written, and by speed when asked" {
+    assert rate(60_000, 2002) != Rate.AT_29_97 && rate(60_000, 2002).same_speed(Rate.AT_29_97) && !Rate.AT_30.same_speed(Rate.AT_29_97)
+    assert rate(60_000, 2002).grid() == Rate.AT_29_97.grid() && Rate.AT_29_97.per_second() == 30_000.0 / 1001.0
+}
+
+test "a tick belongs to the frame that has begun" {
+    let g = Rate.AT_29_97.grid()
+    assert g.frame_at(Time.ZERO) == 0 && g.frame_at(at(4003)) == 0 && g.frame_at(at(4004)) == 1 && g.frame_at(at(8007)) == 1
+    assert g.frame_at(at(-1)) == -1 && g.frame_at(at(-4004)) == -1 && g.frame_at(at(-4005)) == -2
+    assert g.start_of(0) == Time.ZERO && g.start_of(1) == at(4004) && g.start_of(-3) == at(-12_012)
+}
+
+test "nothing adds up over many hours at the NTSC rates" {
+    // 108,000,000 frames at 30000/1001 are 3,603,600 seconds exactly.
+    let g = Rate.AT_29_97.grid()
+    assert g.start_of(108_000_000) == at(432_432_000_000) && g.frame_at(at(432_432_000_000)) == 108_000_000
+    assert g.frame_at(at(432_431_999_999)) == 107_999_999 && g.start_of(10_789_200) == at(43_199_956_800)
+    assert g.step(g.start_of(107_999_999), 1) == at(432_432_000_000) && g.length(108_000_000) == Time.seconds(3_603_600.0)
+    assert Rate.AT_23_976.grid().start_of(864_000_000) == Time.seconds(36_036_000.0)
+    assert Rate.AT_59_94.grid().start_of(216_000_000) == Time.seconds(3_603_600.0)
+    assert Rate.AT_59_94.grid().frame_at(Time.seconds(3_603_600.0).sub(Time.TICK)) == 215_999_999
+}
+
+test "a frame that begins between two ticks has the next tick as its first" {
+    // 144 a second: a frame is 833 1/3 ticks.
+    let g = rate(144, 1).grid()
+    assert g.frame() == at(833)
+    assert g.start_of(1) == at(834) && g.start_of(2) == at(1667) && g.start_of(3) == at(2500) && g.start_of(4) == at(3334)
+    assert g.start_of(-1) == at(-833) && g.start_of(-2) == at(-1666) && g.start_of(-3) == at(-2500)
+    assert g.frame_at(at(833)) == 0 && g.frame_at(at(834)) == 1 && g.frame_at(at(1666)) == 1 && g.frame_at(at(1667)) == 2 && g.frame_at(at(2500)) == 3
+    assert g.frame_at(at(-833)) == -1 && g.frame_at(at(-834)) == -2 && g.frame_at(at(-1666)) == -2 && g.frame_at(at(-1667)) == -3
+    // An hour is still an hour.
+    assert g.start_of(518_400) == Time.seconds(3600.0) && g.frame_at(Time.seconds(3600.0)) == 518_400
+    let seven = rate(7, 1).grid()
+    assert seven.start_of(1) == at(17_143) && seven.start_of(6) == at(102_858) && seven.start_of(7) == at(120_000)
+    assert seven.frame_at(at(17_142)) == 0 && seven.frame_at(at(17_143)) == 1
+    // 47.952: a frame is 2502.5 ticks.
+    let half = rate(48_000, 1001).grid()
+    assert half.start_of(1) == at(2503) && half.start_of(2) == at(5005) && half.start_of(3) == at(7508) && half.start_of(-1) == at(-2502) && half.start_of(-3) == at(-7507)
+    assert half.frame_at(at(2502)) == 0 && half.frame_at(at(2503)) == 1 && half.frame_at(at(5004)) == 1 && half.frame_at(at(5005)) == 2
+    assert half.frame_at(at(-1)) == -1 && half.frame_at(at(-2502)) == -1 && half.frame_at(at(-2503)) == -2
+}
+
+test "the start of a frame, before and after a time" {
+    let g = Rate.AT_29_97.grid()
+    assert g.floor(at(8007)) == at(4004) && g.ceil(at(8007)) == at(8008) && g.floor(at(8008)) == at(8008) && g.ceil(at(8008)) == at(8008)
+    assert g.floor(at(-1)) == at(-4004) && g.ceil(at(-1)) == Time.ZERO && g.ceil(at(-4004)) == at(-4004) && g.ceil(at(-4005)) == at(-4004)
+    assert g.is_on(at(8008)) && g.is_on(Time.ZERO) && g.is_on(at(-4004)) && !g.is_on(at(8007)) && !g.is_on(at(4000))
+    let odd = rate(144, 1).grid()
+    assert odd.floor(at(1666)) == at(834) && odd.ceil(at(835)) == at(1667) && odd.is_on(at(834)) && !odd.is_on(at(833))
+}
+
+test "the nearest frame start, and halfway the later one" {
+    let g = Rate.AT_30.grid()
+    assert g.nearest(at(1999)) == Time.ZERO && g.nearest(at(2000)) == at(4000) && g.nearest(at(6000)) == at(8000) && g.nearest(at(5999)) == at(4000)
+    assert g.nearest(at(-2000)) == Time.ZERO && g.nearest(at(-2001)) == at(-4000) && g.nearest(at(-6000)) == at(-4000)
+    assert g.nearest_frame(at(3999)) == 1 && g.frame_at(at(3999)) == 0 && g.nearest_frame(at(-2000)) == 0
+    let ntsc = Rate.AT_29_97.grid()
+    assert ntsc.nearest(at(2001)) == Time.ZERO && ntsc.nearest(at(2002)) == at(4004)
+    // Between 834 and 1667 the middle is 1250.5.
+    let odd = rate(144, 1).grid()
+    assert odd.nearest(at(1250)) == at(834) && odd.nearest(at(1251)) == at(1667)
+}
+
+test "steps of whole frames" {
+    let g = Rate.AT_30.grid()
+    assert g.step(at(8000), 1) == at(12_000) && g.step(at(8000), -1) == at(4000) && g.step(at(8000), 0) == at(8000)
+    assert g.step(Time.ZERO, -1) == at(-4000) && g.step(at(8000), 250) == at(1_008_000)
+    // From between two frames the first step goes to the start next to it.
+    assert g.step(at(8100), 1) == at(12_000) && g.step(at(8100), -1) == at(8000) && g.step(at(8100), -2) == at(4000)
+    assert g.step(at(8100), 3) == at(20_000) && g.step(at(8100), 0) == at(8100) && g.step(at(-100), -1) == at(-4000) && g.step(at(-100), 1) == Time.ZERO
+}
+
+test "the length of frames, and the frames of a length" {
+    assert Rate.AT_29_97.grid().length(30) == at(120_120) && Rate.AT_25.grid().length(-2) == at(-9600) && rate(144, 1).grid().length(3) == at(2500)
+    assert rate(144, 1).grid().length(-1) == at(-834) && rate(144, 1).grid().start_of(-1) == at(-833) && Rate.AT_30.grid().length(std.i64.MIN) == Time.LEAST
+    let g = Rate.AT_30.grid()
+    assert g.frames_in(Time.ZERO) == 0 && g.frames_in(at(-9)) == 0 && g.frames_in(at(1)) == 1 && g.frames_in(at(4000)) == 1 && g.frames_in(at(4001)) == 2
+    assert g.frames_in(Time.seconds(1.0)) == 30 && Rate.AT_29_97.grid().frames_in(Time.seconds(3600.0)) == 107_893
+    assert g.last_start(at(12_000)) == at(8000) && g.last_start(at(4001)) == at(4000) && g.last_start(at(4000)) == Time.ZERO
+    assert g.last_start(Time.ZERO) == Time.ZERO && g.last_start(at(-5)) == Time.ZERO
+    let odd = rate(144, 1).grid()
+    assert odd.frames_in(at(2500)) == 3 && odd.frames_in(at(2501)) == 4 && odd.last_start(at(2500)) == at(1667)
+}
+
+test "frames at the limits stop there" {
+    let g = Rate.AT_30.grid()
+    assert g.frame_at(Time.MOST) == 2_251_799_813_685 && g.frame_at(at(std.i64.MAX)) == 2_251_799_813_685 && g.frame_at(at(std.i64.MIN)) == -2_251_799_813_686
+    assert g.start_of(std.i64.MAX) == Time.MOST && g.start_of(std.i64.MIN) == Time.LEAST && g.start_of(2_251_799_813_686) == Time.MOST
+    assert g.nearest(Time.MOST) == Time.MOST && g.step(Time.MOST, 5) == Time.MOST && g.step(Time.LEAST, std.i64.MIN) == Time.LEAST
+    // The quickest rate: a frame is a tick.
+    let quick = rate(120_000, 1).grid()
+    assert quick.frame() == Time.TICK && quick.frame_at(at(-77)) == -77 && quick.start_of(77) == at(77) && quick.is_on(at(5))
+    // The slowest: a frame is about 136 years.
+    let slow = rate(1, 4_294_967_295).grid()
+    assert slow.frame() == at(515_396_075_400_000) && slow.start_of(17) == at(8_761_733_281_800_000) && slow.start_of(18) == Time.MOST
+}
+
+test "large numbers are multiplied in 128 bits" {
+    // 34,359,738,352,000 ticks for 286,331,153 frames.
+    let g = rate(4_294_967_295, 4_294_967_294).grid()
+    assert !g.is_whole() && g.frame() == at(119_999)
+    assert g.frame_at(Time.MOST) == 75_059_993_806 && g.frame_at(Time.LEAST) == -75_059_993_807
+    assert g.start_of(75_059_993_806) == at(9_007_199_254_622_848) && g.start_of(75_059_993_807) == Time.MOST
+    assert g.start_of(12_345_678_901) == at(1_481_481_467_775_066) && g.start_of(-12_345_678_901) == at(-1_481_481_467_775_065)
+    assert g.frame_at(at(1_481_481_467_775_066)) == 12_345_678_901 && g.frame_at(at(1_481_481_467_775_065)) == 12_345_678_900
+    assert g.start_of(std.i64.MAX) == Time.MOST && g.start_of(std.i64.MIN) == Time.LEAST
+}
+
+priv fn matched(per_second: f64) -> Rate { Rate.matching(per_second) ?? rate(0, 0) }
+
+test "a rate written with a point is matched to its fraction" {
+    assert matched(29.97) == Rate.AT_29_97 && matched(23.976) == Rate.AT_23_976 && matched(23.98) == Rate.AT_23_976 && matched(59.94) == Rate.AT_59_94
+    assert matched(119.88) == rate(120_000, 1001) && matched(47.952) == rate(48_000, 1001) && matched(14.985) == rate(15_000, 1001)
+    assert matched(30_000.0 / 1001.0) == Rate.AT_29_97 && matched(24_000.0 / 1001.0) == Rate.AT_23_976
+    assert matched(30.0) == Rate.AT_30 && matched(24.0) == Rate.AT_24 && matched(25.0) == Rate.AT_25 && matched(60.0) == Rate.AT_60 && matched(29.9996) == Rate.AT_30
+    // 4 is not 4000/1001, though that is near.
+    assert matched(4.0) == rate(4, 1) && matched(1.0) == rate(1, 1) && matched(120_000.0) == rate(120_000, 1)
+    assert matched(12.5) == rate(25, 2) && matched(7.5) == rate(15, 2) && matched(16.667) == rate(50, 3) && matched(0.5) == rate(1, 2) && matched(0.0001) == rate(1, 10_000)
+}
+
+test "what is no rate matches nothing" {
+    let nothing: f64 = 0.0
+    assert Rate.matching(0.0) == .None && Rate.matching(-29.97) == .None && Rate.matching(120_001.0) == .None
+    assert Rate.matching(nothing / nothing) == .None && Rate.matching(1.0 / nothing) == .None
+}
+
+test "what a timecode counts in a second, and what drop-frame leaves out" {
+    assert Rate.AT_29_97.counted() == 30 && Rate.AT_23_976.counted() == 24 && Rate.AT_59_94.counted() == 60 && Rate.AT_30.counted() == 30
+    assert rate(25, 2).counted() == 13 && rate(1, 3).counted() == 1 && rate(0, 0).counted() == 30
+    assert Rate.AT_29_97.dropped() == 2 && Rate.AT_59_94.dropped() == 4 && rate(120_000, 1001).dropped() == 8 && rate(60_000, 2002).dropped() == 2
+    assert Rate.AT_30.dropped() == 0 && Rate.AT_23_976.dropped() == 0 && Rate.AT_25.dropped() == 0
+}

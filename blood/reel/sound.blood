@@ -1,0 +1,106 @@
+/// The sounds of a stretch of time as rows.
+namespace reel
+
+/// Writes the sounds that play from `from` up to `to`, with how loud each is and where its media is all that time.
+/// False when it is what was written last.
+pub fn Reel.write_sounds(mut r: Reel, sounds: Vec<picture.Sound>, from: clock.MediaTime, to: clock.MediaTime) -> bool {
+    begin(mut r)
+    let first = rows(mut r, SOUNDS, sounds.len())
+    for i in 0..sounds.len() { write_sound(mut r, first + i, sounds[i], from.ticks, to.ticks) }
+    finish(mut r, 2)
+}
+
+priv fn write_sound(mut r: Reel, row: u64, s: picture.Sound, from: i64, to: i64) {
+    put_text(mut r, SOUNDS, row, 0, s.clip)
+    match s.source {
+        .Media(media) => put_text(mut r, SOUNDS, row, 2, media),
+        .Library(url) => {
+            put(mut r, SOUNDS, row, 1, 1.0)
+            put_text(mut r, SOUNDS, row, 2, url)
+        }
+    }
+    put(mut r, SOUNDS, row, 3, s.start.ticks.to_f64())
+    put(mut r, SOUNDS, row, 4, s.duration.ticks.to_f64())
+    put(mut r, SOUNDS, row, 5, yes(s.keeps_pitch))
+    let own = settings(mut r, s.settings)
+    put_range(mut r, SOUNDS, row, 6, own)
+    let within = names(mut r, s.within)
+    put_range(mut r, SOUNDS, row, 8, within)
+    let first = rows(mut r, BUSES, s.buses.len())
+    put_range(mut r, SOUNDS, row, 10, Range { first, count: s.buses.len() })
+    for i in 0..s.buses.len() {
+        put_text(mut r, BUSES, first + i, 0, s.buses[i].track)
+        let around = names(mut r, s.buses[i].within)
+        put_range(mut r, BUSES, first + i, 1, around)
+        let own = settings(mut r, s.buses[i].settings)
+        put_range(mut r, BUSES, first + i, 3, own)
+    }
+    let points = write_points(mut r, s, std.num.max(from, s.start.ticks), std.num.min(to, s.start.ticks + s.duration.ticks))
+    put_range(mut r, SOUNDS, row, 12, points)
+}
+
+priv fn names(mut r: Reel, list: Vec<str>) -> Range {
+    let first = rows(mut r, NAMES, list.len())
+    for i in 0..list.len() { put_text(mut r, NAMES, first + i, 0, list[i]) }
+    Range { first, count: list.len() }
+}
+
+/// How often a sound that changes is looked at, in ticks: 200 times a second.
+priv const EVERY: i64 = 600
+/// How far a line between two points may be from the sound: of the gain, and of the media in ticks.
+priv const NEAR_GAIN: f64 = 0.0005
+priv const NEAR_MEDIA: f64 = 1.0
+
+@derive(Copy)
+priv struct Point { time: f64, gain: f64, media: f64 }
+
+/// The slopes a line may have to pass all points since its start closely enough.
+@derive(Copy)
+priv struct Slopes { least: f64 = -1e300, most: f64 = 1e300 }
+
+priv fn takes(s: Slopes, slope: f64) -> bool { slope >= s.least && slope <= s.most }
+priv fn narrowed(s: Slopes, change: f64, near: f64, time: f64) -> Slopes {
+    Slopes { least: std.f64.max(s.least, (change - near) / time), most: std.f64.min(s.most, (change + near) / time) }
+}
+
+/// As few points as there can be, so that lines between them are the sound.
+priv fn write_points(mut r: Reel, s: picture.Sound, from: i64, to: i64) -> Range {
+    let first = rows(mut r, POINTS, 0)
+    if to <= from { return Range { first, count: 0 } }
+    let every = if s.is_steady() && !s.is_ramp() { to - from } else { EVERY }
+    let start = point_of(s, from)
+    let last = start
+    let gains = Slopes {}
+    let medias = Slopes {}
+    write_point(mut r, start)
+    let time = from
+    while time < to {
+        time = std.num.min(time + every, to)
+        let now = point_of(s, time)
+        let passed = now.time - start.time
+        if !takes(gains, (now.gain - start.gain) / passed) || !takes(medias, (now.media - start.media) / passed) {
+            write_point(mut r, last)
+            start = last
+            passed = now.time - start.time
+            gains = Slopes {}
+            medias = Slopes {}
+        }
+        gains = narrowed(gains, now.gain - start.gain, NEAR_GAIN, passed)
+        medias = narrowed(medias, now.media - start.media, NEAR_MEDIA, passed)
+        last = now
+    }
+    write_point(mut r, last)
+    Range { first, count: rows(mut r, POINTS, 0) - first }
+}
+
+priv fn point_of(s: picture.Sound, time: i64) -> Point {
+    let t = time.to_f64()
+    Point { time: t, gain: s.gain_at(t), media: s.source_at(t) }
+}
+
+priv fn write_point(mut r: Reel, p: Point) {
+    let row = rows(mut r, POINTS, 1)
+    put(mut r, POINTS, row, 0, p.time)
+    put(mut r, POINTS, row, 1, p.gain)
+    put(mut r, POINTS, row, 2, p.media)
+}

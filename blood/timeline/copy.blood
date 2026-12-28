@@ -1,0 +1,192 @@
+/// Copies of clips: next to their originals, or taken along and pasted later.
+namespace timeline
+
+/// Copies clips to the same time on new tracks above all others, sound to tracks right below the main one.
+/// The clips of one track share a new one. What goes with a clip is copied with it.
+pub fn duplicate(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>) -> Vec<project.Edit> fails { Refusal } {
+    let taken = copy(s, clips)?
+    if taken.clips.is_empty() { return [] }
+    let w = work_on(s)
+    let new: Map<str, u64> = Map.new()
+    let above: u64 = 0
+    let below: u64 = 0
+    let ready = ready_to_paste(s, w, mut ids, taken)
+    for k in 0..ready.len() {
+        let from = taken.clips[k]
+        let row = new.get_cloned(from.track) ?? NOWHERE
+        if row == NOWHERE {
+            let sound = from.kind == .Audio
+            let index = if sound { order_of(w, main_row(w)) + 1 + below } else { above }
+            row = put_row(s, mut w, mut ids, index, from.kind.clone())
+            set_row_sound(mut w, row, from.audio_fx)
+            if sound { below += 1 } else { above += 1 }
+            new.insert(from.track.clone(), row)
+        }
+        let c = ready[k].clone()
+        c.name = "${c.name} (copy)"
+        let _ = put_new(mut w, move c, row)
+    }
+    finish(s, how, mut ids, move w)?
+}
+
+priv fn set_row_sound(mut w: Work, row: u64, fx: Option<project.Params>) {
+    if std.mem.take(mut w.rows[row].track) is .Some(track) {
+        let t = track.take()
+        t.audio_fx = fx.clone()
+        w.rows[row].track = .Some(Box.new(move t))
+    }
+}
+
+/// Clips taken along, from the top track to the bottom one.
+pub struct Copied { pub clips: Vec<CopiedClip> = [] }
+
+pub struct CopiedClip {
+    pub clip: project.Clip
+    /// The track it was on.
+    pub track: str
+    pub kind: project.TrackKind
+    pub audio_fx: Option<project.Params> = .None
+}
+
+/// Takes clips along, also locked ones, and with them their captions and the parts of a transition of which both
+/// clips are there.
+pub fn copy(s: project.Scene, clips: Vec<str>) -> Copied fails { Refusal } {
+    let wanted: Set<str> = Set.new()
+    for id in clips {
+        if s.find_clip(id).is_none() { fail .NoClip { id: id.clone() } }
+        let _ = wanted.insert(id.clone())
+    }
+    let out = Copied {}
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for c in t.clips {
+            if !wanted.contains(c.id) && !goes_with(c, wanted) { continue }
+            out.clips.push(CopiedClip { clip: c.clone(), track: t.id.clone(), kind: t.kind.clone(), audio_fx: t.audio_fx.clone() })
+        }
+    }
+    out
+}
+
+priv fn goes_with(c: project.Clip, wanted: Set<str>) -> bool {
+    if c.links.caption_of is .Some(id) { return wanted.contains(id) }
+    let .Some(into) = c.links.transition_of else { return false }
+    if !wanted.contains(into) { return false }
+    if c.links.transition_from is .Some(from) { wanted.contains(from) } else { true }
+}
+
+/// The clips with new ids and groups. Links go to the copies; a caption or a part of a transition without its
+/// clip becomes a plain one, and a follower goes on following a clip that is still there.
+priv fn ready_to_paste(s: project.Scene, w: Work, mut ids: Ids, from: Copied) -> Vec<project.Clip> {
+    let now: Map<str, Vec<str>> = Map.new()
+    let groups: Map<str, str> = Map.new()
+    for x in from.clips { now.insert(x.clip.id.clone(), [new_clip_id(s, w, mut ids)]) }
+    let out: Vec<project.Clip> = []
+    for x in from.clips {
+        let c = x.clip.clone()
+        if now.get_view(c.id) is .Some(new) { c.id = new[0].clone() }
+        c.agent_id = .None
+        if !is_named(c.links.caption_of, now) { c.links.caption_of = .None }
+        if !is_named(c.links.transition_of, now) || (c.links.transition_from.is_some() && !is_named(c.links.transition_from, now)) {
+            c.links.transition_of = .None
+            c.links.transition_from = .None
+        }
+        relink_clip(mut c, now)
+        drop_lost(mut c, { id => s.find_clip(id).is_some() || from.clips.any({ x => is_named_as(now, x.clip.id, id) }) })
+        if c.group is .Some(group) {
+            if groups.get_view(group).is_none() {
+                groups.insert(group.clone(), new_id(mut ids) { id => s.clips_where({ c => c.group is .Some(g) && g == id }).len() > 0 })
+            }
+            c.group = groups.get_cloned(group)
+        }
+        out.push(move c)
+    }
+    out
+}
+
+priv fn is_named(link: Option<str>, now: Map<str, Vec<str>>) -> bool { if link is .Some(id) { now.get_view_str(id).is_some() } else { false } }
+priv fn is_named_as(now: Map<str, Vec<str>>, old: str, id: str) -> bool { if now.get_view_str(old) is .Some(new) { new.any({ x => x == id }) } else { false } }
+
+/// Takes away what follows a clip that isn't there.
+priv fn drop_lost(mut c: project.Clip, there: str -> bool) {
+    if c.links.attached is .Some(a) {
+        let to = a.to.clone()
+        to.retain({ id => there(id) })
+        if to.len() != a.to.len() { c.links.attached = if to.is_empty() { .None } else { .Some(project.Attachment { to, ..a.clone() }) } }
+    }
+    for a in mut c.animations {
+        let channels = std.mem.replace(mut a.channels, .Json(""))
+        a.channels = change_channels(move channels) { move channel =>
+            if channel.follow is .Some(f) {
+                let to = f.to.clone()
+                to.retain({ id => there(id) })
+                channel.follow = if to.is_empty() { .None } else { .Some(project.ParamFollow { to, ..f.clone() }) }
+            }
+            channel
+        }
+    }
+}
+
+/// Puts copied clips in with the first of them at `at`. Clips of a track go back to it when there is room, or to
+/// one above it, or to a new one. An empty main track starts at 0. While the main track closes gaps, what comes
+/// after its end goes right to its end.
+pub fn paste(s: project.Scene, how: How, mut ids: Ids, from: Copied, at: clock.MediaTime) -> Vec<project.Edit> fails { Refusal } {
+    if from.clips.is_empty() { fail .NothingToPaste }
+    let w = work_on(s)
+    let clips = ready_to_paste(s, w, mut ids, from)
+    let earliest = clips[0].start
+    for c in clips {
+        earliest = earliest.min(c.start)
+        if shows(c, s.id) { fail .InsideItself }
+    }
+    let main = main_row(w)
+    let first_main: Option<clock.MediaTime> = .None
+    for k in 0..clips.len() {
+        if from.clips[k].track == w.rows[main].id { first_main = .Some((first_main ?? clips[k].start).min(clips[k].start)) }
+    }
+    let shift = at.max(clock.MediaTime.ZERO).sub(earliest)
+    if first_main is .Some(first) && !w.rows[main].locked {
+        let last = clock.MediaTime.ZERO
+        for i in on_row(w, main) { last = last.max(end_of(w.pieces[i])) }
+        if !has_clips(w, main) || (ripples(how, .Main) && first.add(shift) > last) { shift = last.sub(first).max(earliest.neg()) }
+    }
+    for c in mut clips { c.start = c.start.add(shift) }
+    let done: Vec<str> = []
+    for k in 0..clips.len() {
+        let track = from.clips[k].track
+        if done.contains(track) { continue }
+        done.push(track.clone())
+        let spans: Vec<Span> = []
+        for n in k..clips.len() { if from.clips[n].track == track { spans.push(Span { from: clips[n].start, to: clips[n].end() }) } }
+        let row = paste_row(s, mut w, mut ids, from.clips[k], spans)
+        for n in k..clips.len() { if from.clips[n].track == track { let _ = put_new(mut w, clips[n].clone(), row) } }
+    }
+    finish(s, how, mut ids, move w)?
+}
+
+/// The track the clips came from when there is room, else the nearest above it that shows, else a new one.
+priv fn paste_row(s: project.Scene, mut w: Work, mut ids: Ids, from: CopiedClip, spans: Vec<Span>) -> u64 {
+    let own = w.rows.find_index({ r => r.id == from.track && r.kind == from.kind })
+    let main = main_row(w)
+    if own is .Some(row) {
+        let starts = row != main || !has_clips(w, main) || on_row(w, main).any({ i => !spans.any({ x => x.from <= w.pieces[i].start }) })
+        if starts && !w.rows[row].locked && !spans.any({ x => !is_free(w, row, x.from, x.to) }) { return row }
+    }
+    let at = if own is .Some(row) { order_of(w, row) } else { 0 }
+    let near = w.order.clone()
+    near.retain({ row => row != main && !w.rows[row].locked && w.rows[row].kind == from.kind && !is_off(s, w, row) })
+    if from.kind != .Audio {
+        near.retain({ row => order_of(w, row) <= at })
+        near.reverse()
+    }
+    for row in near { if !spans.any({ x => !is_free(w, row, x.from, x.to) }) { return row } }
+    if own.is_none() && from.kind == .Video && !has_clips(w, main) && !w.rows[main].locked { return main }
+    let row = new_row(s, mut w, mut ids, from.kind.clone())
+    set_row_sound(mut w, row, from.audio_fx)
+    row
+}
+
+/// Nothing on the track is seen or heard.
+priv fn is_off(s: project.Scene, w: Work, row: u64) -> bool {
+    let place = w.rows[row].at ?? return false
+    if s.track_at(place) is .Some(t) { t.hidden || (t.muted && t.kind == .Audio) } else { false }
+}
