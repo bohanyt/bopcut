@@ -1,30 +1,88 @@
 // The names an editor style has for the settings in the panels, as its tools and tabs have their own (shell/words.blood).
-// By the key of a part, or by its feature and key where two features mean different things. Programs whose users know
-// the English names keep them in Indonesian: then there is one name. In the CapCut style the second is the Indonesian
-// one, and "" is what the panel says itself.
-const PLACE = { x: ["Position X"], y: ["Position Y"], z: ["Position Z"], turnX: ["Rotation X"], turnY: ["Rotation Y"], opacity: ["Opacity"] };
-const ADOBE = { ...PLACE, scale: ["Scale"], scaleX: ["Scale Width"], scaleY: ["Scale Height"], turn: ["Rotation"], outline: ["Stroke"], spacing: ["Tracking"], lineHeight: ["Leading"], "text size": ["Font Size"], "text font": ["Font"] };
+// By the key of a part, or by its feature and key where two features mean different things; "*" is one piece of a key,
+// and an item of a list is KEY:ITEM. Programs whose users know the English names keep them in Indonesian: then there is
+// one name. In the CapCut style the second is the Indonesian one, and "" is what the panel says itself.
+const PLACE = { scale: ["Scale"], scaleX: ["Scale X"], scaleY: ["Scale Y"], x: ["Position X"], y: ["Position Y"], z: ["Position Z"], turn: ["Rotation"], turnX: ["Rotation X"], turnY: ["Rotation Y"], opacity: ["Opacity"] };
+const LETTERS = { outline: ["Stroke"], spacing: ["Tracking"], lineHeight: ["Leading"], "text size": ["Font Size"], "text font": ["Font"] };
+const MASK = { "masks.*.feather": ["Mask Feather"] };
+const DISSOLVE = { "cut:crossfade": ["Cross Dissolve"] };
 
 const NAMES = {
-	"premiere-pro": { ...ADOBE, blend: ["Blend Mode"], volume: ["Level"], ramp: ["Time Remapping"], clean: ["Enhance Speech"] },
-	"after-effects": { ...ADOBE, blend: ["Mode"], volume: ["Audio Levels"], ramp: ["Time Remapping"] },
+	"premiere-pro": {
+		...PLACE,
+		...LETTERS,
+		...MASK,
+		...DISSOLVE,
+		scaleX: ["Scale Width"],
+		scaleY: ["Scale Height"],
+		"place mirror": ["Horizontal Flip"],
+		"place flip": ["Vertical Flip"],
+		"place backwards": ["Reverse Speed"],
+		"place pitch": ["Maintain Audio Pitch"],
+		"place ramp": ["Time Remapping"],
+		"animation curve": ["Temporal Interpolation"],
+		"looks is:curves": ["RGB Curves"],
+		"looks blend": ["Blend Mode"],
+		"sound volume": ["Level"],
+		"sound clean": ["Enhance Speech"],
+	},
+	"after-effects": {
+		...PLACE,
+		...LETTERS,
+		...MASK,
+		x: ["X Position"],
+		y: ["Y Position"],
+		z: ["Z Position"],
+		turnX: ["X Rotation"],
+		turnY: ["Y Rotation"],
+		"place fit": ["Fit to Comp"],
+		"place mirror": ["Flip Horizontal"],
+		"place flip": ["Flip Vertical"],
+		"place layer:front": ["Bring Layer to Front"],
+		"place layer:forward": ["Bring Layer Forward"],
+		"place layer:backward": ["Send Layer Backward"],
+		"place layer:back": ["Send Layer to Back"],
+		"place backwards": ["Time-Reverse Layer"],
+		"place ramp": ["Time Remapping"],
+		"animation follow": ["Parent"],
+		"animation curve": ["Keyframe Interpolation"],
+		"looks blend": ["Blending Mode"],
+		"sound volume": ["Audio Levels"],
+	},
 	"davinci-resolve": {
 		...PLACE,
+		...LETTERS,
+		...DISSOLVE,
 		scale: ["Zoom"],
 		scaleX: ["Zoom X"],
 		scaleY: ["Zoom Y"],
 		turn: ["Rotation Angle"],
 		turnX: ["Pitch"],
 		turnY: ["Yaw"],
-		blend: ["Composite Mode"],
-		volume: ["Volume"],
-		ramp: ["Retime Curve"],
-		clean: ["Voice Isolation"],
-		outline: ["Stroke"],
-		spacing: ["Tracking"],
 		lineHeight: ["Line Spacing"],
+		"place mirrors": ["Flip"],
+		"place placeMore": ["Cropping"],
+		"place pace": ["Speed Change"],
+		"place pitch": ["Pitch Correction"],
+		"place ramp": ["Retime Curve"],
+		"looks blend": ["Composite Mode"],
+		"sound volume": ["Volume"],
+		"sound clean": ["Voice Isolation"],
 	},
-	filmora: { ...PLACE, scale: ["Scale"], scaleX: ["Scale X"], scaleY: ["Scale Y"], turn: ["Rotate"], blend: ["Blend Mode"], volume: ["Volume"], ramp: ["Speed Ramping"] },
+	filmora: {
+		...PLACE,
+		turn: ["Rotate"],
+		"place mirrors": ["Flip"],
+		"place mirror": ["Horizontal Flip"],
+		"place flip": ["Vertical Flip"],
+		"place speed": ["Uniform Speed"],
+		"place ramp": ["Speed Ramping"],
+		"place pitch": ["Maintain Audio Pitch"],
+		"looks is:green-screen": ["Chroma Key"],
+		"looks has:green-screen": ["Chroma Key"],
+		"looks blend": ["Blend Mode"],
+		"sound volume": ["Volume"],
+	},
 	capcut: {
 		scale: ["Scale", "Skala"],
 		scaleX: ["Scale width", "Skala lebar"],
@@ -36,9 +94,13 @@ const NAMES = {
 		turnX: ["Rotate X", "Putar X"],
 		turnY: ["Rotate Y", "Putar Y"],
 		opacity: ["Opacity", "Opasitas"],
-		volume: ["Volume", "Volume"],
-		ramp: ["Curve", "Kurva"],
-		clean: ["Enhance voice", ""],
+		"place ramp": ["Curve", "Kurva"],
+		"looks is:color-adjust": ["Adjustment", "Penyesuaian"],
+		"looks is:green-screen": ["Chroma key", "Chroma key"],
+		"looks has:green-screen": ["Chroma key", "Chroma key"],
+		"looks mask": ["Mask", "Masker"],
+		"sound volume": ["Volume", "Volume"],
+		"sound clean": ["Enhance voice", ""],
 		"text size": ["Font size", "Ukuran font"],
 		"text font": ["Font", "Font"],
 		outline: ["Stroke", ""],
@@ -51,9 +113,15 @@ const NAMES = {
 export function inStyle(style, lang, feature, parts) {
 	const names = NAMES[style];
 	if (!names) return parts;
+	const said = (key) => {
+		const any = key.replace(/\.[^.]+\./, ".*.");
+		const own = names[`${feature} ${key}`] ?? names[key] ?? names[any];
+		return own && (lang === "id" ? (own[1] ?? own[0]) : own[0]);
+	};
 	return parts.map((part) => {
-		const own = part.kind === "text" ? null : (names[`${feature} ${part.key}`] ?? names[part.key]);
-		const label = own && (lang === "id" ? (own[1] ?? own[0]) : own[0]);
-		return label ? { ...part, label } : part;
+		// A line of words is no name; a heading is.
+		const label = (part.kind !== "text" || part.side === "title") && said(part.key);
+		const items = part.items?.map((item) => ({ ...item, label: said(`${part.key}:${item.key}`) || item.label }));
+		return { ...part, label: label || part.label, ...(items && { items }) };
 	});
 }

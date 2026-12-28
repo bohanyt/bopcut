@@ -104,8 +104,10 @@ pub fn Editor.settings_tabs(s: Editor) -> Vec<Part> {
     let out: Vec<Part> = []
     for tab in shell.tabs_in(s.settings.kind, .Settings) {
         if !s.panels.any({ one => one.place == "settings" && one.feature == tab.feature }) { continue }
-        // That program has the settings of a picture under "Video".
-        let name = if tab.feature == "place" && s.settings.kind == .CapCut && s.picks_picture() { "Video" } else { tab.name.clone() }
+        // Two of the programs call the settings of a picture so.
+        let name = if tab.feature != "place" || !s.picks_picture() { tab.name.clone() } else {
+            match s.settings.kind { .CapCut => "Video", .Premiere => "Motion", _ => tab.name.clone() }
+        }
         out.push(Part { kind: "tab", key: tab.feature.clone(), label: s.t(name), side: if tab.feature == open { "open" } else { "" }, on: true })
     }
     out

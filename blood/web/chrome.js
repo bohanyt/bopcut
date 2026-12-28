@@ -134,9 +134,10 @@ export function showPageChrome(surface, player, recordKey) {
 		asked = laid.asked;
 	}
 	function showPanels(laid) {
+		const { style, lang } = JSON.parse(laid.kept);
 		const partsOf = (place, feature) => {
 			const found = laid.panels.find((one) => one.place === place && one.feature === feature);
-			return found ? (JSON.parse(found.answer).got?.parts ?? []) : [];
+			return inStyle(style, lang, feature, found ? (JSON.parse(found.answer).got?.parts ?? []) : []);
 		};
 		showAgain = () => showPanels(laid);
 		open.bin = laid.open;
@@ -150,10 +151,7 @@ export function showPageChrome(surface, player, recordKey) {
 		else if (laid.open !== "media") binPanel.show(laid.open, inPlace.length ? inPlace : empty);
 		else showFiles();
 		if (sample?.place === "settings") settingsPanel.show("sample", sample.parts);
-		else {
-			const { style, lang } = JSON.parse(laid.kept);
-			settingsPanel.show(laid.open_settings, inStyle(style, lang, laid.open_settings, partsOf("settings", laid.open_settings)));
-		}
+		else settingsPanel.show(laid.open_settings, partsOf("settings", laid.open_settings));
 	}
 	let files = -1;
 	function showFiles() {

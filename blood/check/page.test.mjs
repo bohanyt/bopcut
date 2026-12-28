@@ -10,6 +10,12 @@ test("the settings have the names of the style, and keep their keys", () => {
 	assert.equal(labels("capcut", "en"), "opacity Opacity,scale Size,speed Speed");
 	assert.equal(labels("capcut", "id"), "opacity Opasitas,scale Size,speed Speed");
 	assert.equal(labels("bopcut", "en"), "opacity How solid,scale Size,speed Speed");
+	// One piece of a key can be anything, and a list has names for its items.
+	const [soft, cut] = inStyle("premiere-pro", "id", "looks", [
+		{ kind: "number", key: "masks.a1.feather", label: "Soft edge" },
+		{ kind: "choice", key: "cut", label: "Transition", items: [{ key: "crossfade", label: "Crossfade" }, { key: "wipe", label: "Wipe" }] },
+	]);
+	assert.equal([soft.label, cut.label, ...cut.items.map(({ label }) => label)].join(), "Mask Feather,Transition,Cross Dissolve,Wipe");
 });
 
 test("the turn handle stays in view", () => {
