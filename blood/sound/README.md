@@ -27,6 +27,9 @@ Every message is one step. Times are seconds, loudness is decibels. `"clip"` nam
 | `sound.choose_take` | `clip`, `take` | Another take plays, by its number from 1 or its file |
 | `sound.tighten` | `clip`; `pauses`, `longest`, `leave`, `whole`, `at` | Long silences inside a recording get short, and its parts move up. Without `pauses` they are between the words of the file. `"whole":true` with `at`: only when nobody changed the clip since |
 | `sound.line_up` | `clips`; `places`, `move` | Recordings of one moment in place by what they heard. `"move":false` only says how far each is off |
+| `sound.find` | `query`; `kind`, `sources` | Sounds (`effect`) or songs (`music`) by name, the best first, with what to send for each |
+| `sound.use` | `source`, `ref`, `at`; `kind`, `volume`, `seconds`, `track` | One of them on the timeline |
+| `sound.credits` | | The lines for the description of the video: who made the sounds that are heard and ask for it |
 | `sound.take_name` | `first`, `last`, `lang` | The name for the next take: "Voice 3", or "Voice 3 · A03–A05" with the codes of the lines of a script |
 | `sound.take_files` | `script` | Which takes to save as files, and under which names. `missing`: the lines of the script nobody recorded |
 
@@ -110,6 +113,21 @@ Two cameras, or a camera and a recorder, that heard the same moment. The page li
 - **Every piece** of a file goes along, and sound that was taken out of a video. Clips land on whole frames; half a frame off counts as in place. What has no room on its track gets one beside it. What would begin before the timeline is trimmed there (`trimmed`).
 - **The answer:** `stays`, and `clips` with `by` (seconds), `confidence` (0 to 1), `drift` (how many seconds the two clocks run apart over what they share; the clip is right in the middle of it), and `why` for one that stayed: `weak`, `no-sound`, `cut` (its pieces no longer lie as they were recorded), `speed`, `locked`, `outside`, `kept` (a person placed it; `"over":true` moves it). Of one that is `locked` or `kept`, `by` is how far it is off. `told` says it for a person.
 
+## Finding sounds
+
+The server asks the sources and fetches the file. What fits, what may be used and what a person reads is decided here. Two things are filled in by the server, always its own: one that a caller sends is thrown away.
+
+```json
+{"do":"sound.find","query":"vine boom","kind":"effect","found":{"results":[{"source":"openverse","ref":"o1","name":"Vine boom","tags":["meme"],"seconds":1.2,"by":"Ana","page":"https://…","preview":"https://…","licence":"by","licenceUrl":"https://…"}],"errors":[{"source":"myinstants","why":"…"}]}}
+{"do":"sound.use","source":"openverse","ref":"o1","at":2,"fetched":{"id":"m9","name":"Vine boom","length":1.2,"credit":{"licence":"by","licenceUrl":"https://…","by":"Ana","title":"Vine boom","page":"https://…"}}}
+```
+
+- **Sources:** for an effect `library`, `myinstants`, `openverse`; for music `library`, `online`, `openverse`. Of a result only `source`, `ref` and `name` have to be there.
+- **Order:** the words side by side in the name, then all in the name, then in name and folders, then what a site found by something else. Of the library only what has every word. At most 24.
+- **Licences:** CC0, public domain, CC BY and CC BY-SA. Never NC or ND, and from `openverse` never one without a licence. `sound.use` looks again at `fetched.credit`. For the other sources no licence is known: whoever uses them answers for it.
+- **Credits:** the project's files keep `credit`, and `sound.credits` reads it from `media`. Only what is heard counts, inside compound clips too, each line once, in the order it plays. With CC BY-SA the answer says that the video has to be shared alike.
+- **In the tab:** two fields to type in, a tile for each sound found, and at the end the credits. The page holds what was found: when an answer has `"finding"`, it keeps it in place of what it had, and sends it with `sound.panel`, `press`, `typed` and `drop`. A typed search answers `"finding"` with `"waiting":true` and `"send"`, the `sound.find` to send; when that is refused, the page takes `waiting` out. A tile has `"listen"`, the address to play it from. An answer with `"copy"` is a text for the clipboard.
+
 ## Own values
 
 These are nobody's yet but this package's. A person should judge them by ear; each is one line in the file named.
@@ -151,6 +169,7 @@ These are nobody's yet but this package's. A person should judge them by ear; ea
 | Several audio tracks of a recording; the choice stays with the file | "every clip of a recording plays the audio track…", `core`: "a clip that a message puts in…" |
 | Keys made by hand that ducking takes the place of are named | "ducking says which keys made by hand…" |
 | Lining up: who stays, what moves along, trimmed, not sure, in place already, only measured | `lineup_tests` |
+| Finding: order, licences, using, credits, the tab | `find_tests` |
 | Takes of a voice: where one goes, again, choosing, tightening, names, files for a script, the recorder's parts | `takes_tests` |
 | What a person set, locked clips | `effects_tests`: "a locked clip stays…" |
 | Fields of the wrong kind, numbers and switches in quotes, `null` | `effects_tests`: "a field of the wrong kind…" |

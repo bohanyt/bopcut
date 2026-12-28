@@ -163,7 +163,8 @@ priv fn effect_written(p: project.Project, s: project.Scene, key: str, value: st
 priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
     let key = field_text(ask, "key")? ?? ""
-    if key.starts_with("file:") { return drop(ask, p)? }
+    if key.starts_with("file:") || key.starts_with("found:") { return drop(ask, p)? }
+    if key == "credits:copy" { return copy_credits(ask, p, s) }
     if rest_after(key, "record:") is .Some(what) { return for_recorder(what, .None) }
     if rest_after(key, "bus:") is .Some(what) {
         let track = track_picked(ask, s)?
@@ -274,7 +275,9 @@ priv fn shifted(p: project.Project, s: project.Scene, params: project.Params, wh
 priv fn drop(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
     let id = in_indonesian(ask)?
-    let file = rest_after(field_text(ask, "key")? ?? "", "file:") ?? return .Unknown
+    let key = field_text(ask, "key")? ?? ""
+    if rest_after(key, "found:") is .Some(tile) { return use_tile(ask, s, tile)? }
+    let file = rest_after(key, "file:") ?? return .Unknown
     let files = sound_files(ask, p)
     let i = files.find_index({ f => f.id == file }) ?? fail no(in_words("This file is gone.", id))
     if files[i].missing { fail no(in_words("This file is gone.", id)) }
@@ -282,9 +285,7 @@ priv fn drop(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let start = playhead(ask)?
     let whole = tempo.Time.seconds(length)
     let c = project.Clip { id: "", name: files[i].name.clone(), content: .Sound(file.clone()), start, duration: whole, source_duration: .Some(whole) }
-    let track = field_text(ask, "track")? ?? ""
-    let to: timeline.Where = .Auto
-    if s.track(track) is .Some(t) { if t.kind == .Audio && !t.locked { to = .On(track.clone()) } }
+    let to = sound_track(s, field_text(ask, "track")? ?? "")
     let ids = timeline.Ids.new("sound")
     let how = timeline.How { by: .Person, ..timeline.How.of(p) }
     let edits = timeline.add(s, how, mut ids, move c, to) catch { why => fail said(why, s) }
@@ -298,6 +299,7 @@ priv fn written(ask: std.json.DocNode, body: [u8], p: project.Project) -> featur
     let given = std.text.from_utf8_lossy(body)
     // Written with a comma, as in "3,5".
     if rest_after(key, "record:") is .Some(what) { return for_recorder(what, .Some(given.trim().clone())) }
+    if rest_after(key, "find:") is .Some(kind) { return look_for(kind, given.trim().clone(), in_indonesian(ask)?)? }
     let value = given.trim().replace(",", ".")
     if value.is_empty() { fail no(SAME) }
     if rest_after(key, "bus:") is .Some(what) { return effect_written(p, s, what, value, Whom { ids: [], track: track_picked(ask, s)? })? }

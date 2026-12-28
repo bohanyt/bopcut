@@ -86,7 +86,9 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         if !clips.is_empty() { settings_sheet(mut sheet, p, s, clips, playhead(ask)?) }
     } else {
         if ask.get("recorder") is .Some(now) { recorder_sheet(mut sheet, now) }
+        find_sheet(mut sheet, ask)
         bin_sheet(mut sheet, sound_files(ask, p))
+        credits_sheet(mut sheet, ask, p, s)
     }
     let v = feature.Values.new()
     v.json("parts", "[${std.text.join(sheet.rows, ",")}]")

@@ -162,7 +162,7 @@ test "the volume gets keyframes at the playhead" {
     // A new key on the way changes nothing that is heard.
     assert send(mut c, "press", there(song, "volumeKey", 3.0)).starts_with("ok") && keys_line(c.project, "song") == "2:0 3:-10 4:-20"
     assert wrote_there(mut c, song, "volumeHere", 3.0, "loud") == "This is no number." && wrote_there(mut c, song, "volumeHere", 20.0, "-3") == "The playhead is not on this clip."
-    for t in [2.0, 3.0] { assert send(mut c, "press", there(song, "volumeKey", t)).starts_with("ok") }
+    for t in [2.0f64, 3.0] { assert send(mut c, "press", there(song, "volumeKey", t)).starts_with("ok") }
     // The last one that goes leaves its volume.
     assert send(mut c, "press", there(song, "volumeKey", 4.0)).starts_with("ok") && settings(c.project, "song", "volume") == "volume -20" && keys_line(c.project, "song") == "no keys"
     for _i in 0..7 { let _ = try c.undo(.Strict) }
@@ -172,7 +172,7 @@ test "the volume gets keyframes at the playhead" {
 test "the bin has the sounds of the project, and puts one on the timeline" {
     let c = talk()
     // `tune` plays already; `rec` is a video.
-    assert shown(c, r#"{"place":"bin","clips":[],"at":0,"lang":"en"}"#) == "|tile file:tune=1:00|"
+    assert shown(c, r#"{"place":"bin","clips":[],"at":0,"lang":"en"}"#) == "|field find:effect=|field find:music=|space found=|tile file:tune=1:00|"
     let files = r#""media":[{"id":"rec","name":"rec.mp4","width":1920,"height":1080},{"id":"boom","name":"boom.wav","length":2.5},{"id":"lost","name":"lost.wav","missing":true}]"#
     let end = "}"
     let bin = message(c.project, "panel", "{\"place\":\"bin\",${files}${end}")
@@ -185,7 +185,7 @@ test "the bin has the sounds of the project, and puts one on the timeline" {
     assert new.start == at(2.0) && new.duration == at(2.5) && new.source_duration == .Some(at(2.5))
     assert send(mut c, "press", "{\"key\":\"file:lost\",\"lang\":\"id\",\"at\":0,${files}${end}") == "File ini tidak ada."
     let none = project.Client.alone(project_with([], []))
-    assert shown(none, r#"{"place":"bin"}"#) == "|text none=quiet|"
+    assert shown(none, r#"{"place":"bin"}"#) == "|field find:effect=|field find:music=|space found=|text none=quiet|"
 }
 
 test "a locked clip stays, and everything has a name in both languages" {

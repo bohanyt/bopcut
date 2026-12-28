@@ -109,6 +109,11 @@ priv fn words_known() -> Vec<Word> {
         word("The server is away. The take is safe in this browser and goes there by itself.", "Server sedang tidak bisa dihubungi. Rekamannya aman di browser ini dan terkirim sendiri nanti.")
         word("This take is silent.", "Rekaman ini hening."), word("This take could not be saved.", "Rekaman ini gagal disimpan.")
         word("A take from before was not saved yet.", "Ada rekaman sebelumnya yang belum tersimpan.")
+        // Finding sounds.
+        word("Find a sound effect", "Cari efek suara"), word("Find music", "Cari musik"), word("Looking…", "Mencari…"), word("Nothing found. Try other words.", "Tidak ketemu. Coba kata lain.")
+        word("Type a word or two of its name.", "Ketik satu atau dua kata dari namanya."), word("No answer from", "Tidak ada jawaban dari"), word("Close the search", "Tutup pencarian"), word("In this project", "Di proyek ini")
+        word("Credits for the description", "Kredit untuk deskripsi"), word("Copy credits", "Salin kredit")
+        word("Share alike: share the video under the same licence.", "Share alike: videonya harus dibagikan dengan lisensi yang sama.")
         // What went wrong.
         word("Select a clip with sound first.", "Pilih klip yang ada suaranya dulu."), word("It is locked. Unlock it first.", "Klipnya terkunci. Buka kuncinya dulu.")
         word("This file is gone.", "File ini tidak ada."), word("It is not known how long this file is.", "Panjang file ini belum diketahui.")

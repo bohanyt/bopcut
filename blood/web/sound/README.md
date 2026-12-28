@@ -119,7 +119,7 @@ const places = placesOf(prints); // { cam: { at: 0, sure: true, … }, mic: { wh
 
 `places` goes into `sound.line_up` as it is. `printOf` takes pieces as the others do, at any rate, and at most four hours. A print is small: a minute of sound is 190 kB. `lineUp(one, other)` compares two of them.
 
-A place is sure when three things hold: it stands out seven times over chance, a quarter over the second best (so a song that repeats is not sure), and at least 45% of the sound that is shared agrees on it to 25 ms. The offset is measured to a few milliseconds. For recordings of hours, call `placesOf` in a Worker: it takes a second or two.
+A place is sure when three things hold: it stands out seven times over chance, a quarter over the second best (so a song that repeats is not sure), and at least 45% of the sound that is shared agrees on it to 25 ms. The offset is measured to a few milliseconds. For recordings of hours, call `placesOf` in a Worker: it takes a second or two. Nothing in it needs a browser, so a server can hear for an agent with the same two functions.
 
 `new Loudness(rate)` measures as the pieces come: `add(left, right)`, then `result()`.
 
