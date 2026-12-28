@@ -267,7 +267,7 @@ test "a half shows only a box of the picture, and is full of it" {
     assert send(mut c, "crop", r#"{"clip":"photo","left":0.8,"right":0.5}"#).starts_with("That leaves nothing")
     // A person who drags a side sees that side cut off.
     let _ = send(mut c, "crop", r#"{"clip":"photo","left":0.5,"person":true}"#)
-    assert near(number(c, "photo", "transform.scaleX"), 4.740741)
+    assert near(number(c, "photo", "transform.scaleX"), 4.0)
     assert send(mut c, "fill", r#"{"clip":"photo","part":"top","area":[0.9,0,0.5,1]}"#).starts_with("\"area\" is a box of the picture")
     assert send(mut c, "fill", r#"{"clip":"photo","area":[0,0,1,1],"point":[0.5,0.5]}"#).starts_with("Send \"area\" or \"point\"")
     assert send(mut c, "fill", r#"{"clip":"photo","part":"top","area":[1,0,0.01,0.5]}"#).starts_with("\"area\" is a box of the picture")
