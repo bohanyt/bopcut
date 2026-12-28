@@ -36,7 +36,17 @@ priv fn named_in(s: project.Scene, name: str) -> Option<str> {
     if s.clip(name).is_some() { return .Some(name.clone()) }
     for at in s.clips_where({ c => (c.agent_id.clone() ?? "") == name }) { if s.clip_at(at) is .Some(c) { return .Some(c.id.clone()) } }
     for at in s.clips_where({ c => c.name.lower() == name.lower() }) { if s.clip_at(at) is .Some(c) { return .Some(c.id.clone()) } }
+    // "Pak Kos.glb" is also "pak kos" and "Pak-Kos".
+    let plainly = plain_name(name)
+    if plainly.is_empty() { return .None }
+    for at in s.clips_where({ c => plain_name(c.name) == plainly || plain_name(c.agent_id ?? "") == plainly }) { if s.clip_at(at) is .Some(c) { return .Some(c.id.clone()) } }
     .None
+}
+
+priv fn plain_name(name: str) -> str {
+    let out = name.lower()
+    for end in [".glb", ".gltf", ".vrm", ".fbx", ".obj"] { out = out.replace(end, "") }
+    out.replace("-", " ").replace("_", " ").trim()
 }
 
 /// Where the clip `name` is: in the scene of the message, or else in any other.
@@ -93,7 +103,10 @@ priv const GROUND: str = "ground3d"
 
 /// When the message changes something: `"at"` seconds from the start of the clip, over `"seconds"` (0.5, and 0 for a
 /// jump), with `"ease"`. None without `"at"` and `"seconds"`: the change counts for the whole clip.
-priv fn span_of(ask: std.json.DocNode, c: project.Clip, usual: f64) -> Option<Span> fails { animation.Stop } {
+priv fn span_of(ask: std.json.DocNode, c: project.Clip, usual: f64) -> Option<Span> fails { animation.Stop } { span_from(ask, c, usual, tempo.Time.ZERO)? }
+
+/// The same where `"at"` counts from `zero` of the clip: the camera of a scene goes by the seconds of the scene.
+priv fn span_from(ask: std.json.DocNode, c: project.Clip, usual: f64, zero: tempo.Time) -> Option<Span> fails { animation.Stop } {
     let from = animation.number_in(ask, "at", 0.0, 1000000.0)?
     let long = animation.number_in(ask, "seconds", 0.0, 1000000.0)?
     let ease = animation.ease_of(ask)?
@@ -101,7 +114,7 @@ priv fn span_of(ask: std.json.DocNode, c: project.Clip, usual: f64) -> Option<Sp
         if ease.is_some() { fail animation.stop("\"ease\" is for a change over time. Send \"at\" and \"seconds\" too, as {\"at\":1,\"seconds\":0.5}.") }
         return .None
     }
-    let at = animation.time_in(c, from ?? 0.0)?
+    let at = animation.time_in(c, std.f64.max((from ?? zero.to_seconds()) - zero.to_seconds(), 0.0))?
     let end = at.add(tempo.Time.seconds(long ?? usual)).min(c.duration).max(at)
     .Some(Span { at, end, ease: ease ?? (animation.ease_named("ease-in-out") ?? .Line) })
 }

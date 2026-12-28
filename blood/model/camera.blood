@@ -66,7 +66,7 @@ priv fn camera(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
             let old = s.clip(at.clip) ?? fail animation.stop(clips_line(p))
             let new = old.to_owned()
             take_file(ask, mut new)?
-            aim(ask, p, s, mut new, true)?
+            aim(ask, p, s, mut new, true, tempo.Time.ZERO)?
             changed(ask, p, "Camera", at.scene, old, new)?
         }
         .Room { scene, camera: named } => {
@@ -76,12 +76,12 @@ priv fn camera(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
                 animation.need_unlocked(s, [id.clone()])?
                 let old = s.clip(id) ?? fail animation.stop(clips_line(p))
                 let new = old.to_owned()
-                aim(ask, p, s, mut new, false)?
+                aim(ask, p, s, mut new, false, if named is .Some(_) { tempo.Time.ZERO } else { old.start })?
                 return changed(ask, p, "Camera", scene, old, new)?
             }
             let name = free_name(p, "camera-")
             let c = project.Clip { id: name.clone(), content: .Graphic(CAMERA.clone()), name: "Camera", start: tempo.Time.ZERO, duration: long_of(s), agent_id: .Some(name.clone()) }
-            aim(ask, p, s, mut c, false)?
+            aim(ask, p, s, mut c, false, tempo.Time.ZERO)?
             put_on_top(ask, p, s, "Camera", move c)?
         }
     }
@@ -101,9 +101,9 @@ priv fn put_on_top(ask: std.json.DocNode, p: project.Project, s: project.Scene, 
     animation.step(ask, p, label, move edits, v)?
 }
 
-/// Points a camera as the message says. `own` is that of a model alone.
-priv fn aim(ask: std.json.DocNode, p: project.Project, s: project.Scene, mut c: project.Clip, own: bool) fails { animation.Stop } {
-    let over = span_of(ask, c, 0.5)?
+/// Points a camera as the message says. `own` is that of a model alone. "at" counts from `zero` of the clip.
+priv fn aim(ask: std.json.DocNode, p: project.Project, s: project.Scene, mut c: project.Clip, own: bool, zero: tempo.Time) fails { animation.Stop } {
+    let over = span_from(ask, c, 0.5, zero)?
     let when = if over is .Some(span) { span.end } else { tempo.Time.ZERO }
     let count = put_named(ask, mut c, camera_names(own), over)?
     if feature.has(ask, "lens") {
@@ -132,7 +132,8 @@ priv fn aim(ask: std.json.DocNode, p: project.Project, s: project.Scene, mut c: 
         }
     }
     if animation.field_text(ask, "move")? is .Some(name) {
-        travel(ask, mut c, name)?
+        let whole = Span { at: tempo.Time.ZERO, end: c.duration, ease: animation.ease_named("ease-in-out") ?? animation.Ease.Line }
+        travel(ask, mut c, name, span_from(ask, c, c.duration.to_seconds(), zero)? ?? whole)?
         count += 1
     }
     if count == 0 { fail animation.stop("Send what the camera does: \"orbit\" and \"up\" in degrees, \"distance\" (3.5 sees the whole canvas), \"lens\", \"look\" with a clip, or \"move\": ${MOVES}.") }
@@ -140,8 +141,8 @@ priv fn aim(ask: std.json.DocNode, p: project.Project, s: project.Scene, mut c: 
 
 priv const MOVES: str = "in, out, orbit-left, orbit-right, rise, sink"
 
-/// A slow move over the span, or over the whole clip. `"by"` says how much: degrees, or a share of the distance.
-priv fn travel(ask: std.json.DocNode, mut c: project.Clip, name: str) fails { animation.Stop } {
+/// A slow move over the span. `"by"` says how much: degrees, or a share of the distance.
+priv fn travel(ask: std.json.DocNode, mut c: project.Clip, name: str, span: Span) fails { animation.Stop } {
     let picked: (str, f64) = match name {
         "in" => ("cameraDistance", 0.12),
         "out" => ("cameraDistance", -0.14),
@@ -156,9 +157,6 @@ priv fn travel(ask: std.json.DocNode, mut c: project.Clip, name: str) fails { an
     let far = key == "cameraDistance"
     let sent = animation.number_in(ask, "by", 0.0, if far { 0.95 } else { 720.0 })?
     let by = if sent is .Some(x) { if usual < 0.0 { 0.0 - x } else { x } } else { usual }
-    let usual_span = Span { at: tempo.Time.ZERO, end: c.duration, ease: animation.ease_named("ease-in-out") ?? .Line }
-    let span = usual_span
-    if span_of(ask, c, c.duration.to_seconds())? is .Some(own) { span = own }
     let set = setting_for(c, key) ?? fail animation.stop("\"move\" is for a camera.")
     let now = now_of(c, key, span.at)
     let to = std.f64.clamp(if far { now * (1.0 - by) } else { now + by }, set.limits.min, set.limits.max)

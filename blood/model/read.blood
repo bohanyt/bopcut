@@ -6,12 +6,17 @@ priv fn kinds(ask: std.json.DocNode) -> feature.Reply fails { animation.Stop } {
     check_names(ask, "of")?
     let of = animation.field_text(ask, "of")? ?? ""
     let lines: Vec<str> = []
-    if of.is_empty() || of == "pose" { lines.push("pose: ${std.text.join(["${x.name} (${x.about})" for x in POSES], ", ")}") }
+    if of.is_empty() || of == "pose" {
+        lines.push("pose: ${std.text.join(["${x.name} (${x.about})" for x in POSES], ", ")}")
+        lines.push("move: ${MOVE_NAMES}")
+        lines.push("face: ${std.text.join([x.name.clone() for x in FEELINGS], ", ")}")
+    }
     if of.is_empty() || of == "light" {
         lines.push("light preset: ${std.text.join(["${x.name} (${x.about})" for x in presets()], ", ")}")
         lines.push("light: ${LIGHT_KINDS}")
     }
     if of.is_empty() || of == "camera" {
+        lines.push("shot: ${SHOTS}")
         lines.push("camera move: ${MOVES}")
         lines.push("lens: natural, wide, long")
     }
@@ -22,6 +27,12 @@ priv fn kinds(ask: std.json.DocNode) -> feature.Reply fails { animation.Stop } {
         lines.push("set: ${std.text.join(all, ", ")}")
     }
     if lines.is_empty() { fail animation.stop("\"of\" is pose, light, camera, style or set.") }
+    if of.is_empty() || of == "pose" || of == "light" {
+        let own = [x.name.clone() for x in kept_of(ask, "poses")]
+        if !own.is_empty() { lines.push("saved poses: ${std.text.join(own, ", ")}") }
+        let lights = [x.name.clone() for x in kept_of(ask, "lights")]
+        if !lights.is_empty() { lines.push("saved lights: ${std.text.join(lights, ", ")}") }
+    }
     if of.is_empty() { lines.push("Settings of a model: {\"of\":\"style\"}, and by their own names {\"of\":\"set\"}.") }
     .Says { values: "", text: std.text.join(lines, "\n") }
 }
@@ -41,7 +52,7 @@ priv fn plain(x: project.Value) -> str {
         .Number(n) => animation.num(n),
         .Flag(on) => if on { "true" } else { "false" },
         .Text(text) => if text.is_empty() { "\"\"" } else { text.clone() },
-        .Json(_) => "{}",
+        .Json(text) => text.clone(),
     }
 }
 
@@ -53,7 +64,11 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         let s = p.scene(at.scene) ?? fail animation.stop(animation.NO_SCENE)
         let c = s.clip(at.clip) ?? fail animation.stop(clips_line(p))
         if c.content is .Compound { scene, .. } {
-            if p.scene(scene) is .Some(inner) { if inner.is_3d() { return .Says { values: "", text: std.text.join(scene_lines(p, inner), "\n") } } }
+            if p.scene(scene) is .Some(inner) { if inner.is_3d() {
+                let lines = scene_lines(p, inner)
+                if c.params.get_view(SCRIPT) is .Some(own) { lines.push("model.act was sent ${plain(own.to_owned())}") }
+                return .Says { values: "", text: std.text.join(lines, "\n") }
+            } }
         }
         return read_clip(ask, s, c)?
     }

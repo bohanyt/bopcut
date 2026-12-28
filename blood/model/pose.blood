@@ -47,6 +47,12 @@ priv fn pose_called(name: str) -> Option<Pose> {
     .None
 }
 
+/// A pose the person keeps.
+priv fn saved_pose(ask: std.json.DocNode, name: str) -> Option<Pose> {
+    let joints = kept_named(kept_of(ask, "poses"), name)?
+    .Some(Pose { name: name.clone(), about: "", joints })
+}
+
 /// A joint and how it is turned.
 priv struct Joint { part: str, turn: Vec<f64> }
 
@@ -85,7 +91,9 @@ priv fn put_pose(mut c: project.Clip, wanted: Pose, left: bool, over: Option<Spa
         }
     }
     let joints = joints_of(wanted.joints, left)
-    for part in JOINTS {
+    let all: Vec<str> = [x.clone() for x in JOINTS]
+    for x in joints { if !all.contains(x.part) { all.push(x.part.clone()) } }
+    for part in all {
         let turn: Vec<f64> = [0.0, 0.0, 0.0]
         for x in joints { if x.part == part { turn = x.turn.clone() } }
         for i in 0..3 {
@@ -144,7 +152,7 @@ priv fn pose(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     if side != "right" && side != "left" { fail animation.stop("\"side\" is right or left: the character's own hand.") }
     let named = animation.field_text(ask, "pose")?
     if named is .Some(name) {
-        let wanted = pose_called(name) ?? fail animation.stop("There is no pose \"${name}\". Send one of: ${pose_names()}, or \"parts\".")
+        let wanted = pose_called(name) ?? saved_pose(ask, name) ?? fail animation.stop("There is no pose \"${name}\". Send one of: ${pose_names()}, or \"parts\".")
         put_pose(mut new, wanted, side == "left", over)?
     }
     if feature.has(ask, "parts") { let _ = put_parts(ask, mut new, over)? } else if named.is_none() { fail animation.stop("Send \"pose\" with one of: ${pose_names()}. Or single parts: ${PARTS_FORM}") }

@@ -1,0 +1,410 @@
+/// Ready-made moves of a character: a wave, a nod, a walk, talking on a voice. They are ordinary keyframes on its parts.
+namespace model
+
+/// A value some seconds after the move starts, on top of what the part does there.
+@derive(Copy)
+priv struct Beat { t: f64, v: f64 }
+
+/// What one setting of one limb does.
+priv struct Line { limb: str, setting: str, beats: Vec<Beat> }
+
+priv const MOVE_NAMES: str = "wave, nod, shake, point, shrug, cheer, walk, jump, talk, idle"
+
+/// The limbs a move uses, and what they are called in most characters.
+priv const LIMBS: [(str, str); 13] = [
+    ("character", "Character"), ("body", "Body"), ("chest", "Chest"), ("head", "Head"), ("armR", "ArmR"), ("armL", "ArmL"), ("legR", "LegR"), ("legL", "LegL"),
+    ("forearmR", "ForearmR"), ("forearmL", "ForearmL"), ("shinR", "ShinR"), ("shinL", "ShinL"), ("face", "Mouth"),
+]
+
+/// How a move is done. `long` is in seconds.
+@derive(Copy)
+priv struct Manner { long: f64, strength: f64, speed: f64, left: bool }
+
+/// How often a movement of `period` seconds fits, at least once.
+priv fn rounds(how: Manner, period: f64) -> u64 {
+    let n = std.f64.round(how.long * how.speed / period)
+    if !(n >= 1.0) { 1 } else if n > 2000.0 { 2000 } else { n.to_u64() }
+}
+
+/// Goes through `values` in even steps, `n` times over, from 0 and back to 0.
+priv fn swing(limb: str, setting: str, how: Manner, n: u64, values: Vec<f64>) -> Line {
+    let step = how.long / (n * values.len()).to_f64()
+    let beats: Vec<Beat> = [Beat { t: 0.0, v: 0.0 }]
+    for round in 0..n {
+        for i in 0..values.len() {
+            let at = round * values.len() + i + 1
+            let last = at == n * values.len()
+            beats.push(Beat { t: if last { how.long } else { step * at.to_f64() }, v: if last { 0.0 } else { values[i] * how.strength } })
+        }
+    }
+    Line { limb: limb.clone(), setting: setting.clone(), beats }
+}
+
+/// Goes to a value, stays, and comes back.
+priv fn held(limb: str, setting: str, how: Manner, value: f64) -> Line {
+    let rise = std.f64.min(0.35 / how.speed, how.long / 3.0)
+    Line { limb: limb.clone(), setting: setting.clone(), beats: [Beat { t: 0.0, v: 0.0 }, Beat { t: rise, v: value * how.strength }, Beat { t: how.long - rise, v: value * how.strength }, Beat { t: how.long, v: 0.0 }] }
+}
+
+/// Goes up to one value, then from it to the other and back, and comes down.
+priv fn raised(limb: str, setting: str, how: Manner, high: f64, low: f64) -> Line {
+    let rise = std.f64.min(0.3 / how.speed, how.long / 3.0)
+    let between = Manner { long: how.long - 2.0 * rise, strength: how.strength, speed: how.speed, left: how.left }
+    let n = rounds(between, 0.4)
+    let beats: Vec<Beat> = [Beat { t: 0.0, v: 0.0 }]
+    for i in 0..n * 2 + 1 { beats.push(Beat { t: rise + between.long * i.to_f64() / (n * 2).to_f64(), v: (if i % 2 == 0 { high } else { low }) * how.strength }) }
+    beats.push(Beat { t: how.long, v: 0.0 })
+    Line { limb: limb.clone(), setting: setting.clone(), beats }
+}
+
+/// Beats at shares of the move's length.
+priv fn along(limb: str, setting: str, how: Manner, all: Vec<Beat>) -> Line {
+    Line { limb: limb.clone(), setting: setting.clone(), beats: [Beat { t: x.t * how.long, v: x.v * how.strength } for x in all] }
+}
+
+/// What the limbs do in a move. The character's right arm goes out with a turn below 0, the left one above 0.
+priv fn lines_of(name: str, how: Manner) -> Vec<Line> {
+    let arm = if how.left { "armL" } else { "armR" }
+    let fore = if how.left { "forearmL" } else { "forearmR" }
+    let out = if how.left { 1.0 } else { -1.0 }
+    match name {
+        "wave" => [raised(arm, "rotationZ", how, 158.0 * out, 128.0 * out), held("head", "rotationZ", how, -5.0 * out), held(fore, "rotationX", how, -20.0)],
+        "nod" => [swing("head", "rotationX", how, rounds(how, 0.5), [16.0, 0.0])],
+        "shake" => [swing("head", "rotationY", how, rounds(how, 0.6), [20.0, -20.0, 0.0])],
+        "point" => [held(arm, "rotationX", how, -88.0), held("chest", "rotationX", how, 4.0)],
+        "shrug" => [held("armR", "rotationZ", how, -30.0), held("armL", "rotationZ", how, 30.0), held("forearmR", "rotationX", how, -62.0), held("forearmL", "rotationX", how, -62.0), held("head", "rotationZ", how, 10.0)],
+        "cheer" => [raised("armR", "rotationZ", how, -160.0, -132.0), raised("armL", "rotationZ", how, 160.0, 132.0), swing("character", "positionY", how, rounds(how, 0.5), [0.1, 0.0]), held("head", "rotationX", how, -10.0)],
+        "walk" => {
+            let n = rounds(how, 1.0)
+            [
+                swing("legR", "rotationX", how, n, [-28.0, 0.0, 28.0, 0.0]), swing("legL", "rotationX", how, n, [28.0, 0.0, -28.0, 0.0]),
+                swing("armR", "rotationX", how, n, [22.0, 0.0, -22.0, 0.0]), swing("armL", "rotationX", how, n, [-22.0, 0.0, 22.0, 0.0]),
+                swing("shinR", "rotationX", how, n, [4.0, 0.0, 10.0, 34.0]), swing("shinL", "rotationX", how, n, [10.0, 34.0, 4.0, 0.0]),
+                swing("character", "positionY", how, n * 2, [0.0, 0.045]),
+            ]
+        }
+        "jump" => [
+            along("character", "positionY", how, [Beat { t: 0.0, v: 0.0 }, Beat { t: 0.2, v: -0.1 }, Beat { t: 0.5, v: 0.55 }, Beat { t: 0.76, v: 0.0 }, Beat { t: 0.85, v: -0.07 }, Beat { t: 1.0, v: 0.0 }]),
+            along("armR", "rotationZ", how, [Beat { t: 0.0, v: 0.0 }, Beat { t: 0.2, v: -12.0 }, Beat { t: 0.46, v: -145.0 }, Beat { t: 0.8, v: -25.0 }, Beat { t: 1.0, v: 0.0 }]),
+            along("armL", "rotationZ", how, [Beat { t: 0.0, v: 0.0 }, Beat { t: 0.2, v: 12.0 }, Beat { t: 0.46, v: 145.0 }, Beat { t: 0.8, v: 25.0 }, Beat { t: 1.0, v: 0.0 }]),
+            along("head", "rotationX", how, [Beat { t: 0.0, v: 0.0 }, Beat { t: 0.2, v: 9.0 }, Beat { t: 0.5, v: -9.0 }, Beat { t: 0.85, v: 7.0 }, Beat { t: 1.0, v: 0.0 }]),
+        ],
+        "talk" => [
+            swing("head", "rotationX", how, rounds(how, 0.9), [5.0, 1.0, 3.5, 0.0]), swing("head", "rotationY", how, rounds(how, 2.4), [6.0, 0.0, -5.0, 0.0]),
+            swing(arm, "rotationX", how, rounds(how, 2.0), [-26.0, -18.0, -24.0, 0.0]), swing(fore, "rotationX", how, rounds(how, 2.0), [-34.0, -28.0, -38.0, 0.0]),
+        ],
+        _ => [],
+    }
+}
+
+/// A word that is said, in seconds of the character's clip.
+priv struct Said { start: f64, end: f64, letters: u64 }
+
+/// A pause this long begins a new phrase.
+priv const PAUSE: f64 = 0.45
+
+/// Talking on the words: a nod on each, still in the pauses, and a hand that opens each phrase.
+priv fn speech(words: Vec<Said>, how: Manner, from: f64) -> Vec<Line> {
+    let nods: Vec<Beat> = [Beat { t: 0.0, v: 0.0 }]
+    let hand: Vec<Beat> = [Beat { t: 0.0, v: 0.0 }]
+    let turns: Vec<Beat> = [Beat { t: 0.0, v: 0.0 }]
+    let phrase: u64 = 0
+    for i in 0..words.len() {
+        let at = words[i].start - from
+        let next = if i + 1 < words.len() { words[i + 1].start - from } else { how.long }
+        let opens = i == 0 || words[i].start - words[i - 1].end >= PAUSE
+        let deep = 4.0 + std.f64.min(words[i].letters.to_f64(), 10.0) * 0.4
+        beat(mut nods, at, deep * how.strength)
+        if next - at > 0.16 { beat(mut nods, at + std.f64.min((next - at) * 0.6, words[i].end - words[i].start + 0.12), 0.0) }
+        if opens {
+            phrase += 1
+            let last = i
+            while last + 1 < words.len() && words[last + 1].start - words[last].end < PAUSE { last += 1 }
+            let end = words[last].end - from + 0.12
+            beat(mut hand, at - 0.08, 0.0)
+            beat(mut hand, at + 0.05, -30.0 * how.strength)
+            beat(mut hand, std.f64.min(at + 0.8, std.f64.max(end, at + 0.3)), 0.0)
+            beat(mut turns, at, 0.0)
+            beat(mut turns, at + 0.25, (if phrase % 2 == 0 { -5.0 } else { 5.0 }) * how.strength)
+            beat(mut turns, std.f64.max(end, at + 0.5), 0.0)
+        }
+    }
+    beat(mut nods, how.long, 0.0)
+    beat(mut hand, how.long, 0.0)
+    beat(mut turns, how.long, 0.0)
+    let arm = if how.left { "armL" } else { "armR" }
+    let fore = if how.left { "forearmL" } else { "forearmR" }
+    let bent = [Beat { t: x.t, v: x.v * 1.3 } for x in hand]
+    [Line { limb: "head", setting: "rotationX", beats: nods }, Line { limb: "head", setting: "rotationY", beats: turns }, Line { limb: arm, setting: "rotationX", beats: hand }, Line { limb: fore, setting: "rotationX", beats: bent }]
+}
+
+/// A beat after the one before it. One that would come too soon is left out, so that no two are on one frame.
+priv fn beat(mut all: Vec<Beat>, t: f64, v: f64) { if all.is_empty() || t - all[all.len() - 1].t >= 0.02 { all.push(Beat { t, v }) } else if v == 0.0 { all[all.len() - 1].v = 0.0 } }
+
+/// The part of the model that is this limb, or none when the file has none.
+priv fn limb_part(ask: std.json.DocNode, c: project.Clip, limb: str) -> Option<str> fails { animation.Stop } {
+    if ask.get("parts") is .Some(own) { if own.is_object() { if own.get(limb) is .Some(x) { return .Some(part_name(c, x.as_str() ?? "")?) } } }
+    let i = LIMBS.find_index({ x => x.0 == limb }) ?? return .None
+    let name = LIMBS[i].1.clone()
+    if file_of(c) is .Some(f) { if !f.parts.contains(name) { return .None } } else if limb.starts_with("fore") || limb.starts_with("shin") || limb == "chest" { return .None }
+    .Some(name)
+}
+
+/// An arm that is up and holds something, or is held out, stays so while the rest goes on.
+priv fn is_busy(c: project.Clip, limb: str, part: str, time: tempo.Time) -> bool {
+    if limb != "armR" && limb != "armL" { return false }
+    ["rotationX", "rotationZ"].any({ x => std.f64.abs(now_of(c, "part.${part}.${x}", time)) > 30.0 })
+}
+
+/// Puts the beats on a setting from `at` to `end`, over the value it has at both. What was there between them goes.
+/// Keys that are at these two times stay as they are.
+priv fn lay(mut c: project.Clip, key: str, at: tempo.Time, end: tempo.Time, beats: Vec<Beat>, mark: str) fails { animation.Stop } {
+    let set = setting_for(c, key) ?? return
+    let rest = if c.params.get_view(key) is .Some(own) { own.to_owned() } else { set.rest.clone() }
+    let rows = take_rows(mut c, set, rest)
+    let channel = rows[0].channel.clone()
+    if channel.follow.is_some() { fail animation.stop("\"${key}\" of \"${called(c)}\" follows another clip. Send animation.stop first.") }
+    let usual = rest.number() ?? 0.0
+    let first = picture.number_at(channel, at.ticks.to_f64(), usual, set.limits)
+    let last = picture.number_at(channel, end.ticks.to_f64(), usual, set.limits)
+    let had_start = channel.keys.any({ k => k.time == at })
+    let had_end = channel.keys.any({ k => k.time == end })
+    channel.keys.retain({ k => k.time <= at || k.time >= end })
+    let long = end.sub(at).to_seconds()
+    for b in beats {
+        let time = at.add(tempo.Time.seconds(b.t)).min(end)
+        if channel.keys.any({ k => k.time == time }) { continue }
+        let share = if long > 0.0 { std.f64.clamp(b.t / long, 0.0, 1.0) } else { 1.0 }
+        put_key(mut channel.keys, c.id, set.path, time, .Number(animation_round(first + (last - first) * share + b.v)))
+        if !mark.is_empty() { if channel.keys.find_index({ k => k.time == time }) is .Some(i) { channel.keys[i].id = "${channel.keys[i].id}${mark}" } }
+    }
+    let from = channel.keys.find_index({ k => k.time == at }) ?? return
+    let to = channel.keys.find_index({ k => k.time == end }) ?? return
+    if !had_start && from > 0 { if channel.keys[from - 1].segment != Option.Some("step") { straight(mut channel.keys, from - 1, "linear") } }
+    if !had_end && to + 1 < channel.keys.len() { straight(mut channel.keys, to, "linear") }
+    let soft = animation.ease_named("ease-in-out") ?? animation.Ease.Line
+    for i in from..to { animation.shape(mut channel.keys, i, soft, "") }
+    c.animations.push(project.Animation { path: set.path.clone(), channels: .One(move channel) })
+}
+
+/// The mark in the id of a key that only breathing put there: it makes way for everything else.
+priv const BREATH: str = ":idle"
+
+/// Breathes where nothing else moves the limb: between two keys of the same value, and before and after them all.
+priv fn breathe(mut c: project.Clip, key: str, at: tempo.Time, end: tempo.Time, deep: f64, how: Manner) fails { animation.Stop } {
+    let set = setting_for(c, key) ?? return
+    let times: Vec<tempo.Time> = []
+    if c.animations.find_index({ a => a.path == set.path }) is .Some(i) {
+        let own = c.animations[i].clone()
+        if !(own.channels is .One(_)) { return }
+        if own.channels is .One(channel) {
+            if channel.follow.is_some() || channel.rule.is_some() { return }
+            let left = channel.clone()
+            left.keys.retain({ k => !k.id.ends_with(BREATH) })
+            for k in left.keys { if k.time > at && k.time < end { times.push(k.time) } }
+            c.animations.retain({ a => a.path != set.path })
+            if !left.keys.is_empty() { c.animations.push(project.Animation { path: set.path.clone(), channels: .One(left) }) }
+        }
+    }
+    times.insert(0, at)
+    times.push(end)
+    // The size of a breath is a little different for everybody, so that no two are in step.
+    let sum: u64 = 0
+    let raw: [u8] = called(c)
+    for b in raw { sum += b.to_u64() }
+    let period = 2.9 + (sum % 9).to_f64() * 0.13
+    for i in 1..times.len() {
+        let long = times[i].sub(times[i - 1]).to_seconds()
+        if long < 1.2 || std.f64.abs(now_of(c, key, times[i]) - now_of(c, key, times[i - 1])) > 0.01 { continue }
+        let own = Manner { long, strength: how.strength, speed: how.speed, left: false }
+        lay(mut c, key, times[i - 1], times[i], swing("", "", own, rounds(own, period), [deep, 0.0]).beats, BREATH)?
+    }
+}
+
+priv const MOVE_FORM: str = "Send \"move\" with one of: wave, nod, shake, point, shrug, cheer, walk, jump, talk, idle."
+
+/// Moves a character for a while.
+priv fn move_it(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "clip move at seconds strength speed side to turn voice words parts")?
+    let at = spot_of(ask, p, "clip")?
+    need_free(p, at)?
+    let s = p.scene(at.scene) ?? fail animation.stop(animation.NO_SCENE)
+    let old = s.clip(at.clip) ?? fail animation.stop(clips_line(p))
+    need_model(old)?
+    let new = old.to_owned()
+    take_file(ask, mut new)?
+    let name = (animation.field_text(ask, "move")? ?? "").lower()
+    if name.is_empty() { fail animation.stop(MOVE_FORM) }
+    if !std.text.split(MOVE_NAMES, ", ").contains(name) { fail animation.stop("There is no move \"${name}\". ${MOVE_FORM}") }
+    let side = animation.field_text(ask, "side")? ?? "right"
+    if side != "right" && side != "left" { fail animation.stop("\"side\" is right or left: the character's own hand.") }
+    let strength = animation.number_in(ask, "strength", 0.0, 3.0)? ?? 1.0
+    let speed = animation.number_in(ask, "speed", 0.25, 4.0)? ?? 1.0
+    for field in ["to", "turn"] { if name != "walk" && feature.has(ask, field) { fail animation.stop("\"${field}\" is for \"move\":\"walk\".") } }
+    for field in ["voice", "words"] { if name != "talk" && feature.has(ask, field) { fail animation.stop("\"${field}\" is for \"move\":\"talk\".") } }
+    let sent_at = animation.number_in(ask, "at", 0.0, 1000000.0)?
+    let sent_long = animation.number_in(ask, "seconds", 0.1, 1000000.0)?
+    let words: Vec<Said> = []
+    if name == "talk" && (feature.has(ask, "voice") || feature.has(ask, "words")) {
+        words = said_in(ask, p, at, new)?
+        let from = sent_at ?? 0.0
+        let to = if sent_long is .Some(x) { from + x } else { new.duration.to_seconds() }
+        words.retain({ x => x.end > from && x.start < to && x.start >= 0.0 })
+        if words.is_empty() { fail animation.stop("Nothing is said while \"${called(new)}\" is there and in this time. Its clip lasts ${animation.sec(new.duration)} s.") }
+        if sent_at.is_none() { sent_at = .Some(std.f64.max(words[0].start - 0.1, 0.0)) }
+        if sent_long.is_none() { sent_long = .Some(words[words.len() - 1].end + 0.2 - (sent_at ?? 0.0)) }
+    }
+    let start = animation.time_in(new, sent_at ?? 0.0)?
+    if start >= new.duration { fail animation.stop("The clip lasts ${animation.sec(new.duration)} s, so a move has to begin before that.") }
+    let usual = if name == "idle" { new.duration.sub(start).to_seconds() } else if name == "nod" || name == "shake" || name == "jump" { 1.0 } else { 2.0 }
+    let end = start.add(tempo.Time.seconds(sent_long ?? usual)).min(new.duration)
+    let how = Manner { long: end.sub(start).to_seconds(), strength, speed, left: side == "left" }
+    let count: u64 = 0
+    if name == "idle" {
+        for x in [("armR", "rotationZ", -5.0), ("armL", "rotationZ", 5.0), ("head", "rotationZ", 1.5), ("chest", "rotationX", 1.5)] {
+            let part = limb_part(ask, new, x.0)? ?? continue
+            breathe(mut new, "part.${part}.${x.1}", start, end, x.2 * strength, how)?
+            count += 1
+        }
+    } else {
+        let lines = if words.is_empty() { lines_of(name, how) } else { speech(words, how, start.to_seconds()) }
+        let busy: Vec<str> = []
+        for x in lines { if limb_part(ask, new, x.limb)? is .Some(part) { if (name == "walk" || name == "jump" || name == "talk") && is_busy(new, x.limb, part, start) { busy.push(x.limb[x.limb.len() - 1..].clone()) } } }
+        for x in lines {
+            // The forearm of an arm that holds something is part of the hold.
+            if (x.limb.starts_with("arm") || x.limb.starts_with("forearm")) && busy.contains(x.limb[x.limb.len() - 1..]) { continue }
+            let part = limb_part(ask, new, x.limb)? ?? continue
+            lay(mut new, "part.${part}.${x.setting}", start, end, x.beats, "")?
+            count += 1
+        }
+        if name == "walk" && feature.has(ask, "to") { walk_to(ask, s, mut new, start, end)? }
+    }
+    if count == 0 { fail animation.stop("The model of \"${called(new)}\" has none of the parts this moves. Say which they are, as {\"parts\":{\"head\":\"Kepala\",\"armR\":\"Lengan\"}}: ${std.text.join([x.0.clone() for x in LIMBS], ", ")}.") }
+    let edits: Vec<project.Edit> = []
+    animation.add_changes(mut edits, at.scene, old, new)
+    let v = feature.Values.new()
+    v.text("clip", called(new))
+    v.number("from", start.to_seconds())
+    v.number("until", end.to_seconds())
+    animation.step(ask, p, "Move", move edits, v)?
+}
+
+/// Takes the clip along to a place while it walks, turned the short way to where it goes.
+priv fn walk_to(ask: std.json.DocNode, s: project.Scene, mut c: project.Clip, start: tempo.Time, end: tempo.Time) fails { animation.Stop } {
+    let form = "\"to\" is where it walks: a clip of the scene, or {\"x\":300,\"z\":-200} in pixels from the middle; one of them is enough."
+    let to = ask.get("to") ?? return
+    let here = point_of(c, start)
+    let there = here
+    if to.is_object() {
+        let x = animation.number_in(to, "x", -100000.0, 100000.0)?
+        let z = animation.number_in(to, "z", -100000.0, 100000.0)?
+        if x.is_none() && z.is_none() { fail animation.stop(form) }
+        there = Point { x: x ?? here.x, y: here.y, z: z ?? here.z }
+    } else {
+        let id = named_in(s, to.as_str() ?? "") ?? fail animation.stop(form)
+        if s.clip(id) is .Some(other) {
+            let goal = point_of(other, c.start.add(end).sub(other.start).clamp(tempo.Time.ZERO, other.duration))
+            // It stops an arm's length before the other one.
+            let far = std.f64.sqrt((goal.x - here.x) * (goal.x - here.x) + (goal.z - here.z) * (goal.z - here.z))
+            let share = if far > 0.0 { std.f64.max(far - 340.0, 0.0) / far } else { 0.0 }
+            there = Point { x: here.x + (goal.x - here.x) * share, y: here.y, z: here.z + (goal.z - here.z) * share }
+        }
+    }
+    let line = animation.Ease.Line
+    for (key, from, x) in [("transform.positionX", here.x, there.x), ("transform.positionZ", here.z, there.z)] {
+        if from == x { continue }
+        if key == "transform.positionZ" && !s.is_3d() { fail animation.stop("\"z\" is for a clip in a 3D scene. Send model.scene with \"clips\":[${feature.quoted(called(c))}] first.") }
+        let set = setting_for(c, key) ?? continue
+        put(mut c, set, .Number(animation_round(x)), .Some(Span { at: start, end, ease: line }))?
+    }
+    if !(animation.flag_in(ask, "turn")? ?? true) || (there.x == here.x && there.z == here.z) { return }
+    let set = setting_for(c, "rotationY") ?? return
+    let quick = start.add(tempo.Time.seconds(std.f64.min(0.35, end.sub(start).to_seconds() / 3.0)))
+    let turn = nearest_turn(now_of(c, "rotationY", start), turn_to(here, there))
+    put(mut c, set, .Number(animation_round(turn)), .Some(Span { at: start, end: quick, ease: animation.ease_named("ease-in-out") ?? line }))?
+}
+
+priv const WORDS_FORM: str = "\"words\" is what the voice says, as [{\"text\":\"hi\",\"start\":0.2,\"end\":0.5}] in seconds of its file."
+
+/// The words of the message, or those of the captions of the voice, in seconds of the character's clip.
+priv fn said_in(ask: std.json.DocNode, p: project.Project, at: Spot, c: project.Clip) -> Vec<Said> fails { animation.Stop } {
+    let name = animation.field_text(ask, "voice")? ?? ""
+    let sent: Vec<project.Word> = []
+    if ask.get("words") is .Some(all) {
+        if !all.is_array() { fail animation.stop(WORDS_FORM) }
+        for i in 0..std.num.min(all.len(), 20000) {
+            let x = all.at(i) ?? continue
+            sent.push(word_of(x) ?? fail animation.stop(WORDS_FORM))
+        }
+    }
+    let host: Option<Spot> = .None
+    for s in p.scenes { if host.is_none() { if named_in(s, name) is .Some(id) { host = .Some(Spot { scene: s.id.clone(), clip: id }) } } }
+    let out: Vec<Said> = []
+    if name.is_empty() {
+        for w in sent { out.push(Said { start: w.start, end: w.end, letters: w.text.len() }) }
+        return out
+    }
+    let voice = host ?? fail animation.stop("There is no clip \"${name}\" that speaks. \"voice\" is the clip with the voice.")
+    let s = p.scene(voice.scene) ?? fail animation.stop(animation.NO_SCENE)
+    let v = s.clip(voice.clip) ?? fail animation.stop(animation.NO_SCENE)
+    let heard: Vec<(tempo.Time, tempo.Time, u64)> = []
+    if !sent.is_empty() {
+        let speed = timeline.Speed.of(v.retime)
+        for w in sent {
+            let a = tempo.Time.seconds(w.start)
+            if a < v.trim_start { continue }
+            let from = v.start.add(speed.time_between(v.trim_start, a))
+            let to = v.start.add(speed.time_between(v.trim_start, tempo.Time.seconds(w.end).max(a)))
+            if from < v.end() { heard.push((from, to.min(v.end()), w.text.len())) }
+        }
+    } else {
+        for place in s.clips_where({ x => x.links.caption_of == Option.Some(v.id.clone()) }) {
+            let x = s.clip_at(place) ?? continue
+            let .Text(.Some(caption)) = x.content else { continue }
+            let zero = x.start.sub(x.trim_start)
+            for w in caption.words {
+                let from = zero.add(tempo.Time.seconds(w.start))
+                if from >= x.start && from < x.end() { heard.push((from, zero.add(tempo.Time.seconds(w.end)).min(x.end()), w.text.len())) }
+            }
+        }
+        if heard.is_empty() { fail animation.stop("What \"${name}\" says is not written down. Send text.caption for it first, or ${WORDS_FORM}") }
+        heard.sort_by_key { x => x.0.ticks }
+    }
+    // From the timeline of the voice into the scene of the character.
+    let through: Option<project.Clip> = .None
+    if voice.scene != at.scene {
+        for place in s.clips_where({ x => if x.content is .Compound { scene, .. } { scene == at.scene } else { false } }) { if through.is_none() { if s.clip_at(place) is .Some(x) { through = .Some(x.to_owned()) } } }
+        if through.is_none() { fail animation.stop("\"${name}\" is not on the same timeline as \"${called(c)}\" or its scene.") }
+    }
+    for x in heard {
+        let from = x.0
+        let to = x.1
+        if through is .Some(box) {
+            if from < box.start || from >= box.end() { continue }
+            from = picture.source_time(box, from)
+            to = picture.source_time(box, to)
+        }
+        out.push(Said { start: from.sub(c.start).to_seconds(), end: to.sub(c.start).to_seconds(), letters: x.2 })
+    }
+    out
+}
+
+priv fn number_of(list: std.json.DocNode, i: u64) -> f64 { if list.at(i) is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 } }
+
+/// A word as {"text","start","end"} or [text, start, end].
+priv fn word_of(x: std.json.DocNode) -> Option<project.Word> {
+    let text = ""
+    let from = -1.0
+    let to = -1.0
+    if x.is_array() {
+        if x.at(0) is .Some(own) { text = own.as_str() ?? "" }
+        from = number_of(x, 1)
+        to = number_of(x, 2)
+    } else if x.is_object() {
+        if x.get("text") is .Some(own) { text = own.as_str() ?? "" }
+        if x.get("start") is .Some(own) { from = own.as_f64() ?? -1.0 }
+        if x.get("end") is .Some(own) { to = own.as_f64() ?? -1.0 }
+    }
+    if !(from >= 0.0 && to >= from && to < 1000000.0) { return .None }
+    .Some(project.Word { text, start: from, end: to })
+}

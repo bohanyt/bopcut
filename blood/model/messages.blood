@@ -7,7 +7,15 @@ pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) ->
     answer(name, ask, p) catch { why => feature.refuses(why.why) }
 }
 
+/// A message with "when" is the same one with "at", once the words are found.
 priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    if !ask.is_object() || !feature.has(ask, "when") || name == "act" { return told(name, ask, p)? }
+    let line = with_when(ask, p)?
+    let doc = std.json.Doc.parse(line) catch { _bad => fail animation.stop("\"when\" is some words that are said, or a second.") }
+    told(name, doc.root(), p)?
+}
+
+priv fn told(name: str, ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     match name {
         "kinds" => kinds(ask)?,
         "read" => read(ask, p)?,
@@ -19,6 +27,15 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
         "camera" => camera(ask, p)?,
         "light" => light(ask, p)?,
         "style" => style(ask, p)?,
+        "move" => move_it(ask, p)?,
+        "face" => face(ask, p)?,
+        "look" => look(ask, p)?,
+        "hold" => hold(ask, p)?,
+        "show" => show(ask, p)?,
+        "shot" => shot(ask, p)?,
+        "act" => act(ask, p)?,
+        "save" => save(ask, p)?,
+        "forget" => forget(ask)?,
         _ => .Unknown,
     }
 }

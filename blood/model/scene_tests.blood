@@ -85,9 +85,11 @@ test "model.kinds lists what there is" {
 
 test "no message stops the module" {
     let c = stage()
-    let names = ["kinds", "read", "scene", "add", "place", "play", "pose", "camera", "light", "style", "nothing"]
+    let names = ["kinds", "read", "scene", "add", "place", "play", "pose", "camera", "light", "style", "move", "face", "look", "hold", "show", "shot", "act", "save", "forget", "nothing"]
     let lines = ["{}", "[]", "7", "null", r#"{"clip":7}"#, r#"{"clip":["ann"]}"#, r#"{"clip":"ann","at":-1,"seconds":1e300}"#, r#"{"clip":"ann","at":99}"#, r#"{"clip":"stage-camera","x":"a"}"#,
         r#"{"clip":"title","turn":5}"#, r#"{"scene":"nowhere"}"#, r#"{"scene":"stage","clips":[]}"#, r#"{"clips":["bg","robot","title"],"ground":true}"#, r#"{"media":"","start":1e300}"#, r#"{"clip":"ann","file":{"parts":7}}"#,
-        r#"{"clip":"ann","parts":{"":{"turn":1}}}"#, r#"{"clip":"ann","pose":"","still":"x"}"#, r#"{"scene":"stage","light":"","aim":[1,2]}"#, r#"{"scene":"stage","look":"stage-camera","lens":1e9}"#]
+        r#"{"clip":"ann","parts":{"":{"turn":1}}}"#, r#"{"clip":"ann","pose":"","still":"x"}"#, r#"{"scene":"stage","light":"","aim":[1,2]}"#, r#"{"scene":"stage","look":"stage-camera","lens":1e9}"#,
+        r#"{"clip":"ann","move":"walk","to":{"x":1e300},"at":4.99}"#, r#"{"clip":"ann","move":"talk","words":[[1],{"start":2}],"voice":"ann"}"#, r#"{"scene":"stage","shot":"two","at":4.999,"via":"sweep"}"#, r#"{"clip":"ann","when":[1]}"#,
+        r#"{"scene":"stage","actions":[7,{"who":"ann","do":"nod"}],"acted":{"ann":{"x":[]}}}"#, r#"{"name":"x","library":{"poses":{"x":7},"lights":[]}}"#, r#"{"clip":"ann","hand":"","part":"","on":true,"at":5,"pop":true}"#]
     for name in names { for line in lines { assert !send(mut c, name, line).starts_with("project: ") } }
 }

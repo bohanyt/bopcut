@@ -27,6 +27,28 @@ Poses a character: stand, wave, point, hands-up, cheer, shrug, think, reach, car
 Single parts, in degrees; the others stay:
 {"do":"model.pose","clip":"hero","parts":{"Head":{"turn":25},"ArmR":{"tip":-90}}}
 "tip" below 0 lifts an arm to the front and bends an elbow.
+== model.move
+A character does something for a while: wave, nod, shake, point, shrug, cheer, walk, jump, talk, idle.
+{"do":"model.move","clip":"hero","move":"wave","at":1,"seconds":1.5}
+{"do":"model.move","clip":"hero","move":"walk","to":{"x":-300},"at":2.6,"seconds":1.2}
+"talk" with "voice" nods on the words of that clip. "idle" breathes wherever nothing else moves: send it last. "strength", "speed" and "side" change how.
+"when":"but why" works in place of "at", here and in every message with "at": the moment these words are said.
+== model.face
+The face from a moment on: neutral, happy, sad, angry, surprised, worried, smug.
+{"do":"model.face","clip":"hero","face":"happy","at":1}
+It stays until the next change, or for "seconds". "mouth", "eyes", "eyeR", "eyeL" and "extra" change one part, by the names of the model.
+== model.look
+Turns the head to a clip of the scene, to the "camera" or "ahead"; the body stays:
+{"do":"model.look","clip":"hero","to":"title","at":0.5}
+To turn all of it send model.place with "toward".
+== model.hold
+A hand holds another part of the same model, and the arm goes along:
+{"do":"model.hold","clip":"hero","hand":"right","part":"Shovel"}
+"x", "y", "z" move the grip along it. "release":true with "at" lets go.
+== model.show
+Lets something come or go at a moment, a whole clip or a "part" of a model:
+{"do":"model.show","clip":"title","on":true,"at":1}
+"pop":true lets a model spring up.
 == model.camera
 What the camera of a 3D scene sees. It turns around what it looks at:
 {"do":"model.camera","scene":"stage","look":"hero","orbit":25,"up":8,"distance":2}
@@ -39,6 +61,16 @@ Lights a 3D scene: sunny, soft, three-point, sunset, night, neon.
 One more light, or changes to one there is:
 {"do":"model.light","scene":"stage","light":"spot","color":"#ffcc88","strength":5,"y":-900,"aim":"hero","shadow":true}
 "remove":true takes the "light" away. A model alone has one light: "color", "strength", "x", "y", "z", "around", and "shadow":"ground".
+== model.shot
+Cuts to a camera that shows somebody: far, wide, two, close, face, over-shoulder, thing, detail.
+{"do":"model.shot","scene":"stage","shot":"close","on":"hero","at":1,"move":"in"}
+It counts until the next shot. "angle" is low or high. Without a cut, the same camera goes there:
+{"do":"model.shot","scene":"stage","shot":"wide","at":2.5,"via":"sweep"}
+"via" is also whip (fast) or through.
+== model.act
+Characters act with each other: tap, give, take, offer, look, laugh, sit and many more.
+{"do":"model.act","scene":"stage","actions":[{"who":"hero","do":"wave","when":0.5}]}
+"at" is whom or what it is done to, "until" how long, "face" how they feel. "when" is a second of the scene or words that are said. Send all they do each time. An answer with "needs" has changed nothing yet: the engine still has to work out the bodies.
 == model.style
 How a model is drawn, here as a cartoon:
 {"do":"model.style","clip":"hero","shading":"toon","outline":4}
@@ -51,3 +83,10 @@ All about one clip, with the parts and animations of its file:
 == model.kinds
 The poses, light presets and camera moves there are:
 {"do":"model.kinds"}
+== model.save
+Keeps a pose for every project, or the lights of a "scene":
+{"do":"model.save","clip":"hero","name":"Proud"}
+Use it as "pose":"Proud", or "preset" for lights.
+== model.forget
+Forgets a saved pose or saved lights:
+{"do":"model.forget","name":"Proud"}

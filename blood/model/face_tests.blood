@@ -1,0 +1,67 @@
+namespace model
+
+priv fn worn_z(c: project.Client, id: str, part: str, time: f64) -> f64 { now_of(clip(c, id), "part.${part}.positionZ", seconds(time)) }
+
+test "a face stays until the next one, whichever was sent first" {
+    let c = stage()
+    let _ = send(mut c, "face", r#"{"clip":"car","face":"happy","at":3}"#)
+    assert send(mut c, "face", r#"{"clip":"car","face":"sad","at":1}"#).starts_with("ok ")
+    assert [0.5, 2.0, 3.5].all({ t => worn_z(c, "car", "Mouth_Sad", t) == (if t == 2.0 { 0.0625 } else { 0.0 }) })
+    assert worn_z(c, "car", "Mouth_Happy", 2.9) == 0.0 && worn_z(c, "car", "Mouth_Happy", 3.1) == 0.0625
+    assert worn_z(c, "car", "BrowR", 2.0) == 0.0625 && worn_z(c, "car", "BrowR", 0.5) == 0.0
+}
+
+test "a face for some seconds goes back to the one before" {
+    let c = stage()
+    let _ = send(mut c, "face", r#"{"clip":"car","face":"sad"}"#)
+    assert number(c, "car", "part.Mouth_Sad.positionZ") == 0.0625
+    let _ = send(mut c, "face", r#"{"clip":"car","face":"surprised","at":1,"seconds":0.5}"#)
+    assert worn_z(c, "car", "Mouth_O", 1.2) == 0.0625 && worn_z(c, "car", "Mouth_Sad", 1.2) == 0.0 && worn_z(c, "car", "Mouth_Sad", 2.0) == 0.0625 && worn_z(c, "car", "Mouth_O", 2.0) == 0.0
+}
+
+test "a face of stickers changes each eye with its pupil, and the smile it has goes" {
+    let c = stage()
+    let file = r#""file":{"parts":["Head","EyeR","EyeL","PupilR","PupilL","EyeR_angry","EyeL_angry","PupilR_angry","EyeR_closed","Mouth_Smile","Mouth_Angry","EyebrowR","EyebrowL","Extra_tears"]}"#
+    assert send(mut c, "face", "{\"clip\":\"car\",\"face\":\"angry\",${file}}").starts_with("ok ")
+    let k = clip(c, "car")
+    assert k.params.flag("part.EyeR.visible") == .Some(false) && k.params.flag("part.Mouth_Smile.visible") == .Some(false) && k.params.flag("part.PupilR_angry.visible") == .Some(true)
+    assert number(c, "car", "part.EyeR_angry.positionZ") == 0.0625 && number(c, "car", "part.Mouth_Angry.positionZ") == 0.0625 && number(c, "car", "part.EyebrowL.rotationZ") == 18.0
+    assert send(mut c, "face", r#"{"clip":"car","eyeR":"closed","extra":"tears"}"#).starts_with("ok ")
+    assert number(c, "car", "part.EyeR_closed.positionZ") == 0.0625 && number(c, "car", "part.EyeL_angry.positionZ") == 0.0625 && number(c, "car", "part.Extra_tears.positionZ") == 0.0625
+    assert send(mut c, "face", r#"{"clip":"car","eyeL":"closed"}"#) == "\"car\" has no eyes \"closed\". It has: open, angry."
+    assert send(mut c, "face", r#"{"clip":"car","face":"bored"}"#).starts_with("There is no face \"bored\". Send \"face\" with one of: neutral, happy,")
+    // Nothing on this head can change.
+    assert send(mut c, "face", r#"{"clip":"ann","face":"happy"}"#).starts_with("The model of \"ann\" has no face that can change")
+}
+
+test "a head turns to somebody as far as a neck goes" {
+    let c = stage()
+    assert send(mut c, "look", r#"{"clip":"ann","to":"car"}"#).starts_with("ok ")
+    assert near(number(c, "ann", "part.Head.rotationY"), 45.0)
+    let _ = send(mut c, "place", r#"{"clip":"ann","turn":180}"#)
+    let _ = send(mut c, "look", r#"{"clip":"ann","to":"car","at":1,"seconds":0.5}"#)
+    assert keys(c, "ann", "part.Head.rotationY") == "1=45 1.5=-75"
+    let _ = send(mut c, "look", r#"{"clip":"ann","to":"ahead"}"#)
+    assert number(c, "ann", "part.Head.rotationY") == 0.0
+    assert send(mut c, "look", r#"{"clip":"ann","to":"ghost"}"#).starts_with("There is no clip \"ghost\" in this scene.")
+}
+
+test "a hand takes hold of a part and lets go" {
+    let c = stage()
+    assert send(mut c, "hold", r#"{"clip":"car","hand":"left","part":"Shovel","y":-0.15}"#).starts_with("ok ")
+    assert text(c, "car", "hold.HandL.object") == "Shovel" && number(c, "car", "hold.HandL.positionY") == -0.15
+    let _ = send(mut c, "hold", r#"{"clip":"car","hand":"left","release":true,"at":2,"seconds":0.3}"#)
+    assert keys(c, "car", "hold.HandL.strength") == "2=1 2.3=0"
+    let _ = send(mut c, "hold", r#"{"clip":"car","part":"Bucket","at":1,"seconds":0.5}"#)
+    assert keys(c, "car", "hold.HandR.object") == "0=\"\" 1=Bucket" && keys(c, "car", "hold.HandR.strength") == "1=0 1.5=1"
+    assert send(mut c, "hold", r#"{"clip":"ann","part":"Shovel"}"#).starts_with("The model of \"ann\" has no part \"HandR\".")
+}
+
+test "things come and go at a moment, and spring up" {
+    let c = stage()
+    assert send(mut c, "show", r#"{"clip":"car","on":true,"at":1,"pop":true}"#).starts_with("ok ")
+    assert keys(c, "car", "opacity") == "0=0 1=1" && keys(c, "car", "modelScale") == "0=1 1=0.3 1.08=1.18 1.18=1"
+    let _ = send(mut c, "show", r#"{"clip":"car","part":"Door","on":false,"at":2}"#)
+    assert keys(c, "car", "part.Door.visible") == "0=true 2=false"
+    assert send(mut c, "show", r#"{"clip":"car"}"#).starts_with("Send \"on\": true to show it")
+}
