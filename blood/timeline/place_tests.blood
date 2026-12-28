@@ -82,9 +82,16 @@ test "clips of several tracks keep their distance in tracks" {
 test "the clip that starts the main track goes to 0" {
     let s = scene_of("text t: w 1-2\nmain m: a 0-2, b 2-5")
     assert look(after(s, move_clips(s, steady(), mut fresh(), ["a", "w"], sec(0.0).add(sec(-1.0)), .None)?)?) == look(s)
-    // The others move up when the first clip leaves, and one that comes first goes to 0 with its group.
-    assert look(after(s, move_clips(s, steady(), mut fresh(), ["a"], sec(6.0), .None)?)?) == "text t: w 1-2\nmain m: b 0-3, a 6-8"
+    // Where gaps stay open the others stay when the first clip leaves. One that comes first goes to 0 with its group.
+    assert look(after(s, move_clips(s, steady(), mut fresh(), ["a"], sec(6.0), .None)?)?) == "text t: w 1-2\nmain m: b 2-5, a 6-8"
     assert move_clips(s, steady(), mut fresh(), ["a"], sec(1.0), .None)?.is_empty() && first_on_main(s) == .Some("a")
+    // An agent's stays where it is put while gaps stay open, but not on a track that was empty.
+    let quick = scene_of("text t: w 1-2\nmain m: a 0-2, b 3-5")
+    assert look(after(quick, move_clips(quick, agents_steady(), mut fresh(), ["a"], sec(1.0), .None)?)?) == "text t: w 1-2\nmain m: a 1-3, b 3-5"
+    assert look(after(quick, move_clips(quick, agents_steady(), mut fresh(), ["a", "b", "w"], sec(1.0), .None)?)?) == "text t: w 2-3\nmain m: a 1-3, b 4-6"
+    assert move_clips(quick, How { ripple: .Main, ..agents_steady() }, mut fresh(), ["a"], sec(1.0), .None)?.is_empty()
+    let bare = scene_of("video v: p 1-2\nmain m:")
+    assert look(after(bare, move_clips(bare, agents_steady(), mut fresh(), ["p"], sec(1.5), .Some(.On("m")))?)?) == "main m: p 0-1"
     let both = after(s, move_clips(s, steady(), mut fresh(), ["a", "b", "w"], sec(4.0), .None)?)?
     assert look(both) == look(s)
 }
@@ -95,6 +102,12 @@ test "locked clips stay, and a locked track takes none" {
     assert (try move_clips(s, steady(), mut fresh(), ["w", "z"], sec(1.0), .None)) is .Err(.Locked)
     assert (try move_clips(s, steady(), mut fresh(), ["v"], sec(1.0), .Some(.On("u")))) is .Err(.TrackLocked)
     assert (try move_clips(s, steady(), mut fresh(), ["nobody"], sec(1.0), .None)) is .Err(.NoClip(_))
+}
+
+test "a clip dragged along the main track leaves no gap at its start" {
+    let s = scene_of("main m: a 0-2, b 5-6, d 6-8")
+    let last = insert_on_main(s, steady(), mut fresh(), ["a"], sec(20.0))?
+    assert look(after(s, move last.edits.clone())?) == "main m: b 0-1, d 1-3, a 3-5"
 }
 
 test "clips go in between two others of the main track" {

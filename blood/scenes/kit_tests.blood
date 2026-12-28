@@ -1,0 +1,95 @@
+/// Small projects and messages for the tests here.
+namespace scenes
+
+priv fn at(x: f64) -> tempo.Time { tempo.Time.seconds(x) }
+
+/// A clip from `start` for `length` seconds, of a file of 60.
+priv fn clip_from(id: str, move content: project.Content, start: f64, length: f64) -> project.Clip {
+    project.Clip { id: id.clone(), name: id.clone(), content, start: at(start), duration: at(length), source_duration: .Some(at(60.0)), trim_end: at(60.0 - length) }
+}
+
+priv fn track_of(id: str, move kind: project.TrackKind, move clips: Vec<project.Clip>) -> project.Track {
+    project.Track { id: id.clone(), name: id.clone(), kind, clips }
+}
+
+priv fn project_of(move scenes: Vec<project.Scene>) -> project.Client {
+    project.Client.alone(project.Project {
+        metadata: project.Metadata { id: "p" }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1920.0, height: 1080.0 } }
+        scenes: move scenes
+        current_scene: "s"
+    })
+}
+
+/// Two takes one after the other with a title over them, and a song.
+priv fn talk() -> project.Client {
+    project_of([project.Scene { id: "s", name: "Main", is_main: true, tracks: project.Tracks {
+        overlay: [track_of("titles", .Text, [project.Clip { id: "title", name: "title", content: .Text(.None), start: at(1.0), duration: at(3.0) }])]
+        main: track_of("main", .Video, [clip_from("a", .Video("rec"), 0.0, 10.0), clip_from("b", .Video("rec"), 10.0, 5.0)])
+        audio: [track_of("music", .Audio, [clip_from("song", .Sound("tune"), 0.0, 15.0)])]
+    } }])
+}
+
+/// Two cameras and a microphone of one talk. The second camera records from 4 to 30.
+priv fn recordings() -> project.Client {
+    project_of([project.Scene { id: "s", name: "Main", is_main: true, tracks: project.Tracks {
+        overlay: [track_of("second", .Video, [clip_from("guest", .Video("cam2"), 4.0, 26.0)])]
+        main: track_of("main", .Video, [clip_from("host", .Video("cam1"), 0.0, 40.0)])
+        audio: [track_of("mics", .Audio, [clip_from("mic", .Sound("mic"), 0.0, 40.0)])]
+    } }])
+}
+
+priv fn message(p: project.Project, name: str, line: str) -> feature.Reply {
+    let doc = std.json.Doc.parse(line) catch { _bad => return .Unknown }
+    call(name, doc.root(), "", p)
+}
+
+/// Sends a message and does what `core` does with the answer. Answers "ok" and the values, what a read says, or the
+/// line of a refusal.
+priv fn send(mut c: project.Client, name: str, line: str) -> str {
+    let reply = message(c.project, name, line)
+    match move reply {
+        .Does { label, edits, values } => match try c.run(label, move edits, .Strict) {
+            .Ok(_) => "ok ${values}",
+            .Err(why) => "project: ${why.message()}",
+        },
+        .Says { values, text } => if text.is_empty() { values } else { "${values}\n${text}" },
+        .Refuses { why } => why,
+        .Unknown => "unknown",
+    }
+}
+
+/// The clips of a scene, a track each, from the top: "titles: title 1-4; main: a 0-10, b 10-15".
+priv fn tracks_line(p: project.Project, scene: str) -> str {
+    let s = p.scene(scene) ?? return "no such scene"
+    let out: Vec<str> = []
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        let row: Vec<project.Clip> = [c.clone() for c in t.clips]
+        row.sort_by({ a, b => a.start.cmp(b.start) })
+        out.push("${t.name}: ${std.text.join(["${c.id} ${sec(c.start)}-${sec(c.end())}" for c in row], ", ")}")
+    }
+    std.text.join(out, "; ")
+}
+
+/// Some settings of a clip as "key value".
+priv fn settings(p: project.Project, scene: str, id: str, keys: Vec<str>) -> str {
+    let s = p.scene(scene) ?? return "no such scene"
+    let c = s.clip(id) ?? return "no such clip"
+    let out: Vec<str> = []
+    for key in keys {
+        if c.params.number(key) is .Some(x) { out.push("$key ${num(x)}") } else if c.params.text(key) is .Some(text) { out.push("$key $text") }
+    }
+    std.text.join(out, ", ")
+}
+
+priv fn scene_in(p: project.Project, id: str) -> project.Scene {
+    if p.scene(id) is .Some(s) { return s.to_owned() }
+    project.Scene { id: "none", tracks: project.Tracks { main: project.Track { id: "none", kind: .Video } } }
+}
+
+priv fn clip_of(p: project.Project, scene: str, id: str) -> project.Clip {
+    let s = scene_in(p, scene)
+    if s.clip(id) is .Some(c) { return c.to_owned() }
+    project.Clip { id: "none", content: .Text(.None) }
+}

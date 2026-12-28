@@ -1,0 +1,219 @@
+/// Which key starts which tool. A key is written in small letters with what is held before it, in the order
+/// ctrl, alt, shift: "s", "ctrl+shift+z", "alt+left", "shift+delete", "space", "=". One key has one tool.
+///
+/// The own style has a key for most tools. Another style lists tools with the keys its program gives them:
+/// a listed tool gets only those keys, a key another tool had goes to the listed one, and every other tool
+/// keeps its own key. A person's changes are kept as changes against that: keys given to a tool and default
+/// keys taken off one. So a new default reaches everybody, and the changes stay on top in every style.
+namespace shell
+
+/// A tool and its keys.
+@derive(Eq, Show)
+pub struct Bind { pub tool: str, pub keys: Vec<str> }
+
+/// A key a person gave a tool, or took off it.
+@derive(Eq, Show, std.Json)
+pub struct Change { pub tool: str, pub key: str }
+
+@derive(Eq, Show, std.Json)
+pub struct Changes { pub given: Vec<Change>, pub taken: Vec<Change> }
+
+pub fn Changes.none() -> Changes { Changes { given: [], taken: [] } }
+
+/// Why a key can't be given to a tool.
+@derive(Copy, Eq, Show)
+pub enum NoKey {
+    /// The browser keeps it for itself: the page never hears of it.
+    Browser
+    /// Escape, Enter and Tab always do what they do.
+    Fixed
+    /// There is no such tool, or the key is not written as a key.
+    Unknown
+}
+
+pub fn NoKey.message(why: NoKey) -> str {
+    match why {
+        .Browser => "The browser keeps this key"
+        .Fixed => "This key can't be changed"
+        .Unknown => "This is not a key"
+    }
+}
+
+priv fn bind(tool: str, keys: Vec<str>) -> Bind { Bind { tool: tool.clone(), keys: keys.clone() } }
+
+/// Every tool that can have a key, with its keys in the own style, in the order of the list of shortcuts.
+pub fn own_keys() -> Vec<Bind> {
+    [
+        bind("play", ["space"]), bind("split", ["s"]), bind("delete", ["delete"])
+        bind("delete-left", ["q"]), bind("delete-right", ["w"]), bind("cut-start", ["shift+q"])
+        bind("cut-out", ["shift+delete"]), bind("mark-in", ["i"]), bind("mark-out", ["o"])
+        bind("undo", ["ctrl+z"]), bind("redo", ["ctrl+shift+z", "ctrl+y"]), bind("save", ["ctrl+s"])
+        bind("cut", ["ctrl+x"]), bind("copy", ["ctrl+c"]), bind("paste", ["ctrl+v"]), bind("duplicate", ["ctrl+d"])
+        bind("group", ["ctrl+g"]), bind("ungroup", ["ctrl+shift+g"])
+        bind("note", ["m"]), bind("next-note", ["shift+m"]), bind("previous-note", ["ctrl+shift+m"])
+        bind("next-cut", ["down"]), bind("previous-cut", ["up"])
+        bind("nudge-back", ["alt+left"]), bind("nudge-on", ["alt+right"])
+        bind("nudge-far-back", ["alt+shift+left"]), bind("nudge-far-on", ["alt+shift+right"])
+        bind("zoom-in", ["="]), bind("zoom-out", ["-"]), bind("show-all", ["shift+z"])
+        bind("select-track", []), bind("select-after", []), bind("select-before", [])
+    ]
+}
+
+/// The tools a style lists, with the keys of its program.
+pub fn style_keys(kind: Kind) -> Vec<Bind> {
+    match kind {
+        .Own => []
+        .Premiere => [bind("split", ["ctrl+k"]), bind("show-all", ["\\"])]
+        .AfterEffects => [bind("split", ["ctrl+shift+d"])]
+        .Resolve => [bind("split", ["ctrl+b", "ctrl+\\"]), bind("nudge-back", [","]), bind("nudge-on", ["."])]
+        .Filmora => [bind("split", ["ctrl+b"]), bind("delete-left", ["alt+["]), bind("delete-right", ["alt+]"])]
+        .CapCut => [bind("split", ["ctrl+b"]), bind("delete-left", ["q"]), bind("delete-right", ["w"])]
+    }
+}
+
+priv fn without(keys: Vec<str>, key: str) -> Vec<str> { [one.clone() for one in keys if one != key] }
+priv fn has(keys: Vec<str>, key: str) -> bool { keys.any({ one => one == key }) }
+
+/// The keys of a style before a person changed any.
+pub fn defaults(kind: Kind) -> Vec<Bind> {
+    let out = own_keys()
+    for listed in style_keys(kind) {
+        for b in 0..out.len() {
+            if out[b].tool == listed.tool {
+                out[b].keys = listed.keys.clone()
+            } else {
+                for key in listed.keys { out[b].keys = without(out[b].keys, key) }
+            }
+        }
+    }
+    out
+}
+
+/// The keys that hold: the style's, with the person's changes on top.
+pub fn keys_of(kind: Kind, changes: Changes) -> Vec<Bind> {
+    let out = defaults(kind)
+    for off in changes.taken {
+        for b in 0..out.len() { if out[b].tool == off.tool { out[b].keys = without(out[b].keys, off.key) } }
+    }
+    for own in changes.given {
+        for b in 0..out.len() {
+            out[b].keys = without(out[b].keys, own.key)
+            if out[b].tool == own.tool { out[b].keys.push(own.key.clone()) }
+        }
+    }
+    out
+}
+
+/// The tool a key starts.
+pub fn tool_of(binds: Vec<Bind>, key: str) -> Option<str> {
+    for b in binds { if has(b.keys, key) { return .Some(b.tool.clone()) } }
+    .None
+}
+
+/// The keys of a tool. None for a tool that is not known.
+pub fn keys_for(binds: Vec<Bind>, tool: str) -> Vec<str> {
+    for b in binds { if b.tool == tool { return b.keys.clone() } }
+    []
+}
+
+/// Keys a page never gets: the browser opens, closes and changes its tabs and windows with them.
+priv const BROWSER: [str; 14] = [
+    "ctrl+t", "ctrl+n", "ctrl+w", "ctrl+shift+t", "ctrl+shift+n", "ctrl+shift+w", "ctrl+tab", "ctrl+shift+tab"
+    "ctrl+pageup", "ctrl+pagedown", "alt+f4", "ctrl+f4", "f11", "alt+tab"
+]
+priv const FIXED: [str; 3] = ["escape", "enter", "tab"]
+/// What can be held, in the order it is written.
+priv const HELD: [str; 3] = ["ctrl", "alt", "shift"]
+/// Keys with a name. Every other key is one sign.
+priv const NAMED: [str; 25] = [
+    "space", "delete", "backspace", "insert", "home", "end", "pageup", "pagedown", "left", "right", "up", "down"
+    "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "tab"
+]
+
+/// Whether `key` is written as this file writes keys.
+pub fn is_key(key: str) -> bool {
+    let parts = std.text.split(key, "+")
+    if parts.is_empty() { return false }
+    // "ctrl++" is Ctrl with the plus sign: the split leaves two empty parts at the end.
+    let last = parts[parts.len() - 1].clone()
+    let held = parts.len() - 1
+    if last.is_empty() {
+        if parts.len() < 2 || !parts[parts.len() - 2].is_empty() { return false }
+        last = "+"
+        held = parts.len() - 2
+    }
+    let next: u64 = 0
+    for i in 0..held {
+        let found = false
+        for h in next..HELD.len() { if HELD[h] == parts[i] { found = true; next = h + 1; break } }
+        if !found { return false }
+    }
+    if NAMED.any({ name => name == last }) || FIXED.any({ name => name == last }) { return true }
+    let signs: u64 = 0
+    for c in last.chars() {
+        // Capitals are written small, with shift.
+        if c <= 32 || (c >= 'A' && c <= 'Z') { return false }
+        signs += 1
+    }
+    signs == 1
+}
+
+priv fn refusal(key: str) -> Option<NoKey> {
+    if !is_key(key) { return .Some(NoKey.Unknown) }
+    if BROWSER.any({ one => one == key }) { return .Some(NoKey.Browser) }
+    let parts = std.text.split(key, "+")
+    let last = parts[parts.len() - 1].clone()
+    if FIXED.any({ one => one == last }) { return .Some(NoKey.Fixed) }
+    .None
+}
+
+priv fn drop_change(list: Vec<Change>, tool: str, key: str) -> Vec<Change> { [one.clone() for one in list if !(one.tool == tool && one.key == key)] }
+priv fn drop_key(list: Vec<Change>, key: str) -> Vec<Change> { [one.clone() for one in list if one.key != key] }
+
+/// Gives a tool a key in this style. The tool that had the key loses it.
+pub fn give(changes: Changes, kind: Kind, tool: str, key: str) -> Changes fails { NoKey } {
+    if refusal(key) is .Some(why) { fail why }
+    let usual = defaults(kind)
+    if !usual.any({ b => b.tool == tool }) { fail .Unknown }
+    let given = drop_key(changes.given, key)
+    let taken = drop_change(changes.taken, tool, key)
+    // A default key that was taken off comes back by itself; another one is written down.
+    if !has(keys_for(usual, tool), key) { given.push(Change { tool: tool.clone(), key: key.clone() }) }
+    Changes { given, taken }
+}
+
+/// Takes a key off a tool.
+pub fn take(changes: Changes, kind: Kind, tool: str, key: str) -> Changes {
+    let given = drop_change(changes.given, tool, key)
+    let taken = drop_change(changes.taken, tool, key)
+    if has(keys_for(defaults(kind), tool), key) { taken.push(Change { tool: tool.clone(), key: key.clone() }) }
+    Changes { given, taken }
+}
+
+/// Gives a tool the keys of the style back.
+pub fn restore(changes: Changes, tool: str) -> Changes {
+    Changes { given: [one.clone() for one in changes.given if one.tool != tool], taken: [one.clone() for one in changes.taken if one.tool != tool] }
+}
+
+/// A key as a person reads it: "Ctrl+Shift+Z", "Del", "Space".
+pub fn key_text(key: str) -> str {
+    if !is_key(key) { return key.clone() }
+    let parts = std.text.split(key, "+")
+    let last = parts[parts.len() - 1].clone()
+    let held = parts.len() - 1
+    if last.is_empty() { last = "+"; held = parts.len() - 2 }
+    let out = ""
+    for i in 0..held { out.push(if parts[i] == "ctrl" { "Ctrl+" } else if parts[i] == "alt" { "Alt+" } else { "Shift+" }) }
+    out.push(match last {
+        "delete" => "Del", "space" => "Space", "left" => "Left", "right" => "Right", "up" => "Up", "down" => "Down"
+        "backspace" => "Backspace", "insert" => "Ins", "home" => "Home", "end" => "End", "pageup" => "PgUp", "pagedown" => "PgDn"
+        _ => last.upper()
+    })
+    out
+}
+
+/// The first key of a tool, as a person reads it, or nothing.
+pub fn shown_key(binds: Vec<Bind>, tool: str) -> str {
+    let keys = keys_for(binds, tool)
+    if keys.is_empty() { "" } else { key_text(keys[0]) }
+}

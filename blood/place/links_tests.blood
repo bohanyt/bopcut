@@ -1,0 +1,103 @@
+/// Clips that go with others, or with a point of a video.
+namespace place
+
+test "an attached clip stays where it is seen, and goes along from then on" {
+    let c = with_params("photo", [("transform.positionX", 100.0), ("transform.rotate", 20.0)])
+    let was = where_is(c, "head", 1.0)
+    assert send(mut c, "attach", r#"{"clips":["head","box"],"to":"photo"}"#) == r#"{"clips":["head","box"],"to":"photo"}"#
+    assert where_is(c, "head", 1.0) == was
+    let _ = send(mut c, "set", r#"{"clip":"photo","dx":40}"#)
+    assert near(seen(c, "head", 1.0).x, 40.0) && near(seen(c, "box", 1.0).x, 40.0)
+    let _ = send(mut c, "detach", r#"{"clip":"head"}"#)
+    assert near(seen(c, "head", 1.0).x, 40.0) && clip(c, "head").links.attached.is_none()
+    assert send(mut c, "detach", r#"{"clip":"head"}"#) == "\"head\" goes with nothing. Leave it out."
+    assert send(mut c, "attach", r#"{"clip":"photo","to":"box"}"#).starts_with("A clip can't be attached to itself")
+}
+
+test "a controller moves the clips that go with it" {
+    let c = with_params("box", [("transform.scaleX", 0.1), ("transform.scaleY", 0.1), ("transform.positionX", -100.0)])
+    set(mut c, "head", [("transform.scaleX", 0.1), ("transform.scaleY", 0.1), ("transform.positionX", 100.0)])
+    let said = send(mut c, "attach", r#"{"clips":["box","head"],"to":"controller"}"#)
+    let to: Vec<str> = if clip(c, "box").links.attached is .Some(a) { a.to.clone() } else { [] }
+    assert to.len() == 1 && said.contains(to[0])
+    let one = clip(c, to[0])
+    assert one.content is .Graphic(kind) && kind == "controller" && one.start == tempo.Time.ZERO && one.duration == seconds(6.0) && near(one.params.number("transform.positionX") ?? 9.0, 0.0)
+    let _ = send(mut c, "set", "{\"clip\":\"${to[0]}\",\"turn\":90}")
+    assert near(seen(c, "box", 1.0).y, -100.0) && near(seen(c, "head", 1.0).y, 100.0)
+}
+
+/// The points of a way that goes across the picture, a tenth of a second apart, but for those from `gone` to `back`.
+priv fn points(gone: f64, back: f64) -> str {
+    let out: Vec<str> = []
+    for i in 0..=40 {
+        let t = i.to_f64() / 10.0
+        if t >= gone && t < back { out.push("[${animation.num(t)}]") } else { out.push("[${animation.num(t)},${animation.num(0.2 + t / 10.0)},0.5]") }
+    }
+    std.text.join(out, ",")
+}
+
+test "a clip stays by a point of a video, with few keyframes" {
+    let c = with_params("box", [("transform.scaleX", 0.1), ("transform.scaleY", 0.1), ("transform.positionX", -300.0), ("transform.positionY", 50.0)])
+    let said = send(mut c, "follow", "{\"clip\":\"box\",\"video\":\"clip\",\"points\":[${points(9.0, 9.0)}]}")
+    assert said.starts_with(r#"{"clip":"box","keys":2,"range":[0,4],"lost":[],"lostShare":0"#)
+    // The point goes from 0.2 to 0.6 of 1080 pixels, and the clip keeps its distance.
+    assert where_is(c, "box", 0.0) == "-300 50 0.1 0.1 0" && near(seen(c, "box", 4.0).x, 132.0) && near(seen(c, "box", 2.0).y, 50.0)
+    // The video goes elsewhere: the clip is still by the point.
+    let _ = send(mut c, "set", r#"{"clip":"clip","dy":100,"times":2}"#)
+    assert near(seen(c, "box", 4.0).y, 200.0) && near(seen(c, "box", 4.0).scale_x, 0.2)
+    // Dragged, it is further from the point on its whole way.
+    let was = [seen(c, "box", 0.0).x, seen(c, "box", 4.0).x]
+    let _ = send(mut c, "drag", r#"{"clip":"box","dx":20,"at":1}"#)
+    assert near(seen(c, "box", 0.0).x - was[0], 20.0) && near(seen(c, "box", 4.0).x - was[1], 20.0) && keys(c, "box", "transform.positionX") != ""
+    // Let go, it stays where it is then, without the keys.
+    let at = where_is(c, "box", 2.0)
+    let _ = send(mut c, "detach", r#"{"clip":"box","at":2}"#)
+    assert where_is(c, "box", 0.0) == at && keys(c, "box", "transform.positionX") == ""
+}
+
+test "on the point, growing and turning with it" {
+    let c = with_params("box", [("transform.scaleX", 0.1), ("transform.scaleY", 0.1), ("transform.positionX", 500.0)])
+    let _ = send(mut c, "follow", r#"{"clip":"box","video":"clip","on":true,"size":true,"turn":true,"points":[[0,0.5,0.5,1,0],[2,0.5,0.5,2,45],[4,0.5,0.5,2,90]]}"#)
+    assert where_is(c, "box", 0.0) == "0 0 0.1 0.1 0" && where_is(c, "box", 2.0) == "0 0 0.2 0.2 45" && where_is(c, "box", 4.0) == "0 0 0.2 0.2 90"
+    let _ = send(mut c, "set", r#"{"clip":"box","at":2,"scale":0.4}"#)
+    assert near(seen(c, "box", 0.0).scale_x, 0.2) && near(seen(c, "box", 4.0).scale_x, 0.4)
+}
+
+test "a clip waits where the point is lost, and jumps to it when it is back" {
+    let c = with_params("box", [("transform.scaleX", 0.1), ("transform.scaleY", 0.1)])
+    let said = send(mut c, "follow", "{\"clip\":\"box\",\"video\":\"clip\",\"on\":true,\"points\":[${points(1.0, 3.0)}]}")
+    assert said.contains(r#""lost":[[1,3]],"lostShare":0.5"#)
+    let waits = seen(c, "box", 1.0).x
+    assert near(waits, (0.29 - 0.5) * 1080.0) && near(seen(c, "box", 2.8).x, waits) && near(seen(c, "box", 3.0).x, 0.0)
+    // For a moment it goes straight on.
+    let short = send(mut c, "follow", "{\"clip\":\"box\",\"video\":\"clip\",\"on\":true,\"points\":[${points(1.0, 1.05)}]}")
+    assert short.contains(r#""lost":[]"#) && short.contains(r#""keys":2"#)
+    // Lost from the start, it waits where the point is seen first.
+    let late = send(mut c, "follow", "{\"clip\":\"box\",\"video\":\"clip\",\"on\":true,\"points\":[${points(0.0, 2.0)}]}")
+    assert late.contains(r#""lost":[[0,2]]"#) && near(seen(c, "box", 0.0).x, -108.0)
+}
+
+test "a new pick goes on from a second and leaves what was before" {
+    let c = with_params("box", [("transform.scaleX", 0.1), ("transform.scaleY", 0.1)])
+    let _ = send(mut c, "follow", "{\"clip\":\"box\",\"video\":\"clip\",\"on\":true,\"points\":[${points(9.0, 9.0)}]}")
+    let _ = send(mut c, "follow", r#"{"clip":"box","video":"clip","from":2,"points":[[2,0.8,0.5],[4,0.9,0.5]]}"#)
+    assert near(seen(c, "box", 1.0).x, (0.3 - 0.5) * 1080.0) && near(seen(c, "box", 2.0).x, 324.0) && near(seen(c, "box", 4.0).x, 432.0)
+    assert send(mut c, "follow", r#"{"clip":"box","video":"clip","from":2,"on":true,"points":[[2,0.8,0.5]]}"#).starts_with("With \"from\" the clip goes on as it did.")
+    assert send(mut c, "follow", r#"{"clip":"hey","video":"clip","from":2,"points":[[2,0.8,0.5]]}"#).contains("Leave \"from\" out")
+}
+
+test "what can't be followed" {
+    let c = alone()
+    for (line, why) in [
+        (r#"{"clip":"box","video":"photo","points":[[0,0.5,0.5]]}"#, "\"photo\" is a image."),
+        (r#"{"clip":"box","video":"clip","points":[[0,500,300]]}"#, "\"points\" goes from 0 to 1"),
+        (r#"{"clip":"box","video":"clip","points":[[0,0.5]]}"#, "\"points\" is a list of"),
+        (r#"{"clip":"box","video":"clip","points":[[0],[1]]}"#, "The point is not seen"),
+        (r#"{"clip":"box","video":"next","points":[[100,0.5,0.5]]}"#, "None of the \"points\""),
+        (r#"{"clip":"box","video":"clip","at":9,"points":[[0,0.5,0.5]]}"#, "\"at\" 9 is outside"),
+        (r#"{"clips":["box","hey"],"video":"clip","points":[[0,0.5,0.5]]}"#, "One \"clip\" follows a point"),
+    ] { assert send(mut c, "follow", line).starts_with(why) }
+    let _ = send(mut c, "attach", r#"{"clip":"clip","to":"box"}"#)
+    let said = send(mut c, "follow", r#"{"clip":"box","video":"clip","points":[[0,0.5,0.5]]}"#)
+    assert said.starts_with("\"clip\" goes with \"box\"")
+}

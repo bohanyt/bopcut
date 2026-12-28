@@ -1,0 +1,34 @@
+/// The messages of this package, for a person's interface and for an AI alike. Times are in seconds. `README.md`
+/// lists them.
+namespace scenes
+
+pub fn call(name: str, ask: std.json.DocNode, _body: [u8], p: project.Project) -> feature.Reply {
+    match try reply_to(name, ask, p) {
+        .Ok(reply) => reply,
+        .Err(refused) => feature.refuses(refused.why),
+    }
+}
+
+priv fn reply_to(name: str, ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    match name {
+        "kinds" => kinds(),
+        "read" => read(p),
+        "open" => open(ask, p)?,
+        "new" => make(ask, p)?,
+        "size" => resize(ask, p)?,
+        "rename" => rename(ask, p)?,
+        "delete" => delete(ask, p)?,
+        "fill" => fill(ask, p)?,
+        "cover" => cover(ask, p)?,
+        "cover_source" => cover_source(ask, p)?,
+        "subject" => subject(ask, p)?,
+        "compound" => compound(ask, p)?,
+        "uncompound" => uncompound(ask, p)?,
+        "multicam" => multicam(ask, p)?,
+        "angle" => switch_one(ask, p)?,
+        "angles" => switch_all(ask, p)?,
+        "cameras" => read_cameras(ask, p)?,
+        "camera" => set_camera(ask, p)?,
+        _ => .Unknown,
+    }
+}

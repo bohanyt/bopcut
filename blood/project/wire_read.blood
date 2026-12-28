@@ -153,6 +153,7 @@ priv fn read_edit(mut r: Reader, n: std.json.DocNode) -> Edit fails { Damage } {
         "removeScene" => .RemoveScene { id: text_at(mut r, n, "id")? },
         "replaceScene" => .ReplaceScene { id: text_at(mut r, n, "id")?, scene: Box.new(read_scene_value(mut r, n)?) },
         "setSettings" => .SetSettings { settings: Box.new(settings_value(mut r, n)?) },
+        "openScene" => .OpenScene { id: text_at(mut r, n, "id")? },
         _ => .In { scene: text_at(mut r, n, "scene")?, edit: read_scene_edit(mut r, n, name)? },
     }
     r.odd = .None

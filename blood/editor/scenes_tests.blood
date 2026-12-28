@@ -1,15 +1,13 @@
 /// Going into compound clips and back.
 namespace editor.window_tests
 
-fn stop(k: u64) -> ui.Id { root().child("path").child("stop").index(k) }
-
 /// The tracks start lower where the way back is shown.
 const INSIDE_DOWN: f32 = 396.0
 
 test "a double click opens a compound clip, and its name leads back" {
     let p = open_with(nested("s"))
     p.seek(5000)
-    assert !p.shows(root().child("path"))
+    assert p.app.lay_out().path.is_empty()
     p.press(clip(0, 2))
     p.press(clip(0, 2))
     assert p.app.path.len() == 2 && p.app.scene().id == "inner" && p.app.clips == 3
@@ -18,31 +16,35 @@ test "a double click opens a compound clip, and its name leads back" {
     assert p.rect(lane(0)).y == INSIDE_DOWN && p.app.tracks_y() == INSIDE_DOWN
     p.app.enter("c1")
     p.redraw()
-    assert p.app.scene().id == "deep" && p.shows(stop(2))
-    p.press(stop(1).child("back"))
+    // Two scenes to go back to, a mark after each, and the open one.
+    let laid = p.app.lay_out()
+    assert p.app.scene().id == "deep" && laid.path.len() == 5 && laid.path[0].says == "Back to Main scene" && laid.path[4].kind == "text"
+    p.says("path", "2") // the open one is no way back
+    assert p.app.scene().id == "deep"
+    p.says("path", "1")
     assert p.app.scene().id == "inner" && p.picked() == "c1"
-    p.press(stop(0).child("back"))
-    assert p.app.scene().id == "s" && p.app.playhead == 5000 * 120 && p.picked() == "c2" && !p.shows(root().child("path"))
+    p.says("path", "0")
+    assert p.app.scene().id == "s" && p.app.playhead == 5000 * 120 && p.picked() == "c2" && p.app.lay_out().path.is_empty()
 }
 
 test "a compound clip opens from the menu and from the button beside its name" {
     let p = open_with(nested("s"))
     p.right_click(clip(0, 2))
-    p.press(menu("open"))
+    p.command("open")
     assert p.app.scene().id == "inner" && p.app.menu is .None
     p.app.back_to(0)
     p.redraw()
     p.press(clip(0, 2))
-    p.press(root().child("details").child("open"))
+    p.says("details", "open")
     assert p.app.scene().id == "inner"
     p.right_click(clip(1, 2))
-    assert !p.shows(menu("open")) // a video
+    assert !p.offers("open") // a video
 }
 
 test "a project saved inside a compound clip opens there, with the way back" {
     let p = open_with(nested("deep"))
     assert p.app.path.len() == 3 && p.app.path[0].scene == "s" && p.app.path[1].scene == "inner" && p.app.scene().id == "deep"
-    p.press(stop(0).child("back"))
+    p.says("path", "0")
     assert p.app.scene().id == "s" && p.picked() == "c2"
 }
 
@@ -51,12 +53,12 @@ test "edits in a compound clip stay there, and undo works from outside" {
     p.app.enter("c2")
     p.redraw()
     p.press(clip(1, 2))
-    p.press(tool("delete"))
+    p.tool("delete")
     assert p.app.clips == 2
     p.app.back_to(0)
     p.redraw()
     assert p.app.clips == 3
-    p.press(tool("undo"))
+    p.tool("undo")
     p.app.enter("c2")
     assert p.app.clips == 3
 }

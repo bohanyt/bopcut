@@ -1,12 +1,8 @@
 /// Everything that is text and controls, as lists of parts: the toolbar, the way back out of a scene,
 /// the row at the bottom, a menu and a dialog. The page gets the lists as JSON (`Editor.lay_out`) and
-/// builds, lays out and draws them itself (`web/chrome.js`). Without a page, in tests, the toolkit lays
-/// the same lists out as boxes.
+/// builds, lays out and draws them itself (`web/chrome.js`), in rooms the window keeps free, and answers
+/// with `News.Press` and `News.Typed`.
 namespace editor
-
-/// Who lays the parts out.
-@derive(Copy, Eq, Show)
-pub enum Chrome { Boxes, Page }
 
 /// The rooms the page fills when it lays out, like `PREVIEW_SLOT`: the toolbar, the way back, the row
 /// at the bottom.
@@ -68,6 +64,11 @@ pub fn Editor.lay_out(s: Editor) -> Laid {
     Laid { look: s.theme.vars(), bar: s.bar_parts(), path, details: s.details_parts(), focus: s.wish.clone(), asked: s.wished, menu, about, x, y, dialog, title }
 }
 
+/// What a menu is about, for a screen reader.
+fn about_name(about: About) -> str {
+    match about { .Clip { .. } => "Clip", .Speed { .. } => "Speed", .Track { .. } => "Track" }
+}
+
 /// Reads what `Editor.laid` holds.
 pub fn read_laid(text: str) -> Option<Laid> {
     try { .Some(std.json.decode_bytes<Laid>(std.bytes.of_str(text))?) } catch { std.json.Bad { .. } => .None }
@@ -75,24 +76,16 @@ pub fn read_laid(text: str) -> Option<Laid> {
 
 /// Tells the page when what it lays out has changed. Runs after every message.
 fn Editor.lay(mut s: Editor) {
-    if !(s.chrome == Chrome.Page) {
-        s.laid = ""
-        return
-    }
     let now = std.json.encode(s.lay_out())
     if now == s.laid { return }
     s.laid = now
     s.laid_rev += 1
 }
 
-/// Gives a field the focus: the page's own (`key`), or the toolkit's (`id`).
-fn Editor.ask_focus(mut s: Editor, key: str, id: ui.Id, mut cmds: ui.Cmds<Msg>) {
-    if s.chrome == Chrome.Page {
-        s.wish = key.clone()
-        s.wished += 1
-    } else {
-        cmds.focus(id)
-    }
+/// Asks the page to give the field with this key the focus.
+fn Editor.ask_focus(mut s: Editor, key: str) {
+    s.wish = key.clone()
+    s.wished += 1
 }
 
 /// What typing in a field of the page sends. Nothing for a field that is not there any more.
@@ -127,15 +120,4 @@ fn Editor.pressed(s: Editor, part: str, key: str) -> Option<Msg> {
         for one in s.items(m.about) { if one.key == key && one.on { return .Some(Msg.Choose(one.does)) } }
     }
     .None
-}
-
-/// Draws one part of the toolbar as boxes of the toolkit. `does` is what a button sends.
-fn paint_part(s: Editor, p: Part, does: Option<Msg>, mut v: ui.View<Msg>) {
-    if p.kind == "button" {
-        if does is .Some(msg) { button(s, mut v, p.key, p.label, p.on, msg.clone()) }
-    } else if p.kind == "text" {
-        let _ = write(s, mut v, p.key, p.label, s.theme.time_text, s.theme.time_w, false)
-    } else {
-        v.space()
-    }
 }

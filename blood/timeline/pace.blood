@@ -127,6 +127,23 @@ priv fn push_after(s: project.Scene, how: How, mut w: Work, i: u64, was: tempo.T
 /// Lets a clip play `media` in place of its own: the same, backwards. It shows the same part of it, so what was
 /// cut off at its end is now cut off at its start. The sound taken out of the clip plays the new file too.
 pub fn reverse(s: project.Scene, how: How, mut ids: Ids, clip: str, media: str) -> Vec<project.Edit> fails { Refusal } {
+    play_remade(s, how, mut ids, clip, Remade { media: media.clone(), backwards: true })?
+}
+
+/// A file made from the one a clip plays, or that one again. Its time is that of the other less `zero`, or for one
+/// that goes backwards `zero` less that of the other.
+pub struct Remade {
+    pub media: str
+    pub backwards: bool = false
+    /// Without it 0, or for a file that goes backwards its length.
+    pub zero: Option<tempo.Time> = .None
+    /// Without it as long as the other.
+    pub length: Option<tempo.Time> = .None
+}
+
+/// Lets a clip show the same part of what it plays from another file, at the same place, length and speed. The sound
+/// taken out of the clip plays the new file too.
+pub fn play_remade(s: project.Scene, how: How, mut ids: Ids, clip: str, to: Remade) -> Vec<project.Edit> fails { Refusal } {
     let w = work_on(s)
     let i = pick(s, w, [clip.clone()])?[0]
     if !(old_clip(s, w, i).content is .Video(_) | .Sound(_)) { fail .NoSpeed }
@@ -139,19 +156,26 @@ pub fn reverse(s: project.Scene, how: How, mut ids: Ids, clip: str, media: str) 
     for j in all {
         let from = w.pieces[j].trim_start
         let end = piece_media_end(s, w, j)
-        let length = old_clip(s, w, j).source_duration ?? end.add(w.pieces[j].trim_end)
-        w.pieces[j].trim_start = length.sub(end).max(tempo.Time.ZERO)
-        w.pieces[j].trim_end = from
+        let length = to.length ?? old_clip(s, w, j).source_duration ?? end.add(w.pieces[j].trim_end)
+        let zero = to.zero ?? if to.backwards { length } else { tempo.Time.ZERO }
+        w.pieces[j].trim_start = (if to.backwards { zero.sub(end) } else { from.sub(zero) }).max(tempo.Time.ZERO)
+        w.pieces[j].trim_end = length.sub(if to.backwards { zero.sub(from) } else { end.sub(zero) }).max(tempo.Time.ZERO)
         w.pieces[j].touched = true
         w.pieces[j].asked = j == i
         change(s, mut w, j) { mut c =>
-            c.content = if c.content is .Video(_) { .Video(media.clone()) } else { .Sound(media.clone()) }
-            if c.retime is .Some(r) { c.retime = .Some(mirrored(r, length)) }
+            c.content = if c.content is .Video(_) { .Video(to.media.clone()) } else { .Sound(to.media.clone()) }
+            if to.length.is_some() { c.source_duration = to.length }
+            if c.retime is .Some(r) { c.retime = .Some(if to.backwards { mirrored(r, zero) } else { sooner(r, zero) }) }
         }
     }
     // The captions stay where they are: the words have no other time to go to.
     for j in 0..w.old { if old_clip(s, w, j).links.caption_of is .Some(id) && id == clip { w.pieces[j].touched = true } }
     finish(s, how, mut ids, move w)?
+}
+
+/// The ramp in a file that starts `by` later.
+priv fn sooner(r: project.Retime, by: tempo.Time) -> project.Retime {
+    project.Retime { points: [project.SpeedPoint { time: x.time.sub(by), ..x.clone() } for x in r.points], ..r.clone() }
 }
 
 /// The ramp from its other end. The way between two points belongs to the point it starts at, so it moves over;

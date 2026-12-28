@@ -130,10 +130,10 @@ It was made for native windows; the browser host is its youngest part. Our trial
 ### Decision: canvas for the work surfaces, the page for text
 
 - **Canvas, from the toolkit's draw list:** timeline, ruler, waveforms, keyframe lanes, curves, meters, the handles over the preview. Dense, custom, pointer-heavy. This is where a canvas wins.
-- **Page elements, from the same Blood view tree:** panels, menus, dialogs, fields, lists and tooltips, entirely. Blood lays out boxes and says what text goes in which box in which style; the host puts real elements there. The browser shapes, falls back between fonts, draws emoji, cuts with "…", selects, zooms, translates and reads aloud.
-- **Names on the timeline canvas** (a clip's name, a track's label) are drawn there by the browser as whole strings: measured whole, kept by text and style, and cut where the browser's own grapheme segments end. No page element per clip.
+- **Page elements, laid out by the page:** panels, menus, dialogs, fields, lists and tooltips, entirely. Blood says what is in them, as lists of parts with a key, a label and a state, and keeps a room free in the window for each row or panel; the page builds real elements there, lays them out with its own style sheet, and answers with a press or with what was typed. The browser shapes, falls back between fonts, draws emoji, cuts with "…", selects, zooms, translates and reads aloud. Blood laying out boxes for the page to fill with text was tried and taken out (NOTES.md, "Text and controls are the page's").
+- **Texts on the timeline canvas** (a clip's name, a track's label, the times of the ruler) are drawn there by the browser as whole strings: measured whole, kept by text and style, and cut where the browser's own grapheme segments end. No page element per clip.
 - **One owner of focus: the page's.** The canvas takes focus as one element and says which clip is current; it never keeps a second focus of its own.
-- **Blood never adds letters up.** Where layout needs a width, the host measures the whole text once and answers it; until then Blood uses a guess and lays out again. Proof 3 is why:
+- **Blood never adds letters up.** Only a text on the canvas needs a width from Blood's side: the host measures the whole text once and answers it; until then Blood uses a guess and lays out again. Proof 3 is why:
 
 | Text | Letters added up, against the width drawn | Cuts that fall inside one character |
 |---|---|---|
@@ -305,7 +305,7 @@ Proof 3, and the open issues in section 3.
 
 - **Likely:** certain with everything on the canvas. **Bad:** broken for Arabic, Indic scripts and emoji, and shut for screen readers.
 - **Test:** F5.
-- **Turn:** already taken: text is page text. If the mixed layer shows seams (focus order, a menu under a canvas), move all of the chrome to page elements and keep the canvas for the timeline and the preview.
+- **Turn:** taken, both steps. Text became page text, the mixed layer showed its seams (a menu that is no menu to a screen reader, Tab 20 times to a clip), and all of the chrome is page elements now; the canvas keeps the timeline and the preview.
 
 ### 7.6 Size and start time
 

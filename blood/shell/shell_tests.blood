@@ -1,0 +1,196 @@
+/// The rules of the frame's data: every style is whole, the keys follow the rules of the list of shortcuts,
+/// the words are all there, and no place is squeezed away by a drag.
+namespace shell
+
+priv fn keys_text(binds: Vec<Bind>, tool: str) -> str { std.text.join(keys_for(binds, tool), " ") }
+
+test "there are six styles, each with its key, and an unknown key is the own style" {
+    assert KINDS.len() == 6
+    for k in KINDS { assert kind_of(k.key()) == k && !k.name().is_empty() && style(k).kind == k }
+    assert kind_of("nothing") == .Own && kind_of("capcut") == .CapCut
+}
+
+test "the own style leaves the timeline where it was" {
+    let own = style(.Own)
+    assert own.sizes.side_w == 172.0 && own.sizes.toolbar_h == 46.0 && own.sizes.ruler_h == 28.0 && own.stands.upper_part == 0.42
+    assert !own.stands.signs && !own.stands.player && own.stands.tools == .Above
+}
+
+test "every style has the places and the tools it needs" {
+    for k in KINDS {
+        let st = style(k).stands
+        assert st.upper.any({ place => place == .Preview })
+        assert st.bin_below || st.upper.any({ place => place == .Bin })
+        assert st.upper.any({ place => place == .Settings })
+        // Every tool of the bar is one of the list of keys, or room, or what only the bar has.
+        let known = own_keys()
+        for tool in st.bar {
+            assert tool == "|" || tool == "~" || tool == "time" || known.any({ b => b.tool == tool })
+        }
+        assert st.bar.any({ tool => tool == "split" }) && st.bar.any({ tool => tool == "undo" })
+        // Play is among the tools or under the preview, never in both.
+        assert st.bar.any({ tool => tool == "play" }) != st.player
+    }
+}
+
+test "what the styles are known for is in their data" {
+    assert style(.Premiere).stands.tools == .Beside && style(.Premiere).stands.names == .Lettered && style(.Premiere).stands.whole_bar
+    assert style(.Resolve).stands.name_below && style(.Resolve).stands.whole_bar && style(.Resolve).tones.playhead == 0xe8483c
+    assert style(.AfterEffects).stands.names == .Numbered && style(.AfterEffects).sizes.film_row_h == style(.AfterEffects).sizes.row_h
+    assert style(.Filmora).stands.scissors && style(.Filmora).stands.whole_bar
+    assert style(.CapCut).stands.cover && style(.CapCut).stands.lengths
+    // A gap on the main track stays in three of them.
+    for k in KINDS { assert style(k).stands.closes_gaps == !(k == .Premiere || k == .AfterEffects || k == .Resolve) }
+}
+
+test "one key has one tool in every style" {
+    for k in KINDS {
+        let binds = defaults(k)
+        for a in 0..binds.len() {
+            for key in binds[a].keys {
+                assert is_key(key)
+                for b in 0..binds.len() { assert a == b || !binds[b].keys.any({ one => one == key }) }
+            }
+        }
+    }
+}
+
+test "a tool with a key in the own style has one in every style" {
+    let own = own_keys()
+    for k in KINDS {
+        let binds = defaults(k)
+        for b in own { assert b.keys.is_empty() || !keys_for(binds, b.tool).is_empty() }
+    }
+}
+
+test "a listed tool has only the keys of its program, and the key goes to it" {
+    let cap = defaults(.CapCut)
+    assert keys_text(cap, "split") == "ctrl+b" && tool_of(cap, "s").is_none() && keys_text(cap, "delete-left") == "q"
+    let own = defaults(.Own)
+    assert keys_text(own, "split") == "s" && keys_text(own, "redo") == "ctrl+shift+z ctrl+y"
+    // Resolve moves with comma and point; the far moves keep the own keys.
+    let res = defaults(.Resolve)
+    assert keys_text(res, "nudge-back") == "," && keys_text(res, "nudge-far-back") == "alt+shift+left"
+}
+
+test "no style uses a key the browser keeps" {
+    for k in KINDS {
+        for b in defaults(k) {
+            for key in b.keys { assert (try give(Changes.none(), k, b.tool, key)) is .Ok(_) }
+        }
+    }
+}
+
+test "a key a person gives a tool is taken off the one that had it, in every style" {
+    let mine = give(Changes.none(), .Own, "note", "s")?
+    assert mine.given.len() == 1 && mine.taken.is_empty()
+    let own = keys_of(.Own, mine)
+    assert keys_text(own, "note") == "m s" && keys_text(own, "split") == ""
+    // In another style the change is still there, on top of that style's keys.
+    let cap = keys_of(.CapCut, mine)
+    assert keys_text(cap, "note") == "m s" && keys_text(cap, "split") == "ctrl+b"
+}
+
+test "a default key taken off is kept as taken, and giving it back forgets that" {
+    let off = take(Changes.none(), .Own, "split", "s")
+    assert off.taken.len() == 1 && keys_text(keys_of(.Own, off), "split") == ""
+    let back = give(off, .Own, "split", "s")?
+    assert back == Changes.none() && keys_text(keys_of(.Own, back), "split") == "s"
+    // A key that was given and is taken off again leaves nothing behind.
+    let given = give(Changes.none(), .Own, "split", "k")?
+    assert take(given, .Own, "split", "k") == Changes.none()
+    assert restore(give(off, .Own, "split", "k")?, "split") == Changes.none()
+}
+
+test "keys of the browser, fixed keys and what is no key are refused" {
+    assert (try give(Changes.none(), .Own, "split", "ctrl+w")) is .Err(.Browser)
+    assert (try give(Changes.none(), .Own, "split", "escape")) is .Err(.Fixed)
+    assert (try give(Changes.none(), .Own, "split", "shift+ctrl+s")) is .Err(.Unknown)
+    assert (try give(Changes.none(), .Own, "split", "S")) is .Err(.Unknown)
+    assert (try give(Changes.none(), .Own, "fly", "f")) is .Err(.Unknown)
+    assert is_key("ctrl++") && is_key("alt+left") && is_key("f2") && is_key("\\") && !is_key("") && !is_key("ctrl+") && !is_key("ab")
+}
+
+test "a key reads as a person writes it" {
+    assert key_text("ctrl+shift+z") == "Ctrl+Shift+Z" && key_text("delete") == "Del" && key_text("alt+left") == "Alt+Left"
+    assert key_text("space") == "Space" && key_text("=") == "=" && key_text("ctrl++") == "Ctrl++"
+    assert shown_key(defaults(.CapCut), "split") == "Ctrl+B" && shown_key(defaults(.Own), "select-track") == ""
+}
+
+test "English says the text itself, Indonesian what the table has" {
+    let en = words_of(.English, .Own)
+    let id = words_of(.Indonesian, .Own)
+    assert en.say("Split") == "Split" && id.say("Split") == "Bagi" && id.say("Undo") == "Undo"
+    assert id.say("A text nobody wrote down") == "A text nobody wrote down"
+    assert id.fill("Mute {1}", "Video") == "Bisukan Video" && en.fill_two("{1} to {2}", "0:01.0", "0:02.0") == "0:01.0 to 0:02.0"
+}
+
+test "every text of the table has both languages, once" {
+    let all = table()
+    for i in 0..all.len() {
+        assert !all[i].en.is_empty() && !all[i].id.is_empty()
+        // What changes in a text is there in both.
+        assert all[i].en.contains("{1}") == all[i].id.contains("{1}") && all[i].en.contains("{2}") == all[i].id.contains("{2}")
+        for j in 0..i { assert all[j].en != all[i].en }
+    }
+}
+
+test "a style's own names are for texts of the table" {
+    let all = table()
+    for one in style_names() {
+        assert all.any({ w => w.en == one.own }) && !one.en.is_empty() && !one.id.is_empty()
+    }
+    let cap = words_of(.Indonesian, .CapCut)
+    assert cap.say("Undo") == "Urungkan" && cap.say("Split") == "Bagi"
+    // The names of an English program stay English.
+    assert words_of(.Indonesian, .Premiere).say("Note") == "Marker" && words_of(.English, .Resolve).say("Media") == "Media Pool"
+}
+
+test "every tab has a name in the table" {
+    let all = table()
+    for k in KINDS {
+        for one in tabs(k) { assert all.any({ w => w.en == one.name }) && !one.feature.is_empty() }
+        assert tabs_in(k, .Settings).len() == 1 && tabs_in(k, .Bin).len() >= 6
+    }
+    assert tabs_in(.CapCut, .Bin).any({ one => one.feature == "transitions" }) && !tabs_in(.Own, .Bin).any({ one => one.feature == "transitions" })
+}
+
+test "the places share the row, and the preview keeps its least" {
+    for k in KINDS {
+        let st = style(k).stands
+        let sizes: [f32; 6] = [320.0, 700.0, 1000.0, 1100.0, 1440.0, 2560.0]
+        for width in sizes {
+            let w = widths(st, Dragged {}, width)
+            assert w.bin + w.preview + w.settings == width
+            assert w.bin == 0.0 || w.bin >= BIN_LEAST
+            assert w.settings == 0.0 || w.settings >= SETTINGS_LEAST
+            assert width < 700.0 || w.preview >= PREVIEW_LEAST
+            assert bin_beside(st, Dragged {}, width) <= std.num.max(width - TIMELINE_LEAST, 0.0)
+        }
+    }
+    // A narrow window leaves the settings out first, then the bin.
+    let own = style(.Own).stands
+    assert widths(own, Dragged {}, 500.0).settings == 0.0 && widths(own, Dragged {}, 500.0).bin > 0.0
+    assert widths(own, Dragged {}, 320.0).bin == 0.0 && widths(own, Dragged {}, 320.0).preview == 320.0
+}
+
+test "a dragged line is kept as a part of the window, within limits" {
+    let own = style(.Own).stands
+    let d = drag(Dragged {}, .Bin, 300.0, 1000.0)
+    assert d.bin == 0.3 && widths(own, d, 1000.0).bin == 300.0 && widths(own, d, 2000.0).bin == 600.0
+    assert drag(d, .Bin, 5.0, 1000.0).bin == PART_LEAST && drag(d, .Upper, 990.0, 1000.0).upper == PART_MOST
+    assert upper_part(own, Dragged {}) == 0.42 && upper_part(own, drag(Dragged {}, .Upper, 500.0, 1000.0)) == 0.5
+    assert let_go(d, .Bin) == Dragged {} && drag(d, .Bin, 10.0, 0.0) == d
+    // Dragged far, the bin still leaves the preview its least.
+    let wide = drag(Dragged {}, .Bin, 800.0, 1000.0)
+    assert widths(own, wide, 1000.0).preview >= PREVIEW_LEAST
+}
+
+test "the settings come back as they were kept, and nonsense gives the first ones" {
+    let mine = Settings { kind: .CapCut, tongue: .Indonesian, dragged: Dragged { upper: 0.5, bin: 0.25, settings: 0.0 }, changes: give(Changes.none(), .CapCut, "note", "n")? }
+    assert read_settings(mine.text()) == mine
+    assert read_settings("") == Settings {} && read_settings("{\"style\":3}") == Settings {}
+    // A size out of its limits is as if it was never dragged.
+    let odd = Settings { dragged: Dragged { upper: 7.0, bin: 0.01, settings: 0.3 } }
+    assert read_settings(odd.text()).dragged == Dragged { upper: 0.0, bin: 0.0, settings: 0.3 }
+}

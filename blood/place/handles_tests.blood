@@ -1,0 +1,156 @@
+/// What the handles in the preview do.
+namespace place
+
+/// A frame of 1000 by 1000 in which "box" and "head" (as a square) are 100 pixels large.
+priv fn squares() -> project.Client {
+    let p = film()
+    p.settings.canvas = project.Size { width: 1000.0, height: 1000.0 }
+    p.scenes[0].tracks.overlay[2].clips[0].content = .Graphic("ellipse")
+    let c = project.Client.alone(p)
+    set(mut c, "box", [("transform.scaleX", 0.1), ("transform.scaleY", 0.1), ("transform.positionX", -100.0)])
+    set(mut c, "head", [("transform.scaleX", 0.1), ("transform.scaleY", 0.1), ("transform.positionX", 100.0)])
+    c
+}
+
+test "a drag moves clips, keyed at the playhead" {
+    let c = squares()
+    assert send(mut c, "drag", r#"{"clip":"box","from":[10,10],"to":[45,0]}"#).starts_with(r#"{"dx":35,"dy":-10,"clip":"box""#)
+    assert where_is(c, "box", 1.0) == "-65 -10 0.1 0.1 0" && where_is(c, "head", 1.0) == "100 0 0.1 0.1 0"
+    let _ = send(mut c, "drag", r#"{"clip":"box","dx":30,"dy":12,"line":true}"#)
+    assert where_is(c, "box", 1.0) == "-35 -10 0.1 0.1 0"
+    key(mut c, "head", "transform.positionX", [(0.0, 0.0), (4.0, 100.0)])
+    let _ = send(mut c, "drag", r#"{"clips":["box","head"],"dx":10,"at":2}"#)
+    assert keys(c, "head", "transform.positionX") == "0=0 2=60 4=100" && keys(c, "box", "transform.positionX") == "" && where_is(c, "box", 1.0) == "-25 -10 0.1 0.1 0"
+    // One that changes nothing is no step.
+    assert send(mut c, "drag", r#"{"clip":"box","dx":0,"dy":0}"#).starts_with(r#"says {"dx":0,"dy":0"#)
+}
+
+test "a drag goes on from where it began: the last step is all that counts" {
+    let c = squares()
+    let start = c.project.clone()
+    for dx in ["10", "25", "40"] {
+        let reply = message(start, "drag", "{\"clip\":\"box\",\"dx\":${dx}}")
+        let .Does { edits, .. } = reply else { return assert false }
+        let after = start.clone()
+        let done = try after.apply_all(edits.clone())
+        assert done is .Ok(_)
+        if dx == "40" { assert after.scenes[0].clip("box") is .Some(k) && k.params.number("transform.positionX") == .Some(-60.0) }
+    }
+}
+
+test "clips of a group move together, but for one that is alone, hidden or locked" {
+    let c = squares()
+    let _ = try c.run("group", [project.Edit.set_clip("s", "box", .Group(.Some("g"))), project.Edit.set_clip("s", "head", .Group(.Some("g")))], .Strict)
+    let _ = send(mut c, "drag", r#"{"clip":"box","dx":10}"#)
+    assert seen(c, "box", 1.0).x == -90.0 && seen(c, "head", 1.0).x == 110.0
+    let _ = send(mut c, "drag", r#"{"clip":"box","dx":10,"alone":true}"#)
+    assert seen(c, "box", 1.0).x == -80.0 && seen(c, "head", 1.0).x == 110.0
+    let _ = try c.run("lock", [project.Edit.set_clip("s", "head", .Locked(true))], .Strict)
+    let _ = send(mut c, "drag", r#"{"clip":"box","dx":10}"#)
+    assert seen(c, "box", 1.0).x == -70.0 && seen(c, "head", 1.0).x == 110.0
+    assert send(mut c, "drag", r#"{"clip":"head","dx":10,"alone":true}"#).starts_with("None of these clips can be dragged")
+}
+
+test "a drag stops at the frame, its middle, and other clips" {
+    let c = squares()
+    let said = send(mut c, "drag", r#"{"clip":"box","dx":94,"dy":3,"snap":8}"#)
+    assert said.contains(r#""lines":[{"vertical":0},{"horizontal":0}]"#) && where_is(c, "box", 1.0) == "0 0 0.1 0.1 0"
+    assert send(mut c, "drag", r#"{"clip":"box","dx":-444,"snap":8}"#).contains(r#"{"vertical":-500}"#)
+    assert seen(c, "box", 1.0).x == -450.0
+    // Its right edge at the left one of the other: 100 - 50 - 50.
+    let _ = send(mut c, "drag", r#"{"clip":"box","dx":445,"dy":200,"snap":8,"others":true}"#)
+    assert seen(c, "box", 1.0).x == 0.0 && seen(c, "box", 1.0).y == 200.0
+    let _ = send(mut c, "drag", r#"{"clip":"box","dx":-396,"snap":8,"safe":[0.05,0.05,0.95,0.95]}"#)
+    assert seen(c, "box", 1.0).x == -400.0
+    assert !send(mut c, "drag", r#"{"clip":"box","dx":46}"#).contains("lines")
+}
+
+test "a mirrored clip stops as its size says, and several go the same way" {
+    let c = squares()
+    set(mut c, "box", [("transform.scaleX", -0.6), ("transform.positionX", 6.0)])
+    let _ = send(mut c, "drag", r#"{"clips":["box","head"],"dx":-5,"snap":8,"alone":true}"#)
+    // The box around both goes from -294 to 306.
+    assert seen(c, "box", 1.0).x == 0.0 && seen(c, "head", 1.0).x == 94.0 && seen(c, "box", 1.0).scale_x == -0.6
+}
+
+test "a corner sizes both ways, a side one, and the middle stays" {
+    let c = squares()
+    let _ = send(mut c, "resize", r#"{"clip":"box","handle":"bottom-right","from":[-50,50],"to":[0,100]}"#)
+    assert where_is(c, "box", 1.0) == "-100 0 0.2 0.2 0"
+    let _ = send(mut c, "resize", r#"{"clip":"box","handle":"right","from":[0,0],"to":[50,70]}"#)
+    assert where_is(c, "box", 1.0) == "-100 0 0.3 0.2 0"
+    let _ = send(mut c, "resize", r#"{"clip":"box","handle":"top","from":[-100,-100],"to":[-100,-50]}"#)
+    assert where_is(c, "box", 1.0) == "-100 0 0.3 0.1 0"
+    set(mut c, "box", [("transform.rotate", 90.0), ("transform.scaleX", -0.3)])
+    // Its left side is at the bottom now, as it is mirrored.
+    let _ = send(mut c, "resize", r#"{"clip":"box","handle":"left","from":[-100,150],"to":[-100,300]}"#)
+    assert where_is(c, "box", 1.0) == "-100 0 -0.6 0.1 90"
+    let _ = send(mut c, "resize", r#"{"clip":"box","handle":"bottom-right","from":[-50,50],"to":[-150,-50]}"#)
+    assert near(seen(c, "box", 1.0).scale_y, 0.01) && seen(c, "box", 1.0).scale_x < 0.0
+}
+
+test "several clips are sized and turned around the middle of them all" {
+    let c = squares()
+    let _ = send(mut c, "resize", r#"{"clips":["box","head"],"handle":"bottom-right","from":[150,50],"to":[300,100]}"#)
+    assert where_is(c, "box", 1.0) == "-200 0 0.2 0.2 0" && where_is(c, "head", 1.0) == "200 0 0.2 0.2 0"
+    let _ = send(mut c, "turn", r#"{"clips":["box","head"],"from":[0,-100],"to":[100,0]}"#)
+    assert where_is(c, "box", 1.0) == "0 -200 0.2 0.2 90" && where_is(c, "head", 1.0) == "0 200 0.2 0.2 90"
+}
+
+test "a clip that shows gets a key, one that doesn't goes along as a whole" {
+    let c = squares()
+    key(mut c, "box", "transform.scaleX", [(0.0, 0.2), (2.0, 0.4)])
+    key(mut c, "next", "transform.scaleX", [(0.0, 0.2), (2.0, 0.4)])
+    let _ = send(mut c, "resize", r#"{"clips":["box","next"],"times":2,"at":1}"#)
+    assert keys(c, "box", "transform.scaleX") == "0=0.2 1=0.6 2=0.4" && keys(c, "next", "transform.scaleX") == "0=0.4 2=0.8"
+}
+
+test "a size stops at a line, for a turned side near the pointer" {
+    let c = squares()
+    set(mut c, "box", [("transform.positionX", 0.0), ("transform.scaleX", 0.5), ("transform.scaleY", 0.5)])
+    let said = send(mut c, "resize", r#"{"clip":"box","handle":"right","from":[250,0],"to":[495,0],"snap":8}"#)
+    assert said.contains(r#""lines":[{"vertical":-500},{"vertical":0},{"vertical":500},{"horizontal":0}]"#) && near(seen(c, "box", 1.0).scale_x, 1.0) && seen(c, "box", 1.0).scale_y == 0.5
+    set(mut c, "box", [("transform.scaleX", 0.5), ("transform.rotate", 60.0)])
+    // Its edge moves half as fast as the pointer across, so the line may pull it by 16 pixels, no more.
+    for to in ["500", "560", "566", "580"] {
+        let free = squares()
+        set(mut free, "box", [("transform.positionX", 0.0), ("transform.scaleX", 0.5), ("transform.scaleY", 0.5), ("transform.rotate", 60.0)])
+        let line = "{\"clip\":\"box\",\"handle\":\"right\",\"times\":${animation.num((std.json.Value.as_f64(std.json.Value.parse(to)?) ?? 0.0) / 250.0)},\"snap\":8}"
+        let _ = send(mut free, "resize", line)
+        let wanted = (std.json.Value.as_f64(std.json.Value.parse(to)?) ?? 0.0) / 500.0
+        assert abs(seen(free, "box", 1.0).scale_x - wanted) * 500.0 <= 16.1
+    }
+}
+
+test "a turn stops upright and lying, and only changes the turn" {
+    let c = squares()
+    let _ = send(mut c, "turn", r#"{"clip":"box","by":88,"snap":3}"#)
+    assert where_is(c, "box", 1.0) == "-100 0 0.1 0.1 90"
+    let _ = send(mut c, "turn", r#"{"clip":"box","by":-20,"snap":3}"#)
+    assert where_is(c, "box", 1.0) == "-100 0 0.1 0.1 70"
+    // From just left of upright to just right of it is a small turn, not a full round.
+    let _ = send(mut c, "turn", r#"{"clip":"box","from":[-200,1],"to":[-200,-1]}"#)
+    assert abs(seen(c, "box", 1.0).turn - 71.146) < 0.01
+}
+
+test "the middle of what shows stays, not that of an empty frame around it" {
+    let c = squares()
+    let line = r#"{"clip":"box","times":2,"areas":{"box":[0,0,0.5,0.5]}}"#
+    let _ = send(mut c, "resize", line)
+    // What shows lies 25 to the left and up; at twice the size that is 50.
+    assert where_is(c, "box", 1.0) == "-75 25 0.2 0.2 0"
+}
+
+test "a clip that goes with another one is dragged to where the pointer is" {
+    let c = squares()
+    set(mut c, "head", [("transform.rotate", 90.0), ("transform.scaleX", 0.5), ("transform.scaleY", 0.5)])
+    let _ = send(mut c, "attach", r#"{"clip":"box","to":"head"}"#)
+    let _ = send(mut c, "set", r#"{"clip":"head","turnBy":45,"times":2}"#)
+    let was = seen(c, "box", 1.0)
+    let _ = send(mut c, "drag", r#"{"clip":"box","dx":30,"dy":-20}"#)
+    let now = seen(c, "box", 1.0)
+    assert near(now.x - was.x, 30.0) && near(now.y - was.y, -20.0) && near(now.turn, was.turn)
+    // Both at once: the one that follows doesn't go twice as far.
+    let _ = send(mut c, "drag", r#"{"clips":["box","head"],"dx":10}"#)
+    assert near(seen(c, "box", 1.0).x - now.x, 10.0)
+}

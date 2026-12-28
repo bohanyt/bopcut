@@ -4,8 +4,6 @@
 // press or with what was typed. So the browser gives them what it gives every page: text in any
 // writing, the order of Tab, names and states for a screen reader, typing with an input method, and
 // a dialog that keeps the rest of the page out of reach.
-//
-// With `?chrome=boxes` the toolkit lays the same lists out as boxes instead, as it does in tests.
 import { chrome, inject, onFrame, send, wake } from "./bridge.js";
 import { EV } from "./ui/abi.js";
 
@@ -193,6 +191,11 @@ function strip(box, part, surface) {
 	});
 	box.addEventListener("input", ({ target }) => {
 		send({ kind: "typed", key: target.dataset.key, text: target.value });
+	});
+	// Done with a text: what was typed is one step, and others see it from here on.
+	box.addEventListener("focusout", ({ target }) => {
+		if (target instanceof HTMLInputElement)
+			send({ kind: "done", key: target.dataset.key });
 	});
 	box.addEventListener("keydown", (event) => {
 		if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented)

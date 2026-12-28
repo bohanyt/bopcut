@@ -1,4 +1,6 @@
 import { equal } from "../lib/checks.mjs";
+import { FILM, SOUND } from "../lib/page.mjs";
+import { trapOnAMove } from "../lib/trap.mjs";
 
 /** Whether the browser has a real graphics card for the page, and not one made of software. */
 const hasCard = (page) =>
@@ -53,42 +55,56 @@ export default async function (page, check) {
 		await empty.close();
 	});
 	await check(
-		"when the module breaks down the page says so and stops",
+		"when the module breaks down in the middle of a drag, the editor starts again and nothing is lost",
 		async () => {
-			// Makes the module's `tell_surface` fail as a trap does, from `breakNow` on.
-			const prepare = () => {
-				const { instantiate } = WebAssembly;
-				WebAssembly.instantiate = async (...args) => {
-					const { module, instance } = await instantiate.apply(
-						WebAssembly,
-						args,
-					);
-					const tell_surface = (...words) => {
-						if (window.breakNow) throw new WebAssembly.RuntimeError("made up");
-						return instance.exports.tell_surface(...words);
-					};
-					return {
-						module,
-						instance: { exports: { ...instance.exports, tell_surface } },
-					};
-				};
-			};
-			const broken = await page.another({ prepare });
-			await broken.tab.evaluate(() => {
-				window.breakNow = true;
-				editor.send({ kind: "note", text: "hello" });
-				editor.send({ kind: "note", text: "again" });
+			const again = await page.another({ prepare: trapOnAMove });
+			const { tab } = again;
+			const span = async (name) =>
+				(await again.clip(name)).says.slice(name.length + 2);
+			const says = (part) =>
+				again.until(
+					(part) => editor.texts().some((run) => run.text.includes(part)),
+					`a line with "${part}"`,
+					8000,
+					part,
+				);
+			// Something to lose: a deleted clip, a place, and a clip that is held.
+			await again.click(490, SOUND);
+			await again.key("Delete");
+			equal((await again.report()).clips, 9, "clips before");
+			await again.seek(9000);
+			await tab.mouse.move(700, FILM);
+			await tab.mouse.down();
+			await tab.mouse.move(720, FILM);
+			await tab.mouse.move(740, FILM);
+			await again.wait(300);
+			equal(await span("Reaction"), "0:12.0 to 0:17.0", "while it is held");
+			await tab.evaluate(() => {
+				window.trapNext = true;
 			});
-			await broken.wait(300);
-			const says = await broken.tab.textContent("#error");
-			if (!says.startsWith("The editor stopped."))
-				throw Error(`it says "${says}"`);
-			equal(await broken.report(), null, "report");
-			const uncaught = broken.errors.filter((error) =>
-				error.startsWith("Error"),
-			);
-			if (uncaught.length > 1) throw Error(uncaught[1]);
-			await broken.close();
+			await tab.mouse.move(760, FILM);
+			await says("The editor started again.");
+			await again.look("started-again");
+			equal(await tab.evaluate(() => editor.host().traps), 1, "traps");
+			await tab.mouse.up();
+			await again.settle();
+			// The project, the place and the files are there; the drag stays as far as it got.
+			const state = await again.report();
+			equal(state.clips, 9, "clips after");
+			equal(state.playhead, 9000 * 120, "playhead");
+			equal(state.selected, 1, "selected clips");
+			equal(await span("Reaction"), "0:12.0 to 0:17.0", "the held clip");
+			equal(await tab.evaluate(() => editor.filmsReady()), true, "film strips");
+			// The history is there too, and the editor goes on.
+			await again.key("Control+z");
+			equal(await span("Reaction"), "0:11.0 to 0:16.0", "after one undo");
+			await again.key("Control+z");
+			equal((await again.report()).clips, 10, "after two");
+			await again.drag([700, FILM], [683, FILM]);
+			equal(await span("Reaction"), "0:10.5 to 0:15.5", "a drag afterwards");
+			equal(await tab.textContent("#error"), "", "the page's error");
+			await again.close();
+			return "1 trap, 2 undos back to the start";
 		},
 	);
 }

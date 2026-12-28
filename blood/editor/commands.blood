@@ -13,7 +13,19 @@ pub enum Command {
     Speeds, Speed { rate: f64 }
     Reverse, Rename, Delete
     CloseGap, CloseGaps, AddVideo, AddText, AddSound, TrackUp, TrackDown, RenameTrack, RemoveTrack
+    /// At the playhead: what is left or right of it goes, and what follows closes up. `CutStart` leaves the
+    /// rest of the clip where the clip began.
+    DeleteLeft, DeleteRight, CutStart
+    /// The part between In and Out goes, or the selected clips with the room they took.
+    CutOut, MarkIn, MarkOut
+    NextCut, PreviousCut, NextNote, PreviousNote
+    /// One frame, or five.
+    NudgeBack, NudgeOn, NudgeFarBack, NudgeFarOn
+    SelectTrack, SelectAfter, SelectBefore
 }
+
+/// How many frames the far nudge goes.
+const FAR_NUDGE: i64 = 5
 
 /// What a menu is about: a clip, its speed, or the track `id` at a time. A track without an id is the empty
 /// ground below them all.
@@ -67,6 +79,9 @@ priv fn Editor.speed_items(s: Editor, id: str) -> Vec<Item> {
 priv fn Editor.track_items(s: Editor, id: str, at: i64) -> Vec<Item> {
     let out: Vec<Item> = [s.paste_item()]
     let known = s.scene().track(id).is_some()
+    if known { out.push(Item { key: "all", label: "Select track", on: !timeline.clips_on(s.scene(), id).is_empty(), does: .SelectTrack }) }
+    out.push(Item { key: "after", label: "Select from playhead", on: s.clips > 0, does: .SelectAfter })
+    out.push(Item { key: "before", label: "Select up to playhead", on: s.clips > 0, does: .SelectBefore })
     if known {
         let gaps = timeline.gaps(s.scene(), .Some(id.clone()))
         if s.gap_at(id, at).is_some() { out.push(Item { key: "gap", label: "Close this gap", does: .CloseGap }) }
@@ -127,7 +142,7 @@ priv fn Editor.moves(s: Editor, id: str, up: bool) -> bool {
 }
 
 /// Does a command, from the menu that is open or from a key.
-fn Editor.choose(mut s: Editor, c: Command, mut cmds: ui.Cmds<Msg>) {
+fn Editor.choose(mut s: Editor, c: Command) {
     let menu = std.mem.take(mut s.menu)
     let clip = ""
     let track = ""
@@ -138,7 +153,8 @@ fn Editor.choose(mut s: Editor, c: Command, mut cmds: ui.Cmds<Msg>) {
     }
     match c {
         .Open => s.enter(clip)
-        .Split => s.split()
+        // From the menu of a clip it is about that clip.
+        .Split => s.split(!clip.is_empty())
         .Cut => s.cut()
         .Copy => { let _ = s.take_along() }
         .Paste => s.paste()
@@ -150,7 +166,7 @@ fn Editor.choose(mut s: Editor, c: Command, mut cmds: ui.Cmds<Msg>) {
         .Speeds => {}
         .Speed { rate } => s.set_speed(clip, rate)
         .Reverse => s.ask_reversed(clip)
-        .Rename => { s.pick(clip, false); s.ask_focus("name $clip", name_field(clip), mut cmds) }
+        .Rename => { s.pick(clip, false); s.ask_focus("name $clip") }
         .Delete => s.delete()
         .CloseGap => s.close_gap(track, at)
         .CloseGaps => s.close_gaps(track)
@@ -159,7 +175,24 @@ fn Editor.choose(mut s: Editor, c: Command, mut cmds: ui.Cmds<Msg>) {
         .AddSound => s.add_track(track, .Audio)
         .TrackUp => s.move_track(track, true)
         .TrackDown => s.move_track(track, false)
-        .RenameTrack => s.ask_track_name(track, mut cmds)
+        .RenameTrack => s.ask_track_name(track)
         .RemoveTrack => s.remove_track(track)
+        .DeleteLeft => s.cut_side(.Right, "Delete left")
+        .DeleteRight => s.cut_side(.Left, "Delete right")
+        .CutStart => s.cut_side(.RightAtStart, "Cut off start")
+        .CutOut => s.cut_out()
+        .MarkIn => s.mark(false)
+        .MarkOut => s.mark(true)
+        .NextCut => s.go(false, true)
+        .PreviousCut => s.go(false, false)
+        .NextNote => s.go(true, true)
+        .PreviousNote => s.go(true, false)
+        .NudgeBack => s.nudge(-1)
+        .NudgeOn => s.nudge(1)
+        .NudgeFarBack => s.nudge(-FAR_NUDGE)
+        .NudgeFarOn => s.nudge(FAR_NUDGE)
+        .SelectTrack => s.select_all(timeline.clips_on(s.scene(), track))
+        .SelectAfter => s.select_beside(track, true)
+        .SelectBefore => s.select_beside(track, false)
     }
 }

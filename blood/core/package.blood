@@ -5,6 +5,6 @@ Package {
     name: "core"
     entry: "core.wasm.root"
     caps: []
-    deps: [Dep { name: "project" }, Dep { name: "tempo" }, Dep { name: "feature" }, Dep { name: "agent" }, Dep { name: "animation" }, Dep { name: "example" }, Dep { name: "export" }, Dep { name: "looks" }, Dep { name: "media" }, Dep { name: "model" }, Dep { name: "review" }, Dep { name: "text" }]
+    deps: [Dep { name: "project" }, Dep { name: "tempo" }, Dep { name: "timeline" }, Dep { name: "feature" }, Dep { name: "agent" }, Dep { name: "animation" }, Dep { name: "example" }, Dep { name: "export" }, Dep { name: "looks" }, Dep { name: "media" }, Dep { name: "model" }, Dep { name: "place" }, Dep { name: "review" }, Dep { name: "scenes" }, Dep { name: "sound" }, Dep { name: "text" }]
     ffi: Ffi { symbols: ["core_*"] }
 }

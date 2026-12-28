@@ -22,6 +22,9 @@ pub struct Settings {
     pub background: Params = Params {}
     /// Of motion blur, in degrees. 180 when left out.
     pub shutter_angle: Option<f64> = .None
+    /// By the id of a file, which of its audio tracks plays, counted from 0. A file that is not here plays its
+    /// first. Its clips have the number too (`AUDIO_TRACK`), and new ones get it from here: `with_audio_tracks`.
+    pub audio_tracks: Params = Params {}
     pub layout: Layout = Layout {}
 }
 
@@ -53,6 +56,7 @@ pub struct ViewState {
 priv fn says_the_usual(s: Settings) -> bool {
     s.fps == tempo.Rate.AT_30 && s.canvas == DEFAULT_CANVAS && s.canvas_mode.is_none() && s.last_custom_canvas.is_none()
         && s.original_canvas.is_none() && !s.canvas_chosen && !s.ripples_main && s.background.is_empty() && s.shutter_angle.is_none()
+        && s.audio_tracks.is_empty()
 }
 
 priv fn read_size(mut r: Reader, n: std.json.DocNode) -> Size fails { Damage } {
@@ -115,9 +119,9 @@ priv fn write_fps(mut w: Writer, rate: tempo.Rate) {
     write_pair(mut w, "numerator", rate.numerator.to_f64(), "denominator", rate.denominator.to_f64())
 }
 
-priv const SETTINGS_FIELDS: [str; 9] = [
+priv const SETTINGS_FIELDS: [str; 10] = [
     "fps", "canvasSize", "canvasSizeMode", "lastCustomCanvasSize", "originalCanvasSize", "canvasSizeChosen", "ripplesMain",
-    "background", "shutterAngle",
+    "background", "shutterAngle", "audioTracks",
 ]
 
 priv fn read_settings(mut r: Reader, n: std.json.DocNode) -> Settings fails { Damage } {
@@ -134,6 +138,7 @@ priv fn read_settings(mut r: Reader, n: std.json.DocNode) -> Settings fails { Da
             // The editor takes a background that isn't an object as none.
             "background" => if at.is_object() { s.background = read_params(mut r, at)? } else { r.odd = .Some("") },
             "shutterAngle" => s.shutter_angle = .Some(read_number(mut r, at)?),
+            "audioTracks" => s.audio_tracks = read_params(mut r, at)?,
             _ => return false,
         }
         true
@@ -154,6 +159,8 @@ priv fn write_settings(mut w: Writer, s: Settings) {
             "ripplesMain" => write_switch(mut w, s.ripples_main),
             "background" => if wants(w, !s.background.is_empty()) { write_params(mut w, s.background) },
             "shutterAngle" => write_number_opt(mut w, s.shutter_angle),
+            // Most projects have none, so a new file doesn't say so.
+            "audioTracks" => if w.listed || !s.audio_tracks.is_empty() { write_params(mut w, s.audio_tracks) },
             _ => {}
         }
     }

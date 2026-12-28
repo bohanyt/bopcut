@@ -271,6 +271,7 @@ priv fn cut_in_two(s: project.Scene, mut w: Work, mut ids: Ids, i: u64, at: temp
     right.duration = right.duration.sub(by)
     right.trim_start = middle
     stop_fade(mut right, "fadeIn")
+    stop_preset(mut right, "animation.in")
     shift_keys(mut right, by)
     own_keys(mut right, mut ids)
     let new = put_new(mut w, move right, w.pieces[i].row)
@@ -281,8 +282,21 @@ priv fn cut_in_two(s: project.Scene, mut w: Work, mut ids: Ids, i: u64, at: temp
     w.pieces[i].trim_end = w.pieces[i].trim_end.add(end.sub(middle))
     w.pieces[i].touched = true
     w.pieces[i].asked = true
-    if clip_of(s, w, i).params.get_view("fadeOut").is_some() { change(s, mut w, i) { mut c => stop_fade(mut c, "fadeOut") } }
+    if clip_of(s, w, i).params.entries_view().any({ x => x.key == "fadeOut" || x.key.starts_with("animation.out") }) {
+        change(s, mut w, i) { mut c =>
+            stop_fade(mut c, "fadeOut")
+            stop_preset(mut c, "animation.out")
+        }
+    }
     new
+}
+
+/// Takes the animation of one side away, with its length.
+priv fn stop_preset(mut c: project.Clip, side: str) {
+    if !c.params.entries_view().any({ x => x.key.starts_with(side) }) { return }
+    let left = project.Params.new()
+    for x in c.params.entries_view() { if !x.key.starts_with(side) { left.set(x.key, x.value.clone()) } }
+    c.params = left
 }
 
 priv fn stop_fade(mut c: project.Clip, key: str) { if c.params.get_view(key).is_some() { c.params.set(key, .Number(0.0)) } }
@@ -290,7 +304,12 @@ priv fn stop_fade(mut c: project.Clip, key: str) { if c.params.get_view(key).is_
 /// Takes clips away, with their captions and the parts of their transitions. Sound taken out of them stays.
 pub fn delete(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>) -> Vec<project.Edit> fails { Refusal } {
     let w = work_on(s)
-    for i in pick(s, w, clips)? { take_away(how, mut w, i) }
+    let picked = pick(s, w, clips)?
+    for i in picked { take_away(how, mut w, i) }
+    for i in picked {
+        let .Some(into) = old_clip(s, w, i).links.transition_of else { continue }
+        if find_piece(s, w, into) is .Some(j) { end_cut(s, mut w, i, heirs(w, j)) }
+    }
     finish(s, how, mut ids, move w)?
 }
 

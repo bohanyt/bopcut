@@ -9,29 +9,37 @@ test "a new window has an empty project that can be saved" {
 }
 
 test "a project is saved as it was, also after a look around" {
-    let text = nested("s")
+    let text = sample()
     let p = open_with(text)
-    p.press(tool("in"))
-    p.app.enter("c2")
-    p.app.back_to(0)
+    p.tool("in")
     p.key(115, 1)
-    assert p.app.saves == 1 && p.app.clips == 3 // Ctrl+S saves, it doesn't split.
-    assert project.save(p.app.work.project) == text
+    assert p.app.saves == 1 && p.app.clips == 10 // Ctrl+S saves, it doesn't split.
+    assert p.app.file_text() == text
+    // A file with compound clips is put right when it opens. Going into one and back changes nothing.
+    let q = open_with(nested("s"))
+    let before = q.app.file_text()
+    q.app.enter("c2")
+    q.app.back_to(0)
+    assert q.app.clips == 3 && q.app.file_text() == before
 }
 
 test "a changed project is saved with the change and its new length" {
     let p = open()
     p.press(clip(2, 10))
-    p.press(tool("delete"))
+    p.tool("delete")
     p.key(115, 1)
-    let again = project.open(project.save(p.app.work.project))?
+    assert p.app.saves == 1
+    let before = project.save(p.app.work.project)
+    let again = project.open(p.app.file_text())?
     assert again.scenes[0].clip("c10").is_none() && again.metadata.duration.ticks == 16000 * 120
+    // Writing the length into the file is no change of the project.
+    assert project.save(p.app.work.project) == before
 }
 
 test "a file that can't be opened says why and changes nothing" {
     let p = open()
     p.press(clip(1, 2))
-    p.press(tool("delete"))
+    p.tool("delete")
     for (text, why) in [("{}", "\"version\" is missing"), ("", "the file is empty"), ("{\"version\":30}", "older version"), (sample().replace("\"duration\":360000", "\"duration\":\"long\""), "duration")] {
         p.tell_project(text)
         assert p.app.note.starts_with("Can't open the project. ") && p.app.note.contains(why)

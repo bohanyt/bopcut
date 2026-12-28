@@ -166,6 +166,8 @@ priv fn camera_scene(s: project.Scene, w: Work, mut ids: Ids, reels: Vec<Reel>, 
         for i in r.clips {
             let c = old_clip(s, w, i).to_owned()
             c.start = c.start.sub(zero)
+            // The track says whether a camera is heard. One whose sound was taken out is heard through that sound.
+            if !r.sound && !reels.any({ x => x.sound && x.media == r.media }) { c.source_audio = true }
             drop_links(mut c, { id => used.contains(id) })
             t.clips.push(move c)
         }

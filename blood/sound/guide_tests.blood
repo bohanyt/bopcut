@@ -1,0 +1,61 @@
+/// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
+namespace sound
+
+priv const GUIDE: [str; 19] = [
+    r#"{"do":"sound.set","clip":"take","louder":6}"#,
+    r#"{"do":"sound.set","clip":"song","volume":-18,"fadeIn":1,"fadeOut":2}"#,
+    r#"{"do":"sound.duck","clip":"song","speech":[[0.5,3.2],[4,7.1]],"amount":-12}"#,
+    r#"{"do":"sound.mute","clip":"a2"}"#,
+    r#"{"do":"sound.normalize","measured":{"take":-23.4,"a2":-19},"to":"voice"}"#,
+    r#"{"do":"sound.clean","clip":"take"}"#,
+    r#"{"do":"sound.effect","clip":"take","effect":"reverb","style":"bathroom","mix":20}"#,
+    r#"{"do":"sound.effect","clip":"take","effect":"radio"}"#,
+    r#"{"do":"sound.kinds","effect":"reverb"}"#,
+    r#"{"do":"sound.copy","from":"take","clips":["a2"]}"#,
+    r#"{"do":"sound.order","clip":"take","order":["reverb","voice"]}"#,
+    r#"{"do":"sound.clear","clip":"a2"}"#,
+    r#"{"do":"sound.read","clip":"take"}"#,
+    r#"{"do":"sound.beats","clip":"song","at":[0.5,1,1.5,2,2.5,3,3.5,4,4.5,5],"bar":0}"#,
+    r#"{"do":"sound.cut_to_beats","clips":["take","a2","a3"],"every":4,"ripple":true}"#,
+    r#"{"do":"sound.snap","at":2.4,"reach":0.5}"#,
+    r#"{"do":"sound.apart","clip":"take"}"#,
+    r#"{"do":"sound.together","clip":"take"}"#,
+    r#"{"do":"sound.recording","clip":"take","number":1}"#,
+]
+
+/// Sends a line as the server does: "do" names the message.
+priv fn follow_guide(mut c: project.Client, line: str) -> str {
+    let doc = std.json.Doc.parse(line) catch { _bad => return "no JSON" }
+    let name = doc.root().get("do") ?? return "no \"do\""
+    let sent = name.as_str() ?? return "no \"do\""
+    send(mut c, std.text.strip_prefix(sent, "sound.") ?? sent.clone(), line)
+}
+
+/// Three takes on the main track over a song.
+priv fn film() -> project.Client {
+    let main: Vec<project.Clip> = [clip_from("take", .Video("recording"), 0.0, 6.0), clip_from("a2", .Video("recording"), 6.0, 6.0), clip_from("a3", .Video("recording"), 12.0, 6.0)]
+    project.Client.alone(project_with(move main, [clip_from("song", .Sound("tune"), 0.0, 20.0)]))
+}
+
+test "every line of the guides runs" {
+    let c = film()
+    for line in GUIDE {
+        let said = follow_guide(mut c, line)
+        // A read answers its values, everything else a step.
+        let reads = line.contains("sound.kinds") || line.contains("sound.read") || line.contains("sound.snap")
+        assert said.starts_with(if reads { "{" } else { "ok " })
+    }
+}
+
+test "the wishes of the guides: a louder voice, music that makes way for it, and cuts on the beat" {
+    let c = film()
+    let _ = follow_guide(mut c, GUIDE[0])
+    assert settings(c.project, "take", "volume") == "volume 6"
+    let _ = follow_guide(mut c, GUIDE[1])
+    assert settings(c.project, "song", "") == "volume -18, fadeIn 1, fadeOut 2"
+    let _ = follow_guide(mut c, GUIDE[2])
+    assert keys_line(c.project, "song").starts_with("0:-18 0.35:-18 0.5:-30 3.2:-30")
+    for line in GUIDE { if line.contains("sound.beats") || line.contains("cut_to_beats") { assert follow_guide(mut c, line).starts_with("ok ") } }
+    // The bar at 0.5 is too near for the first clip, and after the last one a clip keeps its length.
+    assert spans(c.project, "main") == "take 0-2.5, a2 2.5-4.5, a3 4.5-10.5"
+}
