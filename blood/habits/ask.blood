@@ -1,0 +1,67 @@
+/// Reading a message, and what all messages here have in common.
+namespace habits
+
+/// Why a message is refused, with what to send instead.
+priv struct No { why: str }
+
+priv fn no(why: str) -> No { No { why: why.clone() } }
+
+priv fn field_text(ask: std.json.DocNode, key: str) -> Option<str> fails { No } {
+    let read = feature.text(ask, key) catch { wrong => fail no(wrong.why) }
+    read
+}
+
+priv fn field_flag(ask: std.json.DocNode, key: str) -> Option<bool> fails { No } {
+    let read = feature.flag(ask, key) catch { wrong => fail no(wrong.why) }
+    read
+}
+
+/// The text under `key` of something the server filled in or kept. What is odd there is passed over.
+priv fn word_in(n: std.json.DocNode, key: str) -> str {
+    let read = feature.text(n, key) catch { _wrong => return "" }
+    read ?? ""
+}
+
+priv fn number_in(n: std.json.DocNode, key: str) -> f64 {
+    let read = feature.number(n, key) catch { _wrong => .None }
+    read ?? 0.0
+}
+
+priv fn flag_in(n: std.json.DocNode, key: str) -> bool {
+    let read = feature.flag(n, key) catch { _wrong => .None }
+    read ?? false
+}
+
+/// Only a person decides about rules. An agent asks them, and sends on what they say.
+priv fn only_person(ask: std.json.DocNode) fails { No } {
+    if !(field_flag(ask, "person")? ?? false) { fail no("Only the person decides about their rules. Ask them, and when they say yes send this again with \"person\":true.") }
+}
+
+/// The day of `"now"`, which the server fills in: "2026-01-02".
+priv fn day_of(ask: std.json.DocNode) -> str {
+    let now = word_in(ask, "now")
+    if now.len() >= 10 { now[0..10].clone() } else { "" }
+}
+
+/// A number for somebody who reads it.
+priv fn short(x: f64) -> str {
+    let out = ""
+    let much = std.f64.abs(x)
+    std.text.push_f64_trimmed(mut out, x, if much >= 10.0 { 0 } else if much >= 1.0 { 1 } else { 2 })
+    out
+}
+
+/// A number as it is kept.
+priv fn num(x: f64) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, x, 3)
+    out
+}
+
+/// The middle one of some numbers, the lower of two. 0 for none.
+priv fn middle(numbers: Vec<f64>) -> f64 {
+    if numbers.is_empty() { return 0.0 }
+    let all = numbers.clone()
+    all.sort_by({ a, b => tempo.Time.seconds(a).cmp(tempo.Time.seconds(b)) })
+    all[(all.len() - 1) / 2]
+}

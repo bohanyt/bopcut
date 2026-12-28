@@ -1,0 +1,28 @@
+/// The messages of this package. None changes the project: what is learnt belongs to the person, so it lies in the
+/// library, which the server hands over and keeps. `README.md` lists them.
+namespace habits
+
+pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
+    match try reply_to(name, ask, body, p) {
+        .Ok(reply) => reply,
+        .Err(refused) => feature.refuses(refused.why),
+    }
+}
+
+priv fn reply_to(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { No } {
+    match name {
+        "gather" => gather(ask, body, p)?,
+        "take_over" => take_over(ask, body)?,
+        "start" => start(ask),
+        "list" => list_rules(ask),
+        "accept" => accept(ask)?,
+        "turn_down" => turn_down(ask)?,
+        "write" => write_rule(ask)?,
+        "forget" => forget(ask)?,
+        "switch" => switch_to(ask)?,
+        "panel" => panel(ask)?,
+        "press" => press(ask)?,
+        "typed" => typed(ask, body)?,
+        _ => .Unknown,
+    }
+}

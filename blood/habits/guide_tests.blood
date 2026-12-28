@@ -1,0 +1,19 @@
+/// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
+namespace habits
+
+priv const GUIDE: [str; 4] = [
+    r#"{"do":"habits.write","text":"No music under the talking","person":true}"#,
+    r#"{"do":"habits.write","rule":"own1","text":"Music only where nobody talks","person":true}"#,
+    r#"{"do":"habits.list"}"#,
+    r#"{"do":"habits.forget","rule":"own1","person":true}"#,
+]
+
+test "every line of the guides runs" {
+    let h = shelf()
+    for line in GUIDE {
+        let doc = std.json.Doc.parse(line) catch { _bad => continue }
+        let name = if doc.root().get("do") is .Some(n) { n.as_str() ?? "" } else { "" }
+        assert ask(mut h, std.text.strip_prefix(name, "habits.") ?? name.clone(), line, "").starts_with("{")
+    }
+    assert h.book.contains("rules") && !h.book.contains("own1")
+}

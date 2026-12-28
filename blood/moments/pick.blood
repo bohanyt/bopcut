@@ -138,14 +138,28 @@ priv fn pick(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     }
     let sound = x.kind == "audio"
     let clip = ""
-    if clip_called(s, pick_name(g.key)) is .Some(old) {
-        if is_shown(.Some(old.clone()), x) { fail no(SAME) }
-        if is_locked(s, old.id) { fail no("Locked: ${old.id}. Only a person unlocks a clip or its track. Leave it as it is.") }
-        let theirs = persons_part(old)
-        if !may && !theirs.is_empty() { fail said(.Persons { clip: old.id.clone(), fields: theirs }, s) }
+    let left: Vec<str> = []
+    if clip_for(s, g) is .Some(found) {
+        if is_shown(.Some(found.clone()), x) { fail no(SAME) }
+        if is_locked(s, found.id) { fail no("Locked: ${found.id}. Only a person unlocks a clip or its track. Leave it as it is.") }
+        let place = place_of(s, found)
+        if !may {
+            let all: Vec<str> = [found.id.clone()]
+            for id in place.rest { all.push(id.clone()) }
+            for id in all {
+                let piece = s.clip(id) ?? continue
+                let theirs = persons_part(piece)
+                if !theirs.is_empty() { fail said(.Persons { clip: id.clone(), fields: theirs }, s) }
+            }
+        }
+        make_whole(mut t, place)?
+        left = place.left.clone()
+        let old = place.whole.clone()
+        // The clips there are now: the pieces are one.
+        let now = t.p.scenes[0].clone()
         clip = old.id.clone()
         if is_sound(old) == sound {
-            let new = clip_of(g, x, old.start, room_after(s, old), t.how)?
+            let new = clip_of(g, x, old.start, room_after(now, old), t.how)?
             let c = old.clone()
             c.content = new.content.clone()
             c.name = new.name.clone()
@@ -193,6 +207,8 @@ priv fn pick(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let v = feature.Values.new()
     v.text("card", x.id)
     v.text("clip", clip)
+    // Pieces of the one before that somebody moved away or changed: they still show it.
+    if !left.is_empty() { v.json("left", list_json(left)) }
     if t.p.scenes[0].clip(clip) is .Some(c) {
         v.number("start", c.start.to_seconds())
         v.number("length", c.duration.to_seconds())
