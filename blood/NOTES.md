@@ -6,8 +6,10 @@ The editor's new parts, written in [Blood](https://blood-lang.org) 0.0.25.
 | --- | --- |
 | `clock/` | Frame rates, times in ticks (120,000 a second), timecodes |
 | `project/` | A project as typed data: open, save, find, change; steps of several writers, undo per writer |
+| `core/` | One project behind bytes: the calls and answers of `core.wasm`, for a page, a server and a tool |
 | `editor/` | The interface: timeline, details, menu, theme. All looks are in `theme.blood` |
 | `web/` | The page around it: drawing, files, video, preview |
+| `web/host/` | The JavaScript that owns a module: memory, the journal, what happens after a trap |
 | `check/` | Checks of the built page in a real browser |
 | `pkg/` | The toolkit, copied from Blood. Don't edit it |
 
@@ -32,6 +34,17 @@ blood build editor.wasm.root --cdylib --target wasm32-unknown-unknown -o web/edi
 node check/exports.mjs                            # the module has what the page calls
 node check/run.mjs                                # clicks through the page in Chrome; names of subjects run only those
 sh check/vm-tests.sh                              # the tests of editor/ without a C compiler
+```
+
+The module of one project, and its host:
+
+```sh
+blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o web/host/tests/out/core.wasm
+blood build core.wasm.check_root --cdylib --target wasm32-unknown-unknown -o web/host/tests/out/core-check.wasm   # with the exports that trap on purpose
+node --test "web/host/tests/*.test.mjs"                         # the host on a stand-in for the module, no compiler needed
+CORE_WASM=web/host/tests/out/core-check.wasm node --test "web/host/tests/*.test.mjs"   # on the real module
+TRAPS=500 node --test web/host/tests/traps.test.mjs             # fewer forced traps than the 10,000
+sh web/host/tests/run.sh                                        # all of it, as the Blood host workflow runs it
 ```
 
 The **Blood** workflow builds the module and runs all of this. Its `blood-page` artifact is the page with the module.
@@ -162,6 +175,92 @@ Measured in the VM on 3,000 clips, held by `@budget` in `size_tests.blood`:
 
 To measure natively (`speed_tests.blood` needs Clang): `Client.run` of a one-clip edit; `undo`; `receive` with 1, 10 and 100 unanswered steps, as each step of another writer makes the page read and apply those again; the comparison of a clip with many keyframes when it is removed; `Log.propose`.
 
+## The module of one project: `core` and `web/host`
+
+`core.Session` holds one project as a writer (`project.Client`) or as the log (`project.Log`). A host outside wasm memory sends a call and reads the answer; it never reaches into the project. `core/exports.blood` is the module: `core_open`, `core_call(handle, bytes)`, `core_answer(handle, room)`, `core_close`, `core_format`.
+
+### Calls and answers, format 1
+
+One line of JSON, a line break, then bytes that are passed on as they are. The answer has the same form.
+
+```
+{"v":1,"do":"run","label":"Rename","mode":"forced"}
+[{"do":"setClip","scene":"s","id":"c1","set":"name","to":"B"}]
+
+{"v":1,"ok":true,"seq":4,"send":[[4,212]],"writer":"tab-1","seen":12,"next":5,"waiting":1,"open":false,"quiet":false,"undo":"Rename"}
+{"v":1,"writer":"tab-1","seq":4,…}
+```
+
+| `do` | First line | After it | The answer |
+| --- | --- | --- | --- |
+| `open` | `as`: `writer` (`writer`, `seen`, `next`), `alone` (`next`) or `log` (`last`, `answered`) | the file's text | where the project stands |
+| `close`, `state` | | | |
+| `save` | | | the file's text after the first line |
+| `run` | `label`, `mode` | a list of edits | `seq` |
+| `undo`, `redo` | `mode` | | `seq` when there was a step |
+| `skip`, `unskip` | | | `done` |
+| `begin` | `label`, `mode` | | |
+| `again`, `extend` | | a list of edits | |
+| `end`, `cancel` | | | `seq` for `end` |
+| `receive` | `number` | a step of the log | `told` |
+| `refused` | `seq`, `why` | | `told` |
+| `takeUp` | | a step this writer made before it was loaded again | |
+| `history` | | | the history as JSON after the first line |
+| `setHistory` | | the history | |
+| `propose` | | a step | `answer`: `accepted` (`number`, `overwrote`; the step follows as every writer gets it), `known`, `refused` (`at`, `why`, `by`, `now`), `gap` (`want`), `bad` (`why`) |
+| `since` | `number` | | `first`, `steps`: `[[number, length], …]`, the steps follow |
+| `forget` | `number` | | |
+| `pass` | `writer`, `seq` | | |
+
+- A writer's answer ends with where it stands: `writer`, `seen`, `next`, `waiting`, `open`, `quiet`, and the labels `undo` and `redo` when there are any. The log's: `last`, `first`, `answered` as `[[writer, count], …]`.
+- `send` is `[[count, length], …]`: the steps this call made, which follow the first line one after the other. They are handed out once.
+- `told` is a list of `{kind, label, why}` with the kinds `refused`, `setAside` and `openLost`.
+- A failed call has `"ok":false`, a `kind` and a `why`: `call` (no JSON, an unknown name, a newer `v`), `closed`, `damage` (the file), `refused` (the edits; with `at` and `now` for a step), `lost` (this copy can't follow the log: load the project again).
+- Nothing a caller sends makes the session trap, and the same calls in the same order give the same answers. The host's journal rests on that.
+- A new call is an arm in `Session.act`, a row here, and for the host a method. A call that changes nothing goes into `READS` in `host.js`; every other call is kept in the journal by itself.
+- A frame or the sounds of a moment will be an arm that ends in `Session.say_bytes`: the answer's first line says `of` and `bytes`, and the bytes follow untouched.
+
+### The host
+
+| File | What it has |
+| --- | --- |
+| `message.js` | A call's bytes, an answer's first line and body, the format number |
+| `module.js` | One running module: `call`, memory grown ahead, the trap record, `compile` with the build's hash |
+| `journal.js` | The calls that make the project again |
+| `host.js` | `Host`: open, the calls of a writer and of the log, and what happens after a trap |
+| `crash.js`, `crash-test.mjs` | The crash file, and the test that plays it in the VM |
+| `keep.js` | A writer's unanswered steps in the browser's storage while the page loads again |
+
+- **The journal** is the calls that opened the project (`open`, and `setHistory` for a writer) and every call since that changed it, as bytes. Played into a new module it gives the project back, with its history and the steps that wait for the log. Of a drag only the last `again` is kept.
+- **It shrinks.** A writer's host cuts it when nothing waits for the log: the text, the counts and the history become the new start (`checkpoint`, by itself after 256 calls). The log's host cuts it by number: `save()` gives the text at step N, and `saved(save)` after the text is stored drops the steps up to N from the journal and from the log.
+- **After a trap** the host reads the module's record, makes a crash file, starts a new module and plays the journal.
+  - A call of the person that trapped while it was applied is left out, and only that one: `kind: "trap"`, `leftOut: true`, and `tell`, one line to show.
+  - `receive` and `refused` hold the log's word and are never left out. When one traps the answer is `lost`: the caller gets the log's text and calls `reload(text, seen, answered)`.
+  - A step that traps in the log is answered `bad` and counts as answered (`pass`), so that its writer goes on.
+  - A trap in a read, or outside the calls (`recover`), leaves out nothing.
+  - When the journal itself doesn't play, the host is `broken` and says so on every call until a new `open`. That should not happen: the same calls played before.
+- **`reload`** keeps the writer's name, count and history, opens the log's text, and takes up the steps the log has not answered (`takeUp`): they wait again and are sent again as they are. Steps up to `answered`, the writer's count in the log's save, are in the text or were refused, and don't wait. A step the log refused while the writer could not hear it stays in the history; its undo is then refused, and the person can pass over it.
+- **An update while somebody edits:** `keep(storage, project, host)` before the page goes, `take` in the new page, `open` with what was kept, `takeUp(steps, answered)`.
+- **Memory.** A module takes 11 to 16 times a file's size while it opens it, the more clips in a megabyte the more. The host grows memory by 16 times the file before an open, and by 16 MB more whenever the module had to grow it itself. A 15.6 MB file opened in 7.3 s without and in 0.7 to 0.9 s with, on a busy laptop with the older trial module. Memory never shrinks in a module, so a much smaller file after a large one gets a new module.
+- **A page's main thread** may refuse to start a large module at once. Give the host a `start` that answers a promise: the host is `busy` until the module is there, also after a trap (`answer.ready`).
+- **The crash file** has the build's hash, the module's record, the journal and the call that trapped. It holds the person's project and stays on their computer. `node web/host/crash-test.mjs crash.json > core/crash_tests.blood` makes a test of it and `blood test core/crash_tests.blood --engine vm` plays it, where a trap is shown with its place in the source. Don't commit that test.
+
+### What is checked where
+
+- In the VM: `core/session_tests.blood`, 8 tests of the calls and answers.
+- With Node on a stand-in for the module (`tests/fake-core.mjs`, the same calls in JavaScript): the host's 17 tests, and 10,000 forced traps in sessions of two writers and a log. After each session a host that never trapped applies the steps the log took, and has the text of the log and of both writers.
+- With the old trial module: memory grown ahead, the trap record, and that the made-up files of the tests open and save byte for byte in the real reader.
+- On the real module, by `run.sh` in the **Blood host** workflow: all of the above again, the 16 MB file, 40 rounds of open and close, and a crash file played in the VM.
+
+### Moving the interface onto this host
+
+The interface module holds the project itself, so that it reads thousands of clips a frame without a call. It keeps doing that, and gets the journal by sending every change as a call:
+
+- `editor/exports.blood`: the window's `Page` gets a `core.Session` beside `app`. Two more exports with the forms of `core/exports.blood`, `core_call` and `core_answer`, take the window's handle and pass on to that session; `editor_root` runs them once, and `ffi.symbols` gets `"core_*"`. The interface reads the project at `page.core.writer`, and changes it only through `Session.call`, also for its own edits.
+- `web/bridge.js` today gets the module by standing in for `WebAssembly.instantiate` while the toolkit's window opens. It becomes the host's `start`: open the window, and answer `new Module({ exports }, { handle })` with the window's handle. Then `host.open`, `host.run`, `host.receive` work on the interface module as on `core.wasm`.
+- A trap in `step_surface` or `edit_surface` is given to `host.recover(error)`. It calls `start` again (a new window; fonts and letters are learned again) and plays the journal into it. Nothing is left out.
+- `check/exports.mjs` then also reads `host/module.js` for the names the page calls.
+
 ## Rules
 
 - Never drop a field. What the types don't know goes to `Layout` as raw JSON.
@@ -170,6 +269,8 @@ To measure natively (`speed_tests.blood` needs Clang): `Client.run` of a one-cli
 - A new edit returns its exact reverse, and joins the generator in `writers_tests.blood`.
 - Nothing in an edit may depend on a place in a list. Ids decide; places are wishes.
 - All writers must end with the same bytes. A step is applied from its JSON, also by its maker.
+- Nothing a host sends may trap, and a call may not depend on anything but the calls before it: no clock, no random number. The journal plays the calls again.
+- An export for checks only is reached from `core.wasm.check_root` alone. The module that ships is built from `core.wasm.root`; `tests/exports.mjs` checks that it has none.
 - Samples are made up. No real projects or media.
 
 ## Language traps
@@ -189,3 +290,6 @@ To measure natively (`speed_tests.blood` needs Clang): `Client.run` of a one-cli
 - A function can't return a part of a `DocNode` it was given. Check with one call, then take the part where it is used.
 - A failing test with a seed is made smaller for minutes and looks like a hang. Pass `--shrink-probes 0`.
 - A compiler cache belongs to one workspace. With the `BLOOD_DB` of another workspace, `blood check` answers "ok" for that other one.
+- A `for` walks no text. For its bytes: `let raw: [u8] = text`, then `for b in raw`.
+- `[0u8; 64]` is an array, not a `Vec`. A function that takes `mut out: [u8]` takes either.
+- Two roots in one package give two modules: `blood build core.wasm.root` and `blood build core.wasm.check_root`. An export only the second one reaches is in the second module only.

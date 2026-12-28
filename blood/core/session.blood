@@ -24,8 +24,11 @@ namespace core
 pub const FORMAT: i64 = 1
 
 pub struct Session {
-    priv writer: Option<project.Client> = .None
-    priv log: Option<project.Log> = .None
+    /// The project as a writer has it, or as the log has it: one of the two, or neither. Code that is
+    /// built into the same module (an interface) reads the project here. It never changes it here:
+    /// a change that is no call is not in the host's journal, and is gone after a trap.
+    pub writer: Option<project.Client> = .None
+    pub log: Option<project.Log> = .None
     /// The count of the first step that was not handed out for sending.
     priv posted: u64 = 1
     priv reply: std.bytes.Bytes = std.bytes.Bytes.new()

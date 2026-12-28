@@ -75,14 +75,17 @@ Cost: a round trip to the local server for every step (under a millisecond), and
 
 **No imports.** Both trial modules import nothing; keep it so. A module takes bytes and answers bytes. Everything the browser does is asked for in the answer, never called.
 
-### The journal, and what a trap does
+### The journal, and what a trap does (built: `core/`, `web/host/`)
 
 Proof 1: after one trap inside a call, every later call on that project traps too (`unreachable`). The module itself still opens another project. Blood checks arithmetic and indexes, so a mistake that would be one failed handler in JavaScript ends the module here.
 
-- The page keeps the text of the last save and the steps since, as bytes, outside wasm.
-- On a trap: read the trap record (kind, expression, function), start a new module, open the text, play the steps, and tell the person in one line. For 3,000 clips that is about 0.3 s.
-- A step the server accepted is always played. Only a step that trapped while it was being applied is left out, and the page then takes the server's text instead of its own. A trap in drawing leaves out nothing.
-- The same record, with the build's hash and the journal, is a file that replays the crash in the VM. It stays on the person's computer.
+- **One way in.** A module takes a call as bytes and answers bytes, under a format number: one line of JSON, then bytes that pass as they are. The same calls serve the page (a writer), the server (the log) and a tool. Nothing a caller sends may trap, and the same calls in the same order give the same answers.
+- **The journal is the calls.** The host keeps the call that opened the project and every call since that changed it, as bytes, outside wasm. Played into a new module they give the project back with its undo history and the steps that wait for the server. The first draft kept "the text and the steps since"; calls are simpler and also bring back a drag that was open.
+- **It shrinks.** A page cuts its journal when none of its steps waits for the server: the text as it is, the counts and the history become the new start. The server cuts its journal by number with every stored save, as the log does.
+- **On a trap:** read the trap record (kind, expression, function), write the crash file, start a new module, play the journal, and tell the person in one line.
+- **What is left out.** A call of the person that trapped while it was applied, and only that one. A step the server accepted is never left out: when the page traps on one, it takes the server's text instead of its own, keeps its history, and its own unanswered steps wait again and are sent again under the same ids. A step that traps in the server is refused there and counts as answered. A trap in drawing or in a read leaves out nothing.
+- **One edge is left.** When the server refused a step while its page could not hear it (the page was loading again), the step stays in that page's history. Its undo is then refused with the reason, and the person can pass over it.
+- **The crash file** is the build's hash, the record, the journal and the call that trapped. A script turns it into a test that plays the same calls in the compiler's VM. It holds the person's project and stays on their computer.
 
 ### What stays in JavaScript
 
@@ -107,7 +110,7 @@ Workers: export (its own `core`, an offscreen canvas, the encoder); decode, thum
 ### Memory
 
 - Opening takes about 13 times the file in wasm memory at its peak: 4.7 MB of text made 69 MB, 15.8 MB made 219 MB, 49.7 MB made 723 MB. Wasm memory never shrinks, and 32-bit wasm ends at 4 GB.
-- The runtime grows memory in small steps, and the browser pays for each. A 15.8 MB file opened in 4.0 s; with the memory grown first by the page, in 0.34 s. **The host grows memory ahead**, by the file's size times 14 before an open and in steps of at least 16 MB after.
+- The runtime grows memory in small steps, and the browser pays for each. A 15.8 MB file opened in 4.0 s; with the memory grown first by the page, in 0.34 s. **The host grows memory ahead**, by the file's size times 16 before an open and in steps of at least 16 MB after. Sixteen, not fourteen: how much a file takes depends on how many clips are in a megabyte, and made-up files took between 11 and 16 times their size.
 - Over 40 rounds of open, 9,048 edits, undo, save and close, memory stayed at 69.2 MB. Over 300,000 interface steps with scrolling it stayed at 5.13 MB. Nothing leaks in what exists.
 
 ## 3. Drawing the interface
@@ -193,7 +196,7 @@ If `scan` ever finds one: a package `old`, pure functions from JSON to JSON, wri
 |---|---|---|
 | F1 Steps (built) | `project`: ids, item edits, `Step`, its JSON, the log, the writer's side, undo per writer | The five cases of proof 2 end right; random steps of three writers, in any order of arrival, give the same file on every side; every edit round-trips through JSON; the 199 files still save byte for byte |
 | F1b Contracts | The frozen answer of `picture` for one frame; how a feature package adds its messages | F4 and the feature packages start from a written contract with samples, not from each other's code |
-| F2 Host and journal | `web`: memory ahead, trap, replay, build hash | A trap forced at a random step, 10,000 times: no answered step is ever lost; a 16 MB file opens under 0.5 s |
+| F2 Host and journal (built) | `core`: one project behind calls and answers. `web/host`: memory ahead, the journal, trap, replay, build hash, crash file | A trap forced at a random call, 10,000 times: no answered step is ever lost; a 16 MB file opens under 0.5 s; two hosts and a log end with the same text; 40 rounds of open and close leak nothing; a damaged file gives its reason |
 | F3 Server | `core.wasm` in the server: log, step API, file writes | The file on disk equals the log played from the start; an agent and two tabs edit one project in a test |
 | F4 Player | The frame format, the player, the golden harness | Ten sample timelines within tolerance of the old renderer; preview and export of one frame are the same bytes |
 | F5 Interface host | The own host; one panel, menu and dialog both ways | Arabic, Hindi and emoji in a field and a label match the browser's own drawing; every control named; scrolling 3,000 clips with pictures under 16.7 ms a frame |
