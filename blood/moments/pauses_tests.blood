@@ -15,7 +15,7 @@ test "pauses, the start and every ehm go, in one step, and the music plays on" {
 
 test "a title that stands in a pause goes with it, and the answer says so before" {
     let c = talk()
-    let titles = [clip_from("inside", .Text(.None), 2.2, 1.6, 0.0), clip_from("over", .Text(.None), 5.5, 2.0, 0.0)]
+    let titles: Vec<project.Clip> = [clip_from("inside", .Text(.None), 2.2, 1.6, 0.0), clip_from("over", .Text(.None), 5.5, 2.0, 0.0)]
     c.project.scenes[0].tracks.overlay = [project.Track { id: "titles", kind: .Text, clips: titles }]
     assert send(mut c, "tighten", with(r#"{"music":["song"],"try":true}"#, WORDS)).contains("\"gone\":[\"inside\"]")
     assert send(mut c, "tighten", with(r#"{"music":["song"]}"#, WORDS)).contains("\"gone\":[\"inside\"]")

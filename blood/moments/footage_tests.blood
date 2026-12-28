@@ -133,7 +133,7 @@ test "the first pick takes the clip that kept the place" {
 test "a shorter pick leaves neither a gap nor clips on each other, whatever the frame rate" {
     for fps in [tempo.Rate.AT_30, tempo.Rate.AT_29_97, tempo.Rate.AT_23_976] {
         for from in ["28", "28.44", "27.31", "29.5"] {
-            let clips = [clip_from("take", .Video("rec"), 0.0, 10.0, 0.0), clip_from("todo", .Image("card"), 10.0, 4.0, 0.0), clip_from("after", .Video("rec"), 14.0, 2.0, 30.0)]
+            let clips: Vec<project.Clip> = [clip_from("take", .Video("rec"), 0.0, 10.0, 0.0), clip_from("todo", .Image("card"), 10.0, 4.0, 0.0), clip_from("after", .Video("rec"), 14.0, 2.0, 30.0)]
             let c = project.Client.alone(project_with(clips, []))
             c.project.settings.fps = fps
             c.project.settings.ripples_main = true
