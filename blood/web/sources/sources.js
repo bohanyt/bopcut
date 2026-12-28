@@ -20,6 +20,8 @@ export class Sources {
 	#address;
 	#changed;
 	#exact;
+	/** Goes up when something has arrived. */
+	#arrived = 0;
 	#luts = new Map();
 	#blocks = new Map();
 	#waits = new Set();
@@ -35,7 +37,10 @@ export class Sources {
 	 */
 	constructor({ address, changed, exact = false, space = null, photoBytes } = {}) {
 		this.#address = address ?? (() => null);
-		this.#changed = changed ?? (() => {});
+		this.#changed = () => {
+			this.#arrived++;
+			changed?.();
+		};
 		this.#exact = exact;
 		const more = { address: this.#address, changed: this.#changed };
 		this.texts = new Texts(more);
@@ -43,7 +48,7 @@ export class Sources {
 		this.pictures = new Pictures({ ...more, most: photoBytes });
 		this.videos = new Videos({ ...more, exact });
 		const flat = (read, frame, scale, keep) => this.player?.flat(read, frame, scale, keep) ?? null;
-		this.threeD = space?.({ ...more, exact, flat }) ?? null;
+		this.threeD = space?.({ ...more, exact, flat, arrived: () => this.#arrived }) ?? null;
 		// The player calls these by themselves.
 		for (const name of ["begin", "layer", "picture", "lut", "space"]) this[name] = this[name].bind(this);
 	}

@@ -1,0 +1,170 @@
+/// A hit: somebody strikes somebody, and it lands on a moment. The bodies come from the engine as in every act. Blood says
+/// when it lands, and puts the word over the head and the sound on that very picture.
+namespace model
+
+/// `n` is the place in the script, from 1, `lands` a second of the scene.
+priv struct Hit { n: u64, whom: str, lands: f64, word: str, sound: str }
+
+/// The step up and the fist need this long before it lands, and this long passes after it.
+priv const BEFORE_HIT: f64 = 0.5
+priv const AFTER_HIT: f64 = 0.25
+
+/// Hits land on a picture of 30 a second.
+priv const BEAT_RATE: f64 = 30.0
+
+/// The clips a hit brings along have this setting: the next acting takes them away.
+priv const HIT_MARK: str = "model.hit"
+
+priv fn read_hit(ask: std.json.DocNode, p: project.Project, s: project.Scene, one: std.json.DocNode, who: str, i: u64) -> Hit fails { animation.Stop } {
+    let here = "actions[${i}]"
+    let others: Vec<str> = []
+    for id in there_at(p, s, tempo.Time.ZERO, true) { if id != who { others.push(id.clone()) } }
+    let whom = ""
+    if animation.field_text(one, "at")? is .Some(name) {
+        whom = named_in(s, name) ?? fail animation.stop("${here}: there is no \"${name}\" in this scene to hit. ${clips_line(p)}")
+        if whom == who { fail animation.stop("${here}: \"at\" is who gets hit, not who hits.") }
+        if s.clip(whom) is .Some(c) { if !is_model(c) { fail animation.stop("${here}: \"${name}\" is no character. To touch a thing send \"do\":\"tap\".") } }
+    } else {
+        if others.len() != 1 { fail animation.stop("${here}: send \"at\" with who gets hit, as {\"who\":\"ann\",\"do\":\"hit\",\"at\":\"ben\",\"when\":2}.") }
+        whom = others[0].clone()
+    }
+    let lands = BEFORE_HIT
+    if one.get("when") is .Some(at) {
+        lands = at.as_f64() ?? -1.0
+        if at.as_str() is .Some(words) { lands = time_said(p, s.id, words)?.to_seconds() }
+        if !(lands >= 0.0 && lands < 1000000.0) { fail animation.stop("${here}: \"when\" is the second the hit lands at, or words that are said.") }
+    }
+    lands = std.f64.round(lands * BEAT_RATE) / BEAT_RATE
+    let end = long_of(s).to_seconds()
+    if lands < BEFORE_HIT - 0.001 { fail animation.stop("${here}: a hit needs 0.5 s before it lands, for the step up and the fist. Send \"when\" of 0.5 or more.") }
+    if lands > end - AFTER_HIT + 0.001 { fail animation.stop("${here}: the scene ends at ${animation.num(end)} s, and a hit needs 0.25 s after it lands. Send an earlier \"when\".") }
+    let word = ""
+    if feature.has(one, "text") {
+        word = (animation.field_text(one, "text")? ?? "").trim()
+        if word.is_empty() || signs_in(word) > 24 { fail animation.stop("${here}: \"text\" is a word or two that is read as it lands, as \"BAM\", at most 24 letters.") }
+    }
+    let sound = ""
+    if feature.has(one, "sound") {
+        sound = sound_of(ask, animation.field_text(one, "sound")? ?? "") ?? fail animation.stop("${here}: there is no sound \"${animation.field_text(one, "sound")? ?? ""}\" in the project. \"sound\" is the id or the name of one of its files.")
+    }
+    Hit { n: i + 1, whom, lands, word, sound }
+}
+
+/// The action as the engine gets it: ids, the second it lands at, and what else was sent.
+priv fn hit_line(one: std.json.DocNode, who: str, h: Hit) -> str {
+    let row: Vec<str> = ["\"who\":${feature.quoted(who)}", "\"do\":\"hit\"", "\"at\":${feature.quoted(h.whom)}", "\"when\":${animation.num(h.lands)}"]
+    if !h.word.is_empty() { row.push("\"text\":${feature.quoted(h.word)}") }
+    if !h.sound.is_empty() { row.push("\"sound\":${feature.quoted(h.sound)}") }
+    let fields = one.fields()
+    while fields.next(one) is .Some(x) {
+        let key = x.key_str()
+        if !["who", "do", "at", "when", "text", "sound"].any({ y => y == key }) { row.push("${feature.quoted(key)}:${std.text.from_utf8_lossy(x.value.raw_bytes())}") }
+    }
+    braced(row)
+}
+
+/// The id of a file by its id or its name. Without a list of the files the name is taken as it is.
+priv fn sound_of(ask: std.json.DocNode, name: str) -> Option<str> {
+    if name.is_empty() { return .None }
+    let one = file_row(ask, name)
+    if one is .Some(id) { return .Some(id.0.clone()) }
+    let files = ask.get("media") ?? return .Some(name.clone())
+    if files.is_array() && files.len() > 0 { .None } else { .Some(name.clone()) }
+}
+
+/// The id of the file and how many seconds it lasts, 0 when nobody says.
+priv fn file_row(ask: std.json.DocNode, name: str) -> Option<(str, f64)> {
+    let files = ask.get("media") ?? return .None
+    if !files.is_array() { return .None }
+    for i in 0..files.len() {
+        let one = files.at(i) ?? continue
+        if !one.is_object() { continue }
+        let id = said_of(one, "id")
+        if id == name || said_of(one, "name").lower() == name.lower() { return .Some((id, figure_of(one, "seconds"))) }
+    }
+    .None
+}
+
+/// How long the sound lasts: as the list of files says, or a clip that plays it. A second when nobody knows.
+priv fn length_of(ask: std.json.DocNode, p: project.Project, sound: str) -> f64 {
+    if file_row(ask, sound) is .Some(row) { if row.1 > 0.0 { return row.1 } }
+    let out = 1.0
+    for s in p.scenes {
+        for at in s.clips_where({ c => if c.content is .Sound(id) { id == sound } else { false } }) {
+            if s.clip_at(at) is .Some(c) { if c.source_duration is .Some(long) { if long > tempo.Time.ZERO { out = long.to_seconds() } } }
+        }
+    }
+    out
+}
+
+/// What the scene is called in the ids of the clips of its hits.
+priv fn host_name(p: project.Project, scene: str) -> str {
+    for s in p.scenes {
+        for at in s.clips_where({ c => if c.content is .Compound { scene: own, .. } { own == scene } else { false } }) { if s.clip_at(at) is .Some(c) { return called(c) } }
+    }
+    scene.clone()
+}
+
+/// The words and sounds of the hits, in place of those of the last acting.
+priv fn hit_clips(ask: std.json.DocNode, p: project.Project, s: project.Scene, hits: Vec<Hit>) -> Vec<project.Edit> fails { animation.Stop } {
+    let edits: Vec<project.Edit> = []
+    let gone: Vec<str> = []
+    for at in s.clips_where({ c => c.params.get_view(HIT_MARK).is_some() }) { if s.clip_at(at) is .Some(c) { gone.push(c.id.clone()) } }
+    animation.need_unlocked(s, gone)?
+    for id in gone { edits.push(.In { scene: s.id.clone(), edit: .RemoveClip { id: id.clone(), and_track: true } }) }
+    let made: Vec<project.Clip> = []
+    let name = host_name(p, s.id)
+    let end = long_of(s)
+    let unit = unit_of(frame_of(p, s))
+    for h in hits {
+        let start = tempo.Time.seconds(h.lands)
+        let id = "${name}-hit-${h.n}"
+        if !h.word.is_empty() {
+            let whom = s.clip(h.whom) ?? continue
+            let b = body_of(p, s, whom, start)
+            let c = project.Clip { id: id.clone(), content: .Text(.None), name: h.word.clone(), start, duration: tempo.Time.seconds(0.6).min(end.sub(start)), agent_id: .Some(id.clone()) }
+            c.params.set("content", .Text(h.word.clone()))
+            c.params.set("fontWeight", .Text("bold"))
+            c.params.set("fontSize", .Number(9.0))
+            c.params.set("stroke.inner.width", .Number(0.2))
+            c.params.set("transform.positionX", .Number(animation_round(b.x)))
+            c.params.set("transform.positionY", .Number(animation_round(b.top - 0.3 * unit)))
+            c.params.set("transform.positionZ", .Number(animation_round(b.z)))
+            c.params.set("transform.faceCamera", .Flag(true))
+            c.params.set(HIT_MARK, .Number(h.n.to_f64()))
+            // Large while everybody stands still, and its own size as they move again.
+            for key in ["transform.scaleX", "transform.scaleY"] {
+                c.params.set(key, .Number(1.5))
+                let set = setting_for(c, key) ?? continue
+                put(mut c, set, .Number(1.0), .Some(Span { at: tempo.Time.ZERO, end: tempo.Time.seconds(2.0 / BEAT_RATE).min(c.duration), ease: animation.Ease.Line }))?
+            }
+            made.push(move c)
+        }
+        if !h.sound.is_empty() {
+            let long = tempo.Time.seconds(length_of(ask, p, h.sound))
+            let own = "${id}-sound"
+            let c = project.Clip { id: own.clone(), content: .Sound(h.sound.clone()), name: "Hit", start, duration: long.min(end.sub(start)), source_duration: .Some(long), agent_id: .Some(own.clone()) }
+            c.params.set("volume", .Number(0.0))
+            c.params.set(HIT_MARK, .Number(h.n.to_f64()))
+            made.push(move c)
+        }
+    }
+    if made.is_empty() { return edits }
+    let work = p.clone()
+    let _ = work.apply_all(copied(edits)) catch { _why => fail animation.stop("The clips of the last hits can't be changed now.") }
+    let how = animation.how_of(ask, p)?
+    for c in made {
+        let now = work.scene(s.id) ?? fail animation.stop(animation.NO_SCENE)
+        let ids = timeline.Ids.new("${c.id}-track-")
+        let more = timeline.add(now, how, mut ids, c.clone(), .Auto) catch { why => fail animation.stopped(why, s) }
+        edits.append_move(copied(more))
+        let _ = work.apply_all(move more) catch { _why => fail animation.stop("The clips of this hit can't be put in now.") }
+    }
+    edits
+}
+
+priv fn signs_in(word: str) -> u64 {
+    let out: u64 = 0
+    for _ in word.chars() { out += 1 }
+    out
+}

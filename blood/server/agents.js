@@ -20,9 +20,10 @@
 // with one id), a few times, and then the agent is told to read and send again.
 
 import { stat } from "node:fs/promises";
-import { basename } from "node:path";
+import { basename, extname } from "node:path";
 import { below, Files } from "./files.js";
 import { directLink } from "./link.js";
+import { Links } from "./links.js";
 import { loadGuides } from "./guides.js";
 import { modelOf } from "./model-file.js";
 import { Outside } from "./outside.js";
@@ -39,6 +40,8 @@ const MOST_OPS = 200;
 const decoder = new TextDecoder();
 /** An operation that was refused before it reached the module, and why. */
 const REFUSED = Symbol("refused");
+/** On an operation whose file is still being fetched: how far it is. */
+const FETCHING = Symbol("fetching");
 /** Where the copy lies that was made for an operation. */
 const COPIED = Symbol("copied");
 /** The picture that was taken out of a video for an operation. */
@@ -134,6 +137,8 @@ export class Agents {
 		files = new Files({ root: rooms.root, outside }),
 		versions = new Versions({ root: rooms.root }),
 		draftLasts = 600000,
+		links = new Links({ root: rooms.root }),
+		patience = 25000,
 	}) {
 		this.rooms = rooms;
 		this.makeHost = makeHost;
@@ -151,6 +156,10 @@ export class Agents {
 		// was; so much later, or with a "label", its next change begins another draft.
 		this.versions = versions;
 		this.draftLasts = draftLasts;
+		// What is fetched from links (links.js). A call waits so long for it, and then says how far it is:
+		// the same call again goes on waiting, and nothing is fetched twice.
+		this.links = links;
+		this.patience = patience;
 		if (idleAfter) {
 			this.#sweep = setInterval(() => this.#letGo(), Math.min(idleAfter, 60000));
 			this.#sweep.unref?.();
@@ -254,8 +263,9 @@ export class Agents {
 		return { made: true, store };
 	}
 
-	/** Lets every agent go. */
+	/** Lets every agent go, and ends what is being fetched. */
 	close() {
+		this.links.close();
 		clearInterval(this.#sweep);
 		for (const key of [...this.#places.keys()]) this.#drop(key);
 	}
@@ -311,6 +321,13 @@ export class Agents {
 		this.#places.delete(key);
 		place.seat.leave();
 		place.host.dispose();
+	}
+
+	/** Deletes a project: only the person asks for that. What is being fetched for it stops. */
+	async remove(project) {
+		for (const [key, job] of this.#jobs) if (key.startsWith(`fetch ${project} `)) job.end.abort();
+		await this.rooms.remove(project);
+		for (const key of [...this.#places.keys()]) if (key.startsWith(`${project}\n`)) this.#drop(key);
 	}
 
 	#letGo() {
@@ -505,10 +522,13 @@ export class Agents {
 		const { seat } = place;
 		// What needs the disk is looked at first: the operations themselves then run in one breath.
 		const ops = [];
+		const until = Date.now() + this.patience;
 		try {
 			for (const op of asked) {
-				const ready = await this.#prepare(seat, project, op);
+				const ready = await this.#prepare(seat, project, op, until);
+				// What comes after a file that is not there yet is not run, so nothing more is fetched for it.
 				ops.push(one ? await this.#frozen(seat, project, ready) : ready);
+				if (ready?.[REFUSED]) break;
 			}
 			return await this.#runAll(place, project, ops, one, results, label);
 		} finally {
@@ -527,8 +547,7 @@ export class Agents {
 		const { seat, tells } = place;
 		const start = results.length;
 		const byLog = (refused, name) => {
-			const hint = /main track/.test(refused.why) ? 'Send it again without "ripple".' : "Call read, then send it again.";
-			return no(`The editor refused this (${refused.why}). Nothing changed. ${hint}`, { do: name });
+			return no(`The editor refused this (${refused.why}). Nothing changed. Call read, then send it again.`, { do: name });
 		};
 		if (one) {
 			for (let attempt = 1; ; attempt += 1) {
@@ -591,16 +610,19 @@ export class Agents {
 	 * again (`media.found`) is looked for in the opened folders, read by ffprobe and, with `"copy"`,
 	 * copied into the project's own folder. The path the module gets is where the file really is.
 	 */
-	async #prepare(seat, project, op) {
+	async #prepare(seat, project, op, until) {
 		const name = typeof op?.do === "string" ? op.do.replaceAll("-", "_") : "";
+		if (name === "media.fetch" || name === "media.link" || (name === "media.said" && op.url !== undefined)) return this.#linked(seat, project, name, op, until);
 		if (name !== "media.add" && name !== "media.found") return op;
 		try {
-			const { copy, copied: _, ...fields } = op;
+			// Where a file was fetched from is the server's to say.
+			const { copy, copied: _, link: _l, linkFrom: _f, linkTo: _t, ...fields } = op;
 			let was = {};
 			if (name === "media.found" && fields.path === undefined) {
-				const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === fields.media);
-				// A file the bin does not have is left to the package to refuse.
-				if (typeof file?.path !== "string") return op;
+				const bin = this.outside.kept(project, "media") ?? {};
+				const file = (bin.files ?? []).find((one) => one.id === fields.media) ?? this.#lost(seat, bin).find((one) => one.id === fields.media);
+				// An id that neither the bin nor a clip has is left to the package to refuse.
+				if (!file) return op;
 				fields.path = await this.#searched(file);
 				// The same bytes play as long as they did, also where nothing here can read them.
 				if (file.bytes !== undefined && file.duration !== undefined) was = { duration: file.duration };
@@ -627,6 +649,110 @@ export class Agents {
 		} catch (error) {
 			if (error?.name !== "Refusal") throw error;
 			return { do: name, [REFUSED]: error.message };
+		}
+	}
+
+	/**
+	 * An operation about a link, with what the site answered: `media.link` gets what the link is,
+	 * `media.said` the words of its captions, and `media.fetch` the id of the file it became.
+	 */
+	async #linked(seat, project, name, op, until) {
+		const { link: _, words: _w, media: _m, ...fields } = op;
+		try {
+			if (typeof fields.url !== "string" || !fields.url.trim()) return { ...fields, do: name };
+			const kept = this.outside.kept(project, "media") ?? {};
+			const { do: _d, stop, ...wish } = fields;
+			let first = seat.message("media.plan", { url: wish.url });
+			if (!first.ok) throw new Refusal("call", first.why);
+			const { url } = first.got;
+			if (name === "media.link") return { do: name, link: await this.#inTime(`about ${url}`, until, () => this.links.info(url)) };
+			if (name === "media.said") {
+				const language = typeof wish.language === "string" ? wish.language : undefined;
+				const { words } = await this.#inTime(`words ${url} ${language ?? ""}`, until, (how) => this.links.words(url, language, how), 600000);
+				return { ...fields, do: name, words };
+			}
+			first = seat.message("media.plan", { ...wish, kept });
+			if (!first.ok) throw new Refusal("call", first.why);
+			if (first.got.media) return { do: name, media: first.got.media };
+			// The part as it was understood, with the moment the link itself said.
+			const { url: _u, name: _n, ...part } = first.got;
+			const { start: _s, end: _e, duration: _l, ...rest } = wish;
+			const key = `fetch ${project} ${url} ${JSON.stringify(part)}`;
+			if (stop === true || stop === "true") {
+				this.#jobs.get(key)?.end.abort();
+				throw new Refusal("call", this.#jobs.has(key) ? "It is not fetched any further." : "This is not being fetched.");
+			}
+			return { do: name, media: await this.#inTime(key, until, (how) => this.#fetched(project, { ...rest, url, ...part }, how)) };
+		} catch (error) {
+			if (error?.name !== "Refusal") throw error;
+			return { do: name, [REFUSED]: error.message, ...(error.fetching && { [FETCHING]: error.fetching }) };
+		}
+	}
+
+	/** What is being fetched now, or was and nobody has heard of it yet. */
+	#jobs = new Map();
+
+	/**
+	 * What `work({ signal, told })` answers, when it is there before the moment `until`. Otherwise it goes on,
+	 * and this throws how far it is; the same `key` again waits for the same work. `holds`: how long
+	 * the answer is given again, in milliseconds; without it the first one to hear it is the last.
+	 */
+	async #inTime(key, until, work, holds = 0) {
+		let job = this.#jobs.get(key);
+		if (!job) {
+			job = { end: new AbortController(), far: {}, over: null };
+			this.#jobs.set(key, job);
+			const told = (far) => Object.assign(job.far, far);
+			job.done = Promise.resolve()
+				.then(() => work({ signal: job.end.signal, told }))
+				.then(
+					(value) => ({ value }),
+					(error) => ({ error }),
+				)
+				.then((over) => {
+					// What nobody asks for again is let go of after a while.
+					setTimeout(() => this.#jobs.get(key) === job && this.#jobs.delete(key), over.error ? 60000 : Math.max(holds, 600000)).unref?.();
+					return (job.over = over);
+				});
+		}
+		const over = job.over ?? (await within(job.done, Math.max(0, until - Date.now())));
+		if (over === "late") {
+			const { part, left, bytes } = job.far;
+			const far = [part !== undefined && `${Math.floor(part * 100)} %`, bytes > 0 && `${Math.round(bytes / 1048576)} MB so far`, left > 0 && `about ${Math.ceil(left)} s left`].filter(Boolean).join(", ");
+			throw Object.assign(new Refusal("call", `It is still being fetched${far ? ` (${far})` : ""}. Send this again, with what comes after it, to go on: nothing is fetched twice.`), { fetching: { ...job.far } });
+		}
+		if ((over.error || !holds) && this.#jobs.get(key) === job) this.#jobs.delete(key);
+		if (over.error) throw over.error;
+		return over.value;
+	}
+
+	/** Fetches what a link leads to into the bin, and answers the id it has there. */
+	async #fetched(project, wish, how) {
+		const link = await this.links.info(wish.url);
+		const at = (work) => this.#at(project, "links", ({ seat }) => work(seat));
+		const plan = await at((seat) => seat.message("media.plan", { ...wish, link, kept: this.outside.kept(project, "media") ?? {} }));
+		if (!plan.ok) throw new Refusal("call", plan.why);
+		if (plan.got.media) return plan.got.media;
+		const made = await this.links.fetch(plan.got, how);
+		try {
+			const { unread, ...known } = await this.files.facts(made.path);
+			const kind = plan.got.audio ? "audio" : "video";
+			if (!unread && known.kind !== kind) throw new Refusal("call", `The site sent no ${kind}.`);
+			const long = made.end !== undefined ? made.end - made.start : (plan.got.last ?? link.duration);
+			return await at(async (seat) => {
+				const ending = extname(made.path);
+				const wanted = made.start !== undefined && plan.got.last ? plan.got.name.replace(/\.\w+$/, ` ${made.start}-${made.end}`) : plan.got.name.replace(/\.\w+$/, "");
+				const named = seat.message("media.name", { name: `${wanted}${ending}`, taken: await this.files.copies(project) });
+				if (!named.ok) throw new Refusal("call", named.why);
+				const path = await this.files.settle(project, made.path, named.got.name);
+				const from = { link: plan.got.url, ...(made.start !== undefined && { linkFrom: made.start, linkTo: made.end }) };
+				const result = this.#send(seat, project, { do: "media.add", kind, duration: long, ...known, ...from, ...(wish.id !== undefined && { id: wish.id }), path, name: named.got.name, copied: true }, false);
+				if (result.ok) return result.got.media;
+				await this.files.drop(project, path).catch(() => {});
+				throw new Refusal("call", result.why);
+			});
+		} finally {
+			await made.drop();
 		}
 	}
 
@@ -681,11 +807,22 @@ export class Agents {
 		}
 	}
 
-	/** Where a missing file of the bin is now, looked for in the opened folders. */
+	/** The files that clips play and the bin does not know: an old project comes without its bin. */
+	#lost(seat, bin) {
+		const answer = seat.message("media.lost", { kept: bin });
+		return answer.ok ? (answer.got?.lost ?? []) : [];
+	}
+
+	/** Where a missing file is now, looked for in the opened folders. */
 	async #searched(file) {
 		if (!this.files.gone({ files: [file] }).length) throw new Refusal("call", `"${file.name}" is where it was. Send "path" to take another file in its place.`);
-		const { path, named = [], whole } = await this.files.search({ name: basename(file.path), bytes: file.bytes });
+		const { path, named = [], whole } = await this.files.search({ name: basename(file.path || file.name), bytes: file.bytes });
 		if (path) return path;
+		if (file.bytes === undefined && named.length) {
+			// The package compares how long they are, when that is known of the old one.
+			if (file.duration !== undefined && named.length === 1 && whole) return named[0];
+			throw new Refusal("call", `Nothing is kept that tells "${file.name}" from another file of that name. Found: ${some(named, 5)}. Send the right one as "path".`);
+		}
 		if (named.length) throw new Refusal("call", `"${file.name}" was not found as it was. It may be: ${some(named, 5)}. Send the right one as "path".`);
 		const where = this.files.folders.length ? `is not in the opened folders${whole ? "" : ", as far as was looked"}` : "was not looked for: no folder is opened";
 		throw new Refusal("call", `"${file.name}" ${where}. The person can open the folder it is in, in the editor; or send "path".`);
@@ -711,7 +848,7 @@ export class Agents {
 		if (things.has("now")) filled.now = this.now();
 		if (things.has("kept")) own.kept = this.outside.kept(project, pack) ?? {};
 		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
-		const needsBin = ["gone", "facts", "file", "files", "media", "spoken", "words"].some((thing) => things.has(thing));
+		const needsBin = ["gone", "facts", "file", "files", "media", "opened", "spoken", "words"].some((thing) => things.has(thing));
 		const bin = needsBin ? (this.outside.kept(project, "media") ?? {}) : {};
 		if (things.has("versions")) filled.versions = this.versions.list(project);
 		let body;
@@ -724,15 +861,19 @@ export class Agents {
 			sent = rest;
 		}
 		if (things.has("gone")) filled.gone = this.files.gone(bin);
+		if (things.has("opened") && (sent.folders === true || sent.folders === "true" || !bin.files?.length)) filled.opened = this.files.unused(bin);
 		if (things.has("media")) {
 			const gone = this.files.gone(bin);
 			filled.media = (bin.files ?? []).map((one) => ({
 				id: one.id,
 				name: one.name,
+				kind: one.kind,
+				...(one.duration > 0 && { length: one.duration }),
 				...(gone.includes(one.id) && { missing: true }),
 				...(one.width > 0 && one.height > 0 && { width: one.width, height: one.height }),
 				...(one.kind === "video" && one.audio === 0 && { silent: true }),
 			}));
+			for (const { id, name, kind, duration } of this.#lost(seat, bin)) filled.media.push({ id, name, kind, ...(duration > 0 && { length: duration }), missing: true });
 		}
 		if (things.has("spoken") && sent.words === undefined) {
 			const spoken = {};
@@ -823,7 +964,7 @@ export class Agents {
 	#send(seat, project, op, inOne) {
 		if (!op || typeof op !== "object" || Array.isArray(op) || typeof op.do !== "string" || !op.do)
 			return no('An operation is an object with "do", as {"do":"split","clip":"a1","at":3}.', { do: "?" });
-		if (op[REFUSED]) return no(op[REFUSED], { do: op.do });
+		if (op[REFUSED]) return no(op[REFUSED], { do: op.do, ...(op[FETCHING] && { fetching: op[FETCHING] }) });
 		const { do: asked, ...fields } = op;
 		// A name with a dash is the one with a line below: "resolve-note" is "resolve_note".
 		const name = asked.replaceAll("-", "_");

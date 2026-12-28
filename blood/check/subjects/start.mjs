@@ -18,16 +18,18 @@ export default async function (page, check) {
 		return kind;
 	});
 	await check("it fills the window, also after a resize", async () => {
-		const bottom = async () => {
-			const text = await page.tab.evaluate(() =>
-				editor.texts().find((run) => run.text === "Opened Trip"),
-			);
-			return text.y + text.h / 2;
-		};
-		equal(await bottom(), 720 - 27, "middle of the last row");
+		// The news stands a little over the lower edge.
+		const bottom = () =>
+			page.tab.evaluate(() => {
+				const box = document.querySelector("#note:not([hidden])");
+				if (box?.textContent !== "Opened Trip") throw Error(`the news is "${box?.textContent}"`);
+				return innerHeight - box.getBoundingClientRect().bottom;
+			});
+		equal(await bottom(), 30, "under the news");
 		await page.tab.setViewportSize({ width: 1100, height: 560 });
 		await page.wait(300);
-		equal(await bottom(), 560 - 27, "middle of the last row");
+		equal(await bottom(), 30, "under the news");
+		equal(await page.tab.evaluate(() => document.getElementById("surface").clientHeight), 560, "height of the drawing");
 		await page.look("lower-window");
 		await page.tab.setViewportSize({ width: 1100, height: 720 });
 		await page.wait(300);

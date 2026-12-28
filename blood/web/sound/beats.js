@@ -19,7 +19,7 @@ const PULSE = 0.1;
 const BAR = 4;
 
 /** For each look how much louder the bands got, each by its ratio; and how much the lows and all of it got in plain level. */
-function hits(data) {
+async function hits(data, breathe) {
 	const spectrum = new Spectrum(WINDOW);
 	const looks = Math.max(0, Math.floor((data.length - WINDOW) / STEP) + 1);
 	// Bands as wide as the ear's: narrow below, wide above.
@@ -32,6 +32,7 @@ function hits(data) {
 	let before = new Float64Array(24);
 	let now = new Float64Array(24);
 	for (let t = 0; t < looks; t++) {
+		if (t % 500 === 0) await breathe();
 		const tones = spectrum.strengths(data, t * STEP);
 		for (let band = 0; band < 24; band++) {
 			let sum = 0;
@@ -143,11 +144,14 @@ function follow(row, period) {
 	return out.reverse();
 }
 
-/** `{ at, bar, bpm, strength }` of a song at `RATE` samples a second (or close to it), or null without a steady beat. */
-export function findBeats(data, rate) {
+/**
+ * `{ at, bar, bpm, strength }` of a song at `RATE` samples a second (or close to it), or null without a steady beat.
+ * `breathe` is awaited now and then.
+ */
+export async function findBeats(data, rate, breathe = () => {}) {
 	const perSecond = rate / STEP;
 	if (data.length < 4 * rate) return null;
-	const { all, low, whole } = hits(data);
+	const { all, low, whole } = await hits(data, breathe);
 	const row = lifted(all, Math.round(perSecond / 2));
 	const { period, strength } = pulse(row, perSecond);
 	if (!period || strength < PULSE) return null;

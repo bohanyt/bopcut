@@ -1,0 +1,188 @@
+/// A photo or video over the whole frame or a half of it, as the game above and the face below.
+namespace place
+
+@derive(Copy, Eq, Show)
+pub enum Part { Whole, Top, Bottom, Left, Right }
+
+pub fn part_named(name: str) -> Option<Part> {
+    match name {
+        "whole" => .Some(.Whole),
+        "top" => .Some(.Top),
+        "bottom" => .Some(.Bottom),
+        "left" => .Some(.Left),
+        "right" => .Some(.Right),
+        _ => .None,
+    }
+}
+
+pub fn name_of_part(part: Part) -> str {
+    match part { .Whole => "whole", .Top => "top", .Bottom => "bottom", .Left => "left", .Right => "right" }
+}
+
+/// The part of the frame, in its pixels from the middle.
+priv fn box_of_part(part: Part, canvas: project.Size) -> Box4 {
+    let b = around(canvas)
+    match part {
+        .Whole => {}
+        .Top => b.bottom = 0.0,
+        .Bottom => b.top = 0.0,
+        .Left => b.right = 0.0,
+        .Right => b.left = 0.0,
+    }
+    b
+}
+
+/// A photo or video just large enough to cover the part, cut off at its edges, with `point` of its picture (shares
+/// from its left top) as near the middle of the part as goes. `size` is that of its file, or of the same shape. It is
+/// not turned; mirrored it stays so.
+pub fn over_part(c: project.Clip, size: project.Size, canvas: project.Size, part: Part, point: (f64, f64)) -> project.Clip {
+    let out = c.clone()
+    let one = picture.fitted(size, canvas) ?? return out
+    let b = box_of_part(part, canvas)
+    let (width, height) = (b.right - b.left, b.bottom - b.top)
+    let times = std.f64.max(width / one.width, height / one.height)
+    // How much of the picture shows, and around which of its points.
+    let wide = std.f64.min(width / (one.width * times), 1.0)
+    let tall = std.f64.min(height / (one.height * times), 1.0)
+    let x = point.0.clamp(wide / 2.0, 1.0 - wide / 2.0) - 0.5
+    let y = point.1.clamp(tall / 2.0, 1.0 - tall / 2.0) - 0.5
+    let across = side(c.params.number("transform.scaleX") ?? 1.0) * times
+    let down = side(c.params.number("transform.scaleY") ?? 1.0) * times
+    out.params.set("transform.scaleX", .Number(tidied(across)))
+    out.params.set("transform.scaleY", .Number(tidied(down)))
+    out.params.set("transform.positionX", .Number(tidied(middle_x(b) - x * one.width * across)))
+    out.params.set("transform.positionY", .Number(tidied(middle_y(b) - y * one.height * down)))
+    out.params.set("transform.rotate", .Number(0.0))
+    drop_crop(mut out)
+    if part != .Whole { set_crop(mut out, Box4 { left: x - wide / 2.0, top: y - tall / 2.0, right: x + wide / 2.0, bottom: y + tall / 2.0 }) }
+    out
+}
+
+/// What `cover_part` made. `has_gaps`: the clip gets very small on its way, and the part is not covered then.
+pub struct Covering { pub clip: project.Clip, pub has_gaps: bool = false }
+
+/// As `over_part`, also for a clip with keyframes. They all go along, larger or smaller by as much and moved as far, so
+/// a zoom stays a zoom. It is seen in the part only, which stays where it is while the clip moves.
+pub fn cover_part(c: project.Clip, size: project.Size, canvas: project.Size, part: Part, point: (f64, f64)) -> Covering fails { animation.Stop } {
+    let still = timeline.stilled(c)
+    if still.animations.any({ a => a.path == "transform.rotate" && moves(a) }) { fail animation.stop(turns_line(c.id)) }
+    if !still.animations.any({ a => is_way(a.path) }) { return Covering { clip: over_part(c, size, canvas, part, point) } }
+    if part == .Whole && (c.params.number("transform.rotate") ?? 0.0) != 0.0 { fail animation.stop("\"${c.id}\" is turned and has keyframes for its place, which would show a bar. Send place.set with \"turn\":0 first.") }
+    let one = picture.fitted(size, canvas) ?? return Covering { clip: c.clone() }
+    let seen: Vec<picture.Place> = [way_at(still, t) for t in way_times(still)]
+    let largest = seen[0]
+    for at in seen { if abs(at.scale_x) > abs(largest.scale_x) { largest = at } }
+    // What the picture covers at every moment.
+    let room = Box4 { left: -FAR, top: -FAR, right: FAR, bottom: FAR }
+    let has_gaps = false
+    for at in seen {
+        let (width, height) = (one.width * abs(at.scale_x), one.height * abs(at.scale_y))
+        if abs(at.scale_x) < 0.05 * abs(largest.scale_x) || abs(at.scale_y) < 0.05 * abs(largest.scale_y) {
+            has_gaps = true
+            continue
+        }
+        room = overlap(room, Box4 { left: at.x - width / 2.0, top: at.y - height / 2.0, right: at.x + width / 2.0, bottom: at.y + height / 2.0 })
+    }
+    let b = box_of_part(part, canvas)
+    let (wide, tall) = (room.right - room.left, room.bottom - room.top)
+    if wide < 0.1 * one.width * abs(largest.scale_x) || tall < 0.1 * one.height * abs(largest.scale_y) || wide <= 0.0 || tall <= 0.0 {
+        fail animation.stop("\"${c.id}\" moves so far that it can't cover the frame all the time. Send animation.clear with \"set\":[\"x\",\"y\"] first.")
+    }
+    let times = std.f64.max((b.right - b.left) / wide, (b.bottom - b.top) / tall)
+    // The point is in the middle when the clip is largest.
+    let x = largest.x + (point.0 - 0.5) * one.width * largest.scale_x
+    let y = largest.y + (point.1 - 0.5) * one.height * largest.scale_y
+    let right = between(middle_x(b) - x * times, b.right - room.right * times, b.left - room.left * times)
+    let down = between(middle_y(b) - y * times, b.bottom - room.bottom * times, b.top - room.top * times)
+    let out = c.clone()
+    for (path, by, usual) in [("transform.scaleX", 0.0f64, 1.0f64), ("transform.scaleY", 0.0, 1.0), ("transform.positionX", right, 0.0), ("transform.positionY", down, 0.0)] {
+        out.params.set(path, .Number(tidied((out.params.number(path) ?? usual) * times + by)))
+        for a in mut out.animations { if a.path == path { change_values(mut a, times, by) } }
+    }
+    out.params.set("transform.rotate", .Number(0.0))
+    drop_crop(mut out)
+    if part != .Whole {
+        set_crop(mut out, Box4 { left: b.left / canvas.width, top: b.top / canvas.height, right: b.right / canvas.width, bottom: b.bottom / canvas.height })
+        if crop_of(out) is .Some(i) { out.masks[i].params.set(STAYS, .Flag(true)) }
+    }
+    Covering { clip: out, has_gaps }
+}
+
+priv fn turns_line(id: str) -> str { "\"${id}\" has keyframes for \"turn\", which would show a bar. Send animation.clear with \"set\":\"turn\" first." }
+
+/// The mask stays where it is in the frame while its clip moves.
+priv const STAYS: str = "canvasLocked"
+
+priv fn is_way(path: str) -> bool { path == "transform.positionX" || path == "transform.positionY" || path == "transform.scaleX" || path == "transform.scaleY" }
+
+priv fn way_at(c: project.Clip, time: f64) -> picture.Place {
+    picture.Place {
+        x: picture.number_of(c.animations, "transform.positionX", time, c.params.number("transform.positionX") ?? 0.0)
+        y: picture.number_of(c.animations, "transform.positionY", time, c.params.number("transform.positionY") ?? 0.0)
+        scale_x: picture.number_of(c.animations, "transform.scaleX", time, c.params.number("transform.scaleX") ?? 1.0)
+        scale_y: picture.number_of(c.animations, "transform.scaleY", time, c.params.number("transform.scaleY") ?? 1.0)
+    }
+}
+
+/// When a clip is measured on its way: at its keys and sixteen times between two of them.
+priv fn way_times(c: project.Clip) -> Vec<f64> {
+    let end = c.duration.ticks.to_f64()
+    let out: Vec<f64> = [0.0, end]
+    for a in c.animations {
+        if !is_way(a.path) { continue }
+        let .One(channel) = a.channels else { continue }
+        for i in 0..channel.keys.len() {
+            let to = channel.keys[i].time.ticks.to_f64()
+            let from = if i == 0 { to } else { channel.keys[i - 1].time.ticks.to_f64() }
+            for n in 0..16 { out.push(from + (to - from) * (n + 1).to_f64() / 16.0) }
+        }
+        // A way that goes on by itself after its keys.
+        if channel.extrapolation.is_some() || channel.rule.is_some() { for n in 0..256 { out.push(end * n.to_f64() / 256.0) } }
+    }
+    out.retain({ t => t >= 0.0 && t <= end })
+    out
+}
+
+/// Makes the values of keyframes so many times larger, and then `by` more.
+priv fn change_values(mut a: project.Animation, times: f64, by: f64) {
+    let .One(old) = a.channels else { return }
+    let new = old.clone()
+    for key in mut new.keys {
+        if key.value is .Number(x) { key.value = .Number(tidied(x * times + by)) }
+        if key.left is .Some(h) { key.left = .Some(project.Handle { dt: h.dt, dv: h.dv * times }) }
+        if key.right is .Some(h) { key.right = .Some(project.Handle { dt: h.dt, dv: h.dv * times }) }
+    }
+    a.channels = .One(new)
+}
+
+/// The part of the frame that a clip with keyframes is seen in, when `cover_part` made it so.
+pub fn window_of(c: project.Clip) -> Option<Part> {
+    let i = crop_of(c)?
+    if c.masks[i].params.flag(STAYS) != .Some(true) { return .None }
+    let one = project.Size { width: 1.0, height: 1.0 }
+    let b = crop_box(one, c.masks[i].params)
+    part_like(b, one, 0.001)
+}
+
+priv fn part_like(b: Box4, canvas: project.Size, slack: f64) -> Option<Part> {
+    let halves: Vec<Part> = [.Top, .Bottom, .Left, .Right]
+    for part in halves {
+        let h = box_of_part(part, canvas)
+        if abs(b.left - h.left) < slack && abs(b.right - h.right) < slack && abs(b.top - h.top) < slack && abs(b.bottom - h.bottom) < slack { return .Some(part) }
+    }
+    .None
+}
+
+/// The half of the frame that what shows of the clip covers exactly, to a pixel. `.Whole` when it is none.
+pub fn held_part(c: project.Clip, size: project.Size, canvas: project.Size) -> Part {
+    if window_of(c) is .Some(part) { return part }
+    let one = picture.fitted(size, canvas) ?? return .Whole
+    if (c.params.number("transform.rotate") ?? 0.0) != 0.0 || c.links.attached.is_some() || picture.box_of(c).is_some() { return .Whole }
+    let shows = if crop_of(c) is .Some(i) { overlap(around(one), crop_box(one, c.masks[i].params)) } else { around(one) }
+    let at = picture.Place { x: c.params.number("transform.positionX") ?? 0.0, y: c.params.number("transform.positionY") ?? 0.0, scale_x: c.params.number("transform.scaleX") ?? 1.0, scale_y: c.params.number("transform.scaleY") ?? 1.0 }
+    let b = bounds_of(at, Body { width: one.width, height: one.height, whole_width: one.width, whole_height: one.height, shows })
+    part_like(b, canvas, 1.0) ?? .Whole
+}
+
+/// The edits that make clips of the scene into these, with their settings and masks.
+pub fn edits_to(s: project.Scene, new: Vec<project.Clip>) -> Vec<project.Edit> { changes(Work { s: s.clone(), canvas: project.Size { width: 0.0, height: 0.0 }, ids: [], at: .None, bodies: [] }, new) }

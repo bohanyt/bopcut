@@ -1,0 +1,243 @@
+// The recorder in Chrome, with the microphone Chrome makes up from a file: what is saved is what the file has, also when
+// the page is loaded again in the middle, the server goes away, or the microphone is pulled out.
+//   PLAYWRIGHT=<playwright-core's index.mjs> node blood/check/voice/page-run.mjs
+
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { check, finish, noise, within } from "../sound/lib.mjs";
+import { wav } from "../../web/voice/track.js";
+
+const RATE = 48000;
+const folder = fs.mkdtempSync(path.join(os.tmpdir(), "voice-"));
+
+// ---- what the made-up microphone plays: ten seconds of low noise in words, which fits itself in one place only
+
+const hiss = noise(1, 3);
+const LENGTH = 10 * RATE;
+let [smooth, soft] = [0, 0];
+const spoken = Int16Array.from({ length: LENGTH }, (_, i) => {
+	smooth += 0.08 * (hiss() - smooth);
+	soft += 0.08 * (smooth - soft);
+	return Math.round(32767 * 2 * soft * (0.55 + 0.45 * Math.sin((2 * Math.PI * 3 * i) / RATE)));
+});
+/** The same at the rate the browser records at: low enough that a line between two samples is right. */
+const spokenAt = new Map();
+function spokenIn(rate) {
+	if (!spokenAt.has(rate))
+		spokenAt.set(
+			rate,
+			Float64Array.from({ length: (LENGTH * rate) / RATE }, (_, i) => {
+				const at = (i * RATE) / rate;
+				const [low, share] = [Math.floor(at), at % 1];
+				return spoken[low] * (1 - share) + spoken[(low + 1) % LENGTH] * share;
+			}),
+		);
+	return spokenAt.get(rate);
+}
+const microphone = path.join(folder, "microphone.wav");
+fs.writeFileSync(microphone, Buffer.from(await new Blob(wav([{ at: 0, samples: spoken }], RATE, 0, LENGTH)).arrayBuffer()));
+
+// ---- the server: the pages, and a bin as /media has one
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const TYPES = { ".html": "text/html", ".js": "text/javascript" };
+const bins = new Map();
+/** "": as it should; "cut": the connection ends in the middle; "deaf": the file is taken, but the answer never comes. */
+let mood = "";
+const server = http.createServer(async (request, response) => {
+	const { pathname, searchParams } = new URL(request.url, "http://localhost");
+	if (pathname.startsWith("/media/")) {
+		const project = pathname.slice(7);
+		const bin = bins.get(project) ?? [];
+		bins.set(project, bin);
+		const say = (value) => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
+		if (request.method === "GET") return mood === "cut" ? request.socket.destroy() : say({ ok: true, files: bin.map(({ id, name }) => ({ id, name })) });
+		const parts = [];
+		for await (const part of request) {
+			parts.push(part);
+			if (mood === "cut") return request.socket.destroy();
+		}
+		const file = { id: `v${bin.length + 1}`, name: searchParams.get("name"), duration: Number(searchParams.get("duration")), bytes: Buffer.concat(parts) };
+		bin.push(file);
+		return mood === "deaf" ? request.socket.destroy() : say({ ok: true, media: file.id, name: file.name });
+	}
+	const file = path.join(root, pathname);
+	const known = TYPES[path.extname(file)];
+	if (!known || !file.startsWith(root + path.sep) || !fs.existsSync(file)) return response.writeHead(404).end();
+	response.writeHead(200, { "content-type": known }).end(fs.readFileSync(file));
+});
+await new Promise((done) => server.listen(0, "127.0.0.1", done));
+const address = `http://127.0.0.1:${server.address().port}/check/voice/page.html`;
+
+/** The samples of a file that was sent. */
+const rateOf = ({ bytes }) => bytes.readUInt32LE(24);
+const samplesIn = ({ bytes }) => new Int16Array(bytes.buffer.slice(bytes.byteOffset + 44, bytes.byteOffset + bytes.length));
+
+/** Where in the made-up sound a stretch of a take is, and how alike they are: 1 is the same but for its loudness. */
+function placeIn(take, rate, from, count = 4800) {
+	const all = spokenIn(rate);
+	const piece = take.subarray(from, from + count);
+	let best = { at: 0, alike: -1 };
+	const alikeAt = (at, step) => {
+		let [both, there, own] = [0, 0, 0];
+		for (let i = 0; i < count; i += step) {
+			const x = all[(at + i) % all.length];
+			both += x * piece[i];
+			there += x * x;
+			own += piece[i] * piece[i];
+		}
+		return both / Math.sqrt(there * own);
+	};
+	for (let at = 0; at < all.length; at++) {
+		const alike = alikeAt(at, 40);
+		if (alike > best.alike) best = { at, alike };
+	}
+	return { at: best.at, alike: alikeAt(best.at, 1) };
+}
+
+const driver = process.env.PLAYWRIGHT;
+const { chromium } = await import(driver ? pathToFileURL(driver).href : "playwright-core");
+const chrome = await chromium.launch({
+	channel: "chrome",
+	headless: true,
+	args: ["--autoplay-policy=no-user-gesture-required", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-audio-capture=${microphone}`],
+});
+const context = await chrome.newContext({ permissions: ["microphone"] });
+
+async function open(project) {
+	const page = await context.newPage();
+	page.on("console", (message) => console.log(`page: ${message.text()}`));
+	page.on("pageerror", (error) => check("the page has no fault", false, String(error)));
+	await page.goto(`${address}?project=${project}`);
+	await page.waitForFunction(() => window.check?.ready, null, { timeout: 10000 });
+	const does = (what, value) => page.evaluate(([w, v]) => window.check.do(w, v), [what, value]);
+	const until = (phase, ms = 10000) => page.waitForFunction((want) => window.check.state().phase === want, phase, { timeout: ms, polling: 20 }).then(() => page.evaluate(() => window.check.state()));
+	return { page, does, until, wait: (ms) => page.waitForTimeout(ms) };
+}
+/** From the start to the first moment of the take. */
+async function begin(one) {
+	await one.does("open");
+	await one.does("countIn", "0");
+	await one.does("start");
+	await one.until("recording");
+}
+
+const parts = {
+	async "a take is what was said"() {
+		const one = await open("whole");
+		await one.does("open");
+		await one.page.waitForFunction(() => window.check.state().told === "good", null, { timeout: 5000 });
+		check("it hears the microphone, and knows its name", (await one.page.evaluate(() => window.check.state())).devices.length > 0);
+		await begin(one);
+		await one.wait(6000);
+		await one.does("stop");
+		check("a good take", (await one.until("review")).told === "", (await one.page.evaluate(() => window.check.state())).told);
+		await one.does("keep");
+		await one.until("idle");
+		const [file] = bins.get("whole");
+		const take = samplesIn(file);
+		const rate = rateOf(file);
+		console.log(`the browser records at ${rate}`);
+		within("as long as it took", take.length / rate, 5.7, 6.8, " s");
+		check("and its length was sent", Math.abs(file.duration - take.length / rate) < 1e-6);
+		const places = [0.3, 1.5, 3, 4.5, take.length / rate - 0.4].map((s) => ({ s, ...placeIn(take, rate, Math.round(s * rate)) }));
+		for (const { s, alike } of places) within(`at ${s.toFixed(1)} s it is the file`, alike, 0.98, 1.001);
+		const around = spokenIn(rate).length;
+		const late = ({ s, at }) => at - Math.round(s * rate) - places[0].at + Math.round(places[0].s * rate);
+		const drift = places.map((one) => ((late(one) % around) + 1.5 * around) % around - around / 2);
+		check("nothing is missing and nothing is twice", drift.every((x) => Math.abs(x) <= 2), drift.join(" "));
+		await one.page.close();
+	},
+	async "the page is loaded again in the middle"() {
+		const one = await open("again");
+		await begin(one);
+		await one.wait(3000);
+		const second = await open("again");
+		check("another page doesn't take a voice that is being recorded", (await second.page.evaluate(() => window.check.state())).phase === "idle");
+		await second.page.close();
+		const said = await one.page.evaluate(() => {
+			const { seconds } = window.check.recorder;
+			setTimeout(() => location.reload(), 0);
+			return seconds;
+		});
+		await one.wait(500);
+		await one.page.waitForFunction(() => window.check?.ready, null, { timeout: 10000 });
+		const state = await one.until("recovery");
+		check("it is found again", state.told === "before" && state.retry, JSON.stringify(state));
+		await one.does("retry");
+		await one.until("idle");
+		const take = samplesIn(bins.get("again")[0]);
+		const rate = rateOf(bins.get("again")[0]);
+		within("nothing that was said is lost", take.length / rate, said - 0.1, said + 1.2, " s");
+		within("and it is what was said", placeIn(take, rate, take.length - 9600).alike, 0.98, 1.001);
+		await one.page.reload();
+		await one.page.waitForFunction(() => window.check?.ready, null, { timeout: 10000 });
+		check("then it is forgotten", (await one.page.evaluate(() => window.check.state())).phase === "idle");
+		await one.page.close();
+	},
+	async "the connection ends"() {
+		const one = await open("away");
+		await begin(one);
+		await one.wait(2500);
+		mood = "cut";
+		await one.does("stop");
+		await one.until("review");
+		await one.does("keep");
+		check("in the middle of sending", (await one.until("recovery")).told === "away");
+		await one.does("file");
+		check("it can be saved as a file meanwhile", await one.page.evaluate(() => window.check.log.at(-1).size > 200000));
+		mood = "";
+		await one.until("idle", 15000);
+		check("it goes there by itself when the server is back", bins.get("away").length === 1);
+		mood = "deaf";
+		await begin(one);
+		await one.wait(1500);
+		await one.does("stop");
+		await one.does("keep");
+		await one.until("recovery");
+		mood = "";
+		bins.get("away").shift();
+		// The browser itself may have sent it more than once.
+		const before = bins.get("away").length;
+		await one.does("retry");
+		await one.until("idle");
+		check("a file whose answer got lost is not sent twice", bins.get("away").length === before, `${before}, ${bins.get("away").length}`);
+		await one.page.close();
+	},
+	async "it lies where it was said"() {
+		const one = await open("click");
+		await one.page.evaluate(() => window.check.wire());
+		await one.does("open");
+		await one.does("countIn", "0");
+		await one.does("start");
+		await one.until("recording");
+		await one.page.evaluate(() => window.check.click(1));
+		await one.wait(2000);
+		const clicked = await one.page.evaluate(() => window.check.clicked());
+		await one.page.evaluate(() => window.check.unplug());
+		check("a microphone that is pulled out ends the take and keeps it", (await one.until("review")).told === "unplugged");
+		await one.does("keep");
+		await one.until("idle");
+		const take = samplesIn(bins.get("click")[0]);
+		const found = take.findIndex((x) => Math.abs(x) > 8000) / rateOf(bins.get("click")[0]);
+		const wandered = await one.page.evaluate(() => window.check.wandered());
+		console.log(`the clocks of the sound wandered by ${wandered.join(" and ")} ms`);
+		within("the click", (found - clicked) * 1000, -50, 90, " ms late");
+		await one.page.close();
+	},
+};
+for (const [name, part] of Object.entries(parts)) {
+	console.log(`-- ${name}`);
+	mood = "";
+	try {
+		await part();
+	} catch (error) {
+		check(name, false, String(error?.stack ?? error).slice(0, 1200));
+	}
+}
+await chrome.close();
+server.close();
+finish();

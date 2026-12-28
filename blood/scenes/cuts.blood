@@ -157,6 +157,9 @@ priv fn new_keys(move channel: project.Channel, mut keys: Map<str, str>, scene: 
 
 /// `scenes.new`: another cut. It is a copy of `"from"`, or of the open one, in the same size or another. Notes stay
 /// behind: they are about the cut they were written on. `"empty":true` makes one without clips.
+///
+/// A person who makes one is in it then. For an agent the cut that is open stays open, as the person is looking at it:
+/// the answer says so, and `"open":true` opens the new one in the same step.
 priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let id = scene_named(ask, p, "from")?
     let from = p.scene(id) ?? fail no("There is no cut \"${id}\".")
@@ -166,11 +169,20 @@ priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let new_id = free_scene(p, [], "cut")
     let now = now_of(ask)?
     let edits: Vec<project.Edit> = []
+    let was = frame_of(p, from)
+    let unknown: Vec<str> = []
     let out = if field_flag(ask, "empty")? == Option.Some(true) {
         project.Scene { id: new_id.clone(), tracks: project.Tracks { main: project.Track { id: "${new_id}-main", kind: .Video, name: "Main" } } }
     } else {
         let w = Copying { made: Map.new(), taken: [new_id.clone()], inside: [] }
         let copy = own_copy(p, mut w, from, new_id)
+        if was != size {
+            let sizes = sizes_known(ask)?
+            let f = Frames { old: was, new: size }
+            unknown = reshape(mut copy, sizes, f)
+            // The insides of compound clips have the frame of the cut.
+            for inner in mut w.inside { if inner.canvas.is_none() { let _ = reshape(mut inner, sizes, f) } }
+        }
         for inner in move w.inside { edits.push(.InsertScene { scene: Box.new(move inner), before: .None }) }
         copy
     }
@@ -188,7 +200,25 @@ priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     v.text("name", name)
     v.number("width", size.width)
     v.number("height", size.height)
+    if !unknown.is_empty() { v.text("look", "It is not known how large the pictures of ${std.text.join(unknown, ", ")} are, so they may not fill the new frame. Send place.fill for them.") }
+    opened(ask, p, new_id, mut edits, mut v)?
     answer(ask, p, "New cut", move edits, v)?
+}
+
+/// Opens the scene that was just made, for a person or when the message says so. Else the answer says where the next
+/// messages go: a small model takes it for granted that it is in the new one.
+priv fn opened(ask: std.json.DocNode, p: project.Project, id: str, mut edits: Vec<project.Edit>, mut v: feature.Values) -> () fails { No } {
+    let wanted = field_flag(ask, "open")?
+    let person = is_person(ask)?
+    let now_open = scene_named(ask, p, "")?
+    if wanted ?? person {
+        edits.push(.OpenScene { id: id.clone() })
+        v.text("open", id)
+        return
+    }
+    v.text("open", now_open)
+    let end = "}"
+    v.text("note", "Not opened: the next operations still go to \"${now_open}\". To work on the new one send {\"do\":\"scenes.open\",\"scene\":\"${id}\"${end} first.")
 }
 
 /// `scenes.size`: the frame of a cut. The main one has the project's, and from then on it was chosen: the first clip
@@ -240,9 +270,10 @@ priv fn rename(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
 priv fn open(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     if !feature.has(ask, "scene") { fail no("\"scene\" is missing. Send the cut to open, one of: ${cut_names(p)}.") }
     let id = scene_named(ask, p, "scene")?
-    if id == p.current_scene { fail no("\"${id}\" is open already.") }
     let v = feature.Values.new()
     v.text("scene", id)
+    // Open already is as wished.
+    if id == p.current_scene { return feature.says(v) }
     let edits: Vec<project.Edit> = [.OpenScene { id: id.clone() }]
     answer(ask, p, "Open cut", move edits, v)?
 }
@@ -294,29 +325,8 @@ priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let s = p.scene(id) ?? fail no("There is no cut \"${id}\".")
     let on = field_flag(ask, "on")? ?? true
     let frame = frame_of(p, s)
-    let wrong = "\"sizes\" has the pixels of each file, as {\"sizes\":{\"cam1\":[1920,1080]}}."
-    let sizes: Map<str, project.Size> = Map.new()
-    // What the server knows of the files (`wants.txt`), for a message without `"sizes"`.
-    if on && ask.get("files") is .Some(known) && known.is_array() {
-        let files = known.elems()
-        while files.next(known) is .Some(file) {
-            if !file.is_object() { continue }
-            let width = field_number(file, "width")? ?? 0.0
-            let height = field_number(file, "height")? ?? 0.0
-            if width >= 1.0 && height >= 1.0 { sizes.insert(field_text(file, "id")? ?? "", project.Size { width, height }) }
-        }
-    }
-    if on && (feature.has(ask, "sizes") || sizes.is_empty()) {
-        let given = ask.get("sizes") ?? fail no(wrong)
-        if !given.is_object() { fail no(wrong) }
-        let fields = given.fields()
-        while fields.next(given) is .Some(at) {
-            let pair = numbers_of(at.value) ?? fail no(wrong)
-            if pair.len() != 2 || pair[0] < 1.0 || pair[1] < 1.0 { fail no(wrong) }
-            let media = at.key_str()
-            sizes.insert(media.clone(), project.Size { width: pair[0], height: pair[1] })
-        }
-    }
+    let sizes: Map<str, project.Size> = if on { sizes_known(ask)? } else { Map.new() }
+    if on && sizes.is_empty() { fail no("\"sizes\" has the pixels of each file, as {\"sizes\":{\"cam1\":[1920,1080]}}.") }
     let within = id.clone()
     let tracks: Vec<str> = [s.tracks.main.id.clone()]
     if field_text(ask, "clip")? is .Some(clip) {

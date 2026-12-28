@@ -7,22 +7,29 @@ import { Mono, Spectrum } from "./spectrum.js";
 
 export { Loudness };
 
+/** Lets the page do something else once it has waited for 12 ms. */
+function breath() {
+	let since = performance.now();
+	return async () => {
+		if (performance.now() - since < 12) return;
+		await new Promise((done) => setTimeout(done));
+		since = performance.now();
+	};
+}
+
 /**
  * The pieces as `{ left, right, rate }`: AudioBuffers, or `[left, right]` with the rate beside them. Between two
  * pieces that took long the page gets a moment for itself.
  */
 export async function* each(pieces, rate) {
-	let since = performance.now();
+	const breathe = breath();
 	for await (const piece of pieces) {
 		if (Array.isArray(piece)) yield { left: piece[0], right: piece[1] ?? piece[0], rate };
 		else {
 			const left = piece.getChannelData(0);
 			yield { left, right: piece.numberOfChannels > 1 ? piece.getChannelData(1) : left, rate: piece.sampleRate };
 		}
-		if (performance.now() - since > 12) {
-			await new Promise((done) => setTimeout(done));
-			since = performance.now();
-		}
+		await breathe();
 	}
 }
 
@@ -54,7 +61,7 @@ async function mono(pieces, rate, low, most = Infinity) {
  */
 export async function beats(pieces, { rate = 48000 } = {}) {
 	const song = await mono(pieces, rate, BEAT_RATE, 1200);
-	return findBeats(song.data, song.rate);
+	return findBeats(song.data, song.rate, breath());
 }
 
 /** Speech is looked at 50 times a second. Pauses in seconds up to `JOINS` are part of it, sounds under `BLIP` are none. */

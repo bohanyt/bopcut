@@ -13,8 +13,15 @@ priv fn output_of(frame: project.Size, size: Option<f64>) -> Output {
     let short = std.f64.min(frame.width, frame.height)
     let wanted = size ?? short
     if wanted == short { return Output { width: frame.width, height: frame.height, scale: 1.0 } }
-    let scale = wanted / short
-    Output { width: even(frame.width * scale), height: even(frame.height * scale), scale }
+    with_short(frame, wanted)
+}
+
+/// The frame with this shorter side, made even. The longer one follows it, so that the shape stays.
+priv fn with_short(frame: project.Size, wanted: f64) -> Output {
+    let short = std.f64.min(frame.width, frame.height)
+    let side = even(wanted)
+    let scale = side / short
+    if frame.width < frame.height { Output { width: side, height: even(frame.height * scale), scale } } else { Output { width: even(frame.width * scale), height: side, scale } }
 }
 
 priv fn even(x: f64) -> f64 { std.f64.max(2.0, std.f64.round(x / 2.0) * 2.0) }
@@ -24,7 +31,7 @@ priv fn gif_output(frame: project.Size, width: f64) -> Output {
     let least = LEAST_SIDE / std.f64.min(frame.width, frame.height)
     let scale = std.f64.min(1.0, std.f64.max(width / frame.width, least))
     if scale == 1.0 { return Output { width: frame.width, height: frame.height, scale } }
-    Output { width: even(frame.width * scale), height: even(frame.height * scale), scale }
+    with_short(frame, std.f64.round(std.f64.min(frame.width, frame.height) * scale))
 }
 
 priv const QUALITIES: [str; 4] = ["very_high", "high", "medium", "low"]
@@ -40,11 +47,11 @@ priv fn usual_rate(quality: str) -> Option<f64> {
     }
 }
 
-/// Bits a second: as many for each pixel and frame as at 1080p with 30 frames. A slower rate is not cut below that
+/// Bits a second. They grow a little slower than the number of pixels, and with the frame rate. A slower one is not cut below that
 /// of 30 frames, and WebM needs fewer bits.
 priv fn bitrate_of(quality: str, is_webm: bool, out: Output, fps: tempo.Rate) -> f64 {
     let base = (usual_rate(quality) ?? 12.0) * 1000000.0
-    let pixels = out.width * out.height / (1920.0 * 1080.0)
+    let pixels = std.f64.pow(out.width * out.height / (1920.0 * 1080.0), 0.95)
     let speed = std.f64.max(fps.per_second() / 30.0, 1.0)
     let share = if is_webm { 0.6 } else { 1.0 }
     std.f64.round(std.f64.clamp(base * pixels * speed * share, 100000.0, 200000000.0))

@@ -53,6 +53,13 @@ export function bend(data, from = 2, to = data.length) {
 	return most;
 }
 
+/** How much more sharply a sound bends than a tone of `hz` as loud as it is there: 1 for the tone itself. */
+export function sharper(data, hz, from) {
+	let most = 0;
+	for (let i = from; i + 480 <= data.length; i += 480) most = Math.max(most, bend(data, i, i + 480) / peak(data.slice(i, i + 480)));
+	return most / (2 - 2 * Math.cos((2 * Math.PI * hz) / RATE));
+}
+
 let failed = 0;
 let done = 0;
 

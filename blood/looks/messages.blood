@@ -3,7 +3,7 @@
 namespace looks
 
 pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
-    let _ = body.len()
+    if name == "typed" { return typed(ask, body, p) catch { why => feature.refuses(why.why) } }
     answer(name, ask, p) catch { why => feature.refuses(why.why) }
 }
 
@@ -24,6 +24,9 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
         "blend" => blend(ask, p)?,
         "opacity" => opacity(ask, p)?,
         "transition" => transition(ask, p)?,
+        "panel" => panel(ask, p)?,
+        "press" => press(ask, p)?,
+        "drop" => drop(ask, p)?,
         _ => .Unknown,
     }
 }

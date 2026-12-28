@@ -1,0 +1,160 @@
+/// A camera held by hand: the small turns of a phone in somebody's hands, on top of a clip's own movement. The
+/// movement is made here (calm hands, walking, running, a jolt), or it was measured from a video and is kept with the
+/// clip as a short text. A frame reads it at its own time and nothing else, so any frame can be drawn alone.
+namespace picture
+
+/// Where hands turn a camera at a moment, away from where it would be: degrees to the right, up and clockwise, and how
+/// much nearer it comes (the natural logarithm of how much larger things get).
+@derive(Copy, Eq, Show)
+pub struct Hand { pub turn: f64 = 0.0, pub up: f64 = 0.0, pub roll: f64 = 0.0, pub near: f64 = 0.0 }
+
+priv fn Hand.plus(a: Hand, b: Hand, much: f64) -> Hand {
+    Hand { turn: a.turn + b.turn * much, up: a.up + b.up * much, roll: a.roll + b.roll * much, near: a.near + b.near * much }
+}
+
+priv enum Moves { Calm, Walk, Run, Jolt, Kept { curve: Curve } }
+
+/// A measured movement: `rate` moments a second, `count` of them in `data`, and the end goes over into the start.
+priv struct Curve { rate: f64, count: u64, data: str }
+
+/// The longest curve there is, in moments: a minute, 20 a second.
+priv const MOST_MOMENTS: u64 = 1200
+/// Smoothed all the way, it is looked at this far to each side of a moment, in seconds, and at so many places there.
+priv const REACH: f64 = 0.25
+priv const PLACES: i64 = 4
+
+/// The movement of a clip with these settings, `seconds` after its start. Without one, or none there is, it is still.
+pub fn hand_at(params: project.Params, seconds: f64) -> Hand {
+    let still = Hand {}
+    let strength = between(params.number("held.strength") ?? 1.0, 0.0, 2.0)
+    if strength <= 0.0 { return still }
+    let moves: Moves = match params.text("held.like") ?? "none" {
+        "calm" => .Calm,
+        "walk" => .Walk,
+        "run" => .Run,
+        "jolt" => .Jolt,
+        "video" => {
+            let .Some(curve) = curve_from(params.text("held.curve") ?? "") else { return still }
+            .Kept { curve }
+        }
+        _ => return still,
+    }
+    let start = params.number("held.start") ?? 0.0
+    // The start of a jolt is the second of the clip it comes at.
+    let from = if moves is .Jolt { seconds - start } else { seconds + start }
+    let reach = between(params.number("held.smooth") ?? 0.0, 0.0, 1.0) * REACH
+    if reach <= 0.0 { return still.plus(moves_at(moves, from), strength) }
+    let (sum, weights): (Hand, f64) = (still, 0.0)
+    for i in 0..(2 * PLACES + 1) {
+        let place = (i - PLACES).to_f64()
+        let weight = 0.5 + 0.5 * std.f64.cos(std.f64.TAU / 2.0 * place / (PLACES.to_f64() + 1.0))
+        sum = sum.plus(moves_at(moves, from + place / PLACES.to_f64() * reach), weight)
+        weights += weight
+    }
+    still.plus(sum, strength / weights)
+}
+
+/// One wave: how far it goes, how often a second, and where it starts.
+priv fn wave(s: f64, far: f64, often: f64, from: f64) -> f64 { far * std.f64.sin(std.f64.TAU * often * s + from) }
+
+priv fn moves_at(moves: Moves, s: f64) -> Hand {
+    match moves {
+        .Calm => calm(s),
+        // A step 1.8 times a second: up and down with each step, to the sides with each pair of them.
+        .Walk => {
+            let step = Hand {
+                turn: wave(s, 0.6, 0.9, 0.6) + wave(s, 0.1, 2.7, 1.9),
+                up: wave(s, 0.55, 1.8, 0.0) + wave(s, 0.15, 3.6, 0.8),
+                roll: wave(s, 0.5, 0.9, 2.1),
+                near: wave(s, 0.012, 1.8, 1.3),
+            }
+            step.plus(calm(s), 0.7)
+        }
+        // 2.8 steps a second, each one harder, with the shaking of the landing.
+        .Run => {
+            let step = Hand {
+                turn: wave(s, 1.0, 1.4, 0.3) + wave(s, 0.25, 7.3, 2.4),
+                up: wave(s, 1.3, 2.8, 0.0) + wave(s, 0.4, 5.6, 1.1) + wave(s, 0.2, 8.1, 0.2),
+                roll: wave(s, 0.9, 1.4, 1.8) + wave(s, 0.2, 6.7, 4.4),
+                near: wave(s, 0.025, 2.8, 1.0),
+            }
+            step.plus(calm(s), 0.7)
+        }
+        // Calm hands, and at second 0 something bumps into the camera: it swings and comes to rest in about half a second.
+        .Jolt => {
+            let bump = Hand { turn: wave(s, 1.1, 5.3, 0.0), up: wave(s, -2.4, 6.5, 0.0), roll: wave(s, 1.6, 4.6, 0.0), near: wave(s, 0.03, 5.0, 0.0) }
+            let left = if s < 0.0 { 0.0 } else { std.f64.exp(-s / 0.16) }
+            let still = Hand {}
+            still.plus(calm(s), 0.6).plus(bump, left)
+        }
+        .Kept(curve) => kept_at(curve, s),
+    }
+}
+
+/// Hands that hold a phone still: a slow drift and a slight tremble.
+priv fn calm(s: f64) -> Hand {
+    Hand {
+        turn: wave(s, 0.34, 0.23, 1.1) + wave(s, 0.2, 0.61, 0.4) + wave(s, 0.05, 2.9, 2.0),
+        up: wave(s, 0.3, 0.19, 2.6) + wave(s, 0.17, 0.53, 5.1) + wave(s, 0.05, 3.3, 0.9),
+        roll: wave(s, 0.24, 0.17, 4.0) + wave(s, 0.1, 0.71, 1.7),
+        near: wave(s, 0.004, 0.13, 0.5),
+    }
+}
+
+/// Reads `h1:<moments a second>:<numbers>`, and after another colon where it is from. The numbers are whole ones of 16
+/// bits in base64, the low byte first: for each moment its turn, up and roll in hundredths of a degree, and near in
+/// ten-thousandths. Nothing for a text that is none.
+priv fn curve_from(text: str) -> Option<Curve> {
+    let parts = text.split(":")
+    if parts.len() < 3 || parts[0] != "h1" { return .None }
+    let rate = std.num.parse_i64(parts[1]) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
+    let data = parts[2].clone()
+    if rate < 1 || rate > 120 || data.len() % 4 != 0 { return .None }
+    let filled: u64 = if data.ends_with("==") { 2 } else if data.ends_with("=") { 1 } else { 0 }
+    let bytes = data.len() / 4 * 3
+    if bytes < filled { return .None }
+    bytes -= filled
+    let count = bytes / 8
+    if count < 2 || count > MOST_MOMENTS || bytes / 2 % 4 != 0 { return .None }
+    for i in 0..data.len() - filled { let _ = sextet(data.byte(i))? }
+    .Some(Curve { rate: rate.to_f64(), count, data })
+}
+
+/// The six bits a letter of base64 stands for.
+priv fn sextet(b: u8) -> Option<u64> {
+    if b >= 'A' && b <= 'Z' { return .Some((b - 'A').to_u64()) }
+    if b >= 'a' && b <= 'z' { return .Some((b - 'a').to_u64() + 26) }
+    if b >= '0' && b <= '9' { return .Some((b - '0').to_u64() + 52) }
+    if b == '+' { .Some(62) } else if b == '/' { .Some(63) } else { .None }
+}
+
+priv fn byte_in(data: str, nth: u64) -> u64 {
+    let first = nth / 3 * 4
+    let four: u64 = 0
+    for i in 0..4 { four = four * 64 + (sextet(data.byte(first + i)) ?? 0) }
+    if nth % 3 == 0 { four / 65536 } else if nth % 3 == 1 { four / 256 % 256 } else { four % 256 }
+}
+
+/// Number `nth` of a curve.
+priv fn number_in_curve(c: Curve, nth: u64) -> f64 {
+    let bits = byte_in(c.data, nth * 2) + byte_in(c.data, nth * 2 + 1) * 256
+    if bits < 32768 { bits.to_f64() } else { bits.to_f64() - 65536.0 }
+}
+
+/// The curve at a second: a smooth line through its moments, going round at the end.
+priv fn kept_at(c: Curve, seconds: f64) -> Hand {
+    let place = std.f64.rem_euclid(seconds * c.rate, c.count.to_f64())
+    let first = std.f64.floor(place)
+    let t = place - first
+    let at = std.num.min(first.to_u64(), c.count - 1)
+    let out: Vec<f64> = []
+    for part in 0..4 {
+        let four: Vec<f64> = []
+        // The moment before, this one, and the two after it.
+        for i in 0..4 { four.push(number_in_curve(c, (at + c.count - 1 + i) % c.count * 4 + part)) }
+        // Through this one and the next, as steep there as their neighbours say (Catmull-Rom).
+        let bend = 2.0 * four[0] - 5.0 * four[1] + 4.0 * four[2] - four[3] + t * (3.0 * (four[1] - four[2]) + four[3] - four[0])
+        out.push(four[1] + 0.5 * t * (four[2] - four[0] + t * bend))
+    }
+    Hand { turn: out[0] * 0.01, up: out[1] * 0.01, roll: out[2] * 0.01, near: out[3] * 0.0001 }
+}

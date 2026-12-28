@@ -1,14 +1,12 @@
 /// Everything that is text and controls, as lists of parts: the toolbar, the way back out of a scene,
-/// the row at the bottom, a menu and a dialog. The page gets the lists as JSON (`Editor.lay_out`) and
+/// what is selected, a menu and a dialog. The page gets the lists as JSON (`Editor.lay_out`) and
 /// builds, lays out and draws them itself (`web/chrome.js`), in rooms the window keeps free, and answers
 /// with `News.Press` and `News.Typed`.
 namespace editor
 
-/// The rooms the page fills when it lays out, like `PREVIEW_SLOT`: the toolbar, the way back, the row
-/// at the bottom.
+/// The rooms the page fills when it lays out, like `PREVIEW_SLOT`: the toolbar and the way back.
 pub const BAR_SLOT: u32 = 2
 pub const PATH_SLOT: u32 = 3
-pub const DETAILS_SLOT: u32 = 4
 
 /// One part. `kind` is "button", "tab", "text", "mark" (a text only for the eye), "field", "space" or "gap"
 /// (a little room). `side` is the key of a command, what is in a field, the look of a text ("quiet", "plain",
@@ -38,7 +36,16 @@ pub struct Laid {
     pub look: Vec<Var>
     pub bar: Vec<Part>
     pub path: Vec<Part>
+    /// What is selected, over the panels beside the preview, and the panels.
     pub details: Vec<Part>
+    pub panels: Vec<Panel>
+    /// The features whose panels are open: of the bin, and beside the preview.
+    pub open: str
+    pub open_settings: str
+    /// The words of the panel of the project's files, which the page fills by itself (`web/bin.js`).
+    pub bin_words: Vec<str>
+    /// News for the person, which the page shows for a while.
+    pub note: str
     /// The field that gets the focus, by its key. `asked` goes up with every wish.
     pub focus: str
     pub asked: u64
@@ -53,6 +60,8 @@ pub struct Laid {
     pub rooms: Vec<Room>
     /// The tools stand in a column.
     pub upright: bool
+    /// See `shell.Stands.plain_numbers`.
+    pub plain_numbers: bool
     pub keys: Vec<KeyOf>
     /// The list of shortcuts, and the page of projects, when open.
     pub shortcuts: Vec<KeyRow>
@@ -91,10 +100,15 @@ pub fn Editor.lay_out(s: Editor) -> Laid {
     let keys: Vec<KeyOf> = []
     for b in s.binds { for key in b.keys { keys.push(KeyOf { key: key.clone(), tool: b.tool.clone() }) } }
     Laid {
-        look: s.theme.vars(), bar: s.bar_parts(), path, details: s.details_parts(), focus: s.wish.clone(), asked: s.wished, menu, about, x, y, dialog, title
-        rooms: s.rooms(), upright: s.style.stands.tools == .Beside, keys, shortcuts: s.shortcut_rows(), shortcut_words: s.shortcut_words(), projects: s.projects_parts()
+        look: s.theme.vars(), bar: s.bar_parts(), path, details: s.details_parts(), panels: s.panels.clone(), open: s.open_bin(), open_settings: s.settings_open(), bin_words: s.bin_words(), note: s.t(s.note), focus: s.wish.clone(), asked: s.wished, menu, about, x, y, dialog, title
+        rooms: s.rooms(), upright: s.style.stands.tools == .Beside, plain_numbers: s.style.stands.plain_numbers, keys, shortcuts: s.shortcut_rows(), shortcut_words: s.shortcut_words(), projects: s.projects_parts()
         kept: s.settings.text(), lang: s.settings.tongue.key(), act: s.act.clone(), acted: s.acted
     }
+}
+
+/// The button that brings files in, the button on a file, what an empty bin says, and a file that is gone.
+priv fn Editor.bin_words(s: Editor) -> Vec<str> {
+    [s.t("Import"), s.t("Add"), s.t("Drop a project file, or a video, picture or sound"), s.t("Missing")]
 }
 
 /// What a menu is about, for a screen reader.
@@ -109,6 +123,7 @@ pub fn read_laid(text: str) -> Option<Laid> {
 
 /// Tells the page when what it lays out has changed. Runs after every message.
 fn Editor.lay(mut s: Editor) {
+    s.ask_panels()
     let now = std.json.encode(s.lay_out())
     if now == s.laid { return }
     s.laid = now
@@ -148,7 +163,7 @@ fn Editor.pressed(s: Editor, part: str, key: str) -> Option<Msg> {
         return .None
     }
     if part == "dialog" { return dialog_msg(key) }
-    if part == "header" || part == "tabs" || part == "player" { return s.frame_msg(part, key) }
+    if part == "header" || part == "tabs" || part == "title" || part == "player" { return s.frame_msg(part, key) }
     if key == "close" { return .Some(Msg.CloseMenu) }
     if s.menu is .Some(m) {
         for one in s.items(m.about) { if one.key == key && one.on { return .Some(Msg.Choose(one.does)) } }

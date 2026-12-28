@@ -21,7 +21,6 @@ fn draw_window(s: Editor, mut v: ui.View<Msg>) {
             if s.path.len() > 1 { v.surface("path", PATH_SLOT, .Fill, px(th.path_h)) }
             draw_timeline(s, mut v)
             draw_scroll_bar(s, mut v)
-            v.surface("details", DETAILS_SLOT, .Fill, px(th.details_h))
         }
     }
 }

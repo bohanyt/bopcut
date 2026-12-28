@@ -1,0 +1,201 @@
+/// What there is to choose from, what stands in a scene and what a clip has.
+namespace model
+
+/// What there is, a line each.
+priv fn kinds(ask: std.json.DocNode) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "of")?
+    let of = animation.field_text(ask, "of")? ?? ""
+    let lines: Vec<str> = []
+    if of.is_empty() || of == "pose" {
+        lines.push("pose: ${std.text.join(["${x.name} (${x.about})" for x in POSES], ", ")}")
+        lines.push("move: ${MOVE_NAMES}")
+        lines.push("face: ${std.text.join([x.name.clone() for x in FEELINGS], ", ")}")
+    }
+    if of.is_empty() || of == "light" {
+        lines.push("light preset: ${std.text.join(["${x.name} (${x.about})" for x in presets()], ", ")}")
+        lines.push("light: ${LIGHT_KINDS}, or \"photo\" with a picture taken all around")
+    }
+    if of.is_empty() || of == "camera" {
+        lines.push("shot: ${SHOTS}")
+        lines.push("camera move: ${MOVES}; for one shot also jolt")
+        lines.push("held: ${HANDS}")
+        lines.push("lens: natural, wide, long")
+    }
+    if of == "style" { lines.push("style: ${std.text.join(["${x.name}${said(x.key)}" for x in style_names()], ", ")}") }
+    if of == "set" {
+        let all: Vec<str> = []
+        picture.each_setting(.Model, "") { x => all.push("${x.key}${said(x.key)}") }
+        lines.push("set: ${std.text.join(all, ", ")}")
+    }
+    if lines.is_empty() { fail animation.stop("\"of\" is pose, light, camera, style or set.") }
+    if of.is_empty() || of == "pose" || of == "light" {
+        let own = [x.name.clone() for x in kept_of(ask, "poses")]
+        if !own.is_empty() { lines.push("saved poses: ${std.text.join(own, ", ")}") }
+        let lights = [x.name.clone() for x in kept_of(ask, "lights")]
+        if !lights.is_empty() { lines.push("saved lights: ${std.text.join(lights, ", ")}") }
+    }
+    if of.is_empty() { lines.push("Settings of a model: {\"of\":\"style\"}, and by their own names {\"of\":\"set\"}.") }
+    .Says { values: "", text: std.text.join(lines, "\n") }
+}
+
+/// What a setting of a model can be and what it is at first: " (2 to 5, 3)".
+priv fn said(key: str) -> str {
+    let out = ""
+    picture.each_setting(.Model, "") { x => if x.key == key {
+        let choices = choices_of(key)
+        out = if !choices.is_empty() { " (${choices})" } else { "${range_said(x.limits)} (${plain(x.rest)})" }
+    } }
+    out
+}
+
+priv fn plain(x: project.Value) -> str {
+    match x {
+        .Number(n) => animation.num(n),
+        .Flag(on) => if on { "true" } else { "false" },
+        .Text(text) => if text.is_empty() { "\"\"" } else { text.clone() },
+        .Json(text) => text.clone(),
+    }
+}
+
+/// What is in the scenes, or what one clip has.
+priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "clip at")?
+    if feature.has(ask, "clip") {
+        let at = spot_of(ask, p, "clip")?
+        let s = p.scene(at.scene) ?? fail animation.stop(animation.NO_SCENE)
+        let c = s.clip(at.clip) ?? fail animation.stop(clips_line(p))
+        if c.content is .Compound { scene, .. } {
+            if p.scene(scene) is .Some(inner) { if inner.is_3d() {
+                let lines = scene_lines(p, inner)
+                if c.params.get_view(SCRIPT) is .Some(own) { lines.push("model.act was sent ${plain(own.to_owned())}") }
+                return .Says { values: "", text: std.text.join(lines, "\n") }
+            } }
+        }
+        return read_clip(ask, s, c)?
+    }
+    let lines: Vec<str> = []
+    if feature.has(ask, "scene") {
+        let id = scene_id(ask, p)?
+        if p.scene(id) is .Some(s) { lines = scene_lines(p, s) }
+    } else {
+        for s in p.scenes {
+            if s.is_3d() || !s.clips_where({ c => is_model(c) }).is_empty() { lines.append_move(scene_lines(p, s)) }
+        }
+        if lines.is_empty() { lines.push("There is no 3D clip yet. model.add puts a model in, model.scene makes a space for several.") }
+    }
+    .Says { values: "", text: std.text.join(lines, "\n") }
+}
+
+priv fn scene_lines(p: project.Project, s: project.Scene) -> Vec<str> {
+    let out: Vec<str> = ["${if s.is_3d() { "3D scene" } else { "timeline" }} ${feature.quoted(if s.name.is_empty() { s.id.clone() } else { s.name.clone() })}, ${animation.sec(s.duration())} s:"]
+    for at in s.clips_where({ c => s.is_3d() || is_model(c) || c.content is .Compound { .. } }) {
+        let c = s.clip_at(at) ?? continue
+        if c.content is .Compound { scene, .. } && !s.is_3d() { if p.scene(scene) is .Some(inner) { if !inner.is_3d() { continue } } }
+        out.push(clip_line(p, c))
+    }
+    out
+}
+
+/// "hero (model) 0 to 4 s at x 200 y 0 z -300, turn 40, 3 moves".
+priv fn clip_line(p: project.Project, c: project.Clip) -> str {
+    let zero = tempo.Time.ZERO
+    let at = point_of(c, zero)
+    let what = what_of(p, c)
+    let out = "${called(c)} (${what}) ${animation.sec(c.start)} to ${animation.sec(c.end())} s"
+    if c.content is .Sound(_) || c.content is .Compound { .. } { return out }
+    if is_graphic(c, LIGHT) && ((c.params.text("lightKind") ?? "") == "ambient" || (c.params.text("lightKind") ?? "") == "surroundings") { return "${out}, strength ${animation.num(now_of(c, "lightIntensity", zero))}" }
+    out = "${out} at x ${animation.num(at.x)} y ${animation.num(at.y)} z ${animation.num(at.z)}"
+    if is_graphic(c, CAMERA) { out = "${out}, orbit ${animation.num(now_of(c, "cameraOrbit", zero))}, up ${animation.num(now_of(c, "cameraElevation", zero))}, distance ${animation.num(now_of(c, "cameraDistance", zero))}, lens ${animation.num(now_of(c, "cameraFov", zero))}" }
+    if is_graphic(c, LIGHT) { out = "${out}, strength ${animation.num(now_of(c, "lightIntensity", zero))}, ${c.params.text("lightColor") ?? "#ffffff"}" }
+    if is_model(c) {
+        let turn = now_of(c, "rotationY", zero)
+        if turn != 0.0 { out = "${out}, turn ${animation.num(turn)}" }
+        let playing = c.params.text("modelAnimationName") ?? ""
+        if !playing.is_empty() { out = "${out}, plays ${playing}" }
+    }
+    let moving = c.animations.len()
+    if moving > 0 { out = "${out}, ${moving} ${if moving == 1 { "setting moves" } else { "settings move" }}" }
+    if c.hidden { out = "${out}, hidden" }
+    out
+}
+
+priv fn what_of(p: project.Project, c: project.Clip) -> str {
+    if is_graphic(c, CAMERA) { return "camera" }
+    if is_graphic(c, GROUND) { return "ground" }
+    if is_graphic(c, LIGHT) { return "${c.params.text("lightKind") ?? "directional"} light" }
+    if is_model(c) { return if file_of(c) is .Some(f) { if is_character(f) { "character" } else { "model" } } else { "model" } }
+    if c.content is .Compound { scene, .. } { if p.scene(scene) is .Some(inner) { if inner.is_3d() { return "3D scene" } } }
+    c.content.kind().clone()
+}
+
+/// The settings of one clip that are not as they are at first, and those that move, at "at" seconds of the clip.
+priv fn read_clip(ask: std.json.DocNode, s: project.Scene, c: project.Clip) -> feature.Reply fails { animation.Stop } {
+    let time = animation.time_in(c, animation.number_in(ask, "at", 0.0, 1000000.0)? ?? 0.0)?
+    let v = feature.Values.new()
+    v.text("clip", called(c))
+    v.text("scene", if s.name.is_empty() { s.id.clone() } else { s.name.clone() })
+    let lines: Vec<str> = []
+    let names = names_of(c)
+    let told: Vec<str> = []
+    for e in c.params.entries_view() { if setting_for(c, e.key).is_some() { told.push(e.key.clone()) } }
+    for a in c.animations {
+        let key = if a.path.starts_with("params.") { a.path[7..].clone() } else { a.path.clone() }
+        if setting_for(c, key).is_some() && !told.contains(key) { told.push(key) }
+    }
+    for key in told {
+        let set = setting_for(c, key) ?? continue
+        let name = key.clone()
+        for x in names { if x.key == key { name = x.name.clone() } }
+        let moves = c.animations.find_index({ a => a.path == set.path })
+        let value = if set.rest is .Number(_) { animation.num(now_of(c, key, time)) } else if c.params.get_view(key) is .Some(own) { plain(own.to_owned()) } else { plain(set.rest) }
+        if moves is .Some(i) { lines.push("${name} ${value}, moves: ${keys_said(c.animations[i].channels)}") } else if value != plain(set.rest) { lines.push("${name} ${value}") }
+    }
+    if file_of(c) is .Some(f) {
+        if !f.animations.is_empty() { lines.push("animations in the file: ${std.text.join(["${x.name} (${animation.num(x.seconds)} s)" for x in f.animations], ", ")}") }
+        if !f.parts.is_empty() {
+            let some = f.parts.clone()
+            some.truncate(60)
+            lines.push("parts: ${std.text.join(some, ", ")}${if f.parts.len() > 60 { " and ${f.parts.len() - 60} more" } else { "" }}")
+        }
+    }
+    if lines.is_empty() { lines.push("All its settings are as at first.") }
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+/// The names of this clip's settings in the messages.
+priv fn names_of(c: project.Clip) -> Vec<Short> {
+    if is_graphic(c, CAMERA) {
+        let out = camera_names(false)
+        out.push(Short { name: "lens", key: "cameraFov" })
+        out.push(Short { name: "held", key: "held.like" })
+        return out
+    }
+    if is_graphic(c, LIGHT) {
+        let out = light_names()
+        out.push(Short { name: "photo", key: "mediaId" })
+        return out
+    }
+    if is_graphic(c, GROUND) {
+        let out = place_names(c)
+        out.append_move([Short { name: "wet", key: "groundWet" }, Short { name: "puddles", key: "groundPuddles" }, Short { name: "puddleSize", key: "groundPuddleSize" }, Short { name: "wetMap", key: "mediaId" }])
+        return out
+    }
+    let out = place_names(c)
+    if is_model(c) {
+        out.append_move(style_names())
+        out.append_move([Short { name: "animation", key: "modelAnimationName" }, Short { name: "speed", key: "modelAnimationSpeed" }, Short { name: "loop", key: "modelAnimationLoop" }, Short { name: "from", key: "modelAnimationStart" }])
+    }
+    out
+}
+
+/// "0=1 0.5=20", with at most eight of them.
+priv fn keys_said(all: project.Channels) -> str {
+    let out: Vec<str> = []
+    let more: u64 = 0
+    match all {
+        .One(channel) => for k in channel.keys { if out.len() < 8 { out.push("${animation.sec(k.time)}=${plain(k.value)}") } else { more += 1 } },
+        .Parts(parts) => if parts.len() > 0 { for k in parts[0].channel.keys { if out.len() < 8 { out.push(animation.sec(k.time)) } else { more += 1 } } },
+        .Json(_) => return "by a rule",
+    }
+    "${std.text.join(out, " ")}${if more > 0 { " and ${more} more" } else { "" }}"
+}

@@ -105,7 +105,15 @@ priv fn with_effect(mut p: project.Params, wish: Wish) {
 }
 
 priv fn put_knob(mut p: project.Params, e: Effect, x: Setting) {
-    if knob_named(e, x.knob) is .Some(i) { p.set(e.knobs[i].key, x.value.clone()) }
+    if knob_named(e, x.knob) is .Some(i) { p.set(e.knobs[i].key, kept_as(e.knobs[i].shape, x.value)) }
+}
+
+/// A slope is a name in a project file, "24", although it looks like a number.
+priv fn kept_as(shape: Shape, value: project.Value) -> project.Value {
+    match shape {
+        .Choice { .. } => match value { .Number(x) => .Text(num(x)), _ => value.clone() },
+        _ => value.clone(),
+    }
 }
 
 /// Takes the effect out: it does nothing any more and is not in the order.

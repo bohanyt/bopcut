@@ -147,7 +147,8 @@ priv fn note(id: str, seconds: f64, review: str, resolved: bool) -> project.Note
 test "edits that wait for an answer" {
     let p = film(640.0, 360.0, [video("a", 0.0, 4.0)], [], [])
     p.scenes[0].notes = [note("n1", 1.0, "open", false), note("n2", 2.0, "rejected", false), note("n3", 3.0, "kept", true), note("n4", 3.5, "", false), note("n5", 9.0, "open", false)]
-    assert found(p, "{}") == "review 1, rejected 2, review 4"
+    assert found(p, "{}") == "review 1, rejected 2"
+    assert found(p, r#"{"to":1.5}"#) == "review 1" && found(p, r#"{"from":1.5}"#) == "rejected 2"
     assert told(p, r#"{"to":3}"#).contains("\"Cut here?\" at 2 s was rejected, and is not undone yet. Take the edit back, then send {\"do\":\"review.resolve\",\"note\":\"n2\"}.")
 }
 

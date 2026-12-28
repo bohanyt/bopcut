@@ -58,3 +58,28 @@ test "an end that is trimmed sticks to the words of its own clip" {
     // But not to those of a caption that is trimmed itself.
     assert snap_points(s, steady(), SnapTo { clips: false, moving: ["c"], trims: true }).is_empty()
 }
+
+/// A caption with a word at each of these seconds from its first one.
+priv fn caption_of_words(id: str, start: f64, length: f64, starts: Vec<f64>) -> project.Clip {
+    let words: Vec<project.Word> = [word("w", at, at + 0.2) for at in starts]
+    project.Clip { id: id.clone(), content: .Text(.Some(project.Caption { words })), start: sec(start), duration: sec(length) }
+}
+
+test "between two words there is room to stop, however far the timeline is zoomed out" {
+    let s = scene_of("text t: w 0-2\ntext u: v 0-2\nmain m: a 0-2")
+    // The same words in a second language count once.
+    s.tracks.overlay[0].clips = [caption_of_words("w", 0.0, 2.0, [0.0, 0.4, 0.8])]
+    s.tracks.overlay[1].clips = [caption_of_words("v", 0.0, 2.0, [0.0, 0.4, 0.8])]
+    let points = snap_points(s, steady(), SnapTo { clips: false })
+    assert say(points) == "Word 0, Word 0.4, Word 0.8"
+    for (time, to) in [(0.05f64, 0.0f64), (0.32, 0.4), (0.45, 0.4)] { assert snap(points, sec(time), sec(5.0)) is .Some(p) && p.time == sec(to) }
+    assert snap(points, sec(0.2), sec(5.0)).is_none() && snap(points, sec(0.55), sec(5.0)).is_none()
+}
+
+test "a caption that lost its first words pulls to the later ones, on whole frames" {
+    let s = scene_of("text t: w 3-4\nmain m: a 0-4")
+    let c = caption_of_words("w", 3.0, 1.0, [0.0, 0.5, 1.0, 1.51])
+    c.trim_start = sec(1.0)
+    s.tracks.overlay[0].clips = [c]
+    assert say(snap_points(s, steady(), SnapTo { clips: false })) == "Word 3, Word 3.5"
+}

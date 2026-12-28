@@ -51,16 +51,44 @@ priv fn covers(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_heig
 
 /// What `read` adds for a clip that was made larger or moved and now covers the frame.
 priv fn frame_of(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_height: f64) -> str {
+    let half = half_of(c, shapes, frame_width, frame_height)
+    if half != .Whole { return " fills the ${place.name_of_part(half)} half" }
     let plain = (c.params.number("transform.scaleX") ?? 1.0) == 1.0 && (c.params.number("transform.scaleY") ?? 1.0) == 1.0
-    if plain { return "" }
-    if covers(c, shapes, frame_width, frame_height) == .Some(true) { return " fills the frame" }
-    ""
+    if !plain && covers(c, shapes, frame_width, frame_height) == .Some(true) { " fills the frame" } else { "" }
+}
+
+/// The half of the frame that a clip was made to fill, or `.Whole` for none.
+priv fn half_of(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_height: f64) -> place.Part {
+    let media = c.media() ?? return .Whole
+    let at = shapes.find_index({ one => one.id == media }) ?? return .Whole
+    if is_sound(c) || (!c.animations.is_empty() && place.window_of(c).is_none()) { return .Whole }
+    place.held_part(c, project.Size { width: shapes[at].width, height: shapes[at].height }, project.Size { width: frame_width, height: frame_height })
+}
+
+/// What "fill" says: the whole frame, or a half of it.
+priv enum Fill { No, Yes, Named { part: place.Part } }
+
+priv fn fill_in(ask: std.json.DocNode) -> Fill fails { feature.Wrong } {
+    if !feature.has(ask, "fill") { return .No }
+    let word = feature.text(ask, "fill") catch { _ => .None }
+    if word is .Some(name) { if place.part_named(name) is .Some(part) { return .Named { part } } }
+    let on = feature.flag(ask, "fill") catch { _ => fail feature.Wrong { why: "\"fill\" is true for the whole frame, or a half of it: \"top\", \"bottom\", \"left\" or \"right\"." } }
+    if on ?? false { .Yes } else { .No }
+}
+
+/// The size of the file that the message is about. The server adds it when it knows the file.
+priv fn file_size(ask: std.json.DocNode) -> project.Size fails { feature.Wrong } {
+    let wanted = "\"fill\" needs the size of the file in pixels: send \"width\" and \"height\" too, as \"width\":1920,\"height\":1080."
+    let width = feature.number(ask, "width")? ?? fail feature.Wrong { why: wanted.clone() }
+    let height = feature.number(ask, "height")? ?? fail feature.Wrong { why: wanted.clone() }
+    if !(width > 0.0 && height > 0.0) { fail feature.Wrong { why: wanted.clone() } }
+    project.Size { width, height }
 }
 
 /// What `check` says of the clips on the main track that leave parts of the frame empty.
 priv fn borders(s: project.Scene, shapes: Vec<Shape>, frame_width: f64, frame_height: f64, mut lines: Vec<str>) {
     for c in s.tracks.main.clips {
-        if covers(c, shapes, frame_width, frame_height) == .Some(false) {
+        if covers(c, shapes, frame_width, frame_height) == .Some(false) && half_of(c, shapes, frame_width, frame_height) == .Whole {
             lines.push("The clip \"${c.id}\" leaves a part of the frame empty. Send agent.transform with \"fill\":true to cover it, or leave it so.")
         }
     }

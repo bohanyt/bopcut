@@ -33,6 +33,10 @@ const BETWEEN = [0.25, 0.5, 0.75].map((share) => {
 const loud = (power) => -0.691 + 10 * Math.log10(power);
 /** Quieter blocks are no sound at all. */
 const SILENT = -70;
+/** Tenths of a second in what a meter calls short: three seconds. */
+const SHORT = 30;
+/** What the running measure counts blocks in: tenths of a LU, from `SILENT` to 20 above full. */
+const BINS = 900;
 
 export class Loudness {
 	#shapes;
@@ -42,7 +46,13 @@ export class Loudness {
 	#inStep = 0;
 	#power = 0;
 	#steps = [0, 0, 0, 0];
+	/** The last three seconds of steps, and which comes next. */
+	#lately = new Float64Array(SHORT);
+	#next = 0;
 	#blocks = [];
+	/** How many blocks have each loudness, and their power together: what `whole` needs, however long it goes on. */
+	#many = new Uint32Array(BINS);
+	#powers = new Float64Array(BINS);
 	#count = 0;
 	#peak = 0;
 	#kept = [new Float32Array(2 * REACH), new Float32Array(2 * REACH)];
@@ -83,11 +93,20 @@ export class Loudness {
 			if (this.#inStep === this.#step) {
 				this.#steps.shift();
 				this.#steps.push(this.#power / this.#step);
+				this.#lately[this.#next++ % SHORT] = this.#power / this.#step;
 				this.#power = 0;
 				this.#inStep = 0;
-				if (this.#count >= 4 * this.#step) this.#blocks.push(this.#steps.reduce((a, b) => a + b, 0) / 4);
+				if (this.#count >= 4 * this.#step) this.#block(this.#steps.reduce((a, b) => a + b, 0) / 4);
 			}
 		}
+	}
+
+	#block(power) {
+		this.#blocks.push(power);
+		if (!(power > 0) || loud(power) <= SILENT) return;
+		const bin = Math.min(BINS - 1, Math.floor((loud(power) - SILENT) * 10));
+		this.#many[bin]++;
+		this.#powers[bin] += power;
 	}
 
 	/** The highest the sound gets, also between its samples. */
@@ -120,6 +139,27 @@ export class Loudness {
 	get now() {
 		const power = this.#steps.reduce((a, b) => a + b, 0) / 4;
 		return power > 0 && loud(power) > SILENT ? loud(power) : null;
+	}
+
+	/** The loudness of the last three seconds, or of what there is of them. Null when they are silent. */
+	get short() {
+		const count = Math.min(SHORT, this.#next);
+		const power = this.#lately.reduce((a, b) => a + b, 0) / count;
+		return power > 0 && loud(power) > SILENT ? loud(power) : null;
+	}
+
+	/** The loudness of everything so far, as `result` says it at the end, but quick enough to ask ten times a second. */
+	get whole() {
+		const from = (first) => {
+			let [many, power] = [0, 0];
+			for (let bin = Math.max(0, first); bin < BINS; bin++) {
+				many += this.#many[bin];
+				power += this.#powers[bin];
+			}
+			return many ? loud(power / many) : null;
+		};
+		const all = from(0);
+		return all === null ? null : from(Math.floor((all - 10 - SILENT) * 10));
 	}
 
 	/** The highest it got so far, in decibels. */

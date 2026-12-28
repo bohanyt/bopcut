@@ -58,6 +58,7 @@ priv fn choice(name: str, key: str, names: str, says: str) -> Knob {
 }
 
 /// A style in short: "threshold -20, ratio 3, kind tape". A word that is no number is a text, "on" a switch.
+/// `put_knob` keeps a number as text where the setting is one of a few names.
 priv fn style(name: str, sets: str) -> Style {
     let out = Style { name: name.clone(), sets: [] }
     for part in std.text.split(sets, ", ") {
@@ -84,7 +85,7 @@ priv fn gate() -> Effect {
             range("hold", "gateHold", 0.0, 1000.0, 60.0, 1.0, "ms it stays open"),
             range("release", "gateRelease", 5.0, 3000.0, 150.0, 1.0, "ms to close"),
         ]
-        styles: [style("soften the room", "threshold -50, reduction -12"), style("silence between words", "threshold -40, reduction -60")]
+        styles: [style("soften the room", "threshold -50, reduction -12, hold 80, release 200"), style("silence between words", "threshold -40, reduction -60")]
     }
 }
 
@@ -114,7 +115,7 @@ priv fn equalizer() -> Effect {
         ]
         styles: [
             style("flat", ""),
-            style("clear voice", "lowCut on, lowCutHz 80, lowCutSlope 24, mid1Db -3, mid3Db 3"),
+            style("clear voice", "lowCut on, lowCutHz 80, lowCutSlope 24, mid1Db -3, mid3Db 3, mid3Q 0.8, highHz 10000, highDb 2"),
             style("podcast", "lowCut on, lowCutHz 70, lowHz 120, lowDb 2, mid1Hz 350, mid1Db -2, mid3Hz 4000, mid3Db 2.5"),
             style("warm", "lowHz 160, lowDb 3, highDb -2.5"),
             style("less mud", "lowCut on, lowCutHz 60, mid1Db -4, mid1Q 1.3"),
@@ -174,7 +175,7 @@ priv fn deesser() -> Effect {
             range("threshold", "deessThreshold", -60.0, 0.0, -30.0, 10.0, "dB, a louder s comes down"),
             range("amount", "deessAmount", 0.0, 24.0, 6.0, 10.0, "dB at most"),
         ]
-        styles: [style("gentle", "amount 3"), style("strong", "threshold -36, amount 12")]
+        styles: [style("gentle", "threshold -26, amount 3"), style("strong", "threshold -36, amount 12")]
     }
 }
 

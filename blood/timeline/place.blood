@@ -250,9 +250,22 @@ pub struct Inserted { pub edits: Vec<project.Edit>, pub line: tempo.Time }
 /// starts, the clips after them make way, and the place they left closes.
 pub fn insert_on_main(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, pointer: tempo.Time) -> Inserted fails { Refusal } {
     let w = work_on(s)
+    let moving = pick(s, w, clips)?
+    go_in(s, how, mut ids, move w, move moving, pointer)?
+}
+
+/// Puts a new clip on the main track as `insert_on_main` does: what comes after makes way.
+pub fn insert_new(s: project.Scene, how: How, mut ids: Ids, move clip: project.Clip, pointer: tempo.Time) -> Inserted fails { Refusal } {
+    let w = work_on(s)
+    if clip.id.is_empty() || is_taken(s, w, clip.id) { clip.id = new_clip_id(s, w, mut ids) }
+    if shows(clip, s.id) { fail .InsideItself }
+    let new = put_new(mut w, move clip, NOWHERE)
+    go_in(s, how, mut ids, move w, [new], pointer)?
+}
+
+priv fn go_in(s: project.Scene, how: How, mut ids: Ids, move w: Work, move moving: Vec<u64>, pointer: tempo.Time) -> Inserted fails { Refusal } {
     let main = main_row(w)
     if w.rows[main].locked { fail .TrackLocked }
-    let moving = pick(s, w, clips)?
     moving.sort_by({ a, b => w.pieces[a].start.cmp(w.pieces[b].start) })
     let length = tempo.Time.ZERO
     for i in moving {

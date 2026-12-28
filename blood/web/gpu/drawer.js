@@ -407,7 +407,11 @@ export class Drawer {
 			const inside = source.frame;
 			const size = layer.size ?? [inside.width, inside.height];
 			const k = Math.min(Math.max((size[0] * kx) / inside.width, (size[1] * ky) / inside.height), MOST / inside.width, MOST / inside.height);
+			// Only this layer is wanted by itself, not those in it.
+			const caught = this.#caught;
+			this.#caught = null;
 			entry = this.#frame(inside, Math.max(1, Math.round(inside.width * k)), Math.max(1, Math.round(inside.height * k)), depth + 1);
+			this.#caught = caught;
 			inner = true;
 		} else if (!source.color) {
 			entry = this.#picture(source);

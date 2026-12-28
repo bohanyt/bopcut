@@ -1,0 +1,79 @@
+namespace model
+
+test "a script is checked, its people and times are found, and nothing changes until the bodies are worked out" {
+    let c = stage()
+    let said = send(mut c, "act", r#"{"actions":[{"who":"Ann","do":"tap","at":"car","when":1.5,"until":3},{"who":"ann","do":"nod","when":4,"face":"happy"}]}"#)
+    assert said.starts_with("{\"needs\":[\"acted\"]") && said.contains("\"people\":[\"ann\"]")
+    assert said.contains(r#"{"who":"ann","do":"tap","at":"car","when":1.5,"until":3}"#) && said.contains(r#""face":"happy""#)
+    assert clip(c, "ann").animations.is_empty()
+}
+
+test "what the engine worked out is one step, takes the place of the last acting and keeps the script" {
+    let c = stage()
+    let first = r#"{"scene":"stage","actions":[{"who":"ann","do":"nod","when":1}],"acted":{"ann":{"part.Head.rotationX":[[1,0],[1.2,16],[1.5,0]],"part.ArmR.visible":[[0,true],[2,false]]}}}"#
+    assert send(mut c, "act", first).contains("\"keyframes\":5")
+    assert keys(c, "ann", "part.Head.rotationX") == "1=0 1.2=16 1.5=0" && keys(c, "ann", "part.ArmR.visible") == "0=true 2=false"
+    assert send(mut c, "read", r#"{"clip":"stage"}"#).contains(r#"model.act was sent {"actions":[{"who":"ann","do":"nod","when":1}]}"#)
+    let second = r#"{"scene":"stage","actions":[{"who":"ann","do":"wave","when":1}],"acted":{"ann":{"part.ArmL.rotationZ":[[1,0],[2,90,"hold"]]}}}"#
+    assert send(mut c, "act", second).contains("\"keyframes\":2")
+    assert keys(c, "ann", "part.Head.rotationX") == "" && keys(c, "ann", "part.ArmL.rotationZ") == "1=0 2=90"
+}
+
+test "refusals of acting name the place in the script" {
+    let c = stage()
+    assert send(mut c, "act", r#"{"actions":[{"who":"ann","do":"wavee"}]}"#).starts_with("actions[0]: nobody knows how to \"wavee\". \"do\" is one of: nod,")
+    assert send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"bob","do":"wave"}]}"#).starts_with("actions[0]: there is no \"bob\" in this scene.")
+    assert send(mut c, "act", r#"{"actions":[{"who":"ann","do":"wave","when":50}]}"#).starts_with("actions[0]: \"when\" is a second of the scene, from 0 to 5,")
+    assert send(mut c, "act", r#"{"actions":[{"who":"ann","do":"proud","when":1}],"moves":[{"name":"proud","pose":{"ArmR":[10,0,-40]}}]}"#).starts_with("{\"needs\"")
+    assert send(mut c, "act", r#"{"actions":[]}"#).starts_with("Send \"actions\" as [")
+}
+
+test "a saved pose and saved lights come back by their names" {
+    let c = stage()
+    let library = "{}"
+    let _ = send(mut c, "pose", r#"{"clip":"ann","parts":{"ArmR":{"tip":-40,"roll":-20},"Chest":{"tip":-8}}}"#)
+    assert send_kept(mut c, mut library, "save", r#"{"clip":"ann","name":"Proud"}"#).contains("\"pose\":\"Proud\"")
+    let _ = send(mut c, "pose", r#"{"clip":"ann","pose":"stand"}"#)
+    assert send_kept(mut c, mut library, "pose", r#"{"clip":"ann","pose":"proud"}"#).starts_with("ok ")
+    assert number(c, "ann", "part.ArmR.rotationX") == -40.0 && number(c, "ann", "part.ArmR.rotationZ") == -20.0 && number(c, "ann", "part.Chest.rotationX") == -8.0
+    let _ = send(mut c, "light", r##"{"scene":"stage","light":"stage-light","color":"#ff8800","strength":3}"##)
+    assert send_kept(mut c, mut library, "save", r#"{"scene":"stage","name":"Evening"}"#).contains("\"light\":\"Evening\"")
+    let _ = send(mut c, "light", r#"{"scene":"stage","preset":"night"}"#)
+    assert send_kept(mut c, mut library, "light", r#"{"scene":"stage","preset":"Evening"}"#).contains("\"lights\":1")
+    assert text(c, "light-1", "lightColor") == "#ff8800" && number(c, "light-1", "lightIntensity") == 3.0 && near(number(c, "light-1", "transform.positionX"), 648.0)
+    assert send_kept(mut c, mut library, "kinds", r#"{"of":"pose"}"#).contains("saved poses: Proud")
+    assert send_kept(mut c, mut library, "forget", r#"{"name":"proud"}"#).contains("\"forgot\":\"proud\"")
+    assert send_kept(mut c, mut library, "pose", r#"{"clip":"ann","pose":"proud"}"#).starts_with("There is no pose \"proud\".")
+    assert send_kept(mut c, mut library, "save", r#"{"clip":"ann","name":"wave"}"#) == "\"wave\" is a pose there is already. Send another \"name\"."
+}
+
+test "a hit lands on a picture, and brings a word over the head and a sound that begin right there" {
+    let c = two_of_them()
+    let line = r#"{"scene":"stage","media":[{"id":"m-thud","name":"thud.wav","seconds":0.4}],"actions":[{"who":"ann","do":"hit","at":"Ben","when":2.01,"text":"BAM","sound":"thud.wav"}]}"#
+    let said = send(mut c, "act", line)
+    assert said.contains(r#"{"who":"ann","do":"hit","at":"ben","when":2,"text":"BAM","sound":"m-thud"}"#) && said.contains("\"people\":[\"ann\",\"ben\"]")
+    assert clip(c, "stage-hit-1").id == ""
+    let full = "${line[0..line.len() - 1]},\"acted\":{\"ann\":{\"part.ArmR.rotationX\":[[1.75,0],[2,-80]]},\"ben\":{\"transform.positionX\":[[2.067,300],[2.367,505]]}}}"
+    assert send(mut c, "act", full).contains("\"keyframes\":4")
+    let word = clip(c, "stage-hit-1")
+    assert word.start == seconds(2.0) && word.duration == seconds(0.6) && word.params.text("content") == .Some("BAM") && word.params.flag("transform.faceCamera") == .Some(true)
+    assert keys(c, "stage-hit-1", "transform.scaleX") == "0=1.5 0.067=1" && keys(c, "stage-hit-1", "transform.scaleY") == "0=1.5 0.067=1"
+    // Just over the head of the one who is hit, who is 1.9 tall.
+    assert number(c, "stage-hit-1", "transform.positionX") == 300.0 && std.f64.abs(number(c, "stage-hit-1", "transform.positionY") - (373.0 - 2.2 * 1080.0 / CANVAS_UNITS)) < 0.01
+    let thud = clip(c, "stage-hit-1-sound")
+    assert thud.start == seconds(2.0) && thud.duration == seconds(0.4) && thud.content is .Sound(_)
+    // Acting again without it takes both away.
+    let _ = send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"nod","when":1}],"acted":{"ann":{"part.Head.rotationX":[[1,0],[1.2,16]]}}}"#)
+    assert clip(c, "stage-hit-1").id == "" && clip(c, "stage-hit-1-sound").id == ""
+}
+
+test "a hit needs time before and after it, and says what it takes" {
+    let c = two_of_them()
+    assert send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"hit"}]}"#).contains(r#""at":"ben","when":0.5"#)
+    assert send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"hit","when":0.3}]}"#).starts_with("actions[0]: a hit needs 0.5 s before it lands")
+    assert send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"hit","when":4.9}]}"#).starts_with("actions[0]: the scene ends at 5 s, and a hit needs 0.25 s after it lands.")
+    assert send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"wave","text":"BAM"}]}"#).starts_with("actions[0]: \"text\" is for \"do\":\"hit\"")
+    assert send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"hit","when":1,"text":""}]}"#).starts_with("actions[0]: \"text\" is a word or two")
+    assert send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"hit","at":"tree","when":1}]}"#).starts_with("actions[0]: there is no \"tree\" in this scene to hit.")
+    assert send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"hit","at":"ann","when":1}]}"#).starts_with("actions[0]: \"at\" is who gets hit")
+}

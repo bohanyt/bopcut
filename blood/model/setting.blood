@@ -1,0 +1,283 @@
+/// One setting of a clip that stands in a space: where its value and its keyframes are, and what it can be.
+namespace model
+
+priv struct Setting {
+    /// Its name in the message.
+    name: str
+    key: str
+    /// Where its keyframes are.
+    path: str
+    rest: project.Value
+    limits: picture.Limits = picture.Limits.NONE
+    /// It can have keyframes.
+    moves: bool = true
+}
+
+/// The setting `key` of the clip, or none when a clip of this kind has no such setting.
+priv fn setting_for(c: project.Clip, key: str) -> Option<Setting> {
+    if key.starts_with("transform.") || key == "opacity" { return placing(key) }
+    if key.starts_with("part.") || key.starts_with("hold.") { return part_setting(key) }
+    if key.starts_with("held.") { return held_setting(key) }
+    if key == "motionBlur" { return .Some(Setting { name: key.clone(), key: key.clone(), path: key.clone(), rest: .Flag(false), moves: false }) }
+    let found: Option<Setting> = .None
+    match c.content {
+        .Graphic(kind) => picture.each_setting(.Graphic, kind) { x => if x.key == key { found = .Some(Setting { name: key.clone(), key: key.clone(), path: std.text.join(["params", key.clone()], "."), rest: x.rest.clone(), limits: x.limits, moves: is_moving(x.rest) }) } },
+        .Image(_) | .Text(_) | .Video(_) => picture.each_setting(.Model, "") { x => if x.key == key { found = .Some(Setting { name: key.clone(), key: key.clone(), path: key.clone(), rest: x.rest.clone(), limits: x.limits, moves: is_moving(x.rest) }) } },
+        _ => {}
+    }
+    if found.is_none() { if c.content is .Graphic(kind) { return newer_setting(kind, key) } }
+    found
+}
+
+/// Light from a photo and wet floors, for as long as `picture` does not list them.
+priv fn newer_setting(kind: str, key: str) -> Option<Setting> {
+    let share = picture.Limits { min: 0.0, max: 1.0 }
+    let limits = picture.Limits.NONE
+    let rest: project.Value = match key {
+        "mediaId" if kind == LIGHT || kind == GROUND => .Text(""),
+        "lightTurn" if kind == LIGHT => { limits = picture.Limits { min: -3600.0, max: 3600.0 }; .Number(0.0) }
+        "lightShown" if kind == LIGHT => .Flag(false),
+        "groundWet" | "groundPuddles" if kind == GROUND => { limits = share; .Number(0.0) }
+        "groundPuddleSize" if kind == GROUND => { limits = picture.Limits { min: 10.0, max: 100000.0 }; .Number(600.0) }
+        _ => return .None,
+    }
+    let moves = is_moving(rest)
+    .Some(Setting { name: key.clone(), key: key.clone(), path: std.text.join(["params", key.clone()], "."), rest: move rest, limits, moves })
+}
+
+/// How a camera, or anything else that is seen, is held by hand. One value for the whole clip.
+priv fn held_setting(key: str) -> Option<Setting> {
+    let limits = picture.Limits.NONE
+    let rest: project.Value = match key {
+        "held.like" => .Text("none"),
+        "held.curve" => .Text(""),
+        "held.start" => { limits = picture.Limits { min: -1000000.0, max: 1000000.0 }; .Number(0.0) }
+        "held.strength" => { limits = picture.Limits { min: 0.0, max: 2.0 }; .Number(1.0) }
+        "held.smooth" => { limits = picture.Limits { min: 0.0, max: 1.0 }; .Number(0.0) }
+        _ => return .None,
+    }
+    .Some(Setting { name: key.clone(), key: key.clone(), path: key.clone(), rest: move rest, limits, moves: false })
+}
+
+/// Numbers and colors move. A choice stays the same for the whole clip.
+priv fn is_moving(rest: project.Value) -> bool {
+    match rest {
+        .Number(_) => true,
+        .Text(text) => picture.Color.read(text).is_some(),
+        _ => false,
+    }
+}
+
+priv fn placing(key: str) -> Option<Setting> {
+    let rest: project.Value = match key {
+        "transform.positionX" | "transform.positionY" | "transform.positionZ" | "transform.rotate" | "transform.rotateX" | "transform.rotateY" => .Number(0.0),
+        "transform.scaleX" | "transform.scaleY" | "opacity" => .Number(1.0),
+        "transform.faceCamera" => .Flag(false),
+        "transform.castShadow" | "transform.receiveShadow" => .Flag(true),
+        _ => return .None,
+    }
+    let moves = rest is .Number(_)
+    .Some(Setting { name: key.clone(), key: key.clone(), path: key.clone(), rest: move rest, limits: picture.limits_of(key), moves })
+}
+
+/// "part.ArmR.rotationX" and "hold.HandR.object". The name of a part has no dots.
+priv fn part_setting(key: str) -> Option<Setting> {
+    let words = std.text.split(key, ".")
+    if words.len() != 3 || words[1].is_empty() { return .None }
+    let is_hold = words[0] == "hold"
+    let limits = picture.Limits { min: -100000.0, max: 100000.0 }
+    let rest: project.Value = match words[2] {
+        "positionX" | "positionY" | "positionZ" => .Number(0.0),
+        "rotationX" | "rotationY" | "rotationZ" => if is_hold { return .None } else { .Number(0.0) },
+        "scale" => if is_hold { return .None } else { .Number(1.0) },
+        "visible" => if is_hold { return .None } else { .Flag(true) },
+        "strength" => if is_hold { .Number(1.0) } else { return .None },
+        "wet" | "puddles" => if is_hold { return .None } else { .Number(0.0) },
+        "elbow" => if is_hold { .Number(0.0) } else { return .None },
+        "object" | "forearm" | "upperArm" => if is_hold { .Text("") } else { return .None },
+        _ => return .None,
+    }
+    if ["strength", "wet", "puddles"].any({ x => x == words[2] }) { limits = picture.Limits { min: 0.0, max: 1.0 } }
+    if words[2] == "scale" { limits = picture.Limits { min: 0.0, max: 100.0 } }
+    .Some(Setting { name: key.clone(), key: key.clone(), path: key.clone(), rest: move rest, limits, moves: words[2] != "forearm" && words[2] != "upperArm" })
+}
+
+/// What a setting of a few words can be. Empty for a free text and for a color.
+priv fn choices_of(key: str) -> str {
+    match key {
+        "modelPlacement" => "fit, file",
+        "modelAnimation" => "play, still",
+        "modelAnimationLoop" => "once, loop, pingpong",
+        "modelTexture" => "smooth, pixel",
+        "modelShading" => "file, flat, toon",
+        "modelShadow" => "off, ground, all",
+        "modelBackground" => "none, color, gradient, sky",
+        "cameraTone" => "none, natural, film",
+        "lightKind" => LIGHT_KINDS.clone(),
+        "lightRoom" => "sky, studio, photo",
+        "held.like" => "none, ${HANDS}, video",
+        "groundShow" => "shadow, color",
+        _ => "",
+    }
+}
+
+priv const LIGHT_KINDS: str = "directional, point, spot, ambient, surroundings"
+
+/// The value the message, or an object in it, has under `key` for the setting, or the refusal that says which it takes.
+priv fn value_for(set: Setting, ask: std.json.DocNode, key: str) -> project.Value fails { animation.Stop } {
+    match set.rest {
+        .Number(rest) => {
+            let wrong = "\"${set.name}\" is a number${range_said(set.limits)}, as \"${set.name}\":${animation.num(rest)}."
+            let read = animation.field_number(ask, key) catch { _why => fail animation.stop(wrong) }
+            let x = read ?? fail animation.stop(wrong)
+            if !(x >= set.limits.min && x <= set.limits.max && x.is_finite()) { fail animation.stop(wrong) }
+            .Number(x)
+        }
+        .Flag(_) => .Flag(animation.flag_in(ask, key)? ?? fail animation.stop("\"${set.name}\" is true or false.")),
+        .Text(rest) => {
+            let text = animation.field_text(ask, key)? ?? ""
+            if picture.Color.read(rest).is_some() {
+                if picture.Color.read(text).is_none() { fail animation.stop("\"${set.name}\" is a color, as \"${set.name}\":\"#ffcc66\".") }
+                return .Text(text)
+            }
+            let choices = choices_of(set.key)
+            if !choices.is_empty() && !std.text.split(choices, ", ").contains(text) { fail animation.stop("\"${set.name}\" is one of: ${choices}.") }
+            .Text(text)
+        }
+        .Json(_) => fail animation.stop("\"${set.name}\" can't be set."),
+    }
+}
+
+priv fn range_said(limits: picture.Limits) -> str {
+    let low = if limits.min.is_finite() { " from ${animation.num(limits.min)}" } else { "" }
+    let high = if limits.max.is_finite() { " to ${animation.num(limits.max)}" } else { "" }
+    "${low}${high}"
+}
+
+/// A name in the message and the setting it means.
+priv struct Short { name: str, key: str }
+
+priv fn names_said(shorts: Vec<Short>) -> str { std.text.join([x.name.clone() for x in shorts], " ") }
+
+/// Puts what the message has under the short names on the clip, over the span. Answers how many there were.
+priv fn put_named(ask: std.json.DocNode, mut c: project.Clip, shorts: Vec<Short>, over: Option<Span>) -> u64 fails { animation.Stop } {
+    let count: u64 = 0
+    for x in shorts {
+        if !feature.has(ask, x.name) { continue }
+        let set = setting_for(c, x.key) ?? fail animation.stop("\"${called(c)}\" has no \"${x.name}\".")
+        set.name = x.name.clone()
+        put(mut c, set, value_for(set, ask, x.name)?, over)?
+        count += 1
+    }
+    count
+}
+
+/// Gives the setting a value: for the whole clip, or from the value it has at the start of the span to this one at its
+/// end. A choice counts for the whole clip.
+priv fn put(mut c: project.Clip, set: Setting, x: project.Value, over: Option<Span>) fails { animation.Stop } {
+    let .Some(span) = over else {
+        c.params.set(set.key, x.clone())
+        c.animations.retain({ a => a.path != set.path })
+        return
+    }
+    if !set.moves {
+        c.params.set(set.key, x.clone())
+        return
+    }
+    let rest = if c.params.get_view(set.key) is .Some(own) { own.to_owned() } else { set.rest.clone() }
+    let rows = take_rows(mut c, set, rest)
+    for row in rows { if row.channel.follow.is_some() { fail animation.stop("\"${set.name}\" of \"${called(c)}\" follows another clip. Send animation.stop first.") } }
+    if !is_moving(set.rest) {
+        jump(mut rows[0].channel, c.id, set.path, span, rest, x)
+    } else {
+        let to = values_of(x)
+        let from = values_of(rest)
+        for n in 0..rows.len() { glide(mut rows[n], c.id, set, span, from[n], to[n]) }
+    }
+    let channels: project.Channels = if rows.len() > 1 { .Parts([project.ChannelPart { name: r.part.clone(), channel: r.channel.clone() } for r in rows]) } else { .One(rows[0].channel.clone()) }
+    c.animations.push(project.Animation { path: set.path.clone(), channels: move channels })
+}
+
+/// The keyframes of a number, or of one part of a color.
+priv struct Row { part: str, channel: project.Channel }
+
+priv fn take_rows(mut c: project.Clip, set: Setting, rest: project.Value) -> Vec<Row> {
+    let parts: Vec<str> = if rest is .Text(_) && is_moving(set.rest) { ["r", "g", "b", "a"] } else { [""] }
+    let out: Vec<Row> = [Row { part: name.clone(), channel: project.Channel {} } for name in parts]
+    let at = c.animations.find_index({ a => a.path == set.path }) ?? return out
+    let was = c.animations.try_remove(at) ?? return out
+    match was.channels {
+        .One(channel) => if out.len() == 1 { out[0].channel = channel.clone() },
+        .Parts(all) => for row in mut out { for one in all { if one.name == row.part { row.channel = one.channel.clone() } } },
+        .Json(_) => {}
+    }
+    out
+}
+
+priv fn values_of(x: project.Value) -> Vec<f64> {
+    if x is .Text(text) {
+        let c = picture.Color.read(text) ?? picture.Color { r: 0.0, g: 0.0, b: 0.0 }
+        return [c.r, c.g, c.b, c.a]
+    }
+    [x.number() ?? 0.0]
+}
+
+/// An id that says whose key it is, so that the same message gives the same project on every machine.
+priv fn key_id(keys: Vec<project.Keyframe>, clip: str, path: str, time: tempo.Time) -> str {
+    let id = "${clip}:${path}:${time.ticks}"
+    while keys.any({ k => k.id == id }) { id = "${id}+" }
+    id
+}
+
+priv fn put_key(mut keys: Vec<project.Keyframe>, clip: str, path: str, time: tempo.Time, x: project.Value) {
+    if keys.find_index({ k => k.time == time }) is .Some(i) {
+        keys[i].value = x.clone()
+        return
+    }
+    let key = project.Keyframe { id: key_id(keys, clip, path, time), time, value: x.clone() }
+    if x is .Number(_) {
+        key.segment = .Some("linear")
+        key.tangent = .Some("flat")
+    }
+    keys.push(move key)
+    keys.sort_by_key { k => k.time.ticks }
+}
+
+/// Makes the way after key `i` straight, or a jump.
+priv fn straight(mut keys: Vec<project.Keyframe>, i: u64, how: str) {
+    keys[i].segment = .Some(how.clone())
+    keys[i].right = .None
+    if i + 1 < keys.len() { keys[i + 1].left = .None }
+}
+
+/// From where the number is at the start of the span to `to` at its end. Keys between them go, later ones stay.
+priv fn glide(mut row: Row, clip: str, set: Setting, span: Span, rest: f64, to: f64) {
+    let path = if row.part.is_empty() { set.path.clone() } else { "${set.path}.${row.part}" }
+    let now = picture.number_at(row.channel, span.at.ticks.to_f64(), rest, set.limits)
+    let is_jump = span.end == span.at
+    row.channel.keys.retain({ k => k.time <= span.at || k.time > span.end })
+    if is_jump {
+        if span.at > tempo.Time.ZERO && !row.channel.keys.any({ k => k.time < span.at }) { put_key(mut row.channel.keys, clip, path, tempo.Time.ZERO, .Number(now)) }
+        put_key(mut row.channel.keys, clip, path, span.at, .Number(to))
+        if row.channel.keys.find_index({ k => k.time == span.at }) is .Some(i) {
+            straight(mut row.channel.keys, i, "linear")
+            if i > 0 { straight(mut row.channel.keys, i - 1, "step") }
+        }
+        return
+    }
+    let is_new = !row.channel.keys.any({ k => k.time == span.at })
+    put_key(mut row.channel.keys, clip, path, span.at, .Number(now))
+    put_key(mut row.channel.keys, clip, path, span.end, .Number(to))
+    let i = row.channel.keys.find_index({ k => k.time == span.at }) ?? return
+    // A curve that is cut in two would swing out.
+    if is_new && i > 0 { if row.channel.keys[i - 1].segment != Option.Some("step") { straight(mut row.channel.keys, i - 1, "linear") } }
+    straight(mut row.channel.keys, i + 1, "linear")
+    animation.shape(mut row.channel.keys, i, span.ease, key_id([], clip, path, span.at))
+}
+
+/// A switch or a text holds until its next key.
+priv fn jump(mut channel: project.Channel, clip: str, path: str, span: Span, rest: project.Value, x: project.Value) {
+    if channel.keys.is_empty() && span.at > tempo.Time.ZERO { put_key(mut channel.keys, clip, path, tempo.Time.ZERO, rest) }
+    channel.keys.retain({ k => k.time <= span.at || k.time > span.end })
+    put_key(mut channel.keys, clip, path, span.at, x)
+}

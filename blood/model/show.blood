@@ -1,0 +1,51 @@
+/// Things that come and go: a whole clip, or one part of a model.
+namespace model
+
+/// Shows or hides from a moment on. With "pop" what comes is small for a moment and a little too large before it is itself.
+priv fn show(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "clip part on at pop")?
+    let at = spot_of(ask, p, "clip")?
+    need_free(p, at)?
+    let s = p.scene(at.scene) ?? fail animation.stop(animation.NO_SCENE)
+    let old = s.clip(at.clip) ?? fail animation.stop(clips_line(p))
+    let new = old.to_owned()
+    take_file(ask, mut new)?
+    let on = animation.flag_in(ask, "on")? ?? fail animation.stop("Send \"on\": true to show it, false to hide it, with \"at\" for the second from which.")
+    let from = animation.number_in(ask, "at", 0.0, 1000000.0)?
+    let start = animation.time_in(new, from ?? 0.0)?
+    let switch = ""
+    let size = ""
+    if animation.field_text(ask, "part")? is .Some(name) {
+        need_model(new)?
+        let part = part_name(new, name)?
+        switch = "part.${part}.visible"
+        size = "part.${part}.scale"
+    } else {
+        switch = "opacity"
+        if is_model(new) { size = "modelScale" }
+    }
+    let to: project.Value = if switch == "opacity" { .Number(if on { 1.0 } else { 0.0 }) } else { .Flag(on) }
+    if from.is_none() {
+        new.animations.retain({ a => a.path != switch })
+        new.params.set(switch, to)
+        return changed(ask, p, if on { "Show clip" } else { "Hide clip" }, at.scene, old, new)?
+    }
+    let step = Worn { key: switch.clone(), to: to.clone() }
+    let until = next_change(new, [Worn { key: switch, to }], start)
+    // What comes at a moment was not there before.
+    if on && start > tempo.Time.ZERO && !new.animations.any({ a => a.path == step.key }) && new.params.get_view(step.key).is_none() { new.params.set(step.key, if step.key == "opacity" { .Number(0.0) } else { .Flag(false) }) }
+    wear(mut new, step, start, until)?
+    if animation.flag_in(ask, "pop")? ?? false {
+        if !on { fail animation.stop("\"pop\" is for what comes: send it with \"on\":true.") }
+        let set = setting_for(new, size) ?? fail animation.stop("\"pop\" is for a model or a part of one.")
+        let whole = now_of(new, size, start)
+        let end = start.add(tempo.Time.seconds(0.18)).min(new.duration)
+        let steps: Vec<(f64, f64)> = [(0.0, 0.3), (0.08, 1.18), (0.18, 1.0)]
+        for (after, share) in steps {
+            let time = start.add(tempo.Time.seconds(after)).min(end)
+            let before = if after == 0.0 { time } else { start.add(tempo.Time.seconds(if after == 0.08 { 0.0 } else { 0.08 })).min(end) }
+            put(mut new, set, .Number(animation_round(whole * share)), .Some(Span { at: before, end: time, ease: animation.Ease.Line }))?
+        }
+    }
+    changed(ask, p, if on { "Show clip" } else { "Hide clip" }, at.scene, old, new)?
+}

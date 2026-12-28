@@ -1,0 +1,155 @@
+/// The panels of the features (`contracts/features.md`, "A panel"): the open tab of the bin, and beside the
+/// preview the tabs of those who have something to say about what is selected. A feature answers its parts as
+/// JSON and the page draws them (`web/panel.js`); here nothing looks into them but whether there are any.
+namespace editor
+
+/// The first line of a feature's answer to `NAME.panel`, as it came.
+@derive(Eq, Show, std.Json)
+pub struct Panel { pub place: str, pub feature: str, pub answer: str }
+
+/// Whether an answer has parts to show.
+priv fn has_parts(answer: str) -> bool {
+    if !went(answer) { return false }
+    let doc = std.json.Doc.parse_bytes(std.bytes.of_str(answer)) catch { _bad => return false }
+    let got = doc.root().get("got") ?? return false
+    let parts = got.get("parts") ?? return false
+    if !parts.is_array() { return false }
+    let items = parts.elems()
+    items.next(parts) is .Some(_)
+}
+
+/// The clips an answer wants selected, as the ones it just made.
+priv fn to_select(answer: str) -> Vec<str> {
+    let doc = std.json.Doc.parse_bytes(std.bytes.of_str(answer)) catch { _bad => return [] }
+    let got = doc.root().get("got") ?? return []
+    let list = got.get("select") ?? return []
+    let out: Vec<str> = []
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(one) { if one.as_str() is .Some(id) { out.push(id.clone()) } }
+    out
+}
+
+/// Who answers for a tab, and what its messages say besides. Transitions are of the package of the effects, which
+/// is told which of its two tabs is meant where a style has both.
+priv fn Editor.addressed(s: Editor, place: str, feature: str) -> (str, str) {
+    if feature == "transitions" { return ("looks", ",\"tab\":\"transitions\"") }
+    let both = shell.tabs_in(s.settings.kind, .Bin).any({ one => one.feature == "transitions" })
+    if feature == "looks" && place == "bin" && both { return ("looks", ",\"tab\":\"effects\"") }
+    (feature.clone(), "")
+}
+
+/// The moment an answer wants the playhead at.
+priv fn to_show(answer: str) -> Option<i64> {
+    let doc = std.json.Doc.parse_bytes(std.bytes.of_str(answer)) catch { _bad => return .None }
+    let got = doc.root().get("got")?
+    let at = got.get("at")?
+    if at.as_f64() is .Some(ticks) { .Some(ticks.to_i64()) } else { .None }
+}
+
+/// What every message of a panel says about where the person is.
+priv fn Editor.about(s: Editor, at: i64) -> str {
+    let ids = s.picked.items()
+    ids.sort()
+    "\"scene\":${std.json.encode(s.scene().id)},\"clips\":${std.json.encode(ids)},\"at\":$at,\"lang\":\"${s.settings.tongue.key()}\""
+}
+
+/// One answer, when it has parts.
+priv fn Editor.ask_panel(mut s: Editor, place: str, feature: str, about: str) -> Option<Panel> {
+    let (to, more) = s.addressed(place, feature)
+    if s.silent.contains(to) { return .None }
+    let answer = first_line(s.read("{\"v\":${core.FORMAT},\"do\":\"${to}.panel\",\"place\":\"${place}\",${about}${more}}"))
+    // A feature that does not know the message never will: the module does not change while it runs.
+    if !went(answer) && call_text(std.bytes.of_str(answer), "kind") == "call" { s.silent.push(to.clone()) }
+    if has_parts(answer) { .Some(Panel { place: place.clone(), feature: feature.clone(), answer }) } else { .None }
+}
+
+/// Asks the open panels again when the project, the selection, the playhead, the style or the language changed.
+/// While something is held or played they stay as they are.
+fn Editor.ask_panels(mut s: Editor) {
+    if s.playing || s.sliding || s.drag.is_some() || s.held_note.is_some() { return }
+    let about = s.about(s.playhead)
+    let kind = s.settings.kind
+    let now = "${s.work.project.revision} ${s.opened} ${s.tab} ${kind.key()} $about"
+    if now == s.panels_for { return }
+    s.panels_for = now
+    let out: Vec<Panel> = []
+    let bin = shell.tabs_in(kind, .Bin)
+    let open = shell.open_tab(bin, s.tab)
+    if open < bin.len() { if s.ask_panel("bin", bin[open].feature, about) is .Some(one) { out.push(one.clone()) } }
+    if !s.picked.is_empty() {
+        for tab in shell.tabs_in(kind, .Settings) { if s.ask_panel("settings", tab.feature, about) is .Some(one) { out.push(one.clone()) } }
+    }
+    s.panels = move out
+}
+
+/// The features with a panel beside the preview now, and the one that is open: the one the person opened last,
+/// or the first.
+fn Editor.settings_open(s: Editor) -> str {
+    let first = ""
+    for one in s.panels {
+        if one.place != "settings" { continue }
+        if one.feature == s.settings_tab { return one.feature.clone() }
+        if first.is_empty() { first = one.feature.clone() }
+    }
+    first
+}
+
+/// The row over the settings: a tab for each feature that has a panel, or the name of the place.
+fn Editor.settings_tabs(s: Editor) -> Vec<Part> {
+    let open = s.settings_open()
+    if open.is_empty() { return [text_part("name", s.t("Properties"), "title")] }
+    let out: Vec<Part> = []
+    for tab in shell.tabs_in(s.settings.kind, .Settings) {
+        if !s.panels.any({ one => one.place == "settings" && one.feature == tab.feature }) { continue }
+        out.push(Part { kind: "tab", key: tab.feature.clone(), label: s.t(tab.name), side: if tab.feature == open { "open" } else { "" }, on: true })
+    }
+    out
+}
+
+/// What a person did in a panel. `held` is a slider or a colour that is still being dragged: each of its values is
+/// done in place of the one before, and all of them are one step in the end.
+@derive(Eq, Show)
+pub struct Did { pub place: str, pub feature: str, pub does: str, pub key: str, pub text: str, pub held: bool }
+
+fn Editor.panel_did(mut s: Editor, d: Did) {
+    s.note = ""
+    // Back to before the drag.
+    if s.sliding { s.drop_step() }
+    s.sliding = false
+    if d.does != "press" && d.does != "typed" { return }
+    if d.held {
+        s.open_step("Settings")
+        s.sliding = true
+    }
+    let about = s.about(s.playhead)
+    s.message(d.place, d.feature, d.does, "\"place\":${std.json.encode(d.place)},\"key\":${std.json.encode(d.key)},$about", d.text)
+}
+
+/// A tile of a panel was let go at this point of the window.
+fn Editor.panel_drop(mut s: Editor, feature: str, key: str, x: f32, y: f32) {
+    s.note = ""
+    let (at, track) = s.spot_at(x, y)
+    let more = "\"place\":\"bin\",\"key\":${std.json.encode(key)},\"track\":${std.json.encode(track)}"
+    let about = s.about(at)
+    s.message("bin", feature, "drop", "$more,$about", "")
+}
+
+/// Sends a message of a panel and shows why it was refused. The answer can name clips to select and a moment for
+/// the playhead.
+priv fn Editor.message(mut s: Editor, place: str, feature: str, does: str, first: str, body: str) {
+    // The name goes into the call as it is.
+    if !shell.is_feature(feature) { return }
+    let (to, more) = s.addressed(place, feature)
+    let _ = s.make("\"do\":\"${to}.${does}\",${first}${more},\"mode\":\"forced\"", body) catch { no => { s.note = no.why.clone(); return } }
+    if s.made.is_empty() { return }
+    let answer = first_line(s.made[s.made.len() - 1].answer)
+    if to_show(answer) is .Some(at) { s.show_time(at) }
+    let wanted = to_select(answer)
+    if wanted.is_empty() { return }
+    s.look()
+    let there = [id.clone() for id in wanted if s.scene().clip(id).is_some()]
+    if there.is_empty() { return }
+    s.noted = .None
+    s.picked = set_of(move there)
+}

@@ -19,7 +19,7 @@ priv fn trim(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, side: Si
         let p = w.pieces[i]
         let c = old_clip(s, w, i)
         let v = Speed.of(c.retime)
-        let all: Option<tempo.Time> = if elastic.contains(p.id) { .None } else { c.source_duration }
+        let all: Option<tempo.Time> = if elastic.contains(p.id) || is_still(c) { .None } else { c.source_duration }
         let shorter = p.duration.sub(how.frame()).max(tempo.Time.ZERO)
         if side == .Start {
             least = least.max(p.start.neg().min(tempo.Time.ZERO))
@@ -35,10 +35,14 @@ priv fn trim(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, side: Si
     let shift = on_frame(how, by).max(least).min(most)
     if picked.is_empty() || shift == tempo.Time.ZERO { return [] }
     for i in picked {
+        // An image has no end, whatever was said when it was put in.
+        if is_still(old_clip(s, w, i)) && old_clip(s, w, i).source_duration.is_some() { change(s, mut w, i) { mut c => c.source_duration = .None } }
         if elastic.contains(w.pieces[i].id) { pull(s, how, mut w, i, side, shift) } else if side == .Start { cut_start(s, how, mut w, i, shift) } else { cut_end(s, how, mut w, i, shift) }
     }
     finish(s, how, mut ids, move w)?
 }
+
+priv fn is_still(c: project.Clip) -> bool { c.content is .Image(_) }
 
 /// Moves a side of a piece that shows all it has at any length.
 priv fn pull(s: project.Scene, how: How, mut w: Work, i: u64, side: Side, by: tempo.Time) {
@@ -94,16 +98,8 @@ priv fn cut_end(s: project.Scene, how: How, mut w: Work, i: u64, by: tempo.Time)
 /// stay at its start, as the transition does.
 priv fn shift_footage_keys(s: project.Scene, mut w: Work, i: u64, by: tempo.Time) {
     if clip_of(s, w, i).animations.is_empty() { return }
-    let slides: Vec<tempo.Time> = []
-    let id = w.pieces[i].id.clone()
-    for j in 0..w.old { if old_clip(s, w, j).links.transition_of is .Some(into) && into == id { slides.push(move_length(old_clip(s, w, j))) } }
-    change(s, mut w, i) { mut c =>
-        for a in mut c.animations {
-            if slides.any({ length => is_slide(a, length) }) { continue }
-            let channels = std.mem.replace(mut a.channels, .Json(""))
-            a.channels = change_channels(move channels) { move channel => shift_channel(move channel, by) }
-        }
-    }
+    let slides = slides_on(s, w, i)
+    change(s, mut w, i) { mut c => change_own_keys(mut c, slides) { move channel => shift_channel(move channel, by) } }
 }
 
 /// Counts the keys of the clip from `by` later, so that they stay on their pictures. Keys outside the clip are

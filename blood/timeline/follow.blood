@@ -3,14 +3,18 @@
 namespace timeline
 
 priv fn follow(s: project.Scene, how: How, mut ids: Ids, mut w: Work) {
+    let cuts: Vec<(u64, u64)> = []
     for i in 0..w.old {
         let c = old_clip(s, w, i)
         if c.links.caption_of is .Some(id) {
             if find_piece(s, w, id) is .Some(j) { follow_words(s, how, mut ids, mut w, i, j) }
         } else if c.links.transition_of is .Some(id) {
-            if find_piece(s, w, id) is .Some(j) { follow_cut(s, how, mut w, i, j) }
+            if find_piece(s, w, id) is .Some(j) { cuts.push((i, j)) }
         }
     }
+    // The first cut first: a slide out of a clip starts where the slide into it leaves off.
+    cuts.sort_by({ a, b => old_clip(s, w, a.0).start.cmp(old_clip(s, w, b.0).start) })
+    for (i, j) in cuts { follow_cut(s, how, mut w, i, j) }
     follow_picture(s, mut w)
     relink(s, how, mut ids, mut w)
 }
@@ -231,6 +235,7 @@ priv fn follow_cut(s: project.Scene, how: How, mut w: Work, i: u64, j: u64) {
         start = tempo.Time.ZERO
     }
     duration = duration.min(run_end(w, into).sub(start))
+    let runs_out = false
     if c.source_duration is .Some(all) {
         if c.content is .Video(_) {
             if duration >= how.frame() && speed.media_after(trim_start, duration).ticks > all.ticks + 2 {
@@ -247,35 +252,19 @@ priv fn follow_cut(s: project.Scene, how: How, mut w: Work, i: u64, j: u64) {
             let left = speed.time_between(trim_start, all)
             if left < how.frame() { return end_cut(s, mut w, i, into) }
             if left < duration {
-                // What fades or slides over the whole part still does so.
-                let long = move_length(c)
-                change(s, mut w, i) { mut c => move_last_keys(mut c, long, left) { _ => true } }
-                if !w.pieces[into[0]].locked && clip_of(s, w, into[0]).animations.any({ a => is_slide(a, long) }) {
-                    change(s, mut w, into[0]) { mut c => move_last_keys(mut c, long, left) { a => is_slide(a, long) } }
-                }
                 duration = left
+                runs_out = true
             }
         }
     }
     if duration < how.frame() { return end_cut(s, mut w, i, into) }
+    quicken(s, mut w, i, j, into[0], duration, runs_out)
     let played = speed.media_after(trim_start, duration)
     let trim_end = if c.source_duration is .Some(all) { all.sub(played) } else { c.trim_end.add(media_time(c, c.end())).sub(played) }
     w.pieces[i].start = start
     w.pieces[i].duration = duration
     w.pieces[i].trim_start = trim_start
     w.pieces[i].trim_end = trim_end.max(tempo.Time.ZERO)
-}
-
-/// The clip `c` moves its keys at `was` to `now`, on the animations that `on` picks.
-priv fn move_last_keys(mut c: project.Clip, was: tempo.Time, now: tempo.Time, on: project.Animation -> bool) {
-    for a in mut c.animations {
-        if !on(a) { continue }
-        let channels = std.mem.replace(mut a.channels, .Json(""))
-        a.channels = change_channels(move channels) { move channel =>
-            for key in mut channel.keys { if key.time == was { key.time = now } }
-            channel
-        }
-    }
 }
 
 pub struct Held { pub from: tempo.Time, pub speed: project.Retime }
@@ -297,39 +286,15 @@ priv fn piece_media_end(s: project.Scene, w: Work, i: u64) -> tempo.Time {
     Speed.of(clip_of(s, w, i).retime).media_after(w.pieces[i].trim_start, w.pieces[i].duration)
 }
 
-/// The part of a transition goes. A slide also moved the clip after the cut: that stops.
-priv fn end_cut(s: project.Scene, mut w: Work, i: u64, into: Vec<u64>) {
-    w.pieces[i].gone = true
-    if into.is_empty() || w.pieces[into[0]].locked { return }
-    let part = old_clip(s, w, i)
-    let length = move_length(part)
-    let paths: Vec<str> = [a.path.clone() for a in part.animations if is_slide(a, length)]
-    if !clip_of(s, w, into[0]).animations.any({ a => is_slide(a, length) && paths.contains(a.path) }) { return }
-    change(s, mut w, into[0]) { mut c => c.animations.retain({ a => !(is_slide(a, length) && paths.contains(a.path)) }) }
-}
-
-/// How long the part of a transition fades or slides: to its last key. It can be cut shorter than that.
-priv fn move_length(part: project.Clip) -> tempo.Time {
-    let last = tempo.Time.ZERO
-    for a in part.animations { a.each_channel { channel => for k in channel.keys { last = last.max(k.time) } } }
-    if last == tempo.Time.ZERO { part.duration } else { last }
-}
-
-priv fn is_slide(a: project.Animation, length: tempo.Time) -> bool {
-    if a.path != "transform.positionX" && a.path != "transform.positionY" { return false }
-    let .One(channel) = a.channels else { return false }
-    channel.keys.len() == 2 && channel.keys[0].time == tempo.Time.ZERO && channel.keys[1].time == length
-}
-
 /// The sound taken out of a video goes along when the video closes up or makes way. It stays when it would
 /// land on another clip.
 priv fn follow_picture(s: project.Scene, mut w: Work) {
-    if !w.pieces.any({ p => p.carried != tempo.Time.ZERO }) { return }
+    if w.silent.is_empty() || !w.pieces.any({ p => p.carried != tempo.Time.ZERO }) { return }
     let moving: Vec<(u64, u64, tempo.Time)> = []
     for i in 0..w.old {
         let p = w.pieces[i]
         if p.gone || p.touched || p.locked || p.carried != tempo.Time.ZERO || !(old_clip(s, w, i).content is .Sound(_)) { continue }
-        for j in 0..w.old {
+        for j in w.silent {
             if w.pieces[j].carried == tempo.Time.ZERO || w.pieces[j].gone || !sounds_for(s, w, i, j) { continue }
             moving.push((i, p.row, w.pieces[j].carried))
             w.pieces[i].row = NOWHERE

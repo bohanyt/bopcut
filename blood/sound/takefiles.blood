@@ -1,0 +1,166 @@
+/// What takes are called, and which of them are saved as files: one for each line of a script, by its code.
+namespace sound
+
+/// How a take is named, in both languages of the page.
+priv const VOICE_NAMES: [str; 2] = ["Voice", "Rekaman"]
+
+/// The number of a take, and what its name has after it: 3 and " · A03–A05". None for other files.
+priv fn numbered(name: str) -> Option<(str, str)> {
+    for first in VOICE_NAMES {
+        let rest = rest_after(name, "$first ") ?? continue
+        let raw: [u8] = rest
+        let n: u64 = 0
+        while n < raw.len() && raw[n] >= 48 && raw[n] <= 57 { n += 1 }
+        if n == 0 { continue }
+        return .Some((rest[0..n].clone(), rest[n..].clone()))
+    }
+    .None
+}
+
+/// The names of the project's files, which the server fills in.
+priv fn file_names(ask: std.json.DocNode) -> Vec<str> {
+    let out: Vec<str> = []
+    if ask.get("media") is .Some(list) {
+        if list.is_array() {
+            let items = list.elems()
+            while items.next(list) is .Some(item) { out.push(word_in(item, "name")) }
+        }
+    }
+    out
+}
+
+/// `sound.take_name`: a name for the next take, with the first number nobody has. `"first"` and `"last"` are the codes of
+/// the lines of a script that were on screen.
+priv fn take_name(ask: std.json.DocNode) -> feature.Reply fails { No } {
+    let taken: Vec<str> = []
+    for name in file_names(ask) { if numbered(name) is .Some(found) { taken.push(found.0) } }
+    let n: u64 = 1
+    while taken.contains("$n") { n += 1 }
+    let first = field_text(ask, "first")? ?? ""
+    let last = field_text(ask, "last")? ?? ""
+    if first.is_empty() { first = last.clone() }
+    if last.is_empty() { last = first.clone() }
+    let lines = if first.is_empty() { "" } else if first == last { " · $first" } else { " · $first–$last" }
+    let v = feature.Values.new()
+    let voice = if in_indonesian(ask)? { VOICE_NAMES[1] } else { VOICE_NAMES[0] }
+    v.text("name", "$voice $n$lines")
+    feature.says(v)
+}
+
+priv struct Line { code: str, text: str }
+
+/// How long the code is that a line begins with, as in "A01. What is said." 0 for a line without one.
+priv fn code_length(line: str) -> u64 {
+    let raw: [u8] = line
+    let n: u64 = 0
+    while n < raw.len() && raw[n] >= 65 && raw[n] <= 90 { n += 1 }
+    let letters = n
+    while n < raw.len() && raw[n] >= 48 && raw[n] <= 57 { n += 1 }
+    if letters == 0 || n == letters || n >= raw.len() || raw[n] != 46 { 0 } else { n }
+}
+
+/// The lines of a script that have a code.
+priv fn script_lines(text: str) -> Vec<Line> {
+    let out: Vec<Line> = []
+    for written in text.lines() {
+        let line = "${written.trim()}"
+        let n = code_length(line)
+        if n == 0 { continue }
+        let rest = line[n + 1..line.len()].clone()
+        out.push(Line { code: line[0..n].clone(), text: "${rest.trim()}" })
+    }
+    out
+}
+
+/// Where a take plays, in seconds: on the timeline, how long, from where in the file.
+priv struct Heard { at: f64, length: f64, from: f64 }
+
+/// A take among the project's files. `lines` are places in the script, `codes` how its name writes them.
+priv struct Saved { media: str, name: str, length: f64, codes: str, lines: Vec<u64>, heard: Vec<Heard> }
+
+priv fn saved_takes(ask: std.json.DocNode, s: project.Scene, script: Vec<Line>) -> Vec<Saved> {
+    let out: Vec<Saved> = []
+    let list = ask.get("media") ?? return out
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(item) {
+        let written = word_in(item, "name")
+        let name = if written.ends_with(".wav") { written[0..written.len() - 4].clone() } else { written.clone() }
+        let parts = numbered(name) ?? continue
+        let read = feature.number(item, "length") catch { _wrong => .None }
+        let one = Saved { media: word_in(item, "id"), name, length: read ?? 0.0, codes: "", lines: [], heard: [] }
+        if rest_after(parts.1, " · ") is .Some(codes) {
+            let ends = std.text.split(codes, "–")
+            one.codes = std.text.join(ends, "-")
+            let from = script.find_index({ l => l.code == ends[0] })
+            let to = script.find_index({ l => l.code == ends[ends.len() - 1] })
+            if from is .Some(a) { if to is .Some(b) { for i in a..b + 1 { one.lines.push(i) } } }
+        }
+        for at in s.clips_where({ c => (c.media() ?? "") == one.media }) {
+            let c = s.clip_at(at) ?? continue
+            one.heard.push(Heard { at: c.start.to_seconds(), length: c.duration.to_seconds(), from: c.trim_start.to_seconds() })
+        }
+        one.heard.sort_by({ a, b => tempo.Time.seconds(a.at).cmp(tempo.Time.seconds(b.at)) })
+        out.push(move one)
+    }
+    out
+}
+
+/// When it plays first. One that doesn't comes last.
+priv fn first_heard(one: Saved) -> tempo.Time { if one.heard.is_empty() { tempo.Time.MOST } else { tempo.Time.seconds(one.heard[0].at) } }
+
+/// `sound.take_files`: which recordings to save as files, and how to name them. Every take that plays; and for a line of
+/// `"script"` of which none does, the last one that was recorded.
+priv fn take_files(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let script = script_lines(field_text(ask, "script")? ?? "")
+    let all = saved_takes(ask, s, script)
+    let chosen: Vec<u64> = []
+    for i in 0..all.len() { if !all[i].heard.is_empty() { chosen.push(i) } }
+    let missing: Vec<str> = []
+    for line in 0..script.len() {
+        if chosen.any({ i => all[i].lines.contains(line) }) { continue }
+        let last: Option<u64> = .None
+        for i in 0..all.len() { if all[i].lines.contains(line) { last = .Some(i) } }
+        if last is .Some(i) { chosen.push(i) } else { missing.push(script[line].code.clone()) }
+    }
+    if chosen.is_empty() { fail no("There are no takes to save yet. A person records them in the Sounds tab.") }
+    // In the order of the script, then by when they play.
+    chosen.sort_by({ a, b => first_heard(all[a]).cmp(first_heard(all[b])) })
+    let sorted: Vec<u64> = []
+    for line in 0..script.len() { for i in chosen { if !all[i].lines.is_empty() && all[i].lines[0] == line { sorted.push(i) } } }
+    for i in chosen { if all[i].lines.is_empty() { sorted.push(i) } }
+    let names: Vec<str> = []
+    let rows: Vec<str> = []
+    for i in sorted {
+        let base = if all[i].codes.is_empty() { all[i].name.clone() } else { all[i].codes.clone() }
+        let file = "${base}.wav"
+        let n: u64 = 2
+        while names.contains(file) {
+            file = "${base}-${n}.wav"
+            n += 1
+        }
+        names.push(file.clone())
+        let v = feature.Values.new()
+        v.text("media", all[i].media)
+        v.text("file", file)
+        v.json("lines", list_json([script[k].code.clone() for k in all[i].lines]))
+        v.json("text", list_json([script[k].text.clone() for k in all[i].lines]))
+        v.text("name", all[i].name)
+        v.number("seconds", all[i].length)
+        let parts: Vec<str> = []
+        for h in all[i].heard {
+            let one = feature.Values.new()
+            one.number("at", h.at)
+            one.number("duration", h.length)
+            one.number("from", h.from)
+            parts.push(one.done())
+        }
+        v.json("parts", "[${std.text.join(parts, ",")}]")
+        rows.push(v.done())
+    }
+    let v = feature.Values.new()
+    v.json("takes", "[${std.text.join(rows, ",")}]")
+    v.json("missing", list_json(missing))
+    feature.says(v)
+}

@@ -154,6 +154,10 @@ priv fn setting_lines(old: project.Project, new: project.Project) -> Vec<str> {
     if lines.is_empty() && settings_text(old) != settings_text(new) { lines.push("other settings of the project") }
     for s in new.scenes { if old.scene(s.id).is_none() { lines.push("+ scene ${scene_name(s)}") } }
     for s in old.scenes { if new.scene(s.id).is_none() { lines.push("- scene ${scene_name(s)}") } }
+    for key in data_changes(old, new) {
+        let how = if old.data.get_view(key).is_none() { "new" } else if new.data.get_view(key).is_none() { "gone" } else { "changed" }
+        lines.push("\"${key}\" of the project ${how}")
+    }
     lines
 }
 

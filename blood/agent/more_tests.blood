@@ -58,19 +58,32 @@ test "a fine trim that can't be made says what to send" {
 
 test "a clip plays faster or slower, with a ramp or without, and read says so" {
     let c = with_take()
-    assert send(mut c, "speed", r#"{"clip":"take","rate":2}"#) == r#"ok {"clip":"take"}"#
+    assert send(mut c, "speed", r#"{"clip":"take","rate":2}"#) == r#"ok {"clip":"take","end":5}"#
     assert line_of(c.project, "take") == "take video 0-5 of rec from 30 speed 2"
     assert send(mut c, "speed", r#"{"clip":"take","rate":9}"#) == "Send \"rate\" from 0.01 to 5, as \"rate\":2. 2 is twice as fast, 1 as recorded."
     assert send(mut c, "speed", r#"{"clip":"take"}"#) == "Send \"rate\" from 0.01 to 5, as \"rate\":2. 2 is twice as fast, 1 as recorded."
-    assert send(mut c, "ramp", r#"{"clip":"take","kind":"slow-in"}"#) == r#"ok {"clip":"take"}"#
+    assert send(mut c, "ramp", r#"{"clip":"take","kind":"slow-in"}"#).starts_with(r#"ok {"clip":"take","end":"#)
     assert line_of(c.project, "take").ends_with(" of rec from 30 ramped speed")
     assert send(mut c, "ramp", r#"{"clip":"take","kind":"wavy"}"#) == "\"kind\" is slow-in, slow-out, fast-middle or slow-moment, or none to take the ramp away."
-    assert send(mut c, "ramp", r#"{"clip":"take","kind":"none"}"#) == r#"ok {"clip":"take"}"#
+    assert send(mut c, "ramp", r#"{"clip":"take","kind":"none"}"#) == r#"ok {"clip":"take","end":5}"#
     assert line_of(c.project, "take").ends_with(" of rec from 30 speed 2")
-    assert send(mut c, "speed", r#"{"clip":"take","rate":1}"#) == r#"ok {"clip":"take"}"#
+    assert send(mut c, "speed", r#"{"clip":"take","rate":1}"#) == r#"ok {"clip":"take","end":10}"#
     assert line_of(c.project, "take").ends_with(" of rec from 30")
     let _ = send(mut c, "place", r#"{"text":"HI","duration":2,"id":"hook"}"#)
     assert send(mut c, "speed", r#"{"clip":"hook","rate":2}"#) == "Only a video or a sound has a speed. Send the id of one."
+}
+
+test "a clip is put in at another speed, as long on the timeline as was asked" {
+    let c = project.Client.alone(empty())
+    assert send(mut c, "place", r#"{"media":"rec","duration":10,"from":30,"length":60,"rate":0.5,"id":"slow"}"#) == r#"ok {"clip":"slow"}"#
+    assert line_of(c.project, "slow") == "slow video 0-10 of rec from 30 speed 0.5"
+    let slow = c.project.scenes[0].tracks.main.clips[0].clone()
+    assert slow.trim_end == tempo.Time.seconds(25.0)
+    assert send(mut c, "place", r#"{"media":"rec","start":10,"duration":10,"from":40,"length":60,"rate":2,"id":"fast"}"#) == r#"ok {"clip":"fast"}"#
+    assert line_of(c.project, "fast") == "fast video 10-20 of rec from 40 speed 2"
+    assert send(mut c, "place", r#"{"media":"rec","duration":10.5,"from":40,"length":60,"rate":2}"#) == "The file is 60 s long, and \"from\" plus \"duration\" at \"rate\" 2 is 61. Send a shorter \"duration\"."
+    assert send(mut c, "place", r#"{"media":"rec","duration":10,"rate":0}"#).starts_with("Send \"rate\" from 0.01 to 5")
+    assert send(mut c, "place", r#"{"text":"HI","duration":2,"rate":2}"#) == "\"rate\" is for a video or a sound. Leave it out."
 }
 
 test "a freeze frame holds a picture, and the video goes on after it" {
@@ -102,7 +115,7 @@ test "clips of a group, and notes for the person" {
     assert send(mut c, "note", r#"{"start":1}"#) == "Send \"text\" with what the person should read."
     assert send(mut c, "resolve_note", r#"{"note":"n9"}"#) == "There is no note \"n9\". Send one of: n1."
     assert send(mut c, "resolve_note", r#"{"note":"n1"}"#) == r#"ok {"note":"n1"}"#
-    assert send(mut c, "read", "{}").ends_with("main main: take video 0-10 of rec from 30")
+    assert send(mut c, "read", "{}").ends_with("track main (main), clips: take video 0-10 of rec from 30")
     assert send(mut c, "delete_note", r#"{"note":"n1"}"#) == r#"ok {"note":"n1"}"#
     // A person's note is listed for the agent, and stays theirs.
     let ids = timeline.Ids.new("u")
@@ -169,4 +182,62 @@ test "a file covers the frame with fill, and read shows what is set on a clip" {
     assert send(mut c, "transform", r#"{"clip":"take","fill":true,"width":1080,"height":1920,"x":40,"turn":-5,"opacity":0.8}"#) == r#"ok {"clip":"take"}"#
     assert line_of(c.project, "take") == "take video 0-10 of rec x 40 turn -5 opacity 0.8"
     assert send(mut c, "place", r#"{"text":"HI","duration":2,"fill":true}"#) == "\"fill\" is for a video or an image. Leave it out."
+}
+
+test "a clip goes in between the clips of the main track, and what comes after makes way" {
+    let c = three_parts()
+    let _ = send(mut c, "place", r#"{"text":"HI","start":4,"duration":2,"id":"hook"}"#)
+    // The last part first, as a cold open.
+    assert send(mut c, "move", r#"{"clip":"a2","start":0,"insert":true}"#) == r#"ok {"clip":"a2","start":0}"#
+    assert line_of(c.project, "a2") == "a2 video 0-3 of rec from 37" && line_of(c.project, "take") == "take video 3-7 of rec from 30" && line_of(c.project, "a1") == "a1 video 7-10 of rec from 34"
+    assert send(mut c, "place", r#"{"media":"photo","kind":"image","start":3,"duration":2,"id":"still","insert":true}"#) == r#"ok {"clip":"still","start":3}"#
+    assert line_of(c.project, "still") == "still image 3-5 of photo" && line_of(c.project, "take") == "take video 5-9 of rec from 30"
+    assert send(mut c, "place", r#"{"text":"HI","start":4,"duration":2,"insert":true}"#).starts_with("\"insert\" is for a video or an image")
+    assert send(mut c, "move", r#"{"clip":"take","start":0,"insert":true,"track":"up"}"#).starts_with("\"insert\" puts a clip on the main track")
+}
+
+test "the main track starts at 0 and closes up, and a move that so changes nothing says why" {
+    let c = three_parts()
+    let first = send(mut c, "move", r#"{"clip":"take","start":2}"#)
+    assert first.starts_with("\"take\" stays at 0 s: the main track closes its gaps") && first.contains("\"insert\":true")
+    assert send(mut c, "move", r#"{"clip":"a2","start":30}"#).starts_with("\"a2\" stays at 7 s, right after the clip before it")
+}
+
+test "an image shows as long as it is asked to" {
+    let c = with_take()
+    assert send(mut c, "place", r#"{"media":"logo","kind":"image","length":1,"start":2,"duration":2,"id":"logo"}"#) == r#"ok {"clip":"logo"}"#
+    assert send(mut c, "trim", r#"{"clip":"logo","end":9}"#) == r#"ok {"clip":"logo"}"#
+    assert line_of(c.project, "logo") == "logo image 2-9 of logo"
+}
+
+test "two halves of the frame: the game above, the face below" {
+    let c = project.Client.alone(empty())
+    let files = r#""files":[{"id":"game","width":1920,"height":1080},{"id":"face","width":1080,"height":1920}]"#
+    assert send(mut c, "place", r#"{"media":"game","duration":10,"id":"game","fill":"top","width":1920,"height":1080}"#) == r#"ok {"clip":"game"}"#
+    let _ = send(mut c, "place", r#"{"media":"face","duration":10,"id":"face","width":1080,"height":1920}"#)
+    assert send(mut c, "transform", r#"{"clip":"face","fill":"bottom","width":1080,"height":1920}"#) == r#"ok {"clip":"face","part":"bottom"}"#
+    let seen = send(mut c, "read", "{${files}}")
+    assert seen.contains(" fills the top half") && seen.contains(" fills the bottom half")
+    assert send(mut c, "check", "{${files}}").starts_with("{\"problems\":0")
+    // It stays in its half until the message names another part.
+    assert send(mut c, "transform", r#"{"clip":"game","fill":true,"width":1920,"height":1080}"#) == "Nothing changes: it is so already."
+    assert send(mut c, "transform", r#"{"clip":"game","fill":"whole","width":1920,"height":1080}"#) == r#"ok {"clip":"game","part":"whole"}"#
+    assert send(mut c, "read", "{${files}}").contains(" fills the frame")
+    assert send(mut c, "transform", r#"{"clip":"game","fill":"middle","width":1920,"height":1080}"#).starts_with("\"fill\" is true for the whole frame, or a half of it")
+}
+
+test "a cut leaves the tracks that are to be kept" {
+    let c = with_take()
+    let _ = send(mut c, "place", r#"{"media":"song","kind":"audio","duration":10,"id":"song"}"#)
+    let track = c.project.scenes[0].tracks.audio[0].id.clone()
+    assert send(mut c, "cut", "{\"from\":2,\"to\":4,\"keep\":\"${track}\"}") == r#"ok {"shorter":2}"#
+    assert line_of(c.project, "song") == "song audio 0-10 of song" && line_of(c.project, "take") == "take video 0-2 of rec from 30"
+    assert send(mut c, "cut", r#"{"from":2,"to":4,"keep":["none"]}"#).starts_with("There is no track \"none\".")
+}
+
+test "a main track without clips is no problem while others have some" {
+    let c = project.Client.alone(empty())
+    assert send(mut c, "check", "{}").starts_with("{\"problems\":1")
+    let _ = send(mut c, "place", r#"{"text":"HI","duration":2,"id":"hook"}"#)
+    assert send(mut c, "check", "{}").starts_with("{\"problems\":0")
 }

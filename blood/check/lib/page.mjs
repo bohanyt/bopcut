@@ -351,8 +351,11 @@ export class EditorPage {
 					button.disabled || button.ariaDisabled === "true";
 				for (const root of document.querySelectorAll(inside))
 					for (const button of root.querySelectorAll("button"))
-						if (says(button) === name && !off(button))
+						if (says(button) === name && !off(button)) {
+							// A panel is scrolled to it, as a person would.
+							if (button.closest(".panel")) button.scrollIntoView({ block: "nearest" });
 							return button.getBoundingClientRect().toJSON();
+						}
 				return null;
 			},
 			[name, inside],

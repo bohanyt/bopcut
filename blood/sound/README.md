@@ -2,7 +2,7 @@
 
 The rules and the settings of sound. Playing and measuring it is JavaScript: it reads the settings here from the project (`picture` hands them on with every sound), and it sends what it measured with a message.
 
-Every message is one step. Times are seconds, loudness is decibels. `"clip"` names one clip, `"clips"` several or `"all"`. Locked clips stay and are named in the answer. A person's interface sends `"by":"person"`: without it a message comes from an AI, which leaves alone what a person set unless it says `"over":true`.
+Every message is one step. Times are seconds, loudness is decibels. `"clip"` names one clip, `"clips"` several or `"all"`. Locked clips stay and are named in the answer. A person's interface sends `"person":true`: without it a message comes from an AI, which leaves alone what a person set unless it says `"over":true`.
 
 | Message | Fields | Does |
 |---|---|---|
@@ -16,12 +16,22 @@ Every message is one step. Times are seconds, loudness is decibels. `"clip"` nam
 | `sound.copy` | `from`; clips | The effects of one clip for others, or for the rest of its track |
 | `sound.clean` | clips; `measured`, `try`, `once` | Gate, equalizer, compressor and de-esser for a voice, and its loudness, in one step |
 | `sound.normalize` | `measured`; clips, `to`, `once` | One loudness for several clips: `"voice"` (-16 LUFS, the usual), `"music"` (-14) or a number |
-| `sound.duck` | clips; `speech`, `amount`, `attack`, `release`, `off` | Music down while somebody speaks: at the times in `speech`, or at the words of the captions |
+| `sound.duck` | clips; `speech`, `amount`, `attack`, `release`, `off` | Music down while somebody speaks: at the times in `speech`, else at the words of the captions, else at the words of the recordings that are heard (`media.words`) |
 | `sound.beats` | `clip`; `at`, `bar`, `hidden`, `off` | Keeps the beats of a song; without them it says when they are |
 | `sound.cut_to_beats` | `clips`, `every`, `ripple` | Clips one after another, each until a beat |
 | `sound.snap` | `at`; `to`, `reach`, `clip` | The nearest beat, word, clip end or note |
 | `sound.apart`, `sound.together` | clips | The sound of a video as a clip of its own, and back |
 | `sound.recording` | `clip` or `media`; `number` | Which audio track of a recording plays, from 0, in all its clips and in those that come later |
+| `sound.take` | `media`, `length`, `at`; `name`, `track`, `again` | A recording on the timeline, on an audio track with room. `again` names the clip it is another take of: it gets that place, and the clip remembers both. Sent twice, it is done once |
+| `sound.takes` | `clip` | The voices that were recorded here, each with its takes |
+| `sound.choose_take` | `clip`, `take` | Another take plays, by its number from 1 or its file |
+| `sound.tighten` | `clip`; `pauses`, `longest`, `leave`, `whole`, `at` | Long silences inside a recording get short, and its parts move up. Without `pauses` they are between the words of the file. `"whole":true` with `at`: only when nobody changed the clip since |
+| `sound.line_up` | `clips`; `places`, `move` | Recordings of one moment in place by what they heard. `"move":false` only says how far each is off |
+| `sound.find` | `query`; `kind`, `sources` | Sounds (`effect`) or songs (`music`) by name, the best first, with what to send for each |
+| `sound.use` | `source`, `ref`, `at`; `kind`, `volume`, `seconds`, `track` | One of them on the timeline |
+| `sound.credits` | | The lines for the description of the video: who made the sounds that are heard and ask for it |
+| `sound.take_name` | `first`, `last`, `lang` | The name for the next take: "Voice 3", or "Voice 3 · A03–A05" with the codes of the lines of a script |
+| `sound.take_files` | `script` | Which takes to save as files, and under which names. `missing`: the lines of the script nobody recorded |
 
 A field of the wrong kind is refused by its name. A number or a switch in quotes counts, and `null` is as if it were not there. `guides.txt` is what an agent reads: one line to copy for each job.
 
@@ -46,9 +56,77 @@ For `sound.clean` the measure is of the clip with its new effects: `"try":true` 
 | `audioChain` | The effects in their order: `gate`, `eq`, `comp`, `sat`, `deess`, `fx`, `rev`, `limit`, with commas |
 | `gate…`, `eq…`, `comp…`, `sat…`, `deess…`, `audioEffect…`, `rev…`, `limit…` | Their settings: `kinds.blood` has every key |
 | `sound.beats` | `{"at":[seconds of the file],"bar":0}`: `bar` is the first beat that begins a bar |
+| `voice.takes` | `[{"media":"voice-1","length":3.2,"name":"Voice 1"}]`: every take of a recorded voice, in the order they were made. The clip plays one of them |
 | `sound.track` | Which audio track of the recording plays, from 1. Left out for the first, 0 |
 
 A track has the same settings of effects in its `audioFx`. The project keeps the chosen audio track of a file in its settings too, `audioTracks`: `core` gives it to every clip that a message puts in (`Project.with_audio_tracks`). An interface that puts clips in with edits of its own calls the same function.
+
+## The Sounds tab
+
+`sound.panel`, `sound.press`, `sound.typed` and `sound.drop` are for the page (`contracts/features.md`, "A panel"), not for agents. Every press is the step of a message above, as a person's.
+
+- **In the bin:** a tile for each sound of the project, to press or to drag onto the timeline. The server gives the files (`wants.txt`). Without them it shows the sounds that clips play. A tile without a `length` is grey: a clip needs one.
+- **In the settings,** while a selected clip has a sound: volume, no sound, fades, pitch, clean voice, loudness, each effect with its styles and settings, beats. The parts are those of the first selected clip; a change goes to all of them, and one of an effect to those that have it. The slider of a volume with keys moves all its keys.
+  - The volume of one clip under the playhead has the mark for a keyframe. A clip with keyframes also shows the volume at the playhead: typing one there puts a keyframe. A key within half a frame of the playhead counts as there. The last one that goes leaves the clip its volume. The keys are those of `animation.keys` and `animation.delete`.
+  - "Effects of the whole track" stands last, while all selected clips are on one track: the same parts, with `bus:` before their keys.
+
+**What has to be heard first.** "Clean voice", the two of loudness and "Find the beats" change nothing yet. They answer
+
+```json
+{"needs":["measured"],"clips":["a"],"settings":{"a":{"gateOn":true}},"send":{"do":"sound.clean","scene":"s","clips":["a"],"person":true}}
+```
+
+The page hears `clips` (`web/sound/README.md`: `measure.loudness`, `measure.beats`), with the effects of `settings` in place of their own when it is there, and sends `send` with the result: `"measured":{"a":-23.4}`, or for `"needs":["beats"]` the `"at"` and `"bar"`. With `"needs":[]` there is nothing to hear: `send` goes out as it is, and the server fills in what it lacks. When the answer has `"measure"`, it measures again as under "Measuring" and sends once more.
+
+## Recording a voice
+
+The recorder is in the page, `web/voice`: microphone, countdown, file, upload. Here are its parts in the tab, and what a take does to the timeline. The page sends what the recorder is doing with `sound.panel`, `sound.press` and `sound.typed`:
+
+```json
+{"recorder":{"phase":"review","told":"take-quiet","saves":2.4,"tighten":false}}
+```
+
+| Field | What |
+|---|---|
+| `phase` | `idle`, `setup`, `count`, `starting`, `recording`, `saving`, `review`, `recovery`. Without `recorder` the tab has no part for it |
+| `told` | What it has to say, as a word: `opening`, `listening`, `quiet`, `good`, `silent`, `loud`, `denied`, `none`, `busy`, `unplugged`, `away`, `take-loud`, `take-quiet`, `take-gaps`, `take-silent`, `before`, `failed`. The sentences are in `recorder.blood` |
+| `devices`, `device` | `[{"id":"a","name":"Desk"}]`, and the chosen one |
+| `countIn`, `quieter`, `ready` | Seconds to count down, less noise, whether "Record" can be pressed |
+| `count`, `seconds` | What the countdown shows, how long it records already |
+| `saves`, `tighten` | How many seconds of pauses it would take out, and whether it will |
+| `retry` | Whether saving can be tried again |
+
+A press of these parts (`record:start`, `record:keep` and so on), and "Record it again" at a clip with takes, changes nothing in the project. It answers what the recorder is to do: `{"recorder":{"do":"start"}}`, with `value` for a choice. The recorder then sends `sound.take`, `sound.tighten` and `sound.take_name` itself.
+
+Another take only goes in place of a clip that nobody cut, trimmed, moved or locked. Otherwise it gets a clip of its own at the same time, and nothing is lost.
+
+## Lining up by sound
+
+Two cameras, or a camera and a recorder, that heard the same moment. The page listens to the whole files (`web/sound/align.js`), and `sound.line_up` moves the clips. Without `places` it answers `"needs":["places"]` with the clips to hear; `send` with the result is then the step.
+
+```json
+{"do":"sound.line_up","clips":["cam","mic"],"places":{"cam":{"at":0,"sure":true,"agreement":1},"mic":{"at":-1.234,"sure":true,"agreement":0.93,"drift":0.01}}}
+```
+
+- **`places`:** `at` is when the file of a clip began, in seconds on a clock they share. `{"why":"no-sound"}` for a silent one. One that is missing or not `sure` stays where it is: a place is never guessed.
+- **Who stays:** the first of them on the main track, else a locked one, else the longest.
+- **Every piece** of a file goes along, and sound that was taken out of a video. Clips land on whole frames; half a frame off counts as in place. What has no room on its track gets one beside it. What would begin before the timeline is trimmed there (`trimmed`).
+- **The answer:** `stays`, and `clips` with `by` (seconds), `confidence` (0 to 1), `drift` (how many seconds the two clocks run apart over what they share; the clip is right in the middle of it), and `why` for one that stayed: `weak`, `no-sound`, `cut` (its pieces no longer lie as they were recorded), `speed`, `locked`, `outside`, `kept` (a person placed it; `"over":true` moves it). Of one that is `locked` or `kept`, `by` is how far it is off. `told` says it for a person.
+
+## Finding sounds
+
+The server asks the sources and fetches the file. What fits, what may be used and what a person reads is decided here. Two things are filled in by the server, always its own: one that a caller sends is thrown away.
+
+```json
+{"do":"sound.find","query":"vine boom","kind":"effect","found":{"results":[{"source":"openverse","ref":"o1","name":"Vine boom","tags":["meme"],"seconds":1.2,"by":"Ana","page":"https://…","preview":"https://…","licence":"by","licenceUrl":"https://…"}],"errors":[{"source":"myinstants","why":"…"}]}}
+{"do":"sound.use","source":"openverse","ref":"o1","at":2,"fetched":{"id":"m9","name":"Vine boom","length":1.2,"credit":{"licence":"by","licenceUrl":"https://…","by":"Ana","title":"Vine boom","page":"https://…"}}}
+```
+
+- **Sources:** for an effect `library`, `myinstants`, `openverse`; for music `library`, `online`, `openverse`. Of a result only `source`, `ref` and `name` have to be there.
+- **Order:** the words side by side in the name, then all in the name, then in name and folders, then what a site found by something else. Of the library only what has every word. At most 24.
+- **Licences:** CC0, public domain, CC BY and CC BY-SA. Never NC or ND, and from `openverse` never one without a licence. `sound.use` looks again at `fetched.credit`. For the other sources no licence is known: whoever uses them answers for it.
+- **Credits:** the project's files keep `credit`, and `sound.credits` reads it from `media`. Only what is heard counts, inside compound clips too, each line once, in the order it plays. With CC BY-SA the answer says that the video has to be shared alike.
+- **In the tab:** two fields to type in, a tile for each sound found, and at the end the credits. The page holds what was found: when an answer has `"finding"`, it keeps it in place of what it had, and sends it with `sound.panel`, `press`, `typed` and `drop`. A typed search answers `"finding"` with `"waiting":true` and `"send"`, the `sound.find` to send; when that is refused, the page takes `waiting` out. A tile has `"listen"`, the address to play it from. An answer with `"copy"` is a text for the clipboard.
 
 ## Own values
 
@@ -65,6 +143,7 @@ These are nobody's yet but this package's. A person should judge them by ear; ea
 | Gate, "silence between words" | threshold -40 dB, reduction -60 dB | `kinds` |
 | De-esser, "strong" | threshold -36 dB, at most 12 dB | `kinds` |
 | Loudness that counts as reached | within 0.3 LU | `loudness`, `NEAR` |
+| A silence that is long, and what stays of it | 0.6 s, 0.3 s | `takes`, `LONG_PAUSE`, `LEFT_OF_IT` |
 
 ## Behaviour and tests
 
@@ -79,6 +158,9 @@ These are nobody's yet but this package's. A person should judge them by ear; ea
 | Copying effects to the rest of a track | "copying gives the other clips…" |
 | One loudness; measured again when an effect holds back; silent, locked, short of it, over 0 dB | `volume_tests`: "clips get one loudness…", "a clip that an effect holds back…", "with a compressor…" |
 | Clean voice | "a clean voice gets four effects…" |
+| The Sounds tab: what it shows, each press, both languages | `panel_tests` |
+| Effects of a whole track in the tab | "a whole track has effects of its own in the tab…" |
+| Keyframes of the volume at the playhead | "the volume gets keyframes at the playhead" |
 | Music under a voice | "music goes down before a voice…", "ducking listens to the captions…" |
 | Beats stay on the music; kept, hidden, forgotten | `beats_tests`: "beats stay on the music…", "beats are kept with the song…" |
 | Cut on the beats | the six tests from "clips play one after another…" to "sound that was taken out…" |
@@ -86,6 +168,9 @@ These are nobody's yet but this package's. A person should judge them by ear; ea
 | Sound apart from its picture | `volume_tests`: "the sound of a video apart from it…" |
 | Several audio tracks of a recording; the choice stays with the file | "every clip of a recording plays the audio track…", `core`: "a clip that a message puts in…" |
 | Keys made by hand that ducking takes the place of are named | "ducking says which keys made by hand…" |
+| Lining up: who stays, what moves along, trimmed, not sure, in place already, only measured | `lineup_tests` |
+| Finding: order, licences, using, credits, the tab | `find_tests` |
+| Takes of a voice: where one goes, again, choosing, tightening, names, files for a script, the recorder's parts | `takes_tests` |
 | What a person set, locked clips | `effects_tests`: "a locked clip stays…" |
 | Fields of the wrong kind, numbers and switches in quotes, `null` | `effects_tests`: "a field of the wrong kind…" |
 | Every line of the guide runs, and does what it says | `guide_tests` |

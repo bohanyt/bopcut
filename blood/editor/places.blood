@@ -10,7 +10,7 @@ fn Editor.bar_h(s: Editor) -> f32 { if s.style.stands.tools == .Above { s.theme.
 
 priv fn Editor.shared_h(s: Editor) -> f32 {
     let th = s.theme
-    s.height - s.bar_h() - s.path_h() - th.ruler_h - th.scroll_h - th.details_h
+    s.height - s.bar_h() - s.path_h() - th.ruler_h - th.scroll_h
 }
 
 /// The header and the upper row together, with the line under them.

@@ -1,0 +1,91 @@
+/// Times by what is said: "when":"but why" in place of "at".
+namespace model
+
+/// A word that is heard, in seconds of a scene.
+priv struct Heard { text: str, start: tempo.Time }
+
+/// The words of the captions of a scene, and of the timelines that show it, in their order.
+priv fn heard_in(p: project.Project, scene: str) -> Vec<Heard> {
+    let out: Vec<Heard> = []
+    if p.scene(scene) is .Some(own) { put_heard(mut out, own, .None) }
+    if out.is_empty() {
+        for s in p.scenes {
+            for at in s.clips_where({ c => if c.content is .Compound { scene: inner, .. } { inner == scene } else { false } }) { if s.clip_at(at) is .Some(c) { put_heard(mut out, s, .Some(c.to_owned())) } }
+        }
+    }
+    out.sort_by_key { x => x.start.ticks }
+    out
+}
+
+priv fn put_heard(mut out: Vec<Heard>, s: project.Scene, through: Option<project.Clip>) {
+    for at in s.clips_where({ c => c.content is .Text(.Some(_)) && !c.hidden }) {
+        let c = s.clip_at(at) ?? continue
+        let .Text(.Some(caption)) = c.content else { continue }
+        let zero = c.start.sub(c.trim_start)
+        for w in caption.words {
+            let time = zero.add(tempo.Time.seconds(w.start))
+            if time < c.start || time >= c.end() { continue }
+            if through is .Some(k) {
+                if time < k.start || time >= k.end() { continue }
+                time = picture.source_time(k, time)
+            }
+            out.push(Heard { text: bare(w.text), start: time })
+        }
+    }
+}
+
+/// A word without its signs and in small letters.
+priv fn bare(word: str) -> str {
+    let out = word.lower()
+    for sign in [".", ",", "!", "?", "\"", ":", ";", "(", ")", "…"] { out = out.replace(sign, "") }
+    out.trim()
+}
+
+/// When the words are said in the scene: the first time.
+priv fn time_said(p: project.Project, scene: str, words: str) -> tempo.Time fails { animation.Stop } {
+    let all = heard_in(p, scene)
+    if all.is_empty() { fail animation.stop("\"when\" takes words of the captions, and there are none yet. Send \"at\" with the second, or text.caption first.") }
+    let wanted: Vec<str> = []
+    for x in std.text.split_whitespace(words) { if !bare(x).is_empty() { wanted.push(bare(x)) } }
+    if wanted.is_empty() { fail animation.stop("\"when\" is some words that are said, as \"when\":\"but why\".") }
+    for i in 0..all.len() {
+        if i + wanted.len() > all.len() { break }
+        let same = true
+        for n in 0..wanted.len() { if all[i + n].text != wanted[n] { same = false } }
+        if same { return all[i].start }
+    }
+    let some: Vec<str> = []
+    for x in all { if some.len() < 14 { some.push(x.text.clone()) } }
+    fail animation.stop("Nobody says \"${words}\". The captions begin: ${std.text.join(some, " ")}${if all.len() > 14 { "..." } else { "." }}")
+}
+
+/// The message with "at" in place of "when". A clip's times count from its own start, those of a scene from the scene's.
+priv fn with_when(ask: std.json.DocNode, p: project.Project) -> str fails { animation.Stop } {
+    let at = ask.get("when") ?? return ""
+    let seconds = at.as_f64() ?? -1.0
+    if at.as_str() is .Some(words) {
+        let scene = ""
+        let zero = tempo.Time.ZERO
+        if feature.has(ask, "clip") {
+            let spot = spot_of(ask, p, "clip")?
+            scene = spot.scene.clone()
+            if p.scene(spot.scene) is .Some(s) { if s.clip(spot.clip) is .Some(c) { if c.content is .Compound { scene: inner, .. } { scene = inner.clone() } else { zero = c.start } } }
+        } else {
+            scene = match seen_by(ask, p, "scene")? { .Room { scene: id, .. } => id.clone(), .Own(own) => own.scene.clone() }
+        }
+        let said = time_said(p, scene, words)?.sub(zero)
+        if said < tempo.Time.ZERO { fail animation.stop("\"${words}\" is said before this clip begins.") }
+        seconds = said.to_seconds()
+    }
+    if !(seconds >= 0.0 && seconds < 1000000.0) { fail animation.stop("\"when\" is some words that are said, or a second.") }
+    let out: Vec<str> = []
+    let fields = ask.fields()
+    while fields.next(ask) is .Some(one) {
+        let key = one.key_str()
+        if key == "when" || key == "at" { continue }
+        out.push("${feature.quoted(key)}:${std.text.from_utf8_lossy(one.value.raw_bytes())}")
+    }
+    out.push("\"at\":${animation.num(seconds)}")
+    let inside = std.text.join(out, ",")
+    std.text.join(["{", "}"], inside)
+}
