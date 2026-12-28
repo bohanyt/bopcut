@@ -181,7 +181,7 @@ fn Editor.pressed(s: Editor, part: str, key: str) -> Option<Msg> {
     if part == "header" || part == "tabs" || part == "title" || part == "player" { return s.frame_msg(part, key) }
     if key == "close" { return .Some(Msg.CloseMenu) }
     if s.menu is .Some(m) {
-        for one in s.items(m.about) { if one.key == key && one.on { return .Some(if one.does == .GoWith { Msg.GoWith(key.replace(GO_WITH, "")) } else { Msg.Choose(one.does) }) } }
+        for one in s.items(m.about) { if one.key == key && one.on { return .Some(if one.does == .GoWith { Msg.GoWith(std.text.strip_prefix(key, GO_WITH) ?? key.clone()) } else { Msg.Choose(one.does) }) } }
     }
     .None
 }

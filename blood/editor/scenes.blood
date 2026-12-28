@@ -157,6 +157,7 @@ fn Editor.play_parts(mut s: Editor, scene: str, parts: Vec<i64>) {
     }
     s.show_time(all[0].0)
     s.tour = move all
+    s.tour_jumps = s.playing
     s.playing = true
 }
 

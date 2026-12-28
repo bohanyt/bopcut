@@ -140,9 +140,12 @@ priv fn misplaced(frame: project.Size, b: Box) -> Option<(str, str)> {
             let to = if bottom { frame.height * 0.32 - high / 2.0 } else { 0.0 - frame.height * 0.4 + high / 2.0 }
             return .Some(("text-under-buttons", "${what} is where a phone app covers the ${if bottom { "bottom" } else { "top" }} of the video. ${style},\"y\":${num(std.f64.round(to))}}."))
         }
+        // One across the frame has only its end there, and moving it does not help.
+        let beside = overlap(b.top, b.bottom, frame.height * 0.4, frame.height * 0.84) > high * 0.3
+        if beside && wide > frame.width * 0.76 && b.right > frame.width * 0.88 {
+            return .Some(("text-under-buttons", "${what} is so wide that a phone app's buttons, on the right, cover its end. ${style},\"size\":${num(size_at(b, frame.width * 0.72 / wide))}}, or break its lines."))
+        }
         if right {
-            // In the middle it reaches under them as well.
-            if wide > frame.width * 0.76 { return .Some(("text-under-buttons", "${what} is so wide that a phone app's buttons, on the right, cover its end. ${style},\"size\":${num(size_at(b, frame.width * 0.72 / wide))}}, or break its lines.")) }
             let to = std.f64.max(frame.width * 0.36 - wide / 2.0, 0.0)
             return .Some(("text-under-buttons", "${what} is where a phone app has its buttons, on the right. ${style},\"x\":${num(std.f64.round(to))}}."))
         }

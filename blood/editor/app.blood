@@ -192,6 +192,8 @@ pub struct Editor {
     pub playing: bool = false
     /// The parts that play one after another, the first one now. Empty when the film just plays on.
     tour: Vec<(i64, i64)> = []
+    /// The parts began while the film played, so the page may tell once more of where it was.
+    tour_jumps: bool = false
     waiting: Vec<Waiting> = []
     /// The clips that were taken along to paste.
     pub copied: Option<timeline.Copied> = .None
@@ -294,6 +296,8 @@ priv fn Editor.played_to(mut s: Editor, told: i64) {
     let at = told
     if !s.tour.is_empty() {
         let (from, end) = s.tour[0]
+        let jumps = std.mem.replace(mut s.tour_jumps, false)
+        if jumps && at > end + SECOND / 2 { return }
         // The page still told of the part before this one.
         if at < from - SECOND / 2 { return }
         if at >= end {
