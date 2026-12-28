@@ -303,6 +303,14 @@ test "a zoom on one clip for a while: about its own middle, in its place, and th
     let _ = send(mut c, "zoom", r#"{"clip":"dot","off":true}"#)
     let .Some(bare) = c.project.scenes[0].clip("dot") else { return assert false }
     assert bare.effects.is_empty() && !bare.animations.any({ a => a.path.contains("zoom") })
+    // One that takes as long to get there as it lasts, or longer, is there a frame before it cuts back.
+    for ease in ["1", "4"] {
+        let _ = send(mut c, "zoom", "{\"clip\":\"dot\",\"from\":2,\"seconds\":1,\"amount\":200,\"ease\":${ease}}")
+        assert count(c, "dot", "effects.zoom.amount") == 3 && near(closer(c, "dot", 1.99), 200.0) && near(closer(c, "dot", 2.0), 100.0)
+    }
+    // And one shorter than a frame lasts one.
+    let _ = send(mut c, "zoom", r#"{"clip":"dot","from":2,"seconds":0.01,"amount":200,"ease":1}"#)
+    assert near(closer(c, "dot", 1.0), 200.0) && near(closer(c, "dot", 1.1), 100.0)
 }
 
 test "an in and out animation keeps the size a clip has, set before it or after" {

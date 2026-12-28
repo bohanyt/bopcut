@@ -50,6 +50,8 @@ function round({ text, isWhole }, next, told) {
 		const log = open({ as: "log" }, text);
 		let now = textOf(log);
 		const start = JSON.parse(now);
+		// Clips that lay on each other in the file may do so, and pieces of them.
+		const isLapped = wrongIn(start).some((line) => / lie on each other /.test(line));
 		if (isWhole) {
 			const other = firstDifference(JSON.parse(text), start);
 			need(!other, () => `opened and saved it is another project: ${other}`);
@@ -98,7 +100,7 @@ function round({ text, isWhole }, next, told) {
 			c.done += 1;
 			const after = same("after the step");
 			const before = new Set(wrongIn(JSON.parse(now)));
-			const wrong = wrongIn(JSON.parse(after)).filter((line) => !before.has(line));
+			const wrong = wrongIn(JSON.parse(after)).filter((line) => !before.has(line) && !(isLapped && / lie on each other /.test(line)));
 			need(!wrong.length, () => wrong.slice(0, 3).join("; "));
 			const taken = mayTake(message.name) ? [] : takenBetween(JSON.parse(now), JSON.parse(after));
 			need(!taken.length, () => `a clip is gone: "${taken.join('", "')}"`);

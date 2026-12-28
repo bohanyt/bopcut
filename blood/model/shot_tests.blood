@@ -43,7 +43,7 @@ test "a tall thing is in the picture whole from low, level and high" {
     let frame = project.Size { width: 1080.0, height: 1920.0 }
     c.project.settings.canvas = frame
     let _ = send(mut c, "scene", r#"{"start":6,"duration":5,"id":"stage","name":"Stage"}"#)
-    let _ = send(mut c, "add", r#"{"scene":"stage","media":"m-tower","id":"tower","on":"ground","file":{"parts":["Door"],"height":6.6}}"#)
+    let _ = send(mut c, "add", r#"{"scene":"stage","media":"m-tower","id":"tower","on":"ground","placement":"file","file":{"parts":["Door"],"height":6.6}}"#)
     let unit = unit_of(frame)
     let base = number(c, "tower", "transform.positionY")
     let high: Vec<f64> = []
