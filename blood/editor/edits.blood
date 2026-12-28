@@ -442,7 +442,7 @@ fn Editor.place_file(mut s: Editor, ticket: u64, kind: FileKind, move media: Med
     let clip = project.Clip { id: "", content, name: media.name.clone(), start: time(s.waiting[i].at), duration: length, source_duration: known }
     if kind == .Model {
         clip.params.set("modelPlacement", .Text("fit"))
-        if s.shapes.get_view(media.id) is .Some(shape) { clip.params.set("model.file", .Json(shape.clone())) }
+        if s.shapes.get_view(media.id) is .Some(shape) { clip.params.set("model.file", .Json(shape.to_owned())) }
     }
     s.files.insert(media.id.clone(), move media)
     s.stale = true
