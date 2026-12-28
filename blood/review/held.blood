@@ -1,0 +1,82 @@
+/// Edits an agent stages for the person: the clips of such a note stay as they are until it is kept or rejected.
+namespace review
+
+priv fn waits_line(key: str) -> str { "The person keeps or rejects the note \"${key}\", which stages an edit. Until then send review.answer to say something about it." }
+
+/// The clips that a note holds: those it names, or those across its span, or on both sides of its frame.
+pub fn held_by(s: project.Scene, n: project.Note) -> Vec<str> {
+    if n.clips is .Some(named) { if !named.is_empty() { return named.clone() } }
+    let from = n.time
+    let is_span = n.duration.is_some()
+    let to = end_of(n)
+    let ids: Vec<str> = []
+    for at in s.clips_where({ c => if is_span { c.start < to && c.end() > from } else { c.start <= from && c.end() >= from } }) {
+        if s.clip_at(at) is .Some(c) { ids.push(c.id.clone()) }
+    }
+    ids
+}
+
+/// The note that holds this clip for the person's answer, for who is about to change it.
+pub fn holder_of(s: project.Scene, clip: str) -> Option<str> {
+    for n in s.notes { if is_open(n) && held_by(s, n).contains(clip) { return .Some(n.key.clone()) } }
+    .None
+}
+
+/// A line for each edit that waits for the person: its note, and the clips that are held. With `"clip"` only whether
+/// that one is.
+priv fn list_held(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "clip")?
+    let v = feature.Values.new()
+    if text_in(ask, "clip")? is .Some(id) {
+        let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+        if s.clip(id).is_none() { fail stop(no_clip(s, id)) }
+        let key = holder_of(s, id)
+        v.flag("held", key.is_some())
+        let text = if key is .Some(note) { "\"${id}\" is staged for the person's review (note ${note}) until they keep or reject it. Leave it as it is." } else { "\"${id}\" is free to change." }
+        return .Says { values: v.done(), text }
+    }
+    let lines: Vec<str> = []
+    for s in p.scenes {
+        for n in s.notes {
+            if is_open(n) { lines.push("${n.key} at ${span_text(n.time, end_of(n))}: \"${short(n.text.clone() ?? "", 120)}\" holds ${some_of(held_by(s, n))}") }
+        }
+    }
+    v.count("notes", lines.len())
+    .Says { values: v.done(), text: if lines.is_empty() { "Nothing waits for the person." } else { std.text.join(lines, "\n") } }
+}
+
+priv fn staged(ask: std.json.DocNode, p: project.Project, at: At) -> project.Note fails { Stop } {
+    let n = note_of(p, at)?
+    if (n.review.clone() ?? "").is_empty() { fail stop("The note \"${at.key}\" stages no edit. Send review.resolve when it is done.") }
+    if !is_person(ask)? { fail stop("Only the person keeps or rejects an edit. Send it with \"person\":true when they told you so.") }
+    n
+}
+
+/// The person keeps an edit, also one they rejected and that was not taken back yet.
+priv fn keep_edit(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "note")?
+    let at = note_at(ask, p)?
+    let n = staged(ask, p, at)?
+    if n.resolved { fail stop("The note \"${at.key}\" was answered already: ${n.review.clone() ?? ""}.") }
+    n.review = .Some("kept")
+    n.resolved = true
+    let v = feature.Values.new()
+    v.text("note", at.key)
+    step("Keep edit", [put_note(at, move n)], v)?
+}
+
+/// The person rejects an edit. With `"undone":true` it was taken back already, and the note is done. Otherwise the
+/// note stays open, and tells the agent to take it back.
+priv fn reject_edit(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "note undone")?
+    let at = note_at(ask, p)?
+    let n = staged(ask, p, at)?
+    let undone = flag_in(ask, "undone")? ?? false
+    if !is_open(n) { fail stop("The note \"${at.key}\" was answered already: ${n.review.clone() ?? ""}.") }
+    n.review = .Some("rejected")
+    n.resolved = undone
+    let v = feature.Values.new()
+    v.text("note", at.key)
+    if !undone { v.text("undo", std.text.join(if p.scene(at.scene) is .Some(s) { held_by(s, n) } else { [] }, ",")) }
+    step("Reject edit", [put_note(at, move n)], v)?
+}

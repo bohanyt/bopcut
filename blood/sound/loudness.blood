@@ -1,0 +1,232 @@
+/// One loudness for several clips. Whoever plays the sound measures it; what the measure means for the volume is
+/// worked out here. Loudness is in LUFS, where a voice for the web is at -16 and music at -14.
+namespace sound
+
+priv const VOICE_LEVEL: f64 = -16.0
+priv const MUSIC_LEVEL: f64 = -14.0
+
+/// As near as this counts as reached.
+priv const NEAR: f64 = 0.3
+
+/// How often a clip is corrected after its first change, when its loudness does not follow its volume.
+priv const CORRECTIONS: u64 = 2
+
+/// The least that a decibel of volume is taken to change the loudness, so that a limiter does not ask for too much.
+priv const LEAST_SLOPE: f64 = 0.4
+
+/// A loudness that was measured with the volume moved by `shift` decibels.
+@derive(Copy)
+priv struct Try { shift: f64, lufs: f64 }
+
+/// What was measured of a clip. Without `lufs` it is silent.
+priv struct Measured { clip: str, lufs: Option<f64>, peak: Option<f64>, tries: Vec<Try> }
+
+/// How far to move the volume. When it is not `done`, somebody has to measure with that shift first. `misses` is
+/// how far from the wanted loudness it stays, below 0 for too soft.
+@derive(Copy)
+priv struct Step { shift: f64, done: bool, misses: f64 }
+
+/// `follows` is false when the loudness doesn't simply go along with the volume: a compressor holds it back.
+priv fn next_step(target: f64, start: f64, tries: Vec<Try>, room: Room, follows: bool) -> Step {
+    let seen: Vec<Try> = [Try { shift: 0.0, lufs: start }]
+    for t in tries { seen.push(t) }
+    let last = seen[seen.len() - 1]
+    let missing = target - last.lufs
+    if std.f64.abs(missing) <= NEAR { return Step { shift: last.shift, done: true, misses: 0.0 } }
+    if tries.is_empty() {
+        let shift = within(missing, room.down, room.up)
+        return Step { shift, done: follows || shift == 0.0, misses: shift - missing }
+    }
+    let best = last
+    for t in seen { if std.f64.abs(target - t.lufs) < std.f64.abs(target - best.lufs) { best = t } }
+    let stop = Step { shift: best.shift, done: true, misses: best.lufs - target }
+    let before = seen[seen.len() - 2]
+    let moved = last.shift - before.shift
+    if tries.len() > CORRECTIONS || std.f64.abs(moved) < 0.01 { return stop }
+    let slope = (last.lufs - before.lufs) / moved
+    // It was corrected with the least slope already, and still hardly moves.
+    if slope < LEAST_SLOPE && tries.len() > 1 { return stop }
+    let shift = within(last.shift + missing / std.f64.max(slope, LEAST_SLOPE), room.down, room.up)
+    if std.f64.abs(shift - last.shift) < 0.01 { return stop }
+    Step { shift, done: false, misses: 0.0 }
+}
+
+/// Whether the loudness goes along with the volume: nothing after the volume listens to how loud it is.
+priv fn follows_volume(c: project.Clip, p: project.Params) -> bool {
+    if is_compound(c) { return false }
+    for id in ["gate", "comp", "sat", "deess", "limit"] { if chain_of(p).contains(id) && is_at_work(p, id) { return false } }
+    !(voice_kind(p) == "radio" && !is_off(p, "fx"))
+}
+
+/// `"measured"`: for each clip its loudness, `null` for a silent one, or `{"lufs":-23,"peak":-4,"tries":[[6,-18]]}`.
+priv fn measured_in(ask: std.json.DocNode) -> Vec<Measured> fails { No } {
+    let wrong = "\"measured\" is the loudness of each clip in LUFS, as {\"measured\":{\"a1\":-23.4,\"a2\":-19}}. null is a silent clip."
+    let at = ask.get("measured") ?? fail no(wrong)
+    if !at.is_object() { fail no(wrong) }
+    let out: Vec<Measured> = []
+    let fields = at.fields()
+    while fields.next(at) is .Some(entry) {
+        let one = Measured { clip: entry.key_str(), lufs: .None, peak: .None, tries: [] }
+        let n = entry.value
+        if n.is_object() {
+            one.lufs = field_number(n, "lufs")?
+            one.peak = field_number(n, "peak")?
+            if n.get("tries") is .Some(list) {
+                if !list.is_array() { fail no(wrong) }
+                let items = list.elems()
+                while items.next(list) is .Some(item) {
+                    let pair = numbers_of(item) ?? fail no(wrong)
+                    if pair.len() != 2 { fail no(wrong) }
+                    one.tries.push(Try { shift: pair[0], lufs: pair[1] })
+                }
+            }
+        } else {
+            let read = feature.number(at, one.clip) catch { _wrong => fail no(wrong) }
+            one.lufs = read
+        }
+        // Less than this is silence to every meter.
+        if one.lufs is .Some(x) { if !(x > -70.0 && x < 20.0) { one.lufs = .None } }
+        out.push(move one)
+    }
+    if out.is_empty() { fail no(wrong) }
+    out
+}
+
+/// The loudness wanted: "voice", "music", or a number.
+priv fn level_in(ask: std.json.DocNode, usual: f64) -> f64 fails { No } {
+    if !feature.has(ask, "to") { return usual }
+    let wrong = "\"to\" is \"voice\" (-16 LUFS), \"music\" (-14 LUFS), or a number from -40 to -5."
+    let named = feature.text(ask, "to") catch { _wrong => fail no(wrong) }
+    if named is .Some(name) {
+        if name == "voice" { return VOICE_LEVEL }
+        if name == "music" { return MUSIC_LEVEL }
+    }
+    let read = feature.number(ask, "to") catch { _wrong => fail no(wrong) }
+    let goal = read ?? usual
+    if !(goal >= -40.0 && goal <= -5.0) { fail no(wrong) }
+    goal
+}
+
+/// What comes of the measures: the edits, or the shifts to measure first.
+priv struct Leveled {
+    edits: Vec<project.Edit> = []
+    /// `{"a1":6}`: measure `a1` again with its volume moved by 6 dB.
+    ask: feature.Values
+    asks: u64 = 0
+    shifts: feature.Values
+    silent: Vec<str> = []
+    /// These stay further from the level than what counts as reached.
+    misses: feature.Values
+    loud: Vec<str> = []
+}
+
+/// `changed` are the settings a clip will have, for its effects.
+priv fn level(s: project.Scene, ids: Vec<str>, measured: Vec<Measured>, target: f64, once: bool, changed: project.Clip -> project.Params) -> Leveled fails { No } {
+    let out = Leveled { ask: feature.Values.new(), shifts: feature.Values.new(), misses: feature.Values.new() }
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        let i = measured.find_index({ m => m.clip == id }) ?? fail no("\"measured\" has nothing about \"${id}\". Send its loudness too, or leave the clip out.")
+        let start = measured[i].lufs ?? { out.silent.push(id.clone()); continue }
+        let step = next_step(target, start, measured[i].tries, room_of(c), once || follows_volume(c, changed(c)))
+        if !step.done {
+            out.ask.number(id, fine(step.shift))
+            out.asks += 1
+            continue
+        }
+        out.shifts.number(id, fine(step.shift))
+        if std.f64.abs(step.misses) > NEAR { out.misses.number(id, fine(step.misses)) }
+        if measured[i].peak is .Some(peak) { if peak + step.shift > 0.0 { out.loud.push(id.clone()) } }
+        out.edits.append_move(louder(s.id, c, step.shift))
+    }
+    out
+}
+
+/// The answer that asks for more measures. Nothing changes yet.
+priv fn ask_again(l: Leveled) -> feature.Reply {
+    let v = feature.Values.new()
+    v.json("measure", l.ask.done())
+    .Says { values: v.done(), text: "Not done yet. Measure these clips again with their volume moved by that many dB, and send the same message with every measure in \"tries\", as {\"a1\":{\"lufs\":-20,\"tries\":[[6,-17]]}}. \"once\":true does without." }
+}
+
+priv fn say_level(mut v: feature.Values, l: Leveled) {
+    let shifts = l.shifts.done()
+    if !shifts.is_empty() { v.json("moved", shifts) }
+    if !l.silent.is_empty() { v.json("silent", list_json(l.silent)) }
+    let misses = l.misses.done()
+    if !misses.is_empty() { v.json("misses", misses) }
+    if !l.loud.is_empty() { v.json("over", list_json(l.loud)) }
+}
+
+/// `sound.normalize`: brings clips to one loudness by their volume, keys included. One step for all of them.
+priv fn normalize(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let measured = measured_in(ask)?
+    let target = level_in(ask, VOICE_LEVEL)?
+    let named = feature.has(ask, "clip") || feature.has(ask, "clips")
+    let picked = if named { pick(ask, s)? } else { pick_of(s, [m.clip.clone() for m in measured])? }
+    let l = level(s, picked.ids, measured, target, field_flag(ask, "once")? ?? false, { c => c.params.clone() })?
+    if l.asks > 0 { return ask_again(l) }
+    if l.silent.len() == picked.ids.len() { fail no("These clips are silent. There is nothing to make louder.") }
+    let v = feature.Values.new()
+    v.number("to", target)
+    say_clips(mut v, picked)
+    say_level(mut v, l)
+    let edits = l.edits
+    answer(ask, p, "Normalize", move edits, v)?
+}
+
+/// The settings that make a recorded voice clean. Other effects stay.
+priv fn cleaned(p: project.Params) -> project.Params {
+    let out = p.clone()
+    for (id, style) in [("gate", "soften the room"), ("eq", "clear voice"), ("comp", "podcast voice"), ("deess", "gentle")] {
+        with_effect(mut out, Wish { id: id.clone(), style: style_named(effect_of(id), style), on: .Some(true) })
+    }
+    out
+}
+
+/// `sound.clean`: gate, equalizer, compressor and de-esser for a voice, and with `"measured"` its loudness too, in
+/// the same step. The measures are of the clip with these effects: `"try":true` answers the settings to measure with.
+priv fn clean(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let picked = pick(ask, s)?
+    let edits: Vec<project.Edit> = []
+    let settings = feature.Values.new()
+    for id in picked.ids {
+        let c = s.clip(id) ?? continue
+        if is_compound(c) || is_library(c) { fail no("\"${id}\" is no recorded voice. Send a video or a recording.") }
+        let new = cleaned(c.params)
+        settings.json(id, params_json(new))
+        edits.append_move(param_edits(s.id, c, new))
+    }
+    let v = feature.Values.new()
+    say_clips(mut v, picked)
+    if field_flag(ask, "try")? == Option.Some(true) {
+        v.json("settings", settings.done())
+        return feature.says(v)
+    }
+    if feature.has(ask, "measured") {
+        let target = level_in(ask, VOICE_LEVEL)?
+        let l = level(s, picked.ids, measured_in(ask)?, target, field_flag(ask, "once")? ?? false, { c => cleaned(c.params) })?
+        if l.asks > 0 { return ask_again(l) }
+        v.number("to", target)
+        say_level(mut v, l)
+        edits.append_move(l.edits)
+    }
+    answer(ask, p, "Clean voice", move edits, v)?
+}
+
+/// The effects among the settings, as JSON.
+priv fn params_json(p: project.Params) -> str {
+    let v = feature.Values.new()
+    let keys = effect_keys()
+    for e in p.entries_view() {
+        if !keys.contains(e.key) { continue }
+        match e.value {
+            .Number(x) => v.number(e.key, x),
+            .Text(text) => v.text(e.key, text),
+            .Flag(on) => v.flag(e.key, on),
+            .Json(text) => v.json(e.key, text),
+        }
+    }
+    v.done()
+}

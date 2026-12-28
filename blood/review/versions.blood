@@ -1,0 +1,224 @@
+/// Earlier versions of a project: what is kept and when it goes, bringing one back, and which one to compare with.
+/// The files are the server's: it keeps the text of a project, and sends it back after the first line of a message.
+namespace review
+
+/// So many of the latest stay, then the last one of each of so many earlier days. Those a person saved stay.
+priv const LATEST: u64 = 12
+priv const EARLIER_DAYS: u64 = 8
+
+priv struct Version { id: str, at: str, kind: str, label: str, seconds: Option<f64>, clips: Option<f64>, draft_at: str, draft_changes: f64 }
+
+/// The versions of the message, the newest first.
+priv fn versions_in(ask: std.json.DocNode) -> Vec<Version> fails { Stop } {
+    let sample = "\"versions\" is the list of versions there are, as {\"versions\":[{\"id\":\"v1\",\"at\":\"2026-01-02T03:04:05.000Z\",\"kind\":\"draft\"}]}."
+    let out: Vec<Version> = []
+    let at = ask.get("versions") ?? return out
+    if at.is_null() { return out }
+    if !at.is_array() { fail stop(sample) }
+    let items = at.elems()
+    while items.next(at) is .Some(n) {
+        let one = Version { id: text_at(n, "id"), at: text_at(n, "at"), kind: text_at(n, "kind"), label: text_at(n, "label"), seconds: number_at(n, "seconds"), clips: number_at(n, "clips"), draft_at: "", draft_changes: 0.0 }
+        if one.id.is_empty() || one.at.is_empty() { fail stop(sample) }
+        if n.get("draft") is .Some(draft) {
+            one.draft_at = text_at(draft, "at")
+            one.draft_changes = number_at(draft, "changes") ?? 1.0
+        }
+        out.push(move one)
+    }
+    // Two of one moment go by their id.
+    out.sort_by({ a, b => if a.at == b.at { std.text.cmp(b.id, a.id) } else { std.text.cmp(b.at, a.at) } })
+    out
+}
+
+/// The day of a date as "2026-01-02".
+priv fn day_of(at: str) -> str { std.text.splitn(at, "T", 2)[0].clone() }
+
+/// Which of these versions go, the newest being first in the list.
+priv fn gone(all: Vec<Version>) -> Vec<str> {
+    let out: Vec<str> = []
+    let days: Vec<str> = []
+    let latest: u64 = 0
+    let earlier: u64 = 0
+    for x in all {
+        if x.kind == "saved" { continue }
+        let day = day_of(x.at)
+        if latest < LATEST {
+            latest += 1
+            if !days.contains(day) { days.push(day) }
+            continue
+        }
+        if days.contains(day) || earlier == EARLIER_DAYS { out.push(x.id.clone()); continue }
+        days.push(day)
+        earlier += 1
+    }
+    out
+}
+
+/// How much a reason for a version says: one a person saved most.
+priv fn weight(kind: str) -> u64 { match kind { "saved" => 2, "export" => 1, _ => 0 } }
+
+/// The timelines and settings of a project, without what is only about the file or the view.
+priv fn timelines_text(p: project.Project) -> str {
+    project.save(project.Project { metadata: project.Metadata { id: "" }, settings: p.settings.clone(), scenes: p.scenes.clone() })
+}
+
+/// Whether a version of the project as it is now is to be kept, for `"kind"`: `draft` before an agent's edits,
+/// `export` after one, `saved` by a person, `restore` before an earlier one comes back. After the first line may
+/// come the text of the latest version: the same timelines are not kept twice, and the reason that says more stays.
+priv fn new_version(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "kind label versions")?
+    let kind = text_in(ask, "kind")? ?? "saved"
+    if !["draft", "export", "saved", "restore"].any({ k => k == kind }) { fail stop("\"kind\" is one of: draft, export, saved, restore. Leave it out for saved.") }
+    let label = short(text_in(ask, "label")? ?? "", 200)
+    let now = now_in(ask)?
+    let all = versions_in(ask)?
+    let v = feature.Values.new()
+    if !all.is_empty() && !body.is_empty() {
+        let old = open_text(std.text.from_utf8_lossy(body))?
+        if timelines_text(old) == timelines_text(p) {
+            let last = all[0].clone()
+            let more = weight(kind) > weight(last.kind)
+            let named = kind == "saved" && !label.is_empty()
+            v.flag("make", false)
+            v.text("id", last.id)
+            v.text("kind", if more { kind } else { last.kind })
+            let says = if more || named { label.clone() } else { last.label.clone() }
+            if !says.is_empty() { v.text("label", says) }
+            v.flag("changed", more || named)
+            return feature.says(v)
+        }
+    }
+    let clips: u64 = 0
+    let seconds = 0.0
+    if p.main_scene() is .Some(s) {
+        clips = clips_of(s).len()
+        seconds = s.duration().to_seconds()
+    }
+    v.flag("make", true)
+    v.text("kind", kind)
+    if !label.is_empty() { v.text("label", label) }
+    if !now.is_empty() { v.text("at", now) }
+    v.number("seconds", seconds)
+    v.count("clips", clips)
+    let with_new: Vec<Version> = [Version { id: "", at: now, kind, label, seconds: .None, clips: .None, draft_at: "", draft_changes: 0.0 }]
+    with_new.append_move(all)
+    v.json("gone", list_json(gone(with_new)))
+    feature.says(v)
+}
+
+priv fn list_json(ids: Vec<str>) -> str { "[${std.text.join([feature.quoted(id) for id in ids], ",")}]" }
+
+priv fn open_text(text: str) -> project.Project fails { Stop } {
+    if text.trim().is_empty() { fail stop("The text of the earlier version is missing. Send it after the first line of the message.") }
+    let p = project.open(text) catch { _bad => fail stop("What follows the first line is no project. Send the text of an earlier version there.") }
+    p
+}
+
+/// A line for each version, the newest first, and which of them go.
+priv fn list_versions(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
+    check_names(ask, "versions")?
+    let all = versions_in(ask)?
+    let lines: Vec<str> = []
+    for x in all {
+        let why = match x.kind { "draft" => "before an agent's edits", "export" => "exported", "restore" => "before an earlier version came back", _ => "saved" }
+        let label = if x.label.is_empty() { "" } else { ": \"${short(x.label, 80)}\"" }
+        let long = if x.seconds is .Some(seconds) { ", ${num(seconds)} s" } else { "" }
+        let clips = if x.clips is .Some(count) { ", ${num(count)} clips" } else { "" }
+        lines.push("${x.id} ${x.at} ${why}${label}${long}${clips}")
+    }
+    let v = feature.Values.new()
+    v.count("versions", all.len())
+    v.json("gone", list_json(gone(all)))
+    .Says { values: v.done(), text: if lines.is_empty() { "There are no earlier versions." } else { std.text.join(lines, "\n") } }
+}
+
+/// Brings an earlier version back, as one step: every timeline and the settings. Scenes that are the same stay as
+/// they are, those made since go. The files a version shows that nothing uses now are in the answer as `media`.
+priv fn restore(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "label")?
+    let old = open_text(std.text.from_utf8_lossy(body))?
+    if old.scenes.is_empty() { fail stop("This version has no timeline. Send another one.") }
+    if !is_person(ask)? && !(flag_in(ask, "over")? ?? false) {
+        fail stop("This takes back all that was done since, what the person did too. Send it with \"over\":true when they asked for it. review.compare shows what is different.")
+    }
+    let edits: Vec<project.Edit> = []
+    let scenes: Vec<str> = []
+    let next: Option<str> = .None
+    // From the last one, so that each new scene knows the one it comes before.
+    for k in 0..old.scenes.len() {
+        let s = old.scenes[old.scenes.len() - 1 - k].clone()
+        let id = s.id.clone()
+        if p.scene(id) is .Some(now) {
+            if scene_text(now.to_owned()) != scene_text(s.clone()) {
+                scenes.push(id.clone())
+                edits.push(.ReplaceScene { id: id.clone(), scene: Box.new(move s) })
+            }
+        } else {
+            scenes.push(id.clone())
+            edits.push(.InsertScene { scene: Box.new(move s), before: next.clone() })
+        }
+        next = .Some(id)
+    }
+    for s in p.scenes {
+        if old.scene(s.id).is_some() { continue }
+        scenes.push(s.id.clone())
+        edits.push(.RemoveScene { id: s.id.clone() })
+    }
+    if settings_text(p) != settings_text(old) { edits.push(.SetSettings { settings: Box.new(old.settings.clone()) }) }
+    let v = feature.Values.new()
+    if edits.is_empty() {
+        v.flag("unchanged", true)
+        return feature.says(v)
+    }
+    v.json("scenes", list_json(scenes))
+    let used = p.media_used()
+    let back: Vec<str> = []
+    for s in old.scenes {
+        for id in clips_of(s) {
+            if s.clip(id) is .Some(c) { if c.media() is .Some(m) { if !used.contains(m) && !back.contains(m) { back.push(m.to_owned()) } } }
+        }
+    }
+    if !back.is_empty() { v.json("media", list_json(back)) }
+    let label = short(text_in(ask, "label")? ?? "", 80)
+    step(if label.is_empty() { "Restore version" } else { "Restore version: ${label}" }, edits, v)?
+}
+
+/// A scene as its file has it, to see whether two are the same.
+priv fn scene_text(move s: project.Scene) -> str {
+    project.save(project.Project { metadata: project.Metadata { id: "" }, settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.DEFAULT_CANVAS }, scenes: [move s] })
+}
+
+priv fn settings_text(p: project.Project) -> str {
+    project.save(project.Project { metadata: project.Metadata { id: "" }, settings: p.settings.clone(), scenes: [] })
+}
+
+/// For a person who comes back: how many changes drafts made since then, and the version from before the first of
+/// them, to compare with. The server notes `"draft":{"at","changes"}` on the version a draft started from.
+priv fn drafts_since(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
+    check_names(ask, "since versions")?
+    let since = text_in(ask, "since")? ?? fail stop("\"since\" is missing: when the person last had the project open, as {\"since\":\"2026-01-02T03:04:05.000Z\"}.")
+    let all = versions_in(ask)?
+    let first = ""
+    let first_at = ""
+    let count = 0.0
+    let unsaved: u64 = 0
+    let oldest = ""
+    for x in all {
+        if x.kind != "saved" { unsaved += 1 }
+        oldest = x.at.clone()
+        if std.text.cmp(x.draft_at, since) != .Greater { continue }
+        count += x.draft_changes
+        if first.is_empty() || std.text.cmp(x.draft_at, first_at) != .Greater {
+            first = x.id.clone()
+            first_at = x.draft_at.clone()
+        }
+    }
+    let v = feature.Values.new()
+    v.number("changes", count)
+    if first.is_empty() { return .Says { values: v.done(), text: "No agent changed the timeline since." } }
+    v.text("version", first)
+    // Older versions made room for newer ones, so there may have been drafts before.
+    let more = unsaved >= LATEST && std.text.cmp(oldest, since) == .Greater
+    if more { v.flag("more", true) }
+    .Says { values: v.done(), text: "Drafts made ${num(count)}${if more { " or more" } else { "" }} changes since. Send review.compare with the text of version ${first}." }
+}

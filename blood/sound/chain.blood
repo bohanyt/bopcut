@@ -1,0 +1,180 @@
+/// The order a sound goes through its effects, `audioChain`: their names with commas. Everything here works on
+/// settings alone, so it is the same for a clip and for a track.
+namespace sound
+
+priv const CHAIN: str = "audioChain"
+
+/// The effects in their order. Names nobody knows and repeats are left out, and an effect that is at work but not
+/// in the list has its usual place. Without a list it is every effect that has settings, in the usual order.
+priv fn chain_of(p: project.Params) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(stored) = p.text(CHAIN) else {
+        for id in USUAL { if has_settings(p, id) { out.push(id.clone()) } }
+        return out
+    }
+    for part in std.text.split(stored, ",") {
+        let id = part.trim()
+        if USUAL.any({ x => x == id }) && !out.contains(id) { out.push(id.clone()) }
+    }
+    for id in USUAL { if !out.contains(id) && is_at_work(p, id) { place_in(mut out, id) } }
+    out
+}
+
+/// Puts an effect right after the last of those it usually comes after, or first.
+priv fn place_in(mut chain: Vec<str>, id: str) {
+    let mine = USUAL.find_index({ x => x == id }) ?? 0
+    let at: u64 = 0
+    for i in 0..chain.len() { if (USUAL.find_index({ x => x == chain[i] }) ?? 0) < mine { at = i + 1 } }
+    chain.insert(at, id.clone()) catch { NotFound => chain.push(id.clone()) }
+}
+
+priv fn voice_kind(p: project.Params) -> str {
+    let kind = p.text("audioEffect") ?? ""
+    if is_voice_kind(kind) { kind } else { "" }
+}
+
+priv fn has_settings(p: project.Params, id: str) -> bool {
+    if id == "fx" { return !voice_kind(p).is_empty() }
+    if p.get_view(switch_of(id).key).is_some() { return true }
+    let e = effect_of(id)
+    e.knobs.any({ k => p.get_view(k.key).is_some() })
+}
+
+/// The setting that switches an effect on or off, and what it is when the effect is off.
+priv struct Power { key: str, off: bool }
+
+priv fn switch_of(id: str) -> Power {
+    match id {
+        "gate" => Power { key: "gateOn", off: false },
+        "eq" => Power { key: "eqBypass", off: true },
+        "comp" => Power { key: "compOn", off: false },
+        "sat" => Power { key: "satOn", off: false },
+        "deess" => Power { key: "deessOn", off: false },
+        "fx" => Power { key: "audioEffectOff", off: true },
+        "rev" => Power { key: "revOn", off: false },
+        _ => Power { key: "limitOn", off: false },
+    }
+}
+
+/// Whether somebody switched it off, or never on. An effect that is on may still change nothing.
+priv fn is_off(p: project.Params, id: str) -> bool {
+    let power = switch_of(id)
+    (p.flag(power.key) ?? false) == power.off
+}
+
+/// Whether it changes the sound.
+priv fn is_at_work(p: project.Params, id: str) -> bool {
+    if is_off(p, id) { return false }
+    match id {
+        "eq" => (p.flag("eqLowCut") ?? false) || (p.flag("eqHighCut") ?? false) || EQ_GAINS.any({ key => (p.number(key) ?? 0.0) != 0.0 }),
+        "fx" => !voice_kind(p).is_empty(),
+        _ => true,
+    }
+}
+
+priv const EQ_GAINS: [str; 5] = ["eqLowDb", "eqMid1Db", "eqMid2Db", "eqMid3Db", "eqHighDb"]
+
+priv fn write_chain(mut p: project.Params, chain: Vec<str>) { p.set(CHAIN, .Text(std.text.join(chain, ","))) }
+
+/// What to do with one effect.
+priv struct Wish {
+    id: str
+    /// Which of its styles.
+    style: Option<u64> = .None
+    sets: Vec<Setting> = []
+    on: Option<bool> = .None
+}
+
+/// Adds the effect, or changes it. A new one gets all its settings, so that it stays the same when the rests change
+/// one day, and is on. One that is there keeps what is not named, but for a style, which names all of it.
+priv fn with_effect(mut p: project.Params, wish: Wish) {
+    let chain = chain_of(p)
+    let e = effect_of(wish.id)
+    let is_new = !chain.contains(wish.id)
+    if is_new || wish.style.is_some() { for k in e.knobs { p.set(k.key, rest_of(k)) } }
+    if wish.style is .Some(i) { for x in e.styles[i].sets { put_knob(mut p, e, x) } }
+    for x in wish.sets { put_knob(mut p, e, x) }
+    let power = switch_of(wish.id)
+    // Sent with nothing to change, it is meant to be heard.
+    let on = wish.on ?? (is_new || wish.style.is_some() || wish.sets.is_empty() || !is_off(p, wish.id))
+    if is_new || on == is_off(p, wish.id) { p.set(power.key, .Flag(if on { !power.off } else { power.off })) }
+    if is_new {
+        place_in(mut chain, wish.id)
+        write_chain(mut p, chain)
+    }
+}
+
+priv fn put_knob(mut p: project.Params, e: Effect, x: Setting) {
+    if knob_named(e, x.knob) is .Some(i) { p.set(e.knobs[i].key, x.value.clone()) }
+}
+
+/// Takes the effect out: it does nothing any more and is not in the order.
+priv fn without_effect(mut p: project.Params, id: str) {
+    let chain = chain_of(p)
+    chain.retain({ x => x != id })
+    let e = effect_of(id)
+    let gone: Vec<str> = [k.key.clone() for k in e.knobs]
+    gone.push(switch_of(id).key.clone())
+    p = left_after(p, gone)
+    // An empty order is kept only while it says of an effect with settings that it is not in use.
+    let rest = left_after(p, [CHAIN.clone()])
+    if chain.is_empty() && !USUAL.any({ x => has_settings(rest, x) }) { p = rest } else { write_chain(mut p, chain) }
+}
+
+/// The settings but these.
+priv fn left_after(p: project.Params, gone: Vec<str>) -> project.Params {
+    let out = project.Params.new()
+    for e in p.entries_view() { if !gone.contains(e.key) { out.set(e.key, e.value.clone()) } }
+    out
+}
+
+/// Every key that belongs to an effect or to their order.
+priv fn effect_keys() -> Vec<str> {
+    let out: Vec<str> = [CHAIN.clone()]
+    for id in USUAL {
+        out.push(switch_of(id).key.clone())
+        let e = effect_of(id)
+        for k in e.knobs { out.push(k.key.clone()) }
+    }
+    out
+}
+
+/// The settings `to` with the effects of `from` in place of its own.
+priv fn with_effects_of(to: project.Params, from: project.Params) -> project.Params {
+    let keys = effect_keys()
+    let out = left_after(to, keys)
+    for e in from.entries_view() { if keys.contains(e.key) { out.set(e.key, e.value.clone()) } }
+    out
+}
+
+/// Two effects in an order that seldom sounds right: `first` comes before `then` now. None when all is as usual.
+priv struct Odd { first: str, then: str }
+
+priv fn odd_order(p: project.Params) -> Option<Odd> {
+    let chain = chain_of(p)
+    let kind = voice_kind(p)
+    for i in 0..chain.len() {
+        for j in i + 1..chain.len() {
+            let after = chain[j]
+            let is_odd = match chain[i] {
+                "comp" => after == "gate" || after == "eq",
+                "fx" => kind == "echo" && after == "comp",
+                "rev" => after == "comp" || after == "gate",
+                "limit" => after == "eq" || after == "comp" || after == "sat" || after == "fx" || after == "rev",
+                _ => false,
+            }
+            if is_odd { return .Some(Odd { first: chain[i].clone(), then: after.clone() }) }
+        }
+    }
+    .None
+}
+
+/// The effects in a line: "gate, equalizer (off), reverb".
+priv fn chain_line(p: project.Params) -> str {
+    let names: Vec<str> = []
+    for id in chain_of(p) {
+        let title = if id == "fx" { voice_kind(p) } else { plain(effect_of(id).title) }
+        names.push(if is_off(p, id) { "${title} (off)" } else { title })
+    }
+    if names.is_empty() { "plain" } else { std.text.join(names, ", ") }
+}

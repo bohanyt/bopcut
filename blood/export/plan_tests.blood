@@ -1,0 +1,139 @@
+/// The plan of a file: its size, its rate, its part, its sound, and what is refused.
+namespace export
+
+priv fn podcast() -> project.Project { film(1920.0, 1080.0, [video("a", 0.0, 10.0)], [], []) }
+
+test "the usual export is an MP4 of the whole timeline, and the same message gives the same plan" {
+    let p = podcast()
+    let plan = send(p, "plan", "{}")
+    assert plan == both(r#"{"as":"mp4","scene":"s","from":0,"to":10,"ticks":[0,1200000],"width":1920,"height":1080,"scale":1,"fps":[30,1],"frames":300,"video":"avc","bitrate":12000000,"sound":{"as":"aac","rate":44100,"channels":2,"bitrate":192000},"media":[{"id":"m-a","picture":true,"sound":true}],"bytes":15240000,"file":"Podcast 1080p.mp4"}"#, "Podcast 1080p.mp4: 1920 x 1080, 30 fps, 0 to 10 s, about 15.2 MB")
+    assert send(p, "plan", "{}") == plan && send(p, "plan", r#"{"as":"mp4","quality":"very_high","sound":true}"#) == plan
+}
+
+test "a size keeps the shape of the frame, with even sides" {
+    let tall = project.Size { width: 1080.0, height: 1920.0 }
+    let wide = project.Size { width: 1920.0, height: 1080.0 }
+    let hd = project.Size { width: 1280.0, height: 720.0 }
+    assert output_of(tall, .Some(540.0)) == Output { width: 540.0, height: 960.0, scale: 0.5 }
+    assert output_of(wide, .Some(540.0)) == Output { width: 960.0, height: 540.0, scale: 0.5 }
+    assert output_of(project.Size { width: 1080.0, height: 1350.0 }, .Some(540.0)) == Output { width: 540.0, height: 676.0, scale: 0.5 }
+    assert output_of(hd, .None) == Output { width: 1280.0, height: 720.0, scale: 1.0 } && output_of(hd, .Some(720.0)) == output_of(hd, .None)
+    // Larger: the same layout, drawn sharper.
+    assert output_of(hd, .Some(1080.0)) == Output { width: 1920.0, height: 1080.0, scale: 1.5 }
+    assert output_of(tall, .Some(2160.0)) == Output { width: 2160.0, height: 3840.0, scale: 2.0 }
+    assert value(send(podcast(), "plan", r#"{"size":1440}"#), "scale") == "1.333333333333"
+}
+
+test "a preset follows the size and the frame rate" {
+    let full = Output { width: 1920.0, height: 1080.0, scale: 1.0 }
+    assert bitrate_of("very_high", false, full, tempo.Rate.AT_30) == 12000000.0 && bitrate_of("high", false, full, tempo.Rate.AT_30) == 6000000.0
+    assert bitrate_of("very_high", false, full, tempo.Rate.AT_60) == 24000000.0 && bitrate_of("very_high", false, full, tempo.Rate.AT_24) == 12000000.0
+    assert bitrate_of("very_high", false, Output { width: 2560.0, height: 1440.0, scale: 1.0 }, tempo.Rate.AT_30) > 20000000.0
+    assert bitrate_of("very_high", true, full, tempo.Rate.AT_30) == 7200000.0
+    assert value(send(podcast(), "plan", r#"{"quality":"low","bitrate":24}"#), "bitrate") == "24000000"
+    let small = send(podcast(), "plan", r#"{"preview":true}"#)
+    assert value(small, "height") == "540" && value(small, "bitrate") == "450000"
+    assert value(send(podcast(), "plan", r#"{"preview":true,"size":720,"quality":"medium"}"#), "height") == "720"
+}
+
+test "a part is on whole frames, and is in the name" {
+    let p = podcast()
+    let plan = send(p, "plan", r#"{"from":1.01,"to":2.02}"#)
+    assert value(plan, "ticks") == "[120000,244000]" && value(plan, "frames") == "31" && value(plan, "file") == r#""Podcast - 0m01s-0m02s 1080p.mp4""#
+    assert value(send(p, "plan", r#"{"from":3}"#), "ticks") == "[360000,1200000]" && value(send(p, "plan", r#"{"from":0,"to":99}"#), "file") == r#""Podcast 1080p.mp4""#
+    let ntsc = send(p, "plan", r#"{"fps":29.97,"to":1}"#)
+    assert value(ntsc, "fps") == "[30000,1001]" && value(ntsc, "ticks") == "[0,120120]" && value(ntsc, "frames") == "30"
+    assert clock_name(at(80.0)) == "1m20s" && clock_name(at(2.5)) == "0m02.5s" && clock_name(at(61.3)) == "1m01.3s"
+}
+
+test "names of files" {
+    assert safe_name("Klip: lucu / banget?") == "Klip- lucu - banget" && safe_name("../../etc") == "etc" && safe_name(" .. ") == "Video"
+    assert safe_name("con") == "con_" && safe_name("NUL.backup") == "NUL_.backup" && safe_name("console") == "console" && safe_name("é ü") == "é ü"
+    let p = podcast()
+    p.metadata.name = "Speed 1080p"
+    assert value(send(p, "plan", "{}"), "file") == r#""Speed 1080p.mp4""# && value(send(p, "plan", r#"{"size":2160}"#), "file") == r#""Speed 1080p 4K.mp4""#
+    p.metadata.name = "Speed rage"
+    p.scenes[0].is_main = false
+    p.scenes[0].name = "Short"
+    assert value(send(p, "plan", "{}"), "file") == r#""Speed rage - Short 1080p.mp4""# && value(send(p, "plan", r#"{"as":"webm","name":"final/cut"}"#), "file") == r#""final-cut.webm""#
+}
+
+test "a GIF goes by its width, and has no sound" {
+    let wide = project.Size { width: 1920.0, height: 1080.0 }
+    assert gif_output(wide, 480.0) == Output { width: 480.0, height: 270.0, scale: 0.25 }
+    let tall = gif_output(project.Size { width: 1080.0, height: 1920.0 }, 480.0)
+    assert tall.width == 480.0 && tall.height == 854.0
+    // Never larger than the frame, and its shorter side stays readable.
+    assert gif_output(project.Size { width: 640.0, height: 360.0 }, 800.0) == Output { width: 640.0, height: 360.0, scale: 1.0 }
+    let flat = gif_output(project.Size { width: 3840.0, height: 1080.0 }, 320.0)
+    assert flat.width == 512.0 && flat.height == 144.0
+    assert send(podcast(), "plan", r#"{"as":"gif","to":2}"#) == both(r#"{"as":"gif","scene":"s","from":0,"to":2,"ticks":[0,240000],"width":480,"height":270,"scale":0.25,"fps":[15,1],"frames":30,"colors":"smaller","loop":true,"sound":false,"media":[{"id":"m-a","picture":true,"sound":true}],"bytes":1166400,"file":"Podcast - 0m00s-0m02s.gif"}"#, "Podcast - 0m00s-0m02s.gif: 480 x 270, 15 fps, 0 to 2 s, about 1.2 MB")
+    let better = send(podcast(), "plan", r#"{"as":"gif","width":320,"fps":12,"colors":"better","loop":false}"#)
+    assert value(better, "width") == "320" && value(better, "fps") == "[12,1]" && value(better, "loop") == "false" && value(better, "colors") == "\"better\""
+}
+
+test "a WAV is only the sound" {
+    let p = film(1081.0, 720.0, [], [], [sound("talk", 0.0, 4.0)])
+    assert send(p, "plan", r#"{"as":"wav","from":1,"to":3,"loudness":-16}"#) == both(r#"{"as":"wav","scene":"s","from":1,"to":3,"ticks":[120000,360000],"sound":{"as":"pcm","rate":44100,"channels":2,"loudness":-16,"ceiling":-1.5},"media":[{"id":"m-talk","sound":true}],"bytes":352800,"file":"Podcast - 0m01s-0m03s.wav"}"#, "Podcast - 0m01s-0m03s.wav: 1 to 3 s, about 353 kB")
+    let silent = film(1920.0, 1080.0, [video("a", 0.0, 10.0)], [], [])
+    assert send(silent, "plan", r#"{"as":"wav","media":[{"id":"m-a","silent":true}]}"#).starts_with("Nothing is heard from 0 to 10 s, so there is no WAV to make.")
+    // Without anything to hear a video has no sound track.
+    assert value(send(silent, "plan", r#"{"media":[{"id":"m-a","silent":true}]}"#), "sound") == "false"
+    assert value(send(silent, "plan", r#"{"sound":false}"#), "sound") == "false"
+}
+
+test "a plan names the files that show or are heard, also inside a compound clip, and only those" {
+    let hidden = video("no", 0.0, 4.0)
+    hidden.hidden = true
+    let song = of("song", .LibrarySound("https://sounds.example/a.mp3"), 0.0, 4.0)
+    let p = film(1920.0, 1080.0, [of("box", .Compound { scene: "in", angle: .None }, 0.0, 4.0)], [move hidden], [move song])
+    p.scenes.push(project.Scene { id: "in", kind: .Some("compound"), tracks: project.Tracks { main: project.Track { id: "x", kind: .Video, clips: [video("early", 0.0, 2.0), video("late", 2.0, 2.0)] } } })
+    assert value(send(p, "plan", r#"{"to":1}"#), "media") == r#"[{"id":"m-early","picture":true,"sound":true},{"url":"https://sounds.example/a.mp3","sound":true}]"#
+    let line = r#"{"from":2,"media":[{"id":"m-early","missing":true},{"id":"m-late","name":"Trip.mp4","missing":true}]}"#
+    assert send(p, "plan", line) == "Files of this part are missing: \"Trip.mp4\". Bring them back, or send \"allowMissing\":true to export without them."
+    assert value(send(p, "plan", line.replace("\"from\":2", "\"from\":2,\"allowMissing\":true")), "frames") == "60"
+}
+
+test "subtitles are the message that writes them, and chapters come along" {
+    let p = film(1920.0, 1080.0, [video("a", 0.0, 60.0)], [caption("cap", "Hello", 1.0, 2.0)], [])
+    assert value(send(p, "plan", r#"{"subtitles":"srt"}"#), "subtitles") == r#"{"do":"text.subtitles","as":"srt","scene":"s"}"#
+    assert value(send(p, "plan", r#"{"subtitles":"vtt","to":2.5}"#), "subtitles") == r#"{"do":"text.subtitles","as":"vtt","scene":"s","from":0,"to":2.5}"#
+    assert value(send(p, "plan", r#"{"subtitles":"srt","from":9}"#), "subtitlesNote") == r#""No subtitles: this part of the timeline has no captions.""#
+    assert value(send(podcast(), "plan", r#"{"subtitles":"srt"}"#), "subtitlesNote") == r#""No subtitles: the timeline has no captions.""#
+    assert value(send(p, "plan", "{}"), "chapters") == "none"
+    p.scenes[0].notes = [chapter(20.0, "Chapter: Middle")]
+    assert value(send(p, "plan", "{}"), "chapters") == r#""0:00 The beginning\n0:20 Middle""# && value(send(p, "plan", "{}"), "chapterWarnings") == r#"["A video site shows chapters when there are at least 3. There are 2."]"#
+}
+
+test "a video that opens on nothing says where the first picture is" {
+    let p = film(1920.0, 1080.0, [video("a", 3.0, 3.0)], [], [])
+    assert value(send(p, "plan", "{}"), "emptyStart") == "3" && value(send(p, "plan", r#"{"from":0}"#), "emptyStart") == "none"
+    assert send(p, "plan", r#"{"to":2}"#) == "Nothing shows from 0 to 2 s. Send \"as\":\"wav\" for the sound alone, or put a picture there."
+}
+
+test "what there is to choose from" {
+    let said = send(film(1080.0, 1920.0, [], [], []), "presets", "{}")
+    assert value(said, "sizes") == r#"[{"size":1080,"width":1080,"height":1920,"name":"1080p","frame":true},{"size":540,"width":540,"height":960,"name":"540p"},{"size":720,"width":720,"height":1280,"name":"720p"},{"size":1440,"width":1440,"height":2560,"name":"1440p"},{"size":2160,"width":2160,"height":3840,"name":"4K"}]"#
+    assert value(said, "qualities") == r#"[{"quality":"very_high","mbps":12},{"quality":"high","mbps":6},{"quality":"medium","mbps":3},{"quality":"low","mbps":1.8}]"# && value(said, "gifWidths") == "[320,480,640,800]"
+    assert said.contains("\nsize: 1080 (1080 x 1920, as it is), 540 (540 x 960),") && said.contains("\nloudness: -14 for video sites")
+}
+
+test "refusals of a plan say what to send" {
+    let p = podcast()
+    assert send(p, "plan", r#"{"as":"mov"}"#) == "\"as\" is one of: mp4, webm, gif, wav. Leave it out for mp4."
+    assert send(p, "plan", r#"{"as":"gif","size":540}"#) == "\"size\" is not for a GIF. It takes \"width\", \"fps\", \"colors\" and \"loop\", and has no sound."
+    assert send(p, "plan", r#"{"as":"wav","fps":30}"#).starts_with("\"fps\" is not for a WAV") && send(p, "plan", r#"{"as":"wav","loop":true}"#).starts_with("\"loop\" is not for a WAV")
+    assert send(p, "plan", r#"{"width":320}"#) == "\"width\" is for a GIF. Send \"as\":\"gif\" with it, or leave it out: a video goes by \"size\"."
+    assert send(p, "plan", r#"{"size":100}"#) == "\"size\" is the shorter side in pixels, from 144 to 4320." && send(p, "plan", r#"{"size":540.5}"#).contains("whole number")
+    assert send(p, "plan", r#"{"fps":0}"#) == "\"fps\" is how many frames a second, from 1 to 120." && send(p, "plan", r#"{"as":"gif","fps":60}"#).contains("from 1 to 50")
+    assert send(p, "plan", r#"{"quality":"best"}"#) == "\"quality\" is one of: very_high, high, medium, low."
+    assert send(p, "plan", r#"{"bitrate":500}"#) == "\"bitrate\" is megabits a second, from 0.5 to 200."
+    assert send(p, "plan", r#"{"loudness":-4}"#) == "\"loudness\" is a loudness in LUFS, as -14 for video sites, from -40 to -5."
+    assert send(p, "plan", r#"{"loudness":-14,"sound":false}"#) == "\"loudness\" needs the sound. Leave \"sound\" out, or leave \"loudness\" out."
+    assert send(p, "plan", r#"{"subtitles":"ass"}"#) == "\"subtitles\" is srt or vtt." && send(p, "plan", r#"{"as":"gif","colors":"best"}"#).starts_with("\"colors\" is smaller")
+    assert send(p, "plan", r#"{"size":4320,"limit":4096}"#) == "7680 x 4320 is more than this computer draws (4096). Send a smaller \"size\", or leave it out."
+    assert value(send(p, "plan", r#"{"size":2160,"limit":4096}"#), "width") == "3840"
+    let odd = film(1081.0, 720.0, [video("a", 0.0, 2.0)], [], [])
+    assert send(odd, "plan", "{}") == "An MP4 needs even sides, and this frame is 1081 x 720. Send \"as\":\"webm\", or \"size\":720."
+    assert value(send(odd, "plan", r#"{"as":"webm"}"#), "width") == "1081"
+}

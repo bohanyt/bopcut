@@ -1,3 +1,4 @@
+Effects, masks, blending and transitions between clips.
 == looks.effect
 Puts an effect on a clip, or changes the one it has. A glow on the title:
 {"do":"looks.effect","clip":"title","effect":"glow","intensity":60}

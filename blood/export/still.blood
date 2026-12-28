@@ -1,0 +1,91 @@
+/// A picture of a scene: which moment, and whether the scene is a picture at all.
+namespace export
+
+/// A PNG of one moment. Without `"at"` the scene has to be a still one, and the moment is found.
+priv fn plan_picture(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "at size transparent name media allowMissing")?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let all = s.duration()
+    if all <= tempo.Time.ZERO { fail stop("The timeline is empty. Send agent.place with an image or a text first.") }
+    let facts = facts_in(ask)?
+    let part = Part { from: tempo.Time.ZERO, to: all, is_all: true }
+    let shown = shown_in(p, s, part)
+    let still = still_of(p, s, part, shown, facts)
+    let grid = p.settings.fps.grid()
+    let asked = number_in(ask, "at")?
+    let at = tempo.Time.ZERO
+    if asked is .Some(seconds) {
+        at = grid.floor(tempo.Time.seconds(seconds))
+        if at < tempo.Time.ZERO || at >= all { fail stop("\"at\" is a time of the timeline in seconds, from 0 to before ${sec(all)}.") }
+    } else {
+        if !still.why.is_empty() { fail stop("This scene is no still picture: ${still.why}. Send \"at\", the second to take a picture of.") }
+        at = still.at
+    }
+    let files: Vec<str> = []
+    let named: Vec<File> = []
+    for x in shown {
+        if x.media.is_empty() || x.from > at || x.to <= at || named.any({ f => f.id == x.media }) { continue }
+        let f = File { id: x.media.clone(), is_address: false, shows: true, is_heard: false }
+        files.push(file_json(f))
+        named.push(f)
+    }
+    if !(flag_in(ask, "allowMissing")? ?? false) { refuse_missing(facts, named)? }
+    let out = output_of(frame_of(p, s), size_asked(ask)?)
+    let v = feature.Values.new()
+    v.text("as", "png")
+    v.text("scene", s.id)
+    v.number("at", at.to_seconds())
+    v.whole("ticks", at.ticks)
+    v.number("width", out.width)
+    v.number("height", out.height)
+    v.json("scale", exact(out.scale))
+    v.flag("transparent", flag_in(ask, "transparent")? ?? false)
+    v.flag("still", still.why.is_empty())
+    v.json("media", "[${std.text.join(files, ",")}]")
+    let own = text_in(ask, "name")? ?? ""
+    // Two pictures of one timeline get two names.
+    let moment = if still.why.is_empty() { size_name(out) } else { "${clock_name(at)} ${size_name(out)}" }
+    let name = "${if own.trim().is_empty() { file_name(p, s, part, moment) } else { safe_name(own) }}.png"
+    v.text("file", name)
+    .Says { values: v.done(), text: "${name}: ${num(out.width)} x ${num(out.height)}, at ${sec(at)} s" }
+}
+
+/// Whether a scene is a picture: `why` is empty when it is, and `at` the moment that shows it best.
+priv struct Still { why: str, at: tempo.Time }
+
+priv fn not_still(why: str) -> Still { Still { why: why.clone(), at: tempo.Time.ZERO } }
+
+/// A scene is a picture when only images, texts, shapes and effects show, and all of them at one time.
+priv fn still_of(p: project.Project, s: project.Scene, part: Part, shown: Vec<Shown>, facts: Vec<Fact>) -> Still {
+    let from = part.from
+    let to = part.to
+    let seen: u64 = 0
+    let moves = false
+    for x in shown {
+        let what = match x.kind {
+            "video" => "it has a video",
+            "sticker" => "it has a sticker",
+            "image" | "graphic" | "effect" => "",
+            "text" => if x.is_caption { "it has captions" } else { "" },
+            _ => "it has a clip of the kind \"${x.kind}\"",
+        }
+        if x.outer != x.clip { what = "it has a compound clip" }
+        if !what.is_empty() { return not_still("${what} (\"${x.outer}\")") }
+        for f in facts {
+            if f.id != x.media { continue }
+            if f.moves { return not_still("\"${f.name}\" moves by itself") }
+            if f.is_model { moves = true }
+        }
+        if is_seen(x) { seen += 1 }
+        if x.changes { moves = true }
+        from = from.max(x.from)
+        to = to.min(x.to)
+    }
+    if !picture.sounds_in(p, s.id, part.from, part.to, for_picture(facts)).is_empty() { return not_still("it has a sound") }
+    if seen == 0 { return not_still("nothing shows in it") }
+    if to <= from { return not_still("its clips never show all at once") }
+    // The place of the person when all of it shows there, else the start, or the middle when something comes in.
+    let place = if p.view_state is .Some(view) && p.current_scene == s.id { view.playhead } else { tempo.Time.LEAST }
+    let at = if place >= from && place < to { place } else if moves { from.add(to.sub(from).div(2)) } else { from }
+    Still { why: "", at: p.settings.fps.grid().floor(at).max(from) }
+}
