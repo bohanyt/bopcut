@@ -1,0 +1,173 @@
+/// A cut in another shape: what filled the frame or a half of it fills the same part of the new frame, with its zooms, and
+/// everything else stays as far from the middle as it was, as a share of the frame.
+namespace scenes
+
+/// The pixels of the project's files: what the server knows (`"files"`, `wants.txt`), or `"sizes"` of the message.
+priv fn sizes_known(ask: std.json.DocNode) -> Map<str, project.Size> fails { No } {
+    let wrong = "\"sizes\" has the pixels of each file, as {\"sizes\":{\"cam1\":[1920,1080]}}."
+    let sizes: Map<str, project.Size> = Map.new()
+    if ask.get("files") is .Some(known) && known.is_array() {
+        let files = known.elems()
+        while files.next(known) is .Some(file) {
+            if !file.is_object() { continue }
+            let width = field_number(file, "width")? ?? 0.0
+            let height = field_number(file, "height")? ?? 0.0
+            if width >= 1.0 && height >= 1.0 { sizes.insert(field_text(file, "id")? ?? "", project.Size { width, height }) }
+        }
+    }
+    if feature.has(ask, "sizes") {
+        let given = ask.get("sizes") ?? fail no(wrong)
+        if !given.is_object() { fail no(wrong) }
+        let fields = given.fields()
+        while fields.next(given) is .Some(at) {
+            let pair = numbers_of(at.value) ?? fail no(wrong)
+            if pair.len() != 2 || pair[0] < 1.0 || pair[1] < 1.0 { fail no(wrong) }
+            let media = at.key_str()
+            sizes.insert(media.clone(), project.Size { width: pair[0], height: pair[1] })
+        }
+    }
+    sizes
+}
+
+/// From one frame to another.
+@derive(Copy)
+priv struct Frames { old: project.Size, new: project.Size }
+
+/// Brings the clips of a scene into the new frame. Answers the pictures whose pixels nobody knows: they only moved.
+priv fn reshape(mut s: project.Scene, sizes: Map<str, project.Size>, f: Frames) -> Vec<str> {
+    let unknown: Vec<str> = []
+    for t in mut s.tracks.overlay { reshape_track(mut t, sizes, f, mut unknown) }
+    reshape_track(mut s.tracks.main, sizes, f, mut unknown)
+    unknown
+}
+
+priv fn reshape_track(mut t: project.Track, sizes: Map<str, project.Size>, f: Frames, mut unknown: Vec<str>) {
+    for c in mut t.clips {
+        // It goes with the clip it is attached to.
+        if c.links.attached.is_some() { continue }
+        let is_picture = c.content is .Video(_) | .Image(_)
+        if is_picture {
+            if sizes.get_cloned((c.media() ?? "").to_owned()) is .Some(size) {
+                if refilled(mut c, size, f) { continue }
+            } else { unknown.push(c.id.clone()) }
+        }
+        let across = f.new.width / f.old.width
+        let down = f.new.height / f.old.height
+        change_by(mut c, "transform.positionX", across, 0.0, 0.0)
+        change_by(mut c, "transform.positionY", down, 0.0, 0.0)
+        // Letters grow with the height of the frame. In a narrower one they would run out at the sides.
+        if c.content is .Text(_) && across < down {
+            change_by(mut c, "transform.scaleX", across / down, 0.0, 1.0)
+            change_by(mut c, "transform.scaleY", across / down, 0.0, 1.0)
+        }
+    }
+}
+
+/// A photo or a video that covers the frame, or a half of it, covers the same part of the new one. False when it does
+/// neither.
+priv fn refilled(mut c: project.Clip, size: project.Size, f: Frames) -> bool {
+    let was = picture.fitted(size, f.old) ?? return false
+    let one = picture.fitted(size, f.new) ?? return false
+    let sx = c.params.number("transform.scaleX") ?? 1.0
+    let sy = c.params.number("transform.scaleY") ?? 1.0
+    let x = c.params.number("transform.positionX") ?? 0.0
+    let y = c.params.number("transform.positionY") ?? 0.0
+    if sx == 0.0 || sy == 0.0 { return false }
+    let part = place.held_part(c, size, f.old)
+    let half = part != .Whole
+    if !half && !covers(c, was, f.old) { return false }
+    // Where the middle of the part is, as shares of the frame.
+    let (mx, my): (f64, f64) = match part { .Whole => (0.0, 0.0), .Top => (0.0, -0.25), .Bottom => (0.0, 0.25), .Left => (-0.25, 0.0), .Right => (0.25, 0.0) }
+    let k = 1.0
+    if half {
+        // The point of the picture that is in the middle of the part.
+        let px = 0.5 + (mx * f.old.width - x) / (sx * was.width)
+        let py = 0.5 + (my * f.old.height - y) / (sy * was.height)
+        let new = place.over_part(c, size, f.new, part, (px, py))
+        k = std.f64.abs((new.params.number("transform.scaleX") ?? 1.0) / sx)
+        c.masks = new.masks.clone()
+    } else { k = cover_of(one, f.new) / cover_of(was, f.old) }
+    let ax = one.width / was.width * k
+    let ay = one.height / was.height * k
+    change_by(mut c, "transform.scaleX", k, 0.0, 1.0)
+    change_by(mut c, "transform.scaleY", k, 0.0, 1.0)
+    change_by(mut c, "transform.positionX", ax, mx * f.new.width - ax * mx * f.old.width, 0.0)
+    change_by(mut c, "transform.positionY", ay, my * f.new.height - ay * my * f.old.height, 0.0)
+    // The new part is wider or taller than the old one, so it may show past an edge of the picture.
+    let wide = f.new.width * (if mx == 0.0 { 1.0 } else { 0.5 })
+    let tall = f.new.height * (if my == 0.0 { 1.0 } else { 0.5 })
+    hold_edge(mut c, "transform.positionX", "transform.scaleX", one.width, wide, mx * f.new.width)
+    hold_edge(mut c, "transform.positionY", "transform.scaleY", one.height, tall, my * f.new.height)
+    true
+}
+
+/// How much larger than whole in the frame a picture has to be to cover it.
+priv fn cover_of(one: project.Size, frame: project.Size) -> f64 { std.f64.max(frame.width / one.width, frame.height / one.height) }
+
+/// Whether the picture, `one` large at its usual size, leaves no part of the frame empty. To a pixel.
+priv fn covers(c: project.Clip, one: project.Size, frame: project.Size) -> bool {
+    if (c.params.number("transform.rotate") ?? 0.0) != 0.0 { return false }
+    let wide = one.width * std.f64.abs(c.params.number("transform.scaleX") ?? 1.0)
+    let tall = one.height * std.f64.abs(c.params.number("transform.scaleY") ?? 1.0)
+    let x = std.f64.abs(c.params.number("transform.positionX") ?? 0.0)
+    let y = std.f64.abs(c.params.number("transform.positionY") ?? 0.0)
+    wide / 2.0 - x > frame.width / 2.0 - 1.0 && tall / 2.0 - y > frame.height / 2.0 - 1.0
+}
+
+/// A setting and all its keyframes, `times` as much and `plus`. `rest` is what it is when nobody set it.
+priv fn change_by(mut c: project.Clip, path: str, times: f64, plus: f64, rest: f64) {
+    if times == 1.0 && plus == 0.0 { return }
+    let was = c.params.number(path) ?? rest
+    let now = finely(was * times + plus)
+    if now != was { c.params.set(path, .Number(now)) }
+    for a in mut c.animations {
+        if a.path != path { continue }
+        if a.channels is .One(channel) {
+            let new = channel.clone()
+            for key in mut new.keys {
+                if key.value.number() is .Some(value) { key.value = .Number(finely(value * times + plus)) }
+                if key.left is .Some(h) { key.left = .Some(project.Handle { dt: h.dt, dv: h.dv * times }) }
+                if key.right is .Some(h) { key.right = .Some(project.Handle { dt: h.dt, dv: h.dv * times }) }
+            }
+            a.channels = .One(move new)
+        }
+    }
+}
+
+priv fn finely(x: f64) -> f64 { std.f64.round(x * 1000000.0) / 1000000.0 + 0.0 }
+
+/// Moves a picture no further than its edge: `size` is how large it is at its usual size, `part` how much it has to cover
+/// around `middle`.
+priv fn hold_edge(mut c: project.Clip, path: str, by: str, size: f64, part: f64, middle: f64) {
+    let scale = lane_of(c, by)
+    let rest = std.f64.abs(c.params.number(by) ?? 1.0)
+    let least = rest
+    if scale is .Some(lane) { for key in lane.keys { least = std.f64.min(least, std.f64.abs(key.value.number() ?? rest)) } }
+    let at = c.params.number(path) ?? 0.0
+    let to = held_at(at, middle, size * least - part)
+    if to != at { c.params.set(path, .Number(to)) }
+    for a in mut c.animations {
+        if a.path != path { continue }
+        if a.channels is .One(channel) {
+            let new = channel.clone()
+            for key in mut new.keys {
+                let value = key.value.number() ?? continue
+                let then = if scale is .Some(lane) { std.f64.abs(picture.number_at(lane, key.time.ticks.to_f64(), rest, picture.Limits.NONE)) } else { rest }
+                key.value = .Number(held_at(value, middle, size * then - part))
+            }
+            a.channels = .One(move new)
+        }
+    }
+}
+
+/// `x` at most half of `spare` from the middle. One that is too small to cover the part stays where it is.
+priv fn held_at(x: f64, middle: f64, spare: f64) -> f64 {
+    if spare < -1.0 { return x }
+    let far = std.f64.max(spare, 0.0) / 2.0
+    finely(std.f64.min(std.f64.max(x, middle - far), middle + far))
+}
+
+priv fn lane_of(c: project.Clip, path: str) -> Option<project.Channel> {
+    for a in c.animations { if a.path == path { if a.channels is .One(channel) { return .Some(channel.clone()) } } }
+    .None
+}

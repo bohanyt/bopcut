@@ -3,6 +3,7 @@
 
 import { loudness, Loudness } from "../../web/sound/measure.js";
 import { weighting } from "../../web/sound/loudness.js";
+import { MeterView } from "../../web/sound/meter.js";
 import { check, db, finish, make, noise, RATE, sine, within } from "./lib.mjs";
 
 const level = (decibels) => 10 ** (decibels / 20);
@@ -46,6 +47,41 @@ meter.add(at(-20, 1));
 within("the meter of the moment", meter.now, -20.1, -19.9, " LUFS");
 meter.add(new Float32Array(RATE));
 check("falls silent with the sound", meter.now === null);
+
+const three = new Loudness(RATE);
+three.add(at(-14, 1));
+within("the last three seconds, while there is only one", three.short, -14.1, -13.9, " LUFS");
+three.add(at(-14, 3));
+within("the last three seconds", three.short, -14.1, -13.9, " LUFS");
+three.add(new Float32Array(1.5 * RATE));
+within("half of them quiet is 3 LU less", three.short, -17.2, -16.9, " LUFS");
+within("the whole doesn't mind the quiet", three.whole, -14.4, -13.9, " LUFS");
+three.add(new Float32Array(1.6 * RATE));
+check("three quiet seconds are silence", three.short === null && three.whole > -14.5);
+const running = new Loudness(RATE);
+for (const part of [at(-36, 10), at(-23, 20), at(-30, 5), at(-60, 5)]) running.add(part);
+within("what runs along says what is said at the end", Math.abs(running.whole - running.result().lufs), 0, 0.05, " LU");
+
+const view = new MeterView();
+const hear = (more) => view.hear({ lufs: -20, short: -18.24, whole: -14.06, peak: -1.04, sides: [0.5, 0.001], ...more });
+hear();
+check("a meter shows nothing before it plays", JSON.stringify(view.shown) === JSON.stringify({ short: "–", whole: "–", peak: "–", sides: [0, 0], over: false }), JSON.stringify(view.shown));
+view.play();
+hear();
+check("the numbers, and a bar of 48 decibels", view.shown.short === "-18.2" && view.shown.whole === "-14.1" && view.shown.peak === "-1.0" && Math.abs(view.shown.sides[0] - 0.8746) < 0.001 && view.shown.sides[1] === 0, JSON.stringify(view.shown));
+hear({ short: -10, sides: [1, 1] });
+check("a number stays half a second, a bar doesn't", view.shown.short === "-18.2" && view.shown.sides[0] === 1);
+for (let i = 0; i < 4; i++) hear({ short: -10, peak: 0.3 });
+check("then it is the next one", view.shown.short === "-10.0" && view.shown.over && view.shown.peak === "+0.3", JSON.stringify(view.shown));
+hear();
+check("too loud stays until somebody presses it", view.shown.over);
+view.press();
+hear();
+check("and then it is over", !view.shown.over);
+view.stop();
+check("stopped, the numbers stay to be read and the bars fall", view.shown.short === "–" && view.shown.whole === "-14.1" && view.shown.sides[0] === 0, JSON.stringify(view.shown));
+view.play();
+check("played again it begins afresh", view.shown.whole === "–");
 
 const long = make(60, noise(0.2));
 await measure([long.subarray(0, RATE)]);
