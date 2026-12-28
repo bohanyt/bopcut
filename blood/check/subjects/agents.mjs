@@ -1,6 +1,5 @@
 // What a person sees of an AI's work: edits that wait for their answer, and what was changed while they were away.
 import { equal } from "../lib/checks.mjs";
-import { SOUND } from "../lib/page.mjs";
 import { SAMPLE } from "../lib/project.mjs";
 
 const SECOND = 120000;
@@ -93,7 +92,8 @@ export default async function (page, check, { steps }) {
 	});
 
 	await check("it goes with the first edit, and says nothing when nothing was changed", async () => {
-		await page.click(page.x(8000), SOUND);
+		const boom = await page.clip("Boom");
+		await page.click(boom.x + boom.width / 2, boom.y + boom.height / 2);
 		await page.key("Delete");
 		await away.waitFor({ state: "hidden" });
 		await leave();

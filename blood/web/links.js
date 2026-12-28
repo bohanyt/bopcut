@@ -3,7 +3,7 @@
 // stands at the edge, and goes on when the window is closed.
 import { corner } from "./aside.js";
 import { report, send, wake } from "./bridge.js";
-import { newDrop, takeTicket } from "./bin.js";
+import { takeTicket } from "./bin.js";
 import { media } from "./media.js";
 import { askMedia, isShared } from "./projects.js";
 import { sign } from "./signs.js";
@@ -60,7 +60,7 @@ async function fetchLink(fields, title, at) {
 	const row = make("section", { className: "coming", ariaLabel: title }, label, far, stop, line);
 	corner().append(row);
 	const ticket = at && takeTicket();
-	if (at) send({ kind: "dropped", ticket, name: title, x: at[0], y: at[1], drop: newDrop() });
+	if (at) send({ kind: "dropped", ticket, name: title, x: at[0], y: at[1], drop: 0 });
 	const missed = (why) => at && isSame() && send({ kind: "failed", ticket, why });
 
 	let stopped = false;

@@ -312,7 +312,7 @@ body:has(#trimmer:not([hidden])) #handles { visibility: hidden; }
 #waiting ul { grid-column: 1 / -1; margin: 0; padding: 0 var(--gap) var(--gap); overflow-y: auto; list-style: none; scrollbar-color: var(--menu-line) transparent; }
 #waiting li { padding: var(--gap); border-radius: var(--radius); }
 #waiting li + li { margin-top: 2px; }
-#waiting li:is(:hover, :focus-within) { background: var(--menu-hover); }
+#waiting li:is(:hover, :focus-within) { background: color-mix(in srgb, var(--ink) 7%, transparent); }
 #waiting .part { display: flex; align-items: flex-start; gap: var(--gap); width: 100%; padding: 0; background: none; text-align: start; }
 #waiting .part .sign { flex: none; width: 14px; height: 14px; margin-top: 2px; }
 #waiting .part .label { flex: 1; min-width: 0; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; font: 400 var(--quiet-text) / 1.45 system-ui, sans-serif; }
@@ -593,10 +593,10 @@ body:has(#trimmer:not([hidden])) #handles { visibility: hidden; }
 #links .top input { flex: 1; min-width: 0; }
 #links .top button { flex: none; width: var(--control); height: var(--control); border-radius: var(--radius); background: var(--button); }
 #links .top button:hover { background: var(--button-hover); }
-#links ul { flex: 1; min-height: 0; max-height: 50dvh; margin: 0; padding: 0 var(--gap); overflow-y: auto; list-style: none; scrollbar-color: var(--menu-line) transparent; }
+#links ul { flex: 1; min-height: 0; max-height: 50dvh; margin: 0; padding: 3px var(--gap) var(--gap); overflow-y: auto; list-style: none; scrollbar-color: var(--menu-line) transparent; }
 #links ul:empty { display: none; }
 #links li button:not(.signed, .key) { display: flex; align-items: center; gap: var(--edge); width: 100%; padding: 0 calc(var(--dialog-pad) - var(--gap)); background: none; text-align: start; }
-#links li button:not(.signed, .key):hover { background: var(--menu-hover); }
+#links li button:not(.signed, .key):hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
 #links li .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font-weight: 400; }
 #links li .side { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: pre; color: var(--quiet); font-size: var(--quiet-text); font-weight: 400; }
 #links .about { padding: 0 var(--dialog-pad) var(--edge); color: var(--quiet); overflow-wrap: anywhere; line-height: 1.45; }

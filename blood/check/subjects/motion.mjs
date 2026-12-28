@@ -122,4 +122,16 @@ export default async function (page, check) {
 		await tab.setViewportSize({ width: 1100, height: 720 });
 		await settle("bopcut");
 	});
+
+	await check("the button for keyframes in both languages and sizes", async () => {
+		await page.pictures("bake", "#settings", async (say) => {
+			await page.settle();
+			await select("Reaction");
+			await page.press(say("Animation", "Animasi"), "#title");
+			await tab.locator(`#settings select[aria-label="${say("While it shows", "Selama tampil")}"]`).selectOption("float");
+			await page.wait();
+			await tab.locator("#settings button", { hasText: say("Turn into keyframes", "Jadikan keyframe") }).scrollIntoViewIfNeeded();
+			await page.wait();
+		});
+	});
 }

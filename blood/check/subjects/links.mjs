@@ -18,9 +18,10 @@ export default async function (page, check, { steps }) {
 	const id = `links-${Date.now().toString(36)}`;
 	const window = tab.locator("#links");
 	const note = () => tab.evaluate(() => document.querySelector("#note")?.textContent ?? "");
-	const line = () => tab.evaluate(() => document.querySelector("#links .line").textContent);
+	const line = () => tab.evaluate(() => document.querySelector("#links footer .line").textContent);
 	/** The names of the files in the bin that begin so. */
 	const files = (start) => tab.evaluate((start) => [...document.querySelectorAll("#bin .tile")].map((tile) => tile.textContent).filter((text) => text.includes(start)), start);
+	// The server writes "_" for what a file name can't hold.
 	const arrived = (start) => page.until((start) => [...document.querySelectorAll("#bin .tile")].some((tile) => tile.textContent.includes(start)), `"${start}" in the bin (${start})`, 15000, start);
 	const copied = (text) => tab.evaluate((text) => navigator.clipboard.writeText(text), text);
 	const asks = (what) => page.until((what) => document.querySelector("#links .about")?.textContent.includes(what), `the window to know "${what}"`, 15000, what);
@@ -49,7 +50,7 @@ export default async function (page, check, { steps }) {
 		await window.locator('[name="to"]').fill("1:55");
 		await page.key("Enter");
 		equal(await window.isVisible(), false, "the window is still open");
-		await arrived("Big: day? 95-115");
+		await arrived("Big_ day_ 95-115");
 		equal(await tab.locator(".coming").count(), 0, "lines at the edge");
 	});
 
@@ -72,7 +73,7 @@ export default async function (page, check, { steps }) {
 		await page.press("Fetch", "#links");
 		await page.until(() => editor.report().clips === 11, "the new clip", 15000);
 		await page.settle();
-		const clip = await page.clip("Clip");
+		const clip = await page.clip("Clip.mp4");
 		if (Math.abs(clip.x - 952) > 2) throw Error(`the clip is at ${clip.x} (${await note()})`);
 	});
 
@@ -82,7 +83,7 @@ export default async function (page, check, { steps }) {
 		await asks("Big: day?");
 		await window.locator('[name="to"]').fill("9");
 		await page.press("Fetch", "#links");
-		await arrived("Big: day? 0-9");
+		await arrived("Big_ day_ 0-9");
 		equal((await page.report()).clips, 11, "clips");
 	});
 
@@ -127,7 +128,7 @@ export default async function (page, check, { steps }) {
 	await check("a link that leads nowhere says so", async () => {
 		await copied(`${SITE}/gone`);
 		await page.key("Control+v");
-		await page.until(() => document.querySelector("#links .line").textContent.startsWith("Video unavailable"), "the reason", 15000);
+		await page.until(() => document.querySelector("#links footer .line").textContent.startsWith("Video unavailable"), "the reason", 15000);
 		await page.key("Escape");
 	});
 
