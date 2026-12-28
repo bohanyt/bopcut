@@ -351,7 +351,7 @@ They are drawn by the graphics card with the scene, in the preview and the expor
 {"op":"set","match":{"agentId":"cam"},"params":{"cameraBlur":45,"cameraGlow":30,"cameraCorners":80, "cameraTone":"natural"}}
 ```
 
-**Lights** are clips too: `graphic:{definitionId:"light3d"}`. Without one, the scene has the light a 3D clip starts with. All their settings take keyframes except `lightKind`, `lightRoom` and `lightShadow`, and the clip's opacity (or an animation in or out) fades the light and its shadows.
+**Lights** are clips too: `graphic:{definitionId:"light3d"}`. Without one, the scene has the light a 3D clip starts with. All their settings take keyframes except `lightKind`, `lightRoom`, `lightShown`, `lightShadow` and the photo of a light, and the clip's opacity (or an animation in or out) fades the light and its shadows.
 
 ```json
 {"op":"compound", "agent_id":"stage", "name":"Stage", "start":0, "space":"3d", "track":{"name":"Main"}, "elements":[
@@ -365,7 +365,13 @@ They are drawn by the graphics card with the scene, in the preview and the expor
 ```
 
 - `lightKind`: `"directional"` (default; the same from everywhere, as the sun), `"point"` (shines every way, as a bulb), `"spot"` (a cone), `"ambient"` (reaches every side alike) or `"surroundings"`. Until the scene has an ambient light or surroundings it keeps the one a 3D clip starts with (white, 0.5): give it one of 0.1 or less for a dark scene.
-- `"surroundings"` is light from everything around the scene: `lightColor` from above, `lightGround` (default `#8a7a68`) from below. Metal and glossy materials mirror it; without it metal is nearly black. `lightRoom`: `"sky"` (default) for outdoors, `"studio"` for lamps that shine as bright shapes in metal, glass and paint. It is as strong as an ambient light of the same `lightIntensity`, so use it in place of one: 1 to 1.5 by day, 0.5 at night, with a directional light for the shadows. It is not seen behind the scene. With the camera's `cameraTone:"natural"` black and dark colors stay deep. One counts at a moment, the one on the highest track.
+- `"surroundings"` is light from everything around the scene: `lightColor` from above, `lightGround` (default `#8a7a68`) from below. Metal and glossy materials mirror it; without it metal is nearly black. `lightRoom`: `"sky"` (default) for outdoors, `"studio"` for lamps that shine as bright shapes in metal, glass and paint, `"photo"` for a photo of a real place (below). It is as strong as an ambient light of the same `lightIntensity`, so use it in place of one: 1 to 1.5 by day, 0.5 at night, with a directional light for the shadows. It is not seen behind the scene. With the camera's `cameraTone:"natural"` black and dark colors stay deep. One counts at a moment, the one on the highest track.
+- **A 360° photo of a real place** lights the scene in place of the drawn sky: `lightRoom:"photo"` on a `"surroundings"` light, with the photo as the element's own `asset`: an `.hdr`, or an ordinary `.jpg` or `.png` twice as wide as high. Of a picture already in the project, give `"mediaId"` beside `graphic`, or set `params.mediaId`. Glossy things mirror the place. `lightIntensity` 1 lights as the photo was taken: an `.hdr` holds its lamps and sky far brighter than white and lights like the place itself, an ordinary photo is cut off at white, so give it 2 to 4. `lightTurn` (degrees, with keyframes) turns the place about the scene. `lightShown: true` shows it behind the scene too, as bright and turned as it lights; without it the scene stays see-through there. `lightColor` and `lightGround` do not count for it. The sun in a photo casts no shadow: add a directional light where it stands. Until its picture is read, and without one, it lights as `"sky"`.
+
+```json
+{"agent_id":"place", "name":"Street at night", "asset":{"path":"street-night.hdr", "type":"image", "name":"street-night"}, "graphic":{"definitionId":"light3d", "params":{"lightKind":"surroundings", "lightRoom":"photo", "lightIntensity":1, "lightTurn":120, "lightShown":true}}, "start":0, "duration":6, "track":{"name":"Place"}}
+```
+
 - **Where it is:** `transform.positionX/Y/Z`, in canvas pixels. A new light is above, to the right and in front (0.6, -0.8 and 1 canvas heights). A directional and a spot light shine at `lightTargetX/Y/Z` (default the middle of the scene); for a directional light only the direction counts, not how far away it is.
 - `lightColor` (`#rrggbb`) and `lightIntensity` (0–100, default 2). A point or spot light is as strong as a directional one at one canvas height from it, and four times as strong at half of that: lower the strength of a lamp close to a model.
 - `lightAngle` (1–160 degrees, default 45) is how wide a spot light's cone is, `lightEdge` (0–1, default 0.3) how soft its edge.
@@ -373,6 +379,16 @@ They are drawn by the graphics card with the scene, in the preview and the expor
 - At most 16 lights count at a moment, and 3 of them cast shadows: the ones on the highest tracks. A point light's shadows take six times the work of another one's.
 
 **The ground** is a clip as well: `graphic:{definitionId:"ground3d"}`, flat, at the clip's `transform.positionY` (a new one is under a model fitted to the frame). By default it shows only the shadows on it, so they fall on whatever is behind the scene, in `groundShadowColor` (default black). With `groundShow:"color"` it is a surface in `groundColor` that the lights light, `groundSize` pixels from its middle to its edge, which fades out. In a scene with a ground and no light of its own, the starting light casts a shadow. Where two grounds overlap, the one on the higher track is used.
+
+**A wet or polished floor** mirrors what stands on it. On a ground with `groundShow:"color"`: `groundWet` (0 to 1, default 0, with keyframes) is how wet: 1 is a mirror, 0.4 to 0.7 a wet road or a polished floor whose mirror picture is blurred, mostly up and down as on a real road. Wet ground is darker and glossy, so lamps glint on it. `groundPuddles` (0 to 1): 0 is evenly wet, 1 only puddles with dry ground between them, each about `groundPuddleSize` canvas pixels across (default 600). A picture as the ground's own `asset` says where it is wet: white is, black is not, stretched over the ground with its top at the far edge. A named part of a model is wet the same way with `part.<name>.wet` and `part.<name>.puddles` on its clip (a road in a street model): what of it faces up mirrors, at the height of its top. Lamps and bright things show in the floor as bright as they are, so the camera's `cameraGlow` makes their mirror pictures glow too.
+
+```json
+{"agent_id":"street", "name":"Street", "graphic":{"definitionId":"ground3d", "params":{"groundShow":"color", "groundColor":"#20242c", "groundWet":0.7, "groundPuddles":0.5}}, "start":0, "duration":6, "track":{"name":"Street"}}
+```
+
+What counts: the mirror picture is half the frame's size and drawn anew for every frame, so the preview and the export show the same. Floors at two heights mirror at a moment (the ground first); a wet part beyond them is glossy and shows the surroundings. A model drawn on its own (one that fades, has effects, masks or another blend mode than normal) is not in the mirror picture and its parts are not wet; toon outlines are not mirrored. A ground that shows only shadows is never wet.
+
+**A scene that looks real** takes four things together: light from a photo of a place, a directional light with `lightShadow` and `shadowSoftness` 20 to 40 for soft-edged shadows, the camera's `cameraCorners` (60 to 80) for the soft dark where things meet and stand, with `cameraTone:"natural"`, and a wet or polished floor. `bun run agent guide real-light` has them in a few lines.
 
 **Who casts a shadow.** A 3D model does, a flat clip does not, and shadows fall on both (not on a model with flat or toon shading). Change it per clip with `params`: `transform.castShadow` and `transform.receiveShadow` (`true` or `false`). Let a title cast one, or keep a sky or a backdrop model from shading the scene. A clip that fades casts a fainter shadow; see-through materials, and clips with another blend mode than normal, cast none.
 

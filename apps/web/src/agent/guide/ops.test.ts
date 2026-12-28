@@ -125,7 +125,10 @@ test("the guide answers in a few lines: an index, an op, a job, a list", async (
 	expect((await guideText("keyframes")).length).toBeLessThan(1200);
 	// How a thing looks from a moment on is on the page of places.
 	expect(await guideText("states")).toContain('{"what":"Car","state":"broken","from":"it melts","pop":true}');
-	for (const list of ["shots", "places"]) expect((await guideText(list)).length).toBeLessThan(1200);
+	for (const list of ["shots", "places", "real-light"]) expect((await guideText(list)).length).toBeLessThan(1200);
+	// What makes a 3D scene look real is on one page, found by what people call it.
+	expect(await guideText("hdr")).toContain('"lightRoom":"photo"');
+	expect(await guideText("puddles")).toContain('"groundWet":0.7');
 	for (const name of OP_NAMES) expect((await guideText(`op:${name}`)).length).toBeLessThan(1200);
 });
 
