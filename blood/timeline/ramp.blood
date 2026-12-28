@@ -1,0 +1,155 @@
+/// Speed ramps: ready-made ones, slowing down at a moment, and their points by hand.
+namespace timeline
+
+@derive(Copy, Eq, Show)
+pub enum Ramp {
+    /// Its own speed, then slow from the moment on.
+    SlowIn
+    /// Slow up to the moment, then its own speed.
+    SlowOut
+    /// Fast in the middle, its own speed at both ends.
+    FastMiddle
+    /// Slow for a second around the moment.
+    SlowMoment
+}
+
+/// How much slower "slow" is, and how much faster "fast".
+priv const SLOWER: f64 = 0.3
+priv const FASTER: f64 = 4.0
+/// How long the way between two speeds takes on the timeline, in ticks.
+priv const EASE: f64 = 48000.0
+/// How long the slow part takes there.
+priv const SLOW_PART: f64 = 120000.0
+/// The least time between two points, in the media.
+priv const POINTS_APART: f64 = 1200.0
+
+/// Gives a clip a ready-made ramp, in place of the one it has, over the same part of its media. `at` is a time on
+/// the timeline: the middle of what plays when it is left out or outside the clip.
+pub fn set_ramp(s: project.Scene, how: How, mut ids: Ids, clip: str, ramp: Ramp, at: Option<clock.MediaTime>) -> Vec<project.Edit> fails { Refusal } {
+    let c = paced_clip(s, clip)?
+    let (low, high) = played(c)
+    let own = plain_speed(c)
+    let length = high - low
+    let middle = (low + high) / 2.0
+    if at is .Some(time) {
+        let x = media_time(c, time).ticks.to_f64()
+        if x > low && x < high { middle = x }
+    }
+    let points: Vec<project.SpeedPoint> = match ramp {
+        .SlowMoment => slow_part(Speed { rate: own.rate }, [], low, high, middle),
+        .FastMiddle => {
+            let fast = valid_rate(own.rate * FASTER)
+            [speed_point(low + length * 0.2, own.rate), speed_point(low + length * 0.4, fast), speed_point(low + length * 0.6, fast), speed_point(low + length * 0.8, own.rate)]
+        }
+        .SlowIn | .SlowOut => {
+            let slow = valid_rate(own.rate * SLOWER)
+            let half = std.f64.min(EASE * (own.rate + slow), length / 2.0) / 2.0
+            let from = middle.clamp(low + half, high - half) - half
+            [speed_point(from, if ramp == .SlowIn { own.rate } else { slow }), speed_point(from + 2.0 * half, if ramp == .SlowIn { slow } else { own.rate })]
+        }
+    }
+    set_speed(s, how, mut ids, [clip.clone()], .Some(project.Retime { points, ..own }))?
+}
+
+/// Slows a clip down for a second around the time `at` of the timeline. The ramp it has stays outside of that.
+pub fn slow_down(s: project.Scene, how: How, mut ids: Ids, clip: str, at: clock.MediaTime) -> Vec<project.Edit> fails { Refusal } {
+    let c = paced_clip(s, clip)?
+    let (low, high) = played(c)
+    let r = c.retime.clone() ?? project.Retime {}
+    let points = slow_part(Speed.of(c.retime), r.points, low, high, media_time(c, at).ticks.to_f64())
+    set_speed(s, how, mut ids, [clip.clone()], .Some(project.Retime { points, ..r }))?
+}
+
+/// The points of `old` with a slow part around `at`, a moment of the media between `low` and `high`.
+priv fn slow_part(v: Speed, old: Vec<project.SpeedPoint>, low: f64, high: f64, at: f64) -> Vec<project.SpeedPoint> {
+    let there = at.clamp(low, high)
+    let slow = valid_rate(rate_at(v, there) * SLOWER)
+    let half = std.f64.min(SLOW_PART * slow / 2.0, (high - low) / 4.0)
+    let middle = there.clamp(low + half, high - half)
+    let from = middle - half - EASE * (rate_at(v, middle - half) + slow) / 2.0
+    let to = middle + half + EASE * (rate_at(v, middle + half) + slow) / 2.0
+    let out: Vec<project.SpeedPoint> = []
+    for p in old { if p.time.ticks.to_f64() < from { out.push(p.clone()) } }
+    out.push(speed_point(from, rate_at(v, from)))
+    out.push(speed_point(middle - half, slow))
+    out.push(speed_point(middle + half, slow))
+    out.push(speed_point(to, rate_at(v, to)))
+    for p in old { if p.time.ticks.to_f64() > to { out.push(p.clone()) } }
+    out
+}
+
+/// Puts a point on the ramp at the time `at` of the timeline, with the speed the clip has there. The first one
+/// comes with one at each end. It goes on as the one before it does. Between two that are close it finds no room,
+/// and nothing changes.
+pub fn add_speed_point(s: project.Scene, how: How, mut ids: Ids, clip: str, at: clock.MediaTime) -> Vec<project.Edit> fails { Refusal } {
+    let c = paced_clip(s, clip)?
+    let (low, high) = played(c)
+    let v = Speed.of(c.retime)
+    let r = c.retime.clone() ?? project.Retime {}
+    let x = media_time(c, at).ticks.to_f64().clamp(low, high)
+    if r.points.is_empty() { r.points = [speed_point(low, v.rate), speed_point(high, v.rate)] }
+    let easing: Option<str> = .None
+    let least = -9.0e15
+    let most = 9.0e15
+    for p in r.points {
+        let time = p.time.ticks.to_f64()
+        if time <= x && time + POINTS_APART > least {
+            least = time + POINTS_APART
+            easing = p.easing.clone()
+        }
+        if time > x { most = std.f64.min(most, time - POINTS_APART) }
+    }
+    if least > most { return [] }
+    let time = x.clamp(least, most)
+    r.points.push(project.SpeedPoint { easing, ..speed_point(time, rate_at(v, time)) })
+    set_speed(s, how, mut ids, [clip.clone()], .Some(move r))?
+}
+
+/// What is new about a point. Times here are those of the media, as in the ramp.
+pub struct PointChange { pub time: Option<clock.MediaTime> = .None, pub rate: Option<f64> = .None, pub easing: Option<str> = .None }
+
+/// Changes the point at the time `point` of the media. It stays between its neighbours.
+pub fn change_speed_point(s: project.Scene, how: How, mut ids: Ids, clip: str, point: clock.MediaTime, to: PointChange) -> Vec<project.Edit> fails { Refusal } {
+    let c = paced_clip(s, clip)?
+    let r = c.retime.clone() ?? project.Retime {}
+    let i = r.points.find_index({ p => p.time == point }) ?? fail .NoPoint
+    if to.time is .Some(time) {
+        let least = if i > 0 { r.points[i - 1].time.ticks.to_f64() + POINTS_APART } else { 0.0 }
+        let most = if i + 1 < r.points.len() { r.points[i + 1].time.ticks.to_f64() - POINTS_APART } else { 9.0e15 }
+        r.points[i].time = whole(std.f64.max(std.f64.min(time.ticks.to_f64(), most), least))
+    }
+    if to.rate is .Some(rate) { if rate > 0.0 { r.points[i].rate = valid_rate(rate) } }
+    if to.easing is .Some(easing) { r.points[i].easing = .Some(easing.clone()) }
+    set_speed(s, how, mut ids, [clip.clone()], .Some(move r))?
+}
+
+/// Takes the point at the time `point` of the media off. One alone is no ramp: the clip plays at its own speed then.
+pub fn remove_speed_point(s: project.Scene, how: How, mut ids: Ids, clip: str, point: clock.MediaTime) -> Vec<project.Edit> fails { Refusal } {
+    let c = paced_clip(s, clip)?
+    let r = c.retime.clone() ?? project.Retime {}
+    if !r.points.any({ p => p.time == point }) { fail .NoPoint }
+    r.points.retain({ p => p.time != point })
+    set_speed(s, how, mut ids, [clip.clone()], .Some(move r))?
+}
+
+/// Takes the ramp off, and leaves the clip its own speed.
+pub fn remove_ramp(s: project.Scene, how: How, mut ids: Ids, clip: str) -> Vec<project.Edit> fails { Refusal } {
+    set_speed(s, how, mut ids, [clip.clone()], .Some(plain_speed(paced_clip(s, clip)?)))?
+}
+
+priv fn paced_clip(s: project.Scene, clip: str) -> project.Clip fails { Refusal } {
+    let c = s.clip(clip) ?? fail .NoClip { id: clip.clone() }
+    if !(c.content is .Video(_) | .Sound(_) | .LibrarySound(_)) { fail .NoSpeed }
+    c.to_owned()
+}
+
+/// The speed of the clip without its ramp.
+priv fn plain_speed(c: project.Clip) -> project.Retime {
+    let r = c.retime.clone() ?? project.Retime {}
+    project.Retime { rate: valid_rate(r.rate), points: [], mutes_ramp: false, ..r }
+}
+
+/// From where to where in its media the clip plays.
+priv fn played(c: project.Clip) -> (f64, f64) { (c.trim_start.ticks.to_f64(), media_time(c, c.end()).ticks.to_f64()) }
+
+priv fn speed_point(time: f64, rate: f64) -> project.SpeedPoint { project.SpeedPoint { time: whole(time), rate } }

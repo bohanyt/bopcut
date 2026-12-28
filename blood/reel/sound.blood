@@ -45,11 +45,14 @@ priv fn names(mut r: Reel, list: Vec<str>) -> Range {
     Range { first, count: list.len() }
 }
 
-/// How often a sound that changes is looked at, in ticks: 200 times a second.
-priv const EVERY: i64 = 600
-/// How far a line between two points may be from the sound: of the gain, and of the media in ticks.
-priv const NEAR_GAIN: f64 = 0.0005
-priv const NEAR_MEDIA: f64 = 1.0
+/// The longest way between two looks at a sound that changes, in ticks.
+priv const EVERY: f64 = 1200.0
+/// How far a line between two points may be from the sound where it was looked at: of the gain, and of the media in
+/// ticks. And how far the sound may be from a line between two looks. The README promises 0.0005 and 1 for both together.
+priv const NEAR_GAIN: f64 = 0.0003
+priv const NEAR_MEDIA: f64 = 0.6
+priv const BENT_GAIN: f64 = 0.0001
+priv const BENT_MEDIA: f64 = 0.2
 
 @derive(Copy)
 priv struct Point { time: f64, gain: f64, media: f64 }
@@ -63,40 +66,68 @@ priv fn narrowed(s: Slopes, change: f64, near: f64, time: f64) -> Slopes {
     Slopes { least: std.f64.max(s.least, (change - near) / time), most: std.f64.min(s.most, (change + near) / time) }
 }
 
+/// The line that is being drawn: from its first point, up to the last look.
+@derive(Copy)
+priv struct Line { start: Point, last: Point, gains: Slopes, medias: Slopes }
+
 /// As few points as there can be, so that lines between them are the sound.
 priv fn write_points(mut r: Reel, s: picture.Sound, from: i64, to: i64) -> Range {
     let first = rows(mut r, POINTS, 0)
     if to <= from { return Range { first, count: 0 } }
-    let every = if s.is_steady() && !s.is_ramp() { to - from } else { EVERY }
-    let start = point_of(s, from)
-    let last = start
-    let gains = Slopes {}
-    let medias = Slopes {}
+    let time = from.to_f64()
+    let end = to.to_f64()
+    let start = point_of(s, time)
     write_point(mut r, start)
-    let time = from
-    while time < to {
-        time = std.num.min(time + every, to)
-        let now = point_of(s, time)
-        let passed = now.time - start.time
-        if !takes(gains, (now.gain - start.gain) / passed) || !takes(medias, (now.media - start.media) / passed) {
-            write_point(mut r, last)
-            start = last
-            passed = now.time - start.time
-            gains = Slopes {}
-            medias = Slopes {}
-        }
-        gains = narrowed(gains, now.gain - start.gain, NEAR_GAIN, passed)
-        medias = narrowed(medias, now.media - start.media, NEAR_MEDIA, passed)
-        last = now
+    if s.is_steady() && !s.is_ramp() {
+        write_point(mut r, point_of(s, end))
+        return Range { first, count: 2 }
     }
-    write_point(mut r, last)
+    let line = Line { start, last: start, gains: Slopes {}, medias: Slopes {} }
+    let turn = time
+    while time < end {
+        if turn <= time { turn = std.f64.ceil(s.next_turn(time)) }
+        time = std.f64.min(std.f64.min(time + EVERY, turn), end)
+        go_to(mut r, mut line, s, point_of(s, time))
+    }
+    write_point(mut r, line.last)
     Range { first, count: rows(mut r, POINTS, 0) - first }
 }
 
-priv fn point_of(s: picture.Sound, time: i64) -> Point {
-    let t = time.to_f64()
-    Point { time: t, gain: s.gain_at(t), media: s.source_at(t) }
+/// Goes on to `to`, with more looks on the way where the sound is not a straight line.
+priv fn go_to(mut r: Reel, mut line: Line, s: picture.Sound, to: Point) {
+    let from = line.last
+    let apart = to.time - from.time
+    if apart > 1.0 {
+        // The middle alone would miss a curve that is as far above the line as below it.
+        let near = std.f64.max(std.f64.floor(apart / 4.0), 1.0)
+        if !is_on_line(from, to, point_of(s, from.time + near)) || !is_on_line(from, to, point_of(s, to.time - near)) {
+            go_to(mut r, mut line, s, point_of(s, from.time + std.f64.floor(apart / 2.0)))
+            go_to(mut r, mut line, s, to)
+            return
+        }
+    }
+    draw_to(mut r, mut line, to)
 }
+
+priv fn is_on_line(a: Point, b: Point, p: Point) -> bool {
+    let share = (p.time - a.time) / (b.time - a.time)
+    std.f64.abs(p.gain - a.gain - (b.gain - a.gain) * share) <= BENT_GAIN && std.f64.abs(p.media - a.media - (b.media - a.media) * share) <= BENT_MEDIA
+}
+
+/// Makes the line longer, or begins a new one where the last look was.
+priv fn draw_to(mut r: Reel, mut line: Line, now: Point) {
+    let passed = now.time - line.start.time
+    if !takes(line.gains, (now.gain - line.start.gain) / passed) || !takes(line.medias, (now.media - line.start.media) / passed) {
+        write_point(mut r, line.last)
+        line = Line { start: line.last, last: line.last, gains: Slopes {}, medias: Slopes {} }
+        passed = now.time - line.start.time
+    }
+    line.gains = narrowed(line.gains, now.gain - line.start.gain, NEAR_GAIN, passed)
+    line.medias = narrowed(line.medias, now.media - line.start.media, NEAR_MEDIA, passed)
+    line.last = now
+}
+
+priv fn point_of(s: picture.Sound, time: f64) -> Point { Point { time, gain: s.gain_at(time), media: s.source_at(time) } }
 
 priv fn write_point(mut r: Reel, p: Point) {
     let row = rows(mut r, POINTS, 1)

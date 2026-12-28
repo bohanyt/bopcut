@@ -2,7 +2,7 @@
 namespace timeline
 
 /// The speed as it is stored: rates the editor can play, points in the order of time and one for each time. A
-/// single point is no ramp. None for the plain speed of 1.
+/// single point is no ramp: the clip then has its own rate. None for the plain speed of 1.
 pub fn stored_speed(wanted: project.Retime) -> Option<project.Retime> {
     let points: Vec<project.SpeedPoint> = []
     for p in wanted.points {
@@ -14,12 +14,10 @@ pub fn stored_speed(wanted: project.Retime) -> Option<project.Retime> {
     }
     points.sort_by({ a, b => a.time.cmp(b.time) })
     let rate = valid_rate(wanted.rate)
-    if points.len() == 1 {
-        rate = points[0].rate
-        points.clear()
-    }
+    if points.len() == 1 { points.clear() }
     if points.is_empty() && rate == 1.0 { return .None }
-    .Some(project.Retime { rate, points, ..wanted.clone() })
+    let mutes_ramp = wanted.mutes_ramp && !points.is_empty()
+    .Some(project.Retime { rate, points, mutes_ramp, ..wanted.clone() })
 }
 
 /// Plays the same part of the media at another speed: `.None` is the plain speed. The sound taken out of a video
@@ -29,7 +27,7 @@ pub fn set_speed(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, spee
     let w = work_on(s)
     let picked = pick(s, w, clips)?
     let some = picked.is_empty()
-    picked.retain({ i => old_clip(s, w, i).content is .Video(_) | .Sound(_) | .LibrarySound(_) | .Compound { .. } })
+    picked.retain({ i => old_clip(s, w, i).content is .Video(_) | .Sound(_) | .LibrarySound(_) })
     if picked.is_empty() { if some { return [] } else { fail .NoSpeed } }
     picked.sort_by({ a, b => w.pieces[a].start.cmp(w.pieces[b].start) })
     let new: Option<project.Retime> = if speed is .Some(wanted) { stored_speed(wanted) } else { .None }
@@ -42,6 +40,7 @@ pub fn set_speed(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, spee
         let was = end_of(w.pieces[i])
         let video = whole_clip(s, w, i)
         play_at(s, how, mut w, i, new)
+        w.pieces[i].asked = true
         for j in with {
             if w.pieces[j].locked { fail .SpeedMeetsLocked }
             done.push(j)
@@ -68,6 +67,14 @@ priv fn play_at(s: project.Scene, how: How, mut w: Work, i: u64, new: Option<pro
     if all is .Some(most) { if now.media_after(from, length) > most { length = exact.floor_to_frame(how.fps) ?? exact } }
     length = length.max(how.frame())
     let played = now.media_after(from, length)
+    if all is .Some(most) {
+        // Less was left than this frame plays now: it starts a little earlier.
+        for _ in 0..8 {
+            if played <= most { break }
+            w.pieces[i].trim_start = w.pieces[i].trim_start.sub(played.sub(most)).max(clock.MediaTime.ZERO)
+            played = now.media_after(w.pieces[i].trim_start, length)
+        }
+    }
     w.pieces[i].duration = length
     w.pieces[i].trim_end = (if all is .Some(most) { most.sub(played) } else { w.pieces[i].trim_end.add(end).sub(played) }).max(clock.MediaTime.ZERO)
     w.pieces[i].touched = true
@@ -135,6 +142,7 @@ pub fn reverse(s: project.Scene, how: How, mut ids: Ids, clip: str, media: str) 
         w.pieces[j].trim_start = length.sub(end).max(clock.MediaTime.ZERO)
         w.pieces[j].trim_end = from
         w.pieces[j].touched = true
+        w.pieces[j].asked = j == i
         change(s, mut w, j) { mut c =>
             c.content = if c.content is .Video(_) { .Video(media.clone()) } else { .Sound(media.clone()) }
             if c.retime is .Some(r) { c.retime = .Some(mirrored(r, length)) }

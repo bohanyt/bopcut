@@ -1,0 +1,317 @@
+/// Where a clip is in the picture, and how it stays there when the clip it follows goes.
+namespace timeline
+
+/// The clips that others follow, as they were at one time, to work out places with.
+priv struct Poses { clips: Vec<project.Clip> = [], deep: bool = false }
+
+/// What a place is made of: the setting of a clip, what it usually is, its name in `Attachment.rest`, and how far
+/// from it nobody sees a difference.
+priv struct Measure { path: str, rest: str, usual: f64, near: f64 }
+
+priv const WAYS: [Measure; 8] = [
+    Measure { path: "transform.positionX", rest: "x", usual: 0.0, near: 0.1 },
+    Measure { path: "transform.positionY", rest: "y", usual: 0.0, near: 0.1 },
+    Measure { path: "transform.rotate", rest: "rotate", usual: 0.0, near: 0.05 },
+    Measure { path: "transform.scaleX", rest: "scaleX", usual: 1.0, near: 0.0005 },
+    Measure { path: "transform.scaleY", rest: "scaleY", usual: 1.0, near: 0.0005 },
+    Measure { path: "transform.positionZ", rest: "z", usual: 0.0, near: 0.1 },
+    Measure { path: "transform.rotateX", rest: "rotateX", usual: 0.0, near: 0.05 },
+    Measure { path: "transform.rotateY", rest: "rotateY", usual: 0.0, near: 0.05 },
+]
+
+/// A scene without depth has only the first five.
+priv fn ways_of(deep: bool) -> u64 { if deep { 8 } else { 5 } }
+
+/// A size smaller than this counts as nothing: no place can be seen from there.
+priv const NO_SIZE: f64 = 0.001
+
+priv fn part(p: picture.Place, n: u64) -> f64 {
+    match n { 0 => p.x, 1 => p.y, 2 => p.turn, 3 => p.scale_x, 4 => p.scale_y, 5 => p.z, 6 => p.turn_x, _ => p.turn_y }
+}
+
+priv fn place_from(get: u64 -> f64) -> picture.Place {
+    picture.Place { x: get(0), y: get(1), turn: get(2), scale_x: get(3), scale_y: get(4), z: get(5), turn_x: get(6), turn_y: get(7) }
+}
+
+/// Takes along what `c` follows, and what that follows.
+priv fn poses_of(s: project.Scene, c: project.Clip) -> Poses {
+    let out = Poses { deep: s.is_3d() }
+    add_poses(mut out, s, c)
+    out
+}
+
+priv fn add_poses(mut p: Poses, s: project.Scene, c: project.Clip) {
+    let .Some(a) = c.links.attached else { return }
+    for id in a.to {
+        if p.clips.any({ h => h.id == id }) { continue }
+        let h = s.clip(id) ?? continue
+        p.clips.push(h.to_owned())
+        add_poses(mut p, s, h)
+    }
+}
+
+/// The place of the clip by itself, `local` ticks after its start.
+priv fn own_place(c: project.Clip, deep: bool, local: f64) -> picture.Place {
+    place_from { n =>
+        let usual = WAYS[n].usual
+        if n < ways_of(deep) { picture.number_of(c.animations, WAYS[n].path, local, c.params.number(WAYS[n].path) ?? usual) } else { usual }
+    }
+}
+
+/// The clip that is followed at `time`: the piece that plays then, else the last one that did, else the first.
+priv fn followed(p: Poses, c: project.Clip, time: f64) -> Option<view project.Clip> from { p } {
+    let .Some(a) = c.links.attached else { return .None }
+    let best: Option<view project.Clip> = .None
+    for h in p.clips {
+        if h.id == c.id || !a.to.contains(h.id) { continue }
+        let better = match best {
+            .None => true,
+            .Some(was) => if h.start.ticks.to_f64() <= time { was.start < h.start || was.start.ticks.to_f64() > time } else { h.start < was.start },
+        }
+        if better { best = .Some(h) }
+    }
+    best
+}
+
+/// Where the clip shows, `local` ticks after its start, which was at `begin` when `p` was taken. `depth` ends a
+/// ring, which a file can have.
+priv fn shown_place(p: Poses, c: project.Clip, begin: f64, local: f64, depth: u64) -> picture.Place {
+    let own = own_place(c, p.deep, local)
+    if depth > 30 { return own }
+    let .Some(h) = followed(p, c, begin + local) else { return own }
+    let .Some(a) = c.links.attached else { return own }
+    let start = h.start.ticks.to_f64()
+    let there = shown_place(p, h, start, (begin + local).clamp(start, h.end().ticks.to_f64()) - start, depth + 1)
+    let rest = place_from { n => a.rest.number(WAYS[n].rest) ?? WAYS[n].usual }
+    picture.placed(there, picture.within(rest, own))
+}
+
+/// Moves the clip as a whole so that what was at `from` is at `to`. Its keys stay and go along.
+priv fn shift_place(mut c: project.Clip, deep: bool, from: picture.Place, to: picture.Place) {
+    for n in 0..ways_of(deep) {
+        let path = WAYS[n].path
+        let is_size = WAYS[n].usual == 1.0
+        let times = if is_size && part(from, n) != 0.0 { part(to, n) / part(from, n) } else { 1.0 }
+        let plus = if is_size { 0.0 } else { part(to, n) - part(from, n) }
+        if times == 1.0 && plus == 0.0 { continue }
+        c.params.set(path, .Number(tidy((c.params.number(path) ?? WAYS[n].usual) * times + plus)))
+        for a in mut c.animations { if a.path == path { a.channels = scaled(std.mem.replace(mut a.channels, .Json("")), times, plus) } }
+    }
+}
+
+/// Without the last digits, which come from the working out.
+priv fn tidy(x: f64) -> f64 { std.f64.round(x * 1000000.0) / 1000000.0 }
+
+/// Every value `times` over with `plus` added.
+priv fn scaled(move channels: project.Channels, times: f64, plus: f64) -> project.Channels {
+    change_channels(move channels) { move channel =>
+        for k in mut channel.keys {
+            if k.value is .Number(x) { k.value = .Number(tidy(x * times + plus)) }
+            if k.left is .Some(h) { k.left = .Some(project.Handle { dt: h.dt, dv: h.dv * times }) }
+            if k.right is .Some(h) { k.right = .Some(project.Handle { dt: h.dt, dv: h.dv * times }) }
+        }
+        if channel.rule is .Some(rule) {
+            if times != 1.0 && rule.number("amount") is .Some(amount) {
+                let new = rule.clone()
+                new.set("amount", .Number(amount * times))
+                channel.rule = .Some(move new)
+            }
+        }
+        channel
+    }
+}
+
+/// Lets the clip follow nothing and still go where it went: `begin` is where its start was when `p` was taken, and
+/// `length` how long it plays.
+/// It gets the keys of the clip it followed where those say it all, else as few straight ways as give the same
+/// place on every frame.
+priv fn stand_alone(p: Poses, how: How, mut ids: Ids, mut c: project.Clip, begin: clock.MediaTime, length: clock.MediaTime) {
+    let from = begin.ticks.to_f64()
+    if followed(p, c, from).is_none() {
+        c.links.attached = .None
+        return
+    }
+    let times: Vec<f64> = if stands_still(p, c) { [0.0] } else { frames_of(how, length) }
+    let there: Vec<picture.Place> = []
+    for t in times { there.push(shown_place(p, c, from, t, 0)) }
+    let old = c.clone()
+    c.links.attached = .None
+    for n in 0..ways_of(p.deep) {
+        let path = WAYS[n].path
+        let goal: Vec<f64> = []
+        for at in there {
+            let x = part(at, n)
+            // A turn in space comes back as the shortest: it goes on from the frame before.
+            if p.deep && !goal.is_empty() && (n == 2 || n > 5) { x += 360.0 * std.f64.round((goal[goal.len() - 1] - x) / 360.0) }
+            goal.push(x)
+        }
+        c.animations.retain({ a => a.path != path })
+        if spread(goal) <= WAYS[n].near / 100.0 {
+            let x = tidy(goal[0])
+            if (c.params.number(path) ?? WAYS[n].usual) != x { c.params.set(path, .Number(x)) }
+            continue
+        }
+        let channels = same_way(p, old, from, n, times, goal) ?? .One(project.Channel { keys: straight_ways(mut ids, times, goal, WAYS[n].near) })
+        if channels is .One(channel) { if !channel.keys.is_empty() && channel.keys[0].value is .Number(x) { c.params.set(path, .Number(x)) } }
+        c.animations.push(project.Animation { path, channels: move channels })
+    }
+}
+
+/// Whether nothing on the way to its place changes over time.
+priv fn stands_still(p: Poses, c: project.Clip) -> bool {
+    if place_moves(c) || p.clips.any({ h => place_moves(h) }) { return false }
+    let one = if c.links.attached is .Some(a) { a.to.len() <= 1 } else { true }
+    one && !p.clips.any({ h => h.links.attached is .Some(a) && a.to.len() > 1 })
+}
+
+priv fn place_moves(c: project.Clip) -> bool { c.animations.any({ a => is_place(a.path) }) }
+priv fn is_place(path: str) -> bool { WAYS.any({ w => w.path == path }) }
+
+/// The frames of a clip, from its start to its end.
+priv fn frames_of(how: How, duration: clock.MediaTime) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let frame = how.frame()
+    let at = clock.MediaTime.ZERO
+    while at < duration {
+        out.push(at.ticks.to_f64())
+        at = at.add(frame)
+    }
+    out.push(duration.ticks.to_f64())
+    out
+}
+
+priv fn spread(xs: Vec<f64>) -> f64 {
+    let (low, high) = (xs[0], xs[0])
+    for x in xs {
+        low = std.f64.min(low, x)
+        high = std.f64.max(high, x)
+    }
+    high - low
+}
+
+/// The keys of the clip itself or of one it followed, when those times a number plus another one give `goal`.
+priv fn same_way(p: Poses, c: project.Clip, begin: f64, n: u64, times: Vec<f64>, goal: Vec<f64>) -> Option<project.Channels> {
+    // Seen from a turned clip, going sideways is going up.
+    let kinds: Vec<u64> = if n < 2 { [n, 1 - n] } else { [n] }
+    for kind in kinds {
+        if way_from(c, begin, begin, kind, times, goal, WAYS[n].near) is .Some(channels) { return .Some(channels.clone()) }
+        for h in p.clips { if way_from(h, h.start.ticks.to_f64(), begin, kind, times, goal, WAYS[n].near) is .Some(channels) { return .Some(channels.clone()) } }
+    }
+    .None
+}
+
+/// `start` is where the clip `c` with the keys starts, `begin` where the one that gets them does.
+priv fn way_from(c: project.Clip, start: f64, begin: f64, kind: u64, times: Vec<f64>, goal: Vec<f64>, near: f64) -> Option<project.Channels> {
+    let path = WAYS[kind].path
+    let index = c.animations.find_index({ a => a.path == path })?
+    let .One(channel) = c.animations[index].channels else { return .None }
+    let moved: project.Channels = .One(shift_channel(channel.clone(), whole(begin - start)))
+    let rest = c.params.number(path) ?? WAYS[kind].usual
+    let own: Vec<project.Animation> = [project.Animation { path: path.clone(), channels: move moved }]
+    let was: Vec<f64> = [picture.number_of(own, path, t, rest) for t in times]
+    let low: u64 = 0
+    let high: u64 = 0
+    for i in 0..was.len() {
+        if was[i] < was[low] { low = i }
+        if was[i] > was[high] { high = i }
+    }
+    if was[high] - was[low] < 0.000001 { return .None }
+    let slope = (goal[high] - goal[low]) / (was[high] - was[low])
+    let same = std.f64.abs(slope - 1.0) < 0.000001
+    let plus = goal[low] - was[low] * (if same { 1.0 } else { slope })
+    for i in 0..was.len() { if std.f64.abs(was[i] * slope + plus - goal[i]) > near { return .None } }
+    .Some(scaled(own[0].channels.clone(), if same { 1.0 } else { slope }, plus))
+}
+
+/// Keys with straight ways between them that are never further than `near` from `goal`. A jump from one frame
+/// to the next stays one.
+priv fn straight_ways(mut ids: Ids, times: Vec<f64>, goal: Vec<f64>, near: f64) -> Vec<project.Keyframe> {
+    let last = goal.len() - 1
+    // For each frame, whether it has a key, and whether the way from it is a jump.
+    let marks: Vec<bool> = [i == 0 || i == last for i in 0..goal.len()]
+    let jumps: Vec<bool> = [false for _ in goal]
+    for i in 0..last {
+        let before = if i > 0 { std.f64.abs(goal[i] - goal[i - 1]) } else { 0.0 }
+        let after = if i + 2 <= last { std.f64.abs(goal[i + 2] - goal[i + 1]) } else { 0.0 }
+        if std.f64.abs(goal[i + 1] - goal[i]) <= 5.0 * near + 4.0 * (before + after) { continue }
+        jumps[i] = true
+        marks[i] = true
+        marks[i + 1] = true
+    }
+    let open: Vec<(u64, u64)> = []
+    let from: u64 = 0
+    for i in 1..goal.len() {
+        if !marks[i] { continue }
+        open.push((from, i))
+        from = i
+    }
+    while open.try_pop() is .Some(span) {
+        let (a, b) = span
+        let worst = a
+        let most = near
+        for i in a + 1..b {
+            let line = goal[a] + (goal[b] - goal[a]) * (times[i] - times[a]) / (times[b] - times[a])
+            let off = std.f64.abs(goal[i] - line)
+            if off > most {
+                most = off
+                worst = i
+            }
+        }
+        if worst == a { continue }
+        marks[worst] = true
+        open.push((a, worst))
+        open.push((worst, b))
+    }
+    let out: Vec<project.Keyframe> = []
+    for i in 0..goal.len() {
+        if !marks[i] { continue }
+        let segment = if jumps[i] { "step" } else { "linear" }
+        out.push(project.Keyframe { id: new_id(mut ids) { _ => false }, time: whole(times[i]), value: .Number(tidy(goal[i])), segment: .Some(segment), tangent: .Some("flat") })
+    }
+    out
+}
+
+/// Lets a clip follow others from the place it has at `time`: it stays there, and from then on it goes where they
+/// go. They are the pieces of one clip. A time outside of them counts as their nearest.
+pub fn attach_at(s: project.Scene, clip: str, to: Vec<str>, time: clock.MediaTime) -> Vec<project.Edit> fails { Refusal } {
+    can_follow(s, clip, to)?
+    let c = s.clip(clip) ?? fail .NoClip { id: clip.clone() }
+    let local = time.sub(c.start).max(clock.MediaTime.ZERO).min(c.duration).ticks.to_f64()
+    let begin = c.start.ticks.to_f64()
+    let deep = s.is_3d()
+    let there = shown_place(poses_of(s, c), c, begin, local, 0)
+    let new = c.to_owned()
+    new.links.attached = .Some(project.Attachment { to: to.clone() })
+    let p = poses_of(s, new)
+    let .Some(h) = followed(p, new, begin + local) else { fail .NoPicture }
+    let start = h.start.ticks.to_f64()
+    let holder = shown_place(p, h, start, (begin + local).clamp(start, h.end().ticks.to_f64()) - start, 0)
+    if std.f64.abs(holder.scale_x) < NO_SIZE || std.f64.abs(holder.scale_y) < NO_SIZE { fail .NothingToSee }
+    let rest = project.Params.new()
+    for n in 0..ways_of(deep) { rest.set(WAYS[n].rest, .Number(part(holder, n))) }
+    let own = own_place(c, deep, local)
+    each_clip(s, [clip.clone()]) { mut c =>
+        c.links.attached = .Some(project.Attachment { to: to.clone(), rest: rest.clone() })
+        shift_place(mut c, deep, own, there)
+    }
+}
+
+/// Lets a clip follow nothing. It stays where it is at its start.
+pub fn detach(s: project.Scene, clip: str) -> Vec<project.Edit> fails { Refusal } {
+    let c = s.clip(clip) ?? fail .NoClip { id: clip.clone() }
+    detach_at(s, clip, c.start)?
+}
+
+/// Lets a clip follow nothing. It stays where it is at `time`, and its own keys go on from there.
+pub fn detach_at(s: project.Scene, clip: str, time: clock.MediaTime) -> Vec<project.Edit> fails { Refusal } {
+    let _ = unlocked(s, [clip.clone()])?
+    let deep = s.is_3d()
+    each_clip(s, [clip.clone()]) { mut c =>
+        if c.links.attached.is_none() { return }
+        let local = time.sub(c.start).max(clock.MediaTime.ZERO).min(c.duration).ticks.to_f64()
+        let there = shown_place(poses_of(s, c), c, c.start.ticks.to_f64(), local, 0)
+        let own = own_place(c, deep, local)
+        c.links.attached = .None
+        shift_place(mut c, deep, own, there)
+    }
+}

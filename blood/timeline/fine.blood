@@ -1,0 +1,224 @@
+/// Fine trims: a cut that rolls, a clip that slips or slides. The timeline keeps its length and nothing else
+/// moves, also while gaps close by themselves. Each goes in whole frames, as far as it can.
+namespace timeline
+
+@derive(Copy, Eq, Show)
+pub enum Side { Start, End }
+
+@derive(Copy, Eq, Show)
+pub enum Fine {
+    /// Moves the cut between a clip and the one that touches it at `side`: one gets longer, the other shorter.
+    Roll { side: Side }
+    /// Shows another part of the media, at the same place and length.
+    Slip
+    /// Moves a clip between the two that touch it, which give and take the room.
+    Slide
+}
+
+/// Why a fine trim goes no further.
+@derive(Copy, Eq, Show)
+pub enum Stop {
+    /// The media ends, or the camera of a multicam clip stops.
+    Recording
+    /// A single frame is left of the clip.
+    Length
+    /// The clip is in the way.
+    Clip
+    /// A transition needs the rest, of the media or of the clip.
+    Transition
+}
+
+pub struct FineTrim {
+    pub edits: Vec<project.Edit>
+    /// How many frames it went, and how far it could go each way.
+    pub frames: i64
+    pub least: i64
+    pub most: i64
+    /// What stopped it, when it went less far than asked.
+    pub stopped: Option<Stopped> = .None
+}
+
+pub struct Stopped { pub why: Stop, pub clip: str }
+
+@derive(Copy, Eq)
+priv enum Act { StartMoves, EndMoves, Slips, Moves }
+
+@derive(Copy)
+priv struct Part { piece: u64, act: Act, sound: bool }
+
+@derive(Copy)
+priv struct Bound { least: i64, most: i64, why: Stop, clip: u64 }
+
+/// Moves by `frames`, less than 0 is earlier. The sound taken out of a video goes along unless `sound` is off;
+/// a sound that is rolled itself leaves the picture. Keys stay on their pictures.
+pub fn fine_trim(p: project.Project, scene: str, how: How, mut ids: Ids, clip: str, kind: Fine, frames: i64, sound: bool) -> FineTrim fails { Refusal } {
+    let s = p.scene(scene) ?? fail .NoScene { id: scene.clone() }
+    let w = work_on(s)
+    let i = find_piece(s, w, clip) ?? fail .NoClip { id: clip.clone() }
+    let lone: Refusal = .NoNeighbour { id: clip.clone() }
+    let parts: Vec<Part> = match kind {
+        .Roll { side } => {
+            let other = touching(w, i, side) ?? fail lone
+            let before = if side == .Start { other } else { i }
+            let after = if side == .Start { i } else { other }
+            [Part { piece: before, act: .EndMoves, sound: false }, Part { piece: after, act: .StartMoves, sound: false }]
+        }
+        .Slip => {
+            if old_clip(s, w, i).source_duration.is_none() { fail .NoRecording { id: clip.clone() } }
+            [Part { piece: i, act: .Slips, sound: false }]
+        }
+        .Slide => {
+            let before = touching(w, i, .Start) ?? fail lone.clone()
+            let after = touching(w, i, .End) ?? fail lone
+            [Part { piece: before, act: .EndMoves, sound: false }, Part { piece: i, act: .Moves, sound: false }, Part { piece: after, act: .StartMoves, sound: false }]
+        }
+    }
+    if sound { parts.append_move(sounds_with(s, w, parts)) }
+    if parts.any({ x => w.pieces[x.piece].locked }) { fail .Locked }
+    let bounds: Vec<Bound> = []
+    for x in parts { bounds_of(p, s, w, how, x, parts, mut bounds) }
+    let least = -FAR
+    let most = FAR
+    for b in bounds {
+        least = std.num.max(least, b.least)
+        most = std.num.min(most, b.most)
+    }
+    let done = std.num.min(std.num.max(frames, least), most)
+    let out = FineTrim { edits: [], frames: done, least, most }
+    if done != frames {
+        if bounds.find_index({ b => if frames > done { b.most == done } else { b.least == done } }) is .Some(at) {
+            out.stopped = .Some(Stopped { why: bounds[at].why, clip: w.pieces[bounds[at].clip].id.clone() })
+        }
+    }
+    if done == 0 { return out }
+    let by = clock.MediaTime { ticks: done * how.frame().ticks }
+    let still = How { ripple: .Off, ..how }
+    for x in parts {
+        match x.act {
+            .EndMoves => cut_end(s, still, mut w, x.piece, by),
+            .StartMoves => cut_start(s, still, mut w, x.piece, by),
+            .Slips => slip_by(s, mut w, x.piece, by),
+            .Moves => w.pieces[x.piece].start = w.pieces[x.piece].start.add(by),
+        }
+        w.pieces[x.piece].touched = true
+        w.pieces[x.piece].asked = !x.sound
+    }
+    out.edits = finish(s, still, mut ids, move w)?
+    out
+}
+
+/// As far as a search for a limit goes, in frames.
+priv const FAR: i64 = 100_000_000
+
+/// The clip on the same track that ends where `i` starts, or starts where it ends.
+priv fn touching(w: Work, i: u64, side: Side) -> Option<u64> {
+    let p = w.pieces[i]
+    w.pieces.find_index({ q => q.id != p.id && q.row == p.row && (if side == .Start { end_of(q) == p.start } else { q.start == end_of(p) }) })
+}
+
+/// The sounds taken out of the videos of `parts`, doing the same: where only an edge moves, those that have
+/// theirs at the same time.
+priv fn sounds_with(s: project.Scene, w: Work, parts: Vec<Part>) -> Vec<Part> {
+    let out: Vec<Part> = []
+    for x in parts {
+        for j in 0..w.old {
+            if !sounds_for(s, w, j, x.piece) || parts.any({ y => y.piece == j }) || out.any({ y => y.piece == j }) { continue }
+            let same = match x.act {
+                .EndMoves => end_of(w.pieces[j]) == end_of(w.pieces[x.piece]),
+                .StartMoves => w.pieces[j].start == w.pieces[x.piece].start,
+                .Slips | .Moves => true,
+            }
+            if same { out.push(Part { piece: j, act: x.act, sound: true }) }
+        }
+    }
+    out
+}
+
+/// How many frames `ok` still holds, one way. What is not so to begin with sets no limit.
+priv fn reach(step: i64, ok: i64 -> bool) -> i64 {
+    if !ok(0) { return step * FAR }
+    let good: i64 = 0
+    let bad: i64 = 1
+    while ok(step * bad) {
+        good = bad
+        if bad >= FAR { return step * FAR }
+        bad = std.num.min(bad * 2, FAR)
+    }
+    while bad - good > 1 {
+        let middle = (good + bad) / 2
+        if ok(step * middle) { good = middle } else { bad = middle }
+    }
+    step * good
+}
+
+priv fn bounds_of(p: project.Project, s: project.Scene, w: Work, how: How, x: Part, parts: Vec<Part>, mut out: Vec<Bound>) {
+    let i = x.piece
+    let c = old_clip(s, w, i)
+    let speed = Speed.of(c.retime)
+    let frame = how.frame().ticks
+    let length = c.duration
+    if x.act == .EndMoves { out.push(Bound { least: reach(-1, { n => length.add(frames(n, frame)).ticks >= frame }), most: FAR, why: .Length, clip: i }) }
+    if x.act == .StartMoves { out.push(Bound { least: -FAR, most: reach(1, { n => length.sub(frames(n, frame)).ticks >= frame }), why: .Length, clip: i }) }
+    if c.source_duration is .Some(all) && x.act != .Moves {
+        let first = speed.media_after(c.trim_start, clock.MediaTime.ZERO)
+        let last = speed.media_after(first, length)
+        let room = recorded_in(p, c, first, last, all)
+        // A tick or two of rounding is no footage.
+        let most = room.to.ticks + 2
+        if x.act != .EndMoves { out.push(Bound { least: reach(-1, { n => speed.media_after(first, frames(n, frame)).ticks >= room.from.ticks }), most: FAR, why: .Recording, clip: i }) }
+        if x.act != .StartMoves {
+            out.push(Bound { least: -FAR, most: reach(1, { n => new_end(speed, first, length, frames(n, frame), x.act == .EndMoves).ticks <= most }), why: .Recording, clip: i })
+            // A transition goes on with this clip after the cut.
+            for t in s.clips_where({ t => t.links.transition_from == Option.Some(c.id.clone()) && t.content is .Video(_) | .Compound { .. } }) {
+                let .Some(part) = s.clip_at(t) else { continue }
+                let longer = length.add(part.end().sub(c.end()))
+                out.push(Bound { least: -FAR, most: reach(1, { n => new_end(speed, first, longer, frames(n, frame), x.act == .EndMoves).ticks <= all.ticks + 2 }), why: .Transition, clip: i })
+            }
+        }
+    }
+    if x.act == .StartMoves || x.act == .EndMoves {
+        for t in s.clips_where({ t => t.links.transition_of == Option.Some(c.id.clone()) }) {
+            let .Some(part) = s.clip_at(t) else { continue }
+            let over = part.end().sub(c.start)
+            if x.act == .StartMoves { out.push(Bound { least: -FAR, most: reach(1, { n => over <= length.sub(frames(n, frame)) }), why: .Transition, clip: i }) }
+            if x.act == .EndMoves { out.push(Bound { least: reach(-1, { n => over <= length.add(frames(n, frame)) }), most: FAR, why: .Transition, clip: i }) }
+        }
+    }
+    if !x.sound { return }
+    for j in 0..w.pieces.len() {
+        let q = w.pieces[j]
+        if q.row != w.pieces[i].row || j == i || parts.any({ y => y.piece == j }) { continue }
+        if q.start >= c.end() && (x.act == .EndMoves || x.act == .Moves) { out.push(Bound { least: -FAR, most: reach(1, { n => c.end().add(frames(n, frame)) <= q.start }), why: .Clip, clip: j }) }
+        if end_of(q) <= c.start && (x.act == .StartMoves || x.act == .Moves) { out.push(Bound { least: reach(-1, { n => c.start.add(frames(n, frame)) >= end_of(q) }), most: FAR, why: .Clip, clip: j }) }
+    }
+}
+
+priv fn frames(n: i64, frame: i64) -> clock.MediaTime { clock.MediaTime { ticks: n * frame } }
+
+/// Where the media ends that a clip from `first` on plays, when its end moves by `by`, or the start of its media.
+priv fn new_end(speed: Speed, first: clock.MediaTime, length: clock.MediaTime, by: clock.MediaTime, end_moves: bool) -> clock.MediaTime {
+    if end_moves { speed.media_after(first, length.add(by)) } else { speed.media_after(speed.media_after(first, by), length) }
+}
+
+/// The media a clip can show around `first` to `last`: all of it, or for a piece of a multicam clip as long as
+/// the camera it shows was recording without a stop.
+priv fn recorded_in(p: project.Project, c: project.Clip, first: clock.MediaTime, last: clock.MediaTime, all: clock.MediaTime) -> Span {
+    let out = Span { from: clock.MediaTime.ZERO, to: all }
+    let .Compound { scene, angle } = c.content else { return out }
+    let .Some(inner) = p.scene(scene) else { return out }
+    let camera = shown_angle(inner, angle)
+    if camera.is_empty() { return out }
+    if recorded_around(inner, camera, first) is .Some(x) { out.from = x.from }
+    if recorded_around(inner, camera, last.sub(clock.MediaTime.ONE_TICK)) is .Some(x) { out.to = x.to }
+    out
+}
+
+/// Shows what comes `by` later in the clip, at the same place.
+priv fn slip_by(s: project.Scene, mut w: Work, i: u64, by: clock.MediaTime) {
+    let was = piece_media_end(s, w, i)
+    let from = Speed.of(clip_of(s, w, i).retime).media_after(w.pieces[i].trim_start, by).max(clock.MediaTime.ZERO)
+    w.pieces[i].trim_start = from
+    let left = if clip_of(s, w, i).source_duration is .Some(all) { all.sub(piece_media_end(s, w, i)) } else { w.pieces[i].trim_end.add(was).sub(piece_media_end(s, w, i)) }
+    w.pieces[i].trim_end = left.max(clock.MediaTime.ZERO)
+    shift_footage_keys(s, mut w, i, by)
+}

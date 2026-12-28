@@ -1,0 +1,105 @@
+/// Freeze frame: a picture of a video stands still for a while, and the video goes on after it.
+namespace timeline
+
+pub struct Frozen {
+    pub edits: Vec<project.Edit>
+    /// The still, and the clip that plays after it.
+    pub still: str
+    pub after: str
+}
+
+/// Cuts a video at `at` and puts a still of that moment in for `length`. `image` is the picture as media: the
+/// frame at `media_time(clip, at)`. The still looks as the clip did then, without sound and without the
+/// animations in and out. What comes later on the track moves back, on all tracks when all close gaps.
+pub fn freeze(s: project.Scene, how: How, mut ids: Ids, clip: str, at: clock.MediaTime, length: clock.MediaTime, image: str) -> Frozen fails { Refusal } {
+    let w = work_on(s)
+    let i = pick(s, w, [clip.clone()])?[0]
+    let c = old_clip(s, w, i).to_owned()
+    if !(c.content is .Video(_)) { fail .NoVideo }
+    let from = on_frame(how, at)
+    let long = on_frame(how, length)
+    if from < c.start || from >= c.end() { fail .NotThere }
+    if long < how.frame() { fail .TooShort }
+    let still = still_of(c, from, image)
+    // It stands where the clip did, also when that follows another one.
+    let deep = s.is_3d()
+    let local = from.sub(c.start).ticks.to_f64()
+    shift_place(mut still, deep, own_place(still, deep, 0.0), shown_place(poses_of(s, c), c, c.start.ticks.to_f64(), local, 0))
+    still.id = new_clip_id(s, w, mut ids)
+    still.start = from
+    still.duration = long
+    let id = still.id.clone()
+    let row = w.pieces[i].row
+    let after = if from > c.start { cut_in_two(s, mut w, mut ids, i, from) } else { i }
+    for j in 0..w.pieces.len() {
+        if w.pieces[j].start < from || (w.pieces[j].row != row && how.ripple != .All) || w.pieces[j].gone { continue }
+        if w.pieces[j].locked {
+            if w.pieces[j].row == row { fail .LockedInTheWay }
+            continue
+        }
+        carry(mut w, j, long)
+    }
+    let _ = put_new(mut w, move still, row)
+    let rest = w.pieces[after].id.clone()
+    Frozen { edits: finish(s, how, mut ids, move w)?, still: id, after: rest }
+}
+
+/// The clip `c` as a picture, with every setting as it is at `time` of the timeline.
+priv fn still_of(c: project.Clip, time: clock.MediaTime, image: str) -> project.Clip {
+    let local = time.sub(c.start).ticks.to_f64()
+    let out = project.Clip { id: "", content: .Image(image.clone()), name: "${plain_name(c.name)} (freeze)", hidden: c.hidden, params: c.params.clone(), effects: c.effects.clone(), masks: c.masks.clone() }
+    for a in c.animations {
+        if a.path.starts_with("effects.") {
+            for e in mut out.effects {
+                let (id, kind) = (e.id.clone(), e.kind.clone())
+                fix_setting(mut e.params, c.animations, a, "effects.$id.params.", .Effect, kind, local)
+            }
+        } else if a.path.starts_with("masks.") {
+            for m in mut out.masks {
+                let (id, kind) = (m.id.clone(), m.kind.clone())
+                fix_setting(mut m.params, c.animations, a, "masks.$id.params.", .Mask, kind, local)
+            }
+        } else { out.params.set(a.path, picture.value_at(c.animations, a.path, local, resting(out.params, a), picture.limits_of(a.path))) }
+    }
+    let left = project.Params.new()
+    for p in out.params.entries_view() { if !is_sound_setting(p.key) && !p.key.starts_with("animation.") { left.set(p.key, p.value.clone()) } }
+    out.params = move left
+    out
+}
+
+priv fn fix_setting(mut params: project.Params, animations: Vec<project.Animation>, a: project.Animation, prefix: str, owner: picture.Owner, kind: str, local: f64) {
+    if !a.path.starts_with(prefix) { return }
+    let key = a.path.replace(prefix, "")
+    let rest = resting(params, a)
+    let limits = picture.Limits.NONE
+    let set = params.get_view(key)
+    if set is .Some(value) { rest = value.to_owned() }
+    picture.each_setting(owner, kind) { x =>
+        if x.key == key {
+            limits = x.limits
+            if set is .None { rest = x.rest.clone() }
+        }
+    }
+    params.set(key, picture.value_at(animations, a.path, local, rest, limits))
+}
+
+/// The value of the setting without its keys. One that was never set is what it usually is.
+priv fn resting(params: project.Params, a: project.Animation) -> project.Value {
+    if params.get_view(a.path) is .Some(value) { return value.to_owned() }
+    if a.path == "opacity" || a.path == "transform.scaleX" || a.path == "transform.scaleY" { return .Number(1.0) }
+    let first: Option<project.Value> = .None
+    a.each_channel { channel => if first is .None && !channel.keys.is_empty() { first = .Some(channel.keys[0].value.clone()) } }
+    first ?? .Number(0.0)
+}
+
+/// The name without what older splits added to it.
+priv fn plain_name(name: str) -> str {
+    let words = std.text.split(name.trim(), " ")
+    while words.len() > 1 && (words[words.len() - 1] == "(left)" || words[words.len() - 1] == "(right)") { words.truncate(words.len() - 1) }
+    std.text.join(words, " ")
+}
+
+/// Settings that only a clip with sound has.
+priv fn is_sound_setting(key: str) -> bool {
+    key == "volume" || key == "muted" || key == "fadeIn" || key == "fadeOut" || key == "pitch" || key == "audioEffect" || ["eq", "comp", "gate", "deess"].any({ part => key.starts_with(part) })
+}

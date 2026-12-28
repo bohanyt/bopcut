@@ -23,6 +23,8 @@ priv fn emit(mut e: Emit, move edit: project.SceneEdit) { e.edits.push(.In { sce
 
 priv fn emit_change(mut e: Emit, id: str, move change: project.ClipChange) { emit(mut e, .SetClip { id: id.clone(), change }) }
 
+priv fn emit_marks(mut e: Emit, id: str, move marks: Option<Vec<str>>) { emit_change(mut e, id, .HumanFields(move marks)) }
+
 /// A new track right above the track `before`, or the last of its layer: sound is below the main track.
 priv fn emit_track(mut e: Emit, move track: project.Track, before: Option<str>) {
     let sound = track.kind == .Audio
@@ -93,6 +95,7 @@ priv fn emit_difference(mut e: Emit, old: project.Clip, new: project.Clip) {
     if new.trim_end != old.trim_end { emit_change(mut e, id, .TrimEnd(new.trim_end)) }
     if new.source_duration != old.source_duration { emit_change(mut e, id, .SourceDuration(new.source_duration)) }
     if new.source_audio != old.source_audio { emit_change(mut e, id, .SourceAudio(new.source_audio)) }
+    if new.human_fields != old.human_fields { emit_marks(mut e, id, new.human_fields.clone()) }
     if new.hidden != old.hidden { emit_change(mut e, id, .Hidden(new.hidden)) }
     if new.locked != old.locked { emit_change(mut e, id, .Locked(new.locked)) }
     if new.group != old.group { emit_change(mut e, id, .Group(new.group.clone())) }

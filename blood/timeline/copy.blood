@@ -10,7 +10,7 @@ pub fn duplicate(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>) -> V
     let new: Map<str, u64> = Map.new()
     let above: u64 = 0
     let below: u64 = 0
-    let ready = ready_to_paste(s, w, mut ids, taken)
+    let ready = ready_to_paste(s, w, how, mut ids, taken)
     for k in 0..ready.len() {
         let from = taken.clips[k]
         let row = new.get_cloned(from.track) ?? NOWHERE
@@ -38,7 +38,15 @@ priv fn set_row_sound(mut w: Work, row: u64, fx: Option<project.Params>) {
 }
 
 /// Clips taken along, from the top track to the bottom one.
-pub struct Copied { pub clips: Vec<CopiedClip> = [] }
+pub struct Copied {
+    pub clips: Vec<CopiedClip> = []
+    /// What they follow, as it was.
+    priv poses: Poses = Poses {}
+    /// Where they are from, when `copy_from` took them, and the scenes of their compound clips as they were.
+    priv project: str = ""
+    priv scene: str = ""
+    priv insides: Vec<project.Scene> = []
+}
 
 pub struct CopiedClip {
     pub clip: project.Clip
@@ -56,15 +64,63 @@ pub fn copy(s: project.Scene, clips: Vec<str>) -> Copied fails { Refusal } {
         if s.find_clip(id).is_none() { fail .NoClip { id: id.clone() } }
         let _ = wanted.insert(id.clone())
     }
-    let out = Copied {}
+    let out = Copied { poses: Poses { deep: s.is_3d() }, scene: s.id.clone() }
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
         for c in t.clips {
             if !wanted.contains(c.id) && !goes_with(c, wanted) { continue }
+            add_poses(mut out.poses, s, c)
             out.clips.push(CopiedClip { clip: c.clone(), track: t.id.clone(), kind: t.kind.clone(), audio_fx: t.audio_fx.clone() })
         }
     }
     out
+}
+
+/// As `copy`, and takes the scenes of compound clips along as they are now, so that the clips can be pasted when those
+/// are gone, also in another project.
+pub fn copy_from(p: project.Project, scene: str, clips: Vec<str>) -> Copied fails { Refusal } {
+    let s = p.scene(scene) ?? fail .NoScene { id: scene.clone() }
+    let out = copy(s, clips)?
+    out.project = p.metadata.id.clone()
+    let open: Vec<str> = []
+    for x in out.clips { if x.clip.content is .Compound { scene, .. } { open.push(scene.clone()) } }
+    while open.try_pop() is .Some(id) {
+        if out.insides.any({ taken => taken.id == id }) { continue }
+        let inner = p.scene(id) ?? continue
+        out.insides.push(inner.to_owned())
+        for place in inner.track_places() {
+            let t = inner.track_at(place) ?? continue
+            for c in t.clips { if c.content is .Compound { scene, .. } { open.push(scene.clone()) } }
+        }
+    }
+    out
+}
+
+/// Pastes as `paste`, and gives compound clips a scene of their own, as they were when they were copied. Pieces of
+/// a multicam clip stay pieces of it on the timeline they are from, as long as it has others. `media` is what the
+/// project has: clips from another project that need something else are refused.
+pub fn paste_into(p: project.Project, scene: str, how: How, mut ids: Ids, from: Copied, at: clock.MediaTime, media: Set<str>) -> Vec<project.Edit> fails { Refusal } {
+    let s = p.scene(scene) ?? fail .NoScene { id: scene.clone() }
+    if from.project != p.metadata.id {
+        let missing = media_of(from)
+        missing.retain({ id => !media.contains(id) })
+        if !missing.is_empty() { fail .NoMedia { media: missing } }
+    }
+    let edits = paste(s, how, mut ids, from, at)?
+    let shared: Set<str> = Set.new()
+    if from.project == p.metadata.id && from.scene == scene {
+        for inner in p.scenes { if inner.angles.is_some() && !p.shown_by(inner.id).is_empty() { let _ = shared.insert(inner.id.clone()) } }
+    }
+    own_insides(p, Insides { taken: from.insides.clone(), shared }, mut ids, move edits)
+}
+
+/// The files that copied clips play, also inside compound clips, each once.
+priv fn media_of(from: Copied) -> Vec<str> {
+    let main = project.Track { id: "", kind: .Video, clips: [x.clip.clone() for x in from.clips] }
+    let all = project.Project { metadata: project.Metadata { id: "" }, settings: project.Settings { fps: clock.FrameRate.FPS_30, canvas: project.DEFAULT_CANVAS }, scenes: from.insides.clone() }
+    all.scenes.push(project.Scene { id: "", tracks: project.Tracks { main: move main } })
+    let used = all.media_used()
+    [id.clone() for id in used.items_view()]
 }
 
 priv fn goes_with(c: project.Clip, wanted: Set<str>) -> bool {
@@ -75,8 +131,8 @@ priv fn goes_with(c: project.Clip, wanted: Set<str>) -> bool {
 }
 
 /// The clips with new ids and groups. Links go to the copies; a caption or a part of a transition without its
-/// clip becomes a plain one, and a follower goes on following a clip that is still there.
-priv fn ready_to_paste(s: project.Scene, w: Work, mut ids: Ids, from: Copied) -> Vec<project.Clip> {
+/// clip becomes a plain one. A follower goes on following a clip that is still there, and keeps its way without it.
+priv fn ready_to_paste(s: project.Scene, w: Work, how: How, mut ids: Ids, from: Copied) -> Vec<project.Clip> {
     let now: Map<str, Vec<str>> = Map.new()
     let groups: Map<str, str> = Map.new()
     for x in from.clips { now.insert(x.clip.id.clone(), [new_clip_id(s, w, mut ids)]) }
@@ -85,10 +141,14 @@ priv fn ready_to_paste(s: project.Scene, w: Work, mut ids: Ids, from: Copied) ->
         let c = x.clip.clone()
         if now.get_view(c.id) is .Some(new) { c.id = new[0].clone() }
         c.agent_id = .None
+        c.human_fields = .None
         if !is_named(c.links.caption_of, now) { c.links.caption_of = .None }
         if !is_named(c.links.transition_of, now) || (c.links.transition_from.is_some() && !is_named(c.links.transition_from, now)) {
             c.links.transition_of = .None
             c.links.transition_from = .None
+        }
+        if c.links.attached is .Some(a) {
+            if !a.to.any({ id => now.get_view_str(id).is_some() || s.find_clip(id).is_some() }) { stand_alone(from.poses, how, mut ids, mut c, c.start, c.duration) }
         }
         relink_clip(mut c, now)
         drop_lost(mut c, { id => s.find_clip(id).is_some() || from.clips.any({ x => is_named_as(now, x.clip.id, id) }) })
@@ -132,7 +192,7 @@ priv fn drop_lost(mut c: project.Clip, there: str -> bool) {
 pub fn paste(s: project.Scene, how: How, mut ids: Ids, from: Copied, at: clock.MediaTime) -> Vec<project.Edit> fails { Refusal } {
     if from.clips.is_empty() { fail .NothingToPaste }
     let w = work_on(s)
-    let clips = ready_to_paste(s, w, mut ids, from)
+    let clips = ready_to_paste(s, w, how, mut ids, from)
     let earliest = clips[0].start
     for c in clips {
         earliest = earliest.min(c.start)

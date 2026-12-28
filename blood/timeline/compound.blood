@@ -18,12 +18,10 @@ pub fn holds(p: project.Project, shown: str, host: str) -> bool {
 }
 
 /// "Compound clip 3" when there is one with the number 2.
-priv fn next_name(p: project.Project) -> str {
+priv fn next_name(p: project.Project, start: str) -> str {
     let last: u64 = 0
-    for s in p.scenes {
-        if s.name.starts_with("Compound clip ") { last = std.num.max(last, std.text.parse_u64(s.name.replace("Compound clip ", "")) ?? 0) }
-    }
-    "Compound clip ${last + 1}"
+    for s in p.scenes { if s.name.starts_with(start) { last = std.num.max(last, std.text.parse_u64(s.name.replace(start, "")) ?? 0) } }
+    "$start${last + 1}"
 }
 
 priv fn is_heard(c: project.Clip) -> bool { c.content is .Video(_) | .Sound(_) | .LibrarySound(_) | .Compound { .. } }
@@ -48,9 +46,9 @@ pub fn make_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
     for i in picked { w.pieces[i].gone = true }
     let sound_only = !picked.any({ i => w.rows[w.pieces[i].row].layer != .Audio })
     let row = compound_row(s, mut w, mut ids, picked, Span { from, to }, sound_only)?
-    let title = if name is .Some(text) && !text.trim().is_empty() { text.trim() } else { next_name(p) }
+    let title = if name is .Some(text) && !text.trim().is_empty() { text.trim() } else { next_name(p, "Compound clip ") }
     let id = new_id(mut ids) { id => p.scene(id).is_some() }
-    let inside = inside_scene(s, w, mut ids, picked, from, row, id, title, now)
+    let inside = inside_scene(s, w, how, mut ids, picked, from, row, id, title, now)
     let length = to.sub(from)
     let c = project.Clip { id: new_clip_id(s, w, mut ids), content: .Compound { scene: id, angle: .None }, name: title, start: from, duration: length, source_duration: .Some(length) }
     c.params.set("opacity", .Number(1.0))
@@ -109,7 +107,7 @@ priv fn suits(s: project.Scene, w: Work, row: u64, picked: Vec<u64>) -> bool {
 
 /// The new scene: a track for each one that clips come from, with the clips counted from `from`. The switches
 /// of the track the compound clip is on work on it from outside, so they are not repeated in here.
-priv fn inside_scene(s: project.Scene, w: Work, mut ids: Ids, picked: Vec<u64>, from: clock.MediaTime, on: u64, id: str, name: str, now: str) -> project.Scene {
+priv fn inside_scene(s: project.Scene, w: Work, how: How, mut ids: Ids, picked: Vec<u64>, from: clock.MediaTime, on: u64, id: str, name: str, now: str) -> project.Scene {
     let used: Vec<str> = []
     let origin = project.CompoundOrigin { host_tracks: [w.rows[row].id.clone() for row in w.order] }
     let main = project.Track { id: new_id(mut ids) { id => s.find_track(id).is_some() }, kind: .Video, name: "Main" }
@@ -129,6 +127,7 @@ priv fn inside_scene(s: project.Scene, w: Work, mut ids: Ids, picked: Vec<u64>, 
         }
         for i in here {
             let c = old_clip(s, w, i).to_owned()
+            if c.links.attached is .Some(a) { if !a.to.any({ id => used.contains(id) }) { stand_alone(poses_of(s, c), how, mut ids, mut c, c.start, c.duration) } }
             c.start = c.start.sub(from)
             drop_links(mut c, { id => used.contains(id) })
             t.clips.push(move c)
@@ -157,7 +156,7 @@ priv fn drop_links(mut c: project.Clip, there: str -> bool) {
 }
 
 /// Takes a compound clip apart: what it shows of its scene comes back at the same times, on the tracks it came
-/// from where they have room and the same switches, else on new ones. Its volume, mute and speed go over to the
+/// from where they have room and the same switches, else on new ones. Its volume and mute go over to the
 /// clips; its place, size and masks don't. Its scene goes when nothing else shows it. Of a multicam clip the
 /// angle comes back that it shows, and the others only as sound where they are heard.
 pub fn open_compound(p: project.Project, scene: str, how: How, mut ids: Ids, clip: str) -> Vec<project.Edit> fails { Refusal } {
@@ -167,9 +166,7 @@ pub fn open_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
     let c = old_clip(s, w, i).to_owned()
     let .Compound { scene: shown, angle } = c.content else { fail .NotCompound }
     let inner = p.scene(shown) ?? fail .NoScene { id: shown.clone() }
-    let speed = Speed.of(c.retime)
-    if !speed.steps.is_empty() { fail .SpeedInside }
-    let window = Span { from: c.trim_start, to: speed.media_after(c.trim_start, c.duration) }
+    let window = Span { from: c.trim_start, to: c.trim_start.add(c.duration) }
     let v = work_on(inner)
     for k in 0..v.old {
         v.pieces[k].locked = false
@@ -211,7 +208,8 @@ pub fn open_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
         let kind = if as_sound { project.TrackKind.Audio } else { t.kind.clone() }
         let fresh: Vec<project.Clip> = []
         for k in here {
-            let new = outside_clip(inner, v, k, c, speed.rate, window.from)?
+            let new = outside_clip(inner, v, k, c, window.from)
+            if new.links.attached is .Some(a) { if !a.to.any({ id => now.get_view_str(id).is_some() }) { stand_alone(poses_of(inner, new), how, mut ids, mut new, v.pieces[k].start, new.duration) } }
             if now.get_view(new.id) is .Some(names) { new.id = names[0].clone() }
             relink_clip(mut new, now)
             drop_links(mut new, { id => there.contains(id) })
@@ -225,37 +223,18 @@ pub fn open_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
         for new in move fresh { let _ = put_new(mut w, move new, row) }
     }
     let edits = finish(s, how, mut ids, move w)?
-    edits.append_move(notes_out(s, inner, mut ids, c, speed.rate, window))
+    edits.append_move(notes_out(s, inner, mut ids, c, window))
     if p.shown_by(shown).len() == 1 { edits.push(remove_scene_edit(shown)) }
     edits
 }
 
 priv struct Switches { muted: bool, hidden: bool, fx: Option<project.Params> }
 
-/// The clip `k` of the inner scene as it is in the outer one, at the speed of the compound clip `c`.
-priv fn outside_clip(inner: project.Scene, v: Work, k: u64, c: project.Clip, rate: f64, from: clock.MediaTime) -> project.Clip fails { Refusal } {
+/// The clip `k` of the inner scene as it is in the outer one, in the place of the compound clip `c`.
+priv fn outside_clip(inner: project.Scene, v: Work, k: u64, c: project.Clip, from: clock.MediaTime) -> project.Clip {
     let new = whole_clip(inner, v, k)
     new.start = c.start.add(new.start.sub(from))
     new.locked = false
-    if rate != 1.0 {
-        let was = Speed.of(new.retime)
-        let faster = project.Retime { rate }
-        if new.retime is .Some(r) { faster = r.clone() }
-        if new.retime.is_some() { faster.rate = faster.rate * rate }
-        for p in mut faster.points { p.rate = p.rate * rate }
-        if faster.rate < SLOWEST || faster.rate > FASTEST || faster.points.any({ p => p.rate < SLOWEST || p.rate > FASTEST }) { fail .SpeedInside }
-        let plain = Speed { rate }
-        let start = c.start.add(plain.time_between(from, whole_clip(inner, v, k).start))
-        let end = c.start.add(plain.time_between(from, end_of(v.pieces[k])))
-        let first = new.trim_start
-        for a in mut new.animations {
-            let channels = std.mem.replace(mut a.channels, .Json(""))
-            a.channels = change_channels(move channels) { move channel => respace(move channel, was, Speed.of(.Some(faster.clone())), first) }
-        }
-        new.start = start
-        new.duration = end.sub(start)
-        if is_heard(new) { new.retime = .Some(move faster) }
-    }
     if is_heard(new) {
         let volume = c.params.number("volume") ?? 0.0
         let own = new.params.number("volume") ?? 0.0
@@ -305,13 +284,12 @@ priv fn back_row(s: project.Scene, mut w: Work, mut ids: Ids, came: Option<str>,
 }
 
 /// The notes of the inner scene that are in the part that showed, at their times outside.
-priv fn notes_out(s: project.Scene, inner: project.Scene, mut ids: Ids, c: project.Clip, rate: f64, window: Span) -> Vec<project.Edit> {
+priv fn notes_out(s: project.Scene, inner: project.Scene, mut ids: Ids, c: project.Clip, window: Span) -> Vec<project.Edit> {
     let e = emit_for(s)
-    let plain = Speed { rate }
     for index in 0..inner.notes.len() {
         let note = inner.notes[index].clone()
         if note.time < window.from || note.time >= window.to { continue }
-        note.time = c.start.add(plain.time_between(window.from, note.time))
+        note.time = c.start.add(note.time.sub(window.from))
         if note.id.is_none() || s.notes.any({ old => old.id == note.id }) { note.id = .Some(new_id(mut ids) { id => s.notes.any({ n => n.id == Option.Some(id.clone()) }) }) }
         emit_note(mut e, s, move note)
     }
@@ -342,17 +320,35 @@ pub fn follow_inside(p: project.Project, scene: str) -> Vec<project.Edit> {
 /// original alone. For the edits of `duplicate` and `paste`. Copies of one scene share the new one, and pieces of
 /// a multicam clip go on showing the same recordings.
 pub fn with_own_insides(p: project.Project, mut ids: Ids, move edits: Vec<project.Edit>) -> Vec<project.Edit> {
+    let shared: Set<str> = Set.new()
+    for s in p.scenes { if s.angles.is_some() { let _ = shared.insert(s.id.clone()) } }
+    own_insides(p, Insides { shared }, mut ids, move edits)
+}
+
+/// What compound clips have inside, for copies of them.
+priv struct Insides {
+    /// Scenes as they were when the clips were copied. Another one is as the project has it.
+    taken: Vec<project.Scene> = []
+    /// Multicam clips whose pieces go on showing the same recordings.
+    shared: Set<str> = Set.new()
+}
+
+priv fn inside_of(p: project.Project, from: Insides, id: str) -> Option<view project.Scene> from { p, from } {
+    if from.taken.find_index({ s => s.id == id }) is .Some(i) { .Some(from.taken[i]) } else { p.scene(id) }
+}
+
+priv fn own_insides(p: project.Project, from: Insides, mut ids: Ids, move edits: Vec<project.Edit>) -> Vec<project.Edit> {
     let copies: Map<str, str> = Map.new()
     let scenes: Vec<project.Edit> = []
-    let out = with_new_clips(move edits) { mut c => own_inside(p, mut ids, mut c, mut copies, mut scenes) }
+    let out = with_new_clips(move edits) { mut c => own_inside(p, from, mut ids, mut c, mut copies, mut scenes) }
     scenes.append_move(move out)
     scenes
 }
 
-priv fn own_inside(p: project.Project, mut ids: Ids, mut c: project.Clip, mut copies: Map<str, str>, mut scenes: Vec<project.Edit>) {
+priv fn own_inside(p: project.Project, from: Insides, mut ids: Ids, mut c: project.Clip, mut copies: Map<str, str>, mut scenes: Vec<project.Edit>) {
     let .Compound { scene, angle } = c.content else { return }
-    let old = p.scene(scene) ?? return
-    if old.angles.is_some() { return }
+    if from.shared.contains(scene) && can_show(p, scene, angle) { return }
+    let old = inside_of(p, from, scene) ?? return
     if copies.get_cloned(scene) is .Some(id) {
         c.content = .Compound { scene: id, angle: angle.clone() }
         return
@@ -362,16 +358,23 @@ priv fn own_inside(p: project.Project, mut ids: Ids, mut c: project.Clip, mut co
     new.name = c.name.clone()
     copies.insert(scene.clone(), new.id.clone())
     c.content = .Compound { scene: new.id.clone(), angle: angle.clone() }
-    for t in mut new.tracks.overlay { own_track(p, mut ids, mut t, mut copies, mut scenes) }
-    own_track(p, mut ids, mut new.tracks.main, mut copies, mut scenes)
-    for t in mut new.tracks.audio { own_track(p, mut ids, mut t, mut copies, mut scenes) }
+    for t in mut new.tracks.overlay { own_track(p, from, mut ids, mut t, mut copies, mut scenes) }
+    own_track(p, from, mut ids, mut new.tracks.main, mut copies, mut scenes)
+    for t in mut new.tracks.audio { own_track(p, from, mut ids, mut t, mut copies, mut scenes) }
     scenes.push(new_scene_edit(p, move new))
 }
 
-priv fn own_track(p: project.Project, mut ids: Ids, mut t: project.Track, mut copies: Map<str, str>, mut scenes: Vec<project.Edit>) {
+/// Whether the scene is there and has the angle, when one is named.
+priv fn can_show(p: project.Project, scene: str, angle: Option<str>) -> bool {
+    let .Some(s) = p.scene(scene) else { return false }
+    if angle is .Some(id) { has_angle(s, id) } else { true }
+}
+
+priv fn own_track(p: project.Project, from: Insides, mut ids: Ids, mut t: project.Track, mut copies: Map<str, str>, mut scenes: Vec<project.Edit>) {
     for c in mut t.clips {
         c.agent_id = .None
-        own_inside(p, mut ids, mut c, mut copies, mut scenes)
+        c.human_fields = .None
+        own_inside(p, from, mut ids, mut c, mut copies, mut scenes)
     }
 }
 

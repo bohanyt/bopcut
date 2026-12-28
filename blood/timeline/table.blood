@@ -44,6 +44,8 @@ priv struct Piece {
     cut_from: Option<u64> = .None
     /// The action itself is about it, so it doesn't follow another clip now.
     touched: bool = false
+    /// The action names this clip: what changes on it is what was asked for.
+    asked: bool = false
     /// The action gave it a new start.
     placed: bool = false
     gone: bool = false

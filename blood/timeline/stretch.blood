@@ -1,0 +1,110 @@
+/// Templates get longer and shorter in the middle: what comes in at their start and goes out at their end keeps
+/// its length.
+namespace timeline
+
+/// Moves the start or the end of clips as `trim_start` and `trim_end` do. A template that shows as a whole is
+/// stretched instead of cut. `first` are the scenes of templates as they were before they were stretched, for who
+/// keeps them: while nothing else changed in them, going back gives exactly what was there.
+pub fn trim_in(p: project.Project, scene: str, how: How, mut ids: Ids, clips: Vec<str>, side: Side, by: clock.MediaTime, first: Vec<project.Scene>) -> Vec<project.Edit> fails { Refusal } {
+    let s = p.scene(scene) ?? fail .NoScene { id: scene.clone() }
+    let elastic: Vec<str> = []
+    for id in clips { if s.clip(id) is .Some(c) { if stretches(p, c) { elastic.push(id.clone()) } } }
+    let edits = trim(s, how, mut ids, clips, side, by, elastic)?
+    let lengths: Vec<(str, clock.MediaTime)> = []
+    for e in edits {
+        if e is .In { edit: .SetClip { id, change: .Duration(length) }, .. } { if elastic.contains(id) { lengths.push((id.clone(), length)) } }
+    }
+    for (id, length) in lengths {
+        let c = s.clip(id) ?? continue
+        let .Compound { scene: shown, .. } = c.content else { continue }
+        let inner = p.scene(shown) ?? continue
+        let from = inner
+        // From the content before all stretching, when that still leads to what is there now.
+        for old in first { if old.id == inner.id && same_clips(stretched(old, c.duration), inner) { from = old } }
+        edits.append_move(scene_difference(inner, stretched(from, length)))
+    }
+    edits
+}
+
+/// Whether a longer or shorter clip `c` stretches what is inside: it shows a template from its start to its end,
+/// with nothing in it that has a length of its own.
+pub fn stretches(p: project.Project, c: project.Clip) -> bool {
+    let .Compound { scene, .. } = c.content else { return false }
+    let .Some(s) = p.scene(scene) else { return false }
+    if s.template.is_none() || c.trim_start != clock.MediaTime.ZERO || c.trim_end != clock.MediaTime.ZERO || c.duration != s.duration() { return false }
+    if p.shown_by(scene).len() != 1 { return false }
+    s.clips_where({ x => x.content is .Video(_) | .Sound(_) | .LibrarySound(_) | .Compound { .. } | .Other(_) }).is_empty()
+}
+
+/// How long the start and the end of a template are when all of it takes `length`: at least a tenth is left for
+/// the middle.
+priv fn template_ends(t: project.Template, length: f64) -> (f64, f64) {
+    let start = std.f64.max(t.lead_in.ticks.to_f64(), 0.0)
+    let end = std.f64.max(t.lead_out.ticks.to_f64(), 0.0)
+    let room = length * 0.9
+    if start + end <= room { return (start, end) }
+    (start * room / (start + end), end * room / (start + end))
+}
+
+/// The way from times in a template of one length to those in the same of another length.
+@derive(Copy)
+priv struct Stretch { was: f64, was_in: f64, was_out: f64, now: f64, now_in: f64, now_out: f64 }
+
+priv fn new_time(x: Stretch, time: clock.MediaTime) -> clock.MediaTime {
+    let t = time.ticks.to_f64()
+    whole(if t <= x.was_in {
+        if x.was_in > 0.0 { t * x.now_in / x.was_in } else { t }
+    } else if t >= x.was - x.was_out {
+        x.now - (if x.was_out > 0.0 { (x.was - t) * x.now_out / x.was_out } else { x.was - t })
+    } else { x.now_in + (t - x.was_in) * (x.now - x.now_in - x.now_out) / (x.was - x.was_in - x.was_out) })
+}
+
+/// The template `s` with another length.
+priv fn stretched(s: project.Scene, length: clock.MediaTime) -> project.Scene {
+    let out = s.clone()
+    let .Some(t) = s.template else { return out }
+    let was = s.duration()
+    if was == length || was <= clock.MediaTime.ZERO { return out }
+    let (was_in, was_out) = template_ends(t, was.ticks.to_f64())
+    let (now_in, now_out) = template_ends(t, length.ticks.to_f64())
+    let x = Stretch { was: was.ticks.to_f64(), was_in, was_out, now: length.ticks.to_f64(), now_in, now_out }
+    for track in mut out.tracks.overlay { for c in mut track.clips { stretch_clip(mut c, x) } }
+    for c in mut out.tracks.main.clips { stretch_clip(mut c, x) }
+    for track in mut out.tracks.audio { for c in mut track.clips { stretch_clip(mut c, x) } }
+    out
+}
+
+priv fn stretch_clip(mut c: project.Clip, x: Stretch) {
+    let was = c.start
+    let end = c.end()
+    let start = new_time(x, was)
+    c.start = start
+    c.duration = new_time(x, end).sub(start).max(clock.MediaTime.ONE_TICK)
+    for a in mut c.animations {
+        let channels = std.mem.replace(mut a.channels, .Json(""))
+        a.channels = change_channels(move channels) { move channel =>
+            for key in mut channel.keys {
+                let old = key.time
+                key.time = new_time(x, was.add(old)).sub(start)
+                if key.left is .Some(h) { key.left = .Some(project.Handle { dt: new_time(x, was.add(old).add(h.dt)).sub(start).sub(key.time), dv: h.dv }) }
+                if key.right is .Some(h) { key.right = .Some(project.Handle { dt: new_time(x, was.add(old).add(h.dt)).sub(start).sub(key.time), dv: h.dv }) }
+            }
+            channel
+        }
+    }
+}
+
+/// The edits that make the clips of `old` into those of `new`, which has the same ones.
+priv fn scene_difference(old: project.Scene, new: project.Scene) -> Vec<project.Edit> {
+    let e = emit_for(old)
+    for at in new.clips_where({ _ => true }) {
+        let c = new.clip_at(at) ?? continue
+        if old.clip(c.id) is .Some(was) { emit_difference(mut e, was, c) }
+    }
+    e.edits
+}
+
+/// The same clips, as far as the rules here can tell.
+priv fn same_clips(a: project.Scene, b: project.Scene) -> bool {
+    a.clips_where({ _ => true }).len() == b.clips_where({ _ => true }).len() && a.clips_where({ c => b.clip(c.id).is_none() }).is_empty() && scene_difference(a, b).is_empty()
+}

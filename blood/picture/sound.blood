@@ -79,6 +79,26 @@ pub fn Sound.is_ramp(s: Sound) -> bool { s.speed.is_ramp() }
 /// Whether `gain_at` answers the same at all times.
 pub fn Sound.is_steady(s: Sound) -> bool { s.fade_in <= 0.0 && s.fade_out <= 0.0 && s.silences.is_empty() && !s.levels.any({ level => level.channel is .Some(_) }) }
 
+/// The next moment after `time` where its gain or its speed may jump or bend sharply, infinite when there is none.
+/// A loop is only followed through its first round.
+pub fn Sound.next_turn(s: Sound, time: f64) -> f64 {
+    let next = std.f64.INFINITY
+    for level in s.levels {
+        if level.channel is .Some(channel) { for k in channel.keys { next = sooner(next, time, level.begins.to_f64() + time_of(k)) } }
+    }
+    let begins = s.begins.to_f64()
+    next = sooner(next, time, begins + s.fade_in * TICKS)
+    next = sooner(next, time, begins + s.length.to_f64() - s.fade_out * TICKS)
+    for q in s.silences {
+        for at in [q.from, q.from + SOFTLY, (q.from + q.to) / 2.0, q.to - SOFTLY, q.to] { next = sooner(next, time, begins + at) }
+    }
+    for p in s.speed.points { next = sooner(next, time, begins + p.clip - s.speed.begins) }
+    next
+}
+
+/// `at` when it is after `time` and before `next`.
+priv fn sooner(next: f64, time: f64, at: f64) -> f64 { if at > time && at < next { at } else { next } }
+
 priv fn fade_at(s: Sound, local: f64) -> f64 {
     let gain = 1.0
     if s.fade_in > 0.0 { gain = between(local / TICKS / s.fade_in, 0.0, 1.0) }

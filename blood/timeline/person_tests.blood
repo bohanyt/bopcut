@@ -1,0 +1,89 @@
+/// What counts as changed by a person.
+namespace timeline
+
+/// Clips that an agent made, but for `mine`.
+priv fn agents() -> project.Scene {
+    let s = scene_of("text t: c 4-7, mine 8-9\nvideo v: p 9-11\nmain m: a 0-2, b 2-4, d 4-8\naudio x: s 0-2")
+    for t in mut s.tracks.overlay { for c in mut t.clips { if c.id != "mine" { c.agent_id = .Some("agent-${c.id}") } } }
+    for c in mut s.tracks.main.clips { c.agent_id = .Some("agent-${c.id}") }
+    s.tracks.audio[0].clips[0].agent_id = .Some("agent-s")
+    s.tracks.overlay[0].clips[0].links.caption_of = .Some("d")
+    s.tracks.overlay[0].clips[0].content = .Text(.Some(project.Caption { words: [word("one", 0.2, 0.8), word("two", 1.2, 1.8)] }))
+    s
+}
+
+/// The marks of all clips that have some.
+priv fn marks(s: project.Scene) -> str {
+    let out: Vec<str> = []
+    for at in s.clips_where({ c => c.human_fields.is_some() }) {
+        let .Some(c) = s.clip_at(at) else { continue }
+        out.push("${c.id}: ${std.text.join(c.human_fields.clone() ?? [], " ")}")
+    }
+    std.text.join(out, ", ")
+}
+
+test "an action marks what it was asked to change, and nothing that follows or closes up" {
+    let s = agents()
+    for ripple in [Ripple.Off, .Main, .All] {
+        let how = closing(ripple)
+        assert marks(after(s, trim_end(s, how, mut fresh(), ["a"], sec(-1.0))?)?) == "a: duration"
+        assert marks(after(s, trim_start(s, how, mut fresh(), ["d"], sec(0.5))?)?) == "d: duration start trimStart"
+        assert marks(after(s, move_clips(s, how, mut fresh(), ["d"], sec(8.0), .None)?)?) == "d: start"
+        assert marks(after(s, move_clips(s, how, mut fresh(), ["p"], sec(0.0), .Some(.New { at: .First }))?)?) == "p: track"
+        assert marks(after(s, delete(s, how, mut fresh(), ["a"])?)?) == ""
+        assert marks(after(s, set_speed(s, how, mut fresh(), ["a"], at_rate(2.0))?)?) == "a: duration retime"
+        assert marks(after(s, trim_end(s, How { by: .Agent, ..how }, mut fresh(), ["a"], sec(-1.0))?)?) == ""
+    }
+    assert marks(after(s, move_clips(s, steady(), mut fresh(), ["mine"], sec(1.0), .None)?)?) == ""
+    assert marks(after(s, insert_on_main(s, steady(), mut fresh(), ["d"], sec(0.0))?.edits.clone())?) == "d: start"
+    assert marks(after(s, set_clips_muted(s, steady(), ["a"], true)?)?) == "a: params.muted"
+    assert marks(after(s, set_clips_hidden(s, ["a"], true)?)?) == ""
+}
+
+test "both parts of a split keep the marks, and copies have none" {
+    let s = agents()
+    s.tracks.main.clips[2].human_fields = .Some(["params.opacity"])
+    let cut = after(s, split(s, steady(), mut fresh(), ["d"], sec(5.5), .Both)?)?
+    // The second part of the caption is new, and nobody's.
+    assert marks(cut) == "d: duration params.opacity, n1: duration params.opacity start trimStart"
+    assert cut.clip("n1") is .Some(right) && right.agent_id == .Some("n1")
+    assert marks(after(s, split(s, steady(), mut fresh(), ["d"], sec(5.5), .Right)?)?) == "d: duration params.opacity start trimStart"
+    assert marks(after(s, duplicate(s, steady(), mut fresh(), ["d"])?)?) == "d: params.opacity"
+    assert marks(after(s, paste(s, steady(), mut fresh(), copy(s, ["d"])?, sec(12.0))?)?) == "d: params.opacity"
+}
+
+priv fn param(id: str, key: str, value: f64) -> project.Edit { project.Edit.set_param("s", id, key, .Some(.Number(value))) }
+
+test "a setting changed by hand is marked, and undo takes the mark away" {
+    let p = project_of(agents())
+    p.scenes[0].tracks.main.clips[0].params.set("opacity", .Number(0.5))
+    let first = project.save(p)
+    let same = claimed(p, [param("a", "opacity", 0.5), param("mine", "opacity", 0.2)])
+    assert same.len() == 2
+    let key = project.Keyframe { id: "k", time: sec(0.0), value: .Number(0.5) }
+    let animation: project.Channels = .One(project.Channel { keys: [move key] })
+    let edits = claimed(p, [
+        param("a", "opacity", 0.6), param("a", "volume", -3.0)
+        project.Edit.set_clip("s", "a", .Animation(project.AnimationChange { path: "effects.e.params.amount", channels: .Some(animation.clone()) }))
+        project.Edit.set_clip("s", "b", .Animation(project.AnimationChange { path: "opacity", channels: .Some(move animation) }))
+        project.Edit.set_param("s", "c", "content", .Some(.Text("one three"))), project.Edit.set_param("s", "c", "color", .Some(.Text("#000000")))
+        project.Edit.set_clip("s", "b", .Name("other"))
+    ])
+    let h = project.History.new()
+    h.run(mut p, "settings", move edits)?
+    assert marks(p.scenes[0]) == "c: caption params.color, a: params.opacity params.volume, b: keyframes.opacity"
+    let _ = h.undo(mut p)?
+    assert project.save(p) == first
+}
+
+test "an agent's edits leave alone what is a person's, until it is let go" {
+    let p = project_of(agents())
+    p.scenes[0].tracks.main.clips[0].human_fields = .Some(["params.opacity", "start"])
+    let kept = keep_persons(p, [param("a", "opacity", 0.6), param("a", "volume", -3.0), param("b", "opacity", 0.6)])
+    assert kept.edits.len() == 2 && kept.kept.len() == 1 && kept.kept[0].clip == "a" && kept.kept[0].field == "params.opacity"
+    let s = p.scenes[0]
+    assert is_persons(s.tracks.main.clips[0], "start") && !is_persons(s.tracks.main.clips[0], "duration")
+    assert marks(after(s, release(s, ["a"], .Some(["params.opacity"]))?)?) == "a: start"
+    assert marks(after(s, release(s, ["a", "b"], .None)?)?) == ""
+    assert release(s, ["b"], .None)?.is_empty()
+}
