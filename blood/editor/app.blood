@@ -112,7 +112,6 @@ pub struct Editor {
     renaming: Option<Typed> = .None
     scrubbing: bool = false
     bar: Option<Held> = .None
-    pub letters: Letters
     pub widths: Widths = Widths.none()
     pub menu: Option<Menu> = .None
     pub dialog: Option<Dialog> = .None
@@ -142,7 +141,7 @@ pub struct Editor {
 
 pub fn Editor.open(width: f32, height: f32) -> Editor {
     let p = empty_project()
-    let s = Editor { p, h: project.History.new(), path: [Stop { scene: "main-scene" }], letters: Letters.guess() }
+    let s = Editor { p, h: project.History.new(), path: [Stop { scene: "main-scene" }] }
     s.resize(width, height)
     s.look()
     s
@@ -216,7 +215,6 @@ priv fn Editor.played_to(mut s: Editor, at: i64) {
 
 priv fn Editor.hear(mut s: Editor, move n: News) {
     match move n {
-        .Letters { face, size, text, widths } => s.letters.learn(face, size, text, widths)
         .Widths { face, size, texts, widths } => s.widths.learn(face, size, texts, widths)
         .Chrome { page } => s.chrome = if page { Chrome.Page } else { Chrome.Boxes }
         // `on` sends what these mean.

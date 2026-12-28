@@ -3,8 +3,9 @@ namespace editor
 
 /// This close to its end a press holds the edge of a clip, in points.
 const GRIP_PT: f32 = 8.0
-/// A name that is cut to this many letters or fewer, its "…" counted, is left out.
-const LEAST_LETTERS: u64 = 3
+/// A name that does not fit is left out of a box narrower than this many times the size of its
+/// letters: there it would be cut to a letter or two.
+const LEAST_NAME: f32 = 2.5
 
 /// Where a clip is drawn: from `a` to `b`, the part of it that is in view. It begins at `from`, and
 /// `starts` and `ends` say whether its edges can be seen.
@@ -56,10 +57,7 @@ priv fn draw_title(s: Editor, t: project.Track, c: project.Clip, w: f32, h: f32,
         tell(mut v, "$name, ${clock_text(c.start.ticks)} to ${clock_text(c.end().ticks)}$hidden$locked", w)
         v.spacer("edge", px(2.0), .Fill)
         // A letter or two of a name say nothing.
-        let shown = s.letters.fit(name, th.clip_text.face, th.clip_text.size, w - 13.0)
-        let letters: u64 = 0
-        for _ in shown.chars() { letters += 1 }
-        if shown != name && letters <= LEAST_LETTERS { return }
+        if s.wide(name, th.clip_text) > w - 12.0 && w - 12.0 < LEAST_NAME * th.clip_text.size { return }
         if say(s, mut v, "name", name, th.clip_text, w - 12.0) > 0.0 { v.decorative() }
     }
 }

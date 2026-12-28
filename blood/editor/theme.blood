@@ -135,17 +135,6 @@ pub fn Theme.clip(th: Theme, c: project.Content) -> u32 {
     }
 }
 
-/// Every font and size the theme uses, once each: the page measures the letters of these.
-pub fn Theme.fonts(th: Theme) -> Vec<(u8, f32)> {
-    let out: Vec<(u8, f32)> = []
-    for s in [th.button_text, th.time_text, th.menu_text, th.clip_text, th.note_text, th.quiet_text] {
-        let known = false
-        for f in out { if f.0 == s.face && f.1 == s.size { known = true } }
-        if !known { out.push((s.face, s.size)) }
-    }
-    out
-}
-
 priv fn tone(name: str, hex: u32) -> Var { Var { name: name.clone(), kind: "color", value: hex.to_f64() } }
 priv fn length(name: str, pt: f32) -> Var { Var { name: name.clone(), kind: "length", value: pt.to_f64() } }
 priv fn number(name: str, value: f32) -> Var { Var { name: name.clone(), kind: "number", value: value.to_f64() } }

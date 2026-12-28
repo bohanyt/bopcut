@@ -29,8 +29,6 @@ test "the exports hand the same window to JavaScript" {
     let few = editor.wasm.plays(h, mut empty.view_of_mut())
     let plays = Vec.filled<u8>(few.to_u64(), 0)
     assert editor.wasm.plays(h, mut plays.view_of_mut()) == few && std.text.from_utf8(plays)?.contains("\"media\":\"m1\"")
-    let fonts: [f32; 16] = [0.0f32; 16]
-    assert editor.wasm.fonts(h, mut fonts) == 10 && fonts[0] == 1.0 && fonts[1] == 13.0
     editor.wasm.close(h)
 }
 

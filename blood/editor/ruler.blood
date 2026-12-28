@@ -25,7 +25,7 @@ fn draw_ruler(s: Editor, w: f32, mut v: ui.View<Msg>) {
                 v.rect("tick", ui.Box { w: px(1.0), h: .Fill, style: line })
                 let text = clock_text(k * step)
                 // Half a time at the end of the ruler would be another time.
-                if s.x_of(k * step) + 6.0 + s.width_of(text, th.quiet_text) <= w { let _ = say(s, mut v, "at", text, th.quiet_text, wide - 6.0) }
+                if s.x_of(k * step) + 6.0 + s.wide_time(text, th.quiet_text) <= w { say_time(s, mut v, "at", text, th.quiet_text, wide - 6.0) }
             }
             k += 1
         }

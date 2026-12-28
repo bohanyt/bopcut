@@ -1076,9 +1076,9 @@ export function readRuns(buffer, r, nr, text, nt, clips = null, clipCount = 0) {
     const [x, y, w, h] = new Float32Array(buffer, p + RUN.rect, 4)
     const start = data.getUint32(p + RUN.byteOff, true), length = data.getUint32(p + RUN.byteLen, true)
     if (start + length > nt) throw Error('Invalid text range')
-    // Ours: the two lowest bits are marks of the interface (editor/text.blood), not part of the size.
+    // Ours: the three lowest bits are marks of the interface (editor/text.blood), not part of the size.
     const rawSize = data.getUint16(p + RUN.sizeMilli, true)
-    const sizeMilli = rawSize & ~3
+    const sizeMilli = rawSize & ~7
     if (sizeMilli === 0) continue
     const [red, green, blue, alpha] = new Uint8Array(buffer, p + RUN.rgba, 4)
     const rawAlign = data.getUint8(p + RUN.align)
@@ -1117,6 +1117,7 @@ export function readRuns(buffer, r, nr, text, nt, clips = null, clipCount = 0) {
       text: decoder.decode(new Uint8Array(buffer, text + start, length)),
       page: (rawSize & 1) !== 0,
       measured: (rawSize & 2) !== 0,
+      timed: (rawSize & 4) !== 0,
     })
   }
   return runs

@@ -1,6 +1,6 @@
 // The bridge to the wasm module. host/host.js opens its window here, so the page can send news to
 // the interface, read its report, and be told about every frame.
-import { learnFonts, learnLetters } from "./letters.js";
+import { cutTexts } from "./draw/cut.js";
 import { EV } from "./host/abi.js";
 import { formatTrap } from "./host/trap.js";
 import { openWindow as openInner } from "./host/window.js";
@@ -57,7 +57,6 @@ export async function openWindow(bytes, width, height, reduced) {
 	wasm = inner.exports;
 	handle = inner.handle;
 	buffer = wasm.blood_alloc(BUFFER_BYTES, 16) >>> 0;
-	learnFonts(readFonts(), tell);
 	// New clips get ids that no other computer gives.
 	tell({ kind: "ids", start: crypto.randomUUID().slice(0, 8) });
 	if (PAGE_CHROME) tell({ kind: "chrome", page: true });
@@ -85,15 +84,24 @@ function step(now, kind = 0, mods = 0, a = 0, b = 0) {
 	// The host leaves these out.
 	if (kind === EV.down || kind === EV.move || kind === EV.up)
 		mods |= withPointer;
-	let frame = hosts(() => inner.step(now, kind, mods, a, b));
-	// A text the interface only guessed the width of: laid out again before anyone sees the guess.
-	if (learnWidths(frame.runs, tell)) {
-		frame = hosts(() => inner.step(now));
-		if (learnWidths(frame.runs, tell)) setTimeout(wake);
-	}
+	const frame = hosts(() => whole(inner.step(now, kind, mods, a, b), now));
 	hosted = { frame, time: performance.now() };
 	// After the host has painted: the frame's bytes are gone with the next call into the module.
 	queueMicrotask(() => tellListeners(frame));
+	return frame;
+}
+
+/**
+ * The frame with every text as wide as it really is. A text the interface only guessed the width
+ * of is measured and laid out again before anyone sees the guess; those of the canvas are cut to
+ * their boxes.
+ */
+function whole(frame, now) {
+	if (learnWidths(frame.runs, tell)) {
+		frame = inner.step(now);
+		if (learnWidths(frame.runs, tell)) setTimeout(wake);
+	}
+	cutTexts(frame.runs);
 	return frame;
 }
 
@@ -128,7 +136,8 @@ function guarded(call) {
 
 /** A step the host knows nothing of. Who takes it has to draw it, if there is one: see quick.js. */
 export function stepAlone(...event) {
-	const frame = guarded(() => inner.step(performance.now(), ...event));
+	const now = performance.now();
+	const frame = guarded(() => whole(inner.step(now, ...event), now));
 	if (frame) queueMicrotask(() => tellListeners(frame));
 	return frame;
 }
@@ -138,8 +147,6 @@ export const hostFrame = () => hosted;
 
 function tellListeners({ surfaces, runs }) {
 	if (!ready()) return;
-	if (learnLetters(runs.map((run) => run.text).join(""), tell))
-		setTimeout(wake);
 	const state = report();
 	if (!state) return;
 	for (const listener of listeners) listener({ surfaces, runs, state });
@@ -172,9 +179,6 @@ export function tell(news) {
 	});
 	return understood ?? false;
 }
-
-/** Measures a text before the interface gets it, so that it is right in the first frame. */
-export const learn = (text) => learnLetters(text, tell);
 
 /** Reads `Editor.report`: what the page itself needs to know. Times are in ticks. */
 export function report() {
@@ -218,17 +222,6 @@ function readText(copy, twice = false) {
 	}
 	if (twice) size = copy(handle, room.at, room.size) >>> 0;
 	return decoder.decode(new Uint8Array(wasm.memory.buffer, room.at, size));
-}
-
-/** The fonts of the theme, as pairs of a face and a size. */
-function readFonts() {
-	const read = () => wasm.fonts_surface(handle, buffer, BUFFER_BYTES / 4);
-	const count = guarded(read) ?? 0;
-	const numbers = new Float32Array(wasm.memory.buffer, buffer, count);
-	return Array.from({ length: count / 2 }, (_, i) => ({
-		face: numbers[i * 2],
-		size: numbers[i * 2 + 1],
-	}));
 }
 
 /** An input event that the host does not listen for. It takes the same way as one it does. */

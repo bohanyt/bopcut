@@ -26,9 +26,4 @@ test "another theme moves and resizes everything without other changes" {
     p.opened(7, "video", TRIP)
     assert p.new_one() == ("trip.webm", 20000)
 }
-
-test "the fonts of the theme are listed once each" {
-    let list = editor.Theme {}.fonts()
-    assert list.len() == 5
-    for i in 0..list.len() { for k in 0..i { assert list[i].0 != list[k].0 || list[i].1 != list[k].1 } }
 }

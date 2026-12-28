@@ -5,8 +5,6 @@ namespace editor
 
 @derive(Eq, Show, std.Json) @std.Json(tag: "kind", rename_all: "camelCase")
 pub enum News {
-    /// The measured widths of the letters in `text`, for one font and size.
-    Letters { face: u8, size: f32, text: str, widths: Vec<f32> }
     /// How wide whole texts are, for one font and size.
     Widths { face: u8, size: f32, texts: Vec<str>, widths: Vec<f32> }
     /// Whether the page lays out the toolbar, menus and dialogs itself, see `Chrome`.
