@@ -12,6 +12,7 @@ import { mkdir, open, readdir, realpath, rename, rm, stat, writeFile } from "nod
 import { basename, extname, isAbsolute, parse, relative, resolve } from "node:path";
 import { modelOf } from "./model-file.js";
 import { Refusal } from "./refusal.js";
+import { headOfHdr } from "./hdr.js";
 import { copyOne, shareOne } from "./same.js";
 
 const FOLDERS = ".folders.json";
@@ -19,7 +20,7 @@ const FOLDERS = ".folders.json";
 const KINDS = {
 	video: ["mp4", "m4v", "mov", "webm", "mkv", "avi", "mts", "m2ts", "mpg", "mpeg", "ogv", "wmv", "flv", "3gp"],
 	audio: ["mp3", "m4a", "aac", "wav", "ogg", "opus", "flac", "wma", "aif", "aiff"],
-	image: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "svg", "heic"],
+	image: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "svg", "heic", "hdr"],
 	model: ["glb"],
 	lut: ["cube"],
 };
@@ -193,6 +194,19 @@ export async function ffmpegVideo(path, to, command = process.env.BLOOD_FFMPEG |
 	}
 }
 
+/** What an `.hdr` says of itself before its points. */
+async function headOf(path) {
+	const file = await open(path);
+	try {
+		const { bytesRead, buffer } = await file.read(Buffer.alloc(65536), 0, 65536, 0);
+		return headOfHdr(buffer.subarray(0, bytesRead));
+	} catch (error) {
+		throw error.name === "Refusal" ? new Refusal("call", `"${basename(path)}": ${error.message}`) : error;
+	} finally {
+		await file.close();
+	}
+}
+
 /** What a file is by its name: video, audio, image, model (3D), lut (colours), or null. */
 export function kindOf(name) {
 	const ending = extname(name).slice(1).toLowerCase();
@@ -359,6 +373,10 @@ export class Files {
 			const { bytesRead, buffer } = await file.read(Buffer.alloc(8192), 0, 8192, 0).finally(() => file.close());
 			if (!/^\s*LUT_[13]D_SIZE\s+\d+/m.test(buffer.toString("latin1", 0, bytesRead))) throw new Refusal("call", `"${basename(path)}" can't be read as a file of colors.`);
 			return { kind: "lut", bytes: size };
+		}
+		if (/\.hdr$/i.test(path)) {
+			const { width, height } = await headOf(path);
+			return { kind: "image", width, height, bytes: size };
 		}
 		const read = await this.probe(path);
 		if (!read) return { bytes: size, unread: true };

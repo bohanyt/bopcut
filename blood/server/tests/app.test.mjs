@@ -66,7 +66,7 @@ test("the pages: the list, a new project, the files of the page and nothing else
 	assert.match(script.headers["content-type"], /^text\/javascript/);
 	assert.equal((await ask(`${at}/web/main.js`, { headers: { "if-none-match": script.headers.etag } })).status, 304);
 	assert.equal((await ask(`${at}/server/seat.js`)).status, 200);
-	for (const path of ["/server/run.js", "/server/store.js", "/web/%2e%2e/server/run.js", "/web/..%5cserver%5crun.js", "/web/none.js", "/web/.gitignore", "/vendor/../app/app.js", "/web/%00.js"]) assert.equal((await ask(`${at}${path}`)).status, 404, path);
+	for (const path of ["/server/run.js", "/server/store.js", "/web/%2e%2e/server/run.js", "/web/..%5cserver%5crun.js", "/web/none.js", "/web/.gitignore", "/node_modules/../app/app.js", "/web/%00.js"]) assert.equal((await ask(`${at}${path}`)).status, 404, path);
 	assert.equal((await ask(`${at}/web/`, { headers: { "sec-fetch-site": "cross-site" } })).status, 403);
 	assert.equal((await ask(`${at}/`, { headers: { host: "elsewhere.test" } })).status, 403);
 	assert.equal((await ask(`${at}/web/main.js`, { method: "POST" })).status, 405);

@@ -27,6 +27,8 @@ The server asks four more itself: `media.plan` (what to fetch for a link, and wh
 
 **A GIF** becomes a video (MP4) in the project's folder when nothing shows through it: that has a length, can be trimmed and played slower. The same GIF is one file. With `"kind":"image"`, with see-through parts, or without FFmpeg it stays a picture that goes round and round. Animated WebP and PNG are such pictures too.
 
+**A photo around a place with its real light** (`.hdr`, Radiance) becomes a PNG twice as high, which is what a 3D scene lights itself from (`server/hdr.js`): the photo above, and below as grey how many times brighter than white each point is. 8192x4096 at most; it is halved until it is 4096 across. The same photo is one file.
+
 **An old project** comes as its text alone, so the bin knows none of its files. `media.list` names each one as `MISSING` with what the clips say of it (the name of the first clip, the kind, the length), the check before an export finds them missing, and `media.found` brings each back under the id the clips have: by the name in the opened folders, when one file has it and the clips say how long it is, or from `path`. It has to fit: a video for a video, a picture or a 3D model for a picture, a file with sound for a sound, and as long as the clips say, unless `over`. Then the old clips play it, and no step is made for it.
 
 **From a link.** The rules are in `link.blood`, the fetching in `server/links.js`: yt-dlp for the sites it knows, FFmpeg for the cuts.

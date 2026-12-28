@@ -27,6 +27,7 @@ import { directLink } from "./link.js";
 import { Links } from "./links.js";
 import { placesOfFiles } from "./places.js";
 import { loadGuides } from "./guides.js";
+import { hdrPicture } from "./hdr.js";
 import { lookAt, wantedIn } from "./look.js";
 import { modelOf } from "./model-file.js";
 import { Outside } from "./outside.js";
@@ -54,6 +55,25 @@ const OUTSIDE = Symbol("outside");
 const SHEET = Symbol("sheet");
 /** The picture that was taken out of a video for an operation. */
 const STILL = Symbol("still");
+/**
+ * What is brought in as one kind and kept as another. A GIF as a video has a length, so it can be trimmed and played
+ * slower. A photo with real light becomes the picture a 3D scene reads it from.
+ */
+const OTHERS = {
+	gif: { is: "gif", ending: /\.gif$/i, becomes: ".mp4", make: (files, from, to) => files.video(from, to) },
+	hdr: {
+		is: "hdr",
+		ending: /\.hdr$/i,
+		becomes: ".png",
+		make: (_, from, to) =>
+			hdrPicture(from, to).then(
+				() => true,
+				(error) => {
+					throw error.name === "Refusal" ? new Refusal("call", `"${basename(from)}": ${error.message}`) : error;
+				},
+			),
+	},
+};
 const PICTURE = /\.(png|jpe?g|webp|gif|bmp|avif|heic|svg)$/i;
 
 const no = (why, more) => ({ ok: false, ...more, why });
@@ -224,7 +244,7 @@ export class Agents {
 			const { unread } = await this.files.facts(path);
 			const answer = await this.tool("do", { project, ops: [{ ...(unread && known), do: "media.add", path, name }] }, who);
 			const result = answer.results?.[0] ?? answer;
-			// A GIF that became a video is not needed any more.
+			// A GIF that became a video is not needed any more, nor a photo with light that became a picture.
 			const used = result.ok && (this.outside.kept(project, "media")?.files ?? []).some((one) => one.path === path);
 			if (!used) await this.files.drop(project, path);
 			return result;
@@ -658,9 +678,10 @@ export class Agents {
 				throw new Refusal("call", `The server can't read "${file}": ffprobe of FFmpeg is not installed. Send "duration" in seconds too, and "width" and "height" for a video.`);
 			const own = await this.files.own(project);
 			const there = (this.outside.kept(project, "media")?.files ?? []).some((one) => one.path === real);
-			if (name === "media.add" && !there && fields.kind !== "image" && /\.gif$/i.test(file)) {
-				const video = await this.#gifAsVideo(seat, project, real);
-				if (video) return { ...fields, ...(typeof fields.name === "string" && { name: fields.name.replace(/\.gif$/i, ".mp4") }), ...video };
+			const other = name !== "media.add" || there ? null : /\.hdr$/i.test(file) ? OTHERS.hdr : fields.kind !== "image" && /\.gif$/i.test(file) ? OTHERS.gif : null;
+			if (other) {
+				const made = await this.#asOther(seat, project, real, other);
+				if (made) return { ...fields, ...(typeof fields.name === "string" && { name: fields.name.replace(other.ending, other.becomes) }), ...made };
 			}
 			let path = real;
 			let copied = null;
@@ -679,17 +700,17 @@ export class Agents {
 	}
 
 	/**
-	 * A GIF as a video in the project's own folder, and what `media.add` is told of it: that has a length, so it can
-	 * be trimmed and played slower. Null when it stays a picture. The same GIF twice is one file.
+	 * A file that is kept as one of another kind (OTHERS), in the project's own folder, and what `media.add` is told
+	 * of it. Null when it stays what it is. The same file twice is one.
 	 */
-	async #gifAsVideo(seat, project, real) {
-		const origin = `gif ${createHash("sha256").update(await readFile(real)).digest("hex").slice(0, 32)}`;
+	async #asOther(seat, project, real, { is, ending, becomes, make }) {
+		const origin = `${is} ${createHash("sha256").update(await readFile(real)).digest("hex").slice(0, 32)}`;
 		const kept = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.origin === origin);
 		if (kept && !this.files.gone({ files: [kept] }).length) return { path: kept.path };
 		const part = await this.files.place(project);
 		try {
-			if (!(await this.files.video(real, part))) return null;
-			const named = seat.message("media.name", { name: basename(real).replace(/\.gif$/i, ".mp4"), taken: await this.files.copies(project) });
+			if (!(await make(this.files, real, part))) return null;
+			const named = seat.message("media.name", { name: basename(real).replace(ending, becomes), taken: await this.files.copies(project) });
 			if (!named.ok) return null;
 			const path = await this.files.settle(project, part, named.got.name);
 			const { unread: _, ...known } = await this.files.facts(path);

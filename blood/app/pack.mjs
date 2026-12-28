@@ -65,8 +65,10 @@ for (const name of [...wanted].sort()) {
 	const entry = (inside === "." && WHOLE[pack]) || (entryOf(about.exports, inside) ?? (inside === "." ? (about.module ?? about.main) : inside));
 	const file = join(asked.packages, pack, entry);
 	if (!existsSync(file)) throw Error(`The page asks for "${name}", and there is no ${entry} in ${pack}`);
-	imports[name] = `../vendor/${relative(asked.packages, file).replaceAll("\\", "/")}`;
+	imports[name] = `../node_modules/${relative(asked.packages, file).replaceAll("\\", "/")}`;
 	reach(file);
+	// With this the server finds the same files by the same name.
+	put(join(asked.packages, pack, "package.json"), join(program, "node_modules", pack, "package.json"));
 	for (const licence of ["LICENSE", "LICENSE.md"]) if (existsSync(join(asked.packages, pack, licence))) put(join(asked.packages, pack, licence), join(top, "app", "notices", `${pack}-${about.version}-LICENSE.txt`));
 }
 
@@ -84,7 +86,7 @@ function entryOf(exports, inside) {
 }
 
 function reach(file) {
-	const to = join(program, "vendor", relative(asked.packages, file));
+	const to = join(program, "node_modules", relative(asked.packages, file));
 	if (existsSync(to)) return;
 	put(file, to);
 	for (const [, name] of readFileSync(file, "utf8").matchAll(FROM)) if (name.startsWith(".") && existsSync(join(dirname(file), name))) reach(join(dirname(file), name));

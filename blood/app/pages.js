@@ -3,7 +3,7 @@
 //   /                    the projects (home.html)
 //   /web/?shared=ID      a project, as the page itself names it
 //   /web/                a new project: its address is the answer. The page's own "new" opens this
-//   /web/…, /vendor/…    the files of the page, and the packages it asks for by name
+//   /web/…, /node_modules/…   the files of the page, and the packages it asks for by name
 //   /server/seat.js      the two parts of the server that run in the page too
 
 import { existsSync } from "node:fs";
@@ -31,10 +31,10 @@ const HEADERS = {
 };
 const SHARED = new Set(["/server/seat.js", "/server/link.js"]);
 
-/** `program` is the folder with `web/` and `server/`, `vendor` the one with the packages. */
-export function pagesHandler(agents, { program, vendor }) {
+/** `program` is the folder with `web/` and `server/`, `packages` the one with what the page asks for by name. */
+export function pagesHandler(agents, { program, packages }) {
 	const { rooms } = agents;
-	const homes = { web: join(program, "web"), server: join(program, "server"), vendor };
+	const homes = { web: join(program, "web"), server: join(program, "server"), node_modules: packages };
 	/** The new project nobody has changed yet: who presses "new" twice gets the same one. */
 	let fresh = null;
 	let making = Promise.resolve();
@@ -54,7 +54,7 @@ export function pagesHandler(agents, { program, vendor }) {
 
 	/** Where the file of an address is, or null. Nothing outside the three folders is ever read. */
 	async function fileOf(pathname) {
-		const [, top, inside] = /^\/(web|server|vendor)\/(.+)$/.exec(pathname) ?? [];
+		const [, top, inside] = /^\/(web|server|node_modules)\/(.+)$/.exec(pathname) ?? [];
 		if (!top || inside.includes("\0") || (top === "server" && !SHARED.has(pathname)) || !TYPES[extname(inside)]) return null;
 		const [home, path] = await Promise.all([realpath(homes[top]), realpath(resolve(homes[top], inside))]).catch(() => []);
 		return path?.startsWith(home + sep) ? path : null;
@@ -62,7 +62,7 @@ export function pagesHandler(agents, { program, vendor }) {
 
 	return async function handle(request, response) {
 		const { pathname: raw, searchParams } = new URL(request.url, "http://server");
-		if (raw !== "/" && !/^\/(web|vendor|server)\//.test(raw)) return false;
+		if (raw !== "/" && !/^\/(web|node_modules|server)\//.test(raw)) return false;
 		try {
 			const pathname = decodeURIComponent(raw);
 			if (notLocal(request)) return refuse(response, 403, "call", "Only this computer may open the editor."), true;
