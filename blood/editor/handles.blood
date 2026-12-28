@@ -56,6 +56,17 @@ fn Editor.hold_picture(mut s: Editor, does: str, fields: str, held: bool) {
     if went(answer) { s.placed = answer }
 }
 
+/// The right button on the picture: the menu of the first of these clips that is one of the open scene.
+fn Editor.menu_in_picture(mut s: Editor, ids: Vec<str>, x: f32, y: f32) {
+    s.note = ""
+    for id in ids {
+        if s.scene().clip(id).is_none() { continue }
+        s.pick_for_action(id)
+        s.menu = .Some(Menu { about: .Clip { id: id.clone() }, x, y })
+        return
+    }
+}
+
 /// A press on the picture: the first of these clips that is one of the open scene is selected. They stand from the
 /// highest layer down, and can be of a compound clip's own scene. Without any, nothing is.
 fn Editor.pick_in_picture(mut s: Editor, ids: Vec<str>, more: bool) {

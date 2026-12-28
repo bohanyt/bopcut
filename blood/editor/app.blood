@@ -292,6 +292,7 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Panel { place, feature, does, key, text, held } => s.panel_did(Did { place, feature, does, key, text, held })
         .Hold { does, fields, held } => s.hold_picture(does, fields, held)
         .PickIn { clips, more } => s.pick_in_picture(clips, more)
+        .MenuIn { clips, x, y } => s.menu_in_picture(clips, x, y)
         .Known { field, json } => s.learn(field, json)
         .Tile { feature, key, x, y } => s.panel_drop(feature, key, x, y)
         .Note { text } => s.note = move text
@@ -319,7 +320,7 @@ fn Editor.pick(mut s: Editor, id: str, more: bool) {
 }
 
 /// Selects a clip that a press or the menu is about, but keeps the others when it was one of them.
-priv fn Editor.pick_for_action(mut s: Editor, id: str) { if !s.picked.contains(id) { s.pick(id, false) } }
+fn Editor.pick_for_action(mut s: Editor, id: str) { if !s.picked.contains(id) { s.pick(id, false) } }
 
 /// What still gets through while a dialog is open.
 priv fn for_dialog(msg: Msg) -> bool {

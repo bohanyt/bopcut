@@ -216,7 +216,15 @@ export function showHandles(surface, player) {
 			field?.select();
 		});
 	});
-	layer.addEventListener("contextmenu", (event) => event.preventDefault());
+	// The menu of what is selected there, else of what lies on top.
+	layer.addEventListener("contextmenu", (event) => {
+		event.preventDefault();
+		if (press || !room) return;
+		const from = at(event);
+		const own = boxesOf(answer, frameSize()).filter((box) => isIn(from, box));
+		const { left, top } = surface.getBoundingClientRect();
+		send({ kind: "menuIn", clips: [...own.map(({ clip }) => clip), ...clipsAt(from, player.textSizes)], x: event.clientX - left, y: event.clientY - top });
+	});
 	onOver(lay);
 	return {
 		/** An answer of `place` that says where the selected clips are. */

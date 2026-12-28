@@ -33,6 +33,8 @@ pub enum News {
     /// The selected clips are dragged in the picture, or one of these is pressed there: see `handles.blood`.
     Hold { does: str, fields: str, held: bool }
     PickIn { clips: Vec<str>, more: bool }
+    /// The right button on one of these, there.
+    MenuIn { clips: Vec<str>, x: f32, y: f32 }
     /// Something to tell the user.
     Note { text: str }
     /// The person's settings as the page kept them, see `shell.Settings.text`.

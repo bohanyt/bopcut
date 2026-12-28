@@ -171,6 +171,13 @@ export default async function (first, check, { steps }) {
 		await tab.mouse.up();
 		await page.wait(100);
 		equal(JSON.stringify(await words()), JSON.stringify(before), "the text after Escape");
+		await tab.mouse.click(...on(0.05, 0.9), { button: "right" });
+		await page.wait(100);
+		equal(await taken(), "Colors", "the clip under the right button");
+		equal(await tab.locator("#menu .label").first().textContent(), "Split", "its menu");
+		await page.look("handles-menu");
+		await page.key("Escape");
+		equal(await tab.locator("#menu").isVisible(), false, "the menu after Escape");
 		return `sized to ${sized["transform.scaleX"].toFixed(2)}, turned by ${turn.toFixed(1)}°`;
 	});
 
