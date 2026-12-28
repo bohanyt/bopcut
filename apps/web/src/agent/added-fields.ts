@@ -29,6 +29,7 @@ const INSTEAD: Record<string, string> = {
 	content: "a text's words go in text", media: "a file of the project goes in mediaId, another one in asset: {path, type, name}",
 	path: "a file goes in asset: {path, type, name}", definitionId: "graphic: {definitionId, params}", shape: "graphic: {definitionId, params}",
 	animations: "animate for a preset, keyframes for your own", animation: "animate for a preset, keyframes for your own",
+	held: 'a camera held by hand goes on the clip of an add, a replace or a set; here write its settings in params: {"held.like": "walk", "held.strength": 0.8}',
 	mask: "masks: [...]", retime: "speed", muted: "sourceAudio is off unless it is true", track: "track goes beside element",
 };
 

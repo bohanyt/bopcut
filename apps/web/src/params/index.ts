@@ -180,6 +180,8 @@ interface BaseParamDefinition<TKey extends string = string> {
 	labelKey: StaticMessageKey;
 	group?: ParamGroup;
 	keyframable?: boolean;
+	/** A new clip is made without it, and counts as having its default: what is not used is not stored. */
+	unset?: boolean;
 	/** Shown only while each listed setting has (`equals`) or does not have (`notEquals`) a value. */
 	dependencies?: Array<{ param: string; equals: ParamValue } | { param: string; notEquals: ParamValue }>;
 }

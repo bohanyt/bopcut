@@ -77,7 +77,7 @@ export function sceneShares(node: Space3dNode, renderer: FrameSize, quick = fals
 	const still = { shares: [], reduced: false };
 	if (!node.children.some((child) => (child instanceof VisualNode || child instanceof TextNode) && child.resolved?.atShare)) return still;
 	const canvas = { width: renderer.width, height: renderer.height };
-	const sights = PROBE_SHARES.map((share): Sight => ({ camera: node.view ?? cameraNow(node.children, share), canvas }));
+	const sights = PROBE_SHARES.map((share): Sight => ({ camera: node.view ?? cameraNow(node.children, renderer.height, share), canvas }));
 	const cameraMoves = new Set(sights.map(({ camera }) => JSON.stringify(camera))).size > 1;
 	const scale = renderer.outputWidth / renderer.width;
 	/** How far the point that goes furthest goes in the picture; `points` has them at each of the times looked at. */

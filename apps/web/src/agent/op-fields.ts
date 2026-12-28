@@ -3,6 +3,7 @@
 // read fails it, as it does for `set`: dropped unnoticed, the clip would not be the one asked for.
 import type { DraftOp } from "./draft";
 import { isElementField } from "./added-fields";
+import { heldMeant } from "./held-field";
 
 type Fields = Record<string, unknown>;
 
@@ -66,7 +67,8 @@ export function meantOp(given: DraftOp): DraftOp {
 		const element = withColours(op.element);
 		if (element !== op.element) op = { ...op, element };
 	}
-	return op as DraftOp;
+	// A camera held by hand, written as one field, is the clip's held.* settings.
+	return heldMeant(op) as DraftOp;
 }
 
 /** Throws for a field the op does not read. */

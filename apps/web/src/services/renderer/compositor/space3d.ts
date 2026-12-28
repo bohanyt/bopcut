@@ -4,11 +4,13 @@
 import { getGraphicDefinition } from "@/graphics";
 import { loadedModelTools } from "@/model3d/graphics";
 import type { SpaceBlend, SpaceModelObject, SpaceObject, SpacePicture, SpacePlace } from "@/model3d/space";
-import { nearness, type SceneCamera, sceneCamera, START_CAMERA, viewDepth } from "@/space3d/camera";
+import { heldAt } from "@/rendering/held";
+import { heldCamera, nearness, type SceneCamera, sceneCamera, START_CAMERA, viewDepth } from "@/space3d/camera";
 import { lightsOf, type SceneGround, sceneGround, sceneLight, type SceneLights } from "@/space3d/lights";
 import { keptPicture, nextPictures } from "@/space3d/pictures";
 import { project, turned } from "@/space3d/sight";
 import { unitsPerPixel } from "@/space3d/units";
+import { TICKS_PER_SECOND } from "@/wasm";
 import { textBox } from "@/text/text-box";
 import type { BlendMode } from "@/rendering";
 import type { AnyBaseNode } from "../nodes/base-node";
@@ -38,19 +40,21 @@ export const roleOf = (node: GraphicNode) => getGraphicDefinition({ definitionId
 function shownAs(children: readonly AnyBaseNode[], role: NonNullable<ReturnType<typeof roleOf>>, share?: number) {
 	return children.flatMap((node) => {
 		if (!(node instanceof GraphicNode) || !node.resolved?.place3d || roleOf(node) !== role) return [];
-		const { place3d: place, resolvedParams: params, opacity, atShare } = node.resolved;
+		const { place3d: place, resolvedParams: params, opacity, atShare, localTime } = node.resolved;
 		const then = share === undefined ? null : atShare?.(share);
-		return [{ place: then?.place3d ?? place, params: then?.params ?? params, opacity, picture: node.params.picture }];
+		return [{ place: then?.place3d ?? place, params: then?.params ?? params, opacity, picture: node.params.picture, held: node.params.held, localTime: then?.localTime ?? localTime }];
 	}).reverse();
 }
 
 /**
- * The camera clip that looks at this moment: the topmost one shown. `share`: where it is then, while the shutter
- * of the frame is open, if it has motion blur.
+ * The camera clip that looks at this moment: the topmost one shown, as the hands that hold it have it then (on a
+ * canvas `canvasHeight` high). `share`: where it is then, while the shutter of the frame is open, if it has motion blur.
  */
-export function cameraNow(children: readonly AnyBaseNode[], share?: number): SceneCamera {
+export function cameraNow(children: readonly AnyBaseNode[], canvasHeight: number, share?: number): SceneCamera {
 	const [camera] = shownAs(children, "camera3d", share);
-	return camera ? sceneCamera(camera.params, { position: { x: camera.place.x, y: camera.place.y }, rotate: camera.place.rotate }, camera.place.z) : START_CAMERA;
+	if (!camera) return START_CAMERA;
+	const own = sceneCamera(camera.params, { position: { x: camera.place.x, y: camera.place.y }, rotate: camera.place.rotate }, camera.place.z);
+	return camera.held ? heldCamera(own, heldAt(camera.held, camera.localTime / TICKS_PER_SECOND), unitsPerPixel(canvasHeight)) : own;
 }
 
 /** The light clips that shine at this moment, and the ground: the topmost one shown. */
@@ -298,7 +302,7 @@ export function objectAt(object: SpaceObject, clip: Pick<ResolvedVisualNodeState
  */
 export async function collectSpace3d({ node, renderer, path, items, textures, signal, collect }: Parameters<Collect>[0] & { node: Space3dNode; collect: Collect }): Promise<void> {
 	nextPictures();
-	const camera = node.view ?? cameraNow(node.children);
+	const camera = node.view ?? cameraNow(node.children, renderer.height);
 	const unit = unitsPerPixel(renderer.height);
 	const size: FrameSize = {
 		width: renderer.width, height: renderer.height,
@@ -369,7 +373,7 @@ export async function collectSpace3d({ node, renderer, path, items, textures, si
 		const objects = layers.map((layer): SpaceObject => ("items" in layer ? cardObject(layer, textures) : layer));
 		const scene = { objects, camera, lights, ground, canvas: { width: size.width, height: size.height }, width: size.outputWidth, height: size.outputHeight };
 		const moments = node.shares.map((share): typeof scene => ({
-			...scene, camera: node.view ?? cameraNow(node.children, share),
+			...scene, camera: node.view ?? cameraNow(node.children, renderer.height, share),
 			objects: objects.map((object) => {
 				const clip = moving.get(object.kind === "card" ? object.picture.id : object.id);
 				return clip ? objectAt(object, clip, share) : object;

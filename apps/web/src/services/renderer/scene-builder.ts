@@ -4,6 +4,7 @@ import { elementsById, followOf } from "@/attach/follow";
 import type { CompoundElement, ImageElement, SceneTracks, TScene, TimelineElement, TimelineTrack, VideoElement } from "@/timeline";
 import { drawnLutIds, isEmptyPicture } from "@/timeline/element-media";
 import { hasMotionBlur, shutterAngleOf } from "@/rendering/motion-blur";
+import { readHeld } from "@/rendering/held";
 import { readShakeSettings } from "@/rendering/shake";
 import {
 	CompoundCycleError,
@@ -19,7 +20,7 @@ import { VideoNode } from "./nodes/video-node";
 import { Model3dNode } from "./nodes/model3d-node";
 import { Space3dNode, SpaceModelNode } from "./nodes/space3d-node";
 import { VisualNode } from "./nodes/visual-node";
-import type { SceneCamera } from "@/space3d/camera";
+import { CAMERA_3D_ID, type SceneCamera } from "@/space3d/camera";
 import { type Place3d, readPlace3d } from "@/space3d/place";
 import { LottieNode } from "./nodes/lottie-node";
 import { isDrawnFile, isLottieFile, isModelFile } from "@/media/media-utils";
@@ -231,6 +232,7 @@ function buildCompoundNode({
 		trimEnd: element.trimEnd,
 		transform: buildTransformFromParams({ params: element.params }),
 		shake: readShakeSettings(element.params),
+		held: readHeld(element.params),
 		presets: readPresetSettings(element.params),
 		animations: element.animations,
 		opacity: readOpacityFromParams({ params: element.params }),
@@ -320,6 +322,7 @@ function buildTrackNodes({
 						retime: element.retime,
 						transform: buildTransformFromParams({ params: element.params }),
 						shake: readShakeSettings(element.params),
+						held: readHeld(element.params),
 						presets: readPresetSettings(element.params),
 						animations: element.animations,
 						opacity: readOpacityFromParams({ params: element.params }),
@@ -336,6 +339,7 @@ function buildTrackNodes({
 					trimStart: element.trimStart, trimEnd: element.trimEnd,
 					transform: buildTransformFromParams({ params: element.params }),
 					shake: readShakeSettings(element.params),
+					held: readHeld(element.params),
 					presets: readPresetSettings(element.params),
 					animations: element.animations, opacity: readOpacityFromParams({ params: element.params }),
 					blendMode: readBlendModeFromParams({ params: element.params }),
@@ -348,6 +352,7 @@ function buildTrackNodes({
 					trimStart: element.trimStart, trimEnd: element.trimEnd,
 					transform: buildTransformFromParams({ params: element.params }),
 					shake: readShakeSettings(element.params),
+					held: readHeld(element.params),
 					presets: readPresetSettings(element.params),
 					animations: element.animations, opacity: readOpacityFromParams({ params: element.params }),
 					blendMode: readBlendModeFromParams({ params: element.params }),
@@ -364,6 +369,7 @@ function buildTrackNodes({
 						trimEnd: element.trimEnd,
 						transform: buildTransformFromParams({ params: element.params }),
 						shake: readShakeSettings(element.params),
+						held: readHeld(element.params),
 						presets: readPresetSettings(element.params),
 						animations: element.animations,
 						opacity: readOpacityFromParams({ params: element.params }),
@@ -406,6 +412,7 @@ function buildTrackNodes({
 					trimEnd: element.trimEnd,
 					transform: buildTransformFromParams({ params: element.params }),
 					shake: readShakeSettings(element.params),
+					held: readHeld(element.params),
 					presets: readPresetSettings(element.params),
 					animations: element.animations,
 					opacity: readOpacityFromParams({ params: element.params }),
@@ -429,6 +436,7 @@ function buildTrackNodes({
 					trimEnd: element.trimEnd,
 					transform: buildTransformFromParams({ params }),
 					shake: readShakeSettings(params),
+					held: readHeld(params, element.definitionId === CAMERA_3D_ID ? "camera" : "clip"),
 					presets: readPresetSettings(params),
 					animations: element.animations,
 					opacity: readOpacityFromParams({ params }),

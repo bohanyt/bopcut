@@ -6,6 +6,7 @@ import type { LutFile } from "@/effects/lut/lut-file";
 import type { Mask } from "@/masks/types";
 import type { BlendMode, Transform } from "@/rendering";
 import type { RetimeConfig, VisualElement } from "@/timeline";
+import type { HeldSettings } from "@/rendering/held";
 import type { ShakeSettings } from "@/rendering/shake";
 import type { Place3d } from "@/space3d/place";
 import type { ClipMoment } from "../motion-moments";
@@ -29,6 +30,8 @@ export interface VisualNodeParams {
 	masks?: Mask[];
 	/** Camera shake added on top of the transform (see rendering/shake.ts). */
 	shake?: ShakeSettings;
+	/** The movement of a camera held by hand, on top of the transform or, for a scene's camera, of where it looks (see rendering/held.ts). */
+	held?: HeldSettings;
 	/** In and out animation presets drawn on top (see animation/presets.ts). */
 	presets?: PresetSettings;
 	/** Where the clip is in its 3D scene, beyond its transform; unset in a flat scene. */

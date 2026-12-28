@@ -83,6 +83,34 @@ export function sceneCamera(params: ParamValues, transform: Pick<Transform, "pos
 	};
 }
 
+/**
+ * The camera as hands hold it at a moment (rendering/held.ts): it stays where it is and is turned about its own
+ * axes (to its right, up, and clockwise as it sees), so the point it looks at moves and the picture turns the other
+ * way; nearer is along its line of sight. `unit` is a pixel's size (see units).
+ */
+export function heldCamera(camera: SceneCamera, { turn, up, roll, near }: { turn: number; up: number; roll: number; near: number }, unit: number): SceneCamera {
+	if (!turn && !up && !roll && !near) return camera;
+	type Way = [number, number, number];
+	const radians = Math.PI / 180, far = (camera.distance * Math.exp(-near)) / unit, { target } = camera;
+	const mix = (a: Way, b: Way, cos: number, sin: number): Way => [a[0] * cos + b[0] * sin, a[1] * cos + b[1] * sin, a[2] * cos + b[2] * sin];
+	const cross = ([a, b, c]: Way, [x, y, z]: Way): Way => [b * z - c * y, c * x - a * z, a * y - b * x];
+	const dot = (a: Way, b: Way) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+	const level = (orbit: number): Way => [Math.cos(orbit), 0, -Math.sin(orbit)];
+	// Its own axes (x to the right, y up, z toward the viewer): from what it looks at to it, to its right and up, with its roll.
+	const back = towardCamera(camera), flat = level(camera.orbit), upright = cross(back, flat);
+	const right = mix(flat, upright, Math.cos(camera.roll), Math.sin(camera.roll)), above = mix(upright, flat, Math.cos(camera.roll), -Math.sin(camera.roll));
+	const eye = { x: target.x + back[0] * far, y: target.y - back[1] * far, z: target.z + back[2] * far };
+	// To its right about what is up for it, then up about its new right, then clockwise about where it looks.
+	const [a, b, c] = [turn * radians, up * radians, roll * radians];
+	const back1 = mix(back, right, Math.cos(a), -Math.sin(a)), right1 = mix(right, back, Math.cos(a), Math.sin(a));
+	const back2 = mix(back1, above, Math.cos(b), -Math.sin(b)), above2 = mix(above, back1, Math.cos(b), Math.sin(b));
+	const right3 = mix(right1, above2, Math.cos(c), -Math.sin(c));
+	// Back as the angles a camera is kept in; over the top it looks down the other side, and only straight up or down is not one of them.
+	const most = (89.9 * Math.PI) / 180, elevation = Math.max(-most, Math.min(most, Math.asin(Math.max(-1, Math.min(1, back2[1]))))), orbit = Math.atan2(back2[0], back2[2]);
+	const held = { ...camera, orbit, elevation, distance: far * unit }, [x, y, z] = towardCamera(held), flat3 = level(orbit);
+	return { ...held, roll: Math.atan2(dot(right3, cross([x, y, z], flat3)), dot(right3, flat3)), target: { x: eye.x - x * far, y: eye.y + y * far, z: eye.z - z * far } };
+}
+
 /** From the point the camera looks at to the camera, one unit long (x to the right, y up, z toward the viewer). */
 export function towardCamera({ orbit, elevation }: SceneCamera): [number, number, number] {
 	return [Math.sin(orbit) * Math.cos(elevation), Math.sin(elevation), Math.cos(orbit) * Math.cos(elevation)];

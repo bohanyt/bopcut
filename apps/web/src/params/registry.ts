@@ -47,7 +47,7 @@ export function buildDefaultParamValues(
 ): ParamValues {
 	const values: ParamValues = {};
 	for (const param of params) {
-		values[param.key] = param.default;
+		if (!param.unset) values[param.key] = param.default;
 	}
 	return values;
 }
@@ -202,6 +202,28 @@ const visualElementParams: ElementParamDefinition[] = [
 		step: 1,
 		keyframable: false,
 	},
+	// A camera held by hand (rendering/held.ts): a movement made by code, or the one measured from a video and kept in held.curve.
+	{
+		key: "held.like",
+		labelKey: "params.held",
+		type: "select",
+		default: "none",
+		keyframable: false,
+		unset: true,
+		options: [
+			{ value: "none", labelKey: "params.heldNone" },
+			{ value: "calm", labelKey: "params.heldCalm" },
+			{ value: "walk", labelKey: "params.heldWalk" },
+			{ value: "run", labelKey: "params.heldRun" },
+			{ value: "jolt", labelKey: "params.heldJolt" },
+			{ value: "video", labelKey: "params.heldVideo" },
+		],
+	},
+	{ key: "held.strength", labelKey: "params.heldStrength", type: "number", default: 1, min: 0, max: 2, step: 0.05, keyframable: false, unset: true, slider: { max: 2, detent: 1 } },
+	{ key: "held.smooth", labelKey: "params.heldSmooth", type: "number", default: 0, min: 0, max: 1, step: 0.05, keyframable: false, unset: true, slider: { max: 1 } },
+	{ key: "held.start", labelKey: "params.heldStart", type: "number", default: 0, min: 0, step: 0.1, keyframable: false, unset: true },
+	// The measured movement as one short text (h1:…); no row shows it.
+	{ key: "held.curve", labelKey: "params.heldVideo", type: "text", default: "", keyframable: false, unset: true },
 	{ key: "motionBlur", labelKey: "params.motionBlur", type: "boolean", default: false, keyframable: false },
 	{
 		key: "opacity",

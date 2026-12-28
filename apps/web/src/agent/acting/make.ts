@@ -44,6 +44,8 @@ import { actingLines } from "./check-timeline";
 import { LIGHTS, type LightName, moodOf } from "./lights";
 import { movesFor } from "./moves-server";
 import { lightsFor } from "./lights-server";
+import { heldVideo, measureHeldFields } from "../held-field";
+import { heldOfVideo } from "../held-measure";
 import type { Heard } from "./said";
 import { type OwnPlace, readOwnPlace } from "./own-place";
 import { earlierVersion, few, keepEdits, sent } from "./remake";
@@ -224,6 +226,15 @@ export async function makeAnimation(args: Args, context: Context) {
 	const ownPlaces = await ownPlacesOf(args.scenes, given, filesRoot, problems), places = new Map([...ownPlaces].map(([file, found]) => [file, found && found.setting]));
 	const { moves, problems: moveProblems, keep } = await movesFor(args.moves, { workspace: context.workspace, projectId: given, signal });
 	problems.push(...moveProblems);
+	// A camera held by hand like a video: its movement is measured now, and the scene carries the curve.
+	if (Array.isArray(args.scenes) && args.scenes.some((scene) => heldVideo((scene as Args | null)?.held))) {
+		const scenes = args.scenes as Args[];
+		args.scenes = await measureHeldFields(scenes, (_, at) => `scenes[${at}]`, (asked) => heldOfVideo(asked, { filesRoot, projectId: given, signal }, context.runner && { runner: context.runner })).catch((error: Error) => {
+			if (signal.aborted) throw error;
+			problems.push(error.message);
+			return scenes.map((scene) => (heldVideo(scene.held) ? { ...scene, held: undefined } : scene));
+		});
+	}
 	const { lights, problems: lightProblems, keep: keepLights } = await lightsFor(args.lights, context.workspace, args.scenes);
 	problems.push(...lightProblems);
 	// Without a voice nothing waits for its words: everything is told before a project is made.

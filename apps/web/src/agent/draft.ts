@@ -30,6 +30,7 @@ import { clipSourceEnd, isRetimed } from "@/retime/curve";
 import { agentRetime } from "./speed";
 import { paramWarnings } from "./added-fields";
 import { checkOpFields, meantOp } from "./op-fields";
+import { checkHeld, curveNamed, withCurves } from "./held-field";
 import { type ModelFacts, unknownParts, unlitModels } from "./model-parts";
 import { type BuildContext, applyAgentKeyframes, checkAllAddedFields, cloneTracks, easeAgentKeyframe, placeAgentElement, upsertAgentKeyframe } from "./compound-content";
 import { type AgentMatch, type ElementHit, addressOf, getReachableScenes, getScenePaths, orderedTracks, resolveCompoundTarget, resolveMatch } from "./scene-graph";
@@ -1228,7 +1229,9 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 		const saved = { list, touched: touched.length, pieces: pieces.length, finish: finish.length, words: new Map(draftWords) };
 		operation = { keep: (op?.onConflict ?? onConflict) === "keep", releases: [] };
 		try {
-			run(op, result);
+			checkHeld(op as unknown as Record<string, unknown>);
+			// A curve by the name a read shows it by, also of a clip this draft took away before.
+			run(withCurves(op, curveNamed(() => [...scenes, ...list])), result);
 			// What a note staged for review holds stays as it is until the person answers it (#1243).
 			const held = list !== saved.list && reviewConflict(saved.list, list);
 			if (held) throw new Error(held);

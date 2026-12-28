@@ -60,8 +60,8 @@ const FADE: ParamGroup = { rows: ["opacity"] };
  * light shines from (ambient light and surroundings come from everywhere), and how high the ground is, with its middle once
  * it has an edge.
  */
-export function sceneClipGroups({ definitionId, params }: { definitionId: string; params: ParamValues }, shake: ParamGroup): ParamGroup[] {
-	if (definitionId === CAMERA_3D_ID) return [{ titleKey: "scene3d.looksAt", rows: PLACE }, shake];
+export function sceneClipGroups({ definitionId, params }: { definitionId: string; params: ParamValues }, ...moves: ParamGroup[]): ParamGroup[] {
+	if (definitionId === CAMERA_3D_ID) return [{ titleKey: "scene3d.looksAt", rows: PLACE }, ...moves];
 	if (definitionId === LIGHT_3D_ID) return isEverywhere(params.lightKind) ? [FADE] : [{ titleKey: "properties.position", rows: PLACE }, FADE];
 	if (definitionId === GROUND_3D_ID) return [{ titleKey: "properties.position", rows: params.groundShow === "color" ? PLACE : ["transform.positionY"] }, FADE];
 	return [];

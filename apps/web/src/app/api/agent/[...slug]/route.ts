@@ -34,6 +34,7 @@ import { renderPresence, renderRequest, renderWorker } from "@/agent/render-serv
 import { bundleResponse, markBundleImported, readInbox } from "@/agent/inbox";
 import { importReportResponse, importedBundleResponse } from "@/agent/bundle-import-server";
 import { handleCharacterGet, handleCharacterPost, matteFileResponse, matteReportResponse } from "@/agent/character-cutout";
+import { handleHeldPost } from "@/agent/held-route";
 import { handleAccounts } from "@/accounts/server";
 import { handleScriptGet, handleScriptPut } from "@/agent/script-server";
 import { bannedMediaOf } from "@/agent/asset-facts-server";
@@ -225,6 +226,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryPost(req, WORKSPACE);
 	// Separate voice, cut out the subject, upscale a clip, make a 3D model of a picture or give a model a skeleton through the tool (agent/tool-route.ts).
 	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "upscale" || slug[0] === "model3d" || slug[0] === "rig" || slug[0] === "denoise" || slug[0] === "remove-area" || slug[0] === "reverse" || slug[0] === "stabilize") && slug.length === 1) return handleToolPost(req, slug[0], { filesRoot: agentFilesRoot() });
+	// Held by hand, from a video: how the camera of one of the project's videos moves (agent/held-route.ts).
+	if (slug[0] === "held" && slug.length === 1) return handleHeldPost(req, { filesRoot: agentFilesRoot() });
 	// Cut out character: an anime character or a VTuber out of a clip, and the answers of the hidden browser that does it.
 	if (slug[0] === "character" && slug.length === 1) return handleCharacterPost(req, { filesRoot: agentFilesRoot() });
 	if (slug[0] === "matte" && slug.length === 2) return matteReportResponse(req, slug[1]);

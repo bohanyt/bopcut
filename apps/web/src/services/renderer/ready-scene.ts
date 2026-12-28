@@ -45,5 +45,5 @@ export async function readyScene({ scene: shown, renderer, time, signal }: { sce
 		return now?.place3d ? [modelObject({ ...now, id, place: now.place3d })] : [];
 	});
 	const { width, height, outputWidth, outputHeight } = renderer;
-	return objects.length ? readySpace3d({ objects, camera: scene.view ?? cameraNow(scene.children), ...litNow(scene.children), canvas: { width, height }, width: outputWidth, height: outputHeight }) : null;
+	return objects.length ? readySpace3d({ objects, camera: scene.view ?? cameraNow(scene.children, height), ...litNow(scene.children), canvas: { width, height }, width: outputWidth, height: outputHeight }) : null;
 }

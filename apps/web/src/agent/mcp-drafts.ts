@@ -9,6 +9,8 @@ import { loseDraft, projectOfDraft, queueDraft, readWorkspaceJson, supersedeDraf
 import { draftResultFile } from "./draft-store";
 import type { DraftOp } from "./draft";
 import { meantOp } from "./op-fields";
+import { measureHeldFields } from "./held-field";
+import { heldOfVideo } from "./held-measure";
 import { wakeTabs } from "./wake-server";
 
 /**
@@ -38,6 +40,10 @@ export type DraftContext = {
 	 * answers its result; null when the draft is for the hidden editor.
 	 */
 	applyOnServer?: ((projectId: string, rev: string) => Promise<Record<string, unknown> | null>) | null;
+	/** AGENT_FILES_ROOT, where a video named in a clip's `held` is looked for; without it only the project's media. */
+	filesRoot?: string;
+	/** Measures how the camera of a video moves (held-measure.ts); another one in tests. */
+	measureHeld?: (input: { video: string; start?: number; seconds?: number }, projectId: string) => Promise<{ curve: string }>;
 };
 type Outcome = { value: Record<string, unknown>; isError?: boolean };
 type Replaced = { rev: string; projectId: string };
@@ -88,6 +94,9 @@ export async function submitDraft(args: Args, projectId: string, context: DraftC
 		throw new Error("Project was not found on disk. Pass a projectId from list_projects.");
 	});
 	const fields = checkDraft(args);
+	// A clip held by hand like a video: the video's movement is measured here, and the draft carries its curve.
+	const measure = context.measureHeld ?? ((input: { video: string; start?: number; seconds?: number }, id: string) => heldOfVideo(input, { filesRoot: context.filesRoot ?? context.workspace, projectId: id, signal: context.signal }));
+	fields.ops = (await measureHeldFields(fields.ops as unknown as Record<string, unknown>[], (op, index) => `ops[${index}] (${String(op.op)})`, (input) => measure(input, projectId))).map((op) => meantOp(op as unknown as DraftOp));
 	const rev = `mcp-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
 	const replaced = await supersedeDraft(context.workspace, projectId, context.client);
 	await queueDraft(context.workspace, { schema: "opencut-agent-draft-1", rev, projectId, ...(context.client && { client: context.client }), ...fields }, context.signal);

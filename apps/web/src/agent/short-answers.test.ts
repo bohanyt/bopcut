@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { TScene, TextElement, TimelineElement } from "@/timeline";
 import { audio, scene, t, video } from "@/timeline/__tests__/compound-fixtures";
+import { heldFrom, heldShort, heldText } from "@/rendering/held";
 import { assetFailureReport } from "./asset-failures";
 import { clipsNamed, shortDraftResult, shortStatus } from "./short-answers";
 import { buildSceneSnapshot } from "./snapshot";
@@ -50,6 +51,17 @@ test("a 10-minute captioned timeline is under 8 KB: one line per clip, alike one
 	// One clip in full, as the snapshot has it.
 	expect(clipsNamed(snapshot, ["title", "nope"])).toEqual({ found: [snapshot.tracks[0].elements[0]], missing: ["nope"] });
 	expect(shortStatus(null)).toContain("open it in the editor");
+});
+
+test("a hand-held movement is one short part of its clip's line, not its numbers", () => {
+	const curve = heldText({ ...heldFrom(20, Array.from({ length: 120 }, (_, i) => ({ turn: Math.sin((Math.PI * i) / 60), up: 0, roll: 0, near: 0 }))), from: { name: "walk.mp4", at: 0 } });
+	const params = { "held.like": "video", "held.curve": curve, "held.strength": 0.8, "held.start": 0 };
+	const snapshot = snapshotOf([scene("main", { overlay: [], main: { id: "t-main", name: "Main", type: "video", muted: false, hidden: false, elements: [{ ...video("cam", 0, 4), agentId: "cam", mediaId: "rec", params }] }, audio: [] } as never)]);
+	expect(JSON.stringify(snapshot)).not.toContain("h1:20:");
+	const line = shortStatus(snapshot).split("\n").find((each) => each.startsWith("- cam"))!;
+	expect(line).toEndWith(` · held: ${heldShort(curve)}, strength 0.8`);
+	expect(line).not.toContain("held.");
+	expect((clipsNamed(snapshot, ["cam"]).found[0] as unknown as { params: object }).params).toEqual({ ...params, "held.curve": heldShort(curve) });
 });
 
 test("the result of 134 cuts is under 1 KB: counts, the failed op and its reason; a small draft keeps each result", () => {

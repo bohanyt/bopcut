@@ -2,6 +2,7 @@ import { createCanvas } from "@napi-rs/canvas";
 import { readOpacityFromParams, buildTransformFromParams } from "@/rendering";
 import { getElementBounds } from "@/preview/element-bounds";
 import { readPictureBox } from "@/media/picture-box";
+import { readHeld } from "@/rendering/held";
 import { peakShakeIntensity, readShakeSettings } from "@/rendering/shake";
 import { clipSpeed } from "@/retime/curve";
 import type { TimelineElement, TScene } from "@/timeline";
@@ -45,7 +46,7 @@ export function reviewSourceCrop(item: Instance, canvas: Canvas, media: ReviewMe
 		return rotate || scaleX !== 1 || scaleY !== 1 || position.x || position.y;
 	})) return null;
 	if ([...chain, element].some((part) => {
-		if (part.attachedTo) return true;
+		if (part.attachedTo || readHeld(part.params)) return true;
 		const shake = readShakeSettings(part.params);
 		return (shake && (peakShakeIntensity(shake, part.animations) || shake.rotation)) ||
 			Object.keys(part.animations ?? {}).some((key) => key.startsWith("transform")) ||

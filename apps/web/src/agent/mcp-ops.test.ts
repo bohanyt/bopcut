@@ -7,6 +7,7 @@ import type { TScene, TimelineElement } from "@/timeline/types";
 import { fixture, getHost, t } from "@/timeline/__tests__/compound-fixtures";
 import { resetSyncStates } from "@/sync/op-log-server";
 import { scenesToStored } from "@/sync/stored-scenes";
+import { heldFrom, heldShort, heldText } from "@/rendering/held";
 import { applyTimelineOps, readChanges, readTimeline } from "./mcp-ops";
 
 let data: string;
@@ -58,6 +59,23 @@ describe("MCP tools on timeline ops", () => {
 		expect(value).toMatchObject({ seq: 0, liveSync: true });
 		const tracks = (value.scenes as { tracks: { id: string; group: string; elements: { id: string; startTime: number }[] }[] }[])[0].tracks;
 		expect(tracks).toEqual([expect.objectContaining({ id: "t-text", group: "overlay", elements: [expect.objectContaining({ id: "title", startTime: t(2) })] })]);
+	});
+
+	test("a kept hand-held movement is read by its short name, and the name sent back is the movement", async () => {
+		const curve = heldText({ ...heldFrom(20, Array.from({ length: 120 }, (_, i) => ({ turn: Math.sin((Math.PI * i) / 60), up: 0, roll: 0, near: 0 }))), from: { name: "walk.mp4", at: 0 } }), short = heldShort(curve);
+		expect((await applyTimelineOps({ ops: [setTitle("params.held.curve", undefined, curve)] }, ID)).value).toMatchObject({ applied: 1 });
+		const read = async () => JSON.stringify((await readTimeline({ elementIds: ["title"] }, ID)).value);
+		expect(await read()).toContain(`"held.curve":"${short}"`);
+		expect(await read()).not.toContain("h1:20:");
+		const changes = JSON.stringify((await readChanges({ after: 0 }, ID)).value);
+		expect(changes).toContain(short);
+		expect(changes).not.toContain("h1:20:");
+		// Taken off by the name it is read by, and given back by nothing but a name some clip has.
+		expect((await applyTimelineOps({ ops: [setTitle("params.held.curve", short, short)] }, ID)).value).toMatchObject({ applied: 1, refused: [] });
+		expect(await read()).toContain(short);
+		expect((await applyTimelineOps({ ops: [setTitle("params.held.curve", short, "")] }, ID)).value).toMatchObject({ applied: 1, refused: [] });
+		expect(await read()).not.toContain(short);
+		expect(JSON.stringify(await applyTimelineOps({ ops: [setTitle("params.held.curve", "", short)] }, ID))).toContain("no clip here has the movement");
 	});
 
 	test("apply_ops changes the stored timeline; read_changes reports it", async () => {
