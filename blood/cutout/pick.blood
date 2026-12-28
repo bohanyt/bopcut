@@ -88,7 +88,7 @@ priv fn gone_in(ask: std.json.DocNode) -> Vec<str> {
     for i in 0..list.len() {
         let file = list.at(i) ?? continue
         if !(if file.get("missing") is .Some(x) { x.as_bool() ?? false } else { false }) { continue }
-        if file.get("id") is .Some(id) { out.push((id.as_str() ?? "").to_owned()) }
+        if file.get("id") is .Some(id) { out.push(id.as_str() ?? "") }
     }
     out
 }

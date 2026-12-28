@@ -124,7 +124,8 @@ priv fn lay_above(ask: std.json.DocNode, p: project.Project, s: project.Scene, c
     top.links = project.Links { attached: c.links.attached.clone() }
     let track = (s.track_of(c.id) ?? "").to_owned()
     let ids = timeline.Ids.new("c")
-    timeline.add(s, animation.how_of(ask, p)?, mut ids, move top, .New(.Before(track))) catch { why => fail animation.stopped(why, s) }
+    let how = animation.how_of(ask, p)?
+    timeline.add(s, how, mut ids, move top, .New(.Before(track))) catch { why => fail animation.stopped(why, s) }
 }
 
 /// Shows the background again. The masks stay, so that it can be cut away once more without waiting.

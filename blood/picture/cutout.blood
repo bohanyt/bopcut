@@ -18,13 +18,13 @@ pub fn mask_parts(text: str) -> Vec<MaskPart> {
         let words = each[i].split(" ")
         if words[0].is_empty() { continue }
         if words.len() == 1 {
-            out.push(MaskPart { media: words[0].to_owned(), from: 0.0, to: 0.0 })
+            out.push(MaskPart { media: words[0].clone(), from: 0.0, to: 0.0 })
             continue
         }
         if words.len() != 3 { continue }
         let from = std.num.parse_f64(words[1]) catch { std.Malformed { .. } => continue }
         let to = std.num.parse_f64(words[2]) catch { std.Malformed { .. } => continue }
-        if from >= 0.0 && to > from && to < 1000000000.0 { out.push(MaskPart { media: words[0].to_owned(), from, to }) }
+        if from >= 0.0 && to > from && to < 1000000000.0 { out.push(MaskPart { media: words[0].clone(), from, to }) }
     }
     out
 }

@@ -1,0 +1,46 @@
+name: Blood cutout models
+
+# What the models of the cutouts take and give, and the few numbers of the follower that are not in its files.
+on:
+  workflow_dispatch:
+  push:
+    branches: [blood-joined]
+    paths: ['.github/workflows/blood-cutout-model.yml', 'blood/check/cutout/graphs.py']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-cutout-model-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  graphs:
+    name: cutout models, what they take
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Fetch them
+        run: |
+          mkdir "$RUNNER_TEMP/models" && cd "$RUNNER_TEMP/models"
+          track=https://huggingface.co/jax-image-tools/edgetam-video-onnx/resolve/8ca3d3e4169938e65b552cdf14542fde25e8badb
+          for file in mask_decoder memory_attention memory_encoder vision_encoder; do curl -sSfL --retry 5 -O "$track/$file.onnx"; done
+          curl -sSfL --retry 5 -O https://huggingface.co/skytnt/anime-seg/resolve/493cb60893f47441b26ec4fb9a306bce9e342982/isnetis.onnx
+          curl -sSfL --retry 5 -O https://huggingface.co/facebook/EdgeTAM/resolve/14d7ecc48c656b94e5184519f698cd5386c5a2bf/edgetam.pt
+          sha256sum -c <<END
+          ee24ee1cae6ecc71889912c1893e08b09f645bb63875108ccd180f7218a3647d  mask_decoder.onnx
+          6477d775639905945949508c08a2c652d01e5933c0eb00a02225ae5f6aa1602c  memory_attention.onnx
+          035b30f8fb1f7c99211ada6eb9d72f0819de819ef94310b14e8147dc97f120ec  memory_encoder.onnx
+          57fe1a2b3d500813fe4987c4209b856920f187ab0b7723d81586b607ea2cffc1  vision_encoder.onnx
+          f15622d853e8260172812b657053460e20806f04b9e05147d49af7bed31a6e99  isnetis.onnx
+          ed2d4850b8792c239689b043c47046ec239b6e808a3d9b6ae676c803fd8780df  edgetam.pt
+          END
+          pip install --quiet --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple torch==2.5.1+cpu onnx==1.17.0 onnxruntime==1.20.1 'numpy<2.3'
+
+      - name: Look into them
+        run: python3 blood/check/cutout/graphs.py "$RUNNER_TEMP/models"
