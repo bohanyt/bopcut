@@ -12,6 +12,13 @@ import { tellSizes } from "./wants.js";
 /** Finer than this no screen of today needs the preview. */
 const SHARPEST = 3;
 const { Show } = drawer;
+/**
+ * The seconds it waits before it asks for another card in place of a lost one. A browser whose drawing process ended
+ * has none for a moment, and after a second time it gives a page none for two minutes.
+ */
+const WAITS = [0, 0.3, 1, 2, 4, 8, 15, 30, 60, 60];
+/** Lost more often than this within a minute, something in the film breaks it, and another card helps no more. */
+const MOST_LOSSES = 5;
 
 export class Screen {
 	#inside;
@@ -35,6 +42,9 @@ export class Screen {
 	/** The context that plays, and the volume of the preview in it. */
 	#speaker = null;
 	#silent = false;
+	/** When the card was lost within the last minute, and whether another one is on its way. */
+	#losses = [];
+	#asks = false;
 
 	/** Answers a screen in this box. Fails where the browser has no graphics card to draw films with. */
 	static async open(inside) {
@@ -157,13 +167,16 @@ export class Screen {
 		if (!film) return;
 		const canvas = document.createElement("canvas");
 		canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
-		Show.open({ canvas, film, address: addressOf, device: this.#device, space: space3d, quality: keptQuality(), output: (context) => this.#output(context), told: (what) => this.#hear(what) }).then(
+		const device = this.#device;
+		Show.open({ canvas, film, address: addressOf, device, space: space3d, quality: keptQuality(), output: (context) => this.#output(context), told: (what) => this.#hear(what) }).then(
 			(show) => {
 				if (film !== this.#film) {
 					close(show);
 					return;
 				}
 				this.#show = show;
+				// Another card came while this film was opened.
+				if (device !== this.#device) show.use(this.#device);
 				this.#light.clear();
 				this.#inside.append(canvas);
 				this.show(...this.#asked);
@@ -176,16 +189,7 @@ export class Screen {
 		// It can be told in the middle of a frame of the interface.
 		const say = (text) => setTimeout(() => send({ kind: "note", text }));
 		if (kind === "picture") this.#measure();
-		if (kind === "lost") {
-			const show = this.#show;
-			newDevice().then(
-				(device) => {
-					this.#device = device;
-					if (show === this.#show) show?.use(device);
-				},
-				() => say("The preview lost the graphics card. Reload the page."),
-			);
-		}
+		if (kind === "lost") this.#another(say);
 		if (kind !== "note") return;
 		for (const { name, problem } of this.#show?.notes ?? []) {
 			const file = media.get(name) ?? media.gone.find((one) => one.id === name);
@@ -194,6 +198,25 @@ export class Screen {
 			this.#told.add(text);
 			say(text);
 		}
+	}
+
+	/** Goes on with another card, by itself. */
+	async #another(say) {
+		if (this.#asks) return;
+		this.#asks = true;
+		const now = performance.now();
+		this.#losses = [...this.#losses.filter((at) => now - at < 60000), now];
+		let device = null;
+		for (const wait of this.#losses.length > MOST_LOSSES ? [] : WAITS) {
+			if (wait === 4) say("The preview lost the graphics card. It goes on as soon as the browser gives it back.");
+			await new Promise((done) => setTimeout(done, wait * 1000));
+			device = await newDevice().catch(() => null);
+			if (device) break;
+		}
+		this.#asks = false;
+		if (!device) return say("The preview lost the graphics card. Reload the page.");
+		this.#device = device;
+		this.#show?.use(device);
 	}
 
 	#close() {
@@ -265,7 +288,18 @@ async function newDevice() {
 		(await navigator.gpu.requestAdapter({ powerPreference: "high-performance" })) ??
 		(await navigator.gpu.requestAdapter({ forceFallbackAdapter: true }));
 	if (!adapter) throw Error("no graphics card for WebGPU");
-	return adapter.requestDevice();
+	const device = await adapter.requestDevice();
+	device.lost.then(({ reason, message }) => reason !== "destroyed" && console.warn(`The graphics card was lost (${reason}): ${message}`));
+	device.addEventListener("uncapturederror", ({ error }) => sayFault(error));
+	return device;
+}
+
+const faults = new Set();
+/** What a card refused is said once: it can come again with every frame. */
+function sayFault({ constructor, message }) {
+	if (faults.size >= 20 || faults.has(message)) return;
+	faults.add(message);
+	console.warn(`The graphics card refused something (${constructor.name}): ${message}`);
 }
 
 /** The memory of a module that trapped can't be given back. */

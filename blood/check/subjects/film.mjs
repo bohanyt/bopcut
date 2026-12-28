@@ -101,6 +101,25 @@ export default async function (first, check, { steps }) {
 		equal(JSON.stringify((await film()).notes), "[]", "what is not as it should be");
 	});
 
+	await check("a graphics card that is lost comes back by itself", async () => {
+		const before = await tab.evaluate(() => {
+			const { device } = document.getElementById("preview").shadowRoot.querySelector("canvas").getContext("webgpu").getConfiguration();
+			// The browser has no card at first, as after its drawing process ended.
+			const ask = navigator.gpu.requestAdapter;
+			let left = 4;
+			navigator.gpu.requestAdapter = (...how) => (left-- > 0 ? Promise.resolve(null) : ask.apply(navigator.gpu, how));
+			window.lostCard = device;
+			device.destroy();
+			return editor.report().playhead;
+		});
+		await page.until(() => document.getElementById("preview").shadowRoot.querySelector("canvas").getContext("webgpu").getConfiguration().device !== window.lostCard, "another card", 10000);
+		await page.seek(3000);
+		sameColor(await seen("card-back"), [0, 255, 0], "at 3 s", 24);
+		await page.seek(1000);
+		sameColor(await seen("card-back-red"), [255, 0, 0], "at 1 s", 24);
+		return `lost at ${before / S} s`;
+	});
+
 	await check("a text stands in it, and goes with its clip", async () => {
 		await page.seek(5000);
 		sameColor(await seen("words"), [0, 0, 255], "beside the text", 24);
