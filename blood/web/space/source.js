@@ -6,7 +6,8 @@
 // before. The same moment is the same picture in a preview of that size and in an export.
 
 import { Flats, Shelf, contentOf } from "./flats.js";
-import { atMoment, depthOf, nearness, sceneOf, unitsPerPixel } from "./scene.js";
+import { aboveAndBelow, pointsOf } from "./photo.js";
+import { atMoment, depthOf, isTool, nearness, sceneOf, unitsPerPixel, withPictures } from "./scene.js";
 import { animationClock, animationTime, modelOf, shownOf, sizeOf } from "./settings.js";
 
 /** No side of the picture of a model alone has more pixels than this, and none of a flat clip more than that. */
@@ -35,7 +36,9 @@ export class Space3d {
 	#device = null;
 	#flats;
 	#shelf = new Shelf((entry) => entry.answer.texture?.destroy());
+	/** Models by the name of their file, and pictures whose points a space needs. */
 	#files = new Map();
+	#pointed = new Map();
 	#nth = 0;
 	#waits = new Set();
 	#painter = null;
@@ -144,6 +147,11 @@ export class Space3d {
 		const unit = unitsPerPixel(frame.height);
 		const within = layer?.clip ?? "";
 		let isWhole = true;
+		withPictures(space, (name) => {
+			const file = this.#points(name);
+			if (file.isComing) isWhole = false;
+			return file.picture;
+		});
 		const said = [];
 		const pictures = [];
 		const counts = new Map();
@@ -231,6 +239,10 @@ export class Space3d {
 	/** Has the files of a layer that shows soon read. */
 	warm(layer) {
 		if (isModel(layer)) this.#file(layer.name);
+		if (isTool(layer)) {
+			const picture = layer.settings.get("mediaId", "");
+			if (typeof picture === "string" && picture) this.#points(picture);
+		}
 		if (!layer.frame) return;
 		if (layer.frame.isSpace) this.#start().catch(() => {});
 		for (const { layer: one, from, to } of layer.frame.items) for (const each of [one, from, to]) if (each) this.warm(each);
@@ -253,6 +265,7 @@ export class Space3d {
 	/** A file has other bytes, or is there now. */
 	forget(name) {
 		this.notes = this.notes.filter((n) => n.name !== name);
+		this.#pointed.delete(name);
 		const file = this.#files.get(name);
 		if (!file) return;
 		this.#files.delete(name);
@@ -263,6 +276,7 @@ export class Space3d {
 	close() {
 		this.#isClosed = true;
 		this.#files.clear();
+		this.#pointed.clear();
 		this.#shelf.clear();
 		this.#flats.close();
 		this.#standIns.clear();
@@ -277,6 +291,28 @@ export class Space3d {
 			this.#files.set(name, file);
 			this.#wait(this.#load(file, name));
 		}
+		return file;
+	}
+
+	/** The points of a picture: a photo to light with, or where a ground is wet. */
+	#points(name) {
+		let file = this.#pointed.get(name);
+		if (file) return file;
+		file = { isComing: true, picture: null };
+		this.#pointed.set(name, file);
+		const nth = ++this.#nth;
+		const read = async () => {
+			try {
+				const picture = await pointsOf(await this.#bytes(name));
+				// In what a picture of the space depends on, it stands as a number.
+				file.picture = { ...picture, colors: aboveAndBelow(picture), toJSON: () => nth };
+			} catch (e) {
+				if (this.#pointed.get(name) === file) this.#note(name, `This picture cannot be used in the 3D scene: ${e?.message ?? e}.`);
+			}
+			file.isComing = false;
+			if (!this.#isClosed) this.#given.changed();
+		};
+		this.#wait(read());
 		return file;
 	}
 

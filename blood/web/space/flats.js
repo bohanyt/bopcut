@@ -108,7 +108,7 @@ export class Flats {
 	picture(name, layer, frame, scale, key, isLive) {
 		const { exact, flat, arrived } = this.#given;
 		const entry = this.#shelf.take(name, key, () => ({ id: ++made, key: null, stamp: 0, arrived: -1, keep: null, context: null, bytes: null, read: null, isStale: false, isUsed: false, isSet: false, picture: { take: () => this.#image(entry), version: "", size: [0, 0], used: () => (entry.isUsed = true) }, versions: 0, isGone: false }));
-		const isSame = entry.key === key && (exact || entry.arrived === arrived());
+		const isSame = entry.key === key && entry.arrived === arrived();
 		const isFresh = isSame && !(isLive && (!exact || entry.isUsed));
 		if (isFresh && (!this.#isRead || entry.bytes)) return entry.picture;
 		if (isFresh && entry.read) return null;

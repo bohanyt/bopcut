@@ -76,7 +76,12 @@ export function lightOf({ settings, look }) {
 	const kind = choice("lightKind", "directional", "point", "spot", "ambient", "surroundings");
 	const light = { kind, color: color("lightColor", "#ffffff"), strength: intensity * look.opacity };
 	if (kind === "ambient") return light;
-	if (kind === "surroundings") return { ...light, ground: color("lightGround", "#8a7a68"), room: choice("lightRoom", "sky", "studio") };
+	if (kind === "surroundings") {
+		// A photo that is not chosen, or cannot be read, leaves the open sky.
+		const name = choice("lightRoom", "sky", "studio", "photo") === "photo" ? settings.get("mediaId", "") : "";
+		const photo = typeof name === "string" && name ? { name, turn: number("lightTurn", 0, -3600, 3600), isShown: flag("lightShown", false), picture: null } : null;
+		return { ...light, ground: color("lightGround", "#8a7a68"), room: choice("lightRoom", "sky", "studio"), photo };
+	}
 	const isShown = flag("lightShadow", false) && light.strength > 0;
 	return {
 		...light,
@@ -89,9 +94,14 @@ export function lightOf({ settings, look }) {
 	};
 }
 
+/** How large a puddle is when nothing says it, in pixels of the canvas. */
+export const PUDDLE = 600;
+
 /** The ground that a layer `ground3d` is. */
 export function groundOf({ settings, look }) {
 	const { number, color, choice } = readerOf(settings);
+	const amount = number("groundWet", 0, 0, 1);
+	const mask = settings.get("mediaId", "");
 	return {
 		at: { x: look.x, y: look.y, z: look.z },
 		opacity: look.opacity,
@@ -99,12 +109,28 @@ export function groundOf({ settings, look }) {
 		color: color("groundColor", "#e6e8ec"),
 		shadowColor: color("groundShadowColor", "#000000"),
 		size: number("groundSize", 8000, 10),
+		// One that shows only shadows is never wet. `mask`: a picture of where it is.
+		wet: amount > 0 && settings.get("groundShow", "") === "color" ? { amount, puddles: number("groundPuddles", 0, 0, 1), puddleSize: number("groundPuddleSize", PUDDLE, 10), mask: typeof mask === "string" && mask ? mask : null } : null,
 	};
 }
 
 /** What shines when nothing else does. */
 const REST_LIGHT = { kind: "directional", color: "#ffffff", strength: 2, from: { x: 3, y: -4, z: 5 }, target: { x: 0, y: 0, z: 0 }, angle: 45, edge: 0.3, shadow: null };
 const REST_EVEN = { color: "#ffffff", strength: 0.5 };
+
+/**
+ * Hands the pictures over that a space names: `pictureOf(name)` answers one with its `colors`, or null when there is none,
+ * and then the sky shines and the ground is wet all over.
+ */
+export function withPictures({ lights: { around }, ground }, pictureOf) {
+	if (around?.photo) {
+		const { photo } = around;
+		photo.picture = pictureOf(photo.name);
+		if (photo.picture) [around.color, around.ground] = [photo.picture.colors.above, photo.picture.colors.below];
+		else around.photo = null;
+	}
+	if (ground?.wet?.mask) ground.wet.picture = pictureOf(ground.wet.mask);
+}
 
 /** All that lights a space, from its lights with the highest first. */
 export function lightsOf(all, ground) {
@@ -146,8 +172,9 @@ const partOf = (color, i) => Number.parseInt(color.slice(1 + i * 2, 3 + i * 2), 
  * the highest lamp as strong as it is there. `strength` and `even` are 1 for lights as strong as the usual ones.
  */
 export function shadingLight({ lights, even, around }, at, height) {
-	// They mirror nothing: of the light from all around they take the colours above and below, half each.
-	const all = around ? [...even, ...[around.color, around.ground].map((color) => ({ color, strength: around.strength / 2 }))] : even;
+	// They mirror nothing: of the light from all around they take the colours above and below, half each. A photo at
+	// strength 1 lights as an even light of π does.
+	const all = around ? [...even, ...[around.color, around.ground].map((color) => ({ color, strength: (around.strength * (around.photo ? Math.PI : 1)) / 2 }))] : even;
 	const light = lights.find(({ kind }) => kind === "directional") ?? lights[0];
 	return {
 		from: towardLight(light.from, light.kind === "directional" ? light.target : at),

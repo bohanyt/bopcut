@@ -10,11 +10,12 @@ import { Ground, Lamps, ballsOf, fadedCaster } from "./lamps.js";
 import { Lens } from "./lens.js";
 import { copyOf, fitLamps, pose } from "./model.js";
 import { lightByPlace, lightWithFiles } from "./own-light.js";
-import { atMoment, depthOf, fittedScale, shadingLight, unitsPerPixel } from "./scene.js";
+import { PUDDLE, atMoment, depthOf, fittedScale, shadingLight, unitsPerPixel } from "./scene.js";
 import { applyShading } from "./shading.js";
 import { softened } from "./soft-edge.js";
 import { casts } from "./stage.js";
 import { sampleTextures } from "./textures.js";
+import { Wet, wetUniforms } from "./wet.js";
 
 // What a thing is drawn with: three.js skips an object that shares no layer with the camera.
 const SOLID = 0;
@@ -55,6 +56,9 @@ export class SpaceDrawing {
 	#lamps = new Lamps();
 	#ground = new Ground();
 	#lens = new Lens();
+	#wet = new Wet();
+	/** What the wet ground is told. */
+	#wetGround = wetUniforms();
 	#alone = 0;
 
 	/** `cameraOf` makes three.js's camera of ours, `outline` draws the line around a cartoon. */
@@ -101,13 +105,15 @@ export class SpaceDrawing {
 		const last = [];
 		const standing = [];
 		const alone = [];
+		/** The cards that cover the view. */
+		const screens = [];
 		const casting = [];
 		const taking = [];
 		const lamps = [];
 		let isWhole = true;
-		const render = (layer) => {
-			camera.layers.set(layer);
-			gl.render(scene, camera);
+		const render = (layer, through = camera) => {
+			through.layers.set(layer);
+			gl.render(scene, through);
 		};
 		const line = ({ root, settings, meshes }) => {
 			if (settings.shading !== "toon" || !(settings.toon.outline > 0)) return;
@@ -127,7 +133,15 @@ export class SpaceDrawing {
 		const { toneMapping, toneMappingExposure } = gl;
 		gl.autoClear = true;
 		gl.shadowMap.autoUpdate = false;
-		if (lights.around?.strength > 0) this.#around.light(gl, scene, lights.around);
+		let behind = null;
+		if (lights.around?.strength > 0) {
+			this.#around.light(gl, scene, lights.around);
+			if (lights.around.photo?.isShown) {
+				behind = this.#around.behind(lights.around, camera);
+				behind.layers.set(SOLID);
+				scene.add(behind);
+			}
+		}
 		if (seen.tone) {
 			// Only of what the lights shine on: cards, flat faces and cartoons keep their colours, as their materials say.
 			gl.toneMapping = TONES[seen.tone.kind];
@@ -198,7 +212,7 @@ export class SpaceDrawing {
 						mesh.customDepthMaterial = mesh.customDistanceMaterial = undefined;
 					}
 				});
-				const one = { thing, root: posed, settings, depth, order, meshes, place, opacity };
+				const one = { thing, model, root: posed, settings, depth, order, meshes, place, opacity };
 				const readsOtherwise = (reads.get(thing.model) ?? settings.pixelTextures) !== settings.pixelTextures;
 				if (thing.hasFinish || opacity < 1 || thing.blend !== "normal" || settings.softEdge > 0 || readsOtherwise) {
 					// Drawn by itself, and its picture put in as deep as it is.
@@ -241,7 +255,7 @@ export class SpaceDrawing {
 				for (const mesh of casting) mesh.layers.disable(CASTER);
 			}
 
-			for (const one of alone) if (!this.#drawAlone(one, { moment, sharp, width, height, unit, camera, render, line, addCard })) isWhole = false;
+			for (const one of alone) if (!this.#drawAlone(one, { moment, sharp, width, height, unit, camera, render, line, addCard, screens })) isWhole = false;
 
 			// Things as far away as each other, such as cards in one plane, in the order of their tracks.
 			const step = unit / 2;
@@ -249,6 +263,23 @@ export class SpaceDrawing {
 			for (const [rank, { objects }] of last.entries()) for (const object of objects) object.renderOrder = rank + 1;
 
 			for (const { root, settings } of standing) sampleTextures(root, settings.pixelTextures);
+			const surfaces = this.#wetIn(space, floor, standing, unit);
+			if (surfaces.length) {
+				// Not in the mirror: a photo behind it all, which the surroundings show; the ground itself, and the pictures of models that were drawn by themselves.
+				const hidden = [behind, floor?.solid, floor?.soft, ...screens].filter(Boolean);
+				this.#wet.mirror(gl, camera, surfaces, { width, height }, (through) => {
+					for (const object of hidden) object.visible = false;
+					cards.areLight = true;
+					gl.autoClear = true;
+					render(SOLID, through);
+					gl.autoClear = false;
+					if (last.length) render(SEE_THROUGH, through);
+					gl.autoClear = true;
+					cards.areLight = false;
+					for (const object of hidden) object.visible = true;
+				});
+				for (const { wear } of surfaces) undo.push(wear());
+			}
 			render(SOLID);
 			gl.autoClear = false;
 			for (const one of standing) line(one);
@@ -259,6 +290,7 @@ export class SpaceDrawing {
 			Object.assign(gl, { toneMapping, toneMappingExposure, autoClear: true });
 			gl.shadowMap.autoUpdate = true;
 			scene.environment = null;
+			scene.environmentRotation.set(0, 0, 0);
 			for (const each of undo) each();
 			scene.clear();
 		}
@@ -266,7 +298,7 @@ export class SpaceDrawing {
 	}
 
 	/** A model that fades, blends, has a soft edge or has effects: its picture as the camera sees it, put in as deep as it is. */
-	#drawAlone({ thing, root, settings, depth, order, meshes, place, opacity }, { moment, sharp, width, height, unit, camera, render, line, addCard }) {
+	#drawAlone({ thing, root, settings, depth, order, meshes, place, opacity }, { moment, sharp, width, height, unit, camera, render, line, addCard, screens }) {
 		const [gl, cards] = [this.#gl, this.#cards];
 		for (const mesh of meshes) mesh.layers.set(ALONE);
 		sampleTextures(root, settings.pixelTextures);
@@ -283,12 +315,74 @@ export class SpaceDrawing {
 			const middle = new THREE.Vector3(place.x * unit, -place.y * unit, place.z * unit).project(camera);
 			card.uniforms.restDepth.value = Math.min(1, Math.max(0, middle.z * 0.5 + 0.5));
 			addCard(card, depth, order);
+			screens.push(card.holder);
 		}
 		for (const mesh of meshes) mesh.layers.disableAll();
 		return Boolean(picture);
 	}
 
+	/**
+	 * What is wet: the ground first, then parts of models, each at the height of its top. `wear()` has it drawn wet, once
+	 * the mirror pictures are there, and answers how it is dry again.
+	 */
+	#wetIn({ ground }, floor, standing, unit) {
+		const surfaces = [];
+		if (floor && ground.wet) {
+			const { amount, puddles, puddleSize, picture = null } = ground.wet;
+			const { at, size } = ground;
+			const uniforms = this.#wetGround;
+			surfaces.push({
+				height: -at.y * unit,
+				amount,
+				puddles,
+				puddleSize: puddleSize * unit,
+				mask: picture,
+				area: [at.x * unit, at.z * unit, 1 / (2 * size * unit)],
+				uniforms,
+				wear: () => {
+					this.#ground.wear(uniforms);
+					return () => this.#ground.wear(null);
+				},
+			});
+		}
+		for (const { model, settings, meshes } of standing)
+			for (const [name, { amount, puddles }] of settings.wetParts) {
+				const part = model.parts.get(name)?.object;
+				if (!part) continue;
+				const own = new Set();
+				part.traverse((each) => own.add(each));
+				const box = new THREE.Box3();
+				const twins = [];
+				for (const mesh of meshes) {
+					if (!own.has(mesh) || ![mesh.material].flat().some(Wet.canBe)) continue;
+					box.expandByObject(mesh);
+					const before = mesh.material;
+					const made = [before].flat().map((material) => (Wet.canBe(material) ? this.#wet.twin(material, part) : { material, uniforms: null }));
+					twins.push({ mesh, before, after: Array.isArray(before) ? made.map((one) => one.material) : made[0].material, uniforms: made.map((one) => one.uniforms).filter(Boolean) });
+				}
+				if (box.isEmpty()) continue;
+				// They are all told the same.
+				const [first, ...others] = twins.flatMap(({ uniforms }) => uniforms);
+				surfaces.push({
+					height: box.max.y,
+					amount,
+					puddles,
+					puddleSize: PUDDLE * unit,
+					mask: null,
+					uniforms: first,
+					wear: () => {
+						for (const other of others) for (const key in first) other[key].value = first[key].value;
+						for (const { mesh, after } of twins) mesh.material = after;
+						return () => {
+							for (const { mesh, before } of twins) mesh.material = before;
+						};
+					},
+				});
+			}
+		return surfaces;
+	}
+
 	close() {
-		for (const each of [this.#around, this.#average, this.#cards, this.#lamps, this.#ground, this.#lens]) each.close();
+		for (const each of [this.#wet, this.#around, this.#average, this.#cards, this.#lamps, this.#ground, this.#lens]) each.close();
 	}
 }

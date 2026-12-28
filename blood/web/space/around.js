@@ -1,7 +1,8 @@
 // Light from all around a space, brighter above than below, and something for metal and gloss to mirror: an open sky or
-// a studio with lamps. Neither is seen itself.
+// a studio with lamps, which are not seen themselves, or a photo of a real place, which can be seen behind the space too.
 
 import * as THREE from "three";
+import { lightOfPhoto } from "./photo.js";
 
 /** The latest few, so that colours that move do not fill the graphics card. */
 const KEPT = 6;
@@ -13,7 +14,58 @@ const LAMPS = [
 	{ at: [7, 1.5, -1], size: [1.2, 7], strength: 7 },
 ];
 
+/** How wide a photo is taken to light with, which is blurred anyway, and to be seen: 8 bytes a point. */
+const LIGHT_WIDE = 2048;
+const SEEN_WIDE = 4096;
+/**
+ * Nothing in a photo lights more than this many times white: a sun of a few points, tens of thousands of times as bright,
+ * would show as sparks in everything glossy. The sun's own light and shadow come from a light of the space.
+ */
+const BRIGHTEST = 512;
+/** Photos kept at a time: each is tens of megabytes on the graphics card. */
+const PHOTOS = 2;
+
+/** A photo as a texture laid around the space: left to right once around, the horizon in the middle. */
+function laid(picture, widest) {
+	const { width, height, data } = lightOfPhoto(picture, widest, BRIGHTEST);
+	const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.HalfFloatType, THREE.EquirectangularReflectionMapping, THREE.RepeatWrapping, THREE.ClampToEdgeWrapping, THREE.LinearFilter, THREE.LinearFilter);
+	texture.colorSpace = THREE.LinearSRGBColorSpace;
+	texture.needsUpdate = true;
+	return texture;
+}
+
+function newBall() {
+	const ball = new THREE.Mesh(
+		new THREE.SphereGeometry(1, 48, 24),
+		new THREE.ShaderMaterial({
+			uniforms: { photo: { value: null }, turn: { value: 0 }, strength: { value: 1 } },
+			vertexShader: "varying vec3 way; void main() { way = position; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }",
+			// Where three.js looks a direction up in such a picture, turned as it turns the light.
+			fragmentShader: `uniform sampler2D photo; uniform float turn; uniform float strength; varying vec3 way;
+void main() {
+	vec3 to = normalize( way );
+	float c = cos( turn ), s = sin( turn );
+	to = vec3( to.x * c - to.z * s, to.y, to.x * s + to.z * c );
+	vec2 at = vec2( atan( to.z, to.x ) * 0.15915494309189535 + 0.5, asin( clamp( to.y, - 1.0, 1.0 ) ) * 0.3183098861837907 + 0.5 );
+	gl_FragColor = vec4( texture2D( photo, at ).rgb * strength, 1.0 );
+	#include <tonemapping_fragment>
+	#include <colorspace_fragment>
+}`,
+			side: THREE.BackSide,
+			depthTest: false,
+			depthWrite: false,
+		}),
+	);
+	ball.frustumCulled = false;
+	// Before everything else that is solid.
+	ball.renderOrder = -1e6;
+	return ball;
+}
+
 export class Around {
+	/** For each picture its light, and itself to be seen; the latest ones. */
+	#photos = new Map();
+	#ball = null;
 	#kept = new Map();
 	#generator = null;
 	#dome = null;
@@ -48,8 +100,46 @@ void main() {
 		return (this.#dome = { scene: new THREE.Scene().add(dome, lamps), dome, lamps });
 	}
 
-	/** Lights `scene` with what is around it; `scene.environment` has to be taken away again. */
-	light(gl, scene, { color, ground, room, strength }) {
+	#photo(picture) {
+		const kept = this.#photos.get(picture) ?? { light: null, seen: null };
+		this.#photos.delete(picture);
+		this.#photos.set(picture, kept);
+		for (const [oldest, { light, seen }] of this.#photos) {
+			if (this.#photos.size <= PHOTOS) break;
+			this.#photos.delete(oldest);
+			light?.dispose();
+			seen?.dispose();
+		}
+		return kept;
+	}
+
+	/** The photo itself, for behind everything: a ball about the camera, which moves with it. */
+	behind({ photo: { picture, turn }, strength }, camera) {
+		const kept = this.#photo(picture);
+		kept.seen ??= laid(picture, SEEN_WIDE);
+		const ball = (this.#ball ??= newBall());
+		const { uniforms } = ball.material;
+		[uniforms.photo.value, uniforms.turn.value, uniforms.strength.value] = [kept.seen, THREE.MathUtils.degToRad(turn), strength];
+		ball.position.copy(camera.position);
+		ball.scale.setScalar(camera.near * 4);
+		return ball;
+	}
+
+	/** Lights `scene` with what is around it; `scene.environment` and its turn have to be taken away again. */
+	light(gl, scene, { color, ground, room, strength, photo }) {
+		if (photo) {
+			const kept = this.#photo(photo.picture);
+			if (!kept.light) {
+				const texture = laid(photo.picture, LIGHT_WIDE);
+				kept.light = (this.#generator ??= new THREE.PMREMGenerator(gl)).fromEquirectangular(texture);
+				texture.dispose();
+			}
+			scene.environment = kept.light.texture;
+			scene.environmentRotation.set(0, THREE.MathUtils.degToRad(photo.turn), 0);
+			// At a strength of 1 it lights as it was taken.
+			scene.environmentIntensity = strength;
+			return;
+		}
 		const key = `${room}|${color}|${ground}`;
 		let target = this.#kept.get(key);
 		this.#kept.delete(key);
@@ -76,6 +166,13 @@ void main() {
 	close() {
 		for (const target of this.#kept.values()) target.dispose();
 		this.#kept.clear();
+		for (const { light, seen } of this.#photos.values()) {
+			light?.dispose();
+			seen?.dispose();
+		}
+		this.#photos.clear();
+		this.#ball?.geometry.dispose();
+		this.#ball?.material.dispose();
 		this.#generator?.dispose();
 		this.#dome?.scene.traverse((mesh) => {
 			mesh.geometry?.dispose();

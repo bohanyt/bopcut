@@ -2,6 +2,8 @@
 // of this moment, so nothing here knows of keyframes. Without three.js, so that a check can ask it in Node.
 
 const radians = (degrees) => (degrees * Math.PI) / 180;
+/** How wet a named part of a model is: in a space only. */
+const WET = /^part\.(.+)\.(wet|puddles)$/;
 const PART = /^part\.(.+)\.(visible|positionX|positionY|positionZ|rotationX|rotationY|rotationZ|scale)$/;
 
 /**
@@ -64,6 +66,7 @@ export function modelOf(values) {
 		},
 		softEdge: number("modelSoftEdge", 0, 0),
 		parts: partsOf(values),
+		wetParts: wetPartsOf(values),
 		rotation: [radians(number("rotationX", 0)), radians(number("rotationY", 0)), radians(number("rotationZ", 0))],
 		scale: number("modelScale", 1, 0.01),
 		camera: {
@@ -105,6 +108,19 @@ export function partsOf(values) {
 		else part.position[axis] = value;
 	}
 	return [...parts];
+}
+
+/** The parts of a model that are wet, or polished as if they were: pairs of a name and `{ amount, puddles }`, 0 to 1. */
+export function wetPartsOf(values) {
+	const parts = new Map();
+	for (const key in values) {
+		const [, name, what] = WET.exec(key) ?? [];
+		const value = values[key];
+		if (!name || typeof value !== "number" || !(value > 0)) continue;
+		if (!parts.has(name)) parts.set(name, { amount: 0, puddles: 0 });
+		parts.get(name)[what === "wet" ? "amount" : "puddles"] = Math.min(1, value);
+	}
+	return [...parts].filter(([, { amount }]) => amount > 0);
 }
 
 /** The second of the file's animation when its clip has run for `seconds`, not looking at where the animation ends. */

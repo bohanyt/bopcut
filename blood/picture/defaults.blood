@@ -440,9 +440,12 @@ priv const GRAPHIC_CAMERA3D: [Setting; 10] = [
     Setting { key: "cameraExposure", rest: .Number(0.0), limits: Limits { min: -5.0, max: 5.0 } },
 ]
 
-priv const GRAPHIC_LIGHT3D: [Setting; 13] = [
+priv const GRAPHIC_LIGHT3D: [Setting; 16] = [
     Setting { key: "lightKind", rest: .Text("directional") },
     Setting { key: "lightRoom", rest: .Text("sky") },
+    Setting { key: "mediaId", rest: .Text("") },
+    Setting { key: "lightTurn", rest: .Number(0.0), limits: Limits { min: -3600.0, max: 3600.0 } },
+    Setting { key: "lightShown", rest: .Flag(false) },
     Setting { key: "lightColor", rest: .Text("#ffffff") },
     Setting { key: "lightGround", rest: .Text("#8a7a68") },
     Setting { key: "lightIntensity", rest: .Number(2.0), limits: Limits { min: 0.0, max: 100.0 } },
@@ -456,11 +459,15 @@ priv const GRAPHIC_LIGHT3D: [Setting; 13] = [
     Setting { key: "shadowSoftness", rest: .Number(10.0), limits: Limits { min: 0.0, max: 200.0 } },
 ]
 
-priv const GRAPHIC_GROUND3D: [Setting; 4] = [
+priv const GRAPHIC_GROUND3D: [Setting; 8] = [
     Setting { key: "groundShow", rest: .Text("shadow") },
     Setting { key: "groundColor", rest: .Text("#e6e8ec") },
     Setting { key: "groundSize", rest: .Number(8000.0), limits: Limits { min: 10.0, max: 100000.0 } },
     Setting { key: "groundShadowColor", rest: .Text("#000000") },
+    Setting { key: "groundWet", rest: .Number(0.0), limits: Limits { min: 0.0, max: 1.0 } },
+    Setting { key: "groundPuddles", rest: .Number(0.0), limits: Limits { min: 0.0, max: 1.0 } },
+    Setting { key: "groundPuddleSize", rest: .Number(600.0), limits: Limits { min: 10.0, max: 100000.0 } },
+    Setting { key: "mediaId", rest: .Text("") },
 ]
 
 priv const MASK_SPLIT: [Setting; 6] = [

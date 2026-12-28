@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { CANVAS_UNITS, MOST_SHADOWS, towardLight } from "./scene.js";
 import { put } from "./shading.js";
+import { wetShader } from "./wet.js";
 
 /**
  * Points a side of a shadow's picture. three.js blurs an edge with a few samples, which over many points shows as
@@ -260,8 +261,11 @@ export function fadedCaster(material, nth, opacity) {
 	return made[nth];
 }
 
-/** The outer part of a coloured ground fades out. Its solid points are drawn with the models, the others after them. */
-function groundMaterial(isSolid) {
+/**
+ * The outer part of a coloured ground fades out. Its solid points are drawn with the models, the others after them.
+ * `wet`: what a wet one is told (see wet.js), or null.
+ */
+function groundMaterial(isSolid, wet = null) {
 	const material = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, transparent: !isSolid, depthWrite: isSolid });
 	if (isSolid) material.defines = { ...material.defines, GROUND_SOLID: "" };
 	material.onBeforeCompile = (shader) => {
@@ -278,8 +282,9 @@ function groundMaterial(isSolid) {
 		if ( diffuseColor.a <= 0.0 || diffuseColor.a >= 0.996 ) discard;
 	#endif`,
 		);
+		if (wet) wetShader(shader, wet);
 	};
-	material.customProgramCacheKey = () => `space-ground-${isSolid}`;
+	material.customProgramCacheKey = () => `space-ground-${isSolid}-${wet !== null}`;
 	return material;
 }
 
@@ -288,6 +293,8 @@ export class Ground {
 	#shadow = new THREE.Mesh(this.#plane, new THREE.ShadowMaterial({ opacity: 1, depthWrite: false }));
 	#solid = new THREE.Mesh(this.#plane, groundMaterial(true));
 	#soft = new THREE.Mesh(this.#plane, groundMaterial(false));
+	#dry = [this.#solid.material, this.#soft.material];
+	#wet = null;
 
 	constructor() {
 		for (const mesh of [this.#shadow, this.#solid, this.#soft]) mesh.receiveShadow = true;
@@ -308,8 +315,27 @@ export class Ground {
 		return { solid: meshes[0], soft: meshes[1] };
 	}
 
+	/** Has the ground drawn with a wet surface, as `uniforms` say, or with the dry one again when there are none. */
+	wear(uniforms) {
+		if (uniforms) this.#wet ??= [true, false].map((isSolid) => groundMaterial(isSolid, uniforms));
+		const [dry, wet] = [this.#dry, this.#wet];
+		for (const [i, mesh] of [this.#solid, this.#soft].entries()) {
+			mesh.material = uniforms ? wet[i] : dry[i];
+			if (!uniforms) continue;
+			const { material } = mesh;
+			material.color.copy(dry[i].color);
+			material.opacity = dry[i].opacity;
+			const hasMask = uniforms.wetMask.value !== null;
+			if ("WET_MASK" in (material.defines ?? {}) === hasMask) continue;
+			material.defines = { ...material.defines };
+			if (hasMask) material.defines.WET_MASK = "";
+			else delete material.defines.WET_MASK;
+			material.needsUpdate = true;
+		}
+	}
+
 	close() {
 		this.#plane.dispose();
-		for (const { material } of [this.#shadow, this.#solid, this.#soft]) material.dispose();
+		for (const material of [this.#shadow.material, ...this.#dry, ...(this.#wet ?? [])]) material.dispose();
 	}
 }

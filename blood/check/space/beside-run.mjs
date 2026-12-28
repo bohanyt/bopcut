@@ -13,7 +13,8 @@ const from = process.argv[2];
 const media = path.join(scratch, "media");
 fs.mkdirSync(media, { recursive: true });
 for (const name of fs.readdirSync(from)) if (!name.endsWith(".json")) fs.copyFileSync(path.join(from, name), path.join(media, name));
-const files = Object.values(FILES).map((id) => ({ id, silent: true, ...(id.endsWith(".glb") ? { model: true } : { width: 160, height: 90 }) }));
+const sizes = { "corners.png": { width: 160, height: 90 }, "place.png": { width: 512, height: 256 }, "where.png": { width: 64, height: 64 } };
+const files = Object.values(FILES).map((id) => ({ id, silent: true, ...(id.endsWith(".glb") ? { model: true } : sizes[id]) }));
 
 const t = tally();
 const { server } = await serve();

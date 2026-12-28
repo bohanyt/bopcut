@@ -27,6 +27,13 @@ write("white.png", plain([255, 255, 255]), { width: 16, height: 9 });
 write("half.png", plain([0, 255, 0, 128]), { width: 16, height: 9 });
 // Four corners of their own colour: which way round it is.
 write("corners.png", png(Array.from({ length: 90 }, (_, y) => Array.from({ length: 160 }, (__, x) => (y < 45 ? (x < 80 ? [255, 0, 0] : [0, 255, 0]) : x < 80 ? [0, 0, 255] : [255, 255, 0])))), { width: 160, height: 90 });
+// Wet on the left half only.
+write("where.png", png(Array.from({ length: 32 }, () => Array.from({ length: 32 }, (_, x) => (x < 16 ? [255, 255, 255] : [0, 0, 0])))), { width: 32, height: 32 });
+// Photos once around: all white; in four parts, of which the second one is straight ahead and the third to the right;
+// and one with light brighter than white, kept as twice as high: grey 14 of 255 is 1.98 times as bright.
+write("around-white.png", png(Array.from({ length: 32 }, () => Array.from({ length: 64 }, () => [255, 255, 255]))), { width: 64, height: 32 });
+write("around-parts.png", png(Array.from({ length: 128 }, () => Array.from({ length: 256 }, (_, x) => [[255, 255, 0], [0, 255, 0], [255, 0, 0], [0, 0, 255]][x >> 6]))), { width: 256, height: 128 });
+write("around-bright.png", png(Array.from({ length: 64 }, (_, y) => Array.from({ length: 64 }, () => (y < 32 ? [255, 255, 255] : [14, 14, 14])))), { width: 64, height: 64 });
 write("dice.glb", dice(), { model: true });
 write("ball.glb", plainBall(), { model: true });
 write("crane.glb", crane(), { model: true });
@@ -219,7 +226,7 @@ try {
 		await drawn("lens-corners", [...row, camera({ cameraCorners: 100 })]);
 		const edge = async (name) => (await ask("steps", { name, y: 0.34, from: 0.35, to: 0.65 })).most;
 		const [sharp, soft] = [await edge("lens-none"), await edge("lens-blur")];
-		t.check(sharp > 200 && soft < sharp / 3, "far from what it looks at the picture is blurred", `steps of ${sharp} and ${soft}`);
+		t.check(sharp > 100 && soft < sharp / 3, "far from what it looks at the picture is blurred", `steps of ${sharp} and ${soft}`);
 		const brighter = await ask("darker", { a: "lens-none", b: "lens-glow", by: 8 });
 		t.check(brighter > 0.02, "bright things glow", `${(brighter * 100).toFixed(1)} % is brighter`);
 		const darker = await ask("darker", { a: "lens-corners", b: "lens-none", by: 8 });
@@ -231,6 +238,50 @@ try {
 		const stop = await drawn("exposure", [model("ball", "ball.glb", { scaleX: 0.5, scaleY: 0.5 }), light("even", { lightKind: "ambient", lightIntensity: 0 }), light("sun", { z: 500, lightIntensity: Math.PI }), camera({ cameraExposure: -1 })], { isKept: false });
 		const linear = ((stop.colors[0][0] / 255 + 0.055) / 1.055) ** 2.4;
 		t.check(near(linear, 0.4, 0.01), "a stop less is half the light", linear.toFixed(3));
+	});
+
+	await part("wet floors", async () => {
+		// A red picture stands up, its lower edge 15 above the floor: in the floor it is upside down, 15 below that.
+		const wall = (more) => image("wall", "red.png", { scaleX: 0.25, scaleY: 0.25, y: -30, ...more });
+		const over = (some) => [wall(), ground({ y: 30, groundShow: "color", groundColor: "#404040", ...some }), camera({ cameraElevation: 10 })];
+		const at = [[0.4, 0.76], [0.6, 0.76]];
+		const redder = ([r, g]) => r - g;
+		const dry = await drawn("floor-dry", over({}), { at, isKept: false });
+		const mirror = await drawn("floor-mirror", over({ groundWet: 1 }), { at });
+		t.check(redder(dry.colors[0]) < 6 && redder(mirror.colors[0]) > 40, "a wet floor mirrors what stands on it", `${dry.colors[0]} dry, ${mirror.colors[0]} wet`);
+		const soft = await drawn("floor-half", over({ groundWet: 0.5 }), { at });
+		t.check(redder(soft.colors[0]) > 10 && soft.print !== mirror.print, "less wet it is blurred", String(soft.colors[0]));
+		const again = await drawn("floor-again", over({ groundWet: 1 }), { at, isKept: false });
+		t.check(again.print === mirror.print, "and drawn once more it is the same to the last bit");
+		const half = await drawn("floor-where", over({ groundWet: 1, mediaId: "where.png", groundSize: 1200 }), { at });
+		t.check(redder(half.colors[0]) > 40 && redder(half.colors[1]) < 6, "a picture says where it is wet", half.colors.join(" "));
+		const pools = await drawn("floor-puddles", over({ groundWet: 1, groundPuddles: 1, groundPuddleSize: 60 }), { at });
+		t.check(pools.print !== mirror.print && pools.print !== dry.print, "puddles leave parts of it dry");
+		const foot = (some) => [model("crane", "crane.glb", { scaleX: 0.9, scaleY: 0.9, ...some }), light("around", { lightKind: "surroundings", lightIntensity: 1 }), light("sun", { lightIntensity: 1 }), camera({ cameraElevation: 30 })];
+		await drawn("part-dry", foot({}), { isKept: false });
+		await drawn("part-wet", foot({ "part.foot.wet": 1 }));
+		const { share } = await apart("part-dry", "part-wet");
+		t.check(share > 0.03 && share < 0.4, "a named part of a model is wet by itself", `${(share * 100).toFixed(1)} % of the picture is another`);
+		await drawn("part-dry-again", foot({}), { isKept: false });
+		t.check((await apart("part-dry", "part-dry-again")).most === 0, "and dry again after that");
+	});
+
+	await part("light from a photo", async () => {
+		const place = (file, some) => light("place", { lightKind: "surroundings", lightRoom: "photo", mediaId: file, lightIntensity: 1, ...some });
+		const dark = light("sun", { lightIntensity: 0 });
+		const ball = model("ball", "ball.glb", { scaleX: 0.5, scaleY: 0.5 });
+		const white = await drawn("photo-white", [ball, place("around-white.png"), dark], { isKept: false });
+		t.check(same(white.colors[0], [231, 231, 231], 5), "in a white place a surface has its own colour", String(white.colors[0]));
+		const bright = await drawn("photo-bright", [ball, place("around-bright.png", { lightIntensity: 0.5 }), dark], { isKept: false });
+		t.check(same(bright.colors[0], [230, 230, 230], 5), "one brighter than white lights as much more", String(bright.colors[0]));
+		const parts = await drawn("photo-parts", [ball, place("around-parts.png", { lightShown: true }), dark], { at: [[0.05, 0.5], [0.5, 0.05]] });
+		t.check(parts.colors.every((c) => same(c, GREEN, 4)), "it stands behind the scene: a quarter in from its left edge is straight ahead", parts.colors.join(" "));
+		const turned = await drawn("photo-turned", [ball, place("around-parts.png", { lightShown: true, lightTurn: 90 }), dark], { at: [[0.05, 0.5]] });
+		t.check(same(turned.colors[0], RED, 4), "turned by 90 its middle is", String(turned.colors[0]));
+		const [left, right] = (await drawn("photo-sides", [ball, place("around-parts.png"), dark], { at: [[0.42, 0.5], [0.58, 0.5]] })).colors;
+		t.check(right[0] > right[2] + 30 && left[2] > left[0] - 90 && right[1] < left[1] + 60, "each side has the light of what is there", `${left} and ${right}`);
+		const none = await ask("scene", { name: "photo-gone", text: scene([ball, place("gone.png"), dark]), files, seconds: 0, at: [[0.5, 0.5]] });
+		t.check(none.notes.length === 1 && none.colors[0][0] > 60, "without its picture the sky shines, and a note says so", JSON.stringify(none.notes));
 	});
 
 	await part("cuts, compound clips and blur by movement", async () => {

@@ -234,13 +234,14 @@ Without a camera: orbit, elevation, roll 0, distance 3.5, 45 degrees, at the mid
 | `lightTargetX`, `Y`, `Z` | what a directional or spot light shines at, as a place |
 | `lightAngle`, `lightEdge` | the cone of a spot light from side to side, 1 to 160 degrees; how much of it is a soft edge, 0 to 1 |
 | `lightShadow`, `shadowOpacity`, `shadowSoftness` | whether it casts shadows; 0 to 1; the width of their edge in pixels |
-| `lightGround`, `lightRoom` | of `surroundings`: the colour from below; `sky` or `studio` |
+| `lightGround`, `lightRoom` | of `surroundings`: the colour from below; `sky`, `studio` or `photo` |
+| `mediaId`, `lightTurn`, `lightShown` | of `photo`: a picture once around a real place, twice as wide as high; the degrees it is turned about the scene, as a model is; whether it is seen behind the scene. At a strength of 1 it lights as it was taken. Until its picture is there it is `sky` |
 
-**`ground3d`**, the highest one counts: flat, at the y of its look. `groundShow` is `shadow` (only the shadows on it, in `groundShadowColor`) or `color` (a surface in `groundColor`), `groundSize` is the pixels from its middle to its edge.
+**`ground3d`**, the highest one counts: flat, at the y of its look. `groundShow` is `shadow` (only the shadows on it, in `groundShadowColor`) or `color` (a surface in `groundColor`), `groundSize` is the pixels from its middle to its edge. A `color` one is wet by `groundWet`, 0 to 1 (a mirror), of which `groundPuddles`, 0 to 1, gathers in puddles about `groundPuddleSize` pixels across; `mediaId` is a picture over all of it, wet where it is white.
 
 A light weaker than 1 casts a weaker shadow: `shadowOpacity` times its strength. Without an `ambient` or `surroundings` light there is an ambient one of 0.5 in white. Without a `directional`, `point` or `spot` light there is a white directional one of 2 from (3, -4, 5) towards the middle; with a ground it casts a shadow of 0.5 with an edge of 10.
 
-A **3D model** is an `image` whose media is a model. Its settings say how it stands, moves and is shaded, and `seconds` is the clock of the animation in its file. `toonSteps` is rounded to a whole number. In a space its own camera, light, shadow and background don't count.
+A **3D model** is an `image` whose media is a model. Its settings say how it stands, moves and is shaded, and `seconds` is the clock of the animation in its file. `toonSteps` is rounded to a whole number. `part.<name>.wet` and `part.<name>.puddles` make one of its parts wet as a ground is. In a space its own camera, light, shadow and background don't count.
 
 ## sounds
 

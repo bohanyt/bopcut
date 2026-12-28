@@ -1,7 +1,7 @@
 // What is drawn by both editors, as ops for the first one (docs/agent/models.md). All of it is made up.
 
 /** The made-up files, by the name a clip has. */
-export const FILES = { dice: "dice.glb", ball: "ball.glb", crane: "crane.glb", corners: "corners.png" };
+export const FILES = { dice: "dice.glb", ball: "ball.glb", crane: "crane.glb", corners: "corners.png", place: "place.png", where: "where.png" };
 
 const type = (file) => (file.endsWith(".glb") ? "model" : "image");
 const LONG = { start: 0, duration: 4 };
@@ -20,6 +20,7 @@ const size = (by) => ({ "transform.scaleX": by, "transform.scaleY": by });
 const floor = (params, place = {}) => drawn("floor", "ground3d", { groundShow: "color", groundColor: "#9098a8", ...params }, place);
 const camera = (params, more) => drawn("camera", "camera3d", { cameraElevation: 14, cameraOrbit: -20, cameraDistance: 4.5, ...params }, {}, more);
 const sun = (params, place = at(-500, -700, 500)) => drawn("sun", "light3d", { lightIntensity: 3, lightColor: "#ffe8c8", lightShadow: true, ...params }, place);
+const photo = (params) => ({ ...drawn("place", "light3d", { lightKind: "surroundings", lightRoom: "photo", lightIntensity: 1, ...params }), asset: { path: FILES.place, type: "image", name: "place" } });
 /** The same few things in every space. */
 const things = [
 	seen("corners", at(60, -20, -260, { ...size(0.8), "transform.rotateY": 18 })),
@@ -38,5 +39,10 @@ export const cases = [
 	{ name: "space-lamps", ops: space(floor(), ...things, drawn("red", "light3d", { lightKind: "point", lightColor: "#ff4020", lightIntensity: 3 }, at(-300, -60, 200)), drawn("spot", "light3d", { lightKind: "spot", lightIntensity: 5, lightAngle: 40, lightShadow: true, shadowSoftness: 24 }, at(0, -420, 260)), drawn("dim", "light3d", { lightKind: "ambient", lightIntensity: 0.15 }), camera()) },
 	{ name: "space-sky", ops: space(floor(), ...things, sun(), drawn("around", "light3d", { lightKind: "surroundings", lightColor: "#bcd2ff", lightGround: "#94907c", lightIntensity: 1.3 }), camera({ cameraTone: "natural", cameraExposure: 0.4 })) },
 	{ name: "space-lens", ops: space(floor(), ...things, sun(), camera({ cameraBlur: 45, cameraGlow: 30, cameraCorners: 80, cameraTone: "film" })) },
+	{ name: "floor-mirror", ops: space(floor({ groundColor: "#30343c", groundWet: 1 }), ...things, sun(), camera()) },
+	{ name: "floor-wet", ops: space(floor({ groundColor: "#30343c", groundWet: 0.6, groundPuddles: 0.7, groundPuddleSize: 300 }), ...things, sun(), drawn("around", "light3d", { lightKind: "surroundings", lightColor: "#bcd2ff", lightGround: "#94907c", lightIntensity: 1 }), camera()) },
+	{ name: "floor-where", ops: space({ ...floor({ groundColor: "#30343c", groundWet: 0.9, groundSize: 900 }), asset: { path: FILES.where, type: "image", name: "where" }, name: "where" }, ...things, sun(), camera()) },
+	{ name: "photo", ops: space(floor(), ...things, photo({ lightTurn: 60 }), sun(), camera({ cameraTone: "natural" })) },
+	{ name: "photo-shown", ops: space(floor({ groundColor: "#30343c", groundWet: 0.8, groundSize: 1500 }), ...things, photo({ lightTurn: 100, lightShown: true }), sun({ lightIntensity: 1.5 }), camera({ cameraTone: "natural" })) },
 	{ name: "space-moves", times: [1, 3], ops: space(floor(), ...things, sun(), camera({}, { keyframes: [{ path: "cameraOrbit", time: 0, value: -40, easing: "ease-in-out" }, { path: "cameraOrbit", time: 4, value: 40 }] })) },
 ];

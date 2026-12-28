@@ -1,0 +1,40 @@
+/// The settings of wet floors and of light from a photo: what they are when nobody set them, and with keyframes.
+namespace picture
+
+/// What the one clip of a 3D scene says of `wanted` at a moment, each with a space after it.
+priv fn said_in_space(kind: str, more: str, ticks: i64, wanted: str) -> str fails { project.Damage } {
+    let p = project_of(scene_of("s", "", track_of("t", clip_of("it", kind, 0, 240000, more), false), ",\"space\":\"3d\""))?
+    let media = Media {}
+    media.by_id.insert("street", MediaFacts { is_model: true })
+    let .Some(frame) = frame_at(p, "s", tempo.Time { ticks }, media) else { return "no scene" }
+    for item in frame.items { if item is .Layer(layer) { return settings_said(layer.settings, wanted.split_whitespace()) } }
+    "nothing shows"
+}
+
+priv fn graphic_of(kind: str, params: str, more: str) -> str { ",\"definitionId\":\"$kind\",\"params\":{$params}$more" }
+
+priv fn key_at(id: str, time: i64, value: f64) -> str { "{\"id\":\"$id\",\"time\":$time,\"value\":$value,\"segmentToNext\":\"linear\",\"tangentMode\":\"flat\"}" }
+
+/// Keyframes of `path` from one value at the start to another after 2 seconds, in a straight line.
+priv fn goes(path: str, from: f64, to: f64) -> str {
+    ",\"animations\":{\"$path\":{\"keys\":[${key_at("0", 0, from)},${key_at("1", 240000, to)}]}}"
+}
+
+test "a ground is dry until somebody makes it wet" {
+    let wanted = "groundWet groundPuddles groundPuddleSize mediaId"
+    assert said_in_space("graphic", graphic_of("ground3d", "", ""), 0, wanted)? == "groundWet=0 groundPuddles=0 groundPuddleSize=600 mediaId=% "
+    let wet = graphic_of("ground3d", "\"groundShow\":\"color\",\"groundWet\":0.7,\"groundPuddles\":0.5,\"mediaId\":\"where\"", goes("params.groundWet", 0.25, 0.75))
+    assert said_in_space("graphic", wet, 120000, wanted)? == "groundWet=0.5 groundPuddles=0.5 groundPuddleSize=600 mediaId=where "
+}
+
+test "light from a photo: which one, how far it is turned, and whether it is seen" {
+    let wanted = "lightRoom mediaId lightTurn lightShown"
+    assert said_in_space("graphic", graphic_of("light3d", "", ""), 0, wanted)? == "lightRoom=sky mediaId=% lightTurn=0 lightShown=false "
+    let photo = graphic_of("light3d", "\"lightKind\":\"surroundings\",\"lightRoom\":\"photo\",\"mediaId\":\"place\",\"lightShown\":true", goes("params.lightTurn", 0.0, 90.0))
+    assert said_in_space("graphic", photo, 60000, wanted)? == "lightRoom=photo mediaId=place lightTurn=22.5 lightShown=true "
+}
+
+test "a wet part of a model, also with keyframes alone" {
+    let road = ",\"mediaId\":\"street\",\"params\":{\"part.road.wet\":0.6}"
+    assert said_in_space("image", "$road${goes("part.road.puddles", 0.0, 1.0)}", 60000, "part.road.wet part.road.puddles part.wall.wet")? == "part.road.wet=0.6 part.road.puddles=0.25 part.wall.wet=nothing "
+}
