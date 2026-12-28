@@ -63,6 +63,7 @@ export default async function (page, check) {
 				const box = [width, height, 0, 0];
 				let count = 0;
 				let most = 0;
+				const some = [];
 				for (let i = 0; i < data.length; i += 4) {
 					const off = Math.max(
 						...[0, 1, 2, 3].map((k) => Math.abs(data[i + k] - kept[i + k])),
@@ -75,9 +76,13 @@ export default async function (page, check) {
 					box[3] = Math.max(box[3], y + 1);
 					most = Math.max(most, off);
 					count++;
+					if (count % 3 === 1 && some.length < 12)
+						some.push(
+							`${x},${y}: ${kept.slice(i, i + 4)} whole ${data.slice(i, i + 4)}`,
+						);
 				}
 				return count
-					? `${count} pixels differ, by ${most} of 255 at most, inside ${box}`
+					? `${count} pixels differ, by ${most} of 255 at most, inside ${box} (${some.join("; ")})`
 					: null;
 			}, compare);
 		const acts = {
