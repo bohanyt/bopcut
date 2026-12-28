@@ -113,7 +113,7 @@ const hills = (b: Blocks) => b.box([-24, 0, -24], [-9, 1, -14], { top: "grass", 
 
 type Spots = Record<string, { x: number; z: number; /** How high its floor is. */ y?: number; sit?: boolean; /** Which way one looks there alone, in degrees; 0 is the camera. */ turned?: number; /** The thing it is beside, for whoever looks or points at it. */ looks?: { x: number; y: number; z: number }; /** All of what it is beside, for a shot of it: two corners, and which way its front looks. */ shows?: readonly [readonly [number, number, number], readonly [number, number, number], (readonly [number, number, number])?] }>;
 /** `walls`: how far to the sides, and back, a camera can stand, and from where on it is open to the sides too. */
-export type Setting = { what: string; light: string; walls?: { side: number; back: number; open?: number }; /** How high what stands there rises over the people, in units (the shot far shows all of it). */ rises?: number; spots: Spots };
+export type Setting = { what: string; light: string; walls?: { side: number; back: number; open?: number }; /** How high what stands there rises over the people, in units (the shot far shows all of it). */ rises?: number; /** Of a model of one's own: its named parts, which can go and come. */ parts?: readonly string[]; spots: Spots };
 type Place = Setting & { build: (b: Blocks) => void };
 const OUT: Spots = { "off-left": { x: -5, z: 0 }, "off-right": { x: 5, z: 0 } };
 /** Where people stand in a place that is open all round. */

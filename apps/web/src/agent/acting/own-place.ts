@@ -61,7 +61,7 @@ export function readOwnPlace(glb: Uint8Array, name = "your model"): OwnPlace {
 	for (const spot of Object.values(spots)) if (!spot.y) delete spot.y;
 	const roof = meets(solids, [0, 1.9, 0], [0, REACH, 0]), top = all ? all.to[1] : 0;
 	return {
-		setting: { what: `${name}${parts.length + empties.length ? `, with ${[...parts, ...empties].slice(0, 12).join(", ")}` : ""}`, light: roof ? "room" : "day", ...(walls && { walls }), ...(!roof && top > 4 && { rises: round(top) }), spots },
+		setting: { what: `${name}${parts.length + empties.length ? `, with ${[...parts, ...empties].slice(0, 12).join(", ")}` : ""}`, light: roof ? "room" : "day", ...(walls && { walls }), ...(!roof && top > 4 && { rises: round(top) }), parts: [...boxes.keys()], spots },
 		triangles, parts, empties,
 	};
 }

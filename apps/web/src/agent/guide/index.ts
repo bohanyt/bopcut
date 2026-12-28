@@ -77,6 +77,8 @@ const LISTS = {
 			"Your own model: its origin is the middle, the floor there at 0, the viewer at +z, a person 1.9 tall.",
 			"Each named part is a spot before it (on it when it is low and wide, as a stage). Each named empty is a spot. left, middle, right, back, front are there too. notes in the answer lists them.",
 			'Use the names as any spot: cast at, to of a walk, at of look, point, tap, and on of a shot: {"shot":"thing","on":"Door"}.',
+			'A thing or a named part looks different from a moment on: in the things of a scene, without at: {"what":"Car","state":"broken","from":"it melts","pop":true}. It stays so in the scenes after. pop: it pops in; left out, a cut.',
+			'state: gone, there, or a look of yours, named in things at the top: {"name":"Car","model":"car.glb","states":{"broken":{"hide":["Roof"],"show":["Smoke"]}}}, or {"broken":{"model":"wreck.glb"}}. With at it is how the thing starts: {"what":"Sign","at":"left","state":"gone"} is not there yet.',
 		].join("\n"),
 	},
 	masks: { what: "the shapes of a mask", text: async () => `In masks of set or add: [{type, params?, mode?: add|subtract|intersect}]: params over the shape's own (centerX, centerY, width, height, rotation, feather, inverted), as get_status shows them on a clip. type: ${(await import("../masks")).MASK_TYPES.join(", ")}.` },
@@ -88,7 +90,7 @@ const ALSO: Record<string, string> = Object.fromEntries(Object.entries({
 	narrated: "make_story story storytelling narration narrator narrate recap explainer documentary script voiceover voice-over",
 	act: "acting perform gesturing own-scene character-acting",
 	shots: "shot thing-shot detail inside-shot camera-shots",
-	places: "place places own-place hall set room-model stage-model glb-place",
+	places: "place places own-place hall set room-model stage-model glb-place states thing-state broken appear disappear",
 	keyframes: "keyframe key keys ease easing easings ease-in ease-out ease-in-out smooth motion-path",
 }).flatMap(([topic, words]) => words.split(" ").map((word) => [word, topic])));
 
