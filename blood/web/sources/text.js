@@ -46,6 +46,11 @@ export function lettersOf(text) {
 }
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+/**
+ * Kerning `normal` is the browser's ordinary line, which the property left at `auto` gives. Set to `normal`
+ * the browser also pulls a letter towards the space beside it, as no other text on a page is set.
+ */
+const kerningOf = (kerning) => (kerning === "none" ? "none" : "auto");
 const easeOut = (t) => 1 - (1 - t) * (1 - t) * (1 - t);
 
 function makeCanvas(width, height) {
@@ -153,7 +158,8 @@ export function fontOf(style, px) {
 	const weight = /^(bold|normal|bolder|lighter|[1-9]00)$/.test(asked) ? asked : "normal";
 	const slant = style.fontStyle === "italic" || style.fontStyle === "oblique" ? style.fontStyle : "normal";
 	const family = String(style.fontFamily || "Arial").replace(/["\\]/g, "");
-	return `${slant} ${weight} ${px}px "${family}", sans-serif`;
+	// The order CSS asks for: slant, weight, size, then the families, the browser's own plain font last.
+	return [slant, weight, `${px}px`, JSON.stringify(family)].join(" ").concat(", sans-serif");
 }
 
 const cased = (text, how) => (how === "upper" ? text.toLocaleUpperCase() : how === "lower" ? text.toLocaleLowerCase() : text);
@@ -209,7 +215,7 @@ export class Texts {
 		this.#font = key;
 		ink.font = font;
 		if ("letterSpacing" in ink) ink.letterSpacing = `${spacing}px`;
-		if ("fontKerning" in ink) ink.fontKerning = kerning === "none" ? "none" : "normal";
+		if ("fontKerning" in ink) ink.fontKerning = kerningOf(kerning);
 		if (this.#fonts && !this.#asked.has(font)) {
 			// A font that is not there yet is asked for; when it comes, `loadingdone` paints the texts again.
 			this.#asked.add(font);
@@ -381,8 +387,8 @@ export class Texts {
 				word.line = line;
 				line.grow = Math.max(line.grow, word.scale);
 				if (isEven && !line.isMixed) {
-					// The width of all before it, as the browser sets the line.
-					word.at = this.#width(prefix);
+					// Where the browser sets it in the whole line: the space before it may pull it closer.
+					word.at = this.#width(prefix + word.text) - this.#width(word.text);
 					prefix += `${word.text} `;
 				} else {
 					word.at = x;
@@ -472,7 +478,7 @@ export class Texts {
 		place(ink);
 		ink.font = fontOf(style, px);
 		if ("letterSpacing" in ink) ink.letterSpacing = `${style.letterSpacing}px`;
-		if ("fontKerning" in ink) ink.fontKerning = style.fontKerning === "none" ? "none" : "normal";
+		if ("fontKerning" in ink) ink.fontKerning = kerningOf(style.fontKerning);
 		ink.textBaseline = "alphabetic";
 		ink.lineJoin = "round";
 		ink.lineCap = "round";
@@ -499,7 +505,7 @@ export class Texts {
 			const wide = pass === "outer" ? outer : pass === "inner" ? inner : 0;
 			if (pass !== "fill" && !(wide > 0)) continue;
 			for (const p of pieces) {
-				if (!(p.alpha > 0) || p.text === "") continue;
+				if (!(p.alpha > 0) || p.text === "" || !(p.pen > 0)) continue;
 				ink.save();
 				ink.globalAlpha = p.alpha;
 				if (p.blur > 0 && "filter" in ink) ink.filter = `blur(${p.blur * q}px)`;
@@ -701,8 +707,9 @@ export class Texts {
 						if (here < 1 && !single) {
 							const pool = line.words.flatMap((w) => w.letters).filter((l) => STRONG.test(l) || /\d/.test(l));
 							if (pool.length) {
-								piece.maxWidth = piece.width;
+								// In the middle of the room of the letter it stands for, at its own width.
 								piece.text = pool[(Math.imul(now.step * 2654435761 + (word.first + i) * 40503, 2246822519) >>> 8) % pool.length];
+								piece.x = piece.cx - (this.#width(piece.text) * word.scale) / 2;
 							}
 						}
 					} else if (now.kind === "write-on") {

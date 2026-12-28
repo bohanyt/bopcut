@@ -47,11 +47,16 @@ export class Join {
 	left = { sources: 0, spaces: 0 };
 	#sources;
 	#of = new WeakMap();
+	/** The frame of the reader whose layers are joined now. */
+	#within = null;
 
 	/**
 	 * `sources` says where pictures come from. Each answers a source of the drawer (`{ image, slot, version }`,
 	 * `{ texture }`, `{ pixels }`, `{ color }`) or nothing when there is none yet:
-	 *   layer(layer)     for a layer of the reader: its `source`, `name`, `time`, `settings`, `typed`, `words` … say what
+	 *   begin()          is told that a frame begins, before anything of it is asked
+	 *   layer(layer, frame)  for a layer of the reader: its `source`, `name`, `time`, `settings`, `typed`, `words` … say
+	 *                    what; `frame` is the frame of the reader it stands in. Where the frame does not say how large
+	 *                    the layer is, as for a text, the source says it: `size`, in pixels of that frame
 	 *   picture(picture) for a picture of a blurred background: `kind`, `name`, `time`
 	 *   space(frame, layer)  for a frame whose layers stand in one 3D space; `layer` is the compound clip it is, or null
 	 *   lut(mediaId)     is told each colour table an effect names
@@ -65,6 +70,7 @@ export class Join {
 		this.stamp++;
 		this.left.sources = 0;
 		this.left.spaces = 0;
+		this.#sources.begin?.();
 		return this.#frame(read, null);
 	}
 
@@ -98,10 +104,14 @@ export class Join {
 			return f;
 		}
 		f.background = this.#background(read, f);
+		const outside = this.#within;
 		for (const item of read.items) {
+			// A compound clip among the items joins its own frame; after it this one goes on.
+			this.#within = read;
 			const out = this.#item(item);
 			if (out) f.items.push(out);
 		}
+		this.#within = outside;
 		return f;
 	}
 
@@ -152,12 +162,12 @@ export class Join {
 			source = this.#sources.space?.(read.frame, read) ?? null;
 			if (!source) this.left.spaces++;
 		} else {
-			source = this.#sources.layer?.(read) ?? null;
+			source = this.#sources.layer?.(read, this.#within) ?? null;
 			if (!source) this.left.sources++;
 		}
 		if (!source && !always) return null;
 		layer.source = source ?? NOTHING;
-		if (read.width === null || read.height === null) layer.size = undefined;
+		if (read.width === null || read.height === null) layer.size = source?.size;
 		else {
 			layer.box[0] = read.width;
 			layer.box[1] = read.height;

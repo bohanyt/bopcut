@@ -92,21 +92,23 @@ report.paint = async (c) => {
 };
 
 /**
- * The same text painted for half the size on the screen, against the one painted for the whole size. Both are
- * brought to half the whole one's pixels by the browser: the small one is painted for the next size of the
- * ladder, not for half exactly.
+ * The same text painted for half the size on the screen, against the one painted for the whole size and made
+ * half as large by the browser. Both have the middle of the text in their own middle, so they are laid middle
+ * on middle. Also answers how far the sizes they say for the frame are apart.
  */
-report.half = async (c) => {
-	const whole = new Texts().source(layerOf(c), c.frame, 1).image;
-	const small = new Texts().source(layerOf(c), c.frame, 0.5).image;
-	const [w, h] = [whole.width >> 1, whole.height >> 1];
-	const sized = (picture) => {
+report.half = (c) => {
+	const whole = new Texts().source(layerOf(c), c.frame, 1);
+	const small = new Texts().source(layerOf(c), c.frame, 0.5);
+	const [w, h] = [small.image.width, small.image.height];
+	const laid = (picture, k) => {
 		const ink = new OffscreenCanvas(w, h).getContext("2d");
 		ink.imageSmoothingQuality = "high";
-		ink.drawImage(picture, 0, 0, w, h);
+		const [pw, ph] = [picture.width * k, picture.height * k];
+		ink.drawImage(picture, (w - pw) / 2, (h - ph) / 2, pw, ph);
 		return ink.getImageData(0, 0, w, h).data;
 	};
-	return psnr(sized(whole), sized(small));
+	const k = small.image.width / small.size[0] / (whole.image.width / whole.size[0]);
+	return { psnr: psnr(laid(whole.image, k), laid(small.image, 1)), apart: Math.max(Math.abs(whole.size[0] - small.size[0]), Math.abs(whole.size[1] - small.size[1])), pixels: k };
 };
 
 /** What is painted while things change: a word that comes in, a text that grows. */

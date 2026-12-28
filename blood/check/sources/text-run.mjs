@@ -37,8 +37,8 @@ try {
 		t.check(isRight, c.name, notes.join(", "));
 	}
 	for (const name of ["caption", "caption-arabic", "box-block", "lines-left"]) {
-		const db = await tab.evaluate((x) => window.check.half(x), CASES.find((c) => c.name === name));
-		t.check(db >= LEAST.half, `${name} for half the size against the whole one made as small`, `${db.toFixed(1)} dB`);
+		const half = await tab.evaluate((x) => window.check.half(x), CASES.find((c) => c.name === name));
+		t.check(half.psnr >= LEAST.half && half.apart <= 4, `${name} for half the size against the whole one made as small`, `${half.psnr.toFixed(1)} dB, ${half.pixels} of the pixels, sizes in the frame ${half.apart.toFixed(2)} apart`);
 	}
 	const changes = await tab.evaluate((x) => window.check.changes(x), CASES.find((c) => c.name === "caption"));
 	t.check(changes.still === 0, "a text that stands still is painted once", `${changes.still} more`);
