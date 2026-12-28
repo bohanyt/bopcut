@@ -55,7 +55,7 @@ The model for captions from speech runs with a library that `web/speech/get.mjs`
 | Part | From | Licence | Text of the licence |
 | --- | --- | --- | --- |
 | `transformers.min.js` 4.3.2 | [transformers.js](https://github.com/huggingface/transformers.js), by Hugging Face, not changed | Apache-2.0 | `web/speech/lib/transformers.LICENSE` |
-| `ort-wasm-simd-threaded.mjs` and `.wasm` 1.31.0-dev.20260914-8d85527a0 | [onnxruntime](https://github.com/microsoft/onnxruntime), not changed | MIT, Copyright (c) Microsoft Corporation | `LICENSE` in its repository. The package has none, so a release has to put it beside the files |
+| `ort-wasm-simd-threaded.mjs` and `.wasm` 1.31.0-dev.20260914-8d85527a0 | [onnxruntime](https://github.com/microsoft/onnxruntime), not changed | MIT, Copyright (c) Microsoft Corporation | `app/onnxruntime-LICENSE.txt`, the one of its repository: its package has none |
 
 ## Fetched when a person asks for it
 

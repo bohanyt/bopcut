@@ -15,8 +15,13 @@ STOP
 WHERE THINGS ARE
   Windows: %LOCALAPPDATA%\bopcut-next
   Linux:   ~/.local/share/bopcut-next
-  Projects, the log (log.txt) and the tools that were fetched. Delete that folder and this one, and nothing is left.
+  Projects, the log (log.txt) and the tools that were fetched.
   Set BOPCUT_NEXT_DATA to another folder to keep it there.
+
+REMOVE
+  Windows: open "Remove the editor.vbs".
+  Linux:   sh remove-the-editor.sh
+  It asks about your projects, and keeps them unless you say otherwise.
 
   It never reads or changes the projects of the present bopcut by itself. To see what would come over:
     app\node.exe app\blood\app\takeover.js --from FOLDER_OF_THE_OTHER_WORKSPACE

@@ -27,11 +27,13 @@ import { foldersHandler } from "../server/folders-http.js";
 import { givenHandler } from "../server/given-http.js";
 import { serve } from "../server/http.js";
 import { mediaHandler } from "../server/media-http.js";
+import { modelsHandler } from "../server/models-http.js";
 import { Outside } from "../server/outside.js";
 import { projectsHandler } from "../server/projects-http.js";
 import { startRooms } from "../server/server.js";
 import { soundsHandler } from "../server/sounds-http.js";
 import { versionsHandler } from "../server/versions-http.js";
+import { voiceHandler } from "../server/voice-http.js";
 import { pagesHandler } from "./pages.js";
 import { getTools, usePaths } from "./tools.js";
 import { showIcon, showTrouble } from "./tray.js";
@@ -121,9 +123,11 @@ export async function start({ data, port: asked, program = blood, modules = { co
 		response.end(JSON.stringify({ editor: NAME, mark }));
 		return true;
 	};
-	const also = [alive, mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), agentHandler(agents), pagesHandler(agents, { program, packages })];
+	const models = modelsHandler({ root });
+	const also = [alive, mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), voiceHandler(agents), models, agentHandler(agents), pagesHandler(agents, { program, packages })];
 	const letGo = async () => {
 		agents.close();
+		models.close();
 		await rooms.close();
 	};
 	for (const port of portsOf(data, asked)) {
