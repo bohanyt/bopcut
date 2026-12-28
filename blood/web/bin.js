@@ -4,7 +4,9 @@ import { ready, send } from "./bridge.js";
 import { media, SECOND } from "./media.js";
 import { openProject, takeIn } from "./projects.js";
 
-const TYPES = "video/*,audio/*,image/*,.json";
+const TYPES = "video/*,audio/*,image/*,.cube,.json";
+/** What stands on the tile of a file that has no length. */
+const CORNERS = { image: "", lut: "LUT", model: "3D" };
 
 let nextTicket = 1;
 /** Files that go in together have the same number, so that they go in one after another. */
@@ -25,9 +27,10 @@ export function binParts([bring, , hint, missing]) {
 		kind: "tile",
 		key: info.id,
 		label: info.name,
-		side: what === "image" ? "" : clock(info.len / SECOND),
+		side: CORNERS[what] ?? clock(info.len / SECOND),
 		media: info.id,
-		drag: true,
+		drag: what !== "model",
+		on: what !== "model",
 	}));
 	for (const { id, name } of media.gone)
 		tiles.push({ kind: "tile", key: id, label: name, side: missing, media: id, on: false });
@@ -39,6 +42,8 @@ export function binParts([bring, , hint, missing]) {
 export function binDid({ does, key }) {
 	if (does !== "press") return;
 	if (key === "import") chooseFiles();
+	// A table of colors goes on the selected clips, as a press in the panel of the looks does.
+	else if (media.get(key)?.what === "lut") send({ kind: "panel", place: "bin", feature: "looks", does: "press", key: `lut:${key}` });
 	// Pictures go after the end of the main track, sound to the playhead.
 	else placeFile(key, 0, 0, newDrop());
 }
@@ -76,6 +81,10 @@ export const takeTicket = () => nextTicket++;
 export function placeFile(id, x, y, drop = 0) {
 	const file = media.get(id);
 	if (!file || !ready()) return;
+	if (file.what === "lut") {
+		send({ kind: "tile", feature: "looks", key: `lut:${id}`, x, y });
+		return;
+	}
 	const ticket = takeTicket();
 	send({ kind: "dropped", ticket, name: file.info.name, x, y, drop });
 	send({ kind: "opened", ticket, what: file.what, media: file.info });

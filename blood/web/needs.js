@@ -1,6 +1,7 @@
 // Some presses can't be done by a feature alone: a clip has to be heard first, or a picture taken out of a video.
 // The answer says so and has the message to send then: `{ needs, clips, settings, media, time, send }`
-// (sound/README.md, "What has to be heard first", and scenes/README.md for covers).
+// (sound/README.md, "What has to be heard first", scenes/README.md for covers, and place/README.md, "A point that
+// has to be measured").
 import { onMade, openFilm, projectHost, report, send } from "./bridge.js";
 import { Reader, Room } from "./frame/read.js";
 import { withFrame } from "./frames.js";
@@ -34,7 +35,8 @@ export function fillNeeds() {
 
 const note = (text) => send({ kind: "note", text });
 
-async function fill({ needs = [], clips = [], settings, media: file, time, send: message }) {
+async function fill(got) {
+	const { needs = [], clips = [], settings, media: file, time, send: message } = got;
 	const host = projectHost();
 	const { path } = report();
 	const { v: _, do: name, mode: __, ...fields } = message;
@@ -50,6 +52,10 @@ async function fill({ needs = [], clips = [], settings, media: file, time, send:
 	if (needs.includes("places")) {
 		note(say("Listening", "Mendengarkan"));
 		fields.places = await placesFor(clips);
+	}
+	if (needs.includes("path")) {
+		fields.path = await pathOf(got, goOn);
+		if (!fields.path) return;
 	}
 	if (!needs.includes("measured")) {
 		if (goOn()) await post(name, fields);
@@ -169,6 +175,38 @@ async function wholeFile(clip, hear) {
 		return await hear(mix.render(0, seconds), { rate: mix.rate });
 	} finally {
 		mix.close();
+	}
+}
+
+/** The way of a point through a video, or null when the person stopped it or went elsewhere. */
+async function pathOf(asked, goOn) {
+	const url = media.get(asked.media)?.url;
+	if (!url) throw Error(say("This file is gone.", "File ini sudah tidak ada."));
+	const stop = new AbortController();
+	const onKey = (event) => {
+		if (event.key !== "Escape") return;
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		stop.abort();
+	};
+	window.addEventListener("keydown", onKey, true);
+	let said = -1;
+	const told = (share) => {
+		if (!goOn()) return stop.abort();
+		const now = Math.floor(share * 100);
+		if (now === said) return;
+		said = now;
+		note(say(`Following ${now}%. Esc stops it.`, `Mengikuti ${now}%. Esc untuk berhenti.`));
+	};
+	try {
+		told(0);
+		const { wayOf } = await import("./follow.js");
+		return await wayOf(url, asked, { told, signal: stop.signal });
+	} catch (error) {
+		if (stop.signal.aborted) return null;
+		throw error;
+	} finally {
+		window.removeEventListener("keydown", onKey, true);
 	}
 }
 

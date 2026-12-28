@@ -32,16 +32,13 @@ export const media = {
 	get: (id) => files.get(id),
 	all: () => [...files.values()],
 	/**
-	 * Adds a file, and answers its `info` for the interface. `what` is "video", "image" or "sound".
+	 * Adds a file, and answers its `info` for the interface. `what` is "video", "image", "sound", "lut" (a table of colors) or "model" (3D).
 	 * It is at `url`, or is made up: then `paint(ink, width, height, seconds)` draws it. The `width` and
 	 * `height` of its picture are as it is seen, and `silent` is a video without sound. `credit`: who made it, for the description.
 	 */
 	add({ id, name, what, seconds, url, paint, width, height, silent, credit }) {
 		const length = what === "image" ? seconds || PICTURE : Math.max(seconds || 0, 0.001);
-		const count =
-			what === "sound"
-				? 0
-				: Math.max(1, Math.round(what === "image" ? 1 : length * PICTURES));
+		const count = what === "image" ? 1 : what === "video" ? Math.max(1, Math.round(length * PICTURES)) : 0;
 		const file = { what, url, paint, seconds: length, width, height, silent, credit };
 		file.film = filmOf(file, count);
 		file.info = {

@@ -635,6 +635,9 @@ function drawSample(word, label, look) {
 	});
 }
 
+/** What a file without a film strip is drawn as. */
+const DRAWINGS = { image: "image", lut: "effect", model: "model" };
+
 function tile({ key, media: id, drag }, { press }, feature) {
 	const picture = make("canvas", { width: 128, height: 72 });
 	const corner = make("span", { className: "side" });
@@ -675,7 +678,7 @@ function tile({ key, media: id, drag }, { press }, feature) {
 			const film = file?.film;
 			if (!film?.count) {
 				const plays = source() && source() === heard();
-				const drawing = plays ? "pause" : sound ? "sound" : !id ? "effect" : file?.what === "image" ? "image" : "sound";
+				const drawing = plays ? "pause" : sound ? "sound" : id ? (DRAWINGS[file?.what] ?? "sound") : "effect";
 				if (drawn !== drawing) {
 					drawn = drawing;
 					face.querySelector("svg.kind")?.remove();

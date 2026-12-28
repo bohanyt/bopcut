@@ -6,7 +6,7 @@ import { givenBy } from "./projects.js";
 
 /** The features whose presses want the words of every file. The server has them. */
 const WORDS = new Set(["text"]);
-const KINDS = { video: "video", image: "image", sound: "audio" };
+const KINDS = { video: "video", image: "image", sound: "audio", lut: "lut", model: "model" };
 
 const know = (field, value, by = tell) => by({ kind: "known", field, json: JSON.stringify(value) });
 
@@ -16,7 +16,7 @@ export const fileList = () => [
 		id: info.id,
 		name: info.name,
 		kind: KINDS[what],
-		...(what !== "image" && { length: info.len / SECOND || seconds }),
+		...((what === "video" || what === "sound") && { length: info.len / SECOND || seconds }),
 		...(width > 0 && height > 0 && { width, height }),
 		...(silent && { silent }),
 		...(credit && { credit }),

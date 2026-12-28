@@ -1,10 +1,17 @@
-// Looks into a picture, video or sound the user dropped.
+// Looks into a picture, video, sound or table of colors the user dropped.
 import { lengthOf, openVideo } from "./frames.js";
 import { PICTURE } from "./media.js";
+
+/** Browsers know no type for these. */
+export const isTable = (file) => /\.cube$/i.test(file.name);
 
 /** Answers what `media.add` needs, or throws an Error whose text the user may read. */
 export async function openFile(file) {
 	const kind = file.type.split("/")[0];
+	if (isTable(file)) {
+		if (!/^\s*LUT_[13]D_SIZE\s+\d+/im.test(await file.text())) throw Error("it has no table of colors");
+		return { id: crypto.randomUUID(), name: file.name, what: "lut", url: URL.createObjectURL(file) };
+	}
 	if (!["image", "video", "audio"].includes(kind))
 		throw Error("this kind of file is not supported");
 	const url = URL.createObjectURL(file);

@@ -1,6 +1,7 @@
 // Files dropped on the page. The interface hears of a drop at once, and gets the file when it is open.
 import { ready, send } from "./bridge.js";
 import { bringIn, newDrop, placeFile, takeTicket } from "./bin.js";
+import { isTable } from "./open-file.js";
 import { TILE } from "./panel.js";
 import { positionIn } from "./pointer.js";
 import { openProject, takeIn } from "./projects.js";
@@ -55,6 +56,15 @@ function putTile({ feature, key }, [x, y]) {
 }
 
 async function take(file, x, y, drop) {
+	if (isTable(file)) {
+		try {
+			const taken = await takeIn(file);
+			if (taken) placeFile(taken.info.id, x, y);
+		} catch (error) {
+			send({ kind: "note", text: `Can't open ${file.name}: ${error.message}` });
+		}
+		return;
+	}
 	const ticket = takeTicket();
 	send({ kind: "dropped", ticket, name: file.name, x, y, drop });
 	try {
