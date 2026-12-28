@@ -1,0 +1,210 @@
+// How a whole picture moved since the one before: sideways, up and down, turned and nearer. Many small spots are looked
+// for in the next picture, and what most of them agree on is the camera; the others belong to somebody who walks by.
+
+import { halves } from "./match.js";
+
+/** One spot is looked for in each field of so many across; and how far around it is compared, in points. */
+const ACROSS = 14;
+const AROUND = 6;
+/** A spot must have this much to hold on to, in steps of light a point, in the direction with the least. */
+const CORNER = 1.5;
+/** So many points a spot may be off what the others say, at first. */
+const OFF = 1.2;
+const GUESSES = 160;
+
+/** The best spot of each field: where the light changes most in every direction. */
+export function spotsOf({ width, height, data }) {
+	const down = Math.max(3, Math.round((ACROSS * height) / width));
+	const [xx, yy, xy] = [0, 0, 0].map(() => new Float32Array(width * height));
+	for (let y = 1; y < height - 1; y++)
+		for (let x = 1; x < width - 1; x++) {
+			const i = y * width + x;
+			const [gx, gy] = [(data[i + 1] - data[i - 1]) / 2, (data[i + width] - data[i - width]) / 2];
+			xx[i] = gx * gx;
+			yy[i] = gy * gy;
+			xy[i] = gx * gy;
+		}
+	// Sums over any box in four looks.
+	const summed = (from) => {
+		const out = new Float64Array((width + 1) * (height + 1));
+		for (let y = 0; y < height; y++) for (let x = 0, line = 0; x < width; x++) out[(y + 1) * (width + 1) + x + 1] = out[y * (width + 1) + x + 1] + (line += from[y * width + x]);
+		return (x0, y0, x1, y1) => out[y1 * (width + 1) + x1] - out[y0 * (width + 1) + x1] - out[y1 * (width + 1) + x0] + out[y0 * (width + 1) + x0];
+	};
+	const sums = [xx, yy, xy].map(summed);
+	const [r, edge] = [3, AROUND + 3];
+	const n = (2 * r + 1) ** 2;
+	const out = [];
+	for (let row = 0; row < down; row++)
+		for (let col = 0; col < ACROSS; col++) {
+			let best = { least: CORNER * CORNER };
+			const [x0, x1] = [col, col + 1].map((c) => Math.round(edge + (c / ACROSS) * (width - 2 * edge)));
+			const [y0, y1] = [row, row + 1].map((c) => Math.round(edge + (c / down) * (height - 2 * edge)));
+			for (let y = y0; y < y1; y += 2)
+				for (let x = x0; x < x1; x += 2) {
+					const [a, b, c] = sums.map((sum) => sum(x - r, y - r, x + r + 1, y + r + 1) / n);
+					const least = (a + b) / 2 - Math.hypot((a - b) / 2, c);
+					if (least > best.least) best = { least, x, y };
+				}
+			if (best.x !== undefined) out.push([best.x, best.y]);
+		}
+	return out;
+}
+
+/** The light at a place between the points. */
+function look({ width, height, data }, x, y) {
+	const [ix, iy] = [Math.max(0, Math.min(width - 2, Math.floor(x))), Math.max(0, Math.min(height - 2, Math.floor(y)))];
+	const [fx, fy] = [Math.max(0, Math.min(1, x - ix)), Math.max(0, Math.min(1, y - iy))];
+	const i = iy * width + ix;
+	const top = data[i] + (data[i + 1] - data[i]) * fx;
+	return top + (data[i + width] + (data[i + width + 1] - data[i + width]) * fx - top) * fy;
+}
+
+const SIDE = 2 * AROUND + 1;
+const [WAS, RISE_X, RISE_Y] = [0, 0, 0].map(() => new Float32Array(SIDE * SIDE));
+
+/** Where a spot of one picture is in the next one, from a guess on: its place, or null when it is not found. */
+function moved(before, after, [x, y], [gx, gy]) {
+	let [dx, dy] = [gx, gy];
+	for (let level = before.length - 1; level >= 0; level--) {
+		const [from, to, shrink] = [before[level], after[level], 2 ** level];
+		const [px, py] = [(x + 0.5) / shrink - 0.5, (y + 0.5) / shrink - 0.5];
+		let [xx, yy, xy, mean] = [0, 0, 0, 0];
+		for (let v = -AROUND, i = 0; v <= AROUND; v++)
+			for (let u = -AROUND; u <= AROUND; u++, i++) {
+				WAS[i] = look(from, px + u, py + v);
+				mean += WAS[i];
+				RISE_X[i] = (look(from, px + u + 1, py + v) - look(from, px + u - 1, py + v)) / 2;
+				RISE_Y[i] = (look(from, px + u, py + v + 1) - look(from, px + u, py + v - 1)) / 2;
+				xx += RISE_X[i] * RISE_X[i];
+				yy += RISE_Y[i] * RISE_Y[i];
+				xy += RISE_X[i] * RISE_Y[i];
+			}
+		mean /= WAS.length;
+		const whole = xx * yy - xy * xy;
+		if (!(whole > 1e-3 * xx * yy)) {
+			// Too plain when it is so small: the finer picture decides.
+			if (level > 0) continue;
+			return null;
+		}
+		for (let round = 0; round < 10; round++) {
+			const [qx, qy] = [px + dx / shrink, py + dy / shrink];
+			if (qx < 0 || qy < 0 || qx > to.width - 1 || qy > to.height - 1) return null;
+			let now = 0;
+			for (let v = -AROUND; v <= AROUND; v++) for (let u = -AROUND; u <= AROUND; u++) now += look(to, qx + u, qy + v);
+			// Somebody turned the light up a little: only the pattern counts.
+			const lighter = now / WAS.length - mean;
+			let [bx, by, off] = [0, 0, 0];
+			for (let v = -AROUND, i = 0; v <= AROUND; v++)
+				for (let u = -AROUND; u <= AROUND; u++, i++) {
+					const d = WAS[i] - look(to, qx + u, qy + v) + lighter;
+					bx += d * RISE_X[i];
+					by += d * RISE_Y[i];
+					off += Math.abs(d);
+				}
+			const [sx, sy] = [(yy * bx - xy * by) / whole, (xx * by - xy * bx) / whole];
+			dx += sx * shrink;
+			dy += sy * shrink;
+			if (Math.hypot(sx, sy) < 0.01) {
+				if (level === 0 && off / WAS.length > 14) return null;
+				break;
+			}
+		}
+	}
+	return Math.hypot(dx - gx, dy - gy) < 0.25 * after[0].width ? [x + dx, y + dy] : null;
+}
+
+/** The move that takes places to others best, each heard as its weight says: `[x, y, a, b]` about the middle of the picture. */
+function fitted(pairs, weights) {
+	let [n, mx, my, tx, ty] = [0, 0, 0, 0, 0];
+	pairs.forEach(([x, y, u, v], i) => {
+		const w = weights[i];
+		n += w;
+		mx += w * x;
+		my += w * y;
+		tx += w * u;
+		ty += w * v;
+	});
+	if (!(n > 0)) return null;
+	[mx, my, tx, ty] = [mx / n, my / n, tx / n, ty / n];
+	let [square, along, aside] = [0, 0, 0];
+	pairs.forEach(([x, y, u, v], i) => {
+		const w = weights[i];
+		square += w * ((x - mx) ** 2 + (y - my) ** 2);
+		along += w * ((x - mx) * (u - tx) + (y - my) * (v - ty));
+		aside += w * ((x - mx) * (v - ty) - (y - my) * (u - tx));
+	});
+	const [a, b] = square > 0 ? [along / square, aside / square] : [1, 0];
+	return [tx - (a * mx - b * my), ty - (b * mx + a * my), a, b];
+}
+const offOf = ([dx, dy, a, b], [x, y, u, v]) => Math.hypot(dx + a * x - b * y - u, dy + b * x + a * y - v);
+
+/** What most of the pairs agree on, and which share of them does. */
+export function agreed(pairs) {
+	if (pairs.length < 4) return { move: [0, 0, 1, 0], share: 0 };
+	let seed = 1;
+	const any = () => (seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) % pairs.length;
+	let [move, most] = [null, -1];
+	for (let guess = 0; guess < GUESSES; guess++) {
+		const [i, k] = [any(), any()];
+		if (i === k || Math.hypot(pairs[i][0] - pairs[k][0], pairs[i][1] - pairs[k][1]) < 20) continue;
+		const one = fitted([pairs[i], pairs[k]], [1, 1]);
+		if (!one || Math.abs(Math.hypot(one[2], one[3]) - 1) > 0.25) continue;
+		let sum = 0;
+		for (const pair of pairs) sum += Math.max(0, 1 - offOf(one, pair) / OFF);
+		if (sum > most) [move, most] = [one, sum];
+	}
+	if (!move) return { move: [0, 0, 1, 0], share: 0 };
+	let limit = OFF;
+	for (let round = 0; round < 8; round++) {
+		const offs = pairs.map((pair) => offOf(move, pair));
+		const near = offs.filter((off) => off < limit).sort((a, b) => a - b);
+		if (near.length < 4) break;
+		// Twice as far off as is usual is far; a spot is never better than a fiftieth of a point.
+		limit = Math.min(OFF, Math.max(0.05, 4 * near[near.length >> 1]));
+		move = fitted(pairs, offs.map((off) => (off < limit ? (1 - (off / limit) ** 2) ** 2 : 0))) ?? move;
+	}
+	return { move, share: pairs.filter((pair) => offOf(move, pair) < OFF / 2).length / pairs.length };
+}
+
+/** Goes through the pictures of a film: `next` answers how the picture moved since the one before, about its middle. */
+export class Shake {
+	#before = null;
+	#spots = [];
+	#guess = [0, 0, 1, 0];
+
+	/** `x`, `y` in points of the small picture, `turn` in degrees clockwise, `scale` 1 for as near as before, `sure` 0 to 1. */
+	next(picture) {
+		const pictures = halves(picture, 5);
+		const before = this.#before;
+		const spots = this.#spots;
+		this.#before = pictures;
+		this.#spots = spotsOf(picture);
+		if (!before || before[0].width !== picture.width || before[0].height !== picture.height) return { x: 0, y: 0, turn: 0, scale: 1, sure: before ? 0 : 1 };
+		const [mx, my] = [(picture.width - 1) / 2, (picture.height - 1) / 2];
+		const found = (guess) => {
+			const pairs = [];
+			for (const [x, y] of spots) {
+				const [u, v] = [x - mx, y - my];
+				const to = moved(before, pictures, [x, y], [guess[0] + (guess[2] - 1) * u - guess[3] * v, guess[1] + guess[3] * u + (guess[2] - 1) * v]);
+				if (to) pairs.push([u, v, to[0] - mx, to[1] - my]);
+			}
+			return { pairs, ...agreed(pairs) };
+		};
+		let best = found(this.#guess);
+		// It went on in another way than before.
+		if (best.share < 0.5) {
+			const other = found([0, 0, 1, 0]);
+			if (other.share * other.pairs.length > best.share * best.pairs.length) best = other;
+		}
+		const agree = best.share * best.pairs.length;
+		const sure = Math.min(1, best.share * 1.4) * Math.min(1, agree / 16) * Math.min(1, (2 * best.pairs.length) / Math.max(1, spots.length));
+		if (sure < 0.15) {
+			// Nothing says how it moved: another scene, or a plain picture.
+			this.#guess = [0, 0, 1, 0];
+			return { x: 0, y: 0, turn: 0, scale: 1, sure: 0 };
+		}
+		this.#guess = best.move;
+		const [x, y, a, b] = best.move;
+		return { x, y, turn: (Math.atan2(b, a) * 180) / Math.PI, scale: Math.hypot(a, b), sure };
+	}
+}

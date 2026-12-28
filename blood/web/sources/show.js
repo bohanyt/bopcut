@@ -3,10 +3,13 @@
 import { Reader, Room } from "../frame/read.js";
 import { Player } from "../player/player.js";
 import { exportFilm } from "./export.js";
+import { savedFrame } from "./frame.js";
+import { Quality } from "./quality.js";
 import { Mix } from "./sound.js";
 import { Sources } from "./sources.js";
 
 export { openFilm } from "./film.js";
+export { QUALITIES } from "./quality.js";
 
 /** A second, in the ticks of the timeline. */
 const SECOND = 120000;
@@ -182,15 +185,20 @@ export class Show {
 	#stale = true;
 	#noted = 0;
 	#isClosed = false;
-	#exported = [];
+	#quality = new Quality();
+	/** The pixels there is room for; the canvas has a share of them. */
+	#place;
 
 	/** See README.md. */
 	static async open(options) {
 		return new Show(options, options.device ?? (await newDevice()));
 	}
 
-	constructor({ canvas, film, address, told, device, context, output, space, photoBytes }, card) {
+	constructor({ canvas, film, address, told, device, context, output, space, photoBytes, quality = "full" }, card) {
 		this.#canvas = canvas;
+		this.#place = [canvas.width, canvas.height];
+		this.#quality.name = quality;
+		[canvas.width, canvas.height] = this.#wanted();
 		this.#film = film;
 		this.#made = film.made;
 		this.#ownsDevice = !device;
@@ -269,10 +277,39 @@ export class Show {
 	}
 
 	resize(width, height) {
-		[this.#canvas.width, this.#canvas.height] = [width, height].map((side) => (Number.isFinite(side) ? Math.max(1, Math.round(side)) : 1));
-		this.#player.resize(this.#canvas.width, this.#canvas.height);
-		this.#sources.scale = this.#canvas.width / this.#film.width;
+		this.#place = [width, height].map((side) => (Number.isFinite(side) ? Math.max(1, Math.round(side)) : 1));
+		this.#fit();
 		this.#draw(true);
+	}
+
+	/** How many of the pixels it draws: "full", "half", "quarter" or "automatic". Of the preview alone. */
+	get quality() {
+		return this.#quality.name;
+	}
+
+	set quality(name) {
+		this.#quality.name = name;
+		if (this.#fit()) this.#draw(true);
+	}
+
+	/** The share of the width and the height that is drawn now. */
+	get share() {
+		return this.#quality.share(this.playing);
+	}
+
+	#wanted() {
+		return this.#place.map((side) => Math.max(1, Math.round(side * this.share)));
+	}
+
+	/** Gives the canvas the size it should have now. True when that is another one. */
+	#fit() {
+		const [width, height] = this.#wanted();
+		// The film may have another size than before.
+		this.#sources.scale = width / this.#film.width;
+		if (width === this.#canvas.width && height === this.#canvas.height) return false;
+		[this.#canvas.width, this.#canvas.height] = [width, height];
+		this.#player.resize(width, height);
+		return true;
 	}
 
 	/** Shows the picture of a second. While it plays, it goes on from there. */
@@ -289,7 +326,8 @@ export class Show {
 		this.#playing = run;
 		this.#seconds = momentOf(seconds);
 		this.#looked = -1;
-		this.#draw();
+		this.#quality.begin();
+		this.#draw(this.#fit());
 		this.#look(this.#seconds);
 		try {
 			await this.#mix.play(this.#seconds);
@@ -298,7 +336,7 @@ export class Show {
 			throw e;
 		}
 		if (this.#playing !== run) return;
-		const step = () => {
+		const step = (at) => {
 			if (this.#playing !== run) return;
 			const now = this.#mix.time ?? this.#seconds;
 			const end = this.#film.seconds;
@@ -309,7 +347,7 @@ export class Show {
 				return;
 			}
 			this.#seconds = now;
-			this.#draw();
+			this.#draw(this.#quality.tick(at, this.#film.fps || 30) && this.#fit());
 			if (Math.abs(now - this.#looked) >= LOOK) this.#look(now);
 			requestAnimationFrame(step);
 		};
@@ -321,6 +359,8 @@ export class Show {
 		if (this.#playing) this.#seconds = this.time;
 		this.#playing = 0;
 		this.#mix.stop();
+		// What was drawn smaller to keep up is drawn whole now.
+		if (this.#fit()) this.#draw(true);
 		return this.#seconds;
 	}
 
@@ -348,6 +388,10 @@ export class Show {
 		return out;
 	}
 
+	/** A moment as the bytes of a PNG or a JPEG, with a name for the file: see README.md. */
+	async save(options = {}) {
+		return savedFrame(this, this.#film, options, this.#device.limits.maxTextureDimension2D);
+	}
 
 	/** The picture of a second as an ImageBitmap, everything in it exact. `notes`: a list that gets what could not be shown. */
 	async still({ seconds = this.time, width = this.#film.width, height = this.#film.height, film = this.#film, notes = null } = {}) {
@@ -389,8 +433,8 @@ export class Show {
 	}
 
 	close() {
-		this.stop();
 		this.#isClosed = true;
+		this.stop();
 		cancelAnimationFrame(this.#wants);
 		this.#mix.close();
 		this.#sounds.close();

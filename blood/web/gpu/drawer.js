@@ -81,14 +81,14 @@ export class Drawer {
 	#caught = null;
 
 	#start(device) {
+		// What lay on the card before: it may still be there, when the page changed cards by itself.
+		if (this.#stage) this.#empty();
 		this.device = device;
 		this.lost = null;
 		this.#stage = new Stage(device);
 		this.#shapes = new Shapes(this.#stage);
 		this.#tables = new Tables(this.#stage, this.luts);
 		this.#env.tables = this.#tables;
-		this.#kept.clear();
-		this.#keptBytes = 0;
 		this.#last = null;
 		this.#query = null;
 		this.#takes = null;
@@ -256,6 +256,11 @@ export class Drawer {
 
 	close() {
 		this.#leave();
+		this.#empty();
+	}
+
+	/** Lets go of everything on the card. */
+	#empty() {
 		this.#shapes.close();
 		this.#tables.close();
 		for (const kept of this.#kept.values()) kept.entry.texture.destroy();

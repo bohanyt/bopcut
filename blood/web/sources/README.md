@@ -12,6 +12,7 @@ Plain modules, no build step. A page needs `show.js` only.
 | `sound.js` | `Mix`: the sounds, played or mixed without a loudspeaker, through the effects of `web/sound` |
 | `files.js` | reads a file in parts, all of them from one version of it |
 | `export.js` | `exportFilm`: pictures and a mix as an MP4 |
+| `frame.js`, `quality.js` | a moment as a file; how many pixels the preview draws |
 
 ## Use
 
@@ -34,7 +35,7 @@ show.close();
 
 | call | does |
 |---|---|
-| `Show.open({ canvas, film, address, told, device, space, photoBytes })` | Answers a `Show`. Fails in plain words where the browser has no WebGPU. `device` is a `GPUDevice` the page has already; else it asks for one, and for a new one when that is lost. One of the page's own is never replaced: it is told `"lost"`. `photoBytes`: see "What stays in memory" |
+| `Show.open({ canvas, film, address, told, device, space, photoBytes, quality })` | Answers a `Show`. Fails in plain words where the browser has no WebGPU. `device` is a `GPUDevice` the page has already; else it asks for one, and for a new one when that is lost. One of the page's own is never replaced: it is told `"lost"`. `photoBytes`: see "What stays in memory"; `quality`: see "The quality of the preview" |
 | `use(device)` | Goes on with the page's next device after its own was lost |
 | `resize(width, height)` | Sets the canvas and draws again. Keep the shape of the film. Fewer pixels are quicker: texts are painted for the size they are seen at |
 | `at(seconds)` | Shows that moment at once with what is there. What is still on its way comes into the picture when it arrives; nothing has to be called again. While playing it goes on from there |
@@ -44,12 +45,19 @@ show.close();
 | `forget(name)` | A file has other bytes or is back: it is read again |
 | `textSizes([clip, …])` | How large texts stand in the picture that is shown now, such as for lining them up: `{ clip: [width, height] }`, in pixels of the frame before the clip's own scale. It is the block of letters, or its box when it has one, without outline and shadow, and all of it also while its letters are still coming. A clip that is not in the picture is left out. When a font arrives sizes change: ask again after `"picture"` |
 | `still({ seconds, width, height, notes })` | That moment as an `ImageBitmap`, with every frame of a video exact. For a cover or a picture for an agent. The canvas is not touched. `notes`, when it is given, is a list that gets what could not be shown |
+| `save({ seconds, type, width, height, times, quality, name })` | That moment as a file: `{ bytes, type, width, height, name, notes }`. `type` is `"png"` or `"jpeg"`, `quality` of a JPEG 0 to 1 (0.92). As large as the film, or `times` that, or with a `width` or a `height`; it keeps the shape of the film, and texts and shapes are painted for that size. `name` is the start of the file's name, such as that of the project: the answer has it with the moment, `My film 02-05-14.png` (minutes, seconds, picture), without signs a system refuses |
 | `export(…)` | See below |
 | `close()` | Lets go of everything. Not of a `device` or a `film` you gave |
 
 `show.time`, `show.playing`, `show.notes`. **`notes`** is a list of `{ name, problem }` in plain words: files that cannot be read, sound effects that could not be loaded, kinds that are not drawn. Show them; the film goes on without those parts.
 
 `told({ kind })` is called when something happened by itself: `"picture"` with its `seconds` each time the canvas has a new picture, so also when something arrived, `"ended"`, `"note"` when `notes` grew, `"lost"` when the graphics card could not be had again, or the device the page gave is gone.
+
+### The quality of the preview
+
+`show.quality = "full"`, `"half"`, `"quarter"` or `"automatic"`; `QUALITIES` is the list. It is a setting of the page and stands in no project. `half` draws half the width and half the height. **Give the canvas its size on the page with CSS** and tell `resize` the pixels there is room for, as always: `show` sets `canvas.width` and `canvas.height` to its share of them, and the browser stretches the picture. Texts, boxes and `textSizes` stay where they are. `still`, `save` and `export` are full whatever is set.
+
+`automatic` is full while it stands still. While it plays it goes a step down when more than one picture in eight is missing over 0.7 seconds, and a step up again after 4 smooth seconds; when that was too much, it waits twice as long before the next try, up to a minute. The next play begins with the step the last one ended with. `show.share` is what is drawn now: 1, 0.5 or 0.25.
 
 ### The export
 
