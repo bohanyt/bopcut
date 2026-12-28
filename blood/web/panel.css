@@ -148,6 +148,7 @@
 .panel button.more svg { width: 12px; height: 12px; color: var(--quiet); transition: transform 0.12s; }
 .panel button.more[aria-expanded="true"] svg { transform: rotate(90deg); }
 .panel * + :is(button.more, .plays) { margin-top: 10px; padding-top: 0; }
+.panel .inside:not([hidden]) + :not(button.more, .plays) { margin-top: 10px; }
 .panel button.more .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .panel button.more .side { flex: none; color: var(--quiet); font-weight: 400; }
 .panel .plays { display: flex; align-items: center; gap: 4px; }
