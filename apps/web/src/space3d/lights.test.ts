@@ -143,7 +143,7 @@ describe("light from a 360° photo of a place", () => {
 		expect(sceneLight(around, origin, 0.5, photo)).toEqual({
 			kind: "surroundings", color: "#4678ff", ground: "#282828", room: "photo", strength: 0.75, photo: { picture: photo, turn: 90, shown: true },
 		});
-		expect(sceneLight({ ...around, lightTurn: undefined, lightShown: undefined }, origin, 1, photo)).toMatchObject({ photo: { turn: 0, shown: false } });
+		expect(sceneLight({ lightKind: "surroundings", lightRoom: "photo" }, origin, 1, photo)).toMatchObject({ photo: { turn: 0, shown: false } });
 	});
 
 	test("without a photo that is read, or with another room, is what it was before there were photos", () => {
