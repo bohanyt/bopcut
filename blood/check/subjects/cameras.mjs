@@ -81,27 +81,23 @@ export default async function (first, check, { steps }) {
 	/** Where the points of the graph are, as shares of it. */
 	const dots = () => graph.evaluate((element) => [...element.querySelectorAll("circle")].map((dot) => [dot.cx.baseVal.value / 200, 1 - dot.cy.baseVal.value / 200]));
 
+	/** A clip is as long as whole frames: a speed that is taken off can cost it one. */
+	const asLong = async (when) => {
+		const { duration } = await host();
+		if (Math.abs(duration - 6 * S) > S / 30) throw Error(`the length ${when}: ${duration / S} s`);
+	};
+
 	await check("the speed is a curve: a point is added, dragged and taken away, and the clip gets shorter", async () => {
 		await press("Host");
 		await tab.locator('#title button[data-key="place"]').click();
 		if (!(await graph.isVisible())) await part("pace").click();
 		equal((await dots()).length, 2, "points of an even speed");
-		await tab.evaluate(() => {
-			window.went = [];
-			const graph = document.querySelector('#settings [data-key="paceLine"] .graph');
-			for (const kind of ["pointerdown", "pointermove", "pointerup"])
-				window.addEventListener(kind, (event) => {
-					const { top, height } = graph.getBoundingClientRect();
-					const says = graph.querySelector(".says").textContent;
-					window.went.push(`${kind.slice(7)} ${Math.round(event.clientY)} in ${Math.round(top)}+${Math.round(height)} scroll ${Math.round(graph.closest(".panel").scrollTop)} ${graph.isConnected} "${says}" ${event.target.localName}`);
-				});
-		});
 		let held = "";
 		await drag([0.5, 0.5], [0.5, 0.8], async () => {
 			held = await graph.locator(".says").textContent();
 			await page.look("speed-held");
 		});
-		if (held !== "2.6x") throw Error(`the held point says "${held}": ${(await tab.evaluate(() => window.went)).join("; ")}`);
+		equal(held, "2.6x", "what the held point says");
 		const [, added] = await dots();
 		if (Math.abs(added[0] - 0.5) > 0.03 || Math.abs(added[1] - 0.8) > 0.03) throw Error(`the point is at ${added}`);
 		const faster = (await host()).duration / S;
@@ -110,7 +106,7 @@ export default async function (first, check, { steps }) {
 		// Out of the graph it goes.
 		await drag(added, [0.5, 1.4]);
 		equal((await dots()).length, 2, "points after it was dragged out");
-		equal((await host()).duration, 6 * S, "the length after that");
+		await asLong("after that");
 		await page.key("Control+z");
 		await page.key("Control+z");
 		equal(JSON.stringify((await host()).retime ?? null), "null", "the speed after two times undo");
@@ -139,7 +135,7 @@ export default async function (first, check, { steps }) {
 		}
 		await tab.locator('#settings [data-ramp="none"]').click();
 		await page.wait(200);
-		equal((await host()).duration, 6 * S, "the length without it");
+		await asLong("without it");
 		await page.key("Control+z");
 		await page.key("Control+z");
 		equal(JSON.stringify((await host()).retime ?? null), "null", "the speed after undo");
