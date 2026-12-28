@@ -1,0 +1,62 @@
+# Notices for the new editor
+
+What a build of `blood/` contains today, whose it is and under which licence. The old editor in `apps/` and `rust/` has its own dependencies and is not covered here.
+
+`node blood/check/origin/check.mjs` fails when a copied package, a script from another address, or a font or picture file in `blood/` has no entry here.
+
+## OpenCut
+
+This repository began as a fork of [OpenCut](https://github.com/opencut-app/opencut-classic) (MIT). The `LICENSE` at the root of the repository is OpenCut's, with its line "Copyright 2025-2026 OpenCut".
+
+- **While the old editor ships:** it still contains OpenCut's code, so every release that has it keeps that file with that line.
+- **`blood/`:** written new. The check in `check/origin/` compares every file here with OpenCut's last tree on each push, and fails on a shared file, run of code, text or sentence.
+- **Kept on purpose:** the project file format (version 31), which OpenCut started: its field names, and the values the old editor writes into a file or takes for a missing field. `check/origin/allowed.txt` lists the ones that are texts. The credit to OpenCut for the format stays after the old editor is gone.
+
+## In the module (`web/editor.wasm`)
+
+Checked: the packages named here are what `editor/package.blood` and its dependencies ask for, and the three licence files in `pkg/` have the bytes of the ones in Blood's repository at v0.0.25 and in the compiler archive that builds the module.
+
+| Part | From | Licence | Text of the licence |
+| --- | --- | --- | --- |
+| `clock`, `project`, `timeline`, `editor` | this repository | MIT | `LICENSE` at the root |
+| `pkg/abi`, `pkg/color`, `pkg/gpu`, `pkg/motion`, `pkg/ui` with `ui.authority`, `ui.doc`, `ui.handoff`, `ui.render_plan`, `ui.tokens`, `ui.web` | [Blood](https://github.com/anomalyco/blood) v0.0.25, copied | MIT, Copyright (c) 2026 Anomaly | `pkg/LICENSE` |
+| Blood's standard library and runtime, linked by the compiler (0.0.25) | Blood | MIT, Copyright (c) 2026 Anomaly | `pkg/LICENSE` |
+
+Works by others inside those, as Blood's own notices list them. "Called" means our sources or the copied packages name the function; the module has no table of function names, so what the linker really kept could not be read from it.
+
+| Work | Where | Licence | In the module |
+| --- | --- | --- | --- |
+| Unicode character tables, Copyright © 1991-2026 Unicode, Inc. | standard library, `std/unicode` | Unicode License V3, `pkg/UNICODE-LICENSE.txt` | Called (`std.text.is_whitespace`). Blood says they are in every build |
+| Żmij, Copyright (c) 2025 Victor Zverovich | standard library, numbers to text (`std/text/f32`, `f64`) | MIT | Called: the project file writes numbers |
+| Dragonbox, Copyright 2020-2025 Junekey Jeon | the same two files | Apache-2.0 with LLVM exceptions | Called, as above |
+| musl, Copyright © 2005-2020 Rich Felker, et al. | the runtime's `fma` and remainder for wasm | MIT | Not checked |
+| FDLIBM, Copyright (C) 1993 by Sun Microsystems, Inc. | constants of `expm1`, `log2` and `log10` in the standard library's maths; `erf` | Sun's notice, printed in the notices file | `log2` is called (`pkg/color`). `erf` is not |
+| Ghostty, Copyright (c) Mitchell Hashimoto and Ghostty contributors | one table in `pkg/ui/tokens/kitty.blood` | MIT | The package is linked. Whether the table is kept: not checked |
+
+The full notice and licence text of each is in `pkg/THIRD-PARTY-NOTICES.md`.
+
+## Loaded by the page (`web/`)
+
+Checked by reading every `import`, `src`, `href` and `url()` in `web/`: nothing comes from another address or from an installed package.
+
+| Part | From | Licence | Text of the licence |
+| --- | --- | --- | --- |
+| `web/*.js`, `web/draw/`, `web/index.html` | this repository | MIT | `LICENSE` at the root |
+| `web/toolkit/*.js`, `web/toolkit/ui.wgsl` | Blood v0.0.25, the browser host of `pkg/ui`, copied | MIT, Copyright (c) 2026 Anomaly | `web/toolkit/LICENSE` |
+
+- **Fonts:** none are shipped. The page asks the system for its own.
+- **Icons:** none are copied. The few signs are drawn by `editor/icons.blood`.
+- **Pictures, sounds:** none.
+
+## In the repository, not in the build
+
+- `pkg/ui/linux/` and `pkg/ui/mac/ui_types.h`: Blood's native host for Linux, MIT. Only native tests on Linux compile it. It has generated Wayland files that keep their own headers: `linux/third_party/` from wayland-protocols (MIT) and `linux/protocols/` from wlr-protocols (HPND-sell-variant, Copyright © 2017 Drew DeVault).
+- The other entries of `pkg/THIRD-PARTY-NOTICES.md` are about packages and benchmarks of Blood that are not copied here (terminal, TLS, Brotli, images, diff, tree-sitter and others), and about compression in the standard library, which nothing here names.
+- Tools for building and checking, not handed on: the Blood compiler (MIT, fetched by `check/install-compiler.sh` with its checksum), Node.js, and in CI `playwright-core` 1.57.0 with Chrome (its licence was not looked up here).
+
+## Not checked
+
+- Which functions and tables of the standard library are left in the module after linking.
+- That Blood's own notices are complete. They are taken as they are.
+- The fonts a system gives the page.
+- The built page (`blood-page` in CI) does not carry this file or the licence texts in `pkg/` yet, only `web/toolkit/LICENSE`. A page that is handed on needs them beside it, or shown in the editor.

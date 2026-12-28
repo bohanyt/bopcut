@@ -1,0 +1,57 @@
+# The reviewed list of the origin check. One entry a line:
+#   text WORDS                 a text, label or sentence the fork's tree also has, that may stay
+#   seen NEW-FILE OLD-FILE     two files that share many names or numbers, looked at: not made from each other
+#   run KEY                    a shared run of tokens, looked at (the check prints its keys)
+# Every group says why. An entry nobody can give a reason for does not belong here.
+
+# Words every editor has for these actions and things. One word cannot be anybody's.
+text Split
+text Delete
+text Rename
+text Undo
+text Redo
+text Video
+text Text
+text Effect
+text Effects
+text Light
+text Scene
+
+# Key names of the browser (KeyboardEvent.key).
+text Backspace
+text Enter
+text Home
+text End
+text Escape
+
+# Two-word labels as other editors have them too.
+text New project
+text Main track
+text Mute track
+text Unmute track
+text Show track
+text Hide track
+
+# Made-up data in tests that came out the same.
+text no scene
+text Sound $n
+
+# Kept on purpose: what the old editor writes into a project file, or takes for a field that is
+# missing. The new editor has to write and read the same file (format 31), so these are part of
+# the format like its field names: the name of the first scene, the names new tracks get, the
+# name of a duplicate, the track inside a compound clip, and what a new text says and its font.
+text Main scene
+text Video track
+text Text track
+text Audio track
+text Graphic track
+text Effect track
+text $name (copy)
+text Main
+text Default text
+text Arial
+
+# The 44 bytes at the start of a WAV file: the format gives every position and size.
+seen blood/check/lib/page.mjs apps/web/src/media/mediabunny.ts
+# 11 of about 7,000 numbers in a made-up sample, all round places such as "center x = 0.3".
+seen blood/picture/samples/pictures_tests.blood apps/web/src/masks/__tests__/snap.test.ts
