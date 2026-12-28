@@ -185,3 +185,54 @@ test "seen from a clip of size 0, a place is lost, and no number runs off" {
         assert abs(seen.x - back) < 0.000001 && abs(seen.scale_y - back) < 0.000001
     }
 }
+
+/// How the clip `id` looks at `ticks`. One that doesn't show looks like nothing.
+priv fn look_then(p: project.Project, id: str, ticks: i64) -> Look {
+    if frame_at(p, "s", tempo.Time { ticks }, sample_media()) is .Some(frame) {
+        for item in frame.items { if item is .Layer(layer) && layer.clip == id { return layer.look.clone() } }
+    }
+    Look { place: Place {}, opacity: -1.0 }
+}
+
+priv fn kinds_worn(l: Look) -> str { std.text.join([e.kind.clone() for e in l.effects], " ") }
+
+/// Clip "one" from 0 to 1 s and "two" after it, with the part of a transition into "two" that goes on with "one".
+priv fn with_part(kind: str, one: str, part: str) -> project.Project fails { project.Damage } {
+    let clips = "${clip_of("one", "image", 0, 120000, ",\"mediaId\":\"a\",\"params\":{}$one")},${image_of("two", 120000, 120000)}"
+    let goes = clip_of("part", "image", 120000, 60000, ",\"mediaId\":\"a\",\"params\":{},\"agentId\":\"two~$kind\",\"transitionOf\":\"two\",\"transitionFrom\":\"one\"$part")
+    project_of(scene_of("s", clips, track_of("t", goes, false), ""))?
+}
+
+test "the part of a transition wears the effects and masks of the clip before the cut, as that clip is now" {
+    let glow = "{\"id\":\"g\",\"type\":\"glow\",\"params\":{\"radius\":20},\"enabled\":true}"
+    let blur = "{\"id\":\"b\",\"type\":\"blur\",\"params\":{\"intensity\":5},\"enabled\":true}"
+    let zoom = "{\"id\":\"z\",\"type\":\"zoom\",\"params\":{\"amount\":150},\"enabled\":true}"
+    let mask = "{\"id\":\"m\",\"type\":\"ellipse\",\"params\":{\"width\":0.5,\"height\":0.5}}"
+    let keys = "\"animations\":{\"effects.b.params.intensity\":{\"keys\":[{\"id\":\"0\",\"time\":0,\"value\":5,\"segmentToNext\":\"linear\",\"tangentMode\":\"flat\"},{\"id\":\"1\",\"time\":120000,\"value\":45,\"segmentToNext\":\"linear\",\"tangentMode\":\"flat\"}]}}"
+    let one = ",\"effects\":[$glow,$blur,$zoom],\"masks\":[$mask],$keys"
+    let p = with_part("crossfade", one, "")?
+    let worn = look_then(p, "part", 150000)
+    assert kinds_worn(worn) == "glow blur zoom" && worn.masks.len() == 1 && worn.masks[0].kind == "ellipse"
+    // Its keyframes stay as they are where the clip ends; what moves by itself goes on.
+    assert worn.effects[1].settings.number("intensity") == .Some(45.0) && look_then(p, "part", 130000).effects[1].settings.number("intensity") == .Some(45.0)
+    assert worn.effects[2].seconds == .Some(1.25)
+    // A copy that was stored in the part, as older projects have it, isn't put on top.
+    let stored = with_part("crossfade", one, one)?
+    assert look_then(stored, "part", 150000) == worn
+    // What the clip loses, the part loses, whatever was stored.
+    let bare = with_part("crossfade", ",\"effects\":[${glow.replace("true", "false")}]", one)?
+    assert kinds_worn(look_then(bare, "part", 150000)) == "" && look_then(bare, "part", 150000).masks.is_empty()
+}
+
+test "a whip blurs over the look it wears, and a part without a clip before it has its own" {
+    let glow = "{\"id\":\"g\",\"type\":\"glow\",\"params\":{},\"enabled\":true}"
+    let own = "{\"id\":\"own\",\"type\":\"blur\",\"params\":{\"intensity\":30},\"enabled\":true}"
+    let one = ",\"effects\":[$glow]"
+    assert kinds_worn(look_then(with_part("whip", one, ",\"effects\":[$own]")?, "part", 150000)) == "glow blur"
+    assert kinds_worn(look_then(with_part("whip", one, ",\"effects\":[$glow,$own]")?, "part", 150000)) == "glow blur"
+    // Any other kind has no blur of its own, so this one was the clip's.
+    assert kinds_worn(look_then(with_part("spin", one, ",\"effects\":[$own]")?, "part", 150000)) == "glow"
+    let lone = with_part("whip", one, ",\"effects\":[$own]")?
+    let _ = lone.apply(project.Edit.remove_clip("s", "one"))?
+    assert kinds_worn(look_then(lone, "part", 150000)) == "blur"
+}

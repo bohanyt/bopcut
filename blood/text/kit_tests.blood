@@ -1,0 +1,86 @@
+/// What the tests of this package share: a project with a recording, sending a message as a page or an agent does,
+/// and looking at the texts in a line each.
+namespace text
+
+/// A project with the sound "take" on a track of its own, from 0 to 10 s: the first ten seconds of the file "rec".
+priv fn studio(width: f64, height: f64) -> project.Client {
+    let take = project.Clip { id: "take", content: .Sound("rec"), start: tempo.Time.ZERO, duration: tempo.Time.seconds(10.0), trim_end: tempo.Time.seconds(50.0), source_duration: .Some(tempo.Time.seconds(60.0)) }
+    let voice = project.Track { id: "voice", kind: .Audio, clips: [move take] }
+    let main = project.Track { id: "main", kind: .Video }
+    project.Client.alone(project.Project {
+        metadata: project.Metadata { id: "p" }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width, height } }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks { main: move main, audio: [move voice] } }]
+    })
+}
+
+priv fn tall() -> project.Client { studio(1080.0, 1920.0) }
+priv fn wide() -> project.Client { studio(1920.0, 1080.0) }
+
+priv fn reply_of(p: project.Project, name: str, line: str, body: str) -> feature.Reply {
+    let doc = std.json.Doc.parse(line) catch { _bad => return .Unknown }
+    call(name, doc.root(), body, p)
+}
+
+/// Sends a message and does what `core` does with the answer. Answers "ok" and the values, what a read says, or the
+/// line of a refusal.
+priv fn send(mut c: project.Client, name: str, line: str) -> str { send_with(mut c, name, line, "") }
+
+priv fn send_with(mut c: project.Client, name: str, line: str, body: str) -> str {
+    let reply = reply_of(c.project, name, line, body)
+    match move reply {
+        .Does { label, edits, values } => match try c.run(label, move edits, .Strict) {
+            .Ok(_) => "ok ${values}",
+            .Err(why) => "project: ${why.message()}",
+        },
+        .Says { values, text } => "${values}\n${text}",
+        .Refuses { why } => why,
+        .Unknown => "unknown",
+    }
+}
+
+/// Does what an action of `timeline` answered.
+priv fn act(mut c: project.Client, move edits: Vec<project.Edit>) -> bool { (try c.run("Act", move edits, .Strict)) is .Ok(_) }
+
+/// The texts of the first scene in the order of time, as "0.5-1.5 the words". A word that matters is in stars.
+priv fn texts(p: project.Project) -> str {
+    let s = p.scenes[0]
+    let lines: Vec<str> = []
+    for id in in_time(s, { c => is_text(c) }) { if s.clip(id) is .Some(c) { lines.push("${sec(c.start)}-${sec(c.end())} ${marked_text(c)}") } }
+    std.text.join(lines, " | ")
+}
+
+/// The words of a caption with their times in the clip. One whose time is a guess has a "~".
+priv fn times(p: project.Project, id: str) -> str {
+    let .Some(c) = p.scenes[0].clip(id) else { return "no such clip" }
+    let .Text(.Some(caption)) = c.content else { return "no words" }
+    said(caption.words)
+}
+
+priv fn said(words: Vec<project.Word>) -> str { std.text.join(["${w.text} ${num(w.start)}-${num(w.end)}${if w.approximate { "~" } else { "" }}" for w in words], ", ") }
+
+/// A setting of a clip as JSON, "null" when it has none.
+priv fn setting(p: project.Project, id: str, key: str) -> str {
+    match p.scenes[0].clip(id) {
+        .Some(c) => shown_value(c, key),
+        .None => "no such clip",
+    }
+}
+
+/// Undoes everything, and answers the bytes of the project.
+priv fn undone(mut c: project.Client) -> str {
+    for _i in 0..60 { let _ = try c.undo(.Strict) }
+    project.save(c.project)
+}
+
+/// Marks a setting of a clip as one a person changed.
+priv fn persons(mut c: project.Client, id: str, field: str) -> bool { act(mut c, [project.Edit.set_clip("s", id, .HumanFields(.Some([field.clone()])))]) }
+
+priv const TALK: str = r#"[{"text":"Halo","start":0.5,"end":0.8},{"text":"semua,","start":0.8,"end":1.2},{"text":"apa","start":1.3,"end":1.5},{"text":"kabar","start":1.5,"end":1.9},{"text":"hari","start":1.9,"end":2.2},{"text":"ini?","start":2.2,"end":2.6},{"text":"Oke.","start":4,"end":4.2}]"#
+
+/// A tall project with the captions of `TALK`: cap-1, cap-2 and cap-3.
+priv fn captioned() -> project.Client {
+    let c = tall()
+    let _ = send_with(mut c, "caption", r#"{"clip":"take"}"#, TALK)
+    c
+}

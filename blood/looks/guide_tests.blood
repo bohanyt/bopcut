@@ -1,0 +1,38 @@
+/// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, and runs.
+namespace looks
+
+priv const GUIDE: [str; 10] = [
+    r#"{"do":"looks.effect","clip":"title","effect":"glow","intensity":60}"#,
+    r#"{"do":"looks.effect","effect":"vignette","from":3,"seconds":2}"#,
+    r#"{"do":"looks.remove","clip":"title","effect":"glow"}"#,
+    r#"{"do":"looks.look","clips":["take","next"],"look":"warm"}"#,
+    r#"{"do":"looks.effect","clip":"take","effect":"color-adjust","brightness":15,"saturation":10}"#,
+    r##"{"do":"looks.greenscreen","clip":"take","color":"#00b140","similarity":45}"##,
+    r#"{"do":"looks.mask","clip":"take","shape":"ellipse","width":0.5,"height":0.5,"feather":20}"#,
+    r#"{"do":"looks.mask","clip":"next","shape":"freeform","points":[[-0.3,0.3],[0,-0.3],[0.3,0.3]]}"#,
+    r#"{"do":"looks.transition","clip":"next","kind":"whip","seconds":0.4}"#,
+    r#"{"do":"looks.transition","all":true,"kind":"crossfade","seconds":0.5}"#,
+]
+
+/// Sends a line as the server does: "do" names the message. The clips have other names here.
+priv fn follow_guide(mut c: project.Client, line: str) -> str {
+    let own = line.replace("\"take\"", "\"one\"").replace("\"next\"", "\"two\"").replace("\"title\"", "\"hey\"")
+    let doc = std.json.Doc.parse(own) catch { _bad => return "no JSON" }
+    let name = doc.root().get("do") ?? return "no \"do\""
+    let sent = name.as_str() ?? return "no \"do\""
+    send(mut c, std.text.strip_prefix(sent, "looks.") ?? sent.clone(), own)
+}
+
+test "every line of the guides runs" {
+    let c = project.Client.alone(film())
+    for line in GUIDE { assert follow_guide(mut c, line).starts_with("ok ") }
+    assert kinds_on(c, "hey") == "" && kinds_on(c, "one") == "color-adjust green-screen" && masks_on(c, "two") == "freeform:-"
+}
+
+test "the wishes of the guides: a glow on the title, a whip to the next clip" {
+    let c = project.Client.alone(film())
+    let _ = follow_guide(mut c, GUIDE[0])
+    assert kinds_on(c, "hey") == "glow" && effects_at(c.project, "hey", 1.0)[0].settings.number("intensity") == .Some(60.0)
+    let said = follow_guide(mut c, GUIDE[8])
+    assert said.contains("\"kind\":\"whip\"") && said.contains("\"seconds\":0.4") && parts(c) == "Transitions: two~whip"
+}

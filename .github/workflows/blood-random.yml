@@ -29,7 +29,7 @@ jobs:
           BLOOD_DB: ${{ runner.temp }}/blood-db
           PART: ${{ matrix.part }}
         run: |
-          fails=0; t() { "$@" > out.txt 2>&1 || { fails=$((fails+1)); echo "FAILED $*"; tail -40 out.txt; }; tail -1 out.txt; }
+          fails=0; t() { "$@" > out.txt 2>&1 || { fails=$((fails+1)); echo "FAILED $*"; grep -m 3 -A 6 "blood failure" out.txt || true; tail -40 out.txt; }; tail -1 out.txt; }
           if [ "$PART" = 0 ]; then
             t blood check timeline; t blood lint timeline; t blood check editor
             for f in person fine freeze multicam follow compound pose ramp stretch copy pace trim gaps place snap tracks kit; do echo "== $f"; t blood test timeline/${f}_tests.blood --engine vm --shrink-probes 0; done

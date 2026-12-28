@@ -1,0 +1,234 @@
+/// What a camera would do: shake, blur what moves fast, go closer to a point. And clips that move as one.
+namespace animation
+
+priv const INTENSITY: str = "shake.intensity"
+priv const SHAKES: str = "hit (30 pixels, gone in 0.4 s; \"at\" says when), hand-held (3 pixels, slow, all the time), off"
+
+/// Shakes clips. The shake comes on top of where they are.
+priv fn shake(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let ids = free_clips(ask, s)?
+    let kind = feature.text(ask, "kind") ?? (if feature.flag(ask, "off") == .Some(true) { "off" } else { "hit" })
+    // How far, how often a second, and how many degrees.
+    let (far, often, turn): (f64, f64, f64) = match kind {
+        "hit" => (30.0, 12.0, 2.0),
+        "hand-held" => (3.0, 1.5, 0.3),
+        "off" => (0.0, 0.0, 0.0),
+        _ => fail stop("There is no shake \"${kind}\". \"kind\" is one of: ${SHAKES}."),
+    }
+    far = number_in(ask, "intensity", 0.0, 400.0)? ?? far
+    often = number_in(ask, "frequency", 0.1, 60.0)? ?? often
+    turn = number_in(ask, "rotation", 0.0, 360.0)? ?? turn
+    let length = number_in(ask, "seconds", 0.05, 60.0)? ?? 0.4
+    let edits: Vec<project.Edit> = []
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        need_shown(old)?
+        let new = old.to_owned()
+        let f = settings_of(s, old, "shake")?[0].clone()
+        let lanes = take_lanes(mut new, f)
+        need_own(old, f, lanes)?
+        for key in [INTENSITY, "shake.frequency", "shake.rotation"] { drop_param(mut new, key) }
+        if kind != "off" {
+            new.params.set("shake.frequency", .Number(often))
+            new.params.set("shake.rotation", .Number(turn))
+            if number_in(ask, "seed", 0.0, 4294967295.0)? is .Some(seed) { new.params.set("shake.seed", .Number(std.f64.floor(seed))) }
+        } else {
+            drop_param(mut new, "shake.seed")
+        }
+        if kind == "hand-held" { new.params.set(INTENSITY, .Number(far)) }
+        if kind == "hit" {
+            let times = pick_of(ask, old)?.at.clone()
+            if times.is_empty() { times.push(tempo.Time.ZERO) }
+            times.sort_by_key { t => t.ticks }
+            put_lanes(mut new, f, [Lane { part: "", channel: hits(id, times, far, tempo.Time.seconds(length)) }])
+        }
+        add_changes(mut edits, s.id, old, new)
+    }
+    let v = feature.Values.new()
+    put_clips(mut v, ids)
+    step(ask, p, "Shake", move edits, v)?
+}
+
+/// The keys of hits that each begin at `far` and are gone after `length`. Between them nothing shakes.
+priv fn hits(clip: str, times: Vec<tempo.Time>, far: f64, length: tempo.Time) -> project.Channel {
+    let out = project.Channel {}
+    if times[0] > tempo.Time.ZERO { push_hit(mut out, clip, tempo.Time.ZERO, 0.0, "step") }
+    for i in 0..times.len() {
+        let start = times[i]
+        push_hit(mut out, clip, start, far, "linear")
+        let end = start.add(length)
+        // The next one can begin before this one is gone.
+        if i + 1 < times.len() && times[i + 1] <= end {
+            let cut = times[i + 1].sub(tempo.Time.TICK)
+            if cut <= start { continue }
+            let left = end.sub(cut).ticks.to_f64() / std.f64.max(length.ticks.to_f64(), 1.0)
+            push_hit(mut out, clip, cut, far * left, "step")
+        } else {
+            push_hit(mut out, clip, end, 0.0, "step")
+        }
+    }
+    out
+}
+
+priv fn push_hit(mut c: project.Channel, clip: str, time: tempo.Time, x: f64, segment: str) {
+    c.keys.retain({ k => k.time != time })
+    c.keys.push(project.Keyframe { id: key_id(clip, INTENSITY, "", time, []), time, value: .Number(x), segment: .Some(segment.clone()), tangent: .Some("flat") })
+}
+
+/// Blurs what moves fast on clips. How strong is one setting for the project, and a person's.
+priv fn blur(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let edits: Vec<project.Edit> = []
+    let v = feature.Values.new()
+    if number_in(ask, "shutter", 1.0, 360.0)? is .Some(angle) {
+        if !(feature.flag(ask, "person") ?? false) { fail stop("How strong the blur is, is the person's to set: 180 is usual. Leave \"shutter\" out.") }
+        let settings = p.settings.clone()
+        if (settings.shutter_angle ?? 180.0) != angle {
+            settings.shutter_angle = .Some(angle)
+            edits.push(.SetSettings { settings: Box.new(move settings) })
+        }
+        v.number("shutter", angle)
+        if !feature.has(ask, "clip") && !feature.has(ask, "clips") { return step(ask, p, "Motion blur", move edits, v)? }
+    }
+    let ids = free_clips(ask, s)?
+    let on = flag_in(ask, "on")? ?? true
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        need_shown(old)?
+        if (old.params.flag("motionBlur") ?? false) != on { edits.push(project.Edit.set_param(s.id, id, "motionBlur", .Some(.Flag(on)))) }
+    }
+    put_clips(mut v, ids)
+    step(ask, p, "Motion blur", move edits, v)?
+}
+
+/// Goes closer to a point: on clips, or for a part of the timeline on everything below the texts.
+priv fn zoom(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let off = flag_in(ask, "off")? ?? false
+    // What the message says stays on a zoom that is there; a new one has the rest as it usually is.
+    let sent: Vec<(str, f64)> = []
+    if number_in(ask, "amount", 100.0, 400.0)? is .Some(x) { sent.push(("amount", x)) }
+    if number_in(ask, "ease", 0.0, 60.0)? is .Some(x) { sent.push(("ease", x)) }
+    if number_in(ask, "x", 0.0, 100.0)? is .Some(x) { sent.push(("centerX", x)) }
+    if number_in(ask, "y", 0.0, 100.0)? is .Some(x) { sent.push(("centerY", x)) }
+    let v = feature.Values.new()
+    if !feature.has(ask, "clip") && !feature.has(ask, "clips") { return zoom_part(ask, p, s, sent)? }
+    let ids = free_clips(ask, s)?
+    let edits: Vec<project.Edit> = []
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        let new = old.to_owned()
+        if old.content is .Effect(kind) {
+            if kind != "zoom" || off { fail stop("\"${id}\" is a layer with the effect \"${kind}\". Send animation.zoom with \"from\" and \"seconds\" for a zoom of its own, or agent.delete to take one away.") }
+            for x in sent { new.params.set(x.0, .Number(x.1)) }
+        } else {
+            need_shown(old)?
+            let found = new.effects.find_index({ e => e.kind == "zoom" })
+            if off {
+                if found is .Some(i) { remove_effect(mut new, i) }
+            } else {
+                let i = found ?? new.effects.len()
+                if found.is_none() { new.effects.push(project.Effect { id: new_effect_id(old, "zoom"), kind: "zoom" }) }
+                new.effects[i].enabled = true
+                if found.is_none() { picture.each_setting(.Effect, "zoom") { x => new.effects[i].params.set(x.key, x.rest.clone()) } }
+                for x in sent { new.effects[i].params.set(x.0, .Number(x.1)) }
+            }
+        }
+        add_changes(mut edits, s.id, old, new)
+    }
+    put_clips(mut v, ids)
+    step(ask, p, "Zoom", move edits, v)?
+}
+
+/// An id for a new effect of the clip. It says whose it is, so the same message gives the same one everywhere.
+pub fn new_effect_id(c: project.Clip, kind: str) -> str {
+    let id = "${c.id}:${kind}"
+    let n: u64 = 2
+    while c.effects.any({ e => e.id == id }) {
+        id = "${c.id}:${kind}-${n}"
+        n += 1
+    }
+    id
+}
+
+/// Takes an effect off, with its keyframes.
+pub fn remove_effect(mut c: project.Clip, i: u64) {
+    let gone = c.effects.try_remove(i) ?? return
+    let prefix = "effects.${gone.id}."
+    c.animations.retain({ a => !a.path.starts_with(prefix) })
+}
+
+/// A layer that zooms everything under it, from "from" for "seconds".
+priv fn zoom_part(ask: std.json.DocNode, p: project.Project, s: project.Scene, sent: Vec<(str, f64)>) -> feature.Reply fails { Stop } {
+    let wrong = "Send \"clip\" with the id of a clip, or \"from\" and \"seconds\" for a part of the timeline, as {\"from\":3,\"seconds\":2,\"amount\":150,\"x\":50,\"y\":30}."
+    let from = number_in(ask, "from", 0.0, 1000000.0)? ?? fail stop(wrong)
+    let seconds = number_in(ask, "seconds", 0.01, 1000000.0)? ?? fail stop(wrong)
+    let grid = p.settings.fps.grid()
+    let start = grid.nearest(tempo.Time.seconds(from))
+    let c = project.Clip { id: "", content: .Effect("zoom"), name: "Zoom", start, duration: grid.nearest(tempo.Time.seconds(from + seconds)).sub(start).max(grid.frame()) }
+    picture.each_setting(.Effect, "zoom") { x => c.params.set(x.key, x.rest.clone()) }
+    for x in sent { c.params.set(x.0, .Number(x.1)) }
+    let edits = add_layer(p, s, how_of(ask, p), c)?
+    let v = feature.Values.new()
+    put_clips(mut v, timeline.new_clips(edits))
+    step(ask, p, "Zoom", move edits, v)?
+}
+
+/// Puts an effect layer right above the main track, under the texts. It takes the track there when that is one of
+/// effects with room.
+pub fn add_layer(p: project.Project, s: project.Scene, how: timeline.How, c: project.Clip) -> Vec<project.Edit> fails { Stop } {
+    let _ = p
+    let ids = timeline.Ids.new("a")
+    if !s.tracks.overlay.is_empty() {
+        let t = s.tracks.overlay[s.tracks.overlay.len() - 1]
+        if t.kind == .Effect && !t.locked && !t.hidden {
+            let there = try timeline.add(s, how, mut ids, c.clone(), .On(t.id.clone()))
+            if there is .Ok(edits) { return edits.clone() }
+        }
+    }
+    timeline.add(s, how, mut ids, c.clone(), .New(.Last)) catch { why => fail stopped(why, s) }
+}
+
+/// Lets clips go, turn and grow with another one. They keep their own place and movement on top.
+priv fn attach(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let ids = free_clips(ask, s)?
+    if !feature.has(ask, "to") { fail stop("Send \"to\" with the id of the clip to go with, as {\"clip\":\"title\",\"to\":\"card\"}.") }
+    let to = clips_under(ask, s, "to")?
+    if to.len() != 1 { fail stop("\"to\" is one clip.") }
+    let holder = s.clip(to[0]) ?? fail stop(NO_SCENE)
+    let at = number_in(ask, "at", 0.0, 1000000.0)?
+    let after = p.clone()
+    let edits: Vec<project.Edit> = []
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        // The first moment both show, or else its own start.
+        let both = c.start.max(holder.start)
+        let time = if at is .Some(x) { tempo.Time.seconds(x) } else if both < c.end() && both < holder.end() { both } else { c.start }
+        let now = after.scene(s.id) ?? fail stop(NO_SCENE)
+        let more = timeline.attach_at(now, id, to, time) catch { why => fail stopped(why, s) }
+        let _ = try after.apply_all(more.clone())
+        edits.append_move(more)
+    }
+    let v = feature.Values.new()
+    put_clips(mut v, ids)
+    step(ask, p, "Attach", move edits, v)?
+}
+
+/// Lets clips go again. They stay where they are seen at "at", or at their start.
+priv fn detach(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let ids = free_clips(ask, s)?
+    let at = number_in(ask, "at", 0.0, 1000000.0)?
+    let edits: Vec<project.Edit> = []
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        if c.links.attached.is_none() { fail stop("\"${id}\" is not attached to a clip. Leave it out.") }
+        let time = if at is .Some(x) { tempo.Time.seconds(x) } else { c.start }
+        edits.append_move(timeline.detach_at(s, id, time) catch { why => fail stopped(why, s) })
+    }
+    let v = feature.Values.new()
+    put_clips(mut v, ids)
+    step(ask, p, "Detach", move edits, v)?
+}

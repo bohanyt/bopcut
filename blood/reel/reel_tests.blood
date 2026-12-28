@@ -200,6 +200,10 @@ test "the same frame again is told, and is copied once" {
     let _ = r.write(f)
     let room: Vec<u64> = [0u64; 4096].to_vec()
     assert r.copy_to(mut room) == need && r.copy_to(mut room) == 0
+    // Another room never had it.
+    r.again()
+    let other: Vec<u64> = [0u64; 4096].to_vec()
+    assert !r.write(f) && r.copy_to(mut other) == need && other[4] == room[4] && r.copy_to(mut other) == 0
     f.canvas.width = 100.0
     assert r.write(f) && r.serial() == 2
     let texts = r.view()[TEXTS_SERIAL]

@@ -1,0 +1,293 @@
+/// What moves by itself: rules, following another clip, in and out animations, shakes, zooms and attached clips.
+namespace animation
+
+test "a sway swings around the value, and around keyframes" {
+    let c = project.Client.alone(film())
+    let before = project.save(c.project)
+    assert send(mut c, "sway", r#"{"clip":"box","set":"y","amount":20}"#) == r#"ok {"clip":"box"}"#
+    assert at(c, "box", "y", 0.0) == 0.0 && near(at(c, "box", "y", 0.75), 20.0) && near(at(c, "box", "y", 2.25), -20.0)
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":"y","keys":[[0,100],[4,100]]}"#)
+    assert near(at(c, "box", "y", 0.75), 120.0)
+    assert send(mut c, "sway", r#"{"clips":["hook","word"],"how":"pulse","seconds":1}"#) == r#"ok {"clips":["hook","word"]}"#
+    assert near(at(c, "word", "scaleX", 0.25), 1.05) && near(at(c, "word", "scaleY", 0.25), 1.05)
+    assert send(mut c, "sway", r#"{"clip":"box","how":"dance"}"#) == "\"how\" is one of: float, rock, pulse. Or send \"set\" and \"amount\"."
+    assert send(mut c, "sway", r#"{"clip":"box","set":"x"}"#) == NO_AMOUNT
+    assert send(mut c, "stop", r#"{"clip":"box"}"#) == r#"ok {"clip":"box"}"#
+    assert at(c, "box", "y", 0.75) == 100.0
+    for _ in 0..4 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+}
+
+test "every clip wiggles its own way, the same seed always the same, and no wiggle leaves the range" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "wiggle", r#"{"clips":["box","dot"],"set":"x","amount":10}"#)
+    assert at(c, "box", "x", 0.7) != at(c, "dot", "x", 0.7) && std.f64.abs(at(c, "box", "x", 0.7)) <= 12.0
+    let _ = send(mut c, "wiggle", r#"{"clips":["box","dot"],"set":"y","amount":10,"seed":4}"#)
+    assert at(c, "box", "y", 0.7) == at(c, "dot", "y", 0.7) && at(c, "box", "y", 0.7) != 0.0
+    let _ = send(mut c, "wiggle", r#"{"clip":"box","set":"opacity","amount":1}"#)
+    let least = 1.0
+    for i in 0..40 {
+        let x = at(c, "box", "opacity", i.to_f64() / 10.0)
+        assert x >= 0.0 && x <= 1.0
+        least = std.f64.min(least, x)
+    }
+    assert least < 1.0
+    // Both sides of a size wiggle together.
+    let _ = send(mut c, "wiggle", r#"{"clip":"box","set":"scale","amount":0.1}"#)
+    assert at(c, "box", "scaleX", 1.3) == at(c, "box", "scaleY", 1.3)
+}
+
+test "a loop plays its keys again, a mirror back and forth, a spring goes past them" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "loop", r#"{"clip":"box","set":"x"}"#).starts_with("\"x\" of \"box\" has 0 keyframes, and a loop needs two. Send animation.keys first")
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":["x","y","turn"],"keys":[[0,0],[1,100]]}"#)
+    let _ = send(mut c, "loop", r#"{"clip":"box","set":"x"}"#)
+    let _ = send(mut c, "loop", r#"{"clip":"box","set":"y","mirror":true}"#)
+    let _ = send(mut c, "spring", r#"{"clip":"box","set":"turn"}"#)
+    assert near(at(c, "box", "x", 1.25), 25.0) && near(at(c, "box", "y", 1.25), 75.0) && near(at(c, "box", "y", 2.25), 25.0)
+    let most = 0.0
+    for i in 0..100 { most = std.f64.max(most, at(c, "box", "turn", 1.0 + i.to_f64() / 200.0)) }
+    assert most > 139.0 && most < 140.5 && at(c, "box", "turn", 1.5) == 100.0
+    // Without two keys there is nothing to repeat.
+    let _ = send(mut c, "delete", r#"{"clip":"box","set":"x","at":1}"#)
+    assert send(mut c, "read", r#"{"clip":"box"}"#).contains("  x: 0=0\n")
+}
+
+test "a color can loop and nothing else" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "keys", r##"{"clip":"box","set":"fill","keys":[[0,"#ff0000"],[1,"#0000ff"]]}"##)
+    assert send(mut c, "loop", r#"{"clip":"box","set":"fill"}"#) == r#"ok {"clip":"box"}"#
+    assert send(mut c, "sway", r#"{"clip":"box","set":"fill","amount":1}"#) == "\"fill\" is a color, and only animation.loop works on one. Send another \"set\"."
+    assert send(mut c, "bake", r#"{"clip":"box"}"#).starts_with("ok ")
+}
+
+/// How far the setting is at most from what it was, frame by frame.
+priv fn farthest_off(a: project.Client, b: project.Client, id: str, name: str, length: f64) -> f64 {
+    let most = 0.0
+    let frame = 0.0
+    while frame <= length * 30.0 {
+        most = std.f64.max(most, std.f64.abs(at(a, id, name, frame / 30.0) - at(b, id, name, frame / 30.0)))
+        frame += 1.0
+    }
+    most
+}
+
+priv fn moved(line: str) -> project.Client {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "keys", line)
+    c
+}
+
+test "rules become keyframes that play the same" {
+    let keys = r#"{"clip":"box","set":"x","ease":"ease-in","keys":[[0,0],[0.7,100],[1,40]]}"#
+    for (name, rule) in [("loop", r#"{"clip":"box","set":"x"}"#), ("loop", r#"{"clip":"box","set":"x","mirror":true}"#), ("sway", r#"{"clip":"box","set":"x","amount":20,"seconds":1.3}"#), ("wiggle", r#"{"clip":"box","set":"x","amount":30}"#), ("spring", r#"{"clip":"box","set":"x"}"#)] {
+        let a = moved(keys)
+        let b = moved(keys)
+        assert send(mut a, name, rule) == r#"ok {"clip":"box"}"#
+        assert send(mut b, name, rule) == r#"ok {"clip":"box"}"#
+        assert send(mut b, "bake", r#"{"clip":"box"}"#).starts_with("ok ")
+        // Of a way of about 130 pixels.
+        assert farthest_off(a, b, "box", "x", 4.0) < 0.5
+        assert count(b, "box", "x") < 90
+        assert send(mut b, "bake", r#"{"clip":"box"}"#) == "Nothing moves by itself here, so it is keyframes already."
+    }
+}
+
+test "a jump that loops back and forth bakes right too" {
+    let keys = r#"{"clip":"box","set":"x","ease":"hold","keys":[[0,0],[0.5,100],[1,0]]}"#
+    let a = moved(keys)
+    let b = moved(keys)
+    let _ = send(mut a, "loop", r#"{"clip":"box","set":"x","mirror":true}"#)
+    let _ = send(mut b, "loop", r#"{"clip":"box","set":"x","mirror":true}"#)
+    let _ = send(mut b, "bake", r#"{"clip":"box"}"#)
+    assert farthest_off(a, b, "box", "x", 4.0) < 0.5
+}
+
+/// Whether opening the project would change what follows.
+priv fn needs_repair(p: project.Project) -> bool {
+    let done = project.repaired(p.clone(), project.Fresh { scene_id: "x", track_id: "y", now: "" })
+    done.repairs.any({ r => r.place.contains("animations") })
+}
+
+test "a setting follows that of another clip, later and scaled, and goes along when that one changes" {
+    let c = project.Client.alone(film())
+    let before = project.save(c.project)
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":"x","ease":"ease-out","keys":[[1,0],[2,100]]}"#)
+    assert send(mut c, "follow", r#"{"clip":"dot","set":"x","to":"box","delay":0.5,"amount":2,"offset":10}"#) == r#"ok {"clip":"dot"}"#
+    // "dot" starts at 1 s: at 1 s of its own it is 2 s, and it shows what "box" was at 1.5 s.
+    assert near(at(c, "dot", "x", 1.0), at(c, "box", "x", 1.5) * 2.0 + 10.0) && at(c, "dot", "x", 1.5) == 210.0 && !needs_repair(c.project)
+    // Another one follows that, and the box takes both along.
+    let _ = send(mut c, "follow", r#"{"clip":"late","set":"turn","to":"dot","their":"x"}"#)
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":"x","keys":[[2,300]]}"#)
+    assert at(c, "dot", "x", 3.0) == 610.0 && at(c, "late", "turn", 1.0) == 610.0 && !needs_repair(c.project)
+    let _ = send(mut c, "clear", r#"{"clip":"box"}"#)
+    assert at(c, "dot", "x", 1.0) == 10.0 && count(c, "dot", "x") == 1 && !needs_repair(c.project)
+    for _ in 0..5 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+}
+
+test "a list of clips follows one after another, and a wiggle goes along at the same moment" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "wiggle", r#"{"clip":"box","set":"y","amount":10}"#)
+    assert send(mut c, "follow", r#"{"clips":["dot","take"],"set":"y","to":"box","step":0.5}"#) == r#"ok {"clips":["dot","take"]}"#
+    assert near(at(c, "dot", "y", 1.0), at(c, "box", "y", 2.0)) && near(at(c, "take", "y", 2.0), at(c, "box", "y", 1.5)) && !needs_repair(c.project)
+}
+
+test "keep starts from the distance as it is, for a size from the proportion" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "set", r#"{"clip":"dot","set":"x","value":300}"#)
+    let _ = send(mut c, "set", r#"{"clip":"dot","set":"scale","value":0.5}"#)
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":"x","keys":[[0,0],[2,200]]}"#)
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":"scale","keys":[[1,1],[2,3]]}"#)
+    assert send(mut c, "follow", r#"{"clip":"dot","set":"x","to":"box","keep":true}"#) == r#"ok {"clip":"dot","amount":1,"offset":200}"#
+    assert near(at(c, "dot", "x", 0.0), 300.0) && near(at(c, "dot", "x", 1.0), 400.0)
+    assert send(mut c, "follow", r#"{"clip":"dot","set":"scale","to":"box","keep":true}"#) == r#"ok {"clip":"dot","amount":0.5,"offset":0}"#
+    assert near(at(c, "dot", "scaleX", 1.0), 1.5)
+}
+
+test "stop leaves a follower as it is at its start, bake keeps the movement" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":"x","keys":[[0,0],[2,200]]}"#)
+    let _ = send(mut c, "follow", r#"{"clip":"dot","set":"x","to":"box"}"#)
+    assert send(mut c, "keys", r#"{"clip":"dot","set":"x","to":5}"#) == "\"x\" of \"dot\" follows the clip \"box\". Change it there, or send animation.stop first."
+    assert send(mut c, "read", r#"{"clip":"dot"}"#).contains("  x: follows x of box\n") || send(mut c, "read", r#"{"clip":"dot"}"#).ends_with("  x: follows x of box")
+    let _ = send(mut c, "bake", r#"{"clip":"dot"}"#)
+    assert near(at(c, "dot", "x", 0.5), 150.0) && count(c, "dot", "x") == 2
+    let _ = send(mut c, "set", r#"{"clip":"box","set":"x","value":0,"at":2}"#)
+    assert near(at(c, "dot", "x", 0.5), 150.0)
+    let _ = try c.undo(.Strict)
+    let _ = try c.undo(.Strict)
+    assert send(mut c, "stop", r#"{"clip":"dot"}"#) == r#"ok {"clip":"dot"}"#
+    assert count(c, "dot", "x") == 0 && near(number(c, "dot", "transform.positionX"), 100.0)
+}
+
+test "nothing follows itself, a circle, a color, or a clip of another scene" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "follow", r#"{"clip":"box","set":"x","to":"box"}"#) == "The clip \"box\" can't follow itself. Send another \"to\", or leave it out of \"clips\"."
+    let _ = send(mut c, "follow", r#"{"clip":"box","set":"x","to":"dot"}"#)
+    let _ = send(mut c, "follow", r#"{"clip":"dot","set":"x","to":"late"}"#)
+    assert send(mut c, "follow", r#"{"clip":"late","set":"x","to":"box"}"#) == "\"x\" of \"box\" already follows \"x\" of \"late\", also by way of others. Send animation.stop for one of them first."
+    // By clip and setting: another setting is no circle.
+    assert send(mut c, "follow", r#"{"clip":"late","set":"y","to":"box","their":"x"}"#) == r#"ok {"clip":"late"}"#
+    assert send(mut c, "follow", r#"{"clip":"box","set":"fill","to":"dot"}"#) == "\"fill\" is a color, and only numbers can follow. Send another \"set\"."
+    assert send(mut c, "follow", r#"{"clip":"box","set":"y","to":"elsewhere"}"#).starts_with("There is no clip \"elsewhere\".")
+}
+
+test "after a split both parts are followed" {
+    let p = film()
+    let link = project.ParamFollow { to: ["dot", "late"], path: "transform.positionX" }
+    p.scenes[0].tracks.main.clips[0].animations.push(project.Animation { path: "transform.positionX", channels: .One(project.Channel { follow: .Some(link) }) })
+    let c = project.Client.alone(p)
+    let _ = send(mut c, "keys", r#"{"clip":"dot","set":"x","keys":[[0,0],[4,400]]}"#)
+    let _ = send(mut c, "keys", r#"{"clip":"late","set":"x","keys":[[0,1000],[2,1200]]}"#)
+    assert std.f64.abs(at(c, "take", "x", 3.0) - 200.0) < 5.0 && std.f64.abs(at(c, "take", "x", 7.0) - 1100.0) < 5.0
+}
+
+test "a clip comes and goes: names, lengths, and what happens when it is too short for both" {
+    let c = project.Client.alone(film())
+    let before = project.save(c.project)
+    assert send(mut c, "animate", r#"{"clips":["hook","word"],"in":"words-pop","out":"fade"}"#) == r#"ok {"clips":["hook","word"]}"#
+    assert text(c, "hook", "animation.in") == "words-pop" && text(c, "word", "animation.out") == "fade"
+    assert send(mut c, "animate", r#"{"clip":"box","in":{"type":"pop","seconds":3},"out":"fade","outSeconds":1.5}"#) == r#"ok {"clip":"box","inSeconds":2.4,"outSeconds":1.2,"warning":"too short for both at full length, so they play shorter: box"}"#
+    assert number(c, "box", "animation.inDuration") == 3.0
+    // A side that is left out stays. Another animation takes its own time.
+    assert send(mut c, "animate", r#"{"clip":"box","in":"fade"}"#) == r#"ok {"clip":"box"}"#
+    assert number(c, "box", "animation.inDuration") == -1.0 && number(c, "box", "animation.outDuration") == 1.5
+    assert send(mut c, "animate", r#"{"clip":"box","in":"none","out":"none"}"#) == r#"ok {"clip":"box"}"#
+    assert text(c, "box", "animation.in") == "none"
+    for _ in 0..4 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+}
+
+test "animations for texts only are refused on others, with the names that work" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "animate", r#"{"clip":"take","in":"typewriter"}"#) == "\"typewriter\" is for texts, and \"take\" is a video. Send one of: fade, pop, impact, push, blur, none."
+    assert send(mut c, "animate", r#"{"clip":"take","out":"pop"}"#) == "There is no \"out\" animation \"pop\". Send one of: fade, fall, dissolve, none."
+    assert send(mut c, "animate", r#"{"clip":"song","in":"fade"}"#).starts_with("The clip \"song\" is a ")
+    assert send(mut c, "animate", r#"{"clip":"take"}"#).starts_with("Send \"in\", \"out\" or both, as")
+    assert send(mut c, "animate", r#"{"clip":"take","inSeconds":1}"#).starts_with("\"take\" has no \"in\" animation to give a length.")
+}
+
+test "the names and lengths of the animations are those the picture draws" {
+    for leaves in [false, true] {
+        for x in PRESETS {
+            if x.name == "none" { continue }
+            let side = if leaves { "out" } else { "in" }
+            let c = project.Client.alone(film())
+            let says = send(mut c, "animate", "{\"clip\":\"hook\",\"${side}\":\"${x.name}\"}")
+            // The longest one has no room in a clip of two seconds, and says so.
+            assert says == r#"ok {"clip":"hook"}"# || (x.name == "write-on" && says.contains("too short")) || (seconds_of(x, leaves) == 0.0 && says.starts_with("There is no"))
+        }
+    }
+}
+
+test "a hit shakes and is gone, several hits, hand-held, and off" {
+    let c = project.Client.alone(film())
+    let before = project.save(c.project)
+    assert send(mut c, "shake", r#"{"clip":"take","at":[2,1]}"#) == r#"ok {"clip":"take"}"#
+    assert at(c, "take", "shake", 0.5) == 0.0 && at(c, "take", "shake", 1.0) == 30.0 && near(at(c, "take", "shake", 1.2), 15.0) && at(c, "take", "shake", 1.7) == 0.0 && at(c, "take", "shake", 2.0) == 30.0 && at(c, "take", "shake", 3.0) == 0.0
+    assert number(c, "take", "shake.frequency") == 12.0 && number(c, "take", "shake.rotation") == 2.0
+    // The second begins before the first is gone.
+    let _ = send(mut c, "shake", r#"{"clip":"take","at":[1,1.2],"intensity":40}"#)
+    assert near(at(c, "take", "shake", 1.1), 30.0) && at(c, "take", "shake", 1.2) == 40.0 && near(at(c, "take", "shake", 1.4), 20.0)
+    let _ = send(mut c, "shake", r#"{"clip":"take","kind":"hand-held"}"#)
+    assert at(c, "take", "shake", 5.0) == 3.0 && count(c, "take", "shake") == 0 && number(c, "take", "shake.frequency") == 1.5
+    let _ = send(mut c, "shake", r#"{"clip":"take","kind":"off"}"#)
+    assert at(c, "take", "shake", 5.0) == 0.0 && project.save(c.project) == before
+    assert send(mut c, "shake", r#"{"clip":"take","kind":"storm"}"#).starts_with("There is no shake \"storm\". \"kind\" is one of: hit")
+}
+
+test "motion blur is a switch on clips, and its strength is a person's" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "blur", r#"{"clips":["box","dot"]}"#) == r#"ok {"clips":["box","dot"]}"#
+    assert send(mut c, "blur", r#"{"clip":"box"}"#) == SAME
+    assert send(mut c, "blur", r#"{"clip":"box","on":false}"#) == r#"ok {"clip":"box"}"#
+    assert send(mut c, "blur", r#"{"shutter":360}"#) == "How strong the blur is, is the person's to set: 180 is usual. Leave \"shutter\" out."
+    assert send(mut c, "blur", r#"{"shutter":360,"person":true}"#) == r#"ok {"shutter":360}"#
+    assert c.project.settings.shutter_angle == .Some(360.0)
+    let _ = try c.undo(.Strict)
+    assert c.project.settings.shutter_angle.is_none()
+}
+
+test "a zoom to a point: on a clip, and as a layer under the texts" {
+    let c = project.Client.alone(film())
+    let before = project.save(c.project)
+    assert send(mut c, "zoom", r#"{"clip":"take","amount":150,"x":30,"y":20}"#) == r#"ok {"clip":"take"}"#
+    assert send(mut c, "read", r#"{"clip":"take"}"#).contains("  zoom: 150 %")
+    // What the message leaves out stays.
+    let _ = send(mut c, "zoom", r#"{"clip":"take","ease":2}"#)
+    assert at(c, "take", "effects.zoom.amount", 0.0) == 150.0 && at(c, "take", "effects.zoom.ease", 0.0) == 2.0 && at(c, "take", "effects.zoom.centerX", 0.0) == 30.0
+    let _ = send(mut c, "zoom", r#"{"clip":"take","off":true}"#)
+    assert c.project.scenes[0].tracks.main.clips[0].effects.is_empty()
+    assert send(mut c, "zoom", r#"{"from":3,"seconds":2,"amount":200}"#) == r#"ok {"clip":"a1"}"#
+    let tracks = c.project.scenes[0].tracks.overlay
+    assert tracks.len() == 4 && tracks[3].kind == .Effect && tracks[3].clips[0].start == seconds(3.0) && tracks[3].clips[0].duration == seconds(2.0)
+    // The next one goes on the same track.
+    assert send(mut c, "zoom", r#"{"from":7,"seconds":1}"#) == r#"ok {"clip":"a2"}"#
+    assert c.project.scenes[0].tracks.overlay.len() == 4
+    assert send(mut c, "zoom", r#"{"from":7}"#).starts_with("Send \"clip\" with the id of a clip, or \"from\" and \"seconds\"")
+    assert send(mut c, "zoom", r#"{"clip":"take","amount":1.5}"#) == "\"amount\" is a number from 100 to 400."
+    for _ in 0..5 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+}
+
+test "an attached clip goes with another one, and stays where it is when let go" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":"x","keys":[[0,0],[4,400]]}"#)
+    assert send(mut c, "attach", r#"{"clips":["hook","dot"],"to":"box"}"#) == r#"ok {"clips":["hook","dot"]}"#
+    assert send(mut c, "read", r#"{"clip":"hook"}"#).contains("  goes with box")
+    assert send(mut c, "attach", r#"{"clip":"box","to":"hook"}"#) == "A clip can't be attached to itself, also not by way of others. Send another \"to\"."
+    // Attached at 1 s, where it was in its own place; it is let go two seconds later.
+    assert send(mut c, "detach", r#"{"clip":"hook","at":3}"#) == r#"ok {"clip":"hook"}"#
+    assert near(at(c, "hook", "x", 0.0), 200.0)
+    assert send(mut c, "detach", r#"{"clip":"hook"}"#) == "\"hook\" is not attached to a clip. Leave it out."
+}
+
+test "the list says what there is, and what a clip has" {
+    let c = project.Client.alone(film())
+    let all = send(mut c, "kinds", "{}")
+    assert all.contains("typewriter: typed letter by letter (in 1 s, out 0.6 s, texts only)") && all.contains("Curves: linear, ease,")
+    let one = send(mut c, "kinds", r#"{"clip":"box"}"#)
+    assert one.contains("box graphic, 4 s: x 0, y 0, scaleX 1") && one.contains("fill #ffffff")
+    assert send(mut c, "read", r#"{"clip":"box"}"#) == "{\"clip\":\"box\",\"moving\":0}\nbox graphic, 4 s\n  nothing moves"
+}

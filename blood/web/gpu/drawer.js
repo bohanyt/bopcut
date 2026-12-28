@@ -1,0 +1,560 @@
+// Draws a frame: a list of layers, adjustments and transitions, as plain objects. README.md has the exact
+// objects it takes, the colour space, and where each formula comes from.
+
+import { colorInto, curveTable, readCube } from "./color.js";
+import { BLUR_SIGMA, blurred, EFFECTS } from "./effects.js";
+import { gradientCanvas } from "./gradient.js";
+import { setMasks, Shapes } from "./masks.js";
+import { ADD, COLOR, E, FLOAT, OVER, PLAIN } from "./passes.js";
+import { formatOf, half, Stage } from "./stage.js";
+import { setTransition } from "./transitions.js";
+import { BLEND_MODES } from "./wgsl.js";
+
+/** The largest side of a picture a layer's effects work on. */
+const MOST = 4096;
+/** A compound clip inside a compound clip, this deep at most. */
+const DEEPEST = 8;
+const WHOLE = [0, 0, 1, 1];
+/** A picture this little larger than its place on the target counts as the same size: one point a pixel. */
+const SAME = 0.01;
+const ADDED = -1;
+
+export class Drawer {
+	/**
+	 * `width` and `height` are the pixels it draws: those of the canvas, or fewer for a preview. `onLost` is
+	 * called when the device is lost: make a new device and hand it to `rebuild`.
+	 */
+	constructor(device, { width, height, onLost } = {}) {
+		this.width = Math.max(1, Math.round(width));
+		this.height = Math.max(1, Math.round(height));
+		this.onLost = onLost;
+		/** How wide a blur spreads past a layer's own edge, in sigmas. 0 cuts it at the edge. */
+		this.lost = null;
+		this.luts = new Map();
+		this.#start(device);
+	}
+
+	#stage;
+	#shapes;
+	#tables;
+	#kept = new Map();
+	#last = null;
+	#target = { view: null, format: COLOR };
+	#env = { width: 0, height: 0, unit: 1, scale: 1, seconds: 0, open: false, short: 0, tables: null };
+	#drawn = [null, null, null];
+	#color = new Float32Array(4);
+	#scratch = new Uint8Array(0);
+	#query = null;
+
+	#start(device) {
+		this.device = device;
+		this.lost = null;
+		this.#stage = new Stage(device);
+		this.#shapes = new Shapes(this.#stage);
+		this.#tables = new Tables(this.#stage, this.luts);
+		this.#env.tables = this.#tables;
+		this.#kept.clear();
+		this.#last = null;
+		this.#query = null;
+		device.lost.then((info) => {
+			if (this.device !== device) return;
+			this.lost = info;
+			this.onLost?.(info);
+		});
+	}
+
+	/** After the device was lost: goes on with a new one. Pictures are sent to the card again as frames name them. */
+	rebuild(device) {
+		this.#start(device);
+	}
+
+	/** What stopped the shaders from compiling, or nothing. For checks. */
+	faults() {
+		return this.#stage.faults();
+	}
+
+	resize(width, height) {
+		this.width = Math.max(1, Math.round(width));
+		this.height = Math.max(1, Math.round(height));
+	}
+
+	/** Gives a colour table of an effect `lut` its `.cube` text, by the id the effect names. Nothing takes it away. */
+	setLut(id, text) {
+		if (text === null || text === undefined) this.luts.delete(id);
+		else this.luts.set(id, readCube(text));
+		this.#tables.forgetLut(id);
+	}
+
+	/**
+	 * Draws `frame`. `target` is a texture to show it in, such as a canvas's current one; without it the
+	 * picture stays on the card for `read`. Answers false when the device is lost.
+	 */
+	draw(frame, target) {
+		if (this.lost) return false;
+		const s = this.#stage;
+		s.begin();
+		if (this.#query) s.mark(this.#query, 0);
+		const out = this.#frame(frame, this.width, this.height, 0);
+		if (target) {
+			this.#target.view = target.createView();
+			this.#target.format = formatOf(target.format);
+			s.set(0, 1, 1, 0, 0);
+			s.set(1, 0, 0, 1);
+			s.pass(E.copy, this.#target, out);
+		}
+		if (this.#query) s.mark(this.#query, 1);
+		s.give(this.#last);
+		this.#last = out;
+		s.end();
+		if (s.frame % 256 === 0) this.#trim();
+		return true;
+	}
+
+	/** The frame drawn last as { width, height, data }: RGBA of 8 bits, not multiplied by the opacity. */
+	async read() {
+		const picture = await this.#stage.pixels(this.#last);
+		const d = picture.data;
+		for (let i = 0; i < d.length; i += 4) {
+			const a = d[i + 3];
+			if (a > 0 && a < 255) {
+				d[i] = Math.min(255, Math.round((d[i] * 255) / a));
+				d[i + 1] = Math.min(255, Math.round((d[i + 1] * 255) / a));
+				d[i + 2] = Math.min(255, Math.round((d[i + 2] * 255) / a));
+			}
+		}
+		return picture;
+	}
+
+	/** Passes and new pictures of the last frame, and what the drawer holds on the card. */
+	get stats() {
+		const s = this.#stage;
+		return { passes: s.passes, made: s.made, ...s.held(), pipelines: s.pipelines.size };
+	}
+
+	/**
+	 * Milliseconds the card takes for `frame`, as the middle one of `rounds` drawings. It needs a device with
+	 * "timestamp-query"; without one it answers the time until the card says it is done, which is longer.
+	 */
+	async time(frame, rounds = 20) {
+		const s = this.#stage;
+		const d = this.device;
+		const times = [];
+		if (!d.features.has("timestamp-query")) {
+			for (let i = 0; i < rounds; i++) {
+				const from = performance.now();
+				this.draw(frame);
+				await d.queue.onSubmittedWorkDone();
+				times.push(performance.now() - from);
+			}
+		} else {
+			const set = d.createQuerySet({ type: "timestamp", count: 2 });
+			const solved = d.createBuffer({ size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
+			const read = d.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+			for (let i = 0; i < rounds; i++) {
+				this.#query = set;
+				this.draw(frame);
+				this.#query = null;
+				const encoder = d.createCommandEncoder();
+				encoder.resolveQuerySet(set, 0, 2, solved, 0);
+				encoder.copyBufferToBuffer(solved, 0, read, 0, 16);
+				d.queue.submit([encoder.finish()]);
+				await read.mapAsync(GPUMapMode.READ);
+				const t = new BigInt64Array(read.getMappedRange());
+				times.push(Number(t[1] - t[0]) / 1e6);
+				read.unmap();
+			}
+			set.destroy();
+			solved.destroy();
+			read.destroy();
+		}
+		times.sort((a, b) => a - b);
+		return { middle: times[times.length >> 1], least: times[0], most: times[times.length - 1], exact: d.features.has("timestamp-query") };
+	}
+
+	close() {
+		this.#shapes.close();
+		this.#tables.close();
+		for (const kept of this.#kept.values()) kept.entry.texture.destroy();
+		this.#kept.clear();
+		this.#stage.close();
+	}
+
+	#trim() {
+		const s = this.#stage;
+		this.#shapes.trim();
+		for (const [key, kept] of this.#kept) {
+			if (s.frame - kept.stamp > 600) {
+				s.forget(kept.entry.id);
+				kept.entry.texture.destroy();
+				this.#kept.delete(key);
+			}
+		}
+	}
+
+	/** A whole frame into a new picture of `w` by `h` pixels. */
+	#frame(frame, w, h, depth) {
+		const s = this.#stage;
+		const kx = w / frame.width;
+		const ky = h / frame.height;
+		let acc = s.take(w, h);
+		const back = frame.background;
+		if (back === null || back === undefined) s.clear(acc);
+		else if (typeof back === "string" && back.includes("gradient(")) this.#gradient(acc, back);
+		else if (back.pictures) acc = this.#blurredBack(acc, back, w, h);
+		else {
+			const c = colorInto(this.#color, back, 0x000000ff);
+			s.clear(acc, c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]);
+		}
+		for (const item of frame.items) {
+			if (item.layer) this.#layer(acc, item.layer, kx, ky, w, h, depth, false);
+			else if (item.adjust) acc = this.#adjust(acc, item.adjust, w, h);
+			else if (item.transition) this.#transition(acc, item.transition, kx, ky, w, h, depth);
+		}
+		return acc;
+	}
+
+	#gradient(acc, css) {
+		const s = this.#stage;
+		const key = `${css}|${acc.width}|${acc.height}`;
+		let kept = this.#kept.get(key);
+		if (!kept) {
+			const canvas = gradientCanvas(css, acc.width, acc.height);
+			const entry = s.make(acc.width, acc.height, COLOR, false);
+			if (canvas) s.device.queue.copyExternalImageToTexture({ source: canvas }, { texture: entry.texture, premultipliedAlpha: true }, [acc.width, acc.height]);
+			kept = { entry, of: css, version: 0, stamp: 0 };
+			this.#kept.set(key, kept);
+		}
+		kept.stamp = s.frame;
+		s.set(0, 1, 1, 0, 0);
+		s.set(1, 0, 0, 1);
+		s.pass(E.copy, acc, kept.entry);
+	}
+
+	/** The pictures of the main track, each filling the canvas, blurred. */
+	#blurredBack(acc, back, w, h) {
+		const s = this.#stage;
+		s.clear(acc, 0, 0, 0, 1);
+		for (const source of back.pictures) {
+			const entry = this.#picture(source);
+			if (!entry) continue;
+			const crop = source.crop ?? WHOLE;
+			const scale = Math.max(w / (entry.width * crop[2]), h / (entry.height * crop[3]));
+			this.#place(acc, entry, w / 2, h / 2, (entry.width * crop[2] * scale) / 2, (entry.height * crop[3] * scale) / 2, 0, 1, 1, 1, 0, false, crop, !!source.straight, null);
+		}
+		if (!(back.intensity > 0)) return acc;
+		const soft = blurred(s, acc, back.intensity * BLUR_SIGMA * (Math.min(w, h) / 1080), false);
+		return this.#whole(acc, soft, w, h);
+	}
+
+	/** `out` in place of `acc`, at the full size. */
+	#whole(acc, out, w, h) {
+		const s = this.#stage;
+		s.give(acc);
+		if (out.width === w && out.height === h) return out;
+		s.set(0, 1, 1, 0, 0);
+		s.set(1, 0, 0, 1);
+		const full = s.to(E.copy, w, h, out);
+		s.give(out);
+		return full;
+	}
+
+	#adjust(acc, effect, w, h) {
+		const fx = EFFECTS[effect.kind];
+		const env = this.#env;
+		env.width = w;
+		env.height = h;
+		env.unit = Math.min(w, h) / 1080;
+		env.short = Math.min(w, h);
+		env.scale = 1;
+		env.seconds = effect.seconds;
+		env.open = false;
+		if (!fx || fx.rest(effect.settings, env)) return acc;
+		return this.#whole(acc, fx.run(this.#stage, acc, effect.settings, env), w, h);
+	}
+
+	#transition(acc, t, kx, ky, w, h, depth) {
+		const s = this.#stage;
+		const a = this.#alone(t.from, kx, ky, w, h, depth);
+		const b = this.#alone(t.to, kx, ky, w, h, depth);
+		const mode = BLEND_MODES.indexOf(t.to.blend);
+		const shader = setTransition(s, t.kind, t.share, t.numbers, w, h);
+		if (mode <= 0) s.pass(shader, acc, a, b, null, null, OVER, false);
+		else {
+			const mixed = s.to(shader, w, h, a, b);
+			this.#join(acc, mixed, mode);
+			s.give(mixed);
+		}
+		s.give(a);
+		s.give(b);
+	}
+
+	/** A layer alone on a see-through picture as large as the canvas. */
+	#alone(layer, kx, ky, w, h, depth) {
+		const s = this.#stage;
+		const out = s.take(w, h);
+		s.clear(out);
+		this.#layer(out, layer, kx, ky, w, h, depth, true);
+		return out;
+	}
+
+	#layer(target, layer, kx, ky, w, h, depth, plain) {
+		const s = this.#stage;
+		const source = layer.source;
+		let entry = null;
+		let inner = false;
+		if (source.frame) {
+			if (depth >= DEEPEST) return;
+			// The frame inside is drawn in its own shape, large enough for the longer way it is shown, and stretched
+			// when it is placed: what is turned inside it stays turned by its own angles.
+			const inside = source.frame;
+			const size = layer.size ?? [inside.width, inside.height];
+			const k = Math.min(Math.max((size[0] * kx) / inside.width, (size[1] * ky) / inside.height), MOST / inside.width, MOST / inside.height);
+			entry = this.#frame(inside, Math.max(1, Math.round(inside.width * k)), Math.max(1, Math.round(inside.height * k)), depth + 1);
+			inner = true;
+		} else if (!source.color) {
+			entry = this.#picture(source);
+			if (!entry) return;
+		}
+		const mode = plain ? 0 : Math.max(0, BLEND_MODES.indexOf(layer.blend));
+		const looks = layer.looks;
+		if (looks.length > 1) {
+			// Motion blur: the average of the layer at each moment, in place of the first look.
+			const sum = s.take(w, h);
+			s.clear(sum);
+			const n = looks.length - 1;
+			for (let i = 1; i <= n; i++) this.#look(sum, layer, looks[i], entry, 1 / n, ADDED, kx, ky, w, h);
+			this.#join(target, sum, mode);
+			s.give(sum);
+		} else this.#look(target, layer, looks[0], entry, 1, mode, kx, ky, w, h);
+		if (inner) s.give(entry);
+	}
+
+	#look(target, layer, look, entry, weight, mode, kx, ky, w, h) {
+		const s = this.#stage;
+		const opacity = look.opacity * weight;
+		if (!(opacity > 0)) return;
+		const source = layer.source;
+		const crop = source.crop ?? WHOLE;
+		const size = layer.size;
+		const baseW = size ? size[0] : entry ? (entry.width * crop[2]) / kx : w / kx;
+		const baseH = size ? size[1] : entry ? (entry.height * crop[3]) / ky : h / ky;
+		const fullW = baseW * Math.abs(look.scaleX) * kx;
+		const fullH = baseH * Math.abs(look.scaleY) * ky;
+		if (!(fullW > 0 && fullH > 0)) return;
+		const cx = w / 2 + look.x * kx;
+		const cy = h / 2 + look.y * ky;
+		const mx = look.scaleX < 0 ? -1 : 1;
+		const my = look.scaleY < 0 ? -1 : 1;
+		const colour = source.color ? colorInto(this.#color, source.color) : null;
+		const effects = look.effects;
+		const masks = look.masks;
+
+		// The picture the effects and masks work on: as large as the layer is on the target.
+		const env = this.#env;
+		const lw = Math.min(MOST, Math.max(1, Math.round(fullW)));
+		const lh = Math.min(MOST, Math.max(1, Math.round(fullH)));
+		env.unit = Math.min(w, h) / 1080;
+		env.short = layer.kind === "text" ? Math.min(w, h) : Math.min(lw, lh);
+		env.open = false;
+		env.width = lw;
+		env.height = lh;
+		// How large the layer is beside the canvas: a blur is that much narrower.
+		env.scale = Math.sqrt((fullW * fullH) / (w * h));
+		let active = 0;
+		let room = 0;
+		if (effects)
+			for (const e of effects) {
+				const fx = EFFECTS[e.kind];
+				env.seconds = e.seconds;
+				if (!fx || fx.rest(e.settings, env)) continue;
+				active++;
+				if (fx.room) room = Math.max(room, fx.room(e.settings, env));
+			}
+		const masked = masks && masks.length > 0;
+		if (active === 0 && !masked) {
+			this.#place(target, entry, cx, cy, fullW / 2, fullH / 2, look.turn, mx, my, opacity, mode, true, crop, !!source.straight, colour);
+			return;
+		}
+
+		const pw = lw + 2 * room;
+		const ph = lh + 2 * room;
+		let now = entry;
+		let own = false;
+		const texels = entry ? Math.max((entry.width * crop[2]) / lw, (entry.height * crop[3]) / lh) : 1;
+		if (room > 0 || colour || source.straight || crop !== WHOLE || texels > 1 + SAME) {
+			now = s.take(pw, ph);
+			s.clear(now);
+			this.#place(now, entry, pw / 2, ph / 2, lw / 2, lh / 2, 0, 1, 1, 1, 0, room > 0, crop, !!source.straight, colour);
+			own = true;
+		}
+		env.width = pw;
+		env.height = ph;
+		if (effects)
+			for (const e of effects) {
+				const fx = EFFECTS[e.kind];
+				env.seconds = e.seconds;
+				if (!fx || fx.rest(e.settings, env)) continue;
+				const next = fx.run(s, now, e.settings, env);
+				if (own) s.give(now);
+				now = next;
+				own = true;
+			}
+		if (masked) {
+			const drawn = this.#drawn;
+			if (setMasks(s, masks, pw, ph, lw, lh, env.unit, this.#shapes, drawn) > 0) {
+				const next = s.to(E.mask, pw, ph, now, drawn[0], drawn[1], drawn[2]);
+				if (own) s.give(now);
+				now = next;
+				own = true;
+			}
+		}
+		this.#place(target, now, cx, cy, ((fullW / 2) * pw) / lw, ((fullH / 2) * ph) / lh, look.turn, mx, my, opacity, mode, room === 0, WHOLE, false, null);
+		if (own) s.give(now);
+	}
+
+	/**
+	 * Puts a picture, or a colour, on `target`: its middle at `cx`, `cy`, half as wide and high as `hx`, `hy`,
+	 * all in pixels of the target. `mode` is a blend mode, or ADDED to add it to what is there.
+	 */
+	#place(target, entry, cx, cy, hx, hy, turn, mx, my, opacity, mode, softEdge, crop, straight, colour) {
+		const s = this.#stage;
+		const angle = (turn * Math.PI) / 180;
+		s.set(0, cx, cy, hx, hy);
+		s.set(1, Math.cos(angle), Math.sin(angle), mx, my);
+		s.set(2, target.width, target.height, opacity, mode > 0 ? mode : 0);
+		s.set(3, crop[0], crop[1], crop[2], crop[3]);
+		const texels = entry ? Math.max((entry.width * crop[2]) / (2 * hx), (entry.height * crop[3]) / (2 * hy)) : 1;
+		// One point for each of the picture's pixels under a pixel of the target, a side: a picture made smaller is
+		// the mean of what a pixel covers, and so a preview is the whole frame made smaller there too.
+		s.set(4, Math.min(4, Math.max(1, Math.ceil(texels - SAME))), straight ? 1 : 0, softEdge ? 1 : 0, colour ? 1 : 0);
+		if (colour) s.set(5, colour[0] * colour[3], colour[1] * colour[3], colour[2] * colour[3], colour[3]);
+		if (mode > 0) {
+			const under = s.copyOf(target);
+			s.pass(E.place_blend, target, entry, under, null, null, PLAIN, false);
+			s.give(under);
+		} else s.pass(E.place, target, entry, null, null, null, mode === ADDED ? ADD : OVER, false);
+	}
+
+	/** A picture as large as `target` on it, by a blend mode. */
+	#join(target, over, mode) {
+		const s = this.#stage;
+		if (mode <= 0) {
+			s.set(0, 1, 1, 0, 0);
+			s.set(1, 0, 0, 1);
+			s.pass(E.copy, target, over, null, null, null, OVER, false);
+			return;
+		}
+		const under = s.copyOf(target);
+		s.set(0, mode, 1);
+		s.pass(E.join, target, under, over);
+		s.give(under);
+	}
+
+	/** The picture of a source on the card. It is sent there when it is new or changed. */
+	#picture(source) {
+		const s = this.#stage;
+		if (source.texture) return s.foreign(source.texture);
+		const of = source.image ?? source.pixels;
+		if (!of) return null;
+		const key = source.slot ?? of;
+		const width = of.displayWidth ?? of.videoWidth ?? of.naturalWidth ?? of.width;
+		const height = of.displayHeight ?? of.videoHeight ?? of.naturalHeight ?? of.height;
+		if (!(width > 0 && height > 0)) return null;
+		let kept = this.#kept.get(key);
+		if (kept && (kept.entry.width !== width || kept.entry.height !== height)) {
+			s.forget(kept.entry.id);
+			kept.entry.texture.destroy();
+			kept = undefined;
+		}
+		if (!kept) {
+			kept = { entry: s.make(width, height, COLOR, false), of: null, version: undefined, stamp: 0 };
+			this.#kept.set(key, kept);
+		}
+		kept.stamp = s.frame;
+		if (kept.of !== of || kept.version !== source.version) {
+			kept.of = of;
+			kept.version = source.version;
+			if (source.image) s.device.queue.copyExternalImageToTexture({ source: of }, { texture: kept.entry.texture, premultipliedAlpha: true }, [width, height]);
+			else s.device.queue.writeTexture({ texture: kept.entry.texture }, this.#multiplied(of), { bytesPerRow: width * 4 }, [width, height]);
+		}
+		return kept.entry;
+	}
+
+	/** The bytes of `pixels` multiplied by their opacity. */
+	#multiplied(pixels) {
+		const d = pixels.data;
+		if (this.#scratch.length < d.length) this.#scratch = new Uint8Array(d.length);
+		const out = this.#scratch;
+		for (let i = 0; i < d.length; i += 4) {
+			const a = d[i + 3];
+			out[i] = Math.round((d[i] * a) / 255);
+			out[i + 1] = Math.round((d[i + 1] * a) / 255);
+			out[i + 2] = Math.round((d[i + 2] * a) / 255);
+			out[i + 3] = a;
+		}
+		return out.subarray(0, d.length);
+	}
+}
+
+/** The tables of the effects `curves` and `lut` as pictures, made when a frame first needs them. */
+class Tables {
+	constructor(stage, luts) {
+		this.stage = stage;
+		this.luts = luts;
+		this.curveOf = new WeakMap();
+		this.curveBy = new Map();
+		this.lutBy = new Map();
+	}
+
+	/** The strip of a curves effect's settings, or nothing when its curves change nothing. */
+	curves(s) {
+		const known = this.curveOf.get(s);
+		if (known && known.master === s.master && known.red === s.red && known.green === s.green && known.blue === s.blue) return known.entry;
+		const key = `${s.master}|${s.red}|${s.green}|${s.blue}`;
+		let entry = this.curveBy.get(key);
+		if (entry === undefined) {
+			const table = curveTable(s.master, s.red, s.green, s.blue);
+			entry = table ? this.strip(table) : null;
+			this.curveBy.set(key, entry);
+		}
+		this.curveOf.set(s, { master: s.master, red: s.red, green: s.green, blue: s.blue, entry });
+		return entry;
+	}
+
+	strip(numbers) {
+		const halves = new Uint16Array(numbers.length);
+		for (let i = 0; i < numbers.length; i++) halves[i] = half(numbers[i]);
+		return this.stage.filled(numbers.length / 4, 1, halves, FLOAT);
+	}
+
+	/** The table of a colour-table effect: { entry, size, low, high }, or nothing when there is none by that id. */
+	lut(id) {
+		let found = this.lutBy.get(id);
+		if (found === undefined) {
+			const table = this.luts.get(id);
+			if (!table) return null;
+			const numbers = table.slices ?? table.strip;
+			const halves = new Uint16Array(numbers.length);
+			for (let i = 0; i < numbers.length; i++) halves[i] = half(numbers[i]);
+			const entry = table.size ? this.stage.filled(table.size * table.size, table.size, halves, FLOAT) : this.stage.filled(256, 1, halves, FLOAT);
+			found = { entry, size: table.size, low: table.low, high: table.high };
+			this.lutBy.set(id, found);
+		}
+		return found;
+	}
+
+	forgetLut(id) {
+		const found = this.lutBy.get(id);
+		if (!found) return;
+		this.stage.forget(found.entry.id);
+		found.entry.texture.destroy();
+		this.lutBy.delete(id);
+	}
+
+	close() {
+		for (const entry of this.curveBy.values()) entry?.texture.destroy();
+		for (const found of this.lutBy.values()) found.entry.texture.destroy();
+	}
+}
+
+export { BLEND_MODES };

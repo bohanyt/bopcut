@@ -1,0 +1,125 @@
+/// A film of clips that touch, and sending messages to it as `core` does.
+namespace looks
+
+priv fn seconds(x: f64) -> tempo.Time { tempo.Time.seconds(x) }
+
+priv fn a_clip(id: str, content: project.Content, start: f64, length: f64, all: f64) -> project.Clip {
+    let c = project.Clip { id: id.clone(), content: content.clone(), start: seconds(start), duration: seconds(length) }
+    if all > 0.0 {
+        c.source_duration = .Some(seconds(all))
+        c.trim_end = seconds(all - length)
+    }
+    c
+}
+
+priv fn a_track(id: str, kind: project.TrackKind, clips: Vec<project.Clip>) -> project.Track {
+    project.Track { id: id.clone(), kind: kind.clone(), clips: clips.clone() }
+}
+
+/// On the main track: "one" (a video with more after its end), "two" (a video at its end), "card" (an image), "inside"
+/// (a compound clip with 0.2 s left), "last" (an image), "short" (three frames), "blink" (one frame), then a gap and
+/// "alone". Over it the texts "hey" and "you", which touch, and a box.
+priv fn film() -> project.Project {
+    let main = a_track("main", .Video, [
+        a_clip("one", .Video("rec"), 0.0, 4.0, 10.0),
+        a_clip("two", .Video("end"), 4.0, 4.0, 4.0),
+        a_clip("card", .Image("a"), 8.0, 2.0, 0.0),
+        a_clip("inside", .Compound { scene: "inner", angle: .None }, 10.0, 4.0, 4.2),
+        a_clip("last", .Image("b"), 14.0, 1.0, 0.0),
+        a_clip("short", .Image("a"), 15.0, 0.1, 0.0),
+        a_clip("blink", .Image("b"), 15.1, 1.0 / 30.0, 0.0),
+        a_clip("alone", .Image("a"), 20.0, 2.0, 0.0),
+    ])
+    let texts = a_track("texts", .Text, [a_clip("hey", .Text(.None), 0.0, 2.0, 0.0), a_clip("you", .Text(.None), 2.0, 2.0, 0.0)])
+    let boxes = a_track("boxes", .Graphic, [a_clip("box", .Graphic("rectangle"), 0.0, 4.0, 0.0)])
+    let inner = project.Scene { id: "inner", tracks: project.Tracks { main: a_track("inner-main", .Video, []) } }
+    project.Project {
+        metadata: project.Metadata { id: "p" }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1080.0, height: 1920.0 } }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks { overlay: [texts, boxes], main } }, inner]
+    }
+}
+
+priv fn message(p: project.Project, name: str, line: str) -> feature.Reply {
+    let doc = std.json.Doc.parse(line) catch { _bad => return .Unknown }
+    call(name, doc.root(), "", p)
+}
+
+/// Sends a message and does what `core` does with the answer. Answers "ok" and the values, what a read says, or the
+/// line of a refusal.
+priv fn send(mut c: project.Client, name: str, line: str) -> str {
+    let reply = message(c.project, name, line)
+    match move reply {
+        .Does { label, edits, values } => match try c.run(label, move edits, .Strict) {
+            .Ok(_) => "ok ${values}",
+            .Err(why) => "project: ${why.message()}",
+        },
+        .Says { values, text } => "${values}\n${text}",
+        .Refuses { why } => why,
+        .Unknown => "unknown",
+    }
+}
+
+/// A copy of the clip as it is now. One that isn't there is empty.
+priv fn clip(c: project.Client, id: str) -> project.Clip {
+    match c.project.scenes[0].clip(id) {
+        .Some(k) => k.to_owned(),
+        .None => project.Clip { id: "", content: .Text(.None) },
+    }
+}
+
+priv fn near(a: f64, b: f64) -> bool { std.f64.abs(a - b) < 0.0005 }
+
+/// The keyframes of a setting: "0=1 0.5=0".
+priv fn keys(k: project.Clip, path: str) -> str {
+    let out: Vec<str> = []
+    for a in k.animations {
+        if a.path != path { continue }
+        if a.channels is .One(channel) { for key in channel.keys { if key.value is .Number(x) { out.push("${animation.sec(key.time)}=${animation.num(x)}") } } }
+    }
+    std.text.join(out, " ")
+}
+
+/// The clips of the scene on tracks that hold parts of transitions: "Transitions: two~crossfade".
+priv fn parts(c: project.Client) -> str {
+    let out: Vec<str> = []
+    for t in c.project.scenes[0].tracks.overlay { if t.name == PARTS_TRACK || t.name == FLASH_TRACK { out.push("${t.name}: ${std.text.join([k.id.clone() for k in t.clips], " ")}") } }
+    std.text.join(out, ", ")
+}
+
+/// How a clip looks in the frame at `time`.
+priv fn look_at(p: project.Project, id: str, time: f64) -> Option<picture.Look> {
+    let frame = picture.frame_at(p, "s", seconds(time), picture.Media {})?
+    for item in frame.items {
+        match item {
+            .Layer(layer) => if layer.clip == id { return .Some(layer.look.clone()) },
+            .Transition(mix) => {
+                if mix.from.clip == id { return .Some(mix.from.look.clone()) }
+                if mix.to.clip == id { return .Some(mix.to.look.clone()) }
+            }
+            .Adjust { .. } => {}
+        }
+    }
+    .None
+}
+
+priv fn opacity_at(p: project.Project, id: str, time: f64) -> f64 {
+    let .Some(look) = look_at(p, id, time) else { return -1.0 }
+    look.opacity
+}
+
+priv fn x_at(p: project.Project, id: str, time: f64) -> f64 {
+    let .Some(look) = look_at(p, id, time) else { return -99999.0 }
+    look.place.x
+}
+
+priv fn effects_at(p: project.Project, id: str, time: f64) -> Vec<picture.EffectNow> {
+    let .Some(look) = look_at(p, id, time) else { return [] }
+    look.effects.clone()
+}
+
+/// How many masks work on the clip then.
+priv fn masks_at(p: project.Project, id: str, time: f64) -> u64 {
+    let .Some(look) = look_at(p, id, time) else { return 0 }
+    look.masks.len()
+}

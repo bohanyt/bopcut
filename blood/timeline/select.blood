@@ -1,0 +1,93 @@
+/// Which clips an action is about: those at a moment, beside it, or on a track.
+namespace timeline
+
+/// The clips that `split` cuts at `at`: those that play there on any track, with a frame left on both sides, and
+/// aren't locked.
+pub fn clips_to_split(s: project.Scene, how: How, at: tempo.Time) -> Vec<str> {
+    let w = work_on(s)
+    [p.id.clone() for p in w.pieces if !p.locked && can_cut(how, p, at)]
+}
+
+/// Whether a frame or more is left on both sides.
+priv fn can_cut(how: How, p: Piece, at: tempo.Time) -> bool { at.sub(p.start) >= how.frame() && end_of(p).sub(at) >= how.frame() }
+
+/// What to select after a split at `at`, when `clips` were: of each that was cut the part after it.
+pub fn after_split(s: project.Scene, edits: Vec<project.Edit>, clips: Vec<str>, at: tempo.Time) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in clips { out.push(later_part(s, edits, id, at) ?? id.clone()) }
+    out
+}
+
+priv fn later_part(s: project.Scene, edits: Vec<project.Edit>, id: str, at: tempo.Time) -> Option<str> {
+    if !s.clip(id)?.is_at(at) { return .None }
+    let own = s.track_of(id)?
+    for e in edits { if e is .In { edit: .InsertClip { track, clip, .. }, .. } && track == own && clip.view().start == at { return .Some(clip.view().id.clone()) } }
+    .None
+}
+
+/// The clips that play at `at` or later, on these tracks or without any on all. Hidden tracks are left out.
+pub fn clips_after(s: project.Scene, at: tempo.Time, tracks: Vec<str>) -> Vec<str> { clips_that(s, tracks) { c => c.end() > at } }
+
+/// The clips that start before `at`, as `clips_after`.
+pub fn clips_before(s: project.Scene, at: tempo.Time, tracks: Vec<str>) -> Vec<str> { clips_that(s, tracks) { c => c.start < at } }
+
+priv fn clips_that(s: project.Scene, tracks: Vec<str>, wanted: project.Clip -> bool) -> Vec<str> {
+    let out: Vec<str> = []
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        if t.hidden || (!tracks.is_empty() && !tracks.contains(t.id)) { continue }
+        for c in t.clips { if wanted(c) { out.push(c.id.clone()) } }
+    }
+    out
+}
+
+/// All clips of a track.
+pub fn clips_on(s: project.Scene, track: str) -> Vec<str> {
+    let .Some(t) = s.track(track) else { return [] }
+    [c.id.clone() for c in t.clips]
+}
+
+/// The tracks that the clips are on, each once.
+pub fn tracks_of(s: project.Scene, clips: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in clips { if s.track_of(id) is .Some(t) { if !out.contains(t) { out.push(t.to_owned()) } } }
+    out
+}
+
+/// The clip that starts the main track. It goes back to 0 whenever it is moved or trimmed at its start: when an
+/// action on it changes less than was asked for, that is why.
+pub fn first_on_main(s: project.Scene) -> Option<str> {
+    let out: Option<str> = .None
+    let start = tempo.Time.MOST
+    for c in s.tracks.main.clips {
+        if c.start < start {
+            start = c.start
+            out = .Some(c.id.clone())
+        }
+    }
+    out
+}
+
+/// The clips on other tracks that played with a clip which closes up in `edits`, and stay where they were.
+pub fn left_behind(s: project.Scene, edits: Vec<project.Edit>) -> Vec<str> {
+    let moved: Set<str> = Set.new()
+    let places: Vec<(str, Span)> = []
+    for e in edits {
+        if e is .In { edit: .RemoveClip { id, .. }, .. } { let _ = moved.insert(id.clone()) }
+        if e is .In { edit: .SetClip { id, change: .Start(to) }, .. } {
+            let _ = moved.insert(id.clone())
+            let c = s.clip(id) ?? continue
+            let track = s.track_of(id) ?? continue
+            if to < c.start { places.push((track.to_owned(), Span { from: c.start, to: c.end() })) }
+        }
+    }
+    let out: Vec<str> = []
+    if places.is_empty() { return out }
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for c in t.clips {
+            if !moved.contains(c.id) && places.any({ x => x.0 != t.id && x.1.from < c.end() && c.start < x.1.to }) { out.push(c.id.clone()) }
+        }
+    }
+    out
+}

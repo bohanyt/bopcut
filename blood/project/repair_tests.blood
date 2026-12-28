@@ -268,6 +268,20 @@ test "a clip that follows a follower is made after it, and a wiggle moves with i
     assert repairs_of(with_clip("$a,${b.replace("[\"c\"]", "[\"c\",\"a\"]")},$c"))?.len() == 1
 }
 
+test "a sway that is followed keeps its own amount and moment, as a wiggle does" {
+    let key = "{\"id\":\"k1\",\"time\":0,\"value\":0,\"segmentToNext\":\"linear\",\"tangentMode\":\"flat\"}"
+    let there = "{\"id\":\"k1\",\"time\":120000,\"value\":0,\"segmentToNext\":\"linear\",\"tangentMode\":\"flat\"}"
+    let link = "\"follow\":{\"to\":[\"b\"],\"path\":\"opacity\",\"amount\":2}"
+    let sway = "\"rule\":{\"kind\":\"sway\",\"amount\":0.2,\"seconds\":1}"
+    let own = "\"rule\":{\"kind\":\"sway\",\"amount\":0.4,\"seconds\":1,\"shift\":-120000}"
+    let b = moving_clip("b", 120000, "{\"keys\":[$key],$sway}")
+    // As the package `animation` writes it, it needs nothing.
+    assert repairs_of(with_clip("${moving_clip("a", 0, "{\"keys\":[$there],$own,$link}")},$b"))?.is_empty()
+    // One that is behind gets the amount and the moment, not those of the clip it follows.
+    let lines = repairs_of(with_clip("${moving_clip("a", 0, "{\"keys\":[$there],$sway,$link}")},$b"))?
+    assert lines.len() == 1 && lines[0].contains(" -> ") && lines[0].ends_with("$own,$link}")
+}
+
 test "a setting that follows a clip that is gone is its own again" {
     let follow = "\"follow\":{\"to\":[\"gone\",\"tail\"],\"path\":\"opacity\"}"
     let lone = saved_after(following("{\"keys\":[],$follow}"), ["removed scenes[0].tracks.main.elements[1].animations.opacity: {\"keys\":[],$follow} -> "])?

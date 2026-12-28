@@ -1,0 +1,323 @@
+/// Putting a template on the timeline, and filling one in. A field shows what its first target has, and writes all of them.
+namespace text
+
+/// The templates there are, a line each: what it is for, how long it is, and what goes in.
+priv fn list_designs(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
+    check_names(ask, "group", false)?
+    let group = feature.text(ask, "group")
+    let lines: Vec<str> = []
+    for d in DESIGNS {
+        if group is .Some(wanted) { if wanted != d.group { continue } }
+        lines.push("${d.id} (${d.group}, ${num(d.seconds)} s): ${d.about}. Fields: ${d.first.field} = ${d.first.name}, ${d.second.field} = ${d.second.name}, accent, paper")
+    }
+    if lines.is_empty() { fail stop("\"group\" is names, titles or cards. Leave it out for all.") }
+    let v = feature.Values.new()
+    v.count("templates", lines.len())
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+priv const FIELD_NAMES: str = "title subtitle number label accent paper"
+
+/// Puts a template above the pictures, filled in.
+priv fn place_template(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "template start duration id track fields ${FIELD_NAMES}", false)?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let ids = std.text.join([d.id.clone() for d in DESIGNS], ", ")
+    let wanted = feature.text(ask, "template") ?? fail stop("\"template\" is missing. Send one of: ${ids}.")
+    let d = design_named(wanted) ?? fail stop("There is no template \"${wanted}\". Send one of: ${ids}.")
+    let start = time_of(ask, "start") ?? fail stop("\"start\" is missing. Send when it comes, in seconds, as {\"start\":2}.")
+    if start < tempo.Time.ZERO { fail stop("\"start\" can't be below 0.") }
+    let length = time_of(ask, "duration") ?? tempo.Time.seconds(d.seconds)
+    if length.to_seconds() < LEAST { fail stop("\"duration\" has to be ${num(LEAST)} s or more: its start and its end take that long.") }
+    let used = names_used(p)
+    let next: u64 = 1
+    let id = feature.text(ask, "id") ?? next_name(mut used, "template-", mut next)
+    if id.is_empty() || s.clip(id).is_some() { fail stop("There is a clip \"${id}\" already. Send another \"id\", or text.fill to change it.") }
+    let scene = "${id}-scene"
+    while p.scene(scene).is_some() { scene = "${scene}-2" }
+    let inner = build(d, frame_of(p, s), length, scene, id)
+    let given = given_fields(ask, inner)?
+    for one in given { for change in one.changes { put_change(mut inner, change) } }
+    let v = feature.Values.new()
+    v.text("clip", id)
+    let warnings = field_warnings(inner, [x.field.clone() for x in given])
+    if !warnings.is_empty() { v.json("warnings", "[${std.text.join([feature.quoted(w) for w in warnings], ",")}]") }
+
+    let c = project.Clip { id: id.clone(), content: .Compound { scene: scene.clone(), angle: .None }, name: d.id.clone(), start, duration: length, source_duration: .Some(length), agent_id: .Some(id.clone()) }
+    c.params.set("opacity", .Number(1.0))
+    c.params.set(DESIGN, .Text(d.id.clone()))
+    let edits: Vec<project.Edit> = [.InsertScene { scene: Box.new(move inner), before: .None }]
+    let track = ""
+    if feature.text(ask, "track") is .Some(name) {
+        let t = named_track(s, name) ?? fail stop("There is no track \"${name}\". Leave \"track\" out for one that is free.")
+        if t.kind != .Video || t.locked { fail stop("A template can't go on the track \"${name}\". Leave \"track\" out for one that is free.") }
+        if !is_free(t, start, c.end()) { fail stop("The track \"${name}\" has a clip then already. Send another \"start\", or leave \"track\" out for one that is free.") }
+        track = t.id.clone()
+    } else {
+        track = seat_above(s, start, c.end())
+        if track.is_empty() {
+            track = free_track(s, "templates-")
+            let top: Option<str> = if s.tracks.overlay.get_view(0) is .Some(t) { .Some(t.id.clone()) } else { .None }
+            let new = project.Track { id: track.clone(), kind: .Video, name: titled("templates") }
+            edits.push(.In { scene: s.id.clone(), edit: .InsertTrack { track: Box.new(move new), to: project.TrackSpot { layer: .Overlay, before: top } } })
+        }
+    }
+    edits.push(project.Edit.insert_clip(s.id, track, move c, .None))
+    made("Add template", move edits, v)?
+}
+
+/// On the clip of a template from here: which design it is.
+priv const DESIGN: str = "text.template"
+
+priv fn is_free(t: project.Track, from: tempo.Time, to: tempo.Time) -> bool { !t.clips.any({ c => c.start < to && c.end() > from }) }
+
+/// The highest track for pictures that has room, when nothing above it would cover what goes there. Empty when there is none.
+priv fn seat_above(s: project.Scene, from: tempo.Time, to: tempo.Time) -> str {
+    for t in s.tracks.overlay {
+        if !is_free(t, from, to) { return "" }
+        if t.kind == .Video && !t.locked && !t.hidden { return t.id.clone() }
+    }
+    ""
+}
+
+/// A setting of a clip in a template that gets another value.
+priv struct Change { clip: str, param: str, value: project.Value }
+
+priv struct Filled { field: str, changes: Vec<Change> }
+
+/// What a message fills in: its `"fields"`, and those it names in the line itself.
+priv fn given_fields(ask: std.json.DocNode, inner: project.Scene) -> Vec<Filled> fails { Stop } {
+    let .Some(t) = inner.template else { fail stop("This clip is no template. Send text.template for a new one.") }
+    let have = std.text.join([f.id.clone() for f in t.fields], ", ")
+    let out: Vec<Filled> = []
+    if ask.get("fields") is .Some(n) {
+        if !n.is_object() { fail stop("\"fields\" is what to fill in, as {\"fields\":{\"title\":\"Ana Lima\"}}. It has: ${have}.") }
+        let fields = n.fields()
+        while fields.next(n) is .Some(x) {
+            let id = x.key_str()
+            let k = t.fields.find_index({ f => f.id == id }) ?? fail stop("There is no field \"${id}\". It has: ${have}.")
+            out.push(Filled { field: id.clone(), changes: changes_for(inner, t.fields[k], x.value)? })
+        }
+    }
+    for id in std.text.split(FIELD_NAMES, " ") {
+        let n = ask.get(id) ?? continue
+        let k = t.fields.find_index({ f => f.id == id }) ?? fail stop("There is no field \"${id}\". It has: ${have}.")
+        out.push(Filled { field: id.clone(), changes: changes_for(inner, t.fields[k], n)? })
+    }
+    out
+}
+
+/// What a value does to the targets of a field.
+priv fn changes_for(inner: project.Scene, f: project.TemplateField, n: std.json.DocNode) -> Vec<Change> fails { Stop } {
+    let out: Vec<Change> = []
+    for t in f.targets {
+        // A target whose clip was taken out of the template is not there to fill in.
+        let c = inner.clip(t.clip) ?? continue
+        if c.animations.any({ a => a.path == t.param }) { fail stop("The field \"${f.id}\" is animated inside the clip. Leave it out, or take its keyframes away first.") }
+        let value: project.Value = if t.param == "hidden" {
+            .Flag(!(n.as_bool() ?? fail stop("The field \"${f.id}\" is true or false: whether it shows.")))
+        } else if t.param == "mediaId" {
+            .Text(n.as_str() ?? fail stop("The field \"${f.id}\" is the id of a picture, or \"\" for none."))
+        } else if t.param.ends_with("olor") {
+            let color = n.as_str() ?? ""
+            if picture.Color.read(color).is_none() { fail stop("The field \"${f.id}\" is a color, as {\"${f.id}\":\"#ffd60a\"}.") }
+            .Text(if t.takes == .Some("ink") { ink_on(color) } else { color.clone() })
+        } else if n.as_str() is .Some(text) { .Text(text.clone()) } else if n.as_f64() is .Some(x) { .Number(x) } else if n.as_bool() is .Some(on) { .Flag(on) } else {
+            fail stop("The field \"${f.id}\" is a text, as {\"${f.id}\":\"Ana Lima\"}.")
+        }
+        // A number stays one, and the words of a text are always text.
+        let same = if c.params.get_view(t.param) is .Some(was) { sort_of(was) == 0 || sort_of(was) == sort_of(value) } else { true }
+        if !same { fail stop("The field \"${f.id}\" can't be that. It is ${shown_value(c, t.param)} now: send one like it.") }
+        out.push(Change { clip: t.clip.clone(), param: t.param.clone(), value })
+    }
+    out
+}
+
+/// Which kind of value it is. 0 is one of any kind.
+priv fn sort_of(v: project.Value) -> u64 {
+    match v {
+        .Number(_) => 1,
+        .Text(_) => 2,
+        .Flag(_) => 3,
+        .Json(_) => 0,
+    }
+}
+
+/// The value of a setting of a clip, as JSON.
+priv fn shown_value(c: project.Clip, param: str) -> str {
+    if param == "hidden" { return if c.hidden { "false" } else { "true" } }
+    if param == "mediaId" { return feature.quoted(c.media() ?? "") }
+    match c.params.get_view(param) {
+        .Some(.Number(x)) => num(x),
+        .Some(.Flag(on)) => if on { "true" } else { "false" },
+        .Some(.Text(text)) => feature.quoted(text),
+        .Some(.Json(text)) => text.clone(),
+        .None => "null",
+    }
+}
+
+/// The picture a template's clip gets, where a change is about that.
+priv fn new_picture(c: project.Clip, change: Change) -> Option<project.Content> {
+    if change.param != "mediaId" { return .None }
+    let media = change.value.text() ?? ""
+    if media.is_empty() { return .None }
+    match c.content {
+        .Image(_) => .Some(.Image(media)),
+        .Video(_) => .Some(.Video(media)),
+        _ => .None,
+    }
+}
+
+/// Does a change to a scene that is not in the project yet.
+priv fn put_change(mut s: project.Scene, change: Change) {
+    for t in mut s.tracks.overlay { for c in mut t.clips { if c.id == change.clip { c.params.set(change.param, change.value.clone()) } } }
+}
+
+/// The edits of a change to a template in the project.
+priv fn change_edits(inner: project.Scene, change: Change) -> Vec<project.Edit> {
+    let out: Vec<project.Edit> = []
+    let .Some(c) = inner.clip(change.clip) else { return out }
+    if change.param == "hidden" {
+        let off = change.value == project.Value.Flag(true)
+        if c.hidden != off { out.push(project.Edit.set_clip(inner.id, c.id, .Hidden(off))) }
+    } else if change.param == "mediaId" {
+        let none = (change.value.text() ?? "").is_empty()
+        if new_picture(c, change) is .Some(new) { if (c.media() ?? "") != (change.value.text() ?? "") { out.push(project.Edit.set_clip(inner.id, c.id, .Content(new.clone()))) } }
+        if c.hidden != none { out.push(project.Edit.set_clip(inner.id, c.id, .Hidden(none))) }
+    } else {
+        let is_new = if c.params.get_view(change.param) is .Some(was) { was != change.value } else { true }
+        if is_new { out.push(project.Edit.set_param(inner.id, c.id, change.param, .Some(change.value.clone()))) }
+    }
+    out
+}
+
+/// What to say about the texts of a template: those that still have the design's own words, and those that are long.
+priv fn field_warnings(inner: project.Scene, given: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(t) = inner.template else { return out }
+    for f in t.fields {
+        let at = f.targets.get_view(0) ?? continue
+        if at.param != "content" { continue }
+        let c = inner.clip(at.clip) ?? continue
+        let words = words_text(c)
+        if !given.contains(f.id) { out.push("${f.id} (${f.name}) is not filled in: the video shows \"${words}\". Send text.fill with it, or \"\" to leave it out") }
+        let most = f.fits ?? continue
+        let n = words.char_count()
+        if n.to_f64() > most * 2.0 { out.push("${f.id} is ${n} characters, too long: keep it under ${num(most * 2.0)}, or ${num(most)} for full size") } else if n.to_f64() > most { out.push("${f.id} is ${n} characters, about ${num(most)} fit at full size: it gets smaller") }
+    }
+    out
+}
+
+/// The template that `"clip"` shows: the clip, and the scene inside.
+priv fn template_clip(ask: std.json.DocNode, p: project.Project, s: project.Scene) -> (str, str) fails { Stop } {
+    let there = ids_of(s, { c => inside_of(p, c).is_some() })
+    let more = if there.is_empty() { "There are no templates here: send text.template." } else { "Send one of: ${there}." }
+    let id = feature.text(ask, "clip") ?? fail stop("\"clip\" is missing. ${more}")
+    let c = s.clip(id) ?? fail stop("There is no clip \"${id}\". ${more}")
+    let inner = inside_of(p, c) ?? fail stop("The clip \"${id}\" is no template. ${more}")
+    (id, inner)
+}
+
+/// The scene of the template that a clip shows.
+priv fn inside_of(p: project.Project, c: project.Clip) -> Option<str> {
+    let .Compound { scene, .. } = c.content else { return .None }
+    let .Some(s) = p.scene(scene) else { return .None }
+    if s.template.is_some() { .Some(scene.clone()) } else { .None }
+}
+
+/// What a template has in its fields, as `text.fill` takes them.
+priv fn read_fields(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "clip", false)?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let (id, shown) = template_clip(ask, p, s)?
+    let inner = p.scene(shown) ?? fail stop(NO_SCENE)
+    let fields = feature.Values.new()
+    if inner.template is .Some(t) { for f in t.fields { if field_value(inner, f) is .Some(json) { fields.json(f.id, json) } } }
+    let v = feature.Values.new()
+    v.text("clip", id)
+    if inner.template is .Some(t) { v.text("template", t.name) }
+    let all = fields.done()
+    v.json("fields", if all.is_empty() { "{}" } else { all })
+    feature.says(v)
+}
+
+/// What a field shows, as JSON: "null" where its targets no longer agree, and nothing when all their clips are gone.
+priv fn field_value(inner: project.Scene, f: project.TemplateField) -> Option<str> {
+    let found: Option<str> = .None
+    for t in f.targets {
+        if t.takes.is_some() { continue }
+        let c = inner.clip(t.clip) ?? continue
+        let now = shown_value(c, t.param)
+        if found is .Some(first) { if first != now { return .Some("null") } } else { found = .Some(now) }
+    }
+    found
+}
+
+/// Fills in a template that is there, gives it another length, or with `"fit":true` lays it out again for the frame
+/// the project has now.
+priv fn fill_template(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "clip fields duration fit ${FIELD_NAMES}", false)?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let (id, shown) = template_clip(ask, p, s)?
+    let c = s.clip(id) ?? fail stop(NO_SCENE)
+    if is_shut(s, c) { fail stop(shut_line(id)) }
+    let inner = p.scene(shown) ?? fail stop(NO_SCENE)
+    let v = feature.Values.new()
+    v.text("clip", id)
+    if (feature.flag(ask, "fit") ?? false) { return made("Fit template", [fitted(ask, p, s, c, inner)?], v)? }
+    let edits: Vec<project.Edit> = []
+    let given = given_fields(ask, inner)?
+    for one in given { for change in one.changes { edits.append_move(change_edits(inner, change)) } }
+    if time_of(ask, "duration") is .Some(length) {
+        if length.to_seconds() < LEAST { fail stop("\"duration\" has to be ${num(LEAST)} s or more: its start and its end take that long.") }
+        let ids = timeline.Ids.new("text-part-")
+        edits.append_move(timeline.trim_in(p, s.id, how_of(ask, p), mut ids, [id.clone()], .End, length.sub(c.duration), []) catch { why => fail stop(refusal_line(why, s)) })
+    }
+    if given.is_empty() && !feature.has(ask, "duration") {
+        let have = if inner.template is .Some(t) { std.text.join([f.id.clone() for f in t.fields], ", ") } else { "" }
+        fail stop("Send \"fields\" with what to fill in, as {\"fields\":{\"title\":\"Ana Lima\"}}, or \"duration\". It has: ${have}.")
+    }
+    step(ask, p, "Fill in template", move edits, v)?
+}
+
+/// The template laid out for the frame the project has now, with what is filled in. The clips inside keep their ids.
+priv fn fitted(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: project.Clip, inner: project.Scene) -> project.Edit fails { Stop } {
+    let own = "The clip \"${c.id}\" has a design of its own, which can't be laid out again. Send text.template for a new one."
+    let d = design_named(c.params.text(DESIGN) ?? "") ?? fail stop(own)
+    let .Some(old) = inner.template else { fail stop(own) }
+    let first = if old.fields.get_view(0) is .Some(f) { if f.targets.get_view(0) is .Some(t) { t.clip.clone() } else { "" } } else { "" }
+    let prefix = first.replace(".${d.first.field}", "")
+    if first.is_empty() { fail stop(own) }
+    let frame = frame_of(p, s)
+    let new = build(d, frame, inner.duration(), inner.id, prefix)
+    let free = (feature.flag(ask, "over") ?? false) || (feature.flag(ask, "person") ?? false)
+    for f in old.fields {
+        for t in f.targets { if inner.clip(t.clip) is .Some(was) { if was.params.get_view(t.param) is .Some(value) { put_change(mut new, Change { clip: t.clip.clone(), param: t.param.clone(), value: value.to_owned() }) } } }
+    }
+    for at in inner.clips_where({ _ => true }) {
+        let was = inner.clip_at(at) ?? continue
+        if new.clip(was.id).is_none() { fail stop("The clip \"${was.id}\" was put into this template, and a new layout would lose it. Send text.template for a new one.") }
+        if was.locked { fail stop(shut_line(was.id)) }
+        let marks = marks_of(was)
+        if marks.is_empty() { continue }
+        // What was filled in stays, and stays a person's.
+        let lost: Vec<str> = []
+        for i in 0..marks.len() { if !is_filled_in(old, was.id, marks[i]) { lost.push(marks[i].clone()) } }
+        if !free && !lost.is_empty() { fail stop(persons_line(was.id, lost)) }
+        for t in mut new.tracks.overlay { for x in mut t.clips { if x.id == was.id { x.human_fields = .Some(marks.clone()) } } }
+    }
+    .ReplaceScene { id: inner.id.clone(), scene: Box.new(move new) }
+}
+
+/// What a person set on a clip.
+priv fn marks_of(c: project.Clip) -> Vec<str> {
+    let out: Vec<str> = []
+    if c.human_fields is .Some(fields) { for i in 0..fields.len() { out.push("${fields[i]}") } }
+    out
+}
+
+/// Whether a field of the template writes what the mark is about.
+priv fn is_filled_in(t: project.Template, clip: str, mark: str) -> bool {
+    for f in t.fields { for x in f.targets { if x.clip == clip && mark.replace("params.", "") == x.param { return true } } }
+    false
+}

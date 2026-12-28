@@ -212,12 +212,14 @@ priv fn new_row(s: project.Scene, mut w: Work, mut ids: Ids, move kind: project.
     put_row(s, mut w, mut ids, index, move kind)
 }
 
-/// The first row for clips of `kind` with room for all `spans`, from top to bottom, or a new one. A video
-/// starts an empty main track.
+/// The first row for clips of `kind` with room for all `spans`, from top to bottom, or a new one. The first
+/// video starts an empty main track; when another track has videos already, it is left empty.
 priv fn seat(s: project.Scene, mut w: Work, mut ids: Ids, move kind: project.TrackKind, spans: Vec<Span>) -> u64 {
     let main = main_row(w)
-    if kind == w.rows[main].kind && !w.rows[main].locked && !has_clips(w, main) { return main }
+    let is_empty = !has_clips(w, main)
+    if kind == w.rows[main].kind && !w.rows[main].locked && is_empty && !w.order.any({ row => w.rows[row].kind == kind && has_clips(w, row) }) { return main }
     for row in w.order {
+        if row == main && is_empty { continue }
         if w.rows[row].gone || w.rows[row].locked || w.rows[row].kind != kind { continue }
         if !spans.any({ x => !is_free(w, row, x.from, x.to) }) { return row }
     }

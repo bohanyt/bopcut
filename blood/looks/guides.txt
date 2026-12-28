@@ -1,0 +1,25 @@
+== looks.effect
+Puts an effect on a clip, or changes the one it has. A glow on the title:
+{"do":"looks.effect","clip":"title","effect":"glow","intensity":60}
+Others: blur, sharpen, grain, vignette, black-white, old-film, rgb-split, pixelate, mirror, outline. {"do":"looks.kinds","of":"glow"} lists the settings of one.
+Over everything for a part of the timeline, without "clip":
+{"do":"looks.effect","effect":"vignette","from":3,"seconds":2}
+{"do":"looks.remove","clip":"title","effect":"glow"}
+== looks.look
+A few effects at once: warm, cold, dramatic, dreamy, retro, noir, vhs. "none" takes them off.
+{"do":"looks.look","clips":["take","next"],"look":"warm"}
+Single colors, each -100 to 100: brightness, contrast, saturation, temperature, tint.
+{"do":"looks.effect","clip":"take","effect":"color-adjust","brightness":15,"saturation":10}
+== looks.greenscreen
+Takes a background of one color out. "similarity" (0 to 100) takes more of it.
+{"do":"looks.greenscreen","clip":"take","color":"#00b140","similarity":45}
+== looks.mask
+Shows only a part of a clip: rectangle, ellipse, heart, star, diamond, split. "width" and "height" are shares of the clip, "centerX" and "centerY" go from its middle, "feather" is how soft the edge is.
+{"do":"looks.mask","clip":"take","shape":"ellipse","width":0.5,"height":0.5,"feather":20}
+Any other shape from its corners, -0.5 to 0.5 from the middle:
+{"do":"looks.mask","clip":"next","shape":"freeform","points":[[-0.3,0.3],[0,-0.3],[0.3,0.3]]}
+== looks.transition
+Goes from a clip to the next one. "clip" is the one after the cut. A whip to it:
+{"do":"looks.transition","clip":"next","kind":"whip","seconds":0.4}
+Others: crossfade, flash, dip, slide-left, zoom-in, spin, wipe, circle, glitch, film-burn. "kind":"none" takes it away. At every cut:
+{"do":"looks.transition","all":true,"kind":"crossfade","seconds":0.5}

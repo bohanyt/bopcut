@@ -1,0 +1,33 @@
+/// Every message takes times in seconds and names a clip by its id. A message that can't be done answers one line
+/// that says what to send instead. `README.md` has a sample of each.
+namespace text
+
+pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
+    answer(name, ask, body, p) catch { e => feature.refuses(e.why) }
+}
+
+priv fn answer(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
+    match name {
+        "add" => add_text(ask, body, p, false)?,
+        "title" => add_text(ask, body, p, true)?,
+        "style" => restyle(ask, p)?,
+        "styles" => list_styles(p),
+        "save" => save_style(ask, p)?,
+        "forget" => forget_style(ask, p)?,
+        "caption" => make_captions(ask, body, p)?,
+        "count" => recount(ask, p)?,
+        "list" => list_texts(ask, p)?,
+        "fix" => fix_words(ask, body, p)?,
+        "mark" => mark_words(ask, p)?,
+        "split" => split_caption(ask, p)?,
+        "merge" => merge_captions(ask, p)?,
+        "fillers" => take_fillers(ask, p)?,
+        "subtitles" => write_subtitles(ask, p)?,
+        "import" => read_subtitles(ask, body, p)?,
+        "templates" => list_designs(ask)?,
+        "template" => place_template(ask, p)?,
+        "fields" => read_fields(ask, p)?,
+        "fill" => fill_template(ask, p)?,
+        _ => .Unknown,
+    }
+}

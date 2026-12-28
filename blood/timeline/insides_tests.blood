@@ -1,0 +1,144 @@
+/// Copies of what compound clips have inside.
+namespace timeline
+
+/// `box` on the timeline has a scene with all kinds of links in it, and two clips there show the scene `inner`. So
+/// does `own` on the timeline.
+priv fn nest() -> project.Project {
+    let p = project_of(scene_of("video v: own 0-4\nmain m: box 0-14"))
+    p.scenes[0].tracks.overlay[0].clips[0].content = .Compound { scene: "inner", angle: .None }
+    p.scenes[0].tracks.main.clips[0].content = .Compound { scene: "outer", angle: .None }
+    let outer = scene_of("text t: w 0-2\ngraphic g1: sun 0-4\ngraphic g2: moon 0-4\ngraphic g3: star 0-4\nvideo cut: x 4-5\nmain m1: a 0-4, b 4-8, c 8-12, d 12-14\naudio y: s 0-4")
+    outer.tracks.overlay[0].clips[0].links.caption_of = .Some("a")
+    // `sun` goes as `moon`, and that as `star`: they have the keys of that.
+    outer.tracks.overlay[1].clips[0].animations = [fade(.Some("moon"))]
+    outer.tracks.overlay[2].clips[0].animations = [fade(.Some("star"))]
+    outer.tracks.overlay[3].clips[0].animations = [fade(.None)]
+    outer.tracks.overlay[3].clips[0].links.attached = .Some(project.Attachment { to: ["a", "b"] })
+    outer.tracks.overlay[4].clips[0].links = project.Links { transition_of: .Some("b"), transition_from: .Some("a") }
+    outer.tracks.main.clips[2].content = .Compound { scene: "inner", angle: .None }
+    outer.tracks.main.clips[3].content = .Compound { scene: "inner", angle: .None }
+    outer.tracks.main.clips[0].group = .Some("pair")
+    outer.tracks.audio[0].clips[0].group = .Some("pair")
+    outer.notes = [project.Note { time: sec(1.0), id: .Some("note"), key: "note", clips: .Some(["a", "w"]) }]
+    outer.template = .Some(project.Template { fields: [project.TemplateField { id: "title", targets: [project.TemplateTarget { clip: "w", param: "content" }] }] })
+    outer.origin = .Some(came_from("m1", "m", ["v", "m"]))
+    p.scenes.push(inside_of_clip(move outer, "outer"))
+    let inner = scene_of("video i1: q 0-4\nmain i2: r 0-4")
+    inner.origin = .Some(came_from("i1", "m1", ["cut", "m1", "y"]))
+    p.scenes.push(inside_of_clip(move inner, "inner"))
+    p
+}
+
+priv fn inside_of_clip(move s: project.Scene, id: str) -> project.Scene {
+    s.id = id.clone()
+    s.is_main = false
+    s.kind = .Some("compound")
+    s
+}
+
+priv fn came_from(track: str, host: str, hosts: Vec<str>) -> project.CompoundOrigin {
+    let sources = project.Params.new()
+    sources.set(track, .Text(host.clone()))
+    project.CompoundOrigin { host_tracks: hosts.clone(), sources }
+}
+
+/// Goes from 1 to 0.5 in a second, or as another clip that does.
+priv fn fade(to: Option<str>) -> project.Animation {
+    let keys: Vec<project.Keyframe> = [
+        project.Keyframe { id: "k1", time: sec(0.0), value: .Number(1.0) }
+        project.Keyframe { id: "k2", time: sec(1.0), value: .Number(0.5) }
+    ]
+    let follow: Option<project.ParamFollow> = if to is .Some(id) { .Some(project.ParamFollow { to: [id.clone()], path: "opacity" }) } else { .None }
+    project.Animation { path: "opacity", channels: .One(project.Channel { keys, follow }) }
+}
+
+/// Every id in the scene, always in the same order.
+priv fn ids_in(s: project.Scene) -> Vec<str> {
+    let out = [s.id.clone()]
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        out.push(t.id.clone())
+        for c in t.clips {
+            out.push(c.id.clone())
+            if c.group is .Some(group) { out.push(group.clone()) }
+            out.append_move(keys_in(c))
+        }
+    }
+    out
+}
+
+priv fn keys_in(c: project.Clip) -> Vec<str> {
+    let out: Vec<str> = []
+    for a in c.animations { a.each_channel { channel => for key in channel.keys { out.push(key.id.clone()) } } }
+    out
+}
+
+/// The file of the scene, with the ids `now` changed back to those of `before`.
+priv fn file_of(s: project.Scene, now: Vec<str>, before: Vec<str>) -> str {
+    let c = s.clone()
+    c.name = ""
+    let text = project.save(project_of(move c))
+    for i in 0..now.len() { text = text.replace("\"${now[i]}\"", "\"${before[i]}\"") }
+    text
+}
+
+test "everything in a copied compound clip has a new id, and points at the copy" {
+    let p = nest()
+    let none: Vec<str> = []
+    let before = ids_in(p.scenes[2])
+    before.append_move(ids_in(p.scenes[1]))
+    let picks: Vec<Vec<str>> = [["box"], ["own", "box"]]
+    for pick in picks {
+        let ids = Ids.new("new")
+        let copies = duplicate(p.scenes[0], steady(), mut ids, pick)?
+        let out = done(p, with_own_insides(p, mut ids, move copies))?
+        // One copy of each scene, also of the one that is used twice or more.
+        assert out.scenes.len() == 5 && out.shown_by(out.scenes[3].id).len() == 1 + pick.len()
+        let now = ids_in(out.scenes[3])
+        now.append_move(ids_in(out.scenes[4]))
+        assert now.len() == before.len() && !now.any({ id => before.contains(id) })
+        assert file_of(out.scenes[3], now, before) == file_of(p.scenes[2], none, none)
+        assert file_of(out.scenes[4], now, before) == file_of(p.scenes[1], none, none)
+        assert file_of(out.scenes[1], none, none) == file_of(p.scenes[1], none, none) && file_of(out.scenes[2], none, none) == file_of(p.scenes[2], none, none)
+    }
+}
+
+test "a copy in a copy goes back to the tracks of that when it is taken apart" {
+    let p = nest()
+    let ids = Ids.new("new")
+    let copies = duplicate(p.scenes[0], steady(), mut ids, ["box"])?
+    let out = done(p, with_own_insides(p, mut ids, move copies))?
+    let clip = out.scenes[4].tracks.main.clips[2].id.clone()
+    let apart = done(out, open_compound(out, out.scenes[4].id, steady(), mut ids, clip)?)?
+    assert apart.scenes[4].tracks.main.clips.any({ c => c.media() == .Some("media-q") && c.start == sec(8.0) })
+}
+
+test "copies that go as each other have the same keys" {
+    let p = nest()
+    let s = p.scenes[1]
+    let both = done(p, duplicate(s, steady(), mut Ids.new("new"), ["sun", "moon", "star"])?)?.scenes[1].clone()
+    let keys = keys_in(both.tracks.overlay[0].clips[0])
+    assert keys.len() == 2 && !keys.contains("k1") && !keys.contains("k2")
+    assert keys_in(both.tracks.overlay[1].clips[0]) == keys && keys_in(both.tracks.overlay[2].clips[0]) == keys
+    // The one it goes as is still the first.
+    let one = done(p, duplicate(s, steady(), mut Ids.new("new"), ["moon"])?)?.scenes[1].clone()
+    assert keys_in(one.tracks.overlay[0].clips[0]) == ["k1", "k2"]
+    let apart = done(p, open_compound(p, "s", steady(), mut Ids.new("new"), "box")?)?
+    let ways: Vec<Vec<str>> = []
+    for id in ["sun", "moon", "star"] { if apart.scenes[0].clip(id) is .Some(c) { ways.push(keys_in(c)) } }
+    assert ways.len() == 3 && ways[0] == ways[1] && ways[1] == ways[2] && !ways[0].contains("k1")
+}
+
+test "a piece of a multicam clip shows the same angle on another timeline" {
+    let p = talk()
+    let mix = scene_of("main m9:")
+    mix.id = "mix"
+    mix.is_main = false
+    p.scenes.push(move mix)
+    let taken = copy_from(p, "s", ["e"])?
+    let out = done(p, paste_into(p, "mix", steady(), mut fresh(), taken, sec(0.0), Set.new())?)?
+    let own = out.scenes[3]
+    let tracks = [t.id.clone() for t in own.tracks.overlay]
+    assert !tracks.contains("one") && own.angles is .Some(a) && a.tracks == tracks
+    assert out.scenes[2].tracks.main.clips[0].content is .Compound { scene, angle } && scene == own.id && angle == .Some(tracks[0].clone())
+}

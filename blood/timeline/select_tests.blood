@@ -1,0 +1,34 @@
+/// Which clips an action is about.
+namespace timeline
+
+priv fn id_words(ids: Vec<str>) -> str { std.text.join(ids, " ") }
+
+test "a split at the playhead cuts all that plays there, and what was selected stays so" {
+    let s = scene_of("text t: w 0-4, z! 4-9\ntext u!: v 0-4\nmain m: a 0-3, b 3-6\naudio x: s 0-5")
+    assert id_words(clips_to_split(s, steady(), sec(2.0))) == "w a s"
+    // Not at a cut, nor with less than a frame on one side.
+    assert id_words(clips_to_split(s, steady(), sec(3.0))) == "w s" && id_words(clips_to_split(s, steady(), sec(3.99))) == "b s"
+    let edits = split(s, steady(), mut fresh(), clips_to_split(s, steady(), sec(2.0)), sec(2.0), .Both)?
+    assert look(after(s, edits.clone())?) == "text t: w 0-2, n1 2-4 +2, z 4-9\ntext u: v 0-4\nmain m: a 0-2, n2 2-3 +2, b 3-6\naudio x: s 0-2, n3 2-5 +2"
+    assert id_words(after_split(s, edits, ["a", "b", "s"], sec(2.0))) == "n2 b n3"
+}
+
+test "clips beside the playhead, on all tracks or some" {
+    let s = scene_of("text t: w 0-1, v 2-4\ntext u: z 0-9\nmain m: a 0-3, b 3-6")
+    s.tracks.overlay[1].hidden = true
+    assert id_words(clips_after(s, sec(2.5), [])) == "v a b" && id_words(clips_before(s, sec(2.5), [])) == "w v a"
+    assert id_words(clips_after(s, sec(3.0), tracks_of(s, ["a", "b"]))) == "b" && id_words(clips_before(s, sec(3.0), ["m"])) == "a"
+    assert id_words(clips_on(s, "t")) == "w v" && clips_on(s, "nobody").is_empty() && id_words(tracks_of(s, ["w", "a", "v"])) == "t m"
+}
+
+test "what a clip that closes up leaves behind on other tracks" {
+    let s = scene_of("text t: x 0-1, y 1-2, long 2-10\nmain m: a 0-2, b 2-4, c 4-5\naudio x: s 4.5-6")
+    let gone = delete(s, closing(.Main), mut fresh(), ["b"])?
+    assert id_words(left_behind(s, gone)) == "long s"
+    assert left_behind(s, delete(s, steady(), mut fresh(), ["b"])?).is_empty()
+    // What follows has not stayed, and what is beside a locked clip lost nothing.
+    s.tracks.overlay[0].clips[2].links.caption_of = .Some("c")
+    assert id_words(left_behind(s, delete(s, closing(.Main), mut fresh(), ["b"])?)) == "s"
+    s.tracks.main.clips[2].locked = true
+    assert left_behind(s, delete(s, closing(.Main), mut fresh(), ["b"])?).is_empty()
+}

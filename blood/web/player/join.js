@@ -1,0 +1,219 @@
+// Joins the frame reader to the drawer: what `web/frame/read.js` answers becomes the frame that
+// `web/gpu/drawer.js` takes. Every name here is one of `reel/README.md`.
+//
+// The reader keeps one object for each row of its tables and writes into it again for the next frame. So does
+// this: one object for each of the reader's, made the first time it is seen. A frame that has as many rows as
+// the frames before it makes nothing new.
+
+/** A stand-in for a source nobody has: see-through. */
+const NOTHING = { color: 0 };
+
+/**
+ * The settings of a thing as the drawer reads them: `settings.intensity` in place of
+ * `settings.get("intensity")`. A value is looked up once a frame.
+ */
+const AS_FIELDS = {
+	get(view, name) {
+		if (typeof name !== "string") return undefined;
+		if (view.stamp !== view.join.stamp) {
+			view.values.clear();
+			view.stamp = view.join.stamp;
+		}
+		let value = view.values.get(name);
+		if (value === undefined && !view.values.has(name)) {
+			value = view.settings.get(name);
+			view.values.set(name, value);
+		}
+		return value;
+	},
+	has(view, name) {
+		return typeof name === "string" && view.settings.has(name);
+	},
+	ownKeys(view) {
+		return Object.keys(view.settings.all());
+	},
+	getOwnPropertyDescriptor(view, name) {
+		if (typeof name !== "string" || !view.settings.has(name)) return undefined;
+		return { value: view.settings.get(name), enumerable: true, configurable: true, writable: false };
+	},
+};
+
+export class Join {
+	/** Goes up with each frame joined: what was looked up for the last one is forgotten. */
+	stamp = 0;
+	/** How many objects it has made so far. It stays where it is while frames keep their shape. */
+	made = 0;
+	/** What the last frame named and nobody could give: sources, and frames that are a 3D space. */
+	left = { sources: 0, spaces: 0 };
+	#sources;
+	#of = new WeakMap();
+
+	/**
+	 * `sources` says where pictures come from. Each answers a source of the drawer (`{ image, slot, version }`,
+	 * `{ texture }`, `{ pixels }`, `{ color }`) or nothing when there is none yet:
+	 *   layer(layer)     for a layer of the reader: its `source`, `name`, `time`, `settings`, `typed`, `words` … say what
+	 *   picture(picture) for a picture of a blurred background: `kind`, `name`, `time`
+	 *   space(frame, layer)  for a frame whose layers stand in one 3D space; `layer` is the compound clip it is, or null
+	 *   lut(mediaId)     is told each colour table an effect names
+	 */
+	constructor(sources = {}) {
+		this.#sources = sources;
+	}
+
+	/** The frame for the drawer of a frame the reader answered. It holds until the next call. */
+	frame(read) {
+		this.stamp++;
+		this.left.sources = 0;
+		this.left.spaces = 0;
+		return this.#frame(read, null);
+	}
+
+	#kept(of, make) {
+		let out = this.#of.get(of);
+		if (!out) {
+			out = make(this, of);
+			this.#of.set(of, out);
+			this.made++;
+		}
+		return out;
+	}
+
+	#frame(read, within) {
+		const f = this.#kept(read, newFrame);
+		f.width = read.width;
+		f.height = read.height;
+		f.items.length = 0;
+		if (read.isSpace) {
+			// Who draws the space hands its picture over; it fills the canvas.
+			const source = this.#sources.space?.(read, within) ?? null;
+			f.background = null;
+			if (!source) {
+				this.left.spaces++;
+				return f;
+			}
+			f.whole.source = source;
+			f.whole.size[0] = read.width;
+			f.whole.size[1] = read.height;
+			f.items.push(f.only);
+			return f;
+		}
+		f.background = this.#background(read, f);
+		for (const item of read.items) {
+			const out = this.#item(item);
+			if (out) f.items.push(out);
+		}
+		return f;
+	}
+
+	#background(read, f) {
+		const back = read.background;
+		if (!back) return null;
+		if (back.kind === "color") return back.color;
+		if (back.kind === "css") return back.css;
+		f.blurred.intensity = back.intensity;
+		f.blurred.pictures.length = 0;
+		for (const picture of back.pictures) {
+			const source = this.#sources.picture?.(picture) ?? null;
+			if (source) f.blurred.pictures.push(source);
+			else this.left.sources++;
+		}
+		return f.blurred;
+	}
+
+	#item(read) {
+		const item = this.#kept(read, newItem);
+		item.layer = item.adjust = item.transition = null;
+		if (read.kind === "layer") {
+			item.layer = this.#layer(read.layer, false);
+			return item.layer ? item : null;
+		}
+		if (read.kind === "adjust") {
+			item.adjust = this.#effect(read.effect);
+			return item;
+		}
+		const t = item.mix;
+		t.kind = read.transition;
+		t.share = read.share;
+		t.numbers = read.numbers;
+		t.from = this.#layer(read.from, true);
+		t.to = this.#layer(read.to, true);
+		item.transition = t;
+		return item;
+	}
+
+	/** A layer, or nothing when it has no picture. `always`: a see-through one in its place. */
+	#layer(read, always) {
+		const layer = this.#kept(read, newLayer);
+		let source = null;
+		if (read.source === "scene" && read.frame && !read.frame.isSpace) {
+			layer.inner.frame = this.#frame(read.frame, read);
+			source = layer.inner;
+		} else if (read.source === "scene" && read.frame) {
+			source = this.#sources.space?.(read.frame, read) ?? null;
+			if (!source) this.left.spaces++;
+		} else {
+			source = this.#sources.layer?.(read) ?? null;
+			if (!source) this.left.sources++;
+		}
+		if (!source && !always) return null;
+		layer.source = source ?? NOTHING;
+		if (read.width === null || read.height === null) layer.size = undefined;
+		else {
+			layer.box[0] = read.width;
+			layer.box[1] = read.height;
+			layer.size = layer.box;
+		}
+		layer.blend = read.blend ?? "normal";
+		layer.kind = read.source === "text" ? "text" : undefined;
+		// The look now, and after it those of a motion blur, which the drawer averages in its place.
+		layer.looks.length = 0;
+		layer.looks.push(this.#look(read.look));
+		for (const look of read.motion) layer.looks.push(this.#look(look));
+		return layer;
+	}
+
+	#look(read) {
+		const look = this.#kept(read, newLook);
+		look.x = read.x;
+		look.y = read.y;
+		look.turn = read.turn;
+		look.scaleX = read.scaleX;
+		look.scaleY = read.scaleY;
+		look.opacity = read.opacity;
+		look.effects.length = 0;
+		for (const effect of read.effects) look.effects.push(this.#effect(effect));
+		look.masks.length = 0;
+		for (const mask of read.masks) look.masks.push(this.#mask(mask));
+		return look;
+	}
+
+	#effect(read) {
+		const effect = this.#kept(read, newEffect);
+		effect.kind = read.kind;
+		effect.seconds = read.seconds ?? 0;
+		if (read.kind === "lut" && this.#sources.lut) {
+			const id = effect.settings.mediaId;
+			if (id) this.#sources.lut(id);
+		}
+		return effect;
+	}
+
+	#mask(read) {
+		const mask = this.#kept(read, newMask);
+		mask.kind = read.kind;
+		mask.mode = read.mode;
+		return mask;
+	}
+}
+
+const fields = (join, settings) => new Proxy({ join, settings, stamp: -1, values: new Map() }, AS_FIELDS);
+
+function newFrame() {
+	const whole = { source: null, size: [0, 0], blend: "normal", kind: undefined, looks: [{ x: 0, y: 0, turn: 0, scaleX: 1, scaleY: 1, opacity: 1, effects: [], masks: [] }] };
+	return { width: 0, height: 0, background: null, items: [], blurred: { pictures: [], intensity: 0 }, whole, only: { layer: whole, adjust: null, transition: null } };
+}
+const newItem = () => ({ layer: null, adjust: null, transition: null, mix: { kind: "", numbers: null, share: 0, from: null, to: null } });
+const newLayer = () => ({ source: null, size: undefined, blend: "normal", kind: undefined, looks: [], box: [0, 0], inner: { frame: null } });
+const newLook = () => ({ x: 0, y: 0, turn: 0, scaleX: 1, scaleY: 1, opacity: 1, effects: [], masks: [] });
+const newEffect = (join, read) => ({ kind: "", settings: fields(join, read.settings), seconds: 0 });
+const newMask = (join, read) => ({ kind: "", mode: "add", settings: fields(join, read.settings) });

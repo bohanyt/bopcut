@@ -1,0 +1,212 @@
+/// Keyframes: set, moved, copied, taken away, and the curves between them.
+namespace animation
+
+test "keys move a setting from one value to the next, and undo gives the bytes of before" {
+    let c = project.Client.alone(film())
+    let before = project.save(c.project)
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"x","keys":[[0,-500,"ease-out"],[0.5,0]]}"#) == r#"ok {"clip":"hook","keys":2}"#
+    assert at(c, "hook", "x", 0.0) == -500.0 && at(c, "hook", "x", 0.5) == 0.0 && at(c, "hook", "x", 2.0) == 0.0
+    assert at(c, "hook", "x", 0.25) > -240.0
+    // The short way to say two keys.
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"opacity","from":0,"to":1,"seconds":1}"#) == r#"ok {"clip":"hook","keys":2}"#
+    assert near(at(c, "hook", "opacity", 0.5), 0.5)
+    // Another key at the same time takes its place, the others stay.
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"x","keys":[{"time":0,"value":-300},{"time":1,"value":50}]}"#) == r#"ok {"clip":"hook","keys":2}"#
+    assert count(c, "hook", "x") == 3 && at(c, "hook", "x", 0.0) == -300.0 && at(c, "hook", "x", 0.5) == 0.0 && at(c, "hook", "x", 1.0) == 50.0
+    for _ in 0..3 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+}
+
+test "scale counts from the size a clip has, and a key of the size itself warns" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "set", r#"{"clip":"box","set":"scale","value":0.5}"#) == r#"ok {"clip":"box"}"#
+    assert number(c, "box", "transform.scaleX") == 0.5 && number(c, "box", "transform.scaleY") == 0.5
+    assert send(mut c, "keys", r#"{"clip":"box","set":"scale","keys":[[0,1],[1,2]]}"#) == r#"ok {"clip":"box","keys":2}"#
+    assert at(c, "box", "scaleX", 0.0) == 0.5 && at(c, "box", "scaleY", 1.0) == 1.0
+    let says = send(mut c, "keys", r#"{"clip":"box","set":"transform.scaleX","keys":[[2,2]]}"#)
+    assert says.contains("the clip's size is 0.5 and a key makes it 2")
+}
+
+test "window takes away the keys between those sent, replace all of the setting" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":["x","y"],"keys":[[0,0],[1,10],[2,20],[3,30]]}"#)
+    assert count(c, "box", "x") == 4 && count(c, "box", "y") == 4
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":"x","window":true,"keys":[[0.5,5],[2.5,6]]}"#)
+    assert count(c, "box", "x") == 4 && at(c, "box", "x", 0.0) == 0.0 && at(c, "box", "x", 3.0) == 30.0 && near(at(c, "box", "x", 1.5), 5.5)
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":"x","replace":true,"keys":[[1,7]]}"#)
+    assert count(c, "box", "x") == 1 && count(c, "box", "y") == 4
+}
+
+test "a value is held to the range of its setting, and a color has keys too" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":"opacity","keys":[[0,5],[1,-2]]}"#)
+    assert at(c, "box", "opacity", 0.0) == 1.0 && at(c, "box", "opacity", 1.0) == 0.0
+    let color = send(mut c, "keys", r##"{"clip":"box","set":"fill","keys":[[0,"#ff0000"],[1,"#0000ff"]]}"##)
+    assert color == r#"ok {"clip":"box","keys":2}"#
+    assert send(mut c, "read", r#"{"clip":"box"}"#).contains("#ff0000")
+    assert send(mut c, "keys", r#"{"clip":"box","set":"fill","keys":[[0,3]]}"#) == "\"fill\" is a color. Send it as \"#rrggbb\"."
+    assert send(mut c, "keys", r##"{"clip":"box","set":"fill","ease":"bounce","keys":[[0,"#ff0000"],[1,"#00ff00"]]}"##).starts_with("A color can't bounce.")
+}
+
+test "the curves: named ones, four numbers, a jump and a bounce" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":"x","keys":[[0,0],[1,100]]}"#)
+    assert send(mut c, "ease", r#"{"clip":"box","ease":"ease-in"}"#) == r#"ok {"clip":"box"}"#
+    assert at(c, "box", "x", 0.5) < 45.0
+    let _ = send(mut c, "ease", r#"{"clip":"box","set":"x","ease":"hold"}"#)
+    assert at(c, "box", "x", 0.99) == 0.0 && at(c, "box", "x", 1.0) == 100.0
+    let _ = send(mut c, "ease", r#"{"clip":"box","ease":"out-back"}"#)
+    assert at(c, "box", "x", 0.6) > 101.0
+    let _ = send(mut c, "ease", r#"{"clip":"box","ease":[0.5,0,0.5,1]}"#)
+    assert near(at(c, "box", "x", 0.5), 50.0)
+    // Down at 4/11 of the time, back up a quarter of the way, and so on.
+    let _ = send(mut c, "ease", r#"{"clip":"box","ease":"bounce"}"#)
+    assert count(c, "box", "x") == 8
+    assert std.f64.abs(at(c, "box", "x", 0.363636) - 100.0) < 0.1 && std.f64.abs(at(c, "box", "x", 0.545455) - 75.0) < 0.1 && at(c, "box", "x", 1.0) == 100.0
+    assert send(mut c, "ease", r#"{"clip":"box","ease":"wobbly"}"#).starts_with("There is no curve \"wobbly\". Send one of: linear, ease,")
+    assert send(mut c, "ease", r#"{"clip":"box","ease":[2,0,0,1]}"#).starts_with("A curve is one of:")
+}
+
+test "moved keys keep their curve and stay in the clip" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":"x","ease":"ease-in","keys":[[0,0],[1,100],[2,0]]}"#)
+    let middle = at(c, "box", "x", 0.5)
+    assert send(mut c, "move", r#"{"clip":"box","at":1,"to":1.5}"#) == r#"ok {"clip":"box","moved":1}"#
+    assert near(at(c, "box", "x", 1.5), 100.0) && near(at(c, "box", "x", 0.75), middle)
+    // All of them later, but no farther than the end of the clip at 4 s.
+    assert send(mut c, "move", r#"{"clip":"box","by":9}"#) == r#"ok {"clip":"box","moved":3}"#
+    assert near(at(c, "box", "x", 3.5), 100.0) && near(at(c, "box", "x", 2.0), 0.0)
+    // One that comes to lie on another takes its place.
+    let _ = send(mut c, "move", r#"{"clip":"box","at":3.5,"to":4}"#)
+    assert count(c, "box", "x") == 2 && at(c, "box", "x", 4.0) == 100.0
+    assert send(mut c, "move", r#"{"clip":"box","at":1,"to":2}"#) == "The clip \"box\" has no such keyframes. It has: x at 2, 4."
+}
+
+test "copies go to other clips and other times, and keys past the end are left out" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":"x","keys":[[0,0],[1,100],[3,50]]}"#)
+    assert send(mut c, "copy", r#"{"clip":"box","to":["dot","late"]}"#) == r#"ok {"clips":["dot","late"],"warning":"keys after the end of a clip were left out"}"#
+    assert count(c, "dot", "x") == 3 && at(c, "dot", "x", 1.0) == 100.0 && count(c, "late", "x") == 2
+    assert send(mut c, "copy", r#"{"clip":"late","at":1}"#) == r#"ok {"clip":"late"}"#
+    assert at(c, "late", "x", 1.0) == 0.0 && at(c, "late", "x", 2.0) == 100.0
+    assert send(mut c, "copy", r#"{"clip":"take","to":"box"}"#) == "The clip \"take\" has no keyframes. Send animation.keys to give it some."
+}
+
+test "single keys go, and the last one leaves the value" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":"x","keys":[[0,10],[1,100],[2,50]]}"#)
+    assert send(mut c, "delete", r#"{"clip":"box","at":[1,2]}"#) == r#"ok {"clip":"box","deleted":2}"#
+    assert count(c, "box", "x") == 1
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":"y","keys":[[0,10],[1,100]]}"#)
+    assert send(mut c, "clear", r#"{"clip":"box","set":"x"}"#) == r#"ok {"clip":"box"}"#
+    assert count(c, "box", "x") == 0 && count(c, "box", "y") == 2 && at(c, "box", "x", 1.0) == 0.0
+    assert send(mut c, "delete", r#"{"clip":"box"}"#) == "Send \"at\" with the time of a key, or \"from\" and \"until\". To take all keys away, send animation.clear."
+    assert send(mut c, "clear", r#"{"clip":"box"}"#) == r#"ok {"clip":"box"}"#
+    assert send(mut c, "clear", r#"{"clip":"box"}"#) == "There are no keyframes to take away."
+}
+
+test "one message changes several clips as one step, all of them or none" {
+    let c = project.Client.alone(film())
+    let before = project.save(c.project)
+    assert send(mut c, "keys", r#"{"clips":["hook","word"],"set":"opacity","from":0,"to":1,"seconds":0.3}"#) == r#"ok {"clips":["hook","word"],"keys":2}"#
+    assert count(c, "hook", "opacity") == 2 && count(c, "word", "opacity") == 2
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    assert send(mut c, "keys", r#"{"clips":["hook","song"],"set":"opacity","from":0,"to":1}"#) == "The clip \"song\" has no setting \"opacity\" that can move. Send one of: volume."
+    assert project.save(c.project) == before
+}
+
+test "a value set on a setting with keys needs a time, and becomes a key there" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "set", r#"{"clip":"box","set":"x","value":40}"#) == r#"ok {"clip":"box"}"#
+    assert number(c, "box", "transform.positionX") == 40.0
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":"x","keys":[[0,0],[2,100]]}"#)
+    assert send(mut c, "set", r#"{"clip":"box","set":"x","value":70}"#) == "\"x\" of \"box\" has 2 keyframes, which show instead of its value. Send \"at\" with the seconds from the clip's start to set a key there, or animation.clear first."
+    assert send(mut c, "set", r#"{"clip":"box","set":"x","value":70,"at":1}"#) == r#"ok {"clip":"box","key":true}"#
+    assert count(c, "box", "x") == 3 && at(c, "box", "x", 1.0) == 70.0 && at(c, "box", "x", 0.0) == 0.0 && at(c, "box", "x", 2.0) == 100.0
+}
+
+test "a refusal is one line that says what to send instead" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"x","keys":[[2.5,1]]}"#) == "Times count from the start of the clip, and \"hook\" is 2 s long. For 2.5 s of the timeline send 1.5."
+    assert send(mut c, "keys", r#"{"clip":"zz","set":"x","to":1}"#) == "There is no clip \"zz\". Send one of: hook, word, box, dot, late, take, song."
+    assert send(mut c, "keys", r#"{"set":"x","to":1}"#) == "Send \"clip\" with the id of a clip, or \"clips\" with a list of them, as {\"clip\":\"a1\"}: agent.read lists them."
+    assert send(mut c, "keys", r#"{"clip":"hook","to":1}"#) == "\"set\" is missing. Send the name of a setting, as {\"set\":\"x\"}: animation.kinds with a clip lists them."
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"x"}"#).starts_with("Send \"set\" with a setting and \"keys\" as a list")
+    assert send(mut c, "keys", r#"{"clip":"take","set":"weight","to":1}"#) == "The clip \"take\" has no setting \"weight\" that can move. Send one of: x, y, scaleX, scaleY, turn, opacity, scale, shake, volume."
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"x","to":1,"scene":"none"}"#) == NO_SCENE
+    assert send(mut c, "fly", "{}") == "unknown"
+}
+
+test "what a person set stays, unless the message says over, and a person's own step leaves marks" {
+    let p = film()
+    p.scenes[0].tracks.overlay[0].clips[0].agent_id = .Some("title")
+    let c = project.Client.alone(p)
+    // An agent's own name for the clip works too.
+    assert send(mut c, "keys", r#"{"clip":"title","set":"x","to":5,"person":true}"#) == r#"ok {"clip":"hook","keys":1}"#
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"x","to":9}"#) == "A person set transform.positionX on the clip \"hook\". Send the same with \"over\":true to change it anyway."
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"y","to":9}"#) == r#"ok {"clip":"hook","keys":1}"#
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"x","to":9,"over":true}"#) == r#"ok {"clip":"hook","keys":1}"#
+}
+
+/// The words of a text, `time` seconds after its start.
+priv fn words_at(c: project.Client, id: str, time: f64) -> str {
+    let .Some(k) = c.project.scenes[0].clip(id) else { return "no such clip" }
+    let now = picture.value_at(k.animations, "content", seconds(time).ticks.to_f64(), .Text(k.params.text("content") ?? "usual"), picture.Limits.NONE)
+    now.text() ?? "no text"
+}
+
+test "the words of a text and a switch jump at their keys" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"content","keys":[[0.5,"two"],[1,"one"]]}"#) == r#"ok {"clip":"hook","keys":2}"#
+    assert words_at(c, "hook", 0.0) == "usual" && words_at(c, "hook", 0.5) == "two" && words_at(c, "hook", 0.9) == "two" && words_at(c, "hook", 2.0) == "one"
+    // Saved as the project has such keys: an id, a time and a value.
+    let text = project.save(c.project)
+    assert text.contains(r#""content":{"keys":[{"id":"hook:content:60000","time":60000,"value":"two"},{"id":"hook:content:120000","time":120000,"value":"one"}]}"#)
+    assert project.save(project.open(text)?) == text
+    // The same time again is another word, and "text" is the same setting.
+    let _ = send(mut c, "keys", r#"{"clip":"hook","set":"text","keys":[[1,"go"]]}"#)
+    assert count(c, "hook", "content") == 2 && words_at(c, "hook", 1.0) == "go"
+    assert send(mut c, "set", r#"{"clip":"hook","set":"content","value":"now","at":1.5}"#) == r#"ok {"clip":"hook","key":true}"#
+    assert send(mut c, "read", r#"{"clip":"hook"}"#).contains(r#"content: 0.5="two", 1="go", 1.5="now""#)
+    let _ = send(mut c, "move", r#"{"clip":"hook","at":1.5,"to":1.8}"#)
+    let _ = send(mut c, "delete", r#"{"clip":"hook","at":0.5}"#)
+    let _ = send(mut c, "copy", r#"{"clip":"hook","to":["word"]}"#)
+    assert words_at(c, "hook", 0.5) == "usual" && words_at(c, "word", 1.7) == "go" && words_at(c, "word", 1.8) == "now"
+    let _ = send(mut c, "keys", r#"{"clip":"hook","set":"background.enabled","keys":[[0,true],[1,false]]}"#)
+    assert project.save(c.project).contains(r#""background.enabled":{"keys":[{"id":"hook:background.enabled:0","time":0,"value":true}"#)
+    // A curve between all keys leaves them out.
+    let _ = send(mut c, "keys", r#"{"clip":"hook","set":"x","keys":[[0,0],[1,9]]}"#)
+    assert send(mut c, "ease", r#"{"clip":"hook","ease":"ease-out"}"#) == r#"ok {"clip":"hook"}"#
+    let _ = send(mut c, "clear", r#"{"clip":"hook"}"#)
+    assert count(c, "hook", "content") == 0 && words_at(c, "hook", 1.0) == "usual"
+}
+
+test "a text or a switch says what to send instead of a curve or a sway" {
+    let c = project.Client.alone(film())
+    let only = "\"content\" jumps from one value to the next, with nothing between them. Send only \"keys\" for it, as {\"set\":\"content\",\"keys\":[[0,\"Default text\"]]}."
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"content","ease":"bounce","keys":[[0,"a"],[1,"b"]]}"#) == only
+    assert send(mut c, "sway", r#"{"clip":"hook","set":"content","amount":2}"#) == only
+    assert send(mut c, "ease", r#"{"clip":"hook","set":"content","ease":"ease"}"#) == only
+    assert send(mut c, "follow", r#"{"clip":"hook","set":"content","to":"word"}"#) == only
+    assert send(mut c, "follow", r#"{"clip":"hook","set":"x","to":"word","their":"content"}"#).starts_with("\"content\" is no number")
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"content","keys":[[0,3]]}"#) == "\"content\" is a text, as \"Default text\"."
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"typewriterCaret","keys":[[0,"yes"]]}"#) == "\"typewriterCaret\" is true or false."
+    // What a shape is made of stays as it is.
+    assert send(mut c, "keys", r#"{"clip":"box","set":"content","keys":[[0,"a"]]}"#).starts_with("The clip \"box\" has no setting \"content\" that can move.")
+}
+
+test "a locked clip is left alone" {
+    let p = film()
+    p.scenes[0].tracks.overlay[1].locked = true
+    let c = project.Client.alone(p)
+    assert send(mut c, "keys", r#"{"clip":"box","set":"x","to":9}"#) == "The clip \"box\" is locked, and only a person unlocks it. Leave it out."
+}
+
+test "odd messages are refused and never trap" {
+    let c = project.Client.alone(film())
+    let odd = [r#"{}"#, r#"[]"#, r#"{"clip":3}"#, r#"{"clips":[]}"#, r#"{"clip":"box","set":"x","keys":[]}"#, r#"{"clip":"box","set":"x","keys":[[1e300,1e300]]}"#, r#"{"clip":"box","set":"x","keys":[[-5,1e308],[0,-1e308]]}"#, r#"{"clip":"box","set":"x","keys":[1,2]}"#, r#"{"clip":"box","set":"x","keys":{"a":1}}"#, r#"{"clip":"box","set":["x",3],"value":1,"at":1e300,"to":"dot","amount":1e9}"#, r#"{"clip":"box","set":"x","amount":5,"at":[1,"a"],"by":-1e300,"ease":"bounce"}"#, r#"{"clip":"box","from":3,"until":1,"by":1,"in":{"type":4},"to":"box"}"#, r#"{"clip":"box","set":"masks.9.centerX","to":1}"#, r#"{"clip":"box","set":"effects.","to":1,"amount":1}"#]
+    for name in ["kinds", "read", "keys", "set", "move", "copy", "delete", "ease", "animate", "loop", "sway", "wiggle", "spring", "follow", "stop", "bake", "shake", "blur", "zoom", "attach", "detach", "clear"] {
+        for line in odd { assert send(mut c, name, line) != "unknown" }
+    }
+}

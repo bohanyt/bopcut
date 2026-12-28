@@ -101,22 +101,55 @@ priv fn look_at(stage: Stage, c: project.Clip, time: f64, size: Option<project.S
     place.scale_x *= preset.scale
     place.scale_y *= preset.scale
     let look = Look { place, opacity: between(own_number(c, "opacity", local, 1.0), 0.0, 1.0) * preset.opacity }
-    // One that has to see the colours as they were filmed goes first.
-    for first in [true, false] {
-        for e in c.effects { if e.enabled && (e.kind == "green-screen") == first { look.effects.push(effect_at(e.kind, e.params, c.animations, "effects.${e.id}.params.", local)) } }
+    let quad: Option<Quad> = if size is .Some(s) { .Some(quad_of(place, s, stage.canvas)) } else { .None }
+    if worn_by(stage, c) is .Some(clip) {
+        // Its keyframes are over: they stay as they are where the clip ends.
+        wear(mut look, stage, clip, clip.duration.ticks.to_f64(), time, quad)
+        if blur_of_part(c, clip) is .Some(e) { look.effects.push(effect_at(e.kind, e.params, c.animations, "effects.${e.id}.params.", local, local)) }
+    } else {
+        wear(mut look, stage, c, local, time, quad)
     }
     if preset.blur > 0.0 {
         let settings = project.Params.new()
         settings.set("intensity", .Number(preset.blur))
         look.effects.push(EffectNow { kind: "blur", settings })
     }
-    look.masks = masks_at(c, local, stage.canvas, if size is .Some(s) { .Some(quad_of(place, s, stage.canvas)) } else { .None })
     look
 }
 
-priv fn effect_at(kind: str, params: project.Params, animations: Vec<project.Animation>, prefix: str, local: f64) -> EffectNow {
+/// Puts the effects and masks of `c` on a look, with their keyframes at `local`.
+priv fn wear(mut look: Look, stage: Stage, c: project.Clip, local: f64, time: f64, quad: Option<Quad>) {
+    let on = time - c.start.ticks.to_f64()
+    // One that has to see the colours as they were filmed goes first.
+    for first in [true, false] {
+        for e in c.effects { if e.enabled && (e.kind == "green-screen") == first { look.effects.push(effect_at(e.kind, e.params, c.animations, "effects.${e.id}.params.", local, on)) } }
+    }
+    look.masks = masks_at(c, local, stage.canvas, quad)
+}
+
+/// The clip whose effects and masks `c` wears: the part of a transition goes on in the look of the clip before the
+/// cut, as that clip is now. A part that doesn't come from a clip, like a flash, has its own.
+priv fn worn_by(stage: Stage, c: project.Clip) -> Option<view project.Clip> {
+    if c.links.transition_of is .None { return .None }
+    let .Some(id) = c.links.transition_from else { return .None }
+    if id == c.id { return .None }
+    stage.scene.clip(id)
+}
+
+/// The one effect of a part that is its own: the blur of a whip or of a blur that fades. It is the last, and the clip
+/// before the cut doesn't have it. The others are what was copied from that clip when the part was made.
+priv fn blur_of_part(part: project.Clip, worn: project.Clip) -> Option<project.Effect> {
+    let kind = part_kind(part)?
+    if (kind != "whip" && kind != "blur") || part.effects.is_empty() { return .None }
+    let last = part.effects[part.effects.len() - 1].clone()
+    if last.kind != "blur" || !last.enabled || worn.effects.any({ e => e.id == last.id }) { return .None }
+    .Some(last)
+}
+
+/// `local` is when its keyframes are read, `on` how long it has been moving, for one that moves by itself.
+priv fn effect_at(kind: str, params: project.Params, animations: Vec<project.Animation>, prefix: str, local: f64, on: f64) -> EffectNow {
     let moves = kind == "grain" || kind == "zoom" || kind == "old-film"
-    EffectNow { kind: kind.clone(), settings: settled(.Effect, kind, params, animations, prefix, local), seconds: if moves { .Some(local / TICKS) } else { .None } }
+    EffectNow { kind: kind.clone(), settings: settled(.Effect, kind, params, animations, prefix, local), seconds: if moves { .Some(on / TICKS) } else { .None } }
 }
 
 priv fn masks_at(c: project.Clip, local: f64, canvas: project.Size, quad: Option<Quad>) -> Vec<MaskNow> {
