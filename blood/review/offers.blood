@@ -252,58 +252,89 @@ priv fn pick(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let how = how_of(ask, p)?
     let grid = p.settings.fps.grid()
     let part = part_of(g, card, grid)
-    let was: Option<project.Clip> = .None
-    if s.clip(g.clip) is .Some(c) { was = .Some(c.to_owned()) }
     let key = "${GOAL}${g.id}"
-    let data: Vec<project.Param> = []
-    let edits: Vec<project.Edit> = []
-    let rest = s.to_owned()
     let new = project.Clip { id: "candidate-${g.id}", content: content_of(card), start: grid.nearest(tempo.Time.seconds(g.start)), agent_id: .Some("candidate-${g.id}") }
     let on = g.track.clone()
-    if was is .Some(old) {
+    let work = Steps { c: project.Client.alone(p.clone()) }
+    let goes = g.replaces.clone()
+    if s.clip(g.clip) is .Some(old) {
         if is_shut(s, old) { fail stop("The clip \"${old.id}\" is locked, and only a person unlocks it.") }
         if old.media() == .Some(card.media) && old.trim_start == part.from && g.picked == card.id { fail stop(SAME) }
         if (old.content.kind() == "audio") == (card.kind == "audio") {
-            new = old.clone()
+            new = old.to_owned()
             new.content = content_of(card)
             // It is another recording: a ramp or a taken-out part of the old one means nothing in it.
             new.retime = .None
             set_part(mut new, card, part, room_after(s, old))
             note_picked(mut g, card, new.id)
-            edits.push(.In { scene: s.id.clone(), edit: .ReplaceClip { id: old.id.clone(), clip: Box.new(move new) } })
-            edits.append_move(keep_text(p, key, goal_json(g), ("", "")))
+            let end = new.end()
+            let shorter = end < old.end()
+            work.take([.In { scene: s.id.clone(), edit: .ReplaceClip { id: old.id.clone(), clip: Box.new(move new) } }])?
+            if shorter { work.take(closed_up(work.scene(s.id)?, how, g.clip, end)?)? }
+            work.take(keep_text(work.c.project, key, goal_json(g), ("", "")))?
             let v = feature.Values.new()
             v.text("clip", g.clip)
-            return step("Pick a file", edits, v)?
+            return step("Pick a file", work.edits.clone(), v)?
         }
         // A sound can't be where a picture was: it goes on a track of its kind, at the same time.
         new.start = old.start
         on = ""
-        data = take_out(mut rest, old.id)
-        edits.push(project.Edit.remove_clip(s.id, old.id))
-    } else if !g.replaces.is_empty() {
-        if s.clip(g.replaces) is .Some(c) {
-            if is_shut(s, c) { fail stop("The clip \"${c.id}\" is locked, and only a person unlocks it.") }
-            data = take_out(mut rest, g.replaces)
-            edits.push(project.Edit.remove_clip(s.id, g.replaces))
-        }
+        goes = old.id.clone()
     }
     set_part(mut new, card, part, .None)
-    // What the clip that goes kept for others goes along.
-    for e in data { if e.key.starts_with("review.") && e.key != key { new.params.set(e.key, e.value.clone()) } }
+    let inserts = false
+    if s.clip(goes) is .Some(c) {
+        if is_shut(s, c) { fail stop("The clip \"${c.id}\" is locked, and only a person unlocks it.") }
+        // On a main track that closes its gaps the new one goes in where the old one was, and the others make room.
+        inserts = how.ripple == .Main && card.kind != "audio" && c.start == new.start && s.tracks.main.clips.any({ x => x.id == c.id })
+        let ids = timeline.Ids.new("a")
+        work.take(timeline.delete(s, how, mut ids, [goes.clone()]) catch { why => fail stop(why.message()) })?
+    }
+    let rest = work.scene(s.id)?
+    // What the clips that go kept for others goes along.
+    for id in clips_of(s) {
+        if rest.clip(id).is_some() { continue }
+        let c = s.clip(id) ?? continue
+        for e in c.params.entries_view() { if e.key.starts_with("review.") && e.key != key { new.params.set(e.key, e.value.clone()) } }
+    }
     let start = new.start
     let added = placed(rest, how, new, on, start)?
     let id = timeline.new_clips(added)[0].clone()
-    edits.append_move(added)
+    work.take(added)?
+    if inserts {
+        let now = work.scene(s.id)?
+        let ids = timeline.Ids.new("b")
+        // Where a clip in the way is locked, the new one stays above.
+        if (try timeline.insert_on_main(now, how, mut ids, [id.clone()], start)) is .Ok(put) { work.take(put.edits.clone())? }
+    }
     note_picked(mut g, card, id)
-    let json = goal_json(g)
-    // Where it is kept once the other clip is gone, or on the new one.
-    let after = p.clone()
-    if p.scene_index(s.id) is .Some(i) { after.scenes[i] = rest.clone() }
-    edits.append_move(keep_text(after, key, json, (s.id.clone(), id.clone())))
+    // On the clip where it is kept, or on the new one when that clip is gone.
+    work.take(keep_text(work.c.project, key, goal_json(g), (s.id.clone(), id.clone())))?
     let v = feature.Values.new()
     v.text("clip", id)
-    step("Pick a file", edits, v)?
+    step("Pick a file", work.edits.clone(), v)?
+}
+
+/// Edits made one after another, each worked out from the project that the ones before it leave.
+priv struct Steps { c: project.Client, edits: Vec<project.Edit> = [] }
+
+priv fn Steps.take(mut w: Steps, edits: Vec<project.Edit>) fails { Stop } {
+    if edits.is_empty() { return }
+    let _ = w.c.run("Pick", edits.clone(), .Strict) catch { why => fail stop("This doesn't fit: ${why.message()}. Send review.offers to see what is offered.") }
+    w.edits.append_cloned(edits)
+}
+
+priv fn Steps.scene(w: Steps, id: str) -> project.Scene fails { Stop } {
+    let s = w.c.project.scene(id) ?? fail stop("The scene of this goal is gone. Send review.offer again with another \"scene\".")
+    s.to_owned()
+}
+
+/// What follows the clip `id` on a main track that closes its gaps goes to its new `end`.
+priv fn closed_up(s: project.Scene, how: timeline.How, id: str, end: tempo.Time) -> Vec<project.Edit> fails { Stop } {
+    if how.ripple != .Main || !s.tracks.main.clips.any({ c => c.id == id }) { return [] }
+    let gap = timeline.gap_at(s, s.tracks.main.id, end) ?? return []
+    let ids = timeline.Ids.new("a")
+    timeline.close_gaps(s, how, mut ids, [gap]) catch { why => fail stop(why.message()) }
 }
 
 priv fn note_picked(mut g: Goal, card: Card, clip: str) {
@@ -343,16 +374,6 @@ priv fn set_part(mut c: project.Clip, card: Card, part: Part, room: Option<tempo
     c.trim_start = part.from
     c.trim_end = part.after.add(part.long.sub(long))
     c.source_duration = part.whole
-}
-
-/// Takes a clip out of a scene, and answers its settings.
-priv fn take_out(mut s: project.Scene, id: str) -> Vec<project.Param> {
-    let data: Vec<project.Param> = []
-    if s.clip(id) is .Some(c) { for e in c.params.entries_view() { data.push(e.clone()) } }
-    for t in mut s.tracks.overlay { t.clips.retain({ c => c.id != id }) }
-    s.tracks.main.clips.retain({ c => c.id != id })
-    for t in mut s.tracks.audio { t.clips.retain({ c => c.id != id }) }
-    data
 }
 
 /// Puts a clip in at `start` exactly: on the track `on` where that has room, or else on the first one that has, or a

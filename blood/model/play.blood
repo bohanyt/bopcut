@@ -1,0 +1,54 @@
+/// The animations a model's file brings along.
+namespace model
+
+priv const PLAYING: str = "clip animation loop speed from still"
+
+/// Plays an animation of the file, or holds one moment of it.
+priv fn play(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, PLAYING)?
+    let at = spot_of(ask, p, "clip")?
+    need_free(p, at)?
+    let s = p.scene(at.scene) ?? fail animation.stop(animation.NO_SCENE)
+    let old = s.clip(at.clip) ?? fail animation.stop(clips_line(p))
+    need_model(old)?
+    let new = old.to_owned()
+    take_file(ask, mut new)?
+    let count = put_named(ask, mut new, [Short { name: "speed", key: "modelAnimationSpeed" }, Short { name: "from", key: "modelAnimationStart" }], .None)?
+    if animation.field_text(ask, "animation")? is .Some(name) {
+        new.params.set("modelAnimationName", .Text(animation_named(new, name)?))
+        new.params.set("modelAnimation", .Text("play"))
+        count += 1
+    }
+    if ask.get("loop") is .Some(x) {
+        let how = if x.as_bool() is .Some(on) { if on { "loop" } else { "once" } } else { animation.field_text(ask, "loop")? ?? "" }
+        if !["once", "loop", "pingpong"].any({ y => y == how }) { fail animation.stop("\"loop\" is true, false or \"pingpong\".") }
+        new.params.set("modelAnimationLoop", .Text(how))
+        count += 1
+    }
+    if ask.get("still") is .Some(x) {
+        let on = true
+        if x.as_bool() is .Some(yes) { on = yes } else {
+            let second = animation.number_in(ask, "still", 0.0, 3600.0)? ?? 0.0
+            new.params.set("modelAnimationStart", .Number(second))
+        }
+        new.params.set("modelAnimation", .Text(if on { "still" } else { "play" }))
+        count += 1
+    }
+    if count == 0 { fail animation.stop("Send \"animation\" with a name${animations_said(new)}, \"loop\":true, \"speed\", \"from\" (a second of it), or \"still\" with the second to hold.") }
+    changed(ask, p, "Play animation", at.scene, old, new)?
+}
+
+/// The file's own name of an animation. "all" plays them all at once, as a new clip does.
+priv fn animation_named(c: project.Clip, sent: str) -> str fails { animation.Stop } {
+    if sent == "all" { return "" }
+    let f = file_of(c) ?? return sent.clone()
+    for x in f.animations { if x.name == sent { return sent.clone() } }
+    for x in f.animations { if x.name.lower() == sent.lower() { return x.name.clone() } }
+    if f.animations.is_empty() { fail animation.stop("The model of \"${called(c)}\" has no animations of its own. model.pose moves its parts.") }
+    fail animation.stop("The model of \"${called(c)}\" has no animation \"${sent}\". It has: ${std.text.join([x.name.clone() for x in f.animations], ", ")}, or \"all\".")
+}
+
+priv fn animations_said(c: project.Clip) -> str {
+    let f = file_of(c) ?? return ""
+    if f.animations.is_empty() { "" } else { " (${std.text.join([x.name.clone() for x in f.animations], ", ")})" }
+}

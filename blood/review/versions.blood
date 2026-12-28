@@ -133,7 +133,7 @@ priv fn list_versions(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
 }
 
 /// Brings an earlier version back, as one step: every timeline and the settings. Scenes that are the same stay as
-/// they are, those made since go. The files a version shows that nothing uses now are in the answer as `media`.
+/// they are, those made since go; when one of them is open, the main one opens. The files a version shows that nothing uses now are in the answer as `media`.
 priv fn restore(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
     check_names(ask, "label")?
     let old = open_text(std.text.from_utf8_lossy(body))?
@@ -144,6 +144,12 @@ priv fn restore(ask: std.json.DocNode, body: [u8], p: project.Project) -> featur
     let edits: Vec<project.Edit> = []
     let scenes: Vec<str> = []
     let next: Option<str> = .None
+    // The scene that is open may be one of those that go: then the main one opens. First, so that undo opens the
+    // other one again after it is back.
+    if old.scene(p.current_scene).is_none() && p.scene(p.current_scene).is_some() {
+        let main = if old.main_scene() is .Some(m) { m.id.clone() } else { old.scenes[0].id.clone() }
+        edits.push(.OpenScene { id: main })
+    }
     // From the last one, so that each new scene knows the one it comes before.
     for k in 0..old.scenes.len() {
         let s = old.scenes[old.scenes.len() - 1 - k].clone()

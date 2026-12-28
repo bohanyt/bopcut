@@ -1,0 +1,95 @@
+namespace model
+
+test "clips go into one 3D scene, with a ground" {
+    let c = film()
+    let said = send(mut c, "scene", r##"{"clips":["robot","title"],"name":"Stage","id":"stage","ground":"#9098a8","now":"2026-01-02T03:04:05.000Z"}"##)
+    assert said.starts_with("ok ") && said.contains("\"clip\":\"stage\"") && said.contains("\"name\":\"Stage\"")
+    let id = scene_id_of(c, "stage")
+    assert c.project.scene(id).is_some()
+    if c.project.scene(id) is .Some(s) {
+        assert s.is_3d() && s.is_compound() && s.name == "Stage" && s.clip("robot").is_some() && s.clip("title").is_some()
+        assert s.created_at == "2026-01-02T03:04:05.000Z"
+    }
+    assert text(c, "stage-ground", "groundColor") == "#9098a8" && text(c, "stage-ground", "groundShow") == "color"
+    assert number(c, "stage-ground", "transform.positionY") == 373.0
+    assert clip(c, "stage-ground").duration == seconds(4.0)
+    let _ = try c.undo(.Strict)
+    assert c.project.scenes.len() == 1 && c.project.scenes[0].clip("robot").is_some()
+}
+
+priv fn scene_id_of(c: project.Client, name: str) -> str {
+    if clip(c, name).content is .Compound { scene, .. } { scene.clone() } else { "" }
+}
+
+test "an empty scene has a camera, a light with a shadow and a ground, and is named after the last one" {
+    let c = film()
+    let said = send(mut c, "scene", r#"{"start":6,"duration":5}"#)
+    assert said.contains("\"name\":\"3D scene 1\"") && said.contains("\"clip\":\"scene-1\"")
+    let k = clip(c, "scene-1")
+    assert k.start == seconds(6.0) && k.duration == seconds(5.0)
+    if c.project.scene(scene_id_of(c, "scene-1")) is .Some(s) {
+        assert s.clips_where({ x => is_graphic(x, CAMERA) }).len() == 1 && s.clips_where({ x => is_graphic(x, LIGHT) }).len() == 1 && s.clips_where({ x => is_graphic(x, GROUND) }).len() == 1
+    }
+    assert send(mut c, "scene", r#"{"start":12,"duration":5}"#).contains("\"name\":\"3D scene 2\"")
+}
+
+test "a scene becomes flat layers and a space again; its ground comes and goes" {
+    let c = stage()
+    let id = scene_id_of(c, "stage")
+    assert send(mut c, "scene", r#"{"scene":"stage","ground":false}"#).starts_with("ok ")
+    assert clip(c, "stage-ground").id == ""
+    assert send(mut c, "scene", r##"{"scene":"stage","ground":"#223344"}"##).starts_with("ok ")
+    assert text(c, "ground-1", "groundColor") == "#223344"
+    assert send(mut c, "scene", r#"{"clip":"stage","space":"flat"}"#).starts_with("ok ")
+    if c.project.scene(id) is .Some(s) { assert !s.is_3d() }
+    assert send(mut c, "scene", r#"{"clip":"stage","space":"3d"}"#).starts_with("ok ")
+    if c.project.scene(id) is .Some(s) { assert s.is_3d() }
+    assert send(mut c, "scene", r#"{"clip":"stage","space":"3d"}"#) == "This scene is 3D already."
+}
+
+test "refusals of model.scene name what to send" {
+    let c = film()
+    assert send(mut c, "scene", "{}").starts_with("Send \"clips\" with the clips")
+    assert send(mut c, "scene", r#"{"space":"3d"}"#).starts_with("A whole timeline can't be a 3D scene.")
+    assert send(mut c, "scene", r#"{"clip":"title","space":"3d"}"#) == "\"title\" is no compound clip. Send \"clips\":[\"title\"] to put it into a 3D scene."
+    assert send(mut c, "scene", r#"{"clips":["title"],"start":3}"#).starts_with("\"start\" means nothing here.")
+    assert send(mut c, "scene", r#"{"start":6,"ground":4}"#).starts_with("\"ground\" is true for")
+    let there = stage()
+    assert send(mut there, "scene", r#"{"scene":"stage","clips":["ann"]}"#).starts_with("These clips are in a 3D scene already.")
+}
+
+test "model.read says what stands in the scenes and what a clip has" {
+    let c = film()
+    let _ = send(mut c, "place", r#"{"clip":"robot","turn":40}"#)
+    assert send(mut c, "read", "{}").contains("robot (model) 0 to 4 s at x 0 y 0 z 0, turn 40")
+    let there = stage()
+    let all = send(mut there, "read", r#"{"scene":"stage"}"#)
+    assert all.contains("3D scene \"Stage\", 5 s:") && all.contains("ann (character) 0 to 5 s at x 0 y 373 z 0") && all.contains("stage-camera (camera)") && all.contains("distance 3.5, lens 45")
+    assert send(mut there, "read", r#"{"clip":"stage"}"#) == all
+    let _ = send(mut there, "place", r#"{"clip":"ann","x":100,"at":1,"seconds":1}"#)
+    let one = send(mut there, "read", r#"{"clip":"ann","at":1.5}"#)
+    assert one.contains("x 50, moves: 1=0 2=100") && one.contains("y 373") && one.contains("animations in the file: Walk (1.2 s)") && one.contains("parts: Body, Chest")
+    let empty = film()
+    let _ = try empty.run("Remove", [.In { scene: "s", edit: .RemoveClip { id: "robot", and_track: true } }], .Strict)
+    assert send(mut empty, "read", "{}").contains("There is no 3D clip yet.")
+}
+
+test "model.kinds lists what there is" {
+    let c = film()
+    let all = send(mut c, "kinds", "{}")
+    assert all.contains("wave (one hand up)") && all.contains("three-point") && all.contains("orbit-left")
+    assert send(mut c, "kinds", r#"{"of":"style"}"#).contains("shading (file, flat, toon)")
+    assert send(mut c, "kinds", r#"{"of":"set"}"#).contains("flatGain from 0 to 3 (1.06)")
+    assert send(mut c, "kinds", r#"{"of":"hats"}"#) == "\"of\" is pose, light, camera, style or set."
+}
+
+test "no message stops the module" {
+    let c = stage()
+    let names = ["kinds", "read", "scene", "add", "place", "play", "pose", "camera", "light", "style", "move", "face", "look", "hold", "show", "shot", "act", "save", "forget", "nothing"]
+    let lines = ["{}", "[]", "7", "null", r#"{"clip":7}"#, r#"{"clip":["ann"]}"#, r#"{"clip":"ann","at":-1,"seconds":1e300}"#, r#"{"clip":"ann","at":99}"#, r#"{"clip":"stage-camera","x":"a"}"#,
+        r#"{"clip":"title","turn":5}"#, r#"{"scene":"nowhere"}"#, r#"{"scene":"stage","clips":[]}"#, r#"{"clips":["bg","robot","title"],"ground":true}"#, r#"{"media":"","start":1e300}"#, r#"{"clip":"ann","file":{"parts":7}}"#,
+        r#"{"clip":"ann","parts":{"":{"turn":1}}}"#, r#"{"clip":"ann","pose":"","still":"x"}"#, r#"{"scene":"stage","light":"","aim":[1,2]}"#, r#"{"scene":"stage","look":"stage-camera","lens":1e9}"#,
+        r#"{"clip":"ann","move":"walk","to":{"x":1e300},"at":4.99}"#, r#"{"clip":"ann","move":"talk","words":[[1],{"start":2}],"voice":"ann"}"#, r#"{"scene":"stage","shot":"two","at":4.999,"via":"sweep"}"#, r#"{"clip":"ann","when":[1]}"#,
+        r#"{"scene":"stage","actions":[7,{"who":"ann","do":"nod"}],"acted":{"ann":{"x":[]}}}"#, r#"{"name":"x","library":{"poses":{"x":7},"lights":[]}}"#, r#"{"clip":"ann","hand":"","part":"","on":true,"at":5,"pop":true}"#]
+    for name in names { for line in lines { assert !send(mut c, name, line).starts_with("project: ") } }
+}

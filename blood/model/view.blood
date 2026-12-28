@@ -1,0 +1,71 @@
+/// Where things are in a 3D scene. Places are pixels of the canvas: x to the right, y down, z toward the viewer, 0 in
+/// its middle.
+namespace model
+
+/// The height of the canvas in the units of a model file, seen by the camera a new scene has.
+priv const CANVAS_UNITS: f64 = 2.8994949
+
+/// The size of the canvas of a scene.
+priv fn frame_of(p: project.Project, s: project.Scene) -> project.Size {
+    let size = if s.canvas is .Some(own) { own } else { p.settings.canvas }
+    let good = size.width.is_finite() && size.height.is_finite() && size.width >= 1.0 && size.height >= 1.0
+    if good { size } else { project.Size { width: 1920.0, height: 1080.0 } }
+}
+
+/// How many pixels one unit of a model's file is.
+priv fn unit_of(frame: project.Size) -> f64 { frame.height / CANVAS_UNITS }
+
+/// Where a new ground is: under a model that is fitted to the frame.
+priv fn floor_of(frame: project.Size) -> f64 { std.f64.ceil(std.f64.min(frame.width, frame.height) / CANVAS_UNITS) }
+
+/// The height of the ground that shows at `time` of the scene.
+priv fn ground_at(p: project.Project, s: project.Scene, time: tempo.Time) -> f64 {
+    let at = shown_of(s, GROUND, time) ?? return floor_of(frame_of(p, s))
+    if s.clip(at) is .Some(c) { now_of(c, "transform.positionY", time.sub(c.start)) } else { 0.0 }
+}
+
+/// The camera or the ground that counts at `time`: the one on the highest track. Before the first one, the first.
+priv fn shown_of(s: project.Scene, kind: str, time: tempo.Time) -> Option<str> {
+    let first: Option<str> = .None
+    for at in s.clips_where({ c => is_graphic(c, kind) && !c.hidden }) {
+        let c = s.clip_at(at) ?? continue
+        if c.is_at(time) { return .Some(c.id.clone()) }
+        if first.is_none() { first = .Some(c.id.clone()) }
+    }
+    first
+}
+
+@derive(Copy)
+priv struct Point { x: f64, y: f64, z: f64 }
+
+priv fn point_of(c: project.Clip, time: tempo.Time) -> Point {
+    Point { x: now_of(c, "transform.positionX", time), y: now_of(c, "transform.positionY", time), z: now_of(c, "transform.positionZ", time) }
+}
+
+/// The turn that faces from one point to another, in degrees: 0 is toward the viewer, 90 to the right of the picture.
+priv fn turn_to(from: Point, to: Point) -> f64 { std.f64.atan2(to.x - from.x, to.z - from.z) * 180.0 / std.f64.PI }
+
+/// `turn` or the same direction with whole turns more or less, the nearest to `now`: nobody spins the long way round.
+priv fn nearest_turn(now: f64, turn: f64) -> f64 { turn + 360.0 * std.f64.round((now - turn) / 360.0) }
+
+/// Where the camera of the scene stands at `time`.
+priv fn eye_at(p: project.Project, s: project.Scene, time: tempo.Time) -> Point {
+    let unit = unit_of(frame_of(p, s))
+    let far = Point { x: 0.0, y: 0.0, z: 3.5 * unit }
+    let id = shown_of(s, CAMERA, time) ?? return far
+    let c = s.clip(id) ?? return far
+    let t = time.sub(c.start)
+    let at = point_of(c, t)
+    let orbit = now_of(c, "cameraOrbit", t) * std.f64.PI / 180.0
+    let up = now_of(c, "cameraElevation", t) * std.f64.PI / 180.0
+    let away = now_of(c, "cameraDistance", t) * unit
+    Point { x: at.x + away * std.f64.sin(orbit) * std.f64.cos(up), y: at.y - away * std.f64.sin(up), z: at.z + away * std.f64.cos(orbit) * std.f64.cos(up) }
+}
+
+/// The height above a clip's own place that a look at it aims at: the chest of a character that stands there. A clip
+/// that is fitted to the frame has its place in its middle.
+priv fn chest_of(c: project.Clip, frame: project.Size, time: tempo.Time) -> f64 {
+    if !is_model(c) || (c.params.text("modelPlacement") ?? "fit") != "file" { return 0.0 }
+    let height = if file_of(c) is .Some(f) && f.height > 0.0 { f.height } else { 1.9 }
+    height * 0.7 * unit_of(frame) * now_of(c, "modelScale", time) * now_of(c, "transform.scaleY", time)
+}

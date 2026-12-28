@@ -1,3 +1,5 @@
 # What the server gives with a message of this package: see server/wants.js.
 # The words of the recording a clip plays, so that a call that names only the clip is enough.
 caption: words
+# "Add captions" in the Text tab. A recording without words is told there, not refused before.
+press: spoken

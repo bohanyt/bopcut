@@ -1,0 +1,276 @@
+/// What a press in the Text tab does, and a value that is typed or chosen there. Each is the step a message makes, as a
+/// person's: agents leave alone what it sets.
+namespace text
+
+/// The part of a key after its first word: "bold" of "style:bold".
+priv fn rest_after(key: str, first: str) -> Option<str> { if key.starts_with(first) && key.len() > first.len() { .Some(key[first.len()..].clone()) } else { .None } }
+
+/// The language of the page.
+priv struct Talk { id: bool }
+fn Talk.say(t: Talk, en: str, id: str) -> str { if t.id { id.clone() } else { en.clone() } }
+
+/// A press on a button, a tile or a switch.
+priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let key = field_text(ask, "key")? ?? ""
+    let talk = Talk { id: (field_text(ask, "lang")? ?? "en") == "id" }
+    let ids = picked(ask, s)?
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    if rest_after(key, "style:") is .Some(name) {
+        if ids.is_empty() { return new_text(ask, p, "add", name, talk)? }
+        free_only(s, ids, talk)?
+        let look = style_named(p, name)?
+        look.set(WORN, .Text(if saved_style(p, name).is_some() { name.clone() } else { titled(name.lower()) }))
+        return persons_step(p, "Style", dressed(p, s, others_of(s, ids), look, true))
+    }
+    if rest_after(key, "template:") is .Some(name) {
+        v.text("template", name)
+        v.json("start", playhead(ask)?)
+        return selecting(again(p, "template", v)?)
+    }
+    if rest_after(key, "forget:") is .Some(name) {
+        v.text("name", name)
+        return again(p, "forget", v)?
+    }
+    match key {
+        "add" | "title" => return new_text(ask, p, key, "", talk)?,
+        "caption" => return caption_all(ask, p, s, talk)?,
+        "fillers" => return again(p, "fillers", v)?,
+        _ => {}
+    }
+    let first = ids.get_view(0) ?? fail stop(talk.say("Select a text first.", "Pilih teksnya dulu."))
+    let c = s.clip(first) ?? fail stop(NO_SCENE)
+    free_only(s, ids, talk)?
+    if rest_after(key, "word:") is .Some(which) { return mark_one(p, s, c, which) }
+    if rest_after(key, "place:") is .Some(spot) { return persons_step(p, "Place", stood(p, s, others_of(s, ids), spot)) }
+    let look = project.Params.new()
+    match key {
+        "bold" => look.set("fontWeight", .Text(if word_of(c, "fontWeight") == "bold" { "normal" } else { "bold" })),
+        "italic" => look.set("fontStyle", .Text(if word_of(c, "fontStyle") == "italic" { "normal" } else { "italic" })),
+        "underline" => look.set("textDecoration", .Text(if word_of(c, "textDecoration") == "underline" { "none" } else { "underline" })),
+        "upper" => look.set("textCase", .Text(if word_of(c, "textCase") == "upper" { "none" } else { "upper" })),
+        "reveal" => look.set("caption.reveal", .Flag(!is_set(c, "caption.reveal"))),
+        "alone" => {
+            let to: Option<project.Value> = if is_alone(c) { .None } else { .Some(.Flag(true)) }
+            let edits: Vec<project.Edit> = []
+            for id in ids { if s.clip(id) is .Some(one) { if is_caption(one) && is_alone(one) == is_alone(c) { edits.push(project.Edit.set_param(s.id, id, ALONE, to.clone())) } } }
+            return persons_step(p, "Only this caption", move edits)
+        }
+        "split" => {
+            v.text("clip", first)
+            v.json("at", playhead(ask)?)
+            let words = shown_words(c)
+            let at = tempo.Time.of(ticks_at(ask)?).to_seconds()
+            if words.len() < 2 || at <= words[0].start || !words.any({ w => (w.start + w.end) / 2.0 >= at }) || (words[0].start + words[0].end) / 2.0 >= at { fail stop(talk.say("Put the playhead between two words of this caption.", "Taruh playhead di antara dua kata caption ini.")) }
+            return again(p, "split", v)?
+        }
+        "merge" => {
+            v.text("clip", first)
+            return again(p, "merge", v)?
+        }
+        _ => return .Unknown,
+    }
+    persons_step(p, "Style", dressed(p, s, others_of(s, ids), look, false))
+}
+
+/// A value from a field, a slider, a list or a color. It follows the first line of the message.
+priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let key = field_text(ask, "key")? ?? ""
+    let talk = Talk { id: (field_text(ask, "lang")? ?? "en") == "id" }
+    let given = std.text.from_utf8_lossy(body)
+    let value = given.trim()
+    let ids = picked(ask, s)?
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    if key == "count" {
+        // In the bin it counts for all captions, in the settings for those of the track.
+        let n = std.f64.round(number_typed(value, talk)?)
+        v.json("count", num(std.f64.clamp(n, COUNT.least, COUNT.most)))
+        if ids.get_view(0) is .Some(id) { if (field_text(ask, "place")? ?? "bin") == "settings" { v.text("track", s.track_of(id) ?? "") } }
+        return again(p, "count", v)?
+    }
+    let first = ids.get_view(0) ?? fail stop(talk.say("Select a text first.", "Pilih teksnya dulu."))
+    let c = s.clip(first) ?? fail stop(NO_SCENE)
+    free_only(s, ids, talk)?
+    let look = project.Params.new()
+    match key {
+        "words" => {
+            if value.is_empty() { fail stop(talk.say("A text needs words. Delete the clip to take it away.", "Teks harus ada katanya. Hapus klipnya kalau mau dihilangkan.")) }
+            if given == words_text(c) { return feature.says(feature.Values.new()) }
+            v.text("clip", first)
+            v.text("text", given)
+            return again(p, "fix", v)?
+        }
+        "save" => {
+            if value.is_empty() { return feature.says(feature.Values.new()) }
+            v.text("clip", first)
+            v.text("name", value)
+            return again(p, "save", v)?
+        }
+        "font" | "otherFont" => {
+            if value.is_empty() { return feature.says(feature.Values.new()) }
+            look.set("fontFamily", .Text(value.clone()))
+        }
+        "align" | "in" | "out" => {
+            let setting = match key { "align" => "textAlign", "in" => "animation.in", _ => "animation.out" }
+            if !choices_of(setting).contains(value) { return .Unknown }
+            look.set(setting, .Text(value.clone()))
+        }
+        "color" | "important" | "outline" | "background" | "spoken" | "shadow" | "glow" => {
+            if !value.is_empty() && picture.Color.read(value).is_none() { fail stop(talk.say("This is no color. Write one as #ffd60a.", "Ini bukan warna. Tulis seperti #ffd60a.")) }
+            if value.is_empty() && (key == "color" || key == "important") { return feature.says(feature.Values.new()) }
+            // Without a glow there is none to take away: that would take the shadow.
+            if value.is_empty() && (key == "glow" || key == "shadow") && !has_shadow(c, key == "shadow") { return feature.says(feature.Values.new()) }
+            let sent = feature.Values.new()
+            if value.is_empty() { sent.flag(key, false) } else { sent.text(key, value) }
+            // An outline keeps the width it has.
+            let wide = amount_of(c, "stroke.inner.width")
+            if key == "outline" && !value.is_empty() && wide > 0.0 { sent.number("outlineWidth", wide) }
+            let doc = std.json.Doc.parse(sent.done()) catch { _bad => return .Unknown }
+            look = look_of(doc.root(), false)?
+        }
+        _ => {
+            let i = SLIDERS.find_index({ r => r.key == key }) ?? return .Unknown
+            let x = std.f64.clamp(number_typed(value, talk)?, SLIDERS[i].least, SLIDERS[i].most) / SLIDERS[i].scale
+            look.set(SLIDERS[i].setting, .Number(x))
+        }
+    }
+    persons_step(p, "Style", dressed(p, s, others_of(s, ids), look, false))
+}
+
+priv fn number_typed(value: str, talk: Talk) -> f64 fails { Stop } {
+    let x = std.num.parse_f64(value.replace(",", ".")) catch { std.Malformed { .. } => fail stop(talk.say("Type a number here.", "Tulis angka di sini.")) }
+    if !x.is_finite() { fail stop(talk.say("Type a number here.", "Tulis angka di sini.")) }
+    x
+}
+
+/// Refuses when one of the selected texts is locked.
+priv fn free_only(s: project.Scene, ids: Vec<str>, talk: Talk) fails { Stop } {
+    for id in ids { if s.clip(id) is .Some(c) { if is_shut(s, c) { fail stop(talk.say("\"${short(words_text(c))}\" is locked. Unlock it first.", "\"${short(words_text(c))}\" dikunci. Buka kuncinya dulu.")) } } }
+}
+
+priv fn ticks_at(ask: std.json.DocNode) -> i64 fails { Stop } {
+    let at = field_number(ask, "at")? ?? 0.0
+    if !(at >= 0.0 && at < 9000000000000000.0) { return 0 }
+    std.f64.round(at).to_i64()
+}
+
+/// The playhead in seconds, with all its digits: a new text begins on its frame.
+priv fn playhead(ask: std.json.DocNode) -> str fails { Stop } {
+    let out = ""
+    std.text.push_f64_shortest(mut out, tempo.Time.of(ticks_at(ask)?).to_seconds())
+    out
+}
+
+/// The message `name` with these fields, as a person's. One that changes nothing is no refusal here.
+priv fn again(p: project.Project, name: str, v: feature.Values) -> feature.Reply fails { Stop } {
+    let all = v.clone()
+    all.flag("person", true)
+    let doc = std.json.Doc.parse(all.done()) catch { _bad => return .Unknown }
+    answer(name, doc.root(), "", p) catch { why => {
+        if why.why == SAME { return feature.says(feature.Values.new()) }
+        fail stop(why.why)
+    } }
+}
+
+/// The step of a press, whose settings are a person's from now on.
+priv fn persons_step(p: project.Project, label: str, move edits: Vec<project.Edit>) -> feature.Reply {
+    if edits.is_empty() { return feature.says(feature.Values.new()) }
+    .Does { label: label.clone(), edits: timeline.claimed(p, move edits), values: "" }
+}
+
+/// A text at the playhead, to be written over.
+priv fn new_text(ask: std.json.DocNode, p: project.Project, name: str, style: str, talk: Talk) -> feature.Reply fails { Stop } {
+    let v = feature.Values.new()
+    if field_text(ask, "scene")? is .Some(scene) { v.text("scene", scene) }
+    v.text("text", if name == "title" { talk.say("Your title", "Judul kamu") } else { talk.say("Your text", "Teks kamu") })
+    v.json("start", playhead(ask)?)
+    if !style.is_empty() { v.text("style", style) }
+    selecting(again(p, name, v)?)
+}
+
+/// The page selects what the step has put in, so that its settings are there to be changed.
+priv fn selecting(move reply: feature.Reply) -> feature.Reply {
+    match move reply {
+        .Does { label, edits, values: _ } => {
+            let v = feature.Values.new()
+            v.json("select", "[${std.text.join([feature.quoted(id) for id in timeline.new_clips(edits)], ",")}]")
+            .Does { label, edits, values: v.done() }
+        }
+        other => other,
+    }
+}
+
+/// The edits that stand texts at the top, in the middle or at the bottom, each by its own height.
+priv fn stood(p: project.Project, s: project.Scene, ids: Vec<str>, spot: str) -> Vec<project.Edit> {
+    let edits: Vec<project.Edit> = []
+    let frame = frame_of(p, s)
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        let look = project.Params.new()
+        look.set(DOWN, .Number(std.f64.round(spot_down(c, spot, frame))))
+        edits.append_move(look_edits(s, c, look, false))
+    }
+    edits
+}
+
+/// Marks a word of a caption as one that matters, or takes the mark away. `which` counts from 1.
+priv fn mark_one(p: project.Project, s: project.Scene, c: project.Clip, which: str) -> feature.Reply {
+    let n = std.text.parse_u64(which) ?? return .Unknown
+    let .Text(.Some(caption)) = c.content else { return .Unknown }
+    if n < 1 || n > caption.words.len() { return .Unknown }
+    let words = caption.clone()
+    words.words[n - 1].highlight = !words.words[n - 1].highlight
+    let new = c.clone()
+    new.content = .Text(.Some(move words))
+    stay_low(c, mut new, frame_of(p, s))
+    persons_step(p, "Important words", caption_edits(s, c, new))
+}
+
+/// Captions for the selected recordings, or for all that are heard. `"words"` has the words of each file by its id.
+priv fn caption_all(ask: std.json.DocNode, p: project.Project, s: project.Scene, talk: Talk) -> feature.Reply fails { Stop } {
+    let none = talk.say("The words of this recording are not written down yet.", "Kata-kata rekaman ini belum ditranskripsi.")
+    let said = ask.get("words") ?? fail stop(none)
+    if !said.is_object() { fail stop(none) }
+    let read = feature.texts(ask, "clips") catch { wrong => fail stop(wrong.why) }
+    let chosen = read ?? []
+    let heard = in_time(s, { c => is_heard(c) && !c.hidden && chosen.contains(c.id) })
+    let is_all = heard.is_empty()
+    if is_all { heard = in_time(s, { c => is_heard(c) && !c.hidden }) }
+    let calls: Vec<str> = []
+    let done: Vec<str> = []
+    for id in heard {
+        let c = s.clip(id) ?? continue
+        let file = if c.media() is .Some(own) { "${own}" } else { continue }
+        // One message for all clips of a file.
+        if is_all && done.contains(file) { continue }
+        let words = said.get(file) ?? continue
+        done.push(file.clone())
+        let v = feature.Values.new()
+        v.text("scene", s.id)
+        if is_all { v.text("media", file) } else { v.text("clip", id) }
+        v.json("words", std.text.from_utf8_lossy(words.raw_bytes()))
+        v.flag("replace", true)
+        v.flag("person", true)
+        calls.push(v.done())
+    }
+    if calls.is_empty() { fail stop(none) }
+    let last: Option<str> = .None
+    let edits: Vec<project.Edit> = []
+    // Each sees what the ones before it made, so that no name comes twice.
+    let copy = project.Client.alone(p.clone())
+    for line in calls {
+        let doc = std.json.Doc.parse(line) catch { _bad => continue }
+        let reply = make_captions(doc.root(), "", copy.project) catch { why => {
+            last = .Some(why.why.clone())
+            continue
+        } }
+        let .Does { edits: own, .. } = reply else { continue }
+        edits.append_cloned(own)
+        if calls.len() > 1 { let _ = copy.run("Make captions", own.clone(), .Strict) catch { _refused => fail stop(none) } }
+    }
+    if edits.is_empty() { fail stop(last ?? none) }
+    .Does { label: "Make captions", edits, values: "" }
+}

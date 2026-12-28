@@ -1,0 +1,78 @@
+/// Where captions stand: their lower edge at the same height of the frame, however many lines they have.
+namespace text
+
+priv const DOWN: str = "transform.positionY"
+
+/// How far below the middle of the frame the lower edge of a caption is. In a tall one the lowest part is under the
+/// buttons of a phone's app.
+priv fn low_edge(frame: project.Size) -> f64 { frame.height * (if is_tall(frame) { 0.3 } else { 0.45 }) }
+
+/// About how wide a bold letter is, as a share of its size. Nobody measures letters here: these are between those of
+/// a narrow and a wide font without serifs.
+priv fn letter_share(c: str) -> f64 {
+    if "ijl.,:;'!|".contains(c) { return 0.27 }
+    if "Ifrt()[]\"-1".contains(c) { return 0.38 }
+    if "mwMW@%".contains(c) { return 0.93 }
+    if c != c.lower() { 0.71 } else { 0.56 }
+}
+
+/// How wide a word is, as a share of the size of its letters.
+priv fn word_share(word: str) -> f64 {
+    let wide = 0.0f64
+    for c in word.chars() {
+        let one = ""
+        std.text.push_char(mut one, c)
+        wide += letter_share(one)
+    }
+    wide
+}
+
+/// How high the lines of a caption are in the frame, in pixels. It wraps between words, as the player does.
+priv fn lines_height(c: project.Clip, frame: project.Size) -> f64 {
+    let em = (c.params.number("fontSize") ?? 15.0) * frame.height / 90.0
+    let most = c.params.number("caption.maxWidth") ?? 0.0
+    let space = em * (0.28 + (c.params.number("caption.wordSpacing") ?? 0.0))
+    let is_upper = (c.params.text("textCase") ?? "") == "upper"
+    let large = c.params.number("caption.highlightScale") ?? 1.0
+    let marks: Vec<bool> = []
+    if c.content is .Text(.Some(caption)) { for w in caption.words { marks.push(w.highlight) } }
+    let height = 0.0f64
+    let n: u64 = 0
+    for line in std.text.split(words_text(c), "\n") {
+        let wide = 0.0f64
+        let high = 1.0f64
+        for word in std.text.split_whitespace(line) {
+            let scale = if n < marks.len() && marks[n] { large } else { 1.0 }
+            n += 1
+            let own = word_share(if is_upper { word.upper() } else { word.clone() }) * em * scale
+            if wide > 0.0 && most >= 1.0 && wide + space + own > most {
+                height += high
+                wide = own
+                high = scale
+            } else {
+                wide += if wide > 0.0 { space + own } else { own }
+                high = std.f64.max(high, scale)
+            }
+        }
+        height += high
+    }
+    height * em * (c.params.number("lineHeight") ?? 1.2) * (c.params.number("transform.scaleY") ?? 1.0)
+}
+
+/// The middle of a caption whose lower edge is where captions have it.
+priv fn low_place(c: project.Clip, frame: project.Size) -> f64 {
+    let y = std.f64.round(low_edge(frame) - lines_height(c, frame) / 2.0)
+    if y.is_finite() { y } else { 0.0 }
+}
+
+/// Whether a caption is where captions are put, and nobody gave it a place of its own.
+priv fn stands_low(c: project.Clip, frame: project.Size) -> bool {
+    if !is_caption(c) || timeline.is_persons(c, "params.transform.positionY") || c.animations.any({ a => a.path == DOWN }) { return false }
+    let y = c.params.number(DOWN) ?? return false
+    (y - low_place(c, frame)).abs() <= 1.0
+}
+
+/// Keeps the lower edge of a caption that gets other words or another look, when `old` stood where captions are put.
+priv fn stay_low(old: project.Clip, mut new: project.Clip, frame: project.Size) {
+    if stands_low(old, frame) { new.params.set(DOWN, .Number(low_place(new, frame))) }
+}

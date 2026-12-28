@@ -51,7 +51,7 @@ note n1: the person answered "Yes"
 |---|---|---|
 | `review.offer` | `goal`, `label`, `start`, `duration`, `track`, `replaces`, `items` | Offers 1 to 6 files for a place: `{"media","title","why","kind","from","to","length"}`. Again for the same goal: new cards, and what the person said about a file stays |
 | `review.offers` | `goal` | The goals, their cards, and what the person chose |
-| `review.pick` | `goal`, `item` | Puts it on the timeline. Another pick takes its place: the same clip, start, track and look |
+| `review.pick` | `goal`, `item` | Puts it on the timeline. Another pick takes its place: the same clip, start, track and look. What `replaces` names goes with its captions and transitions; on a main track that closes its gaps the others make room |
 | `review.pass` | `goal`, `item`, `back` | Turns one down, or takes that back |
 | `review.propose` | `media` or `clip`, `length`, `items` | 1 to 12 moments of a recording: `{"title","start","end","why"}`. They take the place of those that wait. A person's are kept for later |
 | `review.moments` | `media` or `clip` | A line each, with what became of it |
@@ -75,7 +75,7 @@ Goals and moments are settings of a clip (`review.goal.NAME`, `review.moments.FI
 | Bring one back, in one step | `versions_tests` "an earlier version comes back" |
 | Compare two | `versions_tests` "two versions are compared", "a clip that went to another track" |
 | While the agent or the person was away | `versions_tests` "what a person did", "a person who comes back" |
-| Pick, pick another, a placeholder, room | `offers_tests` "a pick goes to its place", "a pick takes the place of a placeholder" |
+| Pick, pick another, a placeholder, room | `offers_tests` "a pick goes to its place", "a pick takes the place of a placeholder", "on a main track that closes its gaps" |
 | Offered again; a clip that was cut | `offers_tests` "files proposed again", "what is kept on a clip" |
 | Moments | `offers_tests` "moments are proposed" |
 | The guides for agents | `guide_tests` runs each of their lines |
@@ -89,7 +89,7 @@ Not in this package:
 | Keeping and deleting the files of versions | The server: `server/tests/versions.test.mjs` |
 | A version after an export | Who exports tells the server: `POST /versions/PROJECT {"kind":"export"}` |
 | Files that left the bin come back with a version | The bin does not remember them yet. They are named, and are brought in again |
-| A damaged project goes on from its latest version | The server does not do it yet |
+| A damaged project goes on from its latest version | The server, when it opens the project: `server/tests/room.test.mjs` |
 | Pictures of a note, of a past state, or of two versions | The player and the server |
 | Finding moments in a recording | It needs its sound and its pictures |
 | Moving, stretching and rewriting a note by hand | `timeline` has it (`notes.blood`) |

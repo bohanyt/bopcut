@@ -1,0 +1,151 @@
+/// Poses and lights a person keeps for every project. They are not in the project: the server hands them over as
+/// "library" and stores what the answer gives back.
+namespace model
+
+/// What the library has: poses as "Joint:x,y,z" words, lights as JSON lists.
+priv struct Kept { name: str, value: str }
+
+priv fn kept_of(ask: std.json.DocNode, kind: str) -> Vec<Kept> {
+    let out: Vec<Kept> = []
+    let library = ask.get("library") ?? return out
+    if !library.is_object() { return out }
+    let all = library.get(kind) ?? return out
+    if !all.is_object() { return out }
+    let fields = all.fields()
+    while fields.next(all) is .Some(at) {
+        let value = if at.value.as_str() is .Some(text) { text.clone() } else { std.text.from_utf8_lossy(at.value.raw_bytes()) }
+        out.push(Kept { name: at.key_str(), value })
+    }
+    out
+}
+
+priv fn library_json(poses: Vec<Kept>, lights: Vec<Kept>) -> str {
+    let a = std.text.join([std.text.join([feature.quoted(x.name), feature.quoted(x.value)], ":") for x in poses], ",")
+    let b = std.text.join([std.text.join([feature.quoted(x.name), x.value.clone()], ":") for x in lights], ",")
+    std.text.join(["{\"poses\":{", a, "},\"lights\":{", b, "}}"], "")
+}
+
+priv fn kept_named(all: Vec<Kept>, name: str) -> Option<str> {
+    for x in all { if x.name.lower() == name.lower() { return .Some(x.value.clone()) } }
+    .None
+}
+
+/// Keeps the pose of a clip, or the lights of a scene, under a name.
+priv fn save(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "clip name at parts")?
+    let name = (animation.field_text(ask, "name")? ?? "").trim()
+    if name.is_empty() { fail animation.stop("Send \"name\", with \"clip\" to keep its pose or \"scene\" to keep its lights.") }
+    let poses = kept_of(ask, "poses")
+    let lights = kept_of(ask, "lights")
+    let v = feature.Values.new()
+    let own: Option<Spot> = .None
+    if feature.has(ask, "clip") {
+        let at = spot_of(ask, p, "clip")?
+        if p.scene(at.scene) is .Some(s) { if s.clip(at.clip) is .Some(c) { if is_model(c) { own = .Some(at) } } }
+    }
+    if own is .Some(at) {
+        if pose_called(name).is_some() { fail animation.stop("\"${name}\" is a pose there is already. Send another \"name\".") }
+        let s = p.scene(at.scene) ?? fail animation.stop(animation.NO_SCENE)
+        let c = s.clip(at.clip) ?? fail animation.stop(clips_line(p))
+        let time = animation.time_in(c, animation.number_in(ask, "at", 0.0, 1000000.0)? ?? 0.0)?
+        let words = pose_words(c, time)
+        if words.is_empty() { fail animation.stop("No part of \"${called(c)}\" is turned at this moment. model.pose poses it.") }
+        poses.retain({ x => x.name.lower() != name.lower() })
+        poses.push(Kept { name: name.clone(), value: words })
+        v.text("pose", name)
+    } else {
+        let id = room_of(ask, p, "light")?
+        let s = p.scene(id) ?? fail animation.stop(animation.NO_SCENE)
+        if presets().any({ x => x.name == name.lower() }) { fail animation.stop("\"${name}\" is a light there is already. Send another \"name\".") }
+        let height = frame_of(p, s).height
+        let all: Vec<str> = []
+        for lamp in lights_of(s) { if s.clip(lamp) is .Some(c) { all.push(lamp_json(c, height)) } }
+        if all.is_empty() { fail animation.stop("This scene has no lights to keep.") }
+        lights.retain({ x => x.name.lower() != name.lower() })
+        lights.push(Kept { name: name.clone(), value: "[${std.text.join(all, ",")}]" })
+        v.text("light", name)
+    }
+    v.json("library", library_json(poses, lights))
+    feature.says(v)
+}
+
+priv fn forget(ask: std.json.DocNode) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "name")?
+    let name = animation.field_text(ask, "name")? ?? ""
+    let poses = kept_of(ask, "poses")
+    let lights = kept_of(ask, "lights")
+    let before = poses.len() + lights.len()
+    let names: Vec<str> = []
+    for x in poses { names.push(x.name.clone()) }
+    for x in lights { names.push(x.name.clone()) }
+    poses.retain({ x => x.name.lower() != name.lower() })
+    lights.retain({ x => x.name.lower() != name.lower() })
+    if poses.len() + lights.len() == before { fail animation.stop(if names.is_empty() { "Nothing is saved yet: model.save keeps a pose or lights." } else { "Nothing is saved as \"${name}\". There is: ${std.text.join(names, ", ")}." }) }
+    let v = feature.Values.new()
+    v.text("forgot", name)
+    v.json("library", library_json(poses, lights))
+    feature.says(v)
+}
+
+/// How the parts are turned at `time`, as a pose is written: "ArmR:-88,0,0 Head:0,20,0".
+priv fn pose_words(c: project.Clip, time: tempo.Time) -> str {
+    let parts: Vec<str> = []
+    for e in c.params.entries_view() { note_part(mut parts, e.key) }
+    for a in c.animations { note_part(mut parts, a.path) }
+    let out: Vec<str> = []
+    for part in parts {
+        let turn = [animation.num(now_of(c, "part.${part}.rotation${x}", time)) for x in AXES]
+        if turn.any({ x => x != "0" }) { out.push("${part}:${std.text.join(turn, ",")}") }
+    }
+    std.text.join(out, " ")
+}
+
+priv fn note_part(mut parts: Vec<str>, key: str) {
+    let words = std.text.split(key, ".")
+    if words.len() == 3 && words[0] == "part" && words[2].starts_with("rotation") && !parts.contains(words[1]) { parts.push(words[1].clone()) }
+}
+
+/// A light as JSON. Places are in heights of the canvas, so that they fit any other.
+priv fn lamp_json(c: project.Clip, height: f64) -> str {
+    let v = feature.Values.new()
+    for e in c.params.entries_view() {
+        if setting_for(c, e.key).is_none() { continue }
+        match e.value {
+            .Number(x) => v.json(e.key, "${if is_length(e.key) { x / height } else { x }}"),
+            .Text(x) => v.text(e.key, x),
+            .Flag(x) => v.flag(e.key, x),
+            .Json(_) => {}
+        }
+    }
+    let out = v.done()
+    if out.is_empty() { "{}" } else { out }
+}
+
+priv fn is_length(key: str) -> bool { key.starts_with("transform.position") || key.starts_with("lightTarget") }
+
+/// The lights a saved list says, as clips without a place in time.
+priv fn lamps_in(text: str, height: f64) -> Vec<project.Params> {
+    let out: Vec<project.Params> = []
+    let doc = std.json.Doc.parse(text) catch { _bad => return out }
+    let all = doc.root()
+    if !all.is_array() { return out }
+    let probe = project.Clip { id: "light", content: .Graphic(LIGHT.clone()), duration: tempo.Time.TICK }
+    for i in 0..std.num.min(all.len(), 40) {
+        let one = all.at(i) ?? continue
+        if !one.is_object() { continue }
+        let params = project.Params.new()
+        let fields = one.fields()
+        while fields.next(one) is .Some(at) {
+            let key = at.key_str()
+            let set = setting_for(probe, key) ?? continue
+            match set.rest {
+                .Number(_) => if at.value.as_f64() is .Some(x) { params.set(key, .Number(animation_round(if is_length(key) { x * height } else { x }))) },
+                .Text(_) => if at.value.as_str() is .Some(x) { params.set(key, .Text(x.clone())) },
+                .Flag(_) => if at.value.as_bool() is .Some(x) { params.set(key, .Flag(x)) },
+                .Json(_) => {}
+            }
+        }
+        out.push(move params)
+    }
+    out
+}
