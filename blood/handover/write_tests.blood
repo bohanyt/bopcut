@@ -1,0 +1,285 @@
+namespace handover
+
+/// The clip of this name in the file.
+priv fn clip_in(n: Node, medium: str, name: str) -> Node {
+    for m in n.all(medium) { for c in m.all("clipitem") { if c.at("name") == name { return c.clone() } } }
+    Node { name: "none", marks: "", text: "", kids: [] }
+}
+
+/// Where the picture of a clip is on its first frame, as "scale turn x y solid", with x and y in widths and heights of it.
+priv fn place_in(n: Node, name: str) -> str {
+    let c = clip_in(n, "video", name)
+    let (.Some(scale), .Some(turn), .Some(center)) = (dial_of(c, "scale"), dial_of(c, "rotation"), dial_of(c, "center")) else { return "none" }
+    let solid = if dial_of(c, "opacity") is .Some(d) { d.at("value") } else { "100" }
+    "${scale.at("value")} ${turn.at("value")} ${center.at("value/horiz")} ${center.at("value/vert")} ${solid}"
+}
+
+test "the file read back has every clip with its file, its part of it, its place and its speed" {
+    let fast = video("b", 5.0, 2.0, 3.0)
+    fast.retime = .Some(project.Retime { rate: 1.5 })
+    let card = photo("e", 1.0, 2.0)
+    for (key, x) in [("transform.scaleX", 0.5f64), ("transform.scaleY", 0.5), ("transform.positionX", 300.0), ("transform.positionY", -120.0), ("transform.rotate", 12.0), ("opacity", 0.8)] { card.params.set(key, .Number(x)) }
+    let p = trip([video("a", 0.0, 4.0, 1.0), fast], [card], [voice("g", 0.5, 6.0, 1.0)])
+    let (said, file) = handed(p, "premiere")
+    assert said == r#"{"for":"premiere","save":"Trip premiere.xml","clips":4,"left":[],"next":"In Premiere Pro, on this computer: File > Import."}"#
+    let n = timeline_in(file)
+    assert n.at("name") == "Trip" && n.at("duration") == "210" && n.at("rate/timebase") == "30" && n.at("rate/ntsc") == "FALSE"
+    // Three seconds in, at 1.5 times the speed, is the 60th frame of the faster file.
+    assert clips_in(n, "video") == "a 0-120 30-150 x1, b 150-210 60-120 x1.5 | e 30-90 0-60 x1"
+    assert clips_in(n, "audio") == "a 0-120 30-150 x1, b 150-210 60-120 x1.5 | a 0-120 30-150 x1, b 150-210 60-120 x1.5 | g 15-195 30-210 x1"
+    assert clip_in(n, "video", "b").at("duration") == "240"
+    assert clip_in(n, "video", "a").at("file/pathurl") == "file://localhost/clips/a.mp4" && clip_in(n, "video", "e").at("file/name") == "e.png"
+    // A video of 1280 fills 1920; a photo of 800 x 600 is 1440 x 1080 there, and half of that here.
+    assert place_in(n, "a") == "150 0 0 0 100" && place_in(n, "e") == "90 12 0.375 -0.2 80"
+}
+
+test "at 29.97 the frames are counted in thirties, and a cut after an hour is on its frame" {
+    let p = trip([video("a", 0.0, 4.0, 0.0)], [], [])
+    p.settings.fps = tempo.Rate.AT_29_97
+    let grid = tempo.Rate.AT_29_97.grid()
+    p.scenes[0].tracks.main.clips[0].start = grid.start_of(107892)
+    p.scenes[0].tracks.main.clips[0].duration = grid.start_of(107999).sub(grid.start_of(107892))
+    let n = timeline_in(handed(p, "resolve").1)
+    assert n.at("rate/timebase") == "30" && n.at("rate/ntsc") == "TRUE" && clips_in(n, "video") == "a 107892-107999 0-107 x1"
+    // The file has its own rate.
+    assert clip_in(n, "video", "a").at("file/rate/ntsc") == "FALSE" && clip_in(n, "video", "a").at("file/duration") == "360"
+}
+
+/// One clip of "a", from second 1 to 3, that begins 600 s into its file of an hour, in a timeline of `rate`. The file has
+/// the rate `fps`, as "[60,1]".
+priv fn mixed(rate: tempo.Rate, fps: str, how: str) -> Node {
+    let c = video("a", 1.0, 2.0, 600.0)
+    if how == "fast" { c.retime = .Some(project.Retime { rate: 2.0 }) }
+    if how == "back" { c.params.set(timeline.BACK, .Number(at(3600.0).ticks.to_f64())) }
+    let p = trip([c], [], [])
+    p.settings.fps = rate
+    let end = "}"
+    timeline_in(send(p, "{\"for\":\"premiere\",\"paths\":[{\"id\":\"f-a\",\"name\":\"a.mp4\",\"path\":\"/a.mp4\",\"length\":3600,\"width\":1280,\"height\":720,\"fps\":${fps},\"channels\":[2]${end}]${end}").1)
+}
+
+// README.md says where this is from: 600 s in are 15000 frames of 25, whatever rate the file has.
+test "a file with another rate than the timeline is counted in the frames of the timeline" {
+    for (rate, fps, n, file_base, file_ntsc, file_long) in [(tempo.Rate.AT_25, "[30,1]", 25i64, "30", "FALSE", "108000"), (tempo.Rate.AT_30, "[30000,1001]", 30, "30", "TRUE", "107892"), (tempo.Rate.AT_24, "[60,1]", 24, "60", "FALSE", "216000")] {
+        let plain = mixed(rate, fps, "")
+        let normal = "a ${n}-${3 * n} ${600 * n}-${602 * n} x1"
+        assert clips_in(plain, "video") == normal && clips_in(plain, "audio") == "${normal} | ${normal}"
+        // The clip says the rate it is counted in, and the file its own.
+        let c = clip_in(plain, "video", "a")
+        assert c.at("rate/timebase") == "${n}" && c.at("rate/ntsc") == "FALSE" && c.at("duration") == "${3600 * n}"
+        assert c.at("file/rate/timebase") == file_base && c.at("file/rate/ntsc") == file_ntsc && c.at("file/duration") == file_long
+        // At twice the speed a file is half as long, so 600 s in are 300 there.
+        let fast = mixed(rate, fps, "fast")
+        assert clips_in(fast, "video") == "a ${n}-${3 * n} ${300 * n}-${302 * n} x2" && clip_in(fast, "video", "a").at("duration") == "${1800 * n}"
+        // Backwards it is counted from the end of the file.
+        let back = mixed(rate, fps, "back")
+        assert clips_in(back, "video") == "${normal} back" && clips_in(back, "audio") == "${normal} back | ${normal} back"
+    }
+}
+
+test "the address of a file" {
+    assert address_of("/home/me/a b.mp4") == "file://localhost/home/me/a%20b.mp4"
+    assert address_of("C:\\Clips\\Jalan & jalan (1).mp4") == "file://localhost/C%3A/Clips/Jalan%20%26%20jalan%20%281%29.mp4"
+    assert address_of("D:/klip/café.mov") == "file://localhost/D%3A/klip/caf%C3%A9.mov" && address_of("\\\\nas\\film\\a.mp4") == "file://nas/film/a.mp4"
+    // A backslash is a letter of a name where folders are parted by the other one, and 100% is written once.
+    assert address_of("/a\\b/100%.mp4") == "file://localhost/a%5Cb/100%25.mp4"
+}
+
+test "a stereo sound is on two tracks, which only the file for Premiere marks as one; one channel and two are never on one track" {
+    let deep = voice("h", 4.0, 2.0, 0.0)
+    deep.params.set(project.AUDIO_TRACK, .Number(1.0))
+    let p = trip([video("a", 0.0, 3.0, 0.0)], [], [voice("g", 0.0, 2.0, 0.0), deep, voice("d", 7.0, 1.0, 0.0)])
+    let n = timeline_in(handed(p, "premiere").1)
+    assert clips_in(n, "audio") == "a 0-90 0-90 x1 | a 0-90 0-90 x1 | g 0-60 0-60 x1 | h 120-180 0-60 x1, d 210-240 0-30 x1 | h 120-180 0-60 x1, d 210-240 0-30 x1"
+    let marks: Vec<str> = []
+    let channels: Vec<str> = []
+    for m in n.all("audio") {
+        for t in m.kids { if t.name == "track" { marks.push(t.marks.clone()) } }
+        for c in m.all("clipitem") { channels.push("${c.at("name")}${c.at("sourcetrack/trackindex")}") }
+    }
+    assert marks[0] == r#"currentExplodedTrackIndex="0" totalExplodedTrackCount="2" premiereTrackType="Stereo""# && marks[1].starts_with(r#"currentExplodedTrackIndex="1""#)
+    assert marks[2] == r#"currentExplodedTrackIndex="0" totalExplodedTrackCount="1" premiereTrackType="Mono""#
+    // The second sound track of "h" begins with the second channel of the file.
+    assert std.text.join(channels, " ") == "a1 a2 g1 h2 d1 h3 d2"
+    let other = handed(p, "resolve").1
+    assert !other.contains("xploded") && !other.contains("premiere") && clips_in(timeline_in(other), "audio") == clips_in(n, "audio")
+    // Picture and sound move together.
+    let first = clip_in(n, "video", "a")
+    let links = [k.at("linkclipref") for k in first.kids if k.name == "link"]
+    assert std.text.join(links, " ") == "clipitem-1 clipitem-2 clipitem-3" && first.marks == r#"id="clipitem-1""#
+}
+
+test "a wide video in a tall frame, a compound clip as large as its own frame, and an image that fills its box" {
+    let card = photo("e", 0.0, 2.0)
+    card.params.set("box.shape", .Number(1.0))
+    card.params.set("box.fit", .Text("cover"))
+    let p = trip([video("a", 0.0, 4.0, 0.0)], [card], [])
+    p.settings.canvas = project.Size { width: 1080.0, height: 1920.0 }
+    let (said, file) = handed(p, "premiere")
+    let n = timeline_in(file)
+    // 1080 of 1280, and a box of 1080 x 1080 that 800 x 600 covers.
+    assert place_in(n, "a") == "84.375 0 0 0 100" && place_in(n, "e") == "180 0 0 0 100" && said.contains(r#""kind":"masks""#)
+}
+
+test "a ramp gets the one speed that shows the same part, and a clip that plays backwards says so" {
+    let ramp = video("a", 0.0, 4.0, 1.0)
+    ramp.retime = .Some(project.Retime { rate: 1.0, points: [project.SpeedPoint { time: at(1.0), rate: 1.0, easing: .Some("hold") }, project.SpeedPoint { time: at(3.0), rate: 2.0, easing: .Some("hold") }] })
+    let back = video("b", 4.0, 2.0, 5.0)
+    back.params.set(timeline.BACK, .Number(at(12.0).ticks.to_f64()))
+    let (said, file) = handed(trip([ramp, back], [], []), "resolve")
+    // Two seconds at 1 and two at 2 are six seconds in four.
+    assert clips_in(timeline_in(file), "video") == "a 0-120 20-140 x1.5, b 120-180 150-210 x1 back"
+    assert said.contains(r#""left":[{"kind":"ramps","what":"speed ramps (the clip is there at one average speed)","count":1,"clips":["a"]}]"#)
+}
+
+test "keys, an ease and an animation that comes in play the same there on every frame, with few keys" {
+    let c = photo("e", 1.0, 4.0)
+    keyed(mut c, "transform.positionX", [(0.0, 0.0), (2.0, 400.0)])
+    keyed(mut c, "transform.scaleX", [(1.0, 1.0), (2.0, 0.5)])
+    keyed(mut c, "transform.scaleY", [(1.0, 1.0), (2.0, 0.5)])
+    c.params.set("animation.in", .Text("fade"))
+    c.params.set("animation.inDuration", .Number(0.5))
+    c.params.set("held.like", .Text("walk"))
+    let p = trip([], [c], [])
+    let n = clip_in(timeline_in(handed(p, "premiere").1), "video", "e")
+    let (.Some(scale), .Some(center), .Some(turn), .Some(solid)) = (dial_of(n, "scale"), dial_of(n, "center"), dial_of(n, "rotation"), dial_of(n, "opacity")) else {
+        assert false
+        return
+    }
+    let files = picture.Media {}
+    files.by_id.insert("f-e", picture.MediaFacts { size: .Some(project.Size { width: 800.0, height: 600.0 }) })
+    let pic = picture.Picture.new()
+    let worst: f64 = 0.0
+    for frame in 0..120u64 {
+        let now = pic.standing(p, "s", "e", at(1.0 + frame.to_f64() / 30.0), files)
+        let .Some(there) = now else {
+            assert false
+            return
+        }
+        let k = frame.to_f64()
+        worst = std.f64.max(worst, std.f64.abs(dial_at(scale, k, "") - 180.0 * there.place.scale_x) / 0.2)
+        worst = std.f64.max(worst, std.f64.abs(dial_at(turn, k, "") - there.place.turn) / 0.1)
+        worst = std.f64.max(worst, std.f64.abs(dial_at(center, k, "horiz") * 800.0 - there.place.x) / 1.0)
+        worst = std.f64.max(worst, std.f64.abs(dial_at(center, k, "vert") * 600.0 - there.place.y) / 1.0)
+        worst = std.f64.max(worst, std.f64.abs(dial_at(solid, k, "") - 100.0 * there.opacity) / 0.5)
+    }
+    assert worst <= 1.0
+    assert solid.all("keyframe").len() < 20
+}
+
+test "a straight line is two keys, and what stands still has none" {
+    let c = photo("e", 0.0, 4.0)
+    keyed(mut c, "transform.positionX", [(0.0, 0.0), (4.0, 400.0)])
+    let n = clip_in(timeline_in(handed(trip([], [c], []), "premiere").1), "video", "e")
+    let (.Some(center), .Some(scale)) = (dial_of(n, "center"), dial_of(n, "scale")) else {
+        assert false
+        return
+    }
+    assert center.all("keyframe").len() == 2 && center.all("keyframe")[1].at("when") == "119" && scale.all("keyframe").is_empty() && dial_of(n, "opacity").is_none()
+}
+
+test "a volume is a factor, with its fades and keys" {
+    let song = voice("g", 0.0, 6.0, 1.0)
+    song.params.set("volume", .Number(-6.0))
+    song.params.set("fadeIn", .Number(0.5))
+    song.params.set("fadeOut", .Number(1.0))
+    let n = clip_in(timeline_in(handed(trip([video("a", 0.0, 1.0, 0.0)], [], [song]), "premiere").1), "audio", "g")
+    let .Some(level) = dial_of(n, "level") else {
+        assert false
+        return
+    }
+    // The keys are counted in the file, which the clip begins a second into.
+    let keys = ["${k.at("when")}:${k.at("value")}" for k in level.all("keyframe")]
+    assert std.text.join(keys, " ") == "30:0 45:0.5012 180:0.5012 209:0.0167"
+    assert dial_of(clip_in(timeline_in(handed(trip([video("a", 0.0, 1.0, 0.0)], [], []), "premiere").1), "audio", "a"), "level").is_none()
+}
+
+test "what does not go along is told, with a marker where a text or a shape was; notes are markers" {
+    let shaky = video("a", 0.0, 4.0, 0.0)
+    shaky.effects = [project.Effect { id: "fx", kind: "blur" }]
+    shaky.params.set("transform.scaleX", .Number(-1.0))
+    shaky.params.set("blendMode", .Text("overlay"))
+    shaky.params.set("compOn", .Flag(true))
+    let star = of("star", .Graphic("star"), 2.0, 1.0, 0.0)
+    let cap = words("cap", "Halo", 0.0, 1.0)
+    cap.links.caption_of = .Some("a")
+    let away = words("away", "Not seen", 0.0, 1.0)
+    away.hidden = true
+    let p = trip([shaky], [words("title", "Salt & <pepper>", 1.0, 2.0), star, cap, away], [])
+    p.scenes[0].notes = [project.Note { time: at(2.0), text: .Some("Look here"), duration: .Some(at(1.0)) }, project.Note { time: at(3.0), text: .Some("A moment") }]
+    p.settings.background.set("color", .Text("#ffffff"))
+    let (said, file) = handed(p, "premiere")
+    let parts = std.text.split(said, "\"kind\":\"")
+    let kinds: Vec<str> = []
+    for i in 1..parts.len() { kinds.push(std.text.splitn(parts[i], "\"", 2)[0].clone()) }
+    assert std.text.join(kinds, " ") == "texts captions shapes effects blend stretched sounds background"
+    assert said.contains(r#""also":[{"do":"text.subtitles","as":"srt","scene":"s","save":"Trip premiere.srt"}]"#)
+    let marks = ["${m.at("name")}: ${m.at("comment")} ${m.at("in")}-${m.at("out")}" for m in timeline_in(file).all("marker")]
+    assert std.text.join(marks, " | ") == "Look here: Look here 60-90 | A moment: A moment 90--1 | title: Salt & <pepper> 30-90 | star: graphic 60-90"
+    let (told, _) = send(p, r#"{"for":"resolve","lang":"id"}"#)
+    assert told.contains("ada penanda di tempat masing-masing") && told.contains("Di DaVinci Resolve")
+}
+
+/// A project whose first clip shows the scene "in", with a video and a voice in it.
+priv fn folded() -> project.Project {
+    let both = of("both", .Compound { scene: "in", angle: .None }, 0.0, 3.0, 1.0)
+    let again = of("again", .Compound { scene: "in", angle: .None }, 4.0, 2.0, 0.0)
+    again.params.set("volume", .Number(-20.0))
+    let p = trip([both, again], [], [])
+    p.scenes.push(project.Scene { id: "in", name: "Inside", kind: .Some("compound"), tracks: project.Tracks { main: track("in-main", .Video, [video("a", 0.0, 5.0, 2.0)]), audio: [track("in-sound", .Audio, [voice("g", 1.0, 2.0, 0.0)])] } })
+    p
+}
+
+test "a compound clip is a timeline of its own, written once, and never holds itself" {
+    let p = folded()
+    let file = handed(p, "premiere").1
+    let n = timeline_in(file)
+    assert clips_in(n, "video") == "both 0-90 30-120 x1, again 120-180 0-60 x1" && clips_in(n, "audio") == "both 0-90 30-120 x1, again 120-180 0-60 x1 | both 0-90 30-120 x1, again 120-180 0-60 x1"
+    let inner = [k.clone() for k in n.all("sequence") if k.at("name") == "Inside"]
+    assert inner.len() == 1 && clips_in(inner[0], "video") == "a 0-150 60-210 x1" && clips_in(inner[0], "audio") == "a 0-150 60-210 x1 | a 0-150 60-210 x1 | g 30-90 0-60 x1"
+    let .Some(level) = dial_of(clip_in(n, "audio", "again"), "level") else {
+        assert false
+        return
+    }
+    assert level.at("value") == "0.1"
+    // A damaged file can say that a scene is in itself.
+    p.scenes[1].tracks.main.clips.push(of("loop", .Compound { scene: "in", angle: .None }, 5.0, 1.0, 0.0))
+    p.scenes[1].tracks.main.clips.push(of("gone", .Compound { scene: "nowhere", angle: .None }, 6.0, 1.0, 0.0))
+    assert !handed(p, "premiere").1.contains("<name>loop")
+}
+
+test "a hidden track is off and silent, a muted one is only silent, and all angles of a multicam clip are heard" {
+    let p = trip([video("a", 0.0, 2.0, 0.0)], [video("b", 0.0, 2.0, 0.0)], [voice("g", 0.0, 2.0, 0.0)])
+    p.scenes[0].tracks.overlay[0].hidden = true
+    p.scenes[0].tracks.main.muted = true
+    p.scenes[0].tracks.audio[0].clips[0].hidden = true
+    let n = timeline_in(handed(p, "resolve").1)
+    assert clips_in(n, "video") == "a 0-60 0-60 x1 | b 0-60 0-60 x1 (off)"
+    assert clips_in(n, "audio") == "a 0-60 0-60 x1 (off) | a 0-60 0-60 x1 (off) | b 0-60 0-60 x1 (off) | b 0-60 0-60 x1 (off) | g 0-60 0-60 x1 off"
+    let two = trip([of("cut", .Compound { scene: "cams", angle: .Some("cam-b") }, 0.0, 2.0, 0.0)], [], [])
+    let cams = project.Tracks { overlay: [track("cam-b", .Video, [video("b", 0.0, 2.0, 0.0)])], main: track("cam-a", .Video, [video("a", 0.0, 2.0, 0.0)]) }
+    two.scenes.push(project.Scene { id: "cams", name: "Cams", tracks: move cams, angles: .Some(project.Angles { tracks: ["cam-a", "cam-b"] }) })
+    let inner = timeline_in(handed(two, "resolve").1).all("sequence")
+    assert inner[0].at("name") == "Cams" && clips_in(inner[0], "video") == "a 0-60 0-60 x1 (off) | b 0-60 0-60 x1" && !clips_in(inner[0], "audio").contains("off")
+}
+
+test "clips that lie over each other on one track get a track each, in the order they are drawn" {
+    let n = timeline_in(handed(trip([video("a", 0.0, 4.0, 0.0)], [video("b", 0.0, 3.0, 0.0), photo("e", 2.0, 2.0), video("c", 3.5, 2.0, 0.0), video("d", 5.5, 1.0, 0.0)], []), "premiere").1)
+    assert clips_in(n, "video") == "a 0-120 0-120 x1 | b 0-90 0-90 x1, d 165-195 0-30 x1 | e 60-120 0-60 x1 | c 105-165 0-60 x1"
+}
+
+test "a file that is not here goes along by its name, and nothing known of a file is no reason to stop" {
+    let p = trip([video("a", 0.0, 2.0, 0.0)], [], [])
+    let (said, file) = send(p, r#"{"for":"premiere","media":[{"id":"f-a","name":"Beach.mp4","length":12,"width":1280,"height":720,"missing":true}]}"#)
+    assert said.contains(r#""kind":"files""#) && !file.contains("pathurl") && file.contains("<name>Beach.mp4</name>") && place_in(timeline_in(file), "a") == "150 0 0 0 100"
+    let bare = timeline_in(send(p, r#"{"for":"premiere"}"#).1)
+    assert clips_in(bare, "video") == "a 0-60 0-60 x1" && place_in(bare, "a") == "100 0 0 0 100"
+}
+
+test "refusals, for an agent and for a person" {
+    let p = trip([video("a", 0.0, 2.0, 0.0)], [], [])
+    assert send(p, "{}").0.starts_with("\"for\" is premiere or resolve") && send(p, r#"{"for":"avid"}"#).0.starts_with("\"for\" is premiere or resolve")
+    assert send(p, r#"{"for":"premiere","scene":"x"}"#).0.starts_with("There is no such scene.") && send(p, r#"{"for":"premiere","form":"x"}"#).0.starts_with("\"form\" means nothing here.")
+    let none = trip([], [], [])
+    assert send(none, r#"{"for":"premiere"}"#).0.starts_with("The timeline is empty") && send(none, r#"{"for":"premiere","lang":"id"}"#).0 == "Timeline-nya masih kosong. Tambahkan video dulu."
+    assert send(p, r#"{"for":"premiere","paths":3}"#).0.starts_with("\"paths\" is a list of files")
+}

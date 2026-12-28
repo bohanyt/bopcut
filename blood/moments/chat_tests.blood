@@ -1,0 +1,51 @@
+/// The chat of a stream as a sign: a stream that was made up, with its joke and with its spam.
+namespace moments
+
+/// Forty minutes. Two people write every 5 s, and ten from 25 minutes on. At 20 minutes there is a joke, and twelve
+/// write for a quarter of a minute. At 10 minutes two fill the chat with sixty messages. At 33 minutes everybody
+/// sends "!join" for a prize.
+priv fn stream_chat() -> str {
+    let counts: Vec<str> = []
+    let people: Vec<str> = []
+    for i in 0..480 {
+        let usual = if i < 300 { "2" } else { "10" }
+        counts.push(if i >= 240 && i < 243 { "12" } else if i == 120 { "60" } else if i == 400 { "44" } else { usual.clone() })
+        people.push(if i >= 240 && i < 243 { "12" } else if i == 400 { "42" } else { usual })
+    }
+    let end = "}}"
+    "\"chat\":{\"rec\":{\"step\":5,\"counts\":[${std.text.join(counts, ",")}],\"people\":[${std.text.join(people, ",")}],\"said\":[[600,\"buy now\",30],[1200,\"wkwkwk\",5],[1205,\"no\",3],[2000,\"!join\",40]]$end"
+}
+
+priv const CAKE: str = r#""words":{"rec":[["so",1179,1179.4],["the",1179.5,1180],["door",1180.1,1181],["was",1183,1183.4],["a",1183.5,1183.6],["cake.",1183.7,1184.5],["no",1195,1195.3],["really.",1195.4,1196]]}"#
+
+test "a flood of people is a moment that lies before it, and two who fill the chat are none" {
+    let c = talk()
+    let said = send(mut c, "find", with(r#"{"media":"rec","length":2400,"least":1}"#, "$CAKE,${stream_chat()}"))
+    assert said.contains("\n1178.85-1196.15 (17.3 s) score 50, chat 6x the usual, \"wkwkwk\": so the door was a cake. no really.")
+    // The spam, the command and the busy end of the stream are not among them.
+    assert said.contains("Only the words and the chat were read") && std.text.split(said, "score ").len() == 2
+}
+
+test "what is usual is asked around the place, and the message says how late the chat is" {
+    let c = talk()
+    // Fourteen people at once are many at 5 minutes, and nothing at 30 where ten write anyway.
+    let early = Chat { step: 5.0, counts: [], people: [if i == 60 { 14.0 } else if i < 300 { 2.0 } else { 10.0 } for i in 0..480] }
+    let late = Chat { step: 5.0, counts: [], people: [if i == 360 { 14.0 } else if i < 300 { 2.0 } else { 10.0 } for i in 0..480] }
+    let none: Vec<Sign> = []
+    assert chat_signs(early, DELAY, none).len() == 1 && chat_signs(late, DELAY, none).is_empty()
+    let calm = Chat { step: 5.0, counts: [], people: [if i == 60 { 4.0 } else { 0.0 } for i in 0..480] }
+    assert chat_signs(calm, DELAY, none).is_empty()
+    let more = "$CAKE,${stream_chat()}"
+    assert send(mut c, "find", with(r#"{"media":"rec","length":2400,"delay":30}"#, more)).contains("\n1160-1179 (19 s) score 50, chat 6x the usual")
+    assert send(mut c, "find", with(r#"{"media":"rec","length":2400,"delay":90}"#, more)).contains("\"delay\"")
+}
+
+test "a laugh in those seconds says more exactly when it was, and both count" {
+    let c = talk()
+    let words = r#""words":{"rec":[["look",1183,1183.4],["haha",1187,1188],["okay",1200,1201]]}"#
+    let said = send(mut c, "find", with(r#"{"media":"rec","length":2400}"#, "$words,${stream_chat()}"))
+    assert said.contains("score 80, somebody laughs, chat 6x the usual, \"wkwkwk\": look haha")
+    // The chat alone is enough to look at, and it is said that nothing else was.
+    let alone = send(mut c, "find", with(r#"{"media":"rec","length":2400}"#, stream_chat()))
+    assert alone.contains("Only the chat was read") && alone.contains("score 50, chat 6x the usual, \"wkwkwk\"")
+}

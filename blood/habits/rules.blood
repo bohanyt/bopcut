@@ -1,0 +1,276 @@
+/// From what was seen to a rule: which changes agree often enough to ask about, and how they are told.
+namespace habits
+
+/// So many separate changes that agree are worth a question, and they are two thirds of their kind.
+priv const OFTEN: u64 = 3
+priv const MOST_ASKED: u64 = 5
+
+/// `way` is "more", "less", "same" or "gone": by how much, or to what.
+priv struct Candidate { id: str, kind: str, field: str, way: str, by: f64 = 0.0, to: str = "", times: u64, projects: u64 }
+
+/// A field in words: what more of it is, what less, its unit, how many units one is, and its name. In both languages.
+priv struct Name { key: str, more: str, less: str, name: str, more_id: str, less_id: str, name_id: str, unit: str = "", scale: f64 = 1.0 }
+
+priv const NAMES: [Name; 14] = [
+    Name { key: "start", more: "later", less: "earlier", name: "start", more_id: "lebih lambat", less_id: "lebih cepat", name_id: "mulai", unit: " s" },
+    Name { key: "duration", more: "longer", less: "shorter", name: "length", more_id: "lebih panjang", less_id: "lebih pendek", name_id: "panjang", unit: " s" },
+    Name { key: "trimStart", more: "cut off the front", less: "more at the front", name: "front", more_id: "dipotong dari depan", less_id: "ditambah di depan", name_id: "depan", unit: " s" },
+    Name { key: "retime", more: "faster", less: "slower", name: "speed", more_id: "lebih cepat", less_id: "lebih pelan", name_id: "kecepatan", unit: "x" },
+    Name { key: "params.transform.positionY", more: "lower", less: "higher", name: "distance under the middle", more_id: "lebih rendah", less_id: "lebih tinggi", name_id: "jarak di bawah tengah", unit: " px" },
+    Name { key: "params.transform.positionX", more: "further right", less: "further left", name: "distance right of the middle", more_id: "lebih ke kanan", less_id: "lebih ke kiri", name_id: "jarak di kanan tengah", unit: " px" },
+    Name { key: "params.transform.scaleX", more: "larger", less: "smaller", name: "size", more_id: "lebih besar", less_id: "lebih kecil", name_id: "ukuran", unit: "%", scale: 100.0 },
+    Name { key: "params.transform.rotate", more: "turned to the right", less: "turned to the left", name: "turn", more_id: "diputar ke kanan", less_id: "diputar ke kiri", name_id: "putaran", unit: "°" },
+    Name { key: "params.fontSize", more: "larger in letter size", less: "smaller in letter size", name: "letter size", more_id: "lebih besar hurufnya", less_id: "lebih kecil hurufnya", name_id: "ukuran huruf" },
+    Name { key: "params.opacity", more: "less see-through", less: "more see-through", name: "opacity", more_id: "lebih pekat", less_id: "lebih tembus pandang", name_id: "kepekatan", unit: "%", scale: 100.0 },
+    Name { key: "params.volume", more: "louder", less: "quieter", name: "volume", more_id: "lebih keras", less_id: "lebih pelan", name_id: "volume", unit: " dB" },
+    Name { key: "params.fadeIn", more: "longer to come in", less: "shorter to come in", name: "fade in", more_id: "lebih lama masuknya", less_id: "lebih singkat masuknya", name_id: "lama masuk", unit: " s" },
+    Name { key: "params.fadeOut", more: "longer to go out", less: "shorter to go out", name: "fade out", more_id: "lebih lama keluarnya", less_id: "lebih singkat keluarnya", name_id: "lama keluar", unit: " s" },
+    Name { key: "params.color", more: "", less: "", name: "color", more_id: "", less_id: "", name_id: "warna" },
+]
+
+priv fn kind_name(kind: str, id: bool) -> str {
+    let (en, own) = match kind {
+        "caption" => ("The captions", "Caption"),
+        "text" => ("The texts", "Teks"),
+        "video" => ("The videos", "Video"),
+        "picture" => ("The pictures", "Gambar"),
+        "sticker" => ("The stickers", "Stiker"),
+        "shape" => ("The shapes", "Bentuk"),
+        "effect" => ("The effect layers", "Lapisan efek"),
+        "sound" => ("The sounds", "Suara"),
+        _ => ("The compound clips", "Klip gabungan"),
+    }
+    if id { own.clone() } else { en.clone() }
+}
+
+/// "The captions: about 30 px higher".
+priv fn told(x: Candidate, id: bool) -> str {
+    let kind = kind_name(x.kind, id)
+    if x.way == "gone" { return if id { "$kind: dibuang" } else { "$kind: taken away" } }
+    let plain = std.text.strip_prefix(x.field, "params.") ?? x.field.clone()
+    let at = NAMES.find_index({ n => n.key == x.field })
+    if x.way == "same" {
+        let name = if at is .Some(i) { if id { NAMES[i].name_id.clone() } else { NAMES[i].name.clone() } } else { plain }
+        let number = std.num.parse_f64(x.to) catch { std.Malformed { .. } => return "$kind: $name ${x.to}" }
+        if at is .Some(i) { return "$kind: $name ${short(number * NAMES[i].scale)}${NAMES[i].unit}" }
+        return "$kind: $name ${x.to}"
+    }
+    let less = x.way == "less"
+    let about = if id { "kira-kira" } else { "about" }
+    if at is .Some(i) {
+        let how = if less { if id { NAMES[i].less_id.clone() } else { NAMES[i].less.clone() } } else if id { NAMES[i].more_id.clone() } else { NAMES[i].more.clone() }
+        return "$kind: $about ${short(std.f64.abs(x.by) * NAMES[i].scale)}${NAMES[i].unit} $how"
+    }
+    let how = if less { if id { "lebih sedikit" } else { "less" } } else if id { "lebih banyak" } else { "more" }
+    "$kind: $plain $about ${short(std.f64.abs(x.by))} $how"
+}
+
+/// "4 times in 2 projects".
+priv fn evidence(times: u64, projects: u64, id: bool) -> str {
+    if id { return "$times kali di $projects proyek" }
+    let word = if projects == 1 { "project" } else { "projects" }
+    "$times times in $projects $word"
+}
+
+priv fn projects_of(rows: Vec<Seen>) -> u64 {
+    let out: Vec<str> = []
+    for x in rows { if !out.contains(x.project) { out.push(x.project.clone()) } }
+    out.len()
+}
+
+/// Whether so many of all agree.
+priv fn is_often(some: u64, all: u64) -> bool { some >= OFTEN && some * 3 >= all * 2 }
+
+/// What one kind of change comes to, if it comes to anything.
+priv fn candidate_of(rows: Vec<Seen>) -> Option<Candidate> {
+    let kind = rows[0].kind.clone()
+    let field = rows[0].field.clone()
+    let plain = std.text.strip_prefix(field, "params.") ?? field.clone()
+    if field == "gone" {
+        if rows.len() < OFTEN { return .None }
+        return .Some(Candidate { id: "${kind}.gone", kind, field, way: "gone", times: rows.len(), projects: projects_of(rows) })
+    }
+    // A setting that always ends at one value is wanted at that value. Where a clip starts or ends is its own.
+    if field.starts_with("params.") || field == "retime" {
+        for x in rows {
+            if x.to.is_empty() { continue }
+            let same: Vec<Seen> = [y.clone() for y in rows if y.to == x.to]
+            if is_often(same.len(), rows.len()) { return .Some(Candidate { id: "${kind}.${plain}.same", kind, field, way: "same", to: x.to.clone(), times: same.len(), projects: projects_of(same) }) }
+        }
+    }
+    for way in ["more", "less"] {
+        let same: Vec<Seen> = [y.clone() for y in rows if (way == "more" && y.by > 0.0) || (way == "less" && y.by < 0.0)]
+        if is_often(same.len(), rows.len()) { return .Some(Candidate { id: "${kind}.${plain}.${way}", kind, field, way: way.clone(), by: middle([y.by for y in same]), times: same.len(), projects: projects_of(same) }) }
+    }
+    .None
+}
+
+/// What is worth asking the person about, the most repeated first.
+priv fn candidates(b: Book) -> Vec<Candidate> {
+    let out: Vec<Candidate> = []
+    if b.off { return out }
+    for i in 0..b.seen.len() {
+        let is_first = true
+        for k in 0..i { if is_same_kind(b.seen[i], b.seen[k]) { is_first = false; break } }
+        if !is_first { continue }
+        let rows: Vec<Seen> = [y.clone() for y in b.seen if is_same_kind(b.seen[i], y)]
+        if candidate_of(rows) is .Some(x) { if !b.no.contains(x.id) { out.push(x) } }
+    }
+    out.sort_by({ a, b => b.times.cmp(a.times) })
+    out.truncate(MOST_ASKED)
+    out
+}
+
+/// The rules in the order they are read: the most seen first. One of the person's own counts as much as one that was
+/// seen just often enough, and of two the newer comes first.
+priv fn in_order(b: Book) -> Vec<Rule> {
+    let out: Vec<Rule> = []
+    for i in 0..b.rules.len() { out.push(b.rules[b.rules.len() - 1 - i].clone()) }
+    out.sort_by({ a, b => std.num.max(b.times, OFTEN).cmp(std.num.max(a.times, OFTEN)) })
+    out
+}
+
+priv const HEAD: str = "How this person likes their videos. What they ask for now goes before it."
+/// The most an agent gets without asking, in bytes: small models read it at every start.
+priv const MOST_READ: u64 = 600
+
+/// `habits.start`: the first rules, for the first thing an agent reads. Nothing without a rule.
+priv fn start(ask: std.json.DocNode) -> feature.Reply {
+    let b = book_of(ask)
+    let rules = in_order(b)
+    let v = feature.Values.new()
+    v.count("rules", rules.len())
+    if b.off || rules.is_empty() { return feature.says(v) }
+    let out = HEAD.clone()
+    let shown: u64 = 0
+    // Room is kept for the line that says there are more.
+    for x in rules {
+        if out.len() + x.text.len() + 3 > MOST_READ - 40 { continue }
+        out = "$out\n- ${x.text}"
+        shown += 1
+    }
+    if shown < rules.len() { out = "$out\n${rules.len() - shown} more: habits.list" }
+    .Says { values: v.done(), text: out }
+}
+
+/// `habits.list`: every rule, and what the person may be asked about.
+priv fn list_rules(ask: std.json.DocNode) -> feature.Reply {
+    let b = book_of(ask)
+    let asked = candidates(b)
+    let v = feature.Values.new()
+    v.count("rules", b.rules.len())
+    v.count("candidates", asked.len())
+    if b.off { return .Says { values: v.done(), text: "The person switched this off." } }
+    let lines: Vec<str> = []
+    if !b.rules.is_empty() { lines.push(HEAD.clone()) }
+    for x in in_order(b) { lines.push("${x.id}: ${x.text}") }
+    if !asked.is_empty() { lines.push("Not agreed to. Changes this person made again and again; ask them before you go by one:") }
+    for x in asked { lines.push("${x.id}: ${told(x, false)} (${evidence(x.times, x.projects, false)})") }
+    if lines.is_empty() { lines.push("There are no rules yet, and no change was made often enough to ask about.") }
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+priv fn candidate_named(b: Book, id: str) -> Candidate fails { No } {
+    let all = candidates(b)
+    for x in all { if x.id == id { return x.clone() } }
+    if all.is_empty() { fail no("There is nothing to agree to: no change was made often enough. habits.list shows the rules.") }
+    fail no("There is no candidate \"$id\". Send one of: ${std.text.join([x.id.clone() for x in all], ", ")}.")
+}
+
+priv fn rule_id(ask: std.json.DocNode) -> str fails { No } {
+    let id = (field_text(ask, "rule")? ?? "").trim()
+    if id.is_empty() { fail no("\"rule\" is missing: the id that habits.list shows, as \"rule\":\"caption.color.same\".") }
+    id
+}
+
+/// The text of a rule as it is kept: one line.
+priv fn rule_text(text: str) -> str fails { No } {
+    let line = std.text.join(std.text.split_whitespace(text), " ")
+    if line.is_empty() { fail no("\"text\" is missing: the rule in the person's words, as \"text\":\"No music under the talking\".") }
+    if line.len() > LONGEST { fail no("A rule is at most ${LONGEST} letters. Make it two, or shorter.") }
+    line
+}
+
+priv fn put_rule(mut b: Book, move x: Rule) fails { No } {
+    if b.rules.find_index({ y => y.id == x.id }) is .Some(i) { b.rules[i] = x; return }
+    if b.rules.len() >= MOST_RULES { fail no("There are $MOST_RULES rules already. Delete one that no longer holds.") }
+    b.rules.push(x)
+}
+
+/// `habits.accept`: a candidate becomes a rule, in other words if the person says it so. What it was made from is spent:
+/// if the person goes on changing the same, it shows up again.
+priv fn accept(ask: std.json.DocNode) -> feature.Reply fails { No } {
+    only_person(ask)?
+    let b = book_of(ask)
+    let x = candidate_named(b, rule_id(ask)?)?
+    let text = if field_text(ask, "text")? is .Some(own) { rule_text(own)? } else { told(x, (field_text(ask, "lang")? ?? "en") == "id") }
+    let times = x.times
+    for r in b.rules { if r.id == x.id { times += r.times } }
+    put_rule(mut b, Rule { id: x.id.clone(), text, times, day: day_of(ask) })?
+    b.seen.retain({ y => !(y.kind == x.kind && y.field == x.field) })
+    let v = feature.Values.new()
+    v.text("rule", x.id)
+    kept(b, mut v)
+}
+
+/// `habits.turn_down`: a candidate is not asked about again.
+priv fn turn_down(ask: std.json.DocNode) -> feature.Reply fails { No } {
+    only_person(ask)?
+    let b = book_of(ask)
+    let x = candidate_named(b, rule_id(ask)?)?
+    b.no.push(x.id.clone())
+    let v = feature.Values.new()
+    v.text("rule", x.id)
+    kept(b, mut v)
+}
+
+priv fn next_own(b: Book) -> str {
+    let next: u64 = 1
+    while b.rules.any({ r => r.id == "own$next" }) { next += 1 }
+    "own$next"
+}
+
+/// `habits.write`: a rule of the person's own, or other words for one that is there.
+priv fn write_rule(ask: std.json.DocNode) -> feature.Reply fails { No } {
+    only_person(ask)?
+    let b = book_of(ask)
+    let text = rule_text(field_text(ask, "text")? ?? "")?
+    let id = (field_text(ask, "rule")? ?? "").trim()
+    if id.is_empty() { id = next_own(b) } else if !b.rules.any({ r => r.id == id }) { fail no_rule(b, id) }
+    let times: u64 = 0
+    for r in b.rules { if r.id == id { times = r.times } }
+    put_rule(mut b, Rule { id: id.clone(), text, times, day: day_of(ask) })?
+    let v = feature.Values.new()
+    v.text("rule", id)
+    kept(b, mut v)
+}
+
+priv fn no_rule(b: Book, id: str) -> No {
+    if b.rules.is_empty() { return no("There is no rule \"$id\", and none at all yet.") }
+    no("There is no rule \"$id\". Send one of: ${std.text.join([r.id.clone() for r in b.rules], ", ")}.")
+}
+
+/// `habits.forget`: a rule goes. One that was turned down may be asked about again.
+priv fn forget(ask: std.json.DocNode) -> feature.Reply fails { No } {
+    only_person(ask)?
+    let b = book_of(ask)
+    let id = rule_id(ask)?
+    if !b.no.contains(id) && !b.rules.any({ r => r.id == id }) { fail no_rule(b, id) }
+    b.rules.retain({ r => r.id != id })
+    b.no.retain({ x => x != id })
+    let v = feature.Values.new()
+    v.text("rule", id)
+    kept(b, mut v)
+}
+
+/// `habits.switch`: off, nothing is counted, what was counted goes, and agents get no rules. The rules stay for later.
+priv fn switch_to(ask: std.json.DocNode) -> feature.Reply fails { No } {
+    only_person(ask)?
+    let b = book_of(ask)
+    let on = field_flag(ask, "on")? ?? fail no("Send \"on\" as true or false.")
+    b.off = !on
+    if !on { b.seen.clear() }
+    let v = feature.Values.new()
+    v.flag("on", on)
+    kept(b, mut v)
+}

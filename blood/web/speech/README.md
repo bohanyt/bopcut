@@ -43,7 +43,7 @@ sound can't be read is in `failed` and the others go on. One thing is heard at a
 
 `card.js` is all of this for a person: which model, how far it is, the words as they come, Stop, and afterwards the words
 to put right. A click on a word plays it and lets the person write it; Tab writes it and goes to the next one the model was
-unsure of. What it needs comes from outside, so it runs in any page (`check/speech-card` has a small one):
+unsure of. A change that is refused puts the word back in question, and the reason stays on the card. What it needs comes from outside, so it runs in any page (`check/speech-card` has a small one):
 
 ```js
 import { speechCard } from "./speech/card.js";  // and a <link> to speech/card.css
@@ -96,4 +96,5 @@ and `SHA256SUMS` beside it. Measured, it is as good: 83.4 and 64.0. What it made
 ## Tests
 
 `server/tests/speech.test.mjs` runs all of it with the stand-in and the real rules, `server/tests/voice.test.mjs`
-the sound of real files, and `check/speech-card` goes through the card in Chrome. `check/speech` measures the real models in Chrome (`.github/workflows/blood-speech.yml`).
+the sound of real files, and `check/speech-card` goes through the card in Chrome. `check/speech` measures the real models in Chrome (`.github/workflows/blood-speech.yml`). `check/speech-way` goes
+the whole way in the packed editor with the real model (`.github/workflows/blood-speech-way.yml`).

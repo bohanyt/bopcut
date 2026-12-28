@@ -12,7 +12,7 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
     let duration = time_of(ask, "duration")? ?? tempo.Time.seconds(3.0)
     if start < tempo.Time.ZERO { fail stop("\"start\" can't be below 0.") }
     if duration <= tempo.Time.ZERO { fail stop("\"duration\" has to be above 0, in seconds, as {\"duration\":2}.") }
-    let usual = if title { "title" } else { chosen_style(p) ?? "" }
+    let usual = if title { "title" } else { chosen_of(wardrobe(ask, p)) ?? "" }
     let asked = asked_look(ask, p, usual)?
     let frame = frame_of(p, s)
     let id = field_text(ask, "id")? ?? ""
@@ -48,6 +48,7 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
     let v = feature.Values.new()
     v.text("clip", std.text.join(timeline.new_clips(edits), ","))
     if !asked.name.is_empty() { v.text("style", asked.name) }
+    tell_font(ask, mut v, look)?
     made(if title { "Add title" } else { "Add text" }, move edits, v)?
 }
 

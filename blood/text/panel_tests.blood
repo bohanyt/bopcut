@@ -95,6 +95,44 @@ test "colors go on and off, and a glow is no shadow" {
     assert wrote(mut c, "cap-1", "color", "red-ish") == "This is no color. Write one as #ffd60a."
 }
 
+test "a second outline goes beyond the first, and with it" {
+    let c = captioned()
+    let sheet = r#"{"place":"settings","clips":["cap-1"],"at":0}"#
+    assert setting(c.project, "cap-1", "stroke.inner.width") == "0.12" && shown(c, sheet).contains("|number outlineWidth=12|color second=|color background=|")
+    assert wrote(mut c, "cap-1", "second", "#ff0000").starts_with("ok") && setting(c.project, "cap-3", "stroke.outer.width") == "0.22" && setting(c.project, "cap-3", "stroke.outer.color") == "\"#ff0000\""
+    assert shown(c, sheet).contains("|color second=#ff0000|number secondWidth=10|")
+    assert wrote(mut c, "cap-1", "secondWidth", "5").starts_with("ok") && setting(c.project, "cap-1", "stroke.outer.width").starts_with("0.17")
+    assert wrote(mut c, "cap-1", "outlineWidth", "20").starts_with("ok") && setting(c.project, "cap-1", "stroke.inner.width") == "0.2" && shown(c, sheet).contains("|number secondWidth=5|")
+    assert wrote(mut c, "cap-1", "second", "").starts_with("ok") && setting(c.project, "cap-1", "stroke.outer.width") == "0" && shown(c, sheet).contains("|color second=|color background=|")
+    assert wrote(mut c, "cap-1", "second", "") == "\n" && wrote(mut c, "cap-1", "second", "reddish") == "This is no color. Write one as #ffd60a."
+}
+
+test "an outline in pixels is shown in percents, and is one of percents once it is changed" {
+    let c = tall()
+    // Letters of size 9 are 192 pixels high in this frame.
+    let _ = send(mut c, "add", r#"{"text":"Hi","id":"a","size":9,"style":{"stroke.inner.widthPx":19.2}}"#)
+    assert shown(c, r#"{"place":"settings","clips":["a"],"at":0}"#).contains("|number outlineWidth=10|")
+    assert wrote(mut c, "a", "outlineWidth", "15").starts_with("ok") && setting(c.project, "a", "stroke.inner.width") == "0.15" && setting(c.project, "a", "stroke.inner.widthPx") == "0"
+}
+
+test "boxes around lines or words, words that pop in, their size, their space and the widest line" {
+    let c = captioned()
+    let sheet = r#"{"place":"settings","clips":["cap-1"],"at":0}"#
+    assert !shown(c, sheet).contains("choice box") && shown(c, sheet).contains("|number spokenSize=110|number importantSize=100|switch reveal=|switch popIn=|number wordSpacing=15|number widest=75|")
+    assert wrote(mut c, "cap-1", "background", "#112233").starts_with("ok") && shown(c, sheet).contains("|choice box=block|")
+    assert wrote(mut c, "cap-1", "box", "word").starts_with("ok") && setting(c.project, "cap-3", "background.shape") == "\"word\"" && setting(c.project, "cap-3", "background.paddingX") == "18"
+    assert wrote(mut c, "cap-1", "box", "cloud") == "unknown"
+    assert pressed(mut c, "cap-1", "popIn").starts_with("ok") && setting(c.project, "cap-3", "caption.revealPop") == "0.6" && setting(c.project, "cap-3", "caption.reveal") == "true"
+    assert shown(c, sheet).contains("|switch reveal=on|switch popIn=on|")
+    assert pressed(mut c, "cap-1", "popIn").starts_with("ok") && shown(c, sheet).contains("|switch reveal=on|switch popIn=|")
+    assert wrote(mut c, "cap-1", "spokenSize", "130").starts_with("ok") && setting(c.project, "cap-3", "caption.activeScale") == "1.3"
+    assert wrote(mut c, "cap-1", "wordSpacing", "40").starts_with("ok") && setting(c.project, "cap-3", "caption.wordSpacing") == "0.4"
+    assert wrote(mut c, "cap-1", "widest", "50").starts_with("ok") && setting(c.project, "cap-3", "caption.maxWidth") == "540"
+    // A title keeps it elsewhere.
+    let _ = send(mut c, "title", r#"{"text":"WAIT","start":6,"id":"hi"}"#)
+    assert wrote(mut c, "hi", "widest", "60").starts_with("ok") && setting(c.project, "hi", "fit.width") == "648" && setting(c.project, "cap-3", "caption.maxWidth") == "540"
+}
+
 test "captions are made of the words the page has, once and again" {
     let c = tall()
     // The words are not there yet: the engine is to listen, and nothing has changed.

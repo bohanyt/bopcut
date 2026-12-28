@@ -72,7 +72,7 @@ node app/pack.mjs --system windows --core core.wasm --editor editor.wasm --packa
 node --test server/tests/app.test.mjs             # with CORE_WASM
 ```
 
-Projects of the editor before this one: `app/takeover.js` looks into its data folder and says of each project what would be lost or changed; with `--do` it copies the ones that are named. Nothing is written there. The files get a second name (a hard link), or `--copy`, or `--use` where they are.
+Projects of the editor before this one: `app/takeover.js` looks into its data folder and says of each project what would be lost or changed; with `--do` it copies the ones that are named. Nothing is written there. The files get a second name (a hard link), or `--copy`, or `--use` where they are. The person's `PREFERENCES.md` (in that folder, in `AGENT_WORKSPACE` and `AGENT_PREFS`, or where `--rules` says) go to `habits.take_over`.
 
 ```sh
 node app/takeover.js --from FOLDER                # a look, writes nothing
@@ -431,6 +431,11 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `bundle.js`, `projects-http.js` | A project as one file, and what takes space. `projectsHandler(agents)`: the same for the pages |
 | `sounds.js`, `sounds-http.js` | `Sounds`: sounds and songs by name, in the person's folders and on the sites, fetched once into `<root>/.library` with their loudness set and who made them beside. `soundsHandler(agents)`: hearing one first |
 | `places.js`, `places-worker.js` | Where recordings of one moment belong beside each other: `web/sound/align.js` in a thread of its own |
+| `measure.js`, `measure-worker.js` | The way of a point, the shake and scene changes of a file, for an agent without an open page. The arithmetic is `web/measure/jobs.js`, that of the page; FFmpeg reads the pictures and makes them small. What was measured is kept in `<project>/measured/`, and serves every part of it until the file is another one |
+| `outside.js` `exported` | A message that answers `"save":"Film.xml"` with a text has it written into `<project>/exports/` for an agent, who hears where it is; `also` names messages whose texts belong beside it. A page saves the text itself |
+| `alone.js` | One server for a folder of projects, also when two start in the same moment: a name of the system that goes with its process. Who has it takes over the locks a computer that was shut down left behind |
+| `chat.js` | The chat of a stream that is over, counted: messages and different people for every 5 s, and texts several people wrote. Kept in `<project>/chat/`. Who wrote is not kept |
+| `colors.js` | One picture of a file, very small, with its colors, for a message that answers `"needs":["colors"]` with `media`, `time` and `size` |
 | `hear.js`, `hear-worker.js`, `mix.js` | Listening for an agent: how loud a recording is as it goes on (kept in `<project>/loud/`), which short sounds of a timeline nobody hears, the clicks of a text that types itself. `mix.js` puts the sounds of `reel` together from FFmpeg with the modules of the page, for a few seconds at a time and not for an export |
 | `look.js` | `lookAt`: up to 12 pictures or moments of videos on one sheet, which an agent gets as a picture. Each file is opened by a program of its own |
 | `needs.js`, `needs-worker.js` | What a 3D operation asks for before it can be done (`"needs"` in its answer): how people act, where a hand is, how a camera shook. `agents.js` works it out and sends the operation once more, so an agent never sees it; `three` has to be where `web/space` finds it, and `reel.wasm` beside |
@@ -438,6 +443,7 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `heic.js` | A photo as a phone writes it, as a JPEG |
 | `buildings.js`, `buildings-worker.js`, `blocks/`, `thread.js` | A building saved in Minecraft as a 3D model; `thread.js` runs what takes long beside the server |
 | `same.js` | Media that several projects have is stored once |
+| `people.js` | What people did since a package learnt from it last: the steps of writers that are no agents, in memory only, the latest 500 or 1 MB of a project. `habits.gather` gets them after its first line, one in a line with what each replaced: before a draft of an agent begins, before `habits.list` and `habits.start`, before a project closes and before the server ends. What `habits.start` answers stands above the first `read` of each conversation |
 | `takeover.js` | Projects of the editor before this one: what comes along, and the copy (`app/takeover.js`, and its `.bopcut` files in `bundle.js`) |
 | `versions.js`, `versions-http.js` | `Versions`: the earlier versions in a project's folder. `versionsHandler(agents)`: the same for the pages. When one is kept: `agents.js`; which stay: `review` |
 | `model-file.js` | `modelOf(path)`: the parts, animations and height of a .glb, without a 3D library |
@@ -628,7 +634,7 @@ With `keep_apart`, and where gaps on Main close by themselves (`ripplesMain`), t
 - A list with `"one":true` is one step. `begin` opens a step, each message between `begin` and `end` is more of it (`did` in `core/session.blood`), and `end` sends it.
 - A field of a message is read with `feature.text`, `feature.number` or `feature.flag`. They fail with `feature.Wrong` on a value of another kind, so a package can't read it as absent; a flag or a number in quotes counts.
 - The guides are `guides.txt` in a package, a topic for each operation with a line that runs. Each package holds its lines by a test of its own; the server's check runs those of `agent`.
-- The first guide names the agents' everyday topics and each package in one line (the first line of its `guides.txt`). `guide more` names the rarer topics, `guide PACKAGE` what a package has, `guide package.message` one message; a message without a topic is told by its row in the package's README. 891 characters with six packages.
+- The first guide names the agents' everyday topics and each package in one line (the first line of its `guides.txt`). `guide more` names the rarer topics, `guide PACKAGE` what a package has, `guide package.message` one message; a message without a topic is told by its row in the package's README. What is rarely wanted has a second line, `also: ` and a few words, and shares one line with its like. 1118 characters with 12 packages, and never 1200.
 - What a message needs from outside the project (the time, a file's facts, the bin, the person's library) its package names in `wants.txt`; the server fills it into the call before the module sees it, so a replay needs neither files nor clock. `kept` and `library` come back through the answer and are stored beside the project; a caller can't send them.
 - `media` is the bin: files of the opened folders only, names every system takes, one id for one file. Facts of a file come from ffprobe; without it the caller says them.
 - Only this computer calls: the caller's address and the name it called the server by are checked, and a request a browser sends for another site is refused. That is the guard of the steps, and the name on top of it.

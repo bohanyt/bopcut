@@ -15,6 +15,22 @@ priv const MOST_DOUBTS: u64 = 60
 priv struct Heard { key: str, start: f64, end: f64, sure: f64 }
 priv struct HeardFile { file: str, words: Vec<Heard> }
 
+/// The clip some captions belong to, whose voices are heard in it, and the place in the list of files of each.
+priv struct Owner { id: str, voices: Vec<Voice>, files: Vec<Option<u64>> }
+
+/// How sure the model was of a word that is said in the clip `o` from `from` to `to`, times of the timeline.
+priv fn sure_in(o: Owner, files: Vec<HeardFile>, key: str, from: tempo.Time, to: tempo.Time) -> Option<f64> {
+    for i in 0..o.voices.len() {
+        let k = o.files[i] ?? continue
+        let a = second_in(o.voices[i], from)
+        let b = second_in(o.voices[i], to)
+        // Another voice of the same clip.
+        if b < o.voices[i].part.from - NEARBY || a > o.voices[i].part.to + NEARBY { continue }
+        if sure_of(files[k].words, key, a, b) is .Some(sure) { return .Some(sure) }
+    }
+    .None
+}
+
 /// The words of a list that say how sure the model was, as `["so",0.5,0.8,0.41]`, in the order of the list.
 priv fn sure_words(list: std.json.DocNode) -> Vec<Heard> {
     let out: Vec<Heard> = []
@@ -63,6 +79,7 @@ priv fn review(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let every = field_flag(ask, "all")? ?? false
     let ids = texts_of(ask, s)?
     let files: Vec<HeardFile> = []
+    let owners: Vec<Owner> = []
     let rows: Vec<str> = []
     let lines: Vec<str> = []
     let count: u64 = 0
@@ -71,9 +88,17 @@ priv fn review(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
         let c = s.clip(id) ?? continue
         if c.hidden { continue }
         let .Text(.Some(caption)) = c.content else { continue }
-        let which: Option<u64> = .None
         let owner: str = "${c.links.caption_of ?? ""}"
-        if s.clip(owner) is .Some(voice) { if !timeline.is_backwards(voice) && voice.media() is .Some(file) { which = file_heard(ask, mut files, "${file}") } }
+        let which = owners.find_index({ x => x.id == owner })
+        if which.is_none() {
+            if s.clip(owner) is .Some(own) {
+                let voices = voices_in(p, own)
+                let heard: Vec<Option<u64>> = []
+                for v in voices { heard.push(file_heard(ask, mut files, file_of(v))) }
+                owners.push(Owner { id: owner.clone(), voices, files: heard })
+                which = .Some(owners.len() - 1)
+            }
+        }
         let zero = c.start.sub(c.trim_start)
         let said: Vec<str> = []
         let doubts: Vec<str> = []
@@ -84,9 +109,7 @@ priv fn review(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
             if to <= c.start || from >= c.end() { continue }
             count += 1
             let sure: Option<f64> = .None
-            if which is .Some(k) {
-                if s.clip(owner) is .Some(voice) { sure = sure_of(files[k].words, key_of(w.text), timeline.media_time(voice, from).to_seconds(), timeline.media_time(voice, to).to_seconds()) }
-            }
+            if which is .Some(k) { sure = sure_in(owners[k], files, key_of(w.text), from, to) }
             let is_unsure = (sure ?? 1.0) <= DOUBT
             if is_unsure {
                 unsure += 1

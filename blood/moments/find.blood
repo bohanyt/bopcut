@@ -1,9 +1,10 @@
-/// Finding where something happens in a long recording: by its words, and by how loud it is. Each sign says when and why.
+/// Finding where something happens in a long recording: by its words, by how loud it is, and by the chat of a stream
+/// (`chat.blood`). Each sign says when and why.
 /// Signs near each other are one moment, and a moment with several kinds of them stands out more.
 namespace moments
 
 @derive(Copy, Eq)
-priv enum Kind { Louder, Laugh, Cry, Wordless, Fast, Again }
+priv enum Kind { Louder, Laugh, Cry, Wordless, Fast, Again, Chat }
 
 priv struct Sign { from: f64, to: f64, kind: Kind, strength: f64, why: str }
 
@@ -24,6 +25,7 @@ priv fn weight(kind: Kind) -> f64 {
     match kind {
         .Laugh => 0.6,
         .Louder => 0.55,
+        .Chat => 0.5,
         .Wordless => 0.45,
         .Cry => 0.4,
         .Again => 0.35,
@@ -178,14 +180,16 @@ priv fn wordless(words: Vec<Said>, l: Loud) -> Vec<Wordless> {
     out
 }
 
-priv fn signs_in(words: Vec<Said>, l: Loud) -> Vec<Sign> {
+priv fn signs_in(r: Recording) -> Vec<Sign> {
     let out: Vec<Sign> = []
-    if is_measured(l) {
-        louder_signs(l, mut out)
-        wordless_signs(words, l, mut out)
+    if is_measured(r.loud) {
+        louder_signs(r.loud, mut out)
+        wordless_signs(r.words, r.loud, mut out)
     }
-    word_signs(words, mut out)
-    fast_signs(words, mut out)
+    word_signs(r.words, mut out)
+    fast_signs(r.words, mut out)
+    let floods = chat_signs(r.chat, r.delay, out)
+    out.append_move(floods)
     out.sort_by({ a, b => tempo.Time.seconds(a.from).cmp(tempo.Time.seconds(b.from)) })
     out
 }
@@ -193,7 +197,7 @@ priv fn signs_in(words: Vec<Said>, l: Loud) -> Vec<Sign> {
 /// Each kind counts once, by its strongest sign. Two kinds that say the same are more than one alone.
 priv fn score_of(signs: Vec<Sign>) -> f64 {
     let left = 1.0f64
-    let kinds: [Kind; 6] = [.Louder, .Laugh, .Cry, .Wordless, .Fast, .Again]
+    let kinds: [Kind; 7] = [.Louder, .Laugh, .Cry, .Wordless, .Fast, .Again, .Chat]
     for kind in kinds {
         let most = 0.0f64
         for x in signs { if x.kind == kind { most = std.f64.max(most, x.strength) } }
@@ -203,9 +207,9 @@ priv fn score_of(signs: Vec<Sign>) -> f64 {
 }
 
 /// The moments of a part of a recording, in the order of time.
-priv fn windows_in(words: Vec<Said>, l: Loud, part: Span, length: f64) -> Vec<Window> {
+priv fn windows_in(r: Recording, part: Span) -> Vec<Window> {
     let out: Vec<Window> = []
-    for x in signs_in(words, l) {
+    for x in signs_in(r) {
         if x.from < part.from || x.from >= part.to { continue }
         let n = out.len()
         let near = n > 0 && x.from - out[n - 1].whole.to <= NEAR && std.f64.max(x.to, out[n - 1].whole.to) - out[n - 1].whole.from <= LONGEST - BEFORE - AFTER
@@ -214,10 +218,10 @@ priv fn windows_in(words: Vec<Said>, l: Loud, part: Span, length: f64) -> Vec<Wi
             out[n - 1].signs.push(x.clone())
         } else { out.push(Window { whole: Span { from: x.from, to: x.to }, signs: [x.clone()], score: 0.0 }) }
     }
-    let lines = lines_of(words)
+    let lines = lines_of(r.words)
     for w in mut out {
         w.score = score_of(w.signs)
-        w.whole = edges_of(words, lines, w.whole, part, length)
+        w.whole = edges_of(r.words, lines, w.whole, part, end_of(r))
     }
     // What two of them share belongs to the first.
     for i in 1..out.len() { if out[i].whole.from < out[i - 1].whole.to { out[i].whole.from = out[i - 1].whole.to } }
@@ -269,8 +273,9 @@ priv fn title_of(words: Vec<Said>, lines: Vec<Line>, w: Window) -> str {
     w.signs[best].why.clone()
 }
 
-/// Which file a message is about, what the server knows of it, and its words.
-priv struct Recording { media: str, kind: str, length: f64, words: Vec<Said>, loud: Loud }
+/// Which file a message is about, what the server knows of it, its words, and the chat beside it with the seconds that
+/// it comes later.
+priv struct Recording { media: str, kind: str, length: f64, words: Vec<Said>, loud: Loud, chat: Chat = Chat {}, delay: f64 = DELAY }
 
 /// The file of `"media"`, or the one that `"clip"` plays.
 priv fn media_in(ask: std.json.DocNode, p: project.Project) -> str fails { No } {
@@ -305,13 +310,15 @@ priv fn recording_in(ask: std.json.DocNode, p: project.Project) -> Recording fai
     }
     if kind.is_empty() { kind = "video" }
     if kind != "video" && kind != "audio" { fail no("\"${media}\" is no recording, but of the kind ${kind}. Send a video or a sound.") }
-    Recording { media, kind, length, words, loud }
+    let chat = chat_of(ask, media)
+    let delay = number_from(ask, "delay", 0.0, 60.0, " seconds")? ?? DELAY
+    Recording { media, kind, length, words, loud, chat, delay }
 }
 
 /// How long a recording is at least: where nobody says it, until its last word or its last measure.
 priv fn end_of(r: Recording) -> f64 {
     if r.length > 0.0 { return r.length }
-    let end = r.loud.levels.len().to_f64() * r.loud.step
+    let end = std.f64.max(r.loud.levels.len().to_f64() * r.loud.step, r.chat.people.len().to_f64() * r.chat.step)
     for w in r.words { end = std.f64.max(end, w.to) }
     end
 }
@@ -325,7 +332,7 @@ priv fn part_in(ask: std.json.DocNode, r: Recording) -> Span fails { No } {
 }
 
 priv fn need_something(r: Recording) fails { No } {
-    if r.words.is_empty() && !is_measured(r.loud) { fail no("Nothing is known of what \"${r.media}\" sounds like. Send its words once with media.words, then this again.") }
+    if r.words.is_empty() && !is_measured(r.loud) && !is_chatted(r.chat) { fail no("Nothing is known of what \"${r.media}\" sounds like. Send its words once with media.words, then this again.") }
 }
 
 /// The moments of a recording that stand out, the best first, as they are kept.
@@ -334,7 +341,7 @@ priv fn found_in(ask: std.json.DocNode, r: Recording) -> Vec<Moment> fails { No 
     let most = (number_from(ask, "most", 1.0, 12.0, "")? ?? 5.0).to_i64().to_u64()
     let least = number_from(ask, "least", 1.0, 99.0, "")? ?? STANDS_OUT
     let tight = field_flag(ask, "tight")? ?? true
-    let all = windows_in(r.words, r.loud, part, end_of(r))
+    let all = windows_in(r, part)
     all.retain({ w => w.score >= least })
     all.sort_by({ a, b => tempo.Time.seconds(b.score).cmp(tempo.Time.seconds(a.score)) })
     all.truncate(most)
@@ -361,8 +368,9 @@ priv fn find(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     v.text("media", r.media)
     v.json("moments", "[${std.text.join([moment_line(m) for m in found], ",")}]")
     // It is said when a half of the signs was not there to look at.
-    if !is_measured(r.loud) { v.text("note", "Only the words were read: how loud it is was not measured.") }
-    if r.words.is_empty() { v.text("note", "Only the loudness was read: this recording has no words yet. media.words takes them.") }
+    let and_chat = if is_chatted(r.chat) { " and the chat" } else { "" }
+    let was = if is_chatted(r.chat) { "were" } else { "was" }
+    if !is_measured(r.loud) && r.words.is_empty() { v.text("note", "Only the chat was read: this recording has no words yet, and how loud it is was not measured. media.words takes the words.") } else if !is_measured(r.loud) { v.text("note", "Only the words$and_chat were read: how loud it is was not measured.") } else if r.words.is_empty() { v.text("note", "Only the loudness$and_chat $was read: this recording has no words yet. media.words takes them.") }
     if found.is_empty() { return .Says { values: v.done(), text: nothing_line(ask, r)? } }
     .Says { values: v.done(), text: std.text.join([spoken_line(m, r.words) for m in found], "\n") }
 }
@@ -388,10 +396,11 @@ priv fn spoken_line(m: Moment, words: Vec<Said>) -> str {
 /// Nothing stands out: that is an answer too, with what came nearest.
 priv fn nothing_line(ask: std.json.DocNode, r: Recording) -> str fails { No } {
     let part = part_in(ask, r)?
-    let all = windows_in(r.words, r.loud, part, end_of(r))
+    let all = windows_in(r, part)
     all.sort_by({ a, b => tempo.Time.seconds(b.score).cmp(tempo.Time.seconds(a.score)) })
     let least = "\"least\""
-    let .Some(b) = all.get_view(0) else { return "Nothing stands out from ${num(part.from)} to ${num(part.to)}: nobody laughs or shouts, and nothing is much louder than the rest. media.said has what is said." }
+    let calm = if is_chatted(r.chat) { ", and the chat goes on as usual" } else { "" }
+    let .Some(b) = all.get_view(0) else { return "Nothing stands out from ${num(part.from)} to ${num(part.to)}: nobody laughs or shouts, and nothing is much louder than the rest$calm. media.said has what is said." }
     "Nothing stands out. The nearest is ${num(b.whole.from)}-${num(b.whole.to)} with a score of ${num(b.score)}, ${why_of(b.signs)}. Send $least with a lower score to get it."
 }
 

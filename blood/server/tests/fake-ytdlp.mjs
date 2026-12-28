@@ -39,6 +39,27 @@ if (args.includes("-J")) {
 }
 if (args.includes("--skip-download")) {
 	const language = after("--sub-langs");
+	if (language === "live_chat") {
+		const wrote = (seconds, who, ...runs) => ({
+			replayChatItemAction: {
+				actions: [{ addChatItemAction: { item: { liveChatTextMessageRenderer: { message: { runs }, authorName: { simpleText: `${who}!` }, authorExternalChannelId: who } } } }],
+				videoOffsetTimeMsec: String(seconds * 1000),
+			},
+		});
+		const wow = { emoji: { emojiId: "x/1", isCustomEmoji: true, shortcuts: [":wow:"] } };
+		const chat = [
+			wrote(0, "early", { text: "hello?" }),
+			wrote(61, "a", { text: "Wow" }),
+			wrote(62, "b", { text: "wow " }),
+			wrote(63, "c", { text: "WOW" }),
+			wrote(64, "c", { text: "what a goal" }),
+			{ replayChatItemAction: { actions: [{ addBannerToLiveChatCommand: {} }], videoOffsetTimeMsec: "65000" } },
+			wrote(72, "a", { text: "so " }, wow),
+			wrote(400, "a", { text: "late" }),
+		];
+		writeFileSync(`${after("-o")}.live_chat.json`, `${chat.map((one) => JSON.stringify(one)).join("\n")}\n{"replayChat`);
+		process.exit(0);
+	}
 	const lines = [
 		{ tStartMs: 1000, dDurationMs: 2000, segs: [{ utf8: "The" }, { utf8: " big", tOffsetMs: 300 }, { utf8: " goal", tOffsetMs: 700 }] },
 		{ tStartMs: 3000, dDurationMs: 10, aAppend: 1, segs: [{ utf8: "\n" }] },

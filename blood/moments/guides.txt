@@ -1,11 +1,11 @@
-Good moments of long videos, no pauses.
+Best of long videos, no pauses.
 == moments
 Times are seconds of the file, not of the timeline, but for moments.tighten. A long recording: find moments, let the person judge them, then take the good ones.
 == moments.find
-Where something happens in a recording: laughs, shouts, places much louder than before. The best first, with a score to 99 and why. "media" is a file, or "clip" one that plays it. It says so when nothing stands out.
+Where something happens in a recording: laughs, shouts, places much louder than before, and many people in the chat of a stream. The best first, with a score to 99 and why. "media" is a file, or "clip" one that plays it. It says so when nothing stands out.
 #{"do":"moments.find","media":"rec"}
 {"do":"moments.find","media":"rec","most":5}
-"keep":true puts them into the project for the person to judge. "from" and "to" look at a part.
+"keep":true puts them into the project for the person to judge. "from" and "to" look at a part. "delay": so many seconds the chat comes late, usually 12.
 {"do":"moments.find","media":"rec","keep":true}
 == moments.search
 Where somebody says these words, also when they were written another way.

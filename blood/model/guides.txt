@@ -1,4 +1,5 @@
 3D models and characters: pose, move, light and film them.
+also: 3D, characters
 == model
 A model stands alone on the timeline, or with others in a 3D scene: a clip whose inside is one space with a camera, lights and a ground. Name the scene with "scene", also by its clip. Places are pixels from the middle of the canvas: "x" right, "y" down, "z" to the viewer. To change over time send "at" (a second of the clip) and "seconds".
 == model.add

@@ -1,0 +1,88 @@
+name: Blood fonts
+
+# The fonts of texts (blood/web/fonts) in Chrome: a text waits for its font in the preview, a still picture and an
+# export. The painter's own checks run too where it changes. The pictures are kept for a few days under "Artifacts".
+on:
+  workflow_dispatch:
+  push:
+    branches: [blood-model]
+    paths: ['blood/web/fonts/**', 'blood/web/sources/**', 'blood/check/fonts/**', 'blood/server/font-file.js', 'blood/text/fonts.blood', 'blood/export/places.blood', '.github/workflows/blood-fonts.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-fonts-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: blood/check/sources
+
+jobs:
+  fonts:
+    name: fonts, ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [fonts, text, show]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Compare the list of fonts with the files
+        if: matrix.part == 'fonts'
+        run: |
+          node ../fonts/list.mjs --check
+          node --test ../../server/tests/font-file.test.mjs
+
+      - name: Name the folders
+        run: |
+          echo "SCRATCH=$RUNNER_TEMP/sources" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT=$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs" >> "$GITHUB_ENV"
+          echo "PACKAGES=$RUNNER_TEMP/driver/node_modules" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/sources"
+
+      - name: Install the browser driver, the file reader, fonts and a software Vulkan
+        run: |
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0 mediabunny@1.41.0
+          # A mirror that hangs is given up and asked once more.
+          for try in 1 2; do
+            sudo timeout 60 apt-get update > /dev/null || true
+            sudo timeout 150 apt-get install -y --no-install-recommends fonts-liberation fonts-noto-core fonts-noto-color-emoji mesa-vulkan-drivers libvulkan1 ffmpeg > /dev/null && break || true
+          done
+          fc-cache -f > /dev/null || true
+
+      - name: Make the media
+        if: matrix.part == 'show'
+        run: sh make-media.sh
+
+      - name: Build the module
+        if: matrix.part != 'text'
+        run: |
+          sh ../install-compiler.sh "$RUNNER_TEMP/blood"
+          export PATH="$PATH:$(tr '\n' ':' < "$GITHUB_PATH")"
+          cd ../..
+          blood build reel.core.root --cdylib --target wasm32-unknown-unknown -o "$SCRATCH/core.wasm"
+        env:
+          BLOOD_DB: ${{ runner.temp }}/blood-db
+
+      - name: Check
+        run: |
+          set -o pipefail
+          node ${{ matrix.part == 'fonts' && '../fonts/run.mjs' || format('{0}-run.mjs', matrix.part) }} 2>&1 | tee "$SCRATCH/${{ matrix.part }}.txt"
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-fonts-${{ matrix.part }}
+          path: |
+            ${{ runner.temp }}/sources/*.txt
+            ${{ runner.temp }}/sources/sources
+          retention-days: 5
+          if-no-files-found: ignore

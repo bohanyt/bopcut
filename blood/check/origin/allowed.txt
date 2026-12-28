@@ -173,6 +173,15 @@ text Depth
 # A font's name. The styles Bold and Keyword of saved projects use it, so new ones have to say the same.
 text Montserrat
 
+# A button of the first editor that blood/check/against presses: it is found by the name written on it.
+text Project menu
+
+# Fonts that computers have, by the names they have there: the page looks which of them are here.
+text Courier New
+text Georgia
+text Times New Roman
+text Verdana
+
 # The names other programs give these settings, for people who come from one (web/names.js).
 text Font Size
 text Font

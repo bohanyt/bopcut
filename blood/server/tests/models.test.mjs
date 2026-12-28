@@ -19,7 +19,9 @@ const SMALL = Buffer.from('{"model":"whatever"}');
 /** A site with two files. `plan` has what goes wrong, an entry for each request for the large one: `cut` after so many bytes, `wrong` byte, `whole` instead of the rest, `status`. */
 async function site(t, plan = []) {
 	const asked = [];
-	const server = createServer((request, response) => {
+	/** How much the one who fetches has kept, when a test says so: the site cuts only after more of it has arrived, however slow the machine is. */
+	const kept = { here: null };
+	const server = createServer(async (request, response) => {
 		const { pathname } = new URL(request.url, "http://site");
 		if (pathname.startsWith("/moved/")) return response.writeHead(302, { location: pathname.replace("/moved", "/files") }).end();
 		const bytes = { "/files/onnx/model.bin": LARGE, "/files/config.json": SMALL }[pathname];
@@ -35,7 +37,13 @@ async function site(t, plan = []) {
 		if (turn.wrong !== undefined) rest[turn.wrong] ^= 1;
 		response.writeHead(from ? 206 : 200, { "content-length": rest.length, etag: '"one"', ...(from && { "content-range": `bytes ${from}-${bytes.length - 1}/${bytes.length}` }) });
 		if (turn.cut === undefined) return response.end(rest);
-		response.write(rest.subarray(0, turn.cut), () => setTimeout(() => response.destroy(), 20));
+		const had = kept.here ? await kept.here() : 0;
+		response.write(rest.subarray(0, turn.cut));
+		for (let i = 0; i < (kept.here ? 1000 : 4); i++) {
+			await new Promise((done) => setTimeout(done, 5));
+			if (kept.here && (await kept.here()) > had) break;
+		}
+		response.destroy();
 	});
 	await new Promise((done) => server.listen(0, "127.0.0.1", done));
 	t.after(() => {
@@ -43,7 +51,7 @@ async function site(t, plan = []) {
 		server.close();
 	});
 	const files = [{ name: "config.json", bytes: SMALL.length, sha256: sum(SMALL) }, { name: "onnx/model.bin", bytes: LARGE.length, sha256: sum(LARGE) }];
-	return { asked, models: { small: { from: `http://127.0.0.1:${server.address().port}/moved/`, files } } };
+	return { asked, kept, models: { small: { from: `http://127.0.0.1:${server.address().port}/moved/`, files } } };
 }
 
 const store = (root, models, more) => new Models({ root, models, anywhere: true, pause: 1, ...more });
@@ -72,8 +80,10 @@ test("a model is fetched once, and both who ask get the same download", async (t
 
 test("a download that breaks off goes on where it stopped, also after a new start", async (t) => {
 	const root = await tempRoot(t);
-	const { asked, models } = await site(t, [{ cut: 100_000 }, { cut: 50_000 }]);
-	assert.ok((await whole(store(root, models))).ready);
+	const { asked, kept, models } = await site(t, [{ cut: 100_000 }, { cut: 50_000 }]);
+	const one = store(root, models);
+	kept.here = async () => (await one.state("small")).here;
+	assert.ok((await whole(one)).ready);
 	assert.equal(asked.length, 3);
 	const starts = asked.map((range) => Number(/\d+/.exec(range)?.[0] ?? 0));
 	assert.ok(starts[1] > 0 && starts[1] <= 100_000 && starts[2] > starts[1], `it went on from ${starts}`);
@@ -81,6 +91,7 @@ test("a download that breaks off goes on where it stopped, also after a new star
 	const again = await tempRoot(t);
 	const other = await site(t, [{ cut: 100_000 }, { status: 503 }, { status: 503 }, { status: 503 }, { status: 503 }, { status: 503 }]);
 	const first = store(again, other.models);
+	other.kept.here = async () => (await first.state("small")).here;
 	await first.fetch("small");
 	await assert.rejects(first.whole("small"), /can't be fetched: .* answered 503\. What came is kept/);
 	const { here, ready } = await first.state("small");

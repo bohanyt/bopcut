@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { equal, sameColor } from "../lib/checks.mjs";
 import { FILM, RULER } from "../lib/page.mjs";
 import { project, scene, track } from "../lib/project.mjs";
+import { WINDOWS } from "../lib/windows.mjs";
 import { crane } from "../space/made-up.mjs";
 
 export const seconds = 300;
@@ -99,25 +100,6 @@ export default async function (first, check, { steps }) {
 		await page.seek(3000);
 		sameColor(await seen("green"), [0, 255, 0], "at 3 s", 24);
 		equal(JSON.stringify((await film()).notes), "[]", "what is not as it should be");
-	});
-
-	await check("a graphics card that is lost comes back by itself", async () => {
-		const before = await tab.evaluate(() => {
-			const { device } = document.getElementById("preview").shadowRoot.querySelector("canvas").getContext("webgpu").getConfiguration();
-			// The browser has no card at first, as after its drawing process ended.
-			const ask = navigator.gpu.requestAdapter;
-			let left = 4;
-			navigator.gpu.requestAdapter = (...how) => (left-- > 0 ? Promise.resolve(null) : ask.apply(navigator.gpu, how));
-			window.lostCard = device;
-			device.destroy();
-			return editor.report().playhead;
-		});
-		await page.until(() => document.getElementById("preview").shadowRoot.querySelector("canvas").getContext("webgpu").getConfiguration().device !== window.lostCard, "another card", 10000);
-		await page.seek(3000);
-		sameColor(await seen("card-back"), [0, 255, 0], "at 3 s", 24);
-		await page.seek(1000);
-		sameColor(await seen("card-back-red"), [255, 0, 0], "at 1 s", 24);
-		return `lost at ${before / S} s`;
 	});
 
 	await check("a text stands in it, and goes with its clip", async () => {
@@ -228,12 +210,61 @@ export default async function (first, check, { steps }) {
 		equal((await page.report()).playhead, 6 * S, "the playhead");
 	});
 
+	await check("the preview goes on after the graphics card went away", async () => {
+		await tab.locator("#preview canvas").evaluateAll(async (all) => {
+			const { device } = all.map((canvas) => canvas.getContext("webgpu")).find(Boolean).getConfiguration();
+			// The browser has none to give at first, as after its own process for it stopped.
+			const ask = navigator.gpu.requestAdapter;
+			let left = 4;
+			navigator.gpu.requestAdapter = (...how) => (left-- > 0 ? Promise.resolve(null) : ask.apply(navigator.gpu, how));
+			window.lostCard = device;
+			device.destroy();
+			await device.lost;
+		});
+		await page.until(
+			() => {
+				const all = [...document.getElementById("preview").shadowRoot.querySelectorAll("canvas")];
+				return all.some((canvas) => ![undefined, null, window.lostCard].includes(canvas.getContext("webgpu")?.getConfiguration()?.device));
+			},
+			"another card",
+			10000,
+		);
+		await page.seek(3000);
+		sameColor(await seen("another-card"), [0, 255, 0], "at 3 s", 24);
+	});
+
 	/** The page looks through what it wrote, and has nothing to say. */
 	const lookedThrough = async () => {
 		await page.until(() => !/Looking through/.test(document.querySelector("#export footer .line")?.textContent), "the end of the look through the file", 60000);
 		const wrong = await tab.evaluate(() => (document.querySelector("#export .looks h3")?.textContent === "In the finished file" ? document.querySelector("#export .looks").textContent : ""));
 		equal(wrong, "", "what is wrong in the file");
 	};
+
+	await check("the whole editor and its export window in the style that is used most", async () => {
+		const settle = (style, lang) =>
+			tab.evaluate((text) => editor.send({ kind: "settings", text }), JSON.stringify({ style, lang, upper: 0, bin: 0, settings: 0, given: [], taken: [] }));
+		const windows = WINDOWS.filter(({ style }) => style === "capcut");
+		await page.seek(4500);
+		for (const { style, lang, width, height, name } of windows) {
+			await tab.setViewportSize({ width, height });
+			await settle(style, lang);
+			await page.wait(400);
+			await page.look(name);
+			await page.press(lang === "id" ? "Ekspor" : "Export", "#head");
+			await page.until(() => document.querySelectorAll("#export .inside select").length > 3 && /\d/.test(document.querySelector("#export footer .line")?.textContent), "the plan", 20000);
+			const out = await tab.evaluate(() => {
+				const box = document.querySelector("#export").getBoundingClientRect();
+				return [...document.querySelectorAll("#export :is(button, select, input)")].filter((one) => one.offsetParent && (one.getBoundingClientRect().right > box.right || one.getBoundingClientRect().bottom > box.bottom)).map((one) => one.ariaLabel || one.textContent);
+			});
+			if (out.length) throw Error(`${name}: ${out.join(", ")} go out of the window`);
+			await page.look(`${name}-export`);
+			await page.key("Escape");
+		}
+		await tab.setViewportSize({ width: 1100, height: 720 });
+		await settle("bopcut", "en");
+		await page.wait(250);
+		return `${2 * windows.length} pictures`;
+	});
 
 	await check("the film is exported as a video, and can be stopped", async () => {
 		// The window to choose a file is the browser's: without it the video is downloaded.

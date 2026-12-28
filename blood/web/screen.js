@@ -8,21 +8,19 @@ import { saveAs } from "./save-as.js";
 import * as drawer from "./sources/show.js";
 import { space3d } from "./space/source.js";
 import { tellSizes } from "./wants.js";
+import { say } from "./words.js";
 
 /** Finer than this no screen of today needs the preview. */
 const SHARPEST = 3;
-const { Show } = drawer;
-/**
- * The seconds it waits before it asks for another card in place of a lost one. A browser whose drawing process ended
- * has none for a moment, and after several times it may give a page none for a minute or two.
- */
-const WAITS = [0, 0.3, 1, 2, 4, 8, 15, 30, 60, 60];
-/** Lost more often than this within a minute, something in the film breaks it, and another card helps no more. */
+/** A card lost more often than this within a minute is lost by what is drawn: another one helps no more. */
 const MOST_LOSSES = 5;
+const { Show } = drawer;
 
 export class Screen {
 	#inside;
 	#device;
+	/** When cards were lost within the last minute. */
+	#losses = [];
 	#film = null;
 	#show = null;
 	/** The last frame of the interface that asked, with the size of the box: for a film that is still opening. */
@@ -42,9 +40,6 @@ export class Screen {
 	/** The context that plays, and the volume of the preview in it. */
 	#speaker = null;
 	#silent = false;
-	/** When the card was lost within the last minute, and whether another one is on its way. */
-	#losses = [];
-	#asks = false;
 
 	/** Answers a screen in this box. Fails where the browser has no graphics card to draw films with. */
 	static async open(inside) {
@@ -53,7 +48,7 @@ export class Screen {
 
 	constructor(inside, device) {
 		this.#inside = inside;
-		this.#device = device;
+		this.#take(device);
 		showLevels().catch((error) => console.info(`No meter: ${error.message}`));
 	}
 
@@ -166,8 +161,8 @@ export class Screen {
 		this.#film = film;
 		if (!film) return;
 		const canvas = document.createElement("canvas");
-		canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
 		const device = this.#device;
+		canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
 		Show.open({ canvas, film, address: addressOf, device, space: space3d, quality: keptQuality(), output: (context) => this.#output(context), told: (what) => this.#hear(what) }).then(
 			(show) => {
 				if (film !== this.#film) {
@@ -175,7 +170,7 @@ export class Screen {
 					return;
 				}
 				this.#show = show;
-				// Another card came while this film was opened.
+				// Another card came while it opened.
 				if (device !== this.#device) show.use(this.#device);
 				this.#light.clear();
 				this.#inside.append(canvas);
@@ -185,38 +180,44 @@ export class Screen {
 		);
 	}
 
+	#take(device) {
+		this.#device = device;
+		device.lost.then((info) => this.#lost(info));
+		device.addEventListener("uncapturederror", ({ error }) => sayFault(error));
+	}
+
+	/** The card went away. A browser needs seconds until it gives one again when its own process for it stopped. */
+	async #lost({ reason, message }) {
+		console.info(`The preview lost the graphics card: ${reason}. ${message}`);
+		const now = performance.now();
+		this.#losses = [...this.#losses.filter((at) => now - at < 60000), now];
+		let why = "it was lost again and again";
+		for (let i = 0; i < 6 && this.#losses.length <= MOST_LOSSES; i++) {
+			await new Promise((done) => setTimeout(done, 500 * i));
+			try {
+				this.#take(await newDevice());
+				this.#show?.use(this.#device);
+				return;
+			} catch (error) {
+				why = error.message;
+			}
+		}
+		console.info(`No other graphics card: ${why}`);
+		send({ kind: "note", text: say("The preview lost the graphics card. Restart the browser.", "Pratinjau kehilangan kartu grafis. Buka ulang browsernya.") });
+	}
+
 	#hear({ kind }) {
 		// It can be told in the middle of a frame of the interface.
-		const say = (text) => setTimeout(() => send({ kind: "note", text }));
+		const tell = (text) => setTimeout(() => send({ kind: "note", text }));
 		if (kind === "picture") this.#measure();
-		if (kind === "lost") this.#another(say);
 		if (kind !== "note") return;
 		for (const { name, problem } of this.#show?.notes ?? []) {
 			const file = media.get(name) ?? media.gone.find((one) => one.id === name);
 			const text = `${file?.info?.name ?? file?.name ?? name}: ${problem}`;
 			if (this.#told.has(text)) continue;
 			this.#told.add(text);
-			say(text);
+			tell(text);
 		}
-	}
-
-	/** Goes on with another card, by itself. */
-	async #another(say) {
-		if (this.#asks) return;
-		this.#asks = true;
-		const now = performance.now();
-		this.#losses = [...this.#losses.filter((at) => now - at < 60000), now];
-		let device = null;
-		for (const wait of this.#losses.length > MOST_LOSSES ? [] : WAITS) {
-			if (wait === 4) say("The preview lost the graphics card. It goes on as soon as the browser gives it back.");
-			await new Promise((done) => setTimeout(done, wait * 1000));
-			device = await newDevice().catch(() => null);
-			if (device) break;
-		}
-		this.#asks = false;
-		if (!device) return say("The preview lost the graphics card. Reload the page.");
-		this.#device = device;
-		this.#show?.use(device);
 	}
 
 	#close() {
@@ -288,10 +289,7 @@ async function newDevice() {
 		(await navigator.gpu.requestAdapter({ powerPreference: "high-performance" })) ??
 		(await navigator.gpu.requestAdapter({ forceFallbackAdapter: true }));
 	if (!adapter) throw Error("no graphics card for WebGPU");
-	const device = await adapter.requestDevice();
-	device.lost.then(({ reason, message }) => reason !== "destroyed" && console.warn(`The graphics card was lost (${reason}): ${message}`));
-	device.addEventListener("uncapturederror", ({ error }) => sayFault(error));
-	return device;
+	return adapter.requestDevice();
 }
 
 const faults = new Set();
@@ -299,7 +297,7 @@ const faults = new Set();
 function sayFault({ constructor, message }) {
 	if (faults.size >= 20 || faults.has(message)) return;
 	faults.add(message);
-	console.warn(`The graphics card refused something (${constructor.name}): ${message}`);
+	console.info(`The graphics card refused something (${constructor.name}): ${message}`);
 }
 
 /** The memory of a module that trapped can't be given back. */

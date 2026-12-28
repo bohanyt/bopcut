@@ -1,0 +1,181 @@
+/// Which tracks the other editor gets, and which clip is on which of them.
+namespace handover
+
+/// What writing needs from start to end.
+@derive(Copy)
+struct Work {
+    p: view project.Project
+    files: view Files
+    media: view picture.Media
+    reader: Reader
+    pace: Pace
+}
+
+/// A clip on tracks of the other editor: one for its picture, and one for each channel of its sound.
+struct Item {
+    place: project.ClipPlace
+    /// The frames of the timeline from its first one up to, but not, the one after its last.
+    from: i64
+    to: i64
+    /// The numbers its parts have in the file. 0 for one without a picture.
+    picture: u64 = 0
+    sounds: Vec<u64> = []
+    /// The first channel of its file that is heard.
+    channel: u64 = 1
+}
+
+struct Row {
+    on: bool
+    locked: bool
+    /// Places in the list of items.
+    items: Vec<u64> = []
+    /// 0 for a track of pictures, else how many channels its sounds have.
+    channels: u64 = 0
+    /// Where its last clip ends.
+    end: i64 = 0
+}
+
+struct Rows { items: Vec<Item> = [], pictures: Vec<Row> = [], sounds: Vec<Row> = [] }
+
+/// What stands in for a clip in the other editor.
+@derive(Copy, Eq, Show)
+enum Role { Plays, Marker, Nothing }
+
+/// The tracks of a scene, the lowest first, as both editors draw them. One track there can't have two clips at the same
+/// moment, nor sounds with one channel and with two, so a track of ours can become several.
+priv fn rows_of(work: Work, s: project.Scene, angle: str, above: Vec<str>, mut out: Out) -> Rows {
+    let rows = Rows {}
+    let overlays = s.tracks.overlay.len()
+    let audios = s.tracks.audio.len()
+    for n in 0..overlays + 1 + audios {
+        let at: project.TrackPlace = if n == 0 { .Main } else if n <= overlays { .Overlay(overlays - n) } else { .Audio(n - overlays - 1) }
+        let t = s.track_at(at) ?? continue
+        let is_angle = if s.angles is .Some(angles) { angles.tracks.contains(t.id) } else { false }
+        let shows = if is_angle { t.id == angle } else { !t.hidden }
+        // Which angle of a multicam clip shows says nothing about what is heard.
+        let sounds = !t.muted && (!t.hidden || s.angles.is_some())
+        let first_picture = rows.pictures.len()
+        let first_sound = rows.sounds.len()
+        let order: Vec<u64> = []
+        for i in 0..t.clips.len() { order.push(i) }
+        order.sort_by_key { i => t.clips[i].start.ticks }
+        for i in order {
+            let c = t.clips[i]
+            if role_of(s, c, mut out) != .Plays || is_in_itself(work, c, above) { continue }
+            if picture.is_mixed(c) && !c.hidden { leave(mut out.left, "transitions", c.id) }
+            let from = work.pace.grid.nearest_frame(c.start)
+            let to = work.pace.grid.nearest_frame(c.end())
+            if to <= from {
+                leave(mut out.left, "short", c.id)
+                continue
+            }
+            let item = Item { place: project.ClipPlace { track: at, index: i }, from, to }
+            if has_picture(c) {
+                out.items += 1
+                item.picture = out.items
+            }
+            let (first, channels) = sound_of(work, c, above)
+            item.channel = first
+            for _ in 0..channels {
+                out.items += 1
+                item.sounds.push(out.items)
+            }
+            let k = rows.items.len()
+            if item.picture > 0 {
+                // What is drawn later stays above what it covers.
+                let lane = first_picture
+                for j in first_picture..rows.pictures.len() { if rows.pictures[j].end > from { lane = j + 1 } }
+                if lane == rows.pictures.len() { rows.pictures.push(Row { on: shows, locked: t.locked }) }
+                rows.pictures[lane].items.push(k)
+                rows.pictures[lane].end = to
+            }
+            if channels > 0 {
+                let lane = rows.sounds.len()
+                for j in first_sound..rows.sounds.len() {
+                    if rows.sounds[j].end <= from && rows.sounds[j].channels == channels {
+                        lane = j
+                        break
+                    }
+                }
+                if lane == rows.sounds.len() { rows.sounds.push(Row { on: sounds, locked: t.locked, channels }) }
+                rows.sounds[lane].items.push(k)
+                rows.sounds[lane].end = to
+            }
+            rows.items.push(move item)
+        }
+    }
+    rows
+}
+
+/// What becomes of a clip, and what is told of one that does not go along.
+priv fn role_of(s: project.Scene, c: project.Clip, mut out: Out) -> Role {
+    match c.content {
+        .Video(_) | .Image(_) | .Sound(_) => .Plays,
+        .Compound { .. } => .Plays,
+        .LibrarySound(_) => told_of(c, "files", mut out),
+        .Effect(_) => told_of(c, "layers", mut out),
+        .Text(_) => if is_caption(c) { told_of(c, "captions", mut out) } else if (c.params.text("content") ?? "").trim().is_empty() { .Nothing } else {
+            let _ = told_of(c, "texts", mut out)
+            .Marker
+        },
+        .Graphic(kind) if kind == "controller" || kind.ends_with("3d") => if s.is_3d() && kind.ends_with("3d") { told_of(c, "space", mut out) } else { .Nothing },
+        .Graphic(_) | .Sticker { .. } | .Other(_) => {
+            let _ = told_of(c, "shapes", mut out)
+            .Marker
+        }
+    }
+}
+
+/// A clip that is hidden is not missed.
+priv fn told_of(c: project.Clip, kind: str, mut out: Out) -> Role {
+    if !c.hidden { leave(mut out.left, kind, c.id) }
+    .Nothing
+}
+
+priv fn is_caption(c: project.Clip) -> bool {
+    match c.content {
+        .Text(.Some(_)) => true,
+        .Text(.None) => c.links.caption_of.is_some(),
+        _ => false,
+    }
+}
+
+/// A compound clip whose scene is gone, or is one of those around it: a damaged file can say so. It shows nothing here either.
+priv fn is_in_itself(work: Work, c: project.Clip, above: Vec<str>) -> bool {
+    let .Compound { scene, .. } = c.content else { return false }
+    work.p.scene(scene).is_none() || above.any({ a => a == scene })
+}
+
+/// The part of a transition that mixes two pictures has none of its own.
+priv fn has_picture(c: project.Clip) -> bool { !(c.content is .Sound(_)) && !picture.is_mixed(c) }
+
+/// The first channel of its file that is heard, and how many. None for a clip without a sound, also when it is a video.
+priv fn sound_of(work: Work, c: project.Clip, above: Vec<str>) -> (u64, u64) {
+    if c.content is .Compound { scene, .. } { return (1, if is_heard_in(work, scene, above) { 2 } else { 0 }) }
+    if picture.sound_alone(c, work.media) is .None { return (1, 0) }
+    let media = c.media() ?? return (1, 0)
+    channels_of(work.files.get(media), c.params.number(project.AUDIO_TRACK) ?? 0.0)
+}
+
+/// Whether there is any sound in a scene. Never one that is in itself.
+priv fn is_heard_in(work: Work, scene: str, above: Vec<str>) -> bool {
+    if above.any({ a => a == scene }) { return false }
+    let s = work.p.scene(scene) ?? return false
+    let deeper = above.clone()
+    deeper.push(scene.clone())
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for c in t.clips { if sound_of(work, c, deeper).1 > 0 { return true } }
+    }
+    false
+}
+
+/// A clip that is hidden or silent goes along switched off. The part of a transition goes with the two clips it is between.
+priv fn is_off(s: project.Scene, c: project.Clip, is_sound: bool) -> bool {
+    if c.hidden || (is_sound && c.params.flag("muted") == .Some(true)) { return true }
+    if c.links.transition_of is .Some(into) && s.clip(into) is .Some(next) && next.hidden { return true }
+    if c.links.transition_from is .Some(from) && s.clip(from) is .Some(before) {
+        return before.hidden || (is_sound && (before.params.flag("muted") == .Some(true) || !before.source_audio))
+    }
+    false
+}

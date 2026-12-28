@@ -1,0 +1,384 @@
+/// Writes a scene as a file of Final Cut Pro 7, which Premiere and DaVinci Resolve open.
+namespace handover
+
+/// The file while it is written, and what it could not take along.
+struct Out {
+    xml: Xml = Xml {}
+    pic: picture.Picture = picture.Picture.new()
+    left: Vec<Left> = []
+    /// How many clips have a number, and how many of the timeline itself are there.
+    items: u64 = 0
+    clips: u64 = 0
+    /// What is described already: a file or a scene is described where it is first used, and only named after that.
+    files: Vec<str> = []
+    scenes: Vec<str> = []
+}
+
+priv fn write(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask)?
+    let reader = reader_of(ask)?
+    let _ = text_in(ask, "scene")?
+    let s = feature.scene_of(ask, p) ?? fail Stop {
+        why: "There is no such scene. Leave \"scene\" out for the one that is open."
+        en: "This timeline is gone. Open another one."
+        id: "Timeline ini sudah tidak ada. Buka yang lain."
+    }
+    if s.duration() <= tempo.Time.ZERO {
+        fail Stop {
+            why: "The timeline is empty, so there is nothing to hand over. Send agent.place with a video first."
+            en: "The timeline is still empty. Add a video first."
+            id: "Timeline-nya masih kosong. Tambahkan video dulu."
+        }
+    }
+    let files = files_in(ask)?
+    let media = for_picture(files)
+    let work = Work { p, files, media, reader, pace: pace_of(p.settings.fps) }
+    let out = Out {}
+    out.xml.raw("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE xmeml>\n<xmeml version=\"5\">")
+    let name = title_of(p, s)
+    put_scene(work, s, .None, [], "sequence-main", name, mut out)
+    out.xml.raw("</xmeml>\n")
+    let back = p.settings.background
+    let is_plain = back.text("type") != .Some("blur") && (back.text("color") ?? "#000000").lower() == "#000000"
+    if !is_plain { leave(mut out.left, "background", "") }
+    let lang = lang_of(ask)
+    let v = feature.Values.new()
+    v.text("for", if reader == .Premiere { "premiere" } else { "resolve" })
+    let called = "${safe_name(name)} ${if reader == .Premiere { "premiere" } else { "resolve" }}"
+    v.text("save", "${called}.xml")
+    v.count("clips", out.clips)
+    v.json("left", left_json(out.left, lang))
+    if out.left.any({ x => x.kind == "captions" }) {
+        let subtitles = feature.Values.new()
+        subtitles.text("do", "text.subtitles")
+        subtitles.text("as", "srt")
+        subtitles.text("scene", s.id)
+        subtitles.text("save", "${called}.srt")
+        v.json("also", "[${subtitles.done()}]")
+    }
+    v.text("next", next_step(reader, lang))
+    .Says { values: v.done(), text: std.text.from_utf8_lossy(out.xml.out.view_of()) }
+}
+
+priv fn next_step(reader: Reader, lang: str) -> str {
+    match reader {
+        .Premiere => if lang == "id" { "Di Premiere Pro, di komputer ini: File > Import." } else { "In Premiere Pro, on this computer: File > Import." }
+        .Resolve => if lang == "id" { "Di DaVinci Resolve, di komputer ini: File > Import > Timeline." } else { "In DaVinci Resolve, on this computer: File > Import > Timeline." }
+    }
+}
+
+priv fn title_of(p: project.Project, s: project.Scene) -> str {
+    let name = if p.metadata.name.trim().is_empty() { "Untitled" } else { p.metadata.name.trim() }
+    if s.is_main || s.name.trim().is_empty() { name.clone() } else { "${name} - ${s.name.trim()}" }
+}
+
+/// `above` are the scenes this one is shown in: it is not written in itself.
+priv fn put_scene(work: Work, s: project.Scene, angle: Option<str>, above: Vec<str>, id: str, name: str, mut out: Out) {
+    let pace = work.pace
+    let inside = above.clone()
+    inside.push(s.id.clone())
+    let rows = rows_of(work, s, timeline.shown_angle(s, angle), inside, mut out)
+    if above.is_empty() { out.clips = rows.items.len() }
+    // Premiere reads the two channels of a stereo sound from two tracks that say they are one.
+    let exploded = if work.reader == .Premiere { " explodedTracks=\"true\"" } else { "" }
+    out.xml.raw("<sequence id=\"${id}\"${exploded}>")
+    out.xml.text("name", name)
+    out.xml.whole("duration", pace.grid.nearest_frame(s.duration()))
+    out.xml.rate(pace)
+    out.xml.clock(pace)
+    out.xml.raw("<media><video><format>")
+    out.xml.picture_size(pace, canvas_of(work, s))
+    out.xml.raw("</format>")
+    for row in rows.pictures {
+        out.xml.raw("<track>")
+        for k in row.items { put_picture(work, s, rows.items[k], inside, mut out) }
+        close_track(mut out.xml, row, 0)
+    }
+    out.xml.raw("</video><audio><numOutputChannels>2</numOutputChannels><format><samplecharacteristics><depth>16</depth><samplerate>48000</samplerate></samplecharacteristics></format>")
+    for row in rows.sounds {
+        for channel in 0..row.channels {
+            if work.reader == .Premiere {
+                out.xml.raw("<track currentExplodedTrackIndex=\"${channel}\" totalExplodedTrackCount=\"${row.channels}\" premiereTrackType=\"${if row.channels == 2 { "Stereo" } else { "Mono" }}\">")
+            } else { out.xml.raw("<track>") }
+            for k in row.items { put_sound(work, s, rows.items[k], channel, inside, mut out) }
+            close_track(mut out.xml, row, if row.channels == 2 { channel + 1 } else { 0 })
+        }
+    }
+    out.xml.raw("</audio></media>")
+    put_markers(work, s, mut out)
+    out.xml.raw("</sequence>")
+}
+
+/// `side` is the side of the listener where a channel of a stereo sound belongs: 1 is left, 2 is right, and 0 is both.
+priv fn close_track(mut x: Xml, row: Row, side: u64) {
+    x.flag("enabled", row.on)
+    x.flag("locked", row.locked)
+    if side > 0 { x.raw("<outputchannelindex>${side}</outputchannelindex>") }
+    x.raw("</track>")
+}
+
+priv fn canvas_of(work: Work, s: project.Scene) -> project.Size { s.canvas ?? work.p.settings.canvas }
+
+/// Which frames of its media a clip shows. They are counted after its speed: at twice the speed a file is half as long.
+@derive(Copy)
+struct Part { first: i64, whole: i64, speed: f64, is_back: bool }
+
+priv fn part_of(work: Work, c: project.Clip, frames: i64) -> Part {
+    let grid = work.pace.grid
+    match c.content {
+        .Image(_) => Part { first: 0, whole: frames, speed: 1.0, is_back: false },
+        .Compound { scene, .. } => {
+            let first = std.num.max(grid.nearest_frame(c.trim_start), 0)
+            let length = if work.p.scene(scene) is .Some(inner) { inner.duration() } else { tempo.Time.ZERO }
+            Part { first, whole: std.num.max(grid.nearest_frame(length), first + frames), speed: 1.0, is_back: false }
+        }
+        _ => {
+            let way = picture.Speed.of(c)
+            let length = c.duration.ticks.to_f64()
+            // A ramp gets the one speed that takes it through the same part in the same time.
+            let speed = std.f64.abs(way.source_at(length) - way.source_at(0.0)) / length
+            if !(speed > 0.0001) { speed = 1.0 }
+            speed = std.f64.round(speed * 1000000.0) / 1000000.0
+            let first = std.num.max(grid.nearest_frame(tempo.Time.nearest(c.trim_start.ticks.to_f64() / speed)), 0)
+            let whole = grid.nearest_frame(tempo.Time.nearest(media_length(work, c).ticks.to_f64() / speed))
+            Part { first, whole: std.num.max(whole, first + frames), speed, is_back: way.is_backwards() }
+        }
+    }
+}
+
+/// How long the file of a clip is.
+priv fn media_length(work: Work, c: project.Clip) -> tempo.Time {
+    if c.media() is .Some(id) && work.files.get(id) is .Some(f) && f.length > 0.0 { return tempo.Time.seconds(f.length) }
+    c.source_duration ?? tempo.Time.ZERO
+}
+
+/// All that a clip says on every track it is on, up to what it plays.
+priv fn open_item(work: Work, c: project.Clip, item: Item, number: u64, mark: str, on: bool, part: Part, mut x: Xml) {
+    x.raw("<clipitem id=\"clipitem-${number}\"${mark}>")
+    x.text("name", clip_name(work, c))
+    x.flag("enabled", on)
+    x.whole("duration", part.whole)
+    x.rate(work.pace)
+    x.whole("start", item.from)
+    x.whole("end", item.to)
+    x.whole("in", part.first)
+    x.whole("out", part.first + item.to - item.from)
+}
+
+priv fn clip_name(work: Work, c: project.Clip) -> str {
+    if !c.name.trim().is_empty() { return c.name.clone() }
+    if c.content is .Compound { scene, .. } && work.p.scene(scene) is .Some(inner) && !inner.name.is_empty() { return inner.name.clone() }
+    if c.media() is .Some(id) && work.files.get(id) is .Some(f) && !f.name.is_empty() { return f.name.clone() }
+    c.id.clone()
+}
+
+/// The picture and the sounds of one clip move together there too.
+priv fn close_item(item: Item, mut x: Xml) {
+    if item.sounds.len() + (if item.picture > 0 { 1 } else { 0 }) > 1 {
+        if item.picture > 0 { x.raw("<link><linkclipref>clipitem-${item.picture}</linkclipref><mediatype>video</mediatype></link>") }
+        for id in item.sounds { x.raw("<link><linkclipref>clipitem-${id}</linkclipref><mediatype>audio</mediatype></link>") }
+    }
+    x.raw("</clipitem>")
+}
+
+/// What a clip plays: its file, or the scene of a compound clip.
+priv fn put_source(work: Work, c: project.Clip, above: Vec<str>, mut out: Out) {
+    if c.content is .Compound { scene, angle } {
+        let inner = work.p.scene(scene) ?? return
+        // Each angle of a multicam clip that shows somewhere is a timeline of its own.
+        let key = "${scene}|${timeline.shown_angle(inner, angle)}"
+        let known = out.scenes.find_index({ a => a == key })
+        if known is .Some(n) {
+            out.xml.raw("<sequence id=\"sequence-${n + 1}\"/>")
+            return
+        }
+        out.scenes.push(key)
+        let id = "sequence-${out.scenes.len()}"
+        put_scene(work, inner, angle.clone(), above, id, if inner.name.is_empty() { clip_name(work, c) } else { inner.name.clone() }, mut out)
+        return
+    }
+    let .Some(media) = c.media() else { return }
+    let f = work.files.get(media)
+    let is_here = if f is .Some(file) { file.path.is_some() } else { false }
+    if !is_here { leave(mut out.left, "files", c.id) }
+    let known = out.files.find_index({ a => a == media })
+    if known is .Some(n) {
+        out.xml.raw("<file id=\"file-${n + 1}\"/>")
+        return
+    }
+    out.files.push("${media}")
+    out.xml.raw("<file id=\"file-${out.files.len()}\">")
+    put_file(work, c, f, mut out.xml)
+    out.xml.raw("</file>")
+}
+
+priv fn put_file(work: Work, c: project.Clip, f: Option<view File>, mut x: Xml) {
+    let pace = if f is .Some(file) && file.rate is .Some(rate) { pace_of(rate) } else { work.pace }
+    let name = if f is .Some(file) && !file.name.is_empty() { file.name.clone() } else { clip_name(work, c) }
+    let is_still = c.content is .Image(_)
+    x.text("name", name)
+    if f is .Some(file) && file.path is .Some(path) { x.text("pathurl", address_of(path)) }
+    x.rate(pace)
+    let length = media_length(work, c)
+    if !is_still && length > tempo.Time.ZERO { x.whole("duration", pace.grid.nearest_frame(length)) }
+    x.clock(pace)
+    x.raw("<media>")
+    if !(c.content is .Sound(_)) {
+        x.raw("<video>")
+        if f is .Some(file) && file.size is .Some(size) { x.picture_size(pace, size) }
+        x.raw("</video>")
+    }
+    if !is_still {
+        let channels: Vec<u64> = if f is .Some(file) && file.knows_channels { file.channels.clone() } else if f is .Some(file) && file.is_silent { [] } else { [2] }
+        for count in channels { x.raw("<audio><samplecharacteristics><depth>16</depth><samplerate>48000</samplerate></samplecharacteristics><channelcount>${count}</channelcount></audio>") }
+    }
+    x.raw("</media>")
+}
+
+/// The kinds of blending the format has a name for.
+priv const BLENDS: [str; 8] = ["normal", "multiply", "screen", "darken", "lighten", "difference", "hard-light", "soft-light"]
+
+priv fn put_picture(work: Work, s: project.Scene, item: Item, above: Vec<str>, mut out: Out) {
+    let c = s.clip_at(item.place) ?? return
+    let part = part_of(work, c, item.to - item.from)
+    open_item(work, c, item, item.picture, "", !is_off(s, c, false), part, mut out.xml)
+    put_source(work, c, above, mut out)
+    let blend = c.params.text("blendMode") ?? "normal"
+    let has_name = BLENDS.any({ b => b == blend })
+    out.xml.text("compositemode", if has_name { blend.replace("-", "") } else { "normal" })
+    if part.speed != 1.0 || part.is_back { out.xml.speed(part.speed, part.is_back, "video") }
+    put_motion(work, s, c, item, part, mut out)
+    close_item(item, mut out.xml)
+    if c.hidden { return }
+    if !has_name { leave(mut out.left, "blend", c.id) }
+    if picture.Speed.of(c).is_ramp() { leave(mut out.left, "ramps", c.id) }
+    if c.effects.any({ e => e.enabled }) || c.params.flag("motionBlur") == .Some(true) { leave(mut out.left, "effects", c.id) }
+    if !c.masks.is_empty() || (picture.box_of(c) is .Some(box) && box.covers) { leave(mut out.left, "masks", c.id) }
+    if c.params.entries_view().any({ e => e.key.starts_with("steady.") }) { leave(mut out.left, "steady", c.id) }
+}
+
+/// Where the clip is, how large and how turned, and how solid, on each of its frames. A size there is in percent of the
+/// picture's own pixels, and a place in widths and heights of it from the middle of the frame.
+priv fn put_motion(work: Work, s: project.Scene, c: project.Clip, item: Item, part: Part, mut out: Out) {
+    let canvas = canvas_of(work, s)
+    let sizes = Way {}
+    let turns = Way {}
+    let places = Way {}
+    let solid = Way {}
+    let own = own_size(work, c, canvas)
+    let is_stretched = false
+    for frame in looked_at(item.to - item.from, picture.may_move(c)) {
+        let time = work.pace.grid.start_of(item.from + frame).min(c.end().sub(tempo.Time.TICK)).max(c.start)
+        let now = out.pic.standing(work.p, s.id, c.id, time, work.media) ?? continue
+        let fits = fit_of(c, now.size, own)
+        let (wide, high) = (now.place.scale_x, now.place.scale_y)
+        if wide < 0.0 || high < 0.0 || std.f64.abs(wide - high) > 0.002 * std.f64.abs(wide) { is_stretched = true }
+        // In a 3D scene a place is of the space.
+        let flat = !s.is_3d()
+        sizes.put(frame, if flat { 100.0 * fits * std.f64.sqrt(std.f64.abs(wide * high)) } else { 100.0 * fits }, 0.0)
+        turns.put(frame, if flat { now.place.turn } else { 0.0 }, 0.0)
+        places.put(frame, if flat { now.place.x } else { 0.0 }, if flat { now.place.y } else { 0.0 })
+        solid.put(frame, now.opacity * 100.0, 0.0)
+    }
+    if solid.frames.is_empty() { return }
+    if s.is_3d() { leave(mut out.left, "space", c.id) } else if is_stretched && !c.hidden { leave(mut out.left, "stretched", c.id) }
+    out.xml.open_effect("Basic Motion", "basic", "motion", "video")
+    out.xml.dial(SCALE, sizes, 0.1, part.first, (1.0, 1.0))
+    out.xml.dial(TURN, turns, 0.05, part.first, (1.0, 1.0))
+    out.xml.dial(CENTER, places, 0.5, part.first, (1.0 / own.width, 1.0 / own.height))
+    out.xml.close_effect()
+    if solid.frames.len() == 1 && solid.x[0] >= 100.0 || bends(solid, 0.25).len() == 1 && solid.x[0] >= 99.9 { return }
+    out.xml.open_effect("Opacity", "opacity", "motion", "video")
+    out.xml.dial(OPACITY, solid, 0.25, part.first, (1.0, 1.0))
+    out.xml.close_effect()
+}
+
+/// The size of what a clip shows, in its own pixels. A file nobody knows the size of counts as large as the frame.
+priv fn own_size(work: Work, c: project.Clip, canvas: project.Size) -> project.Size {
+    if c.content is .Compound { scene, .. } { return if work.p.scene(scene) is .Some(inner) { canvas_of(work, inner) } else { canvas } }
+    let f = work.files.get(c.media() ?? return canvas) ?? return canvas
+    f.size ?? canvas
+}
+
+/// How much larger than its own pixels a clip is before its place scales it: as large as fits in the frame, or in the box
+/// of an image.
+priv fn fit_of(c: project.Clip, shown: Option<project.Size>, own: project.Size) -> f64 {
+    let .Some(size) = shown else { return 1.0 }
+    let (by_width, by_height) = (size.width / own.width, size.height / own.height)
+    if picture.box_of(c) is .Some(box) && box.covers { std.f64.max(by_width, by_height) } else { std.f64.min(by_width, by_height) }
+}
+
+priv fn put_sound(work: Work, s: project.Scene, item: Item, channel: u64, above: Vec<str>, mut out: Out) {
+    let c = s.clip_at(item.place) ?? return
+    let part = part_of(work, c, item.to - item.from)
+    let mark = if work.reader == .Resolve { "" } else if item.sounds.len() == 2 { " premiereChannelType=\"stereo\"" } else { " premiereChannelType=\"mono\"" }
+    open_item(work, c, item, item.sounds[channel], mark, !is_off(s, c, true), part, mut out.xml)
+    put_source(work, c, above, mut out)
+    out.xml.raw("<sourcetrack><mediatype>audio</mediatype><trackindex>${item.channel + channel}</trackindex></sourcetrack>")
+    if part.speed != 1.0 || part.is_back { out.xml.speed(part.speed, part.is_back, "audio") }
+    let loud = loudness_of(work, c, item)
+    let is_plain = bends(loud, 0.003).len() == 1 && std.f64.abs(loud.x[0] - 1.0) < 0.0005
+    if !is_plain {
+        out.xml.open_effect("Audio Levels", "audiolevels", "audiolevels", "audio")
+        out.xml.dial(LEVEL, loud, 0.003, part.first, (1.0, 1.0))
+        out.xml.close_effect()
+    }
+    close_item(item, mut out.xml)
+    if c.hidden { return }
+    if picture.Speed.of(c).is_ramp() { leave(mut out.left, "ramps", c.id) }
+    let is_changed = has_sound_effect(c.params) || (s.track_at(item.place.track) is .Some(t) && t.audio_fx is .Some(set) && has_sound_effect(set))
+    if is_changed { leave(mut out.left, "sounds", c.id) }
+}
+
+/// How loud a clip is on each of its frames, as a factor: its volume with its keyframes and its fades.
+priv fn loudness_of(work: Work, c: project.Clip, item: Item) -> Way {
+    let out = Way {}
+    let heard = picture.sound_alone(c, work.media)
+    let is_steady = if heard is .Some(sound) { sound.is_steady() } else { !c.animations.any({ a => a.path == "volume" }) }
+    for frame in looked_at(item.to - item.from, !is_steady) {
+        let time = work.pace.grid.start_of(item.from + frame).min(c.end()).max(c.start)
+        let gain = if heard is .Some(sound) { sound.gain_at(time.ticks.to_f64()) } else { picture.volume_alone(c, time.sub(c.start).ticks.to_f64()) }
+        out.put(frame, gain, 0.0)
+    }
+    out
+}
+
+/// Whether a clip or a track changes its sound with more than a volume. The other editor plays it as it was recorded.
+priv fn has_sound_effect(p: project.Params) -> bool {
+    if (p.number("pitch") ?? 0.0) != 0.0 { return true }
+    let voice = p.text("audioEffect") ?? "none"
+    if voice != "none" && !voice.is_empty() && p.flag("audioEffectOff") != .Some(true) { return true }
+    for key in ["gateOn", "compOn", "satOn", "deessOn", "revOn", "limitOn"] { if p.flag(key) == .Some(true) { return true } }
+    p.flag("eqBypass") != .Some(true) && p.entries_view().any({ e => e.key.starts_with("eq") && (e.value.number() ?? 0.0) != 0.0 })
+}
+
+/// Notes, and a marker where each text and each shape was.
+priv fn put_markers(work: Work, s: project.Scene, mut out: Out) {
+    let grid = work.pace.grid
+    for n in s.notes {
+        let text = n.text ?? ""
+        let from = std.num.max(grid.nearest_frame(n.time), 0)
+        let to = if n.duration is .Some(length) && length > tempo.Time.ZERO { grid.nearest_frame(n.time.add(length)) } else { -1 }
+        put_marker(mut out.xml, text, text, from, if to > from { to } else { -1 })
+    }
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        if t.hidden { continue }
+        for c in t.clips {
+            if c.hidden || role_of(s, c, mut out) != .Marker { continue }
+            let words = c.params.text("content") ?? ""
+            let name = if !c.name.trim().is_empty() { c.name.clone() } else if !words.is_empty() { words.clone() } else { "${c.content.kind()}" }
+            put_marker(mut out.xml, name, if words.is_empty() { "${c.content.kind()}" } else { words }, grid.nearest_frame(c.start), grid.nearest_frame(c.end()))
+        }
+    }
+}
+
+/// Without an end `to` is -1.
+priv fn put_marker(mut x: Xml, name: str, comment: str, from: i64, to: i64) {
+    x.raw("<marker>")
+    x.text("name", name)
+    x.text("comment", comment)
+    x.whole("in", from)
+    x.whole("out", to)
+    x.raw("</marker>")
+}

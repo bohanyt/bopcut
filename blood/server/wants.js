@@ -5,16 +5,23 @@
 //   now      the date and time, as text ("2026-01-02T03:04:05.000Z"): the module has no clock
 //   kept     what the package keeps beside the project, as the JSON it gave back last
 //   library  what the package keeps for the person, outside every project
-//   facts    "kind", "length", "width" and "height" of the file that "media" names, or that the clip
+//   templates  the person's own templates, as "templates": [{"id","name","group","seconds","fields":[{"id",
+//            "name"}]}]. When the message names one, as "template":"own:ID" or in a "key" of the panel that ends so,
+//            that one whole instead, as "template_file"; nothing when it is gone. A message keeps one with
+//            "keep_template":{"id","file"} in its answer, and takes it away with "file":null
+//   facts    "kind", "length", "width" and "height" (of a font its "family") of the file that "media" names, or that the clip
 //            in "clip" plays
 //   file     what is in the 3D model file that "media" names or the clip in "clip" shows, as
 //            {"parts":["Head"],"animations":[{"name","seconds"}],"height"} (model-file.js)
 //   words    the words of that file, as [{"text","start","end"}] in seconds of the file. A message
-//            that names a clip in "voice" gets the words of what that clip plays; a 3D model has none
+//            that names a clip in "voice" gets the words of what that clip plays; a 3D model has none.
+//            For a compound clip in "clip" a message of text gets those of the files that sound
+//            inside, by their ids: {"take-1":[…]}
 //   gone     the ids of the project's files that are not where they were
 //   opened   what lies in the folders the person opened and is not in the project yet, as
 //            [{"folder","files":["take 1.mp4"],"more"}]: only for a project without files, or when the
 //            message has "folders":true
+//   fonts    the families of the project's font files, each once: ["Brush Pen"]
 //   files    the project's files with a picture, as [{"id","width","height"}]
 //   media    every file of the project as "media": [{"id","name","kind","length","missing","width","height","silent"}],
 //            "missing" for one that is not where it was, or that clips play and nobody brought, "silent" for a video without sound,
@@ -37,17 +44,24 @@
 //   loud     how loud the files are that "media", "clip" or "clips" name, or all that sound in the scene for moments.tighten:
 //            {"take-1":{"step":0.5,"levels":[-41,-38],"quiet":[[12.3,14.1]]}} (hear.js, web/sound/loud.js). It is measured
 //            when it is asked for the first time, but for "press" and "typed", which get what is known
+//   chat     how much was written in the chat of the stream beside the files that "media", "clip" or "clips" name, for
+//            those that were fetched from a link and have one: {"day":{"step":5,"counts":[2,14],"people":[2,9],
+//            "said":[[5,"wow",6]]}}, by the seconds of the file (chat.js). People write some seconds after they saw it
+//            "press" gets what is known, as with "loud"
+//   paths    where the files that the project plays lie, for a program beside this one: [{"id","path","name","kind","length",
+//            "width","height","fps":[30000,1001],"channels":[2,1]}]. "path" is left out for a file that is not where it was,
+//            "fps" and "channels" (a number for each sound track) where nothing can read the file
 //   spoken   the words of every file that has some, as "words": {"take-1":[["so",0.5,0.8]]}
 //
 // The server puts them into the first line of the call (agents.js), so they are part of the call the
 // journal holds, and a replay needs neither the files nor a clock. A field the caller sends itself
-// wins over a filled one, but not "kept", "library", "found", "fetched" and "look": those nobody outside can forge. A message
+// wins over a filled one, but not "kept", "library", "found", "fetched", "look", "chat", "paths" and "templates": those nobody outside can forge. A message
 // gives "kept" or "library" back as a value of its answer, and the server stores it.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const THINGS = ["now", "kept", "library", "facts", "file", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look", "loud"];
+export const THINGS = ["now", "kept", "library", "facts", "file", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look", "loud", "chat", "paths", "fonts", "templates"];
 
 /** The lines of one file, as `[[message, things]]`. */
 export function wantsOf(text, where = "wants.txt") {

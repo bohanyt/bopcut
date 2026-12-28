@@ -83,6 +83,18 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         send_to(mut t, "erase", v)?
         return t.done("Remove a logo or text")
     }
+    if animation.after_word(key, "findColor:") is .Some(name) {
+        let able: Vec<str> = [id.clone() for id in own if can_key(s, id)]
+        if able.is_empty() { return .Unknown }
+        let one = animation.for_clips(s, able)
+        one.text("effect", name)
+        one.flag("find", true)
+        // The playhead may be beside the first of several clips. Its middle is looked at then.
+        if s.clip(able[0]) is .Some(c) { if at >= c.start && at <= c.end() { one.json("at", digits(at.to_seconds())) } }
+        // This only says which picture is to be looked at. It comes back with a message of its own.
+        let doc = std.json.Doc.parse(animation.as_person(one)) catch { _bad => return .Unknown }
+        return put_effect(doc.root(), p, .None)?
+    }
     if key == "likeFirst" || key == "likeTrack" {
         let to: Vec<str> = if key == "likeTrack" { track_mates(s, own[0]) } else { [id.clone() for id in own if id != own[0]] }
         if to.is_empty() { return .Unknown }

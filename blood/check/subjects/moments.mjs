@@ -1,4 +1,4 @@
-// The two tabs of finding moments: what waits for the person in the bin, and the quick tools of a clip.
+// The two places of finding moments: what waits for the person under the files, and the quick tools over the settings of a clip.
 import { equal } from "../lib/checks.mjs";
 import { FILM } from "../lib/page.mjs";
 import { SAMPLE } from "../lib/project.mjs";
@@ -30,7 +30,7 @@ export default async function (page, check) {
 
 	await check("the bin shows the footage and the moments that wait", async () => {
 		await page.openProject(WAITING);
-		await tab.locator("#tabs button", { hasText: "Moments" }).click();
+		await page.press("Media", "#tabs");
 		await page.wait(300);
 		const said = await texts("#bin");
 		for (const name of ["The harbour", "Boats at dawn", "Turned down", "no way, he fell", "the plan"]) if (!said.includes(name)) throw Error(`no "${name}" in: ${said}`);
@@ -55,9 +55,9 @@ export default async function (page, check) {
 	await check("the quick tools of a clip", async () => {
 		const box = await page.clip("Reaction");
 		await page.click(box.x + 20, FILM);
-		await tab.locator("#title button", { hasText: "Quick tools" }).click();
+		await tab.locator('#settings [data-key="moments"]').click();
 		await page.wait(300);
-		if (!(await tab.locator("#settings .panel button").count())) throw Error("no tool fits a video");
+		if (!(await tab.locator('#settings [data-key^="moments "] button, #settings button[data-key^="moments "]').count())) throw Error("no tool fits a video");
 		await page.look("tools");
 	});
 }

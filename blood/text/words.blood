@@ -29,6 +29,26 @@ priv fn words_asked(ask: std.json.DocNode, body: [u8]) -> Vec<project.Word> fail
     read_words(root)?
 }
 
+/// Words of one file. Without a `file` they are those of the recording the message is about, or of the timeline.
+priv struct Spoken { file: str, words: Vec<project.Word> }
+
+/// What a message says was said: a list of words, or one for each file, as `{"rec":[["so",0.5,0.8]]}`.
+priv fn spoken_asked(ask: std.json.DocNode, body: [u8]) -> Vec<Spoken> fails { Stop } {
+    let out: Vec<Spoken> = []
+    if ask.get("words") is .Some(all) && all.is_object() {
+        let files = all.fields()
+        while files.next(all) is .Some(x) {
+            // A file in which nobody speaks has an empty list.
+            if x.value.is_array() && x.value.len() == 0 { continue }
+            out.push(Spoken { file: "${x.key_str()}", words: read_words(x.value)? })
+        }
+        if out.is_empty() { fail stop("\"words\" is empty. ${WORDS_FORM}") }
+        return out
+    }
+    out.push(Spoken { file: "", words: words_asked(ask, body)? })
+    out
+}
+
 priv fn read_words(list: std.json.DocNode) -> Vec<project.Word> fails { Stop } {
     if !list.is_array() { fail stop(WORDS_FORM) }
     let out: Vec<project.Word> = []
@@ -48,6 +68,8 @@ priv fn read_words(list: std.json.DocNode) -> Vec<project.Word> fails { Stop } {
         out.push(project.Word { text, start, end, highlight: key })
     }
     if out.is_empty() { fail stop("\"words\" is empty. ${WORDS_FORM}") }
+    // A recogniser may leave one without text between the others: `tidied` drops it.
+    if out.all({ w => w.text.trim().is_empty() }) { fail stop("Word 1 has no text. ${WORDS_FORM}") }
     out
 }
 

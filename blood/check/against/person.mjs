@@ -66,7 +66,12 @@ export async function openPage(projectId) {
 		/** The menu of a clip (of all that are selected, when it is one of them), and what is chosen there. */
 		async menu(name, ...way) {
 			await clip(name).click({ position: ON, button: "right" });
-			for (const one of way) await page.getByRole(/^menuitem/.test(one.role ?? "") ? one.role : "menuitem", named(one.name ?? one)).first().click();
+			for (const [i, one] of way.entries()) {
+				const item = page.getByRole(/^menuitem/.test(one.role ?? "") ? one.role : "menuitem", named(one.name ?? one)).first();
+				if (i === way.length - 1) await item.click();
+				// A menu that opens beside this one can come to lie over the mouse, and then the press doesn't end.
+				else await item.click({ timeout: 2000 }).catch(async () => { await item.focus(); await page.keyboard.press("ArrowRight"); });
+			}
 		},
 		async frame(...way) {
 			await me.rest();

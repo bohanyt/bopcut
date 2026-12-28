@@ -8,11 +8,12 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { mkdir, open, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, parse, relative, resolve } from "node:path";
 import { modelOf } from "./model-file.js";
 import { Refusal } from "./refusal.js";
 import { isBuilding, LARGEST } from "./buildings.js";
+import { fontOf, LARGEST_FONT } from "./font-file.js";
 import { headOfHdr } from "./hdr.js";
 import { copyOne, shareOne } from "./same.js";
 
@@ -24,6 +25,7 @@ const KINDS = {
 	image: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "svg", "heic", "heif", "hdr"],
 	model: ["glb", "litematic", "schem", "schematic", "nbt"],
 	lut: ["cube"],
+	font: ["ttf", "otf", "woff", "woff2"],
 };
 /** The most entries of one folder that are answered. */
 const MOST_ENTRIES = 5000;
@@ -71,15 +73,26 @@ export function factsOf(probe) {
 	return out;
 }
 
-/** Asks ffprobe about a file. `null` when ffprobe is not installed. */
-export function ffprobe(path, command = process.env.BLOOD_FFPROBE || "ffprobe") {
+/** `{ fps, channels }` of ffprobe's answer: the rate as the fraction it is, `[30000, 1001]`, and how many channels each sound track has. */
+export function tracksOf(probe) {
+	const streams = Array.isArray(probe?.streams) ? probe.streams : [];
+	const picture = streams.find((stream) => stream.codec_type === "video" && !stream.disposition?.attached_pic);
+	const [mean, base] = [picture?.avg_frame_rate, picture?.r_frame_rate].map((written) => (rateOf(written) ? written.split("/").map(Number) : null));
+	const value = ([over, under = 1]) => over / under;
+	// The mean of a short file is a little beside the rate it was made with.
+	const fps = mean && base && Math.abs(value(mean) / value(base) - 1) < 0.002 ? base : (mean ?? base);
+	return { ...(fps && { fps: [fps[0], fps[1] ?? 1] }), channels: streams.filter((stream) => stream.codec_type === "audio").map((stream) => Number(stream.channels) || 2) };
+}
+
+/** Asks ffprobe about a file, and answers what `read` makes of it. `null` when ffprobe is not installed. */
+export function ffprobe(path, command = process.env.BLOOD_FFPROBE || "ffprobe", read = factsOf) {
 	return new Promise((done, fail) => {
 		// No window opens for it, and one that hangs is ended.
 		execFile(command, ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", path], { windowsHide: true, timeout: 20000, maxBuffer: 8 << 20 }, (error, out) => {
 			if (error?.code === "ENOENT") return done(null);
 			if (error) return fail(new Refusal("call", `"${basename(path)}" can't be read as a video, a picture or a sound.`));
 			try {
-				done(factsOf(JSON.parse(out)));
+				done(read(JSON.parse(out)));
 			} catch {
 				fail(new Refusal("call", `"${basename(path)}" can't be read as a video, a picture or a sound.`));
 			}
@@ -139,9 +152,13 @@ const BACK = [0, 5, 60, Infinity];
 export async function ffmpegStill(path, seconds, to, command = process.env.BLOOD_FFMPEG || "ffmpeg", asked = process.env.BLOOD_FFPROBE || "ffprobe") {
 	const none = () => new Refusal("call", `No picture could be taken out of "${basename(path)}" at ${seconds} s.`);
 	try {
-		const read = await ran(asked, ["-v", "error", "-of", "json", "-show_entries", "format=start_time", path], 20000);
+		const read = await ran(asked, ["-v", "error", "-of", "json", "-select_streams", "v:0", "-show_entries", "format=start_time:stream=color_space,height", path], 20000);
 		if (read === null) return false;
 		const file = JSON.parse(read);
+		// Without a word of how its colours were written, FFmpeg takes a video for Rec. 601. The preview does
+		// so with a small one only (web/sources/video.js).
+		const { color_space: matrix = "unknown", height } = file.streams?.[0] ?? {};
+		const colours = matrix === "unknown" && height >= 720 ? ["scale=in_color_matrix=bt709"] : [];
 		const at = seconds + startOf(file);
 		// FFmpeg counts from the very first sound or picture, also from one before zero.
 		const early = Math.max(0, -(Number(file.format?.start_time) || 0));
@@ -160,8 +177,9 @@ export async function ffmpegStill(path, seconds, to, command = process.env.BLOOD
 		const jump = Math.max(0, (shown.key ?? 0) - 1);
 		// Between two pictures, and not close to one: FFmpeg rounds when they start.
 		// And by the file's own clock: older ones count wrong after a jump in some files (.ts).
-		const on = shown.after === undefined ? [] : ["-vf", `select=gte(t\\,${((shown.after + shown.start) / 2 + startOf(file)).toFixed(6)})`];
-		const args = ["-v", "error", "-nostdin", "-y", "-copyts", "-ss", (jump + early).toFixed(6), "-i", path, ...on];
+		const on = shown.after === undefined ? [] : [`select=gte(t\\,${((shown.after + shown.start) / 2 + startOf(file)).toFixed(6)})`];
+		const looks = [...on, ...colours].join();
+		const args = ["-v", "error", "-nostdin", "-y", "-copyts", "-ss", (jump + early).toFixed(6), "-i", path, ...(looks ? ["-vf", looks] : [])];
 		args.push("-map", "0:v:0", "-frames:v", "1", "-c:v", "png", "-f", "image2", "-update", "1", to);
 		if ((await ran(command, args, 60000)) === null) return false;
 	} catch {
@@ -208,7 +226,7 @@ async function headOf(path) {
 	}
 }
 
-/** What a file is by its name: video, audio, image, model (3D), lut (colours), or null. */
+/** What a file is by its name: video, audio, image, model (3D), lut (colours), font, or null. */
 export function kindOf(name) {
 	const ending = extname(name).slice(1).toLowerCase();
 	return Object.keys(KINDS).find((kind) => KINDS[kind].includes(ending)) ?? null;
@@ -380,6 +398,14 @@ export class Files {
 			if (!/^\s*LUT_[13]D_SIZE\s+\d+/m.test(buffer.toString("latin1", 0, bytesRead))) throw new Refusal("call", `"${basename(path)}" can't be read as a file of colors.`);
 			return { kind: "lut", bytes: size };
 		}
+		if (kindOf(path) === "font") {
+			try {
+				if (size > LARGEST_FONT) throw Error(`it is larger than ${LARGEST_FONT >> 20} MB`);
+				return { kind: "font", ...fontOf(await readFile(path)), bytes: size };
+			} catch (error) {
+				throw new Refusal("call", `"${basename(path)}" can't be read as a font: ${error.code ? "it can't be opened" : error.message}.`);
+			}
+		}
 		if (/\.hdr$/i.test(path)) {
 			const { width, height } = await headOf(path);
 			return { kind: "image", width, height, bytes: size };
@@ -391,6 +417,18 @@ export class Files {
 		// A picture that moves by itself is shown as a picture: a page plays no video out of it.
 		if (read.kind === "video" && kindOf(path) === "image") return { kind: "image", width: read.width, height: read.height, bytes: size };
 		return { ...read, bytes: size };
+	}
+
+	#tracks = new Map();
+	/** The exact rate of a film and the channels of its sound tracks (`tracksOf`), or null where nothing can read it. Asked once. */
+	async tracks(path) {
+		const { size, mtimeMs } = await stat(path);
+		const stamp = `${size} ${mtimeMs}`;
+		const before = this.#tracks.get(path);
+		if (before?.stamp === stamp) return before.known;
+		const known = await ffprobe(path, undefined, tracksOf).catch(() => null);
+		if (known) this.#tracks.set(path, { stamp, known });
+		return known;
 	}
 
 	/** Copies a file into the project's own folder under `name`, and answers where the copy is. */
