@@ -82,7 +82,7 @@ test "in a tall frame the text is in the middle under the buttons, and the pictu
 /// Where a person stands, as the edges in the frame from its left and top.
 priv fn edges(width: f64, height: f64, lines: u64, bounds: Vec<f64>) -> Area {
     let frame = project.Size { width, height }
-    let cut = Cutout { still: Still { media: "cut", size: project.Size { width: 1920.0, height: 1080.0 } }, bounds }
+    let cut = Cutout { still: Still { media: "cut", size: project.Size { width: 1920.0, height: 1080.0 } }, bounds: bounds.clone() }
     let a = area_of(frame, cut.still.size, cut.bounds, stand(frame, plan_of(frame, lines), cut))
     Area { left: a.left + width / 2.0, top: a.top + height / 2.0, right: a.right + width / 2.0, bottom: a.bottom + height / 2.0 }
 }
@@ -90,8 +90,8 @@ priv fn edges(width: f64, height: f64, lines: u64, bounds: Vec<f64>) -> Area {
 priv fn near(a: f64, b: f64) -> bool { std.f64.abs(a - b) < 1.0 }
 
 test "a person stands on the bottom edge, beside or below the text, and never past the frame" {
-    for bounds in [[0.3, 0.1, 0.6, 1.0], [0.0, 0.2, 0.5, 1.0], [0.6, 0.3, 1.0, 1.0], [0.4, 0.4, 0.5, 0.9], [0.0, 0.5, 1.0, 1.0]] {
-        let sides: Vec<f64> = [x for x in bounds]
+    let people: Vec<Vec<f64>> = [[0.3, 0.1, 0.6, 1.0], [0.0, 0.2, 0.5, 1.0], [0.6, 0.3, 1.0, 1.0], [0.4, 0.4, 0.5, 0.9], [0.0, 0.5, 1.0, 1.0]]
+    for sides in people {
         let wide = edges(1920.0, 1080.0, 2, sides)
         assert near(wide.bottom, 1080.0) && wide.left > 0.44 * 1920.0 && wide.right < 1921.0 && wide.top > 0.07 * 1080.0
         let tall = edges(1080.0, 1920.0, 2, sides)
@@ -107,7 +107,8 @@ test "a person stands on the bottom edge, beside or below the text, and never pa
 }
 
 test "behind a person the picture is blurred, covers the frame, and shows as little of them as it can" {
-    for (width, height) in [(1920.0, 1080.0), (1080.0, 1920.0), (1080.0, 1080.0)] {
+    let frames: Vec<(f64, f64)> = [(1920.0, 1080.0), (1080.0, 1920.0), (1080.0, 1080.0)]
+    for (width, height) in frames {
         let frame = project.Size { width, height }
         let size = project.Size { width: 1920.0, height: 1080.0 }
         let cut = Cutout { still: Still { media: "cut", size }, bounds: [0.35, 0.2, 0.6, 1.0] }

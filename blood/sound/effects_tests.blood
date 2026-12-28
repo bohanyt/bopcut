@@ -113,7 +113,7 @@ test "copying gives the other clips of the track the effects in place of their o
     let _ = send(mut c, "effect", r#"{"clip":"b","effect":"echo"}"#)
     let _ = send(mut c, "set", r#"{"clip":"b","volume":2}"#)
     assert send(mut c, "copy", r#"{"from":"a"}"#) == r#"ok {"clip":"b","effects":"gate"}"#
-    assert settings(c.project, "b", "") == "volume 2, gateThreshold -45, gateReduction -24, gateAttack 1, gateHold 60, gateRelease 150, gateOn true, audioChain gate"
+    assert settings(c.project, "b", "") == "audioChain gate, volume 2, gateThreshold -45, gateReduction -24, gateAttack 1, gateHold 60, gateRelease 150, gateOn true"
     assert send(mut c, "copy", r#"{"from":"song"}"#) == "\"song\" is the only clip with sound on its track. Send \"clips\" with the ids of others."
 }
 

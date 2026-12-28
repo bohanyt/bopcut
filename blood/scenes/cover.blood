@@ -26,7 +26,8 @@ priv fn shot_at(p: project.Project, scene: str, time: tempo.Time, wanted: str, c
             let there = picture.source_time(c, time)
             if c.content is .Compound { scene: inner, .. } {
                 let content = p.scene(inner) ?? continue
-                let found = shot_at(p, inner, there, "", shown_camera(content, c), depth + 1)
+                let inside = inner.clone()
+                let found = shot_at(p, inside, there, "", shown_camera(content, c), depth + 1)
                 if found.is_some() { return found }
                 continue
             }
@@ -200,9 +201,21 @@ priv fn behind(frame: project.Size, still: Still, cut: Option<Cutout>, at: Put) 
     best
 }
 
+/// A setting of a place, and what it is when left out.
+priv struct PlaceValue { key: str, value: f64, rest: f64 }
+
+priv fn place_values(put: Put) -> Vec<PlaceValue> {
+    [
+        PlaceValue { key: "transform.positionX", value: put.x, rest: 0.0 },
+        PlaceValue { key: "transform.positionY", value: put.y, rest: 0.0 },
+        PlaceValue { key: "transform.scaleX", value: put.scale, rest: 1.0 },
+        PlaceValue { key: "transform.scaleY", value: put.scale, rest: 1.0 },
+    ]
+}
+
 priv fn place_params(mut c: project.Clip, put: Put) {
-    for (key, value, rest) in [("transform.positionX", put.x, 0.0), ("transform.positionY", put.y, 0.0), ("transform.scaleX", put.scale, 1.0), ("transform.scaleY", put.scale, 1.0)] {
-        if value != rest { c.params.set(key, .Number(value)) }
+    for x in place_values(put) {
+        if x.value != x.rest { c.params.set(x.key, .Number(x.value)) }
     }
 }
 
@@ -330,8 +343,8 @@ priv fn subject(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let still = Still { media: (back.media() ?? "").to_owned(), size: cut.still.size }
     let put = behind(frame, still, .Some(Cutout { still: Still { media: "", size: cut.still.size }, bounds: cut.bounds.clone() }), place)
     let edits: Vec<project.Edit> = []
-    for (key, value, rest) in [("transform.positionX", put.x, 0.0), ("transform.positionY", put.y, 0.0), ("transform.scaleX", put.scale, 1.0), ("transform.scaleY", put.scale, 1.0)] {
-        if (back.params.number(key) ?? rest) != value { edits.push(project.Edit.set_param(id, "picture", key, .Some(.Number(value)))) }
+    for x in place_values(put) {
+        if (back.params.number(x.key) ?? x.rest) != x.value { edits.push(project.Edit.set_param(id, "picture", x.key, .Some(.Number(x.value)))) }
     }
     for item in quiet_effects() {
         if back.effects.any({ e => e.id == item.id }) { continue }

@@ -8,7 +8,7 @@ priv fn clip_from(id: str, move content: project.Content, start: f64, length: f6
     project.Clip { id: id.clone(), name: id.clone(), content, start: at(start), duration: at(length), source_duration: .Some(at(60.0)), trim_end: at(60.0 - length) }
 }
 
-priv fn track_of(id: str, kind: project.TrackKind, move clips: Vec<project.Clip>) -> project.Track {
+priv fn track_of(id: str, move kind: project.TrackKind, move clips: Vec<project.Clip>) -> project.Track {
     project.Track { id: id.clone(), name: id.clone(), kind, clips }
 }
 

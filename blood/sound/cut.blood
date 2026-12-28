@@ -64,6 +64,22 @@ priv fn shift_on(mut b: Bench, clips: Vec<str>, by: tempo.Time) fails { No } {
     use_edits(mut b, move edits)?
 }
 
+/// The clips, each with the sound that was taken out of it and still plays along. A locked sound stays.
+priv fn with_sounds(s: project.Scene, clips: Vec<str>) -> Vec<str> {
+    let out = clips.clone()
+    for id in clips {
+        let video = s.clip(id) ?? continue
+        if !(video.content is .Video(_)) || video.source_audio { continue }
+        for t in s.tracks.audio {
+            for c in t.clips {
+                let same = c.media() == video.media() && c.start == video.start && c.duration == video.duration && c.trim_start == video.trim_start
+                if same && !out.contains(c.id) && !is_locked(s, c.id) { out.push(c.id.clone()) }
+            }
+        }
+    }
+    out
+}
+
 /// `sound.cut_to_beats`: makes clips that follow each other on a track end on beats. Without `"clips"` it is all of
 /// the main track.
 priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
@@ -100,32 +116,32 @@ priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply
         how: timeline.How { fps: how.fps, by: .Agent, over: is_person(ask) || may_change_all(ask) }
         ids: timeline.Ids.new("beat")
     }
-    let rest: Vec<str> = [c.id.clone() for c in after]
+    let rest = with_sounds(s, [c.id.clone() for c in after])
     let blocked = after.any({ c => is_locked(s, c.id) })
     let ends = clips[0].start
     for x in parts { ends = ends.add(x.length) }
     if blocked && after[0].start < ends { fail no("A locked clip comes too soon after them, and only a person unlocks it. Send fewer clips, or a smaller \"every\".") }
     // First everything goes far apart, past the end of the track, so that every clip can get its length without
     // another in its way. What follows a locked clip never moves.
-    let far = ends.add(row[row.len() - 1].end())
+    let far = ends.add(s.duration())
     for c in row { far = far.add(c.duration) }
     far = how.fps.grid().ceil(far.add(tempo.Time.seconds(1.0)))
     if !blocked { shift_on(mut b, rest, far.times(clips.len().to_i64()))? }
     for i in 1..clips.len() {
         let k = clips.len() - i
-        shift_on(mut b, [clips[k].id.clone()], far.times(k.to_i64()))?
+        shift_on(mut b, with_sounds(s, [clips[k].id.clone()]), far.times(k.to_i64()))?
     }
     for i in 0..clips.len() {
         let by = parts[i].length.sub(clips[i].duration)
         if by != tempo.Time.ZERO {
-            let edits = timeline.trim_end(b.p.scenes[0], b.how, mut b.ids, [clips[i].id.clone()], by) catch { why => fail said(why, s) }
+            let edits = timeline.trim_end(b.p.scenes[0], b.how, mut b.ids, with_sounds(s, [clips[i].id.clone()]), by) catch { why => fail said(why, s) }
             use_edits(mut b, move edits)?
         }
         // Now it goes right after the one before it.
         if i > 0 {
             let to = end_on(b, clips[i - 1].id)
             let from = start_on(b, clips[i].id)
-            shift_on(mut b, [clips[i].id.clone()], to.sub(from))?
+            shift_on(mut b, with_sounds(s, [clips[i].id.clone()]), to.sub(from))?
         }
     }
     if !after.is_empty() && !blocked {

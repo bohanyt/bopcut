@@ -162,7 +162,7 @@ priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let from = p.scene(id) ?? fail no("There is no cut \"${id}\".")
     if from.is_compound() { fail no("\"${id}\" is the inside of a compound clip. Send \"from\" with a cut: ${cut_names(p)}.") }
     let size = size_in(ask)? ?? frame_of(p, from)
-    let name = new_name(p, feature.text(ask, "name"), if from.name.is_empty() { "Cut" } else { from.name })?
+    let name = new_name(p, feature.text(ask, "name"), if from.name.is_empty() { "Cut" } else { from.name.clone() })?
     let new_id = free_scene(p, [], "cut")
     let now = now_of(ask)
     let edits: Vec<project.Edit> = []
