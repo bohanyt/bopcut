@@ -1,5 +1,7 @@
 # Agent guide: MCP server
 
+Only a terminal? `bun run agent call TOOL --file ARGS.json` runs any tool below ([Agent CLI](cli.md#agent-cli)).
+
 Part of the [bopcut agent guide](../../AGENT.md): the MCP endpoint, its tools and how chat apps connect.
 
 ## MCP server

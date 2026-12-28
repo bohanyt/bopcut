@@ -13,6 +13,7 @@ bun run agent notes
 bun run agent projects
 bun run agent guide cut
 bun run agent draft --project-id ID --file ops.json --label "Cut dead air"
+bun run agent call make_animation --file animation.json
 bun run agent export --name "Final" --format mp4
 bun run agent export --name "Review" --preview
 bun run agent export --name "Teaser" --start 3 --end 6.5
@@ -77,6 +78,10 @@ For `export` and `frames`, `--timeout SECONDS` sets how long the CLI and server 
 - **When it does not apply,** the exit code is 1 and the reason is on stderr. It waits up to 120 s (`--timeout SECONDS`); a draft still waiting after that is not lost, and `draft --project-id ID --rev REV` reads its answer later.
 
 **Find a project and an op.** `projects` lists the projects with their IDs, newest first. `guide` lists the jobs, ops and lists there are, and `guide TOPIC` explains one in a few lines with an example, which is much shorter than the topic files: `guide cut`, `guide captions`, `guide effects`, or `guide op:cover` when two have the same name.
+
+**Run any MCP tool with `call`.** The [MCP tools](mcp.md#mcp-server) that have no command of their own, such as `make_animation`, `act`, `make_story`, `make_character` and `make_building`, run from a terminal too: `bun run agent call TOOL --file ARGS.json`, the file holding one JSON object with what the tool takes (`--file -` reads it from stdin). Small things fit on the command line as `name=value`: `bun run agent call find_media query=cat type=image`; a value is JSON where it can be, or else text, and it goes before the file's. `--project-id ID` fills in `projectId`.
+- `bun run agent call` lists the tools, and `call TOOL --about` prints what one does and takes. `guide animation` and `guide act` have whole examples.
+- **It waits for a job** and prints the result `get_job` would give, up to 1800 s (`--timeout SECONDS`). After that the job goes on in the server, and the answer has the command that reads it. A job that failed gives exit code 1 with the reason on stderr.
 
 **Bring newer files into a project with `update-project`.** `bun run agent update-project --project-id ID --folder DIR` is for a project whose videos, pictures, sounds or 3D models come from another tool: send only a folder with the newer versions (under `AGENT_FILES_ROOT`), not the whole project. Every media file of the folder and of the folders in it is compared, byte for byte, with the project's file of the same name; one that differs takes its place in every clip that shows it, in every Mix and compound, as a [`replace-media`](drafts.md) draft: place, trim, keyframes and effects stay, and it is one Undo step per Mix. When several files of the project have the same name, the one whose folders match is meant (`3d/car.glb` is `3d/car.glb`), and when that does not tell, nothing is guessed. A `script.txt` (or `.md`) directly in the folder becomes the project's script, unless a line that is already recorded would say something else: then the project keeps its script, and the answer names the lines. **What was recorded in the editor is never replaced**, and the takes keep their place. Running it again changes nothing. The answer has `replaced` (each with the `clips` that show it now, and `fits` when a clip had to move its trim or get shorter for a shorter file), `unchanged`, `added` (files the project does not have, for a `submit_draft` of yours), `unsure`, `failed`, `recordings` (how many were left alone), `script`, and `waiting` when no editor could apply it yet. A `draft.json` in the folder is not applied. `--check` only says what would change. It needs the running editor, open or not on the project; `--timeout SECONDS` is 1800 by default.
 
