@@ -89,13 +89,15 @@ pub fn defaults(kind: Kind) -> Vec<Bind> {
     out
 }
 
-/// The keys that hold: the style's, with the person's changes on top.
+/// The keys that hold: the style's, with the person's changes on top. A change for a tool that is not here,
+/// kept by another version of the editor, takes no key from anyone.
 pub fn keys_of(kind: Kind, changes: Changes) -> Vec<Bind> {
     let out = defaults(kind)
     for off in changes.taken {
         for b in 0..out.len() { if out[b].tool == off.tool { out[b].keys = without(out[b].keys, off.key) } }
     }
     for own in changes.given {
+        if !out.any({ b => b.tool == own.tool }) { continue }
         for b in 0..out.len() {
             out[b].keys = without(out[b].keys, own.key)
             if out[b].tool == own.tool { out[b].keys.push(own.key.clone()) }
@@ -178,6 +180,13 @@ priv fn refusal(key: str) -> Option<NoKey> {
     if BROWSER.any({ one => one == key }) { return .Some(NoKey.Browser) }
     if FIXED.any({ one => one == k.name }) { return .Some(NoKey.Fixed) }
     .None
+}
+
+/// The changes without the second of two that say the same.
+fn once(list: Vec<Change>) -> Vec<Change> {
+    let out: Vec<Change> = []
+    for one in list { if !out.any({ c => c == one }) { out.push(one.clone()) } }
+    out
 }
 
 priv fn drop_change(list: Vec<Change>, tool: str, key: str) -> Vec<Change> { [one.clone() for one in list if !(one.tool == tool && one.key == key)] }
