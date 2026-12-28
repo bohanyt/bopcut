@@ -191,7 +191,8 @@ test "what is taken out inside leaves an empty end, and a compound clip keeps it
     let p = layered()
     let made = done(p, make_compound(p, "s", steady(), mut fresh(), ["w", "box", "s"], .None, "")?)?
     let inner = made.scenes[1].id.clone()
-    for (by, inside, more) in [(-2.0, 2.5, 0.0), (3.0, 5.0, 1.0)] {
+    let rounds: Vec<(f64, f64, f64)> = [(-2.0, 2.5, 0.0), (3.0, 5.0, 1.0)]
+    for (by, inside, more) in rounds {
         let edits = trim_end(made.scenes[1], steady(), mut fresh(), ["box"], sec(by))?
         let _ = made.apply_all(move edits)?
         let fit = follow_inside(made, inner)

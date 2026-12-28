@@ -88,6 +88,8 @@ test "an agent's edits leave alone what is a person's, until it is let go" {
     assert release(s, ["b"], .None)?.is_empty()
 }
 
+priv fn span_of(s: project.Scene, id: str) -> str { if s.clip(id) is .Some(c) { "${show(c.start)}-${show(c.end())}" } else { "" } }
+
 test "an agent's action that changes what a person set is refused, unless it may" {
     let s = agents()
     s.tracks.main.clips[0].human_fields = .Some(["duration"])
@@ -106,11 +108,11 @@ test "an agent's action that changes what a person set is refused, unless it may
     let lifted = try move_clips(s, agent, mut fresh(), ["p"], sec(0.0), .Some(.New { at: .First }))
     assert lifted.err() == .Some(.Persons { clip: "p", fields: ["track"] })
     // What nobody set, a cut that takes nothing away, and all of it when it may.
-    assert after(s, trim_end(s, agent, mut fresh(), ["d"], sec(-1.0))?)?.clip("d") is .Some(d) && d.duration == sec(3.0)
+    assert span_of(after(s, trim_end(s, agent, mut fresh(), ["d"], sec(-1.0))?)?, "d") == "4-7"
     assert marks(after(s, split(s, agent, mut fresh(), ["a"], sec(1.0), .Both)?)?) == "p: track, a: duration, d: start trimStart, n1: duration"
-    assert after(s, move_clips(s, agent, mut fresh(), ["p"], sec(1.0), .None)?)?.clip("p") is .Some(p) && p.start == sec(10.0)
-    assert after(s, move_clips(s, How { over: true, ..agent }, mut fresh(), ["d"], sec(9.0), .None)?)?.clip("d") is .Some(d) && d.start == sec(13.0)
-    assert after(s, move_clips(s, steady(), mut fresh(), ["d"], sec(9.0), .None)?)?.clip("d") is .Some(d) && d.start == sec(13.0)
+    assert span_of(after(s, move_clips(s, agent, mut fresh(), ["p"], sec(1.0), .None)?)?, "p") == "10-12"
+    assert span_of(after(s, move_clips(s, How { over: true, ..agent }, mut fresh(), ["d"], sec(9.0), .None)?)?, "d") == "13-17"
+    assert span_of(after(s, move_clips(s, steady(), mut fresh(), ["d"], sec(9.0), .None)?)?, "d") == "13-17"
 }
 
 /// Where the clips of the main track start.
