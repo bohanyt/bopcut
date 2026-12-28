@@ -52,7 +52,7 @@ priv const LINES: [str; 20] = [
     r#"reset {"clip":"a1"}: back to the middle, at its usual size"#,
     r#"copy {"clip":"a1","to":["b1","b2"]}: the settings of one clip on others; "what" is all, place or effects"#,
     r#"attach {"clip":"title","to":"card"}: goes, turns and grows with another clip; "to":"controller" makes a new one that only moves others; detach {"clip":"title"}"#,
-    r#"follow {"clip":"hat","video":"v1","points":[[0,0.4,0.2],[0.5,0.42,0.2]]}: stays by a point of a video, measured as [second, x, y, size, turn]; "on":true puts it on the point; "size" and "turn" let it grow and turn along"#,
+    r#"follow {"clip":"hat","video":"v1","points":[[0,0.4,0.2],[0.5,0.42,0.2]]}: stays by a point of a video, measured as [second, x, y, size, turn]; with "at" and "point":[0.4,0.2] the answer says what to measure; "on":true puts it on the point; "size" and "turn" let it grow and turn along"#,
     r#"reverse {"clip":"a1"}; stabilize {"clip":"a1","strength":"medium"}; "on":false for its own file again"#,
     r#"drag {"clip":"a1","dx":40,"snap":8}, resize {"clip":"a1","handle":"right","times":1.2}, turn {"clip":"a1","by":15}: what the handles in the preview do"#,
     r#""at" is a second of the timeline: a setting with keyframes gets one there. Without it, all its keyframes go along."#,
