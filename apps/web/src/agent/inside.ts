@@ -32,3 +32,15 @@ export async function fileInside(root: string, ...parts: string[]): Promise<stri
 		throw error;
 	}
 }
+
+/** Whether it is a folder under `root` (or `root` itself): false too for a folder outside it, also one a link leads to. */
+export async function isFolderInside(root: string, folder: string): Promise<boolean> {
+	try {
+		const base = await fs.realpath(root);
+		const found = await fs.realpath(path.join(base, folder));
+		const relative = path.relative(base, found);
+		return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative) && (await fs.stat(found)).isDirectory();
+	} catch {
+		return false;
+	}
+}

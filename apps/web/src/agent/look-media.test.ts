@@ -68,6 +68,15 @@ test("the arguments: names, seconds for videos only, and what is wrong with othe
 	expect(() => parseLook({ files: ["a.jpg", "b.jpg"], area: [0, 0, 0.5, 0.5] })).toThrow("area is for one file");
 });
 
+test("a folder is told apart from a file outside the files folder", async () => {
+	const { value } = await look({ files: ["red.png", "art", "../workspace"] });
+	expect(value.cells.map(({ file }) => file)).toEqual(["red.png"]);
+	expect(value.skipped).toEqual([
+		{ file: "art", why: "It is a folder; find_media with it as folder lists its files." },
+		{ file: "../workspace", why: "It is outside AGENT_FILES_ROOT; find_media lists the files there are." },
+	]);
+});
+
 test("a sheet has every file with its number, name and real size, and leaves out what has no picture", async () => {
 	const { value, picture: data } = await look({ files: ["red.png", "art/tall.jpg", "tiny.png", "phone.jpg", "broken.png", "song.mp3", "chair.glb", "gone.png", "../secret.png", { file: "red.png", at: 1 }] });
 	expect(value.cells).toEqual([

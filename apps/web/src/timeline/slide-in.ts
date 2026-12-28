@@ -1,10 +1,11 @@
 // The way a slide (or whip) transition moves the clip after the cut in: two position keys on that clip, which
 // belong to the transition and go with it (pure).
 import { isScalarChannel } from "@/animation/interpolation";
-import { getChannel, removeElementKeyframe } from "@/animation/keyframes";
+import { getChannel, removeElementKeyframe, scaleAnimationTimes } from "@/animation/keyframes";
 import type { CurveHandle, ScalarAnimationKey, ScalarChannel } from "@/animation/types";
 import type { TimelineElement } from "@/timeline";
 import { type Canvas, SLIDE_IN, type TransitionType } from "@/timeline/transition-types";
+import { roundMediaTime } from "@/wasm";
 
 /** The keys of one position of an element, in time order. */
 function keysOf(element: TimelineElement, path: string) {
@@ -56,6 +57,44 @@ export function withSlideInKept({ now, ...was }: SlidInto & { now: TimelineEleme
 	const keys = [...slide.keys, ...rest].sort((a, b) => a.time - b.time);
 	if (keys.length === channel.keys.length && keys.every((key, i) => key.id === channel.keys[i].id && key.time === channel.keys[i].time)) return now;
 	return { ...now, animations: { ...now.animations, [slide.path]: { ...channel, keys } } } as TimelineElement;
+}
+
+/** Whether the clip comes in with the part all the way: both arrive as the part ends. */
+export function slideArrives({ element, part, type }: SlidInto): boolean {
+	const slide = slideInOf({ element, part, type });
+	return slide !== undefined && [slide.keys[1], keysOf(part, slide.path).at(-1)!].every((key) => Math.abs(key.time - part.duration) <= 1);
+}
+
+/**
+ * The slide of a transition that an edit made shorter: the clip `now` (`element` before the edit) and the part `partNow`
+ * (`part` before it) both arrive as that part ends, side by side all the way. The clip's other keys stay, but for the one
+ * a cut inside the slide left at its end. Undefined when a person moved the keys of one of the two or put one between them.
+ */
+export function slideMadeShorter({ element, part, type, now, partNow }: SlidInto & { now: TimelineElement; partNow: TimelineElement }): { element: TimelineElement; part: TimelineElement } | undefined {
+	const slide = slideInOf({ element, part, type });
+	const channel = slide && (now.animations?.[slide.path] as ScalarChannel | undefined);
+	if (!slide || !channel) return undefined;
+	const [first, second] = slide.keys, own = keysOf(element, slide.path), leaving = keysOf(part, slide.path), left = keysOf(partNow, slide.path);
+	const atEnd = (key: ScalarAnimationKey) => Math.abs(key.time - part.duration) <= 1;
+	if (leaving.length !== 2 || left.length !== 2 || left[0].time !== 0 || own[1].id !== second.id || !atEnd(second) || !atEnd(leaving[1])) return undefined;
+	const before = new Set(own.map(({ id }) => id)), ofCut = (key: ScalarAnimationKey) => !before.has(key.id) && Math.abs(key.time - now.duration) <= 1;
+	const arrives = channel.keys.find(({ id }) => id === second.id);
+	// The edit changed the slide's own keys as well (unless they are as this makes them already).
+	if (!channel.keys.some(({ time, value }) => time === 0 && value === first.value)) return undefined;
+	if (arrives ? (arrives.time !== second.time && arrives.time !== partNow.duration) || arrives.value !== second.value : !channel.keys.some(ofCut)) return undefined;
+	const shorter = (handle: CurveHandle): CurveHandle => ({ ...handle, dt: roundMediaTime({ time: (handle.dt * partNow.duration) / second.time }) });
+	const rest = channel.keys.filter((key) => key.id !== first.id && key.id !== second.id && key.time !== partNow.duration && !ofCut(key));
+	const keys = [
+		{ ...first, ...(first.rightHandle && { rightHandle: shorter(first.rightHandle) }) },
+		{ ...second, time: partNow.duration, ...(second.leftHandle && { leftHandle: shorter(second.leftHandle) }) },
+		...rest,
+	].sort((a, b) => a.time - b.time);
+	return {
+		element: { ...now, animations: { ...now.animations, [slide.path]: { ...channel, keys } } } as TimelineElement,
+		// A part that goes on from less footage has its keys closer together already.
+		part: Math.abs(left[1].time - partNow.duration) <= 1 ? partNow
+			: { ...partNow, animations: scaleAnimationTimes({ animations: partNow.animations, factor: partNow.duration / left[1].time }) } as TimelineElement,
+	};
 }
 
 /**
