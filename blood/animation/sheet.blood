@@ -293,6 +293,8 @@ pub fn setting_now(p: project.Project, s: project.Scene, ids: Vec<str>, name: st
         out.limits = f.limits
         if follows_other(lanes_of(c, f)) { out.follows = true }
         let x = plain_value(c, f, at.sub(c.start).clamp(tempo.Time.ZERO, c.duration))
+        // A size of both sides is shown without its sign, which only mirrors.
+        if found.len() > 1 { if x.number() is .Some(n) { x = .Number(std.f64.abs(n)) } }
         if out.value is .Some(was) { if was != x { differs = true } }
         out.value = .Some(x)
         if here(c, at) is .Some(time) {
@@ -359,7 +361,7 @@ priv fn key_json(f: Found, time: tempo.Time, x: project.Value) -> str {
 priv fn value_json(x: project.Value) -> str { if x is .Number(n) { exact(n) } else { said_as_json(x) } }
 
 /// Sets a setting of the clips. One with keyframes gets one at the playhead, so the playhead has to be over the clip.
-/// The two sides of a size keep their proportion.
+/// The two sides of a size keep their proportion, and a mirrored one stays mirrored.
 pub fn Turn.set(mut t: Turn, sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, name: str, at: tempo.Time, x: project.Value) fails { Stop } {
     for id in ids {
         let c = s.clip(id) ?? continue
@@ -369,7 +371,7 @@ pub fn Turn.set(mut t: Turn, sheet: Sheet, p: project.Project, s: project.Scene,
         let base = plain_value(c, found[0], time ?? tempo.Time.ZERO).number() ?? 0.0
         for f in found {
             let to = x.clone()
-            if found.len() > 1 && base != 0.0 { if x.number() is .Some(n) { to = .Number((plain_value(c, f, time ?? tempo.Time.ZERO).number() ?? base) * n / base) } }
+            if found.len() > 1 && base != 0.0 { if x.number() is .Some(n) { to = .Number((plain_value(c, f, time ?? tempo.Time.ZERO).number() ?? base) * n / std.f64.abs(base)) } }
             let v = for_clips(s, one)
             if lanes_of(c, f)[0].channel.keys.is_empty() {
                 v.text("set", f.path)
