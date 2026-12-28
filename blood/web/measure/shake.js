@@ -5,6 +5,8 @@ import { halves } from "./match.js";
 
 /** One spot is looked for in each field of so many across; and how far around it is compared, in points. */
 const ACROSS = 14;
+/** Fields down, for who is trusted. */
+const FIELDS = 8;
 const AROUND = 6;
 /** A spot must have this much to hold on to, in steps of light a point, in the direction with the least. */
 const CORNER = 0.8;
@@ -12,7 +14,7 @@ const CORNER = 0.8;
 const ALIKE = 0.6;
 /** So many points a spot may be off what the others say, at first. */
 const OFF = 1.2;
-const CLOSE = 0.3;
+const CLOSE = 0.5;
 const GUESSES = 160;
 
 /** The best spot of each field: where the light changes most in every direction. */
@@ -164,12 +166,12 @@ function fitted(pairs, weights) {
 }
 const offOf = ([dx, dy, a, b], [x, y, u, v]) => Math.hypot(dx + a * x - b * y - u, dy + b * x + a * y - v);
 
-/** How well a move says where the spots went. Close counts twice. */
+/** How well a move says where the spots went, each heard as much as it is trusted: its fifth number. */
 export function heard(move, pairs) {
 	let sum = 0;
 	for (const pair of pairs) {
 		const off = offOf(move, pair);
-		sum += Math.max(0, 1 - off / OFF) + Math.max(0, 1 - off / CLOSE);
+		sum += (pair[4] ?? 1) * (Math.max(0, 1 - off / OFF) + 0.5 * Math.max(0, 1 - off / CLOSE));
 	}
 	return sum;
 }
@@ -191,16 +193,18 @@ export function agreed(pairs) {
 	let [move, most] = [null, -1];
 	for (const [, guess] of guesses.slice(0, 12)) {
 		let one = guess;
-		for (const limit of [0.9, 0.7, 0.5, 0.5, 0.5]) one = fitted(pairs, nearTo(one, pairs, limit)) ?? one;
+		for (const limit of [OFF, 0.9, 0.9]) one = fitted(pairs, nearTo(one, pairs, limit)) ?? one;
 		const sum = heard(one, pairs);
 		if (sum > most) [move, most] = [one, sum];
 	}
 	if (!move) return { move: [0, 0, 1, 0], share: 0 };
-	// And as exactly as the spots themselves are.
-	for (let round = 0; round < 4; round++) {
-		const offs = pairs.map((pair) => offOf(move, pair)).filter((off) => off < 0.5).sort((a, b) => a - b);
+	// And as exactly as the spots themselves are: what is some times as far off as is usual is far.
+	let limit = OFF;
+	for (let round = 0; round < 6; round++) {
+		const offs = pairs.map((pair) => offOf(move, pair)).filter((off) => off < limit).sort((a, b) => a - b);
 		if (offs.length < 4) break;
-		move = fitted(pairs, nearTo(move, pairs, Math.min(0.5, Math.max(0.05, 3.5 * offs[offs.length >> 1])))) ?? move;
+		limit = Math.min(OFF, Math.max(0.05, 3.5 * offs[offs.length >> 1]));
+		move = fitted(pairs, nearTo(move, pairs, limit)) ?? move;
 	}
 	return { move, share: pairs.filter((pair) => offOf(move, pair) < OFF / 2).length / pairs.length };
 }
@@ -208,7 +212,7 @@ export function agreed(pairs) {
 const nearTo = (move, pairs, limit) =>
 	pairs.map((pair) => {
 		const off = offOf(move, pair) / limit;
-		return off < 1 ? (1 - off * off) ** 2 : 0;
+		return off < 1 ? (pair[4] ?? 1) * (1 - off * off) ** 2 : 0;
 	});
 
 /** Goes through the pictures of a film: `next` answers how the picture moved since the one before, about its middle. */
@@ -216,6 +220,29 @@ export class Shake {
 	#before = null;
 	#spots = [];
 	#guess = [0, 0, 1, 0];
+	/**
+	 * How far the fields of the picture can be trusted to go with the camera: less where somebody went another way in the
+	 * pictures before. For a moment he can go the very way of the camera, and then nothing else tells him from it.
+	 */
+	#trust = null;
+
+	#field = ({ width, height }, x, y) => Math.max(0, Math.min(FIELDS - 1, Math.floor((y / height) * FIELDS))) * ACROSS + Math.max(0, Math.min(ACROSS - 1, Math.floor((x / width) * ACROSS)));
+
+	#trusted(picture, x, y) {
+		return this.#trust ? Math.max(0.1, this.#trust[this.#field(picture, x, y)]) : 1;
+	}
+
+	#learn(picture, { move, pairs }) {
+		const before = this.#trust ?? new Float32Array(ACROSS * FIELDS).fill(1);
+		const [sum, n] = [new Float32Array(before.length), new Float32Array(before.length)];
+		for (const pair of pairs) {
+			const at = this.#field(picture, pair[2] + (picture.width - 1) / 2, pair[3] + (picture.height - 1) / 2);
+			sum[at] += offOf(move, pair) < OFF / 2 ? 1 : 0;
+			n[at]++;
+		}
+		// A field without a spot is as its neighbours were: it slowly becomes trusted again.
+		this.#trust = before.map((trust, i) => 0.7 * trust + 0.3 * (n[i] ? sum[i] / n[i] : 1));
+	}
 
 	/** `x`, `y` in points of the small picture, `turn` in degrees clockwise, `scale` 1 for as near as before, `sure` 0 to 1. */
 	next(picture) {
@@ -231,7 +258,7 @@ export class Shake {
 			for (const [x, y] of spots) {
 				const [u, v] = [x - mx, y - my];
 				const to = moved(before, pictures, [x, y], [guess[0] + (guess[2] - 1) * u - guess[3] * v, guess[1] + guess[3] * u + (guess[2] - 1) * v]);
-				if (to) pairs.push([u, v, to[0] - mx, to[1] - my]);
+				if (to) pairs.push([u, v, to[0] - mx, to[1] - my, this.#trusted(picture, x, y)]);
 			}
 			return { pairs, ...agreed(pairs) };
 		};
@@ -247,11 +274,13 @@ export class Shake {
 		if (sure < 0.15) {
 			// Nothing says how it moved: another scene, or a plain picture.
 			this.#guess = [0, 0, 1, 0];
+			this.#trust = null;
 			return { x: 0, y: 0, turn: 0, scale: 1, sure: 0 };
 		}
 		this.#guess = best.move;
 		/** For the checks: where each spot was and is, from the middle. */
 		this.pairs = best.pairs;
+		this.#learn(picture, best);
 		const [x, y, a, b] = best.move;
 		return { x, y, turn: (Math.atan2(b, a) * 180) / Math.PI, scale: Math.hypot(a, b), sure };
 	}
