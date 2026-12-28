@@ -205,7 +205,9 @@ priv fn line_up(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
             }
         }
         if !one.why.is_empty() {
-            let name = if s.clip(one.clip) is .Some(c) { c.name.clone() } else { one.clip.clone() }
+            // A person knows it by its name, an agent by its id.
+            let name = one.clip.clone()
+            if by_person { if s.clip(one.clip) is .Some(c) { if !c.name.is_empty() { name = c.name.clone() } } }
             told.push("${name}: ${in_words(why_line(one.why), id)}")
         }
         out.push(move one)
