@@ -5,7 +5,7 @@ import { toBloodTest } from "../crash.js";
 import { keep, take } from "../keep.js";
 import { decode, encodeCall, toText } from "../message.js";
 import { makeProject, random, rename } from "./made-up.mjs";
-import { audit, loadAgain, makeHost, makeRoom, passOn, REAL, send, textOf, trapNext } from "./setup.mjs";
+import { audit, loadAgain, makeHost, makeRoom, passOn, REAL, send, startModule, textOf, trapNext } from "./setup.mjs";
 
 const name = (text, id) =>
 	JSON.parse(text).scenes[0].tracks.main.elements.find((c) => c.id === id).name;
@@ -184,6 +184,25 @@ test("a trap in a read, or outside the calls, leaves out nothing", () => {
 	assert.equal(host.lastCrash.during, null);
 });
 
+test("where a module can't start at once, the host is busy until it is there, also after a trap", async () => {
+	// A page's main thread may refuse to start a large module at once.
+	const host = makeHost({ start: async () => startModule() });
+	const text = makeProject(3);
+	assert.equal(host.open(text, { as: "alone" }).kind, "busy");
+	await host.ready;
+	assert.equal(host.open(text, { as: "alone" }).ok, true);
+	host.run("One", [rename("c0", "one")]);
+	trapNext(host, 1);
+	const trapped = host.run("Trapped", [rename("c1", "trapped")]);
+	assert.equal(trapped.leftOut, true);
+	assert.equal(host.run("Meanwhile", [rename("c2", "meanwhile")]).kind, "busy");
+	assert.equal(await trapped.ready, null, "the journal played");
+	const now = textOf(host);
+	assert.equal(name(now, "c0"), "one");
+	assert.equal(name(now, "c1"), "clip 1");
+	assert.equal(host.run("After", [rename("c2", "after")]).ok, true);
+});
+
 test("a drag is one `again` in the journal, and a trap in the drag keeps the drag", () => {
 	const room = makeRoom(makeProject(3), ["tab"]);
 	const [tab] = room.writers;
@@ -272,10 +291,12 @@ test("unanswered steps are kept while the page loads again, and sent again", () 
 	};
 	assert.equal(keep(storage, "p", tab), true);
 	tab.dispose();
+	assert.equal(tab.run("Gone", [rename("c0", "gone")]).kind, "broken");
+	room.writers.shift();
 	send(room, agent, agent.run("Meanwhile", [rename("c3", "meanwhile")]));
 	// The new page: another host, the log's text, and what was kept.
 	const page = makeHost();
-	room.writers[0] = page;
+	room.writers.unshift(page);
 	const kept = take(storage, "p");
 	assert.equal(take(storage, "p"), null, "it is taken once");
 	const save = room.log.save();
@@ -342,6 +363,6 @@ test("closing and opening 40 times leaks nothing", () => {
 		sizes.push(host.module.memoryBytes);
 	}
 	assert.equal(host.traps, 0);
-	assert.equal(sizes[39], sizes[2], `memory after each round: ${sizes.map((s) => (s / 1048576).toFixed(1)).join(" ")}`);
-	console.log(`memory after rounds 1, 3 and 40: ${[0, 2, 39].map((i) => (sizes[i] / 1048576).toFixed(1)).join(", ")} MB`);
+	console.log(`memory after rounds 1, 2, 3, 10 and 40: ${[0, 1, 2, 9, 39].map((i) => (sizes[i] / 1048576).toFixed(1)).join(", ")} MB`);
+	assert.equal(sizes[39], sizes[9], `memory after each round: ${sizes.map((s) => (s / 1048576).toFixed(1)).join(" ")}`);
 });

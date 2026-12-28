@@ -4,8 +4,11 @@
 // A trap ends the module: after one, every later call on the same project traps too. So a call that
 // throws marks the module dead and throws `Trap` with the module's own record of what went wrong.
 
-/** The module takes about 13 times a file's size while it opens it. */
-export const OPEN_FACTOR = 14;
+/**
+ * The module takes 14 to 16 times a file's size while it opens it: the more clips in a megabyte,
+ * the more.
+ */
+export const OPEN_FACTOR = 16;
 /** Memory is grown ahead by at least this much, so that the module seldom has to grow it itself. */
 export const STEP_BYTES = 16 * 1024 * 1024;
 const PAGE = 65536;
@@ -145,15 +148,17 @@ export class Module {
 	 * function with the same form; `more` are numbers it takes after the bytes.
 	 */
 	call(bytes, export_ = this.names.call, ...more) {
+		if (typeof this.exports[export_] !== "function")
+			throw Error(`this module has no ${export_}`);
 		const answer = this.#guard(() => {
 			const { exports } = this;
 			const at = this.#put(bytes);
-			const length = exports[export_](this.handle, at, bytes.length, ...more);
+			const length = exports[export_](this.handle, at, bytes.length, ...more) >>> 0;
 			exports.blood_free(at, Math.max(bytes.length, 1));
 			const room = Math.max(length, 1);
 			const out = exports.blood_alloc(room, 16) >>> 0;
 			if (!out) throw Error("the module has no room for the answer");
-			const copied = exports[this.names.answer](this.handle, out, length);
+			const copied = exports[this.names.answer](this.handle, out, length) >>> 0;
 			if (copied !== length)
 				throw Error(`the answer has ${length} bytes, ${copied} came out`);
 			const copy = new Uint8Array(exports.memory.buffer, out, length).slice();

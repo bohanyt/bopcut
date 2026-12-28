@@ -1,0 +1,52 @@
+name: Blood host
+
+# The module of one project (blood/core) and the host that owns it (blood/web/host): builds both
+# modules and runs every check of the host against the real one. The modules and the log are kept
+# for a few days under "Artifacts".
+on:
+  workflow_dispatch:
+  push:
+    branches: [blood-host]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-host-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: blood
+
+jobs:
+  host:
+    name: build the module and check the host
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Install the compiler
+        run: sh check/install-compiler.sh "$RUNNER_TEMP/blood"
+
+      # The compiler refuses a cache inside the repository.
+      - name: Build and check
+        run: |
+          set -o pipefail
+          sh web/host/tests/run.sh 2>&1 | tee "$RUNNER_TEMP/host.log"
+          cp "$RUNNER_TEMP/host.log" web/host/tests/out/host.log
+        env:
+          BLOOD_DB: ${{ runner.temp }}/blood-db
+
+      - name: Keep the modules and the log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-host
+          path: blood/web/host/tests/out
+          retention-days: 7
+          if-no-files-found: ignore

@@ -31,7 +31,11 @@ function rawText(text) {
 	return `r${fence}"${text}"${fence}`;
 }
 
-export function toBloodTest(crash) {
+/**
+ * `forced`: the trap was made on purpose by a check, so the call that trapped passes in the VM, and
+ * the test asks for that.
+ */
+export function toBloodTest(crash, { forced = false } = {}) {
 	if (crash.crash !== CRASH_FORMAT)
 		throw Error(`this crash file has format ${crash.crash}, ${CRASH_FORMAT} is read`);
 	const trap = crash.trap
@@ -53,6 +57,12 @@ export function toBloodTest(crash) {
 		lines.push(
 			"    // The trap was outside these calls. This shows that they play, and where the project stood.",
 			`    assert s.ask(r#"{"v":1,"do":"state"}"#).starts_with(r#"{"v":1,"ok":true"#)`,
+		);
+	else if (forced)
+		lines.push(
+			"    // A check made this call trap on purpose. Here it has to pass.",
+			`    let said = s.ask(${rawText(crash.during)})`,
+			`    assert said.starts_with(r#"{"v":1,"ok":true"#)`,
 		);
 	else
 		lines.push(

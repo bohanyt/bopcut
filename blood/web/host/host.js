@@ -147,7 +147,7 @@ export class Host {
 		return this.#ask("close", encodeCall("close")).head;
 	}
 
-	/** Lets go of the module too. */
+	/** Lets go of the module too. Only `open` brings this host back. */
 	dispose() {
 		this.journal.clear();
 		this.pending.clear();
@@ -157,6 +157,7 @@ export class Host {
 		} catch {
 			// It was dead already.
 		}
+		this.broken = "this host was let go";
 	}
 
 	/** Memory never shrinks inside a module: a much smaller file gets a new one. */

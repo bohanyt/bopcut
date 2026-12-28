@@ -17,7 +17,7 @@ export const clip = (i) => ({
 });
 
 /** The text of a project file with `clips` clips on its main track. */
-export function makeProject(clips = 3) {
+export function makeProject(clips = 3, make = clip) {
 	return JSON.stringify({
 		version: 31,
 		metadata: {
@@ -40,7 +40,7 @@ export function makeProject(clips = 3) {
 						type: "video",
 						muted: false,
 						hidden: false,
-						elements: Array.from({ length: clips }, (_, i) => clip(i)),
+						elements: Array.from({ length: clips }, (_, i) => make(i)),
 					},
 					audio: [],
 				},
@@ -57,10 +57,32 @@ export function makeProject(clips = 3) {
 	});
 }
 
-/** A project file of at least `bytes` bytes. */
+/** A clip with as much on it as a worked-on clip of a real project has: about 1.6 KB. */
+export function fullClip(i) {
+	const params = { "transform.positionX": 0, opacity: 1, volume: 0 };
+	for (const part of ["color", "crop", "shadow", "stroke", "glow", "curve"])
+		for (const side of ["a", "b", "c", "d", "e"]) params[`${part}.${side}`] = (i % 17) / 16;
+	return {
+		...clip(i),
+		params,
+		effects: [1, 2, 3].map((n) => ({
+			id: `e${i}-${n}`,
+			type: n === 1 ? "blur" : "lut",
+			params: { intensity: n * 4, mix: 0.5, look: `look number ${n} of clip ${i}` },
+			enabled: true,
+		})),
+		animations: {
+			"transform.scale": {
+				keys: [0, 1, 2, 3].map((n) => ({ id: `k${i}-${n}`, time: n * 30000, value: 1 + n / 10 })),
+			},
+		},
+	};
+}
+
+/** A project file of at least `bytes` bytes, of clips as full as real ones. */
 export function makeProjectOfSize(bytes) {
-	const one = JSON.stringify(clip(100000)).length + 1;
-	return makeProject(Math.ceil(bytes / one));
+	const one = JSON.stringify(fullClip(100000)).length + 1;
+	return makeProject(Math.ceil(bytes / one), fullClip);
 }
 
 export const rename = (id, to) => ({
