@@ -3050,6 +3050,7 @@ export const en = {
 	"aiTool.candidates": "proposing footage",
 	"aiTool.candidatesRead": "reading your footage picks",
 	"aiTool.mediaSearch": "searching your files",
+	"aiTool.mediaLook": "looking at your files",
 	"aiTool.timeline": "reading the timeline",
 	"aiTool.transcript": "reading the transcript",
 	"aiTool.words": "getting the words",

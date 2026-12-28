@@ -85,6 +85,19 @@ export const JOBS = {
 			"Leave it at least 2 seconds on screen, longer for a long line. get_frames in the middle of it.",
 		],
 	},
+	"put-on": {
+		what: "a cut-out head, a hat or a label on a spot of a photo",
+		steps: [
+			"look_at_media {files: [photo, head], grid: true}. Read off the lines, in fractions: the spot on the photo (the middle of the face), and which point of the head goes there. Hard to see? One file, with area.",
+			`submit_draft: ${JSON.stringify([
+				{ op: "add", track: { name: "Main" }, element: { agent_id: "photo", name: "Photo", asset: { path: "photo.jpg", type: "image", name: "Photo" }, start: 0, duration: 4 } },
+				{ op: "add", track: { name: "Head", type: "video", index: 0 }, element: { agent_id: "head", name: "Head", asset: { path: "head.png", type: "image", name: "Head" }, start: 0, duration: 4, place: { on: "photo", point: { x: 0.68, y: 0.38 }, its: { x: 0.52, y: 0.55 }, width: 0.3 } } },
+			])}`,
+			"width: how wide the whole head file gets, 1 = the photo. Face 0.2 wide, head fills 0.75 of its file (drawn[2]): 0.2 / 0.75 = 0.27.",
+			"placed in the answer: where it is. It follows the photo: move or zoom only that. Other spot: set with place.",
+			"What moves inside a video: op follow-point.",
+		],
+	},
 	music: {
 		what: "music under a voice",
 		steps: [

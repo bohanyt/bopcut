@@ -59,6 +59,8 @@ bun run agent join-recording --folder recordings/ndi --plan
 bun run agent candidates --project-id ID --propose candidates.json
 bun run agent candidates --project-id ID --media talk.mp4 --propose moments.json
 bun run agent find-media --query "crowd night" --type video
+bun run agent look art/photo.jpg art/head.png footage/night.mp4 --at 2.5 --grid
+bun run agent look art/photo.jpg --area 0.5,0.2,0.3,0.3 --grid
 bun run agent assemble --script script.txt --plan plan.json --submit --project-id ID
 bun run agent import --file bundle/part-2.json
 bun run agent update-project --project-id ID --folder episode-3-v2 --check

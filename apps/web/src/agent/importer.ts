@@ -102,7 +102,11 @@ export function buildBundleScenes({ bundle, media, sceneId }: { bundle: Bundle; 
 		scenes: ruled, motions: ctx.motions, defaultSceneId: sceneId,
 		wordsFor: (mediaId) => [...media.values()].find(({ id }) => id === mediaId)?.words,
 	});
-	const [{ tracks: attached }, ...nested] = scenesUpToDate(attachAgentClips(moved, ctx.attachments));
+	const [{ tracks: attached }, ...nested] = scenesUpToDate(attachAgentClips(moved, ctx.attachments, {
+		canvas: ctx.canvas,
+		sizeOf: (mediaId) => { const file = [...media.values()].find(({ id }) => id === mediaId); return file?.width && file.height ? { width: file.width, height: file.height } : undefined; },
+		isModel: (mediaId) => [...media.values()].some(({ id, type }) => id === mediaId && type === "model"),
+	}));
 	return { tracks: attached, scenes: nested };
 }
 
