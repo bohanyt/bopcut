@@ -36,6 +36,7 @@ priv fn again(p: project.Project, name: str, v: feature.Values) -> feature.Reply
         "beats" => beats(doc.root(), p)?,
         "duck" => duck(doc.root(), p)?,
         "choose_take" => choose_take(doc.root(), p)?,
+        "typing" => typing(doc.root(), p)?,
         _ => .Unknown,
     }
     done

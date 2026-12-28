@@ -27,7 +27,7 @@ test "the tab lists the long recordings, then the moments with the best one firs
     assert shown(c, with(r#"{"place":"bin","clips":[]}"#, FILES)) == "|text find=title|button find:rec=|button find:tune=|"
     assert shown(c, with(r#"{"place":"bin","clips":["song"]}"#, FILES)).starts_with("|text find=title|button find:tune=|button find:rec=|")
     assert shown(c, r#"{"place":"bin","clips":[]}"#) == "|text none=quiet|"
-    let _ = send(mut c, "find", with(r#"{"media":"rec","keep":true}"#, LAUGH))
+    let _ = send(mut c, "find", with(r#"{"media":"rec","keep":true}"#, "$LAUGH,${loud_at(60, 63, "[]")}"))
     let parts = shown(c, with(r#"{"place":"bin","clips":[]}"#, FILES))
     assert parts.contains("|text moments=title|more m:m1=8.2 s|text why:m1=quiet|button take:m1=|button same:m1=|button add:m1=|button keep:m1=|button no:m1=|number from:m1=57.8|number to:m1=66|field title:m1=haha stop it.|end end:m1=|")
     let _ = pushed(mut c, "no:m1", FILES)

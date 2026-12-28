@@ -147,9 +147,11 @@ priv fn offer(ask: std.json.DocNode, p: project.Project, media: str, new: Vec<Mo
             let one = m.clone()
             one.by_person = person
             one.state = .Waiting
-            if all.find_index({ x => x.media == m.media && x.whole.from == m.whole.from && x.whole.to == m.whole.to && x.title == m.title && x.state == .Waiting }) is .Some(i) {
+            if all.find_index({ x => x.media == m.media && std.f64.abs(x.whole.from - m.whole.from) < 0.001 && std.f64.abs(x.whole.to - m.whole.to) < 0.001 && x.title == m.title && x.state == .Waiting }) is .Some(i) {
                 one.id = all[i].id.clone()
                 stay.push(one.id.clone())
+                // The same passage, for another reason or without its silences now.
+                if moment_json(one) != moment_json(all[i]) { edits.push(set_moment(one)) }
             } else {
                 one.id = "m$next"
                 next += 1

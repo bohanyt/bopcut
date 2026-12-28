@@ -33,16 +33,13 @@ priv struct Hearing {
 priv struct Cut { from: f64, to: f64, kind: str, after: str, before: str }
 
 /// Where a stretch of a file lies on the timeline, as far as the clip plays it.
-priv fn on_timeline(c: project.Clip, speed: picture.Speed, x: Span) -> Option<Span> {
-    let a = speed.clip_at(x.from * tempo.SECOND.to_f64())
-    let b = speed.clip_at(x.to * tempo.SECOND.to_f64())
-    let length = c.duration.ticks.to_f64()
+priv fn on_timeline(c: project.Clip, x: Span) -> Option<Span> {
+    let a = timeline.shown_time(c, tempo.Time.seconds(x.from))
+    let b = timeline.shown_time(c, tempo.Time.seconds(x.to))
     // Backwards the end of a word comes first.
-    let from = std.f64.clamp(std.f64.min(a, b), 0.0, length)
-    let to = std.f64.clamp(std.f64.max(a, b), 0.0, length)
-    if to <= from { return .None }
-    let zero = c.start.to_seconds()
-    .Some(Span { from: zero + from / tempo.SECOND.to_f64(), to: zero + to / tempo.SECOND.to_f64() })
+    let from = a.min(b).max(c.start)
+    let to = a.max(b).min(c.end())
+    if to > from { .Some(Span { from: from.to_seconds(), to: to.to_seconds() }) } else { .None }
 }
 
 priv fn hear(ask: std.json.DocNode, s: project.Scene, person: bool) -> Hearing fails { No } {
@@ -66,7 +63,6 @@ priv fn hear(ask: std.json.DocNode, s: project.Scene, person: bool) -> Hearing f
             }
             any = true
             let file = file_of(c)
-            let speed = picture.Speed.new(c.retime, c.trim_start)
             let words = words_of(ask, file)
             let loud = loud_of(ask, file)
             let is_music = named.contains(c.id) || named.contains(file)
@@ -80,14 +76,14 @@ priv fn hear(ask: std.json.DocNode, s: project.Scene, person: bool) -> Hearing f
                 continue
             }
             for w in words {
-                if on_timeline(c, speed, Span { from: w.from, to: w.to }) is .Some(x) { out.words.push(Spoken { text: w.text.clone(), from: x.from, to: x.to, filler: is_filler(w.text) }) }
+                if on_timeline(c, Span { from: w.from, to: w.to }) is .Some(x) { out.words.push(Spoken { text: w.text.clone(), from: x.from, to: x.to, filler: is_filler(w.text) }) }
             }
             if loud.quiet.is_empty() { continue }
             out.checked += 1
             let whole = Span { from: 0.0, to: if c.source_duration is .Some(all) { all.to_seconds() } else { loud.levels.len().to_f64() * loud.step } }
             for v in without_spans(whole, loud.quiet) {
                 if v.to - v.from < CLICK { continue }
-                let x = on_timeline(c, speed, v) ?? continue
+                let x = on_timeline(c, v) ?? continue
                 // Without words what is heard stands for them.
                 if words.is_empty() { out.words.push(Spoken { text: "", from: x.from, to: x.to, filler: false }) } else { out.voices.push(x) }
             }
