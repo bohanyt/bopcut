@@ -1,10 +1,12 @@
 // The actions of the check. kit.mjs says how they are written.
 import { on, clip, main, add, text, sound, set, act, say, animation, looks, place, keyed, waits, film, transition, WORDS, caption } from "./kit.mjs";
 import { exportScripts } from "./scripts-export.mjs";
+import { handoverScripts } from "./scripts-handover.mjs";
 import { placeScripts } from "./scripts-place.mjs";
 import { reviewScripts } from "./scripts-review.mjs";
 import { sceneScripts } from "./scripts-scenes.mjs";
 import { soundScripts } from "./scripts-sound.mjs";
+import { tabScripts } from "./scripts-tabs.mjs";
 
 export const scripts = [
 	{
@@ -367,4 +369,6 @@ export const scripts = [
 	...sceneScripts,
 	...exportScripts,
 	...reviewScripts,
+	...tabScripts,
+	...handoverScripts,
 ];
