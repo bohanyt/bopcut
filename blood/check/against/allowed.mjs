@@ -66,6 +66,8 @@ export const allowed = [
 	},
 	{ ...captions, action: "cut a part of it", at: at("/trimEnd"), when: (d) => d.now === 0, why: "the words that were cut off are gone, so there is nothing to make the caption longer with" },
 
+	{ script: /^captions-/, action: "captions in the usual style", at: at("/params/text\\.style"), when: (d) => d.old === undefined, why: "a text keeps the name of the style it wears, so that the page can show which one it is" },
+
 	// Sound
 	{ script: "sound-effects", action: "no effect", at: at("/params/audioEffectAmount"), when: (d) => d.now === undefined, why: "an effect that is taken out takes its settings along" },
 	{
@@ -88,4 +90,5 @@ export const allowed = [
 
 	// Export
 	{ script: /^export-check/, at: /finds/, when: (d) => d.now.replace("empty-start, ", "") === d.old, why: "an empty start is told by the check too; the first editor tells it only after the export" },
+	{ script: "export-bits", action: "very_high 720", at: /^\/bits of a second$/, when: (d) => Math.abs(d.now - d.old) < 0.011, why: "a hundredth of a megabit a second; no encoder comes that near" },
 ];
