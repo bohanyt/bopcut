@@ -1,0 +1,192 @@
+/// The message for transitions: into one clip, into several, or at every cut of a track.
+namespace looks
+
+priv fn mover_names() -> str { std.text.join([x.name.clone() for x in MOVERS], ", ") }
+
+priv fn mover_of(name: str) -> Option<str> {
+    let usual = match name {
+        "fade" | "dissolve" | "cross-dissolve" => "crossfade",
+        "slide" | "push" => "slide-left",
+        "zoom" => "zoom-in",
+        "black" | "dip-to-black" | "fade-to-black" => "dip",
+        "white" | "dip-to-white" => "flash",
+        "filmburn" => "film-burn",
+        _ => name.clone(),
+    }
+    if MOVERS.any({ x => x.name == usual }) { .Some(usual) } else { .None }
+}
+
+/// Adds a transition into clips, changes the one they have, or takes it away with "kind":"none". What a change leaves
+/// out stays as it is.
+priv fn transition(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let is_all = animation.flag_in(ask, "all")? ?? false
+    let ids = if is_all { cuts_of(ask, s)? } else { animation.clips_of(ask, s)? }
+    let sent = feature.text(ask, "kind")
+    if feature.has(ask, "kind") && sent != Option.Some("none") && mover_of(sent ?? "").is_none() { fail animation.stop("There is no transition \"${sent ?? ""}\". Send \"kind\" with one of: ${mover_names()}, or none.") }
+    let after = p.clone()
+    let edits: Vec<project.Edit> = []
+    let done: Vec<str> = []
+    let gone: u64 = 0
+    let last: Option<Made> = .None
+    let kind = ""
+    let first_why = ""
+    let left_out: Vec<str> = []
+    for id in ids {
+        let now = after.scene(s.id) ?? fail animation.stop(animation.NO_SCENE)
+        let more: Vec<project.Edit> = []
+        if sent == Option.Some("none") {
+            let parts = parts_of(now, id)
+            gone += parts.len()
+            more = without(ask, p, now, id)?
+        } else {
+            let wish = wished(ask, now, id)?
+            kind = wish.kind.clone()
+            let one = try replaced(ask, p, now, id, wish)
+            match move one {
+                .Ok(m) => {
+                    more = [e.clone() for e in m.edits]
+                    last = .Some(m)
+                }
+                .Err(why) => {
+                    // At every cut, those that can't have one are left out and named.
+                    if !is_all { fail why }
+                    if first_why.is_empty() { first_why = why.why.clone() }
+                    left_out.push(id.clone())
+                    continue
+                }
+            }
+        }
+        let applied = try after.apply_all(more.clone())
+        if applied is .Err(why) { fail animation.stop("The transition into \"${id}\" can't be made: ${why.message()}.") }
+        done.push(id.clone())
+        edits.append_move(more)
+    }
+    let v = feature.Values.new()
+    if sent == Option.Some("none") {
+        animation.put_clips(mut v, done)
+        v.count("removed", gone)
+        // Asking for no transition where there is none is no mistake.
+        if gone == 0 { return feature.says(v) }
+        return animation.step(ask, p, "Remove transition", move edits, v)?
+    }
+    if done.is_empty() { fail animation.stop(first_why) }
+    animation.put_clips(mut v, done)
+    v.text("kind", kind)
+    if last is .Some(m) && done.len() == 1 {
+        v.number("seconds", m.length.to_seconds())
+        v.text("part", m.part)
+        if m.shortened { v.flag("shortened", true) }
+        if m.held { v.flag("held", true) }
+    }
+    if !left_out.is_empty() { v.text("warning", "left out ${std.text.join(left_out, ", ")}: ${first_why}") }
+    animation.step(ask, p, "Set transition", move edits, v)?
+}
+
+/// The clips that begin at a cut of a track: that of "track", or the main one.
+priv fn cuts_of(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { animation.Stop } {
+    let id = feature.text(ask, "track") ?? s.tracks.main.id.clone()
+    let track = s.track(id) ?? fail animation.stop("There is no track \"${id}\". Leave \"track\" out for the main one.")
+    if track.locked { fail animation.stop("The track \"${id}\" is locked, and only a person unlocks it.") }
+    let clips = track.clips.clone()
+    clips.sort_by_key { c => c.start.ticks }
+    let out: Vec<str> = []
+    for c in clips { if clip_before(s, c).is_some() && c.links.transition_of.is_none() && animation.is_shown(c) { out.push(c.id.clone()) } }
+    if out.is_empty() { fail animation.stop("The track \"${id}\" has no cut: no clip starts where another one ends.") }
+    out
+}
+
+/// What the message wants for the clip, over what its transition has now.
+priv fn wished(ask: std.json.DocNode, s: project.Scene, clip: str) -> Wish fails { animation.Stop } {
+    let now = wish_now(s, clip)
+    let kind = mover_of(feature.text(ask, "kind") ?? "") ?? (if now is .Some(was) { was.kind.clone() } else { fail animation.stop("Send \"kind\" with one of: ${mover_names()}.") })
+    let out = Wish { kind: kind.clone() }
+    if now is .Some(was) {
+        out.seconds = was.seconds
+        out.ease = was.ease
+        // The settings are those of a kind: another one begins with its own.
+        if was.kind == kind { out.settings = was.settings.clone() }
+    }
+    if animation.number_in(ask, "seconds", 0.01, 60.0)? is .Some(x) { out.seconds = std.f64.min(x, 5.0) }
+    if animation.ease_of(ask)? is .Some(ease) {
+        if ease == .Bounce || ease == .Hold { fail animation.stop("A transition goes in one way, so it can't bounce or hold. Send another \"ease\", such as ease-in-out.") }
+        out.ease = ease
+    }
+    let all = cut_settings(kind)
+    for key in animation.others_in(ask, ["kind", "seconds", "ease", "easing", "all", "track", "replace", "settings"]) {
+        let at = ask.get(key) ?? continue
+        out.settings.set(key, cut_value(all, key, at, kind)?)
+    }
+    if ask.get("settings") is .Some(inner) {
+        for key in animation.others_in(inner, []) {
+            let at = inner.get(key) ?? continue
+            out.settings.set(key, cut_value(all, key, at, kind)?)
+        }
+    }
+    out
+}
+
+priv fn cut_value(all: Vec<Known>, key: str, at: std.json.DocNode, kind: str) -> project.Value fails { animation.Stop } {
+    if all.is_empty() { fail animation.stop("${kind} has no \"${key}\": it has only \"seconds\" and \"ease\".") }
+    let x = value_of_setting(all, key, at, kind)?
+    if key == "direction" {
+        let ways = ways_of(kind)
+        if !ways.contains(x.text() ?? "") { fail animation.stop("\"direction\" of ${kind} is one of: ${std.text.join(ways, ", ")}.") }
+    }
+    x
+}
+
+/// The edits that take the transition into the clip away. After a slide the clip stands still again.
+priv fn without(ask: std.json.DocNode, p: project.Project, s: project.Scene, clip: str) -> Vec<project.Edit> fails { animation.Stop } {
+    let parts = parts_of(s, clip)
+    if parts.is_empty() { return [] }
+    animation.need_unlocked(s, parts)?
+    let ids = timeline.Ids.new("a")
+    let edits = timeline.delete(s, animation.how_of(ask, p), mut ids, parts) catch { why => fail animation.stopped(why, s) }
+    let after = with_scene(p, s, edits)?
+    let left = after.scene(s.id) ?? fail animation.stop(animation.NO_SCENE)
+    let c = left.clip(clip) ?? return edits
+    let still = c.to_owned()
+    for id in parts {
+        let part = s.clip(id) ?? continue
+        for a in part.animations {
+            let length = slide_length(a) ?? continue
+            still.animations.retain({ x => x.path != a.path || slide_length(x) != Option.Some(length) })
+        }
+    }
+    if still.animations.len() == c.animations.len() { return edits }
+    if animation.is_locked(s, clip) { fail animation.stop("\"${clip}\" is locked, and it slides in with this transition. Leave it as it is.") }
+    let all = edits.clone()
+    animation.add_changes(mut all, s.id, c, still)
+    all
+}
+
+/// Where a movement of two keys from the start on ends, as both sides of a slide have.
+priv fn slide_length(a: project.Animation) -> Option<tempo.Time> {
+    if a.path != "transform.positionX" && a.path != "transform.positionY" { return .None }
+    let .One(channel) = a.channels else { return .None }
+    if channel.keys.len() != 2 || channel.keys[0].time != tempo.Time.ZERO { return .None }
+    .Some(channel.keys[1].time)
+}
+
+/// The project with `s` as this scene is by now, and `edits` made.
+priv fn with_scene(p: project.Project, s: project.Scene, edits: Vec<project.Edit>) -> project.Project fails { animation.Stop } {
+    let after = p.clone()
+    for i in 0..after.scenes.len() { if after.scenes[i].id == s.id { after.scenes[i] = s.clone() } }
+    let done = try after.apply_all(edits.clone())
+    if done is .Err(why) { fail animation.stop("The transition there can't be taken away: ${why.message()}.") }
+    after
+}
+
+/// The transition in place of the one there is. When it can't be made, nothing changes.
+priv fn replaced(ask: std.json.DocNode, p: project.Project, s: project.Scene, clip: str, wish: Wish) -> Made fails { animation.Stop } {
+    let gone = without(ask, p, s, clip)?
+    if gone.is_empty() { return made(p, s, clip, wish)? }
+    let after = with_scene(p, s, gone)?
+    let now = after.scene(s.id) ?? fail animation.stop(animation.NO_SCENE)
+    let new = made(p, now, clip, wish)?
+    let all = gone
+    all.append_move(new.edits.clone())
+    new.edits = move all
+    new
+}

@@ -1,0 +1,170 @@
+/// The messages "animation.NAME". Each works on one "clip" or on a list of "clips", all of them or none, as one step.
+/// Times are seconds from the start of the clip. `README.md` has them all.
+namespace animation
+
+pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
+    let _ = body.len()
+    answer(name, ask, p) catch { why => feature.refuses(why.why) }
+}
+
+priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    match name {
+        "kinds" => kinds(ask, p)?,
+        "read" => read(ask, p)?,
+        "keys" => put_keys(ask, p)?,
+        "move" => move_keys(ask, p)?,
+        "copy" => copy_keys(ask, p)?,
+        "delete" => delete_keys(ask, p)?,
+        "clear" => clear(ask, p)?,
+        "ease" => ease_keys(ask, p)?,
+        "set" => set_value(ask, p)?,
+        "animate" => animate(ask, p)?,
+        "loop" => loop_keys(ask, p)?,
+        "sway" => sway(ask, p)?,
+        "wiggle" => wiggle(ask, p)?,
+        "spring" => spring(ask, p)?,
+        "follow" => follow(ask, p)?,
+        "stop" => stop_moving(ask, p)?,
+        "bake" => bake(ask, p)?,
+        "shake" => shake(ask, p)?,
+        "blur" => blur(ask, p)?,
+        "zoom" => zoom(ask, p)?,
+        "attach" => attach(ask, p)?,
+        "detach" => detach(ask, p)?,
+        _ => .Unknown,
+    }
+}
+
+priv const LINES: [str; 20] = [
+    r#"keys {"clip":"a1","set":"x","keys":[[0,-500,"ease-out"],[0.5,0]]}: keyframes as [seconds, value, curve to the next]; "replace":true takes the old ones away first"#,
+    r#"set {"clip":"a1","set":"opacity","value":0.5}: a value; with keyframes, "at" says for which second"#,
+    r#"move {"clip":"a1","at":0.5,"to":1} or {"by":-0.2}: moves keyframes in time; "set" picks a setting"#,
+    r#"copy {"clip":"a1","to":["b1","b2"]}: the same keyframes on other clips"#,
+    r#"delete {"clip":"a1","at":0.5}: single keyframes; clear {"clip":"a1"}: all of them"#,
+    r#"ease {"clip":"a1","ease":"ease-out"}: the curve between keyframes"#,
+    r#"animate {"clip":"a1","in":"pop","out":"fade"}: how a clip comes and goes; "inSeconds" and "outSeconds" say how long"#,
+    r#"sway {"clip":"a1","how":"float"}: moves by itself all the time: float, rock or pulse; or "set", "amount", "seconds" for one round"#,
+    r#"wiggle {"clip":"a1","set":"turn","amount":2}: drifts at random; "perSecond" says how often"#,
+    r#"loop {"clip":"a1","set":"y"}: plays its keyframes again and again; "mirror":true goes back and forth"#,
+    r#"spring {"clip":"a1","set":"scale"}: goes past its keyframes and swings back"#,
+    r#"follow {"clip":"b2","set":"x","to":"b1","delay":0.1}: a setting goes as that of another clip"#,
+    r#"stop {"clip":"a1","set":"y"}: ends sway, wiggle, loop, spring and follow; bake turns them into keyframes"#,
+    r#"shake {"clip":"a1","at":1.2}: a hit; "kind":"hand-held" shakes softly all the time; "kind":"off" ends it"#,
+    r#"blur {"clip":"a1"}: motion blur on what moves fast; "on":false ends it"#,
+    r#"zoom {"from":3,"seconds":2,"amount":150,"x":50,"y":30}: closer to a point of the picture, x and y from 0 to 100; "clip" zooms one clip"#,
+    r#"attach {"clip":"title","to":"card"}: goes, turns and grows with another clip; detach {"clip":"title"} ends it"#,
+    r#"read {"clip":"a1"}: what moves on a clip"#,
+    r#"Several clips at once: "clips":["a1","a2"] in place of "clip"."#,
+    r#"Settings: x, y, scale, turn, opacity, volume; animation.kinds {"clip":"a1"} lists those of a clip."#,
+]
+
+/// What there is, a line each. With a clip: its settings that can move, and what they are now.
+priv fn kinds(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let v = feature.Values.new()
+    if !feature.has(ask, "clip") && !feature.has(ask, "clips") {
+        let lines: Vec<str> = [x.clone() for x in LINES]
+        lines.push("Curves: ${EASES}.")
+        lines.push("Animations:")
+        lines.append_move(preset_lines())
+        v.count("animations", preset_lines().len())
+        return .Says { values: v.done(), text: std.text.join(lines, "\n") }
+    }
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let ids = clips_of(ask, s)?
+    let lines: Vec<str> = []
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        let now: Vec<str> = []
+        for name in names_of(s, c) {
+            for f in settings_of(s, c, name)? {
+                if name == "scale" { continue }
+                now.push("${name} ${said(f.rest)}${if moves(c, f) { " (moves)" } else { "" }}")
+            }
+            if name == "scale" { now.push("scale 1 (times the size it has)") }
+        }
+        lines.push("${id} ${c.content.kind()}, ${sec(c.duration)} s: ${if now.is_empty() { "nothing can move" } else { std.text.join(now, ", ") }}")
+    }
+    put_clips(mut v, ids)
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+priv fn said(x: project.Value) -> str {
+    match x {
+        .Number(n) => num(n),
+        .Text(text) => text.clone(),
+        .Flag(on) => if on { "true" } else { "false" },
+        .Json(text) => text.clone(),
+    }
+}
+
+/// What moves on clips: a line for each clip, and one for each thing that moves on it.
+priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let ids = clips_of(ask, s)?
+    let lines: Vec<str> = []
+    let count: u64 = 0
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        lines.push("${id} ${c.content.kind()}, ${sec(c.duration)} s")
+        let before = lines.len()
+        for a in c.animations {
+            if find_setting(s, c, a.path) is .Some(f) { lines.push("  ${short_name(a.path)}: ${way_of(c, f)}") }
+        }
+        for key in ["in", "out"] {
+            let name = c.params.text("animation.${key}") ?? "none"
+            if name != "none" { lines.push("  ${key}: ${name}, ${num(length_of(c, key, key == "out"))} s") }
+        }
+        let still = c.params.number(INTENSITY) ?? 0.0
+        if still > 0.0 { lines.push("  shake: ${num(still)} all the time") }
+        if c.params.flag("motionBlur") ?? false { lines.push("  motion blur") }
+        for e in c.effects { if e.kind == "zoom" && e.enabled { lines.push("  zoom: ${num(e.params.number("amount") ?? 120.0)} %") } }
+        if c.links.attached is .Some(a) { lines.push("  goes with ${std.text.join(a.to, ", ")}") }
+        count += lines.len() - before
+        if lines.len() == before { lines.push("  nothing moves") }
+    }
+    let v = feature.Values.new()
+    put_clips(mut v, ids)
+    v.count("moving", count)
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+/// "0=-500, 0.5=0; sway 20 every 3 s".
+priv fn way_of(c: project.Clip, f: Found) -> str {
+    let lanes = lanes_of(c, f)
+    let own = lanes[0].channel
+    if own.follow is .Some(link) {
+        let late = if link.delay != 0.0 { ", ${num(link.delay)} s later" } else { "" }
+        let scaled = if link.amount != 1.0 { ", times ${num(link.amount)}" } else { "" }
+        let moved = if link.offset != 0.0 { ", plus ${num(link.offset)}" } else { "" }
+        return "follows ${short_name(link.path)} of ${std.text.join(link.to, ", ")}${scaled}${moved}${late}"
+    }
+    let parts: Vec<str> = []
+    let keys: Vec<str> = []
+    for i in 0..own.keys.len() {
+        if i >= 20 {
+            keys.push("and ${own.keys.len() - i} more")
+            break
+        }
+        let time = own.keys[i].time
+        keys.push("${sec(time)}=${if f.is_color { color_at(lanes, i) } else { num(own.keys[i].value.number() ?? 0.0) }}")
+    }
+    if !keys.is_empty() { parts.push(std.text.join(keys, ", ")) }
+    if own.rule is .Some(rule) {
+        let kind = rule.text("kind") ?? ""
+        parts.push(match kind {
+            "sway" => "sway ${num(rule.number("amount") ?? 0.0)} every ${num(rule.number("seconds") ?? 0.0)} s",
+            "wiggle" => "wiggle ${num(rule.number("amount") ?? 0.0)}, ${num(rule.number("perSecond") ?? 0.0)} times a second",
+            "loop" => if is_mirrored(own) { "loop back and forth" } else { "loop" },
+            "spring" => "spring ${num(rule.number("past") ?? 0.0)} past, ${num(rule.number("settle") ?? 0.0)} s",
+            _ => kind.clone(),
+        })
+    }
+    std.text.join(parts, "; ")
+}
+
+priv fn color_at(lanes: Vec<Lane>, i: u64) -> str {
+    let parts: Vec<f64> = []
+    for lane in lanes { parts.push(if lane.channel.keys.get_view(i) is .Some(k) { k.value.number() ?? 0.0 } else { 1.0 }) }
+    if parts.len() < 4 { return "a color" }
+    picture.Color.write(picture.Color { r: parts[0], g: parts[1], b: parts[2], a: parts[3] })
+}

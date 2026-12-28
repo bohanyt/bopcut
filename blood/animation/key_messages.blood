@@ -1,0 +1,389 @@
+/// The messages about keyframes: keys, move, copy, delete, clear, ease and set.
+namespace animation
+
+/// One key of a message.
+priv struct Sent { set: str, seconds: f64, value: project.Value, ease: Option<Ease> }
+
+priv const KEYS: str = "Send \"set\" with a setting and \"keys\" as a list of [seconds, value] or [seconds, value, curve], as {\"clip\":\"a1\",\"set\":\"x\",\"keys\":[[0,-500,\"ease-out\"],[0.5,0]]}."
+
+/// Reads the keys: "keys" as a list, or "from" and "to" for the usual two.
+priv fn sent_keys(ask: std.json.DocNode) -> Vec<Sent> fails { Stop } {
+    let all = ease_of(ask)?
+    let out: Vec<Sent> = []
+    let Option.Some(list) = ask.get("keys") else {
+        if !feature.has(ask, "to") { fail stop(KEYS) }
+        let start = number_in(ask, "at", 0.0, 1000000.0)? ?? 0.0
+        let seconds = number_in(ask, "seconds", 0.0, 1000000.0)? ?? 0.5
+        for name in names_in(ask)? {
+            if ask.get("from") is .Some(from) { out.push(Sent { set: name.clone(), seconds: start, value: value_in(from)?, ease: .Some(all ?? .Line) }) }
+            if ask.get("to") is .Some(to) { out.push(Sent { set: name.clone(), seconds: start + seconds, value: value_in(to)?, ease: .None }) }
+        }
+        return out
+    }
+    if !list.is_array() { fail stop(KEYS) }
+    for i in 0..list.len() {
+        let item = list.at(i) ?? fail stop(KEYS)
+        let names: Vec<str> = if item.is_object() && feature.has(item, "set") { names_in(item)? } else { names_in(ask)? }
+        for name in names {
+            if item.is_array() {
+                if item.len() < 2 { fail stop(KEYS) }
+                let time = item.at(0) ?? fail stop(KEYS)
+                let value = item.at(1) ?? fail stop(KEYS)
+                let ease = all
+                if item.at(2) is .Some(own) { ease = .Some(ease_in(own)?) }
+                out.push(Sent { set: name.clone(), seconds: time.as_f64() ?? fail stop(KEYS), value: value_in(value)?, ease })
+            } else {
+                let value = item.get("value") ?? fail stop(KEYS)
+                let own = ease_of(item)?
+                out.push(Sent { set: name.clone(), seconds: feature.number(item, "time") ?? fail stop(KEYS), value: value_in(value)?, ease: if own.is_some() { own } else { all } })
+            }
+        }
+    }
+    out
+}
+
+priv fn value_in(at: std.json.DocNode) -> project.Value fails { Stop } {
+    if at.as_f64() is .Some(x) { return .Number(x) }
+    if at.as_str() is .Some(text) { return .Text(text.clone()) }
+    fail stop("A value is a number, or a color as \"#rrggbb\".")
+}
+
+/// The value as the setting takes it: a number is held to its range.
+priv fn fitting(f: Found, x: project.Value) -> project.Value fails { Stop } {
+    if f.is_color {
+        let text = x.text() ?? fail stop("\"${f.name}\" is a color. Send it as \"#rrggbb\".")
+        if picture.Color.read(text).is_none() { fail stop("\"${text}\" is no color. Send \"${f.name}\" as \"#rrggbb\".") }
+        return .Text(text)
+    }
+    let n = x.number() ?? fail stop("\"${f.name}\" is a number, not a text.")
+    if !(std.f64.abs(n) <= 1000000000.0) { fail stop("${num(n)} is too large for \"${f.name}\".") }
+    .Number(held(f, n * f.times))
+}
+
+/// Gives the clips keys. The keys they have stay, but for one at the same time. "replace" takes away all keys the
+/// settings had first, "window" those between the first and the last one sent.
+priv fn put_keys(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let ids = free_clips(ask, s)?
+    let sent = sent_keys(ask)?
+    if sent.is_empty() { fail stop("There are no keys. To take all away, send animation.clear.") }
+    let replace = flag_in(ask, "replace")? ?? false
+    let window = flag_in(ask, "window")? ?? false
+    let edits: Vec<project.Edit> = []
+    let v = feature.Values.new()
+    put_clips(mut v, ids)
+    v.count("keys", sent.len())
+    let names: Vec<str> = []
+    for x in sent { if !names.contains(x.set) { names.push(x.set.clone()) } }
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        let new = old.to_owned()
+        for name in names {
+            let mine: Vec<Sent> = [x.clone() for x in sent if x.set == name]
+            for f in settings_of(s, old, name)? {
+                if f.path.starts_with("transform.scale") && f.name != "scale" { warn_of_size(mut v, f, mine) }
+                let lanes = take_lanes(mut new, f)
+                need_own(old, f, lanes)?
+                let times: Vec<tempo.Time> = []
+                for x in mine { times.push(time_in(old, x.seconds)?) }
+                if replace || window {
+                    let first = tempo.Time.MOST
+                    let last = tempo.Time.LEAST
+                    for t in times {
+                        first = first.min(t)
+                        last = last.max(t)
+                    }
+                    for lane in mut lanes {
+                        lane.channel.keys.retain({ k => !replace && (k.time < first || k.time > last) })
+                        if replace { lane.channel.rule = .None }
+                    }
+                }
+                for i in 0..mine.len() { put_key(mut lanes, id, f, times[i], fitting(f, mine[i].value)?) }
+                // From the last on: a bounce adds keys after the one it starts from.
+                let order: Vec<u64> = [i for i in 0..mine.len()]
+                order.sort_by({ a, b => times[b].cmp(times[a]) })
+                for i in order { if mine[i].ease is .Some(ease) { ease_from(mut lanes, id, f, times[i], ease)? } }
+                put_lanes(mut new, f, move lanes)
+            }
+        }
+        add_changes(mut edits, s.id, old, new)
+    }
+    step(ask, p, "Keyframes", move edits, v)?
+}
+
+/// "transform.scaleX" is the size itself, not times the size the clip has: easy to mix up.
+priv fn warn_of_size(mut v: feature.Values, f: Found, sent: Vec<Sent>) {
+    let rest = std.f64.abs(f.rest.number() ?? 1.0)
+    for x in sent {
+        let size = std.f64.abs(x.value.number() ?? rest)
+        if size >= rest * 1.5 || size * 1.5 <= rest {
+            v.text("warning", "the clip's size is ${num(rest)} and a key makes it ${num(size)}: \"scale\" counts from the size it has")
+            return
+        }
+    }
+}
+
+/// Moves keys: those at "at" to "to", or the picked ones by "by" seconds.
+priv fn move_keys(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let ids = free_clips(ask, s)?
+    let edits: Vec<project.Edit> = []
+    let count: u64 = 0
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        let new = old.to_owned()
+        let pick = pick_of(ask, old)?
+        let found = named_or_keyed(ask, s, old)?
+        let first = tempo.Time.MOST
+        let last = tempo.Time.LEAST
+        for f in found {
+            let lanes = lanes_of(old, f)
+            if feature.has(ask, "set") { need_own(old, f, lanes)? }
+            if follows_other(lanes) { continue }
+            for k in lanes[0].channel.keys {
+                if !is_picked(pick, k.time, nearly(p)) { continue }
+                first = first.min(k.time)
+                last = last.max(k.time)
+                count += 1
+            }
+        }
+        if first > last { fail no_keys(s, old) }
+        let by = tempo.Time.ZERO
+        if feature.has(ask, "to") {
+            if first != last { fail stop("\"to\" moves the keys of one moment. Send \"at\" with it, or \"by\" with the seconds to move all by.") }
+            by = time_in(old, feature.number(ask, "to") ?? fail stop("\"to\" is a time in seconds."))?.sub(first)
+        } else {
+            by = tempo.Time.seconds(feature.number(ask, "by") ?? fail stop("Send \"to\" with the new time, or \"by\" with the seconds to move by, as {\"by\":-0.2}."))
+        }
+        // They stay in the clip, as far from each other as they were.
+        by = by.clamp(first.neg(), old.duration.sub(last).max(first.neg()))
+        for f in found {
+            let lanes = take_lanes(mut new, f)
+            if !follows_other(lanes) { for lane in mut lanes { shift_keys(mut lane.channel, pick, nearly(p), by) } }
+            put_lanes(mut new, f, move lanes)
+        }
+        add_changes(mut edits, s.id, old, new)
+    }
+    let v = feature.Values.new()
+    put_clips(mut v, ids)
+    v.count("moved", count)
+    step(ask, p, "Move keyframes", move edits, v)?
+}
+
+/// Moves the picked keys. One that comes to lie on another takes its place.
+priv fn shift_keys(mut c: project.Channel, pick: Pick, near: tempo.Time, by: tempo.Time) {
+    let shapes = shapes_of(c.keys)
+    let moved: Vec<project.Keyframe> = []
+    for k in c.keys {
+        if !is_picked(pick, k.time, near) { continue }
+        let new = k.clone()
+        new.time = k.time.add(by)
+        moved.push(move new)
+    }
+    c.keys.retain({ k => !is_picked(pick, k.time, near) && !moved.any({ m => m.time == k.time }) })
+    c.keys.append_move(move moved)
+    in_order(mut c)
+    reshape(mut c.keys, shapes)
+}
+
+/// Copies keys to other clips, or to another time of the same one.
+priv fn copy_keys(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let from = clips_of(ask, s)?
+    if from.len() != 1 { fail stop("Send one \"clip\" to copy from, and \"to\" with the clips that get the keys.") }
+    let source = s.clip(from[0]) ?? fail stop(NO_SCENE)
+    let to = if feature.has(ask, "to") { clips_under(ask, s, "to")? } else { from.clone() }
+    need_unlocked(s, to)?
+    let pick = Pick {}
+    if feature.has(ask, "from") { pick.from = time_in(source, feature.number(ask, "from") ?? fail stop("\"from\" is a time in seconds."))? }
+    if feature.has(ask, "until") { pick.until = time_in(source, feature.number(ask, "until") ?? fail stop("\"until\" is a time in seconds."))? }
+    let found = named_or_keyed(ask, s, source)?
+    let first = tempo.Time.MOST
+    for f in found { for k in lanes_of(source, f)[0].channel.keys { if is_picked(pick, k.time, tempo.Time.ZERO) { first = first.min(k.time) } } }
+    if first == tempo.Time.MOST { fail no_keys(s, source) }
+    let edits: Vec<project.Edit> = []
+    let left_out: u64 = 0
+    for id in to {
+        let old = s.clip(id) ?? continue
+        let new = old.to_owned()
+        let start = first
+        if feature.has(ask, "at") { start = time_in(old, feature.number(ask, "at") ?? fail stop("\"at\" is a time in seconds."))? }
+        let by = start.sub(first)
+        if id == source.id && by == tempo.Time.ZERO { fail stop("Send \"to\" with other clips, or \"at\" with another time.") }
+        for f in found {
+            let name = kind_name(source, f)
+            for there in settings_of(s, old, name)? {
+                let lanes = take_lanes(mut new, there)
+                need_own(old, there, lanes)?
+                let theirs = lanes_of(source, f)
+                if theirs.len() != lanes.len() { fail stop("\"${f.name}\" is not the same kind of value on \"${id}\". Send \"set\" with the settings to copy.") }
+                for n in 0..lanes.len() { left_out += add_copies(mut lanes[n], theirs[n].channel.keys, pick, by, old, there) }
+                put_lanes(mut new, there, move lanes)
+            }
+        }
+        add_changes(mut edits, s.id, old, new)
+    }
+    let v = feature.Values.new()
+    put_clips(mut v, to)
+    if left_out > 0 { v.text("warning", "keys after the end of a clip were left out") }
+    step(ask, p, "Copy keyframes", move edits, v)?
+}
+
+/// The setting's name with the kind of the effect or mask, as another clip has it under another id.
+priv fn kind_name(c: project.Clip, f: Found) -> str {
+    match f.home {
+        .Clip(_) => f.path.clone(),
+        .Effect { index, key } => "effects.${c.effects[index].kind}.${key}",
+        .Mask { index, key } => "masks.${c.masks[index].kind}.${key}",
+    }
+}
+
+/// Puts copies of the picked keys into the lane. Answers how many came after the end of the clip.
+priv fn add_copies(mut lane: Lane, keys: Vec<project.Keyframe>, pick: Pick, by: tempo.Time, c: project.Clip, f: Found) -> u64 {
+    let late: u64 = 0
+    let copies: Vec<project.Keyframe> = []
+    for k in keys {
+        if !is_picked(pick, k.time, tempo.Time.ZERO) { continue }
+        let new = k.clone()
+        new.time = k.time.add(by)
+        if new.time > c.duration {
+            late += 1
+            continue
+        }
+        copies.push(move new)
+    }
+    lane.channel.keys.retain({ k => !copies.any({ m => m.time == k.time }) })
+    for new in move copies {
+        let named = new
+        named.id = key_id(c.id, f.path, lane.part, named.time, lane.channel.keys)
+        lane.channel.keys.push(move named)
+    }
+    in_order(mut lane.channel)
+    late
+}
+
+/// Takes keys away. The last one of a setting leaves the value it has without keys.
+priv fn delete_keys(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let ids = free_clips(ask, s)?
+    if !feature.has(ask, "at") && !feature.has(ask, "from") && !feature.has(ask, "until") {
+        fail stop("Send \"at\" with the time of a key, or \"from\" and \"until\". To take all keys away, send animation.clear.")
+    }
+    let edits: Vec<project.Edit> = []
+    let count: u64 = 0
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        let new = old.to_owned()
+        let pick = pick_of(ask, old)?
+        let before = count
+        for f in named_or_keyed(ask, s, old)? {
+            let lanes = take_lanes(mut new, f)
+            if feature.has(ask, "set") { need_own(old, f, lanes)? }
+            if !follows_other(lanes) {
+                count += lanes[0].channel.keys.count({ k => is_picked(pick, k.time, nearly(p)) })
+                for lane in mut lanes {
+                    lane.channel.keys.retain({ k => !is_picked(pick, k.time, nearly(p)) })
+                    drop_weak_rule(mut lane.channel)
+                }
+            }
+            put_lanes(mut new, f, move lanes)
+        }
+        if count == before { fail no_keys(s, old) }
+        add_changes(mut edits, s.id, old, new)
+    }
+    let v = feature.Values.new()
+    put_clips(mut v, ids)
+    v.count("deleted", count)
+    step(ask, p, "Delete keyframes", move edits, v)?
+}
+
+/// A loop and a spring are nothing without two keys.
+priv fn drop_weak_rule(mut c: project.Channel) {
+    let needs_keys = if c.rule is .Some(rule) { rule.text("kind") == .Some("loop") || rule.text("kind") == .Some("spring") } else { false }
+    if needs_keys && c.keys.len() < 2 { c.rule = .None }
+}
+
+/// Takes all that moves the settings away: keys, rules and following.
+priv fn clear(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let ids = free_clips(ask, s)?
+    let edits: Vec<project.Edit> = []
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        let new = old.to_owned()
+        for f in named_or_keyed(ask, s, old)? { let _ = take_lanes(mut new, f) }
+        add_changes(mut edits, s.id, old, new)
+    }
+    if edits.is_empty() { fail stop("There are no keyframes to take away.") }
+    let v = feature.Values.new()
+    put_clips(mut v, ids)
+    step(ask, p, "Clear keyframes", move edits, v)?
+}
+
+/// Changes the curve between keys: from the one at "at", or between all of them.
+priv fn ease_keys(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let ids = free_clips(ask, s)?
+    let ease = ease_of(ask)? ?? fail stop("Send \"ease\" with one of: ${EASES}.")
+    let edits: Vec<project.Edit> = []
+    let count: u64 = 0
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        let new = old.to_owned()
+        let pick = pick_of(ask, old)?
+        let before = count
+        for f in named_or_keyed(ask, s, old)? {
+            let lanes = take_lanes(mut new, f)
+            if feature.has(ask, "set") { need_own(old, f, lanes)? }
+            if !follows_other(lanes) {
+                let times: Vec<tempo.Time> = [k.time for k in lanes[0].channel.keys if is_picked(pick, k.time, nearly(p))]
+                count += times.len()
+                times.reverse()
+                for t in times { ease_from(mut lanes, id, f, t, ease)? }
+            }
+            put_lanes(mut new, f, move lanes)
+        }
+        if count == before { fail no_keys(s, old) }
+        add_changes(mut edits, s.id, old, new)
+    }
+    let v = feature.Values.new()
+    put_clips(mut v, ids)
+    step(ask, p, "Ease", move edits, v)?
+}
+
+/// Sets a value. A setting with keyframes shows those, so it needs a time: the value becomes a key there, and the
+/// others stay.
+priv fn set_value(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let ids = free_clips(ask, s)?
+    let at = ask.get("value") ?? fail stop("Send \"set\" with a setting and \"value\" with its new value, as {\"set\":\"opacity\",\"value\":0.5}.")
+    let value = value_in(at)?
+    let edits: Vec<project.Edit> = []
+    let v = feature.Values.new()
+    put_clips(mut v, ids)
+    let keyed = false
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        let new = old.to_owned()
+        for name in names_in(ask)? {
+            for f in settings_of(s, old, name)? {
+                // Here "scale" is the size itself, not times the size the clip has.
+                let plain = Found { times: 1.0, ..f.clone() }
+                let lanes = lanes_of(old, f)
+                need_own(old, f, lanes)?
+                if lanes[0].channel.keys.is_empty() {
+                    put_rest(mut new, plain, fitting(plain, value)?)
+                    continue
+                }
+                let seconds = feature.number(ask, "at") ?? fail stop("\"${f.name}\" of \"${id}\" has ${lanes[0].channel.keys.len()} keyframes, which show instead of its value. Send \"at\" with the seconds from the clip's start to set a key there, or animation.clear first.")
+                let own = take_lanes(mut new, f)
+                put_key(mut own, id, f, time_in(old, seconds)?, fitting(plain, value)?)
+                put_lanes(mut new, f, move own)
+                keyed = true
+            }
+        }
+        add_changes(mut edits, s.id, old, new)
+    }
+    if keyed { v.flag("key", true) }
+    step(ask, p, if keyed { "Keyframe" } else { "Set" }, move edits, v)?
+}

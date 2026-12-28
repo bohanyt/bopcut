@@ -1,0 +1,189 @@
+/// Effects, looks, masks, blending, and what the messages say.
+namespace looks
+
+priv fn kinds_on(c: project.Client, id: str) -> str { std.text.join([if e.enabled { e.kind.clone() } else { "(${e.kind})" } for e in clip(c, id).effects], " ") }
+priv fn masks_on(c: project.Client, id: str) -> str { std.text.join(["${m.kind}:${m.mode.clone() ?? "-"}" for m in clip(c, id).masks], " ") }
+
+test "an effect is added, changed, switched, ordered and taken off" {
+    let c = project.Client.alone(film())
+    let before = project.save(c.project)
+    assert send(mut c, "effect", r#"{"clip":"one","effect":"blur","intensity":40}"#) == r#"ok {"clip":"one","effect":"one:blur"}"#
+    assert effects_at(c.project, "one", 1.0)[0].settings.number("intensity") == .Some(40.0)
+    // The same kind again changes the one there is.
+    let _ = send(mut c, "effect", r#"{"clip":"one","effect":"blur","settings":{"intensity":10}}"#)
+    assert kinds_on(c, "one") == "blur" && clip(c, "one").effects[0].params.number("intensity") == .Some(10.0)
+    let _ = send(mut c, "effect", r#"{"clip":"one","effect":"glow"}"#)
+    let _ = send(mut c, "effect", r#"{"clip":"one","effect":"vignette"}"#)
+    assert send(mut c, "order", r#"{"clip":"one","effects":["vignette","blur"]}"#) == r#"ok {"clip":"one"}"#
+    assert kinds_on(c, "one") == "vignette blur glow"
+    let _ = send(mut c, "switch", r#"{"clip":"one","effect":"blur","on":false}"#)
+    assert kinds_on(c, "one") == "vignette (blur) glow" && effects_at(c.project, "one", 1.0).len() == 2
+    // Off stays off when a setting changes.
+    let _ = send(mut c, "effect", r#"{"clip":"one","effect":"blur","intensity":70}"#)
+    assert kinds_on(c, "one") == "vignette (blur) glow"
+    let _ = send(mut c, "remove", r#"{"clip":"one","effect":"vignette"}"#)
+    assert kinds_on(c, "one") == "(blur) glow"
+    let _ = send(mut c, "remove", r#"{"clip":"one","effect":"all"}"#)
+    assert kinds_on(c, "one") == ""
+    for _ in 0..9 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+}
+
+test "two effects of a kind go by their ids" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "effect", r#"{"clip":"one","effect":"blur"}"#)
+    assert send(mut c, "effect", r#"{"clip":"one","effect":"blur","new":true,"intensity":5}"#) == r#"ok {"clip":"one","effect":"one:blur-2"}"#
+    assert send(mut c, "effect", r#"{"clip":"one","effect":"blur","intensity":9}"#) == "\"one\" has 2 effects of the kind blur. Send \"effect\" with one of their ids: one:blur, one:blur-2."
+    assert send(mut c, "effect", r#"{"clip":"one","effect":"one:blur-2","intensity":9}"#).starts_with("ok ")
+    assert clip(c, "one").effects[1].params.number("intensity") == .Some(9.0)
+}
+
+test "one message gives several clips an effect as one step" {
+    let c = project.Client.alone(film())
+    let before = project.save(c.project)
+    assert send(mut c, "effect", r#"{"clips":["one","card","hey","box"],"effect":"rgb-split"}"#) == r#"ok {"clips":["one","card","hey","box"]}"#
+    for id in ["one", "card", "hey", "box"] { assert kinds_on(c, id) == "rgb-split" }
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    // All or none.
+    assert send(mut c, "effect", r#"{"clips":["one","ghost"],"effect":"blur"}"#).contains("ghost")
+    assert project.save(c.project) == before
+}
+
+test "an effect over a part of the timeline is a layer under the texts" {
+    let c = project.Client.alone(film())
+    let said = send(mut c, "effect", r#"{"effect":"black-white","from":3,"seconds":2,"contrast":20}"#)
+    assert said.starts_with(r#"ok {"clip":""#)
+    let row = c.project.scenes[0].tracks.overlay[2].clone()
+    assert row.kind == .Effect && row.clips[0].start == seconds(3.0) && row.clips[0].duration == seconds(2.0) && row.clips[0].params.number("contrast") == .Some(20.0)
+    let id = row.clips[0].id.clone()
+    let _ = send(mut c, "effect", "{\"clip\":\"${id}\",\"effect\":\"black-white\",\"contrast\":5}")
+    assert clip(c, id).params.number("contrast") == .Some(5.0)
+    assert send(mut c, "effect", r#"{"effect":"blur"}"#) == "Send \"clip\" with the id of a clip, or \"from\" and \"seconds\" for a layer over a part of the timeline, as {\"effect\":\"blur\",\"from\":3,\"seconds\":2}."
+    assert send(mut c, "effect", r#"{"effect":"outline","from":1,"seconds":1}"#) == "outline works on a clip only. Send \"clip\" with its id."
+}
+
+test "LUTs, curves, green screen and outline have messages of their own" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "lut", r#"{"clip":"one","media":"cube1","strength":60}"#)
+    assert clip(c, "one").effects[0].params.text("mediaId") == .Some("cube1") && clip(c, "one").effects[0].params.number("strength") == .Some(60.0)
+    let _ = send(mut c, "curves", r#"{"clip":"card","master":[[0,0],[0.25,0.15],[1,1]],"red":"0/0.1 1/1"}"#)
+    assert clip(c, "card").effects[0].params.text("master") == .Some("0/0 0.25/0.15 1/1") && clip(c, "card").effects[0].params.text("red") == .Some("0/0.1 1/1")
+    assert send(mut c, "curves", r#"{"clip":"card","master":[[0,0],[2,1]]}"#).starts_with("\"master\" is a list of 2 to 16 points")
+    let _ = send(mut c, "greenscreen", r##"{"clip":"one","color":"#00b140"}"##)
+    assert kinds_on(c, "one") == "lut green-screen" && clip(c, "one").effects[1].params.text("color") == .Some("#00b140")
+    assert send(mut c, "greenscreen", r#"{"clip":"hey"}"#) == "A green screen works on a video or an image, and \"hey\" is a text."
+    assert send(mut c, "outline", r#"{"clip":"hey","width":12}"#).starts_with("ok ")
+    assert effects_at(c.project, "hey", 1.0)[0].kind == "outline"
+}
+
+test "a look is a few effects, and another one takes its place" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "effect", r#"{"clip":"one","effect":"sharpen"}"#)
+    let _ = send(mut c, "look", r#"{"clip":"one","look":"dramatic"}"#)
+    assert kinds_on(c, "one") == "sharpen color-adjust vignette"
+    let _ = send(mut c, "look", r#"{"clip":"one","look":"noir"}"#)
+    assert kinds_on(c, "one") == "sharpen black-white vignette" && clip(c, "one").effects[1].params.number("contrast") == .Some(25.0)
+    let _ = send(mut c, "look", r#"{"clip":"one","look":"none"}"#)
+    assert kinds_on(c, "one") == "sharpen"
+    // Each setting of a look is one that its effect has, in its range.
+    for x in PARTS {
+        let fits = false
+        for y in settings_for(.Effect, x.kind) { if y.key == x.key && x.value >= y.limits.min && x.value <= y.limits.max { fits = true } }
+        assert fits
+    }
+}
+
+test "masks are added, combined, turned over and taken off" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "mask", r#"{"clip":"one","shape":"ellipse","width":0.5,"feather":20}"#) == r#"ok {"clip":"one","mask":"one:ellipse"}"#
+    assert masks_on(c, "one") == "ellipse:-" && clip(c, "one").masks[0].params.number("feather") == .Some(20.0)
+    let _ = send(mut c, "mask", r#"{"clip":"one","mask":"ellipse","inverted":true}"#)
+    assert clip(c, "one").masks[0].params.flag("inverted") == .Some(true)
+    let _ = send(mut c, "mask", r#"{"clip":"one","shape":"heart"}"#)
+    let _ = send(mut c, "mask", r#"{"clip":"one","shape":"box","how":"subtract"}"#)
+    assert masks_on(c, "one") == "ellipse:- heart:add rectangle:subtract" && masks_at(c.project, "one", 1.0) == 3
+    let _ = send(mut c, "mask", r#"{"clip":"one","mask":1,"how":"intersect"}"#)
+    assert masks_on(c, "one") == "ellipse:- heart:intersect rectangle:subtract"
+    let _ = send(mut c, "mask", r#"{"clip":"one","mask":2,"how":"none"}"#)
+    assert masks_at(c.project, "one", 1.0) == 2
+    let _ = send(mut c, "remove", r#"{"clip":"one","mask":"heart"}"#)
+    assert masks_on(c, "one") == "ellipse:- rectangle:none"
+    let _ = send(mut c, "remove", r#"{"clip":"one","mask":"all"}"#)
+    assert masks_on(c, "one") == ""
+    let _ = send(mut c, "mask", r#"{"clip":"hey","shape":"text","content":"WOW"}"#)
+    assert clip(c, "hey").masks[0].params.text("content") == .Some("WOW")
+}
+
+test "a mask says what to send instead" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "mask", r#"{"clip":"one","shape":"cloud"}"#) == "There is no shape \"cloud\". Send one of: ${shape_names()}."
+    assert send(mut c, "mask", r#"{"clip":"one","mask":"ellipse"}"#) == "\"one\" has no masks. Send looks.mask with \"shape\" to give it one."
+    assert send(mut c, "mask", r#"{"clip":"one","shape":"freeform"}"#) == "A freeform mask is drawn by hand in the editor. Send another \"shape\"."
+    assert send(mut c, "mask", r#"{"clip":"one","shape":"text"}"#).starts_with("Send \"content\" with the words of the mask")
+    assert send(mut c, "mask", r#"{"clip":"one","shape":"star","how":"xor"}"#).starts_with("\"how\" is one of: add")
+}
+
+test "a setting with keyframes is not overwritten without a word" {
+    let p = film()
+    let one = p.scenes[0].tracks.main.clips[0].clone()
+    one.effects.push(project.Effect { id: "e", kind: "blur" })
+    one.effects[0].params.set("intensity", .Number(5.0))
+    move_setting(mut one, std.text.join(["effects", "e", "params", "intensity"], "."), [(tempo.Time.ZERO, 0.0), (seconds(1.0), 50.0)], .Line)
+    move_setting(mut one, "opacity", [(tempo.Time.ZERO, 0.0), (seconds(1.0), 1.0)], .Line)
+    p.scenes[0].tracks.main.clips[0] = one.clone()
+    let c = project.Client.alone(p)
+    assert send(mut c, "effect", r#"{"clip":"one","effect":"blur","intensity":9}"#).starts_with("\"intensity\" has keyframes on \"one\"")
+    assert send(mut c, "opacity", r#"{"clip":"one","opacity":0.5}"#).starts_with("\"opacity\" of \"one\" has keyframes")
+    // Its keyframes go with it.
+    let _ = send(mut c, "remove", r#"{"clip":"one","effect":"blur"}"#)
+    assert clip(c, "one").animations.len() == 1
+}
+
+test "blend and opacity" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "blend", r#"{"clips":["one","box"],"blend":"screen"}"#) == r#"ok {"clips":["one","box"]}"#
+    let _ = send(mut c, "opacity", r#"{"clip":"box","opacity":0.4}"#)
+    assert clip(c, "box").params.text("blendMode") == .Some("screen") && opacity_at(c.project, "box", 1.0) == 0.4
+    let _ = send(mut c, "blend", r#"{"clip":"one","blend":"add"}"#)
+    assert clip(c, "one").params.text("blendMode") == .Some("plus-lighter")
+    assert send(mut c, "blend", r#"{"clip":"one","blend":"glitter"}"#).starts_with("There is no blend mode \"glitter\". Send one of: normal, multiply, screen")
+    assert send(mut c, "opacity", r#"{"clip":"one","opacity":1}"#) == "Nothing changes: it is so already."
+}
+
+test "a locked clip is left alone" {
+    let p = film()
+    p.scenes[0].tracks.main.clips[1].locked = true
+    let c = project.Client.alone(p)
+    for (name, line) in [("effect", r#"{"clip":"two","effect":"blur"}"#), ("mask", r#"{"clip":"two","shape":"star"}"#), ("opacity", r#"{"clip":"two","opacity":0.1}"#), ("transition", r#"{"clip":"two","kind":"slide-left"}"#)] {
+        assert send(mut c, name, line).contains("locked")
+    }
+    // A fade doesn't touch it.
+    assert send(mut c, "transition", r#"{"clip":"two","kind":"crossfade"}"#).starts_with("ok ")
+}
+
+test "kinds and read say what there is" {
+    let c = project.Client.alone(film())
+    let all = send(mut c, "kinds", "{}")
+    for name in ["effect {", "transition {", "  green-screen: ", "  cinematic-bars: ", "  film-burn: ", "plus-lighter", "  noir: "] { assert all.contains(name) }
+    assert send(mut c, "kinds", r#"{"of":"circle"}"#).ends_with("transition circle: seconds up to 5 (0.5), ease (linear), direction open|close (open), feather 0 to 100 (30)")
+    assert send(mut c, "kinds", r#"{"of":"blur"}"#).contains("effect blur: intensity 0 to 100 (15)")
+    assert send(mut c, "kinds", r#"{"of":"gravity"}"#).starts_with("There is no \"gravity\". Effects: blur, ")
+    // Each kind has settings, or says that it has none.
+    for x in KINDS { assert !settings_for(.Effect, x.name).is_empty() }
+    for x in SHAPES { assert !settings_for(.Mask, x.name).is_empty() }
+    let _ = send(mut c, "effect", r#"{"clip":"two","effect":"blur","intensity":40}"#)
+    let _ = send(mut c, "mask", r#"{"clip":"two","shape":"star"}"#)
+    let _ = send(mut c, "transition", r#"{"clip":"two","kind":"spin","seconds":0.4}"#)
+    let said = send(mut c, "read", r#"{"clip":"two"}"#)
+    for line in ["two video: opacity 1, blend normal", "  effect blur (two:blur): intensity 40", "  mask 0 star (two:star) add", "  transition spin, 0.4 s"] { assert said.contains(line) }
+}
+
+test "odd messages are refused and never trap" {
+    let c = project.Client.alone(film())
+    let odd = [r#"{}"#, r#"[]"#, r#"3"#, r#"{"clip":3}"#, r#"{"clips":[]}"#, r#"{"clip":"one"}"#, r#"{"clip":"one","effect":3,"mask":-1,"shape":[],"look":{},"kind":7,"blend":1,"opacity":"x"}"#, r#"{"clip":"one","effect":"blur","mask":1e300,"intensity":1e300,"on":"yes","new":3}"#, r#"{"effect":"blur","from":1e300,"seconds":-1}"#, r#"{"clip":"one","effect":"curves","master":[[1]],"red":"0/a"}"#, r#"{"clip":"one","settings":[1],"effects":[3],"effect":"lut","media":{}}"#, r#"{"all":true,"kind":"wipe","track":"ghost"}"#, r#"{"all":"yes","kind":"crossfade","seconds":1e-300}"#, r#"{"clip":"two","kind":"burn","color":"red","ease":[5,1,2]}"#]
+    for name in ["kinds", "read", "effect", "remove", "switch", "order", "look", "lut", "curves", "greenscreen", "outline", "mask", "blend", "opacity", "transition"] {
+        for line in odd { assert send(mut c, name, line) != "unknown" }
+    }
+    assert send(mut c, "sparkle", "{}") == "unknown"
+}
