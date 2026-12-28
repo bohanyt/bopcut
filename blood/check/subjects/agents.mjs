@@ -70,10 +70,10 @@ export default async function (page, check, { steps }) {
 
 	const words = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay[0].elements.find(({ id }) => id === "c7").params.content ?? "");
 	/** An AI writes another text and asks about it. */
-	const writes = (text) =>
+	const writes = (text, more) =>
 		steps.edit(id, [
 			{ do: "text", clip: "c7", text },
-			{ do: "review.note", text: `The sticker says "${text}"`, clip: "c7", review: true },
+			{ do: "review.note", text: `The sticker says "${text}"`, clip: "c7", review: true, ...more },
 		]);
 
 	await check("a rejected edit goes out of the film at once, and one undo has it again", async () => {
@@ -97,7 +97,8 @@ export default async function (page, check, { steps }) {
 	});
 
 	await check("one that was changed since stays, and the list says why", async () => {
-		await writes("NOT YET");
+		// Not in the same frame as the note that was answered.
+		await writes("NOT YET", { start: 12.2 });
 		await heard("1 edit to check");
 		const box = await page.clip("Sticker");
 		await page.click(box.x + box.width / 2, box.y + box.height / 2);

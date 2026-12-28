@@ -87,6 +87,7 @@ export default async function (page, check) {
 			const before = JSON.stringify(await one(id));
 			for (const [does, fields] of messages) await message(does, fields);
 			await select(label);
+			await page.press("Animation", "#title");
 			if (name === "follow") {
 				if (!(await tab.locator('#settings select[aria-label="Follow"]').isVisible())) await page.press("Follow, motion blur", "#settings");
 				await tab.locator('#settings select[aria-label="Follow"]').selectOption({ label: "Reaction" });
@@ -123,15 +124,18 @@ export default async function (page, check) {
 		if (!(await attached()).includes("c4")) throw Error(`it goes with ${await attached()} (${await note()})`);
 		equal(JSON.stringify(await stand()), JSON.stringify([c4, c7]), "where they stand");
 		await page.look("goes-with");
-		/** Pulls the picture of the clip below by its corner of the film. */
+		/** Moves the clip below: by its numbers, as without a graphics card there is no box to pull (that is in film.mjs). */
 		const pull = async () => {
 			await select("Reaction");
-			const box = await tab.locator("#preview").boundingBox();
-			await tab.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.25);
-			await tab.mouse.down();
-			await tab.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.4, { steps: 6 });
-			await tab.mouse.up();
-			await page.wait();
+			await page.press("Transform", "#title");
+			for (const [name, far] of [["Position X", "300"], ["Position Y", "200"]]) {
+				const field = tab.locator(`#settings input[type="text"][aria-label="${name}"]`);
+				await field.scrollIntoViewIfNeeded();
+				await field.click();
+				await tab.keyboard.type(far);
+				await tab.keyboard.press("Enter");
+				await page.wait();
+			}
 			const [leader, own] = await stand();
 			return [leader[0] - c4[0], leader[1] - c4[1], own[0] - c7[0], own[1] - c7[1]];
 		};
@@ -139,8 +143,8 @@ export default async function (page, check) {
 		if (right < 100 || down < 100) throw Error(`the clip was not moved: ${right}, ${down} (${await note()})`);
 		if (Math.abs(right - ownRight) > 1 || Math.abs(down - ownDown) > 1) throw Error(`it went ${ownRight}, ${ownDown}, and the other ${right}, ${down}`);
 		await page.look("went-along");
-		await page.key("Control+z");
-		equal(JSON.stringify(await stand()), JSON.stringify([c4, c7]), "both after one undo");
+		for (let i = 0; i < 2; i++) await page.key("Control+z");
+		equal(JSON.stringify(await stand()), JSON.stringify([c4, c7]), "both after undo");
 		// Let go in the menu, it stays where it is.
 		const titles = await page.clip("Sticker");
 		const menu = (name) => page.chooseInMenu(titles.x + titles.width / 2, name, titles.y + titles.height / 2);
@@ -148,7 +152,7 @@ export default async function (page, check) {
 		equal(await attached(), "null", `after Detach (${await note()})`);
 		const alone = await pull();
 		if (alone[0] < 100 || alone[2] || alone[3]) throw Error(`after Detach: ${alone}`);
-		await page.key("Control+z");
+		for (let i = 0; i < 2; i++) await page.key("Control+z");
 		await menu("Attach to…");
 		await page.look("attach-menu");
 		await page.press("Reaction", "#menu");

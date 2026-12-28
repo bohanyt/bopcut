@@ -5,8 +5,14 @@ import { FILES, SAMPLE } from "../lib/project.mjs";
 
 export const seconds = 240;
 
-/** These are said the same way. */
-const SAME = [];
+/** These are said the same way: words of the trade, and names. */
+const SAME = [
+	...["Media", "Reset", "Volume", "Filter", "Chroma key", "LUT", "Preset", "Camera shake", "Motion blur", "Font"],
+	...["Retro", "Noir", "VHS", "Blur", "Grain", "Glow", "Zoom", "Vignette", "Crossfade", "Flash", "Whip", "Cross zoom", "Glitch"],
+	...["bopcut", "Premiere Pro", "After Effects", "DaVinci Resolve", "Filmora", "CapCut"],
+];
+/** Keys, and the mark for a keyframe of a setting that is said the same way. */
+const isSame = (text) => /^(Ctrl\+|Del$)/.test(text) || SAME.includes(text.replace(/: keyframe$/, ""));
 const NAMES = [
 	...SAMPLE.scenes.flatMap(({ name, tracks: { overlay, main, audio } }) => [name, ...[...overlay, main, ...audio].flatMap((row) => [row.name, ...row.elements.map((one) => one.name)])]),
 	...FILES.map(({ name }) => name),
@@ -82,9 +88,10 @@ export default async function (page, check) {
 		const indonesian = await walk("id");
 		equal(Object.keys(indonesian).join(), Object.keys(english).join(), "places");
 		await page.look("indonesian");
-		const known = new Set([...SAME, ...NAMES]);
+		// A file is told with how long it is.
+		const isName = (text) => NAMES.includes(text.replace(/, \d+:\d\d$/, ""));
 		const left = new Map();
-		for (const [place, texts] of Object.entries(indonesian)) for (const text of texts) if (english[place].includes(text) && !known.has(text) && !left.has(text)) left.set(text, place);
+		for (const [place, texts] of Object.entries(indonesian)) for (const text of texts) if (english[place].includes(text) && !isSame(text) && !isName(text) && !left.has(text)) left.set(text, place);
 		if (left.size) throw Error([...left].map(([text, place]) => `"${text}" (${place})`).join(", "));
 		return `${new Set(Object.values(indonesian).flat()).size} words and lines`;
 	});

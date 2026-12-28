@@ -755,7 +755,8 @@ test("an edit that waits is taken back for the person who rejects it, also when 
 	assert.deepEqual(await later.takenBack("wait", "n9"), { stays: "unknown" });
 
 	// Somebody changed the same since.
-	const mine = await later.tool("do", { project: "wait", ops: [{ do: "text", clip: "title", text: "Mine" }] }, "page");
-	assert.ok(mine.ok, mine.text);
+	const mine = person.message("agent.text", { clip: "title", text: "Mine" });
+	assert.ok(mine.ok, mine.why);
+	await person.settled();
 	assert.deepEqual(await later.takenBack("wait", "n1"), { stays: "changed" });
 });
