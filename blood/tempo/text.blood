@@ -1,0 +1,248 @@
+/// A time as text, and typed text as a time.
+namespace tempo
+
+/// How a time is written.
+///
+/// `Clock`, `Tenths` and `Hundredths` are `1:30`, `1:30.5` and `1:30.50`, with hours only when there are
+/// any: `1:02:03`. They show the second, tenth or hundredth that has begun.
+///
+/// `Frames` is `00:01:30:12`: the frame that shows, counted in seconds of `Rate.counted` frames. At 29.97
+/// that is 30 to a second, so the last field goes from 00 to 29 and an hour of text is 3.6 s longer than an
+/// hour: non-drop timecode. `DropFrames` is `00:01:30;12`: it leaves frame numbers out to stay with the
+/// hour, where the rate has that (`Rate.dropped`), and is `Frames` elsewhere.
+@derive(Copy, Eq, Show)
+pub enum Shape { Clock, Tenths, Hundredths, Frames, DropFrames }
+
+/// The rate matters for the two shapes with frames only. A time before zero is written as the same time
+/// after zero with `-` before it, and read back so: a length of minus five frames, not frame minus five.
+pub fn Time.text(t: Time, shape: Shape, rate: Rate) -> str {
+    let size = within(t.ticks).unsigned_abs()
+    let minus = t.ticks < 0
+    match shape {
+        .Clock => clock_text(minus, size, 0),
+        .Tenths => clock_text(minus, size, 1),
+        .Hundredths => clock_text(minus, size, 2),
+        .Frames => frames_text(minus, size, rate, false),
+        .DropFrames => frames_text(minus, size, rate, true),
+    }
+}
+
+priv fn clock_text(minus: bool, size: u64, digits: u64) -> str {
+    let second = SECOND.to_u64()
+    let seconds = size / second
+    let part = match digits { 0 => 0, 1 => size % second / (second / 10), _ => size % second / (second / 100) }
+    let out = if minus && (seconds > 0 || part > 0) { "-" } else { "" }
+    if seconds >= 3600 {
+        out.push("${seconds / 3600}:")
+        push_padded(mut out, seconds / 60 % 60, 2)
+    } else {
+        out.push("${seconds / 60}")
+    }
+    out.push(":")
+    push_padded(mut out, seconds % 60, 2)
+    if digits > 0 {
+        out.push(".")
+        push_padded(mut out, part, digits)
+    }
+    out
+}
+
+priv fn frames_text(minus: bool, size: u64, rate: Rate, drop: bool) -> str {
+    let counted = rate.counted()
+    let dropped = if drop { rate.dropped() } else { 0 }
+    let shown = rate.grid().frame_at(Time { ticks: size.to_i64() }).to_u64()
+    let number = if dropped > 0 { with_dropped(shown, counted, dropped) } else { shown }
+    let seconds = number / counted
+    let out = if minus && number > 0 { "-" } else { "" }
+    push_padded(mut out, seconds / 3600, 2)
+    out.push(":")
+    push_padded(mut out, seconds / 60 % 60, 2)
+    out.push(":")
+    push_padded(mut out, seconds % 60, 2)
+    out.push(if dropped > 0 { ";" } else { ":" })
+    push_padded(mut out, number % counted, if counted > 100 { 3 } else { 2 })
+    out
+}
+
+/// The number a frame has in drop-frame timecode: the first `dropped` numbers of every minute are left
+/// out, but for each tenth minute.
+priv fn with_dropped(frame: u64, counted: u64, dropped: u64) -> u64 {
+    let minute = 60 * counted - dropped
+    let ten_minutes = 600 * counted - 9 * dropped
+    let rest = frame % ten_minutes
+    let later = if rest < 60 * counted { 0 } else { dropped * (1 + (rest - 60 * counted) / minute) }
+    frame + 9 * dropped * (frame / ten_minutes) + later
+}
+
+priv fn push_padded(mut out: str, n: u64, width: u64) {
+    let digits = "$n"
+    let have = digits.len()
+    while have < width {
+        out.push("0")
+        have += 1
+    }
+    out.push(digits)
+}
+
+/// Why typed text is no time.
+@derive(Copy, Eq, Show)
+pub enum Misread {
+    Empty
+    /// The byte at `at` is no digit, `:`, `;`, `.`, `,`, sign or space, or stands where it can't.
+    Strange { at: u64 }
+    /// A number is missing next to a `:` or a point.
+    NoNumber
+    /// More than hours, minutes, seconds and frames.
+    TooManyParts
+    MinutesOver59
+    SecondsOver59
+    /// The frames of a second go from 0 to `most`.
+    FramesOver { most: u64 }
+    /// A fraction of a second next to a number of frames.
+    FractionWithFrames
+    /// `;` at a rate that has no drop-frame timecode and whose seconds are no whole frames.
+    NoDropFrames
+    /// A frame number that drop-frame timecode leaves out. The first one there is `first`.
+    LeftOut { first: u64 }
+    /// Longer than a project can be.
+    TooLong
+}
+
+pub fn Misread.message(m: Misread) -> str {
+    match m {
+        .Empty => "Type a time, such as 1:30.",
+        .Strange(_) => "A time has only digits, \":\" and a point.",
+        .NoNumber => "A number is missing in this time.",
+        .TooManyParts => "A time has at most hours, minutes, seconds and frames.",
+        .MinutesOver59 => "Minutes go up to 59.",
+        .SecondsOver59 => "Seconds go up to 59.",
+        .FramesOver(most) => "Frames go up to $most at this frame rate.",
+        .FractionWithFrames => "Use either a fraction of a second or frames, not both.",
+        .NoDropFrames => "This frame rate has no drop-frame time. Use \":\" before the frames.",
+        .LeftOut(first) => "Drop-frame time has no such frame: this minute begins at frame $first.",
+        .TooLong => "This time is too long.",
+    }
+}
+
+/// What `scan` finds: up to four numbers, the digits after a point, and whether `;` was typed.
+@derive(Copy)
+priv struct Typed {
+    parts: [u64; 4] = [0; 4]
+    count: u64 = 0
+    fraction: u64 = 0
+    fraction_digits: u64 = 0
+    minus: bool = false
+    semicolon: bool = false
+}
+
+/// Reads what a person types for a time. By the number of parts: `90` is seconds, `1:30` minutes and
+/// seconds, `1:02:03` hours, minutes and seconds, `0:01:30:12` those and frames. The first part can be
+/// any size (`90:00`); minutes and seconds after it go up to 59. The last of them can have a fraction with
+/// a point or a comma: `1:30.5`, `90,25`. `;` before the last part makes it frames in drop-frame timecode:
+/// `1:30;12`. Text with frames gives the first tick of that frame. `-` or `+` can stand in front, and spaces
+/// (tabs and line ends too, as a paste brings them) anywhere but inside a number.
+pub fn Time.read(text: str, rate: Rate) -> Time fails { Misread } {
+    let typed = scan(text)?
+    let has_frames = typed.count == 4 || typed.semicolon
+    if has_frames && typed.fraction_digits > 0 { fail .FractionWithFrames }
+    let clock = if has_frames { typed.count - 1 } else { typed.count }
+    let hours = if clock == 3 { typed.parts[0] } else { 0 }
+    let minutes = if clock >= 2 { typed.parts[clock - 2] } else { 0 }
+    let seconds = typed.parts[clock - 1]
+    if clock == 3 && minutes > 59 { fail .MinutesOver59 }
+    if clock >= 2 && seconds > 59 { fail .SecondsOver59 }
+    // Parts have at most 15 digits, so these sums fit.
+    let all_minutes = hours * 60 + minutes
+    let all_seconds = all_minutes * 60 + seconds
+    let size = if has_frames { frames_time(typed, rate, all_minutes, all_seconds)? } else { clock_time(typed, all_seconds)? }
+    if typed.minus { size.neg() } else { size }
+}
+
+priv fn clock_time(typed: Typed, all_seconds: u64) -> Time fails { Misread } {
+    if all_seconds > MOST.to_u64() / SECOND.to_u64() { fail .TooLong }
+    let ticks = all_seconds * SECOND.to_u64() + fraction_ticks(typed)
+    if ticks > MOST.to_u64() { fail .TooLong }
+    Time { ticks: ticks.to_i64() }
+}
+
+priv fn frames_time(typed: Typed, rate: Rate, all_minutes: u64, all_seconds: u64) -> Time fails { Misread } {
+    let counted = rate.counted()
+    let dropped = rate.dropped()
+    let grid = rate.grid()
+    let frames = typed.parts[typed.count - 1]
+    if frames >= counted { fail .FramesOver { most: counted - 1 } }
+    if all_seconds > MOST.to_u64() / counted { fail .TooLong }
+    let number = all_seconds * counted + frames
+    // Where a second is a whole number of frames, both ways of counting are the same.
+    if !typed.semicolon || (dropped == 0 && counts_whole(rate)) { return within_reach(grid.start_of(number.to_i64()))? }
+    if dropped == 0 { fail .NoDropFrames }
+    if all_seconds % 60 == 0 && frames < dropped && all_minutes % 10 != 0 { fail .LeftOut { first: dropped } }
+    within_reach(grid.start_of((number - dropped * (all_minutes - all_minutes / 10)).to_i64()))?
+}
+
+priv fn within_reach(t: Time) -> Time fails { Misread } { if t.at_limit() { fail .TooLong } else { t } }
+
+/// The digits after the point as ticks, a half going up. Nine digits are more than a tick can tell apart.
+priv fn fraction_ticks(typed: Typed) -> u64 {
+    if typed.fraction_digits == 0 { return 0 }
+    let one: u64 = 1
+    for _ in 0..typed.fraction_digits { one *= 10 }
+    (typed.fraction * SECOND.to_u64() + one / 2) / one
+}
+
+priv fn scan(text: str) -> Typed fails { Misread } {
+    let bytes: [u8] = text
+    let typed = Typed {}
+    let at = spaces(bytes, 0)
+    if at == bytes.len() { fail .Empty }
+    if bytes[at] == '-' || bytes[at] == '+' {
+        typed.minus = bytes[at] == '-'
+        at = spaces(bytes, at + 1)
+    }
+    loop {
+        let begins = at
+        let value: u64 = 0
+        while at < bytes.len() && is_digit(bytes[at]) {
+            if at - begins >= 15 { fail .TooLong }
+            value = value * 10 + (bytes[at] - '0').to_u64()
+            at += 1
+        }
+        let point = at < bytes.len() && (bytes[at] == '.' || bytes[at] == ',')
+        if at == begins && !point {
+            if at < bytes.len() && bytes[at] != ':' && bytes[at] != ';' { fail .Strange { at } }
+            fail .NoNumber
+        }
+        if typed.count == 4 { fail .TooManyParts }
+        typed.parts[typed.count] = value
+        typed.count += 1
+        if point {
+            at += 1
+            let first = at
+            while at < bytes.len() && is_digit(bytes[at]) {
+                if at - first < 9 {
+                    typed.fraction = typed.fraction * 10 + (bytes[at] - '0').to_u64()
+                    typed.fraction_digits += 1
+                }
+                at += 1
+            }
+            if at == first { fail .NoNumber }
+            at = spaces(bytes, at)
+            if at < bytes.len() { fail .Strange { at } }
+            break
+        }
+        at = spaces(bytes, at)
+        if at == bytes.len() { break }
+        if typed.semicolon { fail .Strange { at } }
+        if bytes[at] == ';' { typed.semicolon = true } else if bytes[at] != ':' { fail .Strange { at } }
+        at = spaces(bytes, at + 1)
+    }
+    typed
+}
+
+priv fn is_digit(byte: u8) -> bool { byte >= '0' && byte <= '9' }
+
+priv fn spaces(bytes: [u8], from: u64) -> u64 {
+    let at = from
+    while at < bytes.len() && (bytes[at] == ' ' || bytes[at] == '\t' || bytes[at] == '\n' || bytes[at] == '\r') { at += 1 }
+    at
+}

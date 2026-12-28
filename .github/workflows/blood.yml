@@ -87,6 +87,6 @@ jobs:
         run: sh check/install-compiler.sh "$RUNNER_TEMP/blood"
 
       - name: Run every test
-        run: blood test clock project timeline picture editor
+        run: blood test clock tempo project timeline picture editor
         env:
           BLOOD_DB: ${{ runner.temp }}/blood-db

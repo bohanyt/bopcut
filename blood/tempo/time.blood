@@ -1,0 +1,89 @@
+/// A moment or a length, as a whole number of ticks.
+namespace tempo
+
+/// Ticks in one second. The usual frames are whole numbers of them: 4,000 at 30 a second, 4,004 at
+/// 29.97, 5,005 at 23.976.
+pub const SECOND: i64 = 120_000
+
+/// The most ticks a project file holds: JSON keeps whole numbers exact up to 2^53 - 1. About 2,378 years.
+priv const MOST: i64 = 9_007_199_254_740_991
+
+/// `ticks` is open, so that a file reader and a view can fill and read it. Every function here takes any
+/// value and answers one from `Time.LEAST` to `Time.MOST`.
+@derive(Copy, Eq, Ord, Hash, Show)
+pub struct Time { pub ticks: i64 }
+
+pub const Time.ZERO: Time = Time { ticks: 0 }
+pub const Time.TICK: Time = Time { ticks: 1 }
+pub const Time.MOST: Time = Time { ticks: MOST }
+pub const Time.LEAST: Time = Time { ticks: -MOST }
+
+@inline
+priv fn within(ticks: i64) -> i64 { if ticks > MOST { MOST } else if ticks < -MOST { -MOST } else { ticks } }
+
+/// Any number of ticks, brought within the limits.
+pub fn Time.of(ticks: i64) -> Time { Time { ticks: within(ticks) } }
+
+/// Whether a file can hold it.
+pub fn Time.fits(t: Time) -> bool { t.ticks <= MOST && t.ticks >= -MOST }
+
+/// A sum or a product that did not fit stops at a limit. No real timeline gets there, so a result at a
+/// limit means it did not fit.
+pub fn Time.at_limit(t: Time) -> bool { t.ticks >= MOST || t.ticks <= -MOST }
+
+pub fn Time.add(a: Time, b: Time) -> Time { Time { ticks: within(std.i64.saturating_add(a.ticks, b.ticks)) } }
+
+pub fn Time.sub(a: Time, b: Time) -> Time { Time { ticks: within(std.i64.saturating_sub(a.ticks, b.ticks)) } }
+
+pub fn Time.neg(t: Time) -> Time { Time { ticks: within(std.i64.saturating_sub(0, t.ticks)) } }
+
+pub fn Time.abs(t: Time) -> Time { if t.ticks < 0 { t.neg() } else { Time.of(t.ticks) } }
+
+pub fn Time.min(a: Time, b: Time) -> Time { if b.ticks < a.ticks { b } else { a } }
+
+pub fn Time.max(a: Time, b: Time) -> Time { if b.ticks > a.ticks { b } else { a } }
+
+/// `t`, but not before `least` and not after `most`. When the two cross, `least` wins.
+pub fn Time.clamp(t: Time, least: Time, most: Time) -> Time { t.min(most).max(least) }
+
+/// `count` times `t`.
+pub fn Time.times(t: Time, count: i64) -> Time { Time { ticks: within(std.i64.saturating_mul(t.ticks, count)) } }
+
+/// One of `parts` equal parts of `t`, towards zero as `/` does. No parts at all stop at a limit.
+pub fn Time.div(t: Time, parts: i64) -> Time {
+    let ticks = within(t.ticks)
+    if parts == 0 { return if ticks > 0 { Time.MOST } else if ticks < 0 { Time.LEAST } else { Time.ZERO } }
+    Time { ticks: ticks / parts }
+}
+
+/// `t` times a speed or any other factor, on the nearest tick. A factor that is no number gives zero.
+pub fn Time.scale(t: Time, by: f64) -> Time { Time.nearest(t.ticks.to_f64() * by) }
+
+/// Ticks with a fraction, on the nearest whole tick: a half goes up, also below zero, as JavaScript's
+/// `Math.round` does. What is no number gives zero; what is too large stops at a limit.
+pub fn Time.nearest(ticks: f64) -> Time {
+    if ticks.is_nan() { return Time.ZERO }
+    if ticks >= MOST.to_f64() { return Time.MOST }
+    if ticks <= -MOST.to_f64() { return Time.LEAST }
+    Time { ticks: half_up(ticks).to_i64() }
+}
+
+/// The whole number nearest to `x`, a half going up. `x - floor(x)` is exact, which `floor(x + 0.5)` is not.
+priv fn half_up(x: f64) -> f64 {
+    let below = std.f64.floor(x)
+    if x - below >= 0.5 { below + 1.0 } else { below }
+}
+
+/// Seconds as ticks, rounded as `Math.round(seconds * 120000)`. `None` for what is no number or does not
+/// fit in a file.
+pub fn Time.from_seconds(seconds: f64) -> Option<Time> {
+    let ticks = half_up(seconds * SECOND.to_f64())
+    if !ticks.is_finite() || ticks > MOST.to_f64() || ticks < -MOST.to_f64() { return .None }
+    .Some(Time { ticks: ticks.to_i64() })
+}
+
+/// The same for a value that is known to be sound: what is no number gives zero, what is too large
+/// stops at a limit.
+pub fn Time.seconds(seconds: f64) -> Time { Time.nearest(seconds * SECOND.to_f64()) }
+
+pub fn Time.to_seconds(t: Time) -> f64 { t.ticks.to_f64() / SECOND.to_f64() }

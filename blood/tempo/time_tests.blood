@@ -1,0 +1,94 @@
+/// Times: limits, sums that stop instead of wrapping, speeds and seconds.
+namespace tempo
+
+priv fn at(ticks: i64) -> Time { Time { ticks } }
+
+test "a second is 120,000 ticks and the limits are what JSON keeps exact" {
+    assert SECOND == 120_000 && Time.ZERO.ticks == 0 && Time.TICK.ticks == 1
+    assert Time.MOST.ticks == 9_007_199_254_740_991 && Time.LEAST.ticks == -9_007_199_254_740_991
+    assert Time.MOST.ticks.to_f64().to_i64() == Time.MOST.ticks
+    assert Time.MOST.fits() && Time.LEAST.fits() && !at(Time.MOST.ticks + 1).fits() && !at(std.i64.MIN).fits()
+    assert Time.of(std.i64.MAX) == Time.MOST && Time.of(std.i64.MIN) == Time.LEAST && Time.of(-7) == at(-7)
+}
+
+test "times compare by their ticks" {
+    assert at(5) < at(6) && at(-6) < at(-5) && at(5) <= at(5) && at(7) > at(-7) && at(5) != at(6)
+    assert at(5).min(at(6)) == at(5) && at(5).max(at(6)) == at(6) && at(-1).max(Time.ZERO) == Time.ZERO
+    assert std.num.max(at(3), at(4)) == at(4) && at(3).cmp(at(4)) == .Less && at(4).cmp(at(4)) == .Equal && at(5).cmp(at(-5)) == .Greater
+    let times = [at(30), at(-2), at(7)]
+    times.sort_by({ a, b => a.cmp(b) })
+    assert times == [at(-2), at(7), at(30)]
+}
+
+test "whole multiples and parts" {
+    assert at(4004).times(30) == at(120_120) && at(4004).times(-2) == at(-8008) && at(4004).times(0) == Time.ZERO
+    assert Time.MOST.times(2) == Time.MOST && Time.MOST.times(-2) == Time.LEAST && at(std.i64.MIN).times(-1) == Time.MOST
+    assert at(30_000).div(4) == at(7500) && at(7).div(2) == at(3) && at(-7).div(2) == at(-3) && at(7).div(-2) == at(-3)
+    assert at(7).div(0) == Time.MOST && at(-7).div(0) == Time.LEAST && Time.ZERO.div(0) == Time.ZERO && at(std.i64.MIN).div(-1) == Time.MOST
+}
+
+test "sums and differences" {
+    assert at(700).add(at(55)) == at(755) && at(700).sub(at(755)) == at(-55) && at(55).neg() == at(-55)
+    assert at(-55).abs() == at(55) && at(55).abs() == at(55) && Time.ZERO.neg() == Time.ZERO
+}
+
+test "a sum that does not fit stops at a limit and never wraps" {
+    assert Time.MOST.add(Time.TICK) == Time.MOST && Time.LEAST.sub(Time.TICK) == Time.LEAST
+    assert Time.MOST.add(Time.MOST) == Time.MOST && Time.LEAST.add(Time.LEAST) == Time.LEAST
+    assert Time.MOST.sub(Time.LEAST) == Time.MOST && Time.LEAST.sub(Time.MOST) == Time.LEAST
+    assert Time.MOST.add(Time.LEAST) == Time.ZERO && Time.MOST.sub(Time.TICK) == at(9_007_199_254_740_990)
+    // Values from outside the limits are taken too.
+    assert at(std.i64.MAX).add(at(std.i64.MAX)) == Time.MOST && at(std.i64.MIN).add(at(std.i64.MIN)) == Time.LEAST
+    assert at(std.i64.MIN).neg() == Time.MOST && at(std.i64.MIN).abs() == Time.MOST && at(std.i64.MAX).neg() == Time.LEAST
+    assert at(std.i64.MIN).sub(at(std.i64.MAX)) == Time.LEAST && at(std.i64.MAX).sub(at(1)) == Time.MOST
+    assert Time.MOST.add(Time.TICK).at_limit() && Time.LEAST.at_limit() && !at(9_007_199_254_740_990).at_limit()
+}
+
+test "a time between two others" {
+    assert at(50).clamp(at(10), at(90)) == at(50) && at(5).clamp(at(10), at(90)) == at(10) && at(95).clamp(at(10), at(90)) == at(90)
+    assert at(50).clamp(at(90), at(10)) == at(90)
+}
+
+test "a speed gives the nearest tick, and a half goes up on both sides of zero" {
+    assert at(1001).scale(2.0) == at(2002) && at(1001).scale(0.25) == at(250) && at(1002).scale(0.25) == at(251)
+    assert at(5).scale(0.5) == at(3) && at(-5).scale(0.5) == at(-2) && at(7).scale(0.5) == at(4) && at(-7).scale(0.5) == at(-3)
+    assert at(-1).scale(0.5) == Time.ZERO && at(-3).scale(0.25) == at(-1) && at(9).scale(-1.0) == at(-9)
+    assert at(240_000).scale(1.0 / 3.0) == at(80_000) && at(1).scale(0.0) == Time.ZERO
+}
+
+test "a speed that is too large stops at a limit, and one that is no number gives zero" {
+    assert at(2).scale(1e300) == Time.MOST && at(-2).scale(1e300) == Time.LEAST && at(2).scale(-1e300) == Time.LEAST
+    assert Time.MOST.scale(1.5) == Time.MOST && Time.LEAST.scale(1.5) == Time.LEAST && Time.MOST.scale(1.0) == Time.MOST
+    let nothing: f64 = 0.0
+    assert at(9).scale(nothing / nothing) == Time.ZERO && at(9).scale(1.0 / nothing) == Time.MOST && at(9).scale(-1.0 / nothing) == Time.LEAST
+    assert Time.ZERO.scale(1.0 / nothing) == Time.ZERO
+}
+
+test "ticks with a fraction round as Math.round does" {
+    assert Time.nearest(2.5) == at(3) && Time.nearest(-2.5) == at(-2) && Time.nearest(3.5) == at(4) && Time.nearest(-3.5) == at(-3)
+    assert Time.nearest(-0.5) == Time.ZERO && Time.nearest(-0.51) == at(-1) && Time.nearest(0.49999999999999994) == Time.ZERO
+    // Above 2^52 every f64 is whole: adding a half there would change it.
+    assert Time.nearest(4_503_599_627_370_497.0) == at(4_503_599_627_370_497) && Time.nearest(-4_503_599_627_370_497.0) == at(-4_503_599_627_370_497)
+    assert Time.nearest(9_007_199_254_740_990.0) == at(9_007_199_254_740_990) && Time.nearest(1e300) == Time.MOST && Time.nearest(-1e300) == Time.LEAST
+}
+
+test "seconds become ticks as Math.round(seconds * 120000)" {
+    assert Time.from_seconds(1.5) == .Some(at(180_000)) && Time.from_seconds(-1.5) == .Some(at(-180_000)) && Time.from_seconds(0.0) == .Some(Time.ZERO)
+    // 937.5 ticks exactly, on both sides.
+    assert Time.from_seconds(0.0078125) == .Some(at(938)) && Time.from_seconds(-0.0078125) == .Some(at(-937))
+    assert Time.from_seconds(1.0 / 3.0) == .Some(at(40_000)) && Time.from_seconds(0.1) == .Some(at(12_000)) && Time.from_seconds(1e-9) == .Some(Time.ZERO)
+    assert Time.seconds(0.0078125) == at(938) && Time.seconds(-0.0078125) == at(-937) && Time.seconds(2.0) == at(240_000)
+}
+
+test "seconds that are no number or do not fit are refused, or stop at a limit" {
+    let nothing: f64 = 0.0
+    assert Time.from_seconds(nothing / nothing) == .None && Time.from_seconds(1.0 / nothing) == .None && Time.from_seconds(-1.0 / nothing) == .None
+    assert Time.from_seconds(75_059_993_789.0) == .Some(at(9_007_199_254_680_000)) && Time.from_seconds(75_059_993_790.0) == .None
+    assert Time.from_seconds(-75_059_993_790.0) == .None && Time.from_seconds(1e300) == .None
+    assert Time.seconds(nothing / nothing) == Time.ZERO && Time.seconds(1e300) == Time.MOST && Time.seconds(-1e300) == Time.LEAST
+}
+
+test "ticks become seconds" {
+    assert at(180_000).to_seconds() == 1.5 && at(-40_000).to_seconds() == -1.0 / 3.0 && at(1).to_seconds() == 1.0 / 120_000.0
+    assert Time.from_seconds(at(123_456_789).to_seconds()) == .Some(at(123_456_789))
+}
