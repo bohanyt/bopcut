@@ -124,6 +124,8 @@
 .panel .color button.signed { grid-column: 2; width: 20px; height: 20px; color: var(--quiet); }
 
 .panel .buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Many of them stand in columns. */
+.panel .buttons:has(> :nth-child(5)) { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }
 .panel .buttons button {
 	display: flex;
 	align-items: center;
