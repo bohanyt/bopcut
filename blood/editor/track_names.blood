@@ -33,13 +33,51 @@ priv fn draw_name(s: Editor, k: u64, shown: f32, mut v: ui.View<Msg>) {
             let sounds = t.kind is .Audio | .Video
             let shows = !(t.kind is .Audio)
             let buttons: f32 = if sounds && shows { 3.0 } else { 2.0 }
-            let name = track_name(t)
-            let _ = say(s, mut v, "name", name, th.quiet_text, th.side_w - th.edge - 8.0 - buttons * th.state_w)
+            let name = s.t(track_name(t))
+            let room = th.side_w - th.edge - 8.0 - buttons * th.state_w
+            // The place for the video's cover is on the main track, where its name would be.
+            if s.style.stands.cover && r.place == .Main && room >= COVER_W {
+                draw_cover(s, r.height, mut v)
+            } else {
+                let code = s.track_code(k)
+                let used = if code.is_empty() { 0.0 } else { say(s, mut v, "code", code, th.button_text, CODE_W) + 6.0 }
+                if !code.is_empty() { v.spacer("after code", px(6.0), .Fill) }
+                // A name cut to a letter or two says nothing.
+                if room - used >= LEAST_TRACK_NAME { let _ = say(s, mut v, "name", name, th.quiet_text, room - used) }
+            }
             v.space()
-            if sounds { state(s, mut v, "mute", t.id, .Muted, t.muted, if t.muted { "Unmute $name" } else { "Mute $name" }) }
-            if shows { state(s, mut v, "hide", t.id, .Hidden, t.hidden, if t.hidden { "Show $name" } else { "Hide $name" }) }
-            state(s, mut v, "lock", t.id, .Locked, t.locked, if t.locked { "Unlock $name" } else { "Lock $name" })
+            if sounds { state(s, mut v, "mute", t.id, .Muted, t.muted, s.fill(if t.muted { "Unmute {1}" } else { "Mute {1}" }, name)) }
+            if shows { state(s, mut v, "hide", t.id, .Hidden, t.hidden, s.fill(if t.hidden { "Show {1}" } else { "Hide {1}" }, name)) }
+            state(s, mut v, "lock", t.id, .Locked, t.locked, s.fill(if t.locked { "Unlock {1}" } else { "Lock {1}" }, name))
         }
+    }
+}
+
+/// The room for a track's letter and number, the place of the cover, and the least room for a name.
+const CODE_W: f32 = 26.0
+const COVER_W: f32 = 46.0
+const LEAST_TRACK_NAME: f32 = 30.0
+
+/// What a style calls the track of row `k` beside its name: "V2" and "A1" from the main track outwards, or
+/// its number from the top. Nothing in a style that has only the name.
+pub fn Editor.track_code(s: Editor, k: u64) -> str {
+    match s.style.stands.names {
+        .ByKind => ""
+        .Numbered => "${k + 1}"
+        .Lettered => {
+            let main = s.rows.find_index({ r => r.place == .Main }) ?? return ""
+            let t = s.scene().track_at(s.rows[k].place) ?? return ""
+            if k <= main { "V${main - k + 1}" } else if t.kind is .Audio { "A${k - main}" } else { "V${k - main}" }
+        }
+    }
+}
+
+/// The place for the cover of the video. The feature that makes one is not written yet: it has its name.
+priv fn draw_cover(s: Editor, row_h: f32, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let st = v.style(ui.Style { radius: th.clip_radius, bg: .Some(rgb(th.button)) })
+    v.row("cover", ui.Box { w: px(COVER_W), h: px(std.num.min(row_h - 14.0, 34.0)), align: .Center, justify: .Center, style: st }) { mut v =>
+        let _ = say(s, mut v, "word", s.t("Cover"), th.quiet_text, COVER_W - 6.0)
     }
 }
 

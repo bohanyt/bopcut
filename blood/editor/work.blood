@@ -141,13 +141,13 @@ priv fn Editor.host_open(mut s: Editor, data: [u8]) {
     let _ = s.session.call(data)
     let taken = std.mem.take(mut s.session.writer) ?? {
         let why = call_text(s.session.said(), "why")
-        s.note = "Can't open the project. $why"
+        s.note = s.fill("Can't open the project. {1}", why)
         return
     }
     if taken.project.scenes.is_empty() {
         let why = "this is not a project file: there is no scene in it"
         s.reply = .Some("{\"v\":${core.FORMAT},\"ok\":false,\"kind\":\"damage\",\"why\":${std.json.encode(why)}}\n")
-        s.note = "Can't open the project. $why"
+        s.note = s.fill("Can't open the project. {1}", why)
         return
     }
     s.work = move taken
@@ -159,7 +159,7 @@ priv fn Editor.host_open(mut s: Editor, data: [u8]) {
     // A writer that loads the server's text again stays where it is.
     if alone || s.work.project.metadata.id != before {
         s.start_project()
-        if alone { s.note = "Opened ${s.work.project.metadata.name}" }
+        if alone { s.note = s.fill("Opened {1}", s.work.project.metadata.name) }
     } else {
         s.stale = true
         s.look()

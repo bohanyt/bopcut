@@ -120,6 +120,8 @@ pub struct Stands {
     pub signs: bool = true
     /// Play and the time stand under the preview, not among the tools.
     pub player: bool = true
+    /// The preview has its name over it, like the other places.
+    pub preview_name: bool = true
     /// A bar under the preview to look through the whole video.
     pub whole_bar: bool = false
     /// How much of the window's height the header and the upper row take, and how much of the row's width
@@ -161,7 +163,7 @@ priv fn own() -> Style {
     Style {
         kind: .Own, tones: Tones {}, sizes: Sizes {}
         stands: Stands {
-            signs: false, player: false, upper_part: 0.42
+            signs: false, player: false, preview_name: false, upper_part: 0.42
             bar: ["split", "delete", "note", "undo", "redo", "~", "play", "time", "~", "zoom-out", "zoom-in"]
         }
     }
@@ -256,7 +258,7 @@ priv fn capcut() -> Style {
             sound: 0x2a5fa8, compound: 0x2f7f6a, picked: 0xffffff, playhead: 0xffffff, snap: 0x21d0e0
             state_on: 0x21b8c8, state_off: 0x5c5e66, tick: 0x3e3e45, note: 0x21b8c8, marked: 0x21b8c8
         }
-        sizes: Sizes { text: 12.0, small_text: 11.0, header_h: 40.0, tabs_h: 36.0, player_h: 38.0, toolbar_h: 38.0, ruler_h: 24.0, side_w: 104.0, row_h: 30.0, film_row_h: 58.0, row_gap: 6.0, clip_title_h: 16.0, control_h: 28.0, radius: 6.0, clip_radius: 4.0, menu_radius: 8.0, playhead_w: 1.0 }
+        sizes: Sizes { text: 12.0, small_text: 11.0, header_h: 40.0, tabs_h: 36.0, player_h: 38.0, toolbar_h: 38.0, ruler_h: 24.0, side_w: 140.0, row_h: 30.0, film_row_h: 58.0, row_gap: 6.0, clip_title_h: 16.0, control_h: 28.0, radius: 6.0, clip_radius: 4.0, menu_radius: 8.0, playhead_w: 1.0 }
         stands: Stands { upper_part: 0.56, bin_part: 0.3, settings_part: 0.24, lengths: true, cover: true, bar: bar_with_sides() }
     }
 }

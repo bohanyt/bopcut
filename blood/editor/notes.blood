@@ -72,7 +72,7 @@ fn Editor.add_note(mut s: Editor) {
     let there = s.scene().notes.any({ n => s.on_frame(n.time.ticks) == at })
     let edits = timeline.toggle_note(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, project.Note { time: time(at), author: .Some("user") })
     if edits.is_empty() {
-        if there { s.note = "This note waits for an answer" }
+        if there { s.note = s.t("This note waits for an answer") }
         return
     }
     if !s.run(if there { "Remove note" } else { "Add note" }, move edits) { return }
