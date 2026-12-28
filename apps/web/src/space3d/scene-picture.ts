@@ -9,7 +9,7 @@ export class ScenePicture {
 	private reading: Promise<StoredPicture> | null = null;
 	private halves: ReturnType<typeof aboveAndBelow> | undefined;
 
-	constructor(readonly mediaId: string, private readonly file: MediaFile, private readonly bright: boolean) {}
+	constructor(readonly mediaId: string, private readonly file: MediaFile, /** It holds light brighter than white (model3d/hdr.ts). */ readonly bright: boolean) {}
 
 	/** Reads the file; every later call gets the same pixels. A read that failed is tried again by the next call. */
 	read(): Promise<StoredPicture> {
@@ -49,9 +49,12 @@ async function readPixels(file: Blob, bright: boolean): Promise<StoredPicture> {
 
 const pictures = new WeakMap<MediaFile, ScenePicture>();
 
-/** The picture of a media file: the same one each time a scene is built, so it is read once. */
-export function scenePictureOf({ id, file, name }: { id: string; file: MediaFile; name: string }): ScenePicture {
+/**
+ * The picture of a media file: the same one each time a scene is built, so it is read once. What an `.hdr` is kept as
+ * is known by the name of its file, which stays whatever the media is called in the project.
+ */
+export function scenePictureOf({ id, file }: { id: string; file: MediaFile }): ScenePicture {
 	let picture = pictures.get(file);
-	if (!picture) pictures.set(file, picture = new ScenePicture(id, file, isBrightPicture({ name })));
+	if (!picture) pictures.set(file, picture = new ScenePicture(id, file, isBrightPicture(file)));
 	return picture;
 }
