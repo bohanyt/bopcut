@@ -99,7 +99,7 @@ const LISTS = {
 			'From a video: {"op":"set","match":{"agentId":"cam"},"held":{"video":"walk.mp4","strength":0.8}}. video: a file under the agent files folder, or media of the project. Only its camera movement is taken, once: start (which second of it), seconds (how much: 6, at most 20). It loops.',
 			'By name: {"like":"walk"}: calm, walk, run, jolt (a bump; at: the second it comes).',
 			"strength 0 to 2. smooth 0 to 1 takes the trembling out. held: false takes it off.",
-			'In make_animation: held on a scene when all of it looks filmed by a person: {"place":"yard","held":{"like":"calm"}}; move "handheld" or "jolt" on a shot when only that shot sways or is hit. Not both.',
+			'In make_animation: held on a scene when all of it looks filmed by a person: {"place":"yard","held":{"like":"calm"}}; move "handheld" or "jolt" on a shot when only that shot sways or is hit. In a held scene a shot's "handheld" is left out; a "jolt" stays.',
 			"A read shows a kept movement by its name (walk.mp4 from 0 s #1f0k3ab): leave it as it is, or send the name for another clip. A clip that fills the frame needs a scale of about 1.1, or its edges show.",
 			"It lies on top of the camera's own keyframes. Film the video with little moving in front: what fills the picture is taken for the camera.",
 		].join("\n"),

@@ -126,6 +126,22 @@ test("a scene of an animation held by hand: every camera of it gets the movement
 	// Nothing else of the cameras changes: where they stand, what they look at and how they move.
 	const without = (clip: AgentElement) => ({ ...clip, params: Object.fromEntries(Object.entries(clip.params ?? {}).filter(([key]) => !key.startsWith("held."))) });
 	expect(held.map(without)).toEqual(still.map(without));
+	// A shot that sways as well would sway twice: the scene's movement wins, once said. A jolt is a hit and stays.
+	const shots = (first: string) => [{ shot: "wide", move: first }, { shot: "close", on: "Ann", when: 2, move: "jolt" }];
+	const built = (more: object) => buildAnimation(readAnimation({ lines, scenes: [scene(more)] }, ["Ann"], { heard: null, length: 4 }).animation, { canvas, assets, id: "a" });
+	const keys = ({ scenes }: ReturnType<typeof built>) => scenes[0].compound!.elements!.filter((clip) => clip.graphic?.definitionId === "camera3d").map((clip) => clip.keyframes ?? []);
+	const both = built({ held: "calm", shots: shots("handheld") }), one = built({ held: "calm", shots: shots("still") });
+	expect(keys(both)).toEqual(keys(one));
+	expect(keys(both)[0]).toEqual([]);
+	expect(keys(both)[1].filter(({ path }) => path === "cameraRoll").length).toBeGreaterThan(3);
+	expect(both.notes.filter((note) => note.includes("handheld"))).toEqual(['scenes[0]: held already moves its cameras as a hand does, so move: "handheld" of the shot at 0.0 s is left out. Use one of the two']);
+	expect(one.notes.filter((note) => note.includes("handheld"))).toEqual([]);
+	// Without held, or with it taken off, the shot sways as before.
+	for (const more of [{}, { held: false }]) {
+		const swaying = built({ ...more, shots: shots("handheld") });
+		expect(keys(swaying)[0].length).toBeGreaterThan(50);
+		expect(swaying.notes.filter((note) => note.includes("handheld"))).toEqual([]);
+	}
 	const { problems } = readAnimation({ lines, scenes: [scene({ held: { like: "wobble" } })] }, ["Ann"], { heard: null, length: 4 });
 	expect(problems).toEqual(['scenes[0].held.like: "wobble" is none of calm, walk, run, jolt, none. For the movement of a video: {"video": "its file"}']);
 });

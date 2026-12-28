@@ -58,6 +58,11 @@ export function heldLine(params: Fields): string | undefined {
 	return [like !== "video" ? like : typeof curve === "string" && curve ? heldShort(curve) : "from a video, none taken yet", ...much].join(", ");
 }
 
+/** What goes with a movement and is nothing without one. */
+const WITH_MOVEMENT = ["held.curve", "held.strength", "held.smooth", "held.start"] as const;
+/** The settings that go too when `given` takes the movement off a clip, but for those it sets itself. */
+export const goWithHeld = (given: Fields | undefined): string[] => (given?.["held.like"] === "none" ? WITH_MOVEMENT.filter((key) => given[key] === undefined) : []);
+
 /** The field a line of `heldLine` (or a name alone) stands for. */
 function fromLine(line: string): Fields {
 	const given: Fields = {};

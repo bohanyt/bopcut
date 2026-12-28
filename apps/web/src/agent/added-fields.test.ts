@@ -49,6 +49,29 @@ test("a kept hand-held movement stays when it is left out or sent back by its sh
 	expect(unknown.last.error).toContain('no clip here has the movement "other.mp4 from 0 s #0000000"');
 });
 
+test("held: false takes the measured movement off whole: its curve, its strength and where it starts", () => {
+	const curve = heldText({ ...heldFrom(20, Array.from({ length: 40 }, (_, i) => ({ turn: Math.sin((Math.PI * i) / 20), up: 0, roll: 0, near: 0 }))), from: { name: "walk.mp4", at: 0 } });
+	const moved = { "held.like": "video", "held.curve": curve, "held.strength": 0.8, "held.smooth": 0.2, "held.start": 1, opacity: 0.5 };
+	const off = (op: Record<string, unknown>, clip: Record<string, unknown> = {}) => {
+		const scenes = project(), film = scenes[0].tracks.overlay[1].elements[0];
+		Object.assign(film, { params: moved, ...clip });
+		const { scenes: list, results } = computeAgentDraft({
+			scenes, rootSceneId: "main", ops: [{ op: "set", match: { agentId: "film" }, ...op }] as unknown as DraftOp[], mediaFor: () => undefined, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false,
+		}) as unknown as { scenes: TScene[]; results: { ok: boolean }[] };
+		expect(results[0]).toMatchObject({ ok: true });
+		// What the draft was given stays whole: Undo goes back to it.
+		expect(film.params).toEqual(moved as never);
+		return list[0].tracks.overlay[1].elements[0].params as Record<string, unknown>;
+	};
+	expect(off({ held: false })).toEqual({ "held.like": "none", opacity: 0.5 });
+	expect(off({ params: { "held.like": "none", "held.strength": 0.4 } })).toEqual({ "held.like": "none", "held.strength": 0.4, opacity: 0.5 });
+	// Another movement by name takes the curve off as well, and a change of its strength leaves it.
+	expect(off({ held: "walk" })).toMatchObject({ "held.like": "walk", "held.curve": "" });
+	expect(off({ params: { "held.strength": 0.4 } })).toEqual({ ...moved, "held.strength": 0.4 });
+	// A movement the person chose stays whole for an agent that keeps what is theirs.
+	expect(off({ held: false, onConflict: "keep" }, { humanFields: ["params.held.like", "params.held.curve"] })).toEqual(moved);
+});
+
 test("a new clip does not carry the settings of a movement it does not have", () => {
 	const { scenes: list } = computeAgentDraft({
 		scenes: project(), rootSceneId: "main", ops: [{ op: "add", track: { name: "Shapes" }, element: shape() }, { op: "compound", agent_id: "scene", name: "Scene", start: 5, duration: 2, elements: [{ track: { name: "Shapes" }, ...shape({ agent_id: "in" }) }] }] as unknown as DraftOp[],

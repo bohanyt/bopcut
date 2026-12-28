@@ -32,6 +32,7 @@ import { actTogether, insertLength, SHOWS_BOTH, isProp, isTogether, placeOfTarge
 import type { Reach } from "./body";
 import { BLOCKY_RIG } from "./rig";
 import { keepApart } from "./apart";
+import { readHeld } from "@/rendering/held";
 import { heldParams } from "../held-field";
 
 export const ACTIONS = [...GESTURE_NAMES, ...TOGETHER_NAMES, "walk", "run", "turn", "take-out", "put-away", "feel"] as const;
@@ -859,13 +860,16 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		const partly = scene.changes.filter(({ part }) => part), placeKeys = partly.length ? partKeys([...new Set([0, ...partly.map(({ at }) => at)])].map((at) => ({ at, hidden: new Set(partly.filter((change) => change.at <= at).reduce((gone, { what, state }) => { if (state === "gone") gone.add(what); else gone.delete(what); return gone; }, new Set<string>())), ...(partly.some((change) => change.at === at && change.pop) && { pop: new Set(partly.filter((change) => change.at === at && change.pop).map(({ what }) => what)) }) })), length) : [];
 		const given = scene.shots && nearerShots(scene.shots, speaks);
 		if (given?.cuts.length) notes.push(`${scene.label}: at ${given.cuts.map((at) => (scene.from + at).toFixed(1)).join(" and ")} s the camera goes nearer, as one shot would stand still for several lines. To hold it, give that shot move: "still"`);
+		// The whole scene is held by hand: a shot that sways as well would sway twice.
+		const sways = scene.held && readHeld(scene.held) ? given?.shots.filter(({ move }) => move === "handheld") ?? [] : [];
+		if (sways.length) notes.push(`${scene.label}: held already moves its cameras as a hand does, so move: "handheld" of the shot${sways.length > 1 ? "s" : ""} at ${sways.map((shot) => (scene.from + shot.from).toFixed(1)).join(", ")} s is left out. Use one of the two`);
 		const tall = canvas.height > canvas.width, stood = scene.things.map(({ what }) => what);
 		// A thing the words name, the first time they do.
 		const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""), heard = lines.flatMap(({ words }) => words).sort((a, b) => a.start - b.start);
 		const mentions = stood.flatMap((what) => { const want = plain(what), word = want.length > 2 ? heard.findIndex(({ text }) => plain(text) === want || plain(text) === `${want}s`) : -1; return word < 0 ? [] : [{ what, at: heard[word].start, words: heard.slice(word, word + 3).map(({ text }) => text).join(" ") }]; });
 		// With nobody there, the scene is of what stands in it.
 		const empty = (): Shot[] => [{ shot: stood.length ? "thing" : "wide", on: [], ...(stood.length && { things: stood }), from: 0, to: length, move: "still" }];
-		const shots = (given?.shots ?? (people.length ? planShots({ length, people: people.map(({ name }) => name), lines: speaks, loud, first: index === 0, tall, named: mentions, opens: place.rises !== undefined && animation.scenes.findIndex((each) => each.place === scene.place) === index }) : empty())).map((shot) => ({ ...shot }));
+		const shots = (given?.shots ?? (people.length ? planShots({ length, people: people.map(({ name }) => name), lines: speaks, loud, first: index === 0, tall, named: mentions, opens: place.rises !== undefined && animation.scenes.findIndex((each) => each.place === scene.place) === index }) : empty())).map((shot): Shot => ({ ...shot, ...(sways.includes(shot) && { move: "still" }) }));
 		for (const shot of shots) if (shot.things) shot.sights = shot.things.flatMap((name) => sightOf(name) ?? []);
 		// Over the shoulder of a large head there is little left to see, and two of them fill a tall picture side by side.
 		const large = tall && people.some(({ head = 1 }) => head > 1.5), beside = (on: readonly string[]): ShotName => (tall && on.length === 2 && !large ? "over-shoulder" : "two");
