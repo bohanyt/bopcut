@@ -50,6 +50,8 @@ export class Room {
 	saves = 0;
 
 	#owed = [];
+	/** The save of a file that was put right, until the first step. */
+	#right = null;
 	#working = null;
 	#wantSave = false;
 	#sinceSave = 0;
@@ -119,22 +121,18 @@ export class Room {
 			}
 		}
 		if (!repaired) return new Room({ id, host, store, opened, place, build, options, onClose });
-		// It is stored before the first step is taken: the text on the disk is then the one every
-		// stored step was made on, also for a later version that puts such a file right another way.
-		const now = host.save({ length: true });
-		try {
-			await store.save(now.text, { last: now.last, answered: now.answered });
-		} catch (error) {
-			host.dispose();
-			await store.close();
-			throw new Refusal("trouble", `This project's file was put right, and that can't be stored now: ${error.message}`);
-		}
-		host.saved(now);
-		place = now.place;
+		// Somebody who only looks at a project does not change its file. The text that was put right
+		// waits, and goes to the disk just before the first step does.
+		const right = host.save({ length: true });
+		place = right.place;
 		const room = new Room({ id, host, store, opened: { ...opened, records: [] }, place, build, options, onClose });
-		room.saves = 1;
-		room.repaired = true;
+		room.#right = right;
 		return room;
+	}
+
+	/** Set while the project's file is one that was put right when it opened, and is not stored so yet. */
+	get repaired() {
+		return this.#right !== null;
 	}
 
 	get unsaved() {
@@ -359,6 +357,7 @@ export class Room {
 				if (this.#owed.length) {
 					const batch = this.#owed.slice();
 					try {
+						await this.#storeRight();
 						await this.store.append(batch.map((entry) => entry.record));
 					} catch (error) {
 						this.#troubled(error, batch);
@@ -402,6 +401,19 @@ export class Room {
 			this.#working = null;
 			this.#after();
 		}
+	}
+
+	/**
+	 * The text on the disk has to be the one every stored step was made on, also for a later version
+	 * that puts such a file right another way.
+	 */
+	async #storeRight() {
+		const right = this.#right;
+		if (!right) return;
+		await this.store.save(right.text, { last: right.last, answered: right.answered });
+		this.host.saved(right);
+		this.#right = null;
+		this.saves += 1;
 	}
 
 	#after() {

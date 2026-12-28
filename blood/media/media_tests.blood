@@ -15,8 +15,12 @@ priv fn one_clip() -> project.Project {
 
 /// The first line of an answer and its text, or the refusal.
 priv fn send(name: str, line: str) -> str {
+    ask_of(one_clip(), name, line)
+}
+
+priv fn ask_of(p: project.Project, name: str, line: str) -> str {
     let doc = std.json.Doc.parse(line) catch { _bad => return "no JSON" }
-    let reply = call(name, doc.root(), "", one_clip())
+    let reply = call(name, doc.root(), "", p)
     match move reply {
         .Says { values, text } => if text.is_empty() { values } else { "${values}\n${text}" },
         .Does { values, .. } => "a step ${values}",
@@ -68,9 +72,11 @@ test "a name Windows refuses becomes one it takes" {
 }
 
 test "the list says what a file is, and names what is missing with the clips that play it" {
-    assert send("list", "{}") == "{\"files\":0}\nThe project has no files yet. Add one with media.add and its \"path\"."
+    assert ask_of(empty(), "list", "{}") == "{\"files\":0}\nThe project has no files yet. Add one with media.add and its \"path\"."
+    assert send("list", r#"{"opened":[{"folder":"D:/in","files":["take 1.mp4","b/song.mp3"],"more":true},{"folder":"E:/x"}]}"#).ends_with("\nIn the folders the person opened, for the \"path\" of media.add:\nD:/in: \"take 1.mp4\", \"b/song.mp3\" and more\nE:/x: nothing new")
+    assert send("list", r#"{"opened":[]}"#).ends_with("\nNo folder is opened yet: the person opens one in the editor.")
     // What was kept is damaged and has one id twice: the first one counts.
-    assert send("list", r#"{"kept":{"files":[{"id":"a","name":"a.mp4","kind":"video","duration":2},{"id":"a","name":"b.mp4","kind":"video","duration":3}]}}"#) == "{\"files\":1}\na video 2s \"a.mp4\""
+    assert ask_of(empty(), "list", r#"{"kept":{"files":[{"id":"a","name":"a.mp4","kind":"video","duration":2},{"id":"a","name":"b.mp4","kind":"video","duration":3}]}}"#) == "{\"files\":1}\na video 2s \"a.mp4\""
     assert send("rename", r#"{"media":"a","name":"c.mp4","kept":{"files":[{"id":"a","name":"a.mp4","kind":"video","duration":2},{"id":"a","name":"b.mp4","kind":"video","duration":3}]}}"#) == r#"{"media":"a","name":"c.mp4","kept":{"files":[{"id":"a","name":"c.mp4","path":"","kind":"video","duration":2}]}}"#
     assert send("list", with_two("")) == "{\"files\":2}\ntake-1 video 62.5s 1920x1080 30fps 2 audio tracks words \"Take 1.mp4\"\nsong audio 180s \"song.mp3\""
     assert send("list", with_two(r#""gone":["take-1","song"]"#)) == "{\"files\":2,\"missing\":2}\ntake-1 video 62.5s 1920x1080 30fps 2 audio tracks words \"Take 1.mp4\" MISSING, played by c0\nsong audio 180s \"song.mp3\" MISSING"
@@ -91,6 +97,7 @@ test "the file of a clip, a new name, and a file that clips play stays in the bi
 }
 
 test "the words of a recording are checked, put in order and given back for the server to keep" {
+    assert send("words", with_two(r#""media":"song","words":[{"text":"Hello","start":0.5,"end":0.8,"highlight":1}]"#)) == "\"highlight\" is true or false, as \"highlight\":true."
     let got = send("words", with_two(r#""media":"song","words":[["there",0.9,1.2],{"text":"Hello","start":0.5,"end":0.8,"highlight":true}]"#))
     assert got.starts_with(r#"{"media":"song","count":2,"words":[{"text":"Hello","start":0.5,"end":0.8,"highlight":true},{"text":"there","start":0.9,"end":1.2}],"kept":{"files":["#)
     assert got.ends_with(r#"{"id":"song","name":"song.mp3","path":"D:/in/song.mp3","kind":"audio","duration":180,"words":2}]}}"#)
@@ -115,6 +122,47 @@ test "what is said reads as lines with their seconds, and a pause or the end of 
     assert send("said", "{}") == r#"Whose words? Send "media" with the id of a file, or "clip": media.list marks the files that have words."#
 }
 
+/// Nothing on the timeline.
+priv fn empty() -> project.Project {
+    let p = one_clip()
+    p.scenes[0].tracks.main.clips.clear()
+    p
+}
+
+/// A project as the editor before this one left it: two clips play one video, one shows a 3D model, one a
+/// sound, and nothing else is known of the files.
+priv fn old_project() -> project.Project {
+    let p = one_clip()
+    let at = p.scenes[0].tracks.main.clips[0].start
+    let long = p.scenes[0].tracks.main.clips[0].duration
+    p.scenes[0].tracks.main.clips[0].name = "Trip.mp4"
+    p.scenes[0].tracks.main.clips[0].source_duration = .Some(tempo.Time.seconds(62.5))
+    p.scenes[0].tracks.main.clips.push(project.Clip { id: "c1", name: "Trip again", content: .Video("take-1"), start: long, duration: long })
+    let over = project.Track { id: "o", kind: .Video }
+    over.clips.push(project.Clip { id: "robot", name: "robot.glb", content: .Image("3f2a"), start: at, duration: long })
+    p.scenes[0].tracks.overlay.push(move over)
+    let sound = project.Track { id: "a", kind: .Audio }
+    sound.clips.push(project.Clip { id: "talk", name: "talk", content: .Sound("m-7"), start: at, duration: long })
+    p.scenes[0].tracks.audio.push(move sound)
+    p
+}
+
+test "files that only the clips know are missing, and come back under their ids when they fit" {
+    let p = old_project()
+    assert ask_of(p, "list", "{}") == "{\"files\":0,\"missing\":3}\n3f2a image \"robot.glb\" MISSING, played by robot\ntake-1 video 62.5s \"Trip.mp4\" MISSING, played by c0, c1\nm-7 audio \"talk\" MISSING, played by talk\nThe project came without its files. Bring each one back under its id with media.found, and its \"path\" when it is not found by its name."
+    assert ask_of(p, "lost", with_two("")) == r#"{"lost":[{"id":"3f2a","name":"robot.glb","kind":"image"},{"id":"m-7","name":"talk","kind":"audio"}]}"#
+    assert ask_of(p, "found", r#"{"media":"take-1","path":"D:/old/Trip.mp4","duration":62.48,"width":1920,"height":1080,"fps":30,"bytes":9}"#) == r#"{"media":"take-1","name":"Trip.mp4","kept":{"files":[{"id":"take-1","name":"Trip.mp4","path":"D:/old/Trip.mp4","kind":"video","duration":62.48,"width":1920,"height":1080,"fps":30,"bytes":9}]}}"#
+    assert ask_of(p, "found", r#"{"media":"take-1","path":"D:/old/Trip.mp4","duration":9}"#) == r#"The file there is 9 s long, and the one the clips play was 62.5 s: another recording. Send "over":true to take it anyway."#
+    assert ask_of(p, "found", r#"{"media":"take-1","path":"D:/old/Trip.mp4","duration":9,"over":true}"#).starts_with(r#"{"media":"take-1","name":"Trip.mp4","kept""#)
+    assert ask_of(p, "found", r#"{"media":"take-1","path":"D:/old/Trip.mp4"}"#) == r#"The length of "Trip.mp4" is not known. Send "duration" in seconds, as "duration":62.5."#
+    assert ask_of(p, "found", r#"{"media":"take-1","path":"D:/old/robot.glb"}"#) == r#"The file there is model, and the clips that play "take-1" need video. Send another "path"."#
+    // A picture's clip shows a 3D model too, and a video has sound for a sound's clip.
+    assert ask_of(p, "found", with_two(r#""media":"3f2a","path":"D:/old/robot.glb","bytes":4"#)).ends_with(r#"{"id":"3f2a","name":"robot.glb","path":"D:/old/robot.glb","kind":"model","bytes":4}]}}"#)
+    assert ask_of(p, "found", r#"{"media":"m-7","path":"D:/old/talk.mp4","duration":5}"#).starts_with(r#"{"media":"m-7","name":"talk.mp4","kept""#)
+    assert ask_of(p, "found", r#"{"media":"m-7"}"#) == r#""path" is missing: no file was found by the name "talk". Send where it is, as "path":"D:/footage/take 1.mp4"."#
+    assert ask_of(p, "found", r#"{"media":"m-8","path":"D:/old/talk.mp4"}"#).starts_with(r#"There is no file "m-8""#)
+}
+
 test "a file found again has to be the same recording" {
     assert send("found", with_two(r#""media":"take-1","path":"E:/moved/Take 1.mp4","duration":62.52"#)).starts_with(r#"{"media":"take-1","name":"Take 1.mp4","kept":{"files":[{"id":"take-1","name":"Take 1.mp4","path":"E:/moved/Take 1.mp4","kind":"video","duration":62.52,"#)
     assert send("found", with_two(r#""media":"take-1","path":"E:/moved/other.mp4","duration":12.5"#)) == r#"The file there is 12.5 s long, and "Take 1.mp4" was 62.5 s: another recording. Send "over":true to take it anyway."#
@@ -124,5 +172,12 @@ test "a file found again has to be the same recording" {
     // Where nobody could read how long the file is, the caller says it, or takes the file as it is.
     assert send("found", with_two(r#""media":"take-1","path":"E:/moved/Take 1.mp4""#)) == r#"The length of the file there is not known, and "Take 1.mp4" was 62.5 s. Send "duration" in seconds, or "over":true to take it as it is."#
     assert send("found", with_two(r#""media":"take-1","path":"E:/moved/Take 1.mp4","over":true"#)).starts_with(r#"{"media":"take-1","name":"Take 1.mp4","kept":{"files":[{"id":"take-1","name":"Take 1.mp4","path":"E:/moved/Take 1.mp4","kind":"video","duration":62.5,"#)
+    // Nothing was kept to compare with: a clip that goes on after its end says it is another one.
+    let p = one_clip()
+    p.scenes[0].tracks.main.clips[0].trim_start = tempo.Time.seconds(20.0)
+    p.scenes[0].tracks.main.clips[0].duration = tempo.Time.seconds(10.0)
+    let bare = r#"{"media":"take-1","path":"E:/x.mp4","duration":D,"kept":{"files":[{"id":"take-1","name":"Take 1.mp4","path":"D:/x.mp4","kind":"video"}]}}"#
+    assert ask_of(p, "found", bare.replace("D,", "12,")) == r#"The file there is 12 s long, and the clip "c0" plays it up to 30 s: another recording. Send "over":true to take it anyway."#
+    assert ask_of(p, "found", bare.replace("D,", "29.95,")).starts_with(r#"{"media":"take-1","name":"Take 1.mp4","kept""#)
     assert send("fly", "{}") == "unknown"
 }

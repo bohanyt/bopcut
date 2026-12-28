@@ -535,7 +535,7 @@ Wanted from `core`, `web/host` and `server` (used as they are, with these ways a
 - **A step that is too large** (over 64 MB) is answered with the reason, status 413, and the rest of what was sent is read and thrown away, not kept. Before, the connection was cut and the sender saw no reason.
 - **A listener that does not read** is let go when 16 MB wait for it and nothing left for 15 s; it comes back like after any lost connection. In the check a listener was let go after 22 to 24 steps of 200 KB, listened again and loaded the text once.
 - **Reading frames of a stream** keeps the pieces and joins them once. A 16 MB project in 64 KB pieces took 896 to 1,002 ms before and 9 to 16 ms now.
-- **A file that was put right** when it opened is stored at once, before the first step. The text on the disk is then the one every stored step was made on, also for a later version that puts such a file right in another way.
+- **A file that was put right** when it opened stays on the disk as it was until somebody edits: looking at a project changes nothing in it. The text that was put right goes to the disk just before the first step does. So the text there is always the one every stored step was made on, also for a later version that puts such a file right in another way. A file that is damaged is the one exception: it is kept aside and the newest version that opens takes its place at once.
 - **`close()` of the host** answers `busy` while the module starts again, and changes nothing then.
 
 ### The main track in the log

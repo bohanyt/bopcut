@@ -102,7 +102,7 @@ test "clips of a group, and notes for the person" {
     assert send(mut c, "note", r#"{"start":1}"#) == "Send \"text\" with what the person should read."
     assert send(mut c, "resolve_note", r#"{"note":"n9"}"#) == "There is no note \"n9\". Send one of: n1."
     assert send(mut c, "resolve_note", r#"{"note":"n1"}"#) == r#"ok {"note":"n1"}"#
-    assert send(mut c, "read", "{}").ends_with("main main: take video 0-10 of rec from 30")
+    assert send(mut c, "read", "{}").ends_with("track main (main), clips: take video 0-10 of rec from 30")
     assert send(mut c, "delete_note", r#"{"note":"n1"}"#) == r#"ok {"note":"n1"}"#
     // A person's note is listed for the agent, and stays theirs.
     let ids = timeline.Ids.new("u")

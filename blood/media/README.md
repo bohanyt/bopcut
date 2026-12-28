@@ -12,15 +12,17 @@ The project's text knows a file by its id only. What else is known of it (its na
 
 | Message | Fields | Does |
 |---|---|---|
-| `media.list` | | A line for each file: `take-1 video 62.5s 1920x1080 30fps 2 audio tracks "take 1.mp4"`. `MISSING` when it is not where it was, with the clips that play it |
+| `media.list` | `folders` | A line for each file: `take-1 video 62.5s 1920x1080 30fps 2 audio tracks "take 1.mp4"`. `MISSING` when it is not where it was, with the clips that play it. With `"folders":true`, and in a project without files, also what lies in the folders the person opened, as `media.add` takes it |
 | `media.add` | `path`; `name`, `id`, `kind`, `copy` | Brings a file in. The id is made of the name (`Take 1.mp4` gives `take-1`, then `take-1-2`). The same file is not put in twice. With `copy` the server keeps a copy in the project's folder |
-| `media.found` | `media`; `path`, `over` | A missing file is somewhere else now. Without `path` the server looks for it in the opened folders: the same name and length in bytes, or the one file with that length and ending under another name. It has to be the same kind and as long to a tenth of a second, unless `over`. Where the length can't be read, send `duration` or `over` |
+| `media.found` | `media`; `path`, `over` | A missing file is somewhere else now. Without `path` the server looks for it in the opened folders: the same name and length in bytes, or the one file with that length and ending under another name. Where neither length is kept, it names what it found and asks for `path`. It has to be the same kind, as long to a tenth of a second, and long enough for the clips that play it, unless `over`. Where the length can't be read, send `duration` or `over`. A file that only the clips know (see "An old project") comes back the same way, under the id the clips have |
 | `media.words` | `media`, `words` | The words said in a recording: `[{"text","start","end","highlight"}]` or `[["so",0.5,0.8]]`, in seconds of the file. They are put in the order of their starts. An empty list takes them away |
-| `media.said` | `media` or `clip`; `from`, `to` | What is said, a line for each stretch of speech: `6-6.9 So this works.` A pause, the end of a sentence or 14 words end a line; 60 lines at most, then where to go on |
+| `media.said` | `media` or `clip`; `from`, `to` | What is said, a line for each stretch of speech: `6-6.9 So this works.` A pause, the end of a sentence or 14 words end a line; 60 lines at most, then where to go on. A word counts when a part of it lies in `from` to `to`, and its line has its whole time |
 | `media.rename` | `media`, `name` | Another name in the list. The file on disk keeps its own |
 | `media.remove` | `media` | Takes a file out. Refused while clips play it; it names them. A copy in the project's folder goes with it |
 
-The server asks two more itself: `media.of` with `clip` (the file a clip plays, and its facts), and `media.name` with `name` and `taken` (a name every system takes, and that none of `taken` has).
+The server asks three more itself: `media.of` with `clip` (the file a clip plays, and its facts), `media.lost` (the files that clips play and the bin does not know: `[{"id","name","kind","duration"}]`; an editor asks it for its own list), and `media.name` with `name` and `taken` (a name every system takes, and that none of `taken` has).
+
+**An old project** comes as its text alone, so the bin knows none of its files. `media.list` names each one as `MISSING` with what the clips say of it (the name of the first clip, the kind, the length), the check before an export finds them missing, and `media.found` brings each back under the id the clips have: by the name in the opened folders, when one file has it and the clips say how long it is, or from `path`. It has to fit: a video for a video, a picture or a 3D model for a picture, a file with sound for a sound, and as long as the clips say, unless `over`. Then the old clips play it, and no step is made for it.
 
 **Names.** Windows refuses `< > : " / \ | ? *`, a point or a space at the end, and whole names such as `NUL` or `COM1` with any ending. Such a letter becomes `_`, the end is cut, and a kept name gets `_` before it. Two names that differ only in the case of their letters are one name there, so the second becomes `take (2).mp4`.
 
@@ -40,6 +42,7 @@ The server asks two more itself: `media.of` with `clip` (the file a clip plays, 
 | The list, missing files with their clips | `media_tests` "the list says what a file is" |
 | A clip's file, renaming, a file that clips play stays | `media_tests` "the file of a clip" |
 | A file found again is the same recording | `media_tests` "a file found again" |
+| The files of an old project: named, brought back under their ids, only ones that fit | `media_tests` "files that only the clips know"; `server/tests/media.test.mjs` "an old project" |
 | Words: checked, in order, given back; another recording's; what is said as lines | `media_tests` "the words of a recording", "what is said reads as lines" |
 | Paths: outside the folders, `..`, a link that leads out, the project's text | `server/tests/media.test.mjs` "a path leads to a file" |
 | ffprobe's answer: video, turned, picture, sound with a cover | the same file, "what ffprobe says" |

@@ -597,9 +597,10 @@ export class Agents {
 			const { copy, copied: _, ...fields } = op;
 			let was = {};
 			if (name === "media.found" && fields.path === undefined) {
-				const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === fields.media);
-				// A file the bin does not have is left to the package to refuse.
-				if (typeof file?.path !== "string") return op;
+				const bin = this.outside.kept(project, "media") ?? {};
+				const file = (bin.files ?? []).find((one) => one.id === fields.media) ?? this.#lost(seat, bin).find((one) => one.id === fields.media);
+				// An id that neither the bin nor a clip has is left to the package to refuse.
+				if (!file) return op;
 				fields.path = await this.#searched(file);
 				// The same bytes play as long as they did, also where nothing here can read them.
 				if (file.bytes !== undefined && file.duration !== undefined) was = { duration: file.duration };
@@ -680,11 +681,22 @@ export class Agents {
 		}
 	}
 
-	/** Where a missing file of the bin is now, looked for in the opened folders. */
+	/** The files that clips play and the bin does not know: an old project comes without its bin. */
+	#lost(seat, bin) {
+		const answer = seat.message("media.lost", { kept: bin });
+		return answer.ok ? (answer.got?.lost ?? []) : [];
+	}
+
+	/** Where a missing file is now, looked for in the opened folders. */
 	async #searched(file) {
 		if (!this.files.gone({ files: [file] }).length) throw new Refusal("call", `"${file.name}" is where it was. Send "path" to take another file in its place.`);
-		const { path, named = [], whole } = await this.files.search({ name: basename(file.path), bytes: file.bytes });
+		const { path, named = [], whole } = await this.files.search({ name: basename(file.path || file.name), bytes: file.bytes });
 		if (path) return path;
+		if (file.bytes === undefined && named.length) {
+			// The package compares how long they are, when that is known of the old one.
+			if (file.duration !== undefined && named.length === 1 && whole) return named[0];
+			throw new Refusal("call", `Nothing is kept that tells "${file.name}" from another file of that name. Found: ${some(named, 5)}. Send the right one as "path".`);
+		}
 		if (named.length) throw new Refusal("call", `"${file.name}" was not found as it was. It may be: ${some(named, 5)}. Send the right one as "path".`);
 		const where = this.files.folders.length ? `is not in the opened folders${whole ? "" : ", as far as was looked"}` : "was not looked for: no folder is opened";
 		throw new Refusal("call", `"${file.name}" ${where}. The person can open the folder it is in, in the editor; or send "path".`);
@@ -710,7 +722,7 @@ export class Agents {
 		if (things.has("now")) filled.now = this.now();
 		if (things.has("kept")) own.kept = this.outside.kept(project, pack) ?? {};
 		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
-		const needsBin = ["gone", "facts", "file", "files", "media", "spoken", "words"].some((thing) => things.has(thing));
+		const needsBin = ["gone", "facts", "file", "files", "media", "opened", "spoken", "words"].some((thing) => things.has(thing));
 		const bin = needsBin ? (this.outside.kept(project, "media") ?? {}) : {};
 		if (things.has("versions")) filled.versions = this.versions.list(project);
 		let body;
@@ -723,6 +735,7 @@ export class Agents {
 			sent = rest;
 		}
 		if (things.has("gone")) filled.gone = this.files.gone(bin);
+		if (things.has("opened") && (sent.folders === true || sent.folders === "true" || !bin.files?.length)) filled.opened = this.files.unused(bin);
 		if (things.has("media")) {
 			const gone = this.files.gone(bin);
 			filled.media = (bin.files ?? []).map((one) => ({
@@ -732,6 +745,7 @@ export class Agents {
 				...(one.width > 0 && one.height > 0 && { width: one.width, height: one.height }),
 				...(one.kind === "video" && one.audio === 0 && { silent: true }),
 			}));
+			for (const { id, name } of this.#lost(seat, bin)) filled.media.push({ id, name, missing: true });
 		}
 		if (things.has("spoken") && sent.words === undefined) {
 			const spoken = {};
