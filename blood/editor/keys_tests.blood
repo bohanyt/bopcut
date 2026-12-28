@@ -68,7 +68,7 @@ test "Alt with an arrow moves the selected clips a frame, with Shift five, one s
     p.tool("undo")
     p.tool("undo")
     assert p.start(6) == 604000
-    // The clip that starts the main track stays, and the row at the bottom says why.
+    // The clip that starts the main track stays, and the news says why.
     p.press(clip(1, 1))
     p.key(RIGHT, ALT)
     assert p.start(1) == 0 && p.app.note == "The first clip of the main track starts at 0"

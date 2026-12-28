@@ -204,6 +204,7 @@ A feature shows itself in a place of the editor's frame. It draws nothing: it an
 | `"clips"` | The ids of the selected clips, none when nothing is selected |
 | `"at"` | The playhead, in ticks |
 | `"lang"` | `"en"` or `"id"`: the language of the labels to answer |
+| `"tab"` | Only for `looks` in the bin, in a style where transitions have a tab of their own: `"effects"` or `"transitions"`. Without it, both |
 
 The answer is `.Says` with one value, `"parts"`: a list in the order of reading. A part is `{"kind", "key", "label", "side", "on"}` and what its kind has more; `"side"` may be left out, and `"on"` is true when left out.
 
@@ -216,16 +217,21 @@ The answer is `.Says` with one value, `"parts"`: a list in the order of reading.
 | `"lines"` | A field of several lines. Enter makes a line; leaving it or Ctrl+Enter sends it | The text in it | | `typed` |
 | `"number"` | A number to type; a slider with it when it has both ends | The number as text. Empty: the selected clips differ | `least`, `most`, `step`, `unit` (shown after it). `keyed`: `"on"` with a keyframe at the playhead, `"off"` without; it shows a mark to press | `typed`; the mark as `press` with `keyed KEY` |
 | `"choice"` | One line that opens a list | The key of the item in use | `items`: `[{"key","label"}]`. `font`: true draws each label in the font it names | `typed` with the key of the item |
-| `"color"` | A swatch that opens a colour picker | The colour as `"#ffd60a"`, empty for none | `none`: true when it can be switched off | `typed` with the colour, or empty for none |
+| `"color"` | A swatch that opens a colour picker | The colour as `"#ffd60a"`, empty for none | `none`: true when it can be switched off. `keyed` as for a number | `typed` with the colour, or empty for none |
 | `"sample"` | A tile with its label drawn in a text style, beside others of its kind | `"now"` for the one in use | `look`: `font`, `color`, `bold`, `upper`, `outline`, `outlineWidth`, `background`, `radius`, `shadow`, `spoken`, `important`; what is missing is none. Widths are shares of the size of the letters, `radius` is percent. The second word is drawn in `spoken` or `important` | `press` |
-| `"tile"` | A tile with the picture of a file, and its name under it | What stands in its corner, as `"0:12"` | `media`: the file. `drag`: true when it can be dragged to the timeline | `press`; let go over the timeline as `drop` |
+| `"tile"` | A tile with the picture of a file, and its name under it | What stands in its corner, as `"0:12"` | `media`: the file, or nothing for something that has no picture. `hint`: a short line for the tip. `drag`: true when it can be dragged to the timeline | `press`, by its plus, a double click or Enter; let go over the timeline as `drop` |
 | `"more"` | A line that unfolds what follows, up to the next `"more"` or `"end"` | `"open"` when it is unfolded at first | | Nothing: the page keeps what a person folded, by its key |
 | `"end"` | The end of what a `"more"` folds | | | |
 | `"space"` | Room between two groups | | | |
+| `"search"` | A field that shows only the buttons, samples and tiles after it that have its letters in their label or hint, and unfolds them | | | Nothing: the page looks by itself |
 
-A kind the page does not have yet is added once, in `web/chrome.js` and in this table, not by a feature.
+A kind the page does not have yet is added once, in `web/panel.js` and in this table, not by a feature.
 
-**Presses.** A press on a button comes back as `NAME.press` with the `"key"` of the part and the fields above. A typed text comes as `NAME.typed` with the `"key"`, when the field is left or Enter is pressed; the text follows the first line. So do numbers, colours and choices, as text. While a slider or a colour is dragged, `typed` comes again and again, each time for the project as it was before the drag, and all of it is one step in the end: the editor takes the step back and opens it again, and a feature need not know. A tile let go over the timeline comes as `NAME.drop` with `"key"`, `"at"` in ticks and `"track"`, the id of the track under it or empty. When several clips are selected, a press is for all of them. Answer `.Does` to change the project: it is one step, and undo takes it back. Answer `.Says` when nothing is to change, and `.Refuses` with a line for the person: it shows in the row at the bottom.
+**Presses.** A press on a button comes back as `NAME.press` with the `"key"` of the part and the fields above. A typed text comes as `NAME.typed` with the `"key"`, when the field is left or Enter is pressed; the text follows the first line. So do numbers, colours and choices, as text. While a slider or a colour is dragged, `typed` comes again and again, each time for the project as it was before the drag, and all of it is one step in the end: the editor takes the step back and opens it again, and a feature need not know. A tile let go over the timeline comes as `NAME.drop` with `"key"`, `"at"` in ticks and `"track"`, the id of the track under it or empty. When several clips are selected, a press is for all of them. Answer `.Does` to change the project: it is one step, and undo takes it back. Answer `.Says` when nothing is to change, and `.Refuses` with a line for the person: it shows over the timeline for a while.
+
+The values of an answer to `press`, `typed` or `drop` can hold two more things for the page: `"select"`, a list of ids of clips to select, such as the ones it made, and `"at"`, a moment in ticks for the playhead.
+
+**The files.** The tab `media` of the bin is the page's own (`web/bin.js`): the files are the page's and the server's, not the project's.
 
 **Not written yet.** A feature without `panel` answers `.Unknown`. Its place shows the name of the tab and nothing else.
 

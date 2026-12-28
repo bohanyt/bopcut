@@ -31,6 +31,13 @@ priv fn call_text(data: [u8], key: str) -> str {
     text_at(n, key)
 }
 
+/// An answer without what follows its first line.
+fn first_line(answer: str) -> str {
+    let data = std.bytes.of_str(answer)
+    let end = call_end(data)
+    if end == data.len() { answer.clone() } else { std.text.from_utf8_lossy(data[0..end]) }
+}
+
 priv fn went(answer: str) -> bool { answer.starts_with("{\"v\":${core.FORMAT},\"ok\":true") }
 
 priv fn edits_text(edits: Vec<project.Edit>) -> str {
@@ -51,8 +58,22 @@ priv fn Editor.ask(mut s: Editor, call: [u8]) {
     }
 }
 
+/// The answer to a call that changes nothing. It has a session of its own: the host still reads the other one's
+/// answer. The page never hears of such a call.
+fn Editor.read(mut s: Editor, call: str) -> str {
+    let rest = std.mem.take(mut s.spare) ?? project.Client.alone(empty_project())
+    let mine = std.mem.replace(mut s.work, move rest)
+    s.reader.writer = .Some(move mine)
+    let _ = s.reader.call(std.bytes.of_str(call))
+    if std.mem.take(mut s.reader.writer) is .Some(taken) {
+        let empty = std.mem.replace(mut s.work, move taken)
+        s.spare = .Some(move empty)
+    }
+    s.reader.said()
+}
+
 /// One call of the editor's own: `first` is its first line without the braces and the format.
-priv fn Editor.make(mut s: Editor, first: str, body: str) fails { NotDone } {
+fn Editor.make(mut s: Editor, first: str, body: str) fails { NotDone } {
     let call = "{\"v\":${core.FORMAT},${first}}\n${body}"
     s.ask(call)
     let answer = s.session.said()
@@ -91,7 +112,7 @@ fn Editor.end_left_step(mut s: Editor) {
     let clip = s.drag is .Some(d) && d.open
     let mark = s.held_note is .Some(held) && held.open
     let text = s.renaming is .Some(now) && now.step
-    if !clip && !mark && !text { let _ = try s.close_step() }
+    if !clip && !mark && !text && !s.sliding { let _ = try s.close_step() }
 }
 
 /// The calls the editor made since the page last took them: a line `[[call, answer], …]` with their lengths
@@ -156,6 +177,7 @@ priv fn Editor.host_open(mut s: Editor, data: [u8]) {
     s.snap = .None
     s.held_note = .None
     s.renaming = .None
+    s.sliding = false
     // A writer that loads the server's text again stays where it is.
     if alone || s.work.project.metadata.id != before {
         s.start_project()
@@ -180,6 +202,7 @@ priv fn Editor.heard(mut s: Editor) {
         }
         if mark { s.held_note = .None }
         if text { s.renaming = .None }
+        s.sliding = false
     }
     s.look()
     s.lay()

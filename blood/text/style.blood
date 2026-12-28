@@ -1,10 +1,11 @@
-/// Styles with a name: the six there always are ("Bold" and so on), and those saved in the project. A saved one is kept as the setting
-/// "text.saved.NAME" of a clip that has it: a package's own data lives on clips.
+/// Styles with a name: the six there always are ("Bold" and so on), and those saved in the data of the project,
+/// as "text.saved.NAME". A project from before has them as settings of clips: they are read there too, what the project
+/// has counts, and the next change brings them over. The clips stay as they are.
 namespace text
 
 priv const STARTERS: [str; 6] = ["bold", "outline", "box", "keyword", "pop", "title"]
 priv const SAVED: str = "text.saved."
-/// On the clip with the saved style that new texts and captions get when the message names none.
+/// The name of the style that new texts and captions get when the message names none. Empty: none, whatever a clip says.
 priv const FIRST_CHOICE: str = "text.default"
 /// The name of the style a clip was given last.
 priv const WORN: str = "text.style"
@@ -64,30 +65,43 @@ priv fn starter(name: str) -> Option<project.Params> {
     .Some(p)
 }
 
-/// Runs `f` on every clip of the project that keeps a saved style, with the style's name.
-priv fn each_saved(p: project.Project, f: (project.Scene, project.Clip, str) -> ()) {
+/// Runs `f` on every saved style a clip has, with its name and its look.
+priv fn each_on_clips(p: project.Project, f: (str, project.Value) -> ()) {
     for s in p.scenes {
         for at in s.clips_where({ c => c.params.entries_view().any({ e => e.key.starts_with(SAVED) }) }) {
             if s.clip_at(at) is .Some(c) {
-                for e in c.params.entries_view() { if e.key.starts_with(SAVED) { f(s, c, e.key.replace(SAVED, "")) } }
+                for e in c.params.entries_view() { if e.key.starts_with(SAVED) { f(e.key.replace(SAVED, ""), e.value) } }
             }
         }
     }
 }
 
+/// What the project says about a style that was forgotten while a clip still has it.
+priv const FORGOTTEN: str = "null"
+
 priv fn saved_names(p: project.Project) -> Vec<str> {
     let names: Vec<str> = []
-    each_saved(p) { _, _, name => if !names.contains(name) { names.push(name.clone()) } }
+    let gone: Vec<str> = []
+    for e in p.data.entries_view() {
+        if !e.key.starts_with(SAVED) { continue }
+        let name = e.key.replace(SAVED, "")
+        if e.value is .Json(text) && text == FORGOTTEN { gone.push(name) } else { names.push(name) }
+    }
+    each_on_clips(p) { name, _ => if !names.contains(name) && !gone.contains(name) { names.push(name.clone()) } }
     names.sort()
     names
 }
 
-priv fn saved_style(p: project.Project, name: str) -> Option<project.Params> {
+/// The look kept under a name, as its JSON.
+priv fn saved_text(p: project.Project, name: str) -> Option<str> {
+    if p.data.get_view("${SAVED}${name}") is .Some(.Json(text)) { return if text == FORGOTTEN { .None } else { .Some(text.clone()) } }
     let found: Option<str> = .None
-    each_saved(p) { _, c, other =>
-        if other == name && found.is_none() { if c.params.get_view("${SAVED}${name}") is .Some(.Json(text)) { found = .Some(text.clone()) } }
-    }
-    let text = found ?? return .None
+    each_on_clips(p) { other, value => if other == name && found.is_none() { if value is .Json(text) { found = .Some(text.clone()) } } }
+    found
+}
+
+priv fn saved_style(p: project.Project, name: str) -> Option<project.Params> {
+    let text = saved_text(p, name) ?? return .None
     let doc = std.json.Doc.parse(text) catch { _bad => return .None }
     // What the file has, which another version may have written: a setting that is none any more is left out.
     let out = project.Params.new()
@@ -98,15 +112,17 @@ priv fn saved_style(p: project.Project, name: str) -> Option<project.Params> {
     .Some(out)
 }
 
+/// The style that a clip of a project from before says new texts get.
+priv fn choice_on_clips(p: project.Project) -> Option<str> {
+    for s in p.scenes {
+        for at in s.clips_where({ c => c.params.text(FIRST_CHOICE).is_some() }) { if s.clip_at(at) is .Some(c) { return c.params.text(FIRST_CHOICE) } }
+    }
+    .None
+}
+
 /// The style a person chose for what gets none.
 priv fn chosen_style(p: project.Project) -> Option<str> {
-    let found: Option<str> = .None
-    for s in p.scenes {
-        for at in s.clips_where({ c => c.params.text(FIRST_CHOICE).is_some() }) {
-            if s.clip_at(at) is .Some(c) { if found.is_none() { found = c.params.text(FIRST_CHOICE) } }
-        }
-    }
-    let name = found ?? return .None
+    let name = if p.data.text(FIRST_CHOICE) is .Some(own) { own } else { choice_on_clips(p) ?? return .None }
     if saved_style(p, name).is_some() || starter(name).is_some() { .Some(name) } else { .None }
 }
 
@@ -217,41 +233,31 @@ priv fn save_style(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
         }
     }
     if count == 0 { fail stop("The clip \"${id}\" has no look of its own to save. Send text.style for it first.") }
-    let edits = without_saved(p, name, id)
-    let key = "${SAVED}${name}"
+    let edits = brought_over(p, name)
     let json = look.done()
-    let same = if c.params.get_view(key) is .Some(.Json(old)) { old == json } else { false }
-    if !same { edits.push(project.Edit.set_param(s.id, id, key, .Some(.Json(json)))) }
+    let same = if p.data.get_view("${SAVED}${name}") is .Some(.Json(old)) { old == json } else { false }
+    if !same { edits.push(project.Edit.set_data("${SAVED}${name}", .Some(.Json(json)))) }
     let usual = field_flag(ask, "default")?
-    if usual is .Some(on) {
-        if on { edits.append_move(choose(p, s, id, name)) } else if (chosen_style(p) ?? "") == name { edits.append_move(choose(p, s, "", "")) }
-    }
+    if usual is .Some(on) { if on { edits.append_move(choose(p, name)) } else if (chosen_style(p) ?? "") == name { edits.append_move(choose(p, "")) } }
     let v = feature.Values.new()
     v.text("style", name)
     step(ask, p, "Save style", move edits, v)?
 }
 
-/// Makes `name` the style that new texts get, noted on the clip `id`. Without a name there is none.
-priv fn choose(p: project.Project, on: project.Scene, id: str, name: str) -> Vec<project.Edit> {
-    let edits: Vec<project.Edit> = []
-    let there = false
-    for s in p.scenes {
-        for at in s.clips_where({ c => c.params.text(FIRST_CHOICE).is_some() }) {
-            let c = s.clip_at(at) ?? continue
-            if s.id == on.id && c.id == id && (c.params.text(FIRST_CHOICE) ?? "") == name { there = true } else if !(s.id == on.id && c.id == id) {
-                edits.push(project.Edit.set_param(s.id, c.id, FIRST_CHOICE, .None))
-            }
-        }
-    }
-    if !there && !id.is_empty() { edits.push(project.Edit.set_param(on.id, id, FIRST_CHOICE, .Some(.Text(name.clone())))) }
-    edits
+/// Makes `name` the style that new texts get. Without a name there is none.
+priv fn choose(p: project.Project, name: str) -> Vec<project.Edit> {
+    if p.data.text(FIRST_CHOICE) is .Some(now) { if now == name { return [] } }
+    if name.is_empty() && choice_on_clips(p).is_none() { return if p.data.get_view(FIRST_CHOICE).is_some() { [project.Edit.set_data(FIRST_CHOICE, .None)] } else { [] } }
+    [project.Edit.set_data(FIRST_CHOICE, .Some(.Text(name.clone())))]
 }
 
-/// The edits that take the saved style `name` off all clips but `keep`.
-priv fn without_saved(p: project.Project, name: str, keep: str) -> Vec<project.Edit> {
+/// Brings the styles that only clips have over to the project, but for `but`, which the step changes itself.
+priv fn brought_over(p: project.Project, but: str) -> Vec<project.Edit> {
     let edits: Vec<project.Edit> = []
-    each_saved(p) { s, c, other =>
-        if other == name && c.id != keep { edits.push(project.Edit.set_param(s.id, c.id, "${SAVED}${name}", .None)) }
+    for name in saved_names(p) {
+        let key = "${SAVED}${name}"
+        if name == but || p.data.get_view(key).is_some() { continue }
+        if saved_text(p, name) is .Some(text) { edits.push(project.Edit.set_data(key, .Some(.Json(text)))) }
     }
     edits
 }
@@ -263,8 +269,12 @@ priv fn forget_style(ask: std.json.DocNode, p: project.Project) -> feature.Reply
     let have = if names.is_empty() { "There are no saved styles: text.save makes one." } else { "Send one of: ${std.text.join(names, ", ")}." }
     let name = field_text(ask, "name")? ?? fail stop("\"name\" is missing. ${have}")
     if !names.contains(name) { fail stop("There is no saved style \"${name}\". ${have}") }
-    let edits = without_saved(p, name, "")
-    if (chosen_style(p) ?? "") == name { if p.scenes.get_view(0) is .Some(s) { edits.append_move(choose(p, s, "", "")) } }
+    let edits = brought_over(p, name)
+    let on_clip = false
+    each_on_clips(p) { other, _ => if other == name { on_clip = true } }
+    let left: Option<project.Value> = if on_clip { .Some(.Json("${FORGOTTEN}")) } else { .None }
+    edits.push(project.Edit.set_data("${SAVED}${name}", move left))
+    if (chosen_style(p) ?? "") == name { edits.append_move(choose(p, "")) }
     let v = feature.Values.new()
     v.text("forgotten", name)
     step(ask, p, "Forget style", move edits, v)?
