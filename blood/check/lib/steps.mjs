@@ -11,6 +11,7 @@ import {
 	handler,
 	httpLink,
 	makeProject,
+	mediaHandler,
 	Seat,
 	startRooms,
 } from "../../server/server.js";
@@ -29,6 +30,15 @@ export async function startSteps(wasm) {
 	let take = handler(rooms, { prefix: PREFIX });
 	let address = "";
 	const seats = [];
+	/** The files of each project's bin, by its id, as the server keeps them. */
+	const bins = new Map();
+	const giveFile = mediaHandler({
+		files: {
+			outside: { kept: (id) => ({ files: bins.get(id) ?? [] }) },
+			gone: ({ files }) => files.filter((file) => !fs.existsSync(file.path)).map((file) => file.id),
+			find: async (_, path) => path,
+		},
+	});
 	/** The connections of who listens or sends, to cut them when the server stops. */
 	const sockets = new Set();
 	return {
@@ -41,6 +51,7 @@ export async function startSteps(wasm) {
 		/** For lib/server.mjs. While the server is stopped, who asks is cut off. */
 		handle(request, response) {
 			const { pathname } = new URL(request.url, "http://localhost");
+			if (pathname.startsWith("/media/")) return giveFile(request, response);
 			if (pathname !== PREFIX && !pathname.startsWith(`${PREFIX}/`))
 				return false;
 			if (!take) {
@@ -54,6 +65,17 @@ export async function startSteps(wasm) {
 		},
 		/** A new project of the server with this text. */
 		make: (id, text) => makeProject(`${root}/${id}`, encoder.encode(text)),
+		/** Puts files into the bin of a project: `{ id, name, kind, duration, bytes }`, or no bytes for one that is gone. */
+		fill(id, files) {
+			bins.set(
+				id,
+				files.map(({ bytes, ...file }) => {
+					const at = `${root}/${id}-${file.name}`;
+					if (bytes) fs.writeFileSync(at, bytes);
+					return { ...file, path: at };
+				}),
+			);
+		},
 		/** The text of a project as it is on the disk. */
 		stored: (id) => fs.readFileSync(`${root}/${id}/project.json`, "utf8"),
 		async stop() {

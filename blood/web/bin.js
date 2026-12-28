@@ -20,7 +20,7 @@ const clock = (seconds) => {
 };
 
 /** What is in the bin, as parts. `words` are `Laid.bin_words`. */
-export function binParts([bring, , hint]) {
+export function binParts([bring, , hint, missing]) {
 	const files = media.all();
 	const tiles = files.map(({ what, info }) => ({
 		kind: "tile",
@@ -30,6 +30,8 @@ export function binParts([bring, , hint]) {
 		media: info.id,
 		drag: true,
 	}));
+	for (const { id, name } of media.gone)
+		tiles.push({ kind: "tile", key: id, label: name, side: missing, media: id, on: false });
 	const add = { kind: "button", key: "import", label: bring };
 	return tiles.length ? [add, ...tiles] : [add, { kind: "text", key: "hint", label: hint, side: "empty" }];
 }

@@ -78,7 +78,7 @@ export default async function (page, check) {
 
 	await check("the bin has the project's files, and one goes on the timeline", async () => {
 		const tiles = await tab.locator("#bin .tile .label").allTextContents();
-		equal(tiles.length, 6, `files (${tiles.join(", ")})`);
+		equal(tiles.length, 7, `files (${tiles.join(", ")})`);
 		await page.button("Import", "#bin");
 		const first = tab.locator("#bin .tile").first();
 		await first.locator(".face").hover();
