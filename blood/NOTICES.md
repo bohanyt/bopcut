@@ -66,7 +66,7 @@ Nothing of this is in the repository or in a build. The server fetches it after 
 | The speech model "small", 252 MB | [whisper-small_timestamped](https://huggingface.co/onnx-community/whisper-small_timestamped/tree/65caa70f294b46e1c33ff820aae6b16d048ab818) by onnx-community: the weights as ONNX, rounded to 8 bits | Apache-2.0, as the page of the original weights says. The page of the export names no licence, only the original |
 | The speech model "base", 80 MB | [whisper-base_timestamped](https://huggingface.co/onnx-community/whisper-base_timestamped/tree/608c49e61301901684bc36cac8f74b95ff6b5a8e) by onnx-community, made the same way | the same |
 
-The original weights of both are by Alec Radford, Jong Wook Kim, Tao Xu, Greg Brockman, Christine McLeavey and Ilya Sutskever ("Robust Speech Recognition via Large-Scale Weak Supervision", 2022).
+The original weights of both ([small](https://huggingface.co/openai/whisper-small), [base](https://huggingface.co/openai/whisper-base), Apache-2.0) are from OpenAI, as their pages say, by Alec Radford, Jong Wook Kim, Tao Xu, Greg Brockman, Christine McLeavey and Ilya Sutskever ("Robust Speech Recognition via Large-Scale Weak Supervision", 2022). The code they were published with is MIT, "Copyright (c) 2022 OpenAI" ([its licence](https://github.com/openai/whisper/blob/main/LICENSE)); none of it is used here.
 
 ## In the repository, not in the build
 
