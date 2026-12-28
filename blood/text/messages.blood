@@ -31,6 +31,8 @@ priv fn answer(name: str, ask: std.json.DocNode, body: [u8], p: project.Project)
         "import" => read_subtitles(ask, body, p)?,
         "templates" => list_designs(ask)?,
         "template" => place_template(ask, p)?,
+        "save_template" => save_template(ask, p)?,
+        "forget_template" => forget_template(ask)?,
         "fields" => read_fields(ask, p)?,
         "fill" => fill_template(ask, p)?,
         "panel" => panel(ask, p)?,

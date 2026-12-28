@@ -3,6 +3,10 @@
 caption: words
 # The saved styles of the person, for every project.
 save, forget, styles, style, add, title, caption, import, panel, press, typed: library
+# The families of the project's own font files: a text in one of them isn't said to be drawn in another.
+add, title, style, styles, caption, import: fonts
+# The person's own templates, or the one that a message names.
+templates, template, save_template, forget_template: templates
 # Which files there are, the words they have, and the seconds of them that were heard.
 hear: media, spoken, heard
 # "Add captions" in the Text tab. A recording without words is told there, not refused before.

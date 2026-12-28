@@ -116,12 +116,12 @@ test "refusals of templates say what to send" {
     assert send(mut c, "template", r#"{"template":"margin-name"}"#) == r#""start" is missing. Send when it comes, in seconds, as {"start":2}."#
     assert send(mut c, "template", r#"{"template":"margin-name","start":0,"title":4}"#) == "The field \"title\" can't be that. It is \"Full name\" now: send one like it."
     assert send(mut c, "fill", r#"{"clip":"take","title":"x"}"#) == "The clip \"take\" is no template. There are no templates here: send text.template."
-    assert send(mut c, "templates", r#"{"group":"intros"}"#) == "\"group\" is names, titles or cards. Leave it out for all."
+    assert send(mut c, "templates", r#"{"group":"intros"}"#) == "\"group\" is names, titles, cards or own. Leave it out for all."
     assert send(mut c, "templates", r#"{"group":"names"}"#) == "{\"templates\":2}\nmargin-name (names, 5 s): A person's name and role, when they first appear. Fields: title = Their name, subtitle = Role, accent, paper\nmargin-place (names, 4 s): Where and when this is. Fields: title = Place, subtitle = Date, accent, paper"
 }
 
 test "no message stops the module, whatever is in it" {
-    let names = ["add", "title", "style", "styles", "save", "forget", "caption", "count", "list", "fix", "mark", "split", "merge", "fillers", "subtitles", "import", "templates", "template", "fields", "fill"]
+    let names = ["add", "title", "style", "styles", "save", "forget", "caption", "count", "list", "fix", "mark", "split", "merge", "fillers", "subtitles", "import", "templates", "template", "save_template", "forget_template", "fields", "fill"]
     let lines = [
         "{}", "[]", "7", r#"{"clip":"cap-1"}"#, r#"{"clip":"guest","fit":true}"#, r#"{"clip":7,"text":7,"style":7,"words":7,"start":"x","template":[]}"#,
         r#"{"text":"x","start":1e300,"duration":1e300}"#, r#"{"text":"\n","start":-1e300}"#, r#"{"clip":"cap-2","word":1e300,"at":-1e300,"count":1e300}"#,

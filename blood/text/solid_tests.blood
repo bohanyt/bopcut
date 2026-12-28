@@ -1,0 +1,26 @@
+/// Letters with a thickness, from the panel.
+namespace text
+
+priv const HI: str = r#"{"place":"settings","clips":["hi"],"at":0}"#
+
+test "a text gets thick letters, and is flat again" {
+    let c = tall()
+    let _ = send(mut c, "add", r##"{"text":"Hi","id":"hi","color":"#ff8800"}"##)
+    assert shown(c, HI).contains("|switch solid=|") && shown(c, HI).contains("|color outline=")
+    assert pressed(mut c, "hi", "solid").starts_with("ok") && setting(c.project, "hi", "text3d.enabled") == "true" && setting(c.project, "hi", "color") == "\"#ff8800\""
+    let sheet = shown(c, HI)
+    assert sheet.contains("|switch solid=on|text solidHint=quiet|")
+    // What belongs to flat letters is not offered.
+    for part in ["color outline=", "color background=", "color shadow=", "color glow=", "switch underline="] { assert !sheet.contains(part) }
+    assert pressed(mut c, "hi", "solid").starts_with("ok") && setting(c.project, "hi", "text3d.enabled") == "false" && setting(c.project, "hi", "text3d.depth") == "30"
+    // It comes back as it was.
+    assert act(mut c, [project.Edit.set_param("s", "hi", "text3d.depth", .Some(.Number(50.0)))])
+    assert pressed(mut c, "hi", "solid").starts_with("ok") && setting(c.project, "hi", "text3d.depth") == "50"
+    assert undone(mut c) == project.save(tall().project)
+}
+
+test "captions stay flat" {
+    let c = captioned()
+    assert !shown(c, r#"{"place":"settings","clips":["cap-1"],"at":0}"#).contains("switch solid")
+    assert pressed(mut c, "cap-1", "solid") == "\n" && setting(c.project, "cap-1", "text3d.enabled") == "null"
+}

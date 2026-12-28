@@ -1,0 +1,38 @@
+/// Letters with a thickness: the switch of a text. `picture` knows what it sets and `web/space` draws them; the tab "3D"
+/// of the package `model` has their looks, their light and their camera.
+namespace text
+
+priv fn is_solid(c: project.Clip) -> bool { c.params.flag("text3d.enabled") ?? false }
+
+/// Captions have no such switch: their words are timed one by one, so they stay flat.
+priv fn solid_parts(mut sheet: Sheet, c: project.Clip) {
+    let label = sheet.say("3D letters", "Huruf 3D")
+    sheet.toggle("solid", label, is_solid(c))
+    if !is_solid(c) { return }
+    let hint = sheet.say("Looks, light and camera are in the 3D tab. Outline, background, shadow and underline are for flat letters.", "Gaya, cahaya, dan kamera ada di tab 3D. Garis tepi, latar, bayangan, dan garis bawah untuk huruf datar.")
+    sheet.put("text", "solidHint", hint, with_side("quiet"))
+}
+
+/// The step that gives the letters of the selected texts a thickness, or takes it away. Captions among them stay as they are.
+priv fn solid_step(p: project.Project, s: project.Scene, ids: Vec<str>, on: bool) -> feature.Reply {
+    let edits: Vec<project.Edit> = []
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        if is_caption(c) || is_solid(c) == on { continue }
+        let new = c.to_owned()
+        if on { picture.stand_letters_up(mut new) } else { new.params.set("text3d.enabled", .Flag(false)) }
+        edits.append_move(look_edits(s, c, changed_look(c, new), false))
+    }
+    persons_step(p, if on { "3D text" } else { "Flat text" }, move edits)
+}
+
+/// The settings `new` has otherwise than `old`, and those that move in `old` only.
+priv fn changed_look(old: project.Clip, new: project.Clip) -> project.Params {
+    let out = project.Params.new()
+    for e in new.params.entries_view() {
+        let same = if old.params.get_view(e.key) is .Some(was) { was == e.value } else { false }
+        let stops = old.animations.any({ a => a.path == e.key }) && !new.animations.any({ a => a.path == e.key })
+        if !same || stops { out.set(e.key, e.value.clone()) }
+    }
+    out
+}

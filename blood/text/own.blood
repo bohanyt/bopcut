@@ -84,7 +84,7 @@ priv fn kept_step(ask: std.json.DocNode, p: project.Project, label: str, move ed
     step(ask, p, label, move edits, v)?
 }
 
-/// Hands the library on to the message a press makes.
+/// Hands on what came from outside to the message a press makes.
 priv fn hand_on(ask: std.json.DocNode, mut v: feature.Values) {
-    for key in ["library", "fonts"] { if ask.get(key) is .Some(x) { v.json(key, std.text.from_utf8_lossy(x.raw_bytes())) } }
+    for key in ["library", "fonts", "templates", "template_file"] { if ask.get(key) is .Some(x) { v.json(key, std.text.from_utf8_lossy(x.raw_bytes())) } }
 }

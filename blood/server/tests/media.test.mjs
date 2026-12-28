@@ -520,7 +520,7 @@ test("a page gets what a message needs, and does it at its own seat", TIME, asyn
 	const words = [{ text: "It", start: 1, end: 1.2 }, { text: "works.", start: 1.2, end: 1.8 }];
 	outside.setWords("my-files", "take-1", words);
 	const [status, given] = await ask({ do: "text.caption", clip: "take" });
-	assert.deepEqual([status, given], [200, { ok: true, fields: { clip: "take", library: {}, words } }]);
+	assert.deepEqual([status, given], [200, { ok: true, fields: { clip: "take", library: {}, fonts: [], words } }]);
 	const made = tab.message("text.caption", given.fields);
 	assert.equal(made.ok, true, made.why);
 	await soon(tab.settled(), "the captions");

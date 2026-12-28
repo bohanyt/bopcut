@@ -1,0 +1,129 @@
+/// The person's own templates: kept from clips, placed in another project, in another frame.
+namespace text
+
+/// A title over a plate that slides, from 2 to 5 s: "name" and "plate" are the clips.
+priv fn price() -> project.Client {
+    let c = wide()
+    assert_ok(send(mut c, "add", r##"{"text":"Rp 15.000","id":"name","start":2,"duration":3,"size":9,"color":"#C81D34","in":"pop"}"##))
+    let plate = project.Clip { id: "plate", content: .Graphic("rectangle"), start: tempo.Time.seconds(2.0), duration: tempo.Time.seconds(3.0) }
+    plate.params.set("fill", .Text("#c81d34"))
+    plate.params.set("transform.positionX", .Number(-400.0))
+    plate.params.set("transform.positionY", .Number(270.0))
+    let moves = project.Channel { keys: [project.Keyframe { id: "k1", time: tempo.Time.ZERO, value: .Number(-960.0) }, project.Keyframe { id: "k2", time: tempo.Time.seconds(0.6), value: .Number(-400.0) }] }
+    plate.animations.push(project.Animation { path: "transform.positionX", channels: .One(moves) })
+    let row = project.Track { id: "shapes", kind: .Graphic, name: "Shapes" }
+    assert_ok(if act(mut c, [
+        .In { scene: "s", edit: .InsertTrack { track: Box.new(move row), to: project.TrackSpot { layer: .Overlay, before: .None } } },
+        project.Edit.insert_clip("s", "shapes", move plate, .None),
+    ]) { "ok" } else { "no plate" })
+    c
+}
+
+priv fn assert_ok(said: str) needs { std.test.Asserts } { assert said.starts_with("ok") }
+
+/// The file an answer asks the server to keep, "" for none.
+priv fn file_in(said: str) -> str {
+    let doc = std.json.Doc.parse(std.text.split(said, "\n")[0]) catch { _bad => return "" }
+    let keep = doc.root().get("keep_template") ?? return ""
+    if keep.get("file") is .Some(file) { std.text.from_utf8_lossy(file.raw_bytes()) } else { "" }
+}
+
+/// The list the server makes of one file.
+priv fn listed(id: str, file: str) -> str {
+    let doc = std.json.Doc.parse(file) catch { _bad => return "[]" }
+    let about = doc.root().get("about") ?? return "[]"
+    let all = std.text.from_utf8_lossy(about.raw_bytes())
+    "[{\"id\":\"${id}\",${all[1..]}]"
+}
+
+priv const KEEP: str = r#"{"clips":["name","plate"],"name":"Price tag"}"#
+
+test "clips are kept as a template, and placed filled in in another project" {
+    let c = price()
+    let before = project.save(c.project)
+    let said = send(mut c, "save_template", KEEP)
+    assert said.starts_with(r#"{"template":"own:price-tag","fields":{"title":"Title","color":"Color"},"keep_template":{"id":"price-tag","file":{"about":{"name":"Price tag","group":"own","seconds":3,"fields":[{"id":"title","name":"Title"},{"id":"color","name":"Color"}]},"project":{"#)
+    // Nothing in the project changed.
+    assert project.save(c.project) == before
+    let file = file_in(said)
+
+    let d = wide()
+    let list = send(mut d, "templates", "{\"templates\":${listed("price-tag", file)}}")
+    assert list.contains("own:price-tag (own, 3 s): Price tag. Fields: title = Title, color = Color\nmargin-name")
+    let ask = "{\"template\":\"own:price-tag\",\"id\":\"p\",\"start\":1,\"duration\":5,\"fields\":{\"title\":\"Rp 9.000\",\"color\":\"#00aa55\"},\"template_file\":${file}}"
+    assert send(mut d, "template", ask) == r#"ok {"clip":"p"}"#
+    assert send(mut d, "fields", r#"{"clip":"p"}"#).contains(r##""fields":{"title":"Rp 9.000","color":"#00aa55"}"##)
+    assert inner_setting(d.project, "p-scene", "plate", "fill") == "\"#00aa55\""
+    // It is longer in the middle, and the plate still takes 0.6 s to come.
+    if d.project.scene("p-scene") is .Some(s) {
+        assert s.duration() == tempo.Time.seconds(5.0)
+        if s.clip("plate") is .Some(plate) { assert key_line(plate) == "0:-960 0.6:-400" } else { assert false }
+    } else { assert false }
+    if d.project.scenes[0].clip("p") is .Some(clip) { assert clip.name == "Price tag" && clip.duration == tempo.Time.seconds(5.0) } else { assert false }
+    assert !undone(mut d).contains("Rp 9.000")
+}
+
+priv fn key_line(c: project.Clip) -> str {
+    let out: Vec<str> = []
+    for a in c.animations {
+        let .One(channel) = a.channels else { continue }
+        for k in channel.keys { out.push("${sec(k.time)}:${num(k.value.number() ?? 0.0)}") }
+    }
+    std.text.join(out, " ")
+}
+
+test "in a tall frame it keeps its place in the frame and fits both ways" {
+    let c = price()
+    let file = file_in(send(mut c, "save_template", KEEP))
+    let d = tall()
+    assert send(mut d, "template", "{\"template\":\"own:price-tag\",\"id\":\"p\",\"start\":0,\"template_file\":${file}}").starts_with(r#"ok {"clip":"p","warnings":["title (Title) is not filled in"#)
+    // 1080 by 1920 out of 1920 by 1080: letters 0.5625 as large, places at the same share of the frame.
+    assert inner_setting(d.project, "p-scene", "name", "fontSize") == "2.848"
+    assert inner_setting(d.project, "p-scene", "plate", "transform.positionX") == "-225" && inner_setting(d.project, "p-scene", "plate", "transform.positionY") == "480"
+    assert inner_setting(d.project, "p-scene", "plate", "transform.scaleX") == "0.563"
+    if d.project.scene("p-scene") is .Some(s) { if s.clip("plate") is .Some(plate) { assert key_line(plate) == "0:-540 0.6:-225" } }
+}
+
+test "a second one of the same name gets an id of its own, and one is taken away" {
+    let c = price()
+    let file = file_in(send(mut c, "save_template", KEEP))
+    let list = listed("price-tag", file)
+    assert send(mut c, "save_template", "{\"clips\":[\"name\"],\"name\":\"Price tag\",\"templates\":${list}}").starts_with(r#"{"template":"own:price-tag-2""#)
+    assert send(mut c, "save_template", r#"{"clips":["name"],"name":"Harga!","id":"price-tag"}"#).starts_with(r#"{"template":"own:price-tag""#)
+    assert free_id("NUL", []) == "template" && free_id("日本", []) == "template" && free_id("  A  b ", []) == "a-b"
+    assert send(mut c, "forget_template", "{\"template\":\"own:price-tag\",\"template_file\":${file}}").starts_with(r#"{"forgotten":"own:price-tag","keep_template":{"id":"price-tag","file":null}}"#)
+}
+
+test "a template that was filled in is kept as it is now, with its fields" {
+    let c = wide()
+    let _ = send(mut c, "template", GUEST)
+    let said = send(mut c, "save_template", r#"{"clip":"guest","name":"Our guest"}"#)
+    assert said.starts_with(r#"{"template":"own:our-guest","fields":{"title":"Their name","subtitle":"Role","accent":"Accent","paper":"Plate"}"#) && said.contains("Budi Santoso")
+}
+
+test "refusals about a person's own templates" {
+    let c = price()
+    assert send(mut c, "save_template", r#"{"clips":["name"]}"#).starts_with("\"name\" is what the template is called")
+    assert send(mut c, "save_template", r#"{"name":"A"}"#).starts_with("\"clips\" is missing.")
+    assert send(mut c, "save_template", r#"{"name":"A","clips":["nobody"]}"#) == "There is no clip \"nobody\". Send one of: name, plate."
+    assert send(mut c, "save_template", r#"{"name":"A","clips":["take"]}"#) == "\"take\" is audio, and a template can't have that. Texts, shapes, stickers and effects go in."
+    assert send(mut c, "save_template", r#"{"name":"A","clips":["name"],"id":"../x"}"#).starts_with("\"id\" is made of a to z")
+    assert send(mut c, "save_template", r#"{"name":"A","clips":["name"],"fields":{"x":{"clip":"name","set":"nothing"}}}"#).starts_with("The clip \"name\" has no setting \"nothing\" for the field \"x\".")
+    assert send(mut c, "template", r#"{"template":"own:gone","start":0}"#) == "There is no template \"own:gone\". text.templates lists those there are."
+    assert send(mut c, "template", r#"{"template":"own:x","start":0,"template_file":{"about":{},"project":{"scenes":3}}}"#).starts_with("The file of the template \"own:x\" can't be read")
+    assert send(mut c, "forget_template", r#"{"template":"margin-name"}"#).starts_with("\"margin-name\" comes with the editor and stays.")
+    assert send(mut c, "templates", r#"{"group":"own"}"#) == "There are no templates of the person's own yet: text.save_template makes one."
+}
+
+test "the bin keeps the selected clips, places a template and takes it away" {
+    let c = price()
+    assert !shown(c, r#"{"clips":[],"at":0}"#).contains("saveTemplate") && shown(c, r#"{"clips":["plate"],"at":0,"templates":[]}"#).contains("|field saveTemplate=|")
+    // Where nobody would keep it, it isn't offered.
+    assert !shown(c, r#"{"clips":["plate"],"at":0}"#).contains("saveTemplate")
+    let said = send_with(mut c, "typed", r#"{"place":"bin","clips":["name","plate"],"at":0,"key":"saveTemplate"}"#, "Harga")
+    let file = file_in(said)
+    assert said.starts_with(r#"{"template":"own:harga""#)
+    assert shown(c, "{\"clips\":[],\"at\":0,\"templates\":${listed("harga", file)}}").contains("|button template:own:harga=|button template:margin-name=|")
+    assert send(mut c, "press", "{\"place\":\"bin\",\"clips\":[],\"at\":0,\"key\":\"template:own:harga\",\"template_file\":${file}}").starts_with("ok")
+    assert send(mut c, "press", "{\"place\":\"bin\",\"clips\":[],\"at\":0,\"key\":\"forget-template:own:harga\",\"template_file\":${file}}").contains(r#""keep_template":{"id":"harga","file":null}"#)
+}
