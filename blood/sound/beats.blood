@@ -63,6 +63,32 @@ priv fn beats_for(p: project.Project, c: project.Clip) -> Option<Beats> {
     .None
 }
 
+/// The beats of one file, from the first clip that keeps them.
+priv struct Kept { source: str, beats: Beats }
+
+/// All beats of the project, for whoever asks about many clips: `beats_for` goes through the project for each.
+priv fn beats_kept(p: project.Project) -> Vec<Kept> {
+    let out: Vec<Kept> = []
+    for s in p.scenes {
+        for at in s.clips_where({ d => d.params.get_view(BEATS).is_some() }) {
+            let d = s.clip_at(at) ?? continue
+            let source = source_of(d)
+            if out.any({ k => k.source == source }) { continue }
+            if own_beats(d) is .Some(found) { out.push(Kept { source, beats: move found }) }
+        }
+    }
+    out
+}
+
+/// What `beats_for` answers, from all beats of the project.
+priv fn beats_among(kept: Vec<Kept>, c: project.Clip) -> Option<Beats> {
+    if own_beats(c) is .Some(own) { return .Some(move own) }
+    let source = source_of(c)
+    if source.is_empty() { return .None }
+    for k in kept { if k.source == source { return .Some(k.beats.clone()) } }
+    .None
+}
+
 /// A beat on the timeline, on a frame. `count` is 0 for the first beat of the first bar, below 0 before it.
 @derive(Copy)
 priv struct Mark { time: tempo.Time, count: i64 }
@@ -85,12 +111,14 @@ priv struct Rhythm { marks: Vec<Mark>, plays: Vec<(tempo.Time, tempo.Time)> }
 /// Without the clips `moving`, what is muted, and beats that are hidden.
 priv fn rhythm(p: project.Project, s: project.Scene, how: timeline.How, moving: Vec<str>) -> Rhythm {
     let out = Rhythm { marks: [], plays: [] }
+    let kept = beats_kept(p)
+    if kept.is_empty() { return out }
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
         if t.muted || t.hidden { continue }
         for c in t.clips {
             if moving.contains(c.id) || c.hidden || !is_heard(c) || c.params.flag("muted") == Option.Some(true) { continue }
-            let b = beats_for(p, c) ?? continue
+            let b = beats_among(kept, c) ?? continue
             if b.hidden || b.at.is_empty() { continue }
             out.marks.append_move(marks_of(how, c, b))
             out.plays.push((c.start, c.end()))

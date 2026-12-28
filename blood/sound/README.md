@@ -64,6 +64,8 @@ A track has the same settings of effects in its `audioFx`. The project keeps the
 
 - **In the bin:** a tile for each sound of the project, to press or to drag onto the timeline. The server gives the files (`wants.txt`). Without them it shows the sounds that clips play. A tile without a `length` is grey: a clip needs one.
 - **In the settings,** while a selected clip has a sound: volume, no sound, fades, pitch, clean voice, loudness, each effect with its styles and settings, beats. The parts are those of the first selected clip; a change goes to all of them, and one of an effect to those that have it. The slider of a volume with keys moves all its keys.
+  - One clip under the playhead has a switch for a keyframe of its volume there, and a clip with keyframes also the volume at the playhead: typing one puts a keyframe. A key within half a frame of the playhead counts as there. The last one that goes leaves the clip its volume. The keys are those of `animation.keys` and `animation.delete`.
+  - "Effects of the whole track" stands last, while all selected clips are on one track: the same parts, with `bus:` before their keys.
 
 **What has to be heard first.** "Clean voice", the two of loudness and "Find the beats" change nothing yet. They answer
 
@@ -139,6 +141,8 @@ These are nobody's yet but this package's. A person should judge them by ear; ea
 | One loudness; measured again when an effect holds back; silent, locked, short of it, over 0 dB | `volume_tests`: "clips get one loudness…", "a clip that an effect holds back…", "with a compressor…" |
 | Clean voice | "a clean voice gets four effects…" |
 | The Sounds tab: what it shows, each press, both languages | `panel_tests` |
+| Effects of a whole track in the tab | "a whole track has effects of its own in the tab…" |
+| Keyframes of the volume at the playhead | "the volume gets keyframes at the playhead" |
 | Music under a voice | "music goes down before a voice…", "ducking listens to the captions…" |
 | Beats stay on the music; kept, hidden, forgotten | `beats_tests`: "beats stay on the music…", "beats are kept with the song…" |
 | Cut on the beats | the six tests from "clips play one after another…" to "sound that was taken out…" |

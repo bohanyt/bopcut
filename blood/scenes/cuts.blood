@@ -260,9 +260,10 @@ priv fn rename(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
 priv fn open(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     if !feature.has(ask, "scene") { fail no("\"scene\" is missing. Send the cut to open, one of: ${cut_names(p)}.") }
     let id = scene_named(ask, p, "scene")?
-    if id == p.current_scene { fail no("\"${id}\" is open already.") }
     let v = feature.Values.new()
     v.text("scene", id)
+    // Open already is as wished.
+    if id == p.current_scene { return feature.says(v) }
     let edits: Vec<project.Edit> = [.OpenScene { id: id.clone() }]
     answer(ask, p, "Open cut", move edits, v)?
 }

@@ -10,8 +10,8 @@ class Effects extends AudioWorkletProcessor {
 	constructor({ processorOptions: { settings, end } }) {
 		super();
 		this.settings = settings;
-		this.chain = new Chain(sampleRate, settings);
 		this.end = end ?? Infinity;
+		this.chain = new Chain(sampleRate, settings, 0, this.ends);
 		this.silent = Infinity;
 		this.meters = false;
 		this.since = 0;
@@ -21,10 +21,18 @@ class Effects extends AudioWorkletProcessor {
 				this.settings = data.settings;
 				this.chain.set(data.settings);
 			}
-			if ("end" in data) this.end = data.end ?? Infinity;
+			if ("end" in data) {
+				this.end = data.end ?? Infinity;
+				this.chain.end = this.ends;
+			}
 			if ("meter" in data) this.meters = data.meter;
 			if (data.stop) this.going = false;
 		};
+	}
+
+	/** The frame of the context at which the clip ends. */
+	get ends() {
+		return Math.round(this.end * sampleRate);
 	}
 
 	process([input], [output]) {
@@ -38,7 +46,7 @@ class Effects extends AudioWorkletProcessor {
 			for (let i = 0; i < count && !hears; i++) hears = left[i] !== 0 || right[i] !== 0;
 		}
 		if (hears) {
-			if (this.silent === Infinity) this.chain = new Chain(sampleRate, this.settings, currentFrame);
+			if (this.silent === Infinity) this.chain = new Chain(sampleRate, this.settings, currentFrame, this.ends);
 			this.silent = 0;
 		} else {
 			if (this.silent > (this.chain.tail + FORGETS) * sampleRate) this.silent = Infinity;

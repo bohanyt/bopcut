@@ -29,7 +29,7 @@ test "the settings show the selected clip, and nothing without a sound" {
     let c = talk()
     assert shown(c, r#"{"place":"settings","clips":[],"at":0,"lang":"en"}"#) == "||"
     let parts = shown(c, at_settings("a", ""))
-    assert parts.starts_with("|number volume=0|switch muted=|number fadeIn=0|number fadeOut=0|number pitch=0|text loudness=title|button clean=|button loud:voice=|button loud:music=|text effects=title|choice add=|text rhythm=title|button findBeats=|")
+    assert parts.starts_with("|number volume=0|switch volumeKey=|switch muted=|number fadeIn=0|number fadeOut=0|number pitch=0|text loudness=title|button clean=|button loud:voice=|button loud:music=|text effects=title|choice add=|text rhythm=title|button findBeats=|")
     let _ = send(mut c, "set", r#"{"clip":"a","volume":-6}"#)
     assert shown(c, r#"{"place":"settings","clips":["a","b"],"at":0}"#).starts_with("|number volume=|switch muted=|")
 }
@@ -54,7 +54,7 @@ test "an effect is added, set, moved, switched off and taken out" {
     assert wrote(mut c, "a", "add", "compressor") == "ok" && wrote(mut c, "a", "add", "robot") == "ok"
     let parts = shown(c, at_settings("a", ""))
     assert parts.contains("|more fx:comp=|switch on:comp=on|choice style:comp=|choice set:comp:kind=clean|switch flip:comp:all=|number set:comp:threshold=-18|")
-    assert parts.contains("|more fx:fx=|switch on:fx=on|choice set:fx:kind=robot|number set:fx:amount=50|button up:fx=|button down:fx=|button out:fx=|end end=|choice add=|button copy=|button clear=|")
+    assert parts.contains("|more fx:fx=|switch on:fx=on|choice set:fx:kind=robot|number set:fx:amount=50|button up:fx=|button down:fx=|button out:fx=|end end=|choice add=|button clear=|button copy=|")
     assert wrote(mut c, "a", "style:comp", "podcast voice") == "ok" && shown(c, at_settings("a", "")).contains("|choice style:comp=podcast voice|")
     assert wrote(mut c, "a", "set:comp:ratio", "6") == "ok" && settings(c.project, "a", "compR") == "compRatio 6, compRelease 100"
     assert shown(c, at_settings("a", "")).contains("|choice style:comp=|")
@@ -92,7 +92,7 @@ test "what has to be heard first comes back with the message to send then" {
     assert push(mut c, "a", "loud:music") == r#"{"needs":["measured"],"clips":["a"],"send":{"do":"sound.normalize","scene":"s","clips":["a"],"person":true,"to":"music"}}"#
     assert push(mut c, "song", "findBeats") == r#"{"needs":["beats"],"clips":["song"],"send":{"do":"sound.beats","scene":"s","clip":"song","person":true}}"#
     assert send(mut c, "beats", r#"{"scene":"s","clip":"song","person":true,"at":[0.5,1,1.5],"bar":0}"#).starts_with("ok ")
-    assert shown(c, at_settings("song", "")).ends_with("|text rhythm=title|switch showBeats=on|button forgetBeats=3|")
+    assert shown(c, at_settings("song", "")).contains("|text rhythm=title|switch showBeats=on|button forgetBeats=3|")
     assert push(mut c, "song", "showBeats").starts_with("ok ") && shown(c, at_settings("song", "")).contains("|switch showBeats=|")
     assert push(mut c, "song", "forgetBeats").starts_with("ok ") && shown(c, at_settings("song", "")).contains("|button findBeats=|")
 }
@@ -112,6 +112,61 @@ test "the volume of a clip with keys moves all of them" {
     assert shown(c, at_settings("song", "")).starts_with("|number volume=0|") && wrote(mut c, "song", "volume", "-6") == "ok"
     let keys = volume_keys(c.project.scenes[0].clip("song") ?? return)
     assert keys.contains(-6.0) && keys.contains(-18.0)
+}
+
+/// A press or a value for these clips with the playhead `seconds` in.
+priv fn there(clips: str, key: str, seconds: f64) -> str { "{\"place\":\"settings\",\"clips\":[${clips}],\"at\":${at(seconds).ticks},\"lang\":\"en\",\"key\":\"${key}\"}" }
+
+priv fn wrote_there(mut c: project.Client, clips: str, key: str, seconds: f64, value: str) -> str {
+    let doc = std.json.Doc.parse(there(clips, key, seconds)) catch { _bad => return "no JSON" }
+    match call("typed", doc.root(), value, c.project) {
+        .Does { label, edits, .. } => match try c.run(label, move edits, .Strict) { .Ok(_) => "ok", .Err(why) => why.message() },
+        .Says { .. } => "same",
+        .Refuses { why } => why,
+        .Unknown => "unknown",
+    }
+}
+
+test "a whole track has effects of its own in the tab, and the clips keep theirs" {
+    let c = talk()
+    let before = project.save(c.project)
+    let both = "\"a\",\"b\""
+    assert shown(c, there(both, "", 0.0)).ends_with("|text bus=title|choice bus:add=|") && !shown(c, there("\"a\",\"song\"", "", 0.0)).contains("bus")
+    assert wrote_there(mut c, both, "bus:add", 0.0, "compressor") == "ok" && wrote_there(mut c, both, "bus:add", 0.0, "reverb") == "ok"
+    let parts = shown(c, there(both, "", 0.0))
+    assert parts.contains("|text effects=title|choice add=|") && parts.contains("|more bus:fx:comp=|switch bus:on:comp=on|choice bus:style:comp=|") && parts.contains("|end bus:end=|choice bus:add=|button bus:clear=|")
+    let fx = c.project.scenes[0].tracks.main.audio_fx.clone() ?? project.Params.new()
+    assert params_line(fx, "audioChain") == "audioChain comp,rev" && settings(c.project, "a", "") == ""
+    assert send(mut c, "press", there(both, "bus:up:rev", 0.0)).starts_with("ok ") && send(mut c, "press", there(both, "bus:on:comp", 0.0)).starts_with("ok ")
+    assert wrote_there(mut c, both, "bus:set:comp:threshold", 0.0, "-30") == "ok" && wrote_there(mut c, both, "bus:style:rev", 0.0, "bathroom") == "ok"
+    assert shown(c, there(both, "", 0.0)).contains("|choice bus:style:rev=bathroom|") && shown(c, there(both, "", 0.0)).contains("|switch bus:on:comp=|") && shown(c, there(both, "", 0.0)).contains("|number bus:set:comp:threshold=-30|")
+    assert params_line(c.project.scenes[0].tracks.main.audio_fx.clone() ?? project.Params.new(), "audioChain") == "audioChain rev,comp"
+    assert send(mut c, "press", there(both, "bus:out:comp", 0.0)).starts_with("ok ") && send(mut c, "press", there(both, "bus:clear", 0.0)).starts_with("ok ")
+    assert project.save(c.project) == before
+    assert send(mut c, "press", there("\"a\",\"song\"", "bus:clear", 0.0)) == "These clips are on different tracks."
+    assert send(mut c, "press", there(both, "bus:nothing", 0.0)) == "unknown"
+    c.project.scenes[0].tracks.main.locked = true
+    assert wrote_there(mut c, both, "bus:add", 0.0, "reverb") == "It is locked. Unlock it first."
+}
+
+test "the volume gets keyframes at the playhead" {
+    let c = talk()
+    let song = "\"song\""
+    let before = project.save(c.project)
+    assert !shown(c, there(song, "", 2.0)).contains("volumeHere") && !shown(c, there(song, "", 20.0)).contains("volumeKey")
+    // A key of the volume it has, then others that are typed.
+    assert send(mut c, "press", there(song, "volumeKey", 2.0)).starts_with("ok") && shown(c, there(song, "", 2.0)).contains("|switch volumeKey=on|number volumeHere=0|")
+    assert wrote_there(mut c, song, "volumeHere", 4.0, "-12") == "ok" && shown(c, there(song, "", 3.0)).contains("|switch volumeKey=|number volumeHere=-6|")
+    // Within half a frame it is the same key, and one that is there takes the new volume.
+    assert wrote_there(mut c, song, "volumeHere", 4.01, "-20") == "ok" && keys_line(c.project, "song") == "2:0 4:-20"
+    // A new key on the way changes nothing that is heard.
+    assert send(mut c, "press", there(song, "volumeKey", 3.0)).starts_with("ok") && keys_line(c.project, "song") == "2:0 3:-10 4:-20"
+    assert wrote_there(mut c, song, "volumeHere", 3.0, "loud") == "This is no number." && wrote_there(mut c, song, "volumeHere", 20.0, "-3") == "The playhead is not on this clip."
+    for t in [2.0, 3.0] { assert send(mut c, "press", there(song, "volumeKey", t)).starts_with("ok") }
+    // The last one that goes leaves its volume.
+    assert send(mut c, "press", there(song, "volumeKey", 4.0)).starts_with("ok") && settings(c.project, "song", "volume") == "volume -20" && keys_line(c.project, "song") == "no keys"
+    for _i in 0..7 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
 }
 
 test "the bin has the sounds of the project, and puts one on the timeline" {

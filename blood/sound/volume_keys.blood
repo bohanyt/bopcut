@@ -1,0 +1,92 @@
+/// The keyframes of the volume at the playhead, in the Sounds tab. The keys themselves are put in and taken out by
+/// `animation`, as for every other setting.
+namespace sound
+
+/// Where the playhead is on the timeline: `"at"`, in ticks.
+priv fn playhead(ask: std.json.DocNode) -> tempo.Time fails { No } { tempo.Time { ticks: std.f64.round(field_number(ask, "at")? ?? 0.0).to_i64() } }
+
+/// The playhead from the start of the clip. None when it is outside.
+priv fn time_inside(c: project.Clip, now: tempo.Time) -> Option<tempo.Time> { if now < c.start || now > c.end() { .None } else { .Some(now.sub(c.start)) } }
+
+priv fn volume_channel(c: project.Clip) -> Option<project.Channel> {
+    for a in c.animations { if a.path == "volume" { if a.channels is .One(channel) { return .Some(channel.clone()) } } }
+    .None
+}
+
+/// The key within half a frame of `time`.
+priv fn key_near(p: project.Project, c: project.Clip, time: tempo.Time) -> Option<project.Keyframe> {
+    let channel = volume_channel(c) ?? return .None
+    let near = tempo.Time.seconds(0.5 / p.settings.fps.per_second())
+    for k in channel.keys { if k.time.sub(time).abs() <= near { return .Some(k.clone()) } }
+    .None
+}
+
+/// The volume that the keys give at `time`, without what moves by itself.
+priv fn volume_at(c: project.Clip, time: tempo.Time) -> f64 {
+    let rest = c.params.number("volume") ?? 0.0
+    let channel = volume_channel(c) ?? return rest
+    let keys = project.Channel { rule: .None, follow: .None, ..channel }
+    fine(picture.number_at(keys, time.ticks.to_f64(), rest, picture.Limits { min: QUIETEST, max: LOUDEST }))
+}
+
+/// A switch for a key at the playhead, and with keys the volume there.
+priv fn key_parts(mut sheet: Sheet, p: project.Project, c: project.Clip, now: tempo.Time) {
+    let time = time_inside(c, now) ?? return
+    add_toggle(mut sheet, "volumeKey", "Keyframe at the playhead", key_near(p, c, time).is_some())
+    if !volume_keys(c).is_empty() { add_number(mut sheet, "volumeHere", "Volume at the playhead", .Some(volume_at(c, time)), Slider { least: QUIETEST, most: LOUDEST, step: 0.5, unit: "dB" }) }
+}
+
+/// What `animation` answers to a message about the volume of this clip, as a person's.
+priv fn ask_animation(p: project.Project, name: str, move v: feature.Values) -> feature.Reply {
+    let doc = std.json.Doc.parse(v.done()) catch { _bad => return .Unknown }
+    animation.call(name, doc.root(), "", p)
+}
+
+priv fn volume_order(s: project.Scene, c: project.Clip) -> feature.Values {
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    v.text("clip", c.id)
+    v.text("set", "volume")
+    v.flag("person", true)
+    v
+}
+
+/// Seconds as exact as a tick, so that a key is found again.
+priv fn exact(t: tempo.Time) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, t.to_seconds(), 9)
+    out
+}
+
+/// The clip has this volume at `time`: the key there takes it, or a new one.
+priv fn key_at(p: project.Project, s: project.Scene, c: project.Clip, time: tempo.Time, volume: f64) -> feature.Reply fails { No } {
+    let to = within(fine(volume), QUIETEST, LOUDEST)
+    let there = time
+    if key_near(p, c, time) is .Some(k) {
+        if k.value.number() == Option.Some(to) { fail no(SAME) }
+        there = k.time
+    }
+    let key = feature.Values.new()
+    key.json("time", exact(there))
+    key.number("value", to)
+    let v = volume_order(s, c)
+    v.json("keys", "[${key.done()}]")
+    ask_animation(p, "keys", move v)
+}
+
+/// A press on the switch: a key at the playhead with the volume it has there, or no key any more. The clip keeps the
+/// volume of the last key that goes.
+priv fn flip_key(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: project.Clip) -> feature.Reply fails { No } {
+    let time = time_inside(c, playhead(ask)?) ?? fail no(in_words("The playhead is not on this clip.", in_indonesian(ask)?))
+    let old = key_near(p, c, time) ?? return key_at(p, s, c, time, volume_at(c, time))?
+    let channel = volume_channel(c) ?? return .Unknown
+    if channel.keys.len() == 1 && channel.rule.is_none() && channel.follow.is_none() {
+        let edits: Vec<project.Edit> = [project.Edit.set_clip(s.id, c.id, .Animation(project.AnimationChange { path: "volume", channels: .None }))]
+        let last = old.value.number() ?? 0.0
+        if (c.params.number("volume") ?? 0.0) != last { edits.push(project.Edit.set_param(s.id, c.id, "volume", .Some(.Number(last)))) }
+        return persons_step(p, "Delete keyframes", move edits)?
+    }
+    let v = volume_order(s, c)
+    v.json("at", exact(old.time))
+    ask_animation(p, "delete", move v)
+}

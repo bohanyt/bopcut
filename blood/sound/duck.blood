@@ -55,6 +55,13 @@ priv fn add_point(mut out: Vec<Point>, time: f64, db: f64) {
     out.push(Point { time, db: fine(db) })
 }
 
+/// How often the volume goes down from `rest`.
+priv fn dips(points: Vec<Point>, rest: f64) -> u64 {
+    let out: u64 = 0
+    for i in 0..points.len() { if points[i].db < rest && (i == 0 || points[i - 1].db >= rest) { out += 1 } }
+    out
+}
+
 /// When somebody speaks, from the words of the captions in the scene: those that show, but the captions of `music`.
 priv fn spoken(s: project.Scene, music: Vec<str>) -> Vec<Span> {
     let out: Vec<Span> = []
@@ -174,13 +181,15 @@ priv fn duck(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let speech = if feature.has(ask, "speech") { speech_in(ask)? } else { spoken(s, picked.ids) }
     if speech.is_empty() && !feature.has(ask, "speech") { speech = said_in(ask, s, picked.ids) }
     if speech.is_empty() { fail no("Nobody speaks here that this scene knows of. Send \"speech\" with the times in seconds, as {\"speech\":[[0.5,3.2],[4,7.1]]}, or the words of the recording once with media.words.") }
-    let count: u64 = 0
+    let places: u64 = 0
+    let heard = false
     for id in picked.ids {
         let c = s.clip(id) ?? continue
         let zero = c.start.to_seconds()
         let points = duck_points([Span { from: x.from - zero, to: x.to - zero } for x in speech], d, c.params.number("volume") ?? 0.0, c.duration.to_seconds())
         if points.is_empty() { continue }
-        count += points.len()
+        heard = true
+        places += dips(points, fine(c.params.number("volume") ?? 0.0))
         let channel = project.Channel {}
         for x in points {
             // The id says whose key it is: a key is on one clip only.
@@ -190,8 +199,8 @@ priv fn duck(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         if !own_keys(c).is_empty() { gone.push(own_keys(c)) }
         edits.push(project.Edit.set_clip(s.id, id, .Animation(project.AnimationChange { path: "volume", channels: .Some(.One(move channel)) })))
     }
-    if count == 0 { fail no("Nobody speaks while this plays. \"speech\" counts in seconds of the timeline, not of the clip.") }
-    v.count("keys", count)
+    if !heard { fail no("Nobody speaks while this plays. \"speech\" counts in seconds of the timeline, not of the clip.") }
+    v.text("down", "${num(0.0 - d.amount)} dB in ${places} ${if places == 1 { "place" } else { "places" }}")
     say_gone(mut v, gone)
     answer(ask, p, "Duck", move edits, v)?
 }

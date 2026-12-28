@@ -80,12 +80,95 @@ priv fn having(s: project.Scene, ids: Vec<str>, effect: str) -> Vec<str> {
 priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } { unless_same(try pressed(ask, p))? }
 priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { No } { unless_same(try written(ask, body, p))? }
 
+/// Whose effects a press changes: those of clips, or with `track` the ones of a whole track.
+priv struct Whom { ids: Vec<str>, track: str }
+
+/// A message about them. With an effect only about the clips that have it.
+priv fn order_to(name: str, s: project.Scene, whom: Whom, effect: str) -> feature.Values {
+    if whom.track.is_empty() {
+        let v = order_for(name, s, if effect.is_empty() { whom.ids.clone() } else { having(s, whom.ids, effect) })
+        if !effect.is_empty() { v.text("effect", effect) }
+        return v
+    }
+    let v = feature.Values.new()
+    v.text("do", "sound.$name")
+    v.text("scene", s.id)
+    v.text("track", whom.track)
+    v.flag("person", true)
+    if !effect.is_empty() { v.text("effect", effect) }
+    v
+}
+
+/// The track of the selected clips, when they are all on one and it is not locked.
+priv fn track_picked(ask: std.json.DocNode, s: project.Scene) -> str fails { No } {
+    let id = in_indonesian(ask)?
+    let ids = selected(ask, s)?
+    if ids.is_empty() { fail no(in_words("Select a clip with sound first.", id)) }
+    let track = track_of_all(s, clips_of(s, ids)) ?? fail no(in_words("These clips are on different tracks.", id))
+    if s.track(track) is .Some(t) { if t.locked { fail no(in_words("It is locked. Unlock it first.", id)) } }
+    track
+}
+
+priv fn track_params(s: project.Scene, track: str) -> project.Params {
+    let t = s.track(track) ?? return project.Params.new()
+    t.audio_fx.clone() ?? project.Params.new()
+}
+
+/// A button or a switch of the effects. `.Unknown` when `key` is none of them.
+priv fn effect_pressed(p: project.Project, s: project.Scene, key: str, params: project.Params, whom: Whom) -> feature.Reply fails { No } {
+    if key == "clear" { return again(p, "clear", order_to("clear", s, whom, ""))? }
+    if rest_after(key, "on:") is .Some(id) {
+        let v = order_to("effect", s, whom, id)
+        v.flag("on", is_off(params, id))
+        return again(p, "effect", v)?
+    }
+    if rest_after(key, "out:") is .Some(id) {
+        let v = order_to("effect", s, whom, id)
+        v.flag("remove", true)
+        return again(p, "effect", v)?
+    }
+    if rest_after(key, "flip:") is .Some(at) {
+        let (id, name) = knob_at(at) ?? return .Unknown
+        let e = effect_of(id)
+        let k = knob_named(e, name) ?? return .Unknown
+        let v = order_to("effect", s, whom, id)
+        v.flag(name, !(params.flag(e.knobs[k].key) ?? false))
+        return again(p, "effect", v)?
+    }
+    if rest_after(key, "up:") is .Some(id) { return shifted(p, s, params, whom, id, true)? }
+    if rest_after(key, "down:") is .Some(id) { return shifted(p, s, params, whom, id, false)? }
+    .Unknown
+}
+
+/// A choice or a slider of the effects. `.Unknown` when `key` is none of them.
+priv fn effect_written(p: project.Project, s: project.Scene, key: str, value: str, whom: Whom) -> feature.Reply fails { No } {
+    if key == "add" {
+        let v = order_to("effect", s, whom, "")
+        v.text("effect", value)
+        return again(p, "effect", v)?
+    }
+    if rest_after(key, "style:") is .Some(id) {
+        let v = order_to("effect", s, whom, id)
+        v.text("style", value)
+        return again(p, "effect", v)?
+    }
+    let at = rest_after(key, "set:") ?? return .Unknown
+    let (id, name) = knob_at(at) ?? return .Unknown
+    let v = order_to("effect", s, whom, id)
+    v.text(name, value)
+    again(p, "effect", v)?
+}
+
 /// `sound.press`: a button, a switch or a tile.
 priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
     let key = field_text(ask, "key")? ?? ""
     if key.starts_with("file:") { return drop(ask, p)? }
     if rest_after(key, "record:") is .Some(what) { return for_recorder(what, .None) }
+    if rest_after(key, "bus:") is .Some(what) {
+        let track = track_picked(ask, s)?
+        return effect_pressed(p, s, what, track_params(s, track), Whom { ids: [], track })?
+    }
     let ids = free_ones(ask, s)?
     let clips = clips_of(s, ids)
     let c = clips[0].clone()
@@ -94,36 +177,16 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
         v.text("to", level)
         return needs(["measured"], ids, "", v)
     }
-    if rest_after(key, "on:") is .Some(id) {
-        let v = order_for("effect", s, having(s, ids, id))
-        v.text("effect", id)
-        v.flag("on", is_off(c.params, id))
-        return again(p, "effect", v)?
-    }
-    if rest_after(key, "out:") is .Some(id) {
-        let v = order_for("effect", s, having(s, ids, id))
-        v.text("effect", id)
-        v.flag("remove", true)
-        return again(p, "effect", v)?
-    }
-    if rest_after(key, "flip:") is .Some(at) {
-        let (id, name) = knob_at(at) ?? return .Unknown
-        let e = effect_of(id)
-        let k = knob_named(e, name) ?? return .Unknown
-        let v = order_for("effect", s, having(s, ids, id))
-        v.text("effect", id)
-        v.flag(name, !(c.params.flag(e.knobs[k].key) ?? false))
-        return again(p, "effect", v)?
-    }
     if rest_after(key, "take:") is .Some(number) {
         let v = order_for("choose_take", s, ids)
         v.text("clip", c.id)
         v.text("take", number)
         return again(p, "choose_take", v)?
     }
-    if rest_after(key, "up:") is .Some(id) { return shifted(p, s, clips, id, true)? }
-    if rest_after(key, "down:") is .Some(id) { return shifted(p, s, clips, id, false)? }
+    let done = effect_pressed(p, s, key, c.params, Whom { ids: ids.clone(), track: "" })?
+    if !(done is .Unknown) { return done }
     match key {
+        "volumeKey" => flip_key(ask, p, s, c)?,
         // Another take of what this clip says.
         "takeAgain" => for_recorder("again", .Some(c.id.clone())),
         "muted" => {
@@ -149,7 +212,6 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
             let picked = selected(ask, s)?
             needs(["places"], picked, "", order_for("line_up", s, picked))
         }
-        "clear" => again(p, "clear", order_for("clear", s, ids))?,
         "copy" => {
             let v = feature.Values.new()
             v.text("scene", s.id)
@@ -194,15 +256,16 @@ priv fn needs(what: Vec<str>, ids: Vec<str>, settings: str, send: feature.Values
 }
 
 /// One effect a place earlier or later, on every clip that has the effects of the first in the same order.
-priv fn shifted(p: project.Project, s: project.Scene, clips: Vec<project.Clip>, id: str, up: bool) -> feature.Reply fails { No } {
-    let chain = chain_of(clips[0].params)
+priv fn shifted(p: project.Project, s: project.Scene, params: project.Params, whom: Whom, id: str, up: bool) -> feature.Reply fails { No } {
+    let chain = chain_of(params)
     let at = chain.find_index({ x => x == id }) ?? return .Unknown
     if (up && at == 0) || (!up && at + 1 == chain.len()) { fail no(SAME) }
     let to = if up { at - 1 } else { at + 1 }
     let new = chain.clone()
     new[at] = chain[to].clone()
     new[to] = id.clone()
-    let v = order_for("order", s, [c.id.clone() for c in clips if chain_of(c.params) == chain])
+    let same = Whom { ids: [c.id.clone() for c in clips_of(s, whom.ids) if chain_of(c.params) == chain], track: whom.track.clone() }
+    let v = order_to("order", s, same, "")
     v.json("order", list_json(new))
     again(p, "order", v)?
 }
@@ -216,7 +279,7 @@ priv fn drop(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let i = files.find_index({ f => f.id == file }) ?? fail no(in_words("This file is gone.", id))
     if files[i].missing { fail no(in_words("This file is gone.", id)) }
     let length = files[i].length ?? fail no(in_words("It is not known how long this file is.", id))
-    let start = tempo.Time { ticks: std.f64.round(field_number(ask, "at")? ?? 0.0).to_i64() }
+    let start = playhead(ask)?
     let whole = tempo.Time.seconds(length)
     let c = project.Clip { id: "", name: files[i].name.clone(), content: .Sound(file.clone()), start, duration: whole, source_duration: .Some(whole) }
     let track = field_text(ask, "track")? ?? ""
@@ -236,41 +299,36 @@ priv fn written(ask: std.json.DocNode, body: [u8], p: project.Project) -> featur
     // Written with a comma, as in "3,5".
     if rest_after(key, "record:") is .Some(what) { return for_recorder(what, .Some(given.trim().clone())) }
     let value = given.trim().replace(",", ".")
-    let ids = free_ones(ask, s)?
     if value.is_empty() { fail no(SAME) }
+    if rest_after(key, "bus:") is .Some(what) { return effect_written(p, s, what, value, Whom { ids: [], track: track_picked(ask, s)? })? }
+    let ids = free_ones(ask, s)?
+    if key == "volumeHere" {
+        let c = clips_of(s, ids)[0].clone()
+        let time = time_inside(c, playhead(ask)?) ?? fail no(in_words("The playhead is not on this clip.", in_indonesian(ask)?))
+        return key_at(p, s, c, time, typed_number(ask, value)?)?
+    }
     if key == "volume" { return at_volume(ask, p, s, clips_of(s, ids), value)? }
     if key == "fadeIn" || key == "fadeOut" || key == "pitch" {
         let v = order_for("set", s, ids)
         v.text(key, value)
         return again(p, "set", v)?
     }
-    if key == "add" {
-        let v = order_for("effect", s, ids)
-        v.text("effect", value)
-        return again(p, "effect", v)?
-    }
-    if rest_after(key, "style:") is .Some(id) {
-        let v = order_for("effect", s, having(s, ids, id))
-        v.text("effect", id)
-        v.text("style", value)
-        return again(p, "effect", v)?
-    }
-    let at = rest_after(key, "set:") ?? return .Unknown
-    let (id, name) = knob_at(at) ?? return .Unknown
-    let v = order_for("effect", s, having(s, ids, id))
-    v.text("effect", id)
-    v.text(name, value)
-    again(p, "effect", v)?
+    effect_written(p, s, key, value, Whom { ids, track: "" })?
+}
+
+/// The number that was typed.
+priv fn typed_number(ask: std.json.DocNode, value: str) -> f64 fails { No } {
+    let line = feature.Values.new()
+    line.text("value", value)
+    let wrong = in_words("This is no number.", in_indonesian(ask)?)
+    let doc = std.json.Doc.parse(line.done()) catch { _bad => fail no(wrong) }
+    let read = feature.number(doc.root(), "value") catch { _wrong => .None }
+    read ?? fail no(wrong)
 }
 
 /// Each clip at this volume. One with keys goes there with its loudest key, and the others along with it.
 priv fn at_volume(ask: std.json.DocNode, p: project.Project, s: project.Scene, clips: Vec<project.Clip>, value: str) -> feature.Reply fails { No } {
-    let line = feature.Values.new()
-    line.text("volume", value)
-    let doc = std.json.Doc.parse(line.done()) catch { _bad => return .Unknown }
-    let read = feature.number(doc.root(), "volume") catch { _wrong => .None }
-    let x = read ?? fail no(in_words("This is no number.", in_indonesian(ask)?))
-    let to = within(fine(x), QUIETEST, LOUDEST)
+    let to = within(fine(typed_number(ask, value)?), QUIETEST, LOUDEST)
     let edits: Vec<project.Edit> = []
     for c in clips { edits.append_move(louder(s.id, c, to - level_of(c))) }
     persons_step(p, "Volume", move edits)?

@@ -89,6 +89,8 @@ priv fn words_known() -> Vec<Word> {
         word("Effects", "Efek"), word("On", "Nyala"), word("Style", "Gaya"), word("Earlier", "Lebih awal"), word("Later", "Lebih akhir")
         word("Take out", "Buang"), word("Add an effect", "Tambah efek"), word("Take out all effects", "Buang semua efek")
         word("Use on the track's other clips", "Pakai di klip lain di trek ini")
+        word("Effects of the whole track", "Efek seluruh trek"), word("These clips are on different tracks.", "Klip-klip ini ada di trek yang berbeda.")
+        word("Keyframe at the playhead", "Keyframe di playhead"), word("Volume at the playhead", "Volume di playhead"), word("The playhead is not on this clip.", "Playhead tidak ada di klip ini.")
         word("Beats", "Ketukan"), word("Find the beats", "Cari ketukan"), word("Show the beats", "Tampilkan ketukan"), word("Forget the beats", "Hapus ketukan")
         // Recording a voice.
         word("Voice", "Rekaman suara"), word("Record a voice", "Rekam suara"), word("Record", "Rekam"), word("Stop", "Berhenti"), word("Close", "Tutup")

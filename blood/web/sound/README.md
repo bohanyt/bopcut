@@ -36,7 +36,7 @@ drop(node);                           // takes it out and lets it go
 - **`make(context, settings, { end })`** answers at once. In an `OfflineAudioContext` give `end` here, not later: a message may come after the mix has begun.
 - **`change(node, settings)`** takes everything: numbers, an effect on or off, another style, another order. A strip can keep its node for as long as its clip plays. A node with nothing at work passes the sound on, bit for bit.
 - **`works(settings)`** is false when no effect changes the sound. Such a strip needs no node, until it does.
-- **`end`** is for clips, not for tracks. An echo stops with its clip, a reverb rings on until it has faded.
+- **`end`** is for clips, not for tracks. An echo stops with its clip, also one in front of a reverb; a reverb rings on until it has faded. For arrays it is `chain.end`, as a sample on the count of the chain.
 
 What a mix has to know, each from the settings alone:
 
@@ -81,6 +81,7 @@ if (Stretch.needed(points, { pitch, keepsPitch })) {
 - `points` are triples in one flat list: second of the timeline, gain, second of the file. The gain is in what `fill` writes.
 - `read(first, count, left, right)` writes `count` samples of the file at the rate of the mix; sample `n` is second `n / rate` of the file. Before its start and after its end it writes zeros.
 - A window comes out the same whatever its size and wherever the reading begins. A clip cut in two goes on without a step.
+- `Stretch.needed` is also true for a clip that is more than 1.2 times as fast and not `keepsPitch`. It then sounds like a tape, and tones that would go beyond what the mix can hold are left out instead of folding back.
 - For the first window, and near every fifth second, `reach` answers up to a few seconds more than the window plays; else only the window and a little around it.
 - `Stretch` keeps what it found about the grains, not the sound. Made again from the same points it finds the same.
 
@@ -141,4 +142,4 @@ The numbers come from `docs/agent/audio.md`, `docs/behaviour.md` and the old edi
 | Pitch | grains 20 ms apart, moved by at most 12.5 ms |
 | Speech | the line is at 40% between the quiet tenth and the loud twentieth of the sound; pauses under 0.35 s belong to it, sounds under 0.12 s are none |
 
-Known limits: a sound read much faster than its file is not filtered first, so the very highest tones can fold back. An echo in front of a reverb rings on as long as the reverb. A song's bar is always four beats, and one faster than about 170 a minute is counted at half its speed.
+Known limits: a song's bar is always four beats, and one faster than about 170 a minute is counted at half its speed.
