@@ -81,7 +81,11 @@ export function panelIn(box, surface, act) {
 		press,
 		find,
 		isHeld: (key) => held?.key === key,
-		back: () => surface.focus({ preventScroll: true }),
+		back() {
+			surface.focus({ preventScroll: true });
+			// Under an open window the surface takes no keys. The field is left all the same: that is when its text is told.
+			if (box.contains(document.activeElement)) document.activeElement.blur();
+		},
 	};
 
 	// Let go outside the window, or back where it began: a browser says nothing of a value that ends as it was.
