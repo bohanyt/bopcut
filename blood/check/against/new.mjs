@@ -69,7 +69,10 @@ for (const script of scripts) {
 		const opened = host.open(text, { as: "writer", writer: "agent" });
 		if (!opened.ok) throw Error(`${script.name}: the module does not open the project: ${opened.why}`);
 	};
-	const saved = () => JSON.parse(host.save().text);
+	const saved = () => {
+		const { text } = host.save();
+		return JSON.parse(typeof text === "string" ? text : new TextDecoder().decode(text));
+	};
 	script.actions.forEach((action, i) => {
 		const name = `${script.name} / ${action.name}`;
 		const [before, after] = [states[i], states[i + 1]];
