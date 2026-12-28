@@ -208,6 +208,9 @@ function said(result) {
 	return ["ok", ...got].join(" ") + (result.text ? `\n${result.text}` : "");
 }
 
+/** The files, `{ id: path }`, each with its size and its time: another one may come to the same place. */
+const stampsOf = (files) => Promise.all(Object.entries(files).map(async ([id, path]) => [id, path, ...(await stat(path).then(({ size, mtimeMs }) => [size, Math.round(mtimeMs)], () => []))]));
+
 /** Which file a clip plays, and which audio track of it, from 0. `text` is the project, also as its bytes. */
 function playsOf(text, scene, clip) {
 	const { scenes = [], currentSceneId } = JSON.parse(typeof text === "string" ? text : decoder.decode(text));
@@ -954,7 +957,7 @@ export class Agents {
 		if (lacks.includes("covered")) {
 			const files = await this.#there(project);
 			const { sounds, send: { scene } = {} } = got;
-			const key = createHash("sha256").update(text).update(JSON.stringify([sounds, scene, files])).digest("hex");
+			const key = createHash("sha256").update(text).update(JSON.stringify([sounds, scene, await stampsOf(files)])).digest("hex");
 			fields.covered = await this.#inTime(`covered ${project} ${key}`, until, (how) => this.covered({ text, scene, sounds, files, core: this.reel }, how), { holds: 600000, says: "being listened to" });
 		}
 		if (lacks.includes("measured")) {
@@ -962,7 +965,7 @@ export class Agents {
 			// The first time how loud they are; then again with the volume that the answer asks for.
 			const louder = got.measure;
 			const clips = louder ? Object.keys(louder) : got.clips;
-			const key = createHash("sha256").update(text).update(JSON.stringify([clips, louder, fields.scene, files])).digest("hex");
+			const key = createHash("sha256").update(text).update(JSON.stringify([clips, louder, fields.scene, await stampsOf(files)])).digest("hex");
 			const heard = await this.#inTime(`clips ${project} ${key}`, until, (how) => this.clips({ text, scene: fields.scene, clips, louder, files, core: this.reel }, how), { holds: 600000, says: "being listened to" });
 			fields.measured = louder ? structuredClone(message.measured) : heard;
 			if (louder) for (const [clip, by] of Object.entries(louder)) {

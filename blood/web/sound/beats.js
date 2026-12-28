@@ -167,7 +167,7 @@ function dropOf(data, rate, at) {
 		return sum / Math.max(1, last - first);
 	});
 	const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
-	const loudest = Math.max(...powers.map((_, i) => mean(powers.slice(i, i + AROUND))));
+	const loudest = Math.max(...powers.slice(AROUND / 2 - 1).map((_, i) => mean(powers.slice(i, i + AROUND))));
 	let [best, step] = [null, 10 ** (DROP / 10)];
 	for (let i = AROUND / 2; i + AROUND / 2 <= powers.length; i++) {
 		const [before, after] = [mean(powers.slice(Math.max(0, i - AROUND), i)), mean(powers.slice(i, i + AROUND))];

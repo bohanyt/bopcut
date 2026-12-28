@@ -141,7 +141,8 @@ export async function only(sounds, clip, from, to, read) {
 	const frames = Math.max(1, Math.round((to - from) * RATE));
 	const parts = [];
 	for (const sound of sounds(Math.floor(from * SECOND), Math.ceil(to * SECOND))) {
-		if (!sound.key.split("/").includes(clip)) continue;
+		// Clips inside of a compound clip may have the id of one beside it.
+		if (sound.key.split("/")[0] !== clip) continue;
 		const whole = () => sounds(Math.floor(sound.start), Math.ceil(sound.end)).find((one) => one.key === sound.key)?.points;
 		const part = await alone(sound, whole, from, frames, read);
 		if (part) parts.push({ ...part, buses: [] });

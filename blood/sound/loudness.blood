@@ -157,8 +157,10 @@ priv fn say_level(mut v: feature.Values, l: Leveled) {
     if !l.loud.is_empty() { v.json("over", list_json(l.loud)) }
 }
 
-/// The message to send again once somebody has measured.
-priv fn level_order(ask: std.json.DocNode, s: project.Scene, ids: Vec<str>, target: f64) -> feature.Values fails { No } {
+/// The message to send again once somebody has measured. Locked clips go along, so that the answer names them.
+priv fn level_order(ask: std.json.DocNode, s: project.Scene, picked: Picked, target: f64) -> feature.Values fails { No } {
+    let ids = picked.ids.clone()
+    ids.append_move(picked.stayed.clone())
     let v = feature.Values.new()
     v.text("do", "sound.normalize")
     v.text("scene", s.id)
@@ -176,8 +178,8 @@ priv fn normalize(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     let named = names_clips(ask)
     // Whoever hears the clips sends their loudness.
     if named && !feature.has(ask, "measured") {
-        let ids = pick(ask, s)?.ids
-        return needs(["measured"], ids.clone(), "", level_order(ask, s, ids, target)?)
+        let picked = pick(ask, s)?
+        return needs(["measured"], picked.ids.clone(), "", level_order(ask, s, picked, target)?)
     }
     let measured = measured_in(ask)?
     let picked = if named { pick(ask, s)? } else { pick_of(s, [m.clip.clone() for m in measured])? }
@@ -187,7 +189,7 @@ priv fn normalize(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
         let v = feature.Values.new()
         v.json("needs", list_json(["measured"]))
         v.json("measure", l.ask.done())
-        v.json("send", level_order(ask, s, picked.ids, target)?.done())
+        v.json("send", level_order(ask, s, picked, target)?.done())
         return feature.says(v)
     }
     if l.silent.len() == picked.ids.len() { fail no("These clips are silent. There is nothing to make louder.") }

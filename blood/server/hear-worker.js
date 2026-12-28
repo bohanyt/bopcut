@@ -69,7 +69,7 @@ async function clipsMeasured({ clips, louder = {}, ...rest }) {
 	const all = heard(0, Math.ceil(seconds * SECOND));
 	const out = {};
 	for (const clip of clips) {
-		const mine = all.filter(({ key }) => key.split("/").includes(clip));
+		const mine = all.filter(({ key }) => key.split("/")[0] === clip);
 		const [first, last] = [Math.min(...mine.map(({ start }) => start)) / SECOND, Math.max(...mine.map(({ end }) => end)) / SECOND];
 		const gain = 10 ** ((louder[clip] ?? 0) / 20);
 		const raised = (from, to) => heard(from, to).map((sound) => ({ ...sound, points: sound.points.map((x, i) => (i % 3 === 1 ? x * gain : x)) }));

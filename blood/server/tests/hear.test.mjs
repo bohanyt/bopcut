@@ -66,6 +66,8 @@ test("the beats of a song, on any audio track of a file", { timeout: 60000, skip
 	assert.equal((await beatsOf(song)).drop, null);
 	const loud = await beatsOf(sound(`${folder}/drop.wav`, SONG, "volume='if(lt(t,6),0.25,1)':eval=frame"));
 	assert.ok(Math.abs(loud.drop - 6) < 0.05, String(loud.drop));
+	const crash = await beatsOf(sound(`${folder}/crash.wav`, SONG, "volume='if(lt(t,6),0.15,if(lt(t,15.4),0.6,1))':eval=frame"));
+	assert.ok(Math.abs(crash.drop - 6) < 0.05, String(crash.drop));
 	await assert.rejects(beatsOf(song, { ffmpeg: "no-such-program" }), /FFmpeg is not installed/);
 });
 
@@ -125,6 +127,9 @@ test("how loud a clip is by itself, with its volume and its effects", TIME, asyn
 	const held = await ask([["low", "song", 3, 6, { volume: -12, audioChain: "limit", limitOn: true, limitCeiling: -20 }]], ["low"], { louder: { low: 24 } });
 	assert.ok(held.low.lufs < both.song.lufs + 6, JSON.stringify(held));
 	const inside = await ask([], ["comp"], {}, [["boom", "boom", 2, 1]]);
+	// One beside it with the same id is another one.
+	const twice = await ask([["boom", "song", 6, 2]], ["boom", "comp"], {}, [["boom", "boom", 2, 1]]);
+	assert.ok(Math.abs(twice.boom.lufs - both.song.lufs) < 0.5 && Math.abs(twice.comp.lufs - inside.comp.lufs) < 0.1, JSON.stringify(twice));
 	assert.ok(Math.abs(inside.comp.lufs - both.boom.lufs) < 1, JSON.stringify(inside));
 });
 
@@ -158,7 +163,7 @@ test("an agent cuts a talk of two people at each turn, shows who speaks, and mak
 	assert.ok(Math.abs(louder - 18) < 1, `${louder} dB`);
 	assert.ok(clips[0].params["transform.positionX"] > 100 && clips[1].params["transform.positionX"] < -100, JSON.stringify(clips.map(({ params }) => params)));
 	// As it is now, there is nothing left to move.
-	assert.match(await ask({ do: "sound.normalize", media: "talk" }), /Nothing changes/);
+	assert.match(await ask({ do: "sound.normalize", media: "talk" }), /^1 sound\.normalize: ok unchanged=true/);
 });
 
 test("an agent asks for the beats of a song and cuts to them", WIRED, async (t) => {

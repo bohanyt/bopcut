@@ -193,6 +193,10 @@ test "clips nobody measured are asked for, by the file they play too, and measur
     let c = talk()
     assert send(mut c, "normalize", r#"{"media":"rec"}"#) == r#"{"needs":["measured"],"clips":["a","b"],"send":{"do":"sound.normalize","scene":"s","clips":["a","b"],"to":-16,"heard":true}}"#
     assert send(mut c, "normalize", r#"{"clip":"a","to":-14,"over":true}"#).contains(r#""clips":["a"],"to":-14,"heard":true,"over":true"#)
+    c.project.scenes[0].tracks.main.clips[1].locked = true
+    assert send(mut c, "normalize", r#"{"media":"rec"}"#).starts_with(r#"{"needs":["measured"],"clips":["a"],"send":{"do":"sound.normalize","scene":"s","clips":["a","b"]"#)
+    assert send(mut c, "normalize", r#"{"clips":["a","b"],"measured":{"a":-20}}"#).contains(r#""locked":["b"]"#)
+    c.project.scenes[0].tracks.main.clips[1].locked = false
     assert send(mut c, "normalize", r#"{"media":"nothing"}"#).starts_with("No clip with sound plays \"nothing\". Clips with sound: a, b, song.")
     let _ = send(mut c, "effect", r#"{"clip":"a","effect":"compressor"}"#)
     let heard = r#""clips":["a","b"],"to":-16,"heard":true"#
