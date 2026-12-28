@@ -57,7 +57,7 @@ test("the shader of three.js's own lit material takes the wet surface, and one w
 	const uniforms = wetUniforms();
 	const shader = { fragmentShader: THREE.ShaderLib.physical.fragmentShader, uniforms: {} as Record<string, THREE.IUniform> };
 	wetShader(shader, uniforms);
-	for (const part of ["uniform sampler2D wetMirror;", "wetness = wetHow.x * wetCover", "material.specularColor = mix( material.specularColor", "radiance = radiance * ( 1.0 - mirrored.a * wetness ) + mirrored.rgb * wetness;"]) expect(shader.fragmentShader).toContain(part);
+	for (const part of ["uniform sampler2D wetMirror;", "wetness = wetHow.x * wetCover", "material.specularColor = mix( material.specularColor", "wetGloss = wetHow.x * smoothstep( 0.4, 0.6, wetCover );", "radiance = radiance * ( 1.0 - mirrored.a * wetGloss ) + mirrored.rgb * wetGloss;"]) expect(shader.fragmentShader).toContain(part);
 	// What it works with is there in the material's own shader.
 	const lit = [THREE.ShaderLib.physical.fragmentShader, ...["lights_physical_fragment", "lights_fragment_begin", "normal_fragment_begin"].map((chunk) => THREE.ShaderChunk[chunk as keyof typeof THREE.ShaderChunk])].join("\n");
 	for (const name of ["vViewPosition", "roughnessFactor", "diffuseColor", "nonPerturbedNormal", "material.specularColorBlended", "metalnessFactor", "vec3 radiance"]) expect(lit).toContain(name);

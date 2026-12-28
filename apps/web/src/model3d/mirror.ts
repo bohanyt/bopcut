@@ -44,6 +44,7 @@ uniform vec2 wetSize;
 	uniform vec4 wetArea;
 #endif
 float wetness = 0.0;
+float wetGloss = 0.0;
 float wetHash( vec2 p ) {
 	vec3 q = fract( vec3( p.xyx ) * 0.1031 );
 	q += dot( q, q.yzx + 33.33 );
@@ -55,7 +56,11 @@ float wetNoise( vec2 p ) {
 	return mix( mix( wetHash( i ), wetHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( wetHash( i + vec2( 0.0, 1.0 ) ), wetHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
 }`;
 
-/** How wet this point is: all of the surface, or its puddles, where it lies flat. Water fills what is uneven and darkens what it soaks. */
+/**
+ * How wet this point is: all of the surface, or its puddles, where it lies flat. Water darkens what it soaks
+ * (`wetness`) and fills what is uneven (`wetGloss`): a puddle is as smooth at its edge as in its middle, so its edge is
+ * sharp, while the ground about it is damp a little further out.
+ */
 const SURFACE = `
 {
 	vec3 wetAt = ( wetWorld * vec4( - vViewPosition, 1.0 ) ).xyz;
@@ -69,19 +74,21 @@ const SURFACE = `
 		wetCover *= texture2D( wetMask, ( wetAt.xz - wetArea.xy ) * wetArea.z + 0.5 ).r;
 	#endif
 	vec3 wetUp = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );
-	wetness = wetHow.x * wetCover * smoothstep( 0.6, 0.9, dot( nonPerturbedNormal, wetUp ) );
-	roughnessFactor = mix( roughnessFactor, 0.03, wetness );
+	wetCover *= smoothstep( 0.6, 0.9, dot( nonPerturbedNormal, wetUp ) );
+	wetness = wetHow.x * wetCover;
+	wetGloss = wetHow.x * smoothstep( 0.4, 0.6, wetCover );
+	roughnessFactor = mix( roughnessFactor, 0.03, wetGloss );
 	diffuseColor.rgb *= mix( 1.0, 0.6, wetness );
-	normal = normalize( mix( normal, nonPerturbedNormal, wetness ) );
+	normal = normalize( mix( normal, nonPerturbedNormal, wetGloss ) );
 }`;
 
 const SHINE = `
-material.specularColor = mix( material.specularColor, vec3( ${number(WET_SHINE)} ), wetness );
+material.specularColor = mix( material.specularColor, vec3( ${number(WET_SHINE)} ), wetGloss );
 material.specularColorBlended = mix( material.specularColor, diffuseColor.rgb, metalnessFactor );`;
 
 /** The mirror picture in place of the surroundings, as far as it has something there; where it has nothing, the surroundings stay. */
 const MIRRORED = `
-if ( wetness > 0.0 ) {
+if ( wetGloss > 0.0 ) {
 	vec4 wetSeen = wetMatrix * vec4( - vViewPosition, 1.0 );
 	vec2 wetUv = wetSeen.xy / wetSeen.w;
 	float wetSpread = ${number(WET_SPREAD)} * material.roughness * material.roughness;
@@ -90,7 +97,7 @@ if ( wetness > 0.0 ) {
 	vec4 mirrored = vec4( 0.0 );
 ${TAPS.map(([x, y]) => `	mirrored += textureLod( wetMirror, wetUv + vec2( ${number(x)}, ${number(y)} ) * wetStep, wetLod );`).join("\n")}
 	mirrored /= ${number(TAPS.length)};
-	radiance = radiance * ( 1.0 - mirrored.a * wetness ) + mirrored.rgb * wetness;
+	radiance = radiance * ( 1.0 - mirrored.a * wetGloss ) + mirrored.rgb * wetGloss;
 }`;
 
 const CHANGES: readonly (readonly [after: string, add: string])[] = [
