@@ -42,6 +42,7 @@ fn tool_msg(tool: str) -> Option<Msg> {
         "cut" => .Some(Msg.Choose(Command.Cut))
         "copy" => .Some(Msg.Choose(Command.Copy))
         "paste" => .Some(Msg.Choose(Command.Paste))
+        "paste-settings" => .Some(Msg.Choose(Command.PasteSettings))
         "duplicate" => .Some(Msg.Choose(Command.Duplicate))
         "group" => .Some(Msg.Choose(Command.Group))
         "ungroup" => .Some(Msg.Choose(Command.Ungroup))

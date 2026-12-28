@@ -1,7 +1,7 @@
 // A feature's panel: the list of parts it answers (contracts/features.md, "A panel") as elements of the
 // page. Every kind of part is made here once, for every feature and every editor style; how it looks is
 // in panel.css. What a person does goes back as `act({ does, key, text, held })`.
-import { curvePart } from "./curve.js";
+import { curvePart, rampsPart } from "./curve.js";
 import { wake } from "./bridge.js";
 import { toEditor, typesIn } from "./keys.js";
 import { heard, listen } from "./listen.js";
@@ -346,7 +346,9 @@ const KINDS = {
 		};
 	},
 	number,
-	choice({ key, font }, { settle }) {
+	choice(part, hands, feature) {
+		if (feature === "place" && part.key === "ramp") return rampsPart(part, hands);
+		const [{ key, font }, { settle }] = [part, hands];
 		const list = make("select");
 		const { element, name } = row("choice", list);
 		let items = "";

@@ -1,0 +1,73 @@
+/// "Paste settings": what comes along, to which clips, and as one step.
+namespace editor.window_tests
+
+const FULL: str = "\"params\":{\"opacity\":0.5,\"transform.scaleX\":1.5,\"transform.positionY\":0,\"volume\":-6,\"blendMode\":\"normal\"},\"retime\":{\"rate\":2}"
+
+/// A video with settings, a plain one after it, and a text above them.
+fn open_settings() -> Page {
+    let videos: Vec<str> = [clip_json(1, "One", "${video("m1")},$FULL", 0, 3000), clip_json(2, "Two", video("m2"), 3000, 4000)]
+    open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [track_json("t", "", "text", [clip_json(5, "Title", TEXT, 0, 6000)])], track_json("m", "", "video", videos), [])]))
+}
+
+fn Page.number(p: Page, id: u64, key: str) -> f64 { if p.app.scene().clip("c$id") is .Some(c) { c.params.number(key) ?? -1.0 } else { -2.0 } }
+
+fn Page.gives(mut p: Page, what: str) { p.tell("{\"kind\":\"like\",\"what\":[$what]}") }
+
+test "the copied clip's settings go to the selected one, and one Undo takes them back" {
+    let p = open_settings()
+    p.press(clip(1, 1))
+    p.letter('c', CTRL)
+    p.press(clip(1, 2))
+    p.letter('v', CTRL_SHIFT)
+    assert p.app.lay_out().act == "like look,place,speed,sound Paste settings"
+    p.gives("\"look\",\"place\",\"speed\",\"sound\"")
+    assert p.number(2, "opacity") == 0.5 && p.number(2, "transform.scaleX") == 1.5 && p.number(2, "volume") == -6.0
+    // What is as usual on the copied clip is not written.
+    assert p.number(2, "transform.positionY") == -1.0 && p.spot(2) == (3000, 2000)
+    assert p.app.work.undo_label() is .Some(label) && label == "Paste settings"
+    p.tool("undo")
+    assert p.number(2, "opacity") == -1.0 && p.spot(2) == (3000, 4000)
+    p.gives("\"sound\"")
+    assert p.number(2, "opacity") == -1.0 && p.number(2, "volume") == -6.0 && p.spot(2) == (3000, 4000)
+}
+
+test "a text takes the place and how solid it is, and no sound" {
+    let p = open_settings()
+    p.press(clip(1, 1))
+    p.letter('c', CTRL)
+    p.press(clip(0, 5))
+    p.letter('v', CTRL_SHIFT)
+    assert p.app.lay_out().act == "like look,place Paste settings"
+    p.gives("\"look\",\"place\",\"keys\",\"speed\",\"sound\"")
+    assert p.number(5, "opacity") == 0.5 && p.number(5, "transform.scaleX") == 1.5 && p.number(5, "volume") == -1.0 && p.spot(5) == (0, 6000)
+}
+
+test "keyframes come along as far as the clip goes" {
+    let p = open_settings()
+    let _ = try p.app.make("\"do\":\"animation.keys\",\"scene\":\"s\",\"clip\":\"c5\",\"set\":\"opacity\",\"keys\":[[0,0],[1,1],[5,0]],\"mode\":\"forced\"", "")
+    p.press(clip(0, 5))
+    p.letter('c', CTRL)
+    p.press(clip(1, 1))
+    p.letter('v', CTRL_SHIFT)
+    assert p.app.lay_out().act.contains("keys")
+    p.gives("\"keys\"")
+    let c = p.app.scene().clip("c1") ?? { assert false; return }
+    assert c.animations.len() == 1 && c.animations[0].path == "opacity" && c.animations[0].channels is .One(channel) && channel.keys.len() == 2
+}
+
+test "it says why nothing can be pasted" {
+    let p = open_settings()
+    p.press(clip(1, 2))
+    p.letter('v', CTRL_SHIFT)
+    assert p.app.note == "Copy a clip first" && p.app.lay_out().act.is_empty()
+    p.letter('c', CTRL)
+    p.press(clip(1, 1))
+    p.letter('v', CTRL_SHIFT)
+    assert p.app.note == "The copied clip has nothing for this one"
+    p.press(clip(1, 1))
+    p.letter('c', CTRL)
+    p.app.switch_state("m", .Locked)
+    p.press(clip(1, 2))
+    p.gives("\"look\"")
+    assert p.app.note.contains("locked") && p.number(2, "opacity") == -1.0
+}

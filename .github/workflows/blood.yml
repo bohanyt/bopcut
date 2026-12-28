@@ -186,8 +186,8 @@ jobs:
 
       - name: Install a software Vulkan, and make a video of three colours
         run: |
-          sudo apt-get update > /dev/null || true
-          sudo apt-get install -y -qq --no-install-recommends libvulkan1 ffmpeg > /dev/null
+          sudo timeout 120 apt-get update > /dev/null || true
+          sudo timeout 300 apt-get install -y -qq --no-install-recommends libvulkan1 ffmpeg > /dev/null
           # In the colours of an ordinary HD video, and it says so: without that a small one is read one way or the other.
           of() { echo "-f lavfi -i color=$1:s=320x180:r=30:d=2,format=gbrp"; }
           hd='scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709'
@@ -200,7 +200,7 @@ jobs:
       - name: Play it in Chrome
         run: |
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
-          node check/run.mjs film
+          node check/run.mjs film cameras
         env:
           FILM: ${{ runner.temp }}/colors.mp4
           THING: ${{ runner.temp }}/thing.mp4

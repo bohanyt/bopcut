@@ -1,0 +1,77 @@
+/// The cameras of a multicam clip: making one by hand, and choosing who shows.
+namespace editor.window_tests
+
+/// Two cameras and a microphone that ran together.
+fn open_recordings() -> Page {
+    let guest = track_json("t", "", "video", [clip_json(2, "Guest", video("m2"), 0, 8000)])
+    let mic = track_json("a", "", "audio", [clip_json(3, "Mic", sound("s1"), 0, 8000)])
+    open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [guest], track_json("m", "", "video", [clip_json(1, "Host", video("m1"), 0, 8000)]), [mic])]))
+}
+
+fn open_multicam() -> Page {
+    let p = open_recordings()
+    p.tell("{\"kind\":\"multicam\",\"clips\":[\"c1\",\"c2\",\"c3\"],\"places\":\"\",\"now\":\"2026-01-02T03:04:05.678Z\"}")
+    p
+}
+
+/// The names of the cameras, the one that shows with a star.
+fn Page.cameras(p: Page) -> str { std.text.join([if a.shown { "${a.name}*" } else { a.name.clone() } for a in p.app.lay_out().angles], " ") }
+
+fn Page.chooses(mut p: Page, camera: u64, whole: bool) {
+    let list = p.app.lay_out().angles
+    if camera >= list.len() { assert false; return }
+    p.tell("{\"kind\":\"angle\",\"key\":\"${list[camera].key}\",\"whole\":$whole}")
+}
+
+test "recordings become one clip as one step, and its cameras show" {
+    let p = open_recordings()
+    p.right_click(clip(0, 2))
+    assert !p.offers("multicam") && !p.offers("angles")
+    p.key(27, 0)
+    p.press_too(clip(1, 1))
+    p.press_too(clip(2, 3))
+    p.right_click(clip(1, 1))
+    p.command("multicam")
+    assert p.app.lay_out().act.starts_with("multicam c")
+    p.tell("{\"kind\":\"multicam\",\"clips\":[\"c1\",\"c2\",\"c3\"],\"places\":\"\",\"now\":\"2026-01-02T03:04:05.678Z\"}")
+    assert p.app.clips == 1 && p.cameras() == "Host* Guest" && p.app.picked.len() == 1
+    let host = p.app.lay_out().angles[0].clone()
+    assert host.seen.len() == 1 && host.seen[0].media == "m1" && host.seen[0].from == 0.0 && host.seen[0].to == 8.0 && host.seen[0].at == 2.0 && host.seen[0].rate == 1.0
+    p.tool("undo")
+    assert p.app.clips == 3 && p.cameras().is_empty()
+}
+
+test "another camera shows from the playhead on, or in the whole piece" {
+    let p = open_multicam()
+    p.seek(3000)
+    p.chooses(1, false)
+    assert p.app.clips == 2 && p.cameras() == "Host Guest*"
+    p.seek(1000)
+    assert p.cameras() == "Host* Guest"
+    p.tool("undo")
+    assert p.app.clips == 1
+    p.seek(3000)
+    p.chooses(1, true)
+    assert p.app.clips == 1 && p.cameras() == "Host Guest*"
+}
+
+test "while it plays, a quick second choice is for the same cut" {
+    let p = open_multicam()
+    p.seek(3000)
+    p.key(32, 0)
+    p.chooses(1, false)
+    p.tell("{\"kind\":\"playedTo\",\"at\":380000}")
+    p.chooses(0, false)
+    assert p.app.playing && p.app.clips == 1 && p.cameras() == "Host* Guest"
+    p.tell("{\"kind\":\"playedTo\",\"at\":600000}")
+    p.chooses(1, false)
+    assert p.app.clips == 2 && p.cameras() == "Host Guest*"
+}
+
+test "the row takes its room from the picture, and goes when it is closed" {
+    let p = open_multicam()
+    let full = p.app.angles_h(p.app.picture_h())
+    assert full > 0.0
+    p.says("angles", "close")
+    assert p.app.angles_h(p.app.picture_h()) == 0.0 && p.cameras().is_empty()
+}

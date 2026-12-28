@@ -60,6 +60,8 @@ pub struct Laid {
     pub title: str
     /// The rooms of the frame.
     pub rooms: Vec<Room>
+    /// The cameras of the multicam clip at the playhead.
+    pub angles: Vec<Angle>
     /// The tools stand in a column.
     pub upright: bool
     /// The tool in hand, for the pointer.
@@ -108,7 +110,7 @@ pub fn Editor.lay_out(s: Editor) -> Laid {
     for b in s.binds { for key in b.keys { keys.push(KeyOf { key: key.clone(), tool: b.tool.clone() }) } }
     Laid {
         look: s.theme.vars(), bar: s.bar_parts(), path, details: s.details_parts(), panels: s.panels.clone(), placed: s.placed.clone(), open: s.open_bin(), open_settings: s.settings_open(), bin_words: s.bin_words(), note: s.t(s.note), focus: s.wish.clone(), asked: s.wished, menu, about, x, y, dialog, title
-        rooms: s.rooms(), upright: s.style.stands.tools == .Beside, hand: s.hand.key(), plain_numbers: s.style.stands.plain_numbers, keys, shortcuts: s.shortcut_rows(), shortcut_words: s.shortcut_words(), projects: s.projects_parts()
+        rooms: s.rooms(), angles: s.angles(), upright: s.style.stands.tools == .Beside, hand: s.hand.key(), plain_numbers: s.style.stands.plain_numbers, keys, shortcuts: s.shortcut_rows(), shortcut_words: s.shortcut_words(), projects: s.projects_parts()
         kept: s.settings.text(), lang: s.settings.tongue.key(), act: s.act.clone(), acted: s.acted
     }
 }
@@ -170,6 +172,7 @@ fn Editor.pressed(s: Editor, part: str, key: str) -> Option<Msg> {
         return .None
     }
     if part == "dialog" { return dialog_msg(key) }
+    if part == "angles" { return .Some(Msg.Choose(Command.Angles)) }
     if part == "header" || part == "tabs" || part == "title" || part == "player" { return s.frame_msg(part, key) }
     if key == "close" { return .Some(Msg.CloseMenu) }
     if s.menu is .Some(m) {

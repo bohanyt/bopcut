@@ -183,6 +183,17 @@
 .panel .graph.differ { color: var(--quiet) !important; }
 .panel .graph circle { fill: var(--field); stroke: currentColor; stroke-width: 1.5px; vector-effect: non-scaling-stroke; cursor: grab; outline: none; }
 .panel .graph circle:is(:hover, :focus) { fill: currentColor; }
+.panel .graph text { font: 500 11px system-ui, sans-serif; pointer-events: none; }
+.panel .graph .end { fill: var(--quiet); }
+.panel .graph .says { fill: var(--ink); paint-order: stroke; stroke: var(--field); stroke-width: 4px; stroke-linejoin: round; }
+/* The ready-made changes of speed over it. */
+.panel .ramps .name { color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; }
+.panel .ramps .list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin-top: 4px; }
+.panel .ramps button { display: grid; place-items: center; min-width: 0; height: 34px; padding: 0; background: var(--field); color: var(--field-ink); }
+.panel .ramps button:not([aria-disabled="true"]):hover { background: var(--button-hover); color: var(--ink); }
+.panel .ramps button[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--ink); }
+.panel .ramps svg { width: min(100%, 40px); height: 24px; }
+.panel .ramps path { fill: none; stroke: currentColor; stroke-width: 1.6px; stroke-linecap: round; }
 
 .panel .area .size { grid-column: 2 / -1; justify-self: end; color: var(--field-ink); font: 400 var(--quiet-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .panel button.pick { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; }

@@ -332,7 +332,7 @@ async function sizeOf(folder) {
 
 /**
  * The files in a folder and the folders in it, each once however many names it has there:
- * `[{ size, names, others }]`, `others` how many names it has elsewhere.
+ * `[{ key, size, names, others }]`, `key` the file itself whatever its name, `others` how many names it has elsewhere.
  */
 async function filesIn(folder) {
 	const files = new Map();
@@ -351,30 +351,34 @@ async function filesIn(folder) {
 		}
 	};
 	await walk("");
-	return [...files.values()].map(({ size, names, links }) => ({ size, names, others: Math.max(0, links - names.length) }));
+	return [...files].map(([key, { size, names, links }]) => ({ key, size, names, others: Math.max(0, links - names.length) }));
 }
 
 const together = (files) => files.reduce((sum, { size }) => sum + size, 0);
 
 /**
  * What takes space, looked at when somebody asks: `projects` as `[{ id, bytes, shared, media, versions, loose }]`, the
- * largest first, `fetching`, what lies there of links, `library`, the person's own sounds and styles, and `models`.
- * `bytes` is what comes free when the project is deleted, `media`, `versions` and `loose` are parts of it, and `shared`
- * is what other projects have too, which stays. `loose` are copies in a project's folder that
+ * largest first, `shared`, what several projects have, each file once, `fetching`, what lies there of links, `library`,
+ * the person's own sounds and styles, and `models`.
+ * Of a project `bytes` is what comes free when it is deleted, `media`, `versions` and `loose` are parts of it, and `shared`
+ * is what others have too, which stays. `loose` are copies in a project's folder that
  * its bin does not have. Files in the folders a person opened are theirs, and not counted.
  */
 export async function space(root, ids, outside) {
 	const projects = [];
+	/** Files with a name elsewhere too: their size by what they are. */
+	const several = new Map();
 	for (const id of ids) {
 		const all = await filesIn(`${root}/${id}`);
 		const own = all.filter(({ others }) => !others);
+		for (const { key, size, others } of all) if (others) several.set(key, size);
 		const isLoose = looseIn(outside, id);
 		const under = (folder, is = () => true) => together(own.filter(({ names }) => names.every((name) => name.startsWith(`/${folder}/`) && is(basename(name)))));
 		projects.push({ id, bytes: together(own), shared: together(all) - together(own), media: under("media"), versions: under("versions"), loose: under("media", isLoose) });
 	}
 	projects.sort((a, b) => b.bytes - a.bytes || (a.id < b.id ? -1 : 1));
 	const [fetching, library, models] = [await sizeOf(`${root}/.fetch`), await sizeOf(`${root}/.library`), await sizeOf(`${root}/.models`)];
-	return { projects, fetching, library, models };
+	return { projects, shared: [...several.values()].reduce((sum, size) => sum + size, 0), fetching, library, models };
 }
 
 /**

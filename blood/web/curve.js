@@ -37,6 +37,12 @@ function soft(points) {
 		return fromY + (toY - fromY) * share * share * (3 - 2 * share);
 	};
 }
+/** The curve of a clip's speed: in the middle as recorded, and five times slower and faster at its ends (place/pace_line.blood). */
+const SPEEDS = "paceLine";
+const speedAt = (y) => {
+	const rate = 5 ** (2 * y - 1);
+	return `${Number(rate.toFixed(rate < 1 ? 2 : 1))}x`;
+};
 const written = (points) => points.map((point) => point.map((v) => Number(v.toFixed(3))).join("/")).join(" ");
 
 export function curvePart({ key }, { hold, settle, isHeld }, feature) {
@@ -52,6 +58,13 @@ export function curvePart({ key }, { hold, settle, isHeld }, feature) {
 	const line = draw("path", { class: "line" });
 	const dots = draw("g");
 	graph.append(straight, line, dots);
+	const isSpeed = key === SPEEDS;
+	/** The speed of the point under the pointer, and what the ends of the graph are. */
+	const says = draw("text", { class: "says", "text-anchor": "middle" });
+	if (isSpeed) {
+		for (const y of [1, 0]) graph.append(Object.assign(draw("text", { class: "end", x: SIDE - 5, y: y ? 13 : SIDE - 6, "text-anchor": "end" }), { textContent: speedAt(y) }));
+		graph.append(says);
+	}
 	const element = document.createElement("div");
 	element.className = "curve";
 	const head = document.createElement("div");
@@ -119,8 +132,17 @@ export function curvePart({ key }, { hold, settle, isHeld }, feature) {
 			dot.setAttribute("cy", (1 - y) * SIDE);
 			dot.setAttribute("aria-label", `${now.label} ${i + 1}`);
 			dot.setAttribute("aria-valuenow", Math.round(y * 100));
-			dot.setAttribute("aria-valuetext", `${Math.round(x * 100)}, ${Math.round(y * 100)}`);
+			dot.setAttribute("aria-valuetext", isSpeed ? speedAt(y) : `${Math.round(x * 100)}, ${Math.round(y * 100)}`);
 		});
+		sayAt(drag ? (drag.gone ? -1 : drag.i) : [...dots.children].indexOf(document.activeElement));
+	}
+	/** Writes its speed beside a point, or nothing for -1. */
+	function sayAt(i) {
+		if (!isSpeed) return;
+		const [x, y] = points[i] ?? [0, 0];
+		says.textContent = points[i] ? speedAt(y) : "";
+		says.setAttribute("x", cut(x * SIDE, 16, SIDE - 16));
+		says.setAttribute("y", y > 0.85 ? (1 - y) * SIDE + 21 : (1 - y) * SIDE - 10);
 	}
 	function read() {
 		points = curvePoints(channel().side);
@@ -163,7 +185,7 @@ export function curvePart({ key }, { hold, settle, isHeld }, feature) {
 		dots.children[i]?.focus({ preventScroll: true });
 	});
 	graph.addEventListener("pointermove", (event) => {
-		if (!drag) return;
+		if (!drag) return sayAt(under(event));
 		const [x, y] = at(event);
 		const out = x < -OUT || x > 1 + OUT || y < -OUT || y > 1 + OUT;
 		if (out && !drag.gone && points.length > least()) {
@@ -184,6 +206,7 @@ export function curvePart({ key }, { hold, settle, isHeld }, feature) {
 			drag = null;
 			if (was?.changed) done();
 		});
+	graph.addEventListener("pointerleave", () => drag || sayAt(-1));
 	graph.addEventListener("dblclick", (event) => {
 		const i = under(event);
 		// The first of the two presses put it there.
@@ -237,6 +260,41 @@ export function curvePart({ key }, { hold, settle, isHeld }, feature) {
 			read();
 			look();
 			drawTones();
+		},
+	};
+}
+
+/** How the ready-made changes of speed go, as in the curve: from left to right, up is faster. */
+const RAMPS = { none: "M3 12H37", "slow-in": "M3 9H14C21 9 19 19 26 19H37", "slow-out": "M3 19H14C21 19 19 9 26 9H37", "fast-middle": "M3 16H8C16 16 14 5 20 5S24 16 32 16H37", "slow-moment": "M3 8H8C16 8 14 19 20 19S24 8 32 8H37" };
+
+/** The ready-made changes of speed as small drawings. The one a clip has by hand is the curve under them. */
+export function rampsPart({ key }, { settle }) {
+	const name = Object.assign(document.createElement("span"), { className: "name" });
+	const list = Object.assign(document.createElement("div"), { className: "list" });
+	const element = Object.assign(document.createElement("div"), { className: "ramps" });
+	element.append(name, list);
+	const buttons = new Map();
+	for (const [ramp, d] of Object.entries(RAMPS)) {
+		const button = Object.assign(document.createElement("button"), { type: "button" });
+		const drawing = draw("svg", { viewBox: "0 0 40 24" });
+		drawing.append(draw("path", { d }));
+		button.append(drawing);
+		button.dataset.ramp = ramp;
+		button.addEventListener("click", () => button.ariaDisabled === "true" || settle(key, ramp));
+		buttons.set(ramp, button);
+		list.append(button);
+	}
+	return {
+		element,
+		set({ label, items, side, on }) {
+			if (name.textContent !== label) name.textContent = label;
+			for (const [ramp, button] of buttons) {
+				const item = items.find((one) => one.key === ramp);
+				button.hidden = !item;
+				if (item && button.ariaLabel !== item.label) button.ariaLabel = button.dataset.tip = item.label;
+				button.ariaPressed = String(side === ramp);
+				button.ariaDisabled = on === false ? "true" : null;
+			}
 		},
 	};
 }

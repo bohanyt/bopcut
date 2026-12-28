@@ -86,6 +86,11 @@ pub fn table() -> Vec<Word> {
         word("Added {1} files", "{1} file ditambahkan"), word("Can't open {1}: {2}", "{1} tidak bisa dibuka: {2}")
         word("Can't open the project. {1}", "Proyek tidak bisa dibuka. {1}")
         word("Automatic", "Otomatis"), word("Full quality", "Kualitas penuh"), word("Half", "Setengah"), word("Quarter", "Seperempat"), word("Save frame", "Simpan frame"), word("Small copies", "Salinan kecil"), word("Rules for the AI", "Aturan untuk AI"), word("Storage", "Penyimpanan"), word("Earlier versions", "Versi sebelumnya")
+        word("Paste settings", "Tempel pengaturan"), word("Copy a clip first", "Salin satu klip dulu")
+        word("Select the clips that get the settings", "Pilih klip yang mau diberi pengaturan"), word("The copied clip has nothing for this one", "Klip yang disalin tidak punya apa-apa untuk klip ini")
+        word("Create multicam clip", "Buat klip multikamera"), word("Angles", "Semua kamera"), word("The playhead is not on this clip", "Playhead tidak ada di klip ini")
+        word("The camera stops there, so the one before comes back", "Kameranya berhenti di situ, jadi kamera sebelumnya kembali"), word("This camera has no picture here", "Kamera ini tidak merekam di sini")
+        word("Not lined up: their sound does not match", "Tidak disejajarkan: suaranya tidak cocok")
         word("Copied {1}", "{1} disalin"), word("Cut {1}", "{1} dipotong")
         word("1 clip", "1 klip"), word("{1} clips", "{1} klip")
     ]
@@ -114,6 +119,8 @@ pub fn style_names() -> Vec<Named> {
         named(.Filmora, "Sounds", "Audio", "Audio"), named(.Filmora, "Text", "Titles", "Titles")
         named(.CapCut, "Preview", "Player", "Pemutar"), named(.CapCut, "Sounds", "Audio", "Audio")
         named(.CapCut, "Sound", "Audio", "Audio"), named(.Filmora, "Sound", "Audio", "Audio"), named(.Resolve, "Sound", "Audio", "Audio")
+        named(.CapCut, "Paste settings", "Paste attributes", "Tempel atribut"), named(.Premiere, "Paste settings", "Paste Attributes", "Paste Attributes")
+        named(.Resolve, "Paste settings", "Paste Attributes", "Paste Attributes")
         named(.CapCut, "Undo", "Undo", "Urungkan"), named(.CapCut, "Redo", "Redo", "Ulangi")
         named(.CapCut, "Note", "Marker", "Penanda"), named(.CapCut, "Properties", "Details", "Detail")
     ]

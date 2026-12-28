@@ -52,6 +52,12 @@ pub enum News {
     Failed { ticket: u64, why: str }
     /// What is in the file of a 3D model, which the package `model` keeps on its clips ("model.file").
     Shape { media: str, json: str }
+    /// The selected clips get these groups of settings of the copied one, see `like.blood`.
+    Like { what: Vec<str> }
+    /// Another camera of the multicam clip at the playhead, from there on or in the whole piece.
+    Angle { key: str, whole: bool }
+    /// These recordings become one multicam clip, see `Editor.make_multicam`.
+    Multicam { clips: Vec<str>, places: str, now: str }
     /// Playing has to stop, as nobody sees the page.
     Pause
     /// The playhead goes to a time of this scene, if it is still open.

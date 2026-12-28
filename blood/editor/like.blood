@@ -1,0 +1,228 @@
+/// Giving clips the settings of a copied one: "Paste settings". What comes along are the settings that aren't as usual,
+/// in the groups the person picked in the page's window (`web/like.js`). The words of a text, the picture of an icon and
+/// what holds a clip to its own file always stay.
+namespace editor
+
+/// What can come along, in the order of the window: the look, the place in the picture, keyframes and how it comes and
+/// goes, the speed, and the sound.
+const GROUPS: [str; 5] = ["look", "place", "keys", "speed", "sound"]
+
+const OWN_SETTINGS: [str; 7] = ["content", "iconName", "svg", "caption.name", "mediaId", "canvasLocked", "d"]
+const OWN_STARTS: [str; 7] = ["place.", "steady.", "cutout.", "transition.", "sound.", "text.", "part."]
+const SOUNDS: [str; 5] = ["volume", "pitch", "fadeIn", "fadeOut", "muted"]
+/// The settings of a sound effect begin with one of these and go on with a capital: "eqLowDb".
+const SOUND_STARTS: [str; 8] = ["audio", "gate", "eq", "comp", "sat", "deess", "rev", "limit"]
+
+/// The group of a setting. Empty for one that stays with its clip.
+priv fn group_of(key: str) -> str {
+    for own in OWN_SETTINGS { if key == own { return "" } }
+    for start in OWN_STARTS { if key.starts_with(start) { return "" } }
+    if key.starts_with("transform.") || key.starts_with("box.") { return "place" }
+    if key.starts_with("animation.") || key.starts_with("held.") || key.starts_with("shake.") || key == "motionBlur" { return "keys" }
+    for one in SOUNDS { if key == one { return "sound" } }
+    let letters: [u8] = key
+    for start in SOUND_STARTS { if key.starts_with(start) && letters.len() > start.len() && letters[start.len()] >= 'A' && letters[start.len()] <= 'Z' { return "sound" } }
+    "look"
+}
+
+priv fn in_picture(c: project.Clip) -> bool {
+    match c.content { .Sound(_) | .LibrarySound(_) | .Effect(_) | .Other(_) => false, _ => true }
+}
+priv fn is_heard(c: project.Clip) -> bool { c.content is .Video(_) | .Sound(_) | .LibrarySound(_) | .Compound { .. } }
+
+/// Clips with the same settings: videos, pictures and compound clips are alike, shapes and effects only when they are the same one.
+priv fn family(c: project.Clip) -> str {
+    match c.content {
+        .Video(_) | .Image(_) | .Compound { .. } => "picture",
+        .Sound(_) | .LibrarySound(_) => "sound",
+        .Graphic(kind) => "graphic ${kind}",
+        .Effect(kind) => "effect ${kind}",
+        _ => "${c.content.kind()}",
+    }
+}
+priv fn is_alike(a: project.Clip, b: project.Clip) -> bool { family(a) == family(b) }
+
+/// Whether a setting of `from` means the same on `to`.
+priv fn fits_on(from: project.Clip, to: project.Clip, key: str) -> bool {
+    let group = group_of(key)
+    if group.is_empty() { return false }
+    if group == "sound" { return is_heard(to) }
+    if is_alike(from, to) { return true }
+    if !in_picture(from) || !in_picture(to) { return false }
+    group == "place" || (group == "keys" && !key.starts_with("held.")) || key == "opacity" || key == "blendMode"
+}
+
+/// The settings of a group that aren't as usual.
+priv fn changed_in(c: project.Clip, group: str) -> project.Params {
+    let usual = project.Params.new()
+    for key in ["transform.scaleX", "transform.scaleY", "opacity"] { usual.set(key, .Number(1.0)) }
+    for key in ["transform.positionX", "transform.positionY", "transform.positionZ", "transform.rotate", "transform.rotateX", "transform.rotateY", "box.shape", "volume", "pitch", "fadeIn", "fadeOut"] { usual.set(key, .Number(0.0)) }
+    usual.set("blendMode", .Text("normal"))
+    usual.set("box.fit", .Text("contain"))
+    usual.set("muted", .Flag(false))
+    let owner: Option<picture.Owner> = match c.content { .Text(_) => .Some(.Text), .Graphic(_) => .Some(.Graphic), .Effect(_) => .Some(.Effect), _ => .None }
+    let name = match c.content { .Graphic(kind) => kind.clone(), .Effect(kind) => kind.clone(), _ => "" }
+    if owner is .Some(own) { picture.each_setting(own, name) { x => usual.set(x.key, x.rest.clone()) } }
+    let out = project.Params.new()
+    for x in c.params.entries_view() {
+        if group_of(x.key) != group { continue }
+        if usual.get_view(x.key) is .Some(rest) { if rest == x.value { continue } }
+        out.set(x.key, x.value.clone())
+    }
+    out
+}
+
+/// Whether this group of `from` has anything for `to`.
+priv fn has_for(from: project.Clip, to: project.Clip, group: str) -> bool {
+    if group == "speed" { return speed_like(from, to).is_some() }
+    let changed = changed_in(from, group)
+    for x in changed.entries_view() { if fits_on(from, to, x.key) { return true } }
+    if group == "look" { return !from.effects.is_empty() && takes_effects(from, to) }
+    group == "keys" && from.animations.any({ a => a.path.starts_with("effects.") || fits_on(from, to, a.path) })
+}
+
+priv fn takes_effects(from: project.Clip, to: project.Clip) -> bool { is_alike(from, to) || (in_picture(from) && in_picture(to)) }
+
+/// The clip `old` with these groups of `from`. A setting that has keyframes on it keeps them.
+priv fn with_settings(from: project.Clip, old: project.Clip, what: Vec<str>) -> project.Clip {
+    let new = old.clone()
+    let keys = what.contains("keys")
+    for group in what {
+        let given = changed_in(from, group)
+        for x in given.entries_view() {
+            if !fits_on(from, old, x.key) || old.animations.any({ a => a.path == x.key }) { continue }
+            // Without its keyframes the value under them says nothing.
+            if !keys && from.animations.any({ a => a.path == x.key }) { continue }
+            new.params.set(x.key, x.value.clone())
+        }
+    }
+    if what.contains("look") && takes_effects(from, old) { animation.copy_effects(from, mut new) }
+    if keys { for a in from.animations { take_keys(from, mut new, a) } }
+    new
+}
+
+priv fn take_keys(from: project.Clip, mut to: project.Clip, a: project.Animation) {
+    let path = path_on(from, to, a.path) ?? return
+    let channels = fitting(a.channels, to.id, path, to.duration) ?? return
+    if to.animations.find_index({ was => was.path == path }) is .Some(i) { to.animations[i].channels = move channels } else { to.animations.push(project.Animation { path, channels: move channels }) }
+}
+
+/// What the setting is called on `to`: an effect has another id there.
+priv fn path_on(from: project.Clip, to: project.Clip, path: str) -> Option<str> {
+    if !path.starts_with("effects.") { return if !path.starts_with("masks.") && fits_on(from, to, path) { .Some(path.clone()) } else { .None } }
+    for i in 0..from.effects.len() {
+        let start = "effects.${from.effects[i].id}."
+        if !path.starts_with(start) { continue }
+        let kind = "${from.effects[i].kind}"
+        let is_filter = from.effects[i].id.contains(":look-")
+        let nth: u64 = 0
+        for k in 0..i { if from.effects[k].kind == kind && from.effects[k].id.contains(":look-") == is_filter { nth += 1 } }
+        for e in to.effects {
+            if e.kind != kind || e.id.contains(":look-") != is_filter { continue }
+            if nth == 0 { return .Some(path.replace(start, "effects.${e.id}.")) }
+            nth -= 1
+        }
+        return .None
+    }
+    .None
+}
+
+/// The keyframes up to the end of the clip `id`. None when nothing is left, or when they follow another clip.
+priv fn fitting(channels: project.Channels, id: str, path: str, most: tempo.Time) -> Option<project.Channels> {
+    match channels {
+        .One(channel) => .Some(.One(channel_on(channel, "$id:$path", most)?)),
+        .Parts(parts) => {
+            let out: Vec<project.ChannelPart> = []
+            for x in parts { out.push(project.ChannelPart { name: x.name.clone(), channel: channel_on(x.channel, "$id:$path.${x.name}", most)? }) }
+            .Some(.Parts(move out))
+        }
+        .Json(text) => .Some(.Json(text.clone())),
+    }
+}
+
+priv fn channel_on(channel: project.Channel, name: str, most: tempo.Time) -> Option<project.Channel> {
+    if channel.follow.is_some() { return .None }
+    let new = channel.clone()
+    new.keys.retain({ k => k.time <= most })
+    if new.keys.is_empty() && new.rule.is_none() { return .None }
+    for i in 0..new.keys.len() { new.keys[i].id = "$name:${new.keys[i].time.ticks}" }
+    .Some(move new)
+}
+
+/// The speed of `from` for `to`. A ramp goes over the part of its file that `to` plays.
+priv fn speed_like(from: project.Clip, to: project.Clip) -> Option<project.Retime> {
+    let plays = from.content is .Video(_) | .Sound(_) | .LibrarySound(_) && to.content is .Video(_) | .Sound(_) | .LibrarySound(_)
+    if !plays { return .None }
+    let out = from.retime.clone()?
+    if out.points.is_empty() && out.rate == 1.0 { return .None }
+    let (low, high) = (from.trim_start.ticks.to_f64(), timeline.media_time(from, from.end()).ticks.to_f64())
+    let (first, last) = (to.trim_start.ticks.to_f64(), timeline.media_time(to, to.end()).ticks.to_f64())
+    if high <= low || last <= first { return .None }
+    for i in 0..out.points.len() { out.points[i].time = tempo.Time.nearest(first + (out.points[i].time.ticks.to_f64() - low) / (high - low) * (last - first)) }
+    out.points.retain({ p => p.time >= tempo.Time.ZERO })
+    .Some(move out)
+}
+
+/// Of several copied clips, the one that is like `to`.
+priv fn source_for(sources: Vec<project.Clip>, to: project.Clip) -> u64 { sources.find_index({ c => is_alike(c, to) }) ?? 0 }
+
+priv fn Editor.sources(s: Editor) -> Vec<project.Clip> { if s.copied is .Some(from) { [c.clip.clone() for c in from.clips] } else { [] } }
+
+/// Asks the page which groups the selected clips get. It hears those that the copied clip has something in.
+fn Editor.ask_settings(mut s: Editor) {
+    let sources = s.sources()
+    if sources.is_empty() { s.note = "Copy a clip first"; return }
+    if s.picked.is_empty() { s.note = "Select the clips that get the settings"; return }
+    let has: Vec<str> = []
+    for group in GROUPS {
+        for id in s.picked.items() {
+            let to = s.scene().clip(id) ?? continue
+            if has_for(sources[source_for(sources, to)], to, group) { has.push(group.clone()); break }
+        }
+    }
+    if has.is_empty() { s.note = "The copied clip has nothing for this one"; return }
+    s.ask_page("like ${std.text.join(has, ",")} ${s.t("Paste settings")}")
+}
+
+priv fn Editor.is_locked(s: Editor, id: str) -> bool {
+    let at = s.scene().find_clip(id) ?? return true
+    let t = s.scene().track_at(at.track) ?? return true
+    let c = s.scene().clip_at(at) ?? return true
+    t.locked || c.locked
+}
+
+/// Gives the selected clips these groups, as one step.
+fn Editor.paste_settings(mut s: Editor, what: Vec<str>) {
+    let sources = s.sources()
+    let to: Vec<str> = []
+    for id in s.picked.items() { if !s.is_locked(id) { to.push(id.clone()) } }
+    if sources.is_empty() || s.picked.is_empty() { return }
+    if to.is_empty() { s.note = timeline.Refusal.Locked.message(); return }
+    let scene = "${s.scene().id}"
+    s.renaming = .None
+    s.hinted = false
+    s.drop_drag()
+    s.held_note = .None
+    s.open_step("Paste settings")
+    let why = ""
+    // First the speed: how long a clip is says which keyframes fit.
+    if what.contains("speed") {
+        for id in to {
+            let speed: Option<project.Retime> = if s.scene().clip(id) is .Some(c) { speed_like(sources[source_for(sources, c)], c) } else { .None }
+            if speed.is_none() { continue }
+            match try timeline.set_speed(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, [id.clone()], speed) {
+                .Ok(edits) => { let _ = s.put(scene, edits.clone()) catch { no => { why = no.why.clone(); [] } } }
+                .Err(no) => why = no.message()
+            }
+        }
+    }
+    let edits: Vec<project.Edit> = []
+    for id in to {
+        let old = s.scene().clip(id) ?? continue
+        animation.add_changes(mut edits, scene, old, with_settings(sources[source_for(sources, old)], old.to_owned(), what))
+    }
+    let _ = s.put(scene, move edits) catch { no => { s.drop_step(); s.note = no.why.clone(); return } }
+    s.close_step() catch { no => { s.note = no.why.clone(); return } }
+    s.look()
+    s.note = move why
+}

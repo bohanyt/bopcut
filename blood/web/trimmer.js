@@ -8,6 +8,7 @@ import { toolOf } from "./keys.js";
 import { media, SECOND } from "./media.js";
 import { givenBy } from "./projects.js";
 import { sign } from "./signs.js";
+import { drawWave, waveOf } from "./waves.js";
 import { say } from "./words.js";
 
 /** A line of the words ends after so many, or before a pause of so many seconds. */
@@ -95,7 +96,7 @@ function build() {
 			return;
 		}
 		if (held === "head") return seek(event);
-		setEnd(held, secondAt(event));
+		dragEnd(held, secondAt(event));
 		goTo(now[held]);
 	});
 	bar.addEventListener("lostpointercapture", () => (held = null));
@@ -183,7 +184,7 @@ export async function openTrimmer(key) {
 	if (report()?.playing) send({ kind: "pause" });
 	const length = file.info.len / SECOND;
 	const [from, to] = kept.get(id) ?? [0, length];
-	now = { id, file, length, from, to, view: [0, length], words: [], project: report()?.opened };
+	now = { id, file, length, from, to, view: [0, length], words: [], project: report()?.opened, listening: new AbortController() };
 	const { box, title, close, markIn, markOut, add, bar, picture, search, lines, words } = made;
 	title.textContent = file.info.name;
 	close.ariaLabel = say("Back", "Kembali");
@@ -237,6 +238,7 @@ async function askWords(mine) {
 function leave() {
 	if (!now) return;
 	kept.set(now.id, [now.from, now.to]);
+	now.listening.abort();
 	now = null;
 	screen.pause();
 	screen.removeAttribute("src");
@@ -265,7 +267,14 @@ function playOrPause() {
 	screen.play().catch((error) => error.name === "AbortError" || note(error.message));
 }
 
-/** One end of the part goes to this second. The other gives way when they would cross. */
+/** A dragged end stops one picture before the other. */
+function dragEnd(end, second) {
+	const least = frame();
+	if (end === "from") now.from = clamp(second, 0, Math.max(0, now.to - least));
+	else now.to = clamp(second, Math.min(now.from + least, now.length), now.length);
+	draw();
+}
+/** A mark set at this second. The other gives way when they would cross. */
 function setEnd(end, second) {
 	const least = frame();
 	if (end === "from") {
@@ -391,7 +400,8 @@ function drawStrip(canvas, wide, high) {
 		const share = (now.view[0] + (((i + 0.5) * tile) / wide) * (now.view[1] - now.view[0])) / now.length;
 		shown.push(film.first + clamp(Math.floor(share * film.count), 0, film.count - 1));
 	}
-	const next = [now.id, wide, high, scale, pictures.changes, shown].join();
+	const wave = waveOf(now.id, { told: wake, signal: now.listening.signal });
+	const next = [now.id, wide, high, scale, pictures.changes, shown, wave?.count, wave?.whole, now.view].join();
 	if (next === stripped) return;
 	stripped = next;
 	canvas.width = Math.round(wide * scale);
@@ -401,6 +411,15 @@ function drawStrip(canvas, wide, high) {
 		const found = pictures.get(id);
 		if (found) ink.drawImage(found, Math.round(i * tile * scale), 0, Math.ceil(tile * scale), canvas.height);
 	});
+	if (!wave?.count) return;
+	const isSound = now.file.what === "sound";
+	if (!isSound) {
+		// Under the pictures, where it hides the least of them.
+		ink.fillStyle = "rgb(0 0 0 / 0.5)";
+		ink.fillRect(0, canvas.height * 0.62, canvas.width, canvas.height);
+	}
+	ink.fillStyle = isSound ? "#7fd1ae" : "#fff";
+	drawWave(ink, wave, now.view, isSound ? { middle: canvas.height / 2, high: canvas.height * 0.44 } : { middle: canvas.height, high: canvas.height * 0.36, upward: true });
 }
 
 /** What the keys of the editor do here, as the person set them. */

@@ -102,7 +102,7 @@ export function storageDialog(surface) {
 		);
 		heading.hidden = !others.children.length;
 		// The loose files are in the folders of the projects already.
-		const all = [...sizes.projects.map(({ bytes }) => bytes), small?.bytes ?? 0, sizes.models, sizes.library, sizes.fetching].reduce((sum, bytes) => sum + bytes, 0);
+		const all = [...sizes.projects.map(({ bytes }) => bytes), small?.bytes ?? 0, sizes.shared ?? 0, sizes.models, sizes.library, sizes.fetching].reduce((sum, bytes) => sum + bytes, 0);
 		total.textContent = say(`${sizeOf(all)} in all`, `Total ${sizeOf(all)}`);
 		// It reads whole files, so the rest does not wait for it.
 		repeats(mine).catch(fails);

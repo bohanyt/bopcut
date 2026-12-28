@@ -202,9 +202,12 @@ test("a file that two projects share is said beside what comes free", TIME, asyn
 	assert.deepEqual([alone[0].bytes - before[0].bytes, alone[0].media - before[0].media, alone[0].shared], [4000, 4000, 0]);
 	await link(`${one}/take.mp4`, `${two}/take.mp4`);
 	assert.deepEqual(await space(), before.map((had) => ({ ...had, shared: 4000 })));
+	// Both have it, and it lies there once.
+	assert.equal((await (await fetch(from.at)).json()).shared, 4000);
 	const clear = await fetch(`${from.at}/tiny-film`, { method: "POST", body: '{"clear":true}' });
 	assert.deepEqual(await clear.json(), { ok: true, bytes: 0 });
 	assert.deepEqual((await space())[0].shared, 0);
+	assert.equal((await (await fetch(from.at)).json()).shared, 0);
 });
 
 test("a project is deleted whole or not at all, and who has it open hears of it", TIME, async (t) => {

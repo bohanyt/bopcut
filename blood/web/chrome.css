@@ -3,13 +3,13 @@
    theme of the interface as variables, see `Theme.vars` in editor/theme.blood: an editor style changes
    them, and nothing here. */
 
-.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #keys, #projects, #export, #versions, #rules, #storage, #small {
+.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #like, #keys, #projects, #export, #versions, #rules, #storage, #small {
 	color: var(--ink);
 	font: 500 var(--text) system-ui, sans-serif;
 	user-select: none;
 }
-:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #keys, #projects, #export, #versions, #rules, #storage, #small) button { font: inherit; color: inherit; border: 0; margin: 0; }
-:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #keys, #projects, #export, #versions, #rules, #storage, #small) :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
+:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #like, #keys, #projects, #export, #versions, #rules, #storage, #small) button { font: inherit; color: inherit; border: 0; margin: 0; }
+:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #like, #keys, #projects, #export, #versions, #rules, #storage, #small) :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
 
 /* The rows, each in the room the interface keeps free for it. */
 :is(.room, #bar, #path)[hidden] { display: none; }
@@ -39,16 +39,16 @@
 }
 
 #bar { gap: var(--gap); padding: 0 var(--edge); background: var(--toolbar); }
-:is(#bar, #details, #dialog) button {
+:is(#bar, #details, #dialog, #like) button {
 	flex: none;
 	height: var(--control);
 	padding: 0 var(--edge);
 	border-radius: var(--radius);
 	background: var(--button);
 }
-:is(#bar, #details, #dialog) button:hover { background: var(--button-hover); }
-:is(#bar, #details, #dialog) button:active { background: var(--button-pressed); }
-:is(#bar, #details, #dialog) button:is([aria-disabled="true"], :disabled) { opacity: var(--off); background: var(--button); }
+:is(#bar, #details, #dialog, #like) button:hover { background: var(--button-hover); }
+:is(#bar, #details, #dialog, #like) button:active { background: var(--button-pressed); }
+:is(#bar, #details, #dialog, #like) button:is([aria-disabled="true"], :disabled) { opacity: var(--off); background: var(--button); }
 #bar .space { flex: 1; }
 
 /* A button that shows a drawing (signs.js) in place of its words. */
@@ -62,10 +62,10 @@ button.signed {
 	border-radius: var(--radius);
 	background: none;
 }
-:is(#bar, #details, #dialog) button.signed { padding: 0; background: none; }
+:is(#bar, #details, #dialog, #like) button.signed { padding: 0; background: none; }
 button.signed:hover { background: var(--button-hover); }
 button.signed:active { background: var(--button-pressed); }
-button.signed[aria-disabled="true"], :is(#bar, #details, #dialog) button.signed[aria-disabled="true"] { opacity: var(--off); background: none; }
+button.signed[aria-disabled="true"], :is(#bar, #details, #dialog, #like) button.signed[aria-disabled="true"] { opacity: var(--off); background: none; }
 svg.sign { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 svg.sign .fill { fill: currentColor; stroke: none; }
 svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
@@ -135,6 +135,18 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #player { padding: 0 var(--edge); background: var(--preview); }
 #player .time { flex: 1 1 0; color: var(--quiet); font-size: var(--quiet-text); }
 #player button.signed { width: 30px; height: 26px; }
+/* The cameras of a multicam clip, under the preview (angles.js). */
+#angles { gap: var(--gap); padding: 5px var(--gap); background: var(--toolbar); }
+#angles .list { display: flex; flex: 1; justify-content: safe center; gap: 6px; min-width: 0; height: 100%; overflow-x: auto; scrollbar-width: none; }
+#angles .list button { position: relative; flex: none; box-sizing: border-box; height: 100%; aspect-ratio: 16 / 9; padding: 0; overflow: hidden; border-radius: 4px; background: #000; box-shadow: inset 0 0 0 1px var(--menu-line); }
+#angles .list canvas { display: block; width: 100%; height: 100%; }
+#angles .list button::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+#angles .list button:hover::after { box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.5); }
+#angles .list button[aria-pressed="true"]::after { box-shadow: inset 0 0 0 2px var(--snap, #ffd166); }
+#angles b { position: absolute; top: 3px; left: 3px; min-width: 15px; padding: 0 3px; box-sizing: border-box; border-radius: 3px; background: rgb(0 0 0 / 0.65); color: #fff; font: 600 11px/15px system-ui, sans-serif; text-align: center; }
+#angles .name { position: absolute; inset: auto 0 0; padding: 6px 5px 3px; overflow: hidden; text-overflow: ellipsis; background: linear-gradient(transparent, rgb(0 0 0 / 0.75)); color: #fff; font: 500 11px/13px system-ui, sans-serif; text-align: start; }
+#angles .none { opacity: var(--off); }
+
 /* A file of the bin, opened to pick a part of it, and the words that are said in it (trimmer.js). */
 #trimmer, #trimmer-words { position: fixed; z-index: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); color: var(--ink); font: 500 var(--text) system-ui, sans-serif; user-select: none; }
 :is(#trimmer, #trimmer-words)[hidden] { display: none; }
@@ -334,7 +346,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #menu [aria-current="true"] .side { color: var(--ink); }
 
 /* A dialog, in the middle of the window. */
-#dialog {
+#dialog, #like {
 	box-sizing: border-box;
 	width: var(--dialog-wide);
 	max-width: calc(100vw - 2 * var(--edge));
@@ -344,11 +356,22 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 	border-radius: var(--menu-radius);
 	box-shadow: 0 6px 18px rgb(0 0 0 / 0.4);
 }
-#dialog::backdrop { background: rgb(0 0 0 / var(--dim)); }
-#dialog form { display: flex; flex-direction: column; gap: var(--edge); margin: 0; }
-#dialog h2 { margin: 0; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+#dialog::backdrop, #like::backdrop { background: rgb(0 0 0 / var(--dim)); }
+:is(#dialog, #like) form { display: flex; flex-direction: column; gap: var(--edge); margin: 0; }
+:is(#dialog, #like) h2 { margin: 0; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 #dialog input { width: 100%; }
-#dialog .buttons { display: flex; justify-content: flex-end; gap: var(--gap); }
+:is(#dialog, #like) .buttons { display: flex; justify-content: flex-end; gap: var(--gap); }
+
+/* Which settings of the copied clip are pasted (like.js). */
+#like { width: 240px; }
+#like h2 { font-weight: 600; }
+#like .groups { display: flex; flex-direction: column; margin: 0 calc(-1 * var(--gap)); }
+#like label { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 var(--gap); border-radius: var(--radius); }
+#like label:hover { background: var(--menu-hover); }
+#like label:has(:disabled) { opacity: var(--off); background: none; }
+#like [type="checkbox"] { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+#like button.go { background: var(--accent); font-weight: 600; }
+#like button.go:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
 
 /* What lies over the editor (overlays.js): the list of shortcuts and the page of projects. */
 #keys, #projects, #export, #versions, #rules, #storage {

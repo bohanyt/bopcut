@@ -42,7 +42,7 @@ function plainPicture([red, green, blue]) {
 }
 
 /** Three tabs, and a server that stops and starts. */
-export const seconds = 150;
+export const seconds = 180;
 
 export default async function (page, check, { steps }) {
 	if (!steps) {
@@ -500,8 +500,24 @@ export default async function (page, check, { steps }) {
 		if (!/^Long talk 7(\.\d)? MB$/.test(first) || !/^Short clip 5(\.\d)? MB$/.test(second)) throw Error((await rows()).join("; "));
 		equal(await line("stored more than once").locator(".side").textContent(), "5 MB", "what merging frees");
 		const says = (text) => page.until((text) => document.querySelector("#storage footer .line").textContent === text, text, 10000, text);
+		const total = () => tab.textContent("#storage footer .total");
+		const before = Number(/^([\d.]+) MB in all$/.exec(await total())?.[1]);
 		await line("stored more than once").locator("button").click();
 		await says("5 MB freed");
+		// What two projects share is told beside each of them, and counted once.
+		const after = Number(/^([\d.]+) MB in all$/.exec(await total())?.[1]);
+		if (!(Math.abs(before - after - 5) < 0.2 && after >= 7)) throw Error(`${before} MB in all, and ${after} MB after they were merged`);
+		if (!/^Long talk 2(\.\d)? MB \+ 5 MB shared$/.test((await rows())[0])) throw Error((await rows()).join("; "));
+		equal((await rows()).filter((row) => /^Short clip .*\+ 5 MB shared$/.test(row)).length, 1, "lines of the other one");
+		await page.key("Escape");
+		await page.pictures("storage-shared", "#storage", async (say) => {
+			await page.press(say("Settings", "Pengaturan"), "#head");
+			await page.press(say("Storage", "Penyimpanan"), "#menu");
+			await line(say("5 MB shared", "5 MB bersama")).first().waitFor();
+		});
+		await page.press("Settings", "#head");
+		await page.press("Storage", "#menu");
+		await line("5 MB shared").first().waitFor();
 		await line("no project uses").locator("button").click();
 		await says("2 MB freed");
 		equal(fs.existsSync(`${steps.root}/${id}-long/media/other.mp4`), false, "the file nothing uses");

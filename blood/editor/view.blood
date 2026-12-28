@@ -72,10 +72,12 @@ fn draw_place(s: Editor, place: shell.Place, w: f32, h: f32, mut v: ui.View<Msg>
 priv fn draw_stage(s: Editor, w: f32, h: f32, mut v: ui.View<Msg>) {
     let th = s.theme
     let st = s.style.stands
-    let room = s.picture_h()
+    let angles = s.angles_h(s.picture_h())
+    let room = s.picture_h() - angles
     v.col("stage", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { bg: .Some(rgb(th.preview)), clip_children: true }) }) { mut v =>
         if s.stage_name_h() > 0.0 { v.surface("name", STAGE_SLOT, .Fill, px(s.stage_name_h())) }
         draw_picture(s, w, room, mut v)
+        if angles > 0.0 { v.surface("angles", ANGLES_SLOT, .Fill, px(angles)) }
         if st.whole_bar { draw_whole(s, w, mut v) }
         if st.player { v.surface("player", PLAYER_SLOT, .Fill, px(th.player_h)) }
     }

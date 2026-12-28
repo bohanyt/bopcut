@@ -245,7 +245,7 @@ async function loudnessOf(clip, { settings, louder = 0 } = {}) {
 const beatsOf = async (clip) => wholeFile(clip, (await ears())[1].beats);
 
 /** Where the files of these clips began, on a clock they share. */
-async function placesFor(clips) {
+export async function placesFor(clips) {
 	const { printOf } = await import("./sound/align.js");
 	const prints = {};
 	const places = {};
@@ -280,7 +280,7 @@ async function wholeFile(clip, hear) {
 }
 
 /** Gives `hear` the sound of a file. `more` is `signal` and `progress`, as `Mix.render` takes them. */
-async function soundOfFile(source, name, hear, more) {
+export async function soundOfFile(source, name, hear, more) {
 	const [{ Mix }] = await ears();
 	const whole = { clip: "", source, name, start: 0, duration: 0, keepsPitch: false, settings: { all: () => ({}) }, within: [], buses: [] };
 	const mix = new Mix({ address: addressOf, sounds: () => [whole] });

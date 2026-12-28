@@ -4,11 +4,13 @@
 // press or with what was typed. So the browser gives them what it gives every page: text in any
 // writing, the order of Tab, names and states for a screen reader, typing with an input method, and
 // a dialog that keeps the rest of the page out of reach.
+import { anglesRow, makeMulticam } from "./angles.js";
 import { binDid, binParts } from "./bin.js";
 import { chrome, inject, keepSettings, onFrame, send, wake } from "./bridge.js";
 import { exportDialog } from "./export.js";
 import { setKeys, toEditor, typesIn } from "./keys.js";
 import { levels } from "./levels.js";
+import { likeDialog } from "./like.js";
 import { media } from "./media.js";
 import { drawOver } from "./over.js";
 import { showOverlays } from "./overlays.js";
@@ -30,6 +32,7 @@ import { say } from "./words.js";
 const PREVIEW_SLOT = 1;
 const BAR_SLOT = 2;
 const PATH_SLOT = 3;
+const ANGLES_SLOT = 12;
 /** The features that stand in the panels of others (`guests_of` in shell/panels.blood). Their keys begin with their name. */
 const GUESTS = ["moments", "cutout"];
 const guestIn = (key) => GUESTS.find((guest) => key?.startsWith(`${guest} `));
@@ -78,6 +81,7 @@ export function showPageChrome(surface, player, recordKey) {
 	});
 	for (const row of [bar, path, ...rooms.map((room) => room.box)])
 		row.hidden = true;
+	const angles = anglesRow(surface);
 	// In the order they have on the screen, which is the order of Tab.
 	surface.before(...rooms.map((room) => room.box), bar, path);
 	surface.after(shade, menu, dialog, news);
@@ -87,6 +91,7 @@ export function showPageChrome(surface, player, recordKey) {
 	const inSettings = make("div", { className: "panel" });
 	boxOf("bin").append(inBin);
 	boxOf("settings").append(details, inSettings);
+	boxOf("player").before(angles.box);
 	/** The features whose panels are open, and the words of the bin. */
 	const open = { bin: "", settings: "" };
 	let words = [];
@@ -103,7 +108,7 @@ export function showPageChrome(surface, player, recordKey) {
 	tileMenus(inBin);
 	const showNews = newsIn(news);
 	const handles = showHandles(surface, player);
-	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions: versionsDialog(surface), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), record: () => recordKey(), frame: () => player.saveFrame(), quality: (name) => (player.quality = name) });
+	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions: versionsDialog(surface), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), multicam: makeMulticam, record: () => recordKey(), frame: () => player.saveFrame(), quality: (name) => (player.quality = name) });
 
 	const showBar = strip(bar, "bar", surface);
 	const showPath = strip(path, "path", surface);
@@ -126,6 +131,7 @@ export function showPageChrome(surface, player, recordKey) {
 			if (room.key === "title") room.box.role = now.parts[0]?.kind === "tab" ? "tablist" : null;
 			if (room.key !== "bin" && room.key !== "settings") room.show(now.parts);
 		}
+		angles.show(laid.angles);
 		showPanels(laid);
 		handles.show(laid.placed);
 		showNews(laid.note);
@@ -204,6 +210,8 @@ export function showPageChrome(surface, player, recordKey) {
 		const slot = (id) => surfaces.find((slot) => slot.slotId === id);
 		place(bar, surface, slot(BAR_SLOT));
 		place(path, surface, slot(PATH_SLOT));
+		place(angles.box, surface, slot(ANGLES_SLOT));
+		angles.draw(state);
 		for (const room of rooms)
 			if (place(room.box, surface, slot(room.slot))) changed = true;
 		if (changed) for (const fit of fits) fit();
@@ -222,7 +230,7 @@ export function showPageChrome(surface, player, recordKey) {
 /** Every text the page laid out, for the checks: `{ text, x, y, w, h, page }` like a text of a frame. */
 export function pageTexts() {
 	const found = document.querySelectorAll(
-		":is(.room, #bar, #path, #menu, #dialog, #keys, #projects, #export, #rules, #storage, #small) :is(.label, .text, .side, .mark, .name, h2), #note",
+		":is(.room, #bar, #path, #menu, #dialog, #like, #keys, #projects, #export, #rules, #storage, #small) :is(.label, .text, .side, .mark, .name, h2), #note",
 	);
 	return [...found]
 		.filter((element) => element.textContent && element.getClientRects().length)

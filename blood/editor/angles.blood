@@ -1,0 +1,131 @@
+/// The cameras of a multicam clip under the preview: a small picture of each, and the choice of another one from the
+/// playhead on, by a press or by its number (`web/angles.js`). Which pieces are cut or joined is `timeline`'s to say.
+namespace editor
+
+pub const ANGLES_SLOT: u32 = 12
+/// How high the row is, and what the picture above it keeps at least.
+const ANGLES_H: f32 = 64.0
+const ANGLES_LEAST: f32 = 120.0
+/// A choice this soon after the last one while the film plays, in ticks, was meant for that cut.
+const TOO_LATE: i64 = 30_000
+
+/// From one second of the timeline to another the camera shows this file, from the second `at` of it on.
+@derive(Eq, Show, std.Json)
+pub struct Seen { pub from: f64, pub to: f64, pub media: str, pub at: f64, pub rate: f64 }
+
+@derive(Eq, Show, std.Json)
+pub struct Angle { pub key: str, pub name: str, pub shown: bool, pub seen: Vec<Seen> }
+
+/// The multicam clip that contains `c` shows, or nothing for any other clip.
+priv fn cameras_in(p: project.Project, c: project.Clip) -> Option<view project.Scene> {
+    let .Compound { scene, .. } = c.content else { return .None }
+    let inner = p.scene(scene)?
+    if inner.angles.is_some() { .Some(inner) } else { .None }
+}
+
+fn Editor.is_piece(s: Editor, id: str) -> bool { if s.scene().clip(id) is .Some(c) { cameras_in(s.work.project, c).is_some() } else { false } }
+
+/// The piece the row is about: the selected one under the playhead, the top one there, or else the last before it.
+fn Editor.piece(s: Editor) -> Option<str> {
+    if !s.work.project.scenes.any({ x => x.angles.is_some() }) { return .None }
+    let under = s.under_playhead()
+    for id in under { if s.picked.contains(id) && s.is_piece(id) { return .Some(id.clone()) } }
+    for id in under { if s.is_piece(id) { return .Some(id.clone()) } }
+    let best = ""
+    let start: i64 = -1
+    for place in s.scene().track_places() {
+        let t = s.scene().track_at(place) ?? continue
+        for c in t.clips {
+            if cameras_in(s.work.project, c).is_none() { continue }
+            if best.is_empty() || (c.start.ticks <= s.playhead && c.start.ticks > start) {
+                best = c.id.clone()
+                start = c.start.ticks
+            }
+        }
+    }
+    if best.is_empty() { .None } else { .Some(move best) }
+}
+
+/// The height of the row: nothing without a multicam clip, when it was closed, or where the picture would get too small.
+fn Editor.angles_h(s: Editor, room: f32) -> f32 {
+    if s.angles_shut || room < ANGLES_H + ANGLES_LEAST || s.piece().is_none() { 0.0 } else { ANGLES_H }
+}
+
+fn Editor.angles(s: Editor) -> Vec<Angle> {
+    let out: Vec<Angle> = []
+    if s.angles_shut { return out }
+    let id = s.piece() ?? return out
+    let c = s.scene().clip(id) ?? return out
+    let inner = cameras_in(s.work.project, c) ?? return out
+    let .Some(angles) = inner.angles else { return out }
+    let .Compound { angle, .. } = c.content else { return out }
+    let now = timeline.shown_angle(inner, angle)
+    let end = timeline.media_time(c, c.end())
+    for track in angles.tracks {
+        let t = inner.track(track) ?? continue
+        let seen: Vec<Seen> = []
+        for x in t.clips {
+            let media = x.media() ?? continue
+            if x.hidden || x.end() <= c.trim_start || x.start >= end { continue }
+            let first = x.start.max(c.trim_start)
+            let at = timeline.file_time(x, first).ticks
+            let later = timeline.file_time(x, first.add(tempo.Time { ticks: 1200 })).ticks
+            let begins = c.start.add(first.sub(c.trim_start))
+            seen.push(Seen { from: begins.to_seconds(), to: begins.add(x.end().min(end).sub(first)).to_seconds(), media: media.to_owned(), at: time(at).to_seconds(), rate: (later - at).to_f64() / 1200.0 })
+        }
+        out.push(Angle { key: track.clone(), name: if t.name.is_empty() { "${out.len() + 1}" } else { t.name.clone() }, shown: track == now, seen })
+    }
+    out
+}
+
+/// Shows another camera from the playhead to the next cut, or in the whole piece there.
+fn Editor.show_angle(mut s: Editor, angle: str, whole: bool) {
+    let id = s.piece() ?? return
+    let from: i64 = 0
+    let to: i64 = 0
+    if s.scene().clip(id) is .Some(c) { from = c.start.ticks; to = c.end().ticks }
+    if s.playhead < from || s.playhead >= to { s.note = "The playhead is not on this clip"; return }
+    let at = s.on_frame(s.playhead)
+    if s.playing && s.angle_cut == from && at - from <= TOO_LATE { at = from }
+    if at < from { at = from }
+    let scene = "${s.scene().id}"
+    match try timeline.switch_angle(s.work.project, scene, timeline.How.of(s.work.project), mut s.ids, id, angle, time(at), whole) {
+        .Ok(done) => {
+            if !s.run("Angle", done.edits.clone()) { return }
+            s.angle_cut = at
+            if !done.ended.is_empty() { s.note = "The camera stops there, so the one before comes back" }
+        }
+        .Err(why) => s.note = if why is .NotRecorded { "This camera has no picture here" } else { why.message() }
+    }
+}
+
+/// Several recordings are selected, and one of them has a picture.
+fn Editor.can_multicam(s: Editor) -> bool {
+    let files: Set<str> = Set.new()
+    let videos: u64 = 0
+    for id in s.picked.items() {
+        let c = s.scene().clip(id) ?? continue
+        if !(c.content is .Video(_) | .Sound(_)) { return false }
+        if c.content is .Video(_) { videos += 1 }
+        if c.media() is .Some(media) { let _ = files.insert(media.to_owned()) }
+    }
+    videos > 0 && files.len() > 1
+}
+
+/// Makes one clip of recordings of one moment, as one step. `places` is where each file belongs beside the others, as
+/// `sound.line_up` takes it, or empty when that is not known: then they stay as they stand.
+fn Editor.make_multicam(mut s: Editor, clips: Vec<str>, places: str, now: str) {
+    let which = "\"scene\":${std.json.encode(s.scene().id)},\"clips\":${std.json.encode(clips)}"
+    s.renaming = .None
+    s.drop_drag()
+    s.held_note = .None
+    s.open_step("Multicam clip")
+    if !places.is_empty() && !places.contains("\n") { let _ = try s.make("\"do\":\"sound.line_up\",$which,\"places\":$places,\"person\":true,\"mode\":\"forced\"", "") }
+    let _ = s.make("\"do\":\"scenes.multicam\",$which,\"now\":${std.json.encode(now)},\"mode\":\"forced\"", "") catch { no => { s.drop_step(); s.note = no.why.clone(); return } }
+    s.close_step() catch { no => { s.note = no.why.clone(); return } }
+    s.look()
+    s.angles_shut = false
+    s.picked.clear()
+    if s.piece() is .Some(id) { s.pick("$id", false) }
+    s.note = if places.is_empty() { "Not lined up: their sound does not match" } else { "" }
+}
