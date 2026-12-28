@@ -1,6 +1,7 @@
 // A film of an hour: 600 clips of three recordings an hour long each, 2,000 captions word by word, music under it. How
 // long it takes to open, to jump anywhere, to play, to change, and the first and a middle minute of its export, beside a
-// film of a minute that is as full. What depends on the length of the film shows as the difference.
+// film of a minute that is as full. What depends on the length of the film shows as the difference. And a small film of
+// large pictures, 3840 by 2160: what jumping about in it leaves in the memory.
 //
 //   SCRATCH=<a folder outside the repository, with media/ from make-media.sh and core.wasm> node hour-run.mjs
 
@@ -19,15 +20,18 @@ const media = (name) => path.join(scratch, "media", name);
 // Two minutes whose frames carry their numbers, thirty times one after the other without writing them anew.
 make(["-f", "lavfi", "-i", `color=black:s=320x180:r=${FPS}:d=${PART},format=gray,geq=lum='255*mod(floor(N/pow(2,floor(X*12/W))),2)'`, "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-g", "60", "-bf", "2", media("part.mp4")]);
 make(["-stream_loop", String(FILE / PART - 1), "-i", media("part.mp4"), "-f", "lavfi", "-i", `sine=330:r=48000:d=${FILE}`, "-c:v", "copy", "-c:a", "aac", "-movflags", "+faststart", media("rec-0.mp4")]);
+const LARGE = 30;
+make(["-i", media("part.mp4"), "-t", String(LARGE), "-vf", "scale=3840:2160:flags=neighbor", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "60", "-bf", "2", "-movflags", "+faststart", media("large-0.mp4")]);
+for (const i of [1, 2]) fs.linkSync(media("large-0.mp4"), media(`large-${i}.mp4`));
 for (const i of [1, 2]) fs.linkSync(media("rec-0.mp4"), media(`rec-${i}.mp4`));
 
 /** Whole numbers that look random and are the same each time. */
 const any = (i, below) => (Math.imul(i + 11, 2654435761) >>> 8) % below;
-/** The film of so many clips: `at(second)` says what it shows there. */
-function filmOf(count) {
+/** The film of so many clips of three files that are `length` seconds long: `at(frame)` says what it shows there. */
+function filmOf(count, name = "rec", length = FILE) {
 	const seconds = count * CUT;
-	const trims = Array.from({ length: count }, (_, i) => any(i, (FILE - 2 * CUT) / 2) * 2);
-	const main = trims.map((trim, i) => video(`a${i}`, i * CUT, CUT, trim, { mediaId: `rec-${i % 3}.mp4`, sourceDuration: FILE * T, isSourceAudioEnabled: true }));
+	const trims = Array.from({ length: count }, (_, i) => any(i, (length - 2 * CUT) / 2) * 2);
+	const main = trims.map((trim, i) => video(`a${i}`, i * CUT, CUT, trim, { mediaId: `${name}-${i % 3}.mp4`, sourceDuration: length * T, isSourceAudioEnabled: name === "rec" }));
 	// One each 1.8 seconds, the last 0.3 of them without words.
 	const captions = Array.from({ length: Math.floor(seconds / 1.8) }, (_, i) => {
 		const said = ["what", "they", "said", `${i}`];
@@ -42,7 +46,7 @@ function filmOf(count) {
 	};
 	return { seconds, text: textOf(), at, captions: captions.length };
 }
-const files = [...[0, 1, 2].map((i) => ({ id: `rec-${i}.mp4`, width: 320, height: 180 })), { id: "long.wav" }];
+const files = [...[0, 1, 2].flatMap((i) => [{ id: `rec-${i}.mp4`, width: 320, height: 180 }, { id: `large-${i}.mp4`, width: 3840, height: 2160 }]), { id: "long.wav" }];
 
 const round = (x, digits = 1) => Number(x.toFixed(digits));
 const middle = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
@@ -95,6 +99,32 @@ const run = async (name, count, jumps) => {
 };
 await run("a minute", 10, 30);
 await run("an hour", 600, 60);
+{
+	const film = filmOf(10, "large", LARGE);
+	const { chrome, tab } = await open("hour.html", { gpu: true });
+	try {
+		const ask = (call, x) => tab.evaluate(([call, x]) => window.check[call](x), [call, x]);
+		const memory = async () => ({ ...(await tab.evaluate(() => window.check.now())), ...(await memoryOf(tab)) });
+		const all = [{ when: "empty", ...(await memory()) }];
+		await ask("open", { text: film.text, files, first: film.at(40) });
+		const jumps = [];
+		for (let i = 0; i < 12; i++) {
+			jumps.push(...(await ask("jumps", [film.at(any(i + 100, film.seconds * FPS))])));
+			all.push({ when: `jump ${i + 1}`, ...(await memory()) });
+		}
+		const most = (key) => Math.max(...all.map((one) => one[key]));
+		const ms = jumps.map((one) => one.ms);
+		t.check(jumps.every((one) => one.right), "large pictures: each jump shows its frame", `${round(middle(ms))} ms in the middle, ${round(Math.max(...ms))} at most`);
+		// The one that shows and one that is warmed or was just left, each with 40 frames of 12.4 MB at most.
+		t.check(most("frameMB") < 1100, "large pictures: jumping about leaves few decoders with their frames", `at most ${most("decoders")} decoders and ${most("frames")} frames of ${round(most("frameMB"))} MB; page and card ${round(most("page") + most("card"))} MB, empty ${round(all[0].page + all[0].card)}; ${all.map((one) => `${one.when}: ${one.decoders}/${one.frames}`).join(", ")}`);
+		const left = await ask("end");
+		t.check(left.frames === 0 && left.decoders === 0, "large pictures: nothing is left when it is closed", JSON.stringify(left));
+	} catch (e) {
+		t.fail(`large pictures: ${String(e?.stack ?? e).slice(0, 1500)}`);
+	} finally {
+		await chrome.close();
+	}
+}
 server.close();
 for (const [name, one] of asked) if (/rec-/.test(name)) console.log(`       ${name}: ${one.requests} requests, ${round(one.bytes / 1e6)} MB read of ${round(one.size / 1e6)}`);
 

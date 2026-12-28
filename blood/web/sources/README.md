@@ -160,7 +160,7 @@ A project may have any number of files and clips: what is kept has bounds, and w
 | | at most |
 |---|---|
 | video files that are open | those the decoders read, and the 6 used before them |
-| video decoders | those on screen or about to begin, and 6 more for 4 seconds; each with some 8 frames, 40 for a moment when it starts |
+| video decoders | those on screen or about to begin, and up to 6 more for 4 seconds, 2 of 1920 by 1080 and none of 3840 by 2160; each with some 8 frames while it plays, and up to 40 when nobody moves it on |
 | sound files that are open | those heard, and the 8 used last |
 | of each file, bytes as they lie on the disk | 24 MB of a video, 16 MB of a sound |
 | photos and moving pictures, decoded | `photoBytes`, else 384 MB; or what the last 8 pictures of the film and the one to come need |

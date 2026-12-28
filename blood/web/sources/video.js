@@ -26,6 +26,13 @@ const KEPT_BACK = 16;
 const IDLE = 4000;
 /** At most so many decoders are open beside those the last frame showed or that were opened ahead of a cut. */
 const SPARE = 6;
+/**
+ * And no more than this many bytes of frames. The file reader decodes so many ahead for one that nobody moves on: of a
+ * picture of 3840 by 2160 those are half a gigabyte.
+ */
+const SPARE_BYTES = 256 * 1024 * 1024;
+const RUNS_AHEAD = 40;
+const bytesOf = ({ file }) => RUNS_AHEAD * file.width * file.height * 1.5;
 /** So many files stay open that no clip shows now; the others are opened again when they come back. */
 const FILES = 6;
 /** Bytes of a file kept in memory. */
@@ -71,14 +78,20 @@ export class Videos {
 		this.#counts.clear();
 		this.#pass++;
 		const now = nowMs();
-		// The oldest first: those asked for lately stand at the end, see `#used`.
-		let spare = 0;
-		for (const reader of this.#readers.values()) if (this.#pass - reader.pass > 2 && !reader.waiter) spare++;
+		// Those that wait for their clip to begin are none. The oldest first: those asked for lately stand at the end.
+		const isSpare = (reader) => this.#pass - reader.pass > 2 && !reader.waiter && (!reader.isWarm || now - reader.asked > IDLE);
+		let [spare, bytes] = [0, 0];
+		for (const reader of this.#readers.values())
+			if (isSpare(reader)) {
+				spare++;
+				bytes += bytesOf(reader);
+			}
 		for (const [key, reader] of this.#readers)
-			if (this.#pass - reader.pass > 2 && !reader.waiter && (spare > SPARE || now - reader.asked > IDLE)) {
+			if (isSpare(reader) && (spare > SPARE || bytes > SPARE_BYTES || now - reader.asked > IDLE)) {
+				spare--;
+				bytes -= bytesOf(reader);
 				this.#let(reader);
 				this.#readers.delete(key);
-				spare--;
 			}
 		if (this.#files.size > FILES) this.#closeFiles();
 	}
