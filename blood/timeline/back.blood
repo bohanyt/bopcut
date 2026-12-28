@@ -36,11 +36,11 @@ pub fn shown_part(c: project.Clip, from: tempo.Time, to: tempo.Time) -> (tempo.T
     (a.min(b), a.max(b))
 }
 
-/// For a clip that gets another file: what it knew of the one before says nothing about that. It goes forwards then.
+/// For a clip that gets another file: what it knew of the one before says nothing about that. It goes forwards then, and
+/// nothing keeps it steady.
 pub fn forget_file(mut c: project.Clip) {
-    let gone: Vec<str> = [BACK, "place.source", "place.from", "place.to", "place.length", "place.made"]
     let left = project.Params.new()
-    for p in c.params.entries_view() { if !gone.contains(p.key) { left.set(p.key, p.value.clone()) } }
+    for p in c.params.entries_view() { if p.key != BACK && !p.key.starts_with("steady.") { left.set(p.key, p.value.clone()) } }
     c.params = move left
 }
 

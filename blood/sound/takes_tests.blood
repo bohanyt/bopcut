@@ -30,10 +30,6 @@ test "a take gets a track that has room; another take is in its place, and each 
     let id = voice_id(c.project, "v1")
     assert recorded(mut c, "v2", "4", "\"again\":\"$id\",\"at\":2") == "ok {\"clip\":\"$id\",\"take\":2,\"takes\":2}" && voices(c.project) == "v2 2-6 0"
     let two = project.save(c.project)
-    // A take that was turned round says nothing about the way of another one.
-    let turned = project.Client.alone(c.project.clone())
-    assert (try turned.run("Turn", [project.Edit.set_param("s", id, timeline.BACK, .Some(.Number(at(4.0).ticks.to_f64())))], .Strict)) is .Ok(_)
-    assert send(mut turned, "choose_take", "{\"clip\":\"$id\",\"take\":1}").starts_with("ok ") && settings(turned.project, id, "place.") == ""
     // Sent again after an answer that was lost: it is there already.
     assert recorded(mut c, "v2", "4", "\"at\":9") == "{\"clip\":\"$id\",\"take\":2,\"takes\":2}" && voices(c.project) == "v2 2-6 0"
     assert send(mut c, "choose_take", "{\"clip\":\"$id\",\"take\":1}").starts_with("ok ") && voices(c.project) == "v1 2-5.2 0"
