@@ -19,4 +19,21 @@ head -c 60 "$out/still.png" > "$out/broken.png"
 # A picture that moves: 8 frames, a tenth of a second each.
 ffmpeg $q -f lavfi -i "color=black:s=64x16:r=10:d=0.8,$(bars 4)" "$out/moving.gif"
 ffmpeg $q -f lavfi -i "color=black:s=64x16:r=10:d=0.8,$(bars 4)" -loop 0 -lossless 1 "$out/moving.webp" || true
+
+# Video: 3 seconds at 30 frames a second, with frames that lean on later ones, as cameras write them.
+v="-c:v libx264 -preset veryfast -pix_fmt yuv420p"
+ffmpeg $q -f lavfi -i "color=black:s=320x180:r=30:d=3,$(bars 12)" $v -g 30 -bf 2 "$out/steady.mp4"
+ffmpeg $q -f lavfi -i "color=black:s=320x180:r=30:d=3,$(bars 12)" -c:v libvpx-vp9 -b:v 400k -g 30 "$out/steady.webm"
+# The same with what a player needs first at the front of the file: the damaged copy is made of it.
+ffmpeg $q -i "$out/steady.mp4" -c copy -movflags +faststart "$out/front.mp4"
+# Frames that come unevenly: 30 in the first second, then 10 a second up to 3 seconds.
+ffmpeg $q -f lavfi -i "color=black:s=320x180:r=30:d=1.7,$(bars 12)" -vf "setpts='if(lt(N,30),N,30+3*(N-30))'" -fps_mode vfr $v -g 30 "$out/uneven.mp4"
+# A phone held upright: the file is wide, red left and blue right, and says "turn me".
+ffmpeg $q -f lavfi -i color=red:s=160x180:r=30:d=1 -f lavfi -i color=blue:s=160x180:r=30:d=1 -filter_complex hstack $v "$out/flat.mp4"
+ffmpeg $q -display_rotation 90 -i "$out/flat.mp4" -c copy "$out/side.mp4"
+# A larger file, to see that only parts of it are fetched.
+ffmpeg $q -f lavfi -i "testsrc2=s=640x360:r=30:d=40,noise=alls=30:allf=t" -c:v libx264 -preset ultrafast -b:v 3M -pix_fmt yuv420p -g 60 "$out/long.mp4"
+ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,nb_frames,start_time:stream_side_data=rotation -of compact "$out/steady.mp4" || true
+ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,nb_frames,start_time:stream_side_data=rotation -of compact "$out/uneven.mp4" || true
+ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,nb_frames,start_time:stream_side_data=rotation -of compact "$out/side.mp4" || true
 ls -l "$out"

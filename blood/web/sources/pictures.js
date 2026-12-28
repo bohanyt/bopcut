@@ -137,7 +137,8 @@ export class Pictures {
 		const m = entry.moving;
 		const whole = m.starts[m.count];
 		// It goes round and round, as a moving picture does anywhere.
-		const at = whole > 0 ? ((seconds % whole) + whole) % whole : 0;
+		let at = whole > 0 ? seconds % whole : 0;
+		if (at < 0) at += whole;
 		let [low, high] = [0, m.count - 1];
 		while (low < high) {
 			const middle = (low + high + 1) >> 1;

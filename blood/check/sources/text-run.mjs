@@ -12,6 +12,8 @@ import { CASES } from "./text-cases.mjs";
  * Small letters get edges of their own from the browser, so the second is low, and the ink and its weight say more.
  */
 const LEAST = { plain: 38, half: 18 };
+/** The browser sets each letter on whole pixels, in both pictures: their weights can lie this far apart, in pixels of the small one. */
+const MOVES = 1.1;
 
 const { server } = await serve();
 const { chrome, tab, said } = await open("text.html");
@@ -41,7 +43,7 @@ try {
 	}
 	for (const name of ["caption", "caption-arabic", "box-block", "lines-left"]) {
 		const half = await tab.evaluate((x) => window.check.half(x), CASES.find((c) => c.name === name));
-		const isSame = half.psnr >= LEAST.half && Math.abs(half.ink - 1) <= 0.06 && half.moved <= 0.75 && half.apart <= 4;
+		const isSame = half.psnr >= LEAST.half && Math.abs(half.ink - 1) <= 0.06 && half.moved <= MOVES && half.apart <= 4;
 		t.check(isSame, `${name} for half the size against the whole one made as small`, `${half.psnr.toFixed(1)} dB, ${(half.ink * 100).toFixed(1)} % of the ink, its weight ${half.moved.toFixed(2)} pixels away, sizes in the frame ${half.apart.toFixed(2)} apart`);
 	}
 	const changes = await tab.evaluate((x) => window.check.changes(x), CASES.find((c) => c.name === "caption"));
