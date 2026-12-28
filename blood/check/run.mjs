@@ -5,6 +5,7 @@
 // A subject is one file in subjects/. Each gets a fresh page, so they can run alone and in any order.
 // Everything they use is made here; no files are needed. Pictures go to check/pictures/.
 //
+//   PART=1/3     only the first of three parts of the subjects, for machines that share the work
 //   NO_GPU=1     hides WebGPU from the page, for a computer without a graphics card
 //   CORE_WASM    the module of `core`, for the server of the steps. Without it the subjects that
 //                need a server fail and say so.
@@ -23,7 +24,10 @@ const web = path.join(here, "../web");
 const all = fs
 	.readdirSync(path.join(here, "subjects"))
 	.map((file) => path.basename(file, ".mjs"));
-const names = process.argv.length > 2 ? process.argv.slice(2) : all;
+const asked = process.argv.length > 2 ? process.argv.slice(2) : all;
+const [part, parts] = (process.env.PART ?? "1/1").split("/").map(Number);
+if (!(part >= 1 && part <= parts)) stop(`PART=${process.env.PART} is not like 1/3`);
+const names = asked.filter((_, i) => i % parts === part - 1);
 const unknown = names.filter((name) => !all.includes(name));
 if (unknown.length)
 	stop(`no subject ${unknown.join(", ")}; there is ${all.join(", ")}`);
@@ -53,12 +57,14 @@ try {
 			`./subjects/${name}.mjs`
 		);
 		checks.begin(name);
+		const began = Date.now();
 		await checks.limit(seconds, async () => {
 			const page = await browser.newPage(name);
 			await subject(page, (what, run) => checks.run(what, run), { steps });
 			await checks.run("no errors in the page", () => page.noErrors());
 			await page.close();
 		});
+		console.log(`  ${name} took ${((Date.now() - began) / 1000).toFixed(1)} s`);
 	}
 } finally {
 	await browser.close();

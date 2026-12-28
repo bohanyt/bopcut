@@ -28,6 +28,32 @@ text Scenes
 text Volume
 text Transform
 
+# The frame of the editor (package shell): its places, its menus and the tabs of the bin, which have the
+# names docs/features.md gives them. One word cannot be anybody's.
+text Media
+text Sounds
+text Stickers
+text Project
+text Projects
+text Timeline
+text Export
+text Language
+text Settings
+text Save
+text Close
+
+# What other editors call a note and the sounds: an editor style says their word.
+text Marker
+text Audio
+
+# The name every program gives the list of its keys.
+text Keyboard shortcuts
+
+# Keys as a list of shortcuts names them.
+text Space
+text Left
+text Right
+
 # Key names of the browser (KeyboardEvent.key).
 text Backspace
 text Enter
