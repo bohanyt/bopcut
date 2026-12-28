@@ -108,6 +108,27 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - What the page has to know: `Editor.report` after every frame, `plays` for the preview, `wishes` for files only the page can make. What it tells is `News`. A new number in the report goes in `REPORT` of `web/bridge.js` too.
 - `?project=<folder>` opens `project.json` of a folder on the same server, with its files as `media.json` lists them (`web/projects.js`).
 
+## The toolbar, a menu and a dialog, two ways
+
+The same lists of parts (`parts.blood`) get on the screen in two ways. `check/subjects/ways.mjs` and `ways-speed.mjs` run both; the numbers are from GitHub's machine, which has no graphics card.
+
+| | Boxes: the toolkit lays out, the page puts its text in | Page: the page builds its own elements (`?chrome=page`) |
+| --- | --- | --- |
+| Looks | the same picture, to a few pixels | the same picture, to a few pixels |
+| Text | an element of the page over the canvas, placed by Blood. Blood needs the width of every whole text first: a guess, the page's answer, then a second layout before anything shows | the browser lays it out. Blood never hears a width |
+| Arabic, Hindi, emoji | as the browser draws them | as the browser draws them |
+| A screen reader | buttons with names. A switched-off button is not there at all. A menu is not called a menu, a dialog is called "Dialog" | a toolbar, a menu called "Clip", a dialog called by its title. Switched-off buttons are there and say so |
+| Keys | Tab goes through the toolkit's order; the host moves the focus | Tab goes through the page's order, toolbar first; arrows move in a menu; a dialog keeps the focus by itself |
+| Typing with an input method | arrives right, through the host's own field code | arrives right, by a plain field of the browser |
+| Scrolling 3,000 clips | work 2.0 / 2.7 / 4.5 ms a frame (middle / 95% / worst) | 2.0 / 2.8 / 4.9 ms |
+| To the first frame | 37 files, 2.40 MB, 181 ms | the same files, 181 ms |
+| Tests in Blood | press the real boxes | say what the page would say (`News.Press`); where a button is, only the browser check sees |
+| Code | marks in the text sizes, a measuring round trip, a layer of text elements, the mirror buttons | one list as JSON, one style sheet, and elements the browser already knows how to work |
+
+The page wins for everything that is text and controls: it is less code on both sides, and names, states, the order of Tab and a real dialog come with the browser. Boxes stay right for what is drawn: clips, the ruler, handles. Texts on those stay on the canvas.
+
+What the page way costs: its looks are a style sheet (`web/chrome.css`), fed by `Theme.vars`, so a colour is in the theme but a distance can be in two places; and a test in Blood can't see where the page put a button.
+
 ## Rules
 
 - Never drop a field. What the types don't know goes to `Layout` as raw JSON.

@@ -14,7 +14,8 @@ async function playwright() {
 export async function openBrowser(address, pictures) {
 	const { chromium } = await playwright();
 	fs.mkdirSync(pictures, { recursive: true });
-	const args = ["--autoplay-policy=no-user-gesture-required"];
+	// Text without coloured edges, so that the same text is the same pixels wherever it is drawn.
+	const args = ["--autoplay-policy=no-user-gesture-required", "--disable-lcd-text"];
 	if (!withoutGpu) args.push("--enable-unsafe-webgpu");
 	const chrome = await chromium.launch({
 		channel: "chrome",

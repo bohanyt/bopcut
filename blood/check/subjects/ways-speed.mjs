@@ -28,7 +28,7 @@ export default async function (first, check) {
 		const { tab } = page;
 		await check(`${way}: from the address to the first frame`, async () => {
 			const { files, bytes, sent, ms } = await tab.evaluate(start);
-			return `${files} files, ${bytes} bytes, ${sent} sent, ${ms.toFixed(0)} ms`;
+			return `${files} files, ${bytes} bytes, ${sent} sent, ${ms.toFixed(1)} ms`;
 		});
 		await check(`${way}: 3,000 clips with pictures scroll`, async () => {
 			await page.openProject(big(3000));

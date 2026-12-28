@@ -75,7 +75,7 @@
 	width: var(--dialog-wide);
 	max-width: calc(100vw - 2 * var(--edge));
 	padding: var(--dialog-pad);
-	background: var(--menu);
+	background: var(--toolbar);
 	border: 1px solid var(--menu-line);
 	border-radius: var(--menu-radius);
 	box-shadow: 0 6px 18px rgb(0 0 0 / 0.4);

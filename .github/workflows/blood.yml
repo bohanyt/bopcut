@@ -58,9 +58,10 @@ jobs:
           path: blood/web
           retention-days: 7
 
-      # The runner has no graphics card.
+      # The runner has no graphics card, and no font for Hindi.
       - name: Click through it in Chrome
         run: |
+          sudo apt-get install -y -qq --no-install-recommends fonts-lohit-deva > /dev/null || echo "no font for Hindi"
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
           node check/run.mjs
         env:

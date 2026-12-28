@@ -18,8 +18,8 @@ test "the dialog names a track; Escape and a press beside it leave the name alon
     p.press(menu("name"))
     assert p.app.menu is .None && p.win.focused() == in_dialog("name")
     assert p.type_in(in_dialog("name"), " two")
-    // Nothing behind the dialog is done meanwhile: Ctrl+Z would bring the clip back.
-    p.key(122, 1)
+    // Nothing behind the dialog is done meanwhile: Undo would bring the clip back.
+    p.says("bar", "undo")
     assert p.app.clips == 9 && p.app.dialog is .Some(_)
     p.key(13, 0)
     assert p.app.dialog is .None && p.titles() == "Titles two"

@@ -1,7 +1,7 @@
 // The toolbar, a menu and a dialog, laid out two ways: by the toolkit as boxes with text of the page
 // in them ("boxes"), and by the page itself as its own elements ("page"). Both must do the same.
 import { equal, sameColor } from "../lib/checks.mjs";
-import { MENU, MENUS, TITLES } from "../lib/page.mjs";
+import { FILM, MENU, MENUS, TITLES } from "../lib/page.mjs";
 
 const WAYS = ["boxes", "page"];
 /** Arabic, Hindi and an emoji that is five code points. */
@@ -10,7 +10,7 @@ const SCRIPTS = "مرحبا नमस्ते 👩‍👩‍👧";
 const CONTROLS = ["button", "textbox", "menuitem", "switch", "checkbox"];
 /** The grounds behind a label of the dialog and behind its field, from editor/theme.blood. */
 const FIELD = "#23262c";
-const PANEL = "#2a2d34";
+const PANEL = "#1e2025";
 
 /** What a screen reader gets: the controls, those without a name, and the roles there are. */
 async function readAloud(tab) {
@@ -149,10 +149,12 @@ export default async function (first, check) {
 
 		await check(`${way}: the toolbar splits and takes it back`, async () => {
 			await page.seek(4000);
+			await page.click((await page.clip("Stream start")).x + 30, FILM);
 			await page.press("Split");
 			equal(await clips(), 11, "clips after Split");
 			await page.press("Undo");
 			equal(await clips(), 10, "clips after Undo");
+			await page.key("Escape");
 			const { count, off } = await readAloud(tab);
 			return `${count} controls with a name, ${off} of them switched off`;
 		});
