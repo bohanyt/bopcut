@@ -77,13 +77,15 @@ try {
 	const told = (out) => {
 		const lates = out.pictures.map(([at, , { n }]) => Math.abs(n - wanted(at)));
 		const close = lates.filter((late) => late <= 2).length / Math.max(1, lates.length);
+		// The ones that are off: when, which was seen, which was wanted.
+		const off = out.pictures.filter((_, i) => lates[i] > 2).slice(0, 5).map(([at, , { n }]) => `${at.toFixed(3)}: ${n} for ${wanted(at)}`);
 		const gaps = out.pictures.slice(1).map(([at], i) => at - out.pictures[i][0]);
-		return { close, worst: Math.max(...lates), count: lates.length, gap: Math.max(...gaps), first: out.pictures[0]?.[0] };
+		return { close, off, worst: Math.max(...lates), count: lates.length, gap: Math.max(...gaps), first: out.pictures[0]?.[0] };
 	};
 	await part("playing", async () => {
 		const out = await ask("play", { from: 0 });
-		const { close, worst, count, gap } = told(out);
-		t.check(close > 0.95 && count > 60 && out.left === 0 && out.late === 0 && !out.playing && Math.abs(out.stoppedAt - 3) < 0.01, "played to its end, the picture follows the sound across the cuts, and no clip is missing when it begins", `${(close * 100).toFixed(0)} % of ${count} pictures within 2 frames, the worst ${worst} off, ${out.left} without their video, longest wait ${(gap * 1000).toFixed(0)} ms, ${out.late} pieces of sound late, started in ${out.started} ms, ended at ${out.stoppedAt}`);
+		const { close, off, worst, count, gap } = told(out);
+		t.check(close > 0.95 && count > 60 && out.left === 0 && out.late === 0 && !out.playing && Math.abs(out.stoppedAt - 3) < 0.01, "played to its end, the picture follows the sound across the cuts, and no clip is missing when it begins", `${(close * 100).toFixed(0)} % of ${count} pictures within 2 frames, the worst ${worst} off (${off.join(", ")}), ${out.left} without their video, longest wait ${(gap * 1000).toFixed(0)} ms, ${out.late} pieces of sound late, started in ${out.started} ms, ended at ${out.stoppedAt}`);
 		const green = out.pictures.filter(([at, , { green: g }]) => (at > 0.55 && at < 1.45 ? g < 500 : (at < 0.45 || at > 1.55) && g > 0)).length;
 		t.check(green === 0, "the text comes and goes at its time while it plays", `${green} pictures wrong`);
 	});
@@ -93,9 +95,12 @@ try {
 		const other = project({ words: null, main: [video("b", 0, 1, 0), video("a", 1, 1, 1), video("c", 2, 1, 1)] });
 		const out = await ask("play", { from: 0.2, to: 1.8, edit: other, editAt: 0.6 });
 		const after = out.pictures.filter(([at]) => at > 0.85 && at < 1.8);
-		const right = after.filter(([at, , { n }]) => Math.abs(n - (at < 1 ? 0 + Math.floor(at * 30) : 30 + Math.floor((at - 1) * 30))) <= 2).length;
+		const now = (at) => (at < 1 ? Math.floor(at * 30 + 1e-4) : 30 + Math.floor((at - 1) * 30 + 1e-4));
+		const isRight = ([at, , { n }]) => Math.abs(n - now(at)) <= 2;
+		const right = after.filter(isRight).length;
+		const off = after.filter((one) => !isRight(one)).map(([at, , { n }]) => `${at.toFixed(3)}: ${n} for ${now(at)}`);
 		const green = after.filter(([, , { green: g }]) => g > 0).length;
-		t.check(after.length > 15 && right / after.length > 0.95 && green === 0 && out.late === 0, "changed while it plays, it goes on with the new cut", `${right} of ${after.length} pictures right after it, ${green} with the text that is gone, ${out.late} pieces of sound late, stopped at ${out.stoppedAt.toFixed(2)}`);
+		t.check(after.length > 15 && right / after.length > 0.95 && green === 0 && out.late === 0, "changed while it plays, it goes on with the new cut", `${right} of ${after.length} pictures right after it (${off.join(", ")}), ${green} with the text that is gone, ${out.late} pieces of sound late, stopped at ${out.stoppedAt.toFixed(2)}`);
 		await tab.evaluate(([one]) => window.check.edit(one), [project()]);
 	});
 

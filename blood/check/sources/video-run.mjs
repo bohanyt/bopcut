@@ -59,6 +59,11 @@ try {
 		t.check(uneven.numbers.join(" ") === unevenTimes.map(unevenly).join(" "), "frames that come unevenly: the last one that began", `${uneven.numbers.join(" ")} of ${unevenTimes.map(unevenly).join(" ")}; ${JSON.stringify(uneven.info)}${told(uneven)}`);
 	});
 
+	await part("past the end", async () => {
+		const past = await exact({ name: "steady.mp4", times: [2.9, 10, 40] });
+		t.check(past.numbers.join(" ") === "87 89 89" && past.stats.lookups <= 3, "long past its end a video shows its last frame, without looking for it again and again", `${past.numbers.join(" ")}, ${past.stats.lookups} look-ups, ${past.ms} ms${told(past)}`);
+	});
+
 	await part("two clips", async () => {
 		const two = await tab.evaluate((x) => window.check.two(x), { name: "steady.mp4", steps: 24 });
 		const wrongTwo = two.frames.filter(([ta, a, tb, b]) => a !== steadily(ta) || b !== steadily(tb)).length;

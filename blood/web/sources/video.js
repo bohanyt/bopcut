@@ -90,6 +90,7 @@ export class Videos {
 			if (t < reader.last - EPS) reader.back = true;
 			else if (t > reader.last + EPS) reader.back = false;
 		}
+		reader.isWarm = false;
 		reader.last = t;
 		reader.want = t;
 		reader.asked = nowMs();
@@ -108,15 +109,24 @@ export class Videos {
 
 	/**
 	 * Opens the decoder of a clip that comes soon, at `ticks` of its file, so that its first frame is there when
-	 * the clip begins. Nothing happens for a clip that has one.
+	 * the clip begins. One that a clip has from before, when it stood elsewhere, is moved there. Nothing happens
+	 * for a clip that is on screen.
 	 */
 	warm(clip, media, ticks) {
 		const key = `${clip}|${media}|0`;
-		if (this.#readers.has(key)) return;
-		const reader = newReader(this.#file(media));
-		this.#readers.set(key, reader);
-		this.stats.open++;
-		reader.want = Math.max(0, ticks / SECOND);
+		const t = Math.max(0, ticks / SECOND);
+		let reader = this.#readers.get(key);
+		if (reader) {
+			if (reader.isWarm || this.#pass - reader.pass < 2 || (t >= reader.want && t < reader.want + JUMP / 2)) return;
+			reader.back = false;
+			reader.last = null;
+		} else {
+			reader = newReader(this.#file(media));
+			this.#readers.set(key, reader);
+			this.stats.open++;
+		}
+		reader.isWarm = true;
+		reader.want = t;
 		reader.asked = nowMs();
 		reader.pass = this.#pass;
 		if (reader.file.state === "open") this.#serve(reader);
@@ -297,7 +307,8 @@ export class Videos {
 			} else if (!reader.fetching) this.#restart(reader, t);
 			return;
 		}
-		if (t > newest + JUMP && !reader.ended) return this.#restart(reader, t);
+		// Looked up just there already, it is a picture that stands long, or the last one of the file: the decoder says.
+		if (t > newest + JUMP && t > reader.from + JUMP && !reader.ended) return this.#restart(reader, t);
 		let i = 0;
 		while (i + 1 < have.length && have[i + 1].timestamp <= t + SOON) i++;
 		this.#show(reader, have[i]);
@@ -364,6 +375,7 @@ export class Videos {
 		reader.at = 0;
 		reader.ended = false;
 		reader.seeking = true;
+		reader.from = t;
 		this.stats.lookups++;
 		this.#pump(reader, t + SOON, -Infinity);
 	}
@@ -541,6 +553,10 @@ function newReader(file) {
 		pump: null,
 		/** A look-up is on its way and has not brought its first frame. */
 		seeking: false,
+		/** Opened or moved for a clip that has not begun yet. */
+		isWarm: false,
+		/** The time it was last looked up at. */
+		from: -Infinity,
 		fetching: false,
 		epoch: 0,
 		wake: null,
