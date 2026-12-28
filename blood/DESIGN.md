@@ -1,0 +1,336 @@
+# Design of the new editor
+
+What the Blood editor is built on, and where the plan is most likely to fail. Decisions first; each has its reason, its cost and what was turned down. Numbers are from trials on one laptop with integrated graphics, headless Chrome 159 and Node, against Blood 0.0.25. Sizes of the old editor are from its `main` at the end of December 2026.
+
+## The decisions in short
+
+1. **Edits are the one currency.** A change is a `Step`: a list of edits with a writer, a base revision and a label, with a JSON form. The interface, the server, agents, undo, the save journal and crash recovery all use it.
+2. **The server orders the steps.** It runs the same Blood rules as the page, from the same wasm file. Tabs and agents propose steps; nobody else writes the project file.
+3. **`project` changes now:** edits name things by id, lists change one item at a time, a setting can say what it replaces, and undo is per writer. As built, two writers break it in five ways (proof 2).
+4. **A trap ends the module, never the work.** The steps since the last save live outside wasm. After a trap the page starts a new module, opens the saved text and plays them again (proof 1).
+5. **Blood decides, the browser draws text.** The timeline and other dense surfaces are drawn on a canvas. Every text a person reads or types is real page text. Blood never adds up letter widths (proof 3).
+6. **One video path.** `picture` answers what a frame shows, as data. One JavaScript player draws it with WebGPU, for the preview and the export. The shaders are written new.
+7. **Engines stay JavaScript:** video decode and encode, WebGPU calls, sound output, 3D, the speech and cutout models. "Written in Blood" means the rules and the interface, not every engine.
+8. **Formats 1 to 30 are not converted** until one such file is found. None can be on disk: the fork began at format 31.
+9. **The gate is in two tiers.** Daily editing must be equal before the new page replaces the old one. The long tail moves after, or the old `main` has to stop growing. This differs from the plan as given; see 7.1.
+
+## 1. The project, undo and several writers
+
+### What is right in `project` and stays
+
+A typed project that keeps every unknown field, edits that return their exact reverse, a cost of one clip per edit (142 ns on 3,000 clips), `changed` stamps for the view, and no editing rules inside. 199 real files open and save byte for byte.
+
+### What is wrong for more than one writer
+
+Proof 2 ran five cases on the package as committed, in Blood's VM. All five end wrong:
+
+| Case | What happens |
+|---|---|
+| A person adds a note, an agent adds one before it, the person presses Undo | The agent's note goes, the person's stays. Notes go by index. |
+| A person deletes a clip, somebody else deletes two more on that track, Undo | Refused with `NoPlace`. The step is already popped: no undo, no redo, the clip is gone. |
+| An agent makes a draft for the second overlay track, a person adds a track above, the draft arrives | The clip lands on another track. Tracks go by position. |
+| A person adds an effect, an agent adds another to the same clip, Undo | Both effects go. Effects change as one whole list. |
+| An edit made for an older state arrives late | It applies with no sign that anything changed in between. |
+
+### Decision: change `project` now
+
+- **Ids, not places.** An edit names its track, clip, note, effect, mask and keyframe by id. Where order matters (tracks, effects), a new item says which id it goes before, or the end. A clip's index in its track is storage only (the file keeps clips in any order): a new clip goes to the end, and the reverse edit carries the old index as a hint, used when it still fits. So undo is still byte-exact when nobody interfered, and still works when somebody did.
+- **Notes without an id** get one in memory when the file opens. It is written only when that note changes.
+- **Lists change one item at a time:** add, remove or change one effect, mask, keyframe or link. Settings already do (`Param` by key).
+- **`was` on every edit that sets a value:** the value the writer saw. A reverse edit gets it for free: it is the value just set. Applying is `strict` (refused with `Changed` when `was` no longer matches) or `forced`.
+- **`Step { id, writer, base, label, edits }`** is the unit: all or none. `writer` is a tab or an agent; `base` is the revision it was made for.
+- **JSON for `Edit` and `Step`**, derived, with a test that every edit survives the round trip. This is the line format of the log, the wire and the journal.
+- **Undo is per writer.** `History` keeps each step with its reverse. Undo makes a new step from the reverse of that writer's newest step that is not undone, applied `strict`. When it is refused, the step stays in the history and the person is told what changed. One writer alone behaves exactly as now. Rejecting one agent edit is the same call with another writer's step.
+- **A drag stays in its tab** until the pointer lets go; then it is one step. `History.again` keeps its job.
+
+Cost: the edit types and their tests are written again, and `timeline` (about 1,000 lines so far) follows. Each day adds code that leans on places.
+
+Turned down: a CRDT (the file form and exact undo get hard, and the gain over a local server is nothing); a lock where only one writer edits (today's rule for tabs; agents would wait while a person works, which the feature list promises they do not); merging whole files on save (loses work, cannot undo).
+
+### Decision: the server orders the steps
+
+The server keeps each open project in memory, in the same `core` wasm the page runs. A writer sends a step. The server applies it and answers its number, or the refusal. Accepted steps go to a log beside the project file and to the other writers. The server alone writes the file, whole, by rename.
+
+- **The person never waits.** The page applies its own step at once. When the answer differs (somebody was first), it takes its unanswered steps back, applies the server's, and applies its own again.
+- **A person's step is forced; an agent's is strict.** An agent that meets a field a person changed since its base is refused and told what changed. That is today's promise that an agent never pushes a person's edit away.
+- **Page and server must run the same build.** They compare the hash of `core.wasm` on connect; a page with another build reloads.
+
+Cost: a round trip to the local server for every step (under a millisecond), and one more copy of the open project in memory. Turned down: the page as the owner of the project, as today. Agents then need an open tab or a hidden browser to change anything, and two tabs need a lock.
+
+## 2. Module borders
+
+### Wasm modules
+
+| Module | Packages | Runs |
+|---|---|---|
+| `core.wasm` | `clock`, `project`, `timeline`, `picture`, later the agents' operations and checks | In the server; in the export worker |
+| `editor.wasm` | all of `core`, plus `editor` and the toolkit | The page's main thread |
+
+`editor.wasm` links `core` in instead of talking to a second module: the timeline reads thousands of clips each frame, and two modules share no memory. The price is that a trap in drawing code ends the module that holds the project. The journal pays for that (below).
+
+**No imports.** Both trial modules import nothing; keep it so. A module takes bytes and answers bytes. Everything the browser does is asked for in the answer, never called.
+
+### The journal, and what a trap does
+
+Proof 1: after one trap inside a call, every later call on that project traps too (`unreachable`). The module itself still opens another project. Blood checks arithmetic and indexes, so a mistake that would be one failed handler in JavaScript ends the module here.
+
+- The page keeps the text of the last save and the steps since, as bytes, outside wasm.
+- On a trap: read the trap record (kind, expression, function), start a new module, open the text, play the steps except the one that trapped, and tell the person in one line. For 3,000 clips that is about 0.3 s.
+- The same record, with the build's hash and the journal, is a file that replays the crash in the VM. It stays on the person's computer.
+
+### What stays in JavaScript
+
+| Stays | Why |
+|---|---|
+| Video and sound decode, encode and containers | WebCodecs and a container library; wasm cannot reach them |
+| WebGPU calls, shaders | Only JavaScript can call the device |
+| Sound output and effects while playing | The audio thread; `picture` says which clips sound, how loud and through which effects |
+| 3D: models, scenes, characters, block buildings | A 3D library, with about 12,000 lines of our own code on it plus the acting code. Moving it to Blood changes nothing a person sees and cannot remove the library |
+| Speech and cutout models, Lottie | Their own runtimes |
+| The server's fetching, storage, keys and agent transport | Not editing rules, and not OpenCut's |
+
+Workers: export (its own `core`, an offscreen canvas, the encoder); decode, thumbnails and waveforms; the models. The main thread steps `editor.wasm` and shows the preview.
+
+### How data crosses
+
+- **Steps and messages:** JSON, small, logged, readable by an agent.
+- **Draw lists and frame answers:** flat arrays in wasm memory that JavaScript reads in place, valid until the next call, with a format number at the head.
+- **Media never enters wasm.** Blood knows a file by id and facts (length, size, rate). Pixels stay in JavaScript and on the graphics card.
+- **Long lists:** the page asks for what is in view. `timeline` keeps an index of each track by start time, beside the project, never in the file.
+
+### Memory
+
+- Opening takes about 13 times the file in wasm memory at its peak: 4.7 MB of text made 69 MB, 15.8 MB made 219 MB, 49.7 MB made 723 MB. Wasm memory never shrinks, and 32-bit wasm ends at 4 GB.
+- The runtime grows memory in small steps, and the browser pays for each. A 15.8 MB file opened in 4.0 s; with the memory grown first by the page, in 0.34 s. **The host grows memory ahead**, by the file's size times 14 before an open and in steps of at least 16 MB after.
+- Over 40 rounds of open, 9,048 edits, undo, save and close, memory stayed at 69.2 MB. Over 300,000 interface steps with scrolling it stayed at 5.13 MB. Nothing leaks in what exists.
+
+## 3. Drawing the interface
+
+### What the toolkit is today
+
+It was made for native windows; the browser host is its youngest part. Our trial: no pictures (our own layer draws them), every text drawn again each frame on a window-sized canvas (20.8 ms between frames while scrolling, 6.9 ms at rest), kit parts that count 7 points a letter, a fixed list of system fonts. Open issues in its tracker on the browser host: text that is no control is missing from the page for screen readers (#7685), an app's own fonts draw as the system font (#5882), a swipe does not scroll (#5880), shortcuts with Ctrl, Cmd or Alt never reach the app (#5878), no input-method protocol with the text around the caret (#8428).
+
+### Decision: canvas for the work surfaces, the page for text
+
+- **Canvas, from the toolkit's draw list:** timeline, ruler, waveforms, keyframe lanes, curves, meters, the handles over the preview. Dense, custom, pointer-heavy. This is where a canvas wins.
+- **Page elements, from the same Blood view tree:** every text, every field, menus, dialogs, lists, tooltips. Blood lays out boxes and says what text goes in which box in which style; the host puts real elements there. The browser shapes, falls back between fonts, draws emoji, cuts with "…", selects, zooms, translates and reads aloud.
+- **Blood never adds letters up.** Where layout needs a width, the host measures the whole text once and answers it; until then Blood uses a guess and lays out again. Proof 3 is why:
+
+| Text | Letters added up, against the width drawn | Cuts that fall inside one character |
+|---|---|---|
+| English, Indonesian, Hebrew, Japanese, Chinese, Korean | 0 to +0.1% | 0 |
+| Latin with kerning pairs | +3.6% | 0 |
+| Arabic | +34.6% | 0 of 30 |
+| Hindi | +82.9% | 24 of 44 |
+| Bengali | +77.4% | 14 of 26 |
+| Javanese script | +20.1% | 4 of 12 |
+| Emoji | +43.5% | 14 of 27 |
+| Thai, Vietnamese with separate marks | 0% | 9 of 30, 10 of 37 |
+
+- **Typing is always a real field,** also for text on the picture: an editable element lies over the preview while the person types. Input methods then work as in any page. Check: a composition sent through the browser's debugging protocol, and once by hand with a real input method.
+- **Screen readers:** the timeline is a grid of rows and clips that take focus; every command has a key. Check: the accessibility tree has a name for every control, and a script edits a clip with keys alone.
+- **Styles:** one `Style` value holds the colours, sizes and shapes, the panel layout, the names (V1 or Main), the keys and a few behaviours (ripple, playing a transition). The six styles are six values of it. It gives the toolkit its tokens and the page its CSS variables from one table. No style is a branch in code.
+- **Phones:** native scrolling and the on-screen keyboard come with page elements. The phone layout is its own package and no gate for the desktop.
+- **No graphics card:** the toolkit's Canvas 2D path, which CI uses too, because its machines lose the device. After a lost device the page builds the renderer again, and stays on Canvas 2D after the second loss.
+
+### Our changes to the toolkit
+
+- **Never edit `pkg/`.** It is copied whole, pinned, and compared file by file on an upgrade.
+- **Own the browser host.** The trial wrapped the toolkit's JavaScript and leaned on three inner details it does not promise. Take that host over as ours (about 3,600 lines of JavaScript and one shader file), under its licence, and change it: draw only what changed, text as page elements, pictures, fonts, icons. A test compares the byte layouts both sides use.
+- Report what is general upstream; wait for nothing.
+
+Cost: two ways to put things on screen, and a host that is ours to keep. Turned down: everything on the canvas, as the trial does. Non-Latin text, input methods, screen readers, find-in-page and phones would each be built by hand against a host that changes daily. Also turned down: everything as page elements. Thousands of clips, waveforms and keyframes cost less as one canvas than as elements.
+
+The first package of the interface settles how far the page layer goes: one panel, one menu and one dialog built both ways, judged by the checks above and by frame time.
+
+## 4. Drawing the video
+
+- **`picture` answers a frame as data:** the layers in order, each with its media id and source time, a transform, opacity, blend, crop, masks, its effects with their values, and for a transition both sides and how far it is. For sound: which clips, how loud, through which effects. It imports no interface and runs in the page, the worker and the server alike.
+- **One player** in JavaScript draws that answer with WebGPU. The preview gives it the page's canvas, the frames the decoder has, and a smaller size. The export gives it an offscreen canvas in a worker, waits for the exact frame, and encodes. Same code, same shaders.
+- **Shaders:** the old editor has 43 WGSL files with 2,126 lines: 20 for effects, 12 for transitions, 6 for layers and blending, 3 for mask distances, 2 helpers. Nine were there at the fork. All are written new from their maths (a separable blur, the standard blend modes, a LUT lookup, a distance by jump flooding): about a day for one package. The six Rust crates behind them (8,365 lines, all six from before the fork) go; `picture`, the player and the new shaders take their place.
+- **3D** stays with its library. `picture` gives the scene (models by id, poses at that time, camera, lights); the 3D code draws it into a texture, which is a layer like any other.
+- **Text on the video** is laid out and drawn by one JavaScript module on a 2D canvas, in the page and in the worker, into a texture kept by text, style and size. The browser shapes it, so every script works. It is equal in preview and export because the same module runs in both with the same font files, and the export waits for the fonts. `picture` only says what the text is and how each word looks at that moment.
+- **Without a graphics card:** a plain path on a 2D canvas for timelines that only place, scale, crop and fade. Effects need WebGPU, and the person is told.
+
+Check: golden frames. Sample timelines at fixed times are drawn by the old editor, which is the oracle until the switch, and by the new player, and compared (40 dB PSNR, 35 dB where text edges differ). They run on software WebGPU in CI and on a real card each night.
+
+Cost: glyph edges differ between systems, so goldens need a tolerance. Turned down: shaping text in Blood (no shaping library, years of work for other scripts); two renderers for preview and export (they drift apart).
+
+## 5. Old projects
+
+Facts from the history: all 31 converters, formats 0 to 31, were written before the fork. The fork's first day was at format 31, and projects moved from the browser to folders on disk the day after. So **no project on disk can be older than 31**; a file of format 1 to 30 exists only in the browser storage of the editor from before the fork. The 199 real files tried are all 31 or 32.
+
+**Decision: do not convert formats 1 to 30 now.** `open` keeps refusing them, with a message that names the last release that converts. A `scan` command counts the files in a data folder by format, on that computer, so the number is known before the switch. The converters are 4,887 lines of OpenCut's code, and a converter is defined by what the old code did: the one place where writing it new is hardest.
+
+If `scan` ever finds one: a package `old`, pure functions from JSON to JSON, written from a description of each step, and proven by feeding made-up old projects to the old converter as a black box in CI and comparing.
+
+**What needs proof instead is format 31 itself.** It grew for two months without a new number, and the old editor repairs some shapes when it opens a file. Check: every sample and every real file is opened by the old editor and by `project`; the two must agree on the project and on frames at twenty moments.
+
+**While both editors live, the new one works on a copy.** Old builds strip some fields they do not know (a note's box is one), so the two must not write the same file.
+
+## 6. The order of moving
+
+### Side by side
+
+- The new page has its own address on the same server. **Open in the new editor** copies the project (media is linked, not copied) and opens the copy. Nothing goes back to the old editor before the gate.
+- `blood/` and the new page live on their branch until the gate passes. The folders share no file with the old editor, so following `main` costs nothing.
+- Parity is counted against one tagged commit of `main`. Each later change of behaviour there already adds a row to `docs/behaviour.md`; that row is the ticket for the new editor.
+
+### Foundation, in this order
+
+| Package | Border | Done when |
+|---|---|---|
+| F1 Steps | `project`: ids, `was`, item edits, `Step`, JSON, undo per writer | The five cases of proof 2 end right; random steps of three writers, in any order of arrival, give the same file on every side; every edit round-trips through JSON; the 199 files still save byte for byte |
+| F2 Host and journal | `web`: memory ahead, trap, replay, build hash | A trap forced at a random step, 10,000 times: no answered step is ever lost; a 16 MB file opens under 0.5 s |
+| F3 Server | `core.wasm` in the server: log, step API, file writes | The file on disk equals the log played from the start; an agent and two tabs edit one project in a test |
+| F4 Player | The frame format, the player, the golden harness | Ten sample timelines within tolerance of the old renderer; preview and export of one frame are the same bytes |
+| F5 Interface host | The own host; one panel, menu and dialog both ways | Arabic, Hindi and emoji in a field and a label match the browser's own drawing; every control named; scrolling 3,000 clips with pictures under 16.7 ms a frame |
+
+F1 comes first. F2, F4 and F5 can start beside it; F3 needs F1.
+
+### Features, in parallel after the foundation
+
+Each package brings its rules in Blood, its part of the interface, its agent operation and its checks, and touches no other package's files.
+
+| Package | Bullets of `docs/features.md` it covers |
+|---|---|
+| Timeline basics | select, move, trim, split, delete, ripple on Main, snapping, roll, slip, slide, tracks, markers, In and Out, keys |
+| Media and import | the bin, parts of a recording, links, sounds, music, images, audio tracks of a file |
+| Preview and transform | handles, mirror, masks, attach, follow a point, motion blur |
+| Text and captions | styles, presets, words, templates |
+| Motion | keyframes, in and out animations, sway, wiggle, loop, spring, follow, shake |
+| Looks | effects, LUTs, curves, green screen, outline, transitions |
+| Speed | ramps, reverse, stabilize |
+| Sound | effects, track effects, loudness, meters, beats, snap to words, voice |
+| Scenes | several cuts, compound clips, multicam, covers |
+| Export | checks before export, range, WAV, PNG, subtitles, chapters |
+| With an agent | notes, review, earlier versions, changes while away, candidates, moments |
+| 3D panels | the 3D tab, scenes, poses, faces; the engine stays |
+| Shell | six styles, English and Indonesian, shortcuts, projects page, setup, storage |
+| Agents on `core` | the draft operations (about 30), frames, checks, the short answers for small models |
+| Phone | its own layout |
+
+The same five checks close every package:
+
+1. **Rules:** Blood tests, with each row of `docs/behaviour.md` for that area stated again; every action undone gives the bytes of before.
+2. **Against the old editor:** one script of actions runs in the old editor and in `core`; the projects must be equal.
+3. **Screenshots** in each style, against approved ones.
+4. **Without a mouse:** every control named; the feature done with keys alone.
+5. **By an agent:** a small model does it through the server's operations.
+
+### Ready to replace
+
+1. Every bullet of tier A (7.1) at the parity commit is done, and every `behaviour.md` row of those areas has a passing check.
+2. Every real project opens; frames at twenty moments are within tolerance; an export has the same length and loudness within 0.1 LU.
+3. The whole-edit browser workflow passes on the new page.
+4. Two weeks of the owner's daily work on the new page: no lost step, no return to the old page for a tier A feature.
+5. Start time, frame time while scrolling and export speed are no worse than the old editor's, in numbers.
+6. The provenance check (7.8) passes.
+7. A small model makes a short through the new server.
+
+Then the addresses swap, and the old page stays reachable for one release.
+
+## 7. Where this fails
+
+Likely and bad are my judgement. Each has the cheapest early test and the point to stop or turn.
+
+### 7.1 The old editor grows faster than the new one catches up (likeliest)
+
+In the last 14 days `main` took 476 commits and 189,526 added lines: about 15,000 changed lines a day. It has 955 test files with about 7,000 tests, and 102 bullets on the features page, some of them very deep (characters that act, block buildings). "The old editor stays until the new one can do the same" chases a target that moves this fast, with every feature needed twice meanwhile.
+
+- **Likely:** high. **Bad:** the rewrite never ships, and the effort is lost.
+- **Test:** each day, rows of the parity list closed against rows `main` added.
+- **Turn:** after two weeks of feature packages, if closed rows are under three times the added ones, do one of two things. Stop new features on `main` until the gate. Or make the gate two tiers, which I recommend from the start: **tier A** is daily editing (timeline, media, preview, text and captions, motion, looks, sound, export, notes, the shell); **tier B** is the long tail (3D acting, block buildings, cutouts, voice tools), reached from the new page by opening the project's copy in the old page until each has moved.
+
+### 7.2 Blood changes, or stops
+
+The public repository is 16 days old. It had seven releases in six days and has 3,571 open issues and pull requests. Its README says early pre-alpha, no backward compatibility before 1.0, and known gaps in the ownership checker. 0.0.24 came with 135 migration rules and several enums that break a `match`; 0.0.23 fixed a wrong loop compile that 0.0.21 and 0.0.22 had.
+
+- **Likely:** breaking changes are certain. Nobody can say whether it will stop.
+- **Pin:** the toolchain number in the workspace; `pkg/` copied; the compiler archives for CI's systems kept with our own releases with their checksums, which its MIT licence allows. A built wasm keeps running without Blood.
+- **Upgrade:** on purpose, on a branch, at most every two weeks and never in a release's first week: the rewrite rules, all tests, the goldens, size and time. Hours when the rules cover it; a release with a wrong compile costs days. That is why releases get skipped.
+- **Way out:** `core` is pure functions over plain data with a JSON wire. Keep it so: no services, no toolkit, test cases stored as data (project in, step, project out). Then moving `core` to Rust is translation, checked by the same cases. The interface would be written again.
+- **Stop:** two compiler bugs within a month that each block work for over a day with no way around; or 60 days with no release while a bug blocks us. Then freeze on the pin and plan the translation of `core`.
+
+### 7.3 A trap or a compiler bug in a long session
+
+Measured in section 2: no growth in memory; one trap ends the project in that module. The wasm stack is 1 MiB (#7101), so deep recursion over nested compound clips traps too.
+
+- **Likely:** high, since any index or sum can trap. **Bad:** lost work without the journal; a blink of half a second with it.
+- **Test:** F2's forced traps. Count real traps per day of use from the first dogfood day on.
+- **Turn:** above one trap a day of real use after a month, split the interface from `core` into two modules, so a drawing trap leaves the project standing.
+
+### 7.4 Video inside the interface
+
+The toolkit draws no pictures. Thumbnails and the preview are our own layers, each one more redraw of the window. A menu has to lie over the video and the video over the timeline. Scrolling 3,000 clips takes 20.8 ms a frame today, and 13 of those the browser spends showing two window-sized canvases.
+
+- **Likely:** medium. **Bad:** an editor that feels slow every minute of use.
+- **Test:** F5's frame time, and one screenshot of a menu over the preview over the timeline.
+- **Turn:** if the own host cannot hold 16.7 ms on integrated graphics, the timeline gets its own WebGPU layer from a Blood draw list, and the toolkit keeps layout and input only.
+
+### 7.5 Letters, layout and reading aloud
+
+Proof 3, and the open issues in section 3.
+
+- **Likely:** certain with everything on the canvas. **Bad:** broken for Arabic, Indic scripts and emoji, and shut for screen readers.
+- **Test:** F5.
+- **Turn:** already taken: text is page text. If the mixed layer shows seams (focus order, a menu under a canvas), move all of the chrome to page elements and keep the canvas for the timeline and the preview.
+
+### 7.6 Size and start time
+
+`project` alone is 614 KB of wasm (207 KB gzipped) from about 2,900 lines without tests: about 200 bytes of wasm a line. The interface trial is 1.1 MB (407 KB gzipped). At that density, 100,000 lines of Blood are about 20 MB, 7 MB gzipped. Two modules cannot share code, so only whole engines can be split off.
+
+- **Likely:** medium. **Bad:** a slow start, worst on phones.
+- **Test:** CI prints the bytes of each package and the time from address to first frame, every build.
+- **Turn:** at 15 MB for the main module, look for repeated generic code before adding features.
+
+### 7.7 Debugging at a user
+
+A trap gives a kind, an expression number and a function name. The VM shows no `dbg` output and no line for a failed assert. Keep, for each build hash, the table from expression to source line; write the trap record and the last fifty step kinds to the local log; the journal replays the crash. Cheap, and needed from the first dogfood day.
+
+### 7.8 OpenCut parts carried over unnoticed
+
+By the diff from the fork to now, about 78,000 lines from before the fork are still in the code, 17.5% of it: most in the timeline (14,000), storage and renderer services (12,000), components (8,000), masks (6,000), the preview (4,000), stickers, commands and animation (3,000 each), and the Rust crates (3,300).
+
+What can be proven, and how:
+
+| Part | Proof that none is left |
+|---|---|
+| Code | At the switch `apps/web/src`, `rust/` and the wasm package named after OpenCut are deleted. A check lists every source file and fails on one outside the new folders. |
+| Any file | No blob in the new tree has the hash of a blob in the fork's tree. Exact and cheap; it covers pictures, fonts, icons, test data and shaders. |
+| JavaScript and WGSL | These could be copied letter for letter. A fingerprint scan of the new files against the fork's tree fails on a shared run of more than about 30 tokens. Blood cannot share runs with TypeScript. |
+| Texts | The new dictionary is compared with the one at the fork. Sentences are written new; one-word labels such as "Split" are listed and kept. |
+| Icons | Both icon sets come from their own projects, not from OpenCut; keep their licences. Pictures in `public/` that were there at the fork are drawn again or dropped; the blob check proves it. |
+| Tests | Written from `docs/behaviour.md` and the feature list, never translated file by file. |
+| Rust | All six crates are from before the fork. None stays. |
+
+What cannot be proven by a machine: that no structure or idea was carried over. Two things stay on purpose: the names in file format 31, which is an interface kept so that projects open, and the old editor as a black-box oracle in CI, removed at the switch. OpenCut's MIT notice stays in the repository as long as any release contains its code, and its credit after that.
+
+- **Likely:** medium for JavaScript, shaders and pictures; low for Blood. **Bad:** the reason for the rewrite is not met.
+- **Test:** the blob check, run on this branch today: 373 files, none with the bytes of one of the fork's 1,124 files. The token scan is still to be written; both then run in CI.
+
+### 7.9 Licences of what is copied
+
+Blood and its packages are MIT. Its notices list Unicode data (the standard library's tables are in every build) and several works that apply only when their package is linked (compression, terminal, crypto). The JavaScript engines we keep have licences of their own, and the fonts too.
+
+- **Likely:** low. **Bad:** a public release without a required notice.
+- **Test:** a notices file made from what the build really links and what the page really loads, shown in the editor; CI fails when a dependency has no entry.
+
+### 7.10 Two sides that disagree
+
+The page and the server run the same wasm, so the same step gives the same project. A number written as text is the only place they could part. F1's random test compares files byte for byte across both. The build hash on connect covers a page left open over an update.
+
+### What I would change in the plan
+
+- Formats 1 to 30: do not build the conversion. Count first (section 5).
+- The whole interface on the toolkit's canvas: no. Text and fields in the page (section 3).
+- "The same" as the gate: make it two tiers (7.1).
+- "In Blood" for everything: no. Rules and interface in Blood, engines behind borders (section 2).
+
+## The three proofs
+
+Trial code is kept outside the repository.
+
+1. **A long session in wasm.** The `project` trial module in Node, with made-up projects of 3,000, 10,000 and 30,000 clips. Memory flat at 69.2 MB over 40 rounds of 9,048 edits; 300,000 interface steps flat at 5.13 MB; peak memory 13 times the file; first open of 15.8 MB in 4.0 s, or 0.34 s with memory grown first; a 49.7 MB file took over 110 s without that. After one trap every call on that project traps.
+2. **Two writers on `project` as committed.** Five tests in Blood's VM, each passing when the wrong thing happens. All five pass.
+3. **Letter widths.** Headless Chrome, the toolkit's font at 12 and 13 px, fifteen texts. Adding letters up is right for six scripts and up to 83% too wide for the others; in Hindi 24 of 44 cut places fall inside a character.
