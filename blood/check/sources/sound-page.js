@@ -155,48 +155,8 @@ report.live = (c) =>
 				}
 			// The clock of the mix against the clock of the context.
 			const drift = Math.max(...clock.filter(([, time]) => time !== null).map(([now, time]) => Math.abs(time - (c.from + Math.max(0, now - started - (context.outputLatency || 0))))));
-			const out = { apart: stretches(blocks, first, [want.left], want.left.length - RATE * 0.3), holes: holes(blocks), worst, worstAt, lead: mix.lead, phase: first % 128, compared, loudest, late, drift, ran: clock.length ? clock[clock.length - 1][1] - c.from : 0, notes: mix.notes.map((n) => n.problem) };
+			const out = { apart: stretches(blocks, first, [want.left], want.left.length - RATE * 0.3), holes: holes(blocks), renumbered: blocks.renumbered ?? 0, worst, worstAt, lead: mix.lead, phase: first % 128, compared, loudest, late, drift, ran: clock.length ? clock[clock.length - 1][1] - c.from : 0, notes: mix.notes.map((n) => n.problem) };
 			mix.close();
-			await context.close();
-			return out;
-		})(),
-	);
-
-/**
- * Pieces of one tone, one behind the other, given to the browser with nothing of `web/sources` in between: what
- * it makes of the edges. Answers the stretches that are not the tone, and by how many samples they are moved.
- * `piece` samples each, the first starts `phase` samples into a block; `feed` hands them over while it plays.
- */
-report.bare = ({ piece, phase, count, feed, withOffset, graph }) =>
-	limited(
-		(async () => {
-			const context = new AudioContext({ sampleRate: RATE });
-			const [tap, blocks] = await tapOf(context);
-			const wave = (i) => Math.fround(0.0625 * Math.sin((2 * Math.PI * 440 * i) / RATE));
-			await context.resume();
-			const base = (Math.ceil((context.currentTime + 0.1) * (RATE / 128)) * 128 + phase) / RATE;
-			const strip = graph ? context.createGain() : tap;
-			if (graph) strip.connect(tap);
-			const give = (n) => {
-				const buffer = context.createBuffer(2, piece, RATE);
-				const data = Float32Array.from({ length: piece }, (_, i) => wave(n * piece + i));
-				buffer.copyToChannel(data, 0);
-				buffer.copyToChannel(data, 1);
-				const node = context.createBufferSource();
-				node.buffer = buffer;
-				node.connect(strip);
-				if (withOffset) node.start(base + (n * piece) / RATE, 0);
-				else node.start(base + (n * piece) / RATE);
-			};
-			for (let n = 0; n < count; n++) {
-				if (feed) while (context.currentTime < base + (n * piece) / RATE - 0.8) await new Promise((done) => setTimeout(done, 20));
-				give(n);
-			}
-			while (context.currentTime < base + (count * piece) / RATE + 0.1) await new Promise((done) => setTimeout(done, 30));
-			const first = Math.round(base * RATE);
-			const total = count * piece;
-			const want = Float32Array.from({ length: total }, (_, i) => wave(i));
-			const out = { apart: stretches(blocks, first, [want], total), blocks: blocks.length, holes: holes(blocks) };
 			await context.close();
 			return out;
 		})(),
@@ -209,7 +169,16 @@ async function tapOf(context) {
 	const tap = new AudioWorkletNode(context, "tap", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 2, channelCountMode: "explicit" });
 	tap.connect(context.destination);
 	const blocks = [];
-	tap.port.onmessage = (e) => blocks.push(e.data);
+	// Now and then the browser tells the node the frame of the block before once more, and skips one after it: the
+	// sound goes on without a step, only the number is old. A block that says so stands behind the one before it.
+	tap.port.onmessage = ({ data }) => {
+		const before = blocks[blocks.length - 1];
+		if (before && data.frame <= before.frame) {
+			data.frame = before.frame + 128;
+			blocks.renumbered = (blocks.renumbered ?? 0) + 1;
+		}
+		blocks.push(data);
+	};
 	return [tap, blocks];
 }
 
