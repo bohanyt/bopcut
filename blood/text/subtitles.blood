@@ -8,10 +8,10 @@ priv struct Line { from: tempo.Time, to: tempo.Time, text: str }
 priv fn write_subtitles(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
     check_names(ask, "as from to", false)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
-    let kind = feature.text(ask, "as") ?? "srt"
+    let kind = field_text(ask, "as")? ?? "srt"
     if kind != "srt" && kind != "vtt" { fail stop("\"as\" is srt or vtt. Leave it out for srt.") }
-    let from = time_of(ask, "from") ?? tempo.Time.ZERO
-    let to = time_of(ask, "to") ?? tempo.Time.MOST
+    let from = time_of(ask, "from")? ?? tempo.Time.ZERO
+    let to = time_of(ask, "to")? ?? tempo.Time.MOST
     if from < tempo.Time.ZERO || to <= from { fail stop("Send \"from\" and \"to\" in seconds of the timeline, \"to\" after \"from\", or leave both out.") }
     let lines: Vec<Line> = []
     lines_in(p, s, [], from, to, mut lines)
@@ -128,8 +128,8 @@ priv fn stamp(t: tempo.Time, kind: str) -> str {
 priv fn read_subtitles(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
     check_names(ask, "text start track style", true)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
-    let file = if feature.has(ask, "text") { feature.text(ask, "text") ?? "" } else { std.text.from_utf8_lossy(body) }
-    let shift = (time_of(ask, "start") ?? tempo.Time.ZERO).to_seconds()
+    let file = if feature.has(ask, "text") { field_text(ask, "text")? ?? "" } else { std.text.from_utf8_lossy(body) }
+    let shift = (time_of(ask, "start")? ?? tempo.Time.ZERO).to_seconds()
     if shift < 0.0 { fail stop("\"start\" can't be below 0.") }
     let (cues, skipped) = cues_of_file(file)
     if cues.is_empty() { fail stop("There are no captions in this file. Put a .srt or .vtt file after the first line of the message.") }
@@ -141,7 +141,7 @@ priv fn read_subtitles(ask: std.json.DocNode, body: [u8], p: project.Project) ->
     }
     in_lanes(mut cues)
     let asked = asked_look(ask, p, usual_style(p, frame_of(p, s)))?
-    let name = feature.text(ask, "track") ?? titled("captions")
+    let name = field_text(ask, "track")? ?? titled("captions")
     let edits = place_cues(p, s, name, cues, asked, [])?
     let v = feature.Values.new()
     v.count("captions", cues.len())

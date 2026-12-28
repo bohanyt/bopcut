@@ -55,7 +55,7 @@ priv fn side_in(ask: std.json.DocNode, key: str) -> Side fails { Stop } {
     let out = Side { name: .None, seconds: number_in(ask, "${key}Seconds", 0.05, 10.0)? }
     let at = ask.get(key) ?? return out
     if at.is_object() {
-        out.name = feature.text(at, "type")
+        out.name = field_text(at, "type")?
         for long in ["seconds", "duration"] { if feature.has(at, long) { out.seconds = number_in(at, long, 0.05, 10.0)? } }
         if out.name.is_none() && out.seconds.is_none() { fail stop("\"${key}\" is a name, as {\"${key}\":\"fade\"}, or {\"${key}\":{\"type\":\"fade\",\"seconds\":0.5}}.") }
         return out

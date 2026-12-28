@@ -246,6 +246,22 @@ test "a message of a feature package: a read changes nothing, a change is one st
     assert saved(mut s) == before
 }
 
+test "messages between begin and end are one step: each sees the one before, and one undo takes all back" {
+    let s = writer("tab", sample())
+    let before = saved(mut s)
+    let _ = s.ask(r#"{"v":1,"do":"begin","label":"Two nudges"}"#)
+    let first = line(s.ask(r#"{"v":1,"do":"example.nudge","clip":"c2","by":50}"#))
+    assert first.starts_with(r#"{"v":1,"ok":true,"got":{"clip":"c2","start":250},"#) && first.contains(r#""open":true"#) && !first.contains("\"send\"")
+    let second = line(s.ask(r#"{"v":1,"do":"example.nudge","clip":"c2","by":50}"#))
+    assert second.contains(r#""start":300"#)
+    assert line(s.ask(r#"{"v":1,"do":"example.nudge","clip":"c9","by":1}"#)).contains(r#""kind":"refused""#)
+    let ended = line(s.ask(r#"{"v":1,"do":"end"}"#))
+    assert ended.starts_with(r#"{"v":1,"ok":true,"seq":1,"send":[[1,"#) && ended.contains(r#""undo":"Two nudges""#)
+    assert line(s.ask(r#"{"v":1,"do":"example.where","clip":"c2"}"#)).contains(r#""start":300"#)
+    assert line(s.ask(r#"{"v":1,"do":"undo"}"#)).contains(r#""seq":2"#)
+    assert saved(mut s) == before
+}
+
 test "a feature package refuses in one line that says what to send, and a message nobody knows is no call" {
     let s = writer("tab", sample())
     let before = saved(mut s)

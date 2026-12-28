@@ -8,7 +8,7 @@ priv struct Cue { words: Vec<project.Word>, text: str, from: f64, to: f64, of: O
 /// How many words a caption has at most.
 priv fn count_of(ask: std.json.DocNode) -> u64 fails { Stop } {
     if !feature.has(ask, "count") { return 3 }
-    let n = feature.number(ask, "count") ?? 0.0
+    let n = field_number(ask, "count")? ?? 0.0
     if !(n >= 1.0 && n <= 20.0) || n != std.f64.round(n) { fail stop("\"count\" is how many words a caption has at most, from 1 to 20, as {\"count\":3}.") }
     n.to_u64()
 }
@@ -21,7 +21,7 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     check_names(ask, "words clip media timeline count track style fillers replace", true)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let words = tidied(words_asked(ask, body)?)
-    if feature.flag(ask, "fillers") == .Some(false) { words.retain({ w => !is_filler(w.text) }) }
+    if field_flag(ask, "fillers")? == .Some(false) { words.retain({ w => !is_filler(w.text) }) }
     let count = count_of(ask)?
     let voices = voices_of(ask, s)?
     let cues: Vec<Cue> = []
@@ -34,13 +34,13 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     if cues.is_empty() { fail stop(unheard_line(s, voices)) }
     let old = in_time(s, { c => is_caption(c) && (if c.links.caption_of is .Some(id) { voices.contains(id) } else { voices.is_empty() }) })
     let gone: Vec<str> = []
-    if (feature.flag(ask, "replace") ?? false) { gone = replaced(ask, s, old)? } else {
+    if (field_flag(ask, "replace")? ?? false) { gone = replaced(ask, s, old)? } else {
         let have = covered(s, old, cues)
         if have * 2 > heard { fail stop("${have} of these words have captions already. Send text.count with \"count\" for shorter ones, text.style for another look, or this again with \"replace\":true for new ones.") }
     }
     let frame = frame_of(p, s)
     let asked = asked_look(ask, p, usual_style(p, frame))?
-    let name = feature.text(ask, "track") ?? titled("captions")
+    let name = field_text(ask, "track")? ?? titled("captions")
     let v = feature.Values.new()
     v.count("captions", cues.len())
     v.text("track", name)
@@ -55,18 +55,20 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
 
 /// The clips whose words these are, in the order of time. None when the times are those of the timeline.
 priv fn voices_of(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { Stop } {
-    if feature.text(ask, "clip") is .Some(id) {
+    let of_clip = field_text(ask, "clip")?
+    let of_file = field_text(ask, "media")?
+    if of_clip is .Some(id) {
         let c = s.clip(id) ?? fail stop("There is no clip \"${id}\". ${voices_line(s)}")
         if !is_heard(c) { fail stop("The clip \"${id}\" makes no sound. ${voices_line(s)}") }
         return [id.clone()]
     }
-    if feature.text(ask, "media") is .Some(file) {
+    if of_file is .Some(file) {
         let ids = in_time(s, { c => is_heard(c) && !c.hidden && c.media() == .Some(file) })
         if ids.is_empty() { fail stop("No clip here plays the file \"${file}\". ${voices_line(s)}") }
         return ids
     }
     let there = ids_of(s, { c => is_heard(c) })
-    if !(feature.flag(ask, "timeline") ?? false) && !there.is_empty() { fail stop("Say what these words are of. ${voices_line(s)}") }
+    if !(field_flag(ask, "timeline")? ?? false) && !there.is_empty() { fail stop("Say what these words are of. ${voices_line(s)}") }
     []
 }
 
@@ -143,7 +145,7 @@ priv fn covered(s: project.Scene, old: Vec<str>, cues: Vec<Cue>) -> u64 {
 
 /// The captions that new ones take the place of. A locked one stays, and so does one a person changed.
 priv fn replaced(ask: std.json.DocNode, s: project.Scene, old: Vec<str>) -> Vec<str> fails { Stop } {
-    let free = (feature.flag(ask, "over") ?? false) || (feature.flag(ask, "person") ?? false)
+    let free = (field_flag(ask, "over")? ?? false) || (field_flag(ask, "person")? ?? false)
     for id in old {
         let c = s.clip(id) ?? continue
         if is_shut(s, c) { fail stop(shut_line(id)) }
@@ -296,10 +298,10 @@ priv fn same_words(a: project.Clip, b: project.Clip) -> bool {
 priv fn list_texts(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
     check_names(ask, "clip track from to", false)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
-    let from = time_of(ask, "from") ?? tempo.Time.ZERO
-    let to = time_of(ask, "to") ?? tempo.Time.MOST
-    let on = feature.text(ask, "track")
-    let one = feature.text(ask, "clip")
+    let from = time_of(ask, "from")? ?? tempo.Time.ZERO
+    let to = time_of(ask, "to")? ?? tempo.Time.MOST
+    let on = field_text(ask, "track")?
+    let one = field_text(ask, "clip")?
     let lines: Vec<str> = []
     for id in in_time(s, { c => is_text(c) && c.end() > from && c.start < to }) {
         let c = s.clip(id) ?? continue

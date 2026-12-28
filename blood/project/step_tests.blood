@@ -470,6 +470,24 @@ test "one writer deletes a clip of the main track while another trims the next: 
     assert agree(q) && !main_closed(q.log.project)
 }
 
+test "the first clip of the main track goes and the rest stays: refused where gaps close, taken where they stay open" {
+    let r = room(samples.EVERYTHING, 1)?
+    closes_gaps(mut r)
+    assert act(mut r.sides[0], "Delete", [Edit.remove_clip("s-main", "c-video")], .Strict)
+    assert why_refused(serve(mut r, 0)) == "the main track would start later, at clip \"c-image\""
+    settle(mut r)
+    assert agree(r) && name_of(r.log.project, "c-video") != "(gone)" && start_of(r.log.project, "c-video") == 0
+    // Where gaps stay open the same step is taken: the rest stays where it is, and the track starts with nothing.
+    let q = room(samples.EVERYTHING, 1)?
+    q.log.keep_apart = true
+    q.log.project.settings.ripples_main = false
+    for i in 0..q.sides.len() { q.sides[i].c.project.settings.ripples_main = false }
+    assert act(mut q.sides[0], "Delete", [Edit.remove_clip("s-main", "c-video")], .Strict)
+    assert serve(mut q, 0) == .Some(.Accepted { number: 1, overwrote: [] })
+    settle(mut q)
+    assert agree(q) && name_of(q.log.project, "c-video") == "(gone)" && start_of(q.log.project, "c-image") == 120000
+}
+
 test "a locked clip keeps its place, and the gap before it is no reason to refuse" {
     let r = room(samples.EVERYTHING, 1)?
     closes_gaps(mut r)

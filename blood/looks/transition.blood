@@ -22,7 +22,7 @@ priv fn transition(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
     let is_all = animation.flag_in(ask, "all")? ?? false
     let ids = if is_all { cuts_of(ask, s)? } else { animation.clips_of(ask, s)? }
-    let sent = feature.text(ask, "kind")
+    let sent = animation.field_text(ask, "kind")?
     if feature.has(ask, "kind") && sent != Option.Some("none") && mover_of(sent ?? "").is_none() { fail animation.stop("There is no transition \"${sent ?? ""}\". Send \"kind\" with one of: ${mover_names()}, or none.") }
     let after = p.clone()
     let edits: Vec<project.Edit> = []
@@ -85,7 +85,7 @@ priv fn transition(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
 
 /// The clips that begin at a cut of a track: that of "track", or the main one.
 priv fn cuts_of(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { animation.Stop } {
-    let id = feature.text(ask, "track") ?? s.tracks.main.id.clone()
+    let id = animation.field_text(ask, "track")? ?? s.tracks.main.id.clone()
     let track = s.track(id) ?? fail animation.stop("There is no track \"${id}\". Leave \"track\" out for the main one.")
     if track.locked { fail animation.stop("The track \"${id}\" is locked, and only a person unlocks it.") }
     let clips = track.clips.clone()
@@ -99,7 +99,7 @@ priv fn cuts_of(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { ani
 /// What the message wants for the clip, over what its transition has now.
 priv fn wished(ask: std.json.DocNode, s: project.Scene, clip: str) -> Wish fails { animation.Stop } {
     let now = wish_now(s, clip)
-    let kind = mover_of(feature.text(ask, "kind") ?? "") ?? (if now is .Some(was) { was.kind.clone() } else { fail animation.stop("Send \"kind\" with one of: ${mover_names()}.") })
+    let kind = mover_of(animation.field_text(ask, "kind")? ?? "") ?? (if now is .Some(was) { was.kind.clone() } else { fail animation.stop("Send \"kind\" with one of: ${mover_names()}.") })
     let out = Wish { kind: kind.clone() }
     if now is .Some(was) {
         out.seconds = was.seconds
@@ -142,7 +142,8 @@ priv fn without(ask: std.json.DocNode, p: project.Project, s: project.Scene, cli
     if parts.is_empty() { return [] }
     animation.need_unlocked(s, parts)?
     let ids = timeline.Ids.new("a")
-    let edits = timeline.delete(s, animation.how_of(ask, p), mut ids, parts) catch { why => fail animation.stopped(why, s) }
+    let how = animation.how_of(ask, p)?
+    let edits = timeline.delete(s, how, mut ids, parts) catch { why => fail animation.stopped(why, s) }
     let after = with_scene(p, s, edits)?
     let left = after.scene(s.id) ?? fail animation.stop(animation.NO_SCENE)
     let c = left.clip(clip) ?? return edits
