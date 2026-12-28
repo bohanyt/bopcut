@@ -58,8 +58,8 @@ export const CUTOUT = {
 	library: {
 		from: "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.0-dev.20260914-8d85527a0/dist/",
 		files: [
-			{ name: "ort.webgpu.min.mjs", bytes: 18368, sha256: "5dd65363be87d182ce0617665489cab4b78359cea9f04d813b2a423c9be651a1" },
-			{ name: "ort-wasm-simd-threaded.asyncify.mjs", bytes: 16608, sha256: "0966b6105cd936744498aa60df7a22cbd47af3374dbc64a9ab561c08a71e3611" },
+			{ name: "ort.webgpu.min.mjs", bytes: 66543, sha256: "5dd65363be87d182ce0617665489cab4b78359cea9f04d813b2a423c9be651a1" },
+			{ name: "ort-wasm-simd-threaded.asyncify.mjs", bytes: 53057, sha256: "0966b6105cd936744498aa60df7a22cbd47af3374dbc64a9ab561c08a71e3611" },
 			{ name: "ort-wasm-simd-threaded.asyncify.wasm", bytes: 26861777, sha256: "49871f5a4409519797e127440868a6d1923339d9185907f301a5b2a1d90af082" },
 		],
 	},

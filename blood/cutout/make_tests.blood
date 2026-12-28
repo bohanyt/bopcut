@@ -23,8 +23,9 @@ test "the mask stays on its picture when the clip is trimmed, split, sped up, co
     does(mut c, timeline.trim_start(c.project.scenes[0], how(), mut ids, ["one"], seconds(1.0))?)
     // The main track begins at 0 again: second 1 of it is second 7 of the file now.
     assert clip(c, "one").start == seconds(0.0) && seen(c.project, "one", 1.0) == "m1 2.5"
-    does(mut c, timeline.split(c.project.scenes[0], how(), mut ids, ["one"], seconds(2.0), .Both)?)
-    let right = c.project.scenes[0].tracks.main.clips[1].id.clone()
+    let parts = timeline.split(c.project.scenes[0], how(), mut ids, ["one"], seconds(2.0), .Both)?
+    let right = timeline.new_clips(parts)[0].clone()
+    does(mut c, parts)
     assert seen(c.project, "one", 1.5) == "m1 3" && seen(c.project, right, 2.5) == "m1 4"
     does(mut c, timeline.set_speed(c.project.scenes[0], how(), mut ids, [right.clone()], .Some(project.Retime { rate: 2.0 }))?)
     assert seen(c.project, right, 2.25) == "m1 4"

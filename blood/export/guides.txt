@@ -1,4 +1,5 @@
 What to check before an export, and what the file will be.
+also: check, GIF, chapters
 == export.check
 What to look at before an export: missing files, gaps, an empty start, texts outside the frame, captions over each other, cut words. Each line says what to send about it. None of them holds an export back.
 {"do":"export.check"}

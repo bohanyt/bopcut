@@ -1,4 +1,5 @@
 Cuts the background away, without a green screen.
+also: remove background
 == cutout.make
 Drawn characters stay, as an anime character or a VTuber:
 {"do":"cutout.make","clip":"take"}

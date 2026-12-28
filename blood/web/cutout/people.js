@@ -27,7 +27,8 @@ export function rateOf(times) {
 	if (!(rate > 0 && rate <= 60.1)) return rate > 60 ? 60 : 30;
 	// A file may write its times in whole thousandths.
 	if (all.some((time, i) => i > 0 && Math.abs(time - all[i - 1] - 1 / rate) > 0.0021)) return 60;
-	return RATES.find((one) => Math.abs(one - rate) < 0.004 * one) ?? Math.max(1, rate);
+	const near = RATES.reduce((a, b) => (Math.abs(b - rate) < Math.abs(a - rate) ? b : a));
+	return Math.abs(near - rate) < 0.004 * near ? near : Math.max(1, rate);
 }
 
 /** When the pictures of a part of the film begin, of a long part the first few thousand. */
