@@ -116,7 +116,7 @@ test "masks are added, combined, turned over and taken off" {
 }
 
 test "a star is as wide as it is high in pixels when the size of the file is known" {
-    let c = begin()
+    let c = project.Client.alone(film())
     let files = r#""files":[{"id":"rec","width":1920,"height":1080},{"id":"a","width":800,"height":600},{"id":"b","width":0,"height":"x"}]"#
     let _ = send(mut c, "mask", "{\"clips\":[\"one\",\"card\",\"last\"],\"shape\":\"star\",${files}}")
     let wide = { id => clip(c, id).masks[0].params.number("width") ?? 0.0 }
