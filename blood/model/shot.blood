@@ -188,7 +188,7 @@ priv fn shot(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         let span = Span { at: end.sub(tempo.Time.seconds(way)), end, ease: animation.ease_named("ease-in-out") ?? animation.Ease.Line }
         for x in view_settings(view) {
             let set = setting_for(new, x.0) ?? continue
-            put(mut new, set, .Number(x.1), .Some(span))?
+            put(mut new, set, .Number(x.1), .Some(span.clone()))?
         }
         if via == "whip" { new.params.set("motionBlur", .Flag(true)) }
         if travels != "still" { travel(ask, mut new, travels, Span { at: end, end: new.duration, ease: animation.ease_named("ease-in-out") ?? animation.Ease.Line })? }
