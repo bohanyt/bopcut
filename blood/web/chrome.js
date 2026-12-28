@@ -26,6 +26,7 @@ const ROOMS = [
 	["header", "header", null],
 	["tabs", "div", "tablist"],
 	["bin", "div", "tabpanel"],
+	["stage", "div", null],
 	["player", "div", "toolbar"],
 	["title", "div", null],
 	["settings", "div", "region"],
@@ -49,6 +50,7 @@ export function showPageChrome(surface) {
 	// In the order they have on the screen, which is the order of Tab.
 	surface.before(...rooms.map((room) => room.box), bar, path);
 	surface.after(details, shade, menu, dialog);
+	const fitTabs = tabsArrow(rooms.find((room) => room.key === "tabs").box, surface);
 	const showOver = showOverlays(surface);
 
 	const showBar = strip(bar, "bar", surface);
@@ -90,7 +92,8 @@ export function showPageChrome(surface) {
 		asked = laid.asked;
 	}
 	onFrame(({ state, surfaces }) => {
-		if (state.chrome !== seen) {
+		let changed = state.chrome !== seen;
+		if (changed) {
 			seen = state.chrome;
 			const laid = chrome();
 			if (laid) show(laid);
@@ -99,7 +102,9 @@ export function showPageChrome(surface) {
 		place(bar, surface, slot(BAR_SLOT));
 		place(path, surface, slot(PATH_SLOT));
 		place(details, surface, slot(DETAILS_SLOT));
-		for (const room of rooms) place(room.box, surface, slot(room.slot));
+		for (const room of rooms)
+			if (place(room.box, surface, slot(room.slot))) changed = true;
+		if (changed) fitTabs();
 	});
 }
 
@@ -138,12 +143,12 @@ function setLook(look) {
 	}
 }
 
-/** Moves the toolbar to the room the interface keeps free for it. */
+/** Moves the toolbar to the room the interface keeps free for it. True when it moved. */
 function place(bar, surface, slot) {
 	bar.hidden = !slot?.visible;
-	if (bar.hidden) return;
+	if (bar.hidden) return false;
 	const wanted = String(slot.rect);
-	if (bar.dataset.at === wanted) return;
+	if (bar.dataset.at === wanted) return false;
 	bar.dataset.at = wanted;
 	const box = surface.getBoundingClientRect();
 	const [x, y, w, h] = slot.rect;
@@ -153,6 +158,48 @@ function place(bar, surface, slot) {
 		width: `${w}px`,
 		height: `${h}px`,
 	});
+	return true;
+}
+
+/**
+ * An arrow at the end of the tabs that brings the next ones, while there are more than fit. For the
+ * pointer only: the arrow keys reach every tab. Answers a function that looks again whether they fit.
+ */
+function tabsArrow(tabs, surface) {
+	const arrow = make("button", {
+		type: "button",
+		id: "more-tabs",
+		tabIndex: -1,
+		ariaHidden: "true",
+		hidden: true,
+	});
+	arrow.append(sign("next"));
+	tabs.after(arrow);
+	const atEnd = () => tabs.scrollLeft + tabs.clientWidth >= tabs.scrollWidth - 1;
+	const turn = () => arrow.classList.toggle("back", atEnd());
+	arrow.addEventListener("click", () => {
+		if (atEnd()) tabs.scrollTo({ left: 0 });
+		else tabs.scrollBy({ left: tabs.clientWidth * 0.7 });
+		surface.focus({ preventScroll: true });
+	});
+	tabs.addEventListener("scroll", turn, { passive: true });
+	tabs.addEventListener(
+		"wheel",
+		(event) => tabs.scrollBy({ left: event.deltaX || event.deltaY }),
+		{ passive: true },
+	);
+	return () => {
+		tabs.classList.remove("more");
+		const over = !tabs.hidden && tabs.scrollWidth > tabs.clientWidth;
+		tabs.classList.toggle("more", over);
+		arrow.hidden = !over;
+		if (!over) return;
+		const { right, top, height } = tabs.getBoundingClientRect();
+		arrow.style.left = `${right - 24}px`;
+		arrow.style.top = `${top + (height - 24) / 2}px`;
+		tabs.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+		turn();
+	};
 }
 
 /** An element for one part. */

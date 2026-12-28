@@ -68,13 +68,14 @@ fn draw_place(s: Editor, place: shell.Place, w: f32, h: f32, mut v: ui.View<Msg>
     }
 }
 
-/// The preview's place: the picture, and under it the bar of the whole video and the row with Play, where
+/// The preview's place: its name, the picture, and under it the bar of the whole video and the row with Play, where
 /// the style has them.
 priv fn draw_stage(s: Editor, w: f32, h: f32, mut v: ui.View<Msg>) {
     let th = s.theme
     let st = s.style.stands
     let room = s.picture_h()
     v.col("stage", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { bg: .Some(rgb(th.preview)), clip_children: true }) }) { mut v =>
+        if s.stage_name_h() > 0.0 { v.surface("name", STAGE_SLOT, .Fill, px(s.stage_name_h())) }
         draw_picture(s, w, room, mut v)
         if st.whole_bar { draw_whole(s, w, mut v) }
         if st.player { v.surface("player", PLAYER_SLOT, .Fill, px(th.player_h)) }

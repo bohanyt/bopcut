@@ -32,13 +32,17 @@ fn Editor.places_h(s: Editor) -> f32 { std.num.max(s.upper_h() - s.top_h() - s.t
 /// How wide they are.
 fn Editor.places_w(s: Editor) -> shell.Widths { shell.widths(s.style.stands, s.settings.dragged, s.width) }
 
-/// The room for the picture in the preview's place: what the row under it and the bar of the whole video leave.
+/// The room for the picture in the preview's place: what its name, the row under it and the bar of the whole
+/// video leave.
 fn Editor.picture_h(s: Editor) -> f32 {
     let th = s.theme
     let st = s.style.stands
     let under = (if st.player { th.player_h } else { 0.0 }) + (if st.whole_bar { th.whole_h } else { 0.0 })
-    std.num.max(s.places_h() - under, 0.0)
+    std.num.max(s.places_h() - s.stage_name_h() - under, 0.0)
 }
+
+/// How high the row with the preview's name is.
+fn Editor.stage_name_h(s: Editor) -> f32 { if s.style.stands.preview_name { std.num.min(s.theme.tabs_h, s.places_h()) } else { 0.0 } }
 
 /// A bin beside the timeline, and the tools as a column: what stands left of the names of the tracks.
 fn Editor.bin_beside(s: Editor) -> f32 { shell.bin_beside(s.style.stands, s.settings.dragged, s.width) }

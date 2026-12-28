@@ -120,6 +120,8 @@ pub struct Stands {
     pub signs: bool = true
     /// Play and the time stand under the preview, not among the tools.
     pub player: bool = true
+    /// The preview has its name over it, like the other places.
+    pub preview_name: bool = true
     /// A bar under the preview to look through the whole video.
     pub whole_bar: bool = false
     /// How much of the window's height the header and the upper row take, and how much of the row's width
@@ -161,7 +163,7 @@ priv fn own() -> Style {
     Style {
         kind: .Own, tones: Tones {}, sizes: Sizes {}
         stands: Stands {
-            signs: false, player: false, upper_part: 0.42
+            signs: false, player: false, preview_name: false, upper_part: 0.42
             bar: ["split", "delete", "note", "undo", "redo", "~", "play", "time", "~", "zoom-out", "zoom-in"]
         }
     }

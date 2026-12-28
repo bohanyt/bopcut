@@ -18,7 +18,7 @@ const SIZES = [
 	[1440, 900],
 	[1100, 720],
 ];
-const FRAME = "#head, #tabs, #bin, #title, #settings, #player, #bar, #details";
+const FRAME = "#head, #tabs, #bin, #stage, #title, #settings, #player, #bar, #details";
 
 export default async function (page, check) {
 	const { tab } = page;
@@ -111,6 +111,34 @@ export default async function (page, check) {
 		equal(await tab.textContent("#bin"), "Media", "the bin");
 	});
 
+	await check("an arrow brings the tabs that do not fit", async () => {
+		// At this size the last names of the bin have no room.
+		const last = () =>
+			tab.evaluate(() => {
+				const box = document.querySelector("#tabs").getBoundingClientRect();
+				const tab = [...document.querySelectorAll("#tabs button")].at(-1);
+				return tab.getBoundingClientRect().right <= box.right + 1;
+			});
+		equal(await last(), false, "the last tab is in view");
+		const arrow = await boxOf("#more-tabs");
+		if (!arrow) throw Error("no arrow");
+		for (let i = 0; i < 4 && !(await last()); i++)
+			await page.click(arrow.x + arrow.width / 2, arrow.y + arrow.height / 2);
+		equal(await last(), true, "the last tab is in view after the arrow");
+		await page.press("Setup", "#tabs");
+		equal(await tab.textContent("#bin"), "Setup", "the bin");
+		await page.look("last-tab");
+		await page.press("Media", "#tabs").catch(async () => {
+			await page.click(arrow.x + arrow.width / 2, arrow.y + arrow.height / 2);
+			await page.press("Media", "#tabs");
+		});
+		await tab.setViewportSize({ width: 1700, height: 720 });
+		await page.wait(300);
+		if (await boxOf("#more-tabs")) throw Error("an arrow where every tab fits");
+		await tab.setViewportSize({ width: 1100, height: 720 });
+		await page.wait(300);
+	});
+
 	await check("every style fits the window at two sizes, and every control has a name", async () => {
 		// Something to look at: a selected clip, and the playhead in the middle of a clip.
 		await page.seek(5500);
@@ -155,6 +183,7 @@ export default async function (page, check) {
 		equal(await tab.getAttribute('#bar [data-key="split"]', "data-tip"), "Split  Ctrl+B", "the tip of Split");
 		equal(await tab.getAttribute('#bar [data-key="split"]', "aria-label"), "Split", "the name of Split");
 		equal(await tab.textContent("#title"), "Details", "the name of the settings");
+		equal(await tab.textContent("#stage"), "Player", "the name of the preview");
 		if (!(await boxOf("#player"))) throw Error("no row under the preview");
 		// S is not CapCut's key for a split.
 		await page.key("s");

@@ -11,6 +11,7 @@ pub const BIN_SLOT: u32 = 7
 pub const TITLE_SLOT: u32 = 8
 pub const SETTINGS_SLOT: u32 = 9
 pub const PLAYER_SLOT: u32 = 10
+pub const STAGE_SLOT: u32 = 11
 
 /// Takes on a person's settings: the style with its theme, the words and the keys.
 pub fn Editor.settle_in(mut s: Editor, move set: shell.Settings) {
@@ -52,6 +53,10 @@ fn Editor.rooms(s: Editor) -> Vec<Room> {
         let name = s.t("Properties")
         out.push(Room { slot: TITLE_SLOT, key: "title", name: name.clone(), parts: [text_part("name", name, "title")] })
         out.push(Room { slot: SETTINGS_SLOT, key: "settings", name: name.clone(), parts: [text_part("empty", s.settings_hint(), "empty")] })
+    }
+    if s.stage_name_h() > 0.0 {
+        let name = s.t("Preview")
+        out.push(Room { slot: STAGE_SLOT, key: "stage", name: name.clone(), parts: [text_part("name", name, "title")] })
     }
     if st.player {
         out.push(Room { slot: PLAYER_SLOT, key: "player", name: s.t("Preview"), parts: [

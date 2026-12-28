@@ -68,6 +68,7 @@ test "the style changes where things stand and what they are called" {
     assert p.app.track_code(0) == "V2" && p.app.track_code(1) == "V1" && p.app.track_code(2) == "A1"
     p.tell(kept("capcut", "id"))
     let cap = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert room(cap, "stage")[0].label == "Pemutar" && room(l, "stage")[0].label == "Program"
     assert !cap.upright && cap.lang == "id" && room(cap, "player").len() == 3 && room(cap, "player")[1].sign == "play"
     // Its own names for Undo, in its own language.
     assert cap.bar[0].label == "Urungkan" && cap.bar[0].sign == "undo" && cap.bar[3].label == "Bagi" && cap.bar[3].side == "Ctrl+B"

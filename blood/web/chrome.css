@@ -85,15 +85,34 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #head [data-key="lang"] { min-width: var(--control); color: var(--quiet); font: 600 11px system-ui, sans-serif; letter-spacing: 0.06em; }
 #head [data-key="lang"]:hover { color: var(--ink); }
 
-#tabs, #title { background: var(--panel); border-bottom: 1px solid var(--line); }
+#tabs, #title, #stage { background: var(--panel); border-bottom: 1px solid var(--line); }
 #tabs {
 	gap: 0;
-	padding: 0 16px 0 var(--gap);
+	padding: 0 var(--gap);
 	overflow-x: auto;
 	scrollbar-width: none;
-	/* More names than fit go on under the edge. */
-	mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
 }
+/* More names than fit: they fade out before the arrow that brings the next ones. */
+#tabs.more {
+	padding-right: 28px;
+	scroll-padding-right: 40px;
+}
+#more-tabs {
+	position: fixed;
+	z-index: 1;
+	display: grid;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 0;
+	color: var(--quiet);
+	background: var(--panel);
+	box-shadow: -10px 0 8px -2px var(--panel);
+}
+#more-tabs[hidden] { display: none; }
+#more-tabs:hover { color: var(--ink); }
+#more-tabs.back svg { transform: scaleX(-1); }
 #tabs button[role="tab"] {
 	height: 100%;
 	padding: 0 9px;
@@ -105,8 +124,8 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #tabs button[role="tab"]:hover { background: none; color: var(--ink); }
 #tabs button[role="tab"][aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
 #tabs button[role="tab"]:focus-visible { outline-offset: -3px; }
-#title { padding: 0 var(--edge); }
-#title .title { font: 500 var(--quiet-text) system-ui, sans-serif; }
+#title, #stage { padding: 0 var(--edge); }
+:is(#title, #stage) .title { font: 500 var(--quiet-text) system-ui, sans-serif; }
 #bin, #settings { justify-content: center; padding: var(--edge); background: var(--panel); }
 :is(#bin, #settings) .empty { flex: 0 1 auto; min-width: 0; color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; opacity: 0.75; }
 #player { padding: 0 var(--edge); background: var(--preview); }
