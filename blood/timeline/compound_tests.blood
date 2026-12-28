@@ -253,6 +253,7 @@ test "a main track that closes its gaps does so when a clip goes into a compound
     let q = project_of(scene_of("main m: a 0-3, b 3-5, c 5-8"))
     let one = done(q, make_compound(q, "s", closing(.Main), mut fresh(), ["b"], .None, "")?)?
     one.scenes[1].origin = .None
-    let id = one.scenes[0].tracks.main.clips[1].id.clone()
+    let at = one.scenes[0].tracks.main.clips.find_index({ c => c.content is .Compound { .. } }) ?? 0
+    let id = one.scenes[0].tracks.main.clips[at].id.clone()
     assert look(done(one, open_compound(one, "s", closing(.Main), mut Ids.new("k"), id)?)?.scenes[0]) == look(q.scenes[0])
 }

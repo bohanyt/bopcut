@@ -101,3 +101,9 @@ test "what can't be followed" {
     let said = send(mut c, "follow", r#"{"clip":"box","video":"clip","points":[[0,0.5,0.5]]}"#)
     assert said.starts_with("\"clip\" goes with \"box\"")
 }
+
+test "two points on one frame are one" {
+    let c = made()
+    let said = send(mut c, "follow", r#"{"clip":"box","video":"clip","points":[[0,0.4,0.2],[0.5,0.5,0.2],[0.505,0.6,0.2],[1,0.7,0.2]]}"#)
+    assert said.starts_with(r#"{"clip":"box","keys":3,"#)
+}

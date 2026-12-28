@@ -132,13 +132,7 @@ pub fn move_clips(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by:
         }
         .Some(.Auto) => move_to_new(s, mut w, mut ids, moving, .None),
     }
-    if how.ripple == .Main && goes_behind(w, moving) {
-        let first = w.pieces[moving[0]].start
-        for i in moving { first = first.min(w.pieces[i].start) }
-        let put = insert_on_main(s, how, mut ids, clips, first)?
-        let Inserted { edits, .. } = move put
-        return edits
-    }
+    if ripples(how, .Main) { join_end(s, mut w, moving) }
     if how.by == .Person || ripples(how, .Main) || s.tracks.main.clips.is_empty() { lead_from_start(mut w, moving) }
     for i in moving {
         let was = w.pieces[i].was
@@ -149,17 +143,28 @@ pub fn move_clips(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by:
     finish(s, how, mut ids, move w)?
 }
 
-/// Whether all of `moving` are on the main track now, behind every other clip of it.
-priv fn goes_behind(w: Work, moving: Vec<u64>) -> bool {
+/// Those of `moving` that are behind every other clip of the main track now come right after them, and their old
+/// places there close.
+priv fn join_end(s: project.Scene, mut w: Work, moving: Vec<u64>) {
     let main = main_row(w)
-    let end = tempo.Time.ZERO
-    let has_others = false
+    let end: Option<tempo.Time> = .None
+    let last: Vec<u64> = []
     for i in on_row(w, main) {
-        if moving.contains(i) { continue }
-        has_others = true
-        end = end.max(end_of(w.pieces[i]))
+        if moving.contains(i) { last.push(i) } else {
+            end = .Some((end ?? tempo.Time.ZERO).max(end_of(w.pieces[i])))
+        }
     }
-    has_others && !moving.any({ i => w.pieces[i].row != main || w.pieces[i].start < end })
+    let .Some(at) = end else { return }
+    if last.any({ i => w.pieces[i].start < at }) { return }
+    for i in last {
+        if w.pieces[i].was == main {
+            let c = old_clip(s, w, i)
+            w.rows[main].freed.push(Span { from: c.start, to: c.end() })
+        }
+        w.pieces[i].start = at
+        w.pieces[i].placed = false
+        at = end_of(w.pieces[i])
+    }
 }
 
 /// Moves what comes after `moving` on their tracks by as much, but not over the clip before it. A locked clip and

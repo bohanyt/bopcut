@@ -234,7 +234,13 @@ priv fn spots_in(ask: std.json.DocNode, grid: tempo.Grid, c: project.Clip) -> Ve
     }
     if out.is_empty() { fail animation.stop("None of the \"points\" is while \"${c.id}\" shows, from ${animation.sec(c.start)} to ${animation.sec(c.end())} s.") }
     out.sort_by_key { x => x.time.ticks }
-    out
+    // Two on one frame are one: the later.
+    let apart: Vec<Spotted> = []
+    for x in out {
+        if !apart.is_empty() && apart[apart.len() - 1].time == x.time { apart.truncate(apart.len() - 1) }
+        apart.push(x)
+    }
+    apart
 }
 
 /// A point that is seen for a frame or two between two times without it is likely something else.
