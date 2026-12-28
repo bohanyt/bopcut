@@ -349,9 +349,12 @@ priv fn set_text(ask: std.json.DocNode, body: [u8], p: project.Project) -> featu
     if (c.params.text("content") ?? "") == words { return feature.refuses(SAME) }
     let persons = timeline.is_persons(c, "params.content") || timeline.is_persons(c, "caption")
     if persons && !(feature.flag(ask, "over") ?? false) { return feature.refuses(persons_line(id, ["the text"])) }
+    let edits: Vec<project.Edit> = [project.Edit.set_param(s.id, id, "content", .Some(.Text(words.clone())))]
+    // A clip that is named after its words keeps being so. A name somebody gave it stays.
+    if c.name == short(c.params.text("content") ?? "") { edits.push(project.Edit.set_clip(s.id, id, .Name(short(words)))) }
     let v = feature.Values.new()
     v.text("clip", id)
-    step("Text", [project.Edit.set_param(s.id, id, "content", .Some(.Text(words.clone())))], v)
+    step("Text", move edits, v)
 }
 
 /// How loud a clip is, in decibels: 0 is as recorded, -60 is silent.

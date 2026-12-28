@@ -37,6 +37,13 @@ priv fn line_of(p: project.Project, id: str) -> str {
     }
 }
 
+priv fn name_of(p: project.Project, id: str) -> str {
+    match p.scenes[0].clip(id) {
+        .Some(c) => c.name.clone(),
+        .None => "no such clip",
+    }
+}
+
 priv fn number_of(p: project.Project, id: str, key: str) -> f64 {
     match p.scenes[0].clip(id) {
         .Some(c) => c.params.number(key) ?? 0.0,
@@ -66,6 +73,7 @@ test "a short from a recording: place, split, delete, a title, volume, transform
     assert send(mut c, "text", r#"{"clip":"hook","text":"NOW"}"#) == r#"ok {"clip":"hook"}"#
     assert send(mut c, "check", "{}") == "{\"problems\":0,\"duration\":3}\n"
     assert line_of(c.project, "take") == "take video 0-3 of rec from 30" && line_of(c.project, "hook") == "hook text 1-3 \"NOW\""
+    assert name_of(c.project, "hook") == "NOW"
     assert number_of(c.project, "take", "volume") == -6.0 && number_of(c.project, "take", "transform.scaleX") == 1.5
     assert number_of(c.project, "take", "transform.scaleY") == 1.5 && number_of(c.project, "take", "transform.positionY") == -100.0
     for i in 0..12 { let _ = try c.undo(.Strict) }
@@ -111,7 +119,7 @@ test "the same again is refused as no change, and a sound has no place in the pi
 
 test "what a person set on an agent's clip stays, unless the message says over" {
     let c = with_take()
-    let marked = try c.run("Volume", [project.Edit.set_clip("s", "take", .HumanFields(.Some(["params.volume", "start"])))], .Strict)
+    let marked = try c.run("Volume", [project.Edit.set_clip("s", "take", .HumanFields(.Some(["params.volume", "duration"])))], .Strict)
     let is_marked = match marked {
         .Ok(_) => true,
         .Err(_) => false,
@@ -121,4 +129,10 @@ test "what a person set on an agent's clip stays, unless the message says over" 
     assert send(mut c, "volume", r#"{"clip":"take","db":-3,"over":true}"#) == r#"ok {"clip":"take"}"#
     // Another setting of the same clip is the agent's to change.
     assert send(mut c, "transform", r#"{"clip":"take","opacity":0.5}"#) == r#"ok {"clip":"take"}"#
+    // The rules of the timeline refuse the same way: the length of the clip is the person's.
+    let kept = send(mut c, "trim", r#"{"clip":"take","end":5}"#)
+    assert kept.starts_with("A person set ") && kept.ends_with("on the clip \"take\". Send the same with \"over\":true to change it anyway.")
+    assert line_of(c.project, "take") == "take video 0-10 of rec from 30"
+    assert send(mut c, "trim", r#"{"clip":"take","end":5,"over":true}"#) == r#"ok {"clip":"take"}"#
+    assert line_of(c.project, "take") == "take video 0-5 of rec from 30"
 }

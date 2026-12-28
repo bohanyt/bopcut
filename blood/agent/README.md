@@ -33,7 +33,7 @@ Every message may name a `scene`; without it the open one is meant.
 
 - **`ripple`:** `true` closes the gap an operation leaves on its track, `false` leaves it. Without it the project's own setting counts: where gaps on the main track close by themselves, they close for an agent too. In such a project the server refuses a step that leaves a gap on the main track.
 - **`over`:** an operation that would change what a person set on an agent's clip is refused, and the line names the setting. Send the same message with `"over":true` to change it anyway.
-- **Ids:** a new clip gets the `id` of the message, or `a1`, `a2` and so on. An id that is taken gets the next free one, and the answer says which.
+- **Ids:** a new clip gets the `id` of the message, or `a1`, `a2` and so on. An id that is taken gets the next free one, and the answer says which. A new track is numbered the same way, so a track and a clip can both be `a1`: `track` always names a track, `clip` a clip.
 
 ## A short from a recording
 
