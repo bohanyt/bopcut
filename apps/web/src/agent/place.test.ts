@@ -217,6 +217,157 @@ describe("place", () => {
 		expect(warnings(photo(), head({ point: FACE, width: 0.2 }, {}, { "transform.rotate": 5 }))).toBe("");
 	});
 
+	/** How far the frame's corners are inside the picture that is seen, in pixels: below 0 there is a bar. */
+	const spare = (scenes: TScene[], agentId: string, seconds: number, seen: Point[] = [{ x: 0, y: 0 }, { x: 1, y: 1 }]) => {
+		const [topLeft, topRight, bottomLeft] = [[0, 0], [1, 0], [0, 1]].map(([x, y]) => drawn(scenes, agentId, { x: seen[x].x, y: seen[y].y }, seconds));
+		return Math.min(...[[0, 0], [1080, 0], [1080, 1920], [0, 1920]].flatMap(([x, y]) => [topRight, bottomLeft].flatMap((end) => {
+			const length = apart(topLeft, end), along = ((x - topLeft.x) * (end.x - topLeft.x) + (y - topLeft.y) * (end.y - topLeft.y)) / length;
+			return [along, length - along];
+		})));
+	};
+	const CORNERS = [[0, 0], [1, 0], [0.5, 0.5], [1, 1], [0, 1], [0.68, 0.38]];
+
+	for (const [look, params] of Object.entries(LOOKS)) test(`fill covers the frame with a photo that is ${look}, without a bar`, () => {
+		// What the box leaves of the 4:3 file.
+		const seen = look === "cropped to a square" ? [{ x: 0.125, y: 0 }, { x: 0.875, y: 1 }] : look === "cropped tall" ? [{ x: 0.5 - 27 / 128, y: 0 }, { x: 0.5 + 27 / 128, y: 1 }] : undefined;
+		for (const [x, y] of CORNERS) {
+			const { scenes, results: [{ placed, warnings }] } = ok(empty(), photo(params, { place: { fill: true, point: { x, y } } }));
+			const left = spare(scenes, "photo", 1, seen), middle = { x: 540, y: 960 }, at = drawn(scenes, "photo", { x, y }, 1);
+			expect(left).toBeGreaterThan(-0.001);
+			expect(placed).toMatchObject({ x: expect.closeTo(at.x / 1080, 3), y: expect.closeTo(at.y / 1920, 3) });
+			// No larger than it must be: some side of the frame has nothing to spare when the point is far out.
+			if (x !== 0.5) expect(left).toBeLessThan(0.02);
+			else expect(apart(at, middle)).toBeLessThan(0.02);
+			expect(warnings ?? []).toEqual(at.x < 0 || at.x > 1080 || at.y < 0 || at.y > 1920 ? [expect.stringContaining("too near the edge of photo")] : []);
+			// Turned and mirrored as it was.
+			const { params: after } = named(scenes, "photo"), before = params as Record<string, number>;
+			expect(after["transform.rotate"] ?? 0).toBe(before["transform.rotate"] ?? 0);
+			expect(Number(after["transform.scaleX"]) / Number(after["transform.scaleY"])).toBeCloseTo((before["transform.scaleX"] ?? 1) / (before["transform.scaleY"] ?? 1), 4);
+		}
+	});
+
+	test("fill brings the point as near the middle as it can, for a photo and a film, new or there already", () => {
+		const { scenes, results: [{ placed }] } = ok(empty(), photo({}, { place: { fill: true, point: FACE } }));
+		// 1600 x 1200 as high as the frame is 2560 px wide, so the face gets to the middle across and stays at 0.38 of the height.
+		expect(placed).toMatchObject({ x: 0.5, y: 0.38, width: 2560, height: 1920, area: [0, 0, 1, 1] });
+		expect(named(scenes, "photo").params["transform.scaleX"]).toBeCloseTo(2.37037, 4);
+		// Again: nothing changes.
+		const again = ok(scenes, set("photo", { place: { fill: true, point: FACE } })).scenes;
+		expect(Number(named(again, "photo").params["transform.scaleX"])).toBeCloseTo(Number(named(scenes, "photo").params["transform.scaleX"]), 4);
+		const film = ok(empty(), { op: "add", track: { name: "Main" }, element: { agent_id: "film", name: "Film", mediaId: "film", start: 0, duration: 4 } }, set("film", { place: { fill: true } }));
+		expect(film.results[1].placed).toMatchObject({ x: 0.5, y: 0.5, width: 3413, height: 1920 });
+		expect(spare(film.scenes, "film", 1)).toBeGreaterThan(-0.001);
+	});
+
+	test("fill covers all the time a photo that grows, and says when one pops in from nothing", () => {
+		const grow = (from: number, to: number) => ok(empty(), photo({}, { place: { fill: true, point: [1, 1] }, keyframes: [{ path: "scale", time: 0, value: from }, { path: "scale", time: 4, value: to }] }));
+		for (const [from, to] of [[1, 1.4], [1.4, 1]]) {
+			const { scenes, results } = grow(from, to);
+			for (const seconds of [0, 1, 2, 3, 3.99]) expect(spare(scenes, "photo", seconds)).toBeGreaterThan(-0.001);
+			expect(String(results[0].warnings)).not.toContain("keyframes");
+		}
+		const pop = ok(empty(), photo({}, { place: { fill: true, point: FACE }, keyframes: [{ path: "scale", time: 0, value: 0 }, { path: "scale", time: 0.4, value: 1.1 }, { path: "scale", time: 0.6, value: 1 }] }));
+		expect(pop.results[0].warnings).toEqual([expect.stringContaining("the frame is not covered then")]);
+		for (const seconds of [0.4, 0.5, 0.6, 2]) expect(spare(pop.scenes, "photo", seconds)).toBeGreaterThan(-0.001);
+		// Just enough once it is there: the pop itself does not make it larger.
+		expect(Number(named(pop.scenes, "photo").params["transform.scaleX"] ?? 1)).toBeLessThan(2.4);
+		expect(drawn(pop.scenes, "photo", FACE, 0.4).x).toBeCloseTo(540, 0);
+		expect(ok(empty(), photo({}, { place: { fill: true }, masks: [{ type: "ellipse" }] })).results[0].warnings).toEqual([expect.stringContaining("has a mask")]);
+	});
+
+	test("fill says plainly what it cannot cover the frame with", () => {
+		const { scenes } = ok(empty(), photo(), head({ on: "photo", point: FACE }));
+		const filling = (agentId: string, more: object = {}, op: object = {}) => error(scenes, set(agentId, { place: { fill: true, ...more }, ...op }));
+		expect(filling("photo", { width: 1 })).toContain("so leave out width");
+		expect(filling("photo", { on: "head", its: [0, 0] })).toContain("so leave out on, its");
+		expect(filling("photo", { fill: "cover" })).toContain("fill is true");
+		expect(filling("photo", { point: [400, 300] })).toContain("400, 300 is not: divide pixels");
+		expect(filling("head")).toContain("head follows photo, which would move it off the frame; send attachTo: null");
+		expect(spare(ok(scenes, set("head", { attachTo: null, place: { fill: true } })).scenes, "head", 1)).toBeGreaterThan(-0.001);
+		expect(filling("photo", {}, { keyframes: [{ path: "transform.positionX", time: 0, value: 0 }, { path: "transform.positionX", time: 2, value: 90 }] })).toContain("has keyframes of transform.positionX");
+		expect(error(scenes, { op: "add", track: { name: "Words", type: "text" }, element: { agent_id: "words", name: "Words", text: "Hello", start: 0, duration: 2, place: { fill: true } } })).toContain("words is neither");
+		expect(error(empty(), { op: "compound", agent_id: "C", name: "Room", start: 0, duration: 4, space: "3d", elements: [{ ...photo({}, { place: { fill: true } }).element, track: { name: "Photo", type: "video" } }] })).toContain("the camera decides what fills the frame");
+	});
+
+	test("the answer to fill has the op that zooms in slowly on the point, and what lies on the photo grows with it", () => {
+		const words = { op: "add", track: { name: "Words", type: "text" }, element: { agent_id: "words", name: "Words", text: "Hello", start: 0, duration: 4 } };
+		const parts = [photo({}, { start: 1, place: { fill: true, point: FACE } }), head({ on: "photo", point: FACE, its: NOSE, width: 0.2 }, { start: 1 })], start = ok(empty(), ...parts, words);
+		const { zoomIn } = start.results[0].placed;
+		expect(zoomIn.element).toMatchObject({ start: 1, duration: 4, effectParams: { centerX: 50, centerY: 38, ease: 4 } });
+		const { scenes, results } = ok(start.scenes, zoomIn), tracks = scenes[0].tracks.overlay.map(({ name }) => name);
+		// Over the photo and the head, under the words, which keep their size.
+		expect(tracks.indexOf("Zoom")).toBeGreaterThan(tracks.indexOf("Words"));
+		expect(tracks.indexOf("Zoom")).toBeLessThan(tracks.indexOf("Head"));
+		expect(results[0].warnings).toBeUndefined();
+		// Put above the zoom, a head would stay behind as the photo grows; so would one that was above the words before.
+		expect(ok(ok(empty(), photo({}, { start: 1, place: { fill: true } }), words, parts[1]).scenes, zoomIn).results[0].warnings).toEqual([expect.stringContaining("head does not; put head on a track under the zoom")]);
+		const above = ok(scenes, { ...head({ on: "photo", point: FACE, width: 0.2 }, { agent_id: "hat", start: 1 }), track: { name: "Hat", type: "video", index: 0 } });
+		expect(above.results[0].warnings).toEqual([expect.stringContaining("put hat on a track under the zoom (a new one, index: 3)")]);
+		const under = { ...head({ on: "photo", point: FACE, width: 0.2 }, { agent_id: "hat", start: 1 }), track: { name: "Hat", type: "video", index: tracks.indexOf("Zoom") + 1 } };
+		expect(ok(scenes, under).results[0].warnings).toBeUndefined();
+		// In a compound clip the zoom of the timeline is not the one for it.
+		const group = ok(empty(), { op: "compound", agent_id: "C", name: "Group", start: 0, duration: 4, elements: [{ ...photo({}, { place: { fill: true } }).element, track: { name: "Photo", type: "video" } }] });
+		expect(group.results[0].placed.zoomIn).toBeUndefined();
+	});
+
+	const EYES = { photo: [{ x: 0.62, y: 0.36 }, { x: 0.73, y: 0.4 }], head: [{ x: 0.4, y: 0.5 }, { x: 0.62, y: 0.48 }] };
+	const eyesOnEyes = (scenes: TScene[], seconds: number) => { for (const eye of [0, 1]) expect(apart(drawn(scenes, "head", EYES.head[eye], seconds), drawn(scenes, "photo", EYES.photo[eye], seconds))).toBeLessThan(0.5); };
+
+	for (const [look, params] of Object.entries(LOOKS)) test(`two points on two points of a photo that is ${look} give place, size and turn`, () => {
+		for (const own of [{}, { "transform.rotate": 40, "transform.scaleX": -0.4, "transform.scaleY": 0.4 }, { "transform.scaleX": 1.3, "transform.scaleY": 0.8 }]) {
+			const { scenes, results } = ok(empty(), photo(params), head({ on: "photo", point: EYES.photo, its: EYES.head }, {}, own));
+			eyesOnEyes(scenes, 1);
+			const { params: after } = named(scenes, "head"), before = own as Record<string, number>;
+			expect(results[1].placed.rotate).toBeCloseTo(Number(after["transform.rotate"]), 3);
+			expect(Number(after["transform.scaleX"]) / Number(after["transform.scaleY"])).toBeCloseTo((before["transform.scaleX"] ?? 1) / (before["transform.scaleY"] ?? 1), 4);
+			const zoomed = ok(scenes, set("photo", { params: { "transform.positionX": 200, "transform.rotate": 71 } })).scenes;
+			eyesOnEyes(zoomed, 1);
+			eyesOnEyes(ok(zoomed, set("head", { place: { on: "photo", point: EYES.photo.map(({ x, y }) => [x, y]), its: EYES.head.map(({ x, y }) => [x, y]) } })).scenes, 1);
+		}
+	});
+
+	test("two points go on two of the frame, and follow a photo with keyframes: the size comes from what is seen (L092)", () => {
+		const { scenes } = ok(empty(), head({ point: [[0.3, 0.5], [0.7, 0.5]], its: EYES.head }));
+		expect(apart(drawn(scenes, "head", EYES.head[0], 1), { x: 324, y: 960 })).toBeLessThan(0.5);
+		expect(apart(drawn(scenes, "head", EYES.head[1], 1), { x: 756, y: 960 })).toBeLessThan(0.5);
+		const keyframes = [["scale", 1, 2.2], ["transform.rotate", 0, 25]].flatMap(([path, from, to]) => [{ path, time: 0, value: from }, { path, time: 4, value: to }]);
+		const moving = ok(empty(), photo({}, { keyframes }), head({ on: "photo", point: EYES.photo, its: EYES.head, at: 2 }));
+		for (const seconds of [0, 1, 2, 3.5]) eyesOnEyes(moving.scenes, seconds);
+	});
+
+	test("two points say what is wrong with them", () => {
+		const { scenes } = ok(empty(), photo());
+		const refused = (place: object) => error(scenes, head({ on: "photo", ...place }));
+		expect(refused({ point: EYES.photo, its: [[0.5, 0.5], [0.5, 0.502]] })).toContain("the two points of its are the same spot");
+		expect(refused({ point: [[0.5, 0.5], [0.5, 0.5]], its: EYES.head })).toContain("the two points of point are the same spot, so they give no size or turn");
+		expect(refused({ point: EYES.photo })).toContain("give both point and its as two");
+		expect(refused({ point: FACE, its: EYES.head })).toContain("give both point and its as two");
+		expect(refused({ point: EYES.photo, its: EYES.head, width: 0.3 })).toContain("leave out width");
+		expect(refused({ point: [[0.5, 0.5], [300, 200]], its: EYES.head })).toContain("300, 200 is not: divide pixels");
+		// The eyes in the other order: upside down, and mirrored when that is asked for.
+		const swapped = { on: "photo", point: EYES.photo, its: [...EYES.head].reverse() };
+		expect(ok(scenes, head(swapped)).results[0].warnings).toEqual([expect.stringMatching(/turned by 158° against photo: are the two points in the same order/)]);
+		const mirrored = ok(scenes, head(swapped, {}, { "transform.scaleX": -1 }));
+		expect(mirrored.results[0].warnings).toBeUndefined();
+		expect(apart(drawn(mirrored.scenes, "head", EYES.head[1], 1), drawn(mirrored.scenes, "photo", EYES.photo[0], 1))).toBeLessThan(0.5);
+		const later = ok(ok(scenes, head(swapped)).scenes, set("head", { params: { "transform.scaleX": -1 }, place: swapped }));
+		expect(later.results[0].warnings).toBeUndefined();
+		expect(Number(named(later.scenes, "head").params["transform.scaleX"])).toBeLessThan(0);
+	});
+
+	test("the size and the turn the person set are theirs when two points or fill would change them", () => {
+		const { scenes } = ok(empty(), photo(), head({ on: "photo", point: FACE, width: 0.25 }));
+		const by = (agentId: string, path: string, value: number) => scenes.map((scene) => ({ ...scene, tracks: { ...scene.tracks, overlay: scene.tracks.overlay.map((track) => ({ ...track, elements: (track.elements as TimelineElement[]).map((element) => element.agentId === agentId ? { ...element, params: { ...element.params, [path]: value }, humanFields: [`params.${path}`] } : element) })) } })) as TScene[];
+		for (const [agentId, path, value, place] of [["head", "transform.rotate", 14, { on: "photo", point: EYES.photo, its: EYES.head }], ["head", "transform.scaleX", 0.7, { on: "photo", point: EYES.photo, its: EYES.head }], ["photo", "transform.scaleY", 1.1, { fill: true }]] as const) {
+			const moved = by(agentId, path, value), history = new SnapshotHistory();
+			history.record("then", scenes);
+			expect(String(run(moved, [set(agentId, { place })], { base: history.get("then") }).results[0].error)).toContain(`params.${path}`);
+			const kept = run(moved, [set(agentId, { place })], { onConflict: "keep" });
+			expect(kept.results[0]).toMatchObject({ ok: true, kept: [`params.${path}`] });
+			expect(named(kept.scenes, agentId).params[path]).toBe(value);
+		}
+	});
+
 	test("does not undo what the person moved since, and keeps it with onConflict keep", () => {
 		const { scenes } = ok(empty(), photo(), head({ on: "photo", point: FACE, its: NOSE, width: 0.25 }));
 		const history = new SnapshotHistory();
@@ -294,10 +445,15 @@ describe("place", () => {
 	test("the guide's example runs, and lands where it says", async () => {
 		const { JOBS } = await import("./guide/jobs");
 		const { scenes, results } = run(empty(), JSON.parse(JOBS["put-on"].steps[1].replace(/^[^[]*/, "")), {
-			mediaFor: ({ asset }: { asset: { path: string } }) => { const id = asset.path.replace(/\..*/, ""); return { id, type: "image", ...SIZES[id] }; },
+			mediaFor: ({ asset }: { asset?: { path: string } }) => { if (!asset) return undefined; const id = asset.path.replace(/\..*/, ""); return { id, type: "image", ...SIZES[id] }; },
 		});
-		expect(results.map(({ ok, warnings }) => [ok, warnings])).toEqual([[true, undefined], [true, undefined]]);
-		expect(apart(drawn(scenes, "head", { x: 0.52, y: 0.55 }, 1), drawn(scenes, "photo", FACE, 1))).toBeLessThan(0.5);
+		expect(results.map(({ ok, warnings }) => [ok, warnings])).toEqual([[true, undefined], [true, undefined], [true, undefined]]);
+		for (const [on, its] of [[0.65, 0.42], [0.72, 0.62]]) expect(apart(drawn(scenes, "head", { x: its, y: 0.5 }, 3), drawn(scenes, "photo", { x: on, y: 0.35 }, 3))).toBeLessThan(0.5);
+		expect(spare(scenes, "photo", 1)).toBeGreaterThan(-0.001);
+		// The zoom it shows goes to where the photo's point is, over the photo and the head.
+		const zoom = scenes[0].tracks.overlay.findIndex(({ name }) => name === "Zoom"), { effectParams } = results[0].placed.zoomIn.element;
+		expect(zoom).toBe(0);
+		expect((scenes[0].tracks.overlay[zoom].elements[0] as TimelineElement).params).toMatchObject({ amount: effectParams.amount, centerX: effectParams.centerX, centerY: effectParams.centerY, ease: effectParams.ease });
 	});
 
 	test("the short answer to a long draft still says where each clip landed", () => {

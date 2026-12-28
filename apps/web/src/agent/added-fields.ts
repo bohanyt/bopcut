@@ -17,7 +17,7 @@ const ELEMENT_FIELDS: Record<keyof AgentElement, true> = {
 };
 /** Whether an added element reads this field. */
 export const isElementField = (key: string): boolean => Object.hasOwn(ELEMENT_FIELDS, key);
-const PLACE = 'its place goes in params, in pixels from the middle of the frame: "transform.positionX" and "transform.positionY"; or in place: {on: a clip, point: {x, y}, width}, in fractions';
+const PLACE = 'its place goes in params, in pixels from the middle of the frame: "transform.positionX" and "transform.positionY"; or in place: {on: a clip, point: {x, y}, width}, in fractions, or {fill: true} to cover the frame';
 /** What to write instead, for names that are easily expected. */
 const INSTEAD: Record<string, string> = {
 	position: PLACE, pos: PLACE, x: PLACE, y: PLACE,

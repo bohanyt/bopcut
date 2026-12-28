@@ -15,8 +15,9 @@ import { isCompoundElement, relocateVisualCompounds, sceneHasVisualContent, sync
 import { rippleEveryTrack } from "@/timeline/track-gaps";
 import { elementsById } from "@/attach/follow";
 import { hasPlace } from "@/attach/links";
+import { ZOOM_EFFECT } from "@/effects/definitions/looks";
 import { type AgentAttachTo, attachAgentClips, parseLink, type PendingAttachment } from "./attach";
-import type { AgentPlace } from "./place";
+import { type AgentPlace, leftByZooms } from "./place";
 import { followClipLinks } from "@/timeline/caption-link";
 import { scenesUpToDate } from "@/timeline/property-follow";
 import type { FrameRate } from "opencut-wasm";
@@ -646,6 +647,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 		}));
 		if (words) placed.element = snapPlaced(sceneId, placed.element.id, words, atWords ? { startWord: element.startAtWord, endWord: element.endAfterWord, result } : undefined);
 		placedElement(sceneId, track.name, placed, ctx, result);
+		if (element.effect === ZOOM_EFFECT) warn(result, leftByZooms(sceneOf(sceneId).tracks, placed.element.id));
 		warn(result, scaleKeysWarning({ params: placed.element.params ?? {}, keyframes: element.keyframes, label: element.agent_id ?? element.name }));
 		warn(result, lateKeysWarning({ keyframes: element.keyframes, start: seconds(placed.element.startTime), duration: seconds(placed.element.duration), label: element.agent_id ?? element.name }));
 		// Said once: a draft of many plain texts has one look to choose.
@@ -682,7 +684,9 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 	/** Places and attaches clips; where they landed is told with the op's result. */
 	const attach = (links: readonly PendingAttachment[], result: any) => {
 		const placed: Record<string, unknown>[] = [];
-		list = scenesUpToDate(attachAgentClips(list, links, { canvas, sizeOf, isModel, textContext }, ({ elementId, placed: at, warnings }) => {
+		list = scenesUpToDate(attachAgentClips(list, links, { canvas, sizeOf, isModel, textContext }, ({ elementId, placed: { zoomIn, ...landed }, warnings }) => {
+			// The zoom op it answers goes on the timeline itself, so not for a clip in a compound.
+			const at = zoomIn && links.some((link) => link.elementId === elementId && link.sceneId === rootSceneId) ? { ...landed, zoomIn } : landed;
 			placed.push(links.length > 1 ? { clip: links.find((link) => link.elementId === elementId)?.label, ...at } : at);
 			warn(result, warnings);
 			const scene = list.find(({ tracks }) => elementsById(tracks).has(elementId));
@@ -995,7 +999,9 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 						reportKept();
 						link.place = undefined;
 					} else {
-						const given = placePaths(op.place, is3d(hit.sceneId)).filter((path) => op.params && Object.hasOwn(op.params, path));
+						const given = placePaths(op.place, is3d(hit.sceneId))
+							// Below 0 a scale mirrors it, and that stays.
+							.filter((path) => op.params && Object.hasOwn(op.params, path) && !(path.startsWith("transform.scale") && Number(op.params[path]) < 0));
 						if (given.length) warn(result, [`${link.label}: place sets ${given.join(", ")}, so those in params do nothing`]);
 					}
 				}
