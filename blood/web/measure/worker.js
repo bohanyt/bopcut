@@ -47,8 +47,8 @@ class Film {
 	}
 
 	/** Seconds asked for that are in the file. */
-	range(from = this.first, to = this.end) {
-		const range = [Math.max(this.first, Number(from) || 0), Math.min(this.end, Number.isFinite(to) ? to : this.end)];
+	range(from, to) {
+		const range = [Math.max(this.first, from ?? this.first), Math.min(this.end, to ?? this.end)];
 		if (!(range[1] > range[0])) throw Error("There is nothing to measure: the file has no picture at that time.");
 		return range;
 	}
@@ -77,6 +77,11 @@ class Film {
 	}
 }
 
+/** What isn't there is all of the file; what is no number is a mistake of who asks, and is said. */
+function checked(name, value) {
+	if (value !== undefined && value !== null && !Number.isFinite(value)) throw Error(`\`${name}\` has to be a number of seconds of the file, and it is ${typeof value === "string" ? `"${value}"` : String(value)}.`);
+}
+
 const jobs = {
 	async cuts(film, { from, to }) {
 		const [start, end] = film.range(from, to);
@@ -103,7 +108,7 @@ const jobs = {
 	},
 
 	async follow(film, { at, x, y, width, height, from, to }) {
-		if (![at, x, y].every(Number.isFinite) || x < 0 || x > 1 || y < 0 || y > 1) throw Error("Say where the thing is: `at` in seconds, `x` and `y` from 0 to 1.");
+		if (![at, x, y, width ?? 1, height ?? 1].every(Number.isFinite) || x < 0 || x > 1 || y < 0 || y > 1) throw Error("Say where the thing is: `at` in seconds, `x` and `y` from 0 to 1, and for a box its `width` and `height`.");
 		const [start, end] = film.range(from, to);
 		if (!CLIPPED(at, start, end)) throw Error("The moment of the pick is not in the part to follow.");
 		const small = new Small(FOLLOWED);
@@ -172,6 +177,7 @@ function lostOf(points, start, end) {
 
 self.onmessage = async ({ data: { kind, address, reader, wishes } }) => {
 	try {
+		for (const name of ["from", "to"]) checked(name, wishes[name]);
 		const answer = await jobs[kind](await Film.open(address, reader), wishes);
 		postMessage({ share: 1 });
 		postMessage({ answer });

@@ -17,6 +17,8 @@ const DEEPEST = 8;
 const WHOLE = [0, 0, 1, 1];
 /** A picture this little larger than its place on the target counts as the same size: one point a pixel. */
 const SAME = 0.01;
+/** Whether a `steady` moves the picture at all. */
+const isMoved = (s) => (s.scale ?? 1) > 0 && !!(s.x || s.y || s.turn || (s.scale ?? 1) !== 1);
 const ADDED = -1;
 /** For each device, who wants to hear of its loss, and what was said when it is lost already. */
 const listeners = new WeakMap();
@@ -474,10 +476,18 @@ export class Drawer {
 		env.texel[1] = entry && !source.color ? lh / (entry.height * crop[3]) : 1;
 		let active = 0;
 		let room = 0;
+		// A picture that is kept steady is read in its new place at once, unless something is done to it before.
+		let steady = null;
 		if (effects)
 			for (const e of effects) {
 				const fx = EFFECTS[e.kind];
 				env.seconds = e.seconds;
+				if (e.kind === "steady") {
+					if (!isMoved(e.settings)) continue;
+					if (active === 0 && !steady) steady = e;
+					else active++;
+					continue;
+				}
 				if (!fx || fx.rest(e.settings, env)) continue;
 				active++;
 				if (fx.room) room = Math.max(room, fx.room(e.settings, env));
@@ -485,7 +495,7 @@ export class Drawer {
 		const masked = masks && masks.length > 0;
 		const caught = this.#caught;
 		if (active === 0 && !masked && !caught) {
-			this.#place(target, entry, cx, cy, fullW / 2, fullH / 2, look.turn, mx, my, opacity, mode, true, crop, !!source.straight, colour);
+			this.#place(target, entry, cx, cy, fullW / 2, fullH / 2, look.turn, mx, my, opacity, mode, true, crop, !!source.straight, colour, steady?.settings);
 			return;
 		}
 
@@ -494,10 +504,10 @@ export class Drawer {
 		let now = entry;
 		let own = false;
 		const texels = entry ? Math.max((entry.width * crop[2]) / lw, (entry.height * crop[3]) / lh) : 1;
-		if (caught || room > 0 || colour || source.straight || crop !== WHOLE || texels > 1 + SAME) {
+		if (caught || room > 0 || colour || source.straight || crop !== WHOLE || steady || texels > 1 + SAME) {
 			now = s.take(pw, ph);
 			s.clear(now);
-			this.#place(now, entry, pw / 2, ph / 2, lw / 2, lh / 2, 0, 1, 1, 1, 0, room > 0, crop, !!source.straight, colour);
+			this.#place(now, entry, pw / 2, ph / 2, lw / 2, lh / 2, 0, 1, 1, 1, 0, room > 0, crop, !!source.straight, colour, steady?.settings);
 			own = true;
 		}
 		env.width = pw;
@@ -507,8 +517,17 @@ export class Drawer {
 			for (const e of effects) {
 				const fx = EFFECTS[e.kind];
 				env.seconds = e.seconds;
-				if (!fx || fx.rest(e.settings, env)) continue;
-				const next = fx.run(s, now, e.settings, env);
+				let next;
+				if (e.kind === "steady") {
+					if (e === steady || !isMoved(e.settings)) continue;
+					// The part of the file that shows lies in the room there is around the layer.
+					const part = [room / pw, room / ph, lw / pw, lh / ph];
+					const whole = [part[0] - (crop[0] / crop[2]) * part[2], part[1] - (crop[1] / crop[3]) * part[3], part[2] / crop[2], part[3] / crop[3]];
+					next = s.take(pw, ph);
+					s.clear(next);
+					this.#place(next, now, pw / 2, ph / 2, lw / 2, lh / 2, 0, 1, 1, 1, 0, room > 0, part, false, null, e.settings, whole, part);
+				} else if (!fx || fx.rest(e.settings, env)) continue;
+				else next = fx.run(s, now, e.settings, env);
 				if (own) s.give(now);
 				now = next;
 				own = true;
@@ -534,19 +553,28 @@ export class Drawer {
 
 	/**
 	 * Puts a picture, or a colour, on `target`: its middle at `cx`, `cy`, half as wide and high as `hx`, `hy`,
-	 * all in pixels of the target. `mode` is a blend mode, or ADDED to add it to what is there.
+	 * all in pixels of the target. `mode` is a blend mode, or ADDED to add it to what is there. `lies`, when it is
+	 * there, says how the picture is moved, turned and enlarged before its part `crop` is taken; `whole` is where the
+	 * whole picture is in what is read, and `there` how much of it there is.
 	 */
-	#place(target, entry, cx, cy, hx, hy, turn, mx, my, opacity, mode, softEdge, crop, straight, colour) {
+	#place(target, entry, cx, cy, hx, hy, turn, mx, my, opacity, mode, softEdge, crop, straight, colour, lies = null, whole = WHOLE, there = WHOLE) {
 		const s = this.#stage;
 		const angle = (turn * Math.PI) / 180;
 		s.set(0, cx, cy, hx, hy);
 		s.set(1, Math.cos(angle), Math.sin(angle), mx, my);
 		s.set(2, target.width, target.height, opacity, mode > 0 ? mode : 0);
 		s.set(3, crop[0], crop[1], crop[2], crop[3]);
-		const texels = entry ? Math.max((entry.width * crop[2]) / (2 * hx), (entry.height * crop[3]) / (2 * hy)) : 1;
+		const texels = entry ? Math.max((entry.width * crop[2]) / (2 * hx), (entry.height * crop[3]) / (2 * hy)) / (lies?.scale ?? 1) : 1;
 		// One point for each of the picture's pixels under a pixel of the target, a side: a picture made smaller is
 		// the mean of what a pixel covers, and so a preview is the whole frame made smaller there too.
 		s.set(4, Math.min(4, Math.max(1, Math.ceil(texels - SAME))), straight ? 1 : 0, softEdge ? 1 : 0, colour ? 1 : 0);
+		if (lies) {
+			const by = ((lies.turn ?? 0) * Math.PI) / 180;
+			const size = lies.scale ?? 1;
+			s.set(6, Math.cos(by) / size, Math.sin(by) / size, lies.x ?? 0, lies.y ?? 0);
+			s.set(7, whole[0], whole[1], whole[2], whole[3]);
+			s.set(8, there[0], there[1], there[2], there[3]);
+		} else s.set(6);
 		if (colour) s.set(5, colour[0] * colour[3], colour[1] * colour[3], colour[2] * colour[3], colour[3]);
 		if (mode > 0) {
 			const under = s.copyOf(target);

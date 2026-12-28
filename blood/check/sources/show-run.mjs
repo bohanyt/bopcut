@@ -60,6 +60,13 @@ try {
 		t.check(green === 0, "the text comes and goes at its time while it plays", `${green} pictures wrong`);
 	});
 
+	await part("begun shortly before a cut", async () => {
+		const out = await ask("play", { from: 0.75, to: 1.6 });
+		const after = out.pictures.filter(([at]) => at > 1 && at < 1.6);
+		const odd = after.filter(([at, , { n }]) => Math.abs(n - wanted(at)) > 2).map(([at, , { n }]) => `${at.toFixed(3)}: ${n} for ${wanted(at)}`);
+		t.check(after.length > 5 && !odd.length, "begun shortly before a cut, the next clip shows its first frames and none of later", `${after.length} pictures after the cut, ${odd.length} wrong (${odd.slice(0, 4).join(", ")})`);
+	});
+
 	await part("a change while it plays", async () => {
 		// The first two clips change places.
 		const other = project({ words: null, main: [video("b", 0, 1, 0), video("a", 1, 1, 1), video("c", 2, 1, 1)] });

@@ -267,3 +267,32 @@ test "a file in the settings of a light or of an effect is used too" {
     assert ask_of(p, "remove", bin) == r#"The file "street" is played by sun. Delete those clips first, or leave the file."#
     assert ask_of(p, "lost", "{}").contains(r#"{"id":"street","name":"Around light","kind":"image"}"#)
 }
+
+/// A small copy of a video from a link, as the server keeps it.
+priv const SMALL: str = r#""kept":{"files":[{"id":"trip","name":"Trip.mp4","path":"/p/Trip light.mp4","kind":"video","copied":true,"duration":30,"width":1920,"height":1080,"link":"https://a.test/v","light":{"height":1080}}]}"#
+
+test "a whole video may come small first: the same file is the full one later" {
+    let open = "{"
+    let close = "}"
+    assert planned(r#""url":"https://a.test/v","light":true"#) == r#"{"url":"https://a.test/v","light":true,"name":"video.mp4"}"#
+    assert planned(r#""url":"https://a.test/v","light":true,"last":9"#).starts_with(r#""light" is for a whole video"#)
+    assert planned("\"url\":\"https://a.test/v\",${SMALL}") == r#"{"url":"https://a.test/v","media":"trip","small":true,"name":"video.mp4"}"#
+    assert send("fetch", "${open}\"media\":\"trip\",${SMALL}${close}") == r#"{"media":"trip","name":"Trip.mp4","kind":"video","duration":30,"width":1920,"height":1080,"light":true}"#
+    assert ask_of(empty(), "list", "${open}${SMALL}${close}") == "{\"files\":1}\ntrip video 30s 1920x1080 \"Trip.mp4\" from https://a.test/v LIGHT COPY, the full one is on its way"
+    assert send("full", "${open}\"media\":\"trip\",\"stopped\":true,${SMALL}${close}").contains(r#""light":{"height":1080,"stopped":true}"#)
+    assert send("full", "${open}\"media\":\"trip\",\"path\":\"/p/Trip.mp4\",\"fps\":60,\"bytes\":9,${SMALL}${close}") == r#"{"media":"trip","kept":{"files":[{"id":"trip","name":"Trip.mp4","path":"/p/Trip.mp4","kind":"video","copied":true,"duration":30,"width":1920,"height":1080,"fps":60,"bytes":9,"link":"https://a.test/v"}]}}"#
+    assert send("full", with_two(r#""media":"song","path":"/p/x.mp3""#)) == r#""song.mp3" is no light copy."#
+    assert send("add", r#"{"path":"/p/Trip light.mp4","name":"Trip.mp4","duration":30,"light":1080}"#).contains(r#""light":{"height":1080}"#)
+}
+
+test "videos by words: a line each, or as the page shows them" {
+    let found = r#""found":{"results":[{"ref":"https://a.test/1","name":"Cat \"falls\"","seconds":65,"by":"Ann","views":1200000,"preview":"https://a.test/1.jpg"},{"ref":"https://a.test/2","name":"Cat day","seconds":0,"by":"","over":true},{"name":"no link"}],"running":2}"#
+    let open = "{"
+    let close = "}"
+    assert send("search", "${open}\"query\":\"cat\",${found}${close}") == "{\"found\":2,\"runningLeftOut\":2}\n\"Cat \\\"falls\\\"\" by \"Ann\", 1:05, 1200000 views https://a.test/1\n\"Cat day\", a stream that is over https://a.test/2"
+    assert send("search", "${open}\"query\":\" cat \",\"person\":true,${found}${close}") == r#"{"finding":{"query":"cat","results":[{"url":"https://a.test/1","name":"Cat \"falls\"","seconds":65,"by":"Ann","views":1200000,"preview":"https://a.test/1.jpg"},{"url":"https://a.test/2","name":"Cat day","over":true}]}}"#
+    assert send("search", r#"{"query":"cat","found":{"results":[],"running":0}}"#) == r#"{"found":0,"note":"Nothing by these words. Try others, or fewer."}"#
+    assert send("search", r#"{"query":" "}"#).starts_with(r#""query" is missing"#)
+    assert send("search", r#"{"query":"cat","limit":31}"#) == r#""limit" is how many videos to show, from 1 to 30."#
+    assert send("search", r#"{"query":"cat"}"#) == "This program can't look for videos."
+}

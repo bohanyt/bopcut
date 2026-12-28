@@ -124,6 +124,8 @@ priv fn plan(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
     if end.is_some() && long.is_some() { return feature.refuses("Send \"end\" or \"duration\", not both.") }
     if last.is_none() && end.is_none() && long.is_none() && start.is_some() { return feature.refuses("Where does the part end? Send \"end\" or \"duration\" too, as \"start\":95,\"end\":115.") }
     let part = end.is_some() || long.is_some()
+    let light = feature.flag(ask, "light")? ?? false
+    if light && (part || last.is_some() || audio) { return feature.refuses("\"light\" is for a whole video: a part, the end of a stream and a sound alone come as they are at once. Leave it out.") }
     let from = start ?? link.at ?? 0.0
     let to = end ?? (from + (long ?? 0.0))
     if part && to - from < 0.1 { return feature.refuses("\"end\" is not after \"start\". Send seconds of the video, as \"start\":95,\"end\":115.") }
@@ -132,6 +134,7 @@ priv fn plan(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
     v.text("url", link.url)
     v.number("height", height)
     if audio { v.flag("audio", true) }
+    if light { v.flag("light", true) }
     let begins: Option<f64> = if part { .Some(from) } else { .None }
     let ends: Option<f64> = if part { .Some(to) } else { .None }
     let title = "video"
@@ -155,7 +158,10 @@ priv fn plan(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
     if ends is .Some(x) { v.number("end", x) }
     if last is .Some(x) { v.number("last", x) }
     if last.is_none() {
-        if from_link(b, link.url, begins, ends, audio) is .Some(id) { v.text("media", id) }
+        if from_link(b, link.url, begins, ends, audio) is .Some(id) {
+            v.text("media", id)
+            if place_of(b, id) is .Some(i) { if b.files[i].light.is_some() { v.flag("small", true) } }
+        }
     }
     let short = if title.len() > 60 { cut_at(title, 60) } else { title.clone() }
     let where_from = if begins is .Some(x) { " ${num(x)}-${num(ends ?? x)}" } else { "" }
@@ -202,6 +208,7 @@ priv fn fetched(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } 
     // A stream's last minutes: where they are in the whole of it.
     if b.files[i].link_from is .Some(x) { v.number("start", x) }
     if b.files[i].link_to is .Some(x) { v.number("end", x) }
+    if b.files[i].light.is_some() { v.flag("light", true) }
     feature.says(v)
 }
 
@@ -225,5 +232,60 @@ priv fn about_link(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong
         let captions: Vec<str> = feature.texts(site, "captions")? ?? []
         lines.push(if captions.is_empty() { "No captions: what is said is not known." } else { "Captions: ${std.text.join(captions, ", ")}. media.said with this \"url\" shows what is said, \"find\" looks for words." })
     }
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+/// The most videos a search shows.
+priv const MOST_VIDEOS: f64 = 30.0
+
+/// `media.search`: videos by words. The server puts what the site has into `"found"`; it is not a promise that one of
+/// them may be used, only where it is.
+priv fn found_videos(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
+    let query = feature.text(ask, "query")? ?? ""
+    if query.trim().is_empty() { return feature.refuses("\"query\" is missing: a few words of what to look for, as \"query\":\"cat falls off a table\".") }
+    let limit = feature.number(ask, "limit")? ?? 10.0
+    if !(limit >= 1.0 && limit <= MOST_VIDEOS) { return feature.refuses("\"limit\" is how many videos to show, from 1 to ${num(MOST_VIDEOS)}.") }
+    let person = feature.flag(ask, "person")? ?? false
+    let found = ask.get("found") ?? return feature.refuses("This program can't look for videos.")
+    let lines: Vec<str> = []
+    let rows: Vec<str> = []
+    if found.get("results") is .Some(results) {
+        if results.is_array() {
+            let items = results.elems()
+            while items.next(results) is .Some(x) {
+                let url = feature.text(x, "ref")? ?? continue
+                let title = feature.text(x, "name")? ?? ""
+                let who = feature.text(x, "by")? ?? ""
+                let long = feature.number(x, "seconds")? ?? 0.0
+                let views = feature.number(x, "views")?
+                let over = feature.flag(x, "over")? ?? false
+                let row = feature.Values.new()
+                row.text("url", url)
+                row.text("name", title)
+                if long > 0.0 { row.number("seconds", long) }
+                if !who.is_empty() { row.text("by", who) }
+                if views is .Some(n) { row.number("views", n) }
+                if over { row.flag("over", true) }
+                if feature.text(x, "preview")? is .Some(picture) { row.text("preview", picture) }
+                rows.push(row.done())
+                let by = if who.is_empty() { "" } else { " by ${feature.quoted(who)}" }
+                let length = if long > 0.0 { ", ${clock(long)}" } else { "" }
+                let seen = if views is .Some(n) { ", ${num(n)} views" } else { "" }
+                lines.push("${feature.quoted(title)}${by}${length}${seen}${if over { ", a stream that is over" } else { "" }} ${url}")
+            }
+        }
+    }
+    let v = feature.Values.new()
+    if person {
+        let now = feature.Values.new()
+        now.text("query", query.trim())
+        now.json("results", "[${std.text.join(rows, ",")}]")
+        v.json("finding", now.done())
+        return feature.says(v)
+    }
+    v.count("found", lines.len())
+    let running = feature.number(found, "running")? ?? 0.0
+    if running > 0.0 { v.number("runningLeftOut", running) }
+    if lines.is_empty() { v.text("note", "Nothing by these words. Try others, or fewer.") }
     .Says { values: v.done(), text: std.text.join(lines, "\n") }
 }

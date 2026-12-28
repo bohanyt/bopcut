@@ -2,6 +2,7 @@
 //
 //   SCRATCH=<a folder outside the repository, with media/ from make-media.sh> PACKAGES=<node_modules> node video-run.mjs
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { open, scratch, serve, tally } from "./lib.mjs";
@@ -97,6 +98,29 @@ try {
 			t.check(out.numbers.every((n) => n === null) && out.notes.length === 1 && out.notes[0].startsWith("This video cannot be read"), `${name} is left out and says why`, out.notes.join(" "));
 		});
 	}
+	// Files say how their colours were written, in themselves or in what holds them, or they do not.
+	const six = ["red", "lime", "blue", "yellow", "gray", "0x804020"];
+	const said709 = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"];
+	for (const [name, size, matrix, ...more] of [
+		["untold.mp4", "320x180", "bt601"],
+		["told.mp4", "320x180", "bt709", ...said709],
+		["told-inside.mp4", "320x180", "bt709", ...said709, "-movflags", "-write_colr"],
+		["untold-large.mp4", "1280x720", "bt709"],
+		["untold-full.mp4", "320x180", "bt601", "-color_range", "pc"],
+		["untold-tall.mp4", "360x640", "bt601"],
+		["untold-taller.mp4", "408x720", "bt709"],
+		["untold.webm", "320x180", "bt601", "-c:v", "libvpx-vp9"],
+	])
+		await part(name, async () => {
+			const [width, height] = size.split("x").map(Number);
+			const inputs = six.flatMap((colour) => ["-f", "lavfi", "-i", `color=${colour}:s=${Math.ceil(width / 6 / 2) * 2}x${height}:r=30:d=1,format=rgb24`]);
+			const codec = name.endsWith("webm") ? [] : ["-c:v", "libx264"];
+			execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...inputs, "-filter_complex", `hstack=inputs=6,scale=${width}:${height}:flags=neighbor:out_color_matrix=${matrix}:out_range=${name.includes("full") ? "pc" : "tv"},format=yuv420p,setsar=1`, ...codec, ...more, path.join(media, name)]);
+			const { ours, theirs, space } = await tab.evaluate((x) => window.check.colours(x), { name });
+			const off = Math.max(...ours.flatMap((colour, i) => colour.map((x, k) => Math.abs(x - theirs[i][k]))));
+			t.check(off >= 0 && off <= 3 && ours[0][0] > 200 && ours[2][0] < 60, `${name}: its colours are those of the browser's own player`, `${off} of 255 off; ${ours.map((one) => one.join(",")).join(" ")}, the player ${theirs.map((one) => one.join(",")).join(" ")}; ${JSON.stringify(space)}`);
+		});
+
 	await part("without WebCodecs", async () => {
 		const plain = await exact({ name: "steady.mp4", times: [0.5, 1, 2.5, 0.2], without: true });
 		const off = plain.numbers.map((n, i) => (n === null ? 99 : Math.abs(n - steadily([0.5, 1, 2.5, 0.2][i]))));

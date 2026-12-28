@@ -11,7 +11,10 @@ Plain modules, no build step. A page needs `show.js` only.
 | `pictures.js`, `video.js` | pictures, moving pictures, stickers; frames of videos by time |
 | `sound.js` | `Mix`: the sounds, played or mixed without a loudspeaker, through the effects of `web/sound` |
 | `files.js` | reads a file in parts, all of them from one version of it |
-| `export.js` | `exportFilm`: pictures and a mix as an MP4 |
+| `export.js` | `exportFilm`: pictures and a mix as an MP4 or a WebM |
+| `gif.js`, `gif-write.js`, `gif-worker.js` | `exportGif`: pictures as a GIF, packed in a worker |
+| `wav.js`, `level.js` | `exportSound`: the mix alone; `leveled`: a mix as loud as it is asked for, with a limiter |
+| `target.js` | Where an export writes: a file, a stream or the memory, and never half of it |
 | `frame.js`, `quality.js` | a moment as a file; how many pixels the preview draws |
 
 ## Use
@@ -70,15 +73,18 @@ const made = await show.export({ file, signal: stop.signal, progress, film: open
 
 | field | is |
 |---|---|
+| `as` | `"mp4"`, else `"webm"`, `"wav"` (the sound alone, 16 bits, to the sample) or `"gif"` (without sound): the list `FORMATS` of `show.js` |
 | `film` | The film to write. **Give one that does not change**, opened from the saved text; else the one that is shown, and every edit goes into it |
 | `file` or `writable` | A file handle or a stream. Without either `made.bytes` is the whole film: for short ones |
 | `width`, `height`, `fps` | Else those of the film |
 | `from`, `to` | Seconds. Else all of it |
 | `sound` | `false` for a film without sound |
 | `bitrate`, `soundBitrate` | Bits a second |
+| `loudness`, `ceiling` | LUFS, such as -14, and the highest true peak in dB, -1 unless given. The mix is heard once, then gets one gain, and a limiter where that goes over the ceiling. `ceiling` alone only limits. Not for a GIF |
+| `colors`, `loop` | For a GIF: `"smaller"`, one table of 255 colours for all pictures, or `"better"`, one for each; and whether it begins again, `true` unless given. Give it a small `width` and `height` too |
 | `progress(share)`, `signal` | How far, 0 to 1; an `AbortSignal` that stops it |
 
-It answers `{ bytes, type, size, frames, seconds, picture, sound, times, notes }`; `times` are the milliseconds each part took. The preview can go on meanwhile. Stopped, failed or with the page closed there is no file, and a file that was there before stays as it was. An export that is stopped is over within a second or so: it waits for the piece of sound at hand. A `writable` of your own is closed only when the film is whole, and aborted otherwise: a server keeps it under another name until it is closed.
+It answers `{ bytes, type, size, frames, seconds, picture, sound, level, times, notes }`; `level` is `{ was, gain, lufs, peak }` when a loudness or a ceiling was asked for; `times` are the milliseconds each part took. The preview can go on meanwhile. Stopped, failed or with the page closed there is no file, and a file that was there before stays as it was. An export that is stopped is over within a second or so: it waits for the piece of sound at hand. A `writable` of your own is closed only when the film is whole, and aborted otherwise: a server keeps it under another name until it is closed.
 
 H.264 and AAC where the browser has them. Else the next best, and `notes` says so: Chrome on Linux has no AAC and writes Opus.
 
@@ -127,7 +133,7 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 
 **Moving pictures** (GIF, WebP, PNG, AVIF) go round and round. A photo stands as its file says. Larger than 4096 pixels a side is made smaller once.
 
-**Videos.** The frame of a moment is the last one that has begun; one that begins within a millisecond counts, since WebM rounds to those. One file is opened once, each clip has a decoder of its own. While playing, the nearest decoded frame shows; `still` and `export` wait for the exact one. A damaged stretch keeps the last good picture. A format the browser cannot decode by frames goes through its own player: a frame may be off, and `notes` says so.
+**Videos.** The frame of a moment is the last one that has begun; one that begins within a millisecond counts, since WebM rounds to those. One file is opened once, each clip has a decoder of its own. Where a file does not say how its colours were written, one below 720 lines is read as Rec. 601 and others as Rec. 709, as the browser's own player does. While playing, the nearest decoded frame shows; `still` and `export` wait for the exact one. A damaged stretch keeps the last good picture. A format the browser cannot decode by frames goes through its own player: a frame may be off, and `notes` says so.
 
 **Sound.** Effects, pitch and speed at a kept pitch are those of [`web/sound`](../sound/README.md): one chain for each strip a sound goes through, with tails that ring on after the clip. An export begins its strips early enough that a piece from the middle of a film sounds as it does in the whole. Speed, ramps and playing backwards are read from the points of `reel`, sample by sample. The mix for an export is the one that plays. Of a file with several sound tracks the first is heard.
 
@@ -162,7 +168,7 @@ A project may have any number of files and clips: what is kept has bounds, and w
 | | at most |
 |---|---|
 | video files that are open | those the decoders read, and the 6 used before them |
-| video decoders | those on screen or about to begin, and 6 more for 4 seconds; each with some 8 frames, 40 for a moment when it starts |
+| video decoders | those on screen or about to begin, and up to 6 more for 4 seconds, 2 of 1920 by 1080 and none of 3840 by 2160; each with some 8 frames while it plays, and up to 40 when nobody moves it on |
 | sound files that are open | those heard, and the 8 used last |
 | of each file, bytes as they lie on the disk | 24 MB of a video, 16 MB of a sound |
 | photos and moving pictures, decoded | `photoBytes`, else 384 MB; or what the last 8 pictures of the film and the one to come need |
@@ -181,9 +187,11 @@ A page has one `GPUDevice` for everything that draws: give it to each `Show` wit
 
 In [`blood/check/sources`](../../check/sources), all in Chrome with made-up media, by the workflow `blood-sources`: texts, pictures and shapes, video, sound, export, and with real projects through the real module
 
+- `formats`: each kind of file read again by the browser and by ffmpeg, the colours of a GIF, how loud a film is, the limiter
 - `show`: played, stopped, changed, written to a file; boxes, and a 3D scene with a made-up drawer
 - `letgo`: what is stopped, closed, changed or broken while something is on its way
 - `server`: the files come from [`blood/server`](../../server), and one changes while it is open
 - `keeps`: opened and closed 20 times, and a project of 100 files and 1,000 clips
 - `process`: what the process of the page gains in 240 rounds, beside the browser alone with the same requests
 - `long`: an export of three minutes, every frame read again, with the time each part takes
+- `hour`: a film of an hour with 600 clips and 2,000 captions beside one of a minute: opening, jumps, playing, an edit, two minutes of its export, memory

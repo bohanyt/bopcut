@@ -341,6 +341,18 @@ for (const fill of ["around", "blur", "pixelate"]) {
 gone("then-grey", "scene", [erase({}), effect("black-white", {})]);
 gone("outside", "scene", [erase({ x: 1.4 })]);
 add("own-erase-crop", "own", [{ layer: layer("under") }, { layer: { source: { name: "over", crop: [0.25, 0.25, 0.5, 0.5] }, size: [270, 480], blend: "normal", looks: [look({ effects: [erase({ x: 0.5, y: 0.5, width: 0.2, height: 0.2 })] })] } }], { own: true });
+// A picture moved against the shake: alone, with its edges to be seen, small and turned, after a box, before others.
+const steady = (settings) => effect("steady", { x: 0.031, y: -0.017, turn: 1.7, scale: 1.13, ...settings });
+const kept = (name, picture, list, more = {}) => add(`own-steady-${name}`, "own", [{ layer: layer("under") }, { layer: layer(picture, { effects: list, ...more }) }], { own: true });
+kept("alone", "scene", [steady({})]);
+kept("edges", "scene", [steady({ x: -0.1, y: 0.06, turn: -9, scale: 1 })]);
+kept("small", "card", [steady({})], { x: 40.5, scaleX: 0.5, scaleY: 0.5, turn: 15 });
+kept("mirrored", "scene", [steady({ x: 0.08, turn: 6 })], { scaleX: -1 });
+kept("after-erase", "scene", [erase({}), steady({})]);
+kept("before-grey", "scene", [steady({ turn: 4, scale: 1 }), effect("black-white", {})]);
+kept("before-blur", "scene", [erase({}), steady({ turn: 4, scale: 1 }), effect("blur", { intensity: 10 })]);
+kept("not-moved", "scene", [steady({ x: 0, y: 0, turn: 0, scale: 1 })]);
+add("own-steady-crop", "own", [{ layer: layer("under") }, { layer: { source: { name: "over", crop: [0.25, 0.25, 0.5, 0.5] }, size: [270, 480], blend: "normal", looks: [look({ effects: [steady({ turn: 8 })] })] } }], { own: true });
 add("own-crop-blur", "own", [{ layer: layer("under") }, { layer: { source: { name: "over", crop: [0.25, 0.25, 0.5, 0.5] }, size: [270, 480], blend: "normal", looks: [look({ effects: [effect("blur", { intensity: 10 })] })] } }], { own: true });
 cases.push({ name: "own-gradient", group: "own", own: true, frame: { ...CANVAS, background: "linear-gradient(135deg, #ff0000 0%, #00ff00 50%, #0000ff 100%)", items: [{ layer: layer("shapes") }] } });
 cases.push({ name: "own-round-gradient", group: "own", own: true, frame: { ...CANVAS, background: "radial-gradient(ellipse at 25% 40%, #ff0000 0%, #00ff00 50%, #0000ff 100%)", items: [{ layer: layer("shapes") }] } });
@@ -368,6 +380,7 @@ const OWN_LIMITS = [
 	["green-screen-mask-2", 45, 28, "a key this tight is all or nothing within a few steps of colour: a pixel of the half-size picture that mixes two colours falls on the other side"],
 	["green-screen-chart", 45, 30, "the chart's patches end between two pixels of the half-size picture, and the key of a mixed colour is not the mix of two keys"],
 	["green-screen-blue", 45, 30, "as green-screen-chart"],
+	["own-steady-after-erase", 45, 35, "the picture is read once for the box and once more for its new place: at half the size both readings soften it"],
 	["mix-pixelize", 45, 24, "reads one point for each block, as the editor before this one: on fine detail that point is another one at another size"],
 	["mix-warp", 45, 30, "squeezes the picture many times over at its edge and reads one point of it"],
 	["mix-cross-zoom-full", 35, 34, "the taps of the smear begin at another place in each pixel: fine noise in place of stripes"],

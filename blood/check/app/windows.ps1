@@ -60,8 +60,11 @@ New-LocalUser $name -Password $secret -PasswordNeverExpires | Out-Null
 Add-LocalGroupMember -Group (Get-LocalGroup -SID "S-1-5-32-545") -Member $name
 
 # A folder with a space and a letter that is not English, as many people have.
-$place = "C:\Users\Public\My t$([char]0xE9)st"
+$people = Split-Path $env:PUBLIC
+$place = Join-Path $env:PUBLIC "My t$([char]0xE9)st"
 New-Item -ItemType Directory -Force $place | Out-Null
+# Who takes a folder out of a zip file may delete it too.
+icacls $place /grant "${name}:(OI)(CI)M" | Out-Null
 Copy-Item -Recurse "$Folder\bopcut-next" $place
 $editor = "$place\bopcut-next"
 function Get-Files { Get-ChildItem -Recurse -File $editor | ForEach-Object { "$($_.FullName) $($_.Length) $($_.LastWriteTimeUtc.Ticks)" } }
@@ -88,7 +91,8 @@ function Watch-Windows($seconds, [scriptblock]$until) {
 		Start-Sleep -Milliseconds 50
 	}
 }
-$data = "C:\Users\$name\AppData\Local\bopcut-next"
+$own = Join-Path $people "$name\AppData\Local"
+$data = "$own\bopcut-next"
 $log = "$data\log.txt"
 function Read-Log { if (Test-Path $log) { [string](Get-Content $log -Raw) } else { "" } }
 
@@ -98,10 +102,10 @@ function Show-Trouble($first) {
 	"windows that came:"; $new.Keys | ForEach-Object { "  $_" }
 	"programs of ${name}:"
 	Show-Programs
-	"folders of people: $((Get-ChildItem C:\Users | ForEach-Object Name) -join ', ')"
+	"folders of people: $((Get-ChildItem $people | ForEach-Object Name) -join ', ')"
 	Get-ChildItem -Recurse -Depth 1 $data -ErrorAction SilentlyContinue | ForEach-Object { "  $($_.FullName)" }
 	"the same without the script:"
-	$said = "C:\Users\Public\said"
+	$said = Join-Path $env:PUBLIC "said"
 	Start-ForTester "$env:SystemRoot\System32\cmd.exe" "/s /c `"`"$editor\app\node.exe`" `"$editor\app\blood\app\app.js`" > $said.txt 2>&1`"" | Out-Null
 	Start-Sleep 8
 	Get-Content "$said.txt" -ErrorAction SilentlyContinue
@@ -147,7 +151,7 @@ Test-That "no window of a console or of a script came" ($bad.Count -eq 0)
 node "$PSScriptRoot\page.mjs" $at $Out
 if ($LASTEXITCODE) { Read-Log; throw "the page failed" }
 Test-That "nothing was written into the program's folder" (-not (Compare-Object $files (Get-Files)))
-Test-That "no folder of the other editor was made" (-not (Test-Path "C:\Users\$name\AppData\Local\bopcut"))
+Test-That "no folder of the other editor was made" (-not (Test-Path "$own\bopcut"))
 
 # It falls over: the icon goes, the work stays, and the next start has the same address.
 Stop-Process -Id @(Get-Nodes)[0].ProcessId -Force
@@ -161,4 +165,19 @@ Watch-Windows 60 { (Read-Log) -match $again }
 Test-That "it starts again at the same address" ((Read-Log) -match $again)
 $list = (Invoke-WebRequest -UseBasicParsing "$at/projects?names=1").Content
 Test-That "the project is there: $list" ($list -match '"id":"untitled"')
+
+# It is removed while it runs: what somebody else put into the folder stays, and the projects stay.
+Copy-Item $log "$Out\log-2.txt"
+Set-Content "$editor\mine.txt" "mine"
+$new.Clear()
+$remove = Start-ForTester "$env:SystemRoot\System32\wscript.exe" "`"$editor\Remove the editor.vbs`" /keep"
+Watch-Windows 60 { $remove.HasExited }
+Test-That "it was removed, answer $($remove.ExitCode)" ($remove.HasExited -and $remove.ExitCode -eq 0)
+Start-Sleep 3
+Test-That "nothing of it runs" (@(Get-Nodes).Count -eq 0 -and @(Get-Icons).Count -eq 0)
+$left = (Get-ChildItem -Force $editor | ForEach-Object Name) -join ", "
+Test-That "of its folder there is left: $left" ($left -eq "mine.txt")
+$left = (Get-ChildItem -Force $data | ForEach-Object Name) -join ", "
+Test-That "of its data there is left: $left" ($left -eq "projects" -and (Test-Path "$data\projects\untitled\project.json"))
+Test-That "no window came with it" (@($new.Keys | Where-Object { $_ -match "^(node|wscript|cscript|cmd|conhost|powershell) \|" }).Count -eq 0)
 "PASS"
