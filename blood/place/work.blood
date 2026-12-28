@@ -148,7 +148,7 @@ priv fn need_own_way(old: project.Clip, new: project.Clip) fails { animation.Sto
         let same_keys = new.animations.any({ x => x.path == a.path && x.channels is .One(now) && now == channel })
         if same_value && same_keys { continue }
         let name = std.text.strip_prefix(a.path, "transform.") ?? a.path.clone()
-        fail animation.stop("\"${name}\" of \"${old.id}\" goes as that of another clip. Send animation.stop {\"clip\":\"${old.id}\",\"set\":\"${a.path}\"} first.").told("This goes along with another clip. Choose None under Go along with first.", "Ini ikut klip lain. Pilih Tidak ada di Ikut gerakan dulu.")
+        fail animation.stop("\"${name}\" of \"${old.id}\" goes as that of another clip. Send animation.stop {\"clip\":\"${old.id}\",\"set\":\"${a.path}\"} first.").told("This goes along with another clip. Choose None under Follow first.", "Ini ikut klip lain. Pilih Tidak ada di Ikuti dulu.")
     }
 }
 

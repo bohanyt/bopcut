@@ -1,0 +1,130 @@
+/// Keeping the picture steady: what has to be measured, how the way is smoothed, and what a frame shows then.
+namespace place
+
+/// How the rows of a made-up film go: `count` pictures from 4 s on, 30 a second, `x(i)` is where picture `i` is.
+priv fn rows(count: u64, x: u64 -> f64) -> str {
+    let out: Vec<str> = []
+    for i in 0..count {
+        let step = if i == 0 { 0.0 } else { x(i) - x(i - 1) }
+        out.push("[${animation.exact(4.0 + i.to_f64() / 30.0)},${animation.exact(step)},0,0,1]")
+    }
+    std.text.join(out, ",")
+}
+
+/// Five times a second a little to the left and right.
+priv fn shaky(i: u64) -> f64 { 0.01 * std.f64.sin(std.f64.TAU * i.to_f64() / 6.0) }
+
+priv fn stabilized(mut c: project.Client, strength: str, list: str) -> str { send(mut c, "stabilize", "{\"clip\":\"clip\",\"strength\":\"${strength}\",\"shake\":[${list}]}") }
+
+priv fn still_of(c: project.Client, id: str, time: f64) -> Option<picture.Still> { picture.still_at(clip(c, id), clip(c, id), seconds(time).ticks.to_f64()) }
+
+/// Where the middle of picture `i` lies in the steady clip, without its zoom.
+priv fn left_over(c: project.Client, i: u64, x: f64) -> f64 {
+    // The clip begins with second 5 of the file, picture 30.
+    let .Some(still) = still_of(c, "clip", (i - 30).to_f64() / 30.0) else { return 1000.0 }
+    x + still.x / still.scale
+}
+
+test "a video says what to measure, and is steady then; another strength needs no measuring" {
+    let c = alone()
+    let before = clip(c, "clip")
+    let asks = r#"says {"needs":["shake"],"clip":"clip","media":"film","from":4,"to":10,"send":{"do":"place.stabilize","scene":"s","clip":"clip","strength":"strong","edges":true}}"#
+    assert send(mut c, "stabilize", r#"{"clip":"clip","strength":"strong"}"#) == asks
+    assert stabilized(mut c, "strong", rows(181, { i => shaky(i) })) == r#"{"clip":"clip"}"#
+    assert media(c, "clip") == .Some("film") && send(mut c, "read", r#"{"clip":"clip"}"#).contains("stabilized strong")
+    // Of a hundredth of the width less than a twentieth of it is left.
+    for i in 35..150 { assert abs(left_over(c, i, shaky(i))) < 0.0005 }
+    let .Some(one) = still_of(c, "clip", 1.0) else { return assert false }
+    assert one.scale > 1.015 && one.scale < 1.03 && one.turn == 0.0 && one.y == 0.0
+    let _ = send(mut c, "stabilize", r#"{"clip":"clip","strength":"light"}"#)
+    assert steadied(clip(c, "clip")) == "light" && still_of(c, "clip", 1.0) != .Some(one)
+    let _ = send(mut c, "stabilize", r#"{"clip":"clip","edges":false}"#)
+    assert still_of(c, "clip", 1.0) is .Some(bare) && bare.scale == 1.0 && steadied(clip(c, "clip")) == "light"
+    // It goes along when the clip plays backwards, and a longer clip has to be measured again.
+    let _ = send(mut c, "reverse", r#"{"clip":"clip"}"#)
+    assert has_way(clip(c, "clip")) && still_of(c, "clip", 1.0).is_some()
+    let _ = send(mut c, "reverse", r#"{"clip":"clip","on":false}"#)
+    assert send(mut c, "stabilize", r#"{"clip":"next"}"#).starts_with(r#"says {"needs":["shake"],"clip":"next""#)
+    let _ = send(mut c, "stabilize", r#"{"clip":"clip","on":false}"#)
+    assert clip(c, "clip").params == before.params && still_of(c, "clip", 1.0).is_none()
+}
+
+test "a picture that is shown several times lies still" {
+    let c = alone()
+    let _ = stabilized(mut c, "medium", rows(181, { i => shaky(i) }))
+    let .Some(one) = still_of(c, "clip", 1.001) else { return assert false }
+    assert still_of(c, "clip", 1.015) == .Some(one) && still_of(c, "clip", 1.03) == .Some(one) && still_of(c, "clip", 1.034) != .Some(one)
+}
+
+test "a camera that swings goes on, and no edge shows" {
+    // Four seconds of film, and in the middle a swing over more than a whole picture.
+    let steps = [Shook { time: i.to_f64() / 30.0, step: Pose { x: if i > 45 && i <= 75 { 0.045f64 } else { 0.0f64 } }, known: true } for i in 0..120]
+    let way = way_of(steps, 1.5) ?? return assert false
+    for (like, most) in [("light", 1.08), ("medium", 1.14), ("strong", 1.25)] {
+        let found = steadier(way, like) ?? return assert false
+        let moves = picture.track_from(found.0) ?? return assert false
+        assert moves.count() == 120 && found.1 > 1.0 && found.1 <= most + 0.0002
+        let end = 0.0
+        for i in 0..120 {
+            let x = moves.number(i, 0).to_f64() / picture.UNITS[0]
+            // Enlarged, the picture still reaches both sides.
+            assert abs(x) * found.1 <= (found.1 - 1.0) / 2.0 + 0.0002
+            let now = 0.045 * std.f64.clamp(i.to_f64() - 45.0, 0.0, 30.0) + x
+            // Strong comes to rest a little later than the camera did, and a little beyond.
+            assert now >= end - (if like == "strong" { 0.08f64 } else { 0.004f64 })
+            end = std.f64.max(end, now)
+        }
+        assert end > 1.349 && end < (if like == "strong" { 1.44f64 } else { 1.36f64 })
+    }
+}
+
+/// A second that moves and a second that lies still, with `gap` pictures between them of which nobody knows.
+priv fn two_shots(gap: u64) -> Vec<Shook> { [Shook { time: i.to_f64() / 30.0, step: Pose { x: if i < 30 { 0.004f64 } else { 0.0f64 } }, known: i < 30 || i >= 30 + gap } for i in 0..60] }
+
+test "a cut begins a new scene, and a flash does not" {
+    let cut = way_of(two_shots(1), 1.0) ?? return assert false
+    let flash = way_of(two_shots(4), 1.0) ?? return assert false
+    let one = picture.track_from(cut) ?? return assert false
+    let other = picture.track_from(flash) ?? return assert false
+    assert one.number(30, 0) == NEW_SCENE && other.number(30, 0) != NEW_SCENE && other.number(33, 0) == 240
+    // The quiet shot after the cut lies quite still, from its first picture on.
+    let found = steadier(cut, "strong") ?? return assert false
+    let moves = picture.track_from(found.0) ?? return assert false
+    for i in 30..60 { for k in 0..4 { assert moves.number(i, k) == 0 } }
+}
+
+test "a turned and enlarged step and its way back" {
+    let from = Pose { x: 0.1, y: -0.2, turn: 12.0, size: 0.05 }
+    let step = Pose { x: 0.03, y: 0.01, turn: -4.0, size: -0.02 }
+    let back = step_to(from, onwards(from, step))
+    assert abs(back.x - step.x) < 0.000000001 && abs(back.y - step.y) < 0.000000001 && abs(back.turn - step.turn) < 0.000000001 && abs(back.size - step.size) < 0.000000001
+    // Laid on itself a picture doesn't move.
+    let still = laid(from, from)
+    assert still.x == 0.0 && still.y == 0.0 && still.turn == 0.0 && still.size == 0.0 && near(zoom_for(still, 1.7), 1.0)
+}
+
+test "the choice in the tab" {
+    let c = alone()
+    assert tab_of(c, r#""clip""#).contains("|choice steady=none|") && !tab_of(c, r#""photo""#).contains("steady")
+    let doc = std.json.Doc.parse(asked(r#""clip""#, 0, "steady")) catch { _bad => return assert false }
+    let said = match call("typed", doc.root(), "medium", c.project) { .Says { values, .. } => values.clone(), .Refuses { why } => why.clone(), _ => "nothing" }
+    assert said.starts_with(r#"{"needs":["shake"],"clip":"clip""#) && said.contains(r#""strength":"medium""#) && said.contains(r#""person":true"#)
+    let _ = stabilized(mut c, "medium", rows(181, { i => shaky(i) }))
+    assert tab_of(c, r#""clip""#).contains("|choice steady=medium|switch steadyEdges=on|")
+    assert wrote(mut c, r#""clip""#, "steady", "strong") == "ok Stabilize" && steadied(clip(c, "clip")) == "strong"
+    assert pressed(mut c, r#""clip""#, "steadyEdges") == "ok Stabilize" && tab_of(c, r#""clip""#).contains("|switch steadyEdges=|")
+    assert pressed(mut c, r#""clip""#, "steadyEdges") == "ok Stabilize" && tab_of(c, r#""clip""#).contains("|switch steadyEdges=on|")
+    assert wrote(mut c, r#""clip""#, "steady", "none") == "ok Stop stabilizing" && tab_of(c, r#""clip""#).contains("|choice steady=none|")
+    assert wrote(mut c, r#""clip","next""#, "steady", "light") == "Stabilize one clip at a time."
+}
+
+test "a point that is followed is where the steady picture has it" {
+    let c = alone()
+    let path = r#"{"clip":"hey","video":"clip","on":true,"path":[[5,0.4,0.5],[6,0.4,0.5],[7,0.4,0.5]]}"#
+    let _ = send(mut c, "follow", path)
+    let plain = keys(c, "hey", "transform.positionX")
+    let _ = send(mut c, "detach", r#"{"clip":"hey"}"#)
+    let _ = stabilized(mut c, "strong", rows(181, { i => shaky(i) }))
+    let _ = send(mut c, "follow", path)
+    assert clip(c, "hey").links.attached.is_some() && keys(c, "hey", "transform.positionX") != plain
+}

@@ -136,3 +136,20 @@ test "two points on one frame are one" {
     let said = send(mut c, "follow", r#"{"clip":"box","video":"clip","points":[[0,0.4,0.2],[0.5,0.5,0.2],[0.505,0.6,0.2],[1,0.7,0.2]]}"#)
     assert said.starts_with(r#"{"clip":"box","keys":3,"#)
 }
+
+test "the rows of the measuring page: up to thirty in a second of the file, five numbers each, and the time alone where it is not seen" {
+    let rows: Vec<str> = []
+    for i in 0..121 {
+        let into = i.to_f64() / 30.0
+        let time = ""
+        std.text.push_f64_trimmed(mut time, 5.0 + into, 5)
+        rows.push(if i >= 30 && i < 60 { "[$time]" } else { "[$time,${0.3 + 0.1 * into},0.5,${1.0 + into / 4.0},${10.0 * into}]" })
+    }
+    let c = with_params("box", [("transform.scaleX", 0.1), ("transform.scaleY", 0.1)])
+    let said = send(mut c, "follow", "{\"clip\":\"box\",\"video\":\"clip\",\"on\":true,\"size\":true,\"turn\":true,\"path\":[${std.text.join(rows, ",")}]}")
+    assert said.contains(r#""lost":[[1,2]]"#) && near(seen(c, "box", 0.0).x, -216.0)
+    // It waits where it was seen last.
+    assert near(seen(c, "box", 1.9).x, seen(c, "box", 1.0).x) && near(seen(c, "box", 2.0).x, 0.0)
+    let end = seen(c, "box", 4.0)
+    assert near(end.x, 216.0) && near(end.scale_x, 0.2) && near(end.turn, 40.0)
+}

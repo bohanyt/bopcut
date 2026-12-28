@@ -65,3 +65,13 @@ test "things come and go at a moment, and spring up" {
     assert keys(c, "car", "part.Door.visible") == "0=true 2=false"
     assert send(mut c, "show", r#"{"clip":"car"}"#).starts_with("Send \"on\": true to show it")
 }
+
+test "a part that was gone comes with a pop, and goes again" {
+    let c = stage()
+    let _ = send(mut c, "show", r#"{"clip":"car","part":"Door","on":false}"#)
+    assert clip(c, "car").params.flag("part.Door.visible") == .Some(false)
+    let _ = send(mut c, "show", r#"{"clip":"car","part":"Door","on":true,"at":1.5,"pop":true}"#)
+    let _ = send(mut c, "show", r#"{"clip":"car","part":"Door","on":false,"at":3}"#)
+    assert keys(c, "car", "part.Door.visible") == "0=false 1.5=true 3=false"
+    assert keys(c, "car", "part.Door.scale").ends_with("1.5=0.3 1.58=1.18 1.68=1")
+}

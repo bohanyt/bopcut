@@ -39,10 +39,10 @@ Other packages use what is `pub` here: `with_follows` has to see the edits of ev
 |---|---|---|
 | In, Out, Combo, and their length | `animate`; a combo sets both | in, out and both at once |
 | Loop, a round, how far | `sway` with `how` | a loop, how long and how far |
-| Size, place, turn, opacity, and behind "more" the clip's own settings | `set`, or a keyframe at the playhead when it has some; the mark adds or takes one | keyframes at the playhead; a size keeps its proportion |
+| Scale, position, rotation, opacity, and behind "more" the clip's own settings | `set`, or a keyframe at the playhead when it has some; the mark adds or takes one | keyframes at the playhead; a size keeps its proportion |
 | Previous and next keyframe | Answers `"at"` in ticks: the page puts the playhead there | keyframes at the playhead |
 | Curve, repeat, remove all keyframes | `ease`, `loop`, `clear` | keyframes at the playhead |
-| Filmed by hand, how much it moves | `held` | filmed by hand in the tab |
+| Handheld camera, its strength | `held` | filmed by hand in the tab |
 | Shake at the playhead, one more, strength, speed | `shake` | shakes at the playhead |
 | Motion blur, go along with a clip, with what, how much later | `blur`, `follow` with `keep` | a clip goes along with another one |
 | Nothing selected, locked, a sound | | the settings show what the selected clip can; a locked clip says so |

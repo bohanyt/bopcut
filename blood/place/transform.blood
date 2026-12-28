@@ -30,6 +30,7 @@ priv fn set_place(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
         }
         if feature.has(ask, "width") || feature.has(ask, "height") {
             let body = need_body(w, c)?
+            need_size(c, to, time_for(w, c))?
             let across: Option<f64> = if length_in(ask, "width", w.canvas.width)? is .Some(x) { .Some(x / (body.width * abs(to.scale_x))) } else { .None }
             let down: Option<f64> = if length_in(ask, "height", w.canvas.height)? is .Some(x) { .Some(x / (body.height * abs(to.scale_y))) } else { .None }
             to.scale_x *= across ?? down ?? 1.0
@@ -166,7 +167,7 @@ priv fn spread(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     }
     let v = feature.Values.new()
     v.number("gap", room)
-    placed_step(ask, p, w, "Spread clips", seated(w, goals)?, v)?
+    placed_step(ask, p, w, "Distribute clips", seated(w, goals)?, v)?
 }
 
 /// The whole clip in the frame, as large as goes.

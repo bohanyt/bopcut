@@ -14,6 +14,9 @@ Single colors, each -100 to 100: brightness, contrast, saturation, temperature, 
 == looks.greenscreen
 Takes a background of one color out. "similarity" (0 to 100) takes more of it.
 {"do":"looks.greenscreen","clip":"take","color":"#00b140","similarity":45}
+== looks.copy
+The look of one clip on others: its effects, blend mode and opacity.
+{"do":"looks.copy","clip":"take","to":["next"]}
 == looks.erase
 Takes a logo or a mark out of a video or an image. "area" is the box around it: left, top, width, height, as shares of the picture from 0 to 1.
 {"do":"looks.erase","clip":"take","area":[0.8,0.05,0.15,0.1]}

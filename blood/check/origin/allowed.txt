@@ -131,5 +131,27 @@ text Ripple
 text Mask
 text Blend
 
+# The names a person looks for in the settings of a clip, as docs/features.md and the help pages of other editors
+# have them.
+text Scale
+text Position
+text Rotation
+text Opacity
+text Fit
+text Fill
+text Center
+text Background
+text Feather
+text Ellipse
+text Blend mode
+text Stroke color
+text Stroke width
+text Corner radius
+text Font size
+text Letter spacing
+text Linear
+text Pop
+text Medium
+
 # A font's name. The styles Bold and Keyword of saved projects use it, so new ones have to say the same.
 text Montserrat

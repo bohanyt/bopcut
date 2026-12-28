@@ -1,14 +1,14 @@
-/// The tab of the settings for where the selected clips are: place, size, turn and how solid, the frame or a half of
-/// it, lining up, mirroring, layers, cropping, and how fast they play. `press.blood` does what a press or a typed
+/// The tab of the settings for where the selected clips are: scale, position, rotation and opacity, the frame or a
+/// half of it, aligning, mirroring, layers, cropping, and how fast they play. `press.blood` does what a press or a typed
 /// value asks for.
 namespace place
 
 /// The settings with a line at once. Those of a 3D scene are only there in one.
 priv const FIRST: [str; 8] = ["scale", "x", "y", "z", "turn", "turnX", "turnY", "opacity"]
-priv const FILLS: [(str, str, str); 5] = [("whole", "Fill the frame", "Penuhi bingkai"), ("top", "Top half", "Setengah atas"), ("bottom", "Bottom half", "Setengah bawah"), ("left", "Left half", "Setengah kiri"), ("right", "Right half", "Setengah kanan")]
-priv const LINES_UP: [(str, str, str); 6] = [("left", "Left", "Kiri"), ("center-x", "Middle", "Tengah"), ("right", "Right", "Kanan"), ("top", "Top", "Atas"), ("center-y", "Middle height", "Tengah tinggi"), ("bottom", "Bottom", "Bawah")]
-priv const CUTS: [(str, str, str); 4] = [("left", "Cut off left", "Potong kiri"), ("top", "Cut off top", "Potong atas"), ("right", "Cut off right", "Potong kanan"), ("bottom", "Cut off bottom", "Potong bawah")]
-priv const RAMPS: [(str, str, str); 5] = [("none", "None", "Tidak ada"), ("slow-in", "Slow from here on", "Pelan mulai dari sini"), ("slow-out", "Slow up to here", "Pelan sampai di sini"), ("fast-middle", "Fast in the middle", "Cepat di tengah"), ("slow-moment", "Slow moment here", "Pelan sebentar di sini")]
+priv const FILLS: [(str, str, str); 5] = [("whole", "Fill", "Penuhi frame"), ("top", "Top half", "Setengah atas"), ("bottom", "Bottom half", "Setengah bawah"), ("left", "Left half", "Setengah kiri"), ("right", "Right half", "Setengah kanan")]
+priv const LINES_UP: [(str, str, str); 6] = [("left", "Left", "Kiri"), ("center-x", "Center", "Tengah"), ("right", "Right", "Kanan"), ("top", "Top", "Atas"), ("center-y", "Middle", "Tengah vertikal"), ("bottom", "Bottom", "Bawah")]
+priv const CUTS: [(str, str, str); 4] = [("left", "Crop left", "Crop kiri"), ("top", "Crop top", "Crop atas"), ("right", "Crop right", "Crop kanan"), ("bottom", "Crop bottom", "Crop bawah")]
+priv const RAMPS: [(str, str, str); 5] = [("none", "None", "Tidak ada"), ("slow-in", "Slow from here on", "Pelan mulai dari sini"), ("slow-out", "Slow up to here", "Pelan sampai di sini"), ("fast-middle", "Fast in the middle", "Cepat di tengah"), ("slow-moment", "Slow down here", "Perlambat di sini")]
 
 priv const SHARE: animation.Slider = animation.Slider { least: 0.0, most: 99.0, step: 1.0, unit: "%", scale: 100.0 }
 priv const RATE: animation.Slider = animation.Slider { least: 0.1, most: 5.0, step: 0.05, unit: "x" }
@@ -51,38 +51,39 @@ priv fn place_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: projec
     if !s.is_3d() {
         let sized = !ids.any({ id => if s.clip(id) is .Some(c) { !has_size(ask, p, canvas, c) } else { true } })
         let fills = sized && !ids.any({ id => if s.clip(id) is .Some(c) { !can_fill(c) } else { true } })
-        sheet.title("size", "Size in the frame", "Ukuran di bingkai")
-        sheet.button("fit", "Fit inside", "Pas di bingkai", sized)
+        sheet.title("size", "Fit and fill", "Pas dan penuh")
+        sheet.button("fit", "Fit", "Pas di frame", sized)
         let held = half_of(ask, s, canvas, ids)
         for x in FILLS { one_of(mut sheet, "part:${x.0}", x.1, x.2, fills, fills && held == x.0) }
-        sheet.title("lines", "Line up", "Ratakan")
+        sheet.title("lines", "Align", "Ratakan")
         for x in LINES_UP { sheet.button("align:${x.0}", x.1, x.2, sized || is_middle(x.0)) }
     }
-    sheet.title("mirrors", "Mirror", "Cermin")
-    sheet.toggle("mirror", "Left to right", "Kiri ke kanan", all_mirrored(s, ids, true))
-    sheet.toggle("flip", "Upside down", "Atas ke bawah", all_mirrored(s, ids, false))
+    sheet.title("mirrors", "Mirror", "Cerminkan")
+    sheet.toggle("mirror", "Left to right", "Kiri-kanan", all_mirrored(s, ids, true))
+    sheet.toggle("flip", "Top to bottom", "Atas-bawah", all_mirrored(s, ids, false))
     let up = ids.any({ id => room_around(s, id).0 })
     let down = ids.any({ id => room_around(s, id).1 })
     sheet.title("layers", "Layer", "Lapisan")
-    sheet.button("layer:front", "To the top", "Paling atas", up)
-    sheet.button("layer:forward", "Up", "Naik", up)
-    sheet.button("layer:backward", "Down", "Turun", down)
-    sheet.button("layer:back", "To the bottom", "Paling bawah", down)
+    sheet.button("layer:front", "Bring to front", "Ke paling depan", up)
+    sheet.button("layer:forward", "Bring forward", "Maju selapis", up)
+    sheet.button("layer:backward", "Send backward", "Mundur selapis", down)
+    sheet.button("layer:back", "Send to back", "Ke paling belakang", down)
     sheet.put("space", "room", "", feature.Values.new())
-    sheet.button("reset", "Back to the middle", "Kembali ke tengah", true)
-    sheet.fold("placeMore", "Crop and stretch", "Potong dan regang", false)
+    sheet.button("reset", "Reset", "Reset", true)
+    steady_parts(mut sheet, s, ids)
+    sheet.fold("placeMore", "Crop, width and height", "Crop, lebar, dan tinggi", false)
     if !ids.any({ id => if s.clip(id) is .Some(c) { animation.is_text(c) } else { true } }) {
         for x in CUTS {
             let side = x.0.clone()
             sheet.number("crop:${side}", x.1, x.2, animation.same_number(s, ids) { c => cut_now(c, side) }, SHARE)
         }
-        if ids.any({ id => if s.clip(id) is .Some(c) { crop_of(c).is_some() } else { false } }) { sheet.button("uncrop", "Show all of it", "Tampilkan semuanya", true) }
+        if ids.any({ id => if s.clip(id) is .Some(c) { crop_of(c).is_some() } else { false } }) { sheet.button("uncrop", "Reset crop", "Reset crop", true) }
     }
     slider(mut sheet, p, s, ids, "scaleX", at)
     slider(mut sheet, p, s, ids, "scaleY", at)
     if ids.len() > 2 && !s.is_3d() {
-        sheet.button("spread:across", "Same room across", "Jarak rata mendatar", true)
-        sheet.button("spread:down", "Same room down", "Jarak rata menurun", true)
+        sheet.button("spread:across", "Distribute horizontally", "Bagi rata mendatar", true)
+        sheet.button("spread:down", "Distribute vertically", "Bagi rata vertikal", true)
     }
     point_parts(mut sheet, s, ids, at)
 }
@@ -93,7 +94,7 @@ priv fn is_slider(name: str) -> bool { name == "scaleX" || name == "scaleY" || F
 priv fn slider_for(name: str) -> animation.Slider { animation.slider_of(if name.starts_with("scale") { "scale" } else { name }, picture.Limits.NONE, false) }
 
 priv fn slider(mut sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, name: str, at: tempo.Time) {
-    let (en, id) = match name { "scaleX" => ("Width", "Lebar"), "scaleY" => ("Height", "Tinggi"), _ => animation.label_for(name) }
+    let (en, id) = match name { "scaleX" => ("Scale width", "Skala lebar"), "scaleY" => ("Scale height", "Skala tinggi"), _ => animation.label_for(name) }
     sheet.setting(p, s, ids, name, en, id, slider_for(name), at)
 }
 
@@ -168,11 +169,12 @@ priv fn pace_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>) 
     let list: Vec<animation.Item> = [animation.item(x.0, x.1, x.2) for x in RAMPS]
     if has_ramp { list.push(animation.item("own", "The one it has", "Yang sekarang")) }
     let now = animation.same_of(s, ids) { c => if retime_of(c).points.is_empty() { "none" } else { "own" } }
-    sheet.choice("ramp", "Change of speed", "Perubahan kecepatan", now, list)
+    sheet.choice("ramp", "Speed ramp", "Speed ramp", now, list)
+    pace_parts_drawn(mut sheet, s, ids)
     let files = turning(s, ids)
-    if !files.is_empty() { sheet.toggle("backwards", "Play backwards", "Putar mundur", all_backwards(s, files)) }
+    if !files.is_empty() { sheet.toggle("backwards", "Reverse", "Putar mundur", all_backwards(s, files)) }
     // At the speed of the recording there is no pitch to keep.
-    if ids.any({ id => if s.clip(id) is .Some(c) { c.retime.is_some() } else { false } }) { sheet.toggle("pitch", "Keep the pitch", "Nada tetap", all_keep_pitch(s, ids)) }
+    if ids.any({ id => if s.clip(id) is .Some(c) { c.retime.is_some() } else { false } }) { sheet.toggle("pitch", "Keep pitch", "Pertahankan nada", all_keep_pitch(s, ids)) }
 }
 
 /// The clips that can play their file from the other end.

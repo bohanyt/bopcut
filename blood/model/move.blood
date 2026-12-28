@@ -349,13 +349,12 @@ priv fn said_in(ask: std.json.DocNode, p: project.Project, at: Spot, c: project.
     let v = s.clip(voice.clip) ?? fail animation.stop(animation.NO_SCENE)
     let heard: Vec<(tempo.Time, tempo.Time, u64)> = []
     if !sent.is_empty() {
-        let speed = timeline.Speed.of(v.retime)
+        let (opens, closes) = timeline.file_part(v)
         for w in sent {
             let a = tempo.Time.seconds(w.start)
-            if a < v.trim_start { continue }
-            let from = v.start.add(speed.time_between(v.trim_start, a))
-            let to = v.start.add(speed.time_between(v.trim_start, tempo.Time.seconds(w.end).max(a)))
-            if from < v.end() { heard.push((from, to.min(v.end()), w.text.len())) }
+            if a < opens || a >= closes { continue }
+            let (from, to) = timeline.shown_part(v, a, tempo.Time.seconds(w.end).clamp(a, closes))
+            heard.push((from, to, w.text.len()))
         }
     } else {
         for place in s.clips_where({ x => x.links.caption_of == Option.Some(v.id.clone()) }) {
@@ -368,8 +367,8 @@ priv fn said_in(ask: std.json.DocNode, p: project.Project, at: Spot, c: project.
             }
         }
         if heard.is_empty() { fail animation.stop("What \"${name}\" says is not written down. Send text.caption for it first, or ${WORDS_FORM}") }
-        heard.sort_by_key { x => x.0.ticks }
     }
+    heard.sort_by_key { x => x.0.ticks }
     // From the timeline of the voice into the scene of the character.
     let through: Option<project.Clip> = .None
     if voice.scene != at.scene {

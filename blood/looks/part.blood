@@ -29,7 +29,7 @@ priv fn continued(p: project.Project, s: project.Scene, c: project.Clip, track: 
         .Video(_) => .Video,
         .Image(_) => .Video,
         .Compound { .. } => .Video,
-        _ => fail animation.stop("The clip before \"${c.id}\" has no picture to go on with. Send \"kind\":\"flash\" or \"dip\".").told("The clip before this one has no picture. Pick White flash or Through black.", "Klip sebelumnya tidak punya gambar. Pilih Kilat putih atau Lewat hitam."),
+        _ => fail animation.stop("The clip before \"${c.id}\" has no picture to go on with. Send \"kind\":\"flash\" or \"dip\".").told("The clip before this one has no picture. Pick Flash or Dip to black.", "Klip sebelumnya tidak punya gambar. Pilih Flash atau Dip ke hitam."),
     }
     let frame = p.settings.fps.grid().frame()
     let ends = timeline.media_time(before, before.end())
@@ -42,7 +42,7 @@ priv fn continued(p: project.Project, s: project.Scene, c: project.Clip, track: 
             let grid = p.settings.fps.grid()
             time = grid.floor(left)
             shortened = true
-            if time < frame.times(2) { fail animation.stop("\"${from}\" has nothing left after the cut to go on with. Send \"kind\":\"flash\" or \"dip\", or trim its end first.").told("Nothing is left of the clip before the cut. Shorten its end, or pick White flash or Through black.", "Klip sebelum potongan sudah habis. Pendekkan ujungnya, atau pilih Kilat putih atau Lewat hitam.") }
+            if time < frame.times(2) { fail animation.stop("\"${from}\" has nothing left after the cut to go on with. Send \"kind\":\"flash\" or \"dip\", or trim its end first.").told("Nothing is left of the clip before the cut. Shorten its end, or pick Flash or Dip to black.", "Klip sebelum potongan sudah habis. Pendekkan ujungnya, atau pilih Flash atau Dip ke hitam.") }
         }
     }
     let canvas = s.canvas ?? p.settings.canvas
@@ -59,7 +59,7 @@ priv fn continued(p: project.Project, s: project.Scene, c: project.Clip, track: 
     let edits: Vec<project.Edit> = []
     if way.x != 0.0 || way.y != 0.0 {
         if c.animations.any({ a => a.path == "transform.positionX" || a.path == "transform.positionY" }) {
-            fail animation.stop("\"${c.id}\" moves by keyframes of its own, and a slide would move it too. Send another \"kind\", such as crossfade, or animation.clear with \"set\":[\"x\",\"y\"] first.").told("This clip moves by keyframes already. Pick a transition that doesn't slide, such as Dissolve.", "Klip ini sudah bergerak dengan keyframe. Pilih transisi yang tidak menggeser, misalnya Larut.")
+            fail animation.stop("\"${c.id}\" moves by keyframes of its own, and a slide would move it too. Send another \"kind\", such as crossfade, or animation.clear with \"set\":[\"x\",\"y\"] first.").told("This clip moves by keyframes already. Pick a transition that doesn't slide, such as Crossfade.", "Klip ini sudah bergerak dengan keyframe. Pilih transisi yang tidak menggeser, misalnya Crossfade.")
         }
         if animation.is_locked(s, c.id) { fail animation.stop("\"${c.id}\" is locked, and a slide would move it. Send another \"kind\", such as crossfade.").told("This clip is locked. Unlock it first.", "Klip ini dikunci. Buka kuncinya dulu.") }
         let comes = c.clone()

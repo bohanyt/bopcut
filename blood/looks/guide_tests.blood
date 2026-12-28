@@ -1,7 +1,7 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, and runs.
 namespace looks
 
-priv const GUIDE: [str; 11] = [
+priv const GUIDE: [str; 12] = [
     r#"{"do":"looks.effect","clip":"title","effect":"glow","intensity":60}"#,
     r#"{"do":"looks.effect","effect":"vignette","from":3,"seconds":2}"#,
     r#"{"do":"looks.remove","clip":"title","effect":"glow"}"#,
@@ -12,6 +12,7 @@ priv const GUIDE: [str; 11] = [
     r#"{"do":"looks.mask","clip":"take","shape":"ellipse","width":0.5,"height":0.5,"feather":20}"#,
     r#"{"do":"looks.mask","clip":"next","shape":"freeform","points":[[-0.3,0.3],[0,-0.3],[0.3,0.3]]}"#,
     r#"{"do":"looks.transition","clip":"next","kind":"whip","seconds":0.4}"#,
+    r#"{"do":"looks.copy","clip":"take","to":["next"]}"#,
     r#"{"do":"looks.transition","all":true,"kind":"crossfade","seconds":0.5}"#,
 ]
 

@@ -120,6 +120,7 @@ priv fn put_by_point(ask: std.json.DocNode, w: Work, c: project.Clip, other: Opt
         if abs(flat.turn) > 158.0 { notes.push("\"${c.id}\" is upside down now. Are the two points of \"point\" and \"its\" in the same order?") }
     }
     if length_in(ask, "width", abs(ground.width))? is .Some(width) {
+        need_size(c, flat, time)?
         let times = width / (whole_x * abs(flat.scale_x))
         flat.scale_x *= times
         flat.scale_y *= times
@@ -205,6 +206,11 @@ priv fn note_layers(s: project.Scene, clip: str, on: str, mut notes: Vec<str>) {
     if layer_of(s, clip) is .Some(mine) && layer_of(s, on) is .Some(theirs) && mine > theirs { notes.push("\"${clip}\" lies under \"${on}\". Send place.order {\"clip\":\"${clip}\",\"above\":\"${on}\"} to see it.") }
 }
 
+/// A clip of size 0, or one that goes with such a clip, gets no other size by a width.
+priv fn need_size(c: project.Clip, now: picture.Place, time: tempo.Time) fails { animation.Stop } {
+    if abs(now.scale_x) < 0.000001 || abs(now.scale_y) < 0.000001 { fail animation.stop("\"${c.id}\" has no size at ${animation.sec(time)} s, by itself or with the clip it goes with. Send another \"at\", or leave \"width\" out.") }
+}
+
 /// The clip next to another one, middle by middle.
 priv fn put_beside(ask: std.json.DocNode, w: Work, c: project.Clip, other: str) -> project.Clip fails { animation.Stop } {
     need_flat(w, "Send \"on\" with a \"point\" of the clip.")?
@@ -219,6 +225,7 @@ priv fn put_beside(ask: std.json.DocNode, w: Work, c: project.Clip, other: str) 
     let goal = place_now(w, at_largest(timeline.stilled(c), time.sub(c.start).ticks.to_f64()))
     let own = need_body(w, c)?
     if length_in(ask, "width", body.whole_width * abs(there.scale_x))? is .Some(width) {
+        need_size(c, goal, time)?
         let times = width / (own.whole_width * abs(goal.scale_x))
         goal.scale_x *= times
         goal.scale_y *= times

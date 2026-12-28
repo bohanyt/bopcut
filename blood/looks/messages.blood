@@ -18,6 +18,7 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
         "outline" => put_effect(ask, p, .Some("outline"))?,
         "erase" => erase(ask, p)?,
         "look" => put_look(ask, p)?,
+        "copy" => copy(ask, p)?,
         "switch" => switch_effect(ask, p)?,
         "order" => order(ask, p)?,
         "mask" => put_mask(ask, p)?,
@@ -32,7 +33,7 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
     }
 }
 
-priv const LINES: [str; 15] = [
+priv const LINES: [str; 16] = [
     r#"effect {"clip":"a1","effect":"blur","intensity":40}: an effect on a clip, or new settings for the one it has; "new":true adds a second one"#,
     r#"effect {"effect":"vignette","from":3,"seconds":2}: over everything under the texts for a part of the timeline"#,
     r#"look {"clip":"a1","look":"warm"}: a few effects at once; "none" takes them off"#,
@@ -44,6 +45,7 @@ priv const LINES: [str; 15] = [
     r#"mask {"clip":"a1","shape":"ellipse","width":0.5,"height":0.5,"feather":20}: shows only that part; "inverted":true the rest; "how" with "new":true combines a second one"#,
     r#"blend {"clip":"a1","blend":"screen"}; opacity {"clip":"a1","opacity":0.5}"#,
     r#"transition {"clip":"b1","kind":"crossfade","seconds":0.5}: into the clip after a cut; "all":true for every cut; "kind":"none" takes it away"#,
+    r#"copy {"clip":"a1","to":["b1","b2"]}: its effects, blend mode and opacity on other clips"#,
     r#"switch {"clip":"a1","effect":"blur","on":false}; order {"clip":"a1","effects":["blur","glow"]}"#,
     r#"remove {"clip":"a1","effect":"blur"} or {"clip":"a1","mask":"ellipse"}; "all":"effects", "all":"masks", or "all":true for both"#,
     r#"read {"clip":"a1"}: what a clip has"#,

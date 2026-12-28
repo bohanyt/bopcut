@@ -23,8 +23,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | `place.attach`, `place.detach` | `to` (a clip, or `controller`) |
 | `place.follow` | `video`; `point` (`[x, y]` at the second `at`) and `box` (`[width, height]`), or `points` (`[second, x, y, size, turn]`, or `[second]` where the point isn't seen); `on`, `size`, `turn`, `from` |
 | `place.reverse` | `on` |
-| `place.stabilize` | `on`, `strength` (`light`, `medium`, `strong`), `edges` (zooms in to hide them) |
-| `place.wanted`, `place.made` | For a host: the files to make, and putting one in with `media` and what `wanted` said |
+| `place.stabilize` | `on`, `strength` (`light`, `medium`, `strong`), `edges` (`false`: does not zoom in to hide them); `shake`, what was measured |
 | `place.drag` | `dx`, `dy`, or the pointer's `from` and `to`; `line` for straight on |
 | `place.resize` | `handle` (`top-left`, `right`, ...), `from` and `to`, or `times` |
 | `place.turn` | `by`, or `from` and `to` |
@@ -36,7 +35,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 
 **Sizes.** A project doesn't say how large a file is, nor how large a text is drawn. The server adds the sizes of the files itself (`wants.txt`), so an agent sends none. Another host adds them to the message: `"sizes"` has the pixels of a file by the id of the media, or the size of a text at scale 1 by the id of its clip; `"areas"` the part `[left,top,right,bottom]` of a clip that has something in it, for a compound clip that is mostly empty. Where a size is needed and missing, the refusal says which one to send.
 
-**The tab.** `panel.blood` says what stands in the settings of a selected clip: size, place, turn and how solid, each with its keyframe at the playhead; fitting the frame, filling it or a half of it; lining up, mirror, layers, and behind "more" crop, width and height, and the speed. `press.blood` does a press with the messages above, as one step of a person; the speed goes by the rules of `timeline`, as `agent.speed` does. The page gets the sizes of the files from the server. For a text, whose size only the page knows, it can send `"sizes"` along; without it a text lines up with the middle only.
+**The tab.** `panel.blood` says what stands in the settings of a selected clip: scale, position, rotation and opacity, each with its keyframe at the playhead; fitting the frame, filling it or a half of it; lining up, mirror, layers, and behind "more" crop, width and height, and the speed. `press.blood` does a press with the messages above, as one step of a person; the speed goes by the rules of `timeline`, as `agent.speed` does. The page gets the sizes of the files from the server. For a text, whose size only the page knows, it can send `"sizes"` along; without it a text lines up with the middle only.
 
 **A point that has to be measured.** `place.follow` with a `point` and no `points` changes nothing yet. It answers
 
@@ -48,9 +47,17 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 
 **Backwards.** The clip plays its own file from the other end, so nothing is made or waited for. The setting `place.back` marks it (`timeline/back.blood`), and `picture` reads the file accordingly. The length of the file has to be known.
 
-**Follow a point.** For one selected clip with a video under it (or over it) at the playhead, `point.blood` offers the part `pick` with the id of that video in `clip`. A click comes back as `typed` with "x y" from 0 to 1, and the answer is that of `place.follow`: what to measure, and the message to send then. "Let it go" detaches it.
+**Follow a point.** For one selected clip with a video under it (or over it) at the playhead, `point.blood` offers the part `pick` with the id of that video in `clip`. A click comes back as `typed` with "x y" from 0 to 1, and the answer is that of `place.follow`: what to measure, and the message to send then. "Stop following" detaches it.
 
-**Files that are made.** Keeping steady needs another file. The clip only says so, in settings that begin with `place.`; `place.wanted` lists the files, each made from a part of the clip's own with a second more on both sides; `place.made` puts it in. A later wish is made from the clip's own file again, and taking it back needs none. All seconds are those of the file, also where the clip plays it backwards.
+**Steady.** No other file is made. `place.stabilize` on a video that was not measured yet changes nothing and answers
+
+```json
+{"needs":["shake"],"clip":"clip","media":"film","from":4,"to":10,"send":{"do":"place.stabilize","scene":"s","clip":"clip","strength":"medium","edges":true}}
+```
+
+`from` and `to` are seconds of the file, a second more than the clip plays on both sides. Who measures sends `send` again with `"shake"`: a row `[seconds of the file, x, y, turn, scale]` for each picture, how it moved since the one before, or `[seconds]` where nobody knows. A single row like that is a cut to another scene, several within half a second are a flash. The clip keeps this way of the camera, so another strength needs no measuring, nor does a clip that was split, trimmed to less, slowed down or turned around.
+
+`smooth.blood` works out how each picture has to be moved: a bell curve of up to 0.3, 0.6 or 1.2 seconds over the way, less where the camera swings, so that the picture is enlarged at most 1.08, 1.14 or 1.25 times. One zoom is for the whole clip. `picture` puts the move of the picture that is shown into the look, as the effect `steady`: `x`, `y` (shares of the whole picture of the file, to the right and down), `turn` (degrees clockwise) and `scale`, both about its middle and before the move. It comes after `erase` and before all other effects; what the moved picture doesn't cover is empty. A point that is followed (`place.follow` with `path`) is put where the steady picture has it; one that was followed before the clip was made steady has to be picked again.
 
 **Refusals.** An agent gets the line that names the field and what to send. A press in a panel (or any message with `"lang"`) gets a few plain words in that language: `animation/plain.blood`, and `told` behind a refusal.
 
@@ -107,12 +114,14 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | Following a point, few keyframes, dragging it, letting go | a clip stays by a point of a video, with few keyframes; a point that is not measured yet, and its way in seconds of the file; on the point, growing and turning with it |
 | The point is covered | a clip waits where the point is lost, and jumps to it when it is back |
 | Pick the point again | a new pick goes on from a second and leaves what was before |
-| Reverse and stabilize | a clip plays its own file backwards, and forwards again; steady and backwards go together; a steady file starts where its part does, and an old one is refused |
+| Reverse | a clip plays its own file backwards, and forwards again |
+| Stabilize: what to measure, strengths, edges, off, cuts and flashes, a swing | `steady_tests` |
 | Locked clips, a person's changes, settings that follow | a locked clip, and what a person set on an agent's clip; a setting that goes as that of another clip is not changed here |
 | Whatever is sent, nothing breaks, and undo gives the bytes of before | an odd message is answered with a line, and never with a step that can't be made; steps in any order can all be taken back |
 | The sizes of files that the server adds are enough | the sizes of the files that the server adds are enough, and those of the caller go first |
 | A field of the wrong kind is refused, and never read as if it were absent | a field of the wrong kind is refused by its name, and never passed over |
 | The tab for place and size: what it shows, and each press | `panel_tests` |
+| The speed drawn as a line: x is the part of the file that plays, y 0 is 0.2x, 0.5 is 1x, 1 is 5x | the speed is a line that is drawn |
 | Following a point from the tab | a click in the video asks for the way of that point |
 | Refusals say what to send | a wrong message is refused with one line that says what to send |
 
@@ -120,5 +129,5 @@ In `timeline`: keyframes at the playhead, loops, sizes that never go through not
 
 Not here:
 
-- Measuring a point, reversing and steadying a file, and looking at files side by side (#2284): they read pictures, which no package can.
+- Measuring a point or the shake of a camera, and looking at files side by side (#2284): they read pictures, which no package can.
 - The handles of masks, and sizes of a text by its font: those are of the packages for looks and text.

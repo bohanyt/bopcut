@@ -105,10 +105,10 @@ priv fn look_at(stage: Stage, c: project.Clip, time: f64, size: Option<project.S
     let quad: Option<Quad> = if size is .Some(s) { .Some(quad_of(place, s, stage.canvas)) } else { .None }
     if worn_by(stage, c) is .Some(clip) {
         // Its keyframes are over: they stay as they are where the clip ends.
-        wear(mut look, stage, clip, clip.duration.ticks.to_f64(), time, quad)
+        wear(mut look, stage, clip, clip.duration.ticks.to_f64(), time, quad, still_at(c, clip, local))
         if blur_of_part(c, clip) is .Some(e) { look.effects.push(effect_at(e.kind, e.params, c.animations, "effects.${e.id}.params.", local, local)) }
     } else {
-        wear(mut look, stage, c, local, time, quad)
+        wear(mut look, stage, c, local, time, quad, still_at(c, c, local))
     }
     if preset.blur > 0.0 {
         let settings = project.Params.new()
@@ -137,8 +137,8 @@ priv fn seen_by(hand: Hand, place: Place, canvas: project.Size) -> Place {
     at
 }
 
-/// Puts the effects and masks of `c` on a look, with their keyframes at `local`.
-priv fn wear(mut look: Look, stage: Stage, c: project.Clip, local: f64, time: f64, quad: Option<Quad>) {
+/// Puts the effects and masks of `c` on a look, with their keyframes at `local`. `still`: how its picture is kept steady.
+priv fn wear(mut look: Look, stage: Stage, c: project.Clip, local: f64, time: f64, quad: Option<Quad>, still: Option<Still>) {
     let on = time - c.start.ticks.to_f64()
     // A box that covers a mark lies on the picture as it was filmed, so it goes before all that moves or colours it.
     // Then the one that has to see the colours as they were filmed.
@@ -148,6 +148,15 @@ priv fn wear(mut look: Look, stage: Stage, c: project.Clip, local: f64, time: f6
             let now = effect_at(e.kind, e.params, c.animations, "effects.${e.id}.params.", local, on)
             if turn == 0 && (now.settings.number("amount") ?? 1.0) < 0.5 { continue }
             look.effects.push(move now)
+        }
+        // A box over a mark goes with the picture as it is kept steady, and all else sees the steady picture.
+        if turn == 0 && still is .Some(lies) {
+            let settings = project.Params.new()
+            settings.set("x", .Number(lies.x))
+            settings.set("y", .Number(lies.y))
+            settings.set("turn", .Number(lies.turn))
+            settings.set("scale", .Number(lies.scale))
+            look.effects.push(EffectNow { kind: "steady", settings })
         }
     }
     look.masks = masks_at(c, local, stage.canvas, quad)

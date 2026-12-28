@@ -51,12 +51,12 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     if animation.after_word(key, "drop:") is .Some(name) {
         v.text("effect", name)
         send_to(mut t, "remove", v)?
-        return t.done("Take off")
+        return t.done("Remove")
     }
     if animation.after_word(key, "unmask:") is .Some(name) {
         v.text("mask", name)
         send_to(mut t, "remove", v)?
-        return t.done("Take off")
+        return t.done("Remove")
     }
     for (word, is_before) in [("up:", true), ("down:", false)] {
         let name = animation.after_word(key, word) ?? continue
@@ -81,7 +81,17 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             return erase(doc.root(), p)?
         }
         send_to(mut t, "erase", v)?
-        return t.done("Remove a mark")
+        return t.done("Remove a logo or text")
+    }
+    if key == "likeFirst" || key == "likeTrack" {
+        let to: Vec<str> = if key == "likeTrack" { track_mates(s, own[0]) } else { [id.clone() for id in own if id != own[0]] }
+        if to.is_empty() { return .Unknown }
+        let one = feature.Values.new()
+        one.text("scene", s.id)
+        one.text("clip", own[0])
+        one.json("to", animation.names_json(to))
+        send_to(mut t, "copy", one)?
+        return t.done("Copy look")
     }
     if key == "erase" {
         let able: Vec<str> = [id.clone() for id in own if can_key(s, id)]
@@ -92,7 +102,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         v.flag("new", true)
         v.json("area", "[0.4,0.4,0.2,0.2]")
         send_to(mut t, "erase", v)?
-        return t.done("Remove a mark")
+        return t.done("Remove a logo or text")
     }
     if animation.after_word(key, "has:") is .Some(kind) {
         let name = special(s, own, kind) ?? return .Unknown
@@ -108,7 +118,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             }
         }
         send_to(mut t, if name.is_empty() { "effect" } else { "remove" }, v)?
-        return t.done(if name.is_empty() { "Add effect" } else { "Take off" })
+        return t.done(if name.is_empty() { "Add effect" } else { "Remove" })
     }
     // A switch among the settings of an effect, a mask or a layer.
     let (list, name, setting) = parts_in(key) ?? return .Unknown
@@ -304,7 +314,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
         "blend" => {
             v.text("blend", value)
             send_to(mut t, "blend", v)?
-            return t.done("Blend clips")
+            return t.done("Blend mode")
         }
         "lut" => {
             put_lut(mut t, s, ids, value)?
@@ -319,7 +329,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
                     gone.text("all", "masks")
                     send_to(mut t, "remove", gone)?
                 }
-                if value == "none" { return t.done("Take off") }
+                if value == "none" { return t.done("Remove") }
             }
             v.text("shape", value)
             v.flag("new", true)
@@ -340,17 +350,29 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     if animation.after_word(key, "area:") is .Some(name) {
         let numbers: Vec<f64> = []
         for word in std.text.split(value.replace(",", " "), " ") { if !word.is_empty() { numbers.push(sheet.typed_number(word, 1.0)?) } }
-        let b = area_of(numbers) ?? fail sheet.stop("Draw a box around the mark.", "Gambar kotak di sekeliling tandanya.")
+        let b = area_of(numbers) ?? fail sheet.stop("Draw a box around the logo or text.", "Gambar kotak di sekeliling logo atau teksnya.")
         v.text("effect", name)
         v.json("area", said_area(b, ","))
         send_to(mut t, "erase", v)?
-        return t.done("Remove a mark")
+        return t.done("Remove a logo or text")
+    }
+    if animation.after_word(key, "maskArea:") is .Some(name) {
+        drag_mask(mut t, sheet, p, s, ids, name, at, value)?
+        return t.done("Change mask")
+    }
+    if animation.after_word(key, "keyColor:") is .Some(name) {
+        // "x y #rrggbb": the color that was clicked, as it is in the file.
+        let color = ""
+        for word in std.text.split(value, " ") { if word.starts_with("#") { color = word.clone() } }
+        if picture.Color.read(color).is_none() { fail sheet.stop("Click the background in the picture.", "Klik latarnya di gambar.") }
+        t.set(sheet, p, s, ids, "effects.${name}.color", at, .Text(color))?
+        return t.done("Set color")
     }
     if animation.after_word(key, "fill:") is .Some(name) {
         v.text("effect", name)
         v.text("fill", value)
         send_to(mut t, "erase", v)?
-        return t.done("Remove a mark")
+        return t.done("Remove a logo or text")
     }
     if animation.after_word(key, "how:") is .Some(name) {
         v.text("mask", name)
@@ -367,7 +389,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
             // A curve left as it is needs no effect.
             if json == (if x.rest is .Number(n) { animation.exact(n) } else { feature.quoted(value_said(x.rest)) }) { return t.done("Change effect") }
             put_setting(mut t, s, ids, "effect", "", kind, x.key, json)?
-            return t.done("Set ${animation.label_for(x.key).0.lower()}")
+            return t.done(animation.step_for(x.key))
         }
         return .Unknown
     }
@@ -376,7 +398,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     let kind = kind_under(c, list, name) ?? return .Unknown
     for x in settings_for(if list == "masks" { .Mask } else { .Effect }, kind) {
         if x.key != setting { continue }
-        let label = "Set ${animation.label_for(setting).0.lower()}"
+        let label = animation.step_for(setting)
         let is_color = if x.rest is .Text(text) { picture.Color.read(text).is_some() } else { false }
         if x.rest is .Number(_) || is_color {
             // A color can only be a color: taking it away is no change.

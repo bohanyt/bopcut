@@ -237,8 +237,9 @@ priv struct Said { from: tempo.Time, to: tempo.Time }
 /// So much of a word may be missing at a cut, in seconds.
 priv const SPARE: f64 = 0.05
 
-/// Whether the clip is heard, on its track too.
+/// Whether the words in the file of the clip are heard: on its track too, and not backwards, when nobody knows a word.
 priv fn is_heard(t: project.Track, c: project.Clip) -> bool {
+    if timeline.is_backwards(c) { return false }
     if t.hidden || t.muted || c.hidden || c.params.flag("muted") == .Some(true) { return false }
     match c.content {
         .Video(_) => c.source_audio,

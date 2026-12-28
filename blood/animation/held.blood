@@ -48,7 +48,7 @@ priv fn held_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
     let now = same_of(s, ids) { c => held_now(c) }
     let ways = items_of(HELD_LIKE)
     if now == "video" { ways.push(item("video", "As in a video", "Seperti di video")) }
-    sheet.choice("held", "Filmed by hand", "Direkam pakai tangan", now, ways)
+    sheet.choice("held", "Handheld camera", "Kamera di tangan", now, ways)
     if now == "none" || now.is_empty() { return }
-    sheet.number("heldFar", "How much it moves", "Seberapa goyang", same_number(s, ids) { c => c.params.number("held.strength") ?? 1.0 }, HELD_STRENGTH)
+    sheet.number("heldFar", "Handheld strength", "Kekuatan goyangan", same_number(s, ids) { c => c.params.number("held.strength") ?? 1.0 }, HELD_STRENGTH)
 }

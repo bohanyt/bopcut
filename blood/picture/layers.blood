@@ -255,7 +255,7 @@ priv fn is_said(key: str) -> bool {
     match key {
         "opacity" | "blendMode" | "motionBlur" | "volume" | "fadeIn" | "fadeOut" | "muted" | "pitch" | "audioEffect" | "audioEffectAmount" | "box.shape" | "box.fit" => true,
         "transform.faceCamera" | "transform.castShadow" | "transform.receiveShadow" => false,
-        _ => key.starts_with("transform.") || key.starts_with("shake.") || key.starts_with("held.") || key.starts_with("animation.") || key.starts_with("transition."),
+        _ => key.starts_with("transform.") || key.starts_with("shake.") || key.starts_with("held.") || key.starts_with("steady.") || key.starts_with("animation.") || key.starts_with("transition."),
     }
 }
 

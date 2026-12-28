@@ -286,6 +286,14 @@ priv fn spots_in(ask: std.json.DocNode, grid: tempo.Grid, c: project.Clip, video
             if numbers.len() > 3 { x.size = numbers[3] }
             if numbers.len() > 4 { x.turn = numbers[4] }
             if !(x.size > 0.0 && x.size < 1000.0 && abs(x.turn) < 100000.0) { fail animation.stop(wanted) }
+            // A picture that is kept steady shows the point elsewhere than the file has it.
+            if in_file && picture.still_at(video, video, time.sub(video.start).ticks.to_f64()) is .Some(still) {
+                let there = still.moved(x.x, x.y)
+                x.x = there.0
+                x.y = there.1
+                x.size *= still.scale
+                x.turn += still.turn
+            }
         }
         out.push(x)
     }

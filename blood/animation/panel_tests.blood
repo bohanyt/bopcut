@@ -49,7 +49,7 @@ test "the settings show what the selected clip can, and nothing without one" {
     let said = match message(c.project, "panel", asked(r#""hook""#, 120000, "")) { .Says { values, .. } => values.clone(), _ => "" }
     assert said.contains("typewriter") && said.contains("\"Masuk\"") == false
     let id = match message(c.project, "panel", r#"{"place":"settings","clips":["hook"],"at":0,"lang":"id"}"#) { .Says { values, .. } => values.clone(), _ => "" }
-    assert id.contains("\"Masuk\"") && id.contains("Mesin ketik")
+    assert id.contains("\"Masuk\"") && id.contains("Mesin tik")
 }
 
 test "in, out and both at once, with their length" {
@@ -82,7 +82,7 @@ test "keyframes at the playhead, and the way from one to the next" {
     let c = project.Client.alone(film())
     // "dot" starts at 1 s: a second into it is 2 s of the timeline.
     assert pressed(mut c, r#""dot""#, 120000, "keyed x").starts_with("ok") && count(c, "dot", "x") == 1
-    assert wrote(mut c, r#""dot""#, 240000, "x", "300") == "ok Set left and right" && count(c, "dot", "x") == 2 && near(at(c, "dot", "x", 0.5), 150.0)
+    assert wrote(mut c, r#""dot""#, 240000, "x", "300") == "ok Set position X" && count(c, "dot", "x") == 2 && near(at(c, "dot", "x", 0.5), 150.0)
     let parts = shown(c, asked(r#""dot""#, 240000, ""))
     assert parts.contains("|number x=300+|number y=0-|") && parts.contains("|button before=|button after=|") && parts.contains("|choice repeat=none|button clear=|")
     // The page puts the playhead where the answer says.
@@ -90,7 +90,7 @@ test "keyframes at the playhead, and the way from one to the next" {
     assert back == "{\"at\":120000}"
     let on = match message(c.project, "press", asked(r#""dot""#, 240000, "after")) { .Says { values, .. } => values.clone(), _ => "a step" }
     assert on.is_empty()
-    assert wrote(mut c, r#""dot""#, 120000, "curve", "ease-in") == "ok Ease" && at(c, "dot", "x", 0.5) < 149.0
+    assert wrote(mut c, r#""dot""#, 120000, "curve", "ease-in") == "ok Easing" && at(c, "dot", "x", 0.5) < 149.0
     assert shown(c, asked(r#""dot""#, 120000, "")).contains("|choice curve=ease-in|")
     assert wrote(mut c, r#""dot""#, 120000, "repeat", "mirror") == "ok Loop" && shown(c, asked(r#""dot""#, 120000, "")).contains("|choice repeat=mirror|")
     // Past the clip a setting with keyframes can't be set.
@@ -103,7 +103,7 @@ test "keyframes at the playhead, and the way from one to the next" {
 test "a size keeps its proportion, and a value without keyframes needs no playhead" {
     let c = project.Client.alone(film())
     let _ = send(mut c, "set", r#"{"clip":"box","set":"scaleX","value":2}"#)
-    assert wrote(mut c, r#""box""#, 1200000, "scale", "100") == "ok Set size"
+    assert wrote(mut c, r#""box""#, 1200000, "scale", "100") == "ok Set scale"
     assert number(c, "box", "transform.scaleX") == 1.0 && number(c, "box", "transform.scaleY") == 0.5
     assert wrote(mut c, r#""box""#, 0, "fill", "#ff0000") == "ok Set fill color" && text(c, "box", "fill") == "#ff0000"
     assert pressed(mut c, r#""box""#, 0, "keyed fill").starts_with("ok") && shown(c, asked(r#""box""#, 0, "")).contains("|color fill=#ff0000+|")
@@ -158,7 +158,7 @@ test "a person is told in plain words what an agent gets as a line to send" {
     let keys: Vec<(str, str)> = [
         ("keyed x", ""), ("keyed scale", ""), ("keyed volume", ""), ("keyed fill", ""), ("blur", ""), ("on", ""), ("x:follow", ""),
         ("in", "typewriter"), ("in", "pop"), ("in", "nothing"), ("combo", "pop"), ("inTime", "x"), ("loop", "float"), ("loop", "nothing"),
-        ("repeat", "loop"), ("repeat", "mirror"), ("curve", "bounce"), ("shake", "hit"), ("shake", "nothing"), ("held", "nothing"), ("held", "jolt"), ("heldFar", "900"), ("shakeFar", ""),
+        ("repeat", "loop"), ("repeat", "mirror"), ("curve", "bounce"), ("shake", "hit"), ("shake", "nothing"), ("held", "nothing"), ("held", "jolt"), ("heldFar", "900"), ("shutter", "x"), ("shakeFar", ""),
         ("follow", "box"), ("follow", "dot"), ("follow", "take"), ("follow", "gone"), ("followLate", "3"), ("x", "40"), ("scale", "-5"), ("opacity", "abc"), ("volume", "3"), ("fill", "red"),
     ]
     assert odd_words(c, ["hook", "box", "dot", "late", "take", "song", "gone"], keys, [0, 60000, 9000000]) == ""
@@ -168,9 +168,9 @@ test "a person is told in plain words what an agent gets as a line to send" {
 
 test "a typed number is held to what the setting can have" {
     let c = project.Client.alone(film())
-    assert wrote(mut c, r#""box""#, 0, "scale", "-500") == "ok Set size" && number(c, "box", "transform.scaleX") == 0.01 && number(c, "box", "transform.scaleY") == 0.01
+    assert wrote(mut c, r#""box""#, 0, "scale", "-500") == "ok Set scale" && number(c, "box", "transform.scaleX") == 0.01 && number(c, "box", "transform.scaleY") == 0.01
     assert wrote(mut c, r#""box""#, 0, "opacity", "250") == "ok Set opacity" && number(c, "box", "opacity") == 1.0
-    assert wrote(mut c, r#""box""#, 0, "turn", "1e12") == "ok Set turn" && number(c, "box", "transform.rotate") == 36000.0
+    assert wrote(mut c, r#""box""#, 0, "turn", "1e12") == "ok Set rotation" && number(c, "box", "transform.rotate") == 36000.0
     assert shown(c, asked(r#""box""#, 0, "")).contains("|number scale=1-|")
 }
 
@@ -185,14 +185,21 @@ test "a locked clip says so in the language of the page, and a press is a person
     let q = film()
     q.scenes[0].tracks.overlay[2].clips[0].agent_id = .Some("dot")
     let d = project.Client.alone(q)
-    assert wrote(mut d, r#""dot""#, 120000, "x", "40") == "ok Set left and right"
+    assert wrote(mut d, r#""dot""#, 120000, "x", "40") == "ok Set position X"
     assert send(mut d, "set", r#"{"clip":"dot","set":"x","value":0}"#).starts_with("A person set ")
 }
 
 test "filmed by hand in the tab, and how much it moves" {
     let c = project.Client.alone(film())
-    assert wrote(mut c, r#""box""#, 0, "held", "walk") == "ok Held by hand" && shown(c, asked(r#""box""#, 0, "")).contains("|choice held=walk|number heldFar=100|")
-    assert wrote(mut c, r#""box""#, 0, "heldFar", "900") == "ok Held by hand" && number(c, "box", "held.strength") == 2.0
-    assert wrote(mut c, r#""box""#, 120000, "held", "jolt") == "ok Held by hand" && number(c, "box", "held.start") == 1.0
-    assert wrote(mut c, r#""box""#, 0, "held", "none") == "ok Held by hand" && shown(c, asked(r#""box""#, 0, "")).contains("|choice held=none|more")
+    assert wrote(mut c, r#""box""#, 0, "held", "walk") == "ok Handheld camera" && shown(c, asked(r#""box""#, 0, "")).contains("|choice held=walk|number heldFar=100|")
+    assert wrote(mut c, r#""box""#, 0, "heldFar", "900") == "ok Handheld camera" && number(c, "box", "held.strength") == 2.0
+    assert wrote(mut c, r#""box""#, 120000, "held", "jolt") == "ok Handheld camera" && number(c, "box", "held.start") == 1.0
+    assert wrote(mut c, r#""box""#, 0, "held", "none") == "ok Handheld camera" && shown(c, asked(r#""box""#, 0, "")).contains("|choice held=none|more")
+}
+
+test "how long the trail of motion blur is, for the whole project" {
+    let c = project.Client.alone(film())
+    assert !shown(c, asked(r#""box""#, 0, "")).contains("shutter")
+    assert pressed(mut c, r#""box""#, 0, "blur").starts_with("ok") && shown(c, asked(r#""box""#, 0, "")).contains("|switch blur=on|number shutter=180|")
+    assert wrote(mut c, r#""box""#, 0, "shutter", "900") == "ok Motion blur" && c.project.settings.shutter_angle == .Some(360.0)
 }

@@ -225,3 +225,21 @@ test "odd messages are refused and never trap" {
     }
     assert send(mut c, "sparkle", "{}") == "unknown"
 }
+
+test "the look of a clip goes to others" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "look", r#"{"clip":"one","look":"noir"}"#)
+    let _ = send(mut c, "effect", r#"{"clip":"one","effect":"blur","intensity":40}"#)
+    let _ = send(mut c, "blend", r#"{"clip":"one","blend":"screen"}"#)
+    let _ = send(mut c, "erase", r#"{"clip":"one","area":[0,0,0.1,0.1]}"#)
+    let _ = send(mut c, "look", r#"{"clip":"two","look":"vhs"}"#)
+    assert send(mut c, "copy", r#"{"clip":"one","to":["two","hey"]}"#) == r#"ok {"clips":["two","hey"]}"#
+    // The filter takes the place of the other one, and the box stays with its own recording.
+    assert kinds_on(c, "two") == "black-white vignette blur" && look_now(clip(c, "two")) == "noir" && clip(c, "two").params.text("blendMode") == .Some("screen")
+    assert kinds_on(c, "hey") == "black-white vignette blur"
+    assert send(mut c, "copy", r#"{"clip":"one","to":["two"]}"#) == "Nothing changes: it is so already."
+    assert panel_of(c, r#""one""#).contains("|button likeTrack=|") && !panel_of(c, r#""alone""#).contains("like")
+    assert pressed(mut c, r#""one""#, "likeTrack") == "ok Copy look" && kinds_on(c, "alone") == "black-white vignette blur"
+    let _ = send(mut c, "switch", r#"{"clip":"box","effect":"blur","on":false}"#)
+    assert panel_of(c, r#""one","box""#).contains("|button likeFirst=|") && pressed(mut c, r#""one","box""#, "likeFirst") == "ok Copy look" && look_now(clip(c, "box")) == "noir"
+}

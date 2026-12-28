@@ -1,0 +1,37 @@
+/// The effects of one clip on another.
+namespace animation
+
+/// The second blur of one clip gives its settings to the second blur of the other. What that one doesn't have comes in
+/// after its own. The effects of a filter take the place of the other's filter, and a box over a mark only goes along to
+/// a clip of the same recording.
+pub fn copy_effects(from: project.Clip, mut to: project.Clip) {
+    let filter = ":look-"
+    if from.effects.any({ e => e.id.contains(filter) }) {
+        while to.effects.find_index({ e => e.id.contains(filter) && !from.effects.any({ x => x.id.contains(filter) && x.kind == e.kind }) }) is .Some(i) { remove_effect(mut to, i) }
+    }
+    for i in 0..from.effects.len() {
+        let e = from.effects[i].clone()
+        if e.kind == "erase" && from.media() != to.media() { continue }
+        let is_filter = e.id.contains(filter)
+        let nth: u64 = 0
+        for before in 0..i { if from.effects[before].kind == e.kind && from.effects[before].id.contains(filter) == is_filter { nth += 1 } }
+        let there: Option<u64> = .None
+        for k in 0..to.effects.len() {
+            if to.effects[k].kind != e.kind || to.effects[k].id.contains(filter) != is_filter { continue }
+            if nth == 0 {
+                there = .Some(k)
+                break
+            }
+            nth -= 1
+        }
+        if there is .Some(k) {
+            to.effects[k].enabled = e.enabled
+            to.effects[k].params = e.params.clone()
+        } else {
+            let id = if is_filter { "${to.id}${filter}${e.kind}" } else { new_effect_id(to, e.kind) }
+            let new = e.clone()
+            new.id = id
+            to.effects.push(move new)
+        }
+    }
+}
