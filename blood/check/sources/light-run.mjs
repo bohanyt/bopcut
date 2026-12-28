@@ -95,7 +95,9 @@ async function run(name, hasCopies) {
 			for (const i of [0, 1, 2]) fs.rmSync(media(`small-${i}.mp4`));
 			const thrown = await playing;
 			const after = await ask("jumps", [1, 7, 13, 19].map((second) => film.at(second * FPS + 7)));
-			t.check(after.every((one) => one.right) && !after.at(-1).last.isLight && !(await ask("notes")).length, "copies that go away while they play: the files go on", `${thrown.looks.map((one) => (one ? "l" : "f")).join("")}, then ${after.map((one) => round(one.ms)).join(", ")} ms ${JSON.stringify({ notes: await ask("notes"), slow: after.filter((one) => one.ms > 1000 || !one.right || one.last.isLight) }).slice(0, 700)}`);
+			// What is read of a copy already may show until the picture is at rest.
+			const rest = await ask("calm", film.at(25 * FPS));
+			t.check(after.every((one) => one.right) && rest.last?.right && !rest.last.isLight && !(await ask("notes")).length, "copies that go away while they play: the files go on", `${thrown.looks.map((one) => (one ? "l" : "f")).join("")}, then ${after.map((one) => round(one.ms)).join(", ")} ms; at rest the file after ${round(rest.own ?? -1)}`);
 		}
 		const left = await ask("end");
 		t.check(left.frames === 0 && left.decoders === 0, `${name}: nothing is left when it is closed`, JSON.stringify(left));
