@@ -92,6 +92,7 @@ priv fn after(s: project.Scene, move edits: Vec<project.Edit>) -> project.Scene 
     let first = project.save(p)
     let back = p.apply_all(move edits)?
     check_whole(p.scenes[0])
+    check_main(s, p.scenes[0])
     let out = p.scenes[0].clone()
     let _ = p.apply_all(move back)?
     assert project.save(p) == first
@@ -113,6 +114,18 @@ priv fn check_whole(s: project.Scene) needs { std.test.Asserts } {
             assert !points_at(c, { id => s.find_clip(id).is_none() })
         }
     }
+}
+
+/// The main track doesn't start later than it did before the action. One whose first clip is locked, or has its place
+/// from another clip, can: that one stays when those before it go.
+priv fn check_main(was: project.Scene, s: project.Scene) needs { std.test.Asserts } {
+    let w = work_on(s)
+    let main = on_row(w, main_row(w))
+    if main.is_empty() || w.pieces[main[0]].locked || leader(s, w, main[0]).is_some() { return }
+    let before = work_on(was)
+    let first = on_row(before, main_row(before))
+    let start = if first.is_empty() { tempo.Time.ZERO } else { before.pieces[first[0]].start }
+    if w.pieces[main[0]].start > start { assert "${look(was)}\n->\n${look(s)}" == "" }
 }
 
 priv fn steady() -> How { How { fps: tempo.Rate.AT_30 } }

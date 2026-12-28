@@ -28,7 +28,7 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | Closing one or all of them, with captions | closing gaps moves what follows, with its captions |
 | Closing on another track leaves captions, transitions and taken-out sound with their clips | closing the gaps of a track leaves what belongs to a clip elsewhere |
 | A locked clip stays, and so does the gap before it | a gap before a locked or a led clip stays; clips behind a locked one don't close up |
-| The main track closes by itself for a person, not for an agent | deleting leaves a gap, or closes it on the tracks asked for |
+| The main track closes by itself where the project says so, for an agent too | deleting leaves a gap, or closes it on the tracks asked for |
 | It closes when a clip is moved off it | the main track closes up when a clip is moved off it |
 | Ripple on all tracks, for moves | with ripple on all tracks, what follows a clip that goes earlier goes along as far as it can |
 | Which clips on other tracks were left behind | what a clip that closes up leaves behind on other tracks |
@@ -48,7 +48,7 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | Clips move together, none before 0 | clips move together and none goes before 0 |
 | To another track, also several clips of several tracks | a clip goes to another track, and an emptied track goes; clips of several tracks keep their distance in tracks |
 | From another track to an empty main one | clips from another track start an empty main track, with the same time between them |
-| The first clip of the main track goes back to 0 | the clip that starts the main track goes to 0 |
+| The main track starts at 0: its first clip goes back there, and the others move up when it leaves | the clip that starts the main track goes to 0 |
 | Dragged along the main track, the others make room | clips go in between two others of the main track; a locked clip doesn't make way |
 | Clips that overlap in the file | clips that overlap in the file can be edited, but never overlap longer; a selection that overlaps already moves as one, but not onto a clip that stays |
 | Nudge by frames | a nudge goes from frame to frame; a nudge stops at another clip, and all of the clips go or none |
@@ -77,7 +77,7 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | Cut the marked part out of all tracks, with the notes | a span is cut out of all tracks; a span can be marked from either end, and needs something to cut |
 | Captions lose the words that are cut | a caption keeps the words outside the cut |
 | A locked clip is moved by it, not cut | a locked clip moves up with a cut, but is not cut |
-| An agent finds the parts by name | the parts after a cut have names of their own |
+| An agent finds the part after a cut by its own id | the part after a cut has a name of its own for an agent |
 | A note comes and goes with one key, but not one that waits for an answer | a press puts a note at the playhead, and another one takes it away |
 | Text, span, place, resolved | notes; a note stays when another one is on the frame it is moved to |
 | Snap to clips, playhead, notes and beats, the nearest first | a drag can stick to the edges of other clips, the playhead, notes and beats; the nearest point in reach wins, and of two as near the first; a dragged clip sticks with the nearer end |
@@ -93,7 +93,7 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | Groups | groups; a clip brings its whole group into the new one; a locked clip keeps a group from being made or taken apart |
 | Hide, mute and lock clips | switches skip locked clips |
 | Captions follow their clip | a caption moves with its clip, unless it is moved as well or locked; a caption that would land on another clip goes to a track with room; a split clip shares out its caption |
-| Transitions follow their cut | a transition stays at its cut |
+| Transitions follow their cut | a transition stays at its cut; a transition on the main track goes with its clips and leaves no gap |
 | Sound comes out of a video and goes back | sound comes out of a video and goes back; sound taken out goes to a track with the same effects |
 
 ## For an agent
@@ -107,6 +107,7 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 
 | rule | package |
 |---|---|
+| The others stay when the first clip of the main track leaves and gaps stay open: the log refuses a main track that starts later | Project (its log) |
 | Finding beats and quiet to snap to, cutting on the beats, warnings about cut words | Sound |
 | Keys that are moved, copied or pasted by themselves | Motion |
 | Transitions chosen at a cut | Looks |

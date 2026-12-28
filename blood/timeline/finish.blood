@@ -2,8 +2,9 @@
 namespace timeline
 
 priv fn finish(s: project.Scene, how: How, mut ids: Ids, move w: Work) -> Vec<project.Edit> fails { Refusal } {
+    end_cuts(s, how, mut w)
     close_freed(s, how, mut w)
-    start_main(mut w)
+    start_main(s, how, mut w)
     follow(s, how, mut ids, mut w)
     make_room(s, mut ids, mut w)
     check_room(s, w)?
@@ -94,11 +95,21 @@ priv fn carry(mut w: Work, i: u64, by: tempo.Time) {
     w.pieces[i].carried = w.pieces[i].carried.add(by)
 }
 
-/// A clip that is put first on the main track goes to 0. When the first one leaves, the others stay unless the
-/// track closes up.
-priv fn start_main(mut w: Work) {
-    let pieces = on_row(w, main_row(w))
-    if !pieces.is_empty() && w.pieces[pieces[0]].placed { carry(mut w, pieces[0], w.pieces[pieces[0]].start.neg()) }
+/// The main track starts at 0. A clip that was put first goes there alone; when the first one left, the
+/// others move up together, as far as a clip that is locked or was put where it is. A gap the file came with stays.
+priv fn start_main(s: project.Scene, how: How, mut w: Work) {
+    let row = main_row(w)
+    let pieces = on_row(w, row)
+    if pieces.is_empty() { return }
+    let first = w.pieces[pieces[0]].start
+    if w.pieces[pieces[0]].placed { return carry(mut w, pieces[0], first.neg()) }
+    let was: Option<tempo.Time> = .None
+    for c in s.tracks.main.clips { if was is .Some(x) { was = .Some(x.min(c.start)) } else { was = .Some(c.start) } }
+    if was is .Some(x) && first <= x { return }
+    for i in pieces {
+        if is_wall(s, how, w, i) || w.pieces[i].placed { return }
+        carry(mut w, i, first.neg())
+    }
 }
 
 priv fn meet(a: Piece, b: Piece) -> bool { a.start < end_of(b) && b.start < end_of(a) }

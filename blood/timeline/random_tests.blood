@@ -86,7 +86,7 @@ priv fn any_action(mut t: std.Tape, s: project.Scene, mut ids: Ids) -> Vec<proje
         18 => close_gaps(s, how, mut ids, gaps(s, .None))?,
         19 => {
             let from = any_time(mut t, 14)
-            cut_range(project_of(s.clone()), s.id, how, mut ids, from, from.add(any_time(mut t, 4)))?
+            cut_range(s, how, mut ids, from, from.add(any_time(mut t, 4)))?
         }
         20 | 21 | 22 => set_speed(s, how, mut ids, clips, any_retime(mut t))?,
         23 => if clips.is_empty() { [] } else { reverse(s, how, mut ids, clips[0], "back-${t.pick(3)}")? },
@@ -115,9 +115,11 @@ test "any actions leave the timeline in order, and undo gives the first file" (s
     let ids = Ids.new("n")
     let done: u64 = 0
     for _ in 0..12 {
-        let .Ok(edits) = move (try any_action(mut t, writer.project.scenes[0], mut ids)) else { continue }
+        let was = writer.project.scenes[0].clone()
+        let .Ok(edits) = move (try any_action(mut t, was, mut ids)) else { continue }
         let _ = writer.run("step", move edits, .Strict)?
         check_whole(writer.project.scenes[0])
+        check_main(was, writer.project.scenes[0])
         done += 1
     }
     assert done > 0
@@ -153,8 +155,10 @@ test "any actions with compound clips leave every timeline in order, and undo gi
     let writer = project.Client.alone(move p)
     let ids = Ids.new("n")
     for _ in 0..8 {
+        let was = writer.project.scenes[0].clone()
         let .Ok(edits) = move (try any_deep_action(mut t, writer.project, mut ids)) else { continue }
         let _ = writer.run("step", move edits, .Strict)?
+        check_main(was, writer.project.scenes[0])
         for s in writer.project.scenes {
             check_whole(s)
             for place in s.track_places() {

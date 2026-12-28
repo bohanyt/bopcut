@@ -82,8 +82,8 @@ test "clips of several tracks keep their distance in tracks" {
 test "the clip that starts the main track goes to 0" {
     let s = scene_of("text t: w 1-2\nmain m: a 0-2, b 2-5")
     assert look(after(s, move_clips(s, steady(), mut fresh(), ["a", "w"], sec(0.0).add(sec(-1.0)), .None)?)?) == look(s)
-    // Moved past another it isn't the first any more, and that one stays. One that comes first goes to 0 with its group.
-    assert look(after(s, move_clips(s, steady(), mut fresh(), ["a"], sec(6.0), .None)?)?) == "text t: w 1-2\nmain m: b 2-5, a 6-8"
+    // The others move up when the first clip leaves, and one that comes first goes to 0 with its group.
+    assert look(after(s, move_clips(s, steady(), mut fresh(), ["a"], sec(6.0), .None)?)?) == "text t: w 1-2\nmain m: b 0-3, a 6-8"
     assert move_clips(s, steady(), mut fresh(), ["a"], sec(1.0), .None)?.is_empty() && first_on_main(s) == .Some("a")
     let both = after(s, move_clips(s, steady(), mut fresh(), ["a", "b", "w"], sec(4.0), .None)?)?
     assert look(both) == look(s)
@@ -140,15 +140,15 @@ test "a clip put after the end of the main track goes to its end while that clos
     let s = scene_of("main m: a 0-2, b 5-6")
     let late = new_clip(.Video("m"), 40.0, 41.0)
     assert look(after(s, add(s, closing(.Main), mut fresh(), late.clone(), .On("m"))?)?) == "main m: a 0-2, b 5-6, n1 6-7"
-    // Not in a gap that is there, nor for an agent, nor while it leaves gaps.
+    // Not in a gap that is there, nor while it leaves gaps.
     assert look(after(s, add(s, closing(.Main), mut fresh(), new_clip(.Video("m"), 3.0, 4.0), .On("m"))?)?) == "main m: a 0-2, n1 3-4, b 5-6"
-    assert look(after(s, add(s, How { by: .Agent, ..closing(.Main) }, mut fresh(), late.clone(), .On("m"))?)?) == "main m: a 0-2, b 5-6, n1 40-41"
+    assert look(after(s, add(s, How { by: .Agent, ..closing(.Main) }, mut fresh(), late.clone(), .On("m"))?)?) == "main m: a 0-2, b 5-6, n1 6-7"
     assert look(after(s, add(s, steady(), mut fresh(), late, .On("m"))?)?) == "main m: a 0-2, b 5-6, n1 40-41"
 }
 
 test "several files go in one after another, pictures after the end and sound at the playhead" {
     let s = scene_of("main m: a 0-8\naudio x: s 0-4")
-    let files = [new_clip(.Video("m"), 0.0, 10.0), new_clip(.Sound("m"), 0.0, 4.0), new_clip(.Image("m"), 0.0, 5.0), new_clip(.Sound("m"), 0.0, 2.0)]
+    let files: Vec<project.Clip> = [new_clip(.Video("m"), 0.0, 10.0), new_clip(.Sound("m"), 0.0, 4.0), new_clip(.Image("m"), 0.0, 5.0), new_clip(.Sound("m"), 0.0, 2.0)]
     assert look(after(s, add_all(s, steady(), mut fresh(), files, sec(3.0))?)?) == "main m: a 0-8, n1 8-18, n3 18-23\naudio n5: n2 3-7, n4 7-9\naudio x: s 0-4"
     s.tracks.main.locked = true
     assert look(after(s, add_all(s, steady(), mut fresh(), files, sec(4.0))?)?) == "main m: a 0-8\naudio x: s 0-4, n2 4-8, n4 8-10"

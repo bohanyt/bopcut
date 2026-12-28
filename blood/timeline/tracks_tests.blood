@@ -66,7 +66,7 @@ test "a press puts a note at the playhead, and another one takes it away" {
     assert after(one, toggle_note(one, steady(), mut fresh(), project.Note { time: sec(1.0) }))?.notes.is_empty()
     // A note that waits for an answer stays, one that has it goes.
     for (review, resolved, stays) in [("open", false, true), ("rejected", false, true), ("rejected", true, false), ("kept", true, false)] {
-        one.notes[0].review = .Some(review.to_owned())
+        one.notes[0].review = .Some(review.clone())
         one.notes[0].resolved = resolved
         assert toggle_note(one, steady(), mut fresh(), project.Note { time: sec(1.0) }).is_empty() == stays
     }

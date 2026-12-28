@@ -56,15 +56,15 @@ pub fn Marks.mark_out(m: Marks, scene: str, time: tempo.Time) -> Marks {
 }
 
 @derive(Copy, Eq, Show)
-pub struct Part { pub from: tempo.Time, pub to: tempo.Time }
+pub struct Marked { pub from: tempo.Time, pub to: tempo.Time }
 
 /// The part between In and Out of a timeline of this length, on whole frames: without In from the start, without
 /// Out to the end. None when that is all of it, and refused when no frame is in it.
-pub fn Marks.part(m: Marks, how: How, length: tempo.Time) -> Option<Part> fails { Refusal } {
+pub fn Marks.part(m: Marks, how: How, length: tempo.Time) -> Option<Marked> fails { Refusal } {
     let from = on_frame(how, m.from ?? tempo.Time.ZERO).clamp(tempo.Time.ZERO, length)
     let to = on_frame(how, m.to ?? length).clamp(tempo.Time.ZERO, length)
     if m.to.is_none() { to = length }
     if from == tempo.Time.ZERO && to == length { return .None }
     if to.sub(from) < how.frame() { fail .TooShort }
-    .Some(Part { from, to })
+    .Some(Marked { from, to })
 }

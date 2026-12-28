@@ -24,7 +24,7 @@ test "a gap before a locked or a led clip stays" {
 }
 
 priv fn taken_out(s: project.Scene, from: tempo.Time, to: tempo.Time) -> Vec<project.Edit> fails { Refusal } {
-    cut_range(project_of(s.clone()), s.id, steady(), mut fresh(), from, to)?
+    cut_range(s, steady(), mut fresh(), from, to)?
 }
 
 test "a span is cut out of all tracks" {
@@ -108,39 +108,18 @@ test "a span can be marked from either end, and needs something to cut" {
     let s = scene_of("text t: w 3-4\nmain m: a 0-2, b 2-6, c 6-8\naudio x: s 0-8")
     assert look(after(s, taken_out(s, sec(5.0), sec(3.0))?)?) == "main m: a 0-2, b 2-3, n1 3-4 +3, c 4-6\naudio x: s 0-3, n2 3-6 +5"
     // An agent says which one is the start.
-    let p = project_of(s.clone())
-    assert (try cut_range(p, "s", How { by: .Agent, ..steady() }, mut fresh(), sec(5.0), sec(3.0))) is .Err(.TooShort)
+    assert (try cut_range(s, How { by: .Agent, ..steady() }, mut fresh(), sec(5.0), sec(3.0))) is .Err(.TooShort)
     assert (try taken_out(s, sec(20.0), sec(30.0))) is .Err(.NothingThere)
-    p.scenes[0].kind = .Some("compound")
-    assert (try cut_range(p, "s", steady(), mut fresh(), sec(3.0), sec(5.0))) is .Err(.InsideCompound)
+    s.kind = .Some("compound")
+    assert (try cut_range(s, steady(), mut fresh(), sec(3.0), sec(5.0))) is .Err(.InsideCompound)
 }
 
-/// The names agents gave the clips of the main track, in the order of time.
-priv fn agent_names_on_main(s: project.Scene) -> str {
-    let w = work_on(s)
-    std.text.join([old_clip(s, w, i).agent_id.clone() ?? "" for i in on_row(w, main_row(w))], " ")
-}
-
-test "the parts after a cut have names of their own" {
+test "the part after a cut has a name of its own for an agent" {
     let s = scene_of("main m: a 0-2, b 2-6, c 6-8")
     for c in mut s.tracks.main.clips { c.agent_id = .Some(c.id.clone()) }
-    let p = project_of(s.clone())
-    let ids = fresh()
-    let _ = p.apply_all(cut_range(p, "s", steady(), mut ids, sec(4.5), sec(5.0))?)?
-    let _ = p.apply_all(cut_range(p, "s", steady(), mut ids, sec(3.0), sec(3.5))?)?
-    assert agent_names_on_main(p.scenes[0]) == "a b b~after2 b~after c" && p.scenes[0].tracks.main.clips.all({ c => c.name.len() == 1 })
-    // A part that is cut again, and a name that a clip of another scene has.
-    let q = project_of(s.clone())
-    let _ = q.apply_all(cut_range(q, "s", steady(), mut ids, sec(3.0), sec(3.5))?)?
-    let _ = q.apply_all(cut_range(q, "s", steady(), mut ids, sec(4.0), sec(4.5))?)?
-    assert agent_names_on_main(q.scenes[0]) == "a b b~after b~after~after c"
-    let other = scene_of("main k: z 0-1")
-    other.id = "other"
-    other.tracks.main.clips[0].agent_id = .Some("b~after")
-    let r = project_of(s)
-    r.scenes.push(move other)
-    let _ = r.apply_all(cut_range(r, "s", steady(), mut ids, sec(3.0), sec(5.0))?)?
-    assert agent_names_on_main(r.scenes[0]) == "a b b~after2 c"
+    let out = after(s, taken_out(s, sec(3.0), sec(3.5))?)?
+    assert out.clip("b") is .Some(left) && left.agent_id == .Some("b")
+    assert out.clip("n1") is .Some(right) && right.agent_id == .Some("n1")
 }
 
 test "the gap at the playhead, on the track of a selected clip or else on the main track" {
