@@ -151,6 +151,26 @@
 .panel .sample .word { max-width: 100%; padding: 0.08em 0.2em; font-size: 14px; line-height: 1.15; text-align: center; white-space: normal; overflow-wrap: break-word; paint-order: stroke fill; }
 .panel .sample .word span { paint-order: stroke fill; }
 
+/* A curve that is drawn by hand, with a dot for each of its channels. */
+.panel .curve .row { grid-template-columns: minmax(0, 1fr) auto; }
+.panel .channels { display: flex; gap: 2px; }
+.panel .channels button { display: grid; place-items: center; width: 24px; min-width: 0; height: 24px; padding: 0; background: none; border-radius: var(--radius); }
+.panel .channels button::before { content: ""; width: 11px; height: 11px; border-radius: 50%; background: var(--of); opacity: 0.55; }
+.panel .channels button[aria-selected="true"] { background: var(--button); }
+.panel .channels button[aria-selected="true"]::before { opacity: 1; }
+.panel .graph { display: block; width: 100%; max-width: 300px; aspect-ratio: 1; margin: 4px auto 0; overflow: visible; border-radius: var(--radius); background: var(--field); color: var(--ink); touch-action: none; cursor: crosshair; }
+.panel .graph path { fill: none; vector-effect: non-scaling-stroke; }
+.panel .graph .grid { stroke: var(--line); stroke-width: 1px; }
+.panel .graph .line { stroke: currentColor; stroke-width: 1.5px; }
+.panel .graph.differ { color: var(--quiet) !important; }
+.panel .graph circle { fill: var(--field); stroke: currentColor; stroke-width: 1.5px; vector-effect: non-scaling-stroke; cursor: grab; outline: none; }
+.panel .graph circle:is(:hover, :focus) { fill: currentColor; }
+
+.panel .area .size { grid-column: 2 / -1; justify-self: end; color: var(--field-ink); font: 400 var(--quiet-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.panel button.pick { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; }
+.panel button.pick svg { width: 15px; height: 15px; }
+.panel button.pick[aria-pressed="true"] { background: var(--accent); color: #fff; }
+
 .panel .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px 8px; }
 .panel button.tile { display: block; height: auto; min-width: 0; padding: 0; background: none; text-align: start; cursor: grab; }
 .panel button.tile:hover { background: none; }

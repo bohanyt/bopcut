@@ -131,6 +131,13 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #player { padding: 0 var(--edge); background: var(--preview); }
 #player .time { flex: 1 1 0; color: var(--quiet); font-size: var(--quiet-text); }
 #player button.signed { width: 30px; height: 26px; }
+/* What a panel draws over the preview (over.js). */
+#over { position: fixed; z-index: 1; overflow: visible; pointer-events: none; touch-action: none; }
+#over .outline { fill: none; stroke: none; }
+#over.picks .outline { fill: transparent; stroke: #fff; stroke-width: 1; stroke-dasharray: 5 4; pointer-events: all; cursor: crosshair; }
+#over .box { fill: rgb(255 255 255 / 0.08); stroke: #fff; stroke-width: 1.5; paint-order: stroke; pointer-events: all; cursor: move; outline: none; filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.8)); }
+#over .box:focus-visible { stroke: var(--accent); }
+#over .handle { fill: #fff; stroke: rgb(0 0 0 / 0.55); stroke-width: 1; pointer-events: all; cursor: crosshair; }
 /* How loud the film is: two bars, green to -12 dB, yellow to -3 and red above, and a number. */
 .levels { flex: none; display: flex; justify-content: flex-end; }
 #player .levels { flex: 1 1 0; }

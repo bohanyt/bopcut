@@ -10,6 +10,7 @@ import { exportDialog } from "./export.js";
 import { setKeys, toEditor, typesIn } from "./keys.js";
 import { levels } from "./levels.js";
 import { media } from "./media.js";
+import { drawOver } from "./over.js";
 import { showOverlays } from "./overlays.js";
 import { panelIn } from "./panel.js";
 import { sign } from "./signs.js";
@@ -167,6 +168,7 @@ export function showPageChrome(surface, player, recordKey) {
 		if (open.bin === "media" && !sample && files !== media.changes) showFiles();
 		binPanel.drawTiles();
 		settingsPanel.drawTiles();
+		drawOver();
 	});
 }
 

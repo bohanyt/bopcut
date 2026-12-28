@@ -1,10 +1,13 @@
 // A feature's panel: the list of parts it answers (contracts/features.md, "A panel") as elements of the
 // page. Every kind of part is made here once, for every feature and every editor style; how it looks is
 // in panel.css. What a person does goes back as `act({ does, key, text, held })`.
+import { curvePart } from "./curve.js";
 import { toEditor, typesIn } from "./keys.js";
 import { heard, listen } from "./listen.js";
 import { media } from "./media.js";
 import { pictures } from "./draw/pictures.js";
+import { pick, showArea, stopPicking } from "./over.js";
+import { placeOf } from "./placed.js";
 import { sign } from "./signs.js";
 
 /** What a dragged tile carries. */
@@ -416,6 +419,69 @@ const KINDS = {
 		});
 		show();
 		return { element, inside, fold: show, set: ({ label }) => setText(name, label) };
+	},
+	curve: curvePart,
+	/** The box itself is over the preview. Here stands how large it is. */
+	area({ key }, { hold, settle, isHeld }) {
+		const size = make("span", { className: "size" });
+		const { element, name } = row("area", size);
+		const text = (rect) => rect.map((share) => Number(share.toFixed(4))).join(" ");
+		let now = [0, 0, 1, 1];
+		const show = (rect) => {
+			now = rect;
+			setText(size, `${Math.round(rect[2] * 100)} × ${Math.round(rect[3] * 100)} %`);
+		};
+		const given = {
+			element,
+			now: () => now,
+			hold(rect) {
+				show(rect);
+				hold(key, text(rect));
+			},
+			settle(rect) {
+				show(rect);
+				settle(key, text(rect));
+			},
+		};
+		return {
+			element,
+			set({ label, clip, side = "", on }) {
+				setText(name, label);
+				setOff(element, on);
+				Object.assign(given, { clip, label });
+				const read = side.split(" ").map(Number);
+				if (!isHeld(key) && read.length === 4 && read.every(Number.isFinite)) show(read);
+			},
+			draw() {
+				if (element.ariaDisabled !== "true") showArea(given);
+			},
+		};
+	},
+	pick({ key }, { settle }) {
+		const label = make("span", { className: "label" });
+		const element = make("button", { type: "button", className: "pick", ariaPressed: "false" }, sign("pick"), label);
+		let part = null;
+		element.addEventListener("click", () => {
+			if (element.ariaDisabled === "true") return;
+			if (element.ariaPressed === "true") return stopPicking();
+			element.ariaPressed = "true";
+			pick({
+				element,
+				clip: part.clip,
+				color: !!part.color,
+				done: (text) => settle(key, text),
+				ends: () => (element.ariaPressed = "false"),
+			});
+		});
+		return {
+			element,
+			set(next) {
+				part = next;
+				setText(label, next.label);
+			},
+			/** Only a clip that is in the picture now can be clicked on. */
+			draw: () => setOff(element, part.on !== false && !!placeOf(part.clip)),
+		};
 	},
 	end: () => ({}),
 	space: () => ({ element: make("div", { className: "break" }) }),
