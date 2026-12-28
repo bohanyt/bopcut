@@ -30,6 +30,13 @@ const isLoaded = (path) => statSync(path).isDirectory() ? !["tests", "node_modul
 for (const part of ["app", "server", "web"]) cpSync(join(blood, part), join(program, part), { recursive: true, filter: isLoaded });
 rmSync(join(program, "app", "start.vbs"));
 writeFileSync(join(program, "package.json"), '{ "private": true, "type": "module" }\n');
+// The library that hears speech is fetched, each file by its sum: it is not in the repository.
+const speech = join(blood, "web", "speech", "lib");
+if (!existsSync(join(speech, "transformers.min.js"))) throw Error("web/speech/lib is empty: node blood/web/speech/get.mjs");
+for (const name of readdirSync(speech)) {
+	if (name.endsWith(".LICENSE")) put(join(speech, name), join(top, "app", "notices", `${name.slice(0, -8)}-LICENSE.txt`));
+	else put(join(speech, name), join(program, "web", "speech", "lib", name));
+}
 put(asked.core, join(program, "core.wasm"));
 put(asked.reel, join(program, "reel.wasm"));
 put(asked.editor, join(program, "web", "editor.wasm"));
@@ -107,6 +114,7 @@ put(join(blood, "NOTICES.md"), join(notices, "NOTICES.md"));
 for (const name of ["LICENSE", "UNICODE-LICENSE.txt", "THIRD-PARTY-NOTICES.md"]) put(join(blood, "pkg", name), join(notices, `blood-${name}`));
 put(join(blood, "web", "ui", "LICENSE"), join(notices, "blood-ui-LICENSE"));
 put(join(asked.node, "LICENSE"), join(notices, "node-LICENSE.txt"));
+put(join(blood, "app", "onnxruntime-LICENSE.txt"), join(notices, "onnxruntime-LICENSE.txt"));
 
 const node = windows ? "node.exe" : "node";
 put(join(asked.node, node), join(top, "app", node));

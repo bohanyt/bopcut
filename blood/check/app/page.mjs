@@ -101,6 +101,20 @@ try {
 	}, { project, sound: sent.media });
 	assert.deepEqual(loads, { picture: true, sound: true, threads: 14, style: true });
 
+	// What hears speech: its library is in the package, its models are not, and the sound of a file comes as it hears it.
+	const speech = await page.evaluate(async ({ project, sound }) => {
+		const { models } = await (await fetch("/models/speech")).json();
+		const voice = await fetch(`/voice/${project}/${sound}?from=0&until=1`);
+		const parts = Object.keys(await import("/web/speech/lib/transformers.min.js")).length;
+		const runtime = await fetch("/web/speech/lib/ort-wasm-simd-threaded.wasm");
+		await WebAssembly.compileStreaming(runtime);
+		await import("/web/speech/lib/ort-wasm-simd-threaded.mjs");
+		return { models: models.map(({ id, bytes, here, ready }) => ({ id, mb: Math.round(bytes / 1e6), here, ready })), voice: [voice.status, (await voice.arrayBuffer()).byteLength], parts };
+	}, { project, sound: sent.media });
+	console.log(`speech: ${JSON.stringify(speech)}`);
+	assert.ok(speech.parts > 100 && speech.models.length && speech.models.every(({ here, ready }) => !here && !ready));
+	assert.deepEqual(speech.voice, [200, 32000]);
+
 	// A character waves: the server works out how, with the packages the page has too.
 	const ann = await (await fetch(`${at}/media/${project}?name=ann.glb`, { method: "PUT", body: person() })).json();
 	assert.equal(ann.ok, true, JSON.stringify(ann));
