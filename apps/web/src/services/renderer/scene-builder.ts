@@ -34,6 +34,8 @@ import type { AnyBaseNode } from "./nodes/base-node";
 import type { DrawnEffect } from "./nodes/visual-node";
 import type { Effect } from "@/effects/types";
 import { type LutFile, lutFileOf } from "@/effects/lut/lut-file";
+import { type ScenePicture, scenePictureOf } from "@/space3d/scene-picture";
+import { takesPicture } from "@/space3d/lights";
 import type { ParamValues } from "@/params";
 import { readPictureBox } from "@/media/picture-box";
 import { markElementNodes } from "./transition-mix";
@@ -80,6 +82,13 @@ function coveringParams(params: ParamValues, { width, height }: TCanvasSize): Pa
 function lutOf(params: ParamValues, mediaMap: Map<string, MediaAsset>): LutFile | undefined {
 	const asset = typeof params.mediaId === "string" ? mediaMap.get(params.mediaId) : undefined;
 	return asset?.type === "lut" ? lutFileOf(asset) : undefined;
+}
+
+/** The picture a light or the ground of a 3D scene names in its settings; none while none is chosen or its file is not a picture of the project. */
+function pictureOf({ definitionId, params }: { definitionId: string; params: ParamValues }, mediaMap: Map<string, MediaAsset>): ScenePicture | undefined {
+	if (!takesPicture(definitionId)) return undefined;
+	const asset = typeof params.mediaId === "string" ? mediaMap.get(params.mediaId) : undefined;
+	return asset?.type === "image" && !isDrawnFile(asset.file) ? scenePictureOf(asset) : undefined;
 }
 
 /** A clip's effects, those that use a LUT with its file. */
@@ -413,6 +422,7 @@ function buildTrackNodes({
 				new GraphicNode({
 					definitionId: element.definitionId,
 					params,
+					picture: pictureOf(element, mediaMap),
 					duration: element.duration,
 					timeOffset: element.startTime,
 					trimStart: element.trimStart,

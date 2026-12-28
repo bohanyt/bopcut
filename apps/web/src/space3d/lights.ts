@@ -2,6 +2,7 @@
 // own position (transform.positionX, Y and Z, canvas pixels) is where the light shines from, or how high
 // the ground lies, and its opacity fades it.
 import type { ParamDefinition, ParamValues } from "@/params";
+import type { ScenePicture } from "./scene-picture";
 import { CANVAS_UNITS } from "./units";
 
 /** The graphics a light clip and a ground clip are. */
@@ -11,6 +12,8 @@ export const GROUND_3D_ID = "ground3d";
 const SOMEWHERE = [{ param: "lightKind", notEquals: "ambient" }, { param: "lightKind", notEquals: "surroundings" }] satisfies ParamDefinition["dependencies"];
 const AIMED: ParamDefinition["dependencies"] = [{ param: "lightKind", notEquals: "point" }, ...SOMEWHERE];
 const AROUND: ParamDefinition["dependencies"] = [{ param: "lightKind", equals: "surroundings" }];
+const DRAWN_AROUND: ParamDefinition["dependencies"] = [...AROUND, { param: "lightRoom", notEquals: "photo" }];
+const PHOTO: ParamDefinition["dependencies"] = [...AROUND, { param: "lightRoom", equals: "photo" }];
 const SPOT: ParamDefinition["dependencies"] = [{ param: "lightKind", equals: "spot" }];
 const SHADOW: ParamDefinition["dependencies"] = [...SOMEWHERE, { param: "lightShadow", equals: true }];
 
@@ -38,11 +41,16 @@ export const LIGHT_3D_PARAMS: ParamDefinition[] = [
 		options: [
 			{ value: "sky", labelKey: "params.lightRoomSky" },
 			{ value: "studio", labelKey: "params.lightRoomStudio" },
+			{ value: "photo", labelKey: "params.lightRoomPhoto" },
 		],
 		dependencies: AROUND,
 	},
+	// A 360° photo of a place: an ordinary picture twice as wide as high, or an `.hdr` (model3d/hdr.ts).
+	{ key: "mediaId", labelKey: "params.lightPhoto", type: "picture", default: "", keyframable: false, dependencies: PHOTO },
+	{ key: "lightTurn", labelKey: "params.lightTurn", type: "number", default: 0, min: -3600, max: 3600, step: 1, slider: { min: -180, max: 180, detent: 0 }, dependencies: PHOTO },
+	{ key: "lightShown", labelKey: "params.lightShown", type: "boolean", default: false, keyframable: false, dependencies: PHOTO },
 	{ key: "lightColor", labelKey: "params.lightColor", type: "color", default: "#ffffff" },
-	{ key: "lightGround", labelKey: "params.lightGround", type: "color", default: "#8a7a68", dependencies: AROUND },
+	{ key: "lightGround", labelKey: "params.lightGround", type: "color", default: "#8a7a68", dependencies: DRAWN_AROUND },
 	{ key: "lightIntensity", labelKey: "params.lightIntensity", type: "number", default: 2, min: 0, max: 100, step: 0.1, slider: { max: 10, detent: 2 } },
 	{ key: "lightTargetX", labelKey: "params.lightTargetX", type: "number", default: 0, min: -100_000, max: 100_000, step: 1, scrubPerPixel: 2, slider: { min: -2000, max: 2000, detent: 0 }, dependencies: AIMED },
 	{ key: "lightTargetY", labelKey: "params.lightTargetY", type: "number", default: 0, min: -100_000, max: 100_000, step: 1, scrubPerPixel: 2, slider: { min: -2000, max: 2000, detent: 0 }, dependencies: AIMED },
@@ -69,7 +77,24 @@ export const GROUND_3D_PARAMS: ParamDefinition[] = [
 	{ key: "groundColor", labelKey: "params.groundColor", type: "color", default: "#e6e8ec", dependencies: [{ param: "groundShow", equals: "color" }] },
 	{ key: "groundSize", labelKey: "params.groundSize", type: "number", default: 8000, min: 10, max: 100_000, step: 10, slider: { min: 100, max: 20_000, curve: "quadratic" }, dependencies: [{ param: "groundShow", equals: "color" }] },
 	{ key: "groundShadowColor", labelKey: "params.modelShadowColor", type: "color", default: "#000000", dependencies: [{ param: "groundShow", equals: "shadow" }] },
+	{ key: "groundWet", labelKey: "params.groundWet", type: "number", default: 0, min: 0, max: 1, step: 0.01, slider: {}, dependencies: [{ param: "groundShow", equals: "color" }] },
+	{ key: "groundPuddles", labelKey: "params.groundPuddles", type: "number", default: 0, min: 0, max: 1, step: 0.01, slider: {}, dependencies: [{ param: "groundShow", equals: "color" }] },
+	{ key: "groundPuddleSize", labelKey: "params.groundPuddleSize", type: "number", default: 600, min: 10, max: 100_000, step: 10, slider: { min: 50, max: 4000, curve: "quadratic" }, dependencies: [{ param: "groundShow", equals: "color" }] },
+	// Where it is wet: white is, black is not. Stretched over the ground from edge to edge.
+	{ key: "mediaId", labelKey: "params.groundMask", type: "picture", default: "", keyframable: false, dependencies: [{ param: "groundShow", equals: "color" }] },
 ];
+
+/** Whether a graphic names a picture of the project in its settings (`mediaId`): a light's 360° photo, the picture of where the ground is wet. */
+export const takesPicture = (definitionId: string): boolean => definitionId === LIGHT_3D_ID || definitionId === GROUND_3D_ID;
+
+/**
+ * Whether a light or ground clip with these settings (as stored: one of them may be animated) draws with the picture
+ * it names: a light from a photo, a ground that can be wet.
+ */
+export function usesPicture(definitionId: string, params: ParamValues): boolean {
+	if (definitionId === LIGHT_3D_ID) return params.lightKind === "surroundings" && params.lightRoom === "photo";
+	return definitionId === GROUND_3D_ID && params.groundShow === "color";
+}
 
 /** A point of the scene: canvas pixels from the middle of the canvas, y down, z toward the viewer. */
 export type ScenePoint = { x: number; y: number; z: number };
@@ -97,7 +122,14 @@ export type SceneAmbient = { color: string; strength: number };
  * Light from everything around the scene: `color` from above, `ground` from below. Glossy things mirror it, an open sky
  * or a studio with lamps. As strong as an ambient light of its strength.
  */
-export type SceneSurroundings = { color: string; ground: string; room: "sky" | "studio"; strength: number };
+export type SceneSurroundings = {
+	color: string; ground: string; room: "sky" | "studio" | "photo"; strength: number;
+	/**
+	 * A 360° photo of a place in place of a drawn room: at strength 1 it lights as it was taken. `turn`: degrees it is
+	 * turned about the scene, `shown`: whether it is seen behind the scene too. `color` and `ground` are then its own.
+	 */
+	photo?: { picture: ScenePicture; turn: number; shown: boolean };
+};
 /** What lights a frame, from the top track down. */
 export type SceneLights = { lights: SceneLight[]; ambient: SceneAmbient[]; surroundings?: SceneSurroundings };
 /** Whether a light clip's light comes from no place of its own. */
@@ -113,7 +145,14 @@ export type SceneGround = {
 	/** Canvas pixels from its middle to its edge, which fades out. */
 	size: number;
 	opacity: number;
+	/**
+	 * A wet or polished surface, which mirrors what stands on it: `amount` from damp (the mirror picture blurred) to 1
+	 * (a mirror). `puddles`: how much of the wet gathers in puddles (0 evenly wet, 1 dry between them), each about
+	 * `puddleSize` canvas pixels across; `mask`: a picture over the whole ground, wet where it is white.
+	 */
+	wet?: SceneWet & { mask?: ScenePicture };
 };
+export type SceneWet = { amount: number; puddles: number; puddleSize: number };
 
 /** More lights than this at one moment are left out, and shadows of more than this many: each is drawn from its light. */
 export const MOST_LIGHTS = 16;
@@ -134,13 +173,19 @@ function reader(params: ParamValues) {
 }
 
 /** A light clip's settings at a moment, with its keyframes applied already; `opacity` is the clip's. */
-export function sceneLight(params: ParamValues, from: ScenePoint, opacity: number): SceneLight | ({ kind: "ambient" } & SceneAmbient) | ({ kind: "surroundings" } & SceneSurroundings) {
+export function sceneLight(params: ParamValues, from: ScenePoint, opacity: number, picture?: ScenePicture): SceneLight | ({ kind: "ambient" } & SceneAmbient) | ({ kind: "surroundings" } & SceneSurroundings) {
 	const { number, color } = reader(params);
 	const intensity = number("lightIntensity", 2, 0);
 	const shared = { color: color("lightColor", "#ffffff"), strength: intensity * opacity };
 	const kind = params.lightKind;
 	if (kind === "ambient") return { kind, ...shared };
-	if (kind === "surroundings") return { kind, ...shared, ground: color("lightGround", "#8a7a68"), room: params.lightRoom === "studio" ? "studio" : "sky" };
+	if (kind === "surroundings") {
+		// A photo that is not chosen, or could not be read, leaves the open sky.
+		const photo = params.lightRoom === "photo" && picture?.pixels ? picture : undefined;
+		if (!photo) return { kind, ...shared, ground: color("lightGround", "#8a7a68"), room: params.lightRoom === "studio" ? "studio" : "sky" };
+		const { above, below } = photo.colors!;
+		return { kind, color: above, strength: shared.strength, ground: below, room: "photo", photo: { picture: photo, turn: number("lightTurn", 0, -3600, 3600), shown: params.lightShown === true } };
+	}
 	return {
 		kind: kind === "point" || kind === "spot" ? kind : "directional", ...shared, from,
 		target: { x: number("lightTargetX", 0), y: number("lightTargetY", 0), z: number("lightTargetZ", 0) },
@@ -151,12 +196,16 @@ export function sceneLight(params: ParamValues, from: ScenePoint, opacity: numbe
 }
 
 /** A ground clip's settings at a moment, with its keyframes applied already. */
-export function sceneGround(params: ParamValues, at: ScenePoint, opacity: number): SceneGround {
+export function sceneGround(params: ParamValues, at: ScenePoint, opacity: number, picture?: ScenePicture): SceneGround {
 	const { number, color } = reader(params);
+	const show = params.groundShow === "color" ? "color" : "shadow";
+	const amount = show === "color" ? number("groundWet", 0, 0, 1) : 0;
 	return {
-		at, opacity, show: params.groundShow === "color" ? "color" : "shadow",
+		at, opacity, show,
 		color: color("groundColor", "#e6e8ec"), shadowColor: color("groundShadowColor", "#000000"),
 		size: number("groundSize", 8000, 10),
+		// A dry ground is written as it always was.
+		...(amount > 0 && { wet: { amount, puddles: number("groundPuddles", 0, 0, 1), puddleSize: number("groundPuddleSize", 600, 10), ...(picture?.pixels && { mask: picture }) } }),
 	};
 }
 
@@ -179,7 +228,7 @@ export function lightsOf(clips: readonly ReturnType<typeof sceneLight>[], ground
 			? [ground ? { ...START_LIGHT, shadow: { opacity: 0.5, softness: 10 } } : START_LIGHT]
 			: lights.map((light) => (light.shadow && ++shadows > MOST_SHADOWS ? { ...light, shadow: null } : light)),
 		ambient: ambient.length || around ? ambient : [START_AMBIENT],
-		...(around && { surroundings: { color: around.color, ground: around.ground, room: around.room, strength: around.strength } }),
+		...(around && { surroundings: { color: around.color, ground: around.ground, room: around.room, strength: around.strength, ...(around.photo && { photo: around.photo }) } }),
 	};
 }
 
@@ -221,7 +270,9 @@ export type ShadingLight = {
  */
 export function shadingLight({ lights, ambient: even, surroundings }: SceneLights, at: ScenePoint, canvasHeight: number): ShadingLight {
 	// They mirror nothing: of surroundings they get the light from above and below, evenly.
-	const ambient = surroundings ? [...even, ...[surroundings.color, surroundings.ground].map((color) => ({ color, strength: surroundings.strength / 2 }))] : even;
+	// A photo at strength 1 lights as an even light of its colors at π.
+	const around = surroundings ? surroundings.strength * (surroundings.photo ? Math.PI : 1) : 0;
+	const ambient = surroundings ? [...even, ...[surroundings.color, surroundings.ground].map((color) => ({ color, strength: around / 2 }))] : even;
 	const light = lights.find(({ kind }) => kind === "directional") ?? lights[0];
 	const sum = (channel: number) => ambient.reduce((all, { color, strength }) => all + (Number.parseInt(color.slice(1 + channel * 2, 3 + channel * 2), 16) / 255) * (strength / START_AMBIENT.strength), 0);
 	return {

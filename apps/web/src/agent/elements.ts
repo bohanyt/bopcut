@@ -266,6 +266,13 @@ export function fittedTextFamily(e: AgentElement | undefined): string | undefine
 	}
 }
 
+/** The media id of the picture a graphic takes as its file (`asset` or `mediaId` beside `graphic`); throws for a graphic that takes none, or a file that is no picture. */
+function graphicPicture(definition: { id: string; params: readonly { key: string; type: string }[] }, media: LoadedMedia, who: string): string {
+	if (!definition.params.some(({ key, type }) => key === "mediaId" && type === "picture")) throw new Error(`${who}: a ${definition.id} graphic takes no file; only light3d (a 360° photo to light with) and ground3d (a picture of where it is wet) do`);
+	if (media.type !== "image") throw new Error(`${who}: the file of a ${definition.id} is a picture (.hdr, .jpg or .png), not ${media.type} media`);
+	return media.id;
+}
+
 function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: collected, trackType, warnings }: {
 	e: AgentElement; media?: LoadedMedia; trackId: string; sceneId?: string; canvas: { width: number; height: number }; keyframes: PendingKeyframe[];
 	trackType?: AgentTrackType; warnings?: string[];
@@ -318,6 +325,8 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 			el.params["transform.scaleY"] = e.size[1] / baseSize;
 		}
 		Object.assign(el.params, e.params ?? {});
+		// The picture a light or the ground of a 3D scene works with comes as the element's own file.
+		if (media) el.params.mediaId = graphicPicture(definition, media, e.agent_id ?? e.name);
 		for (const k of e.keyframes ?? []) {
 			const paths = k.path === "scale" ? ["transform.scaleX", "transform.scaleY"] : [definition.params.some((p) => p.key === k.path) ? `params.${k.path}` : k.path];
 			for (const propertyPath of paths) keyframes.push({ trackId, elementId: el.id, propertyPath, time: k.time, interpolation: k.interpolation, easing: k.easing, value: agentKeyframeValue({ params: el.params, propertyPath, keyframe: k }) });

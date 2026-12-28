@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { GROUND_3D_ID, GROUND_3D_PARAMS, isEverywhere, LIGHT_3D_ID, LIGHT_3D_PARAMS, lightsOf, MOST_LIGHTS, MOST_SHADOWS, reaches, type SceneLight, sceneGround, sceneLight, shadingLight, startPlace, towardLight } from "./lights";
+import { GROUND_3D_ID, GROUND_3D_PARAMS, isEverywhere, LIGHT_3D_ID, LIGHT_3D_PARAMS, lightsOf, MOST_LIGHTS, MOST_SHADOWS, reaches, type SceneLight, sceneGround, sceneLight, shadingLight, startPlace, takesPicture, towardLight, usesPicture } from "./lights";
+import { ScenePicture } from "./scene-picture";
 
 const origin = { x: 0, y: 0, z: 0 };
 const light = (params: Parameters<typeof sceneLight>[0] = {}, from = origin, opacity = 1) => sceneLight(params, from, opacity);
@@ -125,4 +126,77 @@ test("a new light shines as the starting one, and a new ground is under a model 
 	expect(startPlace("rectangle", canvas)).toEqual({});
 	// A light where it shines at has a direction as well.
 	expect(towardLight(from, from)).toEqual(towardLight(start.from, start.target));
+});
+
+/** A made-up picture of the project: two pixels of sky above two of street, read already or not yet. */
+function picture(read = true): ScenePicture {
+	const made = new ScenePicture("photo-1", new File([], "street.jpg"), false);
+	if (read) made.pixels = { width: 2, height: 2, rgba: Uint8Array.from([70, 120, 255, 255, 70, 120, 255, 255, 40, 40, 40, 255, 40, 40, 40, 255]), bright: false };
+	return made;
+}
+
+describe("light from a 360° photo of a place", () => {
+	const around = { lightKind: "surroundings", lightRoom: "photo", lightColor: "#ff0000", lightIntensity: 1.5, lightTurn: 90, lightShown: true };
+
+	test("is the photo's own, turned and shown behind the scene as its clip says, and fades with the clip", () => {
+		const photo = picture();
+		expect(sceneLight(around, origin, 0.5, photo)).toEqual({
+			kind: "surroundings", color: "#4678ff", ground: "#282828", room: "photo", strength: 0.75, photo: { picture: photo, turn: 90, shown: true },
+		});
+		expect(sceneLight({ lightKind: "surroundings", lightRoom: "photo" }, origin, 1, photo)).toMatchObject({ photo: { turn: 0, shown: false } });
+	});
+
+	test("without a photo that is read, or with another room, is what it was before there were photos", () => {
+		const sky = { kind: "surroundings", color: "#ff0000", strength: 1.5, ground: "#8a7a68", room: "sky" } as const;
+		expect(sceneLight(around, origin, 1)).toEqual(sky);
+		expect(sceneLight(around, origin, 1, picture(false))).toEqual(sky);
+		expect(sceneLight({ ...around, lightRoom: "sky" }, origin, 1, picture())).toEqual(sky);
+		expect(sceneLight({ ...around, lightRoom: "studio" }, origin, 1, picture())).toEqual({ ...sky, room: "studio" });
+		// A light of another kind leaves the picture alone.
+		expect(sceneLight({ ...around, lightKind: "ambient" }, origin, 1, picture())).toEqual({ kind: "ambient", color: "#ff0000", strength: 1.5 });
+	});
+
+	test("lights the scene, and another photo or turn is another picture of it", () => {
+		const photo = picture();
+		const scene = (turn: number) => lightsOf([sceneLight({ ...around, lightTurn: turn }, origin, 1, photo)], null);
+		expect(scene(90).surroundings).toEqual({ color: "#4678ff", ground: "#282828", room: "photo", strength: 1.5, photo: { picture: photo, turn: 90, shown: true } });
+		expect(JSON.stringify(scene(90))).toContain('"picture":"photo-1"');
+		expect(JSON.stringify(scene(90))).not.toBe(JSON.stringify(scene(91)));
+		// Scenes without one are written as they always were.
+		expect(JSON.stringify(lightsOf([light({ lightKind: "surroundings" })], null))).not.toContain("photo");
+	});
+
+	test("gives flat and toon models its colors from above and below: at strength 1 as much as an even light at π", () => {
+		const white = Object.assign(picture(), { pixels: { width: 1, height: 2, rgba: Uint8Array.from([255, 255, 255, 255, 0, 0, 0, 255]), bright: false } });
+		const { ambient } = shadingLight(lightsOf([sceneLight({ ...around, lightIntensity: 1 / Math.PI }, origin, 1, white)], null), origin, 1080);
+		for (const channel of ambient) expect(channel).toBeCloseTo(1, 9);
+	});
+
+	test("is the one setting of a light or ground clip that names a picture", () => {
+		for (const params of [LIGHT_3D_PARAMS, GROUND_3D_PARAMS]) expect(params.filter(({ type }) => type === "picture").map(({ key }) => key)).toEqual(["mediaId"]);
+		expect([takesPicture(LIGHT_3D_ID), takesPicture(GROUND_3D_ID), takesPicture("rectangle")]).toEqual([true, true, false]);
+		expect([usesPicture(LIGHT_3D_ID, around), usesPicture(LIGHT_3D_ID, { ...around, lightRoom: "sky" }), usesPicture(LIGHT_3D_ID, { ...around, lightKind: "point" })]).toEqual([true, false, false]);
+		expect([usesPicture(GROUND_3D_ID, { groundShow: "color" }), usesPicture(GROUND_3D_ID, {}), usesPicture("rectangle", around)]).toEqual([true, false, false]);
+	});
+});
+
+describe("a wet ground", () => {
+	test("mirrors as much as its clip says, in puddles or evenly, where a picture says", () => {
+		const wet = { groundShow: "color", groundWet: 0.8, groundPuddles: 0.5 };
+		expect(sceneGround(wet, origin, 1).wet).toEqual({ amount: 0.8, puddles: 0.5, puddleSize: 600 });
+		expect(sceneGround({ ...wet, groundWet: 7, groundPuddles: -1, groundPuddleSize: 1 }, origin, 1).wet).toEqual({ amount: 1, puddles: 0, puddleSize: 10 });
+		const mask = picture();
+		expect(sceneGround(wet, origin, 1, mask).wet).toEqual({ amount: 0.8, puddles: 0.5, puddleSize: 600, mask });
+		// A picture that is not read yet is none.
+		expect(sceneGround(wet, origin, 1, picture(false)).wet).toEqual({ amount: 0.8, puddles: 0.5, puddleSize: 600 });
+		expect(JSON.stringify(sceneGround(wet, origin, 1, mask))).toContain('"mask":"photo-1"');
+	});
+
+	test("a dry ground, and one that shows only shadows, is what it was before there were wet ones", () => {
+		const dry = sceneGround({ groundShow: "color", groundColor: "#101820", groundSize: 500 }, origin, 0.5);
+		expect(dry).toEqual({ at: origin, opacity: 0.5, show: "color", color: "#101820", shadowColor: "#000000", size: 500 });
+		expect(sceneGround({ groundShow: "color", groundWet: 0, groundPuddles: 1 }, origin, 1, picture())).toEqual(sceneGround({ groundShow: "color" }, origin, 1));
+		expect(sceneGround({ groundWet: 1 }, origin, 1)).toEqual(ground);
+		expect(Object.keys(ground)).toEqual(["at", "opacity", "show", "color", "shadowColor", "size"]);
+	});
 });

@@ -9,6 +9,8 @@ import {
 import { effectsRegistry, inRunOrder, resolveEffectPasses } from "@/effects";
 import type { EffectPass } from "@/effects/types";
 import type { LutFile } from "@/effects/lut/lut-file";
+import type { ScenePicture } from "@/space3d/scene-picture";
+import { usesPicture } from "@/space3d/lights";
 import { getSourceTimeAtClipTime } from "@/retime";
 import {
 	DEFAULT_GRAPHIC_SOURCE_SIZE,
@@ -246,6 +248,8 @@ async function resolveNode({
 }): Promise<void> {
 	context.signal?.throwIfAborted();
 	for (const lut of unreadLuts(node)) await readMediaSource(lut.mediaId, context, () => lut.read());
+	const picture = unreadPicture(node, context.time);
+	if (picture) await readMediaSource(picture.mediaId, context, () => picture.read());
 	if (node instanceof CompoundNode) {
 		await resolveCompoundNode({ node, context });
 		return;
@@ -302,6 +306,15 @@ async function resolveNode({
 		node.shares = shares;
 		if (reduced) context.onReduced?.();
 	}
+}
+
+/** The picture a light or the ground of a 3D scene needs at this time and has not read yet: the first frame lit by it waits for it. */
+function unreadPicture(node: AnyBaseNode, time: number): ScenePicture | undefined {
+	if (!(node instanceof GraphicNode) || !node.params.picture || node.params.picture.pixels) return undefined;
+	const { picture, params, timeOffset, duration } = node.params;
+	if (time < timeOffset || time >= timeOffset + duration) return undefined;
+	// A light whose room is no photo, and a dry ground, leave it unread.
+	return usesPicture(node.params.definitionId, params) ? picture : undefined;
 }
 
 /** The LUTs the node's effects use that are not read yet: the first frame that shows one waits for it. */

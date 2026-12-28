@@ -19,6 +19,8 @@ import { releaseMediaAssetUrls } from "./url-release";
 import { type FileParts, sniffUnreadableFormat, unreadableFormatReason } from "./file-format";
 import { isRemoteMediaFile, type MediaFile, mediaFileUrl, readMediaBytes, wholeMediaFile } from "./media-file";
 import { importedFileOf, joinedFrom } from "./imported-file";
+import { isHdrFile } from "@/model3d/hdr";
+import { hdrPictureFile } from "./bright-photo";
 import { joinBody, type JoinManifest } from "./split-upload";
 import type { ImportedFile } from "@/services/storage/types";
 import { checkModelFile, type ModelFileReport } from "@/model3d/check-file";
@@ -316,6 +318,20 @@ async function readMediaFile({
 			return null;
 		} finally {
 			endTurn();
+		}
+	}
+	// A 360° photo with light brighter than white, kept as a picture that holds all of it (model3d/hdr.ts).
+	if (!isRemoteMediaFile(original) && isHdrFile(original)) {
+		try {
+			file = await hdrPictureFile(original);
+			// Choosing the same photo again reuses this asset instead of converting it again.
+			importedFrom = importedFileOf(original);
+		} catch (error) {
+			if (signal.aborted) return null;
+			const reason = error instanceof Error ? error.message : "Could not process the file";
+			refuse(getBrowserTranslator()("media.processFileFailed", { name: original.name }), { description: localizeErrorDetail(reason, getBrowserTranslator()) });
+			onFailure?.(reason);
+			return null;
 		}
 	}
 	if (signal.aborted) return null;

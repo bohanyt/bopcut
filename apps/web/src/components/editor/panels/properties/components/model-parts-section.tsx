@@ -14,7 +14,7 @@ import { useI18n } from "@/i18n/provider";
 import type { MediaAsset } from "@/media/types";
 import { loadModelTools } from "@/model3d/graphics";
 import { heldParts } from "@/model3d/hold";
-import { movedParts, PART_CHANNELS, partParamDefinition, partParamKey } from "@/model3d/parts";
+import { movedParts, PART_CHANNELS, PART_SURFACE, partParamDefinition, partParamKey } from "@/model3d/parts";
 import type { ImageElement } from "@/timeline";
 import { ElementParamField } from "./element-params-tab";
 import { ModelFaceFields } from "./model-face-fields";
@@ -108,7 +108,7 @@ export function ModelPartsSection({ element, trackId, mediaAsset }: { element: I
 							</Button>
 							{posing && <p className="text-muted-foreground text-xs">{t("properties.modelPoseHint")}</p>}
 						</div>
-						{PART_CHANNELS.filter((channel) => channel !== "visible" || drawn.has(part)).map((channel) => {
+						{[...PART_CHANNELS, ...PART_SURFACE].filter((channel) => (channel !== "visible" && channel !== "wet" && channel !== "puddles") || drawn.has(part)).map((channel) => {
 							const param = partParamDefinition(part, channel);
 							return (
 								<ElementParamField

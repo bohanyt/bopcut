@@ -82,6 +82,16 @@ const LISTS = {
 			'state: gone, there, or a look of yours, named in things at the top: {"name":"Car","model":"car.glb","states":{"broken":{"hide":["Roof"],"show":["Smoke"]}}}, or {"broken":{"model":"wreck.glb"}}. With at it is how the thing starts: {"what":"Sign","at":"left","state":"gone"} is not there yet.',
 		].join("\n"),
 	},
+	"real-light": {
+		what: "a 3D scene that looks real: light from a 360° photo, wet floors, soft shadows",
+		text: async () => [
+			"A 3D scene (a compound with space 3d) looks real with four things, each off until asked:",
+			'1. Light from a 360° photo of a place (.hdr, or a .jpg or .png twice as wide as high), as the file of a light: {"agent_id":"place","name":"Place","asset":{"path":"street.hdr","type":"image","name":"street"},"graphic":{"definitionId":"light3d","params":{"lightKind":"surroundings","lightRoom":"photo","lightIntensity":1,"lightTurn":0,"lightShown":true}},"start":0,"duration":6,"track":{"name":"Place"}}. lightShown: seen behind the scene too. lightTurn: degrees, takes keyframes. An ordinary photo: lightIntensity 2 to 4.',
+			'2. A wet floor, on the ground clip: "graphic":{"definitionId":"ground3d","params":{"groundShow":"color","groundColor":"#20242c","groundWet":0.7,"groundPuddles":0.5}}. groundWet 1 is a mirror, 0.5 a damp road. A part of a model: params {"part.Road.wet":0.7,"part.Road.puddles":0.5}.',
+			"3. Soft shadows: a light with lightShadow true and shadowSoftness 20 to 40.",
+			'4. On the camera clip: cameraCorners 70 (dark where things meet), cameraTone "natural", at night cameraGlow 60.',
+		].join("\n"),
+	},
 	masks: { what: "the shapes of a mask", text: async () => `In masks of set or add: [{type, params?, mode?: add|subtract|intersect}]: params over the shape's own (centerX, centerY, width, height, rotation, feather, inverted), as get_status shows them on a clip. type: ${(await import("../masks")).MASK_TYPES.join(", ")}.` },
 };
 
@@ -92,6 +102,7 @@ const ALSO: Record<string, string> = Object.fromEntries(Object.entries({
 	act: "acting perform gesturing own-scene character-acting",
 	shots: "shot thing-shot detail inside-shot camera-shots",
 	places: "places own-place hall set room-model stage-model glb-place states thing-state broken appear disappear",
+	"real-light": "realistic realism hdr hdri 360 photo-light environment wet puddle puddles reflection reflections mirror polished soft-shadow soft-shadows",
 	"put-on": "place placing put paste face faces head heads hat sticker stickers cutout cut-out cutouts look_at_media look overlay fill fullscreen full-screen bars zoom-in",
 	keyframes: "keyframe key keys ease easing easings ease-in ease-out ease-in-out smooth motion-path",
 }).flatMap(([topic, words]) => words.split(" ").map((word) => [word, topic])));

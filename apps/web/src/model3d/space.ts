@@ -16,9 +16,11 @@ import { softenEdges } from "./soft-edge";
 import { applyTextureSampling } from "./pixel-textures";
 import { ModelGraphicsError } from "./graphics";
 import { drawCameraLook } from "./camera-look";
-import { surroundingsMap } from "./surroundings";
-import { addSpaceLights, castsShadow, drawShadows, type Extent, fadedCaster, meshExtents, spaceGround } from "./space-lights";
-import { beginCards, cardDepth, endCards, spaceCard, type SpaceBlend, type SpaceCard3d, type SpacePicture } from "./space-cards";
+import { photoBehind, photoMap, surroundingsMap } from "./surroundings";
+import { canBeWet, mirrorCamera, mirrorTarget, MOST_MIRRORS, noMirror, setWet, wetCopy, type WetUniforms } from "./mirror";
+import { mirrorsFor } from "./wet";
+import { addSpaceLights, castsShadow, drawShadows, type Extent, fadedCaster, meshExtents, spaceGround, topOf } from "./space-lights";
+import { beginCards, cardDepth, cardsAsLight, endCards, spaceCard, type SpaceBlend, type SpaceCard3d, type SpacePicture } from "./space-cards";
 
 export type { SpaceBlend, SpacePicture } from "./space-cards";
 
@@ -204,9 +206,9 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 	const seeThrough: { depth: number; order: number; objects: THREE.Object3D[] }[] = [];
 	const shown = new Map<PreparedModel, number>();
 	const anisotropy = Math.min(8, gl.capabilities.getMaxAnisotropy());
-	const render = (layer: number) => {
-		camera.layers.set(layer);
-		gl.render(scene, camera);
+	const render = (layer: number, eye: THREE.Camera = camera) => {
+		eye.layers.set(layer);
+		gl.render(scene, eye);
 	};
 	const outline = ({ root, state, meshes }: Pick<Standing, "root" | "state" | "meshes">) => {
 		if (state.shading !== "toon") return;
@@ -224,7 +226,22 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 	};
 
 	const { surroundings } = lights;
-	if (surroundings && surroundings.strength > 0) {
+	const photo = surroundings?.photo, pixels = photo?.picture.pixels;
+	/** The photo around the scene, where it is seen behind it. */
+	let behind: THREE.Mesh | undefined;
+	if (surroundings && surroundings.strength > 0 && photo && pixels) {
+		// A photo of a real place: at strength 1 it lights as it was taken, turned as its clip says.
+		scene.environment = photoMap(gl, pixels);
+		scene.environmentIntensity = surroundings.strength;
+		scene.environmentRotation.set(0, photo.turn * DEGREES, 0);
+		if (photo.shown) {
+			behind = photoBehind(pixels, photo.turn * DEGREES, surroundings.strength);
+			behind.layers.set(SOLID);
+			behind.position.copy(camera.position);
+			behind.scale.setScalar(FAR * 0.9);
+			scene.add(behind);
+		}
+	} else if (surroundings && surroundings.strength > 0) {
 		scene.environment = surroundingsMap(gl, surroundings);
 		// An ambient light of this strength lights as much.
 		scene.environmentIntensity = surroundings.strength / Math.PI;
@@ -248,6 +265,8 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 		for (const [model, count] of clips) modelCopy(model, count - 1);
 
 		const pictured: { object: SpaceModelObject; standing: Standing }[] = [];
+		/** The pictures of models drawn on their own: they are as the camera sees them, so no mirror shows them. */
+		const flat: THREE.Object3D[] = [];
 		/** What casts a shadow: the meshes of models, and the cards. */
 		const casting: THREE.Object3D[] = [];
 		const taking: THREE.Object3D[] = [];
@@ -327,7 +346,7 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 			if (last.length) seeThrough.push({ depth, order, objects: last });
 		}
 
-		const floor = ground && ground.opacity > 0 ? spaceGround(ground, unit) : {};
+		const floor: ReturnType<typeof spaceGround> = ground && ground.opacity > 0 ? spaceGround(ground, unit) : {};
 		for (const [layer, mesh] of [[SOLID, floor.solid], [SEE_THROUGH, floor.soft]] as const) {
 			if (!mesh) continue;
 			mesh.layers.set(layer);
@@ -341,6 +360,34 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 		if (lit) undo.push(lit);
 		if (lit) for (const { light } of lamps) if (light.userData.perBlock) { light.visible = false; undo.push(() => { light.visible = true; }); }
 		undo.push(lightWithFiles(lamps));
+		/** What is wet: the ground, and the parts of models a clip made so. Each mirrors the scene at its own height. */
+		const wet: { height: number; uniforms: WetUniforms[]; meshes: THREE.Object3D[] }[] = [];
+		if (floor.wet && ground) wet.push({ height: -ground.at.y * unit, uniforms: floor.wet, meshes: [floor.solid, floor.soft].filter((mesh) => mesh !== undefined) });
+		for (const { root, state, meshes } of standing) {
+			for (const [name, { wet: amount = 0, puddles = 0 }] of state.parts) {
+				if (amount <= 0) continue;
+				const surface = { height: -Infinity, uniforms: [] as WetUniforms[], meshes: [] as THREE.Object3D[] };
+				const part = root.getObjectByName(name);
+				part?.traverse((mesh) => {
+					if (!(mesh instanceof THREE.Mesh) || !meshes.includes(mesh)) return;
+					const own: THREE.Material | THREE.Material[] = mesh.material;
+					const twin = (material: THREE.Material) => {
+						if (!canBeWet(material)) return material;
+						const copy = wetCopy(material, part!);
+						// A puddle on a model is about a fifth of a canvas height across.
+						setWet(copy.uniforms, { amount, puddles, puddleSize: canvas.height * 0.2 * unit });
+						surface.uniforms.push(copy.uniforms);
+						return copy.material;
+					};
+					mesh.material = Array.isArray(own) ? own.map(twin) : twin(own);
+					// Before what else changed the materials is undone.
+					undo.unshift(() => { mesh.material = own; });
+					surface.meshes.push(mesh);
+					surface.height = Math.max(surface.height, topOf(mesh));
+				});
+				if (surface.uniforms.length) wet.push(surface);
+			}
+		}
 		const extents = (meshes: THREE.Object3D[]): Extent[][] => meshes.map(meshExtents).filter((parts) => parts.length > 0);
 		const groundY = ground && (floor.solid ?? floor.soft) ? -ground.at.y * unit : null;
 		const shadowed = addSpaceLights({ scene, lights, casters: extents(casting), takers: extents(taking), groundY, unit });
@@ -375,6 +422,7 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 			const middle = new THREE.Vector3(object.place.x * unit, -object.place.y * unit, object.place.z * unit).project(camera);
 			card.uniforms.restDepth.value = Math.min(1, Math.max(0, middle.z * 0.5 + 0.5));
 			addCard(card, model.depth, model.order);
+			flat.push(card.holder);
 		}
 
 		// Far to near; things as far as each other (cards in one plane) in the order of their tracks.
@@ -383,6 +431,40 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 		for (const [rank, { objects: parts }] of seeThrough.entries()) for (const part of parts) part.renderOrder = rank + 1;
 
 		for (const { root, state } of standing) applyTextureSampling(root, state.pixelTextures);
+		if (wet.length) {
+			// The scene as each wet floor mirrors it: everything but the floor itself, seen from under it.
+			const mirrors = mirrorsFor(wet.map((surface) => surface.height), MOST_MIRRORS, unit);
+			const pictures = mirrors.heights.map((level, nth) => {
+				const into = new THREE.Matrix4();
+				const eye = mirrorCamera(camera, level, into);
+				if (!eye) return null;
+				const target = mirrorTarget(width, height, nth);
+				const hidden = [...wet.filter((_, index) => mirrors.of[index] === nth).flatMap((surface) => surface.meshes), ...flat].filter((mesh) => mesh.visible);
+				for (const mesh of hidden) mesh.visible = false;
+				behind?.position.copy(eye.position);
+				// The mirror picture holds light, as the floor that shows it is lit by it.
+				cardsAsLight(true);
+				gl.setRenderTarget(target);
+				render(SOLID, eye);
+				gl.autoClear = false;
+				if (seeThrough.length) render(SEE_THROUGH, eye);
+				gl.setRenderTarget(null);
+				gl.autoClear = true;
+				cardsAsLight(false);
+				behind?.position.copy(camera.position);
+				for (const mesh of hidden) mesh.visible = true;
+				return { target, into };
+			});
+			for (const [index, { uniforms }] of wet.entries()) {
+				const picture = pictures[mirrors.of[index]];
+				for (const told of uniforms) {
+					told.wetMirror.value = picture?.target.texture ?? noMirror();
+					if (picture) told.wetMatrix.value.copy(picture.into);
+					if (picture) told.wetSize.value.set(picture.target.width, picture.target.height);
+					told.wetWorld.value.copy(camera.matrixWorld);
+				}
+			}
+		}
 		render(SOLID);
 		gl.autoClear = false;
 		for (const model of standing) outline(model);
@@ -392,6 +474,9 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 		gl.setRenderTarget(null);
 		Object.assign(gl, { toneMapping, toneMappingExposure });
 		scene.environment = null;
+		scene.environmentRotation.set(0, 0, 0);
+		if (behind) scene.remove(behind);
+		cardsAsLight(false);
 		gl.autoClear = true;
 		gl.shadowMap.autoUpdate = true;
 		for (const restore of undo) restore();

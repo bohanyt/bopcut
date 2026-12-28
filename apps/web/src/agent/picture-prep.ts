@@ -23,3 +23,20 @@ export async function fillPictureFields(op: DraftOp, load: (asset: AgentAsset) =
 
 /** What a media file is to a template: one the editor draws itself (a 3D model, a Lottie) is not a picture it can show. */
 export const templateMediaType = ({ type, name }: { type: string; name: string }): string => (type === "image" && isDrawnFile({ name }) ? "3D or Lottie" : type);
+
+/**
+ * A `set` that names a file in a clip's settings (`params.mediaId`): a picture goes to a light or the ground of a 3D
+ * scene, a LUT to an adjustment layer. `takesPicture`: whether the clip is such a light or ground. Throws what to send instead.
+ */
+export function checkSetMedia({ params, element, takesPicture, typeOf }: {
+	params: unknown; element: { type: string; agentId?: string; name: string }; takesPicture: boolean; typeOf: (mediaId: string) => string | undefined;
+}): void {
+	const id = (params as { mediaId?: unknown } | undefined)?.mediaId;
+	if (typeof id !== "string" || !id) return;
+	const type = typeOf(id), who = element.agentId ?? element.name;
+	if (takesPicture) {
+		if (type !== "image") throw new Error(`set: mediaId ${id} is ${type ? `${type} media` : "not in the project"}; ${who} takes a picture of the project (a 360° photo as .hdr, .jpg or .png for a light, a picture of where it is wet for the ground)`);
+	} else if (type === "image") {
+		throw new Error(`set: mediaId ${id} is a picture, and ${who} takes none in its settings: only a light or the ground of a 3D scene does (an adjustment layer takes a LUT)`);
+	}
+}
