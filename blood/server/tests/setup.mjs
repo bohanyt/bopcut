@@ -27,12 +27,27 @@ export async function tempRoot(t) {
 
 export const newProject = (root, id, text) => storeProject(`${root}/${id}`, encoder.encode(text));
 
+let servers = 0;
+const living = new Map();
+
+/**
+ * Every `Rooms` of a check is a server of its own: it holds the folders' locks under a process
+ * number of its own, and is gone when its disk says that it stopped (faulty-disk.mjs).
+ */
+function ownerFor(disk) {
+	servers += 1;
+	const pid = 900000 + servers;
+	living.set(pid, () => !disk?.state?.dead);
+	return { pid, host: "check", alive: (other) => living.get(other)?.() ?? false };
+}
+
 /** Rooms with no timer of their own unless a check asks for one, and short waits. */
 export function makeRooms(root, options = {}) {
 	return new Rooms({
 		root,
 		makeHost: () => makeHost({ checkpointAfter: 0 }),
 		build: BUILD,
+		owner: ownerFor(options.disk),
 		saveAfter: null,
 		closeAfter: null,
 		retry: [3, 6, 12],

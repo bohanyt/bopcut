@@ -15,7 +15,8 @@
 import { whoOf } from "../web/host/host.js";
 import { failure, toBytes } from "../web/host/message.js";
 import { disk as realDisk, whyNotWritten } from "./disk.js";
-import { Refusal, Store } from "./store.js";
+import { Refusal } from "./refusal.js";
+import { Store } from "./store.js";
 
 const HELD = "Your changes stay in this window and are written as soon as that works again.";
 const REFUSALS_KEPT = 32;
@@ -25,6 +26,12 @@ const later = (run, after) => {
 	timer.unref?.();
 	return timer;
 };
+
+function sameBytes(a, b) {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
+	return true;
+}
 
 export class Room {
 	listeners = new Set();
@@ -76,9 +83,13 @@ export class Room {
 		const at = host.open(opened.text, { as: "log", last: opened.last, answered: opened.answered });
 		if (!at.ok) {
 			host.dispose();
+			await store.close();
 			throw new Refusal(at.kind === "damage" ? "damage" : "broken", at.why ?? "This project can't be opened.");
 		}
-		const place = host.journal.place;
+		// A file the module put right when it opened it. Its text is not the one on the disk.
+		const first = host.save();
+		const repaired = first.ok && !sameBytes(first.text, opened.text);
+		let place = host.journal.place;
 		for (const record of opened.records) {
 			const done =
 				record.k === "step"
@@ -88,10 +99,27 @@ export class Room {
 						: { ok: true };
 			if (!done.ok) {
 				host.dispose();
+				await store.close();
 				throw new Refusal("broken", `The step log of this project can't be played: ${done.why}`);
 			}
 		}
-		return new Room({ id, host, store, opened, place, build, options, onClose });
+		if (!repaired) return new Room({ id, host, store, opened, place, build, options, onClose });
+		// It is stored before the first step is taken: the text on the disk is then the one every
+		// stored step was made on, also for a later version that puts such a file right another way.
+		const now = host.save();
+		try {
+			await store.save(now.text, { last: now.last, answered: now.answered });
+		} catch (error) {
+			host.dispose();
+			await store.close();
+			throw new Refusal("trouble", `This project's file was put right, and that can't be stored now: ${error.message}`);
+		}
+		host.saved(now);
+		place = now.place;
+		const room = new Room({ id, host, store, opened: { ...opened, records: [] }, place, build, options, onClose });
+		room.saves = 1;
+		room.repaired = true;
+		return room;
 	}
 
 	get unsaved() {
@@ -278,6 +306,8 @@ export class Room {
 				for (const listener of [...this.listeners]) listener.send({ e: "again" });
 				this.listeners.clear();
 				this.host.dispose();
+				// The folder is free for the next server, or for this one's next opening, from here.
+				await this.store.close().catch(() => {});
 				this.onClose?.(this);
 				done();
 			}
@@ -443,13 +473,14 @@ export class Rooms {
 	 *               the disk at once), and at the latest after `saveEvery` steps
 	 *   closeAfter  a project nobody listens to is closed this long after its last call
 	 *   retry       the waits between tries while a write fails; the last one repeats
-	 * `disk` stands in for the files (disk.js), for checks.
+	 * `disk` stands in for the files (disk.js), and `owner` for this process as the holder of the
+	 * folders' locks (lock.js), for checks.
 	 */
-	constructor({ root, makeHost, build, disk = realDisk, saveAfter = 1500, saveEvery = 512, closeAfter = 30000, retry = [250, 500, 1000, 2000, 5000, 10000] }) {
+	constructor({ root, makeHost, build, disk = realDisk, owner, saveAfter = 1500, saveEvery = 512, closeAfter = 30000, retry = [250, 500, 1000, 2000, 5000, 10000] }) {
 		this.root = root.replace(/[\\/]+$/, "");
 		this.makeHost = makeHost;
 		this.build = build;
-		this.makeStore = (folder) => new Store(folder, { disk });
+		this.makeStore = (folder) => new Store(folder, { disk, owner });
 		this.options = { saveAfter, saveEvery, closeAfter, retry };
 	}
 

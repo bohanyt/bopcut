@@ -1,0 +1,7 @@
+/// What `core` and a feature package say to each other: the answer to one message, and how its values are
+/// read and written. `contracts/features.md` is the contract, with samples.
+Package {
+    name: "feature"
+    caps: []
+    deps: [Dep { name: "project" }]
+}

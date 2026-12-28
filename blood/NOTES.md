@@ -455,6 +455,36 @@ The interface module holds the project itself, so that it reads thousands of cli
 - A trap in `step_surface` or `edit_surface` is given to `host.recover(error)`. It calls `start` again (a new window; the widths of texts are learned again) and plays the journal into it. Nothing is left out.
 - `check/exports.mjs` then also reads `host/module.js` for the names the page calls.
 
+### One server for a folder, and limits (`lock.js`, `http.js`, `frames.js`)
+
+- **The lock.** A server holds a project's folder by a file `lock-N` in it (its process, its computer, since when), and lets go by renaming it to `lock-N.free`. The newest number counts. A second server is refused with `elsewhere` and a line that names the process and says what to delete when that server is gone. A lock of a process that is gone on this computer, or a file that is not whole, is taken over: the new server writes `lock-(N+1)`, looks again, and holds the folder only when its own file is the newest. Three servers opening one folder at once, 25 rounds: one gets it each time. Two real processes, the first one killed: the second took the folder as `lock-2` and had every step.
+- **What the lock can't know:** a process number that the computer gave to another program, and a lock from another computer, look alive. The line of the refusal says which file to delete.
+- **A step that is too large** (over 64 MB) is answered with the reason, status 413, and the rest of what was sent is read and thrown away, not kept. Before, the connection was cut and the sender saw no reason.
+- **A listener that does not read** is let go when 16 MB wait for it and nothing left for 15 s; it comes back like after any lost connection. In the check a listener was let go after 22 to 24 steps of 200 KB, listened again and loaded the text once.
+- **Reading frames of a stream** keeps the pieces and joins them once. A 16 MB project in 64 KB pieces took 896 to 1,002 ms before and 9 to 16 ms now.
+- **A file that was put right** when it opened is stored at once, before the first step. The text on the disk is then the one every stored step was made on, also for a later version that puts such a file right in another way.
+- **`close()` of the host** answers `busy` while the module starts again, and changes nothing then.
+
+### The main track in the log
+
+With `keep_apart`, the log also refuses a step that leaves the main track worse than it was: starting later than before (`MainLate`), or, where gaps on Main close by themselves (`ripplesMain`), with a gap that was not there (`MainGap`). A clip that stays where it is (locked, a caption, part of a transition) may have a gap before it. The rule holds for every step, not only for two at the same moment: a writer's later step can be built on an earlier one that the log refuses. Ripple edits of three writers in any order of arrival, 60 rounds: Main starts at 0 and has no gap and no overlap on every side. A writer that deletes on Main sends the delete and the moves that close the gap as one step.
+
+## Contracts and feature packages: `contracts/`, `feature/`, `example/`
+
+- `contracts/features.md` is how a feature package adds its messages, and `contracts/frame.md` what a player may count on in a frame. `node contracts/check.mjs` runs the samples of both pages against the built modules.
+- A message `"example.nudge"` goes to the package `example`, which reads the project and answers a `feature.Reply`: values, one step of edits, a refusal in one line, or unknown. `core` runs the step through the writer, so it is sent, kept in the journal and undone like `run`.
+- An answer that changed nothing says `"same":true`. The host keeps no such call.
+- `core/features.blood` and the `deps` of `core/package.blood` are written by `node check/features.mjs` from the members of the workspace that have a `messages.blood`. The run fails when they are stale.
+- `example` is in the module that ships, so that every check of a host can send a message to the real module. It is three messages and can do nothing a `run` can't.
+
+## What an agent edits with: `agent/`
+
+- `agent/README.md` lists the operations: read, check, place, split, trim, cut, delete, move, text, volume, transform, and the writer's own undo and redo. Each is a message `agent.NAME` and one step made by a function of `timeline` with `How.by` as `.Agent`.
+- Times are seconds, a clip is named by its id, and an answer holds only the ids the step made. A refusal is one line with what to send instead; a refusal of `timeline` is put into such a line in `refused` of `agent/messages.blood`.
+- What a person set on an agent's clip is refused with the name of the setting, and goes through with `"over":true`.
+- With `agent`, the module of `core` holds `timeline` and `picture` too.
+- `server/tests/agent.test.mjs` makes a short from a recording through the server, compares the project with `short.expected.json`, and undoes it to the bytes of the start.
+
 ## Rules
 
 - Never drop a field. What the types don't know goes to `Layout` as raw JSON.

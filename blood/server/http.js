@@ -14,6 +14,12 @@
 // told so (409) and nothing is done: the two would not apply a step the same way.
 //
 // Only pages of this same server may call: a request another site made a browser send is refused.
+//
+// Two limits keep one caller from filling the server's memory. A step larger than `largestStep` is
+// refused at once (413): the reason goes out, what the caller still sends is thrown away as it
+// comes, and the connection ends then. A listener that does not read what it is sent is let go when
+// more than `slowLimit` bytes wait for it for longer than `slowAfter` milliseconds; it listens again
+// from the step it has when it is back, as after any lost connection.
 
 import { createServer } from "node:http";
 import { failure } from "../web/host/message.js";
@@ -23,7 +29,11 @@ import { frame } from "./frames.js";
 const encoder = new TextEncoder();
 /** A step can hold a pasted scene; more than this is no step. */
 const LARGEST_STEP = 64 * 1024 * 1024;
-const STATUS = { call: 400, gone: 404, notOurs: 409, taken: 409, build: 409, damage: 422, trouble: 503, again: 503 };
+const STATUS = { call: 400, gone: 404, notOurs: 409, taken: 409, build: 409, elsewhere: 409, damage: 422, trouble: 503, again: 503 };
+const SLOW_LIMIT = 16 * 1024 * 1024;
+const SLOW_AFTER = 15000;
+/** How long the rest of a refused body is waited for before the connection is cut. */
+const LINGER = 10000;
 
 function foreign(request) {
 	const { origin, host } = request.headers;
@@ -53,21 +63,46 @@ function refuse(response, error) {
 	const kind = error?.kind ?? "broken";
 	const why = error?.name === "Refusal" ? error.message : error?.code ? whyNotWritten(error) : `The server failed: ${error?.message ?? error}`;
 	if (response.headersSent) response.end();
-	else answer(response, STATUS[kind] ?? 500, failure(kind, why));
+	else answer(response, error?.status ?? STATUS[kind] ?? 500, failure(kind, why));
 }
 
-function bodyOf(request) {
+function bodyOf(request, response, largest) {
 	return new Promise((resolve, reject) => {
 		const parts = [];
 		let length = 0;
-		request.on("data", (part) => {
+		const tooLarge = () => {
+			// The caller hears why: the answer goes out now, and the rest of what it sends is read
+			// and thrown away, never kept. The connection ends when that is over, or after a while.
+			request.off("data", take);
+			request.off("end", whole);
+			parts.length = 0;
+			const cut = setTimeout(() => request.destroy(), LINGER);
+			cut.unref?.();
+			let ended = false;
+			let answered = false;
+			const over = () => {
+				if (!ended || !answered) return;
+				clearTimeout(cut);
+				request.socket?.end();
+			};
+			request.once("end", () => {
+				ended = true;
+				over();
+			});
+			response.once("finish", () => {
+				answered = true;
+				over();
+			});
+			request.once("close", () => clearTimeout(cut));
+			request.resume();
+			reject(Object.assign(Error("This is too large to be a step."), { name: "Refusal", kind: "call", status: 413 }));
+		};
+		const take = (part) => {
 			length += part.length;
-			if (length > LARGEST_STEP) {
-				reject(Object.assign(Error("This is too large to be a step."), { name: "Refusal", kind: "call" }));
-				request.destroy();
-			} else parts.push(part);
-		});
-		request.on("end", () => {
+			if (length > largest) tooLarge();
+			else parts.push(part);
+		};
+		const whole = () => {
 			const out = new Uint8Array(length);
 			let at = 0;
 			for (const part of parts) {
@@ -75,13 +110,16 @@ function bodyOf(request) {
 				at += part.length;
 			}
 			resolve(out);
-		});
+		};
 		request.on("error", reject);
+		if (Number(request.headers["content-length"]) > largest) return tooLarge();
+		request.on("data", take);
+		request.on("end", whole);
 	});
 }
 
 /** Answers a function `(request, response)` that answers true when the request was for the steps. */
-export function handler(rooms, { prefix = "/steps" } = {}) {
+export function handler(rooms, { prefix = "/steps", largestStep = LARGEST_STEP, slowLimit = SLOW_LIMIT, slowAfter = SLOW_AFTER } = {}) {
 	const base = prefix.replace(/\/+$/, "");
 	return async function handle(request, response) {
 		const url = new URL(request.url, "http://server");
@@ -98,12 +136,12 @@ export function handler(rooms, { prefix = "/steps" } = {}) {
 				const { head, text } = await (await rooms.open(id)).load();
 				answer(response, 200, head, text);
 			} else if (call === "POST steps") {
-				const step = await bodyOf(request);
+				const step = await bodyOf(request, response, largestStep);
 				answer(response, 200, await (await rooms.open(id)).propose(step));
 			} else if (call === "POST save") {
 				const stored = await (await rooms.open(id)).flush();
 				answer(response, stored.ok ? 200 : (STATUS[stored.kind] ?? 500), { v: 1, ...stored });
-			} else listen(await rooms.open(id), url, response);
+			} else listen(await rooms.open(id), url, response, { slowLimit, slowAfter });
 		} catch (error) {
 			refuse(response, error);
 		}
@@ -111,7 +149,7 @@ export function handler(rooms, { prefix = "/steps" } = {}) {
 	};
 }
 
-function listen(room, url, response) {
+function listen(room, url, response, { slowLimit, slowAfter }) {
 	response.writeHead(200, {
 		"content-type": "application/octet-stream",
 		"cache-control": "no-store",
@@ -119,31 +157,48 @@ function listen(room, url, response) {
 	});
 	response.flushHeaders();
 	let over = false;
-	const leave = room.join({
+	let leave = null;
+	/** Since when what was written waits to go out. 0: it goes out. */
+	let waitingSince = 0;
+	const send = (head, body) => {
+		if (over) return;
+		if (waitingSince && response.writableLength > slowLimit && Date.now() - waitingSince > slowAfter) {
+			// This listener does not read. It is let go, and what waited for it with it.
+			over = true;
+			leave?.();
+			response.destroy();
+			return;
+		}
+		if (response.write(frame(head, body))) waitingSince = 0;
+		else if (!waitingSince) waitingSince = Date.now();
+		if (head.e === "load" || head.e === "again") {
+			over = true;
+			response.end();
+		}
+	};
+	response.on("drain", () => {
+		waitingSince = 0;
+	});
+	leave = room.join({
 		writer: url.searchParams.get("writer") ?? "",
 		after: Number(url.searchParams.get("after") ?? 0) || 0,
 		line: url.searchParams.get("line") ?? "",
-		send(head, body) {
-			if (over) return;
-			response.write(frame(head, body));
-			if (head.e === "load" || head.e === "again") {
-				over = true;
-				response.end();
-			}
-		},
+		send,
 	});
 	response.on("close", () => {
 		over = true;
 		leave();
 	});
+	// It was let go while it was sent what it missed.
+	if (over) leave();
 }
 
 /**
  * A server of its own, on this computer only. Answers `{ url, port, close() }`; `url` is what
  * `httpLink` takes. Port 0 takes a free one.
  */
-export function serve(rooms, { port = 0, host = "127.0.0.1", prefix = "/steps" } = {}) {
-	const handle = handler(rooms, { prefix });
+export function serve(rooms, { port = 0, host = "127.0.0.1", prefix = "/steps", ...limits } = {}) {
+	const handle = handler(rooms, { prefix, ...limits });
 	const server = createServer((request, response) => {
 		handle(request, response).then(
 			(taken) => {

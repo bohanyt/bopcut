@@ -1,0 +1,112 @@
+/// A feature's rules are tested here, without a module: a message in, an answer out, and the answer's
+/// step run by a writer as `core` runs it.
+namespace example
+
+/// Three clips of 100 ticks on the main track, one after the other.
+priv fn three() -> project.Project {
+    let main = project.Track { id: "t", kind: .Video }
+    for i in 0..3 {
+        main.clips.push(project.Clip { id: "c$i", name: "clip $i", content: .Video("m"), start: tempo.Time { ticks: i.to_i64() * 100 }, duration: tempo.Time { ticks: 100 } })
+    }
+    project.Project {
+        metadata: project.Metadata { id: "p" }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1920.0, height: 1080.0 } }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks { main: move main } }]
+    }
+}
+
+priv fn message(p: project.Project, name: str, line: str, body: str) -> feature.Reply {
+    let doc = std.json.Doc.parse(line) catch { _bad => return .Unknown }
+    call(name, doc.root(), body, p)
+}
+
+priv fn values_of(r: feature.Reply) -> str {
+    match r {
+        .Says { values, .. } => values.clone(),
+        .Does { values, .. } => values.clone(),
+        _ => "no values",
+    }
+}
+
+priv fn refusal_of(r: feature.Reply) -> str {
+    match r {
+        .Refuses { why } => why.clone(),
+        _ => "not refused",
+    }
+}
+
+/// Runs the step of an answer as `core` does. Answers the count of the step, 0 when there was none.
+priv fn run(mut c: project.Client, move reply: feature.Reply) -> u64 {
+    match move reply {
+        .Does { label, edits, .. } => match try c.run(label, move edits, .Strict) {
+            .Ok(seq) => seq ?? 0,
+            .Err(_) => 0,
+        },
+        _ => 0,
+    }
+}
+
+priv fn start_of(p: project.Project, id: str) -> i64 {
+    match p.scenes[0].clip(id) {
+        .Some(c) => c.start.ticks,
+        .None => -1,
+    }
+}
+
+priv fn name_of(p: project.Project, id: str) -> str {
+    match p.scenes[0].clip(id) {
+        .Some(c) => c.name.clone(),
+        .None => "",
+    }
+}
+
+test "a message that reads answers its values and changes nothing" {
+    let p = three()
+    let before = project.save(p)
+    assert values_of(message(p, "where", r#"{"clip":"c2"}"#, "")) == r#"{"clip":"c2","track":"t","start":200,"duration":100}"#
+    assert values_of(message(p, "where", r#"{"clip":"c2","scene":"s"}"#, "")) == r#"{"clip":"c2","track":"t","start":200,"duration":100}"#
+    assert project.save(p) == before
+}
+
+test "a message that changes answers one step, and undo gives the bytes of before" {
+    let c = project.Client.alone(three())
+    let before = project.save(c.project)
+    let reply = message(c.project, "nudge", r#"{"clip":"c2","by":40}"#, "")
+    assert values_of(reply) == r#"{"clip":"c2","start":240}"#
+    assert run(mut c, move reply) == 1
+    assert start_of(c.project, "c2") == 240
+    let renamed = message(c.project, "rename", r#"{"clip":"c0"}"#, "Opening")
+    assert run(mut c, move renamed) == 2
+    assert name_of(c.project, "c0") == "Opening" && (c.history.undo_label() ?? "") == "Rename"
+    let first = match try c.undo(.Strict) {
+        .Ok(seq) => seq ?? 0,
+        .Err(_) => 0,
+    }
+    let second = match try c.undo(.Strict) {
+        .Ok(seq) => seq ?? 0,
+        .Err(_) => 0,
+    }
+    assert first == 3 && second == 4
+    assert project.save(c.project) == before
+}
+
+test "a refusal is one line that says what to send instead" {
+    let p = three()
+    assert refusal_of(message(p, "nudge", r#"{"by":40}"#, "")) == "\"clip\" is missing. Send the id of a clip, as {\"clip\":\"c1\"}."
+    assert refusal_of(message(p, "nudge", r#"{"clip":"c9","by":40}"#, "")) == "There is no clip \"c9\". Send one of: c0, c1, c2."
+    assert refusal_of(message(p, "nudge", r#"{"clip":"c1"}"#, "")) == "\"by\" is missing. Send the ticks to move by, as {\"by\":4000}: a second is 120000."
+    assert refusal_of(message(p, "nudge", r#"{"clip":"c1","by":0.5}"#, "")) == "\"by\" has to be a whole number of ticks, as {\"by\":4000}."
+    assert refusal_of(message(p, "nudge", r#"{"clip":"c1","by":1e300}"#, "")) == "\"by\" has to be a whole number of ticks, as {\"by\":4000}."
+    assert refusal_of(message(p, "nudge", r#"{"clip":"c1","by":-101}"#, "")) == "The clip would start before 0. Send \"by\" of -100 or more."
+    assert refusal_of(message(p, "where", r#"{"clip":"c1","scene":"none"}"#, "")) == "There is no such scene. Leave \"scene\" out for the one that is open."
+    assert refusal_of(message(p, "rename", r#"{"clip":"c1"}"#, "")) == "The name is missing. Put it after the first line of the message."
+}
+
+test "a name the package does not know is unknown, not refused" {
+    let p = three()
+    let unknown = match message(p, "fly", "{}", "") {
+        .Unknown => true,
+        _ => false,
+    }
+    assert unknown
+}

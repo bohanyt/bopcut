@@ -1,0 +1,73 @@
+/// The messages of this package. A message "example.nudge" comes here as `nudge`, with the first line of the
+/// call, what follows it, and the project to read. The answer says what `core` is to do.
+namespace example
+
+priv const NO_SCENE: str = "There is no such scene. Leave \"scene\" out for the one that is open."
+priv const NO_CLIP: str = "\"clip\" is missing. Send the id of a clip, as {\"clip\":\"c1\"}."
+
+pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
+    match name {
+        "where" => locate(ask, p),
+        "nudge" => nudge(ask, p),
+        "rename" => rename(ask, body, p),
+        _ => .Unknown,
+    }
+}
+
+/// Reads: where a clip is. Nothing changes, so the answer is not kept in a journal.
+priv fn locate(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
+    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
+    let id = feature.text(ask, "clip") ?? return feature.refuses(NO_CLIP)
+    let c = s.clip(id) ?? return feature.refuses(no_such(s, id))
+    let v = feature.Values.new()
+    v.text("clip", id)
+    v.text("track", s.track_of(id) ?? "")
+    v.whole("start", c.start.ticks)
+    v.whole("duration", c.duration.ticks)
+    feature.says(v)
+}
+
+/// Changes: moves a clip by ticks, as one step made of an edit of `project`.
+priv fn nudge(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
+    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
+    let id = feature.text(ask, "clip") ?? return feature.refuses(NO_CLIP)
+    let c = s.clip(id) ?? return feature.refuses(no_such(s, id))
+    let by = feature.number(ask, "by") ?? return feature.refuses("\"by\" is missing. Send the ticks to move by, as {\"by\":4000}: a second is 120000.")
+    // Nothing a caller sends may trap: a number that is no whole count of ticks is refused before it is used.
+    if by != std.f64.round(by) || by < -1000000000000.0 || by > 1000000000000.0 {
+        return feature.refuses("\"by\" has to be a whole number of ticks, as {\"by\":4000}.")
+    }
+    let to = c.start.ticks + by.to_i64()
+    if to < 0 { return feature.refuses("The clip would start before 0. Send \"by\" of ${0 - c.start.ticks} or more.") }
+    let v = feature.Values.new()
+    v.text("clip", id)
+    v.whole("start", to)
+    .Does { label: "Nudge", edits: [project.Edit.set_clip(s.id, id, .Start(tempo.Time { ticks: to }))], values: v.done() }
+}
+
+/// Takes what follows the first line: the new name of a clip, as bytes.
+priv fn rename(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
+    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
+    let id = feature.text(ask, "clip") ?? return feature.refuses(NO_CLIP)
+    if s.clip(id).is_none() { return feature.refuses(no_such(s, id)) }
+    let name = std.text.from_utf8_slice(body) catch { std.Malformed { .. } => return feature.refuses("The name is not UTF-8 text. Put the name after the first line.") }
+    if name.is_empty() { return feature.refuses("The name is missing. Put it after the first line of the message.") }
+    .Does { label: "Rename", edits: [project.Edit.set_clip(s.id, id, .Name(name.clone()))], values: "" }
+}
+
+/// A refusal says what to send instead: here, the clips there are.
+priv fn no_such(s: project.Scene, id: str) -> str {
+    let ids = ""
+    let count: u64 = 0
+    for place in s.track_places() {
+        if s.track_at(place) is .Some(t) {
+            for c in t.clips {
+                if count < 8 { ids = if ids.is_empty() { c.id.clone() } else { "${ids}, ${c.id}" } }
+                count += 1
+            }
+        }
+    }
+    if count == 0 { return "There is no clip \"${id}\": this scene has no clips." }
+    let more = if count > 8 { ", and ${count - 8} more" } else { "" }
+    "There is no clip \"${id}\". Send one of: ${ids}${more}."
+}

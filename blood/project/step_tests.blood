@@ -352,7 +352,7 @@ test "clips that lay on each other in the file can still be changed, but not put
     settle(mut r)
     assert !all_apart(r.log.project, "t-main")
     r.log.keep_apart = true
-    assert act(mut r.sides[0], "Move", [start("c-video", 9), rename("c-image", "under it")], .Strict)
+    assert act(mut r.sides[0], "Move", [start("c-video", 5), rename("c-image", "under it")], .Strict)
     assert serve(mut r, 0) == .Some(.Accepted { number: 2, overwrote: [] })
     assert act(mut r.sides[0], "Move", [start("c-video", 130000)], .Strict)
     assert serve(mut r, 0) == .Some(.Refused { at: 0, why: .Over { clip: "c-video", other: "c-compound" }, by: .None, now: "" })
@@ -362,6 +362,165 @@ test "clips that lay on each other in the file can still be changed, but not put
     assert serve(mut r, 0) == .Some(.Accepted { number: 3, overwrote: [] })
     settle(mut r)
     assert agree(r) && all_apart(r.log.project, "t-main") && start_of(r.log.project, "c-video") == 0
+}
+
+/// The log keeps clips apart, and the main track closes its gaps, for the log and for every writer.
+priv fn closes_gaps(mut r: Room) {
+    r.log.keep_apart = true
+    r.log.project.settings.ripples_main = true
+    for i in 0..r.sides.len() { r.sides[i].c.project.settings.ripples_main = true }
+}
+
+/// A delete that closes its gap, as a writer makes it from what it sees: the clip goes, and each clip of
+/// the main track that starts after it comes back by its length.
+priv fn ripple_delete(p: Project, id: str) -> Vec<Edit> {
+    let out: Vec<Edit> = []
+    let s = p.scene("s-main") ?? return out
+    let gone = s.clip(id) ?? return out
+    let from = gone.start
+    let by = gone.duration
+    out.push(Edit.remove_clip("s-main", id))
+    for c in s.tracks.main.clips {
+        if c.id != id && c.start >= from { out.push(Edit.set_clip("s-main", c.id, .Start(c.start.sub(by)))) }
+    }
+    out
+}
+
+/// A trim at the end that closes its gap: the clip gets shorter by `by`, and the clips after it come back.
+priv fn ripple_trim(p: Project, id: str, by: tempo.Time) -> Vec<Edit> {
+    let out: Vec<Edit> = []
+    let s = p.scene("s-main") ?? return out
+    let cut = s.clip(id) ?? return out
+    let end = cut.end()
+    out.push(Edit.set_clip("s-main", id, .Duration(cut.duration.sub(by))))
+    for c in s.tracks.main.clips {
+        if c.id != id && c.start >= end { out.push(Edit.set_clip("s-main", c.id, .Start(c.start.sub(by)))) }
+    }
+    out
+}
+
+/// A new clip in front of the clip `id` of the main track: that one and the clips after it make room.
+priv fn ripple_insert(p: Project, id: str, new: str, length: tempo.Time) -> Vec<Edit> {
+    let out: Vec<Edit> = []
+    let s = p.scene("s-main") ?? return out
+    let next = s.clip(id) ?? return out
+    let from = next.start
+    for c in s.tracks.main.clips {
+        if c.start >= from { out.push(Edit.set_clip("s-main", c.id, .Start(c.start.add(length)))) }
+    }
+    out.push(Edit.insert_clip("s-main", "t-main", Clip { id: new.clone(), content: .Image("m"), start: from, duration: length }, .None))
+    out
+}
+
+/// The main track starts at 0, and its clips follow each other: no gap, and none on another.
+priv fn main_closed(p: Project) -> bool {
+    let s = p.scene("s-main") ?? return false
+    if s.tracks.main.clips.is_empty() { return true }
+    let total: i64 = 0
+    let first = s.tracks.main.clips[0].start.ticks
+    let last: i64 = 0
+    for c in s.tracks.main.clips {
+        total += c.duration.ticks
+        first = std.num.min(first, c.start.ticks)
+        last = std.num.max(last, c.end().ticks)
+    }
+    first == 0 && last == total && all_apart(p, "t-main")
+}
+
+test "two writers delete different clips of the main track and each closes its gap: the second is refused, and the track starts at 0" {
+    let r = room(samples.EVERYTHING, 2)?
+    closes_gaps(mut r)
+    assert main_closed(r.log.project)
+    assert act(mut r.sides[0], "Delete", ripple_delete(r.sides[0].c.project, "c-video"), .Forced)
+    assert act(mut r.sides[1], "Delete", ripple_delete(r.sides[1].c.project, "c-image"), .Forced)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 1, overwrote: [] })
+    // The second writer pulls the last clip back by one clip's length. Two are gone now: the track would start late.
+    assert serve(mut r, 1) == .Some(.Refused { at: 0, why: .MainLate { clip: "c-compound" }, by: .Some("w0"), now: "" })
+    settle(mut r)
+    assert agree(r) && main_closed(r.log.project)
+    assert told(r.sides[1]).contains("refused: Delete: the main track would start later, at clip \"c-compound\"") && told(r.sides[0]) == ""
+    assert name_of(r.log.project, "c-image") != "(gone)"
+    // The second writer sees what is there now and deletes again.
+    assert act(mut r.sides[1], "Delete", ripple_delete(r.sides[1].c.project, "c-image"), .Forced)
+    assert serve(mut r, 1) == .Some(.Accepted { number: 2, overwrote: [] })
+    settle(mut r)
+    assert agree(r) && main_closed(r.log.project) && start_of(r.log.project, "c-compound") == 0
+}
+
+test "one writer deletes a clip of the main track while another trims the next: no gap is left" {
+    let r = room(samples.EVERYTHING, 2)?
+    closes_gaps(mut r)
+    assert act(mut r.sides[0], "Delete", ripple_delete(r.sides[0].c.project, "c-video"), .Forced)
+    assert act(mut r.sides[1], "Trim", ripple_trim(r.sides[1].c.project, "c-image", at(20000)), .Forced)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 1, overwrote: [] })
+    assert serve(mut r, 1) == .Some(.Refused { at: 0, why: .MainGap { clip: "c-compound" }, by: .Some("w0"), now: "" })
+    settle(mut r)
+    assert agree(r) && main_closed(r.log.project)
+    assert told(r.sides[1]).contains("refused: Trim: the main track would have a gap before clip \"c-compound\"")
+    // In a project whose gaps stay, the same two steps are both taken: a gap is allowed there.
+    let q = room(samples.EVERYTHING, 2)?
+    q.log.keep_apart = true
+    q.log.project.settings.ripples_main = false
+    for i in 0..q.sides.len() { q.sides[i].c.project.settings.ripples_main = false }
+    assert act(mut q.sides[0], "Delete", ripple_delete(q.sides[0].c.project, "c-video"), .Forced)
+    assert act(mut q.sides[1], "Trim", ripple_trim(q.sides[1].c.project, "c-image", at(20000)), .Forced)
+    assert serve(mut q, 0) == .Some(.Accepted { number: 1, overwrote: [] })
+    assert why_refused(serve(mut q, 1)) == "not refused"
+    settle(mut q)
+    assert agree(q) && !main_closed(q.log.project)
+}
+
+test "a locked clip keeps its place, and the gap before it is no reason to refuse" {
+    let r = room(samples.EVERYTHING, 1)?
+    closes_gaps(mut r)
+    assert act(mut r.sides[0], "Lock", [Edit.set_clip("s-main", "c-image", .Locked(true))], .Strict)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 1, overwrote: [] })
+    settle(mut r)
+    // What the rules of the timeline make of a delete in front of a locked clip: the clip goes, the rest stays.
+    assert act(mut r.sides[0], "Delete", [Edit.remove_clip("s-main", "c-video")], .Strict)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 2, overwrote: [] })
+    settle(mut r)
+    assert agree(r) && start_of(r.log.project, "c-image") == 120000
+}
+
+/// A ripple edit as a writer makes it from what it sees: a delete, a trim or a new clip, with the clips
+/// after it moved along.
+priv fn any_ripple(mut t: std.Tape, p: Project, who: u64, round: u64) -> Vec<Edit> {
+    let s = p.scene("s-main") ?? return []
+    let n = s.tracks.main.clips.len()
+    if n == 0 { return [Edit.insert_clip("s-main", "t-main", Clip { id: "w$who-r$round", content: .Image("m"), duration: at(40000) }, .None)] }
+    let k = t.pick(n)
+    let id = s.tracks.main.clips[k].id.clone()
+    let half = s.tracks.main.clips[k].duration.div(2)
+    let what = t.pick(3)
+    if what == 0 { return ripple_delete(p, id) }
+    if what == 1 { return ripple_trim(p, id, half) }
+    ripple_insert(p, id, "w$who-r$round", at(40000))
+}
+
+test "ripple edits of three writers arrive in any order: the main track starts at 0 and has no gap and no overlap" (seed: u64, mut t: std.Tape) {
+    let r = room(samples.EVERYTHING, 3)?
+    closes_gaps(mut r)
+    let rounds: u64 = 60
+    for round in 0..rounds {
+        let k = t.pick(3)
+        let what = t.pick(8)
+        if what < 3 {
+            let edits = any_ripple(mut t, r.sides[k].c.project, k, round)
+            let _ = act(mut r.sides[k], "Ripple", move edits, .Forced)
+        } else if what < 5 {
+            let _ = serve(mut r, k)
+            // After every step the log took, not only at the end.
+            assert main_closed(r.log.project)
+        } else if what < 7 {
+            let _ = read_step(mut r.sides[k])
+        } else {
+            let _ = read_answer(mut r.sides[k])
+        }
+    }
+    settle(mut r)
+    assert agree(r) && main_closed(r.log.project)
+    for s in r.sides { assert !told(s).contains("LOST") }
 }
 
 test "a step sent twice is taken once, and a gap is asked for again" {

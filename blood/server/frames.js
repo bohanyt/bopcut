@@ -23,19 +23,40 @@ export function frame(head, body) {
 	return out;
 }
 
-/** Takes the bytes of a stream as they come and answers the events that are whole. */
+/**
+ * Takes the bytes of a stream as they come and answers the events that are whole. A large event that
+ * comes in many pieces is put together once, when its last piece is there, not again with every piece.
+ */
 export class FrameReader {
-	#kept = new Uint8Array(0);
+	#parts = [];
+	#length = 0;
+	/** No event can be whole before this many bytes are kept. */
+	#want = 0;
 
 	push(chunk) {
-		const all = new Uint8Array(this.#kept.length + chunk.length);
-		all.set(this.#kept);
-		all.set(chunk, this.#kept.length);
+		if (chunk.length) {
+			this.#parts.push(chunk);
+			this.#length += chunk.length;
+		}
+		if (this.#length < this.#want || !this.#length) return [];
+		let all = this.#parts[0];
+		if (this.#parts.length > 1) {
+			all = new Uint8Array(this.#length);
+			let to = 0;
+			for (const part of this.#parts) {
+				all.set(part, to);
+				to += part.length;
+			}
+		}
 		const out = [];
 		let at = 0;
+		let want = 0;
 		for (;;) {
 			const end = all.indexOf(LINE_BREAK, at);
-			if (end < 0) break;
+			if (end < 0) {
+				want = all.length - at + 1;
+				break;
+			}
 			const head = JSON.parse(decoder.decode(all.subarray(at, end)));
 			if (head.bytes === undefined) {
 				out.push({ head, body: null });
@@ -43,11 +64,18 @@ export class FrameReader {
 				continue;
 			}
 			const next = end + 1 + head.bytes + 1;
-			if (next > all.length) break;
-			out.push({ head, body: all.slice(end + 1, next - 1) });
+			if (next > all.length) {
+				want = next - at;
+				break;
+			}
+			// A copy of its own: the piece it came in may be a view of a larger buffer.
+			out.push({ head, body: Uint8Array.prototype.slice.call(all, end + 1, next - 1) });
 			at = next;
 		}
-		this.#kept = all.slice(at);
+		const rest = all.subarray(at);
+		this.#parts = rest.length ? [rest] : [];
+		this.#length = rest.length;
+		this.#want = rest.length ? want : 0;
 		return out;
 	}
 }

@@ -1,0 +1,11 @@
+/// The feature packages of this module, by the prefix of their messages. check/features.mjs writes this
+/// file from the members of the workspace that have a `messages.blood`: do not edit it by hand.
+namespace core
+
+priv fn features(prefix: str, name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
+    match prefix {
+        "agent" => agent.call(name, ask, body, p),
+        "example" => example.call(name, ask, body, p),
+        _ => .Unknown,
+    }
+}
