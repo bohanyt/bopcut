@@ -11,11 +11,10 @@ fn Page.drop_with(mut p: Page, ticket: u64, name: str, x: f32, y: f32, drop: u64
 fn Page.opened(mut p: Page, ticket: u64, what: str, media: str) {
     p.tell("{\"kind\":\"opened\",\"ticket\":$ticket,\"what\":\"$what\",\"media\":$media}")
 }
-/// The news in the row at the bottom.
+/// The news for the person.
 fn Page.said(p: Page) -> str {
     let laid = p.app.lay_out()
-    for part in laid.details { if part.key == "note" { return "${part.label}" } }
-    ""
+    laid.note.clone()
 }
 /// The name of the only selected clip, and where it starts.
 fn Page.new_one(p: Page) -> (str, i64) {
