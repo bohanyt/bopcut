@@ -5,7 +5,7 @@
 //   now      the date and time, as text ("2026-01-02T03:04:05.000Z"): the module has no clock
 //   kept     what the package keeps beside the project, as the JSON it gave back last
 //   library  what the package keeps for the person, outside every project
-//   facts    "kind", "length", "width" and "height" of the file that "media" names, or that the clip
+//   facts    "kind", "length", "width" and "height" (of a font its "family") of the file that "media" names, or that the clip
 //            in "clip" plays
 //   file     what is in the 3D model file that "media" names or the clip in "clip" shows, as
 //            {"parts":["Head"],"animations":[{"name","seconds"}],"height"} (model-file.js)
@@ -15,6 +15,7 @@
 //   opened   what lies in the folders the person opened and is not in the project yet, as
 //            [{"folder","files":["take 1.mp4"],"more"}]: only for a project without files, or when the
 //            message has "folders":true
+//   fonts    the families of the project's font files, each once: ["Brush Pen"]
 //   files    the project's files with a picture, as [{"id","width","height"}]
 //   media    every file of the project as "media": [{"id","name","kind","length","missing","width","height","silent"}],
 //            "missing" for one that is not where it was, or that clips play and nobody brought, "silent" for a video without sound,
@@ -53,7 +54,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const THINGS = ["now", "kept", "library", "facts", "file", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look", "loud", "chat", "paths"];
+export const THINGS = ["now", "kept", "library", "facts", "file", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look", "loud", "chat", "paths", "fonts"];
 
 /** The lines of one file, as `[[message, things]]`. */
 export function wantsOf(text, where = "wants.txt") {

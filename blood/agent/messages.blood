@@ -334,6 +334,10 @@ priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
             "audio" => .Sound(media.clone()),
             "model" => return feature.refuses("\"${media}\" is a 3D model: model.add puts it on the timeline."),
             "lut" => return feature.refuses("\"${media}\" is a file of colors: looks.lut puts it on a clip."),
+            "font" => {
+                let family = feature.text(ask, "family")? ?? media.clone()
+                return feature.refuses("\"${media}\" is a font: text.style puts a text in it, as {\"font\":${feature.quoted(family)}}.")
+            },
             _ => return feature.refuses("\"kind\" is video, image or audio. Leave it out for a video."),
         }
     } else {

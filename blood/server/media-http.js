@@ -58,6 +58,7 @@ const TYPES = {
 	png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", bmp: "image/bmp", avif: "image/avif", svg: "image/svg+xml",
 	glb: "model/gltf-binary",
 	cube: "text/plain; charset=utf-8",
+	ttf: "font/ttf", otf: "font/otf", woff: "font/woff", woff2: "font/woff2",
 };
 const GUARDS = {
 	"x-content-type-options": "nosniff",
@@ -134,8 +135,8 @@ function goneOut(response) {
 
 /** What the page may know of a file of the bin. */
 function shown(file, gone) {
-	const { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light } = file;
-	return { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, ...(gone.has(id) && { missing: true }) };
+	const { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, family, weight, italic } = file;
+	return { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, family, weight, italic, ...(gone.has(id) && { missing: true }) };
 }
 
 /** The name of a file's bytes: another one when they are others. */

@@ -166,6 +166,40 @@ test "files that only the clips know are missing, and come back under their ids 
     assert ask_of(p, "found", r#"{"media":"m-8","path":"D:/old/talk.mp4"}"#).starts_with(r#"There is no file "m-8""#)
 }
 
+/// A font of the bin, as the server keeps it.
+priv const PEN: str = r#""kept":{"files":[{"id":"pen","name":"pen.woff2","path":"D:/in/pen.woff2","kind":"font","family":"Brush Pen","weight":[100,900],"italic":true}]}"#
+
+priv fn with_pen(fields: str) -> str {
+    let open = "{"
+    let close = "}"
+    "${open}${fields},${PEN}${close}"
+}
+
+test "a font has the family it calls itself, and stays while a text is written in it" {
+    assert send("add", r#"{"path":"/in/pen.ttf","family":"Brush Pen","weight":400,"bytes":300}"#).starts_with(r#"{"media":"pen","name":"pen.ttf","kind":"font","family":"Brush Pen","weight":400,"kept":"#)
+    assert send("add", r#"{"path":"/in/pen.woff2","family":"Brush Pen","weight":[100,900],"italic":true}"#) == r#"{"media":"pen","name":"pen.woff2","kind":"font","family":"Brush Pen","weight":[100,900],"italic":true,"kept":{"files":[{"id":"pen","name":"pen.woff2","path":"/in/pen.woff2","kind":"font","family":"Brush Pen","weight":[100,900],"italic":true}]}}"#
+    assert send("add", r#"{"path":"/in/pen.otf"}"#) == r#""family" is missing: what the font calls itself, as "family":"Brush Pen"."#
+    let away = r#""media":"pen","gone":["pen"]"#
+    assert send("list", with_pen(away)).ends_with("\npen font \"Brush Pen\" italic \"pen.woff2\" MISSING")
+    assert send("remove", with_pen(r#""media":"pen""#)) == r#"{"media":"pen","kept":{"files":[]}}"#
+    // A family is the same in any letters, of a text or of the letters of a mask.
+    let p = one_clip()
+    p.scenes[0].tracks.main.clips[0].params.set("fontFamily", .Text("brush PEN"))
+    assert ask_of(p, "remove", with_pen(r#""media":"pen""#)) == r#""pen" is the font of c0. Give those texts another one first, or leave the file."#
+    assert ask_of(p, "list", with_pen(away)).ends_with("MISSING, worn by c0")
+    // One that nobody brought is no lost file.
+    assert !ask_of(p, "list", "{}").contains("PEN")
+    let masked = one_clip()
+    let letters = project.Mask { id: "m", kind: "text" }
+    letters.params.set("fontFamily", .Text("Brush Pen"))
+    masked.scenes[0].tracks.main.clips[0].masks.push(move letters)
+    assert ask_of(masked, "remove", with_pen(r#""media":"pen""#)).starts_with(r#""pen" is the font of c0."#)
+    // Found again it has to be the same family, and may be a file of another kind.
+    assert send("found", with_pen(r#""media":"pen","path":"E:/pen.ttf","family":"Brush Pen","weight":400"#)).ends_with(r#""path":"E:/pen.ttf","kind":"font","family":"Brush Pen","weight":400}]}}"#)
+    assert send("found", with_pen(r#""media":"pen","path":"E:/x.ttf","family":"Marker""#)) == r#"The font there is "Marker", and "pen.woff2" was "Brush Pen". Send "over":true to take it anyway."#
+    assert send("found", with_pen(r#""media":"pen","path":"E:/x.mp3","kind":"audio","duration":3"#)) == r#"The file there is audio, and "pen.woff2" was font. Send "over":true to take it anyway."#
+}
+
 test "a file found again has to be the same recording" {
     assert send("found", with_two(r#""media":"take-1","path":"E:/moved/Take 1.mp4","duration":62.52"#)).starts_with(r#"{"media":"take-1","name":"Take 1.mp4","kept":{"files":[{"id":"take-1","name":"Take 1.mp4","path":"E:/moved/Take 1.mp4","kind":"video","duration":62.52,"#)
     assert send("found", with_two(r#""media":"take-1","path":"E:/moved/other.mp4","duration":12.5"#)) == r#"The file there is 12.5 s long, and "Take 1.mp4" was 62.5 s: another recording. Send "over":true to take it anyway."#

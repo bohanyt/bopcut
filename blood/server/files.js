@@ -8,11 +8,12 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { mkdir, open, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, parse, relative, resolve } from "node:path";
 import { modelOf } from "./model-file.js";
 import { Refusal } from "./refusal.js";
 import { isBuilding, LARGEST } from "./buildings.js";
+import { fontOf, LARGEST_FONT } from "./font-file.js";
 import { headOfHdr } from "./hdr.js";
 import { copyOne, shareOne } from "./same.js";
 
@@ -24,6 +25,7 @@ const KINDS = {
 	image: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "svg", "heic", "heif", "hdr"],
 	model: ["glb", "litematic", "schem", "schematic", "nbt"],
 	lut: ["cube"],
+	font: ["ttf", "otf", "woff", "woff2"],
 };
 /** The most entries of one folder that are answered. */
 const MOST_ENTRIES = 5000;
@@ -219,7 +221,7 @@ async function headOf(path) {
 	}
 }
 
-/** What a file is by its name: video, audio, image, model (3D), lut (colours), or null. */
+/** What a file is by its name: video, audio, image, model (3D), lut (colours), font, or null. */
 export function kindOf(name) {
 	const ending = extname(name).slice(1).toLowerCase();
 	return Object.keys(KINDS).find((kind) => KINDS[kind].includes(ending)) ?? null;
@@ -390,6 +392,14 @@ export class Files {
 			const { bytesRead, buffer } = await file.read(Buffer.alloc(8192), 0, 8192, 0).finally(() => file.close());
 			if (!/^\s*LUT_[13]D_SIZE\s+\d+/m.test(buffer.toString("latin1", 0, bytesRead))) throw new Refusal("call", `"${basename(path)}" can't be read as a file of colors.`);
 			return { kind: "lut", bytes: size };
+		}
+		if (kindOf(path) === "font") {
+			try {
+				if (size > LARGEST_FONT) throw Error(`it is larger than ${LARGEST_FONT >> 20} MB`);
+				return { kind: "font", ...fontOf(await readFile(path)), bytes: size };
+			} catch (error) {
+				throw new Refusal("call", `"${basename(path)}" can't be read as a font: ${error.code ? "it can't be opened" : error.message}.`);
+			}
 		}
 		if (/\.hdr$/i.test(path)) {
 			const { width, height } = await headOf(path);

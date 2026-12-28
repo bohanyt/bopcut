@@ -969,7 +969,7 @@ export class Agents {
 			const { unread, ...known } = await this.files.facts(real);
 			const file = basename(real);
 			if (name === "media.found" && [OTHERS.building, OTHERS.hdr, OTHERS.heic].some(({ ending }) => ending.test(file))) throw new Refusal("call", `"${file}" is kept as another file when it is brought in: media.add does that.`);
-			if (known.kind === null) throw new Refusal("call", `"${file}" is no video, picture, sound, 3D model or file of colors.`);
+			if (known.kind === null) throw new Refusal("call", `"${file}" is no video, picture, sound, 3D model, file of colors or font.`);
 			// A file found again is asked for its length by the package, which knows how long it was.
 			if (name === "media.add" && unread && fields.duration === undefined && !PICTURE.test(file))
 				throw new Refusal("call", `The server can't read "${file}": ffprobe of FFmpeg is not installed. Send "duration" in seconds too, and "width" and "height" for a video.`);
@@ -1423,7 +1423,7 @@ export class Agents {
 		if (things.has("now")) filled.now = this.now();
 		if (things.has("kept")) own.kept = this.outside.kept(project, pack) ?? {};
 		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
-		const needsBin = ["before", "gone", "facts", "file", "files", "heard", "media", "opened", "spoken", "words"].some((thing) => things.has(thing));
+		const needsBin = ["before", "gone", "facts", "file", "files", "fonts", "heard", "media", "opened", "spoken", "words"].some((thing) => things.has(thing));
 		const bin = needsBin ? (this.outside.kept(project, "media") ?? {}) : {};
 		if (things.has("versions")) filled.versions = this.versions.list(project);
 		let body;
@@ -1474,6 +1474,11 @@ export class Agents {
 		}
 		if (things.has("chat")) own.chat = this.#chats(project, this.#soundsIn(seat, name, sent));
 		if (things.has("heard")) filled.heard = Object.fromEntries((bin.files ?? []).filter((one) => one.heard).map((one) => [one.id, one.heard]));
+		if (things.has("fonts")) {
+			const families = new Map();
+			for (const { kind, family } of bin.files ?? []) if (kind === "font" && family && !families.has(family.toLowerCase())) families.set(family.toLowerCase(), family);
+			filled.fonts = [...families.values()];
+		}
 		if (things.has("files")) filled.files = (bin.files ?? []).filter((one) => one.width > 0 && one.height > 0).map(({ id, width, height }) => ({ id, width, height }));
 		const lacks = things.has("words") && sent.words === undefined;
 		if (things.has("facts") || things.has("file") || lacks) {
@@ -1487,6 +1492,7 @@ export class Agents {
 				filled.kind = file.kind;
 				if (file.duration !== undefined) filled.length = file.duration;
 				if (file.width !== undefined) Object.assign(filled, { width: file.width, height: file.height });
+				if (file.family !== undefined) filled.family = file.family;
 			}
 			if (lacks && typeof sent.voice === "string" && sent.voice) {
 				// The message says itself what it lacks: a voice can do without its words.

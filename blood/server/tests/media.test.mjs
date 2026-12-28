@@ -239,7 +239,7 @@ test("an agent brings a file in, and place knows how long and how large it is", 
 	// What is not in an opened folder stays out, and what is no video, picture or sound too.
 	assert.match(await one(agents, { do: "media.add", path: `${at.closed}/take 9.mp4` }), /^1 media\.add: ".*take 9\.mp4" is outside the folders the person opened\. The opened folders are: /);
 	assert.match(await one(agents, { do: "media.add", path: `${root}/my-files/project.json` }), /is outside the folders the person opened/);
-	assert.equal(await one(agents, { do: "media.add", path: "notes.txt" }), '1 media.add: "notes.txt" is no video, picture, sound, 3D model or file of colors.');
+	assert.equal(await one(agents, { do: "media.add", path: "notes.txt" }), '1 media.add: "notes.txt" is no video, picture, sound, 3D model, file of colors or font.');
 	assert.equal(await one(agents, { do: "media.add", path: "logo.png" }), "1 media.add: ok media=logo name=logo.png kind=image width=512 height=512");
 	// Without ffprobe the caller says how long it is.
 	assert.match(await one(agents, { do: "media.add", path: "voice.wav" }), /^1 media\.add: The server can't read "voice\.wav": ffprobe of FFmpeg is not installed\. Send "duration"/);
@@ -358,7 +358,7 @@ test("a page sends a file, brings one in and takes it out, and everybody hears t
 	// What is no video, picture or sound is refused, and leaves nothing behind.
 	const notes = await send("PUT", "?name=notes.txt", "words");
 	assert.deepEqual([notes[0], notes[1].kind], [422, "call"]);
-	assert.match(notes[1].why, /is no video, picture, sound, 3D model or file of colors/);
+	assert.match(notes[1].why, /is no video, picture, sound, 3D model, file of colors or font/);
 	assert.deepEqual((await readdir(`${root}/my-files/media`)).sort(), ["take 1 (2).mp4", "take 1.mp4"]);
 	// Without ffprobe the page says how long it is.
 	assert.equal((await send("PUT", "?name=voice.wav", "sound"))[0], 422);
@@ -445,6 +445,34 @@ test("a file of colours comes into the bin, and is put on no track", TIME, async
 	assert.match(await one(agents, { do: "looks.lut", clip: "worn", media: "warm", strength: 60 }), /^1 looks\.lut: ok/);
 	assert.match(await one(agents, { do: "media.remove", media: "warm" }), /The file "warm" is played by worn\./);
 	assert.match(await one(agents, { do: "media.list" }), /warm lut/);
+});
+
+test("a font comes into the bin with its family, and the page and the texts are told of it", TIME, async (t) => {
+	const { rooms, at, agents } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "Fonts" }] });
+	const own = readFileSync(new URL("../../web/fonts/anton-400-latin.woff2", import.meta.url));
+	await writeFile(`${at.footage}/tall.woff2`, own);
+	await writeFile(`${at.footage}/tall 2.woff2`, own);
+	await writeFile(`${at.footage}/x.ttf`, "letters, somehow");
+	assert.equal(await one(agents, { do: "media.add", path: "x.ttf" }), '1 media.add: "x.ttf" can\'t be read as a font: it is no font.');
+	assert.match(await one(agents, { do: "media.add", path: "tall.woff2" }), /^1 media\.add: ok media=tall name=tall\.woff2 kind=font family=Anton weight=400/);
+	assert.match(await one(agents, { do: "media.add", path: "tall 2.woff2" }), /media=tall-2 /);
+	assert.match(await one(agents, { do: "place", media: "tall", duration: 2 }), /"tall" is a font: text\.style puts a text in it, as \{"font":"Anton"\}\./);
+	// Each family once, for whoever asks.
+	agents.wants.add("agent", "say: fonts", "a check");
+	const { fields } = await agents.givenTo("fonts", "agent.say", {});
+	assert.deepEqual(fields.fonts, ["Anton"]);
+	const web = await serve(rooms, { also: [mediaHandler(agents)] });
+	t.after(() => web.close());
+	const { files } = await (await fetch(`${web.at}/media/fonts`)).json();
+	const { family, weight, italic } = files.find(({ id }) => id === "tall");
+	assert.deepEqual([family, weight, italic ?? false], ["Anton", 400, false]);
+	const got = await fetch(`${web.at}/media/fonts/tall`);
+	assert.equal(got.headers.get("content-type"), "font/woff2");
+	assert.deepEqual(Buffer.from(await got.arrayBuffer()), own);
+	// A text in that family holds the file.
+	await agents.tool("do", { ops: [{ do: "text.add", text: "High up", id: "sign", font: "Anton" }] });
+	assert.match(await one(agents, { do: "media.remove", media: "tall" }), /"tall" is the font of sign\./);
 });
 
 test("a page gets what a message needs, and does it at its own seat", TIME, async (t) => {
