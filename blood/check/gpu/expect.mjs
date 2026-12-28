@@ -34,10 +34,14 @@ function sourceOf(l, canvas) {
 	if (s.frame) return drawn(s.frame);
 	const whole = source(s.name);
 	if (!s.crop) return whole;
-	const [x, y, w, h] = [s.crop[0] * whole.width, s.crop[1] * whole.height, s.crop[2] * whole.width, s.crop[3] * whole.height].map(Math.round);
+	void canvas;
+	return cutOut(whole, s.crop);
+}
+
+function cutOut(whole, crop) {
+	const [x, y, w, h] = [crop[0] * whole.width, crop[1] * whole.height, crop[2] * whole.width, crop[3] * whole.height].map(Math.round);
 	const part = blank(w, h);
 	for (let j = 0; j < h; j++) part.d.set(whole.d.subarray(((y + j) * whole.width + x) * 4, ((y + j) * whole.width + x + w) * 4), j * w * 4);
-	void canvas;
 	return part;
 }
 
@@ -154,7 +158,7 @@ function place(canvas, p, size, k, blend) {
 	// A picture as large as it is drawn, on whole pixels, keeps its own.
 	const left = cx - w / 2;
 	const top = cy - h / 2;
-	const whole = k.turn === 0 && w === p.width && h === p.height && Number.isInteger(left) && Number.isInteger(top) && k.scaleX > 0 && k.scaleY > 0;
+	const whole = k.turn === 0 && w === p.width && h === p.height && Number.isInteger(left) && Number.isInteger(top);
 	const far = Math.hypot(w, h) / 2 + 2;
 	const s = [0, 0, 0, 0];
 	const one = [0, 0, 0, 0];
@@ -163,7 +167,8 @@ function place(canvas, p, size, k, blend) {
 			const i = (y * canvas.width + x) * 4;
 			if (whole) {
 				if (x < left || y < top || x >= left + w || y >= top + h) continue;
-				const from = ((y - top) * w + x - left) * 4;
+				const across = k.scaleX < 0 ? w - 1 - (x - left) : x - left;
+				const from = ((k.scaleY < 0 ? h - 1 - (y - top) : y - top) * w + across) * 4;
 				for (let c = 0; c < 4; c++) s[c] = p.d[from + c] * k.opacity;
 				composite(canvas.d, i, s, blend);
 				continue;
@@ -213,8 +218,15 @@ export function define(effects, cover, mixes) {
 
 /** A layer alone, after its effects and masks, as a picture as large as the layer is on the canvas. */
 function own(l, canvas) {
-	const k = l.looks[0];
-	let p = sourceOf(l, canvas);
+	let k = l.looks[0];
+	let p;
+	if (l.source.crop && k.effects[0]?.kind === "steady") {
+		// The whole picture is moved, and then its part is taken: what comes in lay outside of it.
+		const [, , cw, ch] = l.source.crop;
+		const whole = { ...l, source: { ...l.source, crop: undefined }, size: [l.size[0] / cw, l.size[1] / ch], looks: [{ ...k, effects: [k.effects[0]], masks: [] }] };
+		p = cutOut(own(whole, canvas), l.source.crop);
+		k = { ...k, effects: k.effects.slice(1) };
+	} else p = sourceOf(l, canvas);
 	if (!p || (!k.effects.length && !k.masks.length)) return p;
 	// Effects work on the layer as large as it is on the canvas.
 	const w = Math.round(l.size[0] * Math.abs(k.scaleX));
@@ -718,6 +730,28 @@ define({
 			if ((s.side === "top" || s.side === "quarter") && v > k) v = 2 * k - v;
 			if (s.side === "bottom" && v < k) v = 2 * k - v;
 			at(p, mirrored(u), mirrored(v), o);
+		});
+	},
+	// Turned and made larger about the middle of the whole picture, then moved; sixteen pixels by the Catmull-Rom curve.
+	steady: (p, { x: ax = 0, y: down = 0, turn = 0, scale: larger = 1 }) => {
+		const by = (turn * Math.PI) / 180;
+		const [cos, sin] = [Math.cos(by) / larger, Math.sin(by) / larger];
+		const weights = (t) => [t * (-0.5 + t * (1 - 0.5 * t)), 1 + t * t * (1.5 * t - 2.5), t * (0.5 + t * (2 - 1.5 * t)), t * t * (0.5 * t - 0.5)];
+		return eachPixel(p, (x, y, o) => {
+			const [dx, dy] = [x + 0.5 - p.width / 2 - ax * p.width, y + 0.5 - p.height / 2 - down * p.height];
+			const [u, v] = [p.width / 2 + dx * cos + dy * sin, p.height / 2 + dy * cos - dx * sin];
+			const cover = clamp01(Math.min(u, p.width - u) * larger + 0.5) * clamp01(Math.min(v, p.height - v) * larger + 0.5);
+			const [i, j] = [Math.floor(u - 0.5), Math.floor(v - 0.5)];
+			const [across, along] = [weights(u - 0.5 - i), weights(v - 0.5 - j)];
+			o.fill(0);
+			for (let b = 0; b < 4; b++)
+				for (let a = 0; a < 4; a++) {
+					const [c, r] = [Math.max(0, Math.min(p.width - 1, i - 1 + a)), Math.max(0, Math.min(p.height - 1, j - 1 + b))];
+					for (let k = 0; k < 4; k++) o[k] += across[a] * along[b] * p.d[(r * p.width + c) * 4 + k];
+				}
+			o[3] = clamp01(o[3]);
+			for (let k = 0; k < 3; k++) o[k] = Math.max(0, Math.min(o[3], o[k]));
+			for (let k = 0; k < 4; k++) o[k] *= cover;
 		});
 	},
 	// A box, in shares of the whole picture of the file, is filled from what lies around it, or with its own means.

@@ -35,3 +35,9 @@ export const measureShake = (address, wishes = {}) => job("shake", address, wish
 
 /** The points as `place.follow` takes them back in `path`: `[time, x, y, size, turn]`, or `[time]` where it is not seen. */
 export const pathOf = ({ points }) => points.map(({ time, x, y, size, turn, seen }) => (seen ? [time, x, y, size, turn].map((n, i) => Number(n.toFixed(i === 4 ? 3 : 5))) : [Number(time.toFixed(5))]));
+
+/**
+ * The steps as `place.stabilize` takes them back in `shake`: `[time, x, y, turn, scale]`, or `[time]` where nobody knows
+ * how the picture moved, as at a scene change.
+ */
+export const shakeOf = ({ steps }) => steps.map(({ time, x, y, turn, scale, sure }, i) => (i === 0 || sure > 0 ? [time, x, y, turn, scale].map((n, k) => Number(n.toFixed(k === 3 ? 4 : 6))) : [Number(time.toFixed(6))]));

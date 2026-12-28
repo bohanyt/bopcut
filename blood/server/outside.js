@@ -2,6 +2,7 @@
 //
 //   <project>/kept/<package>.json    what a feature package keeps beside the project (the bin of `media`)
 //   <project>/words/<file id>.json   the words of a recording
+//   <project>/loud/<file id>.json    how loud a recording is as it goes on (hear.js)
 //   <project>/versions/              the earlier versions (versions.js)
 //   .library/<package>.json          what a package keeps for the person, for every project
 //
@@ -87,6 +88,15 @@ export class Outside {
 
 	setWords(project, file, list) {
 		write(this.#in(project, "words", file, FILE), Array.isArray(list) && list.length ? list : null);
+	}
+
+	/** How loud a file is, once it was measured, or null. */
+	loud(project, file) {
+		return read(this.#in(project, "loud", file, FILE));
+	}
+
+	setLoud(project, file, value) {
+		write(this.#in(project, "loud", file, FILE), value);
 	}
 
 	/** The folder of the copies a project holds. */

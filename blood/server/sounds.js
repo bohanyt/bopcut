@@ -218,8 +218,8 @@ export class Sounds {
 
 	async _online(kind, query, signal) {
 		if (!this.links) throw cant("Nothing here can search for songs.");
-		const found = await this.links.search(query, 15, { signal });
-		return found.filter((one) => one.seconds > 0 && one.seconds <= LONGEST[kind]);
+		const { results } = await this.links.search(query, 15, { signal });
+		return results.filter((one) => one.seconds > 0 && one.seconds <= LONGEST[kind]).map(({ ref, name, seconds, by, page }) => ({ ref, name, seconds, by, page }));
 	}
 
 	#keep(source, ref, about) {

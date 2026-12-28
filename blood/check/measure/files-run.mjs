@@ -118,6 +118,11 @@ try {
 			await ask("measure", { kind: "follow", name: "going.mp4", wishes: { at: 9, x: 0.5, y: 0.5 } }),
 			await ask("measure", { kind: "cuts", name: "none.mp4" }),
 		].map((one) => one.error);
+		const pick = { at: 1, x: 0.5, y: 0.5, width: 0.1, height: 0.1 };
+		const odd = [];
+		for (const kind of ["cuts", "shake", "follow"]) for (const part of [{ from: NaN }, { to: NaN }, { from: "1" }, { from: 1, to: Infinity }]) odd.push((await ask("measure", { kind, name: "going.mp4", wishes: { ...(kind === "follow" ? pick : {}), ...part } })).error ?? `${kind} ${Object.keys(part)} is taken`);
+		odd.push((await ask("measure", { kind: "follow", name: "going.mp4", wishes: { ...pick, width: NaN } })).error ?? "a width is taken");
+		t.check(odd.slice(0, -1).every((one) => /has to be a number/.test(one)) && /Say where/.test(odd.at(-1)), "a part or a box that is no number is refused in words, by all three", JSON.stringify([...new Set(odd)]));
 		t.check(/hold on/.test(wrong[0]) && /not in the part/.test(wrong[1]) && /could not be read.*404/.test(wrong[2]), "a plain place, a moment outside of the file and a missing file are said in words", JSON.stringify(wrong));
 	});
 	const bad = said.filter((line) => /Uncaught|Unhandled/i.test(line));
