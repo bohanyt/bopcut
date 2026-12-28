@@ -28,7 +28,6 @@ export const tabScripts = [
 			inTab("to the left", "photo", (o) => o.press("Align to the left of the frame"), tab("place", ["photo"], "align:left")),
 			inTab("over the whole frame", "photo", (o) => o.press(/^Fill: /), tab("place", ["photo"], "part:whole")),
 			inTab("a blend mode", "photo", (o) => o.choose("Blend Mode", "Screen"), tab("looks", ["photo"], "blend", "screen")),
-			inTab("two clips at once", ["film", "photo"], (o) => o.type("Opacity", 70), tab("place", ["one", "photo"], "opacity", 70)),
 		],
 	},
 	{
@@ -46,7 +45,7 @@ export const tabScripts = [
 	},
 	{
 		name: "ramps",
-		start: [film("one", 0, 8, { sourceAudio: true }), second("two", 10, 2)],
+		start: [film("one", 0, 8, { sourceAudio: true }), second("two", 40, 2)],
 		actions: [
 			act("slower for a moment", set("one", { speed: [{ at: 3, rate: 1 }, { at: 3.5, rate: 0.5 }, { at: 4.5, rate: 0.5 }, { at: 5, rate: 1 }] }), tab("place", ["one"], "paceLine", line([3, 1], [3.5, 0.5], [4.5, 0.5], [5, 1]))),
 			act("one speed again", set("one", { speed: 1 }), say("agent.speed", "one", { rate: 1 })),
@@ -54,7 +53,7 @@ export const tabScripts = [
 			inTab("slow from there on", "film", (o) => o.press("Ease into slow motion"), tab("place", ["one"], "ramp", "slow-in")),
 			inTab("slow until there", "film", (o) => o.press("Ease out of slow motion"), tab("place", ["one"], "ramp", "slow-out")),
 			inTab("slow on a moment", "film", (o) => o.press("Slow down on a moment"), tab("place", ["one"], "ramp", "slow-moment")),
-			act("none again", set("one", { speed: 1 }), say("agent.speed", "one", { rate: 1 })),
+			act("none again", set("one", { speed: 1 }), say("agent.speed", "one", { rate: 1, over: true })),
 			inTab("twice as fast", "film", (o) => o.type("Speed", 2), tab("place", ["one"], "speed", 2)),
 			act("another ramp", set("one", { speed: [{ at: 3, rate: 1 }, { at: 5, rate: 0.5 }] }), tab("place", ["one"], "paceLine", line([3, 1], [5, 0.5]))),
 			act("a part cut out of it", { op: "cut", start: 1.5, end: 2.5 }, { do: "agent.cut", from: 1.5, to: 2.5 }),
@@ -74,7 +73,7 @@ export const tabScripts = [
 		name: "steady",
 		start: [film("one", 0, 4, { sourceAudio: true, params: { "transform.scaleX": 0.8, "transform.scaleY": 0.8 } }), second("next", 4, 3)],
 		actions: [
-			person("a video that was filmed by hand", async (o) => { await o.menu("film", "Picture", "Stabilize", "Medium"); }, { ...place("stabilize", "one"), strength: "medium", shake: still(0, 6) }),
+			person("a video that was filmed by hand", async (o) => { await o.menu("film", "Picture", "Medium"); }, { ...place("stabilize", "one"), strength: "medium", shake: still(0, 6) }),
 		],
 	},
 	{

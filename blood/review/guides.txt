@@ -1,4 +1,5 @@
 Notes with the person, and files or moments they choose from.
+also: notes, choices, versions
 == review.note
 Leaves the person a note at "start", or about the time up to "end" or a "clip".
 {"do":"review.note","text":"Is this pause meant?","start":2.5,"end":3}

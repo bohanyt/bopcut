@@ -1,0 +1,34 @@
+/// One picture of a file, made very small, with its colors: enough to find the color of a background, or to count how
+/// many points are dark and bright. Who has the file makes it, and what the colors say is worked out here.
+namespace picture
+
+/// `width` points across and `height` down. The points go from the top left, row by row.
+pub struct Small { pub width: u64, pub height: u64, priv data: str }
+
+/// The most points a side.
+pub const MOST_POINTS_A_SIDE: u64 = 64
+
+/// Reads `c1:<width>:<height>:<colors>`: red, green and blue of each point, a byte for each, in base64.
+pub fn small_from(text: str) -> Option<Small> {
+    let parts = text.split(":")
+    if parts.len() != 4 || parts[0] != "c1" || !is_base64(parts[3]) { return .None }
+    let sides: Vec<u64> = []
+    for i in 1..3 {
+        let n = std.num.parse_i64(parts[i]) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
+        if n < 1 || n > 64 { return .None }
+        sides.push(n.to_u64())
+    }
+    let bytes = sides[0] * sides[1] * 3
+    if parts[3].len() != (bytes + 2) / 3 * 4 { return .None }
+    .Some(Small { width: sides[0], height: sides[1], data: parts[3].clone() })
+}
+
+/// The text of such a picture. `colors` has red, green and blue of each point, from 0 to 255.
+pub fn small_text(width: u64, height: u64, colors: Vec<u64>) -> str { "c1:${width}:${height}:${base64_of(colors)}" }
+
+pub fn Small.count(s: Small) -> u64 { s.width * s.height }
+
+/// Red, green and blue of point `nth`, from 0 to 255.
+pub fn Small.color(s: Small, nth: u64) -> (u64, u64, u64) {
+    (byte_in(s.data, nth * 3), byte_in(s.data, nth * 3 + 1), byte_in(s.data, nth * 3 + 2))
+}

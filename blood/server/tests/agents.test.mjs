@@ -51,10 +51,12 @@ test("the guides: every operation has a topic, every sample line is an operation
 	// What is needed less often is named by "more", each of them there.
 	for (const topic of guides.own.slice(guides.own.indexOf("more") + 1)) assert.match(guides.get("more").text, new RegExp(`(^|[ ,])${topic}[,:]`, "m"), `"more" does not name "${topic}"`);
 	assert.equal(guides.get("angle").topic, "angle");
-	// It grows by a line with a package, and not with every message of one: 900 characters with the
-	// six packages of today, a line more for each one after them.
-	const most = Math.min(1200, 900 + 75 * Math.max(0, guides.packages.length - 6));
-	assert.ok(first.text.length < most, `the first guide is long: ${first.text.length} characters, ${most} at most`);
+	// It has a line for a package of every day and a few words for one that is rarely wanted, and no
+	// more with every message of one. A new package that does not fit gets the line `also: `.
+	assert.ok(first.text.length < 1200, `the first guide is long: ${first.text.length} characters, 1200 at most`);
+	assert.match(first.text, /\nAlso: .*export \(check, GIF, chapters\).*\.\nguide NAME lists what one has\.$/);
+	for (const pack of guides.also.keys()) assert.ok(!first.text.includes(`\n${pack}: `), `"${pack}" stands in the first guide twice`);
+	assert.match(guides.get("export").text, /^export: What to check before an export/);
 	for (const pack of guides.packages) assert.ok(`${pack}: ${guides.about.get(pack)}`.length <= 75, `what "${pack}" is for is long`);
 	assert.deepEqual(guides.operations.slice(0, 11), ["new", "place", "split", "trim", "cut", "delete", "move", "text", "volume", "transform", "undo"]);
 	assert.equal(guides.get("agent.Split").topic, "split");
@@ -120,6 +122,11 @@ test("the guides: every operation has a topic, every sample line is an operation
 		["read", "do", "check", "guide"],
 	);
 	assert.ok(JSON.stringify(TOOLS).length < 1500, `the list of tools is ${JSON.stringify(TOOLS).length} bytes`);
+	// What is rarely wanted shares one line, in a few words; its own line is read under its name.
+	other.add("Turns a clip into a film.\nalso: GIF, film\n== export.make\nMakes.", "d", [], "export");
+	assert.equal(other.get().text, "Start here.\nTopics: cut, looks.\nmedia: Files of the project.\nlooks: more operations.\nAlso: export (GIF, film).\nguide NAME lists what one has.");
+	assert.equal(other.get("export").text, "export: Turns a clip into a film.\nexport has: make. Ask for one as export.make.");
+	assert.throws(() => new Guides().add("A.\nalso: more words than fit in it\n== e.f\nG.", "e", [], "e"), /longer than 24/);
 });
 
 test("an agent's four calls: a project, a list that stops at its first refusal, read, check and guide", TIME, async (t) => {
