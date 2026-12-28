@@ -1,4 +1,4 @@
-Good moments in a long recording, short cuts, no dead air.
+Good moments of long videos, no pauses.
 == moments
 Times are seconds of the file, not of the timeline, but for moments.tighten. A long recording: find moments, let the person judge them, then take the good ones.
 == moments.find

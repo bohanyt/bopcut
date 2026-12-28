@@ -146,7 +146,7 @@ priv fn parts_json(name: str, parts: Vec<Typed>) -> str {
 
 /// The sound that lies at the moment of this one: that of the same text.
 priv fn old_typing(s: project.Scene, text: str, start: tempo.Time) -> Option<project.Clip> {
-    for at in s.clips_where({ c => c.start == start && c.params.text(TYPING) == .Some(text.to_owned()) }) { if s.clip_at(at) is .Some(c) { return .Some(c.to_owned()) } }
+    for at in s.clips_where({ c => c.start == start && c.params.text(TYPING) == .Some(text.clone()) }) { if s.clip_at(at) is .Some(c) { return .Some(c.to_owned()) } }
     .None
 }
 
