@@ -48,7 +48,11 @@ await step("the first time it asks which model", async () => {
 	await card.getByText("Much weaker in Indonesian").waitFor();
 	assert.equal(await card.locator("input:checked").inputValue(), "small");
 	await seen("model");
-	await card.getByRole("button", { name: "Listen now" }).click();
+	// The button says what comes and from where, for the one that is picked.
+	await card.getByText("Smaller download").click();
+	await card.getByRole("button", { name: "Fetch 77 MB from models.example" }).waitFor();
+	await card.getByText("Better, 249 MB").click();
+	await card.getByRole("button", { name: "Fetch 249 MB from models.example" }).click();
 });
 await step("it says how far the model is, then shows the words as they come", async () => {
 	await card.getByText("Fetching the speech model: 40%").waitFor();

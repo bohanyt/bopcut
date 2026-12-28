@@ -112,18 +112,25 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 				group.append(make("label", {}, pick, make("span", {}, `${name}, ${size}`), ...(but ? [make("span", { className: "quiet", textContent: but })] : [])));
 			}
 			body.append(make("p", { textContent: say("The speech model is fetched once. After that everything runs on this computer.", "Model ucapan diunduh sekali. Setelah itu semuanya jalan di komputer ini.") }), group);
-			foot.append(
-				button(say("Listen now", "Dengarkan sekarang"), () => {
-					const id = group.querySelector("input:checked").value;
-					try {
-						memory?.setItem(CHOSEN, id);
-					} catch {
-						// It is asked again the next time.
-					}
-					ends = () => {};
-					done(id);
-				}, true),
-			);
+			const picked = () => group.querySelector("input:checked").value;
+			// Nothing is fetched before this press, and it says how much comes and from where.
+			const go = button("", () => {
+				const id = picked();
+				try {
+					memory?.setItem(CHOSEN, id);
+				} catch {
+					// It is asked again the next time.
+				}
+				ends = () => {};
+				done(id);
+			}, true);
+			const name = () => {
+				const { bytes, ready, site } = can.find(({ id }) => id === picked());
+				go.textContent = ready ? say("Listen now", "Dengarkan sekarang") : say(`Fetch ${megabytes(bytes)} from ${site}`, `Unduh ${megabytes(bytes)} dari ${site}`);
+			};
+			group.addEventListener("change", name);
+			name();
+			foot.append(go);
 		});
 	}
 

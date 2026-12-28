@@ -36,7 +36,7 @@ export class Speech {
 	/** What is heard now, or null. */
 	now = null;
 
-	/** The models the server has: `[{ id, bytes, here, ready, offered }]`. */
+	/** The models the server has: `[{ id, bytes, here, ready, offered, site }]`. */
 	async known() {
 		const answer = await this.fetch(this.models);
 		const said = await answer.json().catch(() => ({}));

@@ -1,6 +1,6 @@
 // The speech models over HTTP, for the pages of this same server on this computer (models.js).
 //
-//   GET  {prefix}/speech              { ok: true, models: [{ id, bytes, here, ready, offered }] }
+//   GET  {prefix}/speech              { ok: true, models: [{ id, bytes, here, ready, offered, site }] }
 //   POST {prefix}/speech/{id}         begins to fetch it, or goes on: 202 with { ok: true, fetching:
 //                                     { part, left, bytes, of } } until it is here, then 200 with
 //                                     { ok: true, files }. The page asks again for the next number.
