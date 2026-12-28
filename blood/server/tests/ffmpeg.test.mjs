@@ -1,37 +1,13 @@
 // The still of a real video: FFmpeg makes videos whose pictures carry their own number, and the still
-// has to have the number of the one that is shown then. FFMPEG_NEEDED=1 makes a missing FFmpeg a
-// failure; without it these checks are skipped where there is none.
+// has to have the number of the one that is shown then.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { Agents } from "../agents.js";
 import { ffmpegStill, Files, pictureAt } from "../files.js";
 import { Outside } from "../outside.js";
+import { FFMPEG, make, numberOf } from "./numbered.mjs";
 import { makeRooms, REAL, tempRoot } from "./setup.mjs";
-
-const NEEDED = Boolean(process.env.FFMPEG_NEEDED);
-const there = ["ffmpeg", "ffprobe"].every((name) => spawnSync(name, ["-version"], { windowsHide: true }).status === 0);
-const FFMPEG = { timeout: 90000, skip: there || NEEDED ? false : "needs FFmpeg" };
-
-/** Eight bars, 20 pixels each: the bits of the picture's number, bright for one. */
-const NUMBERED = "geq=lum='if(mod(floor(N/pow(2,floor(X/20))),2),235,16)':cb=128:cr=128";
-const make = (to, { rate = "30", filter = "", more = [], seconds = 3 }) =>
-	execFileSync(
-		"ffmpeg",
-		["-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", `color=black:s=160x32:r=${rate}:d=${seconds}`, "-f", "lavfi", "-i", `sine=d=${seconds}`]
-			.concat(["-vf", `${NUMBERED}${filter}`, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "24", "-bf", "3", "-threads", "2", ...more, to]),
-		{ windowsHide: true, stdio: ["ignore", "ignore", "inherit"] },
-	);
-
-/** The number a still carries. */
-function numberOf(png) {
-	const gray = execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-i", png, "-pix_fmt", "gray", "-f", "rawvideo", "-"], { windowsHide: true });
-	assert.equal(gray.length, 160 * 32);
-	let number = 0;
-	for (let bit = 0; bit < 8; bit += 1) if (gray[160 * 16 + 20 * bit + 10] > 125) number += 2 ** bit;
-	return number;
-}
 
 test("which picture is shown at a moment, by what ffprobe says", () => {
 	const packets = [0, 0.1, 0.067, 0.033, 0.5].map((at) => ({ pts_time: String(at + 1.4), flags: at === 0 || at === 0.1 ? "K__" : "___" }));

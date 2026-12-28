@@ -43,6 +43,7 @@ export { loadWants, Wants, wantsOf } from "./wants.js";
 export { Guides, loadGuides } from "./guides.js";
 export { handler, serve } from "./http.js";
 export { directLink, httpLink } from "./link.js";
+export { Links } from "./links.js";
 export { mediaHandler } from "./media-http.js";
 export { givenHandler } from "./given-http.js";
 export { modelOf } from "./model-file.js";

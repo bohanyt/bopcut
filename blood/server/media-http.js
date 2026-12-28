@@ -8,7 +8,11 @@
 //                                        `duration`, `width` and `height` beside `name` are used
 //                                        where the server can't read the file itself (no ffprobe)
 //   POST      {prefix}/{project}         a message of the package `media`, as {"do":"add","path":"…"}:
-//                                        add, found, rename, remove, list, words, said (media/README.md);
+//                                        add, found, rename, remove, list, words, said, link, fetch
+//                                        (media/README.md). What is still being fetched from a link is
+//                                        answered with 202 and { ok: true, fetching: { part, left, bytes } }:
+//                                        a share, seconds and bytes, each where it is known. The same
+//                                        message again waits on, with "stop":true it ends;
 //                                        or {"do":"still","media":ID,"second":6.5}: the picture a
 //                                        video shows then comes into the bin
 //
@@ -47,7 +51,7 @@ const SPARE = 256 * 1024 * 1024;
 const LARGEST = 32 * 1024 * 1024;
 /** How long the rest of a refused file is read before the connection is cut. */
 const LINGER = 3000;
-const MESSAGES = ["add", "found", "rename", "remove", "list", "words", "said", "still"];
+const MESSAGES = ["add", "found", "rename", "remove", "list", "words", "said", "still", "fetch", "link"];
 const TYPES = {
 	mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm", mkv: "video/x-matroska",
 	mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", ogg: "audio/ogg", opus: "audio/ogg", flac: "audio/flac",
@@ -232,6 +236,7 @@ async function doMessage(request, response, agents, project) {
 		result = answer.results?.[0] ?? answer;
 	}
 	if (result.ok) say(response, 200, { ok: true, ...result.got, ...(result.text && { text: result.text }) });
+	else if (result.fetching) say(response, 202, { ok: true, fetching: result.fetching });
 	else refuse(response, 422, "call", result.why);
 }
 

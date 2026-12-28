@@ -1,0 +1,245 @@
+// Files from links (links.js, live.js, public.js), with a program in yt-dlp's place: no site is asked.
+//   CORE_WASM=path/to/core-check.wasm node --test blood/server/tests/links.test.mjs
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import http from "node:http";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { Agents } from "../agents.js";
+import { ffmpegStill, Files } from "../files.js";
+import { serve } from "../http.js";
+import { Links, wordsOf } from "../links.js";
+import { readList, wantedOf } from "../live.js";
+import { mediaHandler } from "../media-http.js";
+import { Outside } from "../outside.js";
+import { fetchPublic, Gate, isPublic, linkOf } from "../public.js";
+import { FFMPEG, make, numberOf } from "./numbered.mjs";
+import { makeHost, makeRooms, REAL, tempRoot, until } from "./setup.mjs";
+
+const TIME = { timeout: 120000, skip: REAL ? false : "needs the real module: set CORE_WASM" };
+const COMMAND = [process.execPath, fileURLToPath(new URL("./fake-ytdlp.mjs", import.meta.url))];
+const SITE = "https://videos.test";
+
+async function start(t, { patience = 20000, ...more } = {}) {
+	const root = await tempRoot(t);
+	process.env.FAKE_CALLS = `${root}/calls.txt`;
+	process.env.FAKE_LIVE = `${root}/live.json`;
+	const calls = () => (existsSync(process.env.FAKE_CALLS) ? readFileSync(process.env.FAKE_CALLS, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : []);
+	const links = new Links({ root, command: COMMAND, ...more });
+	const outside = new Outside({ root });
+	const probe = async (path) => ({ kind: path.endsWith(".m4a") ? "audio" : "video", duration: 20, width: 1920, height: 1080, fps: 30, audio: 1 });
+	const files = new Files({ root, outside, probe });
+	const rooms = makeRooms(root);
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files, links, patience });
+	t.after(async () => {
+		agents.close();
+		await rooms.close();
+	});
+	const ask = (...ops) => agents.tool("do", { ops }).then((got) => got.text ?? got.why);
+	const bin = () => outside.kept("film", "media")?.files ?? [];
+	return { root, links, agents, rooms, ask, bin, calls };
+}
+
+test("only public addresses: numbers, names, redirects and what a program asks for", async (t) => {
+	for (const good of ["8.8.8.8", "172.32.0.1", "2606:4700::1111", "::ffff:8.8.8.8", "64:ff9b::808:808"]) assert.equal(isPublic(good), true, good);
+	for (const bad of ["127.0.0.1", "10.1.2.3", "172.31.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "255.255.255.255", "::1", "::", "fd00::1", "fe80::1%eth0", "::ffff:127.0.0.1", "::ffff:7f00:1", "64:ff9b::a00:1", "2002:7f00:1::", "2001:db8::1", "ff02::1", "localhost"])
+		assert.equal(isPublic(bad), false, bad);
+	for (const bad of ["file:///etc/passwd", "ftp://a.test/x", "https://me:secret@a.test/", "http://127.0.0.1/", "http://[::1]:80/", "http://2130706433/", "http://0x7f.1/", "--exec", ""]) assert.throws(() => linkOf(bad), (error) => error.name === "Refusal", bad);
+	assert.equal(linkOf(" https://a.test/v?x=1 ").href, "https://a.test/v?x=1");
+
+	const site = http.createServer((request, response) => {
+		if (request.url === "/away") response.writeHead(302, { location: "http://127.0.0.1:1/secret" }).end();
+		else response.end("0123456789".repeat(request.url === "/large" ? 100000 : 1));
+	});
+	await new Promise((done) => site.listen(0, "127.0.0.1", done));
+	t.after(() => site.close());
+	const { port } = site.address();
+	// Every name leads to this computer.
+	const lookup = (host, options, done) => done(null, [{ address: "127.0.0.1", family: 4 }]);
+	await assert.rejects(fetchPublic(`http://inside.test:${port}/`, { lookup }), /"inside\.test" is no public address/);
+
+	/** What a program behind the gate gets: over http as it is asked, and over https through a tunnel. */
+	const through = (proxy, path) =>
+		new Promise((done) => {
+			const asked = http.get({ host: "127.0.0.1", port: new URL(proxy).port, path, headers: { host: "a.test" } }, async (answer) => {
+				let size = 0;
+				try {
+					for await (const part of answer) size += part.length;
+				} catch {
+					size = -1;
+				}
+				done([answer.statusCode, size]);
+			});
+			asked.on("error", () => done([0, 0]));
+		});
+	const tunnel = (proxy, path) =>
+		new Promise((done) => {
+			const asked = http.request({ host: "127.0.0.1", port: new URL(proxy).port, method: "CONNECT", path });
+			asked.on("connect", (answer, socket) => {
+				if (answer.statusCode !== 200) return done(answer.statusCode);
+				let text = "";
+				socket.on("data", (part) => (text += part)).on("close", () => done(text.split("\r\n\r\n")[1]));
+				socket.write("GET / HTTP/1.1\r\nhost: a.test\r\nconnection: close\r\n\r\n");
+			});
+			asked.on("error", () => done(0));
+			asked.end();
+		});
+	const shut = new Gate({ lookup });
+	const open = new Gate({ lookup, allowed: () => true, most: 500000 });
+	t.after(() => [shut, open].forEach((gate) => gate.close()));
+	const [one, two] = [await shut.start(), await open.start()];
+	assert.deepEqual(await through(one, `http://inside.test:${port}/`), [502, 0]);
+	assert.equal(shut.why, 'it leads to "inside.test", which is no public address');
+	assert.equal(await tunnel(one, `inside.test:${port}`), 502);
+	assert.equal(await tunnel(one, `127.0.0.1:${port}`), 403);
+	assert.deepEqual(await through(one, "/secret"), [403, 0]);
+	assert.deepEqual(await through(two, `http://a.test:${port}/`), [200, 10]);
+	assert.equal(await tunnel(two, `a.test:${port}`), "0123456789");
+	// Too much data closes the gate.
+	const [, size] = await through(two, `http://a.test:${port}/large`);
+	assert.ok(size < 1000000);
+	assert.equal(open.why, "it is larger than 0 MB");
+});
+
+test("captions become words with their times", () => {
+	assert.deepEqual(wordsOf({ events: [{ tStartMs: 500, dDurationMs: 1000, segs: [{ utf8: "two words" }] }, { tStartMs: 0, dDurationMs: 9000, segs: [{ utf8: "Hm" }] }] }), [
+		{ text: "Hm", start: 0, end: 0.5 },
+		{ text: "two", start: 0.5, end: 0.9 },
+		{ text: "words", start: 0.9, end: 1.5 },
+	]);
+	assert.deepEqual(wordsOf(null), []);
+});
+
+test("the list of a stream: its pieces, and which seconds it can give", () => {
+	const text = `#EXTM3U\n#EXT-X-MAP:URI="head.mp4",BYTERANGE="10@0"\n#EXT-X-PROGRAM-DATE-TIME:2026-01-01T00:01:40.000Z\n#EXTINF:4.0,\na.m4s\n#EXTINF:4.0,\n#EXT-X-BYTERANGE:50@100\nb.m4s\n#EXT-X-BYTERANGE:20\n#EXTINF:2,\nb.m4s\n`;
+	const list = readList(text, "https://a.test/live/x.m3u8");
+	assert.deepEqual(list.pieces.map(({ url, start, from, to }) => [url, start, from, to]), [
+		["https://a.test/live/a.m4s", 0, undefined, undefined],
+		["https://a.test/live/b.m4s", 4, 100, 149],
+		["https://a.test/live/b.m4s", 8, 150, 169],
+	]);
+	assert.deepEqual(list.pieces[0].head, { url: "https://a.test/live/head.mp4", from: 0, to: 9 });
+	const began = Date.parse("2026-01-01T00:00:00Z") / 1000;
+	assert.deepEqual(wantedOf(list, { last: 3 }, began), { from: 7, long: 3, start: 107, end: 110 });
+	assert.deepEqual(wantedOf(list, { last: 60 }, null), { from: 0, long: 10 });
+	assert.deepEqual(wantedOf(list, { start: 102, end: 105 }, began), { from: 2, long: 3, start: 102, end: 105 });
+	assert.throws(() => wantedOf(list, { start: 90, end: 105 }, began), /can give 100 to 110 s now, not 90 to 105/);
+	assert.throws(() => wantedOf(list, { start: 1, end: 2 }, null), /does not say when it began\. Send "last" for its last seconds, 10 at most/);
+	assert.throws(() => readList('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="k"\n#EXTINF:4,\na.ts', "https://a.test/"), /encrypted/);
+	assert.throws(() => readList("<html>", "https://a.test/"), /does not answer with a list/);
+	assert.deepEqual(readList("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5,RESOLUTION=1280x720\nhd.m3u8", "https://a.test/").lists, [{ url: "https://a.test/hd.m3u8", height: 720, rate: 5 }]);
+});
+
+test("a part of a video by what is said in it: found, fetched once, and placed", TIME, async (t) => {
+	const { root, ask, bin, calls } = await start(t);
+	await ask({ do: "new", name: "Film" });
+	const url = `${SITE}/long?t=5`;
+	assert.equal(await ask({ do: "media.link", url }), '1 media.link: ok duration=3725.5\n"Big: day?" by "Ann", 1:02:05 long. Fetch a part of it with "start" and "end", 30:00 at most.\nCaptions: en, auto id. media.said with this "url" shows what is said, "find" looks for words.');
+	assert.equal(await ask({ do: "media.said", url, find: "GOAL" }), "1 media.said: ok lines=1\n1-3 The big goal");
+	assert.equal(await ask({ do: "media.said", url, from: 5 }), "1 media.said: ok lines=1\n9-10 id-orig");
+	assert.equal(await ask({ do: "media.said", url, from: 5, language: "en" }), "1 media.said: ok lines=1\n9-10 en");
+	assert.equal(await ask({ do: "media.said", url, language: "fr" }), '1 media.said: There are no captions in "fr". There are: en, id.');
+	assert.match(await ask({ do: "media.fetch", url }), /^1 media\.fetch: "Big: day\?" is 1:02:05 long, and 30:00 is the most at once\./);
+	// The part, and what plays it, in one list.
+	const made = await ask({ do: "media.fetch", url, end: "0:25" }, { do: "place", media: "big-day-5-25", duration: 10, id: "goal" });
+	assert.equal(made, "1 media.fetch: ok media=big-day-5-25 name=Big_ day_ 5-25.mp4 kind=video duration=20 width=1920 height=1080 start=5 end=25\n2 place: ok clip=goal");
+	const [file] = bin();
+	assert.deepEqual([file.link, file.linkFrom, file.linkTo, file.copied], [`${SITE}/long`, 5, 25, true]);
+	assert.equal(await readFile(file.path, "utf8"), "*5-25 of long");
+	assert.deepEqual(await readdir(`${root}/film/media`), ["Big_ day_ 5-25.mp4"]);
+	assert.deepEqual(await readdir(`${root}/.fetch`), []);
+	// Only this computer's proxy is asked, nothing the link holds is an option, and the same part is there already.
+	const count = calls().length;
+	for (const args of calls()) {
+		assert.match(args[args.indexOf("--proxy") + 1], /^http:\/\/127\.0\.0\.1:\d+$/);
+		assert.deepEqual([args.at(-2), args.includes("--ignore-config"), args.includes("--no-playlist")], ["--", true, true]);
+	}
+	assert.match(await ask({ do: "media.fetch", url: `${SITE}/long`, start: 5, duration: 20 }), /ok media=big-day-5-25 /);
+	assert.equal(calls().length, count);
+	assert.equal(await ask({ do: "media.list" }), `1 media.list: ok files=1\nbig-day-5-25 video 20s 1920x1080 30fps "Big_ day_ 5-25.mp4" from ${SITE}/long 5-25`);
+	// The sound alone, under a name and an id of one's own; and where a file is from can't be made up.
+	assert.match(await ask({ do: "media.fetch", url, end: 25, audio: true, name: "Goal", id: "shout" }), /^1 media\.fetch: ok media=shout name=Goal\.m4a kind=audio duration=20/);
+	assert.match(await ask({ do: "media.fetch", url: `${SITE}/clip` }), /^1 media\.fetch: ok media=clip name=Clip\.mp4 kind=video duration=20 width=1920 height=1080$/);
+	assert.equal(await readFile(bin()[2].path, "utf8"), `${calls().at(-1)[0]} of clip`);
+	assert.match(await ask({ do: "media.said", url: `${SITE}/clip` }), /This video has no captions\. Fetch the part/);
+});
+
+test("a long one goes on while the agent does something else, and a page sees how far it is", TIME, async (t) => {
+	const { agents, rooms, ask, bin, calls, root } = await start(t, { patience: 700 });
+	await ask({ do: "new", name: "Film" });
+	const url = `${SITE}/slow`;
+	const first = await agents.tool("do", { ops: [{ do: "media.fetch", url }, { do: "place", media: "slow", duration: 5 }] });
+	assert.equal(first.ok, false);
+	assert.match(first.text, /^1 media\.fetch: It is still being fetched.*\. Send this again, with what comes after it, to go on: nothing is fetched twice\.\nStopped at 1 of 2\. 1 after it was not run\.$/);
+	assert.match(await ask({ do: "place", text: "Meanwhile", duration: 1 }), /^1 place: ok/);
+	const web = await serve(rooms, { also: [mediaHandler(agents)] });
+	t.after(() => web.close());
+	const post = async (body) => {
+		const got = await fetch(`${web.at}/media/film`, { method: "POST", body: JSON.stringify(body) });
+		return [got.status, await got.json()];
+	};
+	const [status, far] = await post({ do: "fetch", url });
+	assert.equal(status, 202);
+	assert.ok(far.fetching.part > 0 && far.fetching.part < 1 && far.fetching.left > 0 && far.fetching.bytes >= 1048576, JSON.stringify(far));
+	// It comes into the bin also when nobody asks again, and then nothing is fetched for the same call.
+	await until(() => bin().length === 1, "the file");
+	const count = calls().length;
+	assert.match(await ask({ do: "media.fetch", url }, { do: "place", media: "slow", duration: 5 }), /^1 media\.fetch: ok media=slow .*\n2 place: ok/);
+	assert.equal(calls().length, count);
+	// Stopped: nothing is left of it.
+	assert.equal((await post({ do: "fetch", url, start: 1, end: 9 }))[0], 202);
+	assert.match(await ask({ do: "media.fetch", url, start: 1, end: 9, stop: true }), /It is not fetched any further/);
+	await until(async () => !(await readdir(`${root}/.fetch`)).length, "the folder to go");
+	assert.match(await ask({ do: "media.fetch", url, start: 1, end: 9, stop: true }), /This is not being fetched|It is not fetched any further/);
+	assert.equal(bin().length, 1);
+});
+
+test("what can't be fetched says why, and can be tried again", TIME, async (t) => {
+	const { ask, bin } = await start(t);
+	await ask({ do: "new", name: "Film" });
+	const why = async (url, more) => (await ask({ do: "media.fetch", url, ...more })).replace("1 media.fetch: ", "");
+	assert.equal(await why(`${SITE}/gone`), "This link can't be fetched: Video unavailable.");
+	assert.equal(await why(`${SITE}/list`), "This is the link of a list of videos. Send the link of one video.");
+	assert.equal(await why(`${SITE}/soon`), "This stream has not begun yet.");
+	assert.match(await why("http://192.168.1.1/admin"), /no public address/);
+	assert.match(await why("file:///C:/secret.mp4"), /begins with https/);
+	assert.match(await why(undefined), /^"url" is missing/);
+	assert.equal(bin().length, 0);
+	const none = await start(t, { command: ["no-such-program-here"] });
+	await none.ask({ do: "new", name: "Film" });
+	assert.match(await none.ask({ do: "media.link", url: `${SITE}/clip` }), /yt-dlp is not installed on this computer/);
+});
+
+test("the last seconds of a stream that still runs, cut to the picture", FFMPEG, async (t) => {
+	const { root, links } = await start(t, { anywhere: true });
+	make(`${root}/whole.mp4`, { rate: "30", seconds: 8, more: ["-g", "60", "-keyint_min", "60", "-sc_threshold", "0"] });
+	const began = Date.parse("2026-01-01T00:00:00Z") / 1000;
+	execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-i", `${root}/whole.mp4`, "-c", "copy", "-f", "hls", "-hls_time", "2", "-hls_list_size", "0", "-hls_segment_filename", `${root}/p%d.ts`, `${root}/live.m3u8`], { windowsHide: true });
+	// As a site writes it while the stream runs: no end, and the time of day of the first piece.
+	const list = readFileSync(`${root}/live.m3u8`, "utf8").replace("#EXT-X-ENDLIST", "").replace("#EXTINF", "#EXT-X-PROGRAM-DATE-TIME:2026-01-01T00:01:40.000Z\n#EXTINF");
+	const asked = [];
+	const site = http.createServer(async (request, response) => {
+		asked.push(request.url);
+		response.end(request.url === "/live.m3u8" ? list : await readFile(`${root}${request.url}`));
+	});
+	await new Promise((done) => site.listen(0, "127.0.0.1", done));
+	t.after(() => site.close());
+	await writeFile(process.env.FAKE_LIVE, JSON.stringify({ url: `http://127.0.0.1:${site.address().port}/live.m3u8`, release_timestamp: began }));
+	assert.deepEqual(await links.info(`${SITE}/live`), { title: "Now", live: true, long: 8, from: 100, to: 108 });
+	const got = await links.fetch({ url: `${SITE}/live`, live: true, last: 3 });
+	assert.deepEqual([got.start, got.end], [105, 108]);
+	assert.deepEqual(asked.filter((one) => one.endsWith(".ts")), ["/p2.ts", "/p3.ts"], "only the pieces of these seconds");
+	const at = async (second) => {
+		await ffmpegStill(got.path, second, `${root}/at.png`);
+		return numberOf(`${root}/at.png`);
+	};
+	assert.deepEqual([await at(0), await at(1.51), await at(2.98)], [150, 195, 239]);
+	await got.drop();
+	const part = await links.fetch({ url: `${SITE}/live`, live: true, start: 101, end: 102, audio: true });
+	assert.match(part.path, /\.m4a$/);
+	await part.drop();
+	await assert.rejects(links.fetch({ url: `${SITE}/live`, live: true, start: 10, end: 20 }), /can give 100 to 108 s now/);
+	assert.deepEqual(await readdir(`${root}/.fetch`), []);
+});

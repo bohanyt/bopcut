@@ -15,14 +15,26 @@ The project's text knows a file by its id only. What else is known of it (its na
 | `media.list` | `folders` | A line for each file: `take-1 video 62.5s 1920x1080 30fps 2 audio tracks "take 1.mp4"`. `MISSING` when it is not where it was, with the clips that play it. With `"folders":true`, and in a project without files, also what lies in the folders the person opened, as `media.add` takes it |
 | `media.add` | `path`; `name`, `id`, `kind`, `copy` | Brings a file in. The id is made of the name (`Take 1.mp4` gives `take-1`, then `take-1-2`). The same file is not put in twice. With `copy` the server keeps a copy in the project's folder |
 | `media.found` | `media`; `path`, `over` | A missing file is somewhere else now. Without `path` the server looks for it in the opened folders: the same name and length in bytes, or the one file with that length and ending under another name. Where neither length is kept, it names what it found and asks for `path`. It has to be the same kind, as long to a tenth of a second, and long enough for the clips that play it, unless `over`. Where the length can't be read, send `duration` or `over`. A file that only the clips know (see "An old project") comes back the same way, under the id the clips have |
+| `media.fetch` | `url`; `start` with `end` or `duration`, or `last`; `audio`, `height`, `name`, `id`, `stop` | Fetches a video from a link into the project's folder and the bin: a part, the whole video, or the last seconds of a stream that still runs. See "From a link" |
+| `media.link` | `url` | What a link is, without fetching it: title, length, captions, and of a running stream the seconds it can give |
 | `media.words` | `media`, `words` | The words said in a recording: `[{"text","start","end","highlight"}]` or `[["so",0.5,0.8]]`, in seconds of the file. They are put in the order of their starts. An empty list takes them away |
-| `media.said` | `media` or `clip`; `from`, `to` | What is said, a line for each stretch of speech: `6-6.9 So this works.` A pause, the end of a sentence or 14 words end a line; 60 lines at most, then where to go on. A word counts when a part of it lies in `from` to `to`, and its line has its whole time |
+| `media.said` | `media`, `clip` or `url`; `from`, `to`, `find`, `language` | What is said, a line for each stretch of speech: `6-6.9 So this works.` A pause, the end of a sentence or 14 words end a line; 60 lines at most, then where to go on. A word counts when a part of it lies in `from` to `to`, and its line has its whole time |
 | `media.rename` | `media`, `name` | Another name in the list. The file on disk keeps its own |
 | `media.remove` | `media` | Takes a file out. Refused while clips play it; it names them. A copy in the project's folder goes with it |
 
-The server asks three more itself: `media.of` with `clip` (the file a clip plays, and its facts), `media.lost` (the files that clips play and the bin does not know: `[{"id","name","kind","duration"}]`; an editor asks it for its own list), and `media.name` with `name` and `taken` (a name every system takes, and that none of `taken` has).
+The server asks four more itself: `media.plan` (what to fetch for a link, and what it is called), `media.of` with `clip` (the file a clip plays, and its facts), `media.lost` (the files that clips play and the bin does not know: `[{"id","name","kind","duration"}]`; an editor asks it for its own list), and `media.name` with `name` and `taken` (a name every system takes, and that none of `taken` has).
 
 **An old project** comes as its text alone, so the bin knows none of its files. `media.list` names each one as `MISSING` with what the clips say of it (the name of the first clip, the kind, the length), the check before an export finds them missing, and `media.found` brings each back under the id the clips have: by the name in the opened folders, when one file has it and the clips say how long it is, or from `path`. It has to fit: a video for a video, a picture or a 3D model for a picture, a file with sound for a sound, and as long as the clips say, unless `over`. Then the old clips play it, and no step is made for it.
+
+**From a link.** The rules are in `link.blood`, the fetching in `server/links.js`: yt-dlp for the sites it knows, FFmpeg for the cuts.
+
+- *A part* begins exactly at `start`: second 0 of the file is that second of the video. Times are seconds or as a clock shows them (`"1:02:03"`, `"1h2m3s"`), and without `start` the link's own `t=` counts. 30 minutes are the most at once, also for a whole video. `height` is the shorter side of the picture, 1080 at most without it.
+- *A stream that still runs*: `last` takes its last seconds, or `start` and `end` in seconds from its beginning, as far back as the site gives them. Only the pieces of those seconds are fetched. An encrypted stream can't be.
+- *By what is said*: `media.said` with `url` reads the captions, `find` the lines with some words; then `media.fetch` takes that part.
+- *It takes time.* A call waits 25 seconds, then says how far it is. The same call again goes on waiting for the same file; what comes after it in a list is not run before. When the file is there it is in the bin, also when nobody asks again. The same part of the same video is not fetched twice. `stop` ends it.
+- *The bin keeps where it is from* (`link`, `linkFrom`, `linkTo`), and the list shows it: for the credit, and to fetch more of it.
+- *Only public addresses.* A link to this computer or its network is refused, also after a redirect, or when a name's address changes: yt-dlp and FFmpeg go through a proxy that looks at each connection (`server/public.js`). One request may take 4 GB and an hour.
+- *Settings*, in the server's environment: `BLOOD_YTDLP` (the program), `BLOOD_YTDLP_COOKIES_FROM_BROWSER` (as `firefox`, for sites that need a login), `BLOOD_FFMPEG`.
 
 **Names.** Windows refuses `< > : " / \ | ? *`, a point or a space at the end, and whole names such as `NUL` or `COM1` with any ending. Such a letter becomes `_`, the end is cut, and a kept name gets `_` before it. Two names that differ only in the case of their letters are one name there, so the second becomes `take (2).mp4`.
 
@@ -30,7 +42,7 @@ The server asks three more itself: `media.of` with `clip` (the file a clip plays
 
 **Facts.** The server reads them with `ffprobe` of FFmpeg: kind, length, picture size as shown (a turned phone video is tall), frames a second, audio tracks. A 3D model (.glb) needs no ffprobe and has no length; what is in it is read when a message asks (`server/model-file.js`). Without ffprobe the caller sends `duration` (and `width`, `height`). The server fills them into the calls that ask for them (`agent/wants.txt`: `place` and `transform` get `kind`, `length`, `width`, `height`), so `"fill":true` needs nothing more.
 
-**The bin** is `<project>/kept/media.json`: `{"files":[{"id","name","path","kind","copied","duration","width","height","fps","audio","bytes","words"}]}`. Every message gets it as `"kept"` and gives it back as a value `"kept"` (`contracts/features.md`, "What a package keeps outside the project"). It is not part of a step: bringing a file in is not undone by undo.
+**The bin** is `<project>/kept/media.json`: `{"files":[{"id","name","path","kind","copied","duration","width","height","fps","audio","bytes","words","link","linkFrom","linkTo"}]}`. Every message gets it as `"kept"` and gives it back as a value `"kept"` (`contracts/features.md`, "What a package keeps outside the project"). It is not part of a step: bringing a file in is not undone by undo.
 
 ## What is held by a test
 
@@ -52,6 +64,9 @@ The server asks three more itself: `media.of` with `clip` (the file a clip plays
 | Two agents at once | the same file, "two agents bring in files of one name" |
 | A page sends a file, brings one in from a folder; everybody hears of it | the same file, "a page sends a file" |
 | A copy whose file is refused goes again | the same file, "a copy for a file that is not taken" |
+| Which part of a link is meant, its limits, its name, the same part twice | `media_tests` "a link and a part of it", "what a link is" |
+| Fetching with a program in yt-dlp's place: a part, a whole video, waiting, stopping, captions, failures | `server/tests/links.test.mjs` |
+| The last seconds of a stream, to the picture; addresses that are not public | the same file, "the last seconds of a stream", "only public addresses" |
 | Bytes in parts, a changed file, opened folders | `server/tests/media-http.test.mjs` |
 
 ## What waits
@@ -60,4 +75,6 @@ The server asks three more itself: `media.of` with `clip` (the file a clip plays
 |---|---|
 | A caption call gets all the words of its file; only those the clip plays would do | The journal holds the call: worth it for long recordings |
 | Hearing the words: a program outside does it and sends them with `media.words` | No such program is part of the server yet |
-| Parts of a recording, links, sounds and music from outside | After the above |
+| A light copy of a whole video first, and the full one in its place later | The editor has no other place for a second file of one id yet |
+| Pictures, sounds and music from outside; searching videos; the busiest moments of a chat | After the links |
+| Hearing a stream that still runs, which has no captions | Needs a program or a service that hears |
