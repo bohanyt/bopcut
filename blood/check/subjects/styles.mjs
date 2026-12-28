@@ -184,7 +184,7 @@ export default async function (page, check) {
 		equal((await kept()).style, "capcut", "the style the browser keeps");
 		equal(await tab.getAttribute('#bar [data-key="split"]', "data-tip"), "Split  Ctrl+B", "the tip of Split");
 		equal(await tab.getAttribute('#bar [data-key="split"]', "aria-label"), "Split", "the name of Split");
-		equal(await tab.textContent("#title"), "Details", "the name of the settings");
+		equal(await tab.textContent("#title"), "Audio", "the tabs of the selected clip");
 		equal(await tab.textContent("#stage"), "Player", "the name of the preview");
 		if (!(await boxOf("#player"))) throw Error("no row under the preview");
 		// S is not CapCut's key for a split.
