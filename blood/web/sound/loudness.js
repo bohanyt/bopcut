@@ -20,8 +20,8 @@ export function weighting(rate) {
 }
 
 /** A sinc in a Hann window: the sound between two samples, at a quarter, a half and three quarters of the way. */
-const REACH = 12;
-const BETWEEN = [0.25, 0.5, 0.75].map((share) => {
+export const REACH = 12;
+export const BETWEEN = [0.25, 0.5, 0.75].map((share) => {
 	const taps = Array.from({ length: 2 * REACH }, (_, i) => {
 		const off = i - REACH + 1 - share;
 		return (Math.sin(Math.PI * off) / (Math.PI * off)) * Math.cos((Math.PI * off) / (2 * REACH + 1)) ** 2;

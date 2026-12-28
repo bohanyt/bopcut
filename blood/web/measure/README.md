@@ -3,7 +3,7 @@
 Scene changes, the way of a point or a box, the shake of the camera. Each is a function that works in a worker of its own, beside the page. All of it is arithmetic of our own on small grey pictures: nothing is downloaded, and no graphics card is needed.
 
 ```js
-import { findCuts, follow, measureShake, pathOf } from "./measure/measure.js";
+import { findCuts, follow, measureShake, pathOf, shakeOf } from "./measure/measure.js";
 
 const stop = new AbortController();
 const more = { progress: (share) => …, signal: stop.signal };
@@ -40,7 +40,7 @@ What it cannot do: tell two things apart that look the same, follow what looks q
 
 `{ steps: [{ time, x, y, turn, scale, sure }] }`, one for each picture: how it moved since the one before, about the middle of the picture. `x` is a share of its width, `y` of its height, `scale` is 1 for as near as before. The first is no move. Somebody who walks by does not count, as long as most of the picture is the place. At a scene change, and where the picture is plain, `sure` is 0 and the step is no move.
 
-To steady a clip: add up the steps to the way of the camera, smooth that way, and draw each picture moved by the difference.
+`shakeOf(answer)` makes the short rows that `place.stabilize` takes back as `shake`: `[time, x, y, turn, scale]`, or `[time]` where nobody knows how the picture moved. The way is smoothed there, and the drawer lays each picture where the smooth way has it (`steady` in [`web/gpu`](../gpu/README.md)): no other file is written.
 
 ## How exact
 
