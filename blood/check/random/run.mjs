@@ -2,17 +2,25 @@
 // of their own and the log between them:
 //   CORE_WASM=core.wasm node check/random/run.mjs [FIRST] [COUNT] [MINUTES]
 //   CORE_WASM=core.wasm node check/random/run.mjs SEED          one seed again, with all that was sent
+//   CORE_WASM=core.wasm node check/random/run.mjs old [MINUTES] the same on the projects of old.mjs, 200 messages on each
+//   CORE_WASM=core.wasm node check/random/run.mjs old NAME TURN one of them again
 // After each message nothing is broken (whole.mjs), a refusal changed nothing, and all copies are the same. At
 // the end the steps go back one by one, each by whom made it, and every project before is there again.
 import { readFileSync } from "node:fs";
 import { makeHost } from "../../web/host/tests/setup.mjs";
-import { busy } from "./project.mjs";
-import { wrongIn } from "./whole.mjs";
+import { filesOf, oldProjects } from "./old.mjs";
+import { busy, FILES } from "./project.mjs";
+import { mayTake, takenBetween, wrongIn } from "./whole.mjs";
 import { anyMessage, better, filled, keep, messages, seeded, startState, textOf } from "./writer.mjs";
 
-const [first = 1, count = 1, minutes = 4] = process.argv.slice(2).map(Number);
-const one = process.argv.length === 3;
-const STEPS = 24;
+const isOld = process.argv[2] === "old";
+const olds = isOld ? oldProjects() : [];
+const [what = "4", turn = "1"] = isOld ? process.argv.slice(3) : [];
+const named = olds.findIndex((old) => old.name === what);
+if (isOld && named < 0 && !(Number(what) > 0)) throw Error(`there is no old project "${what}"`);
+const [first = 1, count = 1, minutes = 4] = !isOld ? process.argv.slice(2).map(Number) : named < 0 ? [1, Number.POSITIVE_INFINITY, Number(what)] : [(Number(turn) - 1) * olds.length + named + 1, 1, 4];
+const one = isOld ? named >= 0 : process.argv.length === 3;
+const STEPS = isOld ? 200 : 24;
 const WRITERS = ["person", "agent-1", "agent-2"];
 
 class Broken extends Error {}
@@ -29,7 +37,7 @@ const counted = (name) => {
 };
 
 /** Sends the messages that `next` gives, and takes all back. `next` gets the project and answers null at the end. */
-function round(text, next, told) {
+function round({ text, isWhole }, next, told) {
 	const hosts = [];
 	const open = (options, from) => {
 		const host = makeHost();
@@ -41,8 +49,13 @@ function round(text, next, told) {
 	try {
 		const log = open({ as: "log" }, text);
 		let now = textOf(log);
+		const start = JSON.parse(now);
+		if (isWhole) {
+			const other = firstDifference(JSON.parse(text), start);
+			need(!other, () => `opened and saved it is another project: ${other}`);
+		}
 		const writers = new Map(WRITERS.map((writer) => [writer, open({ as: "writer", writer }, now)]));
-		const state = startState();
+		const state = startState(isOld ? filesOf(start) : FILES);
 		const steps = [];
 		const pass = (writer, answer) => {
 			for (const step of answer.send ?? []) {
@@ -87,6 +100,8 @@ function round(text, next, told) {
 			const before = new Set(wrongIn(JSON.parse(now)));
 			const wrong = wrongIn(JSON.parse(after)).filter((line) => !before.has(line));
 			need(!wrong.length, () => wrong.slice(0, 3).join("; "));
+			const taken = mayTake(message.name) ? [] : takenBetween(JSON.parse(now), JSON.parse(after));
+			need(!taken.length, () => `a clip is gone: "${taken.join('", "')}"`);
 			steps.push([message.writer, now]);
 			now = after;
 		}
@@ -118,10 +133,10 @@ function firstDifference(a, b, at = "") {
 }
 
 /** The error of a round, or null. */
-function fails(text, list) {
+function fails(from, list) {
 	let i = 0;
 	try {
-		round(text, () => list[i++] ?? null);
+		round(from, () => list[i++] ?? null);
 		return null;
 	} catch (error) {
 		return error.message;
@@ -138,27 +153,33 @@ const KNOWN = readFileSync(new URL("known.txt", import.meta.url), "utf8").split(
 const kindOf = (why) => why.replace(/"[^"]*"/g, '""').replace(/\b[\w~:+-]*\d[\w~:+.-]*\b/g, "#").replace(/^(\S+)( and \S+)? (lie|has|goes|lasts|shows)/, "$3").slice(0, 60);
 
 /** Leaves out messages, as long as the round fails in the same way. */
-function shorter(text, list, why) {
-	const until = Date.now() + 5000;
-	for (let i = list.length - 1; i >= 0 && Date.now() < until; i -= 1) {
-		const less = list.toSpliced(i, 1);
-		const now = fails(text, less);
-		if (now && kindOf(now) === kindOf(why)) list = less;
+function shorter(from, list, why) {
+	const until = Date.now() + (isOld ? 20000 : 5000);
+	// Many at once first: of 200 messages most have nothing to do with it.
+	for (let many = list.length >> 1 || 1; ; many >>= 1) {
+		for (let i = list.length - many; i > -many && Date.now() < until; i -= many) {
+			const less = list.toSpliced(Math.max(i, 0), many + Math.min(i, 0));
+			const now = fails(from, less);
+			if (now && kindOf(now) === kindOf(why)) list = less;
+		}
+		if (many <= 1) return list;
 	}
-	return list;
 }
 
 const ends = Date.now() + minutes * 60000;
+const goesOn = (seed) => Date.now() < ends || (isOld && seed <= olds.length);
+/** What to say to have this round again. */
+const called = (seed) => (isOld ? `"${olds[(seed - 1) % olds.length].name}" ${Math.ceil(seed / olds.length)}` : `seed ${seed}`);
 const found = new Map();
 let seed = first;
-for (; seed < first + (one ? 1 : count) && Date.now() < ends; seed += 1) {
+for (; seed < first + (one ? 1 : count) && goesOn(seed); seed += 1) {
 	const r = seeded(seed * 7919);
-	const text = busy(r);
+	const from = isOld ? olds[(seed - 1) % olds.length] : { text: busy(r) };
 	const list = [];
 	const waiting = [];
 	try {
 		round(
-			text,
+			from,
 			(project) => {
 				if (list.length >= STEPS) return null;
 				list.push(waiting.shift() ?? anyMessage(r, project, r.pick(WRITERS)));
@@ -174,24 +195,24 @@ for (; seed < first + (one ? 1 : count) && Date.now() < ends; seed += 1) {
 		const again = found.get(kind);
 		if (again) again.seeds.push(seed);
 		else {
-			const least = error instanceof Broken ? shorter(text, list, error.message) : list;
-			found.set(kind, { seeds: [seed], why: error instanceof Broken ? fails(text, least) ?? error.message : error.stack, least });
+			const least = error instanceof Broken ? shorter(from, list, error.message) : list;
+			found.set(kind, { seeds: [seed], why: error instanceof Broken ? fails(from, least) ?? error.message : error.stack, least });
 		}
 	}
 }
 
-console.log(`${seed - first} rounds from seed ${first}, ${messages.length} messages of ${new Set(messages.map((m) => m.name.split(".")[0])).size} packages`);
+console.log(`${seed - first} rounds ${isOld ? `on ${olds.length} old projects` : `from seed ${first}`}, ${messages.length} messages of ${new Set(messages.map((m) => m.name.split(".")[0])).size} packages`);
 const rows = [...count_].sort();
 console.log(`${rows.reduce((n, [, c]) => n + c.sent, 0)} sent, ${rows.reduce((n, [, c]) => n + c.done, 0)} made a step, ${rows.reduce((n, [, c]) => n + c.said, 0)} only answered`);
 const never = messages.filter((m) => !(count_.get(m.name)?.done || count_.get(m.name)?.said));
 if (never.length) console.log(`Never got through:\n${never.map((m) => `  ${m.name} (${count_.get(m.name)?.sent ?? 0} sent) ${count_.get(m.name)?.why ?? ""}`).join("\n")}`);
 for (const one of found.values()) one.known = KNOWN.find((known) => known.says.test(one.why) && one.least.some((m) => known.sent.test(`${m.name} ${JSON.stringify(m.fields)}`)));
 for (const { seeds, why, least, known } of [...found.values()].sort((a, b) => !b.known - !a.known)) {
-	console.log(`\n${known ? `known (${known.why}): ` : "FAILED "}seed ${seeds[0]}${seeds.length > 1 ? ` (and ${seeds.length - 1} more: ${seeds.slice(1, 6).join(" ")})` : ""}: ${why}`);
+	console.log(`\n${known ? `known (${known.why}): ` : "FAILED "}${called(seeds[0])}${seeds.length > 1 ? ` (and ${seeds.length - 1} more: ${seeds.slice(1, 6).map(called).join(", ")})` : ""}: ${why}`);
 	for (const m of least) console.log(`  ${m.writer}: ${m.name} ${JSON.stringify(m.fields)}`.slice(0, 500));
 }
 const missing = one ? [] : messages.map((m) => m.name).filter((name) => count_.get(name)?.missed && !count_.get(name).sent);
 for (const name of missing) console.log(`\nFAILED a README names ${name}, and there is no such message`);
 const bad = [...found.values()].filter((one) => !one.known).length + missing.length;
-console.log(`\n${bad} kind(s) of failure${bad < found.size ? `, and ${found.size - bad} of known.txt` : ""}. One again: node check/random/run.mjs SEED`);
+console.log(`\n${bad} kind(s) of failure${bad < found.size ? `, and ${found.size - bad} of known.txt` : ""}. One again: node check/random/run.mjs ${isOld ? "old NAME TURN" : "SEED"}`);
 process.exit(bad ? 1 : 0);

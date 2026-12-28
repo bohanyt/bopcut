@@ -295,12 +295,16 @@ function drawn(frame) {
 }
 
 /**
- * A CSS linear gradient of opaque colours, as "CSS Images Level 3" defines its line: through the middle, as
- * long as the box is wide along its angle, 0 degrees pointing up and turning clockwise.
+ * A CSS gradient of opaque colours, as "CSS Images Level 3" defines it. The line of a linear one goes through the
+ * middle, as long as the box is wide along its angle, 0 degrees pointing up and turning clockwise. A round one has
+ * the farthest corner on its ellipse: half axes of the distances to the farthest sides times the root of 2.
  */
 function gradient(canvas, css) {
 	const inner = css.slice(css.indexOf("(") + 1, css.lastIndexOf(")")).split(",").map((s) => s.trim());
-	const angle = (parseFloat(inner.shift()) * Math.PI) / 180;
+	const head = inner.shift();
+	const angle = (parseFloat(head) * Math.PI) / 180;
+	const [cx, cy] = (/at (\S+)% (\S+)%/.exec(head) ?? [0, 50, 50]).slice(1).map((share, i) => (share / 100) * [canvas.width, canvas.height][i]);
+	const far = [Math.max(cx, canvas.width - cx) * Math.SQRT2, Math.max(cy, canvas.height - cy) * Math.SQRT2];
 	const stops = inner.map((s) => {
 		const [hex, at] = s.split(/\s+/);
 		return { at: parseFloat(at) / 100, c: [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) };
@@ -309,7 +313,7 @@ function gradient(canvas, css) {
 	const length = Math.abs(canvas.width * sin) + Math.abs(canvas.height * cos);
 	for (let y = 0; y < canvas.height; y++)
 		for (let x = 0; x < canvas.width; x++) {
-			const t = ((x + 0.5 - canvas.width / 2) * sin - (y + 0.5 - canvas.height / 2) * cos) / length + 0.5;
+			const t = css.startsWith("radial") ? Math.hypot((x + 0.5 - cx) / far[0], (y + 0.5 - cy) / far[1]) : ((x + 0.5 - canvas.width / 2) * sin - (y + 0.5 - canvas.height / 2) * cos) / length + 0.5;
 			let n = 1;
 			while (n < stops.length - 1 && stops[n].at < t) n++;
 			const [a, b] = [stops[n - 1], stops[n]];
