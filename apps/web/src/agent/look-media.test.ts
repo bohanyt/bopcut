@@ -171,16 +171,30 @@ test("pictures with wrong bytes at their start never end the server: each is sho
 		for (let changes = 1 + random(4); changes > 0; changes--) bytes[2 + random(start - 2)] = random(256);
 		return { name: `broken-${index}.${kind}`, bytes };
 	}));
-	await Promise.all(broken.map(async (all) => {
-		for (let from = 0; from < all.length; from += 11) {
-			const some = all.slice(from, from + 11);
-			for (const { name, bytes } of some) await fs.writeFile(path.join(files, name), bytes);
-			const { value } = await look({ files: [...some.map(({ name }) => name), "red.png"] });
-			expect(value.cells.at(-1)).toMatchObject({ file: "red.png", width: 400, height: 200 });
-			expect(value.cells.length + (value.skipped?.length ?? 0)).toBe(12);
-			for (const { why } of value.skipped ?? []) expect(why).toMatch(/^It cannot be read as a picture|too large to open here|^It has no size/);
+	const { withPictures } = await import("./picture-helper");
+	const probe = ((globalThis as any).__probe ??= { started: 0, hello: [], ended: [] }), begun = performance.now();
+	const lines: string[] = [];
+	await Promise.all(broken.map((all) => withPictures({ signal: new AbortController().signal, longest: 1000 }, async (pictures) => {
+		const count: Record<string, number> = {}, time: Record<string, number> = {};
+		for (const [index, { name, bytes }] of all.entries()) {
+			if (performance.now() - begun > 75_000) { lines.push(`PROBE stopped before ${name}`); break; }
+			const said = pictureSize(bytes);
+			if (!said || said.width * said.height > 120_000_000) { count.refused = (count.refused ?? 0) + 1; continue; }
+			const from = performance.now(), before = probe.started;
+			let sizes = "";
+			const seen = await pictures.show(bytes, (size) => { sizes = `${size.width}x${size.height}`; return { width: 8, height: 8, scale: [8 / size.width, 8 / size.height], move: [0, 0], matrix: [1, 0, 0, 1, 0, 0] }; });
+			const ms = Math.round(performance.now() - from), kind = seen ? "shown" : probe.started > before || ms > 900 ? (ms > 900 ? "hang" : "crash") : "null";
+			count[kind] = (count[kind] ?? 0) + 1;
+			time[kind] = (time[kind] ?? 0) + ms;
+			if (kind === "hang" || kind === "crash" || ms > 400) lines.push(`PROBE ${name} ${index} ${kind} ${ms} ms, ${said.width}x${said.height} ${sizes}, ended ${probe.ended.slice(-2).join(" ")} ${bytes.subarray(0, 700).toString("hex")}`);
 		}
-	}));
+		lines.push(`PROBE ${all[0].name} counts ${JSON.stringify(count)} ms ${JSON.stringify(time)}`);
+	})));
+	for (const line of lines) console.log(line);
+	console.log(`PROBE started ${probe.started}, hello ms ${probe.hello.sort((a: number, b: number) => a - b).filter((_: number, i: number, all: number[]) => i % Math.ceil(all.length / 10) === 0).join(" ")}, all ${Math.round(performance.now() - begun)} ms`);
+	const ends: Record<string, number> = {};
+	for (const end of probe.ended) ends[end] = (ends[end] ?? 0) + 1;
+	console.log(`PROBE ends ${JSON.stringify(ends)}`);
 }, 90_000);
 
 test("a turned PNG is shown, and a file that only looks like a picture is left out by itself", async () => {

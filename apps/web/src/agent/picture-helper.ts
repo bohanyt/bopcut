@@ -35,7 +35,17 @@ function installedCanvas(): string | null {
 
 // Both sides send a length (4 bytes), that much JSON, and after some of them bytes: a file, or a picture's pixels.
 const program = (canvas: string) => String.raw`
-	const { createCanvas, loadImage } = require(${JSON.stringify(canvas)});
+	const { createCanvas, loadImage: plain, Image } = require(${JSON.stringify(canvas)});
+	const loadImage = !Image ? plain : (file) => new Promise((resolve, reject) => {
+		const im = new Image();
+		let stage = "src";
+		const cpu = process.cpuUsage();
+		const timer = setTimeout(() => { const used = process.cpuUsage(cpu); console.error("PROBE stuck at", stage, "complete", im.complete, im.width + "x" + im.height, "cpu ms", Math.round((used.user + used.system) / 1000)); }, 500);
+		const done = (then) => (value) => { clearTimeout(timer); then(value); };
+		im.onload = () => { stage = "onload"; im.decode().then(done(() => resolve(im)), done(reject)); };
+		im.onerror = done((error) => { stage = "onerror"; reject(error); });
+		im.src = file;
+	});
 	let parts = [], have = 0, wake = () => {};
 	process.stdin.on("data", (part) => { parts.push(part); have += part.length; wake(); });
 	process.stdin.on("end", () => process.exit());
@@ -84,7 +94,7 @@ class Ended extends Error {}
 function startHelper({ signal, canvas = installedCanvas() }: Options) {
 	if (!canvas) throw new Error("Pictures cannot be opened: the canvas library is not installed.");
 	const child = inBackground(spawn(process.execPath, ["-e", program(canvas)], {
-		windowsHide: true, stdio: ["pipe", "pipe", "ignore"],
+		windowsHide: true, stdio: ["pipe", "pipe", "inherit"],
 		// A helper that ends on a damaged file is no news for the makers of the runtime.
 		env: { ...process.env, BUN_ENABLE_CRASH_REPORTING: "0" },
 	}));
@@ -99,6 +109,10 @@ function startHelper({ signal, canvas = installedCanvas() }: Options) {
 	child.stdin.on("error", () => {}); // It may end while a file is being sent.
 	child.on("error", end);
 	child.on("close", end);
+	const born = performance.now(), probe = ((globalThis as any).__probe ??= { started: 0, hello: [] as number[], ended: [] as string[] });
+	probe.started++;
+	child.stdout.once("data", () => probe.hello.push(Math.round(performance.now() - born)));
+	child.on("exit", (code, signalled) => probe.ended.push(`${code}/${signalled}`));
 	signal.addEventListener("abort", stop, { once: true });
 	const take = async (count: number): Promise<Buffer> => {
 		while (have < count) {
