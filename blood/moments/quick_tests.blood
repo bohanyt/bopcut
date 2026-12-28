@@ -1,0 +1,50 @@
+/// The tools of one press.
+namespace moments
+
+test "a voice, a song and a silent picture have tools of their own" {
+    let c = talk()
+    assert send(mut c, "tools", with(r#"{"clip":"take"}"#, WORDS)) == "{\"tools\":[\"tighten\",\"clean\",\"captions\"]}\ntighten: Tighten pauses\nclean: Clean voice\ncaptions: Make captions"
+    assert send(mut c, "tools", with(r#"{"clip":"song"}"#, WORDS)).starts_with(r#"{"tools":["duck","beats","fade"]}"#)
+    // Nobody knows the words of any file: a sound can be a voice or a song.
+    assert send(mut c, "tools", r#"{"clip":"song"}"#).starts_with(r#"{"tools":["clean","duck","beats","fade"]}"#)
+    // The list of the files says it as well.
+    let files = r#""media":[{"id":"rec","words":true},{"id":"tune","words":false}]"#
+    assert send(mut c, "tools", with(r#"{"clip":"take"}"#, files)).starts_with(r#"{"tools":["tighten","clean","captions"]}"#)
+    assert send(mut c, "tools", with(r#"{"clip":"song"}"#, files)).starts_with(r#"{"tools":["duck","beats","fade"]}"#)
+    // For both only what fits both.
+    assert send(mut c, "tools", with(r#"{"clips":["take","song"]}"#, WORDS)).starts_with(r#"{"tools":[]}"#)
+    c.project.scenes[0].tracks.audio[0].locked = true
+    assert send(mut c, "tools", with(r#"{"clip":"song"}"#, WORDS)).contains("None: these clips are locked")
+    assert send(mut c, "quick", with(r#"{"tool":"fade","clip":"song"}"#, WORDS)).starts_with("Locked: song.")
+    assert send(mut c, "tools", "{}").starts_with("\"clip\" is missing")
+}
+
+test "each tool is one step" {
+    let c = talk()
+    let before = project.save(c.project)
+    for line in [r#"{"tool":"fade","clip":"song"}"#, r#"{"tool":"duck","clip":"song"}"#, r#"{"tool":"captions","clip":"take"}"#, r#"{"tool":"clean","clip":"take"}"#, r#"{"tool":"tighten","clip":"take","music":"song"}"#] {
+        assert send(mut c, "quick", with(line, WORDS)).starts_with("ok ")
+        assert project.save(c.project) != before
+        let _ = try c.undo(.Strict)
+        assert project.save(c.project) == before
+    }
+}
+
+test "a fade is at most a quarter of a short clip" {
+    let c = talk()
+    let _ = send(mut c, "quick", r#"{"tool":"fade","clip":"song"}"#)
+    let c1 = c.project.scenes[0].clip("song") ?? { assert false; return }
+    assert c1.params.number("fadeIn") == .Some(0.5) && c1.params.number("fadeOut") == .Some(2.0)
+    let short = project.Client.alone(project_with([], [clip_from("song", .Sound("tune"), 0.0, 1.0, 0.0)]))
+    let _ = send(mut short, "quick", r#"{"tool":"fade","clip":"song"}"#)
+    let c2 = short.project.scenes[0].clip("song") ?? { assert false; return }
+    assert c2.params.number("fadeIn") == .Some(0.25) && c2.params.number("fadeOut") == .Some(0.25)
+}
+
+test "what has to be heard first says so, and an odd tool is refused" {
+    let c = talk()
+    assert send(mut c, "quick", with(r#"{"tool":"clean","clip":"take","person":true}"#, WORDS)).starts_with("{\"needs\":[\"measured\"]")
+    assert send(mut c, "quick", r#"{"tool":"beats","clip":"song","person":true}"#).starts_with("{\"needs\":[\"beats\"]")
+    assert send(mut c, "quick", r#"{"tool":"captions","clip":"take"}"#).starts_with("The words of \"take\" are not known yet.")
+    assert send(mut c, "quick", r#"{"tool":"polish","clip":"take"}"#).starts_with("\"tool\" is one of: tighten, clean, ")
+}

@@ -1,0 +1,52 @@
+/// Short sounds under others: which are listened to, and what is said of them.
+namespace sound
+
+/// A short sound of a file of `file` seconds.
+priv fn short_sound(id: str, start: f64, length: f64, file: f64) -> project.Clip {
+    project.Clip { id: id.clone(), name: id.clone(), content: .Sound(id.clone()), start: at(start), duration: at(length), source_duration: .Some(at(file)), trim_end: at(file - length) }
+}
+
+/// A talk of ten seconds, and sounds over it on a track of their own.
+priv fn with_effects(move sounds: Vec<project.Clip>) -> project.Client { project.Client.alone(project_with([clip_from("a", .Video("rec"), 0.0, 10.0)], move sounds)) }
+
+test "only a short sound of a short file that plays over another is listened to" {
+    let c = with_effects([short_sound("boom", 2.0, 1.0, 1.5), short_sound("piece", 4.0, 1.0, 30.0), short_sound("long", 6.0, 6.5, 8.0), short_sound("alone", 20.0, 1.0, 1.0)])
+    assert send(mut c, "unheard", "{}") == r#"{"needs":["covered"],"sounds":[{"key":"boom","from":2,"to":3}],"send":{"do":"sound.unheard","scene":"s"}}"#
+    assert send(mut c, "unheard", r#"{"from":3,"to":9}"#).ends_with("No short sound plays together with another one.")
+    // It is judged by all of it, also outside the asked part.
+    assert send(mut c, "unheard", r#"{"from":2.5,"to":9}"#).contains("\"from\":2,\"to\":3")
+}
+
+test "what is covered gets a line that brings it out" {
+    let c = with_effects([short_sound("boom", 2.0, 1.0, 1.5), short_sound("pop", 4.0, 0.02, 1.0), short_sound("loud", 6.0, 1.0, 1.0)])
+    let _ = send(mut c, "set", r#"{"clip":"loud","volume":10}"#)
+    let said = send(mut c, "unheard", r#"{"covered":{"boom":13,"pop":null,"loud":11}}"#)
+    assert said == "{\"covered\":2}\n\"boom\" at 2 s is not heard: other sounds cover it. Send {\"do\":\"sound.set\",\"clip\":\"boom\",\"louder\":13}.\n\"loud\" at 6 s is not heard: other sounds cover it. It can't be made loud enough. Lower what plays with it."
+    assert send(mut c, "unheard", r#"{"covered":{"boom":null}}"#).ends_with("Every short sound is heard.")
+    assert send(mut c, "unheard", r#"{"covered":[1]}"#).starts_with("\"covered\" is what was heard")
+}
+
+test "six lines at most, and then a count" {
+    let sounds: Vec<project.Clip> = []
+    let heard: Vec<str> = []
+    for i in 0..9 {
+        sounds.push(short_sound("b$i", i.to_f64(), 0.5, 0.5))
+        heard.push("\"b$i\":4")
+    }
+    let c = with_effects(move sounds)
+    let end = "}}"
+    let said = send(mut c, "unheard", "{\"covered\":{${std.text.join(heard, ",")}$end")
+    assert said.starts_with("{\"covered\":9}\n") && said.ends_with("\n3 more are not heard either.") && std.text.split(said, "\n").len() == 8
+}
+
+test "a sound inside a compound clip is named with its scene, and the volume around it counts" {
+    let c = with_effects([])
+    let inside = project.Scene { id: "in", name: "In", tracks: project.Tracks { main: project.Track { id: "in-main", kind: .Video }, audio: [project.Track { id: "in-audio", kind: .Audio, clips: [short_sound("boom", 1.0, 1.0, 1.0)] }] } }
+    c.project.scenes.push(move inside)
+    let holder = project.Clip { id: "comp", name: "comp", content: .Compound { scene: "in", angle: .None }, start: at(2.0), duration: at(3.0) }
+    c.project.scenes[0].tracks.overlay = [project.Track { id: "over", kind: .Video, clips: [move holder] }]
+    assert send(mut c, "unheard", "{}").contains("{\"key\":\"comp/boom\",\"from\":3,\"to\":4}")
+    assert send(mut c, "unheard", r#"{"covered":{"comp/boom":5}}"#).ends_with("Send {\"do\":\"sound.set\",\"clip\":\"boom\",\"louder\":5,\"scene\":\"in\"}.")
+    c.project.scenes[0].tracks.overlay[0].clips[0].params.set("volume", .Number(17.0))
+    assert send(mut c, "unheard", r#"{"covered":{"comp/boom":5}}"#).ends_with("Lower what plays with it.")
+}

@@ -67,6 +67,7 @@ pub fn table() -> Vec<Word> {
         word("Sound", "Suara"), word("Compound", "Gabungan"), word("Camera", "Kamera"), word("Light", "Lampu"), word("Model", "Model")
         word("Graphics", "Grafik"), word("Effects", "Efek"), word("Main scene", "Scene utama"), word("Scene", "Scene")
         word("Main track", "Trek utama"), word("Clip", "Klip"), word("Track", "Trek"), word("Scenes", "Scene")
+        word("Moments", "Momen"), word("Quick tools", "Alat cepat")
         word("Mute {1}", "Bisukan {1}"), word("Unmute {1}", "Bunyikan {1}"), word("Show {1}", "Tampilkan {1}"), word("Hide {1}", "Sembunyikan {1}")
         word("Lock {1}", "Kunci {1}"), word("Unlock {1}", "Buka kunci {1}"), word("Note {1}", "Catatan {1}")
         // News.

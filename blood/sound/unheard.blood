@@ -1,0 +1,116 @@
+/// Short sounds that nobody hears, because a voice or a song lies over them. Listening is JavaScript's
+/// (`web/sound/measure.js`, `covered`); which sounds are listened to, and what is said of them, is decided here.
+namespace sound
+
+/// A sound of an effect is this short, and its file is no long recording. In seconds.
+priv const SHORT: f64 = 6.0
+priv const SHORT_FILE: f64 = 10.0
+priv const MOST_HEARD: u64 = 100
+priv const MOST_TOLD: u64 = 6
+/// The loudest a clip can be, together with the compound clips it is in.
+priv const LOUDEST_CLIP: f64 = 20.0
+
+/// A sound that is listened to: its place, its scene, and how loud it is set.
+priv struct Faint { key: str, clip: str, scene: str, from: f64, to: f64, level: f64 }
+
+/// The clip a sound is of, and the scene it is in: `within` are the compound clips around it.
+priv fn clip_heard(p: project.Project, s: project.Scene, within: Vec<str>, clip: str) -> Option<(str, project.Clip)> {
+    let scene = s.id.clone()
+    for id in within {
+        let now = p.scene(scene) ?? return .None
+        let c = now.clip(id) ?? return .None
+        let .Compound { scene: inside, .. } = c.content else { return .None }
+        scene = inside.clone()
+    }
+    let now = p.scene(scene) ?? return .None
+    let c = now.clip(clip) ?? return .None
+    .Some((now.id.clone(), c.to_owned()))
+}
+
+/// How loud a sound is set at its loudest, in decibels, with all the volumes around it.
+priv fn level_heard(x: picture.Sound) -> f64 {
+    let most = 0.0f64
+    for i in 0..21 { most = std.f64.max(most, x.gain_at(x.start.ticks.to_f64() + x.duration.ticks.to_f64() * i.to_f64() / 20.0)) }
+    if most <= 0.001 { -60.0 } else { 20.0 * std.f64.ln(most) / std.f64.ln(10.0) }
+}
+
+/// The short sounds that play over something else from `from` to `to`, in the order they play.
+priv fn faint_ones(p: project.Project, s: project.Scene, from: tempo.Time, to: tempo.Time) -> Vec<Faint> {
+    let media = picture.Media {}
+    let out: Vec<Faint> = []
+    let all = picture.sounds_in(p, s.id, tempo.Time.ZERO, s.duration(), media)
+    for i in 0..all.len() {
+        let x = all[i]
+        let end = x.start.add(x.duration)
+        if x.start >= to || end <= from || x.duration.to_seconds() > SHORT { continue }
+        let (scene, c) = clip_heard(p, s, x.within, x.clip) ?? continue
+        if c.content is .Video(_) { continue }
+        let file = c.source_duration ?? continue
+        if file.to_seconds() > SHORT_FILE { continue }
+        let over = false
+        for k in 0..all.len() { if k != i && all[k].start < end && all[k].start.add(all[k].duration) > x.start { over = true } }
+        if !over { continue }
+        let key = if x.within.is_empty() { x.clip.clone() } else { "${std.text.join(x.within, "/")}/${x.clip}" }
+        out.push(Faint { key, clip: x.clip.clone(), scene, from: x.start.to_seconds(), to: end.to_seconds(), level: level_heard(x) })
+    }
+    out.sort_by({ a, b => tempo.Time.seconds(a.from).cmp(tempo.Time.seconds(b.from)) })
+    out
+}
+
+/// `sound.unheard`: the short sounds that other sounds cover, a line each with what brings them out. `"covered"` is what
+/// was heard: for each sound the decibels it lacks, or null when it is heard.
+priv fn unheard(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let from = number_from(ask, "from", 0.0, 1000000.0, " seconds")?
+    let to = number_from(ask, "to", 0.0, 1000000.0, " seconds")?
+    let last = if to is .Some(x) { tempo.Time.seconds(x) } else { s.duration() }
+    let all = faint_ones(p, s, tempo.Time.seconds(from ?? 0.0), last)
+    let more = if all.len() > MOST_HEARD { all.len() - MOST_HEARD } else { 0 }
+    all.truncate(MOST_HEARD)
+    let v = feature.Values.new()
+    if more > 0 { v.count("notHeard", more) }
+    if all.is_empty() {
+        v.count("covered", 0)
+        return .Says { values: v.done(), text: "No short sound plays together with another one." }
+    }
+    let heard = ask.get("covered") ?? {
+        let again = feature.Values.new()
+        again.text("do", "sound.unheard")
+        again.text("scene", s.id)
+        if from is .Some(x) { again.number("from", x) }
+        if to is .Some(x) { again.number("to", x) }
+        let rows: Vec<str> = []
+        for x in all {
+            let one = feature.Values.new()
+            one.text("key", x.key)
+            one.number("from", x.from)
+            one.number("to", x.to)
+            rows.push(one.done())
+        }
+        v.json("needs", "[\"covered\"]")
+        v.json("sounds", "[${std.text.join(rows, ",")}]")
+        v.json("send", again.done())
+        return feature.says(v)
+    }
+    if !heard.is_object() { fail no("\"covered\" is what was heard of each sound, as \"covered\":{\"boom\":13,\"pop\":null}.") }
+    let lines: Vec<str> = []
+    let count: u64 = 0
+    for x in all {
+        let told = heard.get(x.key) ?? continue
+        let raise = std.f64.round(told.as_f64() ?? continue)
+        if !(raise >= 1.0) { continue }
+        count += 1
+        if lines.len() >= MOST_TOLD { continue }
+        let begins = "\"${x.clip}\" at ${sec(tempo.Time.seconds(x.from))} s is not heard: other sounds cover it."
+        if x.level + raise > LOUDEST_CLIP {
+            lines.push("$begins It can't be made loud enough. Lower what plays with it.")
+            continue
+        }
+        let scene = if x.scene == s.id { "" } else { ",\"scene\":${feature.quoted(x.scene)}" }
+        let end = "}"
+        lines.push("$begins Send {\"do\":\"sound.set\",\"clip\":${feature.quoted(x.clip)},\"louder\":${num(raise)}$scene$end.")
+    }
+    if count > MOST_TOLD { lines.push("${count - MOST_TOLD} more are not heard either.") }
+    v.count("covered", count)
+    .Says { values: v.done(), text: if lines.is_empty() { "Every short sound is heard." } else { std.text.join(lines, "\n") } }
+}

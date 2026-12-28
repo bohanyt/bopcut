@@ -20,6 +20,8 @@
 //   const projects = projectsHandler(agents);             // a project as one file, what takes space (projects-http.js)
 //   const sounds = soundsHandler(agents);                 // hearing a found sound first (sounds-http.js)
 //   const given = givenHandler(agents);                   // what a message needs from outside (given-http.js)
+//   const voice = voiceHandler(agents);                   // the sound of a file for the speech model (voice-http.js)
+//   const models = modelsHandler({ root });               // the speech models themselves (models-http.js)
 //
 // Other code in the server that changes a project takes a seat like any writer:
 //
@@ -49,8 +51,10 @@ export { Links } from "./links.js";
 export { mediaHandler } from "./media-http.js";
 export { givenHandler } from "./given-http.js";
 export { modelOf } from "./model-file.js";
+export { modelsHandler } from "./models-http.js";
 export { Versions } from "./versions.js";
 export { versionsHandler } from "./versions-http.js";
+export { voiceHandler } from "./voice-http.js";
 export { projectsHandler } from "./projects-http.js";
 export { Sounds } from "./sounds.js";
 export { soundsHandler } from "./sounds-http.js";

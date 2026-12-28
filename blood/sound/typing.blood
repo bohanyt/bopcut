@@ -1,0 +1,245 @@
+/// The sound of a text that types itself: a click for each letter that the typewriter shows or deletes. When each is
+/// heard is worked out here. The clicks are made by JavaScript (`web/sound/typing.js`) and come back as files:
+/// `"typing":[{"media":"keys-1","length":1.03}]`, one for each part.
+namespace sound
+
+/// The text a sound belongs to, by its id: a setting of the sound's clip.
+priv const TYPING: str = "sound.typing"
+/// Two keys nearer than this are one. A hand is no faster.
+priv const KEY_GAP: f64 = 0.08
+/// A rest this long ends a part, and the next letter begins another.
+priv const PART_GAP: f64 = 2.0
+/// How long the last key is heard.
+priv const KEY_TAIL: f64 = 0.13
+/// How often it is looked at how much is typed, in seconds, and how many looks there are at most.
+priv const LOOK: f64 = 0.005
+priv const MOST_LOOKS: u64 = 40000
+
+@derive(Copy, Eq)
+priv enum Tap { Letter, Space, Back }
+
+/// A key, in seconds from the start of the text.
+@derive(Copy)
+priv struct Press { at: f64, key: Tap }
+
+/// Keys that are one sound, and the frame of the timeline it begins on.
+priv struct Typed { start: tempo.Time, keys: Vec<Press>, length: f64 }
+
+/// For each letter of a text, in reading order, whether a space or a new line comes before it.
+priv fn spaces_in(text: str) -> Vec<bool> {
+    let out: Vec<bool> = []
+    let raw: [u8] = text
+    let after = false
+    let i: u64 = 0
+    while i < text.len() {
+        let next = std.text.next_grapheme(text, i)
+        if next <= i { break }
+        if raw[i] == ' ' || raw[i] == '\n' || raw[i] == '\r' || raw[i] == '\t' { after = true } else {
+            out.push(after && !out.is_empty())
+            after = false
+        }
+        i = next
+    }
+    out
+}
+
+priv fn typed_letters(c: project.Clip, seconds: f64, all: u64) -> u64 { std.f64.floor(picture.typed_at(c, seconds * tempo.SECOND.to_f64()) * all.to_f64() + 0.000001).to_i64().to_u64() }
+
+/// When the count of letters gets to `goal` between two looks, to a millisecond.
+priv fn when_typed(c: project.Clip, from: f64, to: f64, all: u64, goal: u64, grows: bool) -> f64 {
+    let low = from
+    let high = to
+    while high - low > 0.0002 {
+        let middle = (low + high) / 2.0
+        let now = typed_letters(c, middle, all)
+        if (grows && now >= goal) || (!grows && now <= goal) { high = middle } else { low = middle }
+    }
+    std.f64.round(high * 1000.0) / 1000.0
+}
+
+/// The keys of a text, in the order of time.
+priv fn keys_in(c: project.Clip) -> Vec<Press> {
+    let is_typed = c.params.text("animation.in") == .Some("typewriter") || c.params.text("animation.out") == .Some("typewriter")
+    if !is_typed && !c.animations.any({ a => a.path == "typewriter" }) { return [] }
+    let spaces = spaces_in(c.params.text("content") ?? "")
+    let all = spaces.len()
+    if all == 0 { return [] }
+    let end = c.duration.to_seconds()
+    let looks = std.num.min(std.f64.ceil(end / LOOK).to_i64().to_u64(), MOST_LOOKS)
+    if looks == 0 { return [] }
+    let step = end / looks.to_f64()
+    let raw: Vec<Press> = []
+    let was = typed_letters(c, 0.0, all)
+    for i in 0..looks {
+        let from = i.to_f64() * step
+        let to = if i + 1 == looks { end } else { (i + 1).to_f64() * step }
+        let now = typed_letters(c, to, all)
+        while was < now {
+            was += 1
+            let at = when_typed(c, from, to, all, was, true)
+            add_space(mut raw, at, spaces[was - 1])
+            raw.push(Press { at, key: .Letter })
+        }
+        while was > now {
+            was -= 1
+            let at = when_typed(c, from, to, all, was, false)
+            // The space before the letter that went last.
+            add_space(mut raw, at, was + 1 < all && spaces[was + 1])
+            raw.push(Press { at, key: .Back })
+        }
+    }
+    let out: Vec<Press> = []
+    for x in raw { if out.is_empty() || x.at - out[out.len() - 1].at >= KEY_GAP - 0.0005 { out.push(x) } }
+    out
+}
+
+/// A space takes no time of its own on the screen: its key is heard between the letters beside it, when there is room.
+priv fn add_space(mut out: Vec<Press>, at: f64, is_there: bool) {
+    if !is_there || out.is_empty() { return }
+    let before = out[out.len() - 1].at
+    if at - before >= 2.0 * KEY_GAP && at - before < PART_GAP { out.push(Press { at: (before + at) / 2.0, key: .Space }) }
+}
+
+/// The sounds of a text. Each begins on the frame at or before its first key.
+priv fn parts_typed(c: project.Clip, how: timeline.How) -> Vec<Typed> {
+    let grid = how.fps.grid()
+    let out: Vec<Typed> = []
+    let last = 0.0f64
+    for x in keys_in(c) {
+        if out.is_empty() || x.at - last >= PART_GAP { out.push(Typed { start: grid.floor(c.start.add(tempo.Time.seconds(x.at))), keys: [], length: 0.0 }) }
+        let n = out.len() - 1
+        let at = std.f64.max(c.start.add(tempo.Time.seconds(x.at)).sub(out[n].start).to_seconds(), 0.0)
+        out[n].keys.push(Press { at, key: x.key })
+        out[n].length = at + KEY_TAIL
+        last = x.at
+    }
+    out
+}
+
+/// The one selected clip, when it is a text that types itself.
+priv fn typed_text(ask: std.json.DocNode, p: project.Project, s: project.Scene) -> Option<str> fails { No } {
+    let ids = field_texts(ask, "clips")?
+    if ids.len() != 1 { return .None }
+    let c = s.clip(ids[0]) ?? return .None
+    if !is_text(c) || keys_in(c).is_empty() { return .None }
+    .Some(ids[0].clone())
+}
+
+priv fn is_text(c: project.Clip) -> bool { c.content is .Text(_) }
+
+priv fn tap_name(x: Tap) -> str { match x { .Letter => "letter", .Space => "space", .Back => "back" } }
+
+/// What JavaScript needs to make the sounds.
+priv fn parts_json(name: str, parts: Vec<Typed>) -> str {
+    let out: Vec<str> = []
+    for i in 0..parts.len() {
+        let keys: Vec<str> = []
+        for x in parts[i].keys { keys.push("[${num(x.at)},\"${tap_name(x.key)}\"]") }
+        let v = feature.Values.new()
+        v.text("name", if parts.len() > 1 { "$name ${i + 1}" } else { name })
+        v.number("length", parts[i].length)
+        v.json("keys", "[${std.text.join(keys, ",")}]")
+        out.push(v.done())
+    }
+    "[${std.text.join(out, ",")}]"
+}
+
+/// The sound that lies at the moment of this one: that of the same text.
+priv fn old_typing(s: project.Scene, text: str, start: tempo.Time) -> Option<project.Clip> {
+    for at in s.clips_where({ c => c.start == start && c.params.text(TYPING) == .Some(text.clone()) }) { if s.clip_at(at) is .Some(c) { return .Some(c.to_owned()) } }
+    .None
+}
+
+/// A track of this name, or the first of "Typing 2", "Typing 3" … that is heard and has room. One that isn't there yet
+/// is made.
+priv fn typing_track(mut b: Bench, name: str, from: tempo.Time, to: tempo.Time) -> str fails { No } {
+    let n: u64 = 1
+    while n < 1000 {
+        let wanted = if n == 1 { name.clone() } else { "$name $n" }
+        n += 1
+        let there = false
+        for t in b.p.scenes[0].tracks.audio {
+            if t.name != wanted { continue }
+            there = true
+            if !t.muted && has_room(t, from, to, "") { return t.id.clone() }
+        }
+        if there { continue }
+        let k: u64 = 1
+        while b.p.scenes[0].find_track("typing-track$k").is_some() { k += 1 }
+        let id = "typing-track$k"
+        let track = project.Track { id: id.clone(), name: wanted, kind: .Audio }
+        let scene = b.p.scenes[0].id.clone()
+        use_edits(mut b, [.In { scene, edit: .InsertTrack { track: Box.new(move track), to: project.TrackSpot { layer: .Audio, before: .None } } }])?
+        return id
+    }
+    fail no("There is no room for this sound.")
+}
+
+/// `sound.typing`: the clicks of a text that types itself, as sounds under it. Once more after the text changed: a sound
+/// that begins at the same moment is replaced and keeps its volume.
+priv fn typing(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let id = field_text(ask, "clip")? ?? fail no("\"clip\" is missing: the id of a text that types itself.")
+    let c = s.clip(id) ?? fail no_clip(s, id)
+    if !is_text(c) { fail no("\"${id}\" is no text. Send the clip of a text that types itself.") }
+    let volume = number_from(ask, "volume", -60.0, 20.0, " dB")?
+    let track = (field_text(ask, "track")? ?? "").trim()
+    let b = bench_for(ask, p, s, "typing")?
+    let parts = parts_typed(c, b.how)
+    if parts.is_empty() { fail no("Nothing of \"${id}\" is typed. Give it the animation typewriter first: animation.animate with \"in\":\"typewriter\", or keyframes for \"typewriter\".") }
+    let count: u64 = 0
+    for x in parts { count += x.keys.len() }
+    let made: Vec<(str, f64)> = []
+    if ask.get("typing") is .Some(list) {
+        if !list.is_array() { fail no("\"typing\" is the sounds that were made, as \"typing\":[{\"media\":\"keys\",\"length\":1.03}].") }
+        let items = list.elems()
+        while items.next(list) is .Some(n) {
+            let length = field_number(n, "length")? ?? 0.0
+            if word_in(n, "media").is_empty() || !(length > 0.0) { fail no("A sound of \"typing\" needs its \"media\" and its \"length\" in seconds.") }
+            made.push((word_in(n, "media"), length))
+        }
+        // The text was changed while they were made.
+        if made.len() != parts.len() { made = [] }
+    }
+    let title = if c.name.trim().is_empty() { "Typing" } else { "Typing · ${c.name.trim()}" }
+    if made.is_empty() {
+        let again = feature.Values.new()
+        again.text("do", "sound.typing")
+        again.text("scene", s.id)
+        again.text("clip", id)
+        if volume is .Some(x) { again.number("volume", x) }
+        if !track.is_empty() { again.text("track", track) }
+        if is_person(ask)? { again.flag("person", true) }
+        let v = feature.Values.new()
+        v.json("needs", "[\"typing\"]")
+        v.json("clips", list_json([id]))
+        v.count("keys", count)
+        v.json("sounds", parts_json(title, parts))
+        v.json("send", again.done())
+        return feature.says(v)
+    }
+    let out: Vec<str> = []
+    let replaced: Vec<str> = []
+    for i in 0..parts.len() {
+        let whole = tempo.Time.seconds(made[i].1)
+        let new = project.Clip { id: "", name: title.clone(), content: .Sound(made[i].0.clone()), start: parts[i].start, duration: whole, source_duration: .Some(whole) }
+        let level = volume
+        if old_typing(b.p.scenes[0], id, parts[i].start) is .Some(old) {
+            if level.is_none() { level = old.params.number("volume") }
+            let gone = timeline.delete(b.p.scenes[0], b.how, mut b.ids, [old.id.clone()]) catch { why => fail said(why, s) }
+            use_edits(mut b, move gone)?
+            replaced.push(old.id.clone())
+        }
+        new.params.set(TYPING, .Text(id.clone()))
+        if level is .Some(x) { new.params.set("volume", .Number(x)) }
+        let row = typing_track(mut b, if track.is_empty() { "Typing" } else { track }, new.start, new.end())?
+        let edits = timeline.add(b.p.scenes[0], b.how, mut b.ids, move new, .On(row)) catch { why => fail said(why, s) }
+        out.append_move(timeline.new_clips(edits))
+        use_edits(mut b, move edits)?
+    }
+    let v = feature.Values.new()
+    v.json("clips", list_json(out))
+    v.count("keys", count)
+    if !replaced.is_empty() { v.json("replaced", list_json(replaced)) }
+    answer(ask, p, "Add typing sound", std.mem.take(mut b.edits), v)?
+}

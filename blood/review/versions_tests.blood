@@ -130,3 +130,15 @@ test "a version restored twice with another step between is undone step by step"
     let back = c.project.scenes[0].clip("a") is .Some(a) && a.group == .Some("g1") && a.name != "Other"
     assert back
 }
+
+test "a version from before the first repair comes back repaired" {
+    let made = studio()
+    let good = project.save(made.project)
+    let text = good.replace("\"isMain\":true", "\"isMain\":false")
+    assert text != good
+    assert act(mut made, [project.Edit.set_clip("s", "a", .Name("Other"))])
+    assert send_with(mut made, "restore", r#"{"person":true}"#, text).starts_with("ok")
+    let count: u64 = 0
+    for s in made.project.scenes { if s.is_main { count += 1 } }
+    assert count == 1
+}

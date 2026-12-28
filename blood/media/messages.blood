@@ -139,7 +139,6 @@ priv fn last_of(path: str) -> str {
     if folders.is_empty() { "" } else { folders[folders.len() - 1].clone() }
 }
 
-
 priv fn no_length(name: str) -> str { "The length of \"${name}\" is not known. Send \"duration\" in seconds, as \"duration\":62.5." }
 
 /// Puts a file into the bin. The server has looked at the file: `"path"` is where it is, and what it found

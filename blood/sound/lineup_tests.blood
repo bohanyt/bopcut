@@ -72,11 +72,12 @@ test "every piece of a file moves along; moved pieces, another speed and locks s
     let pieces = c.project.clone()
     assert lined(mut c, "\"cam\",\"mic2\"", places.replace("\"mic\"", "\"mic2\""), "").starts_with("ok ")
     assert spans(c.project, "music") == "mic 1-3, mic2 4-6, song 20-29"
-    for how in ["cut", "speed", "locked", "kept"] {
+    for how in ["cut", "speed", "backwards", "locked", "kept"] {
         let one = project.Client.alone(pieces.clone())
         match how {
             "cut" => { one.project.scenes[0].tracks.audio[0].clips[k].start = at(9.0) }
             "speed" => { one.project.scenes[0].tracks.audio[0].clips[k].retime = .Some(project.Retime { rate: 2.0 }) }
+            "backwards" => { one.project.scenes[0].tracks.audio[0].clips[k].params.set(timeline.BACK, .Number(at(60.0).ticks.to_f64())) }
             "locked" => { one.project.scenes[0].tracks.audio[0].locked = true }
             _ => { one.project.scenes[0].tracks.audio[0].clips[k].human_fields = .Some(["start"]) }
         }

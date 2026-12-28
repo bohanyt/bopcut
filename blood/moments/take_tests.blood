@@ -1,0 +1,57 @@
+/// A moment becomes a scene, or goes to the end of the open one.
+namespace moments
+
+/// A project with one moment of two parts, 57.8 to 58.8 and 60.6 to 66.
+priv fn found() -> project.Client {
+    let c = talk()
+    let _ = send(mut c, "find", with(r#"{"media":"rec","keep":true}"#, "$LAUGH,${loud_at(60, 63, "[[58.65,60.75]]")}"))
+    c
+}
+
+test "taking a moment makes a scene of its parts, in one step" {
+    let c = found()
+    let before = project.save(c.project)
+    let said = send(mut c, "take", r#"{"moment":"m1","size":"9:16","files":[{"id":"rec","width":1920,"height":1080}]}"#)
+    assert said.starts_with("ok {\"moment\":\"m1\",\"scene\":") && said.contains("\"length\":6.4")
+    assert c.project.scenes.len() == 2 && c.project.scenes[1].name == "haha stop it."
+    let main = c.project.scenes[1].tracks.main.id.clone()
+    // Whole frames: no word is cut short.
+    assert spans(c.project, 1, main) == "0-1@57.8, 1-6.4@60.6"
+    assert c.project.scenes[1].canvas == .Some(project.Size { width: 1080.0, height: 1920.0 })
+    for clip in c.project.scenes[1].tracks.main.clips { assert clip.params.get_view("transform.scaleX").is_some() }
+    assert kept(c.project) == "m1 taken haha stop it." && moments_of(c.project)[0].scene == c.project.scenes[1].id
+    // The scene of before is untouched, and still the open one for an agent.
+    assert spans(c.project, 0, "main") == "0-10@0" && c.project.current_scene != c.project.scenes[1].id
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
+test "a second scene of a moment gets a name of its own, and an unknown picture is told" {
+    let c = found()
+    let first = send(mut c, "take", r#"{"moment":"m1","person":true}"#)
+    assert first.starts_with("ok ") && !first.contains("\"look\"") && c.project.current_scene == c.project.scenes[1].id
+    assert send(mut c, "take", r#"{"moment":"m1","size":"1:1"}"#).contains("It is not known how large the picture is")
+    assert c.project.scenes[2].name == "haha stop it. 2"
+}
+
+test "a passage nobody kept can be taken, and a sound goes on a track for sound" {
+    let c = talk()
+    assert send(mut c, "take", r#"{"media":"rec","from":10,"to":12,"title":"Two"}"#).starts_with("ok {\"scene\":") && c.project.scenes[1].name == "Two"
+    assert send(mut c, "take", r#"{"media":"tune","from":10,"to":12}"#).starts_with("ok ")
+    assert c.project.scenes[2].tracks.main.clips.is_empty() && c.project.scenes[2].tracks.audio.len() == 1
+    assert send(mut c, "take", "{}").starts_with("Send \"moment\" with an id of moments.list")
+    assert kept(c.project).is_empty()
+}
+
+test "moments go to the end of the scene, several in one step" {
+    let c = found()
+    let _ = send(mut c, "keep", r#"{"media":"rec","from":100,"to":102}"#)
+    let before = project.save(c.project)
+    let said = send(mut c, "add", r#"{"moment":["m2","m1"]}"#)
+    assert said.starts_with("ok {\"clips\":[") && said.ends_with("\"start\":10}")
+    assert spans(c.project, 0, "main") == "0-10@0, 10-12@100, 12-13@57.8, 13-18.4@60.6"
+    assert kept(c.project) == "m1 added haha stop it., m2 added Moment at 1:40"
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    assert send(mut c, "add", r#"{"clip":"take","from":3,"to":5}"#).starts_with("ok ") && spans(c.project, 0, "main") == "0-10@0, 10-12@3"
+}

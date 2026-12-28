@@ -1,0 +1,93 @@
+/// What has to be heard before there can be captions, and what is left alone.
+namespace text
+
+/// The studio with a song under the voice: the file "song" from 0 to 10 s, on a track of its own.
+priv fn with_song() -> project.Client {
+    let c = wide()
+    let song = project.Clip { id: "bed", content: .Sound("song"), start: tempo.Time.ZERO, duration: tempo.Time.seconds(10.0), source_duration: .Some(tempo.Time.seconds(10.0)) }
+    let track = project.Track { id: "music", kind: .Audio, clips: [move song] }
+    let _ = act(mut c, [.In { scene: "s", edit: .InsertTrack { track: Box.new(move track), to: project.TrackSpot { layer: .Audio } } }])
+    c
+}
+
+/// The files that have to be heard with their seconds, as "rec 0-10.5".
+priv fn to_hear(c: project.Client, line: str) -> str {
+    let copy = project.Client.alone(c.project.clone())
+    let said = send(mut copy, "hear", line)
+    let doc = std.json.Doc.parse(std.text.split(said, "\n")[0]) catch { _bad => return said }
+    let list = doc.root().get("hear") ?? return said
+    let out: Vec<str> = []
+    for i in 0..list.len() {
+        let one = list.at(i) ?? continue
+        let from = if one.get("from") is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
+        let until = if one.get("until") is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
+        out.push("${word_in(one, "media")} ${num(from)}-${num(until)}")
+    }
+    std.text.join(out, ", ")
+}
+
+test "only what the clips play is heard, a little around it, and nothing twice" {
+    let c = tall()
+    let said = send(mut c, "hear", r#"{"media":[{"id":"rec","name":"take 1.mp4","kind":"video","length":60}],"language":"ID"}"#)
+    assert said.starts_with(r#"{"needs":["heard"],"hear":[{"media":"rec","name":"take 1.mp4","from":0,"until":10.5}],"seconds":10.5,"language":"id"}"#)
+    // The file ends with the clip.
+    assert to_hear(c, r#"{"media":[{"id":"rec","length":10}]}"#) == "rec 0-10"
+    // Heard before: only the rest, and with "again" all of it.
+    assert to_hear(c, r#"{"heard":{"rec":[[0,4],[6,20]]}}"#) == "rec 3.5-6.5" && to_hear(c, r#"{"heard":{"rec":[[0,10]]}}"#) == ""
+    assert to_hear(c, r#"{"heard":{"rec":[[0,10]]},"again":true}"#) == "rec 0-10.5"
+    // Words that somebody sent are the words of the whole file.
+    assert to_hear(c, r#"{"words":{"rec":[["so",0.5,0.8]]}}"#) == ""
+    assert send(mut c, "hear", r#"{"words":{"rec":[["so",0.5,0.8]]}}"#).starts_with("{\"hear\":[]}\nNothing is left to hear.")
+}
+
+test "a clip played faster needs more of its file, and two clips of one file are heard once" {
+    let c = tall()
+    assert act(mut c, [project.Edit.set_clip("s", "take", .Duration(tempo.Time.seconds(4.0)))])
+    let other = project.Clip { id: "later", content: .Sound("rec"), start: tempo.Time.seconds(5.0), duration: tempo.Time.seconds(2.0), trim_start: tempo.Time.seconds(30.0), source_duration: .Some(tempo.Time.seconds(60.0)) }
+    assert act(mut c, [project.Edit.insert_clip("s", "voice", other, .None)])
+    assert to_hear(c, "{}") == "rec 0-4.5, rec 29.5-32.5"
+    assert to_hear(c, r#"{"clips":["later"]}"#) == "rec 29.5-32.5"
+}
+
+test "music with its beats found or without words is left out, unless a person wants it or nothing else plays" {
+    let c = with_song()
+    assert to_hear(c, "{}") == "rec 0-10.5, song 0-10.5"
+    // Read before, and nobody spoke.
+    assert to_hear(c, r#"{"heard":{"song":[[0,10]]}}"#) == "rec 0-10.5"
+    assert to_hear(c, r#"{"without":["rec"]}"#) == "song 0-10.5"
+    assert act(mut c, [project.Edit.set_param("s", "bed", "sound.beats", .Some(.Json("{\"at\":[0.5,1],\"bar\":0}")))])
+    assert to_hear(c, "{}") == "rec 0-10.5"
+    // Beats that were looked for and not found say nothing, and neither do those of a file with words.
+    assert act(mut c, [project.Edit.set_data("text.listen.song", .Some(.Text("yes"))), project.Edit.set_data("text.listen.rec", .Some(.Text("no")))])
+    assert to_hear(c, "{}") == "song 0-10.5"
+    assert act(mut c, [project.Edit.set_data("text.listen.song", .None), project.Edit.set_param("s", "take", "sound.beats", .Some(.Json("{\"at\":[0.5],\"bar\":0}")))])
+    assert act(mut c, [project.Edit.set_data("text.listen.rec", .None)]) && to_hear(c, "{}") == "rec 0-10.5, song 0-10.5"
+}
+
+test "what is muted or gone is not heard, and a file can be heard without a clip" {
+    let c = with_song()
+    assert act(mut c, [project.Edit.set_param("s", "bed", "muted", .Some(.Flag(true)))]) && to_hear(c, "{}") == "rec 0-10.5"
+    let said = send(mut c, "hear", r#"{"media":[{"id":"rec","kind":"video","length":60,"missing":true}]}"#)
+    assert said.starts_with(r#"{"hear":[],"missing":["rec"]}"#)
+    assert to_hear(c, r#"{"file":"talk","media":[{"id":"talk","kind":"audio","length":90}],"heard":{"talk":[[0,30]]}}"#) == "talk 30-90"
+    assert to_hear(c, r#"{"file":"talk","from":5,"to":20,"media":[{"id":"talk","kind":"audio","length":90}]}"#) == "talk 5-20"
+}
+
+test "refusals of hearing" {
+    let c = tall()
+    assert send(mut c, "hear", r#"{"clips":["nope"]}"#).starts_with("There is no clip \"nope\". ")
+    assert send(mut c, "hear", r#"{"language":"klingon"}"#).starts_with("\"klingon\" is no language that can be written down here.")
+    assert send(mut c, "hear", r#"{"file":"nope","media":[{"id":"rec","kind":"video"}]}"#).starts_with("There is no file \"nope\"")
+    assert send(mut c, "hear", r#"{"file":"rec"}"#).starts_with("Send \"from\" and \"to\"")
+    assert send(mut c, "hear", r#"{"model":"big"}"#).starts_with("\"model\" means nothing here.")
+    assert act(mut c, [project.Edit.set_param("s", "take", "muted", .Some(.Flag(true)))])
+    assert send(mut c, "hear", "{}").starts_with("Nothing here plays a recording that can be heard.")
+}
+
+test "a recording that plays backwards has no words, and what was made of it before is not in question" {
+    let c = captioned()
+    assert act(mut c, [project.Edit.set_param("s", "take", timeline.BACK, .Some(.Number(tempo.Time.seconds(60.0).ticks.to_f64())))])
+    assert to_hear(c, "{}").contains("Nothing here plays a recording that can be heard.")
+    assert send_with(mut c, "caption", r#"{"clip":"take"}"#, TALK).starts_with("The clip \"take\" plays backwards, and nobody says words like that.")
+    assert send(mut c, "review", r#"{"words":{"rec":[["Halo",59.5,59.8,0.1],["Halo",0.5,0.8,0.1]]}}"#).starts_with(r#"{"words":7,"unsure":0}"#)
+}

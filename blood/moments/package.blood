@@ -1,0 +1,7 @@
+/// Moments of a long recording: where something happens in it, the short cuts prepared from that, and the tools of
+/// one press. `README.md` lists the messages.
+Package {
+    name: "moments"
+    caps: []
+    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }, Dep { name: "scenes" }, Dep { name: "sound" }, Dep { name: "text" }]
+}
