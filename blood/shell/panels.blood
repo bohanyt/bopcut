@@ -24,6 +24,7 @@ pub fn tabs(kind: Kind) -> Vec<Tab> {
     // Beside the preview a tab is only there while its panel has parts for what is selected.
     out.push(tab(.Settings, "text", "Text"))
     out.push(tab(.Settings, "place", "Transform"))
+    out.push(tab(.Settings, "model", "3D"))
     out.push(tab(.Settings, "sound", "Sound"))
     out.push(tab(.Settings, "looks", "Effects"))
     out.push(tab(.Settings, "animation", "Animation"))
