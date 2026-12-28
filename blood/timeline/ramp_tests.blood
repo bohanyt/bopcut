@@ -41,7 +41,7 @@ test "ready-made ramps" {
 test "a clip without its ramp is as long as it was before" {
     let all: Vec<Ramp> = [.SlowIn, .SlowOut, .FastMiddle, .SlowMoment]
     // All there is of the media, and a part of it.
-    for left in [0.0, 14.0] {
+    for left in [0.0f64, 14.0] {
         let s = long_clip { mut c =>
             c.duration = sec(6.0)
             c.source_duration = .Some(sec(16.0 + left))
