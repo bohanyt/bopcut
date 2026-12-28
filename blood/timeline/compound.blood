@@ -43,7 +43,7 @@ pub fn make_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
         from = from.min(w.pieces[i].start)
         to = to.max(end_of(w.pieces[i]))
     }
-    for i in picked { w.pieces[i].gone = true }
+    for i in picked { take_away(how, mut w, i) }
     let sound_only = !picked.any({ i => w.rows[w.pieces[i].row].layer != .Audio })
     let row = compound_row(s, mut w, mut ids, picked, Span { from, to }, sound_only)?
     let title = if name is .Some(text) && !text.trim().is_empty() { text.trim() } else { next_name(p, "Compound clip ") }
@@ -196,7 +196,7 @@ pub fn open_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
     }
     let own = s.track_at(place_of(w, i).track) ?? s.tracks.main
     let home_row = w.pieces[i].row
-    w.pieces[i].gone = true
+    take_away(how, mut w, i)
     // Captions of the compound clip itself stay as plain texts.
     for j in 0..w.old { if old_clip(s, w, j).links.caption_of is .Some(id) && id == clip { w.pieces[j].touched = true } }
     let now: Map<str, Vec<str>> = Map.new()
@@ -233,7 +233,10 @@ pub fn open_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
             if as_sound { if new.media() is .Some(media) { new.content = .Sound(media.to_owned()) } else { continue } }
             fresh.push(move new)
         }
-        let came: Option<str> = if is_shown { .Some(own.id.clone()) } else if inner.origin is .Some(o) { o.sources.text(t.id) } else { .None }
+        // Nobody knows where the clips of a scene came from that was not made of clips: its main track goes where the
+        // compound clip was.
+        let is_main = is_shown || (camera.is_none() && inner.origin.is_none() && v.rows[r].layer == .Main)
+        let came: Option<str> = if is_main { .Some(own.id.clone()) } else if inner.origin is .Some(o) { o.sources.text(t.id) } else { .None }
         let row = back_row(s, mut w, mut ids, came, kind, fresh, state, least, home_row)
         if kind != .Audio { least = order_of(w, row) + 1 }
         for new in move fresh {
