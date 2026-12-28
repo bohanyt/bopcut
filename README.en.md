@@ -115,7 +115,7 @@ On Windows 10 or 11:
 2. Wait a few minutes while it downloads about 300 MB. Afterwards it takes about 400 MB of disk.
 3. bopcut opens in your browser. Next time, double-click the **bopcut** shortcut on your desktop.
 
-Keep the small bopcut window open while you edit. That window is the program; closing it stops bopcut.
+bopcut has a small icon near the clock, maybe behind the **^** arrow. Click it to open bopcut again; right-click it and choose **Stop bopcut** when you are done. Closing the browser tab does not stop it.
 
 Would you rather paste one line into PowerShell? This does the same:
 

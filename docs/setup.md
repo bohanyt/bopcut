@@ -18,7 +18,17 @@ Either way, the installer:
 - puts a **bopcut** shortcut on the desktop and in the Start menu.
 - starts bopcut and opens it in your browser.
 
-All of it is a download of about 300 MB, the editor itself included, and takes about 400 MB of disk. It first checks there is room (up to about 1.3 GB free while it works), checks every tool it downloads against the checksum its makers publish, and gives up with a message on a connection that stalls for a minute instead of hanging. Do not click inside the window while it works: on Windows 10 a click pauses it until you press Enter. After that, double-click the **bopcut** shortcut. The window that opens is bopcut itself: keep it open while you edit, and close it to stop. bopcut updates itself each time it starts.
+All of it is a download of about 300 MB, the editor itself included, and takes about 400 MB of disk. It first checks there is room (up to about 1.3 GB free while it works), checks every tool it downloads against the checksum its makers publish, and gives up with a message on a connection that stalls for a minute instead of hanging. Do not click inside the window while it works: on Windows 10 a click pauses it until you press Enter. After that, double-click the **bopcut** shortcut. bopcut opens in your browser and updates itself each time it starts.
+
+### The icon near the clock
+
+While bopcut runs, its icon is at the bottom right, near the clock. Windows 11 often keeps new icons behind the **^** arrow; drag it out to keep it in view (Windows' own settings list it as Windows PowerShell).
+- **Click it** to open bopcut in your browser again. So does double-clicking the shortcut.
+- **Right-click it** for **Open bopcut**, **Show log** and **Stop bopcut**.
+- Closing the browser tab does not stop bopcut, so an AI can go on working. Signing out or shutting down stops it.
+- A notification says when a start takes longer, and when one fails: click it to see why.
+
+The icon is a short script you can read, [`tray.ps1`](../script/tray.ps1). If your computer does not allow such scripts, bopcut opens a window instead: keep that one open while you edit, and close it to stop. Want that window anyway, to see what bopcut says? Run `script\bopcut.cmd --console`.
 
 Did the first start stop with an error, such as "Editor build failed"? Run the installer again: it gets the newest version ready to run, and keeps your settings.
 
@@ -31,7 +41,7 @@ irm https://raw.githubusercontent.com/bohanyt/bopcut/main/script/uninstall.ps1 |
 ```
 
 The uninstaller:
-- stops bopcut where it still runs;
+- stops bopcut where it still runs, with its icon;
 - removes the `bopcut` folder, the downloaded tools in `%LOCALAPPDATA%\bopcut`, the shortcuts, the line in Settings > Apps, bopcut's temporary files, and Bun's download cache when bopcut downloaded Bun;
 - shows what it will remove and stop, how big it is and how many projects you have, then waits for your answer. Your projects are kept unless you choose to remove them too: they move to `Documents\bopcut-workspace` (to your user folder when OneDrive copies Documents to the cloud, or next to the `bopcut` folder when Documents is on another drive).
 
@@ -67,7 +77,7 @@ The launcher (`start-local`) keeps the editor up to date:
 - Turn this off with `--no-update` or `BOPENCUT_AUTO_UPDATE=0`.
 - The editor's server runs under Node 20.9 or later when one is on PATH, because on Windows Bun cannot load its pages. Without Node, or when the server fails to start under Node, Bun runs it. `BOPENCUT_SERVER_RUNTIME=bun` keeps it on Bun; set it in the shell environment, not in a `.env` file.
 - Choose another port with `--port=3100`.
-- Add `--open` to show the editor in your browser once it runs. On Windows, `script\bopcut.cmd` does this, and it is what the shortcut starts.
+- Add `--open` to show the editor in your browser once it runs. On Windows, `--tray` does the same without a window: it leaves an icon near the clock and writes what it says to `.git\bopencut-local\bopcut.log`. That is what `script\bopcut.cmd` and the shortcut do; `--console` keeps the window.
 - The launcher runs one editor per checkout, and keeps the current build and the previous working build.
 - A copy that builds its own editor needs about 1.7 GB under `.git/bopencut-local` (about 1.4 GB of dependencies and 110 MB for the build), and several minutes for the first start. Once a copy downloads its editors instead, it clears those dependencies by itself, a minute after the editor opens.
 - It records update outcomes in `.bopencut-updates.jsonl` beside the data folder.

@@ -115,7 +115,7 @@ Di Windows 10 atau 11:
 2. Tunggu beberapa menit selama ia mengunduh sekitar 300 MB. Setelah terpasang, ukurannya sekitar 400 MB.
 3. bopcut terbuka di browser. Lain kali cukup klik dua kali shortcut **bopcut** di desktop.
 
-Biarkan jendela kecil bopcut terbuka selama kamu mengedit. Jendela itulah programnya; kalau ditutup, bopcut berhenti.
+bopcut punya ikon kecil di dekat jam, mungkin di balik panah **^**. Klik ikonnya untuk membuka bopcut lagi; klik kanan lalu pilih **Hentikan bopcut** kalau sudah selesai. Menutup tab browser tidak menghentikannya.
 
 Lebih suka menempel satu baris di PowerShell? Hasilnya sama:
 

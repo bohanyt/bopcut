@@ -310,7 +310,7 @@ test("--open shows an editor that is already running in the browser", async () =
 		expect(await fs.readdir(root)).toEqual([path.basename(opener)]);
 		expect(await launch(["--open"], opener)).toMatchObject({ exitCode: 0, stdout: expect.stringContaining(`bopcut is already open at http://127.0.0.1:${editor.port}/`) });
 		// The version that runs has to stop before the one before it can start.
-		expect(await launch(["--previous"], "none")).toMatchObject({ exitCode: 1, stderr: expect.stringContaining("bopcut is open. Close its window first") });
+		expect(await launch(["--previous"], "none")).toMatchObject({ exitCode: 1, stderr: expect.stringContaining("bopcut is open. Stop it first") });
 		for (let attempt = 0; attempt < 100 && !(await fs.stat(opened).catch(() => null)); attempt++) await Bun.sleep(50);
 		expect((await fs.readFile(opened, "utf8")).trim()).toBe(`http://127.0.0.1:${editor.port}/`);
 	} finally {
