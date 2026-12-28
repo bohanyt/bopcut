@@ -1,0 +1,76 @@
+name: Blood 3D
+
+# 3D models for the player (blood/web/space), drawn in Chrome from models that are written by code. The pictures are
+# kept for a few days under "Artifacts".
+on:
+  workflow_dispatch:
+  push:
+    branches: [blood-space, blood]
+    paths: ['blood/web/space/**', 'blood/check/space/**', 'blood/web/sources/sources.js', '.github/workflows/blood-space.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-space-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: blood/check/space
+
+jobs:
+  space:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [model, film]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Name the folders
+        run: |
+          echo "SCRATCH=$RUNNER_TEMP/space" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT=$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs" >> "$GITHUB_ENV"
+          echo "PACKAGES=$RUNNER_TEMP/driver/node_modules" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/space"
+
+      - name: Install the browser driver, three.js, the file reader, fonts and a software Vulkan
+        run: |
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0 mediabunny@1.41.0 three@0.186.1
+          sudo apt-get update > /dev/null || true
+          sudo apt-get install -y --no-install-recommends fonts-liberation mesa-vulkan-drivers libvulkan1 > /dev/null || true
+          google-chrome --version || true
+
+      # A whole project goes through the module of `reel`, as it will in the page.
+      - name: Build the module
+        if: matrix.part == 'film'
+        run: |
+          sh ../install-compiler.sh "$RUNNER_TEMP/blood"
+          export PATH="$PATH:$(tr '\n' ':' < "$GITHUB_PATH")"
+          cd ../..
+          blood build reel.core.root --cdylib --target wasm32-unknown-unknown -o "$SCRATCH/core.wasm"
+        env:
+          BLOOD_DB: ${{ runner.temp }}/blood-db
+
+      - name: Check
+        run: |
+          set -o pipefail
+          node ${{ matrix.part }}-run.mjs 2>&1 | tee "$SCRATCH/${{ matrix.part }}.txt"
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-space-${{ matrix.part }}
+          path: |
+            ${{ runner.temp }}/space/*.txt
+            ${{ runner.temp }}/space/sources
+          retention-days: 5
+          if-no-files-found: ignore

@@ -120,7 +120,7 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 
 ## Not yet
 
-- 3D spaces and 3D models: left empty.
+- 3D spaces: left empty. 3D models on their own are drawn by [`web/space`](../space/README.md), which asks the page for `three` too.
 
 ## Checks
 

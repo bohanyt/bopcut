@@ -6,6 +6,7 @@
 //
 // With `exact` a layer has no picture until the very frame is there: ask, `await settled()`, ask again.
 
+import { Models } from "../space/models.js";
 import { Graphics } from "./graphics.js";
 import { Pictures } from "./pictures.js";
 import { Texts } from "./text.js";
@@ -34,6 +35,7 @@ export class Sources {
 		this.graphics = new Graphics(more);
 		this.pictures = new Pictures(more);
 		this.videos = new Videos({ ...more, exact });
+		this.models = new Models(more);
 		// The player calls these by themselves.
 		for (const name of ["begin", "layer", "picture", "lut"]) this[name] = this[name].bind(this);
 	}
@@ -50,6 +52,7 @@ export class Sources {
 			case "video":
 				return this.videos.frame(read.clip, read.name, read.time ?? 0);
 			case "image":
+				if (Models.has(read)) return this.models.source(read, frame, this.scale);
 				return this.pictures.source("media", read.name, read.seconds, this.#exact);
 			case "sticker":
 				return this.pictures.source("sticker", read.name, read.seconds, this.#exact);
@@ -96,6 +99,7 @@ export class Sources {
 		const layer = (read) => {
 			if (!read) return;
 			if (read.source === "video") this.videos.warm(read.clip, read.name, (read.time ?? 0) - early);
+			else if (Models.has(read)) this.models.warm(read.name);
 			else if (read.source === "image") this.pictures.source("media", read.name, read.seconds);
 			else if (read.source === "sticker") this.pictures.source("sticker", read.name, read.seconds);
 			else if (read.source === "scene" && read.frame) this.warm(read.frame, early);
@@ -111,17 +115,17 @@ export class Sources {
 
 	/** Whether something the last frame asked for is still on its way. Of a video only with `exact`. */
 	get waiting() {
-		return this.#waits.size > 0 || [this.texts, this.graphics, this.pictures, this.videos].some((one) => one.waiting);
+		return this.#waits.size > 0 || [this.texts, this.graphics, this.pictures, this.videos, this.models].some((one) => one.waiting);
 	}
 
 	/** Resolves when nothing is on its way any more: it is there, or cannot come and `notes` says why. */
 	async settled() {
-		await Promise.all([...this.#waits, this.texts.settled(), this.graphics.settled(), this.pictures.settled(), this.videos.settled()]);
+		await Promise.all([...this.#waits, this.texts.settled(), this.graphics.settled(), this.pictures.settled(), this.videos.settled(), this.models.settled()]);
 	}
 
 	/** What cannot be shown and why, in plain words: `{ name, problem }`. */
 	get notes() {
-		return [...this.#notes, ...this.graphics.notes, ...this.pictures.notes, ...this.videos.notes];
+		return [...this.#notes, ...this.graphics.notes, ...this.pictures.notes, ...this.videos.notes, ...this.models.notes];
 	}
 
 	#note(name, problem) {
@@ -132,6 +136,7 @@ export class Sources {
 	forget(name) {
 		this.pictures.forget(name);
 		this.videos.forget(name);
+		this.models.forget(name);
 		this.#luts.delete(name);
 		this.#notes = this.#notes.filter((n) => n.name !== name);
 	}
@@ -140,5 +145,6 @@ export class Sources {
 		this.texts.close();
 		this.pictures.close();
 		this.videos.close();
+		this.models.close();
 	}
 }
