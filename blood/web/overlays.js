@@ -261,7 +261,8 @@ function projectsPage(surface) {
 	};
 }
 
-export function showOverlays(surface) {
+/** `openExport` shows the dialog of the export (export.js). */
+export function showOverlays(surface, openExport) {
 	const showKeys = keysList(surface);
 	const showProjects = projectsPage(surface);
 	let acted = null;
@@ -271,6 +272,7 @@ export function showOverlays(surface) {
 		// Something only the page can do. A window that starts again asks for nothing.
 		if (acted !== null && laid.acted > acted) {
 			if (laid.act === "file") askForFile();
+			else if (laid.act === "export") openExport();
 			else if (laid.act === "new") window.open(location.pathname, "_blank");
 		}
 		acted = laid.acted;

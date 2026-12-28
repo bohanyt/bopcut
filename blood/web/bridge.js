@@ -510,9 +510,43 @@ export function openFilm() {
 	if (!ready()) return filmed;
 	if (filmed?.window === inner) return filmed;
 	const [window, own, id] = [inner, wasm, handle];
-	const ask = (call) => (window === inner ? (guarded(call) ?? NO_SCENE) : NO_SCENE);
-	const now = (name) => (window === inner ? (report()?.[name] ?? 0) : 0);
-	filmed = {
+	filmed = filmIn(
+		window,
+		own,
+		id,
+		(call) => (window === inner ? (guarded(call) ?? NO_SCENE) : NO_SCENE),
+		(name) => (window === inner ? (report()?.[name] ?? 0) : 0),
+	);
+	return filmed;
+}
+
+/**
+ * The open scene as it is now, as a film that never changes, for an export: a window of its own with a copy of the
+ * project. `list` is what the project does not know of its files. The caller closes it.
+ */
+export async function frozenFilm(list) {
+	const text = projectText();
+	const alone = await newHost();
+	const { window } = alone.module;
+	const opened = alone.open(text, { as: "alone" });
+	if (!opened.ok) {
+		shut(window);
+		throw Error(opened.why);
+	}
+	const { exports: own, handle: id } = window;
+	const at = own.blood_alloc(BUFFER_BYTES, 16) >>> 0;
+	const read = (name) => {
+		own.report_surface(id, at, REPORT.length);
+		return new Float64Array(own.memory.buffer, at, REPORT.length)[REPORT.indexOf(name)];
+	};
+	const film = filmIn(window, own, id, (call) => call(), read);
+	film.files(list);
+	return Object.assign(film, { close: () => shut(window) });
+}
+
+/** `ask` calls the module, `now` reads a number of its report. */
+function filmIn(window, own, id, ask, now) {
+	return {
 		window,
 		wasm: own,
 		// The module never counts anew while its window is there.
@@ -529,23 +563,22 @@ export function openFilm() {
 		get seconds() {
 			return now("length") / TICKS;
 		},
-		frame: (ticks, at, cells) => ask(() => wasm.frame_surface(id, ticks, at, cells)),
-		sounds: (from, to, at, cells) => ask(() => wasm.sounds_surface(id, from, to, at, cells)),
-		again: () => ask(() => wasm.again_surface(id)),
+		frame: (ticks, at, cells) => ask(() => own.frame_surface(id, ticks, at, cells)),
+		sounds: (from, to, at, cells) => ask(() => own.sounds_surface(id, from, to, at, cells)),
+		again: () => ask(() => own.again_surface(id)),
 		/** What the project does not know of its files, see `FileFacts` in editor/film.blood. */
 		files(list) {
 			const data = encoder.encode(JSON.stringify(list));
 			ask(() => {
-				const at = wasm.blood_alloc(data.length, 16) >>> 0;
+				const at = own.blood_alloc(data.length, 16) >>> 0;
 				if (!at) throw Error("No room in the memory of the editor");
-				new Uint8Array(wasm.memory.buffer, at, data.length).set(data);
-				const understood = wasm.facts_surface(id, at, data.length);
-				wasm.blood_free(at, data.length);
+				new Uint8Array(own.memory.buffer, at, data.length).set(data);
+				const understood = own.facts_surface(id, at, data.length);
+				own.blood_free(at, data.length);
 				if (!understood) console.warn("The list of files made no sense to the editor");
 			});
 		},
 	};
-	return filmed;
 }
 
 /** The files the interface waits for, see `Wish` in editor/clip_edits.blood. */

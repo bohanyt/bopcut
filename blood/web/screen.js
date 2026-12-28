@@ -144,6 +144,12 @@ export class Screen {
 		this.#seen = "";
 	}
 
+	/** Writes a film as a video, with what `Show.export` takes. The preview goes on. */
+	export(how) {
+		if (!this.#show) throw Error("The preview is still opening. Try again in a moment.");
+		return this.#show.export(how);
+	}
+
 	/** What it shows, for the checks. */
 	get picture() {
 		const show = this.#show;

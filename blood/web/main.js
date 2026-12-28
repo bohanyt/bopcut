@@ -54,7 +54,7 @@ await firstFrame;
 /** For the checks: how long it took from the address to the first frame, in milliseconds. */
 const firstFrameAt = performance.now();
 
-showPageChrome(surface);
+showPageChrome(surface, player);
 showTips(surface);
 
 passKeys();

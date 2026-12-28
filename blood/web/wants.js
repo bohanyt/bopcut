@@ -10,6 +10,19 @@ const KINDS = { video: "video", image: "image", sound: "audio" };
 
 const know = (field, value, by = tell) => by({ kind: "known", field, json: JSON.stringify(value) });
 
+/** The files of the project as the packages take them: `media` in `wants.txt`. */
+export const fileList = () => [
+	...media.all().map(({ what, info, seconds, width, height, silent }) => ({
+		id: info.id,
+		name: info.name,
+		kind: KINDS[what],
+		...(what !== "image" && { length: info.len / SECOND || seconds }),
+		...(width > 0 && height > 0 && { width, height }),
+		...(silent && { silent }),
+	})),
+	...media.gone.map(({ id, name, kind }) => ({ id, name, kind, missing: true })),
+];
+
 /** Tells of the files whenever there are others. */
 export function tellFiles() {
 	let told = "";
@@ -22,16 +35,9 @@ export function tellFiles() {
 		told = now;
 		// The listener is called in the middle of a frame.
 		setTimeout(() => {
-			const files = media.all().map(({ what, info, seconds, width, height, silent }) => ({
-				id: info.id,
-				name: info.name,
-				kind: KINDS[what],
-				...(what !== "image" && { length: info.len / SECOND || seconds }),
-				...(width > 0 && height > 0 && { width, height }),
-				...(silent && { silent }),
-			}));
+			const files = fileList();
 			know("files", files.filter((file) => file.width).map(({ id, width, height }) => ({ id, width, height })));
-			know("media", [...files, ...media.gone.map(({ id, name, kind }) => ({ id, name, kind, missing: true }))], send);
+			know("media", files, send);
 		});
 	});
 }

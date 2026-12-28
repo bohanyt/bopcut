@@ -26,7 +26,7 @@ pub enum Command {
     ShowAll
     /// From the menus of the header.
     Style { kind: shell.Kind }
-    Shortcuts, OtherLanguage, NewProject, OpenFile, SaveFile, Projects
+    Shortcuts, OtherLanguage, NewProject, OpenFile, SaveFile, Projects, Export
 }
 
 /// How many frames the far nudge goes.
@@ -212,6 +212,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .OtherLanguage => s.other_language()
         .NewProject => s.ask_page("new")
         .OpenFile => s.ask_page("file")
+        .Export => s.ask_page("export")
         .SaveFile => s.save()
         .Projects => s.projects = true
     }

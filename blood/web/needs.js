@@ -6,6 +6,7 @@ import { Reader, Room } from "./frame/read.js";
 import { withFrame } from "./frames.js";
 import { addressOf, media, SECOND } from "./media.js";
 import { giveBack, givenBy, sharedSeat, takeIn } from "./projects.js";
+import { say } from "./words.js";
 
 /** A clip is measured so often at most, each time at the volume its answer asks for. */
 const TRIES = 4;
@@ -31,7 +32,6 @@ export function fillNeeds() {
 }
 
 const note = (text) => send({ kind: "note", text });
-const say = (english, indonesian) => (document.documentElement.lang === "id" ? indonesian : english);
 
 async function fill({ needs = [], clips = [], settings, media: file, time, send: message }) {
 	const host = projectHost();

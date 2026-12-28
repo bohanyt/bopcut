@@ -82,6 +82,7 @@ priv fn Editor.header_parts(s: Editor) -> Vec<Part> {
     out.push(space_part("room"))
     out.push(Part { kind: "button", key: "lang", label: s.settings.tongue.mark(), side: "", on: true, says: s.t("Language") })
     out.push(Part { kind: "button", key: "gear", label: s.t("Settings"), side: "", on: true, sign: "gear" })
+    out.push(Part { kind: "button", key: "export", label: s.t("Export"), side: "", on: s.length > 0 })
     out
 }
 
@@ -118,6 +119,7 @@ fn Editor.frame_msg(s: Editor, part: str, key: str) -> Option<Msg> {
         "menu" => .Some(Msg.OpenProject)
         "gear" => .Some(Msg.OpenGear)
         "lang" => .Some(Msg.Choose(Command.OtherLanguage))
+        "export" if s.length > 0 => .Some(Msg.Choose(Command.Export))
         _ => .None
     }
 }

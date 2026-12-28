@@ -1,11 +1,12 @@
 // The preview with the real drawer and the real sound (web/screen.js): a project of the server with a video
 // and a tone, whose bytes come from there. It needs WebGPU, and the video in FILM: see run.mjs.
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { equal, sameColor } from "../lib/checks.mjs";
 import { FILM, RULER } from "../lib/page.mjs";
 import { project, scene, track } from "../lib/project.mjs";
 
-export const seconds = 120;
+export const seconds = 300;
 
 const S = 120_000;
 const whole = { trimStart: 0, trimEnd: 0, params: {} };
@@ -136,6 +137,40 @@ export default async function (first, check, { steps }) {
 		await page.key("Space");
 		await page.until(() => !editor.report().playing, "the end", 15000);
 		equal((await page.report()).playhead, 6 * S, "the playhead");
+	});
+
+	await check("the film is exported as a video, and can be stopped", async () => {
+		// The window to choose a file is the browser's: without it the video is downloaded.
+		await tab.evaluate(() => {
+			window.showSaveFilePicker = undefined;
+		});
+		await page.press("Export", "#head");
+		await page.until(() => /^About/.test(document.querySelector("#export .line")?.textContent), "how large the file gets", 10000);
+		await tab.locator('#export select[aria-label="Size"]').selectOption("540");
+		await tab.locator('#export select[aria-label="Frame rate"]').selectOption("24");
+		await tab.locator('#export input[aria-label="Name"]').fill("My film");
+		await page.look("export");
+		await tab.locator("#export .go").click();
+		await page.until(() => document.querySelector("#export progress").value > 0, "the first frames", 60000);
+		await page.look("exporting");
+		await tab.locator("#export .go").click();
+		await page.until(() => document.querySelector("#export .line").textContent === "Stopped", "the end of it", 20000);
+		const began = Date.now();
+		const download = tab.waitForEvent("download", { timeout: 150000 });
+		await tab.locator("#export .go").click();
+		const file = await download.catch(async () => {
+			throw Error(`no file. The dialog says "${await tab.textContent("#export .line")}"`);
+		});
+		equal(file.suggestedFilename(), "My film.mp4", "its name");
+		const took = ((Date.now() - began) / 1000).toFixed(1);
+		const said = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-of", "json", "-show_entries", "stream=codec_name,codec_type,width,height,nb_frames:format=duration", await file.path()]));
+		const picture = said.streams.find((one) => one.codec_type === "video");
+		equal(`${picture.width} x ${picture.height}, ${picture.nb_frames} frames`, "960 x 540, 144 frames", "the picture");
+		equal(said.streams.some((one) => one.codec_type === "audio"), true, "a sound in it");
+		if (Math.abs(said.format.duration - 6) > 0.1) throw Error(`${said.format.duration} s long`);
+		await page.look("exported");
+		await page.key("Escape");
+		return `${said.streams.map((one) => one.codec_name).join(" and ")}, ${took} s for 6 s`;
 	});
 
 	await check("a cover takes its picture out of the video", async () => {

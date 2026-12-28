@@ -6,6 +6,7 @@
 // a dialog that keeps the rest of the page out of reach.
 import { binDid, binParts } from "./bin.js";
 import { chrome, inject, keepSettings, onFrame, send, wake } from "./bridge.js";
+import { exportDialog } from "./export.js";
 import { setKeys, toEditor, typesIn } from "./keys.js";
 import { media } from "./media.js";
 import { showOverlays } from "./overlays.js";
@@ -44,7 +45,8 @@ export function showSample(given) {
 	showAgain();
 }
 
-export function showPageChrome(surface) {
+/** `player` is what `addPreview` answered. */
+export function showPageChrome(surface, player) {
 	const bar = make("div", { id: "bar", role: "toolbar", ariaLabel: "Tools" });
 	const path = make("nav", { id: "path", ariaLabel: "Scenes" });
 	const details = make("div", { id: "details" });
@@ -80,7 +82,7 @@ export function showPageChrome(surface) {
 	const binPanel = panelIn(inBin, surface, did("bin"));
 	const settingsPanel = panelIn(inSettings, surface, did("settings"));
 	const showNews = newsIn(news);
-	const showOver = showOverlays(surface);
+	const showOver = showOverlays(surface, exportDialog(surface, player));
 
 	const showBar = strip(bar, "bar", surface);
 	const showPath = strip(path, "path", surface);
@@ -170,7 +172,7 @@ export function showPageChrome(surface) {
 /** Every text the page laid out, for the checks: `{ text, x, y, w, h, page }` like a text of a frame. */
 export function pageTexts() {
 	const found = document.querySelectorAll(
-		":is(.room, #bar, #path, #menu, #dialog, #keys, #projects) :is(.label, .text, .side, .mark, .name, h2), #note",
+		":is(.room, #bar, #path, #menu, #dialog, #keys, #projects, #export) :is(.label, .text, .side, .mark, .name, h2), #note",
 	);
 	return [...found]
 		.filter((element) => element.textContent && element.getClientRects().length)

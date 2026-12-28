@@ -37,6 +37,10 @@ export function addPreview(surface) {
 		send({ kind: "pause" });
 	});
 	return {
+		/** Missing while the files are played as they are. */
+		get export() {
+			return view.export && ((how) => view.export(how));
+		},
 		get picture() {
 			return view.picture;
 		},
