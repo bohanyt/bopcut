@@ -19,13 +19,14 @@ async function left() {
 const layerOf = ({ name, mask, source = "video" }, seconds, time) => {
 	const values = { mask, ...(time === null ? {} : { time }) };
 	const settings = { get: (key, otherwise) => values[key] ?? otherwise, has: (key) => key in values };
-	return { clip: "a", source, name, time: Math.round(seconds * TICKS), seconds: null, settings: { get: (_, otherwise) => otherwise, has: () => false }, look: { effects: [{ kind: "cutout", settings, seconds: 0 }] } };
+	return { clip: "a", source, name, time: Math.round(seconds * TICKS), seconds: null, settings: { get: (_, otherwise) => otherwise, has: () => false }, look: { effects: mask ? [{ kind: "cutout", settings, seconds: 0 }] : [] } };
 };
 /** What the player gets for a moment: the numbers of the picture and of its cutout, or nothing. */
 function ask(sources, clip, seconds, time) {
 	const read = layerOf(clip, seconds, time);
 	sources.begin();
-	const pair = sources.cutout(read, read.look.effects[0].settings, sources.layer(read, null));
+	const source = sources.layer(read, null);
+	const pair = clip.mask ? sources.cutout(read, read.look.effects[0].settings, source) : source && { source, mask: null };
 	if (!pair) return null;
 	return { picture: numberOf(pair.source).n, mask: pair.mask ? numberOf(pair.mask).n : null };
 }
@@ -69,6 +70,36 @@ report.jumps = ({ clip, times, apart = 0 }) =>
 					await pause(4);
 				}
 				out.push({ seen, last: seen.at(-1) });
+			}
+			const { notes } = sources;
+			sources.close();
+			return { out, notes, left: await left() };
+		})(),
+	);
+
+/**
+ * One clip whose cutout changes: each step says what it is now, `{ clip, seconds, apart, forget, mask }`. Every picture
+ * of a step from the first one on, until the cutout with the number `mask` is there and nothing new comes any more.
+ */
+report.changes = ({ steps, exact = false }) =>
+	limited(
+		(async () => {
+			let isNew = true;
+			const sources = new Sources({ address, exact, changed: () => (isNew = true) });
+			const out = [];
+			for (const { clip, seconds, apart = 0, forget = null, mask = null } of steps) {
+				if (forget) sources.forget(forget);
+				const seen = [];
+				const began = performance.now();
+				const isThere = () => (seen.at(-1) && seen.at(-1).mask === mask) || performance.now() - began > 15000;
+				for (let still = 0; still < 300 || !isThere(); still += 4) {
+					if (isNew) still = 0;
+					isNew = false;
+					const one = ask(sources, clip, seconds, apart === null ? null : seconds + apart);
+					if (JSON.stringify(one) !== JSON.stringify(seen.at(-1))) seen.push(one);
+					await pause(4);
+				}
+				out.push(seen);
 			}
 			const { notes } = sources;
 			sources.close();

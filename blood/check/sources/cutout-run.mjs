@@ -19,6 +19,9 @@ make(["-f", "lavfi", "-i", `color=black:s=640x360:r=30:d=10,${bars("N")}`, ...h2
 make(["-i", media("cut-30.mp4"), ...vp9, "-g", "30", media("kept-30.webm")]);
 make(["-f", "lavfi", "-i", `color=black:s=640x360:r=60:d=6,${bars("N")}`, ...h264, "-g", "120", media("cut-60.mp4")]);
 make(["-f", "lavfi", "-i", `color=black:s=640x360:r=30:d=6,${bars("2*N")}`, ...vp9, "-g", "30", media("kept-60.webm")]);
+// Another cutout of the same video, and two that are one picture, with the numbers 77 and 211.
+fs.copyFileSync(media("kept-30.webm"), media("anew-30.webm"));
+for (const n of [77, 211]) make(["-f", "lavfi", "-i", `color=black:s=640x360:r=30:d=1,${bars(String(n))}`, "-frames:v", "1", media(`one-${n}.png`)]);
 // A recording that begins at 5 seconds, and its cutout on the same clock.
 make(["-i", media("cut-30.mp4"), "-c", "copy", "-output_ts_offset", "5", "-avoid_negative_ts", "disabled", media("cut-late.mp4")]);
 make(["-i", media("kept-30.webm"), "-c", "copy", "-output_ts_offset", "5", "-avoid_negative_ts", "disabled", media("kept-late.webm")]);
@@ -94,6 +97,34 @@ try {
 		const { out } = await ask("jumps", { clip: half, times: [29.5 / 30, 30.5 / 30], apart: -1 });
 		t.check(out[0].last?.picture === 29 && out[0].last.mask === 0 && out[1].last?.mask === 0, "a clip that begins before its cutout has the first picture of it", out.map((one) => show(one.seen)).join(" | "));
 	});
+	await part("changed", async () => {
+		// What a person sees after a press: the clip as it was, then as it is now, and nothing else.
+		const at = 45.5 / 30;
+		const film = (mask, more = {}) => ({ clip: { name: "cut-30.mp4", mask }, seconds: at, ...more });
+		const photo = (mask, more = {}) => ({ clip: { source: "image", name: "still.png", mask }, seconds: 0, apart: null, ...more });
+		const one = { apart: null };
+		const cases = [
+			["a whole video gets a cutout", [film(null), film("kept-30.webm")], [null, 45]],
+			["a cutout of a video is made anew", [film("kept-30.webm"), film("anew-30.webm")], [45, 45]],
+			["a cutout of a video has other bytes", [film("kept-30.webm"), film("kept-30.webm", { forget: "kept-30.webm" })], [45, 45]],
+			["a whole video gets one picture as its cutout, then a moving one", [film(null), film("one-77.png", one), film("kept-30.webm")], [null, 77, 45]],
+			["and the other way", [film("kept-30.webm"), film("one-77.png", one)], [45, 77]],
+			["a whole photo gets a cutout, and it is made anew", [photo(null), photo("one-77.png"), photo("one-211.png")], [null, 77, 211]],
+			["a cutout of a photo has other bytes", [photo("one-77.png"), photo("one-77.png", { forget: "one-77.png" })], [77, 77]],
+			["one that cannot be read, then one that can", [photo(null), photo("nowhere.png"), photo("one-211.png")], [null, null, 211]],
+		];
+		for (const [what, steps, masks] of cases) {
+			const { out, left } = await ask("changes", { steps: steps.map((step, i) => ({ ...step, mask: masks[i] })) });
+			// The first step waits for the files; from then on something is there each time, first as it was.
+			const isKept = out.slice(1).every((seen, i) => seen.every(Boolean) && seen[0].mask === masks[i] && seen.every(({ mask }) => mask === masks[i] || mask === masks[i + 1]));
+			t.check(isKept && out.every((seen, i) => seen.at(-1)?.mask === masks[i]) && isEmpty(left), `${what}: the clip never goes away`, `${out.map(show).join(" | ")} ${JSON.stringify(left.who)}`);
+		}
+		const { out: fresh } = await ask("changes", { steps: [{ ...photo("one-77.png"), mask: 77 }] });
+		const { out: begun } = await ask("changes", { steps: [{ ...film("kept-30.webm"), mask: 45 }] });
+		t.check([...fresh, ...begun].every((seen) => seen.every((one) => !one || one.mask !== null) && seen.at(-1)), "a clip that comes into the picture is not seen before its cutout", [...fresh, ...begun].map(show).join(" | "));
+		const { out: exact } = await ask("changes", { steps: [photo(null), { ...photo("one-77.png"), mask: 77 }, film(null), { ...film("kept-30.webm"), mask: 45 }], exact: true });
+		t.check([1, 3].every((i) => exact[i].every((one) => !one || one.mask !== null) && exact[i][0] === null && exact[i].at(-1)), "an export waits for it", exact.map(show).join(" | "));
+	});
 	const bad = said.filter((line) => /Uncaught|Unhandled|invalid/i.test(line));
 	t.check(!bad.length, "nothing failed unseen", bad.slice(0, 4).join(" | "));
 } finally {
@@ -113,7 +144,8 @@ if (fs.existsSync(new URL("../../picture/cutout.blood", import.meta.url))) {
 	};
 	// As it is, twice as fast, and with the background shown again.
 	const main = [clip("a", 0, 8, 1), clip("b", 8, 2, 2, { retime: { rate: 2, maintainPitch: false } }), clip("c", 10, 1, 0, {}, { "cutout.off": true })];
-	const text = project({ seconds: 11, main, words: null, audio: [] }).replace('"#000000"', '"#00ff00"');
+	const textOf = (main) => project({ seconds: 11, main, words: null, audio: [] }).replace('"#000000"', '"#00ff00"');
+	const text = textOf(main);
 	const wanted = (frame) => (frame < 240 ? 30 + frame : frame < 300 ? 60 + 2 * (frame - 240) : 4095);
 	const at = (frame) => ({ seconds: (frame + 0.5) / FPS, n: wanted(frame), words: frame < 300 });
 	const { chrome, tab, said } = await open("hour.html", { gpu: true });
@@ -129,6 +161,15 @@ if (fs.existsSync(new URL("../../picture/cutout.blood", import.meta.url))) {
 		const off = seen.map(([second, n]) => n - wanted(Math.floor(second * FPS + 1e-3)));
 		// The first ones may still be those from before the jump.
 		t.check(seen.length > 20 && seen.every(([, n]) => n > 0 && n < 4095) && off.slice(10).every((frames) => Math.abs(frames) <= 5), "a project: playing over the end of one cutout, the picture never goes away nor shows whole", `${seen.length} pictures, ${off.filter((frames) => !frames).length} of them to the frame; ${seen.map(([, n]) => n).join(" ")}`);
+		// The whole clip gets its cutout while it stands there, as after a press; then it is made anew.
+		await ask("edit", { text: textOf([clip("a", 0, 11, 0, { mediaId: "white.mp4" }, { "cutout.masks": "" })]), there: { ...at(0), n: 4095, words: false } });
+		await ask("jumps", [{ seconds: 40.5 / FPS, n: 4095, words: false }]);
+		const files = [1, 2].map((i) => `other-${i}.webm`);
+		for (const file of files) fs.copyFileSync(media("mask-1.webm"), media(file));
+		for (const [what, file, before] of [["a project: a whole clip gets its cutout", files[0], 4095], ["a project: a cutout is made anew", files[1], 40]]) {
+			const numbers = await ask("change", { text: textOf([clip("a", 0, 11, 0, {}, { "cutout.masks": `${file} 0 ${cutAt}` })]), n: 40 });
+			t.check(numbers.length > 0 && numbers.at(-1) === 40 && numbers.every((n) => n === before || n === 40), `${what}: every picture shows the clip`, numbers.join(" "));
+		}
 		const notes = await ask("notes");
 		const bad = said.filter((line) => /Uncaught|Unhandled|invalid/i.test(line));
 		t.check(!notes.length && !bad.length, "a project: no notes, nothing failed unseen", JSON.stringify([notes, bad.slice(0, 3)]));
