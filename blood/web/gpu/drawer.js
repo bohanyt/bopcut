@@ -18,6 +18,27 @@ const WHOLE = [0, 0, 1, 1];
 /** A picture this little larger than its place on the target counts as the same size: one point a pixel. */
 const SAME = 0.01;
 const ADDED = -1;
+/** For each device, who wants to hear of its loss, and what was said when it is lost already. */
+const listeners = new WeakMap();
+/**
+ * Calls `told(info)` when the device is lost, and answers what ends that. A promise cannot be left: whoever waited
+ * for `device.lost` would stay in memory, with all it holds, as long as the device lives.
+ */
+function whenLost(device, told) {
+	let one = listeners.get(device);
+	if (!one) {
+		const made = (one = { all: new Set(), info: null });
+		listeners.set(device, made);
+		device.lost.then((info) => {
+			made.info = info;
+			for (const call of [...made.all]) if (made.all.has(call)) call(info);
+		});
+	}
+	one.all.add(told);
+	if (one.info) queueMicrotask(() => one.all.has(told) && told(one.info));
+	return () => one.all.delete(told);
+}
+
 /** Pictures kept on the card beyond this many bytes go again, the one not seen for longest first. */
 const KEPT_BYTES = 512 * 1024 * 1024;
 
@@ -54,6 +75,8 @@ export class Drawer {
 	#takes = null;
 	#asked = null;
 	#flat = null;
+	/** Stops listening for the loss of the device. */
+	#leave = () => {};
 	/** While `flat` works: where the picture of the layer is left, in place of being put on a canvas. */
 	#caught = null;
 
@@ -70,8 +93,8 @@ export class Drawer {
 		this.#query = null;
 		this.#takes = null;
 		this.#asked = null;
-		device.lost.then((info) => {
-			if (this.device !== device) return;
+		this.#leave();
+		this.#leave = whenLost(device, (info) => {
 			this.lost = info;
 			this.onLost?.(info);
 		});
@@ -232,6 +255,7 @@ export class Drawer {
 	}
 
 	close() {
+		this.#leave();
 		this.#shapes.close();
 		this.#tables.close();
 		for (const kept of this.#kept.values()) kept.entry.texture.destroy();

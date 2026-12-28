@@ -49,6 +49,7 @@ export class Mix {
 	#sounds;
 	#output;
 	#files = new Map();
+	#isClosed = false;
 	/** Counts the pieces of sound made so far. */
 	#pieces = 0;
 	/** For each sound that needs one: the points of its whole clip, stretched. Null where it is read as it is. */
@@ -232,6 +233,7 @@ export class Mix {
 
 	close() {
 		this.stop();
+		this.#isClosed = true;
 		if (this.#owns) this.#context?.close().catch(() => {});
 		this.#context = null;
 		for (const file of this.#files.values()) file.input?.dispose();
@@ -278,7 +280,6 @@ export class Mix {
 		const parts = [];
 		await Promise.all(
 			taken.map(async (sound) => {
-				const file = this.#file(sound.kind, sound.name);
 				const { points, stretch } = sound;
 				let [low, high] = [Infinity, -Infinity];
 				if (stretch) [low, high] = stretch.reach(seconds, frames);
@@ -287,7 +288,16 @@ export class Mix {
 						low = Math.min(low, points[i]);
 						high = Math.max(high, points[i]);
 					}
-				if (!(await this.#range(file, low - 0.02, high + 0.02))) return;
+				// A file that changes while it is read is opened anew, and read once more.
+				let file;
+				let isThere;
+				for (let tries = 0; tries < 3; tries++) {
+					if (this.#isClosed) return;
+					file = this.#file(sound.kind, sound.name);
+					isThere = await this.#range(file, low - 0.02, high + 0.02);
+					if (this.#files.get(file.key) === file) break;
+				}
+				if (!isThere) return;
 				const left = new Float32Array(frames);
 				const right = new Float32Array(frames);
 				if (stretch) stretch.fill(seconds, frames, (first, count, l, r) => copied(file, first, count, rate, l, r), left, right);
@@ -442,7 +452,7 @@ export class Mix {
 		const key = `${kind}:${name}`;
 		let file = this.#files.get(key);
 		if (!file) {
-			file = { name, state: "opening", input: null, sink: null, rate: 0, channels: 0, seconds: 0, frames: 0, blocks: new Map(), opened: null, used: 0 };
+			file = { key, name, state: "opening", input: null, sink: null, rate: 0, channels: 0, seconds: 0, frames: 0, blocks: new Map(), opened: null, used: 0 };
 			this.#files.set(key, file);
 			file.opened = (async () => {
 				try {
@@ -524,6 +534,8 @@ export class Mix {
 					sample.close();
 				}
 			} catch (e) {
+				// Closed, or opened anew because it changed: that is no damage.
+				if (this.#files.get(file.key) !== file) return;
 				this.#note(file.name, `This sound is damaged near ${Math.floor(start / 60)}:${String(Math.floor(start % 60)).padStart(2, "0")}: it is silent there.`);
 			}
 		})();
