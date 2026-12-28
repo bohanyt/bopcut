@@ -1,35 +1,35 @@
-/// The shots `hand` and `inside`: near one hand and along with it, and out of a thing. Where a hand or a part of a thing
+/// The shots `hand` and `inside`: near one hand and along with it, and out of a thing. And any other shot of a part. Where a hand or a part of a thing
 /// is, the engine says: a shot that needs it answers with "needs" and takes the places as "points".
 namespace model
 
 /// A part whose place is needed: "ann.HandR".
 priv struct Part { clip: str, part: str }
 
-priv fn Part.name(x: Part) -> str { "${x.clip}.${x.part}" }
+priv fn part_said(x: Part) -> str { "${x.clip}.${x.part}" }
 
-/// Where a part is at a moment, in seconds of the scene.
+/// Where a part is at a moment, in seconds of the scene, and how large it is in pixels when the engine says so.
 @derive(Copy)
-priv struct Dot { t: f64, at: Point }
+priv struct Dot { t: f64, at: Point, wide: f64 = 0.0, tall: f64 = 0.0 }
 
 /// The way of a hand that the camera goes along with, in seconds of the scene.
 priv struct Near { view: View, way: Vec<Dot> }
 
-priv const POINTS_FORM: str = "\"points\" is where the engine finds a part, as {\"ann.HandR\":[[1,-200,150,30],[1.1,-190,140,30]]}: the second of the scene and the place in pixels. Leave it out."
+priv const POINTS_FORM: str = "\"points\" is where the engine finds a part, as {\"ann.HandR\":[[1,-200,150,30],[1.1,-190,140,30]]}: the second of the scene and the place in pixels, and after them its width and height. Leave it out."
 
 /// The places the message brings along for a part, in the order of time.
 priv fn dots_of(ask: std.json.DocNode, x: Part) -> Vec<Dot> fails { animation.Stop } {
     let out: Vec<Dot> = []
     let all = ask.get("points") ?? return out
     if !all.is_object() { fail animation.stop(POINTS_FORM) }
-    let rows = all.get(x.name()) ?? fail animation.stop("\"points\" has nothing about \"${x.name()}\". ${POINTS_FORM}")
+    let rows = all.get(part_said(x)) ?? fail animation.stop("\"points\" has nothing about \"${part_said(x)}\". ${POINTS_FORM}")
     if !rows.is_array() || rows.len() == 0 { fail animation.stop(POINTS_FORM) }
     for i in 0..std.num.min(rows.len(), 20000) {
         let row = rows.at(i) ?? continue
-        if !row.is_array() || row.len() != 4 { fail animation.stop(POINTS_FORM) }
+        if !row.is_array() || (row.len() != 4 && row.len() != 6) { fail animation.stop(POINTS_FORM) }
         let n: Vec<f64> = []
-        for k in 0..4 { if row.at(k) is .Some(x) { n.push(x.as_f64() ?? fail animation.stop(POINTS_FORM)) } }
-        if n.len() != 4 || n[0] < 0.0 || n.any({ x => !(x.abs() <= 1000000.0) }) { fail animation.stop(POINTS_FORM) }
-        out.push(Dot { t: n[0], at: Point { x: n[1], y: n[2], z: n[3] } })
+        for k in 0..row.len() { if row.at(k) is .Some(x) { n.push(x.as_f64() ?? fail animation.stop(POINTS_FORM)) } }
+        if n.len() < 4 || n[0] < 0.0 || n.any({ x => !(x.abs() <= 1000000.0) }) { fail animation.stop(POINTS_FORM) }
+        out.push(Dot { t: n[0], at: Point { x: n[1], y: n[2], z: n[3] }, wide: if n.len() == 6 { n[4] } else { 0.0 }, tall: if n.len() == 6 { n[5] } else { 0.0 } })
     }
     out.sort_by_key { x => tempo.Time.seconds(x.t).ticks }
     out
@@ -86,7 +86,7 @@ priv fn asks_points(s: project.Scene, parts: Vec<Part>, from: tempo.Time, until:
     let v = feature.Values.new()
     v.json("needs", "[\"points\"]")
     v.text("scene", s.id)
-    v.json("of", "[${std.text.join([feature.quoted(x.name()) for x in parts], ",")}]")
+    v.json("of", "[${std.text.join([feature.quoted(part_said(x)) for x in parts], ",")}]")
     v.number("from", from.to_seconds())
     v.number("until", until.to_seconds())
     feature.says(v)
@@ -100,6 +100,10 @@ priv fn parts_of(ask: std.json.DocNode, p: project.Project, s: project.Scene, sh
         if !on.is_empty() && !on[0].part.is_empty() { out.push(on[0].clone()) }
         return out
     }
+    if shot != "hand" {
+        for x in on { if !x.part.is_empty() { out.push(x.clone()) } }
+        return out
+    }
     let side = animation.field_text(ask, "hand")? ?? "right"
     if side != "right" && side != "left" { fail animation.stop("\"hand\" is right or left: the character's own hand.") }
     if on.is_empty() { for id in there_at(p, s, time, true) { on.push(Part { clip: id.clone(), part: "" }) } }
@@ -110,6 +114,18 @@ priv fn parts_of(ask: std.json.DocNode, p: project.Project, s: project.Scene, sh
         out.push(Part { clip: x.clip.clone(), part: if x.part.is_empty() { hand_of(c, side) } else { x.part.clone() } })
     }
     out
+}
+
+/// A part of a thing as a body of its own, which faces away from the middle of the thing. Without its size it is taken to
+/// be a third as tall as the thing.
+priv fn part_body(b: Body, dots: Vec<Dot>, t: f64) -> Body {
+    let at = dot_at(dots, t)
+    let third = (b.bottom - b.top) / 3.0
+    let tall = if dots[0].tall > 0.0 { dots[0].tall } else { third }
+    let wide = if dots[0].wide > 0.0 { dots[0].wide } else { third }
+    let away = std.f64.sqrt((at.x - b.x) * (at.x - b.x) + (at.z - b.z) * (at.z - b.z))
+    let turn = if away > b.wide * 0.1 { turn_to(Point { x: b.x, y: 0.0, z: b.z }, Point { x: at.x, y: 0.0, z: at.z }) } else { b.turn }
+    Body { id: b.id.clone(), x: at.x, z: at.z, top: at.y - tall / 2.0, bottom: at.y + tall / 2.0, wide, turn, person: false }
 }
 
 /// The part that is the hand, or the end of the arm of a character without hands.

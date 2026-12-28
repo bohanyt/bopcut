@@ -109,15 +109,13 @@ priv fn said_in(ask: std.json.DocNode, s: project.Scene, music: Vec<str>) -> Vec
         if t.muted || t.hidden { continue }
         for c in t.clips {
             if c.hidden || !is_heard(c) || music.contains(c.id) || c.params.flag("muted") == Option.Some(true) { continue }
-            let speed = picture.Speed.new(c.retime, c.trim_start)
             for word in word_times(ask, source_of(c)) {
-                let first = speed.clip_at(word.0 * tempo.SECOND.to_f64())
-                let last = speed.clip_at(word.1 * tempo.SECOND.to_f64())
-                let length = c.duration.ticks.to_f64()
+                let first = timeline.shown_time(c, tempo.Time.seconds(word.0))
+                let last = timeline.shown_time(c, tempo.Time.seconds(word.1))
                 // Backwards the end of a word comes first.
-                let from = std.f64.max(std.f64.min(first, last), 0.0)
-                let to = std.f64.min(std.f64.max(first, last), length)
-                if to > from { out.push(Span { from: c.start.add(tempo.Time.nearest(from)).to_seconds(), to: c.start.add(tempo.Time.nearest(to)).to_seconds() }) }
+                let from = first.min(last).max(c.start)
+                let to = first.max(last).min(c.end())
+                if to > from { out.push(Span { from: from.to_seconds(), to: to.to_seconds() }) }
             }
         }
     }

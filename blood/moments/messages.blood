@@ -1,0 +1,34 @@
+/// The messages of this package, for a person's interface and for an AI alike. Times are in seconds. `README.md` lists
+/// them.
+namespace moments
+
+pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
+    match try reply_to(name, ask, body, p) {
+        .Ok(reply) => reply,
+        .Err(refused) => feature.refuses(refused.why),
+    }
+}
+
+priv fn reply_to(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { No } {
+    match name {
+        "find" => find(ask, p)?,
+        "sounds" => sounds(ask, p)?,
+        "search" => search(ask, p)?,
+        "propose" => propose(ask, p)?,
+        "list" => list_moments(ask, p)?,
+        "keep" => keep(ask, p)?,
+        "reject" => judge(ask, p, .Rejected, "Turn down a moment")?,
+        "restore" => judge(ask, p, .Waiting, "Bring back a moment")?,
+        "change" => change(ask, p)?,
+        "forget" => forget(ask, p)?,
+        "take" => take(ask, p)?,
+        "add" => add(ask, p)?,
+        "tighten" => tighten(ask, p)?,
+        "tools" => tools(ask, p)?,
+        "quick" => quick(ask, p)?,
+        "panel" => panel(ask, p)?,
+        "press" => press(ask, p)?,
+        "typed" => typed(ask, body, p)?,
+        _ => .Unknown,
+    }
+}

@@ -30,8 +30,8 @@
 | Duplicate and Delete need something to work on (#2281) | editor | open: the interface agent |
 | A subtitle file without words that were trimmed off (#2280) | text | `text/subtitles_tests.blood` "plain titles, hidden captions and words that were cut off stay out" |
 | Buildings from WorldEdit and structure blocks (#2279) | model, server | open: the 3D agent |
-| Typing sound through the agent (#2278) | sound, server | open: the sound agent, with a file that the server makes |
-| Sounds that nobody hears are named (#2277) | export, sound | open: the sound agent; it is measured from the sounds themselves |
+| Typing sound through the agent (#2278) | sound, server | `sound/typing_tests.blood` "it says what to make, and with the sounds it is one step"; `sound/typing_tests.blood` "typed in and deleted at the end are two sounds, and a busy or silent track is passed over"; open: the server makes the file for an agent |
+| Sounds that nobody hears are named (#2277) | sound | `sound/unheard_tests.blood` "only a short sound of a short file that plays over another is listened to"; `sound/unheard_tests.blood` "what is covered gets a line that brings it out"; `sound/unheard_tests.blood` "six lines at most, and then a count"; `sound/unheard_tests.blood` "a sound inside a compound clip is named with its scene, and the volume around it counts"; the hearing itself: `check/sound/listen.mjs` |
 | An old setting no longer turns downloads off (#2276) | the launcher | open: whoever starts the new server from the launcher |
 | Media stored more than once is merged (#2275) | server | `server/tests/same.test.mjs` "media stored more than once is counted without writing, and merged but for projects that are open" |
 | Quicker cutouts (#2274) | server | open: whoever adds the models that cut people out |
@@ -39,7 +39,7 @@
 | Captions only where somebody speaks (#2272) | server | open: whoever adds the model that writes down speech; `text` takes the words it gives |
 | Follow the face finds it again (#2271) | server, animation | open: whoever adds the measuring of a point in a video; the keyframes are for `animation` |
 | Cut out anything picked (#2269) | server | open: whoever adds the models that cut people out |
-| Typing sound (#2268) | sound, text | open: the sound agent |
+| Typing sound (#2268) | sound, picture | `sound/typing_tests.blood` "each letter is a key at the moment it is shown"; `sound/typing_tests.blood` "deleted letters are keys too, and a text that isn't typed has none"; `sound/typing_tests.blood` "it says what to make, and with the sounds it is one step"; `sound/typing_tests.blood` "typed in and deleted at the end are two sounds, and a busy or silent track is passed over"; `sound/typing_tests.blood` "why there is no typing sound, and the button in the tab" |
 | Captions leave music out (#2266) | server | open: whoever adds the model that writes down speech |
 | Remove what moves (#2267) | server | open: whoever adds the models that change a video |
 | Snap to words (#2265) | timeline | `timeline/snap_tests.blood` "between two words there is room to stop, however far the timeline is zoomed out"; `timeline/snap_tests.blood` "a caption that lost its first words pulls to the later ones, on whole frames"; `timeline/snap_tests.blood` "words pull only from near, and not when they are guessed or hidden"; `timeline/snap_tests.blood` "in a caption with one guessed word the others still pull"; `timeline/snap_tests.blood` "an end that is trimmed sticks to the words of its own clip" |
