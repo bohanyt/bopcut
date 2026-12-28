@@ -70,7 +70,7 @@ priv fn scene_frame(work: Work, s: project.Scene, angle: Option<str>, time: temp
         if c.hidden || !shows_track(s, place, shown) || hides_with_clip(s, c, shown) { return }
         if c.content is .Effect(kind) {
             let local = (time.ticks - c.start.ticks).to_f64()
-            out.items.push(.Adjust { clip: c.id.clone(), effect: effect_at(kind, c.params, c.animations, "params.", local) })
+            out.items.push(.Adjust { clip: c.id.clone(), effect: effect_at(kind, c.params, c.animations, "params.", local, local) })
             return
         }
         if layer_of(work, stage, c, time, above) is .Some(layer) { add_layer(mut out.items, c, layer, time, frame_ticks(work.p.settings)) }
@@ -256,7 +256,8 @@ priv fn moments_of(work: Work, stage: Stage, c: project.Clip, time: tempo.Time, 
     let at = size ?? stage.canvas
     let travel = [0.0f64, 0.0, 0.0, 0.0]
     let reshapes = false
-    let shapes = has_animation(c.animations, "masks.")
+    // The masks a part of a transition wears stand still.
+    let shapes = worn_by(stage, c) is .None && has_animation(c.animations, "masks.")
     let before = between(opens, first, last)
     let was = look_at(stage, c, before, size)
     let most: u64 = if !was.effects.is_empty() || stage.scene.is_3d() { 32 } else if !was.masks.is_empty() { 16 } else { 64 }

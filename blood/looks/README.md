@@ -10,14 +10,28 @@ How things look: effects, masks, blending, and the transitions between clips. Ea
 | `looks.lut`, `looks.curves`, `looks.greenscreen`, `looks.outline` | The same for one kind. `media` for a LUT; `master`, `red`, `green`, `blue` as lists of points |
 | `looks.look` | `look`: a few effects at once; `none` takes them off |
 | `looks.switch`, `looks.order` | `effect` and `on`; `effects` in the order they work in |
-| `looks.mask` | `shape` (or `mask`: an id, a shape, a place from 0) and its settings; `how`: `add`, `subtract`, `intersect`, `none`; `new` |
+| `looks.mask` | `shape` (or `mask`: an id, a shape, a place from 0) and its settings; `how`: `add`, `subtract`, `intersect`, `none`; `new`. For `freeform`: `points`, each `[x, y]` from the middle of the clip, or `[x, y, inX, inY, outX, outY]` for a curve |
 | `looks.remove` | `effect` or `mask`, or `all` for them |
 | `looks.blend`, `looks.opacity` | `blend`; `opacity` from 0 to 1 |
 | `looks.transition` | `clip` (the one after the cut) or `all` with an optional `track`; `kind`, `seconds`, `ease`, and the settings of the kind. `none` takes it away |
 
+The part of a transition wears the effects and masks of the clip before the cut, as that clip is now, so a message about its own is refused and names that clip.
+
 A setting that has keyframes is not overwritten: the answer names the message that moves it.
 
 A transition sent to a clip that has one changes it, and what is left out stays: the kind, the length, the curve, and for the same kind its settings. When the new one can't be made, the old one stays. With `all`, a cut that can't have one is left out, and `warning` says why.
+
+## Guides
+
+`guides.txt` has a short text for each topic, as an agent reads it, with lines that run as they stand (`guide_tests.blood` sends each of them). What people ask for most:
+
+| Wish | Message |
+|---|---|
+| A glow on the title | `{"do":"looks.effect","clip":"title","effect":"glow","intensity":60}` |
+| Whip to the next clip | `{"do":"looks.transition","clip":"next","kind":"whip","seconds":0.4}` |
+| A crossfade at every cut | `{"do":"looks.transition","all":true,"kind":"crossfade","seconds":0.5}` |
+| Warm colors | `{"do":"looks.look","clip":"take","look":"warm"}` |
+| Show only a circle of the clip | `{"do":"looks.mask","clip":"take","shape":"ellipse","width":0.5,"height":0.5,"feather":20}` |
 
 ## Behaviour and tests
 
@@ -30,6 +44,7 @@ A transition sent to a clip that has one changes it, and what is left out stays:
 | LUTs, curves, green screen, outline | LUTs, curves, green screen and outline have messages of their own |
 | Effect presets | a look is a few effects, and another one takes its place |
 | Masks: add, combine, feather, turn over, remove | masks are added, combined, turned over and taken off |
+| A mask of any shape | a freeform mask is drawn from its points |
 | What a mask refuses | a mask says what to send instead |
 | Settings with keyframes | a setting with keyframes is not overwritten without a word |
 | Blend modes, opacity | blend and opacity |
@@ -59,8 +74,6 @@ Chosen here, as no page says it:
 
 Not here:
 
-- The track of the parts is named "Transition parts". The pages say "Transitions", which the check of origins takes for a label of the old editor. A track of that name in an older project is left as it is, and new parts get their own.
-- A part has no effects and masks of the clip it goes on with: the pages say it wears those when it is drawn, which `picture` doesn't do yet.
-- Adding a freeform mask: the pages don't give the format of its points. Its settings can be changed.
+- Keyframes for the points of a freeform mask: its place, turn, size and edge can move.
 - Finding the color of a green screen in the clip itself: it reads the pictures of a file. Send `color`.
 - Whether the media of a LUT is there: a project doesn't list its media.

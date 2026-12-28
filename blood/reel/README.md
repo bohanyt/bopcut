@@ -272,14 +272,25 @@ Volume, fades, the volume of compound clips around it and the silence at a jump 
 | `media_core(handle, json, length)` | 1, or 0 when it can't be read. `[{"id","width","height","moves","model","silent"}]`, only `id` is needed. Call it when a file changes, not for each frame |
 | `frame_core(handle, scene, length, ticks, room, cells)` | see below |
 | `sounds_core(handle, scene, length, from, to, room, cells)` | see below |
+| `again_core(handle)` | Nothing. The next frame and the next sounds are copied, also when they are what was copied last |
 | `close_core(handle)` | |
 
-`room` is memory from `blood_alloc(cells * 8, 16)`. The last two answer
+`room` is memory from `blood_alloc(cells * 8, 16)`. `frame_core` and `sounds_core` answer
 
 - `0`: it is what was copied last, so there is nothing to draw;
 - a number up to `cells`: the size of what is now in `room`;
 - a number above `cells`: nothing was copied, that much is needed. Ask again with more;
-- `0xFFFFFFFF`: there is no such scene (`frame_core` only).
+- `0xFFFFFFFF`: there is no such scene (`frame_core` only). For `sounds_core` a scene that isn't there is an empty list.
+
+**Times** are numbers of any kind. A part of a tick goes to the nearest tick, a half up. Before 0 nothing plays, so there is only the background. NaN counts as 0, and what is too large counts as the last tick there can be. None of them stops the module.
+
+**The project** is the text the editor saves. `open_core` reads it and repairs nothing, so give it what the server's log saves: preview and export are then the same. A file from elsewhere goes through `project.open_first` first. Without a main scene it opens too, since the caller names the scene.
+
+**A file `media_core` was not told of**, or was told of without a size, has a layer without width and height, like a text: the one who draws it knows the size once the file is there.
+
+**Two rooms on one handle:** what was copied last is one for all rooms, so call `again_core` before asking for a room other than the last one. Two handles are the other way, each with its own project.
+
+**Counting:** cells 4 and 5 start at 1 for each handle, once for its frames and once for its sounds. A reader that outlives its handle would take the texts of the old one for the new one's. So make a `Reader` for each handle, one for its frames and one for its sounds.
 
 A frame and a list of sounds need a room each. `Room.fill` in `read.js` does all of this:
 

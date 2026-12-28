@@ -115,11 +115,36 @@ test "masks are added, combined, turned over and taken off" {
     assert clip(c, "hey").masks[0].params.text("content") == .Some("WOW")
 }
 
+test "a freeform mask is drawn from its points" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "mask", r#"{"clip":"one","shape":"freeform","points":[[-0.3,0.4],[0.1,-0.2],[0.3,0.4]],"feather":10}"#) == r#"ok {"clip":"one","mask":"one:freeform"}"#
+    let m = clip(c, "one").masks[0].clone()
+    // The points are around the middle of the shape, which is where the mask is.
+    let point = r#"{"id":"p1","x":-0.3,"y":0.3,"inX":0,"inY":0,"outX":0,"outY":0}"#
+    assert m.params.get_view("path") is .Some(set) && set.to_owned() is .Json(path) && path.starts_with("[$point,{\"id\":\"p2\",\"x\":0.1,\"y\":-0.3,")
+    assert m.params.flag("closed") == .Some(true) && m.params.number("feather") == .Some(10.0)
+    assert near(m.params.number("centerX") ?? 9.0, 0.0) && near(m.params.number("centerY") ?? 9.0, 0.1)
+    let saved = project.save(c.project)
+    assert saved.contains("\"path\":[$point,") && project.save(project.open(saved)?) == saved
+    // Moved and drawn again, the points are where they are sent. One with six numbers has handles.
+    let _ = send(mut c, "mask", r#"{"clip":"one","mask":"freeform","centerX":0.4,"rotation":30}"#)
+    let _ = send(mut c, "mask", r#"{"clip":"one","shape":"freeform","points":[[0,0],[0.2,0,-0.1,0,0.1,0],[0.2,0.2],[0,0.2]]}"#)
+    let m = clip(c, "one").masks[0].clone()
+    assert clip(c, "one").masks.len() == 1 && near(m.params.number("centerX") ?? 9.0, 0.1) && m.params.number("rotation") == .Some(0.0)
+    assert m.params.get_view("path") is .Some(set) && set.to_owned() is .Json(path) && path.contains(r#"{"id":"p2","x":0.1,"y":-0.1,"inX":-0.1,"inY":0,"outX":0.1,"outY":0}"#)
+    assert masks_at(c.project, "one", 1.0) == 1
+}
+
 test "a mask says what to send instead" {
     let c = project.Client.alone(film())
     assert send(mut c, "mask", r#"{"clip":"one","shape":"cloud"}"#) == "There is no shape \"cloud\". Send one of: ${shape_names()}."
     assert send(mut c, "mask", r#"{"clip":"one","mask":"ellipse"}"#) == "\"one\" has no masks. Send looks.mask with \"shape\" to give it one."
-    assert send(mut c, "mask", r#"{"clip":"one","shape":"freeform"}"#) == "A freeform mask is drawn by hand in the editor. Send another \"shape\"."
+    let corners = "\"points\" are the corners of the shape: ${CORNERS}"
+    assert send(mut c, "mask", r#"{"clip":"one","shape":"freeform"}"#) == "Send \"points\" with the corners of the shape: ${CORNERS}"
+    for points in ["3", "[]", "[[0,0],[1,1]]", "[[0,0],[1,1],[1]]", "[[0,0],[0,0],[0,0]]", "[[0,0],[9,0],[0,1]]", "[[0,0],[\"a\",0],[0,1]]"] {
+        assert send(mut c, "mask", "{\"clip\":\"one\",\"shape\":\"freeform\",\"points\":$points}") == corners
+    }
+    assert send(mut c, "mask", r#"{"clip":"one","shape":"star","points":[[0,0],[1,0],[1,1]]}"#).starts_with("star has no \"points\". It has: ")
     assert send(mut c, "mask", r#"{"clip":"one","shape":"text"}"#).starts_with("Send \"content\" with the words of the mask")
     assert send(mut c, "mask", r#"{"clip":"one","shape":"star","how":"xor"}"#).starts_with("\"how\" is one of: add")
 }

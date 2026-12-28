@@ -61,6 +61,7 @@ priv fn put_effect(ask: std.json.DocNode, p: project.Project, named: Option<str>
             for x in given.entries_view() { new.params.set(x.key, x.value.clone()) }
         } else {
             animation.need_shown(old)?
+            need_own_look(s, old)?
             let there: Option<u64> = if is_new { .None } else { effect_at(old, sent)? }
             if there is .None {
                 let kind = kind_of(sent) ?? fail animation.stop("There is no effect \"${sent}\". Send one of: ${kind_names()}.")
@@ -111,6 +112,14 @@ priv fn need_still(c: project.Clip, effect: str, key: str) fails { animation.Sto
     if c.animations.any({ a => a.path == path }) { fail animation.stop("\"${key}\" has keyframes on \"${c.id}\", which show instead of its value. Send animation.set with \"set\":\"effects.${effect}.${key}\" and \"at\", or animation.clear first.") }
 }
 
+/// The part of a transition is drawn with the effects and masks of the clip before the cut, so it takes none itself.
+priv fn need_own_look(s: project.Scene, c: project.Clip) fails { animation.Stop } {
+    if c.links.transition_of is .None { return }
+    let .Some(from) = c.links.transition_from else { return }
+    if s.find_clip(from) is .None { return }
+    fail animation.stop("\"${c.id}\" is part of a transition and wears the effects and masks of \"${from}\". Send \"clip\":\"${from}\".")
+}
+
 priv fn need_fitting(c: project.Clip, kind: str) fails { animation.Stop } {
     if kind != "green-screen" { return }
     match c.content {
@@ -147,6 +156,7 @@ priv fn remove(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let edits: Vec<project.Edit> = []
     for id in ids {
         let old = s.clip(id) ?? continue
+        need_own_look(s, old)?
         let new = old.to_owned()
         if feature.has(ask, "effect") {
             let name = feature.text(ask, "effect") ?? fail animation.stop(wrong)
@@ -179,6 +189,7 @@ priv fn switch_effect(ask: std.json.DocNode, p: project.Project) -> feature.Repl
     let edits: Vec<project.Edit> = []
     for id in ids {
         let old = s.clip(id) ?? continue
+        need_own_look(s, old)?
         let new = old.to_owned()
         new.effects[need_effect(old, name)?].enabled = on
         animation.add_changes(mut edits, s.id, old, new)
@@ -203,6 +214,7 @@ priv fn order(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let edits: Vec<project.Edit> = []
     for id in ids {
         let old = s.clip(id) ?? continue
+        need_own_look(s, old)?
         let new = old.to_owned()
         let first: Vec<u64> = []
         for name in names {
@@ -267,6 +279,7 @@ priv fn put_look(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
     for id in ids {
         let old = s.clip(id) ?? continue
         animation.need_shown(old)?
+        need_own_look(s, old)?
         let new = old.to_owned()
         let mark = "${id}:look-"
         while new.effects.find_index({ e => e.id.starts_with(mark) }) is .Some(i) { animation.remove_effect(mut new, i) }
