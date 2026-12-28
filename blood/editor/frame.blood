@@ -208,6 +208,7 @@ fn Editor.project_items(s: Editor) -> Vec<Item> {
         Item { key: "new", label: s.t("New project"), does: .NewProject }
         Item { key: "file", label: s.t("Open a project file"), does: .OpenFile }
         Item { key: "save", label: s.t("Save"), side: s.key_of("save"), does: .SaveFile }
+        Item { key: "versions", label: s.t("Earlier versions"), does: .Versions }
         Item { key: "projects", label: s.t("Projects"), does: .Projects }
     ]
 }

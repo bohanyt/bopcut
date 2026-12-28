@@ -19,6 +19,7 @@ import {
 	Outside,
 	Seat,
 	startRooms,
+	versionsHandler,
 } from "../../server/server.js";
 
 const PREFIX = "/steps";
@@ -58,7 +59,7 @@ export async function startSteps(wasm) {
 				opened.splice(opened.indexOf(path), 1);
 			},
 		};
-		others = [mediaHandler(agents), givenHandler(agents), foldersHandler({ files: shown }, { choose: async () => chosen })];
+		others = [mediaHandler(agents), givenHandler(agents), foldersHandler({ files: shown }, { choose: async () => chosen }), versionsHandler(agents)];
 	};
 	outside();
 	/** The connections of who listens or sends, to cut them when the server stops. */
@@ -73,7 +74,7 @@ export async function startSteps(wasm) {
 		/** For lib/server.mjs. While the server is stopped, who asks is cut off. */
 		handle(request, response) {
 			const { pathname } = new URL(request.url, "http://localhost");
-			const other = ["/media/", "/given/", "/folders"].findIndex((start) => pathname.startsWith(start));
+			const other = ["/media/", "/given/", "/folders", "/versions/"].findIndex((start) => pathname.startsWith(start));
 			if (other >= 0 && take) return others[other](request, response);
 			if (pathname !== PREFIX && !pathname.startsWith(`${PREFIX}/`))
 				return false;

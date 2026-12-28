@@ -15,6 +15,7 @@ import { showOverlays } from "./overlays.js";
 import { inStyle } from "./names.js";
 import { panelIn } from "./panel.js";
 import { showHandles } from "./handles.js";
+import { versionsDialog } from "./versions.js";
 import { lookInFolders } from "./folders.js";
 import { tileMenus } from "./tile-menu.js";
 import { sign } from "./signs.js";
@@ -91,7 +92,7 @@ export function showPageChrome(surface, player, recordKey) {
 	tileMenus(inBin);
 	const showNews = newsIn(news);
 	const handles = showHandles(surface, player);
-	const showOver = showOverlays(surface, { export: exportDialog(surface, player), record: () => recordKey(), frame: () => player.saveFrame(), quality: (name) => (player.quality = name) });
+	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions: versionsDialog(surface), record: () => recordKey(), frame: () => player.saveFrame(), quality: (name) => (player.quality = name) });
 
 	const showBar = strip(bar, "bar", surface);
 	const showPath = strip(path, "path", surface);

@@ -315,6 +315,35 @@ export default async function (page, check, { steps }) {
 		return result;
 	});
 
+	await check("an earlier version is kept, and comes back in one step for everybody", async () => {
+		const { tab } = page;
+		const open = async () => {
+			await page.press("Project", "#head");
+			await page.press("Earlier versions", "#menu");
+		};
+		const rows = tab.locator("#versions li button");
+		const { clips: before } = await page.report();
+		await open();
+		await page.press("Save this one", "#versions");
+		await rows.first().waitFor();
+		await page.look("versions");
+		await page.key("Escape");
+		await page.click((await page.clip("Reaction")).x + 20, FILM);
+		await page.key("Delete");
+		await clips(page, before - 1);
+		await clips(other, before - 1);
+		await open();
+		await rows.first().click();
+		await clips(page, before);
+		await clips(other, before);
+		equal(await tab.locator("#versions").isVisible(), false, "the window");
+		await page.key("Control+z");
+		await clips(page, before - 1);
+		await page.key("Control+Shift+z");
+		await clips(page, before);
+		return allTheSame([page, other, third]);
+	});
+
 	agent.leave();
 	await check("no errors in the other tabs", async () => {
 		await other.noErrors();

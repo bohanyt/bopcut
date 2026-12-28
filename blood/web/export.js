@@ -3,6 +3,7 @@
 // (sources/README.md). What is written is the project as it was when the export began, so the person can go on.
 import { frozenFilm, projectHost, report, send, wake, where } from "./bridge.js";
 import { findingRows } from "./look-first.js";
+import { keepVersion } from "./versions.js";
 import { media, SECOND } from "./media.js";
 import { panelIn } from "./panel.js";
 import { givenBy, sharedSeat } from "./projects.js";
@@ -267,6 +268,7 @@ export function exportDialog(surface, view) {
 		let film = null;
 		try {
 			film = await frozenFilm(media.facts());
+			keepVersion("export").catch((error) => console.info(`No version kept: ${error.message}`));
 			const from = choice.skip && mine.emptyStart ? mine.emptyStart : mine.from;
 			const made = await view.export({
 				film,

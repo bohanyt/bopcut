@@ -300,7 +300,7 @@ export default async function (page, check) {
 	await check("the page of projects starts a new one in a tab of its own", async () => {
 		await page.press("Project", "#head");
 		const items = await tab.locator("#menu .label").allTextContents();
-		equal(items.join(), "New project,Open a project file,Save,Projects", "the menu");
+		equal(items.join(), "New project,Open a project file,Save,Earlier versions,Projects", "the menu");
 		await page.press("Projects", "#menu");
 		if (!(await boxOf("#projects[open]"))) throw Error("no page of projects");
 		const texts = await page.texts();

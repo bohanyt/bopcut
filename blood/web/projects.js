@@ -148,6 +148,9 @@ export async function filesThere() {
 /** Where the server has something of the open project: "media", "given". */
 const addressAt = (what) => `${shared.base.replace(/[^/]*$/, what)}/${encodeURIComponent(shared.id)}`;
 
+/** The address of what the server has of the project. Null for a project that is edited alone. */
+export const serverRoot = (what) => (shared ? addressAt(what) : null);
+
 /** The address of `rest` under it. Null for a project that is edited alone. */
 export const serverAddress = (what, rest) => (shared ? `${addressAt(what)}/${rest}` : null);
 
@@ -297,7 +300,7 @@ function hear(from, { kind, why, label }) {
 	if (seat && from !== seat) return;
 	// Somebody brought a file in, or took one out.
 	if (kind === "files") return void takeFiles();
-	// The page shows no earlier versions yet, and says itself that it is connected again.
+	// The window of the earlier versions asks when it opens, and the page says itself that it is connected again.
 	if (kind === "versions" || kind === "online") return;
 	if (kind === "offline" || kind === "trouble") {
 		setTrouble(why);
