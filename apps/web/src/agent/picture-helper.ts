@@ -91,10 +91,6 @@ function startHelper({ signal, canvas = installedCanvas() }: Options) {
 		// A helper that ends on a damaged file is no news for the makers of the runtime.
 		env: { ...process.env, BUN_ENABLE_CRASH_REPORTING: "0" },
 	}));
-	const born = performance.now(), probe = ((globalThis as any).__probe ??= [] as string[]);
-	let panic = 0;
-	child.stderr.on("data", () => { panic ||= performance.now(); });
-	child.on("close", (code, by) => probe.push(`${code}/${by} ${panic ? "crashed" : "quiet"} lived ${Math.round((performance.now() - born) / 100) / 10}`));
 	let parts: Buffer[] = [], have = 0, ended = false, late = false, wake = () => {};
 	const stop = () => { child.kill("SIGKILL"); };
 	const end = () => {
@@ -103,7 +99,7 @@ function startHelper({ signal, canvas = installedCanvas() }: Options) {
 		wake();
 	};
 	child.stdout.on("data", (part: Buffer) => { parts.push(part); have += part.length; wake(); });
-	// A runtime that crashed says so, but can stay for minutes after that (on Linux, while its memory is written away).
+	// Bun says at once that it crashed, but a Linux that keeps core dumps holds it for minutes while it writes its memory away.
 	child.stderr.on("data", (text: Buffer) => { if (/panic|crashed/.test(text.toString())) stop(); });
 	child.stdin.on("error", () => {}); // It may end while a file is being sent.
 	child.on("error", end);
