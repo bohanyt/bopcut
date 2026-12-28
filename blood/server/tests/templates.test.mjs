@@ -73,7 +73,7 @@ async function start(t) {
 const card = (media, more = {}) => ({ about: { name: "price card" }, clips: [{ id: "a", mediaId: media }], ...more });
 
 test("a template takes the files its clips play along, and brings them into another project once", TIME, async (t) => {
-	const { root, outside, run, bin, given, library } = await start(t);
+	const { root, agents, outside, run, bin, given, library } = await start(t);
 	const file = card("logo", { words: [{ fontFamily: "anton" }] });
 	assert.match(await run("one", { do: "cards.save", id: "price", file }), /^1 cards\.save: ok$/);
 	const { files } = outside.template("price");
@@ -84,8 +84,14 @@ test("a template takes the files its clips play along, and brings them into anot
 	// The package gets the template without where its files are kept.
 	assert.match(await run("two", { do: "cards.place", template: "own:price" }), /^1 cards\.place: ok/);
 	assert.deepEqual(given.at(-1), file);
+	// This stand-in writes nothing with the font, and what no clip uses does not stay.
+	assert.deepEqual(bin("two"), [["logo", "logo.png", "image"]]);
+	const copies = async () => (await readdir(`${root}/two/media`)).sort();
+	await until(async () => (await copies()).length === 1, "the font to go");
+	// A page is given the files before it sends the message.
+	await agents.givenTo("two", "cards.place", { template: "own:price" });
 	assert.deepEqual(bin("two"), [["logo", "logo.png", "image"], ["anton", "anton.woff2", "font"]]);
-	assert.deepEqual((await readdir(`${root}/two/media`)).sort(), ["anton.woff2", "logo.png"]);
+	assert.deepEqual(await copies(), ["anton.woff2", "logo.png"]);
 	// Again, and in the project it is from: the files are there.
 	assert.match(await run("two", { do: "cards.place", template: "own:price", start: 3 }), /ok/);
 	assert.match(await run("one", { do: "cards.place", template: "own:price" }), /ok/);
