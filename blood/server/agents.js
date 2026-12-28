@@ -674,13 +674,15 @@ export class Agents {
 			first = seat.message("media.plan", { ...wish, kept });
 			if (!first.ok) throw new Refusal("call", first.why);
 			if (first.got.media) return { do: name, media: first.got.media };
+			// The part as it was understood, with the moment the link itself said.
 			const { url: _u, name: _n, ...part } = first.got;
+			const { start: _s, end: _e, duration: _l, ...rest } = wish;
 			const key = `fetch ${project} ${url} ${JSON.stringify(part)}`;
 			if (stop === true || stop === "true") {
 				this.#jobs.get(key)?.end.abort();
 				throw new Refusal("call", this.#jobs.has(key) ? "It is not fetched any further." : "This is not being fetched.");
 			}
-			return { do: name, media: await this.#inTime(key, until, (how) => this.#fetched(project, { ...wish, url }, how)) };
+			return { do: name, media: await this.#inTime(key, until, (how) => this.#fetched(project, { ...rest, url, ...part }, how)) };
 		} catch (error) {
 			if (error?.name !== "Refusal") throw error;
 			return { do: name, [REFUSED]: error.message, ...(error.fetching && { [FETCHING]: error.fetching }) };

@@ -155,8 +155,9 @@ export async function ffmpegStill(path, seconds, to, command = process.env.BLOOD
 		// For the same reason FFmpeg jumps to a second before that one, and reads on from there.
 		const jump = Math.max(0, (shown.key ?? 0) - 1);
 		// Between two pictures, and not close to one: FFmpeg rounds when they start.
-		const on = shown.after === undefined ? 0 : Math.max(0, (shown.after + shown.start) / 2 - jump);
-		const args = ["-v", "error", "-nostdin", "-y", "-ss", (jump + early).toFixed(6), "-i", path, "-ss", on.toFixed(6)];
+		// And by the file's own clock: older ones count wrong after a jump in some files (.ts).
+		const on = shown.after === undefined ? [] : ["-vf", `select=gte(t\\,${((shown.after + shown.start) / 2 + startOf(file)).toFixed(6)})`];
+		const args = ["-v", "error", "-nostdin", "-y", "-copyts", "-ss", (jump + early).toFixed(6), "-i", path, ...on];
 		args.push("-map", "0:v:0", "-frames:v", "1", "-c:v", "png", "-f", "image2", "-update", "1", to);
 		if ((await ran(command, args, 60000)) === null) return false;
 	} catch {
@@ -356,6 +357,7 @@ export class Files {
 		const folder = this.outside.copies(project);
 		const to = `${folder}/${name}`;
 		if (!below(resolve(folder), resolve(to)) || existsSync(to)) throw new Refusal("call", `"${name}" is no name for a copy.`);
+		await mkdir(folder, { recursive: true });
 		await rename(part, to);
 		return slashes(await realpath(to));
 	}
