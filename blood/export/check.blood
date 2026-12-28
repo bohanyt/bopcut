@@ -37,6 +37,7 @@ priv fn check(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     let all: Vec<Finding> = []
     find_media(look, mut all)
     find_cutouts(look, mut all)
+    find_behind(look, mut all)
     let timed: Vec<Finding> = []
     find_ends(s, look, mut timed)
     find_gaps(s, look, mut timed)
@@ -143,6 +144,17 @@ priv fn find_cutouts(look: Look, mut out: Vec<Finding>) {
         let again = if x.clip == x.outer { "{\"do\":\"cutout.make\",\"clip\":\"${x.clip}\"}" } else { "cutout.make for \"${x.clip}\" in its own scene" }
         let say = if is_gone { "The mask of the cutout \"${x.clip}\" at ${sec(x.from)} s is missing, so its background shows. Send ${again} for a new one." } else { "A part of \"${x.clip}\" at ${sec(x.from)} s has its background still. Send ${again}, or trim the clip." }
         out.push(Finding { kind: if is_gone { "mask-missing" } else { "cutout-part" }, from: x.from, to: x.to, clip: x.outer.clone(), say })
+    }
+}
+
+/// Boxes that should show what is behind them, and the picture of that is gone.
+priv fn find_behind(look: Look, mut out: Vec<Finding>) {
+    for x in look.shown {
+        for (effect, media) in x.behind {
+            if !look.facts.any({ f => f.is_missing && f.id == media }) { continue }
+            let again = if x.clip == x.outer { "{\"do\":\"looks.erase\",\"clip\":\"${x.clip}\",\"effect\":\"${effect}\",\"fill\":\"behind\"}" } else { "looks.erase with \"fill\":\"behind\" for \"${x.clip}\" in its own scene" }
+            out.push(Finding { kind: "plate-missing", from: x.from, to: x.to, clip: x.outer.clone(), say: "The background behind the box on \"${x.clip}\" at ${sec(x.from)} s is missing, so the box is filled from around it. Send ${again} for a new one." })
+        }
     }
 }
 

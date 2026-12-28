@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, utimes, writeFile } from "node:fs/promises";
+import { link, mkdir, readdir, readFile, utimes, writeFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import { Agents } from "../agents.js";
@@ -179,6 +179,32 @@ test("what takes space, and the copies nothing knows of", TIME, async (t) => {
 	const origin = new URL(from.at).origin;
 	assert.equal((await merge({ origin }, "{}")).status, 400);
 	assert.deepEqual(await (await merge({ origin })).json(), nothing);
+});
+
+test("a file that two projects share is said beside what comes free", TIME, async (t) => {
+	const from = await film(t);
+	await from.agents.tool("do", { ops: [{ do: "new", name: "Tiny film" }] });
+	const [one, two] = [from.id, "tiny-film"].map((id) => `${from.root}/${id}/media`);
+	const space = async () => {
+		const { projects } = await (await fetch(from.at)).json();
+		return projects.map(({ bytes, shared, media, loose }) => ({ bytes, shared, media, loose }));
+	};
+	const before = await space();
+	assert.deepEqual(before.map(({ shared }) => shared), [0, 0]);
+	await mkdir(one, { recursive: true });
+	await mkdir(two, { recursive: true });
+	await writeFile(`${one}/take.mp4`, "x".repeat(4000));
+	const old = new Date(Date.now() - 3600000);
+	await utimes(`${one}/take.mp4`, old, old);
+	// Twice in one project is still one file.
+	await link(`${one}/take.mp4`, `${one}/again.mp4`);
+	const alone = await space();
+	assert.deepEqual([alone[0].bytes - before[0].bytes, alone[0].media - before[0].media, alone[0].shared], [4000, 4000, 0]);
+	await link(`${one}/take.mp4`, `${two}/take.mp4`);
+	assert.deepEqual(await space(), before.map((had) => ({ ...had, shared: 4000 })));
+	const clear = await fetch(`${from.at}/tiny-film`, { method: "POST", body: '{"clear":true}' });
+	assert.deepEqual(await clear.json(), { ok: true, bytes: 0 });
+	assert.deepEqual((await space())[0].shared, 0);
 });
 
 test("a project is deleted whole or not at all, and who has it open hears of it", TIME, async (t) => {

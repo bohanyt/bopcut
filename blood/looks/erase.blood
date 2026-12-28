@@ -1,8 +1,9 @@
-/// Takes a mark, a logo or a passer-by out of a picture: a box that is filled from around it, blurred, or made of
-/// squares. When the thing moves, the box goes along, by what somebody measured.
+/// Takes a mark, a logo or a passer-by out of a picture: a box that is filled from around it, with the background that
+/// other moments of the video show there, blurred, or made of squares. When the thing moves, the box goes along, by what
+/// somebody measured.
 namespace looks
 
-priv const ERASE_FIELDS: [str; 7] = ["area", "fill", "follow", "path", "at", "effect", "new"]
+priv const ERASE_FIELDS: [str; 9] = ["area", "fill", "follow", "path", "plate", "at", "effect", "new", "media"]
 priv const AREA_WANTED: str = "\"area\" is the box around it as [left, top, width, height], each a share of the clip's picture from 0 to 1: [0.8,0.05,0.15,0.1]."
 
 /// How narrow a box can be, as a share of the picture.
@@ -79,7 +80,8 @@ priv fn stand_still(mut c: project.Clip, i: u64, b: Area) {
 priv fn erase(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
     let known: Vec<str> = [x.clone() for x in ERASE_FIELDS]
-    for key in animation.others_in(ask, known) { fail animation.stop("looks.erase has no \"${key}\". It has: ${std.text.join(known, ", ")}.") }
+    let said: Vec<str> = [x.clone() for x in known if x != "media"]
+    for key in animation.others_in(ask, known) { fail animation.stop("looks.erase has no \"${key}\". It has: ${std.text.join(said, ", ")}.") }
     let ids = animation.free_clips(ask, s)?
     let area = area_in(ask)?
     let fill = animation.field_text(ask, "fill")?
@@ -88,6 +90,10 @@ priv fn erase(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let follow = animation.flag_in(ask, "follow")?
     let has_path = feature.has(ask, "path")
     let moves = has_path || follow == .Some(true)
+    let is_behind = fill == .Some("behind")
+    let has_plate = feature.has(ask, "plate")
+    if has_plate && !is_behind { fail animation.stop("\"plate\" goes with \"fill\":\"behind\".") }
+    if is_behind && ids.len() != 1 { fail animation.stop("The background behind something is looked for in one \"clip\" at a time.").told("Select one clip for this.", "Pilih satu klip untuk ini.") }
     if moves && ids.len() != 1 { fail animation.stop("One \"clip\" at a time can be followed in.").told("Select one clip for this.", "Pilih satu klip untuk ini.") }
     let name = animation.field_text(ask, "effect")? ?? "erase"
     let is_new = animation.flag_in(ask, "new")? ?? false
@@ -115,9 +121,13 @@ priv fn erase(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         let at = if when is .Some(x) { tempo.Time.seconds(x) } else { new.start }
         if moves && (at < new.start || at > new.end()) { fail animation.stop("\"at\" ${animation.sec(at)} is outside of \"${id}\", which shows from ${animation.sec(new.start)} to ${animation.sec(new.end())}.").told("Move the playhead over this clip first.", "Taruh playhead di klip ini dulu.") }
         if moves && !(new.content is .Video(_)) { fail animation.stop("\"${id}\" is a ${new.content.kind()}, in which nothing moves. Leave \"follow\" out.").told("Nothing moves in a picture. This is for a video.", "Di gambar tidak ada yang bergerak. Ini untuk video.") }
+        if is_behind && !(new.content is .Video(_)) { fail animation.stop("\"${id}\" is a ${new.content.kind()}, which never shows what is behind something. Send another \"fill\".").told("A picture never shows what is behind something. This is for a video.", "Gambar tidak pernah menunjukkan yang ada di belakang sesuatu. Ini untuk video.") }
         if area is .Some(b) { stand_still(mut new, i, b) } else if follow == .Some(false) { stand_still(mut new, i, area_at(new, i, at)) }
         if fill is .Some(way) { new.effects[i].params.set("fill", .Text(way.clone())) }
-        if moves && !has_path { return way_wanted(ask, s, new, i, there.is_none(), at)? }
+        if has_plate { if put_plate(ask, mut new, i)? is .Some(is_steady) { v.flag("steady", is_steady) } }
+        let lacks_plate = is_behind && !has_plate && !finds_plate(ask, p, mut new, i)
+        let lacks_path = moves && !has_path
+        if lacks_path || lacks_plate { return first_wanted(ask, s, new, i, at, Lacks { is_new: there.is_none(), path: lacks_path, plate: lacks_plate })? }
         if has_path {
             let lost = go_along(ask, p.settings.fps.grid(), mut new, i, at)?
             let gone = tempo.Time.ZERO
@@ -134,21 +144,28 @@ priv fn erase(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     animation.step(ask, p, "Remove a mark", move edits, v)?
 }
 
-/// What somebody has to measure before the box can go along: the file, where to look in it, in its own seconds, and
-/// the message to send then with "path".
-priv fn way_wanted(ask: std.json.DocNode, s: project.Scene, c: project.Clip, i: u64, is_new: bool, at: tempo.Time) -> feature.Reply fails { animation.Stop } {
+/// What a box can't be put on without: the way of the thing, or a picture of what is behind it. `is_new`: the clip doesn't have the box yet.
+@derive(Copy)
+priv struct Lacks { is_new: bool, path: bool, plate: bool }
+
+/// What somebody has to find out in the file first: where to look, in its own seconds, and the message to send then
+/// with "path" for the way of the thing, and with "plate" for what is behind it.
+priv fn first_wanted(ask: std.json.DocNode, s: project.Scene, c: project.Clip, i: u64, at: tempo.Time, lacks: Lacks) -> feature.Reply fails { animation.Stop } {
     let b = area_at(c, i, at)
     let send = feature.Values.new()
     send.text("do", "looks.erase")
     send.text("scene", s.id)
     send.text("clip", c.id)
-    if is_new { send.flag("new", true) } else { send.text("effect", c.effects[i].id) }
-    send.json("area", said_area(b, ","))
+    if lacks.is_new { send.flag("new", true) } else { send.text("effect", c.effects[i].id) }
+    // "area" lets a box stand still, so one that goes along is not told where it is.
+    if lacks.path || lacks.is_new || feature.has(ask, "area") { send.json("area", said_area(b, ",")) }
+    if animation.flag_in(ask, "follow")? == .Some(false) { send.flag("follow", false) }
+    if ask.get("path") is .Some(way) { send.json("path", rows_said(way)) }
     send.text("fill", c.effects[i].params.text("fill") ?? "around")
     send.json("at", digits(at.to_seconds()))
     for key in ["person", "over"] { if animation.flag_in(ask, key)? is .Some(is_on) { send.flag(key, is_on) } }
     let v = feature.Values.new()
-    v.json("needs", "[\"path\"]")
+    v.json("needs", if lacks.path && lacks.plate { "[\"path\",\"plate\"]" } else if lacks.path { "[\"path\"]" } else { "[\"plate\"]" })
     v.text("clip", c.id)
     v.text("video", c.id)
     v.text("media", (c.media() ?? "").to_owned())
@@ -157,11 +174,13 @@ priv fn way_wanted(ask: std.json.DocNode, s: project.Scene, c: project.Clip, i: 
     let two = timeline.file_time(c, c.end())
     v.number("from", one.min(two).to_seconds())
     v.number("to", one.max(two).to_seconds())
-    v.number("at", timeline.file_time(c, at).to_seconds())
-    v.json("x", digits(rounded(std.f64.clamp(b.x, 0.0, 1.0))))
-    v.json("y", digits(rounded(std.f64.clamp(b.y, 0.0, 1.0))))
-    v.json("width", digits(rounded(b.width)))
-    v.json("height", digits(rounded(b.height)))
+    if lacks.path {
+        v.number("at", timeline.file_time(c, at).to_seconds())
+        v.json("x", digits(rounded(std.f64.clamp(b.x, 0.0, 1.0))))
+        v.json("y", digits(rounded(std.f64.clamp(b.y, 0.0, 1.0))))
+        v.json("width", digits(rounded(b.width)))
+        v.json("height", digits(rounded(b.height)))
+    }
     v.json("send", send.done())
     feature.says(v)
 }
@@ -176,4 +195,19 @@ priv fn said_area(b: Area, between: str) -> str {
     let all: Vec<str> = [digits(std.f64.round(x * 10000.0) / 10000.0 + 0.0) for x in [left, top, right - left, bottom - top]]
     let out = std.text.join(all, between)
     if between == "," { "[${out}]" } else { out }
+}
+
+/// The rows of a "path" as they were sent.
+priv fn rows_said(way: std.json.DocNode) -> str {
+    let rows: Vec<str> = []
+    for i in 0..way.len() {
+        let row = way.at(i) ?? break
+        let numbers: Vec<str> = []
+        for k in 0..row.len() {
+            let one = row.at(k) ?? break
+            numbers.push(digits(one.as_f64() ?? 0.0))
+        }
+        rows.push("[${std.text.join(numbers, ",")}]")
+    }
+    "[${std.text.join(rows, ",")}]"
 }

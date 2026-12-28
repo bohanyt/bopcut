@@ -62,6 +62,8 @@ priv struct Shown {
     /// The masks of a clip whose background is cut away, and whether a part of it has none.
     masks: Vec<str> = []
     is_partly_cut: bool = false
+    /// The boxes over it that show what is behind them, each with the picture of that.
+    behind: Vec<(str, str)> = []
 }
 
 /// It is something to see: an effect alone is not.
@@ -122,6 +124,7 @@ priv fn gather(p: project.Project, s: project.Scene, angle: Option<str>, around:
                 changes: changes(c)
                 masks: masks_of(c)
                 is_partly_cut: !masks_of(c).is_empty() && picture.unmasked(c).is_some()
+                behind: behind_in(c)
             })
         }
     }
@@ -139,6 +142,16 @@ priv fn has_picture(c: project.Clip) -> bool {
 
 /// The masks a clip is cut out with. None while its background shows.
 priv fn masks_of(c: project.Clip) -> Vec<str> { if c.params.flag("cutout.off") == .Some(true) { [] } else { [x.media.clone() for x in picture.masks_kept(c)] } }
+
+/// The boxes of a clip that show what is behind them: the effect, and the picture it shows.
+priv fn behind_in(c: project.Clip) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for e in c.effects {
+        if !e.enabled || (e.params.text("fill") ?? "") != "behind" { continue }
+        if picture.plate_of(c, e) is .Some(x) { out.push((e.id.clone(), x.media.clone())) }
+    }
+    out
+}
 
 /// A text that shows spoken words: it has their times, or it goes with a recording.
 priv fn is_caption(c: project.Clip) -> bool {

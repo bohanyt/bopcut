@@ -49,6 +49,7 @@ function round({ text, isWhole }, next, told) {
 	try {
 		const log = open({ as: "log" }, text);
 		let now = textOf(log);
+		const textOfStart = now;
 		const start = JSON.parse(now);
 		// Clips that lay on each other in the file may do so, and pieces of them.
 		const isLapped = wrongIn(start).some((line) => / lie on each other /.test(line));
@@ -102,7 +103,8 @@ function round({ text, isWhole }, next, told) {
 			pass(message.writer, answer);
 			c.done += 1;
 			const after = same("after the step");
-			const before = new Set(wrongIn(JSON.parse(now)));
+			// Who brings the project of the beginning back has again what was wrong in it.
+			const before = new Set([now, ...(message.body === "earlier" ? [textOfStart] : [])].flatMap((text) => wrongIn(JSON.parse(text))));
 			const wrong = wrongIn(JSON.parse(after)).filter((line) => !before.has(line) && !(isLapped && / lie on each other /.test(line)));
 			need(!wrong.length, () => wrong.slice(0, 3).join("; "));
 			const taken = mayTake(message.name) ? [] : takenBetween(JSON.parse(now), JSON.parse(after));

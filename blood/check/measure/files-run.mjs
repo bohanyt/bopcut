@@ -5,9 +5,10 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { readPng } from "../../server/blocks/read-png.js";
 import { open, scratch, serve, tally } from "../sources/lib.mjs";
-import { followed, FPS, frameOf, H, scenes, shaken, W } from "./films.mjs";
-import { cutErrors, cutText, followErrors, followText, n, shakeErrors, shakeText } from "./judge.mjs";
+import { behind, followed, FPS, frameOf, H, passed, scenes, shaken, W } from "./films.mjs";
+import { behindErrors, behindText, cutErrors, cutText, followErrors, followText, n, shakeErrors, shakeText } from "./judge.mjs";
 import { LIMITS } from "./limits.mjs";
 
 const folder = path.join(scratch, "films");
@@ -40,6 +41,7 @@ await Promise.all([
 	write(hand, "hand.mp4"),
 	write(swing, "swing.mp4"),
 	write(scenes, "scenes.mp4"),
+	...Object.values(passed).map((film, i) => write(film, `passed-${i}.mp4`)),
 ]);
 // Held upright: the picture lies on its side in the file, and the file says "turn me".
 await run(["-i", path.join(folder, "going.mp4"), "-vf", "transpose=2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", path.join(folder, "lying.mp4")]);
@@ -109,6 +111,15 @@ try {
 		const errors = cutErrors(scenes, made.answer.cuts);
 		t.check(errors.missing.length + errors.wrong.length === 0, "the scene changes of a film with everything", `${cutText(errors)}; ${speed(made, scenes.count)}`);
 	});
+
+	for (const [i, [what, film]] of Object.entries(passed).entries())
+		await part(what, async () => {
+			const made = await ask("measure", { kind: "behind", name: `passed-${i}.mp4`, wishes: { from: 1.5, to: 2.5 } });
+			if (made.error) throw Error(made.error);
+			const picture = readPng(Buffer.from(made.answer.picture, "base64"));
+			const errors = behindErrors(picture.rgba, behind());
+			t.check(picture.width === W && picture.height === H && made.answer.isSteady === film.isSteady && (!film.isSteady || LIMITS.behind(errors)) && made.isRising && made.last === 1, `what is behind, ${what}`, `${behindText(errors)}; ${Math.round(made.ms)} ms, the page stood still for ${Math.round(made.still)} ms at most`);
+		});
 
 	await part("stopped and refused", async () => {
 		const stopped = await ask("stopped", { kind: "cuts", name: "scenes.mp4" });

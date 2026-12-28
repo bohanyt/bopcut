@@ -171,6 +171,20 @@ test "refusals of a check say what to send" {
     assert send(p, "check", r#"{"scene":"x"}"#) == NO_SCENE
 }
 
+test "a box whose background is gone is named" {
+    let c = video("a", 0.0, 4.0)
+    let e = project.Effect { id: "box", kind: "erase" }
+    e.params.set("fill", .Text("behind"))
+    e.params.set("plate", .Text("wall"))
+    e.params.set("plateOf", .Text("m-a"))
+    c.effects.push(move e)
+    let gone = r#"{"media":[{"id":"wall","missing":true}]}"#
+    assert found(film(640.0, 360.0, [c.clone()], [], []), "{}") == "nothing"
+    assert told(film(640.0, 360.0, [c.clone()], [], []), gone) == "The background behind the box on \"a\" at 0 s is missing, so the box is filled from around it. Send {\"do\":\"looks.erase\",\"clip\":\"a\",\"effect\":\"box\",\"fill\":\"behind\"} for a new one."
+    c.effects[0].params.set("fill", .Text("around"))
+    assert found(film(640.0, 360.0, [move c], [], []), gone) == "nothing"
+}
+
 test "a clip that is cut out is named where its background still shows" {
     let cut = video("a", 0.0, 4.0)
     cut.params.set("cutout.media", .Text("m-a"))

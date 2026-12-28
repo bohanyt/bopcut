@@ -2,4 +2,3 @@
 # of the last messages has in its name and fields, what the failure says, and what is wrong. Take the line out with
 # the repair.
 review\.restore | which is not there|not one main scene | review.restore brings a damaged version back without the repairs of opening (the agent of review)
-scenes\.size | canvasSize was | a scene's frame size that isn't in whole pixels counts as none and is kept as text; after a change and its undo the text is gone (project/scene.blood)

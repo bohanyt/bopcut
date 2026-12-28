@@ -390,8 +390,11 @@ priv fn mark_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, 
         let label = sheet.say("Drag the box over the logo or text", "Geser kotaknya ke atas logo atau teksnya")
         sheet.put("area", "area:${name}", label, area)
         let fill = animation.same_of(s, ids) { c => if effect_named(c, name) is .Some(i) { c.effects[i].params.text("fill") ?? "around" } else { "" } }
-        sheet.choice("fill:${name}", "Fill it with", "Isi dengan", fill, [item_of(FILL_NAMES, x.key) for x in FILL_NAMES])
-        if n == 0 { sheet.hint("fillHint", "The box is filled with the colors next to it, or made unclear. What was behind the logo does not come back.", "Kotaknya diisi warna di sekitarnya, atau dibuat tidak jelas. Yang ada di balik logonya tidak muncul lagi.") }
+        // Only a video shows at other moments what is behind the thing.
+        let can_look = ids.len() == 1 && (if s.clip(ids[0]) is .Some(c) { c.content is .Video(_) } else { false })
+        sheet.choice("fill:${name}", "Fill it with", "Isi dengan", fill, [item_of(FILL_NAMES, x.key) for x in FILL_NAMES if x.key != "behind" || can_look || fill == "behind"])
+        if n == 0 && fill == "behind" { sheet.hint("behindHint", "This is what the video shows there most of the time. It fits while the camera stands still.", "Ini yang paling sering terlihat di situ sepanjang video. Pas selama kameranya diam.") }
+        if n == 0 && fill != "behind" { sheet.hint("fillHint", "The box is filled with the colors next to it, or made unclear. What was behind the logo does not come back.", "Kotaknya diisi warna di sekitarnya, atau dibuat tidak jelas. Yang ada di balik logonya tidak muncul lagi.") }
         if ids.len() == 1 && s.clip(ids[0]) is .Some(c) {
             if c.content is .Video(_) && effect_named(c, name) is .Some(i) { sheet.toggle("goes:${name}", "It moves: follow it", "Bergerak: ikuti", goes_along(c, i)) }
         }

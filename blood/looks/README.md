@@ -9,7 +9,7 @@ How things look: effects, masks, blending, and the transitions between clips. Ea
 | `looks.effect` | `effect` (a kind, or the id of one there is) and its settings, on the line or under `settings`. `new`: a second one of the kind. `on`. Without a clip: `from` and `seconds`, a layer |
 | `looks.lut`, `looks.curves`, `looks.greenscreen`, `looks.outline` | The same for one kind. `media` for a LUT; `master`, `red`, `green`, `blue` as lists of points. `"find":true` with a green screen looks for the color of the background (below) |
 | `looks.histogram` | How dark and bright one picture of a clip is, at `at` or in its middle: `dark`, `middle`, `bright` (2, 50 and 98 of 100 points are no brighter, from 0 to 1, as `master` of the curves counts), `black` and `white` (the share that has no detail left). With `"bars":true` also `all`, `red`, `green`, `blue`, 64 bars each from 0 to 100, to draw. It is the picture as the file has it |
-| `looks.erase` | A box over a logo, a mark or a passer-by of a video or an image. `area` `[left, top, width, height]` from 0 to 1; `fill`: `around`, `blur`, `pixelate`; `new`: one more; `effect`: which one. `follow` with `at`: it moves (below); `"follow":false`: it stands still |
+| `looks.erase` | A box over a logo, a mark or a passer-by of a video or an image. `area` `[left, top, width, height]` from 0 to 1; `fill`: `around`, `behind` (below), `blur`, `pixelate`; `new`: one more; `effect`: which one. `follow` with `at`: it moves (below); `"follow":false`: it stands still |
 | `looks.look` | `look`: a few effects at once; `none` takes them off |
 | `looks.copy` | `to`: the clips that get the effects, the filter, the blend mode and the opacity of `clip`. What has keyframes stays; a box over a mark goes only to clips of the same file |
 | `looks.switch`, `looks.order` | `effect` and `on`; `effects` in the order they work in |
@@ -33,8 +33,11 @@ The box is an effect of the kind `erase`: `x` and `y` (its middle), `width` and 
 - `around`: each pixel of the box from the four pixels just outside of the box in its row and its column, 2 pixels off the edge, each weighed by one over its distance. A side that lies outside of the picture doesn't count.
 - `blur`: the picture in the box out of focus, a quarter of its shorter side wide, from pixels in the box only.
 - `pixelate`: squares of a quarter of its shorter side, from the middle of the box.
+- `behind`: the same place in another picture, `plate`, which lies over the whole picture of the file. It shows what is there most of the time, so a passer-by goes while the camera stands still. Without it, or when the clip plays another file by now, `picture` says `around`.
 
-For a thing that moves, `"follow":true` answers `"needs":["path"]` as `place.follow` does: `media`, `from`, `to`, `at` in seconds of the file, `x`, `y`, `width`, `height`, and `send`. The same message with `"path"`, a list of `[seconds, x, y, size]`, or `[seconds]` where it isn't seen, 30 a second at best, lets the box go along. One box has one size, the largest the thing gets, and a little more. Lost for less than 0.25 s it goes straight on. Lost within 4% of the edge on its way out, it goes on as fast as before, is off while it is out, and comes in the same way. Lost inside, it stays where it was, and `lost` says when.
+With `"fill":"behind"` a box first answers `"needs":["plate"]`, or `["path","plate"]` with `follow`: `media`, `from`, `to` and `send`. The same message with `"plate":{"media","of","from","to","steady"}` puts it on. `media` is a picture of the project, brought in with `"for":"plate"`; the others are the file and the seconds it was made from, and whether the camera stood still, which the answer says again as `steady`. Only `media` has to be there, so a picture of the empty place that somebody took does as well. The page and the server make one by themselves (`web/measure`, `server/behind.js`). A box on seconds of a file that has one already takes that one. It is for one video at a time; a picture has nothing behind.
+
+For a thing that moves, `"follow":true` answers `"needs":["path"]` as `place.follow` does: `media`, `from`, `to`, `at` in seconds of the file, `x`, `y`, `width`, `height`, and `send`. The same message with `"path"`, a list of `[seconds, x, y, size]`, or `[seconds]` where it isn't seen, 30 a second at best, lets the box go along. One box has one size, the largest the thing gets, and a little more. Lost for less than 0.25 s it goes straight on. Lost within 4% of the edge on its way out, it goes on as fast as before, is off while it is out, and comes in the same way. Lost inside, it stays where it was, and `lost` says when. Something like it that stands still further inside and is found within half a second after it left, or before it came in, is not it.
 
 ## The panels
 
@@ -117,7 +120,6 @@ Chosen here, as no page says it:
 
 Not here:
 
-- Filling a box from the background behind the thing, from other moments of the video: somebody has to read many pictures of the file for that.
 - Keyframes for the points of a freeform mask: its place, turn, size and edge can move.
 - Finding a black, white or gray background: only colored ones are found, from green to blue and magenta. Send `color` for the others.
 - Whether the media of a LUT is there: a project doesn't list its media.

@@ -14,6 +14,12 @@ priv const EDGE: f64 = 0.04
 priv const LEAVES: f64 = 0.01
 /// From how many moments its speed is taken.
 priv const PACE: u64 = 5
+/// From one mark to the next a thing goes no farther than this, as a share; else it is another one.
+priv const LEAP: f64 = 0.08
+/// What goes less than this stands still, as a share.
+priv const STILL: f64 = 0.01
+/// What is seen so soon after a thing left was found in its place, in seconds.
+priv const AT_ONCE: f64 = 0.5
 /// How far the box may be from its way, as a share: half a pixel of a picture 1000 wide.
 priv const OFF_WAY: f64 = 0.0005
 priv const MOST_PIECES: u64 = 80
@@ -75,6 +81,55 @@ priv fn pace_out(way: Vec<Mark>, at: u64, onward: bool, width: f64, height: f64)
     let above = m.y - height / 2.0 <= EDGE && down * side < -LEAVES
     let below = m.y + height / 2.0 >= 1.0 - EDGE && down * side > LEAVES
     if left || right || above || below { .Some((across, down)) } else { .None }
+}
+
+/// Whether two marks that follow each other are too far apart to be one thing.
+priv fn leaps(a: Mark, b: Mark) -> bool { std.f64.abs(b.x - a.x) > LEAP || std.f64.abs(b.y - a.y) > LEAP }
+
+/// Whether the thing stands still in these marks, wholly within the picture.
+priv fn stands_inside(way: Vec<Mark>, from: u64, to: u64, width: f64, height: f64) -> bool {
+    if to < from + 2 { return false }
+    let m = way[from]
+    if m.x - width / 2.0 <= EDGE || m.x + width / 2.0 >= 1.0 - EDGE || m.y - height / 2.0 <= EDGE || m.y + height / 2.0 >= 1.0 - EDGE { return false }
+    for i in from..to + 1 { if std.f64.abs(way[i].x - m.x) > STILL || std.f64.abs(way[i].y - m.y) > STILL { return false } }
+    true
+}
+
+/// When a thing has just left over the edge, something further inside that stands still is not that thing, however like
+/// it is: it counts as not seen. The same goes for what was found just before the thing came in. `near` is the mark
+/// that the box was drawn at: what is seen there is the thing.
+priv fn drop_doubles(mut way: Vec<Mark>, near: u64, width: f64, height: f64) {
+    let runs: Vec<(u64, u64)> = []
+    for i in 0..way.len() {
+        if !way[i].is_seen { continue }
+        if i > 0 && !runs.is_empty() {
+            let (first, last) = runs[runs.len() - 1]
+            if last + 1 == i && !leaps(way[last], way[i]) {
+                runs[runs.len() - 1] = (first, i)
+                continue
+            }
+        }
+        runs.push((i, i))
+    }
+    let own = runs.find_index({ r => r.0 <= near && near <= r.1 }) ?? return
+    for onward in [true, false] {
+        // The last of the thing itself on this way, and of all that was seen.
+        let (thing_from, thing_to) = runs[own]
+        let edge = if onward { thing_to } else { thing_from }
+        let before = edge
+        for step in 1..runs.len() {
+            if (onward && own + step >= runs.len()) || (!onward && step > own) { break }
+            let k = if onward { own + step } else { own - step }
+            let (from, to) = runs[k]
+            let gap = if onward { way[from].time.sub(way[before].time) } else { way[before].time.sub(way[to].time) }
+            before = if onward { to } else { from }
+            if gap.to_seconds() <= AT_ONCE && stands_inside(way, from, to, width, height) && pace_out(way, edge, onward, width, height).is_some() {
+                for i in from..to + 1 { way[i].is_seen = false }
+            } else {
+                edge = before
+            }
+        }
+    }
 }
 
 priv fn is_in(x: f64, y: f64, width: f64, height: f64) -> bool { x + width / 2.0 > 0.0 && x - width / 2.0 < 1.0 && y + height / 2.0 > 0.0 && y - height / 2.0 < 1.0 }
@@ -196,6 +251,7 @@ priv fn go_along(ask: std.json.DocNode, grid: tempo.Grid, mut c: project.Clip, i
     for x in way { if x.is_seen { times = std.f64.max(times, x.size / way[near].size) } }
     let width = std.f64.min(b.width * times, 1.0)
     let height = std.f64.min(b.height * times, 1.0)
+    drop_doubles(mut way, near, width, height)
     let lost = bridge(mut way, width, height)
     let off = OFF_WAY
     let kept = pieces(way, off)

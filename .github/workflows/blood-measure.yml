@@ -1,7 +1,7 @@
 name: Blood measuring
 
 # What is measured in the pictures of a file (blood/web/measure): scene changes, the way of a point, the shake of the
-# camera, on made-up films whose true ways are known.
+# camera, what is behind somebody who goes by, on made-up films whose true ways are known.
 on:
   workflow_dispatch:
     inputs:
@@ -9,8 +9,8 @@ on:
         description: One part alone, such as steady; else all of them
         default: ''
   push:
-    branches: [gpu-drawer, blood-gabung]
-    paths: ['blood/web/measure/**', 'blood/web/sources/parts.js', 'blood/check/measure/**', '.github/workflows/blood-measure.yml']
+    branches: [gpu-drawer, blood-gabung, blood-joined]
+    paths: ['blood/web/measure/**', 'blood/web/sources/parts.js', 'blood/web/cutout/film.js', 'blood/check/measure/**', '.github/workflows/blood-measure.yml']
 
 permissions:
   contents: read
@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.part && format('["{0}"]', inputs.part) || '["follow","shake","cuts","files","steady"]') }}
+        part: ${{ fromJSON(inputs.part && format('["{0}"]', inputs.part) || '["follow","shake","cuts","behind","files","steady"]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0

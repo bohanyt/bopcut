@@ -42,6 +42,12 @@ What it cannot do: tell two things apart that look the same, follow what looks q
 
 `shakeOf(answer)` makes the short rows that `place.stabilize` takes back as `shake`: `[time, x, y, turn, scale]`, or `[time]` where nobody knows how the picture moved. The way is smoothed there, and the drawer lays each picture where the smooth way has it (`steady` in [`web/gpu`](../gpu/README.md)): no other file is written.
 
+## What is behind somebody
+
+`findBehind(address, { from, to, ...more })` answers `{ picture, isSteady }`: a PNG of what the part shows most of the time, and whether the camera stood still. For each point it is the middle one of 25 moments of the part, so somebody who goes by is gone, and so is most of the noise. A short part is looked at with up to 12 seconds before and after it, as far as those show the same place from the same place. The picture is at most 1920 points on its longer side.
+
+It stays what it is when the camera moves, only of no use then: `isSteady` is false when more than a fifth of the moments are off by over 0.15 % of the width. Somebody who stands in one place most of the time counts as the place. A box over somebody ([`looks.erase`](../../looks/README.md), `"fill":"behind"`) asks for it with `"needs":["plate"]`. The arithmetic is in [`behind.js`](behind.js), for the worker and for the server.
+
 ## The colors of one picture
 
 `colorsText({ width, height, data })` of [`colors.js`](colors.js) writes a picture of at most 64 points a side as the text that a message takes as `colors` when it answered with `"needs":["colors"]`; `colorsOf(draw, width, height, size)` makes it small first. The package [`looks`](../../looks/README.md) finds the background of a green screen in it, and the tones of a picture. The picture is that of the file, without effects.

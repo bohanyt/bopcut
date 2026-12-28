@@ -17,7 +17,7 @@ const TRIES = 4;
 const RATE = 48000;
 
 /** What is worked out here. For anything else the server is asked. */
-const HERE = ["picture", "beats", "places", "path", "loud", "typing", "covered", "shake", "colors", "measured"];
+const HERE = ["picture", "beats", "places", "path", "plate", "loud", "typing", "covered", "shake", "colors", "measured"];
 
 /** Only one at a time: a second press while it listens would do the same again. */
 let working = false;
@@ -35,8 +35,8 @@ export function fillNeeds() {
 		// The answer comes in the middle of a frame.
 		setTimeout(async () => {
 			try {
-				await fill(got);
-				if (got.needs?.some((what) => what !== "picture" && what !== "colors")) note("");
+				const left = await fill(got);
+				if (left || got.needs?.some((what) => what !== "picture" && what !== "colors")) note(left ?? "");
 			} catch (error) {
 				note(error.message);
 			}
@@ -63,6 +63,7 @@ function here() {
 	return () => projectHost() === host && report()?.path === path;
 }
 
+/** Makes what is missing and sends the message again. The answer is what the person should know of it, or nothing. */
 async function fill(got) {
 	const { needs = [], clips = [], settings, media: file, time, send: message } = got;
 	const { v: _, do: name, mode: __, ...fields } = message;
@@ -93,6 +94,17 @@ async function fill(got) {
 		const { at, x, y, width, height, from, to } = got;
 		fields.path = await watched(file, goOn, say("Following", "Mengikuti"), async (url, more, { follow, pathOf }) => pathOf(await follow(url, { at, x, y, width, height, from, to, ...more })));
 		if (!fields.path) return;
+	}
+	let left;
+	if (needs.includes("plate")) {
+		const { from, to } = got;
+		const made = await watched(file, goOn, say("Looking for what is behind it", "Mencari latar di belakangnya"), (url, more, { findBehind }) => findBehind(url, { from, to, ...more }));
+		if (!made) return;
+		const name = `${(media.get(file)?.info.name ?? file).replace(/\.[^.]*$/, "")} behind.png`;
+		const kept = await takeIn(new File([made.picture], name, { type: "image/png" }), "plate");
+		if (!kept) return;
+		fields.plate = { media: kept.info.id, of: file, from, to, steady: made.isSteady };
+		if (!made.isSteady) left = say("The camera moves here, so the background doesn't line up. Another way to fill the box works better.", "Kameranya bergerak di sini, jadi latarnya tidak pas. Lebih baik isi kotaknya dengan cara lain.");
 	}
 	if (needs.includes("loud")) {
 		fields.loud = {};
@@ -126,7 +138,7 @@ async function fill(got) {
 	}
 	if (!needs.includes("measured")) {
 		if (goOn()) await post(name, fields);
-		return;
+		return left;
 	}
 	note(say("Listening", "Mendengarkan"));
 	fields.measured = {};

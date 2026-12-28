@@ -150,6 +150,8 @@ priv fn wear(mut look: Look, stage: Stage, c: project.Clip, local: f64, time: f6
             if !e.enabled || goes_nth(e.kind) != turn { continue }
             let now = effect_at(e.kind, e.params, c.animations, "effects.${e.id}.params.", local, on)
             if turn == 0 && (now.settings.number("amount") ?? 1.0) < 0.5 { continue }
+            // Without a picture of what is behind it the box is filled from around it.
+            if turn == 0 && now.settings.text("fill") == .Some("behind") && plate_of(c, e).is_none() { now.settings.set("fill", .Text("around")) }
             look.effects.push(move now)
         }
         // A box over a mark and the mask of a cutout go with the picture as it is kept steady, and all else sees that one.

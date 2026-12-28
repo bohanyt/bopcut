@@ -1,0 +1,73 @@
+/// What is behind a thing that is taken out: a picture somebody made of many moments of the file (`picture.Plate`). One
+/// that a box of the project has for the same seconds of the same file is taken again.
+namespace looks
+
+priv const PLATE_WANTED: str = "\"plate\" is the picture of what is behind it: {\"media\":\"ID\"} with a picture of the project."
+/// So many seconds a clip may show beside those a picture was made from.
+priv const LEEWAY: f64 = 1.0
+
+/// The seconds of its file that a clip shows.
+priv fn seconds_shown(c: project.Clip) -> (f64, f64) {
+    let one = timeline.file_time(c, c.start).to_seconds()
+    let two = timeline.file_time(c, c.end()).to_seconds()
+    (std.f64.min(one, two), std.f64.max(one, two))
+}
+
+/// Whether a file can be shown, as far as "media" says: the server and the page tell it, others don't.
+priv fn is_there(ask: std.json.DocNode, id: str) -> bool {
+    let list = ask.get("media") ?? return true
+    if !list.is_array() { return true }
+    for i in 0..list.len() {
+        let file = list.at(i) ?? continue
+        let name = file.get("id") ?? continue
+        if (name.as_str() ?? "") != id { continue }
+        return !(if file.get("missing") is .Some(x) { x.as_bool() ?? false } else { false })
+    }
+    false
+}
+
+/// Gives the box `i` the picture in "plate". The answer: whether the camera stood still, when who made it says so.
+priv fn put_plate(ask: std.json.DocNode, mut c: project.Clip, i: u64) -> Option<bool> fails { animation.Stop } {
+    let at = ask.get("plate") ?? return .None
+    let media = if at.get("media") is .Some(id) { id.as_str() ?? "" } else { "" }
+    if media.is_empty() || !is_there(ask, media) { fail animation.stop(PLATE_WANTED) }
+    let own = (c.media() ?? "").to_owned()
+    if at.get("of") is .Some(of) { if (of.as_str() ?? "") != own { fail animation.stop("\"${c.id}\" plays another file now. Send looks.erase again without \"plate\".").told("This clip plays another file now. Try again.", "Klip ini sekarang memutar file lain. Coba lagi.") } }
+    let shown = seconds_shown(c)
+    let from = if at.get("from") is .Some(x) { x.as_f64() ?? shown.0 } else { shown.0 }
+    let to = if at.get("to") is .Some(x) { x.as_f64() ?? shown.1 } else { shown.1 }
+    wear_plate(mut c, i, picture.Plate { media, from, to })
+    if at.get("steady") is .Some(x) { x.as_bool() } else { .None }
+}
+
+priv fn wear_plate(mut c: project.Clip, i: u64, x: picture.Plate) {
+    let own = (c.media() ?? "").to_owned()
+    c.effects[i].params.set("plate", .Text(x.media.clone()))
+    c.effects[i].params.set("plateOf", .Text(own))
+    c.effects[i].params.set("plateFrom", .Number(rounded(x.from)))
+    c.effects[i].params.set("plateTo", .Number(rounded(x.to)))
+}
+
+/// Whether the project has a picture of what is behind the box `i`: its own, or that of another box on these seconds of the file.
+priv fn finds_plate(ask: std.json.DocNode, p: project.Project, mut c: project.Clip, i: u64) -> bool {
+    let (from, to) = seconds_shown(c)
+    let own = (c.media() ?? "").to_owned()
+    if picture.plate_of(c, c.effects[i]) is .Some(x) { if covers(x, from, to) && is_there(ask, x.media) { return true } }
+    for s in p.scenes {
+        for place in s.track_places() {
+            let t = s.track_at(place) ?? continue
+            for other in t.clips {
+                if (other.media() ?? "") != own { continue }
+                for e in other.effects {
+                    let x = picture.plate_of(other, e) ?? continue
+                    if !covers(x, from, to) || !is_there(ask, x.media) { continue }
+                    wear_plate(mut c, i, x)
+                    return true
+                }
+            }
+        }
+    }
+    false
+}
+
+priv fn covers(x: picture.Plate, from: f64, to: f64) -> bool { x.from <= from + LEEWAY && x.to >= to - LEEWAY }
