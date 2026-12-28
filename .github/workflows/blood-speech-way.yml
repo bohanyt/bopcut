@@ -33,10 +33,11 @@ jobs:
       - name: Take the page that listens
         run: |
           if [ -f blood/web/captions.js ] && grep -q speech blood/app/pack.mjs; then echo "It is here."; exit 0; fi
-          cp -r blood/check/speech-way "$RUNNER_TEMP/way"
-          git checkout -q --detach origin/blood-face-wip
-          git -c user.name=check -c user.email=check@example.com merge -q --no-edit origin/blood-host-wip
-          cp -r "$RUNNER_TEMP/way" blood/check/speech-way
+          git config user.name check
+          git config user.email check@example.com
+          git checkout -q --detach origin/blood-host-wip
+          git merge -q --no-edit "$GITHUB_SHA"
+          git merge -q --no-edit origin/blood-face-wip
           git log -1 --format='%H %P'
 
       - name: Install the compiler
