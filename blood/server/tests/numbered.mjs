@@ -18,6 +18,13 @@ export const make = (to, { rate = "30", filter = "", more = [], seconds = 3 }) =
 		{ windowsHide: true, stdio: ["ignore", "ignore", "inherit"] },
 	);
 
+/** When the first picture of a file starts, on the clock a player shows: FFmpeg may let the sound begin before it. */
+export function firstOf(video) {
+	const read = ["-v", "error", "-of", "json", "-select_streams", "v:0", "-show_entries", "packet=pts_time:format=start_time", video];
+	const { packets, format } = JSON.parse(execFileSync("ffprobe", read, { windowsHide: true }));
+	return Math.min(...packets.map((packet) => Number(packet.pts_time))) - Math.max(0, Number(format.start_time));
+}
+
 /** The number a still carries. */
 export function numberOf(png) {
 	const gray = execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-i", png, "-pix_fmt", "gray", "-f", "rawvideo", "-"], { windowsHide: true });

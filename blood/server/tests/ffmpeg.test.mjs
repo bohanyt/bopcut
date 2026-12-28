@@ -6,7 +6,7 @@ import test from "node:test";
 import { Agents } from "../agents.js";
 import { ffmpegStill, Files, pictureAt } from "../files.js";
 import { Outside } from "../outside.js";
-import { FFMPEG, make, numberOf } from "./numbered.mjs";
+import { FFMPEG, firstOf, make, numberOf } from "./numbered.mjs";
 import { makeRooms, REAL, tempRoot } from "./setup.mjs";
 
 test("which picture is shown at a moment, by what ffprobe says", () => {
@@ -28,17 +28,20 @@ test("the still is the picture that is shown then, in every kind of file", FFMPE
 		{ name: "30.mp4", rate: "30" },
 		{ name: "29.97.mp4", rate: "30000/1001" },
 		{ name: "23.976.mkv", rate: "24000/1001" },
+		// Moved so that nothing in it starts before zero: its first picture comes after the sound.
+		{ name: "moved.mkv", rate: "24000/1001", more: ["-avoid_negative_ts", "make_zero"] },
 		// Its clock does not start at zero, and a jump in it ends anywhere.
-		{ name: "25.ts", rate: "25", more: ["-output_ts_offset", "5"], late: 0.011 },
+		{ name: "25.ts", rate: "25", more: ["-output_ts_offset", "5"] },
 		// One keyframe at the start only, and pictures left out: some are shown for half a second.
 		{ name: "uneven.mp4", rate: "30", filter: ",select='not(between(mod(n,40),10,24))'", more: ["-fps_mode", "vfr", "-g", "1000"], shown: (n) => (n % 40 >= 10 && n % 40 <= 24 ? n - (n % 40) + 9 : n) },
 	];
 	await Promise.all(
-		kinds.map(async ({ name, rate, shown = (n) => n, late = 0, ...how }) => {
+		kinds.map(async ({ name, rate, shown = (n) => n, ...how }) => {
 			const video = `${root}/${name}`;
 			make(video, { rate, ...how });
 			const [over, under = 1] = rate.split("/").map(Number);
 			const fps = over / under;
+			const late = firstOf(video);
 			const last = Math.ceil(3 * fps) - 1;
 			for (const n of [0, 1, 23, 24, 25, 47, 60, last]) {
 				// Where it starts, in its middle, and just before the next one.
