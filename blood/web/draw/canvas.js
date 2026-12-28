@@ -12,8 +12,35 @@ export function openCanvas(canvases) {
 		const ink = canvas.getContext("2d");
 		return { ink, drawShapes: canvasShapes(ink), changes: new Changes() };
 	});
+	// What changed is drawn on a canvas beside, as big as the one on the screen, and only its
+	// places are copied over. Drawn on the screen inside a cut, the round corners and borders
+	// near its edge came out lighter or darker than in a frame drawn whole.
+	const beside = document.createElement("canvas").getContext("2d");
+	const besideShapes = canvasShapes(beside);
 	/** The levels of the first canvas when it was last drawn whole. */
 	let wholeLevels = 0;
+
+	/** Draws items on a cleared canvas, and answers how many levels they were. */
+	function paint(ink, drawShapes, frame, items, width, height, scale) {
+		const all = levels(items);
+		for (const { shapes, ours } of all) {
+			if (shapes.length)
+				drawShapes(onlyShapes(frame, shapes), width, height, scale);
+			drawOurs(ink, ours, scale);
+		}
+		return all.length;
+	}
+
+	function clear(ink, [width, height]) {
+		// Setting a size clears a canvas too.
+		if (ink.canvas.width !== width || ink.canvas.height !== height) {
+			ink.canvas.width = width;
+			ink.canvas.height = height;
+		}
+		ink.setTransform(1, 0, 0, 1, 0, 0);
+		ink.clearRect(0, 0, width, height);
+	}
+
 	return {
 		kind: "Canvas 2D",
 		/** `draw` takes the items of each canvas, and sorts them into levels itself. */
@@ -21,8 +48,8 @@ export function openCanvas(canvases) {
 		start() {},
 		/**
 		 * `lists` has the items for each canvas; null leaves that canvas as it is. Answers how
-		 * many pictures had no pixels, the levels of the first canvas, and how much of it was
-		 * drawn again, from 0 to 1.
+		 * many pictures had no pixels, the levels of the first canvas, the places of it that
+		 * were drawn again (null for all of it) and how much of it that is, from 0 to 1.
 		 */
 		draw(frame, lists, width, height, scale) {
 			const made = { missing: 0, levels: 0, share: 1, places: null };
@@ -31,33 +58,24 @@ export function openCanvas(canvases) {
 				if (!items) return changes.forget();
 				const size = [ink.canvas.width, ink.canvas.height];
 				const places = changes.places(frame, items, scale, size, pictures.changes);
-				let most = 0;
-				// One place at a time, each cut by one plain box. With all of them in one cut,
-				// the picture was not the one that drawing everything gives.
-				for (const place of places ?? [[0, 0, ...size]]) {
-					const [left, top, right, bottom] = place;
-					const again = places
-						? items.filter((item) => touches(item.box, [place], scale))
-						: items;
-					ink.save();
+				if (!places) {
+					clear(ink, size);
+					const count = paint(ink, drawShapes, frame, items, width, height, scale);
+					if (!i) wholeLevels = count;
+				} else if (places.length) {
+					const again = items.filter((item) => touches(item.box, places, scale));
+					clear(beside, size);
+					paint(beside, besideShapes, frame, again, width, height, scale);
 					ink.setTransform(1, 0, 0, 1, 0, 0);
-					ink.beginPath();
-					ink.rect(left, top, right - left, bottom - top);
-					ink.clip();
-					ink.clearRect(left, top, right - left, bottom - top);
-					const all = levels(again);
-					most = Math.max(most, all.length);
-					for (const { shapes, ours } of all) {
-						if (shapes.length)
-							drawShapes(onlyShapes(frame, shapes), width, height, scale);
-						drawOurs(ink, ours, scale);
+					for (const [left, top, right, bottom] of places) {
+						const box = [left, top, right - left, bottom - top];
+						ink.clearRect(...box);
+						ink.drawImage(beside.canvas, ...box, ...box);
 					}
-					ink.restore();
 				}
 				for (const item of items)
 					if (item.kind === PICTURE && !pictures.get(item.id)) made.missing++;
 				if (i) return;
-				if (!places) wholeLevels = most;
 				made.levels = wholeLevels;
 				made.places = places;
 				if (places)
