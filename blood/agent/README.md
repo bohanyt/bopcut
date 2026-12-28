@@ -114,7 +114,7 @@ A flag or a number in quotes counts (`"ripple":"false"`, `"at":"3.5"`). Any othe
 - **`ripple`:** `true` closes the gap an operation leaves on its track, `false` leaves it. Without it the project's own setting counts: where gaps on the main track close by themselves, they close for an agent too. In such a project the server refuses a step that leaves a gap on the main track.
 - **`over`:** an operation that would change what a person set on an agent's clip is refused, and the line names the setting. Send the same message with `"over":true` to change it anyway.
 - **`clips`:** a list of ids, one id, or ids with commas in one text. `clip` names one.
-- **`now`:** the server adds the date and time to every message, for what gets a date (a new scene, a note). The module has no clock.
+- **`now`:** the server tells these operations the date and time, for what gets a date (a new scene, a note). The module has no clock. `wants.txt` says what the server fills in: `now` for all, and for `place` and `transform` the facts of the file (`kind`, `length`, `width`, `height`), so `"fill":true` needs nothing more for a file of the project (`media/README.md`).
 - **Names:** `resolve-note` is read as `resolve_note`. An operation of another package goes by its full name, as `animation.zoom`; `guide` with the package's name lists its operations.
 - **What follows:** every step goes through `animation.with_follows`, so that a clip that follows another one comes along.
 - **Ids:** a new clip gets the `id` of the message, or `a1`, `a2` and so on. An id that is taken gets the next free one, and the answer says which. A new track is numbered the same way, so a track and a clip can both be `a1`: `track` always names a track, `clip` a clip.
@@ -140,9 +140,9 @@ These need rules or data that are not behind a message yet. An agent that sends 
 
 | Operation | Waits for |
 |---|---|
-| Captions from what is said, words per caption, words | The words of a recording reach the module with the media package; `picture` has the caption rules |
+| Captions from what is said | `text.caption` makes them; the words of a recording come with the next part of the media package |
 | Looking at a frame | The frames come from `reel` in the server (the player) |
-| Templates, and the size, font and colours of a text | The text package. Transitions, effects and masks are `looks`, keyframes and animations `animation`: `guide` with the package's name |
+| Templates, and the size, font and colours of a text | The text package has them (`text.style`, `text.template`). Transitions, effects and masks are `looks`, keyframes and animations `animation`: `guide` lists their topics |
 | The picture of a freeze frame made by the server | `agent.freeze` takes the picture as a file of the project; cutting it out of the video comes with the media package |
 | Speed points by hand, playing backwards | The rules are in `timeline` (`add_speed_point`, `reverse`); backwards needs a file made by the server |
 | An answer to a note | `timeline` has no rule that adds one |

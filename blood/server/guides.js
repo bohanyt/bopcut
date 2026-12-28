@@ -9,8 +9,9 @@
 // `[no text] ...` only while there is none: what another package will do is said in one line until
 // it does, so that a model does not search.
 //
-// A feature package without such a file that has a message `kinds` explains itself: its name is
-// a topic, and the text is what `NAME.kinds` says (agents.js asks the module for it).
+// Another package names its topics after its messages, as `== media.add`. The first guide lists
+// them by package ("media: list, add"), and `guide` takes "media.add" as well as "add" where
+// only one package has it.
 //
 // A text here is paid for by every agent that reads it, word by word: say it once, and shortly.
 
@@ -49,9 +50,6 @@ export class Guides {
 	topics = new Map();
 	/** Topic to the operations the checks run before its own. */
 	#before = new Map();
-	/** The feature packages that explain themselves with their message `kinds`. */
-	packages = [];
-
 	add(text, where, packages = []) {
 		for (const [topic, body, before] of topicsOf(text, where, packages)) {
 			if (this.topics.has(topic)) throw Error(`${where}: the topic "${topic}" is there already`);
@@ -83,16 +81,30 @@ export class Guides {
 			.map((line) => JSON.parse(line));
 	}
 
+	/**
+	 * The topics in one line: the agents' own, then those of each other package under its name, so
+	 * that the name is paid for once: "short, new. media: list, add."
+	 */
+	get listed() {
+		const own = this.names.filter((name) => !name.includes("."));
+		const packs = new Map();
+		for (const name of this.names.filter((one) => one.includes("."))) {
+			const at = name.indexOf(".");
+			packs.set(name.slice(0, at), [...(packs.get(name.slice(0, at)) ?? []), name.slice(at + 1)]);
+		}
+		const more = [...packs].map(([pack, topics]) => ` ${pack}: ${topics.join(", ")}.`).join("");
+		return `${own.join(", ")}.${more}${more ? " Ask for one of a package as media.add." : ""}`;
+	}
+
 	/** `{ ok, text }` for a topic; without one, where to start and the topics there are. */
 	get(topic) {
 		const name = String(topic ?? "").trim().toLowerCase().replace(/^agent\./, "");
-		const all = [...this.names, ...this.packages];
-		if (!name || name === "start") return { ok: true, text: `${this.topics.get("start") ?? ""}\nTopics: ${all.join(", ")}.`.trim() };
-		const text = this.topics.get(name);
-		if (text) return { ok: true, topic: name, text };
-		// The module says it: see agents.js.
-		if (this.packages.includes(name)) return { ok: true, topic: name, package: name };
-		return { ok: false, why: `There is no guide "${name}". The topics are: ${all.join(", ")}.` };
+		if (!name || name === "start") return { ok: true, text: `${this.topics.get("start") ?? ""}\nTopics: ${this.listed}`.trim() };
+		// A package's topic by its last part, where only one has it: "zoom" for "animation.zoom".
+		const ends = this.names.filter((one) => one.endsWith(`.${name.replace(/^\./, "")}`));
+		const found = this.topics.has(name) ? name : ends.length === 1 ? ends[0] : null;
+		if (found) return { ok: true, topic: found, text: this.topics.get(found) };
+		return { ok: false, why: `There is no guide "${name}". The topics are: ${this.listed}` };
 	}
 }
 
@@ -107,9 +119,7 @@ export function loadGuides(folder = fileURLToPath(new URL("../", import.meta.url
 	const features = packages.filter((name) => existsSync(`${at}/${name}/messages.blood`));
 	for (const name of packages) {
 		const file = `${at}/${name}/guides.txt`;
-		const messages = `${at}/${name}/messages.blood`;
 		if (existsSync(file)) guides.add(readFileSync(file, "utf8"), `${name}/guides.txt`, features);
-		else if (existsSync(messages) && /^\s*"kinds" => /m.test(readFileSync(messages, "utf8"))) guides.packages.push(name);
 	}
 	return guides;
 }
