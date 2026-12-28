@@ -149,7 +149,8 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - Without a graphics card only the places where a frame differs from the one before are drawn again (`web/draw/changes.js`). `editor.drawWhole()` draws all of it, and a check compares the two pictures.
 - A control that shows no name, or only a part of it, says its name in a tip (`web/tips.js`).
 - A switched-off button is not among the controls of the page. In a check, ask `page.offers(name)`.
-- What the page has to know: `Editor.report` after every frame, `plays` for the preview, `wishes` for files only the page can make. What it tells is `News`. A new number in the report goes in `REPORT` of `web/bridge.js` too.
+- What the page has to know: `Editor.report` after every frame, the frames and sounds of `film.blood` for the preview (`plays` where there is no WebGPU), `wishes` for files only the page can make. What it tells is `News`. A new number in the report goes in `REPORT` of `web/bridge.js` too.
+- The preview: `web/screen.js` shows the open scene with `web/sources/show.js`, and the playhead follows the sound. Every window of the module has a `Show` and a canvas of its own (`openFilm` in `web/bridge.js`). Without WebGPU `web/player.js` plays the files as they are. The subject `film` of the checks is the only one with the real drawer.
 - `?project=<folder>` opens `project.json` of a folder on the same server, with its files as `media.json` lists them (`web/projects.js`). `?shared=<id>` opens a project of the server of the steps.
 - Every change of the project is a call through `Editor.session`: see "The interface on this host".
 
@@ -164,7 +165,7 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - A place of the frame is a room the page fills, like the toolbar (`Room` in `parts.blood`, the slots in `frame.blood`). The lines between the places are on the canvas (`draw_hold`); what was dragged is kept as a part of the window, so it holds at any size.
 - When `Laid.acted` goes up the page does what only it can: `act` is "file" (ask for a project file) or "new" (the page in a new tab).
 - A drawing on a button is the page's own (`web/signs.js`). No file of another program is used.
-- Not there yet: the editor does not send `NAME.panel` (`contracts/features.md`), so a place shows the name of its tab and nothing else. The server has no list of its projects, so the page of projects shows the ones this browser opened. The CapCut style's Indonesian names other than "Urungkan" and "Ulangi" are not checked against that program. Its keys A, V, P and N have no tool yet.
+- Not there yet: a tab whose feature answers no panel shows its name and nothing else. The server has no list of its projects, so the page of projects shows the ones this browser opened. The CapCut style's Indonesian names other than "Urungkan" and "Ulangi" are not checked against that program. Its keys A, V, P and N have no tool yet.
 
 ## Text and controls are the page's
 
