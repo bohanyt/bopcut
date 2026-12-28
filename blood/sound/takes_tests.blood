@@ -194,7 +194,7 @@ priv fn at_recorder(now: str) -> str {
 
 test "the tab shows what the recorder does, and a press tells it what to do" {
     let c = talk()
-    assert shown(c, at_recorder(r#"{"phase":"idle"}"#)).starts_with("|text voice=title|button record:open=|button record:files=|tile file:tune=")
+    assert shown(c, at_recorder(r#"{"phase":"idle"}"#)).starts_with("|text voice=title|button record:open=|button record:files=|field find:effect=|field find:music=|space found=|tile file:tune=")
     let ready = shown(c, at_recorder(r#"{"phase":"setup","ready":true,"told":"good","countIn":3,"device":"usb","devices":[{"id":"usb","name":"USB"}]}"#))
     assert ready.starts_with("|text voice=title|choice record:device=usb|choice record:countIn=3|switch record:quieter=|text record:told=quiet|button record:start=|button record:close=|")
     assert shown(c, at_recorder(r#"{"phase":"recording","seconds":61}"#)).contains("|button record:stop=1:01|")

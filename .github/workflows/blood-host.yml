@@ -6,7 +6,8 @@ name: Blood host
 on:
   workflow_dispatch:
   push:
-    branches: [blood, 'blood-*']
+    # Not on blood itself: it only takes commits whose checks passed on blood-gabung.
+    branches: ['blood-*']
 
 permissions:
   contents: read

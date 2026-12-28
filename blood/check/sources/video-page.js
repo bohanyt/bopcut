@@ -1,0 +1,166 @@
+// The page of the video checks: asks for frames as the player would and names the frame that came by its bars.
+
+import { Videos } from "../../web/sources/video.js";
+
+const report = { ready: false };
+window.check = report;
+window.addEventListener("error", (e) => (report.error ??= String(e.message)));
+
+const TICKS = 120000;
+const BARS = 12;
+const address = (kind, name) => `/scratch/media/${name}`;
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+const limited = (work, seconds = 90) => Promise.race([work, new Promise((_, fail) => setTimeout(() => fail(Error(`no answer after ${seconds} s`)), seconds * 1000))]);
+
+let ink = null;
+/** The size of a source's picture and one row of it. */
+function row(source, v = 0.5) {
+	const image = source.image;
+	const width = image.displayWidth ?? image.videoWidth ?? image.width;
+	const height = image.displayHeight ?? image.videoHeight ?? image.height;
+	if (!ink || ink.canvas.width !== width || ink.canvas.height !== height) ink = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true });
+	ink.drawImage(image, 0, 0, width, height);
+	return { width, height, data: ink.getImageData(0, Math.floor(height * v), width, 1).data };
+}
+/** The number a frame carries as light and dark bars. */
+function number(source) {
+	const { width, data } = row(source);
+	let n = 0;
+	for (let i = 0; i < BARS; i++) if (data[Math.floor(((i + 0.5) / BARS) * width) * 4] > 128) n += 1 << i;
+	return n;
+}
+const colour = (source, v) => {
+	const { width, height, data } = row(source, v);
+	return { width, height, colour: [...data.subarray(Math.floor(width / 2) * 4, Math.floor(width / 2) * 4 + 3)] };
+};
+
+/** One frame, exactly: asked for until it is there. */
+async function exactly(videos, asks) {
+	for (let round = 0; round < 6; round++) {
+		videos.begin();
+		const sources = asks.map(([clip, name, seconds]) => videos.frame(clip, name, Math.round(seconds * TICKS)));
+		if (sources.every(Boolean)) return sources;
+		await videos.settled();
+	}
+	videos.begin();
+	return asks.map(([clip, name, seconds]) => videos.frame(clip, name, Math.round(seconds * TICKS)));
+}
+
+/** The frames at `times`, each exactly, one after the other with one decoder. */
+report.exact = ({ name, times, without = false }) =>
+	limited(
+		(async () => {
+			const videos = new Videos({ address, exact: true, without });
+			const numbers = [];
+			const slow = [];
+			let stuck = null;
+			const began = performance.now();
+			for (const t of times) {
+				// A frame that does not come within a few seconds is named with what its decoder held, and the rest is left.
+				const before = performance.now();
+				const got = await Promise.race([exactly(videos, [["a", name, t]]), pause(12000).then(() => null)]);
+				const took = Math.round(performance.now() - before);
+				if (took > 1500) slow.push(`${t}: ${took} ms`);
+				if (!got) {
+					stuck = { time: t, state: videos.state(), stats: { ...videos.stats } };
+					break;
+				}
+				numbers.push(got[0] ? number(got[0]) : null);
+			}
+			const info = stuck ? null : await videos.describe(name);
+			const out = { numbers, slow, stuck, notes: videos.notes.map((n) => n.problem), stats: { ...videos.stats }, info, ms: Math.round(performance.now() - began) };
+			videos.close();
+			return out;
+		})(),
+	);
+
+/** A file that becomes another one while it is open: a frame of it before, and one after. */
+let changing = null;
+report.before = ({ name, time }) =>
+	limited(
+		(async () => {
+			changing = new Videos({ address, exact: true });
+			const [source] = await exactly(changing, [["a", name, time]]);
+			return !!source;
+		})(),
+	);
+report.after = ({ name, time }) =>
+	limited(
+		(async () => {
+			const [source] = await exactly(changing, [["a", name, time]]);
+			const out = { number: source ? number(source) : null, info: await changing.describe(name), notes: changing.notes.map((n) => n.problem) };
+			changing.close();
+			return out;
+		})(),
+	);
+
+/** Two clips of one file in every frame: one goes forward, the other backward. */
+report.two = ({ name, steps }) =>
+	limited(
+		(async () => {
+			const videos = new Videos({ address, exact: true });
+			const out = [];
+			for (let i = 0; i < steps; i++) {
+				const [ta, tb] = [0.1 + i / 30, 2 - i / 30];
+				const [a, b] = await exactly(videos, [["a", name, ta], ["b", name, tb]]);
+				out.push([ta, a ? number(a) : null, tb, b ? number(b) : null]);
+			}
+			const result = { frames: out, stats: { ...videos.stats }, notes: videos.notes.map((n) => n.problem) };
+			videos.close();
+			return result;
+		})(),
+	);
+
+/** Plays for `seconds` by the clock, `rate` seconds of the file for each: what showed when. */
+report.play = ({ name, from, seconds, rate }) =>
+	limited(
+		(async () => {
+			let changes = 0;
+			const videos = new Videos({ address, changed: () => changes++ });
+			// The first picture is waited for, as a player does before it starts.
+			for (let i = 0; i < 300; i++) {
+				videos.begin();
+				if (videos.frame("a", name, Math.round(from * TICKS))) break;
+				await pause(10);
+			}
+			const series = [];
+			const began = performance.now();
+			for (;;) {
+				const passed = (performance.now() - began) / 1000;
+				if (passed > seconds) break;
+				const t = from + rate * passed;
+				videos.begin();
+				const source = videos.frame("a", name, Math.round(t * TICKS));
+				series.push([t, source ? number(source) : null]);
+				await pause(12);
+			}
+			const result = { series, stats: { ...videos.stats }, changes, notes: videos.notes.map((n) => n.problem) };
+			videos.close();
+			return result;
+		})(),
+	);
+
+/** A video that lies on its side: what the reader shows, and what the browser's own player shows. */
+report.side = ({ name }) =>
+	limited(
+		(async () => {
+			const videos = new Videos({ address, exact: true });
+			const [source] = await exactly(videos, [["a", name, 0.5]]);
+			const mine = source ? [colour(source, 0.25), colour(source, 0.75)] : null;
+			const info = await videos.describe(name);
+			const player = document.createElement("video");
+			player.muted = true;
+			player.src = address("media", name);
+			await new Promise((done, fail) => {
+				player.addEventListener("loadeddata", done, { once: true });
+				player.addEventListener("error", () => fail(Error("the browser's player cannot play it")), { once: true });
+			});
+			player.currentTime = 0.5;
+			await new Promise((done) => player.addEventListener("seeked", done, { once: true }));
+			const own = [colour({ image: player }, 0.25), colour({ image: player }, 0.75)];
+			videos.close();
+			return { mine, own, info, notes: videos.notes.map((n) => n.problem) };
+		})(),
+	);
+
+report.ready = true;

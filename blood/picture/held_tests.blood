@@ -1,0 +1,47 @@
+/// The movement of a camera in somebody's hands, against numbers of the editor before this one.
+namespace picture
+
+priv fn hands(like: str, more: Vec<(str, f64)>, seconds: f64) -> str {
+    let params = project.Params.new()
+    if like.starts_with("h1") {
+        params.set("held.like", .Text("video"))
+        params.set("held.curve", .Text(like.clone()))
+    } else {
+        params.set("held.like", .Text(like.clone()))
+    }
+    for (key, value) in more { params.set("held.$key", .Number(value)) }
+    let h = hand_at(params, seconds)
+    "${millionths(h.turn)} ${millionths(h.up)} ${millionths(h.roll)} ${millionths(h.near)}"
+}
+
+priv fn millionths(x: f64) -> i64 { std.f64.round(x * 1000000.0).to_i64() }
+
+/// Three moments, two a second.
+priv const KEPT: str = "h1:2:AAAAAAAAAACWAM7/GQBkACwBnP8yADj/"
+
+test "hands that are calm, that walk and run, and a jolt" {
+    assert hands("calm", [], 1.25) == "-115744 -167021 -111167 3995"
+    assert hands("walk", [("strength", 0.8)], 2.5) == "160757 67505 -135380 -7986"
+    assert hands("run", [("smooth", 0.5), ("start", 3.0)], 0.7) == "1038167 617679 292107 -2822"
+    // It comes at second 1: until then the hands are calm.
+    assert hands("jolt", [("start", 1.0)], 1.1) == "148705 1041424 144931 1319"
+    assert hands("jolt", [("start", 1.0)], 0.9) == "173901 -19011 -41311 975"
+}
+
+test "a movement measured from a video goes through its moments and round again" {
+    assert hands(KEPT, [], 0.0) == "0 0 0 0" && hands(KEPT, [], 0.5) == "1500000 -500000 250000 10000" && hands(KEPT, [], 1.5) == "0 0 0 0"
+    assert hands(KEPT, [], 0.75) == "2531250 -843750 421875 -5625"
+    assert hands("$KEPT:12.5:walk.mp4", [("strength", 2.0)], 1.9) == "2256000 -752000 376000 21440"
+}
+
+test "still without a movement, without strength, and with a curve that is none" {
+    for like in ["none", "dance", "h1:2:AAAA", "h1:0:AAAAAAAAAACWAM7/GQBkACwBnP8yADj/", "h1:2:AAAAAAAAAACWAM7/GQBkACwBnP8yAD!/", "h1", "h1::"] { assert hands(like, [], 1.0) == "0 0 0 0" }
+    assert hands("walk", [("strength", 0.0)], 1.0) == "0 0 0 0"
+}
+
+test "the camera of a 3D scene says where it is turned, and not its curve" {
+    let wanted = "held.turn held.near held.curve held.like"
+    let camera = graphic_of("camera3d", "\"held.like\":\"video\",\"held.curve\":\"$KEPT\"", "")
+    assert said_in_space("graphic", camera, 60000, wanted)? == "held.turn=1.5 held.near=0.01 held.curve=nothing held.like=nothing "
+    assert said_in_space("graphic", graphic_of("camera3d", "", ""), 60000, wanted)? == "held.turn=nothing held.near=nothing held.curve=nothing held.like=nothing "
+}
