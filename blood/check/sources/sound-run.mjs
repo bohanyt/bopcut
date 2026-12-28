@@ -38,9 +38,10 @@ try {
 	const clicks = (name) => offline({ sounds: [{ clip: "c1", name, points: [[0.25, 1, 0], [2.25, 1, 2]] }], from: 0, to: 2.5, measures: [{ kind: "clicks", from: 0, to: 2.5, level: 0.5 }, { kind: "peak", from: 0, to: 0.24 }] });
 	const exact = await clicks("clicks.wav");
 	t.check(exact.measures[0].join(" ") === "12000 36000 60000 84000" && exact.measures[1] === 0, "clicks of a plain file land on their samples", exact.measures[0].join(" "));
-	const packed = await clicks("clicks.m4a");
+	// A compressed file cannot hold a click in its very first samples, so that one is left out of the stretch.
+	const packed = await offline({ sounds: [{ clip: "c1", name: "clicks.m4a", points: [[0, 1, 0.25], [2.5, 1, 2.75]] }], from: 0, to: 2.5, measures: [{ kind: "clicks", from: 0, to: 2.5, level: 0.4 }] });
 	const off = packed.measures[0].map((at, i) => at - (12000 + 24000 * i));
-	t.check(packed.measures[0].length === 4 && off.every((n) => Math.abs(n) <= 48), "clicks of a compressed file land within a millisecond", `${off.join(" ")} samples off ${packed.notes.join(" ")}`);
+	t.check(packed.measures[0].length === 5 && off.every((n) => Math.abs(n) <= 48), "clicks of a compressed file land within a millisecond", `${off.join(" ")} samples off (${packed.measures[0].join(" ")}) ${packed.notes.join(" ")}`);
 
 	// Effects: the equalizer is built of the browser's filters, for a clip and for a track.
 	const level = async (more, sounds = null) => (await offline({ sounds: sounds ?? [tone([[0, 1, 0], [2, 1, 2]], more)], from: 0, to: 2, measures: [{ kind: "rms", from: 1, to: 2 }], halving: more.halving })).measures[0];

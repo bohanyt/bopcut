@@ -52,12 +52,23 @@ report.exact = ({ name, times, without = false }) =>
 		(async () => {
 			const videos = new Videos({ address, exact: true, without });
 			const numbers = [];
+			const slow = [];
+			let stuck = null;
 			const began = performance.now();
 			for (const t of times) {
-				const [source] = await exactly(videos, [["a", name, t]]);
-				numbers.push(source ? number(source) : null);
+				// A frame that does not come within a few seconds is named with what its decoder held, and the rest is left.
+				const before = performance.now();
+				const got = await Promise.race([exactly(videos, [["a", name, t]]), pause(12000).then(() => null)]);
+				const took = Math.round(performance.now() - before);
+				if (took > 1500) slow.push(`${t}: ${took} ms`);
+				if (!got) {
+					stuck = { time: t, state: videos.state(), stats: { ...videos.stats } };
+					break;
+				}
+				numbers.push(got[0] ? number(got[0]) : null);
 			}
-			const out = { numbers, notes: videos.notes.map((n) => n.problem), stats: { ...videos.stats }, info: await videos.describe(name), ms: Math.round(performance.now() - began) };
+			const info = stuck ? null : await videos.describe(name);
+			const out = { numbers, slow, stuck, notes: videos.notes.map((n) => n.problem), stats: { ...videos.stats }, info, ms: Math.round(performance.now() - began) };
 			videos.close();
 			return out;
 		})(),

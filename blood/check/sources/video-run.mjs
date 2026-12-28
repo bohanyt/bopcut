@@ -23,55 +23,87 @@ const steadily = (time) => Math.min(89, Math.floor(time * 30 + 1e-4));
 const unevenly = (time) => Math.min(50, time < 1 ? Math.floor(time * 30 + 1e-4) : 30 + Math.floor((time - 1) * 10 + 1e-4));
 try {
 	const exact = (what) => tab.evaluate((x) => window.check.exact(x), what);
+	// One part that fails or hangs does not keep the others from being asked.
+	const part = async (what, work) => {
+		try {
+			await work();
+		} catch (e) {
+			t.fail(`${what}: ${String(e?.stack ?? e).slice(0, 600)}`);
+		}
+	};
+	/** What took long, and what a decoder held when a frame did not come. */
+	const told = (out) => `${out.slow?.length ? ` slow: ${out.slow.join(", ")};` : ""}${out.stuck ? ` STUCK at ${out.stuck.time}: ${JSON.stringify(out.stuck)}` : ""}`;
 	const jumps = [0, 0.01, 1 / 30, 0.5, 0.998, 1, 2.5, 2.9667, 2.99, 3.5, 0.2, 1.2334];
 	for (const name of ["steady.mp4", "steady.webm"]) {
-		const out = await exact({ name, times: jumps });
-		const want = jumps.map(steadily);
-		t.check(out.numbers.join(" ") === want.join(" "), `${name}: the frame of each time, in any order`, `${out.numbers.join(" ")}${out.numbers.join(" ") === want.join(" ") ? "" : ` and not ${want.join(" ")}`}; ${JSON.stringify(out.info)} ${JSON.stringify(out.stats)} ${out.ms} ms ${out.notes.join(" ")}`);
-		const inOrder = Array.from({ length: 90 }, (_, i) => i / 30);
-		const all = await exact({ name, times: inOrder });
-		const wrong = all.numbers.filter((n, i) => n !== i).length;
-		t.check(wrong === 0 && all.stats.lookups <= 1 && all.stats.decoded <= 100, `${name}: all 90 frames in order, each decoded once`, `${wrong} wrong, ${all.stats.lookups} look-ups, ${all.stats.decoded} frames decoded, ${all.ms} ms`);
-		const backTimes = Array.from({ length: 46 }, (_, i) => 2 - i / 30);
-		const back = await exact({ name, times: backTimes });
-		const wrongBack = back.numbers.filter((n, i) => n !== steadily(backTimes[i])).length;
-		t.check(wrongBack === 0, `${name}: 46 frames backwards, each exactly`, `${wrongBack} wrong, ${back.stats.lookups} look-ups, ${back.stats.decoded} frames decoded, ${back.ms} ms`);
+		await part(`${name}, jumps`, async () => {
+			const out = await exact({ name, times: jumps });
+			const want = jumps.map(steadily);
+			t.check(out.numbers.join(" ") === want.join(" "), `${name}: the frame of each time, in any order`, `${out.numbers.join(" ")}${out.numbers.join(" ") === want.join(" ") ? "" : ` and not ${want.join(" ")}`}; ${JSON.stringify(out.info)} ${JSON.stringify(out.stats)} ${out.ms} ms ${out.notes.join(" ")}${told(out)}`);
+		});
+		await part(`${name}, in order`, async () => {
+			const inOrder = Array.from({ length: 90 }, (_, i) => i / 30);
+			const all = await exact({ name, times: inOrder });
+			const wrong = all.numbers.filter((n, i) => n !== i).length;
+			t.check(wrong === 0 && all.stats.lookups <= 1 && all.stats.decoded <= 100, `${name}: all 90 frames in order, each decoded once`, `${wrong} wrong, ${all.stats.lookups} look-ups, ${all.stats.decoded} frames decoded, ${all.ms} ms ${all.notes.join(" ")}${told(all)}`);
+		});
+		await part(`${name}, backwards`, async () => {
+			const backTimes = Array.from({ length: 46 }, (_, i) => 2 - i / 30);
+			const back = await exact({ name, times: backTimes });
+			const wrongBack = back.numbers.filter((n, i) => n !== steadily(backTimes[i])).length;
+			t.check(wrongBack === 0, `${name}: 46 frames backwards, each exactly`, `${wrongBack} wrong, ${back.stats.lookups} look-ups, ${back.stats.decoded} frames decoded, ${back.ms} ms ${back.notes.join(" ")}${told(back)}`);
+		});
 	}
-	const unevenTimes = [0, 0.5, 0.99, 1, 1.05, 1.1, 1.95, 2, 2.96, 3];
-	const uneven = await exact({ name: "uneven.mp4", times: unevenTimes });
-	t.check(uneven.numbers.join(" ") === unevenTimes.map(unevenly).join(" "), "frames that come unevenly: the last one that began", `${uneven.numbers.join(" ")} of ${unevenTimes.map(unevenly).join(" ")}; ${JSON.stringify(uneven.info)}`);
+	await part("uneven.mp4", async () => {
+		const unevenTimes = [0, 0.5, 0.99, 1, 1.05, 1.1, 1.95, 2, 2.96, 3];
+		const uneven = await exact({ name: "uneven.mp4", times: unevenTimes });
+		t.check(uneven.numbers.join(" ") === unevenTimes.map(unevenly).join(" "), "frames that come unevenly: the last one that began", `${uneven.numbers.join(" ")} of ${unevenTimes.map(unevenly).join(" ")}; ${JSON.stringify(uneven.info)}${told(uneven)}`);
+	});
 
-	const two = await tab.evaluate((x) => window.check.two(x), { name: "steady.mp4", steps: 24 });
-	const wrongTwo = two.frames.filter(([ta, a, tb, b]) => a !== steadily(ta) || b !== steadily(tb)).length;
-	t.check(wrongTwo === 0, "two clips of one file at once, one forward and one backward", `${wrongTwo} of 48 wrong, ${JSON.stringify(two.stats)} ${two.notes.join(" ")}`);
+	await part("two clips", async () => {
+		const two = await tab.evaluate((x) => window.check.two(x), { name: "steady.mp4", steps: 24 });
+		const wrongTwo = two.frames.filter(([ta, a, tb, b]) => a !== steadily(ta) || b !== steadily(tb)).length;
+		t.check(wrongTwo === 0, "two clips of one file at once, one forward and one backward", `${wrongTwo} of 48 wrong, ${JSON.stringify(two.stats)} ${two.notes.join(" ")}`);
+	});
 
 	// Playing by the clock: how far the picture is behind the time.
 	for (const [rate, from, least, by] of [[1, 0.2, 0.9, 1], [2, 0.2, 0.85, 2], [-1, 2.6, 0.6, 3]]) {
-		const out = await tab.evaluate((x) => window.check.play(x), { name: "steady.mp4", from, seconds: rate === 2 ? 1.2 : 2.2, rate });
-		const lates = out.series.map(([time, n]) => (n === null ? 99 : Math.abs(steadily(Math.max(0, time)) - n)));
-		const close = lates.filter((late) => late <= by).length / lates.length;
-		const worst = Math.max(...lates);
-		t.check(close >= least && worst < 99, `playing at ${rate} times: the picture keeps up`, `${(close * 100).toFixed(0)} % of ${lates.length} looks within ${by} frames, the worst ${worst} off, ${JSON.stringify(out.stats)}, told of a new frame ${out.changes} times ${out.notes.join(" ")}`);
+		await part(`playing at ${rate} times`, async () => {
+			const out = await tab.evaluate((x) => window.check.play(x), { name: "steady.mp4", from, seconds: rate === 2 ? 1.2 : 2.2, rate });
+			const lates = out.series.map(([time, n]) => (n === null ? 99 : Math.abs(steadily(Math.max(0, time)) - n)));
+			const close = lates.filter((late) => late <= by).length / lates.length;
+			const worst = Math.max(...lates);
+			t.check(close >= least && worst < 99, `playing at ${rate} times: the picture keeps up`, `${(close * 100).toFixed(0)} % of ${lates.length} looks within ${by} frames, the worst ${worst} off, ${JSON.stringify(out.stats)}, told of a new frame ${out.changes} times ${out.notes.join(" ")}`);
+		});
 	}
 
-	const side = await tab.evaluate((x) => window.check.side(x), { name: "side.mp4" });
-	const same = side.mine && side.mine.every((m, i) => m.width === side.own[i].width && m.height === side.own[i].height && m.colour.every((v, k) => Math.abs(v - side.own[i].colour[k]) < 50));
-	t.check(same && side.mine[0].width === 180 && side.mine[0].height === 320 && side.info.turned, "a video that lies on its side stands as the browser's own player shows it", JSON.stringify(side));
+	await part("side.mp4", async () => {
+		const side = await tab.evaluate((x) => window.check.side(x), { name: "side.mp4" });
+		const same = side.mine && side.mine.every((m, i) => m.width === side.own[i].width && m.height === side.own[i].height && m.colour.every((v, k) => Math.abs(v - side.own[i].colour[k]) < 50));
+		t.check(same && side.mine[0].width === 180 && side.mine[0].height === 320 && side.info.turned, "a video that lies on its side stands as the browser's own player shows it", JSON.stringify(side));
+	});
 
-	const bad = await exact({ name: "damaged.mp4", times: [0.2, 1.4, 1.7, 2, 2.9] });
-	t.check(bad.numbers[0] === 6 && (bad.notes.length > 0 || bad.numbers[4] === 87), "a file with a damaged stretch: the start shows, nothing hangs, and what cannot show says so", `${bad.numbers.join(" ")} (whole it would be 6 42 51 60 87), ${bad.ms} ms; ${bad.notes.join(" ") || "no note: the decoder made pictures of the damage"}`);
+	await part("damaged.mp4", async () => {
+		const bad = await exact({ name: "damaged.mp4", times: [0.2, 1.4, 1.7, 2, 2.9] });
+		t.check(bad.numbers[0] === 6 && (bad.notes.length > 0 || bad.numbers[4] === 87), "a file with a damaged stretch: the start shows, nothing hangs, and what cannot show says so", `${bad.numbers.join(" ")} (whole it would be 6 42 51 60 87), ${bad.ms} ms; ${bad.notes.join(" ") || "no note: the decoder made pictures of the damage"}${told(bad)}`);
+	});
 	for (const name of ["cut.mp4", "missing.mp4"]) {
-		const out = await exact({ name, times: [0.5, 1] });
-		t.check(out.numbers.every((n) => n === null) && out.notes.length === 1 && out.notes[0].startsWith("This video cannot be read"), `${name} is left out and says why`, out.notes.join(" "));
+		await part(name, async () => {
+			const out = await exact({ name, times: [0.5, 1] });
+			t.check(out.numbers.every((n) => n === null) && out.notes.length === 1 && out.notes[0].startsWith("This video cannot be read"), `${name} is left out and says why`, out.notes.join(" "));
+		});
 	}
-	const plain = await exact({ name: "steady.mp4", times: [0.5, 1, 2.5, 0.2], without: true });
-	const off = plain.numbers.map((n, i) => (n === null ? 99 : Math.abs(n - steadily([0.5, 1, 2.5, 0.2][i]))));
-	t.check(Math.max(...off) <= 1 && plain.notes.some((n) => n.includes("cannot read the frames")), "without WebCodecs the browser's own player shows it, and it is said", `${plain.numbers.join(" ")} of 15 30 75 6; ${plain.notes.join(" ")}`);
+	await part("without WebCodecs", async () => {
+		const plain = await exact({ name: "steady.mp4", times: [0.5, 1, 2.5, 0.2], without: true });
+		const off = plain.numbers.map((n, i) => (n === null ? 99 : Math.abs(n - steadily([0.5, 1, 2.5, 0.2][i]))));
+		t.check(Math.max(...off) <= 1 && plain.notes.some((n) => n.includes("cannot read the frames")), "without WebCodecs the browser's own player shows it, and it is said", `${plain.numbers.join(" ")} of 15 30 75 6; ${plain.notes.join(" ")}${told(plain)}`);
+	});
 
-	const before = asked.get("/scratch/media/long.mp4")?.bytes ?? 0;
-	const far = await exact({ name: "long.mp4", times: [20] });
-	const count = asked.get("/scratch/media/long.mp4") ?? { bytes: 0, requests: 0, size: 1 };
-	t.check(far.numbers[0] !== null && count.bytes - before < count.size * 0.5, "one frame from the middle of a larger file fetches a part of it", `${((count.bytes - before) / 1e6).toFixed(2)} MB of ${(count.size / 1e6).toFixed(2)} MB in ${count.requests} requests, ${far.ms} ms`);
+	await part("long.mp4", async () => {
+		const before = asked.get("/scratch/media/long.mp4")?.bytes ?? 0;
+		const far = await exact({ name: "long.mp4", times: [20] });
+		const count = asked.get("/scratch/media/long.mp4") ?? { bytes: 0, requests: 0, size: 1 };
+		t.check(far.numbers[0] !== null && count.bytes - before < count.size * 0.5, "one frame from the middle of a larger file fetches a part of it", `${((count.bytes - before) / 1e6).toFixed(2)} MB of ${(count.size / 1e6).toFixed(2)} MB in ${count.requests} requests, ${far.ms} ms${told(far)}`);
+	});
 } catch (e) {
 	t.fail(String(e?.stack ?? e).slice(0, 2000));
 	console.log(said.slice(-20).join("\n"));

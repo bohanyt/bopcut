@@ -127,6 +127,26 @@ export class Videos {
 		return file.state === "open" || file.state === "plain" ? { width: file.width, height: file.height, seconds: file.seconds, turned: file.turned } : null;
 	}
 
+	/** For the checks, and for who looks into a picture that does not come: what each decoder holds and waits for. */
+	state() {
+		return [...this.#readers].map(([key, r]) => ({
+			key,
+			file: r.file.state,
+			want: r.want,
+			have: r.have.map((sample) => sample.timestamp),
+			at: r.at,
+			shown: r.shown,
+			isEnded: r.ended,
+			isDecoding: r.pump !== null,
+			isSeeking: r.seeking,
+			isFetching: r.fetching,
+			isBackwards: r.back,
+			bad: r.badUntil === null ? null : [r.badFrom, r.badUntil],
+			exactFor: r.exactFor,
+			isAwaited: r.waiter !== null,
+		}));
+	}
+
 	/** Lets go of every decoder, frame and file. */
 	close() {
 		for (const reader of this.#readers.values()) this.#let(reader);
