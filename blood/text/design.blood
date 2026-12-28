@@ -88,7 +88,7 @@ priv fn build(d: Design, frame: project.Size, length: tempo.Time, id: str, prefi
     let t = project.Template { name: d.id.clone(), frame: .Some(frame), lead_in: tempo.Time.seconds(LEAD_IN), lead_out: tempo.Time.seconds(LEAD_OUT) }
     let accent = project.TemplateField { id: "accent", name: "Accent" }
     let paper = project.TemplateField { id: "paper", name: "Plate" }
-    for slot in [d.second, d.first] {
+    for slot in [d.second.clone(), d.first.clone()] {
         let is_first = slot.field == d.first.field
         let clip = "${prefix}.${slot.field}"
         // Late by a part of the start, so that a short one still ends with the others.

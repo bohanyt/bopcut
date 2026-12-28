@@ -203,7 +203,7 @@ priv fn save_style(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     let same = if c.params.get_view(key) is .Some(.Json(old)) { old == json } else { false }
     if !same { edits.push(project.Edit.set_param(s.id, id, key, .Some(.Json(json)))) }
     if feature.flag(ask, "default") is .Some(on) {
-        if on { edits.append_move(choose(p, s, id, name)) } else if chosen_style(p) == .Some(name) { edits.append_move(choose(p, s, "", "")) }
+        if on { edits.append_move(choose(p, s, id, name)) } else if (chosen_style(p) ?? "") == name { edits.append_move(choose(p, s, "", "")) }
     }
     let v = feature.Values.new()
     v.text("style", name)
@@ -243,7 +243,7 @@ priv fn forget_style(ask: std.json.DocNode, p: project.Project) -> feature.Reply
     let name = feature.text(ask, "name") ?? fail stop("\"name\" is missing. ${have}")
     if !names.contains(name) { fail stop("There is no saved style \"${name}\". ${have}") }
     let edits = without_saved(p, name, "")
-    if chosen_style(p) == .Some(name) { if p.scenes.get_view(0) is .Some(s) { edits.append_move(choose(p, s, "", "")) } }
+    if (chosen_style(p) ?? "") == name { if p.scenes.get_view(0) is .Some(s) { edits.append_move(choose(p, s, "", "")) } }
     let v = feature.Values.new()
     v.text("forgotten", name)
     step(ask, p, "Forget style", move edits, v)?

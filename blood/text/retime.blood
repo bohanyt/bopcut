@@ -384,7 +384,9 @@ priv fn split_caption(ask: std.json.DocNode, p: project.Project) -> feature.Repl
     v.text("left", id)
     v.text("right", right.id)
     let edits = caption_edits(s, c, left)
-    edits.push(project.Edit.insert_clip(s.id, s.track_of(id) ?? "", move right, .None))
+    let row = s.track_of(id) ?? ""
+    let on = "${row}"
+    edits.push(project.Edit.insert_clip(s.id, on, move right, .None))
     step(ask, p, "Split caption", move edits, v)?
 }
 
@@ -397,7 +399,8 @@ priv fn merge_captions(ask: std.json.DocNode, p: project.Project) -> feature.Rep
     if !is_caption(c) { fail stop("The text \"${id}\" is no caption. Send text.fix with all its words, and agent.delete for the other one.") }
     let on = s.track_of(id) ?? ""
     let later = in_time(s, { d => d.start >= c.start && d.id != id && (s.track_of(d.id) ?? "") == on })
-    let next = later.get_view(0) ?? fail stop("\"${id}\" is the last caption of its track. Send the id of the one before it.")
+    let after = later.get_view(0) ?? fail stop("\"${id}\" is the last caption of its track. Send the id of the one before it.")
+    let next = "${after}"
     let d = s.clip(next) ?? fail stop(no_text(s, next))
     if !is_caption(d) || d.links.caption_of != c.links.caption_of { fail stop("The next one, \"${next}\", is not a caption of the same recording. Send the id of another caption.") }
     if is_shut(s, d) { fail stop(shut_line(next)) }

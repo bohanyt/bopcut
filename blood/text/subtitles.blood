@@ -279,7 +279,7 @@ priv fn tag_at(text: str, at: u64) -> Option<Tag> {
         return .Some(Tag { at: .None, end: at + n + 1 })
     }
     let n = rest.find(">") catch { NotFound => return .None }
-    let inside = rest[1..n]
+    let inside = "${rest[1..n]}"
     if clock_of(inside) is .Some(time) { return .Some(Tag { at: .Some(time), end: at + n + 1 }) }
     let name = ""
     for c in inside.replace("/", "").chars() { if std.text.is_alphanumeric(c) { std.text.push_char(mut name, c) } else { break } }
