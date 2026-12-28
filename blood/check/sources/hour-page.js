@@ -4,7 +4,8 @@
 import { held } from "./counts.js";
 import { Room } from "../../web/frame/read.js";
 import { openFilm, Show } from "../../web/sources/show.js";
-import { address as fileAt, BARS, limited, TICKS } from "./readers.js";
+import { Videos } from "../../web/sources/video.js";
+import { address as fileAt, BARS, limited, numberOf, TICKS } from "./readers.js";
 
 const report = { ready: false };
 window.check = report;
@@ -267,6 +268,37 @@ report.exact = ({ seconds }) =>
 		})(),
 	);
 
+/** What a file and its light copy show at the same times of the file, each looked up for itself. */
+report.late = ({ file, copy, times }) =>
+	limited(
+		(async () => {
+			const videos = new Videos({ address: (kind) => fileAt("media", kind === "light" ? copy : file) });
+			const frame = async (seconds, width) => {
+				for (let i = 0; i < 400; i++) {
+					videos.begin();
+					const source = videos.frame("a", file, Math.round(seconds * TICKS));
+					const reader = videos.state().find((one) => one.key.endsWith("|light") === width < 3840);
+					if (source && reader?.exactFor === seconds && (source.image.displayWidth ?? source.image.width) === width) return numberOf(source);
+					await pause(10);
+				}
+				return { n: null };
+			};
+			const out = [];
+			try {
+				videos.pace = "still";
+				await frame(times[0], 3840);
+				for (const seconds of times) {
+					videos.pace = "play";
+					const light = await frame(seconds, 1280);
+					videos.pace = "still";
+					out.push({ light, own: await frame(seconds, 3840) });
+				}
+			} finally {
+				videos.close();
+			}
+			return out;
+		})(),
+	);
 report.notes = () => show.notes;
 
 report.end = async () => {

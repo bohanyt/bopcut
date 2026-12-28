@@ -16,6 +16,8 @@ const h264 = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart
 make(["-f", "lavfi", "-i", `color=black:s=320x180:r=${FPS}:d=${LARGE},format=gray,geq=lum='255*mod(floor(N/pow(2,floor(X*12/W))),2)'`, "-vf", "scale=3840:2160:flags=neighbor", "-preset", "ultrafast", "-g", "60", "-bf", "2", ...h264, media("large-0.mp4")]);
 // As the server makes them, but for the red mark in a corner that says which one is seen.
 make(["-i", media("large-0.mp4"), "-vf", "scale=1280:720,drawbox=x=0:y=648:w=64:h=72:color=red:t=fill", "-fps_mode", "passthrough", "-preset", "veryfast", "-g", "15", "-bf", "0", ...h264, media("small-0.mp4")]);
+// A recording that begins at 5 seconds, with a copy that does. Clips of it are counted from its own clock.
+for (const name of ["large", "small"]) make(["-i", media(`${name}-0.mp4`), "-c", "copy", "-t", "12", "-output_ts_offset", "5", "-avoid_negative_ts", "disabled", "-movflags", "+faststart", media(`${name}-late.mp4`)]);
 for (const i of [1, 2]) for (const name of ["large", "small"]) fs.linkSync(media(`${name}-0.mp4`), media(`${name}-${i}.mp4`));
 
 const files = [...[0, 1, 2].map((i) => ({ id: `large-${i}.mp4`, width: 3840, height: 2160 })), { id: "long.wav" }];
@@ -40,7 +42,7 @@ async function run(name, hasCopies) {
 			out.jumps.push(...(await ask("jumps", [film.at(any(i + 100, film.seconds * FPS))])));
 			all.push({ when: `jump ${i + 1}`, ...(await memory()) });
 		}
-		await new Promise((done) => setTimeout(done, 2500));
+		await new Promise((done) => setTimeout(done, 5500));
 		all.push({ when: "at rest", ...(await memory()) });
 		const most = (key) => Math.max(...all.map((one) => one[key]));
 		const ms = out.jumps.map((one) => one.ms);
@@ -80,6 +82,18 @@ async function run(name, hasCopies) {
 			await ask("light", copies);
 			const back = await ask("drag", { places: Array.from({ length: 50 }, (_, i) => 5 + i * 0.35) });
 			t.check(back.light > 0, "one that is there later is used from then on", `${back.light} of ${back.all}`);
+		}
+		if (hasCopies) {
+			const late = await ask("late", { file: "large-late.mp4", copy: "small-late.mp4", times: [5, 5.5, 7.2, 11, 16.9] });
+			t.check(late.every((one) => one.own.n !== null && one.own.n === one.light.n && one.light.width === 1280 && one.own.width === 3840) && late[1].own.n === 15, "a file that begins at 5 seconds and its copy show the same frames", JSON.stringify(late.map((one) => [one.own.n, one.light.n])));
+			// The copies are thrown away while they play.
+			await ask("light", copies);
+			const playing = ask("playLight", { from: 2, seconds: 8 });
+			await new Promise((done) => setTimeout(done, 1500));
+			for (const i of [0, 1, 2]) fs.rmSync(media(`small-${i}.mp4`));
+			const thrown = await playing;
+			const after = await ask("jumps", [1, 7, 13, 19].map((second) => film.at(second * FPS + 7)));
+			t.check(after.every((one) => one.right) && !after.at(-1).last.isLight && !(await ask("notes")).length, "copies that go away while they play: the files go on", `${thrown.looks.map((one) => (one ? "l" : "f")).join("")}, then ${after.map((one) => round(one.ms)).join(", ")} ms`);
 		}
 		const left = await ask("end");
 		t.check(left.frames === 0 && left.decoders === 0, `${name}: nothing is left when it is closed`, JSON.stringify(left));
