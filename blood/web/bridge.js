@@ -243,7 +243,7 @@ function adopt() {
 /** The host of the open project. */
 export const projectHost = () => host;
 
-/** Calls `listener(answer)` for every answer to a call the editor made itself, as the host gives its own. */
+/** Calls `listener(answer)` for every answer to a call the editor made itself, as the host gives its own, with the `name` of the call. */
 export function onMade(listener) {
 	onSent.add(listener);
 }

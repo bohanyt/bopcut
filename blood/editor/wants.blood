@@ -5,6 +5,7 @@ namespace editor
 
 /// The fields a message wants. "words" are those of every file ("spoken" in `wants.txt`), "heard" the seconds listened to. "sizes" are how large the
 /// selected texts are drawn, which only the page knows: `{"CLIP":[width,height]}` in pixels of the frame at scale 1.
+/// "library" is what the package keeps for the person beside all projects, told as "library.text".
 /// "recorder" is what the recorder of a voice does now, "finding" what a search for sounds found.
 priv fn wanted_by(message: str) -> Vec<str> {
     let out: Vec<str> = match message {
@@ -28,7 +29,9 @@ priv fn wanted_by(message: str) -> Vec<str> {
         "sound.panel" => ["media", "recorder", "finding"],
         "sound.press" => ["media", "recorder", "finding"],
         "sound.typed" => ["recorder", "finding"],
-        "text.press" => ["heard", "media", "words"],
+        "text.panel" => ["library"],
+        "text.press" => ["heard", "library", "media", "words"],
+        "text.typed" => ["library"],
         _ => [],
     }
     out
@@ -37,7 +40,8 @@ priv fn wanted_by(message: str) -> Vec<str> {
 /// Those fields as JSON that goes on after others, as far as the page told them.
 fn Editor.given(s: Editor, message: str) -> str {
     let out = ""
-    for field in wanted_by(message) { if s.known.get_view(field) is .Some(json) { out = "$out,\"$field\":$json" } }
+    let pack = message[0..message.find(".") ?? 0]
+    for field in wanted_by(message) { if s.known.get_view(if field == "library" { "library.$pack" } else { field.clone() }) is .Some(json) { out = "$out,\"$field\":$json" } }
     out
 }
 

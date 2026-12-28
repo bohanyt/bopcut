@@ -49,9 +49,11 @@ export function exportDialog(surface, view) {
 	const form = make("div", { className: "panel" });
 	const line = make("p", { className: "text line" });
 	const looks = make("div", { className: "looks" });
+	/** After an export: what goes with the file where it is posted. */
+	const texts = make("div", { className: "texts" });
 	const bar = make("progress", { max: 1, value: 0, hidden: true });
 	const go = make("button", { type: "button", className: "go" }, make("span", { className: "label" }));
-	const dialog = make("dialog", { id: "export" }, make("header", {}, title, close), make("div", { className: "inside" }, form, looks), make("footer", {}, line, bar, go));
+	const dialog = make("dialog", { id: "export" }, make("header", {}, title, close), make("div", { className: "inside" }, form, looks, texts), make("footer", {}, line, bar, go));
 	dialog.setAttribute("aria-labelledby", title.id);
 	line.setAttribute("role", "status");
 	document.body.append(dialog);
@@ -144,8 +146,6 @@ export function exportDialog(surface, view) {
 			parts.push({ kind: "switch", key: "skip", label: say("Skip the empty start", "Lewati awal yang kosong"), side: choice.skip ? "on" : "" });
 		const extras = [
 			[plan?.subtitles, "subtitles", say("Subtitles (SRT)", "Subtitle (SRT)")],
-			[plan?.chapters, "chapters", say("Copy chapters", "Salin bab")],
-			[credits().length > 0, "credits", say("Copy credits", "Salin kredit")],
 		];
 		for (const [there, key, label] of extras) if (there) parts.push({ kind: "button", key, label });
 		panel.show("export", parts);
@@ -160,18 +160,30 @@ export function exportDialog(surface, view) {
 			.map(({ name, credit: { by, licence, page } }) => [by ? `${name} (${by})` : name, licence, page].filter(Boolean).join(", "));
 	}
 
-	const copy = async (text) => {
-		await navigator.clipboard.writeText(text);
-		line.textContent = say("Copied", "Disalin");
-	};
+	function showTexts({ chapters, credits: named = credits().join("\n") }) {
+		const both = [[say("Chapters", "Bab"), chapters], [say("Credits", "Kredit"), named]].filter(([, text]) => text);
+		texts.replaceChildren(
+			...both.map(([name, text]) => {
+				const copy = make("button", { type: "button", textContent: say("Copy", "Salin"), ariaLabel: `${say("Copy", "Salin")}: ${name}` });
+				copy.addEventListener("click", async () => {
+					try {
+						await navigator.clipboard.writeText(text);
+						line.textContent = say("Copied", "Disalin");
+					} catch (error) {
+						line.textContent = error.message;
+					}
+				});
+				return make("section", {}, make("div", {}, make("h3", { textContent: name }), copy), make("pre", { textContent: text }));
+			}),
+		);
+		texts.scrollIntoView({ block: "nearest" });
+	}
 	const EXTRAS = {
 		async subtitles() {
 			const { do: name, ...fields } = plan.subtitles;
 			const { text } = await answerOf(name, fields);
 			saveAs(new Blob([text], { type: "application/x-subrip" }), plan.file.replace(/\.\w+$/, ".srt"));
 		},
-		chapters: () => copy(plan.chapters),
-		credits: () => copy(credits().join("\n")),
 	};
 
 	/** What is worth a look before. A later question wins. */
@@ -204,7 +216,9 @@ export function exportDialog(surface, view) {
 			// A missing file is among what is worth a look, and holds nothing back.
 			const fields = { as, allowMissing: true, ...partOf(), ...(name.trim() && { name }), ...(as !== "gif" && { subtitles: "srt" }) };
 			for (const key of ASKED[as]) if (choice[key]) fields[key] = Number(choice[key]) || choice[key];
-			const made = await ask("export.plan", { ...ownFiles(), ...fields });
+			let made = await ask("export.plan", { ...ownFiles(), ...fields });
+			// Chapters and subtitles count from where the file begins.
+			if (made.emptyStart && choice.skip) made = { ...(await ask("export.plan", { ...ownFiles(), ...fields, from: made.emptyStart })), emptyStart: made.emptyStart, file: made.file };
 			if (mine !== asked) return;
 			plan = made;
 		} catch (error) {
@@ -227,6 +241,7 @@ export function exportDialog(surface, view) {
 			line.textContent = "";
 			choice = { ...choice, name: "", size: "", fps: "", width: "", part: "all" };
 			looks.replaceChildren();
+			texts.replaceChildren();
 		}
 		draw();
 		dialog.showModal();
@@ -262,6 +277,7 @@ export function exportDialog(surface, view) {
 		}
 		writing = new AbortController();
 		bar.value = 0;
+		texts.replaceChildren();
 		line.textContent = say("Getting ready", "Bersiap");
 		draw();
 		const [top, under] = mine.fps ?? [30, 1];
@@ -269,11 +285,10 @@ export function exportDialog(surface, view) {
 		try {
 			film = await frozenFilm(media.facts());
 			keepVersion("export").catch((error) => console.info(`No version kept: ${error.message}`));
-			const from = choice.skip && mine.emptyStart ? mine.emptyStart : mine.from;
 			const made = await view.export({
 				film,
 				as: mine.as,
-				from,
+				from: mine.from,
 				to: mine.to,
 				...(mine.width && { width: mine.width, height: mine.height, fps: top / under }),
 				bitrate: mine.bitrate,
@@ -291,6 +306,7 @@ export function exportDialog(surface, view) {
 			});
 			if (made.bytes) saveAs(new Blob([made.bytes], { type: TYPES[mine.as] }), mine.file);
 			line.textContent = say(`Done: ${mine.file}, ${sizeOf(made.size)}`, `Selesai: ${mine.file}, ${sizeOf(made.size)}`);
+			showTexts(mine);
 			const problems = made.notes.map(({ name, problem }) => (name ? `${media.get(name)?.info.name ?? name}: ${problem}` : problem));
 			note([line.textContent, ...new Set(problems)].join(". "));
 		} catch (error) {

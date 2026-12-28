@@ -1,8 +1,8 @@
 // What the messages of the panels need from outside the project, for `Editor.learn` in editor/wants.blood: the
 // files, the date, and the words somebody speaks.
-import { onFrame, onStartedAgain, send, tell } from "./bridge.js";
+import { onFrame, onMade, onStartedAgain, send, tell } from "./bridge.js";
 import { media, SECOND } from "./media.js";
-import { givenBy } from "./projects.js";
+import { giveBack, givenBy } from "./projects.js";
 
 /** The messages that want the words of every file. The server has them. */
 const WORDS = new Set(["text.press", "moments.press", "moments.typed"]);
@@ -34,6 +34,26 @@ export function tellLasting(field, value) {
 	know(field, value, send);
 }
 
+/** The packages that keep something for the person beside all projects, and what that is now. */
+const KEEPING = ["text"];
+const libraries = new Map();
+function keepLibrary(pack, library, by = send) {
+	libraries.set(pack, library);
+	know(`library.${pack}`, library, by);
+}
+async function askLibraries() {
+	for (const pack of KEEPING) {
+		const { fields } = await givenBy(`${pack}.panel`);
+		if (fields.library) keepLibrary(pack, fields.library);
+	}
+}
+onMade(({ ok, name, got }) => {
+	if (!ok || got?.library === undefined) return;
+	giveBack(name, { library: got.library });
+	// The answer comes in the middle of a frame.
+	setTimeout(() => keepLibrary(name.split(".")[0], got.library));
+});
+
 /** Tells of the files whenever there are others. */
 export function tellFiles() {
 	let told = "";
@@ -42,12 +62,15 @@ export function tellFiles() {
 		told = "";
 		sizes = "{}";
 		for (const [field, value] of lasting) know(field, value);
+		for (const [pack, library] of libraries) keepLibrary(pack, library, tell);
 	});
 	onFrame(({ state }) => {
 		if (state.opened !== opened) {
 			opened = state.opened;
 			// Another project: its window knows nothing yet.
 			lasting.clear();
+			for (const [pack, library] of libraries) setTimeout(() => keepLibrary(pack, library));
+			askLibraries().catch((error) => console.info(`Nothing kept beside the projects: ${error.message}`));
 		}
 		const now = `${state.opened}/${media.changes}`;
 		if (now === told) return;
@@ -78,6 +101,7 @@ export async function panelDid(what) {
 	if (WORDS.has(message)) {
 		const given = await givenBy(message).catch(() => null);
 		for (const field of ["words", "heard"]) if (given?.fields[field]) know(field, given.fields[field]);
+		if (given?.fields.library) keepLibrary(what.feature, given.fields.library);
 	}
 	send({ kind: "panel", ...what });
 }

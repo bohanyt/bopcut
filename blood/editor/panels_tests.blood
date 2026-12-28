@@ -90,6 +90,12 @@ test "a tile over the timeline is told the time and the track under it" {
     assert below == ""
 }
 
+test "what a package keeps beside the projects goes to its own messages only" {
+    let p = open()
+    p.tell("{\"kind\":\"known\",\"field\":\"library.text\",\"json\":\"{\\\"styles\\\":{}}\"}")
+    assert p.app.given("text.panel") == ",\"library\":{\"styles\":{}}" && p.app.given("sound.panel") == ""
+}
+
 test "the bin of the sounds shows the files the page tells of" {
     let p = open()
     p.says("tabs", "1")

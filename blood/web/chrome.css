@@ -429,6 +429,10 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #export .looks button:not(.signed, .key) { display: flex; gap: var(--edge); width: calc(100% + 2 * var(--gap)); margin-inline: calc(-1 * var(--gap)); padding: 0 var(--gap); justify-content: flex-start; background: none; text-align: start; }
 #export .looks button:not(.signed, .key):hover { background: var(--button); }
 #export .looks time { flex: none; width: 5.5em; color: var(--quiet); font-family: ui-monospace, monospace; }
+#export .texts:not(:empty) { display: grid; gap: var(--dialog-pad); padding: 0 var(--dialog-pad) var(--dialog-pad); }
+#export .texts section > div { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--gap); }
+#export .texts h3 { font-size: inherit; }
+#export .texts pre { max-height: 120px; margin: 0; padding: var(--gap) var(--edge); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font: 400 var(--quiet-text) system-ui, sans-serif; background: var(--button); border-radius: var(--radius); }
 #export .panel[inert] { opacity: var(--off); }
 #export footer { display: flex; align-items: center; flex: none; gap: var(--edge); padding: var(--edge) var(--dialog-pad); border-top: 1px solid var(--line); }
 #export footer .line { flex: 1; min-width: 0; color: var(--quiet); overflow-wrap: anywhere; }

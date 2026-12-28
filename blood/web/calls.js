@@ -26,14 +26,15 @@ export function keepMade(host, bytes) {
 		);
 		at += callSize + answerSize;
 		if (!head.ok && NOTHING_DONE.has(head.kind)) continue;
-		host.journal.add(decode(call).head.do, call, head.ok === true);
+		const name = decode(call).head.do;
+		host.journal.add(name, call, head.ok === true);
 		if (head.seen !== undefined) {
 			host.writer = head.writer;
 			host.seen = head.seen;
 			host.next = head.next;
 			host.quiet = head.quiet;
 		}
-		const answer = { ...head, send: [] };
+		const answer = { ...head, name, send: [] };
 		if (head.send) {
 			const steps = pieces(
 				body,
