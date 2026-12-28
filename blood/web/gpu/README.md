@@ -78,7 +78,7 @@ mask   = { kind, mode: "add" | "subtract" | "intersect", settings: { name: value
 | `{ image, slot, version }` | anything `copyExternalImageToTexture` takes: a `VideoFrame`, an `ImageBitmap`, a canvas, a video or image element |
 | `{ pixels: { width, height, data }, slot, version }` | RGBA bytes, not multiplied |
 | `{ color }` | one colour filling `size` |
-| `{ frame }` | another frame: a compound clip. It is drawn as large as `size` is on the target |
+| `{ frame }` | another frame: a compound clip. It is drawn in its own shape, as large as the longer way `size` shows it on the target, and stretched to `size` when it is placed |
 
 and can also have `crop: [left, top, width, height]` as shares of the source, and `straight: true` for a texture whose colours are not multiplied.
 
@@ -115,7 +115,7 @@ The order is the one `reel/README.md` gives: the source, its effects from first 
 - "px" in a setting is a pixel when the short side of the canvas is 1,080. The drawer multiplies by `short side of the target / 1,080`, so a setting covers the same share of the picture at every size.
 - A blend mode other than `normal` reads what is under the layer from a copy of the canvas.
 - Edges of a placed layer are worked out from the distance to the edge, not from samples: a turned layer has smooth edges at any size.
-- A source with more than two of its pixels to one of the target is read at several points a pixel (up to 4 × 4), so that it does not flicker when small.
+- A source drawn smaller than it is, is read at one point for each of its pixels under a pixel of the target (up to 4 × 4), each between its pixels: the mean of what the pixel covers. It does not flicker when small, and a preview is the whole frame made smaller there too. Definition (area mean).
 
 ## Results do not depend on the size
 

@@ -326,6 +326,8 @@ add("own-motion", "own", [{ layer: layer("under") }, { layer: { ...layer("card")
 add("own-motion-blend", "own", [{ layer: layer("under") }, { layer: { ...layer("card"), blend: "screen", looks: [look({ scaleX: 0.5, scaleY: 0.5 }), ...moments] } }], { own: true });
 const inner = { ...CANVAS, background: null, items: [{ layer: layer("card", { y: -200, turn: 15, scaleX: 0.8, scaleY: 0.8 }) }, { layer: layer("shapes", { opacity: 0.8 }, { blend: "multiply" }) }] };
 add("own-compound", "own", [{ layer: layer("under") }, { layer: { source: { frame: inner }, size: FULL, blend: "normal", looks: [look({ x: 40, turn: -20, scaleX: 0.6, scaleY: 0.6, opacity: 0.9 })] } }], { own: true });
+// A compound clip shown in another shape than its own: what is turned inside it keeps its own angles.
+add("own-compound-wide", "own", [{ layer: layer("under") }, { layer: { source: { frame: inner }, size: [WIDTH, HEIGHT / 2], blend: "normal", looks: [look({ y: 60, turn: 10, opacity: 0.9 })] } }], { own: true });
 add("own-colour", "own", [{ layer: layer("under") }, { layer: { source: { color: [1, 0.5, 0, 0.5] }, size: [300, 200], blend: "normal", looks: [look({ x: 30.5, y: -100, turn: 33 })] } }], { own: true });
 add("own-crop", "own", [{ layer: layer("under") }, { layer: { source: { name: "over", crop: [0.25, 0.25, 0.5, 0.5] }, size: [270, 480], blend: "normal", looks: [look({ turn: 10 })] } }], { own: true });
 add("own-crop-blur", "own", [{ layer: layer("under") }, { layer: { source: { name: "over", crop: [0.25, 0.25, 0.5, 0.5] }, size: [270, 480], blend: "normal", looks: [look({ effects: [effect("blur", { intensity: 10 })] })] } }], { own: true });

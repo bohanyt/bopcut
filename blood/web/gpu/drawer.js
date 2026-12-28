@@ -15,6 +15,8 @@ const MOST = 4096;
 /** A compound clip inside a compound clip, this deep at most. */
 const DEEPEST = 8;
 const WHOLE = [0, 0, 1, 1];
+/** A picture this little larger than its place on the target counts as the same size: one point a pixel. */
+const SAME = 0.01;
 const ADDED = -1;
 
 export class Drawer {
@@ -302,8 +304,12 @@ export class Drawer {
 		let inner = false;
 		if (source.frame) {
 			if (depth >= DEEPEST) return;
-			const size = layer.size ?? [source.frame.width, source.frame.height];
-			entry = this.#frame(source.frame, Math.min(MOST, Math.max(1, Math.round(size[0] * kx))), Math.min(MOST, Math.max(1, Math.round(size[1] * ky))), depth + 1);
+			// The frame inside is drawn in its own shape, large enough for the longer way it is shown, and stretched
+			// when it is placed: what is turned inside it stays turned by its own angles.
+			const inside = source.frame;
+			const size = layer.size ?? [inside.width, inside.height];
+			const k = Math.min(Math.max((size[0] * kx) / inside.width, (size[1] * ky) / inside.height), MOST / inside.width, MOST / inside.height);
+			entry = this.#frame(inside, Math.max(1, Math.round(inside.width * k)), Math.max(1, Math.round(inside.height * k)), depth + 1);
 			inner = true;
 		} else if (!source.color) {
 			entry = this.#picture(source);
@@ -375,7 +381,7 @@ export class Drawer {
 		let now = entry;
 		let own = false;
 		const texels = entry ? Math.max((entry.width * crop[2]) / lw, (entry.height * crop[3]) / lh) : 1;
-		if (room > 0 || colour || source.straight || crop !== WHOLE || texels > 2) {
+		if (room > 0 || colour || source.straight || crop !== WHOLE || texels > 1 + SAME) {
 			now = s.take(pw, ph);
 			s.clear(now);
 			this.#place(now, entry, pw / 2, ph / 2, lw / 2, lh / 2, 0, 1, 1, 1, 0, room > 0, crop, !!source.straight, colour);
@@ -418,7 +424,9 @@ export class Drawer {
 		s.set(2, target.width, target.height, opacity, mode > 0 ? mode : 0);
 		s.set(3, crop[0], crop[1], crop[2], crop[3]);
 		const texels = entry ? Math.max((entry.width * crop[2]) / (2 * hx), (entry.height * crop[3]) / (2 * hy)) : 1;
-		s.set(4, Math.min(4, Math.max(1, Math.ceil(texels / 2 - 0.01))), straight ? 1 : 0, softEdge ? 1 : 0, colour ? 1 : 0);
+		// One point for each of the picture's pixels under a pixel of the target, a side: a picture made smaller is
+		// the mean of what a pixel covers, and so a preview is the whole frame made smaller there too.
+		s.set(4, Math.min(4, Math.max(1, Math.ceil(texels - SAME))), straight ? 1 : 0, softEdge ? 1 : 0, colour ? 1 : 0);
 		if (colour) s.set(5, colour[0] * colour[3], colour[1] * colour[3], colour[2] * colour[3], colour[3]);
 		if (mode > 0) {
 			const under = s.copyOf(target);
