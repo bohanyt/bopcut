@@ -304,7 +304,7 @@ export default async function (page, check) {
 		await page.press("Projects", "#menu");
 		if (!(await boxOf("#projects[open]"))) throw Error("no page of projects");
 		const texts = await page.texts();
-		for (const word of ["Projects", "New project", "Open a project file", "Nothing opened yet"])
+		for (const word of ["Projects", "New project", "Open a project file"])
 			if (!texts.includes(word)) throw Error(`no "${word}"`);
 		await page.look("projects");
 		const opened = tab.context().waitForEvent("page");

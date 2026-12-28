@@ -15,7 +15,7 @@ import {
 	wake,
 } from "./bridge.js";
 import { media } from "./media.js";
-import { openFile } from "./open-file.js";
+import { isForServer, openFile } from "./open-file.js";
 import { saveAs } from "./save-as.js";
 import { say } from "./words.js";
 
@@ -49,6 +49,25 @@ export async function openProject(text, files = []) {
 	addFiles(files);
 	return true;
 }
+
+/** Files that hold a project: its text, or the project with its media, which the server opens. */
+export const isProjectFile = (file) => /\.(json|bopcut)$/i.test(file.name);
+
+/** Opens such a file in place of the open project. Answers whether it did. */
+export async function openProjectFile(file) {
+	if (!/\.bopcut$/i.test(file.name)) return openProject(await file.text());
+	try {
+		const { id } = await sendFile(`${projectsAddress()}/file`, file);
+		location.search = `?shared=${encodeURIComponent(id)}`;
+		return true;
+	} catch (error) {
+		send({ kind: "note", text: `Can't open ${file.name}: ${error.message}` });
+		return false;
+	}
+}
+
+/** Where this page's server has all of its projects. */
+export const projectsAddress = () => new URL("../projects", location.href).href;
 
 /**
  * Opens the project `id` of this page's server, with everybody else who has it open. The steps
@@ -182,18 +201,18 @@ export async function askMedia(fields) {
 
 /**
  * Takes a file of this computer into the open project, and answers it as `media.get` does. A server's project gets
- * a copy, and everybody who has it open the file. Null when another project was opened meanwhile.
+ * a copy, and everybody who has it open the file; what came of it can be of another kind. Null when another project was opened meanwhile.
  */
 export async function takeIn(file) {
 	const project = report()?.opened;
-	const opened = await openFile(file);
+	const opened = shared && isForServer(file) ? {} : await openFile(file);
 	const isSame = () => report()?.opened === project;
 	if (!shared) {
 		if (isSame()) addFiles([opened]);
 		else URL.revokeObjectURL(opened.url);
 		return isSame() ? media.get(opened.id) : null;
 	}
-	URL.revokeObjectURL(opened.url);
+	if (opened.url) URL.revokeObjectURL(opened.url);
 	const { width, height } = opened;
 	const duration = opened.what === "image" ? 0 : opened.seconds;
 	const facts = Object.entries({ name: file.name, duration, width, height }).filter(([, value]) => value);

@@ -5,6 +5,10 @@ import { PICTURE } from "./media.js";
 /** Browsers know no type for these. */
 export const isTable = (file) => /\.cube$/i.test(file.name);
 
+/** What the server reads and a browser does not: photos with their light, 3D models, buildings of blocks. */
+export const FOR_SERVER = [".hdr", ".glb", ".heic", ".litematic", ".schem", ".schematic", ".nbt"];
+export const isForServer = (file) => FOR_SERVER.some((ending) => file.name.toLowerCase().endsWith(ending));
+
 /** Answers what `media.add` needs, or throws an Error whose text the user may read. */
 export async function openFile(file) {
 	const kind = file.type.split("/")[0];

@@ -343,7 +343,18 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #projects h3 { padding: var(--gap) var(--dialog-pad) 2px; }
 #projects ul { margin: 0; padding: 0 var(--gap); overflow-y: auto; list-style: none; }
 #projects a { display: block; padding: 7px calc(var(--dialog-pad) - var(--gap)); overflow: hidden; text-overflow: ellipsis; white-space: pre; border-radius: var(--radius); color: inherit; font-weight: 400; text-decoration: none; }
-#projects a:hover { background: var(--menu-hover); }
+#projects li { display: flex; align-items: center; gap: 2px; border-radius: var(--radius); }
+#projects li:is(:hover, :focus-within) { background: var(--menu-hover); }
+#projects li .label { flex: 1; min-width: 0; }
+#projects li span.label { padding: 7px calc(var(--dialog-pad) - var(--gap)); overflow: hidden; text-overflow: ellipsis; white-space: pre; font-weight: 400; }
+#projects a[aria-current] { font-weight: 600; }
+#projects li .side { flex: none; padding: 0 var(--gap); color: var(--quiet); font-size: var(--quiet-text); font-weight: 400; }
+#projects li button:not(.signed, .key) { flex: none; margin-inline-start: var(--gap); }
+#projects li button.bad:not(.signed, .key) { background: #b3362f; color: #fff; }
+#projects li button.bad:not(.signed, .key):hover { background: #c8443c; }
+@media (hover: hover) {
+	#projects li:not(:hover, :focus-within) .signed { opacity: 0; }
+}
 #projects p { padding: 2px var(--dialog-pad); }
 #projects p:last-child { padding-bottom: var(--dialog-pad); }
 :is(#keys, #projects, #export, #versions) [hidden] { display: none; }

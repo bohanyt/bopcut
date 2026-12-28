@@ -37,6 +37,7 @@ const SIGNS = {
 	model: { line: "M8 2 13.2 5v6L8 14 2.8 11V5zM2.8 5 8 8l5.2-3M8 8v6" },
 	effect: { line: "M8 2.4 9.5 6.5 13.6 8 9.5 9.5 8 13.6 6.5 9.5 2.4 8 6.5 6.5z" },
 	next: { line: "M6.2 4l4 4-4 4" },
+	save: { line: "M8 2.5v7.3M5 7l3 3 3-3M3 13h10" },
 	close: { line: "M4 4l8 8M12 4l-8 8" },
 	check: { line: "M3.5 8.5 6.5 11.5 12.5 4.5" },
 	reset: { line: "M3.2 8.4a4.9 4.9 0 1 0 1.3-3.7M3 2.6v2.6h2.6" },

@@ -3,7 +3,8 @@
 // tool is to get, asks for a project file and keeps the list of the projects this browser opened.
 import { projectText, send, wake } from "./bridge.js";
 import { keyText } from "./keys.js";
-import { openProject } from "./projects.js";
+import { projectLine, serverProjects } from "./project-list.js";
+import { openProjectFile } from "./projects.js";
 import { sign } from "./signs.js";
 
 /** Where the browser keeps the projects it opened, and how many. */
@@ -59,7 +60,7 @@ function sheet(id, part) {
 	});
 	dialog.addEventListener("click", (event) => {
 		const button = event.target.closest("button");
-		if (!button || button.ariaDisabled === "true") return;
+		if (!button?.dataset.key || button.ariaDisabled === "true") return;
 		press(part, button.dataset.key);
 	});
 	return {
@@ -200,15 +201,15 @@ export function rememberProject() {
 
 /** Asks the person for a project file and opens it in place of the open project. */
 function askForFile() {
-	const input = make("input", { type: "file", accept: ".json,application/json" });
+	const input = make("input", { type: "file", accept: ".json,.bopcut,application/json" });
 	input.addEventListener("change", async () => {
 		const [file] = input.files;
-		if (file && (await openProject(await file.text()))) press("projects", "close");
+		if (file && (await openProjectFile(file))) press("projects", "close");
 	});
 	input.click();
 }
 
-/** The page of projects: a new one, one from a file, and those this browser opened before. */
+/** The page of projects: a new one, one from a file, and those of the server, or else those this browser opened before. */
 function projectsPage(surface) {
 	const { dialog, title, close, open } = sheet("projects", "projects");
 	const start = make("div", { className: "start" });
@@ -217,9 +218,40 @@ function projectsPage(surface) {
 	const none = make("p", { className: "text quiet" });
 	const hint = make("p", { className: "text quiet" });
 	dialog.append(start, heading, list, none, hint);
+	/** What the server has: asked each time the page opens. */
+	let there = null;
+	let asked = false;
+	let wrong = "";
+	let shown = [];
+	const ask = async () => {
+		there = await serverProjects();
+		if (shown.length) show({ projects: shown });
+	};
+	const fromServer = () =>
+		there.map((one) =>
+			projectLine(one, {
+				gone: ask,
+				fails(why) {
+					wrong = why;
+					show({ projects: shown });
+				},
+			}),
+		);
+	const opened = () =>
+		recent().map(({ name: words, address }) => {
+			const line = make("li");
+			line.append(make("a", { href: address, className: "label", textContent: words }));
+			return line;
+		});
+	/** The lines stay as they are until there are others: a question in one of them waits for its answer. */
+	let listed = null;
 
-	return ({ projects: parts }) => {
+	const show = ({ projects: parts }) => {
+		shown = parts;
 		if (!parts.length) {
+			asked = false;
+			listed = null;
+			wrong = "";
 			open(false, surface);
 			return;
 		}
@@ -241,24 +273,24 @@ function projectsPage(surface) {
 			if (button.firstChild.textContent !== words)
 				button.firstChild.textContent = words;
 		}
-		const known = recent();
+		if (!asked) {
+			asked = true;
+			ask();
+		}
+		const now = there ?? recent();
+		if (listed !== JSON.stringify(now)) {
+			listed = JSON.stringify(now);
+			list.replaceChildren(...(there ? fromServer() : opened()));
+		}
 		heading.textContent = say("recent");
-		heading.hidden = !known.length;
-		list.hidden = !known.length;
-		list.replaceChildren(
-			...known.map(({ name: words, address }) => {
-				const link = make("a", { href: address, className: "label" });
-				link.textContent = words;
-				const line = make("li");
-				line.append(link);
-				return line;
-			}),
-		);
+		heading.hidden = !now.length;
+		list.hidden = !now.length;
 		none.textContent = say("none");
-		none.hidden = known.length > 0;
-		hint.textContent = say("hint");
+		none.hidden = now.length > 0;
+		hint.textContent = wrong || say("hint");
 		open(true, surface);
 	};
+	return show;
 }
 
 /** `does` has what else a command of the interface starts in the page, by its name. */

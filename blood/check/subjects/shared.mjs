@@ -1,5 +1,6 @@
 // A project of the server (blood/server), open in several tabs and edited by an agent besides:
 // every change is a step that goes to the server and comes to everybody else.
+import fs from "node:fs";
 import { equal } from "../lib/checks.mjs";
 import { FILM, SOUND, TITLES } from "../lib/page.mjs";
 import { SAMPLE } from "../lib/project.mjs";
@@ -342,6 +343,39 @@ export default async function (page, check, { steps }) {
 		await page.key("Control+Shift+z");
 		await clips(page, before);
 		return allTheSame([page, other, third]);
+	});
+
+	await check("the page of projects has those of the server: one is saved as a file, deleted, and opened from its file", async () => {
+		const { tab } = page;
+		const text = JSON.parse(steps.stored(id));
+		text.metadata.name = "Old trip";
+		await steps.make(`${id}-old`, JSON.stringify(text));
+		await page.press("Project", "#head");
+		await page.press("Projects", "#menu");
+		const old = tab.locator("#projects li", { hasText: "Old trip" });
+		await old.waitFor();
+		equal(await tab.locator("#projects li:has([aria-current]) button").count(), 1, "buttons of the open project, which can't be deleted");
+		await old.hover();
+		await page.look("projects");
+		const download = tab.waitForEvent("download");
+		await old.locator(".signed").first().click();
+		const file = await (await download).path();
+		await old.locator(".signed").last().click();
+		await page.look("project-delete");
+		await old.locator(".bad").click();
+		await old.waitFor({ state: "detached" });
+		equal(fs.existsSync(`${steps.root}/${id}-old`), false, "its folder");
+		await page.key("Escape");
+		// In the third tab, which another project may take.
+		const buffer = fs.readFileSync(file);
+		await third.tab.bringToFront();
+		await third.press("Media", "#tabs");
+		const chooser = third.tab.waitForEvent("filechooser");
+		await third.press("Import", "#bin");
+		await (await chooser).setFiles({ name: "Old trip.bopcut", mimeType: "application/octet-stream", buffer });
+		await third.tab.waitForURL(/shared=/);
+		await third.until(() => window.editor?.report() && JSON.parse(editor.projectText() || "{}").metadata?.name === "Old trip", "the project from the file", 15000);
+		await tab.bringToFront();
 	});
 
 	agent.leave();

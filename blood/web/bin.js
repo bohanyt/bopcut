@@ -3,11 +3,12 @@
 import { ready, send } from "./bridge.js";
 import { bringFromFolder, canOpenFolders, folderParts, goInto, isInFolder, openFolderHere } from "./folders.js";
 import { media, SECOND } from "./media.js";
-import { askMedia, isShared, openProject, takeIn } from "./projects.js";
+import { FOR_SERVER } from "./open-file.js";
+import { askMedia, isProjectFile, isShared, openProjectFile, takeIn } from "./projects.js";
 import { findAgain } from "./tile-menu.js";
 import { say } from "./words.js";
 
-const TYPES = "video/*,audio/*,image/*,.cube,.json";
+const TYPES = ["video/*", "audio/*", "image/*", ".cube", ".json", ".bopcut"];
 /** What stands on the tile of a file that has no length. */
 const CORNERS = { image: "", lut: "LUT", model: "3D" };
 
@@ -71,18 +72,16 @@ function chooseFiles() {
 	const input = document.createElement("input");
 	input.type = "file";
 	input.multiple = true;
-	input.accept = TYPES;
+	input.accept = [...TYPES, ...(isShared() ? FOR_SERVER : [])].join();
 	input.addEventListener("change", () => bringIn([...input.files]));
 	input.click();
 }
 
-const isProject = (file) => /\.json$/i.test(file.name);
-
 /** Takes files into the bin, and opens a project file. */
 export async function bringIn(files) {
 	for (const file of files) {
-		if (isProject(file)) {
-			await openProject(await file.text());
+		if (isProjectFile(file)) {
+			await openProjectFile(file);
 			continue;
 		}
 		try {
@@ -107,7 +106,8 @@ export async function placeFile(id, x, y, drop = 0) {
 		}
 	}
 	const file = media.get(id);
-	if (!file || !ready()) return;
+	// A model stands in a 3D scene, not on a track.
+	if (!file || file.what === "model" || !ready()) return;
 	if (file.what === "lut") {
 		send({ kind: "tile", feature: "looks", key: `lut:${id}`, x, y });
 		return;
