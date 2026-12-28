@@ -1,0 +1,82 @@
+# space: 3D for the player
+
+Plain modules, no build step. three.js is the library; it is loaded when a project shows its first 3D model or 3D scene, not before.
+
+| file | holds |
+|---|---|
+| `source.js` | `space3d`: the 3D source of a player. All a caller needs |
+| `scene.js` | what the frame says of a 3D scene, as numbers: things and their places, the camera and the hands that hold it, lights, ground. No three.js |
+| `settings.js` | what a model's settings say, as numbers; the clock of its animations. No three.js |
+| `flats.js` | pictures of flat clips on their way from the drawer (WebGPU) to three.js (WebGL) |
+| `draw.js` | `Painter`: one graphics context, the models read for it, a model alone or a whole space drawn at a moment |
+| `space.js` | a space drawn: things, light, shadow, camera, moments of a motion blur |
+| `cards.js` | flat clips as cards that stand in a space |
+| `lamps.js`, `around.js`, `own-light.js` | lights and their shadows, the ground; light from all around; lamps in the files of models |
+| `wet.js` | wet floors and wet parts of models: the scene seen from below the floor, and where it shows |
+| `photo.js` | a photo once around the scene as light |
+| `lens.js`, `average.js` | dark corners, glow, blur, tone; the mean of several pictures |
+| `stand.js` | where a thing of a space stands |
+| `answer.js` | what a message of `model` needs before it can be done, such as where a hand is |
+| `model.js`, `parse.js` | a model posed at a moment; reads `.glb` and `.gltf` |
+| `stage.js`, `shading.js`, `outline.js`, `soft-edge.js`, `textures.js` | a model alone: light, ground, sky; flat and cartoon shading, the line around it, a soft edge, pixel art |
+
+## Use
+
+```js
+import { space3d } from "../space/source.js";
+const show = await Show.open({ canvas, film, address, device, space: space3d });
+```
+
+`Show` and `Sources` do the rest ([what they ask of it](../sources/README.md#a-source-of-its-own-3d)). For a panel, `sources.threeD.names(id)` answers `{ animations, parts }` of a model.
+
+**A page has to resolve two names** in its import map, next to `mediabunny`:
+
+```json
+"three": "…/three/build/three.module.js", "three/addons/": "…/three/examples/jsm/"
+```
+
+The version is in `package.json` here. Without them 3D clips are left out and `notes` says why.
+
+## What `model` asks for
+
+Some messages answer `{"needs":["points"],…}`: they are sent once more with what is missing.
+
+```js
+import { answer } from "../space/answer.js";
+const film = openFilm(wasm, text, { scene: reply.scene, files });
+const more = await answer(reply, { film, bytes: async (name) => (await fetch(await address("media", name))).arrayBuffer() });
+```
+
+It works out `points`: the middle of a part of a model, 20 times a second, in seconds and pixels of the scene. That takes no graphics card, so the server can do it too, when it finds `three`. `KNOWN` lists what it can do; it fails for the rest, and says why in plain words.
+
+## What holds
+
+- **A picture depends on the frame and the files**, on nothing drawn before it. Every moment sets a model back as stored, then its animations to their second, then the settings on top. Animations are never stepped. The preview and an export show the same.
+- **The names and values of the settings** are those of projects so far, with the rest values of `picture/defaults.blood`.
+- Flat clips at depth 0 look as on a flat canvas; a model in a space without lights looks as it does alone.
+- What cannot stand in a space as it is, is drawn first and stands there as a picture: a clip with effects or masks, a compound clip, two flat clips at a cut. A model at a cut fades.
+- Alone, a fitted model is a square as high as the shorter side of the frame; one placed `file` has the frame's shape.
+- What stays the same is drawn once.
+- Nothing outside a file is fetched for it.
+- A lost graphics card: the models are read and drawn anew. After three times `notes` says so.
+- On a card where a canvas of WebGPU arrives empty in WebGL, the pictures of flat clips are read back. They are then there one round later; an export waits.
+
+## Not yet
+
+- Hands that hold a part (`hold.*`).
+- `curve` and `acted` of the messages of `model`.
+- More than two wet heights in one scene: the ground and the first part of a model.
+- Raw `.hdr` files as a photo: only one an earlier editor already kept as a picture.
+- Texts with a thickness (`text3d.enabled`): a note says so.
+- Motion blur of settings, such as a camera that goes round, or of what a model does. The frame gives settings only for the moment itself; places are blurred.
+- Models packed with Draco or KTX2, and other formats than glTF: a note says so.
+
+## Checks
+
+[`blood/check/space`](../../check/space), in Chrome on the build server, with models and pictures written by code:
+
+- `model`: a model alone. Places, movement, light, shading, damaged files, a lost graphics card.
+- `space`: whole 3D scenes. Places, what hides what, light, shadow, the lens, cuts, compound clips.
+- `film`, `film3d`: whole projects through the module and the drawer; a 3D film as an MP4, every frame of it looked up.
+- `answer`: what `model` asks for, without a browser.
+- `beside`: the same scenes in the first editor and in this one, and how far they are apart.

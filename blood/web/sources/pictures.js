@@ -117,7 +117,7 @@ export class Pictures {
 			const response = await fetch(address);
 			if (!response.ok) throw Error(`the server answers ${response.status}`);
 			const bytes = new Uint8Array(await response.arrayBuffer());
-			if (bytes[0] === 0x67 && bytes[1] === 0x6c && bytes[2] === 0x54 && bytes[3] === 0x46) throw Error("3D models are not drawn yet");
+			if (bytes[0] === 0x67 && bytes[1] === 0x6c && bytes[2] === 0x54 && bytes[3] === 0x46) throw Error("it is a 3D model, and the list of files does not say so");
 			if (entry.isGone) return;
 			const type = typeOf(bytes, address) || response.headers.get("content-type") || "";
 			const blob = new Blob([bytes], { type });

@@ -1,0 +1,91 @@
+name: Blood 3D beside the first editor
+
+# The same made-up models and 3D scenes in the first editor (the build of `main` that is published for testers) and in
+# the new one, and how far their pictures are apart (blood/check/space/beside-*.mjs). The pictures are kept for a few
+# days under "Artifacts".
+on:
+  workflow_dispatch:
+  push:
+    branches: [blood-space]
+    paths: ['blood/web/space/**', 'blood/check/space/beside*', 'blood/check/space/made-up.mjs', '.github/workflows/blood-beside.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-beside-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: blood/check/space
+
+jobs:
+  beside:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Name the folders
+        run: |
+          echo "SCRATCH=$RUNNER_TEMP/space" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT=$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs" >> "$GITHUB_ENV"
+          echo "PACKAGES=$RUNNER_TEMP/driver/node_modules" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/space"
+
+      - name: Install the browser driver, three.js, the file reader, fonts and a software Vulkan
+        run: |
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0 mediabunny@1.41.0 three@0.186.1
+          sudo apt-get update > /dev/null || true
+          sudo apt-get install -y --no-install-recommends fonts-liberation mesa-vulkan-drivers libvulkan1 > /dev/null || true
+          google-chrome --version || true
+
+      - name: Get the editor of main
+        working-directory: ${{ runner.temp }}
+        run: |
+          base=https://github.com/${{ github.repository }}/releases/download/editor-builds
+          mkdir -p "$RUNNER_TEMP/editor"
+          curl -fsSL "$base/newest.txt" -o newest.txt
+          cat newest.txt
+          commit=$(grep -oE '[0-9a-f]{7,40}' newest.txt | head -1)
+          curl -fsSL "$base/bopcut-$commit-linux-x64.tar.gz" | tar -xz -C "$RUNNER_TEMP/editor"
+
+      - name: Draw them in the first editor
+        run: |
+          mkdir -p "$RUNNER_TEMP"/{data,work,files}
+          export DATA="$RUNNER_TEMP/data" WORK="$RUNNER_TEMP/work" FILES="$RUNNER_TEMP/files"
+          server=$(find "$RUNNER_TEMP/editor" -name server.js -path "*apps/web/server.js" | head -1)
+          (cd "$(dirname "$server")" && PORT=3111 HOSTNAME=127.0.0.1 BOPENCUT_LIVE_SYNC=1 BOPENCUT_DATA="$DATA" \
+            AGENT_WORKSPACE="$WORK" AGENT_FILES_ROOT="$FILES" exec node server.js > "$RUNNER_TEMP/editor.log" 2>&1) &
+          for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:3111/ && break; sleep 1; done
+          node beside-old.mjs "$SCRATCH/old" || { tail -n 60 "$RUNNER_TEMP/editor.log"; exit 1; }
+
+      - name: Build the module
+        run: |
+          sh ../install-compiler.sh "$RUNNER_TEMP/blood"
+          export PATH="$PATH:$(tr '\n' ':' < "$GITHUB_PATH")"
+          cd ../..
+          blood build reel.core.root --cdylib --target wasm32-unknown-unknown -o "$SCRATCH/core.wasm"
+        env:
+          BLOOD_DB: ${{ runner.temp }}/blood-db
+
+      - name: Draw them in the new one
+        run: |
+          set -o pipefail
+          node beside-run.mjs "$SCRATCH/old" 2>&1 | tee "$SCRATCH/beside.txt"
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-beside
+          path: |
+            ${{ runner.temp }}/space/*.txt
+            ${{ runner.temp }}/space/old
+            ${{ runner.temp }}/space/sources
+          retention-days: 5
+          if-no-files-found: ignore

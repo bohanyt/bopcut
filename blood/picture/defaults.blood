@@ -4,9 +4,9 @@ namespace picture
 
 pub struct Setting { pub key: str, pub rest: project.Value, pub limits: Limits = Limits.NONE }
 
-/// What the settings belong to.
+/// What the settings belong to. `Held`: the hands that hold a camera, for any clip that is seen; they have no keyframes.
 @derive(Copy, Eq)
-pub enum Owner { Text, Model, Effect, Graphic, Mask }
+pub enum Owner { Text, Model, Effect, Graphic, Mask, Held }
 
 /// Runs `f` on each setting of the kind `name`. Texts and models have one list. A kind this version doesn't know has none.
 pub fn each_setting(owner: Owner, name: str, f: Setting -> ()) {
@@ -14,6 +14,7 @@ pub fn each_setting(owner: Owner, name: str, f: Setting -> ()) {
         .Text => run(TEXT, f),
         .Model if name == "" => run(MODEL, f),
         .Model => {}
+        .Held => run(HELD, f),
         .Effect => match name {
             "blur" => run(EFFECT_BLUR, f),
             "color-adjust" => run(EFFECT_COLOR_ADJUST, f),
@@ -172,6 +173,15 @@ priv const MODEL: [Setting; 49] = [
     Setting { key: "modelBackgroundBottom", rest: .Text("#f2f6fb") },
     Setting { key: "skyClouds", rest: .Number(0.3), limits: Limits { min: 0.0, max: 1.0 } },
     Setting { key: "skyHaze", rest: .Number(0.0), limits: Limits { min: 0.0, max: 1.0 } },
+]
+
+/// How `hand_at` reads them.
+priv const HELD: [Setting; 5] = [
+    Setting { key: "held.like", rest: .Text("none") },
+    Setting { key: "held.strength", rest: .Number(1.0), limits: Limits { min: 0.0, max: 2.0 } },
+    Setting { key: "held.smooth", rest: .Number(0.0), limits: Limits { min: 0.0, max: 1.0 } },
+    Setting { key: "held.start", rest: .Number(0.0), limits: Limits { min: -1000000.0, max: 1000000.0 } },
+    Setting { key: "held.curve", rest: .Text("") },
 ]
 
 priv const EFFECT_BLUR: [Setting; 1] = [
@@ -440,9 +450,12 @@ priv const GRAPHIC_CAMERA3D: [Setting; 10] = [
     Setting { key: "cameraExposure", rest: .Number(0.0), limits: Limits { min: -5.0, max: 5.0 } },
 ]
 
-priv const GRAPHIC_LIGHT3D: [Setting; 13] = [
+priv const GRAPHIC_LIGHT3D: [Setting; 16] = [
     Setting { key: "lightKind", rest: .Text("directional") },
     Setting { key: "lightRoom", rest: .Text("sky") },
+    Setting { key: "mediaId", rest: .Text("") },
+    Setting { key: "lightTurn", rest: .Number(0.0), limits: Limits { min: -3600.0, max: 3600.0 } },
+    Setting { key: "lightShown", rest: .Flag(false) },
     Setting { key: "lightColor", rest: .Text("#ffffff") },
     Setting { key: "lightGround", rest: .Text("#8a7a68") },
     Setting { key: "lightIntensity", rest: .Number(2.0), limits: Limits { min: 0.0, max: 100.0 } },
@@ -456,11 +469,15 @@ priv const GRAPHIC_LIGHT3D: [Setting; 13] = [
     Setting { key: "shadowSoftness", rest: .Number(10.0), limits: Limits { min: 0.0, max: 200.0 } },
 ]
 
-priv const GRAPHIC_GROUND3D: [Setting; 4] = [
+priv const GRAPHIC_GROUND3D: [Setting; 8] = [
     Setting { key: "groundShow", rest: .Text("shadow") },
     Setting { key: "groundColor", rest: .Text("#e6e8ec") },
     Setting { key: "groundSize", rest: .Number(8000.0), limits: Limits { min: 10.0, max: 100000.0 } },
     Setting { key: "groundShadowColor", rest: .Text("#000000") },
+    Setting { key: "groundWet", rest: .Number(0.0), limits: Limits { min: 0.0, max: 1.0 } },
+    Setting { key: "groundPuddles", rest: .Number(0.0), limits: Limits { min: 0.0, max: 1.0 } },
+    Setting { key: "groundPuddleSize", rest: .Number(600.0), limits: Limits { min: 10.0, max: 100000.0 } },
+    Setting { key: "mediaId", rest: .Text("") },
 ]
 
 priv const MASK_SPLIT: [Setting; 6] = [
