@@ -25,36 +25,41 @@ export function openCanvas(canvases) {
 		 * drawn again, from 0 to 1.
 		 */
 		draw(frame, lists, width, height, scale) {
-			const made = { missing: 0, levels: 0, share: 1 };
+			const made = { missing: 0, levels: 0, share: 1, places: null };
 			lists.forEach((items, i) => {
 				const { ink, drawShapes, changes } = layers[i];
 				if (!items) return changes.forget();
 				const size = [ink.canvas.width, ink.canvas.height];
 				const places = changes.places(frame, items, scale, size, pictures.changes);
-				const again = places
-					? items.filter((item) => touches(item.box, places, scale))
-					: items;
-				ink.save();
-				ink.setTransform(1, 0, 0, 1, 0, 0);
-				if (places) {
+				let most = 0;
+				// One place at a time, each cut by one plain box. With all of them in one cut,
+				// the picture was not the one that drawing everything gives.
+				for (const place of places ?? [[0, 0, ...size]]) {
+					const [left, top, right, bottom] = place;
+					const again = places
+						? items.filter((item) => touches(item.box, [place], scale))
+						: items;
+					ink.save();
+					ink.setTransform(1, 0, 0, 1, 0, 0);
 					ink.beginPath();
-					for (const [left, top, right, bottom] of places)
-						ink.rect(left, top, right - left, bottom - top);
+					ink.rect(left, top, right - left, bottom - top);
 					ink.clip();
+					ink.clearRect(left, top, right - left, bottom - top);
+					const all = levels(again);
+					most = Math.max(most, all.length);
+					for (const { shapes, ours } of all) {
+						if (shapes.length)
+							drawShapes(onlyShapes(frame, shapes), width, height, scale);
+						drawOurs(ink, ours, scale);
+					}
+					ink.restore();
 				}
-				ink.clearRect(0, 0, ...size);
-				const all = levels(again);
-				for (const { shapes, ours } of all) {
-					if (shapes.length)
-						drawShapes(onlyShapes(frame, shapes), width, height, scale);
-					drawOurs(ink, ours, scale);
-				}
-				ink.restore();
 				for (const item of items)
 					if (item.kind === PICTURE && !pictures.get(item.id)) made.missing++;
 				if (i) return;
-				if (!places) wholeLevels = all.length;
+				if (!places) wholeLevels = most;
 				made.levels = wholeLevels;
+				made.places = places;
 				if (places)
 					made.share =
 						places.reduce((sum, [l, t, r, b]) => sum + (r - l) * (b - t), 0) /

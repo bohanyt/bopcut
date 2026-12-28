@@ -124,3 +124,23 @@
 #dialog h2 { margin: 0; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 #dialog input { width: 100%; }
 #dialog .buttons { display: flex; justify-content: flex-end; gap: var(--gap); }
+
+/* The name of a control that shows none itself (tips.js). */
+#tip {
+	position: fixed;
+	z-index: 2;
+	box-sizing: border-box;
+	max-width: min(360px, 100vw - 12px);
+	padding: 4px 8px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: pre;
+	pointer-events: none;
+	color: var(--ink, #e6e8eb);
+	background: var(--menu, #2a2d34);
+	border: 1px solid var(--menu-line, #3a3e47);
+	border-radius: var(--radius, 6px);
+	box-shadow: 0 4px 12px rgb(0 0 0 / 0.4);
+	font: 400 var(--quiet-text, 12px) system-ui, sans-serif;
+}
+#tip[hidden] { display: none; }

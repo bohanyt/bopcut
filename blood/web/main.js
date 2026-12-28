@@ -16,6 +16,7 @@ import { filmsReady } from "./film.js";
 import { fail, start } from "./host/host.js";
 import { passKeys } from "./keys.js";
 import { showPageTexts } from "./page-text.js";
+import { showTips } from "./tips.js";
 import { passRightClicks } from "./pointer.js";
 import { addPreview } from "./preview.js";
 import { offerSaves, openFolder, openProject } from "./projects.js";
@@ -44,6 +45,7 @@ const firstFrameAt = performance.now();
 
 showPageTexts(surface);
 if (PAGE_CHROME) showPageChrome(surface);
+showTips(surface);
 
 passKeys();
 passRightClicks(surface);

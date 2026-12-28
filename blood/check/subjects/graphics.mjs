@@ -49,8 +49,37 @@ export default async function (page, check) {
 	await check("only the places that changed are drawn again", async () => {
 		if ((await page.stats()).kind !== "Canvas 2D")
 			return "the graphics card draws every frame whole";
-		const picture = () =>
-			tab.evaluate(() => document.getElementById("back").toDataURL());
+		/** Keeps the pixels of the canvas, or says where they differ from the kept ones. */
+		const pixels = (compare) =>
+			tab.evaluate((compare) => {
+				const back = document.getElementById("back");
+				const { width, height } = back;
+				const { data } = back.getContext("2d").getImageData(0, 0, width, height);
+				if (!compare) {
+					window.keptPixels = data;
+					return null;
+				}
+				const kept = window.keptPixels;
+				const box = [width, height, 0, 0];
+				let count = 0;
+				let most = 0;
+				for (let i = 0; i < data.length; i += 4) {
+					const off = Math.max(
+						...[0, 1, 2, 3].map((k) => Math.abs(data[i + k] - kept[i + k])),
+					);
+					if (!off) continue;
+					const [x, y] = [(i / 4) % width, Math.floor(i / 4 / width)];
+					box[0] = Math.min(box[0], x);
+					box[1] = Math.min(box[1], y);
+					box[2] = Math.max(box[2], x + 1);
+					box[3] = Math.max(box[3], y + 1);
+					most = Math.max(most, off);
+					count++;
+				}
+				return count
+					? `${count} pixels differ, by ${most} of 255 at most, inside ${box}`
+					: null;
+			}, compare);
 		const acts = {
 			"the playhead moves": () => page.seek(9000),
 			"a clip is selected": async () => {
@@ -71,12 +100,15 @@ export default async function (page, check) {
 					`when ${name}, ${after.drawn === before.drawn ? "nothing" : "everything"} was drawn again`,
 				);
 			most = Math.max(most, after.share);
-			const partly = await picture();
+			await pixels(false);
 			await tab.evaluate(() => editor.drawWhole());
 			await page.wait();
 			equal((await page.stats()).share, 1, "drawn of the canvas");
-			if ((await picture()) !== partly)
-				throw Error(`when ${name}, the picture is not as if all was drawn`);
+			const off = await pixels(true);
+			if (off)
+				throw Error(
+					`when ${name}, the picture is not as if all was drawn: ${off}; drawn again was ${JSON.stringify(after.places)}`,
+				);
 		}
 		return `${(most * 100).toFixed(1)}% of the canvas at most`;
 	});

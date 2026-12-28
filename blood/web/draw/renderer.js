@@ -27,6 +27,8 @@ export const stats = {
 	/** Frames of which only the places that changed were drawn, and how much of the canvas the last frame was. */
 	partly: 0,
 	share: 1,
+	/** The places the last frame was drawn in, in pixels, or null for all of the canvas. */
+	places: null,
 };
 let machine = null;
 let drawAgain = () => {};
@@ -89,6 +91,7 @@ export async function renderer() {
 			stats.missing = made.missing;
 			stats.levels = made.levels;
 			stats.share = made.share;
+			stats.places = made.places;
 			if (made.share < 1) stats.partly++;
 		} else {
 			const layers = lists.map((items) => items && levels(items));
