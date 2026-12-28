@@ -95,7 +95,7 @@ test "a refusal is one line that says what to send instead" {
     assert send(mut c, "move", r#"{"clip":"take"}"#) == "Send \"start\" in seconds, \"track\" with the id of a track, or both."
     assert send(mut c, "move", r#"{"clip":"take","track":"none"}"#) == "There is no track \"none\". Send one of: main, or leave \"track\" out."
     assert send(mut c, "volume", r#"{"clip":"take","db":99}"#) == "Send \"db\" from -60 (silent) to 20, as {\"db\":-6}. 0 is as recorded."
-    assert send(mut c, "transform", r#"{"clip":"take"}"#) == "Send at least one of \"x\", \"y\", \"scale\", \"turn\", \"opacity\", as {\"scale\":1.2,\"y\":-200}."
+    assert send(mut c, "transform", r#"{"clip":"take"}"#) == "Send at least one of \"x\", \"y\", \"scale\", \"fill\", \"turn\", \"opacity\", as {\"scale\":1.2,\"y\":-200}."
     assert send(mut c, "transform", r#"{"clip":"take","scale":0}"#) == "\"scale\" is above 0 and at most 100: 1 is as it is, 2 is twice as large."
     assert send(mut c, "text", r#"{"clip":"take","text":"x"}"#) == "The clip \"take\" is a video, not a text. Send agent.place with \"text\" for a new text."
     assert send(mut c, "read", r#"{"scene":"none"}"#) == "There is no such scene. Leave \"scene\" out for the one that is open."
