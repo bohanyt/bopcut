@@ -855,6 +855,19 @@ export class Agents {
 		return out;
 	}
 
+	/** Where the files lie that the project `text` plays, and what a program that opens them has to know exactly. */
+	async #pathsOf(project, text) {
+		const played = decoder.decode(text);
+		const out = [];
+		for (const { id, name, kind, path: from, duration, width, height } of this.outside.kept(project, "media")?.files ?? []) {
+			if (!played.includes(JSON.stringify(id))) continue;
+			const path = typeof from === "string" ? await this.files.find(project, from).catch(() => null) : null;
+			const known = path && (kind === "video" || kind === "audio") ? await this.files.tracks(path) : null;
+			out.push({ id, name, kind, ...(path && { path }), ...(duration !== undefined && { length: duration }), ...(width !== undefined && { width, height }), ...known });
+		}
+		return out;
+	}
+
 	/** The files of a project that are where they were, by id. */
 	async #there(project) {
 		const files = {};
@@ -1101,6 +1114,7 @@ export class Agents {
 				// Both go on at the same time. Without them the package goes by the words alone, and says so.
 				for (const { reason } of await Promise.allSettled(works)) if (reason && (reason.name !== "Refusal" || reason.fetching)) throw reason;
 			}
+			if (things.has("paths")) out.paths = await this.#pathsOf(project, seat.host.save().text);
 			if (things.has("places") && op.places === undefined && Array.isArray(op.clips)) out.places = await this.#placesOf(seat, project, op, until);
 		} catch (error) {
 			if (error?.name !== "Refusal") throw error;
@@ -1400,7 +1414,7 @@ export class Agents {
 		const filled = {};
 		const own = {};
 		const { [OUTSIDE]: outside = {} } = sent;
-		for (const thing of ["found", "fetched", "look"]) {
+		for (const thing of ["found", "fetched", "look", "paths"]) {
 			if (!things.has(thing)) continue;
 			delete sent[thing];
 			if (outside[thing]) own[thing] = outside[thing];
@@ -1495,7 +1509,7 @@ export class Agents {
 	 */
 	async givenTo(project, name, fields = {}) {
 		let ready = fields;
-		if (["found", "fetched", "places", "loud", "chat"].some((thing) => this.wants.of(name).has(thing))) {
+		if (["found", "fetched", "places", "loud", "chat", "paths"].some((thing) => this.wants.of(name).has(thing))) {
 			// What takes long has a seat of its own: the page's other messages go on meanwhile.
 			ready = await this.#at(project, "page-seeks", ({ seat }) => this.#sought(seat, project, name, { ...fields, do: name }, Date.now() + Math.min(this.patience, 5000)));
 			if (ready[REFUSED]) throw Object.assign(new Refusal("call", ready[REFUSED]), { fetching: ready[FETCHING] });
@@ -1593,6 +1607,29 @@ export class Agents {
 	}
 
 	/** One operation at a seat: `{ ok, do, seq, got, text }`, or `{ ok: false, do, why }`. */
+	/**
+	 * A text for another program (`"save":"Film.xml"` in the answer) goes into the project's folder `exports`: an agent
+	 * hears where it is, and doesn't read it. `also` are messages whose texts belong beside it, each with its own `save`.
+	 */
+	#saved(seat, project, name, { save, also = [], ...got }, text) {
+		const written = (as, bytes) => {
+			try {
+				return this.outside.exported(project, as, bytes);
+			} catch (error) {
+				throw new Refusal("call", `"${as}" can't be written (${error.code ?? error.message}).`);
+			}
+		};
+		const file = written(save, text);
+		const beside = [];
+		for (const { do: other, save: as, ...fields } of also) {
+			const { why, fields: filled } = this.#given(seat, project, other, fields);
+			const answer = why ? null : seat.message(other, filled);
+			// A film without captions has no file of them.
+			if (answer?.ok && !answer.seq && answer.text) beside.push(written(as, answer.text));
+		}
+		return { ok: true, do: name, seq: null, got: { ...got, file }, ...(beside.length && { text: `Beside it: ${beside.join(", ")}` }) };
+	}
+
 	#send(seat, project, op, inOne) {
 		if (!op || typeof op !== "object" || Array.isArray(op) || typeof op.do !== "string" || !op.do)
 			return no('An operation is an object with "do", as {"do":"split","clip":"a1","at":3}.', { do: "?" });
@@ -1633,6 +1670,14 @@ export class Agents {
 			if (before && !answer.got.unchanged) before.store();
 			const got = { ...answer.got };
 			this.#keep(project, full, given.things, got);
+			if (typeof got.save === "string" && answer.text) {
+				try {
+					return this.#saved(seat, project, name, got, answer.text);
+				} catch (error) {
+					if (error?.name !== "Refusal") throw error;
+					return no(error.message, { do: name });
+				}
+			}
 			const text = [answer.text && decoder.decode(answer.text), ...(op[NOTES] ?? [])].filter(Boolean).join("\n");
 			return { ok: true, do: name, seq: answer.seq, got, ...(text && { text }) };
 		}

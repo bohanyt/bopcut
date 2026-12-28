@@ -71,15 +71,26 @@ export function factsOf(probe) {
 	return out;
 }
 
-/** Asks ffprobe about a file. `null` when ffprobe is not installed. */
-export function ffprobe(path, command = process.env.BLOOD_FFPROBE || "ffprobe") {
+/** `{ fps, channels }` of ffprobe's answer: the rate as the fraction it is, `[30000, 1001]`, and how many channels each sound track has. */
+export function tracksOf(probe) {
+	const streams = Array.isArray(probe?.streams) ? probe.streams : [];
+	const picture = streams.find((stream) => stream.codec_type === "video" && !stream.disposition?.attached_pic);
+	const [mean, base] = [picture?.avg_frame_rate, picture?.r_frame_rate].map((written) => (rateOf(written) ? written.split("/").map(Number) : null));
+	const value = ([over, under = 1]) => over / under;
+	// The mean of a short file is a little beside the rate it was made with.
+	const fps = mean && base && Math.abs(value(mean) / value(base) - 1) < 0.002 ? base : (mean ?? base);
+	return { ...(fps && { fps: [fps[0], fps[1] ?? 1] }), channels: streams.filter((stream) => stream.codec_type === "audio").map((stream) => Number(stream.channels) || 2) };
+}
+
+/** Asks ffprobe about a file, and answers what `read` makes of it. `null` when ffprobe is not installed. */
+export function ffprobe(path, command = process.env.BLOOD_FFPROBE || "ffprobe", read = factsOf) {
 	return new Promise((done, fail) => {
 		// No window opens for it, and one that hangs is ended.
 		execFile(command, ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", path], { windowsHide: true, timeout: 20000, maxBuffer: 8 << 20 }, (error, out) => {
 			if (error?.code === "ENOENT") return done(null);
 			if (error) return fail(new Refusal("call", `"${basename(path)}" can't be read as a video, a picture or a sound.`));
 			try {
-				done(factsOf(JSON.parse(out)));
+				done(read(JSON.parse(out)));
 			} catch {
 				fail(new Refusal("call", `"${basename(path)}" can't be read as a video, a picture or a sound.`));
 			}
@@ -391,6 +402,18 @@ export class Files {
 		// A picture that moves by itself is shown as a picture: a page plays no video out of it.
 		if (read.kind === "video" && kindOf(path) === "image") return { kind: "image", width: read.width, height: read.height, bytes: size };
 		return { ...read, bytes: size };
+	}
+
+	#tracks = new Map();
+	/** The exact rate of a film and the channels of its sound tracks (`tracksOf`), or null where nothing can read it. Asked once. */
+	async tracks(path) {
+		const { size, mtimeMs } = await stat(path);
+		const stamp = `${size} ${mtimeMs}`;
+		const before = this.#tracks.get(path);
+		if (before?.stamp === stamp) return before.known;
+		const known = await ffprobe(path, undefined, tracksOf).catch(() => null);
+		if (known) this.#tracks.set(path, { stamp, known });
+		return known;
 	}
 
 	/** Copies a file into the project's own folder under `name`, and answers where the copy is. */

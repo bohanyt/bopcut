@@ -40,17 +40,20 @@
 //   chat     how much was written in the chat of the stream beside the files that "media", "clip" or "clips" name, for
 //            those that were fetched from a link and have one: {"day":{"step":5,"counts":[2,14],"people":[2,9],
 //            "said":[[5,"wow",6]]}}, by the seconds of the file (chat.js). People write some seconds after they saw it
+//   paths    where the files that the project plays lie, for a program beside this one: [{"id","path","name","kind","length",
+//            "width","height","fps":[30000,1001],"channels":[2,1]}]. "path" is left out for a file that is not where it was,
+//            "fps" and "channels" (a number for each sound track) where nothing can read the file
 //   spoken   the words of every file that has some, as "words": {"take-1":[["so",0.5,0.8]]}
 //
 // The server puts them into the first line of the call (agents.js), so they are part of the call the
 // journal holds, and a replay needs neither the files nor a clock. A field the caller sends itself
-// wins over a filled one, but not "kept", "library", "found", "fetched", "look" and "chat": those nobody outside can forge. A message
+// wins over a filled one, but not "kept", "library", "found", "fetched", "look", "chat" and "paths": those nobody outside can forge. A message
 // gives "kept" or "library" back as a value of its answer, and the server stores it.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const THINGS = ["now", "kept", "library", "facts", "file", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look", "loud", "chat"];
+export const THINGS = ["now", "kept", "library", "facts", "file", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look", "loud", "chat", "paths"];
 
 /** The lines of one file, as `[[message, things]]`. */
 export function wantsOf(text, where = "wants.txt") {

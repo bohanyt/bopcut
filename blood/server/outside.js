@@ -4,6 +4,7 @@
 //   <project>/words/<file id>.json   the words of a recording
 //   <project>/loud/<file id>.json    how loud a recording is as it goes on (hear.js)
 //   <project>/measured/<file id>.json  the way of a point, the shake, scene changes: what was measured before (measure.js)
+//   <project>/exports/                 what an agent had written for another program: a timeline, captions
 //   <project>/chat/<file id>.json    how much was written beside it, for one of a stream (chat.js)
 //   <project>/versions/              the earlier versions (versions.js)
 //   .library/<package>.json          what a package keeps for the person, for every project
@@ -117,6 +118,27 @@ export class Outside {
 
 	setMeasured(project, file, list) {
 		write(this.#in(project, "measured", file, FILE), list);
+	}
+
+	/**
+	 * Writes a text for another program into the project's folder `exports`, and answers where it is. One of that name
+	 * that says something else stays, and the new one gets a number.
+	 */
+	exported(project, name, text) {
+		const folder = `${this.copies(project).replace(/media$/, "")}exports`;
+		const plain = String(name).replace(/[\\/:*?"<>|\u0000-\u001f\s]+/g, " ").replace(/^[. ]+|[. ]+$/g, "").slice(-120) || "file.txt";
+		const at = plain.lastIndexOf(".") > 0 ? plain.lastIndexOf(".") : plain.length;
+		mkdirSync(folder, { recursive: true });
+		for (let count = 1; ; count++) {
+			const path = `${folder}/${plain.slice(0, at)}${count > 1 ? ` ${count}` : ""}${plain.slice(at)}`;
+			try {
+				writeFileSync(path, text, { flag: "wx" });
+				return path;
+			} catch (error) {
+				if (error.code !== "EEXIST") throw error;
+				if (Buffer.from(text).equals(readFileSync(path))) return path;
+			}
+		}
 	}
 
 	/** The folder of the copies a project holds. */
