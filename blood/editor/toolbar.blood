@@ -34,6 +34,7 @@ fn tool_msg(tool: str) -> Option<Msg> {
         "redo" => .Some(Msg.Redo)
         "save" => .Some(Msg.Save)
         "note" => .Some(Msg.AddNote)
+        "select" | "roll" | "slip" | "slide" => .Some(Msg.Choose(Command.Take { hand: hand_of(tool) ?? Hand.Select, once: false }))
         "zoom-in" => .Some(Msg.ZoomIn)
         "zoom-out" => .Some(Msg.ZoomOut)
         "show-all" => .Some(Msg.Choose(Command.ShowAll))

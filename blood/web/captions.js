@@ -1,5 +1,6 @@
 // Captions from speech (speech/README.md): the place of its card, and what the card needs of this page. It is all
 // loaded with the first press that asks for it.
+import { makeRoom, styleFrom } from "./aside.js";
 import { onFrame, projectHost, report, send, where } from "./bridge.js";
 import { media, SECOND } from "./media.js";
 import { serverAddress, post } from "./projects.js";
@@ -16,7 +17,7 @@ export const captionsCard = () =>
 
 async function makeCard() {
 	const [{ speechCard }, { Speech }, { soundOf }] = await Promise.all([import("./speech/card.js"), import("./speech/speech.js"), import("./speech/sound.js")]);
-	document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: new URL("./speech/card.css", import.meta.url).href }));
+	styleFrom(new URL("./speech/card.css", import.meta.url).href);
 	let memory = null;
 	try {
 		memory = localStorage;
@@ -41,50 +42,7 @@ async function makeCard() {
 		models: new URL("../models/speech", location.href).pathname,
 		memory,
 	});
-	return speechCard({ room: makeRoom(), speech, memory, ask: post, post, say, note, play });
-}
-
-/** The place of the settings beside the preview, and when it is made small a button at the edge that brings it back. */
-function makeRoom() {
-	const element = Object.assign(document.createElement("div"), { id: "speech", hidden: true });
-	const line = document.createElement("i");
-	const words = document.createElement("span");
-	const back = Object.assign(document.createElement("button"), { type: "button", id: "speech-small", hidden: true });
-	back.append(words, line);
-	document.body.append(element, back);
-	const show = (large, small) => {
-		element.hidden = !large;
-		back.hidden = !small;
-	};
-	const stand = () => {
-		if (element.hidden) return;
-		const boxes = ["title", "settings"].map((id) => document.getElementById(id)?.getBoundingClientRect()).filter((box) => box?.width);
-		const wide = Math.max(250, ...boxes.map(({ width }) => width));
-		const top = boxes.length ? Math.min(...boxes.map((box) => box.top)) : 48;
-		const bottom = boxes.length ? Math.max(...boxes.map((box) => box.bottom)) : innerHeight / 2;
-		const left = Math.min(boxes[0]?.left ?? innerWidth, innerWidth - wide);
-		const place = [left, top, wide, Math.max(220, bottom - top)].map((v) => `${v}px`);
-		["left", "top", "width", "height"].forEach((side, i) => {
-			if (element.style[side] !== place[i]) element.style[side] = place[i];
-		});
-	};
-	onFrame(stand);
-	back.addEventListener("click", () => room.open());
-	const room = {
-		element,
-		open() {
-			show(true, false);
-			stand();
-		},
-		small: () => show(false, true),
-		close: () => show(false, false),
-		progress(share) {
-			line.style.width = `${Math.round((share ?? 0) * 100)}%`;
-			words.textContent = share === null ? "Caption" : `${Math.floor(share * 100)}% · Caption`;
-		},
-	};
-	room.progress(null);
-	return room;
+	return speechCard({ room: makeRoom("speech", () => "Caption"), speech, memory, ask: post, post, say, note, play });
 }
 
 /** The part that plays: from where it was started to its end, in ticks. */

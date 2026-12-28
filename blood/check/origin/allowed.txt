@@ -9,6 +9,8 @@ text Split
 text Delete
 text Rename
 text Undo
+text Select
+text Clear
 text Redo
 text Video
 text Text
@@ -191,6 +193,9 @@ text Format
 text All
 text Colors
 text Saved
+
+# A key of the keyboard.
+text Alt
 
 # The name of the first text of a template a person keeps, in its list of what to fill in.
 text Title

@@ -1,0 +1,173 @@
+/// Rolling, slipping and sliding by hand: with a tool, or with Alt held on a plain drag, on an edge or inside a
+/// clip. The rules are `timeline.fine_trim`; this says what the pointer means and what stops it.
+namespace editor
+
+/// What a drag on a clip does. `Select` moves and trims.
+@derive(Copy, Eq, Show)
+pub enum Hand { Select, Roll, Slip, Slide }
+
+/// As the tools are called in `shell`.
+fn Hand.key(h: Hand) -> str { match h { .Select => "select", .Roll => "roll", .Slip => "slip", .Slide => "slide" } }
+
+fn hand_of(tool: str) -> Option<Hand> {
+    match tool { "select" => .Some(Hand.Select), "roll" => .Some(Hand.Roll), "slip" => .Some(Hand.Slip), "slide" => .Some(Hand.Slide), _ => .None }
+}
+
+/// `once` is for one drag, from the menu of a clip: where no button shows the tool, nobody has to put it back.
+fn Editor.take_hand(mut s: Editor, hand: Hand, once: bool) {
+    s.hand = hand
+    s.once = once
+    s.note = if once { if hand == .Roll { "Drag an edge of the clip" } else { "Drag the clip" } } else { "" }
+}
+
+/// The page of a clip's menu. Beside each stands its key, or what is held for it.
+fn Editor.fine_items(s: Editor, id: str) -> Vec<Item> {
+    let out: Vec<Item> = []
+    for hand in [Hand.Roll, Hand.Slip, Hand.Slide] {
+        let key = s.key_of(hand.key())
+        let side = if !key.is_empty() { key } else if hand == .Slide { "Alt+Shift" } else if hand == .Roll { s.t("Alt at an edge") } else { "Alt" }
+        out.push(Item { key: hand.key(), label: shell.tool_name(hand.key()), side, on: s.can_fine(id, hand), does: .Take { hand, once: true } })
+    }
+    out
+}
+
+/// Asks the rules without going anywhere.
+fn Editor.can_fine(s: Editor, id: str, hand: Hand) -> bool {
+    match hand {
+        .Select => true
+        .Roll => s.fine_goes(id, .Roll { side: .Start }) || s.fine_goes(id, .Roll { side: .End })
+        .Slip => s.fine_goes(id, .Slip)
+        .Slide => s.fine_goes(id, .Slide)
+    }
+}
+
+priv fn Editor.fine_goes(s: Editor, id: str, fine: timeline.Fine) -> bool {
+    let ids = timeline.Ids.new("none")
+    (try timeline.fine_trim(s.work.project, s.scene().id, timeline.How.of(s.work.project), mut ids, id, fine, 0, true)) is .Ok(_)
+}
+
+/// What a press means `x` points into a clip that is `w` wide; `left` and `right` tell which edges are in view.
+fn Editor.fine_at(s: Editor, x: f32, w: f32, left: bool, right: bool, mods: ui.Mods) -> Option<timeline.Fine> {
+    let hand = s.hand
+    if hand == .Select {
+        if !mods.opt { return .None }
+        hand = if grip_at(x, w, left, right) != .Body { Hand.Roll } else if mods.shift { Hand.Slide } else { Hand.Slip }
+    }
+    match hand {
+        .Select => .None
+        // The nearer edge, wherever the press is.
+        .Roll => .Some(timeline.Fine.Roll { side: if left && (x < w / 2.0 || !right) { timeline.Side.Start } else { timeline.Side.End } })
+        .Slip => .Some(timeline.Fine.Slip)
+        .Slide => .Some(timeline.Fine.Slide)
+    }
+}
+
+fn Editor.grab_fine(mut s: Editor, id: str, fine: timeline.Fine, x: f32, y: f32) {
+    s.grab(id, .Body, x, y)
+    let d = std.mem.take(mut s.drag) ?? return
+    d.fine = .Some(fine)
+    s.drag = .Some(move d)
+}
+
+/// The pointer is at `x`: the trim is worked out anew from how the clips were at the press.
+fn Editor.drag_fine(mut s: Editor, move held: Drag, fine: timeline.Fine, x: f32) {
+    let d = move held
+    if !d.open {
+        s.open_step(fine_label(fine))
+        d.open = true
+    }
+    s.snap = .None
+    if !d.done.is_empty() { s.step_again([]) catch { why => { s.note = why.message(); return } } }
+    d.done = []
+    let scene = "${s.scene().id}"
+    let frames = s.fine_frames(d.id, fine, s.ticks(x - d.x))
+    match try s.fine_edits(d.id, fine, frames) {
+        .Ok(out) => {
+            if out.frames != frames { s.snap = .None }
+            s.note = s.fine_note(out)
+            d.done = s.put_again(scene, out.edits.clone()) catch { why => { s.note = why.message(); [] } }
+        }
+        .Err(why) => s.note = s.fine_why(why)
+    }
+    s.drag = .Some(move d)
+}
+
+/// The same by keys, for the one selected clip.
+fn Editor.fine_by(mut s: Editor, hand: Hand, frames: i64) {
+    let ids = s.picked.items()
+    let id = ids[0].clone()
+    let fine: timeline.Fine = match hand { .Roll => .Roll { side: .End }, .Slide => .Slide, _ => .Slip }
+    let by = if hand == .Slip { -frames } else { frames }
+    match try s.fine_edits(id, fine, by) {
+        .Ok(out) => {
+            let note = s.fine_note(out)
+            if s.run(fine_label(fine), out.edits.clone()) || out.frames == 0 { s.note = note }
+        }
+        .Err(why) => s.note = s.fine_why(why)
+    }
+}
+
+priv fn Editor.fine_edits(mut s: Editor, id: str, fine: timeline.Fine, frames: i64) -> timeline.FineTrim fails { timeline.Refusal } {
+    let scene = "${s.scene().id}"
+    timeline.fine_trim(s.work.project, scene, timeline.How.of(s.work.project), mut s.ids, id, fine, frames, true)?
+}
+
+/// The frames for a pointer that went `by` ticks. A cut and a clip that slides jump to what is near; footage goes with
+/// the pointer, so it shows what was earlier when that goes right.
+priv fn Editor.fine_frames(mut s: Editor, id: str, fine: timeline.Fine, by: i64) -> i64 {
+    let how = timeline.How.of(s.work.project)
+    let grid = how.fps.grid()
+    if fine is .Slip { return -grid.frame_at(grid.nearest(time(by))) }
+    let c = s.scene().clip(id) ?? return 0
+    let start = c.start.ticks
+    let end = c.end().ticks
+    let points = timeline.snap_points(s.work.project.scenes[s.here], how, timeline.SnapTo { moving: s.with_touching(id), trims: fine != .Slide, playhead: .Some(time(s.playhead)) })
+    let reach = time(s.ticks(SNAP_PT))
+    let go = by
+    if fine is .Roll { side } {
+        let edge = if side == .Start { start } else { end }
+        if timeline.snap(points, time(edge + by), reach) is .Some(point) {
+            go = point.time.ticks - edge
+            s.snap = .Some(point.time.ticks)
+        }
+    } else {
+        let to = timeline.snap_clip(how, points, time(start + by), time(end - start), reach)
+        go = to.start.ticks - start
+        if to.point is .Some(point) { s.snap = .Some(point.time.ticks) }
+    }
+    grid.frame_at(grid.nearest(time(go)))
+}
+
+/// A clip and those that touch it: their ends move with it.
+priv fn Editor.with_touching(s: Editor, id: str) -> Vec<str> {
+    let out: Vec<str> = [id.clone()]
+    let at = s.scene().find_clip(id) ?? return out
+    let c = s.scene().clip_at(at) ?? return out
+    let t = s.scene().track_at(at.track) ?? return out
+    for other in t.clips { if other.end() == c.start || other.start == c.end() { out.push(other.id.clone()) } }
+    out
+}
+
+/// How far it went, or what stops it.
+priv fn Editor.fine_note(s: Editor, out: timeline.FineTrim) -> str {
+    if out.stopped is .Some(at) {
+        let text = match at.why {
+            .Recording => "The footage ends here", .Length => "One frame of the clip is left"
+            .Clip => "Another clip is in the way", .Transition => "The transition needs the rest"
+        }
+        return s.t(text)
+    }
+    if out.frames == 0 { return "" }
+    if out.frames == 1 || out.frames == -1 { return s.fill("{1} frame", if out.frames > 0 { "+1" } else { "-1" }) }
+    s.fill("{1} frames", if out.frames > 0 { "+${out.frames}" } else { "${out.frames}" })
+}
+
+priv fn Editor.fine_why(s: Editor, why: timeline.Refusal) -> str {
+    match why {
+        .NoNeighbour(_) => s.t("No clip touches it there")
+        .NoRecording(_) => s.t("This clip has nothing more to show")
+        _ => why.message()
+    }
+}
+
+priv fn fine_label(fine: timeline.Fine) -> str { match fine { .Roll { .. } => "Roll", .Slip => "Slip", .Slide => "Slide" } }

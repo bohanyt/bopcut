@@ -14,7 +14,7 @@ pub const PATH_SLOT: u32 = 3
 /// button that is not `on` can't be pressed. `says` is its name for a screen reader when that is not its
 /// label. A button with a `sign` shows that drawing (web/signs.js) and has its label as a tip.
 @derive(Eq, Show, std.Json)
-pub struct Part { pub kind: str, pub key: str, pub label: str, pub side: str, pub on: bool, pub says: str = "", pub sign: str = "" }
+pub struct Part { pub kind: str, pub key: str, pub label: str, pub side: str, pub on: bool, pub says: str = "", pub sign: str = "", pub held: str = "" }
 
 /// A room of the frame that the page fills, like the toolbar: its box in the window is the surface `slot`.
 /// `key` is its name in a press ("header", "tabs", "bin", "title", "settings", "player"), `name` what a
@@ -62,6 +62,8 @@ pub struct Laid {
     pub rooms: Vec<Room>
     /// The tools stand in a column.
     pub upright: bool
+    /// The tool in hand, for the pointer.
+    pub hand: str
     /// See `shell.Stands.plain_numbers`.
     pub plain_numbers: bool
     pub keys: Vec<KeyOf>
@@ -106,7 +108,7 @@ pub fn Editor.lay_out(s: Editor) -> Laid {
     for b in s.binds { for key in b.keys { keys.push(KeyOf { key: key.clone(), tool: b.tool.clone() }) } }
     Laid {
         look: s.theme.vars(), bar: s.bar_parts(), path, details: s.details_parts(), panels: s.panels.clone(), placed: s.placed.clone(), open: s.open_bin(), open_settings: s.settings_open(), bin_words: s.bin_words(), note: s.t(s.note), focus: s.wish.clone(), asked: s.wished, menu, about, x, y, dialog, title
-        rooms: s.rooms(), upright: s.style.stands.tools == .Beside, plain_numbers: s.style.stands.plain_numbers, keys, shortcuts: s.shortcut_rows(), shortcut_words: s.shortcut_words(), projects: s.projects_parts()
+        rooms: s.rooms(), upright: s.style.stands.tools == .Beside, hand: s.hand.key(), plain_numbers: s.style.stands.plain_numbers, keys, shortcuts: s.shortcut_rows(), shortcut_words: s.shortcut_words(), projects: s.projects_parts()
         kept: s.settings.text(), lang: s.settings.tongue.key(), act: s.act.clone(), acted: s.acted
     }
 }
@@ -118,7 +120,7 @@ priv fn Editor.bin_words(s: Editor) -> Vec<str> {
 
 /// What a menu is about, for a screen reader.
 fn about_name(about: About) -> str {
-    match about { .Clip { .. } => "Clip", .Speed { .. } => "Speed", .Track { .. } => "Track", .Gear => "Settings", .Project => "Project", .View => "Preview" }
+    match about { .Clip { .. } => "Clip", .Speed { .. } => "Speed", .Fine { .. } => "Fine trim", .Track { .. } => "Track", .Gear => "Settings", .Project => "Project", .View => "Preview" }
 }
 
 /// Reads what `Editor.laid` holds.

@@ -19,6 +19,8 @@ pub fn Editor.settle_in(mut s: Editor, move set: shell.Settings) {
     s.theme = Theme.of(s.style)
     s.words = shell.words_of(set.tongue, set.kind)
     s.binds = shell.keys_of(set.kind, set.changes)
+    // Another style may have no button for the tool in hand.
+    if set.kind != s.settings.kind { s.hand = .Select; s.once = false }
     s.settings = move set
     // The rows of the tracks have the heights of the theme.
     s.stale = true
@@ -103,9 +105,11 @@ pub fn Editor.tool_part(s: Editor, tool: str) -> Part {
             _ => true
         }
     }
+    // The one of the tools for a drag that is in hand.
+    let held = if hand_of(tool) is .Some(hand) { if hand == s.hand { "on" } else { "off" } } else { "" }
     let name = if tool == "play" && s.playing { "Pause" } else { shell.tool_name(tool) }
     let sign = if !s.style.stands.signs { "" } else if tool == "play" && s.playing { "pause" } else { tool.clone() }
-    Part { kind: "button", key: tool.clone(), label: s.t(name), side: if sign.is_empty() { "" } else { s.key_of(tool) }, on, sign }
+    Part { kind: "button", key: tool.clone(), label: s.t(name), side: if sign.is_empty() { "" } else { s.key_of(tool) }, on, sign, held }
 }
 
 /// What a press in a room of the frame sends.
@@ -200,6 +204,7 @@ fn Editor.gear_items(s: Editor) -> Vec<Item> {
         out.push(Item { key: "style ${kind.key()}", label: kind.name(), side: if kind == s.settings.kind { "now" } else { "" }, does: .Style { kind } })
     }
     out.push(Item { key: "rules", label: s.t("Rules for the AI"), does: .Rules })
+    out.push(Item { key: "storage", label: s.t("Storage"), does: .Storage })
     out.push(Item { key: "shortcuts", label: s.t("Keyboard shortcuts"), does: .Shortcuts })
     out
 }

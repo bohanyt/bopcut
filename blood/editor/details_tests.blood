@@ -76,6 +76,26 @@ test "a dropped model is a clip of the package model, and knows what is in its f
     assert p.app.panels.any({ one => one.place == "settings" && one.feature == "model" })
 }
 
+/// What the only selected clip leaves out before, how long it plays, and what it leaves out after.
+fn Page.trims(p: Page) -> (i64, i64, i64) {
+    let c = p.app.only_picked() ?? return (-1, -1, -1)
+    (c.trim_start.ticks, c.duration.ticks, c.trim_end.ticks)
+}
+
+test "of a file only the part goes in that was picked before" {
+    let p = open()
+    p.drop_with(7, "trip.webm", 0.0, 0.0, 4)
+    p.tell("{\"kind\":\"part\",\"ticket\":7,\"from\":120000,\"to\":300000}")
+    p.opened(7, "video", TRIP)
+    assert p.trims() == (120000, 180000, 180000)
+    // More than there is of it: what there is, and a frame at least.
+    p.drop_with(8, "trip.webm", 0.0, 0.0, 5)
+    p.tell("{\"kind\":\"part\",\"ticket\":8,\"from\":479999,\"to\":480000}")
+    p.opened(8, "video", TRIP)
+    let (before, length, after) = p.trims()
+    assert length > 0 && before + length == 480000 && after == 0
+}
+
 test "files dropped together go in one after another, as one step" {
     let p = open()
     p.seek(2000)

@@ -7,7 +7,7 @@ import { Reader, Room } from "./frame/read.js";
 import { withFrame } from "./frames.js";
 import { addressOf, media, SECOND } from "./media.js";
 import { colorsIn } from "./tones.js";
-import { givenBy, post, sharedSeat, takeIn } from "./projects.js";
+import { givenBy, onAsked, post, sharedSeat, takeIn } from "./projects.js";
 import { wavOf } from "./wav.js";
 import { say } from "./words.js";
 
@@ -23,11 +23,16 @@ const HERE = ["picture", "beats", "places", "path", "plate", "loud", "typing", "
 let working = false;
 
 export function fillNeeds() {
+	onAsked(cutForAgent);
 	onMade(({ ok, got }) => {
 		// A search has its own way (finding.js).
 		if (!ok || got?.finding) return;
 		if (got?.needs?.some((what) => what === "heard" || what === "review")) {
 			setTimeout(() => showWords(got).catch((error) => note(error.message)));
+			return;
+		}
+		if (got?.needs?.includes("mask")) {
+			setTimeout(() => cutOut(got).catch((error) => note(error.message)));
 			return;
 		}
 		if (!got?.send?.do || working) return;
@@ -54,6 +59,33 @@ async function showWords(got) {
 	const card = await captionsCard();
 	if (got.needs.includes("heard")) await card.hear(got, goOn);
 	else card.review(got);
+}
+
+/** So does cutting out. */
+async function cutOut(got) {
+	const goOn = here();
+	const { cutoutsCard } = await import("./cutouts.js");
+	const card = await cutoutsCard();
+	const mine = (cutting = { clip: got.clip });
+	try {
+		await card.cut(got, goOn);
+	} finally {
+		if (cutting === mine) {
+			cutting = null;
+			const next = asked.shift();
+			if (next) cutForAgent(next);
+		}
+	}
+}
+/** What the card is open for, and what agents asked for meanwhile. */
+let cutting = null;
+const asked = [];
+
+/** An agent asked. The card that is open for that clip already is enough, and that of another one is not taken away. */
+function cutForAgent(got) {
+	if (!got?.needs?.includes("mask") || [cutting, ...asked].some((one) => one?.clip === got.clip)) return;
+	if (cutting) asked.push(got);
+	else cutOut(got).catch((error) => note(error.message));
 }
 
 /** Answers whether the open scene is still the one of now: another one did not ask for this. */

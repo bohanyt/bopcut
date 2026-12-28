@@ -100,7 +100,7 @@ priv fn draw_film(s: Editor, c: project.Clip, at: Span, mut v: ui.View<Msg>) {
 }
 
 /// Which part of a clip a press lands on. An edge that can't be seen can't be held.
-priv fn grip_at(x: f32, w: f32, left: bool, right: bool) -> Grip {
+fn grip_at(x: f32, w: f32, left: bool, right: bool) -> Grip {
     let edge = std.num.min(GRIP_PT, w / 4.0)
     if left && x < edge { .Left } else if right && x > w - edge { .Right } else { .Body }
 }
@@ -113,6 +113,7 @@ priv fn clip_input(s: Editor, c: project.Clip, left: bool, right: bool, move e: 
     match e.kind {
         .Down { button, clicks } if button == ui.Button.Left => {
             if clicks == 2 && c.content is .Compound { .. } { return .Send(.Enter(c.id.clone())) }
+            if s.fine_at(e.x, e.rect.w, left, right, e.mods) is .Some(fine) { return .Send(.GrabFine { id: c.id.clone(), fine, x, y }) }
             .Send(.Grab { id: c.id.clone(), grip: grip_at(e.x, e.rect.w, left, right), x, y, more: e.mods.cmd || e.mods.shift })
         }
         .Down { button, .. } if button == ui.Button.Right => .Send(.OpenMenu { id: c.id.clone(), x, y: e.rect.y + e.y })

@@ -188,7 +188,8 @@ priv fn premiere() -> Style {
         stands: Stands {
             upper: [Place.Settings, Place.Preview], bin_below: true, tools: .Beside, whole_bar: true, plain_numbers: true, upper_part: 0.5, bin_part: 0.26, settings_part: 0.44
             names: .Lettered, closes_gaps: false
-            bar: ["split", "delete-left", "delete-right", "delete", "note", "|", "undo", "redo", "~", "zoom-in", "zoom-out"]
+            // Q and W have no button there either: the column is as high as the smallest window lets it be.
+            bar: ["select", "roll", "slip", "slide", "split", "|", "delete", "note", "undo", "redo", "~", "zoom-in", "zoom-out"]
         }
     }
 }

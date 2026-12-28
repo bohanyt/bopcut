@@ -4,8 +4,8 @@ namespace editor
 
 /// A dropped file that is still being opened, and where its clip goes. The track can be gone by then.
 /// `drop` is the same for the files that were dropped together, and 0 for one alone. `clip` is there when
-/// the file is open and waits for the others of its drop.
-pub struct Waiting { ticket: u64, name: str, track: str, at: i64, drop: u64 = 0, clip: Option<project.Clip> = .None }
+/// the file is open and waits for the others of its drop. `part` is what of the file is wanted, when not all.
+pub struct Waiting { ticket: u64, name: str, track: str, at: i64, drop: u64 = 0, clip: Option<project.Clip> = .None, part: Option<(i64, i64)> = .None }
 
 /// The hint when the clip that starts the main track is moved and stays.
 const FIRST_STAYS: str = "The first clip of the main track starts at 0"
@@ -198,6 +198,8 @@ fn Editor.go_frames(mut s: Editor, frames: i64) {
 /// Moves the selected clips by whole frames, as one step.
 fn Editor.nudge(mut s: Editor, frames: i64) {
     if s.picked.is_empty() { return }
+    let hand = s.hand
+    if hand != .Select && s.picked.len() == 1 { s.fine_by(hand, frames); return }
     let ids = s.picked.items()
     let was = s.first_start(ids)
     let edits = timeline.nudge(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, ids, frames) catch { why => { s.note = why.message(); return } }
@@ -306,6 +308,10 @@ fn Editor.grab(mut s: Editor, id: str, grip: Grip, x: f32, y: f32) {
 /// rule refuses that place, they stay where the last move brought them.
 fn Editor.drag_to(mut s: Editor, x: f32, y: f32) {
     let d = std.mem.take(mut s.drag) ?? return
+    if d.fine is .Some(fine) {
+        s.drag_fine(move d, fine, x)
+        return
+    }
     if !d.open {
         s.open_step(if d.grip == .Body { "Move" } else { "Trim" })
         d.open = true
@@ -391,7 +397,9 @@ fn Editor.on_frame(s: Editor, at: i64) -> i64 { s.work.project.settings.fps.grid
 fn Editor.drop_drag(mut s: Editor) {
     let d = std.mem.take(mut s.drag) ?? return
     s.snap = .None
-    if d.open { s.close_step() catch { why => { s.note = why.message(); return } } }
+    if !d.open { return }
+    if s.once { s.hand = .Select; s.once = false }
+    s.close_step() catch { why => { s.note = why.message(); return } }
 }
 
 /// Puts the held clips back.
@@ -440,6 +448,13 @@ fn Editor.place_file(mut s: Editor, ticket: u64, kind: FileKind, move media: Med
     let content: project.Content = match kind { .Video => .Video(id), .Image => .Image(id), .Sound => .Sound(id), .Model => .Image(id) }
     let known: Option<tempo.Time> = if kind == .Image || kind == .Model { .None } else { .Some(length) }
     let clip = project.Clip { id: "", content, name: media.name.clone(), start: time(s.waiting[i].at), duration: length, source_duration: known }
+    if known.is_some() && s.waiting[i].part.is_some() {
+        let (from, to) = s.waiting[i].part ?? (0, 0)
+        let least = how.frame().ticks
+        clip.duration = time(std.num.clamp(s.on_frame(to - from), least, length.ticks))
+        clip.trim_start = time(std.num.clamp(from, 0, length.ticks - clip.duration.ticks))
+        clip.trim_end = time(length.ticks - clip.duration.ticks - clip.trim_start.ticks)
+    }
     if kind == .Model {
         clip.params.set("modelPlacement", .Text("fit"))
         if s.shapes.get_view(media.id) is .Some(shape) { clip.params.set("model.file", .Json(shape.to_owned())) }

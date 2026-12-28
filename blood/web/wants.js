@@ -35,7 +35,7 @@ export function tellLasting(field, value) {
 	know(field, value, send);
 }
 
-/** What the package `text` keeps for the person beside all projects, by its field: saved styles and own templates. */
+/** What belongs to the person beside all projects, by its field: saved styles, own templates, the programs beside the editor. */
 const keeping = new Map();
 function keepFor(field, value, by = send) {
 	keeping.set(field, value);
@@ -45,6 +45,8 @@ async function askKept() {
 	const { fields } = await givenBy("text.panel");
 	if (fields.library) keepFor("library.text", fields.library);
 	if (fields.templates) keepFor("templates", fields.templates);
+	const { fields: more } = await givenBy("cutout.panel");
+	if (more.tools) keepFor("tools", more.tools);
 }
 const askAgain = () => askKept().catch((error) => console.info(`Nothing kept beside the projects: ${error.message}`));
 onMade(({ ok, name, got }) => {

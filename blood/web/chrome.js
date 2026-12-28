@@ -16,6 +16,7 @@ import { inStyle } from "./names.js";
 import { panelIn } from "./panel.js";
 import { showHandles } from "./handles.js";
 import { rulesDialog } from "./rules.js";
+import { storageDialog } from "./storage.js";
 import { smallCard } from "./small.js";
 import { versionsDialog } from "./versions.js";
 import { lookInFolders } from "./folders.js";
@@ -29,9 +30,9 @@ import { say } from "./words.js";
 const PREVIEW_SLOT = 1;
 const BAR_SLOT = 2;
 const PATH_SLOT = 3;
-/** The feature that stands in the panels of others (`guest_of` in shell/panels.blood). Its keys begin with this. */
-const GUEST = "moments";
-const isGuest = (key) => key?.startsWith(`${GUEST} `);
+/** The features that stand in the panels of others (`guests_of` in shell/panels.blood). Their keys begin with their name. */
+const GUESTS = ["moments", "cutout"];
+const guestIn = (key) => GUESTS.find((guest) => key?.startsWith(`${guest} `));
 /** News stays this long, in milliseconds. */
 const NEWS = 8000;
 const ESCAPE = 27;
@@ -92,7 +93,8 @@ export function showPageChrome(surface, player, recordKey) {
 	let guests = [];
 	const did = (place) => (what) => {
 		if (sample?.place === place) return sample.act(what);
-		if (isGuest(what.key)) panelDid({ place, feature: GUEST, ...what, key: what.key.slice(GUEST.length + 1) });
+		const guest = guestIn(what.key);
+		if (guest) panelDid({ place, feature: guest, ...what, key: what.key.slice(guest.length + 1) });
 		else if (place === "bin" && open.bin === "media") binDid(what);
 		else panelDid({ place, feature: open[place], ...what });
 	};
@@ -101,7 +103,7 @@ export function showPageChrome(surface, player, recordKey) {
 	tileMenus(inBin);
 	const showNews = newsIn(news);
 	const handles = showHandles(surface, player);
-	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions: versionsDialog(surface), rules: rulesDialog(surface), small: smallCard(surface), record: () => recordKey(), frame: () => player.saveFrame(), quality: (name) => (player.quality = name) });
+	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions: versionsDialog(surface), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), record: () => recordKey(), frame: () => player.saveFrame(), quality: (name) => (player.quality = name) });
 
 	const showBar = strip(bar, "bar", surface);
 	const showPath = strip(path, "path", surface);
@@ -128,6 +130,7 @@ export function showPageChrome(surface, player, recordKey) {
 		handles.show(laid.placed);
 		showNews(laid.note);
 		bar.classList.toggle("upright", laid.upright);
+		document.body.dataset.hand = laid.hand;
 		document.body.classList.toggle("plain-numbers", laid.plain_numbers);
 		bar.ariaOrientation = laid.upright ? "vertical" : null;
 		showBar(laid.bar);
@@ -153,15 +156,16 @@ export function showPageChrome(surface, player, recordKey) {
 			return inStyle(style, lang, feature, found ? (JSON.parse(found.answer).got?.parts ?? []) : []);
 		};
 		showAgain = () => showPanels(laid);
-		/** What the guest has to do here; a hint alone is no reason to show it. */
-		const guestIn = (place) => {
-			const parts = partsOf(place, GUEST).map((part) => ({ ...part, key: `${GUEST} ${part.key}` }));
+		/** What a guest has to do here; a hint alone is no reason to show it. */
+		const partsOfGuest = (place, guest) => {
+			const parts = partsOf(place, guest).map((part) => ({ ...part, key: `${guest} ${part.key}` }));
 			return parts.some(({ kind }) => kind !== "text") ? parts : [];
 		};
+		const foldedGuest = (guest, name, parts) => (parts.length ? [{ kind: "more", key: guest, label: name }, ...parts, { kind: "end", key: `${guest} end` }] : []);
 		open.bin = laid.open;
 		open.settings = laid.open_settings;
 		words = laid.bin_words;
-		guests = guestIn("bin");
+		guests = partsOfGuest("bin", "moments");
 		const inPlace = partsOf("bin", laid.open);
 		// A tab whose feature shows nothing yet has its name.
 		const name = laid.rooms.find((room) => room.key === "bin")?.name ?? "";
@@ -171,9 +175,15 @@ export function showPageChrome(surface, player, recordKey) {
 		else showFiles();
 		if (sample?.place === "settings") settingsPanel.show("sample", sample.parts);
 		else {
-			const quick = guestIn("settings");
-			const line = quick.length ? [{ kind: "more", key: GUEST, label: say("Quick tools", "Alat cepat") }, ...quick, { kind: "end", key: `${GUEST} end` }] : [];
-			settingsPanel.show(laid.open_settings, [...line, ...partsOf("settings", laid.open_settings)]);
+			const parts = partsOf("settings", laid.open_settings);
+			if (laid.open_settings === "looks") {
+				// Taking the background away stands before the green screen. The fold has its heading.
+				const away = partsOfGuest("settings", "cutout").filter(({ kind, side }) => kind !== "text" || side !== "title");
+				const green = parts.findIndex(({ key }) => /(^|:)green-screen$/.test(key));
+				const at = green < 0 ? parts.length : green - (parts[green - 1]?.kind === "more" ? 1 : 0);
+				parts.splice(at, 0, ...foldedGuest("cutout", say("Background", "Latar"), away));
+			}
+			settingsPanel.show(laid.open_settings, [...foldedGuest("moments", say("Quick tools", "Alat cepat"), partsOfGuest("settings", "moments")), ...parts]);
 		}
 	}
 	// Files come into a folder while the person is elsewhere.
@@ -212,7 +222,7 @@ export function showPageChrome(surface, player, recordKey) {
 /** Every text the page laid out, for the checks: `{ text, x, y, w, h, page }` like a text of a frame. */
 export function pageTexts() {
 	const found = document.querySelectorAll(
-		":is(.room, #bar, #path, #menu, #dialog, #keys, #projects, #export, #rules, #small) :is(.label, .text, .side, .mark, .name, h2), #note",
+		":is(.room, #bar, #path, #menu, #dialog, #keys, #projects, #export, #rules, #storage, #small) :is(.label, .text, .side, .mark, .name, h2), #note",
 	);
 	return [...found]
 		.filter((element) => element.textContent && element.getClientRects().length)
@@ -378,7 +388,7 @@ function fill(box, parts, role) {
 			}),
 		);
 	}
-	parts.forEach(({ kind, label, side, on, says, sign: drawn }, i) => {
+	parts.forEach(({ kind, label, side, on, says, sign: drawn, held }, i) => {
 		const element = box.children[i];
 		if (kind === "field") {
 			if (element.ariaLabel !== label) element.ariaLabel = label;
@@ -422,6 +432,9 @@ function fill(box, parts, role) {
 			element.lastChild.textContent = side;
 		const name = says || (signed ? label : null);
 		if (element.ariaLabel !== name) element.ariaLabel = name;
+		// One of several tools: whether it is in hand.
+		const pressed = held ? String(held === "on") : null;
+		if (element.ariaPressed !== pressed) element.ariaPressed = pressed;
 		// Not `disabled`: the focus would fall off a button that switches off under it.
 		const off = on ? null : "true";
 		if (element.ariaDisabled !== off) element.ariaDisabled = off;

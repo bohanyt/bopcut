@@ -20,8 +20,11 @@ export async function serverProjects() {
 	}
 }
 
-/** One line of the list. `gone()` is called when the project was deleted, `fails(why)` when something did not work. */
-export function projectLine({ id, name, changed }, { gone, fails }) {
+/**
+ * One line of the list, with the day it was changed and a button that saves it, or else `side`. `gone()` is called when the project was deleted, `fails(why)` when something
+ * did not work.
+ */
+export function projectLine({ id, name, changed }, { side, gone, fails }) {
 	const address = `${projectsAddress()}/${encodeURIComponent(id)}`;
 	const isOpen = sharedSeat() && id === openId();
 	const when = new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium", timeStyle: "short" });
@@ -38,8 +41,9 @@ export function projectLine({ id, name, changed }, { gone, fails }) {
 		if (isOpen) await sharedSeat().settled();
 		make("a", { href: `${address}/file`, download: "" }).click();
 	});
-	const tools = make("span", { className: "tools" }, save);
-	const line = make("li", {}, link, make("time", { className: "side", dateTime: changed, textContent: when.format(new Date(changed)) }), tools);
+	const tools = make("span", { className: "tools" }, ...(side ? [] : [save]));
+	const beside = side ? make("span", { className: "side", textContent: side }) : make("time", { className: "side", dateTime: changed, textContent: when.format(new Date(changed)) });
+	const line = make("li", {}, link, beside, tools);
 	if (isOpen) return line;
 
 	const shown = [...line.childNodes];

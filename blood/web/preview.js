@@ -31,7 +31,7 @@ export function addPreview(surface) {
 		place(surfaces.find((slot) => slot.slotId === SLOT));
 		last = state;
 		view.show(state, place.size);
-		line(missing);
+		line(view.gone || (missing ? say(...missing) : ""));
 	});
 	const plain = window.plainPreview;
 	if (!navigator.gpu && !plain) missing = NO_WEBGPU;
@@ -62,11 +62,11 @@ export function addPreview(surface) {
 	return {
 		/** Missing while the files are played as they are. */
 		get export() {
-			return view.export && ((how) => view.export(how));
+			return !view.gone && view.export && ((how) => view.export(how));
 		},
 		/** Why there is no `export` yet. */
 		get missing() {
-			return say(...(missing ?? ["The preview is still starting.", "Pratinjau masih disiapkan."]));
+			return view.gone || say(...(missing ?? ["The preview is still starting.", "Pratinjau masih disiapkan."]));
 		},
 		look: async (how) => view.look?.(how),
 		/** The kinds of file it writes. */
@@ -114,8 +114,7 @@ function lineIn(inside) {
 	line.setAttribute("role", "status");
 	line.style.cssText =
 		"position:absolute;z-index:1;inset:0 0 auto;margin:0;padding:8px 12px;color:#fff;background:rgb(0 0 0/.78);font:400 12px/1.45 system-ui,sans-serif;text-align:center;text-wrap:balance";
-	return (words) => {
-		const text = words ? say(...words) : "";
+	return (text) => {
 		if (text === line.textContent) return;
 		line.textContent = text;
 		if (text) inside.append(line);
