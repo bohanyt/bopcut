@@ -198,8 +198,12 @@ priv fn make_room(s: project.Scene, mut ids: Ids, mut w: Work) {
 
 priv fn new_index(w: Work, kind: project.TrackKind) -> u64 { if kind == .Audio { order_of(w, main_row(w)) + 1 } else { order_of(w, main_row(w)) } }
 
-/// Refuses when two clips would play at once on a track.
+/// Refuses when two clips would play at once on a track, or one would play on after the last time there is: such times
+/// are all the same.
 priv fn check_room(s: project.Scene, w: Work) fails { Refusal } {
+    for i in 0..w.pieces.len() {
+        if !w.pieces[i].gone && end_of(w.pieces[i]) >= tempo.Time.MOST && (i >= w.old || old_clip(s, w, i).end() < tempo.Time.MOST) { fail .TooLate }
+    }
     for row in 0..w.rows.len() {
         let open: Vec<u64> = []
         for i in on_row(w, row) {
