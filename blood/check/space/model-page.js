@@ -284,8 +284,8 @@ report.export = async ({ name, ...what }) => {
 	await fetch(`/scratch/out/${name}`, { method: "PUT", body: bytes });
 	return made;
 };
-/** Where a colour is in every frame of a file, and with `keep` these frames as pictures `<name> <nth>`. */
-report.frames = async ({ file, name, count, fps, color, by = 60, keep = [] }) => {
+/** Where a colour is in every frame of a file, down to a share of its height, and with `keep` these frames as pictures `<name> <nth>`. */
+report.frames = async ({ file, name, count, fps, color, by = 60, down = 1, keep = [] }) => {
 	const videos = new Videos({ address, exact: true });
 	const middles = [];
 	for (let nth = 0; nth < count; nth++) {
@@ -305,12 +305,21 @@ report.frames = async ({ file, name, count, fps, color, by = 60, keep = [] }) =>
 		ink.drawImage(image, 0, 0, width, height);
 		const picture = ink.getImageData(0, 0, width, height);
 		if (keep.includes(nth)) pictures.set(`${name} ${nth}`, picture);
-		middles.push(whereIn(picture.data, width, height, color, by).middle);
+		middles.push(whereIn(picture.data, width, Math.floor(height * down), color, by).middle);
 	}
 	const info = await videos.describe(file);
 	const notes = videos.notes.map((n) => n.problem);
 	videos.close();
 	return { middles, info, notes };
+};
+/** Two pictures and `times` their difference next to each other, as one picture. */
+report.beside = async ({ names: [a, b], times = 4 }) => {
+	const [one, two] = [pictures.get(a), pictures.get(b)];
+	const ink = new OffscreenCanvas(one.width * 3, one.height).getContext("2d");
+	const far = new ImageData(one.width, one.height);
+	for (let i = 0; i < far.data.length; i++) far.data[i] = i % 4 === 3 ? 255 : Math.abs(one.data[i] - two.data[i]) * times;
+	for (const [i, picture] of [one, two, far].entries()) ink.putImageData(picture, i * one.width, 0);
+	return base64(ink.canvas);
 };
 report.png = ({ name }) => base64(canvasOf(pictures.get(name)));
 report.ready = true;
