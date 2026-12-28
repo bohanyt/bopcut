@@ -4,34 +4,49 @@ import { nearest } from "./guide/ops";
 import type { MAX_JOB_WAIT_SECONDS } from "./mcp-jobs";
 
 type Fields = Record<string, unknown>;
-type Tool = { name: string; title?: string; description?: string; inputSchema?: unknown };
-export type CallInput = { origin: string; tool: string; args: Fields } | { origin: string; tool?: string; about: true };
+type Tool = { name: string; title?: string; description?: string; inputSchema?: { properties?: Record<string, { type?: unknown }> } };
+export type CallInput = { origin: string; tool: string; args: Fields; words?: string[]; given?: Fields } | { origin: string; tool?: string; about: true };
 
 const LONGEST_WAIT: typeof MAX_JOB_WAIT_SECONDS = 50;
 
-/** What a tool gets: the object in the file, and over it the `name=value` words of the command line (a value is JSON where it can be, or else text). */
-export function readCall(text: string | undefined, words: string[], given: Fields = {}): Fields {
-	let file: unknown = {};
-	if (text !== undefined) {
-		try {
-			file = JSON.parse(text.replace(/^\uFEFF/, ""));
-		} catch (error) {
-			throw new Error(`The file is not valid JSON: ${error instanceof Error ? error.message : String(error)}`);
-		}
-		if (!file || typeof file !== "object" || Array.isArray(file)) throw new Error('The file must hold one JSON object with what the tool takes, such as {"name": "Homework", "characters": [...]}.');
+/** The JSON object in the file with what a tool takes. */
+export function readCall(text: string): Fields {
+	let file: unknown;
+	try {
+		file = JSON.parse(text.replace(/^\uFEFF/, ""));
+	} catch (error) {
+		throw new Error(`The file is not valid JSON: ${error instanceof Error ? error.message : String(error)}`);
 	}
-	const own = Object.fromEntries(words.map((word) => {
+	if (!file || typeof file !== "object" || Array.isArray(file)) throw new Error('The file must hold one JSON object with what the tool takes, such as {"name": "Homework", "characters": [...]}.');
+	return file as Fields;
+}
+
+/** The `name=value` words of the command line. What the tool takes as text stays text (`query=2024`); another value is JSON where it can be, or else text. */
+export function readWords(words: string[], tool?: Tool): Fields {
+	return Object.fromEntries(words.map((word) => {
 		const at = word.indexOf("=");
 		if (at < 1) throw new Error(`Write ${word} as name=value, or put what the tool takes in a file: --file ARGS.json.`);
-		const value = word.slice(at + 1);
+		const name = word.slice(0, at), value = word.slice(at + 1);
+		if (tool?.inputSchema?.properties?.[name]?.type === "string") return [name, value];
 		try {
-			return [word.slice(0, at), JSON.parse(value) as unknown];
+			return [name, JSON.parse(value) as unknown];
 		} catch {
-			return [word.slice(0, at), value];
+			return [name, value];
 		}
 	}));
-	return { ...file as Fields, ...own, ...given };
 }
+
+/** Why an answer is not a success; it stays out of what is printed. */
+const PROBLEM = Symbol("problem");
+export const callProblem = (answer: Fields): string | null => (answer as { [PROBLEM]?: string })[PROBLEM] ?? null;
+const withProblem = (answer: Fields, problem: string): Fields => Object.defineProperty({ ...answer }, PROBLEM, { value: problem });
+const isJson = (text: string) => {
+	try {
+		return JSON.parse(text) !== undefined;
+	} catch {
+		return false;
+	}
+};
 
 async function toolList(origin: string, signal: AbortSignal): Promise<Tool[]> {
 	const response = await fetch(new URL("/api/mcp", origin), {
@@ -59,30 +74,35 @@ export async function callCommand(input: CallInput, { timeoutMs }: { timeoutMs: 
 	}
 	const until = Date.now() + timeoutMs;
 	const left = () => Math.max(0, until - Date.now());
+	/** What the last tool said in lines of its own, not as JSON. */
+	let lines: string | null = null;
 	// The server ends its waits by itself: a request gets some seconds more than that for its answer.
 	const ask = async (name: string, args: Fields, signal: AbortSignal) => {
 		const answer = await callTool({ origin, name, args, signal }).catch((error) => {
 			if (signal.aborted) throw new Error(`${name} did not answer in time. It may still go on in the editor's server: look before you call it again.`);
 			throw cannotReach(origin, error);
 		});
-		if (answer.value) return answer.value;
-		// A tool that answers in plain words.
-		if (!answer.failed && answer.text !== null) return { message: answer.text };
+		lines = answer.failed || answer.text === null || isJson(answer.text) ? null : `${answer.text.trimEnd()}\n`;
+		if (answer.value) return answer.failed ? withProblem(answer.value, String(answer.value.message ?? answer.value.error ?? answer.text ?? "The tool failed.")) : answer.value;
+		if (lines) return {};
 		if (/^Unknown tool: /.test(answer.error ?? "")) throw unknown(name, await toolList(origin, AbortSignal.timeout(20_000)));
 		throw new Error(answer.error ?? "The server did not answer.");
 	};
-	let status = await ask(input.tool, input.args, AbortSignal.timeout(Math.max(left(), 60_000)));
+	const tool = input.words?.length ? (await toolList(origin, AbortSignal.timeout(20_000))).find(({ name }) => name === input.tool) : undefined;
+	const args = { ...input.args, ...readWords(input.words ?? [], tool), ...input.given };
+	let status = await ask(input.tool, args, AbortSignal.timeout(Math.max(1, left())));
 	const jobId = status.jobId;
-	if (typeof jobId !== "string" || input.tool === "get_job" || input.tool === "cancel_job") return status;
+	// get_status and others say all there is in those lines; the data beside them holds less.
+	if (typeof jobId !== "string") return lines ?? status;
+	if (input.tool === "get_job" || input.tool === "cancel_job") return status;
+	const later = `Read its result with: bun run agent call get_job jobId=${jobId} waitSeconds=${LONGEST_WAIT}`;
 	while (status.status === "running" && left() > 0) {
 		await sleep(Math.min(500, left()));
 		const waitSeconds = Math.min(LONGEST_WAIT, left() / 1000);
-		status = await ask("get_job", { jobId, waitSeconds }, AbortSignal.timeout(waitSeconds * 1000 + 20_000));
+		status = await ask("get_job", { jobId, waitSeconds }, AbortSignal.timeout(waitSeconds * 1000 + 20_000)).catch((error) => {
+			throw new Error(`${error instanceof Error ? error.message : String(error)} The job may still go on. ${later}`);
+		});
 	}
-	if (status.status !== "running") return status;
-	return { ...status, message: `The job goes on: it is ${String(status.stage)}. Read its result with: bun run agent call get_job jobId=${jobId} waitSeconds=${LONGEST_WAIT}` };
+	if (status.status === "cancelled") return withProblem(status, String(status.message ?? "The job was cancelled."));
+	return status.status === "running" ? { ...status, message: `The job goes on: it is ${String(status.stage)}. ${later}` } : status;
 }
-
-/** Why the answer of a called tool is not a success, or null. A draft that still waits is neither. */
-export const callProblem = (status: Fields, cancelling = false) => status.status === "failed" || (status.status === "cancelled" && !cancelling) || (status.applied === false && status.answered === true)
-	? String(status.message ?? "The tool failed.") : null;

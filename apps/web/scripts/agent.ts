@@ -12,7 +12,7 @@ import { parseRangeInput } from "../src/agent/range-view";
 import { launchBrowser } from "../src/agent/hidden-browser";
 import { renderFailed, runRender } from "../src/agent/render-client";
 import { renderTimeoutMessage, waitingForRender } from "../src/agent/render-timeout";
-import { callCommand, type CallInput, callProblem, readCall } from "../src/agent/call-cli";
+import { callCommand, type CallInput, callProblem, readCall, readWords } from "../src/agent/call-cli";
 import { draftCommand, type DraftInput, draftProblem, guideCommand, projectsCommand, readDraft } from "../src/agent/draft-cli";
 import { captionLanguage } from "../src/retrieval/transcript";
 import { linkTranscript, type LinkTranscriptRequest, MAX_HEARD_SECONDS } from "../src/transcription/link-transcript";
@@ -336,7 +336,8 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		} catch (error) {
 			throw new Error(`Could not read ${file === "-" ? "stdin" : String(file)}: ${error instanceof Error ? error.message : String(error)}`);
 		}
-		return { command: "call" as const, input: { origin: url.origin, tool, args: readCall(text, words, projectId ? { projectId } : {}) }, timeoutMs };
+		readWords(words); // One that is no name=value is told before anything is asked.
+		return { command: "call" as const, input: { origin: url.origin, tool, args: text === undefined ? {} : readCall(text), words, given: projectId ? { projectId } : {} }, timeoutMs };
 	}
 	if (command === "draft") {
 		const { file, rev, detail } = values;
@@ -816,7 +817,7 @@ if (import.meta.main) {
 			console.error(String(result.error ?? "No requested frame could be rendered.").replace(/\s+/g, " "));
 			process.exitCode = 1;
 		}
-		const problem = typeof result === "string" ? null : process.argv[2] === "draft" ? draftProblem(result) : process.argv[2] === "call" ? callProblem(result, process.argv.includes("cancel_job")) : null;
+		const problem = typeof result === "string" ? null : process.argv[2] === "draft" ? draftProblem(result) : process.argv[2] === "call" ? callProblem(result) : null;
 		if (problem) {
 			console.error(problem);
 			process.exitCode = 1;
