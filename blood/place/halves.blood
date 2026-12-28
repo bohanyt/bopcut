@@ -139,7 +139,7 @@ priv fn turns_line(id: str) -> str { "\"${id}\" has keyframes for \"turn\", whic
 priv const STAYS: str = "canvasLocked"
 
 /// Whether keyframes move the clip or change its size.
-priv fn has_way(c: project.Clip) -> bool { timeline.stilled(c).animations.any({ a => is_way(a.path) }) }
+priv fn goes_by_keys(c: project.Clip) -> bool { timeline.stilled(c).animations.any({ a => is_way(a.path) }) }
 
 priv fn is_way(path: str) -> bool { path == "transform.positionX" || path == "transform.positionY" || path == "transform.scaleX" || path == "transform.scaleY" }
 

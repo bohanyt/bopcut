@@ -227,7 +227,7 @@ priv fn covers(w: Work, named: Option<str>, points: Vec<(f64, f64)>, area: Optio
         let held = held_part(c, project.Size { width: body.whole_width, height: body.whole_height }, w.canvas)
         let part = if named is .Some(name) { part_named(name) ?? held } else { held }
         if area is .Some(only) {
-            if has_way(c) { fail animation.stop("\"${c.id}\" has keyframes for its place or size, so one box of it can't stay in the frame. Send animation.clear with \"set\":[\"x\",\"y\",\"scale\"] first.").told("This clip moves by keyframes. Remove those of its place and size first.", "Klip ini bergerak dengan keyframe. Hapus keyframe posisi dan ukurannya dulu.") }
+            if goes_by_keys(c) { fail animation.stop("\"${c.id}\" has keyframes for its place or size, so one box of it can't stay in the frame. Send animation.clear with \"set\":[\"x\",\"y\",\"scale\"] first.").told("This clip moves by keyframes. Remove those of its place and size first.", "Klip ini bergerak dengan keyframe. Hapus keyframe posisi dan ukurannya dulu.") }
             new.push(over_area(c, project.Size { width: body.whole_width, height: body.whole_height }, w.canvas, part, only))
             parts.push(name_of_part(part))
             continue
@@ -410,7 +410,7 @@ priv fn crop(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
 
 /// The half that a clip without a way of its own fills, and the size of its picture.
 priv fn held_half(w: Work, c: project.Clip) -> Option<(Part, project.Size)> {
-    if !(c.content is .Video(_) | .Image(_)) || window_of(c).is_some() || has_way(c) { return .None }
+    if !(c.content is .Video(_) | .Image(_)) || window_of(c).is_some() || goes_by_keys(c) { return .None }
     let body = body_for(w, c.id) ?? return .None
     let size = project.Size { width: body.whole_width, height: body.whole_height }
     let part = held_part(c, size, w.canvas)
