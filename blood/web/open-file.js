@@ -1,8 +1,6 @@
 // Looks into a picture, video or sound the user dropped.
 import { lengthOf, openVideo } from "./frames.js";
-
-/** A picture stays on the timeline this long, in seconds. */
-const PICTURE_LENGTH = 3;
+import { PICTURE } from "./media.js";
 
 /** Answers what `media.add` needs, or throws an Error whose text the user may read. */
 export async function openFile(file) {
@@ -16,20 +14,16 @@ export async function openFile(file) {
 			const bitmap = await createImageBitmap(file).catch(() => {
 				throw Error("the browser can’t read it");
 			});
+			const { width, height } = bitmap;
 			bitmap.close();
-			return {
-				id,
-				name: file.name,
-				what: "image",
-				seconds: PICTURE_LENGTH,
-				url,
-			};
+			return { id, name: file.name, what: "image", seconds: PICTURE, url, width, height };
 		}
 		const opened = await openVideo(url);
 		const seconds = await lengthOf(opened);
 		// A video file can hold only sound.
-		const what = opened.videoWidth ? "video" : "sound";
-		return { id, name: file.name, what, seconds, url };
+		const { videoWidth: width, videoHeight: height } = opened;
+		if (!width) return { id, name: file.name, what: "sound", seconds, url };
+		return { id, name: file.name, what: "video", seconds, url, width, height };
 	} catch (error) {
 		URL.revokeObjectURL(url);
 		throw error;

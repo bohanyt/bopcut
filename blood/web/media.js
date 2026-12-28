@@ -6,6 +6,8 @@ import { filmOf } from "./film.js";
 export const SECOND = 120_000;
 /** A film strip has one small picture for every second of its file. */
 const PICTURES = 1;
+/** A picture stays on the timeline this long, in seconds. */
+export const PICTURE = 3;
 
 const files = new Map();
 
@@ -14,20 +16,21 @@ export const media = {
 	changes: 0,
 	/** Files of the project that are not where they were, as `{ id, name }`. */
 	gone: [],
-	/** `{ info, what, url?, paint?, film }` of a file. */
+	/** `{ info, what, url?, paint?, film, width?, height?, silent? }` of a file. */
 	get: (id) => files.get(id),
 	all: () => [...files.values()],
 	/**
 	 * Adds a file, and answers its `info` for the interface. `what` is "video", "image" or "sound".
-	 * It is at `url`, or is made up: then `paint(ink, width, height, seconds)` draws it.
+	 * It is at `url`, or is made up: then `paint(ink, width, height, seconds)` draws it. The `width` and
+	 * `height` of its picture are as it is seen, and `silent` is a video without sound.
 	 */
-	add({ id, name, what, seconds, url, paint }) {
-		const length = what === "image" ? 1 : Math.max(seconds || 0, 0.001);
+	add({ id, name, what, seconds, url, paint, width, height, silent }) {
+		const length = what === "image" ? seconds || PICTURE : Math.max(seconds || 0, 0.001);
 		const count =
 			what === "sound"
 				? 0
 				: Math.max(1, Math.round(what === "image" ? 1 : length * PICTURES));
-		const file = { what, url, paint, seconds: length };
+		const file = { what, url, paint, seconds: length, width, height, silent };
 		file.film = filmOf(file, count);
 		file.info = {
 			id,
@@ -40,6 +43,8 @@ export const media = {
 		media.changes++;
 		return file.info;
 	},
+	/** What the film has to know of every file (`openFilm` in bridge.js). */
+	facts: () => [...files].map(([id, { width, height, silent }]) => ({ id, width, height, silent })),
 	/** Forgets all files, before another project opens. */
 	clear() {
 		for (const { url, film } of files.values()) {

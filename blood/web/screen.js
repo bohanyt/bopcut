@@ -1,0 +1,166 @@
+// The picture and the sound of the film under the playhead, as it is exported: the open scene in a canvas
+// (sources/show.js). While it plays, the playhead follows the sound.
+import { openFilm, send } from "./bridge.js";
+import { media, SECOND } from "./media.js";
+import { sendQuick } from "./quick.js";
+import { Show } from "./sources/show.js";
+
+/** Finer than this no screen of today needs the preview. */
+const SHARPEST = 3;
+
+export class Screen {
+	#inside;
+	#device;
+	#film = null;
+	#show = null;
+	/** The last frame of the interface that asked, with the size of the box: for a film that is still opening. */
+	#asked = null;
+	#files = -1;
+	#seen = "";
+	#size = "";
+	#plays = false;
+	/** The playhead this told the interface, or was told by it. */
+	#at = -1;
+	#told = new Set();
+
+	/** Answers a screen in this box. Fails where the browser has no graphics card to draw films with. */
+	static async open(inside) {
+		const adapter =
+			(await navigator.gpu.requestAdapter({ powerPreference: "high-performance" })) ??
+			(await navigator.gpu.requestAdapter({ forceFallbackAdapter: true }));
+		if (!adapter) throw Error("no graphics card for WebGPU");
+		return new Screen(inside, await adapter.requestDevice());
+	}
+
+	constructor(inside, device) {
+		this.#inside = inside;
+		this.#device = device;
+		// `Show` finds a new one by itself. The next film asks for its own.
+		device.lost.then(() => {
+			this.#device = undefined;
+		});
+	}
+
+	show(state, size) {
+		this.#asked = [state, size];
+		const film = openFilm();
+		if (film !== this.#film) this.#use(film);
+		const show = this.#show;
+		if (!show) return;
+		if (this.#files !== media.changes) {
+			this.#files = media.changes;
+			film.files(media.facts());
+			this.#seen = "";
+		}
+		const scale = Math.min(devicePixelRatio || 1, SHARPEST);
+		const pixels = size.map((v) => Math.round(v * scale));
+		if (String(pixels) !== this.#size && pixels.every(Boolean)) {
+			this.#size = String(pixels);
+			show.resize(...pixels);
+		}
+		// Somebody else moved the playhead: the person, or a step that made the film shorter.
+		const jumped = state.playhead !== this.#at;
+		this.#at = state.playhead;
+		const seconds = state.playhead / SECOND;
+		const stops = !state.playing && this.#plays;
+		if (stops) this.pause();
+		if (state.playing && !this.#plays) this.#play(show, seconds);
+		else if (jumped || stops) show.at(seconds);
+		const now = `${state.revision}/${state.path}`;
+		if (now !== this.#seen) {
+			this.#seen = now;
+			show.changed();
+		}
+	}
+
+	#play(show, seconds) {
+		this.#plays = true;
+		show.play(seconds).catch((error) => {
+			if (show !== this.#show || !this.#plays) return;
+			send({ kind: "pause" });
+			send({ kind: "note", text: error.message });
+		});
+		const follow = () => {
+			if (!this.#plays || show !== this.#show) return;
+			const at = Math.round(show.time * SECOND);
+			if (at !== this.#at) {
+				this.#at = at;
+				sendQuick({ kind: "playedTo", at });
+			}
+			requestAnimationFrame(follow);
+		};
+		requestAnimationFrame(follow);
+	}
+
+	/** Stops at once, without waiting for the next frame. */
+	pause() {
+		this.#plays = false;
+		this.#show?.stop();
+	}
+
+	/** Every window of the module has a film of its own, with a canvas of its own. */
+	#use(film) {
+		this.#close();
+		this.#film = film;
+		if (!film) return;
+		const canvas = document.createElement("canvas");
+		canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
+		const address = (kind, name) => (kind === "media" ? (media.get(name)?.url ?? null) : kind === "sound" ? name : null);
+		Show.open({ canvas, film, address, device: this.#device, told: (what) => this.#hear(what) }).then(
+			(show) => {
+				if (film !== this.#film) {
+					close(show);
+					return;
+				}
+				this.#show = show;
+				this.#inside.append(canvas);
+				this.show(...this.#asked);
+			},
+			(error) => send({ kind: "note", text: error.message }),
+		);
+	}
+
+	#hear({ kind }) {
+		// It can be told in the middle of a frame of the interface.
+		const say = (text) => setTimeout(() => send({ kind: "note", text }));
+		if (kind === "lost") say("The preview lost the graphics card. Reload the page.");
+		if (kind !== "note") return;
+		for (const { name, problem } of this.#show?.notes ?? []) {
+			const file = media.get(name) ?? media.gone.find((one) => one.id === name);
+			const text = `${file?.info?.name ?? file?.name ?? name}: ${problem}`;
+			if (this.#told.has(text)) continue;
+			this.#told.add(text);
+			say(text);
+		}
+	}
+
+	#close() {
+		this.#plays = false;
+		if (this.#show) close(this.#show);
+		this.#show = null;
+		this.#inside.replaceChildren();
+		this.#files = -1;
+		this.#at = -1;
+		this.#size = "";
+		this.#seen = "";
+	}
+
+	/** What it shows, for the checks. */
+	get picture() {
+		const show = this.#show;
+		return show && { seconds: show.time, moving: show.playing, left: show.stats.left, notes: show.notes };
+	}
+
+	get sounds() {
+		return [];
+	}
+}
+
+/** The memory of a module that trapped can't be given back. */
+function close(show) {
+	try {
+		show.close();
+	} catch (error) {
+		console.info(`A film closed badly: ${error.message}`);
+	}
+}

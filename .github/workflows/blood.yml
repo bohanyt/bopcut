@@ -52,6 +52,14 @@ jobs:
       - name: Check that the page reads a frame as the toolkit writes it
         run: node check/layout.mjs
 
+      - name: Put the reader of media files beside the page
+        run: |
+          version=$(node -p 'JSON.parse(fs.readFileSync("web/sources/package.json", "utf8")).dependencies.mediabunny')
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/reader" "mediabunny@$version"
+          mkdir -p web/vendor
+          cp "$RUNNER_TEMP/reader/node_modules/mediabunny/dist/bundles/mediabunny.mjs" web/vendor/
+          cp "$RUNNER_TEMP/reader/node_modules/mediabunny/LICENSE" web/vendor/mediabunny-LICENSE
+
       - name: Keep the page
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -141,9 +149,58 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
 
+  film:
+    name: play a film in the page
+    needs: [page, steps]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Take the page
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: blood-page
+          path: blood/web
+
+      - name: Take the module of the server
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: blood-steps
+          path: ${{ runner.temp }}
+
+      - name: Install a software Vulkan, and make a video of three colours
+        run: |
+          sudo apt-get update > /dev/null || true
+          sudo apt-get install -y -qq --no-install-recommends mesa-vulkan-drivers libvulkan1 ffmpeg > /dev/null
+          of() { echo "-f lavfi -i color=$1:s=320x180:r=30:d=2"; }
+          ffmpeg -hide_banner -loglevel error -y $(of red) $(of lime) $(of blue) -filter_complex concat=n=3 -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 30 -bf 2 "$RUNNER_TEMP/colors.mp4"
+
+      - name: Play it in Chrome
+        run: |
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+          node check/run.mjs film
+        env:
+          FILM: ${{ runner.temp }}/colors.mp4
+          CHROME_ARGS: --enable-features=Vulkan --use-angle=swiftshader --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist
+          CORE_WASM: ${{ runner.temp }}/steps.wasm
+          PLAYWRIGHT: ${{ runner.temp }}/driver/node_modules/playwright-core/index.mjs
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-pictures-film
+          path: blood/check/pictures
+          retention-days: 3
+          if-no-files-found: ignore
+
   pictures:
     name: join the pictures
-    needs: click
+    needs: [click, film]
     if: ${{ !cancelled() && needs.click.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

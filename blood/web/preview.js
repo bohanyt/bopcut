@@ -1,6 +1,6 @@
 // The preview: a plain HTML box in the place the interface keeps free for it (`PREVIEW_SLOT` in
-// editor/view.blood). It shows the picture under the playhead, plays the sounds there, and is the clock
-// while playing.
+// editor/view.blood). The film is drawn there by screen.js. Where the browser has no WebGPU, the files are
+// played as they are (player.js): the picture on top and the sounds, without places, effects and texts.
 import { onFrame, plays, send } from "./bridge.js";
 import { media, SECOND } from "./media.js";
 import { Player } from "./player.js";
@@ -11,33 +11,67 @@ const SLOT = 1;
 export function addPreview(surface) {
 	const { box, inside } = makeBox();
 	const place = placer(box);
-	const player = new Player(inside);
-	const clock = playClock();
-	let last = "";
+	let view = plainView(inside);
+	let last = null;
 	onFrame(({ state, surfaces }) => {
 		place(surfaces.find((slot) => slot.slotId === SLOT));
-		clock(state);
-		// What plays only changes with these.
-		const now = [
-			state.playhead,
-			state.playing,
-			state.revision,
-			state.opened,
-			state.path,
-			media.changes,
-			place.size,
-		].join();
-		if (now === last) return;
-		last = now;
-		player.show(plays(), state.playing, place.size);
+		last = state;
+		view.show(state, place.size);
 	});
+	// Loaded beside the page: it is large, and the page works without it.
+	if (navigator.gpu && !window.plainPreview)
+		import("./screen.js")
+			.then(({ Screen }) => Screen.open(inside))
+			.then(
+				(screen) => {
+					view.close();
+					view = screen;
+					if (last) view.show(last, place.size);
+				},
+				(error) => console.info(`The preview plays the files as they are: ${error.message}`),
+			);
 	// A hidden page draws no frames, so the playhead would stop and the sound go on without it.
 	document.addEventListener("visibilitychange", () => {
 		if (!document.hidden) return;
-		player.pause();
+		view.pause();
 		send({ kind: "pause" });
 	});
-	return player;
+	return {
+		get picture() {
+			return view.picture;
+		},
+		get sounds() {
+			return view.sounds;
+		},
+	};
+}
+
+/** The files as they are, and a clock that moves the playhead. */
+function plainView(inside) {
+	const player = new Player(inside);
+	const clock = playClock();
+	let last = "";
+	return {
+		show(state, size) {
+			clock(state);
+			// What plays only changes with these.
+			const now = [state.playhead, state.playing, state.revision, state.opened, state.path, media.changes, size].join();
+			if (now === last) return;
+			last = now;
+			player.show(plays(), state.playing, size);
+		},
+		pause: () => player.pause(),
+		close() {
+			clock({ playing: false });
+			player.close();
+		},
+		get picture() {
+			return player.picture;
+		},
+		get sounds() {
+			return player.sounds;
+		},
+	};
 }
 
 function makeBox() {

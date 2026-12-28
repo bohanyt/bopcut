@@ -103,11 +103,14 @@ async function takeFiles() {
 	addFiles(
 		files
 			.filter((file) => !file.missing && !media.get(file.id))
-			.map(({ id, name, kind, duration }) => ({
+			.map(({ id, name, kind, duration, width, height, audio }) => ({
 				id,
 				name,
 				what: kind === "audio" ? "sound" : kind,
 				seconds: duration,
+				width,
+				height,
+				silent: kind === "video" && audio === 0,
 				url: new URL(`${address}/${encodeURIComponent(id)}`, location.href).href,
 			})),
 	);

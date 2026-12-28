@@ -33,6 +33,8 @@ const REPORT = [
 	"fps",
 ];
 const BUFFER_BYTES = 256;
+/** Ticks of the timeline in a second. */
+const TICKS = 120_000;
 /** Keys that are held during another event, as the wire has them. */
 export const CTRL = 1;
 export const SHIFT = 2;
@@ -494,6 +496,56 @@ export function report() {
 /** What can be seen and heard at the playhead, see `Play` in editor/plays.blood. */
 export function plays() {
 	return JSON.parse(guarded(() => readText(wasm.plays_surface)) ?? "[]");
+}
+
+/** What a film answers when it has nothing to show: no such scene (reel/README.md). */
+const NO_SCENE = 0xffffffff;
+let filmed = null;
+
+/**
+ * The open scene as a film for sources/show.js. Every window of the module has one of its own, and one whose
+ * window is gone shows nothing more. Null while there is no window.
+ */
+export function openFilm() {
+	if (!ready()) return filmed;
+	if (filmed?.window === inner) return filmed;
+	const [window, own, id] = [inner, wasm, handle];
+	const ask = (call) => (window === inner ? (guarded(call) ?? NO_SCENE) : NO_SCENE);
+	const now = (name) => (window === inner ? (report()?.[name] ?? 0) : 0);
+	filmed = {
+		window,
+		wasm: own,
+		// The module never counts anew while its window is there.
+		made: 0,
+		get width() {
+			return now("width");
+		},
+		get height() {
+			return now("height");
+		},
+		get fps() {
+			return now("fps");
+		},
+		get seconds() {
+			return now("length") / TICKS;
+		},
+		frame: (ticks, at, cells) => ask(() => wasm.frame_surface(id, ticks, at, cells)),
+		sounds: (from, to, at, cells) => ask(() => wasm.sounds_surface(id, from, to, at, cells)),
+		again: () => ask(() => wasm.again_surface(id)),
+		/** What the project does not know of its files, see `FileFacts` in editor/film.blood. */
+		files(list) {
+			const data = encoder.encode(JSON.stringify(list));
+			ask(() => {
+				const at = wasm.blood_alloc(data.length, 16) >>> 0;
+				if (!at) throw Error("No room in the memory of the editor");
+				new Uint8Array(wasm.memory.buffer, at, data.length).set(data);
+				const understood = wasm.facts_surface(id, at, data.length);
+				wasm.blood_free(at, data.length);
+				if (!understood) console.warn("The list of files made no sense to the editor");
+			});
+		},
+	};
+	return filmed;
 }
 
 /** The files the interface waits for, see `Wish` in editor/clip_edits.blood. */
