@@ -710,7 +710,7 @@ export class Agents {
 		if (things.has("now")) filled.now = this.now();
 		if (things.has("kept")) own.kept = this.outside.kept(project, pack) ?? {};
 		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
-		const needsBin = ["gone", "facts", "file", "files", "media", "spoken", "words"].some((thing) => things.has(thing));
+		const needsBin = ["gone", "facts", "file", "files", "media", "opened", "spoken", "words"].some((thing) => things.has(thing));
 		const bin = needsBin ? (this.outside.kept(project, "media") ?? {}) : {};
 		if (things.has("versions")) filled.versions = this.versions.list(project);
 		let body;
@@ -723,6 +723,7 @@ export class Agents {
 			sent = rest;
 		}
 		if (things.has("gone")) filled.gone = this.files.gone(bin);
+		if (things.has("opened") && (sent.folders === true || sent.folders === "true" || !bin.files?.length)) filled.opened = this.files.unused(bin);
 		if (things.has("media")) {
 			const gone = this.files.gone(bin);
 			filled.media = (bin.files ?? []).map((one) => ({

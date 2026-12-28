@@ -47,7 +47,26 @@ priv fn list_files(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     v.count("files", b.files.len())
     if lost > 0 { v.count("missing", lost) }
     let text = if lines.is_empty() { "The project has no files yet. Add one with media.add and its \"path\"." } else { std.text.join(lines, "\n") }
-    .Says { values: v.done(), text }
+    let more = to_bring_in(ask)?
+    .Says { values: v.done(), text: if more.is_empty() { text } else { "${text}\n${more}" } }
+}
+
+/// What lies in the opened folders and is not in the project: the server sends it as `"opened"` when the
+/// project has no files yet, or when `"folders":true` asks for it.
+priv fn to_bring_in(ask: std.json.DocNode) -> str fails { feature.Wrong } {
+    let list = ask.get("opened") ?? return ""
+    if !list.is_array() { return "" }
+    let lines: Vec<str> = []
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        let folder = feature.text(n, "folder")? ?? ""
+        let names = feature.texts(n, "files")? ?? []
+        let more = if feature.flag(n, "more")? ?? false { " and more" } else { "" }
+        let all = if names.is_empty() { "nothing new" } else { std.text.join([feature.quoted(name) for name in names], ", ") }
+        lines.push("${folder}: ${all}${more}")
+    }
+    if lines.is_empty() { return "No folder is opened yet: the person opens one in the editor." }
+    "In the folders the person opened, for the \"path\" of media.add:\n${std.text.join(lines, "\n")}"
 }
 
 /// Puts a file into the bin. The server has looked at the file: `"path"` is where it is, and what it found

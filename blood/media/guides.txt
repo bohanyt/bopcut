@@ -1,9 +1,9 @@
 The project's files: add one, list them, find one again.
 == media.list
-The files of the project, a line each: id, kind, length, size, name. MISSING: the file is not where it was.
+The files of the project, a line each: id, kind, length, size, name. MISSING: the file is not where it was. "folders":true also shows the files media.add can bring in; a project without files shows them by itself.
 {"do":"media.list"}
 == media.add
-Brings a file into the project. "path" is counted from a folder the person opened, or whole. The answer names its id ("media"): place takes that. "copy":true keeps a copy with the project.
+Brings a file into the project. "path" is one that media.list with "folders":true shows, or whole. The answer names its id ("media"): place takes that. "copy":true keeps a copy with the project.
 {"do":"media.add","path":"take 1.mp4"}
 == media.found
 A file that is MISSING is looked for in the opened folders, or send its "path". Only the same recording is taken; "over":true takes any.

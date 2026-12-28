@@ -6,7 +6,7 @@ do runs "ops" in order and stops at the first refusal, which says what to send. 
 == short
 A short from a recording:
 1. read. Without a project: {"do":"new","name":"My short","shape":"tall"}.
-2. media.list shows the files. place the part of the recording to keep. "from" is where it begins in the file.
+2. media.list shows the files, and what media.add can bring in. place the part of the recording to keep. "from" is where it begins in the file.
 3. cut the dull parts, the last one first. split, then delete what is not needed.
 4. place a text in the first 2 seconds as the hook.
 5. transform and volume where needed.

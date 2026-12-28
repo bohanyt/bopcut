@@ -30,7 +30,7 @@ priv fn words_of(list: std.json.DocNode) -> Vec<Word> fails { feature.Wrong } {
         if word.trim().is_empty() || !(start >= 0.0 && end >= start && end < 1000000.0) {
             fail wrong_words("Word ${out.len() + 1} lacks its text or its times. ${WORDS_FORM}")
         }
-        let highlight: bool = if n.is_object() { flag_in(n, "highlight") ?? false } else { false }
+        let highlight: bool = if n.is_object() { feature.flag(n, "highlight")? ?? false } else { false }
         out.push(Word { text: word, start, end, highlight })
     }
     out.sort_by({ a, b => tempo.Time.seconds(a.start).cmp(tempo.Time.seconds(b.start)) })

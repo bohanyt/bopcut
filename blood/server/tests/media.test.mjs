@@ -129,6 +129,23 @@ test("a missing file is looked for in the opened folders, by its name and its le
 	assert.equal((await files.search({ name: "nothing.mp4", bytes: 1 }, { entries: 1 })).whole, false);
 });
 
+test("what the opened folders have to bring in: a few folders deep, and not without end", async (t) => {
+	const root = await tempRoot(t);
+	const at = await folders(t);
+	await mkdir(`${at.more}/a/b/c/d`, { recursive: true });
+	await mkdir(`${at.more}/.hidden`);
+	for (const place of ["a", "a/b/c", "a/b/c/d", ".hidden"]) await writeFile(`${at.more}/${place}/in.mp4`, "x");
+	const files = new Files({ root, outside: new Outside({ root }), folders: [at.footage, at.more, `${at.more}/gone`], probe });
+	const bin = { files: [{ id: "logo", path: `${at.footage}/logo.png` }] };
+	assert.deepEqual(files.unused(bin), [
+		{ folder: at.footage, files: ["take 1.mp4", "voice.wav"] },
+		{ folder: at.more, files: ["take 1.mp4", "a/in.mp4", "a/b/c/in.mp4"] },
+		{ folder: `${at.more}/gone`, files: [] },
+	]);
+	assert.deepEqual(files.unused(bin, { most: 1 })[0], { folder: at.footage, files: ["take 1.mp4"], more: true });
+	assert.equal(files.unused({}, { entries: 1 })[1].more, true);
+});
+
 test("a path leads to a file in an opened folder, and nowhere else", async (t) => {
 	const root = await tempRoot(t);
 	const at = await folders(t);
@@ -188,9 +205,12 @@ test("what is kept outside a project's text comes back as it was put, under plai
 test("an agent brings a file in, and place knows how long and how large it is", TIME, async (t) => {
 	const { root, at, agents, outside } = await start(t);
 	await agents.tool("do", { ops: [{ do: "new", name: "My files", shape: "tall" }] });
-	assert.equal(await one(agents, { do: "media.list" }), '1 media.list: ok files=0\nThe project has no files yet. Add one with media.add and its "path".');
+	// A project without files is told what there is to bring in.
+	const near = 'In the folders the person opened, for the "path" of media.add:';
+	assert.equal(await one(agents, { do: "media.list" }), `1 media.list: ok files=0\nThe project has no files yet. Add one with media.add and its "path".\n${near}\n${at.footage}: "logo.png", "take 1.mp4", "voice.wav"\n${at.more}: "take 1.mp4"`);
 	assert.equal(await one(agents, { do: "media.add", path: "take 1.mp4" }), "1 media.add: ok media=take-1 name=take 1.mp4 kind=video duration=62.5 width=1920 height=1080");
 	assert.equal(await one(agents, { do: "media.list" }), '1 media.list: ok files=1\ntake-1 video 62.5s 1920x1080 30fps 2 audio tracks "take 1.mp4"');
+	assert.ok((await one(agents, { do: "media.list", folders: true })).endsWith(`"take 1.mp4"\n${near}\n${at.footage}: "logo.png", "voice.wav"\n${at.more}: "take 1.mp4"`));
 	assert.deepEqual(outside.kept("my-files", "media").files[0], { id: "take-1", name: "take 1.mp4", path: `${at.footage}/take 1.mp4`, kind: "video", duration: 62.5, width: 1920, height: 1080, fps: 30, audio: 2, bytes: 5 });
 	// The same file again is the one that is there. What a caller sends as "kept" counts for nothing.
 	assert.equal(await one(agents, { do: "media.add", path: `${at.footage}/take 1.mp4` }), "1 media.add: ok media=take-1 already=true");
