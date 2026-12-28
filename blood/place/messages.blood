@@ -19,6 +19,7 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
         "spread" => spread(ask, p)?,
         "fit" => fit(ask, p)?,
         "fill" => fill(ask, p)?,
+        "people" => people(ask, p)?,
         "mirror" => mirror(ask, p)?,
         "order" => order(ask, p)?,
         "put" => put(ask, p)?,

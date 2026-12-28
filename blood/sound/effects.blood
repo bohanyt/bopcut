@@ -152,7 +152,7 @@ priv fn copy(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let from = field_text(ask, "from")? ?? fail no("\"from\" is missing. Send the clip whose effects the others get, as {\"from\":\"a1\"}.")
     let source = s.clip(from) ?? fail no_clip(s, from)
     let picked = Picked { ids: [], stayed: [] }
-    if feature.has(ask, "clip") || feature.has(ask, "clips") { picked = pick(ask, s)? } else {
+    if names_clips(ask) { picked = pick(ask, s)? } else {
         let others: Vec<str> = []
         let track = s.track_of(from) ?? ""
         if s.track(track) is .Some(t) { for c in t.clips { if c.id != from && is_heard(c) && !is_compound(c) { others.push(c.id.clone()) } } }

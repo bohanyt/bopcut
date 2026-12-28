@@ -18,6 +18,11 @@ Covers the frame with a photo or video, with "point" of its picture near the mid
 {"do":"place.fill","clip":"photo","point":[0.68,0.38]}
 "part": top, bottom, left or right for a half of the frame, whole for all of it. The game above, the face below:
 {"do":"place.fill","clip":"photo","part":"top"}
+== place.people
+Several people in one recording: its clips are cut where another one begins to speak, and who speaks fills the frame. "point" is where they are in the picture, "said" when they speak, in seconds of the file.
+{"do":"place.people","media":"talk","people":[{"name":"Ana","point":[0.25,0.5],"said":[[201,204],[212.3,213]]},{"name":"Ben","point":[0.75,0.5],"said":[[207.4,212]]}]}
+Send it once the dull parts are out, in each cut of the video. The answer has the clips of each. "shortest": who speaks less long at once than this doesn't get the picture (1 s).
+After it, as loud as each other: {"do":"sound.normalize","media":"talk"}
 == place.crop
 Cuts off shares of the sides. "off":true brings them back.
 {"do":"place.crop","clip":"photo","left":0.1,"right":0.1}

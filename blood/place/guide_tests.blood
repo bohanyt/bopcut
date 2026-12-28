@@ -1,7 +1,7 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, and runs.
 namespace place
 
-priv const GUIDE: [str; 17] = [
+priv const GUIDE: [str; 18] = [
     r#"{"do":"place.set","clip":"title","x":0,"y":-600}"#,
     r#"{"do":"place.set","clip":"photo","scale":0.5,"turn":-5}"#,
     r#"{"do":"place.read"}"#,
@@ -9,6 +9,7 @@ priv const GUIDE: [str; 17] = [
     r#"{"do":"place.spread","clips":["title","photo","hat"],"way":"down"}"#,
     r#"{"do":"place.fill","clip":"photo","point":[0.68,0.38]}"#,
     r#"{"do":"place.fill","clip":"photo","part":"top"}"#,
+    r#"{"do":"place.people","media":"talk","people":[{"name":"Ana","point":[0.25,0.5],"said":[[201,204],[212.3,213]]},{"name":"Ben","point":[0.75,0.5],"said":[[207.4,212]]}]}"#,
     r#"{"do":"place.crop","clip":"photo","left":0.1,"right":0.1}"#,
     r#"{"do":"place.mirror","clip":"photo"}"#,
     r#"{"do":"place.copy","clip":"photo","to":["hat"]}"#,
@@ -23,7 +24,7 @@ priv const GUIDE: [str; 17] = [
 
 /// Sends a line as the server does: "do" names the message. The clips have other names here.
 priv fn follow_guide(mut c: project.Client, line: str) -> str {
-    let own = line.replace("\"take\"", "\"clip\"").replace("\"title\"", "\"hey\"").replace("\"hat\"", "\"head\"")
+    let own = line.replace("\"take\"", "\"clip\"").replace("\"title\"", "\"hey\"").replace("\"hat\"", "\"head\"").replace("\"talk\"", "\"film\"")
     let doc = std.json.Doc.parse(own) catch { _bad => return "no JSON" }
     let name = doc.root().get("do") ?? return "no \"do\""
     let sent = name.as_str() ?? return "no \"do\""

@@ -14,8 +14,8 @@ Music that goes down while somebody speaks, and comes back. "clip" is the music.
 Silent, or with "on":false heard again. "clip", "clips", or "track" for a whole track.
 {"do":"sound.mute","clip":"a2"}
 == sound.normalize
-Makes clips equally loud. "measured" is what a loudness meter read for each clip, in LUFS. Don't guess it: without a meter use sound.set with "louder".
-{"do":"sound.normalize","measured":{"take":-23.4,"a2":-19},"to":"voice"}
+Listens to clips and makes them equally loud, by their volume. "clip", "clips", or "media" for all clips of a file:
+{"do":"sound.normalize","media":"recording","to":"voice"}
 "to": voice (-16 LUFS, when left out), music (-14), or a number from -40 to -5.
 == sound.clean
 A clearer voice in one go: quiet between words, no rumble, even, softer s sounds.

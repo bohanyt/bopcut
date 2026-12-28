@@ -30,6 +30,15 @@ export async function coveredIn({ text, scene, sounds, files, core }, { signal, 
 	return (await inThread(work, { what: "covered", text, scene, sounds, files, core, ffmpeg }, { signal, tooLong: "Listening takes too long. Send \"from\" and \"to\" for a part of the timeline.", fell: "Nothing can be heard" })).covered;
 }
 
+/**
+ * How loud clips are, each by itself with its volume and its effects: `{ clip: { lufs, peak } }`, null for a silent one.
+ * `louder` moves the volume of some first, `{ clip: decibels }`. The rest is that of `coveredIn`.
+ */
+export async function clipsLoud({ text, scene, clips, louder, files, core }, { signal, ffmpeg = FFMPEG() } = {}) {
+	if (!core) throw new Refusal("call", "Nothing here can listen to a timeline.");
+	return (await inThread(work, { what: "clips", text, scene, clips, louder, files, core, ffmpeg }, { signal, longest: 1800000, tooLong: "Listening takes too long. Send fewer clips.", fell: "Nothing can be heard" })).measured;
+}
+
 /** The clicks of keys, `[[0.1, "letter"], …]`, as a sound file (WAV, 16 bits, one channel). */
 export function clicksOf(keys, rate = 48000) {
 	const sound = typing(keys, rate);

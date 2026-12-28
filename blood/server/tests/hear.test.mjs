@@ -7,9 +7,9 @@ import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { Agents } from "../agents.js";
 import { Files } from "../files.js";
-import { beatsOf, clicksOf, coveredIn, loudOf } from "../hear.js";
+import { beatsOf, clicksOf, clipsLoud, coveredIn, loudOf } from "../hear.js";
 import { Outside } from "../outside.js";
-import { makeRooms, REAL, tempRoot } from "./setup.mjs";
+import { fileText, makeRooms, REAL, tempRoot } from "./setup.mjs";
 
 function has(program) {
 	try {
@@ -107,6 +107,55 @@ test("a soft sound under a song is not heard, and as many decibels as it lacks b
 	const inside = await ask([song], [{ key: "comp/boom", from: 2, to: 3 }, { key: "gone", from: 1, to: 2 }], [["boom", "boom", 2, 1]]);
 	assert.deepEqual(Object.keys(inside), ["comp/boom"]);
 	assert.ok(inside["comp/boom"] >= 23 && inside["comp/boom"] <= 26, String(inside["comp/boom"]));
+});
+
+test("how loud a clip is by itself, with its volume and its effects", TIME, async (t) => {
+	const files = sounds(await tempRoot(t));
+	const ask = (clips, wanted, more = {}, inside) => clipsLoud({ text: timeline(clips, inside), scene: "s", clips: wanted, files, core: REEL, ...more });
+	const both = await ask([["song", "song", 0, 12], ["boom", "boom", 2, 1], ["low", "song", 3, 6, { volume: -12 }], ["gone", "nothing", 0, 2]], ["song", "boom", "low", "gone", "nobody"]);
+	assert.deepEqual([both.gone, both.nobody], [null, null]);
+	const apart = both.song.lufs - both.boom.lufs;
+	assert.ok(Math.abs(apart - 24) < 1 && Math.abs(both.song.lufs - both.low.lufs - 12) < 0.2 && both.song.peak > both.low.peak, JSON.stringify(both));
+	// Its volume moved first, and a limiter that holds that back.
+	const raised = await ask([["low", "song", 3, 6, { volume: -12 }]], ["low"], { louder: { low: 6 } });
+	assert.ok(Math.abs(raised.low.lufs - both.low.lufs - 6) < 0.2, JSON.stringify(raised));
+	const held = await ask([["low", "song", 3, 6, { volume: -12, audioChain: "limit", limitOn: true, limitCeiling: -20 }]], ["low"], { louder: { low: 24 } });
+	assert.ok(held.low.lufs < both.song.lufs + 6, JSON.stringify(held));
+	const inside = await ask([], ["comp"], {}, [["boom", "boom", 2, 1]]);
+	assert.ok(Math.abs(inside.comp.lufs - both.boom.lufs) < 1, JSON.stringify(inside));
+});
+
+test("an agent cuts a talk of two people at each turn, shows who speaks, and makes them equally loud", WIRED, async (t) => {
+	const [root, footage] = [await tempRoot(t), await tempRoot(t)];
+	// Ana is loud and on the left, Ben soft and on the right; he begins at second 4.
+	execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-f", "lavfi", "-i", "color=red:s=320x180:r=10:d=8", "-f", "lavfi", "-i", "aevalsrc='(0.4*lt(t,3.8)+0.05*gt(t,4))*sin(2*PI*600*t)':s=48000:d=8", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", `${footage}/talk.mp4`], { windowsHide: true });
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const agents = new Agents({ rooms, outside, files: new Files({ root, outside, folders: [footage] }), reel: REEL });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+	});
+	const ask = async (...ops) => {
+		const got = await agents.tool("do", { ops });
+		return got.text ?? got.why;
+	};
+	await ask({ do: "new", name: "Film", shape: "tall" }, { do: "media.add", path: "talk.mp4" });
+	const made = await ask(
+		{ do: "place", media: "talk", duration: 8, fill: true, id: "take" },
+		{ do: "place.people", media: "talk.mp4", people: [{ name: "Ana", point: [0.25, 0.5], said: [[0, 3.8]] }, { name: "Ben", point: [0.75, 0.5], said: [[4, 8]] }] },
+		{ do: "sound.normalize", media: "talk" },
+	);
+	assert.match(made, /2 place\.people: ok people=.*Ana.*take.*Ben.*\n?.*3 sound\.normalize: ok/s, made);
+	assert.equal((await (await rooms.open("film")).flush()).ok, true);
+	const read = JSON.parse(await fileText(root, "film"));
+	const clips = read.scenes[0].tracks.main.elements;
+	assert.equal(clips.length, 2);
+	const louder = clips[1].params.volume - clips[0].params.volume;
+	assert.ok(Math.abs(louder - 18) < 1, `${louder} dB`);
+	assert.ok(clips[0].params["transform.positionX"] > 100 && clips[1].params["transform.positionX"] < -100, JSON.stringify(clips.map(({ params }) => params)));
+	// As it is now, there is nothing left to move.
+	assert.match(await ask({ do: "sound.normalize", media: "talk" }), /Nothing changes/);
 });
 
 test("an agent asks for the beats of a song and cuts to them", WIRED, async (t) => {

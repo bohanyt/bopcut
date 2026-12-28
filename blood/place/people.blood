@@ -1,0 +1,182 @@
+/// Several people in one recording: the picture goes to who speaks. The clips are cut where another one begins, so
+/// that each part can have a loudness of its own too.
+namespace place
+
+/// How long before somebody speaks the picture goes to them, at most, in seconds.
+priv const EARLY: f64 = 0.2
+/// A part shorter than this is not cut off a clip, in seconds.
+priv const SLIVER: f64 = 0.25
+
+/// One of the people: what they are called, the point of the picture where they are, and when they speak in seconds of
+/// the file.
+priv struct Someone { name: str, point: (f64, f64), said: Vec<(f64, f64)> }
+
+/// From `from` on `who` speaks, in seconds of the file, and `shown` is in the picture.
+@derive(Copy)
+priv struct Turn { from: f64, who: u64, shown: u64 }
+
+/// `place.people`: cuts the clips of a recording at each change of who speaks, and fills the frame with who does.
+priv fn people(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, ["media", "people", "shortest"])?
+    let s = scene_in(ask, p)?
+    let media = animation.field_text(ask, "media")? ?? fail animation.stop("\"media\" is missing: the file in which these people are. ${films_line(s)}")
+    let who = people_in(ask)?
+    let turns = turns_of(who, animation.number_in(ask, "shortest", 0.0, 60.0)? ?? 1.0)
+    let ids: Vec<str> = []
+    for c in played_by(s, media) {
+        if timeline.is_backwards(c) { fail animation.stop("\"${c.id}\" plays backwards. Turn it around first: place.reverse with \"on\":false.") }
+        ids.push(c.id.clone())
+    }
+    if ids.is_empty() { fail animation.stop("No video of \"${media}\" is on the timeline that could be cut. ${films_line(s)}") }
+    animation.need_unlocked(s, ids)?
+
+    let how = animation.how_of(ask, p)?
+    let names = timeline.Ids.new("a")
+    let after = p.clone()
+    let edits: Vec<project.Edit> = []
+    let parts: Vec<(str, Turn)> = []
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        let c = old.to_owned()
+        let speed = timeline.Speed.of(c.retime)
+        let own: Vec<str> = []
+        // The last cut first: what is left of it keeps its id and its start.
+        for k in 0..turns.len() - 1 {
+            let turn = turns[turns.len() - 1 - k]
+            let from = tempo.Time.seconds(turn.from)
+            if from <= c.trim_start { continue }
+            let at = how.fps.grid().nearest(c.start.add(speed.time_between(c.trim_start, from)))
+            let end = if own.is_empty() { c.end() } else { start_in(after, s.id, own[own.len() - 1]) }
+            if at.sub(c.start).to_seconds() < SLIVER || end.sub(at).to_seconds() < SLIVER { continue }
+            let now = after.scene(s.id) ?? fail animation.stop(animation.NO_SCENE)
+            let more = timeline.split(now, how, mut names, [id.clone()], at, .Both) catch { why => fail animation.stopped(why, now) }
+            let new = timeline.new_clips(more)
+            if new.is_empty() { continue }
+            let _ = after.apply_all(more.clone()) catch { why => fail animation.stop(why.message()) }
+            edits.append_move(more)
+            own.push(part_of_film(after, s.id, new, media))
+        }
+        own.push(id.clone())
+        for i in 0..own.len() {
+            let part = own[own.len() - 1 - i]
+            parts.push((part.clone(), turn_at(turns, middle_said(after, s.id, part))))
+        }
+    }
+
+    let now = after.scene(s.id) ?? fail animation.stop(animation.NO_SCENE)
+    let w = work_on(ask, after, now, [x.0.clone() for x in parts], [])?
+    w.at = .None
+    need_flat(w, "Send place.set with \"scale\".")?
+    let made = covers(w, .None, [who[x.1.shown].point for x in parts])?
+    edits.append_move(changes(w, made.clips))
+    let v = feature.Values.new()
+    let lines: Vec<str> = []
+    for i in 0..who.len() { lines.push("${feature.quoted(who[i].name)}:[${std.text.join([feature.quoted(x.0) for x in parts if x.1.who == i], ",")}]") }
+    v.json("people", "{${std.text.join(lines, ",")}}")
+    put_notes(mut v, made.notes)
+    animation.step(ask, p, "Show who speaks", move edits, v)?
+}
+
+/// The clips that play this video in the picture and don't go with another clip.
+priv fn played_by(s: project.Scene, media: str) -> Vec<project.Clip> {
+    let out: Vec<project.Clip> = []
+    for at in s.clips_where({ c => c.content is .Video(_) && c.links.attached.is_none() }) {
+        let c = s.clip_at(at) ?? continue
+        if c.media() == .Some(media) { out.push(c.to_owned()) }
+    }
+    out
+}
+
+priv fn films_line(s: project.Scene) -> str {
+    let out: Vec<str> = []
+    for at in s.clips_where({ c => c.content is .Video(_) }) {
+        let c = s.clip_at(at) ?? continue
+        let media = "${c.media() ?? ""}"
+        if !out.contains(media) { out.push(media) }
+    }
+    if out.is_empty() { "There is no video on the timeline yet: agent.place puts one there." } else { "Videos there: ${std.text.join(out, ", ")}." }
+}
+
+priv fn start_in(p: project.Project, scene: str, id: str) -> tempo.Time {
+    let s = p.scene(scene) ?? return tempo.Time.ZERO
+    let c = s.clip(id) ?? return tempo.Time.ZERO
+    c.start
+}
+
+/// Of the clips that a cut made, the one that plays this file: the words over it were cut as well.
+priv fn part_of_film(p: project.Project, scene: str, new: Vec<str>, media: str) -> str {
+    if p.scene(scene) is .Some(s) {
+        for id in new { if s.clip(id) is .Some(c) { if c.content is .Video(_) && c.media() == .Some(media) { return id.clone() } } }
+    }
+    new[0].clone()
+}
+
+/// Which second of its file is in the middle of a clip.
+priv fn middle_said(p: project.Project, scene: str, id: str) -> f64 {
+    let s = p.scene(scene) ?? return 0.0
+    let c = s.clip(id) ?? return 0.0
+    timeline.media_time(c.to_owned(), c.start.add(c.duration.scale(0.5))).to_seconds()
+}
+
+priv const PEOPLE_FORM: str = "\"people\" is two or more, each with \"point\", where they are in the picture from 0 to 1, and \"said\", when they speak in seconds of the file: [{\"name\":\"Ana\",\"point\":[0.25,0.5],\"said\":[[201,204],[212.3,213]]},{\"name\":\"Ben\",\"point\":[0.75,0.5],\"said\":[[207.4,212]]}]."
+
+priv fn people_in(ask: std.json.DocNode) -> Vec<Someone> fails { animation.Stop } {
+    let out: Vec<Someone> = []
+    let list = ask.get("people") ?? fail animation.stop(PEOPLE_FORM)
+    if !list.is_array() || list.len() < 2 || list.len() > 20 { fail animation.stop(PEOPLE_FORM) }
+    let items = list.elems()
+    while items.next(list) is .Some(one) {
+        if !one.is_object() || !animation.others_in(one, ["name", "point", "said"]).is_empty() { fail animation.stop(PEOPLE_FORM) }
+        let name = animation.field_text(one, "name")? ?? "${out.len() + 1}"
+        if out.any({ x => x.name == name }) { fail animation.stop("Two of \"people\" are called \"${name}\". Put all times of one in one \"said\".") }
+        let point = share_in(one, "point")? ?? fail animation.stop(PEOPLE_FORM)
+        let times = one.get("said") ?? fail animation.stop(PEOPLE_FORM)
+        if !times.is_array() || times.len() == 0 || times.len() > 5000 { fail animation.stop(PEOPLE_FORM) }
+        let said: Vec<(f64, f64)> = []
+        let spans = times.elems()
+        while spans.next(times) is .Some(span) {
+            let (from, to) = pair_of(span) ?? fail animation.stop(PEOPLE_FORM)
+            if !(from >= 0.0 && to > from) { fail animation.stop(PEOPLE_FORM) }
+            said.push((from, to))
+        }
+        out.push(Someone { name, point, said })
+    }
+    out
+}
+
+/// Who has the floor when, in order. What somebody says while another one goes on is no turn, and one shorter than
+/// `shortest` doesn't get the picture.
+priv fn turns_of(who: Vec<Someone>, shortest: f64) -> Vec<Turn> {
+    let all: Vec<(f64, f64, u64)> = []
+    for i in 0..who.len() { for (from, to) in who[i].said { all.push((from, to, i)) } }
+    all.sort_by({ a, b => tempo.Time.seconds(a.0).cmp(tempo.Time.seconds(b.0)) })
+    let spans: Vec<(f64, f64, u64)> = []
+    for (from, to, i) in all {
+        if spans.is_empty() {
+            spans.push((from, to, i))
+            continue
+        }
+        let last = spans[spans.len() - 1]
+        if to <= last.1 { continue }
+        if last.2 == i { spans[spans.len() - 1] = (last.0, to, i) } else { spans.push((from, to, i)) }
+    }
+    let out: Vec<Turn> = []
+    // Before the first long turn it is the one of that turn who shows.
+    let shown = spans[0].2
+    if spans.find_index({ x => x.1 - x.0 >= shortest }) is .Some(first) { shown = spans[first].2 }
+    for i in 0..spans.len() {
+        let (from, to, one) = spans[i]
+        if to - from >= shortest { shown = one }
+        let start = 0.0
+        if i > 0 { start = from - std.f64.min(std.f64.max(from - spans[i - 1].1, 0.0) / 2.0, EARLY) }
+        out.push(Turn { from: start, who: one, shown })
+    }
+    out
+}
+
+/// The turn that this second of the file belongs to.
+priv fn turn_at(turns: Vec<Turn>, second: f64) -> Turn {
+    let out = turns[0]
+    for t in turns { if t.from <= second { out = t } }
+    out
+}

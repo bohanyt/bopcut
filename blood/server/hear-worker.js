@@ -5,9 +5,9 @@ import { readFile } from "node:fs/promises";
 import { parentPort, workerData } from "node:worker_threads";
 import { findBeats, RATE as BEAT_RATE } from "../web/sound/beats.js";
 import { Loudly } from "../web/sound/loud.js";
-import { covered } from "../web/sound/measure.js";
+import { covered, loudness } from "../web/sound/measure.js";
 import { openFilm } from "../web/sources/film.js";
-import { apart, decoded, RATE, soundsOf } from "./mix.js";
+import { apart, decoded, only, RATE, SECOND, soundsOf } from "./mix.js";
 
 const { what, ffmpeg } = workerData;
 let hearing = null;
@@ -50,13 +50,42 @@ async function beats(path, track) {
 	return findBeats(song, BEAT_RATE);
 }
 
-async function coveredOnes({ text, scene, sounds, files, core }) {
+/** What sounds in a scene, and what reads the files of it. */
+async function listen({ text, scene, files, core }) {
 	const { instance } = await WebAssembly.instantiate(await readFile(core), {});
 	instance.exports._initialize?.();
 	if (!instance.exports.sounds_core) throw Error("the module has no sounds");
 	const film = openFilm(instance.exports, typeof text === "string" ? text : new TextDecoder().decode(text), { scene, files: Object.keys(files).map((id) => ({ id })) });
-	const heard = soundsOf(film);
 	const read = (sound, from, to) => (sound.inProject && Object.hasOwn(files, sound.name) ? decoded(ffmpeg, files[sound.name], from, to, { track: Math.max(0, Math.floor(sound.settings["sound.track"] ?? 0)) }) : null);
+	return { heard: soundsOf(film), read, seconds: film.seconds };
+}
+
+/** So many seconds of a clip are held at a time. */
+const PIECE = 20;
+
+/** How loud each clip is by itself, `{ id: { lufs, peak } }`, null for a silent one. `louder` are decibels more, by clip. */
+async function clipsMeasured({ clips, louder = {}, ...rest }) {
+	const { heard, read, seconds } = await listen(rest);
+	const all = heard(0, Math.ceil(seconds * SECOND));
+	const out = {};
+	for (const clip of clips) {
+		const mine = all.filter(({ key }) => key.split("/").includes(clip));
+		const [first, last] = [Math.min(...mine.map(({ start }) => start)) / SECOND, Math.max(...mine.map(({ end }) => end)) / SECOND];
+		const gain = 10 ** ((louder[clip] ?? 0) / 20);
+		const raised = (from, to) => heard(from, to).map((sound) => ({ ...sound, points: sound.points.map((x, i) => (i % 3 === 1 ? x * gain : x)) }));
+		async function* pieces() {
+			for (let from = first; from < last; from += PIECE) {
+				const to = Math.min(last, from + PIECE);
+				yield (await only(raised, clip, from, to, read)) ?? [new Float32Array(Math.round((to - from) * RATE))];
+			}
+		}
+		out[clip] = mine.length ? await loudness(pieces(), { rate: RATE }) : null;
+	}
+	return out;
+}
+
+async function coveredOnes({ sounds, ...rest }) {
+	const { heard, read } = await listen(rest);
 	const out = {};
 	for (const { key, from, to } of sounds) {
 		const { mine, rest } = await apart(heard, key, from, to, read);
@@ -67,7 +96,7 @@ async function coveredOnes({ text, scene, sounds, files, core }) {
 
 try {
 	const { path, track } = workerData;
-	parentPort.postMessage(what === "loud" ? { loud: await loud(path) } : what === "beats" ? { beats: await beats(path, track) } : { covered: await coveredOnes(workerData) });
+	parentPort.postMessage(what === "loud" ? { loud: await loud(path) } : what === "beats" ? { beats: await beats(path, track) } : what === "clips" ? { measured: await clipsMeasured(workerData) } : { covered: await coveredOnes(workerData) });
 } catch (error) {
 	parentPort.postMessage({ why: error.code === "ENOENT" ? "Nothing can be heard here: FFmpeg is not installed." : `Nothing can be heard: ${error.message}` });
 }

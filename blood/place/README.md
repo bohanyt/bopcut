@@ -15,6 +15,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | `place.align` | `to` (`left`, `right`, `top`, `bottom`, `center`, `center-x`, `center-y`, or two of them), `within` (`frame`, `safe`, `clips`), `margin`, `safe` |
 | `place.spread` | `way` (`across`, `down`), `gap` |
 | `place.fit`, `place.fill` | For `fill`: `point`, and `part` (`top`, `bottom`, `left`, `right`, `whole`) for a half of the frame, cut off there. A clip over a half stays so without `part`. Keyframes for place and size go along, so a zoom stays one. Its answer has the fields of an `animation.zoom` to that point |
+| `place.people` | `media`, `people` (each `name`, `point`, `said`), `shortest`: cuts the clips of a recording where another one begins to speak and fills the frame with who does. A turn shorter than `shortest` is cut too, but doesn't get the picture; a word while another one goes on is no turn |
 | `place.mirror` | `way` (`across`, `down`) |
 | `place.crop` | `left`, `top`, `right`, `bottom` as shares; for an image `shape` (width by height) and `fit` (`cover`, `contain`); `off` |
 | `place.order` | `to` (`front`, `back`, `forward`, `backward`), or `above`, `below` with a clip |

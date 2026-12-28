@@ -154,8 +154,23 @@ priv fn pick(ask: std.json.DocNode, s: project.Scene) -> Picked fails { No } {
     let wanted = field_texts(ask, "clips")?
     for id in field_texts(ask, "clip")? { wanted.push(id.clone()) }
     if wanted.len() == 1 && wanted[0] == "all" && s.find_clip("all").is_none() { wanted = heard_clips(s) }
+    if wanted.is_empty() {
+        let media = media_named(ask)
+        if !media.is_empty() {
+            for id in heard_clips(s) { if s.clip(id) is .Some(c) { if c.media() == .Some(media) { wanted.push(id.clone()) } } }
+            if wanted.is_empty() { fail no("No clip with sound plays \"${media}\". Clips with sound: ${some_of(heard_clips(s))}.") }
+        }
+    }
     pick_of(s, wanted)?
 }
+
+/// The file whose clips are meant, all of them. The page's messages have a list of files under the same name.
+priv fn media_named(ask: std.json.DocNode) -> str {
+    let at = ask.get("media") ?? return ""
+    at.as_str() ?? ""
+}
+
+priv fn names_clips(ask: std.json.DocNode) -> bool { feature.has(ask, "clip") || feature.has(ask, "clips") || !media_named(ask).is_empty() }
 
 priv fn pick_of(s: project.Scene, wanted: Vec<str>) -> Picked fails { No } {
     if wanted.is_empty() {

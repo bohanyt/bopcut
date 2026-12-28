@@ -34,7 +34,7 @@ import { countChat } from "./chat.js";
 import { colorsOf } from "./colors.js";
 import { behindOf } from "./behind.js";
 import { keep, known, MEASURES, rowsOf } from "./measure.js";
-import { beatsOf, clicksOf, coveredIn, loudOf } from "./hear.js";
+import { beatsOf, clicksOf, clipsLoud, coveredIn, loudOf } from "./hear.js";
 import { heicPicture } from "./heic.js";
 import { lookAt, wantedIn } from "./look.js";
 import { modelOf } from "./model-file.js";
@@ -80,7 +80,7 @@ const LIGHT = 360;
 const ENDING = "The editor is closing: nothing was done. Start it, then send this again.";
 const ENDS_WITHIN = 5000;
 /** What a message may need that is worked out by listening (hear.js) or by looking (measure.js). */
-const HEARS = new Set(["typing", "covered", "beats", "loud", "picture", "plate", "colors", ...MEASURES]);
+const HEARS = new Set(["typing", "covered", "beats", "loud", "picture", "plate", "colors", "measured", ...MEASURES]);
 /** Messages of a page for each press of a key: nothing is measured for them. */
 const ONLY_KNOWN = new Set(["moments.press", "moments.typed"]);
 /** The picture that was taken out of a video for an operation. */
@@ -256,6 +256,7 @@ export class Agents {
 		behind = behindOf,
 		covered = coveredIn,
 		beats = beatsOf,
+		clips = clipsLoud,
 		needs = (got, asked, how) => needsOf(got, { ...asked, core: reel }, how),
 		tools = { cutout: ownCutout().length > 0 },
 	}) {
@@ -300,6 +301,7 @@ export class Agents {
 		this.behind = behind;
 		this.covered = covered;
 		this.beats = beats;
+		this.clips = clips;
 		// What people did, for the package that learns from how they correct agents (people.js).
 		this.people = new People();
 		if (wants.of("habits.gather").size) rooms.learnWith?.(this.people, (project) => this.#learn(project));
@@ -911,7 +913,7 @@ export class Agents {
 
 	async #workedOut(project, name, message, got, text, until, round = 1) {
 		const lacks = [got.needs].flat();
-		if (lacks.every((one) => HEARS.has(one))) return this.#heard(project, got, lacks, text, until);
+		if (lacks.every((one) => HEARS.has(one))) return this.#heard(project, got, lacks, text, until, message);
 		if (lacks.includes("mask")) {
 			// Minutes of work on a graphics card, and models that a person agrees to fetch: that is for a page.
 			this.rooms.tell?.(project, { e: "asks", got });
@@ -928,7 +930,7 @@ export class Agents {
 	}
 
 	/** What a message needs that is in a file: the clicks of a text, what is lost under others, how loud it is, a picture, its colors, how it moves. */
-	async #heard(project, got, lacks, text, until) {
+	async #heard(project, got, lacks, text, until, message) {
 		const { do: _, ...fields } = got.send ?? {};
 		const notes = [];
 		if (lacks.includes("beats")) {
@@ -954,6 +956,19 @@ export class Agents {
 			const { sounds, send: { scene } = {} } = got;
 			const key = createHash("sha256").update(text).update(JSON.stringify([sounds, scene, files])).digest("hex");
 			fields.covered = await this.#inTime(`covered ${project} ${key}`, until, (how) => this.covered({ text, scene, sounds, files, core: this.reel }, how), { holds: 600000, says: "being listened to" });
+		}
+		if (lacks.includes("measured")) {
+			const files = await this.#there(project);
+			// The first time how loud they are; then again with the volume that the answer asks for.
+			const louder = got.measure;
+			const clips = louder ? Object.keys(louder) : got.clips;
+			const key = createHash("sha256").update(text).update(JSON.stringify([clips, louder, fields.scene, files])).digest("hex");
+			const heard = await this.#inTime(`clips ${project} ${key}`, until, (how) => this.clips({ text, scene: fields.scene, clips, louder, files, core: this.reel }, how), { holds: 600000, says: "being listened to" });
+			fields.measured = louder ? structuredClone(message.measured) : heard;
+			if (louder) for (const [clip, by] of Object.entries(louder)) {
+				const known = fields.measured[clip];
+				known.tries = [...(known.tries ?? []), [by, heard[clip]?.lufs ?? known.lufs]];
+			}
 		}
 		return { fields, notes };
 	}

@@ -15,7 +15,7 @@ Every message is one step. Times are seconds, loudness is decibels. `"clip"` nam
 | `sound.clear` | clips or `track` | No effects |
 | `sound.copy` | `from`; clips | The effects of one clip for others, or for the rest of its track |
 | `sound.clean` | clips; `measured`, `try`, `once` | Gate, equalizer, compressor and de-esser for a voice, and its loudness, in one step |
-| `sound.normalize` | `measured`; clips, `to`, `once` | One loudness for several clips: `"voice"` (-16 LUFS, the usual), `"music"` (-14) or a number |
+| `sound.normalize` | clips or `media`; `to`, `once`; `measured` | One loudness for several clips: `"voice"` (-16 LUFS, the usual), `"music"` (-14) or a number. Without `measured` it answers `needs`, and the server listens to the clips (`server/hear.js`) and sends it again |
 | `sound.duck` | clips; `speech`, `amount`, `attack`, `release`, `off` | Music down while somebody speaks: at the times in `speech`, else at the words of the captions, else at the words of the recordings that are heard (`media.words`) |
 | `sound.beats` | `clip`; `at`, `bar`, `hidden`, `off` | Keeps the beats of a song; without them it says when they are, and has them found first when nobody did |
 | `sound.cut_to_beats` | `clips`, `every`, `ripple` | Clips one after another, each until a beat |

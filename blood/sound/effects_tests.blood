@@ -188,3 +188,14 @@ test "a locked clip stays, and what a person set stays unless the message says o
     assert send(mut c, "set", r#"{"clip":"a","volume":-8}"#) == "A person set volume on the clip \"a\". Send the same with \"over\":true to change it anyway."
     assert send(mut c, "set", r#"{"clip":"a","volume":-8,"over":true}"#) == r#"ok {"clip":"a"}"#
 }
+
+test "clips nobody measured are asked for, by the file they play too, and measured again where an effect holds them back" {
+    let c = talk()
+    assert send(mut c, "normalize", r#"{"media":"rec"}"#) == r#"{"needs":["measured"],"clips":["a","b"],"send":{"do":"sound.normalize","scene":"s","clips":["a","b"],"to":-16,"heard":true}}"#
+    assert send(mut c, "normalize", r#"{"clip":"a","to":-14,"over":true}"#).contains(r#""clips":["a"],"to":-14,"heard":true,"over":true"#)
+    assert send(mut c, "normalize", r#"{"media":"nothing"}"#).starts_with("No clip with sound plays \"nothing\". Clips with sound: a, b, song.")
+    let _ = send(mut c, "effect", r#"{"clip":"a","effect":"compressor"}"#)
+    let heard = r#""clips":["a","b"],"to":-16,"heard":true"#
+    assert send(mut c, "normalize", "{${heard},\"measured\":{\"a\":{\"lufs\":-22},\"b\":{\"lufs\":-20}}}") == r#"{"needs":["measured"],"measure":{"a":6},"send":{"do":"sound.normalize","scene":"s","clips":["a","b"],"to":-16,"heard":true}}"#
+    assert send(mut c, "normalize", "{${heard},\"measured\":{\"a\":{\"lufs\":-22,\"tries\":[[6,-16.1]]},\"b\":{\"lufs\":-20}}}").contains(r#""moved":{"a":6,"b":4}"#)
+}

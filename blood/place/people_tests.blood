@@ -1,0 +1,52 @@
+/// Several people in one recording.
+namespace place
+
+priv const TALK: str = r#"{"media":"film","shortest":0.5,"people":[{"name":"Ana","point":[0.25,0.5],"said":[[5,6.5],[8,9]]},{"name":"Ben","point":[0.75,0.5],"said":[[6.9,7.8]]}]}"#
+
+test "a talk is cut where another one begins, and who speaks fills the frame" {
+    let c = alone()
+    let before = project.save(c.project)
+    let said = send(mut c, "people", TALK)
+    assert said == r#"{"people":{"Ana":["clip","a1","next"],"Ben":["a2"]}}"#
+    // The picture goes to somebody a little before they speak: 6.7 and 7.9 s of the file, which begins at 5.
+    for (id, start, end) in [("clip", 0.0, 1.7), ("a2", 1.7, 2.9), ("a1", 2.9, 4.0), ("next", 4.0, 8.0)] {
+        assert near(clip(c, id).start.to_seconds(), start) && near(clip(c, id).end().to_seconds(), end)
+    }
+    let side = 1920.0 / 607.5 * 270.0
+    for id in ["clip", "a1", "next"] { assert near(number(c, id, "transform.positionX"), side) }
+    assert near(number(c, "a2", "transform.positionX"), -side) && near(number(c, "a2", "transform.scaleX"), 1920.0 / 607.5)
+    // The same again finds all of it done.
+    assert !send(mut c, "people", TALK).starts_with("{")
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
+test "a word in between is a clip of its own, but doesn't get the picture" {
+    let c = alone()
+    let _ = send(mut c, "people", TALK.replace("\"shortest\":0.5,", ""))
+    assert near(number(c, "a2", "transform.positionX"), number(c, "clip", "transform.positionX")) && near(clip(c, "a2").start.to_seconds(), 1.7)
+}
+
+test "what somebody says while another one goes on is no turn" {
+    let ana = Someone { name: "Ana", point: (0.2, 0.5), said: [(0.0, 10.0), (12.0, 15.0)] }
+    let ben = Someone { name: "Ben", point: (0.8, 0.5), said: [(10.5, 11.6), (4.0, 5.0)] }
+    let turns = turns_of([ana, ben], 1.0)
+    assert turns.len() == 3 && turns[0].from == 0.0 && near(turns[1].from, 10.3) && near(turns[2].from, 11.8)
+    assert turns[1].who == 1 && turns[1].shown == 1 && turns[2].shown == 0
+    assert turn_at(turns, 11.0).who == 1 && turn_at(turns, 40.0).who == 0
+}
+
+test "what is wrong with the people is said" {
+    let c = alone()
+    let ana = r#"{"name":"Ana","point":[0.25,0.5],"said":[[5,6.5]]}"#
+    for (line, why) in [
+        ("{\"people\":[${ana},${ana}]}", "\"media\" is missing"),
+        ("{\"media\":\"film\"}", "\"people\" is two or more"),
+        ("{\"media\":\"film\",\"people\":[${ana}]}", "\"people\" is two or more"),
+        ("{\"media\":\"film\",\"people\":[${ana},4]}", "\"people\" is two or more"),
+        ("{\"media\":\"film\",\"people\":[${ana},${ana}]}", "Two of \"people\" are called \"Ana\""),
+        ("{\"media\":\"film\",\"people\":[${ana},{\"point\":[600,300],\"said\":[[7,8]]}]}", "\"point\" goes from 0 to 1"),
+        ("{\"media\":\"film\",\"people\":[${ana},{\"point\":[0.5,0.5],\"said\":[[8,7]]}]}", "\"people\" is two or more"),
+        ("{\"media\":\"other\",\"people\":[${ana},{\"point\":[0.5,0.5],\"said\":[[7,8]]}]}", "No video of \"other\" is on the timeline"),
+    ] { assert send(mut c, "people", line).starts_with(why) }
+}

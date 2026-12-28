@@ -1,9 +1,9 @@
 /// Whatever is sent, a message answers, and its step can be made, saved and taken back.
 namespace place
 
-priv const NAMES: [str; 22] = [
+priv const NAMES: [str; 23] = [
     "kinds", "read", "set", "reset", "crop", "align", "spread", "fit", "fill", "mirror", "order", "put", "copy", "drag", "resize", "turn", "attach", "detach",
-    "follow", "reverse", "stabilize", "",
+    "follow", "reverse", "stabilize", "people", "",
 ]
 
 priv const ODD: [str; 22] = [

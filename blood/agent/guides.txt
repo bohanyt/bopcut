@@ -29,6 +29,7 @@ People who talk, each with a camera and a microphone, all started together. In t
 7. {"do":"text.template","template":"margin-name","start":1,"duration":3,"fields":{"title":"Ana"}}
 8. Pauses out of every track: {"do":"moments.tighten","shortest":1}
 9. A wide one beside it: {"do":"scenes.new","name":"Wide","size":"16:9"}
+All of them in one file? place.people.
 == new
 Makes an empty project and goes on in it. "shape": tall (1080 x 1920), wide (1920 x 1080) or square. It is the first of a list.
 {"do":"new","name":"My short","shape":"tall"}

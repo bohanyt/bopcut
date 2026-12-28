@@ -8,7 +8,7 @@ import { Chain } from "../web/sound/chain.js";
 import { Stretch } from "../web/sound/stretch.js";
 
 /** A second, in the ticks of the timeline. */
-const SECOND = 120000;
+export const SECOND = 120000;
 export const RATE = 48000;
 
 /** What sounds in a film from one tick to another, as `[{ key, name, start, end, points, settings, buses, … }]`. */
@@ -131,6 +131,22 @@ function together(parts, frames) {
 		open = next;
 	}
 	return [out.left, out.right];
+}
+
+/**
+ * One clip by itself over a stretch in seconds, without the effects of its track, or null where it is not heard. With a
+ * compound clip all that plays in it.
+ */
+export async function only(sounds, clip, from, to, read) {
+	const frames = Math.max(1, Math.round((to - from) * RATE));
+	const parts = [];
+	for (const sound of sounds(Math.floor(from * SECOND), Math.ceil(to * SECOND))) {
+		if (!sound.key.split("/").includes(clip)) continue;
+		const whole = () => sounds(Math.floor(sound.start), Math.ceil(sound.end)).find((one) => one.key === sound.key)?.points;
+		const part = await alone(sound, whole, from, frames, read);
+		if (part) parts.push({ ...part, buses: [] });
+	}
+	return parts.length ? together(parts, frames) : null;
 }
 
 /**

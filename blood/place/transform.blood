@@ -197,13 +197,26 @@ priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     w.at = .None
     need_flat(w, "Send place.set with \"scale\".")?
     let (fx, fy) = share_in(ask, "point")? ?? (0.5, 0.5)
-    let new: Vec<project.Clip> = []
+    let made = covers(w, named, [(fx, fy) for _ in w.ids])?
     let v = feature.Values.new()
+    put_notes(mut v, made.notes)
+    v.json("zoom", "[${std.text.join(made.zooms, ",")}]")
+    if !made.parts.is_empty() { v.text("part", std.text.join(made.parts, ",")) }
+    placed_step(ask, p, w, "Fill frame", made.clips, v)?
+}
+
+/// Clips that cover the frame, what is odd about them, and the zooms that would go to their points.
+priv struct Covers { clips: Vec<project.Clip>, notes: Vec<str>, zooms: Vec<str>, parts: Vec<str> }
+
+/// The clips of the message over the frame or the part `named`, each with its own point near the middle.
+priv fn covers(w: Work, named: Option<str>, points: Vec<(f64, f64)>) -> Covers fails { animation.Stop } {
+    let new: Vec<project.Clip> = []
     let notes: Vec<str> = []
     let zooms: Vec<str> = []
     let parts: Vec<str> = []
     for i in 0..w.ids.len() {
         let c = nth_clip(w, i)
+        let (fx, fy) = points[i]
         if !(c.content is .Video(_) | .Image(_)) { fail animation.stop("Only a photo or a video fills the frame, and \"${c.id}\" is a ${c.content.kind()}. Send place.set with \"width\" for it.").told("Only a photo or a video fills the frame. Select one of those.", "Hanya foto atau video yang bisa memenuhi frame. Pilih salah satunya.") }
         if c.links.attached is .Some(_) { fail animation.stop("\"${c.id}\" goes with another clip. Send place.detach first, or fill the frame with that clip.").told("This clip goes along with another one. Select that one, or let this one go first.", "Klip ini ikut klip lain. Pilih klip itu, atau lepaskan dulu yang ini.") }
         if timeline.stilled(c).animations.any({ a => a.path == "transform.rotate" && moves(a) }) { fail animation.stop(turns_line(c.id)).told("This clip turns by keyframes, which would show a bar. Remove those of Turn first.", "Klip ini berputar dengan keyframe, jadi pinggirnya akan kosong. Hapus keyframe Putar dulu.") }
@@ -235,10 +248,7 @@ priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         zooms.push("{\"clip\":\"${c.id}\",\"from\":${animation.sec(c.start)},\"seconds\":${animation.sec(c.duration)},\"amount\":120,\"x\":${animation.num(clamped(sx) * 100.0)},\"y\":${animation.num(clamped(sy) * 100.0)}}")
         new.push(move out)
     }
-    put_notes(mut v, notes)
-    v.json("zoom", "[${std.text.join(zooms, ",")}]")
-    if !parts.is_empty() { v.text("part", std.text.join(parts, ",")) }
-    placed_step(ask, p, w, "Fill frame", new, v)?
+    Covers { clips: new, notes, zooms, parts }
 }
 
 priv fn small_line(id: str) -> str { "\"${id}\" gets very small on its way, and the frame is not covered then." }
