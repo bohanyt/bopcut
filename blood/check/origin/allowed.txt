@@ -22,6 +22,9 @@ text Speed
 text Note
 text Done
 text Next
+text Cancel
+text Clip
+text Scenes
 
 # Key names of the browser (KeyboardEvent.key).
 text Backspace

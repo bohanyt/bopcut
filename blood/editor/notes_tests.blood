@@ -14,27 +14,27 @@ test "M puts a note at the playhead, and its text is one step" {
     p.letter('m', 0)
     let id = p.noted()
     assert p.app.scene().notes.len() == 1 && p.note_at(0) == 5000 && p.picked() == ""
-    assert p.win.focused() == field("note $id")
-    assert p.type_in(field("note $id"), "look ") && p.type_in(field("note $id"), "here")
+    assert p.app.lay_out().focus == "note $id"
+    assert p.type_in("note $id", "look ") && p.type_in("note $id", "here")
     assert p.app.picked_note() is .Some(n) && n.text == .Some("look here") && n.author == .Some("user")
-    p.press(tool("undo"))
+    p.tool("undo")
     assert p.app.picked_note() is .Some(n) && n.text.is_none()
     // A second one at the same time is the first.
-    p.press(tool("note"))
+    p.tool("note")
     assert p.app.scene().notes.len() == 1
-    p.press(tool("undo"))
+    p.tool("undo")
     assert p.app.scene().notes.is_empty() && p.app.picked_note().is_none()
 }
 
 test "a note is dragged along the ruler as one step, and Escape puts it back" {
     let p = open()
     p.seek(5000)
-    p.press(tool("note"))
+    p.tool("note")
     let m = p.rect(mark(p.noted()))
     assert m.x == SIDE + 200.0 && m.bottom() == DOWN
     p.drag(m.x + 4.0, m.y + 20.0, 40.0)
     assert p.note_at(0) == 6000 && p.rect(mark(p.noted())).x == SIDE + 240.0 && p.app.playhead == 600000
-    p.press(tool("undo"))
+    p.tool("undo")
     assert p.note_at(0) == 5000
     p.at(ui.engine.EV_DOWN, m.x + 4.0, m.y + 20.0)
     p.at(ui.engine.EV_MOVE, m.x + 90.0, m.y + 20.0)
@@ -55,24 +55,24 @@ test "a note is dragged along the ruler as one step, and Escape puts it back" {
 test "a press on a note goes to its time, and Delete removes it" {
     let p = open()
     p.seek(5000)
-    p.press(tool("note"))
+    p.tool("note")
     let id = p.noted()
     p.seek(1000)
     p.press(clip(1, 1))
     assert p.app.picked_note().is_none()
     p.press(mark(id))
     assert p.app.playhead == 600000 && p.noted() == id && p.picked() == ""
-    p.press(tool("delete"))
+    p.tool("delete")
     assert p.app.scene().notes.is_empty() && p.app.clips == 10
 }
 
 test "a note is marked as done, and open again" {
     let p = open()
     p.seek(5000)
-    p.press(tool("note"))
-    p.press(field("done"))
+    p.tool("note")
+    p.says("details", "done")
     assert p.app.picked_note() is .Some(n) && n.resolved
-    p.press(field("done"))
+    p.says("details", "done")
     assert p.app.picked_note() is .Some(n) && !n.resolved
 }
 

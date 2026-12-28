@@ -115,9 +115,7 @@ pub struct Editor {
     pub widths: Widths = Widths.none()
     pub menu: Option<Menu> = .None
     pub dialog: Option<Dialog> = .None
-    /// Who lays out the toolbar, menus and dialogs. What the page lays out is `laid`, as JSON; `laid_rev`
-    /// goes up when that changes.
-    pub chrome: Chrome = .Boxes
+    /// What the page lays out, as JSON (`Laid`); `laid_rev` goes up when that changes.
     pub laid: str = ""
     laid_rev: u64 = 0
     /// The field of the page that should get the focus, and how often one was wished for.
@@ -144,6 +142,7 @@ pub fn Editor.open(width: f32, height: f32) -> Editor {
     let s = Editor { work: project.Client.alone(move p), path: [Stop { scene: "main-scene" }] }
     s.resize(width, height)
     s.look()
+    s.lay()
     s
 }
 
@@ -215,7 +214,6 @@ priv fn Editor.played_to(mut s: Editor, at: i64) {
 priv fn Editor.hear(mut s: Editor, move n: News) {
     match move n {
         .Widths { face, size, texts, widths } => s.widths.learn(face, size, texts, widths)
-        .Chrome { page } => s.chrome = if page { Chrome.Page } else { Chrome.Boxes }
         // `on` sends what these mean.
         .Press { .. } => {}
         .Typed { .. } => {}
@@ -325,8 +323,8 @@ impl ui.App<Msg> for Editor {
                 s.menu = .Some(Menu { about: .Track { id, at }, x, y })
             }
             .CloseMenu => s.menu = .None
-            .Choose(command) => s.choose(command, mut cmds)
-            .AddNote => s.add_note(mut cmds)
+            .Choose(command) => s.choose(command)
+            .AddNote => s.add_note()
             .PickNote(id) => s.pick_note(id)
             .GrabNote { id, x } => { s.note = ""; s.grab_note(id, x) }
             .NoteTo(x) => s.note_to(x)

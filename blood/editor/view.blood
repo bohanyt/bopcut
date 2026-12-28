@@ -1,7 +1,7 @@
 /// The whole window from top to bottom, and the keys that work everywhere in it.
 namespace editor
 
-/// The page puts its video in the box with this number.
+/// The page puts its video in the box with this number. The other rooms it fills are in `parts.blood`.
 pub const PREVIEW_SLOT: u32 = 1
 
 fn draw_window(s: Editor, mut v: ui.View<Msg>) {
@@ -9,18 +9,16 @@ fn draw_window(s: Editor, mut v: ui.View<Msg>) {
     // Asking for the size is what makes the toolkit draw again when it changes.
     let _ = v.width()
     declare_keys(s, mut v)
-    // One parent for both: a second node at the top level gets no size.
     v.stack("window", ui.Box.fill()) { mut v =>
         v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(th.window)) }) }) { mut v =>
             draw_preview(s, mut v)
-            draw_toolbar(s, mut v)
-            if s.path.len() > 1 { draw_path(s, mut v) }
+            // Rooms for the page's own rows. Its menus and dialogs lie above the window.
+            v.surface("bar", BAR_SLOT, .Fill, px(th.toolbar_h))
+            if s.path.len() > 1 { v.surface("path", PATH_SLOT, .Fill, px(th.path_h)) }
             draw_timeline(s, mut v)
             draw_scroll_bar(s, mut v)
-            draw_details(s, mut v)
+            v.surface("details", DETAILS_SLOT, .Fill, px(th.details_h))
         }
-        if s.menu is .Some(m) { draw_menu(s, m, mut v) }
-        if s.dialog is .Some(d) && s.chrome == Chrome.Boxes { draw_dialog(s, d, mut v) }
     }
 }
 

@@ -127,7 +127,7 @@ priv fn Editor.moves(s: Editor, id: str, up: bool) -> bool {
 }
 
 /// Does a command, from the menu that is open or from a key.
-fn Editor.choose(mut s: Editor, c: Command, mut cmds: ui.Cmds<Msg>) {
+fn Editor.choose(mut s: Editor, c: Command) {
     let menu = std.mem.take(mut s.menu)
     let clip = ""
     let track = ""
@@ -150,7 +150,7 @@ fn Editor.choose(mut s: Editor, c: Command, mut cmds: ui.Cmds<Msg>) {
         .Speeds => {}
         .Speed { rate } => s.set_speed(clip, rate)
         .Reverse => s.ask_reversed(clip)
-        .Rename => { s.pick(clip, false); s.ask_focus("name $clip", name_field(clip), mut cmds) }
+        .Rename => { s.pick(clip, false); s.ask_focus("name $clip") }
         .Delete => s.delete()
         .CloseGap => s.close_gap(track, at)
         .CloseGaps => s.close_gaps(track)
@@ -159,7 +159,7 @@ fn Editor.choose(mut s: Editor, c: Command, mut cmds: ui.Cmds<Msg>) {
         .AddSound => s.add_track(track, .Audio)
         .TrackUp => s.move_track(track, true)
         .TrackDown => s.move_track(track, false)
-        .RenameTrack => s.ask_track_name(track, mut cmds)
+        .RenameTrack => s.ask_track_name(track)
         .RemoveTrack => s.remove_track(track)
     }
 }

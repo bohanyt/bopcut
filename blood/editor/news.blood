@@ -7,9 +7,7 @@ namespace editor
 pub enum News {
     /// How wide whole texts are, for one font and size.
     Widths { face: u8, size: f32, texts: Vec<str>, widths: Vec<f32> }
-    /// Whether the page lays out the toolbar, menus and dialogs itself, see `Chrome`.
-    Chrome { page: bool }
-    /// A press on a part the page laid out: `part` is "bar", "menu" or "dialog".
+    /// A press on a part the page laid out, see `Editor.pressed`.
     Press { part: str, key: str }
     /// What is in a field the page laid out.
     Typed { key: str, text: str }

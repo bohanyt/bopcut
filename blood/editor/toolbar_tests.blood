@@ -8,17 +8,17 @@ test "split works from the button and the S key" {
     p.key(115, 0)
     // The selected clip is cut, not the text and the sound there.
     assert p.app.clips == 11 && p.spot(2) == (3000, 2500) && p.new_one().1 == 5500
-    p.press(tool("undo"))
+    p.tool("undo")
     assert p.app.clips == 10
     p.app.picked = Set.new()
-    p.press(tool("split"))
+    p.tool("split")
     assert p.app.clips == 13
 }
 
 test "delete works from the button and the Delete key" {
     let p = open()
     p.press(clip(1, 2))
-    p.press(tool("delete"))
+    p.tool("delete")
     assert p.app.clips == 9 && !p.shows(clip(1, 2)) && p.picked() == ""
     p.press(clip(1, 3))
     p.key(63272, 0)
@@ -28,7 +28,7 @@ test "delete works from the button and the Delete key" {
 test "Ctrl+Z and Ctrl+Shift+Z undo and redo" {
     let p = open()
     p.press(clip(1, 2))
-    p.press(tool("delete"))
+    p.tool("delete")
     p.key(122, 1)
     assert p.app.clips == 10
     p.key(122, 3)
@@ -41,11 +41,11 @@ test "Ctrl+Z and Ctrl+Shift+Z undo and redo" {
 test "zoom keeps the playhead in place, and is off at both ends" {
     let p = open()
     p.seek(10000)
-    p.press(tool("in"))
+    p.tool("in")
     assert p.app.pps() == 80.0 && p.app.x_of(p.app.playhead) == 400.0
-    for _ in 0..14u64 { p.press(tool("in")) }
+    for _ in 0..14u64 { p.tool("in") }
     let most = p.app.pps()
     assert !p.app.can_zoom_in() && most > 1000.0
-    for _ in 0..14u64 { p.press(tool("out")) }
+    for _ in 0..14u64 { p.tool("out") }
     assert p.app.zoom == 0 && p.app.pps() < 0.5
 }

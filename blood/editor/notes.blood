@@ -7,8 +7,6 @@ struct HeldNote { id: str, x: f32, from: i64, changed: bool = false, open: bool 
 /// The selected note. Notes go by their `key`, which an old one without an id has as well.
 pub fn Editor.picked_note(s: Editor) -> Option<view project.Note> { s.scene().note(s.noted ?? return .None) }
 
-fn note_field(id: str) -> ui.Id { ui.key("window").child("root").child("details").child("note $id") }
-
 /// The marks lie over the ruler and take the presses there. Each has a line under it as long as its span.
 fn draw_notes(s: Editor, w: f32, mut v: ui.View<Msg>) {
     let th = s.theme
@@ -68,7 +66,7 @@ fn Editor.pick_note(mut s: Editor, id: str) {
 }
 
 /// Puts a note at the playhead and goes to its text. When there is one already, it is that one.
-fn Editor.add_note(mut s: Editor, mut cmds: ui.Cmds<Msg>) {
+fn Editor.add_note(mut s: Editor) {
     let there = ""
     for n in s.scene().notes { if n.time.ticks == s.playhead { there = n.key.clone() } }
     if there.is_empty() {
@@ -78,7 +76,7 @@ fn Editor.add_note(mut s: Editor, mut cmds: ui.Cmds<Msg>) {
         there = s.scene().notes[last].key.clone()
     }
     s.pick_note(there)
-    s.ask_focus("note $there", note_field(there), mut cmds)
+    s.ask_focus("note $there")
 }
 
 /// One undo step covers the whole text, however many letters it takes.

@@ -46,7 +46,6 @@ node check/frame/module.mjs core.wasm             # frames and sounds out of tha
 node check/exports.mjs                            # the module has what the page calls
 node check/layout.mjs                             # the page reads a frame as the toolkit writes it
 node check/run.mjs                                # clicks through the page in Chrome; names of subjects run only those
-CHROME_WAY=boxes node check/run.mjs               # the same, with the toolkit laying out what the page lays out itself
 sh check/vm-tests.sh                              # the tests of editor/ without a C compiler
 ```
 
@@ -127,39 +126,29 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - `Editor.look` runs after every message and looks again only at tracks that changed.
 - A held clip or note is worked out from where it was at the press: it is the open step of the `Client`, which each move does anew. So is a text that is typed. The toolkit sends the moves to the element of the press, so that one must stay declared (`draw_grip`).
 - Blood never adds letters up. A text on the canvas goes through `say`: the page tells how wide the whole text is (`widths.blood`, `web/widths.js`) and cuts what does not fit (`web/draw/cut.js`). A time goes through `say_time`, measured once for every time of its form. `tell` is for a name only a screen reader gets.
-- The toolbar, the way back, the row at the bottom, a menu and a dialog are lists of parts (`parts.blood`). The page builds them as its own elements (`web/chrome.js`, `web/chrome.css`) and answers with `News.Press` and `News.Typed`. With `?chrome=boxes`, and in the tests of Blood, the toolkit lays the same lists out as boxes, and `write` marks their texts as texts of the page.
+- The toolbar, the way back, the row at the bottom, a menu and a dialog are lists of parts (`parts.blood`). The page builds them as its own elements (`web/chrome.js`, `web/chrome.css`) in rooms the window keeps free (`BAR_SLOT`, `PATH_SLOT`, `DETAILS_SLOT`), and answers with `News.Press` and `News.Typed`. A test in Blood reads the lists (`Editor.lay_out`) and says what the page would say: `p.tool`, `p.command`, `p.says`, `p.type_in` in `page_tests.blood`. Where a button is and what a screen reader hears, only the browser check sees (`check/subjects/chrome.mjs`).
 - Without a graphics card only the places where a frame differs from the one before are drawn again (`web/draw/changes.js`). `editor.drawWhole()` draws all of it, and a check compares the two pictures.
 - A control that shows no name, or only a part of it, says its name in a tip (`web/tips.js`).
 - A switched-off button is not among the controls of the page. In a check, ask `page.offers(name)`.
 - What the page has to know: `Editor.report` after every frame, `plays` for the preview, `wishes` for files only the page can make. What it tells is `News`. A new number in the report goes in `REPORT` of `web/bridge.js` too.
 - `?project=<folder>` opens `project.json` of a folder on the same server, with its files as `media.json` lists them (`web/projects.js`).
 
-## The toolbar, a menu and a dialog, two ways
+## Text and controls are the page's
 
-The same lists of parts (`parts.blood`) get on the screen in two ways. `check/subjects/ways.mjs` and `ways-speed.mjs` run both; the numbers are from GitHub's machine, which has no graphics card.
+The toolbar, the way back, the row at the bottom, menus and dialogs are lists of parts (`parts.blood`) that the page builds as its own elements. A second way was tried next to it and taken out: the toolkit laid the same lists out as boxes, and the page put its text in them. Measured on GitHub's machine in one run, before it went:
 
-| | Boxes: the toolkit lays out, the page puts its text in | Page: the page builds its own elements (`?chrome=page`) |
+| | Boxes of the toolkit with text of the page | Elements of the page |
 | --- | --- | --- |
-| Looks | the same picture, to a few pixels | the same picture, to a few pixels |
-| Text | an element of the page over the canvas, placed by Blood. Blood needs the width of every whole text first: a guess, the page's answer, then a second layout before anything shows | the browser lays it out. Blood never hears a width |
-| Arabic, Hindi, emoji | as the browser draws them | as the browser draws them |
-| A screen reader | buttons with names. A switched-off button is not there at all. A menu is not called a menu, a dialog is called "Dialog" | a toolbar, a menu called "Clip", a dialog called by its title. Switched-off buttons are there and say so |
-| Keys | Tab goes through the toolkit's order; the host moves the focus | Tab goes through the page's order, toolbar first; arrows move in a menu; a dialog keeps the focus by itself |
-| Typing with an input method | arrives right, through the host's own field code | arrives right, by a plain field of the browser |
-| Scrolling 3,000 clips | work 2.0 / 2.7 / 4.5 ms a frame (middle / 95% / worst) | 2.0 / 2.8 / 4.9 ms |
-| To the first frame | 37 files, 2.40 MB, 181 ms | the same files, 181 ms |
-| Tests in Blood | press the real boxes | say what the page would say (`News.Press`); where a button is, only the browser check sees |
-| Code | marks in the text sizes, a measuring round trip, a layer of text elements, the mirror buttons | one list as JSON, one style sheet, and elements the browser already knows how to work |
+| Looks; Arabic, Hindi, emoji | the same picture, to a few pixels | the same picture |
+| Text | Blood needs the width of every whole text first: a guess, the page's answer, a second layout | the browser lays it out. Blood never hears a width |
+| A screen reader | 23 controls. A switched-off button is not there, a menu is not called a menu, a dialog is called "Dialog" | 25 controls, 2 of them saying they are off; a toolbar, a menu called "Clip", a dialog called by its title |
+| Keys | Tab 20 times to a clip | Tab once to the clip, 5 more to its name; arrows move in a menu; a dialog keeps the focus by itself |
+| Scrolling 3,000 clips | work 2.6 / 4.0 / 6.2 ms a frame (middle / 95% / worst) | 2.1 / 3.5 / 6.5 ms |
+| Code | marks in the text sizes, a measuring round trip, a layer of text elements, mirror buttons | one list as JSON, one style sheet, and elements the browser already knows how to work |
 
-The page wins for everything that is text and controls: it is less code on both sides, and names, states, the order of Tab and a real dialog come with the browser. Boxes stay right for what is drawn: clips, the ruler, handles. Texts on those stay on the canvas.
-
-What the page way costs: its looks are a style sheet (`web/chrome.css`), fed by `Theme.vars`, so a colour is in the theme but a distance can be in two places; and a test in Blood can't see where the page put a button.
-
-Since then the page is the usual way, and the way back and the row at the bottom are its too. `?chrome=boxes` (`CHROME_WAY=boxes` in the checks) still asks for the boxes, and the tests of Blood press them: about 90 lines in 15 test files have to say what the page says (`News.Press`) before the boxes can go.
+What the page's way costs: its looks are a style sheet (`web/chrome.css`), fed by `Theme.vars`, so a colour is in the theme but a distance can be in two places; and a test in Blood can't see where the page put a button.
 
 Texts inside the timeline (names of clips and tracks, times of the ruler) stay on the canvas: an element of the page can't lie between the things drawn there, over a clip and under the playhead. The browser still shapes them, and the page measures and cuts them whole.
-
-The numbers of two runs can't be compared: GitHub's machines differ by a factor of two. Both ways are measured in one run.
 
 ## Steps: several writers on one project
 

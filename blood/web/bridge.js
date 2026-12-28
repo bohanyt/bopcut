@@ -23,9 +23,6 @@ const REPORT = [
 	"wishes",
 	"chrome",
 ];
-/** The page lays out everything that is text and controls (chrome.js), unless `?chrome=boxes` asks the toolkit to. */
-export const PAGE_CHROME =
-	new URLSearchParams(location.search).get("chrome") !== "boxes";
 const BUFFER_BYTES = 256;
 /** Keys that are held during another event, as the wire has them. */
 export const CTRL = 1;
@@ -59,7 +56,6 @@ export async function openWindow(bytes, width, height, reduced) {
 	buffer = wasm.blood_alloc(BUFFER_BYTES, 16) >>> 0;
 	// New clips get ids that no other computer gives.
 	tell({ kind: "ids", start: crypto.randomUUID().slice(0, 8) });
-	if (PAGE_CHROME) tell({ kind: "chrome", page: true });
 	if (broken) throw Error(STOPPED);
 	return {
 		get dead() {

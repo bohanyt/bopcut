@@ -110,8 +110,7 @@ pub fn wishes(handle: u64, mut out: [u8]) -> u32 {
     copy(list, mut out)
 }
 
-/// Copies what the page lays out itself out as JSON, like `plays`: `editor.Laid`. Nothing when the
-/// toolkit lays everything out.
+/// Copies what the page lays out itself out as JSON, like `plays`: `editor.Laid`.
 @export("chrome_surface")
 pub fn chrome(handle: u64, mut out: [u8]) -> u32 {
     let p = std.hot.box_take<Page>(handle)

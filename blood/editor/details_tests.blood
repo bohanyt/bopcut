@@ -9,6 +9,12 @@ fn Page.drop_file(mut p: Page, ticket: u64, name: str, x: f32, y: f32) {
 fn Page.opened(mut p: Page, ticket: u64, what: str, media: str) {
     p.tell("{\"kind\":\"opened\",\"ticket\":$ticket,\"what\":\"$what\",\"media\":$media}")
 }
+/// The news in the row at the bottom.
+fn Page.said(p: Page) -> str {
+    let laid = p.app.lay_out()
+    for part in laid.details { if part.key == "note" { return "${part.label}" } }
+    ""
+}
 /// The name of the only selected clip, and where it starts.
 fn Page.new_one(p: Page) -> (str, i64) {
     let c = p.app.only_picked() ?? return ("", -1)
@@ -21,7 +27,7 @@ test "the name field renames the selected clip in one step, with accents, Chines
     assert p.type_name(1, " baru é")
     assert p.type_name(1, "剪辑🎬")
     assert p.app.scene().clip("c1") is .Some(c) && c.name == "Opening baru é剪辑🎬"
-    p.press(tool("undo"))
+    p.tool("undo")
     assert p.app.scene().clip("c1") is .Some(c) && c.name == "Opening" && p.app.work.undo_label().is_none()
 }
 
@@ -33,18 +39,8 @@ test "a space at the end of a name stays while typing" {
     p.app.rename("")
     p.app.rename("New")
     assert p.app.scene().clip("c1") is .Some(c) && c.name == "New"
-    p.press(tool("undo"))
+    p.tool("undo")
     assert p.app.scene().clip("c1") is .Some(c) && c.name == "Opening"
-}
-
-test "S and Delete typed in the name field don't edit the timeline" {
-    let p = open()
-    p.seek(1000)
-    p.press(clip(1, 1))
-    assert p.type_name(1, "x")
-    p.key(63272, 0)
-    p.key(115, 0)
-    assert p.app.clips == 10
 }
 
 test "a dropped file becomes a clip where it was dropped, once it is open" {
@@ -61,7 +57,7 @@ test "a dropped file becomes a clip where it was dropped, once it is open" {
     assert p.shows(lane(1).child("clips").child("clip $id").child("film").child("row").child("p0"))
     p.opened(7, "video", TRIP)
     assert p.app.clips == 11
-    p.press(tool("undo"))
+    p.tool("undo")
     assert p.app.clips == 10
     p.drop_file(8, "a.txt", 500.0, 350.0)
     p.tell("{\"kind\":\"failed\",\"ticket\":8,\"why\":\"not a video\"}")
@@ -102,12 +98,11 @@ test "a file dropped on an empty project starts it" {
 
 test "a message about a file shows beside a selected clip until the next press" {
     let p = open()
-    let note = root().child("details").child("note")
     p.press(clip(1, 1))
-    assert !p.shows(note)
+    assert p.said() == ""
     p.drop_file(7, "trip.webm", SIDE + 700.0, DOWN + 45.0)
     p.opened(7, "video", TRIP)
-    assert p.app.note == "Added trip.webm" && p.shows(note) && p.rect(note).right() <= 1000.0
+    assert p.app.note == "Added trip.webm" && p.said() == "Added trip.webm"
     p.press(clip(1, 1))
-    assert p.app.note.is_empty() && !p.shows(note)
+    assert p.app.note.is_empty() && p.said() == ""
 }

@@ -24,8 +24,8 @@ test "a long project draws only what is in view, and edits undo" {
     assert p.app.scroll == 6000000 && p.shows(clip(0, 50)) && !p.shows(clip(0, 49))
     assert p.in_view() >= 60 && p.in_view() <= 66 && p.win.node_count() <= few + 10
     p.press(clip(1, PER_TRACK + 55))
-    p.press(tool("delete"))
+    p.tool("delete")
     assert p.app.clips == 599
-    p.press(tool("undo"))
+    p.tool("undo")
     assert p.app.clips == 600 && p.shows(clip(1, PER_TRACK + 55))
 }

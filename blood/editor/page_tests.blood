@@ -66,7 +66,6 @@ fn root() -> ui.Id { ui.key("window").child("root") }
 fn area() -> ui.Id { root().child("tl").child("area") }
 fn lane(row: u64) -> ui.Id { area().child("rows").child("lanes").child("track").index(row) }
 fn clip(row: u64, id: u64) -> ui.Id { lane(row).child("clips").child("clip c$id") }
-fn tool(name: str) -> ui.Id { ui.key("window").child("root").child("bar").child(name) }
 
 fn Page.rect(p: Page, id: ui.Id) -> ui.Rect {
     p.win.rect_of(id) ?? { assert false; return ui.Rect.zero() }
@@ -93,31 +92,45 @@ fn Page.picked(p: Page) -> str {
     std.text.join(ids, " ")
 }
 
-/// Types `text` at the end of the name field, the way the browser's input does.
-fn Page.type_name(mut p: Page, clip_id: u64, text: str) -> bool { p.type_in(field("name c$clip_id"), text) }
-
-/// A field in the row at the bottom.
-fn field(name: str) -> ui.Id { root().child("details").child(name) }
-
-fn Page.type_in(mut p: Page, id: ui.Id, text: str) -> bool {
-    p.send(ui.engine.EV_A11Y_ACTION, ui.engine.A11Y_ACT_FOCUS, id.bits.to_u32().to_i32(), (id.bits >> 32).to_u32().to_i32())
-    let rev: u64 = 0
-    let end: u64 = 0
-    for f in p.win.slab.v.fields { if f.id == id { rev = f.text_rev; end = f.value_len.to_u64() } }
-    let at = ui.FieldSelection { anchor: end, caret: end }
-    let ok = p.win.edit_field(mut p.app, id, ui.FieldChange { operation: .Type, text: text.clone(), time_ns: p.now, selection: at, basis: .Some(rev) })
-    p.step()
-    ok
-}
-
 fn Page.tell(mut p: Page, news: str) {
     let n = editor.read_news(std.bytes.of_str(news)) ?? { assert false; return }
     ui.dispatch(mut p.win, mut p.app, .News(n))
     p.step()
 }
 
+// The toolbar, the way back, the row at the bottom, menus and dialogs are the page's (`editor.Laid`).
+// A test reads what the page would show, and says what the page would say.
+
+/// A press on a part: `part` is "bar", "path", "details", "menu" or "dialog".
+fn Page.says(mut p: Page, part: str, key: str) { p.tell("{\"kind\":\"press\",\"part\":\"$part\",\"key\":\"$key\"}") }
+/// A press on a button of the toolbar.
+fn Page.tool(mut p: Page, key: str) { p.says("bar", key) }
+/// A press on a command of the open menu.
+fn Page.command(mut p: Page, key: str) { p.says("menu", key) }
+
+/// Whether the open menu has this command, also when it is switched off.
+fn Page.offers(p: Page, key: str) -> bool {
+    let laid = p.app.lay_out()
+    for one in laid.menu { if one.key == key { return true } }
+    false
+}
+
+/// What is in a field of the row at the bottom, when it is there.
+fn Page.field(p: Page, key: str) -> Option<str> {
+    let laid = p.app.lay_out()
+    for part in laid.details { if part.kind == "field" && part.key == key { return .Some("${part.side}") } }
+    .None
+}
+
+/// Types `text` at the end of a field. The page tells all that is in the field then.
+fn Page.type_in(mut p: Page, key: str, text: str) -> bool {
+    let had = p.field(key) ?? return false
+    p.tell("{\"kind\":\"typed\",\"key\":\"$key\",\"text\":${std.json.encode("$had$text")}}")
+    true
+}
+fn Page.type_name(mut p: Page, clip_id: u64, text: str) -> bool { p.type_in("name c$clip_id", text) }
+
 fn film(row: u64, id: u64) -> ui.Id { clip(row, id).child("film").child("row") }
-fn menu(name: str) -> ui.Id { ui.key("window").child("menu").child("place").child("panel").child(name) }
 fn Page.right_click(mut p: Page, id: ui.Id) {
     let r = p.rect(id)
     p.right_at(r.x + 30.0, r.y + 20.0)
@@ -129,7 +142,7 @@ fn Page.right_at(mut p: Page, x: f32, y: f32) {
 /// Opens the menu of a clip and presses one of its commands.
 fn Page.choose(mut p: Page, id: ui.Id, command: str) {
     p.right_click(id)
-    p.press(menu(command))
+    p.command(command)
 }
 /// Presses a clip while Ctrl is held.
 fn Page.press_too(mut p: Page, id: ui.Id) {

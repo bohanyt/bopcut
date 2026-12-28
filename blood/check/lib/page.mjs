@@ -19,8 +19,8 @@ export const FILM_W = 57;
 export const FLOOR = [0x1b, 0x1d, 0x22];
 export const MAIN_FLOOR = [0x22, 0x26, 0x2e];
 export const MENU = [0x2a, 0x2d, 0x34];
-/** Where the commands of an open menu are: laid out by the toolkit, or by the page. */
-export const MENUS = "#access-overlay, #menu";
+/** Where the commands of an open menu are. */
+export const MENUS = "#menu";
 /** Points per second for every zoom step, from editor/app.blood. */
 const ZOOM = [0.2, 0.5, 1, 2, 5, 10, 20, 40, 80, 160, 320, 640, 1280, 2560];
 const TICKS = 120;
@@ -307,7 +307,7 @@ export class EditorPage {
 
 	// Doing --------------------------------------------------------------------------------------
 
-	/** The box of a button that can be pressed: one of the toolkit's, or one the page laid out. */
+	/** The box of a button that can be pressed: a clip or a switch of the canvas, or one the page laid out. */
 	async button(name, inside = "body") {
 		const box = await this.tab.evaluate(
 			([name, inside]) => {

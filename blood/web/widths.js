@@ -1,6 +1,6 @@
 // Measures whole texts for the interface. Only the browser knows how wide a text is: letters join
 // (Arabic, Hindi), change with their neighbours, or are several code points (emoji). The interface
-// marks the texts whose box depends on their width (`say` and `write` in editor/text.blood) and
+// marks the texts whose box depends on their width (`say` in editor/text.blood) and
 // takes a guess until it hears the answer here (editor/widths.blood).
 import { cssFont } from "./draw/text.js";
 

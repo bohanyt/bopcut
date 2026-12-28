@@ -2,7 +2,6 @@
 import {
 	hostedBy,
 	onFrame,
-	PAGE_CHROME,
 	plays,
 	projectText,
 	report,
@@ -15,7 +14,6 @@ import { acceptDrops } from "./drop.js";
 import { filmsReady } from "./film.js";
 import { fail, start } from "./ui/host.js";
 import { passKeys } from "./keys.js";
-import { showPageTexts } from "./page-text.js";
 import { showTips } from "./tips.js";
 import { passRightClicks } from "./pointer.js";
 import { addPreview } from "./preview.js";
@@ -43,8 +41,7 @@ await firstFrame;
 /** For the checks: how long it took from the address to the first frame, in milliseconds. */
 const firstFrameAt = performance.now();
 
-showPageTexts(surface);
-if (PAGE_CHROME) showPageChrome(surface);
+showPageChrome(surface);
 showTips(surface);
 
 passKeys();
