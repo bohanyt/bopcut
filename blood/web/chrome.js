@@ -12,6 +12,7 @@ import { levels } from "./levels.js";
 import { media } from "./media.js";
 import { drawOver } from "./over.js";
 import { showOverlays } from "./overlays.js";
+import { inStyle } from "./names.js";
 import { panelIn } from "./panel.js";
 import { showHandles } from "./handles.js";
 import { sign } from "./signs.js";
@@ -149,7 +150,10 @@ export function showPageChrome(surface, player, recordKey) {
 		else if (laid.open !== "media") binPanel.show(laid.open, inPlace.length ? inPlace : empty);
 		else showFiles();
 		if (sample?.place === "settings") settingsPanel.show("sample", sample.parts);
-		else settingsPanel.show(laid.open_settings, partsOf("settings", laid.open_settings));
+		else {
+			const { style, lang } = JSON.parse(laid.kept);
+			settingsPanel.show(laid.open_settings, inStyle(style, lang, laid.open_settings, partsOf("settings", laid.open_settings)));
+		}
 	}
 	let files = -1;
 	function showFiles() {

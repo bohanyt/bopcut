@@ -2,6 +2,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { boxesOf, cursorOf, held, inBox, isIn, pulled, turned } from "../web/box.js";
+import { inStyle } from "../web/names.js";
+
+test("the settings have the names of the style, and keep their keys", () => {
+	const parts = [{ kind: "number", key: "opacity", label: "How solid" }, { kind: "text", key: "scale", label: "Size" }, { kind: "number", key: "speed", label: "Speed" }];
+	const labels = (style, lang) => inStyle(style, lang, "place", parts).map(({ key, label }) => `${key} ${label}`).join();
+	assert.equal(labels("capcut", "en"), "opacity Opacity,scale Size,speed Speed");
+	assert.equal(labels("capcut", "id"), "opacity Opasitas,scale Size,speed Speed");
+	assert.equal(labels("bopcut", "en"), "opacity How solid,scale Size,speed Speed");
+});
 
 test("the turn handle stays in view", () => {
 	const preview = [960, 558];

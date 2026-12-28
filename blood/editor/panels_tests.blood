@@ -40,6 +40,17 @@ test "beside the preview stands a tab for each feature with a panel, and the one
     assert none.open_settings == "" && room(none, "title")[0].label == "Properties"
 }
 
+test "in the CapCut style the place of a video is under Video" {
+    let p = open()
+    p.app.panels = [panel("settings", "place")]
+    p.press(clip(1, 2))
+    p.app.settings.kind = .CapCut
+    p.app.panels = [panel("settings", "place")]
+    assert p.app.settings_tabs()[0].label == "Video"
+    p.app.picked.clear()
+    assert p.app.settings_tabs()[0].label == "Transform"
+}
+
 test "a press nobody answers says why, and leaves no step" {
     let p = open()
     p.press(clip(1, 2))
