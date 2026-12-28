@@ -49,6 +49,8 @@ type Doing = { who: string; from: number; to: number; at?: Target; what?: string
 const frameOf = (time: number) => Math.round(time * RATE);
 /** A hit lands this long after it starts, everybody stands still for so many frames, and whoever is hit ends up this far back. */
 export const HIT_LANDS = 0.25, HIT_FROZEN = 2, KNOCKED_BACK = 0.55;
+/** A hit lands no earlier than this into its scene: there is a step up to them before the fist goes back. */
+export const HIT_ROOM = 0.5;
 /** The frame on which a hit that starts at `from` lands, in seconds. */
 export const hitLands = (from: number): number => frameOf(from + HIT_LANDS) / RATE;
 /** Things with a side to read, which points away from whoever holds them up. */

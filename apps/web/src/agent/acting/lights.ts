@@ -44,19 +44,34 @@ export function readLight(raw: unknown, label: string): { light?: OwnLight; prob
 	return { problems, light: { like: like as LightName, ...(key !== undefined && { key: color(key) }), ...(edge !== undefined && { edge: color(edge) }), ...(around !== undefined && { around: color(around) }), ...(sky !== undefined && { sky: sky as SkyName }), ...(strength !== undefined && { strength: strength as number }) } };
 }
 
-/** What `lights` of make_animation says: lights of one's own by their names. */
-export function readLights(input: unknown): { lights: Record<string, OwnLight>; problems: string[] } {
+/**
+ * What `lights` of make_animation says: lights of one's own by their names. And those written out in a scene
+ * (`scenes`) with a name, which are lights by that name as well; what else is wrong with such a one, its scene says.
+ */
+export function readLights(input: unknown, scenes?: unknown): { lights: Record<string, OwnLight>; problems: string[] } {
 	const lights: Record<string, OwnLight> = {}, problems: string[] = [];
-	if (input === undefined) return { lights, problems };
-	if (!Array.isArray(input)) return { lights, problems: [`lights: a list of lights of your own, each with a name: [{"name": "alley", ${EXAMPLE.slice(1)}]`] };
-	input.forEach((raw: unknown, i) => {
-		const label = `lights[${i}]`, name = isRaw(raw) ? raw.name : undefined;
+	const named = (raw: unknown, label: string): string | undefined => {
+		const name = isRaw(raw) ? raw.name : undefined;
 		if (typeof name !== "string" || !LIGHT_NAME.test(name)) { problems.push(`${label}.name: small letters, digits and -, such as alley`); return; }
 		if (LIGHT_NAMES.includes(name as LightName)) { problems.push(`${label}.name: ${name} is there already as a light. Take another name`); return; }
+		return name;
+	};
+	if (input !== undefined && !Array.isArray(input)) problems.push(`lights: a list of lights of your own, each with a name: [{"name": "alley", ${EXAMPLE.slice(1)}]`);
+	else input?.forEach((raw: unknown, i: number) => {
+		const label = `lights[${i}]`, name = named(raw, label);
+		if (name === undefined) return;
 		if (name in lights) { problems.push(`${label}.name: ${name} is in lights twice`); return; }
 		const read = readLight(raw, label);
 		problems.push(...read.problems);
 		if (read.light) lights[name] = read.light;
+	});
+	if (Array.isArray(scenes)) scenes.forEach((scene: unknown, i) => {
+		const raw = isRaw(scene) ? scene.light : undefined, label = `scenes[${i}].light`;
+		if (!isRaw(raw) || raw.name === undefined) return;
+		const name = named(raw, label), { light } = readLight(raw, label);
+		if (name === undefined || !light) return;
+		if (name in lights && JSON.stringify(lights[name]) !== JSON.stringify(light)) problems.push(`${label}.name: ${name} is another light in this animation already. Give this one another name, or ask for that one with "light": "${name}"`);
+		else lights[name] = light;
 	});
 	return { lights, problems };
 }

@@ -77,6 +77,25 @@ test("what is wrong with a light says where it is and what to send", () => {
 	expect(read({ like: "night", key: "red" }).problems).toEqual(['scenes[0].light.key: the color of the lamp that casts the shadow as #rrggbb, such as "#ffb066"']);
 });
 
+test("a light written out in a scene with a name is kept under it, as one in lights is", async () => {
+	const inScene = { name: "stairs", like: "room", key: "#88aaff" }, kept = path.join(folder, "scene");
+	await fs.mkdir(kept);
+	const first = await lightsFor(undefined, kept, [{ light: inScene }, { light: "stairs" }, { light: { ...inScene } }, { light: { like: "day", key: "#ffffff" } }]);
+	expect([first.problems, first.lights]).toEqual([[], { stairs: { like: "room", key: "#88aaff" } }]);
+	// A later scene of the same animation asks for it by its name.
+	expect(read("stairs", first.lights).problems).toEqual([]);
+	expect(await first.keep()).toEqual(["stairs is kept: from now on a scene asks for it by name with light, in any project, without lights."]);
+	expect(await keptLights(kept)).toEqual({ stairs: { like: "room", key: "#88aaff" } });
+	// A name that cannot be one, one a light has already, and one name for two lights say so; what else is wrong, the scene says once.
+	expect(readLights([ALLEY], [{ light: { ...inScene, name: "Stairs" } }, { light: { ...inScene, name: "night" } }, { light: { ...inScene, name: "alley" } }, { light: inScene }, { light: { ...inScene, key: "#000000" } }, { light: { name: "cellar", like: "night", key: "blue" } }, "no scene"]).problems).toEqual([
+		"scenes[0].light.name: small letters, digits and -, such as alley",
+		"scenes[1].light.name: night is there already as a light. Take another name",
+		'scenes[2].light.name: alley is another light in this animation already. Give this one another name, or ask for that one with "light": "alley"',
+		'scenes[4].light.name: stairs is another light in this animation already. Give this one another name, or ask for that one with "light": "stairs"',
+	]);
+	expect(read({ name: "cellar", like: "night", key: "blue" }).problems).toEqual(['scenes[0].light.key: the color of the lamp that casts the shadow as #rrggbb, such as "#ffb066"']);
+});
+
 test("a light given once is kept under its name, and is there the next time without being given", async () => {
 	const first = await lightsFor([ALLEY], folder);
 	expect(first.problems).toEqual([]);

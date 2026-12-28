@@ -224,7 +224,7 @@ export async function makeAnimation(args: Args, context: Context) {
 	const ownPlaces = await ownPlacesOf(args.scenes, given, filesRoot, problems), places = new Map([...ownPlaces].map(([file, found]) => [file, found && found.setting]));
 	const { moves, problems: moveProblems, keep } = await movesFor(args.moves, { workspace: context.workspace, projectId: given, signal });
 	problems.push(...moveProblems);
-	const { lights, problems: lightProblems, keep: keepLights } = await lightsFor(args.lights, context.workspace);
+	const { lights, problems: lightProblems, keep: keepLights } = await lightsFor(args.lights, context.workspace, args.scenes);
 	problems.push(...lightProblems);
 	// Without a voice nothing waits for its words: everything is told before a project is made.
 	if (!voice && args.voice === undefined) problems.push(...readAnimation(input, names, { heard: null, length: null, wardrobe, things, partsOf, moves, lights, buildings, places, statesOf }).problems);

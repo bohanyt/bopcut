@@ -14,9 +14,9 @@ export async function keptLights(workspace: string): Promise<Record<string, OwnL
 	return Object.assign({}, ...Object.entries(stored as Record<string, OwnLight>).map(([name, light]) => readLights([{ ...light, name }]).lights)) as Record<string, OwnLight>;
 }
 
-/** The lights an animation may ask for: those given with it (`input`), and those kept from before. `keep` writes the new ones down and says so. */
-export async function lightsFor(input: unknown, workspace: string): Promise<{ lights: Record<string, OwnLight>; problems: string[]; keep: () => Promise<string[]> }> {
-	const own = readLights(input), known = await keptLights(workspace), lights: Record<string, OwnLight> = { ...known, ...own.lights };
+/** The lights an animation may ask for: those given with it (`input`, and written out with a name in one of `scenes`), and those kept from before. `keep` writes the new ones down and says so. */
+export async function lightsFor(input: unknown, workspace: string, scenes?: unknown): Promise<{ lights: Record<string, OwnLight>; problems: string[]; keep: () => Promise<string[]> }> {
+	const own = readLights(input, scenes), known = await keptLights(workspace), lights: Record<string, OwnLight> = { ...known, ...own.lights };
 	return { lights, problems: own.problems, keep: async () => {
 		const fresh = Object.keys(own.lights).filter((name) => JSON.stringify(lights[name]) !== JSON.stringify(known[name]));
 		if (!fresh.length) return [];

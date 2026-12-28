@@ -28,7 +28,7 @@ import { type Heard, type Line, type LineInput, momentOf, spreadWords, timeLines
 import { type AngleName, ANGLES, type LensName, LENSES, MOVES, type MoveName, type Person, SHORTEST_SHOT, SHOTS, type Shot, type ShotName, type Sight, VIAS, type ViaName, cameraClips, eyeOf, inFrame, inPicture, isOfThing, nearerShots, planShots, viewOf } from "./shots";
 import { between, meets, type Solid, solidOf } from "./sight";
 import { type Part, timeAfter } from "./tighten";
-import { actTogether, insertLength, SHOWS_BOTH, isProp, isTogether, placeOfTarget, type Player, pointAt, type Target, thickOf, roomFor, apartOf, turnOver, TOGETHER, TOGETHER_NAMES, hasScreen, typeOn, pinches, showThin, HIT_LANDS, hitLands } from "./together";
+import { actTogether, insertLength, SHOWS_BOTH, isProp, isTogether, placeOfTarget, type Player, pointAt, type Target, thickOf, roomFor, apartOf, turnOver, TOGETHER, TOGETHER_NAMES, hasScreen, typeOn, pinches, showThin, HIT_LANDS, HIT_ROOM, hitLands } from "./together";
 import type { Reach } from "./body";
 import { BLOCKY_RIG } from "./rig";
 import { keepApart } from "./apart";
@@ -337,7 +337,8 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 			if (what === "hit" && each.text !== undefined && (!text || text.length > MOST_HIT_TEXT)) problems.push(`${where}.text: a word or two that is read as it lands, such as "BAM", at most ${MOST_HIT_TEXT} letters`);
 			if (what === "hit" && each.sound !== undefined && !sound) problems.push(`${where}.sound: the path of a sound file under the agent files folder (find_media type audio)`);
 			// A gesture is seen a little before its word is heard; a hit lands on it.
-			const starts = Math.max(0, when - (what === "hit" ? HIT_LANDS : typeof each.when === "string" ? 0.1 : 0)), ends = Math.min(to - from, until ?? starts + length);
+			const starts = what === "hit" ? Math.max(HIT_ROOM, when) - HIT_LANDS : Math.max(0, when - (typeof each.when === "string" ? 0.1 : 0)), ends = Math.min(to - from, until ?? starts + length);
+			if (what === "hit" && each.when !== undefined && when < HIT_ROOM) { problems.push(`${where}: a hit needs ${HIT_ROOM} s before it lands (a step up to them, the fist back), and the scene starts at ${from} s. Give it a when of ${Math.round((from + HIT_ROOM) * 100) / 100} s or later`); return []; }
 			if (what === "hit" && ends - starts < HIT_LANDS + 0.25) { problems.push(`${where}: a hit takes 0.5 s, half of it before it lands at when, and the scene ends at ${to} s. Give it an earlier when`); return []; }
 			if (until !== undefined && until <= when) { problems.push(`${where}.until: after when`); return []; }
 			if (ends - starts < 0.15) { problems.push(`${where}: no time left in the scene, which ends at ${to} s`); return []; }
@@ -529,6 +530,12 @@ export function squeezeAnimation(animation: Animation, parts: readonly Part[], s
 		const from = i ? frame(at(scene.from)) : 0, to = i === animation.scenes.length - 1 ? length : frame(at(scene.to)), here = (time: number) => Math.min(to - from, Math.max(0, at(scene.from + time) - from));
 		// A gesture keeps its length over a cut, up to the next one of the same hands.
 		const actions = scene.actions.map((action, order): Action => {
+			// A hit lands where its word is now: with the pause before it gone, it starts in what is left, not at the cut.
+			// (With less than a hit needs before its word in what is left of the scene, it lands that much after it.)
+			if (action.do === "hit") {
+				const lands = Math.max(HIT_ROOM, here(action.from + HIT_LANDS));
+				return { ...action, from: lands - HIT_LANDS, to: Math.max(here(action.to), Math.min(to - from, lands + 0.25)) };
+			}
 			const starts = Math.max(0, Math.min(here(action.from), to - from - 0.15)), next = scene.actions.slice(order + 1).find((each) => each.who === action.who && each.arms.some((arm) => action.arms.includes(arm)));
 			return { ...action, from: starts, to: Math.max(here(action.to), starts + 0.15, Math.min(to - from, starts + action.to - action.from, next ? here(next.from) : Infinity)) };
 		});

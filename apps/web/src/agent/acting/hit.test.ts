@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { CANVAS_UNITS } from "@/space3d/units";
 import type { AgentElement } from "../elements";
 import { RATE } from "./body";
-import { buildAnimation, readAnimation } from "./script";
+import { buildAnimation, readAnimation, squeezeAnimation } from "./script";
 import { HIT_FROZEN } from "./together";
 
 const canvas = { width: 1920, height: 1080 };
@@ -68,6 +68,40 @@ test("what is read and what is heard start on the frame the hit lands on", () =>
 	// Without them a hit is the movement alone; a sound that cannot be read is left out.
 	expect(clips([{ who: "Ann", do: "hit", at: "Dad", when: LANDS }]).filter((clip) => clip.text !== undefined || (typeof clip.asset === "object" && clip.asset.type === "audio"))).toEqual([]);
 	expect(clips([{ who: "Ann", do: "hit", at: "Dad", when: LANDS, sound: "missing.wav" }]).some((clip) => typeof clip.asset === "object" && clip.asset.type === "audio")).toBe(false);
+});
+
+/** When the word of a hit is read, and when both stand still and then move again: the frames of `clips`. */
+const landsAt = (made: AgentElement[]) => {
+	const [ann, dad] = ["Ann", "Dad"].map((name) => made.find((clip) => clip.name === name)!), word = made.find((clip) => clip.text === "BAM")!;
+	// Key times are kept to four decimals: looked at just inside the frames that stand still.
+	const still = (time: number) => [ann, dad].every((clip) => poseAt(clip, time + 1 / RATE) === poseAt(clip, time + 0.002) && poseAt(clip, time + HIT_FROZEN / RATE - 0.002) === poseAt(clip, time + 0.002));
+	return { word: word.start, still: still(word.start), moves: !still(word.start + 2 / RATE), fist: valueAt(ann, "part.ArmR.rotationX", word.start + 0.002) };
+};
+
+test("with the pause before its word cut, a hit still lands on the word", () => {
+	const { animation, problems } = read([{ who: "Ann", do: "hit", at: "Dad", when: LANDS, text: "BAM" }]);
+	expect(problems).toEqual([]);
+	const built = (parts: { from: number; to: number }[]) => buildAnimation(squeezeAnimation(animation, parts, true), { canvas, assets, id: "a" }).scenes[0].compound!.elements!;
+	// 0.3 s are gone just before the word: the hit would start inside them, at the cut, and land a quarter second late.
+	const cut = landsAt(built([{ from: 0, to: 1.6 }, { from: 1.9, to: 4 }]));
+	expect(cut.word).toBeCloseTo(LANDS - 0.3, 9);
+	expect([cut.still, cut.moves]).toEqual([true, true]);
+	expect(cut.fist).toBeLessThan(-45);
+	// All before the word is gone but a tenth of a second: a hit needs half a second, and the fist is out when it lands.
+	const early = landsAt(built([{ from: 1.9, to: 4 }]));
+	expect(early.word).toBeCloseTo(0.5, 9);
+	expect([early.still, early.moves]).toEqual([true, true]);
+	expect(early.fist).toBeLessThan(-45);
+});
+
+test("a hit before there is time for it is refused, and from half a second into the scene it lands at its when", () => {
+	for (const when of [0, 0.1, 0.49]) expect(read([{ who: "Ann", do: "hit", at: "Dad", when }]).problems).toEqual(["scenes[0].actions[0]: a hit needs 0.5 s before it lands (a step up to them, the fist back), and the scene starts at 0 s. Give it a when of 0.5 s or later"]);
+	// Without a when it is the first thing in the scene, as early as that is.
+	const made = landsAt(clips([{ who: "Ann", do: "hit", at: "Dad", when: 0.5, text: "BAM" }]));
+	expect(landsAt(clips([{ who: "Ann", do: "hit", at: "Dad", text: "BAM" }])).word).toBe(made.word);
+	expect(made.word).toBeCloseTo(0.5, 9);
+	expect([made.still, made.moves]).toEqual([true, true]);
+	expect(made.fist).toBeLessThan(-45);
 });
 
 test("a hit says what it takes instead of what was sent", () => {
