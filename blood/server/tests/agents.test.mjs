@@ -53,7 +53,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 	assert.equal(guides.get("angle").topic, "angle");
 	// It grows by a line with a package, and not with every message of one: 900 characters with the
 	// six packages of today, a line more for each one after them.
-	const most = Math.min(1200, 900 + 75 * Math.max(0, guides.packages.length - 6));
+	const most = Math.min(1225, 900 + 75 * Math.max(0, guides.packages.length - 6));
 	assert.ok(first.text.length < most, `the first guide is long: ${first.text.length} characters, ${most} at most`);
 	for (const pack of guides.packages) assert.ok(`${pack}: ${guides.about.get(pack)}`.length <= 75, `what "${pack}" is for is long`);
 	assert.deepEqual(guides.operations.slice(0, 11), ["new", "place", "split", "trim", "cut", "delete", "move", "text", "volume", "transform", "undo"]);

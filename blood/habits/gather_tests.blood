@@ -1,0 +1,88 @@
+/// What counts as a change a person made to an agent's work, and what does not.
+namespace habits
+
+priv fn learnt(c: project.Client) -> str {
+    let h = shelf()
+    let _ = gathered(mut h, c)
+    let doc = std.json.Doc.parse("{\"library\":${h.book}}") catch { _bad => return "no JSON" }
+    std.text.join(["${x.kind} ${x.field} ${num(x.by)} ${x.to}" for x in book_of(doc.root()).seen], ", ")
+}
+
+test "another value of a setting is learnt, and what a person did to several clips at once is one" {
+    let c = film()
+    set(mut c, ["cap1", "cap2", "cap3"], "fontSize", .Number(14.0))
+    assert learnt(c) == "caption params.fontSize -4 14"
+    set(mut c, ["song"], "volume", .Number(-20.0))
+    assert learnt(c) == "caption params.fontSize -4 14, sound params.volume 0 -20"
+    let h = shelf()
+    assert gathered(mut h, c).starts_with("{\"learnt\":2,") && h.book.contains("\"project\":\"p1\",\"day\":\"2026-01-02\"")
+}
+
+test "a value that goes back to what it was is nothing, and of several only the last counts" {
+    let c = film()
+    set(mut c, ["cap1"], "fontSize", .Number(14.0))
+    let _ = try c.undo(.Strict)
+    assert learnt(c) == ""
+    set(mut c, ["cap1"], "fontSize", .Number(14.0))
+    set(mut c, ["cap1"], "fontSize", .Number(30.0))
+    assert learnt(c) == "caption params.fontSize 12 30"
+    set(mut c, ["cap1"], "fontSize", .Number(18.0))
+    assert learnt(c) == ""
+}
+
+test "what an agent did, and what a person did to their own clip, is not learnt" {
+    let c = project.Client.new(film_named("p1"), "agent-7", 0, 1)
+    set(mut c, ["cap1"], "fontSize", .Number(14.0))
+    assert learnt(c) == ""
+    let own = film_named("p1")
+    for x in mut own.scenes[0].tracks.overlay[0].clips { x.agent_id = .None }
+    let d = project.Client.new(move own, "page-1", 0, 1)
+    set(mut d, ["cap1"], "fontSize", .Number(14.0))
+    assert learnt(d) == ""
+}
+
+test "words and names never leave the project" {
+    let c = film()
+    set(mut c, ["cap1"], "content", .Text("Another secret"))
+    set(mut c, ["cap2"], "color", .Text("#ffcc00"))
+    let h = shelf()
+    let said = gathered(mut h, c)
+    assert said.contains("#ffcc00") && !said.contains("ecret") && !h.book.contains("ecret")
+}
+
+test "a cut off the front is one change, and a move says how far" {
+    let c = film()
+    let how = timeline.How.of(c.project)
+    let cut = timeline.trim_start(c.project.scenes[0], how, mut timeline.Ids.new("t"), ["cap2"], at(0.5)) catch { _why => [] }
+    let _ = try c.run("Trim", move cut, .Strict)
+    assert learnt(c) == "caption trimStart 0.5 5.5"
+    let moved = timeline.move_clips(c.project.scenes[0], how, mut timeline.Ids.new("m"), ["cap4"], at(1.0), .None) catch { _why => [] }
+    let _ = try c.run("Move", move moved, .Strict)
+    assert learnt(c) == "caption trimStart 0.5 5.5, caption start 1 13"
+}
+
+test "a clip that was taken away counts, and one that came back does not" {
+    let c = film()
+    let edits = timeline.delete(c.project.scenes[0], timeline.How.of(c.project), mut timeline.Ids.new("t"), ["song"]) catch { _why => [] }
+    let _ = try c.run("Delete", move edits, .Strict)
+    assert learnt(c) == "sound gone 0 "
+    let _ = try c.undo(.Strict)
+    assert learnt(c) == ""
+}
+
+test "odd steps and an odd book are passed over" {
+    let h = shelf()
+    assert ask(mut h, "gather", "{}", "") == "{\"learnt\":0}" && ask(mut h, "gather", "{}", "no step\n{}\n[1]") == "{\"learnt\":0}"
+    for book in ["7", "[]", r#"{"seen":7,"rules":{},"no":"x"}"#, r#"{"seen":[7,{"kind":"text"}],"rules":[{"id":"a"}],"no":[7]}"#] {
+        h.book = book.to_owned()
+        assert ask(mut h, "list", "{}", "").starts_with("{\"rules\":0,\"candidates\":0}")
+    }
+}
+
+test "of each kind of change the latest are kept, and of the kinds the latest" {
+    let b = Book {}
+    for i in 0..20 { add_seen(mut b, Seen { kind: "text", field: "start", by: i.to_f64() }) }
+    assert b.seen.len() == MOST_SEEN && b.seen[0].by == 8.0
+    for i in 0..MOST_KINDS { add_seen(mut b, Seen { kind: "text", field: "params.x$i", by: 1.0 }) }
+    assert b.seen.len() == MOST_KINDS && b.seen[0].field == "params.x0"
+}

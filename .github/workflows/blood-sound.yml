@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [sound-play, blood-sound, blood-gabung]
-    paths: ['blood/web/sound/**', 'blood/check/sound/**', 'blood/sound/kinds.blood', 'blood/moments/**', 'blood/check/random/**', '.github/workflows/blood-sound.yml']
+    paths: ['blood/web/sound/**', 'blood/check/sound/**', 'blood/sound/kinds.blood', 'blood/moments/**', 'blood/habits/**', 'blood/check/random/**', '.github/workflows/blood-sound.yml']
 
 permissions:
   contents: read
@@ -62,7 +62,7 @@ jobs:
       - name: Send the messages
         env:
           CORE_WASM: ${{ runner.temp }}/core.wasm
-          ONLY: moments,sound
+          ONLY: moments,sound,habits
         run: node check/random/run.mjs 1 100000 4
 
   nodes:

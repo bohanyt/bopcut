@@ -1,0 +1,114 @@
+/// What is kept for the person, outside every project: what was changed, as numbers, and the rules. The server hands it
+/// over as `"library"` and stores what an answer gives back. No text of a clip is in it, and no name of a clip or a file.
+namespace habits
+
+/// A change a person made to what an agent made: on a kind of clip, in a field, by how much or to what.
+priv struct Seen {
+    kind: str
+    /// As the clip marks it ("start", "params.volume"), or "gone" for a clip that was taken away.
+    field: str
+    by: f64 = 0.0
+    to: str = ""
+    project: str = ""
+    day: str = ""
+}
+
+/// A rule the person agreed to or wrote. `times` is how often it was seen, 0 for one of their own.
+priv struct Rule { id: str, text: str, times: u64 = 0, day: str = "" }
+
+/// `no` are the candidates that were turned down.
+priv struct Book { off: bool = false, seen: Vec<Seen> = [], rules: Vec<Rule> = [], no: Vec<str> = [] }
+
+/// So much is kept of each kind of change, and of so many kinds.
+priv const MOST_SEEN: u64 = 12
+priv const MOST_KINDS: u64 = 60
+priv const MOST_RULES: u64 = 100
+priv const LONGEST: u64 = 1000
+
+priv fn book_of(ask: std.json.DocNode) -> Book {
+    let out = Book {}
+    let library = ask.get("library") ?? return out
+    if !library.is_object() { return out }
+    out.off = flag_in(library, "off")
+    if library.get("seen") is .Some(list) {
+        if list.is_array() {
+            let items = list.elems()
+            while items.next(list) is .Some(n) {
+                if !n.is_object() || word_in(n, "kind").is_empty() || word_in(n, "field").is_empty() { continue }
+                out.seen.push(Seen { kind: word_in(n, "kind"), field: word_in(n, "field"), by: number_in(n, "by"), to: word_in(n, "to"), project: word_in(n, "project"), day: word_in(n, "day") })
+            }
+        }
+    }
+    if library.get("rules") is .Some(list) {
+        if list.is_array() {
+            let items = list.elems()
+            while items.next(list) is .Some(n) {
+                if !n.is_object() || word_in(n, "id").is_empty() || word_in(n, "text").is_empty() { continue }
+                out.rules.push(Rule { id: word_in(n, "id"), text: word_in(n, "text"), times: std.f64.clamp(number_in(n, "times"), 0.0, 1000000.0).to_i64().to_u64(), day: word_in(n, "day") })
+            }
+        }
+    }
+    if library.get("no") is .Some(list) {
+        if list.is_array() {
+            let items = list.elems()
+            while items.next(list) is .Some(n) { if n.as_str() is .Some(id) { out.no.push(id.clone()) } }
+        }
+    }
+    out
+}
+
+priv fn book_json(b: Book) -> str {
+    let seen: Vec<str> = []
+    for x in b.seen {
+        let v = feature.Values.new()
+        v.text("kind", x.kind)
+        v.text("field", x.field)
+        if x.by != 0.0 { v.number("by", x.by) }
+        if !x.to.is_empty() { v.text("to", x.to) }
+        v.text("project", x.project)
+        v.text("day", x.day)
+        seen.push(v.done())
+    }
+    let rules: Vec<str> = []
+    for x in b.rules {
+        let v = feature.Values.new()
+        v.text("id", x.id)
+        v.text("text", x.text)
+        if x.times > 0 { v.count("times", x.times) }
+        v.text("day", x.day)
+        rules.push(v.done())
+    }
+    let v = feature.Values.new()
+    if b.off { v.flag("off", true) }
+    v.json("seen", "[${std.text.join(seen, ",")}]")
+    v.json("rules", "[${std.text.join(rules, ",")}]")
+    v.json("no", "[${std.text.join([feature.quoted(x) for x in b.no], ",")}]")
+    v.done()
+}
+
+priv fn is_same_kind(a: Seen, b: Seen) -> bool { a.kind == b.kind && a.field == b.field }
+
+/// Adds one. The oldest of its kind goes when there are too many, and the kind that was not seen for the longest.
+priv fn add_seen(mut b: Book, move x: Seen) {
+    let same: u64 = 0
+    for y in b.seen { if is_same_kind(x, y) { same += 1 } }
+    if same >= MOST_SEEN { if b.seen.find_index({ y => is_same_kind(x, y) }) is .Some(i) { let _ = b.seen.remove(i) } }
+    b.seen.push(move x)
+    // The last of each kind, in the order they came: the first of these is the kind to go.
+    let last: Vec<u64> = []
+    for i in 0..b.seen.len() {
+        let again = false
+        for k in i + 1..b.seen.len() { if is_same_kind(b.seen[i], b.seen[k]) { again = true; break } }
+        if !again { last.push(i) }
+    }
+    if last.len() <= MOST_KINDS { return }
+    let kind = b.seen[last[0]].kind.clone()
+    let field = b.seen[last[0]].field.clone()
+    b.seen.retain({ y => !(y.kind == kind && y.field == field) })
+}
+
+/// The answer that has the server keep the book.
+priv fn kept(b: Book, mut v: feature.Values) -> feature.Reply {
+    v.json("library", book_json(b))
+    feature.says(v)
+}

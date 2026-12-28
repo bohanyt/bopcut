@@ -1,0 +1,106 @@
+/// From changes to rules, and what the person decides about them.
+namespace habits
+
+/// A person who sets the letters of three captions to 14, one after another, and moves them down.
+priv fn taught() -> Shelf {
+    let h = shelf()
+    let c = film()
+    set(mut c, ["cap1"], "fontSize", .Number(14.0))
+    set(mut c, ["cap2"], "fontSize", .Number(14.0))
+    set(mut c, ["cap3"], "fontSize", .Number(14.0))
+    set(mut c, ["cap1"], "transform.positionY", .Number(320.0))
+    set(mut c, ["cap2"], "transform.positionY", .Number(330.0))
+    set(mut c, ["cap3"], "transform.positionY", .Number(340.0))
+    let _ = gathered(mut h, c)
+    h
+}
+
+test "three changes that agree are worth a question, two are not" {
+    let h = shelf()
+    let c = film()
+    set(mut c, ["cap1"], "fontSize", .Number(14.0))
+    set(mut c, ["cap2"], "fontSize", .Number(14.0))
+    let _ = gathered(mut h, c)
+    assert ask(mut h, "list", "{}", "").contains("There are no rules yet")
+    h = taught()
+    let said = ask(mut h, "list", "{}", "")
+    assert said.starts_with("{\"rules\":0,\"candidates\":2}\nNot agreed to.")
+    assert said.contains("\ncaption.fontSize.same: The captions: letter size 14 (3 times in 1 project)")
+    assert said.contains("\ncaption.transform.positionY.more: The captions: about 30 px lower (3 times in 1 project)")
+    // Before the person agreed nothing of it reaches an agent by itself.
+    assert ask(mut h, "start", "{}", "") == "{\"rules\":0}"
+}
+
+test "changes that do not agree are no habit" {
+    let rows: Vec<Seen> = []
+    for by in [1.0, 2.0, -1.0, 3.0, -2.0, -3.0] { rows.push(Seen { kind: "video", field: "start", by, project: "p" }) }
+    assert candidate_of(rows).is_none()
+    rows.truncate(4)
+    let x = candidate_of(rows) ?? Candidate { id: "none", kind: "", field: "", way: "", times: 0, projects: 0 }
+    assert x.id == "video.start.more" && x.times == 3 && x.by == 2.0
+    assert told(x, false) == "The videos: about 2 s later" && told(x, true) == "Video: kira-kira 2 s lebih lambat"
+}
+
+test "only the person decides" {
+    let h = taught()
+    for (name, line) in [("accept", r#"{"rule":"caption.fontSize.same"}"#), ("turn_down", r#"{"rule":"caption.fontSize.same"}"#), ("write", r#"{"text":"x"}"#), ("forget", r#"{"rule":"own1"}"#), ("switch", r#"{"on":false}"#)] {
+        assert ask(mut h, name, line, "").starts_with("Only the person decides about their rules.")
+    }
+    assert ask(mut h, "accept", r#"{"rule":"x","person":true}"#, "").starts_with("There is no candidate \"x\". Send one of: caption.")
+}
+
+test "what is agreed to is a rule, and what is turned down does not come back" {
+    let h = taught()
+    assert ask(mut h, "accept", r#"{"rule":"caption.fontSize.same","person":true}"#, "").starts_with("{\"rule\":\"caption.fontSize.same\"")
+    assert ask(mut h, "start", "{}", "") == "{\"rules\":1}\n$HEAD\n- The captions: letter size 14"
+    let _ = ask(mut h, "turn_down", r#"{"rule":"caption.transform.positionY.more","person":true}"#, "")
+    let said = ask(mut h, "list", "{}", "")
+    assert said == "{\"rules\":1,\"candidates\":0}\n$HEAD\ncaption.fontSize.same: The captions: letter size 14"
+    // Taken back, it may be asked about again.
+    let _ = ask(mut h, "forget", r#"{"rule":"caption.transform.positionY.more","person":true}"#, "")
+    assert ask(mut h, "list", "{}", "").starts_with("{\"rules\":1,\"candidates\":1}")
+    // The person goes on with it: the rule has been seen more often then.
+    let c = film()
+    for id in ["cap1", "cap2", "cap3"] { set(mut c, [id.to_owned()], "fontSize", .Number(14.0)) }
+    let _ = gathered(mut h, c)
+    let _ = ask(mut h, "accept", r#"{"rule":"caption.fontSize.same","text":"Small captions","person":true}"#, "")
+    assert h.book.contains("\"id\":\"caption.fontSize.same\",\"text\":\"Small captions\",\"times\":6") && ask(mut h, "start", "{}", "").starts_with("{\"rules\":1}\n")
+}
+
+test "a rule of the person's own is written, said in other words and forgotten" {
+    let h = shelf()
+    assert ask(mut h, "write", r#"{"text":" No music\n under the talking ","person":true}"#, "").starts_with("{\"rule\":\"own1\"")
+    assert ask(mut h, "start", "{}", "").ends_with("\n- No music under the talking")
+    let _ = ask(mut h, "write", r#"{"rule":"own1","text":"Quiet music","person":true}"#, "")
+    let _ = ask(mut h, "write", r#"{"text":"Never red","person":true}"#, "")
+    // The newer first.
+    assert ask(mut h, "start", "{}", "").ends_with("\n- Never red\n- Quiet music")
+    assert ask(mut h, "write", r#"{"rule":"own9","text":"x","person":true}"#, "") == "There is no rule \"own9\". Send one of: own1, own2."
+    assert ask(mut h, "write", r#"{"text":" ","person":true}"#, "").starts_with("\"text\" is missing")
+    let _ = ask(mut h, "forget", r#"{"rule":"own1","person":true}"#, "")
+    assert ask(mut h, "list", "{}", "") == "{\"rules\":1,\"candidates\":0}\n$HEAD\nown2: Never red"
+    assert ask(mut h, "forget", r#"{"rule":"own1","person":true}"#, "") == "There is no rule \"own1\". Send one of: own2."
+}
+
+test "an agent's first look has 600 bytes of rules at most, and says how many more there are" {
+    let b = Book {}
+    for i in 0..30 { b.rules.push(Rule { id: "own$i", text: "A rule that says something about how the videos of this person are, number $i" }) }
+    b.rules[3].times = 9
+    let h = shelf()
+    h.book = book_json(b)
+    let said = ask(mut h, "start", "{}", "")
+    let text = std.text.split(said, "}\n")[1].clone()
+    assert text.len() <= MOST_READ && text.starts_with("$HEAD\n- ${b.rules[3].text}\n- ${b.rules[29].text}\n") && text.ends_with(" more: habits.list")
+}
+
+test "switched off, nothing is counted and no agent reads a rule" {
+    let h = taught()
+    let _ = ask(mut h, "write", r#"{"text":"Never red","person":true}"#, "")
+    let _ = ask(mut h, "switch", r#"{"on":false,"person":true}"#, "")
+    assert ask(mut h, "start", "{}", "") == "{\"rules\":1}" && ask(mut h, "list", "{}", "").ends_with("The person switched this off.")
+    let c = film()
+    set(mut c, ["cap1"], "fontSize", .Number(14.0))
+    assert gathered(mut h, c) == "{\"learnt\":0}" && !h.book.contains("fontSize")
+    let _ = ask(mut h, "switch", r#"{"on":true,"person":true}"#, "")
+    assert ask(mut h, "start", "{}", "").ends_with("\n- Never red")
+}

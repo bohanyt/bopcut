@@ -1,0 +1,74 @@
+/// A film an agent made, a person who changes it, and the server that keeps the book.
+namespace habits
+
+priv fn at(x: f64) -> tempo.Time { tempo.Time.seconds(x) }
+
+/// A clip an agent made.
+priv fn made(id: str, move content: project.Content, start: f64, length: f64) -> project.Clip {
+    let c = project.Clip { id: id.clone(), name: "Secret $id", content, start: at(start), duration: at(length), source_duration: .Some(at(60.0)), trim_start: at(5.0), trim_end: at(55.0 - length), agent_id: .Some(id.clone()) }
+    c.params.set("fontSize", .Number(18.0))
+    c.params.set("content", .Text("Secret words"))
+    c.params.set("transform.positionY", .Number(300.0))
+    c
+}
+
+priv fn film_named(id: str) -> project.Project {
+    let captions: Vec<project.Clip> = []
+    for i in 0..5 { captions.push(made("cap${i + 1}", .Text(.Some(project.Caption {})), i.to_f64() * 4.0, 2.0)) }
+    let rows: Vec<project.Track> = [project.Track { id: "words", name: "Words", kind: .Text, clips: move captions }]
+    let shots: Vec<project.Clip> = [made("take", .Video("secret-file"), 0.0, 20.0)]
+    let songs: Vec<project.Clip> = [made("song", .Sound("tune"), 0.0, 20.0)]
+    project.Project {
+        metadata: project.Metadata { id: id.clone() }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1920.0, height: 1080.0 } }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks {
+            overlay: move rows
+            main: project.Track { id: "main", kind: .Video, clips: move shots }
+            audio: [project.Track { id: "music", name: "Music", kind: .Audio, clips: move songs }]
+        } }]
+    }
+}
+
+priv fn film() -> project.Client { project.Client.new(film_named("p1"), "page-1", 0, 1) }
+
+/// The person sets a setting of some clips, in one step.
+priv fn set(mut c: project.Client, clips: Vec<str>, key: str, value: project.Value) {
+    let edits: Vec<project.Edit> = []
+    for id in clips { edits.push(.In { scene: "s", edit: .SetClip { id: id.clone(), change: .Param(project.ParamChange { key: key.clone(), value: .Some(value.clone()) }) } }) }
+    let marked = timeline.claimed(c.project, move edits)
+    let _ = try c.run("Set", move marked, .Strict)
+}
+
+/// What the server hands over.
+priv fn steps_of(c: project.Client) -> str { std.text.join(c.unanswered(), "\n") }
+
+/// The server: it gives the book along, and stores what comes back.
+priv struct Shelf { book: str = "{}", p: project.Project }
+
+priv fn shelf() -> Shelf { Shelf { p: film_named("empty") } }
+
+/// Sends a message. Answers its values and its text, or the refusal.
+priv fn ask(mut h: Shelf, name: str, line: str, body: str) -> str {
+    let end = "}"
+    let own = line[0..line.len() - 1].clone()
+    let comma = if own == "{" { "" } else { "," }
+    let full = "$own$comma\"now\":\"2026-01-02T03:04:05.000Z\",\"library\":${h.book}$end"
+    let doc = std.json.Doc.parse(full) catch { _bad => return "no JSON: $full" }
+    match call(name, doc.root(), body, h.p) {
+        .Says { values, text } => {
+            if values.is_empty() { return text.clone() }
+            let got = std.json.Doc.parse(values) catch { _bad => return "no JSON: $values" }
+            if got.root().get("library") is .Some(book) { h.book = std.text.from_utf8_lossy(book.raw_bytes()) }
+            if text.is_empty() { values.clone() } else { "$values\n$text" }
+        }
+        .Refuses { why } => why.clone(),
+        .Does { .. } => "a step",
+        .Unknown => "unknown",
+    }
+}
+
+/// Hands over what a person did in a project.
+priv fn gathered(mut h: Shelf, c: project.Client) -> str {
+    h.p = c.project.clone()
+    ask(mut h, "gather", "{}", steps_of(c))
+}

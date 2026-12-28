@@ -1,0 +1,16 @@
+What this person likes.
+== habits
+A rule never goes before what the person asks for in this project now. The first ones come with your first look at a project, all of them with habits.list. Only the person decides about rules: ask, and send "person":true when they say yes.
+== habits.write
+When the person says how they always want it: a rule in their words, one thing in each.
+{"do":"habits.write","text":"No music under the talking","person":true}
+Other words for one that is there, by its id from habits.list:
+{"do":"habits.write","rule":"own1","text":"Music only where nobody talks","person":true}
+== habits.list
+Every rule with its id, and below them what this person changed again and again after an agent. Ask about those at a good moment, not in the middle of work.
+{"do":"habits.list"}
+== habits.accept
+What was changed again and again becomes a rule: "rule" is its id from habits.list, "text" other words for it. habits.turn_down with the same "rule" when they say no: nobody asks again.
+== habits.forget
+A rule goes for good.
+{"do":"habits.forget","rule":"own1","person":true}

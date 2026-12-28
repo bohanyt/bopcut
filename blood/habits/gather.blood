@@ -1,0 +1,197 @@
+/// Reading a person's steps for what they correct. The server has each step anyway, with what stood there before, so
+/// nothing is written while somebody works. A change counts when it is on a clip an agent made and the clip marks the
+/// field as the person's: what only moved along with something else has no mark, and what was undone ends where it began.
+namespace habits
+
+/// What a field holds: a number, or a word such as a color.
+priv struct Side { x: Option<f64> = .None, word: str = "" }
+
+/// A field of a clip over all the steps: from what stood there first to what stands there last.
+priv struct Change { scene: str, clip: str, field: str, from: Side, to: Side, step: str }
+
+/// A clip that was taken away.
+priv struct Gone { clip: project.Clip, step: str }
+
+/// Settings whose word says how something looks. Any other text may be somebody's words, or name a file.
+priv fn is_look(key: str) -> bool {
+    for end in ["color", "Color", "fontFamily", "fontWeight", "fontStyle", "textAlign", "textDecoration", "textCase", "blendMode"] { if key.ends_with(end) { return true } }
+    false
+}
+
+priv fn side_of(key: str, value: project.Value) -> Side {
+    match value {
+        .Number(x) => Side { x: .Some(x) },
+        .Flag(on) => Side { word: if on { "on" } else { "off" } },
+        .Text(text) => Side { word: if is_look(key) && text.len() <= 60 { text.clone() } else { "" } },
+        .Json(_) => Side {},
+    }
+}
+
+priv fn in_seconds(time: tempo.Time) -> Side { Side { x: .Some(time.to_seconds()) } }
+
+priv fn speed_of(to: Option<project.Retime>) -> Side { Side { x: .Some(if to is .Some(r) { r.rate } else { 1.0 }) } }
+
+/// How the mark of a setting begins.
+priv const SETTING: str = "params."
+
+/// The field a change is about, by the name its mark has, and what it holds then.
+priv fn field_in(change: project.ClipChange) -> Option<(str, Side)> {
+    match change {
+        .Start(to) => .Some(("start".to_owned(), in_seconds(to))),
+        .Duration(to) => .Some(("duration".to_owned(), in_seconds(to))),
+        .TrimStart(to) => .Some(("trimStart".to_owned(), in_seconds(to))),
+        .Retime(to) => .Some(("retime".to_owned(), speed_of(to))),
+        .Param(x) => {
+            let side = if x.value is .Some(value) { side_of(x.key, value) } else { Side {} }
+            .Some(("$SETTING${x.key}", side))
+        }
+        _ => .None,
+    }
+}
+
+priv fn note(mut all: Vec<Change>, scene: str, clip: str, field: str, from: Side, to: Side, step: str) {
+    for x in mut all {
+        if x.clip == clip && x.field == field && x.scene == scene {
+            x.to = to.clone()
+            x.step = step.clone()
+            return
+        }
+    }
+    all.push(Change { scene: scene.clone(), clip: clip.clone(), field: field.clone(), from: from.clone(), to: to.clone(), step: step.clone() })
+}
+
+/// What is different about a clip that was put in the place of another.
+priv fn note_both(mut all: Vec<Change>, scene: str, old: project.Clip, new: project.Clip, step: str) {
+    if old.start != new.start { note(mut all, scene, new.id, "start", in_seconds(old.start), in_seconds(new.start), step) }
+    if old.duration != new.duration { note(mut all, scene, new.id, "duration", in_seconds(old.duration), in_seconds(new.duration), step) }
+    if old.trim_start != new.trim_start { note(mut all, scene, new.id, "trimStart", in_seconds(old.trim_start), in_seconds(new.trim_start), step) }
+    for e in new.params.entries_view() {
+        let was = Side {}
+        if old.params.get_view(e.key) is .Some(value) {
+            if value == e.value { continue }
+            was = side_of(e.key, value)
+        }
+        note(mut all, scene, new.id, "$SETTING${e.key}", was, side_of(e.key, e.value), step)
+    }
+}
+
+priv fn is_agent(writer: str) -> bool { writer == "agent" || writer.starts_with("agent-") }
+
+/// What a kind of clip is called in the rules. Empty for one that nobody corrects by itself.
+priv fn kind_of(c: project.Clip) -> str {
+    if c.links.transition_of.is_some() { return "" }
+    if c.links.caption_of.is_some() { return "caption" }
+    match c.content {
+        .Video(_) => "video",
+        .Image(_) => "picture",
+        .Text(.Some(_)) => "caption",
+        .Text(.None) => "text",
+        .Sticker { .. } => "sticker",
+        .Graphic(_) => "shape",
+        .Effect(_) => "effect",
+        .Sound(_) | .LibrarySound(_) => "sound",
+        .Compound { .. } => "compound",
+        .Other(_) => "",
+    }
+}
+
+priv fn is_agents(c: project.Clip) -> bool { if c.agent_id is .Some(name) { !name.is_empty() } else { false } }
+
+/// The changes of some steps, and the clips that went.
+priv fn read_steps(text: str) -> (Vec<Change>, Vec<Gone>) {
+    let all: Vec<Change> = []
+    let gone: Vec<Gone> = []
+    for line in std.text.split(text, "\n") {
+        if line.trim().is_empty() { continue }
+        let step = project.Step.parse(line) catch { _bad => continue }
+        if is_agent(step.writer) { continue }
+        let id = step.id()
+        // Taking back what an agent put there says nothing about that kind of clip.
+        let is_undo = step.origin is .Undo { .. }
+        let n = step.back.len()
+        for i in 0..step.edits.len() {
+            if i >= n { break }
+            let .In { scene, edit } = step.edits[i] else { continue }
+            let .In { edit: back, .. } = step.back[n - 1 - i] else { continue }
+            if edit is .SetClip { id: clip, change } {
+                if back is .SetClip { change: before, .. } {
+                    if field_in(change) is .Some(to) { if field_in(before) is .Some(from) { if to.0 == from.0 { note(mut all, scene, clip, to.0, from.1, to.1, id) } } }
+                }
+            }
+            if edit is .ReplaceClip { clip: new, .. } { if back is .ReplaceClip { clip: old, .. } { note_both(mut all, scene, old.view(), new.view(), id) } }
+            if edit is .RemoveClip { .. } && !is_undo { if back is .InsertClip { clip: old, .. } { gone.push(Gone { clip: old.view().to_owned(), step: id.clone() }) } }
+        }
+    }
+    (all, gone)
+}
+
+/// How much further it is, or 0 when one of them is no number.
+priv fn step_from(x: Change) -> f64 {
+    let from = x.from.x ?? return 0.0
+    let to = x.to.x ?? return 0.0
+    to - from
+}
+
+/// One thing a person did shows in several fields: cutting off the front of a clip changes its start, its length and
+/// what of its file it begins with. Only the one that says it stays.
+priv fn is_told_by_another(x: Change, all: Vec<Change>) -> bool {
+    let by = step_from(x)
+    for y in all {
+        if y.clip != x.clip || y.scene != x.scene || y.field == x.field { continue }
+        if y.field == "trimStart" && (x.field == "start" || x.field == "duration") && step_from(y) != 0.0 { return true }
+        if y.field == "start" && x.field == "duration" && std.f64.abs(step_from(y) + by) < 0.001 { return true }
+        if y.field == "params.transform.scaleX" && x.field == "params.transform.scaleY" { return true }
+    }
+    false
+}
+
+/// What the steps teach, a line for each action and field: ten captions that were moved at once are one.
+priv fn lessons_in(text: str, p: project.Project, day: str) -> Vec<Seen> {
+    let (all, gone) = read_steps(text)
+    let out: Vec<Seen> = []
+    let of: Vec<str> = []
+    let by: Vec<Vec<f64>> = []
+    for x in all {
+        let s = p.scene(x.scene) ?? continue
+        let c = s.clip(x.clip) ?? continue
+        let kind = kind_of(c)
+        if kind.is_empty() || !timeline.is_persons(c, x.field) || is_told_by_another(x, all) { continue }
+        let to = if x.to.x is .Some(n) { num(n) } else { x.to.word.clone() }
+        let from = if x.from.x is .Some(n) { num(n) } else { x.from.word.clone() }
+        if to.is_empty() || to == from { continue }
+        let step = "${x.step} $kind ${x.field}"
+        if of.find_index({ o => o == step }) is .Some(i) {
+            by[i].push(step_from(x))
+            out[i].by = middle(by[i])
+            if out[i].to != to { out[i].to = "" }
+            continue
+        }
+        of.push(step)
+        by.push([step_from(x)])
+        out.push(Seen { kind, field: x.field.clone(), by: step_from(x), to, project: p.metadata.id.clone(), day: day.clone() })
+    }
+    for g in gone {
+        let kind = kind_of(g.clip)
+        // A caption goes with its clip, and a clip that is there again was only moved or brought back.
+        if kind.is_empty() || kind == "caption" || !is_agents(g.clip) || p.scenes.any({ s => s.clip(g.clip.id).is_some() }) { continue }
+        let step = "${g.step} $kind gone"
+        if of.contains(step) { continue }
+        of.push(step)
+        by.push([])
+        out.push(Seen { kind, field: "gone", project: p.metadata.id.clone(), day: day.clone() })
+    }
+    out.retain({ x => x.by != 0.0 || !x.to.is_empty() || x.field == "gone" })
+    out
+}
+
+/// `habits.gather`: the server sends the steps it has, a line each.
+priv fn gather(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { No } {
+    let b = book_of(ask)
+    let v = feature.Values.new()
+    if b.off { v.count("learnt", 0); return feature.says(v) }
+    let new = lessons_in(std.text.from_utf8_lossy(body), p, day_of(ask))
+    v.count("learnt", new.len())
+    if new.is_empty() { return feature.says(v) }
+    for x in move new { add_seen(mut b, move x) }
+    kept(b, mut v)
+}

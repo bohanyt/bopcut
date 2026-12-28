@@ -1,0 +1,91 @@
+/// Rules a person wrote for the editor before this one: a text of their own, mostly a list. Each item becomes a rule.
+namespace habits
+
+/// What an item of a list says, or none when the line begins no item.
+priv fn item_of(line: str) -> Option<str> {
+    for mark in ["- ", "* ", "+ "] { if line.starts_with(mark) { return .Some(line[mark.len()..].clone()) } }
+    let digits: u64 = 0
+    while digits < line.len() && line.byte(digits) >= 48 && line.byte(digits) <= 57 { digits += 1 }
+    if digits == 0 || digits > 3 { return .None }
+    let rest = line[digits..].clone()
+    if rest.starts_with(". ") || rest.starts_with(") ") { .Some(rest[2..].clone()) } else { .None }
+}
+
+/// The first number of a text, 0 for none.
+priv fn first_number(text: str) -> u64 {
+    let out: u64 = 0
+    let found = false
+    for c in text.chars() {
+        if c >= '0' && c <= '9' {
+            found = true
+            if out < 100000 { out = out * 10 + (c - '0').to_u64() }
+        } else if found { break }
+    }
+    out
+}
+
+/// An item with what it says about where it is from taken off: "Rule: … Evidence: 4 edits in 2 projects. Date: …".
+priv fn rule_from(item: str) -> (str, u64) {
+    let whole = std.text.join(std.text.split_whitespace(item.replace("**", "")), " ")
+    let text = std.text.strip_prefix(whole, "Rule:") ?? whole.clone()
+    let evidence = text.find("Evidence:") ?? text.len()
+    let date = text.find("Date:") ?? text.len()
+    let said = text[0..std.num.min(evidence, date)].clone()
+    (std.text.join(std.text.split_whitespace(said), " "), first_number(text[evidence..].clone()))
+}
+
+/// The rules of a text. With a list in it, only its items are rules, and other lines are what is said about them;
+/// without one, each paragraph is.
+priv fn rules_in(text: str) -> Vec<(str, u64)> {
+    let items: Vec<str> = []
+    let paragraphs: Vec<str> = []
+    let is_code = false
+    let in_item = false
+    let in_paragraph = false
+    for written in std.text.split(text.replace("\r", ""), "\n") {
+        let line = written.trim()
+        if line.starts_with("```") { is_code = !is_code; in_item = false; in_paragraph = false; continue }
+        if is_code { continue }
+        if line.is_empty() || line.starts_with("#") || line.starts_with("|") || line.starts_with("<!--") || line.starts_with("---") {
+            in_item = false
+            in_paragraph = false
+            continue
+        }
+        if item_of(line) is .Some(item) {
+            items.push(item)
+            in_item = true
+        } else if in_item { items[items.len() - 1] = "${items[items.len() - 1]} $line" } else if in_paragraph { paragraphs[paragraphs.len() - 1] = "${paragraphs[paragraphs.len() - 1]} $line" } else {
+            paragraphs.push(line)
+            in_paragraph = true
+        }
+    }
+    let out: Vec<(str, u64)> = []
+    let all = if items.is_empty() { paragraphs } else { items }
+    for x in all {
+        let (rule, times) = rule_from(x)
+        if !rule.is_empty() && rule.len() <= LONGEST && !out.any({ y => y.0.lower() == rule.lower() }) { out.push((rule, times)) }
+    }
+    out
+}
+
+/// `habits.take_over`: the text comes after the first line. The same text again adds nothing.
+priv fn take_over(ask: std.json.DocNode, body: [u8]) -> feature.Reply fails { No } {
+    let b = book_of(ask)
+    let added: u64 = 0
+    let left: u64 = 0
+    for (text, times) in rules_in(std.text.from_utf8_lossy(body)) {
+        if b.rules.any({ r => r.text.lower() == text.lower() }) { continue }
+        if b.rules.len() >= MOST_RULES { left += 1; continue }
+        let id = next_own(b)
+        put_rule(mut b, Rule { id, text, times, day: day_of(ask) })?
+        added += 1
+    }
+    let v = feature.Values.new()
+    v.count("added", added)
+    if left > 0 { v.count("left", left) }
+    if added == 0 { return .Says { values: v.done(), text: "No new rule was found." } }
+    v.json("library", book_json(b))
+    let text = "Your own rules for the AI that came along: $added. They are in the settings."
+    if left > 0 { text = "$text There was no room for $left more." }
+    .Says { values: v.done(), text }
+}

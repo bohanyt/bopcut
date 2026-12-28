@@ -1,0 +1,45 @@
+/// The part of the settings, and what its presses do.
+namespace habits
+
+/// The parts the page gets, as "kind key=side" each.
+priv fn shown(mut h: Shelf) -> str {
+    let said = ask(mut h, "panel", r#"{"lang":"en"}"#, "")
+    let doc = std.json.Doc.parse(said) catch { _bad => return "no JSON: $said" }
+    let list = doc.root().get("parts") ?? return "no parts"
+    let out: Vec<str> = []
+    let items = list.elems()
+    while items.next(list) is .Some(n) { out.push("${word_in(n, "kind")} ${word_in(n, "key")}=${word_in(n, "side")}") }
+    std.text.join(out, "|")
+}
+
+priv fn pressed(mut h: Shelf, key: str) -> str { ask(mut h, "press", "{\"key\":\"$key\",\"lang\":\"id\"}", "") }
+
+test "what may become a rule comes before the rules, and each press does its part" {
+    let h = taught()
+    assert shown(mut h).starts_with("switch on=on|text asked=title|text asked:caption.")
+    let _ = pressed(mut h, "yes:caption.fontSize.same")
+    let _ = pressed(mut h, "no:caption.transform.positionY.more")
+    assert shown(mut h) == "switch on=on|text rules=title|field rule:caption.fontSize.same=Caption: ukuran huruf 14|button drop:caption.fontSize.same=|field new="
+    let _ = pressed(mut h, "drop:caption.fontSize.same")
+    assert shown(mut h) == "switch on=on|text rules=title|field new="
+    assert pressed(mut h, "yes:nothing").starts_with("There is nothing to agree to") && pressed(mut h, "what") == "unknown" && pressed(mut h, "what:x") == "unknown"
+}
+
+test "a rule is typed, said in other words, and goes when it is emptied" {
+    let h = shelf()
+    let _ = ask(mut h, "typed", r#"{"key":"new"}"#, "Say \"hello\" first")
+    assert shown(mut h) == "switch on=on|text rules=title|field rule:own1=Say \"hello\" first|button drop:own1=|field new="
+    let _ = ask(mut h, "typed", r#"{"key":"rule:own1"}"#, "No hello")
+    assert shown(mut h).contains("|field rule:own1=No hello|")
+    assert ask(mut h, "typed", r#"{"key":"new"}"#, " ") == "" && ask(mut h, "typed", r#"{"key":"x"}"#, "a") == "unknown"
+    let _ = ask(mut h, "typed", r#"{"key":"rule:own1"}"#, "")
+    assert shown(mut h) == "switch on=on|text rules=title|field new="
+}
+
+test "the switch turns it off and on again" {
+    let h = shelf()
+    let _ = pressed(mut h, "on")
+    assert shown(mut h) == "switch on="
+    let _ = pressed(mut h, "on")
+    assert shown(mut h).starts_with("switch on=on|")
+}
