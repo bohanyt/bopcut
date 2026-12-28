@@ -205,7 +205,7 @@ test("what can't be fetched says why, and can be tried again", TIME, async (t) =
 	assert.equal(await why(`${SITE}/soon`), "This stream has not begun yet.");
 	assert.match(await why("http://192.168.1.1/admin"), /no public address/);
 	assert.match(await why("file:///C:/secret.mp4"), /begins with https/);
-	assert.match(await why(undefined), /^"url" is missing/);
+	assert.match(await why(undefined), /^Only the server fetches a link: send "url", as/);
 	assert.equal(bin().length, 0);
 	const none = await start(t, { command: ["no-such-program-here"] });
 	await none.ask({ do: "new", name: "Film" });
