@@ -343,7 +343,7 @@ priv fn set_numbers(ask: std.json.DocNode, s: project.Scene, c: project.Clip, la
     for i in 0..keys.len() {
         // Only what gets another value is a change.
         if c.params.get_view(keys[i]).is_some() && (c.params.number(keys[i]) ?? 0.0) == numbers[i] { continue }
-        if timeline.is_persons(c, "params.${keys[i]}") { persons.push(keys[i].clone()) }
+        if timeline.is_persons(c, marked(keys[i])) { persons.push(keys[i].clone()) }
         edits.push(project.Edit.set_param(s.id, c.id, keys[i], .Some(.Number(numbers[i]))))
     }
     let over = feature.flag(ask, "over")? ?? false
@@ -351,6 +351,12 @@ priv fn set_numbers(ask: std.json.DocNode, s: project.Scene, c: project.Clip, la
     let v = feature.Values.new()
     v.text("clip", c.id)
     step(label, move edits, v)
+}
+
+/// The name under which `timeline` keeps that a person set the setting `key` of a clip.
+priv fn marked(key: str) -> str {
+    let group = "params"
+    "${group}.${key}"
 }
 
 priv fn persons_line(clip: str, fields: Vec<str>) -> str {

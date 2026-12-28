@@ -218,21 +218,21 @@ test("two agents at once never end with one id: the second one is made again", T
 
 test("a step the log refuses each time is told, with what to send", TIME, async (t) => {
 	const { agents, rooms } = await start(t);
-	await agents.tool("do", { ops: [{ do: "new", name: "Gap" }, TAKE, { do: "split", clip: "take", at: 3 }] });
+	await agents.tool("do", { ops: [{ do: "new", name: "Gap" }, TAKE, { do: "split", clip: "take", at: 3 }, { do: "split", clip: "a1", at: 6 }] });
 	const room = await rooms.open("gap");
 	const before = textOf(room.host);
-	// The agent's own copy lets it leave the gap; the log keeps the main track closed.
-	const got = await agents.tool("do", { ops: [{ do: "delete", clip: "take", ripple: false }, { do: "volume", clip: "a1", db: -6 }] });
+	// The agent's own copy lets it leave the gap in the middle; the log keeps the main track closed.
+	const got = await agents.tool("do", { ops: [{ do: "delete", clip: "a1", ripple: false }, { do: "volume", clip: "a2", db: -6 }] });
 	assert.equal(got.ok, false);
-	assert.match(got.text, /^1 delete: The editor refused this \(the main track would .* clip "a1"\)\. Nothing changed\. Send it again without "ripple"\.\nStopped at 1 of 2\. 1 after it was not run\.$/);
+	assert.match(got.text, /^1 delete: The editor refused this \(the main track would have a gap before clip "a2"\)\. Nothing changed\. Send it again without "ripple"\.\nStopped at 1 of 2\. 1 after it was not run\.$/);
 	assert.equal(agents.again, 2);
 	assert.equal(textOf(room.host), before);
 	const read = await agents.tool("read");
-	assert.match(read.text, /main main: take video 0-3 of recording from 95 \| a1 video 3-20 of recording from 98$/);
+	assert.match(read.text, /main main: take video 0-3 of recording from 95 \| a1 video 3-6 of recording from 98 \| a2 video 6-20 of recording from 101$/);
 	// Without the field the gap closes, as it does for a person here.
-	const closed = await agents.tool("do", { ops: [{ do: "delete", clip: "take" }] });
-	assert.equal(closed.text, "1 delete: ok deleted=take");
-	assert.match((await agents.tool("read")).text, /main main: a1 video 0-17 of recording from 98$/);
+	const closed = await agents.tool("do", { ops: [{ do: "delete", clip: "a1" }] });
+	assert.equal(closed.text, "1 delete: ok deleted=a1");
+	assert.match((await agents.tool("read")).text, /main main: take video 0-3 of recording from 95 \| a2 video 3-17 of recording from 101$/);
 });
 
 // Over HTTP

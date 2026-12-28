@@ -74,27 +74,14 @@ export function bodyOf(request, response, largest, tooMuch = "This is too large 
 		let length = 0;
 		const tooLarge = () => {
 			// The caller hears why: the answer goes out now, and the rest of what it sends is read
-			// and thrown away, never kept. The connection ends when that is over, or after a while.
+			// and thrown away, never kept. When all of it has come the connection is as good as
+			// before, and the caller's next request may use it; one that never ends is cut after a while.
 			request.off("data", take);
 			request.off("end", whole);
 			parts.length = 0;
 			const cut = setTimeout(() => request.destroy(), LINGER);
 			cut.unref?.();
-			let ended = false;
-			let answered = false;
-			const over = () => {
-				if (!ended || !answered) return;
-				clearTimeout(cut);
-				request.socket?.end();
-			};
-			request.once("end", () => {
-				ended = true;
-				over();
-			});
-			response.once("finish", () => {
-				answered = true;
-				over();
-			});
+			request.once("end", () => clearTimeout(cut));
 			request.once("close", () => clearTimeout(cut));
 			request.resume();
 			reject(Object.assign(Error(tooMuch), { name: "Refusal", kind: "call", status: 413 }));

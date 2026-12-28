@@ -140,13 +140,15 @@ test "what a person set on an agent's clip stays, unless the message says over" 
 test "a flag or a number in quotes is read as such, and another kind of value is refused by its field" {
     let c = with_take()
     assert send(mut c, "split", r#"{"clip":"take","at":"4"}"#) == r#"ok {"left":"take","right":"a1"}"#
-    assert send(mut c, "delete", r#"{"clip":"take","ripple":0}"#) == "\"ripple\" is true or false, as \"ripple\":true."
-    assert send(mut c, "delete", r#"{"clip":"take","ripple":"no"}"#) == "\"ripple\" is true or false, as \"ripple\":true."
-    // The gap stays as the message asks, though gaps on the main track close by themselves in this project.
-    assert send(mut c, "delete", r#"{"clip":"take","ripple":"false"}"#) == r#"ok {"deleted":"take"}"#
-    assert line_of(c.project, "a1") == "a1 video 4-10 of rec from 34"
-    assert send(mut c, "volume", r#"{"clip":"a1","db":"loud"}"#) == "\"db\" is a number, as \"db\":3.5."
-    assert send(mut c, "volume", r#"{"clip":["a1"],"db":-3}"#) == "\"clip\" is a text in quotes, as \"clip\":\"a1\"."
-    assert send(mut c, "volume", r#"{"clip":"a1","db":"-3","over":"true"}"#) == r#"ok {"clip":"a1"}"#
-    assert number_of(c.project, "a1", "volume") == -3.0
+    assert send(mut c, "split", r#"{"clip":"a1","at":"7"}"#) == r#"ok {"left":"a1","right":"a2"}"#
+    assert send(mut c, "delete", r#"{"clip":"a1","ripple":0}"#) == "\"ripple\" is true or false, as \"ripple\":true."
+    assert send(mut c, "delete", r#"{"clip":"a1","ripple":"no"}"#) == "\"ripple\" is true or false, as \"ripple\":true."
+    // The gap in the middle stays as the message asks, though gaps on the main track close by themselves
+    // in this project. (The first clip of the main track is another matter: the track always starts at 0.)
+    assert send(mut c, "delete", r#"{"clip":"a1","ripple":"false"}"#) == r#"ok {"deleted":"a1"}"#
+    assert line_of(c.project, "a2") == "a2 video 7-10 of rec from 37"
+    assert send(mut c, "volume", r#"{"clip":"a2","db":"loud"}"#) == "\"db\" is a number, as \"db\":3.5."
+    assert send(mut c, "volume", r#"{"clip":["a2"],"db":-3}"#) == "\"clip\" is a text in quotes, as \"clip\":\"a2\"."
+    assert send(mut c, "volume", r#"{"clip":"a2","db":"-3","over":"true"}"#) == r#"ok {"clip":"a2"}"#
+    assert number_of(c.project, "a2", "volume") == -3.0
 }
