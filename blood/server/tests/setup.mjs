@@ -3,6 +3,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { after } from "node:test";
 import { makeHost } from "../../web/host/tests/setup.mjs";
 import { directLink } from "../link.js";
 import { Rooms } from "../room.js";
@@ -18,10 +19,14 @@ probe.dispose();
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-/** A folder for the projects of one check. It goes when the check ends. */
-export async function tempRoot(t) {
+/** What a check asks for after itself runs in the order it was asked for, and the servers have to close first: the folders go when all checks of the file are over. */
+const roots = [];
+after(() => Promise.all(roots.map((root) => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }))));
+
+/** A folder for the projects of one check. */
+export async function tempRoot() {
 	const root = (await mkdtemp(join(tmpdir(), "steps-"))).replaceAll("\\", "/");
-	t.after(() => rm(root, { recursive: true, force: true }));
+	roots.push(root);
 	return root;
 }
 

@@ -75,7 +75,7 @@ test("an agent sees files of the project and of opened folders, and a folder is 
 	const outside = new Outside({ root });
 	const agents = new Agents({ rooms, makeHost, outside, files: new Files({ root, outside, folders: [footage] }) });
 	t.after(async () => {
-		agents.close();
+		await agents.close();
 		await rooms.close();
 	});
 	await agents.tool("do", { ops: [{ do: "new", name: "Looks" }, { do: "media.add", path: "red.png" }] });

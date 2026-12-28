@@ -99,7 +99,7 @@ test("an agent sends a wave, and the keyframes are in the project", { ...TIME, s
 	const outside = new Outside({ root });
 	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [footage] }), reel: REEL });
 	t.after(async () => {
-		agents.close();
+		await agents.close();
 		await rooms.close();
 	});
 	const ask = async (ops, more = {}) => {
