@@ -1,0 +1,127 @@
+/// Each edit, what undoes it, and what is refused.
+namespace project
+
+priv fn in_main(move edit: SceneEdit) -> Edit { .In { scene: "s-main", edit } }
+
+priv fn clip_named(id: str) -> Box<Clip> { Box.new(Clip { id: id.clone(), content: .Image("m") }) }
+priv fn track_with(clip: str) -> Box<Track> {
+    Box.new(Track { id: "new", kind: .Video, clips: [Clip { id: clip.clone(), content: .Image("m") }] })
+}
+priv fn empty_scene() -> Box<Scene> { Box.new(Scene { id: "new", tracks: Tracks { main: Track { id: "t", kind: .Video } } }) }
+
+/// Applies each edit, checks that it did something, that its reverse gives the file of before, and that
+/// the reverse of that does the edit again.
+priv fn check_edits(move edits: Vec<Edit>) needs { std.test.Asserts } fails { Damage, Refused } {
+    let before = samples.compact(samples.EVERYTHING)
+    let p = open(before)?
+    for edit in move edits {
+        let start = p.revision
+        let back = p.apply(move edit)?
+        let after = save(p)
+        assert after != before && p.revision == start + 1
+        let forth = p.apply(move back)?
+        assert save(p) == before && p.revision == start + 2
+        let again = p.apply(move forth)?
+        assert save(p) == after
+        let _ = p.apply(move again)?
+    }
+}
+
+priv fn check_edit(move edit: Edit) needs { std.test.Asserts } fails { Damage, Refused } { check_edits([move edit])? }
+
+/// Applies `edit` and answers why it was refused. The project has to stay as it was.
+priv fn refusal(move edit: Edit) -> Option<Refused> needs { std.test.Asserts } fails { Damage } {
+    let p = open(samples.EVERYTHING)?
+    let before = save(p)
+    let done = try p.apply(move edit)
+    assert save(p) == before && p.revision == 0
+    done.err()
+}
+
+test "insert a clip" { check_edit(in_main(.InsertClip { at: ClipPlace { track: .Overlay(1), index: 1 }, clip: clip_named("new") }))? }
+test "remove a clip" { check_edit(in_main(.RemoveClip { id: "c-video" }))? }
+test "replace a clip" { check_edit(in_main(.ReplaceClip { id: "c-video", clip: clip_named("new") }))? }
+test "move a clip to another track" { check_edit(in_main(.MoveClip { id: "c-video", to: ClipPlace { track: .Audio(0), index: 3 } }))? }
+test "move a clip along its track" { check_edit(in_main(.MoveClip { id: "c-video", to: ClipPlace { track: .Main, index: 2 } }))? }
+test "insert a track" { check_edit(in_main(.InsertTrack { at: .Audio(1), track: Box.new(Track { id: "new", kind: .Audio }) }))? }
+test "remove a track" { check_edit(in_main(.RemoveTrack { id: "t-graphic" }))? }
+test "replace a track" { check_edit(in_main(.ReplaceTrack { id: "t-main", track: track_with("c-video") }))? }
+test "move a track" { check_edit(in_main(.MoveTrack { id: "t-text", to: .Overlay(3) }))? }
+test "insert a note" { check_edit(in_main(.InsertNote { index: 0, note: Box.new(Note { time: clock.MediaTime { ticks: 5 }, text: .Some("here") }) }))? }
+test "remove a note" { check_edit(in_main(.RemoveNote { index: 1 }))? }
+test "replace a note" { check_edit(in_main(.ReplaceNote { index: 1, note: Box.new(Note { time: clock.MediaTime.ZERO }) }))? }
+test "remove a scene" { check_edit(.RemoveScene { id: "s-cam" })? }
+test "change the settings" {
+    check_edit(.SetSettings { settings: Box.new(Settings { fps: clock.FrameRate.FPS_60, canvas: Size { width: 10.0, height: 10.0 } }) })?
+}
+test "insert and replace a scene" {
+    check_edit(.InsertScene { index: 4, scene: empty_scene() })?
+    check_edit(.ReplaceScene { id: "s-mix", scene: empty_scene() })?
+}
+
+test "change each field of a clip" {
+    let changes: Vec<ClipChange> = [
+        .Name("x"), .Start(clock.MediaTime { ticks: 7 }), .Duration(clock.MediaTime { ticks: 7 }), .TrimStart(clock.MediaTime { ticks: 7 })
+        .TrimEnd(clock.MediaTime { ticks: 7 }), .SourceDuration(.None), .Hidden(true), .Locked(true), .SourceAudio(true), .Group(.None)
+        .AgentId(.Some("a")), .HumanFields(.Some(["name"])), .Links(Links { caption_of: .Some("c-image") }), .Retime(.None)
+        .Content(.Image("other")), .Effects([]), .Masks([]), .Param(ParamChange { key: "opacity", value: .None })
+        .Param(ParamChange { key: "new", value: .Some(.Text("x")) }), .Param(ParamChange { key: "volume", value: .Some(.Number(1.0)) })
+        .Animation(AnimationChange { path: "color", channels: .None }), .Animation(AnimationChange { path: "opacity", channels: .Some(.One(Channel {})) })
+        .Animation(AnimationChange { path: "new", channels: .Some(.One(Channel {})) }),
+    ]
+    let edits: Vec<Edit> = []
+    for change in move changes { edits.push(Edit.set_clip("s-main", "c-video", move change)) }
+    check_edits(move edits)?
+}
+
+test "change each field of a track and a scene" {
+    let tracks: Vec<TrackChange> = [.Name("x"), .Muted(true), .Hidden(true), .Locked(true), .AudioFx(.None)]
+    let edits: Vec<Edit> = []
+    for change in move tracks { edits.push(in_main(.SetTrack { id: "t-main", change: move change })) }
+    let scenes: Vec<SceneChange> = [
+        .Name("x"), .Kind(.None), .Space(.Some("3d")), .Canvas(.Some(Size { width: 1.0, height: 1.0 })), .Origin(.None), .Angles(.None)
+        .Template(.Some(Template {})),
+    ]
+    for change in move scenes { edits.push(.In { scene: "s-cam", edit: .SetScene { change: move change } }) }
+    check_edits(move edits)?
+}
+
+test "what can't be done is refused and changes nothing" {
+    let far = ClipPlace { track: .Main, index: 99 }
+    let no_track = ClipPlace { track: .Overlay(9), index: 0 }
+    assert refusal(.RemoveScene { id: "x" })? == .Some(.NoScene("x"))
+    assert refusal(.In { scene: "x", edit: .RemoveNote { index: 0 } })? == .Some(.NoScene("x"))
+    assert refusal(in_main(.RemoveClip { id: "x" }))? == .Some(.NoClip("x"))
+    assert refusal(in_main(.InsertClip { at: far, clip: clip_named("new") }))? == .Some(.NoPlace)
+    assert refusal(in_main(.InsertClip { at: no_track, clip: clip_named("new") }))? == .Some(.NoPlace)
+    assert refusal(in_main(.InsertClip { at: ClipPlace { track: .Main, index: 0 }, clip: clip_named("c-sound") }))? == .Some(.IdTaken("c-sound"))
+    assert refusal(in_main(.ReplaceClip { id: "c-video", clip: clip_named("c-sound") }))? == .Some(.IdTaken("c-sound"))
+    assert refusal(in_main(.MoveClip { id: "c-video", to: ClipPlace { track: .Main, index: 3 } }))? == .Some(.NoPlace)
+    assert refusal(in_main(.RemoveTrack { id: "t-main" }))? == .Some(.MainStays)
+    assert refusal(in_main(.MoveTrack { id: "t-text", to: .Main }))? == .Some(.MainStays)
+    assert refusal(in_main(.MoveTrack { id: "t-text", to: .Overlay(4) }))? == .Some(.NoPlace)
+    assert refusal(in_main(.InsertTrack { at: .Overlay(0), track: Box.new(Track { id: "t-main", kind: .Video }) }))? == .Some(.IdTaken("t-main"))
+    assert refusal(in_main(.InsertTrack { at: .Overlay(0), track: track_with("c-video") }))? == .Some(.IdTaken("c-video"))
+    assert refusal(in_main(.SetTrack { id: "x", change: .Muted(true) }))? == .Some(.NoTrack("x"))
+    assert refusal(in_main(.RemoveNote { index: 2 }))? == .Some(.NoNote(2))
+    assert Refused.NoClip("x").message() == "there is no clip \"x\""
+}
+
+test "a view can tell what changed" {
+    let p = open(samples.EVERYTHING)?
+    let _ = p.apply(Edit.set_param("s-main", "c-image", "opacity", .Some(.Number(0.5))))?
+    let _ = p.apply(Edit.set_param("s-main", "c-sound", "volume", .Some(.Number(1.0))))?
+    let s = p.scenes[0]
+    assert p.revision == 2 && s.changed == 2 && p.scenes[1].changed == 0
+    assert s.tracks.main.changed == 1 && s.tracks.audio[0].changed == 2 && s.tracks.overlay[0].changed == 0
+    assert s.tracks.main.clips[1].changed == 1 && s.tracks.main.clips[0].changed == 0
+    let _ = p.apply(in_main(.RemoveClip { id: "c-video" }))?
+    assert p.scenes[0].tracks.main.changed == 3 && p.scenes[0].tracks.main.clips[0].changed == 1
+}
+
+test "a list of edits is applied as a whole or not at all" {
+    let p = open(samples.EVERYTHING)?
+    let before = save(p)
+    let refused = try p.apply_all([in_main(.RemoveClip { id: "c-video" }), in_main(.RemoveTrack { id: "t-text" }), in_main(.RemoveClip { id: "x" })])
+    assert refused.err() == .Some(.NoClip("x")) && save(p) == before
+}

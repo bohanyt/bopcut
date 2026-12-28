@@ -1,0 +1,97 @@
+namespace project
+
+/// A note on the timeline, or a plain bookmark when it has no text.
+pub struct Note {
+    pub time: clock.MediaTime
+    /// Old bookmarks have none.
+    pub id: Option<str> = .None
+    pub text: Option<str> = .None
+    pub color: Option<str> = .None
+    pub duration: Option<clock.MediaTime> = .None
+    /// "user" or "agent".
+    pub author: Option<str> = .None
+    pub resolved: bool = false
+    /// An agent's edit that waits for an answer: "open", then "kept" or "rejected".
+    pub review: Option<str> = .None
+    pub created_at: Option<str> = .None
+    /// The clips it is about.
+    pub clips: Option<Vec<str>> = .None
+    /// The part of the picture it is about.
+    pub area: Option<Params> = .None
+    pub replies: Vec<Reply> = []
+    pub layout: Layout = Layout {}
+}
+
+pub struct Reply { pub id: str, pub text: str, pub author: str, pub created_at: str, pub layout: Layout = Layout {} }
+
+priv const NOTE_FIELDS: [str; 12] = [
+    "id", "time", "note", "color", "duration", "author", "resolved", "review", "createdAt", "elementIds", "box", "replies",
+]
+
+priv fn read_note(mut r: Reader, n: std.json.DocNode) -> Note fails { Damage } {
+    need_fields(r, n, ["time"])?
+    let note = Note { time: clock.MediaTime.ZERO }
+    note.layout = read_fields(mut r, n, NOTE_FIELDS) { r, key, at =>
+        match key {
+            "id" => note.id = .Some(read_text(mut r, at)?),
+            "time" => note.time = read_time(mut r, at)?,
+            "note" => note.text = .Some(read_text(mut r, at)?),
+            "color" => note.color = .Some(read_text(mut r, at)?),
+            "duration" => note.duration = .Some(read_time(mut r, at)?),
+            "author" => note.author = .Some(read_text(mut r, at)?),
+            "resolved" => note.resolved = read_flag(r, at)?,
+            "review" => note.review = .Some(read_text(mut r, at)?),
+            "createdAt" => note.created_at = .Some(read_text(mut r, at)?),
+            "elementIds" => note.clips = .Some(read_texts(mut r, at)?),
+            "box" => note.area = .Some(read_params(mut r, at)?),
+            "replies" => note.replies = read_list(mut r, at) { r, item => read_reply(mut r, item)? }?,
+            _ => return false,
+        }
+        true
+    }?
+    note
+}
+
+priv fn write_note(mut w: Writer, note: Note) {
+    write_fields(mut w, note.layout, NOTE_FIELDS) { w, key =>
+        match key {
+            "id" => write_text_opt(mut w, note.id),
+            "time" => write_time(mut w, note.time),
+            "note" => write_text_opt(mut w, note.text),
+            "color" => write_text_opt(mut w, note.color),
+            "duration" => write_time_opt(mut w, note.duration),
+            "author" => write_text_opt(mut w, note.author),
+            "resolved" => write_switch(mut w, note.resolved),
+            "review" => write_text_opt(mut w, note.review),
+            "createdAt" => write_text_opt(mut w, note.created_at),
+            "elementIds" => if note.clips is .Some(ids) { write_texts(mut w, ids) },
+            "box" => write_params_opt(mut w, note.area),
+            "replies" => if w.listed || !note.replies.is_empty() { write_list(mut w, note.replies) { w, reply => write_reply(mut w, reply) } },
+            _ => {}
+        }
+    }
+}
+
+priv const REPLY_FIELDS: [str; 4] = ["id", "text", "author", "createdAt"]
+
+priv fn read_reply(mut r: Reader, n: std.json.DocNode) -> Reply fails { Damage } {
+    let reply = Reply { id: "", text: "", author: "", created_at: "" }
+    reply.layout = read_fields(mut r, n, REPLY_FIELDS) { r, key, at =>
+        match key {
+            "id" => reply.id = read_text(mut r, at)?,
+            "text" => reply.text = read_text(mut r, at)?,
+            "author" => reply.author = read_text(mut r, at)?,
+            "createdAt" => reply.created_at = read_text(mut r, at)?,
+            _ => return false,
+        }
+        true
+    }?
+    reply
+}
+
+priv fn write_reply(mut w: Writer, reply: Reply) {
+    write_fields(mut w, reply.layout, REPLY_FIELDS) { w, key =>
+        let text: view str = match key { "id" => reply.id, "text" => reply.text, "author" => reply.author, _ => reply.created_at }
+        if wants(w, !text.is_empty()) { write_text(mut w, text) }
+    }
+}

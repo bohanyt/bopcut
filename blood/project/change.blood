@@ -1,0 +1,120 @@
+/// Changes to the fields of a clip, a track and a scene. Setting one gives back the change that undoes it.
+namespace project
+
+pub enum ClipChange {
+    Name { to: str }
+    Start { to: clock.MediaTime }
+    Duration { to: clock.MediaTime }
+    TrimStart { to: clock.MediaTime }
+    TrimEnd { to: clock.MediaTime }
+    SourceDuration { to: Option<clock.MediaTime> }
+    Hidden { to: bool }
+    Locked { to: bool }
+    SourceAudio { to: bool }
+    Group { to: Option<str> }
+    AgentId { to: Option<str> }
+    HumanFields { to: Option<Vec<str>> }
+    Links { to: Links }
+    Retime { to: Option<Retime> }
+    Content { to: Content }
+    Effects { to: Vec<Effect> }
+    Masks { to: Vec<Mask> }
+    Param { to: ParamChange }
+    /// The keyframes of one setting.
+    Animation { to: AnimationChange }
+}
+
+/// `.None` takes the setting away. A new one goes to `at`, or to the end.
+pub struct ParamChange { pub key: str, pub value: Option<Value>, pub at: Option<u64> = .None }
+
+/// As `ParamChange`, for the animation of `path`.
+pub struct AnimationChange { pub path: str, pub channels: Option<Channels>, pub at: Option<u64> = .None }
+
+pub enum TrackChange {
+    Name { to: str }
+    Muted { to: bool }
+    Hidden { to: bool }
+    Locked { to: bool }
+    AudioFx { to: Option<Params> }
+}
+
+pub enum SceneChange {
+    Name { to: str }
+    Kind { to: Option<str> }
+    Space { to: Option<str> }
+    Canvas { to: Option<Size> }
+    Origin { to: Option<CompoundOrigin> }
+    Angles { to: Option<Angles> }
+    Template { to: Option<Template> }
+}
+
+priv fn change_clip(mut c: Clip, move change: ClipChange) -> ClipChange {
+    match move change {
+        .Name(to) => .Name(std.mem.replace(mut c.name, move to)),
+        .Start(to) => .Start(std.mem.replace(mut c.start, to)),
+        .Duration(to) => .Duration(std.mem.replace(mut c.duration, to)),
+        .TrimStart(to) => .TrimStart(std.mem.replace(mut c.trim_start, to)),
+        .TrimEnd(to) => .TrimEnd(std.mem.replace(mut c.trim_end, to)),
+        .SourceDuration(to) => .SourceDuration(std.mem.replace(mut c.source_duration, to)),
+        .Hidden(to) => .Hidden(std.mem.replace(mut c.hidden, to)),
+        .Locked(to) => .Locked(std.mem.replace(mut c.locked, to)),
+        .SourceAudio(to) => .SourceAudio(std.mem.replace(mut c.source_audio, to)),
+        .Group(to) => .Group(std.mem.replace(mut c.group, move to)),
+        .AgentId(to) => .AgentId(std.mem.replace(mut c.agent_id, move to)),
+        .HumanFields(to) => .HumanFields(std.mem.replace(mut c.human_fields, move to)),
+        .Links(to) => .Links(std.mem.replace(mut c.links, move to)),
+        .Retime(to) => .Retime(std.mem.replace(mut c.retime, move to)),
+        .Content(to) => .Content(std.mem.replace(mut c.content, move to)),
+        .Effects(to) => .Effects(std.mem.replace(mut c.effects, move to)),
+        .Masks(to) => .Masks(std.mem.replace(mut c.masks, move to)),
+        .Param(to) => {
+            let ParamChange { key, value, at } = move to
+            let (was, index) = swap_param(mut c.params, key, move value, at ?? std.u64.MAX)
+            .Param(ParamChange { key, value: move was, at: .Some(index) })
+        }
+        .Animation(to) => .Animation(change_animation(mut c.animations, move to)),
+    }
+}
+
+priv fn change_animation(mut animations: Vec<Animation>, move change: AnimationChange) -> AnimationChange {
+    let AnimationChange { path, channels, at } = move change
+    let found = animations.find_index({ a => a.path == path })
+    match move channels {
+        .Some(new) => {
+            if found is .Some(i) {
+                return AnimationChange { path, channels: .Some(std.mem.replace(mut animations[i].channels, move new)), at: .Some(i) }
+            }
+            let i = std.num.min(at ?? animations.len(), animations.len())
+            insert_at(mut animations, i, Animation { path: path.clone(), channels: move new })
+            AnimationChange { path, channels: .None, at: .Some(i) }
+        }
+        .None => {
+            let i = found ?? return AnimationChange { path, channels: .None, at }
+            let old = animations.try_remove(i) ?? return AnimationChange { path, channels: .None, at }
+            let Animation { channels: was, .. } = move old
+            AnimationChange { path, channels: .Some(move was), at: .Some(i) }
+        }
+    }
+}
+
+priv fn change_track(mut t: Track, move change: TrackChange) -> TrackChange {
+    match move change {
+        .Name(to) => .Name(std.mem.replace(mut t.name, move to)),
+        .Muted(to) => .Muted(std.mem.replace(mut t.muted, to)),
+        .Hidden(to) => .Hidden(std.mem.replace(mut t.hidden, to)),
+        .Locked(to) => .Locked(std.mem.replace(mut t.locked, to)),
+        .AudioFx(to) => .AudioFx(std.mem.replace(mut t.audio_fx, move to)),
+    }
+}
+
+priv fn change_scene(mut s: Scene, move change: SceneChange) -> SceneChange {
+    match move change {
+        .Name(to) => .Name(std.mem.replace(mut s.name, move to)),
+        .Kind(to) => .Kind(std.mem.replace(mut s.kind, move to)),
+        .Space(to) => .Space(std.mem.replace(mut s.space, move to)),
+        .Canvas(to) => .Canvas(std.mem.replace(mut s.canvas, to)),
+        .Origin(to) => .Origin(std.mem.replace(mut s.origin, move to)),
+        .Angles(to) => .Angles(std.mem.replace(mut s.angles, move to)),
+        .Template(to) => .Template(std.mem.replace(mut s.template, move to)),
+    }
+}

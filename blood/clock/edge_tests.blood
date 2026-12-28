@@ -1,0 +1,244 @@
+/// Edge cases with the answers of today's editor: a small part of the 9,408 this package was once
+/// compared with, without a difference. The last column is the answer.
+namespace clock
+
+priv struct Row { cells: Vec<str> }
+
+priv fn Row.i64(row: Row, at: u64) -> i64 fails { std.Malformed, std.Overflow } { std.num.parse_i64(row.cells[at])? }
+priv fn Row.u32(row: Row, at: u64) -> u32 fails { std.Malformed, std.Overflow } { std.num.parse_u32(row.cells[at])? }
+priv fn Row.f64(row: Row, at: u64) -> f64 fails { std.Malformed, std.Overflow } {
+    std.f64.from_bits(std.num.parse_u64(row.cells[at])?)
+}
+priv fn Row.time(row: Row, at: u64) -> MediaTime fails { std.Malformed, std.Overflow } { MediaTime { ticks: row.i64(at)? } }
+priv fn Row.rate(row: Row, at: u64) -> FrameRate fails { std.Malformed, std.Overflow } {
+    FrameRate { numerator: row.u32(at)?, denominator: row.u32(at + 1)? }
+}
+priv fn Row.text(row: Row, at: u64) -> str fails { std.Malformed } {
+    if row.cells[at] == "-" { return "" }
+    std.text.from_utf8(std.enc.hex_decode_vec(row.cells[at])?)?
+}
+
+priv fn show_time(time: Option<MediaTime>) -> str { match time { .Some(t) => "${t.ticks}", .None => "none" } }
+priv fn show_frame(frame: Option<i64>) -> str { match frame { .Some(n) => "$n", .None => "none" } }
+priv fn show_style(style: Option<timecode.Format>) -> str {
+    match style { .Some(.MmSs) => "MM:SS", .Some(.HhMmSs) => "HH:MM:SS", .Some(.HhMmSsCs) => "HH:MM:SS:CS", .Some(.HhMmSsFf) => "HH:MM:SS:FF", .None => "none" }
+}
+priv fn style(code: u32) -> timecode.Format {
+    match code { 1 => .MmSs, 2 => .HhMmSs, 4 => .HhMmSsFf, _ => .HhMmSsCs }
+}
+
+@inline
+priv fn check_rows(rows: str, answer: Row -> str fails E) needs { std.test.Asserts } fails E {
+    for line in rows.split("\n") {
+        let row = Row { cells: line.split(" ") }
+        let got = answer(row)?
+        std.test.assert_msg(got == row.cells[row.cells.len() - 1], "$line: got $got")
+    }
+}
+
+test "seconds to ticks (the bits of an f64)" {
+    check_rows(r"0 0
+13900428402143580158 -5957744759
+4627535847391279675 2917189
+4681893654950094848 12498189007
+4635420162333069157 9753897
+4696779093115086336 119189001001
+4633959866928660165 7471826
+4814763533784678942 none
+4816244402031689728 none
+18441750990357478262 none") { r => show_time(MediaTime.from_seconds(r.f64(0)?)) }
+}
+
+test "ticks to seconds (the bits of an f64)" {
+    check_rows(r"0 0
+-2000 13803833097865728273
+431999999 4660134898775384374
+-9007199254740993 13993099574365749790
+-82968 13827774833964780146
+4783313 4630806746123144301
+2941999 4627594043515527006
+3104001 4627974039425336004
+11669370000 4681419021545897984
+6942000 4633338481010855117") { r => "${r.time(0)?.to_seconds().to_bits()}" }
+}
+
+test "frame to ticks" {
+    check_rows(r"0 24000 1001 0
+-2 30 1 -8000
+1200 120000 1 1200
+-2000 1 4294967295 -1030792150800000000
+-4000 24000 1001 -20020000
+-7199999 120000 1 -7199999
+648600000 120000 1 648600000
+0 7 3 none
+-119999 0 0 none
+9007199254740990 1 4294967295 none") { r => show_time(MediaTime.from_frame(r.i64(0)?, r.rate(1)?)) }
+}
+
+test "ticks to frame" {
+    check_rows(r"0 24000 1001 0
+599 1 4294967295 0
+-1999 1 4294967295 0
+4000 1 4294967295 0
+-7199999 1 4294967295 0
+648600000 1 4294967295 0
+-9007199254740991 1 4294967295 -17
+0 7 3 none
+2001 7 3 none
+432000000 7 3 none") { r => show_frame(r.time(0)?.to_frame_round(r.rate(1)?)) }
+}
+
+test "rounding to a frame" {
+    check_rows(r"0 24000 1001 0
+599 1 4294967295 0
+-1999 120000 1 -1999
+4000 30 1 4000
+-7199999 24000 1001 -7202195
+-432000000 1 4294967295 0
+9007199254740991 120000 1 9007199254740991
+0 7 3 none
+-2001 7 3 none
+648600000 7 3 none") { r => show_time(r.time(0)?.round_to_frame(r.rate(1)?)) }
+}
+
+test "flooring to a frame" {
+    check_rows(r"0 24000 1001 0
+599 1 4294967295 0
+-1999 1 4294967295 -515396075400000
+4000 1 4294967295 0
+-7199999 1 4294967295 -515396075400000
+648600000 1 4294967295 0
+-9007199254740991 1 4294967295 -9277129357200000
+0 7 3 none
+2001 7 3 none
+432000000 7 3 none") { r => show_time(r.time(0)?.floor_to_frame(r.rate(1)?)) }
+}
+
+test "the last frame" {
+    check_rows(r"0 24000 1001 0
+599 1 4294967295 0
+-1999 0 0 0
+4000 1 4294967295 0
+-7199999 0 0 0
+648600000 1 4294967295 0
+-9007199254740991 0 0 0
+1 7 3 none
+2001 0 0 none
+432000000 0 0 none") { r => show_time(r.time(0)?.last_frame_time(r.rate(1)?)) }
+}
+
+test "a seek" {
+    check_rows(r"0 1200000 30 1 0
+-1199 1200000 30 1 0
+-2002 1200000 30 1 0
+431999999 1200000 30 1 1200000
+9007199254740991 1200000 30 1 1200000
+-72164141852409 726449999 30 1 0
+2690188 3282474090 24000 1001 2692690
+6001 0 7 3 none
+6001 119999 7 3 none
+6001 9007199254740993 7 3 none") { r => show_time(r.time(0)?.snapped_seek_time(r.time(1)?, r.rate(2)?)) }
+}
+
+test "adding wraps" {
+    check_rows(r"0 -1 -1
+599 9223372036854775807 -9223372036854775210
+-1999 1 -1998
+4000 -9007199254740991 -9007199254736991
+7199999 9223372036854775807 -9223372036847575810
+-432000000 1 -431999999
+9007199254740991 7200000 9007199261940991
+9223372036854775806 9223372036854775807 -3
+-177250920142979 10179684000 -177240740458979
+16012288 2359448794 2375461082") { r => "${r.time(0)?.add(r.time(1)?).ticks}" }
+}
+
+test "subtracting wraps" {
+    check_rows(r"0 -1 1
+599 9223372036854775807 -9223372036854775208
+-1999 1 -2000
+4000 -9007199254740991 9007199254744991
+7199999 9223372036854775807 -9223372036847575808
+-432000000 1 -432000001
+9007199254740991 7200000 9007199247540991
+9223372036854775806 9223372036854775807 -1
+9420085 12966001 -3545916
+-197192923907999 1454805090278387 -1651998014186386") { r => "${r.time(0)?.sub(r.time(1)?).ticks}" }
+}
+
+test "writing timecodes" {
+    check_rows(r"0 0 0 0 00:00:00:00
+-1 1 0 0 00:00
+599 2 0 0 00:00:00
+-1199 3 0 0 00:00:00:00
+1999 4 30000 1001 00:00:00:00
+-2000 4 120000 1 00:00:00:00
+2002 4 1 4294967295 00:00:00:00
+119999 1 0 0 00:00
+-120000 2 0 0 00:00:00
+7200000 3 0 0 00:01:00:00
+-431999999 4 30000 1001 00:00:00:00
+648600000 4 120000 1 01:30:05:00
+-43199999999 4 1 4294967295 00:00:00:00
+-9007199254740991 1 0 0 00:00
+9007199254740993 2 0 0 20849998:16:29
+-9223372036854775806 3 0 0 00:00:00:00
+0 4 7 3 none
+599 4 7 3 none
+1999 4 0 0 none
+2002 4 0 0 none
+-120000 4 7 3 none
+-431999999 4 7 3 none
+-43199999999 4 0 0 none
+-9007199254740992 4 0 0 none") { r => timecode.format(r.time(0)?, style(r.u32(1)?), .Some(r.rate(2)?)) ?? "none" }
+}
+
+test "reading timecodes (the text in hex)" {
+    check_rows(r"30313a3035 1 0 0 7800000
+0930313a303509 1 0 0 7800000
+0d0a30313a30350d0a 1 0 0 7800000
+c28530313a3035c285 1 0 0 7800000
+e2808330313a3035e28083 1 0 0 7800000
+e280af30313a3035e280af 1 0 0 7800000
+313a35 1 0 0 7800000
+39303a3035 1 0 0 648600000
+3130303a30303a3030 2 0 0 43200000000
+30303a30303a30313a3135 0 0 0 138000
+30303a30303a30313a3135 4 30 1 180000
+30303a30303a30313a3239 0 0 0 154800
+30303a30303a30313a3330 0 0 0 156000
+30303a30303a30313a3233 0 0 0 147600
+30303a30303a30313a3233 4 30 1 212000
+30303a30303a30313a3234 3 0 0 148800
+30303a30303a30313a3539 0 0 0 190800
+30303a30303a30313a3630 0 0 0 192000
+343239343936373239353a3539 1 0 0 30923764531080000
+343239343936373239353a35393a35393a3939 0 0 0 1855425871871998800
+- 0 0 0 none
+c2a0 4 4294967295 4294967295 none
+e38080 4 0 0 none
+0a30313a30350a 0 0 0 none
+e280a830313a3035e280a8 4 0 0 none
+31 0 0 0 none
+3130303a30303a3030 4 30 1 none
+30303a30303a30313a3630 4 0 0 none
+313a2b 4 0 0 none
+313a 4 7 3 none") { r => show_time(timecode.parse(r.text(0)?, style(r.u32(1)?), .Some(r.rate(2)?))) }
+}
+
+test "guessing a timecode format (the text in hex)" {
+    check_rows(r"30313a3035 MM:SS
+e19a8030313a3035e19a80 MM:SS
+39303a3035 MM:SS
+30303a30303a30313a3330 HH:MM:SS:FF
+343239343936373239353a35393a35393a3939 HH:MM:SS:FF
+0a34333a34373a32343a3433e38080 HH:MM:SS:FF
+30373a32363a3539 HH:MM:SS
+0934303a30303a33343a31320d0a HH:MM:SS:FF
+32343a3237 MM:SS
+31363a38393a33343a3231 HH:MM:SS:FF
+- none
+0030313a303500 none
+3165313a3030 none
+0033303a30353a353909 none") { r => show_style(timecode.guess_format(r.text(0)?)) }
+}

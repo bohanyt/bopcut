@@ -1,0 +1,3 @@
+# Compiler caches, for when BLOOD_DB points here by accident
+.blood/
+.blood-cache/

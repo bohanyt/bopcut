@@ -1,0 +1,121 @@
+namespace project
+
+/// What makes a compound clip's scene a template: what can be filled in, and which parts keep their length.
+pub struct Template {
+    pub name: str = ""
+    /// The frame its layout is made for.
+    pub frame: Option<Size> = .None
+    /// How long its start and its end stay when the clip gets longer or shorter.
+    pub lead_in: clock.MediaTime = clock.MediaTime.ZERO
+    pub lead_out: clock.MediaTime = clock.MediaTime.ZERO
+    pub fields: Vec<TemplateField> = []
+    pub layout: Layout = Layout {}
+}
+
+/// Something to fill in. It has no value of its own: it shows that of its first target and writes all of them.
+pub struct TemplateField {
+    pub id: str
+    pub name: str = ""
+    pub targets: Vec<TemplateTarget> = []
+    /// About how many characters fit.
+    pub fits: Option<f64> = .None
+    pub layout: Layout = Layout {}
+}
+
+/// A setting of a clip in the template's scene. `param` is a key of its params, or "hidden".
+pub struct TemplateTarget {
+    pub clip: str
+    pub param: str
+    /// "ink": takes black or white, whichever reads best on the field's color.
+    pub takes: Option<str> = .None
+    pub layout: Layout = Layout {}
+}
+
+priv const TEMPLATE_FIELDS: [str; 5] = ["name", "frame", "in", "out", "fields"]
+
+priv fn read_template(mut r: Reader, n: std.json.DocNode) -> Template fails { Damage } {
+    let t = Template {}
+    t.layout = read_fields(mut r, n, TEMPLATE_FIELDS) { r, key, at =>
+        match key {
+            "name" => t.name = read_text(mut r, at)?,
+            "frame" => t.frame = .Some(read_size(mut r, at)?),
+            "in" => t.lead_in = read_time(mut r, at)?,
+            "out" => t.lead_out = read_time(mut r, at)?,
+            "fields" => t.fields = read_list(mut r, at) { r, item => read_template_field(mut r, item)? }?,
+            _ => return false,
+        }
+        true
+    }?
+    t
+}
+
+priv fn write_template(mut w: Writer, t: Template) {
+    write_fields(mut w, t.layout, TEMPLATE_FIELDS) { w, key =>
+        match key {
+            "name" => if wants(w, !t.name.is_empty()) { write_text(mut w, t.name) },
+            "frame" => write_size_opt(mut w, t.frame),
+            "in" => if wants(w, t.lead_in != clock.MediaTime.ZERO) { write_time(mut w, t.lead_in) },
+            "out" => if wants(w, t.lead_out != clock.MediaTime.ZERO) { write_time(mut w, t.lead_out) },
+            "fields" => if wants(w, !t.fields.is_empty()) { write_list(mut w, t.fields) { w, f => write_template_field(mut w, f) } },
+            _ => {}
+        }
+    }
+}
+
+priv const TEMPLATE_FIELD_FIELDS: [str; 4] = ["id", "name", "set", "fits"]
+
+priv fn read_template_field(mut r: Reader, n: std.json.DocNode) -> TemplateField fails { Damage } {
+    need_fields(r, n, ["id"])?
+    let f = TemplateField { id: "" }
+    f.layout = read_fields(mut r, n, TEMPLATE_FIELD_FIELDS) { r, key, at =>
+        match key {
+            "id" => f.id = read_text(mut r, at)?,
+            "name" => f.name = read_text(mut r, at)?,
+            "set" => f.targets = read_list(mut r, at) { r, item => read_template_target(mut r, item)? }?,
+            "fits" => f.fits = .Some(read_number(mut r, at)?),
+            _ => return false,
+        }
+        true
+    }?
+    f
+}
+
+priv fn write_template_field(mut w: Writer, f: TemplateField) {
+    write_fields(mut w, f.layout, TEMPLATE_FIELD_FIELDS) { w, key =>
+        match key {
+            "id" => write_text(mut w, f.id),
+            "name" => if wants(w, !f.name.is_empty()) { write_text(mut w, f.name) },
+            "set" => if wants(w, !f.targets.is_empty()) { write_list(mut w, f.targets) { w, t => write_template_target(mut w, t) } },
+            "fits" => write_number_opt(mut w, f.fits),
+            _ => {}
+        }
+    }
+}
+
+priv const TEMPLATE_TARGET_FIELDS: [str; 3] = ["element", "param", "as"]
+
+priv fn read_template_target(mut r: Reader, n: std.json.DocNode) -> TemplateTarget fails { Damage } {
+    need_fields(r, n, ["element", "param"])?
+    let t = TemplateTarget { clip: "", param: "" }
+    t.layout = read_fields(mut r, n, TEMPLATE_TARGET_FIELDS) { r, key, at =>
+        match key {
+            "element" => t.clip = read_text(mut r, at)?,
+            "param" => t.param = read_text(mut r, at)?,
+            "as" => t.takes = .Some(read_text(mut r, at)?),
+            _ => return false,
+        }
+        true
+    }?
+    t
+}
+
+priv fn write_template_target(mut w: Writer, t: TemplateTarget) {
+    write_fields(mut w, t.layout, TEMPLATE_TARGET_FIELDS) { w, key =>
+        match key {
+            "element" => write_text(mut w, t.clip),
+            "param" => write_text(mut w, t.param),
+            "as" => write_text_opt(mut w, t.takes),
+            _ => {}
+        }
+    }
+}

@@ -1,0 +1,111 @@
+namespace project
+
+/// A setting: a number, a text or a switch. Anything else is kept as its JSON text, also a number or a
+/// text the package would write in another way (`1.0`, half an emoji).
+@derive(Eq, Show)
+pub enum Value { Number { value: f64 }, Text { text: str }, Flag { on: bool }, Json { text: str } }
+
+/// Settings by name, in the order of the file: those of a clip, an effect, a mask, a rule of an animation.
+@derive(Eq, Show)
+pub struct Params { priv entries: Vec<Param> = [] }
+
+@derive(Eq, Show)
+pub struct Param { pub key: str, pub value: Value }
+
+pub fn Params.new() -> Params { Params {} }
+pub fn Params.len(p: Params) -> u64 { p.entries.len() }
+pub fn Params.is_empty(p: Params) -> bool { p.entries.is_empty() }
+pub fn Params.entries_view(p: Params) -> [Param] { p.entries }
+
+pub fn Params.index_of(p: Params, key: str) -> Option<u64> { p.entries.find_index({ e => e.key == key }) }
+
+pub fn Params.get_view(p: Params, key: str) -> Option<view Value> {
+    for e in p.entries { if e.key == key { return .Some(e.value) } }
+    .None
+}
+
+pub fn Params.number(p: Params, key: str) -> Option<f64> {
+    match p.get_view(key)? {
+        .Number(value) => .Some(value),
+        .Json(text) => std.json.Value.as_f64(try { std.json.Value.parse(text)? } catch { std.json.Bad { .. } => return .None }),
+        _ => .None,
+    }
+}
+
+pub fn Params.text(p: Params, key: str) -> Option<str> {
+    match p.get_view(key)? {
+        .Text(text) => .Some(text.clone()),
+        .Json(text) => std.json.Value.as_str(try { std.json.Value.parse(text)? } catch { std.json.Bad { .. } => return .None }),
+        _ => .None,
+    }
+}
+
+pub fn Params.flag(p: Params, key: str) -> Option<bool> {
+    if p.get_view(key)? is .Flag(on) { .Some(on) } else { .None }
+}
+
+/// Sets `key`, or adds it at the end.
+pub fn Params.set(mut p: Params, key: str, move value: Value) { let _ = swap_param(mut p, key, .Some(move value), std.u64.MAX) }
+
+/// Puts `value` under `key`, or takes it away. Answers what was there and where. A new key goes to `at`.
+priv fn swap_param(mut p: Params, key: str, move value: Option<Value>, at: u64) -> (Option<Value>, u64) {
+    let found = p.index_of(key)
+    match move value {
+        .Some(new) => {
+            if found is .Some(i) { return (.Some(std.mem.replace(mut p.entries[i].value, move new)), i) }
+            let i = std.num.min(at, p.entries.len())
+            insert_at(mut p.entries, i, Param { key: key.clone(), value: move new })
+            (.None, i)
+        }
+        .None => {
+            let i = found ?? return (.None, at)
+            let old = p.entries.try_remove(i) ?? return (.None, at)
+            let Param { value: was, .. } = move old
+            (.Some(move was), i)
+        }
+    }
+}
+
+priv fn read_value(mut r: Reader, n: std.json.DocNode) -> Value fails { Damage } {
+    r.odd = .None
+    let value: Value = match n.kind() {
+        .Number if n.as_f64().is_some() => .Number(read_number(mut r, n)?),
+        .Str => .Text(read_text(mut r, n)?),
+        .Bool => .Flag(read_flag(r, n)?),
+        _ => .Json(raw_json(n)),
+    }
+    if std.mem.take(mut r.odd).is_some() { .Json(raw_json(n)) } else { move value }
+}
+
+priv fn read_params(mut r: Reader, n: std.json.DocNode) -> Params fails { Damage } {
+    if !n.is_object() { fail wrong(r, n, "an object") }
+    let p = Params {}
+    let fields = n.fields()
+    while fields.next(n) is .Some(at) { p.set(at.key_str(), read_value(mut r, at.value)?) }
+    p
+}
+
+priv fn write_value(mut w: Writer, value: Value) {
+    match value {
+        .Number(x) => write_number(mut w, x),
+        .Text(text) => write_text(mut w, text),
+        .Flag(on) => write_flag(mut w, on),
+        .Json(text) => w.out.push_str(text),
+    }
+}
+
+priv fn write_params(mut w: Writer, p: Params) {
+    w.out.push_byte('{')
+    for e in p.entries {
+        let _ = open_field(mut w, e.key)
+        write_value(mut w, e.value)
+    }
+    w.out.push_byte('}')
+}
+
+priv fn write_params_opt(mut w: Writer, params: Option<Params>) { if params is .Some(p) { write_params(mut w, p) } }
+
+/// Puts `x` before the item at `index`, or at the end when there is none.
+priv fn insert_at<T>(mut items: Vec<T>, index: u64, move x: T) {
+    items.insert(std.num.min(index, items.len()), move x) catch { NotFound => { assert false } }
+}

@@ -1,0 +1,84 @@
+namespace clock
+
+/// Divides evenly by every standard frame rate, including the NTSC ones.
+pub const TICKS_PER_SECOND: i64 = 120_000
+
+/// A position or length on the timeline, in ticks. Its arithmetic wraps on overflow, as
+/// today's editor does.
+@derive(Copy, Eq, Ord, Show)
+pub struct MediaTime { pub ticks: i64 }
+
+pub const MediaTime.ZERO: MediaTime = MediaTime { ticks: 0 }
+pub const MediaTime.ONE_TICK: MediaTime = MediaTime { ticks: 1 }
+
+/// The nearest tick, a tie going away from zero. `.None` when `seconds` isn't finite or the ticks
+/// don't fit an i64.
+pub fn MediaTime.from_seconds(seconds: f64) -> Option<MediaTime> {
+    let ticks = std.f64.round(seconds * TICKS_PER_SECOND.to_f64())
+    // -2^63 fits an i64 and 2^63 doesn't. NaN fails both comparisons.
+    if ticks >= -9223372036854775808.0 && ticks < 9223372036854775808.0 {
+        .Some(MediaTime { ticks: ticks.to_i64() })
+    } else {
+        .None
+    }
+}
+
+pub fn MediaTime.to_seconds(time: MediaTime) -> f64 { time.ticks.to_f64() / TICKS_PER_SECOND.to_f64() }
+
+/// Where frame number `frame` starts, or `.None` when it's past what an i64 holds.
+pub fn MediaTime.from_frame(frame: i64, rate: FrameRate) -> Option<MediaTime> {
+    let ticks_per_frame = rate.ticks_per_frame()?
+    try { .Some(MediaTime { ticks: frame.checked_mul(ticks_per_frame)? }) } catch { std.Overflow { .. } => .None }
+}
+
+/// The nearest frame number, a tie going to the later frame.
+pub fn MediaTime.to_frame_round(time: MediaTime, rate: FrameRate) -> Option<i64> {
+    let ticks_per_frame = rate.ticks_per_frame()?
+    let floor = time.ticks.div_floor(ticks_per_frame)
+    let past = time.ticks.rem_floor(ticks_per_frame)
+    .Some(if past * 2 >= ticks_per_frame { floor + 1 } else { floor })
+}
+
+/// The number of the frame on screen at `time`.
+pub fn MediaTime.to_frame_floor(time: MediaTime, rate: FrameRate) -> Option<i64> {
+    .Some(time.ticks.div_floor(rate.ticks_per_frame()?))
+}
+
+pub fn MediaTime.round_to_frame(time: MediaTime, rate: FrameRate) -> Option<MediaTime> {
+    MediaTime.from_frame(time.to_frame_round(rate)?, rate)
+}
+
+pub fn MediaTime.floor_to_frame(time: MediaTime, rate: FrameRate) -> Option<MediaTime> {
+    .Some(MediaTime { ticks: time.ticks.wrapping_sub(time.ticks.rem_floor(rate.ticks_per_frame()?)) })
+}
+
+pub fn MediaTime.is_frame_aligned(time: MediaTime, rate: FrameRate) -> Option<bool> {
+    .Some(time.ticks % rate.ticks_per_frame()? == 0)
+}
+
+/// Where the last frame of something this long starts. An empty or negative length answers zero,
+/// even for an invalid rate.
+pub fn MediaTime.last_frame_time(duration: MediaTime, rate: FrameRate) -> Option<MediaTime> {
+    if duration <= MediaTime.ZERO { return .Some(MediaTime.ZERO) }
+    MediaTime { ticks: duration.ticks - 1 }.floor_to_frame(rate)
+}
+
+/// The nearest frame start inside `0..=duration`. Traps when `duration` is negative.
+pub fn MediaTime.snapped_seek_time(time: MediaTime, duration: MediaTime, rate: FrameRate) -> Option<MediaTime> {
+    .Some(time.round_to_frame(rate)?.clamp(MediaTime.ZERO, duration))
+}
+
+pub fn MediaTime.clamp(time: MediaTime, lo: MediaTime, hi: MediaTime) -> MediaTime requires lo <= hi {
+    std.num.clamp(time, lo, hi)
+}
+
+pub fn MediaTime.min(a: MediaTime, b: MediaTime) -> MediaTime { std.num.min(a, b) }
+pub fn MediaTime.max(a: MediaTime, b: MediaTime) -> MediaTime { std.num.max(a, b) }
+
+@overflow(wrap) pub fn MediaTime.add(a: MediaTime, b: MediaTime) -> MediaTime { MediaTime { ticks: a.ticks + b.ticks } }
+@overflow(wrap) pub fn MediaTime.sub(a: MediaTime, b: MediaTime) -> MediaTime { MediaTime { ticks: a.ticks - b.ticks } }
+@overflow(wrap) pub fn MediaTime.neg(time: MediaTime) -> MediaTime { MediaTime { ticks: -time.ticks } }
+@overflow(wrap) pub fn MediaTime.mul(time: MediaTime, n: i64) -> MediaTime { MediaTime { ticks: time.ticks * n } }
+
+/// Rounds toward zero. Traps on `n == 0` and on `i64.MIN / -1`.
+pub fn MediaTime.div(time: MediaTime, n: i64) -> MediaTime { MediaTime { ticks: time.ticks / n } }

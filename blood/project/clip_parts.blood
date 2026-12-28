@@ -1,0 +1,200 @@
+/// The smaller records of a clip: its speed, its words, and the clip it follows.
+namespace project
+
+pub struct Retime {
+    /// The speed of the whole clip. With `points`, the speed it has without them.
+    pub rate: f64 = 1.0
+    pub keeps_pitch: Option<bool> = .None
+    /// A speed ramp, in the order of time.
+    pub points: Vec<SpeedPoint> = []
+    /// Silent where the ramp has another speed than `rate`.
+    pub mutes_ramp: bool = false
+    pub layout: Layout = Layout {}
+}
+
+pub struct SpeedPoint {
+    /// From the start of the media, so a trim leaves it where it is.
+    pub time: clock.MediaTime
+    pub rate: f64
+    /// The way to the next point: "smooth" when left out, "linear" or "hold".
+    pub easing: Option<str> = .None
+    pub layout: Layout = Layout {}
+}
+
+/// The words of a caption with the moment each is spoken.
+pub struct Caption {
+    pub words: Vec<Word> = []
+    /// The times are a guess, not heard.
+    pub approximate: bool = false
+    pub layout: Layout = Layout {}
+}
+
+/// `start` and `end` are seconds in the untrimmed clip.
+pub struct Word {
+    pub text: str
+    pub start: f64
+    pub end: f64
+    pub highlight: bool = false
+    pub approximate: bool = false
+    pub layout: Layout = Layout {}
+}
+
+/// Follows another clip: position, turn and scale come on top of that clip's own.
+pub struct Attachment {
+    /// The clips followed: more than one when the clip was split.
+    pub to: Vec<str>
+    /// Where that clip was when this one was attached.
+    pub rest: Params = Params {}
+    /// For a clip that follows a point in the picture: how far it stays from it, and its size and turn there.
+    pub offset: Option<Params> = .None
+    pub size: Option<f64> = .None
+    pub turn: Option<f64> = .None
+    pub layout: Layout = Layout {}
+}
+
+priv const RETIME_FIELDS: [str; 4] = ["rate", "maintainPitch", "points", "muteRamp"]
+
+priv fn read_retime(mut r: Reader, n: std.json.DocNode) -> Retime fails { Damage } {
+    need_fields(r, n, ["rate"])?
+    let t = Retime {}
+    t.layout = read_fields(mut r, n, RETIME_FIELDS) { r, key, at =>
+        match key {
+            "rate" => t.rate = read_number(mut r, at)?,
+            "maintainPitch" => t.keeps_pitch = .Some(read_flag(r, at)?),
+            "points" => t.points = read_list(mut r, at) { r, item => read_speed_point(mut r, item)? }?,
+            "muteRamp" => t.mutes_ramp = read_flag(r, at)?,
+            _ => return false,
+        }
+        true
+    }?
+    t
+}
+
+priv fn write_retime(mut w: Writer, t: Retime) {
+    write_fields(mut w, t.layout, RETIME_FIELDS) { w, key =>
+        match key {
+            "rate" => write_number(mut w, t.rate),
+            "maintainPitch" => if t.keeps_pitch is .Some(on) { write_flag(mut w, on) },
+            "points" => if w.listed || !t.points.is_empty() { write_list(mut w, t.points) { w, p => write_speed_point(mut w, p) } },
+            "muteRamp" => write_switch(mut w, t.mutes_ramp),
+            _ => {}
+        }
+    }
+}
+
+priv const SPEED_POINT_FIELDS: [str; 3] = ["time", "rate", "easing"]
+
+priv fn read_speed_point(mut r: Reader, n: std.json.DocNode) -> SpeedPoint fails { Damage } {
+    need_fields(r, n, ["time", "rate"])?
+    let p = SpeedPoint { time: clock.MediaTime.ZERO, rate: 1.0 }
+    p.layout = read_fields(mut r, n, SPEED_POINT_FIELDS) { r, key, at =>
+        match key {
+            "time" => p.time = read_time(mut r, at)?,
+            "rate" => p.rate = read_number(mut r, at)?,
+            "easing" => p.easing = .Some(read_text(mut r, at)?),
+            _ => return false,
+        }
+        true
+    }?
+    p
+}
+
+priv fn write_speed_point(mut w: Writer, p: SpeedPoint) {
+    write_fields(mut w, p.layout, SPEED_POINT_FIELDS) { w, key =>
+        match key {
+            "time" => write_time(mut w, p.time),
+            "rate" => write_number(mut w, p.rate),
+            "easing" => write_text_opt(mut w, p.easing),
+            _ => {}
+        }
+    }
+}
+
+priv const CAPTION_FIELDS: [str; 2] = ["words", "approximate"]
+
+priv fn read_caption(mut r: Reader, n: std.json.DocNode) -> Caption fails { Damage } {
+    let c = Caption {}
+    c.layout = read_fields(mut r, n, CAPTION_FIELDS) { r, key, at =>
+        match key {
+            "words" => c.words = read_list(mut r, at) { r, item => read_word(mut r, item)? }?,
+            "approximate" => c.approximate = read_flag(r, at)?,
+            _ => return false,
+        }
+        true
+    }?
+    c
+}
+
+priv fn write_caption(mut w: Writer, c: Caption) {
+    write_fields(mut w, c.layout, CAPTION_FIELDS) { w, key =>
+        match key {
+            "words" => if wants(w, !c.words.is_empty()) { write_list(mut w, c.words) { w, word => write_word(mut w, word) } },
+            "approximate" => if wants(w, c.approximate) { write_flag(mut w, c.approximate) },
+            _ => {}
+        }
+    }
+}
+
+priv const WORD_FIELDS: [str; 5] = ["text", "start", "end", "highlight", "approximate"]
+
+priv fn read_word(mut r: Reader, n: std.json.DocNode) -> Word fails { Damage } {
+    need_fields(r, n, ["text", "start", "end"])?
+    let word = Word { text: "", start: 0.0, end: 0.0 }
+    word.layout = read_fields(mut r, n, WORD_FIELDS) { r, key, at =>
+        match key {
+            "text" => word.text = read_text(mut r, at)?,
+            "start" => word.start = read_number(mut r, at)?,
+            "end" => word.end = read_number(mut r, at)?,
+            "highlight" => word.highlight = read_flag(r, at)?,
+            "approximate" => word.approximate = read_flag(r, at)?,
+            _ => return false,
+        }
+        true
+    }?
+    word
+}
+
+priv fn write_word(mut w: Writer, word: Word) {
+    write_fields(mut w, word.layout, WORD_FIELDS) { w, key =>
+        match key {
+            "text" => write_text(mut w, word.text),
+            "start" => write_number(mut w, word.start),
+            "end" => write_number(mut w, word.end),
+            "highlight" => write_switch(mut w, word.highlight),
+            "approximate" => write_switch(mut w, word.approximate),
+            _ => {}
+        }
+    }
+}
+
+priv const ATTACHMENT_FIELDS: [str; 5] = ["to", "rest", "offset", "size", "turn"]
+
+priv fn read_attachment(mut r: Reader, n: std.json.DocNode) -> Attachment fails { Damage } {
+    need_fields(r, n, ["to"])?
+    let a = Attachment { to: [] }
+    a.layout = read_fields(mut r, n, ATTACHMENT_FIELDS) { r, key, at =>
+        match key {
+            "to" => a.to = read_texts(mut r, at)?,
+            "rest" => a.rest = read_params(mut r, at)?,
+            "offset" => a.offset = .Some(read_params(mut r, at)?),
+            "size" => a.size = .Some(read_number(mut r, at)?),
+            "turn" => a.turn = .Some(read_number(mut r, at)?),
+            _ => return false,
+        }
+        true
+    }?
+    a
+}
+
+priv fn write_attachment(mut w: Writer, a: Attachment) {
+    write_fields(mut w, a.layout, ATTACHMENT_FIELDS) { w, key =>
+        match key {
+            "to" => write_texts(mut w, a.to),
+            "rest" => if wants(w, !a.rest.is_empty()) { write_params(mut w, a.rest) },
+            "offset" => write_params_opt(mut w, a.offset),
+            "size" => write_number_opt(mut w, a.size),
+            "turn" => write_number_opt(mut w, a.turn),
+            _ => {}
+        }
+    }
+}

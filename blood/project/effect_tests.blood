@@ -1,0 +1,11 @@
+namespace project
+
+test "an effect" {
+    let text = r#"{"id":"a","x":[1, 2],"type":"blur","params":{"n":1.50,"m":0.25,"t":"\ud83d"},"enabled":null}"#
+    let doc = std.json.Doc.parse(text)?
+    let r = Reader {}
+    let e = read_effect(mut r, doc.root())?
+    let w = new_writer()
+    write_effect(mut w, e)
+    assert w.out.to_str()? == text
+}

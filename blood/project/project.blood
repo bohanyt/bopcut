@@ -1,0 +1,98 @@
+namespace project
+
+/// A project, as in its file. Change it with edits (`edit.blood`), so that it can be undone and a view
+/// knows what to draw again; changing a field directly does neither.
+pub struct Project {
+    pub metadata: Metadata
+    pub settings: Settings
+    pub scenes: Vec<Scene>
+    /// The scene that is open.
+    pub current_scene: str = ""
+    pub view_state: Option<ViewState> = .None
+    pub version: i64 = VERSION
+    pub layout: Layout = Layout {}
+    /// Goes up with each edit, also with undo. Scenes, tracks and clips keep the one they last changed in.
+    pub revision: u64 = 0
+}
+
+/// The version of the format this package reads and writes.
+pub const VERSION: i64 = 31
+
+/// The same format, under another number: a file with a multicam clip has it, so that editors from
+/// before those don't open it.
+pub const MULTICAM_VERSION: i64 = 32
+
+priv const PROJECT_FIELDS: [str; 6] = ["metadata", "scenes", "currentSceneId", "settings", "version", "timelineViewState"]
+
+/// Opens a project file. What this package has no type for is kept, and `save` writes it again.
+pub fn open(text: str) -> Project fails { Damage } {
+    let doc = std.json.Doc.parse(text) catch { bad => fail not_json(text, bad) }
+    let r = Reader {}
+    let n = doc.root()
+    check_version(mut r, n)?
+    need_fields(r, n, ["metadata", "scenes", "settings"])?
+    let p = Project {
+        metadata: Metadata { id: "" }, scenes: []
+        settings: Settings { fps: clock.FrameRate.FPS_30, canvas: Size { width: 0.0, height: 0.0 } }
+    }
+    p.layout = read_fields(mut r, n, PROJECT_FIELDS) { r, key, at =>
+        match key {
+            "metadata" => p.metadata = read_metadata(mut r, at)?,
+            "scenes" => p.scenes = read_list(mut r, at) { r, item => read_scene(mut r, item)? }?,
+            "currentSceneId" => p.current_scene = read_text(mut r, at)?,
+            "settings" => p.settings = read_settings(mut r, at)?,
+            "version" => p.version = read_whole(mut r, at)?,
+            "timelineViewState" => p.view_state = .Some(read_view_state(mut r, at)?),
+            _ => return false,
+        }
+        true
+    }?
+    let ids: Set<str> = Set.new()
+    for s in p.scenes { if !ids.insert(s.id.clone()) { fail damage_at(r, "two scenes have the id \"${s.id}\"") } }
+    if has_multicam(p) { p.version = VERSION }
+    p
+}
+
+/// The text of the project's file. The bytes are those of the opened file when nothing changed and it
+/// had no spaces between its values, as the editor writes it.
+pub fn save(p: Project) -> str {
+    let w = new_writer()
+    let version = if has_multicam(p) { MULTICAM_VERSION } else { p.version }
+    write_fields(mut w, p.layout, PROJECT_FIELDS) { w, key =>
+        match key {
+            "metadata" => write_metadata(mut w, p.metadata),
+            "scenes" => write_list(mut w, p.scenes) { w, s => write_scene(mut w, s) },
+            "currentSceneId" => if wants(w, !p.current_scene.is_empty()) { write_text(mut w, p.current_scene) },
+            "settings" => write_settings(mut w, p.settings),
+            "version" => write_whole(mut w, version),
+            "timelineViewState" => if p.view_state is .Some(v) { write_view_state(mut w, v) },
+            _ => {}
+        }
+    }
+    let Writer { out, .. } = move w
+    out.into_str_lossy()
+}
+
+priv fn has_multicam(p: Project) -> bool { p.scenes.any({ s => s.angles.is_some() }) }
+
+priv fn check_version(mut r: Reader, n: std.json.DocNode) fails { Damage } {
+    if !n.is_object() { fail damage_at(r, "this is not a project file") }
+    let at = n.get("version") ?? fail damage_at(r, "this is not a project file: \"version\" is missing")
+    enter_field(mut r, "version")
+    let version = read_whole(mut r, at)?
+    leave_field(mut r)
+    if version < VERSION { fail damage_at(r, "this project is from an older version of the editor (format $version, $VERSION is needed)") }
+    if version > MULTICAM_VERSION { fail damage_at(r, "this project is from a newer version of the editor (format $version, up to $MULTICAM_VERSION can be opened)") }
+}
+
+/// Says where the text stops being JSON, with a piece of the text: most files are one long line.
+priv fn not_json(text: str, bad: std.json.Bad) -> Damage {
+    let at = std.num.min(bad.at, text.len())
+    if text.trim().is_empty() { return Damage { place: "", why: "the file is empty" } }
+    if at >= text.len() { return Damage { place: "", why: "the file stops too early" } }
+    let spot = bad.location(text)
+    let from = text.floor_char_boundary(at - std.num.min(at, 30))
+    let to = text.floor_char_boundary(std.num.min(at + 10, text.len()))
+    let near: view str = text[from..to]
+    Damage { place: "line ${spot.line}, column ${spot.column}", why: "the file is damaged near `$near`" }
+}

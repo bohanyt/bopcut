@@ -1,0 +1,48 @@
+/// Made-up projects for the tests. `compact` makes the bytes the editor would write from the ones with line breaks.
+namespace project.samples
+
+/// The text without the spaces and line breaks between its values.
+pub fn compact(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let in_text = false
+    let escaped = false
+    let bytes: [u8] = text
+    for b in bytes {
+        if in_text {
+            out.push_byte(b)
+            if escaped { escaped = false } else if b == '\\' { escaped = true } else if b == '"' { in_text = false }
+        } else if !std.json.is_ws(b) {
+            out.push_byte(b)
+            in_text = b == '"'
+        }
+    }
+    out.into_str_lossy()
+}
+
+/// The smallest project: nothing on the timeline.
+pub const EMPTY: str = r#"{
+"metadata":{"id":"p0","name":"Untitled","duration":0,"createdAt":"2026-01-02T03:04:05.678Z","updatedAt":"2026-01-02T03:04:05.678Z"},
+"scenes":[{"id":"s0","name":"Main","isMain":true,"tracks":{"overlay":[],"main":{"id":"t0","name":"Main","type":"video","elements":[],"muted":false,"hidden":false},"audio":[]},"bookmarks":[],"createdAt":"2026-01-02T03:04:05.678Z","updatedAt":"2026-01-02T03:04:05.678Z"}],
+"currentSceneId":"s0",
+"settings":{"fps":{"numerator":30,"denominator":1},"canvasSize":{"width":1920,"height":1080},"canvasSizeMode":"preset","lastCustomCanvasSize":null,"originalCanvasSize":null,"background":{"type":"color","color":"transparent"}},
+"version":31,
+"timelineViewState":{"zoomLevel":1,"scrollLeft":0,"playheadTime":0}
+}"#
+
+/// A project with `count` clips of `seconds` each on the main track, a few settings on each.
+pub fn long(count: u64) -> str {
+    let clips = ""
+    for i in 0..count {
+        if i > 0 { clips.push(",") }
+        clips.push(r#"{"type":"video","mediaId":"m"#)
+        clips.push_u64(i % 20)
+        clips.push(r#"","name":"Take "#)
+        clips.push_u64(i)
+        clips.push(r#"","duration":120000,"startTime":"#)
+        clips.push_u64(i * 120_000)
+        clips.push(r#","trimStart":4000,"trimEnd":0,"sourceDuration":7200000,"params":{"transform.positionX":0,"transform.positionY":-12.5,"transform.scaleX":1,"transform.scaleY":1,"opacity":1,"volume":0,"blendMode":"normal"},"isSourceAudioEnabled":true,"id":"c"#)
+        clips.push_u64(i)
+        clips.push(r#""}"#)
+    }
+    compact(EMPTY).replace(r#""type":"video","elements":[]"#, "\"type\":\"video\",\"elements\":[$clips]")
+}

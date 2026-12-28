@@ -1,0 +1,123 @@
+namespace project
+
+/// How a record was written in the file: the order of its fields, and everything this package has no
+/// type for. Each typed record has one, so that saving gives back what was opened.
+pub struct Layout {
+    /// Each field: its index in the record's list of names, or `EXTRA` plus an index in `extras`.
+    priv order: Vec<u32> = []
+    priv extras: Vec<Extra> = []
+    priv opened: bool = false
+}
+
+priv const EXTRA: u32 = 256
+
+/// A field kept as it was. A field with a type is here too when its value is odd: `usual` is then what
+/// the writer writes for that value. As long as it still does, the value is as it was and `json` is written.
+priv struct Extra { key: str, json: str, name: Option<u32>, usual: str }
+
+priv fn has_field(layout: Layout, name: u32) -> bool {
+    layout.order.contains(name) || layout.extras.any({ x => x.name == .Some(name) })
+}
+
+priv fn index_of_name(names: [str], key: str) -> Option<u32> {
+    for i in 0..names.len() { if names[i] == key { return .Some(i.to_u32()) } }
+    .None
+}
+
+/// Goes through the fields of `n`. `field` reads one of `names` and answers whether it had a place for it.
+@inline
+priv fn read_fields(mut r: Reader, n: std.json.DocNode, names: [str], field: (mut Reader, str, std.json.DocNode) -> bool fails E) -> Layout fails { Damage, E } {
+    if !n.is_object() { fail wrong(r, n, "an object") }
+    let layout = Layout { opened: true }
+    let fields = n.fields()
+    while fields.next(n) is .Some(at) {
+        let key = at.key_str()
+        let name = index_of_name(names, key)
+        r.odd = .None
+        if name is .Some(i) {
+            // JavaScript reads the last of two fields with one name, too.
+            if has_field(layout, i) { forget_field(mut layout, i) }
+            enter_field(mut r, key)
+            if at.value.is_null() { r.odd = .Some("") } else if !field(mut r, names[i.to_u64()], at.value)? { name = .None }
+            leave_field(mut r)
+            if name.is_some() && r.odd.is_none() {
+                layout.order.push(i)
+                continue
+            }
+        }
+        layout.order.push(EXTRA + layout.extras.len().to_u32())
+        layout.extras.push(Extra {
+            key, json: raw_json(at.value), name, usual: std.mem.take(mut r.odd) ?? ""
+        })
+    }
+    // What was odd in here is in this layout. For the record around it nothing is.
+    r.odd = .None
+    layout
+}
+
+priv fn forget_field(mut layout: Layout, name: u32) {
+    layout.order.retain { slot => slot != name }
+    for x in mut layout.extras { if x.name == .Some(name) { x.name = .None; x.json = "" } }
+}
+
+/// Writes a record as it was opened, with the values it has now; fields that are new come last.
+/// There are at most 64 names. `field` writes the value of one of them, or nothing when it isn't set.
+priv fn write_fields(mut w: Writer, layout: Layout, names: [str], field: (mut Writer, str) -> ()) {
+    w.out.push_byte('{')
+    let seen: u64 = 0
+    for slot in layout.order {
+        let is_extra = slot >= EXTRA
+        let at = w.out.len()
+        if !is_extra {
+            let name = names[slot.to_u64()]
+            seen |= 1 << slot.to_u64()
+            let start = open_field(mut w, name)
+            w.listed = true
+            w.fresh = false
+            field(mut w, name)
+            close_field(mut w, at, start)
+        } else {
+            let x = layout.extras[(slot - EXTRA).to_u64()]
+            let start = open_field(mut w, x.key)
+            if x.name is .Some(i) {
+                seen |= 1 << i.to_u64()
+                w.listed = !x.usual.is_empty()
+                w.fresh = false
+                field(mut w, names[i.to_u64()])
+                let written: [u8] = x.usual
+                if w.out.view_range(start, w.out.len()) == written {
+                    w.out.truncate(start)
+                    w.out.push_str(x.json)
+                }
+            } else {
+                w.out.push_str(x.json)
+            }
+            close_field(mut w, at, start)
+        }
+    }
+    for i in 0..names.len() {
+        if (seen >> i) & 1 == 1 { continue }
+        let at = w.out.len()
+        w.listed = false
+        w.fresh = !layout.opened
+        field(mut w, names[i])
+        if w.out.len() == at { continue }
+        // Most of these write nothing, so the name comes after the value is known.
+        let value = w.out.view_range(at, w.out.len()).to_vec()
+        w.out.truncate(at)
+        let _ = open_field(mut w, names[i])
+        w.out.push_bytes(value)
+    }
+    w.out.push_byte('}')
+}
+
+/// Writes the name of a field. Answers where its value starts.
+priv fn open_field(mut w: Writer, key: str) -> u64 {
+    if w.out.byte(w.out.len() - 1) != '{' { w.out.push_byte(',') }
+    write_text(mut w, key)
+    w.out.push_byte(':')
+    w.out.len()
+}
+
+/// Takes the name back when no value came after it.
+priv fn close_field(mut w: Writer, at: u64, start: u64) { if w.out.len() == start { w.out.truncate(at) } }

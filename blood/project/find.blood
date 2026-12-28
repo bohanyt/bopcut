@@ -1,0 +1,212 @@
+/// Finding things in a project.
+namespace project
+
+pub fn Project.scene(p: Project, id: str) -> Option<view Scene> {
+    for s in p.scenes { if s.id == id { return .Some(s) } }
+    .None
+}
+
+pub fn Project.scene_index(p: Project, id: str) -> Option<u64> { p.scenes.find_index({ s => s.id == id }) }
+
+pub fn Project.main_scene(p: Project) -> Option<view Scene> {
+    for s in p.scenes { if s.is_main { return .Some(s) } }
+    .None
+}
+
+/// All tracks as they are shown: overlay from top to bottom, main, audio.
+pub fn Scene.track_places(s: Scene) -> Vec<TrackPlace> {
+    let out: Vec<TrackPlace> = [.Overlay(i) for i in 0..s.tracks.overlay.len()]
+    out.push(.Main)
+    for i in 0..s.tracks.audio.len() { out.push(.Audio(i)) }
+    out
+}
+
+pub fn Scene.track_at(s: Scene, place: TrackPlace) -> Option<view Track> {
+    match place {
+        .Overlay(i) => s.tracks.overlay.get_view(i),
+        .Main => .Some(s.tracks.main),
+        .Audio(i) => s.tracks.audio.get_view(i),
+    }
+}
+
+pub fn Scene.find_track(s: Scene, id: str) -> Option<TrackPlace> {
+    for place in s.track_places() { if s.track_at(place)?.id == id { return .Some(place) } }
+    .None
+}
+
+pub fn Scene.track(s: Scene, id: str) -> Option<view Track> { s.track_at(s.find_track(id)?) }
+
+/// Where clips were when they came to their track. Only a hint for `find_clip`, which is never wrong
+/// without it, but slower.
+pub struct Spots { priv by_id: Map<str, ClipPlace> }
+
+pub fn Scene.find_clip(s: Scene, id: str) -> Option<ClipPlace> {
+    if s.spots.by_id.get_view(id) is .Some(spot) {
+        if s.track_at(spot.track) is .Some(t) {
+            if index_near(t.clips, id, spot.index) is .Some(index) { return .Some(ClipPlace { track: spot.track, index }) }
+        }
+    }
+    for place in s.track_places() {
+        if index_near(s.track_at(place)?.clips, id, 0) is .Some(index) { return .Some(ClipPlace { track: place, index }) }
+    }
+    .None
+}
+
+/// Looks for the clip from `spot` on to both sides: clips that came or went before it moved it a little.
+priv fn index_near(clips: Vec<Clip>, id: str, spot: u64) -> Option<u64> {
+    let len = clips.len()
+    let below = std.num.min(spot, len)
+    let above = below
+    while below > 0 || above < len {
+        if above < len {
+            if clips[above].id == id { return .Some(above) }
+            above += 1
+        }
+        if below > 0 {
+            below -= 1
+            if clips[below].id == id { return .Some(below) }
+        }
+    }
+    .None
+}
+
+pub fn Scene.clip_at(s: Scene, place: ClipPlace) -> Option<view Clip> { s.track_at(place.track)?.clips.get_view(place.index) }
+
+pub fn Scene.clip(s: Scene, id: str) -> Option<view Clip> { s.clip_at(s.find_clip(id)?) }
+
+/// The clips that play at `time`, in the order of the tracks.
+pub fn Scene.clips_at(s: Scene, time: clock.MediaTime) -> Vec<ClipPlace> { s.clips_where({ c => c.is_at(time) }) }
+
+pub fn Scene.group(s: Scene, id: str) -> Vec<ClipPlace> { s.clips_where({ c => c.group is .Some(group) && group == id }) }
+
+/// The places of all clips `wanted` says yes to, in the order of the tracks.
+pub fn Scene.clips_where(s: Scene, wanted: Clip -> bool) -> Vec<ClipPlace> {
+    let out: Vec<ClipPlace> = []
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for i in 0..t.clips.len() { if wanted(t.clips[i]) { out.push(ClipPlace { track: place, index: i }) } }
+    }
+    out
+}
+
+/// The end of the last clip.
+pub fn Scene.duration(s: Scene) -> clock.MediaTime {
+    let last = clock.MediaTime.ZERO
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for c in t.clips { last = last.max(c.end()) }
+    }
+    last
+}
+
+/// The files the project plays, each once: those of clips, and those a setting names (the look of an effect).
+pub fn Project.media_used(p: Project) -> Set<str> {
+    let out: Set<str> = Set.new()
+    for s in p.scenes {
+        for place in s.track_places() {
+            let t = s.track_at(place) ?? continue
+            if t.audio_fx is .Some(fx) { add_media(mut out, fx) }
+            for c in t.clips {
+                if c.media() is .Some(id) { let _ = out.insert(id.to_owned()) }
+                add_media(mut out, c.params)
+                for e in c.effects { add_media(mut out, e.params) }
+                for m in c.masks { add_media(mut out, m.params) }
+            }
+        }
+    }
+    out
+}
+
+priv fn add_media(mut out: Set<str>, params: Params) {
+    if params.text("mediaId") is .Some(id) { if !id.is_empty() { let _ = out.insert(move id) } }
+}
+
+/// Something that points at a clip.
+@derive(Eq, Show)
+pub struct Reference { pub scene: str, pub from: ReferenceFrom }
+
+@derive(Eq, Show)
+pub enum ReferenceFrom {
+    /// Part of the transition into the clip.
+    TransitionInto { clip: str }
+    /// Part of a transition that goes on showing the clip.
+    TransitionFrom { clip: str }
+    /// A caption of its words.
+    Caption { clip: str }
+    /// A clip that goes along with it.
+    Attached { clip: str }
+    /// A clip with a setting that goes as one of this clip's.
+    Setting { clip: str, path: str }
+    /// Another clip of its group.
+    Group { clip: str }
+    /// A compound clip that shows the scene the clip is in.
+    Compound { clip: str }
+    /// A note, by its index in the scene.
+    Note { index: u64 }
+    /// A field of the scene's template, by its id.
+    Template { field: str }
+}
+
+/// Everything that points at the clip `id` of `scene`. Ask before it is deleted, split or moved.
+pub fn Project.references(p: Project, scene: str, id: str) -> Vec<Reference> {
+    let out: Vec<Reference> = []
+    let s = p.scene(scene) ?? return out
+    let own = s.clip(id) ?? return out
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for c in t.clips {
+            if c.id == id { continue }
+            if c.links.transition_of is .Some(to) && to == id { out.push(Reference { scene: scene.clone(), from: .TransitionInto(c.id.clone()) }) }
+            if c.links.transition_from is .Some(to) && to == id { out.push(Reference { scene: scene.clone(), from: .TransitionFrom(c.id.clone()) }) }
+            if c.links.caption_of is .Some(to) && to == id { out.push(Reference { scene: scene.clone(), from: .Caption(c.id.clone()) }) }
+            if c.links.attached is .Some(a) && a.to.contains(id) { out.push(Reference { scene: scene.clone(), from: .Attached(c.id.clone()) }) }
+            if c.group is .Some(group) && own.group is .Some(mine) && group == mine { out.push(Reference { scene: scene.clone(), from: .Group(c.id.clone()) }) }
+            for a in c.animations {
+                if follows(a, id) { out.push(Reference { scene: scene.clone(), from: .Setting { clip: c.id.clone(), path: a.path.clone() } }) }
+            }
+        }
+    }
+    for i in 0..s.notes.len() {
+        if s.notes[i].clips is .Some(ids) && ids.contains(id) { out.push(Reference { scene: scene.clone(), from: .Note(i) }) }
+    }
+    if s.template is .Some(template) {
+        for f in template.fields {
+            if f.targets.any({ t => t.clip == id }) { out.push(Reference { scene: scene.clone(), from: .Template(f.id.clone()) }) }
+        }
+    }
+    out.append_move(p.shown_by(scene))
+    out
+}
+
+/// The compound clips that show `scene`, in all scenes.
+pub fn Project.shown_by(p: Project, scene: str) -> Vec<Reference> {
+    let out: Vec<Reference> = []
+    for s in p.scenes {
+        for place in s.track_places() {
+            let t = s.track_at(place) ?? continue
+            for c in t.clips {
+                if c.content is .Compound { scene: shown, .. } && shown == scene {
+                    out.push(Reference { scene: s.id.clone(), from: .Compound(c.id.clone()) })
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn follows(a: Animation, id: str) -> bool {
+    match a.channels {
+        .One(channel) => channel_follows(channel, id),
+        .Parts(parts) => parts.any({ part => channel_follows(part.channel, id) }),
+        .Json(_) => false,
+    }
+}
+
+priv fn channel_follows(c: Channel, id: str) -> bool { if c.follow is .Some(f) { f.to.contains(id) } else { false } }
+
+priv fn remember_spots(mut s: Scene) {
+    let places = s.clips_where({ _ => true })
+    let by_id: Map<str, ClipPlace> = Map.with_capacity(places.len())
+    for place in places { if s.clip_at(place) is .Some(c) { by_id.insert(c.id.clone(), place) } }
+    s.spots = Spots { by_id }
+}

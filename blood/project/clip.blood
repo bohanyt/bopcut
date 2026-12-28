@@ -1,0 +1,217 @@
+namespace project
+
+/// One clip on a track. What all kinds of clips have is here; what makes it that kind is its `content`.
+pub struct Clip {
+    pub id: str
+    pub content: Content
+    pub name: str = ""
+    /// Where it starts on the timeline, and how long it plays there.
+    pub start: clock.MediaTime = clock.MediaTime.ZERO
+    pub duration: clock.MediaTime = clock.MediaTime.ZERO
+    /// How much of its media is cut off at both ends, and how long that media is.
+    pub trim_start: clock.MediaTime = clock.MediaTime.ZERO
+    pub trim_end: clock.MediaTime = clock.MediaTime.ZERO
+    pub source_duration: Option<clock.MediaTime> = .None
+    pub params: Params = Params {}
+    pub animations: Vec<Animation> = []
+    pub effects: Vec<Effect> = []
+    pub masks: Vec<Mask> = []
+    pub retime: Option<Retime> = .None
+    pub hidden: bool = false
+    pub locked: bool = false
+    /// Whether the sound of a video is heard.
+    pub source_audio: bool = true
+    pub group: Option<str> = .None
+    pub links: Links = Links {}
+    /// The name an agent gave it, to find it again.
+    pub agent_id: Option<str> = .None
+    /// The settings a person changed.
+    pub human_fields: Option<Vec<str>> = .None
+    pub layout: Layout = Layout {}
+    /// The revision of the project in which it last changed. Not in the file.
+    pub changed: u64 = 0
+}
+
+/// The other clips of its scene that this one goes with.
+pub struct Links {
+    /// It is part of the transition into this clip.
+    pub transition_of: Option<str> = .None
+    /// It goes on showing this clip, the one before the cut.
+    pub transition_from: Option<str> = .None
+    /// It is a caption of this clip's words.
+    pub caption_of: Option<str> = .None
+    pub attached: Option<Attachment> = .None
+}
+
+pub enum Content {
+    Video { media: str }
+    Image { media: str }
+    Text { caption: Option<Caption> }
+    Sticker { sticker: str, width: Option<f64>, height: Option<f64> }
+    /// A shape, or a camera, light or model of a 3D scene.
+    Graphic { definition: str }
+    /// An adjustment layer: its effect works on all tracks below.
+    Effect { effect: str }
+    Sound { media: str }
+    LibrarySound { url: str }
+    /// Shows another scene of the project. `angle` is the track that shows, of a multicam clip.
+    Compound { scene: str, angle: Option<str> }
+    /// A kind this version doesn't know. It can be moved and is saved as it was.
+    Other { kind: str }
+}
+
+pub fn Clip.end(c: Clip) -> clock.MediaTime { c.start.add(c.duration) }
+
+/// Whether it plays at `time`: from its start up to, but not at, its end.
+pub fn Clip.is_at(c: Clip, time: clock.MediaTime) -> bool { c.start <= time && time < c.end() }
+
+/// The file it plays.
+pub fn Clip.media(c: Clip) -> Option<view str> { c.content.field("mediaId") }
+
+/// The content's text under the name `key` of the file.
+priv fn Content.field(c: Content, key: str) -> Option<view str> {
+    match c {
+        .Video(media) | .Image(media) | .Sound(media) if key == "mediaId" => .Some(media),
+        .Sticker { sticker, .. } if key == "stickerId" => .Some(sticker),
+        .Graphic(definition) if key == "definitionId" => .Some(definition),
+        .Effect(effect) if key == "effectType" => .Some(effect),
+        .LibrarySound(url) if key == "sourceUrl" => .Some(url),
+        .Compound { scene, .. } if key == "sceneId" => .Some(scene),
+        .Compound { angle: .Some(track), .. } if key == "angle" => .Some(track),
+        .Sound(_) if key == "sourceType" => .Some("upload"),
+        .LibrarySound(_) if key == "sourceType" => .Some("library"),
+        _ if key == "type" => .Some(c.kind()),
+        _ => .None,
+    }
+}
+
+/// The name of its kind in the file.
+pub fn Content.kind(c: Content) -> view str {
+    match c {
+        .Video(_) => "video",
+        .Image(_) => "image",
+        .Text(_) => "text",
+        .Sticker { .. } => "sticker",
+        .Graphic(_) => "graphic",
+        .Effect(_) => "effect",
+        .Sound(_) | .LibrarySound(_) => "audio",
+        .Compound { .. } => "compound",
+        .Other(kind) => kind,
+    }
+}
+
+priv fn read_content(mut r: Reader, n: std.json.DocNode) -> Content fails { Damage } {
+    let kind = text_at(mut r, n, "type")?
+    match kind {
+        "video" => .Video(text_at(mut r, n, "mediaId")?),
+        "image" => .Image(text_at(mut r, n, "mediaId")?),
+        "text" => .Text(.None),
+        "sticker" => .Sticker { sticker: text_at(mut r, n, "stickerId")?, width: .None, height: .None },
+        "graphic" => .Graphic(text_at(mut r, n, "definitionId")?),
+        "effect" => .Effect(text_at(mut r, n, "effectType")?),
+        "compound" => .Compound { scene: text_at(mut r, n, "sceneId")?, angle: .None },
+        "audio" => match text_at(mut r, n, "sourceType")? {
+            "upload" => .Sound(text_at(mut r, n, "mediaId")?),
+            "library" => .LibrarySound(text_at(mut r, n, "sourceUrl")?),
+            _ => .Other(move kind),
+        },
+        _ => .Other(move kind),
+    }
+}
+
+priv const CLIP_FIELDS: [str; 34] = [
+    "type", "sourceType", "mediaId", "sourceUrl", "stickerId", "intrinsicWidth", "intrinsicHeight", "definitionId",
+    "effectType", "sceneId", "angle", "caption", "id", "agentId", "humanFields", "name", "startTime", "duration",
+    "trimStart", "trimEnd", "sourceDuration", "retime", "params", "animations", "effects", "masks", "hidden", "locked",
+    "isSourceAudioEnabled", "groupId", "transitionOf", "transitionFrom", "captionOf", "attachedTo",
+]
+
+priv fn read_clip(mut r: Reader, n: std.json.DocNode) -> Clip fails { Damage } {
+    need_fields(r, n, ["id", "type", "startTime", "duration"])?
+    let c = Clip { id: "", content: read_content(mut r, n)? }
+    c.layout = read_fields(mut r, n, CLIP_FIELDS) { r, key, at =>
+        match key {
+            "id" => c.id = read_text(mut r, at)?,
+            "name" => c.name = read_text(mut r, at)?,
+            "startTime" => c.start = read_time(mut r, at)?,
+            "duration" => c.duration = read_time(mut r, at)?,
+            "trimStart" => c.trim_start = read_time(mut r, at)?,
+            "trimEnd" => c.trim_end = read_time(mut r, at)?,
+            "sourceDuration" => c.source_duration = .Some(read_time(mut r, at)?),
+            "params" => c.params = read_params(mut r, at)?,
+            "animations" => c.animations = read_animations(mut r, at)?,
+            "effects" => c.effects = read_list(mut r, at) { r, item => read_effect(mut r, item)? }?,
+            "masks" => c.masks = read_list(mut r, at) { r, item => read_mask(mut r, item)? }?,
+            "retime" => c.retime = .Some(read_retime(mut r, at)?),
+            "hidden" => c.hidden = read_flag(r, at)?,
+            "locked" => c.locked = read_flag(r, at)?,
+            "isSourceAudioEnabled" => c.source_audio = read_flag(r, at)?,
+            "groupId" => c.group = .Some(read_text(mut r, at)?),
+            "transitionOf" => c.links.transition_of = .Some(read_text(mut r, at)?),
+            "transitionFrom" => c.links.transition_from = .Some(read_text(mut r, at)?),
+            "captionOf" => c.links.caption_of = .Some(read_text(mut r, at)?),
+            "attachedTo" => c.links.attached = .Some(read_attachment(mut r, at)?),
+            "agentId" => c.agent_id = .Some(read_text(mut r, at)?),
+            "humanFields" => c.human_fields = .Some(read_texts(mut r, at)?),
+            _ => return read_content_field(mut r, mut c.content, key, at)?,
+        }
+        true
+    }?
+    c
+}
+
+/// Reads what only this kind of clip has. False for a field of another kind: that stays as it was.
+priv fn read_content_field(mut r: Reader, mut c: Content, key: str, at: std.json.DocNode) -> bool fails { Damage } {
+    match key {
+        "caption" if c is .Text(_) => c = .Text(.Some(read_caption(mut r, at)?)),
+        "intrinsicWidth" | "intrinsicHeight" => {
+            let .Sticker { sticker, width, height } = c else { return false }
+            let size = read_number(mut r, at)?
+            let is_width = key == "intrinsicWidth"
+            c = .Sticker { sticker: sticker.clone(), width: if is_width { .Some(size) } else { width }, height: if is_width { height } else { .Some(size) } }
+        }
+        "angle" => {
+            let .Compound { scene, .. } = c else { return false }
+            c = .Compound { scene: scene.clone(), angle: .Some(read_text(mut r, at)?) }
+        }
+        _ => {
+            if c.field(key).is_none() { return false }
+            // `read_content` has it already; this is for its spelling.
+            let _ = read_text(mut r, at)?
+        }
+    }
+    true
+}
+
+priv fn write_clip(mut w: Writer, c: Clip) {
+    write_fields(mut w, c.layout, CLIP_FIELDS) { w, key =>
+        match key {
+            "id" => write_text(mut w, c.id),
+            "name" => if wants(w, !c.name.is_empty()) { write_text(mut w, c.name) },
+            "startTime" => write_time(mut w, c.start),
+            "duration" => write_time(mut w, c.duration),
+            "trimStart" => if wants(w, c.trim_start != clock.MediaTime.ZERO) { write_time(mut w, c.trim_start) },
+            "trimEnd" => if wants(w, c.trim_end != clock.MediaTime.ZERO) { write_time(mut w, c.trim_end) },
+            "sourceDuration" => write_time_opt(mut w, c.source_duration),
+            "params" => if wants(w, !c.params.is_empty()) { write_params(mut w, c.params) },
+            "animations" => if w.listed || !c.animations.is_empty() { write_animations(mut w, c.animations) },
+            "effects" => if w.listed || !c.effects.is_empty() { write_list(mut w, c.effects) { w, e => write_effect(mut w, e) } },
+            "masks" => if w.listed || !c.masks.is_empty() { write_list(mut w, c.masks) { w, m => write_mask(mut w, m) } },
+            "retime" => if c.retime is .Some(retime) { write_retime(mut w, retime) },
+            "hidden" => write_switch(mut w, c.hidden),
+            "locked" => write_switch(mut w, c.locked),
+            "isSourceAudioEnabled" => if w.listed || !c.source_audio { write_flag(mut w, c.source_audio) },
+            "groupId" => write_text_opt(mut w, c.group),
+            "transitionOf" => write_text_opt(mut w, c.links.transition_of),
+            "transitionFrom" => write_text_opt(mut w, c.links.transition_from),
+            "captionOf" => write_text_opt(mut w, c.links.caption_of),
+            "attachedTo" => if c.links.attached is .Some(a) { write_attachment(mut w, a) },
+            "agentId" => write_text_opt(mut w, c.agent_id),
+            "humanFields" => if c.human_fields is .Some(fields) { write_texts(mut w, fields) },
+            "caption" => if c.content is .Text(.Some(caption)) { write_caption(mut w, caption) },
+            "intrinsicWidth" => if c.content is .Sticker { width, .. } { write_number_opt(mut w, width) },
+            "intrinsicHeight" => if c.content is .Sticker { height, .. } { write_number_opt(mut w, height) },
+            _ => if c.content.field(key) is .Some(text) { write_text(mut w, text) },
+        }
+    }
+}
