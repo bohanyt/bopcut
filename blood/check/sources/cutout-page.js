@@ -9,6 +9,12 @@ const report = { ready: false };
 window.check = report;
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
+/** What is open in the end: a decoder closes a moment after it is told. */
+async function left() {
+	for (let i = 0; i < 60 && held().decoders + held().frames; i++) await pause(50);
+	return held();
+}
+
 /** A layer as the reader answers it: at `seconds` of its file, its cutout at `time` of its own, or a still one. */
 const layerOf = ({ name, mask, source = "video" }, seconds, time) => {
 	const values = { mask, ...(time === null ? {} : { time }) };
@@ -40,7 +46,7 @@ report.exact = ({ clip, times, apart = 0 }) =>
 			}
 			const { notes } = sources;
 			sources.close();
-			return { out, notes, left: held() };
+			return { out, notes, left: await left() };
 		})(),
 	);
 
@@ -66,8 +72,7 @@ report.jumps = ({ clip, times, apart = 0 }) =>
 			}
 			const { notes } = sources;
 			sources.close();
-			await pause(100);
-			return { out, notes, left: held() };
+			return { out, notes, left: await left() };
 		})(),
 	);
 
@@ -87,8 +92,7 @@ report.play = ({ clip, from, seconds, rate = 1 }) =>
 			}
 			const most = held().frames;
 			sources.close();
-			await pause(100);
-			return { out, most, left: held() };
+			return { out, most, left: await left() };
 		})(),
 	);
 
