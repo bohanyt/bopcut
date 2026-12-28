@@ -150,7 +150,7 @@ pub fn Client.undone(c: Client, most: u64) -> Vec<Past> { past_list(c.history.un
 /// The newest step after `step` that changed what the edit `at` of taking that one back is about.
 pub fn Client.changed_by(c: Client, step: u64, at: u64) -> Option<Past> {
     let id = step_id(c.writer, step)
-    let i = c.history.done.find_index({ k => k.id == id })?
+    let i = c.history.done.find_index({ k => k.id == id }) ?? return .None
     let edits: Vec<Edit> = read_edits_text(c.history.done[i].back) catch { _damage => return .None }
     if at >= edits.len() { return .None }
     let thing = edits[at].thing()

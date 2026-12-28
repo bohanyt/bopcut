@@ -146,7 +146,7 @@ pub fn Edit.thing(e: Edit) -> str {
 }
 
 /// The thing an edit changes, for a list a person or an agent reads: a clip by its id alone.
-priv fn Edit.about(e: Edit) -> str {
+pub fn Edit.about(e: Edit) -> str {
     let .In { edit, .. } = e else { return e.thing() }
     match edit {
         .InsertClip { clip, .. } => clip.view().id.clone(),

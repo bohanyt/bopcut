@@ -121,7 +121,8 @@ priv fn set_words(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong 
             if !in_one(now, w.start, 1.0) { return feature.refuses("\"${w.text}\" at ${num(w.start)} s is not in the seconds of \"heard\". ${HEARD_FORM}") }
         }
         if ask.get("before") is .Some(there) {
-            for w in words_of(there)? { if !in_one(now, w.start, 0.0) { words.push(Word { text: w.text.clone(), start: w.start, end: w.end, highlight: w.highlight }) } }
+            let old = words_of(there)?
+            for w in old { if !in_one(now, w.start, 0.0) { words.push(Word { text: w.text.clone(), start: w.start, end: w.end, highlight: w.highlight }) } }
         }
         words.sort_by({ a, b => tempo.Time.seconds(a.start).cmp(tempo.Time.seconds(b.start)) })
         // Words without a word of what was heard were heard as a whole.

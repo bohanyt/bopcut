@@ -74,11 +74,12 @@ priv fn read_file(n: std.json.DocNode, mut out: Vec<File>) {
     let audio = number_in(n, "audio")
     let bytes = number_in(n, "bytes")
     let words = number_in(n, "words")
+    let heard: Vec<(f64, f64)> = heard_in(n) catch { _wrong => [] }
     let link = text_in(n, "link")
     let link_from = number_in(n, "linkFrom")
     let link_to = number_in(n, "linkTo")
     let origin = text_in(n, "origin")
-    out.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words, heard: heard_in(n) catch { _wrong => [] }, link, link_from, link_to, origin, credit: credit_in(n) })
+    out.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words, heard, link, link_from, link_to, origin, credit: credit_in(n) })
 }
 
 priv fn credit_in(n: std.json.DocNode) -> Option<Credit> {
