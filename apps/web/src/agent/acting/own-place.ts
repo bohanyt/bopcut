@@ -39,7 +39,7 @@ export function readOwnPlace(glb: Uint8Array, name = "your model"): OwnPlace {
 		return meets(solids, [rough[0] + (from[0] - rough[0]) * share, rough[1] + (from[1] - rough[1]) * share, rough[2] + (from[2] - rough[2]) * share], rough) ?? rough;
 	};
 	/** The floor under a place: the first surface under a little over head height. */
-	const floorAt = (x: number, z: number, level = 0) => round(level + 0 * x * z * OVER);
+	const floorAt = (x: number, z: number, level = 0) => round(hitAt([x, level + OVER, z], [x, level - 3, z])?.[1] ?? level);
 	const wallAt = (x: number, z: number) => { const hit = hitAt([0, 1, 0], [x, 1, z]); return hit ? Math.hypot(hit[0], hit[2]) : undefined; };
 	const [left, right, back] = [wallAt(-REACH, 0), wallAt(REACH, 0), wallAt(0, -REACH)], side = Math.min(left ?? REACH, right ?? REACH);
 	const walls = left === undefined && right === undefined && back === undefined ? undefined : { side: round(Math.max(0.5, side - 0.3)), back: -round(Math.max(0.5, (back ?? REACH) - 0.3)) };
