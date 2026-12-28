@@ -15,7 +15,7 @@ function serve(...answers: Record<string, unknown>[]) {
 		const body = await request.json() as Asked;
 		asked.push(body);
 		if (body.method === "tools/list") return Response.json({ jsonrpc: "2.0", id: 1, result: { tools: TOOLS } });
-		if (!TOOLS.some(({ name }) => name === body.params?.name) && body.params?.name !== "get_job") return Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32602, message: `Unknown tool: ${body.params?.name}` } });
+		if (!TOOLS.some(({ name }) => name === body.params?.name) && !["get_job", "cancel_job"].includes(body.params?.name ?? "")) return Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32602, message: `Unknown tool: ${body.params?.name}` } });
 		return Response.json({ jsonrpc: "2.0", id: 1, result: answers.length > 1 ? answers.shift() : answers[0] });
 	} });
 	stop = () => void server.stop(true);
@@ -75,6 +75,9 @@ test("an error with data of its own, and a job somebody stopped, are failures to
 	stop();
 	const stopped = serve(said({ jobId: "job-1", status: "running", stage: "placing" }), said({ jobId: "job-1", status: "cancelled", message: "The job was cancelled." }));
 	expect(callProblem(await callCommand({ origin: stopped.origin, tool: "act", args: {} }, { timeoutMs: 5000 }) as Record<string, unknown>)).toBe("The job was cancelled.");
+	const look = (tool: string) => callCommand({ origin: stopped.origin, tool, args: { jobId: "job-1" } }, { timeoutMs: 5000 }) as Promise<Record<string, unknown>>;
+	expect(callProblem(await look("get_job"))).toBe("The job was cancelled.");
+	expect(callProblem(await look("cancel_job"))).toBeNull();
 });
 
 test("the file, the words over it, and the project over both; a tool that answers in lines", async () => {

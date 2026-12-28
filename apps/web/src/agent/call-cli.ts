@@ -66,7 +66,7 @@ export async function callCommand(input: CallInput, { timeoutMs }: { timeoutMs: 
 		return new Error(`There is no tool ${name}.${near ? ` Did you mean ${near}?` : ""} bun run agent call lists them.`);
 	};
 	if ("about" in input) {
-		const tools = await toolList(origin, AbortSignal.timeout(20_000));
+		const tools = await toolList(origin, AbortSignal.timeout(Math.min(timeoutMs, 20_000)));
 		if (!input.tool) return `${tools.map(({ name, title }) => title ? `${name}: ${title}` : name).join("\n")}\nWhat one takes: bun run agent call TOOL --about\n`;
 		const tool = tools.find(({ name }) => name === input.tool);
 		if (!tool) throw unknown(input.tool, tools);
@@ -88,15 +88,15 @@ export async function callCommand(input: CallInput, { timeoutMs }: { timeoutMs: 
 		if (/^Unknown tool: /.test(answer.error ?? "")) throw unknown(name, await toolList(origin, AbortSignal.timeout(20_000)));
 		throw new Error(answer.error ?? "The server did not answer.");
 	};
-	const tool = input.words?.length ? (await toolList(origin, AbortSignal.timeout(20_000))).find(({ name }) => name === input.tool) : undefined;
+	const tool = input.words?.length ? (await toolList(origin, AbortSignal.timeout(Math.min(timeoutMs, 20_000)))).find(({ name }) => name === input.tool) : undefined;
 	const args = { ...input.args, ...readWords(input.words ?? [], tool), ...input.given };
 	let status = await ask(input.tool, args, AbortSignal.timeout(Math.max(1, left())));
 	const jobId = status.jobId;
 	// get_status and others say all there is in those lines; the data beside them holds less.
 	if (typeof jobId !== "string") return lines ?? status;
-	if (input.tool === "get_job" || input.tool === "cancel_job") return status;
+	if (input.tool === "cancel_job") return status;
 	const later = `Read its result with: bun run agent call get_job jobId=${jobId} waitSeconds=${LONGEST_WAIT}`;
-	while (status.status === "running" && left() > 0) {
+	while (input.tool !== "get_job" && status.status === "running" && left() > 0) {
 		await sleep(Math.min(500, left()));
 		const waitSeconds = Math.min(LONGEST_WAIT, left() / 1000);
 		status = await ask("get_job", { jobId, waitSeconds }, AbortSignal.timeout(waitSeconds * 1000 + 20_000)).catch((error) => {
@@ -104,5 +104,5 @@ export async function callCommand(input: CallInput, { timeoutMs }: { timeoutMs: 
 		});
 	}
 	if (status.status === "cancelled") return withProblem(status, String(status.message ?? "The job was cancelled."));
-	return status.status === "running" ? { ...status, message: `The job goes on: it is ${String(status.stage)}. ${later}` } : status;
+	return status.status === "running" && input.tool !== "get_job" ? { ...status, message: `The job goes on: it is ${String(status.stage)}. ${later}` } : status;
 }
