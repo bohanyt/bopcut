@@ -120,6 +120,7 @@ test "a clip played backwards shows the same part" {
 
 test "a clip plays its own file backwards with its sound, a still of it does not, and it goes forwards again" {
     let s = apart()?
+    s.tracks.main.clips[0].source_duration = .None
     assert (try turn_around(s, steady(), mut fresh(), "a")) is .Err(.NoLength)
     s.tracks.main.clips[0].source_duration = .Some(sec(20.0))
     let out = after(s, turn_around(s, steady(), mut fresh(), "a")?)?
