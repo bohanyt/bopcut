@@ -79,7 +79,7 @@ priv fn add_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong }
     let given = feature.text(ask, "id")?
     if given is .Some(own) {
         if !is_plain(own) { return feature.refuses("\"id\" is letters, digits and dashes, 40 at most, as \"id\":\"take-1\". Leave it out for one made of the name.") }
-        if b.place(own).is_some() { return feature.refuses("There is a file \"${own}\" already. Send another \"id\", or leave it out.") }
+        if place_of(b, own).is_some() { return feature.refuses("There is a file \"${own}\" already. Send another \"id\", or leave it out.") }
         id = own.clone()
     } else {
         id = free_id(b, name)
@@ -109,14 +109,14 @@ priv fn file_of(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let played = ""
     if feature.scene_of(ask, p) is .Some(s) {
         if s.clip(id) is .Some(c) {
-            if c.media() is .Some(m) { played = m.clone() }
+            if c.media() is .Some(m) { played = m.to_owned() }
         }
     }
     if played.is_empty() {
         for s in p.scenes {
             if s.clip(id) is .Some(c) {
                 if c.media() is .Some(m) {
-                    if played.is_empty() { played = m.clone() }
+                    if played.is_empty() { played = m.to_owned() }
                 }
             }
         }
@@ -124,7 +124,7 @@ priv fn file_of(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     if played.is_empty() { return feature.refuses("No clip \"${id}\" plays a file. Send the id of a video, an image or a sound: agent.read lists them.") }
     let v = feature.Values.new()
     v.text("media", played)
-    if b.place(played) is .Some(i) {
+    if place_of(b, played) is .Some(i) {
         v.text("name", b.files[i].name)
         v.text("kind", b.files[i].kind)
         if b.files[i].duration is .Some(long) { v.number("duration", long) }
@@ -138,7 +138,7 @@ priv fn file_of(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
 priv fn rename_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
     let b = bin_of(ask)
     let id = feature.text(ask, "media")? ?? return feature.refuses(NO_FILE)
-    let i = b.place(id) ?? return feature.refuses(no_file(b, id))
+    let i = place_of(b, id) ?? return feature.refuses(no_file(b, id))
     let wanted = feature.text(ask, "name")? ?? return feature.refuses("\"name\" is missing: what the file is to be called, as \"name\":\"Interview\".")
     let names: Vec<str> = []
     for f in b.files { if f.id != id { names.push(f.name.clone()) } }
@@ -154,7 +154,7 @@ priv fn rename_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wron
 priv fn remove_file(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
     let b = bin_of(ask)
     let id = feature.text(ask, "media")? ?? return feature.refuses(NO_FILE)
-    let i = b.place(id) ?? return feature.refuses(no_file(b, id))
+    let i = place_of(b, id) ?? return feature.refuses(no_file(b, id))
     let users = users_of(p, id)
     if !users.is_empty() {
         let some: Vec<str> = []
@@ -174,7 +174,7 @@ priv fn remove_file(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
 priv fn found_again(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
     let b = bin_of(ask)
     let id = feature.text(ask, "media")? ?? return feature.refuses(NO_FILE)
-    let i = b.place(id) ?? return feature.refuses(no_file(b, id))
+    let i = place_of(b, id) ?? return feature.refuses(no_file(b, id))
     let path = feature.text(ask, "path")? ?? return feature.refuses("\"path\" is missing: where the file is now, as \"path\":\"D:/footage/take 1.mp4\".")
     let over = feature.flag(ask, "over")? ?? false
     let name = b.files[i].name.clone()

@@ -149,7 +149,7 @@ Between `begin` and `end` of a writer, what a message does is more of the step t
 
 An AI program reaches every message of every feature package through the server's `do` (`agent/README.md`): `{"do":"NAME.message", ...}`. Nothing is to be added to the server for it.
 
-What the agent reads about your messages is `NAME/guides.txt`. A line `== topic` starts a topic; name it after the message, as `== NAME.message`. Say in two or three lines what it takes, and show one call that runs, on a line of its own that starts with `{`. A small model pays for every word, each time it asks. The check of the server lists the topics and reads every sample line as JSON.
+What the agent reads about your messages is `NAME/guides.txt`. Its first line, before the first topic, says what a person would want from the package, in at most 60 characters ("The project's files: add one, list them, find one again."). That line is all the first guide says of the package, so the first guide grows by a line with a package and not with every message; `guide NAME` then lists the package's topics. A line `== topic` starts a topic; name it after the message, as `== NAME.message`. A topic `== NAME` is the package's own guide, told after the list of its topics. A message without a topic is told by its row in the table of `NAME/README.md` (`| `NAME.message` | fields | what it does |`), and a package without the first line by the first sentence of its README. Say in two or three lines what it takes, and show one call that runs, on a line of its own that starts with `{`. A small model pays for every word, each time it asks. The check of the server lists the topics and reads every sample line as JSON.
 
 - **The samples run.** Hold every sample line by a test of your package that runs it (`animation/guide_tests.blood` is one). The check of the server runs those of `agent`, in the order of the topics, in one project. What a sample needs and that is not there yet, a line `#{"do":…}` before it makes: the check runs it, an agent never reads it.
 - **What another package does.** A line `[animation] …` is read only while there is a feature package of that name, a line `[no text] …` only while there is none. Say in one line what has no operation yet, so that a model does not search for it.
@@ -168,6 +168,7 @@ The project's text has no place for the data of a package, and the module reads 
 | `facts` | `"kind"`, `"length"` (seconds), `"width"`, `"height"` of the file that `"media"` names, or that the clip in `"clip"` plays |
 | `words` | `"words"`: the words of that file, `[{"text","start","end","highlight"}]` in seconds of the file. When there are none the server refuses the call and says how to send them |
 | `gone` | `"gone"`: the ids of the project's files that are not where they were |
+| `files` | `"files"`: the project's files with a picture, `[{"id","width","height"}]` |
 
 - **To keep something**, put it into the answer as a value of the same name: `v.json("kept", …)` or `v.json("library", …)`. The server stores it and takes it out of what the caller sees. Keep it small: it travels with every call that wants it.
 - **Who wins.** A field the caller sends itself wins over a filled one. Not `"kept"` and `"library"`: those are the server's alone, and what a caller sends under these names is dropped.

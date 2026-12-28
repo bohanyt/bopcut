@@ -9,6 +9,7 @@
 //            in "clip" plays
 //   words    the words of that file, as [{"text","start","end"}] in seconds of the file
 //   gone     the ids of the project's files that are not where they were
+//   files    the project's files with a picture, as [{"id","width","height"}]
 //
 // The server puts them into the first line of the call (agents.js), so they are part of the call the
 // journal holds, and a replay needs neither the files nor a clock. A field the caller sends itself
@@ -18,7 +19,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const THINGS = ["now", "kept", "library", "facts", "words", "gone"];
+export const THINGS = ["now", "kept", "library", "facts", "words", "gone", "files"];
 
 /** The lines of one file, as `[[message, things]]`. */
 export function wantsOf(text, where = "wants.txt") {

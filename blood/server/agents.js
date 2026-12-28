@@ -295,7 +295,8 @@ export class Agents {
 	async #look(what, args, who) {
 		const id = await this.#project(args);
 		return this.#at(id, who, ({ seat }) => {
-			const answer = seat.message(`agent.${what}`, args.scene === undefined ? {} : { scene: args.scene });
+			const given = this.#given(seat, id, `agent.${what}`, args.scene === undefined ? {} : { scene: args.scene });
+			const answer = seat.message(`agent.${what}`, given.fields);
 			if (!answer.ok) return no(answer.why);
 			const lines = answer.text ? decoder.decode(answer.text) : "";
 			if (what === "check") return { ok: true, project: id, ...answer.got, text: lines || "Nothing is wrong." };
@@ -476,8 +477,9 @@ export class Agents {
 		if (things.has("now")) filled.now = this.now();
 		if (things.has("kept")) own.kept = this.outside.kept(project, pack) ?? {};
 		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
-		const bin = things.has("gone") || things.has("facts") ? (this.outside.kept(project, "media") ?? {}) : {};
+		const bin = things.has("gone") || things.has("facts") || things.has("files") ? (this.outside.kept(project, "media") ?? {}) : {};
 		if (things.has("gone")) filled.gone = this.files.gone(bin);
+		if (things.has("files")) filled.files = (bin.files ?? []).filter((one) => one.width > 0 && one.height > 0).map(({ id, width, height }) => ({ id, width, height }));
 		const lacks = things.has("words") && sent.words === undefined;
 		if (things.has("facts") || lacks) {
 			const id = this.#fileOf(seat, sent);
@@ -490,7 +492,7 @@ export class Agents {
 			if (lacks && id) {
 				const words = this.outside.words(project, id);
 				if (!words)
-					return { why: `The file "${id}" has no words yet. Send them once with {"do":"media.words","media":"${id}","words":[{"text":"Hello","start":0.5,"end":0.8}]}, then send this again.` };
+					return { why: `The file "${id}" has no words yet. Send them once with {"do":"media.words","media":"${id}","words":[{"text":"so","start":0.5,"end":0.8}]}, then send this again.` };
 				filled.words = words;
 			}
 		}
@@ -528,7 +530,10 @@ export class Agents {
 			return { ok: true, do: name, seq: answer.seq, got: {} };
 		}
 		if (name === "new") return no('"new" is the first operation of a list, and there is one.', { do: name });
-		const known = () => `The operations are: ${this.guides.operations.join(", ")}.`;
+		const known = () => {
+			const packs = this.guides.packages;
+			return `The operations are: ${this.guides.operations.filter((one) => !one.includes(".")).join(", ")}.${packs.length ? ` More in ${packs.join(", ")}: guide with one's name lists them.` : ""}`;
+		};
 		if (!/^([a-z][a-z0-9]*\.)?\w+$/.test(name)) return no(`There is no operation "${name.slice(0, 40)}". ${known()}`, { do: name.slice(0, 40) });
 		// A package gets what it names in its wants.txt, and nothing else is added: it may refuse a
 		// field it does not know.

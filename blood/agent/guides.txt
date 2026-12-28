@@ -1,9 +1,9 @@
 == start
 The editor holds a video as clips on tracks. Times are seconds. Every clip has an id.
-read shows the timeline. do changes it. check says what is wrong. guide with a topic explains one thing.
-do takes "ops" and runs them in order. It stops at the first refusal, and that says what to send instead.
+read shows the timeline, do changes it, check says what is wrong, guide TOPIC explains one thing.
+do runs "ops" in order and stops at the first refusal, which says what to send instead.
 {"ops":[{"do":"split","clip":"take","at":3},{"do":"delete","clip":"a1","ripple":true}]}
-With "one":true the whole list is one step for undo.
+"one":true makes the list one step for undo.
 == short
 A short from a recording:
 1. read. Without a project: {"do":"new","name":"My short","shape":"tall"}.
@@ -41,7 +41,7 @@ Moves a clip to "start", to the track "track", or both.
 == text
 The words of a text clip.
 [no text] Its size, font and colours have no operation yet.
-[text] Its look: "text.style" with "clip" and any of "style" (bold, outline, box, pop, title), "size", "color", "font", "y". A new title: "text.title". Captions from words: "text.caption".
+[text] Its size, font and colours: guide text.style. A title: text.title. Captions: text.caption.
 {"do":"text","clip":"hook","text":"WAIT FOR IT"}
 == volume
 How loud a clip is, as "db": 0 is as recorded, -60 is silent, 20 is the most.

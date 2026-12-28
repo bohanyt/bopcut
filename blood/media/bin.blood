@@ -102,7 +102,8 @@ priv fn bin_json(b: Bin) -> str {
     "${open}${inner}${close}"
 }
 
-priv fn Bin.place(b: Bin, id: str) -> Option<u64> { b.files.find_index({ f => f.id == id }) }
+/// Where a file is in the bin.
+priv fn place_of(b: Bin, id: str) -> Option<u64> { b.files.find_index({ f => f.id == id }) }
 
 /// What to send when a message names a file that is not in the bin.
 priv fn no_file(b: Bin, id: str) -> str {
