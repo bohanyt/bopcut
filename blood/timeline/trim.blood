@@ -118,10 +118,8 @@ priv fn shift_keys(mut c: project.Clip, by: tempo.Time) {
 /// New ids for the keys of a copy or a part of another clip: a key is on one clip only. A setting that follows
 /// another one has the keys of that, with their ids.
 priv fn own_keys(mut c: project.Clip, mut ids: Ids) {
-    for a in mut c.animations {
-        let channels = std.mem.replace(mut a.channels, .Json(""))
-        a.channels = own_channels(move channels, mut ids)
-    }
+    let new: Map<str, str> = Map.new()
+    renew_keys(mut c, mut ids, mut new)
 }
 
 priv fn own_channels(move channels: project.Channels, mut ids: Ids) -> project.Channels {
@@ -130,6 +128,57 @@ priv fn own_channels(move channels: project.Channels, mut ids: Ids) -> project.C
         channel
     }
 }
+
+/// As `own_keys`, and puts the new ids in `new`, for `follow_keys`.
+priv fn renew_keys(mut c: project.Clip, mut ids: Ids, mut new: Map<str, str>) {
+    let clip = c.id.clone()
+    for a in mut c.animations {
+        let path = a.path.clone()
+        let channels = std.mem.replace(mut a.channels, .Json(""))
+        a.channels = change_channels(move channels) { move channel =>
+            if channel.follow.is_none() {
+                for key in mut channel.keys {
+                    let id = new_id(mut ids) { _ => false }
+                    new.insert(key_name(clip, path, key.id), id.clone())
+                    key.id = move id
+                }
+            }
+            channel
+        }
+    }
+}
+
+/// Gives the settings of `c` that follow a clip with new keys the ids of those. As another clip can follow this one
+/// in turn, call it for all clips until it says no for each.
+priv fn follow_keys(mut c: project.Clip, mut new: Map<str, str>) -> bool {
+    let found = false
+    let clip = c.id.clone()
+    for a in mut c.animations {
+        let path = a.path.clone()
+        let channels = std.mem.replace(mut a.channels, .Json(""))
+        a.channels = change_channels(move channels) { move channel =>
+            let follow = channel.follow.clone()
+            if follow is .Some(f) {
+                for key in mut channel.keys {
+                    if new.get_view(key_name(clip, path, key.id)).is_some() { continue }
+                    for to in f.to {
+                        let id = new.get_cloned(key_name(to, f.path, key.id)) ?? continue
+                        new.insert(key_name(clip, path, key.id), id.clone())
+                        // It has its new id now, and is done.
+                        new.insert(key_name(clip, path, id), id.clone())
+                        key.id = move id
+                        found = true
+                        break
+                    }
+                }
+            }
+            channel
+        }
+    }
+    found
+}
+
+priv fn key_name(clip: str, path: str, key: str) -> str { "$clip\n$path\n$key" }
 
 priv fn change_channels(move channels: project.Channels, f: (move project.Channel) -> project.Channel) -> project.Channels {
     match move channels {
@@ -171,14 +220,20 @@ priv fn shift_words(mut c: project.Clip, by: f64) {
 
 /// What stays after a split.
 @derive(Copy, Eq, Show)
-pub enum Keep { Both, Left, Right }
+pub enum Keep {
+    Both
+    Left
+    Right
+    /// The right part, back at the start of the clip. The clips after it stay, unless their track closes up.
+    RightAtStart
+}
 
 /// Cuts the clips that play at `at` in two there. The left part keeps the id. With `keep` the other part goes,
-/// and the clip keeps its id either way.
+/// and the clip keeps its id either way. A clip that would have less than a frame on one side stays as it is.
 pub fn split(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, at: tempo.Time, keep: Keep) -> Vec<project.Edit> fails { Refusal } {
     let w = work_on(s)
     let picked = pick(s, w, clips)?
-    picked.retain({ i => w.pieces[i].start < at && at < end_of(w.pieces[i]) })
+    picked.retain({ i => can_cut(how, w.pieces[i], at) })
     if picked.is_empty() { return [] }
     let cut = picked.clone()
     for i in picked {
@@ -190,6 +245,14 @@ pub fn split(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, at: temp
             }
             .Left => cut_end(s, how, mut w, i, at.sub(end_of(w.pieces[i]))),
             .Right => cut_start(s, how, mut w, i, at.sub(w.pieces[i].start)),
+            .RightAtStart => {
+                let start = w.pieces[i].start
+                cut_start(s, how, mut w, i, at.sub(start))
+                if !ripples(how, w.rows[w.pieces[i].row].layer) {
+                    w.pieces[i].start = start
+                    w.pieces[i].placed = false
+                }
+            }
         }
     }
     finish(s, how, mut ids, move w)?

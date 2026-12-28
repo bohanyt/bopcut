@@ -2,6 +2,7 @@
 namespace timeline
 
 priv fn finish(s: project.Scene, how: How, mut ids: Ids, move w: Work) -> Vec<project.Edit> fails { Refusal } {
+    end_cuts(s, how, mut w)
     close_freed(s, how, mut w)
     start_main(s, how, mut w)
     follow(s, how, mut ids, mut w)

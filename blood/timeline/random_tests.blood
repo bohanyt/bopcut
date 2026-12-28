@@ -67,7 +67,7 @@ priv fn any_action(mut t: std.Tape, s: project.Scene, mut ids: Ids) -> Vec<proje
     let ripple: Ripple = match t.pick(3) { 0 => .Off, 1 => .Main, _ => .All }
     let how = closing(ripple)
     let clips = any_clips(mut t, s)
-    match t.pick(36) {
+    match t.pick(38) {
         0 => {
             let from = any_time(mut t, 15)
             let content: project.Content = match t.pick(4) { 0 => .Video("m"), 1 => .Text(.None), 2 => .Sound("m"), _ => .Graphic("star") }
@@ -79,7 +79,7 @@ priv fn any_action(mut t: std.Tape, s: project.Scene, mut ids: Ids) -> Vec<proje
         6 => insert_on_main(s, how, mut ids, clips, any_time(mut t, 15))?.edits,
         7 | 8 => trim_start(s, how, mut ids, clips, any_step(mut t, 4))?,
         9 | 10 => trim_end(s, how, mut ids, clips, any_step(mut t, 4))?,
-        11 | 12 | 13 => split(s, how, mut ids, clips, any_time(mut t, 15), match t.pick(4) { 0 => .Left, 1 => .Right, _ => .Both })?,
+        11 | 12 | 13 => split(s, how, mut ids, clips, any_time(mut t, 15), match t.pick(5) { 0 => .Left, 1 => .Right, 2 => .RightAtStart, _ => .Both })?,
         14 | 15 => delete(s, how, mut ids, clips)?,
         16 => duplicate(s, how, mut ids, clips)?,
         17 => paste(s, how, mut ids, copy(s, clips)?, any_time(mut t, 15))?,
@@ -101,6 +101,8 @@ priv fn any_action(mut t: std.Tape, s: project.Scene, mut ids: Ids) -> Vec<proje
         32 => if clips.is_empty() { [] } else { freeze(s, how, mut ids, clips[0], any_time(mut t, 15), any_time(mut t, 3), "still")?.edits },
         33 => if clips.is_empty() { [] } else { set_ramp(s, how, mut ids, clips[0], match t.pick(4) { 0 => .SlowIn, 1 => .SlowOut, 2 => .FastMiddle, _ => .SlowMoment }, .Some(any_time(mut t, 15)))? },
         34 => if clips.is_empty() { [] } else { slow_down(s, how, mut ids, clips[0], any_time(mut t, 15))? },
+        35 => nudge(s, how, mut ids, clips, t.pick(12).to_i64() - 6)?,
+        36 => add_all(s, how, mut ids, [project.Clip { id: "", content: .Video("m"), duration: sec(1.0) }, project.Clip { id: "", content: .Sound("m"), duration: sec(2.0) }], any_time(mut t, 15))?,
         _ => if clips.is_empty() { [] } else { add_speed_point(s, how, mut ids, clips[0], any_time(mut t, 15))? },
     }
 }
@@ -113,9 +115,11 @@ test "any actions leave the timeline in order, and undo gives the first file" (s
     let ids = Ids.new("n")
     let done: u64 = 0
     for _ in 0..12 {
-        let .Ok(edits) = move (try any_action(mut t, writer.project.scenes[0], mut ids)) else { continue }
+        let was = writer.project.scenes[0].clone()
+        let .Ok(edits) = move (try any_action(mut t, was, mut ids)) else { continue }
         let _ = writer.run("step", move edits, .Strict)?
         check_whole(writer.project.scenes[0])
+        check_main(was, writer.project.scenes[0])
         done += 1
     }
     assert done > 0
@@ -151,8 +155,10 @@ test "any actions with compound clips leave every timeline in order, and undo gi
     let writer = project.Client.alone(move p)
     let ids = Ids.new("n")
     for _ in 0..8 {
+        let was = writer.project.scenes[0].clone()
         let .Ok(edits) = move (try any_deep_action(mut t, writer.project, mut ids)) else { continue }
         let _ = writer.run("step", move edits, .Strict)?
+        check_main(was, writer.project.scenes[0])
         for s in writer.project.scenes {
             check_whole(s)
             for place in s.track_places() {
