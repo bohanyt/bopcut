@@ -15,6 +15,7 @@ Plain modules, no build step. A page needs `show.js` only.
 | `gif.js`, `gif-write.js`, `gif-worker.js` | `exportGif`: pictures as a GIF, packed in a worker |
 | `wav.js`, `level.js` | `exportSound`: the mix alone; `leveled`: a mix as loud as it is asked for, with a limiter |
 | `target.js` | Where an export writes: a file, a stream or the memory, and never half of it |
+| `look.js` | `lookThrough`: a finished file beside its timeline |
 | `frame.js`, `quality.js` | a moment as a file; how many pixels the preview draws |
 
 ## Use
@@ -86,6 +87,26 @@ const made = await show.export({ file, signal: stop.signal, progress, film: open
 It answers `{ bytes, type, size, frames, seconds, picture, sound, level, times, notes }`; `level` is `{ was, gain, lufs, peak }` when a loudness or a ceiling was asked for; `times` are the milliseconds each part took. The preview can go on meanwhile. Stopped, failed or with the page closed there is no file, and a file that was there before stays as it was. An export that is stopped is over within a second or so: it waits for the piece of sound at hand. A `writable` of your own is closed only when the film is whole, and aborted otherwise: a server keeps it under another name until it is closed.
 
 H.264 and AAC where the browser has them. Else the next best, and `notes` says so: Chrome on Linux has no AAC and writes Opus.
+
+### Looking through the finished file
+
+```js
+const seen = await show.look({ file, film, as, from, to, fps, sound, signal, progress });   // the settings of the export
+```
+
+`file` is what was written: a handle, a `Blob`, `made.bytes`, or an address. It answers `{ ok, found, lines, … }`: `found` has `{ kind, from, to, text }` for each odd thing, in seconds of the timeline, and `lines` the texts alone, for a message.
+
+| `kind` | says |
+|---|---|
+| `black`, `frozen` | The picture is black, or stands still for a second or more, where the timeline has another one |
+| `silent`, `no-sound` | Nothing is heard for 0.3 seconds or more, or the file has no sound at all, where the timeline has some |
+| `first`, `last`, `other` | The first or the last picture, or one between them, is not the one of the timeline |
+| `short`, `long` | Pictures are missing at the end, or there are too many |
+| `damaged`, `no-picture` | The file cannot be read there, or has no picture |
+
+**What was meant so is no alarm.** Where the file looks odd, that moment is drawn or mixed once more from the timeline, and only a difference counts. So black footage, a fade, an empty stretch, a still picture and a muted clip pass. It does not say that a file is missing: `export.check` does that before the export.
+
+It is light: of the picture it reads the sizes of all packets, and decodes only the frames that stand alone (one in two seconds) and those around stretches where hardly anything changes. A single wrong frame between them is not seen. The sound is decoded once from end to end.
 
 ### The film
 
@@ -187,6 +208,7 @@ In [`blood/check/sources`](../../check/sources), all in Chrome with made-up medi
 
 - `colours`, `h265`: the colours of videos that say how they were written, or do not, beside the browser's own player; H.265 on a Mac, where GitHub's Chrome has a decoder for it
 - `formats`: each kind of file read again by the browser and by ffmpeg, the colours of a GIF, how loud a film is, the limiter
+- `look`: files with faults made on purpose, and films with black, still and silent stretches that were meant so
 - `show`: played, stopped, changed, written to a file; boxes, and a 3D scene with a made-up drawer
 - `letgo`: what is stopped, closed, changed or broken while something is on its way
 - `server`: the files come from [`blood/server`](../../server), and one changes while it is open

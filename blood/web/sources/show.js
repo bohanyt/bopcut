@@ -6,6 +6,7 @@ import { exportFilm } from "./export.js";
 import { savedFrame } from "./frame.js";
 import { exportGif } from "./gif.js";
 import { leveled } from "./level.js";
+import { lookThrough } from "./look.js";
 import { Quality } from "./quality.js";
 import { Mix } from "./sound.js";
 import { Sources } from "./sources.js";
@@ -462,6 +463,39 @@ export class Show {
 			return made;
 		} finally {
 			exact?.close();
+			mix?.close();
+			sounds?.close();
+		}
+	}
+
+	/** Looks through a file that `export` wrote with the same settings: see README.md. */
+	async look({ file, as = "mp4", film = this.#film, from = 0, to = film.seconds, fps = film.fps, sound = true, signal = null, progress = null } = {}) {
+		if (!FORMATS.includes(as)) throw Error(`A film is exported as ${FORMATS.join(", ")}, not as "${as}".`);
+		if (!(to > from)) throw Error("There is nothing to look at: the film is empty there.");
+		// A card of its own: where the one of the export stopped drawing, this one still does.
+		const device = as === "wav" ? null : await newDevice();
+		const less = Math.min(1, 256 / Math.max(film.width, film.height));
+		const size = { width: Math.max(1, Math.round(film.width * less)), height: Math.max(1, Math.round(film.height * less)) };
+		const exact = device && new Exact(device, film, { ...size, address: this.#address, space: this.#space, photoBytes: this.#photoBytes });
+		const isHeard = as === "wav" || (sound && as !== "gif");
+		const sounds = isHeard ? soundsOf(film) : null;
+		const mix = isHeard ? new Mix({ address: this.#address, sounds }) : null;
+		try {
+			return await lookThrough({
+				file,
+				as,
+				from,
+				seconds: to - from,
+				fps,
+				signal,
+				progress,
+				drawn: (at) => exact.draw(from + at),
+				mixed: mix && ((start, end, more) => mix.render(from + start, from + end, more)),
+				isHeard: (start, end) => !!sounds && sounds(Math.floor((from + start) * SECOND), Math.ceil((from + end) * SECOND)).length > 0,
+			});
+		} finally {
+			exact?.close();
+			device?.destroy();
 			mix?.close();
 			sounds?.close();
 		}
