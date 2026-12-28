@@ -225,6 +225,13 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 }
 #note[hidden] { display: none; }
 
+/* Where captions from speech are made (captions.js), and what brings it back when it was made small. */
+#speech { position: fixed; z-index: 2; overflow: hidden; background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
+#speech-small { position: fixed; z-index: 1; right: 12px; bottom: 30px; padding: 7px 14px; overflow: hidden; border: 1px solid var(--menu-line); border-radius: var(--radius); background: var(--menu); color: var(--ink); font: 500 var(--quiet-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+#speech-small:hover { background: var(--button-hover); }
+#speech-small i { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); }
+:is(#speech, #speech-small)[hidden] { display: none; }
+
 /* A menu, and what catches a press beside it. */
 #menu-shade { position: fixed; inset: 0; z-index: 2; }
 #menu {

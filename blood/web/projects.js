@@ -138,6 +138,9 @@ export async function filesThere() {
 /** Where the server has something of the open project: "media", "given". */
 const addressAt = (what) => `${shared.base.replace(/[^/]*$/, what)}/${encodeURIComponent(shared.id)}`;
 
+/** The address of `rest` under it. Null for a project that is edited alone. */
+export const serverAddress = (what, rest) => (shared ? `${addressAt(what)}/${rest}` : null);
+
 /**
  * Takes a file of this computer into the open project, and answers it as `media.get` does. A server's project gets
  * a copy, and everybody who has it open the file. Null when another project was opened meanwhile.

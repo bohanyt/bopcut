@@ -18,7 +18,12 @@ let working = false;
 export function fillNeeds() {
 	onMade(({ ok, got }) => {
 		// A search has its own way (finding.js).
-		if (!ok || !got?.send?.do || got.finding || working) return;
+		if (!ok || got?.finding) return;
+		if (got?.needs?.some((what) => what === "heard" || what === "review")) {
+			setTimeout(() => showWords(got).catch((error) => note(error.message)));
+			return;
+		}
+		if (!got?.send?.do || working) return;
 		working = true;
 		// The answer comes in the middle of a frame.
 		setTimeout(async () => {
@@ -35,13 +40,26 @@ export function fillNeeds() {
 
 const note = (text) => send({ kind: "note", text });
 
-async function fill(got) {
-	const { needs = [], clips = [], settings, media: file, time, send: message } = got;
+/** Speech becomes captions on a card of its own. That takes minutes, so nothing waits for it. */
+async function showWords(got) {
+	const goOn = here();
+	const { captionsCard } = await import("./captions.js");
+	const card = await captionsCard();
+	if (got.needs.includes("heard")) await card.hear(got, goOn);
+	else card.review(got);
+}
+
+/** Answers whether the open scene is still the one of now: another one did not ask for this. */
+function here() {
 	const host = projectHost();
 	const { path } = report();
+	return () => projectHost() === host && report()?.path === path;
+}
+
+async function fill(got) {
+	const { needs = [], clips = [], settings, media: file, time, send: message } = got;
 	const { v: _, do: name, mode: __, ...fields } = message;
-	/** The project or the scene can be another one by now, which did not ask for this. */
-	const goOn = () => projectHost() === host && report()?.path === path;
+	const goOn = here();
 	if (needs.includes("picture")) fields.picture = await pictureOf(file, time);
 	if (needs.includes("beats")) {
 		note(say("Listening", "Mendengarkan"));
