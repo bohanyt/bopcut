@@ -236,11 +236,11 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 /* Small copies of large videos (small.js). */
 #small { position: fixed; z-index: 1; right: 12px; bottom: 30px; display: grid; grid-template-columns: 1fr auto; gap: var(--edge); box-sizing: border-box; width: 320px; max-width: calc(100vw - 24px); padding: var(--edge); background: var(--menu); border: 1px solid var(--menu-line); border-radius: var(--menu-radius); box-shadow: 0 4px 14px rgb(0 0 0 / 0.45); }
 #small[hidden] { display: none; }
-#small p { margin: 0; font: 400 var(--quiet-text) / 1.45 system-ui, sans-serif; }
-#small button.signed { align-self: start; background: none; }
+#small p { margin: 0; text-wrap: balance; font: 400 var(--quiet-text) / 1.45 system-ui, sans-serif; }
+#small button.signed { align-self: start; width: 24px; height: 24px; margin: -3px -3px 0 0; background: none; }
 #small .buttons { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--gap); }
-#small .buttons button { height: var(--control); padding: 0 var(--edge); border-radius: var(--radius); background: var(--button); }
-#small .buttons button:hover { background: var(--button-hover); }
+#small .buttons button { height: var(--control); padding: 0 var(--edge); border-radius: var(--radius); background: color-mix(in srgb, var(--ink) 9%, transparent); }
+#small .buttons button:hover { background: color-mix(in srgb, var(--ink) 16%, transparent); }
 #small .buttons .go { background: var(--accent); font-weight: 600; }
 #small .buttons .go:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
 
