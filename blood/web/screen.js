@@ -23,6 +23,8 @@ export class Screen {
 	#device;
 	/** When cards were lost within the last minute. */
 	#losses = [];
+	/** Why nothing is drawn any more, for a person: empty as long as there is a card, or another one may still come. */
+	gone = "";
 	#film = null;
 	#show = null;
 	/** The last frame of the interface that asked, with the size of the box: for a film that is still opening. */
@@ -184,6 +186,7 @@ export class Screen {
 
 	#take(device) {
 		this.#device = device;
+		this.gone = "";
 		device.lost.then((info) => this.#lost(info));
 		device.addEventListener("uncapturederror", ({ error }) => sayFault(error));
 	}
@@ -206,7 +209,8 @@ export class Screen {
 			}
 		}
 		console.info(`No other graphics card: ${why}`);
-		send({ kind: "note", text: say("The preview lost the graphics card. Restart the browser.", "Pratinjau kehilangan kartu grafis. Buka ulang browsernya.") });
+		this.gone = say("The preview lost the graphics card. Restart the browser.", "Pratinjau kehilangan kartu grafis. Buka ulang browsernya.");
+		send({ kind: "note", text: this.gone });
 	}
 
 	#hear({ kind }) {
