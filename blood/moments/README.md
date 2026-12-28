@@ -6,7 +6,7 @@ Every message that changes something is one step. Seconds are those of the file,
 
 | Message | Fields | Does |
 |---|---|---|
-| `moments.find` | `media` or `clip`; `from`, `to`, `most` (5), `least` (35), `keep`, `tight` | The moments that stand out, the best first, each with a score and why. It says so when nothing does. `keep` keeps them in the project |
+| `moments.find` | `media` or `clip`; `from`, `to`, `most` (5), `least` (35), `delay` (12), `keep`, `tight` | The moments that stand out, the best first, each with a score and why. It says so when nothing does. `keep` keeps them in the project |
 | `moments.search` | `media` or `clip`; `query`, `from`, `to` | Where words are said, however they were written, and after them what looks alike |
 | `moments.sounds` | `media` or `clip`; `from`, `to` | What is heard without a word: silence from 1 s on, laughs, shouts |
 | `moments.propose` | `media` or `clip`; `items` (`title`, `from`, `to`, `why`), `tight` | Passages somebody else found, for the person to judge: 12 at most |
@@ -28,18 +28,30 @@ A field of the wrong kind is refused by its name. `guides.txt` is what an agent 
 
 ## How a moment is found
 
-Six signs, each with its second and its reason:
+Seven signs, each with its second and its reason:
 
 | Sign | When | Weight |
 |---|---|---|
 | louder | 8 dB over the middle of the 20 s before, and in the loudest quarter of the recording | 0.55 |
 | laugh | a laugh was written down: "haha", "wkwk", "[laughter]" | 0.6 |
+| chat | many more people write than usual around there | 0.5 |
 | wordless | 3 dB over the voices and no word was written there: a shout, a laugh, a gasp | 0.45 |
 | cry | "no way", "gila", "astaga" and so on | 0.4 |
 | again | one word three times and more, one right after another | 0.35 |
 | fast | 12 words in 3 s, and 1.6 times as many as usual here | 0.25 |
 
 Signs up to 6 s apart are one moment, 45 s at most. It begins with the line that is spoken about 4 s before the first sign and ends with the last line begun in the 3 s after. No word is cut in half. Each kind counts once, by its strongest, and the score is `1 - (1 - a)(1 - b)…` of 99. From 35 on a moment stands out: one clear laugh or shout is enough, talking fast is not.
+
+### The chat of a stream
+
+The server counts it, without names, as the thing `chat`: `{"rec":{"step":5,"counts":[2,14],"people":[2,9],"said":[[5,"wow",6]]}}`, by the seconds of the file. Without one finding is as before.
+
+- **What counts** is how many different people write in 5 s. More messages of the same people add a fifth of their number at most, so two who fill the chat are still two.
+- **The usual** is the middle of the 5 minutes before and after, not of the whole stream: a chat wakes up, grows and sleeps. At least 1.
+- **A flood** is 2.5 times the usual, 5 people or more, and more than chance (`usual + 3 √usual`). 6 times the usual is the strongest.
+- **It comes late.** The stream reaches people some seconds after it happened, and then they type. So what they write about lies `delay` seconds before the flood begins, 12 unless the message says another, and 6 s sooner or later. A laugh or a shout in those 12 s says it more exactly, and is taken instead.
+- **Commands** such as "!join" for a prize are asked for by the streamer: a flood that is mostly that is none.
+- `why` says it: `chat 6x the usual, "wkwkwk"`.
 
 It knows nothing of what is meant. A quiet sentence that turns everything around has no sign: whoever reads `media.said` finds it, and brings it with `moments.propose`.
 
@@ -124,6 +136,7 @@ Nobody's yet but this package's; a person should judge them. Each is a line at t
 |---|---|
 | Spellings, laughs, fillers, whole words, lines | `words_tests` |
 | What stands out, why, how it ends, only words, only loudness, nothing | `find_tests` |
+| The chat: floods, spam, commands, what is usual, how late it comes | `chat_tests` |
 | Searching with other spellings; sounds without words | `find_tests` |
 | Proposing, judging, not again, other ends, forgetting, undo | `kept_tests` |
 | A scene from a moment; at the end of the scene; several at once | `take_tests` |

@@ -12,4 +12,4 @@ footage, pick: media
 press: media, spoken, files, now
 typed: spoken
 # How loud the recordings are (README, "How loud a recording is").
-find, sounds, propose, keep, change, take, add, tighten, press, typed: loud
+find, sounds, propose, keep, change, take, add, tighten, quick, press, typed: loud
