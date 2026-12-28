@@ -1,0 +1,77 @@
+/// What the tests of this package share: a project with a recording in two parts and a text, and sending a message as a
+/// page or an agent does.
+namespace review
+
+priv fn at(seconds: f64) -> tempo.Time { tempo.Time.seconds(seconds) }
+
+priv fn of(id: str, move content: project.Content, start: f64, length: f64) -> project.Clip {
+    project.Clip { id: id.clone(), content, start: at(start), duration: at(length) }
+}
+
+/// A part of the recording "rec", 60 s long, that starts at `from` in it.
+priv fn part(id: str, start: f64, length: f64, from: f64) -> project.Clip {
+    let c = of(id, .Video("rec"), start, length)
+    c.trim_start = at(from)
+    c.trim_end = at(60.0 - from - length)
+    c.source_duration = .Some(at(60.0))
+    c
+}
+
+/// "a" 0-2 and "b" 2-6 on the main track, the text "hook" 0-1.5 above.
+priv fn studio() -> project.Client {
+    let hook = of("hook", .Text(.None), 0.0, 1.5)
+    hook.params.set("content", .Text("WAIT"))
+    let above = project.Track { id: "top", name: "Texts", kind: .Text, clips: [move hook] }
+    let main = project.Track { id: "main", kind: .Video, clips: [part("a", 0.0, 2.0, 10.0), part("b", 2.0, 4.0, 20.0)] }
+    project.Client.alone(project.Project {
+        metadata: project.Metadata { id: "p" }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1080.0, height: 1920.0 } }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks { overlay: [move above], main: move main } }]
+        current_scene: "s"
+    })
+}
+
+/// Sends a message and does what `core` does with the answer. Answers "ok" and the values, what a read says, or the
+/// line of a refusal.
+priv fn send(mut c: project.Client, name: str, line: str) -> str { send_with(mut c, name, line, "") }
+
+priv fn send_with(mut c: project.Client, name: str, line: str, body: str) -> str {
+    let doc = std.json.Doc.parse(line) catch { _bad => return "no JSON" }
+    let reply = call(name, doc.root(), body, c.project)
+    match move reply {
+        .Does { label, edits, values } => match try c.run(label, move edits, .Strict) {
+            .Ok(_) => "ok ${values}",
+            .Err(why) => "project: ${why.message()}",
+        },
+        .Says { values, text } => if text.is_empty() { values } else { "${values}\n${text}" },
+        .Refuses { why } => why,
+        .Unknown => "unknown",
+    }
+}
+
+/// Does what an action of `timeline` answered.
+priv fn act(mut c: project.Client, move edits: Vec<project.Edit>) -> bool { (try c.run("Act", move edits, .Strict)) is .Ok(_) }
+
+/// What follows the first line of a read.
+priv fn told(said: str) -> str {
+    let parts = std.text.splitn(said, "\n", 2)
+    if parts.len() > 1 { parts[1].clone() } else { "" }
+}
+
+/// The clips of the first scene as "a video rec 0-2 from 10".
+priv fn clips(p: project.Project) -> str {
+    let s = p.scenes[0]
+    let out: Vec<str> = []
+    for id in clips_of(s) {
+        if s.clip(id) is .Some(c) { out.push("${id} ${c.content.kind()} ${if c.media() is .Some(m) { m.to_owned() } else { "-" }} ${sec(c.start)}-${sec(c.end())} from ${sec(c.trim_start)}") }
+    }
+    std.text.join(out, " | ")
+}
+
+priv fn undo(mut c: project.Client) -> bool { (try c.undo(.Strict)) is .Ok(_) }
+
+/// Undoes everything, and answers the bytes of the project.
+priv fn undone(mut c: project.Client) -> str {
+    for _i in 0..60 { let _ = try c.undo(.Strict) }
+    project.save(c.project)
+}

@@ -1,0 +1,7 @@
+/// Before and around an export: what to look at first, the plan of the file as data, a picture of a moment, and the
+/// chapters, as messages "export.NAME". `README.md` lists them. The encoding is the worker's.
+Package {
+    name: "export"
+    caps: []
+    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }, Dep { name: "picture" }]
+}
