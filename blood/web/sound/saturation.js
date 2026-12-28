@@ -83,34 +83,64 @@ class Half {
 const KNEE = 0.9;
 const BIAS = Math.atanh(Math.sqrt(0.3));
 
-/**
- * Each curve, and how steep it is at silence. Tape and tube are a hyperbolic tangent, the tube's moved sideways: its
- * two sides bend differently, which makes even overtones, and at silence it is 0.7 steep, 3 dB softer.
- */
-const CURVES = {
-	tape: { hard: false, bias: 0, tilt: 0, slope: 1 },
-	tube: { hard: false, bias: BIAS, tilt: Math.tanh(BIAS), slope: 0.7 },
-	hard: { hard: true, bias: 0, tilt: 0, slope: 1 },
-};
-
-/** The curve at one point. */
-function at(curve, x) {
-	if (!curve.hard) return Math.tanh(x + curve.bias) - curve.tilt;
+function hard(x) {
 	const a = Math.abs(x);
 	const y = a <= KNEE ? a : a >= 2 - KNEE ? 1 : a - (a - KNEE) ** 2 / (4 * (1 - KNEE));
 	return x < 0 ? -y : y;
 }
 
-/** The area under the curve from 0 to a point: of a hyperbolic tangent it is ln cosh, written so that it never overflows. */
-function areaTo(curve, x) {
-	if (!curve.hard) {
-		const a = Math.abs(x + curve.bias);
-		return a + Math.log(1 + Math.exp(-2 * a)) - Math.LN2 - curve.tilt * x;
-	}
+function underHard(x) {
 	const a = Math.abs(x);
 	if (a <= KNEE) return (a * a) / 2;
 	const b = Math.min(a, 2 - KNEE);
 	return (b * b) / 2 - (b - KNEE) ** 3 / (12 * (1 - KNEE)) + (a - b);
+}
+
+/** ln cosh x, the area under a hyperbolic tangent, without the overflow. */
+const underTanh = (x) => Math.abs(x) + Math.log1p(Math.exp(-2 * Math.abs(x))) - Math.LN2;
+
+/** The curves are read from tables: so many steps to 1, up to so far on both sides. Further out they are flat. */
+const STEPS = 64;
+const FAR = 12;
+
+/** At each step the area under the curve so far and the curve itself. `slope` is how steep it is at silence. */
+function table(curve, area, slope) {
+	const cells = new Float64Array(2 * (2 * FAR * STEPS + 1));
+	for (let i = 0; i < cells.length / 2; i++) {
+		const x = i / STEPS - FAR;
+		cells[2 * i] = area(x);
+		cells[2 * i + 1] = curve(x);
+	}
+	return { cells, slope };
+}
+
+const CURVES = {
+	tape: table(Math.tanh, underTanh, 1),
+	// Moved sideways: its two sides bend differently, which makes even overtones. It is 3 dB softer at silence.
+	tube: table((x) => Math.tanh(x + BIAS) - Math.tanh(BIAS), (x) => underTanh(x + BIAS) - Math.tanh(BIAS) * x, 0.7),
+	hard: table(hard, underHard, 1),
+};
+
+/** The area under a curve from 0 to `x`: between two steps the parabola of third order that fits both. */
+function areaTo(cells, x) {
+	const place = (x + FAR) * STEPS;
+	const last = 2 * FAR * STEPS;
+	if (!(place > 0)) return cells[0] + (x + FAR) * cells[1];
+	if (place >= last) return cells[2 * last] + (x - FAR) * cells[2 * last + 1];
+	const i = place | 0;
+	const t = place - i;
+	const a = cells[2 * i];
+	const b = cells[2 * i + 2] - a;
+	const from = cells[2 * i + 1] / STEPS;
+	const to = cells[2 * i + 3] / STEPS;
+	return a + t * (from + t * (3 * b - 2 * from - to + t * (from + to - 2 * b)));
+}
+
+/** The curve at `x`, in a straight line between two steps. */
+function at(cells, x) {
+	const place = Math.min(2 * FAR * STEPS - 1e-6, Math.max(0, (x + FAR) * STEPS));
+	const i = place | 0;
+	return cells[2 * i + 1] + (place - i) * (cells[2 * i + 3] - cells[2 * i + 1]);
 }
 
 /** One channel of it. */
@@ -121,7 +151,7 @@ class Channel {
 		this.dry = new Past(LATE);
 		// The last sample at the high rate, the area under the curve there and under the curve before this one, what the
 		// filter of the tone holds, and the offset.
-		this.held = Float64Array.of(0, areaTo(CURVES[kind], 0), 0, 0, 0, 0);
+		this.held = Float64Array.of(0, areaTo(CURVES[kind].cells, 0), 0, 0, 0, 0);
 	}
 }
 
@@ -167,7 +197,7 @@ export class Saturation {
 		this.share = 0;
 		for (const { held } of this.sides) {
 			held[2] = held[1];
-			held[1] = areaTo(CURVES[kind], held[0]);
+			held[1] = areaTo(CURVES[kind].cells, held[0]);
 		}
 	}
 
@@ -225,13 +255,13 @@ export class Saturation {
 				const x = numbers[n] * eight[k];
 				const middle = (last + x) / 2;
 				const way = x - last;
-				const short = way < 1e-4 && way > -1e-4;
-				const next = areaTo(curve, x);
-				let y = short ? at(curve, middle) : (next - area) / way;
+				const short = way < 1e-3 && way > -1e-3;
+				const next = areaTo(curve.cells, x);
+				let y = short ? at(curve.cells, middle) : (next - area) / way;
 				area = next;
 				if (old) {
-					const before = areaTo(old, x);
-					const was = short ? at(old, middle) : (before - other) / way;
+					const before = areaTo(old.cells, x);
+					const was = short ? at(old.cells, middle) : (before - other) / way;
 					other = before;
 					y = was + (y - was) * share;
 				}

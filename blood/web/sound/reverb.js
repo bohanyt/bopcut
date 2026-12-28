@@ -86,7 +86,7 @@ export class Reverb {
 		this.glide = new Glide(rate, 20, this.#numbers(values));
 		// Another place: each delay is read at its old and its new length, one leaving while the other comes in.
 		this.moves = 0;
-		this.move = 1 / (0.015 * rate);
+		this.move = 1 / (0.02 * rate);
 		this.values = values;
 	}
 

@@ -17,6 +17,8 @@ export class Chain {
 	#slots = [];
 	#next = null;
 	#dip;
+	/** How open the way is: before the effects too, or an echo would repeat the change of the order. */
+	#open = new Float64Array(STEP);
 	#left = new Float64Array(STEP);
 	#right = new Float64Array(STEP);
 	#dryLeft = new Float64Array(STEP);
@@ -86,8 +88,10 @@ export class Chain {
 		for (let i = 0; i < count; i++) {
 			// A broken sample would stay in the filters for good.
 			const [a, b] = [left[at + i], right[at + i]];
-			l[i] = Number.isFinite(a) ? a : 0;
-			r[i] = Number.isFinite(b) ? b : 0;
+			this.#dip.step();
+			this.#open[i] = ease(this.#dip.now[0]);
+			l[i] = Number.isFinite(a) ? a * this.#open[i] : 0;
+			r[i] = Number.isFinite(b) ? b * this.#open[i] : 0;
 		}
 		for (const { effect, level } of this.#slots) {
 			if (level.left === 0 && level.now[0] === 1) {
@@ -106,10 +110,8 @@ export class Chain {
 		}
 		if (this.#slots.some(({ level }) => level.left === 0 && level.now[0] === 0)) this.#slots = this.#slots.filter(({ level }) => level.left > 0 || level.now[0] > 0);
 		for (let i = 0; i < count; i++) {
-			this.#dip.step();
-			const open = ease(this.#dip.now[0]);
-			left[at + i] = l[i] * open;
-			right[at + i] = r[i] * open;
+			left[at + i] = l[i] * this.#open[i];
+			right[at + i] = r[i] * this.#open[i];
 		}
 		if (this.#next && this.#dip.left === 0) {
 			const wanted = atWork(this.#next);
