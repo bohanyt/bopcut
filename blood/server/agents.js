@@ -1635,10 +1635,10 @@ export class Agents {
 		for (const { do: other, save: as, ...fields } of also) {
 			const { why, fields: filled } = this.#given(seat, project, other, fields);
 			const answer = why ? null : seat.message(other, filled);
-			// A film without captions has no file of them.
-			if (answer?.ok && !answer.seq && answer.text) beside.push(written(as, answer.text));
+			if (answer?.ok && !answer.seq && answer.text) beside.push(`Beside it: ${written(as, answer.text)}`);
+			else beside.push(`"${as}" was not written: ${why ?? answer.why ?? "there was nothing to write."}`);
 		}
-		return { ok: true, do: name, seq: null, got: { ...got, file }, ...(beside.length && { text: `Beside it: ${beside.join(", ")}` }) };
+		return { ok: true, do: name, seq: null, got: { ...got, file }, ...(beside.length && { text: beside.join("\n") }) };
 	}
 
 	#send(seat, project, op, inOne) {

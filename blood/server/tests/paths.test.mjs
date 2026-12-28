@@ -31,6 +31,7 @@ test("a timeline for another program gets where its files lie, and is written be
 	const rooms = makeRooms(root);
 	const outside = new Outside({ root });
 	const heard = [];
+	let also;
 	// The package that writes timelines is not needed here: this stands in for its one message.
 	const writer = () => {
 		const host = makeHost();
@@ -38,7 +39,7 @@ test("a timeline for another program gets where its files lie, and is written be
 		host.message = (name, fields, ...rest) => {
 			if (name !== "handover.write") return message(name, fields, ...rest);
 			heard.push(fields);
-			return { ok: true, seq: null, got: { save: "../My: film.xml", clips: 2, also: [{ do: "text.subtitles", as: "srt", save: "My film.srt" }] }, text: new TextEncoder().encode(`<xmeml>${fields.for}</xmeml>`) };
+			return { ok: true, seq: null, got: { save: "../My: film.xml", clips: 2, also }, text: new TextEncoder().encode(`<xmeml>${fields.for}</xmeml>`) };
 		};
 		return host;
 	};
@@ -66,4 +67,10 @@ test("a timeline for another program gets where its files lie, and is written be
 	assert.deepEqual(readdirSync(folder), ["My film.xml"], "the same text is one file");
 	assert.match(await ask({ do: "text.title", text: "Rain over the harbour", start: 0, duration: 1 }, { ...write, for: "premiere" }), /file=.*My film 2\.xml/);
 	assert.equal(readFileSync(`${folder}/My film.xml`, "utf8"), "<xmeml>resolve</xmeml>");
+	// Its captions lie beside it. Where they can't be written, that is said.
+	also = [{ do: "text.subtitles", as: "srt", save: "My film.srt" }];
+	assert.match(await ask({ do: "text.caption", timeline: true, words: [["Harbour", 0.1, 0.4], ["rain", 0.4, 0.9]] }, { ...write, for: "avid" }), /Beside it: .*\/film\/exports\/My film\.srt/);
+	assert.match(readFileSync(`${folder}/My film.srt`, "utf8"), /^1\r?\n00:00:00,\d{3} --> 00:00:0\d,\d{3}\r?\n.*Harbour/);
+	also = [{ do: "text.subtitles", as: "stone", save: "My film.txt" }];
+	assert.match(await ask(write), /"My film\.txt" was not written: ./);
 });
