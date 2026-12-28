@@ -1,0 +1,46 @@
+// What a server hears for an agent: how loud a recording is as it goes on, which short sounds of a timeline nobody
+// hears, and the clicks of a text that types itself. The measuring is that of the page (`web/sound`); the sound of the
+// files comes from FFmpeg, in a thread of its own, so that the server goes on answering.
+
+import { typing } from "../web/sound/typing.js";
+import { Refusal } from "./refusal.js";
+import { inThread } from "./thread.js";
+
+const work = new URL("./hear-worker.js", import.meta.url);
+const FFMPEG = () => process.env.BLOOD_FFMPEG || "ffmpeg";
+
+/** How loud a file is: `{ step, levels, quiet }`, as `web/sound/loud.js` says it. */
+export async function loudOf(path, { signal, ffmpeg = FFMPEG() } = {}) {
+	return (await inThread(work, { what: "loud", path, ffmpeg }, { signal, longest: 1800000, tooLong: "This recording is too long to measure.", fell: "It can't be measured" })).loud;
+}
+
+/**
+ * Which sounds are lost under the others: `{ key: decibels that bring it out, or null }`. `sounds` are
+ * `[{ key, from, to }]` in seconds of the timeline, `text` the project, `scene` one of it, `files` `{ id: path }`, and
+ * `core` the path of the module that tells what sounds at a moment (`open_core`, `sounds_core`). One whose file can't be
+ * read is left out.
+ */
+export async function coveredIn({ text, scene, sounds, files, core }, { signal, ffmpeg = FFMPEG() } = {}) {
+	if (!core) throw new Refusal("call", "Nothing here can listen to a timeline.");
+	return (await inThread(work, { what: "covered", text, scene, sounds, files, core, ffmpeg }, { signal, tooLong: "Listening takes too long. Send \"from\" and \"to\" for a part of the timeline.", fell: "Nothing can be heard" })).covered;
+}
+
+/** The clicks of keys, `[[0.1, "letter"], …]`, as a sound file (WAV, 16 bits, one channel). */
+export function clicksOf(keys, rate = 48000) {
+	const sound = typing(keys, rate);
+	const file = Buffer.alloc(44 + sound.length * 2);
+	file.write("RIFF", 0, "latin1");
+	file.writeUInt32LE(file.length - 8, 4);
+	file.write("WAVEfmt ", 8, "latin1");
+	file.writeUInt32LE(16, 16);
+	file.writeUInt16LE(1, 20);
+	file.writeUInt16LE(1, 22);
+	file.writeUInt32LE(rate, 24);
+	file.writeUInt32LE(rate * 2, 28);
+	file.writeUInt16LE(2, 32);
+	file.writeUInt16LE(16, 34);
+	file.write("data", 36, "latin1");
+	file.writeUInt32LE(sound.length * 2, 40);
+	for (let i = 0; i < sound.length; i++) file.writeInt16LE(Math.round(Math.max(-1, Math.min(1, sound[i])) * 32767), 44 + i * 2);
+	return file;
+}

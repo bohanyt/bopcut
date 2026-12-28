@@ -1,0 +1,272 @@
+/// The Moments tab of the bin, and the tools of one press beside the settings of a clip. A press is the step a message
+/// makes, as a person's.
+namespace moments
+
+/// The parts of a panel, and the language of their labels.
+priv struct Sheet { rows: Vec<str>, id: bool }
+
+fn Sheet.say(sheet: Sheet, en: str, id: str) -> str { if sheet.id { id.clone() } else { en.clone() } }
+
+fn Sheet.put(mut sheet: Sheet, kind: str, key: str, label: str, move more: feature.Values) {
+    let v = feature.Values.new()
+    v.text("kind", kind)
+    v.text("key", key)
+    v.text("label", label)
+    let rest = more.done()
+    let first = v.done()
+    sheet.rows.push(if rest.is_empty() { first } else { "${first[0..first.len() - 1]},${rest[1..]}" })
+}
+
+fn Sheet.text(mut sheet: Sheet, key: str, label: str, side: str) {
+    let v = feature.Values.new()
+    if !side.is_empty() { v.text("side", side) }
+    sheet.put("text", key, label, move v)
+}
+
+fn Sheet.button(mut sheet: Sheet, key: str, en: str, id: str) {
+    let label = sheet.say(en, id)
+    sheet.put("button", key, label, feature.Values.new())
+}
+
+fn Sheet.time(mut sheet: Sheet, key: str, label: str, now: f64, most: f64) {
+    let v = feature.Values.new()
+    v.text("side", num(now))
+    v.number("least", 0.0)
+    if most > 0.0 { v.number("most", most) }
+    v.number("step", 0.1)
+    v.text("unit", "s")
+    sheet.put("number", key, label, move v)
+}
+
+priv fn in_indonesian(ask: std.json.DocNode) -> bool fails { No } { (field_text(ask, "lang")? ?? "en") == "id" }
+
+/// `moments.panel`: in the bin the recordings and their moments, in the settings the tools for the selected clips.
+priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let sheet = Sheet { rows: [], id: in_indonesian(ask)? }
+    let ids = selected(ask, s)?
+    if (field_text(ask, "place")? ?? "bin") == "settings" { tool_parts(mut sheet, ask, p, s, ids) } else { moment_parts(mut sheet, ask, p, s, ids) }
+    let v = feature.Values.new()
+    v.json("parts", "[${std.text.join(sheet.rows, ",")}]")
+    feature.says(v)
+}
+
+/// The selected clips that are there.
+priv fn selected(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { No } {
+    let out: Vec<str> = []
+    for id in field_texts(ask, "clips")? { if s.clip(id).is_some() { out.push(id.clone()) } }
+    out
+}
+
+priv fn tool_parts(mut sheet: Sheet, ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>) {
+    let keys = tools_for(ask, p, s, ids)
+    for x in TOOLS { if keys.contains(x.key) { sheet.button("tool:${x.key}", x.en, x.id) } }
+}
+
+/// A file with sound, for the tab.
+priv struct File { id: str, name: str, kind: str, length: f64 }
+
+/// The recordings that may hide a moment: videos and sounds of half a minute or more. Those the selected clips play
+/// come first.
+priv fn recordings(ask: std.json.DocNode, s: project.Scene, ids: Vec<str>) -> Vec<File> {
+    let out: Vec<File> = []
+    let list = ask.get("media") ?? return out
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        let kind = word_in(n, "kind")
+        let length = number_in(n, "length")
+        if (kind != "video" && kind != "audio") || length < 30.0 || flag_in(n, "missing") || flag_in(n, "silent") { continue }
+        let id = word_in(n, "id")
+        let name = word_in(n, "name")
+        out.push(File { id: id.clone(), name: if name.is_empty() { id } else { name }, kind, length })
+    }
+    let chosen: Vec<str> = []
+    for id in ids { if s.clip(id) is .Some(c) { chosen.push(file_of(c)) } }
+    let first: Vec<File> = [x.clone() for x in out if chosen.contains(x.id)]
+    for x in out { if !chosen.contains(x.id) { first.push(x.clone()) } }
+    first
+}
+
+/// More than these are found by selecting a clip of the recording.
+priv const MOST_FILES: u64 = 6
+
+priv fn moment_parts(mut sheet: Sheet, ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>) {
+    let all = moments_of(p)
+    let files = recordings(ask, s, ids)
+    if files.is_empty() && all.is_empty() {
+        let hint = sheet.say("No long recording yet. Moments are found in a video or sound of 30 seconds or more.", "Belum ada rekaman panjang. Momen dicari di video atau suara 30 detik atau lebih.")
+        sheet.text("none", hint, "quiet")
+        return
+    }
+    let find = sheet.say("Find moments", "Cari momen")
+    sheet.text("find", find, "title")
+    let shown = std.num.min(files.len(), MOST_FILES)
+    for i in 0..shown { sheet.put("button", "find:${files[i].id}", files[i].name, feature.Values.new()) }
+    if files.len() > shown {
+        let hint = sheet.say("Select a clip to get its recording here.", "Pilih klip supaya rekamannya muncul di sini.")
+        sheet.text("more", hint, "quiet")
+    }
+    let open: Vec<Moment> = [m.clone() for m in all if m.state == .Waiting || m.state == .Kept]
+    // The best first, and what a person marked before all.
+    open.sort_by({ a, b => tempo.Time.seconds(rank(b)).cmp(tempo.Time.seconds(rank(a))) })
+    if !open.is_empty() {
+        let title = sheet.say("Moments", "Momen")
+        sheet.text("moments", title, "title")
+    }
+    for m in open { moment_part(mut sheet, m) }
+    let judged: Vec<Moment> = [m.clone() for m in all if !(m.state == .Waiting || m.state == .Kept)]
+    if judged.is_empty() { return }
+    let label = sheet.say("Judged already", "Sudah dinilai")
+    let v = feature.Values.new()
+    v.text("side", "${judged.len()}")
+    sheet.put("more", "judged", label, move v)
+    for m in judged {
+        let state = match m.state { .Rejected => sheet.say("turned down", "ditolak"), .Taken => sheet.say("made into a cut", "sudah jadi potongan"), _ => sheet.say("on the timeline", "sudah di timeline") }
+        sheet.text("was:${m.id}", "${m.title}, $state", "quiet")
+        sheet.button("back:${m.id}", "Bring back", "Kembalikan")
+    }
+    sheet.put("end", "judgedEnd", "", feature.Values.new())
+}
+
+priv fn rank(m: Moment) -> f64 { m.score + (if m.state == .Kept { 200.0 } else if m.score == 0.0 { 100.0 } else { 0.0 }) }
+
+/// A moment: its title unfolds to why, its ends, and what can be done with it. `play` says what to play for it.
+priv fn moment_part(mut sheet: Sheet, m: Moment) {
+    let v = feature.Values.new()
+    v.text("side", "${about(length_of(m.parts))} s")
+    let play = feature.Values.new()
+    play.text("media", m.media)
+    play.json("parts", spans_json(m.parts))
+    v.json("play", play.done())
+    sheet.put("more", "m:${m.id}", "${clock(m.whole.from)}  ${m.title}", move v)
+    if !m.why.is_empty() { sheet.text("why:${m.id}", m.why, "quiet") }
+    sheet.button("take:${m.id}", "Make a tall short", "Jadikan short tegak")
+    sheet.button("same:${m.id}", "Make a cut", "Jadikan potongan")
+    sheet.button("add:${m.id}", "Add at the end", "Taruh di akhir")
+    if m.state != .Kept { sheet.button("keep:${m.id}", "Keep for later", "Simpan dulu") }
+    sheet.button("no:${m.id}", "Turn down", "Tolak")
+    let begins = sheet.say("Begins", "Mulai")
+    sheet.time("from:${m.id}", begins, m.whole.from, m.length)
+    let ends = sheet.say("Ends", "Selesai")
+    sheet.time("to:${m.id}", ends, m.whole.to, m.length)
+    let name = feature.Values.new()
+    name.text("side", m.title)
+    let called = sheet.say("Name", "Nama")
+    sheet.put("field", "title:${m.id}", called, move name)
+    sheet.put("end", "end:${m.id}", "", feature.Values.new())
+}
+
+/// What follows the first word of a key: "m1" of "take:m1".
+priv fn rest_after(key: str, first: str) -> Option<str> { if key.starts_with(first) && key.len() > first.len() { .Some(key[first.len()..].clone()) } else { .None } }
+
+/// A person's message about a moment.
+priv fn order_for(id: str) -> feature.Values {
+    let v = feature.Values.new()
+    v.text("moment", id)
+    v.flag("person", true)
+    v
+}
+
+/// What the server and the page filled in goes along with a message that a press makes.
+priv fn pass_on(ask: std.json.DocNode, mut v: feature.Values) { for key in ["words", "loud", "files", "now", "scene"] { if feature.has(ask, key) { v.json(key, raw_of(ask, key)) } } }
+
+/// `moments.press`.
+priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let key = field_text(ask, "key")? ?? ""
+    let is_id = in_indonesian(ask)?
+    if rest_after(key, "tool:") is .Some(name) {
+        let v = feature.Values.new()
+        v.text("tool", name)
+        v.json("clips", list_json(selected(ask, s)?))
+        v.text("lang", if is_id { "id" } else { "en" })
+        v.flag("person", true)
+        pass_on(ask, mut v)
+        let doc = sent_on(v.done())?
+        return quick(doc.root(), p)?
+    }
+    if rest_after(key, "find:") is .Some(media) { return find_pressed(ask, p, s, media)? }
+    let at = key.find(":") ?? return .Unknown
+    let v = order_for(key[at + 1..])
+    pass_on(ask, mut v)
+    match key[0..at] {
+        "take" => v.text("size", "9:16"),
+        _ => {}
+    }
+    let doc = sent_on(v.done())?
+    let n = doc.root()
+    match key[0..at] {
+        "take" | "same" => take(n, p)?,
+        "add" => selecting(add(n, p)?),
+        "keep" => keep(n, p)?,
+        "no" => judge(n, p, .Rejected, "Turn down a moment")?,
+        "back" => judge(n, p, .Waiting, "Bring back a moment")?,
+        _ => .Unknown,
+    }
+}
+
+/// A search from the tab. How loud the recording is has to be measured first, once, unless the server knows it.
+priv fn find_pressed(ask: std.json.DocNode, p: project.Project, s: project.Scene, media: str) -> feature.Reply fails { No } {
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    v.text("media", media)
+    for x in recordings(ask, s, []) { if x.id == media { v.text("kind", x.kind); v.number("length", x.length) } }
+    v.flag("keep", true)
+    v.flag("person", true)
+    if !is_measured(loud_of(ask, media)) {
+        v.text("do", "moments.find")
+        let out = feature.Values.new()
+        out.json("needs", "[\"loud\"]")
+        out.json("media", list_json([media.clone()]))
+        out.json("send", v.done())
+        return feature.says(out)
+    }
+    pass_on(ask, mut v)
+    let doc = sent_on(v.done())?
+    find(doc.root(), p)?
+}
+
+/// The step, with the clips it made for the page to select.
+priv fn selecting(move reply: feature.Reply) -> feature.Reply {
+    match move reply {
+        .Does { label, edits, values } => {
+            let made = timeline.new_clips(edits)
+            let out = values.clone()
+            if !made.is_empty() {
+                let more = feature.Values.new()
+                more.json("select", list_json(made))
+                let last = more.done()
+                out = if values.is_empty() { last } else { "${values[0..values.len() - 1]},${last[1..]}" }
+            }
+            .Does { label, edits, values: out }
+        }
+        other => other,
+    }
+}
+
+/// `moments.typed`: other ends of a moment, or its title.
+priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { No } {
+    let key = field_text(ask, "key")? ?? ""
+    let given = std.text.from_utf8_lossy(body)
+    let at = key.find(":") ?? return .Unknown
+    let what = key[0..at].clone()
+    let m = moment_named(p, key[at + 1..])?
+    let v = order_for(m.id)
+    pass_on(ask, mut v)
+    match what {
+        "title" => {
+            if given.trim() == m.title { return feature.says(feature.Values.new()) }
+            v.text("title", given.trim())
+        }
+        "from" | "to" => {
+            let x = std.num.parse_f64(given.trim().replace(",", ".")) catch { std.Malformed { .. } => fail no(if in_indonesian(ask)? { "Tulis detik di dalam file, misalnya 62.5." } else { "Type seconds of the file, as 62.5." }) }
+            // The number that stands there already changes nothing.
+            if num(x) == num(if what == "from" { m.whole.from } else { m.whole.to }) { return feature.says(feature.Values.new()) }
+            v.number(what, x)
+        }
+        _ => return .Unknown,
+    }
+    let doc = sent_on(v.done())?
+    change(doc.root(), p)?
+}

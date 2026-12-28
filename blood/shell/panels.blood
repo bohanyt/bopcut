@@ -19,6 +19,7 @@ pub fn tabs(kind: Kind) -> Vec<Tab> {
     ]
     if kind == .CapCut || kind == .Filmora { out.push(tab(.Bin, "transitions", "Transitions")) }
     out.push(tab(.Bin, "scenes", "Scenes"))
+    out.push(tab(.Bin, "moments", "Moments"))
     out.push(tab(.Bin, "setup", "Setup"))
     // Beside the preview a tab is only there while its panel has parts for what is selected.
     out.push(tab(.Settings, "text", "Text"))
@@ -27,6 +28,7 @@ pub fn tabs(kind: Kind) -> Vec<Tab> {
     out.push(tab(.Settings, "sound", "Sound"))
     out.push(tab(.Settings, "looks", "Effects"))
     out.push(tab(.Settings, "animation", "Animation"))
+    out.push(tab(.Settings, "moments", "Quick tools"))
     out
 }
 

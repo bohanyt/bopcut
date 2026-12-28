@@ -30,6 +30,7 @@ import { Links } from "./links.js";
 import { placesOfFiles } from "./places.js";
 import { loadGuides } from "./guides.js";
 import { hdrPicture } from "./hdr.js";
+import { clicksOf, coveredIn, loudOf } from "./hear.js";
 import { heicPicture } from "./heic.js";
 import { lookAt, wantedIn } from "./look.js";
 import { modelOf } from "./model-file.js";
@@ -61,6 +62,10 @@ const SHEET = Symbol("sheet");
 const NOTES = Symbol("notes");
 /** The shorter side of a copy that comes first, in points: it is there in seconds. */
 const LIGHT = 360;
+/** What a message may need that is worked out by listening (hear.js). */
+const HEARS = new Set(["typing", "covered", "loud"]);
+/** Messages of a page for each press of a key: nothing is measured for them. */
+const ONLY_KNOWN = new Set(["moments.press", "moments.typed"]);
 /** The picture that was taken out of a video for an operation. */
 const STILL = Symbol("still");
 /**
@@ -209,6 +214,8 @@ export class Agents {
 		patience = 25000,
 		lingers = 20000,
 		reel,
+		loud = loudOf,
+		covered = coveredIn,
 		needs = (got, asked, how) => needsOf(got, { ...asked, core: reel }, how),
 	}) {
 		this.rooms = rooms;
@@ -239,6 +246,10 @@ export class Agents {
 		// `needs(got, { text, message, files }, { signal })` (needs.js): `{ fields, notes }`. `reel` is the path of
 		// the module that tells what a scene shows at a moment.
 		this.needs = needs;
+		// Listening (hear.js): how loud a file is, and which sounds of a scene are lost under others.
+		this.reel = reel;
+		this.loud = loud;
+		this.covered = covered;
 		if (idleAfter) {
 			this.#sweep = setInterval(() => this.#letGo(), Math.min(idleAfter, 60000));
 			this.#sweep.unref?.();
@@ -751,18 +762,124 @@ export class Agents {
 	}
 
 	async #workedOut(project, name, message, got, text, until, round = 1) {
+		const lacks = [got.needs].flat();
+		if (lacks.every((one) => HEARS.has(one))) return { fields: await this.#heard(project, got, lacks, text, until), notes: [] };
 		if (!this.needs) throw new Refusal("call", `This needs ${[got.needs].flat().join(" and ")}, which can't be worked out here.`);
 		if (round > 3) throw new Refusal("call", "This asks for more each time it is worked out.");
-		const files = {};
-		for (const { id, path } of this.outside.kept(project, "media")?.files ?? []) {
-			const real = typeof path === "string" ? await this.files.find(project, path).catch(() => null) : null;
-			if (real) files[id] = real;
-		}
+		const files = await this.#there(project);
 		const asked = { ...message, do: name.includes(".") ? name : `agent.${name}` };
 		const key = createHash("sha256").update(text).update(JSON.stringify([asked, got, files])).digest("hex");
 		const work = (how) => this.needs(got, { text, message: asked, files }, how);
 		const { fields = {}, notes = [] } = await this.#inTime(`needs ${project} ${key}`, until, work, { holds: 600000, says: "being worked out" });
 		return { fields, notes };
+	}
+
+	/** What a message needs that is made of sound: the clicks of a text, what is lost under others, how loud files are. */
+	async #heard(project, got, lacks, text, until) {
+		const { do: _, ...fields } = got.send ?? {};
+		if (lacks.includes("typing")) fields.typing = await this.#typed(project, got.sounds ?? []);
+		if (lacks.includes("loud")) {
+			await this.#measured(project, [got.media].flat(), until);
+			fields.loud = this.#loudness(project, [got.media].flat());
+		}
+		if (lacks.includes("covered")) {
+			const files = await this.#there(project);
+			const { sounds, send: { scene } = {} } = got;
+			const key = createHash("sha256").update(text).update(JSON.stringify([sounds, scene, files])).digest("hex");
+			fields.covered = await this.#inTime(`covered ${project} ${key}`, until, (how) => this.covered({ text, scene, sounds, files, core: this.reel }, how), { holds: 600000, says: "being listened to" });
+		}
+		return fields;
+	}
+
+	/** Makes the sounds of keys as files of the project in which nobody speaks. The same keys are one file. */
+	async #typed(project, sounds) {
+		const out = [];
+		for (const { name, keys } of sounds) {
+			const last = keys?.at?.(-1)?.[0] ?? 0;
+			if (!Array.isArray(keys) || !keys.length || keys.length > 20000 || !(last < 3600)) throw new Refusal("call", "These keys can't be made into a sound.");
+			const origin = `typing ${createHash("sha256").update(JSON.stringify(keys)).digest("hex").slice(0, 32)}`;
+			const kept = () => (this.outside.kept(project, "media")?.files ?? []).find((file) => file.origin === origin && !this.files.gone({ files: [file] }).length);
+			const about = ({ id, duration }) => ({ media: id, length: duration });
+			const there = kept();
+			out.push(
+				there
+					? about(there)
+					: await this.#at(project, "sounds", async ({ seat }) => {
+							const part = await this.files.place(project);
+							let path = null;
+							try {
+								const bytes = clicksOf(keys);
+								await writeFile(part, bytes);
+								const named = seat.message("media.name", { name: `${name}.wav`, taken: await this.files.copies(project) });
+								if (!named.ok) throw new Refusal("call", named.why);
+								path = await this.files.settle(project, part, named.got.name);
+								const duration = Math.round(((bytes.length - 44) / 96000) * 1000) / 1000;
+								const added = this.#send(seat, project, { do: "media.add", kind: "audio", path, name: named.got.name, duration, audio: 1, bytes: bytes.length, copied: true, origin }, false);
+								if (!added.ok) throw new Refusal("call", added.why);
+								this.#send(seat, project, { do: "media.words", media: added.got.media, words: [], heard: [[0, duration]] }, false);
+								return about(kept());
+							} catch (error) {
+								if (path) await this.files.drop(project, path).catch(() => {});
+								throw error;
+							} finally {
+								await rm(part, { force: true }).catch(() => {});
+							}
+						}),
+			);
+		}
+		return out;
+	}
+
+	/** The files of a project that are where they were, by id. */
+	async #there(project) {
+		const files = {};
+		for (const { id, path } of this.outside.kept(project, "media")?.files ?? []) {
+			const real = typeof path === "string" ? await this.files.find(project, path).catch(() => null) : null;
+			if (real) files[id] = real;
+		}
+		return files;
+	}
+
+	/** The files whose loudness a message is about: those it names, or for a cut through all tracks those that sound in the scene. */
+	#soundsIn(seat, name, { media, clip, clips, scene }) {
+		const text = (value) => typeof value === "string" && value;
+		const of = [media].flat().filter(text);
+		const played = [clip, clips].flat().filter(text);
+		if (of.length || played.length) return [...new Set([...of, ...played.slice(0, 200).map((one) => this.#fileOf(seat, { clip: one, ...(scene !== undefined && { scene }) })).filter(Boolean)])];
+		if (name !== "moments.tighten") return [];
+		const project = JSON.parse(decoder.decode(seat.host.save().text));
+		const out = new Set();
+		const seen = new Set();
+		const look = (id) => {
+			const shown = project.scenes.find((one) => (id ? one.id === id : one.isMain)) ?? (id ? null : project.scenes[0]);
+			if (!shown || seen.has(shown.id)) return;
+			seen.add(shown.id);
+			const { overlay = [], main, audio = [] } = shown.tracks ?? {};
+			for (const track of [...overlay, main, ...audio]) {
+				if (!track || track.muted) continue;
+				for (const one of track.elements ?? []) {
+					if (one.type === "compound") look(one.sceneId);
+					else if (text(one.mediaId) && !one.muted && (one.type === "video" || one.type === "audio")) out.add(one.mediaId);
+				}
+			}
+		};
+		look(scene ?? project.currentSceneId);
+		return [...out];
+	}
+
+	/** Measures how loud these files are, those that nobody measured yet, and keeps it beside the project. */
+	async #measured(project, ids, until) {
+		for (const file of this.outside.kept(project, "media")?.files ?? []) {
+			if (!ids.includes(file.id) || (file.kind !== "video" && file.kind !== "audio") || file.audio === 0 || this.outside.loud(project, file.id)) continue;
+			const path = typeof file.path === "string" ? await this.files.find(project, file.path).catch(() => null) : null;
+			if (!path) continue;
+			const loud = await this.#inTime(`loud ${project} ${path}`, until, (how) => this.loud(path, how), { holds: 60000, says: "being measured" });
+			this.outside.setLoud(project, file.id, loud);
+		}
+	}
+
+	#loudness(project, ids) {
+		return Object.fromEntries(ids.map((id) => [id, this.outside.loud(project, id)]).filter(([, loud]) => loud));
 	}
 
 	/** The fields a page's message lacks, which it can't work out itself: `got` is what the message answered. */
@@ -934,6 +1051,12 @@ export class Agents {
 				if (!seen) throw new Refusal("call", "The server can't look at files: FFmpeg is not installed.");
 				out.look = { shown: seen.shown, skipped: [...skipped, ...seen.skipped] };
 				if (seen.image) return { ...op, [OUTSIDE]: out, [SHEET]: seen.image };
+			}
+			if (things.has("loud") && op.loud === undefined && !ONLY_KNOWN.has(full)) {
+				// Without it the package goes by the words alone, and says so.
+				await this.#measured(project, this.#soundsIn(seat, full, op), until).catch((error) => {
+					if (error?.name !== "Refusal" || error.fetching) throw error;
+				});
 			}
 			if (things.has("places") && op.places === undefined && Array.isArray(op.clips)) out.places = await this.#placesOf(seat, project, op, until);
 		} catch (error) {
@@ -1274,6 +1397,7 @@ export class Agents {
 				...(one.kind === "video" && one.audio === 0 && { silent: true }),
 				...(one.credit && { credit: one.credit }),
 				...(one.light && { light: true }),
+				...((one.kind === "video" || one.kind === "audio") && { words: one.words > 0 }),
 				...(one.heard && { heard: one.heard }),
 			}));
 			for (const { id, name, kind, duration } of this.#lost(seat, bin)) filled.media.push({ id, name, kind, ...(duration > 0 && { length: duration }), missing: true });
@@ -1285,6 +1409,10 @@ export class Agents {
 				if (words) spoken[one.id] = words.map(({ text, start, end, sure }) => (sure === undefined ? [text, start, end] : [text, start, end, sure]));
 			}
 			filled.words = spoken;
+		}
+		if (things.has("loud")) {
+			const loud = this.#loudness(project, this.#soundsIn(seat, name, sent));
+			if (Object.keys(loud).length) filled.loud = loud;
 		}
 		if (things.has("heard")) filled.heard = Object.fromEntries((bin.files ?? []).filter((one) => one.heard).map((one) => [one.id, one.heard]));
 		if (things.has("files")) filled.files = (bin.files ?? []).filter((one) => one.width > 0 && one.height > 0).map(({ id, width, height }) => ({ id, width, height }));
@@ -1322,7 +1450,7 @@ export class Agents {
 	 */
 	async givenTo(project, name, fields = {}) {
 		let ready = fields;
-		if (["found", "fetched", "places"].some((thing) => this.wants.of(name).has(thing))) {
+		if (["found", "fetched", "places", "loud"].some((thing) => this.wants.of(name).has(thing))) {
 			// What takes long has a seat of its own: the page's other messages go on meanwhile.
 			ready = await this.#at(project, "page-seeks", ({ seat }) => this.#sought(seat, project, name, { ...fields, do: name }, Date.now() + Math.min(this.patience, 5000)));
 			if (ready[REFUSED]) throw Object.assign(new Refusal("call", ready[REFUSED]), { fetching: ready[FETCHING] });
@@ -1367,6 +1495,7 @@ export class Agents {
 		if (name === "media.remove") {
 			// The words of a file go with it, and its copy in the project's folder.
 			this.outside.setWords(project, got.media, null);
+			this.outside.setLoud(project, got.media, null);
 			if (got.copy) this.files.drop(project, got.copy).catch(() => {});
 			delete got.copy;
 		}

@@ -102,7 +102,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 	]);
 	if (guides.packages.includes("animation")) assert.match(guides.get("animation.set").text, /^"set", "value"; "at" when the setting has keys\.$/);
 	// No message of a package is without a guide, but those the server asks for itself.
-	const asked = ["media.of", "media.name", "media.lost", "media.plan"];
+	const asked = ["media.of", "media.name", "media.lost", "media.plan", "media.full"];
 	// Those of a panel are for the page (contracts/features.md, "A panel").
 	const page = ["panel", "press", "typed", "drop"];
 	for (const pack of guides.packages) {
