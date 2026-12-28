@@ -31,8 +31,6 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
         "follow" => follow(ask, p)?,
         "reverse" => reverse(ask, p)?,
         "stabilize" => stabilize(ask, p)?,
-        "wanted" => wanted(ask, p)?,
-        "made" => made(ask, p)?,
         "panel" => panel(ask, p)?,
         "press" => press(ask, p)?,
         _ => .Unknown,
@@ -55,7 +53,7 @@ priv const LINES: [str; 20] = [
     r#"copy {"clip":"a1","to":["b1","b2"]}: the settings of one clip on others; "what" is all, place or effects"#,
     r#"attach {"clip":"title","to":"card"}: goes, turns and grows with another clip; "to":"controller" makes a new one that only moves others; detach {"clip":"title"}"#,
     r#"follow {"clip":"hat","video":"v1","points":[[0,0.4,0.2],[0.5,0.42,0.2]]}: stays by a point of a video, measured as [second, x, y, size, turn]; with "at" and "point":[0.4,0.2] the answer says what to measure; "on":true puts it on the point; "size" and "turn" let it grow and turn along"#,
-    r#"reverse {"clip":"a1"}: plays backwards; stabilize {"clip":"a1","strength":"medium"}; "on":false takes either back"#,
+    r#"reverse {"clip":"a1"}: plays backwards; stabilize {"clip":"a1","strength":"medium"}: light, medium or strong, and says the first time what to measure; "on":false takes either back"#,
     r#"drag {"clip":"a1","dx":40,"snap":8}, resize {"clip":"a1","handle":"right","times":1.2}, turn {"clip":"a1","by":15}: what the handles in the preview do"#,
     r#""at" is a second of the timeline: a setting with keyframes gets one there. Without it, all its keyframes go along."#,
     r#""sizes":{"m1":[1920,1080]} tells how large a file is, or a text by the id of its clip, where that is asked for."#,
@@ -64,7 +62,7 @@ priv const LINES: [str; 20] = [
 
 priv fn kinds() -> feature.Reply {
     let v = feature.Values.new()
-    v.count("messages", 23)
+    v.count("messages", 21)
     .Says { values: v.done(), text: std.text.join([x.clone() for x in LINES], "\n") }
 }
 
@@ -90,7 +88,7 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         if c.animations.any({ a => is_place(a.path) }) { parts.push("moves by keyframes") }
         if crop_of(c).is_some() { parts.push("cropped") }
         if timeline.is_backwards(c) { parts.push("plays backwards") }
-        if !wish_of(c).is_empty() { parts.push(if wish_of(c) == (c.params.text(MADE) ?? "") { wish_of(c) } else { "${wish_of(c)} (waits for its file)" }) }
+        if !steadied(c).is_empty() { parts.push("stabilized ${steadied(c)}") }
         lines.push("${id} ${c.content.kind()}: ${std.text.join(parts, ", ")}")
     }
     .Says { values: v.done(), text: std.text.join(lines, "\n") }

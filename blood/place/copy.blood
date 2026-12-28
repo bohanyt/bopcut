@@ -66,7 +66,7 @@ priv fn changed_settings(c: project.Clip, only_place: bool) -> project.Params {
     let own_words: Vec<str> = ["content", "iconName", "svg", "caption.name"]
     let out = project.Params.new()
     for x in c.params.entries_view() {
-        if own_words.contains(x.key) || x.key.starts_with("place.") { continue }
+        if own_words.contains(x.key) || x.key.starts_with("place.") || x.key.starts_with("steady.") { continue }
         if only_place && !x.key.starts_with("transform.") { continue }
         let rest: Option<project.Value> = if usual.get_view(x.key) is .Some(set) { .Some(set.to_owned()) } else { usual_of(x.key) }
         if rest is .Some(was) && was == x.value { continue }

@@ -131,6 +131,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             }
             t.done("Mirror clips")
         }
+        "steadyEdges" => return steady_chosen(mut t, ask, s, ids, "")?,
         "reset" => {
             for id in ids { if s.clip(id) is .Some(c) { if c.links.attached is .Some(a) { if a.offset.is_some() { fail sheet.stop("This clip stays by a point of a video. Let it go first.", "Klip ini menempel pada titik di video. Lepaskan dulu.") } } } }
             tell(mut t, ask, "reset", animation.for_clips(s, ids))?
@@ -227,6 +228,10 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     let ids = seen_of(s, chosen)
     if ids.is_empty() { fail sheet.nothing_picked() }
     sheet.need_free(s, ids)?
+    if key == "steady" {
+        if !STRENGTHS.any({ x => x.0 == value }) { return .Unknown }
+        return steady_chosen(mut t, ask, s, ids, value)?
+    }
     if key == "point" || key == "pointAll" { return point_picked(ask, p, sheet, s, ids, value, key == "pointAll", at)? }
     if animation.after_word(key, "crop:") is .Some(side) {
         let i = CUTS.find_index({ x => x.0 == side }) ?? return .Unknown

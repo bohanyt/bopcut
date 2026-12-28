@@ -144,6 +144,7 @@ text Font size
 text Letter spacing
 text Linear
 text Pop
+text Medium
 
 # A font's name. The styles Bold and Keyword of saved projects use it, so new ones have to say the same.
 text Montserrat
