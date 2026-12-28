@@ -22,8 +22,8 @@ priv struct Owner { id: str, voices: Vec<Voice>, files: Vec<Option<u64>> }
 priv fn sure_in(o: Owner, files: Vec<HeardFile>, key: str, from: tempo.Time, to: tempo.Time) -> Option<f64> {
     for i in 0..o.voices.len() {
         let k = o.files[i] ?? continue
-        let a = o.voices[i].second_at(from)
-        let b = o.voices[i].second_at(to)
+        let a = second_in(o.voices[i], from)
+        let b = second_in(o.voices[i], to)
         // Another voice of the same clip.
         if b < o.voices[i].part.from - NEARBY || a > o.voices[i].part.to + NEARBY { continue }
         if sure_of(files[k].words, key, a, b) is .Some(sure) { return .Some(sure) }
@@ -94,7 +94,7 @@ priv fn review(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
             if s.clip(owner) is .Some(own) {
                 let voices = voices_in(p, own)
                 let heard: Vec<Option<u64>> = []
-                for v in voices { heard.push(file_heard(ask, mut files, v.file())) }
+                for v in voices { heard.push(file_heard(ask, mut files, file_of(v))) }
                 owners.push(Owner { id: owner.clone(), voices, files: heard })
                 which = .Some(owners.len() - 1)
             }

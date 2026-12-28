@@ -140,7 +140,7 @@ priv fn read_subtitles(ask: std.json.DocNode, body: [u8], p: project.Project) ->
         for w in mut cue.words { w.start += shift; w.end += shift }
     }
     in_lanes(mut cues)
-    let asked = asked_look(ask, p, usual_style(p, frame_of(p, s)))?
+    let asked = asked_look(ask, p, usual_style(ask, p, frame_of(p, s)))?
     let name = field_text(ask, "track")? ?? titled("captions")
     let edits = place_cues(p, s, name, cues, asked, [], .None)?
     let v = feature.Values.new()

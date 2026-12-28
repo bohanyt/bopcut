@@ -17,7 +17,7 @@ priv fn shelf_in(ask: std.json.DocNode) -> Shelf fails { Stop } {
 }
 
 /// All of them by name: a person's own first, then those of the editor.
-fn Shelf.names(s: Shelf) -> Vec<str> {
+priv fn shelf_names(s: Shelf) -> Vec<str> {
     let out: Vec<str> = []
     for name in s.more { if !out.any({ n => n.lower() == name.lower() }) { out.push(name.clone()) } }
     for name in SHIPPED { if !out.any({ n => n.lower() == name.lower() }) { out.push(name.clone()) } }
@@ -25,12 +25,12 @@ fn Shelf.names(s: Shelf) -> Vec<str> {
     out
 }
 
-fn Shelf.has(s: Shelf, family: str) -> bool { s.names().any({ n => n.lower() == family.lower() }) }
+priv fn is_on_shelf(s: Shelf, family: str) -> bool { shelf_names(s).any({ n => n.lower() == family.lower() }) }
 
 /// A family as it is written: "bebas neue" is "Bebas Neue".
-fn Shelf.written(s: Shelf, family: str) -> str {
+priv fn as_written(s: Shelf, family: str) -> str {
     let given = family.trim()
-    for name in s.names() { if name.lower() == given.lower() { return name.clone() } }
+    for name in shelf_names(s) { if name.lower() == given.lower() { return name.clone() } }
     given.clone()
 }
 
@@ -38,6 +38,6 @@ fn Shelf.written(s: Shelf, family: str) -> str {
 priv fn tell_font(ask: std.json.DocNode, mut v: feature.Values, look: project.Params) fails { Stop } {
     let family = look.text("fontFamily") ?? return
     let shelf = shelf_in(ask)?
-    if shelf.has(family) { return }
+    if is_on_shelf(shelf, family) { return }
     v.text("font", "${feature.quoted(family)} does not come with the editor. Unless the project or the computer has it, it is drawn in ${PLAIN}. Always here: ${std.text.join([n.clone() for n in SHIPPED], ", ")}.")
 }

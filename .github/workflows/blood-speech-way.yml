@@ -1,0 +1,90 @@
+name: Blood captions from speech
+
+# The whole way as a person goes it (blood/check/speech-way): the packed editor in Chrome, the press, the real model,
+# the words, the captions, one put right, Undo.
+on:
+  workflow_dispatch:
+  push:
+    branches: [blood-model]
+    paths: ['blood/check/speech-way/**', '.github/workflows/blood-speech-way.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-speech-way-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  way:
+    name: from speech to captions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PLAYWRIGHT: ${{ github.workspace }}/../driver/node_modules/playwright-core/index.mjs
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # Until the page that opens the card is joined, it is taken from where it is written. Nothing is pushed.
+      - name: Take the page that listens
+        run: |
+          if [ -f blood/web/captions.js ] && grep -q speech blood/app/pack.mjs; then echo "It is here."; exit 0; fi
+          cp -r blood/check/speech-way "$RUNNER_TEMP/way"
+          git checkout -q --detach origin/blood-face-wip
+          git -c user.name=check -c user.email=check@example.com merge -q --no-edit origin/blood-host-wip
+          cp -r "$RUNNER_TEMP/way" blood/check/speech-way
+          git log -1 --format='%H %P'
+
+      - name: Install the compiler
+        working-directory: blood
+        run: sh check/install-compiler.sh "$RUNNER_TEMP/blood"
+
+      - name: Fetch what it runs with
+        run: |
+          (sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg) > /dev/null &
+          tools=$!
+          npm install --silent --ignore-scripts --prefix ../driver playwright-core@1.57.0
+          wanted=$(cd blood && node -p "
+            const pins = (name) => Object.entries(JSON.parse(fs.readFileSync('web/' + name + '/package.json', 'utf8')).dependencies);
+            [...pins('sources'), ...pins('space')].map((one) => one.join('@')).join(' ')")
+          mkdir -p "$RUNNER_TEMP/packages" "$RUNNER_TEMP/node"
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/packages" $wanted
+          node blood/web/speech/get.mjs
+          cp "$(command -v node)" "$RUNNER_TEMP/node/node"
+          echo "Only for this check." > "$RUNNER_TEMP/node/LICENSE"
+          wait $tools
+          node blood/check/speech/clips.mjs "$RUNNER_TEMP/clips" id_id 2
+
+      - name: Build the modules
+        working-directory: blood
+        run: |
+          BLOOD_DB="$RUNNER_TEMP/db-core" blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/core.wasm" &
+          core=$!
+          BLOOD_DB="$RUNNER_TEMP/db-editor" blood build editor.wasm.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/editor.wasm"
+          wait $core
+          BLOOD_DB="$RUNNER_TEMP/db-core" blood build reel.core.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/reel.wasm"
+          node app/pack.mjs --system linux --core "$RUNNER_TEMP/core.wasm" --reel "$RUNNER_TEMP/reel.wasm" --editor "$RUNNER_TEMP/editor.wasm" \
+            --packages "$RUNNER_TEMP/packages/node_modules" --node "$RUNNER_TEMP/node" --out "$RUNNER_TEMP/out"
+
+      - name: Go the whole way
+        run: |
+          export BOPCUT_NEXT_DATA="$RUNNER_TEMP/data" BROWSER=none
+          sh "$RUNNER_TEMP/out/bopcut-next/open-the-editor.sh" > "$RUNNER_TEMP/start.log" 2>&1 &
+          for i in $(seq 60); do grep -q "The editor is at" "$RUNNER_TEMP/start.log" && break; sleep 0.5; done
+          cat "$RUNNER_TEMP/start.log"
+          at=$(sed -n 's|.*The editor is at \(http://[0-9.:]*\)/.*|\1|p' "$RUNNER_TEMP/start.log")
+          CHROME_ARGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=swiftshader --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist" \
+            node blood/check/speech-way/run.mjs "$at" "$RUNNER_TEMP/clips" "$RUNNER_TEMP/pictures"
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: speech-way
+          path: ${{ runner.temp }}/pictures
+          retention-days: 7
+          if-no-files-found: ignore

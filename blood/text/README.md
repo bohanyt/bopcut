@@ -17,7 +17,7 @@ Texts, their look, captions from the words of a recording, subtitle files and te
 | `text.title` | the same | The same in the style Title, high in the frame |
 | `text.style` | `clip` or `track`, `style`, a look | A look for one text, a track, or all captions. A style with a name replaces the old look; size and place stay unless they are named |
 | `text.styles` | | The names there are, the one chosen for what comes, and the `fonts` that are here |
-| `text.save` | `clip`, `name`, `default` | Keeps the look of a text under a name. `default` chooses it for new texts and captions |
+| `text.save` | `clip`, `name`, `default` | Keeps the look of a text under a name, for every project. `default` chooses it for new texts and captions |
 | `text.forget` | `name` | Takes a saved style away |
 | `text.caption` | `words`, or a list for each file; `clip`, `media` or `timeline`; `count` (3), `style`, `track`, `fillers`, `replace`, `names`, a look | Captions a recording |
 | `text.hear` | `clips`, or `file` with `from` and `to`; `language`, `without`, `again` | Which seconds of which files still have to be heard: `"hear":[{"media","name","from","until"}]`. With `"needs":["heard"]` the engine in the page hears them. `without` names files not to listen to |
@@ -67,7 +67,7 @@ Different from the first editor: it hears the mix of the timeline, here each fil
 
 **Fonts.** Ten families come with the editor (`web/fonts`): those of `SHIPPED` in `fonts.blood`. `"fonts":["My Font"]` in a message names the ones that are here besides them, of files a person brought and, from the page, of the computer. A text may name any other: it is drawn in Arial then, and the answer of the message, the panel and `export.check` say so. Nothing is fetched from the internet; the first editor can do that for other families.
 
-**Saved styles** are in the data of the project (`text.saved.NAME`, and `text.default` for the one new texts get), so they stay when a text goes. A project from before has them on its texts: they are read there, and the next save or forget brings them over.
+**Saved styles** are in the data of the project (`text.saved.NAME`, and `text.default` for the one new texts get), so they stay when a text goes. A project from before has them on its texts: they are read there, and the next save or forget brings them over. They are kept beside the projects too (`own.blood`, `"library"` in `wants.txt`), so every project offers them, and the chosen one is chosen in each that says nothing else. What a project has under a name counts there. Undo takes a style out of the project, not out of what is kept beside it; `text.forget` takes it out of both.
 
 ## The Text tab
 
@@ -82,6 +82,7 @@ Different from the first editor: it hears the mix of the timeline, here each fil
 | A second outline, boxes around lines and words, words that pop in, the size of the word being said, space between words, the widest line | `panel_tests` "a second outline", "an outline in pixels", "boxes around lines" |
 | A font that is not here is named, with what is drawn instead | `fonts_tests` |
 | Styles with a name | `style_tests` "a style by its name", "a look is saved under a name", "saved styles stay", "a style from before" |
+| Saved styles in every project | `own_tests` |
 | What a person set stays | `style_tests` "what a person set", "a person's own change"; `retime_tests` "captions that are locked"; `template_tests` "what a person filled in" |
 | Words to captions, breaks, the look for the frame | `caption_tests` "a recording is captioned", "without a style", "a caption has at most count words" |
 | Words of a trimmed or faster clip | `caption_tests` "times are seconds of the file" |
@@ -128,7 +129,7 @@ Not in this package:
 | Snap to words (#2265) | `timeline` has it (`snap.blood`) |
 | Turned text (#2261), how letters look | `picture` and the player |
 | A full disk (#2264) | The server saves |
-| Style and template files, own templates | They are read from disk |
+| Own templates | Open: `text.save` keeps the look of a text, not clips |
 | A size measured from the letters | No widths here: the size is worked out from the number of letters, and `fit.width` and `fit.lines` let the player make it fit |
 
 ## Where the rules are from

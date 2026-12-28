@@ -17,7 +17,7 @@ priv fn count_of(ask: std.json.DocNode) -> u64 fails { Stop } {
 }
 
 /// The style captions get when nobody names one.
-priv fn usual_style(p: project.Project, frame: project.Size) -> str { chosen_style(p) ?? (if is_tall(frame) { "bold" } else { "keyword" }) }
+priv fn usual_style(ask: std.json.DocNode, p: project.Project, frame: project.Size) -> str { chosen_of(wardrobe(ask, p)) ?? (if is_tall(frame) { "bold" } else { "keyword" }) }
 
 /// Makes captions of the words of a recording, all in one step.
 priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
@@ -27,7 +27,7 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     let count = count_of(ask)?
     let voices = voices_of(ask, p, s)?
     let owners: Vec<str> = []
-    for v in voices { if !owners.contains(v.owner()) { owners.push(v.owner()) } }
+    for v in voices { if !owners.contains(owner_of(v)) { owners.push(owner_of(v)) } }
     let files = files_of(voices)
     if read[0].file.is_empty() && files.len() > 1 {
         fail stop("\"${owners[0]}\" plays several recordings: ${std.text.join(files, ", ")}. Send the words of each, as {\"clip\":\"${owners[0]}\",\"words\":{\"${files[0]}\":[[\"so\",0.5,0.8]]}}.")
@@ -58,8 +58,8 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     }
     for v in voices {
         for run in runs {
-            if !run.file.is_empty() && run.file != v.file() { continue }
-            cues.append_move(cues_in(v.said(run.words), count, run.phrases, [], .Some(v.owner()), v.end()))
+            if !run.file.is_empty() && run.file != file_of(v) { continue }
+            cues.append_move(cues_in(voice_said(v, run.words), count, run.phrases, [], .Some(owner_of(v)), voice_end(v)))
         }
     }
     let heard: u64 = 0
@@ -80,7 +80,7 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
         if have * 2 > heard { fail stop("${have} of these words have captions already. Send text.count with \"count\" for shorter ones, text.style for another look, or this again with \"replace\":true for new ones.") }
     }
     let frame = frame_of(p, s)
-    let asked = asked_look(ask, p, usual_style(p, frame))?
+    let asked = asked_look(ask, p, usual_style(ask, p, frame))?
     let v = feature.Values.new()
     v.count("captions", cues.len())
     v.text("track", name)

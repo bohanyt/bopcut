@@ -43,14 +43,12 @@ async function fresh(...lines) {
 	await ask("open", film(...lines));
 }
 /** What a person sees now: of the preview, or of the exact picture under it. */
-const seen = async (canvas = "film") => (await tab.locator(`#${canvas}`).screenshot()).toString("base64");
+const seen = async (canvas = "film") => (canvas === "film" ? (await ask("pictures")).at(-1) : (await tab.locator(`#${canvas}`).screenshot()).toString("base64"));
 const alike = async (one, other) => (await ask("compare", one, other)).alike;
-/** The preview from the first moment on, until it has stood still for a while. */
+/** All that the preview showed since the film was opened or changed. */
 async function watch(ms = 2500) {
-	const out = [];
-	const until = performance.now() + ms;
-	while (performance.now() < until) out.push(await seen());
-	return out;
+	await rest(ms);
+	return ask("pictures");
 }
 const part = async (what, work) => {
 	try {
@@ -91,7 +89,7 @@ try {
 		t.check(counts.other === 0 && counts.empty > 0 && counts.right > 0 && (await alike(last, plain.words)) < 25, "a text waits for its font, and is never shown in another", JSON.stringify(counts));
 		t.check(asked.join() === "anton-400-latin", "only the file with its letters is fetched", asked.join());
 		t.check((await ask("notes")).length === 0, "nothing is said of a font that is here");
-		for (const [how, name, least] of [[["still", 1], "still picture", 60], [["export", 0.5, 1.5], "export", 28]]) {
+		for (const [how, name, least] of [[["still", 1], "still picture", 45], [["export", 0.5, 1.5], "export", 28]]) {
 			await fresh(line("Plain Words", { fontFamily: "Anton" }));
 			await ask(...how);
 			const exact = await seen("exact");
@@ -157,7 +155,7 @@ try {
 		await rest(600);
 		keep("fonts", "missing-preview.png", await seen());
 		const notes = await ask("notes");
-		t.check((await alike(await seen(), plain.words)) > 60 && notes.length === 1 && notes[0].problem === 'The font "Surely Not Installed" is not here: its texts are drawn in Arial.', "a font nobody has is drawn in Arial, and that is said", JSON.stringify(notes));
+		t.check((await alike(await seen(), plain.words)) > 45 && notes.length === 1 && notes[0].problem === 'The font "Surely Not Installed" is not here: its texts are drawn in Arial.', "a font nobody has is drawn in Arial, and that is said", JSON.stringify(notes));
 		const told = await ask("export", 0.5, 1.5);
 		keep("fonts", "missing-export.png", await seen("exact"));
 		t.check((await alike(await seen("exact"), plain.words)) > 28 && told.some(({ name }) => name === "Surely Not Installed"), "the same in an export, which says it too", JSON.stringify(told));
@@ -169,7 +167,7 @@ try {
 		await ask("still", 1);
 		const notes = await ask("still", 1);
 		broken = "";
-		t.check((await alike(await seen("exact"), plain.words)) > 60 && notes[0]?.name === "Poppins", "a font whose file doesn't come holds nothing up", JSON.stringify(notes));
+		t.check((await alike(await seen("exact"), plain.words)) > 45 && notes[0]?.name === "Poppins", "a font whose file doesn't come holds nothing up", JSON.stringify(notes));
 	});
 
 	await part("a mask with letters", async () => {

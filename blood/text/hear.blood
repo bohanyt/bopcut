@@ -165,7 +165,7 @@ priv fn sources_of(ask: std.json.DocNode, p: project.Project, s: project.Scene, 
     for id in clips {
         let c = s.clip(id) ?? continue
         for v in voices_in(p, c) {
-            let file = v.file()
+            let file = file_of(v)
             if file.is_empty() { continue }
             let part = Stretch { from: std.f64.max(v.part.from, 0.0), to: std.f64.max(v.part.to, 0.0) }
             let alone = v.clip.content is .Sound(_)

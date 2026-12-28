@@ -20,8 +20,9 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     if rest_after(key, "style:") is .Some(name) {
         if ids.is_empty() { return new_text(ask, p, "add", name, talk)? }
         free_only(s, ids, talk)?
-        let look = style_named(p, name)?
-        look.set(WORN, .Text(if saved_style(p, name).is_some() { name.clone() } else { titled(name.lower()) }))
+        let there = wardrobe(ask, p)
+        let look = style_named(there, name)?
+        look.set(WORN, .Text(if saved_look(there, name).is_some() { name.clone() } else { titled(name.lower()) }))
         return persons_step(p, "Style", dressed(p, s, others_of(s, ids), look, true))
     }
     if rest_after(key, "template:") is .Some(name) {
@@ -31,6 +32,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     }
     if rest_after(key, "forget:") is .Some(name) {
         v.text("name", name)
+        hand_on(ask, mut v)
         return again(p, "forget", v)?
     }
     if rest_after(key, "listen:") is .Some(file) { return turn_listening(p, s, file)? }
@@ -135,7 +137,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
         "font" | "otherFont" => {
             if value.is_empty() { return feature.says(feature.Values.new()) }
             let shelf = shelf_in(ask)?
-            look.set("fontFamily", .Text(shelf.written(value)))
+            look.set("fontFamily", .Text(as_written(shelf, value)))
         }
         "align" | "in" | "out" => {
             let setting = match key { "align" => "textAlign", "in" => "animation.in", _ => "animation.out" }
@@ -257,6 +259,7 @@ priv fn new_text(ask: std.json.DocNode, p: project.Project, name: str, style: st
     v.text("text", if name == "title" { talk.say("Your title", "Judul kamu") } else { talk.say("Your text", "Teks kamu") })
     v.json("start", playhead(ask)?)
     if !style.is_empty() { v.text("style", style) }
+    hand_on(ask, mut v)
     selecting(again(p, name, v)?)
 }
 
@@ -358,6 +361,7 @@ priv fn caption_all(ask: std.json.DocNode, p: project.Project, s: project.Scene,
             v.text("scene", s.id)
             v.text("clip", id)
             v.json("words", some.done())
+            hand_on(ask, mut v)
             v.flag("replace", true)
             v.flag("person", true)
             calls.push(v.done())
@@ -372,6 +376,7 @@ priv fn caption_all(ask: std.json.DocNode, p: project.Project, s: project.Scene,
         v.text("scene", s.id)
         if is_all { v.text("media", file) } else { v.text("clip", id) }
         v.json("words", std.text.from_utf8_lossy(words.raw_bytes()))
+        hand_on(ask, mut v)
         v.flag("replace", true)
         v.flag("person", true)
         calls.push(v.done())
