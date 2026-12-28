@@ -24,7 +24,7 @@ async function start(t, options = {}) {
 	const rooms = makeRooms(root);
 	const agents = new Agents({ rooms, makeHost, idleAfter: 0, ...options });
 	t.after(async () => {
-		agents.close();
+		await agents.close();
 		await rooms.close();
 	});
 	return { root, rooms, agents };

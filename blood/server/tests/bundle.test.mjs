@@ -27,7 +27,7 @@ async function server(t) {
 	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files });
 	const web = await serve(rooms, { also: [projectsHandler(agents)] });
 	t.after(async () => {
-		agents.close();
+		await agents.close();
 		await web.close();
 		await rooms.close();
 	});

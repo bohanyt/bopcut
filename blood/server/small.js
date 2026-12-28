@@ -281,11 +281,13 @@ export class Small {
 		this.#gone.clear();
 	}
 
-	close() {
+	/** Ends for good. It is over when what is being made has stopped. */
+	async close() {
 		this.#isClosed = true;
 		clearTimeout(this.#timer);
 		this.#queue.length = 0;
 		this.#stop?.abort();
+		await this.#run;
 	}
 
 	/** The copies, the one that was used longest ago first. */

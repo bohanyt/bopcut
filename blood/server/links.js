@@ -108,8 +108,11 @@ export class Links {
 		Object.assign(this, { command, ffmpeg, ffprobe, cookies, most, time, lookup, anywhere });
 	}
 
-	/** Ends what is being fetched. */
+	#isClosed = false;
+
+	/** Ends what is being fetched. Nothing is begun after it. */
 	close() {
+		this.#isClosed = true;
 		for (const end of [...this.#running]) end("the server stops");
 	}
 
@@ -358,6 +361,7 @@ export class Links {
 	}
 
 	#program([command, ...first], args, { signal, time = this.time, heard = () => {}, missing, why = () => null }) {
+		if (this.#isClosed) return Promise.reject(cant("This link can't be fetched: the server stops."));
 		return new Promise((done, fail) => {
 			const child = spawn(command, [...first, ...args], { windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" } });
 			let out = "";

@@ -55,7 +55,7 @@ test("a package learns from what people did before an agent goes on, before it i
 	let rules = "";
 	const agents = new Agents({ rooms, wants, outside, makeHost: () => learning(calls, () => rules), idleAfter: 0, draftLasts: 0 });
 	t.after(async () => {
-		agents.close();
+		await agents.close();
 		await rooms.close();
 	});
 	const gathered = () => calls.filter(({ name }) => name === "habits.gather");

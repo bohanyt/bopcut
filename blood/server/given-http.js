@@ -42,7 +42,7 @@ export function givenHandler(agents, { prefix = "/given" } = {}) {
 				const { do: name, got, asked, ...fields } = await messageOf(request, response);
 				if (typeof name !== "string" || !NAME.test(name) || name.startsWith("media.")) refuse(response, 400, "call", '"do" is the name of a message, as "text.caption". Those of media go to /media.');
 				else if (got !== undefined) {
-					agents.keepGiven(project, name, got);
+					await agents.keepGiven(project, name, got);
 					say(response, 200, { ok: true });
 				} else if (asked?.needs !== undefined) say(response, 200, { ok: true, ...(await agents.neededBy(project, name, fields, asked)) });
 				else say(response, 200, { ok: true, ...(await agents.givenTo(project, name, fields)) });

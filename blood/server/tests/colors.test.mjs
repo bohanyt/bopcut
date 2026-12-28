@@ -74,7 +74,7 @@ test("a message that lacks the colors of a file gets them, and nobody sees that 
 	};
 	const agents = new Agents({ rooms, makeHost: asking, idleAfter: 0, outside, files: new Files({ root, outside, folders: [footage] }) });
 	t.after(async () => {
-		agents.close();
+		await agents.close();
 		await rooms.close();
 	});
 	await agents.tool("do", { ops: [{ do: "new", name: "Film" }, { do: "media.add", path: "leaf.mp4" }] });

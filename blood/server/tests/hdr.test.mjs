@@ -80,7 +80,7 @@ test("one that is brought in is kept as that picture, once", { timeout: 30000, s
 	const outside = new Outside({ root: `${root}/projects` });
 	const agents = new Agents({ rooms, outside, files: new Files({ root: `${root}/projects`, outside, folders: [footage] }) });
 	t.after(async () => {
-		agents.close();
+		await agents.close();
 		await rooms.close();
 	});
 	const add = async (path) => (await agents.tool("do", { ops: [{ do: "media.add", path }] })).results.at(-1);
