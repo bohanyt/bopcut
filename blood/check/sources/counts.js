@@ -1,0 +1,72 @@
+// Counts what a page holds of the things that are not let go by themselves: textures and buffers of the card,
+// decoded frames, sounds and pictures, decoders, and the clocks of the sound. It must be imported before anything
+// that makes them.
+
+const live = { textures: new Map(), buffers: new Set() };
+for (const [make, list] of [["createTexture", live.textures], ["createBuffer", live.buffers]]) {
+	const real = GPUDevice.prototype[make];
+	GPUDevice.prototype[make] = function (settings) {
+		const made = real.call(this, settings);
+		if (make === "createTexture") list.set(made, made.width * made.height * made.depthOrArrayLayers * (/16float/.test(made.format) ? 8 : /32float/.test(made.format) ? 16 : 4));
+		else list.add(made);
+		return made;
+	};
+}
+for (const [kind, list] of [[GPUTexture, live.textures], [GPUBuffer, live.buffers]]) {
+	const real = kind.prototype.destroy;
+	kind.prototype.destroy = function () {
+		list.delete(this);
+		return real.call(this);
+	};
+}
+
+/** Things with an end of their own: each list keeps those that `isOpen` still. */
+const kinds = {
+	frames: { list: new Set(), isOpen: (one) => one.format !== null },
+	sounds: { list: new Set(), isOpen: (one) => one.format !== null },
+	bitmaps: { list: new Set(), isOpen: (one) => one.width > 0 },
+	decoders: { list: new Set(), isOpen: (one) => one.state !== "closed" },
+	clocks: { list: new Set(), isOpen: (one) => one.state !== "closed" },
+};
+const pruned = (kind) => {
+	const { list, isOpen } = kinds[kind];
+	for (const one of list) if (!isOpen(one)) list.delete(one);
+	return list.size;
+};
+const add = (kind, one) => {
+	kinds[kind].list.add(one);
+	// Now and then those that are over are forgotten, so that counting does not keep them itself.
+	if (kinds[kind].list.size % 64 === 0) pruned(kind);
+	return one;
+};
+
+for (const [name, kind] of [["VideoDecoder", "frames"], ["AudioDecoder", "sounds"]]) {
+	const Real = window[name];
+	if (!Real) continue;
+	window[name] = class extends Real {
+		constructor({ output, error }) {
+			super({ output: (one) => output(add(kind, one)), error });
+			add("decoders", this);
+		}
+	};
+}
+for (const [name, kind] of [["VideoFrame", "frames"], ["AudioData", "sounds"]]) {
+	const Real = window[name];
+	if (!Real) continue;
+	const { clone } = Real.prototype;
+	Real.prototype.clone = function () {
+		return add(kind, clone.call(this));
+	};
+	window[name] = new Proxy(Real, { construct: (what, args) => add(kind, new what(...args)) });
+}
+const bitmap = window.createImageBitmap.bind(window);
+window.createImageBitmap = async (...args) => add("bitmaps", await bitmap(...args));
+const Clock = window.AudioContext;
+window.AudioContext = new Proxy(Clock, { construct: (what, args) => add("clocks", new what(...args)) });
+
+/** What is held now: how many of each, and the megabytes of the textures. */
+export function held() {
+	const out = { textures: live.textures.size, textureMB: Math.round([...live.textures.values()].reduce((sum, n) => sum + n, 0) / 1e5) / 10, buffers: live.buffers.size };
+	for (const kind of Object.keys(kinds)) out[kind] = pruned(kind);
+	return out;
+}

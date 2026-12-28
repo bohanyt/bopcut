@@ -92,22 +92,33 @@ class Exact {
 		this.sources.player = this.player;
 		this.sources.use(device);
 		this.room = new Room(film.wasm);
+		/** Milliseconds spent so far: on the frame of the module, on waiting for its sources, on drawing, on reading it back. */
+		this.times = { asking: 0, waiting: 0, drawing: 0, reading: 0 };
 	}
 
 	async draw(seconds) {
-		const { film, room, player, sources } = this;
+		const { film, room, player, sources, times } = this;
+		let at = performance.now();
+		const spent = (what) => {
+			const now = performance.now();
+			times[what] += now - at;
+			at = now;
+		};
 		if (filled(film, room, framesAt(film, tickOf(film, seconds))) === null) throw Error("The film has no such scene.");
 		// What a picture needs is known when it is asked for; a video can want a second round, a text its font.
 		for (let round = 0; ; round++) {
 			player.prepare(film.wasm.memory.buffer, room.at);
+			spent("asking");
 			if (!sources.waiting || round > 20) break;
 			await sources.settled();
+			spent("waiting");
 		}
 		const draw = () => {
 			if (player.lost || !player.again(this.isRead ? this.context.getCurrentTexture() : undefined)) throw Error("The graphics card was lost.");
 		};
 		draw();
 		if (await player.drawer.sure()) draw();
+		spent("drawing");
 		if (!this.isRead) {
 			// The bytes are asked from the card and put on a canvas; what is see-through stands on black, as above.
 			const { width, height, data } = await player.drawer.read();
@@ -115,6 +126,7 @@ class Exact {
 			this.context.putImageData(new ImageData(new Uint8ClampedArray(data.buffer, data.byteOffset, width * height * 4), width, height), 0, 0);
 			this.context.globalCompositeOperation = "destination-over";
 			this.context.fillRect(0, 0, width, height);
+			spent("reading");
 		}
 		return this.canvas;
 	}
@@ -241,7 +253,8 @@ export class Show {
 
 	/** For the checks: what the last picture lacked, and what the drawer did. */
 	get stats() {
-		return { left: this.#player.left, ...this.#player.stats, late: this.#mix.late };
+		const { pictures, videos } = this.#sources;
+		return { left: this.#player.left, ...this.#player.stats, late: this.#mix.late, photos: pictures.count, photoBytes: pictures.bytes, decoders: videos.stats.open, videoFiles: videos.files, soundFiles: this.#mix.files };
 	}
 
 	resize(width, height) {
@@ -341,6 +354,7 @@ export class Show {
 				picture: async (seconds) => new VideoFrame(await exact.draw(from + seconds), { timestamp: 0, alpha: "discard" }),
 				mix: mix && { rate: mix.rate, render: (start, end, more) => mix.render(from + start, from + end, more) },
 			});
+			made.times = { ...exact.times, ...made.times };
 			made.notes = [...made.notes.map((problem) => ({ name: "", problem })), ...exact.sources.notes, ...(mix?.notes ?? [])];
 			return made;
 		} finally {

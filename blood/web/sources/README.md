@@ -67,7 +67,7 @@ const made = await show.export({ file, signal: stop.signal, progress, film: open
 | `bitrate`, `soundBitrate` | Bits a second |
 | `progress(share)`, `signal` | How far, 0 to 1; an `AbortSignal` that stops it |
 
-It answers `{ bytes, type, size, frames, seconds, picture, sound, notes }`. The preview can go on meanwhile. Stopped, failed or with the page closed there is no file, and a file that was there before stays as it was. An export that is stopped is over within a second or so: it waits for the piece of sound at hand. A `writable` of your own is closed only when the film is whole, and aborted otherwise: a server keeps it under another name until it is closed.
+It answers `{ bytes, type, size, frames, seconds, picture, sound, times, notes }`; `times` are the milliseconds each part took. The preview can go on meanwhile. Stopped, failed or with the page closed there is no file, and a file that was there before stays as it was. An export that is stopped is over within a second or so: it waits for the piece of sound at hand. A `writable` of your own is closed only when the film is whole, and aborted otherwise: a server keeps it under another name until it is closed.
 
 H.264 and AAC where the browser has them. Else the next best, and `notes` says so: Chrome on Linux has no AAC and writes Opus.
 
@@ -142,10 +142,34 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 - **Time.** `layer.seconds` is the clock of a model, `layer.time` (ticks, 120,000 a second) that of a video. There is no other clock: the same frame has to give the same picture, in any order.
 - **The same moment** can be asked for several times (`exact` asks until nothing is waiting). What did not change should cost nothing. The reader writes into the same objects each frame, so keep values and not its objects; `layer.clip` is the name to keep things by.
 
+## What stays in memory
+
+A project may have any number of files and clips: what is kept has bounds, and what falls out of them is read again when it is needed. All of it for one `Show`; a `still` or an export has the same once more, until it is over.
+
+| | at most |
+|---|---|
+| video files that are open | those on screen, and the 6 used last |
+| video decoders | those on screen or about to begin, and 6 more for 4 seconds; each with some 8 frames |
+| sound files that are open | those heard, and the 8 used last |
+| of each file, bytes as they lie on the disk | 24 MB |
+| photos and moving pictures, decoded | 384 MB, or what one moment shows |
+| on the graphics card: photos, texts, results that stay the same | 512 MB, or what one moment shows |
+| the project itself | its text, read into the memory of the module: that is the film's, and goes with `film.close()` |
+
+`show.stats` has the numbers of now: `videoFiles`, `decoders`, `soundFiles`, `photos`, `photoBytes`, `kept`, `keptBytes`. `close()` lets go of all of it at once.
+
+A page has one `GPUDevice` for everything that draws: give it to each `Show` with `device`, and shaders are made once.
+
 ## Not yet
 
 - 3D spaces and 3D models: left empty until someone gives `space`.
 
 ## Checks
 
-In [`blood/check/sources`](../../check/sources), all in Chrome with made-up media, by the workflow `blood-sources`: texts, pictures and shapes, video, sound, export, and `show`: real projects through the real module, played, stopped and written to a file.
+In [`blood/check/sources`](../../check/sources), all in Chrome with made-up media, by the workflow `blood-sources`: texts, pictures and shapes, video, sound, export, and with real projects through the real module
+
+- `show`: played, stopped, changed, written to a file; boxes, and a 3D scene with a made-up drawer
+- `letgo`: what is stopped, closed, changed or broken while something is on its way
+- `server`: the files come from [`blood/server`](../../server), and one changes while it is open
+- `keeps`: opened and closed 20 times, and a project of 100 files and 1,000 clips
+- `long`: an export of three minutes, every frame read again, with the time each part takes

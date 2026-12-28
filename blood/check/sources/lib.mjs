@@ -25,12 +25,13 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/ja
 /**
  * Serves `blood/` at `/`, the folder SCRATCH at `/scratch/` and the file-reading package at `/packages/`.
  * A request with `Range` gets that part only, and a `PUT` to `/scratch/out/<name>` writes that file. `asked` counts, for each path, the requests and the bytes read
- * for them until the asker hung up.
+ * for them until the asker hung up. `before(request, response)` may answer first, and then says true.
  */
-export function serve() {
+export function serve({ before = null } = {}) {
 	const asked = new Map();
 	const packages = process.env.PACKAGES;
-	const server = http.createServer((request, response) => {
+	const server = http.createServer(async (request, response) => {
+		if (await before?.(request, response)) return;
 		const { pathname } = new URL(request.url, "http://localhost");
 		const name = decodeURIComponent(pathname);
 		let file = path.join(root, name);
@@ -117,6 +118,31 @@ export async function open(page, { gpu = false } = {}) {
 		throw new Error(`${error}\n${said.join("\n")}`);
 	}
 	return { chrome, tab, said };
+}
+
+/**
+ * What Chrome holds now, in megabytes: `heap` of the page's objects after a clean-up, `page` and `card` the whole
+ * memory of the page's process and of the one that draws, where the system says so (Linux).
+ */
+export async function memoryOf(tab) {
+	tab.gauge ??= await tab.context().newCDPSession(tab);
+	await tab.gauge.send("HeapProfiler.collectGarbage");
+	const { usedSize } = await tab.gauge.send("Runtime.getHeapUsage");
+	const out = { heap: Math.round(usedSize / 1e4) / 100, page: 0, card: 0 };
+	if (process.platform !== "linux") return out;
+	for (const pid of fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
+		try {
+			const kind = /--type=(renderer|gpu-process)/.exec(fs.readFileSync(`/proc/${pid}/cmdline`, "utf8"))?.[1];
+			if (!kind) continue;
+			const size = Number(/VmRSS:\s+(\d+)/.exec(fs.readFileSync(`/proc/${pid}/status`, "utf8"))?.[1] ?? 0) / 1000;
+			// A page kept ready for the next address is a second one: the larger is ours.
+			if (kind === "renderer") out.page = Math.max(out.page, Math.round(size));
+			else out.card += Math.round(size);
+		} catch {
+			// it ended meanwhile
+		}
+	}
+	return out;
 }
 
 /** Writes base64 bytes to SCRATCH/sources/<folder>/<name>. */

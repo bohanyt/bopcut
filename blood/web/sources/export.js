@@ -45,7 +45,7 @@ export async function exportKinds({ width, height, rate = 48000 } = {}) {
 }
 
 /**
- * Makes the file. Answers `{ bytes, type, size, frames, seconds, picture, sound, notes }`: `bytes` is the file
+ * Makes the file. Answers `{ bytes, type, size, frames, seconds, picture, sound, times, notes }`: `bytes` is the file
  * when it was kept in memory, else null; `picture` and `sound` are the kinds that were written.
  *
  * `fps` is the number of frames a second, `seconds` the length: the file has `round(seconds * fps)` frames and
@@ -90,6 +90,9 @@ export async function exportFilm({ width, height, fps = 30, seconds, picture, mi
 	// The sound waits when it is too far ahead of the pictures; `step` lets it look again.
 	let step = () => {};
 	let failure = null;
+	/** Milliseconds: what `picture` took, what the encoder kept waiting, and the mix, which runs beside them. */
+	const times = { pictures: 0, encoding: 0, sound: 0 };
+	const began = performance.now();
 	try {
 		if (file) writable = await file.createWritable();
 		// The file goes through a stream of this module, so that it is this function that decides whether it is kept.
@@ -121,6 +124,7 @@ export async function exportFilm({ width, height, fps = 30, seconds, picture, mi
 						if (failure) return;
 						await sounds.add(piece);
 						at += piece.duration;
+						times.sound = performance.now() - began;
 					}
 					sounds.close();
 				})().catch((e) => {
@@ -131,7 +135,9 @@ export async function exportFilm({ width, height, fps = 30, seconds, picture, mi
 			if (signal?.aborted) throw stopped(signal);
 			if (failure) throw failure;
 			const time = index / fps;
+			let from = performance.now();
 			let image = await picture(time, index);
+			times.pictures += performance.now() - from;
 			if (!image) throw Error(`The picture at ${time.toFixed(2)} s could not be drawn.`);
 			if (even) {
 				even.drawImage(image, 0, 0, w, h);
@@ -141,7 +147,9 @@ export async function exportFilm({ width, height, fps = 30, seconds, picture, mi
 			// A canvas is copied here, so it may be drawn on again; a VideoFrame becomes the sample's and goes with it.
 			const sample = new VideoSample(image, { timestamp: time, duration: 1 / fps });
 			try {
+				from = performance.now();
 				await pictures.add(sample);
+				times.encoding += performance.now() - from;
 			} finally {
 				sample.close();
 			}
@@ -174,5 +182,5 @@ export async function exportFilm({ width, height, fps = 30, seconds, picture, mi
 	else await real?.close?.();
 	progress?.(1);
 	const bytes = writable ? null : new Uint8Array(target.buffer);
-	return { bytes, type: await output.getMimeType().catch(() => "video/mp4"), size: bytes ? bytes.byteLength : written, frames: total, seconds: total / fps, picture: kinds.picture, sound: hasSound ? kinds.sound : null, notes };
+	return { bytes, type: await output.getMimeType().catch(() => "video/mp4"), size: bytes ? bytes.byteLength : written, frames: total, seconds: total / fps, picture: kinds.picture, sound: hasSound ? kinds.sound : null, times, notes };
 }

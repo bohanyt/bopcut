@@ -4,7 +4,7 @@
 //   SCRATCH=<a folder outside the repository, with media/ from make-media.sh and core.wasm> node show-run.mjs
 
 import { open, serve, tally } from "./lib.mjs";
-import { files, project, video } from "./projects.mjs";
+import { files, place, project, T, video } from "./projects.mjs";
 
 /** The number the picture of a second carries. */
 const wanted = (time) => {
@@ -89,6 +89,23 @@ try {
 		await tab.evaluate(([one, list]) => Object.assign(window.check, { text: one, files: list }), [project(), files]);
 		const out = await ask("lose");
 		t.check(out.before?.n === 45 && out.after?.n === 45, "when the card goes away, the same picture comes back from another one", JSON.stringify(out));
+	});
+
+	await part("boxes", async () => {
+		const photo = (params) => project({ words: null, main: [{ type: "image", id: "p", name: "p", mediaId: "still.png", startTime: 0, duration: 3 * T, trimStart: 0, trimEnd: 0, hidden: false, params: { ...place, ...params } }] });
+		const list = [...files, { id: "still.png", width: 64, height: 32 }];
+		// Red left, blue right, twice as wide as high. In a square box of a film of 640 by 360: 360 by 360 in the middle.
+		const points = [[0.2, 0.5], [0.24, 0.05], [0.24, 0.5], [0.45, 0.5], [0.55, 0.5], [0.76, 0.95], [0.8, 0.5]];
+		const named = ([r, g, b]) => (r > 200 && b < 60 ? "red" : b > 200 && r < 60 ? "blue" : r + g + b < 60 ? "black" : `${r},${g},${b}`);
+		const look = async (params) => (await ask("colours", { text: photo(params), files: list, seconds: 1, points })).out.map(named).join(" ");
+		const [free, cover, contain] = [await look({}), await look({ "box.shape": 1, "box.fit": "cover" }), await look({ "box.shape": 1, "box.fit": "contain" })];
+		t.check(free === "red red red red blue blue blue" && cover === "black red red red blue blue black" && contain === "black black red red blue black black", "a photo fills the film, is cut to its box, or stands whole in it", `free: ${free}; cover: ${cover}; contain: ${contain}`);
+	});
+
+	await part("a 3D scene", async () => {
+		const times = [0.25, 1.75, 2.5];
+		const out = await ask("space", { text: project({ words: null, scene: { space: "3d" } }), files, times });
+		t.check(out.stills.join(" ") === times.map(wanted).join(" ") && out.live === wanted(times[0]) && out.calls.made === 4 && out.calls.closed === 4 && out.calls.used === 4, "a 3D scene is drawn by who was given for it, with the pictures of its flat clips", JSON.stringify(out));
 	});
 
 	const bytes = await ask("close");

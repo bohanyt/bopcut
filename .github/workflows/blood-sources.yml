@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [gpu-drawer, blood]
-    paths: ['blood/web/sources/**', 'blood/check/sources/**', 'blood/web/player/**', '.github/workflows/blood-sources.yml']
+    paths: ['blood/web/sources/**', 'blood/check/sources/**', 'blood/web/player/**', 'blood/web/gpu/**', 'blood/server/media-http.js', '.github/workflows/blood-sources.yml']
 
 permissions:
   contents: read
@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [text, pictures, video, sound, export, show, letgo]
+        part: [text, pictures, video, sound, export, show, letgo, server, keeps, long]
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -58,7 +58,7 @@ jobs:
 
       # Frames and sounds of whole projects come from the module of `reel`, as they will in the page.
       - name: Build the module
-        if: contains(fromJSON('["show","letgo"]'), matrix.part)
+        if: contains(fromJSON('["show","letgo","server","keeps","long"]'), matrix.part)
         run: |
           sh ../install-compiler.sh "$RUNNER_TEMP/blood"
           export PATH="$PATH:$(tr '\n' ':' < "$GITHUB_PATH")"
