@@ -42,7 +42,7 @@ class Fake {
 const reply = (status, value) => ({ status, ok: status < 300, json: async () => value });
 
 /** The engine on recordings by their id, with the rules of the real module. What it keeps is in `kept`. */
-async function engine(t, files, { fetched = [reply(200, { ok: true })], slow } = {}) {
+async function engine(t, files, { fetched = [reply(200, { ok: true })], slow, memory } = {}) {
 	const rooms = makeRooms(await tempRoot(t));
 	const agents = new Agents({ rooms, makeHost, idleAfter: 0 });
 	t.after(async () => {
@@ -70,6 +70,7 @@ async function engine(t, files, { fetched = [reply(200, { ok: true })], slow } =
 		start: () => new Fake(slow),
 		fetch: async () => fetched[Math.min(turn++, fetched.length - 1)],
 		pause: 1,
+		memory,
 	});
 	return { speech, kept, read };
 }
@@ -104,6 +105,9 @@ test("speech between music becomes words, each once, and all of the file counts 
 	assert.equal(told[0].stage, "start");
 	assert.equal(told.at(-1).done, 75);
 	assert.equal(speech.now, null);
+	// The words come as they are written, each with how sure the model was.
+	assert.deepEqual(told.flatMap(({ stage, words }) => (stage === "words" ? words : [])), words);
+	assert.ok(words.every(([text, , , sure]) => sure === (text === "five" ? 0.3 : 0.9)), JSON.stringify(words.slice(0, 8)));
 });
 
 test("a language that was asked for is taken, and music alone has no words", TIME, async (t) => {
@@ -146,6 +150,19 @@ test("a stop keeps what was heard, ends the worker, and the next one can begin",
 	assert.equal(kept.length, count, "nothing comes after a stop");
 	assert.ok((await speech.listen({ hear: [{ media: "take", from: until, until: 100 }] }).done).words > 0);
 	assert.deepEqual(covered(kept), [[0, 100]]);
+});
+
+test("how long it takes is known from the last time", TIME, async (t) => {
+	const kept = new Map();
+	const memory = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
+	const hear = [{ media: "take", from: 0, until: 100 }];
+	const { speech } = await engine(t, { take: recording(100, [[0, 100]]) }, { slow: 300, memory });
+	assert.equal(speech.about(hear), null);
+	const lefts = [];
+	await speech.listen({ hear, told: ({ left }) => left !== undefined && lefts.push(left) }).done;
+	assert.ok(lefts.length > 1 && lefts.at(-1) === 0 && lefts[0] >= lefts.at(-2), JSON.stringify(lefts));
+	const speed = Number(kept.get("speech.speed.small"));
+	assert.ok(speed > 1 && speech.about(hear) === Math.round(100 / speed) && speech.about(hear, "base") === null, `${speed}`);
 });
 
 test("one file that can't be read does not stop the others; a model that can't be fetched stops all", TIME, async (t) => {

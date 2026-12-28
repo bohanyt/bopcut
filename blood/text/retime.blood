@@ -144,7 +144,7 @@ priv struct Fix { heard: Vec<str>, written: str }
 /// Changes what texts say. With `"text"` it is all of one text; with `"heard"` and `"written"` it is a word or a few of
 /// them, wherever they are. Words that stay keep their times.
 priv fn fix_words(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
-    check_names(ask, "clip track text word words heard written fixes", false)?
+    check_names(ask, "clip track text word was words heard written fixes", false)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let v = feature.Values.new()
     let fixes = fixes_asked(ask)?
@@ -157,10 +157,15 @@ priv fn fix_words(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
         let new = c.to_owned()
         if feature.has(ask, "word") {
             let nth = field_number(ask, "word")? ?? 0.0
-            let has = std.text.split_whitespace(words_text(c)).len()
+            let all = std.text.split_whitespace(words_text(c))
+            let has = all.len()
             if !feature.has(ask, "text") || nth < 1.0 || nth != std.f64.round(nth) || !write_word(mut new, nth.to_u64(), std.text.join(std.text.split_whitespace(given), " ")) {
                 fail stop("\"word\" is the number of a word in \"${id}\", from 1 to ${has}, and \"text\" what it is to be, as {\"clip\":\"${id}\",\"word\":1,\"text\":\"Halo\"}. An empty \"text\" takes it out, but not the only one.")
             }
+            // Somebody else may have changed the caption since it was read.
+            let was = field_text(ask, "was")? ?? ""
+            let now = all[nth.to_u64() - 1].clone()
+            if !was.is_empty() && was != now { fail stop("Word ${nth.to_u64()} of \"${id}\" is \"${now}\" by now, not \"${was}\". Read it again with text.review.") }
             stay_low(c, mut new, frame_of(p, s))
             v.text("clip", id)
             return step(ask, p, "Fix word", caption_edits(s, c, new), v)?

@@ -1,6 +1,6 @@
 // A worker for tests in place of worker.js, with the same messages and no model. It hears loud sound as
 // speech, one word for every half second: "one", "two" and so on, counted from the start of the sound it
-// is given. Quieter sound is music to it, and below -60 dB there is nothing.
+// is given. It is unsure of every "five". Quieter sound is music to it, and below -60 dB there is nothing.
 const NUMBERS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 const RATE = 16_000;
 const HALF = RATE / 2;
@@ -20,7 +20,7 @@ const does = {
 	},
 	write({ sound, language }) {
 		const words = [];
-		for (let i = 0; (i + 1) * HALF <= sound.length; i++) if (loud(sound, i * HALF, (i + 1) * HALF)) words.push([`${NUMBERS[i % 10]}${language === "id" ? "" : `-${language}`}`, i / 2 + 0.05, i / 2 + 0.45]);
+		for (let i = 0; (i + 1) * HALF <= sound.length; i++) if (loud(sound, i * HALF, (i + 1) * HALF)) words.push([`${NUMBERS[i % 10]}${language === "id" ? "" : `-${language}`}`, i / 2 + 0.05, i / 2 + 0.45, i % 10 === 4 ? 0.3 : 0.9]);
 		return { words, sure: -0.2 };
 	},
 };

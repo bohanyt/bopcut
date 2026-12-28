@@ -27,7 +27,7 @@ Texts, their look, captions from the words of a recording, subtitle files and te
 | `text.list` | `clip`, `track`, `from`, `to` | A line for each text: `cap-1 0.5-1.5: Hello there.`, words that matter in stars |
 | `text.fix` | `heard` and `written`, or `fixes`: `[["their","there"]]` | Writes a word another way wherever it was heard |
 | `text.fix` | `clip`, `text`, `words` | Other words for one text. Words that stay keep their times, and a caption with a word whose time is a guess says so (`approximate`) |
-| `text.fix` | `clip`, `word`, `text` | Another word for the one with that number. It takes its time; an empty `text` takes it out |
+| `text.fix` | `clip`, `word`, `text`, `was` | Another word for the one with that number. It takes its time; an empty `text` takes it out. With `was`, only if that is still the word |
 | `text.review` | `clip`, `track`; `all` | The words of captions the model was unsure of, by clip and number. `all` is for the page: every word as `[number, text, start, end, 0 or 1]` in seconds of the timeline |
 | `text.mark` | `words`, `on`, `color`, `size`, `clip`, `track` | Words that matter, with their own color and size |
 | `text.split` | `clip`, `word` or `at` | Two captions. The second starts with that word (2 is the second) |

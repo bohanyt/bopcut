@@ -32,6 +32,8 @@ test "one word is put right and the others keep their times" {
     assert times(c.project, "cap-1") == before.replace("semua,", "kalian,")
     assert send(mut c, "fix", r#"{"clip":"cap-1","word":2,"text":"kalian semua,"}"#).starts_with("ok") && texts(c.project).starts_with("0.5-1.5 Halo kalian semua, apa | ")
     assert send(mut c, "fix", r#"{"clip":"cap-1","word":3,"text":""}"#).starts_with("ok") && texts(c.project).starts_with("0.5-1.5 Halo kalian apa | ")
+    assert send(mut c, "fix", r#"{"clip":"cap-1","word":1,"was":"halo","text":"Hai"}"#).starts_with("Word 1 of \"cap-1\" is \"Halo\" by now, not \"halo\".")
+    assert send(mut c, "fix", r#"{"clip":"cap-1","word":1,"was":"Halo","text":"Hai"}"#).starts_with("ok")
     assert send(mut c, "fix", r#"{"clip":"cap-3","word":1,"text":""}"#).starts_with("\"word\" is the number of a word in \"cap-3\", from 1 to 1")
     assert send(mut c, "fix", r#"{"clip":"cap-3","word":2,"text":"ya"}"#).starts_with("\"word\" is the number")
     assert send(mut c, "fix", r#"{"clip":"cap-3","word":1}"#).starts_with("\"word\" is the number")

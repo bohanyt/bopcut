@@ -27,26 +27,61 @@ export class Speech {
 	 * - `sound(file, from, until, signal)`: that sound as a Float32Array (sound.js).
 	 * - `keep(file, words, heard)`: `media.words` with `"heard"`.
 	 * - `start()`: a new worker. `models`: the address of the models.
+	 * - `memory`: a storage as `localStorage`, for how fast this computer was the last time.
 	 */
-	constructor({ rules, sound, keep, start = () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }), models = "/models/speech", fetch = globalThis.fetch.bind(globalThis), pause = 500 }) {
-		Object.assign(this, { rules, sound, keep, start, models, fetch, pause });
+	constructor({ rules, sound, keep, start = () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }), models = "/models/speech", fetch = globalThis.fetch.bind(globalThis), pause = 500, memory = null }) {
+		Object.assign(this, { rules, sound, keep, start, models, fetch, pause, memory });
 	}
 
 	/** What is heard now, or null. */
 	now = null;
 
+	/** The models the server has: `[{ id, bytes, here, ready, offered }]`. */
+	async known() {
+		const answer = await this.fetch(this.models);
+		const said = await answer.json().catch(() => ({}));
+		if (!answer.ok) throw Error(said.why ?? "The editor's server does not answer.");
+		return said.models;
+	}
+
+	/** About how many seconds it takes to hear `hear` with `model`, or null before the first time on this computer. */
+	about(hear, model = "small") {
+		const speed = Number(this.#remembered(model));
+		return speed > 0 ? Math.round(lengthOf(hear) / speed) : null;
+	}
+
+	#remembered(model) {
+		try {
+			return this.memory?.getItem(`speech.speed.${model}`);
+		} catch {
+			return null;
+		}
+	}
+
+	/** Keeps how many seconds of sound it heard in one second. */
+	remember(model, speed) {
+		try {
+			this.memory?.setItem(`speech.speed.${model}`, String(Math.round(speed * 100) / 100));
+		} catch {
+			// No room, or not allowed: it is measured again the next time.
+		}
+	}
+
 	/**
 	 * Hears `hear`, the list of `text.hear`. `told(state)` is called as it goes on:
 	 * `{ stage: "model", part, bytes, of, left }`, `{ stage: "start" }`, then
-	 * `{ stage: "listen", file, name, done, of, left }`, all in seconds or bytes.
+	 * `{ stage: "listen", file, name, done, of, left }`, all in seconds or bytes, and
+	 * `{ stage: "words", file, name, words }` with the words of each part once they are kept.
+	 *
+	 * `names` are names and special words that may be said, in one text.
 	 *
 	 * Answers `{ done, stop }`. `done` is `{ heard, words, failed: [{ media, name, why }] }`, and fails with
 	 * `Unheard`. One thing at a time: a second call while the first one runs is refused.
 	 */
-	listen({ hear, language = "", model = "small", told = () => {} }) {
+	listen({ hear, language = "", names = "", model = "small", told = () => {} }) {
 		if (this.now) throw new Unheard("broken", "The editor is listening already.");
 		const ending = new AbortController();
-		const run = new Run(this, { hear, language, model, told, signal: ending.signal });
+		const run = new Run(this, { hear, language, names, model, told, signal: ending.signal });
 		const stop = () => ending.abort(new Unheard("stopped", "Stopped."));
 		const done = run.all().finally(() => {
 			run.close();
@@ -65,7 +100,7 @@ class Run {
 		Object.assign(this, asked);
 		this.speech = speech;
 		this.done = 0;
-		this.of = asked.hear.reduce((sum, { from, until }) => sum + until - from, 0);
+		this.of = lengthOf(asked.hear);
 	}
 
 	async all() {
@@ -96,6 +131,8 @@ class Run {
 			this.done = before + row.until - row.from;
 			this.#tell();
 		}
+		const speed = this.#speed();
+		if (speed) this.speech.remember(this.model, speed);
 		return got;
 	}
 
@@ -160,10 +197,16 @@ class Run {
 		this.#asked.clear();
 	}
 
+	/** Seconds of sound in one second, once enough was heard to say it. */
+	#speed(done = this.done) {
+		const took = (performance.now() - this.began) / 1000;
+		return this.wrote && done > 5 && took > 1 ? done / took : 0;
+	}
+
 	#tell(more = 0) {
 		const done = Math.min(this.of, this.done + more);
-		const took = (performance.now() - this.began) / 1000;
-		this.told({ stage: "listen", file: this.file.media, name: this.file.name ?? this.file.media, done, of: this.of, ...(done > 5 && took > 2 && { left: Math.round(((this.of - done) / done) * took) }) });
+		const speed = this.#speed(done);
+		this.told({ stage: "listen", file: this.file.media, name: this.file.name ?? this.file.media, done, of: this.of, ...(speed > 0 && { left: Math.round((this.of - done) / speed) }) });
 	}
 
 	/** One entry of `hear`. Answers how many words there were. */
@@ -237,18 +280,21 @@ class Run {
 
 	async #write(file, media, sound, from, { from: start, until, hear: [a, b] }) {
 		const own = cut(sound, from, a, b);
-		const { words, sure } = await this.#ask("write", { sound: own, language: file.language || file.found });
+		const { words, sure } = await this.#ask("write", { sound: own, language: file.language || file.found, names: this.names });
 		// It is asked only in doubt: the answer costs as much as the words.
 		const nobody = sure < -1 && !file.never ? (await this.#ask("doubt", { sound: own })).nobody : 0;
 		const clean = await this.speech.rules("heard", {
 			from: start, until, hear: [a, b], step: FINE, levels: levels(own, RATE, FINE),
-			segments: [{ nobody: nobody ?? 0, sure, words: words.map(([text, s, e]) => [text, round(a + s), round(a + e)]) }],
+			segments: [{ nobody: nobody ?? 0, sure, words: words.map(([text, s, e, chance]) => [text, round(a + s), round(a + e), ...(Number.isFinite(chance) ? [Math.round(chance * 100) / 100] : [])]) }],
 		});
 		this.signal.throwIfAborted();
 		await this.speech.keep(media, clean.words, clean.heard);
 		file.words += clean.words.length;
+		this.wrote = true;
+		if (clean.words.length) this.told({ stage: "words", file: media, name: this.file.name ?? media, words: clean.words });
 	}
 }
 
+const lengthOf = (hear) => hear.reduce((sum, { from, until }) => sum + until - from, 0);
 const round = (x) => Math.round(x * 1000) / 1000;
 const cut = (sound, from, a, b) => sound.slice(Math.round((a - from) * RATE), Math.round((b - from) * RATE));
