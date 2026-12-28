@@ -1,4 +1,4 @@
-Zooms, shakes, moves; ways in and out.
+Zooms, shakes, moves over time; how a clip comes and goes.
 == animation.zoom
 Goes closer on one clip, from 4 s of the video for 3 s. It keeps its place, also in a split layout, and the others stay:
 {"do":"animation.zoom","clip":"take","from":4,"seconds":3,"amount":140,"ease":1}

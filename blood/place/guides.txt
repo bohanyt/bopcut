@@ -1,4 +1,4 @@
-Where a picture is: size, turn, layers.
+Where things are in the picture: place, size, turn, layers.
 == place.set
 Where a clip is, in pixels from the middle of the frame, y down. A title near the top, a picture at half its size:
 {"do":"place.set","clip":"title","x":0,"y":-600}
