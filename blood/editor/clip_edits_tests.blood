@@ -137,3 +137,16 @@ test "the name of a compound clip is that of its scene" {
     assert p.app.scene().clip("c2") is .Some(c) && c.name == "Intro card two"
     assert p.app.work.project.scene("inner") is .Some(inside) && inside.name == "Intro card two"
 }
+
+test "from the menu a clip goes with another one, and is let go" {
+    let main = track_json("m", "", "video", [clip_json(1, "one", video("m1"), 0, 4000), clip_json(2, "two", video("m1"), 5000, 4000)])
+    let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [track_json("t", "", "text", [clip_json(3, "words", TEXT, 0, 9000)])], main, [])]))
+    p.choose(clip(0, 3), "attach")
+    let laid = p.app.lay_out()
+    assert laid.about == "Attach to…" && laid.menu.len() == 3 && laid.menu[0].label == "one" && laid.menu[1].side == "0:05.0" && laid.menu[2].label == "A new controller"
+    p.command("with c2")
+    assert p.app.menu is .None && p.app.work.undo_label() == .Some("Attach")
+    assert p.app.scene().clip("c3") is .Some(c) && c.links.attached is .Some(a) && a.to == ["c2"]
+    p.choose(clip(0, 3), "with none")
+    assert p.app.scene().clip("c3") is .Some(c) && c.links.attached is .None && p.app.work.undo_label() == .Some("Detach")
+}

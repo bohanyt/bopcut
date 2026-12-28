@@ -158,10 +158,10 @@ function some(names, most = 20) {
 }
 
 /** The file of a project with nothing in it. Gaps on its main track close by themselves. */
-export function emptyProject({ id, name, width, height, fps = 30, now = new Date().toISOString() }) {
+export function emptyProject({ id, name, auto = false, width, height, fps = 30, now = new Date().toISOString() }) {
 	return JSON.stringify({
 		version: 31,
-		metadata: { id, name, duration: 0, createdAt: now, updatedAt: now },
+		metadata: { id, name, ...(auto && { autoNamed: true }), duration: 0, createdAt: now, updatedAt: now },
 		scenes: [
 			{
 				id: "s",
@@ -523,7 +523,7 @@ export class Agents {
 			const id = n === 1 ? base : `${base}-${n}`;
 			if (taken.has(id)) continue;
 			try {
-				await this.rooms.create(id, emptyProject({ id, name: name.trim(), width: size[0], height: size[1], fps }));
+				await this.rooms.create(id, emptyProject({ id, name: name.trim(), auto: op.name === undefined, width: size[0], height: size[1], fps }));
 			} catch (error) {
 				// Somebody made it in this moment: the next name is free.
 				if (error?.kind === "taken") continue;

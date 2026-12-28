@@ -5,7 +5,7 @@ import { bringFromFolder, canOpenFolders, folderParts, goInto, isInFolder, openF
 import { media, SECOND } from "./media.js";
 import { openLinks } from "./links.js";
 import { FOR_SERVER } from "./open-file.js";
-import { isProjectFile, isShared, openProjectFile, takeIn } from "./projects.js";
+import { cannotOpen, isProjectFile, isShared, openProjectFile, takeIn } from "./projects.js";
 import { findAgain } from "./tile-menu.js";
 import { openTrimmer } from "./trimmer.js";
 import { say } from "./words.js";
@@ -99,7 +99,7 @@ export async function bringIn(files) {
 		try {
 			await takeIn(file);
 		} catch (error) {
-			send({ kind: "note", text: `Can't open ${file.name}: ${error.message}` });
+			send({ kind: "note", text: cannotOpen(file.name, error) });
 		}
 	}
 }

@@ -1,0 +1,67 @@
+/// The part of the tab for going with another clip: a list of the clips it can go with, and of nothing. The menu of a
+/// clip has the same.
+namespace place
+
+/// In the list, the entry for a clip nobody sees that only moves others.
+priv const NEW_CONTROLLER: str = "controller"
+
+/// The clip that all of these go with, "none" when they go with nothing, and "" when they differ.
+priv fn leader_of(s: project.Scene, ids: Vec<str>) -> str {
+    let out = ""
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        let mine = if c.links.attached is .Some(a) { if a.to.len() == 1 { a.to[0].clone() } else { "" } } else { "none" }
+        if mine.is_empty() || (!out.is_empty() && out != mine) { return "" }
+        out = mine
+    }
+    out
+}
+
+/// Its name, or its words, on the list.
+priv fn listed_name(c: project.Clip) -> str {
+    let own = c.name.trim()
+    if !own.is_empty() { return own.clone() }
+    let content = c.params.text("content") ?? ""
+    let words = content.trim()
+    if words.is_empty() { c.id.clone() } else { words.clone() }
+}
+
+priv fn attached_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>) {
+    if ids.any({ id => if s.clip(id) is .Some(c) { is_on_point(c) } else { false } }) { return }
+    let leaders = timeline.leaders_for(s, ids)
+    let now = leader_of(s, ids)
+    // It plays at another time by now, and still leads.
+    if now != "none" && !now.is_empty() && !leaders.contains(now) && s.clip(now).is_some() { leaders.push(now.clone()) }
+    let items: Vec<animation.Item> = [animation.item("none", "Nothing", "Tidak ada")]
+    let used: Vec<str> = []
+    for id in leaders {
+        let c = s.clip(id) ?? continue
+        let name = listed_name(c)
+        // Two of one name are told apart by when they begin.
+        let shown = if used.contains(name) { "${name}, ${animation.num(std.f64.round(c.start.to_seconds() * 10.0) / 10.0)} s" } else { name.clone() }
+        used.push(name)
+        items.push(animation.item(id, shown, shown))
+    }
+    items.push(animation.item(NEW_CONTROLLER, "A new controller", "Pengendali baru"))
+    sheet.choice("goesWith", "Goes with", "Ikut klip", now, items)
+}
+
+/// What was chosen in the list. The clips stay where they are seen at the playhead.
+priv fn go_with(mut t: animation.Turn, ask: std.json.DocNode, sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, to: str, at: tempo.Time) -> feature.Reply fails { animation.Stop } {
+    if to == "none" {
+        for id in ids {
+            let c = s.clip(id) ?? continue
+            if c.links.attached.is_some() { say_plainly(mut t, "detach", for_one(c, s, at))? }
+        }
+        return t.done("Detach")
+    }
+    if to != NEW_CONTROLLER && !timeline.leaders_for(s, ids).contains(to) { fail sheet.stop("It can't go with that clip.", "Tidak bisa ikut klip itu.") }
+    let v = animation.for_clips(s, ids)
+    v.text("to", to)
+    let all = ids.clone()
+    if to != NEW_CONTROLLER { all.push(to.clone()) }
+    let there = !all.any({ id => if s.clip(id) is .Some(c) { at < c.start || at >= c.end() } else { true } })
+    if there { v.json("at", animation.exact(at.to_seconds())) }
+    tell(mut t, ask, "attach", v)?
+    t.done("Attach")
+}

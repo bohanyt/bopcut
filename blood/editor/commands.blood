@@ -15,6 +15,8 @@ pub enum Command {
     Speeds, Speed { rate: f64 }
     /// Another page: rolling, slipping and sliding, and taking one of them in hand.
     Fines, Take { hand: Hand, once: bool }
+    /// Another page: the clips it can go with. Its lines, and Detach, carry the clip in their key, see `GO_WITH`.
+    Leaders, GoWith
     Reverse, Rename, Delete
     /// The row of the cameras of a multicam clip.
     Angles
@@ -66,17 +68,17 @@ priv fn Editor.view_items(s: Editor) -> Vec<Item> {
 /// How many frames the far nudge goes.
 const FAR_NUDGE: i64 = 5
 
-/// What a menu is about: a clip, its speed, its fine trims, or the track `id` at a time. A track without an id is the empty
+/// What a menu is about: a clip, its speed, its fine trims, whom it goes with, or the track `id` at a time. A track without an id is the empty
 /// ground below them all.
 @derive(Eq, Show)
-pub enum About { Clip { id: str }, Speed { id: str }, Fine { id: str }, Track { id: str, at: i64 }, Gear, Project, View }
+pub enum About { Clip { id: str }, Speed { id: str }, Fine { id: str }, Leaders { id: str }, Track { id: str, at: i64 }, Gear, Project, View }
 
 /// One line of a menu. `side` is its key, or what holds now. A command that is not `on` is grey.
 struct Item { key: str, label: str, side: str = "", on: bool = true, does: Command }
 
 fn Editor.items(s: Editor, about: About) -> Vec<Item> {
     match about {
-        .Clip(id) => s.clip_items(id), .Speed(id) => s.speed_items(id), .Fine(id) => s.fine_items(id), .Track { id, at } => s.track_items(id, at)
+        .Clip(id) => s.clip_items(id), .Speed(id) => s.speed_items(id), .Fine(id) => s.fine_items(id), .Leaders(id) => s.leader_items(id), .Track { id, at } => s.track_items(id, at)
         .Gear => s.gear_items(), .Project => s.project_items(), .View => s.view_items()
     }
 }
@@ -103,9 +105,30 @@ priv fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     if c.content is .Video(_) | .Sound(_) { out.push(Item { key: "reverse", label: "Reverse", does: .Reverse }) }
     if s.is_piece(id) { out.push(Item { key: "angles", label: "Angles", side: if s.angles_shut { "" } else { "now" }, does: .Angles }) }
     if s.can_fine(id, .Roll) || s.can_fine(id, .Slip) { out.push(Item { key: "fine", label: "Fine trim", does: .Fines }) }
+    let goes = c.links.attached is .Some(_)
+    if goes { out.push(Item { key: "${GO_WITH}none", label: "Detach", does: .GoWith }) } else if s.leads(id).len() > 0 { out.push(Item { key: "attach", label: "Attach to…", does: .Leaders }) }
     out.push(Item { key: "rename", label: "Rename", does: .Rename })
     out.push(Item { key: "delete", label: "Delete", side: s.key_of("delete"), does: .Delete })
     out
+}
+
+/// Before the id in the key of a line that lets the selected clips go with a clip.
+const GO_WITH: str = "with "
+
+/// The clips that the selected ones can go with.
+priv fn Editor.leads(s: Editor, id: str) -> Vec<str> { timeline.leaders_for(s.scene(), if s.picked.is_empty() { [id.clone()] } else { s.picked.items() }) }
+
+priv fn Editor.leader_items(s: Editor, id: str) -> Vec<Item> {
+    let out: Vec<Item> = []
+    for one in s.leads(id) { if s.scene().clip(one) is .Some(c) { out.push(Item { key: "${GO_WITH}${one}", label: s.clip_name(c), side: clock_text(c.start.ticks), does: .GoWith }) } }
+    out.push(Item { key: "${GO_WITH}controller", label: "A new controller", does: .GoWith })
+    out
+}
+
+/// Lets the selected clips go with this one, or with nothing, as the list in the tab for place and size does.
+fn Editor.go_with(mut s: Editor, to: str) {
+    s.menu = .None
+    s.panel_did(Did { place: "settings", feature: "place", does: "typed", key: "goesWith", text: to.clone(), held: false })
 }
 
 priv fn Editor.paste_item(s: Editor) -> Item { Item { key: "paste", label: "Paste", side: s.key_of("paste"), on: s.copied.is_some(), does: .Paste } }
@@ -195,11 +218,12 @@ fn Editor.choose(mut s: Editor, c: Command) {
     let at: i64 = -1
     if menu is .Some(m) {
         match m.about {
-            .Clip(id) | .Speed(id) | .Fine(id) => clip = id.clone()
+            .Clip(id) | .Speed(id) | .Fine(id) | .Leaders(id) => clip = id.clone()
             .Track { id, at: here } => { track = id.clone(); at = here }
             .Gear | .Project | .View => {}
         }
         if c == .Speeds { s.menu = .Some(Menu { about: .Speed { id: clip }, x: m.x, y: m.y }); return }
+        if c == .Leaders { s.menu = .Some(Menu { about: .Leaders { id: clip }, x: m.x, y: m.y }); return }
         if c == .Fines { s.menu = .Some(Menu { about: .Fine { id: clip }, x: m.x, y: m.y }); return }
     }
     match c {
@@ -218,7 +242,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .LineUp => s.press_sound("lineUp")
         .Multicam => s.press_sound("multicam")
         .ReturnSound => s.move_sound(false)
-        .Speeds | .Fines => {}
+        .Speeds | .Fines | .Leaders | .GoWith => {}
         .Take { hand, once } => {
             if once { s.pick(clip, false) }
             s.take_hand(hand, once)

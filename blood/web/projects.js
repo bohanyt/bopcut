@@ -23,9 +23,9 @@ import { say } from "./words.js";
 const NOT_IN_NAMES = /[\\/:*?"<>|\p{Cc}]+/gu;
 /** About a step of the person that the server or another writer's step undid. */
 const ABOUT_STEP = {
-	refused: "was taken back",
-	setAside: "was set aside",
-	openLost: "could not go on",
+	refused: ["was taken back", "dibatalkan"],
+	setAside: ["was set aside", "disisihkan"],
+	openLost: ["could not go on", "tidak bisa dilanjutkan"],
 };
 
 /** This tab's place at the project of a server (server/seat.js), and where that is. */
@@ -41,7 +41,7 @@ let trouble = null;
 export async function openProject(text, files = []) {
 	const opened = await openText(text);
 	if (!opened.ok) {
-		send({ kind: "note", text: `Can't open the project. ${opened.why}` });
+		send({ kind: "note", text: `${say("Can't open the project.", "Proyek ini tidak bisa dibuka.")} ${opened.why}` });
 		return false;
 	}
 	leave();
@@ -49,6 +49,9 @@ export async function openProject(text, files = []) {
 	addFiles(files);
 	return true;
 }
+
+/** Why a file did not come in, in a line. */
+export const cannotOpen = (name, error) => `${say(`Can't open ${name}`, `${name} tidak bisa dibuka`)}: ${error.message}`;
 
 /** Files that hold a project: its text, or the project with its media, which the server opens. */
 export const isProjectFile = (file) => /\.(json|bopcut)$/i.test(file.name);
@@ -61,7 +64,7 @@ export async function openProjectFile(file) {
 		location.search = `?shared=${encodeURIComponent(id)}`;
 		return true;
 	} catch (error) {
-		send({ kind: "note", text: `Can't open ${file.name}: ${error.message}` });
+		send({ kind: "note", text: cannotOpen(file.name, error) });
 		return false;
 	}
 }
@@ -92,7 +95,7 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 	} catch (error) {
 		shut(host.module?.window);
 		setTrouble(null);
-		send({ kind: "note", text: `Can't open the project. ${error.message}` });
+		send({ kind: "note", text: `${say("Can't open the project.", "Proyek ini tidak bisa dibuka.")} ${error.message}` });
 		return false;
 	}
 	leave();
@@ -252,13 +255,16 @@ function sendFile(address, file) {
 	return new Promise((resolve, reject) => {
 		const request = new XMLHttpRequest();
 		let told = Date.now();
+		let said = false;
 		request.upload.onprogress = ({ loaded, total }) => {
 			if (Date.now() - told < 1000) return;
 			told = Date.now();
+			said = true;
 			send({ kind: "note", text: `${file.name}: ${Math.floor((loaded / total) * 100)}%` });
 		};
-		request.onerror = () => reject(Error("the server can't be reached"));
+		request.onerror = () => reject(Error(say("the server can't be reached", "server tidak bisa dihubungi")));
 		request.onload = () => {
+			if (said) send({ kind: "note", text: "" });
 			const answer = request.response;
 			if (answer?.ok) resolve(answer);
 			else reject(Error(answer?.why ?? `the server answered ${request.status}`));
@@ -366,7 +372,7 @@ function hear(from, { kind, why, label, got }) {
 					() => {
 						if (from !== seat || !trouble) return;
 						setTrouble(null);
-						send({ kind: "note", text: "Connected again." });
+						send({ kind: "note", text: say("Connected again.", "Tersambung lagi.") });
 					},
 					() => {},
 				),
@@ -377,7 +383,7 @@ function hear(from, { kind, why, label, got }) {
 	// It stopped for good: another version, a project that is gone.
 	if (from.stopped) setTrouble(why);
 	const about = ABOUT_STEP[kind];
-	send({ kind: "note", text: about ? `"${label}" ${about}. ${why}` : why });
+	send({ kind: "note", text: about ? `"${label}" ${say(...about)}. ${why}` : why });
 }
 
 function setTrouble(line) {
@@ -454,20 +460,20 @@ export function offerSaves() {
 /** Asks the server to store the project now. It stores it by itself too. */
 async function saveShared() {
 	const address = `${shared.base}/${encodeURIComponent(shared.id)}/save`;
-	let why = "The server can't be reached.";
+	let why = say("The server can't be reached.", "Server tidak bisa dihubungi.");
 	try {
 		const response = await fetch(address, { method: "POST", cache: "no-store" });
 		const line = (await response.text()).split("\n", 1)[0];
 		const head = JSON.parse(line);
 		if (response.ok && head.ok !== false) {
-			send({ kind: "note", text: "Stored on the server" });
+			send({ kind: "note", text: say("Stored on the server", "Tersimpan di server") });
 			return;
 		}
 		why = head.why ?? why;
 	} catch {
 		// The reason above.
 	}
-	send({ kind: "note", text: `Not saved. ${why}` });
+	send({ kind: "note", text: `${say("Not saved.", "Belum tersimpan.")} ${why}` });
 }
 
 function save() {
@@ -477,5 +483,5 @@ function save() {
 	const plain = title.replace(NOT_IN_NAMES, " ").replace(/\s+/g, " ").trim();
 	const name = `${plain || "project"}.json`;
 	saveAs(new Blob([text], { type: "application/json" }), name);
-	send({ kind: "note", text: `Saved ${name}` });
+	send({ kind: "note", text: say(`Saved ${name}`, `${name} tersimpan`) });
 }

@@ -1,0 +1,23 @@
+/// Going with another clip from the list in the tab.
+namespace place
+
+test "the list has the clips something can go with, and says what it goes with now" {
+    let c = alone()
+    let said = match message(c.project, "panel", asked(r#""hey""#, 0, "")) { .Says { values, .. } => values.clone(), _ => "" }
+    assert tab_of(c, r#""hey""#).contains("|choice goesWith=none|")
+    assert said.contains(r#"{"key":"none","label":"Nothing"},{"key":"box","label":"box"},{"key":"head","label":"head"},{"key":"photo","label":"photo"},{"key":"clip","label":"clip"},{"key":"controller","label":"A new controller"}]"#)
+    let was = where_is(c, "hey", 0.0)
+    assert wrote(mut c, r#""hey""#, "goesWith", "photo") == "ok Attach" && where_is(c, "hey", 0.0) == was
+    assert tab_of(c, r#""hey""#).contains("|choice goesWith=photo|") && !tab_of(c, r#""song""#).contains("goesWith")
+    // Two that differ, and the one that leads can't follow back.
+    assert tab_of(c, r#""hey","box""#).contains("|choice goesWith=|") && timeline.leaders_for(c.project.scenes[0], ["photo"]) == ["box", "head", "clip", "next"]
+    assert wrote(mut c, r#""photo""#, "goesWith", "hey") == "It can't go with that clip."
+    assert wrote(mut c, r#""hey""#, "goesWith", "none") == "ok Detach" && clip(c, "hey").links.attached.is_none() && where_is(c, "hey", 0.0) == was
+}
+
+test "a new controller from the list leads all the clips that are selected" {
+    let c = alone()
+    assert wrote(mut c, r#""box","head""#, "goesWith", "controller") == "ok Attach"
+    let to: Vec<str> = if clip(c, "box").links.attached is .Some(a) { a.to.clone() } else { [] }
+    assert to.len() == 1 && clip(c, "head").links.attached is .Some(b) && b.to == to && clip(c, to[0]).name == "Controller"
+}

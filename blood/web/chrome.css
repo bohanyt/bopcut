@@ -85,7 +85,9 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 .room button:not(.signed):hover { background: var(--button-hover); }
 .room .space { flex: 1 1 0; }
 #head { gap: 2px; padding: 0 var(--gap); background: var(--header); border-bottom: 1px solid var(--line); }
-#head .plain { flex: 0 1 auto; min-width: 0; padding: 0 var(--gap); font: 500 var(--text) system-ui, sans-serif; }
+/* The name of the project looks like a text until the pointer or the keys are on it. */
+#head input { flex: 0 1 auto; field-sizing: content; box-sizing: border-box; min-width: 48px; max-width: min(40vw, 420px); height: var(--control); padding: 0 var(--gap); border: 0; border-radius: var(--radius); background: none; color: var(--ink); font: 500 var(--text) system-ui, sans-serif; text-overflow: ellipsis; user-select: text; }
+#head input:is(:hover, :focus) { background: var(--field); }
 #head [data-key="lang"] { min-width: var(--control); color: var(--quiet); font: 600 11px system-ui, sans-serif; letter-spacing: 0.06em; }
 #head [data-key="lang"]:hover { color: var(--ink); }
 
@@ -560,7 +562,10 @@ body:has(#trimmer:not([hidden])) #handles { visibility: hidden; }
 #export .panel[inert] { opacity: var(--off); }
 #export footer { display: flex; align-items: center; flex: none; gap: var(--edge); padding: var(--edge) var(--dialog-pad); border-top: 1px solid var(--line); }
 #export footer .line { flex: 1; min-width: 0; color: var(--quiet); overflow-wrap: anywhere; }
-#export progress { flex: 2; height: 4px; accent-color: var(--accent); }
+#export progress { flex: 2; height: 4px; appearance: none; border: 0; border-radius: 2px; background: var(--button-pressed); overflow: hidden; }
+#export progress::-webkit-progress-bar { background: none; }
+#export progress::-webkit-progress-value { background: var(--accent); }
+#export progress::-moz-progress-bar { background: var(--accent); }
 #export button.go:not(.signed, .key), #head [data-key="export"] { flex: none; padding: 0 var(--dialog-pad); border-radius: var(--radius); background: var(--accent); font-weight: 600; }
 #export button.go:not(.signed, .key):hover, #head [data-key="export"]:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
 #head [data-key="export"][aria-disabled="true"] { opacity: var(--off); background: var(--accent); }

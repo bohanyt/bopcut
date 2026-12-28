@@ -60,8 +60,14 @@ priv fn cut_parts(mut sheet: Sheet, p: project.Project, open_id: str) {
     sheet.title("cuts", "Cuts of this project", "Potongan di proyek ini")
     for s in p.scenes {
         if s.is_compound() { continue }
-        sheet.button("open:${s.id}", if s.name.is_empty() { s.id.clone() } else { s.name.clone() }, if s.id == open_id { "now" } else { "" }, true)
+        let called = shown_name(sheet, s)
+        sheet.button("open:${s.id}", if called.is_empty() { s.id.clone() } else { called }, if s.id == open_id { "now" } else { "" }, true)
     }
+}
+
+/// The first cut has a name nobody gave it: it is said in the person's language.
+priv fn shown_name(sheet: Sheet, s: project.Scene) -> str {
+    if s.is_main && s.name == "Main scene" { sheet.say("Main scene", "Scene utama") } else { s.name.clone() }
 }
 
 priv fn frame_parts(mut sheet: Sheet, p: project.Project, s: project.Scene) {
@@ -75,7 +81,7 @@ priv fn frame_parts(mut sheet: Sheet, p: project.Project, s: project.Scene) {
         sheet.button("delete", gone, "", true)
     }
     let name = feature.Values.new()
-    name.text("side", s.name)
+    name.text("side", shown_name(sheet, s))
     let called = sheet.say("Name of this cut", "Nama potongan ini")
     sheet.put("field", "name", called, move name)
     sheet.title("size", "Size of the video", "Ukuran video")

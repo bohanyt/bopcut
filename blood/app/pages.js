@@ -44,7 +44,7 @@ export function pagesHandler(agents, { program, packages }) {
 			const room = await rooms.open(fresh);
 			if (!room.listeners.size && !room.delivered) return fresh;
 		}
-		const made = await agents.tool("do", { ops: [{ do: "new", name: "Untitled" }] }, "page");
+		const made = await agents.tool("do", { ops: [{ do: "new" }] }, "page");
 		if (!made.ok) throw Error(made.why ?? made.text);
 		const known = new Set(await rooms.list());
 		fresh = /project=([\w-]+)/.exec(made.text)?.[1] ?? null;
