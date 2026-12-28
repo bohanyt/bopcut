@@ -1,11 +1,11 @@
 // Some presses can't be done by a feature alone: a clip has to be heard first, or a picture taken out of a video.
 // The answer says so and has the message to send then: `{ needs, clips, settings, media, time, send }`
 // (sound/README.md, "What has to be heard first", and scenes/README.md for covers).
-import { onMade, openFilm, projectHost, report, send, wake } from "./bridge.js";
+import { onMade, openFilm, projectHost, report, send } from "./bridge.js";
 import { Reader, Room } from "./frame/read.js";
 import { withFrame } from "./frames.js";
 import { addressOf, media, SECOND } from "./media.js";
-import { giveBack, givenBy, sharedSeat, takeIn } from "./projects.js";
+import { post, takeIn } from "./projects.js";
 import { say } from "./words.js";
 
 /** A clip is measured so often at most, each time at the volume its answer asks for. */
@@ -16,7 +16,8 @@ let working = false;
 
 export function fillNeeds() {
 	onMade(({ ok, got }) => {
-		if (!ok || !got?.send?.do || working) return;
+		// A search has its own way (finding.js).
+		if (!ok || !got?.send?.do || got.finding || working) return;
 		working = true;
 		// The answer comes in the middle of a frame.
 		setTimeout(async () => {
@@ -46,6 +47,10 @@ async function fill({ needs = [], clips = [], settings, media: file, time, send:
 		if (!found) throw Error(say("There is no steady beat in it.", "Tidak ada ketukan yang tetap."));
 		Object.assign(fields, { at: found.at, bar: found.bar });
 	}
+	if (needs.includes("places")) {
+		note(say("Listening", "Mendengarkan"));
+		fields.places = await placesFor(clips);
+	}
 	if (!needs.includes("measured")) {
 		if (goOn()) await post(name, fields);
 		return;
@@ -62,17 +67,6 @@ async function fill({ needs = [], clips = [], settings, media: file, time, send:
 			known.tries = [...(known.tries ?? []), [louder, again?.lufs ?? known.lufs]];
 		}
 	}
-}
-
-/** Sends a message as the person's step, and answers what it gave. */
-async function post(name, fields) {
-	const { fields: filled, after } = await givenBy(name, fields);
-	const seat = sharedSeat();
-	const answer = seat ? seat.message(name, filled, after) : projectHost().message(name, filled, after, "forced");
-	wake();
-	if (!answer.ok) throw Error(answer.why);
-	giveBack(name, answer.got);
-	return answer.got;
 }
 
 /** The sounds of the open scene: a list for each stretch of ticks. The preview has its own, and asks anew after it. */
@@ -131,8 +125,34 @@ async function loudnessOf(clip, { settings, louder = 0 } = {}) {
 }
 
 /** The beats of the file a clip plays, in seconds of the file. */
-async function beatsOf(clip) {
-	const [{ Mix }, { beats }] = await ears();
+const beatsOf = async (clip) => wholeFile(clip, (await ears())[1].beats);
+
+/** Where the files of these clips began, on a clock they share. */
+async function placesFor(clips) {
+	const { printOf } = await import("./sound/align.js");
+	const prints = {};
+	const places = {};
+	for (const clip of clips) {
+		const print = await wholeFile(clip, printOf);
+		if (print) prints[clip] = print;
+		else places[clip] = { why: "no-sound" };
+	}
+	const worker = new Worker(new URL("./places.js", import.meta.url), { type: "module" });
+	try {
+		const found = await new Promise((resolve, reject) => {
+			worker.onmessage = ({ data }) => resolve(data);
+			worker.onerror = (event) => reject(Error(event.message || say("It can't be compared.", "Tidak bisa dibandingkan.")));
+			worker.postMessage(prints);
+		});
+		return { ...found, ...places };
+	} finally {
+		worker.terminate();
+	}
+}
+
+/** Gives `hear` the sound of the file a clip plays, from its start and piece by piece. Null when it plays none. */
+async function wholeFile(clip, hear) {
+	const [{ Mix }] = await ears();
 	const film = openFilm();
 	const sounds = soundsOf(film);
 	const sound = sounds.at(0, Math.ceil(film.seconds * SECOND)).find((one) => one.clip === clip);
@@ -146,7 +166,7 @@ async function beatsOf(clip) {
 		if (!seconds) throw Error(mix.notes[0]?.problem ?? say("It can't be read.", "Filenya tidak bisa dibaca."));
 		whole.duration = seconds * SECOND;
 		whole.points = { count: 2, time: (i) => i * whole.duration, gain: () => 1, media: (i) => i * whole.duration };
-		return await beats(mix.render(0, seconds));
+		return await hear(mix.render(0, seconds), { rate: mix.rate });
 	} finally {
 		mix.close();
 	}

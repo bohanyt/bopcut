@@ -1,6 +1,7 @@
 // The picture and the sound of the film under the playhead, as it is exported: the open scene in a canvas
 // (sources/show.js). While it plays, the playhead follows the sound.
-import { openFilm, picked, ready, send } from "./bridge.js";
+import { openFilm, ready, send, where } from "./bridge.js";
+import { hearLevels, levelsPlay, showLevels } from "./levels.js";
 import { addressOf, media, SECOND } from "./media.js";
 import { sendQuick } from "./quick.js";
 import { Show } from "./sources/show.js";
@@ -26,6 +27,9 @@ export class Screen {
 	/** The state of the parts when the selected texts were measured last, and whether that is to come. */
 	#chrome = -1;
 	#measures = false;
+	/** The context that plays, and the volume of the preview in it. */
+	#speaker = null;
+	#silent = false;
 
 	/** Answers a screen in this box. Fails where the browser has no graphics card to draw films with. */
 	static async open(inside) {
@@ -35,6 +39,30 @@ export class Screen {
 	constructor(inside, device) {
 		this.#inside = inside;
 		this.#device = device;
+		showLevels().catch((error) => console.info(`No meter: ${error.message}`));
+	}
+
+	/** Where the sound goes: the meter hears it as it is, the loudspeaker as loud as the preview is. */
+	#output(context) {
+		if (this.#speaker?.context !== context) {
+			const all = new GainNode(context);
+			const loud = new GainNode(context, { gain: this.#silent ? 0 : 1 });
+			all.connect(loud).connect(context.destination);
+			this.#speaker = { context, all, loud };
+			hearLevels(context, all).catch((error) => console.info(`No meter: ${error.message}`));
+		}
+		return this.#speaker.all;
+	}
+
+	/** The preview is silent while somebody records a voice. */
+	mute(on) {
+		this.#silent = on;
+		if (this.#speaker) this.#speaker.loud.gain.value = on ? 0 : 1;
+	}
+
+	/** The second that is seen and heard now. */
+	get clock() {
+		return this.#show?.time ?? 0;
 	}
 
 	show(state, size) {
@@ -79,12 +107,13 @@ export class Screen {
 		this.#measures = true;
 		setTimeout(() => {
 			this.#measures = false;
-			if (ready() && this.#show && !this.#plays) tellSizes(this.#show.textSizes(picked()));
+			if (ready() && this.#show && !this.#plays) tellSizes(this.#show.textSizes(where().picked ?? []));
 		}, 50);
 	}
 
 	#play(show, seconds) {
 		this.#plays = true;
+		levelsPlay(true);
 		show.play(seconds).catch((error) => {
 			if (show !== this.#show || !this.#plays) return;
 			send({ kind: "pause" });
@@ -104,6 +133,7 @@ export class Screen {
 
 	/** Stops at once, without waiting for the next frame. */
 	pause() {
+		if (this.#plays) levelsPlay(false);
 		this.#plays = false;
 		this.#show?.stop();
 	}
@@ -115,7 +145,7 @@ export class Screen {
 		if (!film) return;
 		const canvas = document.createElement("canvas");
 		canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
-		Show.open({ canvas, film, address: addressOf, device: this.#device, told: (what) => this.#hear(what) }).then(
+		Show.open({ canvas, film, address: addressOf, device: this.#device, output: (context) => this.#output(context), told: (what) => this.#hear(what) }).then(
 			(show) => {
 				if (film !== this.#film) {
 					close(show);
@@ -154,7 +184,7 @@ export class Screen {
 	}
 
 	#close() {
-		this.#plays = false;
+		this.pause();
 		if (this.#show) close(this.#show);
 		this.#show = null;
 		this.#inside.replaceChildren();

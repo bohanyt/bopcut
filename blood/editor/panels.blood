@@ -66,9 +66,9 @@ priv fn Editor.ask_panel(mut s: Editor, place: str, feature: str, about: str) ->
 }
 
 /// Asks the open panels again when the project, the selection, the playhead, the style or the language changed.
-/// While something is held or played they stay as they are.
+/// While something is held they stay as they are, and while the film plays, unless the page told something new.
 fn Editor.ask_panels(mut s: Editor) {
-    if s.playing || s.sliding || s.drag.is_some() || s.held_note.is_some() { return }
+    if (s.playing && !s.panels_for.is_empty()) || s.sliding || s.drag.is_some() || s.held_note.is_some() { return }
     let about = s.about(s.playhead)
     let kind = s.settings.kind
     let now = "${s.work.project.revision} ${s.opened} ${s.tab} ${kind.key()} $about"

@@ -303,6 +303,7 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Reversed { ticket, media } => s.play_reversed(ticket, move media)
         .NotReversed { ticket, why } => s.not_reversed(ticket, why)
         .Pause => { if s.playing { s.play() } }
+        .Go { scene, at } => { if s.scene().id == scene { s.show_time(at) } }
         .PlayedTo { at } => s.played_to(at)
     }
 }

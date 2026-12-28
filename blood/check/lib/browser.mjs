@@ -15,7 +15,13 @@ export async function openBrowser(address, pictures) {
 	const { chromium } = await playwright();
 	fs.mkdirSync(pictures, { recursive: true });
 	// Text without coloured edges, so that the same text is the same pixels wherever it is drawn.
-	const args = ["--autoplay-policy=no-user-gesture-required", "--disable-lcd-text"];
+	const args = [
+		"--autoplay-policy=no-user-gesture-required",
+		"--disable-lcd-text",
+		// A microphone that beeps every second.
+		"--use-fake-device-for-media-stream",
+		"--use-fake-ui-for-media-stream",
+	];
 	if (!withoutGpu) args.push("--enable-unsafe-webgpu", ...(process.env.CHROME_ARGS ?? "").split(" ").filter(Boolean));
 	const chrome = await chromium.launch({
 		channel: "chrome",

@@ -127,9 +127,11 @@ export default async function (first, check, { steps }) {
 		await page.wait(300);
 		equal((await page.report()).playhead, playhead, "the playhead after that");
 		equal((await film()).moving, false, "the film moves");
+		const loud = await tab.locator(".levels .meter-row:nth-child(3) b").textContent();
+		if (!(Number(loud) < -20)) throw Error(`the meter says "${loud}"`);
 		if (took < 1000) throw Error(`1.1 s of film in ${took} ms`);
 		sameColor(await seen("stopped"), playhead < 4 * S ? [0, 255, 0] : [0, 0, 255], "where it stopped", 24);
-		return `1.1 s in ${took} ms`;
+		return `1.1 s in ${took} ms, ${loud} LUFS`;
 	});
 
 	await check("it ends at the end of the film", async () => {

@@ -5,6 +5,7 @@ import { frozenFilm, projectHost, report, send, wake } from "./bridge.js";
 import { media } from "./media.js";
 import { panelIn } from "./panel.js";
 import { givenBy, sharedSeat } from "./projects.js";
+import { saveAs } from "./save-as.js";
 import { sign } from "./signs.js";
 import { fileList } from "./wants.js";
 import { say } from "./words.js";
@@ -183,7 +184,7 @@ export function exportDialog(surface, view) {
 					line.textContent = `${Math.floor(share * 100)}%`;
 				},
 			});
-			if (made.bytes) download(made.bytes, mine.file);
+			if (made.bytes) saveAs(new Blob([made.bytes], { type: "video/mp4" }), mine.file);
 			line.textContent = say(`Done: ${mine.file}, ${sizeOf(made.size)}`, `Selesai: ${mine.file}, ${sizeOf(made.size)}`);
 			const problems = made.notes.map(({ name, problem }) => (name ? `${media.get(name)?.info.name ?? name}: ${problem}` : problem));
 			note([line.textContent, ...new Set(problems)].join(". "));
@@ -212,9 +213,3 @@ export function exportDialog(surface, view) {
 }
 
 const sizeOf = (bytes) => (bytes < MB ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${Math.round((bytes / MB) * 10) / 10} MB`);
-
-function download(bytes, name) {
-	const url = URL.createObjectURL(new Blob([bytes], { type: "video/mp4" }));
-	make("a", { href: url, download: name }).click();
-	setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}

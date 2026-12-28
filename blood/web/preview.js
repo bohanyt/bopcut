@@ -1,7 +1,7 @@
 // The preview: a plain HTML box in the place the interface keeps free for it (`PREVIEW_SLOT` in
 // editor/view.blood). The film is drawn there by screen.js. Where the browser has no WebGPU, the files are
 // played as they are (player.js): the picture on top and the sounds, without places, effects and texts.
-import { onFrame, plays, send } from "./bridge.js";
+import { onFrame, plays, report, send } from "./bridge.js";
 import { media, SECOND } from "./media.js";
 import { Player } from "./player.js";
 import { sendQuick } from "./quick.js";
@@ -12,6 +12,7 @@ export function addPreview(surface) {
 	const { box, inside } = makeBox();
 	const place = placer(box);
 	let view = plainView(inside);
+	let silent = false;
 	let last = null;
 	onFrame(({ state, surfaces }) => {
 		place(surfaces.find((slot) => slot.slotId === SLOT));
@@ -26,6 +27,7 @@ export function addPreview(surface) {
 				(screen) => {
 					view.close();
 					view = screen;
+					view.mute(silent);
 					if (last) view.show(last, place.size);
 				},
 				(error) => console.info(`The preview plays the files as they are: ${error.message}`),
@@ -41,6 +43,14 @@ export function addPreview(surface) {
 		get export() {
 			return view.export && ((how) => view.export(how));
 		},
+		/** The second that is seen and heard now. */
+		get clock() {
+			return view.clock;
+		},
+		mute(on) {
+			silent = on;
+			view.mute(on);
+		},
 		get picture() {
 			return view.picture;
 		},
@@ -55,6 +65,7 @@ function plainView(inside) {
 	const player = new Player(inside);
 	const clock = playClock();
 	let last = "";
+	let silent = false;
 	return {
 		show(state, size) {
 			clock(state);
@@ -62,9 +73,16 @@ function plainView(inside) {
 			const now = [state.playhead, state.playing, state.revision, state.opened, state.path, media.changes, size].join();
 			if (now === last) return;
 			last = now;
-			player.show(plays(), state.playing, size);
+			player.show(silent ? plays().map((one) => ({ ...one, gain: 0 })) : plays(), state.playing, size);
 		},
 		pause: () => player.pause(),
+		get clock() {
+			return (report()?.playhead ?? 0) / SECOND;
+		},
+		mute(on) {
+			silent = on;
+			last = "";
+		},
 		close() {
 			clock({ playing: false });
 			player.close();

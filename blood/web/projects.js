@@ -6,14 +6,18 @@ import {
 	onMade,
 	onStartedAgain,
 	openText,
+	projectHost,
 	projectText,
 	report,
 	send,
 	shut,
 	use,
+	wake,
 } from "./bridge.js";
 import { media } from "./media.js";
 import { openFile } from "./open-file.js";
+import { saveAs } from "./save-as.js";
+import { say } from "./words.js";
 
 /** Characters that no name of a file can have. */
 const NOT_IN_NAMES = /[\\/:*?"<>|\p{Cc}]+/gu;
@@ -105,7 +109,7 @@ async function takeFiles() {
 	addFiles(
 		files
 			.filter((file) => !file.missing && !media.get(file.id))
-			.map(({ id, name, kind, duration, width, height, audio }) => ({
+			.map(({ id, name, kind, duration, width, height, audio, credit }) => ({
 				id,
 				name,
 				what: kind === "audio" ? "sound" : kind,
@@ -113,10 +117,22 @@ async function takeFiles() {
 				width,
 				height,
 				silent: kind === "video" && audio === 0,
+				credit,
 				url: new URL(`${address}/${encodeURIComponent(id)}`, location.href).href,
 			})),
 	);
 }
+/** The id of the open project: the server's, or that in its file. */
+export const openId = () => shared?.id ?? JSON.parse(projectText()).metadata?.id ?? "";
+
+/** The files of the open project as `{ id, name }`, as the server has them now. */
+export async function filesThere() {
+	if (!shared) return media.all().map(({ info }) => ({ id: info.id, name: info.name }));
+	const response = await fetch(addressAt("media"), { cache: "no-store" });
+	const { files } = await response.json();
+	return files.filter((file) => !file.missing);
+}
+
 /** Where the server has something of the open project: "media", "given". */
 const addressAt = (what) => `${shared.base.replace(/[^/]*$/, what)}/${encodeURIComponent(shared.id)}`;
 
@@ -167,17 +183,42 @@ function sendFile(address, file) {
 
 /**
  * What a message needs from outside the project, filled in by the server: `{ fields, after }` (`POST /given`).
- * A project edited alone has only the date. Fails with the reason when something is missing.
+ * A project edited alone has only the date. Fails with the reason when something is missing. While the server
+ * still fetches something for it, it is asked again, as long as `goesOn` says so.
  */
-export async function givenBy(name, fields = {}) {
+export async function givenBy(name, fields = {}, goesOn = () => true) {
 	if (!shared) {
 		const now = name.startsWith("scenes.") ? { now: new Date().toISOString() } : {};
 		return { fields: { ...now, ...fields } };
 	}
-	const response = await fetch(addressAt("given"), { method: "POST", body: JSON.stringify({ do: name, ...fields }) });
-	const answer = await response.json();
-	if (!answer.ok) throw Error(answer.why);
-	return answer;
+	const from = shared;
+	for (;;) {
+		const response = await fetch(addressAt("given"), { method: "POST", body: JSON.stringify({ do: name, ...fields }) });
+		const answer = await response.json();
+		if (!answer.ok) throw response.status < 500 ? refusal(answer.why) : Error(answer.why);
+		if (!answer.fetching) return answer;
+		const { part } = answer.fetching;
+		const far = part > 0 ? ` ${Math.floor(part * 100)}%` : "";
+		send({ kind: "note", text: say(`Fetching${far}`, `Mengambil${far}`) });
+		await new Promise((done) => setTimeout(done, 500));
+		if (from !== shared || !goesOn()) throw refusal("");
+	}
+}
+
+/** The same will be answered the next time. Anything else that fails may be a server that is away. */
+const refusal = (why) => Object.assign(Error(why), { refused: true });
+
+/**
+ * Sends a message as the person's step, with what it needs from outside, and answers what it gave. Fails with the
+ * reason when it is refused: `error.refused`.
+ */
+export async function post(name, fields, goesOn) {
+	const { fields: filled, after } = await givenBy(name, fields, goesOn);
+	const answer = seat ? seat.message(name, filled, after) : projectHost().message(name, filled, after, "forced");
+	wake();
+	if (!answer.ok) throw refusal(answer.why);
+	giveBack(name, answer.got);
+	return answer.got;
 }
 
 /** What a message gave back to be kept beside the project goes to the server. */
@@ -336,13 +377,6 @@ function save() {
 	const title = JSON.parse(text).metadata?.name ?? "";
 	const plain = title.replace(NOT_IN_NAMES, " ").replace(/\s+/g, " ").trim();
 	const name = `${plain || "project"}.json`;
-	const url = URL.createObjectURL(
-		new Blob([text], { type: "application/json" }),
-	);
-	const link = document.createElement("a");
-	link.href = url;
-	link.download = name;
-	link.click();
-	setTimeout(() => URL.revokeObjectURL(url), 10_000);
+	saveAs(new Blob([text], { type: "application/json" }), name);
 	send({ kind: "note", text: `Saved ${name}` });
 }

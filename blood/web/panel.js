@@ -2,6 +2,7 @@
 // page. Every kind of part is made here once, for every feature and every editor style; how it looks is
 // in panel.css. What a person does goes back as `act({ does, key, text, held })`.
 import { toEditor, typesIn } from "./keys.js";
+import { heard, listen } from "./listen.js";
 import { media } from "./media.js";
 import { pictures } from "./draw/pictures.js";
 import { sign } from "./signs.js";
@@ -576,10 +577,14 @@ function tile({ key, media: id, drag }, { press }, feature) {
 	const face = make("span", { className: "face" }, picture, corner, add);
 	const element = make("button", { type: "button", className: "tile" }, face, name);
 	let drawn = "";
+	/** Where the sound of the tile is, for one that can be heard. */
+	let sound = "";
+	const source = () => sound || (media.get(id)?.what === "sound" && media.get(id).url) || "";
 	const does = () => element.ariaDisabled === "true" || press(key);
 	element.addEventListener("click", (event) => {
 		// The plus, or the keyboard. A plain press only takes hold of the tile.
 		if (event.detail === 0 || event.target.closest(".add")) does();
+		else if (source()) listen(source());
 	});
 	element.addEventListener("dblclick", (event) => event.target.closest(".add") || does());
 	element.draggable = !!drag;
@@ -590,7 +595,8 @@ function tile({ key, media: id, drag }, { press }, feature) {
 	});
 	return {
 		element,
-		set({ label, side = "", hint, on }) {
+		set({ label, side = "", hint, on, listen: from }) {
+			sound = from ?? "";
 			setText(name, label);
 			if (hint) element.dataset.tip = hint;
 			setText(corner, side);
@@ -602,7 +608,8 @@ function tile({ key, media: id, drag }, { press }, feature) {
 			const file = media.get(id);
 			const film = file?.film;
 			if (!film?.count) {
-				const drawing = !id ? "effect" : file?.what === "image" ? "image" : "sound";
+				const plays = source() && source() === heard();
+				const drawing = plays ? "pause" : sound ? "sound" : !id ? "effect" : file?.what === "image" ? "image" : "sound";
 				if (drawn !== drawing) {
 					drawn = drawing;
 					face.querySelector("svg.kind")?.remove();

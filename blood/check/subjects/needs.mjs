@@ -1,13 +1,14 @@
-// Presses that need more than the project: clips that are heard first, words the server keeps, files that go to it.
+// Presses that need more than the project: clips that are heard first, words the server keeps, files that go to it,
+// a voice that is recorded, sounds that are searched for.
 import { equal } from "../lib/checks.mjs";
 import { project, scene, track } from "../lib/project.mjs";
-import { knocks, tone, wav } from "../lib/sounds.mjs";
+import { knocks, talk, tone, wav } from "../lib/sounds.mjs";
 
-export const seconds = 120;
+export const seconds = 180;
 
 const S = 120_000;
-const sound = (id, name, mediaId, seconds) => ({
-	id, name, type: "audio", sourceType: "upload", mediaId, startTime: 0, duration: seconds * S, sourceDuration: seconds * S, trimStart: 0, trimEnd: 0, params: {},
+const sound = (id, name, mediaId, seconds, at = 0) => ({
+	id, name, type: "audio", sourceType: "upload", mediaId, startTime: at * S, duration: seconds * S, sourceDuration: seconds * S, trimStart: 0, trimEnd: 0, params: {},
 });
 const SONG = project("Song", [
 	scene(
@@ -15,7 +16,7 @@ const SONG = project("Song", [
 		"Main scene",
 		[],
 		track("t1", "Video", "video", []),
-		[track("t2", "Tone", "audio", [sound("c1", "Tone", "a1", 4)]), track("t3", "Knocks", "audio", [sound("c2", "Knocks", "a2", 12)])],
+		[track("t2", "Tone", "audio", [sound("c1", "Tone", "a1", 4)]), track("t3", "Knocks", "audio", [sound("c2", "Knocks", "a2", 12)]), track("t4", "Camera", "audio", [sound("c3", "Camera", "a3", 6, 13)]), track("t5", "Microphone", "audio", [sound("c4", "Microphone", "a4", 5, 13)])],
 		{ isMain: true },
 	),
 ]);
@@ -32,6 +33,9 @@ export default async function (first, check, { steps }) {
 	steps.fill(id, [
 		{ id: "a1", name: "tone.wav", kind: "audio", duration: 4, bytes: wav(4, tone(0.1)) },
 		{ id: "a2", name: "knocks.wav", kind: "audio", duration: 12, bytes: wav(12, knocks) },
+		{ id: "a3", name: "camera.wav", kind: "audio", duration: 6, bytes: wav(6, talk()) },
+		// It was started this much later than the camera.
+		{ id: "a4", name: "microphone.wav", kind: "audio", duration: 5, bytes: wav(5, talk(0.75)) },
 	]);
 	const page = await first.another({ project: null });
 	const { tab } = page;
@@ -87,6 +91,86 @@ export default async function (first, check, { steps }) {
 		return `${at.length} beats`;
 	});
 
+	await check("two recordings of one moment are lined up", async () => {
+		await select("Camera");
+		await tab.keyboard.down("Control");
+		await select("Microphone");
+		await tab.keyboard.up("Control");
+		await tab.locator('#settings [data-key="lineUp"]').click();
+		const { startTime } = await becomes("c4", (one) => one.startTime !== 13 * S, "it stays where it was");
+		const apart = (startTime - (await clip("c3")).startTime) / S;
+		if (Math.abs(apart - 0.75) > 0.05) throw Error(`the second one is ${apart} s after the first, not 0.75`);
+		return `${apart.toFixed(3)} s apart`;
+	});
+
+	await check("a sound is searched for, heard and shown", async () => {
+		let asks = 0;
+		await tab.route("**/given/**", async (route) => {
+			const message = route.request().postDataJSON();
+			if (message.do !== "sound.find") return route.continue();
+			// What a server says that is still looking.
+			if (!asks++) return route.fulfill({ status: 202, json: { ok: true, fetching: { part: 0.5 } } });
+			const { do: _, ...fields } = message;
+			const results = [
+				{ source: "myinstants", ref: "b1", name: "Vine boom", seconds: 4, preview: `/media/${id}/a1` },
+				{ source: "openverse", ref: "b2", name: "Boom box", seconds: 12, by: "Ana", licence: "by", licenceUrl: "https://creativecommons.org/licenses/by/4.0/" },
+			];
+			return route.fulfill({ json: { ok: true, fields: { ...fields, found: { results, errors: [] } } } });
+		});
+		await tab.locator("#tabs button", { hasText: "Sounds" }).click();
+		const field = tab.locator('#bin [data-key="find:effect"] input');
+		await field.fill("boom");
+		await field.press("Enter");
+		const tile = tab.locator('#bin .tile[data-key="found:myinstants:b1"]');
+		await tile.waitFor({ timeout: 8000 }).catch(async () => {
+			throw Error(`nothing was found. The page says "${await note()}"`);
+		});
+		await page.look("found");
+		const drawing = () => tile.locator("svg.kind").innerHTML();
+		const still = await drawing();
+		await tile.locator(".face").click();
+		await page.wait(200);
+		if ((await drawing()) === still) throw Error(`it does not play. The page says "${await note()}"`);
+		await tile.locator(".face").click();
+		await page.wait(200);
+		equal(await drawing(), still, "the tile after a second press");
+		await tab.locator('#bin [data-key="found:close"]').click();
+		await page.wait(200);
+		equal(await tile.count(), 0, "what was found, after the search was closed");
+		await tab.unroute("**/given/**");
+	});
+
+	await check("a voice is recorded over the film", async () => {
+		await page.press("Media", "#tabs");
+		await page.seek(2000);
+		await page.key("Shift+R");
+		const part = (key) => tab.locator(`#bin [data-key="record:${key}"]`);
+		await part("start").waitFor({ timeout: 8000 }).catch(async () => {
+			throw Error(`no microphone. The page says "${await note()}"`);
+		});
+		await part("countIn").locator("select").selectOption("none");
+		await page.look("voice");
+		await part("start").click();
+		await page.until(() => editor.report().playhead > 4 * 120_000, "the film to play", 10000);
+		await page.look("recording");
+		await part("stop").click();
+		await part("keep").waitFor({ timeout: 8000 });
+		await page.look("take");
+		const before = (await read()).scenes[0].tracks.audio.flatMap((row) => row.elements).length;
+		await part("keep").click();
+		let all = [];
+		for (let i = 0; i < 80 && all.length <= before; i++) {
+			await page.wait(100);
+			all = (await read()).scenes[0].tracks.audio.flatMap((row) => row.elements);
+		}
+		equal(all.length, before + 1, `clips with sound (${await note()})`);
+		const take = all.find((one) => !["c1", "c2", "c3", "c4"].includes(one.id));
+		const [at, long] = [take.startTime / S, take.duration / S];
+		if (Math.abs(at - 2) > 0.1 || long < 1.5 || long > 4) throw Error(`the take is at ${at} s and ${long} s long`);
+		equal((await page.report()).playing, false, "playing after the take");
+		return `${long.toFixed(2)} s at ${at} s`;
+	});
+
 	await check("captions are made from the words the server has", async () => {
 		const words = [["Nobody", 0.2], ["saw", 0.8], ["that.", 1.2]].map(([text, start]) => ({ text, start, end: start + 0.4 }));
 		const said = await tab.evaluate(
@@ -117,7 +201,7 @@ export default async function (first, check, { steps }) {
 			);
 		const { files } = await tab.evaluate(async (id) => (await fetch(`/media/${id}`)).json(), id);
 		const kept = files.find((file) => file.name.startsWith("third"));
-		equal(files.length, 3, "files at the server");
+		equal(files.length, 5, "files at the server");
 		equal(kept.missing ?? false, false, "missing");
 		await other.close();
 	});

@@ -46,6 +46,8 @@ pub enum News {
     NotReversed { ticket: u64, why: str }
     /// Playing has to stop, as nobody sees the page.
     Pause
+    /// The playhead goes to a time of this scene, if it is still open.
+    Go { scene: str, at: i64 }
     /// The clock while playing.
     PlayedTo { at: i64 }
 }

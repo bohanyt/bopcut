@@ -12,25 +12,42 @@ const know = (field, value, by = tell) => by({ kind: "known", field, json: JSON.
 
 /** The files of the project as the packages take them: `media` in `wants.txt`. */
 export const fileList = () => [
-	...media.all().map(({ what, info, seconds, width, height, silent }) => ({
+	...media.all().map(({ what, info, seconds, width, height, silent, credit }) => ({
 		id: info.id,
 		name: info.name,
 		kind: KINDS[what],
 		...(what !== "image" && { length: info.len / SECOND || seconds }),
 		...(width > 0 && height > 0 && { width, height }),
 		...(silent && { silent }),
+		...(credit && { credit }),
 	})),
-	...media.gone.map(({ id, name, kind }) => ({ id, name, kind, missing: true })),
+	...media.gone.map(({ id, name, kind, credit }) => ({ id, name, kind, missing: true, ...(credit && { credit }) })),
 ];
+
+/** What a window that starts again has to hear again, by its field. */
+const lasting = new Map();
+
+/** Tells something that holds until it is told anew: what the recorder does ("recorder"), what was found ("finding"). */
+export function tellLasting(field, value) {
+	lasting.set(field, value);
+	know(field, value, send);
+}
 
 /** Tells of the files whenever there are others. */
 export function tellFiles() {
 	let told = "";
+	let opened = -1;
 	onStartedAgain(() => {
 		told = "";
 		sizes = "{}";
+		for (const [field, value] of lasting) know(field, value);
 	});
 	onFrame(({ state }) => {
+		if (state.opened !== opened) {
+			opened = state.opened;
+			// Another project: its window knows nothing yet.
+			lasting.clear();
+		}
 		const now = `${state.opened}/${media.changes}`;
 		if (now === told) return;
 		told = now;

@@ -18,6 +18,7 @@ import { fail, start } from "./ui/host.js";
 import { passKeys } from "./keys.js";
 import { showTips } from "./tips.js";
 import { passRightClicks } from "./pointer.js";
+import { keepFound } from "./finding.js";
 import { fillNeeds } from "./needs.js";
 import { addPreview } from "./preview.js";
 import {
@@ -38,6 +39,7 @@ offerSaves();
 grantWishes();
 tellFiles();
 fillNeeds();
+keepFound();
 
 let texts = [];
 onFrame(({ runs }) => {
@@ -54,7 +56,10 @@ await firstFrame;
 /** For the checks: how long it took from the address to the first frame, in milliseconds. */
 const firstFrameAt = performance.now();
 
-showPageChrome(surface, player);
+// Loaded beside the page. It looks for what was said and never saved.
+const voice = import("./recording.js");
+voice.then(({ recordVoices }) => recordVoices(player)).catch((error) => console.info(`No recorder: ${error.message}`));
+showPageChrome(surface, player, () => voice.then(({ recordKey }) => recordKey()));
 showTips(surface);
 
 passKeys();

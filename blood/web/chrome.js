@@ -8,6 +8,7 @@ import { binDid, binParts } from "./bin.js";
 import { chrome, inject, keepSettings, onFrame, send, wake } from "./bridge.js";
 import { exportDialog } from "./export.js";
 import { setKeys, toEditor, typesIn } from "./keys.js";
+import { levels } from "./levels.js";
 import { media } from "./media.js";
 import { showOverlays } from "./overlays.js";
 import { panelIn } from "./panel.js";
@@ -45,8 +46,8 @@ export function showSample(given) {
 	showAgain();
 }
 
-/** `player` is what `addPreview` answered. */
-export function showPageChrome(surface, player) {
+/** `player` is what `addPreview` answered, `recordKey` what the key for recording does. */
+export function showPageChrome(surface, player, recordKey) {
 	const bar = make("div", { id: "bar", role: "toolbar", ariaLabel: "Tools" });
 	const path = make("nav", { id: "path", ariaLabel: "Scenes" });
 	const details = make("div", { id: "details" });
@@ -82,7 +83,7 @@ export function showPageChrome(surface, player) {
 	const binPanel = panelIn(inBin, surface, did("bin"));
 	const settingsPanel = panelIn(inSettings, surface, did("settings"));
 	const showNews = newsIn(news);
-	const showOver = showOverlays(surface, exportDialog(surface, player));
+	const showOver = showOverlays(surface, { export: exportDialog(surface, player), record: () => recordKey() });
 
 	const showBar = strip(bar, "bar", surface);
 	const showPath = strip(path, "path", surface);
@@ -289,6 +290,7 @@ function tabsArrow(tabs, surface) {
 function build({ kind, side, sign: drawn }) {
 	if (kind === "space") return make("span", { className: "space" });
 	if (kind === "gap") return make("span", { className: "gap" });
+	if (kind === "levels") return levels;
 	if (kind === "text") return make("span", { className: "text" });
 	if (kind === "mark") return make("span", { className: "mark", ariaHidden: "true" });
 	if (kind === "field") {
@@ -344,7 +346,7 @@ function fill(box, parts, role) {
 				element.value = side;
 			return;
 		}
-		if (kind === "space" || kind === "gap") return;
+		if (kind === "space" || kind === "gap" || kind === "levels") return;
 		const signed = element.className === "signed";
 		if (signed) {
 			if (element.dataset.sign !== drawn) {

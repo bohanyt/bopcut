@@ -27,6 +27,8 @@ pub enum Command {
     /// From the menus of the header.
     Style { kind: shell.Kind }
     Shortcuts, OtherLanguage, NewProject, OpenFile, SaveFile, Projects, Export
+    /// Records a voice: opens the microphone, starts, stops.
+    Record
 }
 
 /// How many frames the far nudge goes.
@@ -213,6 +215,11 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .NewProject => s.ask_page("new")
         .OpenFile => s.ask_page("file")
         .Export => s.ask_page("export")
+        .Record => {
+            // What the recorder does stands there.
+            s.tab = "sound"
+            s.ask_page("record")
+        }
         .SaveFile => s.save()
         .Projects => s.projects = true
     }

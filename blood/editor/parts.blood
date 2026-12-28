@@ -8,8 +8,8 @@ namespace editor
 pub const BAR_SLOT: u32 = 2
 pub const PATH_SLOT: u32 = 3
 
-/// One part. `kind` is "button", "tab", "text", "mark" (a text only for the eye), "field", "space" or "gap"
-/// (a little room). `side` is the key of a command, what is in a field, the look of a text ("quiet", "plain",
+/// One part. `kind` is "button", "tab", "text", "mark" (a text only for the eye), "field", "space", "gap"
+/// (a little room) or "levels" (how loud the film is). `side` is the key of a command, what is in a field, the look of a text ("quiet", "plain",
 /// "time", "title", or "empty" for the name of a place with nothing in it), or "open" for the open tab. A
 /// button that is not `on` can't be pressed. `says` is its name for a screen reader when that is not its
 /// label. A button with a `sign` shows that drawing (web/signs.js) and has its label as a tip.
@@ -77,6 +77,8 @@ pub struct Laid {
 
 fn press_part(key: str, label: str, on: bool) -> Part { Part { kind: "button", key: key.clone(), label: label.clone(), side: "", on } }
 fn text_part(key: str, text: str, look: str) -> Part { Part { kind: "text", key: key.clone(), label: text.clone(), side: look.clone(), on: true } }
+/// Where the page shows how loud the film is (`web/levels.js`).
+fn levels_part() -> Part { Part { kind: "levels", key: "levels", label: "", side: "", on: true } }
 fn space_part(key: str) -> Part { Part { kind: "space", key: key.clone(), label: "", side: "", on: true } }
 
 pub fn Editor.lay_out(s: Editor) -> Laid {

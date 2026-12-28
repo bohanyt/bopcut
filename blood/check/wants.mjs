@@ -19,10 +19,14 @@ for (const name of features()) {
 		if (things.length) asked.push(`${name}.${message}: ${things.sort().join(", ")}`);
 	}
 }
-const given = [...readFileSync(join(root, "editor/wants.blood"), "utf8").matchAll(/"(\w+\.\w+)" => \[([^\]]*)\]/g)].map(
-	([, message, fields]) => `${message}: ${[...fields.matchAll(/"(\w+)"/g)].map(([, field]) => field).sort().join(", ")}`,
+/** What the page knows itself, as what the recorder does, is there without being asked for. */
+const given = new Map(
+	[...readFileSync(join(root, "editor/wants.blood"), "utf8").matchAll(/"(\w+\.\w+)" => \[([^\]]*)\]/g)].map(([, message, fields]) => [message, fields]),
 );
-const missing = asked.filter((line) => !given.includes(line));
+const missing = asked.filter((line) => {
+	const [message, things] = line.split(": ");
+	return !things.split(", ").every((thing) => given.get(message)?.includes(`"${thing}"`));
+});
 if (missing.length) {
 	console.log(`Not so in editor/wants.blood:\n${missing.join("\n")}`);
 	process.exit(1);

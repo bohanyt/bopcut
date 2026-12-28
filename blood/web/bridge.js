@@ -493,8 +493,8 @@ export function report() {
 	return state;
 }
 
-/** The ids of the selected clips. */
-export const picked = () => JSON.parse(guarded(() => readText(wasm.back_surface)) || "{}").picked ?? [];
+/** Where the person is, as the news `Back` has it: the open scene, the playhead, the selected clips. */
+export const where = () => JSON.parse(guarded(() => readText(wasm.back_surface)) || "{}");
 
 /** What can be seen and heard at the playhead, see `Play` in editor/plays.blood. */
 export function plays() {

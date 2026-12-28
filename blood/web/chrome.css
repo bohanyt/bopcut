@@ -131,6 +131,25 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #player { padding: 0 var(--edge); background: var(--preview); }
 #player .time { flex: 1 1 0; color: var(--quiet); font-size: var(--quiet-text); }
 #player button.signed { width: 30px; height: 26px; }
+/* How loud the film is: two bars, green to -12 dB, yellow to -3 and red above, and a number. */
+.levels { flex: none; display: flex; justify-content: flex-end; }
+#player .levels { flex: 1 1 0; }
+.levels:is(#bar *, #player *) .meter { flex-direction: row; align-items: center; gap: 8px; height: 24px; padding: 0 2px; background: none; color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.levels .meter-bars { flex-direction: column; gap: 2px; width: 76px; height: auto; }
+.levels .meter-side {
+	width: 100%;
+	height: 3px;
+	border-radius: 1px;
+	background:
+		linear-gradient(to right, transparent calc(var(--level, 0) * 100%), var(--field) 0),
+		linear-gradient(to right, #4caf7a 75%, #d8b13f 0 94%, #ee5b50 0);
+}
+.levels:is(#bar *, #player *) .meter.over { color: #ff7a70; }
+.levels .meter-row { min-width: 34px; justify-content: flex-end; }
+.levels .meter-row small { display: none; }
+.levels .meter-row b { font-weight: 400; }
+/* While it plays the last three seconds, after that all that was heard. The tip has the rest. */
+.levels:not(.plays) .meter-row:nth-child(2), .levels.plays .meter-row:nth-child(3), .levels .meter-row:nth-child(4) { display: none; }
 
 /* The way back out of a scene: names that lead back, and the name of the open one. */
 #path { gap: var(--gap); padding: 0 var(--edge); background: var(--ruler); }

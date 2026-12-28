@@ -43,7 +43,7 @@ pub fn table() -> Vec<Word> {
         word("Reverse", "Balik"), word("Rename", "Ganti nama"), word("Delete left", "Hapus kiri"), word("Delete right", "Hapus kanan")
         word("Cut off start", "Buang awal"), word("Cut out", "Buang bagian"), word("Mark In", "Tandai In"), word("Mark Out", "Tandai Out")
         word("Next cut", "Titik potong berikutnya"), word("Previous cut", "Titik potong sebelumnya")
-        word("Next note", "Catatan berikutnya"), word("Previous note", "Catatan sebelumnya")
+        word("Record a voice", "Rekam suara"), word("Next note", "Catatan berikutnya"), word("Previous note", "Catatan sebelumnya")
         word("Move back one frame", "Mundur satu frame"), word("Move on one frame", "Maju satu frame")
         word("Move back five frames", "Mundur lima frame"), word("Move on five frames", "Maju lima frame")
         word("Select track", "Pilih trek"), word("Select from playhead", "Pilih dari playhead"), word("Select up to playhead", "Pilih sampai playhead")
