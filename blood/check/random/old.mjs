@@ -19,7 +19,7 @@ export function oldProjects() {
 	const last = scripts.map(({ name, states }) => ({ name: `${name}:${states.length - 1}`, text: states.at(-1), isWhole: true }));
 	const seen = new Set(last.map((one) => one.text));
 	const before = scripts.flatMap(({ name, states }) => states.map((text, i) => ({ name: `${name}:${i}`, text, isWhole: true }))).filter(({ text }) => !seen.has(text) && seen.add(text));
-	return [...last, { name: "everything", text: everything, isWhole: true }, ...damaged, ...before];
+	return [...last, { name: "everything", text: everything }, ...damaged, ...before];
 }
 
 /** The files a project's clips play, as the server would tell about them. */

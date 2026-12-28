@@ -58,10 +58,13 @@ export function wrongIn(project) {
 const TAKES = /^(\w+\.(press|typed|drop)|agent\.(cut|delete|compound|uncompound|multicam)|model\.(act|light|scene|shot)|place\.detach|review\.(pick|reject|restore)|scenes\.(compound|cover|delete|multicam|subject|uncompound)|sound\.(tighten|together)|text\.(caption|count|fillers|fix|import|merge|template))$/;
 export const mayTake = (name) => TAKES.test(name);
 
-/** The clips that were there before and are nowhere now. A part of a transition goes when its clips do not touch any more. */
+/**
+ * The clips that were there before and are nowhere now. A part of a transition goes when its clips do not touch any
+ * more, and a caption when no word of it is played any more.
+ */
 export function takenBetween(before, after) {
 	const now = new Set(after.scenes.flatMap(clipsOf).map((c) => c.id));
-	return before.scenes.flatMap(clipsOf).filter((c) => !c.transitionOf && !now.has(c.id)).map((c) => c.id);
+	return before.scenes.flatMap(clipsOf).filter((c) => !c.transitionOf && !c.captionOf && !now.has(c.id)).map((c) => c.id);
 }
 
 /** A number that ran off is written as null. */
