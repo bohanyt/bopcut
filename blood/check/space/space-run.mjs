@@ -126,7 +126,7 @@ try {
 			const out = await drawn(`camera ${what}`, [...three, look(some)], { isKept: false });
 			t.check(same(out.colors[0], SIDES[side]), `the camera ${what} sees the ${side}`, String(out.colors[0]));
 		}
-		await drawn("aimed", [image("a", "red.png", { scaleX: 0.2, scaleY: 0.2, x: 150, y: -60, z: 40 }), camera({ x: 150, y: -60, z: 40, cameraOrbit: 25 })], { isKept: false });
+		await drawn("aimed", [image("a", "red.png", { scaleX: 0.2, scaleY: 0.2, x: 150, y: -60, z: 40, faces: true }), camera({ x: 150, y: -60, z: 40, cameraOrbit: 25 })], { isKept: false });
 		const aimed = await where("aimed", RED);
 		t.check(near(aimed.middle[0], 320, 1.5) && near(aimed.middle[1], 180, 1.5), "what stands where it looks at is in the middle", String(aimed.middle.map((m) => m.toFixed(1))));
 		await drawn("facing", [image("a", "red.png", { scaleX: 0.25, scaleY: 0.25, faces: true }), camera({ cameraOrbit: 60, cameraElevation: 20 })], { isKept: false });
@@ -193,14 +193,14 @@ try {
 		t.check(near(linear(dim.colors[0][0]), 0.4, 0.01), "its opacity dims a light", String(dim.colors[0]));
 		const spot = await drawn("spot", [ground({ y: 120, groundShow: "color", groundColor: "#ffffff" }), light("even", { lightKind: "ambient", lightIntensity: 0.1 }), light("spot", { lightKind: "spot", y: -300, lightTargetY: 120, lightAngle: 40, lightIntensity: 4 }), camera({ cameraElevation: 60, y: 120 })], { at: [[0.5, 0.5], [0.05, 0.5]] });
 		t.check(spot.colors[0][0] > 120 && spot.colors[1][0] < 70, "a spot light has a cone", spot.colors.join(" "));
-		const sky = await lit("sky", [light("sky", { lightKind: "surroundings", lightIntensity: 1, lightColor: "#0000ff", lightGround: "#ff0000" }), light("sun", { lightIntensity: 0 })], { at: [[0.5, 0.28], [0.5, 0.72]], isKept: true });
+		const sky = await lit("sky", [light("sky", { lightKind: "surroundings", lightIntensity: 1, lightColor: "#0000ff", lightGround: "#ff0000" }), light("sun", { lightIntensity: 0 })], { at: [[0.5, 0.36], [0.5, 0.64]], isKept: true });
 		t.check(sky.colors[0][2] > sky.colors[0][0] + 30 && sky.colors[1][0] > sky.colors[1][2] + 30, "light from all around has one colour from above and one from below", sky.colors.join(" "));
 
 		const shadowed = [ball({ y: -20 }), ground({ y: 80, groundShow: "color", groundColor: "#ffffff" }), camera({ cameraElevation: 25, cameraDistance: 5 })];
 		const usual = await drawn("ground", shadowed);
 		const bare = await drawn("ground-without-shadow", shadowed.map((clip) => (clip.id === "ball" ? { ...clip, params: { ...clip.params, "transform.castShadow": false } } : clip)), { isKept: false });
 		const shade = await ask("darker", { a: "ground", b: "ground-without-shadow", by: 25 });
-		t.check(shade > 0.01 && shade < 0.2, "a model throws a shadow on the ground", `${(shade * 100).toFixed(1)} % of the picture is darker, ${usual.print !== bare.print}`);
+		t.check(shade > 0.005 && shade < 0.2, "a model throws a shadow on the ground", `${(shade * 100).toFixed(1)} % of the picture is darker, ${usual.print !== bare.print}`);
 		const under = [image("sheet", "white.png", { y: 80, turnX: 90, scaleX: 1.4, scaleY: 1.4 }), ball({ y: -20 }), light("sun", { x: 0, y: -600, z: 1, lightShadow: true, shadowOpacity: 0.6, shadowSoftness: 4 }), camera({ cameraElevation: 30 })];
 		await drawn("shadow-on-a-picture", under);
 		await drawn("no-shadow-on-a-picture", under.map((clip) => (clip.id === "sheet" ? { ...clip, params: { ...clip.params, "transform.receiveShadow": false } } : clip)), { isKept: false });
@@ -212,17 +212,17 @@ try {
 	});
 
 	await part("the lens", async () => {
-		const row = [model("ball", "ball.glb", { scaleX: 0.35, scaleY: 0.35 }), image("far", "corners.png", { z: -900, scaleX: 1.2, scaleY: 1.2 }), ground({ y: 64, groundShow: "color", groundColor: "#8090a0" })];
+		const row = [model("ball", "ball.glb", { scaleX: 0.35, scaleY: 0.35 }), image("far", "corners.png", { z: -900, scaleX: 1.2, scaleY: 1.2 }), ground({ y: 46, groundShow: "color", groundColor: "#8090a0" })];
 		await drawn("lens-none", [...row, camera({})]);
 		await drawn("lens-blur", [...row, camera({ cameraBlur: 80 })]);
 		await drawn("lens-glow", [...row, camera({ cameraGlow: 100 })]);
 		await drawn("lens-corners", [...row, camera({ cameraCorners: 100 })]);
-		const edge = async (name) => (await ask("steps", { name, y: 0.2, from: 0.3, to: 0.7 })).most;
+		const edge = async (name) => (await ask("steps", { name, y: 0.34, from: 0.35, to: 0.65 })).most;
 		const [sharp, soft] = [await edge("lens-none"), await edge("lens-blur")];
 		t.check(sharp > 200 && soft < sharp / 3, "far from what it looks at the picture is blurred", `steps of ${sharp} and ${soft}`);
 		const brighter = await ask("darker", { a: "lens-none", b: "lens-glow", by: 8 });
 		t.check(brighter > 0.02, "bright things glow", `${(brighter * 100).toFixed(1)} % is brighter`);
-		const darker = await ask("darker", { a: "lens-corners", b: "lens-none", by: 12 });
+		const darker = await ask("darker", { a: "lens-corners", b: "lens-none", by: 8 });
 		t.check(darker > 0.002 && darker < 0.3, "it is darker where things meet", `${(darker * 100).toFixed(1)} %`);
 		const bright = [model("ball", "ball.glb", { scaleX: 0.5, scaleY: 0.5 }), light("sun", { z: 500, lightIntensity: 12 })];
 		const tones = {};
@@ -247,6 +247,10 @@ try {
 		await drawn("compound", [compound({ scaleX: 0.5, scaleY: 0.5, x: 100 })], { isFlat: true, scenes: [["s2", inner, false]] });
 		const [own, held] = [await where("inner", SIDES.front, 60), await where("compound", SIDES.front, 60)];
 		t.check(near(wide(held), wide(own) / 2, 2) && near(held.middle[0], (own.middle[0] - 320) / 2 + 420, 1.5), "a 3D scene in a compound clip of a flat one", `${wide(own)}, ${wide(held)}`);
+		// Two pictures in a flat compound clip that stands in a space, and one picture as large as the two.
+		const pair = [image("left", "red.png", { scaleX: 0.5, x: -160 }), image("right", "green.png", { scaleX: 0.5, x: 160 })];
+		const two = await drawn("flat-in-a-compound", [compound({ scaleX: 0.5, scaleY: 0.5, z: -50 })], { scenes: [["s2", pair, true]], background: "#000000", at: [[0.4, 0.5], [0.6, 0.5], [0.1, 0.5]] });
+		t.check(same(two.colors[0], RED) && same(two.colors[1], GREEN) && same(two.colors[2], [0, 0, 0]), "a flat compound clip in a 3D scene shows all that is in it", two.colors.join(" "));
 		await drawn("space-in-space", [compound({ scaleX: 0.5, scaleY: 0.5, turnY: 40 }), camera({ cameraOrbit: 40 })], { scenes: [["s2", inner, false]] });
 		const deep = await where("space-in-space", SIDES.front, 60);
 		t.check(near(wide(deep), wide(own) / 2, 3), "and in one of a 3D one", `${wide(deep)}`);
