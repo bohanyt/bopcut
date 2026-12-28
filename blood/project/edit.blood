@@ -77,6 +77,11 @@ pub enum Refused {
     /// A step would leave the clip `clip` on the clip `other` of its track. Only a log that keeps clips
     /// apart answers this (`log.blood`).
     Over { clip: str, other: str }
+    /// A step would leave the main track starting later than it did, at the clip `clip`. Only a log that
+    /// keeps clips apart answers this, and the next one.
+    MainLate { clip: str }
+    /// In a project whose main track closes its gaps, a step would leave a gap before the clip `clip`.
+    MainGap { clip: str }
     /// The edit can't be written down, so no other writer could apply it.
     Unwritable { why: str }
 }
@@ -94,6 +99,8 @@ pub fn Refused.message(r: Refused) -> str {
         .Changed(what) => "$what changed in the meantime",
         .NoWas => "the step doesn't say what it replaces",
         .Over { clip, other } => "clip \"$clip\" would lie on clip \"$other\" of its track",
+        .MainLate(clip) => "the main track would start later, at clip \"$clip\"",
+        .MainGap(clip) => "the main track would have a gap before clip \"$clip\"",
         .Unwritable(why) => "the edit can't be written: $why",
     }
 }

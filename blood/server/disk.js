@@ -4,7 +4,10 @@
 // Nothing here keeps a file open: a write opens, writes, waits for the disk and closes. So an idle
 // server holds no handle, and a rename is never in the way of an open file.
 
-import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { link, mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
+
+/** What a file system says that has no second name for a file. */
+const NO_LINKS = new Set(["EPERM", "ENOSYS", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "EACCES"]);
 
 export const disk = {
 	/** The bytes of a file, or null when it is not there. */
@@ -28,6 +31,51 @@ export const disk = {
 			await file.sync();
 		} finally {
 			await file.close();
+		}
+	},
+
+	/**
+	 * Makes a file that is not there yet, and waits until it is on the disk. Answers false, and
+	 * changes nothing, when a file of that name is there: of two that try at once, one makes it.
+	 * The file is whole from the moment it has its name: it is written under another name first,
+	 * and gets its own as a second name of the same file, which fails when the name is taken.
+	 */
+	async create(path, bytes) {
+		const draft = `${path}.${process.pid}-${Math.random().toString(36).slice(2, 10)}.new`;
+		try {
+			await disk.write(draft, bytes);
+			await link(draft, path);
+			return true;
+		} catch (error) {
+			if (error.code === "EEXIST") return false;
+			if (!NO_LINKS.has(error.code)) throw error;
+		} finally {
+			await rm(draft, { force: true }).catch(() => {});
+		}
+		// A file system without second names: the file is made by a call that fails when it is there.
+		let file;
+		try {
+			file = await open(path, "wx");
+		} catch (error) {
+			if (error.code === "EEXIST") return false;
+			throw error;
+		}
+		try {
+			await file.writeFile(bytes);
+			await file.sync();
+		} finally {
+			await file.close();
+		}
+		return true;
+	},
+
+	/** The names in a folder. None when it is not there. */
+	async list(path) {
+		try {
+			return await readdir(path);
+		} catch (error) {
+			if (error.code === "ENOENT") return [];
+			throw error;
 		}
 	},
 

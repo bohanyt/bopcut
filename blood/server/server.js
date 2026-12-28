@@ -17,6 +17,7 @@ import { Rooms } from "./room.js";
 export { whyNotWritten } from "./disk.js";
 export { handler, serve } from "./http.js";
 export { directLink, httpLink } from "./link.js";
+export { Lock, thisProcess } from "./lock.js";
 export { Room, Rooms } from "./room.js";
 export { Seat } from "./seat.js";
 export { adoptProject, makeProject, originalChanged, Refusal, Store } from "./store.js";

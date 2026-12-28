@@ -60,6 +60,22 @@ export function faultyDisk(real) {
 				() => real.write(path, half(bytes)),
 			);
 		},
+		create(path, bytes) {
+			return op(
+				"create",
+				path,
+				async () => {
+					if (!state.full) return real.create(path, bytes);
+					await real.create(path, half(bytes));
+					throw full();
+				},
+				() => real.create(path, half(bytes)),
+			);
+		},
+		async list(path) {
+			alive();
+			return real.list(path);
+		},
 		writeAt(path, at, bytes) {
 			return op(
 				"add",

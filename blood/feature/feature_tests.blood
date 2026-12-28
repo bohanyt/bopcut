@@ -1,0 +1,23 @@
+namespace feature
+
+test "values are one JSON object in the order they were put, and nothing when none was put" {
+    let v = Values.new()
+    assert v.done() == ""
+    v.text("clip", "a \"b\"")
+    v.count("at", 3)
+    v.whole("ticks", -240)
+    v.number("seconds", 1.5)
+    v.flag("ripple", true)
+    v.json("list", "[1,2]")
+    assert v.done() == "{\"clip\":\"a \\\"b\\\"\",\"at\":3,\"ticks\":-240,\"seconds\":1.5,\"ripple\":true,\"list\":[1,2]}"
+}
+
+test "the first line of a message is read by name, and what is missing or of another kind is none" {
+    let doc = std.json.Doc.parse("{\"v\":1,\"do\":\"sample.nudge\",\"clip\":\"c1\",\"by\":-2.5,\"whole\":3,\"ripple\":true}")?
+    let ask = doc.root()
+    assert text(ask, "clip") == .Some("c1")
+    assert text(ask, "by").is_none() && text(ask, "none").is_none()
+    assert (number(ask, "by") ?? 0.0) == -2.5 && (number(ask, "whole") ?? 0.0) == 3.0 && number(ask, "clip").is_none()
+    assert (flag(ask, "ripple") ?? false) && flag(ask, "clip").is_none()
+    assert has(ask, "ripple") && !has(ask, "rippled")
+}

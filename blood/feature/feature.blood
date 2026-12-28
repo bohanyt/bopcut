@@ -1,0 +1,89 @@
+/// The answer of a feature package to one message. `core` does what it says: a feature never changes the
+/// project itself, so every change is a step, is in the journal and can be undone.
+namespace feature
+
+pub enum Reply {
+    /// Nothing changes. `values` is one JSON object, or empty; `text` follows the first line of the answer.
+    Says { values: str, text: str }
+    /// One step, all of it or none: edits of `project`, under `label` in the history.
+    Does { label: str, edits: Vec<project.Edit>, values: str }
+    /// It can't be done, and nothing changes. One line: the reason, and what to send instead.
+    Refuses { why: str }
+    /// The package has no message of this name.
+    Unknown
+}
+
+/// An answer without a change and without text.
+pub fn says(v: Values) -> Reply { .Says { values: v.done(), text: "" } }
+
+pub fn refuses(why: str) -> Reply { .Refuses { why: why.clone() } }
+
+/// A text as JSON, with its quotes.
+pub fn quoted(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    std.json.push_str(mut out, text)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// The values of an answer, in the order they are put.
+pub struct Values { priv out: str = "" }
+
+pub fn Values.new() -> Values { Values {} }
+
+/// A value that is JSON already.
+pub fn Values.json(mut v: Values, key: str, json: str) {
+    let name = quoted(key)
+    let before = if v.out.is_empty() { "{" } else { "," }
+    v.out = "${v.out}${before}${name}:${json}"
+}
+
+pub fn Values.text(mut v: Values, key: str, value: str) { v.json(key, quoted(value)) }
+
+pub fn Values.count(mut v: Values, key: str, n: u64) { v.json(key, "${n}") }
+
+/// A whole number that can be below 0, such as ticks.
+pub fn Values.whole(mut v: Values, key: str, n: i64) { v.json(key, "${n}") }
+
+/// A number with at most three places after the point: seconds, decibels, a scale.
+pub fn Values.number(mut v: Values, key: str, x: f64) {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, x, 3)
+    v.json(key, out)
+}
+
+pub fn Values.flag(mut v: Values, key: str, on: bool) { v.json(key, if on { "true" } else { "false" }) }
+
+/// The object as text. Empty when nothing was put.
+pub fn Values.done(v: Values) -> str {
+    if v.out.is_empty() { return "" }
+    let all = v.out.clone()
+    let end = "}"
+    "${all}${end}"
+}
+
+/// A text of the message's first line.
+pub fn text(ask: std.json.DocNode, key: str) -> Option<str> {
+    let at = ask.get(key) ?? return .None
+    let found = at.as_str() ?? return .None
+    .Some(found.clone())
+}
+
+pub fn number(ask: std.json.DocNode, key: str) -> Option<f64> {
+    let at = ask.get(key) ?? return .None
+    at.as_f64()
+}
+
+pub fn flag(ask: std.json.DocNode, key: str) -> Option<bool> {
+    let at = ask.get(key) ?? return .None
+    at.as_bool()
+}
+
+pub fn has(ask: std.json.DocNode, key: str) -> bool { ask.get(key).is_some() }
+
+/// The scene a message is about: the one it names with `"scene"`, or else the one that is open, the main one, or the first.
+pub fn scene_of(ask: std.json.DocNode, p: project.Project) -> Option<view project.Scene> {
+    if text(ask, "scene") is .Some(id) { return p.scene(id) }
+    if p.scene(p.current_scene) is .Some(s) { return .Some(s) }
+    if p.main_scene() is .Some(s) { return .Some(s) }
+    p.scenes.get_view(0)
+}
