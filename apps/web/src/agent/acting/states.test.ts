@@ -6,7 +6,7 @@ import { trianglesOf } from "@/model3d/surface";
 import { readOwnPlace } from "./own-place";
 import type { Heard } from "./said";
 import { buildAnimation, partKeys, readAnimation, readThings } from "./script";
-import { boxesFile, FILES } from "./thing-shots.test";
+import { boxesFile, FILES } from "./__tests__/made-up";
 
 const car = readOwnThing(FILES.Car, { stands: true }), wreck = readOwnThing(FILES.Tower, { stands: true }), yard = trianglesOf(buildPlace("yard"))!;
 /** A car whose roof comes off and whose window is only there once it is broken, or that is another file as a wreck. */
@@ -35,7 +35,7 @@ test("the looks of a thing are read, and what is wrong is told with what to send
 	expect(told).toContain('scenes[0].things[0].state: no "brokn" (did you mean broken?). Pick one of there, gone, open, broken, wreck');
 	expect(told).toContain('scenes[0].things[1].state: no "melted"');
 	expect(told).toContain('scenes[0].things[2].what: no "Tower"');
-	expect(told).toContain("scenes[0].things[3].from: 99.00 s is outside this scene");
+	expect(told).toContain("scenes[0].things[3].from: 99 is not inside 0 to 9.5 s");
 	expect(told).toContain('scenes[0].things[4].from: only for a change later in the scene, which has no at: {"what": "Car", "state": "gone", "from": "the words said then"}');
 	// Nothing stands there: said with what to give first.
 	expect(read([{ ...STOOD, things: [{ what: "Car", state: "gone" }] }]).problems.join("\n")).toContain('scenes[0].things[0]: nothing stands in this scene whose look could change. Give the thing a spot first: {"what": "Car", "at": "middle"}');
@@ -91,13 +91,13 @@ test("a named part of a place of one's own goes and comes, and a thing without l
 	expect(keysOf(place, "part.Crate.visible")).toEqual([[1.5, false]]);
 	// In the next scene there the crate is still gone, and the sign is there.
 	expect(animation.scenes[1].changes).toEqual([{ what: "Crate", state: "gone", at: 0, part: true }]);
-	expect(next.keyframes!.map(({ path, time, value }) => [path, time, value])).toEqual([["part.Crate.visible", 0, false]]);
+	expect(next.keyframes!.map(({ path, time, value }) => [path, time, value as unknown])).toEqual([["part.Crate.visible", 0, false]]);
 	// One of the places that come with the editor has no parts to name.
 	expect(read([{ ...STOOD, things: [{ what: "Fence", state: "gone" }] }]).problems.join("\n")).toContain("nothing stands in this scene whose look could change");
 	// No look asked for: one clip all through the scene, without what only another look shows.
 	const plain = built([{ ...STOOD, things: [{ what: "Car", at: "middle" }] }]).clips[0].filter(({ name }) => name === "Car");
 	expect(plain.map(({ agent_id, start }) => [agent_id, start])).toEqual([["a-scene-1-thing-car", 0]]);
-	expect(plain[0].keyframes!.map(({ path, time, value }) => [path, time, value])).toEqual([["part.Window.visible", 0, false]]);
+	expect(plain[0].keyframes!.map(({ path, time, value }) => [path, time, value as unknown])).toEqual([["part.Window.visible", 0, false]]);
 	// Keys of a part that goes near the end of a clip stay inside it.
 	expect(partKeys([{ at: 0, hidden: new Set(["A B"]) }, { at: 0.9, hidden: new Set(), pop: true }], 1).map(({ path, time }) => [path, time])).toEqual([["part.A_B.visible", 0], ["part.A_B.visible", 0.9], ["part.A_B.scale", 0.9], ["part.A_B.scale", 0.98], ["part.A_B.scale", 1]]);
 });

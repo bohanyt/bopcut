@@ -8,7 +8,7 @@ import type { Vec3 } from "./rig";
 import type { Heard } from "./said";
 import { buildAnimation, readAnimation } from "./script";
 import { between, solidOf } from "./sight";
-import { FILES, pictureOf, valueOf } from "./thing-shots.test";
+import { FILES, pictureOf, valueOf } from "./__tests__/made-up";
 
 const owns = { Tower: readOwnThing(FILES.Tower, { stands: true }), Car: readOwnThing(FILES.Car, { stands: true }) };
 const yard = trianglesOf(buildPlace("yard"))!, room = trianglesOf(buildPlace("room"))!;

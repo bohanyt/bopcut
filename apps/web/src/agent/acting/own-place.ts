@@ -19,6 +19,8 @@ export type OwnPlace = {
 const BEFORE = 0.55, REACH = 30, OVER = 1.2, MOST = 80;
 /** A part this low and this wide is stood on, as a stage or a carpet; one that takes this share of the whole is the place itself. */
 const LOW = 0.6, WIDE = 0.8, WHOLE = 0.7;
+/** So far before where a surface was roughly found it is looked for again. */
+const NEAR = 0.2;
 const round = (value: number) => Math.round(value * 100) / 100;
 
 /**
@@ -29,9 +31,16 @@ const round = (value: number) => Math.round(value * 100) / 100;
 export function readOwnPlace(glb: Uint8Array, name = "your model"): OwnPlace {
 	const { from: start, to: end } = glbJsonRange(glb), json = JSON.parse(new TextDecoder().decode(glb.subarray(start, end))) as Gltf, worlds = worldsOf(json), nodes = json.nodes ?? [];
 	const triangles = trianglesOf(glb), solids = triangles ? [solidOf(triangles)] : [], boxes = partsOf(glb), [all] = solids;
+	/** Where a straight way first meets the model, to a thousandth: found roughly over the whole way, then again over its last stretch. */
+	const hitAt = (from: Vec3, to: Vec3): Vec3 | undefined => {
+		const rough = meets(solids, from, to);
+		if (!rough) return undefined;
+		const far = Math.hypot(rough[0] - from[0], rough[1] - from[1], rough[2] - from[2]), share = Math.min(1, NEAR / (far || 1));
+		return meets(solids, [rough[0] + (from[0] - rough[0]) * share, rough[1] + (from[1] - rough[1]) * share, rough[2] + (from[2] - rough[2]) * share], rough) ?? rough;
+	};
 	/** The floor under a place: the first surface under a little over head height. */
-	const floorAt = (x: number, z: number, level = 0) => round(meets(solids, [x, level + OVER, z], [x, level - 3, z])?.[1] ?? level);
-	const wallAt = (x: number, z: number) => { const hit = meets(solids, [0, 1, 0], [x, 1, z]); return hit ? Math.hypot(hit[0], hit[2]) : undefined; };
+	const floorAt = (x: number, z: number, level = 0) => round(hitAt([x, level + OVER, z], [x, level - 3, z])?.[1] ?? level);
+	const wallAt = (x: number, z: number) => { const hit = hitAt([0, 1, 0], [x, 1, z]); return hit ? Math.hypot(hit[0], hit[2]) : undefined; };
 	const [left, right, back] = [wallAt(-REACH, 0), wallAt(REACH, 0), wallAt(0, -REACH)], side = Math.min(left ?? REACH, right ?? REACH);
 	const walls = left === undefined && right === undefined && back === undefined ? undefined : { side: round(Math.max(0.5, side - 0.3)), back: -round(Math.max(0.5, (back ?? REACH) - 0.3)) };
 	const spots: Setting["spots"] = {}, parts: string[] = [], empties: string[] = [];
@@ -42,7 +51,7 @@ export function readOwnPlace(glb: Uint8Array, name = "your model"): OwnPlace {
 		// Before it, on the side of the middle of the place.
 		const away = Math.hypot(x, z), [dx, dz] = away < 0.05 ? [0, 1] : [-x / away, -z / away], out = Math.min(dx ? wide / 2 / Math.abs(dx) : Infinity, dz ? deep / 2 / Math.abs(dz) : Infinity) + BEFORE;
 		const on = high <= LOW && wide >= WIDE && deep >= WIDE, [sx, sz] = on ? [x, z] : [x + dx * out, z + dz * out];
-		spots[part] = { x: round(sx), z: round(sz), y: on ? round(to[1]) : floorAt(sx, sz), looks: { x: round(x), y: round((from[1] + to[1]) / 2), z: round(z) }, shows: [[...from], [...to], [round(dx), 0, round(dz)]] };
+		spots[part] = { x: round(sx), z: round(sz), y: on ? round(to[1]) : floorAt(sx, sz), looks: { x: round(x), y: round((from[1] + to[1]) / 2), z: round(z) }, shows: [[round(from[0]), round(from[1]), round(from[2])], [round(to[0]), round(to[1]), round(to[2])], [round(dx), 0, round(dz)]] };
 		parts.push(part);
 	}
 	for (const [index, world] of worlds) {

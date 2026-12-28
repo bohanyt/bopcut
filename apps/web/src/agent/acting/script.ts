@@ -911,7 +911,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 					const { own, shape: _, states = {}, ...source } = assets.thing!(what), steps = lookOf(what, state), appears = [...new Set(Object.values(states).flatMap(({ show = [] }) => show))];
 					/** The parts that are not seen in one of its looks: those another look shows, and those this one hides. Another file is as it is. */
 					const hiddenIn = (look: string) => new Set(states[look]?.model ? [] : [...appears.filter((part) => !states[look]?.show?.includes(part)), ...(states[look]?.hide ?? [])]);
-					const clips: AgentElement[] = [];
+					const clips: ReturnType<typeof model>[] = [];
 					// One clip for as long as it is the same file; none while it is gone.
 					for (let i = 0; i < steps.length; ) {
 						const first = steps[i], file = states[first.state]?.model;
