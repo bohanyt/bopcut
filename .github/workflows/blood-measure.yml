@@ -67,4 +67,6 @@ jobs:
           cd ../..
           blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/core.wasm"
           blood build reel.core.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/reel.wasm"
-          CORE_WASM="$RUNNER_TEMP/core.wasm" REEL_WASM="$RUNNER_TEMP/reel.wasm" node check/measure/steady-run.mjs
+          export CORE_WASM="$RUNNER_TEMP/core.wasm" REEL_WASM="$RUNNER_TEMP/reel.wasm"
+          # The films side by side, each with its name; one that fails fails all.
+          printf '%s\n' "held by hand" "walking" "a swing" "stands still" | xargs -P 4 -I{} node check/measure/steady-run.mjs "{}"
