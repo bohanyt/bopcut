@@ -18,15 +18,17 @@ priv fn titled(word: str) -> str {
 /// The look of one that always is there. Its name counts in any letters.
 priv fn starter(name: str) -> Option<project.Params> {
     let p = project.Params.new()
+    p.set("fontWeight", .Text("bold"))
     match name.lower() {
         "bold" => {
-            p.set("fontWeight", .Text("bold"))
             p.set("stroke.inner.width", .Number(0.12))
             p.set("caption.activeEnabled", .Flag(true))
             p.set("caption.activeColor", .Text("#ffd60a"))
+            p.set("caption.activeScale", .Number(1.1))
+            p.set("caption.wordSpacing", .Number(0.15))
+            p.set("textCase", .Text("upper"))
         }
         "outline" => {
-            p.set("fontWeight", .Text("bold"))
             p.set("stroke.inner.width", .Number(0.2))
         }
         "box" => {
@@ -39,21 +41,16 @@ priv fn starter(name: str) -> Option<project.Params> {
             p.set("background.cornerRadius", .Number(16.0))
         }
         "keyword" => {
-            p.set("fontWeight", .Text("bold"))
-            p.set("caption.highlightColor", .Text("#37d67a"))
-            p.set("caption.highlightScale", .Number(1.2))
-            p.set("shadow.blur", .Number(10.0))
-            p.set("shadow.opacity", .Number(0.7))
+            p.set("stroke.inner.width", .Number(0.1))
+            p.set("caption.highlightColor", .Text("#4ade80"))
         }
         "pop" => {
-            p.set("fontWeight", .Text("bold"))
             p.set("stroke.inner.width", .Number(0.1))
             p.set("caption.reveal", .Flag(true))
             p.set("caption.revealFade", .Number(0.08))
             p.set("caption.revealPop", .Number(0.6))
         }
         "title" => {
-            p.set("fontWeight", .Text("bold"))
             p.set("textCase", .Text("upper"))
             p.set("lineHeight", .Number(1.05))
             p.set("shadow.offsetY", .Number(6.0))
@@ -159,7 +156,17 @@ priv fn restyle(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let look = asked.look.clone()
     wear(mut look, asked.own, false)
     if !asked.name.is_empty() { look.set(WORN, .Text(asked.name.clone())) }
-    for id in ids { if s.clip(id) is .Some(c) { edits.append_move(look_edits(s, c, look, !asked.name.is_empty())) } }
+    let frame = frame_of(p, s)
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        edits.append_move(look_edits(s, c, look, !asked.name.is_empty()))
+        if look.get_view(DOWN).is_some() { continue }
+        // Larger letters go up from the lower edge.
+        let new = c.to_owned()
+        wear(mut new.params, look, !asked.name.is_empty())
+        stay_low(c, mut new, frame)
+        if new.params.number(DOWN) is .Some(y) { if c.params.number(DOWN) != .Some(y) { edits.push(project.Edit.set_param(s.id, c.id, DOWN, .Some(.Number(y)))) } }
+    }
     let v = feature.Values.new()
     v.count("texts", ids.len())
     if !asked.name.is_empty() { v.text("style", asked.name) }

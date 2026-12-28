@@ -90,6 +90,8 @@ test "moments are proposed, kept, rejected and used, and are not proposed twice"
     assert send(mut c, "use", r#"{"moment":"m3","end":55}"#).starts_with(r#"ok {"clip":""#) && clips(c.project).contains("video rec 6-11 from 50")
     assert told(send(mut c, "moments", "{}")).ends_with("m3 50-58 added 50-55: The end")
     assert send(mut c, "mark", r#"{"moment":"m3","as":"gone"}"#).starts_with("Only a passage the person kept goes.") && send(mut c, "mark", r#"{"moment":"m4","as":"gone"}"#).starts_with("ok")
+    assert send(mut c, "use", r#"{"moment":"m1"}"#) == "The person rejected the moment \"m1\" (The door). Use another one: review.moments lists them."
+    assert send(mut c, "use", r#"{"moment":"m1","person":true}"#).starts_with(r#"ok {"clip":""#)
 }
 
 test "refusals of moments say what to send" {

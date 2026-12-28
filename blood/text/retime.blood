@@ -21,6 +21,7 @@ priv fn recount(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let count = count_of(ask)?
     let ids = texts_of(ask, s)?
     let free = (field_flag(ask, "over")? ?? false) || (field_flag(ask, "person")? ?? false)
+    let frame = frame_of(p, s)
     let edits: Vec<project.Edit> = []
     let used = names_used(p)
     let before: u64 = 0
@@ -37,11 +38,11 @@ priv fn recount(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
                 let wanted = ids.contains(c.id)
                 joins = wanted && c.animations.is_empty() && (free || !is_persons_caption(c)) && !shown_words(c).is_empty()
                 if wanted && !joins { kept += 1 }
-                if joins && run.len() > 0 { if t.clips[run[run.len() - 1]].links.caption_of != c.links.caption_of { flush(s, t, mut run, count, c.start, mut used, mut edits, mut before, mut after) } }
+                if joins && run.len() > 0 { if t.clips[run[run.len() - 1]].links.caption_of != c.links.caption_of { flush(s, t, frame, mut run, count, c.start, mut used, mut edits, mut before, mut after) } }
             }
             if joins { run.push(row[at]) } else {
                 let limit = if at < row.len() { t.clips[row[at]].start } else { tempo.Time.MOST }
-                flush(s, t, mut run, count, limit, mut used, mut edits, mut before, mut after)
+                flush(s, t, frame, mut run, count, limit, mut used, mut edits, mut before, mut after)
             }
         }
     }
@@ -54,7 +55,7 @@ priv fn recount(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
 }
 
 /// Shares out the words of the captions `run` of a track, which end before `limit`, and empties `run`.
-priv fn flush(s: project.Scene, t: project.Track, mut run: Vec<u64>, count: u64, limit: tempo.Time, mut used: Set<str>, mut edits: Vec<project.Edit>, mut before: u64, mut after: u64) {
+priv fn flush(s: project.Scene, t: project.Track, frame: project.Size, mut run: Vec<u64>, count: u64, limit: tempo.Time, mut used: Set<str>, mut edits: Vec<project.Edit>, mut before: u64, mut after: u64) {
     if run.is_empty() { return }
     before += run.len()
     let words: Vec<project.Word> = []
@@ -95,9 +96,11 @@ priv fn flush(s: project.Scene, t: project.Track, mut run: Vec<u64>, count: u64,
             if is_first && is_last && owner[first] == owner[last] && from == old.start && to == old.end() { continue }
             // A caption whose words are the same ones stays as it was typed, line breaks and all.
             if joined(some) == std.text.join(std.text.split_whitespace(words_text(old)), " ") { new.params.set("content", .Text(words_text(old))) }
+            stay_low(old, mut new, frame)
             edits.append_move(caption_edits(s, old, new))
             continue
         }
+        stay_low(old, mut new, frame)
         let next: u64 = 2
         new.id = next_name(mut used, "${called(old)}-", mut next)
         new.agent_id = .Some(new.id.clone())
@@ -152,6 +155,7 @@ priv fn fix_words(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
             let length = c.trim_start.add(c.duration).add(c.trim_end).to_seconds()
             new.content = .Text(.Some(project.Caption { words: checked_words(given, read_words(list)?, length)? }))
         }
+        stay_low(c, mut new, frame_of(p, s))
         v.text("clip", id)
         return step(ask, p, "Fix text", caption_edits(s, c, new), v)?
     }
@@ -164,6 +168,7 @@ priv fn fix_words(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
         let n = fix_all(mut new, fixes)
         if n == 0 { continue }
         count += n
+        stay_low(c, mut new, frame_of(p, s))
         edits.append_move(caption_edits(s, c, new))
     }
     if count == 0 { fail stop("No text here has \"${std.text.join(fixes[0].heard, " ")}\". text.list shows what they say.") }
@@ -176,9 +181,8 @@ priv fn say(mut c: project.Clip, given: str) {
     if c.content is .Text(.Some(caption)) {
         let from = c.trim_start.to_seconds()
         let to = c.trim_start.add(c.duration).add(c.trim_end).to_seconds()
-        let words = matched(caption.words, given, from, to)
-        let guessed = !words.is_empty() && words.all({ w => w.approximate })
-        c.content = .Text(.Some(project.Caption { words, approximate: guessed }))
+        let new = caption_of(matched(words_in(caption), given, from, to))
+        c.content = .Text(.Some(new))
     }
     c.params.set("content", .Text(given.clone()))
 }
@@ -230,11 +234,11 @@ priv fn fix_all(mut c: project.Clip, fixes: Vec<Fix>) -> u64 {
         lines.push(if n == 0 { line.clone() } else { joined(fixed) })
     }
     if c.content is .Text(.Some(caption)) {
-        let (fixed, n) = with_fixes(caption.words, fixes)
+        let (fixed, n) = with_fixes(words_in(caption), fixes)
         // Over a line break it is one thing in the words, and two in the lines.
         if n > count { lines = [joined(fixed)] }
         count = std.num.max(count, n)
-        if n > 0 { c.content = .Text(.Some(project.Caption { words: fixed, approximate: caption.approximate })) }
+        if n > 0 { c.content = .Text(.Some(caption_of(fixed))) }
     }
     if count > 0 { c.params.set("content", .Text(std.text.join(lines, "\n"))) }
     count
@@ -318,6 +322,10 @@ priv fn mark_words(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
         let n = mark_in(mut new, wanted, on)
         if n == 0 { continue }
         count += n
+        let worn = new.to_owned()
+        wear(mut worn.params, look, false)
+        stay_low(c, mut worn, frame_of(p, s))
+        if worn.params.number(DOWN) is .Some(y) { new.params.set(DOWN, .Number(y)) }
         edits.append_move(caption_edits(s, c, new))
         edits.append_move(look_edits(s, c, look, false))
     }
@@ -384,6 +392,9 @@ priv fn split_caption(ask: std.json.DocNode, p: project.Project) -> feature.Repl
     let v = feature.Values.new()
     v.text("left", id)
     v.text("right", right.id)
+    let frame = frame_of(p, s)
+    stay_low(c, mut left, frame)
+    stay_low(c, mut right, frame)
     let edits = caption_edits(s, c, left)
     let row = s.track_of(id) ?? ""
     let on = "${row}"
@@ -412,6 +423,7 @@ priv fn merge_captions(ask: std.json.DocNode, p: project.Project) -> feature.Rep
     let new = c.to_owned()
     new.params.set("content", .Text(joined(words)))
     set_spoken(mut new, words, c.start, d.end())
+    stay_low(c, mut new, frame_of(p, s))
     let edits = caption_edits(s, c, new)
     edits.push(project.Edit.remove_clip(s.id, next))
     let v = feature.Values.new()
@@ -455,6 +467,7 @@ priv fn take_fillers(ask: std.json.DocNode, p: project.Project) -> feature.Reply
         }
         new.params.set("content", .Text(std.text.join(lines, "\n")))
         new.content = .Text(.Some(move left))
+        stay_low(c, mut new, frame_of(p, s))
         edits.append_move(caption_edits(s, c, new))
     }
     if count == 0 { fail stop(NO_FILLERS) }

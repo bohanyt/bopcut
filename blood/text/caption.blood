@@ -154,13 +154,12 @@ priv fn replaced(ask: std.json.DocNode, s: project.Scene, old: Vec<str>) -> Vec<
     old.clone()
 }
 
-/// The settings all captions of one message share.
+/// The settings all captions of one message share. Without a `"y"` each gets its own (`low_place`).
 priv fn caption_params(frame: project.Size, asked: Asked) -> project.Params {
     let p = project.Params.new()
     p.set("fontSize", .Number(5.0))
     p.set("caption.maxWidth", .Number(std.f64.round(frame.width * width_share(frame))))
-    // Low in the frame. In a tall one the lowest part is under the buttons of a phone's app.
-    p.set("transform.positionY", .Number(std.f64.round(frame.height * (if is_tall(frame) { 0.28 } else { 0.36 }))))
+    p.set("fontWeight", .Text("bold"))
     wear(mut p, asked.look, false)
     wear(mut p, asked.own, false)
     if !asked.name.is_empty() { p.set(WORN, .Text(asked.name.clone())) }
@@ -171,7 +170,8 @@ priv fn caption_params(frame: project.Size, asked: Asked) -> project.Params {
 /// there is made, on top of all. `gone` are clips that will not be there any more.
 priv fn place_cues(p: project.Project, s: project.Scene, name: str, cues: Vec<Cue>, asked: Asked, gone: Vec<str>) -> Vec<project.Edit> fails { Stop } {
     let edits: Vec<project.Edit> = []
-    let shared = caption_params(frame_of(p, s), asked)
+    let frame = frame_of(p, s)
+    let shared = caption_params(frame, asked)
     let used = names_used(p)
     let next: u64 = 1
     let lanes: u64 = 1
@@ -194,7 +194,7 @@ priv fn place_cues(p: project.Project, s: project.Scene, name: str, cues: Vec<Cu
         }
         for cue in cues {
             if cue.lane != lane { continue }
-            edits.push(project.Edit.insert_clip(s.id, track, cue_clip(cue, shared, next_name(mut used, "cap-", mut next)), .None))
+            edits.push(project.Edit.insert_clip(s.id, track, cue_clip(cue, shared, frame, next_name(mut used, "cap-", mut next)), .None))
         }
     }
     edits
@@ -225,13 +225,14 @@ priv fn need_room(t: project.Track, title: str, cues: Vec<Cue>, lane: u64, gone:
     }
 }
 
-priv fn cue_clip(cue: Cue, shared: project.Params, id: str) -> project.Clip {
+priv fn cue_clip(cue: Cue, shared: project.Params, frame: project.Size, id: str) -> project.Clip {
     let start = tempo.Time.seconds(cue.from)
     let c = project.Clip { id: id.clone(), content: .Text(.None), name: short(cue.text), start, agent_id: .Some(id.clone()) }
     c.links.caption_of = cue.of.clone()
     c.params.set("content", .Text(cue.text.clone()))
     for e in shared.entries_view() { c.params.set(e.key, e.value.clone()) }
     set_spoken(mut c, cue.words, start, tempo.Time.seconds(cue.to))
+    if c.params.get_view(DOWN).is_none() { c.params.set(DOWN, .Number(low_place(c, frame))) }
     c
 }
 
@@ -243,12 +244,23 @@ priv fn set_spoken(mut c: project.Clip, words: Vec<project.Word>, from: tempo.Ti
         let end = tempo.Time.seconds(w.end).sub(from).max(start)
         own.push(project.Word { text: w.text.clone(), start: start.to_seconds(), end: end.to_seconds(), highlight: w.highlight, approximate: w.approximate })
     }
-    let guessed = !own.is_empty() && own.all({ w => w.approximate })
-    c.content = .Text(.Some(project.Caption { words: own, approximate: guessed }))
+    c.content = .Text(.Some(caption_of(own)))
     c.start = from
     c.duration = to.sub(from).max(tempo.Time.TICK)
     c.trim_start = tempo.Time.ZERO
     c.trim_end = tempo.Time.ZERO
+}
+
+/// The words of a caption. It says when the time of one of them is a guess.
+priv fn caption_of(words: Vec<project.Word>) -> project.Caption {
+    project.Caption { words: words.clone(), approximate: words.any({ w => w.approximate }) }
+}
+
+/// The words of a caption, those marked whose time is a guess. When only the caption says so, all are.
+priv fn words_in(caption: project.Caption) -> Vec<project.Word> {
+    let words = caption.words.clone()
+    if caption.approximate && !words.any({ w => w.approximate }) { for i in 0..words.len() { words[i].approximate = true } }
+    words
 }
 
 /// The words of a caption that show, in seconds of the timeline. One that the clip's end cuts keeps the part that shows.
@@ -256,11 +268,11 @@ priv fn shown_words(c: project.Clip) -> Vec<project.Word> {
     let out: Vec<project.Word> = []
     let .Text(.Some(caption)) = c.content else { return out }
     let zero = c.start.sub(c.trim_start)
-    for w in caption.words {
+    for w in words_in(caption) {
         let from = zero.add(tempo.Time.seconds(w.start))
         let to = zero.add(tempo.Time.seconds(w.end))
         if to <= c.start || from >= c.end() { continue }
-        out.push(project.Word { text: w.text.clone(), start: from.max(c.start).to_seconds(), end: to.min(c.end()).to_seconds(), highlight: w.highlight, approximate: w.approximate || caption.approximate })
+        out.push(project.Word { text: w.text.clone(), start: from.max(c.start).to_seconds(), end: to.min(c.end()).to_seconds(), highlight: w.highlight, approximate: w.approximate })
     }
     out
 }
@@ -274,6 +286,7 @@ priv fn caption_edits(s: project.Scene, old: project.Clip, new: project.Clip) ->
         out.push(project.Edit.set_param(s.id, old.id, "content", .Some(.Text(words_text(new)))))
         if old.name == short(words_text(old)) { out.push(project.Edit.set_clip(s.id, old.id, .Name(short(words_text(new))))) }
     }
+    if new.params.number(DOWN) is .Some(y) { if old.params.number(DOWN) != .Some(y) { out.push(project.Edit.set_param(s.id, old.id, DOWN, .Some(.Number(y)))) } }
     if !same_words(old, new) { out.push(project.Edit.set_clip(s.id, old.id, .Content(new.content.clone()))) }
     if new.start != old.start { out.push(project.Edit.set_clip(s.id, old.id, .Start(new.start))) }
     if new.duration != old.duration { out.push(project.Edit.set_clip(s.id, old.id, .Duration(new.duration))) }

@@ -345,9 +345,9 @@ priv fn find_notes(s: project.Scene, look: Look, mut out: Vec<Finding>) {
         if n.resolved { continue }
         let state = n.review ?? ""
         if state != "open" && state != "rejected" { continue }
-        let at = n.time.min(look.part.to).max(look.part.from)
+        if n.time < look.part.from || n.time > look.part.to { continue }
+        let at = n.time
         let to = at.add(n.duration ?? tempo.Time.ZERO).min(look.part.to)
-        if n.time < look.part.from { continue }
         let words = "${n.text ?? "an edit"}"
         let say = if state == "open" { "\"${words}\" at ${sec(at)} s waits for the person's answer. Send review.keep or review.reject for the note \"${n.key}\" once they gave it." } else {
             "\"${words}\" at ${sec(at)} s was rejected, and is not undone yet. Take the edit back, then send {\"do\":\"review.resolve\",\"note\":\"${n.key}\"}."
