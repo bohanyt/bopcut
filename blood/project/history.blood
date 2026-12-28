@@ -83,7 +83,7 @@ priv fn past_of(kept: Kept, writer: str) -> Past {
         if !about.contains(what) { about.push(move what) }
     }
     // The id is the writer's name, a # and the count (`step_id`).
-    let step = kept.id[writer.len() + 1..kept.id.len()].to_owned()
+    let step = kept.id[writer.len() + 1..kept.id.len()].clone()
     Past { step, label: kept.label.clone(), about }
 }
 

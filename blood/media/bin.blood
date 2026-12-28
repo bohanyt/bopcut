@@ -158,7 +158,7 @@ priv fn no_file(b: Bin, id: str) -> str {
 /// The file a light or a ground of a 3D scene has in its settings: a photo that lights it, a map of puddles.
 priv fn file_in_settings(c: project.Clip) -> Option<str> {
     let id = c.params.text("mediaId") ?? ""
-    if id.is_empty() { .None } else { .Some(id.to_owned()) }
+    if id.is_empty() { .None } else { .Some(id.clone()) }
 }
 
 /// Whether a clip needs a file: it plays it, or has it in its settings or in those of an effect.
