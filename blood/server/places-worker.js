@@ -1,0 +1,34 @@
+// The thread of places.js: hears each file once, and compares them.
+
+import { spawn } from "node:child_process";
+import { parentPort, workerData } from "node:worker_threads";
+import { placesOf, printOf } from "../web/sound/align.js";
+
+const RATE = 8000;
+/** Four hours are heard at most. */
+const MOST = 14400;
+
+/** The sound of a file as one channel, in pieces. A file without sound has none. */
+async function* heard(path) {
+	const child = spawn(workerData.ffmpeg, ["-v", "error", "-nostdin", "-i", path, "-map", "0:a:0", "-ac", "1", "-ar", String(RATE), "-t", String(MOST), "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+	const started = new Promise((done, fail) => child.once("spawn", done).once("error", fail));
+	await started;
+	let rest = Buffer.alloc(0);
+	for await (const part of child.stdout) {
+		const all = rest.length ? Buffer.concat([rest, part]) : part;
+		const whole = all.length - (all.length % 4);
+		rest = all.subarray(whole);
+		if (!whole) continue;
+		const samples = new Float32Array(whole / 4);
+		new Uint8Array(samples.buffer).set(all.subarray(0, whole));
+		yield [samples];
+	}
+}
+
+try {
+	const prints = {};
+	for (const [name, path] of Object.entries(workerData.files)) prints[name] = await printOf(heard(path), { rate: RATE });
+	parentPort.postMessage({ places: placesOf(prints) });
+} catch (error) {
+	parentPort.postMessage({ why: error.code === "ENOENT" ? "Recordings can't be compared here: FFmpeg is not installed." : `The recordings can't be compared: ${error.message}` });
+}

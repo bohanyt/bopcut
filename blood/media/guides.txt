@@ -17,6 +17,7 @@ What a link is, without fetching it: title, length, captions; for a stream that 
 == media.words
 The words said in a file with their seconds in the file, sent once by who heard them. Captions and media.said use them.
 {"do":"media.words","media":"take-1","words":[{"text":"so","start":0.5,"end":0.8},{"text":"this","start":0.8,"end":1.1}]}
+Who heard only a part says which seconds, "heard":[[60,90]]: the words of the rest stay, and an empty "words" means that nobody speaks there.
 == media.said
 What is said in a file, a line for each stretch with its seconds: to find a moment. "from" and "to" pick a part, "find" the lines with some words. With "url" it is what the captions of a video on the internet say, before anything of it is fetched.
 {"do":"media.said","url":"https://example.com/watch?v=1","find":"goal"}

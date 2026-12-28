@@ -24,12 +24,14 @@ import { basename, extname } from "node:path";
 import { below, Files } from "./files.js";
 import { directLink } from "./link.js";
 import { Links } from "./links.js";
+import { placesOfFiles } from "./places.js";
 import { loadGuides } from "./guides.js";
 import { modelOf } from "./model-file.js";
 import { Outside } from "./outside.js";
 import { Refusal } from "./refusal.js";
 import { Seat } from "./seat.js";
 import { Versions } from "./versions.js";
+import { SOURCES, Sounds } from "./sounds.js";
 import { loadWants } from "./wants.js";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
@@ -44,6 +46,8 @@ const REFUSED = Symbol("refused");
 const FETCHING = Symbol("fetching");
 /** Where the copy lies that was made for an operation. */
 const COPIED = Symbol("copied");
+/** What was found and fetched outside for an operation, before it runs. */
+const OUTSIDE = Symbol("outside");
 /** The picture that was taken out of a video for an operation. */
 const STILL = Symbol("still");
 const PICTURE = /\.(png|jpe?g|webp|gif|bmp|avif|heic|svg)$/i;
@@ -138,6 +142,7 @@ export class Agents {
 		versions = new Versions({ root: rooms.root }),
 		draftLasts = 600000,
 		links = new Links({ root: rooms.root }),
+		sounds = new Sounds({ root: rooms.root, links }),
 		patience = 25000,
 	}) {
 		this.rooms = rooms;
@@ -159,6 +164,8 @@ export class Agents {
 		// What is fetched from links (links.js). A call waits so long for it, and then says how far it is:
 		// the same call again goes on waiting, and nothing is fetched twice.
 		this.links = links;
+		// Sounds and music by name (sounds.js).
+		this.sounds = sounds;
 		this.patience = patience;
 		if (idleAfter) {
 			this.#sweep = setInterval(() => this.#letGo(), Math.min(idleAfter, 60000));
@@ -266,6 +273,7 @@ export class Agents {
 	/** Lets every agent go, and ends what is being fetched. */
 	close() {
 		this.links.close();
+		this.sounds.close();
 		clearInterval(this.#sweep);
 		for (const key of [...this.#places.keys()]) this.#drop(key);
 	}
@@ -618,10 +626,11 @@ export class Agents {
 	async #prepare(seat, project, op, until) {
 		const name = typeof op?.do === "string" ? op.do.replaceAll("-", "_") : "";
 		if (name === "media.fetch" || name === "media.link" || (name === "media.said" && op.url !== undefined)) return this.#linked(seat, project, name, op, until);
-		if (name !== "media.add" && name !== "media.found") return op;
+		if (!name) return op;
+		if (name !== "media.add" && name !== "media.found") return this.#sought(seat, project, name, op, until);
 		try {
 			// Where a file was fetched from is the server's to say.
-			const { copy, copied: _, link: _l, linkFrom: _f, linkTo: _t, ...fields } = op;
+			const { copy, copied: _, origin: _o, credit: _c, link: _l, linkFrom: _f, linkTo: _t, ...fields } = op;
 			let was = {};
 			if (name === "media.found" && fields.path === undefined) {
 				const bin = this.outside.kept(project, "media") ?? {};
@@ -692,6 +701,70 @@ export class Agents {
 			if (error?.name !== "Refusal") throw error;
 			return { do: name, [REFUSED]: error.message, ...(error.fetching && { [FETCHING]: error.fetching }) };
 		}
+	}
+
+	/** An operation with what its package wants that takes time: sounds by name, one from its source, where recordings belong. */
+	async #sought(seat, project, name, op, until) {
+		const full = name.includes(".") ? name : `agent.${name}`;
+		const things = this.wants.of(full);
+		const text = (value) => typeof value === "string" && value.trim() !== "";
+		const out = {};
+		try {
+			const kind = op.kind ?? "effect";
+			// What is not as it should be is left to the package to refuse.
+			if (things.has("found") && text(op.query) && SOURCES[kind]) {
+				const sources = Array.isArray(op.sources) && op.sources.length ? op.sources.slice(0, 8).map(String) : undefined;
+				const key = `found ${JSON.stringify([kind, op.query, sources])}`;
+				out.found = await this.#inTime(key, until, (how) => this.sounds.find(kind, op.query, sources, how), 600000);
+				// A source that did not answer is asked again the next time.
+				if (out.found.errors.length) this.#jobs.delete(key);
+			}
+			if (things.has("fetched") && text(op.source) && text(op.ref) && SOURCES[kind]?.includes(op.source)) {
+				out.fetched = await this.#inTime(`fetch ${project} sound ${JSON.stringify([kind, op.source, op.ref])}`, until, (how) => this.#soundOf(project, kind, op.source, op.ref, how));
+			}
+			if (things.has("places") && op.places === undefined && Array.isArray(op.clips)) out.places = await this.#placesOf(seat, project, op, until);
+		} catch (error) {
+			if (error?.name !== "Refusal") throw error;
+			return { do: op.do, [REFUSED]: error.message, ...(error.fetching && { [FETCHING]: error.fetching }) };
+		}
+		return Object.keys(out).length ? { ...op, [OUTSIDE]: out } : op;
+	}
+
+	/** Brings a sound into the project's files. Answers what the package is told of it. */
+	async #soundOf(project, kind, source, ref, how) {
+		const origin = `${source} ${ref}`;
+		const about = ({ id, name, duration, credit }) => ({ id, name: name.replace(/\.\w{2,4}$/, ""), length: duration, ...(credit && { credit }) });
+		const kept = () => this.outside.kept(project, "media")?.files ?? [];
+		const there = kept().find((file) => file.origin === origin && !this.files.gone({ files: [file] }).length);
+		if (there) return about(there);
+		const made = await this.sounds.fetch(kind, source, ref, how);
+		return this.#at(project, "sounds", async ({ seat }) => {
+			const named = seat.message("media.name", { name: `${made.name}${extname(made.path)}`, taken: await this.files.copies(project) });
+			if (!named.ok) throw new Refusal("call", named.why);
+			const path = await this.files.copy(project, made.path, named.got.name);
+			const { unread: _, ...known } = await this.files.facts(path);
+			const result = this.#send(seat, project, { do: "media.add", ...known, kind: "audio", path, name: named.got.name, copied: true, origin, ...(made.credit && { credit: made.credit }) }, false);
+			if (result.ok) return about(kept().find((file) => file.id === result.got.media));
+			await this.files.drop(project, path).catch(() => {});
+			throw new Refusal("call", result.why);
+		});
+	}
+
+	/** Where the files of some clips belong beside each other. A clip nobody knows is left to the package to refuse. */
+	async #placesOf(seat, project, op, until) {
+		const files = this.outside.kept(project, "media")?.files ?? [];
+		const plays = {};
+		for (const clip of op.clips.slice(0, 40)) {
+			if (typeof clip !== "string") continue;
+			const id = this.#fileOf(seat, { clip, ...(op.scene !== undefined && { scene: op.scene }) });
+			const file = files.find((one) => one.id === id);
+			if (file) plays[clip] = await this.files.find(project, file.path);
+		}
+		// Two clips may play the same file, which is heard once.
+		const paths = [...new Set(Object.values(plays))].sort();
+		if (!paths.length) return undefined;
+		const places = await this.#inTime(`places ${project} ${JSON.stringify(paths)}`, until, (how) => placesOfFiles(Object.fromEntries(paths.entries()), how), 600000);
+		return Object.fromEntries(Object.entries(plays).map(([clip, path]) => [clip, places[paths.indexOf(path)]]));
 	}
 
 	/** What is being fetched now, or was and nobody has heard of it yet. */
@@ -850,10 +923,17 @@ export class Agents {
 		const things = this.wants.of(name);
 		const filled = {};
 		const own = {};
+		const { [OUTSIDE]: outside = {} } = sent;
+		for (const thing of ["found", "fetched"]) {
+			if (!things.has(thing)) continue;
+			delete sent[thing];
+			if (outside[thing]) own[thing] = outside[thing];
+		}
+		if (outside.places) filled.places = outside.places;
 		if (things.has("now")) filled.now = this.now();
 		if (things.has("kept")) own.kept = this.outside.kept(project, pack) ?? {};
 		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
-		const needsBin = ["gone", "facts", "file", "files", "media", "opened", "spoken", "words"].some((thing) => things.has(thing));
+		const needsBin = ["before", "gone", "facts", "file", "files", "media", "opened", "spoken", "words"].some((thing) => things.has(thing));
 		const bin = needsBin ? (this.outside.kept(project, "media") ?? {}) : {};
 		if (things.has("versions")) filled.versions = this.versions.list(project);
 		let body;
@@ -864,6 +944,12 @@ export class Agents {
 			else if (version !== undefined) body = text(version);
 			else return { why: `"version" is missing: the id of an earlier version, as {"do":"${name}","version":"v1"}. review.versions lists them.` };
 			sent = rest;
+		}
+		if (things.has("before")) {
+			delete sent.before;
+			const there = sent.heard !== undefined && (bin.files ?? []).some((one) => one.id === sent.media);
+			const before = there ? this.outside.words(project, sent.media) : null;
+			if (before) own.before = before;
 		}
 		if (things.has("gone")) filled.gone = this.files.gone(bin);
 		if (things.has("opened") && (sent.folders === true || sent.folders === "true" || !bin.files?.length)) filled.opened = this.files.unused(bin);
@@ -877,6 +963,8 @@ export class Agents {
 				...(gone.includes(one.id) && { missing: true }),
 				...(one.width > 0 && one.height > 0 && { width: one.width, height: one.height }),
 				...(one.kind === "video" && one.audio === 0 && { silent: true }),
+				...(one.credit && { credit: one.credit }),
+				...(one.heard && { heard: one.heard }),
 			}));
 			for (const { id, name, kind, duration } of this.#lost(seat, bin)) filled.media.push({ id, name, kind, ...(duration > 0 && { length: duration }), missing: true });
 		}
@@ -908,6 +996,7 @@ export class Agents {
 				if (words) filled.words = words;
 			} else if (lacks && id && file?.kind !== "model") {
 				const words = this.outside.words(project, id);
+				if (!words && file?.heard) return { why: `Nobody speaks in what was heard of "${id}", ${file.heard.map((part) => part.join("-")).join(", ")} s.` };
 				if (!words)
 					return { why: `The file "${id}" has no words yet. Send them once with {"do":"media.words","media":"${id}","words":[{"text":"so","start":0.5,"end":0.8}]}, then send this again.` };
 				filled.words = words;
@@ -921,8 +1010,15 @@ export class Agents {
 	 * message is (given-http.js).
 	 */
 	async givenTo(project, name, fields = {}) {
+		let ready = fields;
+		if (["found", "fetched", "places"].some((thing) => this.wants.of(name).has(thing))) {
+			// What takes long has a seat of its own: the page's other messages go on meanwhile.
+			ready = await this.#at(project, "page-seeks", ({ seat }) => this.#sought(seat, project, name, { ...fields, do: name }, Date.now() + Math.min(this.patience, 5000)));
+			if (ready[REFUSED]) throw Object.assign(new Refusal("call", ready[REFUSED]), { fetching: ready[FETCHING] });
+			delete ready.do;
+		}
 		return this.#at(project, "page", ({ seat }) => {
-			const { why, body, fields: filled } = this.#given(seat, project, name, fields);
+			const { why, body, fields: filled } = this.#given(seat, project, name, ready);
 			if (why) throw new Refusal("call", why);
 			return { fields: filled, ...(body && { after: typeof body === "string" ? body : decoder.decode(body) }) };
 		});
