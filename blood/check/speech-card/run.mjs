@@ -156,11 +156,19 @@ await step("without internet it says so and tries again", async () => {
 	await trial("serve", [502, 200]);
 	await trial("begin", 20);
 	await card.getByRole("button", { name: "Unduh 249 MB dari models.example" }).click();
-	await card.getByRole("alert").getByText("There is no internet.").waitFor();
+	await card.getByRole("alert").getByText("Model ucapan tidak bisa diunduh. Cek internetnya").waitFor();
 	await seen("away");
 	await card.getByRole("button", { name: "Coba lagi" }).click();
 	await card.getByRole("button", { name: "Unduh 249 MB dari models.example" }).click();
 	await card.getByText(/kata mungkin salah/).waitFor();
+});
+await step("a server that does not answer is said in the language of the page", async () => {
+	await trial("gone", true);
+	await trial("begin", 20);
+	await card.getByRole("alert").getByText("Server editor tidak menjawab.").waitFor();
+	await trial("gone", false);
+	await card.getByRole("button", { name: "Coba lagi" }).click();
+	await card.getByText(/kata mungkin salah|Belum ada caption/).waitFor();
 });
 await step("no error was thrown in the page", async () => assert.deepEqual(errors, []));
 

@@ -14,6 +14,10 @@ let fetched = [202, 202, 202, 202, 200];
 let ready = false;
 const trial = { notes: [], posts: [], played: [], places: [], shares: [], pause: 500, serve: (states) => { fetched = states; ready = false; } };
 
+/** Whether nobody is there to ask. */
+let gone = false;
+trial.gone = (now) => { gone = now; };
+
 /** Why the next correction is refused, a moment after it was sent. */
 let refusal = "";
 trial.refuse = (why) => { refusal = why; };
@@ -36,6 +40,7 @@ const speech = new Speech({
 	keep: async (_file, words) => kept.push(...words),
 	start: () => new Worker("/speech/stand-in.js", { type: "module" }),
 	fetch: async (_address, { method = "GET" } = {}) => {
+		if (gone) throw TypeError("Failed to fetch");
 		if (method === "GET") return reply(200, { ok: true, models: [{ id: "small", bytes: 249e6, here: 0, ready, offered: true, site: "models.example" }, { id: "base", bytes: 77e6, here: 0, ready: false, offered: true, site: "models.example" }] });
 		const status = fetched.length > 1 ? fetched.shift() : fetched[0];
 		if (status === 200) ready = true;
