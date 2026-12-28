@@ -8,6 +8,9 @@
 //                               A project that is there is never replaced (409, `taken`)
 //   POST {prefix}/{project}     {"clear":true} takes away the copies in the project's folder that its bin
 //                               does not have any more: { ok: true, bytes }
+//   DELETE {prefix}/{project}   deletes the project with all of its folder, for good: the page asks the
+//                               person first. Files in folders the person opened stay. It needs the
+//                               `Origin` a browser sends, so no agent's call leads here
 //
 // What is in the file is what the server has: a page waits for `seat.settled()` first.
 
@@ -57,14 +60,20 @@ export function projectsHandler(agents, { prefix = "/projects" } = {}) {
 				const asked = await messageOf(request, response);
 				if (asked.clear !== true) refuse(response, 400, "call", 'Send {"clear":true}.');
 				else say(response, 200, { ok: true, bytes: await clear(root, first, outside) });
+			} else if (second === undefined && method === "DELETE") {
+				if (!request.headers.origin) refuse(response, 403, "call", "Only the person deletes a project, in the editor.");
+				else {
+					await agents.remove(first);
+					say(response, 200, { ok: true });
+				}
 			} else {
-				const allow = second === "file" ? "GET" : "POST";
+				const allow = second === "file" ? "GET" : "POST, DELETE";
 				refuse(response, 405, "call", `Send ${allow}.`, { allow });
 			}
 		} catch (error) {
 			if (response.headersSent) response.destroy();
 			else if (error instanceof URIError) refuse(response, 400, "call", "The address can't be read.");
-			else if (error?.name === "Refusal") refuse(response, error.status ?? (error.kind === "gone" ? 404 : 422), error.kind, error.message);
+			else if (error?.name === "Refusal") refuse(response, error.status ?? { gone: 404, elsewhere: 409, trouble: 503 }[error.kind] ?? 422, error.kind, error.message);
 			else if (error?.code === "ENOSPC") refuse(response, 507, "full", "The disk is full.");
 			else refuse(response, 503, "trouble", `This did not work: ${error?.code ?? error?.message ?? error}`);
 		}
