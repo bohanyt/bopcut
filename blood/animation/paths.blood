@@ -73,7 +73,7 @@ pub fn names_of(s: project.Scene, c: project.Clip) -> Vec<str> {
     match c.content {
         .Text(_) => {
             out.push("content")
-            picture.each_setting(.Text, "") { x => if can_move(x.key, x.rest) { out.push(x.key.clone()) } }
+            picture.each_setting(if c.params.flag("text3d.enabled") == .Some(true) { .Solid } else { .Text }, "") { x => if can_move(x.key, x.rest) { out.push(x.key.clone()) } }
         }
         .Graphic(kind) => picture.each_setting(.Graphic, kind) { x => if can_move(x.key, x.rest) { out.push(x.key.clone()) } },
         .Effect(kind) => picture.each_setting(.Effect, kind) { x => if can_move(x.key, x.rest) { out.push(x.key.clone()) } },
@@ -164,7 +164,7 @@ priv fn find_setting(s: project.Scene, c: project.Clip, name: str) -> Option<Fou
         .Text(_) => {
             if key == "text" || key == "words" { key = "content" }
             let one = found_in(.Text, "", c.params, name, key, key, .Clip(key.clone()))
-            if one.is_some() { one } else { found_in(.Model, "", c.params, name, key, key, .Clip(key.clone())) }
+            if one.is_some() { one } else { found_in(.Solid, "", c.params, name, key, key, .Clip(key.clone())) }
         }
         .Image(_) => found_in(.Model, "", c.params, name, key, key, .Clip(key.clone())),
         .Video(_) => found_in(.Model, "", c.params, name, key, key, .Clip(key.clone())),

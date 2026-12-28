@@ -58,6 +58,7 @@ priv fn file_of(c: project.Clip) -> Option<File> {
 
 /// The name of a part as the file has it: the engine makes spaces to "_" and drops the signs a setting's name can't have.
 priv fn part_name(c: project.Clip, sent: str) -> str fails { animation.Stop } {
+    if is_solid(c) { return letter_part(c, sent)? }
     let name = sent.trim().replace(" ", "_")
     for sign in [".", ":", "/", "[", "]"] { name = name.replace(sign, "") }
     if name.is_empty() { fail animation.stop("The name of a part is missing, as \"ArmR\".") }

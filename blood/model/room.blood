@@ -1,0 +1,170 @@
+/// A model that is the place itself: its named parts as spots, and the walls a camera stays inside. Only the engine knows
+/// them: a message that needs them answers with "needs". The walls are kept on the clip, so they are asked for once.
+namespace model
+
+priv const ROOM: str = "model.room"
+
+/// From the middle of the place, in the units of its file: how far a camera may go to either side, and (below 0) back.
+@derive(Copy)
+priv struct Walls { side: f64, back: f64 }
+
+priv const ROOMS_FORM: str = "\"rooms\" is what the engine finds about a place, as {\"hall\":{\"side\":4.7,\"back\":-3.7}}, with nothing in it where there are no walls. Leave it out."
+priv const SPOTS_FORM: str = "\"spots\" is where the engine finds a spot, as {\"hall.Stage\":[0,-40,-500]}: x, y and z in pixels. Leave it out."
+
+/// Under this height, in units, nobody stands in a model.
+priv const LOW_ROOM: f64 = 2.4
+
+/// The models at `time` that people could stand in, of which nobody has said whether they have walls.
+priv fn unknown_rooms(s: project.Scene, time: tempo.Time) -> Vec<str> {
+    let out: Vec<str> = []
+    for at in s.clips_where({ c => is_model(c) && !c.hidden && c.is_at(time) }) {
+        let c = s.clip_at(at) ?? continue
+        if (c.params.text("modelPlacement") ?? "fit") != "file" || c.params.get_view(ROOM).is_some() { continue }
+        let f = file_of(c) ?? continue
+        if !is_character(f) && f.height > LOW_ROOM { out.push(c.id.clone()) }
+    }
+    out
+}
+
+priv fn walls_in(n: std.json.DocNode) -> Option<Walls> {
+    let side = n.get("side")?
+    let back = n.get("back")?
+    let a = side.as_f64()?
+    let b = back.as_f64()?
+    if a.is_finite() && b.is_finite() && a > 0.0 && b < 0.0 { .Some(Walls { side: a, back: b }) } else { .None }
+}
+
+/// The walls a clip keeps. None in the open, and when nobody has asked yet.
+priv fn walls_of(c: project.Clip) -> Option<Walls> {
+    let at = c.params.get_view(ROOM)?
+    let .Json(text) = at else { return .None }
+    let doc = std.json.Doc.parse(text) catch { _bad => return .None }
+    walls_in(doc.root())
+}
+
+/// Takes what the message brings about these places onto their clips. Answers the clips as they are then.
+priv fn take_rooms(ask: std.json.DocNode, s: project.Scene, unknown: Vec<str>, mut edits: Vec<project.Edit>) -> Vec<project.Clip> fails { animation.Stop } {
+    let out: Vec<project.Clip> = []
+    let all = ask.get("rooms") ?? return out
+    if !all.is_object() { fail animation.stop(ROOMS_FORM) }
+    for id in unknown {
+        let one = all.get(id) ?? continue
+        if !one.is_object() { fail animation.stop(ROOMS_FORM) }
+        let old = s.clip(id) ?? continue
+        let new = old.to_owned()
+        // Nothing put is an empty text, and that is no JSON.
+        let kept = "{}"
+        if walls_in(one) is .Some(w) {
+            let v = feature.Values.new()
+            v.number("side", w.side)
+            v.number("back", w.back)
+            kept = v.done()
+        }
+        new.params.set(ROOM, .Json(move kept))
+        animation.add_changes(mut edits, s.id, old, new)
+        out.push(move new)
+    }
+    out
+}
+
+/// A place with walls as it stands in the scene: its middle and the turn of it, and how many pixels a unit of its file is.
+priv struct Hall { id: str, at: Point, turn: f64, unit: f64, walls: Walls }
+
+/// The places with walls that are there at `time`; `fresh` are clips that are newer than those of the scene.
+priv fn halls_at(p: project.Project, s: project.Scene, fresh: Vec<project.Clip>, time: tempo.Time) -> Vec<Hall> {
+    let out: Vec<Hall> = []
+    for at in s.clips_where({ c => is_model(c) && !c.hidden && c.is_at(time) }) {
+        let c = s.clip_at(at) ?? continue
+        let own = walls_of(c)
+        for x in fresh { if x.id == c.id { own = walls_of(x) } }
+        let walls = own ?? continue
+        let t = time.sub(c.start)
+        let unit = unit_of(frame_of(p, s)) * now_of(c, "transform.scaleY", t) * now_of(c, "modelScale", t)
+        if unit > 0.0 { out.push(Hall { id: c.id.clone(), at: point_of(c, t), turn: radians(now_of(c, "rotationY", t) + now_of(c, "transform.rotateY", t)), unit, walls }) }
+    }
+    out
+}
+
+/// Whether a point is between the walls of the place, or in front of them.
+priv fn is_within(h: Hall, p: Point) -> bool {
+    let dx = (p.x - h.at.x) / h.unit
+    let dz = (p.z - h.at.z) / h.unit
+    let x = dx * std.f64.cos(h.turn) - dz * std.f64.sin(h.turn)
+    let z = dx * std.f64.sin(h.turn) + dz * std.f64.cos(h.turn)
+    std.f64.abs(x) <= h.walls.side && z >= h.walls.back
+}
+
+/// Where the camera of a view stands when it is `share` of the distance away and looks from `orbit`.
+priv fn eye_from(v: View, unit: f64, orbit: f64, share: f64) -> Point {
+    let far = v.distance * unit * share
+    let flat = far * std.f64.cos(radians(v.up))
+    Point { x: v.x + flat * std.f64.sin(radians(orbit)), y: v.y - far * std.f64.sin(radians(v.up)), z: v.z + flat * std.f64.cos(radians(orbit)) }
+}
+
+/// A view that stays inside the walls. `cramped`: it is so near that not all of it is seen.
+priv struct Indoors { view: View, cramped: bool = false }
+
+/// The view with its camera inside the walls: it goes round toward the open side when it may turn, and else nearer, with
+/// a wider lens when it may choose that. A view of something outside the walls stays as it is.
+priv fn inside_walls(halls: Vec<Hall>, from: View, frame: project.Size, may_turn: bool, may_widen: bool) -> Indoors {
+    let v = from
+    let cramped = false
+    let unit = unit_of(frame)
+    for h in halls {
+        if !is_within(h, Point { x: v.x, y: v.y, z: v.z }) || is_within(h, eye_from(v, unit, v.orbit, 1.0)) { continue }
+        let open = nearest_turn(v.orbit, h.turn * 180.0 / std.f64.PI)
+        let way = if open >= v.orbit { 15.0 } else { -15.0 }
+        let found: Option<f64> = .None
+        if may_turn {
+            for i in 1..6 {
+                let next = v.orbit + way * i.to_f64()
+                if found.is_none() && std.f64.abs(next - v.orbit) <= std.f64.abs(open - v.orbit) + 0.001 && is_within(h, eye_from(v, unit, next, 1.0)) { found = .Some(next) }
+            }
+        }
+        if found is .Some(orbit) {
+            v.orbit = animation_round(orbit)
+            continue
+        }
+        let share: f64 = 1.0
+        while share > 0.05 && !is_within(h, eye_from(v, unit, v.orbit, share)) { share -= 0.02 }
+        v.distance = animation_round(std.f64.max(v.distance * share, 0.1))
+        if may_widen {
+            let wide = std.f64.min(2.0 * std.f64.atan2(std.f64.tan(radians(v.lens) / 2.0), share) * 180.0 / std.f64.PI, LENSES[1].1)
+            share = std.f64.min(share * std.f64.tan(radians(wide) / 2.0) / std.f64.tan(radians(v.lens) / 2.0), 1.0)
+            v.lens = animation_round(std.f64.max(wide, v.lens))
+        }
+        if share < 0.8 { cramped = true }
+    }
+    Indoors { view: v, cramped }
+}
+
+/// "hall.Stage" in "on": a spot of a clip in the scene. None for "ground" and for what is no spot.
+priv fn spot_named(p: project.Project, s: project.Scene, name: str) -> Option<Part> fails { animation.Stop } {
+    if !name.contains(".") || !s.is_3d() { return .None }
+    let x = part_or_clip(p, s, name)?
+    if x.part.is_empty() { .None } else { .Some(x) }
+}
+
+/// The answer that asks where the spot of the message's "on" is, when it names one and does not bring the place along.
+priv fn asks_spot(ask: std.json.DocNode, p: project.Project, s: project.Scene, time: tempo.Time) -> Option<feature.Reply> fails { animation.Stop } {
+    if feature.has(ask, "spots") { return .None }
+    let name = animation.field_text(ask, "on")? ?? return .None
+    let x = spot_named(p, s, name)? ?? return .None
+    let v = feature.Values.new()
+    v.json("needs", "[\"spots\"]")
+    v.text("scene", s.id)
+    v.json("of", "[${feature.quoted(part_said(x))}]")
+    v.number("from", time.to_seconds())
+    .Some(feature.says(v))
+}
+
+/// Where the spot is that the message names, as the engine found it.
+priv fn spot_sent(ask: std.json.DocNode, x: Part) -> Point fails { animation.Stop } {
+    let all = ask.get("spots") ?? fail animation.stop(SPOTS_FORM)
+    let row = if all.is_object() { all.get(part_said(x)) ?? fail animation.stop("\"spots\" has nothing about \"${part_said(x)}\". ${SPOTS_FORM}") } else { fail animation.stop(SPOTS_FORM) }
+    if !row.is_array() || row.len() != 3 { fail animation.stop(SPOTS_FORM) }
+    let n: Vec<f64> = []
+    for i in 0..3 { if row.at(i) is .Some(one) { n.push(one.as_f64() ?? fail animation.stop(SPOTS_FORM)) } }
+    if n.len() != 3 || n.any({ value => !(value.abs() <= 1000000.0) }) { fail animation.stop(SPOTS_FORM) }
+    Point { x: n[0], y: n[1], z: n[2] }
+}

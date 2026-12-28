@@ -16,7 +16,7 @@ priv fn style(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     need_free(p, at)?
     let s = p.scene(at.scene) ?? fail animation.stop(animation.NO_SCENE)
     let old = s.clip(at.clip) ?? fail animation.stop(clips_line(p))
-    need_model(old)?
+    need_body(old)?
     let new = old.to_owned()
     take_file(ask, mut new)?
     let over = span_of(ask, new, 0.5)?

@@ -81,12 +81,16 @@ priv fn there_at(p: project.Project, s: project.Scene, time: tempo.Time, people:
     out
 }
 
-/// The answer that asks where the parts are while the shot lasts. Nothing has changed yet.
-priv fn asks_points(s: project.Scene, parts: Vec<Part>, from: tempo.Time, until: tempo.Time) -> feature.Reply {
+/// The answer that asks where these parts are while the shot lasts, and which walls these places have. Nothing has changed yet.
+priv fn asks_points(s: project.Scene, parts: Vec<Part>, rooms: Vec<str>, from: tempo.Time, until: tempo.Time) -> feature.Reply {
     let v = feature.Values.new()
-    v.json("needs", "[\"points\"]")
+    let needs: Vec<str> = []
+    if !parts.is_empty() { needs.push("\"points\"") }
+    if !rooms.is_empty() { needs.push("\"rooms\"") }
+    v.json("needs", "[${std.text.join(needs, ",")}]")
     v.text("scene", s.id)
-    v.json("of", "[${std.text.join([feature.quoted(part_said(x)) for x in parts], ",")}]")
+    if !parts.is_empty() { v.json("of", "[${std.text.join([feature.quoted(part_said(x)) for x in parts], ",")}]") }
+    if !rooms.is_empty() { v.json("rooms", "[${std.text.join([feature.quoted(x) for x in rooms], ",")}]") }
     v.number("from", from.to_seconds())
     v.number("until", until.to_seconds())
     feature.says(v)
