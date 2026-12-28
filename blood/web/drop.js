@@ -6,25 +6,44 @@ import { positionIn } from "./pointer.js";
 import { openProject } from "./projects.js";
 
 let nextTicket = 1;
+/** Files that were dropped together have the same number, so that they go in one after another. */
+let nextDrop = 1;
+
+const onProjects = (event) => !!event.target.closest?.("#projects");
 
 export function acceptDrops(surface) {
 	window.addEventListener("dragover", (event) => {
 		event.preventDefault();
-		const over = surface.contains(event.target);
+		const over = surface.contains(event.target) || onProjects(event);
 		event.dataTransfer.dropEffect = over ? "copy" : "none";
 	});
 	window.addEventListener("drop", (event) => {
 		event.preventDefault();
-		if (!surface.contains(event.target) || !ready()) return;
+		if (!ready()) return;
+		const files = [...event.dataTransfer.files];
+		const projects = files.filter((file) => /\.json$/i.test(file.name));
+		// The page of projects takes a project file, and closes over it.
+		if (onProjects(event)) {
+			const [file] = projects;
+			file?.text().then(async (text) => {
+				if (await openProject(text))
+					send({ kind: "press", part: "projects", key: "close" });
+			});
+			return;
+		}
+		if (!surface.contains(event.target)) return;
 		const [x, y] = positionIn(surface, event);
-		for (const file of event.dataTransfer.files) take(file, x, y);
+		const others = files.filter((file) => !projects.includes(file));
+		for (const file of projects) file.text().then(openProject);
+		// One file goes where it was dropped.
+		const drop = others.length > 1 ? nextDrop++ : 0;
+		for (const file of others) take(file, x, y, drop);
 	});
 }
 
-async function take(file, x, y) {
-	if (/\.json$/i.test(file.name)) return openProject(await file.text());
+async function take(file, x, y, drop) {
 	const ticket = nextTicket++;
-	send({ kind: "dropped", ticket, name: file.name, x, y });
+	send({ kind: "dropped", ticket, name: file.name, x, y, drop });
 	try {
 		const project = report()?.opened;
 		const opened = await openFile(file);

@@ -60,13 +60,14 @@ export class Module {
 
 	/**
 	 * `instance` is a WebAssembly.Instance, or anything with the same `exports`. With `handle`, the
-	 * session was opened by somebody else (an interface module holds it in its window).
+	 * session was opened by somebody else (an interface module holds it in its window): who opened
+	 * it started the module too, so what a module runs once at its start is not run again.
 	 */
 	constructor(instance, { names = CORE_NAMES, handle } = {}) {
 		this.exports = instance.exports;
 		this.names = names;
-		this.exports.__wasm_call_ctors?.();
 		this.ownsHandle = handle === undefined;
+		if (this.ownsHandle) this.exports.__wasm_call_ctors?.();
 		this.handle = this.ownsHandle
 			? this.#guard(() => this.exports[names.open]())
 			: handle;

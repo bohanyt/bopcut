@@ -6,6 +6,8 @@ const GRIP_PT: f32 = 8.0
 /// A name that does not fit is left out of a box narrower than this many times the size of its
 /// letters: there it would be cut to a letter or two.
 const LEAST_NAME: f32 = 2.5
+/// Pictures lower than this are left out.
+const LEAST_FILM: f32 = 12.0
 
 /// Where a clip is drawn: from `a` to `b`, the part of it that is in view. It begins at `from`, and
 /// `starts` and `ends` say whether its edges can be seen.
@@ -30,9 +32,12 @@ fn draw_clip(s: Editor, t: project.Track, c: project.Clip, at: Span, row_h: f32,
     v.col("clip ${c.id}", ui.Box { w: px(w), h: px(h), style: st }) { mut v =>
         v.on_click(.Select { id: c.id.clone(), more: false })
         v.describe(if picked { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-        let film = row_h >= th.film_row_h && w > 2.0 * th.bar_w && film_in(s.files, c).is_some()
-        draw_title(s, t, c, w, if film { th.clip_title_h } else { h }, mut v)
+        // Thin layers have no room for pictures.
+        let film = row_h >= th.film_row_h && th.film_h >= LEAST_FILM && w > 2.0 * th.bar_w && film_in(s.files, c).is_some()
+        let below = film && s.style.stands.name_below
+        if !below { draw_title(s, t, c, w, if film { th.clip_title_h } else { h }, mut v) }
         if film { draw_film(s, c, at, mut v) }
+        if below { draw_title(s, t, c, w, th.clip_title_h, mut v) }
     }
     v.on_input({ move e => clip_input(s, c, at.starts, at.ends, move e) })
 }
@@ -58,7 +63,16 @@ priv fn draw_title(s: Editor, t: project.Track, c: project.Clip, w: f32, h: f32,
         v.spacer("edge", px(2.0), .Fill)
         // A letter or two of a name say nothing.
         if s.wide(name, th.clip_text) > w - 12.0 && w - 12.0 < LEAST_NAME * th.clip_text.size { return }
-        if say(s, mut v, "name", name, th.clip_text, w - 12.0) > 0.0 { v.decorative() }
+        let used = say(s, mut v, "name", name, th.clip_text, w - 12.0)
+        if used > 0.0 { v.decorative() }
+        // How long it is, where the style shows that and there is room for all of it.
+        if s.style.stands.lengths {
+            let long = clock_text(c.duration.ticks)
+            if used > 0.0 && used + 10.0 + s.wide(long, th.clip_text) <= w - 12.0 {
+                v.spacer("then", px(8.0), .Fill)
+                if say(s, mut v, "long", long, TextStyle { face: ui.FACE_REGULAR, size: th.clip_text.size, ink: th.clip_text.ink }, w - 22.0 - used) > 0.0 { v.decorative() }
+            }
+        }
     }
 }
 

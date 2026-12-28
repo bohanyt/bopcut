@@ -6,11 +6,17 @@ test "the exports hand the same window to JavaScript" {
     let words: [u32; 32] = [0u32; 32]
     let h = editor.wasm.open(1000.0, 700.0, 1)
     assert h != 0
-    let start = std.bytes.of_str("{\"kind\":\"project\",\"text\":${std.json.encode(editor.window_tests.sample())}}")
-    assert editor.wasm.tell(h, start) == 1
+    let empty: Vec<u8> = []
+    // What the page lays out is there before anything was said.
+    assert editor.wasm.chrome(h, mut empty.view_of_mut()) > 100
+    // A project comes as a call of the page's host, and the answer in a second call.
+    let start = std.bytes.of_str("{\"v\":1,\"do\":\"open\",\"as\":\"alone\"}\n${editor.window_tests.sample()}")
+    let long = editor.wasm.call(h, start)
+    let said = Vec.filled<u8>(long.to_u64(), 0)
+    assert long > 0 && editor.wasm.answer(h, mut said.view_of_mut()) == long && std.text.from_utf8(said)?.starts_with("{\"v\":1,\"ok\":true")
+    assert editor.wasm.made(h, mut empty.view_of_mut()) == 0
     assert editor.wasm.step(h, 1000, 0, 0, 0, 0, mut words) == 1
     assert words[0] == ui.web.ABI_VERSION
-    let empty: Vec<u8> = []
     assert editor.wasm.text(h, mut empty.view_of_mut()) == words[10]
     let bytes = Vec.filled<u8>(words[10].to_u64(), 0)
     assert editor.wasm.text(h, mut bytes.view_of_mut()) == words[10]
@@ -29,15 +35,20 @@ test "the exports hand the same window to JavaScript" {
     let few = editor.wasm.plays(h, mut empty.view_of_mut())
     let plays = Vec.filled<u8>(few.to_u64(), 0)
     assert editor.wasm.plays(h, mut plays.view_of_mut()) == few && std.text.from_utf8(plays)?.contains("\"media\":\"m1\"")
+    let size_back = editor.wasm.back(h, mut empty.view_of_mut())
+    let back = Vec.filled<u8>(size_back.to_u64(), 0)
+    assert editor.wasm.back(h, mut back.view_of_mut()) == size_back && std.text.from_utf8(back)?.starts_with("{\"kind\":\"back\",\"scene\":\"s\"")
     editor.wasm.close(h)
 }
 
-test "the browser surface publishes the clips, a drag and the name field as HTML controls" {
+test "the browser surface publishes the clips and a drag as HTML controls, and rooms for the page" {
     let s = ui.web.Surface.open<editor.Msg>(1000.0, 700.0, true)
     let app = editor.Editor.open(1000.0, 700.0)
-    app.open_project(editor.window_tests.sample())?
+    assert app.open_project(editor.window_tests.sample())
     let first = s.step(mut app, 1000, 0, 0, 0, 0)
-    assert first.quads > 10 && first.runs > 20 && first.images == 0 && first.surfaces == 1
+    // The preview, the toolbar and the row at the bottom, and five of the frame: the header, the tabs and
+    // the bin, the name of the settings and the settings.
+    assert first.quads > 10 && first.runs > 12 && first.images == 0 && first.surfaces == 8
     let buttons: u64 = 0
     for c in s.controls { if c.role == ui.engine.Role.Button.raw() && (c.flags & ui.SELECTABLE) != 0 { buttons += 1 } }
     assert buttons == 10
@@ -46,7 +57,6 @@ test "the browser surface publishes the clips, a drag and the name field as HTML
     let _ = s.step(mut app, 3000, ui.engine.EV_MOVE, 0, 760 * 16, 410 * 16)
     let _ = s.step(mut app, 4000, ui.engine.EV_UP, 0, 760 * 16, 410 * 16)
     assert app.scene().clip("c4") is .Some(c) && c.start.ticks == 13000 * 120
-    let fields: u64 = 0
-    for c in s.controls { if c.role == ui.engine.Role.TextField.raw() { fields += 1 } }
-    assert fields == 1
+    // The fields are the page's own.
+    for c in s.controls { assert c.role != ui.engine.Role.TextField.raw() }
 }

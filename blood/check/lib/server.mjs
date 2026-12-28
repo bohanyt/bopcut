@@ -10,13 +10,18 @@ const TYPES = {
 	".wgsl": "text/plain",
 };
 
-/** Serves a folder to this computer only. */
-export async function serve(folder, port) {
+/**
+ * Serves a folder to this computer only. `steps(request, response)` gets every request first and
+ * answers whether it was one for it: the steps of the server's projects (lib/steps.mjs).
+ */
+export async function serve(folder, port, steps = null) {
 	const root = path.resolve(folder);
-	const server = http.createServer((request, response) => {
+	const server = http.createServer(async (request, response) => {
+		if (steps && (await steps(request, response))) return;
 		const { pathname } = new URL(request.url, "http://localhost");
-		const wanted =
-			pathname === "/" ? "index.html" : decodeURIComponent(pathname);
+		const wanted = decodeURIComponent(
+			pathname.endsWith("/") ? `${pathname}index.html` : pathname,
+		);
 		const file = path.join(root, wanted);
 		const inside = file.startsWith(root + path.sep);
 		if (!inside || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
@@ -32,6 +37,9 @@ export async function serve(folder, port) {
 	});
 	return {
 		address: `http://127.0.0.1:${port}/`,
-		close: () => server.close(),
+		close: () => {
+			server.close();
+			server.closeAllConnections();
+		},
 	};
 }

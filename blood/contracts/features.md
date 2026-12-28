@@ -171,6 +171,8 @@ The project's text has no place for the data of a package, and the module reads 
 | `words` | `"words"`: the words of that file, `[{"text","start","end","highlight"}]` in seconds of the file. When there are none the server refuses the call and says how to send them |
 | `gone` | `"gone"`: the ids of the project's files that are not where they were |
 | `files` | `"files"`: the project's files with a picture, `[{"id","width","height"}]` |
+| `media` | `"media"`: every file of the project, `[{"id","name","missing","width","height","silent"}]`; `missing` for one that is not where it was, `silent` for a video without sound |
+| `spoken` | `"words"`: the words of every file that has some, by its id: `{"take-1":[["so",0.5,0.8]]}` |
 
 - **To keep something**, put it into the answer as a value of the same name: `v.json("kept", …)` or `v.json("library", …)`. The server stores it and takes it out of what the caller sees. Keep it small: it travels with every call that wants it.
 - **Who wins.** A field the caller sends itself wins over a filled one. Not `"kept"` and `"library"`: those are the server's alone, and what a caller sends under these names is dropped.
@@ -178,11 +180,104 @@ The project's text has no place for the data of a package, and the module reads 
 - **Nothing else is added** to a call: a package may refuse fields it does not know.
 - The files are `<project>/kept/NAME.json` and `.library/NAME.json` in the folder of the projects (`server/outside.js`). `media` is the package to copy from.
 
+## A panel
+
+A feature shows itself in a place of the editor's frame. It draws nothing: it answers what is in its panel as a list of parts, and the page lays them out, in every editor style and both languages. The frame is the package `shell`.
+
+**The place.** The frame has four places: `bin`, `preview`, `settings` and `timeline`. A place has a row of tabs, and a tab is the panel of one feature. A feature can have a tab in two places, such as `text` in the bin and in the settings, and answers each by `"place"`. In the settings a tab is only there while its panel has parts: answer an empty list when nothing that is selected is yours. `shell/panels.blood` lists them, one line each: the place, the prefix of the feature, and the name on the tab. That line is all a feature adds outside its own folder. Where a place stands and how big it is belongs to the editor style and to the person, who drags the lines between the places.
+
+**The data.** While its tab is open, the frame sends the feature `NAME.panel`. It sends it again when the project, the selection or the playhead has changed, so the answer depends on nothing else:
+
+| Field | Holds |
+|---|---|
+| `"place"` | `"bin"` or `"settings"`: where the panel stands |
+| `"scene"` | The scene that is open |
+| `"clips"` | The ids of the selected clips, none when nothing is selected |
+| `"at"` | The playhead, in ticks |
+| `"lang"` | `"en"` or `"id"`: the language of the labels to answer |
+
+The answer is `.Says` with one value, `"parts"`: a list in the order of reading. A part is `{"kind", "key", "label", "side", "on"}` and what its kind has more; `"side"` may be left out, and `"on"` is true when left out.
+
+| `"kind"` | Shows | `"side"` | More | Comes back as |
+|---|---|---|---|---|
+| `"text"` | The label on a line of its own | `"title"` for a heading, `"quiet"` for a hint, else plain | | |
+| `"button"` | A button. Buttons that follow each other share a line. Not `"on"`: grey, and no press comes | What holds now, shown beside the label, as `"2x"`. `"now"`: this is the one of several that is in use | | `press` |
+| `"switch"` | A label with a switch | `"on"`, or empty | | `press` |
+| `"field"` | A line to type in, with the label as its name | The text in it | | `typed` |
+| `"lines"` | A field of several lines. Enter makes a line; leaving it or Ctrl+Enter sends it | The text in it | | `typed` |
+| `"number"` | A number to type; a slider with it when it has both ends | The number as text. Empty: the selected clips differ | `least`, `most`, `step`, `unit` (shown after it). `keyed`: `"on"` with a keyframe at the playhead, `"off"` without; it shows a mark to press | `typed`; the mark as `press` with `keyed KEY` |
+| `"choice"` | One line that opens a list | The key of the item in use | `items`: `[{"key","label"}]`. `font`: true draws each label in the font it names | `typed` with the key of the item |
+| `"color"` | A swatch that opens a colour picker | The colour as `"#ffd60a"`, empty for none | `none`: true when it can be switched off | `typed` with the colour, or empty for none |
+| `"sample"` | A tile with its label drawn in a text style, beside others of its kind | `"now"` for the one in use | `look`: `font`, `color`, `bold`, `upper`, `outline`, `outlineWidth`, `background`, `radius`, `shadow`, `spoken`, `important`; what is missing is none. Widths are shares of the size of the letters, `radius` is percent. The second word is drawn in `spoken` or `important` | `press` |
+| `"tile"` | A tile with the picture of a file, and its name under it | What stands in its corner, as `"0:12"` | `media`: the file. `drag`: true when it can be dragged to the timeline | `press`; let go over the timeline as `drop` |
+| `"more"` | A line that unfolds what follows, up to the next `"more"` or `"end"` | `"open"` when it is unfolded at first | | Nothing: the page keeps what a person folded, by its key |
+| `"end"` | The end of what a `"more"` folds | | | |
+| `"space"` | Room between two groups | | | |
+
+A kind the page does not have yet is added once, in `web/chrome.js` and in this table, not by a feature.
+
+**Presses.** A press on a button comes back as `NAME.press` with the `"key"` of the part and the fields above. A typed text comes as `NAME.typed` with the `"key"`, when the field is left or Enter is pressed; the text follows the first line. So do numbers, colours and choices, as text. While a slider or a colour is dragged, `typed` comes again and again, each time for the project as it was before the drag, and all of it is one step in the end: the editor takes the step back and opens it again, and a feature need not know. A tile let go over the timeline comes as `NAME.drop` with `"key"`, `"at"` in ticks and `"track"`, the id of the track under it or empty. When several clips are selected, a press is for all of them. Answer `.Does` to change the project: it is one step, and undo takes it back. Answer `.Says` when nothing is to change, and `.Refuses` with a line for the person: it shows in the row at the bottom.
+
+**Not written yet.** A feature without `panel` answers `.Unknown`. Its place shows the name of the tab and nothing else.
+
+A worked example: a panel for `example` that moves the selected clip a second at a time. The line in `shell/panels.blood`:
+
+```blood
+tab(.Settings, "example", "Nudge")
+```
+
+In `example/messages.blood`, two more names in `call`, and:
+
+```blood
+priv const SECOND: i64 = 120000
+
+/// Reads: what the panel shows for what is selected.
+priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
+    let ids = feature.texts(ask, "clips")? ?? []
+    let indonesian = (feature.text(ask, "lang")? ?? "en") == "id"
+    let v = feature.Values.new()
+    if ids.len() != 1 {
+        let hint = if indonesian { "Pilih satu klip" } else { "Select one clip" }
+        v.json("parts", "[{\"kind\":\"text\",\"key\":\"hint\",\"label\":\"$hint\",\"side\":\"quiet\"}]")
+        return feature.says(v)
+    }
+    let c = s.clip(ids[0]) ?? return feature.refuses(no_such(s, ids[0]))
+    let back = if indonesian { "Mundur 1 detik" } else { "Back 1 s" }
+    let on = if indonesian { "Maju 1 detik" } else { "On 1 s" }
+    // A clip at 0 can't go back: the button is there, and grey.
+    let can = if c.start.ticks >= SECOND { "true" } else { "false" }
+    v.json("parts", "[{\"kind\":\"button\",\"key\":\"back\",\"label\":\"$back\",\"on\":$can},{\"kind\":\"button\",\"key\":\"on\",\"label\":\"$on\"}]")
+    feature.says(v)
+}
+
+/// Changes: a press is the same step as the message an agent sends.
+priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
+    let ids = feature.texts(ask, "clips")? ?? []
+    if ids.len() != 1 { return feature.refuses("Select one clip.") }
+    let c = s.clip(ids[0]) ?? return feature.refuses(no_such(s, ids[0]))
+    let by = match feature.text(ask, "key")? ?? "" { "back" => 0 - SECOND, "on" => SECOND, _ => return .Unknown }
+    if c.start.ticks + by < 0 { return feature.refuses("The clip would start before 0.") }
+    .Does { label: "Nudge", edits: [project.Edit.set_clip(s.id, c.id, .Start(tempo.Time { ticks: c.start.ticks + by }))], values: "" }
+}
+```
+
+What travels, with the clip `c2` selected and "On 1 s" pressed:
+
+```json
+{"v":1,"do":"example.panel","place":"settings","scene":"s","clips":["c2"],"at":0,"lang":"en"}
+{"v":1,"ok":true,"same":true,"got":{"parts":[{"kind":"button","key":"back","label":"Back 1 s","on":true},{"kind":"button","key":"on","label":"On 1 s"}]}}
+{"v":1,"do":"example.press","key":"on","place":"settings","scene":"s","clips":["c2"],"at":0,"lang":"en"}
+```
+
+The press answers like every message that changes, and the frame asks `example.panel` again. Test a panel as any message: call `call` with `"panel"` and `"press"` in the package's tests. Labels are few words; a label with a quote or a backslash in it has to be written as JSON writes it.
+
 ## From JavaScript
 
 ```js
 host.message("example.nudge", { clip: "c2", by: 4000 });   // web/host/host.js
-seat.message("example.nudge", { clip: "c2", by: 4000 });   // server/seat.js: sends the step on by itself
+seat.message("example.nudge", { clip: "c2", by: 4000 });   // web/host/seat.js: sends the step on by itself
 ```
 
 Both answer the first line as an object. A read has what followed the first line as `text`.

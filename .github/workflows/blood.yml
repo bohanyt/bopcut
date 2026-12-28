@@ -1,6 +1,7 @@
 name: Blood
 
 # The editor's new parts in blood/: every test, the wasm module, and the page in a real browser.
+# The jobs do not wait for each other where they need not, and three machines share the clicking.
 # The built page and pictures of it are kept for a few days under "Artifacts".
 on:
   workflow_dispatch:
@@ -20,9 +21,9 @@ defaults:
 
 jobs:
   page:
-    name: build and click through the page
+    name: build the page
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -58,27 +59,33 @@ jobs:
           path: blood/web
           retention-days: 7
 
-      # The runner has no graphics card, and no font for Hindi.
-      - name: Click through it in Chrome
-        run: |
-          sudo apt-get install -y -qq --no-install-recommends fonts-lohit-deva > /dev/null || echo "no font for Hindi"
-          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
-          node check/run.mjs
-        env:
-          NO_GPU: 1
-          PLAYWRIGHT: ${{ runner.temp }}/driver/node_modules/playwright-core/index.mjs
+  steps:
+    name: build the module of the server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
 
-      - name: Keep the pictures
-        if: always()
+      - name: Install the compiler
+        run: sh check/install-compiler.sh "$RUNNER_TEMP/blood"
+
+      # The server of the steps runs the project in this module; the page has its own in editor.wasm.
+      - name: Build the module of the server
+        run: blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/steps.wasm"
+        env:
+          BLOOD_DB: ${{ runner.temp }}/blood-db
+
+      - name: Keep the module
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: blood-pictures
-          path: blood/check/pictures
+          name: blood-steps
+          path: ${{ runner.temp }}/steps.wasm
           retention-days: 3
-          if-no-files-found: ignore
 
       - name: Read frames from the module without a page
-        if: always()
         run: |
           blood build reel.core.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/core.wasm"
           node check/frame/read.mjs
@@ -86,10 +93,94 @@ jobs:
         env:
           BLOOD_DB: ${{ runner.temp }}/blood-db
 
+  click:
+    name: click through the page (${{ matrix.part }})
+    needs: [page, steps]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Take the page
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: blood-page
+          path: blood/web
+
+      - name: Take the module of the server
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: blood-steps
+          path: ${{ runner.temp }}
+
+      # The runner has no graphics card, and no font for Hindi.
+      - name: Click through it in Chrome
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends fonts-lohit-deva > /dev/null || echo "no font for Hindi"
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+          node check/run.mjs
+        env:
+          PART: ${{ matrix.part }}/3
+          NO_GPU: 1
+          CORE_WASM: ${{ runner.temp }}/steps.wasm
+          PLAYWRIGHT: ${{ runner.temp }}/driver/node_modules/playwright-core/index.mjs
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-pictures-${{ matrix.part }}
+          path: blood/check/pictures
+          retention-days: 3
+          if-no-files-found: ignore
+
+  pictures:
+    name: join the pictures
+    needs: click
+    if: ${{ !cancelled() && needs.click.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Join the pictures
+        uses: actions/upload-artifact/merge@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-pictures
+          pattern: blood-pictures-*
+          delete-merged: true
+          retention-days: 3
+
+  origin:
+    name: compare with the tree this was forked from
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Compare with the tree this was forked from
+        run: node check/origin/check.mjs --no-main
+
   tests:
-    name: native tests
+    name: native tests (${{ matrix.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: interface
+            packages: shell editor
+          - name: rules
+            packages: tempo project core timeline picture reel
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -100,6 +191,6 @@ jobs:
         run: sh check/install-compiler.sh "$RUNNER_TEMP/blood"
 
       - name: Run every test
-        run: blood test tempo project core timeline picture reel editor
+        run: blood test ${{ matrix.packages }}
         env:
           BLOOD_DB: ${{ runner.temp }}/blood-db

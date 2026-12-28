@@ -6,6 +6,7 @@ fn draw_timeline(s: Editor, mut v: ui.View<Msg>) {
     let w = tracks_w(s)
     let h = s.tracks_h()
     v.row("tl", ui.Box { h: px(th.ruler_h + h) }) { mut v =>
+        draw_beside(s, th.ruler_h + h, mut v)
         draw_names(s, mut v)
         v.stack("area", ui.Box { w: px(w), h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             // Takes what no clip takes. Anything with `on_input` becomes a button for screen readers;
@@ -24,11 +25,40 @@ fn draw_timeline(s: Editor, mut v: ui.View<Msg>) {
                     }
                 }
             }
+            draw_marks(s, w, mut v)
             draw_notes(s, w, mut v)
             if s.snap is .Some(at) { draw_line("snap", s.x_of(at), w, 1.0, th.snap, mut v) }
             draw_line("head", s.x_of(s.playhead), w, th.playhead_w, th.playhead, mut v)
+            if s.style.stands.scissors { draw_scissors(s, w, mut v) }
         }
         draw_down_bar(s, h, mut v)
+    }
+}
+
+/// What a style has left of the names of the tracks: the bin, with its line, and the tools as a column.
+priv fn draw_beside(s: Editor, h: f32, mut v: ui.View<Msg>) {
+    let bin = s.bin_beside()
+    if bin > 0.0 {
+        draw_place(s, .Bin, bin, h, mut v)
+        draw_hold(s, mut v, .Bin, true, h)
+    }
+    if s.tools_beside() > 0.0 { v.surface("bar", BAR_SLOT, px(s.theme.tools_w), px(h)) }
+}
+
+/// Scissors on the playhead, in the ruler: a press splits there.
+priv fn draw_scissors(s: Editor, w: f32, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let size: f32 = 18.0
+    let x = s.x_of(s.playhead) - size / 2.0 + th.playhead_w / 2.0
+    if x < 0.0 || x + size > w || s.under_playhead().is_empty() { return }
+    v.row("cut here", ui.Box { h: px(th.ruler_h), align: .Center }) { mut v =>
+        v.spacer("x", px(x), .Fill)
+        let st = v.style(ui.Style { radius: size / 2.0, bg: .Some(rgb(th.playhead)), hover_bg: .Some(ui.Color.over_srgb(rgb(th.playhead), rgb(0xffffff), 0.2)) })
+        v.stack("scissors", ui.Box { style: st, w: px(size), h: px(size) }) { mut v =>
+            v.on_click(.Split)
+            tell(mut v, s.t("Split"), size)
+            draw_sign_scissors(mut v, size, rgb(th.window))
+        }
     }
 }
 

@@ -44,11 +44,13 @@ priv fn num(x: f64) -> str {
     out
 }
 
-/// Reads one file of what the server kept. One without an id is left out.
+/// Reads one file of what the server kept. One without an id is left out, and so is a second one with an id
+/// that is there already: what was kept may be damaged, and an id names one file.
 priv fn read_file(n: std.json.DocNode, mut out: Vec<File>) {
     if !n.is_object() { return }
     let id = text_in(n, "id") ?? ""
     if id.is_empty() { return }
+    if out.any({ f => f.id == id }) { return }
     let name = text_in(n, "name") ?? id.clone()
     let path = text_in(n, "path") ?? ""
     let kind = text_in(n, "kind") ?? "video"

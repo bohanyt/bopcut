@@ -23,6 +23,10 @@ pub struct Theme {
     // Grounds.
     pub window: u32 = 0x16181c
     pub preview: u32 = 0x0d0e10
+    /// The header, the ground of a place around the preview, and the line between two places.
+    pub header: u32 = 0x1e2025
+    pub panel: u32 = 0x1a1c21
+    pub line: u32 = 0x0d0e10
     pub toolbar: u32 = 0x1e2025
     pub ruler: u32 = 0x1a1c21
     pub track_even: u32 = 0x1b1d22
@@ -67,11 +71,23 @@ pub struct Theme {
     pub tick: u32 = 0x4a4f5a
     /// The marks of notes on the ruler.
     pub note: u32 = 0x4fc3a1
+    /// The part between In and Out on the ruler, and how much of the ruler shows through it.
+    pub marked: u32 = 0x6fa8ff
+    pub marked_fill: f32 = 0.3
 
     // Heights from top to bottom, in points. The tracks get what is left.
     /// The part of the window that is preview, and the least it gets.
     pub preview_part: f32 = 0.42
     pub preview_min: f32 = 120.0
+    /// The header, the row of names over a place, the row under the preview, and the tools as a column.
+    pub header_h: f32 = 40.0
+    pub tabs_h: f32 = 32.0
+    pub player_h: f32 = 36.0
+    pub tools_w: f32 = 40.0
+    /// The bar under the preview that shows the whole video.
+    pub whole_h: f32 = 14.0
+    /// How wide the room is in which a line between two places can be held.
+    pub hold_w: f32 = 7.0
     pub toolbar_h: f32 = 46.0
     pub path_h: f32 = 28.0
     pub ruler_h: f32 = 28.0
@@ -146,6 +162,11 @@ pub fn Theme.vars(th: Theme) -> Vec<Var> {
     out.push(tone("ink", th.button_text.ink))
     out.push(tone("quiet", th.quiet_text.ink))
     out.push(tone("toolbar", th.toolbar))
+    out.push(tone("header", th.header))
+    out.push(tone("panel", th.panel))
+    out.push(tone("line", th.line))
+    out.push(tone("preview", th.preview))
+    out.push(tone("accent", th.menu_hover))
     out.push(tone("ruler", th.ruler))
     out.push(tone("button", th.button))
     out.push(tone("button-hover", th.button_hover))
@@ -173,6 +194,77 @@ pub fn Theme.vars(th: Theme) -> Vec<Var> {
     out.push(length("dialog-wide", th.dialog_w))
     out.push(length("dialog-pad", th.dialog_pad))
     out
+}
+
+/// The theme of an editor style: this one with the style's colours and sizes over it. The own style changes
+/// nothing.
+pub fn Theme.of(look: shell.Style) -> Theme {
+    let t = look.tones
+    let z = look.sizes
+    let th = Theme {}
+    th.button_text = TextStyle { face: ui.FACE_MEDIUM, size: z.text, ink: t.ink }
+    th.time_text = TextStyle { face: ui.FACE_TABULAR_MONO, size: z.text, ink: t.ink }
+    th.menu_text = TextStyle { face: ui.FACE_REGULAR, size: z.text, ink: t.ink }
+    th.clip_text = TextStyle { face: ui.FACE_MEDIUM, size: z.small_text, ink: t.clip_ink }
+    th.note_text = TextStyle { face: ui.FACE_REGULAR, size: z.small_text, ink: t.ink }
+    th.quiet_text = TextStyle { face: ui.FACE_REGULAR, size: z.small_text, ink: t.quiet }
+    th.window = t.window
+    th.preview = t.preview
+    th.header = t.header
+    th.panel = t.panel
+    th.line = t.line
+    th.toolbar = t.toolbar
+    th.ruler = t.ruler
+    th.track_even = t.track_even
+    th.track_odd = t.track_odd
+    th.track_main = t.track_main
+    th.field = t.field
+    th.field_ink = t.ink
+    th.button = t.button
+    th.button_hover = t.button_hover
+    th.button_pressed = t.button_pressed
+    th.thumb = t.thumb
+    th.thumb_hover = t.thumb_hover
+    th.menu = t.menu
+    th.menu_line = t.menu_line
+    th.menu_hover = t.accent
+    th.video = t.video
+    th.image = t.image
+    th.words = t.words
+    th.sticker = t.sticker
+    th.graphic = t.graphic
+    th.effect = t.effect
+    th.sound = t.sound
+    th.compound = t.compound
+    th.picked = t.picked
+    th.playhead = t.playhead
+    th.snap = t.snap
+    th.state_on = t.state_on
+    th.state_off = t.state_off
+    th.tick = t.tick
+    th.note = t.note
+    th.marked = t.marked
+    th.preview_part = look.stands.upper_part
+    th.header_h = z.header_h
+    th.tabs_h = z.tabs_h
+    th.player_h = z.player_h
+    th.tools_w = z.tools_w
+    th.toolbar_h = z.toolbar_h
+    th.ruler_h = z.ruler_h
+    th.side_w = z.side_w
+    th.row_h = z.row_h
+    th.film_row_h = z.film_row_h
+    th.row_gap = z.row_gap
+    th.clip_title_h = z.clip_title_h
+    // The pictures of a clip fill what its name leaves.
+    th.film_h = std.num.max(z.film_row_h - z.row_gap - z.clip_title_h - 3.0, 0.0)
+    th.film_w = std.f32.round(th.film_h * 16.0 / 9.0)
+    th.control_h = z.control_h
+    th.radius = z.radius
+    th.clip_radius = z.clip_radius
+    th.menu_radius = z.menu_radius
+    th.playhead_w = z.playhead_w
+    th
 }
 
 fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }

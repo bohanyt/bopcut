@@ -79,9 +79,9 @@ f996f548d79cdeedb5a81915cde5d04041a52e96 blood/pkg/ui/gpu/render_queue.blood pkg
 a78fbee5947053e0a782d6f760f48c531840a7f6 blood/pkg/ui/handoff/contract.blood pkg/ui/handoff/contract.blood
 e044be6cfec717c7d1a1599ca56da493c18839dc blood/pkg/ui/handoff/handoff.blood pkg/ui/handoff/handoff.blood
 18f177cc474571e20ff10031efae42a08cb8fbd5 blood/pkg/ui/handoff/package.blood pkg/ui/handoff/package.blood
-139ab5d04a5edff619ac8a876d276ba17510345e blood/pkg/ui/ui/abi.blood pkg/ui/ui/abi.blood
-9714dda57e1893c6990ad2ef48a750809dc7de46 blood/pkg/ui/ui/layout.blood pkg/ui/ui/layout.blood
-a4dc3536cdd055365004c6961188fb13fac0550d blood/pkg/ui/ui/text.blood pkg/ui/ui/text.blood
+139ab5d04a5edff619ac8a876d276ba17510345e blood/pkg/ui/host/abi.blood pkg/ui/host/abi.blood
+9714dda57e1893c6990ad2ef48a750809dc7de46 blood/pkg/ui/host/layout.blood pkg/ui/host/layout.blood
+a4dc3536cdd055365004c6961188fb13fac0550d blood/pkg/ui/host/text.blood pkg/ui/host/text.blood
 ad4aafa1d376e6d4bf5b8ae283db8d402cc1873b blood/pkg/ui/inspect/audit.blood pkg/ui/inspect/audit.blood
 2e275c0e009f4c42890e40f32517818aadec0c52 blood/pkg/ui/inspect/layout_lint.blood pkg/ui/inspect/layout_lint.blood
 c0b7b6d8f64167e0cacc103209506ee109e9d54d blood/pkg/ui/inspect/metrics.blood pkg/ui/inspect/metrics.blood

@@ -1,0 +1,186 @@
+/// The project behind calls. Every change of it is a call to its session (`core.Session`), the editor's own
+/// too, so that the page's host has them all in its journal and makes the project again after a trap
+/// (`web/host/host.js`). Between two calls the project is in `Editor.work`, where drawing reads it without
+/// asking. Nothing but a call may change it there.
+namespace editor
+
+/// A call the editor made by itself, and its answer. The page keeps the call and sends the answer's steps on.
+pub struct Made { pub call: str, pub answer: str }
+
+/// Why a call changed nothing, in the words of its answer.
+pub struct NotDone { pub why: str }
+
+pub fn NotDone.message(n: NotDone) -> str { n.why.clone() }
+
+priv fn call_end(data: [u8]) -> u64 {
+    let at: u64 = 0
+    while at < data.len() && data[at] != '\n' { at += 1 }
+    at
+}
+
+priv fn text_at(n: std.json.DocNode, key: str) -> str {
+    let at = n.get(key) ?? return ""
+    at.as_str() ?? ""
+}
+
+/// What the first line of a call or an answer says under `key`, when that is a text.
+priv fn call_text(data: [u8], key: str) -> str {
+    let doc = std.json.Doc.parse_bytes(data[0..call_end(data)]) catch { _bad => return "" }
+    let n = doc.root()
+    if !n.is_object() { return "" }
+    text_at(n, key)
+}
+
+priv fn went(answer: str) -> bool { answer.starts_with("{\"v\":${core.FORMAT},\"ok\":true") }
+
+priv fn edits_text(edits: Vec<project.Edit>) -> str {
+    let each: Vec<str> = [e.json() for e in edits]
+    let all = std.text.join(each, ",")
+    "[$all]"
+}
+
+/// Lends the project to the session for one call.
+priv fn Editor.ask(mut s: Editor, call: [u8]) {
+    let rest = std.mem.take(mut s.spare) ?? project.Client.alone(empty_project())
+    let mine = std.mem.replace(mut s.work, move rest)
+    s.session.writer = .Some(move mine)
+    let _ = s.session.call(call)
+    if std.mem.take(mut s.session.writer) is .Some(taken) {
+        let empty = std.mem.replace(mut s.work, move taken)
+        s.spare = .Some(move empty)
+    }
+}
+
+/// One call of the editor's own: `first` is its first line without the braces and the format.
+priv fn Editor.make(mut s: Editor, first: str, body: str) fails { NotDone } {
+    let call = "{\"v\":${core.FORMAT},${first}}\n${body}"
+    s.ask(call)
+    let answer = s.session.said()
+    let ok = went(answer)
+    let why = if ok { "" } else { call_text(answer, "why") }
+    s.made.push(Made { call, answer })
+    if !ok { fail NotDone { why } }
+}
+
+// A person's steps are forced: they write over what another writer changed meanwhile.
+
+/// Starts a step that is made over time. One that was open ends first.
+fn Editor.open_step(mut s: Editor, label: str) { let _ = try s.make("\"do\":\"begin\",\"label\":${std.json.encode(label)},\"mode\":\"forced\"", "") }
+
+/// Does `edits` in place of all the open step did so far.
+fn Editor.step_again(mut s: Editor, edits: Vec<project.Edit>) fails { NotDone } { s.make("\"do\":\"again\"", edits_text(edits))? }
+
+/// Does `edits` as more of the open step.
+fn Editor.step_more(mut s: Editor, edits: Vec<project.Edit>) fails { NotDone } {
+    if edits.is_empty() { return }
+    s.make("\"do\":\"extend\"", edits_text(edits))?
+}
+
+fn Editor.close_step(mut s: Editor) fails { NotDone } { s.make("\"do\":\"end\"", "")? }
+
+fn Editor.drop_step(mut s: Editor) { let _ = try s.make("\"do\":\"cancel\"", "") }
+
+fn Editor.undo_step(mut s: Editor) fails { NotDone } { s.make("\"do\":\"undo\",\"mode\":\"forced\"", "")? }
+
+fn Editor.redo_step(mut s: Editor) fails { NotDone } { s.make("\"do\":\"redo\",\"mode\":\"forced\"", "")? }
+
+/// Ends a step that nothing holds any more, as the one of a name when the person is done typing it. An open
+/// step is not sent, so other writers would not see it.
+fn Editor.end_left_step(mut s: Editor) {
+    if !s.work.is_open() { return }
+    let clip = s.drag is .Some(d) && d.open
+    let mark = s.held_note is .Some(held) && held.open
+    let text = s.renaming is .Some(now) && now.step
+    if !clip && !mark && !text { let _ = try s.close_step() }
+}
+
+/// The calls the editor made since the page last took them: a line `[[call, answer], …]` with their lengths
+/// in bytes, a line break, and then their bytes in that order.
+pub fn Editor.made_text(s: Editor) -> str {
+    let sizes: Vec<str> = ["[${m.call.len()},${m.answer.len()}]" for m in s.made]
+    let out = std.bytes.Bytes.new()
+    out.push_str("[${std.text.join(sizes, ",")}]\n")
+    for m in s.made {
+        out.push_str(m.call)
+        out.push_str(m.answer)
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// A call of the page's host, with the form of `core.Session.call`: a project to open, a step of the log, the
+/// journal played again. Answers how long the answer is; `host_answer` copies it out.
+pub fn Editor.host_call(mut s: Editor, data: [u8]) -> u64 {
+    s.reply = .None
+    let name = call_text(data, "do")
+    if name == "open" {
+        s.host_open(data)
+        s.lay()
+    } else {
+        s.ask(data)
+        if name != "state" && name != "save" && name != "history" { s.heard() }
+    }
+    if s.reply is .Some(own) { own.len() } else { s.session.answer_len() }
+}
+
+/// Copies the answer of the last `host_call` to `out`. 0 when `out` is too short for it.
+pub fn Editor.host_answer(s: Editor, mut out: [u8]) -> u64 {
+    if s.reply is .Some(own) {
+        let bytes: [u8] = own
+        if out.len() < bytes.len() { return 0 }
+        for i in 0..bytes.len() { out[i] = bytes[i] }
+        return bytes.len()
+    }
+    s.session.answer(mut out)
+}
+
+/// Opens the project of a call in place of the one before. That one stays when the file can't be opened.
+priv fn Editor.host_open(mut s: Editor, data: [u8]) {
+    let before = "${s.work.project.metadata.id}"
+    let alone = call_text(data, "as") == "alone"
+    // Not lent: a failed call leaves the session empty, and the project here as it was.
+    let _ = s.session.call(data)
+    let taken = std.mem.take(mut s.session.writer) ?? {
+        let why = call_text(s.session.said(), "why")
+        s.note = s.fill("Can't open the project. {1}", why)
+        return
+    }
+    if taken.project.scenes.is_empty() {
+        let why = "this is not a project file: there is no scene in it"
+        s.reply = .Some("{\"v\":${core.FORMAT},\"ok\":false,\"kind\":\"damage\",\"why\":${std.json.encode(why)}}\n")
+        s.note = s.fill("Can't open the project. {1}", why)
+        return
+    }
+    s.work = move taken
+    // The steps of what was held or typed went with the project before.
+    s.drag = .None
+    s.snap = .None
+    s.held_note = .None
+    s.renaming = .None
+    // A writer that loads the server's text again stays where it is.
+    if alone || s.work.project.metadata.id != before {
+        s.start_project()
+        if alone { s.note = s.fill("Opened {1}", s.work.project.metadata.name) }
+    } else {
+        s.stale = true
+        s.look()
+        s.playhead = std.num.clamp(s.playhead, 0, s.length)
+    }
+}
+
+/// The project changed without the editor: a step of the log, or a call of the journal played again.
+priv fn Editor.heard(mut s: Editor) {
+    if !s.work.is_open() {
+        // The step of what is held or typed is gone.
+        let clip = s.drag is .Some(d) && d.open
+        let mark = s.held_note is .Some(held) && held.open
+        let text = s.renaming is .Some(now) && now.step
+        if clip {
+            s.drag = .None
+            s.snap = .None
+        }
+        if mark { s.held_note = .None }
+        if text { s.renaming = .None }
+    }
+    s.look()
+    s.lay()
+}

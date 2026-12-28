@@ -13,18 +13,38 @@ pub enum Command {
     Speeds, Speed { rate: f64 }
     Reverse, Rename, Delete
     CloseGap, CloseGaps, AddVideo, AddText, AddSound, TrackUp, TrackDown, RenameTrack, RemoveTrack
+    /// At the playhead: what is left or right of it goes, and what follows closes up. `CutStart` leaves the
+    /// rest of the clip where the clip began.
+    DeleteLeft, DeleteRight, CutStart
+    /// The part between In and Out goes, or the selected clips with the room they took.
+    CutOut, MarkIn, MarkOut
+    NextCut, PreviousCut, NextNote, PreviousNote
+    /// One frame, or five.
+    NudgeBack, NudgeOn, NudgeFarBack, NudgeFarOn
+    SelectTrack, SelectAfter, SelectBefore
+    /// All of the scene in view.
+    ShowAll
+    /// From the menus of the header.
+    Style { kind: shell.Kind }
+    Shortcuts, OtherLanguage, NewProject, OpenFile, SaveFile, Projects
 }
+
+/// How many frames the far nudge goes.
+const FAR_NUDGE: i64 = 5
 
 /// What a menu is about: a clip, its speed, or the track `id` at a time. A track without an id is the empty
 /// ground below them all.
 @derive(Eq, Show)
-pub enum About { Clip { id: str }, Speed { id: str }, Track { id: str, at: i64 } }
+pub enum About { Clip { id: str }, Speed { id: str }, Track { id: str, at: i64 }, Gear, Project }
 
 /// One line of a menu. `side` is its key, or what holds now. A command that is not `on` is grey.
 struct Item { key: str, label: str, side: str = "", on: bool = true, does: Command }
 
 fn Editor.items(s: Editor, about: About) -> Vec<Item> {
-    match about { .Clip(id) => s.clip_items(id), .Speed(id) => s.speed_items(id), .Track { id, at } => s.track_items(id, at) }
+    match about {
+        .Clip(id) => s.clip_items(id), .Speed(id) => s.speed_items(id), .Track { id, at } => s.track_items(id, at)
+        .Gear => s.gear_items(), .Project => s.project_items()
+    }
 }
 
 /// Lines that make no sense for this clip are left out. Those that only don't work now are grey.
@@ -32,13 +52,13 @@ priv fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     let c = s.scene().clip(id) ?? return []
     let out: Vec<Item> = []
     if c.content is .Compound { .. } { out.push(Item { key: "open", label: "Open", does: .Open }) }
-    out.push(Item { key: "split", label: "Split", side: "S", on: s.under_playhead().contains(id), does: .Split })
-    out.push(Item { key: "cut", label: "Cut", side: "Ctrl+X", does: .Cut })
-    out.push(Item { key: "copy", label: "Copy", side: "Ctrl+C", does: .Copy })
+    out.push(Item { key: "split", label: "Split", side: s.key_of("split"), on: s.under_playhead().contains(id), does: .Split })
+    out.push(Item { key: "cut", label: "Cut", side: s.key_of("cut"), does: .Cut })
+    out.push(Item { key: "copy", label: "Copy", side: s.key_of("copy"), does: .Copy })
     out.push(s.paste_item())
-    out.push(Item { key: "duplicate", label: "Duplicate", side: "Ctrl+D", does: .Duplicate })
-    if s.can_group() { out.push(Item { key: "group", label: "Group", side: "Ctrl+G", does: .Group }) }
-    if c.group.is_some() { out.push(Item { key: "ungroup", label: "Ungroup", side: "Ctrl+Shift+G", does: .Ungroup }) }
+    out.push(Item { key: "duplicate", label: "Duplicate", side: s.key_of("duplicate"), does: .Duplicate })
+    if s.can_group() { out.push(Item { key: "group", label: "Group", side: s.key_of("group"), does: .Group }) }
+    if c.group.is_some() { out.push(Item { key: "ungroup", label: "Ungroup", side: s.key_of("ungroup"), does: .Ungroup }) }
     if c.content is .Video(_) {
         out.push(if c.source_audio { Item { key: "sound", label: "Detach sound", does: .TakeSound } } else { Item { key: "sound", label: "Put sound back", does: .ReturnSound } })
     }
@@ -46,11 +66,11 @@ priv fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     // The page can only make sounds backwards so far, see web/reverse.js.
     if c.content is .Sound(_) { out.push(Item { key: "reverse", label: "Reverse", on: s.file_of(c).is_some(), does: .Reverse }) }
     out.push(Item { key: "rename", label: "Rename", does: .Rename })
-    out.push(Item { key: "delete", label: "Delete", side: "Del", does: .Delete })
+    out.push(Item { key: "delete", label: "Delete", side: s.key_of("delete"), does: .Delete })
     out
 }
 
-priv fn Editor.paste_item(s: Editor) -> Item { Item { key: "paste", label: "Paste", side: "Ctrl+V", on: s.copied.is_some(), does: .Paste } }
+priv fn Editor.paste_item(s: Editor) -> Item { Item { key: "paste", label: "Paste", side: s.key_of("paste"), on: s.copied.is_some(), does: .Paste } }
 
 priv fn Editor.speed_items(s: Editor, id: str) -> Vec<Item> {
     let c = s.scene().clip(id) ?? return []
@@ -67,6 +87,9 @@ priv fn Editor.speed_items(s: Editor, id: str) -> Vec<Item> {
 priv fn Editor.track_items(s: Editor, id: str, at: i64) -> Vec<Item> {
     let out: Vec<Item> = [s.paste_item()]
     let known = s.scene().track(id).is_some()
+    if known { out.push(Item { key: "all", label: "Select track", on: !timeline.clips_on(s.scene(), id).is_empty(), does: .SelectTrack }) }
+    out.push(Item { key: "after", label: "Select from playhead", on: s.clips > 0, does: .SelectAfter })
+    out.push(Item { key: "before", label: "Select up to playhead", on: s.clips > 0, does: .SelectBefore })
     if known {
         let gaps = timeline.gaps(s.scene(), .Some(id.clone()))
         if s.gap_at(id, at).is_some() { out.push(Item { key: "gap", label: "Close this gap", does: .CloseGap }) }
@@ -127,18 +150,23 @@ priv fn Editor.moves(s: Editor, id: str, up: bool) -> bool {
 }
 
 /// Does a command, from the menu that is open or from a key.
-fn Editor.choose(mut s: Editor, c: Command, mut cmds: ui.Cmds<Msg>) {
+fn Editor.choose(mut s: Editor, c: Command) {
     let menu = std.mem.take(mut s.menu)
     let clip = ""
     let track = ""
     let at: i64 = -1
     if menu is .Some(m) {
-        match m.about { .Clip(id) | .Speed(id) => clip = id.clone(), .Track { id, at: here } => { track = id.clone(); at = here } }
+        match m.about {
+            .Clip(id) | .Speed(id) => clip = id.clone()
+            .Track { id, at: here } => { track = id.clone(); at = here }
+            .Gear | .Project => {}
+        }
         if c == .Speeds { s.menu = .Some(Menu { about: .Speed { id: clip }, x: m.x, y: m.y }); return }
     }
     match c {
         .Open => s.enter(clip)
-        .Split => s.split()
+        // From the menu of a clip it is about that clip.
+        .Split => s.split(!clip.is_empty())
         .Cut => s.cut()
         .Copy => { let _ = s.take_along() }
         .Paste => s.paste()
@@ -150,7 +178,7 @@ fn Editor.choose(mut s: Editor, c: Command, mut cmds: ui.Cmds<Msg>) {
         .Speeds => {}
         .Speed { rate } => s.set_speed(clip, rate)
         .Reverse => s.ask_reversed(clip)
-        .Rename => { s.pick(clip, false); s.ask_focus("name $clip", name_field(clip), mut cmds) }
+        .Rename => { s.pick(clip, false); s.ask_focus("name $clip") }
         .Delete => s.delete()
         .CloseGap => s.close_gap(track, at)
         .CloseGaps => s.close_gaps(track)
@@ -159,7 +187,32 @@ fn Editor.choose(mut s: Editor, c: Command, mut cmds: ui.Cmds<Msg>) {
         .AddSound => s.add_track(track, .Audio)
         .TrackUp => s.move_track(track, true)
         .TrackDown => s.move_track(track, false)
-        .RenameTrack => s.ask_track_name(track, mut cmds)
+        .RenameTrack => s.ask_track_name(track)
         .RemoveTrack => s.remove_track(track)
+        .DeleteLeft => s.cut_side(.Right, "Delete left")
+        .DeleteRight => s.cut_side(.Left, "Delete right")
+        .CutStart => s.cut_side(.RightAtStart, "Cut off start")
+        .CutOut => s.cut_out()
+        .MarkIn => s.mark(false)
+        .MarkOut => s.mark(true)
+        .NextCut => s.go(false, true)
+        .PreviousCut => s.go(false, false)
+        .NextNote => s.go(true, true)
+        .PreviousNote => s.go(true, false)
+        .NudgeBack => s.nudge(-1)
+        .NudgeOn => s.nudge(1)
+        .NudgeFarBack => s.nudge(-FAR_NUDGE)
+        .NudgeFarOn => s.nudge(FAR_NUDGE)
+        .SelectTrack => s.select_all(timeline.clips_on(s.scene(), track))
+        .SelectAfter => s.select_beside(track, true)
+        .SelectBefore => s.select_beside(track, false)
+        .ShowAll => s.show_all()
+        .Style { kind } => s.set_style(kind)
+        .Shortcuts => { s.note = ""; s.key_for = ""; s.shortcuts = true }
+        .OtherLanguage => s.other_language()
+        .NewProject => s.ask_page("new")
+        .OpenFile => s.ask_page("file")
+        .SaveFile => s.save()
+        .Projects => s.projects = true
     }
 }

@@ -1,0 +1,87 @@
+/// The sizes of the places. A style says how much of the window each place takes; a person drags the lines
+/// between them, and what was dragged is kept as parts of the window, so it holds in a window of any size.
+namespace shell
+
+/// What a person dragged. 0 is "as the style has it".
+@derive(Copy, Eq, Show)
+pub struct Dragged { pub upper: f32 = 0.0, pub bin: f32 = 0.0, pub settings: f32 = 0.0 }
+
+/// A line between two places.
+@derive(Copy, Eq, Show)
+pub enum Line { Upper, Bin, Settings }
+
+pub fn Line.key(line: Line) -> str { match line { .Upper => "upper", .Bin => "bin", .Settings => "settings" } }
+pub fn line_of(key: str) -> Option<Line> {
+    match key { "upper" => .Some(Line.Upper), "bin" => .Some(Line.Bin), "settings" => .Some(Line.Settings), _ => .None }
+}
+
+/// No place gets smaller than this, in points.
+pub const BIN_LEAST: f32 = 160.0
+pub const SETTINGS_LEAST: f32 = 180.0
+pub const PREVIEW_LEAST: f32 = 240.0
+/// The timeline beside a bin keeps this much.
+pub const TIMELINE_LEAST: f32 = 360.0
+/// A dragged part of the window stays between these.
+pub const PART_LEAST: f32 = 0.08
+pub const PART_MOST: f32 = 0.8
+
+/// How wide the places of the upper row are. A place that is not in the row, or has no room, is 0 wide.
+@derive(Copy, Eq, Show)
+pub struct Widths { pub bin: f32, pub preview: f32, pub settings: f32 }
+
+priv fn part(dragged: f32, usual: f32) -> f32 { if dragged > 0.0 { dragged } else { usual } }
+
+priv fn in_row(st: Stands, place: Place) -> bool { st.upper.any({ one => one == place }) }
+
+/// The preview keeps its least: the settings give way first, then the bin, and in a window too narrow for
+/// that they are left out, the settings first.
+pub fn widths(st: Stands, d: Dragged, width: f32) -> Widths {
+    let bin = if in_row(st, .Bin) && !st.bin_below { std.num.max(std.f32.round(width * part(d.bin, st.bin_part)), BIN_LEAST) } else { 0.0 }
+    let settings = if in_row(st, .Settings) { std.num.max(std.f32.round(width * part(d.settings, st.settings_part)), SETTINGS_LEAST) } else { 0.0 }
+    let over = bin + settings + PREVIEW_LEAST - width
+    if over > 0.0 && settings > 0.0 {
+        let less = std.num.min(over, settings - SETTINGS_LEAST)
+        settings -= less
+        over -= less
+    }
+    if over > 0.0 && bin > 0.0 {
+        let less = std.num.min(over, bin - BIN_LEAST)
+        bin -= less
+        over -= less
+    }
+    if over > 0.0 {
+        settings = 0.0
+        over = bin + PREVIEW_LEAST - width
+    }
+    if over > 0.0 { bin = 0.0 }
+    Widths { bin, preview: std.num.max(width - bin - settings, 0.0), settings }
+}
+
+/// How wide a bin beside the timeline is: nothing where the style has it in the upper row.
+pub fn bin_beside(st: Stands, d: Dragged, width: f32) -> f32 {
+    if !st.bin_below || width < BIN_LEAST + TIMELINE_LEAST { return 0.0 }
+    std.num.clamp(std.f32.round(width * part(d.bin, st.bin_part)), BIN_LEAST, width - TIMELINE_LEAST)
+}
+
+/// The part of the window's height the header and the upper row take.
+pub fn upper_part(st: Stands, d: Dragged) -> f32 { part(d.upper, st.upper_part) }
+
+/// What is kept after a line was dragged to where its place takes `points` of `whole`.
+pub fn drag(d: Dragged, line: Line, points: f32, whole: f32) -> Dragged {
+    if whole <= 0.0 { return d }
+    let to = std.num.clamp(points / whole, PART_LEAST, PART_MOST)
+    match line {
+        .Upper => Dragged { upper: to, bin: d.bin, settings: d.settings }
+        .Bin => Dragged { upper: d.upper, bin: to, settings: d.settings }
+        .Settings => Dragged { upper: d.upper, bin: d.bin, settings: to }
+    }
+}
+
+/// The line goes back to where the style has it.
+pub fn let_go(d: Dragged, line: Line) -> Dragged {
+    match line {
+        .Upper => Dragged { upper: 0.0, bin: d.bin, settings: d.settings }
+        .Bin => Dragged { upper: d.upper, bin: 0.0, settings: d.settings }
+        .Settings => Dragged { upper: d.upper, bin: d.bin, settings: 0.0 }
+    }
+}

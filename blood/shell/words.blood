@@ -1,0 +1,126 @@
+/// Every text of the interface, in English and Indonesian, from one table. The English text is what the
+/// code says, so a text that is not in the table shows as it is. A text with a part that changes has "{1}"
+/// (and "{2}") in its place. A style can have its own name for something: the names its program's users know.
+namespace shell
+
+@derive(Copy, Eq, Show)
+pub enum Tongue { English, Indonesian }
+
+pub fn Tongue.key(t: Tongue) -> str { if t == .Indonesian { "id" } else { "en" } }
+pub fn tongue_of(key: str) -> Tongue { if key == "id" { .Indonesian } else { .English } }
+/// On the button that changes it.
+pub fn Tongue.mark(t: Tongue) -> str { if t == .Indonesian { "ID" } else { "EN" } }
+
+pub struct Word { pub en: str, pub id: str }
+priv fn word(en: str, id: str) -> Word { Word { en: en.clone(), id: id.clone() } }
+
+/// A style's own name for something. `own` is the English text of the table.
+pub struct Named { pub kind: Kind, pub own: str, pub en: str, pub id: str }
+priv fn named(kind: Kind, own: str, en: str, id: str) -> Named { Named { kind, own: own.clone(), en: en.clone(), id: id.clone() } }
+
+pub fn table() -> Vec<Word> {
+    [
+        // The frame.
+        word("Project", "Proyek"), word("Projects", "Proyek"), word("Media", "Media"), word("Sounds", "Suara")
+        word("Stickers", "Stiker"), word("Transitions", "Transisi"), word("Setup", "Setup"), word("Preview", "Preview")
+        word("Properties", "Properti"), word("Timeline", "Timeline"), word("Tools", "Alat"), word("Export", "Ekspor")
+        word("Editor style", "Gaya editor"), word("Keyboard shortcuts", "Pintasan keyboard"), word("Language", "Bahasa")
+        word("Settings", "Pengaturan"), word("New project", "Proyek baru")
+        word("Open a project file", "Buka file proyek"), word("Save", "Simpan")
+        word("Not there yet", "Belum ada"), word("Nothing here yet", "Belum ada isinya"), word("Close", "Tutup")
+        word("Press a key", "Tekan tombol"), word("Change", "Ubah"), word("Reset", "Reset"), word("Reset all", "Reset semua")
+        word("No key", "Tanpa tombol"), word("Cover", "Sampul"), word("Recent", "Terbaru"), word("Open", "Buka")
+        word("The browser keeps this key", "Tombol ini dipakai browser"), word("This key can't be changed", "Tombol ini tidak bisa diubah")
+        word("This is not a key", "Ini bukan tombol"), word("{1} had this key", "Tombol ini tadinya untuk {1}")
+        word("Drag to resize", "Seret untuk mengubah ukuran"), word("Whole video", "Seluruh video")
+        word("Nothing opened yet", "Belum ada yang dibuka"), word("Drop a project file here, or start a new one", "Taruh file proyek di sini, atau mulai yang baru")
+        // Tools.
+        word("Split", "Bagi"), word("Delete", "Hapus"), word("Note", "Catatan"), word("Undo", "Undo"), word("Redo", "Redo")
+        word("Play", "Putar"), word("Pause", "Jeda"), word("Zoom out", "Perkecil"), word("Zoom in", "Perbesar")
+        word("Show all", "Tampilkan semua"), word("Cut", "Potong"), word("Copy", "Salin"), word("Paste", "Tempel")
+        word("Duplicate", "Duplikat"), word("Group", "Grup"), word("Ungroup", "Pisahkan grup")
+        word("Detach sound", "Lepas suara"), word("Put sound back", "Kembalikan suara"), word("Speed", "Kecepatan")
+        word("Reverse", "Balik"), word("Rename", "Ganti nama"), word("Delete left", "Hapus kiri"), word("Delete right", "Hapus kanan")
+        word("Cut off start", "Buang awal"), word("Cut out", "Buang bagian"), word("Mark In", "Tandai In"), word("Mark Out", "Tandai Out")
+        word("Next cut", "Titik potong berikutnya"), word("Previous cut", "Titik potong sebelumnya")
+        word("Next note", "Catatan berikutnya"), word("Previous note", "Catatan sebelumnya")
+        word("Move back one frame", "Mundur satu frame"), word("Move on one frame", "Maju satu frame")
+        word("Move back five frames", "Mundur lima frame"), word("Move on five frames", "Maju lima frame")
+        word("Select track", "Pilih trek"), word("Select from playhead", "Pilih dari playhead"), word("Select up to playhead", "Pilih sampai playhead")
+        word("Close this gap", "Tutup celah ini"), word("Close all its gaps", "Tutup semua celahnya")
+        word("Add video track", "Tambah trek video"), word("Add text track", "Tambah trek teks"), word("Add sound track", "Tambah trek suara")
+        word("Move track up", "Naikkan trek"), word("Move track down", "Turunkan trek"), word("Remove track", "Hapus trek")
+        word("Rename track", "Ganti nama trek"), word("Ramp", "Ramp")
+        // The row at the bottom and the dialog.
+        word("Note text", "Teks catatan"), word("Open again", "Buka lagi"), word("Done", "Selesai"), word("Clip name", "Nama klip")
+        word("Click a clip to select it", "Klik klip untuk memilihnya")
+        word("Drop a project file, or a video, picture or sound", "Taruh file proyek, video, gambar, atau suara")
+        word("Track name", "Nama trek"), word("Cancel", "Batal"), word("{1} clips selected", "{1} klip dipilih")
+        word("Rename {1}", "Ganti nama {1}"), word("{1} to {2}", "{1} sampai {2}"), word("Back to {1}", "Kembali ke {1}")
+        // What things are called.
+        word("Video", "Video"), word("Picture", "Gambar"), word("Text", "Teks"), word("Sticker", "Stiker"), word("Effect", "Efek")
+        word("Sound", "Suara"), word("Compound", "Gabungan"), word("Camera", "Kamera"), word("Light", "Lampu"), word("Model", "Model")
+        word("Graphics", "Grafik"), word("Effects", "Efek"), word("Main scene", "Scene utama"), word("Scene", "Scene")
+        word("Main track", "Trek utama"), word("Clip", "Klip"), word("Track", "Trek"), word("Scenes", "Scene")
+        word("Mute {1}", "Bisukan {1}"), word("Unmute {1}", "Bunyikan {1}"), word("Show {1}", "Tampilkan {1}"), word("Hide {1}", "Sembunyikan {1}")
+        word("Lock {1}", "Kunci {1}"), word("Unlock {1}", "Buka kunci {1}"), word("Note {1}", "Catatan {1}")
+        // News.
+        word("The first clip of the main track starts at 0", "Klip pertama di trek utama mulai dari 0")
+        word("This note waits for an answer", "Catatan ini menunggu jawaban")
+        word("The scene of this clip is missing", "Scene klip ini tidak ada")
+        word("{1} clips on other tracks stayed in place", "{1} klip di trek lain tetap di tempatnya")
+        word("1 clip on another track stayed in place", "1 klip di trek lain tetap di tempatnya")
+        word("Opening {1}", "Membuka {1}"), word("Opened {1}", "{1} dibuka"), word("Added {1}", "{1} ditambahkan")
+        word("Added {1} files", "{1} file ditambahkan"), word("Can't open {1}: {2}", "{1} tidak bisa dibuka: {2}")
+        word("Can't open the project. {1}", "Proyek tidak bisa dibuka. {1}"), word("Reversing {1}", "Membalik {1}")
+        word("Can't reverse this: {1}", "Ini tidak bisa dibalik: {1}"), word("Copied {1}", "{1} disalin"), word("Cut {1}", "{1} dipotong")
+        word("1 clip", "1 klip"), word("{1} clips", "{1} klip")
+    ]
+}
+
+/// The names a style has of its own. Programs from Adobe and Filmora keep their English names in Indonesian,
+/// as their users know them; the CapCut style has the names of that program's Indonesian version.
+pub fn style_names() -> Vec<Named> {
+    [
+        named(.Premiere, "Media", "Project", "Project"), named(.Premiere, "Preview", "Program", "Program")
+        named(.Premiere, "Properties", "Effect Controls", "Effect Controls"), named(.Premiere, "Note", "Marker", "Marker")
+        named(.Premiere, "Compound", "Nested sequence", "Nested sequence"), named(.Premiere, "Scene", "Sequence", "Sequence")
+        named(.Premiere, "Main scene", "Main sequence", "Main sequence"), named(.Premiere, "Scenes", "Sequences", "Sequences")
+        named(.Premiere, "Split", "Add Edit", "Add Edit"), named(.Premiere, "Cut out", "Ripple Delete", "Ripple Delete")
+        named(.AfterEffects, "Media", "Project", "Project"), named(.AfterEffects, "Preview", "Composition", "Composition")
+        named(.AfterEffects, "Properties", "Effect Controls", "Effect Controls"), named(.AfterEffects, "Note", "Marker", "Marker")
+        named(.AfterEffects, "Compound", "Precomp", "Precomp"), named(.AfterEffects, "Scene", "Composition", "Composition")
+        named(.AfterEffects, "Main scene", "Main comp", "Main comp"), named(.AfterEffects, "Scenes", "Compositions", "Compositions")
+        named(.AfterEffects, "Track", "Layer", "Layer"), named(.AfterEffects, "Split", "Split Layer", "Split Layer")
+        named(.Resolve, "Media", "Media Pool", "Media Pool"), named(.Resolve, "Preview", "Viewer", "Viewer")
+        named(.Resolve, "Properties", "Inspector", "Inspector"), named(.Resolve, "Note", "Marker", "Marker")
+        named(.Resolve, "Compound", "Compound Clip", "Compound Clip"), named(.Resolve, "Cut out", "Ripple Delete", "Ripple Delete")
+        named(.Filmora, "Preview", "Player", "Player"), named(.Filmora, "Note", "Marker", "Marker")
+        named(.Filmora, "Sounds", "Audio", "Audio"), named(.Filmora, "Text", "Titles", "Titles")
+        named(.CapCut, "Preview", "Player", "Pemutar"), named(.CapCut, "Sounds", "Audio", "Audio")
+        named(.CapCut, "Undo", "Undo", "Urungkan"), named(.CapCut, "Redo", "Redo", "Ulangi")
+        named(.CapCut, "Note", "Marker", "Penanda"), named(.CapCut, "Properties", "Details", "Detail")
+    ]
+}
+
+/// The words of one language in one style.
+pub struct Words { of: Map<str, str> }
+
+pub fn words_of(tongue: Tongue, kind: Kind) -> Words {
+    let of: Map<str, str> = Map.new()
+    if tongue == .Indonesian { for one in table() { of.insert(one.en.clone(), one.id.clone()) } }
+    for one in style_names() {
+        if one.kind == kind { of.insert(one.own.clone(), if tongue == .Indonesian { one.id.clone() } else { one.en.clone() }) }
+    }
+    Words { of }
+}
+
+/// The text in this language. A text the table does not have stays as it is.
+pub fn Words.say(w: Words, text: str) -> str {
+    if w.of.lookup(text) is .Some(known) { return known.clone() }
+    text.clone()
+}
+
+/// A text with "{1}" in it, and what stands there.
+pub fn Words.fill(w: Words, text: str, first: str) -> str { w.say(text).replace("{1}", first) }
+pub fn Words.fill_two(w: Words, text: str, first: str, second: str) -> str { w.say(text).replace("{1}", first).replace("{2}", second) }

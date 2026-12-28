@@ -5,16 +5,11 @@ namespace editor
 @derive(Eq, Show)
 pub struct Dialog { pub track: str, pub name: str, pub text: str }
 
-fn dialog_title(d: Dialog) -> str { "Rename ${d.name}" }
-
-/// The field of the dialog, when the toolkit lays it out.
-fn dialog_field() -> ui.Id { ui.key("window").child("dialog").child("center").child("middle").child("panel").child("name") }
-
 fn Editor.dialog_parts(s: Editor, d: Dialog) -> Vec<Part> {
     let out: Vec<Part> = []
-    out.push(Part { kind: "field", key: "name", label: "Track name", side: d.text.clone(), on: true })
-    out.push(press_part("cancel", "Cancel", true))
-    out.push(press_part("done", "Rename", !d.text.trim().is_empty()))
+    out.push(Part { kind: "field", key: "name", label: s.t("Track name"), side: d.text.clone(), on: true })
+    out.push(press_part("cancel", s.t("Cancel"), true))
+    out.push(press_part("done", s.t("Rename"), !d.text.trim().is_empty()))
     out
 }
 
@@ -27,11 +22,9 @@ fn dialog_msg(key: str) -> Option<Msg> {
     }
 }
 
-fn Editor.ask_track_name(mut s: Editor, track: str, mut cmds: ui.Cmds<Msg>) {
+fn Editor.ask_track_name(mut s: Editor, track: str) {
     let t = s.scene().track(track) ?? return
-    s.dialog = .Some(Dialog { track: track.clone(), name: track_name(t), text: track_name(t) })
-    // The page puts the caret in its own field.
-    if s.chrome == Chrome.Boxes { cmds.focus(dialog_field()) }
+    s.dialog = .Some(Dialog { track: track.clone(), name: s.t(track_name(t)), text: track_name(t) })
 }
 
 fn Editor.dialog_text(mut s: Editor, text: str) {
@@ -44,39 +37,4 @@ fn Editor.name_track(mut s: Editor) {
     let d = std.mem.take(mut s.dialog) ?? return
     let edits = try timeline.rename_track(s.work.project.scenes[s.here], d.track, d.text)
     s.settle("Rename track", move edits)
-}
-
-/// Draws the dialog as boxes of the toolkit, above everything. A press beside it closes it.
-fn draw_dialog(s: Editor, d: Dialog, mut v: ui.View<Msg>) {
-    let th = s.theme
-    let dim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.from_rgb(0x000000, th.dim)) })
-    v.stack("dialog", ui.Box { h: .Fill, style: dim }) { mut v =>
-        v.rect("behind", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
-        v.on_click(.DialogClose)
-        v.decorative()
-        v.col("center", ui.Box.fill()) { mut v =>
-            v.spacer("top", px(0.0), .Fill)
-            v.row("middle", ui.Box { h: .Hug }) { mut v =>
-                v.spacer("left", .Fill, px(0.0))
-                let st = v.style(ui.Style {
-                    overlay: true, blocks_input: true, bg: .Some(rgb(th.toolbar)), border_w: 1.0, border: .Some(rgb(th.menu_line)), radius: th.menu_radius
-                    pad: ui.Insets.all(th.dialog_pad), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.4
-                })
-                v.col("panel", ui.Box { w: px(th.dialog_w), h: .Hug, gap: th.edge, style: st }) { mut v =>
-                    v.describe_dialog()
-                    v.key(.Escape, ui.Mods {}, .DialogClose)
-                    v.key(.Enter, ui.Mods {}, .DialogDone)
-                    let room = th.dialog_w - 2.0 * th.dialog_pad
-                    let _ = write(s, mut v, "title", dialog_title(d), th.button_text, room, false)
-                    v.field("name", "Track name", d.text, field_spec(th, room, mut v), { move text => Msg.DialogText(text) })
-                    v.row("buttons", ui.Box { h: px(th.control_h), gap: th.gap, align: .Center }) { mut v =>
-                        v.space()
-                        for p in s.dialog_parts(d) { if p.kind == "button" { paint_part(s, p, dialog_msg(p.key), mut v) } }
-                    }
-                }
-                v.spacer("right", .Fill, px(0.0))
-            }
-            v.spacer("bottom", px(0.0), .Fill)
-        }
-    }
 }

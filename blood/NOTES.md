@@ -46,7 +46,8 @@ node check/frame/module.mjs core.wasm             # frames and sounds out of tha
 node check/exports.mjs                            # the module has what the page calls
 node check/layout.mjs                             # the page reads a frame as the toolkit writes it
 node check/run.mjs                                # clicks through the page in Chrome; names of subjects run only those
-CHROME_WAY=boxes node check/run.mjs               # the same, with the toolkit laying out what the page lays out itself
+PART=1/3 node check/run.mjs                       # the first of three parts of the subjects, as the build server shares them
+CORE_WASM=core.wasm node check/run.mjs shared     # with the real server of the steps: two tabs and an agent on one project
 sh check/vm-tests.sh                              # the tests of editor/ without a C compiler
 ```
 
@@ -134,44 +135,51 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 
 - `app.blood` holds the state and one message for everything a person can do. `view.blood` draws it and has the keys. All looks are in `theme.blood`.
 - The editor has no editing rules. `edits.blood`, `clip_edits.blood`, `copies.blood` and `notes.blood` ask `timeline`, do its edits as one step, and show the reason when it refuses.
-- Use `Editor.step`, not `Client.run`: it also keeps the compound clips right that show the changed scene.
-- `commands.blood` is the list of what the menus offer. A new command is a line there and one in `choose`; a key for it goes in `view.blood` and, with Ctrl, in `web/keys.js`.
+- Use `Editor.step`, never the `Client`: it makes the calls the journal keeps (`work.blood`), and keeps the compound clips right that show the changed scene.
+- `commands.blood` is the list of what the menus offer. A new command is a line there and one in `choose`; a key for it goes in `view.blood`. The toolkit's host passes on plain Latin letters only: a key with Ctrl or Alt, an arrow, Delete, and a letter that has to work on a keyboard without Latin letters also go in `web/keys.js`.
+- Which rule of `timeline` a key or a command asks is in `timeline/README.md`. Kept on purpose: Split in the menu of a clip cuts only the selected clips, S and the button cut all that plays at the playhead. Q and W close up on every track they cut. M puts a note and takes it away, and does not go to its text. Files dropped together go in with `add_all` once the last of them is open. A clip dragged where another one is, or onto a locked track, gets a new track above that one.
+- Two hints come from `timeline`: `first_on_main` when the clip that starts the main track is moved and stays at 0, `left_behind` when clips on other tracks stay while their clip closes up. A hint is not written over by "Cut 2 clips" (`Editor.hinted`).
+- In and Out (`Editor.marks`) are the person's, not the project's: no step, no undo. Pressing I or O on the frame where it is takes it away.
 - `Editor.look` runs after every message and looks again only at tracks that changed.
 - A held clip or note is worked out from where it was at the press: it is the open step of the `Client`, which each move does anew. So is a text that is typed. The toolkit sends the moves to the element of the press, so that one must stay declared (`draw_grip`).
 - Blood never adds letters up. A text on the canvas goes through `say`: the page tells how wide the whole text is (`widths.blood`, `web/widths.js`) and cuts what does not fit (`web/draw/cut.js`). A time goes through `say_time`, measured once for every time of its form. `tell` is for a name only a screen reader gets.
-- The toolbar, the way back, the row at the bottom, a menu and a dialog are lists of parts (`parts.blood`). The page builds them as its own elements (`web/chrome.js`, `web/chrome.css`) and answers with `News.Press` and `News.Typed`. With `?chrome=boxes`, and in the tests of Blood, the toolkit lays the same lists out as boxes, and `write` marks their texts as texts of the page.
+- The toolbar, the way back, the row at the bottom, a menu and a dialog are lists of parts (`parts.blood`). The page builds them as its own elements (`web/chrome.js`, `web/chrome.css`) in rooms the window keeps free (`BAR_SLOT`, `PATH_SLOT`, `DETAILS_SLOT`), and answers with `News.Press` and `News.Typed`. A test in Blood reads the lists (`Editor.lay_out`) and says what the page would say: `p.tool`, `p.command`, `p.says`, `p.type_in` in `page_tests.blood`. Where a button is and what a screen reader hears, only the browser check sees (`check/subjects/chrome.mjs`).
 - Without a graphics card only the places where a frame differs from the one before are drawn again (`web/draw/changes.js`). `editor.drawWhole()` draws all of it, and a check compares the two pictures.
 - A control that shows no name, or only a part of it, says its name in a tip (`web/tips.js`).
 - A switched-off button is not among the controls of the page. In a check, ask `page.offers(name)`.
 - What the page has to know: `Editor.report` after every frame, `plays` for the preview, `wishes` for files only the page can make. What it tells is `News`. A new number in the report goes in `REPORT` of `web/bridge.js` too.
-- `?project=<folder>` opens `project.json` of a folder on the same server, with its files as `media.json` lists them (`web/projects.js`).
+- `?project=<folder>` opens `project.json` of a folder on the same server, with its files as `media.json` lists them (`web/projects.js`). `?shared=<id>` opens a project of the server of the steps.
+- Every change of the project is a call through `Editor.session`: see "The interface on this host".
 
-## The toolbar, a menu and a dialog, two ways
+## The frame: `shell` and `editor/frame.blood`
 
-The same lists of parts (`parts.blood`) get on the screen in two ways. `check/subjects/ways.mjs` and `ways-speed.mjs` run both; the numbers are from GitHub's machine, which has no graphics card.
+- `shell` is data and rules without `ui`: the six editor styles (`styles.blood`: colours, sizes, where things stand, the order of the tools), the keys (`keys.blood`), the words (`words.blood`), the sizes of the places (`frame.blood`), the tabs of the bin (`panels.blood`) and a person's settings (`settings.blood`). `editor` applies it: `Editor.settle_in` makes the theme, the words and the keys from the settings.
+- A new style is a function in `styles.blood` and its line in `KINDS`, `key` and `name`; its keys are a list in `style_keys`, its own names for things lines in `style_names`. Nothing else knows a style by name, and the page knows none: it gets colours and sizes as variables (`Theme.vars`).
+- The own style leaves the timeline where it was before there was a frame, to the point: the header and the places come out of what was the preview's height. `DOWN` in the tests and `TRACKS` in the checks hold that.
+- A text a person reads goes through `s.t("...")`, or `s.fill` for one with `{1}` in it. The English text is the key of the table, so a text that is not in it yet stays English. Reasons why `timeline` refuses are not in the table.
+- Keys: `declare_keys` declares what `Editor.binds` lists, and the page passes on those of `Laid.keys` that the host does not (`web/keys.js`). A new tool with a key is a line in `own_keys`, its name in `tool_name` and in the table, and its message in `tool_msg` (`toolbar.blood`).
+- A person's settings (style, language, dragged lines, changed keys) are one JSON text, `Laid.kept`. The page keeps it in the browser and tells it to every new window (`News.Settings`). Nothing of it is in the project. Changed keys are kept as changes against the style's keys, so they stay on top in every style.
+- A place of the frame is a room the page fills, like the toolbar (`Room` in `parts.blood`, the slots in `frame.blood`). The lines between the places are on the canvas (`draw_hold`); what was dragged is kept as a part of the window, so it holds at any size.
+- When `Laid.acted` goes up the page does what only it can: `act` is "file" (ask for a project file) or "new" (the page in a new tab).
+- A drawing on a button is the page's own (`web/signs.js`). No file of another program is used.
+- Not there yet: the editor does not send `NAME.panel` (`contracts/features.md`), so a place shows the name of its tab and nothing else. The server has no list of its projects, so the page of projects shows the ones this browser opened. The CapCut style's Indonesian names other than "Urungkan" and "Ulangi" are not checked against that program. Its keys A, V, P and N have no tool yet.
 
-| | Boxes: the toolkit lays out, the page puts its text in | Page: the page builds its own elements (`?chrome=page`) |
+## Text and controls are the page's
+
+The toolbar, the way back, the row at the bottom, menus and dialogs are lists of parts (`parts.blood`) that the page builds as its own elements. A second way was tried next to it and taken out: the toolkit laid the same lists out as boxes, and the page put its text in them. Measured on GitHub's machine in one run, before it went:
+
+| | Boxes of the toolkit with text of the page | Elements of the page |
 | --- | --- | --- |
-| Looks | the same picture, to a few pixels | the same picture, to a few pixels |
-| Text | an element of the page over the canvas, placed by Blood. Blood needs the width of every whole text first: a guess, the page's answer, then a second layout before anything shows | the browser lays it out. Blood never hears a width |
-| Arabic, Hindi, emoji | as the browser draws them | as the browser draws them |
-| A screen reader | buttons with names. A switched-off button is not there at all. A menu is not called a menu, a dialog is called "Dialog" | a toolbar, a menu called "Clip", a dialog called by its title. Switched-off buttons are there and say so |
-| Keys | Tab goes through the toolkit's order; the host moves the focus | Tab goes through the page's order, toolbar first; arrows move in a menu; a dialog keeps the focus by itself |
-| Typing with an input method | arrives right, through the host's own field code | arrives right, by a plain field of the browser |
-| Scrolling 3,000 clips | work 2.0 / 2.7 / 4.5 ms a frame (middle / 95% / worst) | 2.0 / 2.8 / 4.9 ms |
-| To the first frame | 37 files, 2.40 MB, 181 ms | the same files, 181 ms |
-| Tests in Blood | press the real boxes | say what the page would say (`News.Press`); where a button is, only the browser check sees |
-| Code | marks in the text sizes, a measuring round trip, a layer of text elements, the mirror buttons | one list as JSON, one style sheet, and elements the browser already knows how to work |
+| Looks; Arabic, Hindi, emoji | the same picture, to a few pixels | the same picture |
+| Text | Blood needs the width of every whole text first: a guess, the page's answer, a second layout | the browser lays it out. Blood never hears a width |
+| A screen reader | 23 controls. A switched-off button is not there, a menu is not called a menu, a dialog is called "Dialog" | 25 controls, 2 of them saying they are off; a toolbar, a menu called "Clip", a dialog called by its title |
+| Keys | Tab 20 times to a clip | Tab once to the clip, 5 more to its name; arrows move in a menu; a dialog keeps the focus by itself |
+| Scrolling 3,000 clips | work 2.6 / 4.0 / 6.2 ms a frame (middle / 95% / worst) | 2.1 / 3.5 / 6.5 ms |
+| Code | marks in the text sizes, a measuring round trip, a layer of text elements, mirror buttons | one list as JSON, one style sheet, and elements the browser already knows how to work |
 
-The page wins for everything that is text and controls: it is less code on both sides, and names, states, the order of Tab and a real dialog come with the browser. Boxes stay right for what is drawn: clips, the ruler, handles. Texts on those stay on the canvas.
-
-What the page way costs: its looks are a style sheet (`web/chrome.css`), fed by `Theme.vars`, so a colour is in the theme but a distance can be in two places; and a test in Blood can't see where the page put a button.
-
-Since then the page is the usual way, and the way back and the row at the bottom are its too. `?chrome=boxes` (`CHROME_WAY=boxes` in the checks) still asks for the boxes, and the tests of Blood press them: about 90 lines in 15 test files have to say what the page says (`News.Press`) before the boxes can go.
+What the page's way costs: its looks are a style sheet (`web/chrome.css`), fed by `Theme.vars`, so a colour is in the theme but a distance can be in two places; and a test in Blood can't see where the page put a button.
 
 Texts inside the timeline (names of clips and tracks, times of the ruler) stay on the canvas: an element of the page can't lie between the things drawn there, over a clip and under the playhead. The browser still shapes them, and the page measures and cuts them whole.
-
-The numbers of two runs can't be compared: GitHub's machines differ by a factor of two. Both ways are measured in one run.
 
 ## Steps: several writers on one project
 
@@ -309,7 +317,7 @@ One line of JSON, a line break, then bytes that are passed on as they are. The a
 | --- | --- | --- | --- |
 | `open` | `as`: `writer` (`writer`, `seen`, `next`), `alone` (`next`) or `log` (`last`, `answered`) | the file's text | where the project stands |
 | `close`, `state` | | | |
-| `save` | | | the file's text after the first line |
+| `save` | `length` | | the file's text after the first line; with `"length":true` the length of the project is worked out in it, as the one who stores the file wants it: no edit keeps that length, so a writer's plain text says the one it was opened with |
 | `run` | `label`, `mode` | a list of edits | `seq` |
 | `undo`, `redo` | `mode` | | `seq` when there was a step |
 | `skip`, `unskip` | | | `done` |
@@ -354,7 +362,12 @@ One line of JSON, a line break, then bytes that are passed on as they are. The a
   - A trap in a read, or outside the calls (`recover`), leaves out nothing.
   - When the journal itself doesn't play, the host is `broken` and says so on every call until a new `open`. That should not happen: the same calls played before.
 - **`reload`** keeps the writer's name, count and history, opens the log's text, and takes up the steps the log has not answered (`takeUp`): they wait again and are sent again as they are. Steps up to `answered`, the writer's count in the log's save, are in the text or were refused, and don't wait. A step the log refused while the writer could not hear it stays in the history; its undo is then refused, and the person can pass over it.
-- **An update while somebody edits:** `keep(storage, project, host)` before the page goes, `take` in the new page, `open` with what was kept, `takeUp(steps, answered)`.
+- **An update while somebody edits:** `keep(storage, project, host)` before the page goes, `take` in the new page, `open` with what was kept, `takeUp(steps, answered)`. A seat does it by itself: `seat.keep(storage, id)`, and `new Seat({ …, kept })` in the new page. The history and the unsent steps go on, and a step the server refused meanwhile is told.
+- **A file that does not open** leaves the project that was open, its journal and its unsent steps as they were; the answer has `stays: true`. The module lets go of the old project when it begins to open, so the host plays the journal again, or keeps the old module when the file went to a new one.
+- **Calls the module made itself** (an interface module, when the person edits) go to `host.made(call, answer)` or `host.madeList(bytes)`: kept in the journal and counted like the host's own. A module that is handed over with a `handle` was started by its holder, and is not started again.
+- **The seat tells** "offline" once when it stops hearing the server and "online" once when it hears it again, for every time the connection is lost.
+- **Builds.** A page whose module has `core` in it is another build than `core.wasm`. The server takes its steps when it was told of that build: `--with MODULE` of `run.js`, `builds` of `Rooms`.
+- **A lent writer.** `Session.call_with(writer, call)` takes a call for a writer that lives outside the session, with the answers of `call`; "open" and "close" stay with `call`.
 - **Memory.** A module takes 11 to 16 times a file's size while it opens it, the more clips in a megabyte the more. The host grows memory by 16 times the file before an open, and by 16 MB more whenever the module had to grow it itself. A 15.6 MB file opened in 7.3 s without and in 0.7 to 0.9 s with, on a busy laptop with the older trial module. Memory never shrinks in a module, so a much smaller file after a large one gets a new module.
 - **A page's main thread** may refuse to start a large module at once. Give the host a `start` that answers a promise: the host is `busy` until the module is there, also after a trap (`answer.ready`).
 - **The crash file** has the build's hash, the module's record, the journal and the call that trapped. It holds the person's project and stays on their computer. `node web/host/crash-test.mjs crash.json > core/crash_tests.blood` makes a test of it and `blood test core/crash_tests.blood --engine vm` plays it, where a trap is shown with its place in the source. Don't commit that test.
@@ -375,8 +388,21 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `disk.js` | The five things done with files (read, write, write at a place, rename, remove), in one object, so that a check can put a failing disk in its place |
 | `store.js` | One project's folder: `Store.open`, `append`, `save`; `makeProject`, `adoptProject` |
 | `room.js` | `Room`: one open project (the module as the log, the folder, who listens). `Rooms`: the open projects by name |
-| `frames.js`, `link.js`, `seat.js` | The writer's side, also for a page: the events as bytes, a link (`httpLink`, `directLink`), and `Seat`, which stays connected and sends steps on |
+| `link.js` | `directLink`: a link for code in the server itself. The writer's side that a page loads too is in `web/host/`: `frames.js` (the events as bytes), `link.js` (`httpLink`), `seat.js` (`Seat`, which stays connected and sends steps on); `server/` has their names still |
 | `http.js` | `handler(rooms)` for a server that has its own way of taking requests, and `serve` for a tool or a check |
+| `media-http.js` | `mediaHandler(agents)`: the files of a project's bin for the pages, whole or in parts |
+
+### The files of a project, for a page
+
+| Call | Answer |
+| --- | --- |
+| `GET /media/PROJECT` | `{"ok":true,"files":[{"id","name","kind","duration","width","height","fps","audio","words","missing"}]}`: what is not known is left out; `audio` counts the audio tracks (0: silent), `words` the known words, `missing` says the file is not where it was. No paths |
+| `GET /media/PROJECT/ID` | the bytes: 200, or 206 with `Range: bytes=0-65535`, `bytes=65536-` or `bytes=-1024`; `ETag`, `Accept-Ranges`, `Content-Range`, `Content-Length` |
+| `HEAD /media/PROJECT/ID` | the same without the bytes: the length and the `ETag` |
+
+A reader of parts sends the `ETag` of its first answer as `If-Match` with each part: when the file changed in between it gets 412 and no bytes, and begins again. `If-Range` gives the whole file then (200), and `If-None-Match` answers 304 when nothing changed. A part past the end is 416, with the length in `Content-Range: bytes */N`. Several parts in one request get the whole file. Refusals are `{"ok":false,"kind","why"}`, with `kind` `gone` (no such file in the bin), `missing`, `closed` (outside the opened folders), `changed` or `call`.
+
+The path is the bin's, never the caller's, and it is followed to where it really is and compared with the opened folders at every request. Only this server's own pages on this computer are answered.
 
 ### A project's folder
 
@@ -457,14 +483,32 @@ Code in the server that changes a project (an agent's operations) takes a seat w
 - The timer that tries a failed write again keeps the server's process going: something is owed. The timers for a save and for closing a project nobody listens to do not.
 - Reading a file no longer refuses a scene that has one id twice (it is put right when the file is opened). An edit that brings such a scene is still refused: `ids_once` in `wire_read.blood`.
 
-### Moving the interface onto this host
+### The interface on this host (`editor/work.blood`, `web/bridge.js`, `web/calls.js`, `web/projects.js`)
 
-The interface module holds the project itself, so that it reads thousands of clips a frame without a call. It keeps doing that, and gets the journal by sending every change as a call:
+The interface module holds the project itself, so that it reads thousands of clips a frame without a call. Every change of it is a call:
 
-- `editor/exports.blood`: the window's `Page` gets a `core.Session` beside `app`. Two more exports with the forms of `core/exports.blood`, `core_call` and `core_answer`, take the window's handle and pass on to that session; `editor_root` runs them once, and `ffi.symbols` gets `"core_*"`. The interface reads the project at `page.core.writer`, and changes it only through `Session.call`, also for its own edits.
-- `web/bridge.js` today gets the module's exports and the window's handle from `web/ui/window.js`, which opens the toolkit's window. That becomes the host's `start`: open the window, and answer `new Module({ exports }, { handle })` with the window's handle. Then `host.open`, `host.run`, `host.receive` work on the interface module as on `core.wasm`.
-- A trap in `step_surface` or `edit_surface` is given to `host.recover(error)`. It calls `start` again (a new window; the widths of texts are learned again) and plays the journal into it. Nothing is left out.
-- `check/exports.mjs` then also reads `host/module.js` for the names the page calls.
+- **One way to change.** `Editor.work` is the writer the drawing reads. A change lends it to `Editor.session` (a `core.Session`) for one call and takes it back. `editor/work.blood` has the calls the editor makes itself: a step is `begin`, `again` or `extend`, `end` or `cancel`. Nothing else in `editor` calls `apply`, `undo` or `open`.
+- **The host's calls** reach the module through the exports `call_surface` and `answer_surface`, which take the window's handle. `web/host`'s `Module` gets them by its `names`. The names `core_call` and `core_answer` are taken: the module links `core` in.
+- **The editor's own calls** (a click, a drag, a key) happen inside `step_surface`. Each is kept with its answer in `Editor.made`; after every step the page takes them with `made_surface` and puts them into the host's journal (`web/calls.js`), and the steps in their answers go to the seat.
+- **A drag is one call in the journal.** While it is open, every move is an `again`, and the journal keeps the last one of a row. A typed name is a step that ends when the field is left or something else is done.
+- **One host for each opened project,** each on a new window of the same compiled module. A file that does not open leaves the open project and its journal alone, and the note says why.
+- **A trap** anywhere in the module is given to `host.recover`. The host opens a new window and plays the journal. The page then takes that window, tells it the media and the place (scene, playhead, scroll, zoom, selection, In and Out; read with `back_surface` at most every 200 ms) and says in one line that the editor was started again.
+- **A new window counts on.** The page goes by numbers of `Editor.report` (saves, wishes, what it lays out). A new window gets the last numbers of the one before (`News.Counts`), so that no part of the page has to know that the window changed.
+- **A host call is no message.** The toolkit draws again only after a message, so `call_surface` marks the window as changed itself. A drag that was open is still open in the journal and can go on. A journal that can't be played is told too, and the project opens as it was when opened.
+- **A project of the server** opens with `?shared=ID` or `openShared(id)`: a `Seat` of `server/seat.js` over `server/link.js`, mode `forced`. Steps of others arrive through `host.receive` and show after the next frame. A lost connection is a line at the top that stays until the seat is settled; then "Connected again." once. Save writes on the server.
+- **Saving a file.** The length in `metadata.duration` has no edit. `Editor.file_text()` writes it into the text for the person and leaves the project as it is. The text the server stores has the length of the file as it was opened.
+- `check/run.mjs` serves `blood/` with the page at `/web/`, because the page loads `../server/seat.js`. With `CORE_WASM` set it starts the real server of the steps for the subject `shared`.
+
+Wanted from `core`, `web/host` and `server` (used as they are, with these ways around):
+
+1. A method of `Host` for calls the module made itself. Now `web/calls.js` writes `journal`, `pending`, `writer`, `seen`, `next` and `quiet` and calls `checkpoint()`.
+2. `Module` runs `__wasm_call_ctors` also when it is given a handle. The page hands it the exports without that one.
+3. `seat.js`, `link.js` and `frames.js` run in a page but live in `server/`. A page that is served alone can't load them.
+4. `httpLink`'s `build` compares with the build of `core.wasm`. The interface module is another build, so the page sends none.
+5. `Host.open` clears the journal before it knows that the file opens. The page makes a new host for each project.
+6. The seat tells nothing when it is online again; the page waits for `settled()`. It also can't start from what `keep.js` kept, so a reloaded tab loses its history and the steps it had not sent.
+7. An edit for `metadata.duration`, or the server working it out when it stores a save.
+8. `Session.call` with a borrowed writer, so that the editor need not lend its client and take it back around every call.
 
 ### One server for a folder, and limits (`lock.js`, `http.js`, `frames.js`)
 
@@ -503,7 +547,10 @@ With `keep_apart`, and where gaps on Main close by themselves (`ripplesMain`), t
 - When the log refuses an agent's step, another writer was first. The operation is made again on what that writer left, up to three times in all. So two agents that make a clip in the same moment get two ids.
 - A list with `"one":true` is one step. `begin` opens a step, each message between `begin` and `end` is more of it (`did` in `core/session.blood`), and `end` sends it.
 - A field of a message is read with `feature.text`, `feature.number` or `feature.flag`. They fail with `feature.Wrong` on a value of another kind, so a package can't read it as absent; a flag or a number in quotes counts.
-- The guides are `guides.txt` in a package, a topic for each operation with a line that runs. The checks run every line.
+- The guides are `guides.txt` in a package, a topic for each operation with a line that runs. Each package holds its lines by a test of its own; the server's check runs those of `agent`.
+- The first guide names the agents' everyday topics and each package in one line (the first line of its `guides.txt`). `guide more` names the rarer topics, `guide PACKAGE` what a package has, `guide package.message` one message; a message without a topic is told by its row in the package's README. 891 characters with six packages.
+- What a message needs from outside the project (the time, a file's facts, the bin, the person's library) its package names in `wants.txt`; the server fills it into the call before the module sees it, so a replay needs neither files nor clock. `kept` and `library` come back through the answer and are stored beside the project; a caller can't send them.
+- `media` is the bin: files of the opened folders only, names every system takes, one id for one file. Facts of a file come from ffprobe; without it the caller says them.
 - Only this computer calls: the caller's address and the name it called the server by are checked, and a request a browser sends for another site is refused. That is the guard of the steps, and the name on top of it.
 
 ## Rules

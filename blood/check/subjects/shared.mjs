@@ -1,0 +1,263 @@
+// A project of the server (blood/server), open in several tabs and edited by an agent besides:
+// every change is a step that goes to the server and comes to everybody else.
+import { equal } from "../lib/checks.mjs";
+import { FILM, SOUND, TITLES } from "../lib/page.mjs";
+import { SAMPLE } from "../lib/project.mjs";
+import { trapOnAMove } from "../lib/trap.mjs";
+
+/** Three tabs, and a server that stops and starts. */
+export const seconds = 150;
+
+export default async function (page, check, { steps }) {
+	if (!steps) {
+		await check("the server of the steps runs", () => {
+			throw Error("CORE_WASM is not set: see check/run.mjs");
+		});
+		return;
+	}
+	const id = `trip-${Date.now().toString(36)}`;
+	let other = null;
+	let third = null;
+	let agent = null;
+
+	/** What a screen reader hears of a clip in a tab, without its name. */
+	const span = async (tab, name) =>
+		(await tab.clip(name)).says.slice(name.length + 2);
+	/** Waits until a tab shows a clip that says this. */
+	const shows = (tab, says) =>
+		tab.until(
+			(says) =>
+				[...document.querySelectorAll("#access button")].some(
+					(button) => button.ariaLabel.startsWith(says),
+				),
+			`a clip that says "${says}" in the ${tab === page ? "first" : tab === other ? "second" : "third"} tab`,
+			10000,
+			says,
+		);
+	const clips = async (tab, count) => {
+		await tab.until(
+			(count) => editor.report().clips === count,
+			`${count} clips`,
+			10000,
+			count,
+		);
+	};
+	/** The project as a tab's module holds it: the bytes every writer has to end with. */
+	const textOf = (tab) =>
+		tab.tab.evaluate(() => new TextDecoder().decode(editor.host().save().text));
+	const seenBy = (tab) => tab.tab.evaluate(() => editor.host().seen);
+	const last = async () => {
+		const response = await fetch(`${steps.address()}/${id}`);
+		return JSON.parse((await response.text()).split("\n", 1)[0]).last;
+	};
+	/** Waits until the server has every step, and every writer every step of the server. */
+	const everybodyHasAll = async (tabs) => {
+		const until = Date.now() + 20000;
+		for (;;) {
+			await Promise.all([...tabs.map((tab) => tab.settled()), agent.settled()]);
+			const at = await last();
+			const seen = await Promise.all(tabs.map(seenBy));
+			if ([...seen, agent.host.seen].every((number) => number === at)) return at;
+			if (Date.now() > until)
+				throw Error(`the server has ${at} steps, the writers ${[...seen, agent.host.seen]}`);
+			await page.wait(100);
+		}
+	};
+	/** Fails unless everybody holds the same project as the server stores. */
+	const allTheSame = async (tabs) => {
+		const at = await everybodyHasAll(tabs);
+		const texts = await Promise.all(tabs.map(textOf));
+		const saved = await fetch(`${steps.address()}/${id}/save`, { method: "POST" });
+		equal(saved.ok, true, "the server stored it");
+		// The server writes the length in when it stores; a writer's own text keeps the one it was opened with, or none.
+		const less = (text) => text.replace(/("metadata":\{[^{}]*?),"duration":[-+.\deE]+/, "$1");
+		const stored = less(steps.stored(id));
+		texts.forEach((text, i) => {
+			if (less(text) !== stored) throw Error(`tab ${i + 1} has another project than the server`);
+		});
+		if (less(agent.text()) !== stored) throw Error("the agent has another project than the server");
+		return `${at} steps, ${stored.length} bytes in ${tabs.length} tabs, the agent and the file`;
+	};
+
+	await check("two tabs and an agent open one project of the server", async () => {
+		await steps.make(id, JSON.stringify(SAMPLE));
+		await page.openShared(id);
+		other = await page.another({ project: null });
+		await other.openShared(id);
+		agent = await steps.agent(id, "agent");
+		equal((await page.report()).clips, 10, "clips in the first tab");
+		equal((await other.report()).clips, 10, "clips in the second tab");
+		const names = await Promise.all(
+			[page, other].map((tab) => tab.tab.evaluate(() => editor.host().writer)),
+		);
+		if (names[0] === names[1]) throw Error(`both tabs are the writer ${names[0]}`);
+		return `writers ${names.join(", ")} and agent`;
+	});
+	if (!agent) return;
+
+	await check("what one tab does shows in the other", async () => {
+		await page.click(490, SOUND);
+		await page.key("Delete");
+		equal((await page.report()).clips, 9, "clips where it was deleted");
+		await clips(other, 9);
+		// A name is one step, sent when the field is left.
+		await other.click(250, TITLES);
+		await other.tab.locator('input[aria-label="Clip name"]').focus();
+		await other.tab.keyboard.press("End");
+		await other.tab.keyboard.type(" card");
+		await other.tab.keyboard.press("Enter");
+		await shows(other, "Title card, ");
+		await shows(page, "Title card, ");
+		// Undo takes back the tab's own step, not the last one of the project.
+		await page.key("Control+z");
+		await clips(other, 10);
+		await shows(other, "Title card, ");
+		await page.key("Control+Shift+z");
+		await clips(other, 9);
+		await page.look("first-tab");
+		await other.look("second-tab");
+	});
+
+	await check("what an agent does shows in both tabs", async () => {
+		const placed = agent.message("agent.place", {
+			text: "HOOK",
+			duration: 2,
+			start: 14,
+			id: "hook",
+		});
+		equal(placed.ok, true, `place: ${placed.why}`);
+		await clips(page, 10);
+		await clips(other, 10);
+		const refused = agent.message("agent.split", { clip: "hook", at: 99 });
+		equal(refused.kind, "refused", "a split outside the clip");
+		return refused.why;
+	});
+
+	await check("all three edit at the same time and end with the same project", async () => {
+		await Promise.all([
+			(async () => {
+				// Two seconds on: its start meets the end of the music.
+				await page.drag([416, TITLES], [496, TITLES]);
+				equal(await span(page, "Meme"), "0:07.0 to 0:09.2", "right after the drag");
+				await page.click(300, SOUND);
+				await page.key("Control+z");
+				equal(await span(page, "Meme"), "0:05.0 to 0:07.2", "after undo");
+				await page.key("Control+Shift+z");
+				equal(await span(page, "Meme"), "0:07.0 to 0:09.2", "after redo");
+			})(),
+			(async () => {
+				await other.click(700, FILM);
+				await other.seek(13000);
+				await other.key("s");
+				await other.drag([812 - 2, FILM], [792 - 2, FILM]);
+			})(),
+			(async () => {
+				for (const [name, fields] of [
+					["text", { clip: "hook", text: "WAIT FOR IT" }],
+					["trim", { clip: "hook", end: 15.5 }],
+					["move", { clip: "hook", start: 14.5 }],
+				]) {
+					const done = agent.message(`agent.${name}`, fields);
+					equal(done.ok, true, `${name}: ${done.why}`);
+					await page.wait(40);
+				}
+			})(),
+		]);
+		const result = await allTheSame([page, other]);
+		equal((await page.report()).clips, (await other.report()).clips, "clips");
+		equal(await span(page, "Meme"), await span(other, "Meme"), "the moved clip");
+		equal(await span(page, "Meme"), "0:07.0 to 0:09.2", "the moved clip");
+		await page.look("first-tab-after");
+		return result;
+	});
+
+	await check("a trap in the middle of a drag: the tab starts again, and the others get the step", async () => {
+		third = await page.another({ project: null, prepare: trapOnAMove });
+		await third.openShared(id);
+		const { tab } = third;
+		// S in the second tab cut it at 13 s.
+		const before = await span(third, "Sticker");
+		equal(before, "0:12.0 to 0:13.0", "before the drag");
+		await tab.mouse.move(680, TITLES);
+		await tab.mouse.down();
+		await tab.mouse.move(660, TITLES);
+		await tab.mouse.move(640, TITLES);
+		await third.wait(300);
+		equal(await span(third, "Sticker"), "0:11.0 to 0:12.0", "while it is held");
+		// Nobody else has heard of a step that is still open.
+		equal(await span(page, "Sticker"), before, "in the first tab meanwhile");
+		await tab.evaluate(() => {
+			window.trapNext = true;
+		});
+		await tab.mouse.move(620, TITLES);
+		await third.until(
+			() => editor.texts().some((run) => run.text.includes("The editor started again.")),
+			"the line that says so",
+		);
+		await third.look("third-tab-started-again");
+		await tab.mouse.up();
+		equal(await tab.evaluate(() => editor.host().traps), 1, "traps");
+		equal(await span(third, "Sticker"), "0:11.0 to 0:12.0", "after it started again");
+		await shows(page, "Sticker, 0:11.0 to 0:12.0");
+		await shows(other, "Sticker, 0:11.0 to 0:12.0");
+		// Its history came along: the step can be taken back, everywhere.
+		await third.key("Control+z");
+		await shows(page, `Sticker, ${before}`);
+		await third.key("Control+Shift+z");
+		await shows(other, "Sticker, 0:11.0 to 0:12.0");
+		return allTheSame([page, other, third]);
+	});
+	if (!third) return;
+
+	/** How many errors each tab had before the server stopped. */
+	let errorsBefore = [];
+	await check("the server stops: the tabs say so, and what is done meanwhile stays", async () => {
+		errorsBefore = [page, other, third].map((tab) => tab.errors.length);
+		await steps.stop();
+		const told = (tab) =>
+			tab.until(
+				() => document.getElementById("link")?.textContent.includes("connection"),
+				"the line about the connection",
+				15000,
+			);
+		await Promise.all([told(page), told(other)]);
+		await page.click(300, SOUND);
+		await page.key("Delete");
+		await other.click(250, TITLES);
+		await other.key("Delete");
+		const here = (await page.report()).clips;
+		equal((await other.report()).clips, here, "clips in both, each without another clip");
+		equal(await page.offers("Undo"), true, "Undo can be pressed");
+		await page.look("first-tab-offline");
+		return await page.tab.textContent("#link");
+	});
+
+	await check("the server starts: everybody finds back, and ends with the same project", async () => {
+		const before = (await page.report()).clips;
+		await steps.start();
+		const back = (tab) =>
+			tab.until(() => !document.getElementById("link"), "the line to go", 20000);
+		await Promise.all([back(page), back(other), back(third)]);
+		const result = await allTheSame([page, other, third]);
+		await clips(page, before - 1);
+		await clips(third, before - 1);
+		const said = (await page.texts()).filter((text) => text.includes("Connected again."));
+		equal(said.length, 1, "lines that say it is connected again");
+		// The browser writes down every request that found no server. Anything else is an error.
+		[page, other, third].forEach((tab, i) => {
+			const since = tab.errors.splice(errorsBefore[i]);
+			tab.errors.push(...since.filter((text) => !text.startsWith("Failed to load resource")));
+		});
+		await page.look("first-tab-back");
+		return result;
+	});
+
+	agent.leave();
+	await check("no errors in the other tabs", async () => {
+		await other.noErrors();
+		// The third one wrote down its trap.
+		equal(third.errors.filter((text) => !text.includes("trap")).length, 0, third.errors.join("; ").slice(0, 200));
+	});
+	await other.close();
+	await third.close();
+}

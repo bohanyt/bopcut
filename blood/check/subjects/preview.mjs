@@ -2,7 +2,9 @@ import { equal, sameColor } from "../lib/checks.mjs";
 import { RULER } from "../lib/page.mjs";
 import { TEXT, clip, simple, sound, track, video } from "../lib/project.mjs";
 
-const LEFT = 282;
+/** The corner of the picture: right of the bin, under the header. */
+const LEFT = 323;
+const TOP = 40;
 
 export default async function (page, check) {
 	const { tab } = page;
@@ -31,16 +33,16 @@ export default async function (page, check) {
 	await check(
 		"it sits where the interface puts it, also after a resize",
 		async () => {
-			equal(await box(), "282,0,536,301", "box");
+			equal(await box(), "323,40,453,254", "box");
 			await tab.setViewportSize({ width: 900, height: 720 });
 			await page.wait(300);
-			equal(await box(), "182,0,536,301", "box at 900");
+			equal(await box(), "223,40,453,254", "box at 900");
 			await tab.setViewportSize({ width: 1100, height: 720 });
 			await page.wait(300);
 		},
 	);
 	await check("it follows the playhead while that is dragged", async () => {
-		const see = async (name) => (await page.look(name))(LEFT + 10, 12);
+		const see = async (name) => (await page.look(name))(LEFT + 10, TOP + 12);
 		await tab.mouse.move(page.x(4000), RULER);
 		await tab.mouse.down();
 		await page.wait();

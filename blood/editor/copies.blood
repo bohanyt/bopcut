@@ -2,22 +2,28 @@
 namespace editor
 
 /// "1 clip", "3 clips".
-fn clips_text(n: u64) -> str { if n == 1 { "1 clip" } else { "$n clips" } }
+fn Editor.clips_text(s: Editor, n: u64) -> str { if n == 1 { s.t("1 clip") } else { s.fill("{1} clips", "$n") } }
 
 /// Takes the selected clips along for `paste`. False when that didn't work.
 fn Editor.take_along(mut s: Editor) -> bool {
     if s.picked.is_empty() { return false }
-    let taken = timeline.copy(s.scene(), s.picked.items()) catch { why => { s.note = why.message(); return false } }
+    let taken = timeline.copy_from(s.work.project, s.scene().id, s.picked.items()) catch { why => { s.note = why.message(); return false } }
     s.copied = .Some(move taken)
-    s.note = "Copied ${clips_text(s.picked.len())}"
+    s.note = s.fill("Copied {1}", s.clips_text(s.picked.len()))
     true
 }
 
-/// What can't be deleted isn't taken along either.
+/// Takes the selected clips along and off the timeline. Locked ones stay, and are not taken along. When
+/// nothing goes, what was copied before stays.
 fn Editor.cut(mut s: Editor) {
-    let count = s.picked.len()
-    let before = std.mem.take(mut s.copied)
-    if s.take_along() && s.remove("Cut") { s.note = "Cut ${clips_text(count)}" } else { s.copied = move before }
+    if s.picked.is_empty() { return }
+    let scene = s.scene().id.clone()
+    let out = timeline.cut_from(s.work.project, scene, timeline.How.of(s.work.project), mut s.ids, s.picked.items()) catch { why => { s.note = why.message(); return } }
+    let count = out.copied.clips.len()
+    let edits = std.mem.replace(mut out.edits, [])
+    if !s.run("Cut", move edits) { return }
+    s.copied = .Some(move out.copied)
+    if !s.hinted { s.note = s.fill("Cut {1}", s.clips_text(count)) }
 }
 
 /// Puts the copied clips in at the playhead and selects them.
@@ -28,15 +34,12 @@ fn Editor.paste(mut s: Editor) {
     s.put_in("Paste", move edits)
 }
 
+/// A compound clip is pasted with a scene of its own, as it was when it was copied.
 priv fn Editor.pasted(mut s: Editor, from: timeline.Copied) -> Vec<project.Edit> fails { timeline.Refusal } {
-    for x in from.clips {
-        let .Compound { scene: inside, .. } = x.clip.content else { continue }
-        // Undo can have taken it away since.
-        if s.work.project.scene(inside).is_none() { fail .NoScene { id: inside.clone() } }
-        if timeline.holds(s.work.project, inside, s.scene().id) { fail .InsideItself }
-    }
-    let edits = timeline.paste(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, from, time(s.playhead))?
-    timeline.with_own_insides(s.work.project, mut s.ids, move edits)
+    let scene = s.scene().id.clone()
+    let media: Set<str> = Set.new()
+    for file in s.files.entries() { let _ = media.insert(file.0.clone()) }
+    timeline.paste_into(s.work.project, scene, timeline.How.of(s.work.project), mut s.ids, from, time(s.playhead), media)?
 }
 
 fn Editor.duplicate(mut s: Editor) {

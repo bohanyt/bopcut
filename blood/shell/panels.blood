@@ -1,0 +1,35 @@
+/// The tabs of the places: each is the panel of one feature. `contracts/features.md` says how a feature
+/// fills its panel. A feature adds its line here and nothing else outside its own folder.
+namespace shell
+
+/// `feature` is the prefix of the feature's messages, `name` the English text on the tab.
+@derive(Eq, Show)
+pub struct Tab { pub place: Place, pub feature: str, pub name: str }
+
+priv fn tab(place: Place, feature: str, name: str) -> Tab { Tab { place, feature: feature.clone(), name: name.clone() } }
+
+/// Every tab, in its order. Transitions stand beside the effects, in the same panel, but for two styles.
+pub fn tabs(kind: Kind) -> Vec<Tab> {
+    let out: Vec<Tab> = [
+        tab(.Bin, "media", "Media")
+        tab(.Bin, "sound", "Sounds")
+        tab(.Bin, "text", "Text")
+        tab(.Bin, "stickers", "Stickers")
+        tab(.Bin, "looks", "Effects")
+    ]
+    if kind == .CapCut || kind == .Filmora { out.push(tab(.Bin, "transitions", "Transitions")) }
+    out.push(tab(.Bin, "setup", "Setup"))
+    out.push(tab(.Settings, "properties", "Properties"))
+    out
+}
+
+/// Which of these tabs is the open one, by its feature: a style can have more tabs than another, so its number
+/// says nothing. Transitions are with the effects where they have no tab of their own.
+pub fn open_tab(tabs: Vec<Tab>, feature: str) -> u64 {
+    if tabs.find_index({ t => t.feature == feature }) is .Some(k) { return k }
+    if feature == "transitions" { return tabs.find_index({ t => t.feature == "looks" }) ?? 0 }
+    0
+}
+
+/// The tabs of one place.
+pub fn tabs_in(kind: Kind, place: Place) -> Vec<Tab> { [one.clone() for one in tabs(kind) if one.place == place] }

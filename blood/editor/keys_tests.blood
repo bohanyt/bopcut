@@ -1,0 +1,130 @@
+/// The keys that cut, go around, nudge and mark, with the rules of `timeline` behind them.
+namespace editor.window_tests
+
+const SHIFT: u32 = 2
+const ALT: u32 = 4
+const ALT_SHIFT: u32 = 6
+const UP: i32 = 63232
+const DOWN_KEY: i32 = 63233
+const LEFT: i32 = 63234
+const RIGHT: i32 = 63235
+const DELETE: i32 = 63272
+
+/// Where a clip starts, in ticks.
+fn Page.start(p: Page, id: u64) -> i64 { if p.app.scene().clip("c$id") is .Some(c) { c.start.ticks } else { -1 } }
+
+test "Q and W take away what is left or right of the playhead, and what follows closes up" {
+    let p = open()
+    p.press(clip(1, 2))
+    p.seek(5000)
+    p.letter('q', 0)
+    assert p.app.clips == 10 && p.spot(2).1 == 2200 && p.spot(3).0 < 8000
+    assert p.app.work.undo_label() == .Some("Delete left")
+    p.tool("undo")
+    p.letter('w', 0)
+    assert p.app.clips == 10 && p.spot(2) == (3000, 2000) && p.spot(3).0 < 8000
+    p.tool("undo")
+    // With Shift the rest goes back to where the clip began, and nothing else moves.
+    p.letter('Q', SHIFT)
+    assert p.spot(2) == (3000, 2200) && p.spot(3).0 == 8000
+    p.tool("undo")
+    // Without a selection it is all that plays there.
+    p.app.picked = Set.new()
+    p.letter('q', 0)
+    assert p.spot(2).1 == 2200 && p.spot(8).1 == 2000
+}
+
+test "Down and Up go from cut to cut, Shift+M and Ctrl+Shift+M from note to note" {
+    let p = open()
+    p.key(DOWN_KEY, 0)
+    assert p.app.playhead == 120000
+    p.key(DOWN_KEY, 0)
+    assert p.app.playhead == 336000
+    p.key(UP, 0)
+    assert p.app.playhead == 120000
+    p.seek(5000)
+    p.tool("note")
+    p.seek(1000)
+    p.letter('M', SHIFT)
+    assert p.app.playhead == 600000
+    p.seek(9000)
+    p.letter('m', CTRL_SHIFT)
+    assert p.app.playhead == 600000
+    // The last cut is the end: nothing comes after it.
+    p.seek(17000)
+    p.key(DOWN_KEY, 0)
+    assert p.app.playhead == 2040000
+}
+
+test "Alt with an arrow moves the selected clips a frame, with Shift five, one step each" {
+    let p = open()
+    p.press(clip(0, 6))
+    p.key(RIGHT, ALT)
+    assert p.start(6) == 604000
+    p.key(RIGHT, ALT_SHIFT)
+    assert p.start(6) == 624000
+    p.key(LEFT, ALT)
+    assert p.start(6) == 620000
+    p.tool("undo")
+    p.tool("undo")
+    assert p.start(6) == 604000
+    // The clip that starts the main track stays, and the row at the bottom says why.
+    p.press(clip(1, 1))
+    p.key(RIGHT, ALT)
+    assert p.start(1) == 0 && p.app.note == "The first clip of the main track starts at 0"
+}
+
+test "I and O mark a part, and Shift+Delete takes it out of all tracks" {
+    let p = open()
+    p.seek(8000)
+    p.letter('i', 0)
+    p.letter('i', 0)
+    assert p.app.marks.from.is_none()
+    p.letter('i', 0)
+    p.seek(9000)
+    p.letter('o', 0)
+    assert p.app.marks.from == .Some(tempo.Time { ticks: 960000 }) && p.app.marks.to == .Some(tempo.Time { ticks: 1080000 })
+    assert p.shows(area().child("marked").child("band").child("part"))
+    p.key(DELETE, SHIFT)
+    assert p.app.length == 1920000 && p.app.playhead == 960000 && p.app.marks.from.is_none() && p.app.marks.to.is_none()
+    assert !p.shows(area().child("marked").child("band").child("part"))
+    p.tool("undo")
+    assert p.app.length == 2040000
+    // Without In and Out the selected clips go, and their track closes up.
+    p.press(clip(0, 6))
+    p.key(DELETE, SHIFT)
+    assert p.app.clips == 9 && p.spot(7).0 == 9800
+}
+
+test "the menu of a track selects the track, or what is beside the playhead on it" {
+    let p = open()
+    p.seek(8000)
+    p.right_at(SIDE + 700.0, DOWN + 45.0)
+    p.command("after")
+    assert p.picked() == "c3 c4"
+    p.right_at(SIDE + 700.0, DOWN + 45.0)
+    p.command("before")
+    assert p.picked() == "c1 c2"
+    p.right_at(SIDE + 700.0, DOWN + 45.0)
+    p.command("all")
+    assert p.picked() == "c1 c2 c3 c4"
+}
+
+test "a clip dragged onto another one gets a track of its own there" {
+    let p = open()
+    let c = p.rect(clip(0, 5))
+    p.drag(c.x + 10.0, c.y + 10.0, 160.0)
+    assert p.app.rows.len() == 4 && p.spot(5).0 == 5000 && p.app.clips == 10
+    p.tool("undo")
+    assert p.app.rows.len() == 3 && p.spot(5).0 == 1000
+}
+
+test "a started-again editor has In and Out again" {
+    let p = open()
+    p.seek(8000)
+    p.letter('i', 0)
+    let back = std.json.encode(p.app.way_back())
+    let q = open()
+    q.tell(back)
+    assert q.app.marks == p.app.marks && q.app.marks.from.is_some()
+}
