@@ -21,6 +21,7 @@ priv fn starter(name: str) -> Option<project.Params> {
     p.set("fontWeight", .Text("bold"))
     match name.lower() {
         "bold" => {
+            p.set("fontFamily", .Text("Montserrat"))
             p.set("stroke.inner.width", .Number(0.12))
             p.set("caption.activeEnabled", .Flag(true))
             p.set("caption.activeColor", .Text("#ffd60a"))
@@ -41,6 +42,7 @@ priv fn starter(name: str) -> Option<project.Params> {
             p.set("background.cornerRadius", .Number(16.0))
         }
         "keyword" => {
+            p.set("fontFamily", .Text("Montserrat"))
             p.set("stroke.inner.width", .Number(0.1))
             p.set("caption.highlightColor", .Text("#4ade80"))
         }

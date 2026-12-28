@@ -32,7 +32,7 @@ test "captions keep their lower edge, however many lines they have" {
     assert send_with(mut c, "caption", r#"{"clip":"take","count":4}"#, SAMPLE).starts_with("ok {\"captions\":3")
     // Three lines, two and one: the lower edge is 576 below the middle.
     assert downs(c.project) == "384 448 512"
-    assert setting(c.project, "cap-1", "caption.activeScale") == "1.1"
+    assert setting(c.project, "cap-1", "fontFamily") == "\"Montserrat\"" && setting(c.project, "cap-1", "caption.activeScale") == "1.1"
     let d = wide()
     let _ = send_with(mut d, "caption", r#"{"clip":"take"}"#, SAMPLE)
     assert downs(d.project) == "450 450 450 450" && setting(d.project, "cap-1", "caption.highlightColor") == "\"#4ade80\""
