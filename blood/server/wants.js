@@ -12,6 +12,9 @@
 //   files    the project's files with a picture, as [{"id","width","height"}]
 //   media    every file of the project as "media": [{"id","name","missing","width","height","silent"}],
 //            "missing" for one that is not where it was, "silent" for a video without sound
+//   versions the earlier versions of the project, as [{"id","at","kind","label","seconds","clips","draft"}]
+//   version  the text of the earlier version whose id is in "version", after the first line of the
+//            call; or of two, in "from" and "to", as {"from":…,"to":…}. Those fields are taken out
 //   spoken   the words of every file that has some, as "words": {"take-1":[["so",0.5,0.8]]}
 //
 // The server puts them into the first line of the call (agents.js), so they are part of the call the
@@ -22,7 +25,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const THINGS = ["now", "kept", "library", "facts", "words", "gone", "files", "media", "spoken"];
+export const THINGS = ["now", "kept", "library", "facts", "words", "gone", "files", "media", "spoken", "versions", "version"];
 
 /** The lines of one file, as `[[message, things]]`. */
 export function wantsOf(text, where = "wants.txt") {

@@ -14,7 +14,7 @@ The project's text knows a file by its id only. What else is known of it (its na
 |---|---|---|
 | `media.list` | | A line for each file: `take-1 video 62.5s 1920x1080 30fps 2 audio tracks "take 1.mp4"`. `MISSING` when it is not where it was, with the clips that play it |
 | `media.add` | `path`; `name`, `id`, `kind`, `copy` | Brings a file in. The id is made of the name (`Take 1.mp4` gives `take-1`, then `take-1-2`). The same file is not put in twice. With `copy` the server keeps a copy in the project's folder |
-| `media.found` | `media`, `path`; `over` | A missing file is somewhere else now. It has to be the same kind and as long to a tenth of a second, unless `over`. Where the length can't be read, send `duration` or `over` |
+| `media.found` | `media`; `path`, `over` | A missing file is somewhere else now. Without `path` the server looks for it in the opened folders: the same name and length in bytes, or the one file with that length and ending under another name. It has to be the same kind and as long to a tenth of a second, unless `over`. Where the length can't be read, send `duration` or `over` |
 | `media.words` | `media`, `words` | The words said in a recording: `[{"text","start","end","highlight"}]` or `[["so",0.5,0.8]]`, in seconds of the file. They are put in the order of their starts. An empty list takes them away |
 | `media.said` | `media` or `clip`; `from`, `to` | What is said, a line for each stretch of speech: `6-6.9 So this works.` A pause, the end of a sentence or 14 words end a line; 60 lines at most, then where to go on |
 | `media.rename` | `media`, `name` | Another name in the list. The file on disk keeps its own |
@@ -57,5 +57,4 @@ The server asks two more itself: `media.of` with `clip` (the file a clip plays, 
 |---|---|
 | A caption call gets all the words of its file; only those the clip plays would do | The journal holds the call: worth it for long recordings |
 | Hearing the words: a program outside does it and sends them with `media.words` | No such program is part of the server yet |
-| A search for a missing file in the opened folders | Next |
 | Parts of a recording, links, sounds and music from outside | After the above |

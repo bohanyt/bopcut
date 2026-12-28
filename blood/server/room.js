@@ -201,6 +201,7 @@ export class Room {
 	 *   { e: "load", why }     it can't follow from where it is: load the text, then listen again
 	 *   { e: "trouble", why } and { e: "fine" }   the disk
 	 *   { e: "files" }         the files of the bin changed: ask for their list again
+	 *   { e: "versions" }      the earlier versions changed: the same
 	 *   { e: "again" }         the project closes here: listen again
 	 * `after` is the number of the last step the writer has, `line` the line of steps it follows.
 	 * Answers a function that ends the listening.

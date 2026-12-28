@@ -26,6 +26,7 @@ import { loadGuides } from "./guides.js";
 import { Outside } from "./outside.js";
 import { Refusal } from "./refusal.js";
 import { Seat } from "./seat.js";
+import { Versions } from "./versions.js";
 import { loadWants } from "./wants.js";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
@@ -127,6 +128,8 @@ export class Agents {
 		wants = loadWants(),
 		outside = new Outside({ root: rooms.root }),
 		files = new Files({ root: rooms.root, outside }),
+		versions = new Versions({ root: rooms.root }),
+		draftLasts = 600000,
 	}) {
 		this.rooms = rooms;
 		this.makeHost = makeHost;
@@ -140,6 +143,10 @@ export class Agents {
 		this.wants = wants;
 		this.outside = outside;
 		this.files = files;
+		// The earlier versions (versions.js). Before an agent's first change the project is kept as it
+		// was; so much later, or with a "label", its next change begins another draft.
+		this.versions = versions;
+		this.draftLasts = draftLasts;
 		if (idleAfter) {
 			this.#sweep = setInterval(() => this.#letGo(), Math.min(idleAfter, 60000));
 			this.#sweep.unref?.();
@@ -200,6 +207,47 @@ export class Agents {
 			if (error?.name === "Refusal") return no(error.message);
 			throw error;
 		}
+	}
+
+	/**
+	 * Keeps a project as the server has it now as an earlier version. `made` is false when the newest
+	 * one is the same already; it then has the reason that says more.
+	 */
+	async keepVersion(project, { kind = "saved", label = "" } = {}, who = "page") {
+		return this.#at(project, who, ({ seat }) => {
+			const kept = this.#version(seat, project, { kind, ...(label && { label }) });
+			return { version: kept.store(), made: kept.made };
+		});
+	}
+
+	/**
+	 * What the project is at this seat now, for a version of it. The package says whether one is to be
+	 * made and which old ones go. Nothing is written before `store()`, which answers the id.
+	 */
+	#version(seat, project, fields) {
+		const all = this.versions.list(project);
+		// Never the same moment as the one before: the order is by the time.
+		const last = Date.parse(all[0]?.at ?? "");
+		const now = Date.parse(this.now()) > last || !Number.isFinite(last) ? this.now() : new Date(last + 1).toISOString();
+		const answer = seat.message("review.version", { ...fields, versions: all, now }, all.length ? this.versions.text(project, all[0].id) : undefined);
+		if (!answer.ok) throw new Refusal("call", answer.why);
+		const { make, gone = [], id, changed, kind, label, at = now, seconds, clips } = answer.got;
+		const says = { kind, ...(label && { label }) };
+		if (!make) {
+			const store = () => {
+				if (changed) this.versions.change(project, id, () => says);
+				if (changed) this.rooms.tell?.(project, { e: "versions" });
+				return id;
+			};
+			return { made: false, store };
+		}
+		const { text } = seat.host.save({ length: true });
+		const store = () => {
+			const made = this.versions.add(project, { at, ...says, seconds, clips }, text, gone);
+			this.rooms.tell?.(project, { e: "versions" });
+			return made;
+		};
+		return { made: true, store };
 	}
 
 	/** Lets every agent go. */
@@ -366,11 +414,21 @@ export class Agents {
 			rest = ops.slice(1);
 		}
 		let late = false;
+		const restores = rest.some((op) => op?.do === "review.restore");
+		if (restores && ops.length > 1) {
+			results.push(no('"review.restore" is the only operation of its call. Nothing after it was run: send it alone.', { do: "review.restore" }));
+			return this.#told(results, ops.length, id);
+		}
 		if (rest.length) {
 			try {
 				id ??= await this.#project(args);
 				const project = id;
-				late = await this.#at(id, who, (place) => this.#run(place, project, rest, args.one === true, results, args.label));
+				late = await this.#at(id, who, (place) => {
+					const work = () => this.#run(place, project, rest, args.one === true, results, args.label);
+					// What brings an earlier version back keeps what was there itself, and ends the draft.
+					if (restores) place.draft = null;
+					return restores || who === "page" ? work() : this.#draft(place, project, args.label, results, work);
+				});
 			} catch (error) {
 				// What was done before this stays told.
 				if (!results.length) throw error;
@@ -388,14 +446,51 @@ export class Agents {
 			const after = results.length < asked ? `${asked - results.length} after it ${asked - results.length === 1 ? "was" : "were"} not run.` : "";
 			lines.push(`Stopped at ${results.length} of ${asked}. ${before}${after}`.trim());
 		}
+		for (const { unkept } of results) if (unkept) lines.push(unkept);
 		if (late) lines.push("The editor has not stored this yet. It goes on trying; nothing is lost.");
 		return {
 			ok: !failed,
 			...(id && { project: id }),
 			done: results.filter((result) => result.ok).length,
-			results: results.map(({ seq, ...result }) => result),
+			results: results.map(({ seq, unkept, ...result }) => result),
 			text: lines.join("\n"),
 		};
+	}
+
+	/**
+	 * Does `work`, the operations of an agent, and keeps the project as it was before the first change
+	 * of the draft they are part of. The version says when the draft changed the project last, and how
+	 * often: a person who comes back sees it.
+	 */
+	async #draft(place, project, label, results, work) {
+		const { seat } = place;
+		const named = typeof label === "string" && label.trim() ? label.trim().slice(0, 80) : "";
+		const start = results.length;
+		const goesOn = !named && place.draft && Date.now() - place.draft.since < this.draftLasts;
+		let before = null;
+		if (!goesOn) {
+			try {
+				before = this.#version(seat, project, { kind: "draft", ...(named && { label: named }) });
+			} catch (error) {
+				// An edit does not wait for its version: undo has it too.
+				before = { failed: error };
+			}
+		}
+		try {
+			return await work();
+		} finally {
+			const changes = results.slice(start).filter((result) => result.ok && result.seq).length;
+			if (changes) {
+				try {
+					if (before?.failed) throw before.failed;
+					if (before) place.draft = { id: before.store(), since: Date.now() };
+					this.versions.change(project, place.draft.id, ({ draft }) => ({ draft: { at: this.now(), changes: (draft?.changes ?? 0) + changes } }));
+				} catch (error) {
+					place.draft = null;
+					results.at(-1).unkept = `The project as it was before was not kept as a version: ${error.message}`;
+				}
+			}
+		}
 	}
 
 	/** Runs `ops` at a seat and puts what each did in `results`. Answers whether the log is late. */
@@ -440,7 +535,10 @@ export class Agents {
 				}
 				if (!ended.seq) return false;
 				const { refused, late } = await this.#answered(place);
-				if (!refused) return late;
+				if (!refused) {
+					for (const result of results.slice(start)) result.seq = ended.seq;
+					return late;
+				}
 				// Another writer was first. All of the list is taken back: make it again on what is there now.
 				results.length = start;
 				if (attempt >= this.tries) {
@@ -483,6 +581,15 @@ export class Agents {
 		if (name !== "media.add" && name !== "media.found") return op;
 		try {
 			const { copy, copied: _, ...fields } = op;
+			let was = {};
+			if (name === "media.found" && fields.path === undefined) {
+				const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === fields.media);
+				// A file the bin does not have is left to the package to refuse.
+				if (typeof file?.path !== "string") return op;
+				fields.path = await this.#searched(file);
+				// The same bytes play as long as they did, also where nothing here can read them.
+				if (file.bytes !== undefined && file.duration !== undefined) was = { duration: file.duration };
+			}
 			const real = await this.files.find(project, fields.path);
 			const { unread, ...known } = await this.files.facts(real);
 			const file = basename(real);
@@ -501,11 +608,21 @@ export class Agents {
 				copied = path;
 			}
 			// What the caller says of the file itself wins over what was read; where it is does not.
-			return { ...known, ...fields, path, ...(below(own, path) && { copied: true }), ...(copied && { [COPIED]: copied }) };
+			return { ...was, ...known, ...fields, path, ...(below(own, path) && { copied: true }), ...(copied && { [COPIED]: copied }) };
 		} catch (error) {
 			if (error?.name !== "Refusal") throw error;
 			return { do: name, [REFUSED]: error.message };
 		}
+	}
+
+	/** Where a missing file of the bin is now, looked for in the opened folders. */
+	async #searched(file) {
+		if (!this.files.gone({ files: [file] }).length) throw new Refusal("call", `"${file.name}" is where it was. Send "path" to take another file in its place.`);
+		const { path, named = [], whole } = await this.files.search({ name: basename(file.path), bytes: file.bytes });
+		if (path) return path;
+		if (named.length) throw new Refusal("call", `"${file.name}" was not found as it was. It may be: ${some(named, 5)}. Send the right one as "path".`);
+		const where = this.files.folders.length ? `is not in the opened folders${whole ? "" : ", as far as was looked"}` : "was not looked for: no folder is opened";
+		throw new Refusal("call", `"${file.name}" ${where}. The person can open the folder it is in, in the editor; or send "path".`);
 	}
 
 	/** The file an operation is about: the one `"media"` names, or the one the clip in `"clip"` plays. */
@@ -530,6 +647,16 @@ export class Agents {
 		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
 		const needsBin = ["gone", "facts", "files", "media", "spoken"].some((thing) => things.has(thing));
 		const bin = needsBin ? (this.outside.kept(project, "media") ?? {}) : {};
+		if (things.has("versions")) filled.versions = this.versions.list(project);
+		let body;
+		if (things.has("version")) {
+			const { version, from, to, ...rest } = sent;
+			const text = (id) => this.versions.text(project, id);
+			if (from !== undefined && to !== undefined) body = `{"from":${decoder.decode(text(from))},"to":${decoder.decode(text(to))}}`;
+			else if (version !== undefined) body = text(version);
+			else return { why: `"version" is missing: the id of an earlier version, as {"do":"${name}","version":"v1"}. review.versions lists them.` };
+			sent = rest;
+		}
 		if (things.has("gone")) filled.gone = this.files.gone(bin);
 		if (things.has("media")) {
 			const gone = this.files.gone(bin);
@@ -566,11 +693,18 @@ export class Agents {
 				filled.words = words;
 			}
 		}
-		return { things, fields: { ...filled, ...sent, ...own } };
+		return { things, body, fields: { ...filled, ...sent, ...own } };
 	}
 
 	/** What a package gave back to be kept outside the project: it is stored, and not shown. */
 	#keep(project, name, things, got) {
+		if (name === "review.restore" && Array.isArray(got.media)) {
+			// Files the version shows again: those that left the bin meanwhile are to be brought in again.
+			const bin = (this.outside.kept(project, "media")?.files ?? []).map((file) => file.id);
+			const missing = got.media.filter((id) => !bin.includes(id));
+			delete got.media;
+			if (missing.length) got.missing = missing;
+		}
 		const pack = name.slice(0, name.indexOf("."));
 		if (got.kept !== undefined && things.has("kept")) {
 			this.outside.setKept(project, pack, got.kept);
@@ -617,10 +751,24 @@ export class Agents {
 		// A package gets what it names in its wants.txt, and nothing else is added: it may refuse a
 		// field it does not know.
 		const full = name.includes(".") ? name : `agent.${name}`;
-		const given = this.#given(seat, project, full, fields);
+		let given;
+		let before;
+		try {
+			if (full === "review.version") {
+				const kept = this.#version(seat, project, fields);
+				return { ok: true, do: name, got: { version: kept.store(), ...(!kept.made && { same: true }) } };
+			}
+			given = this.#given(seat, project, full, fields);
+			// What is there now is kept before an earlier version takes its place.
+			if (full === "review.restore" && !given.why) before = this.#version(seat, project, { kind: "restore" });
+		} catch (error) {
+			if (error?.name !== "Refusal") throw error;
+			return no(error.message, { do: name });
+		}
 		if (given.why) return no(given.why, { do: name });
-		const answer = seat.message(full, given.fields);
+		const answer = seat.message(full, given.fields, given.body);
 		if (answer.ok) {
+			if (before && !answer.got.unchanged) before.store();
 			const got = { ...answer.got };
 			this.#keep(project, full, given.things, got);
 			return { ok: true, do: name, seq: answer.seq, got, ...(answer.text && { text: decoder.decode(answer.text) }) };

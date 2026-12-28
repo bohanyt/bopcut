@@ -1,7 +1,7 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
 namespace review
 
-priv const GUIDE: [str; 14] = [
+priv const GUIDE: [str; 16] = [
     r#"{"do":"review.note","text":"Is this pause meant?","start":2.5,"end":3}"#,
     r#"{"do":"review.note","text":"I zoomed in here. Too much?","clip":"take","review":true}"#,
     r#"{"do":"review.notes"}"#,
@@ -16,6 +16,8 @@ priv const GUIDE: [str; 14] = [
     r#"{"do":"review.offer","goal":"jump","label":"The jump","start":3,"duration":2,"items":[{"media":"m1","title":"Wide","from":12},{"media":"m2","title":"Close","kind":"image"}]}"#,
     r#"{"do":"review.offers"}"#,
     r#"{"do":"review.pick","goal":"jump","item":"1"}"#,
+    r#"{"do":"review.versions"}"#,
+    r#"{"do":"review.version","label":"Before the rework"}"#,
 ]
 
 /// Sends a line as the server does: "do" names the message.
