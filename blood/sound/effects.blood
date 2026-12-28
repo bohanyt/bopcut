@@ -1,0 +1,222 @@
+/// The messages about effects, on clips and on whole tracks.
+namespace sound
+
+/// The names a message of effects has beside the settings of the effect.
+priv const NOT_SETTINGS: [str; 14] = ["v", "do", "mode", "scene", "by", "over", "clip", "clips", "track", "effect", "style", "on", "remove", "ripple"]
+
+/// What a message changes: the settings of several clips, or those of one track.
+priv fn change_sound(ask: std.json.DocNode, p: project.Project, label: str, change: (mut project.Params) -> () fails E) -> feature.Reply fails { No, E } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let v = feature.Values.new()
+    let edits: Vec<project.Edit> = []
+    if feature.has(ask, "track") {
+        let id = track_named(s, feature.text(ask, "track") ?? "")?
+        let t = s.track(id) ?? fail no(NO_SCENE)
+        if t.locked { fail no("The track \"${id}\" is locked, and only a person unlocks it. Leave it as it is.") }
+        let was = t.audio_fx.clone() ?? project.Params.new()
+        let new = was.clone()
+        change(mut new)?
+        v.text("track", id)
+        told(mut v, new)
+        if new != was {
+            let to: Option<project.Params> = if new.is_empty() { .None } else { .Some(move new) }
+            edits.push(.In { scene: s.id.clone(), edit: .SetTrack { id: id.clone(), change: .AudioFx(move to) } })
+        }
+        return answer(ask, p, label, move edits, v)?
+    }
+    let picked = pick(ask, s)?
+    let last = project.Params.new()
+    for id in picked.ids {
+        let c = s.clip(id) ?? continue
+        if is_compound(c) { fail no("\"${id}\" is a compound clip, which has only a volume. Open its scene and send the clips in it, or send \"track\" for its whole track.") }
+        let new = c.params.clone()
+        change(mut new)?
+        edits.append_move(param_edits(s.id, c, new))
+        last = move new
+    }
+    say_clips(mut v, picked)
+    if picked.ids.len() == 1 { told(mut v, last) }
+    answer(ask, p, label, move edits, v)?
+}
+
+priv fn say_clips(mut v: feature.Values, picked: Picked) {
+    if picked.ids.len() == 1 { v.text("clip", picked.ids[0]) } else { v.json("clips", list_json(picked.ids)) }
+    if !picked.stayed.is_empty() { v.json("locked", list_json(picked.stayed)) }
+}
+
+/// The effects as they are then, and a hint when their order is odd.
+priv fn told(mut v: feature.Values, p: project.Params) {
+    v.text("effects", chain_line(p))
+    if odd_order(p) is .Some(odd) { v.text("note", "The ${effect_of(odd.first).title} comes before the ${effect_of(odd.then).title}. Usually it is the other way round: sound.order changes it.") }
+}
+
+/// The track with this id, or the only one with this name.
+priv fn track_named(s: project.Scene, name: str) -> str fails { No } {
+    let same: Vec<str> = []
+    let heard: Vec<str> = []
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        let can = t.kind == .Video || t.kind == .Audio
+        if can { heard.push(if t.name.is_empty() { t.id.clone() } else { "${t.id} (${t.name})" }) }
+        if t.id == name {
+            if !can { fail no("The track \"${name}\" has no sound. Send one of: ${track_list(s)}.") }
+            return t.id.clone()
+        }
+        if can && t.name == name && !name.is_empty() { same.push(t.id.clone()) }
+    }
+    if same.len() == 1 { return same[0].clone() }
+    if same.len() > 1 { fail no("Several tracks are called \"${name}\". Send the id, one of: ${std.text.join(same, ", ")}.") }
+    fail no("There is no track \"${name}\". Send one of: ${some_of(heard)}.")
+}
+
+priv fn track_list(s: project.Scene) -> str {
+    let ids: Vec<str> = []
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        if t.kind == .Video || t.kind == .Audio { ids.push(t.id.clone()) }
+    }
+    some_of(ids)
+}
+
+/// `sound.effect`: adds one effect to clips or a track, changes it, switches it off or takes it out.
+priv fn effect(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let name = feature.text(ask, "effect") ?? fail no("\"effect\" is missing. Send one of: ${effect_titles()}. sound.kinds says what each does.")
+    let e = effect_named(name) ?? fail no_effect(name)
+    let id = e.name.clone()
+    if feature.flag(ask, "remove") == Option.Some(true) {
+        return change_sound(ask, p, "Remove effect") { mut new => without_effect(mut new, id) }?
+    }
+    let wish = Wish { id: id.clone(), on: feature.flag(ask, "on") }
+    if feature.text(ask, "style") is .Some(style) {
+        let at = style_named(e, style)
+        if at.is_none() {
+            if e.styles.is_empty() { fail no("The ${e.title} has no styles. Leave \"style\" out and send ${knob_names(e)}.") }
+            fail no("The ${e.title} has no style \"${style}\". Send one of: ${style_names(e)}.")
+        }
+        wish.style = at
+    }
+    if is_voice_kind(plain(name)) { wish.sets.push(Setting { knob: "kind", value: .Text(plain(name)) }) }
+    let fields = ask.fields()
+    while fields.next(ask) is .Some(at) {
+        let key = at.key_str()
+        if NOT_SETTINGS.contains(key) { continue }
+        let i = knob_named(e, key) ?? fail no("The ${e.title} has no setting \"${key}\". It has: ${knob_names(e)}.")
+        wish.sets.push(Setting { knob: e.knobs[i].name.clone(), value: value_for(e.knobs[i], at.value)? })
+    }
+    if id == "eq" { cut_with_its_numbers(mut wish) }
+    change_sound(ask, p, e.title) { mut new =>
+        if wish.id == "fx" && voice_kind(new).is_empty() && !wish.sets.any({ x => x.knob == "kind" }) { fail no("Send \"kind\": muffled, echo, radio or robot.") }
+        if feature.flag(ask, "on") == Option.Some(false) && !chain_of(new).contains(wish.id) { fail no("There is no ${e.title} to switch off here.") }
+        with_effect(mut new, wish)
+    }?
+}
+
+/// Whoever says where a cut is wants the cut.
+priv fn cut_with_its_numbers(mut wish: Wish) {
+    for side in ["lowCut", "highCut"] {
+        let named = wish.sets.any({ x => x.knob == side })
+        let placed = wish.sets.any({ x => x.knob == "${side}Hz" || x.knob == "${side}Slope" })
+        if placed && !named { wish.sets.push(Setting { knob: side.to_owned(), value: .Flag(true) }) }
+    }
+}
+
+/// `sound.order`: the effects of clips or a track, first to last. Those that are not named come after, as they were.
+priv fn order(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let names = texts_in(ask, "order")?
+    if names.is_empty() { fail no("\"order\" is missing. Send the effects from the first to the last, as {\"order\":[\"gate\",\"equalizer\",\"reverb\"]}.") }
+    let ids: Vec<str> = []
+    for name in names {
+        let e = effect_named(name) ?? fail no_effect(name)
+        if ids.contains(e.name) { fail no("\"${name}\" is in \"order\" twice.") }
+        ids.push(e.name.clone())
+    }
+    change_sound(ask, p, "Order of effects") { mut new =>
+        let was = chain_of(new)
+        for id in ids { if !was.contains(id) { fail no("There is no ${effect_of(id).title} here. It has: ${chain_line(new)}.") } }
+        let now = ids.clone()
+        for id in was { if !now.contains(id) { now.push(id.clone()) } }
+        if now != was { write_chain(mut new, now) }
+    }?
+}
+
+/// `sound.clear`: no effects any more. Volume, fades and pitch stay.
+priv fn clear(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let keys = effect_keys()
+    change_sound(ask, p, "Clear effects") { mut new => new = left_after(new, keys) }?
+}
+
+/// `sound.copy`: gives other clips the effects of the clip `"from"`, in place of theirs. Without `"clips"` those are
+/// the other clips of its track.
+priv fn copy(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let from = feature.text(ask, "from") ?? fail no("\"from\" is missing. Send the clip whose effects the others get, as {\"from\":\"a1\"}.")
+    let source = s.clip(from) ?? fail no_clip(s, from)
+    let picked = Picked { ids: [], stayed: [] }
+    if feature.has(ask, "clip") || feature.has(ask, "clips") { picked = pick(ask, s)? } else {
+        let others: Vec<str> = []
+        let track = s.track_of(from) ?? ""
+        if s.track(track) is .Some(t) { for c in t.clips { if c.id != from && is_heard(c) && !is_compound(c) { others.push(c.id.clone()) } } }
+        if others.is_empty() { fail no("\"${from}\" is the only clip with sound on its track. Send \"clips\" with the ids of others.") }
+        picked = pick_of(s, others)?
+    }
+    let edits: Vec<project.Edit> = []
+    for id in picked.ids {
+        let c = s.clip(id) ?? continue
+        if is_compound(c) { fail no("\"${id}\" is a compound clip, which has only a volume. Leave it out.") }
+        edits.append_move(param_edits(s.id, c, with_effects_of(c.params, source.params)))
+    }
+    let v = feature.Values.new()
+    say_clips(mut v, picked)
+    v.text("effects", chain_line(source.params))
+    answer(ask, p, "Copy effects", move edits, v)?
+}
+
+/// `sound.read`: how clips sound now, a line each, and the tracks that have effects or are muted.
+priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let wanted = texts_in(ask, "clips")?
+    for id in texts_in(ask, "clip")? { wanted.push(id.clone()) }
+    for id in wanted { if s.clip(id).is_none() { fail no_clip(s, id) } }
+    let lines: Vec<str> = []
+    let count: u64 = 0
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        let fx = t.audio_fx.clone() ?? project.Params.new()
+        if wanted.is_empty() && (t.muted || !chain_of(fx).is_empty()) {
+            let muted = if t.muted { "muted, " } else { "" }
+            lines.push("track ${t.id}: ${muted}${chain_line(fx)}")
+        }
+        for c in t.clips {
+            if !is_heard(c) || (!wanted.is_empty() && !wanted.contains(c.id)) { continue }
+            count += 1
+            lines.push(clip_line(c))
+            if wanted.len() == 1 { for id in chain_of(c.params) { lines.push(settings_line(c.params, id)) } }
+        }
+    }
+    let v = feature.Values.new()
+    v.count("clips", count)
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+priv fn clip_line(c: project.Clip) -> str {
+    let more = ""
+    if volume_keys(c).len() > 0 { more = "${more} with ${volume_keys(c).len()} keys" }
+    if c.params.flag("muted") == Option.Some(true) { more = "${more}, muted" }
+    if (c.params.number("fadeIn") ?? 0.0) > 0.0 { more = "${more}, fade in ${num(c.params.number("fadeIn") ?? 0.0)} s" }
+    if (c.params.number("fadeOut") ?? 0.0) > 0.0 { more = "${more}, fade out ${num(c.params.number("fadeOut") ?? 0.0)} s" }
+    if (c.params.number("pitch") ?? 0.0) != 0.0 { more = "${more}, pitch ${num(c.params.number("pitch") ?? 0.0)}" }
+    "${c.id} ${c.content.kind()} ${sec(c.start)}-${sec(c.end())}: ${num(c.params.number("volume") ?? 0.0)} dB${more}, ${chain_line(c.params)}"
+}
+
+/// One effect with the settings that somebody set.
+priv fn settings_line(p: project.Params, id: str) -> str {
+    let e = effect_of(id)
+    let parts: Vec<str> = []
+    for k in e.knobs {
+        let value = p.get_view(k.key) ?? continue
+        let text = match value { .Number(x) => num(x), .Flag(on) => if on { "on" } else { "off" }, .Text(text) => text.clone(), .Json(text) => text.clone() }
+        parts.push("${k.name} ${text}")
+    }
+    let off = if is_off(p, id) { " (off)" } else { "" }
+    "  ${plain(e.title)}${off}: ${std.text.join(parts, ", ")}"
+}

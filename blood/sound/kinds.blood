@@ -1,0 +1,321 @@
+/// The effects a sound can go through: their names, their settings with the limits, and the named styles. The keys
+/// are the ones of a project file. A setting is written only once somebody set it; without it the `rest` counts.
+namespace sound
+
+/// One setting of an effect: its name in a message, and its key in the project.
+priv struct Knob { name: str, key: str, shape: Shape, says: str }
+
+priv enum Shape {
+    /// `per` is how many steps there are to 1: 10 keeps one place after the point.
+    Number { low: f64, high: f64, rest: f64, per: f64 }
+    Switch { rest: bool }
+    Choice { names: Vec<str>, rest: str }
+}
+
+/// Named settings. What a style doesn't name goes back to its rest.
+priv struct Style { name: str, sets: Vec<Setting> }
+
+priv struct Setting { knob: str, value: project.Value }
+
+priv struct Effect {
+    /// As the order of the effects has it, `audioChain`.
+    name: str
+    title: str
+    /// Other names somebody may use.
+    also: Vec<str>
+    says: str
+    knobs: Vec<Knob>
+    styles: Vec<Style>
+}
+
+/// In the order a sound usually goes through them.
+priv const USUAL: [str; 8] = ["gate", "eq", "comp", "sat", "deess", "fx", "rev", "limit"]
+
+priv fn effect_of(name: str) -> Effect {
+    match name {
+        "gate" => gate(),
+        "eq" => equalizer(),
+        "comp" => compressor(),
+        "sat" => saturation(),
+        "deess" => deesser(),
+        "fx" => voice(),
+        "rev" => reverb(),
+        _ => limiter(),
+    }
+}
+
+priv fn range(name: str, key: str, low: f64, high: f64, rest: f64, per: f64, says: str) -> Knob {
+    Knob { name: name.clone(), key: key.clone(), shape: .Number { low, high, rest, per }, says: says.clone() }
+}
+
+priv fn toggle(name: str, key: str, says: str) -> Knob { Knob { name: name.clone(), key: key.clone(), shape: .Switch { rest: false }, says: says.clone() } }
+
+/// The first of `names` is what counts when nobody chose.
+priv fn choice(name: str, key: str, names: str, says: str) -> Knob {
+    let all = std.text.split(names, " ")
+    let rest = all[0].clone()
+    Knob { name: name.clone(), key: key.clone(), shape: .Choice { names: all, rest }, says: says.clone() }
+}
+
+/// A style in short: "threshold -20, ratio 3, kind tape". A word that is no number is a text, "on" a switch.
+priv fn style(name: str, sets: str) -> Style {
+    let out = Style { name: name.clone(), sets: [] }
+    for part in std.text.split(sets, ", ") {
+        let words = std.text.split(part, " ")
+        if words.len() < 2 { continue }
+        let value: project.Value = if words[1] == "on" { .Flag(true) } else { match std.num.parse_f64(words[1]) { .Some(x) => .Number(x), .None => .Text(words[1].clone()) } }
+        out.sets.push(Setting { knob: words[0].clone(), value })
+    }
+    out
+}
+
+priv fn gate() -> Effect {
+    Effect {
+        name: "gate", title: "gate", also: ["noisegate"], says: "turns what is quieter than the threshold down: a fan, the room between words"
+        knobs: [
+            range("threshold", "gateThreshold", -80.0, 0.0, -45.0, 10.0, "dB, quieter than this is turned down"),
+            range("reduction", "gateReduction", -100.0, 0.0, -24.0, 10.0, "dB, by how much"),
+            range("attack", "gateAttack", 0.0, 100.0, 1.0, 10.0, "ms to open"),
+            range("hold", "gateHold", 0.0, 1000.0, 60.0, 1.0, "ms it stays open"),
+            range("release", "gateRelease", 5.0, 3000.0, 150.0, 1.0, "ms to close"),
+        ]
+        styles: [style("soften the room", "threshold -50, reduction -12"), style("silence between words", "threshold -40, reduction -60")]
+    }
+}
+
+priv fn equalizer() -> Effect {
+    Effect {
+        name: "eq", title: "equalizer", also: ["equaliser"], says: "low, middle and high parts louder or softer, and rumble or hiss cut away"
+        knobs: [
+            toggle("lowCut", "eqLowCut", "cuts what is below lowCutHz"),
+            range("lowCutHz", "eqLowCutHz", 20.0, 20000.0, 80.0, 1.0, "Hz"),
+            choice("lowCutSlope", "eqLowCutSlope", "12 24 48", "dB an octave, 48 is the steepest"),
+            range("lowHz", "eqLowHz", 20.0, 20000.0, 100.0, 1.0, "Hz, everything below it"),
+            range("lowDb", "eqLowDb", -24.0, 24.0, 0.0, 10.0, "dB, the bass"),
+            range("mid1Hz", "eqMid1Hz", 20.0, 20000.0, 300.0, 1.0, "Hz, around it"),
+            range("mid1Db", "eqMid1Db", -24.0, 24.0, 0.0, 10.0, "dB, at 300 Hz a voice is boxy"),
+            range("mid1Q", "eqMid1Q", 0.1, 18.0, 1.0, 100.0, "how narrow: 0.7 is wide, 4 narrow"),
+            range("mid2Hz", "eqMid2Hz", 20.0, 20000.0, 1000.0, 1.0, "Hz, around it"),
+            range("mid2Db", "eqMid2Db", -24.0, 24.0, 0.0, 10.0, "dB"),
+            range("mid2Q", "eqMid2Q", 0.1, 18.0, 1.0, 100.0, "how narrow"),
+            range("mid3Hz", "eqMid3Hz", 20.0, 20000.0, 3500.0, 1.0, "Hz, around it"),
+            range("mid3Db", "eqMid3Db", -24.0, 24.0, 0.0, 10.0, "dB, at 3500 Hz words get clearer"),
+            range("mid3Q", "eqMid3Q", 0.1, 18.0, 1.0, 100.0, "how narrow"),
+            range("highHz", "eqHighHz", 20.0, 20000.0, 8000.0, 1.0, "Hz, everything above it"),
+            range("highDb", "eqHighDb", -24.0, 24.0, 0.0, 10.0, "dB, the air"),
+            toggle("highCut", "eqHighCut", "cuts what is above highCutHz"),
+            range("highCutHz", "eqHighCutHz", 20.0, 20000.0, 16000.0, 1.0, "Hz"),
+            choice("highCutSlope", "eqHighCutSlope", "12 24 48", "dB an octave"),
+        ]
+        styles: [
+            style("flat", ""),
+            style("clear voice", "lowCut on, lowCutHz 80, lowCutSlope 24, mid1Db -3, mid3Db 3"),
+            style("podcast", "lowCut on, lowCutHz 70, lowHz 120, lowDb 2, mid1Hz 350, mid1Db -2, mid3Hz 4000, mid3Db 2.5"),
+            style("warm", "lowHz 160, lowDb 3, highDb -2.5"),
+            style("less mud", "lowCut on, lowCutHz 60, mid1Db -4, mid1Q 1.3"),
+            style("telephone", "lowCut on, lowCutHz 420, lowCutSlope 24, mid2Hz 1700, mid2Db 4, highCut on, highCutHz 3300, highCutSlope 24"),
+            style("old radio", "lowCut on, lowCutHz 220, lowCutSlope 24, mid2Hz 1400, mid2Db 5, mid2Q 0.8, highCut on, highCutHz 4800, highCutSlope 24"),
+        ]
+    }
+}
+
+priv fn compressor() -> Effect {
+    Effect {
+        name: "comp", title: "compressor", also: ["compression"], says: "evens a voice out: loud parts come down, then all of it up"
+        knobs: [
+            choice("kind", "compStyle", "clean punchy smooth", "clean does as the settings say, punchy is fast, smooth is slow and soft"),
+            toggle("all", "compAll", "punchy only: every ratio at once"),
+            range("threshold", "compThreshold", -60.0, 0.0, -18.0, 10.0, "dB, louder than this comes down"),
+            range("ratio", "compRatio", 1.0, 100.0, 4.0, 10.0, "how much, 4 makes 4 dB over 1 dB"),
+            range("attack", "compAttack", 0.0, 300.0, 10.0, 100.0, "ms until it works"),
+            range("release", "compRelease", 5.0, 3000.0, 150.0, 1.0, "ms until it lets go"),
+            range("knee", "compKnee", 0.0, 24.0, 6.0, 10.0, "dB, 0 starts at once"),
+            range("makeup", "compMakeup", -12.0, 24.0, 0.0, 10.0, "dB louder after it"),
+            toggle("autoMakeup", "compAutoMakeup", "works makeup out by itself"),
+        ]
+        styles: [
+            style("podcast voice", "threshold -20, ratio 3, attack 5, release 100, makeup 5"),
+            style("smooth voice-over", "kind smooth, threshold -26, makeup 6"),
+            style("catch sudden shouts", "kind punchy, threshold -14, ratio 8, attack 0.1, release 120"),
+            style("only peaks", "threshold -3, ratio 100, attack 0.5, knee 0"),
+        ]
+    }
+}
+
+priv fn saturation() -> Effect {
+    Effect {
+        name: "sat", title: "saturation", also: ["distortion", "saturator", "warmth"], says: "rounds the peaks off: a little is warm, a lot is broken"
+        knobs: [
+            choice("kind", "satStyle", "tape tube hard", "from soft to harsh"),
+            range("drive", "satDrive", 0.0, 24.0, 6.0, 10.0, "dB, how hard"),
+            range("tone", "satTone", -100.0, 100.0, 0.0, 1.0, "below 0 darker, above 0 brighter"),
+            range("mix", "satMix", 0.0, 100.0, 100.0, 1.0, "%, the rest is the sound without it"),
+            range("output", "satOutput", -24.0, 12.0, 0.0, 10.0, "dB after it"),
+        ]
+        styles: [
+            style("warm voice", "drive 4, tone -20, output -2"),
+            style("tape glue", "drive 9, output -5"),
+            style("crunchy", "kind tube, drive 15, tone 30, mix 70, output -8"),
+            style("lo-fi", "kind hard, drive 18, tone -70, output -12"),
+        ]
+    }
+}
+
+priv fn deesser() -> Effect {
+    Effect {
+        name: "deess", title: "de-esser", also: ["deesser", "sibilance"], says: "softens sharp s sounds of a voice"
+        knobs: [
+            range("frequency", "deessFrequency", 4000.0, 10000.0, 6000.0, 0.1, "Hz, where the s is"),
+            range("threshold", "deessThreshold", -60.0, 0.0, -30.0, 10.0, "dB, a louder s comes down"),
+            range("amount", "deessAmount", 0.0, 24.0, 6.0, 10.0, "dB at most"),
+        ]
+        styles: [style("gentle", "amount 3"), style("strong", "threshold -36, amount 12")]
+    }
+}
+
+priv fn voice() -> Effect {
+    Effect {
+        name: "fx", title: "voice", also: ["voicechanger", "voiceeffect", "audioeffect"], says: "makes it something else: \"kind\" muffled, echo, radio or robot"
+        knobs: [
+            choice("kind", "audioEffect", "muffled echo radio robot", "through a wall, repeats, a phone, a machine"),
+            range("amount", "audioEffectAmount", 0.0, 100.0, 50.0, 1.0, "how strong"),
+        ]
+        styles: []
+    }
+}
+
+priv fn reverb() -> Effect {
+    Effect {
+        name: "rev", title: "reverb", also: ["room", "hall"], says: "the room around the sound"
+        knobs: [
+            choice("kind", "revType", "room hall plate", "small, large, or a metal plate as in old studios"),
+            range("mix", "revMix", 0.0, 100.0, 25.0, 1.0, "%, how much of it is room"),
+            range("decay", "revDecay", 0.2, 10.0, 1.0, 100.0, "seconds until it is gone"),
+            range("size", "revSize", 0.0, 100.0, 50.0, 1.0, "how large the room is"),
+            range("tone", "revTone", -100.0, 100.0, 0.0, 1.0, "below 0 soft walls, above 0 tiles"),
+            range("preDelay", "revPreDelay", 0.0, 200.0, 10.0, 1.0, "ms before it starts"),
+        ]
+        styles: [
+            style("small room", "size 35, decay 0.5, preDelay 0, tone -10, mix 20"),
+            style("bathroom", "size 20, decay 1.1, preDelay 0, tone 80, mix 35"),
+            style("vocal plate", "kind plate, size 50, decay 1.4, preDelay 25, tone 10, mix 18"),
+            style("concert hall", "kind hall, size 60, decay 2.4, preDelay 25, mix 30"),
+            style("cathedral", "kind hall, size 100, decay 5.5, preDelay 45, tone -20, mix 40"),
+        ]
+    }
+}
+
+priv fn limiter() -> Effect {
+    Effect {
+        name: "limit", title: "limiter", also: ["brickwall"], says: "nothing gets louder than the ceiling"
+        knobs: [
+            range("ceiling", "limitCeiling", -24.0, 0.0, -1.0, 10.0, "dB, the loudest it gets"),
+            range("release", "limitRelease", 1.0, 1000.0, 50.0, 1.0, "ms until it lets go"),
+        ]
+        styles: []
+    }
+}
+
+/// The effect somebody means: "reverb", "rev", "De-Esser", or a kind of voice such as "robot".
+priv fn effect_named(name: str) -> Option<Effect> {
+    let wanted = plain(name)
+    if is_voice_kind(wanted) { return .Some(voice()) }
+    for id in USUAL {
+        let e = effect_of(id)
+        if wanted == e.name || wanted == plain(e.title) || e.also.contains(wanted) { return .Some(move e) }
+    }
+    .None
+}
+
+priv fn is_voice_kind(name: str) -> bool { name == "muffled" || name == "echo" || name == "radio" || name == "robot" }
+
+priv fn effect_titles() -> str { std.text.join([effect_of(id).title.clone() for id in USUAL], ", ") }
+
+/// The style somebody means: its name, or a part of it that no other style of the effect has.
+priv fn style_named(e: Effect, name: str) -> Option<u64> {
+    let wanted = plain(name)
+    if wanted.is_empty() { return .None }
+    let found: Vec<u64> = []
+    for i in 0..e.styles.len() {
+        let own = plain(e.styles[i].name)
+        if own == wanted { return .Some(i) }
+        if own.contains(wanted) || wanted.contains(own) { found.push(i) }
+    }
+    if found.len() == 1 { .Some(found[0]) } else { .None }
+}
+
+priv fn style_names(e: Effect) -> str { std.text.join([s.name.clone() for s in e.styles], ", ") }
+
+priv fn knob_names(e: Effect) -> str { std.text.join([k.name.clone() for k in e.knobs], ", ") }
+
+/// By its name in a message or its key in the project.
+priv fn knob_named(e: Effect, name: str) -> Option<u64> {
+    let wanted = plain(name)
+    e.knobs.find_index({ k => plain(k.name) == wanted || plain(k.key) == wanted })
+}
+
+priv fn rest_of(k: Knob) -> project.Value {
+    match k.shape {
+        .Number { rest, .. } => .Number(rest),
+        .Switch { rest } => .Flag(rest),
+        .Choice { rest, .. } => .Text(rest.clone()),
+    }
+}
+
+/// What a setting takes, in a few words.
+priv fn takes(k: Knob) -> str {
+    match k.shape {
+        .Number { low, high, .. } => "a number from ${num(low)} to ${num(high)}",
+        .Switch { .. } => "true or false",
+        .Choice { names, .. } => "one of ${std.text.join(names, ", ")}",
+    }
+}
+
+/// The value as the project keeps it, on the step of its setting. Refuses what the setting doesn't take.
+priv fn value_for(k: Knob, n: std.json.DocNode) -> project.Value fails { No } {
+    let wrong = "\"${k.name}\" is ${takes(k)}."
+    match k.shape {
+        .Number { low, high, per, .. } => {
+            let x = n.as_f64() ?? fail no(wrong)
+            if !(x >= low && x <= high) { fail no(wrong) }
+            .Number(std.f64.round(x * per) / per + 0.0)
+        }
+        .Switch { .. } => {
+            let on = n.as_bool() ?? fail no(wrong)
+            .Flag(on)
+        }
+        .Choice { names, .. } => {
+            let name = ""
+            if n.as_str() is .Some(text) { name = plain(text) } else if n.as_f64() is .Some(x) { name = num(x) }
+            if !names.contains(name) { fail no(wrong) }
+            .Text(name)
+        }
+    }
+}
+
+/// `sound.kinds`: the effects a line each, or with `"effect"` the settings and styles of one.
+priv fn kinds(ask: std.json.DocNode) -> feature.Reply fails { No } {
+    let v = feature.Values.new()
+    let lines: Vec<str> = []
+    if feature.text(ask, "effect") is .Some(name) {
+        let e = effect_named(name) ?? fail no_effect(name)
+        v.text("effect", plain(e.title))
+        lines.push("${plain(e.title)}: ${e.says}")
+        for k in e.knobs {
+            let rest = match rest_of(k) { .Number(x) => num(x), .Flag(on) => if on { "true" } else { "false" }, .Text(text) => text.clone(), .Json(text) => text.clone() }
+            lines.push("${k.name}: ${takes(k)}, ${rest} when not sent. ${k.says}")
+        }
+        if !e.styles.is_empty() { lines.push("styles: ${style_names(e)}") }
+    } else {
+        v.count("effects", USUAL.len())
+        for id in USUAL {
+            let e = effect_of(id)
+            let styles = if e.styles.is_empty() { "" } else { ". Styles: ${style_names(e)}" }
+            lines.push("${plain(e.title)}: ${e.says}${styles}")
+        }
+        lines.push("Send sound.effect with \"clip\", \"effect\" and a \"style\" or settings. sound.kinds with \"effect\" lists the settings.")
+    }
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+priv fn no_effect(name: str) -> No { no("There is no effect \"${name}\". Send one of: ${effect_titles()}.") }
