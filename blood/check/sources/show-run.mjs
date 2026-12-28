@@ -4,6 +4,8 @@
 //   SCRATCH=<a folder outside the repository, with media/ from make-media.sh and core.wasm> node show-run.mjs
 
 import { open, serve, tally } from "./lib.mjs";
+import { Quality } from "../../web/sources/quality.js";
+import { momentName } from "../../web/sources/frame.js";
 import { files, place, project, T, text, video } from "./projects.mjs";
 
 /** The number the picture of a second carries. */
@@ -132,6 +134,41 @@ try {
 		const [bare, boxed, lined] = [await sizes({ "stroke.outer.width": 0.2 }), await sizes({ ...box, "background.shape": "block" }), await sizes({ ...box, "background.shape": "line" })];
 		const is = ({ out, width }, w, h) => Object.keys(out[0]).length === 0 && Object.keys(out[1]).join() === "words" && Math.abs(out[1].words[0] - width - w) < 0.1 && Math.abs(out[1].words[1] - h) < 0.1;
 		t.check(is(bare, 0, 60) && is(boxed, 60, 100) && is(lined, 60, lined.tall + 40), "it says how large a text of the picture stands, with its box, and leaves out one that is not in it", `${JSON.stringify(bare.out)} for ${bare.width.toFixed(2)} by 60, with a box ${JSON.stringify(boxed.out[1])}, a box for each line ${JSON.stringify(lined.out[1])}`);
+	});
+
+	await part("the quality of the preview", async () => {
+		const words = text("words", 0, 3, "GREEN");
+		Object.assign(words.params, { "transform.rotate": 8, "background.enabled": true, "background.color": "#ff0000", "background.paddingX": 30, "background.paddingY": 20 });
+		const names = ["full", "half", "quarter", "automatic"];
+		const { out, ...rest } = await ask("quality", { text: project({ overlay: [{ id: "t2", name: "Text", type: "text", hidden: false, elements: [words] }] }), files, seconds: 0.95, clip: "words", names });
+		const [full] = out;
+		// A place may be off by the edge of a point of the smaller picture.
+		const off = (one) => Math.max(...["red", "green"].flatMap((what) => one[what].map((share, i) => Math.abs(share - full[what][i]) * one.size[i % 2])));
+		t.check(out.map((one) => one.size.join("x")).join(" ") === "640x360 320x180 160x90 640x360" && out.every((one) => off(one) <= 1.5 && one.off < 6), "a text and its box stand in the same places at each quality", out.map((one) => `${one.name}: ${one.size.join(" by ")}, at most ${off(one).toFixed(2)} of its points off, ${one.off.toFixed(1)} of 255 from the full picture made as small`).join("; "));
+		t.check(out.every((one) => JSON.stringify(one.sizes) === JSON.stringify(full.sizes)) && full.sizes.words[0] > 100, "and the text is as large as before for who asks", JSON.stringify(full.sizes));
+		t.check(rest.canvas.join() === "160,90" && rest.still.join() === "640,360" && rest.export.join() === "640,360" && /best/.test(rest.bad), "a still and an export stay full, and a quality that does not exist is refused", JSON.stringify(rest));
+		const slow = await ask("automatic", { text: project({}), files, slow: 130 });
+		t.check(slow.before === 640 && slow.shares[0] === 1 && slow.during < 640 && slow.after === 640, "automatic: with pictures that come late it draws fewer points, and all of them when it stands still", JSON.stringify(slow));
+
+		// The same by the clock alone: pictures late for a second, then in time for 20 s, then late whenever it is full.
+		const quality = new Quality();
+		quality.name = "automatic";
+		let now = 0;
+		const play = (seconds, wait) => {
+			const shares = [quality.share(true)];
+			for (const end = now + seconds * 1000; now < end; now += wait(quality.share(true))) if (quality.tick(now, 30)) shares.push(quality.share(true));
+			return shares.join(" ");
+		};
+		const said = [play(5, () => 16.7), play(2, (share) => (share === 1 ? 70 : 16.7)), play(1.5, () => 33.4), play(20, () => 16.7), play(40, (share) => (share === 1 ? 70 : 16.7)), quality.share(false)];
+		t.check(said[0] === "1" && said[1] === "1 0.5" && said[2] === "0.5" && said[3] === "0.5 1" && said[4].split(" ").length >= 4 && said[4].split(" ").length <= 9 && said[5] === 1, "it goes up again when pictures come in time, and tries that less and less often", said.join(" | "));
+	});
+
+	await part("a frame as a file", async () => {
+		const { out, refused } = await ask("save", { seconds: 0.95, wishes: [{ name: "My film: part 1/2" }, { type: "jpeg" }, { type: "jpg", width: 1280, name: "large" }, { times: 2 }] });
+		const [png, jpeg, wide, twice] = out;
+		t.check(out.every((one) => one.n === wanted(0.95) && one.green > 0.004 && one.notes.length === 0 && one.found.join() === [one.width, one.height].join()), "a saved frame is the exact picture, also larger than the film", out.map((one) => `${one.name}: ${one.type}, ${one.found.join(" by ")}, frame ${one.n} for ${wanted(0.95)}, ${(one.green * 100).toFixed(2)} % green`).join("; "));
+		t.check(png.head.join() === "137,80,78" && jpeg.head.join() === "255,216,255" && png.width === 640 && wide.width === 1280 && twice.height === 720 && png.name === "My film part 1 2 00-00-28.png" && jpeg.name === "frame 00-00-28.jpg" && refused.length === 2, "PNG or JPEG, with a name that every system takes", `${out.map((one) => one.name).join(", ")}; ${refused.join(" ")}`);
+		t.check([momentName(3725.5, 30), momentName(59.999, 30), momentName(1, 29.97), momentName(0, 25)].join(" ") === "01-02-05-15 00-59-29 00-00-29 00-00-00", "the name says the minutes, seconds and the picture", [momentName(3725.5, 30), momentName(59.999, 30), momentName(1, 29.97), momentName(0, 25)].join(" "));
 	});
 
 	await part("a 3D scene", async () => {
