@@ -285,7 +285,7 @@ priv fn caption_all(ask: std.json.DocNode, p: project.Project, s: project.Scene,
     let is_all = heard.is_empty()
     if is_all { heard = sounding(s) }
     let files = to_caption(ask, p, s, heard, is_all)?
-    if files.any({ x => !x.lacks.is_empty() && !file_said(ask, x.file).gone }) { return said_to_hear(ask, files, language_of(ask, p)?, press_again(ask)) }
+    if files.any({ x => !x.lacks.is_empty() && !file_said(ask, x.file).gone }) { return said_to_hear(ask, p, files, language_of(ask, p)?, press_again(ask)) }
     if files.is_empty() { fail stop(none) }
     let silent = if files.any({ x => file_said(ask, x.file).gone }) { talk.say("The file of this recording is not where it was.", "File rekaman ini tidak ada di tempatnya.") } else { talk.say("Nobody speaks in this recording.", "Tidak ada yang bicara di rekaman ini.") }
     let said = ask.get("words") ?? fail stop(silent)

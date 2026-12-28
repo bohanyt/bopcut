@@ -2,7 +2,9 @@
 /// the model was is kept with the words of the file, so a word that was changed is no longer in question.
 namespace text
 
-/// A word the model was no surer of than this may be another one: measured, `check/speech`.
+/// A word the model was no surer of than this may be another one. Measured with the small model in Indonesian
+/// (`check/speech`): it finds 6 in 10 of the wrong words and 1 in 10 of the right ones, so about every second word in
+/// question is wrong. At 0.7 it would be 8 of 10, with more right words than wrong ones to go through.
 priv const DOUBT: f64 = 0.5
 /// The word of a caption and that of the file are said this close to each other, in seconds.
 priv const NEARBY: f64 = 0.3

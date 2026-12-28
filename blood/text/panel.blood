@@ -172,7 +172,7 @@ priv fn listen_parts(mut sheet: Sheet, p: project.Project, s: project.Scene) {
     let all = sources_of(doc.root(), p, s, sounding(s), false)
     if all.is_empty() { return }
     let now = p.data.text(SPOKEN_IN) ?? "auto"
-    let items: Vec<Item> = [Item { key: "auto", en: "Find it", id: "Cari sendiri" }]
+    let items: Vec<Item> = [Item { key: "auto", en: "Detect automatically", id: "Deteksi otomatis" }]
     for x in SPOKEN { items.push(Item { key: x.0.clone(), en: x.1.clone(), id: x.1.clone() }) }
     if !items.any({ x => x.key == now }) { items.push(Item { key: now.clone(), en: now.clone(), id: now.clone() }) }
     let label = sheet.say("Spoken language", "Bahasa ucapan")
@@ -292,8 +292,8 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, i
     let font = word_of(c, "fontFamily")
     let fonts = [Item { key: name.clone(), en: name.clone(), id: name.clone() } for name in FONTS]
     if !FONTS.any({ name => name == font }) { fonts.insert(0, Item { key: font.clone(), en: font.clone(), id: font.clone() }) catch { NotFound => {} } }
-    sheet.choice("font", sheet.say("Text font", "Font teks"), font, fonts, true)
-    slider_part(mut sheet, s, ids, "size", "Text size", "Ukuran teks")
+    sheet.choice("font", sheet.say("Font", "Font"), font, fonts, true)
+    slider_part(mut sheet, s, ids, "size", "Font size", "Ukuran font")
     let color = sheet.say("Text color", "Warna teks")
     sheet.color("color", color, word_of(c, "color"), false)
     if spoken {
@@ -301,7 +301,7 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, i
         sheet.color("important", important, word_of(c, "caption.highlightColor"), false)
         count_part(mut sheet, s, others_of(s, ids))
     }
-    sheet.title("place", "Place in the frame", "Posisi di layar")
+    sheet.title("place", "Position", "Posisi")
     let y = amount_of(c, DOWN)
     for spot in SPOTS {
         let label = if sheet.id { spot.id } else { spot.en }
@@ -309,7 +309,7 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, i
     }
     sheet.title("styles", "Text styles", "Gaya teks")
     style_parts(mut sheet, p, c.params.text(WORN) ?? "")
-    sheet.title("animation", "How it comes and goes", "Cara muncul dan hilang")
+    sheet.title("animation", "Animation", "Animasi")
     let comes = sheet.say("In", "Masuk")
     sheet.choice("in", comes, word_of(c, "animation.in"), ways("animation.in"), false)
     let goes = sheet.say("Out", "Keluar")
@@ -330,22 +330,22 @@ priv fn word_parts(mut sheet: Sheet, c: project.Clip) {
 }
 
 priv fn more_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, c: project.Clip, spoken: bool) {
-    let bold = sheet.say("Bold letters", "Huruf tebal")
-    let italic = sheet.say("Italic letters", "Huruf miring")
-    let line = sheet.say("Underlined", "Garis bawah")
-    let upper = sheet.say("Capitals", "Huruf besar")
+    let bold = sheet.say("Bold", "Tebal")
+    let italic = sheet.say("Italic", "Miring")
+    let line = sheet.say("Underline", "Garis bawah")
+    let upper = sheet.say("Uppercase", "Huruf kapital")
     sheet.toggle("bold", bold, word_of(c, "fontWeight") == "bold")
     sheet.toggle("italic", italic, word_of(c, "fontStyle") == "italic")
     sheet.toggle("underline", line, word_of(c, "textDecoration") == "underline")
     sheet.toggle("upper", upper, word_of(c, "textCase") == "upper")
-    let align = sheet.say("Lines are", "Perataan")
-    sheet.choice("align", align, word_of(c, "textAlign"), [Item { key: "left", en: "To the left", id: "Rata kiri" }, Item { key: "center", en: "In the middle", id: "Rata tengah" }, Item { key: "right", en: "To the right", id: "Rata kanan" }], false)
+    let align = sheet.say("Alignment", "Perataan")
+    sheet.choice("align", align, word_of(c, "textAlign"), [Item { key: "left", en: "Left", id: "Rata kiri" }, Item { key: "center", en: "Center", id: "Rata tengah" }, Item { key: "right", en: "Right", id: "Rata kanan" }], false)
     let outline = sheet.say("Outline", "Garis tepi")
     sheet.color("outline", outline, if amount_of(c, "stroke.inner.width") > 0.0 { word_of(c, "stroke.inner.color") } else { "" }, true)
     slider_part(mut sheet, s, ids, "outlineWidth", "Outline width", "Tebal garis tepi")
-    let behind = sheet.say("Box behind", "Kotak di belakang")
+    let behind = sheet.say("Background", "Latar belakang")
     sheet.color("background", behind, if is_set(c, "background.enabled") { word_of(c, "background.color") } else { "" }, true)
-    slider_part(mut sheet, s, ids, "radius", "Round corners", "Sudut bulat")
+    slider_part(mut sheet, s, ids, "radius", "Corner radius", "Radius sudut")
     let shadow = sheet.say("Shadow", "Bayangan")
     sheet.color("shadow", shadow, if has_shadow(c, true) { word_of(c, "shadow.color") } else { "" }, true)
     let glow = sheet.say("Glow", "Cahaya")
@@ -357,13 +357,13 @@ priv fn more_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, c: project
         let reveal = sheet.say("Words come in one by one", "Kata muncul satu per satu")
         sheet.toggle("reveal", reveal, is_set(c, "caption.reveal"))
     }
-    slider_part(mut sheet, s, ids, "spacing", "Space between letters", "Jarak huruf")
-    slider_part(mut sheet, s, ids, "lineHeight", "Space between lines", "Jarak baris")
-    slider_part(mut sheet, s, ids, "opacity", "How solid", "Kepekatan")
-    slider_part(mut sheet, s, ids, "x", "Left and right", "Kiri kanan")
-    slider_part(mut sheet, s, ids, "y", "Up and down", "Atas bawah")
-    if word_of(c, "animation.in") != "none" { slider_part(mut sheet, s, ids, "inTime", "In takes", "Lama masuk") }
-    if word_of(c, "animation.out") != "none" { slider_part(mut sheet, s, ids, "outTime", "Out takes", "Lama keluar") }
+    slider_part(mut sheet, s, ids, "spacing", "Letter spacing", "Jarak huruf")
+    slider_part(mut sheet, s, ids, "lineHeight", "Line height", "Tinggi baris")
+    slider_part(mut sheet, s, ids, "opacity", "Opacity", "Opasitas")
+    slider_part(mut sheet, s, ids, "x", "Position X", "Posisi X")
+    slider_part(mut sheet, s, ids, "y", "Position Y", "Posisi Y")
+    if word_of(c, "animation.in") != "none" { slider_part(mut sheet, s, ids, "inTime", "In duration", "Durasi masuk") }
+    if word_of(c, "animation.out") != "none" { slider_part(mut sheet, s, ids, "outTime", "Out duration", "Durasi keluar") }
     let other = sheet.say("Another font", "Font lain")
     let v = feature.Values.new()
     v.text("side", "")

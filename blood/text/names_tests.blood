@@ -40,6 +40,17 @@ test "names are written as the person writes them, with the signs around them" {
     assert send(mut c, "names", r#"{"names":[]}"#).starts_with("ok") && own_names(c.project).is_empty()
 }
 
+test "the engine is told the names of the list and of the other texts before it listens" {
+    let c = tall()
+    assert !send(mut c, "hear", "{}").contains("\"names\"")
+    let _ = send(mut c, "names", r#"{"names":["ReStudios","bali"]}"#)
+    let _ = send(mut c, "add", r#"{"text":"Kereta ke Bali dan Ubud sudah datang","start":6}"#)
+    assert send(mut c, "hear", "{}").contains(r#""names":"ReStudios, bali, Ubud""#)
+    assert send(mut c, "press", r#"{"key":"caption","clips":[],"at":0}"#).contains(r#""names":"ReStudios, bali, Ubud""#)
+    // Nothing left to hear, nothing to tell.
+    assert !send(mut c, "hear", r#"{"heard":{"rec":[[0,60]]}}"#).contains("\"names\"")
+}
+
 test "words without a capital get the names of the other texts" {
     let c = tall()
     let _ = send(mut c, "add", r#"{"text":"Kereta ke Bali sudah datang","start":6}"#)
