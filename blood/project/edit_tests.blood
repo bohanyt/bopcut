@@ -117,7 +117,8 @@ test "what a package keeps in the project comes, changes and goes, and stays whe
     let gone = q.apply(Edit.set_data("a.one", .Some(.Flag(true))))?
     let _ = q.apply(move gone)?
     assert save(q) == before
-    assert refusal(Edit.set_data("a.one", .Some(.Json("{no")))) is .Some(.Unwritable { .. })
+    let no = refusal(Edit.set_data("a.one", .Some(.Json("{no"))))?
+    assert no is .Some(.Unwritable { .. })
 }
 test "two writers change what a package keeps: a strict step that saw something else is refused" {
     let c = Client.new(open(samples.EVERYTHING)?, "a", 0, 1)

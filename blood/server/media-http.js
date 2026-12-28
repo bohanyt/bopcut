@@ -4,6 +4,14 @@
 //                                        kind, duration, width, height, fps, audio, words, missing }] }.
 //                                        No paths: where a file lies is the server's alone.
 //   GET, HEAD {prefix}/{project}/{id}    the bytes of one of them, whole (200) or a part (206)
+//   PUT       {prefix}/{project}?name=   the bytes of a file the page sends: { ok: true, media, name, … }.
+//                                        `duration`, `width` and `height` beside `name` are used
+//                                        where the server can't read the file itself (no ffprobe)
+//   POST      {prefix}/{project}         a message of the package `media`, as {"do":"add","path":"…"}:
+//                                        add, found, rename, remove, list, words, said (media/README.md)
+//
+// When the bin changes, by a page or an agent, everybody who listens to the project hears it on the
+// stream of the steps: { "e": "files" }, which a seat tells as `files`.
 //
 // A part is asked with `Range: bytes=0-65535`, `bytes=65536-` or `bytes=-1024` (the last 1024). One
 // that begins past the end is refused (416, with the length in `Content-Range: bytes */N`). A request
@@ -22,13 +30,22 @@
 // where it really is and compared with the opened folders each time (files.js): a folder that is no
 // longer opened, or a link that was changed since, serves nothing.
 
-import { open } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
+import { open, rm, statfs } from "node:fs/promises";
 import { notLocal } from "./agent-http.js";
-import { foreign } from "./http.js";
+import { whyNotWritten } from "./disk.js";
+import { bodyOf, foreign } from "./http.js";
 
 const encoder = new TextEncoder();
 /** How much of a file is held at once for one request. */
 const PIECE = 256 * 1024;
+/** What stays free on the disk after a file was sent. */
+const SPARE = 256 * 1024 * 1024;
+/** The words of a long recording are the largest message. */
+const LARGEST = 32 * 1024 * 1024;
+/** How long the rest of a refused file is read before the connection is cut. */
+const LINGER = 3000;
+const MESSAGES = ["add", "found", "rename", "remove", "list", "words", "said"];
 const TYPES = {
 	mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm", mkv: "video/x-matroska",
 	mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", ogg: "audio/ogg", opus: "audio/ogg", flac: "audio/flac",
@@ -65,13 +82,35 @@ function names(header, tag, weak) {
 	});
 }
 
-function say(response, status, value, headers) {
+export function say(response, status, value, headers) {
 	const body = encoder.encode(JSON.stringify(value));
 	response.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": body.length, "cache-control": "no-store", ...GUARDS, ...headers });
 	response.end(body);
 }
 
-const refuse = (response, status, kind, why, headers) => say(response, status, { ok: false, kind, why }, headers);
+export const refuse = (response, status, kind, why, headers) => say(response, status, { ok: false, kind, why }, headers);
+
+/** Reads and forgets what the caller still sends, so that it hears the refusal, but not for long. */
+function turnAway(request) {
+	if (request.complete) return;
+	const cut = setTimeout(() => request.destroy(), LINGER);
+	cut.unref?.();
+	request.once("close", () => clearTimeout(cut));
+	request.resume();
+}
+
+/** The message the page sends, as JSON. */
+export async function messageOf(request, response) {
+	const bytes = await bodyOf(request, response, LARGEST, "This is too large for a message.");
+	let value = null;
+	try {
+		value = JSON.parse(new TextDecoder().decode(bytes));
+	} catch {
+		// Told below.
+	}
+	if (!value || typeof value !== "object" || Array.isArray(value)) throw Object.assign(Error("The body is not a JSON object."), { name: "Refusal", kind: "call", status: 400 });
+	return value;
+}
 
 /** Waits until what was written has gone out, or the caller has. */
 function goneOut(response) {
@@ -131,23 +170,84 @@ async function sendFile(request, response, path) {
 	}
 }
 
+/** Writes what the caller sends to a new file, as it comes: a file of any length takes no memory. */
+function store(request, path) {
+	return new Promise((resolve, reject) => {
+		const out = createWriteStream(path, { flags: "wx" });
+		let failed = null;
+		out.on("error", (error) => {
+			failed ??= error;
+		});
+		// Only after this is the file free to be moved or taken away.
+		out.on("close", () => (failed ? reject(failed) : resolve()));
+		request.on("close", () => {
+			if (request.complete) return;
+			failed ??= Object.assign(Error("The caller left."), { left: true });
+			out.destroy();
+		});
+		request.pipe(out);
+	});
+}
+
+/** Takes a file the page sends into the project's folder, and into the bin. */
+async function takeFile(request, response, agents, project, asked) {
+	const { files } = agents;
+	const name = asked.get("name") ?? "";
+	const refused = (status, kind, why) => {
+		refuse(response, status, kind, why);
+		turnAway(request);
+	};
+	if (!name.trim()) return refused(400, "call", 'The name of the file is missing, as "?name=take%201.mp4".');
+	const length = request.headers["content-length"] === undefined ? null : Number(request.headers["content-length"]);
+	if (length === 0) return refused(400, "call", "The file is empty.");
+	const { bavail, bsize } = await statfs(files.root);
+	if (length !== null && length > bavail * bsize - SPARE) return refused(507, "full", "There is not enough room on the disk for this file.");
+	const part = await files.place(project);
+	try {
+		await store(request, part);
+	} catch (error) {
+		await rm(part, { force: true }).catch(() => {});
+		// A page that left in the middle: what came is gone, and nobody is there to hear it.
+		if (error.left) return response.destroy();
+		return refused(error.code === "ENOSPC" ? 507 : 503, error.code === "ENOSPC" ? "full" : "trouble", whyNotWritten(error));
+	}
+	const known = {};
+	for (const key of ["duration", "width", "height"]) if (Number(asked.get(key)) > 0) known[key] = Number(asked.get(key));
+	const result = await agents.received(project, part, name, known);
+	if (result.ok) say(response, 200, { ok: true, ...result.got });
+	else refuse(response, 422, "call", result.why);
+}
+
+/** Does a message of `media` for the page. */
+async function doMessage(request, response, agents, project) {
+	const { do: asked, ...fields } = await messageOf(request, response);
+	const name = String(asked ?? "").replace(/^media\./, "");
+	if (!MESSAGES.includes(name)) return refuse(response, 400, "call", `"do" is one of: ${MESSAGES.join(", ")}.`);
+	const answer = await agents.tool("do", { project, ops: [{ ...fields, do: `media.${name}` }] }, "page");
+	const result = answer.results?.[0] ?? answer;
+	if (result.ok) say(response, 200, { ok: true, ...result.got, ...(result.text && { text: result.text }) });
+	else refuse(response, 422, "call", result.why);
+}
+
 /**
  * Answers a function `(request, response)` that answers true when the request was for a file.
- * `files` are the opened folders (files.js); the bin is what is kept beside each project.
+ * `agents` has the opened folders (`files`) and what is kept beside each project (`outside`), and
+ * does the messages of `media` (agents.js).
  */
-export function mediaHandler({ files, outside = files.outside }, { prefix = "/media" } = {}) {
+export function mediaHandler(agents, { prefix = "/media" } = {}) {
+	const { files, outside = files.outside } = agents;
 	const base = prefix.replace(/\/+$/, "");
 	return async function handle(request, response) {
-		const { pathname } = new URL(request.url, "http://server");
+		const { pathname, searchParams } = new URL(request.url, "http://server");
 		if (pathname !== base && !pathname.startsWith(`${base}/`)) return false;
 		try {
 			const no = (...why) => {
 				refuse(response, ...why);
+				turnAway(request);
 				return true;
 			};
 			if (notLocal(request)) return no(403, "call", "Only programs on this computer may ask for this.");
 			if (foreign(request)) return no(403, "call", "Only this editor's own pages may ask for this.");
-			if (request.method !== "GET" && request.method !== "HEAD") return no(405, "call", "Send GET.", { allow: "GET, HEAD" });
 			let project, id, more;
 			try {
 				[project, id, ...more] = pathname.slice(base.length + 1).split("/").map(decodeURIComponent);
@@ -155,6 +255,14 @@ export function mediaHandler({ files, outside = files.outside }, { prefix = "/me
 				return no(400, "call", "The address can't be read.");
 			}
 			if (!project || id === "" || more.length) return no(404, "gone", `There is nothing at this address. The files of a project are at ${base}/PROJECT.`);
+			const allowed = id === undefined ? ["GET", "HEAD", "PUT", "POST"] : ["GET", "HEAD"];
+			if (!allowed.includes(request.method)) return no(405, "call", `Send ${allowed.join(", ")}.`, { allow: allowed.join(", ") });
+			if (request.method === "PUT" || request.method === "POST") {
+				if (!(await agents.rooms.list()).includes(project)) return no(404, "gone", "There is no such project.");
+				if (request.method === "PUT") await takeFile(request, response, agents, project, searchParams);
+				else await doMessage(request, response, agents, project);
+				return true;
+			}
 			const bin = outside.kept(project, "media");
 			const all = Array.isArray(bin?.files) ? bin.files : [];
 			if (id === undefined) {
@@ -173,7 +281,7 @@ export function mediaHandler({ files, outside = files.outside }, { prefix = "/me
 			await sendFile(request, response, real);
 		} catch (error) {
 			if (response.headersSent) response.destroy();
-			else if (error?.name === "Refusal") refuse(response, 404, "gone", error.message);
+			else if (error?.name === "Refusal") refuse(response, error.status ?? 404, error.status ? error.kind : "gone", error.message);
 			else if (error?.code === "ENOENT") refuse(response, 404, "missing", "The file is not where it was.");
 			else refuse(response, 503, "trouble", `The file can't be read now (${error?.code ?? "unknown"}).`);
 		}

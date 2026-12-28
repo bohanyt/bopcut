@@ -85,7 +85,7 @@ export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Waits until `check()` holds, looking again every few milliseconds. */
 export async function until(check, what, limit = 10000) {
 	const start = Date.now();
-	while (!check()) {
+	while (!(await check())) {
 		if (Date.now() - start > limit) throw Error(`waited too long for ${what}`);
 		await sleep(2);
 	}

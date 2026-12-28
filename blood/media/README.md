@@ -47,6 +47,9 @@ The server asks two more itself: `media.of` with `clip` (the file a clip plays, 
 | A copy, missing and found again, removal | the same file, "a copy with the project" |
 | Words kept beside the project, captions of a clip without sending them, the export's check | the same file, "the words of a recording" |
 | Two agents at once | the same file, "two agents bring in files of one name" |
+| A page sends a file, brings one in from a folder; everybody hears of it | the same file, "a page sends a file" |
+| A copy whose file is refused goes again | the same file, "a copy for a file that is not taken" |
+| Bytes in parts, a changed file, opened folders | `server/tests/media-http.test.mjs` |
 
 ## What waits
 
@@ -54,6 +57,5 @@ The server asks two more itself: `media.of` with `clip` (the file a clip plays, 
 |---|---|
 | A caption call gets all the words of its file; only those the clip plays would do | The journal holds the call: worth it for long recordings |
 | Hearing the words: a program outside does it and sends them with `media.words` | No such program is part of the server yet |
-| A file's bytes in ranges for the page, a file sent from the page | Next |
 | A search for a missing file in the opened folders | Next |
 | Parts of a recording, links, sounds and music from outside | After the above |

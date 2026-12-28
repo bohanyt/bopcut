@@ -36,6 +36,8 @@ const MOST_OPS = 200;
 const decoder = new TextDecoder();
 /** An operation that was refused before it reached the module, and why. */
 const REFUSED = Symbol("refused");
+/** Where the copy lies that was made for an operation. */
+const COPIED = Symbol("copied");
 const PICTURE = /\.(png|jpe?g|webp|gif|bmp|avif|heic|svg)$/i;
 
 const no = (why, more) => ({ ok: false, ...more, why });
@@ -165,6 +167,38 @@ export class Agents {
 		} catch (error) {
 			if (error?.name === "Refusal" || error?.name === "LinkError" || error?.kind) return no(error.message);
 			return no(`The editor failed: ${error?.message ?? error}`);
+		}
+	}
+
+	/**
+	 * A file a page sent lies in the project's folder as `part`: it gets a name there and comes into the
+	 * bin. `known` is what the page knows of it, for a computer without ffprobe. Answers what `media.add`
+	 * does, `{ ok, got }` or `{ ok: false, why }`; then the file is gone again.
+	 */
+	async received(project, part, name, known = {}, who = "page") {
+		let path = null;
+		try {
+			path = await this.#at(project, who, async ({ seat }) => {
+				for (let attempt = 1; ; attempt += 1) {
+					const named = seat.message("media.name", { name, taken: await this.files.copies(project) });
+					if (!named.ok) throw new Refusal("call", named.why ?? `"${name}" is no name for a file.`);
+					try {
+						return await this.files.settle(project, part, named.got.name);
+					} catch (error) {
+						// Another file took the name in this moment.
+						if (error?.name !== "Refusal" || attempt >= 3) throw error;
+					}
+				}
+			});
+			const { unread } = await this.files.facts(path);
+			const answer = await this.tool("do", { project, ops: [{ ...(unread && known), do: "media.add", path, name }] }, who);
+			const result = answer.results?.[0] ?? answer;
+			if (!result.ok) await this.files.drop(project, path);
+			return result;
+		} catch (error) {
+			await this.files.drop(project, path ?? part);
+			if (error?.name === "Refusal") return no(error.message);
+			throw error;
 		}
 	}
 
@@ -366,11 +400,25 @@ export class Agents {
 
 	/** Runs `ops` at a seat and puts what each did in `results`. Answers whether the log is late. */
 	async #run(place, project, asked, one, results, label) {
-		const { seat, tells } = place;
-		const start = results.length;
+		const { seat } = place;
 		// What needs the disk is looked at first: the operations themselves then run in one breath.
 		const ops = [];
-		for (const op of asked) ops.push(await this.#prepare(seat, project, op));
+		try {
+			for (const op of asked) ops.push(await this.#prepare(seat, project, op));
+			return await this.#runAll(place, project, ops, one, results, label);
+		} finally {
+			// A copy whose file did not come into the bin after all goes again.
+			const copies = ops.map((op) => op?.[COPIED]).filter(Boolean);
+			if (copies.length) {
+				const kept = new Set((this.outside.kept(project, "media")?.files ?? []).map((file) => file.path));
+				for (const path of copies) if (!kept.has(path)) await this.files.drop(project, path).catch(() => {});
+			}
+		}
+	}
+
+	async #runAll(place, project, ops, one, results, label) {
+		const { seat, tells } = place;
+		const start = results.length;
 		const byLog = (refused, name) => {
 			const hint = /main track/.test(refused.why) ? 'Send it again without "ripple".' : "Call read, then send it again.";
 			return no(`The editor refused this (${refused.why}). Nothing changed. ${hint}`, { do: name });
@@ -442,16 +490,18 @@ export class Agents {
 			// A file found again is asked for its length by the package, which knows how long it was.
 			if (name === "media.add" && unread && fields.duration === undefined && !PICTURE.test(file))
 				throw new Refusal("call", `The server can't read "${file}": ffprobe of FFmpeg is not installed. Send "duration" in seconds too, and "width" and "height" for a video.`);
-			const own = this.outside.copies(project);
+			const own = await this.files.own(project);
 			const there = (this.outside.kept(project, "media")?.files ?? []).some((one) => one.path === real);
 			let path = real;
+			let copied = null;
 			if ((copy === true || copy === "true") && !there && !below(own, real)) {
 				const named = seat.message("media.name", { name: file, taken: await this.files.copies(project) });
 				if (!named.ok) throw new Refusal("call", named.why ?? `"${file}" can't be copied.`);
 				path = await this.files.copy(project, real, named.got.name);
+				copied = path;
 			}
 			// What the caller says of the file itself wins over what was read; where it is does not.
-			return { ...known, ...fields, path, ...(below(own, path) && { copied: true }) };
+			return { ...known, ...fields, path, ...(below(own, path) && { copied: true }), ...(copied && { [COPIED]: copied }) };
 		} catch (error) {
 			if (error?.name !== "Refusal") throw error;
 			return { do: name, [REFUSED]: error.message };
@@ -522,7 +572,11 @@ export class Agents {
 	/** What a package gave back to be kept outside the project: it is stored, and not shown. */
 	#keep(project, name, things, got) {
 		const pack = name.slice(0, name.indexOf("."));
-		if (got.kept !== undefined && things.has("kept")) this.outside.setKept(project, pack, got.kept);
+		if (got.kept !== undefined && things.has("kept")) {
+			this.outside.setKept(project, pack, got.kept);
+			// The pages show the bin: they ask for it again.
+			if (pack === "media") this.rooms.tell?.(project, { e: "files" });
+		}
 		if (got.library !== undefined && things.has("library")) this.outside.setLibrary(pack, got.library);
 		delete got.kept;
 		delete got.library;
