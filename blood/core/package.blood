@@ -1,0 +1,10 @@
+/// One project and its steps behind bytes: what a page, a server and a tool call. `session.blood` reads
+/// a call and writes its answer; `exports.blood` holds the functions of the module. It needs nothing
+/// from its host.
+Package {
+    name: "core"
+    entry: "core.wasm.root"
+    caps: []
+    deps: [Dep { name: "project" }, Dep { name: "clock" }]
+    ffi: Ffi { symbols: ["core_*"] }
+}

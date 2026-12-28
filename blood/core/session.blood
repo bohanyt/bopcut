@@ -1,0 +1,573 @@
+/// One project behind bytes. A host outside this memory sends a call and reads the answer; it never
+/// reaches into the project. The same calls serve a page (a writer), a server (the log) and a tool
+/// (a writer alone), so one host fits all three.
+///
+/// A call is one line of JSON, a line break, and then bytes that are passed on as they are:
+///
+///     {"v":1,"do":"run","label":"Rename","mode":"forced"}
+///     [{"do":"setClip","scene":"s","id":"c1","set":"name","to":"B"}]
+///
+/// The answer has the same form. Its first line says `"ok"`, and when not, a `"kind"` and a `"why"`:
+///
+///   "call"     the call makes no sense: no JSON, a name nobody knows, a newer format
+///   "closed"   no project is open here in the role the call needs
+///   "damage"   the file can't be opened; `why` names the place
+///   "refused"  the edits can't be applied; the project is as it was
+///   "lost"     this copy can't follow the log any more: load the project again
+///
+/// Nothing here traps on what a caller sends. A call changes the project wholly or not at all, and
+/// the same calls in the same order always give the same answers: a host that keeps the calls can
+/// make the project again (`web/host/`).
+namespace core
+
+/// The format of calls and answers. A reader refuses a higher number by name; unknown keys are ignored.
+pub const FORMAT: i64 = 1
+
+pub struct Session {
+    priv writer: Option<project.Client> = .None
+    priv log: Option<project.Log> = .None
+    /// The count of the first step that was not handed out for sending.
+    priv posted: u64 = 1
+    priv reply: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+pub fn Session.new() -> Session { Session {} }
+
+/// Takes a call. Answers how long the answer is; `answer` copies it out.
+pub fn Session.call(mut s: Session, data: [u8]) -> u64 {
+    let cut = line_end(data)
+    let body: [u8] = if cut < data.len() { data[cut + 1..data.len()] } else { data[0..0] }
+    match try read_ask(data[0..cut]) {
+        .Ok(ask) => s.act(ask, body),
+        .Err(wrong) => s.put(failed("call", wrong.why)),
+    }
+    s.reply.len()
+}
+
+pub fn Session.answer_len(s: Session) -> u64 { s.reply.len() }
+
+/// Copies the last answer to `out`. 0 when `out` is too short for it.
+pub fn Session.answer(s: Session, mut out: [u8]) -> u64 {
+    if out.len() < s.reply.len() { return 0 }
+    std.slice.copy_bytes(mut out, s.reply.view_of())
+}
+
+/// The last answer as text, for tests and tools.
+pub fn Session.said(s: Session) -> str { std.text.from_utf8_lossy(s.reply.view_of()) }
+
+/// A call and its answer as text.
+pub fn Session.ask(mut s: Session, call: str) -> str {
+    let _ = s.call(call)
+    s.said()
+}
+
+/// Answers with bytes that are passed on as they are: a frame, the sounds of a moment. `of` names them.
+pub fn Session.say_bytes(mut s: Session, of: str, bytes: [u8]) {
+    let h = head(true)
+    put_text(mut h, "of", of)
+    put_count(mut h, "bytes", bytes.len())
+    s.put(move h)
+    s.reply.push_bytes(bytes)
+}
+
+priv struct Wrong { why: str }
+
+/// What a call's first line says. Every call reads the same few names.
+priv struct Ask {
+    name: str
+    role: str
+    writer: str
+    label: str
+    why: str
+    mode: project.Mode
+    number: u64
+    seq: u64
+    seen: u64
+    next: u64
+    last: u64
+    answered: Vec<(str, u64)>
+}
+
+priv fn line_end(data: [u8]) -> u64 {
+    let at: u64 = 0
+    while at < data.len() && data[at] != '\n' { at += 1 }
+    at
+}
+
+priv fn read_ask(line: [u8]) -> Ask fails { Wrong } {
+    let doc = std.json.Doc.parse_bytes(line) catch { bad => fail Wrong { why: "the first line of the call is not JSON (byte ${bad.at})" } }
+    let n = doc.root()
+    if !n.is_object() { fail Wrong { why: "the first line of the call has to be an object" } }
+    let v = count_or(n, "v", 0)
+    if v == 0 { fail Wrong { why: "\"v\" is missing" } }
+    if v.to_i64() > FORMAT { fail Wrong { why: "this call is from a newer version of the editor (format $v, up to $FORMAT can be read)" } }
+    let mode: project.Mode = match text_or(n, "mode", "strict") {
+        "strict" => .Strict,
+        "forced" => .Forced,
+        other => fail Wrong { why: "mode: \"strict\" or \"forced\" is needed, not \"$other\"" },
+    }
+    Ask {
+        name: text_or(n, "do", ""), role: text_or(n, "as", "writer"), writer: text_or(n, "writer", ""), label: text_or(n, "label", "")
+        why: text_or(n, "why", ""), mode
+        number: count_or(n, "number", 0), seq: count_or(n, "seq", 0), seen: count_or(n, "seen", 0), next: count_or(n, "next", 1)
+        last: count_or(n, "last", 0), answered: pairs_of(n, "answered")
+    }
+}
+
+priv fn text_or(n: std.json.DocNode, key: str, fallback: str) -> str {
+    let at = n.get(key) ?? return fallback.clone()
+    at.as_str() ?? fallback.clone()
+}
+
+priv fn count_or(n: std.json.DocNode, key: str, fallback: u64) -> u64 {
+    let at = n.get(key) ?? return fallback
+    at.as_u64() ?? fallback
+}
+
+/// A list of pairs of a name and a count: `[["tab-1",4],["agent",9]]`.
+priv fn pairs_of(n: std.json.DocNode, key: str) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    let list = n.get(key) ?? return out
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(pair) {
+        let name = text_at(pair, 0)
+        if !name.is_empty() { out.push((move name, count_at(pair, 1))) }
+    }
+    out
+}
+
+priv fn text_at(pair: std.json.DocNode, index: u64) -> str {
+    let at = pair.at(index) ?? return ""
+    at.as_str() ?? ""
+}
+
+priv fn count_at(pair: std.json.DocNode, index: u64) -> u64 {
+    let at = pair.at(index) ?? return 0
+    at.as_u64() ?? 0
+}
+
+/// The first line of an answer, still open.
+priv struct Head { out: std.bytes.Bytes }
+
+priv fn head(ok: bool) -> Head {
+    let h = Head { out: std.bytes.Bytes.new() }
+    h.out.push_str("{\"v\":$FORMAT,\"ok\":")
+    h.out.push_str(if ok { "true" } else { "false" })
+    h
+}
+
+priv fn failed(kind: str, why: str) -> Head {
+    let h = head(false)
+    put_text(mut h, "kind", kind)
+    put_text(mut h, "why", why)
+    h
+}
+
+priv fn put_key(mut h: Head, key: str) {
+    h.out.push_str(",\"")
+    h.out.push_str(key)
+    h.out.push_str("\":")
+}
+
+priv fn put_text(mut h: Head, key: str, value: str) {
+    put_key(mut h, key)
+    std.json.push_str(mut h.out, value)
+}
+
+priv fn put_text_opt(mut h: Head, key: str, value: Option<str>) { if value is .Some(text) { put_text(mut h, key, text) } }
+
+priv fn put_count(mut h: Head, key: str, n: u64) {
+    put_key(mut h, key)
+    h.out.push_str("$n")
+}
+
+priv fn put_count_opt(mut h: Head, key: str, n: Option<u64>) { if n is .Some(x) { put_count(mut h, key, x) } }
+
+priv fn put_flag(mut h: Head, key: str, on: bool) {
+    put_key(mut h, key)
+    h.out.push_str(if on { "true" } else { "false" })
+}
+
+/// A value that is JSON already.
+priv fn put_json(mut h: Head, key: str, json: str) {
+    if json.is_empty() { return }
+    put_key(mut h, key)
+    h.out.push_str(json)
+}
+
+/// Closes the first line. What follows the line break is pushed by the caller.
+priv fn Session.put(mut s: Session, move h: Head) {
+    let Head { out } = move h
+    s.reply = move out
+    s.reply.push_str("}\n")
+}
+
+priv fn Session.put_with(mut s: Session, move h: Head, text: str) {
+    s.put(move h)
+    s.reply.push_str(text)
+}
+
+priv fn Session.act(mut s: Session, ask: Ask, body: [u8]) {
+    match ask.name {
+        "open" => s.open(ask, body),
+        "close" => {
+            s.writer = .None
+            s.log = .None
+            s.put(head(true))
+        }
+        "state" => s.state(),
+        "save" => s.save(),
+        "propose" => s.at_log(ask, body),
+        "since" => s.at_log(ask, body),
+        "forget" => s.at_log(ask, body),
+        "pass" => s.at_log(ask, body),
+        "run" => s.at_writer(ask, body),
+        "undo" => s.at_writer(ask, body),
+        "redo" => s.at_writer(ask, body),
+        "skip" => s.at_writer(ask, body),
+        "unskip" => s.at_writer(ask, body),
+        "begin" => s.at_writer(ask, body),
+        "again" => s.at_writer(ask, body),
+        "extend" => s.at_writer(ask, body),
+        "end" => s.at_writer(ask, body),
+        "cancel" => s.at_writer(ask, body),
+        "receive" => s.at_writer(ask, body),
+        "refused" => s.at_writer(ask, body),
+        "takeUp" => s.at_writer(ask, body),
+        "history" => s.history(ask, body),
+        "setHistory" => s.history(ask, body),
+        "" => s.put(failed("call", "\"do\" is missing")),
+        other => s.put(failed("call", "this editor knows no \"$other\"")),
+    }
+}
+
+priv fn body_text(body: [u8]) -> str fails { Wrong } {
+    std.text.from_utf8_slice(body) catch { std.Malformed { .. } => fail Wrong { why: "what follows the first line is not UTF-8 text" } }
+}
+
+priv fn Session.open(mut s: Session, ask: Ask, body: [u8]) {
+    s.writer = .None
+    s.log = .None
+    let text = body_text(body) catch { _wrong => { s.put(failed("damage", "this is not a project file: it is not UTF-8 text")); return } }
+    let p = project.open(text) catch { damage => { s.put(failed("damage", damage.message())); return } }
+    match ask.role {
+        "writer" => {
+            if ask.writer.is_empty() { s.put(failed("call", "a writer needs a name: \"writer\" is missing")); return }
+            s.writer = .Some(project.Client.new(move p, ask.writer, ask.seen, ask.next))
+            s.posted = ask.next
+        }
+        "alone" => {
+            let c = project.Client.alone(move p)
+            c.count_from(ask.next)
+            s.writer = .Some(move c)
+            s.posted = ask.next
+        }
+        "log" => {
+            let l = project.Log.new(move p, ask.last)
+            for (writer, seq) in ask.answered { l.resume(writer, seq) }
+            s.log = .Some(move l)
+        }
+        other => { s.put(failed("call", "as: \"writer\", \"alone\" or \"log\" is needed, not \"$other\"")); return }
+    }
+    s.state()
+}
+
+/// Where the project stands, without changing it.
+priv fn Session.state(mut s: Session) {
+    let h = head(true)
+    if s.writer is .Some(c) { put_writer(mut h, c) }
+    if s.log is .Some(l) { put_log(mut h, l) }
+    if s.writer.is_none() && s.log.is_none() { put_flag(mut h, "closed", true) }
+    s.put(move h)
+}
+
+priv fn put_writer(mut h: Head, c: project.Client) {
+    put_text(mut h, "writer", c.writer())
+    put_count(mut h, "seen", c.seen())
+    put_count(mut h, "next", c.next())
+    put_count(mut h, "waiting", c.waiting())
+    put_flag(mut h, "open", c.is_open())
+    put_flag(mut h, "quiet", c.quiet())
+    if c.history.undo_label() is .Some(label) { put_text(mut h, "undo", label) }
+    if c.history.redo_label() is .Some(label) { put_text(mut h, "redo", label) }
+}
+
+priv fn put_log(mut h: Head, l: project.Log) {
+    put_count(mut h, "last", l.last())
+    put_count(mut h, "first", l.first())
+    put_key(mut h, "answered")
+    h.out.push_byte('[')
+    let writers = l.writers()
+    for i in 0..writers.len() {
+        if i > 0 { h.out.push_byte(',') }
+        h.out.push_byte('[')
+        std.json.push_str(mut h.out, writers[i].0)
+        h.out.push_str(",${writers[i].1}]")
+    }
+    h.out.push_byte(']')
+}
+
+/// The text of the project's file follows the first line.
+priv fn Session.save(mut s: Session) {
+    if s.writer is .Some(c) {
+        let h = head(true)
+        put_writer(mut h, c)
+        let text = project.save(c.project)
+        s.put_with(move h, text)
+        return
+    }
+    if s.log is .Some(l) {
+        let h = head(true)
+        put_log(mut h, l)
+        let text = project.save(l.project)
+        s.put_with(move h, text)
+        return
+    }
+    s.put(failed("closed", "no project is open"))
+}
+
+/// The history follows as JSON, or is taken from what follows the call.
+priv fn Session.history(mut s: Session, ask: Ask, body: [u8]) {
+    if std.mem.take(mut s.writer) is .Some(taken) {
+        let c = move taken
+        if ask.name == "history" {
+            let h = head(true)
+            let text = c.history.json()
+            s.put_with(move h, text)
+        } else {
+            match try read_history(body) {
+                .Ok(read) => {
+                    let limit = c.history.limit
+                    c.history = move read
+                    c.history.limit = limit
+                    let h = head(true)
+                    put_writer(mut h, c)
+                    s.put(move h)
+                }
+                .Err(wrong) => s.put(failed("call", wrong.why)),
+            }
+        }
+        s.writer = .Some(move c)
+    } else {
+        s.put(failed("closed", "no project is open here as a writer"))
+    }
+}
+
+priv fn read_history(body: [u8]) -> project.History fails { Wrong } {
+    let text = body_text(body)?
+    project.History.parse(text) catch { bad => fail Wrong { why: bad.why.clone() } }
+}
+
+priv fn Session.at_writer(mut s: Session, ask: Ask, body: [u8]) {
+    if std.mem.take(mut s.writer) is .Some(taken) {
+        let c = move taken
+        let h = writer_call(mut c, ask, body)
+        // The steps this call made are handed out once, as they are sent.
+        let out = c.unanswered_from(s.posted)
+        if !out.is_empty() {
+            put_key(mut h, "send")
+            h.out.push_byte('[')
+            for i in 0..out.len() {
+                if i > 0 { h.out.push_byte(',') }
+                h.out.push_str("[${out[i].number},${out[i].text.len()}]")
+            }
+            h.out.push_byte(']')
+            s.posted = out[out.len() - 1].number + 1
+        }
+        put_writer(mut h, c)
+        s.put(move h)
+        for sent in out { s.reply.push_str(sent.text) }
+        s.writer = .Some(move c)
+    } else {
+        s.put(failed("closed", "no project is open here as a writer"))
+    }
+}
+
+priv fn refused(why: project.Refused) -> Head { failed("refused", why.message()) }
+
+priv fn step_refused(r: project.StepRefused) -> Head {
+    let h = failed("refused", r.why.message())
+    put_count(mut h, "at", r.at)
+    put_json(mut h, "now", r.now)
+    h
+}
+
+priv fn read_edits(body: [u8]) -> Vec<project.Edit> fails { Wrong } {
+    let text = body_text(body)?
+    project.Edit.parse_all(text) catch { bad => fail Wrong { why: bad.why.clone() } }
+}
+
+priv fn done(seq: Option<u64>) -> Head {
+    let h = head(true)
+    put_count_opt(mut h, "seq", seq)
+    h
+}
+
+priv fn writer_call(mut c: project.Client, ask: Ask, body: [u8]) -> Head {
+    match ask.name {
+        "run" => {
+            let edits = read_edits(body) catch { wrong => return failed("refused", wrong.why) }
+            match try c.run(ask.label, move edits, ask.mode) { .Ok(seq) => done(seq), .Err(why) => refused(why) }
+        }
+        "undo" => match try c.undo(ask.mode) { .Ok(seq) => done(seq), .Err(why) => step_refused(why) },
+        "redo" => match try c.redo(ask.mode) { .Ok(seq) => done(seq), .Err(why) => step_refused(why) },
+        "skip" => {
+            let h = head(true)
+            put_flag(mut h, "done", c.history.skip())
+            h
+        }
+        "unskip" => {
+            let h = head(true)
+            put_flag(mut h, "done", c.history.unskip())
+            h
+        }
+        "begin" => {
+            c.begin(ask.label, ask.mode)
+            head(true)
+        }
+        "again" => {
+            let edits = read_edits(body) catch { wrong => return failed("refused", wrong.why) }
+            match try c.again(move edits) { .Ok(_) => head(true), .Err(why) => refused(why) }
+        }
+        "extend" => {
+            let edits = read_edits(body) catch { wrong => return failed("refused", wrong.why) }
+            match try c.extend(move edits) { .Ok(_) => head(true), .Err(why) => refused(why) }
+        }
+        "end" => match try c.end() { .Ok(seq) => done(seq), .Err(why) => refused(why) },
+        "cancel" => {
+            c.cancel()
+            head(true)
+        }
+        "receive" => {
+            let text = body_text(body) catch { wrong => return failed("call", wrong.why) }
+            match try c.receive(ask.number, text) { .Ok(outcome) => told(outcome), .Err(lost) => failed("lost", lost.why) }
+        }
+        "refused" => told(c.refused(ask.seq, ask.why)),
+        "takeUp" => {
+            let text = body_text(body) catch { wrong => return failed("call", wrong.why) }
+            match try c.take_up(text) { .Ok(outcome) => told(outcome), .Err(bad) => failed("refused", bad.why) }
+        }
+        other => failed("call", "this editor knows no \"$other\""),
+    }
+}
+
+/// What the person has to hear about their own steps.
+priv fn told(o: project.Outcome) -> Head {
+    let h = head(true)
+    if o.refused.is_none() && o.set_aside.is_empty() && o.open_lost.is_none() { return h }
+    put_key(mut h, "told")
+    h.out.push_byte('[')
+    let first = true
+    if o.refused is .Some(t) { put_told(mut h, mut first, "refused", t) }
+    for t in o.set_aside { put_told(mut h, mut first, "setAside", t) }
+    if o.open_lost is .Some(t) { put_told(mut h, mut first, "openLost", t) }
+    h.out.push_byte(']')
+    h
+}
+
+priv fn put_told(mut h: Head, mut first: bool, kind: str, t: project.Told) {
+    if !first { h.out.push_byte(',') }
+    first = false
+    h.out.push_str("{\"kind\":\"")
+    h.out.push_str(kind)
+    h.out.push_str("\",\"label\":")
+    std.json.push_str(mut h.out, t.label)
+    h.out.push_str(",\"why\":")
+    std.json.push_str(mut h.out, t.why)
+    h.out.push_byte('}')
+}
+
+priv fn Session.at_log(mut s: Session, ask: Ask, body: [u8]) {
+    if std.mem.take(mut s.log) is .Some(taken) {
+        let l = move taken
+        match ask.name {
+            "propose" => s.propose(mut l, body),
+            "since" => {
+                let h = head(true)
+                let out = l.since(ask.number)
+                put_count(mut h, "first", l.first())
+                put_key(mut h, "steps")
+                h.out.push_byte('[')
+                for i in 0..out.len() {
+                    if i > 0 { h.out.push_byte(',') }
+                    h.out.push_str("[${out[i].number},${out[i].text.len()}]")
+                }
+                h.out.push_byte(']')
+                s.put(move h)
+                for sent in out { s.reply.push_str(sent.text) }
+            }
+            "forget" => {
+                l.forget(ask.number)
+                let h = head(true)
+                put_log(mut h, l)
+                s.put(move h)
+            }
+            _ => {
+                // "pass": a step that could not even be read counts as answered, so that its writer goes on.
+                if ask.writer.is_empty() { s.put(failed("call", "\"writer\" is missing")) } else {
+                    if (l.answered(ask.writer) ?? 0) < ask.seq { l.resume(ask.writer, ask.seq) }
+                    let h = head(true)
+                    put_log(mut h, l)
+                    s.put(move h)
+                }
+            }
+        }
+        s.log = .Some(move l)
+    } else {
+        s.put(failed("closed", "no project is open here as the log"))
+    }
+}
+
+/// The log's answer to a proposed step. When it is taken, the step follows as every writer gets it.
+priv fn Session.propose(mut s: Session, mut l: project.Log, body: [u8]) {
+    let text = body_text(body) catch { wrong => { s.put(failed("call", wrong.why)); return } }
+    let h = head(true)
+    match l.propose(text) {
+        .Accepted { number, overwrote } => {
+            put_text(mut h, "answer", "accepted")
+            put_count(mut h, "number", number)
+            if !overwrote.is_empty() {
+                put_key(mut h, "overwrote")
+                h.out.push_byte('[')
+                for i in 0..overwrote.len() {
+                    if i > 0 { h.out.push_byte(',') }
+                    h.out.push_str("{\"what\":")
+                    std.json.push_str(mut h.out, overwrote[i].what)
+                    if overwrote[i].by is .Some(by) {
+                        h.out.push_str(",\"by\":")
+                        std.json.push_str(mut h.out, by)
+                    }
+                    h.out.push_byte('}')
+                }
+                h.out.push_byte(']')
+            }
+            let sent = l.since(number - 1)
+            s.put(move h)
+            if !sent.is_empty() { s.reply.push_str(sent[0].text) }
+        }
+        .Known { number } => {
+            put_text(mut h, "answer", "known")
+            put_count_opt(mut h, "number", number)
+            s.put(move h)
+        }
+        .Refused { at, why, by, now } => {
+            put_text(mut h, "answer", "refused")
+            put_count(mut h, "at", at)
+            put_text(mut h, "why", why.message())
+            put_text_opt(mut h, "by", by)
+            put_json(mut h, "now", now)
+            s.put(move h)
+        }
+        .Gap { want } => {
+            put_text(mut h, "answer", "gap")
+            put_count(mut h, "want", want)
+            s.put(move h)
+        }
+        .Bad { why } => {
+            put_text(mut h, "answer", "bad")
+            put_text(mut h, "why", why)
+            s.put(move h)
+        }
+    }
+}
