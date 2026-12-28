@@ -7,6 +7,8 @@ The editor's new parts, written in [Blood](https://blood-lang.org) 0.0.25.
 | `clock/` | Frame rates, times in ticks (120,000 a second), timecodes |
 | `project/` | A project as typed data: open, save, find, change; steps of several writers, undo per writer |
 | `core/` | One project behind bytes: the calls and answers of `core.wasm`, for a page, a server and a tool |
+| `corecheck/` | The same module with calls that trap on purpose, for the checks of the host and the server. Never shipped |
+| `server/` | The server's side of the steps, in JavaScript without a framework: a project's folder with its step log, the open projects, a writer's seat, the same over HTTP |
 | `timeline/` | The editing rules: what adding, moving, trimming, ripple, speed and so on do to a project |
 | `picture/` | What one frame shows, and which sounds play: every value worked out, for preview and export alike |
 | `reel/` | A frame, or the sounds of a stretch of time, as flat numbers that JavaScript reads in place. The layout is in its `README.md` |
@@ -50,10 +52,11 @@ The module of one project, and its host:
 
 ```sh
 blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o web/host/tests/out/core.wasm
-blood build core.wasm.check_root --cdylib --target wasm32-unknown-unknown -o web/host/tests/out/core-check.wasm   # with the exports that trap on purpose
+blood build corecheck.wasm.root --cdylib --target wasm32-unknown-unknown -o web/host/tests/out/core-check.wasm   # the module of the checks
 node --test "web/host/tests/*.test.mjs"                         # the host on a stand-in for the module, no compiler needed
 CORE_WASM=web/host/tests/out/core-check.wasm node --test "web/host/tests/*.test.mjs"   # on the real module
 TRAPS=500 node --test web/host/tests/traps.test.mjs             # fewer forced traps than the 10,000
+node --test "server/tests/*.test.mjs"                           # the server on the stand-in; with CORE_WASM as above, on the real module
 sh web/host/tests/run.sh                                        # all of it, as the Blood host workflow runs it
 ```
 
@@ -154,6 +157,7 @@ A person's tab, a second tab and an agent are writers. Each sends steps to one `
 | The thing was replaced under the same id | Judged field by field like any change | Applied |
 | A new thing's id is taken | Refused (`IdTaken`) | Refused |
 | One edit of several is refused | The whole step is refused; `at` says which edit | The same |
+| A clip the step put on a track or moved in time ends on another clip of its track (only a log with `keep_apart`, which `core` turns on) | Refused with `Over { clip, other }` and the writer whose step put the other one there | Refused the same way |
 | The place for a new thing is gone | It goes last | It goes last |
 
 - **A refused step of a person.** The page takes its own version back, with the steps made after it that no longer fit, and `Outcome.refused` holds the label and the reason to show.
@@ -163,6 +167,7 @@ A person's tab, a second tab and an agent are writers. Each sends steps to one `
 - **Undo of a removed clip whose track is gone.** The reverse of a removal carries the track without its clips and where it was (`home`). The undo brings the track back with the clip; redo takes both away again. The main track can't be removed, so its clips need none.
 - **A drag** is an open step: `begin`, then `again` (replace what the drag did so far) or `extend` (add to it), then `end` or `cancel`. Only the open step is touched by these. It is not sent before `end` and follows other writers' steps while open. When its clip is deleted meanwhile, the open step is dropped, `Outcome.open_lost` holds the reason, and `end` gives nothing.
 - **Two tabs of one person** are two forced writers. The last one wins and is told what it wrote over.
+- **Clips of one track stay apart.** Two writers that each make room for themselves fit field by field and can still end on each other: both cut one clip at different times, both move a clip to the same free place, one undoes a removal where the other put something since. Only the log sees that, so the log refuses the step that would leave a clip it placed (inserted, replaced, moved to a track, or changed in start or length) on a clip it did not lie on before. Where a step passes through on its way does not count, only where it ends. Clips that lay on each other in the file may stay so and be changed. The rule is `Log.keep_apart`; a writer's own side does not check, the log's word decides.
 
 ### The step as JSON, format 1
 
@@ -309,6 +314,97 @@ One line of JSON, a line break, then bytes that are passed on as they are. The a
 - With the old trial module: memory grown ahead, the trap record, and that the made-up files of the tests open and save byte for byte in the real reader.
 - On the real module, by `run.sh` in the **Blood host** workflow: all of the above again, the 16 MB file, 40 rounds of open and close, and a crash file played in the VM.
 
+## The server of the steps: `server/`
+
+JavaScript that runs in the server next to the module, with nothing but the runtime's own `node:` parts. It is mounted by the server that already runs; nothing in it listens by itself. `server.js` is the way in.
+
+| File | What it has |
+| --- | --- |
+| `disk.js` | The five things done with files (read, write, write at a place, rename, remove), in one object, so that a check can put a failing disk in its place |
+| `store.js` | One project's folder: `Store.open`, `append`, `save`; `makeProject`, `adoptProject` |
+| `room.js` | `Room`: one open project (the module as the log, the folder, who listens). `Rooms`: the open projects by name |
+| `frames.js`, `link.js`, `seat.js` | The writer's side, also for a page: the events as bytes, a link (`httpLink`, `directLink`), and `Seat`, which stays connected and sends steps on |
+| `http.js` | `handler(rooms)` for a server that has its own way of taking requests, and `serve` for a tool or a check |
+
+### A project's folder
+
+```
+project.json   the project's file: its whole text, put in place in one go by a rename
+steps.log      what the log took since that text was written, added at the end
+owner.json     says that this folder is written by this server, and where the project came from
+```
+
+`steps.log` is records. A record is one line of JSON, and when the line has `len`, that many bytes and a line break after it:
+
+```
+{"k":"start","v":1,"line":"4f0c…","last":12,"answered":[["tab-1",9]],"text":"<sha-256 of project.json>"}
+{"k":"step","len":345,"sum":"<16 hex digits of the sha-256 of the bytes>"}
+…345 bytes: a step as its writer proposed it…
+{"k":"pass","writer":"tab-1","seq":4}
+```
+
+- The first record names the text the log goes on from, by its hash, and where the log stood then: the number of its last step and each writer's count. `line` names this line of steps; it changes only when the text was replaced from outside.
+- A `step` record holds what was proposed, taken or refused alike: a refusal moves the writer's count too. Played again in their order the records give the same log, because the module gives the same answers to the same calls. A `pass` record is a step that made the module fail and was left out.
+- **A step:** the module takes it in memory, its record is added to the log and waited for (`fdatasync`), then the answer and the step go out. Steps that come fast are written together.
+- **A save:** `project.json.new` and `steps.log.new` (a start record for the new text) are written and waited for, then the first is renamed into place, then the second. From the first rename on the new text counts.
+- **After a stop at any place** the folder has a text and a log that names it: the old pair, or the new text with `steps.log.new`, which `open` puts in place. A record at the end that is not whole was never answered and is cut off.
+- **A text no log names** was written by another program. It is taken as it is under a new `line`, the old log is kept beside it as `steps.aside-….log`, and the writers are told and load the text.
+- The text is stored `saveAfter` milliseconds after the last step (1.5 s), at the latest after `saveEvery` steps (512), when a project closes, and when `flush` or `POST …/save` asks.
+
+### A room
+
+- `propose(step)` answers when the step is on the disk: `accepted`, `refused`, `known`, `gap`, `bad`, or `held` while the disk can't take it.
+- `join({ writer, after, line, send })` sends the steps after `after`, then `ready` with how far this writer's own steps were answered and its last refusals, then what happens as it happens. A writer that can't follow from where it is gets `load`.
+- `load()` gives the text as of the last step that went out. Nobody is given a text, or a step, that the disk does not have: so a writer is never ahead of a server that starts again.
+- **While a write fails** (a full disk, a file another program holds, a folder that is gone) the steps stay in memory and with their writers, every listener gets `trouble` with the reason in words, and the write is tried again after 0.25 s, then 0.5, 1, 2, 5 and every 10 s. `fine` follows when it worked. A server that stops meanwhile has lost nothing: the writers send again.
+- **When the module can't go on** with a project the room closes, and the next call opens it from the disk, which has everything answered.
+- **Timers** exist only while something is owed: after a step until the text is stored, while a write fails, and while nobody listens until the project closes (`closeAfter`, 30 s). An open project that nobody changes has none (`room.waiting`), and nothing asks again and again.
+
+### A seat
+
+`Seat` is a writer's host with a link. It applies a call at once, sends the steps on in their order, and applies the log's steps as they come. After a lost connection, a new server or a closed room it listens again from the last step it has (`after`). What the server answered meanwhile and did not send as a step was refused, with the reason the room kept; the rest is sent again, and a step sent twice is taken once. When it can't follow (`load`, or its own module lost the log's word) it loads the text with `host.reload` and keeps its history and its waiting steps.
+
+Code in the server that changes a project (an agent's operations) takes a seat with `directLink(rooms, id)` and mode `strict`. That is one more copy of the project in memory for each such writer.
+
+### Over HTTP
+
+| | |
+| --- | --- |
+| `GET {prefix}/{project}` | A line of JSON (`v`, `build`, `line`, `last`, `answered`), a line break, the text |
+| `GET {prefix}/{project}/steps?writer=&after=&line=` | The events, as they happen. Each is a line of JSON, and with `bytes` that many bytes and a line break. The answer stays open; nothing is sent while nothing happens |
+| `POST {prefix}/{project}/steps` | A step as its JSON. The answer is the room's |
+| `POST {prefix}/{project}/save` | Stores the text now |
+
+- `?build=` names the caller's build of the module. Another one than the server's answers 409 and does nothing.
+- A request with an `Origin` that is not the server's own, or `Sec-Fetch-Site` other than `same-origin` or `none`, is refused: another site can't make a browser send steps.
+- A failure is a line of JSON with `ok: false`, a `kind` and a `why`: `call` 400, `gone` 404, `notOurs`, `build` 409, `damage` 422, `trouble`, `again` 503.
+
+### Older projects, and the editor before this one
+
+- A file of format 31 or 32 opens as it is. An older, newer or damaged one gives its reason (`damage`), as in `project`.
+- The server opens only a folder that has its `owner.json`. Pointed at a folder of the editor before this one it answers `notOurs` and writes nothing.
+- `adoptProject(file, folder)` copies such a project into a folder of this server: the original is read once and never written, and `owner.json` keeps the hash it had. `originalChanged` says whether it changed since.
+
+### What is checked
+
+`server/tests`, on the stand-in and on the real module:
+
+- An agent (strict) and two tabs (forced) work at once for 400 turns: about 370 steps, undos and redos, of which about 250 are taken and about 120 of the agent's are refused, with the text stored some 30 times in between. The texts of all three and of the server are the same, a module that only applies the given-out steps from the first text has that text (the log played from the start), and the file on disk has it.
+- The same over real sockets, with every connection cut four times (about 160 steps taken).
+- A lost connection: steps wait and arrive once; an answer that was lost; a refusal that was not heard.
+- The server stopped at each of the 20 writes and renames of a piece of work (seven steps, the text stored three times), before it, half-way through it and after it, 60 stops: a new server has every answered step, the file is a whole project, and the tab goes on.
+- A full disk during a step and during a save; a file another program holds; a stop while the disk is full.
+- A new server while tabs are open; a file changed from outside; a step that makes the module fail in the server.
+- Two tabs cut one clip at different times before they hear of each other (real module only): the second cut is refused with the reason, no clip lies on another, and the second tab then cuts the rest.
+- A folder of the editor before this one; a damaged and a too new file.
+- An open project that nobody changes: no timer, no file call; it closes when the last one leaves.
+
+### What went wrong on the way
+
+- The room's disk work was known as running one turn longer than it ran. A step that came right after an answer joined work that was over, and waited for a timer. Now the work says it is over at its own end (`#loop`'s `finally`), and starts in a turn of its own.
+- The timer that tries a failed write again keeps the server's process going: something is owed. The timers for a save and for closing a project nobody listens to do not.
+- Reading a file no longer refuses a scene that has one id twice (it is put right when the file is opened). An edit that brings such a scene is still refused: `ids_once` in `wire_read.blood`.
+
 ### Moving the interface onto this host
 
 The interface module holds the project itself, so that it reads thousands of clips a frame without a call. It keeps doing that, and gets the journal by sending every change as a call:
@@ -327,7 +423,10 @@ The interface module holds the project itself, so that it reads thousands of cli
 - Nothing in an edit may depend on a place in a list. Ids decide; places are wishes.
 - All writers must end with the same bytes. A step is applied from its JSON, also by its maker.
 - Nothing a host sends may trap, and a call may not depend on anything but the calls before it: no clock, no random number. The journal plays the calls again.
-- An export for checks only is reached from `core.wasm.check_root` alone. The module that ships is built from `core.wasm.root`; `tests/exports.mjs` checks that it has none.
+- An export for checks only goes into `corecheck`, never into `core`: every `@export` of a package is in its module. `tests/exports.mjs` checks that the module that ships has none.
+- What leaves the server is on the disk first: a step's record is in `steps.log` before its writer gets an answer and before another writer gets the step.
+- One folder of projects has one server at a time. Two that write one folder lose steps.
+- The server never writes into a folder without its `owner.json`.
 - Samples are made up. No real projects or media.
 
 ## Language traps
@@ -351,4 +450,4 @@ The interface module holds the project itself, so that it reads thousands of cli
 - A compiler cache belongs to one workspace. With the `BLOOD_DB` of another workspace, `blood check` answers "ok" for that other one.
 - A `for` walks no text. For its bytes: `let raw: [u8] = text`, then `for b in raw`.
 - `[0u8; 64]` is an array, not a `Vec`. A function that takes `mut out: [u8]` takes either.
-- Two roots in one package give two modules: `blood build core.wasm.root` and `blood build core.wasm.check_root`. An export only the second one reaches is in the second module only.
+- Every `@export` of a package is in the module, whichever entry is built: `blood build core.wasm.root` and a second root in the same package gave the same bytes. What only checks may call goes into a package of its own that uses the first (`corecheck`).

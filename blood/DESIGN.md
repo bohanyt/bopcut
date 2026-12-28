@@ -42,6 +42,7 @@ Proof 2 ran five cases on the package as committed, in Blood's VM. All five end 
 - **Strict or forced.** Strict: a field that is not what `back` says refuses the step, with the field's name, the writer in the way and the value there now. Forced: the step is applied and the answer names what it wrote over. A thing that is gone refuses the step in both modes, and a step is applied whole or not at all in both: the page takes its own version back and tells the person. Two tabs of one person are two forced writers: the last one wins and is told.
 - **Undo is a step of its writer** that does `back` and says it replaces the step's edits. So another writer's later change makes a strict undo refuse, with the reason, and the step stays in the history. The person can undo by force, or pass over it: older steps are then reachable, and the passed step stays done and can be taken up again. After a forced step wrote over somebody's change, undoing it puts that change back, and that writer's own undo is exact again.
 - **A removed clip returns with its track.** The reverse of a removal carries the track without its clips and where it was. When the track is gone the undo brings it back; taking that back takes the track too.
+- **Clips of one track stay apart, and the log sees to it.** Field by field two writers can both be right and still end on each other: two tabs cut one clip at different times, or move different clips to one free place. The log refuses the step that would leave a clip it placed on a clip it did not lie on before, in both modes, with the name of the other clip and of its writer. The second tab is told and cuts again, now on what is there.
 - **A drag is an open step:** it stays in its tab, follows other writers' steps while it is open, and is sent as one step when it ends. When its clip is deleted meanwhile it ends refused, and the person is told.
 - **JSON under a format number** (`"v":1`), frozen: `NOTES.md` has it field by field. A record inside an edit is written as the file writes it, plus one marker (`"~tail"`) before the fields its file does not have, so that every writer holds the record exactly as its maker does and saves the same bytes after any later edit.
 - **Every edit is read back from its JSON before it is applied,** also by its maker. So what a file can't hold (a time past 2^53 − 1, a setting that is no JSON, a scene with one clip id twice) is refused before it reaches the project, and no writer holds another form than the others.
@@ -50,9 +51,16 @@ Cost, measured in the VM on 3,000 clips: one edit and its undo take under 3,000 
 
 Turned down: a CRDT (the file form and exact undo get hard, and the gain over a local server is nothing); a lock where only one writer edits (today's rule for tabs; agents would wait while a person works, which the feature list promises they do not); merging whole files on save (loses work, cannot undo); a `was` value beside each edit (a second vocabulary, and nothing it says that the reverse edit does not).
 
-### Decision: the server orders the steps
+### Decision: the server orders the steps (built: `server/`)
 
 The server keeps each open project in memory, in the same `core` wasm the page runs. A writer sends a step. The server applies it and answers its number, or the refusal. Accepted steps go to a log beside the project file and to the other writers. The server alone writes the file, whole, by rename.
+
+- **On the disk first.** A step's record is in the log, and waited for, before its writer gets the answer and before anybody else gets the step. So a server that stops at any moment has lost nothing it answered, and no writer is ever ahead of it.
+- **The log on disk is the calls,** as the journal is: what was proposed, in its order. Played into a new module it gives the same project, the same numbers and the same refusals.
+- **A save can't tear.** The new text and a new log that names it by its hash are written beside the old ones, then renamed, the text first. After a stop there is the old text with the old log or the new text with the new one. Stopped at each of the 20 writes and renames of a piece of work, before, half-way and after (60 stops): every answered step was there again, and the file was a whole project each time.
+- **A full disk loses nothing.** Steps wait in memory and with their writers, everybody is told the reason in words, and the write is tried again with longer and longer waits.
+- **No polling.** A writer listens on one open answer; nothing crosses while nothing happens. The server has a timer only while it owes something: a save after the last step, a write that failed, a project nobody listens to any more.
+- **One server for one folder of projects.** A second one on the same folder would lose steps. The server we have is one process; when that changes, it needs a lock.
 
 - **The person never waits.** The page applies its own step at once. When the answer differs (somebody was first), it takes its unanswered steps back, applies the server's, and applies its own again.
 - **A person's step is forced; an agent's is strict.** An agent that meets a field a person changed is refused and told what changed and what is there now. That is today's promise that an agent never pushes a person's edit away. A person who writes over an agent's change is told so.
@@ -180,7 +188,13 @@ If `scan` ever finds one: a package `old`, pure functions from JSON to JSON, wri
 
 **What needs proof instead is format 31 itself.** It grew for two months without a new number, and the old editor repairs some shapes when it opens a file. Check: every sample and every real file is opened by the old editor and by `project`; the two must agree on the project and on frames at twenty moments.
 
-**While both editors live, the new one works on a copy.** Old builds strip some fields they do not know (a note's box is one), so the two must not write the same file.
+**While both editors live, the new one works on a copy.** Old builds strip some fields they do not know (a note's box is one), so the two must not write the same file. How they are kept apart (built in `server/store.js`):
+
+- The new server has its own folder of projects. The old editor never lists it.
+- A folder is the new server's only when it has an `owner.json`, which the server writes last when it makes or copies a project. Without it the server opens nothing and writes nothing there, so a wrong setting can't reach a project that is open in the old editor.
+- **Open in the new editor** reads the old project's file once and copies it. A text that was caught half-written is refused as damaged when it is opened, and is copied again. The old folder is never written. Media stays where it is and is read from there.
+- The copy keeps the hash its original had, so the projects page can say that the original changed since.
+- At the switch, each old folder gets its `owner.json` in place, once, and from then on only the new server writes it. The last release of the old editor has to know that file and open such a project as a copy: that is one small change there, and the gate's work, not this package's.
 
 ## 6. The order of moving
 
@@ -197,7 +211,7 @@ If `scan` ever finds one: a package `old`, pure functions from JSON to JSON, wri
 | F1 Steps (built) | `project`: ids, item edits, `Step`, its JSON, the log, the writer's side, undo per writer | The five cases of proof 2 end right; random steps of three writers, in any order of arrival, give the same file on every side; every edit round-trips through JSON; the 199 files still save byte for byte |
 | F1b Contracts | The frozen answer of `picture` for one frame; how a feature package adds its messages | F4 and the feature packages start from a written contract with samples, not from each other's code |
 | F2 Host and journal (built) | `core`: one project behind calls and answers. `web/host`: memory ahead, the journal, trap, replay, build hash, crash file | A trap forced at a random call, 10,000 times: no answered step is ever lost; a 16 MB file opens under 0.5 s; two hosts and a log end with the same text; 40 rounds of open and close leak nothing; a damaged file gives its reason |
-| F3 Server | `core.wasm` in the server: log, step API, file writes | The file on disk equals the log played from the start; an agent and two tabs edit one project in a test |
+| F3 Server (built) | `server/`: `core.wasm` in the server, the step log on disk, the step API, file writes | The file on disk equals the log played from the start; an agent and two tabs edit one project at once in a test, also with lost connections; a server stopped at any write and a full disk lose no answered step; two tabs that cut one clip never leave clips on each other |
 | F4 Player | The frame format, the player, the golden harness | Ten sample timelines within tolerance of the old renderer; preview and export of one frame are the same bytes |
 | F5 Interface host | The own host; one panel, menu and dialog both ways | Arabic, Hindi and emoji in a field and a label match the browser's own drawing; every control named; scrolling 3,000 clips with pictures under 16.7 ms a frame |
 
