@@ -3,7 +3,7 @@
 //
 //   node arithmetic-run.mjs follow|shake|cuts [a part of a film's name]
 
-import { Cuts, CUTS_SIZE } from "../../web/measure/cuts.js";
+import { Cuts, CUTS_SIZE, differ } from "../../web/measure/cuts.js";
 import { Follower, pick, sureOf } from "../../web/measure/follow.js";
 import { Shake } from "../../web/measure/shake.js";
 import { shrunk, smallSize } from "../../web/measure/small.js";
@@ -69,6 +69,7 @@ if (kind === "cuts")
 		const found = pictures.flatMap((picture, i) => cuts.next(i / FPS, picture));
 		found.push(...cuts.end());
 		const errors = cutErrors(film, found);
+		if (process.env.TELL) for (const at of [...film.cuts, ...film.slow.map((one) => one.at)]) console.log(`${at}: ${[-20, -2, -1, 0, 1, 20].map((k) => n(differ(pictures[at + k - 1], pictures[at + k]), 1)).join(" ")}`);
 		check(errors.missing.length + errors.wrong.length === 0, `${name}: ${cutText(errors)}; ${n((performance.now() - began) / film.count, 1)} ms a picture`);
 	}
 console.log(failed ? `${failed} failed` : "all passed");

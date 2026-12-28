@@ -10,33 +10,40 @@ const TIMES = 3;
 const AROUND = 8;
 const FLASH = 0.35;
 /** How long a slow change can take, in seconds, and how far its middle may be from the mean of both ends. */
-const SLOW = [0.3, 0.6, 1.2];
-const BLEND = 0.3;
+const SLOW = [0.3, 0.6, 0.9, 1.3];
+const BLEND = 0.45;
 /** So sure a change must be to be told. */
 const TOLD = 0.5;
 
+/** Fields of so many points a side are compared, each with those of the other picture up to so many points away. */
+const FIELD = 4;
+const AWAY = 3;
+
 /**
- * How much two pictures differ, of 255: each point against the one of the other picture around its place that is most like
- * it, so that a thing that moves a little is the same. When the pattern stays, and only the light is another, it counts less.
+ * How much two pictures differ, of 255: each field against the place around it in the other picture that is most like it,
+ * so that a thing that moves is the same. When the pattern stays, and only the light is another, it counts less.
  */
 export function differ(a, b) {
 	const { width, height } = a;
-	let sum = 0;
-	let n = 0;
-	for (let y = 0; y < height; y++)
-		for (let x = 0; x < width; x++) {
-			const i = y * width + x;
+	let [sum, count] = [0, 0];
+	for (let top = 0; top + FIELD <= height; top += FIELD)
+		for (let left = 0; left + FIELD <= width; left += FIELD) {
 			let least = Infinity;
-			for (let v = Math.max(0, y - 2); v <= Math.min(height - 1, y + 2); v++)
-				for (let u = Math.max(0, x - 2); u <= Math.min(width - 1, x + 2); u++) {
-					const k = v * width + u;
-					const off = Math.abs(a.data[i] - b.data[k]) + (a.u ? Math.abs(a.u[i] - b.u[k]) + Math.abs(a.v[i] - b.v[k]) : 0);
+			for (let dy = -AWAY; dy <= AWAY; dy++)
+				for (let dx = -AWAY; dx <= AWAY; dx++) {
+					if (left + dx < 0 || top + dy < 0 || left + dx + FIELD > width || top + dy + FIELD > height) continue;
+					let off = 0;
+					for (let y = top; y < top + FIELD && off < least; y++)
+						for (let x = left; x < left + FIELD; x++) {
+							const [i, k] = [y * width + x, (y + dy) * width + x + dx];
+							off += Math.abs(a.data[i] - b.data[k]) + (a.u ? Math.abs(a.u[i] - b.u[k]) + Math.abs(a.v[i] - b.v[k]) : 0);
+						}
 					if (off < least) least = off;
 				}
 			sum += least;
-			n++;
+			count += FIELD * FIELD;
 		}
-	return (sum / n) * (1 - Math.max(0, alike(a, b)) ** 2);
+	return (sum / count) * (1 - Math.max(0, alike(a, b)) ** 2);
 }
 
 /** How alike the patterns of two pictures are, laid on each other as well as goes by moving one a little. */
@@ -61,14 +68,23 @@ function alike({ width, height, data: a }, { data: b }) {
 	return best;
 }
 
-/** How far the middle of a slow change is from the mean of its ends, as a share of what these differ, point by point. */
-function unblended(a, middle, b) {
+/** The means of fields: what moves a little changes them little. */
+function coarse({ width, height, data }) {
+	const [cols, rows] = [Math.floor(width / FIELD), Math.floor(height / FIELD)];
+	const out = new Float32Array(cols * rows);
+	for (let y = 0; y < rows * FIELD; y++) for (let x = 0; x < cols * FIELD; x++) out[Math.floor(y / FIELD) * cols + Math.floor(x / FIELD)] += data[y * width + x] / FIELD ** 2;
+	return out;
+}
+
+/** How far the middle of a slow change is from the mean of its ends, as a share of what these differ. */
+function unblended(...pictures) {
+	const [a, middle, b] = pictures.map(coarse);
 	let [off, all] = [0, 0];
-	for (let i = 0; i < a.data.length; i++) {
-		off += Math.abs(middle.data[i] - (a.data[i] + b.data[i]) / 2);
-		all += Math.abs(a.data[i] - b.data[i]) / 2;
+	for (let i = 0; i < a.length; i++) {
+		off += Math.abs(middle[i] - (a[i] + b[i]) / 2);
+		all += Math.abs(a[i] - b[i]) / 2;
 	}
-	return all > a.data.length * 2 ? off / all : 1;
+	return all > a.length * 2 ? off / all : 1;
 }
 
 const middleOf = (list) => [...list].sort((a, b) => a - b)[list.length >> 1] ?? 0;

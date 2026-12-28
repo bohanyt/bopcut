@@ -22,6 +22,16 @@ const REACH = 0.13;
 const INSIDE = 0.45;
 /** So many looks are remembered beside the first. */
 const LOOKS = 5;
+/** Less alike than this, a new look is worth remembering, when the picture before is this much more like it. */
+const CHANGED = 0.93;
+const NEWER = 0.03;
+/** A part this much less alike than the middle one of all parts has something in front of it. */
+const COVERED = 0.2;
+/** So many of the 16 parts are enough to go by, each as alike as this. */
+const OPEN = 5;
+const CLEAR = 0.7;
+/** Pictures without anything in front before a look is remembered. */
+const CALM = 5;
 
 /** Where a thing is picked: `x`, `y` its middle in points of the picture, `width`, `height` of a box around it, or none. */
 export function pick(picture, { x, y, width = 0, height = 0 }) {
@@ -49,11 +59,13 @@ export class Follower {
 	#looks;
 	#pose;
 	#way = [0, 0];
-	/** Pictures since it was seen, and since when it is followed without a break. */
+	/** Pictures since it was seen. */
 	#gone = 0;
-	#held = 0;
 	#turn = 0;
 	#last = 0;
+	/** How it looked in the picture before, and for how long nothing has been in front of it. */
+	#recent = null;
+	#calm = CALM;
 
 	constructor(picked) {
 		this.#pick = picked;
@@ -68,7 +80,8 @@ export class Follower {
 		const found = this.#gone ? this.#again(pictures, longer) : this.#on(pictures, longer);
 		if (!found) {
 			this.#gone++;
-			this.#held = 0;
+			this.#recent = null;
+			this.#calm = 0;
 			this.#way = [0, 0];
 			return { pose: this.#pose, like: 0, seen: false };
 		}
@@ -76,9 +89,8 @@ export class Follower {
 		// What it did from one picture to the next it goes on doing.
 		this.#way = this.#gone ? [0, 0] : [pose[0] - this.#pose[0], pose[1] - this.#pose[1]];
 		this.#gone = 0;
-		this.#held++;
 		this.#pose = pose;
-		if (like < SURE && this.#held > 3) this.#learn(pictures, pose);
+		this.#learn(pictures, found);
 		return { pose, like, seen: true };
 	}
 
@@ -97,6 +109,8 @@ export class Follower {
 			for (let i = 0; i < this.#looks.length; i++) for (const { pose } of this.#looks[i].search(pictures, start, REACH * longer, 3)) tries.push(this.#fitted(pictures, i, pose, 1));
 			tries.push(best, ...this.#looks.map((_, i) => this.#fitted(pictures, i, start)));
 			best = this.#first(tries);
+			// Something may hide a part of it: the others say where it is.
+			best = this.#partly(pictures, best, start) ?? best;
 		}
 		if (!best || best.like < SEEN) return null;
 		// Its size and turn don't jump, and neither does it: what does is something else that looks like it.
@@ -141,6 +155,27 @@ export class Follower {
 		return best.share >= INSIDE ? best : null;
 	}
 
+	/** Where a thing is of which only some parts are seen. Nothing when all are, or too few. */
+	#partly(pictures, best, start) {
+		let found = null;
+		for (const [i, pose] of [[this.#last, start], ...(best ? [[best.i, best.pose]] : [])]) {
+			const look = this.#looks[i];
+			// Its size and turn cannot be told from a part of it: they stay.
+			let at = [pose[0], pose[1], this.#pose[2], this.#pose[3]];
+			let open = null;
+			for (let round = 0; round < 3 && at; round++) {
+				open = look.parts(pictures, at).map((like) => like > (round ? CLEAR : 0.45));
+				const count = open.filter(Boolean).length;
+				if (count < OPEN || count > 14) break;
+				at = look.settle(pictures, at, { isRigid: true, open, from: 1 });
+			}
+			if (!at || open.filter(Boolean).length < OPEN || open.filter(Boolean).length > 14) continue;
+			const { like } = look.likeness(pictures, at, { open });
+			if (like >= SURE && (!found || like > found.like)) found = { pose: at, i, like, share: 1, isPartly: true };
+		}
+		return found;
+	}
+
 	#first(tries) {
 		return tries.reduce((best, one) => (one && (!best || one.like > best.like) ? one : best), null);
 	}
@@ -162,6 +197,7 @@ export class Follower {
 	 */
 	#from(pictures, best) {
 		this.#last = best.i;
+		if (best.isPartly) return best;
 		for (let i = 0; i < best.i; i++) {
 			const one = this.#fitted(pictures, i, best.pose);
 			if (!one || one.like < Math.max(0.8, best.like - 0.08)) continue;
@@ -171,16 +207,28 @@ export class Follower {
 		return best;
 	}
 
-	/** It looks different by now: this look is remembered, unless something stands in front of a part of it. */
-	#learn(pictures, pose) {
-		const parts = this.#looks[this.#last].parts(pictures, pose);
-		const hidden = parts.filter((like) => like < 0.3).length;
-		if (hidden > 2) return;
+	/**
+	 * When it looks different by now, this look is remembered: not when the picture is only full of noise, for then the one
+	 * before is no more like it, and not when something stands in front of a part of it.
+	 */
+	#learn(pictures, { pose, like, isPartly }) {
 		const [width, height] = this.#pick.sides;
-		const look = new Patch(pictures, pose, { width, height, isSoft: !this.#pick.isBox });
-		if (look.likeness(pictures, pose).share < 0.95) return;
+		const now = new Patch(pictures, pose, { width, height, isSoft: !this.#pick.isBox });
+		const recent = this.#recent;
+		this.#recent = now;
+		if (like >= CHANGED) {
+			this.#calm++;
+			return;
+		}
+		const parts = this.#looks[this.#last].parts(pictures, pose);
+		const middle = [...parts].sort((a, b) => a - b)[8];
+		if (isPartly || Math.min(...parts) < middle - COVERED) {
+			this.#calm = 0;
+			return;
+		}
+		if (++this.#calm < CALM || !recent || recent.likeness(pictures, pose).like < like + NEWER || now.likeness(pictures, pose).share < 0.95) return;
 		if (this.#looks.length > LOOKS) this.#looks.splice(1, 1);
-		this.#looks.push(look);
+		this.#looks.push(now);
 		this.#last = this.#looks.length - 1;
 	}
 }

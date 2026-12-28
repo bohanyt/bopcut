@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [follow, shake, cuts]
+        part: [follow, shake, cuts, files]
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -35,4 +35,21 @@ jobs:
           persist-credentials: false
 
       - name: The arithmetic
+        if: matrix.part != 'files'
         run: node arithmetic-run.mjs ${{ matrix.part }}
+
+      - name: Install the browser driver, the file reader and what makes the films
+        if: matrix.part == 'files'
+        run: |
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0 mediabunny@1.41.0
+          # A mirror that hangs is given up and asked once more.
+          for try in 1 2; do
+            sudo timeout 60 apt-get update > /dev/null || true
+            sudo timeout 150 apt-get install -y --no-install-recommends ffmpeg > /dev/null && break || true
+          done
+
+      - name: Whole files, in the browser
+        if: matrix.part == 'files'
+        run: |
+          mkdir -p "$RUNNER_TEMP/measure"
+          SCRATCH="$RUNNER_TEMP/measure" PACKAGES="$RUNNER_TEMP/driver/node_modules" PLAYWRIGHT="$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs" node files-run.mjs

@@ -101,16 +101,16 @@ export class Patch {
 		}
 	}
 
-	/** The likeness of the patch at a pose. */
-	likeness(pictures, pose, level = 0) {
+	/** The likeness of the patch at a pose. `open`: which of its 16 parts count, else all. */
+	likeness(pictures, pose, { level = 0, open = null } = {}) {
 		const { grid, light, now, shrink } = this.levels[level];
 		const [picture, halved] = pictureFor(pictures, shrink * sizeOf(pose));
-		return likeness(light, lightAt(picture, halved, grid, pose, now), grid.weights);
+		return likeness(light, lightAt(picture, halved, grid, pose, now), open ? weightsOf(grid, open) : grid.weights);
 	}
 
 	/**
-	 * The shares of the patch, in 16 parts, that look like before at a pose: something in front of it hides some and
-	 * leaves the others as they are, another light or another look changes all.
+	 * How alike each of 16 parts of the patch is at a pose: something in front of it hides some and leaves the others as
+	 * they are, another light or another look changes all.
 	 */
 	parts(pictures, pose) {
 		const { grid, light, now, shrink } = this.levels[0];
@@ -118,11 +118,7 @@ export class Patch {
 		lightAt(picture, halved, grid, pose, now);
 		const out = [];
 		for (let part = 0; part < 16; part++) {
-			const weights = new Float32Array(grid.count);
-			for (let i = 0; i < grid.count; i++) {
-				const [c, r] = [Math.floor(((i % grid.cols) / grid.cols) * 4), Math.floor((Math.floor(i / grid.cols) / grid.rows) * 4)];
-				if (r * 4 + c === part) weights[i] = 1;
-			}
+			const weights = weightsOf(grid, Array.from({ length: 16 }, (_, i) => i === part));
 			out.push(likeness(light, now, weights).like);
 		}
 		return out;
@@ -130,13 +126,14 @@ export class Patch {
 
 	/**
 	 * Moves a pose to where the patch fits best, from close by. `isRigid`: the middle alone moves, size and turn stay.
-	 * Only points that fit are heard: what hides a part of the patch pulls at nothing.
+	 * Only points that fit are heard: what hides a part of the patch pulls at nothing. `open`: which of its 16 parts count.
 	 */
-	settle(pictures, start, { isRigid = false, from = this.levels.length - 1, to = 0, rounds = 12 } = {}) {
+	settle(pictures, start, { isRigid = false, open = null, from = this.levels.length - 1, to = 0, rounds = 12 } = {}) {
 		let pose = [...start];
 		for (let level = Math.min(from, this.levels.length - 1); level >= to; level--) {
 			const { grid, light, slopes, now, shrink } = this.levels[level];
-			const { us, vs, weights, count } = grid;
+			const { us, vs, count } = grid;
+			const weights = open ? weightsOf(grid, open) : grid.weights;
 			const size = isRigid ? 2 : 4;
 			for (let round = 0; round < rounds; round++) {
 				const [picture, halved] = pictureFor(pictures, shrink * sizeOf(pose));
@@ -239,6 +236,11 @@ export class Patch {
 		}
 		return out;
 	}
+}
+
+/** The weights of a grid whose 16 parts count or not. */
+function weightsOf(grid, open) {
+	return grid.weights.map((weight, i) => (open[Math.floor((Math.floor(i / grid.cols) / grid.rows) * 4) * 4 + Math.floor(((i % grid.cols) / grid.cols) * 4)] ? weight : 0));
 }
 
 /** The picture whose points are about `shrink` of the first one wide, and how wide they are. */

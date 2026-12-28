@@ -22,6 +22,8 @@ export function followErrors(film, points) {
 			continue;
 		}
 		place.push([Math.hypot(x * W - W / 2 - true_.x, y * H - H / 2 - true_.y), i, true_.seen]);
+		// Of a thing that is half hidden nobody can tell how large it is.
+		if (!true_.seen) continue;
 		size.push([Math.abs(s / (true_.size / from.size) - 1), i]);
 		turn.push([Math.abs(t - (true_.turn - from.turn)), i]);
 	}
