@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the module and runs every check of the host against it:
+# Builds the module and runs every check of the host and of the server against it:
 #   sh blood/web/host/tests/run.sh
 # Needs the Blood compiler with Clang and wasm-ld (check/install-compiler.sh), and Node 20 or newer.
 # BLOOD_DB has to name a folder outside the repository. Every stage runs even when one before it
@@ -29,12 +29,18 @@ crash_in_vm() {
 	return $code
 }
 
-stage "check the packages" blood check tempo project core
+# The checks that force no trap, by their names: the module that ships has no call for that.
+NO_TRAP="opens, changes|damaged or too new|two hosts and a log|loads again, and sent|newer format|40 times|16 MB file opens|without memory grown"
+
+stage "check the packages" blood check tempo project core corecheck
 stage "build the module that ships" build core.wasm.root "$out/core.wasm"
-stage "build the module for checks" build core.wasm.check_root "$out/core-check.wasm"
+stage "build the module of the checks" build corecheck.wasm.root "$out/core-check.wasm"
 stage "what the two modules export" node web/host/tests/exports.mjs "$out/core.wasm" "$out/core-check.wasm"
 stage "the host on the stand-in" env CORE_WASM= TRAPS=1000 node --test "web/host/tests/*.test.mjs"
-stage "the host on the real module" env CORE_WASM=$out/core-check.wasm node --test "web/host/tests/*.test.mjs"
+stage "the host on the module that ships" env CORE_WASM=$out/core.wasm node --test --test-name-pattern="$NO_TRAP" web/host/tests/host.test.mjs web/host/tests/memory.test.mjs
+stage "the host on the module of the checks" env CORE_WASM=$out/core-check.wasm node --test "web/host/tests/*.test.mjs"
+stage "the server on the stand-in" env CORE_WASM= node --test "server/tests/*.test.mjs"
+stage "the server on the module of the checks" env CORE_WASM=$out/core-check.wasm node --test "server/tests/*.test.mjs"
 stage "a crash file plays in the VM" crash_in_vm
 stage "the tests of core and project" blood test core project
 echo

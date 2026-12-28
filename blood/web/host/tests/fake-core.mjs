@@ -501,14 +501,14 @@ export function fakeInstance() {
 			view().set(reply, at);
 			return reply.length;
 		},
-		core_check_trap(handle, at, length, when) {
+		check_trap(handle, at, length, when) {
 			const found = session(handle);
 			if (when === 0) trap(handle);
 			const said = found.call(view().slice(at, at + length));
 			if (when === 1) trap(handle);
 			return said;
 		},
-		core_check_bytes: (handle, at, length) =>
+		check_bytes: (handle, at, length) =>
 			session(handle).say({ of: "check", bytes: length }, view().slice(at, at + length)),
 	};
 	return { exports, pageBytes: PAGE };

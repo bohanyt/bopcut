@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { OPEN_FACTOR } from "../module.js";
 import { makeProjectOfSize, rename } from "./made-up.mjs";
-import { makeHost, REAL, startModule, textOf } from "./setup.mjs";
+import { makeHost, REAL, startModule, textOf, trapNext } from "./setup.mjs";
 
 const MB = 1024 * 1024;
 const skip = REAL ? false : "needs the real module: set CORE_WASM";
@@ -58,7 +58,7 @@ test("a trap on a 16 MB project: the journal plays in under two seconds", { skip
 	host.open(text, { as: "alone" });
 	for (let i = 0; i < 100; i++) host.run(`Step ${i}`, [rename(`c${i}`, `name ${i}`)], "forced");
 	const before = textOf(host);
-	host.via = { export: "core_check_trap", more: [1] };
+	trapNext(host, 1);
 	const from = performance.now();
 	const trapped = host.run("Trapped", [rename("c200", "trapped")], "forced");
 	const took = performance.now() - from;

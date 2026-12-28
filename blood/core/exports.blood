@@ -31,8 +31,9 @@ pub fn answer(handle: u64, mut out: [u8]) -> u32 {
     n.to_u32()
 }
 
-/// The build only keeps exports that its entry calls. So this is the entry, and it runs every export
-/// once on a throwaway session when `keep` is 1.
+/// The entry. It runs every function once on a throwaway session when `keep` is 1. A function for
+/// checks only does not belong in this package: every `@export` of a package is in its module,
+/// whatever the entry reaches. The checks have `corecheck`.
 @export("core_root")
 pub fn root(keep: u32) -> u32 {
     if keep == 1 {

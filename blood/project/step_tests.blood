@@ -285,6 +285,85 @@ test "a drag goes on over another writer's step, and is one step in the end" {
     assert start_of(r.log.project, "c-image") == 120000 && start_of(r.log.project, "c-compound") == 240000 && agree(r)
 }
 
+/// Cuts a clip that plays from 0 to 120000 at `time`, as a tab does that sees it whole: the clip gets
+/// shorter, and a new one plays the rest.
+priv fn split(id: str, rest: str, time: i64) -> Vec<Edit> {
+    [
+        Edit.set_clip("s-main", id, .Duration(at(time))),
+        Edit.insert_clip("s-main", "t-main", Clip { id: rest.clone(), content: .Image("m"), start: at(time), duration: at(120000 - time) }, .None),
+    ]
+}
+
+priv fn length_of(p: Project, id: str) -> i64 {
+    let s = p.scene("s-main") ?? return -1
+    let c = s.clip(id) ?? return -1
+    c.duration.ticks
+}
+
+/// No clip of the track plays while another one of it does.
+priv fn all_apart(p: Project, track: str) -> bool {
+    let s = p.scene("s-main") ?? return false
+    let t = s.track(track) ?? return false
+    for a in t.clips {
+        for b in t.clips {
+            if a.id != b.id && a.start < b.end() && b.start < a.end() { return false }
+        }
+    }
+    true
+}
+
+test "two tabs cut one clip at different times: the second cut is refused, and no clip lies on another" {
+    let r = room(samples.EVERYTHING, 2)?
+    r.log.keep_apart = true
+    assert all_apart(r.log.project, "t-main")
+    assert act(mut r.sides[0], "Split", split("c-video", "rest-0", 40000), .Forced)
+    assert act(mut r.sides[1], "Split", split("c-video", "rest-1", 80000), .Forced)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 1, overwrote: [] })
+    // Field by field the second cut fits: a forced step may write over the length. Then the clip would
+    // play to 80000 again, and on the rest the first tab cut off at 40000.
+    assert serve(mut r, 1) == .Some(.Refused { at: 0, why: .Over { clip: "c-video", other: "rest-0" }, by: .Some("w0"), now: "" })
+    settle(mut r)
+    assert agree(r) && all_apart(r.log.project, "t-main")
+    assert told(r.sides[1]).contains("refused: Split: clip \"c-video\" would lie on clip \"rest-0\" of its track") && told(r.sides[0]) == ""
+    assert name_of(r.log.project, "rest-1") == "(gone)" && length_of(r.log.project, "c-video") == 40000
+    // The second tab sees the cut of the first now, and cuts the rest.
+    assert act(mut r.sides[1], "Split", [Edit.set_clip("s-main", "rest-0", .Duration(at(40000))), Edit.insert_clip("s-main", "t-main", Clip { id: "rest-1", content: .Image("m"), start: at(80000), duration: at(40000) }, .None)], .Forced)
+    assert serve(mut r, 1) == .Some(.Accepted { number: 2, overwrote: [] })
+    settle(mut r)
+    assert agree(r) && all_apart(r.log.project, "t-main")
+}
+
+test "two writers move different clips to one free place: the second is refused and told whose clip is there" {
+    let r = room(samples.EVERYTHING, 2)?
+    r.log.keep_apart = true
+    assert act(mut r.sides[0], "Move", [start("c-stream", 400000)], .Forced)
+    assert act(mut r.sides[1], "Move", [start("c-library", 420000)], .Strict)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 1, overwrote: [] })
+    assert serve(mut r, 1) == .Some(.Refused { at: 0, why: .Over { clip: "c-library", other: "c-stream" }, by: .Some("w0"), now: "" })
+    settle(mut r)
+    assert agree(r) && all_apart(r.log.project, "t-audio") && start_of(r.log.project, "c-library") == 120000
+}
+
+test "clips that lay on each other in the file can still be changed, but not put on a third" {
+    let r = room(samples.EVERYTHING, 1)?
+    // A log that is fed by hand takes it: an older file can have it.
+    assert act(mut r.sides[0], "Move", [start("c-video", 7)], .Strict)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 1, overwrote: [] })
+    settle(mut r)
+    assert !all_apart(r.log.project, "t-main")
+    r.log.keep_apart = true
+    assert act(mut r.sides[0], "Move", [start("c-video", 9), rename("c-image", "under it")], .Strict)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 2, overwrote: [] })
+    assert act(mut r.sides[0], "Move", [start("c-video", 130000)], .Strict)
+    assert serve(mut r, 0) == .Some(.Refused { at: 0, why: .Over { clip: "c-video", other: "c-compound" }, by: .None, now: "" })
+    settle(mut r)
+    // A step may pass through such a place: what counts is where it ends.
+    assert act(mut r.sides[0], "Swap", [start("c-video", 130000), start("c-video", 0)], .Strict)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 3, overwrote: [] })
+    settle(mut r)
+    assert agree(r) && all_apart(r.log.project, "t-main") && start_of(r.log.project, "c-video") == 0
+}
+
 test "a step sent twice is taken once, and a gap is asked for again" {
     let r = room(samples.EVERYTHING, 1)?
     assert act(mut r.sides[0], "One", [rename("c-image", "1")], .Strict)

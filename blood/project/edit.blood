@@ -74,6 +74,9 @@ pub enum Refused {
     Changed { what: str }
     /// A step that doesn't say what it replaces can't be checked.
     NoWas
+    /// A step would leave the clip `clip` on the clip `other` of its track. Only a log that keeps clips
+    /// apart answers this (`log.blood`).
+    Over { clip: str, other: str }
     /// The edit can't be written down, so no other writer could apply it.
     Unwritable { why: str }
 }
@@ -90,6 +93,7 @@ pub fn Refused.message(r: Refused) -> str {
         .MainStays => "the main track stays where it is",
         .Changed(what) => "$what changed in the meantime",
         .NoWas => "the step doesn't say what it replaces",
+        .Over { clip, other } => "clip \"$clip\" would lie on clip \"$other\" of its track",
         .Unwritable(why) => "the edit can't be written: $why",
     }
 }
