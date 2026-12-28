@@ -59,7 +59,7 @@ const more = await answer(reply, { film, message, bytes: async (name) => (await 
 
 **`spots`**: where one stands at a named part of a model, or at an empty of it: `{ "hall.Stage": [x, y, z] }` in pixels of the scene, as the clip stands at `from`.
 
-**`points`**: the middle of a part of a model, 20 times a second, in seconds and pixels of the scene, and of a part that is no hand also how wide and high it is.
+**`points`**: the middle of a part of a model, 20 times a second, in seconds and pixels of the scene, and of a part that is no hand also how wide, high and deep it is.
 
 **`boxes`**: how large a thing is as it stands at `from`: `{ "car": [x0, y0, z0, x1, y1, z1] }` in pixels of the scene.
 

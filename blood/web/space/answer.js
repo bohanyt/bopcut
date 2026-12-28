@@ -70,7 +70,7 @@ const HAND = /^(Hand|Forearm|Arm)[RL]$/;
 /**
  * `{ "ann.HandR": [[second, x, y, z], …] }`: the middle of each part, in seconds and pixels of the scene, y down and z
  * towards the viewer. Of other parts than hands it is the middle of the box around all of it as it stands in the scene,
- * and after it come how wide that is from whichever side it is wider, and how high.
+ * and after it come how wide that is along x, how high, and how deep along z.
  */
 async function pointsOf({ of, from, until }, { film, bytes }) {
 	if (!(until >= from)) throw Error(`"until" (${until} s) is before "from" (${from} s).`);
@@ -101,7 +101,7 @@ async function pointsOf({ of, from, until }, { film, bytes }) {
 					const hasBox = box && !box.isEmpty();
 					const { x, y, z } = hasBox ? box.getCenter(new THREE.Vector3()) : middleOf(part, model.parts);
 					const size = hasBox ? box.getSize(new THREE.Vector3()) : null;
-					out[name].push([second, x / unit, -y / unit, z / unit, ...(size ? [Math.max(size.x, size.z) / unit, size.y / unit] : [])].map((value) => Math.round(value * 1000) / 1000));
+					out[name].push([second, x / unit, -y / unit, z / unit, ...(size ? [size.x / unit, size.y / unit, size.z / unit] : [])].map((value) => Math.round(value * 1000) / 1000));
 				}
 				holder.clear();
 			}
