@@ -295,7 +295,7 @@ test("calls the module made itself are kept as the host's own: in the journal, a
 		return [call, tab.module.call(call)];
 	};
 	const run = (label, edit) => inside("run", { label, mode: "forced" }, JSON.stringify([edit]));
-	const one = tab.made(...run("Inside", rename("c0", "inside")));
+	const one = tab.made(...run("From inside", rename("c0", "inside")));
 	assert.equal(one.ok, true);
 	assert.equal(one.send.length, 1);
 	assert.equal(tab.pending.size, 1);
