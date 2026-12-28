@@ -111,7 +111,7 @@ Every message may name a `scene`; without it the open one is meant.
 
 A flag or a number in quotes counts (`"ripple":"false"`, `"at":"3.5"`). Any other value of the wrong kind is refused by the name of its field, as `"ripple" is true or false, as "ripple":true.`: it is never read as if the field were not there.
 
-- **`ripple`:** `true` closes the gap an operation leaves on its track, `false` leaves it. Without it the project's own setting counts: where gaps on the main track close by themselves, they close for an agent too. In such a project the server refuses a step that leaves a gap on the main track.
+- **`ripple`:** `true` closes the gap an operation leaves on its track, `false` leaves it. Without it the project's own setting counts: where gaps on the main track close by themselves, they close for an agent too. The server refuses a step that leaves a gap on that track only when somebody else changed the project meanwhile; the server's side for agents then makes it again on what is there.
 - **`over`:** an operation that would change what a person set on an agent's clip is refused, and the line names the setting. Send the same message with `"over":true` to change it anyway.
 - **`clips`:** a list of ids, one id, or ids with commas in one text. `clip` names one.
 - **`now`:** the server tells these operations the date and time, for what gets a date (a new scene, a note). The module has no clock. `wants.txt` says what the server fills in: `now` for all, and for `place` and `transform` the facts of the file (`kind`, `length`, `width`, `height`), so `"fill":true` needs nothing more for a file of the project (`media/README.md`).

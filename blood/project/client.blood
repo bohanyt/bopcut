@@ -30,6 +30,8 @@ priv struct Waiting {
     mode: Mode
     origin: Origin
     base: u64
+    /// The count of the oldest step that waited when it was made, 0 for none.
+    after: u64
     /// Its edits, and what it says it replaces, as JSON lists. They are sent as they are.
     edits: str
     wire_back: str
@@ -102,7 +104,8 @@ priv fn Client.keep(mut c: Client, label: str, mode: Mode, move origin: Origin, 
     c.next += 1
     if origin is .Fresh { history_did(mut c.history, Kept { id: step_id(c.writer, seq), label: label.clone(), edits: edits.clone(), back: wire_back.clone() }) }
     if c.alone { return seq }
-    c.waiting.push(Waiting { seq, label: label.clone(), mode, origin, base: c.seen, edits, wire_back, was, back, applied: true })
+    let after: u64 = if c.waiting.is_empty() { 0 } else { c.waiting[0].seq }
+    c.waiting.push(Waiting { seq, label: label.clone(), mode, origin, base: c.seen, after, edits, wire_back, was, back, applied: true })
     seq
 }
 
@@ -119,7 +122,7 @@ pub fn Client.unanswered_from(c: Client, seq: u64) -> Vec<Sent> {
 }
 
 priv fn waiting_text(writer: str, w: Waiting) -> str {
-    step_text(Step { writer: writer.clone(), seq: w.seq, base: w.base, label: w.label.clone(), mode: w.mode, origin: w.origin.clone() }, w.edits, w.wire_back)
+    step_text(Step { writer: writer.clone(), seq: w.seq, base: w.base, after: w.after, label: w.label.clone(), mode: w.mode, origin: w.origin.clone() }, w.edits, w.wire_back)
 }
 
 /// Takes the writer's last step back, as a new step. Nothing when there is none. When what the step made
@@ -346,7 +349,7 @@ pub fn Client.take_up(mut c: Client, text: str) -> Outcome fails { BadStep } {
     if s.seq >= c.next { c.next = s.seq + 1 }
     let at = c.waiting.len()
     c.waiting.push(Waiting {
-        seq: s.seq, label: s.label.clone(), mode: s.mode, origin: s.origin.clone(), base: s.base
+        seq: s.seq, label: s.label.clone(), mode: s.mode, origin: s.origin.clone(), base: s.base, after: s.after
         edits, wire_back, was: was_of(s.back), back: [], applied: false
     })
     c.replay(at)
