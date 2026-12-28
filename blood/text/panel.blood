@@ -107,7 +107,7 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let sheet = Sheet { rows: [], id: (field_text(ask, "lang")? ?? "en") == "id" }
     let ids = picked(ask, s)?
-    if (field_text(ask, "place")? ?? "bin") == "settings" { if !ids.is_empty() { settings_sheet(mut sheet, p, s, ids, shelf_in(ask)?) } } else { bin_sheet(mut sheet, p, s) }
+    if (field_text(ask, "place")? ?? "bin") == "settings" { if !ids.is_empty() { settings_sheet(mut sheet, p, s, ids, shelf_in(ask)?, wardrobe(ask, p)) } } else { bin_sheet(mut sheet, p, s, wardrobe(ask, p)) }
     let v = feature.Values.new()
     v.json("parts", "[${std.text.join(sheet.rows, ",")}]")
     feature.says(v)
@@ -120,7 +120,7 @@ priv fn picked(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { Stop
     in_time(s, { c => is_text(c) && ids.contains(c.id) })
 }
 
-priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene) {
+priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there: Wardrobe) {
     let add = sheet.say("Add text", "Tambah teks")
     let title = sheet.say("Add title", "Tambah judul")
     sheet.button("add", add, true)
@@ -136,7 +136,7 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene) {
     listen_parts(mut sheet, p, s)
     if has { count_part(mut sheet, s, in_time(s, { c => is_caption(c) })) }
     sheet.title("styles", "Text styles", "Gaya teks")
-    style_parts(mut sheet, p, "")
+    style_parts(mut sheet, there, "")
     let more = sheet.say("Templates and more", "Template dan lainnya")
     sheet.put("more", "more", more, feature.Values.new())
     for d in DESIGNS { sheet.button("template:${d.id}", titled(d.id.replace("-", " ")), true) }
@@ -144,9 +144,9 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene) {
         let fillers = sheet.say("Take out \"umm\"", "Buang kata \"eh\"")
         sheet.button("fillers", fillers, true)
     }
-    for name in saved_names(p) {
-        let label = sheet.say("Delete style ${name}", "Hapus gaya ${name}")
-        sheet.button("forget:${name}", label, true)
+    for one in there.saved {
+        let label = sheet.say("Delete style ${one.name}", "Hapus gaya ${one.name}")
+        sheet.button("forget:${one.name}", label, true)
     }
     sheet.put("end", "end", "", feature.Values.new())
 }
@@ -217,9 +217,9 @@ priv fn count_part(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
 }
 
 /// A tile for each style, those of the person first. `worn` is the one the text has.
-priv fn style_parts(mut sheet: Sheet, p: project.Project, worn: str) {
-    for name in all_styles(p) {
-        let look = if saved_style(p, name) is .Some(own) { own } else { starter(name) ?? project.Params.new() }
+priv fn style_parts(mut sheet: Sheet, there: Wardrobe, worn: str) {
+    for name in style_names(there) {
+        let look = if saved_look(there, name) is .Some(own) { own } else { starter(name) ?? project.Params.new() }
         let v = with_side(if worn == name { "now" } else { "" })
         v.json("look", look_drawn(look))
         // Two words, since the second one is drawn as the one that is said.
@@ -314,7 +314,7 @@ priv fn has_shadow(c: project.Clip, below: bool) -> bool {
     amount_of(c, "shadow.opacity") > 0.0 && down == below
 }
 
-priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, shelf: Shelf) {
+priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, shelf: Shelf, there: Wardrobe) {
     let c = s.clip(ids[0]) ?? return
     let spoken = is_caption(c)
     let frame = frame_of(p, s)
@@ -330,10 +330,10 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, i
         sheet.put("text", "reach", hint, with_side("quiet"))
     }
     let font = word_of(c, "fontFamily")
-    let names = shelf.names()
+    let names = shelf_names(shelf)
     if !names.contains(font) { names.insert(0, font.clone()) catch { NotFound => {} } }
     sheet.choice("font", sheet.say("Font", "Font"), font, [Item { key: name.clone(), en: name.clone(), id: name.clone() } for name in names], true)
-    if !shelf.has(font) {
+    if !is_on_shelf(shelf, font) {
         let gone = if shelf.is_told { sheet.say("${font} is not here. This text is shown in ${PLAIN}.", "${font} tidak ada di sini. Teks ini tampil dengan ${PLAIN}.") } else { sheet.say("${font} does not come with the editor. Where it is missing, this text is shown in ${PLAIN}.", "${font} bukan font bawaan. Kalau tidak ada, teks ini tampil dengan ${PLAIN}.") }
         sheet.put("text", "fontGone", gone, with_side("quiet"))
     }
@@ -352,7 +352,7 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, i
         sheet.pick("place:${spot.key}", label, (y - spot_down(c, spot.key, frame)).abs() <= 1.0)
     }
     sheet.title("styles", "Text styles", "Gaya teks")
-    style_parts(mut sheet, p, c.params.text(WORN) ?? "")
+    style_parts(mut sheet, there, c.params.text(WORN) ?? "")
     sheet.title("animation", "Animation", "Animasi")
     let comes = sheet.say("In", "Masuk")
     sheet.choice("in", comes, word_of(c, "animation.in"), ways("animation.in"), false)

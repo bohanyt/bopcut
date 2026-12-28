@@ -7,7 +7,42 @@ const report = { ready: false };
 window.check = report;
 window.addEventListener("error", (e) => (report.error ??= String(e.message)));
 
+const canvas = document.getElementById("film");
 const ink = document.getElementById("exact").getContext("2d");
+
+// The software card of the checks shows nothing on the canvas itself, so each picture is copied from its texture right
+// after it was drawn. For that the canvas gets one more use.
+let device = null;
+const { configure } = GPUCanvasContext.prototype;
+GPUCanvasContext.prototype.configure = function (settings) {
+	if (this.canvas === canvas) device = settings.device;
+	return configure.call(this, { ...settings, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+};
+async function pixels() {
+	const texture = canvas.getContext("webgpu").getCurrentTexture();
+	const { width, height, format } = texture;
+	const row = Math.ceil((width * 4) / 256) * 256;
+	const buffer = device.createBuffer({ size: row * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+	const encoder = device.createCommandEncoder();
+	encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: row }, [width, height]);
+	device.queue.submit([encoder.finish()]);
+	await buffer.mapAsync(GPUMapMode.READ);
+	const from = new Uint8Array(buffer.getMappedRange());
+	const image = new ImageData(width, height);
+	for (let y = 0; y < height; y++) image.data.set(from.subarray(y * row, y * row + width * 4), y * width * 4);
+	buffer.destroy();
+	if (format.startsWith("bgra")) for (let i = 0; i < image.data.length; i += 4) [image.data[i], image.data[i + 2]] = [image.data[i + 2], image.data[i]];
+	const flat = new OffscreenCanvas(width, height);
+	flat.getContext("2d").putImageData(image, 0, 0);
+	const bytes = new Uint8Array(await (await flat.convertToBlob()).arrayBuffer());
+	let text = "";
+	for (let i = 0; i < bytes.length; i += 4096) text += String.fromCharCode(...bytes.subarray(i, i + 4096));
+	return btoa(text);
+}
+/** Every picture the preview has shown since the film was opened or changed, as a PNG. */
+let shown = [];
+const told = ({ kind }) => kind === "picture" && shown.push(pixels());
+report.pictures = () => Promise.all(shown);
 let wasm = null;
 let show = null;
 let film = null;
@@ -19,11 +54,13 @@ report.open = async (text) => {
 		wasm = instance.exports;
 	}
 	film = openFilm(wasm, text, { files: [] });
-	show = await Show.open({ canvas: document.getElementById("film"), film, address: () => null });
+	shown = [];
+	show = await Show.open({ canvas, film, address: () => null, told });
 };
 report.at = (seconds) => show.at(seconds);
 report.edit = (text) => {
 	film.open(text);
+	shown = [];
 	show.changed();
 };
 report.own = (list) => fonts.own(list);

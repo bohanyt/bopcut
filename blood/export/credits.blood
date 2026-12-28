@@ -1,0 +1,70 @@
+/// Whose sounds and pictures a video has to name: the lines for its description. What is known of a file comes with
+/// the message, as `"credit":{"licence","licenceUrl","by","title","page"}` in `"media"`.
+namespace export
+
+/// A line for each file that is seen or heard and whose licence asks for a name, in the order they come. Those
+/// without a licence are the person's own.
+priv fn credit_lines(ask: std.json.DocNode, files: Vec<File>) -> Vec<str> {
+    let out: Vec<str> = []
+    let list = ask.get("media") ?? return out
+    if !list.is_array() { return out }
+    for f in files {
+        if f.is_address { continue }
+        let items = list.elems()
+        while items.next(list) is .Some(n) {
+            if word_of(n, "id") != f.id { continue }
+            let credit = n.get("credit") ?? break
+            let line = credit_line(credit)
+            if !line.is_empty() && !out.contains(line) { out.push(line) }
+            break
+        }
+    }
+    out
+}
+
+priv fn word_of(n: std.json.DocNode, key: str) -> str {
+    let read = feature.text(n, key) catch { _wrong => .None }
+    (read ?? "").trim()
+}
+
+/// `"Rain" by Ana, https://…, CC BY 4.0 https://…`. Empty when nobody has to be named.
+priv fn credit_line(c: std.json.DocNode) -> str {
+    let licence = licence_name(word_of(c, "licence"), word_of(c, "licenceUrl"))
+    if licence.is_empty() { return "" }
+    let title = word_of(c, "title")
+    let out = "\"${if title.is_empty() { "Untitled" } else { title }}\""
+    let by = word_of(c, "by")
+    if !by.is_empty() { out = "${out} by ${by}" }
+    let page = word_of(c, "page")
+    if !page.is_empty() { out = "${out}, ${page}" }
+    out = "${out}, ${licence}"
+    let url = word_of(c, "licenceUrl")
+    if !url.is_empty() { out = "${out} ${url}" }
+    out
+}
+
+/// "CC BY-SA 4.0", with the version its address has. Empty for one that asks for no name, and where none is known.
+priv fn licence_name(licence: str, url: str) -> str {
+    let low = licence.lower().replace("_", "-").replace("cc ", "").replace("cc-", "")
+    if low.is_empty() || low.starts_with("cc0") || low == "pdm" || low.contains("public domain") { return "" }
+    if low != "by" && !low.starts_with("by-") && !low.starts_with("by ") { return licence.clone() }
+    if low.contains(" ") { return "CC ${low.upper()}" }
+    for part in std.text.split(url, "/") {
+        let raw: [u8] = part
+        if raw.len() == 3 && raw[1] == '.' { return "CC ${low.upper()} ${part}" }
+    }
+    "CC ${low.upper()}"
+}
+
+/// The lines by themselves, to be copied.
+priv fn list_credits(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "from to media")?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let part = part_of(ask, s, p.settings.fps)?
+    let facts = facts_in(ask)?
+    let files = files_of(shown_in(p, s, part), picture.sounds_in(p, s.id, part.from, part.to, for_picture(facts)))
+    let lines = credit_lines(ask, files)
+    let v = feature.Values.new()
+    v.count("credits", lines.len())
+    .Says { values: v.done(), text: if lines.is_empty() { "Nothing in this video has to be named, as far as its files say." } else { std.text.join(lines, "\n") } }
+}

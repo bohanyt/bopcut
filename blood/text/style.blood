@@ -1,6 +1,6 @@
 /// Styles with a name: the six there always are ("Bold" and so on), and those saved in the data of the project,
 /// as "text.saved.NAME". A project from before has them as settings of clips: they are read there too, what the project
-/// has counts, and the next change brings them over. The clips stay as they are.
+/// has counts, and the next change brings them over. The clips stay as they are. Those of every project: `own.blood`.
 namespace text
 
 priv const STARTERS: [str; 6] = ["bold", "outline", "box", "keyword", "pop", "title"]
@@ -102,6 +102,11 @@ priv fn saved_text(p: project.Project, name: str) -> Option<str> {
 
 priv fn saved_style(p: project.Project, name: str) -> Option<project.Params> {
     let text = saved_text(p, name) ?? return .None
+    look_read(text)
+}
+
+/// A look as it was saved.
+priv fn look_read(text: str) -> Option<project.Params> {
     let doc = std.json.Doc.parse(text) catch { _bad => return .None }
     // What the file has, which another version may have written: a setting that is none any more is left out.
     let out = project.Params.new()
@@ -126,37 +131,26 @@ priv fn chosen_style(p: project.Project) -> Option<str> {
     if saved_style(p, name).is_some() || starter(name).is_some() { .Some(name) } else { .None }
 }
 
-priv fn style_named(p: project.Project, name: str) -> project.Params fails { Stop } {
-    if saved_style(p, name) is .Some(own) { return own.clone() }
-    if starter(name) is .Some(look) { return look.clone() }
-    fail stop("There is no style \"${name}\". Send one of: ${std.text.join(all_styles(p), ", ")}.")
-}
-
-priv fn all_styles(p: project.Project) -> Vec<str> {
-    let names = saved_names(p)
-    for name in STARTERS { if !names.contains(titled(name)) { names.push(titled(name)) } }
-    names
-}
-
 /// The look a message asks for: a style by its name, settings in `"style"`, and the short names, the later over the earlier.
 priv struct Asked { name: str, look: project.Params, own: project.Params }
 
 /// `usual` is the style when the message has none. With `"style":{…}` it has one of its own, and gets no other.
 priv fn asked_look(ask: std.json.DocNode, p: project.Project, usual: str) -> Asked fails { Stop } {
     let name = usual.clone()
+    let there = wardrobe(ask, p)
     let own = project.Params.new()
     if ask.get("style") is .Some(n) {
         if n.as_str() is .Some(given) { name = given.clone() } else if n.is_object() {
             name = ""
             own = look_of(n, true)?
-        } else { fail stop("\"style\" is the name of a style, as \"Bold\", or settings, as {\"color\":\"#ffffff\"}. There are: ${std.text.join(all_styles(p), ", ")}.") }
+        } else { fail stop("\"style\" is the name of a style, as \"Bold\", or settings, as {\"color\":\"#ffffff\"}. There are: ${std.text.join(style_names(there), ", ")}.") }
     }
-    let look = if name.is_empty() { project.Params.new() } else { style_named(p, name)? }
-    if saved_style(p, name).is_none() { name = titled(name.lower()) }
+    let look = if name.is_empty() { project.Params.new() } else { style_named(there, name)? }
+    if saved_look(there, name).is_none() { name = titled(name.lower()) }
     wear(mut own, look_of(ask, false)?, false)
     if own.text("fontFamily") is .Some(given) {
         let shelf = shelf_in(ask)?
-        own.set("fontFamily", .Text(shelf.written(given)))
+        own.set("fontFamily", .Text(as_written(shelf, given)))
     }
     Asked { name, look, own }
 }
@@ -173,7 +167,7 @@ priv fn restyle(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let ids = texts_of(ask, s)?
     let asked = asked_look(ask, p, "")?
-    if asked.name.is_empty() && asked.own.is_empty() { fail stop("Send \"style\" with a name (${std.text.join(all_styles(p), ", ")}), or settings, as {\"size\":7,\"color\":\"#ffffff\"}.") }
+    if asked.name.is_empty() && asked.own.is_empty() { fail stop("Send \"style\" with a name (${std.text.join(style_names(wardrobe(ask, p)), ", ")}), or settings, as {\"size\":7,\"color\":\"#ffffff\"}.") }
     let look = asked.look.clone()
     wear(mut look, asked.own, false)
     if !asked.name.is_empty() { look.set(WORN, .Text(asked.name.clone())) }
@@ -206,11 +200,12 @@ priv fn dressed(p: project.Project, s: project.Scene, ids: Vec<str>, look: proje
 /// The names there are, the one new captions get, and the fonts that are here.
 priv fn list_styles(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
     let v = feature.Values.new()
-    v.json("saved", "[${std.text.join([feature.quoted(n) for n in saved_names(p)], ",")}]")
+    let there = wardrobe(ask, p)
+    v.json("saved", "[${std.text.join([feature.quoted(x.name) for x in there.saved], ",")}]")
     v.json("starters", "[${std.text.join([feature.quoted(titled(n)) for n in STARTERS], ",")}]")
-    if chosen_style(p) is .Some(name) { v.text("default", name) }
+    if chosen_of(there) is .Some(name) { v.text("default", name) }
     let shelf = shelf_in(ask)?
-    v.json("fonts", "[${std.text.join([feature.quoted(n) for n in shelf.names()], ",")}]")
+    v.json("fonts", "[${std.text.join([feature.quoted(n) for n in shelf_names(shelf)], ",")}]")
     feature.says(v)
 }
 
@@ -245,10 +240,16 @@ priv fn save_style(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     let same = if p.data.get_view("${SAVED}${name}") is .Some(.Json(old)) { old == json } else { false }
     if !same { edits.push(project.Edit.set_data("${SAVED}${name}", .Some(.Json(json)))) }
     let usual = field_flag(ask, "default")?
-    if usual is .Some(on) { if on { edits.append_move(choose(p, name)) } else if (chosen_style(p) ?? "") == name { edits.append_move(choose(p, "")) } }
+    if usual is .Some(on) { if on { edits.append_move(choose(p, name)) } else if (chosen_of(wardrobe(ask, p)) ?? "") == name { edits.append_move(choose(p, "")) } }
+    let kept = library_of(ask)
+    if kept.saved.find_index({ x => x.name == name }) is .Some(i) { kept.saved[i].look = json.clone() } else {
+        if kept.saved.len() >= MOST_KEPT { fail stop("There are ${MOST_KEPT} saved styles already. Take one away first, as {\"do\":\"text.forget\",\"name\":\"${kept.saved[0].name}\"}.") }
+        kept.saved.push(Kept { name: "${name}", look: json.clone() })
+    }
+    if usual is .Some(on) { if on { kept.usual = "${name}" } else if kept.usual == name { kept.usual = "" } }
     let v = feature.Values.new()
     v.text("style", name)
-    step(ask, p, "Save style", move edits, v)?
+    kept_step(ask, p, "Save style", move edits, v, kept)?
 }
 
 /// Makes `name` the style that new texts get. Without a name there is none.
@@ -272,17 +273,23 @@ priv fn brought_over(p: project.Project, but: str) -> Vec<project.Edit> {
 /// Takes a saved style away. The texts that have its look keep it.
 priv fn forget_style(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
     check_names(ask, "name", false)?
-    let names = saved_names(p)
+    let names: Vec<str> = [x.name.clone() for x in wardrobe(ask, p).saved]
     let have = if names.is_empty() { "There are no saved styles: text.save makes one." } else { "Send one of: ${std.text.join(names, ", ")}." }
     let name = field_text(ask, "name")? ?? fail stop("\"name\" is missing. ${have}")
     if !names.contains(name) { fail stop("There is no saved style \"${name}\". ${have}") }
-    let edits = brought_over(p, name)
-    let on_clip = false
-    each_on_clips(p) { other, _ => if other == name { on_clip = true } }
-    let left: Option<project.Value> = if on_clip { .Some(.Json("${FORGOTTEN}")) } else { .None }
-    edits.push(project.Edit.set_data("${SAVED}${name}", move left))
+    let edits: Vec<project.Edit> = []
+    if saved_names(p).contains(name) {
+        edits = brought_over(p, name)
+        let on_clip = false
+        each_on_clips(p) { other, _ => if other == name { on_clip = true } }
+        let left: Option<project.Value> = if on_clip { .Some(.Json("${FORGOTTEN}")) } else { .None }
+        edits.push(project.Edit.set_data("${SAVED}${name}", move left))
+    }
     if (chosen_style(p) ?? "") == name { edits.append_move(choose(p, "")) }
     let v = feature.Values.new()
     v.text("forgotten", name)
-    step(ask, p, "Forget style", move edits, v)?
+    let kept = library_of(ask)
+    kept.saved.retain({ x => x.name != name })
+    if kept.usual == name { kept.usual = "" }
+    kept_step(ask, p, "Forget style", move edits, v, kept)?
 }

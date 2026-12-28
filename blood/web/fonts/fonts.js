@@ -126,9 +126,11 @@ export class Fonts {
 	/** Null when the letters of this family are drawn in it, else the font they are drawn in. */
 	instead(family) {
 		const key = keyOf(family);
-		const faces = this.#shipped.has(key) || [...this.#own.values()].some((one) => keyOf(one.family) === key);
-		const isBroken = faces && [...(this.#set ?? [])].filter((face) => keyOf(face.family.replace(/^["']|["']$/g, "")) === key).every((face) => face.status === "error");
-		if (faces ? !isBroken : this.#isInstalled(family)) return null;
+		const isOurs = this.#shipped.has(key) || [...this.#own.values()].some((one) => keyOf(one.family) === key);
+		const now = isOurs ? [...(this.#set ?? [])].filter((face) => keyOf(face.family.replace(/^["']|["']$/g, "")) === key).map(({ status }) => status) : [];
+		// Only the files whose letters are needed are fetched: the others say nothing.
+		const isBroken = now.includes("error") && !now.includes("loaded");
+		if (isOurs ? !isBroken : this.#isInstalled(family)) return null;
 		return this.#isInstalled(PLAIN) ? PLAIN : "the plain font of this computer";
 	}
 }

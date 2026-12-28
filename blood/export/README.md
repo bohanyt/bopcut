@@ -17,17 +17,18 @@ Each may name a `scene`. `from` and `to` are seconds of the timeline, on whole f
 | `export.plan` | `as` (`mp4`, `webm`, `gif`, `wav`), `from`, `to`, `size`, `fps`, `quality`, `bitrate`, `preview`, `sound`, `loudness`, `subtitles`, `title`, `name`; for a GIF `width`, `fps`, `colors`, `loop`; `media`, `allowMissing`, `limit`, `pace` | The plan, and one line about it |
 | `export.presets` | | Sizes, frame rates, qualities, GIF widths, loudness, and how much a device draws |
 | `export.picture` | `at`, `size`, `transparent`, `name`, `media`, `allowMissing` | The plan of a PNG of one moment. Without `at` the scene has to be a still picture |
+| `export.credits` | `from`, `to`, `media` | Lines that name whose sounds and pictures are in it, for the description |
 | `export.chapters` | `from`, `to`, `title` | Lines for the description of the video, from notes as `Chapter: The fight` |
 
 What the project doesn't hold comes with the message, from who has it:
 
-- `media`: `[{"id","name","missing","light","width","height","silent","moves","model"}]`. `missing` is a file that is not here, `light` one that is here only as a small copy.
+- `media`: `[{"id","name","missing","light","width","height","silent","moves","model","credit"}]`. `missing` is a file that is not here, `light` one that is here only as a small copy.
 - `words`: `{"file id":[["Hello",0.5,0.8]]}` in seconds of the file, also after the first line of the message. Only then are cut words found.
 - `texts`: `{"clip id":[width,height]}` in pixels of the frame, from who measures letters. Without it the size is worked out from the number of letters.
 - `fonts`: `["My Font"]`, the font families that are here besides those of the editor.
 - `limit`: the most pixels on a side that this computer draws.
 
-**The plan** has `ticks` (from and to, exact), `width`, `height`, `scale` (what the frame is multiplied with), `fps` as a fraction, `frames`, `video` (the codec) with `bitrate`, `sound` (or `false`), `media` (what shows and what is heard), about how many `bytes`, and the name of the `file`. `subtitles` is the message of `text` that writes the file. `chapters` and `emptyStart` are there when there are any.
+**The plan** has `ticks` (from and to, exact), `width`, `height`, `scale` (what the frame is multiplied with), `fps` as a fraction, `frames`, `video` (the codec) with `bitrate`, `sound` (or `false`), `media` (what shows and what is heard), about how many `bytes`, and the name of the `file`. `subtitles` is the message of `text` that writes the file. `chapters`, `credits` and `emptyStart` are there when there are any: a page shows the first two after the export, to be copied.
 
 **A size** is the shorter side of the frame: 1080 is 1080 x 1920 for a tall one. A larger one than the frame draws texts sharper; a recording gets no better. A bitrate goes with the number of pixels to the power of 0.95, doubles over 30 frames a second, and is 0.6 of it for WebM.
 
@@ -53,6 +54,7 @@ What the project doesn't hold comes with the message, from who has it:
 | A picture of a scene, or of one moment (#2281) | `still_tests` "a scene of images and texts", "a scene that is no picture" |
 | Subtitles without words that were trimmed off (#2280) | `text.subtitles` writes them; `plan_tests` "subtitles are the message" |
 | Chapters, also of a part | `chapters_tests` |
+| Whose sounds and pictures have to be named, also of a part | `credits_tests` |
 | Names of files, also on Windows | `plan_tests` "names of files" |
 | The same plan each time | `plan_tests` "the usual export" |
 | The guides for agents | `guide_tests` runs each of their lines |
@@ -66,7 +68,7 @@ Not in this package:
 | Whether the computer has a codec, how long it takes | Only the browser knows. `limit` and `bytes` are here |
 | Sounds covered by others (#2277) | That needs the sound itself, not its place |
 | A full disk (#2264) | The server writes the file. `bytes` tells it how much |
-| A timeline for other editors, credits | Files of their own, not an export of the video |
+| A timeline for other editors | Files of their own, not an export of the video |
 
 ## Where the rules are from
 

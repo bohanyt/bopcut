@@ -10,20 +10,20 @@ priv struct Voice { clip: project.Clip, around: Vec<project.Clip>, part: Stretch
 priv const DEEPEST: u64 = 8
 
 /// The clip of the scene the voice is heard in: its captions belong to that one.
-fn Voice.owner(v: Voice) -> str { if v.around.is_empty() { v.clip.id.clone() } else { v.around[0].id.clone() } }
+priv fn owner_of(v: Voice) -> str { if v.around.is_empty() { v.clip.id.clone() } else { v.around[0].id.clone() } }
 
 /// The id of the file, empty for a sound of the library.
-fn Voice.file(v: Voice) -> str { if v.clip.media() is .Some(own) { "${own}" } else { "" } }
+priv fn file_of(v: Voice) -> str { if v.clip.media() is .Some(own) { "${own}" } else { "" } }
 
 /// Words of the file as they are heard, in seconds of the timeline.
-fn Voice.said(v: Voice, words: Vec<project.Word>) -> Vec<project.Word> {
+priv fn voice_said(v: Voice, words: Vec<project.Word>) -> Vec<project.Word> {
     let out = said_by(v.clip, words)
     for k in 0..v.around.len() { out = said_by(v.around[v.around.len() - 1 - k], out) }
     out
 }
 
 /// When the voice is over, in seconds of the timeline.
-fn Voice.end(v: Voice) -> f64 {
+priv fn voice_end(v: Voice) -> f64 {
     let at = v.clip.end()
     for k in 0..v.around.len() {
         let c = v.around[v.around.len() - 1 - k]
@@ -33,7 +33,7 @@ fn Voice.end(v: Voice) -> f64 {
 }
 
 /// The second of the file that is heard at a time of the timeline.
-fn Voice.second_at(v: Voice, time: tempo.Time) -> f64 {
+priv fn second_in(v: Voice, time: tempo.Time) -> f64 {
     let at = time
     for c in v.around { at = timeline.media_time(c, at) }
     timeline.media_time(v.clip, at).to_seconds()
@@ -77,7 +77,7 @@ priv fn find_voices(p: project.Project, c: project.Clip, around: Vec<project.Cli
 priv fn files_of(voices: Vec<Voice>) -> Vec<str> {
     let out: Vec<str> = []
     for v in voices {
-        let file = v.file()
+        let file = file_of(v)
         if !file.is_empty() && !out.contains(file) { out.push(file) }
     }
     out
