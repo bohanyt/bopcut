@@ -66,14 +66,21 @@ async function run(name, hasCopies) {
 		const top = all.reduce((a, b) => (a.page + a.card > b.page + b.card ? a : b));
 		console.log(`       ${name}, at most: ${Object.entries(top).map(([key, n]) => `${key} ${typeof n === "number" ? round(n) : n}`).join(", ")}`);
 		out.drag = await ask("drag", { places: Array.from({ length: 60 }, (_, i) => 5 + i * 0.35) });
-		t.check(hasCopies ? out.drag.light > 0.5 * out.drag.all : out.drag.light === 0, `${name}: dragged along the timeline`, `${out.drag.pictures} pictures in 2.4 s, ${out.drag.light} of ${out.drag.all} from a light copy, ${round(out.drag.frameMB)} MB of frames in ${out.drag.decoders} decoders`);
+		// How many pictures come is up to the computer. That the file is left alone meanwhile is not.
+		const isLeft = ({ light, file, large }) => light > 0 && !file.length && large === 0;
+		const told = ({ pictures, seconds, light, all, file, large, frameMB, decoders }) => `${pictures} pictures in ${round(seconds)} s, ${light} of ${all} from a light copy, ${file.length} from the file${hasCopies && file.length ? ` (${file.join(", ")})` : ""}, ${large} frames of it decoded; ${round(frameMB)} MB of frames in ${decoders} decoders`;
+		t.check(hasCopies ? isLeft(out.drag) : out.drag.light === 0, `${name}: dragged along the timeline`, told(out.drag));
 		const calm = [];
 		for (let i = 0; i < 5; i++) calm.push(await ask("calm", film.at(any(i + 300, film.seconds * FPS))));
 		// The same place once more, and the frame after it: the file has them already.
 		const here = any(304, film.seconds * FPS);
 		calm.push(await ask("calm", film.at(here % (CUT * FPS) === CUT * FPS - 1 ? here : here + 1)));
 		t.check(calm.every((one) => one.last?.right && !one.last.isLight && one.own !== null), `${name}: at rest the file itself shows, and the right frame of it`, calm.map((one) => `${one.small === null ? "" : `light after ${round(one.small)} ms, `}itself after ${one.own === null ? "never" : round(one.own)}`).join("; "));
-		if (hasCopies) t.check(calm.at(-1).small === null, "a step to the next frame shows the file at once");
+		if (hasCopies) {
+			t.check(calm.at(-1).small === null, "a step to the next frame shows the file at once");
+			const slow = await ask("drag", { places: Array.from({ length: 20 }, (_, i) => 10 + i * 0.35), slow: 250 });
+			t.check(isLeft(slow), "dragged where one picture takes 0.25 seconds to draw: it is not taken for being at rest", told(slow));
+		}
 
 		out.play = await ask("playLight", { from: 2, seconds: 10 });
 		const { looks } = out.play;

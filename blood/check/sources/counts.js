@@ -33,6 +33,8 @@ const pruned = (kind) => {
 	for (const one of list) if (!isOpen(one)) list.delete(one);
 	return list.size;
 };
+const widths = new Map();
+const note = ({ codedWidth }) => codedWidth && widths.set(codedWidth, (widths.get(codedWidth) ?? 0) + 1);
 /** When and by what each thing was made, for `old`. */
 const births = new WeakMap();
 const add = (kind, one, by = "made") => {
@@ -48,7 +50,7 @@ for (const [name, kind] of [["VideoDecoder", "frames"], ["AudioDecoder", "sounds
 	if (!Real) continue;
 	window[name] = class extends Real {
 		constructor({ output, error }) {
-			super({ output: (one) => output(add(kind, one, "decoded")), error });
+			super({ output: (one) => (note(one), output(add(kind, one, "decoded"))), error });
 			add("decoders", this, Error().stack.split("\n").slice(2, 6).map((line) => line.trim().slice(0, 90)).join(" < "));
 		}
 	};
@@ -66,6 +68,9 @@ const bitmap = window.createImageBitmap.bind(window);
 window.createImageBitmap = async (...args) => add("bitmaps", await bitmap(...args));
 const Clock = window.AudioContext;
 window.AudioContext = new Proxy(Clock, { construct: (what, args) => add("clocks", new what(...args)) });
+
+/** How many video frames were decoded so far, by their width. */
+export const decodedOf = (width) => widths.get(width) ?? 0;
 
 /** What is held now: how many of each, and the megabytes of the textures and of the frames (three bytes for two points). */
 export function held() {
