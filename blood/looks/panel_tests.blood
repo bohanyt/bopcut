@@ -216,5 +216,5 @@ test "a person's press marks what it sets" {
     assert send(mut c, "blend", r#"{"clip":"one","blend":"normal"}"#).starts_with("A person set ")
     p.scenes[0].tracks.main.locked = true
     let d = project.Client.alone(p)
-    assert pressed(mut d, r#""one""#, "has:outline") == "This clip is locked. Unlock it first."
+    assert pressed(mut d, r#""one""#, "has:outline") == "This track is locked. Unlock it first."
 }

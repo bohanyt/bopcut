@@ -103,8 +103,8 @@ priv fn set_side(mut c: project.Clip, side: Side, key: str, leaves: bool) fails 
     let length_path = "animation.${key}Duration"
     let was = c.params.text(path) ?? "none"
     if side.name is .Some(name) {
-        let x = PRESETS.find_index({ x => x.name == name && seconds_of(x, leaves) > 0.0 }) ?? fail stop("There is no \"${key}\" animation \"${name}\". Send one of: ${preset_names(leaves, is_text(c))}.")
-        if PRESETS[x].texts && !is_text(c) { fail stop("\"${name}\" is for texts, and \"${c.id}\" is a ${c.content.kind()}. Send one of: ${preset_names(leaves, false)}.") }
+        let x = PRESETS.find_index({ x => x.name == name && seconds_of(x, leaves) > 0.0 }) ?? fail stop("There is no \"${key}\" animation \"${name}\". Send one of: ${preset_names(leaves, is_text(c))}.").told("This animation doesn't fit this clip. Pick another one.", "Animasi ini tidak cocok untuk klip ini. Pilih yang lain.")
+        if PRESETS[x].texts && !is_text(c) { fail stop("\"${name}\" is for texts, and \"${c.id}\" is a ${c.content.kind()}. Send one of: ${preset_names(leaves, false)}.").told("This one is for texts. Pick another one.", "Yang ini untuk teks. Pilih yang lain.") }
         if name == "none" && was == "none" { return }
         c.params.set(path, .Text(name.clone()))
         // Another animation takes its own time, which is written down with it.

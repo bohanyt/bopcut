@@ -65,9 +65,9 @@ pub struct Covering { pub clip: project.Clip, pub has_gaps: bool = false }
 /// a zoom stays a zoom. It is seen in the part only, which stays where it is while the clip moves.
 pub fn cover_part(c: project.Clip, size: project.Size, canvas: project.Size, part: Part, point: (f64, f64)) -> Covering fails { animation.Stop } {
     let still = timeline.stilled(c)
-    if still.animations.any({ a => a.path == "transform.rotate" && moves(a) }) { fail animation.stop(turns_line(c.id)) }
+    if still.animations.any({ a => a.path == "transform.rotate" && moves(a) }) { fail animation.stop(turns_line(c.id)).told("This clip turns by keyframes, which would show a bar. Remove those of Turn first.", "Klip ini berputar dengan keyframe, jadi pinggirnya akan kosong. Hapus keyframe Putar dulu.") }
     if !still.animations.any({ a => is_way(a.path) }) { return Covering { clip: over_part(c, size, canvas, part, point) } }
-    if part == .Whole && (c.params.number("transform.rotate") ?? 0.0) != 0.0 { fail animation.stop("\"${c.id}\" is turned and has keyframes for its place, which would show a bar. Send place.set with \"turn\":0 first.") }
+    if part == .Whole && (c.params.number("transform.rotate") ?? 0.0) != 0.0 { fail animation.stop("\"${c.id}\" is turned and has keyframes for its place, which would show a bar. Send place.set with \"turn\":0 first.").told("This clip is turned and moves. Set its turn to 0 first.", "Klip ini miring dan bergerak. Atur putarannya ke 0 dulu.") }
     let one = picture.fitted(size, canvas) ?? return Covering { clip: c.clone() }
     let seen: Vec<picture.Place> = [way_at(still, t) for t in way_times(still)]
     let largest = seen[0]
@@ -86,7 +86,7 @@ pub fn cover_part(c: project.Clip, size: project.Size, canvas: project.Size, par
     let b = box_of_part(part, canvas)
     let (wide, tall) = (room.right - room.left, room.bottom - room.top)
     if wide < 0.1 * one.width * abs(largest.scale_x) || tall < 0.1 * one.height * abs(largest.scale_y) || wide <= 0.0 || tall <= 0.0 {
-        fail animation.stop("\"${c.id}\" moves so far that it can't cover the frame all the time. Send animation.clear with \"set\":[\"x\",\"y\"] first.")
+        fail animation.stop("\"${c.id}\" moves so far that it can't cover the frame all the time. Send animation.clear with \"set\":[\"x\",\"y\"] first.").told("This clip moves too far to cover the frame. Remove its keyframes for place first.", "Klip ini bergerak terlalu jauh untuk menutup frame. Hapus keyframe posisinya dulu.")
     }
     let times = std.f64.max((b.right - b.left) / wide, (b.bottom - b.top) / tall)
     // The point is in the middle when the clip is largest.

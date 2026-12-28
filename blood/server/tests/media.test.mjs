@@ -411,6 +411,20 @@ test("a 3D model comes into the bin, and a message about it is told what is in i
 	assert.deepEqual([fields.media, fields.mood, fields.file, fields.words], ["hero", "glad", { parts: ["Left_Arm"], animations: [] }, undefined]);
 });
 
+test("a color table comes into the bin, goes on a clip, and stays while a clip wears it", TIME, async (t) => {
+	const { at, agents } = await start(t);
+	const rows = [0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${r} ${g} ${b}`)));
+	await writeFile(`${at.footage}/Warm.cube`, `TITLE "Warm"\nLUT_3D_SIZE 2\n${rows.join("\n")}\n`);
+	await writeFile(`${at.footage}/broken.cube`, "words");
+	await agents.tool("do", { ops: [{ do: "new", name: "My files" }, { do: "media.add", path: "take 1.mp4" }, { do: "place", media: "take-1", duration: 10, id: "take" }] });
+	assert.equal(await one(agents, { do: "media.add", path: "Warm.cube" }), "1 media.add: ok media=warm name=Warm.cube kind=lut");
+	assert.equal(await one(agents, { do: "media.add", path: "broken.cube" }), '1 media.add: "broken.cube" can\'t be read as a color table (.cube).');
+	assert.match(await one(agents, { do: "place", media: "warm", duration: 4 }), /^1 place: "warm" is a color table: looks\.lut puts it on a clip/);
+	assert.match(await one(agents, { do: "looks.lut", clip: "take", media: "warm", strength: 60 }), /^1 looks\.lut: ok/);
+	assert.match(await one(agents, { do: "media.remove", media: "warm" }), /The file "warm" is played by take\./);
+	assert.match(await one(agents, { do: "media.list" }), /warm lut "Warm\.cube"/);
+});
+
 test("a page gets what a message needs, and does it at its own seat", TIME, async (t) => {
 	const { rooms, agents, outside } = await start(t);
 	await agents.tool("do", { ops: [{ do: "new", name: "My files" }, { do: "media.add", path: "take 1.mp4" }, { do: "place", media: "take-1", duration: 10, id: "take" }] });

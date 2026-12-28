@@ -78,6 +78,21 @@ pub fn label_for(key: str) -> (str, str) {
     (out.clone(), out)
 }
 
+/// Whether `name` is a size of the clip, whose sign only mirrors it.
+priv fn is_size(name: str) -> bool { name == "scale" || name == "scaleX" || name == "scaleY" }
+
+/// A number a person typed, held to what the setting can have, and to what a hand can still find again where it has no
+/// end of its own.
+pub fn kept_in(name: str, limits: picture.Limits, x: f64) -> f64 {
+    let (least, most) = match name {
+        "scale" | "scaleX" | "scaleY" => (0.01, 100.0),
+        "x" | "y" | "z" => (-100000.0, 100000.0),
+        "turn" | "turnX" | "turnY" => (-36000.0, 36000.0),
+        _ => (if limits.min.is_finite() { limits.min } else { -1000000.0 }, if limits.max.is_finite() { limits.max } else { 1000000.0 }),
+    }
+    std.f64.min(std.f64.max(x, least), most)
+}
+
 /// The slider for the setting `name`: percent for shares, and as far as is usual where the setting itself has no end.
 /// `is_mask`: places and sizes are shares of the clip.
 pub fn slider_of(name: str, limits: picture.Limits, is_mask: bool) -> Slider {

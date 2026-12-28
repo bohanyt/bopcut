@@ -8,7 +8,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { copyFile, mkdir, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, parse, relative, resolve } from "node:path";
 import { modelOf } from "./model-file.js";
 import { Refusal } from "./refusal.js";
@@ -20,9 +20,12 @@ const KINDS = {
 	audio: ["mp3", "m4a", "aac", "wav", "ogg", "opus", "flac", "wma", "aif", "aiff"],
 	image: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "svg", "heic"],
 	model: ["glb"],
+	lut: ["cube"],
 };
 /** The most entries of one folder that are answered. */
 const MOST_ENTRIES = 5000;
+/** The largest table, of 65 steps, has about 8 megabytes of text. */
+const LARGEST_LUT = 32 * 1024 * 1024;
 /** A search for a missing file ends after this many entries, or milliseconds. */
 const SEARCH = { entries: 200000, time: 10000 };
 const slashes = (path) => path.replaceAll("\\", "/");
@@ -167,7 +170,7 @@ export async function ffmpegStill(path, seconds, to, command = process.env.BLOOD
 	return true;
 }
 
-/** What a file is by its name: video, audio, image, model (3D), or null. */
+/** What a file is by its name: video, audio, image, model (3D), lut (a color table), or null. */
 export function kindOf(name) {
 	const ending = extname(name).slice(1).toLowerCase();
 	return Object.keys(KINDS).find((kind) => KINDS[kind].includes(ending)) ?? null;
@@ -323,6 +326,10 @@ export class Files {
 		if (kindOf(path) === "model") {
 			if (!modelOf(path)) throw new Refusal("call", `"${basename(path)}" can't be read as a 3D model.`);
 			return { kind: "model", bytes: size };
+		}
+		if (kindOf(path) === "lut") {
+			if (size > LARGEST_LUT || !/^\s*LUT_[13]D_SIZE\s+\d+/im.test(await readFile(path, "utf8"))) throw new Refusal("call", `"${basename(path)}" can't be read as a color table (.cube).`);
+			return { kind: "lut", bytes: size };
 		}
 		const read = await this.probe(path);
 		return read ? { ...read, bytes: size } : { bytes: size, unread: true };

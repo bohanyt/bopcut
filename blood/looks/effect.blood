@@ -120,7 +120,7 @@ priv fn need_own_look(s: project.Scene, c: project.Clip) fails { animation.Stop 
     if c.links.transition_of is .None { return }
     let .Some(from) = c.links.transition_from else { return }
     if s.find_clip(from) is .None { return }
-    fail animation.stop("\"${c.id}\" is part of a transition and wears the effects and masks of \"${from}\". Send \"clip\":\"${from}\".")
+    fail animation.stop("\"${c.id}\" is part of a transition and wears the effects and masks of \"${from}\". Send \"clip\":\"${from}\".").told("This is a part of a transition. Select the clip before the cut.", "Ini bagian dari transisi. Pilih klip sebelum potongannya.")
 }
 
 priv fn need_fitting(c: project.Clip, kind: str) fails { animation.Stop } {
@@ -128,7 +128,7 @@ priv fn need_fitting(c: project.Clip, kind: str) fails { animation.Stop } {
     match c.content {
         .Video(_) => {}
         .Image(_) => {}
-        _ => fail animation.stop("A green screen works on a video or an image, and \"${c.id}\" is a ${c.content.kind()}."),
+        _ => fail animation.stop("A green screen works on a video or an image, and \"${c.id}\" is a ${c.content.kind()}.").told("A green screen works on a video or an image. Select one of those.", "Green screen hanya untuk video atau gambar. Pilih salah satunya."),
     }
 }
 

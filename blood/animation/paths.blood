@@ -56,7 +56,7 @@ pub fn settings_of(s: project.Scene, c: project.Clip, name: str) -> Vec<Found> f
         }
         return out
     }
-    let one = find_setting(s, c, name) ?? fail stop("The clip \"${c.id}\" has no setting \"${name}\" that can move. Send one of: ${std.text.join(names_of(s, c), ", ")}.")
+    let one = find_setting(s, c, name) ?? fail stop("The clip \"${c.id}\" has no setting \"${name}\" that can move. Send one of: ${std.text.join(names_of(s, c), ", ")}.").told("This clip doesn't have this setting. Select another one.", "Klip ini tidak punya pengaturan ini. Pilih klip lain.")
     [one]
 }
 
@@ -265,5 +265,5 @@ priv fn follows_other(lanes: Vec<Lane>) -> bool { lanes.any({ x => x.channel.fol
 
 priv fn need_own(c: project.Clip, f: Found, lanes: Vec<Lane>) fails { Stop } {
     let .Some(leader) = lanes[0].channel.follow else { return }
-    fail stop("\"${f.name}\" of \"${c.id}\" follows the clip \"${std.text.join(leader.to, ", ")}\". Change it there, or send animation.stop first.")
+    fail stop("\"${f.name}\" of \"${c.id}\" follows the clip \"${std.text.join(leader.to, ", ")}\". Change it there, or send animation.stop first.").told("This goes along with another clip. Choose None under Go along with first.", "Ini ikut klip lain. Pilih Tidak ada di Ikut gerakan dulu.")
 }

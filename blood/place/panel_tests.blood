@@ -135,6 +135,6 @@ test "a press in the tab marks what a person set, and leaves locked clips alone"
     assert send(mut c, "set", r#"{"clip":"hey","x":0}"#).starts_with("A person set ")
     p.scenes[0].tracks.overlay[0].locked = true
     let d = project.Client.alone(p)
-    assert pressed(mut d, r#""hey""#, "layer:back") == "This clip is locked. Unlock it first."
+    assert pressed(mut d, r#""hey""#, "layer:back") == "This track is locked. Unlock it first."
     assert pressed(mut d, r#""photo""#, "nothing") == "unknown"
 }

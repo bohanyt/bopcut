@@ -3,8 +3,8 @@
 namespace animation
 
 pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
-    if name == "typed" { return typed(ask, body, p) catch { why => feature.refuses(why.why) } }
-    answer(name, ask, p) catch { why => feature.refuses(why.why) }
+    if name == "typed" { return typed(ask, body, p) catch { why => refused(name, ask, why) } }
+    answer(name, ask, p) catch { why => refused(name, ask, why) }
 }
 
 priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {

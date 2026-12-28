@@ -20,8 +20,8 @@ priv fn way_for(kind: str, canvas: project.Size) -> Way {
 }
 
 priv fn continued(p: project.Project, s: project.Scene, c: project.Clip, track: project.Track, wish: Wish, length: tempo.Time) -> Made fails { animation.Stop } {
-    let from = clip_before(s, c) ?? fail animation.stop("No clip ends where \"${c.id}\" starts on its track, so there is nothing to go on from. Send \"kind\":\"flash\" or \"dip\", or close the gap first.")
-    let before = s.clip(from) ?? fail animation.stop("There is no clip \"${from}\".")
+    let from = clip_before(s, c) ?? fail animation.stop("No clip ends where \"${c.id}\" starts on its track, so there is nothing to go on from. Send \"kind\":\"flash\" or \"dip\", or close the gap first.").told("No clip touches this one on its left. Move them together first.", "Tidak ada klip yang menempel di kirinya. Rapatkan dulu.")
+    let before = s.clip(from) ?? fail animation.stop("There is no clip \"${from}\".").told("This clip is gone. Select another one.", "Klip ini sudah tidak ada. Pilih klip lain.")
     let kind: project.TrackKind = match before.content {
         .Text(_) => .Text,
         .Graphic(_) => .Graphic,
@@ -29,7 +29,7 @@ priv fn continued(p: project.Project, s: project.Scene, c: project.Clip, track: 
         .Video(_) => .Video,
         .Image(_) => .Video,
         .Compound { .. } => .Video,
-        _ => fail animation.stop("The clip before \"${c.id}\" has no picture to go on with. Send \"kind\":\"flash\" or \"dip\"."),
+        _ => fail animation.stop("The clip before \"${c.id}\" has no picture to go on with. Send \"kind\":\"flash\" or \"dip\".").told("The clip before this one has no picture. Pick White flash or Through black.", "Klip sebelumnya tidak punya gambar. Pilih Kilat putih atau Lewat hitam."),
     }
     let frame = p.settings.fps.grid().frame()
     let ends = timeline.media_time(before, before.end())
@@ -42,7 +42,7 @@ priv fn continued(p: project.Project, s: project.Scene, c: project.Clip, track: 
             let grid = p.settings.fps.grid()
             time = grid.floor(left)
             shortened = true
-            if time < frame.times(2) { fail animation.stop("\"${from}\" has nothing left after the cut to go on with. Send \"kind\":\"flash\" or \"dip\", or trim its end first.") }
+            if time < frame.times(2) { fail animation.stop("\"${from}\" has nothing left after the cut to go on with. Send \"kind\":\"flash\" or \"dip\", or trim its end first.").told("Nothing is left of the clip before the cut. Shorten its end, or pick White flash or Through black.", "Klip sebelum potongan sudah habis. Pendekkan ujungnya, atau pilih Kilat putih atau Lewat hitam.") }
         }
     }
     let canvas = s.canvas ?? p.settings.canvas
@@ -59,9 +59,9 @@ priv fn continued(p: project.Project, s: project.Scene, c: project.Clip, track: 
     let edits: Vec<project.Edit> = []
     if way.x != 0.0 || way.y != 0.0 {
         if c.animations.any({ a => a.path == "transform.positionX" || a.path == "transform.positionY" }) {
-            fail animation.stop("\"${c.id}\" moves by keyframes of its own, and a slide would move it too. Send another \"kind\", such as crossfade, or animation.clear with \"set\":[\"x\",\"y\"] first.")
+            fail animation.stop("\"${c.id}\" moves by keyframes of its own, and a slide would move it too. Send another \"kind\", such as crossfade, or animation.clear with \"set\":[\"x\",\"y\"] first.").told("This clip moves by keyframes already. Pick a transition that doesn't slide, such as Dissolve.", "Klip ini sudah bergerak dengan keyframe. Pilih transisi yang tidak menggeser, misalnya Larut.")
         }
-        if animation.is_locked(s, c.id) { fail animation.stop("\"${c.id}\" is locked, and a slide would move it. Send another \"kind\", such as crossfade.") }
+        if animation.is_locked(s, c.id) { fail animation.stop("\"${c.id}\" is locked, and a slide would move it. Send another \"kind\", such as crossfade.").told("This clip is locked. Unlock it first.", "Klip ini dikunci. Buka kuncinya dulu.") }
         let comes = c.clone()
         for (path, far) in [("transform.positionX", way.x), ("transform.positionY", way.y)] {
             if far == 0.0 { continue }
