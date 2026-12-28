@@ -146,6 +146,26 @@ test "the start of a take is cut off, and the rest goes back to where it was" {
     assert look(after(s, split(s, closing(.All), mut fresh(), ["two"], sec(5.5), .Right)?)?) == look(closed)
 }
 
+test "both parts of a steady clip keep the pictures around what they play" {
+    let s = scene_of("main m: a 0-20")
+    let track = picture.track_text(10.0, 0.0, 1.5, [i for i in 0i64..800])
+    for key in STEADY { s.tracks.main.clips[0].params.set(key, .Text(track)) }
+    s.tracks.main.clips[0].params.set("steady.size", .Number(1.1))
+    // Cut at 2 s, the first part plays the file up to there, and backwards from its end.
+    for is_back in [false, true] {
+        if is_back { s.tracks.main.clips[0].params.set(BACK, .Number(sec(20.0).ticks.to_f64())) }
+        let out = after(s, split(s, steady(), mut fresh(), ["a"], sec(2.0), .Both)?)?
+        let (one, two) = (out.tracks.main.clips[0].clone(), out.tracks.main.clips[1].clone())
+        for key in STEADY {
+            let part = picture.track_from(one.params.text(key) ?? "") ?? return assert false
+            if is_back { assert part.from > 7.0 && part.from <= 8.0 && part.end() > 19.9 } else { assert part.from == 0.0 && part.end() >= 12.0 && part.end() < 13.0 }
+            // Of so short a clip the other part needs it all.
+            assert two.params.text(key) == .Some(track)
+        }
+        assert one.params.number("steady.size") == .Some(1.1) && two.params.number("steady.size") == .Some(1.1)
+    }
+}
+
 test "a clip that goes with its caption takes no other captions along" {
     let s = scene_of("text t: one 4-6, two 11-13\nmain m: a 0-10, b 10-14")
     s.tracks.overlay[0].clips[0].links.caption_of = .Some("a")

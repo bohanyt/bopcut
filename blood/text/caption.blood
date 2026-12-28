@@ -122,8 +122,6 @@ priv fn said_by(c: project.Clip, words: Vec<project.Word>) -> Vec<project.Word> 
         let (start, end) = timeline.shown_part(c, a.max(from), b.min(to))
         out.push(project.Word { text: w.text.clone(), start: start.to_seconds(), end: end.to_seconds(), highlight: w.highlight, approximate: w.approximate })
     }
-    // Going backwards the last word is heard first.
-    if timeline.is_backwards(c) { out.reverse() }
     out
 }
 
@@ -161,10 +159,6 @@ priv fn joints_on(t: project.Track, mut out: Vec<f64>) {
         let a = t.clips[row[k - 1]]
         let b = t.clips[row[k]]
         if a.media().is_none() || a.media() != b.media() { continue }
-        if timeline.back_of(a) != timeline.back_of(b) {
-            out.push(b.start.to_seconds())
-            continue
-        }
         let skipped = timeline.media_time(b, b.start).sub(timeline.media_time(a, a.end())).to_seconds()
         if skipped > PAUSE || skipped < 0.0 - 0.1 { out.push(b.start.to_seconds()) }
     }
