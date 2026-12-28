@@ -128,7 +128,7 @@ export default async function (page, check, { steps }) {
 	await check("a link that leads nowhere says so", async () => {
 		await copied(`${SITE}/gone`);
 		await page.key("Control+v");
-		await page.until(() => document.querySelector("#links footer .line").textContent.startsWith("Video unavailable"), "the reason", 15000);
+		await page.until(() => document.querySelector("#links footer .line").textContent === "This link can't be fetched: Video unavailable.", "the reason", 15000);
 		await page.key("Escape");
 	});
 
