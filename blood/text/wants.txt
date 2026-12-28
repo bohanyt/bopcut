@@ -3,6 +3,8 @@
 caption: words
 # The saved styles of the person, for every project.
 save, forget, styles, style, add, title, caption, import, panel, press, typed: library
+# The fonts the project brings, and the person's own templates.
+panel, press, typed: fonts, templates
 # Which files there are, the words they have, and the seconds of them that were heard.
 hear: media, spoken, heard
 # "Add captions" in the Text tab. A recording without words is told there, not refused before.

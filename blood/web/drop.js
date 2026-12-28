@@ -60,7 +60,7 @@ async function take(file, x, y, drop) {
 	if (isTable(file) || isForServer(file)) {
 		try {
 			const taken = await takeIn(file);
-			if (taken && !/\.hdr$/i.test(file.name)) placeFile(taken.info.id, x, y);
+			if (taken && taken.what !== "font" && !/\.hdr$/i.test(file.name)) placeFile(taken.info.id, x, y);
 		} catch (error) {
 			send({ kind: "note", text: `Can't open ${file.name}: ${error.message}` });
 		}

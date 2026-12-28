@@ -386,6 +386,59 @@ export default async function (page, check, { steps }) {
 		return allTheSame([page, other, third]);
 	});
 
+	await check("a font file comes into the bin, and goes on the selected text", async () => {
+		const { tab } = page;
+		const faces = () => tab.evaluate(() => [...document.fonts].filter(({ family }) => /anton/i.test(family)).length);
+		const before = await faces();
+		await page.press("Media", "#tabs");
+		const chooser = tab.waitForEvent("filechooser");
+		await page.press("Import", "#bin");
+		await (await chooser).setFiles({ name: "poster.woff2", mimeType: "font/woff2", buffer: fs.readFileSync(new URL("../../web/fonts/anton-400-latin.woff2", import.meta.url)) });
+		const tile = tab.locator('#bin .tile[aria-label^="poster.woff2"]');
+		await tile.waitFor({ timeout: 10000 }).catch(async () => {
+			throw Error(`no tile. The page says "${await tab.textContent("#note")}"`);
+		});
+		equal(await tile.locator(".letters").textContent(), "Aa", "its letters on the tile");
+		equal(await faces(), before + 1, "fonts of that family in the page");
+		await tile.scrollIntoViewIfNeeded();
+		await page.look("font");
+		const text = await page.clip("Meme");
+		await page.click(text.x + 10, text.y + text.height / 2);
+		await tile.dblclick();
+		await page.until(() => editor.projectText().includes('"fontFamily":"Anton"'), "the font on the text", 5000).catch(async (error) => {
+			throw Error(`${error.message}. The page says "${await tab.textContent("#note")}"`);
+		});
+		await page.key("Control+z");
+	});
+
+	await check("a rule for the AI is written, is still there in another tab, and goes", async () => {
+		const open = async (one) => {
+			await one.tab.bringToFront();
+			await one.press("Settings", "#head");
+			await one.press("Rules for the AI", "#menu");
+			await one.tab.locator('#rules [data-key="new"]').first().waitFor();
+		};
+		const rules = (one) => one.tab.locator('#rules [data-key^="rule:"] input').evaluateAll((all) => all.map(({ value }) => value).join("; "));
+		const becomes = (one, text) =>
+			one.until((text) => [...document.querySelectorAll('#rules [data-key^="rule:"] input')].map(({ value }) => value).join("; ") === text, `the rules "${text}"`, 8000, text).catch(async (error) => {
+				throw Error(`${error.message}: "${await rules(one)}", and it says "${await one.tab.textContent("#rules .line")}"`);
+			});
+		await open(page);
+		await page.tab.locator('#rules [data-key="new"] input').fill("Captions above the logo");
+		await page.tab.keyboard.press("Enter");
+		await becomes(page, "Captions above the logo");
+		await page.look("rules");
+		equal(await page.tab.locator("#rules header .sign path").isVisible(), true, "the cross that closes it");
+		await page.key("Escape");
+		equal(await page.tab.locator("#rules").isVisible(), false, "the window after Escape");
+		await open(other);
+		await becomes(other, "Captions above the logo");
+		await other.press("Delete", "#rules");
+		await becomes(other, "");
+		await other.key("Escape");
+		await page.tab.bringToFront();
+	});
+
 	await check("the page of projects has those of the server: one is saved as a file, deleted, and opened from its file", async () => {
 		const { tab } = page;
 		const text = JSON.parse(steps.stored(id));

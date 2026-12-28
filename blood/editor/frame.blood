@@ -193,12 +193,13 @@ fn Editor.line_to(mut s: Editor, x: f32, y: f32) {
 
 // The menus of the header -------------------------------------------------------------------------
 
-/// The gear: the editor styles, with the one in use marked, and the list of shortcuts.
+/// The gear: the editor styles, with the one in use marked, the rules for an agent and the list of shortcuts.
 fn Editor.gear_items(s: Editor) -> Vec<Item> {
     let out: Vec<Item> = []
     for kind in shell.KINDS {
         out.push(Item { key: "style ${kind.key()}", label: kind.name(), side: if kind == s.settings.kind { "now" } else { "" }, does: .Style { kind } })
     }
+    out.push(Item { key: "rules", label: s.t("Rules for the AI"), does: .Rules })
     out.push(Item { key: "shortcuts", label: s.t("Keyboard shortcuts"), does: .Shortcuts })
     out
 }

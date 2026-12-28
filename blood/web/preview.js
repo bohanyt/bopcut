@@ -1,13 +1,22 @@
 // The preview: a plain HTML box in the place the interface keeps free for it (`PREVIEW_SLOT` in
 // editor/view.blood). The film is drawn there by screen.js. Where the browser has no WebGPU, the files are
-// played as they are (player.js): the picture on top and the sounds, without places, effects and texts.
-import { keepQuality, onFrame, plays, report, send } from "./bridge.js";
+// played as they are (player.js): the picture on top and the sounds, without places, effects and texts. A line
+// over them says so.
+import { keepQuality, onFrame, plays, report, send, wake } from "./bridge.js";
 import { media, SECOND } from "./media.js";
 import { Player } from "./player.js";
 import { sendQuick } from "./quick.js";
 import { say } from "./words.js";
 
 const SLOT = 1;
+const NO_CARD = [
+	"No graphics card for this browser: texts and effects don't show, and export is off. Turn on graphics acceleration in the browser's settings, then restart it.",
+	"Browser ini tidak mendapat kartu grafis: teks dan efek tidak terlihat, dan ekspor tidak bisa. Nyalakan akselerasi grafis di setelan browser, lalu buka ulang.",
+];
+const NO_WEBGPU = [
+	"This browser has no WebGPU: texts and effects don't show, and export is off. Try a current Chrome or Edge.",
+	"Tidak ada WebGPU di browser ini: teks dan efek tidak terlihat, dan ekspor tidak bisa. Coba Chrome atau Edge terbaru.",
+];
 
 export function addPreview(surface) {
 	const { box, inside } = makeBox();
@@ -15,13 +24,19 @@ export function addPreview(surface) {
 	let view = plainView(inside);
 	let silent = false;
 	let last = null;
+	const line = lineIn(inside);
+	/** Why nothing is drawn: English and Indonesian. */
+	let missing = null;
 	onFrame(({ state, surfaces }) => {
 		place(surfaces.find((slot) => slot.slotId === SLOT));
 		last = state;
 		view.show(state, place.size);
+		line(missing);
 	});
+	const plain = window.plainPreview;
+	if (!navigator.gpu && !plain) missing = NO_WEBGPU;
 	// Loaded beside the page: it is large, and the page works without it.
-	if (navigator.gpu && !window.plainPreview)
+	if (navigator.gpu && !plain)
 		import("./screen.js")
 			.then(({ Screen }) => Screen.open(inside))
 			.then(
@@ -31,7 +46,12 @@ export function addPreview(surface) {
 					view.mute(silent);
 					if (last) view.show(last, place.size);
 				},
-				(error) => console.info(`The preview plays the files as they are: ${error.message}`),
+				async (error) => {
+					console.info(`The preview plays the files as they are: ${error.message}`);
+					const card = await navigator.gpu.requestAdapter().catch(() => null);
+					missing = card ? [`The preview didn't start: ${error.message}`, `Pratinjau gagal dimulai: ${error.message}`] : NO_CARD;
+					wake();
+				},
 			);
 	// A hidden page draws no frames, so the playhead would stop and the sound go on without it.
 	document.addEventListener("visibilitychange", () => {
@@ -43,6 +63,10 @@ export function addPreview(surface) {
 		/** Missing while the files are played as they are. */
 		get export() {
 			return view.export && ((how) => view.export(how));
+		},
+		/** Why there is no `export` yet. */
+		get missing() {
+			return say(...(missing ?? ["The preview is still starting.", "Pratinjau masih disiapkan."]));
 		},
 		look: async (how) => view.look?.(how),
 		/** The kinds of file it writes. */
@@ -63,7 +87,7 @@ export function addPreview(surface) {
 		},
 		async saveFrame() {
 			try {
-				if (!view.draws) throw Error(say("This needs a graphics card.", "Ini butuh kartu grafis."));
+				if (!view.draws) throw Error(this.missing);
 				send({ kind: "note", text: await view.saveFrame() });
 			} catch (error) {
 				send({ kind: "note", text: error.message });
@@ -81,6 +105,21 @@ export function addPreview(surface) {
 		get sounds() {
 			return view.sounds;
 		},
+	};
+}
+
+/** A line over the picture, for as long as there is something to say. */
+function lineIn(inside) {
+	const line = document.createElement("p");
+	line.setAttribute("role", "status");
+	line.style.cssText =
+		"position:absolute;z-index:1;inset:0 0 auto;margin:0;padding:8px 12px;color:#fff;background:rgb(0 0 0/.78);font:400 12px/1.45 system-ui,sans-serif;text-align:center;text-wrap:balance";
+	return (words) => {
+		const text = words ? say(...words) : "";
+		if (text === line.textContent) return;
+		line.textContent = text;
+		if (text) inside.append(line);
+		else line.remove();
 	};
 }
 

@@ -1,6 +1,8 @@
 // The part "curve" of a panel: a curve that is drawn by hand, with a channel above it for each of its colours. The line
 // between the points is the one the drawer makes of colours (gpu/color.js), or a "soft" one.
+import { report } from "./bridge.js";
 import { curve, curvePoints } from "./gpu/color.js";
+import { tonesOf } from "./tones.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 /** The graph is so many units wide and high, and a press this near the line is on it. */
@@ -11,6 +13,8 @@ const OUT = 0.12;
 /** Points don't stand on each other. */
 const APART = 0.01;
 const STEP = 0.02;
+/** The playhead has stopped when it stood still for so many milliseconds. */
+const STILL = 200;
 const PLAIN = [[0, 0], [1, 1]];
 
 /** The channel that is open in each graph, by feature and key. */
@@ -41,6 +45,8 @@ export function curvePart({ key }, { hold, settle, isHeld }, feature) {
 	const row = Object.assign(document.createElement("div"), { className: "channels" });
 	row.role = "tablist";
 	const graph = draw("svg", { viewBox: `0 0 ${SIDE} ${SIDE}`, class: "graph" });
+	const bars = draw("path", { class: "tones" });
+	graph.append(bars);
 	for (const share of [0.25, 0.5, 0.75]) graph.append(draw("path", { class: "grid", d: `M${share * SIDE} 0V${SIDE}M0 ${share * SIDE}H${SIDE}` }));
 	const straight = draw("path", { class: "grid", d: `M0 ${SIDE}L${SIDE} 0` });
 	const line = draw("path", { class: "line" });
@@ -55,6 +61,10 @@ export function curvePart({ key }, { hold, settle, isHeld }, feature) {
 
 	let part = null;
 	let points = PLAIN;
+	/** The tones of the shown frame: a list of bars for each color. */
+	let tones = null;
+	let timer = 0;
+	let asked = 0;
 	/** The point that is dragged: its place in `points`, or -1 while it is out of the graph. */
 	let drag = null;
 
@@ -65,6 +75,33 @@ export function curvePart({ key }, { hold, settle, isHeld }, feature) {
 		const { left, top, width, height } = graph.getBoundingClientRect();
 		return [(event.clientX - left) / width, 1 - (event.clientY - top) / height];
 	};
+
+	function drawTones() {
+		const [color] = /(red|green|blue)$/.exec(channel().key) ?? ["all"];
+		const list = tones?.[color] ?? [];
+		const wide = SIDE / list.length;
+		bars.setAttribute("d", list.length ? `M0 ${SIDE}${list.map((n, i) => `V${SIDE * (1 - n / 100)}H${(i + 1) * wide}`).join("")}V${SIDE}Z` : "");
+	}
+	/** Asks for them once nothing changed for a moment. A folded graph waits until it is seen. */
+	function look() {
+		clearTimeout(timer);
+		const mine = ++asked;
+		if (!part?.behind) {
+			tones = null;
+			return;
+		}
+		timer = setTimeout(async () => {
+			if (!graph.checkVisibility() || report()?.playing) return;
+			const found = await tonesOf(part.behind).catch((error) => {
+				console.info(`No tones behind the curves: ${error.message}`);
+				return null;
+			});
+			if (mine !== asked) return;
+			tones = found;
+			drawTones();
+		}, STILL);
+	}
+	new IntersectionObserver(([{ isIntersecting }]) => isIntersecting && look()).observe(graph);
 
 	function show() {
 		const now = channel();
@@ -179,6 +216,7 @@ export function curvePart({ key }, { hold, settle, isHeld }, feature) {
 					open.set(id, one.key);
 					channels();
 					read();
+					drawTones();
 				});
 				return button;
 			}),
@@ -195,7 +233,10 @@ export function curvePart({ key }, { hold, settle, isHeld }, feature) {
 			if (name.textContent !== next.label) name.textContent = next.label;
 			element.ariaDisabled = next.on === false ? "true" : null;
 			if (before !== JSON.stringify(next.channels.map(({ key, label, color }) => [key, label, color]))) channels();
-			if (!drag && !isHeld(channel().key)) read();
+			if (drag || isHeld(channel().key)) return;
+			read();
+			look();
+			drawTones();
 		},
 	};
 }

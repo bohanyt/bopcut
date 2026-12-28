@@ -99,7 +99,34 @@ export default async function (first, check, { steps }) {
 		sameColor(await seen("red"), [255, 0, 0], "at 1 s", 24);
 		await page.seek(3000);
 		sameColor(await seen("green"), [0, 255, 0], "at 3 s", 24);
+		// What the drawer made is also what stands in the window.
+		const box = await tab.locator("#preview").boundingBox();
+		const at = await page.look("window");
+		sameColor(await at(box.x + box.width / 2, box.y + box.height / 4), [0, 255, 0], "in the window at 3 s", 24);
 		equal(JSON.stringify((await film()).notes), "[]", "what is not as it should be");
+	});
+
+	await check("without a graphics card the preview says so, and the export says why it is off", async () => {
+		const said = [];
+		for (const [name, prepare, words] of [
+			["no-card", () => (GPU.prototype.requestAdapter = async () => null), /graphics acceleration/],
+			["no-webgpu", () => Object.defineProperty(navigator, "gpu", { value: undefined }), /no WebGPU/],
+		]) {
+			const other = await page.another({ film: true, prepare });
+			const line = () => other.tab.evaluate(() => document.querySelector("#preview").shadowRoot.querySelector("[role=status]")?.textContent ?? "");
+			await other.until(() => document.querySelector("#preview").shadowRoot.querySelector("[role=status]"), "the line", 15000);
+			await other.look(name);
+			if (!words.test(await line())) throw Error(await line());
+			await other.press("Export", "#head");
+			await other.until((line) => document.querySelector("#note")?.textContent === line, "what the export says", 5000, await line());
+			await other.look(`${name}-export`);
+			said.push(await line());
+			await other.noErrors();
+			await other.close();
+		}
+		await tab.bringToFront();
+		equal(await tab.evaluate(() => !!document.querySelector("#preview").shadowRoot.querySelector("[role=status]")), false, "a line with a card");
+		return said.join(" / ");
 	});
 
 	await check("a text stands in it, and goes with its clip", async () => {
@@ -330,8 +357,6 @@ export default async function (first, check, { steps }) {
 		const gif = await exported([["Format", "gif"]]);
 		equal(`${gif.name.split(".").at(-1)}, ${gif.codec_name}`, "gif, gif", "the GIF");
 		if (Math.abs(gif.long - 6) > 0.3) throw Error(`the GIF is ${gif.long} s long`);
-		// The server of these checks does not know small copies yet, and refuses to pause them.
-		page.errors = page.errors.filter((text) => !text.includes("400"));
 		// As it was, for the next one.
 		await page.press("Export", "#head");
 		await choose("Format", "mp4");
@@ -339,6 +364,28 @@ export default async function (first, check, { steps }) {
 		await page.seek(2000);
 		await page.key("m");
 		return `${gif.width} pixels wide, ${gif.nb_read_packets} pictures`;
+	});
+
+	await check("the timeline goes to another editor as a file, and what stays behind is told", async () => {
+		await page.press("Export", "#head");
+		const list = tab.locator('#export select[aria-label="Format"]');
+		await list.selectOption("premiere");
+		equal(await tab.locator("#export .inside select").count(), 1, "lists for such a file");
+		const coming = tab.waitForEvent("download", { timeout: 15000 });
+		await tab.locator("#export .go").click();
+		const file = await coming.catch(async () => {
+			throw Error(`no file. It says "${await tab.textContent("#export footer .line")}"`);
+		});
+		const text = fs.readFileSync(await file.path(), "utf8");
+		if (!text.startsWith("<?xml") || !text.includes("colors.mp4")) throw Error(`the file begins with "${text.slice(0, 80)}"`);
+		await page.wait(200);
+		const said = await tab.locator("#export .texts").innerText();
+		if (!said.trim()) throw Error("nothing says what to do next");
+		await page.look("handed-over");
+		await list.selectOption("mp4");
+		equal(await tab.locator("#export .texts").innerText(), "", "what is told of another format");
+		await page.key("Escape");
+		return `${file.suggestedFilename()}, ${text.length} letters`;
 	});
 
 	await check("a cover takes its picture out of the video", async () => {
@@ -397,6 +444,36 @@ export default async function (first, check, { steps }) {
 		equal(await tab.evaluate(() => editor.projectText()), before, "the project");
 		await page.press("Media", "#tabs");
 		return `Noir after ${first} ms, ${seen} of ${all} tiles 4 s later`;
+	});
+
+	await check("a green screen finds its color, and the tones of the frame stand behind the curves", async () => {
+		// Two seconds of red, two of green, two of blue.
+		await page.seek(3000);
+		await page.click((await page.clip("Colors")).x + 20, FILM);
+		await page.press("Effects", "#title");
+		const part = (key) => tab.locator(`#settings [data-key^="${key}"]`).first();
+		await part("is:green-screen").click();
+		await tab.locator('#settings [data-key="has:green-screen"] [role="switch"], #settings [data-key="has:green-screen"][role="switch"]').first().click();
+		const color = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements[0].effects?.[0]?.params.color ?? "");
+		const usual = await color();
+		await part("findColor:").click();
+		await page.until((usual) => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements[0].effects[0].params.color !== usual, "another color", 10000, usual).catch(async (error) => {
+			throw Error(`${error.message}. The page says "${await tab.textContent("#note")}"`);
+		});
+		const found = await color();
+		sameColor(found.match(/[0-9a-f]{2}/gi).map((two) => Number.parseInt(two, 16)), [0, 255, 0], "the color that was found", 40);
+		await part("is:curves").click();
+		const line = () => tab.getAttribute("#settings .graph .tones", "d");
+		await page.until(() => document.querySelector("#settings .graph .tones")?.getAttribute("d"), "the tones", 10000);
+		const green = await line();
+		await page.look("tones");
+		await tab.locator('#settings .channels button').nth(1).click();
+		if ((await line()) === green) throw Error("red has the tones of all colors");
+		await part("is:curves").click();
+		// The switch and the color are one step each.
+		for (let i = 0; i < 2; i++) await page.key("Control+z");
+		equal(await color(), "", "the effect after undo");
+		return found;
 	});
 
 	await check("a text follows a thing in the video", async () => {
