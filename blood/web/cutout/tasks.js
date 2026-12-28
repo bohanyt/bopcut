@@ -7,7 +7,7 @@ import { Line } from "./line.js";
 import { DRAWN } from "./models.js";
 import { around, boxesIn, clean, isCutOff, laidOver, onlyIn, viewOf, wholeView } from "./shape.js";
 
-/** At most so many pictures a second are looked at; what lies between two of them gets what lies between their masks. */
+/** In a film with more pictures than this a second, at most so many are looked at; the others get what lies between two masks. */
 const LOOKS = 30;
 /** A followed thing is looked at so often. */
 const FOLLOWED = 15;
@@ -335,6 +335,8 @@ export async function cut(media, task, film, from, to, tell = () => {}) {
 		// While the graphics card works on one picture, the mask of the one before is finished here.
 		let before = null;
 		let looked = -Infinity;
+		// Only where the pictures follow each other fast: in a slow film whose pictures jump, half of two is none of them.
+		const pause = (await film.rate()) > LOOKS + 1 ? 1 / LOOKS - 0.006 : 0;
 		const waiting = [];
 		const finished = async (one) => {
 			const raw = await one.asked.raw;
@@ -351,7 +353,7 @@ export async function cut(media, task, film, from, to, tell = () => {}) {
 		for await (const frame of film.frames(from, to)) {
 			first ??= frame.time;
 			const info = { time: frame.time, seconds: frame.seconds };
-			if (frame.time - looked < 1 / LOOKS - 0.006) {
+			if (frame.time - looked < pause) {
 				frame.close();
 				waiting.at(-1).after.push(info);
 				continue;

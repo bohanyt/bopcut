@@ -8,9 +8,11 @@ priv const MASKS: str = "cutout.masks"
 /// The box that was drawn, and the second of the file at which it fits. Without them every drawn character stays.
 priv const BOX: str = "cutout.box"
 priv const AT: str = "cutout.at"
+/// The people in it stay, found by a program the person installed.
+priv const PEOPLE: str = "cutout.people"
 /// The masks are there, and the background shows all the same.
 priv const OFF: str = "cutout.off"
-priv const ALL: [str; 5] = [MEDIA, MASKS, BOX, AT, OFF]
+priv const ALL: [str; 6] = [MEDIA, MASKS, BOX, AT, PEOPLE, OFF]
 
 /// How narrow a box can be, as a share of the picture.
 priv const NARROWEST: f64 = 0.02
@@ -50,8 +52,25 @@ priv fn box_on(c: project.Clip) -> Option<Box> {
 
 /// What stays, as a text: two clips with the same one can share their masks.
 priv fn wish_of(c: project.Clip) -> str {
+    if is_people(c) { return "people" }
     let .Some(b) = box_on(c) else { return "" }
     "${said_box(b, " ")} ${digits(c.params.number(AT) ?? 0.0)}"
+}
+
+priv fn is_people(c: project.Clip) -> bool { c.params.flag(PEOPLE) == .Some(true) }
+
+/// Lets only the people stay.
+priv fn give_people(mut c: project.Clip) {
+    if is_people(c) { return }
+    forget(mut c)
+    c.params.set(PEOPLE, .Flag(true))
+}
+
+/// Whether the server has a program that finds people, as it says with the message.
+priv fn has_people(ask: std.json.DocNode) -> bool {
+    let tools = ask.get("tools") ?? return false
+    let own = tools.get("cutout") ?? return false
+    own.as_bool() ?? false
 }
 
 /// Takes all of it off the clip.

@@ -9,6 +9,7 @@ import { cutoutCard } from "./cutout/card.js";  // and <link>s to speech/card.cs
 const cutouts = new Cutouts({
 	address: (media) => `/media/${project}/${media}`,
 	keep: async (file, { name, seconds, width, height }) => …,  // PUT /media/PROJECT?name=…&duration=…&width=…&height=…&for=mask, answers the id
+	own: (media) => `/matte/${project}/${media}`,
 });
 const card = cutoutCard({
 	room: { element, open, small, close, progress },            // as for the card for captions
@@ -32,7 +33,9 @@ Without the card: `cutouts.begin(got, { told })` answers `{ look(), cut(), stop(
 
 **One thing in a box.** A second model finds what is in the box, and follows it both ways, 15 times a second. It knows a shape of 256 by 256. Where that thing is a drawn character, the first model draws its edge and the shape says which character it is. Everything else gets its edge from the colours of the picture.
 
-**From picture to picture.** Up to 30 pictures a second are looked at; in a faster film those between two looks get what lies between their masks. A pixel that differs from the looks before and after it, which agree with each other, is taken for a mistake.
+**People, by a program of the person's own** (the setting `BLOOD_CUTOUT`, `server/matte-http.js`). It gets the clip with pictures at even times and writes a matte with the same. Each picture of the film gets the one at its time, on the film's own clock, so a recording whose frame rate changes fits too. No model is fetched for it, and it needs no graphics card from the browser.
+
+**From picture to picture.** Every picture is looked at in a film of up to 30 pictures a second, also when they come unevenly. In a faster one 30 a second are, and those between two looks get what lies between their masks. A pixel that differs from the looks before and after it, which agree with each other, is taken for a mistake.
 
 **The film of the mask** has a picture for every one of the clip, at the same second less `from`, and shows the whole upright picture.
 
@@ -44,14 +47,14 @@ Without the card: `cutouts.begin(got, { told })` answers `{ look(), cut(), stop(
 | `worker.js` | the worker with its messages |
 | `film.js` | the pictures of a file, and the mask written as a film |
 | `tasks.js` | the two ways to cut out, over a whole film |
+| `people.js` | the matte of a program of the person's own, put on the clock of the film |
 | `models.js` | what goes into the models and comes out |
 | `follow.js`, `numbers.js` | what the follower remembers, and in which order |
 | `shape.js`, `edge.js`, `line.js` | the arithmetic of masks: specks, views, the edge by the colours, the order of time |
 | `card.js`, `card.css` | the card |
 | `stand-in.js` | a worker with the same messages and no model, for tests |
-| `get.mjs` | fetches the library into `lib/`: `node blood/web/cutout/get.mjs`. For a release and the checks |
 
-The addresses, lengths and SHA-256 of the models are `CUTOUT` in `server/models.js`. Whose they are stands in `NOTICES.md`.
+The addresses, lengths and SHA-256 of the models, and of the library that runs them on the graphics card, are `CUTOUT` in `server/models.js`. All of it is fetched after the press, so the editor itself is no larger for it: 203 MB for drawn characters, 65 MB more the first time somebody draws a box. Whose they are stands in `NOTICES.md`.
 
 ## Tests
 

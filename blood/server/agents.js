@@ -34,6 +34,7 @@ import { clicksOf, coveredIn, loudOf } from "./hear.js";
 import { heicPicture } from "./heic.js";
 import { lookAt, wantedIn } from "./look.js";
 import { modelOf } from "./model-file.js";
+import { ownCutout } from "./matte-http.js";
 import { needsOf } from "./needs.js";
 import { Outside } from "./outside.js";
 import { Refusal } from "./refusal.js";
@@ -217,6 +218,7 @@ export class Agents {
 		loud = loudOf,
 		covered = coveredIn,
 		needs = (got, asked, how) => needsOf(got, { ...asked, core: reel }, how),
+		tools = { cutout: ownCutout().length > 0 },
 	}) {
 		this.rooms = rooms;
 		this.makeHost = makeHost;
@@ -246,6 +248,7 @@ export class Agents {
 		// `needs(got, { text, message, files }, { signal })` (needs.js): `{ fields, notes }`. `reel` is the path of
 		// the module that tells what a scene shows at a moment.
 		this.needs = needs;
+		this.tools = tools;
 		// Listening (hear.js): how loud a file is, and which sounds of a scene are lost under others.
 		this.reel = reel;
 		this.loud = loud;
@@ -764,6 +767,11 @@ export class Agents {
 	async #workedOut(project, name, message, got, text, until, round = 1) {
 		const lacks = [got.needs].flat();
 		if (lacks.every((one) => HEARS.has(one))) return { fields: await this.#heard(project, got, lacks, text, until), notes: [] };
+		if (lacks.includes("mask")) {
+			// Minutes of work on a graphics card, and models that a person agrees to fetch: that is for a page.
+			this.rooms.tell?.(project, { e: "asks", got });
+			throw new Refusal("call", `Not done yet: a person looks at one picture of "${got.clip}" in the open editor and presses "Cut out". Ask them to, and go on with the rest. Sent again later, this says "Nothing changes" when it is done.`);
+		}
 		if (!this.needs) throw new Refusal("call", `This needs ${[got.needs].flat().join(" and ")}, which can't be worked out here.`);
 		if (round > 3) throw new Refusal("call", "This asks for more each time it is worked out.");
 		const files = await this.#there(project);
@@ -1367,6 +1375,7 @@ export class Agents {
 		}
 		if (outside.places) filled.places = outside.places;
 		if (things.has("now")) filled.now = this.now();
+		if (things.has("tools")) own.tools = this.tools;
 		if (things.has("kept")) own.kept = this.outside.kept(project, pack) ?? {};
 		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
 		const needsBin = ["before", "gone", "facts", "file", "files", "heard", "media", "opened", "spoken", "words"].some((thing) => things.has(thing));

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [blood-joined, blood-gabung]
-    paths: ['blood/web/cutout/**', 'blood/check/cutout/**', 'blood/check/cutout-card/**', 'blood/web/speech/card.css', '.github/workflows/blood-cutout.yml']
+    paths: ['blood/web/cutout/**', 'blood/check/cutout/**', 'blood/check/cutout-card/**', 'blood/server/matte-http.js', 'blood/web/speech/card.css', '.github/workflows/blood-cutout.yml']
 
 permissions:
   contents: read
@@ -66,8 +66,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # The last three have the person's own program for people, played by one that takes for a person what is white.
         # "card" is a look on the graphics card, one that the processor pretends to be.
-        scenes: [even, uneven turned still, two, cup, card]
+        scenes: [even, uneven turned still, two, cup fast, card, ball jumps photo]
     env:
       SCENES: ${{ matrix.scenes }}
     steps:
@@ -76,11 +77,17 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Fetch the browser driver, the file reader and the library
+      - name: Fetch the browser driver and the file reader
         run: |
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0 mediabunny@1.41.0
-          node ../../web/cutout/get.mjs
           if [ "$SCENES" = card ]; then sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 > /dev/null || true; fi
+          if [ "$SCENES" = "ball jumps photo" ]; then
+            # A mirror that hangs is given up and asked once more.
+            for try in 1 2; do
+              sudo timeout 60 apt-get update > /dev/null || true
+              sudo timeout 150 apt-get install -y --no-install-recommends ffmpeg > /dev/null && break || true
+            done
+          fi
           mkdir -p "$RUNNER_TEMP/cutout"
 
       - name: Cut them out

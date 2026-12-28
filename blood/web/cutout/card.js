@@ -79,7 +79,7 @@ export function cutoutCard({ room, cutouts, post, box, say, note }) {
 	const long = (seconds) => (seconds < 50 ? say("Takes less than a minute", "Kurang dari semenit") : say(`Takes about ${Math.round(seconds / 60) || 1} min`, `Sekitar ${Math.round(seconds / 60) || 1} menit`));
 
 	/** Shows how far it is while something runs. Answers what to call with each state. */
-	function runs(stop) {
+	function runs(got, stop) {
 		open(stop);
 		const line = make("p", { className: "line", textContent: say("Getting ready", "Bersiap") });
 		line.setAttribute("role", "status");
@@ -89,7 +89,7 @@ export function cutoutCard({ room, cutouts, post, box, say, note }) {
 		foot.append(button(say("Stop", "Hentikan"), () => shut()));
 		const lines = {
 			model: (part) => say(`Fetching the cutout model: ${part}%`, `Mengunduh model potong latar: ${part}%`),
-			start: () => say("Starting", "Memulai"),
+			start: () => (got.what === "people" ? say("The program for people is working", "Program pemotong orang sedang bekerja") : say("Starting", "Memulai")),
 			find: (part) => say(`Looking for characters: ${part}%`, `Mencari karakter: ${part}%`),
 			follow: (part) => say(`Following it: ${part}%`, `Mengikutinya: ${part}%`),
 			cut: (part) => say(`Cutting out: ${part}%`, `Memotong latar: ${part}%`),
@@ -110,7 +110,7 @@ export function cutoutCard({ room, cutouts, post, box, say, note }) {
 		const [isPicture, isBox] = [got.kind === "image", got.what === "box"];
 		try {
 			return await asks(
-				[seen, make("p", { className: "quiet", textContent: isPicture ? "" : long(about) })],
+				[seen, make("p", { className: "quiet", textContent: about > 0 ? long(about) : "" })],
 				[
 					[isPicture ? say("Use it", "Pakai") : say("Cut out the whole clip", "Potong seluruh klip"), "cut"],
 					[isBox ? say("Move the box", "Geser kotaknya") : say("Draw a box", "Gambar kotak"), "box"],
@@ -140,7 +140,7 @@ export function cutoutCard({ room, cutouts, post, box, say, note }) {
 			let run = null;
 			try {
 				// Where it can't run nothing is fetched either.
-				const why = await cutouts.can();
+				const why = got.what === "people" ? null : await cutouts.can();
 				if (why) {
 					await asks([alert(say(why.english, why.indonesian))], []);
 					return;
@@ -153,7 +153,7 @@ export function cutoutCard({ room, cutouts, post, box, say, note }) {
 					isOver = true;
 					run.stop();
 				};
-				tell = runs(stop);
+				tell = runs(got, stop);
 				const seen = await run.look();
 				room.progress(null);
 				const answer = await shown(got, seen);
@@ -162,7 +162,7 @@ export function cutoutCard({ room, cutouts, post, box, say, note }) {
 					if (answer === "box") await toBox(got);
 					return;
 				}
-				tell = runs(stop);
+				tell = runs(got, stop);
 				const mask = await run.cut();
 				if (isOver) return;
 				ends = () => {};

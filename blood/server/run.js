@@ -42,6 +42,7 @@ import { projectsHandler } from "./projects-http.js";
 import { soundsHandler } from "./sounds-http.js";
 import { startRooms } from "./server.js";
 import { versionsHandler } from "./versions-http.js";
+import { matteHandler } from "./matte-http.js";
 import { voiceHandler } from "./voice-http.js";
 
 const USAGE = `node server/run.js --root FOLDER --wasm core.wasm [--port 3127] [--folder FOOTAGE]... [--with MODULE]...
@@ -114,7 +115,8 @@ if (asked.help !== undefined || asked._[0] === "help") {
 	const port = Number(asked.port ?? 3127);
 	if (!Number.isInteger(port) || port < 0 || port > 65535) stop("--port is a number from 0 to 65535.");
 	const models = modelsHandler({ root: open.root });
-	const web = await serve(open, { port, also: [mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), voiceHandler(agents), models, agentHandler(agents)] }).catch((error) =>
+	const matte = matteHandler(agents);
+	const web = await serve(open, { port, also: [mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), voiceHandler(agents), matte, models, agentHandler(agents)] }).catch((error) =>
 		stop(error.code === "EADDRINUSE" ? `Port ${port} is taken. Name another one with --port.` : `The server did not start: ${error.message}`),
 	);
 	console.log(`steps   ${web.url}`);
@@ -126,6 +128,7 @@ if (asked.help !== undefined || asked._[0] === "help") {
 		ending = true;
 		agents.close();
 		models.close();
+		matte.close();
 		await web.close();
 		await open.close();
 		process.exit(0);

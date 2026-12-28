@@ -27,24 +27,26 @@ export class Cutouts {
 	/**
 	 * - `address(media)`: where a file of the project is.
 	 * - `keep(file, { name, seconds, width, height })`: puts the mask into the project, `"for":"mask"`, and answers its id.
+	 * - `own(media)`: where the server takes the message for the person's own program (`/matte/PROJECT/MEDIA`).
 	 * - `start()`: a new worker. `models`: the address of the models. `reader`: that of the reader of media files.
 	 * - `can()`: `whyNot`. `device`: "webgpu", or "wasm" for the checks.
 	 */
-	constructor({ address, keep, start = () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }), models = "/models/cutout", reader = () => import.meta.resolve("mediabunny"), fetch = globalThis.fetch.bind(globalThis), pause = 500, can = whyNot, device = "webgpu" }) {
-		Object.assign(this, { address, keep, start, models, reader, fetch, pause, can, device });
+	constructor({ address, keep, own = () => "", start = () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }), models = "/models/cutout", reader = () => import.meta.resolve("mediabunny"), fetch = globalThis.fetch.bind(globalThis), pause = 500, can = whyNot, device = "webgpu" }) {
+		Object.assign(this, { address, keep, own, start, models, reader, fetch, pause, can, device });
 	}
 
 	/** What is cut out now, or null. */
 	now = null;
 
-	/** What has to be fetched for an answer of `cutout.make`: `{ bytes, ready, site, names }`. */
+	/** What has to be fetched for an answer of `cutout.make`: `{ bytes, ready, site, lacks: [{ id, bytes }] }`. */
 	async wanted({ what }) {
+		if (what === "people") return { lacks: [], bytes: 0, ready: true, site: "" };
 		const answer = await this.fetch(this.models).catch(() => null);
 		const said = await answer?.json().catch(() => ({}));
 		if (!answer?.ok) throw new Uncut("away", said?.why ?? "The editor's server does not answer.");
-		const names = what === "box" ? ["characters", "follow"] : ["characters"];
-		const own = said.models.filter(({ id }) => names.includes(id));
-		return { names, bytes: own.reduce((sum, { ready, bytes, here }) => sum + (ready ? 0 : bytes - here), 0), ready: own.length === names.length && own.every(({ ready }) => ready), site: own[0]?.site ?? "" };
+		const names = ["library", "characters", ...(what === "box" ? ["follow"] : [])];
+		const lacks = names.map((id) => said.models.find((one) => one.id === id)).filter(({ ready }) => !ready).map(({ id, bytes, here, site }) => ({ id, bytes: bytes - here, site }));
+		return { lacks, bytes: lacks.reduce((sum, { bytes }) => sum + bytes, 0), ready: !lacks.length, site: [...new Set(lacks.map(({ site }) => site))].join(", ") };
 	}
 
 	/**
@@ -116,22 +118,27 @@ class Run {
 	async #load() {
 		const { cutouts, needs, told } = this;
 		const { signal } = this.#ending;
-		const why = await cutouts.can();
+		const isOwn = needs.what === "people";
+		const why = isOwn ? null : await cutouts.can();
 		if (why) throw new Uncut("card", why.english);
-		const { names } = await cutouts.wanted(needs);
-		for (const name of names) await this.#model(name);
+		const { lacks, bytes } = await cutouts.wanted(needs);
+		let here = 0;
+		for (const one of lacks) {
+			await this.#model(one, (part) => (here + part * one.bytes) / bytes);
+			here += one.bytes;
+		}
 		signal.throwIfAborted();
 		told({ stage: "start" });
 		this.worker = cutouts.start();
 		this.worker.onmessage = ({ data }) => this.#answered(data);
 		this.worker.onerror = (event) => this.#fail(new Uncut("broken", event?.message || "Cutting out stopped."));
-		await this.#ask("load", { from: new URL(`${cutouts.models}/`, globalThis.location?.href).href, reader: cutouts.reader(), follow: names.includes("follow"), device: cutouts.device }).catch((error) => {
-			throw error instanceof Uncut && error.code !== "broken" ? error : new Uncut("model", `The cutout model does not run here: ${error.message}`);
+		await this.#ask("load", { from: new URL(`${cutouts.models}/`, globalThis.location?.href).href, reader: cutouts.reader(), own: isOwn ? new URL(cutouts.own(needs.media), globalThis.location?.href).href : null, follow: needs.what === "box", device: cutouts.device }).catch((error) => {
+			throw error instanceof Uncut && error.code !== "broken" ? error : new Uncut("model", isOwn ? error.message : `The cutout model does not run here: ${error.message}`);
 		});
 	}
 
-	/** Has the server fetch a model, and waits for it. */
-	async #model(name) {
+	/** Has the server fetch a model, and waits for it. `share(part)` is how much of all is here then. */
+	async #model({ id: name }, share) {
 		const { cutouts, told } = this;
 		const { signal } = this.#ending;
 		for (let first = true; ; first = false) {
@@ -145,7 +152,10 @@ class Run {
 			const said = await answer.json().catch(() => ({}));
 			if (answer.status === 200) return;
 			if (answer.status !== 202) throw new Uncut({ full: "full", away: "away" }[said.kind] ?? "model", said.why ?? "The cutout model can't be fetched.");
-			told({ stage: "model", share: said.fetching?.part ?? 0, ...(said.fetching?.left !== undefined && { left: said.fetching.left }) });
+			const { part = 0, left } = said.fetching ?? {};
+			const [all, own] = [share(part), share(1) - share(part)];
+			// As fast as this one comes, so do the others.
+			told({ stage: "model", share: all, ...(left !== undefined && own > 0 && { left: Math.round((left * (1 - all)) / own) }) });
 			await new Promise((done) => setTimeout(done, cutouts.pause));
 			signal.throwIfAborted();
 		}

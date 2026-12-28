@@ -5,19 +5,19 @@ Cuts the background away behind a drawn character, a person or a thing, without 
 | Message | Fields |
 |---|---|
 | `cutout.kinds` | A line for each message |
-| `cutout.make` | `clip`. Every drawn character stays; with `box` `[left, top, width, height]` from 0 to 1 and `at`, the second of the timeline, only what is in the box, wherever it goes. `all`: every character again, after a box. `keep`: the cutout goes on a new track above, silent, and the clip stays whole. `on`: `false` shows the background, `true` cuts it away again at once |
+| `cutout.make` | `clip`. Every drawn character stays; with `box` `[left, top, width, height]` from 0 to 1 and `at`, the second of the timeline, only what is in the box, wherever it goes. `people`: the people in it, where the person has a program for that. `all`: every character again, after a box. `keep`: the cutout goes on a new track above, silent, and the clip stays whole. `on`: `false` shows the background, `true` cuts it away again at once |
 
 `{"do":"cutout.make","clip":"take"}` is all that is needed. The first time it answers `"needs":["mask"]`:
 
 | Value | What it says |
 |---|---|
 | `clip`, `media`, `kind` | The clip, its file, `video` or `image` |
-| `what` | `characters`, or `box` with `box` and `at`, the second of the file at which it fits |
+| `what` | `characters`, `people`, or `box` with `box` and `at`, the second of the file at which it fits |
 | `from`, `to` | The seconds of the file that need a mask, half a second more on both sides than the clip plays |
 | `look` | The second of the file whose picture a person sees first, before the rest is worked out |
 | `send` | The message to send then, with `"mask":{"media","from","to"}` in it: the file that was made, and the seconds of the clip's file it covers |
 
-A mask that ends early is taken as well, and `left` says what has none yet. The same message asks for the rest. At most 300 s are cut out at a time, 120 s for a thing in a box.
+A mask that ends early is taken as well, and `left` says what has none yet. The same message asks for the rest. At most 300 s are cut out at a time, 120 s for a thing in a box, 1800 s for people. Without a program for people `people` is refused, with the box as the way.
 
 ## Where it is kept
 
@@ -26,6 +26,7 @@ A mask that ends early is taken as well, and `left` says what has none yet. The 
 | `cutout.media` | The file of the clip that the masks belong to |
 | `cutout.masks` | `mask-1 0 4.5;mask-2 4.5 9`: the masks and the seconds of that file they cover; for a picture `mask-1` |
 | `cutout.box`, `cutout.at` | The box, as shares of the whole picture, and its second of the file |
+| `cutout.people` | The masks are of the people in it |
 | `cutout.off` | The masks are there, and the background shows |
 
 A mask covers a part of the file, not of the clip. So it stays on its picture when the clip is trimmed, split, copied, sped up or played backwards, and none of these has to know about it. A clip that is made longer is whole where no mask is, and `cutout.make` asks for those seconds only. Masks of other clips with the same file and the same wish are used before a new one is asked for. A clip that gets another file loses them. Where the file of a mask is gone, `cutout.make` asks for those seconds again.
@@ -45,6 +46,7 @@ A project of the editor before this one has cutouts as clips of their own, see-t
 | Part | What it does | Test |
 |---|---|---|
 | Cut out | `make`, with the picture under the playhead first | the panel |
+| Cut out people | `people`, only where the person has a program for that | the panel |
 | Only one thing: the box | `box`. It is drawn first, and nothing is worked out until "Cut out" | the panel |
 | Background away | `on` | the panel |
 | Put something behind it | `keep` | the panel |

@@ -14,7 +14,9 @@ async function kept(name, blob) {
 
 function painted(scene, t, w = W, h = H) {
 	const ink = inkOf(w, h);
-	room(ink, w, h);
+	ink.fillStyle = scenes[scene].behind ?? "#777";
+	ink.fillRect(0, 0, w, h);
+	if (!scenes[scene].behind) room(ink, w, h);
 	scenes[scene].others?.(ink, w, h, t);
 	scenes[scene].thing(ink, w, h, t);
 	return ink.canvas;
@@ -118,6 +120,7 @@ const cutouts = (device) =>
 			await kept(own, file);
 			return own;
 		},
+		own: (name) => `/matte/p/${name}`,
 		can: async () => null,
 		device,
 	});
@@ -128,6 +131,11 @@ const films = {
 	"even.mp4": () => film("even.mp4", "one", range(24, 24000 / 1001)),
 	// A recording of a screen: pictures come when something changes, some faster than 30 a second, and it begins at 5 s.
 	"uneven.webm": () => film("uneven.webm", "one", [0, 0.02, 0.05, 0.1, 0.21, 0.23, 0.247, 0.3, 0.42, 0.5], { begin: 5, last: 0.08 }),
+	"ball.mp4": () => film("ball.mp4", "ball", range(16, 30000 / 1001)),
+	// The same recording of a screen as above, now with a ball.
+	"jumps.webm": () => film("jumps.webm", "ball", [0, 0.02, 0.05, 0.1, 0.21, 0.23, 0.247, 0.3, 0.42, 0.5], { begin: 5, last: 0.08 }),
+	"ball.png": async () => kept("ball.png", await painted("ball", 0.4, 1000, 562).convertToBlob()),
+	"fast.mp4": () => film("fast.mp4", "one", range(20, 60), { last: 1 / 60 }),
 	"turned.mp4": () => film("turned.mp4", "one", range(6, 12), { turn: 90, last: 1 / 12 }),
 	"two.mp4": () => film("two.mp4", "two", range(18, 15)),
 	"cup.mp4": () => film("cup.mp4", "cup", range(18, 15)),

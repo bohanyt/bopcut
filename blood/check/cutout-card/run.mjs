@@ -57,7 +57,7 @@ await step("without a graphics card it says so, and asks for nothing", async () 
 });
 await step("nothing is fetched before the press that says how much, and closing is a no", async () => {
 	await trial("begin", {});
-	await card.getByRole("button", { name: "Fetch 176 MB from models.example" }).waitFor();
+	await card.getByRole("button", { name: "Fetch 203 MB from library.example, models.example" }).waitFor();
 	await seen("fetch");
 	await press("Close");
 	await isOver();
@@ -65,9 +65,9 @@ await step("nothing is fetched before the press that says how much, and closing 
 });
 await step("it fetches, looks, and shows one picture first", async () => {
 	await trial("begin", {});
-	await press("Fetch 176 MB from models.example");
-	await card.getByText("Fetching the cutout model: 40%").waitFor();
-	await card.getByText("About 2 min left").waitFor();
+	await press("Fetch 203 MB from library.example, models.example");
+	await card.getByText("Fetching the cutout model: 5%").waitFor();
+	await card.getByText(/^About \d+ min left$/).waitFor();
 	await seen("fetching");
 	const picture = card.getByRole("img", { name: "What stays of the picture" });
 	await picture.waitFor();
@@ -117,11 +117,11 @@ await step("where nothing is found it leads to the box", async () => {
 await step("without internet it says so and tries again", async () => {
 	await trial("serve", [502, 200]);
 	await trial("begin", { kind: "image", from: undefined, to: undefined, look: undefined });
-	await press("Unduh 176 MB dari models.example");
+	await press("Unduh 203 MB dari library.example, models.example");
 	await card.getByRole("alert").getByText("There is no internet.").waitFor();
 	await seen("away");
 	await press("Coba lagi");
-	await press("Unduh 176 MB dari models.example");
+	await press("Unduh 203 MB dari library.example, models.example");
 	await press("Pakai");
 	await isOver();
 	assert.deepEqual((await trial("posts")).at(-1).mask, { media: "take-mask" });

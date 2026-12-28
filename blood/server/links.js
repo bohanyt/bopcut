@@ -28,8 +28,8 @@ const NOT_THERE = "The server can't fetch links: yt-dlp is not installed on this
 /** A program as it is written in a setting: a path, which may have spaces, or words such as `python -m yt_dlp`. */
 const programOf = (written) => (existsSync(written) ? [written] : written.split(" ").filter(Boolean));
 
-/** Ends a program and what it started: yt-dlp starts FFmpeg. */
-function stop(child) {
+/** Ends a program and what it started: yt-dlp starts FFmpeg. On other systems than Windows it has to be started `detached`. */
+export function stop(child) {
 	if (child.exitCode !== null || child.pid === undefined) return;
 	if (process.platform === "win32") spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" }).on("error", () => child.kill());
 	else {

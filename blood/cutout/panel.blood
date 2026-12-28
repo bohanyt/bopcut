@@ -49,6 +49,7 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         return sheet.reply()
     }
     sheet.button("cut", "Cut out characters", "Potong karakter", true)
+    if has_people(ask) { sheet.button("people", "Cut out people", "Potong orang", true) }
     sheet.hint("characters", "Anime characters and VTubers. For a person or a thing, draw a box.", "Karakter anime dan VTuber. Untuk orang atau benda, gambar kotak.")
     sheet.button("pick", "Draw a box", "Gambar kotak", true)
     sheet.reply()
@@ -58,7 +59,7 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
 priv fn sent(ask: std.json.DocNode, p: project.Project, fields: feature.Values) -> feature.Reply fails { animation.Stop } {
     let all = fields.clone()
     if animation.field_text(ask, "lang")? is .Some(lang) { all.text("lang", lang) }
-    if ask.get("media") is .Some(files) { all.json("media", files.encode()) }
+    for key in ["media", "tools"] { if ask.get(key) is .Some(told) { all.json(key, told.encode()) } }
     let doc = std.json.Doc.parse(animation.as_person(all)) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
     make(doc.root(), p) catch { why => if animation.is_same(why) { return feature.says(feature.Values.new()) } else { fail why } }
 }
@@ -103,6 +104,10 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     match key {
         "cut" => {
             v.json("look", digits(at.to_seconds()))
+            sent(ask, p, v)?
+        }
+        "people" => {
+            v.flag("people", true)
             sent(ask, p, v)?
         }
         "under" => {

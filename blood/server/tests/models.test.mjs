@@ -189,10 +189,10 @@ test("the pages: how far it is, its files when all is here, and nobody else", as
 	assert.equal((await ask("GET", "/elsewhere")).status, 418);
 });
 
-test("what the editor offers has the address of one commit, a length and a sum for each file, or no address yet", () => {
+test("what the editor offers has the address of one commit or one published version, a length and a sum for each file, or no address yet", () => {
 	for (const [id, { from, files }] of [...Object.entries(SPEECH), ...Object.entries(CUTOUT)]) {
 		if (from === null) continue;
-		assert.match(from, /^https:\/\/.+\/[0-9a-f]{40}\/$/, id);
+		assert.match(from, /^https:\/\/.+(\/[0-9a-f]{40}\/|@[\w.-]+\/dist\/)$/, id);
 		assert.ok(files.length > 0, id);
 		for (const { name, bytes, sha256 } of files) assert.ok(/^([\w.-]+\/)?[\w.-]+$/.test(name) && bytes > 0 && /^[0-9a-f]{64}$/.test(sha256), `${id} ${name}`);
 	}
@@ -207,7 +207,7 @@ test("the models of the cutouts are a list of their own, in a folder of their ow
 	await new Promise((done) => site.on("listening", done));
 	const at = `http://127.0.0.1:${site.address().port}/models`;
 	const known = async (kind) => (await (await fetch(`${at}/${kind}`)).json()).models.map(({ id, bytes, ready }) => [id, bytes, ready]);
-	assert.deepEqual(await known("cutout"), [["characters", 176069933, false], ["follow", 65234304, false]]);
+	assert.deepEqual(await known("cutout"), [["library", 26896753, false], ["characters", 176069933, false], ["follow", 65234304, false]]);
 	assert.deepEqual((await known("speech")).map(([id]) => id), ["small", "base"]);
 	const refused = await fetch(`${at}/cutout/other`, { method: "POST", body: "{}" });
 	assert.equal(refused.status, 404);

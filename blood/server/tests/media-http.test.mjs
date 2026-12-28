@@ -222,7 +222,7 @@ test("a file the page sends lies whole in the project's folder, and half of one 
 	await until(async () => (await readdir(outside.copies("p"))).length > before.length, "the first bytes to be written");
 	half.destroy();
 	await until(async () => (await readdir(outside.copies("p"))).length === before.length, "what came of it to go");
-	assert.equal(got.length, 2);
+	assert.equal(got.length, 3);
 });
 
 test("the person opens a folder in the page, looks into it and closes it; nobody else does", async (t) => {

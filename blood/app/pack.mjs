@@ -37,10 +37,6 @@ for (const name of readdirSync(speech)) {
 	if (name.endsWith(".LICENSE")) put(join(speech, name), join(top, "app", "notices", `${name.slice(0, -8)}-LICENSE.txt`));
 	else put(join(speech, name), join(program, "web", "speech", "lib", name));
 }
-// The same for the one that makes cutouts. Its licence is that of the speech one's runtime.
-const cutout = join(blood, "web", "cutout", "lib");
-if (!existsSync(join(cutout, "ort.webgpu.min.mjs"))) throw Error("web/cutout/lib is empty: node blood/web/cutout/get.mjs");
-for (const name of readdirSync(cutout)) put(join(cutout, name), join(program, "web", "cutout", "lib", name));
 put(asked.core, join(program, "core.wasm"));
 put(asked.reel, join(program, "reel.wasm"));
 put(asked.editor, join(program, "web", "editor.wasm"));

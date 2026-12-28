@@ -126,6 +126,14 @@ export function cup(ink, x, y, high) {
 
 const OTHER = { hair: "#7bd0b6", dark: "#3f977c", eyes: "#b4632a", cloth: "#7a2f3e" };
 
+/** A white ball: a program that finds people is played by one that says "white is it". */
+function ball(ink, x, y, r) {
+	ink.fillStyle = "#fff";
+	ink.beginPath();
+	ink.arc(x, y, r, 0, 2 * Math.PI);
+	ink.fill();
+}
+
 /** Each scene paints what stays (`thing`) and what else stands there (`others`) at a second. All of 640 by 360. */
 export const scenes = {
 	one: {
@@ -134,6 +142,10 @@ export const scenes = {
 	two: {
 		thing: (ink, w, h, t) => character(ink, w * (0.28 + 0.1 * t), h * 0.96, h * 0.8, { tilt: 0.08 * Math.sin(4 * t) }),
 		others: (ink, w, h, t) => character(ink, w * (0.76 - 0.06 * t), h * 0.96, h * 0.84, { ...OTHER, tilt: -0.08 * Math.sin(3 * t) }),
+	},
+	ball: {
+		behind: "#000",
+		thing: (ink, w, h, t) => ball(ink, w * (0.2 + 0.8 * t), h * (0.5 - 0.3 * t), h * 0.2),
 	},
 	cup: {
 		thing: (ink, w, h, t) => cup(ink, w * (0.3 + 0.3 * t), h * (0.78 - 0.12 * t), h * 0.4),

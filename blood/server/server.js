@@ -21,6 +21,7 @@
 //   const sounds = soundsHandler(agents);                 // hearing a found sound first (sounds-http.js)
 //   const given = givenHandler(agents);                   // what a message needs from outside (given-http.js)
 //   const voice = voiceHandler(agents);                   // the sound of a file for the speech model (voice-http.js)
+//   const matte = matteHandler(agents);                   // people cut out by the person's own program (matte-http.js)
 //   const models = modelsHandler({ root });               // the speech models themselves (models-http.js)
 //
 // Other code in the server that changes a project takes a seat like any writer:
@@ -48,6 +49,7 @@ export { Guides, loadGuides } from "./guides.js";
 export { handler, serve } from "./http.js";
 export { directLink, httpLink } from "./link.js";
 export { Links } from "./links.js";
+export { matteHandler } from "./matte-http.js";
 export { mediaHandler } from "./media-http.js";
 export { givenHandler } from "./given-http.js";
 export { modelOf } from "./model-file.js";

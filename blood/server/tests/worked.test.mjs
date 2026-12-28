@@ -96,6 +96,19 @@ test("what can't be worked out, takes long, or never ends is told, and nothing i
 	assert.match((await agents.tool("do", { ops: [{ ...wave("yard"), alive: true }] })).text, /needs acted, which can't be worked out here/);
 });
 
+test("a cutout is a person's to press: the pages are told, and the agent hears what happens now", NEEDS, async (t) => {
+	const { agents, rooms, footage } = await start(t, async () => assert.fail("nothing here makes a mask"));
+	await writeFile(`${footage}/pic.png`, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+	const told = [];
+	const { tell } = rooms;
+	rooms.tell = (project, head) => (told.push([project, head]), tell.call(rooms, project, head));
+	const got = await agents.tool("do", { ops: [{ do: "media.add", path: "pic.png" }, { do: "place", media: "pic", duration: 3, id: "one" }, { do: "cutout.make", clip: "one" }] });
+	assert.match(got.text, /^3 cutout\.make: Not done yet: a person looks at one picture of "one" in the open editor/m);
+	const asks = told.map(([, head]) => head).filter(({ e }) => e === "asks");
+	assert.equal(asks.length, 1);
+	assert.deepEqual([asks[0].got.needs, asks[0].got.clip, asks[0].got.media, asks[0].got.send.do], [["mask"], "one", "pic", "cutout.make"]);
+});
+
 test("a page gets the fields its own message lacks", NEEDS, async (t) => {
 	const { agents, rooms } = await start(t, async (got, { message }) => ({ fields: { of: [got.needs[0], message.do, message.asked] }, notes: ["So."] }));
 	await agents.tool("do", { ops: STAGE });

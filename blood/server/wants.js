@@ -37,6 +37,7 @@
 //   loud     how loud the files are that "media", "clip" or "clips" name, or all that sound in the scene for moments.tighten:
 //            {"take-1":{"step":0.5,"levels":[-41,-38],"quiet":[[12.3,14.1]]}} (hear.js, web/sound/loud.js). It is measured
 //            when it is asked for the first time, but for "press" and "typed", which get what is known
+//   tools    what the person installed beside the editor, as {"cutout":true} for a program that finds people (matte-http.js)
 //   spoken   the words of every file that has some, as "words": {"take-1":[["so",0.5,0.8]]}
 //
 // The server puts them into the first line of the call (agents.js), so they are part of the call the
@@ -47,7 +48,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const THINGS = ["now", "kept", "library", "facts", "file", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look", "loud"];
+export const THINGS = ["now", "kept", "library", "facts", "file", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look", "loud", "tools"];
 
 /** The lines of one file, as `[[message, things]]`. */
 export function wantsOf(text, where = "wants.txt") {

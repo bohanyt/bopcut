@@ -9,6 +9,7 @@
 //
 // The same with `cutout` in place of `speech`.
 import { createReadStream } from "node:fs";
+import { extname } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { notLocal } from "./agent-http.js";
 import { foreign } from "./http.js";
@@ -26,6 +27,8 @@ export function modelsHandler({ root, models = new Models({ root }), cutouts = n
 	handle.close = () => Promise.all(Object.values(kinds).map((all) => all.close()));
 	return handle;
 }
+
+const TYPES = { ".json": "application/json; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".wasm": "application/wasm" };
 
 /** The same for the models of one kind, at the address `base`. */
 function handlerOf(models, base) {
@@ -61,7 +64,7 @@ function handlerOf(models, base) {
 				if (!file) refuse(response, 404, "gone", "This file is not here.");
 				else {
 					response.writeHead(200, {
-						"content-type": name.endsWith(".json") ? "application/json; charset=utf-8" : "application/octet-stream",
+						"content-type": TYPES[extname(name)] ?? "application/octet-stream",
 						"content-length": file.bytes, "cache-control": "no-store", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin",
 					});
 					if (method === "HEAD") response.end();

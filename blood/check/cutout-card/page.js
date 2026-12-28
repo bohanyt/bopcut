@@ -10,7 +10,7 @@ const element = document.getElementById("room");
 let fetched = [202, 202, 200];
 const here = new Set();
 const trial = { notes: [], posts: [], places: [], shares: [], kept: [], asked: [], boxes: [], gpu: { requestAdapter: async () => ({ info: { isFallbackAdapter: false } }) }, serve: (states) => { fetched = states; here.clear(); } };
-const MODELS = [{ id: "characters", bytes: 176e6 }, { id: "follow", bytes: 65e6 }];
+const MODELS = [{ id: "library", bytes: 27e6, site: "library.example" }, { id: "characters", bytes: 176e6 }, { id: "follow", bytes: 65e6 }];
 
 const cutouts = new Cutouts({
 	address: (media) => `/media/${media}`,
@@ -21,7 +21,7 @@ const cutouts = new Cutouts({
 	start: () => new Worker("/cutout/stand-in.js", { type: "module" }),
 	reader: () => "",
 	fetch: async (address, { method = "GET" } = {}) => {
-		if (method === "GET") return reply(200, { ok: true, models: MODELS.map((one) => ({ ...one, here: 0, ready: here.has(one.id), offered: true, site: "models.example" })) });
+		if (method === "GET") return reply(200, { ok: true, models: MODELS.map((one) => ({ site: "models.example", ...one, here: 0, ready: here.has(one.id), offered: true })) });
 		const id = address.split("/").at(-1);
 		trial.asked.push(id);
 		if (here.has(id)) return reply(200, { ok: true });

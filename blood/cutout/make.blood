@@ -2,14 +2,15 @@
 /// message from the answer. What is there already is never made again.
 namespace cutout
 
-/// "look", "pick", "of" and "mask" are for the page and for the message of an answer; "media" is from the server.
-priv const FIELDS: [str; 10] = ["box", "at", "all", "on", "keep", "look", "pick", "of", "mask", "media"]
+/// "look", "pick", "of" and "mask" are for the page and for the message of an answer; "media" and "tools" are from the server.
+priv const FIELDS: [str; 12] = ["box", "at", "all", "people", "tools", "on", "keep", "look", "pick", "of", "mask", "media"]
 priv const BOX_WANTED: str = "\"box\" is what to keep as [left, top, width, height], each a share of the clip's picture from 0 to 1, with \"at\", the second of the timeline at which it is there: {\"box\":[0.3,0.1,0.2,0.8],\"at\":4}."
 priv const MASK_WANTED: str = "\"mask\" is the file that was made and the seconds of the clip's file it covers: {\"mask\":{\"media\":\"take-mask\",\"from\":4,\"to\":9.5}}; for a picture only \"media\"."
 
 /// The most seconds that are cut out at once, and that a thing in a box is followed through.
 priv const LONGEST: f64 = 300.0
 priv const LONGEST_PICK: f64 = 120.0
+priv const LONGEST_PEOPLE: f64 = 1800.0
 /// So many seconds more are cut out on both sides, for a transition and so that the clip can still be made longer.
 priv const SPARE: f64 = 0.5
 
@@ -78,7 +79,9 @@ priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     drop_gone(mut new, gone)
     let at = animation.number_in(ask, "at", 0.0, 1000000.0)?
     let whole = animation.flag_in(ask, "all")? ?? false
-    if pick_in(ask)? is .Some((b, second)) { give_box(mut new, b, second) } else if box_in(ask)? is .Some(b) {
+    let people = animation.flag_in(ask, "people")? ?? false
+    if people && feature.has(ask, "box") { fail animation.stop("\"people\" and \"box\" don't go together: \"box\" keeps only what is in it.") }
+    if people { give_people(mut new) } else if pick_in(ask)? is .Some((b, second)) { give_box(mut new, b, second) } else if box_in(ask)? is .Some(b) {
         if at.is_none() && old.content is .Video(_) { fail animation.stop("\"at\" is missing. ${BOX_WANTED}") }
         give_box(mut new, b, if at is .Some(x) && old.content is .Video(_) { second_at(old, "at", x)? } else { 0.0 })
     } else if whole && !wish_of(old).is_empty() { forget(mut new) }
@@ -87,12 +90,17 @@ priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     if given is .Some(mask) {
         // It was made for the file the clip had then.
         if (animation.field_text(ask, "of")? ?? (old.media() ?? "").to_owned()) != (old.media() ?? "").to_owned() { fail animation.stop("\"${old.id}\" plays another file now, so this mask doesn't fit. Send {\"do\":\"cutout.make\",\"clip\":\"${old.id}\"} for a new one.").told("This clip plays another file now. Cut it out again.", "Klip ini sekarang memutar file lain. Potong lagi.") }
+        // What others have for the seconds before and after it comes first: of two masks the later one counts.
+        borrow_masks(mut new, p, gone)
         add_mask(mut new, mask)
     }
     borrow_masks(mut new, p, gone)
     let left = picture.unmasked(new)
     // To show again what is there takes no waiting, also when a part is missing.
     let is_back = on == .Some(true) && !picture.masks_kept(new).is_empty()
+    if given.is_none() && !is_back && is_people(new) && left.is_some() && !has_people(ask) {
+        fail animation.stop("No program that finds people is installed here. A box around the person does it too: {\"do\":\"cutout.make\",\"clip\":\"${old.id}\",\"box\":[0.3,0.1,0.2,0.8],\"at\":${animation.sec(old.start)}}.").told("No program that finds people is installed here. Draw a box around the person.", "Belum ada program yang bisa mencari orang di sini. Gambar kotak di sekeliling orangnya.")
+    }
     if given.is_none() && !is_back && left is .Some(gap) { return wanted(ask, s, new, gap)? }
     let v = feature.Values.new()
     v.text("clip", old.id)
@@ -154,7 +162,7 @@ priv fn wanted(ask: std.json.DocNode, s: project.Scene, c: project.Clip, gap: (f
     if is_video {
         // A thing in a box is followed from the moment of the box on.
         let long = if box.is_some() { std.f64.max(gap.1, second) - std.f64.min(gap.0, second) } else { gap.1 - gap.0 }
-        let most = if box.is_some() { LONGEST_PICK } else { LONGEST }
+        let most = if box.is_some() { LONGEST_PICK } else if is_people(c) { LONGEST_PEOPLE } else { LONGEST }
         if long > most {
             let minutes = animation.num(most / 60.0)
             fail animation.stop("That is ${animation.num(long)} s of the file, and at most ${animation.num(most)} s are cut out at a time. Split \"${c.id}\" first and send each part.").told("At most ${minutes} minutes at a time. Split the clip first.", "Paling lama ${minutes} menit sekali jalan. Potong klipnya dulu.")
@@ -170,12 +178,12 @@ priv fn wanted(ask: std.json.DocNode, s: project.Scene, c: project.Clip, gap: (f
     v.text("clip", c.id)
     v.text("media", (c.media() ?? "").to_owned())
     v.text("kind", c.content.kind())
-    v.text("what", if box.is_some() { "box" } else { "characters" })
+    v.text("what", if box.is_some() { "box" } else if is_people(c) { "people" } else { "characters" })
     if box is .Some(b) {
         v.json("box", "[${said_box(b, ",")}]")
         send.json("pick", "[${said_box(b, ",")},${digits(second)}]")
         if is_video { v.json("at", digits(second)) }
-    } else { send.flag("all", true) }
+    } else if is_people(c) { send.flag("people", true) } else { send.flag("all", true) }
     if is_video {
         v.json("from", digits(rounded(from)))
         v.json("to", digits(rounded(to)))
