@@ -1,0 +1,150 @@
+/// Texts that are not where they should be: outside the frame, under a phone app's buttons, at the edge, or over
+/// each other. Only those of the exported scene itself; what a compound clip holds was placed for its own frame.
+namespace export
+
+/// Where a text is on the frame, in pixels from the top left.
+priv struct Box { clip: str, words: str, from: tempo.Time, to: tempo.Time, left: f64, top: f64, right: f64, bottom: f64, size: f64, is_caption: bool }
+
+priv fn Box.area(b: Box) -> f64 { std.f64.max(b.right - b.left, 0.0) * std.f64.max(b.bottom - b.top, 0.0) }
+
+/// How wide a letter is for its size when nobody measured the text: what most fonts have.
+priv const LETTER: f64 = 0.5
+
+/// The box of a text in the middle of its time, or none for one whose place only a frame can tell: a text that
+/// follows another clip.
+priv fn box_of(look: Look, c: project.Clip) -> Option<Box> {
+    if c.links.attached.is_some() || c.hidden { return .None }
+    let words = c.params.text("content") ?? ""
+    if words.trim().is_empty() { return .None }
+    let size = std.f64.max(middle_of(c, "fontSize", 15.0), 1.0)
+    let em = size * look.frame.height / 90.0
+    let line = std.f64.max(c.params.number("lineHeight") ?? 1.2, 0.5)
+    let most = std.f64.max(c.params.number("fit.width") ?? 0.0, c.params.number("caption.maxWidth") ?? 0.0)
+    let width: f64 = 1.0
+    let rows: f64 = 0.0
+    for row in std.text.split(words, "\n") {
+        let own = row.trim().char_count().to_f64() * LETTER * em
+        if most >= 1.0 && own > most {
+            rows += std.f64.ceil(own / most)
+            own = most
+        } else { rows += 1.0 }
+        width = std.f64.max(width, own)
+    }
+    let height = rows * em * line
+    for m in look.measured { if m.clip == c.id { width = m.width; height = m.height } }
+    width *= middle_of(c, "transform.scaleX", 1.0).abs()
+    height *= middle_of(c, "transform.scaleY", 1.0).abs()
+    let turn = middle_of(c, "transform.rotate", 0.0) * std.f64.PI / 180.0
+    let (across, down) = (std.f64.cos(turn).abs(), std.f64.sin(turn).abs())
+    let wide = width * across + height * down
+    let high = width * down + height * across
+    let x = look.frame.width / 2.0 + middle_of(c, "transform.positionX", 0.0)
+    let y = look.frame.height / 2.0 + middle_of(c, "transform.positionY", 0.0)
+    // A file can have any numbers.
+    if !(x + y + wide + high).is_finite() { return .None }
+    .Some(Box {
+        clip: c.id.clone(), words: opening_of(words), from: c.start, to: c.end(), size, is_caption: is_caption(c)
+        left: x - wide / 2.0, right: x + wide / 2.0, top: y - high / 2.0, bottom: y + high / 2.0
+    })
+}
+
+/// A setting of a clip in the middle of its time.
+priv fn middle_of(c: project.Clip, key: str, rest: f64) -> f64 {
+    picture.number_of(c.animations, key, c.duration.div(2).ticks.to_f64(), c.params.number(key) ?? rest)
+}
+
+/// The first words of a text, on one line.
+priv fn opening_of(text: str) -> str {
+    let words = std.text.split_whitespace(text)
+    if words.len() <= 5 { return std.text.join(words, " ") }
+    words.truncate(5)
+    let first = std.text.join(words, " ")
+    "${first}..."
+}
+
+priv fn find_texts(s: project.Scene, look: Look, mut out: Vec<Finding>) {
+    if s.is_3d() { return }
+    let boxes: Vec<Box> = []
+    for t in s.tracks.overlay {
+        if t.hidden { continue }
+        for c in t.clips {
+            if c.content.kind() != "text" || c.end() <= look.part.from || c.start >= look.part.to { continue }
+            if box_of(look, c) is .Some(b) { boxes.push(b) }
+        }
+    }
+    for b in boxes {
+        let .Some(found) = misplaced(look.frame, b) else { continue }
+        out.push(Finding { kind: found.0.clone(), from: b.from.max(look.part.from), to: b.to.min(look.part.to), clip: b.clip.clone(), say: found.1.clone() })
+    }
+    find_over(look, mut boxes, mut out)
+}
+
+/// What is wrong with the place of a text, and the message that puts it right.
+priv fn misplaced(frame: project.Size, b: Box) -> Option<(str, str)> {
+    let what = "The text \"${b.clip}\" (${b.words}) at ${sec(b.from)} s"
+    let wide = b.right - b.left
+    let high = b.bottom - b.top
+    // The middle of the box from the middle of the frame, and the furthest it can be with some room at the edge.
+    let x = (b.left + b.right - frame.width) / 2.0
+    let y = (b.top + b.bottom - frame.height) / 2.0
+    let far_x = std.f64.max((frame.width * 0.92 - wide) / 2.0, 0.0)
+    let far_y = std.f64.max((frame.height * 0.92 - high) / 2.0, 0.0)
+    let style = "Send {\"do\":\"text.style\",\"clip\":\"${b.clip}\""
+    let slack = std.f64.min(frame.width, frame.height) * 0.02
+    if b.left < 0.0 - slack || b.right > frame.width + slack || b.top < 0.0 - slack || b.bottom > frame.height + slack {
+        if wide > frame.width || high > frame.height {
+            let share = std.f64.min(frame.width * 0.85 / wide, frame.height * 0.85 / high)
+            let size = std.f64.max(std.f64.floor(b.size * share * 10.0) / 10.0, 1.0)
+            return .Some(("text-outside", "${what} is larger than the frame. ${style},\"size\":${num(size)}}, or break its lines."))
+        }
+        return .Some(("text-outside", "${what} goes outside the frame. ${style},${place(clamped(x, far_x), clamped(y, far_y))}}."))
+    }
+    if is_tall(frame) {
+        // What a phone app lays over the video: its bar at the top, the words at the bottom, and the buttons on the right.
+        let top = under(b, 0.0, 0.0, frame.width, frame.height * 0.08)
+        let bottom = under(b, 0.0, frame.height * 0.84, frame.width, frame.height)
+        let right = under(b, frame.width * 0.88, frame.height * 0.4, frame.width, frame.height * 0.84)
+        if bottom || top {
+            let to = if bottom { frame.height * 0.32 - high / 2.0 } else { 0.0 - frame.height * 0.4 + high / 2.0 }
+            return .Some(("text-under-buttons", "${what} is where a phone app covers the ${if bottom { "bottom" } else { "top" }} of the video. ${style},\"y\":${num(std.f64.round(to))}}."))
+        }
+        if right {
+            let to = std.f64.max(frame.width * 0.36 - wide / 2.0, 0.0)
+            return .Some(("text-under-buttons", "${what} is where a phone app has its buttons, on the right. ${style},\"x\":${num(std.f64.round(to))}}."))
+        }
+    }
+    if b.left < slack || b.right > frame.width - slack || b.top < slack || b.bottom > frame.height - slack {
+        return .Some(("text-at-edge", "${what} touches the edge of the frame. ${style},${place(clamped(x, far_x), clamped(y, far_y))}}."))
+    }
+    .None
+}
+
+priv fn place(x: f64, y: f64) -> str { "\"x\":${num(std.f64.round(x))},\"y\":${num(std.f64.round(y))}" }
+
+priv fn clamped(x: f64, far: f64) -> f64 { std.f64.clamp(x, 0.0 - far, far) }
+
+/// Whether a third of the box lies in this part of the frame.
+priv fn under(b: Box, left: f64, top: f64, right: f64, bottom: f64) -> bool {
+    overlap(b.left, b.right, left, right) * overlap(b.top, b.bottom, top, bottom) > b.area() * 0.3
+}
+
+/// Captions that show at the same time as another text in the same place.
+priv fn find_over(look: Look, mut boxes: Vec<Box>, mut out: Vec<Finding>) {
+    boxes.sort_by({ a, b => a.from.cmp(b.from) })
+    let frame = look.fps.grid().frame()
+    for i in 0..boxes.len() {
+        for k in i + 1..boxes.len() {
+            let a = boxes[i]
+            let b = boxes[k]
+            if b.from >= a.to { break }
+            if !a.is_caption && !b.is_caption { continue }
+            let from = b.from.max(look.part.from)
+            let to = a.to.min(b.to).min(look.part.to)
+            if to.sub(from) < frame { continue }
+            let shared = overlap(a.left, a.right, b.left, b.right) * overlap(a.top, a.bottom, b.top, b.bottom)
+            if shared <= std.f64.min(a.area(), b.area()) * 0.2 { continue }
+            let say = "\"${a.clip}\" (${a.words}) and \"${b.clip}\" (${b.words}) lie on each other from ${sec(from)} to ${sec(to)} s. Give one another \"y\" with text.style, or take it away with agent.delete."
+            out.push(Finding { kind: "captions-over", from, to, clip: b.clip.clone(), say })
+        }
+    }
+}

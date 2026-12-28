@@ -1,0 +1,21 @@
+== export.check
+What to look at before an export: missing files, gaps, an empty start, texts outside the frame, captions over each other, cut words. Each line says what to send about it. None of them holds an export back.
+{"do":"export.check"}
+Only a part:
+{"do":"export.check","from":0,"to":3}
+== export.plan
+What the file will be: size, frames, bytes, name. "as": mp4 (when left out), webm, gif or wav (only the sound).
+"size" is the shorter side: 540, 720, 1080, 1440, 2160. "quality": very_high, high, medium, low. "from" and "to" for a part. "subtitles":"srt" for a file of the captions.
+{"do":"export.plan","size":1080}
+{"do":"export.plan","as":"gif","from":0,"to":2,"width":480}
+{"do":"export.plan","as":"wav"}
+== export.presets
+The sizes, frame rates and qualities to choose from, for the frame of this project.
+{"do":"export.presets"}
+== export.picture
+One moment as a PNG. "at" is the second of the timeline.
+{"do":"export.picture","at":1}
+== export.chapters
+Chapters for the description of the video, a line each. A note that begins with "Chapter:" starts one.
+#{"do":"review.note","start":0,"text":"Chapter: Intro"}
+{"do":"export.chapters"}

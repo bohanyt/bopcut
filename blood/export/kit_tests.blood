@@ -1,0 +1,83 @@
+/// What the tests of this package share: small projects, and sending a message as a page or an agent does.
+namespace export
+
+priv fn at(seconds: f64) -> tempo.Time { tempo.Time.seconds(seconds) }
+
+/// A clip of a file that is long enough, from its start.
+priv fn of(id: str, move content: project.Content, start: f64, length: f64) -> project.Clip {
+    project.Clip { id: id.clone(), content, start: at(start), duration: at(length) }
+}
+
+/// The video "a" plays the file "m-a".
+priv fn video(id: str, start: f64, length: f64) -> project.Clip { of(id, .Video("m-${id}"), start, length) }
+
+priv fn sound(id: str, start: f64, length: f64) -> project.Clip { of(id, .Sound("m-${id}"), start, length) }
+
+/// A text of size 6 at this place from the middle of the frame.
+priv fn words(id: str, text: str, start: f64, length: f64, x: f64, y: f64) -> project.Clip {
+    let c = of(id, .Text(.None), start, length)
+    c.params.set("content", .Text(text.clone()))
+    c.params.set("fontSize", .Number(6.0))
+    c.params.set("transform.positionX", .Number(x))
+    c.params.set("transform.positionY", .Number(y))
+    c
+}
+
+priv fn caption(id: str, text: str, start: f64, length: f64) -> project.Clip {
+    let c = words(id, text, start, length, 0.0, 0.0)
+    c.links.caption_of = .Some("a")
+    c
+}
+
+/// The project "Podcast" with these clips on the main track, on one for texts and on one for sounds.
+priv fn film(width: f64, height: f64, move main: Vec<project.Clip>, move texts: Vec<project.Clip>, move sounds: Vec<project.Clip>) -> project.Project {
+    let overlay = project.Track { id: "t-text", name: "Text", kind: .Text, clips: move texts }
+    let audio = project.Track { id: "t-sound", name: "Sound", kind: .Audio, clips: move sounds }
+    let row = project.Track { id: "t-main", name: "Main", kind: .Video, clips: move main }
+    project.Project {
+        metadata: project.Metadata { id: "p", name: "Podcast" }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width, height } }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks { overlay: [move overlay], main: move row, audio: [move audio] } }]
+    }
+}
+
+/// What the message answers: the values and the text of a read, or the line of a refusal.
+priv fn send(p: project.Project, name: str, line: str) -> str { send_with(p, name, line, "") }
+
+priv fn send_with(p: project.Project, name: str, line: str, body: str) -> str {
+    let doc = std.json.Doc.parse(line) catch { _bad => return "no JSON" }
+    match call(name, doc.root(), body, p) {
+        .Says { values, text } => "${values}\n${text}",
+        .Does { .. } => "changes the project",
+        .Refuses { why } => why,
+        .Unknown => "unknown",
+    }
+}
+
+/// What a check found, as "gap 4-5, text-outside 6-7 title".
+priv fn found(p: project.Project, line: str) -> str {
+    let said = send(p, "check", line)
+    let doc = std.json.Doc.parse(std.text.splitn(said, "\n", 2)[0]) catch { _bad => return said }
+    let root = doc.root()
+    let list = root.get("list") ?? return "nothing"
+    let out: Vec<str> = []
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        let clip = feature.text(n, "clip") ?? ""
+        let from = num(feature.number(n, "from") ?? -1.0)
+        let to = num(feature.number(n, "to") ?? -1.0)
+        let span = if from == to { from.clone() } else { "${from}-${to}" }
+        out.push("${feature.text(n, "kind") ?? ""} ${span}${if clip.is_empty() { "" } else { " ${clip}" }}")
+    }
+    std.text.join(out, ", ")
+}
+
+/// The lines of a check, without the values.
+priv fn told(p: project.Project, line: str) -> str { std.text.splitn(send(p, "check", line), "\n", 2)[1].clone() }
+
+/// A value of a plan, as its JSON.
+priv fn value(said: str, key: str) -> str {
+    let doc = std.json.Doc.parse(std.text.splitn(said, "\n", 2)[0]) catch { _bad => return said.clone() }
+    let root = doc.root()
+    if root.get(key) is .Some(n) { n.encode() } else { "none" }
+}

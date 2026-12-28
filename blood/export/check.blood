@@ -1,0 +1,398 @@
+/// What to look at before an export: a line for each thing that is likely wrong, with what to do about it. None of
+/// them holds an export back.
+namespace export
+
+priv struct Finding { kind: str, from: tempo.Time, to: tempo.Time, clip: str, say: str }
+
+/// All that a check looks at.
+priv struct Look {
+    fps: tempo.Rate
+    frame: project.Size
+    part: Part
+    facts: Vec<Fact>
+    recorded: Vec<Recorded>
+    measured: Vec<Measured>
+    shown: Vec<Shown>
+    heard: Vec<picture.Sound>
+    is_blurred: bool
+}
+
+/// How large a text is in the frame, from who can measure letters.
+priv struct Measured { clip: str, width: f64, height: f64 }
+
+priv fn check(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "from to media words texts")?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let part = part_of(ask, s, p.settings.fps)?
+    let facts = facts_in(ask)?
+    let media = for_picture(facts)
+    let look = Look {
+        fps: p.settings.fps, frame: frame_of(p, s), part, facts, recorded: words_in(ask, body)?, measured: measured_in(ask)?
+        shown: shown_in(p, s, part), heard: picture.sounds_in(p, s.id, part.from, part.to, media)
+        is_blurred: p.settings.background.text("type") == .Some("blur")
+    }
+    let all: Vec<Finding> = []
+    find_media(look, mut all)
+    let timed: Vec<Finding> = []
+    find_ends(s, look, mut timed)
+    find_gaps(s, look, mut timed)
+    find_cut_words(s, look, mut timed)
+    find_texts(s, look, mut timed)
+    find_bars(s, look, mut timed)
+    find_notes(s, look, mut timed)
+    find_no_captions(s, look, mut timed)
+    timed.sort_by({ a, b => a.from.cmp(b.from) })
+    all.append_move(timed)
+    let v = feature.Values.new()
+    v.count("findings", all.len())
+    if all.is_empty() { return .Says { values: v.done(), text: "Nothing to look at. Send export.plan." } }
+    let each: Vec<str> = []
+    for f in all {
+        if each.len() >= MOST_LISTED { break }
+        let one = feature.Values.new()
+        one.text("kind", f.kind)
+        if !f.clip.is_empty() { one.text("clip", f.clip) }
+        one.number("from", f.from.to_seconds())
+        one.number("to", f.to.to_seconds())
+        each.push(one.done())
+    }
+    v.json("list", "[${std.text.join(each, ",")}]")
+    .Says { values: v.done(), text: std.text.join(folded(all), "\n") }
+}
+
+/// The answer lists so many findings. `"findings"` counts them all.
+priv const MOST_LISTED: u64 = 200
+
+/// A line each. Three or more of a kind are one line, where the first of them is.
+priv fn folded(all: Vec<Finding>) -> Vec<str> {
+    let out: Vec<str> = []
+    let told: Vec<str> = []
+    for f in all {
+        let alike: u64 = 0
+        for g in all { if g.kind == f.kind { alike += 1 } }
+        if alike < 3 { out.push(f.say.clone()); continue }
+        if told.contains(f.kind) { continue }
+        told.push(f.kind.clone())
+        out.push("${alike} like this, the first: ${f.say}")
+    }
+    out
+}
+
+priv fn measured_in(ask: std.json.DocNode) -> Vec<Measured> fails { Stop } {
+    let out: Vec<Measured> = []
+    if !is_there(ask, "texts") { return out }
+    let all = ask.get("texts") ?? return out
+    let form = "\"texts\" is how large texts are, in pixels of the frame: {\"texts\":{\"cap-1\":[820,120]}}."
+    if !all.is_object() { fail stop(form) }
+    let fields = all.fields()
+    while fields.next(all) is .Some(x) {
+        let pair = x.value
+        let width = if pair.is_array() { if pair.at(0) is .Some(n) { n.as_f64() ?? -1.0 } else { -1.0 } } else { -1.0 }
+        let height = if pair.is_array() { if pair.at(1) is .Some(n) { n.as_f64() ?? -1.0 } else { -1.0 } } else { -1.0 }
+        if !(width >= 0.0 && height >= 0.0 && width < 1000000.0 && height < 1000000.0) { fail stop(form) }
+        out.push(Measured { clip: x.key_str(), width, height })
+    }
+    out
+}
+
+/// Files that are not there, then those that are here only as a small copy. Each once, at its first clip.
+priv fn find_media(look: Look, mut out: Vec<Finding>) {
+    for missing in [true, false] {
+        for f in look.facts {
+            if missing { if !f.is_missing { continue } } else if f.is_missing || !f.is_light { continue }
+            let first: Option<(tempo.Time, tempo.Time, str)> = .None
+            let count: u64 = 0
+            for x in look.shown {
+                if x.media != f.id { continue }
+                count += 1
+                if first is .Some(was) { if was.0 <= x.from { continue } }
+                first = .Some((x.from, x.to, x.outer.clone()))
+            }
+            for x in look.heard {
+                if x.source is .Media(id) { if id != f.id { continue } } else { continue }
+                // A video that shows has been counted.
+                if look.shown.any({ y => y.clip == x.clip }) { continue }
+                count += 1
+                let end = x.start.add(x.duration)
+                if first is .Some(was) { if was.0 <= x.start { continue } }
+                first = .Some((x.start, end, outer_of(x)))
+            }
+            let .Some(at) = first else { continue }
+            let clips = if count == 1 { "the clip \"${at.2}\" plays it" } else { "${count} clips play it, the first is \"${at.2}\"" }
+            let say = if missing {
+                "The file \"${f.name}\" is missing: ${clips} at ${sec(at.0)} s. Bring the file back, or take its clips away with agent.delete."
+            } else {
+                "The file \"${f.name}\" is only here as a small copy: ${clips} at ${sec(at.0)} s. Fetch the whole file first, or it comes out soft."
+            }
+            out.push(Finding { kind: if missing { "offline" } else { "light" }, from: at.0, to: at.1, clip: at.2.clone(), say })
+        }
+    }
+}
+
+/// The clip of the exported scene that a sound is in.
+priv fn outer_of(x: picture.Sound) -> str { if x.within.is_empty() { x.clip.clone() } else { x.within[0].clone() } }
+
+/// An empty screen at the start, and only sound, or nothing at all, at the end.
+priv fn find_ends(s: project.Scene, look: Look, mut out: Vec<Finding>) {
+    let first: Option<tempo.Time> = .None
+    let last = look.part.from
+    for x in look.shown {
+        if !x.is_seen() { continue }
+        first = .Some((first ?? x.from).min(x.from))
+        last = last.max(x.to)
+    }
+    // Only sound, from start to end: a podcast.
+    let opens = first ?? return
+    let grid = look.fps.grid()
+    let start = grid.ceil(opens)
+    if start.sub(look.part.from) >= grid.frame() {
+        let heard = look.heard.any({ x => x.start < start })
+        let what = "Nothing shows from ${sec(look.part.from)} to ${sec(start)} s"
+        let say = if heard { "${what}, while a sound plays. Put a picture there, or export with \"from\":${sec(start)}." } else {
+            "${what}. Send {\"do\":\"agent.cut\",\"from\":${sec(look.part.from)},\"to\":${sec(start)}}, or export with \"from\":${sec(start)}."
+        }
+        out.push(Finding { kind: "empty-start", from: look.part.from, to: start, clip: "", say })
+    }
+    if s.tracks.main.clips.is_empty() { return }
+    let quiet = last
+    let clip = ""
+    for x in look.heard {
+        let end = x.start.add(x.duration)
+        if end > quiet { quiet = end; clip = outer_of(x) }
+    }
+    if quiet.sub(last) >= grid.frame() {
+        let say = "Only sound plays from ${sec(last)} to ${sec(quiet)} s. Send {\"do\":\"agent.trim\",\"clip\":\"${clip}\",\"end\":${sec(last)}}, or put a picture there."
+        out.push(Finding { kind: "empty-end", from: last, to: quiet, clip, say })
+    }
+    if look.part.to.sub(quiet) >= grid.frame() {
+        let say = "Nothing shows or plays from ${sec(quiet)} s to the end at ${sec(look.part.to)} s. Export with \"to\":${sec(quiet)}, or take the hidden or muted clips there away."
+        out.push(Finding { kind: "empty-end", from: quiet, to: look.part.to, clip: "", say })
+    }
+}
+
+/// Holes between the clips of the main track, and clips and holes so short that they flash.
+priv fn find_gaps(s: project.Scene, look: Look, mut out: Vec<Finding>) {
+    let main = s.tracks.main
+    if main.hidden { return }
+    let grid = look.fps.grid()
+    let short = grid.frame().times(2)
+    for gap in timeline.gaps(s, .Some(main.id.clone())) {
+        let from = gap.from.max(look.part.from)
+        let to = gap.to.min(look.part.to)
+        if to <= from { continue }
+        // A picture on another track that is there all the time leaves no hole. A text does.
+        if look.shown.any({ x => x.from <= from && x.to >= to && (x.kind == "video" || x.kind == "image") }) { continue }
+        let cut = "{\"do\":\"agent.cut\",\"from\":${sec(gap.from)},\"to\":${sec(gap.to)}}"
+        if gap.to.sub(gap.from) <= short {
+            out.push(Finding { kind: "flash", from, to, clip: "", say: "The main track is empty for a moment at ${sec(from)} s, which flashes. Send ${cut}." })
+            continue
+        }
+        let others = beside(s, gap.from, gap.to)
+        let say = if others.is_empty() { "The main track is empty from ${sec(from)} to ${sec(to)} s. Send ${cut}, or put a picture there." } else {
+            "The main track is empty from ${sec(from)} to ${sec(to)} s. Put a picture there, or make the clip before it longer with agent.trim. ${cut} closes it too, but takes those seconds out of ${others}."
+        }
+        out.push(Finding { kind: "gap", from, to, clip: "", say })
+    }
+    let clips: Vec<(tempo.Time, tempo.Time, str)> = []
+    for c in main.clips { if !c.hidden && c.links.transition_of.is_none() { clips.push((c.start, c.end(), c.id.clone())) } }
+    clips.sort_by({ a, b => a.0.cmp(b.0) })
+    for i in 0..clips.len() {
+        let at = clips[i].0
+        let length = clips[i].1.sub(at)
+        if length > short || at < look.part.from || at >= look.part.to { continue }
+        // Many short clips in a row are meant so.
+        let before = i > 0 && clips[i - 1].1.sub(clips[i - 1].0) <= SLIVER
+        let after = i + 1 < clips.len() && clips[i + 1].1.sub(clips[i + 1].0) <= SLIVER
+        if before || after { continue }
+        let id = clips[i].2.clone()
+        let say = "The clip \"${id}\" shows for a moment only at ${sec(at)} s, which flashes. Send {\"do\":\"agent.delete\",\"clip\":\"${id}\",\"ripple\":true}, or make it longer with agent.trim."
+        out.push(Finding { kind: "flash", from: at, to: clips[i].1, clip: id, say })
+    }
+}
+
+/// 0.3 s.
+priv const SLIVER: tempo.Time = tempo.Time { ticks: 36000 }
+
+/// The clips of other tracks that play in this time, for a line: at most three.
+priv fn beside(s: project.Scene, from: tempo.Time, to: tempo.Time) -> str {
+    let names: Vec<str> = []
+    let count: u64 = 0
+    for place in s.track_places() {
+        if place == .Main { continue }
+        let t = s.track_at(place) ?? continue
+        for c in t.clips {
+            if c.start >= to || c.end() <= from { continue }
+            count += 1
+            if names.len() < 3 { names.push("\"${c.id}\"") }
+        }
+    }
+    let all = std.text.join(names, ", ")
+    if count > 3 { "${all} and ${count - 3} more" } else { all }
+}
+
+/// A word that is heard on the timeline.
+priv struct Said { from: tempo.Time, to: tempo.Time }
+
+/// So much of a word may be missing at a cut, in seconds.
+priv const SPARE: f64 = 0.05
+
+/// Whether the clip is heard, on its track too.
+priv fn is_heard(t: project.Track, c: project.Clip) -> bool {
+    if t.hidden || t.muted || c.hidden || c.params.flag("muted") == .Some(true) { return false }
+    match c.content {
+        .Video(_) => c.source_audio,
+        .Sound(_) => true,
+        _ => false,
+    }
+}
+
+/// Words that an edit cut in two. Clips that go on from each other in the file cut nothing.
+priv fn find_cut_words(s: project.Scene, look: Look, mut out: Vec<Finding>) {
+    if look.recorded.is_empty() { return }
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for c in t.clips {
+            if !is_heard(t, c) || c.end() <= look.part.from || c.start >= look.part.to { continue }
+            let file = if c.media() is .Some(id) { "${id}" } else { continue }
+            let index = look.recorded.find_index({ r => r.media == file }) ?? continue
+            let opens = c.trim_start
+            let closes = timeline.media_time(c, c.end())
+            let (first, last) = (opens.to_seconds(), closes.to_seconds())
+            for w in look.recorded[index].words {
+                if w.start > last { break }
+                if w.end < first || w.start >= first && w.end <= last { continue }
+                let from = tempo.Time.seconds(w.start + SPARE)
+                let to = tempo.Time.seconds(w.end - SPARE)
+                if from >= to { continue }
+                let speed = timeline.Speed.of(c.retime)
+                if from < opens && opens < to && !goes_on(s, file, c.start, opens, false) && c.start >= look.part.from {
+                    // How much earlier the clip has to start for the whole word.
+                    let more = speed.time_between(tempo.Time.seconds(w.start), opens)
+                    let start = c.start.sub(more)
+                    let fix = if start < tempo.Time.ZERO { "Move it later first, then make its start earlier with agent.trim" } else { "Send {\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"start\":${sec(start)}}" }
+                    out.push(Finding { kind: "cut-word", from: c.start, to: c.start, clip: c.id.clone(), say: "The word \"${w.text}\" is cut off at ${sec(c.start)} s, where the clip \"${c.id}\" starts. ${fix}, or start after the word." })
+                }
+                if from < closes && closes < to && !goes_on(s, file, c.end(), closes, true) && c.end() <= look.part.to {
+                    let end = c.end().add(speed.time_between(closes, tempo.Time.seconds(w.end)))
+                    out.push(Finding { kind: "cut-word", from: c.end(), to: c.end(), clip: c.id.clone(), say: "The word \"${w.text}\" is cut off at ${sec(c.end())} s, where the clip \"${c.id}\" ends. Send {\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"end\":${sec(end)}}, or end before the word." })
+                }
+            }
+        }
+    }
+}
+
+/// Whether another clip of the file goes on at this time of the timeline and of the file: it starts there, or with
+/// `after` false ends there.
+priv fn goes_on(s: project.Scene, file: str, at: tempo.Time, media: tempo.Time, after: bool) -> bool {
+    let near = tempo.SECOND / 50
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for c in t.clips {
+            if !is_heard(t, c) { continue }
+            let own = if c.media() is .Some(id) { "${id}" } else { "" }
+            if own != file { continue }
+            let there = if after { c.start } else { c.end() }
+            let then = if after { c.trim_start } else { timeline.media_time(c, c.end()) }
+            if there.sub(at).abs().ticks <= near && then.sub(media).abs().ticks <= near { return true }
+        }
+    }
+    false
+}
+
+/// A tall video in which somebody talks, and no captions: most people watch those without sound.
+priv fn find_no_captions(s: project.Scene, look: Look, mut out: Vec<Finding>) {
+    if !is_tall(look.frame) || look.recorded.is_empty() { return }
+    if look.shown.any({ x => x.is_caption }) { return }
+    let said: Vec<Said> = []
+    let clip = ""
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for c in t.clips {
+            if !is_heard(t, c) { continue }
+            let file = if c.media() is .Some(id) { "${id}" } else { continue }
+            let index = look.recorded.find_index({ r => r.media == file }) ?? continue
+            let opens = c.trim_start
+            let closes = timeline.media_time(c, c.end())
+            let speed = timeline.Speed.of(c.retime)
+            let (first, last) = (opens.to_seconds(), closes.to_seconds())
+            for w in look.recorded[index].words {
+                if w.start > last { break }
+                if w.start < first || w.end > last { continue }
+                let from = tempo.Time.seconds(w.start)
+                let to = tempo.Time.seconds(w.end)
+                let at = c.start.add(speed.time_between(opens, from))
+                if at < look.part.from || at >= look.part.to { continue }
+                if clip.is_empty() { clip = c.id.clone() }
+                said.push(Said { from: at, to: c.start.add(speed.time_between(opens, to)) })
+            }
+        }
+    }
+    if said.len() < 8 { return }
+    // Captions written by hand are texts like any other.
+    let written: u64 = 0
+    for x in look.shown { written += x.words }
+    if written * 2 >= said.len() { return }
+    let first = said[0].from
+    let last = said[0].to
+    for x in said { first = first.min(x.from); last = last.max(x.to) }
+    out.push(Finding { kind: "no-captions", from: first, to: last, clip: clip.clone(), say: "${said.len()} words are spoken and no captions show them, and many people watch without sound. Send text.caption with \"clip\":\"${clip}\" and the words." })
+}
+
+/// Edits of an agent that wait for the person, and those that were rejected and are still there.
+priv fn find_notes(s: project.Scene, look: Look, mut out: Vec<Finding>) {
+    for n in s.notes {
+        if n.resolved { continue }
+        let state = n.review ?? ""
+        if state != "open" && state != "rejected" { continue }
+        let at = n.time.min(look.part.to).max(look.part.from)
+        let to = at.add(n.duration ?? tempo.Time.ZERO).min(look.part.to)
+        if n.time < look.part.from { continue }
+        let words = "${n.text ?? "an edit"}"
+        let say = if state == "open" { "\"${words}\" at ${sec(at)} s waits for the person's answer. Send review.keep or review.reject for the note \"${n.key}\" once they gave it." } else {
+            "\"${words}\" at ${sec(at)} s was rejected, and is not undone yet. Take the edit back, then send {\"do\":\"review.resolve\",\"note\":\"${n.key}\"}."
+        }
+        out.push(Finding { kind: if state == "open" { "review" } else { "rejected" }, from: at, to, clip: "", say })
+    }
+}
+
+/// A wide recording that leaves most of a tall frame empty, and icons that cover it.
+priv fn find_bars(s: project.Scene, look: Look, mut out: Vec<Finding>) {
+    let frame = look.frame
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        if t.hidden { continue }
+        for c in t.clips {
+            if c.hidden || c.start < look.part.from || c.start >= look.part.to { continue }
+            let half = c.duration.div(2)
+            let scale = middle_of(c, "transform.scaleX", 1.0).abs()
+            if c.content is .Graphic(definition) {
+                if definition == "icon" && scale >= 0.6 && scale.is_finite() {
+                    out.push(Finding { kind: "large-icon", from: c.start, to: c.end(), clip: c.id.clone(), say: "The icon \"${c.id}\" at ${sec(c.start)} s covers most of the frame. Send {\"do\":\"agent.transform\",\"clip\":\"${c.id}\",\"scale\":0.25} and put it beside what matters." })
+                }
+                continue
+            }
+            if place != .Main || !is_tall(frame) || look.is_blurred { continue }
+            let file = if c.media() is .Some(id) { "${id}" } else { continue }
+            let index = look.facts.find_index({ f => f.id == file }) ?? continue
+            let size = project.Size { width: look.facts[index].width, height: look.facts[index].height }
+            if size.width <= size.height { continue }
+            let fits = picture.fitted(size, frame) ?? continue
+            let x = c.params.number("transform.positionX") ?? 0.0
+            let y = c.params.number("transform.positionY") ?? 0.0
+            let wide = overlap(x - fits.width * scale / 2.0, x + fits.width * scale / 2.0, 0.0 - frame.width / 2.0, frame.width / 2.0)
+            let high = overlap(y - fits.height * scale / 2.0, y + fits.height * scale / 2.0, 0.0 - frame.height / 2.0, frame.height / 2.0)
+            let share = wide * high / (frame.width * frame.height)
+            // Something else shares the frame with it, or somebody made it small.
+            let middle = c.start.add(half)
+            let shares = look.shown.any({ v => v.clip != c.id && v.from <= middle && middle < v.to && (v.kind == "video" || v.kind == "image") })
+            if !(share < 0.5) || scale < 0.95 || shares { continue }
+            if out.any({ f => f.kind == "bars" && f.say.contains("\"${look.facts[index].name}\"") }) { continue }
+            let fills = std.f64.ceil(std.f64.max(frame.width / fits.width, frame.height / fits.height) * 100.0) / 100.0
+            let say = "\"${look.facts[index].name}\" fills only ${num(std.f64.round(share * 100.0))}% of the tall frame at ${sec(c.start)} s, and the rest is empty. Send {\"do\":\"agent.transform\",\"clip\":\"${c.id}\",\"scale\":${num(fills)}}, with \"x\" to keep the face in it."
+            out.push(Finding { kind: "bars", from: c.start, to: c.end(), clip: c.id.clone(), say })
+        }
+    }
+}
+
+/// How much two stretches share.
+priv fn overlap(a: f64, b: f64, c: f64, d: f64) -> f64 { std.f64.max(0.0, std.f64.min(b, d) - std.f64.max(a, c)) }

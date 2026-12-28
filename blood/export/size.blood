@@ -1,0 +1,161 @@
+/// How large a file is: its sides, its bitrate and about how many bytes, and what it is called.
+namespace export
+
+/// The sides of the file, and how much larger than the frame it is drawn.
+@derive(Copy, Eq, Show)
+priv struct Output { width: f64, height: f64, scale: f64 }
+
+priv const LEAST_SIDE: f64 = 144.0
+priv const MOST_SIDE: f64 = 4320.0
+
+/// The frame as it is, or with `size` as its shorter side: the same layout smaller or larger, with even sides.
+priv fn output_of(frame: project.Size, size: Option<f64>) -> Output {
+    let short = std.f64.min(frame.width, frame.height)
+    let wanted = size ?? short
+    if wanted == short { return Output { width: frame.width, height: frame.height, scale: 1.0 } }
+    let scale = wanted / short
+    Output { width: even(frame.width * scale), height: even(frame.height * scale), scale }
+}
+
+priv fn even(x: f64) -> f64 { std.f64.max(2.0, std.f64.round(x / 2.0) * 2.0) }
+
+/// A GIF this wide. Its shorter side stays above 143 pixels and it is never larger than the frame.
+priv fn gif_output(frame: project.Size, width: f64) -> Output {
+    let least = LEAST_SIDE / std.f64.min(frame.width, frame.height)
+    let scale = std.f64.min(1.0, std.f64.max(width / frame.width, least))
+    if scale == 1.0 { return Output { width: frame.width, height: frame.height, scale } }
+    Output { width: even(frame.width * scale), height: even(frame.height * scale), scale }
+}
+
+priv const QUALITIES: [str; 4] = ["very_high", "high", "medium", "low"]
+
+/// Megabits a second of a 1920 x 1080 MP4 at 30 frames.
+priv fn usual_rate(quality: str) -> Option<f64> {
+    match quality {
+        "very_high" => .Some(12.0),
+        "high" => .Some(6.0),
+        "medium" => .Some(3.0),
+        "low" => .Some(1.8),
+        _ => .None,
+    }
+}
+
+/// Bits a second: as many for each pixel and frame as at 1080p with 30 frames. A slower rate is not cut below that
+/// of 30 frames, and WebM needs fewer bits.
+priv fn bitrate_of(quality: str, is_webm: bool, out: Output, fps: tempo.Rate) -> f64 {
+    let base = (usual_rate(quality) ?? 12.0) * 1000000.0
+    let pixels = out.width * out.height / (1920.0 * 1080.0)
+    let speed = std.f64.max(fps.per_second() / 30.0, 1.0)
+    let share = if is_webm { 0.6 } else { 1.0 }
+    std.f64.round(std.f64.clamp(base * pixels * speed * share, 100000.0, 200000000.0))
+}
+
+priv const SOUND_BITRATE: f64 = 192000.0
+
+/// A size for a person: "9.2 MB".
+priv fn bytes_text(bytes: f64) -> str {
+    if bytes >= 1000000000.0 { return "${num(std.f64.round(bytes / 100000000.0) / 10.0)} GB" }
+    if bytes >= 1000000.0 { return "${num(std.f64.round(bytes / 100000.0) / 10.0)} MB" }
+    "${num(std.f64.max(1.0, std.f64.round(bytes / 1000.0)))} kB"
+}
+
+/// "1080p" by the shorter side, "4K" for 2160.
+priv fn size_name(out: Output) -> str {
+    let short = std.f64.min(out.width, out.height)
+    if short == 2160.0 { "4K" } else { "${num(short)}p" }
+}
+
+/// "0m03s" and "1m01.3s".
+priv fn clock_name(t: tempo.Time) -> str {
+    let tenths = std.f64.round(t.to_seconds() * 10.0)
+    let minutes = std.f64.floor(tenths / 600.0)
+    let rest = (tenths - minutes * 600.0) / 10.0
+    "${num(minutes)}m${if rest < 10.0 { "0" } else { "" }}${num(rest)}s"
+}
+
+/// A name a disk can have: no signs that part folders, no spaces or points at its ends, and none a system keeps.
+priv fn safe_name(name: str) -> str {
+    let out = ""
+    for c in name.chars() {
+        let sign = "${c}"
+        let raw: [u8] = sign
+        if "/\\:*?\"<>|".contains(sign) { out.push("-") } else if raw[0] < 32 { out.push(" ") } else { std.text.push_char(mut out, c) }
+    }
+    let words = std.text.join(std.text.split_whitespace(out), " ")
+    let raw: [u8] = words
+    let from: u64 = 0
+    let to = raw.len()
+    while from < to && is_edge(raw[from]) { from += 1 }
+    while to > from && is_edge(raw[to - 1]) { to -= 1 }
+    let bare = "${words[from..to]}"
+    if bare.is_empty() { return "Video" }
+    let parts = std.text.splitn(bare, ".", 2)
+    let first = parts[0].upper()
+    if !DEVICES.any({ d => d == first }) { return bare }
+    if parts.len() > 1 { "${parts[0]}_.${parts[1]}" } else { "${bare}_" }
+}
+
+priv fn is_edge(b: u8) -> bool { b == ' ' || b == '.' || b == '-' }
+
+priv const DEVICES: [str; 22] = [
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+    "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+]
+
+/// What a file is called: the project, the scene when it is not the main one, the part, and the size.
+priv fn file_name(p: project.Project, s: project.Scene, part: Part, size: str) -> str {
+    let name = if p.metadata.name.trim().is_empty() { "Untitled" } else { p.metadata.name.trim() }
+    if !s.is_main && !s.name.trim().is_empty() { name = "${name} - ${s.name.trim()}" }
+    if !part.is_all { name = "${name} - ${clock_name(part.from)}-${clock_name(part.to)}" }
+    if !size.is_empty() && !name.lower().contains(size.lower()) { name = "${name} ${size}" }
+    safe_name(name)
+}
+
+/// What there is to choose from, for the frame of this scene.
+priv fn list_presets(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "scene")?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let frame = frame_of(p, s)
+    let short = std.f64.min(frame.width, frame.height)
+    let sizes: Vec<str> = []
+    let said: Vec<str> = []
+    for size in [short, 540.0, 720.0, 1080.0, 1440.0, 2160.0] {
+        if !sizes.is_empty() && size == short { continue }
+        let out = output_of(frame, .Some(size))
+        let v = feature.Values.new()
+        v.number("size", size)
+        v.number("width", out.width)
+        v.number("height", out.height)
+        v.text("name", size_name(out))
+        if size == short { v.flag("frame", true) }
+        sizes.push(v.done())
+        said.push("${num(size)} (${num(out.width)} x ${num(out.height)}${if size == short { ", as it is" } else { "" }})")
+    }
+    let own = output_of(frame, .None)
+    let rates: Vec<str> = []
+    let rated: Vec<str> = []
+    for quality in QUALITIES {
+        let bits = bitrate_of(quality, false, own, p.settings.fps)
+        let v = feature.Values.new()
+        v.text("quality", quality)
+        v.number("mbps", bits / 1000000.0)
+        rates.push(v.done())
+        rated.push("${quality} (${num(std.f64.round(bits / 100000.0) / 10.0)} Mbps)")
+    }
+    let widths: Vec<str> = []
+    for width in [320.0, 480.0, 640.0, 800.0] { if width <= frame.width { widths.push(num(width)) } }
+    let v = feature.Values.new()
+    v.json("sizes", "[${std.text.join(sizes, ",")}]")
+    v.json("fps", "[24,25,30,50,60]")
+    v.json("qualities", "[${std.text.join(rates, ",")}]")
+    v.json("gifWidths", "[${std.text.join(widths, ",")}]")
+    let lines: Vec<str> = [
+        "as: mp4 (for every site), webm (also for odd sides), gif (short, no sound), wav (only the sound)",
+        "size: ${std.text.join(said, ", ")}. Any other from 144 to 4320 works too",
+        "fps: 24, 25, 30, 50, 60, or left out for ${num(p.settings.fps.per_second())}",
+        "quality: ${std.text.join(rated, ", ")}, or \"bitrate\" in Mbps from 0.5 to 200",
+        "loudness: -14 for video sites, -16 for a podcast",
+        "for a gif: width (${std.text.join(widths, ", ")}), fps to 50, colors smaller or better, loop",
+    ]
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}

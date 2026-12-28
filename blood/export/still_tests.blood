@@ -1,0 +1,65 @@
+/// A picture of a scene, and that no message stops the module.
+namespace export
+
+priv fn image(id: str, start: f64, length: f64) -> project.Clip { of(id, .Image("m-${id}"), start, length) }
+
+test "a scene of images and texts is a picture, taken where all of it shows" {
+    let p = film(1280.0, 720.0, [image("back", 0.0, 5.0)], [words("title", "THE CAT", 1.0, 3.0, 0.0, 0.0)], [])
+    assert send(p, "picture", r#"{"size":1080}"#) == r#"{"as":"png","scene":"s","at":1,"ticks":120000,"width":1920,"height":1080,"scale":1.5,"transparent":false,"still":true,"media":[{"id":"m-back","picture":true}],"file":"Podcast 1080p.png"}"# + "\nPodcast 1080p.png: 1920 x 1080, at 1 s"
+    // Something that comes in is best in the middle of the time all of it shows.
+    p.scenes[0].tracks.overlay[0].clips[0].params.set("animation.in", .Text("fade"))
+    assert value(send(p, "picture", r#"{"transparent":true}"#), "at") == "2.5"
+    p.view_state = .Some(project.ViewState { playhead: at(3.5) })
+    p.current_scene = "s"
+    assert value(send(p, "picture", "{}"), "at") == "3.5"
+}
+
+test "a scene that is no picture says why, and any moment can be asked for" {
+    let p = podcast()
+    assert send(p, "picture", "{}") == "This scene is no still picture: it has a video (\"a\"). Send \"at\", the second to take a picture of."
+    let one = send(p, "picture", r#"{"at":2.51}"#)
+    assert value(one, "at") == "2.5" && value(one, "still") == "false" && value(one, "file") == r#""Podcast 0m02.5s 1080p.png""#
+    assert send(p, "picture", r#"{"at":10}"#) == "\"at\" is a time of the timeline in seconds, from 0 to before 10."
+    assert send(film(1280.0, 720.0, [image("a", 0.0, 2.0)], [], [sound("song", 0.0, 2.0)]), "picture", "{}").contains("it has a sound")
+    assert send(film(1280.0, 720.0, [image("a", 0.0, 2.0)], [words("late", "x", 2.0, 2.0, 0.0, 0.0)], []), "picture", "{}").contains("never show all at once")
+    assert send(film(1280.0, 720.0, [image("a", 0.0, 2.0)], [caption("cap", "x", 0.0, 2.0)], []), "picture", "{}").contains("it has captions")
+    assert send(film(1280.0, 720.0, [image("a", 0.0, 2.0)], [], []), "picture", r#"{"media":[{"id":"m-a","name":"Cat.gif","moves":true}]}"#).contains("\"Cat.gif\" moves by itself")
+    assert send(film(1280.0, 720.0, [], [of("fx", .Effect("blur"), 0.0, 2.0)], []), "picture", "{}").contains("nothing shows in it")
+}
+
+test "a clip that is hidden doesn't count" {
+    let hidden = video("no", 0.0, 9.0)
+    hidden.hidden = true
+    assert value(send(film(1280.0, 720.0, [image("a", 0.0, 2.0)], [move hidden], []), "picture", "{}"), "still") == "true"
+}
+
+test "no message stops the module, whatever is in it" {
+    let lines = [
+        "{}", "[]", "7", r#"{"from":1e300,"to":1e301}"#, r#"{"from":-1e300}"#, r#"{"to":1e300}"#, r#"{"at":1e300}"#, r#"{"at":-1e300}"#, r#"{"scene":7}"#, r#"{"scene":null}"#,
+        r#"{"as":"gif","width":1e300}"#, r#"{"as":7}"#, r#"{"size":1e300}"#, r#"{"fps":0.0001}"#, r#"{"fps":1.234567}"#, r#"{"bitrate":"x"}"#, r#"{"limit":-1e300}"#,
+        r#"{"media":[{"id":"m-a","width":1e300,"height":-1}]}"#, r#"{"media":[{"id":"m-a","width":1,"height":100000}]}"#, r#"{"media":{}}"#, r#"{"media":[7]}"#,
+        r#"{"words":{"m-a":[["é",1e300,-1]]}}"#, r#"{"words":{"m-a":[["é",0,999999]]}}"#, r#"{"words":{"m-a":[[],{},1,null]}}"#, r#"{"texts":{"t":[1e300,1]}}"#, r#"{"texts":{"t":[0,0]}}"#,
+        r#"{"title":"\n","name":"\u0000é/"}"#, r#"{"name":"é"}"#, r#"{"subtitles":7}"#,
+    ]
+    // Numbers a damaged file can have, and a scene that shows itself.
+    let wild = words("t", "é …\n\n", 0.0, 2.0, 1e300, -1e300)
+    wild.params.set("transform.scaleX", .Number(1e300))
+    wild.params.set("fontSize", .Number(-1e300))
+    let odd = film(1e300, -1.0, [of("box", .Compound { scene: "s", angle: .None }, 0.0, 9.0), of("late", .Video("m-a"), 1e13, 1e13)], [move wild], [sound("a", -5.0, 3.0)])
+    odd.settings.fps = tempo.Rate { numerator: 0, denominator: 0 }
+    let bare = film(1.0, 1.0, [video("a", 0.0, 0.0001)], [], [])
+    let count: u64 = 0
+    for p in [podcast(), odd, bare] {
+        for name in ["check", "plan", "presets", "picture", "chapters"] {
+            for line in lines {
+                for body in ["", "[1", "{\"words\":7}"] {
+                    let said = send_with(p, name, line, body)
+                    // A refusal is one line.
+                    if !said.starts_with("{") { assert !said.is_empty() && !said.contains("\n") }
+                    count += 1
+                }
+            }
+        }
+    }
+    assert count == 5 * 3 * 3 * lines.len()
+}

@@ -1,0 +1,107 @@
+/// What the messages here share: reading their line, refusing it, and writing numbers.
+namespace export
+
+/// Why a message can't be done: one line, with what to send instead.
+priv struct Stop { why: str }
+
+priv fn stop(why: str) -> Stop { Stop { why: why.clone() } }
+
+priv const NO_SCENE: str = "There is no such scene. Leave \"scene\" out for the one that is open."
+
+/// The names every message has.
+priv const EVERYWHERE: [str; 5] = ["v", "do", "mode", "scene", "now"]
+
+/// Refuses a name of the line that means nothing here, so that a slip is not lost. `known` are the names of the
+/// message, with a space between them.
+priv fn check_names(ask: std.json.DocNode, known: str) fails { Stop } {
+    if !ask.is_object() { return }
+    let names = std.text.split(known, " ")
+    let fields = ask.fields()
+    while fields.next(ask) is .Some(x) {
+        let key = x.key_str()
+        if names.contains(key) || EVERYWHERE.any({ n => n == key }) { continue }
+        fail stop("\"${key}\" means nothing here. Send one of: ${std.text.join(names, ", ")}.")
+    }
+}
+
+/// Whether the line has a value under this name.
+priv fn is_there(ask: std.json.DocNode, key: str) -> bool {
+    let at = ask.get(key) ?? return false
+    !at.is_null()
+}
+
+priv fn text_in(ask: std.json.DocNode, key: str) -> Option<str> fails { Stop } {
+    if !is_there(ask, key) { return .None }
+    let found = feature.text(ask, key) ?? fail stop("\"${key}\" is a text in quotes.")
+    .Some(found)
+}
+
+priv fn number_in(ask: std.json.DocNode, key: str) -> Option<f64> fails { Stop } {
+    if !is_there(ask, key) { return .None }
+    let found = feature.number(ask, key) ?? fail stop("\"${key}\" is a number, as {\"${key}\":3.5}.")
+    .Some(found)
+}
+
+priv fn flag_in(ask: std.json.DocNode, key: str) -> Option<bool> fails { Stop } {
+    if !is_there(ask, key) { return .None }
+    let found = feature.flag(ask, key) ?? fail stop("\"${key}\" is true or false.")
+    .Some(found)
+}
+
+/// A number of the line from `least` to `most`.
+priv fn number_from(ask: std.json.DocNode, key: str, least: f64, most: f64, what: str) -> Option<f64> fails { Stop } {
+    let x = number_in(ask, key)? ?? return .None
+    if !(x >= least && x <= most) { fail stop("\"${key}\" is ${what} from ${num(least)} to ${num(most)}.") }
+    .Some(x)
+}
+
+/// A number with at most three places after the point.
+priv fn num(x: f64) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, x, 3)
+    out
+}
+
+priv fn sec(t: tempo.Time) -> str { num(t.to_seconds()) }
+
+/// The frame a scene is shown in.
+priv fn frame_of(p: project.Project, s: project.Scene) -> project.Size {
+    let size = if s.canvas is .Some(own) { own } else { p.settings.canvas }
+    // A file can have any numbers.
+    let good = size.width.is_finite() && size.height.is_finite() && size.width >= 1.0 && size.height >= 1.0 && size.width <= 100000.0 && size.height <= 100000.0
+    if good { project.Size { width: std.f64.round(size.width), height: std.f64.round(size.height) } } else { project.DEFAULT_CANVAS }
+}
+
+priv fn is_tall(frame: project.Size) -> bool { frame.height > frame.width }
+
+/// The part of a timeline a message is about.
+@derive(Copy, Eq, Show)
+priv struct Part { from: tempo.Time, to: tempo.Time, is_all: bool }
+
+priv fn Part.length(x: Part) -> tempo.Time { x.to.sub(x.from) }
+
+/// The part from `"from"` to `"to"`, on the frames of `rate`. One left out is the start or the end of the timeline.
+priv fn part_of(ask: std.json.DocNode, s: project.Scene, rate: tempo.Rate) -> Part fails { Stop } {
+    let all = s.duration()
+    if all <= tempo.Time.ZERO { fail stop("The timeline is empty. Send agent.place with a video first.") }
+    let from = tempo.Time.seconds(number_in(ask, "from")? ?? 0.0)
+    if from < tempo.Time.ZERO { fail stop("\"from\" is a time of the timeline in seconds, 0 or later.") }
+    if from >= all { fail stop("The timeline ends at ${sec(all)} s. Send a \"from\" before that.") }
+    let grid = rate.grid()
+    let start = grid.nearest(from)
+    let end = all
+    if number_in(ask, "to")? is .Some(seconds) {
+        let to = tempo.Time.seconds(seconds)
+        if to <= from { fail stop("\"to\" has to be after \"from\". The timeline is ${sec(all)} s long.") }
+        if to < all { end = grid.nearest(to).min(all) }
+    }
+    let is_all = start == tempo.Time.ZERO && end == all
+    if !is_all && end.sub(start) < grid.frame() { fail stop("That is less than a frame. Send \"from\" and \"to\" further apart; the timeline is ${sec(all)} s long.") }
+    Part { from: start, to: end, is_all }
+}
+
+/// How many frames of `rate` begin in the part.
+priv fn frames_of(part: Part, rate: tempo.Rate) -> i64 {
+    let grid = rate.grid()
+    grid.frame_at(part.to.sub(tempo.Time.TICK)) - grid.frame_at(part.from) + 1
+}

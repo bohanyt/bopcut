@@ -7,6 +7,7 @@ priv fn features(prefix: str, name: str, ask: std.json.DocNode, body: [u8], p: p
         "agent" => agent.call(name, ask, body, p),
         "animation" => animation.call(name, ask, body, p),
         "example" => example.call(name, ask, body, p),
+        "export" => export.call(name, ask, body, p),
         "looks" => looks.call(name, ask, body, p),
         "text" => text.call(name, ask, body, p),
         _ => .Unknown,

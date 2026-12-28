@@ -1,0 +1,70 @@
+# Export
+
+What an export needs to know, as data: what to look at before it, what its file is, and what comes along with it. Nothing here changes the project, and nothing here encodes: the worker does what `export.plan` says. The same project and the same message always give the same plan. `guides.txt` is what an agent reads.
+
+```json
+{"do":"export.check"}
+{"do":"export.plan","size":1080,"from":3,"to":18,"subtitles":"srt"}
+```
+
+## The messages
+
+Each may name a `scene`. `from` and `to` are seconds of the timeline, on whole frames; one left out is its start or its end.
+
+| Message | Fields | Answers |
+|---|---|---|
+| `export.check` | `from`, `to`, `media`, `words`, `texts` | A line for each thing that is likely wrong, with what to send about it. In the first line `list`: `kind`, `clip`, `from`, `to` |
+| `export.plan` | `as` (`mp4`, `webm`, `gif`, `wav`), `from`, `to`, `size`, `fps`, `quality`, `bitrate`, `preview`, `sound`, `loudness`, `subtitles`, `title`, `name`; for a GIF `width`, `fps`, `colors`, `loop`; `media`, `allowMissing`, `limit`, `pace` | The plan, and one line about it |
+| `export.presets` | | Sizes, frame rates, qualities, GIF widths, loudness, and how much a device draws |
+| `export.picture` | `at`, `size`, `transparent`, `name`, `media`, `allowMissing` | The plan of a PNG of one moment. Without `at` the scene has to be a still picture |
+| `export.chapters` | `from`, `to`, `title` | Lines for the description of the video, from notes as `Chapter: The fight` |
+
+What the project doesn't hold comes with the message, from who has it:
+
+- `media`: `[{"id","name","missing","light","width","height","silent","moves","model"}]`. `missing` is a file that is not here, `light` one that is here only as a small copy.
+- `words`: `{"file id":[["Hello",0.5,0.8]]}` in seconds of the file, also after the first line of the message. Only then are cut words found.
+- `texts`: `{"clip id":[width,height]}` in pixels of the frame, from who measures letters. Without it the size is worked out from the number of letters.
+- `limit`: the most pixels on a side that this computer draws.
+
+**The plan** has `ticks` (from and to, exact), `width`, `height`, `scale` (what the frame is multiplied with), `fps` as a fraction, `frames`, `video` (the codec) with `bitrate`, `sound` (or `false`), `media` (what shows and what is heard), about how many `bytes`, and the name of the `file`. `subtitles` is the message of `text` that writes the file. `chapters` and `emptyStart` are there when there are any.
+
+**A size** is the shorter side of the frame: 1080 is 1080 x 1920 for a tall one. A larger one than the frame draws texts sharper; a recording gets no better. A bitrate goes with the number of pixels, doubles over 30 frames a second, and is 0.6 of it for WebM.
+
+## What is held by a test
+
+| Behaviour | Test |
+|---|---|
+| Files that are missing, or here as a small copy | `check_tests` "missing files come first", "a file that is here as a small copy"; `plan_tests` "a plan names the files" |
+| Inside a compound clip, once | `check_tests` "what is wrong inside a compound clip" |
+| Empty start and end | `check_tests` "an empty screen at the start", "an end with only sound"; `plan_tests` "a video that opens on nothing" |
+| Gaps, and pictures of a frame or two | `check_tests` "a gap under a voice", "clips and gaps of a frame or two" |
+| A word that is cut | `check_tests` "a word is only cut" |
+| Texts outside the frame, at its edge, under the buttons of an app | `check_tests` "on a tall frame", "a text that is too large" |
+| Captions over each other, and none at all | `check_tests` "captions on top of each other", "a tall video in which somebody talks" |
+| Bars beside the picture, an icon as large as the frame | `check_tests` "a wide recording in a tall frame" |
+| Edits that wait for the person's answer | `check_tests` "edits that wait for an answer" |
+| Three alike are one line | `check_tests` "three alike" |
+| Part of the timeline (#1987), on whole frames | `plan_tests` "a part is on whole frames" |
+| Size, frame rate, quality | `plan_tests` "a size keeps the shape", "a preset follows the size", "what there is to choose from" |
+| Only the sound; no sound | `plan_tests` "a WAV is only the sound" |
+| GIF | `plan_tests` "a GIF goes by its width" |
+| A picture of a scene, or of one moment (#2281) | `still_tests` "a scene of images and texts", "a scene that is no picture" |
+| Subtitles without words that were trimmed off (#2280) | `text.subtitles` writes them; `plan_tests` "subtitles are the message" |
+| Chapters, also of a part | `chapters_tests` |
+| Names of files, also on Windows | `plan_tests` "names of files" |
+| The same plan each time | `plan_tests` "the usual export" |
+| Refusals in one line, and nothing stops the module | `plan_tests` "refusals of a plan", `check_tests` "refusals of a check", `still_tests` "no message stops the module" |
+
+Not in this package:
+
+| Behaviour | Why |
+|---|---|
+| Encoding, stopping and going on, several exports in a row | JavaScript, in the worker |
+| Whether the computer has a codec, how long it takes | Only the browser knows. `limit` and `bytes` are here |
+| Sounds covered by others (#2277) | That needs the sound itself, not its place |
+| A full disk (#2264) | The server writes the file. `bytes` tells it how much |
+| A timeline for other editors, credits | Files of their own, not an export of the video |
+
+## Where the rules are from
+
+`docs/agent/exports.md` and `docs/behaviour.md`. Where they are silent, these tests of the first editor were read, and no other code of it: `export/` check-before-export, empty-start, range, resolution-choices, still-picture, export-file-name, video-encoding, gif, sound-file, output-file, room, subtitle-file (chapters); `agent/` export, export-extras-server, after-draft-checks, series; `editing/` marked-range.
