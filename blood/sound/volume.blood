@@ -75,7 +75,7 @@ priv fn set(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { 
             let keys = volume_keys(c)
             let rest = c.params.number("volume") ?? 0.0
             // Music that goes down while somebody speaks: what is asked for is how loud it is the rest of the time.
-            let is_ducked = !keys.is_empty() && keys.all({ k => k <= rest + 0.01 }) && keys.any({ k => k >= rest - 0.01 })
+            let is_ducked = !keys.is_empty() && own_keys(c).is_empty()
             if is_ducked { edits.append_move(louder(s.id, c, x - rest)) } else if !keys.is_empty() { fail no("The volume of \"${id}\" has keys. Send \"louder\" to move all of it, or sound.duck with \"off\":true to take the keys away.") }
             if !is_ducked { new.set("volume", .Number(fine(x))) }
         }

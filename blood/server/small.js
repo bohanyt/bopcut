@@ -108,12 +108,14 @@ export async function copyOf(path, to, { card, ...how } = {}) {
 
 /** The times of the frames as fine as the file has them: how FFmpeg is asked for it since 6.1, and before. Each knows one of them only. */
 const CLOCKS = ["demux", "-1"];
+/** How FFmpeg names what it did not understand then: "Invalid time base", or the option itself. */
+const CLOCK = /(invalid|expected|unable|error).*time[ _]?base/i;
 
 async function encoded(path, to, picture, how) {
 	let why = null;
 	for (const clock of CLOCKS) {
 		why = await encodedWith(clock, path, to, picture, how);
-		if (!why?.startsWith(FAILED) || !/time ?base/i.test(why)) break;
+		if (!why?.startsWith(FAILED) || !CLOCK.test(why)) break;
 	}
 	return why;
 }
@@ -152,7 +154,7 @@ async function encodedWith(clock, path, to, picture, { signal, card, ffmpeg = PR
 				if (pts) times.push(Number(pts) / 1e6);
 				else if (one.trim() && !/showinfo/.test(one)) {
 					last = one.trim();
-					if (!first && /error|invalid|unable|cannot|can't|failed/i.test(last)) first = last;
+					if (CLOCK.test(last) || (!first && /error|invalid|unable|cannot|can't|failed/i.test(last))) first = last;
 				}
 			}
 		});

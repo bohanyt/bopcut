@@ -309,6 +309,8 @@ test("captions of a compound clip need only its id: the words of the files insid
 	assert.match(await one(agents, { do: "text.list" }), /water/);
 	// One that nobody listened to yet is named, with the way to its words.
 	await agents.tool("do", { ops: [{ do: "undo" }, { do: "media.add", path: "voice.wav", duration: 4 }, { do: "place", media: "voice", kind: "audio", start: 20, duration: 4, id: "talk" }] });
+	// It goes on after the last picture, which is told once.
+	assert.equal((await agents.tool("check")).text.split("Only sound plays").length, 2);
 	await agents.tool("do", { ops: [{ do: "compound", clips: [clip, "talk"], name: "Shore and talk" }] });
 	const [, outer] = /(\S+) compound /.exec(await one(agents, { do: "read" }));
 	assert.match(await one(agents, { do: "text.caption", clip: outer }), /^1 text\.caption: ok .*\n(.*\n)*Without captions: voice, which has no words yet\. Send \{"do":"text\.hear","clips":\[".+"\]\} while the project is open in the editor, then this again with "replace":true\./);

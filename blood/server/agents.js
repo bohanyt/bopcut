@@ -630,8 +630,12 @@ export class Agents {
 		if (!look.ok) return { got, text };
 		const wrong = (text ?? "").split("\n").filter((line) => line && !/^The main track (starts at|is empty)/.test(line));
 		const bare = wrong.map((line) => /^The clip "(.+)" leaves a part of the frame empty/.exec(line)?.[1]).filter(Boolean);
-		// Nor is a clip with bars told twice.
-		const also = look.got.findings ? look.text.split("\n").filter((line) => !(/ of the tall frame at .* is empty\./.test(line) && bare.some((clip) => line.includes(`"clip":"${clip}"`)))) : [];
+		// Nothing is told twice: a clip with bars, a sound that goes on after the last picture.
+		const isSaid = (line) =>
+			/^Only sound plays from /.test(line)
+				? wrong.some((one) => one.startsWith("Only sound plays from "))
+				: / of the tall frame at .* is empty\./.test(line) && bare.some((clip) => line.includes(`"clip":"${clip}"`));
+		const also = look.got.findings ? look.text.split("\n").filter((line) => !isSaid(line)) : [];
 		return {
 			got: { ...got, problems: wrong.length, ...(also.length && { findings: also.length }) },
 			text: [...wrong, ...(also.length ? ["Worth a look before an export:", ...also] : [])].join("\n"),

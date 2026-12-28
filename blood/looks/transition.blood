@@ -89,12 +89,13 @@ priv fn cuts_of(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { ani
     let sent = animation.field_text(ask, "track")?
     let id = sent ?? s.tracks.main.id.clone()
     let track = s.track(id) ?? fail animation.stop("There is no track \"${id}\". Leave \"track\" out for the main one.")
-    if track.locked { fail animation.stop("The track \"${id}\" is locked, and only a person unlocks it.").told("This track is locked. Unlock it first.", "Track ini dikunci. Buka kuncinya dulu.") }
-    let out = cuts_on(s, track)
+    if track.locked && sent.is_some() { fail animation.stop("The track \"${id}\" is locked, and only a person unlocks it.").told("This track is locked. Unlock it first.", "Track ini dikunci. Buka kuncinya dulu.") }
+    let out: Vec<str> = if sent.is_none() && (track.locked || track.hidden) { [] } else { cuts_on(s, track) }
     if out.is_empty() && sent.is_none() {
         // From top to bottom, so the last one that has a cut is the lowest.
         for t in s.tracks.overlay { if t.kind == .Video && !t.locked && !t.hidden { let more = cuts_on(s, t); if !more.is_empty() { out = more } } }
     }
+    if out.is_empty() && track.locked { fail animation.stop("The track \"${id}\" is locked, and only a person unlocks it.").told("This track is locked. Unlock it first.", "Track ini dikunci. Buka kuncinya dulu.") }
     if out.is_empty() { fail animation.stop("The track \"${id}\" has no cut: no clip starts where another one ends.").told("There is no cut here. Put two clips next to each other first.", "Tidak ada potongan di sini. Taruh dua klip bersebelahan dulu.") }
     out
 }
