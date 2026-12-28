@@ -1,7 +1,6 @@
 // The speech model itself: how sure it is that nobody speaks, and the words it hears with their times.
 // Up to thirty seconds of sound at a time, 16 000 samples a second, one channel. It runs in the worker
-// (worker.js), and in Node for the measurement (check/speech). What follows from its answers is decided
-// by the package `text`, not here.
+// (worker.js). What follows from its answers is decided by the package `text`, not here.
 
 /** Samples a second. */
 export const RATE = 16_000;
@@ -29,17 +28,14 @@ export class Model {
 		this.#speaks = speaks;
 	}
 
-	/** Loads the model `name` of the folder or address `from`. `device` is "wasm", or "cpu" in Node. */
+	/** Loads the model `name` from the address `from`, the editor's own server, and from nowhere else. */
 	static async load(lib, { from, name, device = "wasm", dtype = "q8" }) {
-		lib.env.allowRemoteModels = false;
-		lib.env.allowLocalModels = true;
-		lib.env.localModelPath = from;
+		// For the library that server is where models are. What it calls local it does not look for at an address.
+		Object.assign(lib.env, { allowLocalModels: false, allowRemoteModels: true, remoteHost: from, remotePathTemplate: "{model}/" });
 		// The server keeps the one copy.
 		lib.env.useBrowserCache = false;
 		lib.env.useWasmCache = false;
-		// Each part by itself: `pipeline` takes a tokenizer that has an address for one that is not there.
-		const [tokenizer, processor, model] = await Promise.all([lib.AutoTokenizer.from_pretrained(name), lib.AutoProcessor.from_pretrained(name), lib.WhisperForConditionalGeneration.from_pretrained(name, { device, dtype })]);
-		return new Model(lib, new lib.AutomaticSpeechRecognitionPipeline({ task: "automatic-speech-recognition", model, tokenizer, processor }));
+		return new Model(lib, await lib.pipeline("automatic-speech-recognition", name, { device, dtype }));
 	}
 
 	/**
