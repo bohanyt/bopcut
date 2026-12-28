@@ -19,8 +19,10 @@ const { server } = await serve();
 const { chrome, tab, said } = await open("show.html", { gpu: true });
 const ask = (what, x) => tab.evaluate(([w, y]) => window.check[w](y), [what, x]);
 const part = async (what, work) => {
+	let clock;
+	const late = new Promise((_, no) => (clock = setTimeout(no, 120000, new Error("no answer after two minutes"))));
 	try {
-		await work();
+		await Promise.race([work(), late]).finally(() => clearTimeout(clock));
 	} catch (e) {
 		t.fail(`${what}: ${String(e?.stack ?? e).slice(0, 700)}`);
 	}
