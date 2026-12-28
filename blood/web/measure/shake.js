@@ -164,6 +164,16 @@ function fitted(pairs, weights) {
 }
 const offOf = ([dx, dy, a, b], [x, y, u, v]) => Math.hypot(dx + a * x - b * y - u, dy + b * x + a * y - v);
 
+/** How well a move says where the spots went. Close counts twice. */
+function heard(move, pairs) {
+	let sum = 0;
+	for (const pair of pairs) {
+		const off = offOf(move, pair);
+		sum += Math.max(0, 1 - off / OFF) + Math.max(0, 1 - off / CLOSE);
+	}
+	return sum;
+}
+
 /** What most of the pairs agree on, and which share of them does. */
 export function agreed(pairs) {
 	if (pairs.length < 4) return { move: [0, 0, 1, 0], share: 0 };
@@ -175,12 +185,7 @@ export function agreed(pairs) {
 		if (i === k || Math.hypot(pairs[i][0] - pairs[k][0], pairs[i][1] - pairs[k][1]) < 20) continue;
 		const one = fitted([pairs[i], pairs[k]], [1, 1]);
 		if (!one || Math.abs(Math.hypot(one[2], one[3]) - 1) > 0.25) continue;
-		let sum = 0;
-		for (const pair of pairs) {
-			// Close counts twice: somebody who goes nearly the way of the camera is not taken for it.
-			const off = offOf(one, pair);
-			sum += Math.max(0, 1 - off / OFF) + Math.max(0, 1 - off / CLOSE);
-		}
+		const sum = heard(one, pairs);
 		if (sum > most) [move, most] = [one, sum];
 	}
 	if (!move) return { move: [0, 0, 1, 0], share: 0 };
@@ -190,8 +195,12 @@ export function agreed(pairs) {
 		const near = offs.filter((off) => off < limit).sort((a, b) => a - b);
 		if (near.length < 4) break;
 		// Some times as far off as is usual is far; a spot is never better than a fiftieth of a point.
-		limit = Math.min(OFF, Math.max(0.05, 3.5 * near[near.length >> 1]));
-		move = fitted(pairs, offs.map((off) => (off < limit ? (1 - (off / limit) ** 2) ** 2 : 0))) ?? move;
+		limit = Math.min(OFF, Math.max(0.05, 2.5 * near[near.length >> 1]));
+		const next = fitted(pairs, offs.map((off) => (off < limit ? (1 - (off / limit) ** 2) ** 2 : 0)));
+		const sum = next ? heard(next, pairs) : -1;
+		// It must not slide to a place between the camera and somebody who goes nearly the same way.
+		if (sum < most - 1e-6) break;
+		[move, most] = [next, sum];
 	}
 	return { move, share: pairs.filter((pair) => offOf(move, pair) < OFF / 2).length / pairs.length };
 }

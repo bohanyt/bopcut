@@ -118,7 +118,7 @@ try {
 			await ask("measure", { kind: "follow", name: "going.mp4", wishes: { at: 9, x: 0.5, y: 0.5 } }),
 			await ask("measure", { kind: "cuts", name: "none.mp4" }),
 		].map((one) => one.error);
-		t.check(/hold on/.test(wrong[0]) && /not in the part/.test(wrong[1]) && !!wrong[2], "a plain place, a moment outside of the file and a missing file are said in words", JSON.stringify(wrong));
+		t.check(/hold on/.test(wrong[0]) && /not in the part/.test(wrong[1]) && /could not be read.*404/.test(wrong[2]), "a plain place, a moment outside of the file and a missing file are said in words", JSON.stringify(wrong));
 	});
 	const bad = said.filter((line) => /Uncaught|Unhandled/i.test(line));
 	t.check(bad.length === 0, "nothing failed unseen", bad.slice(0, 4).join(" | "));

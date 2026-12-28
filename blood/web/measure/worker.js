@@ -176,6 +176,7 @@ self.onmessage = async ({ data: { kind, address, reader, wishes } }) => {
 		postMessage({ share: 1 });
 		postMessage({ answer });
 	} catch (e) {
-		postMessage({ error: String(e?.message ?? e) });
+		const why = String(e?.message ?? e);
+		postMessage({ error: /https?:/.test(why) ? `This file could not be read${/ (\d{3})\b/.test(why) ? `: the server answers ${/ (\d{3})\b/.exec(why)[1]}` : ""}.` : why });
 	}
 };
