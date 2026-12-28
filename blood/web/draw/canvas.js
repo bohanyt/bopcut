@@ -1,11 +1,14 @@
-// Drawing without a graphics card (Canvas 2D). The toolkit draws the boxes and lines, and its own
-// function draws the texts.
-import { labels, renderer as toolkitRenderer } from "../toolkit/render.js";
+// Drawing without a graphics card (Canvas 2D). The boxes and lines and the texts are drawn by the
+// toolkit's functions (host/render.js).
+import { canvasShapes, labels } from "../host/render.js";
 import { onlyShapes, PICTURE } from "./frame.js";
 import { pictures } from "./pictures.js";
 
-export async function openCanvas(canvases) {
-	const layers = await Promise.all(canvases.map(openLayer));
+export function openCanvas(canvases) {
+	const layers = canvases.map((canvas) => {
+		const ink = canvas.getContext("2d");
+		return { ink, drawShapes: canvasShapes(ink) };
+	});
 	return {
 		kind: "Canvas 2D",
 		start() {},
@@ -15,13 +18,7 @@ export async function openCanvas(canvases) {
 				if (!levels) return;
 				const { ink, drawShapes } = layers[i];
 				ink.setTransform(1, 0, 0, 1, 0, 0);
-				CanvasRenderingContext2D.prototype.clearRect.call(
-					ink,
-					0,
-					0,
-					ink.canvas.width,
-					ink.canvas.height,
-				);
+				ink.clearRect(0, 0, ink.canvas.width, ink.canvas.height);
 				for (const { shapes, ours } of levels) {
 					if (shapes.length)
 						drawShapes(onlyShapes(frame, shapes), width, height, scale);
@@ -32,34 +29,6 @@ export async function openCanvas(canvases) {
 		},
 		stop() {},
 	};
-}
-
-/** The toolkit clears its canvas before it draws. Here several levels go on one canvas. */
-async function openLayer(canvas) {
-	const ink = canvas.getContext("2d");
-	ink.clearRect = () => {};
-	const standIn = {
-		cloneNode: () => ({ getContext: () => ink }),
-		replaceWith() {},
-	};
-	const [, drawShapes] = await withoutGpu(() =>
-		toolkitRenderer(standIn, () => {}),
-	);
-	return { ink, drawShapes };
-}
-
-/** The toolkit looks for WebGPU before its first `await`, so it is hidden only for that moment. */
-function withoutGpu(start) {
-	if (!navigator.gpu) return start();
-	Object.defineProperty(navigator, "gpu", {
-		value: undefined,
-		configurable: true,
-	});
-	try {
-		return start();
-	} finally {
-		delete navigator.gpu;
-	}
 }
 
 /** Draws pictures and texts in their order, and answers how many pictures had no pixels. */

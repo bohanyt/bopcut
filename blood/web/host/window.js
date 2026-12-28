@@ -192,6 +192,9 @@ export async function openWindow(bytes, width, height, reduced) {
   }
 
   return {
+    // Ours: the page calls exports of its own on the same window.
+    exports: e,
+    handle,
     get dead() { return dead },
     edit(now, id, command, anchor, caret, data = '', basis = undefined) {
       const payload = encoder.encode(data)

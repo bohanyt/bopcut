@@ -12,8 +12,8 @@ const file = process.argv[2] ?? path.join(web, "editor.wasm");
 /** Every file that calls the module, and the name the module has in it. */
 const CALLERS = [
 	["bridge.js", "wasm"],
-	["toolkit/window.js", "e"],
-	["toolkit/trap.js", "exports"],
+	["host/window.js", "e"],
+	["host/trap.js", "exports"],
 ];
 /** The toolkit asks whether these are there before it uses them. */
 const OPTIONAL = ["__wasm_call_ctors", "__blood_last_trap"];

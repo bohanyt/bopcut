@@ -1,6 +1,6 @@
 // Right clicks. The host passes on only the left button. The menu itself is drawn by the interface.
 import { inject, ready } from "./bridge.js";
-import { EV } from "./toolkit/abi.js";
+import { EV } from "./host/abi.js";
 
 const RIGHT_BUTTON = 1 << 16;
 

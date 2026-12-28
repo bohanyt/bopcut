@@ -1,9 +1,21 @@
-// Starts the page: the toolkit's own host (toolkit/host.js, unchanged) and what it does not have.
-import { onFrame, plays, projectText, report, send, wake } from "./bridge.js";
+// Starts the page: the host of the interface (host/host.js) and what belongs to the editor alone.
+import {
+	hostedBy,
+	onFrame,
+	PAGE_CHROME,
+	plays,
+	projectText,
+	report,
+	send,
+	wake,
+} from "./bridge.js";
+import { showPageChrome } from "./chrome.js";
 import { loseGraphics, stats } from "./draw/renderer.js";
 import { acceptDrops } from "./drop.js";
 import { filmsReady } from "./film.js";
+import { fail, start } from "./host/host.js";
 import { passKeys } from "./keys.js";
+import { showPageTexts } from "./page-text.js";
 import { passRightClicks } from "./pointer.js";
 import { addPreview } from "./preview.js";
 import { offerSaves, openFolder, openProject } from "./projects.js";
@@ -21,8 +33,17 @@ onFrame(({ runs }) => {
 });
 
 const firstFrame = new Promise((done) => onFrame(done));
-await import("./toolkit/host.js");
+const host = await start().catch((error) => {
+	fail(error);
+	throw error;
+});
+hostedBy(host.send);
 await firstFrame;
+/** For the checks: how long it took from the address to the first frame, in milliseconds. */
+const firstFrameAt = performance.now();
+
+showPageTexts(surface);
+if (PAGE_CHROME) showPageChrome(surface);
 
 passKeys();
 passRightClicks(surface);
@@ -48,6 +69,7 @@ window.editor = {
 	loseGraphics,
 	filmsReady,
 	texts: () => texts,
+	firstFrameAt,
 	picture: () => player.picture,
 	sounds: () => player.sounds,
 };

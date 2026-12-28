@@ -9,7 +9,7 @@ const MOST_OFF = 1;
 async function looksTheSame(page) {
 	await page.look("with-card");
 	const { losses } = await page.stats();
-	for (let i = losses + 1; i <= 3; i++) await page.loseGraphics(i);
+	for (let i = losses + 1; i <= 2; i++) await page.loseGraphics(i);
 	equal((await page.stats()).kind, "Canvas 2D", "drawing with");
 	await page.look("without-card");
 	const { average, off } = await page.difference("with-card", "without-card");

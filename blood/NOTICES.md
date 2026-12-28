@@ -42,7 +42,7 @@ Checked by reading every `import`, `src`, `href` and `url()` in `web/`: nothing 
 | Part | From | Licence | Text of the licence |
 | --- | --- | --- | --- |
 | `web/*.js`, `web/draw/`, `web/index.html` | this repository | MIT | `LICENSE` at the root |
-| `web/toolkit/*.js`, `web/toolkit/ui.wgsl` | Blood v0.0.25, the browser host of `pkg/ui`, copied | MIT, Copyright (c) 2026 Anomaly | `web/toolkit/LICENSE` |
+| `web/host/*.js`, `web/host/ui.wgsl` | Blood v0.0.25, the browser host of `pkg/ui`, copied | MIT, Copyright (c) 2026 Anomaly | `web/host/LICENSE` |
 
 - **Fonts:** none are shipped. The page asks the system for its own.
 - **Icons:** none are copied. The few signs are drawn by `editor/icons.blood`.
@@ -59,4 +59,4 @@ Checked by reading every `import`, `src`, `href` and `url()` in `web/`: nothing 
 - Which functions and tables of the standard library are left in the module after linking.
 - That Blood's own notices are complete. They are taken as they are.
 - The fonts a system gives the page.
-- The built page (`blood-page` in CI) does not carry this file or the licence texts in `pkg/` yet, only `web/toolkit/LICENSE`. A page that is handed on needs them beside it, or shown in the editor.
+- The built page (`blood-page` in CI) does not carry this file or the licence texts in `pkg/` yet, only `web/host/LICENSE`. A page that is handed on needs them beside it, or shown in the editor.

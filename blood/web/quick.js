@@ -5,13 +5,13 @@
 import { hostFrame, ready, stepAlone, tell, wake } from "./bridge.js";
 import { redraw } from "./draw/renderer.js";
 import { positionIn } from "./pointer.js";
-import { EV, ROLE } from "./toolkit/abi.js";
+import { EV, ROLE } from "./host/abi.js";
 
 /** The buttons follow this long after the last movement, in milliseconds. */
 const REST = 100;
 /** During a long movement they follow this often. */
 const LONGEST = 500;
-/** What a browser means by a line and a page of scrolling, in points. As in toolkit/host.js. */
+/** What a browser means by a line and a page of scrolling, in points. As in host/host.js. */
 const LINE = 24;
 
 let timer = 0;

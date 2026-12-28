@@ -1,10 +1,10 @@
-// The bridge to the wasm module. toolkit/host.js gets this instead of toolkit/window.js (see the
-// import map in index.html). It opens the same window and keeps hold of the module, so the page can
-// send news to the interface, read its report, and be told about every frame.
+// The bridge to the wasm module. host/host.js opens its window here, so the page can send news to
+// the interface, read its report, and be told about every frame.
 import { learnFonts, learnLetters } from "./letters.js";
-import { EV } from "./toolkit/abi.js";
-import { formatTrap } from "./toolkit/trap.js";
-import { openWindow as openToolkitWindow } from "./toolkit/window.js";
+import { EV } from "./host/abi.js";
+import { formatTrap } from "./host/trap.js";
+import { openWindow as openInner } from "./host/window.js";
+import { learnWidths } from "./widths.js";
 
 /** The numbers of `Editor.report` in editor/app.blood, in their order. */
 const REPORT = [
@@ -21,7 +21,11 @@ const REPORT = [
 	"saves",
 	"opened",
 	"wishes",
+	"chrome",
 ];
+/** The page lays out the toolbar, menus and dialogs itself with `?chrome=page`, see chrome.js. */
+export const PAGE_CHROME =
+	new URLSearchParams(location.search).get("chrome") === "page";
 const BUFFER_BYTES = 256;
 /** Keys that are held during another event, as the wire has them. */
 export const CTRL = 1;
@@ -40,21 +44,23 @@ let inner = null;
 let broken = false;
 let over = false;
 let hosted = null;
-let lastPointer = 1;
-let onlyWaking = false;
+/** The host's own step: draws a frame and moves its controls and the focus. */
+let hostStep = null;
 /** Ctrl and Shift during the last event of the pointer, as the wire has them. */
 let withPointer = 0;
-const events = [];
 const listeners = new Set();
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 export async function openWindow(bytes, width, height, reduced) {
-	inner = await openAndKeepModule(bytes, width, height, reduced);
+	inner = await openInner(bytes, width, height, reduced);
+	wasm = inner.exports;
+	handle = inner.handle;
 	buffer = wasm.blood_alloc(BUFFER_BYTES, 16) >>> 0;
 	learnFonts(readFonts(), tell);
 	// New clips get ids that no other computer gives.
 	tell({ kind: "ids", start: crypto.randomUUID().slice(0, 8) });
+	if (PAGE_CHROME) tell({ kind: "chrome", page: true });
 	if (broken) throw Error(STOPPED);
 	return {
 		get dead() {
@@ -70,37 +76,21 @@ export async function openWindow(bytes, width, height, reduced) {
 	};
 }
 
-/**
- * toolkit/window.js keeps the module to itself. It calls `instantiate` before its first `await`, so
- * the swap below is over before any other code can run.
- */
-function openAndKeepModule(bytes, width, height, reduced) {
-	const instantiate = WebAssembly.instantiate;
-	WebAssembly.instantiate = async (...args) => {
-		const { module, instance } = await instantiate.apply(WebAssembly, args);
-		wasm = instance.exports;
-		const open_surface = (...size) => {
-			handle = wasm.open_surface(...size);
-			return handle;
-		};
-		return { module, instance: { exports: { ...wasm, open_surface } } };
-	};
-	try {
-		return openToolkitWindow(bytes, width, height, reduced);
-	} finally {
-		WebAssembly.instantiate = instantiate;
-	}
+/** The host tells how the page asks it for a step. */
+export function hostedBy(send) {
+	hostStep = send;
 }
 
 function step(now, kind = 0, mods = 0, a = 0, b = 0) {
 	// The host leaves these out.
 	if (kind === EV.down || kind === EV.move || kind === EV.up)
 		mods |= withPointer;
-	const frame = hosts(() => {
-		for (const event of events.splice(0)) inner.step(now, ...event);
-		return onlyWaking ? inner.step(now) : inner.step(now, kind, mods, a, b);
-	});
-	onlyWaking = false;
+	let frame = hosts(() => inner.step(now, kind, mods, a, b));
+	// A text the interface only guessed the width of: laid out again before anyone sees the guess.
+	if (learnWidths(frame.runs, tell)) {
+		frame = hosts(() => inner.step(now));
+		if (learnWidths(frame.runs, tell)) setTimeout(wake);
+	}
 	hosted = { frame, time: performance.now() };
 	// After the host has painted: the frame's bytes are gone with the next call into the module.
 	queueMicrotask(() => tellListeners(frame));
@@ -131,7 +121,7 @@ function guarded(call) {
 		console.error(formatTrap(wasm, error));
 		broken = true;
 		// The host only shows errors of its own calls.
-		setTimeout(poke);
+		setTimeout(() => hostStep?.());
 		return undefined;
 	}
 }
@@ -241,38 +231,28 @@ function readFonts() {
 	}));
 }
 
-/** Adds an input event that the host does not pass on. */
+/** An input event that the host does not listen for. It takes the same way as one it does. */
 export function inject(kind, mods, a, b) {
-	events.push([kind, mods, a, b]);
-	wake();
+	if (ready()) hostStep?.(kind, mods, a, b);
 }
 
-/**
- * Draws a new frame. The host has no "draw again", but a pointer move makes it take a step. The move
- * itself is thrown away.
- */
+/** Asks the host for a new frame. */
 export function wake() {
-	if (ready()) poke();
+	if (ready()) hostStep?.();
 }
 
-function poke() {
-	onlyWaking = true;
-	document.getElementById("surface").dispatchEvent(
-		new PointerEvent("pointermove", {
-			isPrimary: true,
-			pointerId: lastPointer,
-		}),
-	);
-	onlyWaking = false;
+/** What the page lays out itself, see `Laid` in editor/parts.blood. Null when that is nothing. */
+export function chrome() {
+	const text = guarded(() => readText(wasm.chrome_surface));
+	return text ? JSON.parse(text) : null;
 }
 
-// Before the host gets them. During a drag it only listens to the pointer that started it.
+// Before the host gets them: it does not look at Ctrl and Shift.
 for (const kind of ["pointerdown", "pointermove", "pointerup"])
 	window.addEventListener(
 		kind,
 		(event) => {
-			if (onlyWaking || !event.isPrimary) return;
-			if (kind === "pointerdown") lastPointer = event.pointerId;
+			if (!event.isPrimary) return;
 			withPointer =
 				(event.ctrlKey || event.metaKey ? CTRL : 0) |
 				(event.shiftKey ? SHIFT : 0);

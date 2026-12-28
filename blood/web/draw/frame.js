@@ -13,15 +13,15 @@ import {
 	STRIDE,
 	STROKE,
 	STROKE_KIND,
-} from "../toolkit/abi.js";
-import { decodeHalf } from "../toolkit/render.js";
+} from "../host/abi.js";
+import { decodeHalf } from "../host/render.js";
 
 export const BOX = 0;
 export const PICTURE = 1;
 export const LINE = 2;
 export const TEXT = 3;
 
-// `ImageInst` in pkg/ui/gpu/abi.blood; toolkit/abi.js does not list it.
+// `ImageInst` in pkg/ui/gpu/abi.blood; host/abi.js does not list it.
 const IMAGE = { rect: 0, clip: 16, uv: 32, alpha: 54, id: 56, flags: 60 };
 
 /** `{ base, overlay }`: what to draw in each layer, lowest first. */
@@ -35,7 +35,8 @@ export function readFrame(frame) {
 	readPictures(frame, add);
 	readLines(frame, add);
 	for (const run of frame.runs) {
-		if (!run.text.trim()) continue;
+		// A text of the page is an element there, see page-text.js.
+		if (run.page || !run.text.trim()) continue;
 		const box = visible([run.x, run.y, run.w, run.h], run.bounds);
 		const item = { kind: TEXT, order: run.band * 4 + TEXT, box, run };
 		add(item, run.overlay ? QUAD_OVERLAY : 0);

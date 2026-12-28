@@ -12,7 +12,7 @@ pub enum Command {
     /// The second page of the menu, and one of its speeds.
     Speeds, Speed { rate: f64 }
     Reverse, Rename, Delete
-    CloseGap, CloseGaps, AddVideo, AddText, AddSound, TrackUp, TrackDown, RemoveTrack
+    CloseGap, CloseGaps, AddVideo, AddText, AddSound, TrackUp, TrackDown, RenameTrack, RemoveTrack
 }
 
 /// What a menu is about: a clip, its speed, or the track `id` at a time. A track without an id is the empty
@@ -80,6 +80,7 @@ priv fn Editor.track_items(s: Editor, id: str, at: i64) -> Vec<Item> {
         out.push(Item { key: "down", label: "Move track down", on: s.moves(id, false), does: .TrackDown })
         out.push(Item { key: "remove", label: "Delete track", does: .RemoveTrack })
     }
+    if known { out.push(Item { key: "name", label: "Rename track", does: .RenameTrack }) }
     out
 }
 
@@ -158,6 +159,7 @@ fn Editor.choose(mut s: Editor, c: Command, mut cmds: ui.Cmds<Msg>) {
         .AddSound => s.add_track(track, .Audio)
         .TrackUp => s.move_track(track, true)
         .TrackDown => s.move_track(track, false)
+        .RenameTrack => s.ask_track_name(track, mut cmds)
         .RemoveTrack => s.remove_track(track)
     }
 }

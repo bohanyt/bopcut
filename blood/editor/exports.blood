@@ -126,6 +126,16 @@ pub fn wishes(handle: u64, mut out: [u8]) -> u32 {
     copy(list, mut out)
 }
 
+/// Copies what the page lays out itself out as JSON, like `plays`: `editor.Laid`. Nothing when the
+/// toolkit lays everything out.
+@export("chrome_surface")
+pub fn chrome(handle: u64, mut out: [u8]) -> u32 {
+    let p = std.hot.box_take<Page>(handle)
+    let text = p.app.laid.clone()
+    std.hot.box_put<Page>(handle, move p)
+    copy(text, mut out)
+}
+
 /// The text of the project's file, in two calls: the first, with an empty `out`, makes it and answers
 /// how many bytes it has, and the second copies it out.
 @export("project_surface")
@@ -184,6 +194,8 @@ pub fn root(keep: u32) -> u32 {
         let _ = plays(h, mut no_plays)
         let no_wishes: Vec<u8> = []
         let _ = wishes(h, mut no_wishes)
+        let no_chrome: Vec<u8> = []
+        let _ = chrome(h, mut no_chrome)
         let no_project: Vec<u8> = []
         let _ = project_text(h, mut no_project)
         let no_fonts: Vec<f32> = []

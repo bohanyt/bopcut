@@ -1,11 +1,9 @@
-// Draws the frames of the interface. toolkit/host.js gets this instead of toolkit/render.js (see
-// the import map in index.html).
+// Draws the frames of the interface for host/host.js.
 //
-// The toolkit draws text on two window-sized 2D canvases, every frame anew, and that was most of
-// the cost of a frame. Here text and pictures are drawn by the graphics card, a frame that looks
-// like the one before is skipped, and losing the graphics card costs a frame and not the edit.
+// Text and pictures are drawn by the graphics card, a frame that looks like the one before is
+// skipped, and losing the graphics card costs a frame and not the edit.
 import { wake } from "../bridge.js";
-import { load as loadFile } from "../toolkit/render.js";
+import { load as loadFile } from "../host/render.js";
 import { openCanvas } from "./canvas.js";
 import { readFrame } from "./frame.js";
 import { openGpu } from "./gpu.js";
@@ -13,8 +11,8 @@ import { levels } from "./levels.js";
 import { LastFrame } from "./unchanged.js";
 import { pictures } from "./pictures.js";
 
-/** Lost this often within a minute, the graphics card is not tried again. */
-const MOST_LOSSES = 3;
+/** Lost this often, the graphics card is not tried again: the page stays on Canvas 2D. */
+const MOST_LOSSES = 2;
 
 /** What the renderer did so far, for the checks. */
 export const stats = {
@@ -36,14 +34,11 @@ export const loseGraphics = () => machine?.lose?.();
 export const load = (path) =>
 	loadFile(path === "surface.wasm" ? "editor.wasm" : path);
 
-/**
- * What toolkit/render.js exports, with the same arguments. The second one would end the session when
- * the graphics card is lost, so it is not used.
- */
-export async function renderer(_back, _fail, _overlay) {
+/** `[kind, draw, stop]` for the host. The canvases are found by their ids, as they get replaced. */
+export async function renderer() {
 	const last = new LastFrame();
 	let turn = 0;
-	let losses = [];
+	let losses = 0;
 	let closed = false;
 
 	async function open() {
@@ -51,14 +46,13 @@ export async function renderer(_back, _fail, _overlay) {
 		machine = null;
 		const lost = () => {
 			if (closed || mine !== turn) return;
-			const now = performance.now();
-			losses = [...losses.filter((time) => now - time < 60_000), now];
+			losses++;
 			stats.losses++;
 			open().then(wake);
 		};
 		const next =
-			(losses.length < MOST_LOSSES && (await tryGpu(lost))) ||
-			(await openCanvas(canvases(true)));
+			(losses < MOST_LOSSES && (await tryGpu(lost))) ||
+			openCanvas(canvases(true));
 		if (closed || mine !== turn) return next.stop();
 		next.start();
 		last.forget();
