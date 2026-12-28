@@ -67,7 +67,7 @@ export function folderParts() {
 		if (inside !== path) parts.push({ kind: "tile", key: `${INTO}${path}|${above(inside)}`, label: say("Back", "Kembali"), draws: "back" });
 		for (const { name, path: at, kind } of entries) {
 			const isFolder = kind === "folder";
-			parts.push({ kind: "tile", key: isFolder ? `${INTO}${path}|${at}` : `${FILE}${at}`, label: name, draws: SIGNS[kind], drag: !isFolder });
+			parts.push({ kind: "tile", key: isFolder ? `${INTO}${path}|${at}` : `${FILE}${at}`, label: name, draws: SIGNS[kind], drag: !isFolder, ...((kind === "video" || kind === "audio") && { twice: `open ${FILE}${at}` }) });
 		}
 		if (!entries.length) parts.push({ kind: "text", key: `none ${path}`, label: say("Nothing here", "Kosong") });
 		if (more) parts.push({ kind: "text", key: `more ${path}`, label: say(`${more} more`, `${more} lagi`) });

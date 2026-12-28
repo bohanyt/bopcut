@@ -46,6 +46,8 @@ pub enum News {
     /// A file was dropped at this point of the window. `ticket` names it until it is open. `drop` is the
     /// same for files that were dropped together, and 0 for one alone.
     Dropped { ticket: u64, name: str, x: f32, y: f32, drop: u64 }
+    /// Only this part of it goes on the timeline, in ticks of the file. It comes before `Opened`.
+    Part { ticket: u64, from: i64, to: i64 }
     Opened { ticket: u64, what: FileKind, media: Media }
     Failed { ticket: u64, why: str }
     /// What is in the file of a 3D model, which the package `model` keeps on its clips ("model.file").

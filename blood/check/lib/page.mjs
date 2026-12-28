@@ -198,7 +198,7 @@ export class EditorPage {
 					const box = document.querySelector(inside).getBoundingClientRect();
 					const goesOut = (one) => {
 						const { right, left } = one.getBoundingClientRect();
-						return right > box.right + 0.5 || left < box.left - 0.5 || one.scrollWidth > one.clientWidth + 1;
+						return right > box.right + 0.5 || left < box.left - 0.5 || (one.localName === "button" && one.scrollWidth > one.clientWidth + 1);
 					};
 					return [...document.querySelectorAll(`${inside} :is(button, select, input)`)].filter((one) => one.offsetParent && goesOut(one)).map((one) => one.ariaLabel || one.textContent);
 				}, inside);

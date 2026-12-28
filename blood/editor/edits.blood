@@ -4,8 +4,8 @@ namespace editor
 
 /// A dropped file that is still being opened, and where its clip goes. The track can be gone by then.
 /// `drop` is the same for the files that were dropped together, and 0 for one alone. `clip` is there when
-/// the file is open and waits for the others of its drop.
-pub struct Waiting { ticket: u64, name: str, track: str, at: i64, drop: u64 = 0, clip: Option<project.Clip> = .None }
+/// the file is open and waits for the others of its drop. `part` is what of the file is wanted, when not all.
+pub struct Waiting { ticket: u64, name: str, track: str, at: i64, drop: u64 = 0, clip: Option<project.Clip> = .None, part: Option<(i64, i64)> = .None }
 
 /// The hint when the clip that starts the main track is moved and stays.
 const FIRST_STAYS: str = "The first clip of the main track starts at 0"
@@ -440,6 +440,13 @@ fn Editor.place_file(mut s: Editor, ticket: u64, kind: FileKind, move media: Med
     let content: project.Content = match kind { .Video => .Video(id), .Image => .Image(id), .Sound => .Sound(id), .Model => .Image(id) }
     let known: Option<tempo.Time> = if kind == .Image || kind == .Model { .None } else { .Some(length) }
     let clip = project.Clip { id: "", content, name: media.name.clone(), start: time(s.waiting[i].at), duration: length, source_duration: known }
+    if known.is_some() && s.waiting[i].part.is_some() {
+        let (from, to) = s.waiting[i].part ?? (0, 0)
+        let least = how.frame().ticks
+        clip.duration = time(std.num.clamp(s.on_frame(to - from), least, length.ticks))
+        clip.trim_start = time(std.num.clamp(from, 0, length.ticks - clip.duration.ticks))
+        clip.trim_end = time(length.ticks - clip.duration.ticks - clip.trim_start.ticks)
+    }
     if kind == .Model {
         clip.params.set("modelPlacement", .Text("fit"))
         if s.shapes.get_view(media.id) is .Some(shape) { clip.params.set("model.file", .Json(shape.to_owned())) }

@@ -681,7 +681,7 @@ function drawSample(word, label, look) {
 		}),
 	);
 	Object.assign(word.style, {
-		fontFamily: font ? `"${font}", system-ui` : "",
+		fontFamily: font ? `${JSON.stringify(font)}, system-ui` : "",
 		color: color ?? "",
 		fontWeight: bold ? "700" : "400",
 		textTransform: upper ? "uppercase" : "",
@@ -702,7 +702,8 @@ const watcher = new IntersectionObserver((seen) => {
 	wake();
 });
 
-function tile({ key, media: id, drag, draws }, { press }, feature) {
+/** `twice` is the key that a double press gives in place of its own. */
+function tile({ key, twice = key, media: id, drag, draws }, { press }, feature) {
 	const picture = make("canvas", { width: 128, height: 72 });
 	const corner = make("span", { className: "side" });
 	const add = make("span", { className: "add" }, sign("add"));
@@ -718,7 +719,7 @@ function tile({ key, media: id, drag, draws }, { press }, feature) {
 		picture.getContext("2d").drawImage(found, 0, 0, picture.width, picture.height);
 	};
 	if (!id && drag && !draws) watcher.observe(element);
-	const does = () => element.ariaDisabled === "true" || press(key);
+	const does = (which = key) => element.ariaDisabled === "true" || press(which);
 	// A folder opens with one press. The second of a double press would fall on what is in it.
 	const opens = !!draws && !drag;
 	element.classList.toggle("opens", opens);
@@ -728,7 +729,7 @@ function tile({ key, media: id, drag, draws }, { press }, feature) {
 		if (event.detail === 0 || event.target.closest(".add")) does();
 		else if (source()) listen(source());
 	});
-	element.addEventListener("dblclick", (event) => opens || event.target.closest(".add") || does());
+	element.addEventListener("dblclick", (event) => opens || event.target.closest(".add") || does(twice));
 	element.draggable = !!drag;
 	element.addEventListener("dragstart", (event) => {
 		event.dataTransfer.setData(TILE, JSON.stringify({ feature, key }));

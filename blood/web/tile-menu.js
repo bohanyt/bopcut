@@ -3,6 +3,7 @@ import { send } from "./bridge.js";
 import { closeFolder } from "./folders.js";
 import { media } from "./media.js";
 import { askMedia, isShared } from "./projects.js";
+import { openTrimmer } from "./trimmer.js";
 import { say } from "./words.js";
 
 const note = (text) => send({ kind: "note", text });
@@ -14,7 +15,7 @@ export function tileMenus(bin) {
 	bin.addEventListener("contextmenu", (event) => {
 		event.preventDefault();
 		const tile = event.target.closest(".tile, .more");
-		const items = tile && isShared() ? itemsOf(tile, tile.dataset.key) : [];
+		const items = tile && itemsOf(tile, tile.dataset.key) ?? [];
 		if (!items.length) return;
 		menu.replaceChildren(...items.map(([label, does]) => itemOf(menu, label, does)));
 		menu.showPopover();
@@ -38,12 +39,17 @@ export function tileMenus(bin) {
 }
 
 function itemsOf(tile, key) {
+	const there = media.get(key);
+	const picks = there?.url && ["video", "sound"].includes(there.what) ? [[say("Pick a part", "Ambil sebagian"), () => openTrimmer(key).catch((error) => note(error.message))]] : [];
+	// The rest is the server's to do.
+	if (!isShared()) return picks;
 	const folder = /^folder (.*)$/s.exec(key)?.[1];
 	if (folder) return [[say("Close folder", "Tutup folder"), () => closeFolder(folder).catch((error) => note(error.message))]];
-	const file = media.get(key)?.info ?? media.gone.find(({ id }) => id === key);
+	const file = there?.info ?? media.gone.find(({ id }) => id === key);
 	if (!file) return [];
 	return [
-		...(media.get(key) ? [] : [[say("Find", "Cari"), () => findAgain(file)]]),
+		...picks,
+		...(there ? [] : [[say("Find", "Cari"), () => findAgain(file)]]),
 		[say("Rename", "Ganti nama"), () => rename(tile, file)],
 		[say("Remove", "Keluarkan"), () => remove(file)],
 	];

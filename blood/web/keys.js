@@ -97,6 +97,9 @@ export function toEditor(event) {
 	if (!event.repeat) inject(EV.key, event.shiftKey ? SHIFT : 0, code, 0);
 }
 
+/** The tool of this key, as the person set it. */
+export const toolOf = (event) => tools.get(keyText(event));
+
 /** Takes the list of shortcuts in use. */
 export function setKeys(list) {
 	tools = new Map(list.map(({ key, tool }) => [key, tool]));

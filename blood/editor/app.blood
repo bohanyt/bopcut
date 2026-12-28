@@ -303,6 +303,7 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Quality { name } => { for of in SHARPNESSES { if of.key() == name { s.quality = of } } }
         .Key { key } => s.take_key(key)
         .Dropped { ticket, name, x, y, drop } => s.wait_for(ticket, move name, x, y, drop)
+        .Part { ticket, from, to } => { if s.waiting.find_index({ w => w.ticket == ticket }) is .Some(i) { s.waiting[i].part = .Some((from, to)) } }
         .Opened { ticket, what, media } => s.place_file(ticket, what, move media)
         .Failed { ticket, why } => s.failed(ticket, why)
         .Shape { media, json } => s.shapes.insert(move media, move json)

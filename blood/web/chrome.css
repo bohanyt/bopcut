@@ -132,6 +132,46 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #player { padding: 0 var(--edge); background: var(--preview); }
 #player .time { flex: 1 1 0; color: var(--quiet); font-size: var(--quiet-text); }
 #player button.signed { width: 30px; height: 26px; }
+/* A file of the bin, opened to pick a part of it, and the words that are said in it (trimmer.js). */
+#trimmer, #trimmer-words { position: fixed; z-index: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); color: var(--ink); font: 500 var(--text) system-ui, sans-serif; user-select: none; }
+:is(#trimmer, #trimmer-words)[hidden] { display: none; }
+#trimmer:focus { outline: none; }
+#trimmer :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
+#trimmer button { flex: none; height: var(--control); padding: 0 var(--edge); border: 0; border-radius: var(--radius); background: var(--button); color: inherit; font: inherit; }
+#trimmer button:hover { background: var(--button-hover); }
+#trimmer button.signed { padding: 0; background: none; }
+#trimmer button.signed:hover { background: var(--button-hover); }
+#trimmer button.go { background: var(--accent); font-weight: 600; }
+#trimmer button.go:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
+#trimmer header { display: flex; align-items: center; flex: none; gap: var(--gap); height: var(--control); padding: 2px var(--gap) 2px var(--edge); }
+#trimmer h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font: 500 var(--quiet-text) system-ui, sans-serif; }
+#trimmer .picture { position: relative; display: grid; place-items: center; flex: 1; min-height: 0; background: #000; color: var(--quiet); }
+#trimmer video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+#trimmer video[hidden] { display: none; }
+#trimmer .picture svg { width: 40px; height: 40px; }
+#trimmer .picture[data-why]::after { content: attr(data-why); position: absolute; padding: 0 var(--edge); text-align: center; font: 400 var(--quiet-text) system-ui, sans-serif; }
+#trimmer .strip { position: relative; flex: none; height: 40px; margin: var(--gap) var(--edge) 0; background: var(--field); touch-action: none; }
+#trimmer .strip canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#trimmer .strip i { position: absolute; top: 0; bottom: 0; pointer-events: none; }
+#trimmer .strip .off { background: rgb(0 0 0 / 0.66); }
+#trimmer .strip .off:nth-of-type(1) { left: 0; }
+#trimmer .strip .off:nth-of-type(2) { right: 0; }
+#trimmer .strip .part { box-sizing: border-box; border: solid var(--accent); border-width: 2px 4px; border-radius: 3px; }
+#trimmer .strip .head { width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 2px #000; }
+#trimmer .strip .head[hidden] { display: none; }
+#trimmer footer { display: flex; align-items: center; flex: none; gap: var(--gap); padding: var(--gap) var(--edge); }
+#trimmer .space { flex: 1; }
+#trimmer .time { flex: none; color: var(--quiet); font: 400 var(--quiet-text) ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
+#trimmer-words input { flex: none; box-sizing: border-box; height: var(--control); margin: var(--edge); padding: 0 10px; border: 0; border-radius: var(--radius); background: var(--field); color: var(--field-ink); font: 400 var(--quiet-text) system-ui, sans-serif; }
+#trimmer-words .lines { flex: 1; min-height: 0; padding: 0 var(--edge) var(--edge); overflow-y: auto; scrollbar-color: var(--menu-line) transparent; cursor: pointer; }
+#trimmer-words p { margin: 0 0 6px; padding-inline-start: 52px; text-indent: -52px; font: 400 var(--text) / 1.6 system-ui, sans-serif; color: var(--quiet); overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-height: auto 42px; }
+#trimmer-words p[hidden] { display: none; }
+#trimmer-words time { display: inline-block; width: 52px; text-indent: 0; font: 400 11px ui-monospace, SFMono-Regular, Menlo, monospace; opacity: 0.75; }
+#trimmer-words span { padding: 1px 2px; border-radius: 3px; }
+#trimmer-words span:hover { background: var(--button-hover); }
+#trimmer-words span.in { color: var(--ink); }
+#trimmer-words span.now { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+
 /* A part of a recording that plays by itself (watch.js). */
 #watched { position: fixed; z-index: 2; background: #000; object-fit: contain; }
 #watched[hidden] { display: none; }
