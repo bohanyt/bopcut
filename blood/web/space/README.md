@@ -47,7 +47,7 @@ const film = openFilm(wasm, text, { scene: reply.scene, files });
 const more = await answer(reply, { film, bytes: async (name) => (await fetch(await address("media", name))).arrayBuffer() });
 ```
 
-It works out `points`: the middle of a part of a model, 20 times a second, in seconds and pixels of the scene. That takes no graphics card, so the server can do it too, when it finds `three`. `KNOWN` lists what it can do; it fails for the rest, and says why in plain words.
+It works out `points`: the middle of a part of a model, 20 times a second, in seconds and pixels of the scene, and of a part that is no hand also how wide and high it is. That takes no graphics card, so the server can do it too, when it finds `three`. `KNOWN` lists what it can do; it fails for the rest, and says why in plain words.
 
 ## What holds
 

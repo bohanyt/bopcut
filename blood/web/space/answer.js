@@ -32,7 +32,14 @@ export async function answer(reply, { film, bytes }) {
 	return { points: await pointsOf(reply, { film, bytes }) };
 }
 
-/** `{ "ann.HandR": [[second, x, y, z], …] }`: the middle of each part, in seconds and pixels of the scene, y down and z towards the viewer. */
+/** Parts whose place is wanted for the hand of somebody. */
+const HAND = /^(Hand|Forearm|Arm)[RL]$/;
+
+/**
+ * `{ "ann.HandR": [[second, x, y, z], …] }`: the middle of each part, in seconds and pixels of the scene, y down and z
+ * towards the viewer. Of other parts than hands it is the middle of the box around all of it as it stands in the scene,
+ * and after it come how wide that is from whichever side it is wider, and how high.
+ */
 async function pointsOf({ of, from, until }, { film, bytes }) {
 	const files = new Map();
 	const reader = new Reader();
@@ -61,10 +68,14 @@ async function pointsOf({ of, from, until }, { film, bytes }) {
 				const holder = standModel(pose(model, settings, animationClock(settings, layer.seconds ?? 0)), atMoment(places, 0, moments), settings, frame, unit);
 				holder.updateMatrixWorld(true);
 				for (const name of wanted) {
-					const part = model.parts.get(name.slice(layer.clip.length + 1))?.object;
-					if (!part) throw Error(`The model of "${layer.clip}" has no part "${name.slice(layer.clip.length + 1)}".`);
-					const { x, y, z } = middleOf(part, model.parts);
-					out[name].push([second, x / unit, -y / unit, z / unit].map((value) => Math.round(value * 1000) / 1000));
+					const own = name.slice(layer.clip.length + 1);
+					const part = model.parts.get(own)?.object;
+					if (!part) throw Error(`The model of "${layer.clip}" has no part "${own}".`);
+					const box = HAND.test(own) ? null : new THREE.Box3().setFromObject(part, true);
+					const hasBox = box && !box.isEmpty();
+					const { x, y, z } = hasBox ? box.getCenter(new THREE.Vector3()) : middleOf(part, model.parts);
+					const size = hasBox ? box.getSize(new THREE.Vector3()) : null;
+					out[name].push([second, x / unit, -y / unit, z / unit, ...(size ? [Math.max(size.x, size.z) / unit, size.y / unit] : [])].map((value) => Math.round(value * 1000) / 1000));
 				}
 				holder.clear();
 			}
