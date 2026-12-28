@@ -1,6 +1,6 @@
 # Text and captions
 
-Texts, their look, captions from the words of a recording, subtitle files and templates. One message each, short enough for a small model: times in seconds, clips by their id, and a refusal in one line that says what to send instead.
+Texts, their look, captions from the words of a recording, subtitle files and templates. One message each, short enough for a small model: times in seconds, clips by their id, and a refusal in one line that says what to send instead. `guides.txt` is what an agent reads about it.
 
 ```json
 {"do":"text.caption","clip":"take","style":"Bold","words":[{"text":"Hello","start":0.5,"end":0.8},{"text":"there.","start":0.8,"end":1.2}]}
@@ -70,6 +70,7 @@ Every message may name a `scene`. `"over":true` changes what a person set, `"per
 | Longer and shorter, start and end kept | `template_tests` "a template gets longer" |
 | A template that was very short is whole again (#2281) | `template_tests` "a short template is whole again" |
 | Another frame | `template_tests` "a template is laid out again" |
+| The guides for agents | `guide_tests` runs each of their lines |
 | Refusals in one line, and nothing stops the module | the tests "refusals of …", `template_tests` "no message stops the module" |
 
 Not in this package:

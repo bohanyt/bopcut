@@ -114,7 +114,7 @@ priv fn find_media(look: Look, mut out: Vec<Finding>) {
                 // A video that shows has been counted.
                 if look.shown.any({ y => y.clip == x.clip }) { continue }
                 count += 1
-                let end = x.start.add(x.duration)
+                let end = x.start.add(x.duration).min(look.part.to)
                 if first is .Some(was) { if was.0 <= x.start { continue } }
                 first = .Some((x.start, end, outer_of(x)))
             }
@@ -158,7 +158,7 @@ priv fn find_ends(s: project.Scene, look: Look, mut out: Vec<Finding>) {
     let quiet = last
     let clip = ""
     for x in look.heard {
-        let end = x.start.add(x.duration)
+        let end = x.start.add(x.duration).min(look.part.to)
         if end > quiet { quiet = end; clip = outer_of(x) }
     }
     if quiet.sub(last) >= grid.frame() {

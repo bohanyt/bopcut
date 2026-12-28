@@ -30,22 +30,21 @@ priv fn is_there(ask: std.json.DocNode, key: str) -> bool {
     !at.is_null()
 }
 
+// A field of the wrong kind stops the message with the line that names it and what to send.
+
 priv fn text_in(ask: std.json.DocNode, key: str) -> Option<str> fails { Stop } {
-    if !is_there(ask, key) { return .None }
-    let found = feature.text(ask, key) ?? fail stop("\"${key}\" is a text in quotes.")
-    .Some(found)
+    let read = feature.text(ask, key) catch { wrong => fail stop(wrong.why) }
+    read
 }
 
 priv fn number_in(ask: std.json.DocNode, key: str) -> Option<f64> fails { Stop } {
-    if !is_there(ask, key) { return .None }
-    let found = feature.number(ask, key) ?? fail stop("\"${key}\" is a number, as {\"${key}\":3.5}.")
-    .Some(found)
+    let read = feature.number(ask, key) catch { wrong => fail stop(wrong.why) }
+    read
 }
 
 priv fn flag_in(ask: std.json.DocNode, key: str) -> Option<bool> fails { Stop } {
-    if !is_there(ask, key) { return .None }
-    let found = feature.flag(ask, key) ?? fail stop("\"${key}\" is true or false.")
-    .Some(found)
+    let read = feature.flag(ask, key) catch { wrong => fail stop(wrong.why) }
+    read
 }
 
 /// A number of the line from `least` to `most`.

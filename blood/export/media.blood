@@ -190,9 +190,9 @@ priv fn read_words(all: std.json.DocNode) -> Vec<Recorded> fails { Stop } {
         while items.next(list) is .Some(n) {
             count += 1
             if count > MOST_WORDS { fail stop("These are more than ${MOST_WORDS} words. Send those of the files on this timeline only.") }
-            let text: Option<str> = if n.is_array() { if n.at(0) is .Some(x) { x.as_str() } else { .None } } else if n.is_object() { feature.text(n, "text") } else { .None }
-            let from: Option<f64> = if n.is_array() { if n.at(1) is .Some(x) { x.as_f64() } else { .None } } else if n.is_object() { feature.number(n, "start") } else { .None }
-            let to: Option<f64> = if n.is_array() { if n.at(2) is .Some(x) { x.as_f64() } else { .None } } else if n.is_object() { feature.number(n, "end") } else { .None }
+            let text: Option<str> = if n.is_array() { if n.at(0) is .Some(x) { x.as_str() } else { .None } } else if n.is_object() { if n.get("text") is .Some(x) { x.as_str() } else { .None } } else { .None }
+            let from: Option<f64> = if n.is_array() { if n.at(1) is .Some(x) { x.as_f64() } else { .None } } else if n.is_object() { if n.get("start") is .Some(x) { x.as_f64() } else { .None } } else { .None }
+            let to: Option<f64> = if n.is_array() { if n.at(2) is .Some(x) { x.as_f64() } else { .None } } else if n.is_object() { if n.get("end") is .Some(x) { x.as_f64() } else { .None } } else { .None }
             let start = from ?? -1.0
             let end = to ?? -1.0
             let word = text ?? ""

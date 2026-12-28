@@ -67,11 +67,12 @@ priv fn found(p: project.Project, line: str) -> str {
     let out: Vec<str> = []
     let items = list.elems()
     while items.next(list) is .Some(n) {
-        let clip = feature.text(n, "clip") ?? ""
-        let from = num(feature.number(n, "from") ?? -1.0)
-        let to = num(feature.number(n, "to") ?? -1.0)
+        let clip = if n.get("clip") is .Some(x) { x.as_str() ?? "" } else { "" }
+        let from = if n.get("from") is .Some(x) { num(x.as_f64() ?? -1.0) } else { "?" }
+        let to = if n.get("to") is .Some(x) { num(x.as_f64() ?? -1.0) } else { "?" }
+        let kind = if n.get("kind") is .Some(x) { x.as_str() ?? "" } else { "" }
         let span = if from == to { from.clone() } else { "${from}-${to}" }
-        out.push("${feature.text(n, "kind") ?? ""} ${span}${if clip.is_empty() { "" } else { " ${clip}" }}")
+        out.push("${kind} ${span}${if clip.is_empty() { "" } else { " ${clip}" }}")
     }
     std.text.join(out, ", ")
 }
