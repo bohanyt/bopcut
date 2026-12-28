@@ -211,7 +211,7 @@ A page has one `GPUDevice` for everything that draws: give it to each `Show` wit
 
 In [`blood/check/sources`](../../check/sources), all in Chrome with made-up media, by the workflow `blood-sources`: texts, pictures and shapes, video, sound, export, and with real projects through the real module
 
-- `colours`, `h265`: the colours of videos that say how they were written, or do not, beside the browser's own player; H.265 on a Mac, where GitHub's Chrome has a decoder for it
+- `colours`, `h265`: the colours of videos that say how they were written, or do not, beside the browser's own player; H.265 on a Mac, where GitHub's Chrome may have a decoder for it, only when that part is asked for
 - `formats`: each kind of file read again by the browser and by ffmpeg, the colours of a GIF, how loud a film is, the limiter
 - `look`: files with faults made on purpose, and films with black, still and silent stretches that were meant so
 - `show`: played, stopped, changed, written to a file; boxes, and a 3D scene with a made-up drawer

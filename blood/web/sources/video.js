@@ -13,7 +13,7 @@
 // A large file may have a light copy, `address("light", name)`: the same frames at the same times, smaller. While the
 // picture moves that one shows, and where it stands still the file itself. With `exact` there is only the file.
 
-import { EncodedPacketSink, VideoSampleSink } from "mediabunny";
+import { EncodedPacketSink } from "mediabunny";
 import { openInput } from "./files.js";
 import { LeanSink, WAITING } from "./lean.js";
 
@@ -605,9 +605,10 @@ export class Videos {
 		reader.fetching = true;
 		this.stats.lookups++;
 		const list = [];
+		const sink = new LeanSink(file.track);
 		try {
-			reader.sink ??= new VideoSampleSink(file.track);
-			for await (const sample of reader.sink.samples(from, until)) {
+			for await (const sample of sink.samples(from, until)) {
+				sink.took(sample);
 				this.stats.decoded++;
 				if (reader.epoch !== epoch || sample.timestamp >= until - EPS) {
 					sample.close();
@@ -622,6 +623,8 @@ export class Videos {
 			reader.fetching = false;
 			if (reader.epoch === epoch) this.#failed(reader, e);
 			return;
+		} finally {
+			sink.stop();
 		}
 		reader.fetching = false;
 		if (reader.epoch !== epoch) {
@@ -743,7 +746,6 @@ function holds({ have, ended }, t) {
 function newReader(file) {
 	const reader = {
 		file,
-		sink: null,
 		/** Decoded frames in the order of their times, none missing between them; `at` is the one that shows. */
 		have: [],
 		at: 0,

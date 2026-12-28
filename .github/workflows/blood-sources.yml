@@ -92,9 +92,9 @@ jobs:
           if-no-files-found: ignore
 
   # H.265 is read only by a browser that finds a decoder for it in the computer: on GitHub that is the one of a Mac.
-  # ffmpeg stands on the other machine, so the files are made there.
+  # ffmpeg stands on the other machine, so the files are made there. Only when it is asked for by name: a Mac is not always free.
   files-h265:
-    if: inputs.part == '' || inputs.part == 'h265'
+    if: inputs.part == 'h265'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:

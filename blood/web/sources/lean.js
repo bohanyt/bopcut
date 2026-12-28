@@ -51,9 +51,30 @@ export class LeanSink extends VideoSampleSink {
 
 	_createPacketSink() {
 		const sink = super._createPacketSink();
+		// When a file is closed or fails in the middle of a read, the reader leaves its decoder open.
+		const closing = async (work) => {
+			try {
+				return await work;
+			} catch (e) {
+				this.#close();
+				throw e;
+			}
+		};
+		for (const name of ["getKeyPacket", "getFirstKeyPacket"]) {
+			const get = sink[name].bind(sink);
+			sink[name] = (...from) => closing(get(...from));
+		}
 		const packets = sink.packets.bind(sink);
 		sink.packets = (...from) => this.#asWanted(packets(...from));
 		return sink;
+	}
+
+	#close() {
+		try {
+			this.#decoder?.close();
+		} catch {
+			// It is closed already.
+		}
 	}
 
 	async *#asWanted(packets) {
@@ -73,6 +94,9 @@ export class LeanSink extends VideoSampleSink {
 				this.#inside++;
 				yield packet;
 			}
+		} catch (e) {
+			this.#close();
+			throw e;
 		} finally {
 			packets.return();
 		}
