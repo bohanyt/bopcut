@@ -25,7 +25,8 @@ const plain = { text: project(), files };
 const graded = { text: project({ main: [video("a", 0, 3, 0, { effects: [{ id: "e1", type: "lut", enabled: true, params: { mediaId: "look.cube" } }] })] }), files: [...files, { id: "look.cube" }] };
 const none = (left) => left.bitmaps + left.frames + left.decoders === 0;
 
-await look("plain", null, "without WebCodecs a video comes at once also at its start, twice at one place and past its end", ({ out, notes }) => out.every(([seconds, n, ms]) => ms < 4000 && Math.abs(n - Math.min(89, seconds * 30)) <= 1) && notes.length === 1);
+// Sent to where it stands already, the browser's player says nothing: that wait would have no end.
+await look("plain", null, "without WebCodecs a video is waited for once, also at its start and past its end, and not at all twice at one place", ({ out, notes }) => out.every(([seconds, n, waits], i) => waits <= (i === 1 ? 0 : 1) && Math.abs(n - Math.min(89, seconds * 30)) <= 1) && notes.length === 1);
 await look("exports", null, "an export that is stopped or breaks is over only when its sound is, too", (out) => out.length === 2 && out[0].failure === "AbortError" && out[1].failure === "Error" && out.every((one) => !one.isBusy));
 await look("plays", null, "a mix that is closed or played anew before it began asks for nothing more", (out) => out.afterClose === 0 && out.fromFirst === 0 && out.fromSecond > 0 && out.isPlaying);
 await look("changes", null, "a change that comes while a piece of sound is made ready is in it", (out) => out.again > 0 && out.whole > 0);

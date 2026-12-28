@@ -71,19 +71,21 @@ const film = async ({ text, files }) => openFilm(await module(), text, { files }
 const canvasOf = () => Object.assign(document.createElement("canvas"), { width: 320, height: 180 });
 
 const cases = {
-	/** The browser's own player, asked for the place it stands at already. */
+	/** The browser's own player, asked for the place it stands at already: what it shows, and how often it was waited for. */
 	async plain() {
 		const videos = new Videos({ address, exact: true, without: true });
 		const out = [];
 		for (const seconds of [0, 0, 1, 5, 5.5, 0]) {
-			const began = performance.now();
-			let source = null;
-			for (let round = 0; round < 6 && !source; round++) {
+			let [source, waits] = [null, 0];
+			for (;;) {
 				videos.begin();
 				source = videos.frame("a", "steady.mp4", seconds * TICKS);
-				if (!source) await videos.settled();
+				if (source || waits === 5) break;
+				waits++;
+				// One that never answers is given up after this long, with a note. A slow computer has the time to load.
+				await videos.settled(35000);
 			}
-			out.push([seconds, source ? numberOf(source).n : null, Math.round(performance.now() - began)]);
+			out.push([seconds, source ? numberOf(source).n : null, waits]);
 		}
 		const notes = videos.notes.map((n) => n.problem);
 		videos.close();
@@ -352,5 +354,5 @@ const cases = {
 	},
 };
 
-report.run = (name, what) => limited(cases[name](what), 40);
+report.run = (name, what) => limited(cases[name](what), 60);
 report.ready = true;
