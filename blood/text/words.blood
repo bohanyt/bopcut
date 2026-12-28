@@ -60,7 +60,8 @@ priv fn read_words(list: std.json.DocNode) -> Vec<project.Word> fails { Stop } {
         let said: Option<str> = if n.is_array() { if n.at(0) is .Some(x) { x.as_str() } else { .None } } else if n.is_object() { feature.text(n, "text") catch { _wrong => .None } } else { .None }
         let from: Option<f64> = if n.is_array() { if n.at(1) is .Some(x) { x.as_f64() } else { .None } } else if n.is_object() { feature.number(n, "start") catch { _wrong => .None } } else { .None }
         let to: Option<f64> = if n.is_array() { if n.at(2) is .Some(x) { x.as_f64() } else { .None } } else if n.is_object() { feature.number(n, "end") catch { _wrong => .None } } else { .None }
-        let text = said ?? fail stop("Word ${nth} has no text. ${WORDS_FORM}")
+        let text = said ?? ""
+        if text.trim().is_empty() { fail stop("Word ${nth} has no text. ${WORDS_FORM}") }
         let start = from ?? fail stop("Word ${nth} (\"${text}\") has no start. ${WORDS_FORM}")
         let end = to ?? fail stop("Word ${nth} (\"${text}\") has no end. ${WORDS_FORM}")
         if !(start >= 0.0 && start < 1000000.0 && end >= 0.0 && end < 1000000.0) { fail stop("Word ${nth} (\"${text}\") plays from ${num(start)} to ${num(end)} s. Send times from 0 on, in seconds of the file.") }

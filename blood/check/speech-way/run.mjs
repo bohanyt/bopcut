@@ -149,6 +149,7 @@ try {
 
 	// It was heard, so it isn't heard again.
 	const fetched = asked.length;
+	await becomes("the button for new captions", () => tab.locator("#bin").getByRole("button", { name: "Add captions" }).count());
 	await page.press("Add captions", "#bin");
 	await becomes("the captions again", async () => (await written()) === was);
 	assert.equal(asked.length, fetched, "the model was asked for again");

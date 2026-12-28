@@ -181,7 +181,7 @@ priv fn listen_parts(mut sheet: Sheet, p: project.Project, s: project.Scene) {
     let label = sheet.say("Spoken language", "Bahasa ucapan")
     sheet.choice("language", label, now, items, false)
     let names = sheet.say("Names and special words", "Nama dan kata khusus")
-    sheet.put("field", "names", names, with_side(std.text.join(own_names(p), ", ")))
+    sheet.put("field", "names", names, with_side(name_line(own_names(p))))
     if !has_choice(all) { return }
     let more = sheet.say("Listen to", "Dengarkan")
     sheet.put("more", "listen", more, feature.Values.new())

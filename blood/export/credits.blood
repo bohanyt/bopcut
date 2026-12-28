@@ -22,9 +22,10 @@ priv fn credit_lines(ask: std.json.DocNode, files: Vec<File>) -> Vec<str> {
     out
 }
 
+/// On one line, whatever breaks the text has.
 priv fn word_of(n: std.json.DocNode, key: str) -> str {
     let read = feature.text(n, key) catch { _wrong => .None }
-    (read ?? "").trim()
+    std.text.join(std.text.split_whitespace(read ?? ""), " ")
 }
 
 /// `"Rain" by Ana, https://…, CC BY 4.0 https://…`. Empty when nobody has to be named.

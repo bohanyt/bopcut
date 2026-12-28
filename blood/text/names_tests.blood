@@ -40,6 +40,18 @@ test "names are written as the person writes them, with the signs around them" {
     assert send(mut c, "names", r#"{"names":[]}"#).starts_with("ok") && own_names(c.project).is_empty()
 }
 
+test "in a list each entry is one name, and a comma in it stays" {
+    let c = tall()
+    assert send(mut c, "names", r#"{"names":["Bali","Ana Lima, MD","Dewi;Sri"]}"#) == r#"ok {"names":3}"#
+    assert std.text.join(own_names(c.project), "|") == "Bali|Ana Lima, MD|Dewi Sri"
+    // So it stands in the field, and what the field has is read the same way.
+    assert shown(c, r#"{"clips":[],"at":0}"#).contains("|field names=Bali; Ana Lima, MD; Dewi Sri|")
+    assert send_with(mut c, "typed", r#"{"key":"names","clips":[],"at":0}"#, "Ana Lima, MD;").starts_with("ok")
+    assert own_names(c.project).len() == 1 && name_line(own_names(c.project)) == "Ana Lima, MD;"
+    assert send_with(mut c, "typed", r#"{"key":"names","clips":[],"at":0}"#, "Ana Lima, MD").starts_with("ok")
+    assert std.text.join(own_names(c.project), "|") == "Ana Lima|MD"
+}
+
 test "the engine is told the names of the list and of the other texts before it listens" {
     let c = tall()
     assert !send(mut c, "hear", "{}").contains("\"names\"")

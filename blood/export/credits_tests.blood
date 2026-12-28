@@ -12,6 +12,12 @@ test "files whose licence asks for a name get a line each, in the order they com
     assert value(send(p, "plan", "{\"to\":5,${media}}"), "credits") == feature.quoted(rain)
 }
 
+test "a title or an author with a line break stays on its line" {
+    let p = film(1920.0, 1080.0, [video("a", 0.0, 10.0)], [], [sound("rain", 2.0, 2.0)])
+    let media = "{\"media\":[{\"id\":\"m-rain\",\"credit\":{\"licence\":\"by\",\"by\":\"Ana\\nLima\",\"title\":\"Heavy\\r\\n  rain\"}}]}"
+    assert send(p, "credits", media) == both("{\"credits\":1}", "\"Heavy rain\" by Ana Lima, CC BY")
+}
+
 test "without a file that has to be named there is nothing to copy" {
     let p = film(1920.0, 1080.0, [video("a", 0.0, 10.0)], [], [sound("rain", 2.0, 2.0)])
     assert send(p, "credits", "{}").starts_with("{\"credits\":0}\n") && value(send(p, "plan", "{}"), "credits") == "none"
