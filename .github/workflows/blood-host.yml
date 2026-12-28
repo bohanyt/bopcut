@@ -80,7 +80,9 @@ jobs:
           path: blood/web/host/tests/out
 
       - name: What the characters need
-        run: npm install --silent --ignore-scripts --no-package-lock --prefix web/space
+        # From its own folder: with --prefix npm ends without a word on Windows.
+        working-directory: blood/web/space
+        run: npm install --loglevel=error --ignore-scripts --no-package-lock
 
       - name: Fetch FFmpeg as the editor does
         shell: bash
