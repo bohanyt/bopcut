@@ -68,8 +68,8 @@ export function exportDialog(surface, view) {
 	/** Resolves when the plan is that of the last choice. */
 	let planning = null;
 	const panel = panelIn(form, surface, ({ does, key, text }) => {
-		if (does === "typed") choice[key] = text;
 		if (key === "as") texts.replaceChildren();
+		if (does === "typed") choice[key] = text;
 		else if (key === "skip") choice.skip = !choice.skip;
 		else {
 			if (does === "press") EXTRAS[key]?.().catch((error) => (line.textContent = error.message));
