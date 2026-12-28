@@ -37,7 +37,7 @@ jobs:
             # The runs have to notice when a rule is broken.
             if ! sh check/break.sh; then fails=$((fails+1))
             elif blood test timeline/random_tests.blood --engine vm --shrink-probes 0 --seeds 1000:4 > out.txt 2>&1; then fails=$((fails+1)); echo "BREAK NOT NOTICED"
-            elif grep -q "blood failure" out.txt; then echo "break noticed"; tail -3 out.txt
+            elif grep -q " failed=[1-9]" out.txt; then echo "break noticed"; tail -3 out.txt
             else fails=$((fails+1)); echo "THE BREAK DOES NOT COMPILE"; tail -40 out.txt; fi
           else
             for n in $(seq $((996 + PART * 4)) 12 1400); do t blood test timeline/random_tests.blood --engine vm --shrink-probes 0 --seeds $n:4; done
@@ -60,6 +60,15 @@ jobs:
           blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o "$CORE_WASM"
       - name: Send the messages
         run: node check/random/run.mjs 1 100000 4
+      # How long each message takes on 3,000 clips. The numbers are in the README of core.
+      - name: Time the messages
+        if: success() || failure()
+        run: |
+          node check/speed/run.mjs "$RUNNER_TEMP/speed.json" "$RUNNER_TEMP/calls"
+          blood build core.wasm.root --cdylib --release -o "$RUNNER_TEMP/libcore.so" || blood build core.wasm.root --cdylib -o "$RUNNER_TEMP/libcore.so"
+          clang -O2 -o "$RUNNER_TEMP/replay" check/speed/replay.c -ldl
+          "$RUNNER_TEMP/replay" "$RUNNER_TEMP/libcore.so" "$RUNNER_TEMP/calls" > "$RUNNER_TEMP/native.txt"
+          node check/speed/table.mjs "$RUNNER_TEMP/speed.json" "$RUNNER_TEMP/native.txt" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Notice a broken rule
         if: always()
         run: |

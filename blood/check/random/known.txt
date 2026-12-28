@@ -1,8 +1,4 @@
 # Failures of the random messages that somebody is putting right, so that new ones stand out. Of each line: what one
 # of the last messages has in its name and fields, what the failure says, and what is wrong. Take the line out with
 # the repair.
-^review\.pick | transitionOf|transitionFrom|captionOf|goes with|follows|main track would | the clip that a card replaces is taken out without what goes with it
-"ripple":false | main track would (have a gap|start later) | the log refuses a gap that the writer asked for
-^text\.merge | goes with|follows | what goes with the caption that is merged away still names it
-^review\.restore | open scene .* is not there | an earlier version without the open scene leaves that one open
 ^review\.restore | undo \d+ is refused | the undo of a restored version is refused

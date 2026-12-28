@@ -221,3 +221,22 @@ test "read says where clips are" {
     assert std.text.split(send(mut c, "read", r#"{"at":7}"#), "\n").len() == 1
     assert send(mut c, "kinds", "{}").contains("stabilize")
 }
+
+test "a photo covers a half of the frame, and stays there until another part is named" {
+    let c = alone()
+    let said = send(mut c, "fill", r#"{"clip":"photo","part":"top"}"#)
+    assert said.contains(r#""part":"top""#)
+    let size = project.Size { width: 1600.0, height: 1200.0 }
+    let frame = project.Size { width: 1080.0, height: 1920.0 }
+    assert near(number(c, "photo", "transform.positionY"), -480.0) && held_part(clip(c, "photo"), size, frame) == .Top
+    let _ = send(mut c, "fill", r#"{"clip":"photo","point":[0.3,0.5]}"#)
+    assert held_part(clip(c, "photo"), size, frame) == .Top
+    for (name, part) in [("left", Part.Left), ("right", Part.Right), ("bottom", Part.Bottom)] {
+        let _ = send(mut c, "fill", "{\"clip\":\"photo\",\"part\":\"${name}\"}")
+        assert held_part(clip(c, "photo"), size, frame) == part
+    }
+    let _ = send(mut c, "fill", r#"{"clip":"photo","part":"whole"}"#)
+    assert held_part(clip(c, "photo"), size, frame) == .Whole && clip(c, "photo").masks.is_empty()
+    assert near(number(c, "photo", "transform.scaleX"), 2.37037) && near(number(c, "photo", "transform.positionY"), 0.0)
+    assert send(mut c, "fill", r#"{"clip":"photo","part":"middle"}"#).starts_with("\"part\" is")
+}
