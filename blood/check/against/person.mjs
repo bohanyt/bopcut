@@ -43,7 +43,12 @@ export async function openPage(projectId) {
 			await page.keyboard.press("Control+A");
 			await page.keyboard.type(String(value));
 			await page.keyboard.press("Enter");
-			// The fields of several clips take their value when they are left.
+		},
+		/** The arrow keys in a field: those of several clips move each from its own value. */
+		async arrows(name, key, times) {
+			const field = page.getByRole("textbox", named(name)).last();
+			await field.click();
+			for (let i = 0; i < times; i++) await page.keyboard.press(key);
 			await page.keyboard.press("Tab");
 		},
 		/** The menu of a clip (of all that are selected, when it is one of them), and what is chosen there. */

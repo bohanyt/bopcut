@@ -98,7 +98,7 @@ export const allowed = [
 	},
 	{ open: "timeline", script: "scenes-one-clip", action: "apart again", at: /^\/tracks\/over 1\/name$/, when: (d) => d.old === "Titles", why: "a track that comes back out of a compound clip has lost its name" },
 	{ open: "timeline", script: "review-held", action: ["it can't be changed", "nor taken away", "so the second waits too"], at: /^\/yes$/, why: "an agent can change a clip that waits for the person's answer" },
-	{ open: "export", script: /^export/, at: /^\/(bits of a second|width|height)$/, why: "another bitrate, and sides that don't keep the shape of the frame" },
+	{ open: "export", script: /^export/, at: /^\/(bits of a second|width|height)$/, why: "the bits go with the number of pixels to the power of 0.95 (720p: 5.56 of 12), and the longer side follows the shorter one after that is even (333 high: 594 x 334, a GIF 300 wide: 302 x 170)" },
 	{
 		open: "text", script: /^captions/, action: /^captions /, at: at("/params/transform\\.positionY"),
 		why: "captions stand elsewhere: in the first editor their lower edge is 0.45 of the frame's height below its middle, 0.3 in a tall frame, however many lines they have",

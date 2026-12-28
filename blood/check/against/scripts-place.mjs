@@ -39,7 +39,7 @@ export const placeScripts = [
 			person("a place typed in", async (o) => { await o.select("photo"); await o.type("Position X", 250); }, place("set", "photo", { x: 250 })),
 			person("a size typed in", async (o) => { await o.select("tall"); await o.type("Scale", 60); }, place("set", "tall", { scale: 0.6 })),
 			person("a turn typed in", async (o) => { await o.select("tall"); await o.type("Rotate", -15); }, place("set", "tall", { turn: -15 })),
-			person("two at once", async (o) => { await o.select("photo", "tall"); await o.type("Position X", 100); }, { do: "place.set", clips: ["@photo", "@tall"], dx: 100 }),
+			person("two at once", async (o) => { await o.select("photo", "tall"); await o.arrows(/Position X/, "ArrowUp", 5); }, ({ before, after }) => ({ do: "place.set", clips: ["@photo", "@tall"], dx: far(before, after, "X") })),
 		],
 	},
 	{

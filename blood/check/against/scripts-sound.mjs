@@ -81,7 +81,7 @@ export const soundScripts = [
 			person("its keys move alike", async (o) => { await o.select("song"); await o.press("Music (-14 LUFS)"); }, (now) => ({ do: "sound.normalize", measured: measured(-14, "song")(now), to: "music", once: true })),
 			person("a clean voice", async (o) => { await o.select("quiet"); await o.press("Clean voice"); }, (now) => ({ do: "sound.clean", clip: "@quiet", measured: { [clipIn(now.before, "quiet").id]: -16 - (first(now.after, "quiet") - first(now.before, "quiet")) }, once: true })),
 			person("the sound of a video apart", async (o) => { await o.select("second"); await o.press(/^Extract /); }, sounds("apart", "second")),
-			person("louder by 3, each from its own", async (o) => { await o.select("film", "song"); await o.type(/^Volume of 2 clips/, 3); }, { do: "sound.set", clips: ["@one", "@song"], louder: 3 }),
+			person("louder, each from its own", async (o) => { await o.select("film", "song"); await o.arrows(/^Volume of 2 clips/, "ArrowUp", 3); }, ({ before, after }) => ({ do: "sound.set", clips: ["@one", "@song"], louder: first(after, "one") - first(before, "one") })),
 			person("a fade", async (o) => { await o.select("film"); await o.type("Fade out (s)", 0.7); }, sounds("set", "one", { fadeOut: 0.7 })),
 			person("a deeper voice", async (o) => { await o.select("quiet"); await o.press("Deeper"); }, sounds("set", "quiet", { pitch: -3 })),
 		],
