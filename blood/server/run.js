@@ -1,9 +1,13 @@
 #!/usr/bin/env node
 // Starts the server of the steps, with the agents' way in:
 //
-//   node server/run.js --root FOLDER --wasm core.wasm [--port 3127] [--folder FOOTAGE]...
+//   node server/run.js --root FOLDER --wasm core.wasm [--port 3127] [--folder FOOTAGE]... [--with MODULE]...
 //       The projects in FOLDER (made when it is not there), for this computer only:
 //         http://127.0.0.1:3127/steps   the steps, for the editor's pages (http.js)
+//         http://127.0.0.1:3127/media   the files of a project's bin, for the pages (media-http.js)
+//         http://127.0.0.1:3127/folders the folders the person opens (folders-http.js)
+//         http://127.0.0.1:3127/versions the earlier versions of a project (versions-http.js)
+//         http://127.0.0.1:3127/given   what a message needs from outside (given-http.js)
 //         http://127.0.0.1:3127/agent   the agents' calls (agent-http.js), /agent/mcp for the protocol
 //
 //   node server/run.js mcp --url http://127.0.0.1:3127 [--agent NAME]
@@ -17,6 +21,8 @@
 // `--wasm` is the editor's module, `core.wasm`. Without it, the one beside this file is taken.
 // `--folder` opens a folder of files (footage, music, pictures): only files in an opened folder can
 // be brought into a project. It can be given more than once.
+// `--with` names another module that has the editor's module in it, as the interface module of the
+// pages: a page that runs it may send steps. Without it only a page with `--wasm` itself may.
 
 import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
@@ -25,18 +31,23 @@ import { agentHandler } from "./agent-http.js";
 import { Agents } from "./agents.js";
 import { Files } from "./files.js";
 import { Outside } from "./outside.js";
+import { foldersHandler } from "./folders-http.js";
+import { givenHandler } from "./given-http.js";
 import { serve } from "./http.js";
 import { mcp, remote, stdio } from "./mcp.js";
+import { mediaHandler } from "./media-http.js";
 import { startRooms } from "./server.js";
+import { versionsHandler } from "./versions-http.js";
 
-const USAGE = `node server/run.js --root FOLDER --wasm core.wasm [--port 3127] [--folder FOOTAGE]...
+const USAGE = `node server/run.js --root FOLDER --wasm core.wasm [--port 3127] [--folder FOOTAGE]... [--with MODULE]...
 node server/run.js mcp --url http://127.0.0.1:3127 [--agent NAME]
 node server/run.js mcp --root FOLDER --wasm core.wasm [--folder FOOTAGE]...`;
 
 function options(words) {
-	const out = { _: [], folders: [] };
+	const out = { _: [], folders: [], with: [] };
 	const put = (name, value) => {
 		if (name === "folder") out.folders.push(value);
+		else if (name === "with") out.with.push(value);
 		else out[name] = value;
 	};
 	for (let i = 0; i < words.length; i += 1) {
@@ -62,7 +73,12 @@ async function rooms(asked) {
 	const module = asked.wasm || (existsSync(beside) ? beside : "");
 	if (!module) stop(`--wasm is missing: the editor's module, core.wasm.\n${USAGE}`);
 	await mkdir(asked.root, { recursive: true });
-	return startRooms({ wasm: await readFile(module), root: asked.root.replaceAll("\\", "/") });
+	const others = [];
+	for (const path of asked.with) {
+		if (!existsSync(path)) stop(`--with: there is no file "${path}".`);
+		others.push(await readFile(path));
+	}
+	return startRooms({ wasm: await readFile(module), root: asked.root.replaceAll("\\", "/"), with: others });
 }
 
 /** The agents of the open projects, with the folders of files that were opened. */
@@ -89,10 +105,11 @@ if (asked.help !== undefined || asked._[0] === "help") {
 	const agents = agentsOf(open, asked.folders);
 	const port = Number(asked.port ?? 3127);
 	if (!Number.isInteger(port) || port < 0 || port > 65535) stop("--port is a number from 0 to 65535.");
-	const web = await serve(open, { port, also: [agentHandler(agents)] }).catch((error) =>
+	const web = await serve(open, { port, also: [mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), givenHandler(agents), agentHandler(agents)] }).catch((error) =>
 		stop(error.code === "EADDRINUSE" ? `Port ${port} is taken. Name another one with --port.` : `The server did not start: ${error.message}`),
 	);
 	console.log(`steps   ${web.url}`);
+	console.log(`media   ${web.at}/media`);
 	console.log(`agents  ${web.at}/agent`);
 	let ending = false;
 	const end = async () => {

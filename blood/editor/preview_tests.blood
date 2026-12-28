@@ -60,13 +60,14 @@ test "what comes next is named while playing, so that it starts in time" {
     assert next.len() == 1 && next[0].wait == 0.5 && next[0].at == 2.0 && p.picture().0 == "m1"
 }
 
-test "the preview has a place in the shape of the picture in the middle of the top" {
+test "the preview has a place in the shape of the picture in the middle of its place" {
     let p = open()
     let .Some(s) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
-    assert s.visible && s.rect.y == 0.0 && s.rect.w == 522.0 && s.rect.h == 293.0 && s.rect.x == 239.0
+    // Under the header, between the bin and the settings.
+    assert s.visible && s.rect.y == 40.0 && s.rect.w == 439.0 && s.rect.h == 246.0 && s.rect.x == 280.0
     let q = open_with(sample().replace("\"width\":1920,\"height\":1080", "\"width\":1080,\"height\":1920"))
     let .Some(tall) = q.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
-    assert tall.rect.w == 165.0 && tall.rect.h == 293.0
+    assert tall.rect.w == 138.0 && tall.rect.h == 245.0
 }
 
 test "Space plays and pauses, and playing stops at the end" {

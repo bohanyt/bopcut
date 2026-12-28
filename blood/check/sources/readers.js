@@ -50,8 +50,9 @@ export const listOf = (sounds) => (from, to) =>
 let eye = null;
 export function numberOf(source) {
 	const image = source.image;
-	const width = image.displayWidth ?? image.width;
-	const height = image.displayHeight ?? image.height;
+	// A frame, the browser's own player, or a picture.
+	const width = image.displayWidth ?? image.videoWidth ?? image.width;
+	const height = image.displayHeight ?? image.videoHeight ?? image.height;
 	if (!eye || eye.canvas.width !== width || eye.canvas.height !== height) eye = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true });
 	eye.drawImage(image, 0, 0, width, height);
 	const data = eye.getImageData(0, Math.floor(height / 2), width, 1).data;

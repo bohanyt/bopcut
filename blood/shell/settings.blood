@@ -40,6 +40,7 @@ pub fn read_settings(text: str) -> Settings {
     Settings {
         kind: kind_of(k.style), tongue: tongue_of(k.lang)
         dragged: Dragged { upper: sane(k.upper), bin: sane(k.bin), settings: sane(k.settings) }
-        changes: Changes { given: [one.clone() for one in k.given if is_key(one.key)], taken: [one.clone() for one in k.taken if is_key(one.key)] }
+        // One for a tool that is not known here stays: another version of the editor may have it.
+        changes: Changes { given: once([one.clone() for one in k.given if is_key(one.key)]), taken: once([one.clone() for one in k.taken if is_key(one.key)]) }
     }
 }

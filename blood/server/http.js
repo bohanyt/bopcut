@@ -10,7 +10,7 @@
 //                                       refused, known, gap, bad, or held while the disk can't take it
 //   POST {prefix}/{project}/save        stores the text now
 //
-// `?build=` on any of them names the caller's build of the module; another one than the server's is
+// `?build=` on any of them names the caller's build of the module; one the server does not know is
 // told so (409) and nothing is done: the two would not apply a step the same way.
 //
 // Only pages of this same server may call: a request another site made a browser send is refused.
@@ -119,7 +119,7 @@ export function handler(rooms, { prefix = "/steps", largestStep = LARGEST_STEP, 
 			if (foreign(request)) answer(response, 403, failure("call", "Only this server's own pages may ask for this."));
 			else if (!id || more.length || !["GET ", "GET steps", "POST steps", "POST save"].includes(call))
 				answer(response, 404, failure("call", "There is nothing at this address."));
-			else if (url.searchParams.get("build") && url.searchParams.get("build") !== rooms.build)
+			else if (url.searchParams.get("build") && !(rooms.knows?.(url.searchParams.get("build")) ?? url.searchParams.get("build") === rooms.build))
 				answer(response, 409, failure("build", "The server runs another version of the editor.", { build: rooms.build }));
 			else if (call === "GET ") {
 				const { head, text } = await (await rooms.open(id)).load();

@@ -95,7 +95,7 @@ priv fn clip_ids(s: project.Scene) -> str {
             }
         }
     }
-    if count > 12 { ids.push("and ${count - 12} more") }
+    if count > 12 { ids.push("${count - 12} others") }
     std.text.join(ids, ", ")
 }
 
@@ -200,7 +200,7 @@ priv fn span(c: project.Clip) -> str {
     let from = if c.trim_start == tempo.Time.ZERO { "" } else { " from ${sec(c.trim_start)}" }
     let pace = pace_of(c)
     let set = set_of(c)
-    let together = if c.group is .Some(g) { " group ${g}" } else { "" }
+    let together = if c.group is .Some(g) { " in group ${g}" } else { "" }
     let locked = if c.locked { " (locked)" } else { "" }
     "${c.id} ${c.content.kind()} ${sec(c.start)}-${sec(c.end())}${what}${from}${pace}${set}${together}${locked}"
 }
@@ -245,13 +245,13 @@ priv fn cover(ask: std.json.DocNode, p: project.Project, s: project.Scene) -> f6
 /// The scene a compound clip shows: `read` with `"scene"` looks inside.
 priv fn inside_of(c: project.Clip) -> str {
     let .Compound { scene, .. } = c.content else { return "" }
-    " scene ${scene}"
+    " of scene ${scene}"
 }
 
 /// The speed of a clip that does not play as recorded.
 priv fn pace_of(c: project.Clip) -> str {
     let .Some(r) = c.retime else { return "" }
-    if !r.points.is_empty() { return " speed ramp" }
+    if !r.points.is_empty() { return " ramped speed" }
     " speed ${num(r.rate)}"
 }
 
@@ -332,6 +332,7 @@ priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
             "video" => .Video(media.clone()),
             "image" => .Image(media.clone()),
             "audio" => .Sound(media.clone()),
+            "model" => return feature.refuses("\"${media}\" is a 3D model: model.add puts it on the timeline."),
             _ => return feature.refuses("\"kind\" is video, image or audio. Leave it out for a video."),
         }
     } else {

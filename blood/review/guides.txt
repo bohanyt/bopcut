@@ -37,3 +37,9 @@ The files on offer, and what the person chose.
 == review.pick
 Puts an offered file on the timeline. Another pick for the same goal takes its place.
 {"do":"review.pick","goal":"jump","item":"1"}
+== review.versions
+The project as it was at earlier times: before your drafts, after an export, and what the person saved. What is different since one: {"do":"review.compare","version":"v1"}. When the person asks to go back: {"do":"review.restore","version":"v1","over":true}, alone in its call.
+{"do":"review.versions"}
+== review.version
+Keeps the project as it is now, as before a large rework. Before your own edits that is done for you.
+{"do":"review.version","label":"Before the rework"}

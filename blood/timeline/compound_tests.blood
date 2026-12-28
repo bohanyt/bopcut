@@ -229,3 +229,31 @@ test "what is taken out inside leaves an empty end, and a compound clip keeps it
         assert made.scenes[0].clip("n7") is .Some(c) && c.start == sec(1.0) && c.duration == sec(4.0) && c.source_duration == .Some(sec(inside)) && c.trim_end == sec(more)
     }
 }
+
+test "taken apart while its scene is open, the scene it was in opens" {
+    let p = layered()
+    let made = done(p, make_compound(p, "s", steady(), mut fresh(), ["w", "box"], .None, "")?)?
+    made.current_scene = made.scenes[1].id.clone()
+    assert done(made, open_compound(made, "s", steady(), mut Ids.new("k"), "n6")?)?.current_scene == "s"
+}
+
+test "a track that went away comes back with its name" {
+    let p = layered()
+    p.scenes[0].tracks.overlay[0].name = "Titles"
+    let made = done(p, make_compound(p, "s", steady(), mut fresh(), ["w", "box"], .None, "")?)?
+    let back = done(made, open_compound(made, "s", steady(), mut Ids.new("k"), "n6")?)?
+    assert back.scenes[0].tracks.overlay[0].name == "Titles" && back.scenes[0].tracks.overlay[1].kind == .Graphic
+}
+
+test "a main track that closes its gaps does so when a clip goes into a compound clip above it" {
+    let p = project_of(scene_of("video v: x 1-7\nmain m: a 0-3, b 3-5, c 5-8"))
+    let made = done(p, make_compound(p, "s", closing(.Main), mut fresh(), ["x", "b"], .None, "")?)?
+    assert look(made.scenes[0]).ends_with("\nmain m: a 0-3, c 3-6")
+    // Without a word on where they came from, the clips of the main track inside go where the compound clip was.
+    let q = project_of(scene_of("main m: a 0-3, b 3-5, c 5-8"))
+    let one = done(q, make_compound(q, "s", closing(.Main), mut fresh(), ["b"], .None, "")?)?
+    one.scenes[1].origin = .None
+    let at = one.scenes[0].tracks.main.clips.find_index({ c => c.content is .Compound { .. } }) ?? 0
+    let id = one.scenes[0].tracks.main.clips[at].id.clone()
+    assert look(done(one, open_compound(one, "s", closing(.Main), mut Ids.new("k"), id)?)?.scenes[0]) == look(q.scenes[0])
+}

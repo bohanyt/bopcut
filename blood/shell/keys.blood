@@ -89,13 +89,15 @@ pub fn defaults(kind: Kind) -> Vec<Bind> {
     out
 }
 
-/// The keys that hold: the style's, with the person's changes on top.
+/// The keys that hold: the style's, with the person's changes on top. A change for a tool that is not here,
+/// kept by another version of the editor, takes no key from anyone.
 pub fn keys_of(kind: Kind, changes: Changes) -> Vec<Bind> {
     let out = defaults(kind)
     for off in changes.taken {
         for b in 0..out.len() { if out[b].tool == off.tool { out[b].keys = without(out[b].keys, off.key) } }
     }
     for own in changes.given {
+        if !out.any({ b => b.tool == own.tool }) { continue }
         for b in 0..out.len() {
             out[b].keys = without(out[b].keys, own.key)
             if out[b].tool == own.tool { out[b].keys.push(own.key.clone()) }
@@ -130,41 +132,61 @@ priv const NAMED: [str; 25] = [
     "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "tab"
 ]
 
-/// Whether `key` is written as this file writes keys.
-pub fn is_key(key: str) -> bool {
+/// A key taken apart: what is held, and the key itself, which is a name of `NAMED` or one sign.
+@derive(Eq, Show)
+pub struct Key { pub ctrl: bool, pub alt: bool, pub shift: bool, pub name: str }
+
+/// Reads a key as this file writes keys. Nothing for anything else.
+pub fn parse_key(key: str) -> Option<Key> {
     let parts = std.text.split(key, "+")
-    if parts.is_empty() { return false }
+    if parts.is_empty() { return .None }
     // "ctrl++" is Ctrl with the plus sign: the split leaves two empty parts at the end.
     let last = parts[parts.len() - 1].clone()
     let held = parts.len() - 1
     if last.is_empty() {
-        if parts.len() < 2 || !parts[parts.len() - 2].is_empty() { return false }
+        if parts.len() < 2 || !parts[parts.len() - 2].is_empty() { return .None }
         last = "+"
         held = parts.len() - 2
     }
+    let out = Key { ctrl: false, alt: false, shift: false, name: last.clone() }
     let next: u64 = 0
     for i in 0..held {
         let found = false
-        for h in next..HELD.len() { if HELD[h] == parts[i] { found = true; next = h + 1; break } }
-        if !found { return false }
+        for h in next..HELD.len() {
+            if HELD[h] == parts[i] {
+                found = true
+                next = h + 1
+                if h == 0 { out.ctrl = true } else if h == 1 { out.alt = true } else { out.shift = true }
+                break
+            }
+        }
+        if !found { return .None }
     }
-    if NAMED.any({ name => name == last }) || FIXED.any({ name => name == last }) { return true }
+    if NAMED.any({ name => name == last }) || FIXED.any({ name => name == last }) { return .Some(out) }
     let signs: u64 = 0
     for c in last.chars() {
         // Capitals are written small, with shift.
-        if c <= 32 || (c >= 'A' && c <= 'Z') { return false }
+        if c <= 32 || (c >= 'A' && c <= 'Z') { return .None }
         signs += 1
     }
-    signs == 1
+    if signs == 1 { .Some(out) } else { .None }
 }
 
+/// Whether `key` is written as this file writes keys.
+pub fn is_key(key: str) -> bool { parse_key(key).is_some() }
+
 priv fn refusal(key: str) -> Option<NoKey> {
-    if !is_key(key) { return .Some(NoKey.Unknown) }
+    let k = parse_key(key) ?? return .Some(NoKey.Unknown)
     if BROWSER.any({ one => one == key }) { return .Some(NoKey.Browser) }
-    let parts = std.text.split(key, "+")
-    let last = parts[parts.len() - 1].clone()
-    if FIXED.any({ one => one == last }) { return .Some(NoKey.Fixed) }
+    if FIXED.any({ one => one == k.name }) { return .Some(NoKey.Fixed) }
     .None
+}
+
+/// The changes without the second of two that say the same.
+fn once(list: Vec<Change>) -> Vec<Change> {
+    let out: Vec<Change> = []
+    for one in list { if !out.any({ c => c == one }) { out.push(one.clone()) } }
+    out
 }
 
 priv fn drop_change(list: Vec<Change>, tool: str, key: str) -> Vec<Change> { [one.clone() for one in list if !(one.tool == tool && one.key == key)] }
@@ -197,19 +219,33 @@ pub fn restore(changes: Changes, tool: str) -> Changes {
 
 /// A key as a person reads it: "Ctrl+Shift+Z", "Del", "Space".
 pub fn key_text(key: str) -> str {
-    if !is_key(key) { return key.clone() }
-    let parts = std.text.split(key, "+")
-    let last = parts[parts.len() - 1].clone()
-    let held = parts.len() - 1
-    if last.is_empty() { last = "+"; held = parts.len() - 2 }
+    let k = parse_key(key) ?? return key.clone()
     let out = ""
-    for i in 0..held { out.push(if parts[i] == "ctrl" { "Ctrl+" } else if parts[i] == "alt" { "Alt+" } else { "Shift+" }) }
-    out.push(match last {
+    if k.ctrl { out.push("Ctrl+") }
+    if k.alt { out.push("Alt+") }
+    if k.shift { out.push("Shift+") }
+    out.push(match k.name {
         "delete" => "Del", "space" => "Space", "left" => "Left", "right" => "Right", "up" => "Up", "down" => "Down"
         "backspace" => "Backspace", "insert" => "Ins", "home" => "Home", "end" => "End", "pageup" => "PgUp", "pagedown" => "PgDn"
-        _ => last.upper()
+        _ => k.name.upper()
     })
     out
+}
+
+/// What a tool is called, in English: the text the table of words has.
+pub fn tool_name(tool: str) -> str {
+    match tool {
+        "play" => "Play", "split" => "Split", "delete" => "Delete", "delete-left" => "Delete left", "delete-right" => "Delete right"
+        "cut-start" => "Cut off start", "cut-out" => "Cut out", "mark-in" => "Mark In", "mark-out" => "Mark Out"
+        "undo" => "Undo", "redo" => "Redo", "save" => "Save", "cut" => "Cut", "copy" => "Copy", "paste" => "Paste"
+        "duplicate" => "Duplicate", "group" => "Group", "ungroup" => "Ungroup", "note" => "Note"
+        "next-note" => "Next note", "previous-note" => "Previous note", "next-cut" => "Next cut", "previous-cut" => "Previous cut"
+        "nudge-back" => "Move back one frame", "nudge-on" => "Move on one frame"
+        "nudge-far-back" => "Move back five frames", "nudge-far-on" => "Move on five frames"
+        "zoom-in" => "Zoom in", "zoom-out" => "Zoom out", "show-all" => "Show all"
+        "select-track" => "Select track", "select-after" => "Select from playhead", "select-before" => "Select up to playhead"
+        _ => tool.clone()
+    }
 }
 
 /// The first key of a tool, as a person reads it, or nothing.

@@ -4,6 +4,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { test } from "node:test";
 import { clip, makeProject, random, rename } from "../../web/host/tests/made-up.mjs";
 import { disk as realDisk } from "../disk.js";
+import { take } from "../../web/host/keep.js";
 import { directLink } from "../link.js";
 import { Seat } from "../seat.js";
 import { adoptProject, originalChanged } from "../store.js";
@@ -33,6 +34,7 @@ import {
 const TIME = { timeout: 300000 };
 const joinAll = (seats) => Promise.all(seats.map((seat) => soon(seat.join(), `${seat.writer} to join`)));
 const leaveAll = (seats) => seats.forEach((seat) => seat.leave());
+const name = (text, id) => JSON.parse(text).scenes[0].tracks.main.elements.find((c) => c.id === id).name;
 
 test("an agent and two tabs edit one project at once: the file on disk is the log played from the start", TIME, async (t) => {
 	const root = await tempRoot(t);
@@ -151,6 +153,108 @@ test("a lost connection: steps wait in their tab, arrive once, and a refusal tha
 	assert.equal(textOf(agent.host), textOf(room.host));
 	assert.equal(played(text, taken), textOf(room.host));
 	leaveAll([a, b, agent]);
+});
+
+test("a page that loads again goes on with its history and the steps it had not sent, and a seat says when it hears the server again", TIME, async (t) => {
+	const root = await tempRoot(t);
+	const text = makeProject(4);
+	await newProject(root, "p", text);
+	const rooms = makeRooms(root);
+	t.after(() => rooms.close());
+	const room = await rooms.open("p");
+	const taken = takeNotes(room);
+	const lineA = flaky(directLink(rooms, "p"));
+	const a = makeSeat(rooms, "p", "tab-1", { link: lineA });
+	const b = makeSeat(rooms, "p", "tab-2");
+	await joinAll([a, b]);
+	a.run("Sent", [rename("c0", "sent")]);
+	await allSettled(room, [a, b]);
+	assert.deepEqual(a.tells.map((told) => told.kind), [], "a seat that never lost the server says nothing");
+
+	// The connection is lost and found: each is told once.
+	lineA.cut();
+	await until(() => a.tells.some((told) => told.kind === "offline"), "the tab to notice");
+	lineA.mend();
+	await allSettled(room, [a, b], "the tab to come back");
+	// What is no step may have changed meanwhile: the page asks for it again.
+	assert.deepEqual(a.tells.map((told) => told.kind), ["offline", "online", "files", "versions"]);
+	assert.match(a.tells[1].why, /heard again/);
+
+	// Lost again. The person goes on, and then the page loads again: what it has goes into the storage.
+	lineA.cut();
+	a.run("One", [rename("c1", "one")]);
+	a.run("Two", [rename("c2", "two")]);
+	await until(() => a.tells.filter((told) => told.kind === "offline").length === 2, "the tab to notice again");
+	const stored = new Map();
+	const storage = {
+		getItem: (key) => stored.get(key) ?? null,
+		setItem: (key, value) => void stored.set(key, value),
+		removeItem: (key) => void stored.delete(key),
+	};
+	assert.equal(a.keep(storage, "p"), true);
+	a.leave();
+	a.host.dispose();
+	b.run("Meanwhile", [rename("c3", "meanwhile")]);
+	await allSettled(room, [b]);
+
+	// A page that goes before it could load the project keeps what it was given.
+	const hasty = makeSeat(rooms, "p", "tab-1", { kept: take(storage, "p") });
+	assert.equal(stored.size, 0);
+	assert.equal(hasty.keep(storage, "p"), true);
+
+	// The new page: the same writer, the server's text, and its own steps on top, sent by themselves.
+	const kept = take(storage, "p");
+	assert.equal(kept.writer, "tab-1");
+	assert.equal(kept.steps.length, 2);
+	const page = makeSeat(rooms, "p", kept.writer, { kept });
+	await joinAll([page]);
+	await allSettled(room, [page, b], "the steps of the page before");
+	assert.equal(room.delivered, 4);
+	const now = textOf(room.host);
+	assert.equal(name(now, "c1"), "one");
+	assert.equal(name(now, "c2"), "two");
+	assert.equal(name(now, "c3"), "meanwhile");
+	assert.equal(textOf(page.host), now);
+	assert.deepEqual(page.tells, []);
+	// Its history is the one of the page before: undo takes back what was done there, also what was sent long ago.
+	assert.equal(page.host.state().undo, "Two");
+	for (const label of ["Two", "One", "Sent"]) assert.equal(page.undo().ok, true, `undo of "${label}"`);
+	await allSettled(room, [page, b]);
+	const end = textOf(room.host);
+	assert.equal(name(end, "c0"), "clip 0");
+	assert.equal(name(end, "c1"), "clip 1");
+	assert.equal(name(end, "c3"), "meanwhile");
+	// The next step of this writer counts on from the page before.
+	assert.equal(page.run("Next", [rename("c0", "next")]).ok, true);
+	await allSettled(room, [page, b]);
+	assert.equal(played(text, taken), textOf(room.host));
+
+	// A step the server refused while no page was there to hear it is told to the new page.
+	const lineC = flaky(directLink(rooms, "p"));
+	const agent = makeSeat(rooms, "p", "agent", { mode: "strict", link: lineC });
+	await joinAll([agent]);
+	b.run("Seven", [rename("c0", "a person's name")]);
+	agent.run("Agent", [rename("c0", "an agent's name")]);
+	lineC.cut();
+	await until(() => room.heard.get("agent") === 1, "the server to answer the agent");
+	await allSettled(room, [page, b]);
+	assert.equal(agent.keep(storage, "p"), true);
+	agent.leave();
+	agent.host.dispose();
+	const agentAgain = makeSeat(rooms, "p", "agent", { mode: "strict", kept: take(storage, "p") });
+	await joinAll([agentAgain]);
+	await allSettled(room, [page, b, agentAgain], "the agent's new seat");
+	const refused = agentAgain.tells.filter((told) => told.kind === "refused");
+	assert.equal(refused.length, 1);
+	assert.match(refused[0].why, /changed in the meantime/, "with the server's own reason");
+	assert.equal(textOf(agentAgain.host), textOf(room.host));
+	assert.equal(name(textOf(room.host), "c0"), "a person's name");
+	// What was kept for another writer is not taken up.
+	const other = makeSeat(rooms, "p", "tab-9", { kept });
+	await joinAll([other]);
+	await allSettled(room, [page, b, agentAgain, other]);
+	assert.equal(room.delivered, taken.length);
+	leaveAll([page, b, agentAgain, other]);
 });
 
 test("the server stops at every place of a write: nothing it answered is lost, and the file is whole", TIME, async (t) => {

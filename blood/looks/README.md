@@ -45,6 +45,7 @@ A transition sent to a clip that has one changes it, and what is left out stays:
 | Effect presets | a look is a few effects, and another one takes its place |
 | Masks: add, combine, feather, turn over, remove | masks are added, combined, turned over and taken off |
 | A mask of any shape | a freeform mask is drawn from its points |
+| A new star, heart or diamond is not stretched | a star is as wide as it is high in pixels when the size of the file is known |
 | What a mask refuses | a mask says what to send instead |
 | Settings with keyframes | a setting with keyframes is not overwritten without a word |
 | Blend modes, opacity | blend and opacity |
@@ -70,6 +71,7 @@ Chosen here, as no page says it:
 
 - The looks and their settings.
 - The names of the blend modes are those of CSS.
+- A new star, heart or diamond is as wide as it is high in pixels where the size of the file is known: the server adds it (`wants.txt`). On a text or a shape it has the usual 0.6 both ways.
 - An effect sent for a kind that the clip has changes that one.
 
 Not here:

@@ -22,6 +22,11 @@ pub enum Command {
     /// One frame, or five.
     NudgeBack, NudgeOn, NudgeFarBack, NudgeFarOn
     SelectTrack, SelectAfter, SelectBefore
+    /// All of the scene in view.
+    ShowAll
+    /// From the menus of the header.
+    Style { kind: shell.Kind }
+    Shortcuts, OtherLanguage, NewProject, OpenFile, SaveFile, Projects
 }
 
 /// How many frames the far nudge goes.
@@ -30,13 +35,16 @@ const FAR_NUDGE: i64 = 5
 /// What a menu is about: a clip, its speed, or the track `id` at a time. A track without an id is the empty
 /// ground below them all.
 @derive(Eq, Show)
-pub enum About { Clip { id: str }, Speed { id: str }, Track { id: str, at: i64 } }
+pub enum About { Clip { id: str }, Speed { id: str }, Track { id: str, at: i64 }, Gear, Project }
 
 /// One line of a menu. `side` is its key, or what holds now. A command that is not `on` is grey.
 struct Item { key: str, label: str, side: str = "", on: bool = true, does: Command }
 
 fn Editor.items(s: Editor, about: About) -> Vec<Item> {
-    match about { .Clip(id) => s.clip_items(id), .Speed(id) => s.speed_items(id), .Track { id, at } => s.track_items(id, at) }
+    match about {
+        .Clip(id) => s.clip_items(id), .Speed(id) => s.speed_items(id), .Track { id, at } => s.track_items(id, at)
+        .Gear => s.gear_items(), .Project => s.project_items()
+    }
 }
 
 /// Lines that make no sense for this clip are left out. Those that only don't work now are grey.
@@ -44,13 +52,13 @@ priv fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     let c = s.scene().clip(id) ?? return []
     let out: Vec<Item> = []
     if c.content is .Compound { .. } { out.push(Item { key: "open", label: "Open", does: .Open }) }
-    out.push(Item { key: "split", label: "Split", side: "S", on: s.under_playhead().contains(id), does: .Split })
-    out.push(Item { key: "cut", label: "Cut", side: "Ctrl+X", does: .Cut })
-    out.push(Item { key: "copy", label: "Copy", side: "Ctrl+C", does: .Copy })
+    out.push(Item { key: "split", label: "Split", side: s.key_of("split"), on: s.under_playhead().contains(id), does: .Split })
+    out.push(Item { key: "cut", label: "Cut", side: s.key_of("cut"), does: .Cut })
+    out.push(Item { key: "copy", label: "Copy", side: s.key_of("copy"), does: .Copy })
     out.push(s.paste_item())
-    out.push(Item { key: "duplicate", label: "Duplicate", side: "Ctrl+D", does: .Duplicate })
-    if s.can_group() { out.push(Item { key: "group", label: "Group", side: "Ctrl+G", does: .Group }) }
-    if c.group.is_some() { out.push(Item { key: "ungroup", label: "Ungroup", side: "Ctrl+Shift+G", does: .Ungroup }) }
+    out.push(Item { key: "duplicate", label: "Duplicate", side: s.key_of("duplicate"), does: .Duplicate })
+    if s.can_group() { out.push(Item { key: "group", label: "Group", side: s.key_of("group"), does: .Group }) }
+    if c.group.is_some() { out.push(Item { key: "ungroup", label: "Ungroup", side: s.key_of("ungroup"), does: .Ungroup }) }
     if c.content is .Video(_) {
         out.push(if c.source_audio { Item { key: "sound", label: "Detach sound", does: .TakeSound } } else { Item { key: "sound", label: "Put sound back", does: .ReturnSound } })
     }
@@ -58,11 +66,11 @@ priv fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     // The page can only make sounds backwards so far, see web/reverse.js.
     if c.content is .Sound(_) { out.push(Item { key: "reverse", label: "Reverse", on: s.file_of(c).is_some(), does: .Reverse }) }
     out.push(Item { key: "rename", label: "Rename", does: .Rename })
-    out.push(Item { key: "delete", label: "Delete", side: "Del", does: .Delete })
+    out.push(Item { key: "delete", label: "Delete", side: s.key_of("delete"), does: .Delete })
     out
 }
 
-priv fn Editor.paste_item(s: Editor) -> Item { Item { key: "paste", label: "Paste", side: "Ctrl+V", on: s.copied.is_some(), does: .Paste } }
+priv fn Editor.paste_item(s: Editor) -> Item { Item { key: "paste", label: "Paste", side: s.key_of("paste"), on: s.copied.is_some(), does: .Paste } }
 
 priv fn Editor.speed_items(s: Editor, id: str) -> Vec<Item> {
     let c = s.scene().clip(id) ?? return []
@@ -148,7 +156,11 @@ fn Editor.choose(mut s: Editor, c: Command) {
     let track = ""
     let at: i64 = -1
     if menu is .Some(m) {
-        match m.about { .Clip(id) | .Speed(id) => clip = id.clone(), .Track { id, at: here } => { track = id.clone(); at = here } }
+        match m.about {
+            .Clip(id) | .Speed(id) => clip = id.clone()
+            .Track { id, at: here } => { track = id.clone(); at = here }
+            .Gear | .Project => {}
+        }
         if c == .Speeds { s.menu = .Some(Menu { about: .Speed { id: clip }, x: m.x, y: m.y }); return }
     }
     match c {
@@ -194,5 +206,13 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .SelectTrack => s.select_all(timeline.clips_on(s.scene(), track))
         .SelectAfter => s.select_beside(track, true)
         .SelectBefore => s.select_beside(track, false)
+        .ShowAll => s.show_all()
+        .Style { kind } => s.set_style(kind)
+        .Shortcuts => { s.note = ""; s.key_for = ""; s.shortcuts = true }
+        .OtherLanguage => s.other_language()
+        .NewProject => s.ask_page("new")
+        .OpenFile => s.ask_page("file")
+        .SaveFile => s.save()
+        .Projects => s.projects = true
     }
 }

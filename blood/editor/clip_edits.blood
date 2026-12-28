@@ -50,7 +50,7 @@ pub struct Wish { pub ticket: u64, pub media: str, scene: str, clip: str }
 fn Editor.ask_reversed(mut s: Editor, id: str) {
     let c = s.scene().clip(id) ?? return
     let media = (c.media() ?? return).to_owned()
-    let note = "Reversing ${s.clip_name(c)}"
+    let note = s.fill("Reversing {1}", s.clip_name(c))
     if s.wishes.any({ w => w.clip == id }) { return }
     s.asked += 1
     s.wishes.push(Wish { ticket: s.asked, media, scene: s.scene().id.clone(), clip: id.clone() })
@@ -75,7 +75,7 @@ fn Editor.play_reversed(mut s: Editor, ticket: u64, move media: Media) {
 }
 
 fn Editor.not_reversed(mut s: Editor, ticket: u64, why: str) {
-    if s.wish(ticket).is_some() { s.note = "Can't reverse this: $why" }
+    if s.wish(ticket).is_some() { s.note = s.fill("Can't reverse this: {1}", why) }
 }
 
 // Tracks ------------------------------------------------------------------------------------------

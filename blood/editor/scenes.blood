@@ -69,6 +69,7 @@ fn Editor.start_project(mut s: Editor) {
     s.opened += 1
     s.menu = .None
     s.dialog = .None
+    s.projects = false
     s.arrive(playhead)
 }
 
@@ -109,7 +110,7 @@ priv fn Editor.arrive(mut s: Editor, playhead: i64) {
 pub fn Editor.enter(mut s: Editor, id: str) {
     let c = s.scene().clip(id) ?? return
     let .Compound { scene: inside, .. } = c.content else { return }
-    if s.work.project.scene(inside).is_none() { s.note = "The scene of this clip is missing"; return }
+    if s.work.project.scene(inside).is_none() { s.note = s.t("The scene of this clip is missing"); return }
     if s.path.any({ stop => stop.scene == inside }) || s.path.len() >= DEEPEST { return }
     let now = tempo.Time { ticks: s.playhead }
     let playhead = if c.is_at(now) { timeline.media_time(c, now).ticks } else { 0 }

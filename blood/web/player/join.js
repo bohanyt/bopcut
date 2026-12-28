@@ -75,6 +75,15 @@ export class Join {
 		return this.#frame(read, null);
 	}
 
+	/** One layer of the reader for the drawer, by itself: `within` is the frame it stands in. Nothing without a picture. */
+	one(read, within) {
+		const outside = this.#within;
+		this.#within = within;
+		const layer = this.#layer(read, false);
+		this.#within = outside;
+		return layer;
+	}
+
 	#kept(of, make) {
 		let out = this.#of.get(of);
 		if (!out) {

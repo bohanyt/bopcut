@@ -25,12 +25,13 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/ja
 /**
  * Serves `blood/` at `/`, the folder SCRATCH at `/scratch/` and the file-reading package at `/packages/`.
  * A request with `Range` gets that part only, and a `PUT` to `/scratch/out/<name>` writes that file. `asked` counts, for each path, the requests and the bytes read
- * for them until the asker hung up.
+ * for them until the asker hung up. `before(request, response)` may answer first, and then says true.
  */
-export function serve() {
+export function serve({ before = null } = {}) {
 	const asked = new Map();
 	const packages = process.env.PACKAGES;
-	const server = http.createServer((request, response) => {
+	const server = http.createServer(async (request, response) => {
+		if (await before?.(request, response)) return;
 		const { pathname } = new URL(request.url, "http://localhost");
 		const name = decodeURIComponent(pathname);
 		let file = path.join(root, name);
@@ -117,6 +118,50 @@ export async function open(page, { gpu = false } = {}) {
 		throw new Error(`${error}\n${said.join("\n")}`);
 	}
 	return { chrome, tab, said };
+}
+
+/**
+ * What Chrome holds now, in megabytes: `heap` of the page's objects after a clean-up, `bytes` of its arrays, `page` and `card` the whole
+ * memory of the page's process and of the one that draws, where the system says so (Linux).
+ */
+export async function memoryOf(tab) {
+	tab.gauge ??= await tab.context().newCDPSession(tab);
+	await tab.gauge.send("HeapProfiler.collectGarbage");
+	const { usedSize, backingStorageSize = 0 } = await tab.gauge.send("Runtime.getHeapUsage");
+	const out = { heap: Math.round(usedSize / 1e4) / 100, bytes: Math.round(backingStorageSize / 1e4) / 100, page: 0, card: 0 };
+	if (process.platform !== "linux") return out;
+	for (const pid of fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
+		try {
+			const kind = /--type=(renderer|gpu-process)/.exec(fs.readFileSync(`/proc/${pid}/cmdline`, "utf8"))?.[1];
+			if (!kind) continue;
+			const size = Number(/VmRSS:\s+(\d+)/.exec(fs.readFileSync(`/proc/${pid}/status`, "utf8"))?.[1] ?? 0) / 1000;
+			// A page kept ready for the next address is a second one: the larger is ours.
+			if (kind === "renderer") out.page = Math.max(out.page, Math.round(size));
+			else out.card += Math.round(size);
+		} catch {
+			// it ended meanwhile
+		}
+	}
+	return out;
+}
+
+/**
+ * How many objects of each kind the page still reaches, after a clean-up. `kinds` are expressions of the page, such
+ * as `AudioContext`. Of an ArrayBuffer it counts the megabytes.
+ */
+export async function reached(tab, kinds) {
+	tab.gauge ??= await tab.context().newCDPSession(tab);
+	const send = (what, x) => tab.gauge.send(what, x);
+	const out = {};
+	for (const kind of kinds) {
+		const { result, exceptionDetails } = await send("Runtime.evaluate", { expression: `(${kind}).prototype`, objectGroup: "count" });
+		if (exceptionDetails) throw Error(`no such kind: ${kind}`);
+		const { objects } = await send("Runtime.queryObjects", { prototypeObjectId: result.objectId, objectGroup: "count" });
+		const said = await send("Runtime.callFunctionOn", { objectId: objects.objectId, functionDeclaration: "function (isBytes) { return isBytes ? this.reduce((sum, one) => sum + one.byteLength, 0) / 1e6 : this.length; }", arguments: [{ value: kind === "ArrayBuffer" }], returnByValue: true });
+		out[kind.split(".").pop()] = said.result.value;
+		await send("Runtime.releaseObjectGroup", { objectGroup: "count" });
+	}
+	return out;
 }
 
 /** Writes base64 bytes to SCRATCH/sources/<folder>/<name>. */

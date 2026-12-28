@@ -16,6 +16,8 @@ pub enum Edit {
     /// Which scene is open. One that is not there does no harm, so this is never refused: whoever reads the
     /// project then takes the main one. So opening a scene and undoing that work whatever others removed.
     OpenScene { id: str }
+    /// What a package keeps in the project as a whole (`Project.data`). Without a value it goes.
+    SetData { to: ParamChange }
     /// Something inside one scene.
     In { scene: str, edit: SceneEdit }
 }
@@ -116,6 +118,9 @@ pub fn Edit.set_param(scene: str, id: str, key: str, move value: Option<Value>) 
     Edit.set_clip(scene, id, .Param(ParamChange { key: key.clone(), value }))
 }
 
+/// Keeps `value` in the project under `key`, which begins with the name of the package: `review.goal.jump`.
+pub fn Edit.set_data(key: str, move value: Option<Value>) -> Edit { .SetData { to: ParamChange { key: key.clone(), value } } }
+
 /// A new clip at the end of the track `track`, or at `hint`.
 pub fn Edit.insert_clip(scene: str, track: str, move clip: Clip, hint: Option<u64>) -> Edit {
     .In { scene: scene.clone(), edit: .InsertClip { track: track.clone(), clip: Box.new(move clip), hint, home: .None } }
@@ -212,6 +217,11 @@ priv fn apply_read(mut p: Project, move edit: Edit) -> Edit fails { Refused } {
         }
         .SetSettings { settings } => .SetSettings { settings: Box.new(std.mem.replace(mut p.settings, settings.take())) },
         .OpenScene { id } => .OpenScene { id: std.mem.replace(mut p.current_scene, move id) },
+        .SetData { to } => {
+            let ParamChange { key, value, at } = move to
+            let (was, index) = swap_param(mut p.data, key, move value, at ?? std.u64.MAX)
+            .SetData { to: ParamChange { key, value: move was, at: if index == std.u64.MAX { .None } else { .Some(index) } } }
+        }
         .In { scene, edit: inner } => {
             let index = p.scene_index(scene) ?? fail .NoScene { id: scene }
             let undo = apply_in(mut p.scenes[index], move inner, now)?

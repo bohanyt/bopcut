@@ -46,6 +46,7 @@ node check/frame/module.mjs core.wasm             # frames and sounds out of tha
 node check/exports.mjs                            # the module has what the page calls
 node check/layout.mjs                             # the page reads a frame as the toolkit writes it
 node check/run.mjs                                # clicks through the page in Chrome; names of subjects run only those
+PART=1/3 node check/run.mjs                       # the first of three parts of the subjects, as the build server shares them
 CORE_WASM=core.wasm node check/run.mjs shared     # with the real server of the steps: two tabs and an agent on one project
 sh check/vm-tests.sh                              # the tests of editor/ without a C compiler
 ```
@@ -150,6 +151,19 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - `?project=<folder>` opens `project.json` of a folder on the same server, with its files as `media.json` lists them (`web/projects.js`). `?shared=<id>` opens a project of the server of the steps.
 - Every change of the project is a call through `Editor.session`: see "The interface on this host".
 
+## The frame: `shell` and `editor/frame.blood`
+
+- `shell` is data and rules without `ui`: the six editor styles (`styles.blood`: colours, sizes, where things stand, the order of the tools), the keys (`keys.blood`), the words (`words.blood`), the sizes of the places (`frame.blood`), the tabs of the bin (`panels.blood`) and a person's settings (`settings.blood`). `editor` applies it: `Editor.settle_in` makes the theme, the words and the keys from the settings.
+- A new style is a function in `styles.blood` and its line in `KINDS`, `key` and `name`; its keys are a list in `style_keys`, its own names for things lines in `style_names`. Nothing else knows a style by name, and the page knows none: it gets colours and sizes as variables (`Theme.vars`).
+- The own style leaves the timeline where it was before there was a frame, to the point: the header and the places come out of what was the preview's height. `DOWN` in the tests and `TRACKS` in the checks hold that.
+- A text a person reads goes through `s.t("...")`, or `s.fill` for one with `{1}` in it. The English text is the key of the table, so a text that is not in it yet stays English. Reasons why `timeline` refuses are not in the table.
+- Keys: `declare_keys` declares what `Editor.binds` lists, and the page passes on those of `Laid.keys` that the host does not (`web/keys.js`). A new tool with a key is a line in `own_keys`, its name in `tool_name` and in the table, and its message in `tool_msg` (`toolbar.blood`).
+- A person's settings (style, language, dragged lines, changed keys) are one JSON text, `Laid.kept`. The page keeps it in the browser and tells it to every new window (`News.Settings`). Nothing of it is in the project. Changed keys are kept as changes against the style's keys, so they stay on top in every style.
+- A place of the frame is a room the page fills, like the toolbar (`Room` in `parts.blood`, the slots in `frame.blood`). The lines between the places are on the canvas (`draw_hold`); what was dragged is kept as a part of the window, so it holds at any size.
+- When `Laid.acted` goes up the page does what only it can: `act` is "file" (ask for a project file) or "new" (the page in a new tab).
+- A drawing on a button is the page's own (`web/signs.js`). No file of another program is used.
+- Not there yet: the editor does not send `NAME.panel` (`contracts/features.md`), so a place shows the name of its tab and nothing else. The server has no list of its projects, so the page of projects shows the ones this browser opened. The CapCut style's Indonesian names other than "Urungkan" and "Ulangi" are not checked against that program. Its keys A, V, P and N have no tool yet.
+
 ## Text and controls are the page's
 
 The toolbar, the way back, the row at the bottom, menus and dialogs are lists of parts (`parts.blood`) that the page builds as its own elements. A second way was tried next to it and taken out: the toolkit laid the same lists out as boxes, and the page put its text in them. Measured on GitHub's machine in one run, before it went:
@@ -230,6 +244,7 @@ Frozen. A change that an older reader can't ignore raises `STEP_FORMAT`; a reade
 | `replaceScene` | `id`, `value`, `keys` |
 | `setSettings` | `value` |
 | `openScene` | `id` |
+| `setData` | `key`, `to`, `at`: what a package keeps in the project as a whole (`packageData` of the file). Without `to` it is taken away |
 | `insertClip` | `scene`, `track`, `value`, `hint`, `home`: `{value, layer, before}` |
 | `removeClip` | `scene`, `id`, `andTrack` |
 | `replaceClip` | `scene`, `id`, `value` |
@@ -303,7 +318,7 @@ One line of JSON, a line break, then bytes that are passed on as they are. The a
 | --- | --- | --- | --- |
 | `open` | `as`: `writer` (`writer`, `seen`, `next`), `alone` (`next`) or `log` (`last`, `answered`) | the file's text | where the project stands |
 | `close`, `state` | | | |
-| `save` | | | the file's text after the first line |
+| `save` | `length` | | the file's text after the first line; with `"length":true` the length of the project is worked out in it, as the one who stores the file wants it: no edit keeps that length, so a writer's plain text says the one it was opened with |
 | `run` | `label`, `mode` | a list of edits | `seq` |
 | `undo`, `redo` | `mode` | | `seq` when there was a step |
 | `skip`, `unskip` | | | `done` |
@@ -348,7 +363,12 @@ One line of JSON, a line break, then bytes that are passed on as they are. The a
   - A trap in a read, or outside the calls (`recover`), leaves out nothing.
   - When the journal itself doesn't play, the host is `broken` and says so on every call until a new `open`. That should not happen: the same calls played before.
 - **`reload`** keeps the writer's name, count and history, opens the log's text, and takes up the steps the log has not answered (`takeUp`): they wait again and are sent again as they are. Steps up to `answered`, the writer's count in the log's save, are in the text or were refused, and don't wait. A step the log refused while the writer could not hear it stays in the history; its undo is then refused, and the person can pass over it.
-- **An update while somebody edits:** `keep(storage, project, host)` before the page goes, `take` in the new page, `open` with what was kept, `takeUp(steps, answered)`.
+- **An update while somebody edits:** `keep(storage, project, host)` before the page goes, `take` in the new page, `open` with what was kept, `takeUp(steps, answered)`. A seat does it by itself: `seat.keep(storage, id)`, and `new Seat({ …, kept })` in the new page. The history and the unsent steps go on, and a step the server refused meanwhile is told.
+- **A file that does not open** leaves the project that was open, its journal and its unsent steps as they were; the answer has `stays: true`. The module lets go of the old project when it begins to open, so the host plays the journal again, or keeps the old module when the file went to a new one.
+- **Calls the module made itself** (an interface module, when the person edits) go to `host.made(call, answer)` or `host.madeList(bytes)`: kept in the journal and counted like the host's own. A module that is handed over with a `handle` was started by its holder, and is not started again.
+- **The seat tells** "offline" once when it stops hearing the server and "online" once when it hears it again, for every time the connection is lost.
+- **Builds.** A page whose module has `core` in it is another build than `core.wasm`. The server takes its steps when it was told of that build: `--with MODULE` of `run.js`, `builds` of `Rooms`.
+- **A lent writer.** `Session.call_with(writer, call)` takes a call for a writer that lives outside the session, with the answers of `call`; "open" and "close" stay with `call`.
 - **Memory.** A module takes 11 to 16 times a file's size while it opens it, the more clips in a megabyte the more. The host grows memory by 16 times the file before an open, and by 16 MB more whenever the module had to grow it itself. A 15.6 MB file opened in 7.3 s without and in 0.7 to 0.9 s with, on a busy laptop with the older trial module. Memory never shrinks in a module, so a much smaller file after a large one gets a new module.
 - **A page's main thread** may refuse to start a large module at once. Give the host a `start` that answers a promise: the host is `busy` until the module is there, also after a trap (`answer.ready`).
 - **The crash file** has the build's hash, the module's record, the journal and the call that trapped. It holds the person's project and stays on their computer. `node web/host/crash-test.mjs crash.json > core/crash_tests.blood` makes a test of it and `blood test core/crash_tests.blood --engine vm` plays it, where a trap is shown with its place in the source. Don't commit that test.
@@ -369,14 +389,43 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `disk.js` | The five things done with files (read, write, write at a place, rename, remove), in one object, so that a check can put a failing disk in its place |
 | `store.js` | One project's folder: `Store.open`, `append`, `save`; `makeProject`, `adoptProject` |
 | `room.js` | `Room`: one open project (the module as the log, the folder, who listens). `Rooms`: the open projects by name |
-| `frames.js`, `link.js`, `seat.js` | The writer's side, also for a page: the events as bytes, a link (`httpLink`, `directLink`), and `Seat`, which stays connected and sends steps on |
+| `link.js` | `directLink`: a link for code in the server itself. The writer's side that a page loads too is in `web/host/`: `frames.js` (the events as bytes), `link.js` (`httpLink`), `seat.js` (`Seat`, which stays connected and sends steps on); `server/` has their names still |
 | `http.js` | `handler(rooms)` for a server that has its own way of taking requests, and `serve` for a tool or a check |
+| `media-http.js` | `mediaHandler(agents)`: the files of a project's bin for the pages, whole or in parts, and the files a page sends |
+| `versions.js`, `versions-http.js` | `Versions`: the earlier versions in a project's folder. `versionsHandler(agents)`: the same for the pages. When one is kept: `agents.js`; which stay: `review` |
+| `model-file.js` | `modelOf(path)`: the parts, animations and height of a .glb, without a 3D library |
+| `given-http.js` | `givenHandler(agents)`: what a message of a page's own seat needs from outside |
+| `folders-http.js` | `foldersHandler(agents)`: the folders the person opens, and what lies in them |
+
+### The files of a project, for a page
+
+| Call | Answer |
+| --- | --- |
+| `GET /media/PROJECT` | `{"ok":true,"files":[{"id","name","kind","duration","width","height","fps","audio","words","missing"}]}`: what is not known is left out; `audio` counts the audio tracks (0: silent), `words` the known words, `missing` says the file is not where it was. No paths |
+| `GET /media/PROJECT/ID` | the bytes: 200, or 206 with `Range: bytes=0-65535`, `bytes=65536-` or `bytes=-1024`; `ETag`, `Accept-Ranges`, `Content-Range`, `Content-Length` |
+| `HEAD /media/PROJECT/ID` | the same without the bytes: the length and the `ETag` |
+| `PUT /media/PROJECT?name=take%201.mp4` | the body is the file. It is written into the project's own folder as it comes and goes into the bin: `{"ok":true,"media","name","kind","duration","width","height"}`. `duration`, `width` and `height` beside `name` are used only where the server can't read the file itself |
+| `POST /media/PROJECT` | a message of `media`: `{"do":"add","path":PATH,"copy":true}`, `found`, `rename`, `remove`, `list`, `words`, `said` (`media/README.md`). `{"do":"still","media":ID,"second":6.5}` takes the picture a video shows at that second of the file into the bin and answers as `add`: for a freeze frame |
+| `GET /versions/PROJECT` | the earlier versions, the newest first: `{"ok":true,"versions":[{"id","at","kind","label","seconds","clips","draft":{"at","changes"}}]}`. `kind`: `draft` (before an agent's edits), `export`, `saved`, `restore` (before another came back) |
+| `GET /versions/PROJECT/ID` | the text of one, for `review.restore` and `review.compare`: a page sends it after the first line of the message at its own seat, so that undo takes it back |
+| `POST /versions/PROJECT` | `{"kind":"saved","label":"Before the music"}` keeps the project as the server has it now (wait for `seat.settled()` first): `{"ok":true,"version","made"}`. `made` is false when the newest one is the same. Also `export`, after an export, and `restore`, before the page brings one back |
+| `POST /given/PROJECT` | `{"do":"text.caption","clip":"take"}`: what the message needs from outside, filled in as for an agent: `{"ok":true,"fields","after"}`. The page sends `fields` with the message at its own seat, and `after`, when it is there, as what follows the first line. The step is the person's then, for their undo. 422 with the reason when something is missing, as the words of a file. `{"do":NAME,"got":{"library","kept"}}` stores what the answer gave back to be kept |
+| `GET /folders` | `{"ok":true,"folders":[{"path","name"}]}` |
+| `GET /folders?in=PATH` | what lies in an opened folder or below it: `{"ok":true,"path","entries":[{"name","path","kind","bytes"}],"more"}`, folders first. `kind` is `folder`, `video`, `audio`, `image` or `model` (.glb); other files are left out |
+| `POST /folders` | `{"choose":true}` shows this computer's own window to choose a folder, since a browser never tells a page a path; the answer comes when the person chose, with `opened` (`null`: they closed the window). `{"open":PATH}`, `{"close":PATH}` |
+
+When the bin changes, by a page or an agent, all who listen to the project get `{"e":"files"}` on the stream of the steps. A seat tells it as `{"kind":"files"}`, and once more after a lost connection. The page then asks for the list again. `{"e":"versions"}` says the same of the earlier versions.
+
+A reader of parts sends the `ETag` of its first answer as `If-Match` with each part: when the file changed in between it gets 412 and no bytes, and begins again. `If-Range` gives the whole file then (200), and `If-None-Match` answers 304 when nothing changed. A part past the end is 416, with the length in `Content-Range: bytes */N`. Several parts in one request get the whole file. Refusals are `{"ok":false,"kind","why"}`, with `kind` `gone` (no such file in the bin), `missing`, `closed` (outside the opened folders), `changed`, `call`, `full` (the disk), `trouble`, `again` (a window to choose a folder is open) or `none` (this computer has no such window).
+
+The path is the bin's, never the caller's, and it is followed to where it really is and compared with the opened folders at every request. Only this server's own pages on this computer are answered. Opening a folder also needs the `Origin` a browser puts on a request: it lets everything in that folder be brought in, so no agent's call leads there.
 
 ### A project's folder
 
 ```
 project.json   the project's file: its whole text, put in place in one go by a rename
 steps.log      what the log took since that text was written, added at the end
+versions/      the earlier versions: list.json, and a text for each
 owner.json     says that this folder is written by this server, and where the project came from
 ```
 
@@ -515,7 +564,10 @@ With `keep_apart`, and where gaps on Main close by themselves (`ripplesMain`), t
 - When the log refuses an agent's step, another writer was first. The operation is made again on what that writer left, up to three times in all. So two agents that make a clip in the same moment get two ids.
 - A list with `"one":true` is one step. `begin` opens a step, each message between `begin` and `end` is more of it (`did` in `core/session.blood`), and `end` sends it.
 - A field of a message is read with `feature.text`, `feature.number` or `feature.flag`. They fail with `feature.Wrong` on a value of another kind, so a package can't read it as absent; a flag or a number in quotes counts.
-- The guides are `guides.txt` in a package, a topic for each operation with a line that runs. The checks run every line.
+- The guides are `guides.txt` in a package, a topic for each operation with a line that runs. Each package holds its lines by a test of its own; the server's check runs those of `agent`.
+- The first guide names the agents' everyday topics and each package in one line (the first line of its `guides.txt`). `guide more` names the rarer topics, `guide PACKAGE` what a package has, `guide package.message` one message; a message without a topic is told by its row in the package's README. 891 characters with six packages.
+- What a message needs from outside the project (the time, a file's facts, the bin, the person's library) its package names in `wants.txt`; the server fills it into the call before the module sees it, so a replay needs neither files nor clock. `kept` and `library` come back through the answer and are stored beside the project; a caller can't send them.
+- `media` is the bin: files of the opened folders only, names every system takes, one id for one file. Facts of a file come from ffprobe; without it the caller says them.
 - Only this computer calls: the caller's address and the name it called the server by are checked, and a request a browser sends for another site is refused. That is the guard of the steps, and the name on top of it.
 
 ## Rules

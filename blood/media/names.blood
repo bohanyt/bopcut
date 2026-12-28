@@ -78,6 +78,7 @@ priv fn kind_by_name(name: str) -> str {
     let ending = ending_of(name)
     if IMAGES.any({ e => e == ending }) { return "image" }
     if SOUNDS.any({ e => e == ending }) { return "audio" }
+    if ending == "glb" { return "model" }
     "video"
 }
 

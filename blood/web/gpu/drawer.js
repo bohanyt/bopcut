@@ -18,6 +18,8 @@ const WHOLE = [0, 0, 1, 1];
 /** A picture this little larger than its place on the target counts as the same size: one point a pixel. */
 const SAME = 0.01;
 const ADDED = -1;
+/** Pictures kept on the card beyond this many bytes go again, the one not seen for longest first. */
+const KEPT_BYTES = 512 * 1024 * 1024;
 
 export class Drawer {
 	/**
@@ -40,6 +42,7 @@ export class Drawer {
 	#shapes;
 	#tables;
 	#kept = new Map();
+	#keptBytes = 0;
 	#last = null;
 	#target = { view: null, format: COLOR };
 	#env = { width: 0, height: 0, unit: 1, scale: 1, seconds: 0, open: false, short: 0, tables: null };
@@ -51,6 +54,8 @@ export class Drawer {
 	#takes = null;
 	#asked = null;
 	#flat = null;
+	/** While `flat` works: where the picture of the layer is left, in place of being put on a canvas. */
+	#caught = null;
 
 	#start(device) {
 		this.device = device;
@@ -60,6 +65,7 @@ export class Drawer {
 		this.#tables = new Tables(this.#stage, this.luts);
 		this.#env.tables = this.#tables;
 		this.#kept.clear();
+		this.#keptBytes = 0;
 		this.#last = null;
 		this.#query = null;
 		this.#takes = null;
@@ -115,7 +121,45 @@ export class Drawer {
 		this.#last = out;
 		s.end();
 		if (s.frame % 256 === 0) this.#trim();
+		if (this.#keptBytes > KEPT_BYTES) this.#lighten();
 		return true;
+	}
+
+	/**
+	 * The picture of one layer by itself, upright, with its effects and masks: for who places it otherwise, such as
+	 * in a 3D space. `width` and `height` are those of the frame it stands in, `scale` the pixels to draw for one of
+	 * the frame. Answers `{ texture, width, height }`: a texture for the caller, colours multiplied, and how large
+	 * it stands in the frame, with the room a glow or shadow takes around the layer. Place, turn, mirroring and
+	 * opacity are left to the caller. Hand the answer in as `keep` the next time and its texture is used again; to
+	 * let go, destroy the texture. Nothing when the layer has no picture. Not to be called while `draw` runs.
+	 */
+	flat(layer, width, height, scale = 1, keep = null) {
+		if (this.lost) return null;
+		const s = this.#stage;
+		const look = { ...layer.looks[0], x: 0, y: 0, turn: 0, opacity: 1 };
+		const caught = (this.#caught = { now: null, width: 0, height: 0 });
+		s.begin();
+		try {
+			this.#layer(null, { source: layer.source, size: layer.size, kind: layer.kind, blend: "normal", looks: [look] }, scale, scale, width * scale, height * scale, 0, true);
+		} finally {
+			this.#caught = null;
+		}
+		const { now } = caught;
+		if (now) {
+			if (!keep || keep.device !== this.device || keep.texture.width !== now.width || keep.texture.height !== now.height) {
+				keep?.texture.destroy();
+				const texture = this.device.createTexture({ size: [now.width, now.height], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST });
+				keep = { texture, device: this.device, target: { view: texture.createView(), format: COLOR }, width: 0, height: 0 };
+			}
+			keep.width = caught.width / scale;
+			keep.height = caught.height / scale;
+			s.set(0, 1, 1, 0, 0);
+			s.set(1, 0, 0, 1);
+			s.pass(E.copy, keep.target, now);
+			s.give(now);
+		}
+		s.end();
+		return now ? keep : null;
 	}
 
 	/**
@@ -144,7 +188,7 @@ export class Drawer {
 	/** Passes and new pictures of the last frame, and what the drawer holds on the card. */
 	get stats() {
 		const s = this.#stage;
-		return { passes: s.passes, made: s.made, ...s.held(), pipelines: s.pipelines.size };
+		return { passes: s.passes, made: s.made, ...s.held(), kept: this.#kept.size, keptBytes: this.#keptBytes, pipelines: s.pipelines.size };
 	}
 
 	/**
@@ -192,6 +236,7 @@ export class Drawer {
 		this.#tables.close();
 		for (const kept of this.#kept.values()) kept.entry.texture.destroy();
 		this.#kept.clear();
+		this.#keptBytes = 0;
 		this.#stage.close();
 	}
 
@@ -199,11 +244,23 @@ export class Drawer {
 		const s = this.#stage;
 		this.#shapes.trim();
 		for (const [key, kept] of this.#kept) {
-			if (s.frame - kept.stamp > 600) {
-				s.forget(kept.entry.id);
-				kept.entry.texture.destroy();
-				this.#kept.delete(key);
-			}
+			if (s.frame - kept.stamp > 600) this.#drop(key, kept);
+		}
+	}
+
+	#drop(key, kept) {
+		this.#stage.forget(kept.entry.id);
+		kept.entry.texture.destroy();
+		this.#keptBytes -= kept.entry.width * kept.entry.height * 4;
+		this.#kept.delete(key);
+	}
+
+	/** Too much is kept: those go that the last frames did not show. They are sent again when they come back. */
+	#lighten() {
+		const now = this.#stage.frame;
+		for (const [key, kept] of [...this.#kept].sort((a, b) => a[1].stamp - b[1].stamp)) {
+			if (this.#keptBytes <= KEPT_BYTES || now - kept.stamp < 8) return;
+			this.#drop(key, kept);
 		}
 	}
 
@@ -239,6 +296,7 @@ export class Drawer {
 			if (canvas) s.device.queue.copyExternalImageToTexture({ source: canvas }, { texture: entry.texture, premultipliedAlpha: true }, [acc.width, acc.height]);
 			kept = { entry, of: css, version: 0, stamp: 0 };
 			this.#kept.set(key, kept);
+			this.#keptBytes += acc.width * acc.height * 4;
 		}
 		kept.stamp = s.frame;
 		s.set(0, 1, 1, 0, 0);
@@ -387,7 +445,8 @@ export class Drawer {
 				if (fx.room) room = Math.max(room, fx.room(e.settings, env));
 			}
 		const masked = masks && masks.length > 0;
-		if (active === 0 && !masked) {
+		const caught = this.#caught;
+		if (active === 0 && !masked && !caught) {
 			this.#place(target, entry, cx, cy, fullW / 2, fullH / 2, look.turn, mx, my, opacity, mode, true, crop, !!source.straight, colour);
 			return;
 		}
@@ -397,7 +456,7 @@ export class Drawer {
 		let now = entry;
 		let own = false;
 		const texels = entry ? Math.max((entry.width * crop[2]) / lw, (entry.height * crop[3]) / lh) : 1;
-		if (room > 0 || colour || source.straight || crop !== WHOLE || texels > 1 + SAME) {
+		if (caught || room > 0 || colour || source.straight || crop !== WHOLE || texels > 1 + SAME) {
 			now = s.take(pw, ph);
 			s.clear(now);
 			this.#place(now, entry, pw / 2, ph / 2, lw / 2, lh / 2, 0, 1, 1, 1, 0, room > 0, crop, !!source.straight, colour);
@@ -423,6 +482,12 @@ export class Drawer {
 				now = next;
 				own = true;
 			}
+		}
+		if (caught) {
+			caught.now = now;
+			caught.width = (fullW * pw) / lw;
+			caught.height = (fullH * ph) / lh;
+			return;
 		}
 		this.#place(target, now, cx, cy, ((fullW / 2) * pw) / lw, ((fullH / 2) * ph) / lh, look.turn, mx, my, opacity, mode, room === 0, WHOLE, false, null);
 		if (own) s.give(now);
@@ -478,13 +543,13 @@ export class Drawer {
 		if (!(width > 0 && height > 0)) return null;
 		let kept = this.#kept.get(key);
 		if (kept && (kept.entry.width !== width || kept.entry.height !== height)) {
-			s.forget(kept.entry.id);
-			kept.entry.texture.destroy();
+			this.#drop(key, kept);
 			kept = undefined;
 		}
 		if (!kept) {
 			kept = { entry: s.make(width, height, COLOR, false), of: null, version: undefined, stamp: 0 };
 			this.#kept.set(key, kept);
+			this.#keptBytes += width * height * 4;
 		}
 		kept.stamp = s.frame;
 		if (kept.of !== of || kept.version !== source.version) {

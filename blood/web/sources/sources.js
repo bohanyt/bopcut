@@ -6,11 +6,13 @@
 //
 // With `exact` a layer has no picture until the very frame is there: ask, `await settled()`, ask again.
 
-import { Models } from "../space/models.js";
 import { Graphics } from "./graphics.js";
 import { Pictures } from "./pictures.js";
 import { Texts } from "./text.js";
 import { Videos } from "./video.js";
+
+/** Whether a layer is a 3D model, or a text with a thickness: those are drawn by who draws 3D. */
+const isSolid = (read) => (read.source === "image" && read.settings.has("modelPlacement")) || (read.source === "text" && read.settings.get("text3d.enabled", false) === true);
 
 export class Sources {
 	/** Pixels that are drawn for one pixel of the frame. */
@@ -22,11 +24,14 @@ export class Sources {
 	#waits = new Set();
 	#notes = [];
 
+	/** The player that draws with these: who shows them sets it. For the flat clips of a 3D space. */
+	player = null;
+
 	/**
 	 * `address(kind, name)` answers where a file is: `media` or `sticker`. `changed()` is called when something has
-	 * arrived and the same frame looks different now.
+	 * arrived and the same frame looks different now. `space(given)` makes who draws 3D: see README.md.
 	 */
-	constructor({ address, changed, exact = false } = {}) {
+	constructor({ address, changed, exact = false, space = null } = {}) {
 		this.#address = address ?? (() => null);
 		this.#changed = changed ?? (() => {});
 		this.#exact = exact;
@@ -35,24 +40,39 @@ export class Sources {
 		this.graphics = new Graphics(more);
 		this.pictures = new Pictures(more);
 		this.videos = new Videos({ ...more, exact });
-		this.models = new Models(more);
+		const flat = (read, frame, scale, keep) => this.player?.flat(read, frame, scale, keep) ?? null;
+		this.threeD = space?.({ ...more, exact, flat }) ?? null;
 		// The player calls these by themselves.
-		for (const name of ["begin", "layer", "picture", "lut"]) this[name] = this[name].bind(this);
+		for (const name of ["begin", "layer", "picture", "lut", "space"]) this[name] = this[name].bind(this);
 	}
 
 	begin() {
 		this.videos.begin();
+		this.pictures.begin();
+		this.threeD?.begin?.();
+	}
+
+	/** The device to draw 3D with: at the start, and another one after that was lost. */
+	use(device) {
+		this.threeD?.use(device);
+	}
+
+	/** The picture of a frame whose layers stand in one 3D space; `layer` is the compound clip it is, or null. */
+	space(frame, layer) {
+		if (this.threeD) return this.threeD.space(frame, layer, this.scale);
+		this.#note("3D", "3D scenes are not drawn yet.");
+		return null;
 	}
 
 	/** The picture of a layer of the reader that stands in `frame`. */
 	layer(read, frame) {
+		if (this.threeD && isSolid(read)) return this.threeD.layer(read, frame, this.scale);
 		switch (read.source) {
 			case "text":
 				return this.texts.source(read, frame, this.scale);
 			case "video":
 				return this.videos.frame(read.clip, read.name, read.time ?? 0);
 			case "image":
-				if (Models.has(read)) return this.models.source(read, frame, this.scale);
 				return this.pictures.source("media", read.name, read.seconds, this.#exact);
 			case "sticker":
 				return this.pictures.source("sticker", read.name, read.seconds, this.#exact);
@@ -98,8 +118,9 @@ export class Sources {
 	warm(frame, early = 0) {
 		const layer = (read) => {
 			if (!read) return;
+			if (isSolid(read) || (read.source === "scene" && read.frame?.isSpace)) this.threeD?.warm?.(read, early);
+			if (isSolid(read)) return;
 			if (read.source === "video") this.videos.warm(read.clip, read.name, (read.time ?? 0) - early);
-			else if (Models.has(read)) this.models.warm(read.name);
 			else if (read.source === "image") this.pictures.source("media", read.name, read.seconds);
 			else if (read.source === "sticker") this.pictures.source("sticker", read.name, read.seconds);
 			else if (read.source === "scene" && read.frame) this.warm(read.frame, early);
@@ -115,17 +136,17 @@ export class Sources {
 
 	/** Whether something the last frame asked for is still on its way. Of a video only with `exact`. */
 	get waiting() {
-		return this.#waits.size > 0 || [this.texts, this.graphics, this.pictures, this.videos, this.models].some((one) => one.waiting);
+		return this.#waits.size > 0 || [this.texts, this.graphics, this.pictures, this.videos, this.threeD].some((one) => one?.waiting);
 	}
 
 	/** Resolves when nothing is on its way any more: it is there, or cannot come and `notes` says why. */
 	async settled() {
-		await Promise.all([...this.#waits, this.texts.settled(), this.graphics.settled(), this.pictures.settled(), this.videos.settled(), this.models.settled()]);
+		await Promise.all([...this.#waits, this.texts.settled(), this.graphics.settled(), this.pictures.settled(), this.videos.settled(), this.threeD?.settled()]);
 	}
 
 	/** What cannot be shown and why, in plain words: `{ name, problem }`. */
 	get notes() {
-		return [...this.#notes, ...this.graphics.notes, ...this.pictures.notes, ...this.videos.notes, ...this.models.notes];
+		return [...this.#notes, ...this.graphics.notes, ...this.pictures.notes, ...this.videos.notes, ...(this.threeD?.notes ?? [])];
 	}
 
 	#note(name, problem) {
@@ -136,7 +157,7 @@ export class Sources {
 	forget(name) {
 		this.pictures.forget(name);
 		this.videos.forget(name);
-		this.models.forget(name);
+		this.threeD?.forget?.(name);
 		this.#luts.delete(name);
 		this.#notes = this.#notes.filter((n) => n.name !== name);
 	}
@@ -145,6 +166,6 @@ export class Sources {
 		this.texts.close();
 		this.pictures.close();
 		this.videos.close();
-		this.models.close();
+		this.threeD?.close();
 	}
 }

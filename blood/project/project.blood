@@ -9,6 +9,9 @@ pub struct Project {
     /// The scene that is open.
     pub current_scene: str = ""
     pub view_state: Option<ViewState> = .None
+    /// What feature packages keep in the project as a whole, each under names that begin with its own:
+    /// `review.goal.jump`. No clip has it, so no clip takes it along when it goes. `Edit.set_data` changes it.
+    pub data: Params = Params {}
     pub version: i64 = VERSION
     pub layout: Layout = Layout {}
     /// Goes up with each edit, also with undo. Scenes, tracks and clips keep the one they last changed in.
@@ -22,7 +25,7 @@ pub const VERSION: i64 = 31
 /// before those don't open it.
 pub const MULTICAM_VERSION: i64 = 32
 
-priv const PROJECT_FIELDS: [str; 6] = ["metadata", "scenes", "currentSceneId", "settings", "version", "timelineViewState"]
+priv const PROJECT_FIELDS: [str; 7] = ["metadata", "scenes", "currentSceneId", "settings", "version", "timelineViewState", "packageData"]
 
 /// Opens a project file. What this package has no type for is kept, and `save` writes it again.
 /// A file can lack things the editor counts on, such as a main scene: `open_first` puts them right.
@@ -41,6 +44,7 @@ pub fn open(text: str) -> Project fails { Damage } {
             "settings" => p.settings = read_settings(mut r, at)?,
             "version" => p.version = read_whole(mut r, at)?,
             "timelineViewState" => p.view_state = .Some(read_view_state(mut r, at)?),
+            "packageData" => if at.is_object() { p.data = read_params(mut r, at)? } else { r.odd = .Some("") },
             _ => return false,
         }
         true
@@ -51,17 +55,25 @@ pub fn open(text: str) -> Project fails { Damage } {
 
 /// The text of the project's file. The bytes are those of the opened file when nothing changed and it
 /// had no spaces between its values, as the editor writes it.
-pub fn save(p: Project) -> str {
+pub fn save(p: Project) -> str { written_with(p, p.metadata.duration) }
+
+/// The text of the project's file with the length in it that the list of projects shows: that of the main
+/// scene as it is now. No edit keeps that length, so the one who stores the file asks for it here, and the
+/// text of `save` stays the one every writer has.
+pub fn save_with_length(p: Project) -> str { written_with(p, length_shown(p)) }
+
+priv fn written_with(p: Project, length: tempo.Time) -> str {
     let w = new_writer()
     let version = if has_multicam(p) { MULTICAM_VERSION } else { p.version }
     write_fields(mut w, p.layout, PROJECT_FIELDS) { w, key =>
         match key {
-            "metadata" => write_metadata(mut w, p.metadata),
+            "metadata" => write_metadata(mut w, p.metadata, length),
             "scenes" => if wants(w, !p.scenes.is_empty()) { write_list(mut w, p.scenes) { w, s => write_scene(mut w, s) } },
             "currentSceneId" => if wants(w, !p.current_scene.is_empty()) { write_text(mut w, p.current_scene) },
             "settings" => if wants(w, !says_the_usual(p.settings)) { write_settings(mut w, p.settings) },
             "version" => write_whole(mut w, version),
             "timelineViewState" => if p.view_state is .Some(v) { write_view_state(mut w, v) },
+            "packageData" => if w.listed || !p.data.is_empty() { write_params(mut w, p.data) },
             _ => {}
         }
     }
