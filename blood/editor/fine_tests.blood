@@ -90,7 +90,7 @@ test "from the menu of a clip a fine trim is for one drag" {
     let p = open_touching()
     p.choose(clip(1, 2), "fine")
     let laid = p.app.lay_out()
-    assert laid.about == "Fine trim" && laid.menu.len() == 3 && laid.menu[0].side == "Alt" && laid.menu[2].side == "Alt+Shift" && laid.menu[2].on
+    assert laid.about == "Fine trim" && laid.menu.len() == 3 && laid.menu[0].side == "Alt at an edge" && laid.menu[1].side == "Alt" && laid.menu[2].side == "Alt+Shift" && laid.menu[2].on
     p.command("slide")
     assert p.app.menu is .None && p.app.hand == .Slide && p.app.note == "Drag the clip"
     // A press alone does not use it up.

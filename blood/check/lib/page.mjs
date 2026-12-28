@@ -187,27 +187,31 @@ export class EditorPage {
 	 * Fails when a control goes out of it.
 	 */
 	async pictures(name, inside, open) {
-		for (const lang of ["en", "id"]) {
-			await this.setStyle("capcut", lang);
-			for (const [width, height] of [[1100, 720], [1920, 1080]]) {
-				await this.tab.setViewportSize({ width, height });
-				await this.wait(300);
-				await open((english, indonesian) => (lang === "id" ? indonesian : english));
-				await this.look(`${name}-${lang}-${width}`);
-				const out = await this.tab.evaluate((inside) => {
-					const box = document.querySelector(inside).getBoundingClientRect();
-					const goesOut = (one) => {
-						const { right, left } = one.getBoundingClientRect();
-						return right > box.right + 0.5 || left < box.left - 0.5 || (one.localName === "button" && one.scrollWidth > one.clientWidth + 1);
-					};
-					return [...document.querySelectorAll(`${inside} :is(button, select, input)`)].filter((one) => one.offsetParent && goesOut(one)).map((one) => one.ariaLabel || one.textContent);
-				}, inside);
-				if (out.length) throw Error(`${lang}, ${width} wide: ${out.join(", ")} go out`);
-				await this.key("Escape");
+		try {
+			for (const lang of ["en", "id"]) {
+				await this.setStyle("capcut", lang);
+				for (const [width, height] of [[1100, 720], [1920, 1080]]) {
+					await this.tab.setViewportSize({ width, height });
+					await this.wait(300);
+					await open((english, indonesian) => (lang === "id" ? indonesian : english));
+					await this.look(`${name}-${lang}-${width}`);
+					const out = await this.tab.evaluate((inside) => {
+						const box = document.querySelector(inside).getBoundingClientRect();
+						const goesOut = (one) => {
+							const { right, left } = one.getBoundingClientRect();
+							return right > box.right + 0.5 || left < box.left - 0.5 || (one.localName === "button" && one.scrollWidth > one.clientWidth + 1);
+						};
+						return [...document.querySelectorAll(`${inside} :is(button, select, input)`)].filter((one) => one.offsetParent && goesOut(one)).map((one) => one.ariaLabel || one.textContent);
+					}, inside);
+					if (out.length) throw Error(`${lang}, ${width} wide: ${out.join(", ")} go out`);
+					await this.key("Escape");
+				}
 			}
+		} finally {
+			// What comes after it finds the window as it was, also when this fails.
+			await this.tab.setViewportSize({ width: 1100, height: 720 });
+			await this.setStyle("bopcut", "en");
 		}
-		await this.tab.setViewportSize({ width: 1100, height: 720 });
-		await this.setStyle("bopcut", "en");
 	}
 
 	/** Loses the graphics card, for the time `times`. */

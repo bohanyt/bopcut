@@ -45,7 +45,7 @@ export async function startSteps(wasm) {
 	let chosen = null;
 	const outside = () => {
 		const kept = new Outside({ root });
-		agents = new Agents({ rooms, outside: kept, files: new Files({ root, outside: kept, folders: [root] }) });
+		agents = new Agents({ rooms, outside: kept, tools: { cutout: true }, files: new Files({ root, outside: kept, folders: [root] }) });
 		// The project's own folder is open for `fill`, and is not shown.
 		const { files } = agents;
 		const shown = {
@@ -92,10 +92,11 @@ export async function startSteps(wasm) {
 		make: (id, text) => makeProject(`${root}/${id}`, encoder.encode(text)),
 		/** Puts files into the bin of a project: `{ id, name, kind, duration, bytes }`, or no bytes for one that is gone. */
 		fill(id, files) {
-			const bin = files.map(({ bytes, ...file }) => {
+			const bin = files.map(({ bytes, words, ...file }) => {
 				const at = `${root}/${id}-${file.name}`;
 				if (bytes) fs.writeFileSync(at, bytes);
-				return { ...file, path: at };
+				if (words) agents.outside.setWords(id, file.id, words);
+				return { ...file, ...(words && { words: words.length }), path: at };
 			});
 			agents.outside.setKept(id, "media", { files: bin });
 		},

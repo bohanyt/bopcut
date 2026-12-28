@@ -25,7 +25,7 @@ fn Editor.fine_items(s: Editor, id: str) -> Vec<Item> {
     let out: Vec<Item> = []
     for hand in [Hand.Roll, Hand.Slip, Hand.Slide] {
         let key = s.key_of(hand.key())
-        let side = if !key.is_empty() { key } else if hand == .Slide { "Alt+Shift" } else { "Alt" }
+        let side = if !key.is_empty() { key } else if hand == .Slide { "Alt+Shift" } else if hand == .Roll { s.t("Alt at an edge") } else { "Alt" }
         out.push(Item { key: hand.key(), label: shell.tool_name(hand.key()), side, on: s.can_fine(id, hand), does: .Take { hand, once: true } })
     }
     out

@@ -518,6 +518,9 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #storage h3 { padding: var(--edge) var(--dialog-pad) 2px; }
 #storage li .side { font-variant-numeric: tabular-nums; }
 #storage li button:not(.signed, .key) { height: 24px; font-size: var(--quiet-text); }
+/* The sizes stand under each other, and the buttons end where the total does. */
+#storage h3 + ul button { min-width: 88px; margin-inline-end: calc(var(--dialog-pad) - var(--gap)); }
+#storage h3 + ul li:not(:has(button)) .side { margin-inline-end: calc(88px + var(--dialog-pad) + 2px); }
 /* The sizes stand in one column, also of the open project, which has no button. */
 #storage .tools { justify-content: flex-end; width: var(--control); }
 #storage footer { display: flex; align-items: center; flex: none; gap: var(--edge); min-height: var(--control); padding: var(--edge) var(--dialog-pad); border-top: 1px solid var(--line); }

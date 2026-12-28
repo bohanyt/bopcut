@@ -579,6 +579,16 @@ export default async function (first, check, { steps }) {
 		equal((await main()).length, 2, "clips after undo");
 	});
 
+	await check("cutting out stands among the effects of a video, people too where the person has a program for that", async () => {
+		const { x, y, height } = await page.clip("Colors");
+		await page.click(x + 20, y + height / 2);
+		await page.press("Effects", "#title");
+		await tab.locator("#settings button", { hasText: "Cut out people" }).waitFor({ timeout: 10000 });
+		await tab.locator("#settings button", { hasText: "Cut out people" }).scrollIntoViewIfNeeded();
+		await page.look("cut-out");
+		await page.key("Escape");
+	});
+
 	await check("another project takes the place of this one", async () => {
 		const other = JSON.parse(JSON.stringify(TALK));
 		other.scenes[0].tracks.overlay = [];
