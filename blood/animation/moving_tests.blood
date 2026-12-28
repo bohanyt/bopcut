@@ -192,9 +192,9 @@ test "a clip comes and goes: names, lengths, and what happens when it is too sho
     assert number(c, "box", "animation.inDuration") == 3.0
     // A side that is left out stays. Another animation takes its own time.
     assert send(mut c, "animate", r#"{"clip":"box","in":"fade"}"#) == r#"ok {"clip":"box"}"#
-    assert number(c, "box", "animation.inDuration") == -1.0 && number(c, "box", "animation.outDuration") == 1.5
+    assert number(c, "box", "animation.inDuration") == 0.3 && number(c, "box", "animation.outDuration") == 1.5
     assert send(mut c, "animate", r#"{"clip":"box","in":"none","out":"none"}"#) == r#"ok {"clip":"box"}"#
-    assert text(c, "box", "animation.in") == "none"
+    assert text(c, "box", "animation.in") == "none" && number(c, "box", "animation.inDuration") == -1.0
     for _ in 0..4 { let _ = try c.undo(.Strict) }
     assert project.save(c.project) == before
 }

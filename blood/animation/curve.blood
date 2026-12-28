@@ -57,7 +57,7 @@ pub fn shape(mut keys: Vec<project.Keyframe>, i: u64, ease: Ease, prefix: str) {
         .Line => straight(mut keys, i, "linear"),
         .Curve { x1, y1, x2, y2 } => {
             keys[i].segment = .Some("bezier")
-            keys[i].tangent = .Some("broken")
+            keys[i].tangent = .Some("flat")
             keys[i].right = .Some(project.Handle { dt: span.scale(x1), dv: change * y1 })
             keys[i + 1].left = .Some(project.Handle { dt: span.scale(x2 - 1.0), dv: change * (y2 - 1.0) })
         }
@@ -88,7 +88,7 @@ priv fn bounce(mut keys: Vec<project.Keyframe>, i: u64, from: f64, change: f64, 
         let part = keys[n + 1].time.sub(keys[n].time)
         let way = (keys[n + 1].value.number() ?? 0.0) - (keys[n].value.number() ?? 0.0)
         keys[n].segment = .Some("bezier")
-        keys[n].tangent = .Some("broken")
+        keys[n].tangent = .Some("flat")
         keys[n].right = .Some(project.Handle { dt: part.scale(1.0 / 3.0), dv: if falls { 0.0 } else { way * 2.0 / 3.0 } })
         keys[n + 1].left = .Some(project.Handle { dt: part.scale(-1.0 / 3.0), dv: if falls { way * -2.0 / 3.0 } else { 0.0 } })
     }

@@ -40,7 +40,7 @@ priv const LINES: [str; 14] = [
     r#"blend {"clip":"a1","blend":"screen"}; opacity {"clip":"a1","opacity":0.5}"#,
     r#"transition {"clip":"b1","kind":"crossfade","seconds":0.5}: into the clip after a cut; "all":true for every cut; "kind":"none" takes it away"#,
     r#"switch {"clip":"a1","effect":"blur","on":false}; order {"clip":"a1","effects":["blur","glow"]}"#,
-    r#"remove {"clip":"a1","effect":"blur"} or {"clip":"a1","mask":"ellipse"}; "all" for all of them"#,
+    r#"remove {"clip":"a1","effect":"blur"} or {"clip":"a1","mask":"ellipse"}; "all":"effects", "all":"masks", or "all":true for both"#,
     r#"read {"clip":"a1"}: what a clip has"#,
     r#"Several clips at once: "clips":["a1","a2"] in place of "clip". Settings of one kind: kinds {"of":"blur"}."#,
 ]

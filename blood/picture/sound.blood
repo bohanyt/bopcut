@@ -280,12 +280,12 @@ priv fn sound_source(media: Media, c: project.Clip) -> Option<SoundSource> {
 
 priv fn is_silent(media: Media, id: str) -> bool { if media.by_id.get_view(id) is .Some(facts) { facts.is_silent } else { false } }
 
-/// All settings but those that are in the gain or in the picture.
+/// All settings but those that are in the gain or in the picture, and the beats, which only the timeline needs.
 priv fn sound_settings(params: project.Params) -> project.Params {
     let out = project.Params.new()
     for e in params.entries_view() {
         match e.key {
-            "volume" | "muted" | "fadeIn" | "fadeOut" | "opacity" | "blendMode" | "motionBlur" => {}
+            "volume" | "muted" | "fadeIn" | "fadeOut" | "opacity" | "blendMode" | "motionBlur" | "sound.beats" => {}
             _ => if e.key == "pitch" || e.key == "audioEffect" || e.key == "audioEffectAmount" || !is_said(e.key) { out.set(e.key, e.value.clone()) },
         }
     }
