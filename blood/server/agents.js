@@ -30,6 +30,7 @@ import { Links } from "./links.js";
 import { placesOfFiles } from "./places.js";
 import { loadGuides } from "./guides.js";
 import { hdrPicture } from "./hdr.js";
+import { countChat } from "./chat.js";
 import { clicksOf, coveredIn, loudOf } from "./hear.js";
 import { heicPicture } from "./heic.js";
 import { lookAt, wantedIn } from "./look.js";
@@ -878,6 +879,21 @@ export class Agents {
 		}
 	}
 
+	/** Fetches how much was written beside these files, those of a stream nobody asked for yet, and keeps it beside the project. */
+	async #chatted(project, ids, until) {
+		for (const file of this.outside.kept(project, "media")?.files ?? []) {
+			if (!ids.includes(file.id) || !file.link || (file.kind !== "video" && file.kind !== "audio") || this.outside.chat(project, file.id)) continue;
+			// Parts of one stream share it.
+			const chat = await this.#inTime(`chat ${file.link}`, until, (how) => this.links.chat(file.link, how), { holds: 600000, says: "being fetched" });
+			const from = file.linkFrom ?? 0;
+			this.outside.setChat(project, file.id, chat?.length ? countChat(chat, from, file.linkTo ?? from + (file.duration ?? 0)) : {});
+		}
+	}
+
+	#chats(project, ids) {
+		return Object.fromEntries(ids.map((id) => [id, this.outside.chat(project, id)]).filter(([, chat]) => chat?.counts));
+	}
+
 	#loudness(project, ids) {
 		return Object.fromEntries(ids.map((id) => [id, this.outside.loud(project, id)]).filter(([, loud]) => loud));
 	}
@@ -1055,11 +1071,11 @@ export class Agents {
 				out.look = { shown: seen.shown, skipped: [...skipped, ...seen.skipped] };
 				if (seen.image) return { ...op, [OUTSIDE]: out, [SHEET]: seen.image };
 			}
-			if (things.has("loud") && op.loud === undefined && !ONLY_KNOWN.has(full)) {
-				// Without it the package goes by the words alone, and says so.
-				await this.#measured(project, this.#soundsIn(seat, full, op), until).catch((error) => {
-					if (error?.name !== "Refusal" || error.fetching) throw error;
-				});
+			if ((things.has("loud") || things.has("chat")) && !ONLY_KNOWN.has(full)) {
+				const files = this.#soundsIn(seat, full, op);
+				const works = [things.has("loud") && op.loud === undefined && this.#measured(project, files, until), things.has("chat") && this.#chatted(project, files, until)];
+				// Both go on at the same time. Without them the package goes by the words alone, and says so.
+				for (const { reason } of await Promise.allSettled(works)) if (reason && (reason.name !== "Refusal" || reason.fetching)) throw reason;
 			}
 			if (things.has("places") && op.places === undefined && Array.isArray(op.clips)) out.places = await this.#placesOf(seat, project, op, until);
 		} catch (error) {
@@ -1418,6 +1434,7 @@ export class Agents {
 			const loud = this.#loudness(project, this.#soundsIn(seat, name, sent));
 			if (Object.keys(loud).length) filled.loud = loud;
 		}
+		if (things.has("chat")) own.chat = this.#chats(project, this.#soundsIn(seat, name, sent));
 		if (things.has("heard")) filled.heard = Object.fromEntries((bin.files ?? []).filter((one) => one.heard).map((one) => [one.id, one.heard]));
 		if (things.has("files")) filled.files = (bin.files ?? []).filter((one) => one.width > 0 && one.height > 0).map(({ id, width, height }) => ({ id, width, height }));
 		const lacks = things.has("words") && sent.words === undefined;
@@ -1454,7 +1471,7 @@ export class Agents {
 	 */
 	async givenTo(project, name, fields = {}) {
 		let ready = fields;
-		if (["found", "fetched", "places", "loud"].some((thing) => this.wants.of(name).has(thing))) {
+		if (["found", "fetched", "places", "loud", "chat"].some((thing) => this.wants.of(name).has(thing))) {
 			// What takes long has a seat of its own: the page's other messages go on meanwhile.
 			ready = await this.#at(project, "page-seeks", ({ seat }) => this.#sought(seat, project, name, { ...fields, do: name }, Date.now() + Math.min(this.patience, 5000)));
 			if (ready[REFUSED]) throw Object.assign(new Refusal("call", ready[REFUSED]), { fetching: ready[FETCHING] });
