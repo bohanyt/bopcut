@@ -61,6 +61,36 @@ test "the halves of a tall cut are halves of a wide one, around the same point o
     assert close_to(set_to(clip_of(c.project, "cut2", "title"), "transform.scaleX", 1.0), 0.3164)
 }
 
+test "captions of a wide cut stay readable in a tall one, above the buttons of a phone's app" {
+    let c = talk()
+    c.project.settings.canvas = WIDE
+    let cap = project.Clip { id: "cap", name: "cap", content: .Text(.None), start: at(1.0), duration: at(1.0) }
+    cap.links.caption_of = .Some("a")
+    cap.params.set("content", .Text("hello"))
+    cap.params.set("fontSize", .Number(5.0))
+    cap.params.set("caption.maxWidth", .Number(1536.0))
+    // One line of 60 pixels, 1.2 high, on the lower edge of captions at 486.
+    cap.params.set("transform.positionY", .Number(450.0))
+    let own = cap.clone()
+    own.id = "own"
+    own.start = at(3.0)
+    own.params.set("transform.positionY", .Number(-270.0))
+    let title = cap.clone()
+    title.id = "wait"
+    title.start = at(5.0)
+    title.links.caption_of = .None
+    title.params.set("caption.maxWidth", .Number(0.0))
+    title.params.set("fit.width", .Number(1536.0))
+    c.project.scenes[0].tracks.overlay = [track_of("texts", .Text, [cap, own, title])]
+    assert copied(mut c, "9:16").starts_with("ok ")
+    let low = clip_of(c.project, "cut1", "cap")
+    assert set_to(low, "transform.scaleX", 1.0) == 1.0 && set_to(low, "fontSize", 0.0) == 5.0 && set_to(low, "caption.maxWidth", 0.0) == 810.0 && set_to(low, "transform.positionY", 0.0) == 512.0
+    // One with a place of its own keeps it as a share of the frame.
+    assert set_to(clip_of(c.project, "cut1", "own"), "transform.positionY", 0.0) == -480.0
+    let wait = clip_of(c.project, "cut1", "wait")
+    assert set_to(wait, "transform.scaleX", 1.0) == 1.0 && set_to(wait, "fit.width", 0.0) == 810.0 && set_to(wait, "transform.positionY", 0.0) == 800.0
+}
+
 test "a zoom goes along, and never shows a bar" {
     let c = talk()
     c.project.settings.canvas = TALL

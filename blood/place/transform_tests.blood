@@ -24,6 +24,11 @@ test "a setting with keyframes gets one at the second asked for, and goes along 
     assert keys(c, "box", "transform.positionX") == "0=0 2=80 4=100"
 }
 
+test "how fast a clip plays is another message, and the refusal names it" {
+    let c = alone()
+    assert send(mut c, "set", r#"{"clip":"box","rate":2}"#) == "How fast a clip plays is another message: send {\"do\":\"speed\",\"clip\":\"ID\",\"rate\":2}."
+}
+
 test "a mirrored clip stays mirrored, and a width can be a share of the frame" {
     let c = with_params("photo", [("transform.scaleX", -0.5), ("transform.scaleY", 0.8)])
     let _ = send(mut c, "set", r#"{"clip":"photo","times":2}"#)

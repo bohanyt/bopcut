@@ -21,7 +21,7 @@ Another color, and more of it taken out (0 to 100):
 The look of one clip on others: its effects, blend mode and opacity.
 {"do":"looks.copy","clip":"take","to":["next"]}
 == looks.erase
-Takes a logo or a mark out of a video or an image. "area" is the box around it: left, top, width, height, as shares of the picture from 0 to 1.
+Hides a part of the picture: a logo, a mail address, a number plate. "area" is the box around it: left, top, width, height, as shares of the picture from 0 to 1.
 {"do":"looks.erase","clip":"take","area":[0.8,0.05,0.15,0.1]}
 "fill" is around, blur, pixelate, or behind: what the video shows there at other moments, for a passer-by while the camera stands still. For one that moves add "at", the second at which the box fits, and "follow":true: the answer says what to measure.
 == looks.mask

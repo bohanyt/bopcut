@@ -196,6 +196,14 @@ test "a clip goes in between the clips of the main track, and what comes after m
     assert send(mut c, "move", r#"{"clip":"take","start":0,"insert":true,"track":"up"}"#).starts_with("\"insert\" puts a clip on the main track")
 }
 
+test "without a length a clip plays to the end of its file, and without a time the inserted ones follow each other" {
+    let c = project.Client.alone(empty())
+    assert send(mut c, "place", r#"{"media":"rec","from":2,"length":10,"id":"one","insert":true}"#) == r#"ok {"clip":"one","duration":8,"start":0}"#
+    assert send(mut c, "place", r#"{"media":"rec","rate":3,"length":10,"id":"two","insert":true}"#).starts_with(r#"ok {"clip":"two","duration":3.333"#)
+    assert send(mut c, "place", r#"{"media":"rec","duration":1,"length":10,"id":"three","insert":true}"#).starts_with(r#"ok {"clip":"three","start":11.333"#)
+    assert line_of(c.project, "one") == "one video 0-8 of rec from 2" && line_of(c.project, "two").starts_with("two video 8-11.333 of rec")
+}
+
 test "the main track starts at 0 and closes up, and a move that so changes nothing says why" {
     let c = three_parts()
     let first = send(mut c, "move", r#"{"clip":"take","start":2}"#)

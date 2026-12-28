@@ -34,8 +34,8 @@ All of them in one file? place.people.
 Makes an empty project and goes on in it. "shape": tall (1080 x 1920), wide (1920 x 1080) or square. It is the first of a list.
 {"do":"new","name":"My short","shape":"tall"}
 == place
-A new clip. A file: "media" (its id in media.list), "duration". A text: "text", "duration".
-More: "start", "from" (where in the file it begins), "track", "id", "name", "insert" (see move).
+A new clip. A file: "media" (its id in media.list), "duration" (without it to the end of the file). A text: "text", "duration".
+More: "start", "from" (where in the file it begins), "track", "id", "name". "insert":true: on the main track, at the end or at "start" between its clips.
 "fill":true covers the frame, "fill":"top" a half of it (bottom, left, right).
 "rate":2 plays it twice as fast; "duration" is the time on the timeline.
 A file not in media.list needs "kind" (image, audio), "length", and for "fill" "width" and "height".

@@ -257,5 +257,6 @@ priv fn need_names(ask: std.json.DocNode, known: Vec<str>) fails { animation.Sto
     let all = known.clone()
     for x in ["at", "sizes", "areas", "files"] { all.push(x.clone()) }
     let odd = animation.others_in(ask, all)
+    if odd.contains("rate") || odd.contains("speed") { fail animation.stop("How fast a clip plays is another message: send {\"do\":\"speed\",\"clip\":\"ID\",\"rate\":2}.") }
     if !odd.is_empty() { fail animation.stop("There is no \"${odd[0]}\" here. Send one of: ${std.text.join(known, ", ")}.") }
 }
