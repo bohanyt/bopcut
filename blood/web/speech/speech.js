@@ -1,0 +1,254 @@
+// Hears what `text.hear` asks for: gets the model from the server, reads the sound in parts, has the worker
+// listen, and gives the words to the project part by part. So what was heard before a stop is kept, and the
+// next time goes on from there. README.md has the calls.
+import { levels } from "./loudness.js";
+import { RATE } from "./model.js";
+
+/** So much sound is read at once, in seconds. */
+const STRETCH = 600;
+/** The steps of the loudness: for finding speech, and for the edges of words. */
+const COARSE = 0.05;
+const FINE = 0.01;
+/** The language is taken from so many parts with speech. */
+const VOTES = 3;
+
+/** Why nothing more is heard: `code` is "stopped", "away", "full", "model" or "broken". */
+export class Unheard extends Error {
+	constructor(code, why) {
+		super(why);
+		this.name = "Unheard";
+		this.code = code;
+	}
+}
+
+export class Speech {
+	/**
+	 * - `rules(name, fields)`: sends `text.NAME` to the module and answers its values.
+	 * - `sound(file, from, until, signal)`: that sound as a Float32Array (sound.js).
+	 * - `keep(file, words, heard)`: `media.words` with `"heard"`.
+	 * - `start()`: a new worker. `models`: the address of the models.
+	 */
+	constructor({ rules, sound, keep, start = () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }), models = "/models/speech", fetch = globalThis.fetch.bind(globalThis), pause = 500 }) {
+		Object.assign(this, { rules, sound, keep, start, models, fetch, pause });
+	}
+
+	/** What is heard now, or null. */
+	now = null;
+
+	/**
+	 * Hears `hear`, the list of `text.hear`. `told(state)` is called as it goes on:
+	 * `{ stage: "model", part, bytes, of, left }`, `{ stage: "start" }`, then
+	 * `{ stage: "listen", file, name, done, of, left }`, all in seconds or bytes.
+	 *
+	 * Answers `{ done, stop }`. `done` is `{ heard, words, failed: [{ media, name, why }] }`, and fails with
+	 * `Unheard`. One thing at a time: a second call while the first one runs is refused.
+	 */
+	listen({ hear, language = "", model = "small", told = () => {} }) {
+		if (this.now) throw new Unheard("broken", "The editor is listening already.");
+		const ending = new AbortController();
+		const run = new Run(this, { hear, language, model, told, signal: ending.signal });
+		const stop = () => ending.abort(new Unheard("stopped", "Stopped."));
+		const done = run.all().finally(() => {
+			run.close();
+			this.now = null;
+		});
+		this.now = { done, stop };
+		return this.now;
+	}
+}
+
+class Run {
+	#asked = new Map();
+	#next = 1;
+
+	constructor(speech, asked) {
+		Object.assign(this, asked);
+		this.speech = speech;
+		this.done = 0;
+		this.of = asked.hear.reduce((sum, { from, until }) => sum + until - from, 0);
+	}
+
+	async all() {
+		const { hear, signal } = this;
+		await this.#model();
+		this.told({ stage: "start" });
+		this.worker = this.speech.start();
+		this.worker.onmessage = ({ data }) => this.#answered(data);
+		this.worker.onerror = (event) => this.#fail(new Unheard("broken", event?.message || "The speech model stopped."));
+		signal.addEventListener("abort", () => this.#fail(signal.reason), { once: true });
+		signal.throwIfAborted();
+		await this.#ask("load", { from: new URL(`${this.speech.models}/`, globalThis.location?.href ?? "http://localhost/").href, name: this.model }).catch((error) => {
+			throw error instanceof Unheard ? error : new Unheard("model", `The speech model does not run here: ${error.message}`);
+		});
+		this.began = performance.now();
+		const got = { heard: 0, words: 0, failed: [] };
+		for (const row of hear) {
+			const before = this.done;
+			this.file = row;
+			try {
+				got.words += await this.#file(row);
+				got.heard += row.until - row.from;
+			} catch (error) {
+				signal.throwIfAborted();
+				if (error instanceof Unheard) throw error;
+				got.failed.push({ media: row.media, name: row.name ?? row.media, why: error.message });
+			}
+			this.done = before + row.until - row.from;
+			this.#tell();
+		}
+		return got;
+	}
+
+	close() {
+		this.worker?.terminate();
+		this.#fail(new Unheard("stopped", "Stopped."));
+	}
+
+	/** Has the server fetch the model, and waits for it. */
+	async #model() {
+		const { signal, speech, model } = this;
+		for (let first = true; ; first = false) {
+			let answer;
+			try {
+				answer = await speech.fetch(`${speech.models}/${encodeURIComponent(model)}`, { method: "POST", signal, headers: { "content-type": "application/json" }, body: JSON.stringify(first ? { go: true } : {}) });
+			} catch (error) {
+				signal.throwIfAborted();
+				throw new Unheard("away", `The editor's server does not answer: ${error.message}`);
+			}
+			const said = await answer.json().catch(() => ({}));
+			if (answer.status === 200) return;
+			if (answer.status !== 202) throw new Unheard({ full: "full", away: "away" }[said.kind] ?? "model", said.why ?? "The speech model can't be fetched.");
+			this.told({ stage: "model", ...said.fetching });
+			await this.#wait(speech.pause);
+		}
+	}
+
+	#wait(time) {
+		const { signal } = this;
+		return new Promise((done, fail) => {
+			const end = () => {
+				clearTimeout(clock);
+				fail(signal.reason);
+			};
+			const clock = setTimeout(() => {
+				signal.removeEventListener("abort", end);
+				done();
+			}, time);
+			if (signal.aborted) end();
+			else signal.addEventListener("abort", end, { once: true });
+		});
+	}
+
+	/** Asks the worker. The sound is copied, so that the page keeps its own. */
+	#ask(what, fields) {
+		return new Promise((done, fail) => {
+			const id = this.#next++;
+			this.#asked.set(id, { done, fail });
+			this.worker.postMessage({ id, do: what, ...fields });
+		});
+	}
+
+	#answered({ id, ok, got, why }) {
+		const asked = this.#asked.get(id);
+		this.#asked.delete(id);
+		if (ok) asked?.done(got);
+		else asked?.fail(Error(why));
+	}
+
+	#fail(error) {
+		for (const { fail } of this.#asked.values()) fail(error);
+		this.#asked.clear();
+	}
+
+	#tell(more = 0) {
+		const done = Math.min(this.of, this.done + more);
+		const took = (performance.now() - this.began) / 1000;
+		this.told({ stage: "listen", file: this.file.media, name: this.file.name ?? this.file.media, done, of: this.of, ...(done > 5 && took > 2 && { left: Math.round(((this.of - done) / done) * took) }) });
+	}
+
+	/** One entry of `hear`. Answers how many words there were. */
+	async #file({ media, from, until }) {
+		const { speech, signal } = this;
+		const file = { language: this.language, votes: 0, chances: new Map(), spent: 0, words: 0 };
+		for (let at = from; at < until - 0.01; ) {
+			this.#tell(at - from);
+			const end = Math.min(until, at + STRETCH);
+			const sound = await speech.sound(media, at, end, signal);
+			const real = Math.min(end, at + sound.length / RATE);
+			// The file is shorter than somebody said.
+			if (real - at < 0.05) {
+				await speech.keep(media, [], [[at, until]]);
+				break;
+			}
+			let parts = await this.#parts(file, sound, at, real, until - from);
+			// A sentence at the end of this stretch goes on in the next one.
+			const goesOn = real === end && end < until && parts.length > 1 && parts.at(-1).until > real - 1;
+			const next = goesOn ? parts.at(-1).from : real < end ? until : end;
+			if (goesOn) parts = parts.slice(0, -1);
+			await this.#language(file, sound, at, parts);
+			let quiet = at;
+			for (const part of parts) {
+				if (part.from > quiet) await speech.keep(media, [], [[quiet, part.from]]);
+				await this.#write(file, media, sound, at, part);
+				quiet = part.until;
+				this.#tell(quiet - from);
+			}
+			if (next > quiet) await speech.keep(media, [], [[quiet, next]]);
+			at = next;
+		}
+		return file.words;
+	}
+
+	/** The parts of a stretch in which somebody speaks, by the rules of `text.speech`. */
+	async #parts(file, sound, from, until, length) {
+		const loud = levels(sound, RATE, COARSE);
+		const doubts = [];
+		for (;;) {
+			this.signal.throwIfAborted();
+			const { ask, write } = await this.speech.rules("speech", { from, until, step: COARSE, levels: loud, length, spent: file.spent, doubts, ...(file.never && { asks: false }) });
+			if (!ask) return write ?? [];
+			for (const [a, b] of ask) {
+				const began = performance.now();
+				const { nobody } = await this.#ask("doubt", { sound: cut(sound, from, a, b) });
+				file.spent += (performance.now() - began) / 1000;
+				// This model never says it.
+				if (nobody === null) {
+					file.never = true;
+					break;
+				}
+				doubts.push([a, b, Number.isFinite(nobody) ? nobody : null]);
+			}
+		}
+	}
+
+	/** Finds the language from the first parts in which somebody speaks, unless a person said it. */
+	async #language(file, sound, from, parts) {
+		if (file.language || !parts.length) return;
+		for (const { hear: [a, b] } of parts) {
+			if (file.votes >= VOTES) break;
+			const { languages } = await this.#ask("doubt", { sound: cut(sound, from, a, b) });
+			for (const [code, chance] of languages) file.chances.set(code, (file.chances.get(code) ?? 0) + chance * (b - a));
+			file.votes += 1;
+		}
+		const [best] = [...file.chances].sort((a, b) => b[1] - a[1]);
+		file.found = best?.[0] ?? "en";
+		if (file.votes >= VOTES) file.language = file.found;
+	}
+
+	async #write(file, media, sound, from, { from: start, until, hear: [a, b] }) {
+		const own = cut(sound, from, a, b);
+		const { words, sure } = await this.#ask("write", { sound: own, language: file.language || file.found });
+		// It is asked only in doubt: the answer costs as much as the words.
+		const nobody = sure < -1 && !file.never ? (await this.#ask("doubt", { sound: own })).nobody : 0;
+		const clean = await this.speech.rules("heard", {
+			from: start, until, hear: [a, b], step: FINE, levels: levels(own, RATE, FINE),
+			segments: [{ nobody: nobody ?? 0, sure, words: words.map(([text, s, e]) => [text, round(a + s), round(a + e)]) }],
+		});
+		this.signal.throwIfAborted();
+		await this.speech.keep(media, clean.words, clean.heard);
+		file.words += clean.words.length;
+	}
+}
+
+const round = (x) => Math.round(x * 1000) / 1000;
+const cut = (sound, from, a, b) => sound.slice(Math.round((a - from) * RATE), Math.round((b - from) * RATE));

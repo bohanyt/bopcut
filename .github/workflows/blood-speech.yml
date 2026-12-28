@@ -1,0 +1,76 @@
+name: Blood speech
+
+# How many words the speech models get right, how near their seconds are, and how fast they are, in Chrome
+# with the worker the editor uses (blood/web/speech). It measures; only what does not run fails.
+on:
+  workflow_dispatch:
+  push:
+    branches: [blood-model]
+    paths: ['blood/check/speech/**', 'blood/web/speech/model.js', 'blood/web/speech/worker.js', 'blood/web/speech/get.mjs', '.github/workflows/blood-speech.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-speech-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: blood/check/speech
+
+jobs:
+  measure:
+    name: speech, ${{ matrix.size }} on ${{ matrix.set }}${{ matrix.noise && ' with noise' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [small, base]
+        set: [id_id, en_us]
+        noise: ['']
+        include:
+          - { size: small, set: id_id, noise: noise }
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Fetch what is needed
+        env:
+          SIZE: ${{ matrix.size }}
+          SET: ${{ matrix.set }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          node ../../web/speech/get.mjs &
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0 &
+          pip install --quiet --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple torch==2.5.1+cpu torchaudio==2.5.1+cpu 'numpy<2.3' &
+          case $SIZE in small) at=65caa70f294b46e1c33ff820aae6b16d048ab818;; base) at=608c49e61301901684bc36cac8f74b95ff6b5a8e;; esac
+          to=$RUNNER_TEMP/models/$SIZE; mkdir -p "$to/onnx"
+          for file in config.json generation_config.json preprocessor_config.json tokenizer.json tokenizer_config.json onnx/encoder_model_quantized.onnx onnx/decoder_model_merged_quantized.onnx; do
+            curl -sSfL --retry 5 -o "$to/$file" "https://huggingface.co/onnx-community/whisper-${SIZE}_timestamped/resolve/$at/$file"
+          done
+          node clips.mjs "$RUNNER_TEMP/clips" "$SET" 100
+          wait
+          ls -l "$to" "$to/onnx" ../../web/speech/lib
+
+      - name: The seconds of the words
+        run: python3 times.py "$RUNNER_TEMP/clips"
+
+      - name: Hear them
+        env:
+          PLAYWRIGHT: ${{ runner.temp }}/driver/node_modules/playwright-core/index.mjs
+          SIZE: ${{ matrix.size }}
+          SET: ${{ matrix.set }}
+          NOISE: ${{ matrix.noise }}
+        run: node measure.mjs "$RUNNER_TEMP/clips" "$RUNNER_TEMP/models" "$SIZE" "${SET%_*}" $NOISE
+
+      - name: Keep what was heard
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: heard-${{ matrix.size }}-${{ matrix.set }}${{ matrix.noise }}
+          path: ${{ runner.temp }}/clips/result.json
+          retention-days: 14
