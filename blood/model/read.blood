@@ -123,7 +123,7 @@ priv fn read_clip(ask: std.json.DocNode, s: project.Scene, c: project.Clip) -> f
     let told: Vec<str> = []
     for e in c.params.entries_view() { if setting_for(c, e.key).is_some() { told.push(e.key.clone()) } }
     for a in c.animations {
-        let key = if a.path.starts_with("params.") { a.path[7..].to_owned() } else { a.path.clone() }
+        let key = if a.path.starts_with("params.") { a.path[7..] } else { a.path.clone() }
         if setting_for(c, key).is_some() && !told.contains(key) { told.push(key) }
     }
     for key in told {

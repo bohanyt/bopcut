@@ -56,7 +56,8 @@ priv fn scene_of_clips(ask: std.json.DocNode, p: project.Project) -> feature.Rep
     let who = called_so(ask, p)?
     let how = animation.how_of(ask, p)?
     let names = timeline.Ids.new("${who.id}-part-")
-    let edits = timeline.make_compound(p, host, how, mut names, ids, .Some(who.name.clone()), animation.field_text(ask, "now")? ?? "") catch { why => fail animation.stopped(why, s) }
+    let now = animation.field_text(ask, "now")? ?? ""
+    let edits = timeline.make_compound(p, host, how, mut names, ids, .Some(who.name.clone()), now) catch { why => fail animation.stopped(why, s) }
     let inside = ""
     let long = tempo.Time.ZERO
     for e in edits { if e is .InsertScene { scene, .. } {

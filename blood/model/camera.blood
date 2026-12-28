@@ -71,7 +71,7 @@ priv fn camera(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
         }
         .Room { scene, camera: named } => {
             let s = p.scene(scene) ?? fail animation.stop(animation.NO_SCENE)
-            let there = if named is .Some(id) { .Some(id.clone()) } else { shown_of(s, CAMERA, tempo.Time.seconds(animation.number_in(ask, "at", 0.0, 1000000.0)? ?? 0.0)) }
+            let there: Option<str> = if named is .Some(id) { .Some(id.clone()) } else { shown_of(s, CAMERA, tempo.Time.seconds(animation.number_in(ask, "at", 0.0, 1000000.0)? ?? 0.0)) }
             if there is .Some(id) {
                 animation.need_unlocked(s, [id.clone()])?
                 let old = s.clip(id) ?? fail animation.stop(clips_line(p))
@@ -142,7 +142,7 @@ priv const MOVES: str = "in, out, orbit-left, orbit-right, rise, sink"
 
 /// A slow move over the span, or over the whole clip. `"by"` says how much: degrees, or a share of the distance.
 priv fn travel(ask: std.json.DocNode, mut c: project.Clip, name: str) fails { animation.Stop } {
-    let (key, usual) = match name {
+    let picked: (str, f64) = match name {
         "in" => ("cameraDistance", 0.12),
         "out" => ("cameraDistance", -0.14),
         "orbit-left" => ("cameraOrbit", -24.0),
@@ -151,6 +151,8 @@ priv fn travel(ask: std.json.DocNode, mut c: project.Clip, name: str) fails { an
         "sink" => ("cameraElevation", -14.0),
         _ => fail animation.stop("There is no move \"${name}\". Send one of: ${MOVES}."),
     }
+    let key = picked.0.clone()
+    let usual = picked.1
     let far = key == "cameraDistance"
     let sent = animation.number_in(ask, "by", 0.0, if far { 0.95 } else { 720.0 })?
     let by = if sent is .Some(x) { if usual < 0.0 { 0.0 - x } else { x } } else { usual }
