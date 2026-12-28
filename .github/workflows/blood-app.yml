@@ -110,7 +110,7 @@ jobs:
 
       - name: Start it on Linux
         run: |
-          sh "$GITHUB_WORKSPACE/blood/check/install.sh" ffmpeg
+          sh "$GITHUB_WORKSPACE/blood/check/install.sh" ffmpeg mesa-vulkan-drivers libvulkan1
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
           mkdir "$RUNNER_TEMP/a place" && tar -xzf "$RUNNER_TEMP/bopcut-next-linux-x64.tar.gz" -C "$RUNNER_TEMP/a place"
           export BOPCUT_NEXT_DATA="$RUNNER_TEMP/data" BROWSER=none
@@ -120,8 +120,11 @@ jobs:
           at=$(sed -n 's|.*The editor is at \(http://[0-9.:]*\)/.*|\1|p' "$RUNNER_TEMP/start.log")
           ffmpeg -v error -nostdin -f lavfi -i testsrc2=s=1280x720:r=30:d=6 -f lavfi -i sine=440:d=6 -c:v libx264 -pix_fmt yuv420p -g 30 -c:a aac -movflags +faststart "$RUNNER_TEMP/film.mp4"
           # There is no graphics card: the browser draws with a program in its place.
-          FILM="$RUNNER_TEMP/film.mp4" CHROME_ARGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=swiftshader --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist" \
-            PLAYWRIGHT="$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs" node blood/check/app/page.mjs "$at" "$RUNNER_TEMP/pictures"
+          export PLAYWRIGHT="$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs"
+          export CHROME_ARGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=swiftshader --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist"
+          FILM="$RUNNER_TEMP/film.mp4" node blood/check/app/page.mjs "$at" "$RUNNER_TEMP/pictures"
+          # A file of three.js that is not in the package is seen here: the 3D scene looks as in the picture that is kept.
+          node blood/check/app/space.mjs "$at" "$RUNNER_TEMP/pictures"
 
       - name: Remove it, and keep the projects
         run: |
