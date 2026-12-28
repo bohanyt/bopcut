@@ -129,5 +129,5 @@ test "a place that jumps in one direction while it glides in the other does so i
     ], .Strict)
     let was = clip(c, "bg")
     let _ = send(mut c, "scene", r#"{"clips":["robot","bg"],"id":"stage"}"#)
-    for time in [0.0, 0.4, 0.99, 1.0, 1.7, 3.2, 4.0] { assert close_to(pictured(c, "bg", time), now_of(was, "transform.positionX", seconds(time)), now_of(was, "transform.positionY", seconds(time)), 1.0) }
+    for time in [0.0f64, 0.4, 0.99, 1.0, 1.7, 3.2, 4.0] { assert close_to(pictured(c, "bg", time), now_of(was, "transform.positionX", seconds(time)), now_of(was, "transform.positionY", seconds(time)), 1.0) }
 }

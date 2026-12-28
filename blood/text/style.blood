@@ -154,26 +154,32 @@ priv fn restyle(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let ids = texts_of(ask, s)?
     let asked = asked_look(ask, p, "")?
     if asked.name.is_empty() && asked.own.is_empty() { fail stop("Send \"style\" with a name (${std.text.join(all_styles(p), ", ")}), or settings, as {\"size\":7,\"color\":\"#ffffff\"}.") }
-    let edits: Vec<project.Edit> = []
     let look = asked.look.clone()
     wear(mut look, asked.own, false)
     if !asked.name.is_empty() { look.set(WORN, .Text(asked.name.clone())) }
-    let frame = frame_of(p, s)
-    for id in ids {
-        let c = s.clip(id) ?? continue
-        edits.append_move(look_edits(s, c, look, !asked.name.is_empty()))
-        if look.get_view(DOWN).is_some() { continue }
-        // Larger letters go up from the lower edge.
-        let new = c.to_owned()
-        wear(mut new.params, look, !asked.name.is_empty())
-        stay_low(c, mut new, frame)
-        if new.params.number(DOWN) is .Some(y) { if c.params.number(DOWN) != .Some(y) { edits.push(project.Edit.set_param(s.id, c.id, DOWN, .Some(.Number(y)))) } }
-    }
+    let edits = dressed(p, s, ids, look, !asked.name.is_empty())
     let v = feature.Values.new()
     v.count("texts", ids.len())
     if !asked.name.is_empty() { v.text("style", asked.name) }
     if ids.len() == 1 { return step(ask, p, "Style", move edits, v)? }
     step_where_free(ask, p, "Style", move edits, move v)?
+}
+
+/// The edits that put `look` on these texts: with `whole` in place of the look they have.
+priv fn dressed(p: project.Project, s: project.Scene, ids: Vec<str>, look: project.Params, whole: bool) -> Vec<project.Edit> {
+    let edits: Vec<project.Edit> = []
+    let frame = frame_of(p, s)
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        edits.append_move(look_edits(s, c, look, whole))
+        if look.get_view(DOWN).is_some() { continue }
+        // Larger letters go up from the lower edge.
+        let new = c.to_owned()
+        wear(mut new.params, look, whole)
+        stay_low(c, mut new, frame)
+        if new.params.number(DOWN) is .Some(y) { if c.params.number(DOWN) != .Some(y) { edits.push(project.Edit.set_param(s.id, c.id, DOWN, .Some(.Number(y)))) } }
+    }
+    edits
 }
 
 /// The names there are, and the one new captions get.

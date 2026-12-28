@@ -33,6 +33,7 @@ Texts, their look, captions from the words of a recording, subtitle files and te
 | `text.templates` | `group` | The templates and their fields |
 | `text.template` | `template`, `start`, `duration`, `id`, `track`, fields | Places one, filled in |
 | `text.fields` | `clip` | What a template says now |
+| `text.panel`, `text.press`, `text.typed` | see `contracts/features.md`, "A panel" | The Text tab. For the page, not for agents |
 | `text.fill` | `clip`, fields, `duration`, `fit` | Fills it in, makes it longer or shorter, lays it out again for another frame |
 
 Every message may name a `scene`. `"over":true` changes what a person set, `"person":true` makes the step a person's.
@@ -44,6 +45,10 @@ Every message may name a `scene`. `"over":true` changes what a person set, `"per
 **Captions** end after `count` words, at the end of a sentence and at a pause of half a second. One that nothing follows stays at least 0.8 s. They belong to their recording and follow it. Their lower edge is 0.45 of the frame's height below its middle, 0.3 in a tall frame, however many lines they have, until somebody gives them a `y`. How many lines that is, is worked out from about how wide bold letters are (`low.blood`), since nobody measures letters here: near the edge of a line it can be one off.
 
 **Saved styles** are in the project, on a text (`text.saved.NAME`), and go when that text goes. The project has no place of its own for the data of a package.
+
+## The Text tab
+
+`panel.blood` says what stands in it, `press.blood` what a press does: the step of a message, as a person's. In the bin: a text, a title, captions, styles, templates. In the settings, while a text is selected: its words, font, size, color, place, styles, how it comes and goes, and the rest behind "more". What changes the look of a caption changes all captions of its track, but those a person switched to "Change only this caption" (`text.alone` on the clip). "Add captions" reads `"words"`, the words of each file by the file's id.
 
 ## What is held by a test
 
@@ -71,6 +76,7 @@ Every message may name a `scene`. `"over":true` changes what a person set, `"per
 | Longer and shorter, start and end kept | `template_tests` "a template gets longer" |
 | A template that was very short is whole again (#2281) | `template_tests` "a short template is whole again" |
 | Another frame | `template_tests` "a template is laid out again" |
+| The Text tab: what it shows, and each press | `panel_tests` |
 | The guides for agents | `guide_tests` runs each of their lines |
 | Refusals in one line, and nothing stops the module | the tests "refusals of …", `template_tests` "no message stops the module" |
 
