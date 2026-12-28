@@ -37,7 +37,7 @@ export type AgentPlace = {
 type Place = { on?: string; point: Point; its: Point; width?: number; at?: number };
 
 /** What is known beside the timeline: how large pictures are. */
-export type PlaceFacts = { canvas: Size; sizeOf?: (mediaId: string) => Size | undefined; isModel?: (mediaId: string) => boolean };
+export type PlaceFacts = { canvas: Size; sizeOf?: (mediaId: string) => Size | undefined; isModel?: (mediaId: string) => boolean; /** What measures text; by default the browser's. */ textContext?: CanvasRenderingContext2D };
 /** Where it landed: its point in fractions of the frame, how large its whole picture is there (canvas pixels), and the part of the frame that takes, [x, y, width, height]. */
 export type Placed = { on?: string; at: number; x: number; y: number; width: number; height: number; area: number[] };
 
@@ -71,7 +71,7 @@ const STILL: Pose = { x: 0, y: 0, z: 0, rotate: 0, rotateX: 0, rotateY: 0, scale
 const nameOf = (clip: TimelineElement) => clip.agentId ?? clip.name;
 
 /** A clip's whole picture at scale 1: its size in canvas pixels, and how far its middle is from the clip's place. `shown`: the part a cropping box leaves. */
-function pictureOf(clip: TimelineElement, localTime: number, { canvas, sizeOf, isModel }: PlaceFacts): Size & { middle: Point; shown: Size } {
+function pictureOf(clip: TimelineElement, localTime: number, { canvas, sizeOf, isModel, textContext }: PlaceFacts): Size & { middle: Point; shown: Size } {
 	const mediaId = (clip as { mediaId?: unknown }).mediaId;
 	if (typeof mediaId === "string" && isModel?.(mediaId)) throw new Error(`${nameOf(clip)} is a 3D model, which has no picture with points; place it with its params and attachTo`);
 	if ((clip.type === "image" || clip.type === "video") && typeof mediaId === "string") {
@@ -87,7 +87,7 @@ function pictureOf(clip: TimelineElement, localTime: number, { canvas, sizeOf, i
 		...rest, hidden: false, params: { ...clip.params, ...Object.fromEntries(Object.entries(POSE_PATHS).map(([key, path]) => [path, STILL[key as keyof Pose]])) },
 		animations: animations && Object.fromEntries(Object.entries(animations).filter(([path]) => !own.includes(path))),
 	} as unknown as TimelineElement;
-	const bounds = getElementBounds({ element: still, canvasSize: canvas, localTime, includeCompound: true });
+	const bounds = getElementBounds({ element: still, canvasSize: canvas, localTime, includeCompound: true, textContext });
 	if (!bounds?.width || !bounds.height) throw new Error(`${nameOf(clip)} has no picture to place by; only clips that show something have one`);
 	const size = { width: bounds.width, height: bounds.height };
 	return { ...size, shown: size, middle: { x: bounds.cx - canvas.width / 2, y: bounds.cy - canvas.height / 2 } };
@@ -116,15 +116,21 @@ function largestAt(clip: TimelineElement, localTime: number): number {
 	return times.reduce((best, time) => (size(time) > size(best) + 1e-9 ? time : best), localTime);
 }
 
-/** The moment (ticks of the timeline) at which the clip is put there, and whether both clips show then. */
-export function placeMoment({ clip, holder, at, label }: { clip: TimelineElement; holder?: TimelineElement; at?: number; label: string }): { time: number; together: boolean } {
+/**
+ * The moment (ticks of the timeline) at which the clip is put there, whether both clips show then, and which of
+ * `holders` (the pieces of a split clip, or the one it is put on) it follows then, as attach/follow takes it.
+ */
+export function placeMoment({ clip, holders, at, label }: { clip: TimelineElement; holders: readonly TimelineElement[]; at?: number; label: string }): { time: number; together: boolean; holder?: TimelineElement } {
+	const pieces = [...holders].sort((one, other) => one.startTime - other.startTime), last = pieces.at(-1);
 	const end = ({ startTime, duration }: TimelineElement) => startTime + duration;
-	const from = Math.max(clip.startTime, holder?.startTime ?? 0), to = Math.min(end(clip), holder ? end(holder) : Number.POSITIVE_INFINITY);
+	const first = pieces.find((piece) => end(piece) > clip.startTime) ?? last;
+	const from = Math.max(clip.startTime, first?.startTime ?? 0), to = Math.min(end(clip), last ? Math.max(...pieces.map(end)) : Number.POSITIVE_INFINITY);
+	const then = (time: number) => ({ time, holder: pieces.findLast(({ startTime }) => startTime <= time) ?? pieces[0] });
 	const second = (ticks: number) => Math.round((ticks / TICKS_PER_SECOND) * 100) / 100;
-	if (at === undefined) return from < to ? { time: from, together: true } : { time: clip.startTime, together: false };
+	if (at === undefined) return from < to ? { ...then(from), together: true } : { ...then(clip.startTime), together: false };
 	const time = Math.round(at * TICKS_PER_SECOND);
-	if (time < from || time > to) throw new Error(`place: at ${at} is not a second at which ${from < to ? `${holder ? "both clips show" : "it shows"}; that is from ${second(from)} to ${second(to)}` : "both clips show; they never do"} (${label})`);
-	return { time, together: true };
+	if (time < from || time > to) throw new Error(`place: at ${at} is not a second at which ${from < to ? `${last ? "both clips show" : "it shows"}; that is from ${second(from)} to ${second(to)}` : "both clips show; they never do"} (${label})`);
+	return { ...then(time), together: true };
 }
 
 /**

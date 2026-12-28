@@ -340,10 +340,11 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 			} };
 		},
 	});
+	const textContext = createCanvas(1, 1).getContext("2d") as unknown as CanvasRenderingContext2D;
 	const outcome = computeAgentDraft({
 		scenes: before, rootSceneId: scene.id, ops, mediaFor: (element) => loaded.get(element),
 		atomic: draft.atomic === true, onConflict: draft.onConflict, base,
-		sizeOf,
+		sizeOf, textContext,
 		isModel: (id) => isModelFile({ name: assets.get(id)?.diskFile ?? "" }),
 		mediaType: (id) => {
 			const asset = assets.get(id);
@@ -383,7 +384,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 		before: { root: scene, scenes: before }, after: { root: rootAfter, scenes: outcome.scenes },
 		// The stored type is the editor's media type.
 		assets: media as ReviewMedia[], canvas, fps: frameRateToFloat(project.settings.fps), background: project.settings.background,
-		measure: createCanvas(1, 1).getContext("2d") as unknown as CanvasRenderingContext2D,
+		measure: textContext,
 	}) : [];
 	return finish({
 		ok: true, applied: true, saved: true, savedAt: new Date().toISOString(), seq: posted.seq, ...(kept && { versionBefore: kept.version.id }), ...(!change.length && { timelineChanged: false }),

@@ -51,20 +51,23 @@ export function attachAgentClips(scenes: TScene[], links: readonly PendingAttach
 		if (to !== null && !holder) throw new Error(`${place?.on === undefined ? "attachTo" : "place"}: no clip ${to} on this timeline (${link.label})`);
 		// Put somewhere in the frame, it goes on following what it did.
 		const stays = place && attachTo === undefined && place.on === undefined ? clips.find(({ id }) => id === link.elementId)?.attachedTo?.to : undefined;
-		return { ...link, at, place, holder: holder?.id ?? stays?.[0], stays };
+		return { ...link, at, place, holders: holder ? [holder.id] : stays ?? [], stays };
 	});
 	while (waiting.length > 0) {
 		// Where a clip is at a moment depends on what it follows itself. In a circle the first one finds out.
-		const next = Math.max(0, waiting.findIndex(({ holder }) => !waiting.some(({ elementId }) => elementId === holder)));
-		const [{ sceneId, elementId, at, place, holder, stays, label }] = waiting.splice(next, 1);
+		const next = Math.max(0, waiting.findIndex(({ holders }) => !waiting.some(({ elementId }) => holders.includes(elementId))));
+		const [{ sceneId, elementId, at, place, holders, stays, label }] = waiting.splice(next, 1);
 		const scene = list.find(({ id }) => id === sceneId)!;
 		const { tracks } = scene;
 		const space = scene.space === "3d";
 		const clips = clipsOf(tracks);
 		const clip = clips.find(({ id }) => id === elementId)!;
-		const followed = clips.find(({ id }) => id === (holder ?? clip.attachedTo?.to[0]));
+		const named = holders.flatMap((id) => clips.find((each) => each.id === id) ?? []);
+		// Of a clip that was split, the piece it follows at that moment.
+		const moment = place && placeMoment({ clip, holders: named, at, label });
+		const followed = moment ? moment.holder : named[0] ?? clips.find(({ id }) => id === clip.attachedTo?.to[0]);
+		const holder = holders.length > 0 ? followed?.id ?? holders[0] : undefined;
 		const both = followed && Math.max(clip.startTime, followed.startTime);
-		const moment = place && placeMoment({ clip, holder: holder === undefined ? undefined : followed, at, label });
 		const time = moment ? moment.time : at !== undefined ? Math.round(at * TICKS_PER_SECOND)
 			: followed && both! < Math.min(clip.startTime + clip.duration, followed.startTime + followed.duration) ? both! : clip.startTime;
 		if (!hasPlace(clip)) throw new Error(`attachTo: ${FAILURES.noPlace} (${label})`);

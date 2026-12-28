@@ -5,6 +5,7 @@ import path from "node:path";
 import { createCanvas, type Canvas, loadImage, type SKRSContext2D } from "@napi-rs/canvas";
 import { takeOrientation, uprightTransform } from "@/media/exif-turn";
 import { lookAtMedia, parseLook } from "./look-media-server";
+import { pictureSize } from "./picture-header";
 import { drawSheet, guideLines, layoutSheet, seeThrough, shortened } from "./media-sheet";
 
 
@@ -56,6 +57,8 @@ afterAll(() => fs.rm(root, { recursive: true, force: true }));
 test("the arguments: names, seconds for videos only, and what is wrong with others", () => {
 	expect(parseLook({ files: "a.jpg" })).toEqual({ files: [{ file: "a.jpg" }], grid: false });
 	expect(parseLook({ files: ["a.jpg", { file: "b.mp4", at: [1, 2.5] }], grid: true }).files).toEqual([{ file: "a.jpg" }, { file: "b.mp4", at: 1 }, { file: "b.mp4", at: 2.5 }]);
+	// Whether these are videos shows once they are found.
+	expect(parseLook({ files: ["img-1", "clip-1"], at: [1, 2] }).files).toEqual([{ file: "img-1", ifMoving: [1, 2] }, { file: "clip-1", ifMoving: [1, 2] }]);
 	expect(parseLook({ files: ["a.jpg", "b.mp4"], at: 3 }).files).toEqual([{ file: "a.jpg" }, { file: "b.mp4", at: 3 }]);
 	expect(() => parseLook({})).toThrow('such as {"files": ["photo.jpg"');
 	expect(() => parseLook({ files: [{ path: "a.jpg" }] })).toThrow("Pass files");
@@ -96,6 +99,111 @@ test("a sheet has every file with its number, name and real size, and leaves out
 	near(shown.at(layout.cells[0].left + 3, layout.cells[0].top + 6), [255, 216, 77]);
 	await expect(look({ files: ["song.mp3"] })).rejects.toThrow("song.mp3: It is a sound: it has no picture.");
 	await expect(look({ files: ["song.mp3", "gone.png"] })).rejects.toThrow("None of the files can be shown.");
+});
+
+/** The start of a picture file that says it is enormous. */
+const huge: Record<string, Buffer> = (() => {
+	const le = (size: number, ...values: [number, number, (16 | 24 | 32)?][]) => { const out = Buffer.alloc(size); for (const [at, value, bits = 32] of values) out.writeUIntLE(value, at, bits / 8); return out; };
+	const riff = (kind: string, body: Buffer, length = body.length) => { const head = le(20, [4, body.length + 12], [16, length]); head.write("RIFF", 0, "latin1"); head.write(`WEBP${kind}`, 8, "latin1"); return Buffer.concat([head, body]); };
+	const box = (kind: string, ...parts: Buffer[]) => { const body = Buffer.concat(parts), head = Buffer.alloc(8); head.writeUInt32BE(body.length + 8, 0); head.write(kind, 4, "latin1"); return Buffer.concat([head, body]); };
+	const ispe = (side: number) => { const body = Buffer.alloc(12); body.writeUInt32BE(side, 4); body.writeUInt32BE(side, 8); return box("ispe", body); };
+	const gif = le(40, [6, 16000, 16], [8, 16000, 16], [13, 0x2c, 16]); gif.write("GIF89a", 0, "latin1");
+	const bmp = le(60, [14, 40], [18, 16000], [22, 2 ** 32 - 16000]); bmp.write("BM", 0, "latin1");
+	// 14 bits of the width less one, then 14 of the height less one.
+	const lossless = le(12, [1, 15999 + 15999 * 2 ** 14]); lossless[0] = 0x2f;
+	const lossy = le(12, [6, 16000, 16], [8, 16000, 16]); lossy.set([0x9d, 0x01, 0x2a], 3);
+	return {
+		"extended.webp": riff("VP8X", Buffer.concat([le(10, [4, 15999, 24], [7, 15999, 24]), riff("VP8L", lossless).subarray(12)]), 10), "lossless.webp": riff("VP8L", lossless), "lossy.webp": riff("VP8 ", lossy), "huge.gif": gif, "huge.bmp": bmp,
+		// A grid of tiles: the picture is as large as the grid.
+		"huge.avif": Buffer.concat([box("ftyp", Buffer.from("avif\0\0\0\0avifmif1", "latin1")), box("meta", Buffer.alloc(4), box("iprp", box("ipco", ispe(512), ispe(16000))))]),
+		"sides.svg": Buffer.from('<?xml version="1.0"?>\n<!-- <svg width="1"> -->\n<svg xmlns="http://www.w3.org/2000/svg" width="16000" height="16000px"><rect'),
+		"view.svg": Buffer.from("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16000,16000'><rect"),
+	};
+})();
+
+test("an enormous picture is refused by the size it says, before it is opened", async () => {
+	for (const [name, bytes] of Object.entries(huge)) await fs.writeFile(path.join(files, name), bytes);
+	const { value } = await look({ files: ["red.png", ...Object.keys(huge)] });
+	expect(value.cells).toHaveLength(1);
+	expect(value.skipped).toEqual(Object.keys(huge).map((file) => ({ file, why: "It is 16000×16000, too large to open here; use a smaller copy." })));
+	await fs.writeFile(path.join(files, "small.svg"), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><rect width="40" height="20" fill="#f00"/></svg>');
+	await fs.writeFile(path.join(files, "small.webp"), picture(30, 20, fill("#ff0000")).toBuffer("image/webp"));
+	await fs.writeFile(path.join(files, "small.avif"), picture(32, 20, fill("#ff0000")).toBuffer("image/avif"));
+	expect((await look({ files: ["small.svg", "small.webp", "small.avif"] })).value.cells).toMatchObject([{ width: 40, height: 20 }, { width: 30, height: 20 }, { width: 32, height: 20 }]);
+});
+
+test("a picture that stops before its first pixels, as a download cut short does, never reaches the canvas: it would end the server", async () => {
+	const canvas = picture(64, 48, fill("#ff0000")), size = { width: 64, height: 48 };
+	const gif = Buffer.concat([Buffer.from("GIF89a", "latin1"), Buffer.from([64, 0, 48, 0, 0x80, 0, 0, 255, 0, 0, 0, 0, 0, 0x21, 0xf9, 4, 0, 0, 0, 0, 0, 0x2c, 0, 0, 0, 0, 64, 0, 48, 0, 0, 2, 2, 0x44, 1, 0, 0x3b])]);
+	const files: Record<string, [Buffer, (file: Buffer) => number]> = {
+		// How much of each there must be.
+		"cut.png": [canvas.toBuffer("image/png"), (file) => file.indexOf("IDAT")], "cut.jpg": [canvas.toBuffer("image/jpeg"), (file) => file.indexOf(Buffer.from([0xff, 0xda])) + 2],
+		"cut.webp": [canvas.toBuffer("image/webp"), (file) => file.length], "cut.gif": [gif, (file) => file.lastIndexOf(0x2c)],
+	};
+	for (const [file, least] of Object.values(files)) {
+		expect(pictureSize(file)).toEqual(size);
+		for (let length = 0; length < least(file); length++) expect(pictureSize(file.subarray(0, length))).toBeNull();
+	}
+	// A changed byte in the head of a PNG: its sum is wrong.
+	const [png] = files["cut.png"], wrong = Buffer.from(png);
+	wrong[24] = 3;
+	expect(pictureSize(wrong)).toBeNull();
+	for (const [name, [file, least]] of Object.entries(files)) await fs.writeFile(path.join(root, "files", name), file.subarray(0, least(file) - 1));
+	const { value } = await look({ files: ["red.png", ...Object.keys(files)] });
+	expect(value.cells).toHaveLength(1);
+	expect(value.skipped!.map(({ file }) => file)).toEqual(Object.keys(files));
+	expect(value.skipped![1].why).toContain("cannot be read as a picture; it may be damaged");
+});
+
+/** Videos as FFmpeg would tell of them: what ffprobe says of each, and the picture ffmpeg writes. */
+const withVideos = async (args: Record<string, unknown>, videos: Record<string, object>, frame: Uint8Array, projectId?: string) => {
+	for (const name of Object.keys(videos)) await fs.writeFile(path.join(files, name), "video");
+	const calls: string[][] = [];
+	const { value } = await lookAtMedia({ input: parseLook({ ...args, projectId }), filesRoot: files, workspace, signal: new AbortController().signal, runner: async (_command, given) => {
+		if (given.includes("-show_entries")) return { stdout: JSON.stringify({ streams: [videos[path.basename(given.at(-1)!)] ?? { width: 40, height: 20 }], format: { duration: "4" } }), stderr: "" };
+		calls.push(given);
+		await fs.writeFile(given.at(-1)!, frame);
+		return { stdout: "", stderr: "" };
+	} });
+	return { value, calls };
+};
+
+test("a video whose picture is too large is left out before it is read, and so is one with a damaged picture", async () => {
+	const { value, calls } = await withVideos({ files: ["red.png", "wide.mp4", "stretched.mp4"], at: 1 }, { "wide.mp4": { width: 16000, height: 16000 }, "stretched.mp4": { width: 4000, height: 2000, sample_aspect_ratio: "100:1" } }, picture(40, 20, fill("#ff0000")).toBuffer("image/png"));
+	expect(value.skipped).toEqual([{ file: "wide.mp4", why: "It is 16000×16000, too large to open here; use a smaller copy." }, { file: "stretched.mp4", why: "It is 400000×2000, too large to open here; use a smaller copy." }]);
+	expect(calls).toEqual([]);
+	const damaged = await withVideos({ files: ["red.png", { file: "bad.mp4", at: 1 }] }, { "bad.mp4": { width: 40, height: 20, sample_aspect_ratio: "1:0" } }, picture(40, 20, fill("#ff0000")).toBuffer("image/png").subarray(0, 40));
+	expect(damaged.value.cells).toHaveLength(1);
+	expect(damaged.value.skipped).toEqual([{ file: "bad.mp4", why: "Its picture at second 1 cannot be read; it may be damaged there." }]);
+});
+
+test("a second for all goes to the videos of a project only, also when they are named without an extension", async () => {
+	const data = process.env.BOPENCUT_DATA;
+	process.env.BOPENCUT_DATA = path.join(root, "data");
+	try {
+		const media = path.join(root, "data", "projects", "p1", "media");
+		await fs.mkdir(path.join(media, "_metadata"), { recursive: true });
+		for (const [id, name, type] of [["img-1", "Poster", "image"], ["clip-1", "Ride", "video"]]) {
+			const diskFile = `${id}.${type === "image" ? "png" : "mp4"}`;
+			await fs.writeFile(path.join(media, "_metadata", `${id}.json`), JSON.stringify({ name, type, diskFile }));
+			await fs.writeFile(path.join(media, diskFile), type === "image" ? await fs.readFile(path.join(files, "red.png")) : "video");
+		}
+		const png = picture(40, 20, fill("#ff0000")).toBuffer("image/png");
+		for (const names of [["img-1", "clip-1"], ["Poster", "Ride"]]) {
+			const { value } = await withVideos({ files: names, at: [1, 2] }, {}, png, "p1");
+			expect(value.skipped).toBeUndefined();
+			expect(value.cells.map(({ file, at }) => [file, at])).toEqual([[names[0], undefined], [names[1], 1], [names[1], 2]]);
+		}
+		// Asked for that picture alone, it says so.
+		expect((await withVideos({ files: ["clip-1", { file: "img-1", at: 1 }] }, {}, png, "p1")).value.skipped).toEqual([{ file: "img-1", why: "It is a still picture: leave at out." }]);
+		// Seconds of videos named so are counted once they are known.
+		const many = (await withVideos({ files: ["clip-1", "Ride", "img-1"], at: [0, 1, 2, 3, 3.5, 3.8] }, {}, png, "p1")).value;
+		expect(many.cells).toHaveLength(12);
+		expect(many.skipped).toEqual([{ file: "img-1", why: "At most 12 pictures at a time: look at it in another call." }]);
+	} finally {
+		if (data === undefined) delete process.env.BOPENCUT_DATA;
+		else process.env.BOPENCUT_DATA = data;
+	}
 });
 
 test("a see-through file lies on a ground it stands out from, and says which part of it is filled", async () => {

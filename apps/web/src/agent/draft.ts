@@ -373,7 +373,7 @@ function keepUntouchedElements(before: SceneTracks, tracks: SceneTracks): void {
 	}
 }
 
-export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, scriptWordsOf, onConflict, sizeOf: projectSizeOf, isModel = () => false, mediaType = () => undefined, groundUnder, bannedOf, followOf, pointOf, shotsOf, coverOf, captionsOf, typing, lineUpOf, templateOf, models, hasSound = () => true }: {
+export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, scriptWordsOf, onConflict, sizeOf: projectSizeOf, isModel = () => false, mediaType = () => undefined, groundUnder, bannedOf, followOf, pointOf, shotsOf, coverOf, captionsOf, typing, lineUpOf, templateOf, models, hasSound = () => true, textContext }: {
 	scenes: TScene[]; rootSceneId: string; ops: DraftOp[]; mediaFor: (e: AgentElement) => LoadedMedia | undefined;
 	/** What following the face of each `face-follow` op found (the editor reads the frames first), or why it could not. */
 	followOf?: (op: DraftOp) => FollowedClip[] | string | undefined;
@@ -396,6 +396,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 	models?: ReadonlyMap<string, ModelFacts>;
 	/** The picture size of a project media file, if known. */
 	sizeOf?: (mediaId: string) => { width: number; height: number } | undefined;
+	/** What measures text for a `place`, where there is no browser. */
+	textContext?: CanvasRenderingContext2D;
 	/** Whether a project media file is a 3D model. */
 	isModel?: (mediaId: string) => boolean;
 	/** What a project media file is, for the pictures that fill in a template (see templateMediaType). */
@@ -680,7 +682,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 	/** Places and attaches clips; where they landed is told with the op's result. */
 	const attach = (links: readonly PendingAttachment[], result: any) => {
 		const placed: Record<string, unknown>[] = [];
-		list = scenesUpToDate(attachAgentClips(list, links, { canvas, sizeOf, isModel }, ({ elementId, placed: at, warnings }) => {
+		list = scenesUpToDate(attachAgentClips(list, links, { canvas, sizeOf, isModel, textContext }, ({ elementId, placed: at, warnings }) => {
 			placed.push(links.length > 1 ? { clip: links.find((link) => link.elementId === elementId)?.label, ...at } : at);
 			warn(result, warnings);
 			const scene = list.find(({ tracks }) => elementsById(tracks).has(elementId));
@@ -688,6 +690,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 		}));
 		if (placed.length) result.placed = links.length > 1 ? placed : placed[0];
 	};
+	const is3d = (sceneId: string) => sceneOf(sceneId).space === "3d";
 	let activeKeep = false;
 	const released = new Map<string, Set<string>>();
 	let operation: { keep: boolean; hit?: ElementHit; fixedStartId?: string; releases: { id: string; fields: ReadonlySet<string> }[] };
@@ -800,7 +803,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 					}
 					setWords = needWords(wordsFor((hit.element as { mediaId?: unknown }).mediaId));
 				}
-				const fields = touchedFields(op);
+				const fields = touchedFields(op, is3d(hit.sceneId));
 				const checked = keep && hit.element.agentId
 					? fields.filter((field) => field === "masks" || field === "effects" || field === "name" || field === "attachTo" || field === "unmanaged" || (field.startsWith("params.") && (hit.element.type === "effect" || !isHumanFieldPath(field))))
 					: fields;
@@ -986,13 +989,13 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 				if (stretched && stretchedTo !== undefined) replace(stretchTemplate(stretched, stretchedTo));
 				if (op.place) {
 					// Where the person put it, or how large, it stays under keep: a place of half of it would be neither.
-					const theirs = placePaths(op.place).flatMap((path) => [`params.${path}`, `keyframes.${path}`]).filter((field) => protectedFields.has(field));
+					const theirs = placePaths(op.place, is3d(hit.sceneId)).flatMap((path) => [`params.${path}`, `keyframes.${path}`]).filter((field) => protectedFields.has(field));
 					if (theirs.length) {
 						for (const field of theirs) kept.add(field);
 						reportKept();
 						link.place = undefined;
 					} else {
-						const given = placePaths({ width: 1 }).filter((path, index) => op.params && Object.hasOwn(op.params, path) && (index < 2 || op.place?.width !== undefined));
+						const given = placePaths(op.place, is3d(hit.sceneId)).filter((path) => op.params && Object.hasOwn(op.params, path));
 						if (given.length) warn(result, [`${link.label}: place sets ${given.join(", ")}, so those in params do nothing`]);
 					}
 				}
@@ -1149,8 +1152,9 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 					if (hasPlace(elements[index])) elements[index] = { ...elements[index], attachedTo: link };
 				}, { noRipple: true });
 				// Where the person put the old one, the new one stays.
-				if (given.place && placePaths(given.place).some((path) => protectedFields.has(`params.${path}`) || protectedFields.has(`keyframes.${path}`))) {
-					ctx.attachments = ctx.attachments.map((link) => (link.elementId === placed.element.id ? { ...link, place: undefined } : link)).filter(({ attachTo }) => attachTo !== undefined);
+				if (given.place && placePaths(given.place, is3d(hit.sceneId)).some((path) => protectedFields.has(`params.${path}`) || protectedFields.has(`keyframes.${path}`))) {
+					// Its own place only: the clips in a compound keep theirs.
+					ctx.attachments = ctx.attachments.flatMap((link) => (link.elementId !== placed.element.id ? link : link.attachTo === undefined ? [] : { ...link, place: undefined }));
 				}
 				placedElement(hit.sceneId, ref.name, placed, ctx, result);
 				if (!keep && sameIdentity && old.humanFields?.length) {

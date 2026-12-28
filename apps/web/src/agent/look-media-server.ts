@@ -15,6 +15,7 @@ import { atomicWrite } from "@/services/storage/server/files";
 import { fileInside } from "./inside";
 import { drawSheet, seeThrough, type SheetCell } from "./media-sheet";
 import { trimAgentOutputsLater } from "./output-budget";
+import { type PictureSize, pictureSize } from "./picture-header";
 import { areaError, type FrameArea } from "./render-input";
 import { toolSourceFile } from "./tool-source";
 
@@ -28,7 +29,8 @@ const MAX_BYTES = 512 * 1024 * 1024;
 const WHOLE: FrameArea = [0, 0, 1, 1];
 const VIDEO_FORMATS = ["-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,webm,avi,mpegts,mpeg,m4v,ogg,flv,asf,gif"];
 
-type Wanted = { file: string; at?: number };
+/** `ifMoving`: the seconds for all, for a file that only shows what it is once it is found (a media ID or name). */
+type Wanted = { file: string; at?: number; ifMoving?: number[] };
 export type LookInput = { files: Wanted[]; projectId?: string; grid: boolean; area?: FrameArea };
 export type LookedAt = {
 	number: number; file: string; width: number; height: number;
@@ -58,13 +60,14 @@ export function parseLook({ files, at, projectId, grid, area }: Record<string, u
 		const { file, at: own } = (typeof entry === "string" ? { file: entry } : entry ?? {}) as { file?: unknown; at?: unknown };
 		if (typeof file !== "string" || !file.trim()) throw new Error(HOW);
 		// A second for all goes to the videos only: a picture has none.
-		const all = candidateType(file) === "image" && !/\.gif$/i.test(file) ? undefined : at;
-		return seconds(own ?? all).map((at) => ({ file, ...(at !== undefined && { at }) }));
+		const kind = candidateType(file), still = kind === "image" && !/\.gif$/i.test(file);
+		if (own === undefined && at !== undefined && kind === null) return [{ file, ifMoving: seconds(at) as number[] }];
+		return seconds(own ?? (still ? undefined : at)).map((at) => ({ file, ...(at !== undefined && { at }) }));
 	});
 	if (wanted.length > MAX_LOOK) throw new Error(`At most ${MAX_LOOK} pictures at a time (each second of a video is one); you asked for ${wanted.length}. Look at the rest in another call.`);
 	const wrong = areaError(area);
 	if (wrong) throw new Error(wrong);
-	if (area !== undefined && wanted.length > 1) throw new Error("area is for one file: pass one file, and one second of a video.");
+	if (area !== undefined && (wanted.length > 1 || (wanted[0].ifMoving?.length ?? 0) > 1)) throw new Error("area is for one file: pass one file, and one second of a video.");
 	return { files: wanted, grid: grid === true, ...(projectId !== undefined && { projectId: projectId as string }), ...(area !== undefined && { area: area as FrameArea }) };
 }
 
@@ -92,16 +95,17 @@ function notAPicture(name: string): string | null {
 	return candidateType(name) === "audio" ? "It is a sound: it has no picture." : null;
 }
 
-/** A picture's size, read before it is decoded, for the formats that can be enormous. */
-function savedSize(bytes: Uint8Array): { width: number; height: number } | null {
-	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-	if (bytes.length > 24 && view.getUint32(0) === 0x89504e47) return { width: view.getUint32(16), height: view.getUint32(20) };
-	if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
-	for (let at = 2; at + 9 <= bytes.length && bytes[at] === 0xff; at += 2 + view.getUint16(at + 2)) {
-		const marker = bytes[at + 1];
-		if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { width: view.getUint16(at + 7), height: view.getUint16(at + 5) };
-	}
-	return null;
+const tooLarge = ({ width, height }: PictureSize) => width * height > MAX_PIXELS;
+const refusal = ({ width, height }: PictureSize) => new NotShown(`It is ${width}×${height}, too large to open here; use a smaller copy.`);
+
+/** A picture's bytes, opened when they say its size, it is not too large, and nothing before its first pixels is missing. */
+async function openPicture(bytes: Uint8Array, why: string): Promise<Image> {
+	const size = pictureSize(bytes);
+	if (!size) throw new NotShown(why);
+	if (tooLarge(size)) throw refusal(size);
+	const image = await loadImage(Buffer.from(bytes)).catch(() => { throw new NotShown(why); });
+	if (tooLarge(image)) throw refusal(image);
+	return image;
 }
 
 const holds = (bytes: Uint8Array, word: string) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).includes(word, 0, "latin1");
@@ -133,15 +137,12 @@ async function lookAtPicture(file: string, area: FrameArea, signal: AbortSignal)
 		if (!photo.ok) throw new NotShown(((await photo.json()) as { error: string }).error);
 		bytes = new Uint8Array(await photo.arrayBuffer());
 	}
-	const size = savedSize(bytes);
-	if (size && size.width * size.height > MAX_PIXELS) throw new NotShown(`It is ${size.width}×${size.height}, too large to open here; use a smaller copy.`);
 	const upright = takeOrientation(bytes);
-	const image = await loadImage(Buffer.from(upright.bytes)).catch(() => { throw new NotShown("It cannot be read as a picture; it may be damaged or of another kind than its name says."); });
-	if (image.width * image.height > MAX_PIXELS) throw new NotShown(`It is ${image.width}×${image.height}, too large to open here; use a smaller copy.`);
+	const image = await openPicture(upright.bytes, "It cannot be read as a picture; it may be damaged or of another kind than its name says.");
 	const vector = /\.svg$/i.test(file), gif = holds(bytes.subarray(0, 6), "GIF8");
 	const moves = gif ? holds(bytes, "NETSCAPE2.0") : holds(bytes.subarray(8, 12), "WEBP") ? holds(bytes.subarray(0, 256), "ANIM") : false;
 	return {
-		...shownPart({ image, orientation: upright.orientation, area, vector }), alpha: size === null || bytes[0] === 0x89,
+		...shownPart({ image, orientation: upright.orientation, area, vector }), alpha: bytes[0] !== 0xff,
 		...(moves && { note: gif ? "It moves; this is its first picture. Pass at for another second." : "It moves; only its first picture can be shown here." }),
 	};
 }
@@ -155,11 +156,15 @@ const unread = (error: NodeJS.ErrnoException) => {
 
 async function readVideo(file: string, run: Run): Promise<Video> {
 	const info = JSON.parse(await run("ffprobe", ["-v", "error", ...VIDEO_FORMATS, "-select_streams", "v:0", "-show_entries",
-		"stream=codec_name,duration:stream_tags:format=duration", "-of", "json", file]).catch(unread)) as {
-		streams?: { codec_name?: string; duration?: string; tags?: Record<string, string> }[]; format?: { duration?: string };
+		"stream=codec_name,width,height,sample_aspect_ratio,duration:stream_tags:format=duration", "-of", "json", file]).catch(unread)) as {
+		streams?: { codec_name?: string; width?: number; height?: number; sample_aspect_ratio?: string; duration?: string; tags?: Record<string, string> }[]; format?: { duration?: string };
 	};
 	const stream = info.streams?.[0];
 	if (!stream) throw new NotShown("It has no picture, only sound.");
+	// As it is seen: its pixels can be wider than high.
+	const [across, down] = (stream.sample_aspect_ratio ?? "").split(":").map(Number);
+	const size = { width: Math.round((stream.width ?? 0) * (across > 0 && down > 0 ? across / down : 1)), height: stream.height ?? 0 };
+	if (tooLarge(size) || (stream.width ?? 0) * size.height > MAX_PIXELS) throw refusal(size);
 	// FFmpeg's own VP8 and VP9 decoders leave the see-through part out.
 	const tag = Object.entries(stream.tags ?? {}).find(([key]) => key.toLowerCase() === "alpha_mode")?.[1];
 	return {
@@ -176,11 +181,11 @@ async function lookInVideo({ file, name, at, area, scratch, run, video: { second
 	// The last picture begins a little before the end.
 	const asked = at ?? Math.floor(seconds * 50) / 100, seek = seconds > 0 ? Math.max(0, Math.min(asked, seconds - 0.1)) : asked;
 	const output = path.join(scratch, `${randomUUID()}.png`);
-	await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", ...VIDEO_FORMATS, ...decoder, "-ss", String(seek), "-i", file,
+	await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", ...VIDEO_FORMATS, ...decoder, "-max_pixels", String(MAX_PIXELS), "-ss", String(seek), "-i", file,
 		"-map", "0:v:0", "-frames:v", "1", "-vf", "scale=trunc(iw*max(sar\\,1/64)/2+0.5)*2:ih,setsar=1", "-update", "1", output]).catch(unread);
 	const bytes = await fs.readFile(output).catch(() => { throw new NotShown(`${name} has no picture at second ${asked}.`); });
 	await fs.rm(output, { force: true });
-	return { ...shownPart({ image: await loadImage(bytes), area }), alpha: true, seconds: length, at: Math.round(asked * 1000) / 1000 };
+	return { ...shownPart({ image: await openPicture(bytes, `Its picture at second ${asked} cannot be read; it may be damaged there.`), area }), alpha: true, seconds: length, at: Math.round(asked * 1000) / 1000 };
 }
 
 const share = (value: number) => Math.round(value * 1000) / 1000;
@@ -200,32 +205,46 @@ export async function lookAtMedia({ input, filesRoot, workspace, signal, runner 
 		};
 		const cells: SheetCell[] = [], looked: LookedAt[] = [], skipped: { file: string; why: string }[] = [];
 		const videos = new Map<string, Video>();
+		const skip = (file: string, error: unknown) => {
+			if (!(error instanceof NotShown)) throw error;
+			skipped.push({ file, why: error.message });
+		};
+		const add = (given: string, seen: Seen) => {
+			const { width, height, picture } = seen, open = seen.alpha ? seeThrough(picture) : undefined;
+			const number = cells.length + 1, name = given.split(/[\\/]/).pop() || given;
+			cells.push({
+				number, name, picture, area, size: { width: area[2] * width, height: area[3] * height }, ...(open && { ground: open.ground }),
+				detail: [`${width}×${height}`, seen.at !== undefined && `at ${seen.at} s of ${seen.seconds}`, open && "see-through"].filter(Boolean).join(" · "),
+			});
+			looked.push({
+				number, file: given, width, height, ...(seen.at !== undefined && { at: seen.at, seconds: seen.seconds }),
+				...(open && !input.area && { drawn: (open.drawn ?? [0, 0, 0, 0]).map(share) }),
+				...((open && !open.drawn && !input.area && { note: "Nothing is drawn on it: it is empty." }) || (seen.note && { note: seen.note })),
+			});
+		};
 		// One after another: a large photo takes hundreds of megabytes while it is read.
-		for (const { file: given, at } of input.files) {
+		for (const { file: given, at, ifMoving } of input.files) {
 			active.throwIfAborted();
 			try {
 				const file = await findFile({ file: given, projectId: input.projectId, filesRoot });
 				const kind = notAPicture(file);
 				if (kind) throw new NotShown(kind);
-				const moving = candidateType(file) === "video" || (/\.gif$/i.test(file) && at !== undefined);
+				const gif = /\.gif$/i.test(file), seconds = candidateType(file) === "video" || gif ? ifMoving ?? [at] : [at];
+				const moving = candidateType(file) === "video" || (gif && seconds[0] !== undefined);
 				if (at !== undefined && !moving) throw new NotShown("It is a still picture: leave at out.");
 				if (moving && !videos.has(file)) videos.set(file, await readVideo(file, run));
 				const video = moving ? videos.get(file) : undefined;
-				const seen = video ? await lookInVideo({ file, name: given, at, area, scratch, run, video }) : await lookAtPicture(file, area, active);
-				const { width, height, picture } = seen, open = seen.alpha ? seeThrough(picture) : undefined;
-				const number = cells.length + 1, name = given.split(/[\\/]/).pop() || given;
-				cells.push({
-					number, name, picture, area, size: { width: area[2] * width, height: area[3] * height }, ...(open && { ground: open.ground }),
-					detail: [`${width}×${height}`, seen.at !== undefined && `at ${seen.at} s of ${seen.seconds}`, open && "see-through"].filter(Boolean).join(" · "),
-				});
-				looked.push({
-					number, file: given, width, height, ...(seen.at !== undefined && { at: seen.at, seconds: seen.seconds }),
-					...(open && !input.area && { drawn: (open.drawn ?? [0, 0, 0, 0]).map(share) }),
-					...((open && !open.drawn && !input.area && { note: "Nothing is drawn on it: it is empty." }) || (seen.note && { note: seen.note })),
-				});
+				for (const at of seconds) {
+					active.throwIfAborted();
+					if (cells.length === MAX_LOOK) throw new NotShown(`At most ${MAX_LOOK} pictures at a time: look at it in another call.`);
+					try {
+						add(given, video ? await lookInVideo({ file, name: given, at, area, scratch, run, video }) : await lookAtPicture(file, area, active));
+					} catch (error) {
+						skip(given, error);
+					}
+				}
 			} catch (error) {
-				if (!(error instanceof NotShown)) throw error;
-				skipped.push({ file: given, why: error.message });
+				skip(given, error);
 			}
 		}
 		if (!cells.length) throw new Error(skipped.length === 1 ? `${skipped[0].file}: ${skipped[0].why}` : `None of the files can be shown. ${skipped.map(({ file, why }) => `${file}: ${why}`).join(" ")}`);

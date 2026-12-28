@@ -107,6 +107,16 @@ describe("drafts the server applies when no tab has the project open", () => {
 		expect(serverDraftable([])).toBe(false);
 	});
 
+	test("a text is put on a point, and a clip on a point of a text", async () => {
+		const { results } = await submit([
+			{ op: "add", track: { name: "Words", type: "text" }, element: { agent_id: "words", name: "Words", text: "Hello there", start: 0, duration: 4, place: { on: "bg", point: [0.25, 0.3], width: 0.4 } } },
+			{ op: "add", track: { name: "Small", type: "video", index: 0 }, element: { agent_id: "small", name: "Small", mediaId: "media-bg", start: 0, duration: 4, place: { on: "words", point: [1, 0.5], width: 100 } } },
+		]) as { results: object[] };
+		expect(results).toMatchObject([
+			{ ok: true, placed: { on: "bg", x: 0.25, y: 0.3, width: 768 } }, { ok: true, placed: { on: "words", x: 0.45, y: 0.3, width: 100 } },
+		]);
+	});
+
 	test("two agents' drafts sent together both apply, one after the other, each once", async () => {
 		resetDraftClaims();
 		const send = async (rev: string, params: Record<string, number>) => {

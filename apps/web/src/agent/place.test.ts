@@ -233,6 +233,64 @@ describe("place", () => {
 		expect(apart(drawn(taken, "head", { x: 0.5, y: 0.5 }, 1), drawn(taken, "photo", { x: 0.1, y: 0.1 }, 1))).toBeLessThan(0.5);
 	});
 
+	/** A room in 3D with the head on the photo, and the head changed there by the person. */
+	const room = (byPerson: object, params: object = {}) => {
+		const { scenes } = ok(empty(), { op: "compound", agent_id: "C", name: "Room", start: 0, duration: 4, space: "3d", elements: [
+			{ ...photo({ "transform.positionZ": -300, "transform.rotateY": -35 }).element, track: { name: "Photo", type: "video" } }, { ...head({ on: "photo", point: FACE, width: 0.25 }).element, track: { name: "Head", type: "video" } },
+		] });
+		const moved = scenes.map((scene) => ({ ...scene, tracks: { ...scene.tracks, overlay: scene.tracks.overlay.map((track) => ({ ...track, elements: (track.elements as TimelineElement[]).map((element) => element.agentId === "head" ? { ...element, params: { ...element.params, ...params }, ...byPerson } : element) })) } })) as TScene[];
+		return { scenes, moved };
+	};
+
+	test("in a 3D scene the depth and the tilt the person set are theirs too", () => {
+		for (const [path, value] of [["transform.positionZ", 77], ["transform.rotateX", 8], ["transform.rotateY", 9]] as const) {
+			const { scenes, moved } = room({ humanFields: [`params.${path}`] }, { [path]: value });
+			const history = new SnapshotHistory();
+			history.record("then", scenes);
+			const op = set("head", { place: { on: "photo", point: [0.1, 0.1] } });
+			expect(String(run(moved, [op], { base: history.get("then") }).results[0].error)).toContain(`params.${path}`);
+			const kept = run(moved, [op], { onConflict: "keep" });
+			expect(kept.results[0]).toMatchObject({ ok: true, kept: [`params.${path}`] });
+			expect(named(kept.scenes, "head").params[path]).toBe(value);
+			expect(named(kept.scenes, "head").humanFields).toEqual([`params.${path}`]);
+		}
+	});
+
+	test("a compound the person moved, replaced under keep, stays there, and the clips in it are placed", () => {
+		const { element: under } = photo({ "transform.rotate": 20 }), { element: over } = head({ on: "photo", point: FACE, its: NOSE, width: 0.25 });
+		const { scenes } = ok(empty(), { op: "compound", agent_id: "C", name: "Group", start: 0, duration: 4, elements: [{ ...under, track: { name: "Photo", type: "video" } }] });
+		const moved = scenes.map((scene) => ({ ...scene, tracks: { ...scene.tracks, overlay: scene.tracks.overlay.map((track) => ({ ...track, elements: (track.elements as TimelineElement[]).map((element) => element.agentId === "C" ? { ...element, params: { ...element.params, "transform.positionX": 5 }, humanFields: ["params.transform.positionX"] } : element) })) } })) as TScene[];
+		const { scenes: after, results } = run(moved, [{ op: "replace", match: { agentId: "C" }, element: { start: 0, duration: 4, place: { point: [0.1, 0.1] }, compound: {
+			main: [], overlay: [{ name: "Head", type: "video", elements: [over] }, { name: "Photo", type: "video", elements: [under] }],
+		} } }], { onConflict: "keep" });
+		expect(results[0]).toMatchObject({ ok: true });
+		expect(named(after, "C").params["transform.positionX"]).toBe(5);
+		// What the old one held is still there as a scene.
+		const inside = after.filter((scene) => clipsOf(scene).some(({ agentId }) => agentId === "head"));
+		onFace(inside, 1);
+		expect(named(inside, "head").attachedTo?.to).toEqual([named(inside, "photo").id]);
+	});
+
+	test("on a clip that was split, it goes by the piece that shows then", () => {
+		const { scenes } = ok(empty(), photo({}, { duration: 2 }), photo({ "transform.positionX": 300 }, { agent_id: "later", start: 2, duration: 2 }), head({ on: "photo", point: FACE, its: NOSE, width: 0.2 }));
+		// What a split leaves: the head follows both pieces.
+		const pieces = [named(scenes, "photo").id, named(scenes, "later").id];
+		const change = (all: TScene[], extra: (element: TimelineElement) => object) => all.map((scene) => ({ ...scene, tracks: { ...scene.tracks, overlay: scene.tracks.overlay.map((track) => ({ ...track, elements: (track.elements as TimelineElement[]).map((element) => element.agentId === "head" ? { ...element, ...extra(element) } : element) })) } })) as TScene[];
+		const split = change(scenes, ({ attachedTo }) => ({ attachedTo: { ...attachedTo, to: pieces } }));
+		const middle = (all: TScene[], seconds: number) => drawn(all, "head", { x: 0.5, y: 0.5 }, seconds);
+		const later = ok(split, set("head", { place: { point: [0.5, 0.25], at: 3 } }));
+		expect(apart(middle(later.scenes, 3), { x: 540, y: 480 })).toBeLessThan(0.5);
+		expect(apart(middle(later.scenes, 1), { x: 240, y: 480 })).toBeLessThan(0.5);
+		expect(later.results[0].placed).toMatchObject({ at: 3, x: 0.5, y: 0.25 });
+		expect(named(later.scenes, "head").attachedTo?.to).toEqual(pieces);
+		const first = ok(split, set("head", { place: { point: [0.5, 0.25] } })).scenes;
+		expect(apart(middle(first, 1), { x: 540, y: 480 })).toBeLessThan(0.5);
+		// It shows only with the second piece.
+		const short = change(split, () => ({ startTime: T(2.5), duration: T(1) }));
+		expect(apart(middle(ok(short, set("head", { place: { point: [0.5, 0.25] } })).scenes, 3), { x: 540, y: 480 })).toBeLessThan(0.5);
+		expect(error(split, set("head", { place: { point: [0.5, 0.25], at: 9 } }))).toContain("that is from 0 to 4");
+	});
+
 	test("the guide's example runs, and lands where it says", async () => {
 		const { JOBS } = await import("./guide/jobs");
 		const { scenes, results } = run(empty(), JSON.parse(JOBS["put-on"].steps[1].replace(/^[^[]*/, "")), {
