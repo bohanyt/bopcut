@@ -189,13 +189,24 @@ report.side = ({ name }) =>
 				player.addEventListener("loadeddata", done, { once: true });
 				player.addEventListener("error", () => fail(Error("the browser's player cannot play it")), { once: true });
 			});
-			player.currentTime = 0.5;
-			await new Promise((done) => player.addEventListener("seeked", done, { once: true }));
+			await goTo(player, 0.5);
 			const own = [colour({ image: player }, 0.25), colour({ image: player }, 0.75)];
 			videos.close();
 			return { mine, own, info, notes: videos.notes.map((n) => n.problem) };
 		})(),
 	);
+
+/**
+ * The browser's own player goes to `t`. It can say so before its frame is there to be drawn, and one that is nowhere in
+ * the page may never have it: then nothing at all is drawn. So it stands in the page, and is waited for.
+ */
+async function goTo(player, t) {
+	document.body.append(player);
+	const there = new Promise((done) => player.addEventListener("seeked", done, { once: true }));
+	player.currentTime = t;
+	await there;
+	for (let i = 0; i < 60 && !row({ image: player }).data[3]; i++) await pause(50);
+}
 
 /** Whether the browser's own player shows a file at all. */
 report.plays = ({ name }) =>
@@ -225,8 +236,7 @@ report.colours = ({ name }) =>
 				player.onloadeddata = done;
 				player.onerror = () => fail(Error("the player cannot show it"));
 			});
-			player.currentTime = 0.5;
-			await new Promise((done) => (player.onseeked = done));
+			await goTo(player, 0.5);
 			const theirs = six(player);
 			player.removeAttribute("src");
 			return { ours, theirs, space, notes };
