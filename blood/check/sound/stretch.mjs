@@ -107,6 +107,38 @@ for (const keepsPitch of [true, false]) {
 	check(`very fast in its middle, ${what}: windows of any size`, apart(out, parted(3 * RATE)) < 1e-6 && apart(out, parted(7001)) < 1e-6);
 }
 
+// A ramp to a hundred times and back, straight, as `reel` writes it: a curve in pieces of a few milliseconds, silent from
+// 6 times on. Each piece is shorter than a silence that counts.
+const climb = (u) => u + (99 * u * u) / 4;
+const placeAt = (t) => (t < 1 ? t : t < 3 ? 1 + climb(t - 1) : t < 5 ? 1 + 2 * climb(2) - climb(5 - t) : 1 + 2 * climb(2) + t - 5);
+const [quiets, sounds] = [1 + 10 / 99, 5 - 10 / 99];
+const gainAt = (t) => (t <= quiets || t >= sounds ? 1 : Math.max(0, 1 - Math.min(t - quiets, sounds - t) / 0.01));
+const curve = (from, to) => {
+	const turns = [1, quiets, quiets + 0.01, 3, sounds - 0.01, sounds, 5];
+	const times = [...new Set([from, to, ...turns, ...Array.from({ length: 1500 }, (_, i) => i / 250)])].filter((t) => t >= from && t <= to).sort((a, b) => a - b);
+	return times.map((t) => [t, t >= quiets + 0.01 && t <= sounds - 0.01 ? 0 : gainAt(t), placeAt(t)]);
+};
+const end = placeAt(6);
+const ends = heard(flat(curve(0, 6)));
+check("the silence of a curved ramp is one", ends.length === 2 && ends[0].high < 2 && ends[1].low > end - 2 && Math.abs(ends[0].to - quiets - 0.01) < 1e-9 && Math.abs(ends[1].from - sounds + 0.01) < 1e-9, JSON.stringify(ends));
+// The preview takes the points of a quarter of a second at a time, an export those of a second.
+for (const long of [0.25, 1]) {
+	let read = 0;
+	for (let at = 0; at < 6; at += long) for (const { low, high } of spans(flat(curve(at, at + long)), at, long * RATE, RATE)) read += high - low;
+	within(`a curved ramp, ${long} s at a time: seconds that are read of a file of ${end}`, read, 2, 7);
+}
+for (const keepsPitch of [true, false]) {
+	let between = 0;
+	const parted = (window) => play(curve(0, 6), { keepsPitch }, { window, sound: (i) => ((i > 8 * RATE && i < (end - 8) * RATE && between++), hum(i)) });
+	const [out, whole] = [parted(12000), parted(RATE)];
+	const what = keepsPitch ? "with its pitch kept" : "as a tape";
+	check(`a curved ramp, ${what}: nothing of its middle is read`, between === 0);
+	check(`a curved ramp, ${what}: silent there`, peak(out, Math.ceil(1.12 * RATE), Math.floor(4.88 * RATE)) === 0);
+	within(`a curved ramp, ${what}: before it`, at(out, 200, 0.5), 0.28, 0.32);
+	within(`a curved ramp, ${what}: and after it`, at(out, 200, 5.5), 0.28, 0.32);
+	check(`a curved ramp, ${what}: the same in the preview and an export`, apart(out, whole) < 1e-6);
+}
+
 const hiss = make(30, noise(0.2));
 const read = (i) => hiss[i] ?? 0;
 play([[0, 1, 0], [1, 1, 1.5]], { keepsPitch: true }, { sound: read });

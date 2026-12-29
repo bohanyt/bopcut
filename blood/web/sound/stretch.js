@@ -40,14 +40,17 @@ const semitones = (pitch) => {
  */
 export function heard(points) {
 	const out = [];
-	for (let p = 3; p < points.length; p += 3) {
-		const [from, to] = [points[p - 3], points[p]];
-		if (points[p - 2] === 0 && points[p + 1] === 0 && to - from > SILENT) continue;
+	for (let p = 3, next; p < points.length; p = next) {
+		// A silence on a curve is many short pieces: together they are as long as they are heard to be.
+		next = p;
+		while (next < points.length && points[next - 2] === 0 && points[next + 1] === 0) next += 3;
+		const [from, isSilent] = [points[p - 3], next > p];
+		if (isSilent && points[next - 3] - from > SILENT) continue;
+		if (!isSilent) next += 3;
 		let last = out.at(-1);
-		if (last?.to !== from) out.push((last = { from, to, low: Infinity, high: -Infinity }));
-		last.to = to;
-		last.low = Math.min(last.low, points[p - 1], points[p + 2]);
-		last.high = Math.max(last.high, points[p - 1], points[p + 2]);
+		if (last?.to !== from) out.push((last = { from, to: from, low: Infinity, high: -Infinity }));
+		last.to = points[next - 3];
+		for (let i = p - 1; i < next; i += 3) [last.low, last.high] = [Math.min(last.low, points[i]), Math.max(last.high, points[i])];
 	}
 	return out;
 }

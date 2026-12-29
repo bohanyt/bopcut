@@ -95,7 +95,7 @@ test "a fast clip that is cut ends where it was cut" {
     assert (whole.clip("b") ?? assert false).duration == sec(39.1)
 }
 
-test "a part of the file that is slipped to or played from the other end has no end of before" {
+test "a part of the file that is slipped to has no end of before, and one played from the other end has its start" {
     let s = recorded()
     let fast = after(s, set_speed(s, steady(), mut fresh(), ["a"], at_rate(9.0))?)?
     let c = fast.clip("a") ?? assert false
@@ -103,7 +103,74 @@ test "a part of the file that is slipped to or played from the other end has no 
     let slipped = after(fast, fine_trim(project_of(fast.clone()), "s", steady(), mut fresh(), "a", .Slip, 30, true)?.edits.clone())?
     assert (slipped.clip("a") ?? assert false).retime is .Some(r) && r.ends.is_none()
     let turned = after(fast, reverse(fast, steady(), mut fresh(), "a", "backwards")?)?
-    assert (turned.clip("a") ?? assert false).retime is .Some(r) && r.ends.is_none()
+    assert turned.clip("a") is .Some(c) && c.trim_start == sec(40.0) && c.retime is .Some(r) && r.ends == .Some(sec(50.0))
+    let slow = after(turned, set_speed(turned, steady(), mut fresh(), ["a"], .None)?)?
+    assert slow.clip("a") is .Some(c) && c.trim_start == sec(40.0) && c.duration == sec(10.0) && c.trim_end == sec(10.0)
+}
+
+/// One clip on a track above, from a file of 60 seconds.
+priv fn alone_at(line: str) -> project.Scene {
+    let s = scene_of("video v: $line")
+    for t in mut s.tracks.overlay { for c in mut t.clips {
+        c.source_duration = .Some(sec(60.0))
+        c.trim_end = sec(60.0).sub(c.trim_start).sub(c.duration)
+    } }
+    s
+}
+
+test "an end that is trimmed, rolled, cut or frozen is the end from then on" {
+    let s = alone_at("a 0-11.6 +10")
+    let fast = after(s, set_speed(s, steady(), mut fresh(), ["a"], at_rate(100.0))?)?
+    let one = steady().frame()
+    assert fast.clip("a") is .Some(c) && c.duration == one.times(3) && c.retime is .Some(r) && r.ends == .Some(sec(21.6))
+    let short = after(fast, trim_end(fast, steady(), mut fresh(), ["a"], one.neg())?)?
+    let long = after(short, trim_end(short, steady(), mut fresh(), ["a"], one)?)?
+    let left = after(fast, split(fast, steady(), mut fresh(), ["a"], one.times(2), .Left)?)?
+    let again = after(left, trim_end(left, steady(), mut fresh(), ["a"], one)?)?
+    let two = after(fast, split(fast, steady(), mut Ids.new("p"), ["a"], one.times(2), .Both)?)?
+    let gone = after(two, delete(two, steady(), mut fresh(), ["p1"])?)?
+    let whole = after(gone, trim_end(gone, steady(), mut fresh(), ["a"], one)?)?
+    for now in [long.clone(), again.clone(), whole.clone()] {
+        assert now.clip("a") is .Some(c) && c.duration == one.times(3) && c.retime is .Some(r) && r.ends.is_none()
+        let home = after(now, set_speed(now, steady(), mut fresh(), ["a"], .None)?)?
+        assert home.clip("a") is .Some(c) && c.trim_start == sec(10.0) && c.duration == sec(10.0) && c.trim_end == sec(40.0)
+    }
+    let held = after(fast, freeze(fast, steady(), mut fresh(), "a", one.times(2), sec(1.0), "still")?.edits.clone())?
+    assert held.clip("a") is .Some(c) && c.duration == one.times(2) && c.retime is .Some(r) && r.ends.is_none()
+}
+
+test "a start that is moved leaves the end where it was, also of a clip shorter than a frame" {
+    let s = alone_at("a 1-2.5 +10")
+    let fast = after(s, set_speed(s, steady(), mut fresh(), ["a"], at_rate(100.0))?)?
+    assert fast.clip("a") is .Some(c) && c.duration == steady().frame()
+    let more = after(fast, trim_start(fast, steady(), mut fresh(), ["a"], steady().frame().neg())?)?
+    let home = after(more, set_speed(more, steady(), mut fresh(), ["a"], .None)?)?
+    // One frame at 100 is 3 1/3 seconds of the file. Nobody touched the end at 11.5.
+    assert home.clip("a") is .Some(c) && c.trim_start.ticks == 800000 && c.trim_start.add(c.duration) == sec(11.5) && c.trim_end == sec(48.5)
+}
+
+test "less than a frame at the end of a file starts where it did, shows what there is, and is whole again" {
+    let s = alone_at("a 1-3 +58")
+    let fast = after(s, set_speed(s, steady(), mut fresh(), ["a"], at_rate(100.0))?)?
+    assert fast.clip("a") is .Some(c) && c.duration == steady().frame() && c.trim_start == sec(58.0) && c.trim_end == tempo.Time.ZERO && c.retime is .Some(r) && r.ends == .Some(sec(60.0))
+    let home = after(fast, set_speed(fast, steady(), mut fresh(), ["a"], .None)?)?
+    assert look(home) == look(s)
+    let turned = after(fast, reverse(fast, steady(), mut fresh(), "a", "backwards")?)?
+    assert turned.clip("a") is .Some(c) && c.trim_start == tempo.Time.ZERO
+    let slow = after(turned, set_speed(turned, steady(), mut fresh(), ["a"], .None)?)?
+    assert slow.clip("a") is .Some(c) && c.trim_start == tempo.Time.ZERO && c.duration == sec(2.0) && c.trim_end == sec(58.0)
+    // Its start is pulled one frame back, and the part after that is what it was.
+    let more = after(fast, trim_start(fast, steady(), mut fresh(), ["a"], steady().frame().neg())?)?
+    let two = after(more, split(more, steady(), mut Ids.new("p"), ["a"], sec(1.0), .Both)?)?
+    assert two.clip("a") is .Some(c) && c.trim_end == sec(2.0)
+    assert two.clip("p1") is .Some(c) && c.trim_start == sec(58.0) && c.trim_end == tempo.Time.ZERO
+}
+
+test "a person who trims a fast clip has not set its speed" {
+    let s = alone_at("a 0-11.6 +10")
+    s.tracks.overlay[0].clips[0].agent_id = .Some("agent-a")
+    let fast = after(s, set_speed(s, How { by: .Agent, ..steady() }, mut fresh(), ["a"], at_rate(100.0))?)?
+    assert marks(after(fast, trim_end(fast, steady(), mut fresh(), ["a"], steady().frame().neg())?)?) == "a: duration"
 }
 
 test "a locked clip is a wall for a slower one" {
@@ -235,13 +302,16 @@ test "a ramp is played backwards too" {
     }
 }
 
-test "a frame that is left over has footage at any speed" {
+test "a frame that is left over stays where it is at any speed, and is whole again" {
     let s = scene_of("main m: a 0-1")
     let c = s.tracks.main.clips[0].clone()
     c.trim_start = sec(19.99)
     c.trim_end = tempo.Time.ZERO
     c.retime = at_rate(0.01)
     s.tracks.main.clips = [move c]
-    let new = after(s, set_speed(s, steady(), mut fresh(), ["a"], at_rate(0.75))?)?.tracks.main.clips[0].clone()
-    assert new.duration == steady().frame() && media_time(new, new.end()) == sec(20.0) && new.trim_end == sec(0.0)
+    let short = after(s, set_speed(s, steady(), mut fresh(), ["a"], at_rate(0.75))?)?
+    let new = short.tracks.main.clips[0].clone()
+    assert new.duration == steady().frame() && new.trim_start == sec(19.99) && new.trim_end == sec(0.0)
+    let back = after(short, set_speed(short, steady(), mut fresh(), ["a"], at_rate(0.01))?)?.tracks.main.clips[0].clone()
+    assert back.duration == sec(1.0) && back.trim_start == sec(19.99) && back.trim_end == sec(0.0)
 }

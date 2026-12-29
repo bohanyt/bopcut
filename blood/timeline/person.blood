@@ -113,7 +113,7 @@ priv fn is_new(c: project.Clip, change: project.ClipChange) -> bool {
         .Start(to) => to != c.start,
         .Duration(to) => to != c.duration,
         .TrimStart(to) => to != c.trim_start,
-        .Retime(to) => !same_retime(to, c.retime),
+        .Retime(to) => !same_pace(to, c.retime),
         .Content(to) => !same_content(to, c.content),
         .Param(x) => match x.value {
             .Some(new) => if c.params.get_view(x.key) is .Some(old) { new != old } else { true },
@@ -163,7 +163,7 @@ priv fn changed_fields(s: project.Scene, w: Work, i: u64, from: u64) -> Vec<str>
     if p.duration != old.duration { fields.push("duration") }
     if p.trim_start != old.trim_start { fields.push("trimStart") }
     if p.row != p.was { fields.push("track") }
-    if !same_retime(now.retime, old.retime) { fields.push("retime") }
+    if !same_pace(now.retime, old.retime) { fields.push("retime") }
     if now.content is .Compound { .. } && !same_content(now.content, old.content) { fields.push("angle") }
     fields
 }

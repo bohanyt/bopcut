@@ -595,7 +595,7 @@ export class Videos {
 		// Nothing was done for the time that is wanted while this was asked: it is looked at again.
 		if (reader.epoch !== epoch || reader.seeking || !reader.have.length || !this.#hasLeaps(reader)) return this.#arrived(reader);
 		reader.askedFor = t;
-		if (!reader.ended && reader.want >= key && key > reader.have.at(-1).timestamp + NEAR) {
+		if (!reader.ended && reader.want + SOON >= key && key > reader.have.at(-1).timestamp + NEAR) {
 			// While it plays each frame on the way shows: a decoder that is too slow for all of them still has a picture.
 			this.#restart(reader, reader.want, this.pace === "play" ? key : reader.want + SOON);
 		} else this.#arrived(reader, true);

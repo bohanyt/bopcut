@@ -119,9 +119,12 @@ What `place` builds on. Its messages have their own page.
 |---|---|
 | Whole again at its own speed, though one frame of a fast clip is seconds of its file | a clip is whole again after any speed |
 | What was cut stays cut | a fast clip that is cut ends where it was cut |
-| Another part of the file, or backwards | a part of the file that is slipped to or played from the other end has no end of before |
+| A new end counts from then on: trimmed, rolled, slid, cut or frozen | an end that is trimmed, rolled, cut or frozen is the end from then on |
+| A new start leaves the end alone | a start that is moved leaves the end where it was |
+| Less than one fast frame at the end of a file keeps its start | less than a frame at the end of a file starts where it did |
+| Another part of the file, or backwards | a part of the file that is slipped to has no end of before, and one played from the other end has its start |
 
-A clip whose file ends between two frames keeps the moment it was to end at (`Retime.ends`, `mediaEnd` in the project). From 0.01 to 100 times is allowed, and more than 6 is silent: `picture/speed.blood` has the numbers.
+A clip whose part of the file ends between two frames keeps the moment it was to end at (`Retime.ends`, `mediaEnd` in the project). From 0.01 to 100 times is allowed, and more than 6 is silent: `picture/speed.blood` has the numbers.
 
 ## Compound and multicam clips
 
