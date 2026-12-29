@@ -533,7 +533,7 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose)
 :is(#projects, #storage) li.project > button { margin-inline-end: var(--gap); }
 :is(#projects, #storage) li.project > button.bad:not(.signed, .key) { margin-inline-start: 0; }
 /* Beside a size, or in a narrow window, the day is enough. */
-#storage li.project .hour { display: none; }
+li.project .size + time .hour, #storage li.project .hour { display: none; }
 @media (max-width: 480px) {
 	li.project .hour { display: none; }
 	/* What a project takes says more there than its day. */

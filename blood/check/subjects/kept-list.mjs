@@ -65,6 +65,7 @@ export default async function (_, check, { steps }) {
 		equal(await tab.title(), "Colors", "the name of the open project");
 		const facts = await line("Colors").locator(".facts > *").allTextContents();
 		equal(facts.slice(0, 2).join(), "0:06,16:9", "what is known of it");
+		equal(await line("Colors").locator(".facts").evaluate((one) => one.scrollWidth <= one.clientWidth), true, "all of it is shown");
 		equal(/^\d+(\.\d)? (KB|MB)$/.test(facts[2]), true, `its size "${facts[2]}"`);
 		const words = await tab.locator("#projects > p:last-child").textContent();
 		if (!words.startsWith("Your projects are only in this browser, on this device. Clearing the browser's data deletes them.")) throw Error(words);
