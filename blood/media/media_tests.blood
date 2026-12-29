@@ -233,6 +233,8 @@ test "a newer file that is too short for its clip, one only looked at, and a rec
     assert renewed(p, with_two("\"over\":true,\"check\":true,${short}")) == "would renew Take 1.mp4 (1 clip)"
     let voice = r#"{"renew":[{"shown":"v","media":"v1","path":"E:/v.wav","different":true,"kind":"audio","duration":3}],"kept":{"files":[{"id":"v1","name":"NAME","path":"C:/p/v.wav","kind":"audio","copied":true,"duration":3}]}}"#
     assert renewed(p, voice.replace("NAME", "Rekaman 2 · A01.wav")) == "Nothing changes.\nrecordings left alone: 1"
+    // Also one that got another name: the file on the disk keeps its own.
+    assert renewed(p, voice.replace("NAME", "b-roll.wav").replace("C:/p/v.wav", "C:/p/Voice 1.wav")) == "Nothing changes.\nrecordings left alone: 1"
     // The copy of the old one goes. A newer one at the same place is no old one.
     assert renewed(p, voice.replace("NAME", "voices.wav")).contains(r#""drops":["C:/p/v.wav"]"#)
     assert renewed(p, voice.replace("NAME", "voices.wav").replace("E:/v.wav", "C:/p/v.wav")).contains(r#""drops":[]"#)

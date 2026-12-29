@@ -5,13 +5,21 @@ namespace media
 /// The names the editor gives to what a person records in it.
 priv const RECORDED: [str; 2] = ["voice ", "rekaman "]
 
-/// Whether a file is a take that was recorded here: "Voice 3 · A01.webm", or one that a clip has among its takes.
-priv fn is_recorded(p: project.Project, f: File) -> bool {
-    let name: [u8] = f.name.lower()
+/// Whether this is the name of a take: "Voice 3 · A01.webm".
+priv fn names_take(name: str) -> bool {
+    let raw: [u8] = name.lower()
     for first in RECORDED {
         let n: u64 = first.len()
-        if f.name.lower().starts_with(first) && name.len() > n && name[n] >= 48 && name[n] <= 57 { return true }
+        if name.lower().starts_with(first) && raw.len() > n && raw[n] >= 48 && raw[n] <= 57 { return true }
     }
+    false
+}
+
+/// Whether a file was recorded here: by its name, by that on the disk, which it keeps when a person gives it another, or
+/// because a clip has it among its takes.
+priv fn is_recorded(p: project.Project, f: File) -> bool {
+    let places = f.path.replace("\\", "/").split("/")
+    if names_take(f.name) || (!places.is_empty() && names_take(places[places.len() - 1])) { return true }
     for s in p.scenes {
         for place in s.track_places() {
             if s.track_at(place) is .Some(t) {

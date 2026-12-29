@@ -956,6 +956,11 @@ export class Agents {
 			let ready = [...ops];
 			for (let attempt = 1, rounds = new Map(); ; attempt += 1) {
 				tells.length = 0;
+				// What the operations take out of the bin: for good when the step holds, back when it doesn't.
+				const step = { back: [], gone: [] };
+				const cancel = () => {
+					for (const again of step.back.reverse()) again();
+				};
 				seat.begin(typeof label === "string" && label.trim() ? label.trim().slice(0, 80) : "Agent's edits");
 				let asks = null;
 				let holds = null;
@@ -967,7 +972,7 @@ export class Agents {
 						holds = { i, moment };
 						break;
 					}
-					const result = this.#send(seat, project, op, true);
+					const result = this.#send(seat, project, op, step);
 					if (result.ok && op?.[SHEET]) result.image = op[SHEET];
 					// The text with what the operations before this one did.
 					if (result.ok && result.got.needs) asks = { i, op, got: result.got, text: seat.host.save().text };
@@ -976,6 +981,7 @@ export class Agents {
 				}
 				if (holds) {
 					seat.cancel();
+					cancel();
 					results.length = start;
 					const { i, moment } = holds;
 					const round = (rounds.get(i) ?? 0) + 1;
@@ -993,6 +999,7 @@ export class Agents {
 				if (asks) {
 					// Nobody waits inside of one step: all of it is taken back, and done again with what was missing.
 					seat.cancel();
+					cancel();
 					const round = (rounds.get(asks.i) ?? 0) + 1;
 					rounds.set(asks.i, round);
 					const more = await this.#worked(project, asks.op, asks.got, asks.text, until, round);
@@ -1009,18 +1016,23 @@ export class Agents {
 				}
 				const ended = seat.end();
 				if (!ended.ok) {
+					cancel();
 					results.length = start;
 					results.push(no(`The editor refused this (${ended.why}). Nothing changed. Call read, then send it again.`, { do: String(ops[0]?.do ?? "") }));
 					return false;
 				}
+				if (results.at(-1)?.ok === false) cancel();
+				else if (!ended.seq) for (const go of step.gone) go();
 				if (!ended.seq) return false;
 				const { refused, late } = await this.#answered(place);
 				if (!refused) {
+					for (const go of step.gone) go();
 					for (const result of results.slice(start)) result.seq = ended.seq;
 					return late;
 				}
 				// Another writer was first. All of the list is taken back: make it again on what is there now, and
 				// what was worked out for it too.
+				cancel();
 				results.length = start;
 				ready = [...ops];
 				rounds = new Map();
@@ -2273,9 +2285,9 @@ export class Agents {
 
 	/**
 	 * What a package gave back to be kept outside the project: it is stored, and not shown. Answers a promise when that
-	 * goes on: a template takes its files along.
+	 * goes on: a template takes its files along. Inside of one step (`step`) nothing is lost before all of it holds.
 	 */
-	#keep(project, name, things, got) {
+	#keep(project, name, things, got, step) {
 		if (name === "review.restore" && Array.isArray(got.media)) {
 			// Files the version shows again: those that left the bin meanwhile are to be brought in again.
 			const bin = (this.outside.kept(project, "media")?.files ?? []).map((file) => file.id);
@@ -2284,6 +2296,11 @@ export class Agents {
 			if (missing.length) got.missing = missing;
 		}
 		const pack = name.slice(0, name.indexOf("."));
+		const out = name === "media.remove" ? [got.media] : name === "media.renew" ? (got.renewed ?? []) : [];
+		if (step && out.length) {
+			const were = (this.outside.kept(project, "media")?.files ?? []).filter((file) => out.includes(file.id));
+			step.back.push(() => this.#inBinAgain(project, were));
+		}
 		if (got.kept !== undefined && things.has("kept")) {
 			this.outside.setKept(project, pack, got.kept);
 			// The pages show the bin: they ask for it again.
@@ -2300,24 +2317,32 @@ export class Agents {
 			if (Array.isArray(got.words)) this.outside.setWords(project, got.media, got.words.length ? got.words : null);
 			delete got.words;
 		}
-		if (name === "media.remove") {
-			// The words of a file go with it, and its copy in the project's folder.
-			this.outside.setWords(project, got.media, null);
-			this.outside.setLoud(project, got.media, null);
-			if (got.copy) this.files.drop(project, got.copy).catch(() => {});
+		if (out.length) {
+			// What was heard in a file goes with it, and its copy in the project's folder.
+			const copies = [got.copy, ...(got.drops ?? [])].filter(Boolean);
+			const go = () => {
+				for (const id of out) {
+					this.outside.setWords(project, id, null);
+					this.outside.setLoud(project, id, null);
+				}
+				for (const path of copies) this.files.drop(project, path).catch(() => {});
+			};
+			if (step) step.gone.push(go);
+			else go();
 			delete got.copy;
-		}
-		if (name === "media.renew") {
-			// What was heard in the old files goes, and their copies in the project's folder.
-			for (const id of got.renewed ?? []) {
-				this.outside.setWords(project, id, null);
-				this.outside.setLoud(project, id, null);
-			}
-			for (const path of got.drops ?? []) this.files.drop(project, path).catch(() => {});
 			delete got.renewed;
 			delete got.drops;
 		}
 		return waits;
+	}
+
+	/** Files as they were in the bin before a step that is taken back. What else came into it meanwhile stays. */
+	#inBinAgain(project, were) {
+		const bin = this.outside.kept(project, "media") ?? {};
+		const files = (bin.files ?? []).map((file) => were.find((one) => one.id === file.id) ?? file);
+		files.push(...were.filter((one) => !files.some((file) => file.id === one.id)));
+		this.outside.setKept(project, "media", { ...bin, files });
+		this.rooms.tell?.(project, { e: "files" });
 	}
 
 	/**
@@ -2390,7 +2415,7 @@ export class Agents {
 		return { ok: true, do: name, seq: null, got: { ...got, file }, ...(beside.length && { text: beside.join("\n") }) };
 	}
 
-	#send(seat, project, op, inOne) {
+	#send(seat, project, op, inOne = null) {
 		if (!op || typeof op !== "object" || Array.isArray(op) || typeof op.do !== "string" || !op.do)
 			return no('An operation is an object with "do", as {"do":"split","clip":"a1","at":3}.', { do: "?" });
 		if (op[REFUSED]) return no(op[REFUSED], { do: op.do, ...(op[FETCHING] && { fetching: op[FETCHING] }) });
@@ -2431,7 +2456,7 @@ export class Agents {
 			const got = { ...answer.got };
 			let waits;
 			try {
-				waits = this.#keep(project, full, given.things, got);
+				waits = this.#keep(project, full, given.things, got, inOne);
 				// Who does not wait for it hears of nothing.
 				waits?.catch(() => {});
 			} catch (error) {

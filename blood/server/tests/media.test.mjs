@@ -724,6 +724,17 @@ test("newer files from a folder take the place of the old ones", TIME, async (t)
 	assert.ok(of("logo").copied);
 	assert.deepEqual(await files.copies("renew"), [of("logo").path.split("/").at(-1)]);
 
+	// One step holds or it doesn't: the file that a refused one took out is there again, and so is its copy.
+	const before = JSON.stringify(bin());
+	await writeFile(`${at.more}/renders/in/logo.png`, "not this time");
+	for (const first of [{ do: "media.renew", path: "renders" }, { do: "media.remove", media: "logo" }]) {
+		assert.equal((await agents.tool("do", { one: true, ops: [first, { do: "media.remove", media: "nothing" }] })).results.at(-1).ok, false);
+		assert.equal(JSON.stringify(bin()), before);
+		assert.equal(await readFile(of("logo").path, "utf8"), "another picture");
+		assert.deepEqual(await files.copies("renew"), [of("logo").path.split("/").at(-1)]);
+	}
+	await writeFile(`${at.more}/renders/in/logo.png`, "another picture");
+
 	// Two of one name: the folder tells which is meant, and nothing is guessed when it doesn't.
 	await writeFile(`${at.more}/renders/in/a/logo.png`, "a third");
 	assert.match(await renew(), /Nothing changes\.\nthe same: 1\nnew, not in the project: in\/intro\.png\nunsure, more than one has this name: in\/a\/logo\.png, in\/logo\.png/);

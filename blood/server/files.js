@@ -582,8 +582,8 @@ export class Files {
 	async #newerOf(file, path) {
 		const [was, now] = await Promise.all([file.path, path].map((each) => stat(each ?? "").catch(() => null)));
 		if (!now) return { different: true, why: "it can't be read" };
-		// The tool may have written over the very file the project plays: its length is what is known of it.
-		const isSame = slashes(file.path ?? "") === path ? file.bytes === undefined || file.bytes === now.size : was?.size === now.size && (await alike(file.path, path));
+		// The tool may have written over the very file the project plays: its length is all that is known of what was there.
+		const isSame = slashes(file.path ?? "") === path ? file.bytes === now.size : was?.size === now.size && (await alike(file.path, path));
 		if (isSame) return { different: false };
 		try {
 			const { unread: _, ...facts } = await this.facts(path);
