@@ -45,11 +45,16 @@ priv fn renew_file(mut b: Bin, i: u64, n: std.json.DocNode) {
     b.files[i].path = text_in(n, "path") ?? ""
     b.files[i].copied = flag_in(n, "copied") ?? false
     if b.files[i].font.is_some() { b.files[i].font = face_in(n) }
-    b.files[i].duration = number_in(n, "duration") ?? b.files[i].duration
-    b.files[i].width = number_in(n, "width") ?? b.files[i].width
-    b.files[i].height = number_in(n, "height") ?? b.files[i].height
-    b.files[i].fps = number_in(n, "fps") ?? b.files[i].fps
-    b.files[i].audio = number_in(n, "audio") ?? b.files[i].audio
+    let duration = number_in(n, "duration")
+    if duration.is_some() { b.files[i].duration = duration }
+    let width = number_in(n, "width")
+    if width.is_some() { b.files[i].width = width }
+    let height = number_in(n, "height")
+    if height.is_some() { b.files[i].height = height }
+    let fps = number_in(n, "fps")
+    if fps.is_some() { b.files[i].fps = fps }
+    let audio = number_in(n, "audio")
+    if audio.is_some() { b.files[i].audio = audio }
     b.files[i].bytes = number_in(n, "bytes")
     b.files[i].words = .None
     b.files[i].heard = []
@@ -75,8 +80,7 @@ priv fn renew(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             unsure.push(shown)
             continue
         }
-        let at: Option<u64> = place_of(b, text_in(n, "media") ?? "")
-        let i = at ?? {
+        let i = place_of(b, text_in(n, "media") ?? "") ?? {
             fresh.push(shown)
             continue
         }
