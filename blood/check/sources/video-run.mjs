@@ -2,6 +2,7 @@
 //
 //   SCRATCH=<a folder outside the repository, with media/ from make-media.sh> PACKAGES=<node_modules> node video-run.mjs
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { open, scratch, serve, tally } from "./lib.mjs";
@@ -80,6 +81,35 @@ try {
 			t.check(close >= least && worst < 99, `playing at ${rate} times: the picture keeps up`, `${(close * 100).toFixed(0)} % of ${lates.length} looks within ${by} frames, the worst ${worst} off, ${JSON.stringify(out.stats)}, told of a new frame ${out.changes} times ${out.notes.join(" ")}`);
 		});
 	}
+
+	// Many times as fast: the frames in between are decoded only where no key frame lies nearer. The same film with a
+	// frame that stands alone every half second, every two, every ten.
+	const LONG = 4020;
+	const gaps = [15, 60, 300];
+	for (const gap of gaps) {
+		const from = gap === gaps[0] ? ["-f", "lavfi", "-i", "color=black:s=192x32:r=30:d=134,format=gray,geq=lum='255*mod(floor(N/pow(2,floor(X*12/W))),2)'"] : ["-i", path.join(media, `gap-${gaps[0]}.mp4`)];
+		execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-y", ...from, "-c:v", "libx264", "-preset", "veryfast", "-crf", "10", "-pix_fmt", "yuv420p", "-g", String(gap), "-keyint_min", String(gap), "-sc_threshold", "0", "-bf", "2", path.join(media, `gap-${gap}.mp4`)], { windowsHide: true });
+	}
+	for (const rate of [5, 20, 100])
+		for (const gap of gaps)
+			await part(`${rate} times as fast, a key frame every ${gap}`, async () => {
+				const shown = Math.min(60, Math.floor((LONG - 1) / rate));
+				const out = await exact({ name: `gap-${gap}.mp4`, times: Array.from({ length: shown }, (_, i) => (i * rate) / 30) });
+				const wrong = out.numbers.filter((n, i) => n !== i * rate).length;
+				const each = out.decoded / shown;
+				// What decoding on costs, or going to the last key frame and from there; and what is on its way when a frame is there.
+				const most = Math.min(rate, gap / 2) + 14;
+				t.check(wrong === 0 && out.numbers.length === shown && each <= most, `an export at ${rate} times, a key frame every ${gap}: each frame is the right one`, `${wrong} of ${shown} wrong, ${each.toFixed(1)} frames decoded for each (at most ${most}), ${out.stats.lookups} look-ups, ${out.ms} ms${told(out)}`);
+			});
+	for (const rate of [20, 100])
+		for (const gap of gaps)
+			await part(`playing ${rate} times as fast, a key frame every ${gap}`, async () => {
+				const out = await tab.evaluate((x) => window.check.play(x), { name: `gap-${gap}.mp4`, from: 0.2, seconds: Math.min(2, 125 / rate), rate, pace: "play" });
+				const behind = out.series.map(([time, n]) => (n === null ? 99 : Math.abs(time * 30 - n) / rate)).sort((a, b) => a - b);
+				const pictures = new Set(out.series.map(([, n]) => n)).size;
+				const middle = behind[behind.length >> 1];
+				t.check(middle <= 6 && pictures >= 8, `played at ${rate} times, a key frame every ${gap}: the picture keeps up`, `${pictures} pictures in ${out.series.length} looks, half of them within ${middle.toFixed(1)} frames of the timeline, the worst ${behind.at(-1).toFixed(1)}, ${out.decoded} frames decoded, ${out.stats.lookups} look-ups ${out.notes.join(" ")}`);
+			});
 
 	await part("side.mp4", async () => {
 		const side = await tab.evaluate((x) => window.check.side(x), { name: "side.mp4" });
