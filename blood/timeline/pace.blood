@@ -63,6 +63,26 @@ priv fn frames_for(how: How, v: Speed, from: tempo.Time, end: tempo.Time, all: O
     length.max(how.frame())
 }
 
+/// The moment of the media at which the piece was to end, where its whole frames miss it. A start that was moved leaves
+/// it as it is, and how far the frames are from it too: less than one. Further away the end was set by something that
+/// doesn't know of it.
+priv fn kept_end(s: project.Scene, how: How, w: Work, i: u64) -> Option<tempo.Time> {
+    let last = if clip_of(s, w, i).retime is .Some(r) { r.ends ?? return .None } else { return .None }
+    let p = w.pieces[i]
+    let apart = Speed.of(clip_of(s, w, i).retime).time_between(p.trim_start, last).sub(p.duration).abs()
+    if last > p.trim_start && apart < how.frame() { .Some(last) } else { .None }
+}
+
+/// The end of the piece is set by other means than its speed: it ends where its frames do.
+priv fn forget_end(s: project.Scene, mut w: Work, i: u64) {
+    let has_end = if clip_of(s, w, i).retime is .Some(r) { r.ends.is_some() } else { false }
+    if has_end { change(s, mut w, i) { mut c => c.retime = ending(c.retime, .None) } }
+}
+
+priv fn ending(r: Option<project.Retime>, ends: Option<tempo.Time>) -> Option<project.Retime> {
+    if r is .Some(old) { .Some(project.Retime { ends, ..old.clone() }) } else { .None }
+}
+
 /// Gives the piece a speed. It gets the length its part of the media has then, in whole frames. One frame of a fast clip
 /// is a lot of its media, so the end of the part is kept where the frames miss it: back at another speed the clip is whole.
 priv fn play_at(s: project.Scene, how: How, mut w: Work, i: u64, new: Option<project.Retime>) {
@@ -72,24 +92,15 @@ priv fn play_at(s: project.Scene, how: How, mut w: Work, i: u64, new: Option<pro
     let from = w.pieces[i].trim_start
     let end = was.media_after(from, w.pieces[i].duration)
     let all = clip_of(s, w, i).source_duration
-    let kept: Option<tempo.Time> = if old is .Some(r) { r.ends } else { .None }
-    // A clip that was cut since then has another length than that part of the media, and ends where it was cut.
-    if kept is .Some(last) && last > from && frames_for(how, was, from, last, all) == w.pieces[i].duration {
+    if kept_end(s, how, w, i) is .Some(last) {
         end = last
     } else if all is .Some(most) && !was.steps.is_empty() && now.steps.is_empty() {
         // The ramp left out the last bit of the media, less than one of its frames. Without the ramp it is back.
         if was.media_after(from, w.pieces[i].duration.add(how.frame())) > most { end = end.max(most) }
     }
     let length = frames_for(how, now, from, end, all)
+    // The one frame of a clip that is shorter than that can go on after the file has ended. It shows what there is.
     let played = now.media_after(from, length)
-    if all is .Some(most) {
-        // Less was left than this frame plays now: it starts a little earlier.
-        for _ in 0..8 {
-            if played <= most { break }
-            w.pieces[i].trim_start = w.pieces[i].trim_start.sub(played.sub(most)).max(tempo.Time.ZERO)
-            played = now.media_after(w.pieces[i].trim_start, length)
-        }
-    }
     w.pieces[i].duration = length
     w.pieces[i].trim_end = (if all is .Some(most) { most.sub(played) } else { w.pieces[i].trim_end.add(end).sub(played) }).max(tempo.Time.ZERO)
     w.pieces[i].touched = true
@@ -171,7 +182,9 @@ pub fn play_remade(s: project.Scene, how: How, mut ids: Ids, clip: str, to: Rema
     }
     for j in all {
         let from = w.pieces[j].trim_start
-        let end = piece_media_end(s, w, j)
+        let kept = kept_end(s, how, w, j)
+        // Backwards it starts at that end, and what was its start is the end it keeps.
+        let end = if to.backwards && kept is .Some(last) { last } else { piece_media_end(s, w, j) }
         let length = to.length ?? old_clip(s, w, j).source_duration ?? end.add(w.pieces[j].trim_end)
         let zero = to.zero ?? if to.backwards { length } else { tempo.Time.ZERO }
         w.pieces[j].trim_start = (if to.backwards { zero.sub(end) } else { from.sub(zero) }).max(tempo.Time.ZERO)
@@ -183,6 +196,7 @@ pub fn play_remade(s: project.Scene, how: How, mut ids: Ids, clip: str, to: Rema
             if to.length.is_some() { c.source_duration = to.length }
             set_back(mut c, to.back)
             if c.retime is .Some(r) { c.retime = .Some(if to.backwards { mirrored(r, zero) } else { sooner(r, zero) }) }
+            if to.backwards && kept.is_some() { c.retime = ending(c.retime, .Some(zero.sub(from))) }
         }
     }
     // The captions stay where they are: the words have no other time to go to.

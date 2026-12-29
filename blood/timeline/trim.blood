@@ -116,6 +116,7 @@ priv fn cut_end(s: project.Scene, how: How, mut w: Work, i: u64, by: tempo.Time)
     w.pieces[i].duration = w.pieces[i].duration.add(by)
     let left = if clip_of(s, w, i).source_duration is .Some(all) { all.sub(piece_media_end(s, w, i)) } else { w.pieces[i].trim_end.add(was).sub(piece_media_end(s, w, i)) }
     w.pieces[i].trim_end = left.max(tempo.Time.ZERO)
+    if by != tempo.Time.ZERO { forget_end(s, mut w, i) }
     w.pieces[i].touched = true
     w.pieces[i].asked = true
     let row = w.pieces[i].row
@@ -285,6 +286,8 @@ pub fn split(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, at: temp
 /// Cuts the piece at `at` and answers the part after it.
 priv fn cut_in_two(s: project.Scene, mut w: Work, mut ids: Ids, i: u64, at: tempo.Time) -> u64 {
     let end = piece_media_end(s, w, i)
+    // Its last frame can go on after the file has ended.
+    if clip_of(s, w, i).source_duration is .Some(all) { end = end.min(all) }
     let by = at.sub(w.pieces[i].start)
     let middle = Speed.of(clip_of(s, w, i).retime).media_after(w.pieces[i].trim_start, by)
     let right = whole_clip(s, w, i)
@@ -305,6 +308,7 @@ priv fn cut_in_two(s: project.Scene, mut w: Work, mut ids: Ids, i: u64, at: temp
     w.pieces[new].cut_from = .Some(w.pieces[i].cut_from ?? i)
     w.pieces[i].duration = by
     w.pieces[i].trim_end = w.pieces[i].trim_end.add(end.sub(middle))
+    forget_end(s, mut w, i)
     w.pieces[i].touched = true
     w.pieces[i].asked = true
     if clip_of(s, w, i).params.entries_view().any({ x => x.key == "fadeOut" || x.key.starts_with("animation.out") }) {

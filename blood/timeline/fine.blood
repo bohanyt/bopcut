@@ -219,8 +219,6 @@ priv fn slip_by(s: project.Scene, mut w: Work, i: u64, by: tempo.Time) {
     w.pieces[i].trim_start = from
     let left = if clip_of(s, w, i).source_duration is .Some(all) { all.sub(piece_media_end(s, w, i)) } else { w.pieces[i].trim_end.add(was).sub(piece_media_end(s, w, i)) }
     w.pieces[i].trim_end = left.max(tempo.Time.ZERO)
-    // It ends at another moment of the media now.
-    let has_end = if clip_of(s, w, i).retime is .Some(r) { r.ends.is_some() } else { false }
-    if has_end { change(s, mut w, i) { mut c => if c.retime is .Some(old) { c.retime = .Some(project.Retime { ends: .None, ..old.clone() }) } } }
+    forget_end(s, mut w, i)
     shift_footage_keys(s, mut w, i, by)
 }

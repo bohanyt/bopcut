@@ -99,6 +99,12 @@ priv fn after(s: project.Scene, move edits: Vec<project.Edit>) -> project.Scene 
     out
 }
 
+/// Whether only the last frame of a clip goes on after its file, and the clip knows where it was to end.
+priv fn is_last_frame(c: project.Clip, all: tempo.Time) -> bool {
+    let .Some(r) = c.retime else { return false }
+    r.ends is .Some(end) && end <= all && media_time(c, c.end().sub(steady().frame())) < all
+}
+
 /// What holds after every action on a timeline that was in order before.
 priv fn check_whole(s: project.Scene) needs { std.test.Asserts } {
     let w = work_on(s)
@@ -110,7 +116,7 @@ priv fn check_whole(s: project.Scene) needs { std.test.Asserts } {
             assert p.duration > tempo.Time.ZERO && p.trim_start >= tempo.Time.ZERO && p.trim_end >= tempo.Time.ZERO
             end = end_of(p)
             let c = old_clip(s, w, i)
-            if c.source_duration is .Some(all) { assert media_time(c, c.end()).ticks <= all.ticks + 2 }
+            if c.source_duration is .Some(all) { assert media_time(c, c.end()).ticks <= all.ticks + 2 || is_last_frame(c, all) }
             assert !points_at(c, { id => s.find_clip(id).is_none() })
         }
     }

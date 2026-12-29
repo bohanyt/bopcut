@@ -8,7 +8,9 @@ import { test } from "node:test";
 import { Agents } from "../agents.js";
 import { Files } from "../files.js";
 import { beatsOf, clicksOf, clipsLoud, coveredIn, loudOf } from "../hear.js";
+import { only, RATE, SECOND, soundsOf } from "../mix.js";
 import { Outside } from "../outside.js";
+import { openFilm } from "../../web/sources/film.js";
 import { fileText, makeRooms, REAL, tempRoot } from "./setup.mjs";
 
 function has(program) {
@@ -149,6 +151,37 @@ test("a clip is heard up to six times as fast, a faster one is silent, and a ram
 	const soft = [["one", 0.5], ["two", 2.5], ["three", 5]];
 	const lost = await coveredIn({ text: timeline([ramp, ...soft.map(([id, at]) => [id, "boom", at, 1])]), scene: "s", sounds: soft.map(([key, at]) => ({ key, from: at, to: at + 1 })), files, core: REEL });
 	assert.ok(lost.one > 20 && lost.two === null && lost.three > 20, JSON.stringify(lost));
+});
+
+test("the silent middle of a curved ramp is not read, a piece at a time as in the preview or all at once", TIME, async () => {
+	const { instance } = await WebAssembly.instantiate(await readFile(REEL), {});
+	instance.exports._initialize?.();
+	// As recorded for 2 s, to a hundred times and back in 200 s of the file, and 2 s as recorded.
+	const [way, whole] = [(2 * 100) / 50.5, 4 + (2 * 100) / 50.5];
+	for (const easing of ["linear", "smooth"])
+		for (const maintainPitch of [true, false]) {
+			const points = [[2, 1], [102, 100], [202, 1]].map(([at, rate]) => ({ time: at * SECOND, rate, easing }));
+			const ramp = ["ramp", "long", 0, whole, {}, { sourceDuration: 600 * SECOND, trimEnd: 396 * SECOND, retime: { rate: 1, maintainPitch, points } }];
+			const heard = soundsOf(openFilm(instance.exports, timeline([ramp]), { scene: "s", files: [{ id: "long" }] }));
+			for (const piece of [0.25, 1, whole]) {
+				const reads = [];
+				const read = async (_, from, to) => {
+					reads.push([from, to]);
+					const first = Math.max(0, Math.floor(from * RATE));
+					const tone = Float32Array.from({ length: Math.max(1, Math.ceil(to * RATE) - first) }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 500 * (first + i)) / RATE));
+					return { first, left: tone, right: tone };
+				};
+				const how = JSON.stringify({ easing, maintainPitch, piece });
+				const out = new Float32Array(Math.ceil(whole * RATE) + 1);
+				for (let from = 0; from < whole - 1e-6; from += piece) {
+					const part = await only(heard, "ramp", from, Math.min(whole, from + piece), read);
+					if (part) out.set(part[0], Math.round(from * RATE));
+				}
+				const top = (from, to) => out.subarray(Math.round(from * RATE), Math.round(to * RATE)).reduce((most, x) => Math.max(most, Math.abs(x)), 0);
+				assert.ok(reads.length && reads.every(([from, to]) => to < 14 || from > 190), `${how} ${JSON.stringify(reads.filter(([from, to]) => !(to < 14 || from > 190)))}`);
+				assert.ok(top(0.5, 1.5) > 0.4 && top(2.8, 1.2 + way) === 0 && top(whole - 1.5, whole - 0.5) > 0.4, `${how} ${[top(0.5, 1.5), top(2.8, 1.2 + way), top(whole - 1.5, whole - 0.5)]}`);
+			}
+		}
 });
 
 test("an agent cuts a talk of two people at each turn, shows who speaks, and makes them equally loud", WIRED, async (t) => {
