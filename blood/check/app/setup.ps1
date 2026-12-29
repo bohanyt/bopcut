@@ -101,7 +101,13 @@ Test-That "no window of a console opened on the screen" (@($seen.Keys | Where-Ob
 "== removed, while it runs"
 $app = Get-ItemProperty $entry
 "in Windows' list: $($app.DisplayName), $([Math]::Round($app.EstimatedSize / 1024)) MB"
-"on the disk: $([Math]::Round((Get-ChildItem -Recurse -File $place | Measure-Object Length -Sum).Sum / 1MB)) MB"
+# What the first page says about the space.
+$told = @{}
+foreach ($line in Get-Content "$PSScriptRoot\..\..\app\setup.iss") { if ($line -match "^#define (\w+)Size (\d+)") { $told[$Matches[1]] = [int]$Matches[2] } }
+foreach ($one in @("Program", "$place\*"), @("Ffmpeg", "$data\tools\ff*.exe"), @("Ytdlp", "$data\tools\yt-dlp.exe")) {
+	$size = (Get-ChildItem -Recurse -File $one[1] -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1e6
+	if ($size) { Test-That "$($one[0]): $([Math]::Round($size)) MB, and $($told[$one[0]]) are said" ([Math]::Abs($size - $told[$one[0]]) -lt $told[$one[0]] * 0.15) }
+}
 New-Item -ItemType Directory -Force "$data\projects\holiday" | Out-Null
 Set-Content "$data\projects\holiday\project.json" "dear"
 Set-Content "$place\mine.txt" "mine"

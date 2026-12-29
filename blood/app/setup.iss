@@ -20,6 +20,10 @@
 ; Another name than the present editor's, whose shortcut would be written over.
 #define Name "bopcut-next"
 #define Node "{app}\app\node.exe"
+; What is said about the space, in MB: the program, FFmpeg with ffprobe, and yt-dlp. check/app/setup.ps1 measures them.
+#define ProgramSize 140
+#define FfmpegSize 220
+#define YtdlpSize 25
 
 [Setup]
 AppId={{B0C7A1E2-5D43-4E0B-9C57-3E1F6A2D8B94}
@@ -217,15 +221,20 @@ end;
 procedure InitializeWizard;
 var
 	Note: TNewStaticText;
-	Top: Integer;
+	Top, Space: Integer;
 begin
 	First := CreateCustomPage(wpWelcome, SetupMessage(msgSetupWindowTitle), CustomMessage('What') + '. ' + CustomMessage('Stay'));
 	Note := AddText(CustomMessage('Tools'), 0);
 	Top := Note.Height + ScaleY(6);
 	Ffmpeg := AddTool('ffmpeg.exe', CustomMessage('Ffmpeg'), CustomMessage('HasFfmpeg'), Top);
 	Ytdlp := AddTool('yt-dlp.exe', CustomMessage('Ytdlp'), CustomMessage('HasYtdlp'), Top + ScaleY(24));
+	Note.Visible := Ffmpeg.Enabled or Ytdlp.Enabled;
 	Note := AddText(CustomMessage('Later'), Top + ScaleY(50));
-	Note := AddText(FmtMessage(CustomMessage('Space'), ['350']), Note.Top + Note.Height + ScaleY(8));
+	Note.Visible := Ffmpeg.Enabled or Ytdlp.Enabled;
+	Space := {#ProgramSize};
+	if Ffmpeg.Enabled then Space := Space + {#FfmpegSize};
+	if Ytdlp.Enabled then Space := Space + {#YtdlpSize};
+	Note := AddText(FmtMessage(CustomMessage('Space'), [IntToStr(Space)]), Note.Top + Note.Height + ScaleY(8));
 
 	More := TNewButton.Create(First);
 	More.Parent := First.Surface;
@@ -247,6 +256,8 @@ begin
 	Change.OnClick := @PressChange;
 	Icon := AddCheck(CustomMessage('Icon'), Where.Top + ScaleY(38));
 	ShowMore(False);
+	{ The path of each file says nothing to a person. }
+	WizardForm.FilenameLabel.Visible := False;
 end;
 
 procedure CurPageChanged(Page: Integer);
@@ -258,8 +269,9 @@ begin
 	if Page = wpFinished then begin
 		WizardForm.RunList.Visible := False;
 		WizardForm.NextButton.Caption := CustomMessage('Open');
-		WizardForm.NextButton.Left := WizardForm.NextButton.Left - ScaleX(35);
-		WizardForm.NextButton.Width := WizardForm.NextButton.Width + ScaleX(35);
+		{ The only button, where the last one of the other pages stands. }
+		WizardForm.NextButton.Width := ScaleX(110);
+		WizardForm.NextButton.Left := WizardForm.CancelButton.Left + WizardForm.CancelButton.Width - WizardForm.NextButton.Width;
 	end;
 end;
 
