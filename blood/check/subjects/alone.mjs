@@ -17,7 +17,7 @@ export default async function (first, check) {
 	const asked = new Set();
 	tab.on("request", (request) => {
 		const { protocol, origin, pathname } = new URL(request.url());
-		const isFile = request.method() === "GET" && (pathname.startsWith("/web/") || /^\/server\/(seat|link)\.js$/.test(pathname));
+		const isFile = request.method() === "GET" && /^\/(web|files-\w+)\//.test(pathname);
 		// A `blob:` address has the origin of the page, and is a file in its memory.
 		if (/^https?:$/.test(protocol) && !isFile) asked.add(`${request.method()} ${origin}${pathname}`);
 	});

@@ -399,7 +399,7 @@ export class EditorPage {
 	/** Texts that are wider than the box they are drawn in. */
 	async noTextTooWide() {
 		const [count, wide] = await this.tab.evaluate(async () => {
-			const { cssFont } = await import("./draw/text.js");
+			const { cssFont } = await import(new URL("draw/text.js", document.querySelector('script[src$="main.js"]').src).href);
 			const ink = document.createElement("canvas").getContext("2d");
 			const width = ({ face, size, text }) => {
 				ink.font = cssFont(face, size);

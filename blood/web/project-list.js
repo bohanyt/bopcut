@@ -12,7 +12,7 @@ const make = (tag, properties = {}, ...inside) => {
 	return made;
 };
 
-/** The projects as `{ id, name, changed, seconds, width, height, picture }`, the one changed last first. Null without a server. */
+/** The projects as `{ id, name, changed, seconds, width, height, picture }`, the one changed last first; those of the browser have the address of the picture as `src`. Null without a server. */
 export async function serverProjects() {
 	if (keptHere()) return keptHere().list().catch(() => null);
 	try {
@@ -27,16 +27,16 @@ export async function serverProjects() {
 const ROOM = [72, 44];
 
 /** The picture of a project, or a quiet field of its shape. It says nothing that the line does not. */
-function pictureOf(address, { width, height, picture }) {
+function pictureOf(address, { width, height, picture, src }) {
 	const shape = width > 0 && height > 0 ? width / height : 16 / 9;
 	const wide = Math.min(ROOM[0], ROOM[1] * shape);
 	const frame = make("span", { className: "frame" });
 	frame.style.width = `${Math.max(12, Math.round(wide))}px`;
 	frame.style.height = `${Math.max(12, Math.round(wide / shape))}px`;
-	if (picture !== undefined) {
+	if (picture !== undefined || src) {
 		const image = make("img", { alt: "", loading: "lazy", decoding: "async", draggable: false });
 		image.addEventListener("error", () => image.remove());
-		image.src = `${address}/picture?v=${picture}`;
+		image.src = src ?? `${address}/picture?v=${picture}`;
 		frame.append(image);
 	}
 	return make("span", { className: "picture" }, frame);

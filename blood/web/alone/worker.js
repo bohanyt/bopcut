@@ -14,14 +14,16 @@ const store = new Store({
 });
 
 const does = {
-	take: (id) => store.take(id),
+	take: (id, wait) => store.take(id, wait),
 	letGo: (id) => store.letGo(id),
 	list: () => store.list(),
 	open: (id) => store.open(id),
 	read: (id) => store.read(id),
 	save: (id, project) => store.save(id, project),
-	rescue: (id, project) => store.rescue(id, project),
+	rescue: (id, project, wait) => store.rescue(id, project, wait),
 	remove: (id) => store.remove(id),
+	pictureOf: (id) => store.pictureOf(id),
+	putPicture: (id, n, blob) => store.putPicture(id, n, blob),
 	/** These read or write whole files, and tell how far they are. */
 	putFile: (tell, id, name, blob, among) => store.putFile(id, name, blob, { among, tell }),
 	/** `project` is the id of one that is stored, or what `pack` takes. */

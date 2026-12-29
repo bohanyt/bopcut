@@ -15,7 +15,7 @@ The editor's new parts, written in [Blood](https://blood-lang.org) 0.0.25.
 | `editor/` | The interface: timeline, details, menu, theme. All looks are in `theme.blood` |
 | `web/` | The page around it: drawing, files, video, preview. `web/ui/` is the toolkit's browser host, taken over as ours (`ORIGIN.md` in it) |
 | `web/host/` | The JavaScript that owns a module: memory, the journal, what happens after a trap |
-| `app/` | The editor as a person starts it: one file to open, the server with the pages, an icon near the clock, a data folder of its own; `pack.mjs` makes the folder |
+| `app/` | The editor as a person starts it: one file to open, the server with the pages, an icon near the clock, a data folder of its own; `pack.mjs` makes the folder, `pack-web.mjs` the one without a server for a website |
 | `check/` | Checks of the built page in a real browser |
 | `pkg/` | The toolkit, copied from Blood. Don't edit it |
 
@@ -92,6 +92,14 @@ node app/takeover.js --from FOLDER --do ID        # or --do all
 ```
 
 The **Blood app** workflow packs it for Windows and Linux, starts both and keeps the folders for five days. On Windows an account without special rights starts it (`check/app/windows.ps1`).
+
+The editor without its server, for a website, is a folder of its own:
+
+```
+node app/pack-web.mjs --editor web/editor.wasm --packages node_modules --out OUT [--under PATH]
+```
+
+All but the pages lies under `files-<sum>/`, so that a browser may keep it for good; `_headers` says that in the form Cloudflare Pages reads. The folder of the packages is not called `node_modules`, because the tool that uploads leaves such folders out. The **Blood** workflow makes it, checks it behind a host of plain files (`check/lib/site.mjs`) and keeps it as `blood-website` for a week. A tab that was open while a new one went up can't load what it had not loaded yet: it has to be loaded again, and the work is there.
 
 The **Blood** workflow builds the module and runs all of this. Its `blood-page` artifact is the page with the module.
 

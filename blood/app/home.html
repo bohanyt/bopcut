@@ -8,7 +8,7 @@
 <title>Projects</title>
 <style>
 	body { margin: 0 auto; max-width: 1080px; padding: 40px 24px; background: #16181c; color: #e8eaee; font: 15px/1.5 system-ui, sans-serif; }
-	header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
+	header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; }
 	h1 { font-size: 22px; margin: 0; }
 	a { color: inherit; text-decoration: none; }
 	#new { background: #e8eaee; color: #16181c; border-radius: 8px; padding: 8px 14px; font-weight: 600; }
@@ -31,24 +31,32 @@
 	#none button, .side button { background: #2a2e36; color: inherit; border: 0; border-radius: 8px; padding: 8px 14px; font: 500 15px system-ui, sans-serif; cursor: pointer; }
 	#none button:hover, .side button:hover { background: #363b45; }
 	[hidden], #none[hidden] { display: none; }
-	header .side { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+	header .side { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; white-space: nowrap; }
 	/* Something is held over the page. */
 	body.over::after { content: ""; position: fixed; inset: 8px; border: 2px solid #ff2a7f; border-radius: 14px; pointer-events: none; }
 	#line { min-height: 1.5em; margin: 0 0 12px; color: #a0a6b1; font-variant-numeric: tabular-nums; }
 	#line:empty { display: none; }
+	#about, #where { max-width: 62ch; margin: 0 0 24px; color: #a0a6b1; }
+	#where { margin: 24px 0 0; font-size: 13px; }
+	#whose { display: inline-block; margin-top: 24px; color: #a0a6b1; font-size: 13px; }
+	#whose:hover { text-decoration: underline; }
 	#needs { margin-bottom: 24px; padding: 16px 20px; border-radius: 12px; }
 	#needs p { margin: 0 0 8px; }
 </style>
 <header><h1>Projects</h1><span class="side"><button id="own" type="button" hidden></button><button id="ai" type="button"></button><a id="new" href="web/">New project</a></span></header>
+<p id="about" hidden></p>
 <section id="needs" hidden></section>
 <p id="line" role="status"></p>
 <ul></ul>
 <div id="none" hidden><span>Drop a video here, or paste a link</span><button id="pick" type="button">Choose a file</button></div>
+<p id="where" hidden></p>
+<a id="whose" href="notices/" hidden></a>
 <script type="module">
 	import { arrive } from "./web/arrive.js";
 	import { showConnect } from "./web/connect.js";
 	import { draggedIn, holdsFiles, holdsLink, linkIn } from "./web/drop-parse.js";
 	import { lengthOf, shapeOf } from "./web/project-facts.js";
+	import { hasServer } from "./web/server-there.js";
 	import { aboutOf, bringTools, namesOf, sayOf, toolsNow } from "./web/tools.js";
 	import { say, sizeOf } from "./web/words.js";
 
@@ -69,6 +77,8 @@
 		document.querySelector("#none span").textContent = "Taruh video di sini, atau tempel link";
 		document.getElementById("pick").textContent = "Pilih file";
 	}
+	// Without a server the browser keeps the projects.
+	const alone = hasServer ? null : await import("./web/alone/front.js");
 	const list = document.querySelector("ul");
 	const make = (tag, properties, ...inside) => {
 		const made = Object.assign(document.createElement(tag), properties);
@@ -76,14 +86,14 @@
 		return made;
 	};
 	/** The picture of a project, or a quiet field of its shape. */
-	function frameOf({ id, width, height, picture }) {
+	function frameOf({ id, width, height, picture, src }) {
 		const shape = width > 0 && height > 0 ? width / height : 16 / 9;
 		const frame = make("span", { className: `frame ${shape < 1 ? "tall" : "wide"}` });
 		frame.style.aspectRatio = shape;
-		if (picture !== undefined) {
+		if (picture !== undefined || src) {
 			const image = make("img", { alt: "", loading: "lazy", decoding: "async", draggable: false });
 			image.addEventListener("error", () => image.remove());
-			image.src = `projects/${encodeURIComponent(id)}/picture?v=${picture}`;
+			image.src = src ?? `projects/${encodeURIComponent(id)}/picture?v=${picture}`;
 			frame.append(image);
 		}
 		return make("span", { className: "room" }, frame);
@@ -94,17 +104,18 @@
 		if (seconds > 0) facts.push(lengthOf(seconds));
 		if (width > 0 && height > 0) facts.push(shapeOf(width, height));
 		if (changed) facts.push(new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium" }).format(new Date(changed)));
-		const link = make("a", { href: `web/?shared=${encodeURIComponent(id)}`, title: name }, frameOf(project), make("span", { className: "name", textContent: name }), make("span", { className: "facts", textContent: facts.join(" · ") }));
+		const link = make("a", { href: alone?.addressOf(id) ?? `web/?shared=${encodeURIComponent(id)}`, title: name }, frameOf(project), make("span", { className: "name", textContent: name }), make("span", { className: "facts", textContent: facts.join(" · ") }));
 		return make("li", {}, link);
 	}
 	let shown = "";
 	async function show() {
-		const { projects = [] } = await (await fetch("projects?names=1", { cache: "no-store" })).json();
+		const projects = alone ? await alone.projects() : ((await (await fetch("projects?names=1", { cache: "no-store" })).json()).projects ?? []);
 		// Who comes back to the same list keeps the place and the pictures.
 		if (JSON.stringify(projects) === shown) return;
 		shown = JSON.stringify(projects);
 		document.getElementById("none").hidden = projects.length > 0;
 		list.replaceChildren(...projects.map(card));
+		alone?.dress();
 	}
 	show();
 
@@ -120,7 +131,7 @@
 		}
 		coming = [...what.files];
 		// It stays so while the editor opens.
-		if (!(await arrive({ ...what, files: coming }, (text) => (line.textContent = text)))) coming = null;
+		if (!(await (alone?.arrive ?? arrive)({ ...what, files: coming }, (text) => (line.textContent = text)))) coming = null;
 	}
 	const isHeld = ({ dataTransfer }) => holdsFiles(dataTransfer) || holdsLink(dataTransfer);
 	// A project of the list is not something that is put here.
@@ -151,7 +162,7 @@
 	// What this is and what it needs, until the person said something about it. Everything else works meanwhile.
 	const needs = document.getElementById("needs");
 	async function tellNeeds() {
-		if (needs.dataset.busy) return;
+		if (alone || needs.dataset.busy) return;
 		const all = ((await toolsNow()) ?? []).filter(({ here, can }) => can && !here);
 		const comes = all.filter(({ part, asked }) => asked && part !== undefined);
 		const tools = comes.length ? comes : all.filter(({ asked, needed }) => asked === undefined || needed);
@@ -207,6 +218,8 @@
 	window.addEventListener("appinstalled", () => (own.hidden = true));
 
 	const ai = document.getElementById("ai");
+	// An agent speaks with the server.
+	ai.hidden = !hasServer;
 	ai.textContent = say("Let an AI edit too", "Biar AI ikut mengedit");
 	// By this name, not "localhost": the server listens there and nowhere else.
 	ai.addEventListener("click", () => showConnect(`http://127.0.0.1:${location.port}`));

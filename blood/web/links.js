@@ -10,7 +10,7 @@ import { typesIn } from "./keys.js";
 import { media } from "./media.js";
 import { askMedia, isShared, keptHere, takeIn } from "./projects.js";
 import { sign } from "./signs.js";
-import { say, sizeOf } from "./words.js";
+import { onlyInstalled, say, sizeOf } from "./words.js";
 
 /** The longest part that is fetched at once, in seconds (LONGEST in media/link.blood). */
 const LONGEST = 1800;
@@ -26,7 +26,7 @@ const make = (tag, properties = {}, ...inside) => {
 };
 
 /** Only a server fetches what is behind a link. */
-const noLinks = () => (keptHere() ? say("Links work in the installed version.", "Link cuma bisa di versi yang dipasang.") : say("Links need a project on the server.", "Link cuma bisa untuk proyek di server."));
+const noLinks = () => (keptHere() ? onlyInstalled("Links work", "Link") : say("Links need a project on the server.", "Link cuma bisa untuk proyek di server."));
 
 /** Seconds as a person writes them: "95", "1:35", "1:02:03", "1h2m3s". Null for anything else. */
 function secondsIn(text) {

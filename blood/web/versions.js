@@ -1,7 +1,7 @@
 // The earlier versions of the open project, which the server keeps: before an agent's draft, at an export, and when the
 // person asks for one. Bringing one back is one step, which undo takes back (server/versions-http.js).
 import { send, wake } from "./bridge.js";
-import { serverRoot, sharedSeat } from "./projects.js";
+import { serverOnly, serverRoot, sharedSeat } from "./projects.js";
 import { refusedFor } from "./refusals.js";
 import { sign } from "./signs.js";
 import { say } from "./words.js";
@@ -112,7 +112,7 @@ export function versionsDialog(surface) {
 
 	return () => {
 		if (!sharedSeat()) {
-			note(say("Only a project on the server has earlier versions.", "Versi sebelumnya cuma ada untuk proyek di server."));
+			note(serverOnly());
 			return;
 		}
 		title.textContent = say("Earlier versions", "Versi sebelumnya");

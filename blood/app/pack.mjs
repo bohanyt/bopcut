@@ -6,12 +6,11 @@
 // `--node` has the program of Node.js for that system (node.exe or node) and its LICENSE. Makes OUT/bopcut-next and
 // says how large it is, with its ten largest parts.
 
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+import { chmodSync, cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { blood, filesIn, isLoaded, NOTICES, put, takePackages, tellSize, withImports } from "./pack-parts.mjs";
 
-const blood = join(dirname(fileURLToPath(import.meta.url)), "..");
 const { values: asked } = parseArgs({ options: Object.fromEntries(["system", "core", "reel", "editor", "packages", "node", "out"].map((name) => [name, { type: "string" }])) });
 for (const name of ["system", "core", "reel", "editor", "packages", "node", "out"]) if (!asked[name]) throw Error(`--${name} is missing`);
 const windows = asked.system === "windows";
@@ -19,14 +18,7 @@ const windows = asked.system === "windows";
 const top = join(asked.out, "bopcut-next");
 const program = join(top, "app", "blood");
 rmSync(top, { recursive: true, force: true });
-const put = (from, to) => {
-	mkdirSync(dirname(to), { recursive: true });
-	copyFileSync(from, to);
-};
 
-/** What the browser and the server load. The rest of a folder is for who works on it. */
-const LOADED = new Set([".js", ".css", ".html", ".wgsl", ".wasm", ".ps1", ".ico", ".woff2", ".gz", ".webp"]);
-const isLoaded = (path) => statSync(path).isDirectory() ? !["tests", "node_modules", "vendor"].includes(basename(path)) : LOADED.has(extname(path)) || basename(path) === "LICENSE" || (extname(path) === ".txt" && basename(dirname(path)) === "fonts");
 for (const part of ["app", "server", "web"]) cpSync(join(blood, part), join(program, part), { recursive: true, filter: isLoaded });
 writeFileSync(join(program, "package.json"), '{ "private": true, "type": "module" }\n');
 // The library that hears speech is fetched, each file by its sum: it is not in the repository.
@@ -47,72 +39,18 @@ for (const { name } of readdirSync(blood, { withFileTypes: true }).filter((one) 
 }
 
 // The packages the page asks for by name: only the files it reaches.
-const FROM = /(?:\bfrom\s*|\bimport\s*\(?\s*)["']([^"']+)["']/g;
-const wanted = new Set();
-/** The packages the page's folders pin. A file with all of a package in one is one request instead of many. */
-const pinned = new Set();
-const WHOLE = { mediabunny: "dist/bundles/mediabunny.mjs" };
-const look = (folder) => {
-	for (const one of readdirSync(folder, { withFileTypes: true })) {
-		const path = join(folder, one.name);
-		if (one.isDirectory()) look(path);
-		else if (one.name.endsWith(".js")) for (const [, name] of readFileSync(path, "utf8").matchAll(FROM)) if (pinned.has(name.split("/")[0])) wanted.add(name);
-	}
-};
-for (const { name } of readdirSync(join(blood, "web"), { withFileTypes: true }).filter((one) => one.isDirectory())) {
-	const about = join(blood, "web", name, "package.json");
-	if (existsSync(about)) for (const pack of Object.keys(JSON.parse(readFileSync(about, "utf8")).dependencies ?? {})) pinned.add(pack);
-}
-look(join(program, "web"));
-const imports = {};
-for (const name of [...wanted].sort()) {
-	const pack = name.split("/")[0];
-	const about = JSON.parse(readFileSync(join(asked.packages, pack, "package.json"), "utf8"));
-	const inside = `.${name.slice(pack.length)}`;
-	const entry = (inside === "." && WHOLE[pack]) || (entryOf(about.exports, inside) ?? (inside === "." ? (about.module ?? about.main) : inside));
-	const file = join(asked.packages, pack, entry);
-	if (!existsSync(file)) throw Error(`The page asks for "${name}", and there is no ${entry} in ${pack}`);
-	imports[name] = `../node_modules/${relative(asked.packages, file).replaceAll("\\", "/")}`;
-	reach(file);
+const notices = join(top, "app", "notices");
+const { imports, used } = takePackages({ web: join(program, "web"), packages: asked.packages, to: join(program, "node_modules") });
+for (const { pack, version, licence } of used) {
 	// With this the server finds the same files by the same name.
 	put(join(asked.packages, pack, "package.json"), join(program, "node_modules", pack, "package.json"));
-	for (const licence of ["LICENSE", "LICENSE.md"]) if (existsSync(join(asked.packages, pack, licence))) put(join(asked.packages, pack, licence), join(top, "app", "notices", `${pack}-${about.version}-LICENSE.txt`));
+	put(licence, join(notices, `${pack}-${version}-LICENSE.txt`));
 }
-
-/** The file a package names for `inside`, for a browser. */
-function entryOf(exports, inside) {
-	const pick = (value) => (typeof value === "string" ? value : value && typeof value === "object" ? (pick(value.browser) ?? pick(value.import) ?? pick(value.default)) : undefined);
-	if (!exports) return undefined;
-	if (inside === "." && !Object.keys(exports).some((key) => key.startsWith("."))) return pick(exports);
-	if (exports[inside]) return pick(exports[inside]);
-	for (const [key, value] of Object.entries(exports)) {
-		const [before, after] = key.split("*");
-		if (after !== undefined && inside.startsWith(before) && inside.endsWith(after)) return pick(value)?.replace("*", inside.slice(before.length, inside.length - after.length));
-	}
-	return undefined;
-}
-
-function reach(file) {
-	const to = join(program, "node_modules", relative(asked.packages, file));
-	if (existsSync(to)) return;
-	put(file, to);
-	for (const [, name] of readFileSync(file, "utf8").matchAll(FROM)) if (name.startsWith(".") && existsSync(join(dirname(file), name))) reach(join(dirname(file), name));
-}
-
 const page = join(program, "web", "index.html");
-// The page's own names are for a folder that only its checks fill: these take their place. A page can have one map.
-const html = readFileSync(page, "utf8").replace(/<script type="importmap">[^<]*<\/script>\s*/, "");
-if (html.includes("importmap")) throw Error("web/index.html says its names for packages in a way that pack.mjs can't take out");
-const first = html.indexOf("<script");
-if (first < 0) throw Error("web/index.html has no script");
-writeFileSync(page, `${html.slice(0, first)}<script type="importmap">${JSON.stringify({ imports })}</script>\n${html.slice(first)}`);
+writeFileSync(page, withImports(readFileSync(page, "utf8"), Object.fromEntries(Object.entries(imports).map(([name, file]) => [name, `../node_modules/${file}`]))));
 
 // Whose the parts are.
-const notices = join(top, "app", "notices");
-put(join(blood, "..", "LICENSE"), join(notices, "LICENSE.txt"));
-put(join(blood, "NOTICES.md"), join(notices, "NOTICES.md"));
-for (const name of ["LICENSE", "UNICODE-LICENSE.txt", "THIRD-PARTY-NOTICES.md"]) put(join(blood, "pkg", name), join(notices, `blood-${name}`));
-put(join(blood, "web", "ui", "LICENSE"), join(notices, "blood-ui-LICENSE"));
+for (const [name, from] of NOTICES) put(from, join(notices, name));
 put(join(asked.node, "LICENSE"), join(notices, "node-LICENSE.txt"));
 put(join(blood, "app", "onnxruntime-LICENSE.txt"), join(notices, "onnxruntime-LICENSE.txt"));
 
@@ -129,14 +67,4 @@ if (windows) {
 	chmodSync(join(top, "app", node), 0o755);
 }
 
-const files = [];
-(function count(folder) {
-	for (const one of readdirSync(folder, { withFileTypes: true })) {
-		const path = join(folder, one.name);
-		if (one.isDirectory()) count(path);
-		else files.push([relative(top, path).replaceAll("\\", "/"), statSync(path).size]);
-	}
-})(top);
-const mb = (bytes) => (bytes / 1e6).toFixed(2).padStart(7);
-console.log(`${mb(files.reduce((sum, [, size]) => sum + size, 0))} MB in ${files.length} files. The largest:`);
-for (const [name, size] of files.sort((a, b) => b[1] - a[1]).slice(0, 10)) console.log(`${mb(size)} MB  ${name}`);
+tellSize(filesIn(top));

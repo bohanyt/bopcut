@@ -20,7 +20,7 @@ import { inWords, refusedFor } from "./refusals.js";
 import { saveAs } from "./save-as.js";
 import { sendFile as sendTo } from "./send-file.js";
 import { withTool } from "./tools.js";
-import { say } from "./words.js";
+import { onlyInstalled, say } from "./words.js";
 
 /** Characters that no name of a file can have. */
 const NOT_IN_NAMES = /[\\/:*?"<>|\p{Cc}]+/gu;
@@ -207,6 +207,9 @@ export const serverAddress = (what, rest) => (shared ? `${addressAt(what)}/${res
 
 export const isShared = () => !!shared;
 
+/** Why something can't be done that only a server does, for a project it does not have. */
+export const serverOnly = () => (keeper ? onlyInstalled("This works", "Ini") : say("Only a project on the server can do this.", "Ini cuma bisa untuk proyek di server."));
+
 /** Where the server has the folders the person opened. */
 export const folderAddress = () => (shared ? new URL(shared.base.replace(/[^/]*$/, "folders"), location.href).href : null);
 
@@ -264,7 +267,7 @@ export async function takeIn(file, role) {
 
 /** Puts the mask of a cutout into the server's project, and answers its id. It is no file of the bin. */
 export async function keepMask(file, { name, seconds, width, height }) {
-	if (!shared) throw Error(say("Only a project on the server can do this.", "Ini cuma bisa untuk proyek di server."));
+	if (!shared) throw Error(serverOnly());
 	const facts = { name, width, height, for: "mask", ...(seconds > 0 && { duration: seconds }) };
 	const { media: id } = await sendFile(`${addressAt("media")}?${new URLSearchParams(facts)}`, new File([file], name));
 	return id;

@@ -72,6 +72,21 @@ jobs:
           cp "$three"/build/three.module.js "$three"/build/three.core.js web/vendor/three/build/
           cp -r "$three/examples/jsm" web/vendor/three/examples/
 
+      # The folder of the editor without its server, as it goes on a website. Nothing is published here.
+      - name: Pack the page for a website
+        run: |
+          pack() { node app/pack-web.mjs --editor web/editor.wasm --packages "$RUNNER_TEMP/reader/node_modules" "$@"; }
+          pack --out "$RUNNER_TEMP/website/top"
+          pack --out "$RUNNER_TEMP/website/under" --under try > /dev/null
+          cat "$RUNNER_TEMP/website/top/_headers"
+
+      - name: Keep the folder for a website
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-website
+          path: ${{ runner.temp }}/website
+          retention-days: 7
+
       - name: Keep the page
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -174,6 +189,10 @@ jobs:
             subjects: film cameras hearing models parts motions phone-film
           - part: alone
             subjects: alone kept kept-list
+          - part: website
+            subjects: visitor large
+          - part: firefox
+            subjects: firefox
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -192,6 +211,13 @@ jobs:
           name: blood-steps
           path: ${{ runner.temp }}
 
+      - name: Take the folder for a website
+        if: matrix.part != 'server'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: blood-website
+          path: ${{ runner.temp }}/website
+
       - name: Install a software Vulkan, and make a video of three colours
         run: |
           sh "$GITHUB_WORKSPACE/blood/check/packages.sh" libvulkan1 ffmpeg
@@ -206,12 +232,24 @@ jobs:
           # A drawn face that goes behind something and comes back elsewhere, for what follows a face.
           node check/measure/write-film.mjs "behind something" "$RUNNER_TEMP/face.mp4"
 
+      # Ten seconds that can't be made small, twenty times: about 1 GB.
+      - name: Make a large recording
+        if: matrix.part == 'website'
+        run: |
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i "testsrc2=s=1280x720:r=30:d=10,noise=alls=60:allf=t" -f lavfi -i "sine=440:d=10" -c:v libx264 -preset ultrafast -pix_fmt yuv420p -b:v 40M -minrate 40M -maxrate 40M -bufsize 40M -g 30 -c:a aac "$RUNNER_TEMP/ten.mp4"
+          ffmpeg -hide_banner -loglevel error -y -stream_loop 19 -i "$RUNNER_TEMP/ten.mp4" -c copy -movflags +faststart "$RUNNER_TEMP/recording.mp4"
+          ls -l "$RUNNER_TEMP/recording.mp4"
+
       - name: Play it in Chrome
         run: |
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+          if [ ${{ matrix.part }} = firefox ]; then node "$RUNNER_TEMP/driver/node_modules/playwright-core/cli.js" install --with-deps firefox > /dev/null; fi
           node check/run.mjs ${{ matrix.subjects }}
         env:
+          BIG: ${{ runner.temp }}/recording.mp4
           FILM: ${{ runner.temp }}/colors.mp4
+          SITE: ${{ matrix.part != 'server' && format('{0}/website/top', runner.temp) || '' }}
+          SITE_UNDER: ${{ matrix.part != 'server' && format('{0}/website/under', runner.temp) || '' }}
           THING: ${{ runner.temp }}/thing.mp4
           FACE: ${{ runner.temp }}/face.mp4
           CHROME_ARGS: --enable-features=Vulkan --use-angle=swiftshader --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist

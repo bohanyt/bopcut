@@ -3,6 +3,7 @@
 //
 //   projects/<id>/save-12        the project as it was saved the 12th time, whole, with what is known of its files
 //   projects/<id>/files/<file>   a video, picture, sound, 3D model or font, as it was brought in
+//   projects/<id>/picture-12     the small picture of the 12th save, for the list
 //   projects/<id>/beside/<name>  what came with a project file and is no use here, to go back into the next one
 //
 // A save is a new file every time: a sum of all that follows, a line that says what is in it, the list of the files and
@@ -20,11 +21,12 @@ const SUM = 65;
 const HEAD = 4096;
 const LINE_BREAK = 10;
 const SAVE = /^save-(\d{1,15})$/;
+const PICTURE = /^picture-(\d{1,15})$/;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-/** What stands in the way, by its `kind`: "full", "refused", "gone" (the project or the file is not there any more), "trouble". */
+/** What stands in the way, by its `kind`: "full", "refused", "gone" (the project or the file is not there any more), "elsewhere" (another page has it), "trouble". */
 export class Trouble extends Error {
 	constructor(kind, message = kind) {
 		super(message);
@@ -51,8 +53,9 @@ async function sumOf(bytes) {
 	return Array.from(sum, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** What a list says of a project, out of its text. */
+/** What a list says of a project, out of its text. One that only the first page has seen has none yet. */
 function aboutOf(text) {
+	if (!text.length) return { name: "" };
 	const { metadata, settings } = JSON.parse(decoder.decode(text));
 	return {
 		name: String(metadata?.name ?? "").slice(0, 200),
@@ -100,22 +103,23 @@ export class Store {
 		return now;
 	}
 
-	/** Holds the lock of a project until the function this answers is called. Null when another page has it. */
-	#lock(id) {
+	/** Holds the lock of a project until the function this answers is called. Null when another page has it, and still has it after `wait` milliseconds. */
+	#lock(id, wait = 0) {
 		if (!this.#locks) throw new Trouble("refused");
+		const signal = wait ? AbortSignal.timeout(wait) : null;
 		return new Promise((resolve, reject) => {
 			this.#locks
-				.request(`editor.project.${id}`, { ifAvailable: true }, (lock) => (lock ? new Promise((letGo) => resolve(letGo)) : void resolve(null)))
-				.catch(reject);
+				.request(`editor.project.${id}`, signal ? { signal } : { ifAvailable: true }, (lock) => (lock ? new Promise((letGo) => resolve(letGo)) : void resolve(null)))
+				.catch((error) => (signal?.aborted ? resolve(null) : reject(error)));
 		});
 	}
 
-	/** Takes a project for this page, a new one too. False when another page has it. */
-	async take(id) {
+	/** Takes a project for this page, a new one too. False when another page has it, and does not let go of it within `wait` milliseconds. */
+	async take(id, wait = 0) {
 		this.#leaving.delete(id);
 		if (this.#held.has(id)) return true;
-		const letGo = await this.#lock(id);
-		if (!letGo) return false;
+		const letGo = await this.#lock(id, wait);
+		if (!letGo) return this.#held.has(id);
 		this.#held.set(id, letGo);
 		return true;
 	}
@@ -147,7 +151,7 @@ export class Store {
 		return found.sort((a, b) => b.n - a.n);
 	}
 
-	/** Every project, the one changed last first: `[{ id, name, changed, seconds, width, height, bytes, isOpen }]`. */
+	/** Every project, the one changed last first: `[{ id, name, changed, seconds, width, height, bytes, isOpen, picture }]`, `picture` a file or null. */
 	async list() {
 		const out = [];
 		for await (const [id, folder] of (await this.#projects()).entries()) {
@@ -159,7 +163,7 @@ export class Store {
 				continue;
 			}
 			const { changed, name, seconds, width, height } = save.head;
-			out.push({ id, name, changed, seconds, width, height, bytes: await sizeOf(folder), isOpen: this.#held.has(id) });
+			out.push({ id, name, changed, seconds, width, height, bytes: await sizeOf(folder), isOpen: this.#held.has(id), picture: (await (await pictureIn(folder))?.handle.getFile()) ?? null });
 		}
 		return out.sort((a, b) => (a.changed < b.changed ? 1 : a.changed > b.changed ? -1 : a.id < b.id ? -1 : 1));
 	}
@@ -256,11 +260,13 @@ export class Store {
 	}
 
 	/**
-	 * Saves what a page put aside in its last moment (keep.js), when nothing newer was saved since: `n` is the number of
-	 * the last save it knew of, or had begun. Answers whether it did. A project another page has is that page's to save.
+	 * Saves what a page put aside in its last moment (late.js), when nothing newer was saved since: `n` is the number of
+	 * the last save it knew of, or had begun. Answers false when there is something newer. A project that another page has,
+	 * and keeps for `wait` milliseconds, is trouble of the kind "elsewhere": nothing is known of what was put aside then.
 	 */
-	async rescue(id, { n, text, files }) {
-		if (!(await this.take(id))) return false;
+	async rescue(id, { n, text, files }, wait = 0) {
+		const isMine = this.#held.has(id);
+		if (!(await this.take(id, wait))) throw new Trouble("elsewhere");
 		try {
 			const folder = await (await this.#projects()).getDirectoryHandle(id, { create: true });
 			const last = (await this.#savesIn(folder)).find(({ head }) => head)?.n ?? 0;
@@ -268,7 +274,7 @@ export class Store {
 			await this.save(id, { text, files });
 			return true;
 		} finally {
-			await this.letGo(id);
+			if (!isMine) await this.letGo(id);
 		}
 	}
 
@@ -286,6 +292,8 @@ export class Store {
 			const folder = await (await this.#projects()).getDirectoryHandle(id, { create: true });
 			const known = this.#saves.get(id) ?? { whole: [], last: (await this.#savesIn(folder))[0]?.n ?? 0 };
 			this.#saves.set(id, known);
+			// Only a project that nobody has worked on is empty. This would take somebody's work away.
+			if (!text.length && known.last) throw new Trouble("trouble", "the project has no text");
 			const list = encoder.encode(JSON.stringify(files));
 			const head = encoder.encode(`${JSON.stringify({ v: FORMAT, changed: this.#now(), ...aboutOf(text), files: list.length, text: text.length })}\n`);
 			const rest = new Uint8Array(head.length + list.length + text.length);
@@ -304,6 +312,23 @@ export class Store {
 				if (old && handle.kind === "file" && !known.whole.includes(old)) await folder.removeEntry(name).catch(() => {});
 			}
 			return n;
+		});
+	}
+
+	/** The number of the save that its picture shows, or null. */
+	async pictureOf(id) {
+		return (await pictureIn(await (await this.#projects()).getDirectoryHandle(id)))?.n ?? null;
+	}
+
+	/** Keeps the picture of the save `n` of a project this page has taken, in place of the one before it. */
+	putPicture(id, n, blob) {
+		return this.#turn(id, async () => {
+			this.#mine(id);
+			const folder = await (await this.#projects()).getDirectoryHandle(id);
+			const before = await pictureIn(folder);
+			if (before?.n === n) return;
+			await write(folder, `picture-${n}`, (access) => copy(blob, access, () => {}));
+			if (before) await folder.removeEntry(`picture-${before.n}`);
 		});
 	}
 
@@ -360,6 +385,16 @@ async function readSave(file, { end, files }) {
 	const rest = bytes.subarray(SUM);
 	if ((await sumOf(rest)) !== decoder.decode(bytes.subarray(0, SUM - 1))) return null;
 	return { files: JSON.parse(decoder.decode(rest.subarray(end, end + files))), text: rest.slice(end + files) };
+}
+
+/** The newest picture in a folder, `{ n, handle }`, or null. */
+async function pictureIn(folder) {
+	let best = null;
+	for await (const [name, handle] of folder.entries()) {
+		const n = Number(PICTURE.exec(name)?.[1] ?? 0);
+		if (n > (best?.n ?? 0)) best = { n, handle };
+	}
+	return best;
 }
 
 /** Makes a file with `fill(access)` and brings it to the disk. A file that did not get whole is taken away. */

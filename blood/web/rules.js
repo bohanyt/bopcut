@@ -2,7 +2,7 @@
 // the person and are no part of a project, so nothing here is a step: the package answers the parts and the new book.
 import { projectHost, send, wake } from "./bridge.js";
 import { panelIn } from "./panel.js";
-import { giveBack, givenBy, isShared, sharedSeat } from "./projects.js";
+import { giveBack, givenBy, isShared, serverOnly, sharedSeat } from "./projects.js";
 import { sign } from "./signs.js";
 import { say } from "./words.js";
 
@@ -72,7 +72,7 @@ export function rulesDialog(surface) {
 	});
 	return async () => {
 		if (dialog.open) return;
-		if (!isShared()) return send({ kind: "note", text: say("Open a project of the server first.", "Buka dulu proyek yang ada di server.") });
+		if (!isShared()) return send({ kind: "note", text: serverOnly() });
 		title.textContent = say("Rules for the AI", "Aturan untuk AI");
 		close.ariaLabel = say("Close", "Tutup");
 		book = null;
