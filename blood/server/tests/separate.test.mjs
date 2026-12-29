@@ -170,7 +170,7 @@ test("an agent takes the voice of a clip apart, and a page gets the same files",
 	assert.equal((await (await rooms.open("film")).flush()).ok, true);
 	const { tracks } = JSON.parse(await fileText(root, "film")).scenes[0];
 	const [voice, background] = tracks.audio.map((track) => track.elements[0]);
-	assert.deepEqual([tracks.audio.length, voice.name, background.name, tracks.main.elements[0].params.muted], [2, "talk · voice", "talk · background", true]);
+	assert.deepEqual([tracks.audio.length, voice.name, background.name, tracks.main.elements[0].params.muted], [2, "voice", "background", true]);
 	assert.deepEqual([voice, background].map(({ startTime, duration, trimStart, params }) => [startTime, duration, trimStart, params.volume]), [[0, 960000, 0, -3], [0, 960000, 0, -3]]);
 	// The words go along with the voice, and in the background nobody speaks.
 	const { files } = outside.kept("film", "media");
