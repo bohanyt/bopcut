@@ -43,13 +43,13 @@ test("the guides: every operation has a topic, every sample line is an operation
 	for (const topic of guides.names) {
 		for (const example of guides.examples(topic)) assert.equal(typeof example.do, "string", `${topic}: a sample line is an operation`);
 		// A topic made from a README's row may be longer, until its package writes a short one.
-		assert.ok(guides.get(topic).text.length < (["short", "talk", "photos"].includes(topic) ? 1200 : topic.includes(".") ? 800 : guides.packages.includes(topic) ? 900 : 600), `the guide "${topic}" is long: a model pays for every word`);
+		assert.ok(guides.get(topic).text.length < (["short", "talk", "photos", "screen"].includes(topic) ? 1200 : topic.includes(".") ? 800 : guides.packages.includes(topic) ? 900 : 600), `the guide "${topic}" is long: a model pays for every word`);
 	}
 	const first = guides.get();
 	assert.equal(first.ok, true);
 	assert.match(first.text, /^A video is clips on tracks/);
 	// The agent's own topics come first; other packages add theirs after them.
-	assert.match(first.text, /\nTopics: short, talk, photos, new, place, split, trim, cut, delete, move, text, volume, transform, undo, over, more \(speed, freeze, groups\)\.\n/);
+	assert.match(first.text, /\nTopics: short, talk, photos, screen, new, place, split, trim, cut, delete, move, text, volume, transform, undo, over, more \(speed, freeze, groups\)\.\n/);
 	// What is needed less often is named by "more", each of them there.
 	for (const topic of guides.own.slice(guides.own.indexOf("more") + 1)) assert.match(guides.get("more").text, new RegExp(`(^|[ ,])${topic}[,:]`, "m"), `"more" does not name "${topic}"`);
 	assert.equal(guides.get("angle").topic, "angle");

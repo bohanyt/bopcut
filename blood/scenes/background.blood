@@ -1,0 +1,63 @@
+/// What shows where no clip covers the frame: a color, or the picture that plays, blurred. It is one for all cuts.
+namespace scenes
+
+priv const SOFT: f64 = 30.0
+priv const SOFTEST: f64 = 100.0
+priv const BACK_NAMES: [(str, str); 2] = [("black", "#000000"), ("white", "#ffffff")]
+
+/// The blur of the background, or none when it is a color.
+priv fn back_blur(p: project.Project) -> Option<f64> {
+    if p.settings.background.text("type") != .Some("blur") { return .None }
+    .Some(p.settings.background.number("blurIntensity") ?? 10.0)
+}
+
+priv fn back_color(p: project.Project) -> str { p.settings.background.text("color") ?? "#000000" }
+
+/// `scenes.background`: "blur" with how much, or "color".
+priv fn background(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let how = "Send \"blur\" from 1 to ${num(SOFTEST)}, as {\"blur\":${num(SOFT)}}, or \"color\", as {\"color\":\"#ffffff\"}."
+    let blur = field_number(ask, "blur")?
+    let color = field_text(ask, "color")?
+    if blur.is_some() == color.is_some() { fail no(how) }
+    let set = project.Params {}
+    let label = "Blurred background"
+    if blur is .Some(x) {
+        if !(x >= 1.0 && x <= SOFTEST) { fail no(how) }
+        if back_blur(p) == .Some(x) { fail no(SAME) }
+        set.set("type", .Text("blur"))
+        set.set("blurIntensity", .Number(x))
+    }
+    if color is .Some(given) {
+        let c = given.trim().lower()
+        for x in BACK_NAMES { if x.0 == c { c = x.1.clone() } }
+        if c == "transparent" || picture.Color.read(c).is_none() { fail no(how) }
+        if back_blur(p).is_none() && back_color(p) == c { fail no(SAME) }
+        set.set("type", .Text("color"))
+        set.set("color", .Text(c))
+        label = "Color of the background"
+    }
+    let new = p.settings.clone()
+    new.background = move set
+    let edits: Vec<project.Edit> = [.SetSettings { settings: Box.new(move new) }]
+    answer(ask, p, label, move edits, feature.Values.new())?
+}
+
+priv fn background_parts(mut sheet: Sheet, p: project.Project) {
+    sheet.title("back", "Behind the video", "Di belakang video")
+    let blur = back_blur(p)
+    let soft = sheet.say("Blurred video", "Video diburamkan")
+    sheet.button("back:blur", soft, if blur.is_some() { "now" } else { "" }, true)
+    if blur is .Some(x) {
+        let v = feature.Values.new()
+        v.text("side", num(x))
+        v.number("least", 1.0)
+        v.number("most", SOFTEST)
+        v.number("step", 1.0)
+        let much = sheet.say("How blurred", "Seberapa buram")
+        sheet.put("number", "back_blur", much, move v)
+    }
+    let v = feature.Values.new()
+    v.text("side", if blur.is_some() { "" } else { back_color(p) })
+    let plain = sheet.say("One color", "Satu warna")
+    sheet.put("color", "back_color", plain, move v)
+}

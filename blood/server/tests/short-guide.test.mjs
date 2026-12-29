@@ -97,3 +97,29 @@ test("the guide of photos is such a list too: cuts on the beat, a video that kee
 	const missing = await agents.tool("do", { ops: [{ do: "place", media: ["photo 1.jpg", "dragon"], duration: 1 }] });
 	assert.match(missing.text, /There is no file "dragon"/);
 });
+
+test("the guide of a tutorial is one as well: parts, a wait that plays fast, the whole screen, and an arrow at a word", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	const folder = (await realpath(await mkdtemp(join(tmpdir(), "screen-")))).replaceAll("\\", "/");
+	await writeFile(`${folder}/screen.mp4`, "a recording");
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe }) });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+		await rm(folder, { recursive: true, force: true });
+	});
+	const list = messagesIn(loadGuides().get("screen").text).flatMap((message) => (message.do === "new" ? [message, { do: "media.add", path: "screen.mp4" }] : [message]));
+	assert.ok(list.length >= 12, `${list.length} operations`);
+	const got = await agents.tool("do", { ops: list });
+	assert.equal(got.ok, true, got.text);
+	assert.doesNotMatch(got.text, /warnings=/);
+	const { text } = await agents.tool("read");
+	t.diagnostic(text);
+	assert.match(text, /s-1 video 0-3 of screen from 1 .*s-2 video 3-7 of screen from 8 .*wait-1 video 7-13 of screen from 24 speed 5.*end-1 video 13-16 of screen from 55/);
+	assert.match(text, /shape-1 graphic 3\.5-5\.5 /);
+	const check = await agents.tool("check");
+	assert.equal(check.problems, 0, check.text);
+	assert.equal(check.findings ?? 0, 0, check.text);
+});

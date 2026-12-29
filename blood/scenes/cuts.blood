@@ -360,6 +360,7 @@ priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             }
         }
     }
+    if s.tracks.main.clips.is_empty() { fail no("Nothing is on the main track yet. Place the clips first: agent.place takes \"fill\":true itself.") }
     if count == 0 { fail no("None of these pictures can change: they are locked, their size has keys, or \"sizes\" doesn't have their file.") }
     let v = feature.Values.new()
     v.count("clips", count)

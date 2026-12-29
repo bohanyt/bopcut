@@ -1,12 +1,14 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
 namespace scenes
 
-priv const GUIDE: [str; 13] = [
+priv const GUIDE: [str; 15] = [
     r#"{"do":"scenes.read"}"#,
     r#"{"do":"scenes.new","name":"Short","size":"9:16"}"#,
     r#"{"do":"scenes.open","scene":"Short"}"#,
     r#"{"do":"scenes.size","size":"4:5"}"#,
     r#"{"do":"scenes.fill","sizes":{"recording":[1920,1080]}}"#,
+    r#"{"do":"scenes.background","blur":30}"#,
+    r#"{"do":"scenes.background","color":"white"}"#,
     r#"{"do":"scenes.cover","at":4.2,"lines":["HE SAID NO"],"picture":{"media":"still","width":1920,"height":1080}}"#,
     r#"{"do":"scenes.subject","scene":"Cover","subject":{"media":"person","width":1920,"height":1080,"box":[0.3,0.1,0.6,1]}}"#,
     r#"{"do":"scenes.rename","scene":"Short","name":"Teaser"}"#,

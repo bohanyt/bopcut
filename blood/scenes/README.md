@@ -16,6 +16,7 @@ A field of the wrong kind is refused by its name. A number or a switch in quotes
 | `scenes.rename` | `scene`, `name` | Names a cut, or a compound clip and all that show it |
 | `scenes.delete` | `scene` | Takes a cut away, with the insides nothing else shows |
 | `scenes.fill` | `sizes` (width and height by file, `{"rec":[1920,1080]}`); `clip`, `on` | Pictures of the main track, or every camera of a multicam clip, cover the frame; `"on":false` shows them whole |
+| `scenes.background` | `blur` (1 to 100) or `color` | What shows where no clip covers the frame, in every cut: the video itself, blurred, or a color |
 | `scenes.cover` | `at`; `lines`, `frame`, `name`, `clip`, `picture`, `subject`, `open` | A cover as a cut of its own, opened as `scenes.new` does |
 | `scenes.cover_source` | `at`; `clip` | Which file a cover at this time takes its picture from, and where in it |
 | `scenes.subject` | `scene`, `subject` | Puts the person in a cover that is there already |
@@ -39,7 +40,7 @@ Saving a frame and cutting a person out of it is JavaScript. For a video `scenes
 
 ## The tab of the cuts
 
-`scenes.panel`, `scenes.press` and `scenes.typed` are for the page (`contracts/features.md`, "A panel"), not for agents. In the bin: the cuts, with the open one marked; a copy, an empty one, the name; the size of the video; the cover at the playhead. Every press is the step of a message above, as a person's.
+`scenes.panel`, `scenes.press` and `scenes.typed` are for the page (`contracts/features.md`, "A panel"), not for agents. In the bin: the cuts, with the open one marked; a copy, an empty one, the name; the size of the video; what is behind it; the cover at the playhead. Every press is the step of a message above, as a person's.
 
 A cover of a video needs its frame as a picture. The press answers what `scenes.cover` answers, `{"needs":["picture"],"media":"rec","time":13,…}`, and with it `"send"`: the message to send when the picture is there. It lacks only `"picture"`.
 
@@ -93,6 +94,7 @@ The letters and where they stand in 1920x1080 and 1080x1920 are as the first edi
 | A camera from a time on; where it stops, the one before comes back and it is said | "another camera shows from a time on…" |
 | The list of cuts can be read and sent again | "who shows when is one list…" |
 | A person's choice of camera stays | "an angle that a person chose stays…" |
+| Behind the video: a blur or a color, one for all cuts | `cuts_tests`: "the background…", `panel_tests`: "what is behind the video…" |
 | The tab of the cuts: what it shows, and each press | `panel_tests` |
 | Names, order and sound of the cameras | "a camera gets a name, a place and a sound" |
 

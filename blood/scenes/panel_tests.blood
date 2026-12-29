@@ -32,7 +32,7 @@ priv fn wrote(mut c: project.Client, key: str, value: str) -> str {
 test "the tab lists the cuts, and what the open one can be" {
     let c = talk()
     let main = shown(c, r#"{"place":"bin","clips":["a"],"at":0,"lang":"en"}"#)
-    assert main == "|text cuts=title|button open:s=now|space made=|button new=|button empty=|field name=Main|text size=title|button size:9:16=|button size:16:9=now|button size:1:1=|button size:4:5=|number width=1920|number height=1080|button fill=|button whole=|text cover=title|button cover:same=|"
+    assert main == "|text cuts=title|button open:s=now|space made=|button new=|button empty=|field name=Main|text size=title|button size:9:16=|button size:16:9=now|button size:1:1=|button size:4:5=|number width=1920|number height=1080|button fill=|button whole=|text back=title|button back:blur=|color back_color=#000000|text cover=title|button cover:same=|"
     assert shown(c, r#"{"place":"settings","clips":["a"],"at":0}"#) == "||"
     assert push(mut c, "new").starts_with("ok ") && push(mut c, "open:s").starts_with("ok ") && push(mut c, "open:cut1").starts_with("ok ")
     let cut = shown(c, r#"{"place":"bin","clips":[],"at":0,"lang":"id"}"#)
@@ -51,6 +51,14 @@ test "each press is one step of a person, and undo gives the bytes of before" {
     assert push(mut c, "delete").starts_with("ok ") && c.project.scenes.len() == 1
     for _i in 0..5 { let _ = try c.undo(.Strict) }
     assert project.save(c.project) == before
+}
+
+test "what is behind the video is blurred, or a color" {
+    let c = talk()
+    assert push(mut c, "back:blur").starts_with("ok ") && push(mut c, "back:blur") == ""
+    assert shown(c, r#"{"place":"bin","at":0}"#).contains("|button back:blur=now|number back_blur=30|color back_color=|")
+    assert wrote(mut c, "back_blur", "55") == "ok" && back_blur(c.project) == .Some(55.0) && wrote(mut c, "back_blur", "55") == "same"
+    assert wrote(mut c, "back_color", "#ff0000") == "ok" && back_blur(c.project).is_none() && back_color(c.project) == "#ff0000"
 }
 
 test "filling the frame needs the sizes of the files" {

@@ -218,3 +218,19 @@ test "a cut that a person makes is open then" {
     for _i in 0..3 { let _ = try c.undo(.Strict) }
     assert project.save(c.project) == before
 }
+
+test "the background is a blur or a color, and one undo brings back the one before" {
+    let c = talk()
+    let before = project.save(c.project)
+    assert send(mut c, "background", r#"{"blur":30}"#).starts_with("ok") && back_blur(c.project) == .Some(30.0)
+    assert send(mut c, "background", r#"{"blur":30}"#) == SAME
+    // It is there again when the project is opened.
+    let .Ok(again) = try project.open(project.save(c.project)) else { return assert false }
+    assert back_blur(again) == .Some(30.0)
+    assert send(mut c, "background", r#"{"color":" White"}"#).starts_with("ok") && back_blur(c.project).is_none() && back_color(c.project) == "#ffffff"
+    for wrong in ["{}", r#"{"blur":0}"#, r#"{"blur":101}"#, r#"{"color":"soft"}"#, r#"{"color":"transparent"}"#, r#"{"blur":3,"color":"red"}"#] {
+        assert send(mut c, "background", wrong).starts_with("Send \"blur\" from 1 to 100")
+    }
+    for _i in 0..2 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+}

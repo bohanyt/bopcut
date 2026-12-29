@@ -271,6 +271,19 @@ test "a cut leaves the tracks that are to be kept" {
     assert send(mut c, "cut", r#"{"from":2,"to":4,"keep":["none"]}"#).starts_with("There is no track \"none\".")
 }
 
+test "bars are no problem on a background that somebody chose" {
+    let c = project.Client.alone(empty())
+    let files = r#"{"files":[{"id":"game","width":1920,"height":1080}]}"#
+    let _ = send(mut c, "place", r#"{"media":"game","duration":10,"id":"game","width":1920,"height":1080}"#)
+    assert send(mut c, "check", files).contains("leaves a part of the frame empty")
+    c.project.settings.background.set("type", .Text("blur"))
+    assert send(mut c, "check", files).starts_with("{\"problems\":0")
+    c.project.settings.background.set("type", .Text("color"))
+    assert send(mut c, "check", files).starts_with("{\"problems\":1")
+    c.project.settings.background.set("color", .Text("#ffffff"))
+    assert send(mut c, "check", files).starts_with("{\"problems\":0")
+}
+
 test "a main track without clips is no problem while others have some" {
     let c = project.Client.alone(empty())
     assert send(mut c, "check", "{}").starts_with("{\"problems\":1")

@@ -19,6 +19,7 @@ priv fn reply_to(name: str, ask: std.json.DocNode, body: [u8], p: project.Projec
         "rename" => rename(ask, p)?,
         "delete" => delete(ask, p)?,
         "fill" => fill(ask, p)?,
+        "background" => background(ask, p)?,
         "cover" => cover(ask, p)?,
         "cover_source" => cover_source(ask, p)?,
         "subject" => subject(ask, p)?,

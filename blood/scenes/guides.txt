@@ -17,6 +17,10 @@ Videos and pictures of the main track cover the whole frame: no bars in a tall o
 {"do":"scenes.fill","sizes":{"recording":[1920,1080]}}
 [media] "sizes" can be left out.
 "on":false shows them whole again. "clip" with a multicam clip fills all its cameras.
+== scenes.background
+What shows where no clip covers the frame. "blur" is the video itself, blurred: for a wide video that is shown whole in a tall frame. Or a color.
+{"do":"scenes.background","blur":30}
+{"do":"scenes.background","color":"white"}
 == scenes.cover
 A cover as a cut of its own: the picture at "at" seconds, with one or two lines of large text of two to four words.
 {"do":"scenes.cover","at":4.2,"lines":["HE SAID NO"],"picture":{"media":"still","width":1920,"height":1080}}

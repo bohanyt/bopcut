@@ -96,6 +96,7 @@ priv fn frame_parts(mut sheet: Sheet, p: project.Project, s: project.Scene) {
     sheet.button("fill", fill_label, "", has)
     let whole = sheet.say("Show all of the picture", "Tampilkan seluruh gambar")
     sheet.button("whole", whole, "", has)
+    background_parts(mut sheet, p)
     sheet.title("cover", "Cover from the playhead", "Sampul dari playhead")
     let make_it = sheet.say("Make a cover", "Buat sampul")
     sheet.button("cover:same", make_it, "", true)
@@ -124,6 +125,7 @@ priv fn again(p: project.Project, name: str, v: feature.Values) -> feature.Reply
         "rename" => rename(doc.root(), p)?,
         "delete" => delete(doc.root(), p)?,
         "fill" => fill(doc.root(), p)?,
+        "background" => background(doc.root(), p)?,
         "cover" => cover(doc.root(), p)?,
         _ => .Unknown,
     }
@@ -168,6 +170,11 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
             again(p, "new", v)?
         }
         "delete" => again(p, "delete", order_for("delete", id))?,
+        "back:blur" => {
+            let v = order_for("background", id)
+            v.number("blur", back_blur(p) ?? SOFT)
+            again(p, "background", v)?
+        }
         "fill" | "whole" => {
             let v = order_for("fill", id)
             if key == "whole" { v.flag("on", false) } else { v.json("sizes", sizes_json(ask)?) }
@@ -226,6 +233,11 @@ priv fn written(ask: std.json.DocNode, body: [u8], p: project.Project) -> featur
         let v = order_for("rename", id)
         v.text("name", value)
         return again(p, "rename", v)?
+    }
+    if key == "back_blur" || key == "back_color" {
+        let v = order_for("background", id)
+        v.text(if key == "back_blur" { "blur" } else { "color" }, value)
+        return again(p, "background", v)?
     }
     if key != "width" && key != "height" { return .Unknown }
     let s = p.scene(id) ?? return .Unknown
