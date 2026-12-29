@@ -73,6 +73,10 @@ export default async function (page, check) {
 	const asks = () => page.until(() => document.querySelector("#tools")?.open, "the question for the tools", 15000);
 	const line = (inside) => tab.evaluate((inside) => document.querySelector(`${inside} .line`)?.textContent ?? "", inside);
 
+	/** What the server refused: only the link, while the tool for it is missing. */
+	const refused = [];
+	tab.on("response", (answer) => answer.status() >= 400 && refused.push(`${answer.status()} ${answer.request().method()} ${new URL(answer.url()).pathname.split("/")[1]}`));
+
 	try {
 		await check("the first page says what this is and what it needs, and stands in the way of nothing", async () => {
 			await tab.goto(home);
@@ -173,8 +177,9 @@ export default async function (page, check) {
 			equal(await tab.locator("#none").isVisible(), false, "the empty field");
 		});
 	} finally {
-		// The server says 501 where a tool is missing, and the browser writes that down.
-		page.errors = page.errors.filter((error) => !/status of 501/.test(error));
+		// The browser writes down that a link was refused because its tool is missing.
+		if (refused.every((one) => one === "422 POST media")) page.errors = page.errors.filter((error) => !/status of 422/.test(error));
+		else page.errors.push(`refused: ${refused.join(", ")}`);
 		await tab.goto("about:blank");
 		await editor.stop();
 		for (const [name, value] of Object.entries(before)) {

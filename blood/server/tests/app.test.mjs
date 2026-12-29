@@ -246,6 +246,7 @@ test("only the person agrees to a tool, in the page; an agent hears that", TIME,
 	assert.deepEqual(await made.said(), { "yt-dlp": false });
 	assert.deepEqual(fetched, []);
 	assert.equal((await post(yes, { origin: at })).status, 200);
-	assert.equal(await tools.fetch("yt-dlp"), true);
+	for (const until = Date.now() + 5000; !tools.isHere("yt-dlp") && Date.now() < until; ) await new Promise((done) => setTimeout(done, 10));
+	assert.equal(tools.isHere("yt-dlp"), true);
 	assert.deepEqual(fetched, ["yt-dlp"]);
 });
