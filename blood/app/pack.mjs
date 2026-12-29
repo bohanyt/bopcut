@@ -25,10 +25,9 @@ const put = (from, to) => {
 };
 
 /** What the browser and the server load. The rest of a folder is for who works on it. */
-const LOADED = new Set([".js", ".css", ".html", ".wgsl", ".wasm", ".ps1", ".vbs", ".woff2", ".gz", ".webp"]);
+const LOADED = new Set([".js", ".css", ".html", ".wgsl", ".wasm", ".ps1", ".ico", ".woff2", ".gz", ".webp"]);
 const isLoaded = (path) => statSync(path).isDirectory() ? !["tests", "node_modules", "vendor"].includes(basename(path)) : LOADED.has(extname(path)) || basename(path) === "LICENSE" || (extname(path) === ".txt" && basename(dirname(path)) === "fonts");
 for (const part of ["app", "server", "web"]) cpSync(join(blood, part), join(program, part), { recursive: true, filter: isLoaded });
-for (const name of ["start.vbs", "remove.vbs"]) rmSync(join(program, "app", name));
 writeFileSync(join(program, "package.json"), '{ "private": true, "type": "module" }\n');
 // The library that hears speech is fetched, each file by its sum: it is not in the repository.
 const speech = join(blood, "web", "speech", "lib");
@@ -121,8 +120,7 @@ const node = windows ? "node.exe" : "node";
 put(join(asked.node, node), join(top, "app", node));
 put(join(blood, "app", "README.txt"), join(top, "README.txt"));
 if (windows) {
-	put(join(blood, "app", "start.vbs"), join(top, "Open the editor.vbs"));
-	put(join(blood, "app", "remove.vbs"), join(top, "Remove the editor.vbs"));
+	writeFileSync(join(top, "Open the editor.cmd"), readFileSync(join(blood, "app", "start.cmd"), "utf8").replace(/\r?\n/g, "\r\n"));
 } else {
 	for (const [from, to] of [["start.sh", "open-the-editor.sh"], ["remove.sh", "remove-the-editor.sh"]]) {
 		put(join(blood, "app", from), join(top, to));

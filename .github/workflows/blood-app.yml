@@ -166,10 +166,6 @@ jobs:
           name: bopcut-next-windows-x64
           path: ${{ runner.temp }}/packed
 
-      - name: Remove it where folders are links
-        shell: powershell
-        run: '& blood\check\app\links.ps1 -Folder "$env:RUNNER_TEMP\packed" -Scratch "$env:RUNNER_TEMP\links"'
-
       # The Windows PowerShell that every Windows has.
       - name: Start it as a person without special rights
         shell: powershell
@@ -184,6 +180,50 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: blood-app-pictures-windows
+          path: ${{ runner.temp }}/pictures
+          retention-days: 3
+          if-no-files-found: ignore
+
+  # The editor as a program that Windows installs. A trial: nobody signed it, so it is made, tried and deleted in one job
+  # and is no artifact.
+  setup:
+    name: install it on Windows
+    needs: pack
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Take the folder
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: bopcut-next-windows-x64
+          path: ${{ runner.temp }}/packed
+
+      - name: Make the installer
+        shell: powershell
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DPacked=$env:RUNNER_TEMP\packed" "/DOut=$env:RUNNER_TEMP\setup" blood\app\setup.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\pictures" | Out-Null
+
+      - name: Ask the virus scanner of Windows
+        shell: powershell
+        run: '& blood\check\app\defender.ps1 -Path "$env:RUNNER_TEMP\setup\bopcut-setup.exe", "$env:RUNNER_TEMP\packed\bopcut-next"'
+
+      - name: Install, open and remove it
+        if: success() || failure()
+        shell: powershell
+        run: '& blood\check\app\setup.ps1 -Setup "$env:RUNNER_TEMP\setup\bopcut-setup.exe" -Out "$env:RUNNER_TEMP\pictures"'
+
+      - name: Keep the pictures, not the installer
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-app-pictures-setup
           path: ${{ runner.temp }}/pictures
           retention-days: 3
           if-no-files-found: ignore

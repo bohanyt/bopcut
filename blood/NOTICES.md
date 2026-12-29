@@ -97,6 +97,7 @@ The original weights of both ([small](https://huggingface.co/openai/whisper-smal
 
 - `pkg/ui/linux/` and `pkg/ui/mac/ui_types.h`: Blood's native host for Linux, MIT. Only native tests on Linux compile it. It has generated Wayland files that keep their own headers: `linux/third_party/` from wayland-protocols (MIT) and `linux/protocols/` from wlr-protocols (HPND-sell-variant, Copyright © 2017 Drew DeVault).
 - The other entries of `pkg/THIRD-PARTY-NOTICES.md` are about packages and benchmarks of Blood that are not copied here (terminal, TLS, Brotli, images, diff, tree-sitter and others), and about compression in the standard library, which nothing here names.
+- `app/bopcut.ico`, `app/setup-corner.png`, `app/setup-side.png`: the sign of bopcut, drawn for this project.
 - `check/app/space.png`: a picture of the editor itself, drawn by `check/app/space.mjs` from shapes that `check/space/made-up.mjs` makes.
 - Tools for building and checking, not handed on: the Blood compiler (MIT, fetched by `check/install-compiler.sh` with its checksum), Node.js, and in CI `playwright-core` 1.57.0 with Chrome (its licence was not looked up here).
 

@@ -9,7 +9,8 @@ import { hostname } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { dataFolder, PORTS, start } from "../../app/app.js";
+import { PORTS, start } from "../../app/app.js";
+import { dataFolder } from "../../app/place.js";
 import { fetchFile, usePaths } from "../../app/tools.js";
 import { REAL, tempRoot } from "./setup.mjs";
 

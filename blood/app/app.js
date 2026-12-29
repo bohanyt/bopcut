@@ -3,7 +3,7 @@
 //
 //   node app/app.js [--data FOLDER] [--port 4870] [--icon]
 //
-// --icon: started without a window, so an icon near the clock stands for it, and a failed start is told in a box.
+// --icon: started without a window (start.js), so an icon near the clock stands for it, and a failed start is told in a box.
 //
 // The projects, the log and the tools that were fetched are in a folder of its own, never in that of another
 // editor: %LOCALAPPDATA%\bopcut-next on Windows, ~/.local/share/bopcut-next elsewhere, or what --data or
@@ -15,7 +15,6 @@
 
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync, createWriteStream } from "node:fs";
-import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { format, parseArgs } from "node:util";
@@ -37,46 +36,25 @@ import { matteHandler } from "../server/matte-http.js";
 import { speakHandler } from "../server/speak-http.js";
 import { voiceHandler } from "../server/voice-http.js";
 import { pagesHandler } from "./pages.js";
+import { dataFolder, lastPort, NAME, running } from "./place.js";
 import { getTools, usePaths } from "./tools.js";
 import { showIcon, showTrouble } from "./tray.js";
 
-const NAME = "bopcut-next";
 /** Not a port of the other editor or of its checks (3000 on, 3117 to 3190, 3773). */
 export const PORTS = Array.from({ length: 30 }, (_, i) => 4870 + i);
-const HERE = "127.0.0.1";
 const windows = process.platform === "win32";
 /** Without an icon nobody can stop it: it ends by itself when nobody was connected for so long, in milliseconds. */
 const IDLE = 30 * 60 * 1000;
 const blood = fileURLToPath(new URL("../", import.meta.url)).replace(/[\\/]+$/, "");
 
-/** Where this person's data is. */
-export function dataFolder(asked, env = process.env) {
-	const own = asked || env.BOPCUT_NEXT_DATA;
-	if (own) return resolve(own);
-	return join(windows && env.LOCALAPPDATA ? env.LOCALAPPDATA : env.XDG_DATA_HOME || join(homedir(), ".local", "share"), NAME);
-}
-
 /** How long a start waits for another one that has the same data and does not answer yet, or is ending, in milliseconds. */
 const PATIENCE = 20000;
-
-/** Where the copy runs that has the same data open, or null. The last one to start wrote its port into the folder. */
-async function running(data, mark) {
-	const port = lastPort(data);
-	if (!port) return null;
-	try {
-		const said = await (await fetch(`http://${HERE}:${port}/alive`, { signal: AbortSignal.timeout(1000) })).json();
-		return said.editor === NAME && said.mark === mark ? `http://${HERE}:${port}` : null;
-	} catch {
-		// Nobody is there, or another program.
-		return null;
-	}
-}
 
 /** Takes the projects in `root` for this start: `{ guard }`, or `{ at }` of the copy that has them. */
 async function take(data, root, mark, patience) {
 	for (const until = Date.now() + patience; ; ) {
-		const at = await running(data, mark);
-		if (at) return { at };
+		const other = await running(data, mark);
+		if (other) return { at: other.at };
 		const guard = await alone(root);
 		if (guard) return { guard };
 		// It is starting or ending right now.
@@ -104,16 +82,6 @@ function keepLog(path) {
 			out.write(`${new Date().toISOString()} ${format(...words)}\n`);
 			say(...words);
 		};
-	}
-}
-
-/** The port of the last start, 0 before the first. */
-function lastPort(data) {
-	try {
-		const port = Number(readFileSync(join(data, "port"), "utf8"));
-		return port > 0 && port < 65536 ? port : 0;
-	} catch {
-		return 0;
 	}
 }
 
@@ -145,7 +113,7 @@ export async function start({ data, port: asked, patience = PATIENCE, program = 
 	const alive = async (request, response) => {
 		if (request.url !== "/alive") return false;
 		response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-		response.end(JSON.stringify({ editor: NAME, mark }));
+		response.end(JSON.stringify({ editor: NAME, mark, process: process.pid }));
 		return true;
 	};
 	const models = modelsHandler({ root });

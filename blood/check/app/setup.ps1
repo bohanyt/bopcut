@@ -1,0 +1,151 @@
+# Installs the editor as a person does, opens it, installs it again, and removes it, on a machine that may be thrown away:
+#   setup.ps1 -Setup <bopcut-setup.exe> -Out <folder for pictures and logs>
+# It presses the buttons of the window itself and keeps a picture of every page, in English and in Indonesian.
+param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$Out)
+$ErrorActionPreference = "Stop"
+. "$PSScriptRoot\seen.ps1"
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+$ui = [Windows.Automation.AutomationElement]
+$under = [Windows.Automation.TreeScope]::Descendants
+
+function Test-That($what, $is) { if ($is) { "ok    $what" } else { throw "FAILED $what" } }
+function Wait-For($seconds, [scriptblock]$until) {
+	for ($end = (Get-Date).AddSeconds($seconds); (Get-Date) -lt $end; Start-Sleep -Milliseconds 100) { $got = & $until; if ($got) { return $got } }
+}
+function Get-Nodes { @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like "*app.js*--icon*" }) }
+
+# The window of the installer: the only one of its program that has a button.
+function Get-Wizard { $ui::RootElement.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ClassName -eq "TWizardForm" } | Select-Object -First 1 }
+function Get-Named($name) { $wizard = Get-Wizard; if ($wizard) { $wizard.FindAll($under, [Windows.Automation.Condition]::TrueCondition) | Where-Object { ($_.Current.Name -replace "&", "") -eq $name -and $_.Current.IsEnabled -and -not $_.Current.IsOffscreen } | Select-Object -First 1 } }
+function Press-Named($name) {
+	$one = Wait-For 90 { Get-Named $name }
+	if (-not $one) { Save-Picture "trouble"; Show-Page; throw "FAILED there is no button `"$name`"" }
+	$one.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+	Start-Sleep -Milliseconds 700
+}
+function Show-Page { $wizard = Get-Wizard; if ($wizard) { $wizard.FindAll($under, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -and -not $_.Current.IsOffscreen } | ForEach-Object { "  $($_.Current.ClassName): $($_.Current.Name)" } } }
+function Save-Picture($name) {
+	$wizard = Get-Wizard
+	$box = if ($wizard) { $wizard.Current.BoundingRectangle } else { [Windows.Forms.SystemInformation]::VirtualScreen }
+	$picture = New-Object Drawing.Bitmap ([int]$box.Width), ([int]$box.Height)
+	[Drawing.Graphics]::FromImage($picture).CopyFromScreen([int]$box.X, [int]$box.Y, 0, 0, $picture.Size)
+	$picture.Save("$Out\setup-$name.png")
+}
+
+$env:BROWSER = "none"
+$data = "$env:LOCALAPPDATA\bopcut-next"
+$place = "$env:LOCALAPPDATA\Programs\bopcut-next"
+$desktop = "$([Environment]::GetFolderPath('Desktop'))\bopcut-next.lnk"
+$menu = "$([Environment]::GetFolderPath('Programs'))\bopcut-next.lnk"
+$entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{B0C7A1E2-5D43-4E0B-9C57-3E1F6A2D8B94}_is1"
+function Read-Log { if (Test-Path "$data\log.txt") { [string](Get-Content "$data\log.txt" -Raw) } else { "" } }
+
+"{0:n1} MB, signed: {1}" -f ((Get-Item $Setup).Length / 1MB), (Get-AuthenticodeSignature $Setup).Status
+
+"== the first time, by hand"
+$words = @{
+	en = @{ more = "More options"; go = "Install"; open = "Open bopcut" }
+	id = @{ more = "Pilihan lain"; go = "Pasang"; open = "Buka bopcut" }
+}
+foreach ($language in "en", "id") {
+	$say = $words[$language]
+	$clock = [Diagnostics.Stopwatch]::StartNew()
+	$run = Start-Process $Setup -ArgumentList "/LANG=$language", "/LOG=`"$Out\setup-$language.log`"" -PassThru
+	if (-not (Wait-For 60 { Get-Named $say.go })) { Save-Picture "trouble"; Show-Page; throw "FAILED the first page did not come" }
+	"page 1:"; Show-Page
+	Save-Picture "$language-1"
+	Press-Named $say.more
+	"page 1, more:"; Show-Page
+	Save-Picture "$language-1-more"
+	$before = @([Seen]::Now())
+	Press-Named $say.go
+	Save-Picture "$language-2"
+	if (-not (Wait-For 120 { Get-Named $say.open })) { Save-Picture "trouble"; Show-Page; throw "FAILED the last page did not come" }
+	"page 3, $([Math]::Round($clock.Elapsed.TotalSeconds, 1)) s after the double click:"; Show-Page
+	Save-Picture "$language-3"
+	$said = Get-Content "$data\tools-wanted.json" -Raw | ConvertFrom-Json
+	Test-That "what was said about the tools is written down: $($said | ConvertTo-Json -Compress)" ($said.ffmpeg -is [bool] -and $said."yt-dlp" -is [bool])
+	Press-Named $say.open
+	Test-That "the editor runs" (Wait-For 60 { (Read-Log) -match "The editor is at (http://127\.0\.0\.1:\d+)/" })
+	$null = (Read-Log) -match "The editor is at (http://127\.0\.0\.1:\d+)/"; $at = $Matches[1]
+	Test-That "the installer ended" ($run.WaitForExit(20000))
+	Start-Sleep 3
+	$came = @([Seen]::Now() | Where-Object { $before -notcontains $_ -and $_ -match "^(node|cmd|conhost|OpenConsole|WindowsTerminal|powershell|ffmpeg|tar|yt-dlp) \|" })
+	Test-That "no window of a console stays: $($came -join '; ')" ($came.Count -eq 0)
+	Test-That "one program runs, and $at answers" (@(Get-Nodes).Count -eq 1 -and (Invoke-WebRequest -UseBasicParsing "$at/").StatusCode -eq 200)
+	# The second round installs over the first while it runs: it ends by itself, and the log is new.
+	if ($language -eq "en") { Clear-Content "$data\log.txt" -ErrorAction SilentlyContinue }
+}
+
+"== the shortcuts"
+foreach ($one in $desktop, $menu) {
+	$link = (New-Object -ComObject WScript.Shell).CreateShortcut($one)
+	Test-That "$one opens it, minimized" ((Test-Path $one) -and $link.TargetPath -eq "$place\app\node.exe" -and $link.WindowStyle -eq 7)
+}
+$before = @([Seen]::Now())
+$seen = @{}
+$count = ([regex]::Matches((Read-Log), "It runs already at")).Count
+$clock = [Diagnostics.Stopwatch]::StartNew()
+Start-Process $desktop
+$null = Wait-For 20 { foreach ($one in [Seen]::Now()) { if ($before -notcontains $one) { $seen[$one] = [Math]::Round($clock.Elapsed.TotalSeconds, 1) } }; ([regex]::Matches((Read-Log), "It runs already at")).Count -gt $count }
+Test-That "a double click finds the one that runs" (([regex]::Matches((Read-Log), "It runs already at")).Count -gt $count)
+"windows meanwhile, with the second they were last seen: $(@($seen.Keys | ForEach-Object { "$_ at $($seen[$_])" }) -join '; ')"
+Test-That "no window of a console opened on the screen" (@($seen.Keys | Where-Object { $_ -match "^(node|cmd|conhost|OpenConsole|WindowsTerminal) \|" -and $_ -notmatch "\(minimized\)" }).Count -eq 0)
+
+"== removed, while it runs"
+$app = Get-ItemProperty $entry
+"in Windows' list: $($app.DisplayName), $([Math]::Round($app.EstimatedSize / 1024)) MB"
+"on the disk: $([Math]::Round((Get-ChildItem -Recurse -File $place | Measure-Object Length -Sum).Sum / 1MB)) MB"
+New-Item -ItemType Directory -Force "$data\projects\holiday" | Out-Null
+Set-Content "$data\projects\holiday\project.json" "dear"
+Set-Content "$place\mine.txt" "mine"
+function Remove-It($word) {
+	$run = Start-Process $app.UninstallString.Trim('"') -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", $word -PassThru -Wait
+	# It goes on in a copy of itself.
+	$null = Wait-For 60 { -not (Test-Path $entry) -and -not (Get-Process -Name "_unins*", "_iu*" -ErrorAction SilentlyContinue) }
+	Test-That "it is out of Windows' list" (-not (Test-Path $entry))
+}
+Remove-It "/keep"
+Test-That "nothing of it runs" (@(Get-Nodes).Count -eq 0)
+Test-That "the shortcuts are gone" (-not (Test-Path $desktop) -and -not (Test-Path $menu))
+$left = (Get-ChildItem -Force $place | ForEach-Object Name) -join ", "
+Test-That "of its folder there is left: $left" ($left -eq "mine.txt")
+$left = (Get-ChildItem -Force $data | ForEach-Object Name) -join ", "
+Test-That "of its data there is left: $left" ($left -eq "projects" -and (Test-Path "$data\projects\holiday\project.json"))
+
+"== what lies behind a link to another folder stays"
+function New-Text($path) { New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null; Set-Content -Encoding ascii $path "dear" }
+foreach ($word in "/keep", "/projects") {
+	foreach ($whole in $false, $true) {
+		$case = "$env:RUNNER_TEMP\links\$($word.Substring(1)) $whole"
+		$data = "$case\data"
+		$far = "$case\far"
+		$env:BOPCUT_NEXT_DATA = $data
+		New-Text "$data\port"
+		New-Text "$data\tools\ffmpeg.txt"
+		foreach ($one in "project", "media", "models") { New-Text "$far\$one\deep\dear.txt" }
+		# The projects, here or on another disk that a link leads to.
+		$projects = if ($whole) { "$far\projects" } else { "$data\projects" }
+		New-Text "$projects\holiday\project.json"
+		New-Text "$projects\.fetch\half.txt"
+		if ($whole) { New-Item -ItemType Junction -Path "$data\projects" -Target $projects | Out-Null }
+		New-Item -ItemType Junction -Path "$projects\linked" -Target "$far\project" | Out-Null
+		New-Item -ItemType SymbolicLink -Path "$projects\holiday\media" -Target "$far\media" | Out-Null
+		New-Item -ItemType Junction -Path "$projects\.models" -Target "$far\models" | Out-Null
+
+		$run = Start-Process $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -PassThru -Wait
+		Test-That "installed without a question, answer $($run.ExitCode)" ($run.ExitCode -eq 0 -and (Test-Path $entry))
+		Remove-It $word
+		"$word, projects behind a link: $whole"
+		Test-That "the tools are gone" (-not (Test-Path "$data\tools"))
+		foreach ($one in "project", "media", "models") { Test-That "what is behind the link in $one is there" (Test-Path "$far\$one\deep\dear.txt") }
+		if ($word -eq "/keep") {
+			Test-That "the projects are there, with their links" ((Test-Path "$data\projects\holiday\project.json") -and (Test-Path "$data\projects\holiday\media\deep\dear.txt") -and (Test-Path "$data\projects\linked\deep\dear.txt"))
+			Test-That "what was fetched is gone only from a folder of its own" ((Test-Path "$projects\.fetch\half.txt") -eq $whole)
+		} else {
+			Test-That "the folder of the projects is gone" (-not (Test-Path "$data\projects"))
+			Test-That "projects behind a link are there: $whole" ((Test-Path "$projects\holiday\project.json") -eq $whole)
+		}
+	}
+}
+"PASS"
