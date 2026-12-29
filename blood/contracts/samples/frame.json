@@ -29,7 +29,9 @@
 					"scaleY": 1,
 					"opacity": 1,
 					"effects": [],
-					"masks": []
+					"masks": [],
+					"settings": {},
+					"seconds": null
 				},
 				"motion": [],
 				"settings": {},
@@ -62,7 +64,9 @@
 					"scaleY": 1,
 					"opacity": 1,
 					"effects": [],
-					"masks": []
+					"masks": [],
+					"settings": {},
+					"seconds": null
 				},
 				"motion": [],
 				"settings": {

@@ -39,8 +39,8 @@ const readerOf = (settings) => ({
 export const REST_CAMERA = Object.freeze({ orbit: 0, elevation: 0, roll: 0, distance: DISTANCE, fov: FOV, target: { x: 0, y: 0, z: 0 }, look: null, tone: null });
 
 /** The camera that a layer `camera3d` is, with `look` for its place. It looks at that place, and its turn rolls it. `unit`: a pixel in units. */
-export function cameraOf({ settings }, look, unit) {
-	const { number, choice } = readerOf(settings);
+export function cameraOf(layer, look, unit) {
+	const { number, choice } = readerOf(look.settings?.size ? look.settings : layer.settings);
 	const share = (name) => number(name, 0, 0, 100) / 100;
 	const added = { blur: share("cameraBlur"), glow: share("cameraGlow"), corners: share("cameraCorners") };
 	const tone = { kind: choice("cameraTone", "none", "natural", "film"), exposure: number("cameraExposure", 0, -5, 5) };

@@ -462,6 +462,7 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `buildings.js`, `buildings-worker.js`, `blocks/`, `thread.js` | A building saved in Minecraft as a 3D model; `thread.js` runs what takes long beside the server |
 | `same.js` | Media that several projects have is stored once |
 | `people.js` | What people did since a package learnt from it last: the steps of writers that are no agents, in memory only, the latest 500 or 1 MB of a project. `habits.gather` gets them after its first line, one in a line with what each replaced: before a draft of an agent begins, before `habits.list` and `habits.start`, before a project closes and before the server ends. What `habits.start` answers stands above the first `read` of each conversation |
+| `picture.js` | The small picture of a project for the list, `<project>/picture-<step>.webp`: which step it shows is in its name, so it is no part of the project and nothing has to be drawn to know that it is old. `web/project-picture.js` draws it when the page rests |
 | `takeover.js` | Projects of the editor before this one: what comes along, and the copy (`app/takeover.js`, and its `.bopcut` files in `bundle.js`) |
 | `versions.js`, `versions-http.js` | `Versions`: the earlier versions in a project's folder. `versionsHandler(agents)`: the same for the pages. When one is kept: `agents.js`; which stay: `review` |
 | `model-file.js` | `modelOf(path)`: the parts, animations and height of a .glb, without a 3D library |

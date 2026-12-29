@@ -188,7 +188,15 @@ export class Space3d {
 				thing.settings = settings;
 				thing.clock = animationClock(thing.settings, read.seconds ?? 0);
 				thing.hasFinish = read.look.effects.length > 0 || read.look.masks.length > 0;
-				said.push([order, nth, momentsOf(model, settings, thing.clock), thing.settings, thing.hasFinish && contentOf(read).key]);
+				// How it is turned at each moment of a motion blur, and where its animation is.
+				thing.turns = read.motion.some((look) => look.settings.size > 0) ? read.motion.map((look) => this.#turnOf(look, settings)) : null;
+				const turned = thing.turns?.map((turn) => JSON.stringify([turn.said, momentsOf(model, turn.settings, turn.clock)]));
+				// Its file has no animation, and nothing else moves: one moment is enough.
+				if (turned && [turned, thing.places.map((place) => JSON.stringify(place))].every((list) => new Set(list).size === 1)) {
+					thing.places.length = 1;
+					thing.turns = null;
+				}
+				said.push([order, nth, momentsOf(model, settings, thing.clock), thing.settings, thing.hasFinish && contentOf(read).key, thing.turns && turned]);
 				continue;
 			}
 			const shown = thing.cut ? this.#cut(thing, frame) : read;
@@ -208,6 +216,7 @@ export class Space3d {
 			pictures.push(picture);
 			said.push([order, picture.version]);
 		}
+		space.moments = Math.max(space.cameras.length, ...space.things.map(({ places }) => places.length));
 		// Until all of it is there an export waits. What cannot come at all is left out.
 		if (!isWhole && this.#given.exact && this.waiting) return null;
 		const key = JSON.stringify([width, height, frame.width, frame.height, space.cameras, space.lights, space.ground, space.things.map(({ blend, casts, receives, places, drawnAt }) => [blend, casts, receives, places, drawnAt]), said]);
@@ -220,6 +229,13 @@ export class Space3d {
 		});
 		if (answer) for (const picture of pictures) picture.used();
 		return answer;
+	}
+
+	/** What a model stands as at one moment of a motion blur, where that is not as the whole frame has it. */
+	#turnOf(look, { placement, letters }) {
+		const values = look.settings.all();
+		const settings = { ...modelOf(values), placement, letters };
+		return { settings, clock: animationClock(settings, look.seconds ?? 0), said: values };
 	}
 
 	/** One object for each name, so that who draws it can keep things by it. */

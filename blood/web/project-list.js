@@ -10,7 +10,7 @@ const make = (tag, properties = {}, ...inside) => {
 	return made;
 };
 
-/** The projects as `{ id, name, changed }`, the one changed last first. Null without a server. */
+/** The projects as `{ id, name, changed, seconds, width, height, picture }`, the one changed last first. Null without a server. */
 export async function serverProjects() {
 	try {
 		const response = await fetch(`${projectsAddress()}?names=1`, { cache: "no-store" });
@@ -20,14 +20,45 @@ export async function serverProjects() {
 	}
 }
 
+/** How wide and high the room of a picture is, in points: a project stands in it in its own shape. */
+const ROOM = [72, 44];
+/** Shapes that have a name people know. */
+const SHAPES = [[16, 9], [9, 16], [1, 1], [4, 5], [5, 4], [4, 3], [3, 4], [2, 3], [3, 2], [21, 9]];
+
+const shapeOf = (width, height) => SHAPES.find(([a, b]) => Math.abs(width / height / (a / b) - 1) < 0.005)?.join(":") ?? `${width} × ${height}`;
+
+/** Minutes and seconds, with the hours before them when there are any. */
+export function lengthOf(seconds) {
+	const whole = Math.round(seconds);
+	const parts = [Math.floor(whole / 60) % 60, whole % 60].map((part) => String(part).padStart(2, "0"));
+	return whole < 3600 ? parts.join(":").replace(/^0/, "") : [Math.floor(whole / 3600), ...parts].join(":");
+}
+
+/** The picture of a project, or a quiet field of its shape. It says nothing that the line does not. */
+function pictureOf(address, { width, height, picture }) {
+	const shape = width > 0 && height > 0 ? width / height : 16 / 9;
+	const wide = Math.min(ROOM[0], ROOM[1] * shape);
+	const frame = make("span", { className: "frame" });
+	frame.style.width = `${Math.max(12, Math.round(wide))}px`;
+	frame.style.height = `${Math.max(12, Math.round(wide / shape))}px`;
+	if (picture !== undefined) {
+		const image = make("img", { alt: "", loading: "lazy", decoding: "async", draggable: false });
+		image.addEventListener("error", () => image.remove());
+		image.src = `${address}/picture?v=${picture}`;
+		frame.append(image);
+	}
+	return make("span", { className: "picture" }, frame);
+}
+
 /**
- * One line of the list, with the day it was changed and a button that saves it, or else `side`. `gone()` is called when the project was deleted, `fails(why)` when something
+ * One line of the list: its picture, its name over its length, shape and day, and a button that saves it, or else `side`. `gone()` is called when the project was deleted, `fails(why)` when something
  * did not work.
  */
-export function projectLine({ id, name, changed }, { side, gone, fails }) {
+export function projectLine(project, { side, gone, fails }) {
+	const { id, name, changed, seconds, width, height } = project;
 	const address = `${projectsAddress()}/${encodeURIComponent(id)}`;
 	const isOpen = sharedSeat() && id === openId();
-	const when = new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium", timeStyle: "short" });
+	const when = (how) => new Intl.DateTimeFormat(document.documentElement.lang, how).format(new Date(changed));
 	const link = make("a", { href: `?shared=${encodeURIComponent(id)}`, className: "label", textContent: name });
 	if (isOpen) link.ariaCurrent = "page";
 	const button = (drawn, label, does) => {
@@ -42,8 +73,12 @@ export function projectLine({ id, name, changed }, { side, gone, fails }) {
 		make("a", { href: `${address}/file`, download: "" }).click();
 	});
 	const tools = make("span", { className: "tools" }, ...(side ? [] : [save]));
-	const beside = side ? make("span", { className: "side", textContent: side }) : make("time", { className: "side", dateTime: changed, textContent: when.format(new Date(changed)) });
-	const line = make("li", {}, link, beside, tools);
+	const facts = make("span", { className: "facts" });
+	if (seconds > 0) facts.append(make("span", { textContent: lengthOf(seconds) }));
+	if (width > 0 && height > 0) facts.append(make("span", { textContent: shapeOf(width, height) }));
+	// The hour goes where there is little room.
+	if (changed) facts.append(make("time", { dateTime: changed }, when({ dateStyle: "medium" }), make("span", { className: "hour", textContent: when({ timeStyle: "short" }) })));
+	const line = make("li", { className: "project" }, pictureOf(address, project), make("span", { className: "about" }, link, facts), ...(side ? [make("span", { className: "side", textContent: side })] : []), tools);
 	if (isOpen) return line;
 
 	const shown = [...line.childNodes];

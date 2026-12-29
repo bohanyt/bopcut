@@ -798,8 +798,8 @@ export class Texts {
 			const { middle } = line;
 			for (const word of line.words) {
 				if (word.isCut || word.text === "") continue;
-				const shown = clamp01(word.shown);
-				const reveal = popFrom + (1 - popFrom) * easeOut(shown);
+				const shown = easeOut(clamp01(word.shown));
+				const reveal = popFrom + (1 - popFrom) * shown;
 				const grown = (word.isSpoken ? bump : 1) * reveal;
 				const whole = {
 					word,

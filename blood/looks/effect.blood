@@ -168,7 +168,10 @@ priv fn effect_layer(ask: std.json.DocNode, p: project.Project, s: project.Scene
     let seconds = animation.number_in(ask, "seconds", 0.01, 1000000.0)? ?? fail animation.stop(wrong)
     let grid = p.settings.fps.grid()
     let start = grid.nearest(tempo.Time.seconds(from))
-    let c = project.Clip { id: "", content: .Effect(kind.clone()), name: kind.clone(), start, duration: grid.nearest(tempo.Time.seconds(from + seconds)).sub(start).max(grid.frame()) }
+    // Named after what it does: "vignette-1", and "vignette-2" beside it.
+    let n: u64 = 1
+    while s.find_clip("${kind}-${n}").is_some() { n += 1 }
+    let c = project.Clip { id: "${kind}-${n}", content: .Effect(kind.clone()), name: kind.clone(), start, duration: grid.nearest(tempo.Time.seconds(from + seconds)).sub(start).max(grid.frame()) }
     for x in settings_for(.Effect, kind) { c.params.set(x.key, x.rest.clone()) }
     let given = settings_sent(ask, kind)?
     for x in given.entries_view() { c.params.set(x.key, x.value.clone()) }

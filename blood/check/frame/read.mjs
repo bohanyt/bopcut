@@ -116,7 +116,7 @@ test("another format is refused, and so is anything else", () => {
 	other[1] = FORMAT + 1;
 	assert.throws(
 		() => new Reader().read(other.buffer),
-		/have format 2 and this reader knows format 1/,
+		/have format 3 and this reader knows format 2/,
 	);
 	assert.throws(() => new Reader().read(new ArrayBuffer(800)), /not a frame/);
 	assert.throws(() => new Reader().read(new ArrayBuffer(8)), /not a frame/);

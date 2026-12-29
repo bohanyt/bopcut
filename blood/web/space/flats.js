@@ -10,7 +10,7 @@ export function contentOf(layer) {
 	let hasVideo = false;
 	const settings = (one) => one.settings.all();
 	const looks = ({ scaleX, scaleY, effects, masks }) => [scaleX, scaleY, effects.map((each) => [each.kind, each.seconds, settings(each)]), masks.map((each) => [each.kind, each.mode, settings(each)])];
-	const inner = (look) => [look.x, look.y, look.z, look.turn, look.turnX, look.turnY, look.opacity, looks(look)];
+	const inner = (look) => [look.x, look.y, look.z, look.turn, look.turnX, look.turnY, look.opacity, looks(look), settings(look), look.seconds];
 	const of = (each, isOutside) => {
 		if (each.source === "video") hasVideo = true;
 		const { letters } = each;

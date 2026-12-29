@@ -84,6 +84,11 @@ pub struct Look {
     pub opacity: f64
     pub effects: Vec<EffectNow> = []
     pub masks: Vec<MaskNow> = []
+    /// Only among the moments of a motion blur in a 3D scene, for what moves by its settings too: the camera, a model
+    /// and a text in 3D. They are those of the layer at this moment.
+    pub settings: project.Params = project.Params.new()
+    /// The clock of a model at this moment.
+    pub seconds: Option<f64> = .None
 }
 
 @derive(Eq, Show)

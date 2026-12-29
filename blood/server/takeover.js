@@ -6,12 +6,13 @@
 // One that is here already stays as it is.
 
 import { randomUUID } from "node:crypto";
-import { copyFile, link, mkdir, readdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
+import { copyFile, link, mkdir, readdir, readFile, rename, rm, stat, statfs, utimes, writeFile } from "node:fs/promises";
 import { basename, extname, resolve } from "node:path";
 import { PLAIN, USUAL } from "../web/fonts/fonts.js";
 import { SHIPPED } from "../web/fonts/list.js";
 import { kindOf } from "./files.js";
 import { fontOf, LARGEST_FONT } from "./font-file.js";
+import { keepPicture, LARGEST_PICTURE, pictureOf } from "./picture.js";
 import { originalChanged, makeProject } from "./store.js";
 import { emptyProject } from "./agents.js";
 import { Refusal } from "./refusal.js";
@@ -179,6 +180,15 @@ async function aboutFiles(folder) {
 	return out;
 }
 
+/** The small picture the other editor keeps of a project: a file without an ending. Null when there is none that is sound. */
+async function thumbnailIn(folder) {
+	const path = `${folder}/thumbnail`;
+	const about = await stat(path).catch(() => null);
+	if (!about?.isFile() || about.size > LARGEST_PICTURE) return null;
+	const bytes = await readFile(path).catch(() => null);
+	return bytes && pictureOf(bytes) ? bytes : null;
+}
+
 /** What of a project stays in the other editor: `["3 earlier versions", …]`. */
 async function leftBehind(folder) {
 	const out = [];
@@ -206,12 +216,13 @@ function nameOf(wanted, path) {
  *   unknown                what is in it that this editor can't draw
  *   unfound                fonts of its texts that no file was found for
  *   left                   what stays in the other editor only
+ *   picture                the small picture of its list, or null
  *   text                   the project as it was read
  */
 export async function examine({ data, id, root, makeHost, fonts = [] }) {
 	const folder = `${slashes(data)}/projects/${id}`;
 	const text = await readFile(`${folder}/project.json`);
-	const out = { id, name: id, changed: (await stat(`${folder}/project.json`)).mtime.toISOString(), refused: null, here: null, files: [], missing: [], changes: [], unknown: [], unfound: [], left: await leftBehind(folder), text };
+	const out = { id, name: id, changed: (await stat(`${folder}/project.json`)).mtime.toISOString(), refused: null, here: null, files: [], missing: [], changes: [], unknown: [], unfound: [], left: await leftBehind(folder), picture: await thumbnailIn(folder), text };
 	if (await there(`${slashes(root)}/${id}`)) out.here = (await originalChanged(`${slashes(root)}/${id}`, `${folder}/project.json`)) ? "changed" : "same";
 	let project;
 	try {
@@ -320,6 +331,11 @@ export async function takeOver(one, { root: asked, how = "link", facts }) {
 			await writeFile(`${beside}/kept/media.json`, JSON.stringify({ files }));
 		}
 		await makeProject(beside, one.text, { from: { what: "copy", of: one.id } });
+		// It shows the project before its first step here.
+		if (one.picture) await keepPicture(beside, one.picture, 0);
+		// The list says when the project was changed last, and not when it was copied.
+		const changed = new Date(one.changed);
+		await utimes(`${beside}/project.json`, changed, changed);
 		if (await there(to)) throw new Refusal("taken", `"${one.name}" is here already.`);
 		await rename(beside, to);
 	} finally {

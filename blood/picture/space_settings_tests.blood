@@ -20,6 +20,33 @@ priv fn goes(path: str, from: f64, to: f64) -> str {
     ",\"animations\":{\"$path\":{\"keys\":[${key_at("0", 0, from)},${key_at("1", 240000, to)}]}}"
 }
 
+/// How many moments the motion blur of a clip in a space has halfway through its keyframes, and `key` at the first and the last.
+priv fn moments_said(kind: str, more: str, key: str) -> (u64, f64, f64) fails { project.Damage } {
+    let p = project_of(scene_of("s", "", track_of("t", clip_of("it", kind, 0, 240000, more), false), ",\"space\":\"3d\""))?
+    let media = Media {}
+    media.by_id.insert("street", MediaFacts { is_model: true })
+    let .Some(frame) = frame_at(p, "s", tempo.Time { ticks: 120000 }, media) else { return (0, 0.0, 0.0) }
+    for item in frame.items {
+        if item is .Layer(layer) && !layer.motion.is_empty() {
+            let n = layer.motion.len()
+            return (n, layer.motion[0].settings.number(key) ?? -1.0, layer.motion[n - 1].settings.number(key) ?? -1.0)
+        }
+    }
+    (0, 0.0, 0.0)
+}
+
+test "motion blur follows a camera and a model by their settings too, and does nothing while they stand" {
+    // From 1 to 3 in 2 seconds: it is at 2 in the middle, a little less at the first moment and more at the last.
+    let (n, first, last) = moments_said("graphic", graphic_of("camera3d", "\"motionBlur\":true", goes("params.cameraDistance", 1.0, 3.0)), "cameraDistance")?
+    assert n > 1 && first < 2.0 && last > 2.0 && first > 1.98 && last < 2.02
+    let (n, _, _) = moments_said("graphic", graphic_of("camera3d", "", goes("params.cameraDistance", 1.0, 3.0)), "cameraDistance")?
+    assert n == 0
+    let (n, _, _) = moments_said("graphic", graphic_of("camera3d", "\"motionBlur\":true", ""), "cameraDistance")?
+    assert n == 0
+    let (n, first, last) = moments_said("image", ",\"mediaId\":\"street\",\"params\":{\"motionBlur\":true,\"modelAnimation\":\"still\"}${goes("rotationY", 0.0, 720.0)}", "rotationY")?
+    assert n > 1 && first < 360.0 && last > 360.0
+}
+
 test "a ground is dry until somebody makes it wet" {
     let wanted = "groundWet groundPuddles groundPuddleSize mediaId"
     assert said_in_space("graphic", graphic_of("ground3d", "", ""), 0, wanted)? == "groundWet=0.0 groundPuddles=0.0 groundPuddleSize=600.0 mediaId=% "

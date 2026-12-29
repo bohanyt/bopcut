@@ -49,6 +49,7 @@ try {
 	const changes = await tab.evaluate((x) => window.check.changes(x), CASES.find((c) => c.name === "caption"));
 	t.check(changes.still === 0, "a text that stands still is painted once", `${changes.still} more`);
 	t.check(changes.grown <= 3, "a text that grows to twice its size over 61 frames", `painted ${changes.grown} times`);
+	t.check(Math.abs(changes.strength - 0.875 * 255) <= 2, "a word comes in fast at first: after half of its time seven eighths of it are there", `${changes.strength} of 255`);
 	t.check(changes.coming >= 8 && changes.coming <= 9, "a word that comes in over 8 frames and stays 30", `painted ${changes.coming} times`);
 } catch (e) {
 	t.fail(String(e?.stack ?? e).slice(0, 2000));

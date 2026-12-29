@@ -1,0 +1,115 @@
+// The small picture of the open project, for the list of projects (server/picture.js keeps it). It is drawn when nobody
+// has touched the page for a while, and only of a project that changed since its last one. Nothing asks for it again
+// and again: a frame of the interface says that there may be something to do, and a page that rests draws none.
+import { frozenFilm, onFrame, report } from "./bridge.js";
+import { media } from "./media.js";
+import { openId, projectsAddress, sharedSeat } from "./projects.js";
+import { copiesRest } from "./small.js";
+
+/** Its longer side, in points, and the second of the film it shows; of a shorter film the middle. */
+const LONGER = 320;
+const MOMENT = 1;
+/** Milliseconds without a hand on the page before it is drawn, and from one to the next. */
+const REST = 10_000;
+const APART = 120_000;
+/** How often it waits for a preview that is still starting. */
+const TRIES = 6;
+
+/** `view` is the preview: its `still` draws a film, and `draws` is missing where the browser can't. */
+export function keepProjectPicture(view) {
+	let touched = 0;
+	let isHeld = false;
+	let drawnAt = -APART;
+	let timer = 0;
+	let tries = 0;
+	let isWorking = false;
+	/** What the page showed when it was looked at last: the same is not looked at again. */
+	let known = "";
+	let last = "";
+
+	const now = () => {
+		const { opened, revision } = report() ?? {};
+		return `${opened} ${revision} ${media.gone.length} ${sharedSeat() ? openId() : ""}`;
+	};
+	const isBusy = () => isHeld || document.hidden || !sharedSeat() || copiesRest() || !!report()?.playing;
+	const soon = () => {
+		if (timer || isWorking || (tries >= TRIES && !view.draws) || isBusy() || now() === known) return;
+		timer = setTimeout(look, Math.max(touched + REST, drawnAt + APART) - performance.now());
+	};
+	const touch = () => (touched = performance.now());
+	/** After every frame. A change by somebody else and a film that plays keep the page from resting too. */
+	const see = () => {
+		if (now() !== last || report()?.playing) touch();
+		last = now();
+		soon();
+	};
+
+	async function look() {
+		timer = 0;
+		// Whatever is in the way ends with a frame, and that comes back here.
+		if (isBusy()) return;
+		if (performance.now() < touched + REST) return soon();
+		if (!view.draws) {
+			tries++;
+			touch();
+			return soon();
+		}
+		isWorking = true;
+		try {
+			await media.coming;
+			await sharedSeat().settled();
+			const seen = now();
+			const has = await draw(view, isBusy);
+			if (has === "drawn") drawnAt = performance.now();
+			if (has !== "busy") known = seen;
+		} catch (error) {
+			known = now();
+			console.info(`No picture of the project: ${error.message}`);
+		} finally {
+			isWorking = false;
+			soon();
+		}
+	}
+
+	const hand = (event) => {
+		touch();
+		const was = isHeld;
+		// A button that was let go outside the window is seen with the next move.
+		if (event.type.startsWith("pointer")) isHeld = event.buttons > 0;
+		else if (event.type !== "dragover") isHeld = false;
+		if (was && !isHeld) soon();
+	};
+	for (const name of ["pointerdown", "pointermove", "pointerup", "pointercancel", "dragover", "dragend", "drop"]) addEventListener(name, hand, { capture: true, passive: true });
+	for (const name of ["keydown", "wheel"]) addEventListener(name, touch, { capture: true, passive: true });
+	document.addEventListener("visibilitychange", soon);
+	touch();
+	onFrame(see);
+}
+
+/** Draws the picture and sends it, when the server has none of the last step. Answers "drawn", "busy" when somebody came back, or "none". */
+async function draw(view, isBusy) {
+	const address = `${projectsAddress()}/${encodeURIComponent(openId())}/picture`;
+	const has = await fetch(`${address}?about=1`, { cache: "no-store" }).then((response) => response.json());
+	if (!has.ok) throw Error(has.why);
+	const step = sharedSeat()?.host.seen;
+	// With files missing the one that is there says more.
+	if (has.step === step || (has.step !== null && media.gone.length)) return "none";
+	if (isBusy()) return "busy";
+	const film = await frozenFilm(media.facts());
+	try {
+		const { width, height, seconds } = film;
+		if (!(seconds > 0)) return "none";
+		const share = Math.min(1, LONGER / Math.max(width, height));
+		const [wide, high] = [width, height].map((side) => Math.max(1, Math.round(side * share)));
+		const picture = await view.still({ film, seconds: Math.min(MOMENT, seconds / 2), width: wide, height: high });
+		const flat = new OffscreenCanvas(wide, high);
+		flat.getContext("2d", { alpha: false }).drawImage(picture, 0, 0);
+		picture.close();
+		const body = await flat.convertToBlob({ type: "image/webp", quality: 0.8 });
+		const kept = await fetch(`${address}?step=${step}`, { method: "PUT", body }).then((response) => response.json());
+		if (!kept.ok) throw Error(kept.why);
+		return "drawn";
+	} finally {
+		film.close();
+	}
+}

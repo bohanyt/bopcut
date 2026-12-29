@@ -3,10 +3,10 @@
 // What `read` answers is made once and filled again: it holds until the next `read` of the same reader.
 
 /** The layout this file knows. The writer has the same number in reel/reel.blood. */
-export const FORMAT = 1;
+export const FORMAT = 2;
 
 const MAGIC = 0x5245454c;
-const WIDTH = [10, 7, 22, 13, 4, 4, 3, 1, 5, 3, 14, 5, 1, 3, 2];
+const WIDTH = [10, 7, 22, 16, 4, 4, 3, 1, 5, 3, 14, 5, 1, 3, 2];
 const [
 	FRAMES,
 	ITEMS,
@@ -333,6 +333,8 @@ export class Reader {
 		look.opacity = cells[at + 8];
 		this.#list(look.effects, cells[at + 9], cells[at + 10], this.#effect);
 		this.#list(look.masks, cells[at + 11], cells[at + 12], this.#mask);
+		look.settings.point(cells[at + 13], cells[at + 14]);
+		look.seconds = orNull(cells[at + 15]);
 		return look;
 	}
 
@@ -441,7 +443,7 @@ const newLayer = (reader) => ({
 	lettersNow: { kind: null, motion: null, share: 0, step: 0, leaves: false },
 	words: [],
 });
-const newLook = () => ({
+const newLook = (reader) => ({
 	x: 0,
 	y: 0,
 	z: 0,
@@ -453,6 +455,8 @@ const newLook = () => ({
 	opacity: 1,
 	effects: [],
 	masks: [],
+	settings: new Settings(reader),
+	seconds: null,
 });
 const newEffect = (reader) => ({
 	kind: "",
