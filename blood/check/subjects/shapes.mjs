@@ -107,7 +107,7 @@ export default async function (page, check) {
 		equal((await shapes()).length, 4, "shapes");
 		// With Shift its direction is kept where the picture ends.
 		await tab.keyboard.down("Shift");
-		await draw("Arrow", [0.25, 0.2], [0, 0]);
+		await draw("Arrow", [0.2, 0.3], [0, 0]);
 		await tab.keyboard.up("Shift");
 		const turned = (await shapes()).filter(({ name }) => name === "Arrow").map(({ params }) => params["transform.rotate"]);
 		if (!turned.some((turn) => Math.abs(turn + 135) < 0.5)) throw Error(`the arrows are turned by ${turned}`);
