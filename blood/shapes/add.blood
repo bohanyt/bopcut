@@ -83,7 +83,7 @@ priv fn put_in(ask: std.json.DocNode, p: project.Project, move c: project.Clip, 
         timeline.go_with_picture(with_clip(s, c), mut c, to, at, box) catch { why => fail not_on(why, s, on, "\"start\"") }
     }
     timeline.shift_own(mut c, s.is_3d(), timeline.own_at(s, c, at), timeline.own_for(s, c, at, goal.at))
-    note_frame(s, c.id, goal.at, frame, mut notes)
+    note_frame(ask, p, s, on, c.id, at, goal.at, mut notes)?
     let how = animation.how_of(ask, p)?
     let ids = timeline.Ids.new("shape-track-")
     let to = track_for(s, on, c)
@@ -142,14 +142,6 @@ priv fn moment_for(s: project.Scene, c: project.Clip, on: str) -> tempo.Time {
 
 /// A head that fits the line, whatever the length of the arrow is, in percent of that.
 priv fn head_share(line: f64, long: f64) -> f64 { std.f64.clamp(std.f64.round(100.0 * (line * 4.0 + 12.0) / std.f64.max(long, 1.0)), 10.0, 40.0) }
-
-/// Says so when nobody can see the shape.
-priv fn note_frame(s: project.Scene, id: str, at: picture.Place, frame: project.Size, mut notes: Vec<str>) {
-    if s.is_3d() { return }
-    let b = bounds(at, frame)
-    let whole = box_around(frame)
-    if b.right <= whole.left || b.left >= whole.right || b.bottom <= whole.top || b.top >= whole.bottom { notes.push("\"${id}\" is outside of the frame there: that part of the picture doesn't show. Move the clip with place.set, or send another place.") }
-}
 
 priv fn put_notes(mut v: feature.Values, notes: Vec<str>) { if !notes.is_empty() { v.json("warnings", animation.names_json(notes)) } }
 

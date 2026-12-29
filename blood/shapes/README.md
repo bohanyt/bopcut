@@ -20,6 +20,7 @@ Shapes over the picture: boxes, circles and arrows on a thing in a clip, lines a
 - An arrow has its tip at the nearest edge of the area, a little off it, or exactly on `point`. `from` is `left`, `right`, `above`, `below` or a point of the same picture. Without it the arrow comes from the side with the most room in the frame, at the moment the clip is largest: a zoom has come close then. Without `width` it is at most 0.3 of the frame's shorter side long.
 - `start` is that of the clip when it isn't sent, and `duration` 3 seconds (0.8 for a hit effect), never past the end of the clip.
 - The answer has `box`: where the shape is then, as `[left, top, right, bottom]` in shares of the frame, and `warnings`.
+- A thing that the frame cuts off has a warning with the messages that show it, ready to send (`unseen.blood`): `place.set` with the smallest move after which the clip still covers what it covered, and `scenes.fill` with `on` false, or `place.fit`, when the clip is larger than the frame and all of it shows after that. There are no numbers for a clip whose place has keyframes, is a person's or follows another clip, nor inside of a compound clip.
 
 `width` and `height` up to 5 are shares of the frame, from 10 on pixels, as in `place.set`.
 

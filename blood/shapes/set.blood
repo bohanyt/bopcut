@@ -75,7 +75,7 @@ priv fn moved(ask: std.json.DocNode, p: project.Project, s: project.Scene, mut c
     let own = timeline.own_at(s, still, at)
     let next = timeline.own_for(s, still, at, there)
     timeline.shift_own(mut c, s.is_3d(), own, next)
-    note_frame(s, c.id, there, frame, mut notes)
+    note_frame(ask, p, s, on, c.id, at, there, mut notes)?
     there
 }
 
