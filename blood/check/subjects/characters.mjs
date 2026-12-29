@@ -57,7 +57,8 @@ export default async function (page, check, { steps }) {
 		const about = JSON.parse(JSON.stringify(one.params["model.file"]));
 		const { parts } = typeof about === "string" ? JSON.parse(about) : about;
 		for (const part of ["Head", "ArmR", "HandL", "ShinR"]) if (!parts.includes(part)) throw Error(`no ${part} among ${parts.join()}`);
-		equal(await tab.locator('#title [aria-selected="true"]').textContent(), "3D", "the open tab of the settings");
+		await page.press("3D", "#title");
+		equal(await page.offers("Parts"), true, "it has parts to turn");
 		await page.look("added");
 		await page.key("Control+z");
 		equal(await names(), "", "after one undo");
@@ -84,8 +85,8 @@ export default async function (page, check, { steps }) {
 
 	await check("one is dragged to a moment of the timeline", async () => {
 		const main = await page.clip("Walk");
-		const box = await tile("cap").boundingBox();
-		await page.drag([box.x + 20, box.y + 20], [main.x + main.width * 0.5, main.y - 14]);
+		const surface = await tab.locator("#surface").boundingBox();
+		await tile("cap").dragTo(tab.locator("#surface"), { targetPosition: { x: main.x + main.width * 0.5 - surface.x, y: main.y - 14 - surface.y } });
 		await comes(4);
 		const cap = (await others()).find(({ name }) => name === "Red cap");
 		if (Math.abs(cap.startTime - 4000 * TICKS) > 200 * TICKS) throw Error(`it starts at ${cap.startTime / TICKS / 1000} s`);
