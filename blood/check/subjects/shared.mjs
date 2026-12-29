@@ -498,6 +498,8 @@ export default async function (page, check, { steps }) {
 		page.errors = page.errors.filter((one) => !/status of 422/.test(one));
 		// It goes as it came.
 		fs.rmSync(`${steps.root}/packs`, { recursive: true });
+		// A look at the packs counts for a quarter of a second: nobody is back from another window sooner.
+		await page.wait(400);
 		await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
 		await page.until(() => ![...document.fonts].some((face) => face.family.includes("3 (B)")), "the font to go", 10000);
 		await style.waitFor({ state: "detached", timeout: 10000 });
