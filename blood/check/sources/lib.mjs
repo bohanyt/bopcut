@@ -6,6 +6,7 @@
 //   PACKAGES   a node_modules folder with `mediabunny` in it (the page asks for it by name)
 //   PORT       3129
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -201,4 +202,14 @@ export function tally() {
 			return failed;
 		},
 	};
+}
+
+/** How many frames `numbered` has. */
+export const LONG = 4020;
+/** Makes `media/<name>`: 134 seconds, each frame with its number in twelve bars, and one that stands alone every `gap`. */
+export function numbered(name, gap, { width = 192, height = 32, from = null } = {}) {
+	const media = path.join(scratch, "media");
+	const what = from ? ["-i", path.join(media, from)] : ["-f", "lavfi", "-i", "color=black:s=192x32:r=30:d=134,format=gray,geq=lum='255*mod(floor(N/pow(2,floor(X*12/W))),2)'"];
+	execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-y", ...what, "-vf", `scale=${width}:${height}:flags=neighbor`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "10", "-pix_fmt", "yuv420p", "-g", String(gap), "-keyint_min", String(gap), "-sc_threshold", "0", "-bf", "2", path.join(media, name)], { windowsHide: true });
+	return name;
 }

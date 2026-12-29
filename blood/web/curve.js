@@ -37,15 +37,14 @@ function soft(points) {
 		return fromY + (toY - fromY) * share * share * (3 - 2 * share);
 	};
 }
-/** The curve of a clip's speed: in the middle as recorded, and five times slower and faster at its ends (place/pace_line.blood). */
-const SPEEDS = "paceLine";
-const speedAt = (y) => {
-	const rate = 5 ** (2 * y - 1);
+/** The speed at a height of a curve of speeds: in the middle as recorded, `far` times slower and faster at its ends. */
+const speedAt = (y, far) => {
+	const rate = far ** (2 * y - 1);
 	return `${Number(rate.toFixed(rate < 1 ? 2 : 1))}x`;
 };
 const written = (points) => points.map((point) => point.map((v) => Number(v.toFixed(3))).join("/")).join(" ");
 
-export function curvePart({ key }, { hold, settle, isHeld }, feature) {
+export function curvePart({ key, far }, { hold, settle, isHeld }, feature) {
 	const id = `${feature} ${key}`;
 	const name = Object.assign(document.createElement("span"), { className: "name" });
 	const row = Object.assign(document.createElement("div"), { className: "channels" });
@@ -58,11 +57,11 @@ export function curvePart({ key }, { hold, settle, isHeld }, feature) {
 	const line = draw("path", { class: "line" });
 	const dots = draw("g");
 	graph.append(straight, line, dots);
-	const isSpeed = key === SPEEDS;
+	const isSpeed = far > 1;
 	/** The speed of the point under the pointer, and what the ends of the graph are. */
 	const says = draw("text", { class: "says", "text-anchor": "middle" });
 	if (isSpeed) {
-		for (const y of [1, 0]) graph.append(Object.assign(draw("text", { class: "end", x: SIDE - 5, y: y ? 13 : SIDE - 6, "text-anchor": "end" }), { textContent: speedAt(y) }));
+		for (const y of [1, 0]) graph.append(Object.assign(draw("text", { class: "end", x: SIDE - 5, y: y ? 13 : SIDE - 6, "text-anchor": "end" }), { textContent: speedAt(y, far) }));
 		graph.append(says);
 	}
 	const element = document.createElement("div");
@@ -132,7 +131,7 @@ export function curvePart({ key }, { hold, settle, isHeld }, feature) {
 			dot.setAttribute("cy", (1 - y) * SIDE);
 			dot.setAttribute("aria-label", `${now.label} ${i + 1}`);
 			dot.setAttribute("aria-valuenow", Math.round(y * 100));
-			dot.setAttribute("aria-valuetext", isSpeed ? speedAt(y) : `${Math.round(x * 100)}, ${Math.round(y * 100)}`);
+			dot.setAttribute("aria-valuetext", isSpeed ? speedAt(y, far) : `${Math.round(x * 100)}, ${Math.round(y * 100)}`);
 		});
 		sayAt(drag ? (drag.gone ? -1 : drag.i) : [...dots.children].indexOf(document.activeElement));
 	}
@@ -140,7 +139,7 @@ export function curvePart({ key }, { hold, settle, isHeld }, feature) {
 	function sayAt(i) {
 		if (!isSpeed) return;
 		const [x, y] = points[i] ?? [0, 0];
-		says.textContent = points[i] ? speedAt(y) : "";
+		says.textContent = points[i] ? speedAt(y, far) : "";
 		says.setAttribute("x", cut(x * SIDE, 16, SIDE - 16));
 		says.setAttribute("y", y > 0.85 ? (1 - y) * SIDE + 21 : (1 - y) * SIDE - 10);
 	}

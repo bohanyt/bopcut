@@ -82,7 +82,7 @@ test "the points of a ramp by hand" {
     assert ramp_in(three) == "10=1 15=1 30=1"
     let fast = after(three, change_speed_point(three, steady(), mut fresh(), "a", sec(15.0), PointChange { time: .Some(sec(40.0)), rate: .Some(3.0) })?)?
     assert ramp_in(fast) == "10=1 29.99=3 30=1"
-    assert ramp_in(after(three, change_speed_point(three, steady(), mut fresh(), "a", sec(15.0), PointChange { rate: .Some(9.0), easing: .Some("hold") })?)?) == "10=1 15=5 30=1"
+    assert ramp_in(after(three, change_speed_point(three, steady(), mut fresh(), "a", sec(15.0), PointChange { rate: .Some(900.0), easing: .Some("hold") })?)?) == "10=1 15=100 30=1"
     // On another point it goes right after it, and between two that touch there is no room.
     assert ramp_in(after(three, add_speed_point(three, steady(), mut fresh(), "a", sec(5.0))?)?) == "10=1 15=1 15.01=1 30=1"
     let c = fast.tracks.main.clips[0].clone()

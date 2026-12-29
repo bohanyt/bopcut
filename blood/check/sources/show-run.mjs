@@ -3,7 +3,7 @@
 //
 //   SCRATCH=<a folder outside the repository, with media/ from make-media.sh and core.wasm> node show-run.mjs
 
-import { open, serve, tally } from "./lib.mjs";
+import { LONG, numbered, open, serve, tally } from "./lib.mjs";
 import { Quality } from "../../web/sources/quality.js";
 import { momentName } from "../../web/sources/frame.js";
 import { files, place, project, T, text, video } from "./projects.mjs";
@@ -15,6 +15,7 @@ const wanted = (time) => {
 };
 
 const t = tally();
+numbered("fast.mp4", 60, { width: 320, height: 180 });
 const { server } = await serve();
 const { chrome, tab, said } = await open("show.html", { gpu: true });
 const ask = (what, x) => tab.evaluate(([w, y]) => window.check[w](y), [what, x]);
@@ -28,7 +29,7 @@ const part = async (what, work) => {
 	}
 };
 try {
-	const info = await ask("open", { text: project(), files });
+	const info = await ask("open", { text: project(), files: [...files, { id: "fast.mp4", width: 320, height: 180, silent: true }] });
 	t.check(info.width === 640 && info.height === 360 && info.fps === 30 && info.seconds === 3, "a project opens through the module", JSON.stringify(info));
 
 	await part("stills", async () => {
@@ -98,6 +99,19 @@ try {
 		t.check([1 / 60, 0.5, 0.98].every((time, i) => part.frames.numbers[i] === wanted(1.5 + time)) && part.made.frames === 30 && part.made.sound === null && part.frames.size?.join("x") === "320x180", "a part of it, smaller and without sound", `${part.frames.numbers.join(" ")} of ${[1 / 60, 0.5, 0.98].map((time) => wanted(1.5 + time)).join(" ")}, ${JSON.stringify(part.made)}`);
 		const no = await ask("stopped");
 		t.check(no.failure === "AbortError" && no.small !== null, "stopped, it fails as asked and the preview goes on", JSON.stringify(no));
+	});
+
+	await part("a hundred times as fast", async () => {
+		const count = 40;
+		const fast = video("fast", 0, count / 30, 0, { mediaId: "fast.mp4", sourceDuration: (LONG / 30) * T, trimEnd: ((LONG - count * 100) / 30) * T, retime: { rate: 100, maintainPitch: true } });
+		await tab.evaluate(([one]) => window.check.edit(one), [project({ words: null, main: [fast], audio: [], seconds: count / 30 })]);
+		const times = Array.from({ length: count }, (_, i) => i / 30 + 1 / 60);
+		const still = await ask("stills", [0, 7, 20, 39].map((i) => i / 30));
+		t.check(still.pictures.map(({ n }) => n).join(" ") === "0 700 2000 3900", "a clip a hundred times as fast: a still picture is every hundredth frame", still.pictures.map(({ n }) => n).join(" "));
+		const out = await ask("export", { name: "fast.mp4", times });
+		const wrong = times.flatMap((_, i) => (out.frames.numbers[i] === i * 100 ? [] : [`${i}: ${out.frames.numbers[i]}`]));
+		t.check(wrong.length === 0 && out.made.frames === count, "exported it is every hundredth frame as well", `${wrong.length} of ${count} wrong ${wrong.slice(0, 5).join(", ")}, ${out.ms} ms, ${JSON.stringify(out.made)}`);
+		await tab.evaluate(([one]) => window.check.edit(one), [project()]);
 	});
 
 	await part("a lost card", async () => {

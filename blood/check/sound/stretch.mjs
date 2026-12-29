@@ -2,7 +2,7 @@
 //   node blood/check/sound/stretch.mjs
 // The levels are those of the old editor's test of its pitch.
 
-import { Stretch } from "../../web/sound/stretch.js";
+import { heard, spans, Stretch } from "../../web/sound/stretch.js";
 import { apart, bend, check, db, finish, make, noise, peak, RATE, rms, tone, within } from "./lib.mjs";
 
 /** Four seconds of 200 Hz with an overtone, silent from 1 to 1.5. */
@@ -88,6 +88,24 @@ within("a tape stays a tape", apart(tape, make(2, (i) => long(2 * i)), 100, 9500
 
 const flat = (list) => Float64Array.from(list.flat());
 check("who needs it", !Stretch.needed(flat([[0, 1, 0], [1, 1, 1]]), { keepsPitch: true }) && !Stretch.needed(flat([[0, 1, 0], [1, 1, 1.1]]), {}) && Stretch.needed(flat([[0, 1, 0], [1, 1, 2]]), {}) && Stretch.needed(flat([[0, 1, 2], [1, 1, 0]]), {}) && !Stretch.needed(flat([[0, 1, 0], [1, 1, 1]]), { pitch: "up" }) && Stretch.needed(flat([[0, 1, 0], [1, 1, 2]]), { keepsPitch: true }) && Stretch.needed(flat([[0, 1, 0], [1, 1, 1]]), { pitch: 0.1 }));
+
+// A clip that is 50 times as fast from second 1 to 2, silent there: what the file has in between is not read.
+const steep = [[0, 1, 0], [1, 1, 1], [1.01, 0, 1.5], [1.99, 0, 50.5], [2, 1, 51], [3, 1, 52]];
+const hum = (i) => (i < 0 ? 0 : 0.3 * Math.sin((2 * Math.PI * 200 * i) / RATE));
+check("the stretches that are heard", JSON.stringify(heard(flat(steep))) === JSON.stringify([{ from: 0, to: 1.01, low: 0, high: 1.5 }, { from: 1.99, to: 3, low: 50.5, high: 52 }]) && JSON.stringify(heard(flat([[0, 0, 0], [1, 0, 20]]))) === "[]");
+check("a window has a span for each, and one that is silent has none", JSON.stringify(spans(flat(steep), 0.5, 2 * RATE, RATE).map(({ first, count, low }) => [first, count, low])) === JSON.stringify([[0, 0.51 * RATE, 0], [1.49 * RATE, 0.51 * RATE, 50.5]]) && spans(flat(steep), 1.25, 0.5 * RATE, RATE).length === 0);
+check("a silence as short as a joint parts nothing", heard(flat([[0, 1, 0], [1, 0, 1], [1.02, 0, 1.02], [2, 1, 2]])).length === 1);
+for (const keepsPitch of [true, false]) {
+	let between = 0;
+	const parted = (window) => play(steep, { keepsPitch }, { window, sound: (i) => ((i > 4 * RATE && i < 47 * RATE && between++), hum(i)) });
+	const out = parted(12000);
+	const what = keepsPitch ? "with its pitch kept" : "as a tape";
+	check(`very fast in its middle, ${what}: nothing of the file is read there`, between === 0);
+	check(`very fast in its middle, ${what}: silent there`, peak(out, Math.ceil(1.011 * RATE), Math.floor(1.989 * RATE)) === 0);
+	within(`very fast in its middle, ${what}: before it`, at(out, 200, 0.5), 0.28, 0.32);
+	within(`very fast in its middle, ${what}: and after it`, at(out, 200, 2.5), 0.28, 0.32);
+	check(`very fast in its middle, ${what}: windows of any size`, apart(out, parted(3 * RATE)) < 1e-6 && apart(out, parted(7001)) < 1e-6);
+}
 
 const hiss = make(30, noise(0.2));
 const read = (i) => hiss[i] ?? 0;

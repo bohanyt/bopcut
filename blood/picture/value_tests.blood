@@ -95,9 +95,17 @@ test "shakes" {
     assert out.worst < 0.000000001
 }
 
+/// The editor before this one played nothing faster than 5 times, whatever stood in the project. The table is held
+/// against that; what is faster now is in `fast_tests`.
+priv fn as_before(retime: Option<project.Retime>) -> Option<project.Retime> {
+    let .Some(old) = retime else { return .None }
+    let points = [project.SpeedPoint { rate: std.f64.min(p.rate, 5.0), ..p.clone() } for p in old.points]
+    .Some(project.Retime { rate: std.f64.min(old.rate, 5.0), points, ..old.clone() })
+}
+
 test "the moment of the media, and back, and the speed" {
     let out = compare("speed") { c, k =>
-        let speed = Speed.new(c.retime, c.trim_start)
+        let speed = Speed.new(as_before(c.retime), c.trim_start)
         let source = speed.source_at(k.time)
         "$source,${speed.clip_at(source)},${speed.rate_at(k.time)}"
     }?

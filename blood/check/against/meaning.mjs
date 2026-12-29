@@ -117,7 +117,9 @@ function clipOf(project, clip, point, depth) {
 	for (const [name, value] of Object.entries(clip)) if (!TOLD.has(name) && value !== null && value !== false && value !== undefined) told[name] = value;
 	if (clip.type === "video") told.isSourceAudioEnabled = clip.isSourceAudioEnabled !== false;
 	if (clip.retime) {
-		told.retime = { ...clip.retime, maintainPitch: !!clip.retime.maintainPitch };
+		// `mediaEnd` says where the clip was to end when no whole frame ends there: the first editor has no such field.
+		const { mediaEnd, ...retime } = clip.retime;
+		told.retime = { ...retime, maintainPitch: !!retime.maintainPitch };
 		if (told.retime.rate === 1 && !told.retime.points) delete told.retime;
 	}
 	if (clip.attachedTo) {

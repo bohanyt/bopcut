@@ -10,6 +10,7 @@ import { media } from "./media.js";
 import { pictures } from "./draw/pictures.js";
 import { pick, setChanging, showArea, stopPicking } from "./over.js";
 import { placeOf } from "./placed.js";
+import { slid, stepAt } from "./scale.js";
 import { sign } from "./signs.js";
 import { downPart } from "./sound/down.js";
 import { tried } from "./tried.js";
@@ -592,10 +593,11 @@ const readable = (text, step) => (text === "" || !Number.isFinite(Number(text)) 
 const unitOf = (unit) => (unit === "s" ? say("s", "dtk") : unit);
 
 function number(first, hands) {
-	const { key, least, most, unit } = first;
+	const { key, least, most, unit, byFactor } = first;
+	const { place, value: valueAt } = slid(byFactor);
 	const { hold, settle, isHeld, back } = hands;
 	const input = make("input", { type: "text", inputMode: "decimal", autocomplete: "off", role: "spinbutton" });
-	const slider = least !== undefined && most !== undefined ? make("input", { type: "range", min: least, max: most, tabIndex: -1 }) : null;
+	const slider = least !== undefined && most !== undefined ? make("input", { type: "range", min: place(least), max: place(most), tabIndex: -1 }) : null;
 	const mark = markOf(first, hands);
 	const after = make("span", { className: "unit" });
 	const controls = [slider, make("span", { className: "box" }, input, ...(unit ? [after] : [])), mark];
@@ -608,6 +610,8 @@ function number(first, hands) {
 		const low = Math.max(value, least ?? -Infinity);
 		return String(Number(Math.min(low, most ?? Infinity).toFixed(places(step))));
 	};
+	/** One step further than a number, or `by` of them. */
+	const further = (from, by, isFast) => fit(Number(from) + by * stepAt(from, step, byFactor) * (isFast ? 10 : 1));
 	const isTyped = () => input.value !== readable(value, step);
 	/** What is in the field, or null when that is no number. */
 	const given = () => {
@@ -622,9 +626,11 @@ function number(first, hands) {
 		input.ariaValueNow = text || null;
 		if (!slider) return;
 		// Without a value, where the clips differ, the slider waits in the middle.
-		const at = text === "" ? (Number(least) + Number(most)) / 2 : Number(text);
+		const [low, high] = [place(least), place(most)];
+		const at = text === "" ? (low + high) / 2 : place(text);
 		slider.value = at;
-		slider.style.setProperty("--at", `${(100 * (at - least)) / (most - least || 1)}%`);
+		slider.ariaValueText = written;
+		slider.style.setProperty("--at", `${(100 * (at - low)) / (high - low || 1)}%`);
 		slider.classList.toggle("differ", text === "");
 	};
 	const pull = (text) => {
@@ -641,13 +647,17 @@ function number(first, hands) {
 	};
 	if (slider) {
 		slider.step = "any";
-		slider.addEventListener("input", () => pull(fit(Math.round(slider.value / step) * step)));
+		slider.addEventListener("input", () => {
+			const there = valueAt(slider.value);
+			const by = stepAt(there, step, byFactor);
+			pull(fit(Math.round(there / by) * by));
+		});
 		slider.addEventListener("change", () => isHeld(key) && settle(key, value));
 		slider.addEventListener("keydown", (event) => {
 			const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[event.key];
 			if (!by) return;
 			event.preventDefault();
-			pull(fit(Number(slider.value) + by * step * (event.shiftKey ? 10 : 1)));
+			pull(further(valueAt(slider.value), by, event.shiftKey));
 		});
 		slider.addEventListener("keyup", () => isHeld(key) && settle(key, value));
 	}
@@ -662,7 +672,7 @@ function number(first, hands) {
 		if (by) {
 			event.preventDefault();
 			const from = given() ?? (kept || fit(0));
-			pull(fit(Number(from) + by * step * (event.shiftKey ? 10 : 1)));
+			pull(further(from, by, event.shiftKey));
 			return;
 		}
 		if (event.key !== "Enter" && event.key !== "Escape") return;
@@ -684,7 +694,7 @@ function number(first, hands) {
 			const by = clientX - event.clientX;
 			if (!moved && Math.abs(by) < PULL) return;
 			moved = true;
-			pull(fit(from + Math.round(by) * step * (shiftKey ? 10 : 1)));
+			pull(further(from, Math.round(by), shiftKey));
 		};
 		const end = () => {
 			input.removeEventListener("pointermove", move);

@@ -275,12 +275,12 @@ pub struct Held { pub from: tempo.Time, pub speed: project.Retime }
 pub fn hold_last(v: Speed, from: tempo.Time, all: tempo.Time, duration: tempo.Time, frame: tempo.Time) -> Held {
     let rate = rate_at(v, from.ticks.to_f64())
     let left = all.sub(from).ticks.to_f64()
-    let slow = SLOWEST * duration.ticks.to_f64()
-    if left < frame.ticks.to_f64() * rate || left <= slow || rate <= SLOWEST {
-        return Held { from: all.sub(tempo.Time.nearest(slow)).max(tempo.Time.ZERO), speed: project.Retime { rate: SLOWEST } }
+    let slow = picture.SLOWEST * duration.ticks.to_f64()
+    if left < frame.ticks.to_f64() * rate || left <= slow || rate <= picture.SLOWEST {
+        return Held { from: all.sub(tempo.Time.nearest(slow)).max(tempo.Time.ZERO), speed: project.Retime { rate: picture.SLOWEST } }
     }
-    let turn = from.add(tempo.Time.nearest(rate * (left - slow) / (rate - SLOWEST)))
-    Held { from, speed: project.Retime { rate, points: [project.SpeedPoint { time: from, rate, easing: .Some("hold") }, project.SpeedPoint { time: turn, rate: SLOWEST }] } }
+    let turn = from.add(tempo.Time.nearest(rate * (left - slow) / (rate - picture.SLOWEST)))
+    Held { from, speed: project.Retime { rate, points: [project.SpeedPoint { time: from, rate, easing: .Some("hold") }, project.SpeedPoint { time: turn, rate: picture.SLOWEST }] } }
 }
 
 priv fn piece_media_end(s: project.Scene, w: Work, i: u64) -> tempo.Time {

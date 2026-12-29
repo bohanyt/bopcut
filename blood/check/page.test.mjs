@@ -5,6 +5,7 @@ import { boxesOf, cursorOf, held, inBox, isIn, pulled, turned } from "../web/box
 import { partsBetween } from "../web/changes.js";
 import { folded } from "../web/look-first.js";
 import { inStyle } from "../web/names.js";
+import { slid, stepAt } from "../web/scale.js";
 import { TOPS, Tops } from "../web/tops.js";
 
 test("the settings have the names of the style, and keep their keys", () => {
@@ -119,4 +120,14 @@ test("the parts of the film that are different from an earlier version", () => {
 	const inside = film(["s", clip("a", 0, 1), clip("b", 2, 2), clip("c", 4, 2), clip("d", 20, 2)], ["in", clip("x", 0, 4)]);
 	assert.equal(partsBetween(was, inside, "in").scene, "in");
 	assert.equal(partsBetween(was, film(["s", clip("a", 0, 2), clip("b", 2, 2), clip("c", 4, 2), clip("d", 20, 2)], ["in", clip("x", 0, 4)]), "s").scene, "in");
+});
+
+test("a slider that goes by factors has room for the small numbers, and its steps grow with the number", () => {
+	const { place, value } = slid(true);
+	const at = (share) => value(place(0.1) + share * (place(100) - place(0.1)));
+	// The speed of a clip, from 0.1 to 100 times: 1 is a third of the way, 3.16 the middle.
+	assert.deepEqual([0, 1 / 3, 0.5, 2 / 3, 1].map((share) => Number(at(share).toFixed(3))), [0.1, 1, 3.162, 10, 100]);
+	assert.deepEqual([0.1, 0.95, 1, 9.95, 10, 55, 100].map((now) => stepAt(now, 0.05, true)), [0.05, 0.05, 0.05, 0.05, 0.5, 0.5, 5]);
+	// Any other one is even.
+	assert.deepEqual([slid(false).place("2.5"), slid(false).value("2.5"), stepAt(55, 0.05, false)], [2.5, 2.5, 0.05]);
 });

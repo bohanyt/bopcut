@@ -96,11 +96,11 @@ export default async function (first, check, { steps }) {
 			held = await graph.locator(".says").textContent();
 			await page.look("speed-held");
 		});
-		equal(held, "2.6x", "what the held point says");
+		equal(held, "4x", "what the held point says");
 		const [, added] = await dots();
 		if (Math.abs(added[0] - 0.5) > 0.03 || Math.abs(added[1] - 0.8) > 0.03) throw Error(`the point is at ${added}`);
 		const faster = (await host()).duration / S;
-		if (!(faster > 3 && faster < 5)) throw Error(`the clip is ${faster} s long. The page says "${await note()}"`);
+		if (!(faster > 2 && faster < 3)) throw Error(`the clip is ${faster} s long. The page says "${await note()}"`);
 		await page.look("speed");
 		// Out of the graph it goes.
 		await drag(added, [0.5, 1.4]);

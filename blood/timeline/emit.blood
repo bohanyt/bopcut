@@ -87,7 +87,7 @@ priv fn same_attached(a: Option<project.Attachment>, b: Option<project.Attachmen
 priv fn same_retime(a: Option<project.Retime>, b: Option<project.Retime>) -> bool {
     let .Some(one) = a else { return b.is_none() }
     let .Some(two) = b else { return false }
-    if one.rate != two.rate || one.keeps_pitch != two.keeps_pitch || one.mutes_ramp != two.mutes_ramp || one.points.len() != two.points.len() { return false }
+    if one.rate != two.rate || one.keeps_pitch != two.keeps_pitch || one.mutes_ramp != two.mutes_ramp || one.ends != two.ends || one.points.len() != two.points.len() { return false }
     for i in 0..one.points.len() { if one.points[i].time != two.points[i].time || one.points[i].rate != two.points[i].rate || one.points[i].easing != two.points[i].easing { return false } }
     true
 }

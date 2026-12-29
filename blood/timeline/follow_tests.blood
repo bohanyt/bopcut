@@ -116,7 +116,7 @@ test "a transition that runs out of footage holds the last picture" {
     assert look(out) == "video v: x 4-5 +19.8\nmain m: a 0-4 +15.8, b 4-8" && x.trim_end == sec(0.0) && !x.source_audio && x.media() == Option.Some("back")
     let r = x.retime.clone() ?? project.Retime {}
     assert r.rate == 1.0 && r.points.len() == 2 && r.points[0].easing == .Some("hold")
-    assert r.points[0].time == sec(19.8) && r.points[1].time == sec(19.8).add(tempo.Time { ticks: 23030 }) && r.points[1].rate == SLOWEST
+    assert r.points[0].time == sec(19.8) && r.points[1].time == sec(19.8).add(tempo.Time { ticks: 23030 }) && r.points[1].rate == picture.SLOWEST
     let again = after(out, reverse(out, steady(), mut fresh(), "a", "media-a")?)?
     assert look(again) == look(s) && again.tracks.overlay[0].clips[0].retime is .None
     // With nothing left it is that picture only.
@@ -124,7 +124,7 @@ test "a transition that runs out of footage holds the last picture" {
     s.tracks.overlay[0].clips[0].trim_start = sec(4.0)
     s.tracks.overlay[0].clips[0].trim_end = sec(15.0)
     let last = after(s, reverse(s, steady(), mut fresh(), "a", "back")?)?.tracks.overlay[0].clips[0].clone()
-    assert last.duration == sec(1.0) && last.trim_start == sec(19.99) && last.retime is .Some(slow) && slow.rate == SLOWEST && slow.points.is_empty()
+    assert last.duration == sec(1.0) && last.trim_start == sec(19.99) && last.retime is .Some(slow) && slow.rate == picture.SLOWEST && slow.points.is_empty()
 }
 
 test "the part of a transition goes on in the direction of its clip" {
