@@ -30,7 +30,7 @@ function messagesIn(text) {
 	return out;
 }
 
-const probe = async (path) => (path.endsWith(".mp3") ? { kind: "audio", duration: 180, audio: 1 } : { kind: "video", duration: 3600, width: 1920, height: 1080, fps: 30, audio: 1 });
+const probe = async (path) => (path.endsWith(".jpg") ? { kind: "image", width: 1600, height: 1200 } : path.endsWith(".mp3") ? { kind: "audio", duration: 180, audio: 1 } : { kind: "video", duration: 3600, width: 1920, height: 1080, fps: 30, audio: 1 });
 
 test("the guide of a short is a list that runs from its first line to its last", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
 	const root = await tempRoot(t);
@@ -63,4 +63,37 @@ test("the guide of a short is a list that runs from its first line to its last",
 	assert.match(read, /song audio 0-23\.5 of song/);
 	const check = await agents.tool("check");
 	assert.equal(check.problems, 0, check.text);
+});
+
+test("the guide of photos is such a list too: cuts on the beat, a video that keeps its length, a dark end, and a tall one", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	const folder = (await realpath(await mkdtemp(join(tmpdir(), "photos-")))).replaceAll("\\", "/");
+	const names = ["photo 1.jpg", "photo 2.jpg", "photo 3.jpg", "beach.mp4", "song.mp3"];
+	for (const name of names) await writeFile(`${folder}/${name}`, name);
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe }) });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+		await rm(folder, { recursive: true, force: true });
+	});
+	const list = messagesIn(loadGuides().get("photos").text).flatMap((message) => {
+		if (message.do === "new") return [message, ...names.map((path) => ({ do: "media.add", path }))];
+		// Nobody hears the song here: a beat every half second.
+		if (message.do === "sound.beats") return [{ ...message, at: Array.from({ length: 40 }, (_, i) => i / 2), bar: 0 }];
+		return [message];
+	});
+	assert.ok(list.length >= 17, `${list.length} operations`);
+	const got = await agents.tool("do", { ops: list });
+	assert.equal(got.ok, true, got.text);
+	const { text } = await agents.tool("read");
+	t.diagnostic(text);
+	assert.match(text, /p-1 image 0-2 of photo-1 .*\| beach video 2-6 of beach .*\| p-2 image 6-8 of photo-2 .*\| p-3 image 8-10 of photo-3 /);
+	const check = await agents.tool("check");
+	assert.equal(check.problems, 0, check.text);
+	assert.equal(check.findings ?? 0, 0, check.text);
+	// An unknown file, and ids by name.
+	const missing = await agents.tool("do", { ops: [{ do: "place", media: ["photo 1.jpg", "dragon"], duration: 1 }] });
+	assert.match(missing.text, /There is no file "dragon"/);
 });

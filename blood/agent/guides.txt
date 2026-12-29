@@ -31,14 +31,25 @@ People who talk, each with a camera and a microphone, all started together. In t
 8. Pauses out of every track: {"do":"moments.tighten","shortest":1}
 9. A wide one beside it: {"do":"scenes.new","name":"Wide","size":"16:9"}
 All of them in one file? place.people.
+== photos
+Photos and videos to a song. In this order, with your names and times:
+1. {"do":"new","name":"Trip","shape":"wide"} and media.add for each file.
+2. {"do":"place","media":"song","duration":10,"id":"song"} {"do":"sound.beats","clip":"song"}
+3. All photos, one after the other: {"do":"place","media":["photo-1","photo-2","photo-3"],"duration":2.5,"fill":true,"id":"p"}
+A video between them, it has its sound: {"do":"place","media":"beach","duration":4,"start":2.5,"insert":true,"fill":true,"id":"beach"}
+4. Cuts every 4 beats. What you leave out keeps its length: {"do":"sound.cut_to_beats","clips":["p-1","p-2","p-3"],"every":4}
+5. Slowly closer: {"do":"animation.zoom","clips":["p-1","p-2","p-3"],"slow":true,"amount":110}
+6. {"do":"text.title","text":"BALI 2026","start":0,"duration":2} {"do":"text.template","template":"margin-place","start":6,"duration":3,"fields":{"title":"Ubud"}}
+7. It ends dark and quiet: {"do":"animation.animate","clip":"p-3","out":"fade","outSeconds":1.5} {"do":"sound.set","clip":"song","fadeOut":3}
+8. check. The song longer than the photos? trim it.
+9. A tall one beside it: {"do":"scenes.new","name":"Story","size":"9:16","open":true} {"do":"scenes.fill"}
 == new
 Makes an empty project and goes on in it. "shape": tall (1080 x 1920), wide (1920 x 1080) or square. It is the first of a list.
 {"do":"new","name":"My short","shape":"tall"}
 == place
 A new clip. A file: "media" (its id), "duration" (or all of it). A text: "text", "duration".
-More: "start", "from" (where in the file it begins), "track", "id", "name", "insert":true (between clips of the main track, or last). "parts":[[95,101],[103,121]] for "from" and "duration": in that order.
+More: "start", "from" (where in the file it begins), "track", "id", "rate" (2 is twice as fast), "insert":true (between clips on main, or last). "parts":[[95,101],[103,121]] for "from" and "duration". "media":["a","b"]: one by one.
 "fill":true covers the frame, "fill":"top" a half (bottom, left, right).
-"rate":2 is twice as fast.
 A file not in media.list needs "kind" (image, audio), "length", "width", "height".
 {"do":"place","media":"recording","duration":20,"from":95,"length":3600,"id":"take"}
 {"do":"place","text":"NOBODY SAW IT COMING","duration":2.5,"id":"hook"}

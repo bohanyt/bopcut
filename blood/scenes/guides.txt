@@ -1,4 +1,4 @@
-Tall or wide cuts of one video, covers, several cameras.
+Tall or wide cuts of a video, covers, cameras.
 == scenes.read
 The cuts of the project and its compound clips, a line each: id, name, frame, length, and which one is open.
 {"do":"scenes.read"}

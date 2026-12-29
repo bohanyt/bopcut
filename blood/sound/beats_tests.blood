@@ -104,12 +104,12 @@ test "what follows stays, closes up with ripple, and makes way where it has to" 
 }
 
 test "one between them that is not named stays as long as it is, and the next ends on a beat again" {
-    assert cut_to(three(), r#"{"clips":["a","c"],"every":4}"#) == "a 0-1.267, b 1.267-6.267, c 6.267-9.267"
+    assert cut_to(three(), r#"{"clips":["a","c"],"every":4}"#) == "a 0-1.267, b 1.267-6.267, c 6.267-7.267"
     let c = over_song(three(), 0.0, 20.0)
-    assert send(mut c, "cut_to_beats", r#"{"clips":["a","c"],"every":4}"#) == r#"ok {"on":2,"end":9.267}"#
+    assert send(mut c, "cut_to_beats", r#"{"clips":["a","c"],"every":4}"#) == r#"ok {"on":2,"end":7.267}"#
     let locked = three()
     locked[1].locked = true
-    assert cut_to(move locked, r#"{"clips":["a","c"],"every":4}"#).starts_with("The clip \"b\" is locked")
+    assert cut_to(move locked, r#"{"clips":["a","c"],"every":4}"#)== "The clip \"b\" between them is locked, and only a person unlocks it. Send those before it, then those after it."
 }
 
 test "a clip too short ends on the last beat it reaches, and one that reaches none keeps all it has" {

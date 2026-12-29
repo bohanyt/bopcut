@@ -423,6 +423,22 @@ test "several parts of a recording in one message: they play in the order they a
     assert send(mut c, "place", r#"{"media":"rec","length":60,"parts":[[1,3],[59,62]]}"#).starts_with("Part 2: The file is 60 s long") && project.save(c.project) == before
 }
 
+test "several photos in one message play one after the other, and a short video in between whole" {
+    let c = project.Client.alone(empty())
+    let before = project.save(c.project)
+    let files = r#""files":[{"id":"a","kind":"image","width":1600,"height":1200},{"id":"v","kind":"video","length":1.5,"width":1920,"height":1080},{"id":"b","kind":"image","width":1200,"height":1600},{"id":"song","kind":"audio","length":9}]"#
+    let end = "}"
+    assert send(mut c, "place", "{\"media\":[\"a\",\"v\",\"b\"],\"duration\":2,\"fill\":true,\"id\":\"p\",${files}${end}") == r#"ok {"clips":"p-1,p-2,p-3","at":"0-2, 2-3.5, 3.5-5.5"}"#
+    assert line_of(c.project, "p-1").starts_with("p-1 image 0-2 of a") && line_of(c.project, "p-3").contains("fills the frame")
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    assert send(mut c, "place", "{\"media\":[\"a\",\"b\"],${files}${end}").starts_with("\"duration\" is missing.")
+    assert send(mut c, "place", "{\"media\":[\"a\",\"zz\"],\"duration\":2,${files}${end}") == "There is no file \"zz\". media.list shows the files."
+    assert send(mut c, "place", "{\"media\":[\"a\",\"song\"],\"duration\":2,${files}${end}").starts_with("\"song\": \"insert\" is for a video or an image")
+    assert send(mut c, "place", "{\"media\":[\"a\"],\"duration\":2,\"from\":1,${files}${end}").starts_with("\"from\" is for one file.")
+    assert project.save(c.project) == before
+}
+
 test "a clip that is made longer moves the next ones, and says where it can go no further" {
     let c = project.Client.alone(empty())
     let _ = send(mut c, "place", r#"{"media":"rec","length":10,"parts":[[2,4],[5,6]],"id":"s"}"#)

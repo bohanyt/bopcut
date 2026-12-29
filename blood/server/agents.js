@@ -1876,6 +1876,7 @@ export class Agents {
 		if (name === "habits.list" || name === "habits.start") this.#gather(seat, project);
 		const { [OUTSIDE]: outside = {} } = sent;
 		if (typeof sent.media === "string") sent.media = this.#idOf(project, sent.media);
+		else if (Array.isArray(sent.media)) sent.media = sent.media.map((one) => (typeof one === "string" ? this.#idOf(project, one) : one));
 		for (const thing of ["found", "fetched", "look", "paths"]) {
 			if (!things.has(thing)) continue;
 			delete sent[thing];
@@ -1963,6 +1964,11 @@ export class Agents {
 			}
 		}
 		if (things.has("files")) filled.files = (bin.files ?? []).filter((one) => one.width > 0 && one.height > 0).map(({ id, width, height }) => ({ id, width, height }));
+		// Several files in one message: what each of them is.
+		if (things.has("facts") && Array.isArray(sent.media)) {
+			const facts = ({ id, kind, duration, width, height }) => ({ id, kind, ...(duration !== undefined && { length: duration }), ...(width !== undefined && { width, height }) });
+			filled.files = (bin.files ?? []).filter(({ id }) => sent.media.includes(id)).map(facts);
+		}
 		const lacks = things.has("words") && sent.words === undefined;
 		const noWords = (id, more = "") =>
 			`The file "${id}"${more} has no words yet. Send them once with {"do":"media.words","media":"${id}","words":[{"text":"so","start":0.5,"end":0.8}]}${this.wants.of("text.hear").size ? ", or send text.hear and the open editor hears it" : ""}, then send this again.`;

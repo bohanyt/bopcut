@@ -106,6 +106,7 @@ priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply
         clips.push(row[i].clone())
     }
     if found != wanted.len() { fail no("These clips are not on one track. Send some that are, from \"${track}\": ${some_of([c.id.clone() for c in row])}.") }
+    for c in clips { if is_locked(s, c.id) && !wanted.contains(c.id) { fail no("The clip \"${c.id}\" between them is locked, and only a person unlocks it. Send those before it, then those after it.") } }
     for c in clips { if is_locked(s, c.id) { fail no("The clip \"${c.id}\" is locked, and only a person unlocks it. Leave it out.") } }
 
     let how = how_of(ask, p)?

@@ -324,11 +324,7 @@ priv fn place_parts(ask: std.json.DocNode, body: [u8], p: project.Project) -> fe
     if kind != "video" { return feature.refuses("\"parts\" are those of a video. For ${kind} send \"duration\".") }
     let rate = feature.number(ask, "rate")? ?? 1.0
     let name = feature.text(ask, "id")? ?? ""
-    let work = p.clone()
-    let all: Vec<project.Edit> = []
-    let ids: Vec<str> = []
-    let told: Vec<str> = []
-    let next: Option<tempo.Time> = if feature.has(ask, "start") { time_of(ask, "start")? } else { .None }
+    let row = Row { work: p.clone(), next: time_of(ask, "start")? }
     let items = list.elems()
     let i: u64 = 0
     while items.next(list) is .Some(n) {
@@ -339,24 +335,89 @@ priv fn place_parts(ask: std.json.DocNode, body: [u8], p: project.Project) -> fe
         i += 1
         // Rounded down, so that it does not play past the end of the file.
         let long = std.f64.floor(tempo.Time.seconds(to).sub(tempo.Time.seconds(from)).ticks.to_f64() / (if rate > 0.0 { rate } else { 1.0 }))
-        let one = Part { from: tempo.Time.seconds(from), duration: tempo.Time { ticks: long.to_i64() }, id: if name.is_empty() { "" } else { "${name}-${i}" }, start: next }
-        match place_one(ask, body, work, .Some(one))? {
-            .Does { edits, .. } => {
-                let again = edits.clone()
-                let _ = work.apply_all(move again) catch { why => return feature.refuses("Part ${i}: ${why.message()}") }
-                let new = timeline.new_clips(edits)
-                let here = feature.scene_of(ask, work) ?? return feature.refuses(NO_SCENE)
-                for id in new { if here.clip(id) is .Some(c) { ids.push(id.clone()); told.push("${sec(c.start)}-${sec(c.end())}"); next = .Some(c.end()) } }
-                all.append_move(edits)
-            }
-            .Refuses { why } => return feature.refuses("Part ${i}: ${why}"),
-            other => return other,
-        }
+        let one = Part { from: tempo.Time.seconds(from), duration: tempo.Time { ticks: long.to_i64() }, id: if name.is_empty() { "" } else { "${name}-${i}" }, start: row.next }
+        let said = place_one(ask, body, row.work, .Some(one))?
+        if goes_on(mut row, ask, move said) is .Some(why) { return feature.refuses("Part ${i}: ${why}") }
     }
+    placed(p, move row)
+}
+
+/// Clips that go on the main track one after the other, in one step. `next` is when the next one starts.
+priv struct Row { work: project.Project, next: Option<tempo.Time>, edits: Vec<project.Edit> = [], ids: Vec<str> = [], told: Vec<str> = [] }
+
+/// Puts what `place_one` answered into the row, or says why it can't.
+priv fn goes_on(mut row: Row, ask: std.json.DocNode, move said: feature.Reply) -> Option<str> {
+    match said {
+        .Does { edits, .. } => {
+            let again = edits.clone()
+            let _ = row.work.apply_all(move again) catch { why => return .Some(why.message()) }
+            let here = feature.scene_of(ask, row.work) ?? return .Some(NO_SCENE.clone())
+            let next = row.next
+            for id in timeline.new_clips(edits) {
+                if here.clip(id) is .Some(c) { row.ids.push(id.clone()); row.told.push("${sec(c.start)}-${sec(c.end())}"); next = .Some(c.end()) }
+            }
+            row.next = next
+            row.edits.append_move(edits)
+            .None
+        }
+        .Refuses { why } => .Some(why),
+        _ => .None,
+    }
+}
+
+priv fn placed(p: project.Project, move row: Row) -> feature.Reply {
     let v = feature.Values.new()
-    v.text("clips", std.text.join(ids, ","))
-    v.text("at", std.text.join(told, ", "))
-    step(p, "Place", move all, v)
+    v.text("clips", std.text.join(row.ids, ","))
+    v.text("at", std.text.join(row.told, ", "))
+    step(p, "Place", row.edits.clone(), v)
+}
+
+/// Several files, one after the other on the main track, each for `"duration"`: photos, most often. A video that is
+/// shorter plays whole. `"files"` says what they are, as `[{"id","kind","length","width","height"}]`: the server
+/// gives that. Their ids are the one that was sent with -1, -2 and so on.
+priv fn place_files(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    let files = feature.texts(ask, "media")? ?? []
+    if files.is_empty() || files.len() > 200 { return feature.refuses("\"media\" is the id of a file, or a list of up to 200 that play one after the other: {\"media\":[\"photo-1\",\"photo-2\"],\"duration\":2}.") }
+    for key in ["parts", "from", "rate", "text", "track", "area"] { if feature.has(ask, key) { return feature.refuses("\"${key}\" is for one file. Leave it out, or place that file alone.") } }
+    let asked = time_of(ask, "duration")?
+    let name = feature.text(ask, "id")? ?? ""
+    let row = Row { work: p.clone(), next: time_of(ask, "start")? }
+    let i: u64 = 0
+    for file in files {
+        i += 1
+        let facts = fact_of(ask, file) ?? return feature.refuses("There is no file ${feature.quoted(file)}. media.list shows the files.")
+        // The message as it would be for this file alone.
+        let one = feature.Values.new()
+        one.text("media", file)
+        let kind = feature.text(facts, "kind")? ?? "video"
+        one.text("kind", kind)
+        for key in ["length", "width", "height"] { if feature.number(facts, key)? is .Some(x) { one.json(key, exactly(x)) } }
+        for key in ["scene"] { if feature.text(ask, key)? is .Some(said) { one.text(key, said) } }
+        for key in ["ripple", "over"] { if feature.flag(ask, key)? is .Some(on) { one.flag(key, on) } }
+        if ask.get("fill") is .Some(fill) { one.json("fill", fill.encode()) }
+        let doc = std.json.Doc.parse(one.done()) catch { _bad => return feature.refuses(NO_SCENE) }
+        let whole: Option<tempo.Time> = if kind == "image" { .None } else { time_of(doc.root(), "length")? }
+        let long: Option<tempo.Time> = if asked is .Some(x) && whole is .Some(most) { .Some(x.min(most)) } else if asked.is_some() { asked } else { whole }
+        let duration = long ?? return feature.refuses("\"duration\" is missing. Send how long each one shows, in seconds, as {\"duration\":2}.")
+        let part = Part { from: tempo.Time.ZERO, duration, id: if name.is_empty() { "" } else { "${name}-${i}" }, start: row.next }
+        let said = place_one(doc.root(), body, row.work, .Some(part))?
+        if goes_on(mut row, ask, move said) is .Some(why) { return feature.refuses("${feature.quoted(file)}: ${why}") }
+    }
+    placed(p, move row)
+}
+
+priv fn exactly(x: f64) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, x, 6)
+    out
+}
+
+/// What `"files"` of the message says about one of them.
+priv fn fact_of(ask: std.json.DocNode, id: str) -> Option<std.json.DocNode> {
+    let all = ask.get("files") ?? return .None
+    if !all.is_array() { return .None }
+    for i in 0..all.len() { if all.at(i) is .Some(one) && one.get("id") is .Some(own) && own.as_str() == .Some(id) { return .Some(one) } }
+    .None
 }
 
 /// A part of a file for `place_one`, in place of what the message says.
@@ -365,6 +426,7 @@ priv struct Part { from: tempo.Time, duration: tempo.Time, id: str, start: Optio
 /// Puts a new clip on the timeline: a file with `"media"` (and `"kind"`: video, image or audio), or a text
 /// with `"text"` or with what follows the first line.
 priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    if ask.get("media") is .Some(files) && files.is_array() { return place_files(ask, body, p)? }
     if feature.has(ask, "parts") { return place_parts(ask, body, p)? }
     place_one(ask, body, p, .None)?
 }

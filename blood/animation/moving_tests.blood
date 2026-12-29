@@ -271,6 +271,15 @@ test "a zoom to a point: on a clip, and as a layer under the texts" {
     assert project.save(c.project) == before
 }
 
+test "a slow zoom goes on from the first picture of a clip to its last" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "zoom", r#"{"clip":"take","slow":true,"amount":110}"#) == r#"ok {"clip":"take"}"#
+    let long = c.project.scenes[0].tracks.main.clips[0].duration.to_seconds()
+    let middle = closer(c, "take", long / 2.0)
+    assert closer(c, "take", 0.0) == 100.0 && middle > 104.0 && middle < 106.0 && closer(c, "take", long - 0.01) > 109.9
+    assert send(mut c, "zoom", r#"{"clip":"take","slow":true,"ease":2}"#).starts_with("\"slow\" goes on for as long as the clip")
+}
+
 /// The amount of the only zoom of the clip, and none when it has no or more of them.
 priv fn closer(c: project.Client, id: str, time: f64) -> f64 { at(c, id, "effects.zoom.amount", time) }
 

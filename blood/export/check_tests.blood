@@ -33,6 +33,20 @@ test "a sound that is heard twice" {
     twin.trim_start = tempo.Time.seconds(1.0)
     let beach = [video("beach", 0.0, 4.0)]
     assert told(film(640.0, 360.0, beach.clone(), [], [twin.clone()]), "{}") == "\"beach\" and \"waves\" play the same sound at 1 s, so it is heard twice. Send {\"do\":\"sound.mute\",\"clip\":\"waves\"}."
+    // Only the part that is exported counts, and a third one is told too, but none of them twice.
+    assert found(film(640.0, 360.0, beach.clone(), [], [twin.clone()]), r#"{"from":2,"to":4}"#) == "doubled 2-3 waves"
+    assert found(film(640.0, 360.0, beach.clone(), [], [twin.clone()]), r#"{"from":2.8,"to":4}"#) == "nothing"
+    let third = twin.clone()
+    third.id = "third"
+    let three = film(640.0, 360.0, beach.clone(), [], [twin.clone()])
+    three.scenes[0].tracks.audio.push(project.Track { id: "t-more", kind: .Audio, clips: [move third] })
+    assert found(three, "{}") == "doubled 1-3 waves, doubled 1-3 third"
+    // Inside a compound clip it is that one that goes, not all of the compound clip.
+    let box = of("box", .Compound { scene: "nested", angle: .None }, 0.0, 4.0)
+    let deep = film(640.0, 360.0, beach.clone(), [], [])
+    deep.scenes[0].tracks.audio.push(project.Track { id: "t-box", kind: .Audio, clips: [move box] })
+    deep.scenes.push(project.Scene { id: "nested", kind: .Some("compound"), tracks: project.Tracks { audio: [project.Track { id: "in", kind: .Audio, clips: [twin.clone()] }] } })
+    assert told(deep, "{}").contains("Send sound.mute for \"waves\" in its own scene.")
     // Another moment of it, another of its audio tracks, or one that is silent.
     let later = twin.clone()
     later.trim_start = tempo.Time.seconds(1.5)
@@ -42,6 +56,9 @@ test "a sound that is heard twice" {
     silent.params.set("volume", .Number(-60.0))
     let muted = twin.clone()
     muted.params.set("muted", .Flag(true))
+    // As long on the whole, and another moment of it in between.
+    let uneven = twin.clone()
+    uneven.retime = .Some(project.Retime { rate: 1.0, points: [project.SpeedPoint { time: tempo.Time.ZERO, rate: 0.5 }, project.SpeedPoint { time: tempo.Time.seconds(2.0), rate: 1.5 }] })
     for other in [later, game, silent, muted] { assert found(film(640.0, 360.0, beach.clone(), [], [other.clone()]), "{}") == "nothing" }
 }
 

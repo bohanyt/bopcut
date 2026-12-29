@@ -21,7 +21,7 @@ How things move. Each message works on one `"clip"` or on a list of `"clips"`, a
 | `animation.shake` | `kind` (`hit`, `hand-held`, `off`), `at`, `intensity`, `frequency`, `rotation`, `seconds`, `seed` |
 | `animation.blur` | `on`; `shutter` for the project, a person's |
 | `animation.held` | `like` (`calm`, `walk`, `run`, `jolt`, `none`), `strength` from 0 to 2, `smooth` from 0 to 1, and for a jolt `at`, a second of the clip. The cameras of a 3D scene have `model.camera` for that |
-| `animation.zoom` | `clip`, `from` and `seconds` of the timeline, or both: one clip, everything below the texts, or one clip for a while in its own place; `amount` in percent, `x`, `y` in percent of the frame, `ease` in seconds; `off` |
+| `animation.zoom` | `clip`, `from` and `seconds` of the timeline, or both: one clip, everything below the texts, or one clip for a while in its own place; `amount` in percent, `x`, `y` in percent of the frame, `ease` in seconds or `slow` (all along the clip); `off` |
 
 Settings go by short names (`x`, `y`, `scale`, `turn`, `opacity`, `volume`, `shake`), by those of the file (`transform.positionX`), and by the kind of an effect or a mask (`effects.blur.intensity`, `masks.rectangle.centerX`). A text or a switch (`content`, `background.enabled`) has keys too: each value holds until the next one. It takes no curve, sway, wiggle, loop, spring or follow. The choices of a shape don't move.
 

@@ -301,28 +301,48 @@ priv fn is_heard(t: project.Track, c: project.Clip) -> bool {
 priv const TOGETHER: tempo.Time = tempo.Time { ticks: 60000 }
 /// Two that are this far apart in their file, in ticks, are heard as an echo, which may be meant. 0.02 s.
 priv const ECHO: f64 = 2400.0
+/// At so many moments of the time they share two sounds are held beside each other.
+priv const MOMENTS: u64 = 9
 
 /// The same moment of the same file from two clips at once, as when a video plays its sound and somebody puts that
 /// on an audio track too: it is only louder.
 priv fn find_doubled(s: project.Scene, look: Look, mut out: Vec<Finding>) {
-    for i in 0..look.heard.len() {
-        for j in i + 1..look.heard.len() {
-            let (a, b) = (look.heard[i], look.heard[j])
-            let from = a.start.max(b.start)
-            let to = a.start.add(a.duration).min(b.start.add(b.duration))
-            if to.sub(from) < TOGETHER || a.source != b.source { continue }
-            if (a.settings.number(project.AUDIO_TRACK) ?? 0.0) != (b.settings.number(project.AUDIO_TRACK) ?? 0.0) { continue }
-            let (first, last) = (from.ticks.to_f64(), to.ticks.to_f64() - 1.0)
-            if std.f64.abs(a.source_at(first) - b.source_at(first)) > ECHO || std.f64.abs(a.source_at(last) - b.source_at(last)) > ECHO { continue }
-            let middle = (first + last) / 2.0
-            if a.gain_at(middle) < 0.01 || b.gain_at(middle) < 0.01 { continue }
-            let (one, two) = (outer_of(a), outer_of(b))
-            if one == two { continue }
+    // A part of a transition plays on what is under it, and is no clip that somebody put there.
+    let all: Vec<u64> = [i for i in 0..look.heard.len() if !is_of_transition(s, look.heard[i])]
+    all.sort_by({ a, b => look.heard[a].start.cmp(look.heard[b].start) })
+    let told: Vec<u64> = []
+    for i in 0..all.len() {
+        for j in i + 1..all.len() {
+            let (a, b) = (look.heard[all[i]], look.heard[all[j]])
+            let from = b.start.max(look.part.from)
+            let to = a.start.add(a.duration).min(b.start.add(b.duration)).min(look.part.to)
+            if b.start >= a.start.add(a.duration) { break }
+            if to.sub(from) < TOGETHER || told.contains(all[i]) || told.contains(all[j]) || !is_same_sound(a, b, from, to) { continue }
             // The one that is only a sound goes: nobody sees that.
-            if s.clip(one) is .Some(c) && c.content is .Sound(_) && s.clip(two) is .Some(d) && !(d.content is .Sound(_)) { (one, two) = (two, one) }
-            out.push(Finding { kind: "doubled", from, to, clip: two.clone(), say: "\"${one}\" and \"${two}\" play the same sound at ${sec(from)} s, so it is heard twice. Send {\"do\":\"sound.mute\",\"clip\":\"${two}\"}." })
+            let is_first = is_only_sound(s, a) && !is_only_sound(s, b)
+            let (stays, goes) = if is_first { (b, a) } else { (a, b) }
+            told.push(if is_first { all[i] } else { all[j] })
+            let send = if goes.within.is_empty() { "{\"do\":\"sound.mute\",\"clip\":\"${goes.clip}\"}" } else { "sound.mute for \"${goes.clip}\" in its own scene" }
+            out.push(Finding { kind: "doubled", from, to, clip: outer_of(goes), say: "\"${stays.clip}\" and \"${goes.clip}\" play the same sound at ${sec(from)} s, so it is heard twice. Send ${send}." })
         }
     }
+}
+
+priv fn is_of_transition(s: project.Scene, x: picture.Sound) -> bool { if s.clip(x.clip) is .Some(c) { c.links.transition_of.is_some() } else { false } }
+
+/// Whether a clip of the scene itself is a sound without a picture.
+priv fn is_only_sound(s: project.Scene, x: picture.Sound) -> bool { x.within.is_empty() && s.clip(x.clip) is .Some(c) && c.content is .Sound(_) }
+
+/// Whether both play the same of one file all that time, and both are heard for most of it.
+priv fn is_same_sound(a: picture.Sound, b: picture.Sound, from: tempo.Time, to: tempo.Time) -> bool {
+    if a.source != b.source || (a.settings.number(project.AUDIO_TRACK) ?? 0.0) != (b.settings.number(project.AUDIO_TRACK) ?? 0.0) { return false }
+    let heard: u64 = 0
+    for n in 0..MOMENTS {
+        let at = from.ticks.to_f64() + (to.sub(from).ticks.to_f64() - 1.0) * n.to_f64() / (MOMENTS - 1).to_f64()
+        if std.f64.abs(a.source_at(at) - b.source_at(at)) > ECHO { return false }
+        if a.gain_at(at) >= 0.01 && b.gain_at(at) >= 0.01 { heard += 1 }
+    }
+    heard * 2 > MOMENTS
 }
 
 /// Words that an edit cut in two. Clips that go on from each other in the file cut nothing.

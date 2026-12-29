@@ -112,6 +112,15 @@ priv fn zoom(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     if number_in(ask, "ease", 0.0, 60.0)? is .Some(x) { sent.push(("ease", x)) }
     if number_in(ask, "x", 0.0, 100.0)? is .Some(x) { sent.push(("centerX", x)) }
     if number_in(ask, "y", 0.0, 100.0)? is .Some(x) { sent.push(("centerY", x)) }
+    // Slowly all along the clip: as long as it takes, whatever that is.
+    if flag_in(ask, "slow")? ?? false {
+        if feature.has(ask, "ease") { fail stop("\"slow\" goes on for as long as the clip or \"seconds\". Leave \"ease\" out.") }
+        if feature.has(ask, "clip") || feature.has(ask, "clips") {
+            sent.push(("ease", 1000000.0))
+            return zoom_for_a_while(ask, p, s, sent, off)?
+        }
+        sent.push(("ease", number_in(ask, "seconds", 0.01, 60.0)? ?? 0.0))
+    }
     let v = feature.Values.new()
     if !feature.has(ask, "clip") && !feature.has(ask, "clips") { return zoom_part(ask, p, s, sent)? }
     if feature.has(ask, "from") || feature.has(ask, "seconds") { return zoom_for_a_while(ask, p, s, sent, off)? }
