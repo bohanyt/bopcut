@@ -11,6 +11,9 @@ pub enum By { Person, Agent }
 /// Whether the setting `field` of the clip is as a person wanted it. Marks on a clip no agent named say nothing.
 pub fn is_persons(c: project.Clip, field: str) -> bool { is_agents(c) && (if c.human_fields is .Some(fields) { fields.contains(field) } else { false }) }
 
+/// Whether a person changed something on this clip of an agent, so that agents leave it alone.
+pub fn is_kept(c: project.Clip) -> bool { is_agents(c) && (if c.human_fields is .Some(fields) { !fields.is_empty() } else { false }) }
+
 /// Adds the marks to edits a person made without the actions here: a setting, keyframes, a text. The actions mark
 /// what they change themselves. Only settings that get another value are marked.
 pub fn claimed(p: project.Project, move edits: Vec<project.Edit>) -> Vec<project.Edit> {

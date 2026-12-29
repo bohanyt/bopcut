@@ -21,6 +21,8 @@ pub enum Command {
     Fines, Take { hand: Hand, once: bool }
     /// Another page: the clips it can go with. Its lines, and Detach, carry the clip in their key, see `GO_WITH`.
     Leaders, GoWith
+    /// What a person changed on the selected clips is free for agents again.
+    Release
     Reverse, FollowFace, Rename, Delete
     /// The row of the cameras of a multicam clip.
     Angles
@@ -116,9 +118,21 @@ priv fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     if s.can_fine(id, .Roll) || s.can_fine(id, .Slip) { out.push(Item { key: "fine", label: "Fine trim", does: .Fines }) }
     let goes = c.links.attached is .Some(_)
     if goes { out.push(Item { key: "${GO_WITH}none", label: "Detach", does: .GoWith }) } else if s.leads(id).len() > 0 { out.push(Item { key: "attach", label: "Attach to…", does: .Leaders }) }
+    if !s.kept().is_empty() { out.push(Item { key: "release", label: RELEASE, does: .Release }) }
     out.push(Item { key: "rename", label: "Rename", does: .Rename })
     out.push(Item { key: "delete", label: "Delete", side: s.key_of("delete"), does: .Delete })
     out
+}
+
+const RELEASE: str = "Let the AI change this again"
+
+/// The edits that take the marks of a person off the selected clips. None when there is nothing to allow: no agent
+/// made them, nobody changed them since, or they are locked.
+priv fn Editor.kept(s: Editor) -> Vec<project.Edit> {
+    let ids = s.picked.items()
+    ids.retain({ id => if s.scene().clip(id) is .Some(c) { timeline.is_kept(c) } else { false } })
+    if ids.is_empty() { return [] }
+    timeline.release(s.scene(), ids, .None) catch { _ => [] }
 }
 
 /// Before the id in the key of a line that lets the selected clips go with a clip.
@@ -275,6 +289,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Speed { rate } => s.set_speed(clip, rate)
         .Reverse => s.turn_around(clip)
         .FollowFace => s.follow_face(clip)
+        .Release => { let edits = s.kept(); let _ = s.run(RELEASE, move edits) }
         .Rename => { s.pick(clip, false); s.ask_focus("name $clip") }
         .Delete => s.delete()
         .Angles => s.angles_shut = !s.angles_shut

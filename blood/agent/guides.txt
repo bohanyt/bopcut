@@ -117,7 +117,7 @@ Send each alone, not in a list with "one".
 {"do":"undo"}
 {"do":"undo","list":true}
 == over
-What a person changed on a clip is theirs: an operation that would change it is refused, and names it. Send the same with "over":true only when the person asked for the change.
+What a person changed on a clip is theirs: an operation that would change it is refused, and names it. Send the same with "over":true only when the person asked for the change. The person can also allow it themselves, in the menu of the clip: "Let the AI change this again".
 == more
 Needed less often. guide NAME explains one.
 roll, slip, slide: move a cut, or what a clip shows, and leave no gap.

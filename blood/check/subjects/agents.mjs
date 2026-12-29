@@ -4,7 +4,7 @@ import { SAMPLE } from "../lib/project.mjs";
 
 const SECOND = 120000;
 
-export const seconds = 200;
+export const seconds = 240;
 
 export default async function (page, check, { steps }) {
 	if (!steps) {
@@ -14,7 +14,12 @@ export default async function (page, check, { steps }) {
 		return;
 	}
 	const { tab } = page;
-	const id = `agents-${Date.now().toString(36)}`;
+	const first = `agents-${Date.now().toString(36)}`;
+	let id = first;
+	/** What is on the disk of the server comes a moment after the page has it. */
+	const until = async (holds, what) => {
+		for (const end = Date.now() + 8000; !holds(); await page.wait(50)) if (Date.now() > end) throw Error(`waited too long for ${what} (${await note()})`);
+	};
 	const note = () => tab.evaluate(() => document.querySelector("#note")?.textContent ?? "");
 	const waits = () => tab.evaluate(() => document.querySelector('#head [data-key="waiting"]')?.textContent ?? "");
 	const answers = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].bookmarks.map((one) => one.review));
@@ -125,6 +130,80 @@ export default async function (page, check, { steps }) {
 		]);
 		await heard("2 edits to check");
 		await page.pictures("waiting", "#waiting", (say) => page.press(say("2 edits to check", "2 editan perlu dicek"), "#head"));
+	});
+
+	const RELEASE = "Let the AI change this again";
+	const lines = () => tab.locator("#menu .label").allTextContents();
+	const middle = async (name) => {
+		const { x, y, width, height } = await page.clip(name);
+		return [x + width / 2, y + height / 2];
+	};
+	/** The clip of the AI, as it is on the disk of the server. */
+	const its = () => JSON.parse(steps.stored(id)).scenes[0].tracks.overlay[0].elements.find((one) => one.id === "c7");
+
+	await check("what the person changed on a clip of the AI stays theirs until its menu lets the AI change it again", async () => {
+		await leave();
+		id = `agents-kept-${Date.now().toString(36)}`;
+		const text = JSON.parse(JSON.stringify(SAMPLE));
+		text.scenes[0].tracks.overlay[0].elements.find(({ id }) => id === "c7").agentId = "sticker";
+		await steps.make(id, JSON.stringify(text));
+		await open();
+		await page.readZoom();
+		await page.openMenu(...(await middle("Sticker")));
+		equal((await lines()).includes(RELEASE), false, "a line for it before the person changed anything");
+		await page.key("Escape");
+		await page.click(...(await middle("Sticker")));
+		await page.press("Text", "#title");
+		await tab.locator("#settings textarea").first().fill("Mine");
+		await page.click(1000, 650);
+		await until(() => its().humanFields?.length, "the server to have the person's words");
+		const writes = () => steps.edit(id, [{ do: "text", clip: "c7", text: "Its" }]).then(() => "", ({ message }) => message);
+		const no = await writes();
+		if (!no.includes("A person set")) throw Error(`the AI was told "${no}"`);
+		equal(its().params.content, "Mine", "the words");
+		await page.openMenu(...(await middle("Boss fight")));
+		equal((await lines()).includes(RELEASE), false, "a line for it on a clip of the person");
+		await page.key("Escape");
+		await page.openMenu(...(await middle("Sticker")));
+		await page.look("allow");
+		// By the keyboard: up from the first line goes to the last, and from there to it.
+		const at = (await lines()).indexOf(RELEASE);
+		const from = (await lines()).length;
+		if (at < 0) throw Error(`the menu has ${await lines()}`);
+		await tab.locator("#menu button").first().focus();
+		for (let i = from; i > at; i--) await tab.keyboard.press("ArrowUp");
+		equal(await tab.evaluate(() => document.activeElement.querySelector(".label")?.textContent), RELEASE, "the line in hand");
+		await tab.keyboard.press("Enter");
+		await until(() => !its().humanFields?.length, "the server to have what the person allowed");
+		equal(await writes(), "", "what the AI is told");
+		await page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay[0].elements.some(({ params }) => params.content === "Its"), "the words of the AI");
+		await page.openMenu(...(await middle("Sticker")));
+		equal((await lines()).includes(RELEASE), false, "a line for it once it is allowed");
+		await page.key("Escape");
+	});
+
+	await check("one undo takes back what was allowed, and the line is said in Indonesian too", async () => {
+		await page.click(...(await middle("Sticker")));
+		await page.press("Text", "#title");
+		await tab.locator("#settings textarea").first().fill("Mine again");
+		await page.click(1000, 650);
+		await until(() => its().humanFields?.length, "the server to have the person's words");
+		await page.openMenu(...(await middle("Sticker")));
+		await page.press(RELEASE, "#menu");
+		await until(() => !its().humanFields?.length, "the server to have what the person allowed");
+		await page.key("Control+z");
+		await until(() => its().humanFields?.length, "it to be the person's again");
+		equal(its().params.content, "Mine again", "the words after the undo");
+		try {
+			await page.setStyle("capcut", "id");
+			await page.openMenu(...(await middle("Sticker")));
+			equal((await lines()).includes("Izinkan AI mengubah ini lagi"), true, "the line in Indonesian");
+			await page.look("allow-id");
+			await page.key("Escape");
+		} finally {
+			await page.setStyle("bopcut", "en");
+		}
+		id = first;
 	});
 
 	await check("what an AI did while the person was away is one line", async () => {
