@@ -112,10 +112,11 @@ function playOrPause() {
 	goOn(now);
 }
 
-/** On the timeline, as `turn_as_seen` in editor/edits.blood sets it. */
+/** On the timeline, as `turn_as_seen` in editor/edits.blood sets it. One that never showed here goes as its file has it. */
 function place() {
-	if (!now?.model) return;
+	if (!now?.isThere) return;
 	const { side, name, plays, at } = now;
+	if (!now.wasSeen) return void placeFile(now.id, 0, 0, newDrop());
 	const [x, y] = side.map(Math.round);
 	placeFile(now.id, 0, 0, newDrop(), null, { x, y, animation: name, still: plays ? -1 : at });
 }
@@ -143,11 +144,13 @@ function draw() {
 	}
 }
 
+/** Why there is no picture. The clip needs none: only while the file is not there yet, or is gone, it can't be added. */
 function why(text) {
 	if (text) made.picture.dataset.why = text;
 	else delete made.picture.dataset.why;
 	made.canvas.hidden = !!text;
-	made.add.disabled = made.reset.disabled = !!text;
+	made.add.disabled = !now?.isThere;
+	made.reset.disabled = !!text;
 }
 
 /** An animation is drawn again with every picture of the screen, while it plays. */
@@ -173,7 +176,7 @@ export async function openModel(key) {
 	takeOver(shut);
 	leave();
 	if (report()?.playing) send({ kind: "pause" });
-	const mine = { id, file, project: report()?.opened, painter: null, model: null, side: [0, 0], away: REST, moved: [0, 0], name: "", plays: false, at: 0, since: 0, isDrawn: false };
+	const mine = { id, file, project: report()?.opened, painter: null, model: null, side: [0, 0], away: REST, moved: [0, 0], name: "", plays: false, at: 0, since: 0, isDrawn: false, isThere: false, wasSeen: false };
 	now = mine;
 	const { box, title, close, canvas, play, names, reset, add } = made;
 	title.textContent = file.info.name;
@@ -194,6 +197,7 @@ export async function openModel(key) {
 		if (!response.ok) throw Error(say("the file is gone", "filenya hilang"));
 		const bytes = await response.arrayBuffer();
 		if (now !== mine) return;
+		mine.isThere = true;
 		mine.painter = new Painter({
 			onLost() {
 				if (now !== mine) return;
@@ -204,6 +208,7 @@ export async function openModel(key) {
 		const model = await mine.painter.read(bytes);
 		if (now !== mine) return;
 		mine.model = model;
+		mine.wasSeen = true;
 	} catch (error) {
 		if (now === mine) why(say(`It can't be shown: ${error.message}`, `Tidak bisa ditampilkan: ${error.message}`));
 		return;

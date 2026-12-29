@@ -59,7 +59,8 @@ export default async function (page, check, { steps }) {
 			await tile.waitFor({ timeout: 90000 });
 		}
 		await tile.dblclick();
-		// A model is looked at first.
+		// A model is looked at first. This page has no graphics card: it says so, and the model can be added all the same.
+		await page.until(() => document.querySelector('#model-view:not([hidden]) [data-does="add"]:not([disabled])'), "the button that adds it", 20000);
 		await page.press("Add", "#model-view");
 		for (const until = Date.now() + 60000; (await clips()).length <= all; await page.wait(200)) if (Date.now() > until) throw Error(`no clip of ${name}: "${await tab.locator("#note").textContent()}"`);
 		await page.settle();
