@@ -71,9 +71,14 @@ fn Editor.menu_in_picture(mut s: Editor, ids: Vec<str>, x: f32, y: f32) {
 /// highest layer down, and can be of a compound clip's own scene. Without any, nothing is.
 fn Editor.pick_in_picture(mut s: Editor, ids: Vec<str>, more: bool) {
     s.note = ""
+    // Beside a sheet with things to add: it goes.
+    if s.drawer == .Bin { s.drawer = .Shut }
     for id in ids {
         if s.scene().clip(id).is_none() { continue }
+        let before = s.picked_ids()
         s.pick(id, more)
+        // Beside the settings of the same clip: they go. Those of another one show themselves.
+        if s.drawer == .Settings && s.picked_ids() == before { s.drawer = .Shut }
         return
     }
     if more { return }

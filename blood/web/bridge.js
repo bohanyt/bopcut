@@ -6,6 +6,7 @@
 // and the page goes on there: see `startAgain`.
 import { keepMade } from "./calls.js";
 import { cutTexts } from "./draw/cut.js";
+import { held } from "./hands.js";
 import { Host } from "./host/host.js";
 import { compile, Module, readTrap, Trap } from "./host/module.js";
 import { EV } from "./ui/abi.js";
@@ -237,6 +238,8 @@ function adopt() {
 	forgetWidths();
 	// The page goes by these numbers, so a new window counts on from the one before.
 	if (counted) tell({ kind: "counts", ...counted });
+	// Before the settings: with them it takes on its looks.
+	if (held().fingers) tell({ kind: "hands", ...held() });
 	// New clips get ids that no other computer gives.
 	tell({ kind: "ids", start: crypto.randomUUID().slice(0, 8) });
 	// The editor style, the language, the sizes of the places and the keys.

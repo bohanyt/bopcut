@@ -17,10 +17,12 @@ import { drawWhole, loseGraphics, stats } from "./draw/renderer.js";
 import { acceptDrops } from "./drop.js";
 import "./clip-waves.js";
 import { filmsReady } from "./film.js";
+import { onHeld } from "./hands.js";
 import { fail, start } from "./ui/host.js";
 import { passKeys } from "./keys.js";
 import { hearPaste } from "./links.js";
 import { showTips } from "./tips.js";
+import { feelTimeline } from "./touch.js";
 import { passRightClicks } from "./pointer.js";
 import { keepFound } from "./finding.js";
 import { keepPart } from "./posing.js";
@@ -64,6 +66,7 @@ const host = await start().catch((error) => {
 });
 hostedBy(host.send);
 await firstFrame;
+onHeld((held) => send({ kind: "hands", ...held }));
 /** For the checks: how long it took from the address to the first frame, in milliseconds. */
 const firstFrameAt = performance.now();
 
@@ -77,6 +80,7 @@ passKeys();
 hearPaste();
 passRightClicks(surface);
 scrollQuick(surface);
+feelTimeline(surface);
 acceptDrops(surface);
 
 // The host looks at the size of the window only, and not whether it moved to a finer screen.

@@ -9,6 +9,7 @@ fn draw_timeline(s: Editor, mut v: ui.View<Msg>) {
         draw_beside(s, th.ruler_h + h, mut v)
         draw_names(s, mut v)
         v.stack("area", ui.Box { w: px(w), h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            if s.fingers { draw_reach(s, h, mut v) }
             // Takes what no clip takes. Anything with `on_input` becomes a button for screen readers;
             // `decorative` keeps this one, the ruler and the scroll bars out.
             v.rect("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
@@ -29,7 +30,8 @@ fn draw_timeline(s: Editor, mut v: ui.View<Msg>) {
             draw_marks(s, w, mut v)
             draw_notes(s, w, mut v)
             if s.snap is .Some(at) { draw_line("snap", s.x_of(at), w, 1.0, th.snap, mut v) }
-            draw_line("head", s.x_of(s.playhead), w, th.playhead_w, th.playhead, mut v)
+            if s.fingers { draw_handles(s, w, h, mut v) }
+            draw_line("head", s.x_of(s.middle()), w, th.playhead_w, th.playhead, mut v)
             if s.style.stands.scissors { draw_scissors(s, w, mut v) }
         }
         draw_down_bar(s, h, mut v)

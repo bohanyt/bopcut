@@ -27,6 +27,16 @@ fn draw_sign_scissors(mut v: ui.View<Msg>, size: f32, ink: ui.Color) {
     }
 }
 
+/// Three dots: there is more here.
+fn draw_dots(mut v: ui.View<Msg>, size: f32, ink: ui.Color) {
+    let pen = Pen { style: ui.canvas.StrokeStyle { ink, width: 1.8 }, scale: size / (GRID + 5.0) }
+    v.canvas_static("sign", ui.Size { w: size, h: size }) { mut c =>
+        arc(mut c, pen, 3.6, 8.0, 0.6, 0.0, 2.0)
+        arc(mut c, pen, 8.0, 8.0, 0.6, 0.0, 2.0)
+        arc(mut c, pen, 12.4, 8.0, 0.6, 0.0, 2.0)
+    }
+}
+
 priv fn at(pen: Pen, x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new((x + 2.5) * pen.scale, (y + 2.5) * pen.scale) }
 
 priv fn line(mut c: ui.canvas.Ctx, pen: Pen, x0: f32, y0: f32, x1: f32, y1: f32) { c.line(at(pen, x0, y0), at(pen, x1, y1), pen.style) }

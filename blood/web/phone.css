@@ -1,0 +1,213 @@
+/* The looks for fingers (hands.js): what a thumb has to hit is about 44 points large, and nothing waits for a pointer
+   to hover. On a phone the bin and the settings lie over the timeline as a sheet, and menus come from below. A computer
+   with a mouse has none of these classes, so nothing here reaches it. */
+
+/* The notch and the bar for going home stay free. The page itself never moves or grows: only what scrolls does. */
+body.fingers {
+	--above: env(safe-area-inset-top, 0px);
+	--below: env(safe-area-inset-bottom, 0px);
+	--start: env(safe-area-inset-left, 0px);
+	--end: env(safe-area-inset-right, 0px);
+	padding: var(--above) var(--end) var(--below) var(--start);
+	background: var(--header, #16181c);
+	overscroll-behavior: none;
+	touch-action: none;
+	-webkit-tap-highlight-color: transparent;
+	-webkit-touch-callout: none;
+	-webkit-text-size-adjust: none;
+}
+.fingers #surface { height: calc(var(--seen, 100dvh) - var(--above) - var(--below)); }
+
+/* The header and the rows. */
+.fingers #head { padding: 0 4px; }
+.fingers #head button { min-width: 44px; height: 44px; }
+.fingers #head input { height: 40px; }
+.fingers :is(#tabs, #title) { padding: 0 4px; touch-action: pan-x; }
+.fingers :is(#tabs, #title) button[role="tab"] { min-width: 44px; padding: 0 12px; font-size: var(--text); letter-spacing: 0; }
+.fingers #player button.signed { width: 48px; height: 44px; }
+.fingers #player svg.sign { width: 20px; height: 20px; }
+.fingers #player .levels .meter { margin-right: 52px; }
+.fingers :is(#bar, #corner) button.signed, .fingers #bar.upright button.signed { width: 44px; height: 44px; }
+.fingers #path button { min-width: 44px; height: 100%; }
+/* What is typed in: under 16 points a phone makes the whole page larger for it. */
+.fingers :is(input:not([type="range"], [type="color"], [type="checkbox"], [type="radio"]), textarea, select) { font-size: 16px !important; }
+
+/* The panels. */
+.fingers .panel { padding: 12px; }
+.fingers .panel > * + *, .fingers .panel .inside > * + * { margin-top: 8px; }
+.fingers .panel .row { min-height: 44px; grid-template-columns: minmax(72px, 30%) minmax(0, 1fr) auto auto; }
+.fingers .panel :is(.row, .text, .search, button) { font-size: var(--text); }
+.fingers .panel .row .name { font-size: var(--text); white-space: normal; overflow-wrap: break-word; }
+.fingers .panel :is(input[type="text"], input[type="search"], select, .box) { height: 40px; }
+.fingers .panel .number .box { width: 78px; touch-action: pan-y; }
+.fingers .panel .number .box input { height: 100%; touch-action: pan-y; }
+.fingers .panel input[type="range"] { height: 44px; touch-action: pan-y; }
+.fingers .panel input[type="range"]::-webkit-slider-runnable-track { height: 4px; }
+.fingers .panel input[type="range"]::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: -9px; }
+.fingers .panel input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; }
+.fingers .panel button.mark { width: 40px; height: 44px; margin-inline: -4px; }
+.fingers .panel button.mark svg { width: 20px; height: 20px; }
+.fingers .panel button.switch { grid-template-columns: minmax(0, 1fr) auto; }
+.fingers .panel .knob { width: 44px; height: 26px; border-radius: 13px; }
+.fingers .panel .knob::after { top: 3px; left: 3px; width: 20px; height: 20px; }
+.fingers .panel [aria-checked="true"] .knob::after { transform: translateX(18px); }
+.fingers .panel input[type="color"] { width: 52px; height: 36px; }
+.fingers .panel .color { grid-template-columns: minmax(0, 1fr) auto auto auto; }
+.fingers .panel .color button.signed { width: 44px; height: 44px; }
+.fingers .panel :is(.buttons button, button.pick, button.more) { height: 44px; font-size: var(--text); }
+.fingers .panel .buttons:has(> :nth-child(5)) { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); }
+.fingers .panel .draws { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.fingers .panel button.drawn { flex-direction: column; gap: 4px; height: 56px; }
+.fingers .panel button.more svg { width: 16px; height: 16px; }
+.fingers .panel .plays .signed { width: 44px; height: 44px; }
+.fingers .panel .samples { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+.fingers .panel button.sample { height: 60px; }
+.fingers .panel .tiles { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
+.fingers .panel .tile .label { font-size: var(--quiet-text); }
+.fingers .panel .channels button { width: 44px; height: 44px; }
+.fingers .panel .channels button::before { width: 16px; height: 16px; }
+.fingers .panel .graph circle { r: 9px; }
+.fingers .panel .ramps button { height: 48px; }
+.fingers .panel .search svg { left: 10px; width: 16px; height: 16px; }
+.fingers .panel .search input { padding-left: 34px; }
+/* No pointer brings it out. The room around it is the button's too. */
+.fingers .panel .face .add { width: 30px; height: 30px; opacity: 1; }
+.fingers .panel .face .add::before { content: ""; position: absolute; inset: -10px -10px -8px -8px; }
+.fingers .panel .face .add svg { width: 18px; height: 18px; }
+.fingers #details button { height: 44px; }
+
+/* The handles over the preview. A wide clear line around each catches a finger beside it. */
+.fingers #handles :is(circle.handle) { r: 7px; }
+.fingers #handles .turner circle { r: 11px; }
+.fingers #handles .handle { stroke: transparent; stroke-width: 22; paint-order: stroke; }
+.fingers #handles .turner { stroke: none; }
+.fingers #handles .turner circle { stroke: transparent; stroke-width: 18; }
+
+/* What was pressed last keeps no hover: no pointer is there any more. */
+.fingers :is(#player, #sheet) button:hover:not(:active), .fingers #head button.signed:hover:not(:active) { background: none; }
+
+/* A phone ------------------------------------------------------------------------------------------ */
+
+.phone .more-tabs { display: none; }
+.phone :is(#tabs, #title).more { padding-right: 4px; scroll-padding-right: 12px; }
+
+/* The row at the bottom, or on the left of a phone on its side: a drawing over its name. */
+.phone #bar {
+	gap: 0;
+	padding: 0 2px;
+	overflow-x: auto;
+	scrollbar-width: none;
+	border-top: 1px solid var(--line);
+	touch-action: pan-x;
+}
+.phone #bar button.large {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 5px;
+	box-sizing: border-box;
+	min-width: 66px;
+	max-width: 92px;
+	height: 100%;
+	padding: 0 5px;
+	border-radius: 0;
+	background: none;
+}
+.phone #bar button.large:active { background: var(--button-pressed); }
+.phone #bar button.large[aria-disabled="true"] { background: none; }
+.phone #bar .large svg.sign { flex: none; width: 21px; height: 21px; stroke-width: 1.15; }
+.phone #bar .large .label { display: -webkit-box; max-width: 100%; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font: 500 11px/1.15 system-ui, sans-serif; text-align: center; white-space: normal; text-wrap: balance; }
+.phone #bar .large[aria-pressed="true"] { color: var(--accent); }
+.phone #bar .large[aria-pressed="false"] { color: var(--quiet); }
+/* The way back stays while the rest is scrolled. */
+.phone #bar button.large[data-key="leave"] { position: sticky; left: -2px; z-index: 1; min-width: 52px; background: var(--toolbar); box-shadow: 1px 0 0 var(--line); }
+.phone.sideways #bar button.large { gap: 3px; }
+
+.phone #player { gap: 0; padding: 0 4px 0 12px; }
+.phone #player .time { flex: 1 1 0; min-width: 0; font-size: 12px; letter-spacing: -0.02em; }
+.phone #player .space { flex: 1 1 0; display: none; }
+.phone #player [data-key="play"] { position: absolute; left: calc(50% - 24px); }
+.phone #player [data-key="view"] { position: static; }
+.phone #head input { flex: 1 1 0; width: 0; field-sizing: fixed; max-width: none; }
+.phone #head .space { display: none; }
+
+/* The sheet. */
+.phone #sheet { align-items: flex-start; justify-content: flex-end; padding: 15px 0 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; background: var(--panel); box-shadow: 0 -6px 18px rgb(0 0 0 / 0.35); touch-action: none; }
+.phone #sheet::before { content: ""; position: absolute; top: 7px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 2px; background: var(--quiet); opacity: 0.6; }
+.phone #sheet button.signed { width: 44px; height: 44px; }
+.phone #sheet svg.sign { width: 18px; height: 18px; }
+.phone :is(#sheet, #tabs, #title, #bin, #settings) { transform: translateY(var(--pulled, 0)); }
+.phone #title:not([role]) { padding: 0 12px; }
+/* What is selected and its panel scroll as one, the panel first: it is what the sheet was opened for. */
+.phone #settings:not([hidden]) { display: block; overflow: hidden auto; }
+.phone #settings > .panel { overflow: visible; }
+.phone #details:has(+ .panel:not(:empty)) { border-bottom: 0; }
+.phone #details { padding: 12px 12px 0; }
+@media (prefers-reduced-motion: no-preference) {
+	.phone :is(#sheet, #tabs, #title, #bin, #settings) { animation: rise 0.16s ease-out; }
+	@keyframes rise { from { transform: translateY(60px); opacity: 0; } }
+	.phone :is(#menu, #tile-menu) { animation: rise 0.14s ease-out; }
+}
+
+/* A menu comes from below, where the thumb is. */
+.phone #menu-shade { background: rgb(0 0 0 / 0.45); }
+.phone :is(#menu, #tile-menu) {
+	inset: auto 0 0 0 !important;
+	width: 100%;
+	max-width: none;
+	max-height: calc(var(--seen, 100dvh) * 0.72);
+	padding: 8px max(8px, var(--end)) calc(8px + var(--below)) max(8px, var(--start));
+	border-width: 1px 0 0;
+	border-radius: 14px 14px 0 0;
+	overscroll-behavior: contain;
+}
+.phone :is(#menu, #tile-menu) button { height: 48px; padding: 0 12px; font-size: 15px; }
+
+/* News, and what goes on by itself, over the row at the bottom. */
+.phone #note { bottom: calc(76px + var(--below)); font-size: 13px; }
+.phone #asides { right: 8px; bottom: calc(76px + var(--below)); }
+
+/* The windows over the editor (overlays.js, export.js, links.js) and the cards. */
+.fingers :is(#dialog, #like, #projects, #export, #versions, #rules, #storage, #links) button:not(.signed, .key, .panel *) { min-height: 44px; }
+.fingers :is(#projects, #export, #versions, #rules, #storage, #links, #waiting, #small, #away, .aside, .coming) button.signed { width: 44px; height: 44px; }
+.fingers :is(#dialog, #links) input:not([type="radio"], [type="checkbox"]) { height: 44px; }
+.fingers :is(#projects, #storage) li { min-height: 48px; }
+.fingers :is(#projects, #storage) li:not(.project) a { padding-block: 13px; }
+.fingers #like label { height: 44px; }
+.fingers :is(#like, #links) :is([type="checkbox"], [type="radio"]) { width: 22px; height: 22px; }
+.fingers #links .choices label { min-height: 44px; }
+.fingers #waiting .buttons button, .fingers :is(#small, #away) .buttons button { height: 44px; padding: 0 14px; }
+.fingers #waiting .part { min-height: 44px; align-items: center; }
+.fingers :is(#trimmer, #halves, #model-view) button { height: 44px; }
+.fingers :is(#trimmer, #halves, #model-view) button.signed { width: 44px; }
+.fingers :is(#trimmer, #halves, #model-view) header { height: 44px; }
+.fingers #trimmer .strip { height: 56px; }
+.fingers :is(.aside, .speech) :is(button:not(.word), select, input:not([type="range"], [type="checkbox"], [type="radio"])) { min-height: 44px; }
+.fingers .aside-small { min-height: 44px; }
+.fingers #tile-name { height: 44px; }
+
+.phone :is(#dialog, #like, #projects, #export, #versions, #rules, #storage, #links) {
+	width: 100%;
+	max-width: none;
+	max-height: calc(var(--seen, 100dvh) - var(--above) - 12px);
+	margin: auto 0 0;
+	bottom: calc(100dvh - var(--seen, 100dvh));
+	border-width: 1px 0 0;
+	border-radius: 14px 14px 0 0;
+}
+.phone :is(#projects, #export, #versions, #rules, #storage, #links) { padding: 0 var(--end) var(--below) var(--start); }
+.phone :is(#dialog, #like) { padding: 16px 16px calc(16px + var(--below)); }
+.phone :is(#dialog, #like) .buttons button { flex: 1; }
+.phone :is(#projects, #storage) ul { flex: 1; min-height: 0; overscroll-behavior: contain; }
+.phone #versions ul, .phone #links ul { max-height: none; }
+.phone #export .panel .row:not(.switch) { grid-template-columns: minmax(84px, 28%) minmax(0, 1fr) auto auto; }
+.phone #waiting { right: 8px !important; left: 8px; width: auto; max-width: none; max-height: 60dvh; }
+.phone :is(#small, #away, .coming) { width: calc(100vw - 16px); max-width: none; }
+.phone .aside { border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; }
+/* The card of a file has its time beside its name: under the strip are its buttons. */
+.phone :is(#trimmer, #halves, #model-view) footer { flex-wrap: wrap; padding: 6px 12px; }
+.phone #trimmer h2 { padding-right: 140px; }
+.phone #trimmer footer .time:not(.time ~ .time) { position: absolute; top: 0; right: 56px; line-height: 46px; }
+.phone #tile-name { inset: calc(var(--above) + 56px) 12px auto 12px !important; width: auto !important; }

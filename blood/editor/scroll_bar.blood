@@ -3,11 +3,12 @@ namespace editor
 
 fn draw_scroll_bar(s: Editor, mut v: ui.View<Msg>) {
     let th = s.theme
+    if th.scroll_h <= 0.0 { return }
     let w = tracks_w(s)
     let length = s.x_of(s.length + s.scroll)
     // One screen of empty room after the last clip.
     let (lead, thumb, per_pt) = thumb_of(th, w, length + w, s.length.to_f32(), s.scroll.to_f32())
-    v.row("scroll", ui.Box { h: px(th.scroll_h), align: .Center, pad: ui.Insets { left: s.tracks_x(), top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+    v.row("scroll", ui.Box { h: px(th.scroll_h), align: .Center, pad: ui.Insets { left: s.tracks_x() - s.stage_beside(), top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.spacer("lead", px(lead), .Fill)
         v.rect("thumb", ui.Box { w: px(thumb), h: px(th.thumb_h), style: thumb_style(th, mut v) })
         v.decorative()
@@ -18,6 +19,7 @@ fn draw_scroll_bar(s: Editor, mut v: ui.View<Msg>) {
 /// Only there when not all tracks are in view.
 fn draw_down_bar(s: Editor, h: f32, mut v: ui.View<Msg>) {
     let th = s.theme
+    if th.down_bar_w <= 0.0 { return }
     v.col("down", ui.Box { w: px(th.down_bar_w), h: .Fill, align: .Center, pad: ui.Insets { left: 0.0, top: th.ruler_h, right: 0.0, bottom: 0.0 } }) { mut v =>
         if s.most_down() <= 0.0 { return }
         let (lead, thumb, per_pt) = thumb_of(th, h, s.rows_h(), s.most_down(), s.down)

@@ -1,0 +1,89 @@
+// A finger on the page of a phone, as the screen tells the browser of it: every press, drag and pinch goes through
+// what the browser makes of touches itself, so a page that scrolls by accident is seen here.
+
+/** Points between two steps of a finger. */
+const STEP = 12;
+
+export class Hand {
+	#session;
+
+	constructor(page) {
+		this.page = page;
+	}
+
+	/** The fingers as they are now, in the words of the browser's own protocol. */
+	async touch(type, points) {
+		this.#session ??= await this.page.tab.context().newCDPSession(this.page.tab);
+		await this.#session.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id, radiusX: 8, radiusY: 8, force: 0.5 })) });
+	}
+
+	/** The free edges of a screen with a notch and a bar for going home. */
+	async setEdges(insets) {
+		this.#session ??= await this.page.tab.context().newCDPSession(this.page.tab);
+		await this.#session.send("Emulation.setSafeAreaInsetsOverride", { insets });
+	}
+
+	/** A short press. */
+	async tap(x, y) {
+		await this.page.tab.touchscreen.tap(x, y);
+		await this.page.wait();
+	}
+
+	/** A press on what this selector finds first that can be pressed; what is scrolled is brought into view before. */
+	async press(selector) {
+		await this.tap(...(await this.where(selector)));
+	}
+
+	/** Its middle. Fails when something else lies over it. */
+	where(selector) {
+		return this.page.tab.evaluate(async (selector) => {
+			const found = [...document.querySelectorAll(selector)].find((one) => one.getClientRects().length && !one.closest(":disabled, [aria-disabled=true]"));
+			if (!found) throw Error(`nothing to press for ${selector}`);
+			found.scrollIntoView({ block: "nearest", inline: "center" });
+			await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+			const { x, y, width, height } = found.getBoundingClientRect();
+			const at = [x + width / 2, y + height / 2];
+			const there = document.elementFromPoint(...at);
+			if (!found.contains(there)) throw Error(`${selector} is under ${there?.id || there?.className || there?.localName}`);
+			return at;
+		}, selector);
+	}
+
+	/**
+	 * Goes from one point to another. `rests` is how long it lies still first, in milliseconds, `ends` whether it is
+	 * lifted, taken away by the system ("cancel"), or stays down (null). `during()` runs before the end.
+	 */
+	async drag(from, to, { rests = 0, ends = "lift", during, slow = 0 } = {}) {
+		await this.touch("touchStart", [from]);
+		if (rests) await this.page.wait(rests);
+		const steps = Math.max(2, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / STEP));
+		for (let i = 1; i <= steps; i++) {
+			await this.touch("touchMove", [from.map((v, k) => v + ((to[k] - v) * i) / steps)]);
+			await this.page.wait(Math.max(16, slow));
+		}
+		await during?.();
+		if (ends) await this.touch(ends === "cancel" ? "touchCancel" : "touchEnd", []);
+		await this.page.wait();
+	}
+
+	/** Lies still on a point for a while. */
+	async hold(x, y, ms = 700) {
+		await this.touch("touchStart", [[x, y]]);
+		await this.page.wait(ms);
+		await this.touch("touchEnd", []);
+		await this.page.wait();
+	}
+
+	/** Two fingers go from their places to others. */
+	async pinch(from, to, { during } = {}) {
+		await this.touch("touchStart", [from[0]]);
+		await this.touch("touchStart", from);
+		for (let i = 1; i <= 12; i++) {
+			await this.touch("touchMove", from.map((point, one) => point.map((v, k) => v + ((to[one][k] - v) * i) / 12)));
+			await this.page.wait(16);
+		}
+		await during?.();
+		await this.touch("touchEnd", []);
+		await this.page.wait();
+	}
+}

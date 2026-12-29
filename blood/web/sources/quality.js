@@ -40,8 +40,14 @@ export class Quality {
 	#before = null;
 	#holds = 0;
 	#held = HOLDS;
+	/** Where "automatic" begins: on a weak computer a step down, and more pixels when that went well for a while. */
+	#first;
 	/** How many pixels there is room for. */
 	pixels = Infinity;
+
+	constructor(isWeak = false) {
+		this.#first = isWeak ? 1 : 0;
+	}
 
 	get name() {
 		return this.#name;
@@ -50,7 +56,7 @@ export class Quality {
 	set name(name) {
 		if (!QUALITIES.includes(name)) throw Error(`The preview has no quality "${name}": it is one of ${QUALITIES.join(", ")}.`);
 		this.#name = name;
-		this.#step = 0;
+		this.#step = this.#first;
 		this.#patience = TRIES;
 		this.#tried = false;
 		this.#before = null;

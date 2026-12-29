@@ -210,7 +210,7 @@ export class Show {
 	#stale = true;
 	#noted = 0;
 	#isClosed = false;
-	#quality = new Quality();
+	#quality;
 	/** The pixels there is room for; the canvas has a share of them. */
 	#place;
 
@@ -219,9 +219,10 @@ export class Show {
 		return new Show(options, options.device ?? (await newDevice()));
 	}
 
-	constructor({ canvas, film, address, near, told, device, context, output, ear, space, photoBytes, quality = "full" }, card) {
+	constructor({ canvas, film, address, near, told, device, context, output, ear, space, photoBytes, quality = "full", weak = false }, card) {
 		this.#canvas = canvas;
 		this.#place = [canvas.width, canvas.height];
+		this.#quality = new Quality(weak);
 		this.#quality.name = quality;
 		[canvas.width, canvas.height] = this.#wanted();
 		this.#film = film;

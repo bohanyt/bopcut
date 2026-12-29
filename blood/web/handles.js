@@ -233,10 +233,14 @@ export function showHandles(surface, player) {
 		show(now) {
 			answer = now;
 		},
-		/** After every frame, with the place the interface has for the preview. */
-		draw(now, slot) {
+		/** After every frame, with the place the interface has for the preview, and where the interface is on the page. */
+		draw(now, slot, { left, top }) {
 			state = now;
-			room = slot?.visible && slot.rect[2] > 0 ? slot.rect : null;
+			room = null;
+			if (slot?.visible && slot.rect[2] > 0) {
+				const [x, y, width, height] = slot.rect;
+				room = [x + left, y + top, width, height];
+			}
 			lay();
 		},
 	};

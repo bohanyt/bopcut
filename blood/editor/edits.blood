@@ -336,7 +336,11 @@ fn Editor.drag_to(mut s: Editor, x: f32, y: f32, free: bool) {
     }
     s.snap = .None
     // Back to how it was at the start, to work the move out from there.
-    if !d.done.is_empty() { s.step_again([]) catch { why => { s.note = why.message(); return } } }
+    if !d.done.is_empty() {
+        s.step_again([]) catch { why => { s.note = why.message(); return } }
+        // A track that it made is gone with it, and the pointer is over what was there.
+        s.look()
+    }
     let was: Option<i64> = if d.grip == .Right || s.ticks(x - d.x) == 0 { .None } else { s.first_start(d.ids) }
     match try s.dragged(d, x, y, free) {
         .Ok(edits) => {
@@ -542,7 +546,8 @@ priv fn Editor.put_on(mut s: Editor, how: timeline.How, move clip: project.Clip,
 /// Brings what was just put in into view. The first clips of a timeline are all in view, however long they are.
 priv fn Editor.show_new(mut s: Editor, first: bool, clips: Vec<str>) {
     if first {
-        if s.x_of(s.length) > tracks_w(s) { s.show_all() }
+        // Under fingers it begins in the middle, and more than half of it in view would be small.
+        if s.x_of(s.length) > tracks_w(s) { if s.fingers { s.zoom = s.zoom_that_fits(0.95) } else { s.show_all() } }
         return
     }
     if clips.is_empty() { return }

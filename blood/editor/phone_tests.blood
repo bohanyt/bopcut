@@ -1,0 +1,137 @@
+/// The editor on a phone: what stands where, the row of large buttons, and the sheet over the timeline.
+namespace editor.window_tests
+
+fn hands(phone: bool, sideways: bool) -> str { "{\"kind\":\"hands\",\"fingers\":true,\"phone\":$phone,\"sideways\":$sideways}" }
+
+/// `sample` on a phone of this size.
+fn in_hand(w: f32, h: f32) -> Page {
+    let p = open()
+    p.app.resize(w, h)
+    p.send(ui.engine.EV_RESIZE, 0, w.to_i32() * 16, h.to_i32() * 16)
+    p.tell(hands(true, w > h))
+    p
+}
+
+fn laid(p: Page) -> editor.Laid { p.app.lay_out() }
+
+fn foot(p: Page, key: str) -> bool { laid(p).bar.any({ one => one.key == key && one.on }) }
+
+test "on a phone the preview is above, the timeline under it and the large buttons at the bottom" {
+    let sizes: [(f32, f32); 3] = [(360.0, 740.0), (390.0, 844.0), (430.0, 932.0)]
+    for size in sizes {
+        let p = in_hand(size.0, size.1)
+        for kind in shell.KINDS {
+            p.tell(kept(kind.key(), "id"))
+            let .Some(head) = p.win.surface(editor.HEADER_SLOT) else { assert false; return }
+            let .Some(preview) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
+            let .Some(player) = p.win.surface(editor.PLAYER_SLOT) else { assert false; return }
+            let .Some(bar) = p.win.surface(editor.BAR_SLOT) else { assert false; return }
+            assert head.rect.y == 0.0 && head.rect.w == size.0 && head.rect.h >= 44.0
+            assert preview.rect.y >= head.rect.h && preview.rect.w > 300.0 && preview.rect.y + preview.rect.h <= player.rect.y
+            assert player.rect.h >= 44.0 && player.rect.y + player.rect.h <= p.app.tracks_y()
+            assert bar.rect.y + bar.rect.h == size.1 && bar.rect.w == size.0 && bar.rect.h >= 44.0
+            assert p.rect(lane(0)).y == p.app.tracks_y() && p.rect(lane(0)).x == p.app.tracks_x() && p.app.tracks_x() == 44.0
+            assert p.win.surface(editor.BIN_SLOT) is .None && p.win.surface(editor.SETTINGS_SLOT) is .None
+        }
+    }
+}
+
+test "on its side the preview stands left of the timeline" {
+    let p = in_hand(844.0, 390.0)
+    let .Some(preview) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
+    let .Some(bar) = p.win.surface(editor.BAR_SLOT) else { assert false; return }
+    let track = p.rect(ui.key("window").child("root").child("beside").child("lower").child("tl").child("area").child("rows").child("lanes").child("track").index(0))
+    assert preview.rect.x + preview.rect.w <= track.x - 44.0 && track.x == p.app.tracks_x() && track.y == p.app.tracks_y()
+    assert bar.rect.y + bar.rect.h == 390.0 && preview.rect.h > 150.0
+    p.says("bar", "open media")
+    let .Some(bin) = p.win.surface(editor.BIN_SLOT) else { assert false; return }
+    // The preview stays free.
+    assert bin.rect.x >= preview.rect.x + preview.rect.w && bin.rect.y + bin.rect.h == 390.0
+}
+
+test "with nothing selected the row adds, and its buttons open the bin in a sheet" {
+    let p = in_hand(390.0, 844.0)
+    let keys: [str; 7] = ["open media", "open text", "open sound", "open shapes", "open model", "captions", "more"]
+    for key in keys { assert foot(p, key) }
+    assert !foot(p, "split") && laid(p).drawer == "" && laid(p).panels.is_empty()
+    p.says("bar", "open text")
+    assert laid(p).drawer == "bin" && laid(p).open == "text"
+    let .Some(preview) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
+    let .Some(bin) = p.win.surface(editor.BIN_SLOT) else { assert false; return }
+    let .Some(top) = p.win.surface(editor.SHEET_SLOT) else { assert false; return }
+    assert top.rect.y >= preview.rect.y + preview.rect.h && bin.rect.y >= top.rect.y + top.rect.h && bin.rect.y + bin.rect.h == 844.0
+    // Its button shuts it, and so does Escape.
+    p.says("sheet", "close")
+    assert laid(p).drawer == "" && p.win.surface(editor.BIN_SLOT) is .None
+    p.says("bar", "captions")
+    assert laid(p).open == "text" && laid(p).focus == "part captions"
+    p.key(27, 0)
+    assert laid(p).drawer == ""
+}
+
+test "with a clip selected the row changes it, and its sheet goes with the selection" {
+    let p = in_hand(390.0, 844.0)
+    p.press(clip(1, 2))
+    let keys: [str; 8] = ["leave", "split", "delete", "speed", "beside sound", "beside place", "copy", "more"]
+    for key in keys { assert laid(p).bar.any({ one => one.key == key }) }
+    assert !foot(p, "open media")
+    p.says("bar", "speed")
+    assert laid(p).drawer == "settings" && laid(p).open_settings == "place" && laid(p).focus == "part pace"
+    p.says("bar", "leave")
+    assert laid(p).drawer == "" && foot(p, "open media") && p.app.picked.is_empty()
+    // More is the menu of the clip.
+    p.press(clip(1, 2))
+    p.says("bar", "more")
+    assert laid(p).menu.any({ one => one.key == "rename" })
+    p.command("rename")
+    assert laid(p).drawer == "settings" && laid(p).focus.starts_with("name ")
+}
+
+test "a press beside the sheet shuts it and does nothing else" {
+    let p = in_hand(390.0, 844.0)
+    p.says("bar", "open media")
+    let at = p.app.playhead
+    p.at(ui.engine.EV_DOWN, 4.0, 60.0)
+    p.at(ui.engine.EV_UP, 4.0, 60.0)
+    assert laid(p).drawer == "" && p.app.playhead == at && p.app.work.undo_label().is_none()
+}
+
+test "the button of a track opens its menu, with what the small buttons do elsewhere" {
+    let p = in_hand(390.0, 844.0)
+    let row = p.rect(lane(1))
+    p.at(ui.engine.EV_DOWN, 20.0, row.y + 20.0)
+    p.at(ui.engine.EV_UP, 20.0, row.y + 20.0)
+    let l = laid(p)
+    assert l.menu.len() > 3 && l.menu[0].key == "mute" && l.menu[1].key == "hide" && l.menu[2].key == "lock"
+    p.command("mute")
+    assert p.app.scene().tracks.main.muted
+    // The ground has what is only on keys on a computer.
+    p.says("bar", "more")
+    p.command("to-end")
+    assert p.app.playhead == p.app.length
+}
+
+test "undo and redo stand under the preview, and the language is in the menu of the settings" {
+    let p = in_hand(390.0, 844.0)
+    p.press(clip(1, 2))
+    p.says("bar", "delete")
+    let left = p.app.clips
+    p.says("player", "undo")
+    assert p.app.clips == left + 1
+    p.says("player", "redo")
+    assert p.app.clips == left
+    p.says("header", "gear")
+    p.command("lang")
+    assert laid(p).lang == "id" && !room(laid(p), "header").any({ one => one.key == "lang" })
+}
+
+test "a screen for fingers that is no phone keeps the frame, with larger buttons" {
+    let p = open()
+    p.app.resize(1024.0, 768.0)
+    p.send(ui.engine.EV_RESIZE, 0, 1024 * 16, 768 * 16)
+    p.tell(hands(false, false))
+    let .Some(head) = p.win.surface(editor.HEADER_SLOT) else { assert false; return }
+    assert head.rect.h == 48.0 && p.win.surface(editor.BIN_SLOT).is_some() && !laid(p).phone && laid(p).drawer == ""
+    p.says("tabs", "2")
+    assert laid(p).drawer == ""
+}

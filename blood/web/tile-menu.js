@@ -13,8 +13,7 @@ const note = (text) => send({ kind: "note", text });
 export function tileMenus(bin) {
 	const menu = Object.assign(document.createElement("div"), { id: "tile-menu", popover: "auto", role: "menu" });
 	document.body.append(menu);
-	bin.addEventListener("contextmenu", (event) => {
-		event.preventDefault();
+	const open = (event) => {
 		const tile = event.target.closest(".tile, .more");
 		const items = (tile && itemsOf(tile, tile.dataset.key)) ?? [];
 		if (!items.length) return;
@@ -27,7 +26,63 @@ export function tileMenus(bin) {
 		menu.style.left = `${Math.max(0, Math.min(x, innerWidth - width))}px`;
 		menu.style.top = `${Math.max(0, Math.min(y, innerHeight - height))}px`;
 		menu.firstElementChild.focus();
+	};
+	bin.addEventListener("contextmenu", (event) => {
+		event.preventDefault();
+		// The browser's own long press.
+		if (finger) finger.isLong = true;
+		else open(event);
 	});
+	bin.addEventListener("dragstart", (event) => finger && event.preventDefault(), true);
+
+	// A finger that lies still on a tile opens it, once it is lifted: a menu that is there before goes with that.
+	let finger = null;
+	const forget = () => {
+		clearTimeout(finger?.timer);
+		finger = null;
+	};
+	bin.addEventListener("pointerdown", (event) => {
+		forget();
+		if (event.pointerType !== "touch" || !event.isPrimary) return;
+		const mine = { x: event.clientX, y: event.clientY, isLong: false };
+		mine.timer = setTimeout(() => {
+			mine.isLong = true;
+			navigator.vibrate?.(12);
+		}, 480);
+		finger = mine;
+	});
+	bin.addEventListener("pointermove", (event) => finger && Math.hypot(event.clientX - finger.x, event.clientY - finger.y) > 10 && forget());
+	// Some browsers take the finger away once it lay still for long.
+	for (const over of ["pointerup", "pointercancel"])
+		bin.addEventListener(over, (event) => {
+			const isLong = finger?.isLong;
+			forget();
+			if (!isLong) return;
+			quietUntil = performance.now() + 400;
+			// The browser can still make a press of it, which would shut the menu again.
+			const now = () => {
+				clearTimeout(late);
+				waits = null;
+				open(event);
+			};
+			const late = setTimeout(now, 150);
+			waits = now;
+		});
+	let waits = null;
+	// Neither is that finger a press on the tile, nor one that shut the menu.
+	let quietUntil = 0;
+	let isBeside = false;
+	window.addEventListener("pointerdown", () => (isBeside = menu.matches(":popover-open")), true);
+	bin.addEventListener(
+		"click",
+		(event) => {
+			if (event.pointerType === "mouse" || !event.detail || (!isBeside && performance.now() > quietUntil)) return;
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			if (waits) setTimeout(waits);
+		},
+		true,
+	);
 	menu.addEventListener("contextmenu", (event) => event.preventDefault());
 	menu.addEventListener("keydown", (event) => {
 		const all = [...menu.children];

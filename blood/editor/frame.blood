@@ -16,7 +16,8 @@ pub const CORNER_SLOT: u32 = 13
 
 /// Takes on a person's settings: the style with its theme, the words and the keys.
 pub fn Editor.settle_in(mut s: Editor, move set: shell.Settings) {
-    s.style = shell.style(set.kind)
+    let look = shell.style(set.kind)
+    s.style = if s.phone { shell.on_phone(look, s.sideways) } else if s.fingers { shell.for_fingers(look) } else { look }
     s.theme = Theme.of(s.style)
     s.words = shell.words_of(set.tongue, set.kind)
     s.binds = shell.keys_of(set.kind, set.changes)
@@ -35,7 +36,8 @@ fn Editor.fill(s: Editor, text: str, first: str) -> str { s.words.fill(text, fir
 fn Editor.fill_two(s: Editor, text: str, first: str, second: str) -> str { s.words.fill_two(text, first, second) }
 
 /// The first key of a tool, as a person reads it.
-fn Editor.key_of(s: Editor, tool: str) -> str { shell.shown_key(s.binds, tool) }
+/// On a phone there is none to name.
+fn Editor.key_of(s: Editor, tool: str) -> str { if s.phone { "" } else { shell.shown_key(s.binds, tool) } }
 
 // The rooms ---------------------------------------------------------------------------------------
 
@@ -43,7 +45,8 @@ fn Editor.rooms(s: Editor) -> Vec<Room> {
     let st = s.style.stands
     let out: Vec<Room> = [Room { slot: HEADER_SLOT, key: "header", name: s.t("Project"), parts: s.header_parts() }]
     let w = s.places_w()
-    if w.bin > 0.0 || s.bin_beside() > 0.0 {
+    if s.phone && s.drawer != .Shut { out.push(s.drawer_room()) }
+    if w.bin > 0.0 || s.bin_beside() > 0.0 || s.drawer == .Bin {
         let tabs = shell.tabs_in(s.settings.kind, .Bin)
         let now = shell.open_tab(tabs, s.tab)
         let parts: Vec<Part> = []
@@ -52,7 +55,7 @@ fn Editor.rooms(s: Editor) -> Vec<Room> {
         let open = if now < tabs.len() { s.t(tabs[now].name) } else { "" }
         out.push(Room { slot: BIN_SLOT, key: "bin", name: open.clone(), parts: [text_part("empty", open, "empty")] })
     }
-    if w.settings > 0.0 {
+    if w.settings > 0.0 || s.drawer == .Settings {
         let name = s.t("Properties")
         out.push(Room { slot: TITLE_SLOT, key: "title", name: name.clone(), parts: s.settings_tabs() })
         out.push(Room { slot: SETTINGS_SLOT, key: "settings", name, parts: [] })
@@ -62,7 +65,7 @@ fn Editor.rooms(s: Editor) -> Vec<Room> {
         out.push(Room { slot: STAGE_SLOT, key: "stage", name: name.clone(), parts: [text_part("name", name, "title")] })
     }
     if !st.corner.is_empty() { out.push(Room { slot: CORNER_SLOT, key: "corner", name: s.t("Timeline"), parts: [s.tool_part(tool) for tool in st.corner] }) }
-    if st.player {
+    if s.phone { out.push(Room { slot: PLAYER_SLOT, key: "player", name: s.t("Preview"), parts: s.phone_player() }) } else if st.player {
         out.push(Room { slot: PLAYER_SLOT, key: "player", name: s.t("Preview"), parts: [
             text_part("time", "${clock_text(s.playhead)} / ${clock_text(s.length)}", "time")
             s.tool_part("play")
@@ -92,8 +95,11 @@ priv fn Editor.header_parts(s: Editor) -> Vec<Part> {
     let stays: u64 = 0
     for one in review.waiting(s.work.project) { if one.rejected { stays += 1 } else { waits += 1 } }
     // An edit that was rejected and is still there: until it is gone the header says so.
-    if waits > 0 { out.push(press_part("waiting", if waits == 1 { s.t("1 edit to check") } else { s.fill("{1} edits to check", "$waits") }, true)) } else if stays > 0 { out.push(press_part("waiting", if stays == 1 { s.t("1 rejected edit left") } else { s.fill("{1} rejected edits left", "$stays") }, true)) }
-    out.push(Part { kind: "button", key: "lang", label: s.settings.tongue.mark(), side: "", on: true, says: s.t("Language") })
+    if s.phone {
+        // There is room for the number alone.
+        if waits + stays > 0 { out.push(Part { kind: "button", key: "waiting", label: "${waits + stays}", side: "", on: true, says: if waits > 0 { s.fill("{1} edits to check", "$waits") } else { s.fill("{1} rejected edits left", "$stays") } }) }
+    } else if waits > 0 { out.push(press_part("waiting", if waits == 1 { s.t("1 edit to check") } else { s.fill("{1} edits to check", "$waits") }, true)) } else if stays > 0 { out.push(press_part("waiting", if stays == 1 { s.t("1 rejected edit left") } else { s.fill("{1} rejected edits left", "$stays") }, true)) }
+    if !s.phone { out.push(Part { kind: "button", key: "lang", label: s.settings.tongue.mark(), side: "", on: true, says: s.t("Language") }) }
     out.push(Part { kind: "button", key: "gear", label: s.t("Settings"), side: "", on: true, sign: "gear" })
     out.push(Part { kind: "button", key: "export", label: s.t("Export"), side: "", on: s.length > 0 })
     out
@@ -132,6 +138,8 @@ pub fn Editor.tool_part(s: Editor, tool: str) -> Part {
 fn Editor.frame_msg(s: Editor, part: str, key: str) -> Option<Msg> {
     if part == "corner" { return if s.style.stands.corner.any({ tool => tool == key }) { tool_msg(key) } else { .None } }
     if part == "player" && key == "view" { return .Some(Msg.OpenView) }
+    if part == "player" && s.phone && (key == "undo" || key == "redo") { return tool_msg(key) }
+    if part == "sheet" { return if key == "close" { .Some(Msg.CloseDrawer) } else { .None } }
     if part == "player" { return if key == "play" && s.length > 0 { .Some(Msg.Play) } else { .None } }
     if part == "title" { return if shell.tabs_in(s.settings.kind, .Settings).any({ t => t.feature == key }) { .Some(Msg.OpenSettings(key.clone())) } else { .None } }
     if part == "tabs" {
@@ -154,6 +162,7 @@ fn Editor.frame_msg(s: Editor, part: str, key: str) -> Option<Msg> {
 /// A line that can be held. `upright` stands between two places side by side.
 fn draw_hold(s: Editor, mut v: ui.View<Msg>, line: shell.Line, upright: bool, long: f32) {
     let th = s.theme
+    if th.hold_w <= 0.0 { return }
     let held = if s.held_line is .Some(l) { l == line } else { false }
     let st = v.style(ui.Style { bg: .Some(rgb(if held { th.menu_hover } else { th.line })), hover_bg: .Some(rgb(th.menu_hover)) })
     v.rect("hold ${line.key()}", if upright { ui.Box { w: px(th.hold_w), h: px(long), style: st } } else { ui.Box { w: px(long), h: px(th.hold_w), style: st } })
@@ -223,7 +232,8 @@ fn Editor.gear_items(s: Editor) -> Vec<Item> {
     }
     out.push(Item { key: "rules", label: s.t("Rules for the AI"), does: .Rules })
     out.push(Item { key: "storage", label: s.t("Storage"), does: .Storage })
-    out.push(Item { key: "shortcuts", label: s.t("Keyboard shortcuts"), does: .Shortcuts })
+    // A phone has no keys, and its header no room for the language.
+    if s.phone { out.push(Item { key: "lang", label: s.t("Language"), side: s.settings.tongue.mark(), does: .OtherLanguage }) } else { out.push(Item { key: "shortcuts", label: s.t("Keyboard shortcuts"), does: .Shortcuts }) }
     out
 }
 

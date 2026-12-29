@@ -1,6 +1,7 @@
 // The picture and the sound of the film under the playhead, as it is exported: the open scene in a canvas
 // (sources/show.js). While it plays, the playhead follows the sound.
 import { keptQuality, openFilm, projectText, ready, send, where } from "./bridge.js";
+import { held } from "./hands.js";
 import { hearLevels, levelsPlay, showLevels } from "./levels.js";
 import { addressOf, media, nearestTo, SECOND } from "./media.js";
 import { sendQuick } from "./quick.js";
@@ -13,6 +14,8 @@ import { say } from "./words.js";
 
 /** Finer than this no screen of today needs the preview. */
 const SHARPEST = 3;
+/** What is held in a hand has little power for a small picture. */
+const SHARPEST_IN_HAND = 2;
 /** A card lost more often than this within a minute is lost by what is drawn: another one helps no more. */
 const MOST_LOSSES = 5;
 /** The seconds it waits each time before it asks for another card: three minutes, as a browser may give none for two. */
@@ -103,7 +106,7 @@ export class Screen {
 			for (const name of new Set(show.notes.map((note) => note.name))) if (media.get(name)) show.forget(name);
 			this.#seen = "";
 		}
-		const scale = Math.min(devicePixelRatio || 1, SHARPEST);
+		const scale = Math.min(devicePixelRatio || 1, held().fingers ? SHARPEST_IN_HAND : SHARPEST);
 		const pixels = size.map((v) => Math.round(v * scale));
 		if (String(pixels) !== this.#size && pixels.every(Boolean)) {
 			this.#size = String(pixels);
@@ -173,7 +176,7 @@ export class Screen {
 		const canvas = document.createElement("canvas");
 		const device = this.#device;
 		canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
-		Show.open({ canvas, film, address: addressOf, near: nearestTo, device, space: space3d, quality: keptQuality(), output: (context) => this.#output(context), ear, told: (what) => this.#hear(what) }).then(
+		Show.open({ canvas, film, address: addressOf, near: nearestTo, device, space: space3d, quality: keptQuality(), weak: held().phone, output: (context) => this.#output(context), ear, told: (what) => this.#hear(what) }).then(
 			(show) => {
 				if (film !== this.#film) {
 					close(show);

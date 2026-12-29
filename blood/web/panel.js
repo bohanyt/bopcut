@@ -4,6 +4,7 @@
 import { bandsPart } from "./bands.js";
 import { curvePart, rampsPart } from "./curve.js";
 import { wake } from "./bridge.js";
+import { held as inHand } from "./hands.js";
 import { startDrawing, stopDrawing } from "./drawing.js";
 import { toEditor, typesIn } from "./keys.js";
 import { openHalves } from "./halves.js";
@@ -27,6 +28,8 @@ export const TILE = "application/x-editor-tile";
 const TOGETHER = { button: "buttons", draw: "draws", sample: "samples", tile: "tiles" };
 /** A number is taken along with the pointer after this many points; less is a press. */
 const PULL = 3;
+/** A finger is never quite still. */
+const PULL_FINGER = 8;
 
 /** What a person folded or unfolded, by feature and key, and looks for in the panel of a feature. */
 const folded = new Map();
@@ -50,7 +53,7 @@ const setOff = (element, on) => {
 
 /**
  * Shows panels in `box`. `act` hears what a person does, `surface` gets the keys back. Answers
- * `{ show(feature, parts), refresh() }`; a panel without parts leaves the box empty.
+ * `{ show(feature, parts), refresh(), reveal(key) }`; a panel without parts leaves the box empty.
  */
 export function panelIn(box, surface, act) {
 	let of = "";
@@ -109,11 +112,16 @@ export function panelIn(box, surface, act) {
 	};
 
 	// Let go outside the window, or back where it began: a browser says nothing of a value that ends as it was.
-	for (const kind of ["pointerup", "pointercancel"])
-		window.addEventListener(kind, () => {
-			const now = held;
-			if (now && !now.typed) setTimeout(() => held && held.key === now.key && settle(held.key, held.text));
-		});
+	window.addEventListener("pointerup", () => {
+		const now = held;
+		if (now && !now.typed) setTimeout(() => held && held.key === now.key && settle(held.key, held.text));
+	});
+	// Taken away by the system, or by the panel that is scrolled: as if it had not been touched.
+	window.addEventListener("pointercancel", () => {
+		if (!held || held.typed) return;
+		drop();
+		setTimeout(refresh);
+	});
 	// A text is done before a press elsewhere can select another clip.
 	window.addEventListener(
 		"pointerdown",
@@ -212,11 +220,23 @@ export function panelIn(box, surface, act) {
 		for (const { part, set } of shown) if (part) set?.(part);
 	}
 
+	/** Brings a part to the top of what can be seen, unfolded and out of what is folded. */
+	function reveal(key) {
+		const at = shown.findIndex(({ part }) => part?.key === key);
+		if (at < 0) return;
+		const outer = shown.slice(0, at + 1).findLast(({ part }) => part?.kind === "more" || part?.kind === "end");
+		if (outer?.part.kind === "more") {
+			unfold(of, outer.part.key);
+			outer.fold();
+		}
+		shown[at].element?.scrollIntoView({ block: "start" });
+	}
+
 	/** The pictures of tiles come one after the other, as those of the film strips do (film.js). */
 	function drawTiles() {
 		for (const { draw } of shown) draw?.();
 	}
-	return { show, refresh, drawTiles };
+	return { show, refresh, reveal, drawTiles };
 }
 
 /** What makes a part another element, and not the same one with other words. */
@@ -729,16 +749,21 @@ function number(first, hands) {
 		let moved = false;
 		const move = ({ clientX, shiftKey }) => {
 			const by = clientX - event.clientX;
-			if (!moved && Math.abs(by) < PULL) return;
+			if (!moved && Math.abs(by) < (event.pointerType === "touch" ? PULL_FINGER : PULL)) return;
 			moved = true;
 			pull(further(from, Math.round(by), shiftKey));
 		};
+		let isCut = false;
+		const cut = () => (isCut = true);
 		const end = () => {
 			input.removeEventListener("pointermove", move);
-			if (!moved) input.focus({ preventScroll: true });
+			input.removeEventListener("pointercancel", cut);
+			// A finger that scrolls the panel began on it: nothing is to be typed.
+			if (!moved && !isCut) input.focus({ preventScroll: true });
 		};
 		input.setPointerCapture(event.pointerId);
 		input.addEventListener("pointermove", move);
+		input.addEventListener("pointercancel", cut);
 		input.addEventListener("lostpointercapture", end, { once: true });
 	});
 	return {
@@ -837,10 +862,13 @@ function tile({ key, twice = key, media: id, drag, draws, shape, letters, pictur
 		if (once) return void (event.detail < 2 && does());
 		// The plus, or the keyboard. A plain press only takes hold of the tile.
 		if (event.detail === 0 || event.target.closest(".add")) does();
+		// A finger has no second button and no other way to hold a tile: a sound is heard, a file is opened, the rest is done.
+		else if (inHand().fingers && !source()) does(twice);
 		else if (source()) listen(source());
 	});
-	element.addEventListener("dblclick", (event) => once || event.target.closest(".add") || does(twice));
-	element.draggable = !!drag;
+	element.addEventListener("dblclick", (event) => once || inHand().fingers || event.target.closest(".add") || does(twice));
+	// A long press is for its menu there.
+	element.draggable = !!drag && !inHand().fingers;
 	element.addEventListener("dragstart", (event) => {
 		event.dataTransfer.setData(TILE, JSON.stringify({ feature, key }));
 		event.dataTransfer.effectAllowed = "copy";
