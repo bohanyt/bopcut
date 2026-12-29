@@ -10,7 +10,7 @@ import { project, scene, track } from "../lib/project.mjs";
 import { WINDOWS } from "../lib/windows.mjs";
 import { crane } from "../space/made-up.mjs";
 
-export const seconds = 380;
+export const seconds = 460;
 /** The pictures it looks at. */
 const [WIDE, HIGH] = [320, 180];
 
@@ -470,6 +470,13 @@ export default async function (first, check, { steps }) {
 		if (Math.abs(said.format.duration - 6) > 0.1) throw Error(`${said.format.duration} s long`);
 		await page.look("exported");
 		await lookedThrough();
+		// Another one, with the same settings to begin with.
+		equal(await tab.locator("#export .ready h3").textContent(), "Your video is ready", "what it says");
+		equal(await tab.locator("#export .panel").isVisible(), false, "the settings");
+		await page.press("Export again", "#export");
+		await page.until(() => /^About/.test(document.querySelector("#export footer .line")?.textContent), "the plan again", 20000);
+		equal(await tab.locator('#export select[aria-label="Size"]').inputValue(), "540", "the size of before");
+		equal(await tab.locator("#export .go").isEnabled(), true, "the button to export");
 		await page.key("Escape");
 		return `${said.streams.map((one) => one.codec_name).join(" and ")}, ${took} s for 6 s; the plan: ${planned}`;
 	});
@@ -944,6 +951,73 @@ export default async function (first, check, { steps }) {
 			await button(say("Subtitles (VTT)", "Subtitle (VTT)")).waitFor({ timeout: 20000 });
 			await button(say("Subtitles (VTT)", "Subtitle (VTT)")).scrollIntoViewIfNeeded();
 		});
+	});
+
+	await check("a video that is ready is played, looked through from end to end, and followed by another clip", async () => {
+		// Between 1.5 and 3 seconds nothing shows, and from 1.5 on nothing sounds: so it was meant, and the file has it.
+		const clip = (id, start, duration, more = {}) => ({ id, name: id, type: "video", mediaId: "v1", startTime: start * S, duration: duration * S, sourceDuration: 6 * S, ...whole, trimEnd: (6 - duration) * S, ...more });
+		const sounds = [track("t3", "Tone", "audio", [{ ...clip("k3", 0, 1.5), type: "audio", sourceType: "upload", mediaId: "a1", params: { volume: -20 } }])];
+		await steps.make("ready", JSON.stringify(project("Ready", [scene("s", "Main scene", [track("t1", "Over", "video", [clip("k2", 3, 1)])], track("t2", "Video", "video", [clip("k1", 0, 1.5)]), sounds, { isMain: true })])));
+		steps.fill("ready", [
+			{ id: "v1", name: "colors.mp4", kind: "video", duration: 6, width: 320, height: 180, audio: 0, bytes: fs.readFileSync(process.env.FILM) },
+			{ id: "a1", name: "tone.wav", kind: "audio", duration: 6, bytes: tone() },
+		]);
+		equal(await tab.evaluate(() => editor.openShared("ready")), true, "opened");
+		await page.settle();
+		await tab.evaluate(() => (window.showSaveFilePicker = undefined));
+		await page.press("Export", "#head");
+		await page.until(() => /^About/.test(document.querySelector("#export footer .line")?.textContent), "the plan", 20000);
+		await tab.locator('#export select[aria-label="Size"]').selectOption("540");
+		await tab.locator('#export select[aria-label="FPS"]').selectOption("24");
+		const usable = tab.locator("#export .switch", { hasText: "Keep my computer usable" });
+		await usable.click();
+		equal(await usable.getAttribute("aria-checked"), "true", "the switch for breaks");
+		await page.until(() => /^About/.test(document.querySelector("#export footer .line")?.textContent) && !document.querySelector("#export .go").disabled, "the plan", 20000);
+		const told = tab.waitForEvent("console", { predicate: (message) => /^Export: /.test(message.text()), timeout: 90000 });
+		const download = tab.waitForEvent("download", { timeout: 90000 });
+		await tab.locator("#export .go").click();
+		await download.catch(async () => {
+			throw Error(`no file. The dialog says "${await tab.textContent("#export footer .line")}"`);
+		});
+		const rests = Number(/breaks (\d+)/.exec((await told).text())?.[1]);
+		if (!(rests > 50)) throw Error(`${rests} ms of breaks: ${(await told).text()}`);
+		equal((await tab.locator("#export .ready button").allTextContents()).join(", "), "Play, Check the video, Export again, Make another clip", "what can be done now");
+		equal(await tab.evaluate(() => document.activeElement.textContent), "Play", "where the focus is");
+		await page.key("Enter");
+		await page.until(() => document.querySelector("#export video")?.currentTime > 0.3, "the video to play", 15000);
+		const long = await tab.evaluate(() => {
+			const video = document.querySelector("#export video");
+			video.pause();
+			return [video.videoWidth, video.videoHeight, Math.round(video.duration * 10) / 10].join();
+		});
+		equal(long, "960,540,4", "the video that plays: its size and its seconds");
+		await page.press("Check the video", "#export");
+		await page.until(() => document.querySelector("#export footer .line").textContent === "Press one to go there", "the end of the look", 60000);
+		const rows = () => tab.locator("#export .looks button").allTextContents().then((all) => all.sort().join("; "));
+		const found = await rows();
+		if (!/^0:01\.[456]Black, as on the timeline; 0:01\.[456]No sound, as on the timeline$/.test(found)) throw Error(found);
+		await page.look("ready");
+		const out = await tab.evaluate(() => {
+			const box = document.querySelector("#export").getBoundingClientRect();
+			return [...document.querySelectorAll("#export button")].filter((one) => one.offsetParent && (one.getBoundingClientRect().right > box.right || one.scrollWidth > one.clientWidth + 1)).map((one) => one.textContent);
+		});
+		equal(out.join(), "", "buttons that go out");
+		await tab.locator("#export .looks button", { hasText: "Black" }).click();
+		await page.wait(200);
+		equal(await tab.locator("#export").isVisible(), false, "the window after going there");
+		const { playhead } = await page.report();
+		if (Math.abs(playhead / S - 1.5) > 0.11) throw Error(`the playhead is at ${playhead / S} s`);
+		// What else was found is still there, once.
+		await page.press("Export", "#head");
+		equal(await rows(), found, "what was found, when the window is opened again");
+		await page.press("Make another clip", "#export");
+		await page.until(() => editor.report().clips === 0, "an empty timeline", 5000);
+		equal(await tab.locator("#export").isVisible(), false, "the window after that");
+		await page.look("another-clip");
+		equal(await tab.locator("#bin .tile", { hasText: "colors.mp4" }).count(), 1, "the files in the bin");
+		await page.key("Control+z");
+		equal((await page.report()).clips, 3, "clips after undo");
+		return `${rests} ms of breaks; ${found}`;
 	});
 
 	await page.noErrors();

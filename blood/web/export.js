@@ -6,7 +6,7 @@ import { findingRows, firstOf } from "./look-first.js";
 import { keepVersion } from "./versions.js";
 import { media, SECOND } from "./media.js";
 import { panelIn } from "./panel.js";
-import { givenBy, sharedSeat } from "./projects.js";
+import { givenBy, post, sharedSeat } from "./projects.js";
 import { saveAs } from "./save-as.js";
 import { sign } from "./signs.js";
 import { fileList } from "./wants.js";
@@ -64,17 +64,19 @@ export function exportDialog(surface, view) {
 	const close = make("button", { type: "button", className: "signed" }, sign("close"));
 	const form = make("div", { className: "panel" });
 	const line = make("p", { className: "text line" });
+	/** After an export: what to do with the file. It takes the place of the form until the next one. */
+	const ready = make("div", { className: "ready", hidden: true });
 	const looks = make("div", { className: "looks" });
 	/** After an export: what goes with the file where it is posted. */
 	const texts = make("div", { className: "texts" });
 	const bar = make("progress", { max: 1, value: 0, hidden: true });
 	const go = make("button", { type: "button", className: "go" }, make("span", { className: "label" }));
-	const dialog = make("dialog", { id: "export" }, make("header", {}, title, close), make("div", { className: "inside" }, form, looks, texts), make("footer", {}, line, bar, go));
+	const dialog = make("dialog", { id: "export" }, make("header", {}, title, close), make("div", { className: "inside" }, ready, form, looks, texts), make("footer", {}, line, bar, go));
 	dialog.setAttribute("aria-labelledby", title.id);
 	line.setAttribute("role", "status");
 	document.body.append(dialog);
 
-	let choice = { as: "mp4", part: "all", size: "", fps: "", quality: "very_high", width: "", colors: "smaller", loudness: "", name: "", skip: true };
+	let choice = { as: "mp4", part: "all", size: "", fps: "", quality: "very_high", width: "", colors: "smaller", loudness: "", name: "", skip: true, gently: false };
 	let presets = null;
 	let plan = null;
 	/** While a film is written: what stops it, and how far it is. */
@@ -84,7 +86,7 @@ export function exportDialog(surface, view) {
 	const panel = panelIn(form, surface, ({ does, key, text }) => {
 		if (key === "as") texts.replaceChildren();
 		if (does === "typed") choice[key] = text;
-		else if (key === "skip") choice.skip = !choice.skip;
+		else if (key === "skip" || key === "gently") choice[key] = !choice[key];
 		else {
 			if (does === "press") EXTRAS[key]?.().catch((error) => (line.textContent = error.message));
 			return;
@@ -94,12 +96,99 @@ export function exportDialog(surface, view) {
 		if (key === "part") look();
 	});
 
+	/**
+	 * What was exported last: `{ how, scene, name, opened, address, comesBack }`. `how` is what `view.look` takes, `opened`
+	 * says in which project, `address` is for playing it, and with `comesBack` the window shows it once more when it is opened.
+	 */
+	let last = null;
+	/** Whether the window shows that it is ready, and not the form. */
+	const isReady = () => !ready.hidden;
+
+	/** The last export is no more to be looked at. */
+	async function forget() {
+		const gone = last;
+		if (!gone) return;
+		last = null;
+		ready.hidden = true;
+		ready.replaceChildren();
+		URL.revokeObjectURL(gone.address);
+		await noLook();
+		gone.how.film.close();
+	}
+
+	/** Stops the look through the last file, and waits until it is over: it reads the film. */
+	async function noLook() {
+		while (checking) {
+			checking.stop.abort();
+			await checking.over;
+		}
+	}
+
+	/** Says that it is ready, with what can be done with it now. */
+	function showReady() {
+		const names = { gif: ["Your GIF is ready", "GIF-mu sudah jadi"], wav: ["Your sound is ready", "Suaramu sudah jadi"] };
+		const { how, name } = last;
+		const button = (words, does) => {
+			const made = make("button", { type: "button", textContent: say(...words) });
+			made.addEventListener("click", () => Promise.resolve(does(made)).catch((error) => (line.textContent = error.message)));
+			return made;
+		};
+		const shown = make("div", { className: "shown", hidden: true });
+		const play = async (made) => {
+			if (!last.address) last.address = URL.createObjectURL(how.file.getFile ? await how.file.getFile() : how.file);
+			shown.hidden = false;
+			made.hidden = true;
+			const what = how.as === "gif" ? make("img", { alt: name }) : make(how.as === "wav" ? "audio" : "video", { controls: true, playsInline: true, ariaLabel: name });
+			what.addEventListener("error", () => (line.textContent = say("This browser can't play the file", "Browser ini tidak bisa memutar filenya")));
+			what.src = last.address;
+			shown.replaceChildren(what);
+			if (how.as === "gif") return;
+			what.focus();
+			// One that can't be played says so by itself.
+			await what.play().catch(() => {});
+		};
+		ready.replaceChildren(
+			make("h3", { textContent: say(...(names[how.as] ?? ["Your video is ready", "Videomu sudah jadi"])) }),
+			shown,
+			make(
+				"div",
+				{ className: "row" },
+				button(["Play", "Putar"], play),
+				button(how.as === "wav" ? ["Check the sound", "Cek suaranya"] : ["Check the video", "Cek videonya"], () => lookThrough(true)),
+				button(["Export again", "Ekspor lagi"], again),
+				button(["Make another clip", "Buat klip lain"], another),
+			),
+		);
+		ready.hidden = false;
+		looks.replaceChildren();
+	}
+
+	/** Back to the form, with what was chosen. */
+	function again() {
+		forget();
+		looks.replaceChildren();
+		texts.replaceChildren();
+		draw();
+		go.focus();
+		look();
+	}
+
+	/** An empty timeline in the same project: the files and their words are there already. */
+	async function another() {
+		const { scene } = last;
+		const { name } = await post("scenes.new", { from: scene, empty: true, person: true });
+		shut();
+		note(say(`${name}: empty, and your files are in the bin`, `${name}: masih kosong, file-filemu ada di bin`));
+	}
+
 	function draw() {
 		title.textContent = say("Export", "Ekspor");
 		close.ariaLabel = say("Close", "Tutup");
 		go.firstChild.textContent = writing ? say("Stop", "Hentikan") : say("Export", "Ekspor");
 		go.classList.toggle("stops", !!writing);
 		go.disabled = !writing && !plan;
+		go.hidden = isReady();
+		form.hidden = isReady();
 		form.inert = !!writing;
 		bar.hidden = !writing;
 		bar.ariaLabel = say("Export", "Ekspor");
@@ -162,6 +251,7 @@ export function exportDialog(surface, view) {
 		for (const key of ASKED[choice.as] ?? []) if (key !== "loudness" || formats.includes("wav")) parts.push(asked[key]());
 		if (plan?.emptyStart)
 			parts.push({ kind: "switch", key: "skip", label: say("Skip the empty start", "Lewati awal yang kosong"), side: choice.skip ? "on" : "" });
+		if (!goesOn) parts.push({ kind: "switch", key: "gently", label: say("Keep my computer usable (up to twice as long)", "Komputer tetap ringan (sampai 2x lebih lama)"), side: choice.gently ? "on" : "" });
 		const extras = [
 			[plan?.subtitles, "srt", say("Subtitles (SRT)", "Subtitle (SRT)")],
 			[plan?.subtitles, "vtt", say("Subtitles (VTT)", "Subtitle (VTT)")],
@@ -220,26 +310,70 @@ export function exportDialog(surface, view) {
 		send({ kind: "go", scene, at: Math.round(at * SECOND) });
 	};
 
-	/** What stops the look through the last file. */
+	/** The look through the last file that goes on: what stops it, and when it is over. */
 	let checking = null;
-	/** Looks through what was written, with the settings it was written with, while the person may go on. */
-	async function lookThrough(how, scene, name) {
+	/**
+	 * Looks through what was written, with the settings it was written with, while the person may go on. By itself after
+	 * each export for what is not as on the timeline; `whole` when it was asked for: from end to end, and black and silence
+	 * are told even when they were meant.
+	 */
+	async function lookThrough(whole = false) {
+		await noLook();
+		const exported = last;
+		if (!exported) return;
+		const { how, scene, name } = exported;
 		const stop = new AbortController();
-		checking = stop;
+		let isOver = () => {};
+		const now = { stop, over: new Promise((done) => (isOver = done)) };
+		checking = now;
 		const said = line.textContent;
-		const looking = `${said}. ${say("Looking through it", "Sedang dicek")}`;
+		const looking = whole ? say("Looking through it", "Sedang dicek") : `${said}. ${say("Looking through it", "Sedang dicek")}`;
 		line.textContent = looking;
-		const seen = await view.look({ ...how, signal: stop.signal }).catch((error) => {
+		let seen = null;
+		let why = "";
+		try {
+			seen = await view.look({
+				...how,
+				whole,
+				signal: stop.signal,
+				progress(share) {
+					if (whole && line.textContent.startsWith(looking)) line.textContent = `${looking}: ${Math.floor(share * 100)}%`;
+				},
+			});
+		} catch (error) {
 			if (!stop.signal.aborted) console.info(`No look through the file: ${error.message}`);
-			return null;
-		});
-		if (line.textContent === looking) line.textContent = said;
-		if (stop.signal.aborted) return;
+			why = error.message;
+		}
+		if (!seen && !why) why = say("The preview has to start first", "Pratinjaunya harus jalan dulu");
 		checking = null;
-		if (!seen?.found?.length) return;
-		looked++;
-		looks.replaceChildren(...findingRows(seen.found, goIn(scene), say("In the finished file", "Di file yang sudah jadi")));
-		if (!dialog.open) note(`${name}: ${firstOf(seen.found)}`);
+		isOver();
+		if (line.textContent.startsWith(looking)) line.textContent = whole ? "" : said;
+		if (stop.signal.aborted) return;
+		const found = seen?.found ?? [];
+		if (whole || found.length) {
+			looked++;
+			const back = goIn(scene);
+			const rows = findingRows(
+				found,
+				(at) => {
+					// The rest of what was found is there when the window is opened again.
+					exported.comesBack = true;
+					back(at);
+				},
+				say("In the finished file", "Di file yang sudah jadi"),
+				whole,
+			);
+			looks.replaceChildren(...rows);
+			const fine = how.as === "wav" ? say("No missing sound from start to end", "Suaranya lengkap dari awal sampai akhir") : say("Nothing black and no missing sound from start to end", "Tidak ada yang hitam atau hilang suaranya, dari awal sampai akhir");
+			if (whole) line.textContent = why || (rows.length ? say("Press one to go there", "Tekan untuk ke sana") : fine);
+			looks.scrollIntoView({ block: "nearest" });
+		}
+		if (dialog.open) return;
+		if (found.length) {
+			exported.comesBack = true;
+			note(`${name}: ${firstOf(found)}`);
+		} else if (whole) note(`${name}: ${line.textContent}`);
+		if (last === exported && !last.comesBack) await forget();
 	}
 
 	/** What is worth a look before. A later question wins. */
@@ -293,7 +427,15 @@ export function exportDialog(surface, view) {
 			return;
 		}
 		if (dialog.open) return;
+		// It was not seen yet, or the person went from it to a place of the film.
+		if (!writing && last?.comesBack && last.opened === report().opened) {
+			last.comesBack = false;
+			dialog.showModal();
+			ready.querySelector("button:not([hidden])").focus();
+			return;
+		}
 		if (!writing) {
+			forget();
 			plan = null;
 			line.textContent = "";
 			choice = { ...choice, name: "", size: "", fps: "", width: "", part: "all" };
@@ -313,9 +455,11 @@ export function exportDialog(surface, view) {
 	}
 
 	function shut() {
+		ready.querySelector("video, audio")?.pause();
 		dialog.close();
 		surface.focus({ preventScroll: true });
 		setTimeout(wake);
+		if (last && !last.comesBack && !checking) forget();
 	}
 
 	async function write() {
@@ -333,16 +477,16 @@ export function exportDialog(surface, view) {
 				return;
 			}
 		}
-		checking?.abort();
+		await forget();
 		writing = new AbortController();
 		const { scene } = where();
+		const { opened } = report();
 		bar.value = 0;
 		texts.replaceChildren();
 		line.textContent = say("Getting ready", "Bersiap");
 		draw();
 		const [top, under] = mine.fps ?? [30, 1];
 		let film = null;
-		let looking = null;
 		const goOn = pauseCopies();
 		try {
 			film = await frozenFilm(media.facts());
@@ -359,6 +503,7 @@ export function exportDialog(surface, view) {
 				sound: !!mine.sound,
 				loudness: mine.sound?.loudness,
 				ceiling: mine.sound?.ceiling,
+				gently: choice.gently,
 			};
 			const made = await view.export({
 				...how,
@@ -370,7 +515,7 @@ export function exportDialog(surface, view) {
 				},
 			});
 			console.info(`Export: ${made.frames} pictures; milliseconds: ${Object.entries(made.times ?? {}).map(([what, long]) => `${what} ${Math.round(long)}`).join(", ")}`);
-			looking = { ...how, file: file ?? new Blob([made.bytes], { type: TYPES[mine.as] }) };
+			last = { how: { ...how, file: file ?? new Blob([made.bytes], { type: TYPES[mine.as] }) }, scene, name: mine.file, opened, address: "", comesBack: !dialog.open };
 			if (made.bytes) saveAs(new Blob([made.bytes], { type: TYPES[mine.as] }), mine.file);
 			line.textContent = say(`Done: ${mine.file}, ${sizeOf(made.size)}`, `Selesai: ${mine.file}, ${sizeOf(made.size)}`);
 			showTexts(mine);
@@ -383,11 +528,15 @@ export function exportDialog(surface, view) {
 		}
 		writing = null;
 		const said = line.textContent;
+		if (last) showReady();
 		draw();
 		line.textContent = said;
-		if (looking) await lookThrough(looking, scene, mine.file);
+		if (!last) film?.close();
+		else {
+			if (dialog.open) ready.querySelector("button").focus({ preventScroll: true });
+			await lookThrough();
+		}
 		goOn();
-		film?.close();
 	}
 
 	close.addEventListener("click", shut);

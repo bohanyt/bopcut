@@ -126,6 +126,20 @@ try {
 		}
 	});
 
+	await part("asked for", async () => {
+		const [a, b, , d] = pieces();
+		const empty = film({ main: [a, b, d], sounds: [tone(0, 4), tone(6, 2)] });
+		const seen = await look(empty, empty, {}, { whole: true });
+		const kinds = seen.found.map((one) => one.kind).sort().join();
+		t.check(kinds === "dark,quiet" && seen.found.every((one) => near(one.from, 4, 0.15) && near(one.to, 6, 0.15)), "who asks for it hears of black and silence that were meant, too", told(seen));
+		t.check(seen.decoded >= 32, "and it goes through all of the film", `${seen.decoded} pictures read of 8 seconds`);
+		const fine = await look(whole, whole, {}, { whole: true });
+		t.check(fine.ok, "a whole film has nothing odd then either", told(fine));
+		const [x, y, z, w] = pieces();
+		const black = await look(film({ main: [x, y, { ...z, hidden: true }, w] }), whole, {}, { whole: true });
+		t.check(only(black, "black", 4, 6), "and black that was not meant is still that", told(black));
+	});
+
 	await part("damaged", async () => {
 		const name = `look-${count++}.webm`;
 		await ask("change", whole);

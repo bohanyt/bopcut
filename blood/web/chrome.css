@@ -595,6 +595,12 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 #export { width: 420px; }
 #export .inside { flex: 1; min-height: 0; overflow: auto; }
 #export .panel { position: static; overflow: visible; padding: var(--dialog-pad); }
+/* After an export: what was made, and what to do with it. */
+#export .ready { display: grid; gap: var(--dialog-pad); padding: var(--dialog-pad); }
+#export .ready h3 { font: 600 calc(var(--text) + 2px) system-ui, sans-serif; }
+#export .ready .row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
+#export .ready .shown :is(video, img) { display: block; width: 100%; max-height: 44dvh; object-fit: contain; border-radius: var(--radius); background: #000; }
+#export .ready audio { display: block; width: 100%; }
 #export .looks:not(:empty) { padding: 0 var(--dialog-pad) var(--dialog-pad); }
 #export .looks h3 { margin: 0 0 var(--gap); font-size: inherit; }
 #export .looks button:not(.signed, .key) { display: flex; gap: var(--edge); width: calc(100% + 2 * var(--gap)); margin-inline: calc(-1 * var(--gap)); padding: 0 var(--gap); justify-content: flex-start; background: none; text-align: start; }

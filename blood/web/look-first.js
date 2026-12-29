@@ -22,6 +22,8 @@ const KINDS = {
 	black: ["Black, though something shows here", "Hitam, padahal ada gambarnya"],
 	frozen: ["Stands still, though it moves here", "Diam, padahal bergerak"],
 	silent: ["Silent, though something sounds here", "Tanpa suara, padahal ada suaranya"],
+	dark: ["Black, as on the timeline", "Hitam, sama seperti di timeline"],
+	quiet: ["No sound, as on the timeline", "Tanpa suara, sama seperti di timeline"],
 	"no-sound": ["The file has no sound", "Filenya tidak ada suaranya"],
 	"no-picture": ["The file has no picture", "Filenya tidak ada gambarnya"],
 	first: ["The first picture is wrong", "Gambar pertama salah"],
@@ -34,14 +36,14 @@ const KINDS = {
 /** So many of one kind are one row, at the first of them. */
 const MANY = 3;
 
-/** What to show of `[{ kind, from }]`, by time: `[{ kind, from, count }]`. Kinds nobody has words for are left out. */
-export function folded(list) {
+/** What to show of `[{ kind, from }]`, by time: `[{ kind, from, count }]`. Kinds nobody has words for are left out. `each`: every one has a row of its own. */
+export function folded(list, each = false) {
 	const kinds = new Set(list.map(({ kind }) => kind).filter((kind) => KINDS[kind]));
 	return [...kinds]
 		.flatMap((kind) => {
 			const all = list.filter((one) => one.kind === kind);
 			const count = all.length;
-			return count < MANY ? all.map(({ from }) => ({ kind, from, count: 1 })) : [{ kind, from: all[0].from, count }];
+			return each || count < MANY ? all.map(({ from }) => ({ kind, from, count: 1 })) : [{ kind, from: all[0].from, count }];
 		})
 		.sort((a, b) => a.from - b.from);
 }
@@ -52,9 +54,9 @@ export function firstOf(list) {
 	return first ? `${say(...KINDS[first.kind])}, ${clock(first.from)}` : "";
 }
 
-/** The findings as rows under a heading. `from` is in seconds. */
-export function findingRows(list, go, title = say("Worth a look", "Coba lihat dulu")) {
-	const rows = folded(list);
+/** The findings as rows under a heading. `from` is in seconds. `each` as in `folded`. */
+export function findingRows(list, go, title = say("Worth a look", "Coba lihat dulu"), each = false) {
+	const rows = folded(list, each);
 	if (!rows.length) return [];
 	const heading = document.createElement("h3");
 	heading.textContent = title;
