@@ -58,7 +58,7 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     key_parts(mut sheet, p, s, ids, at)
     if all_shown {
         shake_parts(mut sheet, s, ids)
-        held_parts(mut sheet, s, ids)
+        held_parts(mut sheet, p, s, ids)
     }
     more_keys(mut sheet, p, s, ids, at)
     if all_shown { follow_parts(mut sheet, p, s, ids) }
@@ -103,6 +103,8 @@ priv fn come_and_go(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
     if first != "none" { sheet.number("inTime", "In duration", "Durasi masuk", same_number(s, ids) { c => length_of(c, "in", false) }, LENGTH) }
     sheet.choice("out", "Out", "Keluar", last, goes)
     if last != "none" { sheet.number("outTime", "Out duration", "Durasi keluar", same_number(s, ids) { c => length_of(c, "out", true) }, LENGTH) }
+    // It is made by the package of the sounds: the editor sends the press there.
+    if ids.len() == 1 && texts && (first == "typewriter" || last == "typewriter") { sheet.button("typing", "Add typing sound", "Tambah suara ketikan", true) }
     let both: Vec<Item> = [item("none", "None", "Tidak ada")]
     let now = if first == "none" && last == "none" { "none" } else { "" }
     for x in COMBOS {

@@ -68,7 +68,7 @@ export function drawPose() {
 		return show();
 	}
 	const { left, top, width, height } = preview;
-	const next = [now.opened, now.revision, now.path, now.playhead, asked.clip, asked.items.map(({ key }) => key), width, height].join("/");
+	const next = [now.opened, now.revision, now.path, now.cut, now.playhead, asked.clip, asked.items.map(({ key }) => key), width, height].join("/");
 	Object.assign(layer.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
 	if (next === seen) return show();
 	seen = next;

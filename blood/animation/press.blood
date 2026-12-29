@@ -59,6 +59,12 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             }
             t.done("To keyframes")
         }
+        "heldFill" => {
+            let v = for_clips(s, ids)
+            v.flag("fill", true)
+            t.send("held", v)?
+            t.done("Zoom in")
+        }
         "hitHere" => {
             for id in ids {
                 let c = s.clip(id) ?? continue

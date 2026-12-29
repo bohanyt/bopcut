@@ -221,3 +221,11 @@ test "how long the trail of motion blur is, for the whole project" {
     assert pressed(mut c, r#""box""#, 0, "blur").starts_with("ok") && shown(c, asked(r#""box""#, 0, "")).contains("|switch blur=on|number shutter=180|")
     assert wrote(mut c, r#""box""#, 0, "shutter", "900") == "ok Motion blur" && c.project.settings.shutter_angle == .Some(360.0)
 }
+
+test "a text that types itself offers its sound, and no other does" {
+    let c = project.Client.alone(film())
+    assert !shown(c, asked(r#""hook""#, 0, "")).contains("typing")
+    assert wrote(mut c, r#""hook""#, 0, "in", "typewriter") == "ok Animation"
+    assert shown(c, asked(r#""hook""#, 0, "")).contains("|choice out=none|button typing=|choice combo=")
+    assert !shown(c, asked(r#""hook","box""#, 0, "")).contains("button typing")
+}

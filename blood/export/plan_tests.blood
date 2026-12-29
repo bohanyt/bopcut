@@ -67,6 +67,16 @@ test "names of files" {
     assert value(send(p, "plan", "{}"), "file") == r#""Speed rage - Short 1080p.mp4""# && value(send(p, "plan", r#"{"as":"webm","name":"final/cut"}"#), "file") == r#""final-cut.webm""#
 }
 
+test "a film without a name says so in the language of the page" {
+    let p = podcast()
+    p.metadata.name = "Untitled"
+    assert value(send(p, "plan", r#"{"lang":"id"}"#), "file") == r#""Tanpa judul 1080p.mp4""# && value(send(p, "plan", "{}"), "file") == r#""Untitled 1080p.mp4""#
+    p.metadata.name = " "
+    assert value(send(p, "plan", r#"{"lang":"id"}"#), "file") == r#""Tanpa judul 1080p.mp4""#
+    p.metadata.name = "Podcast"
+    assert value(send(p, "plan", r#"{"lang":"id"}"#), "file") == r#""Podcast 1080p.mp4""#
+}
+
 test "a GIF goes by its width, and has no sound" {
     let wide = project.Size { width: 1920.0, height: 1080.0 }
     assert gif_output(wide, 480.0) == Output { width: 480.0, height: 270.0, scale: 0.25 }

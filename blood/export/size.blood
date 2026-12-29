@@ -110,9 +110,16 @@ priv const DEVICES: [str; 22] = [
     "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 ]
 
+/// The name of the project, for a file. One that nobody gave a name says so in the language of the page, `lang`.
+priv fn title_of(p: project.Project, lang: Option<str>) -> str {
+    let name = p.metadata.name.trim()
+    if !name.is_empty() && name != "Untitled" { return name.clone() }
+    if lang is .Some(set) && set == "id" { "Tanpa judul" } else { "Untitled" }
+}
+
 /// What a file is called: the project, the scene when it is not the main one, the part, and the size.
-priv fn file_name(p: project.Project, s: project.Scene, part: Part, size: str) -> str {
-    let name = if p.metadata.name.trim().is_empty() { "Untitled" } else { p.metadata.name.trim() }
+priv fn file_name(p: project.Project, s: project.Scene, part: Part, size: str, lang: Option<str>) -> str {
+    let name = title_of(p, lang)
     if !s.is_main && !s.name.trim().is_empty() { name = "${name} - ${s.name.trim()}" }
     if !part.is_all { name = "${name} - ${clock_name(part.from)}-${clock_name(part.to)}" }
     if !size.is_empty() && !name.lower().contains(size.lower()) { name = "${name} ${size}" }

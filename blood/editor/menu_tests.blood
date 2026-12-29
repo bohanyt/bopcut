@@ -32,3 +32,30 @@ test "the menu closes with Escape or when the page says so, and Split is off awa
     p.says("menu", "close")
     assert p.app.menu is .None
 }
+
+test "the menu of a caption turns off that clips stick to the words of its track" {
+    let said = "$TEXT,\"params\":{\"content\":\"one two\"},\"caption\":{\"words\":[{\"text\":\"one\",\"start\":0,\"end\":0.5},{\"text\":\"two\",\"start\":0.5,\"end\":1}]}"
+    let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [track_json("t", "", "text", [clip_json(3, "words", said, 0, 9000)])], track_json("m", "", "video", [clip_json(1, "one", video("m1"), 0, 4000)]), [])]))
+    p.right_click(clip(0, 3))
+    p.command("words")
+    assert p.app.settings.wordless.contains("t")
+    p.right_click(clip(0, 3))
+    p.command("words")
+    assert p.app.settings.wordless.is_empty()
+    // A clip without words has no such line.
+    p.right_click(clip(1, 1))
+    assert !p.app.lay_out().menu.any({ one => one.key == "words" })
+}
+
+test "a text is kept as a template from its menu, which asks for a name where the templates are" {
+    let p = open()
+    p.right_click(clip(0, 5))
+    assert !p.app.lay_out().menu.any({ one => one.key == "template" })
+    p.says("menu", "close")
+    p.tell("{\"kind\":\"known\",\"field\":\"templates\",\"json\":\"[]\"}")
+    p.right_click(clip(0, 5))
+    p.command("template")
+    assert p.app.lay_out().open == "text" && p.app.lay_out().focus == "part saveTemplate"
+    p.right_click(clip(1, 1))
+    assert !p.app.lay_out().menu.any({ one => one.key == "template" })
+}

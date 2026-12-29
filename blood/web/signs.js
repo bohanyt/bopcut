@@ -30,6 +30,7 @@ const SIGNS = {
 	"close-gaps": { line: GAP },
 	"close-gaps-off": { line: GAP + SLASH },
 	note: { line: "M4.5 2.5h7v8.2L8 13.5l-3.5-2.8z" },
+	range: { line: "M3 3v10M13 3v10M3 8h10" },
 	undo: { line: "M5.5 3.2 2.5 6.2l3 3M2.5 6.2H9.2a3.4 3.4 0 0 1 0 6.8H6" },
 	redo: { line: "M10.5 3.2l3 3-3 3M13.5 6.2H6.8a3.4 3.4 0 0 0 0 6.8H10" },
 	"zoom-in": {

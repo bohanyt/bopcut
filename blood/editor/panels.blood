@@ -125,13 +125,18 @@ pub fn Editor.settings_tabs(s: Editor) -> Vec<Part> {
     out
 }
 
-/// The tabs of the settings in their order: for a sound the first is Sound.
+/// The tabs of the settings in their order: for a sound the first is Sound, for a transition the effects, where it is.
 priv fn Editor.tabs_beside(s: Editor) -> Vec<shell.Tab> {
     let all = shell.tabs_in(s.settings.kind, .Settings)
-    if !s.picks_sounds() { return all }
-    let first = [one.clone() for one in all if one.feature == "sound"]
-    first.append_move([one.clone() for one in all if one.feature != "sound"])
+    let front = if s.picks_sounds() { "sound" } else if s.picks_transitions() { "looks" } else { return all }
+    let first = [one.clone() for one in all if one.feature == front]
+    first.append_move([one.clone() for one in all if one.feature != front])
     first
+}
+
+priv fn Editor.picks_transitions(s: Editor) -> bool {
+    for id in s.picked.items_view() { if s.scene().clip(id) is .Some(c) { if c.links.transition_of.is_none() { return false } } }
+    !s.picked.is_empty()
 }
 
 priv fn Editor.picks_sounds(s: Editor) -> bool {
@@ -155,6 +160,16 @@ fn Editor.panel_did(mut s: Editor, d: Did) {
     if s.sliding { s.drop_step() }
     s.sliding = false
     if d.does != "press" && d.does != "typed" { return }
+    // It stands beside the animation that types.
+    if d.feature == "animation" && d.does == "press" && d.key == "typing" {
+        s.panel_did(Did { place: d.place.clone(), feature: "sound", does: d.does.clone(), key: d.key.clone(), text: "", held: false })
+        return
+    }
+    // The recorder stands in the tab of the sounds.
+    if d.feature == "sound" && d.does == "press" && d.key == "takeAgain" {
+        s.tab = "sound"
+        s.open_drawer(.Bin)
+    }
     // This quick tool waits for a click in the picture.
     if d.feature == "moments" && d.key == "tool:face" {
         let ids = s.picked.items()

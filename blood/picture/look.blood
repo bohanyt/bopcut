@@ -148,6 +148,31 @@ priv fn seen_by(hand: Hand, place: Place, canvas: project.Size) -> Place {
     at
 }
 
+/// How large a clip that fills the frame at scale 1 has to be so that its edges stay out of it while it is held by hand:
+/// 1.08 is 8 percent larger. It looks at up to 900 moments of the clip, and adds one percent for those between them.
+pub fn zoom_for_hand(c: project.Clip, canvas: project.Size) -> f64 {
+    let (half_w, half_h) = (canvas.width / 2.0, canvas.height / 2.0)
+    let long = c.duration.to_seconds()
+    if !(half_w > 0.0 && half_h > 0.0 && long > 0.0) { return 1.0 }
+    let count = std.num.clamp(std.f64.ceil(long * 30.0).to_i64(), 1, 900)
+    let lens = lens_of(canvas)
+    let most = 0.0
+    for i in 0..count + 1 {
+        let hand = hand_at(c.params, long * i.to_f64() / count.to_f64())
+        let x = lens * std.f64.tan(radians(hand.turn))
+        let y = lens * std.f64.tan(radians(hand.up))
+        let (cos, sin) = (std.f64.cos(radians(hand.roll)), std.f64.sin(radians(hand.roll)))
+        // The corners of the frame, seen from the clip: `seen_by` the other way round.
+        for (right, down) in [(half_w, half_h), (half_w, -half_h), (-half_w, half_h), (-half_w, -half_h)] {
+            let (dx, dy) = (right + x, down - y)
+            let far = std.f64.max(std.f64.abs(dx * cos - dy * sin) / half_w, std.f64.abs(dx * sin + dy * cos) / half_h)
+            most = std.f64.max(most, far / std.f64.exp(hand.near))
+        }
+    }
+    if most <= 1.0001 { return 1.0 }
+    std.f64.ceil((most + 0.01) * 100.0) / 100.0
+}
+
 /// What belongs to the picture that is shown, not to the moment: what is cut away of it, and how it is kept steady.
 priv struct OfPicture { cut: Option<project.Params>, still: Option<Still> }
 

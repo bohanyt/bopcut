@@ -2,7 +2,13 @@
 namespace editor
 
 /// A mark that the pointer holds, and the time it had. Every move is worked out from there, as with `Drag`.
-struct HeldNote { id: str, x: f32, from: i64, changed: bool = false, open: bool = false }
+/// `length` is there when the end of its span is held: how long that was.
+struct HeldNote { id: str, x: f32, from: i64, length: Option<i64> = .None, changed: bool = false, open: bool = false }
+
+/// The key under which the page sends a box that was drawn for the selected note.
+const NOTE_BOX: str = "note box"
+/// How long a span is that nobody gave an end.
+const NOTE_SPAN: i64 = 2 * SECOND
 
 /// The selected note. Notes go by their `key`, which an old one without an id has as well.
 pub fn Editor.picked_note(s: Editor) -> Option<view project.Note> { s.scene().note(s.noted ?? return .None) }
@@ -40,18 +46,36 @@ priv fn draw_note(s: Editor, n: project.Note, id: str, w: f32, mut v: ui.View<Ms
         }
         let from = std.num.max(x + th.note_w, 0.0)
         if end > from {
-            v.col("span", ui.Box { w: px(end - from), h: .Fill, justify: .End }) { mut v =>
+            let is_whole = s.x_of(n.time.ticks + (n.duration ?? tempo.Time.ZERO).ticks) <= w
+            // The end can be held on both sides of its mark, but never over the note itself.
+            let before = if is_whole { std.num.min(end - from, th.note_w) } else { 0.0 }
+            v.col("span", ui.Box { w: px(end - from - before), h: .Fill, justify: .End }) { mut v =>
                 v.rect("line", ui.Box { h: px(th.note_line), style: v.style(ui.Style { bg: .Some(color) }) })
+            }
+            if n.duration.is_some() && is_whole {
+                v.row("end", ui.Box { w: px(before + th.note_w), h: .Fill, align: .End, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) }) { mut v =>
+                    v.rect("line", ui.Box { w: px(before), h: px(th.note_line), style: v.style(ui.Style { bg: .Some(color) }) })
+                    v.rect("sign", ui.Box { w: px(th.note_line), h: px(th.note_h), style: v.style(ui.Style { bg: .Some(color), radius: 1.0 }) })
+                }
+                v.decorative()
+                v.on_input({ move e => note_end_input(s, id, move e) })
             }
         }
     }
 }
 
 priv fn note_input(s: Editor, id: str, move e: ui.InputEvent) -> ui.Reply<Msg> {
-    let held = if s.held_note is .Some(n) { n.id == id } else { false }
+    hold_note(s, id, false, move e)
+}
+
+/// The end of a span.
+priv fn note_end_input(s: Editor, id: str, move e: ui.InputEvent) -> ui.Reply<Msg> { hold_note(s, id, true, move e) }
+
+priv fn hold_note(s: Editor, id: str, end: bool, move e: ui.InputEvent) -> ui.Reply<Msg> {
+    let held = if s.held_note is .Some(n) { n.id == id && n.length.is_some() == end } else { false }
     let x = e.rect.x + e.x
     match e.kind {
-        .Down { button, .. } if button == ui.Button.Left => .Send(.GrabNote { id: id.clone(), x })
+        .Down { button, .. } if button == ui.Button.Left => .Send(.GrabNote { id: id.clone(), x, end })
         .Move if held => .Send(.NoteTo(x))
         .Up { .. } if held => .Send(.DropNote)
         .Cancel if held => .Send(.LeaveNote)
@@ -100,16 +124,69 @@ fn Editor.resolve_note(mut s: Editor) {
     s.settle(if done { "Note done" } else { "Open note again" }, move edits)
 }
 
+/// Whether the selected note is about a span, and about a part of the picture.
+fn Editor.note_spans(s: Editor) -> bool { if s.picked_note() is .Some(n) { n.duration.is_some() } else { false } }
+fn Editor.note_points_at(s: Editor) -> bool { if s.picked_note() is .Some(n) { n.area.is_some() } else { false } }
+
+/// Makes the selected note one about a span, up to the playhead when that is after it, or to the mark of the end, or one
+/// about its moment again.
+fn Editor.span_note(mut s: Editor) {
+    let id = s.noted.clone() ?? return
+    let from = if s.picked_note() is .Some(n) { n.time.ticks } else { return }
+    let spans = s.note_spans()
+    let out = if s.marks.scene == s.scene().id && s.marks.to is .Some(to) { to.ticks } else { 0 }
+    let length = if s.playhead > from { s.playhead - from } else if out > from { out - from } else { NOTE_SPAN }
+    let edits = try timeline.stretch_note(s.scene(), timeline.How.of(s.work.project), id, if spans { .None } else { .Some(time(length)) })
+    s.settle(if spans { "Note on a moment" } else { "Note on a range" }, move edits)
+}
+
+/// The box of the selected note: the page asks for one, which comes back as `NOTE_BOX`, or it is taken away.
+fn Editor.box_note(mut s: Editor) {
+    let id = s.noted.clone() ?? return
+    if !s.note_points_at() { s.ask_page("box"); return }
+    let edits = try timeline.point_note(s.scene(), id, .None)
+    s.settle("Remove box of a note", move edits)
+}
+
+/// A box was drawn: "x y x y", two corners in shares of the picture.
+fn Editor.note_boxed(mut s: Editor, text: str) {
+    let id = s.noted.clone() ?? return
+    let at: Vec<f64> = []
+    for part in std.text.split(text, " ") { at.push(std.num.parse_f64(part) catch { std.Malformed { .. } => return }) }
+    if at.len() != 4 { return }
+    let left = std.num.min(at[0], at[2])
+    let top = std.num.min(at[1], at[3])
+    let edits = try timeline.point_note(s.scene(), id, .Some([left, top, std.num.max(at[0], at[2]) - left, std.num.max(at[1], at[3]) - top]))
+    s.settle("Note on a box", move edits)
+}
+
+/// The box of the selected note while the playhead is in its time, as "x y width height" in shares of the picture, or "".
+fn Editor.boxed(s: Editor) -> str {
+    let n = s.picked_note() ?? return ""
+    let area = n.area.clone() ?? return ""
+    let from = s.on_frame(n.time.ticks)
+    let at = s.on_frame(s.playhead)
+    if at < from || at > s.on_frame(n.time.ticks + (n.duration ?? tempo.Time.ZERO).ticks) { return "" }
+    "${area.number("x") ?? 0.0} ${area.number("y") ?? 0.0} ${area.number("width") ?? 1.0} ${area.number("height") ?? 1.0}"
+}
+
 fn Editor.delete_note(mut s: Editor) {
     let id = std.mem.take(mut s.noted) ?? return
     let edits = try timeline.remove_note(s.scene(), id)
     s.settle("Delete note", move edits)
 }
 
-fn Editor.grab_note(mut s: Editor, id: str, x: f32) {
-    let from = if s.scene().note(id) is .Some(n) { n.time.ticks } else { return }
+fn Editor.grab_note(mut s: Editor, id: str, x: f32, end: bool) {
+    let (from, long) = if s.scene().note(id) is .Some(n) { (n.time.ticks, (n.duration ?? tempo.Time.ZERO).ticks) } else { return }
     s.pick_note(id)
-    s.held_note = .Some(HeldNote { id: id.clone(), x, from })
+    s.held_note = .Some(HeldNote { id: id.clone(), x, from, length: if end { .Some(long) } else { .None } })
+}
+
+/// The edits that put what is held of a note at this time.
+priv fn Editor.note_taken(s: Editor, held: HeldNote, to: i64) -> Vec<project.Edit> fails { timeline.Refusal } {
+    let how = timeline.How.of(s.work.project)
+    if held.length.is_some() { return timeline.stretch_note(s.scene(), how, held.id, .Some(time(std.num.max(to - held.from, 1))))? }
+    timeline.move_note(s.scene(), how, held.id, time(to))?
 }
 
 /// Takes the held mark to the pointer. It stays in view, as the toolkit sends nothing more to a mark that isn't drawn.
@@ -118,13 +195,16 @@ fn Editor.note_to(mut s: Editor, x: f32) {
     // A press can end in a move by nothing.
     if !held.changed && x == held.x { s.held_note = .Some(move held); return }
     if !held.open {
-        s.open_step("Move note")
+        s.open_step(if held.length.is_some() { "Note on a range" } else { "Move note" })
         held.open = true
     }
     if held.changed { s.step_again([]) catch { why => { s.note = why.message(); return } } }
     let last = std.num.max(s.scroll, s.scroll + s.ticks(tracks_w(s) - s.theme.note_w))
-    let to = std.num.clamp(held.from + s.ticks(x - held.x), std.num.max(s.scroll, 0), std.num.max(last, 0))
-    let edits = timeline.move_note(s.scene(), timeline.How.of(s.work.project), held.id, time(to)) catch { why => { s.note = why.message(); return } }
+    let was = held.from + (held.length ?? 0)
+    let to = std.num.clamp(was + s.ticks(x - held.x), std.num.max(s.scroll, 0), std.num.max(last, 0))
+    // An end stops at the playhead, and never comes before the note.
+    if held.length.is_some() && std.num.max(to - s.playhead, s.playhead - to) < s.ticks(SNAP_PT) { to = s.playhead }
+    let edits = s.note_taken(held, to) catch { why => { s.note = why.message(); return } }
     held.changed = !edits.is_empty()
     if held.changed { s.step_again(edits) catch { why => { s.note = why.message(); held.changed = false } } }
     s.held_note = .Some(move held)

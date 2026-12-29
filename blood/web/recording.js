@@ -40,7 +40,11 @@ export function recordVoices(view) {
 			throw Error("The film does not start");
 		},
 		stop: () => void send({ kind: "pause" }),
-		seek: (at, scene) => void send({ kind: "go", scene, at: Math.round(at * SECOND) }),
+		async seek(at, scene = where().scene) {
+			send({ kind: "go", scene, at: Math.round(at * SECOND) });
+			// It is there with the next frame.
+			for (let i = 0; i < 50 && Math.abs(report().playhead / SECOND - at) > 0.001; i++) await later(10);
+		},
 		mute: (on) => view.mute(on),
 		async send(project, { do: name, ...fields }) {
 			own(project);

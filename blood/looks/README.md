@@ -45,7 +45,7 @@ For a thing that moves, `"follow":true` answers `"needs":["path"]` as `place.fol
 
 | Part | What it does | Test |
 |---|---|---|
-| Bin: search, tiles for filters, `.cube` files, effects, transitions | On the selected clips. Without one an effect is a layer of 3 s at the playhead, a filter goes on the clip there, a transition to the nearest cut | the bin has tiles; a tile goes on the selected clips |
+| Bin: search, tiles for filters, `.cube` files, effects, transitions | On the selected clips. Without one an effect is a layer of 3 s at the playhead, a filter goes on the clip there, a transition to the nearest cut | the bin has tiles; a transition plays on its tile under the pointer, and is selected once it is there, so that its settings show and Delete takes it away; a tile goes on the selected clips |
 | A tile let go over the timeline (`drop`) | On the clip under it, or at the nearest cut of the track | a tile let go over the timeline |
 | Filter, and the list of effects: settings, keyframes, on, earlier, later, remove | `look`, `effect`, `switch`, `order`, `remove`, and `animation` for keyframes. The effects of a filter are listed once somebody changed one | the effects of a clip; a look, and the sliders for colors |
 | This look for the whole track; same look as the first one | `copy`. Locked clips stay | the look of a clip goes to others |

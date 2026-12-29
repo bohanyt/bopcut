@@ -156,6 +156,12 @@ async function take(b, seconds = 2, level = 0.1) {
 	await take(b);
 	await b.press("keep");
 	same("the same from a clip", b.sent.again, "c-v1");
+	// The playhead is somewhere else by now.
+	await b.recorder.do({ do: "again", value: "c-v1", ticks: 240_000 });
+	await b.speak(0.5);
+	await take(b);
+	await b.press("keep");
+	same("from where the clip begins", [b.sent.again, b.sent.at, b.log.includes("seek 2")], ["c-v1", 2, true]);
 }
 {
 	const b = bench();

@@ -35,13 +35,13 @@ priv fn write(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let work = Work { p, files, media, reader, pace: pace_of(p.settings.fps) }
     let out = Out {}
     out.xml.raw("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE xmeml>\n<xmeml version=\"5\">")
-    let name = title_of(p, s)
+    let lang = lang_of(ask)
+    let name = title_of(p, s, lang)
     put_scene(work, s, .None, [], "sequence-main", name, mut out)
     out.xml.raw("</xmeml>\n")
     let back = p.settings.background
     let is_plain = back.text("type") != .Some("blur") && (back.text("color") ?? "#000000").lower() == "#000000"
     if !is_plain { leave(mut out.left, "background", "") }
-    let lang = lang_of(ask)
     let v = feature.Values.new()
     v.text("for", if reader == .Premiere { "premiere" } else { "resolve" })
     let called = "${safe_name(name)} ${if reader == .Premiere { "premiere" } else { "resolve" }}"
@@ -67,8 +67,10 @@ priv fn next_step(reader: Reader, lang: str) -> str {
     }
 }
 
-priv fn title_of(p: project.Project, s: project.Scene) -> str {
-    let name = if p.metadata.name.trim().is_empty() { "Untitled" } else { p.metadata.name.trim() }
+priv fn title_of(p: project.Project, s: project.Scene, lang: str) -> str {
+    let own = p.metadata.name.trim()
+    let has_name = !own.is_empty() && own != "Untitled"
+    let name = if has_name { own } else if lang == "id" { "Tanpa judul" } else { "Untitled" }
     if s.is_main || s.name.trim().is_empty() { name.clone() } else { "${name} - ${s.name.trim()}" }
 }
 

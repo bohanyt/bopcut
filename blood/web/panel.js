@@ -11,6 +11,7 @@ import { openHalves } from "./halves.js";
 import { heard, listen } from "./listen.js";
 import { media } from "./media.js";
 import { pictures } from "./draw/pictures.js";
+import { modelPicture } from "./model-picture.js";
 import { pick, setChanging, showArea, stopPicking } from "./over.js";
 import { showPose } from "./posing.js";
 import { placeOf } from "./placed.js";
@@ -18,7 +19,7 @@ import { slid, stepAt } from "./scale.js";
 import { sign } from "./signs.js";
 import { downPart } from "./sound/down.js";
 import { paintShape } from "./tile-shapes.js";
-import { tried } from "./tried.js";
+import { playedOf, tried } from "./tried.js";
 import { isWatched, watch } from "./watch.js";
 import { say } from "./words.js";
 
@@ -220,16 +221,18 @@ export function panelIn(box, surface, act) {
 		for (const { part, set } of shown) if (part) set?.(part);
 	}
 
-	/** Brings a part to the top of what can be seen, unfolded and out of what is folded. */
+	/** Brings a part to the top of what can be seen, unfolded and out of what is folded; a field gets the keys. Answers whether it is here. */
 	function reveal(key) {
 		const at = shown.findIndex(({ part }) => part?.key === key);
-		if (at < 0) return;
+		if (at < 0) return false;
 		const outer = shown.slice(0, at + 1).findLast(({ part }) => part?.kind === "more" || part?.kind === "end");
 		if (outer?.part.kind === "more") {
 			unfold(of, outer.part.key);
 			outer.fold();
 		}
 		shown[at].element?.scrollIntoView({ block: "start" });
+		if (shown[at].part.kind === "field") shown[at].element?.querySelector("input")?.focus({ preventScroll: true });
+		return true;
 	}
 
 	/** The pictures of tiles come one after the other, as those of the film strips do (film.js). */
@@ -820,6 +823,9 @@ function drawSample(word, label, look) {
 /** What a file without a film strip is drawn as. */
 const DRAWINGS = { image: "image", lut: "effect", model: "model" };
 
+/** Milliseconds from one picture of a transition that plays to the next. */
+const EACH = 80;
+
 /** The tiles that can be seen: only those get a picture of what they do. */
 const inView = new WeakSet();
 const watcher = new IntersectionObserver((seen) => {
@@ -846,6 +852,27 @@ function tile({ key, twice = key, media: id, drag, draws, shape, letters, pictur
 	/** What a press on it does is tried on a picture, where nothing else shows it. */
 	const isTried = !id && drag && !draws && !shape && !letters && !address;
 	if (isTried) watcher.observe(element);
+	/** The pointer is on a transition: it plays there. */
+	let plays = 0;
+	const isCut = isTried && key.startsWith("cut:");
+	function play(at) {
+		if (!plays || !element.isConnected) return void (plays = 0);
+		const all = playedOf(feature, key);
+		if (all?.length) show(all[at % all.length]);
+		plays = setTimeout(() => play(all?.length ? at + 1 : 0), EACH);
+	}
+	element.addEventListener("pointerenter", ({ pointerType }) => {
+		if (!isCut || plays || pointerType === "touch" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+		plays = -1;
+		play(0);
+	});
+	element.addEventListener("pointerleave", () => {
+		if (!plays) return;
+		clearTimeout(plays);
+		plays = 0;
+		const found = tried(feature, key);
+		if (found) show(found);
+	});
 	if (address) {
 		const own = new Image();
 		own.onload = () => show(own);
@@ -893,6 +920,15 @@ function tile({ key, twice = key, media: id, drag, draws, shape, letters, pictur
 			}
 			const file = media.get(id);
 			const film = file?.film;
+			if (file?.what === "model") {
+				watcher.observe(element);
+				const found = inView.has(element) && modelPicture(file);
+				if (found && drawn !== file.url) {
+					drawn = file.url;
+					show(found);
+				}
+				if (drawn === file.url) return;
+			}
 			if (!film?.count) {
 				const found = isTried && !sound && (inView.has(element) || drawn === "tried") ? tried(feature, key) : null;
 				if (found) {

@@ -27,7 +27,12 @@ function clip(id, mediaId, start) {
 	return { id, type: "image", name: "", mediaId, startTime: start * TICKS, duration: 2 * TICKS, trimStart: 0, trimEnd: 0, params: {} };
 }
 
-/** By feature and key: the picture, or null where a press shows nothing. */
+/** A transition is played from here on, in so many pictures: a little of both clips is seen beside the half second it takes. */
+const FROM = 1.7;
+const TO = 2.7;
+const PICTURES = 14;
+
+/** By feature and key: the picture, or null where a press shows nothing. With "played " before: the pictures of a transition. */
 let made = new Map();
 let of = -1;
 let asked = [];
@@ -46,10 +51,19 @@ export function tried(feature, key) {
 		made = new Map();
 		asked = [];
 	}
-	const name = `${feature} ${key}`;
+	return wanted(`${feature} ${key}`, { feature, key });
+}
+
+/** The pictures of a transition from one clip to the next, before those of other tiles. Undefined while they are on their way. */
+export function playedOf(feature, key) {
+	return wanted(`played ${feature} ${key}`, { feature, key, plays: true });
+}
+
+function wanted(name, what) {
 	if (made.has(name)) return made.get(name);
 	if (still?.draws && !asked.some((one) => one.name === name)) {
-		asked.push({ name, feature, key });
+		// The first one may be at work.
+		asked.splice(what.plays ? 1 : asked.length, 0, { name, ...what });
 		if (!working) work();
 	}
 	return undefined;
@@ -95,9 +109,9 @@ async function work() {
 			}
 			left = KEPT;
 			await quiet();
-			const { name, feature, key } = asked[0] ?? {};
+			const { name, feature, key, plays } = asked[0] ?? {};
 			if (!name || of !== project) continue;
-			made.set(name, await pictureOf(film, feature, key).catch(() => null));
+			made.set(name, await pictureOf(film, feature, key, plays).catch(() => null));
 			asked = asked.filter((one) => one.name !== name);
 			wake();
 		}
@@ -114,18 +128,26 @@ async function work() {
 	}
 }
 
-async function pictureOf(film, feature, key) {
+/** One picture, or with `plays` all those of a transition: null when it is none. */
+async function pictureOf(film, feature, key, plays = false) {
 	film.tell({ kind: "back", scene: "s", playhead: MEETS * TICKS, scroll: 0, down: 0, zoom: 0, picked: ["b"], marked: "", from: -1, to: -1 });
 	const before = film.now("revision");
 	film.tell({ kind: "panel", place: "bin", feature, does: "press", key, text: "", held: false });
 	if (film.now("revision") === before) return null;
 	try {
-		const seconds = /"transition/.test(film.text()) ? MEETS : MIDDLE;
-		const drawn = await still.still({ film, seconds, width: WIDE, height: HIGH });
-		const kept = Object.assign(document.createElement("canvas"), { width: WIDE, height: HIGH });
-		kept.getContext("2d").drawImage(drawn, 0, 0);
-		drawn.close();
-		return kept;
+		const isCut = /"transition/.test(film.text());
+		if (plays && !isCut) return null;
+		const drawnAt = async (seconds) => {
+			const drawn = await still.still({ film, seconds, width: WIDE, height: HIGH });
+			const kept = Object.assign(document.createElement("canvas"), { width: WIDE, height: HIGH });
+			kept.getContext("2d").drawImage(drawn, 0, 0);
+			drawn.close();
+			return kept;
+		};
+		if (!plays) return await drawnAt(isCut ? MEETS : MIDDLE);
+		const all = [];
+		for (let i = 0; i < PICTURES; i++) all.push(await drawnAt(FROM + ((TO - FROM) * i) / PICTURES));
+		return all;
 	} finally {
 		film.tell({ kind: "press", part: "bar", key: "undo" });
 	}

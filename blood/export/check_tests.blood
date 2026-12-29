@@ -180,6 +180,20 @@ test "a text that is too large gets a size, and a measured one its real one" {
     assert send(p, "check", r#"{"texts":[1]}"#) == "\"texts\" is how large texts are, in pixels of the frame: {\"texts\":{\"cap-1\":[820,120]}}."
 }
 
+/// 15 letters from this place on: 540 wide in a frame of 1280.
+priv fn from_place(x: f64) -> project.Project {
+    let c = words("line", "Your title here", 0.0, 2.0, x, 0.0)
+    c.params.set("fontSize", .Number(9.0))
+    c.params.set("textAlign", .Text("left"))
+    film(1280.0, 720.0, [video("a", 0.0, 2.0)], [move c], [])
+}
+
+test "a text aligned to the left begins at its place" {
+    assert found(from_place(-576.0), "{}") == "nothing" && found(from_place(300.0), "{}") == "text-outside 0-2 line"
+    // Moved so that it ends with some room at the edge.
+    assert told(from_place(300.0), "{}").contains("\"x\":49,")
+}
+
 test "captions on top of each other" {
     let p = film(640.0, 360.0, [video("a", 0.0, 6.0)], [caption("one", "Hello there", 0.0, 3.0), caption("two", "General", 2.0, 2.0), words("title", "Part one", 0.0, 6.0, 0.0, -100.0)], [])
     assert found(p, "{}") == "captions-over 2-3 two"

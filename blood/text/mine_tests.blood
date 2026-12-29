@@ -123,7 +123,7 @@ test "the bin keeps the selected clips, places a template and takes it away" {
     let said = send_with(mut c, "typed", r#"{"place":"bin","clips":["name","plate"],"at":0,"key":"saveTemplate"}"#, "Harga")
     let file = file_in(said)
     assert said.starts_with(r#"{"template":"own:harga""#)
-    assert shown(c, "{\"clips\":[],\"at\":0,\"templates\":${listed("harga", file)}}").contains("|button template:own:harga=|button template:margin-name=|")
+    assert shown(c, "{\"clips\":[],\"at\":0,\"templates\":${listed("harga", file)}}").contains("|text mine=title|button template:own:harga=|more more=|button template:margin-name=|")
     assert send(mut c, "press", "{\"place\":\"bin\",\"clips\":[],\"at\":0,\"key\":\"template:own:harga\",\"template_file\":${file}}").starts_with("ok")
     assert send(mut c, "press", "{\"place\":\"bin\",\"clips\":[],\"at\":0,\"key\":\"forget-template:own:harga\",\"template_file\":${file}}").contains(r#""keep_template":{"id":"harga","file":null}"#)
 }

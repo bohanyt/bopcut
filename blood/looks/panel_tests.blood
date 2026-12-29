@@ -74,6 +74,9 @@ test "a tile goes on the selected clips, or where the playhead is" {
     assert layers.len() == 1
     assert pressed(mut c, "", "look:warm") == "ok Change look" && look_now(clip(c, "one")) == "warm"
     let near = message(c.project, "press", r#"{"place":"bin","clips":[],"at":900000,"key":"cut:wipe"}"#)
+    // It is selected, also as the first of its track.
+    let .Does { values: chosen, .. } = near else { return assert false }
+    assert chosen.starts_with("{\"select\":[\"")
     assert done(mut c, near) == "ok Set transition" && parts(c) == "Transitions: card~wipe"
 }
 

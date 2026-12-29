@@ -7,7 +7,7 @@ priv const FOR_GIF: [str; 6] = ["width", "fps", "colors", "loop", "limit", "pace
 priv const FOR_SOUND: [str; 2] = ["loudness", "subtitles"]
 
 priv fn make_plan(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
-    check_names(ask, "as size fps quality bitrate preview sound loudness subtitles from to width colors loop name title media allowMissing limit pace")?
+    check_names(ask, "as size fps quality bitrate preview sound loudness subtitles from to width colors loop name title media allowMissing limit pace lang")?
     let kind = text_in(ask, "as")? ?? "mp4"
     match kind {
         "mp4" | "webm" => refuse_others(ask, FOR_GIF, FOR_VIDEO, "is for a GIF. Send \"as\":\"gif\" with it, or leave it out: a video goes by \"size\"")?,
@@ -108,7 +108,7 @@ priv fn make_plan(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
     if !credits.is_empty() { v.text("credits", std.text.join(credits, "\n")) }
     v.number("bytes", std.f64.round(bytes))
     let own = text_in(ask, "name")? ?? ""
-    let name = "${if own.trim().is_empty() { file_name(p, s, part, label) } else { safe_name(own) }}.${kind}"
+    let name = "${if own.trim().is_empty() { file_name(p, s, part, label, text_in(ask, "lang")?) } else { safe_name(own) }}.${kind}"
     v.text("file", name)
     .Says { values: v.done(), text: "${name}: ${said}, about ${bytes_text(bytes)}" }
 }

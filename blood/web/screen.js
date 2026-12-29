@@ -10,7 +10,7 @@ import { ear, onHeardOtherwise } from "./sound/ear.js";
 import * as drawer from "./sources/show.js";
 import { space3d } from "./space/source.js";
 import { tellSizes } from "./wants.js";
-import { say } from "./words.js";
+import { say, titleOf } from "./words.js";
 
 /** Finer than this no screen of today needs the preview. */
 const SHARPEST = 3;
@@ -120,7 +120,7 @@ export class Screen {
 		if (stops) this.pause();
 		if (state.playing && !this.#plays) this.#play(show, seconds);
 		else if (jumped || stops) show.at(seconds);
-		const now = `${state.revision}/${state.path}`;
+		const now = `${state.revision}/${state.path}/${state.cut}`;
 		if (now !== this.#seen) {
 			this.#seen = now;
 			show.changed();
@@ -274,7 +274,7 @@ export class Screen {
 
 	/** Gives the person the picture under the playhead, as large as the film. */
 	async saveFrame() {
-		const { bytes, type, name, notes } = await this.#show.save({ name: JSON.parse(projectText()).metadata?.name });
+		const { bytes, type, name, notes } = await this.#show.save({ name: titleOf(JSON.parse(projectText()).metadata?.name) });
 		saveAs(new Blob([bytes], { type }), name);
 		return [name, ...notes.map(({ problem }) => problem)].join("  ");
 	}

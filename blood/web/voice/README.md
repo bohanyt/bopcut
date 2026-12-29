@@ -21,7 +21,7 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 |---|---|
 | `place()` | `{ project, scene, at, lines, script }`: the scene that is open, the playhead in seconds. `lines` is `{ first, last }`, the codes of the lines of a script on screen, and `script` its text, when there is one |
 | `play()` | Plays from the playhead. `{ at, latency }`: when it began (`Date.now()`), and after how many seconds a person sees and hears it |
-| `stop()`, `seek(at, scene)` | |
+| `stop()`, `seek(at, scene)` | Without a scene in the one that is open |
 | `mute(on)` | The preview is silent while somebody speaks, and then as it was |
 | `send(project, message)` | A message of `sound`, with what the server gives (`/given`). Answers its values |
 | `files(project)` | `[{ id, name }]` of the bin |

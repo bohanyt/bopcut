@@ -3,7 +3,8 @@
 namespace export
 
 /// Where a text is on the frame, in pixels from the top left.
-priv struct Box { clip: str, words: str, from: tempo.Time, to: tempo.Time, left: f64, top: f64, right: f64, bottom: f64, size: f64, is_caption: bool }
+/// The box of a text, and how far its middle is from the place of its clip.
+priv struct Box { clip: str, words: str, from: tempo.Time, to: tempo.Time, left: f64, top: f64, right: f64, bottom: f64, size: f64, is_caption: bool, aside: (f64, f64) }
 
 priv fn area_of(b: Box) -> f64 { std.f64.max(b.right - b.left, 0.0) * std.f64.max(b.bottom - b.top, 0.0) }
 
@@ -38,12 +39,16 @@ priv fn box_of(look: Look, c: project.Clip) -> Option<Box> {
     let (across, down) = (std.f64.cos(turn).abs(), std.f64.sin(turn).abs())
     let wide = width * across + height * down
     let high = width * down + height * across
-    let x = look.frame.width / 2.0 + middle_of(c, "transform.positionX", 0.0)
-    let y = look.frame.height / 2.0 + middle_of(c, "transform.positionY", 0.0)
+    // The place of a text is its left edge when it is aligned to the left, and its right edge when to the right.
+    let aside = match c.params.text("textAlign") ?? "center" { "left" => width / 2.0, "right" => 0.0 - width / 2.0, _ => 0.0 }
+    let aside_x = aside * std.f64.cos(turn)
+    let aside_y = aside * std.f64.sin(turn)
+    let x = look.frame.width / 2.0 + middle_of(c, "transform.positionX", 0.0) + aside_x
+    let y = look.frame.height / 2.0 + middle_of(c, "transform.positionY", 0.0) + aside_y
     // A file can have any numbers.
     if !(x + y + wide + high).is_finite() { return .None }
     .Some(Box {
-        clip: c.id.clone(), words: opening_of(words), from: c.start, to: c.end(), size, is_caption: is_caption(c)
+        clip: c.id.clone(), words: opening_of(words), from: c.start, to: c.end(), size, is_caption: is_caption(c), aside: (aside_x, aside_y)
         left: x - wide / 2.0, right: x + wide / 2.0, top: y - high / 2.0, bottom: y + high / 2.0
     })
 }
@@ -154,8 +159,8 @@ priv fn misplaced(frame: project.Size, b: Box) -> Option<Misplaced> {
 priv fn misplaced_line(b: Box, m: Misplaced, more: u64) -> str {
     let set: Vec<str> = []
     if m.size is .Some(n) { set.push("\"size\":${num(n)}") }
-    if m.x is .Some(n) { set.push("\"x\":${num(std.f64.round(n))}") }
-    if m.y is .Some(n) { set.push("\"y\":${num(std.f64.round(n))}") }
+    if m.x is .Some(n) { set.push("\"x\":${num(std.f64.round(n - b.aside.0))}") }
+    if m.y is .Some(n) { set.push("\"y\":${num(std.f64.round(n - b.aside.1))}") }
     let what = "The text \"${b.clip}\" (${b.words}) at ${sec(b.from)} s ${m.is}"
     let to = std.text.join(set, ",")
     if more == 0 { return "${what}. Send {\"do\":\"text.style\",\"clip\":\"${b.clip}\",${to}}${if m.size.is_some() { ", or break its lines" } else { "" }}." }

@@ -18,6 +18,10 @@ const FORMATS = { mp4: ["Video (MP4)", "Video (MP4)"], webm: ["Video (WebM)", "V
 const TYPES = { mp4: "video/mp4", webm: "video/webm", gif: "image/gif", wav: "audio/wav" };
 /** The timeline itself, to go on with it in another editor (the package `handover`). */
 const EDITORS = { premiere: ["Timeline for Premiere", "Timeline untuk Premiere"], resolve: ["Timeline for DaVinci Resolve", "Timeline untuk DaVinci Resolve"] };
+/** The picture at the playhead, as "Save frame" gives it: what a cover is for. */
+const PICTURE = { png: ["Picture (PNG)", "Gambar (PNG)"] };
+/** Those that need no plan. */
+const PLANLESS = { ...EDITORS, ...PICTURE };
 /** What each kind of file is asked with, besides its name and part. */
 const ASKED = { mp4: ["size", "fps", "quality", "loudness"], webm: ["size", "fps", "quality", "loudness"], gif: ["width", "colors"], wav: ["loudness"] };
 
@@ -101,6 +105,8 @@ export function exportDialog(surface, view) {
 	 * says in which project, `address` is for playing it, and with `comesBack` the window shows it once more when it is opened.
 	 */
 	let last = null;
+	/** The format that was chosen before a cover was opened here, or nothing. */
+	let beforeCover = "";
 	/** Whether the window shows that it is ready, and not the form. */
 	const isReady = () => !ready.hidden;
 
@@ -196,12 +202,12 @@ export function exportDialog(surface, view) {
 		if (!presets) return;
 		const [own] = presets.sizes;
 		const { fps } = report();
-		const formats = [...view.formats, ...Object.keys(EDITORS)];
-		const goesOn = choice.as in EDITORS;
+		const formats = [...view.formats, ...(view.draws ? Object.keys(PICTURE) : []), ...Object.keys(EDITORS)];
+		const goesOn = choice.as in PLANLESS;
 		if (!formats.includes(choice.as)) choice.as = formats[0];
 		const listed = (names, wanted) => wanted.map((key) => ({ key, label: say(...names[key]) }));
 		const parts = goesOn ? [] : [{ kind: "field", key: "name", label: say("Name", "Nama"), side: choice.name || (plan?.file?.replace(/\.\w+$/, "") ?? "") }];
-		parts.push({ kind: "choice", key: "as", label: "Format", side: choice.as, items: listed({ ...FORMATS, ...EDITORS }, formats) });
+		parts.push({ kind: "choice", key: "as", label: "Format", side: choice.as, items: listed({ ...FORMATS, ...PLANLESS }, formats) });
 		if (marked() && !goesOn)
 			parts.push({ kind: "choice", key: "part", label: say("Part", "Bagian"), side: choice.part, items: [{ key: "all", label: say("All", "Semua") }, { key: "marks", label: say("In to Out", "Yang ditandai") }] });
 		const asked = {
@@ -389,8 +395,8 @@ export function exportDialog(surface, view) {
 		looks.replaceChildren(...findingRows(found.list ?? [], goIn(where().scene)));
 	}
 
-	/** The server knows its files itself. */
-	const ownFiles = () => (sharedSeat() ? {} : { media: fileList() });
+	/** The scene that is seen, which the project need not have open, and the files: the server knows its own itself. */
+	const ownFiles = () => ({ scene: where().scene, ...(!sharedSeat() && { media: fileList() }) });
 	const partOf = () => (choice.part === "marks" && marked()) || {};
 
 	/** Asks for the plan of what is chosen. A later choice wins over an answer that is on its way. */
@@ -398,7 +404,7 @@ export function exportDialog(surface, view) {
 	async function plans() {
 		const mine = ++asked;
 		const { as, name } = choice;
-		if (as in EDITORS) {
+		if (as in PLANLESS) {
 			plan = { as };
 			line.textContent = "";
 			draw();
@@ -406,7 +412,7 @@ export function exportDialog(surface, view) {
 		}
 		try {
 			// A missing file is among what is worth a look, and holds nothing back.
-			const fields = { as, allowMissing: true, ...partOf(), ...(name.trim() && { name }), ...(as !== "gif" && { subtitles: "srt" }) };
+			const fields = { as, lang: document.documentElement.lang, allowMissing: true, ...partOf(), ...(name.trim() && { name }), ...(as !== "gif" && { subtitles: "srt" }) };
 			for (const key of ASKED[as]) if (choice[key]) fields[key] = Number(choice[key]) || choice[key];
 			let made = await ask("export.plan", { ...ownFiles(), ...fields });
 			// Chapters and subtitles count from where the file begins.
@@ -440,6 +446,10 @@ export function exportDialog(surface, view) {
 			plan = null;
 			line.textContent = "";
 			choice = { ...choice, name: "", size: "", fps: "", width: "", part: "all" };
+			// A cover is a picture, and what comes after it is a film again.
+			const isCover = /^cover/.test(where().scene) && view.draws;
+			if (isCover && !beforeCover) [beforeCover, choice.as] = [choice.as, "png"];
+			else if (!isCover && beforeCover) [beforeCover, choice.as] = ["", choice.as === "png" ? beforeCover : choice.as];
 			looks.replaceChildren();
 			texts.replaceChildren();
 		}
@@ -447,7 +457,7 @@ export function exportDialog(surface, view) {
 		dialog.showModal();
 		if (writing) return;
 		try {
-			presets = await ask("export.presets");
+			presets = await ask("export.presets", { scene: where().scene });
 			look();
 			await (planning = plans());
 		} catch (error) {
@@ -469,6 +479,10 @@ export function exportDialog(surface, view) {
 		const mine = plan;
 		if (!mine) return;
 		if (mine.as in EDITORS) return handOver(mine.as);
+		if (mine.as in PICTURE) {
+			await view.saveFrame();
+			return shut();
+		}
 		let file = null;
 		if (window.showSaveFilePicker) {
 			try {

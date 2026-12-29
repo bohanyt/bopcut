@@ -87,8 +87,8 @@ priv fn Editor.header_parts(s: Editor) -> Vec<Part> {
     let out: Vec<Part> = []
     out.push(Part { kind: "button", key: "menu", label: s.t("Project"), side: "", on: true, sign: "menu" })
     let own = "${s.work.project.metadata.name}"
-    // Until it is saved somewhere it has the name it began with.
-    let name = if own == UNTITLED && s.work.project.metadata.id == "new" { s.t(UNTITLED) } else { own }
+    // A project that nobody gave a name says so in the person's language.
+    let name = if own == UNTITLED { s.t(UNTITLED) } else { own }
     out.push(Part { kind: "field", key: PROJECT_NAME, label: s.t("Project name"), side: s.text_of(PROJECT_NAME, name), on: true })
     out.push(space_part("room"))
     let waits: u64 = 0
