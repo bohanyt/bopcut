@@ -379,7 +379,7 @@ priv fn placed(p: project.Project, move row: Row, asked: Option<tempo.Time>) -> 
     let v = feature.Values.new()
     v.text("clips", std.text.join(row.ids, ","))
     v.text("at", std.text.join(row.told, ", "))
-    if asked is .Some(start) && row.first is .Some(now) { if now.sub(start).abs() >= p.settings.fps.grid().frame() { v.text("note", elsewhere(now, start)) } }
+    if asked is .Some(start) && row.first is .Some(now) { if now.sub(start).abs() >= p.settings.fps.grid().frame() { v.text("note", elsewhere(now, start, "place them one by one with \"track\", another track")) } }
     step(p, "Place", row.edits.clone(), v)
 }
 
@@ -562,16 +562,17 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
     if place_of(edits) is .Some(now) {
         if now.sub(start).abs() >= how.fps.grid().frame() {
             v.number("start", now.to_seconds())
-            v.text("note", elsewhere(now, start))
+            v.text("note", elsewhere(now, start, "send \"track\" with another track"))
         }
     }
     step(p, "Place", move edits, v)
 }
 
-/// What a clip of the main track is told that starts at `now`, not at the time it was sent for.
-priv fn elsewhere(now: tempo.Time, start: tempo.Time) -> str {
+/// What a clip of the main track is told that starts at `now`, not at the time it was sent for. `other` is what puts it
+/// on another track.
+priv fn elsewhere(now: tempo.Time, start: tempo.Time, other: str) -> str {
     let (why, longer) = if now == tempo.Time.ZERO { ("begins at 0 s", "") } else { ("has no gaps", "make the clip before it longer, or ") }
-    "The main track ${why}, so this starts at ${sec(now)} s, not at ${sec(start)}. To keep your time, ${longer}send \"track\" with another track."
+    "The main track ${why}, so this starts at ${sec(now)} s, not at ${sec(start)}. To keep your time, ${longer}${other}."
 }
 
 /// How long a video or a sound plays from `"from"` to its end, when the message says how long the file is.
@@ -739,7 +740,13 @@ priv fn move_to(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
         if !(c.content is .Video(_) | .Image(_) | .Compound { .. }) { return feature.refuses(INSERTS_PICTURES) }
         if on is .Some(track) { if track != s.tracks.main.id { return feature.refuses(inserts_on_main(s)) } }
         let put = timeline.insert_on_main(s, how, mut ids, [id.clone()], start) catch { why => return refused(why, s) }
-        if put.edits.is_empty() && start != c.start && s.tracks.main.clips.any({ x => x.id == id }) { return feature.refuses(stays_on_main(s, c)) }
+        if put.edits.is_empty() && start != c.start && s.tracks.main.clips.any({ x => x.id == id }) {
+            // Over another clip it goes to the nearer one of its ends.
+            if s.tracks.main.clips.find({ x => x.id != id && x.start <= start && start < x.end() }) is .Some(over) {
+                return feature.refuses("\"${id}\" stays at ${sec(c.start)} s: ${sec(start)} s is nearer to that end of \"${over.id}\". For the other side of it send \"start\":${sec(if start < c.start { over.start } else { over.end() })}.")
+            }
+            return feature.refuses(stays_on_main(s, c))
+        }
         v.number("start", put.line.to_seconds())
         return step(p, "Insert", put.edits.clone(), v)
     }

@@ -240,7 +240,10 @@ test "the main track starts at 0 and closes up, and a move that so changes nothi
     assert send(mut c, "move", r#"{"clip":"a2","start":30}"#).starts_with("\"a2\" stays at 7 s, right after the clip before it")
     assert send(mut c, "move", r#"{"clip":"a2","start":30,"insert":true}"#).starts_with("\"a2\" stays at 7 s, right after the clip before it")
     let parts = send(mut c, "place", r#"{"media":"rec","parts":[[1,2],[4,6]],"start":30,"id":"p"}"#)
-    assert parts.contains("The main track has no gaps, so this starts at ") && parts.contains(" s, not at 30.")
+    assert parts.contains("The main track has no gaps, so this starts at ") && parts.contains(" s, not at 30.") && parts.contains("place them one by one")
+    // Over the clip before it, it goes to the nearer end, which is where it is.
+    assert send(mut c, "move", r#"{"clip":"a1","start":3,"insert":true}"#) == "\"a1\" stays at 4 s: 3 s is nearer to that end of \"take\". For the other side of it send \"start\":0."
+    assert send(mut c, "move", r#"{"clip":"a1","start":0,"insert":true}"#).starts_with("ok")
 }
 
 test "a clip that the main track takes at another time than it was sent for says so" {

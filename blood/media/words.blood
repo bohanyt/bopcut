@@ -155,7 +155,11 @@ priv fn set_words(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong 
     v.text("media", id)
     v.count("count", count)
     // A few words sent later were most often meant to come to the ones there are.
-    if count > 0 && now.is_empty() && count.to_f64() * 2.0 < before { v.text("note", "These took the place of the ${num(before)} words the file had. To add to them, send those again, and these with \"heard\":[[${num(words[0].start)},${num(words[count - 1].end)}]].") }
+    if count > 0 && now.is_empty() && count.to_f64() * 2.0 < before {
+        let end = words[0].start + 0.1
+        for w in words { end = std.f64.max(end, w.end) }
+        v.text("note", "These took the place of the ${num(before)} words the file had. To add to them, send those again, and these with \"heard\":[[${num(words[0].start)},${num(end)}]].")
+    }
     v.json("words", words_json(words))
     if !b.files[i].heard.is_empty() { v.json("heard", heard_json(b.files[i].heard)) }
     keeps(b, mut v)
