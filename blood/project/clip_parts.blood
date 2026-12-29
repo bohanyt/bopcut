@@ -9,6 +9,9 @@ pub struct Retime {
     pub points: Vec<SpeedPoint> = []
     /// Silent where the ramp has another speed than `rate`.
     pub mutes_ramp: bool = false
+    /// The moment of the media the clip was to end at, where its whole frames end before that or after it. At another
+    /// speed it ends there again.
+    pub ends: Option<tempo.Time> = .None
     pub layout: Layout = Layout {}
 }
 
@@ -52,7 +55,7 @@ pub struct Attachment {
     pub layout: Layout = Layout {}
 }
 
-priv const RETIME_FIELDS: [str; 4] = ["rate", "maintainPitch", "points", "muteRamp"]
+priv const RETIME_FIELDS: [str; 5] = ["rate", "maintainPitch", "points", "muteRamp", "mediaEnd"]
 
 priv fn read_retime(mut r: Reader, n: std.json.DocNode) -> Retime fails { Damage } {
     need_fields(r, n, ["rate"])?
@@ -63,6 +66,7 @@ priv fn read_retime(mut r: Reader, n: std.json.DocNode) -> Retime fails { Damage
             "maintainPitch" => t.keeps_pitch = .Some(read_flag(r, at)?),
             "points" => t.points = read_list(mut r, at) { r, item => read_speed_point(mut r, item)? }?,
             "muteRamp" => t.mutes_ramp = read_flag(r, at)?,
+            "mediaEnd" => t.ends = .Some(read_time(mut r, at)?),
             _ => return false,
         }
         true
@@ -77,6 +81,7 @@ priv fn write_retime(mut w: Writer, t: Retime) {
             "maintainPitch" => if t.keeps_pitch is .Some(on) { write_flag(mut w, on) },
             "points" => if w.listed || !t.points.is_empty() { write_list(mut w, t.points) { w, p => write_speed_point(mut w, p) } },
             "muteRamp" => write_switch(mut w, t.mutes_ramp),
+            "mediaEnd" => write_time_opt(mut w, t.ends),
             _ => {}
         }
     }

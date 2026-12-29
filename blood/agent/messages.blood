@@ -253,8 +253,9 @@ priv fn inside_of(c: project.Clip) -> str {
 /// The speed of a clip that does not play as recorded.
 priv fn pace_of(c: project.Clip) -> str {
     let .Some(r) = c.retime else { return "" }
-    if !r.points.is_empty() { return " ramped speed" }
-    " speed ${num(r.rate)}"
+    let quiet = if picture.is_too_fast_to_hear(c) { " (silent above ${num(picture.FASTEST_HEARD)})" } else { "" }
+    if !r.points.is_empty() { return " ramped speed$quiet" }
+    " speed ${num(r.rate)}$quiet"
 }
 
 /// Which camera a piece of a multicam clip shows, counted from 1.
@@ -454,7 +455,7 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
     let start = sent_start ?? tempo.Time.ZERO
     let from = if part is .Some(one) { one.from } else { time_of(ask, "from")? ?? tempo.Time.ZERO }
     let rate = feature.number(ask, "rate")? ?? 1.0
-    if !(rate >= timeline.SLOWEST && rate <= timeline.FASTEST) { return feature.refuses(wanted_rate()) }
+    if !(rate >= picture.SLOWEST && rate <= picture.FASTEST) { return feature.refuses(wanted_rate()) }
     if start < tempo.Time.ZERO || from < tempo.Time.ZERO { return feature.refuses("\"start\" and \"from\" can't be below 0.") }
     let sent = feature.text(ask, "text")?
     let words = if sent is .Some(given) { given.clone() } else { std.text.from_utf8_lossy(body) }

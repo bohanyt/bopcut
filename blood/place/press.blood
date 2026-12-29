@@ -208,7 +208,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
             return t.done("Speed ramp")
         }
         if key == "speed" {
-            let rate = std.f64.clamp(sheet.typed_number(value, 1.0)?, timeline.SLOWEST, timeline.FASTEST)
+            let rate = std.f64.clamp(sheet.typed_number(value, 1.0)?, picture.SLOWEST, picture.FASTEST)
             for id in ids {
                 let c = s.clip(id) ?? continue
                 // Another speed takes a ramp off, as the message does.

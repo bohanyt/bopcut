@@ -100,8 +100,8 @@ pub struct Drawn { pub key: str, pub en: str, pub id: str, pub color: str, pub s
 
 /// Curves over each other, one for each of `lines`. A line that is changed comes back as `typed` with its own key and
 /// all its points. With `level` there is a faint line at that height, and the line goes softly from point to point.
-/// `behind` is a message whose answer has "bars" to draw behind them, or "".
-pub fn Sheet.curve(mut sheet: Sheet, key: str, en: str, id: str, lines: Vec<Drawn>, least: u64, most: u64, level: Option<f64>, behind: str) {
+/// `far` is for a line of speeds: how many times slower and faster its ends are, or 0. `behind` is a message whose answer has "bars" to draw behind them, or "".
+pub fn Sheet.curve(mut sheet: Sheet, key: str, en: str, id: str, lines: Vec<Drawn>, least: u64, most: u64, level: Option<f64>, far: f64, behind: str) {
     let label = sheet.say(en, id)
     let rows: Vec<str> = []
     for x in lines {
@@ -120,13 +120,15 @@ pub fn Sheet.curve(mut sheet: Sheet, key: str, en: str, id: str, lines: Vec<Draw
         v.number("level", y)
         v.flag("soft", true)
     }
+    if far > 0.0 { v.number("far", far) }
     if !behind.is_empty() { v.json("behind", behind) }
     sheet.put("curve", key, label, v)
 }
 
 /// What a slider goes through, in the numbers a person sees: `scale` of them are one of the setting. Without an end
-/// there is no slider, only the number.
-pub struct Slider { pub least: f64, pub most: f64, pub step: f64, pub unit: str = "", pub scale: f64 = 1.0 }
+/// there is no slider, only the number. `by_factor`: every so far on the slider is so many times as much, as from 1 to 10
+/// and from 10 to 100.
+pub struct Slider { pub least: f64, pub most: f64, pub step: f64, pub unit: str = "", pub scale: f64 = 1.0, pub by_factor: bool = false }
 
 /// A number, as the setting has it. None when the selected clips differ.
 pub fn Sheet.number(mut sheet: Sheet, key: str, en: str, id: str, now: Option<f64>, slider: Slider) {
@@ -142,6 +144,7 @@ priv fn numbered(now: Option<f64>, slider: Slider) -> feature.Values {
     if slider.most.is_finite() { v.number("most", slider.most) }
     v.number("step", slider.step)
     if !slider.unit.is_empty() { v.text("unit", slider.unit) }
+    if slider.by_factor { v.flag("byFactor", true) }
     v
 }
 

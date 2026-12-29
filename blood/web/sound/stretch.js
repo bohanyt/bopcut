@@ -17,6 +17,8 @@ const MEET = 25;
 const COARSE = 8;
 /** From this speed on a sound is read here too when its pitch goes up with it: read plainly, its highest tones fold back. */
 const FAST = 1.2;
+/** Seconds: a silence longer than this parts a sound in two, and what the file has there is not read. */
+const SILENT = 0.04;
 /** A sinc in a Hann window: so many of its waves on each side, each in so many steps. */
 const WAVES = 8;
 const FINE = 256;
@@ -32,14 +34,44 @@ const semitones = (pitch) => {
 	return Number.isFinite(x) ? Math.min(12, Math.max(-12, x)) : 0;
 };
 
+/**
+ * The stretches where points are heard: from and to which second of the timeline, and between which seconds of the file.
+ * A clip may be a hundred times as fast where it is silent: whoever read its file there would read a lot for nothing.
+ */
+export function heard(points) {
+	const out = [];
+	for (let p = 3; p < points.length; p += 3) {
+		const [from, to] = [points[p - 3], points[p]];
+		if (points[p - 2] === 0 && points[p + 1] === 0 && to - from > SILENT) continue;
+		let last = out.at(-1);
+		if (last?.to !== from) out.push((last = { from, to, low: Infinity, high: -Infinity }));
+		last.to = to;
+		last.low = Math.min(last.low, points[p - 1], points[p + 2]);
+		last.high = Math.max(last.high, points[p - 1], points[p + 2]);
+	}
+	return out;
+}
+
+/** The same for a window of `frames` samples from `seconds` on: `first` and `count` are samples of the window. */
+export function spans(points, seconds, frames, rate) {
+	const all = heard(points);
+	// Nothing is left out: the window is read as a whole.
+	if (all.length === 1) return [{ ...all[0], first: 0, count: frames }];
+	return all.flatMap((span) => {
+		const first = Math.max(0, Math.ceil((span.from - seconds) * rate - 1e-9));
+		const count = Math.min(frames, Math.ceil((span.to - seconds) * rate - 1e-9)) - first;
+		return count > 0 ? [{ ...span, first, count }] : [];
+	});
+}
+
 export class Stretch {
 	/** Whether a sound needs this at all: else it is read at the speed of its points. */
 	static needed(points, { pitch = 0, keepsPitch = false } = {}) {
 		if (semitones(pitch) !== 0) return true;
 		for (let p = 3; p < points.length; p += 3) {
 			const time = points[p] - points[p - 3];
-			// A jump takes one tick of the timeline: no speed.
-			if (!(time > 1e-4)) continue;
+			// A jump takes one tick of the timeline: no speed. And where it is silent nothing is needed.
+			if (!(time > 1e-4) || (points[p - 2] === 0 && points[p + 1] === 0)) continue;
 			const speed = Math.abs((points[p + 2] - points[p - 1]) / time);
 			if (keepsPitch ? Math.abs(speed - 1) > 1e-3 : speed > FAST) return true;
 		}
@@ -52,9 +84,8 @@ export class Stretch {
 	#ratio;
 	#fastest = 1;
 	#parts = new Map();
-	#start;
-	#end;
-	#count;
+	/** The stretches it is heard in, each of `count` parts from `index` on. */
+	#runs = [];
 	#at = 0;
 
 	constructor({ points, rate, pitch = 0, keepsPitch = false }) {
@@ -62,13 +93,16 @@ export class Stretch {
 		this.#rate = rate;
 		this.#keeps = !!keepsPitch;
 		this.#ratio = 2 ** (semitones(pitch) / 12);
-		this.#start = points[0];
-		this.#end = points[points.length - 3];
-		this.#count = Math.max(1, Math.round((this.#end - this.#start) / FIXED));
+		let index = 0;
+		for (const { from, to } of heard(points)) {
+			const count = Math.max(1, Math.round((to - from) / FIXED));
+			this.#runs.push({ from, to, long: (to - from) / count, count, index });
+			index += count;
+		}
 		for (let p = 3; p < points.length; p += 3) {
 			const time = points[p] - points[p - 3];
-			// A jump takes one tick of the timeline: no speed, and silent.
-			if (time > 1e-4) this.#fastest = Math.max(this.#fastest, this.#ratio * (this.#keeps ? 1 : Math.abs((points[p + 2] - points[p - 1]) / time)));
+			// A jump takes one tick of the timeline: no speed.
+			if (time > 1e-4 && (points[p - 2] !== 0 || points[p + 1] !== 0)) this.#fastest = Math.max(this.#fastest, this.#ratio * (this.#keeps ? 1 : Math.abs((points[p + 2] - points[p - 1]) / time)));
 		}
 	}
 
@@ -93,11 +127,12 @@ export class Stretch {
 	}
 
 	/** The part between two fixed grains, and what is known of it so far. */
-	#part(index) {
+	#part(run, nth) {
+		const index = run.index + nth;
 		let part = this.#parts.get(index);
 		if (part) return part;
-		const long = (this.#end - this.#start) / this.#count;
-		const from = this.#start + index * long;
+		const { long } = run;
+		const from = run.from + nth * long;
 		const grains = Math.max(1, Math.round(long / HOP));
 		part = { from, hop: long / grains, grains, homes: [], steps: [], ahead: [0], back: null, meet: -1 };
 		for (let k = 0; k <= grains; k++) {
@@ -114,15 +149,17 @@ export class Stretch {
 	/** The parts a window touches, each with the first and the last grain that have to be known. */
 	#touched(seconds, frames) {
 		const out = [];
-		const until = Math.min(this.#end, seconds + frames / this.#rate);
-		const long = (this.#end - this.#start) / this.#count;
-		if (!(long > 0) || until <= this.#start || seconds >= this.#end) return out;
-		const first = Math.max(0, Math.floor((seconds - this.#start) / long - 1e-9));
-		for (let index = first; index < this.#count && this.#start + index * long < until; index++) {
-			const part = this.#part(index);
-			let last = Math.min(part.grains, Math.ceil((until - part.from) / part.hop) + 1);
-			if (last > part.grains - MEET) last = part.grains;
-			out.push({ part, from: Math.max(0, Math.floor((seconds - part.from) / part.hop) - 1), last });
+		for (const run of this.#runs) {
+			const until = Math.min(run.to, seconds + frames / this.#rate);
+			const { long } = run;
+			if (!(long > 0) || until <= run.from || seconds >= run.to) continue;
+			const first = Math.max(0, Math.floor((seconds - run.from) / long - 1e-9));
+			for (let nth = first; nth < run.count && run.from + nth * long < until; nth++) {
+				const part = this.#part(run, nth);
+				let last = Math.min(part.grains, Math.ceil((until - part.from) / part.hop) + 1);
+				if (last > part.grains - MEET) last = part.grains;
+				out.push({ part, from: Math.max(0, Math.floor((seconds - part.from) / part.hop) - 1), last });
+			}
 		}
 		return out;
 	}

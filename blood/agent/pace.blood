@@ -8,7 +8,7 @@ priv fn speed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let id = feature.text(ask, "clip")? ?? return feature.refuses(NO_CLIP)
     let c = s.clip(id) ?? return feature.refuses(no_clip(s, id))
     let rate = feature.number(ask, "rate")? ?? return feature.refuses(wanted_rate())
-    if !(rate >= timeline.SLOWEST && rate <= timeline.FASTEST) { return feature.refuses(wanted_rate()) }
+    if !(rate >= picture.SLOWEST && rate <= picture.FASTEST) { return feature.refuses(wanted_rate()) }
     let old = c.retime.clone() ?? project.Retime {}
     let plain = timeline.stored_speed(project.Retime { rate, points: [], mutes_ramp: false, ..old })
     let ids = timeline.Ids.new("a")
@@ -20,7 +20,7 @@ priv fn speed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     step(p, "Speed", move edits, v)
 }
 
-priv fn wanted_rate() -> str { "Send \"rate\" from ${num(timeline.SLOWEST)} to ${num(timeline.FASTEST)}, as \"rate\":2. 2 is twice as fast, 1 as recorded." }
+priv fn wanted_rate() -> str { "Send \"rate\" from ${num(picture.SLOWEST)} to ${num(picture.FASTEST)}, as \"rate\":2. 2 is twice as fast, 1 as recorded." }
 
 /// Where the clip ends once these edits are made.
 priv fn end_after(c: project.Clip, edits: Vec<project.Edit>) -> tempo.Time {

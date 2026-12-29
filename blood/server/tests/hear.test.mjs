@@ -133,6 +133,24 @@ test("how loud a clip is by itself, with its volume and its effects", TIME, asyn
 	assert.ok(Math.abs(inside.comp.lufs - both.boom.lufs) < 1, JSON.stringify(inside));
 });
 
+test("a clip is heard up to six times as fast, a faster one is silent, and a ramp only where it is too fast", TIME, async (t) => {
+	const folder = await tempRoot(t);
+	const files = { ...sounds(folder), long: sound(`${folder}/long.wav`, "sine=1000:d=30", "volume=0.8") };
+	for (const maintainPitch of [true, false]) {
+		const fast = (id, start, rate) => [id, "song", start, 12 / rate, {}, { retime: { rate, maintainPitch } }];
+		const how = JSON.stringify({ maintainPitch });
+		const { five, six, over, twenty, hundred } = await clipsLoud({ text: timeline([fast("five", 0, 5), fast("six", 0, 6), fast("over", 0, 6.4), fast("twenty", 0, 20), fast("hundred", 0, 100)]), scene: "s", clips: ["five", "six", "over", "twenty", "hundred"], files, core: REEL });
+		assert.ok(five && six && Math.abs(five.lufs - six.lufs) < 2, `${how} ${JSON.stringify([five, six])}`);
+		assert.deepEqual([over, twenty, hundred], [null, null, null], how);
+	}
+	// Two seconds as recorded, twenty of the file in two, four as recorded. A soft sound under it is lost but where it is silent.
+	const points = [[0, 1], [2, 10], [22, 1]].map(([at, rate]) => ({ time: at * 120000, rate, easing: "hold" }));
+	const ramp = ["ramp", "long", 0, 8, {}, { sourceDuration: 30 * 120000, trimEnd: 4 * 120000, retime: { rate: 1, maintainPitch: true, points } }];
+	const soft = [["one", 0.5], ["two", 2.5], ["three", 5]];
+	const lost = await coveredIn({ text: timeline([ramp, ...soft.map(([id, at]) => [id, "boom", at, 1])]), scene: "s", sounds: soft.map(([key, at]) => ({ key, from: at, to: at + 1 })), files, core: REEL });
+	assert.ok(lost.one > 20 && lost.two === null && lost.three > 20, JSON.stringify(lost));
+});
+
 test("an agent cuts a talk of two people at each turn, shows who speaks, and makes them equally loud", WIRED, async (t) => {
 	const [root, footage] = [await tempRoot(t), await tempRoot(t)];
 	// Ana is loud and on the left, Ben soft and on the right; he begins at second 4.

@@ -34,6 +34,15 @@ const colour = (source, v) => {
 	return { width, height, colour: [...data.subarray(Math.floor(width / 2) * 4, Math.floor(width / 2) * 4 + 3)] };
 };
 
+/** How many frames the decoders of the page gave back, also those that nobody is shown on the way to another one. */
+let decoded = 0;
+if (typeof VideoDecoder === "function")
+	window.VideoDecoder = class extends VideoDecoder {
+		constructor({ output, error }) {
+			super({ output: (frame) => (decoded++, output(frame)), error });
+		}
+	};
+
 /** One frame, exactly: asked for until it is there. */
 async function exactly(videos, asks) {
 	for (let round = 0; round < 6; round++) {
@@ -54,12 +63,13 @@ report.exact = ({ name, times, without = false }) =>
 			const numbers = [];
 			const slow = [];
 			let stuck = null;
+			const before = decoded;
 			const began = performance.now();
 			for (const t of times) {
 				// A frame that does not come within a few seconds is named with what its decoder held, and the rest is left.
-				const before = performance.now();
+				const asked = performance.now();
 				const got = await Promise.race([exactly(videos, [["a", name, t]]), pause(12000).then(() => null)]);
-				const took = Math.round(performance.now() - before);
+				const took = Math.round(performance.now() - asked);
 				if (took > 1500) slow.push(`${t}: ${took} ms`);
 				if (!got) {
 					stuck = { time: t, state: videos.state(), stats: { ...videos.stats } };
@@ -68,7 +78,7 @@ report.exact = ({ name, times, without = false }) =>
 				numbers.push(got[0] ? number(got[0]) : null);
 			}
 			const info = stuck ? null : await videos.describe(name);
-			const out = { numbers, slow, stuck, notes: videos.notes.map((n) => n.problem), stats: { ...videos.stats }, info, ms: Math.round(performance.now() - began) };
+			const out = { numbers, slow, stuck, notes: videos.notes.map((n) => n.problem), stats: { ...videos.stats }, decoded: decoded - before, info, ms: Math.round(performance.now() - began) };
 			videos.close();
 			return out;
 		})(),
@@ -112,11 +122,12 @@ report.two = ({ name, steps }) =>
 	);
 
 /** Plays for `seconds` by the clock, `rate` seconds of the file for each: what showed when. */
-report.play = ({ name, from, seconds, rate }) =>
+report.play = ({ name, from, seconds, rate, pace = "still" }) =>
 	limited(
 		(async () => {
 			let changes = 0;
 			const videos = new Videos({ address, changed: () => changes++ });
+			videos.pace = pace;
 			// The first picture is waited for, as a player does before it starts.
 			for (let i = 0; i < 300; i++) {
 				videos.begin();
@@ -124,6 +135,7 @@ report.play = ({ name, from, seconds, rate }) =>
 				await pause(10);
 			}
 			const series = [];
+			const before = decoded;
 			const began = performance.now();
 			for (;;) {
 				const passed = (performance.now() - began) / 1000;
@@ -134,7 +146,7 @@ report.play = ({ name, from, seconds, rate }) =>
 				series.push([t, source ? number(source) : null]);
 				await pause(12);
 			}
-			const result = { series, stats: { ...videos.stats }, changes, notes: videos.notes.map((n) => n.problem) };
+			const result = { series, stats: { ...videos.stats }, decoded: decoded - before, changes, notes: videos.notes.map((n) => n.problem) };
 			videos.close();
 			return result;
 		})(),

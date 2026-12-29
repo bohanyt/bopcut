@@ -54,22 +54,33 @@ pub fn set_speed(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, spee
     finish(s, how, mut ids, move w)?
 }
 
-/// Gives the piece a speed. It gets the length its part of the media has then, in whole frames: rounded up only
-/// while there is media for it.
+/// How long a part of the media takes at a speed, in whole frames: rounded up only while there is media for it, and
+/// never less than one. `all` is the end of the file.
+priv fn frames_for(how: How, v: Speed, from: tempo.Time, end: tempo.Time, all: Option<tempo.Time>) -> tempo.Time {
+    let exact = v.time_between(from, end)
+    let length = on_frame(how, exact)
+    if all is .Some(most) { if v.media_after(from, length) > most { length = how.fps.grid().floor(exact) } }
+    length.max(how.frame())
+}
+
+/// Gives the piece a speed. It gets the length its part of the media has then, in whole frames. One frame of a fast clip
+/// is a lot of its media, so the end of the part is kept where the frames miss it: back at another speed the clip is whole.
 priv fn play_at(s: project.Scene, how: How, mut w: Work, i: u64, new: Option<project.Retime>) {
-    let was = Speed.of(clip_of(s, w, i).retime)
+    let old = clip_of(s, w, i).retime.clone()
+    let was = Speed.of(old)
     let now = Speed.of(new)
     let from = w.pieces[i].trim_start
     let end = was.media_after(from, w.pieces[i].duration)
     let all = clip_of(s, w, i).source_duration
-    if all is .Some(most) && !was.steps.is_empty() && now.steps.is_empty() {
+    let kept: Option<tempo.Time> = if old is .Some(r) { r.ends } else { .None }
+    // A clip that was cut since then has another length than that part of the media, and ends where it was cut.
+    if kept is .Some(last) && last > from && frames_for(how, was, from, last, all) == w.pieces[i].duration {
+        end = last
+    } else if all is .Some(most) && !was.steps.is_empty() && now.steps.is_empty() {
         // The ramp left out the last bit of the media, less than one of its frames. Without the ramp it is back.
         if was.media_after(from, w.pieces[i].duration.add(how.frame())) > most { end = end.max(most) }
     }
-    let exact = now.time_between(from, end)
-    let length = on_frame(how, exact)
-    if all is .Some(most) { if now.media_after(from, length) > most { length = how.fps.grid().floor(exact) } }
-    length = length.max(how.frame())
+    let length = frames_for(how, now, from, end, all)
     let played = now.media_after(from, length)
     if all is .Some(most) {
         // Less was left than this frame plays now: it starts a little earlier.
@@ -85,7 +96,7 @@ priv fn play_at(s: project.Scene, how: How, mut w: Work, i: u64, new: Option<pro
     let slides = slides_on(s, w, i)
     change(s, mut w, i) { mut c =>
         change_own_keys(mut c, slides) { move channel => respace(move channel, was, now, from) }
-        c.retime = new.clone()
+        c.retime = if new is .Some(r) { .Some(project.Retime { ends: if played == end { .None } else { .Some(end) }, ..r.clone() }) } else { .None }
     }
 }
 
@@ -181,7 +192,8 @@ pub fn play_remade(s: project.Scene, how: How, mut ids: Ids, clip: str, to: Rema
 
 /// The ramp in a file that starts `by` later.
 priv fn sooner(r: project.Retime, by: tempo.Time) -> project.Retime {
-    project.Retime { points: [project.SpeedPoint { time: x.time.sub(by), ..x.clone() } for x in r.points], ..r.clone() }
+    let ends: Option<tempo.Time> = if r.ends is .Some(end) { .Some(end.sub(by)) } else { .None }
+    project.Retime { points: [project.SpeedPoint { time: x.time.sub(by), ..x.clone() } for x in r.points], ends, ..r.clone() }
 }
 
 /// The ramp from its other end. The way between two points belongs to the point it starts at, so it moves over;
@@ -198,5 +210,5 @@ priv fn mirrored(r: project.Retime, length: tempo.Time) -> project.Retime {
         let rate = if holds && before is .Some(b) { b.rate } else { r.points[i].rate }
         points.push(project.SpeedPoint { time, rate, easing, ..r.points[i].clone() })
     }
-    project.Retime { points, ..r.clone() }
+    project.Retime { points, ends: .None, ..r.clone() }
 }
