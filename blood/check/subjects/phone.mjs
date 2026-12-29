@@ -109,6 +109,9 @@ export async function editByTouch(page, check, as, isDrawn = false) {
 		await page.until(() => document.querySelector("#bin .tile"), "the file in the sheet");
 		await page.wait(300);
 		await page.look(`${as}-one-file`);
+		// The first file brings a card that says where the work is kept. It covers no file.
+		await hand.where("#bin .tile .face");
+		if (await tab.locator("#asides .kept button.signed").count()) await hand.press("#asides .kept button.signed");
 		// A press on it opens it to take a part, over the preview, with its buttons in reach.
 		await hand.press("#bin .tile .face");
 		await page.until(() => document.querySelector("#trimmer:not([hidden])"), "the file, opened");

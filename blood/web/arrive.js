@@ -67,7 +67,7 @@ export async function arrive({ files = [], link }, tell) {
 			}
 		}
 		if (!there.length && !hasWhole) return false;
-		if (missed.length) sessionStorage.setItem(MISSED, missed.join("\n"));
+		if (missed.length) sessionStorage.setItem(MISSED, missed.join(". "));
 		else tell("");
 		return go(project, there);
 	} catch (error) {

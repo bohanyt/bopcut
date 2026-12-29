@@ -10,12 +10,13 @@ import { bringPicture, openLinks } from "./links.js";
 export async function takeArrived(asked) {
 	const missed = sessionStorage.getItem(MISSED);
 	sessionStorage.removeItem(MISSED);
-	for (const text of missed?.split("\n") ?? []) send({ kind: "note", text });
 	const files = asked.getAll("place");
 	const link = linkIn(asked.get("link"));
-	if (!files.length && !link) return;
+	if (!files.length && !link && !missed) return;
 	history.replaceState(null, "", `?shared=${encodeURIComponent(asked.get("shared"))}`);
 	const drop = newDrop();
 	for (const id of files) await placeFile(id, 0, 0, drop);
+	// Last: what is placed says something too, and only one line is seen.
+	if (missed) send({ kind: "note", text: missed });
 	if (link) (isPicture(link) ? bringPicture : openLinks)(link);
 }
