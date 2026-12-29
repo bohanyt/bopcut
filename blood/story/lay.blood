@@ -1,0 +1,175 @@
+/// Putting what the story became on the tracks: clips that go, those that change, new ones, and what others hung on them.
+namespace story
+
+/// A track clips of the story go to, and when something is on it.
+priv struct Lane { id: str, row: u64, taken: Vec<(i64, i64)>, is_new: bool, is_used: bool = false }
+
+/// The edits so far, and the project with them.
+priv struct Work { p: project.Project, edits: Vec<project.Edit> = [] }
+
+priv fn put(mut w: Work, move edits: Vec<project.Edit>) fails { No } {
+    if edits.is_empty() { return }
+    let _ = w.p.apply_all(edits.clone()) catch { why => fail no(why.message()) }
+    w.edits.append_move(edits)
+}
+
+priv fn is_free(lane: Lane, c: project.Clip) -> bool { !lane.taken.any({ x => x.0 < c.end().ticks && x.1 > c.start.ticks }) }
+
+/// All edits of the story. `at` is where it begins.
+priv fn laid(m: Making, p: project.Project, scene: str, at: tempo.Time) -> Vec<project.Edit> fails { No } {
+    let was = p.scene(scene) ?? fail no(NO_SCENE)
+    let ids: Set<str> = Set.new()
+    for f in m.out { let _ = ids.insert(f.clip.id.clone()) }
+    let work = Work { p: p.clone() }
+
+    // What the script has no more. A locked one stays.
+    let gone: Vec<str> = []
+    for o in m.old { if !o.shut { for c in o.clips { if !ids.contains(c.id) { gone.push(c.id.clone()) } } } }
+    for c in m.captions { if !ids.contains(c.id) && !is_shut(was, c) { gone.push(c.id.clone()) } }
+    let left: Vec<str> = []
+    for id in gone { if was.track_of(id) is .Some(track) { if !left.contains(track) { left.push("${track}") } } }
+    if !gone.is_empty() {
+        let how = timeline.How { fps: p.settings.fps, by: .Agent, over: true }
+        let names = timeline.Ids.new("story-gone-")
+        let edits = timeline.delete(was, how, mut names, gone) catch { why => fail no(why.message()) }
+        edits.retain({ e => !(e is .In { edit: .RemoveTrack { .. }, .. }) })
+        put(mut work, move edits)?
+    }
+    let now = work.p.scene(scene) ?? fail no(NO_SCENE)
+    let before = now.to_owned()
+
+    let lanes: Vec<Lane> = []
+    let goes: Vec<str> = ["" for _f in m.out]
+    for row in 0..ROWS.len() {
+        let mine: Vec<u64> = [i for i in 0..m.out.len() if m.out[i].row == row]
+        if mine.is_empty() { continue }
+        mine.sort_by({ a, b => m.out[a].clip.start.cmp(m.out[b].clip.start) })
+        let wide = row != PICTURES || !p.settings.ripples_main || (at == tempo.Time.ZERO && has_no_gaps(m, mine))
+        let first = lanes.len()
+        for i in mine {
+            let track = before.track_of(m.out[i].clip.id) ?? continue
+            if lanes.any({ x => x.id == track }) { continue }
+            if track == before.tracks.main.id && !wide && !m.out[i].stays { continue }
+            if before.track(track) is .Some(t) { if !t.locked || m.out[i].stays { lanes.push(lane_of(t, row, ids)) } }
+        }
+        // An empty main track is where a video begins.
+        let main = before.tracks.main
+        if row == PICTURES && first == lanes.len() && wide && !main.locked && main.clips.all({ c => ids.contains(c.id) }) { lanes.push(lane_of(main, row, ids)) }
+        for i in mine {
+            if !m.out[i].stays { continue }
+            let track = before.track_of(m.out[i].clip.id) ?? continue
+            goes[i] = "${track}"
+            if lanes.find_index({ x => x.id == track }) is .Some(k) { take(mut lanes[k], m.out[i].clip) }
+        }
+        for i in mine {
+            if !goes[i].is_empty() { continue }
+            let c = m.out[i].clip
+            let k = lanes.find_index({ x => x.row == row && is_free(x, c) }) ?? {
+                let own = Lane { id: free_track(before, lanes, ROWS[row]), row, taken: [], is_new: true }
+                lanes.push(move own)
+                lanes.len() - 1
+            }
+            take(mut lanes[k], c)
+            goes[i] = lanes[k].id.clone()
+        }
+    }
+
+    // New tracks: pictures right above the main track, texts and captions on top of all, sound below.
+    for row in [PICTURES, TEXTS, CAPTIONS, VOICES, SONGS] {
+        for lane in lanes {
+            if lane.row != row || !lane.is_new || !lane.is_used { continue }
+            let kind: project.TrackKind = if row == PICTURES { .Video } else if row == TEXTS || row == CAPTIONS { .Text } else { .Audio }
+            let top: Option<str> = if row == TEXTS || row == CAPTIONS { top_track(work.p, scene) } else { .None }
+            let layer: project.Layer = if row == VOICES || row == SONGS { .Audio } else { .Overlay }
+            let track = project.Track { id: lane.id.clone(), kind, name: ROWS[row].clone() }
+            put(mut work, [.In { scene: scene.clone(), edit: .InsertTrack { track: Box.new(move track), to: project.TrackSpot { layer, before: top } } }])?
+        }
+    }
+
+    let changed: Vec<project.Clip> = []
+    let moves: Vec<project.Edit> = []
+    let puts: Vec<project.Edit> = []
+    let in_time: Vec<u64> = [i for i in 0..m.out.len()]
+    in_time.sort_by({ a, b => m.out[a].clip.start.cmp(m.out[b].clip.start) })
+    for i in in_time {
+        let c = m.out[i].clip
+        if before.clip(c.id) is .Some(there) {
+            changed.push(c.clone())
+            let by = c.start.sub(there.start)
+            if by != tempo.Time.ZERO { changed.append_move(hung_on(before, c.id, ids, by)) }
+            let track = before.track_of(c.id) ?? ""
+            if track != goes[i] {
+                moves.push(project.Edit.move_clip(scene, c.id, goes[i], .None))
+                if !left.contains(track) { left.push("${track}") }
+            }
+        } else { puts.push(project.Edit.insert_clip(scene, goes[i], c.clone(), .None)) }
+    }
+    put(mut work, timeline.edits_to(before, changed))?
+    put(mut work, move moves)?
+    put(mut work, move puts)?
+
+    // A track that was only for what is gone.
+    let empty: Vec<project.Edit> = []
+    if work.p.scene(scene) is .Some(end) {
+        for id in left {
+            if id == end.tracks.main.id { continue }
+            if end.track(id) is .Some(t) { if t.clips.is_empty() && !t.locked { empty.push(.In { scene: scene.clone(), edit: .RemoveTrack { id: id.clone() } }) } }
+        }
+    }
+    put(mut work, move empty)?
+    let Work { edits, .. } = move work
+    edits
+}
+
+/// The track on top of all others.
+priv fn top_track(p: project.Project, scene: str) -> Option<str> {
+    let s = p.scene(scene)?
+    if s.tracks.overlay.is_empty() { return .None }
+    .Some(s.tracks.overlay[0].id.clone())
+}
+
+priv fn take(mut lane: Lane, c: project.Clip) {
+    lane.taken.push((c.start.ticks, c.end().ticks))
+    lane.is_used = true
+}
+
+/// A track that is there, with the time that others have on it.
+priv fn lane_of(t: project.Track, row: u64, ids: Set<str>) -> Lane {
+    let taken: Vec<(i64, i64)> = []
+    for c in t.clips { if !ids.contains(c.id) { taken.push((c.start.ticks, c.end().ticks)) } }
+    Lane { id: t.id.clone(), row, taken, is_new: false }
+}
+
+priv fn free_track(s: project.Scene, lanes: Vec<Lane>, name: str) -> str {
+    let n: u64 = 1
+    loop {
+        let id = "story-${name.lower()}-${n}"
+        if s.track(id).is_none() && !lanes.any({ x => x.id == id }) { return id }
+        n += 1
+    }
+}
+
+/// Whether these clips begin at 0 and follow each other, so that a main track that closes its gaps leaves them alone.
+priv fn has_no_gaps(m: Making, mine: Vec<u64>) -> bool {
+    let end = tempo.Time.ZERO
+    for i in mine {
+        if m.out[i].clip.start != end { return false }
+        end = m.out[i].clip.end()
+    }
+    true
+}
+
+/// What others put on a clip of the story, as captions, a transition, or something that follows it: it goes along.
+priv fn hung_on(s: project.Scene, id: str, ids: Set<str>, by: tempo.Time) -> Vec<project.Clip> {
+    let out: Vec<project.Clip> = []
+    let places = s.clips_where({ c =>
+        !ids.contains(c.id) && !c.locked && (names_it(c.links.caption_of, id) || names_it(c.links.transition_of, id) || (if c.links.attached is .Some(a) { a.to.contains(id) } else { false }))
+    })
+    for at in places {
+        let c = s.clip_at(at) ?? continue
+        let new = c.to_owned()
+        new.start = new.start.add(by).max(tempo.Time.ZERO)
+        out.push(move new)
+    }
+    out
+}

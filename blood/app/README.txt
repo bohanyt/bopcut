@@ -29,8 +29,9 @@ REMOVE
     app\node.exe app\blood\app\takeover.js --from FOLDER_OF_THE_OTHER_WORKSPACE
 
 FFMPEG AND YT-DLP
-  Taken from this computer when they are there. On Windows a missing one is downloaded from its makers at the first
-  start, about 130 MB in all. Until then stills, sounds and links wait.
+  Taken from this computer when they are there. On Windows a missing one is downloaded from its makers, about 130 MB for
+  both, and only when you agree. The editor asks when something needs it. Without them you can still edit and export:
+  stills, some kinds of files and links wait.
 
 AGENTS
   Model Context Protocol over HTTP, at the address in your browser with /agent/mcp behind it.

@@ -115,8 +115,11 @@ Start-Sleep 1
 $new.Clear()
 Test-That "there is still one" (@(Get-Nodes).Count -eq 1)
 
-# The tools, fetched by the editor itself.
-Watch-Windows 240 { (Read-Log) -match "yt-dlp (is here|could not)" }
+# The tools: none came without a yes. After it, as the page sends it, the editor fetches them itself.
+Test-That "no tool is fetched before the person agrees" (-not (Test-Path "$data\tools\*.exe") -and (Read-Log) -notmatch "(?i)fetching")
+$said = Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$at/tools" -Headers @{ Origin = $at } -ContentType "application/json" -Body '{"ffmpeg":true,"yt-dlp":true}'
+"after the yes: $($said.Content)"
+Watch-Windows 240 { (Read-Log) -match "yt-dlp (is here|could not)" -and ((Read-Log) -notmatch "Fetching FFmpeg" -or (Read-Log) -match "FFmpeg (is here|could not)") }
 Read-Log
 if (Test-Path "$data\tools") { Get-ChildItem "$data\tools" | ForEach-Object { "{0,8:n1} MB  {1}" -f ($_.Length / 1MB), $_.Name } }
 
