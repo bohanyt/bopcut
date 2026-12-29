@@ -5,6 +5,11 @@ param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$Out)
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\seen.ps1"
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class Presses { [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr first, IntPtr second); }
+"@
 $ui = [Windows.Automation.AutomationElement]
 $under = [Windows.Automation.TreeScope]::Descendants
 
@@ -20,7 +25,8 @@ function Get-Named($name) { $wizard = Get-Wizard; if ($wizard) { $wizard.FindAll
 function Press-Named($name) {
 	$one = Wait-For 90 { Get-Named $name }
 	if (-not $one) { Save-Picture "trouble"; Show-Page; throw "FAILED there is no button `"$name`"" }
-	$one.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+	# These buttons take no other word than a click. It is not waited for: one of them installs.
+	$null = [Presses]::PostMessage([IntPtr]$one.Current.NativeWindowHandle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero)
 	Start-Sleep -Milliseconds 700
 }
 function Show-Page { $wizard = Get-Wizard; if ($wizard) { $wizard.FindAll($under, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -and -not $_.Current.IsOffscreen } | ForEach-Object { "  $($_.Current.ClassName): $($_.Current.Name)" } } }
