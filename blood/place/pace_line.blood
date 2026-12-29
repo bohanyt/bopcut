@@ -1,9 +1,9 @@
 /// The speed of a clip as a line that is drawn by hand: from left to right the part of its file it plays, from the
-/// bottom up its speed. In the middle it is as recorded, at the bottom five times slower, at the top five times faster.
+/// bottom up its speed. In the middle it is as recorded, at the bottom ten times slower, at the top ten times faster.
 namespace place
 
-/// How much slower and faster the line goes.
-priv const PACE_FAR: f64 = 5.0
+/// How much slower and faster the line goes. A clip can go further: then the line stands at its end.
+priv const PACE_FAR: f64 = 10.0
 priv const PACE_MOST: u64 = 16
 /// Two points nearer than this in the file are the same one, in ticks.
 priv const PACE_SAME: f64 = 1200.0
@@ -60,6 +60,9 @@ priv fn pace_drawn(c: project.Clip, line: str) -> Option<project.Retime> {
         if !(x >= 0.0 && x <= 1.0 && y >= 0.0 && y <= 1.0) || rates.len() >= PACE_MOST { return .None }
         let at = low + (high - low) * x
         let new = project.SpeedPoint { time: tempo.Time.nearest(at), rate: rate_of(y) }
+        // What is faster or slower than the line can show stays so while the line is at its end there.
+        let there = rate_there(c, at)
+        if (y >= 1.0 && there > PACE_FAR) || (y <= 0.0 && there < 1.0 / PACE_FAR) { new.rate = there }
         for p in was.points {
             // One that only went up or down keeps its place and how it goes on.
             if std.f64.abs(p.time.ticks.to_f64() - at) > std.f64.max(PACE_SAME, (high - low) * 0.001) { continue }
@@ -81,5 +84,5 @@ priv fn pace_drawn(c: project.Clip, line: str) -> Option<project.Retime> {
 priv fn pace_parts_drawn(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>) {
     if ids.len() != 1 { return }
     let c = s.clip(ids[0]) ?? return
-    sheet.curve("paceLine", "Speed curve: up is faster", "Kurva kecepatan: ke atas makin cepat", [animation.Drawn { key: "paceLine", en: "Speed", id: "Kecepatan", color: "#ffffff", side: pace_side(c) }], 2, PACE_MOST, .Some(0.5), "")
+    sheet.curve("paceLine", "Speed curve: up is faster", "Kurva kecepatan: ke atas makin cepat", [animation.Drawn { key: "paceLine", en: "Speed", id: "Kecepatan", color: "#ffffff", side: pace_side(c) }], 2, PACE_MOST, .Some(0.5), PACE_FAR, "")
 }

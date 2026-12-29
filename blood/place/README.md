@@ -126,7 +126,9 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | The sizes of files that the server adds are enough | the sizes of the files that the server adds are enough, and those of the caller go first |
 | A field of the wrong kind is refused, and never read as if it were absent | a field of the wrong kind is refused by its name, and never passed over |
 | The tab for place and size: what it shows, and each press | `panel_tests` |
-| The speed drawn as a line: x is the part of the file that plays, y 0 is 0.2x, 0.5 is 1x, 1 is 5x | the speed is a line that is drawn |
+| The speed drawn as a line: x is the part of the file that plays, y 0 is 0.1x, 0.5 is 1x, 1 is 10x | the speed is a line that is drawn |
+| The line where a clip is faster than that | a clip faster than the line can show stays as fast where the line is not touched |
+| The slider of the speed: 0.1 to 100, 1 to 10 in its middle third, and from where on there is no sound | the slider of the speed goes by factors to a hundred |
 | Following a point from the tab | a click in the video asks for the way of that point |
 | Refusals say what to send | a wrong message is refused with one line that says what to send |
 

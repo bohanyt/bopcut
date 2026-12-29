@@ -87,6 +87,7 @@ if (Stretch.needed(points, { pitch, keepsPitch })) {
 - A window comes out the same whatever its size and wherever the reading begins. A clip cut in two goes on without a step.
 - `Stretch.needed` is also true for a clip that is more than 1.2 times as fast and not `keepsPitch`. It then sounds like a tape, and tones that would go beyond what the mix can hold are left out instead of folding back.
 - For the first window, and near every fifth second, `reach` answers up to a few seconds more than the window plays; else only the window and a little around it.
+- `spans(points, seconds, frames, rate)` answers the parts of a window that are heard, with the seconds of the file each of them needs. A clip may be a hundred times as fast where it is silent: ask for these parts one by one, and the file is not read in between.
 - `Stretch` keeps what it found about the grains, not the sound. Made again from the same points it finds the same.
 
 ## Measuring

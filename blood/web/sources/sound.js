@@ -14,7 +14,7 @@
 
 import { AudioSampleSink } from "mediabunny";
 import * as effects from "../sound/sound.js";
-import { Stretch } from "../sound/stretch.js";
+import { spans, Stretch } from "../sound/stretch.js";
 import { openInput } from "./files.js";
 
 /** A second, in the ticks of the timeline. */
@@ -284,28 +284,30 @@ export class Mix {
 		await Promise.all(
 			taken.map(async (sound) => {
 				const { points, stretch } = sound;
-				let [low, high] = [Infinity, -Infinity];
-				if (stretch) [low, high] = stretch.reach(seconds, frames);
-				else
-					for (let i = 2; i < points.length; i += 3) {
-						low = Math.min(low, points[i]);
-						high = Math.max(high, points[i]);
-					}
-				// A file that changes while it is read is opened anew, and read once more.
-				let file;
-				let isThere;
-				for (let tries = 0; tries < 3; tries++) {
-					if (this.#isClosed) return;
-					file = this.#file(sound.kind, sound.name, sound.track);
-					isThere = await this.#range(file, low - 0.02, high + 0.02);
-					if (this.#files.get(file.key) === file) break;
-				}
-				if (!isThere) return;
 				const left = new Float32Array(frames);
 				const right = new Float32Array(frames);
-				if (stretch) stretch.fill(seconds, frames, (first, count, l, r) => copied(file, first, count, rate, l, r), left, right);
-				else if (!fill(file, points, seconds, frames, rate, left, right)) return;
-				parts.push({ sound, left, right });
+				let wrote = false;
+				// One after the other: of each file only so many blocks are kept.
+				for (const { first, count, low: from, high: to } of spans(points, seconds, frames, rate)) {
+					const begins = seconds + first / rate;
+					const [low, high] = stretch ? stretch.reach(begins, count) : [from, to];
+					// A file that changes while it is read is opened anew, and read once more.
+					let file;
+					let isThere;
+					for (let tries = 0; tries < 3; tries++) {
+						if (this.#isClosed) return;
+						file = this.#file(sound.kind, sound.name, sound.track);
+						isThere = await this.#range(file, low - 0.02, high + 0.02);
+						if (this.#files.get(file.key) === file) break;
+					}
+					if (!isThere) return;
+					const [l, r] = [left.subarray(first, first + count), right.subarray(first, first + count)];
+					if (stretch) {
+						stretch.fill(begins, count, (from, many, a, b) => copied(file, from, many, rate, a, b), l, r);
+						wrote = true;
+					} else wrote = fill(file, points, begins, count, rate, l, r) || wrote;
+				}
+				if (wrote) parts.push({ sound, left, right });
 			}),
 		);
 		return parts;

@@ -199,18 +199,37 @@ test "a click in the video asks for the way of that point, and what follows it c
 test "the speed is a line that is drawn, slow at the bottom and fast at the top" {
     let c = alone()
     assert pace_side(clip(c, "clip")) == "0/0.5 1/0.5"
-    // Even all along is one speed: the top is five times as fast.
-    assert wrote(mut c, r#""next""#, "paceLine", "0/1 1/1") == "ok Speed ramp" && retime_of(clip(c, "next")).points.is_empty() && near(retime_of(clip(c, "next")).rate, 5.0)
+    // Even all along is one speed: the top is ten times as fast.
+    assert wrote(mut c, r#""next""#, "paceLine", "0/1 1/1") == "ok Speed ramp" && retime_of(clip(c, "next")).points.is_empty() && near(retime_of(clip(c, "next")).rate, 10.0)
     assert wrote(mut c, r#""next""#, "paceLine", "0/0.5 1/0.5") == "ok Speed ramp" && clip(c, "next").retime.is_none()
     let d = alone()
     assert wrote(mut d, r#""next""#, "paceLine", "0/0.5 0.5/0 1/0.5") == "ok Speed ramp"
     let points = retime_of(clip(d, "next")).points
-    assert points.len() == 3 && near(points[0].rate, 1.0) && near(points[1].rate, 0.2) && points[1].time == seconds(2.0) && clip(d, "next").duration > seconds(6.0)
+    assert points.len() == 3 && near(points[0].rate, 1.0) && near(points[1].rate, 0.1) && points[1].time == seconds(2.0) && clip(d, "next").duration > seconds(6.0)
     let side = pace_side(clip(d, "next"))
-    assert side.starts_with("0/0.5 0.5/0 ") && side.ends_with("/0.5")
+    // The clip ends at its last whole frame, a hair before the file does: the point in the middle is as much after its middle.
+    assert side == "0/0.5 0.501/0 1/0.5"
     // The same line again changes nothing.
     assert wrote(mut d, r#""next""#, "paceLine", side) == "same"
     assert wrote(mut d, r#""next""#, "paceLine", "0/2 1/0") == "Draw a line with 2 to 16 points."
+}
+
+test "a clip faster than the line can show stays as fast where the line is not touched" {
+    let c = alone()
+    assert wrote(mut c, r#""next""#, "speed", "100") == "ok Speed" && near(retime_of(clip(c, "next")).rate, 100.0)
+    assert pace_side(clip(c, "next")) == "0/1 1/1"
+    assert wrote(mut c, r#""next""#, "paceLine", "0/1 0.5/0.5 1/1") == "ok Speed ramp"
+    let points = retime_of(clip(c, "next")).points
+    assert points.len() == 3 && near(points[0].rate, 100.0) && near(points[1].rate, 1.0) && near(points[2].rate, 100.0)
+}
+
+test "the slider of the speed goes by factors to a hundred, and says from where on there is no sound" {
+    let c = alone()
+    let parts = match message(c.project, "panel", asked(r#""next""#, 0, "")) { .Says { values, .. } => values.clone(), _ => "" }
+    assert parts.contains(r#""least":0.1,"most":100,"step":0.05,"unit":"x","byFactor":true"#) && parts.contains(r#""far":10"#)
+    assert wrote(mut c, r#""next""#, "speed", "6") == "ok Speed" && !tab_of(c, r#""next""#).contains("speedSound")
+    assert wrote(mut c, r#""next""#, "speed", "20") == "ok Speed" && tab_of(c, r#""next""#).contains("speedSound")
+    assert wrote(mut c, r#""next""#, "speed", "250") == "ok Speed" && near(retime_of(clip(c, "next")).rate, 100.0)
 }
 
 test "a game and a face by hand: the box and the side are kept, and another box places the face again" {

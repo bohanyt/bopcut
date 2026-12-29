@@ -113,6 +113,16 @@ What `place` builds on. Its messages have their own page.
 | Another file for the same part, and back | a clip plays another file made of a part of its media, and its own again |
 | Backwards: the same file from its other end, for the sound and the transition of the clip too | a clip plays its own file backwards with its sound, a still of it does not, and it goes forwards again; the part of a transition goes on in the direction of its clip; a ramp is played backwards too |
 
+## Speed
+
+| rule | test |
+|---|---|
+| Whole again at its own speed, though one frame of a fast clip is seconds of its file | a clip is whole again after any speed |
+| What was cut stays cut | a fast clip that is cut ends where it was cut |
+| Another part of the file, or backwards | a part of the file that is slipped to or played from the other end has no end of before |
+
+A clip whose file ends between two frames keeps the moment it was to end at (`Retime.ends`, `mediaEnd` in the project). From 0.01 to 100 times is allowed, and more than 6 is silent: `picture/speed.blood` has the numbers.
+
 ## Compound and multicam clips
 
 What was found by comparing with the first editor; the other rules are the names of the tests in `compound_tests`, `insides_tests` and `multicam_tests`.

@@ -21,7 +21,9 @@ import { LeanSink, WAITING } from "./lean.js";
 const SECOND = 120000;
 /** So many frames are decoded ahead of the one that shows. Behind it wait some more, see lean.js. */
 const AHEAD = 4;
-/** A time further than this ahead of what is decoded is looked up anew rather than decoded towards. */
+/** A time further than this ahead of what is decoded may be nearer to a key frame: it is asked where the last one before it is. */
+const NEAR = 0.3;
+/** While it does not play, the way to a time further ahead than this is not shown. */
 const JUMP = 1;
 /** Playing backwards, frames are decoded in stretches of this many seconds, and at most so many are kept. */
 const BACK = 0.5;
@@ -377,7 +379,7 @@ export class Videos {
 		const key = isLight ? lightOf(media) : media;
 		let file = this.#files.get(key);
 		if (!file) {
-			file = { name: media, key, isLight, hasNoLight: false, state: "opening", pass: this.#pass, input: null, track: null, address: null, first: 0, width: 0, height: 0, seconds: 0, turned: false, opened: null };
+			file = { name: media, key, isLight, hasNoLight: false, state: "opening", pass: this.#pass, input: null, track: null, packets: null, address: null, first: 0, width: 0, height: 0, seconds: 0, turned: false, opened: null };
 			this.#files.set(key, file);
 			file.opened = this.#open(file).then(() => {
 				for (const reader of this.#readers.values())
@@ -448,7 +450,7 @@ export class Videos {
 	}
 
 	/** Brings the reader as close to the time it is asked for as what is decoded allows, and decodes on. */
-	#serve(reader) {
+	#serve(reader, isAsked = false) {
 		const { file, have } = reader;
 		const t = reader.want;
 		if (reader.badUntil !== null) {
@@ -478,8 +480,21 @@ export class Videos {
 			} else if (!reader.fetching) this.#restart(reader, t);
 			return;
 		}
-		// Looked up just there already, it is a picture that stands long, or the last one of the file: the decoder says.
-		if (t > newest + JUMP && t > reader.from + JUMP && !reader.ended) return this.#restart(reader, t);
+		// A video many times as fast passes a lot of frames between two pictures. Where a key frame lies between, the way
+		// from there is shorter; without one the decoder goes on, for a look-up would begin before what is here.
+		if (t > newest + NEAR && !reader.ended) {
+			const isFar = t > newest + JUMP && this.pace !== "play";
+			if (!isAsked && reader.askedFor !== t) {
+				if (!reader.leaping) this.#leap(reader);
+				if (isFar) return;
+			}
+			if (isFar) {
+				for (const sample of have.splice(0, have.length - 1)) sample.close();
+				reader.at = 0;
+				if (!reader.pump && reader.badUntil === null) this.#pump(reader, newest, newest);
+				return reader.wake?.();
+			}
+		}
 		let i = 0;
 		while (i + 1 < have.length && have[i + 1].timestamp <= t + SOON) i++;
 		this.#show(reader, have[i]);
@@ -532,10 +547,10 @@ export class Videos {
 	}
 
 	/** What a decoder brought is looked at: maybe the frame that is wanted is there now. */
-	#arrived(reader) {
+	#arrived(reader, isAsked = false) {
 		const { shown: before, source } = reader;
 		const { to } = source;
-		this.#serve(reader);
+		this.#serve(reader, isAsked);
 		const isThere = reader.leans && reader.exactFor === reader.want;
 		if (isThere) reader.leans = false;
 		if (reader.shown !== before || isThere || (source.isEndWanted && to === null && source.to !== null)) this.#changed();
@@ -549,16 +564,37 @@ export class Videos {
 		reader.sink?.stop();
 	}
 
-	#restart(reader, t) {
+	/** Goes to the last key frame before the time that is wanted, if that is nearer than what is decoded. */
+	async #leap(reader) {
+		const { file, epoch } = reader;
+		const t = reader.want;
+		reader.leaping = true;
+		let key = -Infinity;
+		try {
+			file.packets ??= new EncodedPacketSink(file.track);
+			key = (await file.packets.getKeyPacket(t + SOON, { metadataOnly: true }))?.timestamp ?? key;
+		} catch {
+			// What is wrong with the file is for the decoder to say.
+		}
+		reader.leaping = false;
+		// Looked up anew, let go of or damaged meanwhile.
+		if (reader.epoch !== epoch || reader.seeking || !reader.have.length) return;
+		reader.askedFor = t;
+		if (!reader.ended && reader.want >= key && key > reader.have.at(-1).timestamp + NEAR) {
+			// While it plays each frame on the way shows: a decoder that is too slow for all of them still has a picture.
+			this.#restart(reader, reader.want, this.pace === "play" ? key : reader.want + SOON);
+		} else this.#arrived(reader, true);
+	}
+
+	#restart(reader, t, start = t + SOON) {
 		this.#stop(reader);
 		reader.epoch++;
 		for (const sample of reader.have.splice(0)) sample.close();
 		reader.at = 0;
 		reader.ended = false;
 		reader.seeking = true;
-		reader.from = t;
 		this.stats.lookups++;
-		this.#pump(reader, t + SOON, -Infinity);
+		this.#pump(reader, start, -Infinity);
 	}
 
 	/** Decodes forward from `start`, a few frames ahead of the one that shows. Frames up to `after` are there already. */
@@ -766,8 +802,9 @@ function newReader(file) {
 		seeking: false,
 		/** Opened or moved for a clip that has not begun yet. */
 		isWarm: false,
-		/** The time it was last looked up at. */
-		from: -Infinity,
+		/** It is asked where a key frame is, and the time it was last asked for. */
+		leaping: false,
+		askedFor: null,
 		fetching: false,
 		epoch: 0,
 		wake: null,

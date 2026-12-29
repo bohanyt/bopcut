@@ -2,10 +2,9 @@
 //
 //   SCRATCH=<a folder outside the repository, with media/ from make-media.sh> PACKAGES=<node_modules> node video-run.mjs
 
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { open, scratch, serve, tally } from "./lib.mjs";
+import { LONG, numbered, open, scratch, serve, tally } from "./lib.mjs";
 
 const media = path.join(scratch, "media");
 // A file with a stretch of other bytes in its middle, and one that stops before the part a player needs.
@@ -84,12 +83,8 @@ try {
 
 	// Many times as fast: the frames in between are decoded only where no key frame lies nearer. The same film with a
 	// frame that stands alone every half second, every two, every ten.
-	const LONG = 4020;
 	const gaps = [15, 60, 300];
-	for (const gap of gaps) {
-		const from = gap === gaps[0] ? ["-f", "lavfi", "-i", "color=black:s=192x32:r=30:d=134,format=gray,geq=lum='255*mod(floor(N/pow(2,floor(X*12/W))),2)'"] : ["-i", path.join(media, `gap-${gaps[0]}.mp4`)];
-		execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-y", ...from, "-c:v", "libx264", "-preset", "veryfast", "-crf", "10", "-pix_fmt", "yuv420p", "-g", String(gap), "-keyint_min", String(gap), "-sc_threshold", "0", "-bf", "2", path.join(media, `gap-${gap}.mp4`)], { windowsHide: true });
-	}
+	for (const gap of gaps) numbered(`gap-${gap}.mp4`, gap, { from: gap === gaps[0] ? null : `gap-${gaps[0]}.mp4` });
 	for (const rate of [5, 20, 100])
 		for (const gap of gaps)
 			await part(`${rate} times as fast, a key frame every ${gap}`, async () => {

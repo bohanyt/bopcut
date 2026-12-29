@@ -438,7 +438,7 @@ priv fn curve_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>)
         tones.text("clip", clip)
         tones.flag("bars", true)
     }
-    sheet.curve("curve", en, id, lines, FEWEST_POINTS, MOST_POINTS, .None, tones.done())
+    sheet.curve("curve", en, id, lines, FEWEST_POINTS, MOST_POINTS, .None, 0.0, tones.done())
     if !name.is_empty() { sheet.button("drop:${name}", "Reset", "Reset", true) }
 }
 

@@ -94,7 +94,7 @@ The guides an agent reads are in `guides.txt`: a topic for each operation, with 
 | `agent.slip` | `clip`, `by`, `sound` | Shows another part of the recording, at the same place and length |
 | `agent.slide` | `clip`, `by`, `sound` | Moves the clip between the two that touch it, which give and take the room |
 | `agent.freeze` | `clip`, `at`, `duration` (2), `image` | Holds the picture `image` (a file of the project; left out, the server takes the frame of that moment out of the video) and plays the video on after it. `got.still` and `got.after` are the new clips |
-| `agent.speed` | `clip`, `rate` | Plays it faster or slower, from 0.01 to 5; 1 is as recorded. The clip gets shorter or longer, and `ripple` closes the room after it or makes room. A ramp it had goes. The answer has the new `end` |
+| `agent.speed` | `clip`, `rate` | Plays it faster or slower, from 0.01 to 100; 1 is as recorded. Where a clip is faster than 6 it is silent. The clip gets shorter or longer, and `ripple` closes the room after it or makes room. A ramp it had goes. The answer has the new `end` |
 | `agent.ramp` | `clip`, `kind` (`slow-in`, `slow-out`, `fast-middle`, `slow-moment`, `none`), `at` | A ready-made speed ramp around that moment of the timeline, or none |
 | `agent.group` | `clips` | Makes one group of the clips: they are picked and moved together |
 | `agent.ungroup` | `clips` or `clip` | Takes apart the groups the clips are in |

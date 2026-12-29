@@ -315,6 +315,27 @@ priv fn sound_settings(params: project.Params) -> project.Params {
 
 priv fn silences_of(c: project.Clip) -> Vec<Silence> {
     let .Some(retime) = c.retime else { return [] }
-    if !retime.mutes_ramp { return [] }
-    odd_stretches(Speed.new(c.retime, c.trim_start), c.duration.ticks.to_f64())
+    let speed = Speed.new(c.retime, c.trim_start)
+    let length = c.duration.ticks.to_f64()
+    let all = fast_stretches(speed, length)
+    if retime.mutes_ramp { for q in odd_stretches(speed, length) { all.push(q) } }
+    joined(all)
+}
+
+/// Silences that touch are one: between them the sound would come back for a moment.
+priv fn joined(all: Vec<Silence>) -> Vec<Silence> {
+    let out: Vec<Silence> = []
+    for q in all {
+        let whole = q
+        for x in out { if x.from <= q.to && x.to >= q.from { whole = Silence { from: std.f64.min(whole.from, x.from), to: std.f64.max(whole.to, x.to) } } }
+        out.retain({ x => x.to < q.from || x.from > q.to })
+        out.push(whole)
+    }
+    out
+}
+
+/// Whether a clip that has a sound plays faster somewhere than it is heard.
+pub fn is_too_fast_to_hear(c: project.Clip) -> bool {
+    let has_sound = match c.content { .Video(_) => c.source_audio, .Sound(_) | .LibrarySound(_) => true, _ => false }
+    has_sound && !is_muted(c) && !fast_stretches(Speed.of(c), c.duration.ticks.to_f64()).is_empty()
 }

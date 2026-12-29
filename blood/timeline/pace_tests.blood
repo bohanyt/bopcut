@@ -24,10 +24,10 @@ test "a ramp plays its media at the speed between its points" {
 
 test "stored speeds are ones the editor can play" {
     assert stored_speed(project.Retime { rate: 1.0 }).is_none()
-    assert stored_speed(project.Retime { rate: 9.0 }) is .Some(r) && r.rate == 5.0
+    assert stored_speed(project.Retime { rate: 900.0 }) is .Some(r) && r.rate == 100.0
     assert stored_speed(project.Retime { rate: 0.001 }) is .Some(r) && r.rate == 0.01
-    let messy = project.Retime { points: [point(2.0, 3.0, .None), point(1.0, 0.5, .None), point(2.0, 9.0, .None), point(3.0, 0.0, .None)] }
-    assert stored_speed(messy) is .Some(r) && r.points.len() == 2 && r.points[0].rate == 0.5 && r.points[1].rate == 5.0
+    let messy = project.Retime { points: [point(2.0, 3.0, .None), point(1.0, 0.5, .None), point(2.0, 900.0, .None), point(3.0, 0.0, .None)] }
+    assert stored_speed(messy) is .Some(r) && r.points.len() == 2 && r.points[0].rate == 0.5 && r.points[1].rate == 100.0
     assert stored_speed(project.Retime { rate: 2.0, mutes_ramp: true, points: [point(2.0, 3.0, .None)] }) is .Some(r) && r.points.is_empty() && r.rate == 2.0 && !r.mutes_ramp
 }
 
@@ -43,6 +43,67 @@ test "a faster clip is shorter, a slower one needs room or makes it" {
     // And back to where it was.
     assert look(after(fast, set_speed(fast, steady(), mut fresh(), ["b"], .None)?)?) == look(s)
     assert (try set_speed(s, steady(), mut fresh(), ["c"], at_rate(2.0))) is .Err(.NoSpeed)
+}
+
+/// A recording of 60 s, of which "a" plays 10 s to 20 s and "b" what follows to its end.
+priv fn recorded() -> project.Scene {
+    let s = scene_of("main m: a 0-10 +10, b 10-50 +20")
+    for c in mut s.tracks.main.clips {
+        c.source_duration = .Some(sec(60.0))
+        c.trim_end = sec(60.0).sub(media_time(c, c.end()))
+    }
+    s
+}
+
+test "a clip is whole again after any speed, though one frame of a fast one is seconds of its file" {
+    let s = recorded()
+    let want = look(s)
+    let ripples: Vec<Ripple> = [.Off, .Main]
+    for ripple in ripples {
+        let how = if ripple == .Main { closing(.Main) } else { steady() }
+        for rate in [5.0f64, 7.0, 9.0, 23.0, 37.5, 60.0, 100.0] {
+            for clip in ["a", "b"] {
+                let fast = after(s, set_speed(s, how, mut fresh(), [clip.clone()], at_rate(rate))?)?
+                let c = fast.clip(clip) ?? assert false
+                assert c.duration.ticks % how.frame().ticks == 0 && media_time(c, c.end()) <= sec(60.0)
+                // On to another fast speed, to a slow one, and back.
+                let other = after(fast, set_speed(fast, how, mut fresh(), [clip.clone()], at_rate(rate * 0.7))?)?
+                let slower = after(other, set_speed(other, how, mut fresh(), [clip.clone()], at_rate(1.5))?)?
+                for from in [fast.clone(), other.clone(), slower.clone()] {
+                    let home = after(from, set_speed(from, how, mut fresh(), [clip.clone()], .None)?)?
+                    assert look(home) == want
+                    let c = home.clip(clip) ?? assert false
+                    assert c.trim_end == if clip == "a" { sec(40.0) } else { tempo.Time.ZERO }
+                }
+            }
+        }
+    }
+}
+
+test "a fast clip that is cut ends where it was cut" {
+    let s = recorded()
+    let fast = after(s, set_speed(s, steady(), mut fresh(), ["b"], at_rate(23.0))?)?
+    // 40 s at 23 are 52 frames and a bit. Cut after 10 of them, each part goes on where the other ends.
+    let two = after(fast, split(fast, steady(), mut Ids.new("p"), ["b"], sec(10.0).add(tempo.Time { ticks: 40000 }), .Both)?)?
+    let back = after(two, set_speed(two, closing(.Main), mut fresh(), ["b", "p1"], .None)?)?
+    let first = back.clip("b") ?? assert false
+    let second = back.clip("p1") ?? assert false
+    assert first.duration.ticks == 920000 && second.trim_start == sec(20.0).add(first.duration) && second.trim_end == tempo.Time.ZERO
+    assert first.duration.add(second.duration) == sec(40.0)
+    let short = after(fast, trim_end(fast, steady(), mut fresh(), ["b"], tempo.Time { ticks: -40000 })?)?
+    let whole = after(short, set_speed(short, steady(), mut fresh(), ["b"], .None)?)?
+    assert (whole.clip("b") ?? assert false).duration == sec(39.1)
+}
+
+test "a part of the file that is slipped to or played from the other end has no end of before" {
+    let s = recorded()
+    let fast = after(s, set_speed(s, steady(), mut fresh(), ["a"], at_rate(9.0))?)?
+    let c = fast.clip("a") ?? assert false
+    assert c.duration == sec(1.1) && c.retime is .Some(r) && r.ends == .Some(sec(20.0))
+    let slipped = after(fast, fine_trim(project_of(fast.clone()), "s", steady(), mut fresh(), "a", .Slip, 30, true)?.edits.clone())?
+    assert (slipped.clip("a") ?? assert false).retime is .Some(r) && r.ends.is_none()
+    let turned = after(fast, reverse(fast, steady(), mut fresh(), "a", "backwards")?)?
+    assert (turned.clip("a") ?? assert false).retime is .Some(r) && r.ends.is_none()
 }
 
 test "a locked clip is a wall for a slower one" {

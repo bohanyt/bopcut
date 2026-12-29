@@ -26,8 +26,11 @@ priv struct RampPoint {
 @derive(Copy, Eq, Show)
 priv enum Ease { Hold, Linear, Smooth }
 
-priv const SLOWEST: f64 = 0.01
-priv const FASTEST: f64 = 5.0
+/// How slow and how fast a clip can play. The rules of the timeline and the messages go by these too.
+pub const SLOWEST: f64 = 0.01
+pub const FASTEST: f64 = 100.0
+/// Faster than this a sound is only noise: it is silent there.
+pub const FASTEST_HEARD: f64 = 6.0
 
 pub fn Speed.new(retime: Option<project.Retime>, trim_start: tempo.Time) -> Speed {
     let trim = trim_start.ticks.to_f64()
@@ -99,10 +102,9 @@ priv fn pace_at(s: Speed, time: f64) -> f64 {
     let .Some(i) = last_point(s.points, { p => p.clip <= at }) else { return s.rate }
     let a = s.points[i]
     let x = at - a.clip
-    if x <= 0.0 || i + 1 == s.points.len() || a.ease == .Hold { return a.rate }
+    if x <= 0.0 || i + 1 == s.points.len() { return a.rate }
     let b = s.points[i + 1]
-    let u = x / (b.clip - a.clip)
-    a.rate + (b.rate - a.rate) * if a.ease == .Linear { u } else { u * u * (3.0 - 2.0 * u) }
+    a.rate + (b.rate - a.rate) * share_at(a.ease, x / (b.clip - a.clip))
 }
 
 /// The stretches of the clip, in its ticks, where its speed is not the one it has without a ramp. One that begins
@@ -125,6 +127,44 @@ priv fn odd_stretches(s: Speed, length: f64) -> Vec<Silence> {
     }
     out
 }
+
+/// The stretches of the clip, in its ticks, where it plays faster than a sound is heard. As above, one that begins
+/// before the clip or ends after it goes on for ever there.
+priv fn fast_stretches(s: Speed, length: f64) -> Vec<Silence> {
+    let all: Vec<Silence> = []
+    let count = s.points.len()
+    if count == 0 { if s.rate > FASTEST_HEARD { all.push(Silence { from: -std.f64.INFINITY, to: std.f64.INFINITY }) } }
+    for i in 0..count {
+        let p = s.points[i]
+        let is_fast = p.rate > FASTEST_HEARD
+        let from = p.clip - s.begins
+        // The ramp's first speed also counts before it, and its last one after it.
+        if i == 0 && is_fast { all.push(Silence { from: -std.f64.INFINITY, to: from }) }
+        if i + 1 == count {
+            if is_fast { all.push(Silence { from, to: std.f64.INFINITY }) }
+            continue
+        }
+        let next = s.points[i + 1]
+        let ends_fast = if p.ease == .Hold { is_fast } else { next.rate > FASTEST_HEARD }
+        if !is_fast && !ends_fast { continue }
+        let to = next.clip - s.begins
+        if is_fast != ends_fast {
+            let u = halving({ u => share_at(p.ease, u) }, (FASTEST_HEARD - p.rate) / (next.rate - p.rate))
+            let turn = from + (to - from) * u
+            if is_fast { to = turn } else { from = turn }
+        }
+        all.push(Silence { from, to })
+    }
+    let out: Vec<Silence> = []
+    for q in all {
+        if q.to <= 0.0 || q.from >= length { continue }
+        out.push(Silence { from: if q.from <= 0.0 { -std.f64.INFINITY } else { q.from }, to: if q.to >= length { std.f64.INFINITY } else { q.to } })
+    }
+    out
+}
+
+/// How much of the way between the speeds of two points is done at the share `u` of the time.
+priv fn share_at(ease: Ease, u: f64) -> f64 { match ease { .Hold => 0.0, .Linear => u, .Smooth => u * u * (3.0 - 2.0 * u) } }
 
 /// The last point that is before a moment, or else the first one: the ramp's first speed also counts before it.
 priv fn last_point(points: [RampPoint], before: RampPoint -> bool) -> Option<u64> {

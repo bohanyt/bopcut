@@ -1,0 +1,55 @@
+/// Where a clip is too fast to be heard. Preview, export and the waves on the timeline all take their gain from here.
+namespace picture
+
+priv const SECOND: f64 = 120000.0
+
+/// A clip of ten seconds with these points: second of the file, speed, and how it goes on.
+priv fn paced(rate: f64, points: [(f64, f64, str)]) -> project.Clip {
+    let all = [project.SpeedPoint { time: tempo.Time.seconds(p.0), rate: p.1, easing: .Some(p.2.clone()) } for p in points]
+    project.Clip { id: "a", content: .Video("m"), start: tempo.Time.seconds(3.0), duration: tempo.Time.seconds(10.0), retime: .Some(project.Retime { rate, points: move all }) }
+}
+
+/// How loud the clip is `at` seconds after its start.
+priv fn loud(c: project.Clip, at: f64) -> f64 needs { std.test.Asserts } {
+    let heard = sound_alone(c, Media {}) ?? assert false
+    heard.gain_at((3.0 + at) * SECOND)
+}
+
+test "six times as fast is heard, more is silent from end to end" {
+    for (rate, gain) in [(1.0f64, 1.0f64), (5.0, 1.0), (6.0, 1.0), (6.01, 0.0), (20.0, 0.0), (100.0, 0.0)] {
+        let c = paced(rate, [])
+        assert is_too_fast_to_hear(c) == (gain == 0.0)
+        for at in [0.0f64, 0.001, 5.0, 9.999] { assert loud(c, at) == gain }
+    }
+    let c = paced(20.0, [])
+    c.source_audio = false
+    assert !is_too_fast_to_hear(c)
+}
+
+test "a ramp is silent only where it is too fast, softly in and out" {
+    // From 1 to 11 and back, each way 12 s of the file and so 2 s of the timeline: straight, 6 is in the middle.
+    let c = paced(1.0, [(1.0, 1.0, "linear"), (13.0, 11.0, "linear"), (25.0, 1.0, "linear")])
+    let s = Speed.of(c)
+    assert std.f64.abs(s.rate_at(2.0 * SECOND) - 6.0) < 1e-6 && std.f64.abs(s.rate_at(4.0 * SECOND) - 6.0) < 1e-6
+    assert is_too_fast_to_hear(c)
+    for at in [0.5f64, 1.5, 1.999, 4.001, 6.0, 9.0] { assert loud(c, at) == 1.0 }
+    for at in [2.011f64, 2.5, 3.0, 3.5, 3.989] { assert loud(c, at) == 0.0 }
+    // A hundredth of a second to go, and as long to come back.
+    assert std.f64.abs(loud(c, 2.005) - 0.5) < 1e-4 && std.f64.abs(loud(c, 3.995) - 0.5) < 1e-4
+    // The usual way bends, and one that holds jumps.
+    let bent = paced(1.0, [(1.0, 1.0, "smooth"), (13.0, 11.0, "smooth"), (25.0, 1.0, "smooth")])
+    assert loud(bent, 1.999) == 1.0 && loud(bent, 2.011) == 0.0 && loud(bent, 3.989) == 0.0 && loud(bent, 4.001) == 1.0
+    let held = paced(1.0, [(1.0, 1.0, "hold"), (2.0, 20.0, "hold"), (42.0, 2.0, "hold")])
+    assert loud(held, 1.999) == 1.0 && loud(held, 2.011) == 0.0 && loud(held, 3.989) == 0.0 && loud(held, 4.001) == 1.0
+}
+
+test "a ramp whose changes are silent, on a clip that is too fast, has no sound at the joints" {
+    let c = paced(20.0, [(20.0, 20.0, "hold"), (40.0, 2.0, "hold"), (44.0, 20.0, "hold")])
+    // Fast for two seconds, then twice the speed for two, and fast again.
+    let set = c.retime.clone() ?? assert false
+    for at in [0.5f64, 1.0, 1.5, 1.98, 4.02, 6.0] { assert loud(c, at) == 0.0 }
+    assert loud(c, 3.0) == 1.0
+    set.mutes_ramp = true
+    c.retime = .Some(move set)
+    for tenth in 0i64..=100 { assert loud(c, tenth.to_f64() / 10.0) == 0.0 }
+}

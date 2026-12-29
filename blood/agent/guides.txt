@@ -115,7 +115,7 @@ Moves a clip between the two that touch it. They give and take the room.
 Holds one picture of a video from "at" on, a second of the timeline, for "duration" seconds (2 when left out). The video goes on after it. The picture is taken for you; "image" is the id of another one. "at" a word stops before it is said, "at":{"after":"easy"} once it is said.
 {"do":"freeze","clip":"a2","at":6,"duration":1.5,"image":"still"}
 == speed
-Plays a clip faster or slower. "rate": 2 is twice as fast, 0.5 half as fast, 1 as recorded.
+Plays a clip faster or slower. "rate": 2 is twice as fast, 0.5 half as fast, 1 as recorded, at most 100. Above 6 it has no sound.
 The clip gets shorter or longer: twice as fast lasts half as long. The answer names its new "end". "ripple":true closes the room after it, or makes room. To keep a length, trim it after, or place the clip with "rate".
 {"do":"speed","clip":"a2","rate":2}
 == ramp

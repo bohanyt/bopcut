@@ -5,7 +5,7 @@
 import { spawn } from "node:child_process";
 import { Reader, Room } from "../web/frame/read.js";
 import { Chain } from "../web/sound/chain.js";
-import { Stretch } from "../web/sound/stretch.js";
+import { spans, Stretch } from "../web/sound/stretch.js";
 
 /** A second, in the ticks of the timeline. */
 export const SECOND = 120000;
@@ -69,23 +69,24 @@ async function alone(sound, whole, seconds, frames, read) {
 	const how = { pitch: sound.settings.pitch ?? 0, keepsPitch: sound.keepsPitch };
 	const points = sound.keepsPitch || Number(how.pitch) ? (whole() ?? sound.points) : sound.points;
 	const stretch = Stretch.needed(points, how) ? new Stretch({ points, rate: RATE, ...how }) : null;
-	let [low, high] = [Infinity, -Infinity];
-	if (stretch) [low, high] = stretch.reach(seconds, frames);
-	else for (let i = 2; i < sound.points.length; i += 3) [low, high] = [Math.min(low, sound.points[i]), Math.max(high, sound.points[i])];
-	const file = await read(sound, low - 0.02, high + 0.02);
-	if (!file) return null;
 	const [left, right] = [new Float32Array(frames), new Float32Array(frames)];
-	const at = (channel, i) => channel[i - file.first] ?? 0;
-	if (stretch) {
-		stretch.fill(seconds, frames, (first, count, l, r) => {
-			for (let i = 0; i < count; i++) [l[i], r[i]] = [at(file.left, first + i), at(file.right, first + i)];
-		}, left, right);
-	} else {
+	for (const { first: skipped, count: many, low: from, high: to } of spans(sound.points, seconds, frames, RATE)) {
+		const begins = seconds + skipped / RATE;
+		const [low, high] = stretch ? stretch.reach(begins, many) : [from, to];
+		const file = await read(sound, low - 0.02, high + 0.02);
+		if (!file) return null;
+		const at = (channel, i) => channel[i - file.first] ?? 0;
+		if (stretch) {
+			stretch.fill(begins, many, (first, count, l, r) => {
+				for (let i = 0; i < count; i++) [l[i], r[i]] = [at(file.left, first + i), at(file.right, first + i)];
+			}, left.subarray(skipped, skipped + many), right.subarray(skipped, skipped + many));
+			continue;
+		}
 		for (let p = 3; p < sound.points.length; p += 3) {
 			const [t0, g0, m0, t1, g1, m1] = sound.points.subarray(p - 3, p + 3);
-			if (!(t1 > t0)) continue;
-			const last = Math.min(frames, Math.ceil((t1 - seconds) * RATE - 1e-9));
-			for (let k = Math.max(0, Math.ceil((t0 - seconds) * RATE - 1e-9)); k < last; k++) {
+			if (!(t1 > t0) || (g0 === 0 && g1 === 0)) continue;
+			const last = Math.min(skipped + many, Math.ceil((t1 - seconds) * RATE - 1e-9));
+			for (let k = Math.max(skipped, Math.ceil((t0 - seconds) * RATE - 1e-9)); k < last; k++) {
 				const share = (seconds + k / RATE - t0) / (t1 - t0);
 				const place = (m0 + (m1 - m0) * share) * RATE;
 				const i = Math.floor(place);
