@@ -277,6 +277,11 @@ test "words of a part: the rest stays, the seconds are kept, and nobody may spea
     let told = send("words", "${open}\"media\":\"a\",\"words\":[[\"new\",24,25],[\"two\",40,41]],\"heard\":[[20,30],[30,60]],${had},${bin}${close}")
     assert told.starts_with(r#"{"media":"a","count":3,"words":[{"text":"one","start":1,"end":2},{"text":"new","start":24,"end":25},{"text":"two","start":40,"end":41}],"heard":[[0,60]],"kept":"#)
     let quiet = send("words", "${open}\"media\":\"a\",\"words\":[],\"heard\":[[60,90]],${had},${bin}${close}")
+    // Two words where many were: said once, with what adds them.
+    let many = r#""kept":{"files":[{"id":"a","name":"a.mp3","path":"/a.mp3","kind":"audio","duration":90,"words":21}]}"#
+    let few = send("words", "${open}\"media\":\"a\",\"words\":[[\"game\",32.5,33],[\"over\",33,34]],${many}${close}")
+    assert few.contains("These took the place of the 21 words the file had.") && few.contains("[[32.5,34]]")
+    assert !told.contains("took the place")
     assert quiet.contains(r#""count":2,"#) && quiet.contains(r#""heard":[[0,30],[60,90]],"kept""#)
     assert send("words", "${open}\"media\":\"a\",\"words\":[[\"far\",80,81]],\"heard\":[[20,30]],${bin}${close}").starts_with(r#""far" at 80 s is not in the seconds of "heard"."#)
     assert send("words", "${open}\"media\":\"a\",\"words\":[],\"heard\":[0,30],${bin}${close}") == r#""heard" is the stretches that were listened to, in seconds of the file, as "heard":[[0,30],[60,90]]."#

@@ -143,6 +143,7 @@ priv fn set_words(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong 
         b.files[i].heard = joined(all)
     } else { b.files[i].heard = [] }
     let count = words.len()
+    let before = b.files[i].words ?? 0.0
     if count > 0 {
         if b.files[i].duration is .Some(long) {
             let last = words[count - 1].end
@@ -153,6 +154,8 @@ priv fn set_words(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong 
     let v = feature.Values.new()
     v.text("media", id)
     v.count("count", count)
+    // A few words sent later were most often meant to come to the ones there are.
+    if count > 0 && now.is_empty() && count.to_f64() * 2.0 < before { v.text("note", "These took the place of the ${num(before)} words the file had. To add to them, send those again, and these with \"heard\":[[${num(words[0].start)},${num(words[count - 1].end)}]].") }
     v.json("words", words_json(words))
     if !b.files[i].heard.is_empty() { v.json("heard", heard_json(b.files[i].heard)) }
     keeps(b, mut v)

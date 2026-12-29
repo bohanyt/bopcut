@@ -348,11 +348,11 @@ priv fn place_parts(ask: std.json.DocNode, body: [u8], p: project.Project) -> fe
         let said = place_one(ask, body, row.work, .Some(one))?
         if goes_on(mut row, ask, move said) is .Some(why) { return feature.refuses("Part ${i}: ${why}") }
     }
-    placed(p, move row)
+    placed(p, move row, time_of(ask, "start")?)
 }
 
 /// Clips that go on the main track one after the other, in one step. `next` is when the next one starts.
-priv struct Row { work: project.Project, next: Option<tempo.Time>, edits: Vec<project.Edit> = [], ids: Vec<str> = [], told: Vec<str> = [] }
+priv struct Row { work: project.Project, next: Option<tempo.Time>, edits: Vec<project.Edit> = [], ids: Vec<str> = [], told: Vec<str> = [], first: Option<tempo.Time> = .None }
 
 /// Puts what `place_one` answered into the row, or says why it can't.
 priv fn goes_on(mut row: Row, ask: std.json.DocNode, move said: feature.Reply) -> Option<str> {
@@ -363,7 +363,7 @@ priv fn goes_on(mut row: Row, ask: std.json.DocNode, move said: feature.Reply) -
             let here = feature.scene_of(ask, row.work) ?? return .Some(NO_SCENE.clone())
             let next = row.next
             for id in timeline.new_clips(edits) {
-                if here.clip(id) is .Some(c) { row.ids.push(id.clone()); row.told.push("${sec(c.start)}-${sec(c.end())}"); next = .Some(c.end()) }
+                if here.clip(id) is .Some(c) { row.ids.push(id.clone()); row.told.push("${sec(c.start)}-${sec(c.end())}"); if row.first.is_none() { row.first = .Some(c.start) }; next = .Some(c.end()) }
             }
             row.next = next
             row.edits.append_move(edits)
@@ -374,10 +374,12 @@ priv fn goes_on(mut row: Row, ask: std.json.DocNode, move said: feature.Reply) -
     }
 }
 
-priv fn placed(p: project.Project, move row: Row) -> feature.Reply {
+/// `asked` is when the first of them was to start.
+priv fn placed(p: project.Project, move row: Row, asked: Option<tempo.Time>) -> feature.Reply {
     let v = feature.Values.new()
     v.text("clips", std.text.join(row.ids, ","))
     v.text("at", std.text.join(row.told, ", "))
+    if asked is .Some(start) && row.first is .Some(now) { if now.sub(start).abs() >= p.settings.fps.grid().frame() { v.text("note", elsewhere(now, start)) } }
     step(p, "Place", row.edits.clone(), v)
 }
 
@@ -416,7 +418,7 @@ priv fn place_files(ask: std.json.DocNode, body: [u8], p: project.Project) -> fe
         let said = place_one(doc.root(), body, row.work, .Some(part))?
         if goes_on(mut row, ask, move said) is .Some(why) { return feature.refuses("${feature.quoted(file)}: ${why}") }
     }
-    placed(p, move row)
+    placed(p, move row, time_of(ask, "start")?)
 }
 
 priv fn exactly(x: f64) -> str {
@@ -560,11 +562,16 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
     if place_of(edits) is .Some(now) {
         if now.sub(start).abs() >= how.fps.grid().frame() {
             v.number("start", now.to_seconds())
-            let (why, longer) = if now == tempo.Time.ZERO { ("begins at 0 s", "") } else { ("has no gaps", "make the clip before it longer, or ") }
-            v.text("note", "The main track ${why}, so this starts at ${sec(now)} s, not at ${sec(start)}. To keep your time, ${longer}send \"track\" with another track.")
+            v.text("note", elsewhere(now, start))
         }
     }
     step(p, "Place", move edits, v)
+}
+
+/// What a clip of the main track is told that starts at `now`, not at the time it was sent for.
+priv fn elsewhere(now: tempo.Time, start: tempo.Time) -> str {
+    let (why, longer) = if now == tempo.Time.ZERO { ("begins at 0 s", "") } else { ("has no gaps", "make the clip before it longer, or ") }
+    "The main track ${why}, so this starts at ${sec(now)} s, not at ${sec(start)}. To keep your time, ${longer}send \"track\" with another track."
 }
 
 /// How long a video or a sound plays from `"from"` to its end, when the message says how long the file is.
@@ -732,6 +739,7 @@ priv fn move_to(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
         if !(c.content is .Video(_) | .Image(_) | .Compound { .. }) { return feature.refuses(INSERTS_PICTURES) }
         if on is .Some(track) { if track != s.tracks.main.id { return feature.refuses(inserts_on_main(s)) } }
         let put = timeline.insert_on_main(s, how, mut ids, [id.clone()], start) catch { why => return refused(why, s) }
+        if put.edits.is_empty() && start != c.start && s.tracks.main.clips.any({ x => x.id == id }) { return feature.refuses(stays_on_main(s, c)) }
         v.number("start", put.line.to_seconds())
         return step(p, "Insert", put.edits.clone(), v)
     }
