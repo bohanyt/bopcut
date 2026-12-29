@@ -467,9 +467,12 @@ test("a freeze gets its picture out of the video, also in a list that makes the 
 	});
 	assert.equal(late.ok, true, late.text);
 	assert.deepEqual(bin().slice(3), ["take 1 at 51 s.png"]);
+	// A picture that is no file of the project is not believed: the real one is taken.
+	assert.match(await one(agents, { do: "freeze", clip: "take", at: 0.25, duration: 1, image: "still" }), /^1 freeze: ok/);
+	assert.doesNotMatch((await agents.tool("read")).text, / of still\b/);
 	files.still = async () => false;
 	assert.match(await one(agents, { do: "freeze", clip: "take", at: 0.25 }), /FFmpeg is not installed/);
-	assert.deepEqual((await readdir(`${root}/my-files/media`)).length, 3);
+	assert.deepEqual((await readdir(`${root}/my-files/media`)).length, 4);
 });
 
 test("a 3D model comes into the bin, and a message about it is told what is in it", TIME, async (t) => {

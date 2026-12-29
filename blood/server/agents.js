@@ -1740,9 +1740,15 @@ export class Agents {
 		return moment ? this.#pictured(seat, project, op, moment) : op;
 	}
 
-	/** The moment of a video whose picture `freeze` holds, or null: no freeze, one with a picture, or one that says itself what is wrong. */
+	/** Whether the project has a file of this id. One without a list of files is not asked. */
+	#hasFile(project, id) {
+		const files = this.outside.kept(project, "media")?.files ?? [];
+		return !files.length || files.some((one) => one.id === id);
+	}
+
+	/** The moment of a video whose picture `freeze` holds, or null: no freeze, one with a picture that is there, or one that says itself what is wrong. */
 	#held(seat, project, op) {
-		if (!/^(agent\.)?freeze$/.test(String(op?.do)) || (op.image !== undefined && !op[HELD]) || typeof op.clip !== "string" || typeof op.at !== "number") return null;
+		if (!/^(agent\.)?freeze$/.test(String(op?.do)) || (op.image !== undefined && !op[HELD] && this.#hasFile(project, op.image)) || typeof op.clip !== "string" || typeof op.at !== "number") return null;
 		const of = seat.message("media.of", { clip: op.clip, at: op.at, ...(op.scene !== undefined && { scene: op.scene }) });
 		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => of.ok && one.id === of.got.media);
 		// No such clip, a picture, or a moment outside the clip: `freeze` says so itself.

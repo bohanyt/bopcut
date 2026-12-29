@@ -49,13 +49,13 @@ test("the guides: every operation has a topic, every sample line is an operation
 	assert.equal(first.ok, true);
 	assert.match(first.text, /^A video is clips on tracks/);
 	// The agent's own topics come first; other packages add theirs after them.
-	assert.match(first.text, /\nTopics: short, talk, photos, screen, new, place, split, trim, cut, delete, move, text, volume, transform, undo, over, more \(speed, freeze, groups\)\.\n/);
+	assert.match(first.text, /\nTopics: new, place, split, trim, cut, delete, move, text, volume, transform, undo, over, more \(speed, freeze, groups\)\.\n/);
 	// What is needed less often is named by "more", each of them there.
 	for (const topic of guides.own.slice(guides.own.indexOf("more") + 1)) assert.match(guides.get("more").text, new RegExp(`(^|[ ,])${topic}[,:]`, "m"), `"more" does not name "${topic}"`);
 	assert.equal(guides.get("angle").topic, "angle");
 	// It has a line for a package of every day and a few words for one that is rarely wanted, and no
 	// more with every message of one. A new package that does not fit gets the line `also: `.
-	assert.ok(first.text.length < 1200, `the first guide is long: ${first.text.length} characters, 1200 at most`);
+	assert.ok(first.text.length < 1350, `the first guide is long: ${first.text.length} characters, 1350 at most`);
 	assert.match(first.text, /\nAlso: .*export \(check, GIF, chapters\).*\.\nguide NAME lists what one has\.$/);
 	for (const pack of guides.also.keys()) assert.ok(!first.text.includes(`\n${pack}: `), `"${pack}" stands in the first guide twice`);
 	assert.match(guides.get("export").text, /^export: What to check before an export/);
@@ -232,7 +232,8 @@ test("every sample line of the guides runs, in the order of the topics", TIME, a
 	for (const topic of guides.names.filter((name) => !name.includes("."))) {
 		// What a topic's operations need is made first: an agent never reads these lines.
 		for (const example of [...guides.before(topic), ...guides.examples(topic)]) {
-			const got = await agents.tool("do", { ops: [example] });
+			// There are no files here to take a picture from.
+			const got = await agents.tool("do", { ops: [example.do === "freeze" ? { ...example, image: "still" } : example] });
 			assert.equal(got.ok, true, `${topic}: ${JSON.stringify(example)} -> ${got.text ?? got.why}\n${(await agents.tool("read")).text}`);
 		}
 	}

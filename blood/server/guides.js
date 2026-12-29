@@ -33,6 +33,8 @@ import { fileURLToPath } from "node:url";
 const FIRST = "agent";
 /** The characters a package has in the line of what is rarely wanted. */
 const MOST_ALSO = 24;
+/** Whole videos as lists to copy: the first lines of `agent` name them with what each is for. */
+const LISTS = new Set(["short", "talk", "photos", "screen"]);
 
 /**
  * The topics of one file, in their order, as `[topic, text, before]`. A line before the first topic
@@ -222,7 +224,7 @@ export class Guides {
 			const rare = this.packages.filter((pack) => this.also.has(pack)).map((pack) => `${pack} (${this.also.get(pack)})`);
 			if (rare.length) packs.push(`Also: ${rare.join(", ")}.`);
 			const more = packs.length ? `\n${packs.join("\n")}\nguide NAME lists what one has.` : "";
-			return { ok: true, text: `${this.topics.get("start") ?? ""}\nTopics: ${this.first.join(", ")}${this.own.includes("speed") ? " (speed, freeze, groups)" : ""}.${more}`.trim() };
+			return { ok: true, text: `${this.topics.get("start") ?? ""}\nTopics: ${this.first.filter((topic) => !LISTS.has(topic)).join(", ")}${this.own.includes("speed") ? " (speed, freeze, groups)" : ""}.${more}`.trim() };
 		}
 		const pack = name.includes(".") ? name.slice(0, name.indexOf(".")) : name;
 		const packed = this.packages.includes(pack);
