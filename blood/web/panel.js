@@ -11,6 +11,7 @@ import { heard, listen } from "./listen.js";
 import { media } from "./media.js";
 import { pictures } from "./draw/pictures.js";
 import { pick, setChanging, showArea, stopPicking } from "./over.js";
+import { showPose } from "./posing.js";
 import { placeOf } from "./placed.js";
 import { slid, stepAt } from "./scale.js";
 import { sign } from "./signs.js";
@@ -542,6 +543,19 @@ const KINDS = {
 			draw() {
 				if (element.ariaDisabled !== "true" && !differs) showArea(given);
 			},
+		};
+	},
+	/** The parts of a model are lines over the preview. Here stands what one does with them. */
+	pose({ key }, { hold, settle, drop }) {
+		const element = make("p", { className: "text quiet" });
+		const given = { element, hold: (text) => hold(key, text), settle: (text) => settle(key, text), choose: (name) => settle("part", name), drop };
+		return {
+			element,
+			set({ label, clip, items, side = "" }) {
+				setText(element, label);
+				Object.assign(given, { clip, items, now: side });
+			},
+			draw: () => showPose(given),
 		};
 	},
 	pick({ key }, { settle }) {

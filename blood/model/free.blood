@@ -94,7 +94,7 @@ priv fn room_beside(p: project.Project, s: project.Scene, from: tempo.Time) -> f
     let sides: Vec<f64> = [0.0, 1.0, -1.0, 2.0, -2.0]
     for side in sides {
         let x = side * step
-        if !taken.any({ y => (y - x).abs() < step * 0.7 }) { return x }
+        if !taken.any({ y => std.f64.abs(y - x) < step * 0.7 }) { return x }
     }
     0.0
 }

@@ -112,7 +112,9 @@ priv fn typed(ask: std.json.DocNode, body: str, p: project.Project) -> feature.R
     let key = animation.field_text(ask, "key")? ?? ""
     let value = body.trim()
     let at = animation.playhead(ask)?
+    if key == "part" { return pick_part(s, animation.picked(ask, s)?, value) }
     let Picked { ids, kind } = picked_in(ask, p, s, sheet)?
+    if key == "pose" { return turn_part(sheet, p, s, ids, at, value)? }
     let t = animation.turn_of(p)
     if animation.after_word(key, "pick:") is .Some(name) {
         if name == "modelAnimationName" {
@@ -149,7 +151,7 @@ priv fn typed(ask: std.json.DocNode, body: str, p: project.Project) -> feature.R
     let now = animation.setting_now(p, s, ids, key, at) ?? return .Unknown
     let to: project.Value = if picture.Color.read(value).is_some() && value.starts_with("#") { .Text(value) } else { .Number(within(now.limits, sheet.typed_number(value, x.slider.scale)?)) }
     t.set(sheet, p, s, ids, key, at, to)?
-    t.done("Set ${x.en.lower()}")
+    t.done(if key.starts_with("part.") { "Turn part" } else { "Set ${x.en.lower()}" })
 }
 
 /// Holds a camera, or all of the scene a clip shows.

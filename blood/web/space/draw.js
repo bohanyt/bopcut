@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { Average } from "./average.js";
+import { cameraOf } from "./camera.js";
 import { newText } from "./letters/model.js";
 import { dispose, fitLamps, pose, prepare } from "./model.js";
 import { Outline } from "./outline.js";
@@ -205,14 +206,3 @@ export class Painter {
 		this.#gl.forceContextLoss();
 	}
 }
-
-/** A camera `distance` from what it looks at, turned around it and raised above it, then rolled. */
-function cameraOf({ orbit, elevation, roll, distance, fov, target }, aspect) {
-	const camera = new THREE.PerspectiveCamera(fov, aspect, 0.01, 1000);
-	camera.position.setFromSphericalCoords(distance, Math.PI / 2 - elevation, orbit).add(new THREE.Vector3(...target));
-	camera.lookAt(...target);
-	camera.rotateZ(roll);
-	camera.updateMatrixWorld();
-	return camera;
-}
-

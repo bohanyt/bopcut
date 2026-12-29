@@ -21,6 +21,7 @@ import { hearPaste } from "./links.js";
 import { showTips } from "./tips.js";
 import { passRightClicks } from "./pointer.js";
 import { keepFound } from "./finding.js";
+import { keepPart } from "./posing.js";
 import { fillNeeds } from "./needs.js";
 import { keepEar } from "./sound/ear.js";
 import { addPreview } from "./preview.js";
@@ -45,6 +46,7 @@ triesWith(player);
 tellFiles();
 fillNeeds();
 keepFound();
+keepPart();
 keepEar();
 keepProjectPicture(player);
 

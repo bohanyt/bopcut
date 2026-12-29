@@ -1,0 +1,47 @@
+namespace model
+
+/// A message of the panel for clips of the stage, with the part the page keeps.
+priv fn with_part(c: project.Client, clips: str, at: f64, key: str, part: str) -> str {
+    let line = asked(c, 1, clips, at, key)
+    let end = "}"
+    "${line[0..line.len() - 1]},\"part\":\"${part}\"${end}"
+}
+
+priv fn parts_seen(c: project.Client, clips: str, at: f64, part: str) -> str { seen_of(message(c.project, "panel", with_part(c, clips, at, "", part))) }
+
+test "a character has its limbs to pick, and the one that is picked has three turns" {
+    let c = stage()
+    let first = parts_seen(c, "\"ann\"", 0.0, "")
+    assert first.contains("|more parts=|pose pose=Head|choice part=Head|number part.Head.rotationX=0-|number part.Head.rotationY=0-|number part.Head.rotationZ=0-|more shading=|")
+    assert parts_seen(c, "\"ann\"", 0.0, "ArmR").contains("|pose pose=ArmR|choice part=ArmR|number part.ArmR.rotationX=0-|")
+    // Her file has no hands.
+    assert parts_seen(c, "\"ann\"", 0.0, "HandR").contains("|choice part=Head|")
+    assert wrote(mut c, 1, "\"ann\"", 0.0, "part", "ForearmL") == "says {\"part\":\"ForearmL\"}" && wrote(mut c, 1, "\"ann\"", 0.0, "part", "HandR") == "unknown"
+    // Two that have the same parts are turned together, by numbers alone.
+    let _ = send(mut c, "add", r#"{"scene":"stage","media":"m-ann","id":"eve","file":{"parts":["Body","Chest","Head","ArmR","ArmL","ForearmR","ForearmL","LegR","LegL"],"height":1.9}}"#)
+    let both = parts_seen(c, "\"ann\",\"eve\"", 0.0, "Chest")
+    assert both.contains("|more parts=|choice part=Chest|") && !both.contains("|pose ")
+    assert wrote(mut c, 1, "\"ann\",\"eve\"", 0.0, "part.Chest.rotationX", "12") == "ok Turn part" && number(c, "ann", "part.Chest.rotationX") == 12.0 && number(c, "eve", "part.Chest.rotationX") == 12.0
+}
+
+test "another model has the parts of its file, and none when it has none" {
+    let c = stage()
+    let _ = send(mut c, "place", r#"{"clip":"car","file":{"parts":["Wheel","Door"],"animations":[]},"size":1}"#)
+    assert parts_seen(c, "\"car\"", 0.0, "Door").contains("|more parts=|pose pose=Door|choice part=Door|number part.Door.rotationX=0-|")
+    let _ = send(mut c, "place", r#"{"clip":"car","file":{"parts":[],"animations":[]},"size":1}"#)
+    assert !parts_seen(c, "\"car\"", 0.0, "").contains("|more parts=")
+    // One with a car has nothing in common with it.
+    assert !parts_seen(c, "\"ann\",\"car\"", 0.0, "").contains("|more parts=")
+}
+
+test "a part is turned by numbers and by a drag, with a keyframe where the turn has some" {
+    let c = stage()
+    assert wrote(mut c, 1, "\"ann\"", 0.0, "part.ArmR.rotationZ", "-40") == "ok Turn part" && number(c, "ann", "part.ArmR.rotationZ") == -40.0
+    assert wrote(mut c, 1, "\"ann\"", 0.0, "part.Tail.rotationZ", "-40") == "unknown" && wrote(mut c, 1, "\"ann\"", 0.0, "part.ArmR.wet", "1") == "unknown"
+    assert pressed(mut c, 1, "\"ann\"", 1.0, "keyed part.ArmR.rotationZ") == "ok Keyframe" && keys(c, "ann", "part.ArmR.rotationZ") == "1=-40"
+    assert parts_seen(c, "\"ann\"", 1.0, "ArmR").contains("|number part.ArmR.rotationZ=-40+|")
+    assert wrote(mut c, 1, "\"ann\"", 2.0, "pose", "ArmR 10.5 0.01 -90") == "ok Turn part"
+    assert keys(c, "ann", "part.ArmR.rotationZ") == "1=-40 2=-90" && number(c, "ann", "part.ArmR.rotationX") == 10.5 && number(c, "ann", "part.ArmR.rotationY") == 0.0
+    assert pressed(mut c, 1, "\"ann\"", 2.0, "keyed part.ArmR.rotationZ") == "ok Delete keyframe" && keys(c, "ann", "part.ArmR.rotationZ") == "1=-40"
+    assert wrote(mut c, 1, "\"ann\"", 0.0, "pose", "Tail 1 2 3") == "unknown" && wrote(mut c, 1, "\"ann\"", 0.0, "pose", "ArmR 1 2") == "unknown"
+}

@@ -77,7 +77,7 @@ const AGAIN = new Set([
 	"zoom-out",
 ]);
 /** Where the keys without Ctrl and Alt belong to a list of the page. */
-const LISTS = "#menu, #tile-menu, dialog, .graph, #over";
+const LISTS = "#menu, #tile-menu, dialog, .graph, #over, #pose";
 /** In these the arrows to the side go from button to button. */
 const ROWS = ".room, #bar, #path";
 

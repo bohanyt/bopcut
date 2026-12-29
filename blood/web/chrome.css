@@ -160,7 +160,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #trimmer, #trimmer-words, #halves { position: fixed; z-index: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); color: var(--ink); font: 500 var(--text) system-ui, sans-serif; user-select: none; }
 :is(#trimmer, #trimmer-words, #halves)[hidden] { display: none; }
 /* It lies over the picture, not over what the picture shows of the selected clip. */
-body:has(:is(#trimmer, #halves):not([hidden])) #handles { visibility: hidden; }
+body:has(:is(#trimmer, #halves):not([hidden])) :is(#handles, #pose) { visibility: hidden; }
 :is(#trimmer, #halves):focus { outline: none; }
 :is(#trimmer, #halves) :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
 :is(#trimmer, #halves) button { flex: none; height: var(--control); padding: 0 var(--edge); border: 0; border-radius: var(--radius); background: var(--button); color: inherit; font: inherit; }
@@ -235,6 +235,18 @@ body:has(:is(#trimmer, #halves):not([hidden])) #handles { visibility: hidden; }
 #drawing .ask { grid-area: 1 / 1; max-width: 90%; margin-top: 8px; padding: 4px 9px; box-sizing: border-box; border-radius: var(--radius); background: rgb(0 0 0 / 0.7); color: #fff; font: 500 var(--quiet-text) system-ui, sans-serif; text-align: center; pointer-events: none; }
 #drawing .ask[hidden] { display: none; }
 
+/* The parts of a 3D model, to turn them (posing.js). */
+#pose { position: fixed; z-index: 1; overflow: hidden; pointer-events: none; touch-action: none; user-select: none; }
+#pose .limb { outline: none; cursor: grab; }
+#pose .limb:active { cursor: grabbing; }
+#pose path { fill: none; stroke-linecap: round; }
+#pose .reach { stroke: transparent; stroke-width: 18; pointer-events: stroke; }
+#pose .line { stroke: rgb(255 255 255 / 0.75); stroke-width: 2; filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.9)); }
+#pose circle { fill: #fff; stroke: rgb(0 0 0 / 0.55); stroke-width: 1; pointer-events: all; }
+#pose .limb:hover .line { stroke: #fff; stroke-width: 3; }
+#pose .limb[aria-pressed="true"] .line { stroke: var(--accent); stroke-width: 4; }
+#pose .limb[aria-pressed="true"] circle { fill: var(--accent); }
+#pose .limb:focus-visible .reach { stroke: rgb(255 255 255 / 0.3); }
 #handles { position: fixed; z-index: 1; overflow: hidden; pointer-events: none; touch-action: none; user-select: none; }
 #handles .ground { fill: transparent; }
 #handles :is(.ground, .box, .handle) { pointer-events: all; }

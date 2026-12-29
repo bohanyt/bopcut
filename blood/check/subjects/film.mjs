@@ -862,6 +862,42 @@ export default async function (first, check, { steps }) {
 		return `${colors.size} colors, animations ${names.join()}`;
 	});
 
+	await check("a character is posed by its parts, and the picture follows", async () => {
+		await page.press("3D", "#tabs");
+		await page.seek(2000);
+		await tab.locator('#bin .tile[data-key="character:streamer"]').click();
+		const count = () => page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay.some(({ elements }) => elements.some(({ name }) => name === "Anime streamer")), "the character", 20000);
+		await count();
+		await page.settle();
+		await page.press("Parts", "#settings");
+		await tab.locator('#pose .limb[data-part="ArmL"]').waitFor({ timeout: 20000 });
+		/** How many places of the picture have another color than before. */
+		const pixels = async (name) => {
+			await seen(name);
+			const at = await page.still(name, { width: 640, height: 360 });
+			const all = [];
+			for (let x = 0; x < 640; x += 5) for (let y = 0; y < 360; y += 5) all.push(await at(x, y));
+			return all;
+		};
+		const before = await pixels("parts-before");
+		for (const [part, name, turn] of [["Left arm", "part.ArmL.rotationZ", "120"], ["Head", "part.Head.rotationZ", "18"]]) {
+			await tab.locator('#settings select[aria-label="Part"]').selectOption({ label: part });
+			const field = tab.locator(`#settings [data-key="${name}"] input[type="text"]`);
+			await field.scrollIntoViewIfNeeded();
+			await field.click();
+			await tab.keyboard.press("Control+a");
+			await tab.keyboard.type(turn);
+			await tab.keyboard.press("Enter");
+			await page.settle();
+		}
+		const after = await pixels("parts-after");
+		const others = before.filter((color, i) => color.some((part, k) => Math.abs(part - after[i][k]) > 24)).length;
+		if (others < 60) throw Error(`only ${others} places look different`);
+		await page.look("parts-lines");
+		for (let i = 0; i < 3; i++) await page.key("Control+z");
+		return `${others} places of ${before.length} look different`;
+	});
+
 	await check("a folder is opened, a file of it goes on the timeline, gets a name and goes", async () => {
 		steps.footage("Footage", { "talk.wav": tone(), "Day 1/walk.mp4": fs.readFileSync(process.env.FILM) });
 		await page.press("Media", "#tabs");

@@ -1,0 +1,105 @@
+/// The fold "Parts" of the tab "3D": one part of a model is picked there or over the preview, and turned by numbers or by
+/// a drag. Which one is picked is no part of the project: the page keeps it and tells it as "part".
+namespace model
+
+/// The parts of a character, as a person calls them. Right and left are the character's own.
+priv const BODY_PARTS: [(str, str, str); 13] = [
+    ("Head", "Head", "Kepala"), ("Chest", "Chest", "Dada"), ("Body", "Body", "Badan"),
+    ("ArmR", "Right arm", "Lengan kanan"), ("ForearmR", "Right forearm", "Lengan bawah kanan"), ("HandR", "Right hand", "Tangan kanan"),
+    ("ArmL", "Left arm", "Lengan kiri"), ("ForearmL", "Left forearm", "Lengan bawah kiri"), ("HandL", "Left hand", "Tangan kiri"),
+    ("LegR", "Right leg", "Kaki kanan"), ("ShinR", "Right shin", "Betis kanan"), ("LegL", "Left leg", "Kaki kiri"), ("ShinL", "Left shin", "Betis kiri"),
+]
+
+/// More names than this in a list are of no use to anybody.
+priv const MOST_PARTS: u64 = 60
+
+/// The three turns of a part. Tip is to the front and back, as a nod.
+priv const TURNS: [(str, str, str); 3] = [("rotationX", "Tip", "Angguk"), ("rotationY", "Turn", "Toleh"), ("rotationZ", "Lean", "Miring")]
+
+/// The parts one can pick, by the names of the file: of a character its limbs, of another model what its file names.
+priv fn parts_to_pick(c: project.Clip) -> Vec<str> {
+    if !(c.content is .Image(_)) { return [] }
+    let .Some(f) = file_of(c) else { return [x.0.clone() for x in BODY_PARTS] }
+    if is_character(f) { return [x.0.clone() for x in BODY_PARTS if f.parts.contains(x.0)] }
+    let out = f.parts.clone()
+    out.truncate(MOST_PARTS)
+    out
+}
+
+/// The same for several clips: only when they have the same ones.
+priv fn parts_shared(s: project.Scene, ids: Vec<str>) -> Vec<str> {
+    let list = animation.same_of(s, ids) { c => std.text.join(parts_to_pick(c), "\n") }
+    if list.is_empty() { return [] }
+    let out: Vec<str> = []
+    for name in std.text.split(list, "\n") { out.push(name.clone()) }
+    out
+}
+
+priv fn part_item(name: str) -> animation.Item {
+    for x in BODY_PARTS { if x.0 == name { return animation.item(x.0, x.1, x.2) } }
+    animation.item(name, name, name)
+}
+
+/// The part that is picked: the one the page tells, else the first.
+priv fn part_picked(ask: std.json.DocNode, names: Vec<str>) -> str {
+    let told = said_of(ask, "part")
+    if names.contains(told) { told } else { names[0].clone() }
+}
+
+priv fn part_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
+    let names = parts_shared(s, ids)
+    if names.is_empty() { return }
+    let now = part_picked(ask, names)
+    sheet.fold("parts", "Parts", "Bagian-bagian", false)
+    let items: Vec<animation.Item> = [part_item(x) for x in names]
+    if ids.len() == 1 {
+        let label = sheet.say("Drag a part in the preview to turn it. With Shift it tips toward you or away.", "Seret bagiannya di pratinjau untuk memutarnya. Dengan Shift, bagiannya miring ke arahmu atau menjauh.")
+        let rows: Vec<str> = []
+        for x in items {
+            let one = feature.Values.new()
+            one.text("key", x.key)
+            one.text("label", sheet.say(x.en, x.id))
+            rows.push(one.done())
+        }
+        let v = feature.Values.new()
+        v.text("side", now)
+        v.text("clip", ids[0])
+        v.json("items", "[${std.text.join(rows, ",")}]")
+        sheet.put("pose", "pose", label, v)
+    }
+    sheet.choice("part", "Part", "Bagian", now, items)
+    for x in TURNS { sheet.setting(p, s, ids, "part.${now}.${x.0}", x.1, x.2, animation.Slider { least: -180.0, most: 180.0, step: 1.0, unit: "°" }, at) }
+}
+
+/// The slider of a part, by the name of its setting.
+priv fn part_line(key: str) -> Option<Slide> {
+    let words: Vec<str> = std.text.split(key, ".")
+    if words.len() != 3 || words[0] != "part" { return .None }
+    for x in TURNS { if x.0 == words[2] { return .Some(degrees(key, x.1, x.2)) } }
+    .None
+}
+
+/// A part was picked. The page keeps it.
+priv fn pick_part(s: project.Scene, ids: Vec<str>, name: str) -> feature.Reply {
+    if !parts_shared(s, ids).contains(name) { return .Unknown }
+    let v = feature.Values.new()
+    v.text("part", name)
+    feature.says(v)
+}
+
+/// A drag over the preview: the name of a part, and the three turns it has now, in degrees. A turn with keyframes gets
+/// one at the playhead.
+priv fn turn_part(sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time, value: str) -> feature.Reply fails { animation.Stop } {
+    let words: Vec<str> = std.text.split(value, " ")
+    if words.len() != 4 || ids.len() != 1 || !parts_shared(s, ids).contains(words[0]) { return .Unknown }
+    let t = animation.turn_of(p)
+    for i in 0..3 {
+        let key = "part.${words[0]}.${TURNS[i].0}"
+        let to = sheet.typed_number(words[i + 1], 1.0)?
+        let now = animation.setting_now(p, s, ids, key, at) ?? return .Unknown
+        // What the drag left alone gets no keyframe either.
+        if now.value is .Some(x) { if std.f64.abs((x.number() ?? 0.0) - to) < 0.05 { continue } }
+        t.set(sheet, p, s, ids, key, at, .Number(to))?
+    }
+    t.done("Turn part")
+}
