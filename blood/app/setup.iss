@@ -334,7 +334,13 @@ var
 begin
 	Data := DataFolder;
 	Projects := Data + '\projects';
-	DelTree(Data + '\tools', True, True, True);
+	{ By name: who picked the folder of the data may have a folder "tools" of their own there. }
+	DelTree(Data + '\tools\.ffmpeg', True, True, True);
+	DeleteFile(Data + '\tools\ffmpeg.exe');
+	DeleteFile(Data + '\tools\ffprobe.exe');
+	DeleteFile(Data + '\tools\yt-dlp.exe');
+	DeleteFile(Data + '\tools\yt-dlp.exe.part');
+	if not IsLink(Data + '\tools') then RemoveDir(Data + '\tools');
 	DeleteFile(Data + '\log.txt');
 	DeleteFile(Data + '\log.txt.old');
 	DeleteFile(Data + '\port');

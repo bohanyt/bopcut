@@ -134,7 +134,8 @@ foreach ($word in "/keep", "/projects") {
 		$far = "$case\far"
 		$env:BOPCUT_NEXT_DATA = $data
 		New-Text "$data\port"
-		New-Text "$data\tools\ffmpeg.txt"
+		New-Text "$data\tools\ffmpeg.exe"
+		New-Text "$data\tools\mine.txt"
 		foreach ($one in "project", "media", "models") { New-Text "$far\$one\deep\dear.txt" }
 		# The projects, here or on another disk that a link leads to.
 		$projects = if ($whole) { "$far\projects" } else { "$data\projects" }
@@ -149,7 +150,7 @@ foreach ($word in "/keep", "/projects") {
 		Test-That "installed without a question, answer $($run.ExitCode)" ($run.ExitCode -eq 0 -and (Test-Path $entry))
 		Remove-It $word
 		"$word, projects behind a link: $whole"
-		Test-That "the tools are gone" (-not (Test-Path "$data\tools"))
+		Test-That "the tool is gone, and what somebody else put beside it is there" (-not (Test-Path "$data\tools\ffmpeg.exe") -and (Test-Path "$data\tools\mine.txt"))
 		foreach ($one in "project", "media", "models") { Test-That "what is behind the link in $one is there" (Test-Path "$far\$one\deep\dear.txt") }
 		if ($word -eq "/keep") {
 			Test-That "the projects are there, with their links" ((Test-Path "$data\projects\holiday\project.json") -and (Test-Path "$data\projects\holiday\media\deep\dear.txt") -and (Test-Path "$data\projects\linked\deep\dear.txt"))
