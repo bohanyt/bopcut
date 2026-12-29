@@ -9,7 +9,7 @@ A compound clip with several recordings takes "words" by file: {"rec":[["so",0.5
 Two people in one file: once each, with "color" and "said":[[201,204],[212,213]], when they speak.
 The look goes in the same message: "style" (see text.styles), "size", "color", "y".
 == text.hear
-Which seconds of the recordings have no words yet. The editor hears them while the project is open in it; then send text.caption:
+Has the open editor listen to what has no words yet: a card there asks the person to begin. Then send text.caption. Nobody has it open? media.words.
 {"do":"text.hear"}
 "language":"id" is what is spoken; left out, it is found. "clips" for some of them, or "file" with "from" and "to".
 Names as they are to be written in every caption that comes:

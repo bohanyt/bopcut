@@ -43,6 +43,8 @@ priv struct Show {
     whole: bool = false
     area: Option<place.Area> = .None
     style: str = ""
+    /// How large a text is, as in `text.add`.
+    size: Option<f64> = .None
 }
 
 /// What somebody says in a real clip.
@@ -62,7 +64,8 @@ priv struct Part {
     area: Option<place.Area> = .None
 }
 
-priv struct Music { file: u64, from: f64, louder: f64 }
+/// `goes_on`: under the real clips too.
+priv struct Music { file: u64, from: f64, louder: f64, goes_on: bool }
 
 priv struct Story {
     name: str
@@ -248,7 +251,7 @@ priv fn read_show(n: std.json.DocNode, files: Vec<File>, words: Vec<str>, first:
         tell(mut w, "${at}${SHOW_FORM}.")
         return .None
     }
-    check_names(n, "file text need when from duration whole area style", false, at, mut w)
+    check_names(n, "file text need when from duration whole area style size", false, at, mut w)
     let file = text_in(n, "file", at, mut w)
     out.text = text_in(n, "text", at, mut w).trim()
     out.need = text_in(n, "need", at, mut w).trim()
@@ -261,6 +264,8 @@ priv fn read_show(n: std.json.DocNode, files: Vec<File>, words: Vec<str>, first:
     out.whole = flag_in(n, "whole", at, mut w) ?? false
     out.area = area_in(n, at, mut w)
     out.style = text_in(n, "style", at, mut w)
+    out.size = number_in(n, "size", at, mut w)
+    if out.size is .Some(x) { if out.text.is_empty() || !(x >= 1.0 && x <= 40.0) { tell(mut w, "${at}\"size\" is how large a \"text\" is, from 1 to 40: 14 is large, 6 is small. For a picture leave it out.") } }
     let when = text_in(n, "when", at, mut w)
     if when.trim().is_empty() {
         if !first && out.text.is_empty() { tell(mut w, "${at}What comes after the first needs the word it comes on, as \"when\":${feature.quoted(sample_word(words))}.") }
@@ -359,22 +364,25 @@ priv fn read_part(n: std.json.DocNode, files: Vec<File>, number: u64, mut w: Wro
     out
 }
 
-/// The music: a file, or {"file","from","louder"}.
+/// The music: a file, or {"file","from","louder","on"}.
 priv fn read_music(n: std.json.DocNode, files: Vec<File>, mut w: Wrongs) -> Option<Music> {
     if n.as_str() is .Some(name) {
         let file = file_for(files, name, "audio video", "Music: ", mut w) ?? return .None
-        return .Some(Music { file, from: 0.0, louder: 0.0 })
+        return .Some(Music { file, from: 0.0, louder: 0.0, goes_on: false })
     }
     if !n.is_object() {
-        tell(mut w, "\"music\" is a file, as \"music\":\"calm.mp3\", or {\"file\":\"calm.mp3\",\"from\":12,\"louder\":-3}.")
+        tell(mut w, "\"music\" is a file, as \"music\":\"calm.mp3\", or {\"file\":\"calm.mp3\",\"louder\":-6} for quieter music.")
         return .None
     }
-    check_names(n, "file from louder", false, "Music: ", mut w)
+    let is_volume = feature.has(n, "volume")
+    if is_volume { tell(mut w, "Music: \"volume\" is not taken here, because the music is brought to one loudness first. Send \"louder\": dB more than that, or less, as \"louder\":-6.") }
+    check_names(n, if is_volume { "file from louder on volume" } else { "file from louder on" }, false, "Music: ", mut w)
     let from = seconds_in(n, "from", "Music: ", mut w) ?? 0.0
     let louder = number_in(n, "louder", "Music: ", mut w) ?? 0.0
     if !(louder >= -40.0 && louder <= 40.0) { tell(mut w, "Music: \"louder\" is how many dB more or less than usual, from -40 to 40.") }
     let file = file_for(files, text_in(n, "file", "Music: ", mut w), "audio video", "Music: ", mut w) ?? return .None
-    .Some(Music { file, from, louder })
+    let goes_on = flag_in(n, "on", "Music: ", mut w) ?? false
+    .Some(Music { file, from, louder, goes_on })
 }
 
 priv fn read_story(ask: std.json.DocNode, files: Vec<File>, mut w: Wrongs) -> Story fails { No } {

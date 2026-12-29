@@ -75,10 +75,10 @@ priv fn laid(m: Making, p: project.Project, scene: str, at: tempo.Time) -> Vec<p
     }
 
     // New tracks: pictures right above the main track, texts and captions on top of all, sound below.
-    for row in [PICTURES, TEXTS, CAPTIONS, VOICES, SONGS] {
+    for row in [PICTURES, NEEDED, TEXTS, CAPTIONS, VOICES, SONGS] {
         for lane in lanes {
             if lane.row != row || !lane.is_new || !lane.is_used { continue }
-            let kind: project.TrackKind = if row == PICTURES { .Video } else if row == TEXTS || row == CAPTIONS { .Text } else { .Audio }
+            let kind: project.TrackKind = if row == PICTURES { .Video } else if row == TEXTS || row == CAPTIONS || row == NEEDED { .Text } else { .Audio }
             let top: Option<str> = if row == TEXTS || row == CAPTIONS { top_track(work.p, scene) } else { .None }
             let layer: project.Layer = if row == VOICES || row == SONGS { .Audio } else { .Overlay }
             let track = project.Track { id: lane.id.clone(), kind, name: ROWS[row].clone() }

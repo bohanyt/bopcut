@@ -4,7 +4,7 @@ test "a whole story from one message" {
     let c = empty()
     let said = send(mut c, HEIST)
     assert said == r#"ok {"name":"story","start":0,"end":8.1,"parts":[[0,4.3],[4.3,7],[7,8.1]],"missing":[{"need":"an empty street","start":7,"duration":1.1}]}"#
-    assert seen(c.project) == "Titles: 1.7-4.3 \"WEEKS\"\nPictures: 0-2.1 map | 2.1-4.3 phone@0 | 4.3-7 meeting@52.3\nVoice: 0-4.3 vo@5.88 | 7-8.1 vo@14.88\nMusic: 0-4.3 calm@0 | 7-8.1 calm@4.3"
+    assert seen(c.project) == "Titles: 1.7-4.3 \"WEEKS\"\nNeeded: 7-8.1 \"an empty street\"\nPictures: 0-2.1 map | 2.1-4.3 phone@0 | 4.3-7 meeting@52.3\nVoice: 0-4.3 vo@5.88 | 7-8.1 vo@14.88\nMusic: 0-4.3 calm@0 | 7-8.1 calm@4.3"
     let captions = captions_of(c.project)
     assert std.text.join(captions, " ").contains("#ffd60a We go tonight!")
     assert !std.text.join(captions, " ").contains("um")
@@ -16,6 +16,39 @@ test "a whole story from one message" {
     assert send(mut c, HEIST) == SAME
     let _ = try c.undo(.Strict)
     assert seen(c.project) == ""
+}
+
+test "a picture comes on the first of words that are said twice, and every one of them counts" {
+    let words = "[${words_from(1.0, "nobody is there nobody nobody at all")}]"
+    let line = "{\"voice\":\"vo\",\"captions\":false,\"parts\":[{\"say\":\"Nobody is there, nobody nobody at all.\",\"show\":[\"map\",{\"file\":\"phone\",\"when\":\"nobody nobody\"}]}],\"media\":${FILES},\"words\":{\"vo\":$words},\"measured\":{}}"
+    let c = empty()
+    match reply_of(c.project, line) {
+        .Does { label, edits, .. } => { let _ = try c.run(label, move edits, .Strict) }
+        _ => { return assert false }
+    }
+    // "nobody" is the fourth word: 1.2 s after the first, which begins 0.12 s into the clip.
+    assert seen(c.project) == "Pictures: 0-1.3 map | 1.3-2.967 phone@0\nVoice: 0-2.967 vo@0.88"
+}
+
+test "a picture that is still wanted has a card, which goes when it is there" {
+    let c = empty()
+    assert send(mut c, r#""voice":"vo","captions":false,"parts":[{"say":"They planned it for weeks but one of them talked","show":[{"need":"a map"},{"file":"phone","when":"but"}]}]"#).contains(r#""missing":[{"need":"a map","start":0,"duration":2.1}]"#)
+    assert seen(c.project) == "Needed: 0-2.1 \"a map\"\nPictures: 2.1-4.3 phone@0\nVoice: 0-4.3 vo@5.88"
+    let card = c.project.scenes[0].clip("need-1") ?? return assert false
+    assert (card.params.text(NEED) ?? "") == "a map"
+    assert send(mut c, r#""voice":"vo","captions":false,"parts":[{"say":"They planned it for weeks but one of them talked","show":["map",{"file":"phone","when":"but"}]}]"#).starts_with("ok ")
+    assert seen(c.project) == "Pictures: 0-2.1 map | 2.1-4.3 phone@0\nVoice: 0-4.3 vo@5.88"
+}
+
+test "quieter music, music that goes on under a real clip, and a text of its own size" {
+    let c = empty()
+    let own = HEIST.replace("\"music\":\"calm.mp3\"", "\"music\":{\"file\":\"calm\",\"louder\":-6,\"on\":true}").replace("\"text\":\"WEEKS\"", "\"text\":\"WEEKS\",\"size\":14")
+    assert send(mut c, own).starts_with("ok ")
+    assert seen(c.project).contains("Music: 0-8.1 calm@0")
+    assert number_of(c.project, "music", "volume") == "-22"
+    assert number_of(c.project, "text-1", "fontSize") == "14"
+    let wrong = empty()
+    assert send(mut wrong, r#""voice":"vo","music":{"file":"calm","volume":-6},"parts":[{"say":"Nobody came.","show":{"file":"map","size":3}}]"#) == "Nothing was placed. Music: \"volume\" is not taken here, because the music is brought to one loudness first. Send \"louder\": dB more than that, or less, as \"louder\":-6. Part 1: \"size\" is how large a \"text\" is, from 1 to 40: 14 is large, 6 is small. For a picture leave it out."
 }
 
 test "what has to be heard first" {

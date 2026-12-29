@@ -34,6 +34,54 @@ test "what a person set stays, each setting by itself, and one that was moved st
     assert seen(c.project).contains("Voice: 2-6.3 vo@5.88 | 6.3-7.4 vo@14.88")
 }
 
+/// Settings that an agent changed: nothing marks them as a person's.
+priv fn param(id: str, key: str, move value: project.Value) -> project.Edit { project.Edit.set_param("s", id, key, .Some(move value)) }
+
+test "what an agent changed stays as well, each setting by itself, and the answer names it" {
+    let c = empty()
+    assert send(mut c, HEIST).starts_with("ok ")
+    let changes: Vec<project.Edit> = [
+        param("text-1", "transform.positionY", .Number(-400.0))
+        param("music", "volume", .Number(-30.0))
+        param("show-1", "opacity", .Number(0.5))
+        set("text-1", .Start { to: tempo.Time.seconds(1.9) })
+    ]
+    assert by_hand(mut c, move changes) == "ok"
+    let more = HEIST.replace("{\"say\":\"Nobody came.\"", "{\"say\":\"So okay.\",\"show\":\"map\"},{\"say\":\"Nobody came.\"")
+    let said = send(mut c, more)
+    assert said.contains(r#""kept":["text-1","music"]"#)
+    assert number_of(c.project, "text-1", "transform.positionY") == "-400"
+    assert number_of(c.project, "music", "volume") == "-30"
+    assert number_of(c.project, "show-1", "opacity") == "0.5"
+    let title = c.project.scenes[0].clip("text-1") ?? return assert false
+    assert sec(title.start) == "1.9"
+    // Once more it still knows them, and what it says stays the same.
+    assert send(mut c, more) == SAME
+    // Only what was asked for is made anew.
+    assert !send(mut c, "${more},\"over\":true").contains("kept")
+    assert number_of(c.project, "text-1", "transform.positionY") == "-270"
+    assert number_of(c.project, "music", "volume") == "-16"
+}
+
+test "clips that all went the same way, as when something before them was cut out, go back to the script" {
+    let c = empty()
+    assert send(mut c, LINES).starts_with("ok ")
+    let before = seen(c.project)
+    let later: Vec<project.Edit> = [set("say-2", .Start { to: tempo.Time.seconds(4.8) }), set("show-2", .Start { to: tempo.Time.seconds(4.8) })]
+    assert by_hand(mut c, move later) == "ok"
+    assert send(mut c, LINES).starts_with("ok ")
+    assert seen(c.project) == before
+}
+
+test "in a frame of another size everything is placed anew" {
+    let c = empty()
+    assert send(mut c, HEIST).starts_with("ok ")
+    let tall: Vec<project.Edit> = [param("text-1", "transform.positionY", .Number(-400.0)), .In { scene: "s", edit: .SetScene { change: .Canvas(.Some(project.Size { width: 1080.0, height: 1920.0 })) } }]
+    assert by_hand(mut c, move tall) == "ok"
+    assert send(mut c, HEIST).starts_with("ok ")
+    assert number_of(c.project, "text-1", "transform.positionY") == "-480"
+}
+
 test "what a person took away stays away, and what was cut stays cut" {
     let c = empty()
     assert send(mut c, LINES).starts_with("ok ")

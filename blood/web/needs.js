@@ -24,6 +24,7 @@ let working = false;
 
 export function fillNeeds() {
 	onAsked(cutForAgent);
+	onAsked(hearForAgent);
 	onMade(({ ok, got }) => {
 		// A search has its own way (finding.js).
 		if (!ok || got?.finding) return;
@@ -107,6 +108,16 @@ function cutForAgent(got) {
 	if (!got?.needs?.includes("mask") || [cutting, ...asked].some((one) => one?.clip === got.clip)) return;
 	if (cutting) asked.push(got);
 	else cutOut(got).catch((error) => note(error.message));
+}
+
+/** An agent asked for the words of a file. While the card listens already nothing begins anew. */
+let hearing = false;
+function hearForAgent(got) {
+	if (!got?.needs?.includes("heard") || hearing) return;
+	hearing = true;
+	showWords(got)
+		.catch((error) => note(error.message))
+		.finally(() => (hearing = false));
 }
 
 /** Answers whether the open scene is still the one of now: another one did not ask for this. */

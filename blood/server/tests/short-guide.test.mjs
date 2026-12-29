@@ -185,11 +185,13 @@ test("the guide of a narrated video is one as well: one message makes it, and on
 	const said = { vo: [...spoken(1, "so okay"), ...spoken(6, "they planned it for weeks but one of them talked"), ...spoken(15, "nobody came")], meeting: spoken(52.6, "we go tonight") };
 	// Here nobody listens, so the words come from who heard them; the voice is a recording and is not spoken anew.
 	const list = messagesIn(loadGuides().get("script").text)
-		.filter((message) => message.do !== "sound.speak")
+		.filter((message) => !["sound.speak", "media.add", "media.words"].includes(message.do))
 		.flatMap((message) => {
 			if (message.do === "new") return [message, ...names.map((path) => ({ do: "media.add", path }))];
-			return [message.do === "text.hear" ? { do: "media.words", media: message.file, words: said[message.file] } : message];
+			return message.do === "text.hear" ? Object.entries(said).map(([media, words]) => ({ do: "media.words", media, words })) : [message];
 		});
+	const tall = list.pop();
+	assert.equal(tall.do, "scenes.new");
 	const story = list.find((message) => message.do === "story.make");
 	const got = await agents.tool("do", { ops: list });
 	assert.equal(got.ok, true, got.text);
@@ -202,16 +204,26 @@ test("the guide of a narrated video is one as well: one message makes it, and on
 	assert.match(text, /show-1 image 0-2\.1 of map/);
 	assert.match(text, /clip-2 video 4\.3-7 of meeting from 52\.3/);
 	assert.match(text, /say-1 audio 0-4\.3 of vo from 5\.88/);
-	// A picture is still wanted, and check says where nothing shows.
-	assert.match((await agents.tool("check")).text, /Nothing shows from 7 /);
+	assert.match(text, /text-1 text 1\.7-4\.3 "WEEKS" y -400/);
+	// A picture is still wanted, and check says where.
+	assert.match(text, /need-3 text 7-8\.1 "an empty street"/);
+	assert.match((await agents.tool("check")).text, /A picture is still wanted from 7 to 8\.1 s, .*"an empty street"/);
 	const same = await agents.tool("do", { ops: [story] });
 	assert.match(same.text ?? same.why, /^1 story\.make: ok, nothing changed/);
+	// Here nobody listens: the answer says what to do instead.
+	assert.match((await agents.tool("do", { ops: [{ do: "text.hear", file: "vo", again: true }] })).text, /nobody can listen here but the open editor.*media\.words/);
 	// The picture that was missing is there now.
 	const next = structuredClone(story);
 	next.parts[2].show = "map";
 	assert.equal((await agents.tool("do", { ops: [next] })).ok, true);
-	assert.match((await agents.tool("read")).text, /show-3 image 7-8\.1 of map/);
+	const last = (await agents.tool("read")).text;
+	assert.match(last, /show-3 image 7-8\.1 of map/);
+	assert.match(last, /text-1 text 1\.7-4\.3 "WEEKS" y -400/);
 	const check = await agents.tool("check");
 	assert.equal(check.problems, 0, check.text);
 	assert.equal(check.findings ?? 0, 0, check.text);
+	// The tall one beside it: which one is open, and how the way back goes, is said.
+	const cut = await agents.tool("do", { ops: [tall] });
+	assert.match(cut.text, /stays as it is\. Back to it with/);
+	assert.match((await agents.tool("read")).text, /This is the open cut, "Tall"\. There are also: \S+ /);
 });

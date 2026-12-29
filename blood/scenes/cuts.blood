@@ -214,6 +214,8 @@ priv fn opened(ask: std.json.DocNode, p: project.Project, id: str, mut edits: Ve
     if wanted ?? person {
         edits.push(.OpenScene { id: id.clone() })
         v.text("open", id)
+        let end = "}"
+        if !person { v.text("note", "\"${now_open}\" stays as it is. Back to it with {\"do\":\"scenes.open\",\"scene\":\"${now_open}\"${end}.") }
         return
     }
     v.text("open", now_open)
