@@ -17,6 +17,8 @@ const SHARPEST = 3;
 const MOST_LOSSES = 5;
 /** The seconds it waits each time before it asks for another card: three minutes, as a browser may give none for two. */
 const WAITS = [0, 0.5, 1, 2, 4, 8, 15, 30, 60, 60];
+/** What cannot be shown is said after so many milliseconds, if it is still so. */
+const SOON = 400;
 const { Show } = drawer;
 
 export class Screen {
@@ -39,6 +41,8 @@ export class Screen {
 	/** The playhead this told the interface, or was told by it. */
 	#at = -1;
 	#told = new Set();
+	/** The clock of what is told next. */
+	#telling = null;
 	/** The state of the parts when the selected texts were measured last, and whether that is to come. */
 	#chrome = -1;
 	#measures = false;
@@ -216,17 +220,23 @@ export class Screen {
 	}
 
 	#hear({ kind }) {
-		// It can be told in the middle of a frame of the interface.
-		const tell = (text) => setTimeout(() => send({ kind: "note", text }));
 		if (kind === "picture") this.#measure();
-		if (kind !== "note") return;
-		for (const { name, problem } of this.#show?.notes ?? []) {
-			const file = media.get(name) ?? media.gone.find((one) => one.id === name);
-			const text = `${file?.info?.name ?? file?.name ?? name}: ${problem}`;
-			if (this.#told.has(text)) continue;
-			this.#told.add(text);
-			tell(text);
-		}
+		if (kind === "note") this.#tellSoon();
+	}
+
+	/** Tells what cannot be shown and why. Not at once: the files and fonts of a project that opens come after its first picture. */
+	#tellSoon() {
+		this.#telling ??= setTimeout(() => {
+			this.#telling = null;
+			if (media.coming) return this.#tellSoon();
+			for (const { name, problem } of this.#show?.notes ?? []) {
+				const file = media.get(name) ?? media.gone.find((one) => one.id === name);
+				const text = `${file?.info?.name ?? file?.name ?? name}: ${problem}`;
+				if (this.#told.has(text)) continue;
+				this.#told.add(text);
+				send({ kind: "note", text });
+			}
+		}, SOON);
 	}
 
 	#close() {
