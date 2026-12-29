@@ -12,7 +12,8 @@
 // Where the files lie on this computer is not told, and neither are the earlier versions of the
 // project: who gets the file sees the project as it is now. A file that is opened is not trusted: only
 // these places, each named in the list, with its length and its sum, and a project the editor opens.
-// Until all of that is looked at it lies beside the projects, and a project that is there is never replaced.
+// Until all of that is looked at it lies beside the projects, and a project that is there is never replaced:
+// one that was opened before, or a copy kept for bad days, comes in beside it under another id.
 //
 // The files of the editor before this one have the same ending and are opened too: they hold its folder of the
 // project, which is then taken over as from its data folder (takeover.js).
@@ -256,17 +257,17 @@ async function checked(list, got, { root, beside, makeHost, facts }) {
 	const strange = isBefore ? undefined : [...got.keys()].find((path) => !PLACES.test(path));
 	if (strange) throw damaged(`it holds "${strange.slice(0, 80)}", which has no place in it`);
 	if (!(list.version <= (isBefore ? BEFORE_VERSION : VERSION))) throw damaged("it is from a newer version of the editor");
-	const { id, files } = list;
-	if (!ID.test(String(id)) || !Array.isArray(files)) throw damaged("its list makes no sense");
+	const { files } = list;
+	if (!ID.test(String(list.id)) || !Array.isArray(files)) throw damaged("its list makes no sense");
 	const text = got.get("project/project.json")?.body;
 	if (!text || files.length !== got.size || new Set(files.map((one) => one?.path)).size !== got.size) throw damaged("its list and what is in it are not the same");
 	for (const { path, bytes, size = bytes, sha256 } of files) {
 		const one = got.get(path);
 		if (!one || one.size !== size || one.sum !== sha256) throw damaged(`"${String(path).slice(0, 80)}" in it is not what its list says`);
 	}
-	const taken = () => stat(`${root}/${id}`).then(() => true, () => false);
-	const there = () => Object.assign(new Refusal("taken", `There is a project "${id}" here already, and it is not replaced.`), { status: 409 });
-	if (await taken()) throw there();
+	const isTaken = (id) => stat(`${root}/${id}`).then(() => true, () => false);
+	let id = list.id;
+	for (let next = 2; await isTaken(id); next++) id = `${list.id.slice(0, 70)}-${next}`;
 	if (isBefore) return await before(id, got, { root, beside, makeHost, facts });
 	const host = makeHost();
 	const names = [];
@@ -298,7 +299,7 @@ async function checked(list, got, { root, beside, makeHost, facts }) {
 		await writeFile(`${beside}/${path.slice(8)}`, JSON.stringify(value));
 	}
 	await makeProject(beside, text, { from: { what: "file", of: String(list.name ?? "").slice(0, 200) } });
-	if (await taken()) throw there();
+	if (await isTaken(id)) throw Object.assign(new Refusal("taken", `There is a project "${id}" here already, and it is not replaced.`), { status: 409 });
 	await rename(beside, `${root}/${id}`);
 	return { id, name: String(list.name ?? id), media: told.size, missing: (Array.isArray(list.missing) ? list.missing : []).map(String) };
 }

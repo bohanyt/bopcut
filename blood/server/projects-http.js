@@ -16,7 +16,7 @@
 //   GET  {prefix}/{project}/file          the project as one file, to download
 //   GET  {prefix}/{project}/file?media=0  the same without its videos, pictures and sounds
 //   PUT  {prefix}/file          opens such a file, sent as it is: { ok: true, id, name, media, missing }.
-//                               A project that is there is never replaced (409, `taken`)
+//                               A project that is there is never replaced: this one gets another id then
 //   GET  {prefix}/{project}/picture          its small picture (picture.js)
 //   GET  {prefix}/{project}/picture?about=1  { ok: true, step }: the step it shows, null when there is none
 //   PUT  {prefix}/{project}/picture?step=12  puts this one in its place, a WebP, PNG or JPEG of 512 KB at most.

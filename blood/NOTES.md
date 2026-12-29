@@ -520,7 +520,7 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `POST /projects/PROJECT` | `{"clear":true}` takes the loose copies away: `{"ok":true,"bytes"}`. One of the last ten minutes stays |
 | `DELETE /projects/PROJECT` | deletes the project and all of its folder, for good; the page asks the person first. Files in opened folders stay. Who has it open hears `gone`. It needs an `Origin`, as opening a folder does. 409 when another server has it open, 503 when a file of it is in use; nothing is gone then |
 | `GET /projects/PROJECT/file` | the project as one file to download, `?media=0` without its videos, pictures and sounds |
-| `PUT /projects/file` | opens such a file, the body as it is: `{"ok":true,"id","name","media","missing"}`, `media` counted and `missing` by name. A project of that id is not replaced: 409, `taken` |
+| `PUT /projects/file` | opens such a file, the body as it is: `{"ok":true,"id","name","media","missing"}`, `media` counted and `missing` by name. A project of that id is not replaced: this one becomes `id-2` |
 
 When the bin changes, by a page or an agent, all who listen to the project get `{"e":"files"}` on the stream of the steps. A seat tells it as `{"kind":"files"}`, and once more after a lost connection. The page then asks for the list again. `{"e":"versions"}` says the same of the earlier versions. `{"e":"asks","got":…}` tells the pages that an agent needs what only a page can make; a seat tells it as `{"kind":"asks","got"}`.
 

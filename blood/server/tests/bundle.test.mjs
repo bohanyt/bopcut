@@ -76,12 +76,13 @@ test("a project becomes one file and opens on another computer, with its files a
 	assert.equal((await to.agents.tool("read")).text, (await from.agents.tool("read")).text);
 	assert.match(await to.ask({ do: "media.list" }), /ok files=3 missing=1\ntake-1 video 20s 1920x1080 words "take 1\.mp4"\nlogo image 1920x1080 "logo\.png"\nlost video 20s 1920x1080 "lost\.mp4" MISSING$/m);
 	assert.match(await to.ask({ do: "split", clip: "take", at: 3 }), /^1 split: ok/);
-	// It is there now, and is not replaced.
+	// It is there now, and is not replaced: the file opens beside it.
 	const before = await fileText(to.root, from.id);
 	const [status, again] = await to.put(bytes);
-	assert.deepEqual([status, again.kind], [409, "taken"]);
+	assert.deepEqual([status, again.id, again.name, again.media], [200, `${from.id}-2`, "Größe: 1/2", 2]);
 	assert.equal(await fileText(to.root, from.id), before);
-	assert.deepEqual((await readdir(to.root)).sort(), [from.id]);
+	assert.equal(await readFile(`${to.root}/${again.id}/media/take 1.mp4`, "utf8"), "the take ".repeat(100000));
+	assert.deepEqual((await readdir(to.root)).sort(), [from.id, again.id].sort());
 
 	// Without the files it is small, and says of each what it was, so that it is found again.
 	const small = Buffer.from(await (await fetch(`${from.at}/${from.id}/file?media=0`)).arrayBuffer());
