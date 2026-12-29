@@ -161,7 +161,7 @@ priv fn has_no_gaps(m: Making, mine: Vec<u64>) -> bool {
 priv fn hung_on(s: project.Scene, id: str, ids: Set<str>, by: tempo.Time) -> Vec<project.Clip> {
     let out: Vec<project.Clip> = []
     let places = s.clips_where({ c =>
-        !ids.contains(c.id) && !c.locked && (c.links.caption_of == .Some(id) || c.links.transition_of == .Some(id) || (if c.links.attached is .Some(a) { a.to.contains(id) } else { false }))
+        !ids.contains(c.id) && !c.locked && (names_it(c.links.caption_of, id) || names_it(c.links.transition_of, id) || (if c.links.attached is .Some(a) { a.to.contains(id) } else { false }))
     })
     for at in places {
         let c = s.clip_at(at) ?? continue

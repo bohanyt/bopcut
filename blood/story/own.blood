@@ -229,6 +229,9 @@ priv fn fit(mut c: project.Clip) {
     c.trim_end = all.sub(end).max(tempo.Time.ZERO)
 }
 
+/// Whether a link of a clip goes to the clip `id`.
+priv fn names_it(link: Option<str>, id: str) -> bool { if link is .Some(to) { to == id } else { false } }
+
 /// A caption of the story: as `settle`, but it belongs to the clip `owner`, whose words it shows, and counts its time from
 /// there. `same`: that clip says what it said before, so a caption that is missing was taken away.
 priv fn settle_caption(mut m: Making, s: project.Scene, owner: project.Clip, move fresh: project.Clip, same: bool) {
@@ -239,7 +242,7 @@ priv fn settle_caption(mut m: Making, s: project.Scene, owner: project.Clip, mov
     fresh.params.set(AT, .Number(since.ticks.to_f64()))
     fresh.links.caption_of = .Some(owner.id.clone())
     let nobody = Settled { ids: [], moved: tempo.Time.ZERO }
-    if m.captions.find_index({ c => c.links.caption_of == .Some(owner.id) && (c.params.text(KEY) ?? "") == key }) is .Some(i) {
+    if m.captions.find_index({ c => names_it(c.links.caption_of, owner.id) && (c.params.text(KEY) ?? "") == key }) is .Some(i) {
         let old = m.captions[i].clone()
         let _ = m.captions.try_remove(i)
         if is_shut(s, old) {

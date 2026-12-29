@@ -435,9 +435,9 @@ priv fn place_captions(ask: std.json.DocNode, mut m: Making, s: project.Scene, s
         for k in owners[i] {
             let owner = m.out[k].clip.clone()
             // Captions that somebody else made of it stay, and there are no others.
-            if is_shut(s, owner) || !s.clips_where({ c => c.links.caption_of == .Some(owner.id) && c.params.get_view(OF).is_none() }).is_empty() { continue }
+            if is_shut(s, owner) || !s.clips_where({ c => names_it(c.links.caption_of, owner.id) && c.params.get_view(OF).is_none() }).is_empty() { continue }
             let said = std.text.join([std.text.join([w.text.clone() for w in x.1], " ") for x in lines], " / ")
-            let same = if s.clip(owner.id) is .Some(was) { was.params.text(SAID) == .Some(said) } else { false }
+            let same = if s.clip(owner.id) is .Some(was) { (was.params.text(SAID) ?? "") == said } else { false }
             m.out[k].clip.params.set(SAID, .Text(said))
             let made: Vec<project.Clip> = []
             for (who, words) in lines {
