@@ -4,7 +4,7 @@ import { Hand } from "../lib/hand.mjs";
 export const seconds = 170;
 
 /** Phones upright: the size of the screen, what its browser speaks, and a name for the pictures. */
-const PHONES = [
+export const PHONES = [
 	{ size: [390, 844], lang: "en-US", as: "390" },
 	{ size: [360, 740], lang: "id-ID", as: "360" },
 ];
@@ -60,7 +60,11 @@ export default async function (page, check, { steps }) {
 	await others(page, check, steps);
 }
 
-async function editByTouch(page, check, as) {
+/**
+ * A short film from the file to the export window. `isDrawn`: the page has a graphics card, which the export needs;
+ * without one it says so.
+ */
+export async function editByTouch(page, check, as, isDrawn = false) {
 	const { tab } = page;
 	const hand = new Hand(page);
 	const at = (...names) => tab.evaluate(boxes, names);
@@ -166,13 +170,21 @@ async function editByTouch(page, check, as) {
 		equal(await isOpen(), true, "open again");
 		await beside();
 		equal(await isOpen(), false, "open after a press beside it");
-		equal((await page.report()).selected, 1, "the clip is still selected");
+		equal((await page.report()).selected, 1, "selected clips after a press beside it");
 		// A press on its own picture is beside the sheet too.
 		await press("bar", "beside place");
 		const [left, top, right, bottom] = (await at("#preview"))["#preview"];
-		await hand.tap(left + (right - left) / 3, top + (bottom - top) / 3);
-		equal(await isOpen(), false, "open after a press on the picture");
-		equal((await page.report()).selected, 1, "the clip is still selected");
+		const spot = [left + (right - left) / 3, top + (bottom - top) / 3];
+		await hand.tap(...spot);
+		if (await isOpen()) throw Error("open after a press on the picture");
+		const { selected, playhead } = await page.report();
+		if (selected !== 1) {
+			const there = await tab.evaluate(async ([x, y]) => {
+				const { clipsAt, kindOf } = await import(new URL("placed.js", document.baseURI));
+				return JSON.stringify({ at: document.elementFromPoint(x, y)?.outerHTML.slice(0, 80), clips: clipsAt([0, 0], () => ({})).map((id) => [id, kindOf(id)]) });
+			}, spot);
+			throw Error(`${selected} clips are selected after a press on the picture at ${playhead}: ${there}`);
+		}
 		await press("bar", "beside place");
 		await press("sheet", "close");
 		equal(await isOpen(), false, "open after its button");
@@ -259,15 +271,28 @@ async function editByTouch(page, check, as) {
 	await check("the free edges of the screen stay free", async () => {
 		await hand.setEdges(EDGES);
 		await page.wait(300);
+		// Not every Chrome tells the page of edges that are only made up.
+		const isTold = await tab.evaluate(() => parseFloat(getComputedStyle(document.body).paddingTop) > 0);
+		if (!isTold)
+			await tab.evaluate(({ top, bottom }) => {
+				document.body.style.setProperty("--above", `${top}px`);
+				document.body.style.setProperty("--below", `${bottom}px`);
+			}, EDGES);
+		await page.wait(300);
 		const { "#head": head, "#bar": bar } = await at("#head", "#bar");
 		const { height } = tab.viewportSize();
 		equal(Math.round(head[1]), EDGES.top, "top of the header");
 		equal(Math.round(bar[3]), height - EDGES.bottom, "end of the row at the bottom");
 		await page.look(`${as}-notch`);
+		return isTold ? "" : "the edges are set by hand";
 	});
 
 	await check("the export window is one press away, and fits", async () => {
 		await press("head", "export");
+		if (!isDrawn) {
+			await page.until(() => document.querySelector("#note:not([hidden])")?.textContent, "why there is no export here");
+			return;
+		}
 		await page.until(() => document.getElementById("export")?.open, "the export window");
 		await page.wait(250);
 		await page.look(`${as}-export`);

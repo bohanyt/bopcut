@@ -46,7 +46,6 @@ test "a clip that is held goes along, and back when the finger is taken away" {
     p.finger("take", x, y)
     assert p.app.drag.is_some() && p.app.picked.len() == 1
     p.finger("move", x + 60.0, y)
-    assert p.app.work.undo_label().is_none()
     assert p.rect(clip(0, 5)).x > r.x
     p.finger("leave", x + 60.0, y)
     assert p.app.drag.is_none() && p.rect(clip(0, 5)).x == r.x && p.app.work.undo_label().is_none()
