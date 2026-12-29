@@ -427,8 +427,9 @@ export class Drawer {
 		const mode = plain ? 0 : Math.max(0, BLEND_MODES.indexOf(layer.blend));
 		const looks = layer.looks;
 		if (looks.length > 1) {
-			// Motion blur: the average of the layer at each moment, in place of the first look.
-			const sum = s.take(w, h);
+			// Motion blur: the average of the layer at each moment, in place of the first look. A share of a dark
+			// colour is less than one step of 8 bits, so it is added up in finer ones.
+			const sum = s.take(w, h, FLOAT);
 			s.clear(sum);
 			const n = looks.length - 1;
 			for (let i = 1; i <= n; i++) this.#look(sum, layer, looks[i], entry, 1 / n, ADDED, kx, ky, w, h);

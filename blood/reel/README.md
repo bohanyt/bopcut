@@ -21,7 +21,7 @@ The buffer is a list of cells of 8 bytes, each a 64-bit float, low byte first. T
 | cell | holds |
 |---|---|
 | 0 | `0x5245454C`, to know the buffer by |
-| 1 | the format, 1 |
+| 1 | the format, 2 |
 | 2 | 1 for a frame, 2 for sounds |
 | 3 | the size of the buffer in cells |
 | 4 | the number of this buffer: one more than the last different one |
@@ -38,7 +38,7 @@ The tables follow in the order of their numbers, then the bytes. Row r of table 
 | 0 | frames | 10 | | 8 | words | 5 |
 | 1 | items | 7 | | 9 | pictures | 3 |
 | 2 | layers | 22 | | 10 | sounds | 14 |
-| 3 | looks | 13 | | 11 | buses | 5 |
+| 3 | looks | 16 | | 11 | buses | 5 |
 | 4 | effects | 4 | | 12 | names | 1 |
 | 5 | masks | 4 | | 13 | points | 3 |
 | 6 | settings | 3 | | 14 | texts | 2 |
@@ -138,6 +138,8 @@ A row of `words`:
 | 8 | opacity | 0 to 1 |
 | 9, 10 | effects | list in `effects`, first to last |
 | 11, 12 | masks | list in `masks`, first to last |
+| 13, 14 | settings | list in `settings`. Only among the moments of a motion blur, for a camera, a model or a text in 3D of a space: what holds at that moment **in place of** the settings of its layer. Else empty |
+| 15 | seconds | the same for the clock of a model, or none |
 
 On a flat canvas a layer of size w × h is a quad: its middle is (canvas width / 2 + x, canvas height / 2 + y), its size w·|scale x| × h·|scale y|, turned by `turn` around its middle, and mirrored in its own frame where the scale is below 0.
 

@@ -165,6 +165,9 @@ priv fn write_look(mut r: Reel, row: u64, look: picture.Look) {
         let own = settings(mut r, m.settings)
         put_range(mut r, MASKS, first + i, 2, own)
     }
+    let own = settings(mut r, look.settings)
+    put_range(mut r, LOOKS, row, 13, own)
+    put(mut r, LOOKS, row, 15, look.seconds ?? NOTHING)
 }
 
 priv fn write_effect(mut r: Reel, row: u64, e: picture.EffectNow) {

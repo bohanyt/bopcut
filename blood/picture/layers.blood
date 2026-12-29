@@ -309,22 +309,64 @@ priv fn moments_of(work: Work, stage: Stage, c: project.Clip, time: tempo.Time, 
     let shapes = worn_by(stage, c) is .None && has_animation(c.animations, "masks.")
     let before = between(opens, first, last)
     let was = look_at(stage, c, before, size, lift)
+    let turns = stage.scene.is_3d() && moves_by_settings(work, c)
+    let set = if turns { kind_settings(work, c, before - first) } else { project.Params.new() }
+    let turned = 0.0
     let most: u64 = if !was.effects.is_empty() || stage.scene.is_3d() { 32 } else if !was.masks.is_empty() { 16 } else { 64 }
     for i in 1..9 {
         let probe = between(opens + work.shutter * i.to_f64() / 8.0, first, last)
         let now = look_at(stage, c, probe, size, lift)
         for corner in 0..4 { travel[corner] += way_of(corner, was.place, now.place, at) }
+        if turns {
+            let next = kind_settings(work, c, probe - first)
+            turned += way_of_settings(is_of_space(c), set, next, stage.canvas)
+            set = next
+        }
         if !reshapes && shapes { reshapes = masks_at(c, probe - first, stage.canvas, .None) != masks_at(c, before - first, stage.canvas, .None) }
         before = probe
         was = now
     }
-    let travel = std.f64.max(std.f64.max(travel[0], travel[1]), std.f64.max(travel[2], travel[3]))
+    let travel = std.f64.max(std.f64.max(travel[0], travel[1]), std.f64.max(travel[2], travel[3])) + turned
     if travel < 0.5 && !reshapes { return [] }
     let most = std.num.min(most, work.pic.most_moments)
     let n = if reshapes { most } else { std.num.min(most, std.num.max(2, std.f64.ceil(travel / 2.0).to_u64())) }
     let out: Vec<Look> = []
-    for i in 0..n { out.push(look_at(stage, c, tempo.Time.nearest(between(opens + work.shutter * (i.to_f64() + 0.5) / n.to_f64(), first, last)).ticks.to_f64(), size, lift)) }
+    for i in 0..n {
+        let at = tempo.Time.nearest(between(opens + work.shutter * (i.to_f64() + 0.5) / n.to_f64(), first, last)).ticks.to_f64()
+        let look = look_at(stage, c, at, size, lift)
+        if turns {
+            look.settings = kind_settings(work, c, at - first)
+            if moves_by_itself(work, c) { look.seconds = .Some((at - first + c.trim_start.ticks.to_f64()) / TICKS) }
+        }
+        out.push(look)
+    }
     out
+}
+
+/// Whether a clip of a 3D scene moves in more ways than its place says: the camera, a model and a text in 3D.
+priv fn moves_by_settings(work: Work, c: project.Clip) -> bool {
+    match c.content {
+        .Graphic(kind) => kind == "camera3d",
+        .Text(caption) => caption is .None && c.params.flag("text3d.enabled") == .Some(true),
+        .Image(media) => if work.media.by_id.get_view(media) is .Some(facts) { facts.is_model } else { false },
+        _ => false,
+    }
+}
+
+/// About how many pixels of the canvas the picture moves between two moments of such a clip, by its settings alone.
+priv fn way_of_settings(is_camera: bool, a: project.Params, b: project.Params, canvas: project.Size) -> f64 {
+    let half = std.f64.hypot(canvas.width, canvas.height) / 2.0
+    let by = { key, rest => abs((b.number(key) ?? rest) - (a.number(key) ?? rest)) }
+    if !is_camera {
+        // One that plays an animation of its own, and one whose parts move, gets 16 moments.
+        let plays = b.text("modelAnimation") == .Some("play") || b.entries_view().any({ e => e.key.starts_with("part.") && (if a.get_view(e.key) is .Some(v) { v != e.value } else { true }) })
+        return half * radians(by("rotationX", 0.0) + by("rotationY", 0.0) + by("rotationZ", 0.0)) + if plays { 4.0 } else { 0.0 }
+    }
+    let lens = { p => std.f64.tan(radians((p.number("cameraFov") ?? 45.0) / 2.0)) }
+    let sees = { p => std.f64.max(0.001, (p.number("cameraDistance") ?? 1.0) * lens(p)) }
+    let turn = radians(by("cameraOrbit", 0.0) + by("cameraElevation", 0.0) + by("cameraRoll", 0.0) + by("held.roll", 0.0))
+    let nearer = abs(std.f64.ln(sees(b) / sees(a))) + by("held.near", 0.0)
+    half * (turn + nearer) + canvas.height / 2.0 / lens(b) * radians(by("held.turn", 0.0) + by("held.up", 0.0))
 }
 
 /// How far one corner of a layer goes between two places.

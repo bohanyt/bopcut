@@ -330,6 +330,20 @@ try {
 		await drawn("moves-blurred", moving(true), { seconds: 0.25, background: "#000000" });
 		const edges = await ask("steps", { name: "moves-blurred", y: 0.5, from: 0.3, to: 0.7 });
 		t.check(same(still.colors[0], WHITE) && edges.most < 90 && edges.brightest > 200, "with motion blur it is spread along its way", JSON.stringify(edges));
+		// The camera goes back from 2 to 10 in half a second: about a tenth of the picture's size in each frame.
+		const leaves = (some) => [image("a", "white.png", { scaleX: 0.5, scaleY: 0.5 }), { ...camera({ motionBlur: some }), animations: { "params.cameraDistance": keys([0, 2], [0.5, 10]) } }];
+		await drawn("camera-leaves", leaves(false), { seconds: 0.1, background: "#000000", isKept: false });
+		await drawn("camera-leaves-blurred", leaves(true), { seconds: 0.1, background: "#000000" });
+		const [sharp, soft] = [await ask("steps", { name: "camera-leaves", y: 0.5, from: 0, to: 0.45 }), await ask("steps", { name: "camera-leaves-blurred", y: 0.5, from: 0, to: 0.45 })];
+		t.check(sharp.most > 100 && soft.most < 70 && soft.brightest > 200, "so is all of it when the camera moves by its distance", `${JSON.stringify(sharp)}, ${JSON.stringify(soft)}`);
+		// A model that turns once in half a second, and one that stands still.
+		const spins = (some, to) => [{ ...model("dice", "dice.glb", { motionBlur: some }), animations: { rotationY: keys([0, 0], [0.5, to]) } }];
+		for (const [name, to] of [["spins", 360], ["stands", 0]]) {
+			await drawn(name, spins(false, to), { seconds: 0.2, isKept: false });
+			await drawn(`${name}-blurred`, spins(true, to), { seconds: 0.2 });
+		}
+		const [spun, stood] = [await apart("spins", "spins-blurred"), await apart("stands", "stands-blurred")];
+		t.check(spun.share > 0.03 && stood.most <= 1, "and a model that turns, but not one that stands", `${(spun.share * 100).toFixed(1)} % differ, ${stood.most}`);
 	});
 
 	await part("the same picture", async () => {

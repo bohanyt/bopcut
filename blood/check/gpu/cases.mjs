@@ -323,6 +323,9 @@ for (const [kind, name, params, numbers] of mixes) {
 // What the editor before this one is not asked for: `own` cases are only compared with the worked-out answer.
 const moments = [-60, -40, -20, 0, 20, 40, 60].map((x) => look({ x, y: x / 3, turn: x / 6, scaleX: 0.5, scaleY: 0.5 }));
 add("own-motion", "own", [{ layer: layer("under") }, { layer: { ...layer("card"), looks: [look({ scaleX: 0.5, scaleY: 0.5 }), ...moments] } }], { own: true });
+// So many that a share of a colour is less than a step of 8 bits: rounded each time, it would come out in other colours.
+const many = Array.from({ length: 48 }, (_, i) => look({ x: (i - 24) * 2, scaleX: 0.5, scaleY: 0.5 }));
+add("own-motion-many", "own", [{ layer: layer("under") }, { layer: { ...layer("card"), looks: [look({ scaleX: 0.5, scaleY: 0.5 }), ...many] } }], { own: true });
 add("own-motion-blend", "own", [{ layer: layer("under") }, { layer: { ...layer("card"), blend: "screen", looks: [look({ scaleX: 0.5, scaleY: 0.5 }), ...moments] } }], { own: true });
 const inner = { ...CANVAS, background: null, items: [{ layer: layer("card", { y: -200, turn: 15, scaleX: 0.8, scaleY: 0.8 }) }, { layer: layer("shapes", { opacity: 0.8 }, { blend: "multiply" }) }] };
 add("own-compound", "own", [{ layer: layer("under") }, { layer: { source: { frame: inner }, size: FULL, blend: "normal", looks: [look({ x: 40, turn: -20, scaleX: 0.6, scaleY: 0.6, opacity: 0.9 })] } }], { own: true });
