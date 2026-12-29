@@ -1,0 +1,149 @@
+/// A shape on a thing that the frame cuts off: the warning, with the message that shows the thing.
+namespace shapes
+
+priv const ACROSS: str = "transform.positionX"
+priv const DOWN: str = "transform.positionY"
+priv const SIZES: [str; 2] = ["transform.scaleX", "transform.scaleY"]
+
+/// Says so when nobody can see the shape at `time`, where it is at `at`, or the thing on the clip `on` that it is for.
+priv fn note_frame(ask: std.json.DocNode, p: project.Project, s: project.Scene, on: str, id: str, time: tempo.Time, at: picture.Place, mut notes: Vec<str>) fails { animation.Stop } {
+    if s.is_3d() { return }
+    let whole = box_around(frame_of(p, s))
+    let shape = bounds(at, frame_of(p, s))
+    let is_out = apart(shape, whole)
+    let part: Option<Box> = if on.is_empty() { .None } else { part_in(ask)? }
+    if part is .Some(area) {
+        let under = place.lying(ask, p, s, on, time)?
+        let thing = part_seen(under, area)
+        // What the clip itself has cropped away has a warning of its own, and no move shows it.
+        if shared(area, share_shown(under)).is_some() && (is_out || apart(thing, whole)) {
+            let ways = ways_to_show(ask, p, s, on, time, area, shape)?
+            if !ways.is_empty() {
+                notes.push("That part of \"${on}\" is outside of the frame. Send ${std.text.join(ways, ", or ")}.")
+                return
+            }
+            if !is_out { notes.push("\"${id}\" points out of the frame: that part of the picture doesn't show. Move the clip with place.set, or send another place.") }
+        }
+    }
+    if is_out { notes.push("\"${id}\" is outside of the frame there: that part of the picture doesn't show. Move the clip with place.set, or send another place.") }
+}
+
+/// The messages that bring the part `area` of the clip `on` into the frame, each with what it is for. None when a
+/// number would not hold: the place has keyframes or is a person's, or the scene is the inside of a compound clip.
+priv fn ways_to_show(ask: std.json.DocNode, p: project.Project, s: project.Scene, on: str, time: tempo.Time, area: Box, shape: Box) -> Vec<str> fails { animation.Stop } {
+    let out: Vec<str> = []
+    let .Some(clip) = s.clip(on) else { return out }
+    let c = clip.to_owned()
+    if s.is_compound() || c.links.attached.is_some() || animation.is_locked(s, on) || !is_free(c, ACROSS) || !is_free(c, DOWN) { return out }
+    let scene = if feature.has(ask, "scene") { ",\"scene\":${feature.quoted(s.id)}" } else { "" }
+    if move_to_show(ask, p, s, c, time, area, shape)? is .Some(to) { out.push("{\"do\":\"place.set\"${scene},\"clip\":${feature.quoted(on)}${to}} to show it") }
+    if is_large(c) && SIZES.all({ path => is_free(c, path) }) {
+        let small = c.clone()
+        for path in SIZES { small.params.set(path, .Number(if (c.params.number(path) ?? 1.0) < 0.0 { -1.0 } else { 1.0 })) }
+        let centred = small.clone()
+        for path in [ACROSS, DOWN] { centred.params.set(path, .Number(0.0)) }
+        // `scenes.fill` is for all of the main track, stops at what a person set there, and leaves a clip where it is.
+        let is_main = s.tracks.main.clips.any({ x => x.id == on }) && c.content is .Video(_) | .Image(_)
+        let is_open = !s.tracks.main.clips.any({ x => SIZES.any({ path => is_held(x, path) }) })
+        if is_main && is_open && shows_whole(ask, p, s, small, time)? {
+            out.push("{\"do\":\"scenes.fill\"${scene},\"on\":false} to show the whole picture")
+        } else if shows_whole(ask, p, s, centred, time)? {
+            out.push("{\"do\":\"place.fit\"${scene},\"clip\":${feature.quoted(on)}} to show the whole picture")
+        }
+    }
+    out
+}
+
+/// The smallest move of the clip after which the part shows, as the fields of place.set: with the shape and some room
+/// around it, or else alone. None when the part is too large, or when the clip would no longer cover what it covers.
+priv fn move_to_show(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: project.Clip, time: tempo.Time, area: Box, shape: Box) -> Option<str> fails { animation.Stop } {
+    let frame = frame_of(p, s)
+    let whole = box_around(frame)
+    let thing = part_seen(place.lying(ask, p, s, c.id, time)?, area)
+    let room = std.f64.min(frame.width, frame.height) * 0.02
+    let both = Box { left: std.f64.min(thing.left, shape.left) - room, top: std.f64.min(thing.top, shape.top) - room, right: std.f64.max(thing.right, shape.right) + room, bottom: std.f64.max(thing.bottom, shape.bottom) + room }
+    let now = timeline.seen_at(s, timeline.stilled(c), c.start)
+    for goal in [both, thing] {
+        let .Some(dx) = way_in(goal.left, goal.right, whole.left, whole.right) else { continue }
+        let .Some(dy) = way_in(goal.top, goal.bottom, whole.top, whole.bottom) else { continue }
+        let (x, y) = (whole_step(now.x, dx), whole_step(now.y, dy))
+        let to = ""
+        let new = c.clone()
+        if x != now.x {
+            to = ",\"x\":${animation.num(x)}"
+            new.params.set(ACROSS, .Number(x))
+        }
+        if y != now.y {
+            to = "${to},\"y\":${animation.num(y)}"
+            new.params.set(DOWN, .Number(y))
+        }
+        if !to.is_empty() && covers_as_before(ask, p, s, c, new)? { return .Some(to) }
+    }
+    .None
+}
+
+/// How far a length has to go to be between `first` and `last`. None when it is too long for that.
+priv fn way_in(from: f64, to: f64, first: f64, last: f64) -> Option<f64> {
+    if to - from > last - first { return .None }
+    .Some(if from < first { first - from } else if to > last { last - to } else { 0.0 })
+}
+
+/// `x` after a move by `by`, in whole pixels and never farther.
+priv fn whole_step(x: f64, by: f64) -> f64 { if by == 0.0 { x } else if by < 0.0 { std.f64.ceil(x + by) + 0.0 } else { std.f64.floor(x + by) + 0.0 } }
+
+/// Whether the clip as `new` leaves no part of the frame bare that it covered as `old`, all the time it shows.
+priv fn covers_as_before(ask: std.json.DocNode, p: project.Project, s: project.Scene, old: project.Clip, new: project.Clip) -> bool fails { animation.Stop } {
+    let whole = box_around(frame_of(p, s))
+    let last = std.f64.max(old.duration.ticks.to_f64() - 1.0, 0.0)
+    for i in 0..9 {
+        let time = old.start.add(tempo.Time.nearest(last * i.to_f64() / 8.0))
+        let before = place.lying(ask, p, scene_of_one(s, old), old.id, time)?
+        let after = place.lying(ask, p, scene_of_one(s, new), old.id, time)?
+        let kept = shared(part_seen(before, share_shown(before)), whole) ?? continue
+        for corner in [(kept.left, kept.top), (kept.right, kept.top), (kept.right, kept.bottom), (kept.left, kept.bottom)] {
+            if shows_at(before, corner.0, corner.1) && !shows_at(after, corner.0, corner.1) { return false }
+        }
+    }
+    true
+}
+
+/// Whether the clip has some of its picture at a point of the frame. Half a pixel beside it counts.
+priv fn shows_at(under: place.Lying, x: f64, y: f64) -> bool {
+    let at = picture.within(under.plane, picture.Place { x, y })
+    let (wide, high) = (std.f64.abs(under.width), std.f64.abs(under.height))
+    if wide < 0.001 || high < 0.001 { return false }
+    let (across, down) = (at.x / under.width + 0.5, at.y / under.height + 0.5)
+    across >= under.left - 0.5 / wide && across <= under.right + 0.5 / wide && down >= under.top - 0.5 / high && down <= under.bottom + 0.5 / high
+}
+
+/// Whether all of the picture is in the frame when the clip is `c`.
+priv fn shows_whole(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: project.Clip, time: tempo.Time) -> bool fails { animation.Stop } {
+    let under = place.lying(ask, p, scene_of_one(s, c), c.id, time)?
+    let whole = box_around(frame_of(p, s))
+    let all = part_seen(under, Box { left: 0.0, top: 0.0, right: 1.0, bottom: 1.0 })
+    let is_uncut = under.left < 0.001 && under.top < 0.001 && under.right > 0.999 && under.bottom > 0.999
+    is_uncut && all.left >= whole.left - 1.0 && all.top >= whole.top - 1.0 && all.right <= whole.right + 1.0 && all.bottom <= whole.bottom + 1.0
+}
+
+/// The scene with this clip alone, which follows none.
+priv fn scene_of_one(s: project.Scene, c: project.Clip) -> project.Scene {
+    project.Scene { id: s.id.clone(), space: s.space.clone(), canvas: s.canvas, tracks: project.Tracks { main: project.Track { id: "one", kind: .Video, clips: [c.clone()] } } }
+}
+
+/// The upright box in the frame around a part of a picture, given in shares.
+priv fn part_seen(under: place.Lying, part: Box) -> Box {
+    upright(under.plane, Box { left: (part.left - 0.5) * under.width, top: (part.top - 0.5) * under.height, right: (part.right - 0.5) * under.width, bottom: (part.bottom - 0.5) * under.height })
+}
+
+priv fn share_shown(under: place.Lying) -> Box { Box { left: under.left, top: under.top, right: under.right, bottom: under.bottom } }
+
+priv fn apart(a: Box, b: Box) -> bool { a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom }
+
+/// Whether an agent can give the setting one value: it has no keyframes and no person set it.
+priv fn is_free(c: project.Clip, path: str) -> bool { !c.animations.any({ a => a.path == path }) && !is_held(c, path) }
+
+/// Whether a person set it on a clip that an agent made.
+priv fn is_held(c: project.Clip, path: str) -> bool { timeline.is_persons(c, std.text.join(["params", path.clone()], ".")) }
+
+/// Whether the clip is larger than when all of it is in the frame.
+priv fn is_large(c: project.Clip) -> bool { SIZES.any({ path => std.f64.abs(c.params.number(path) ?? 1.0) > 1.001 }) }

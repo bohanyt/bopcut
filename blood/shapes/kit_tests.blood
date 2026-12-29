@@ -58,6 +58,24 @@ priv fn ran(mut c: project.Client, move reply: feature.Reply) -> str {
 
 priv fn alone() -> project.Client { project.Client.alone(film()) }
 
+/// The messages that the warnings of an answer tell to send.
+priv fn told_in(values: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let doc = std.json.Doc.parse(values) catch { _bad => return out }
+    let read = feature.texts(doc.root(), "warnings") catch { _wrong => return out }
+    for text in read ?? [] {
+        let parts = std.text.split(text, "{\"do\"")
+        for i in 1..parts.len() { out.push("{\"do\"${std.text.split(parts[i], "}")[0]}}") }
+    }
+    out
+}
+
+/// Sends a message of the package `place` as it stands.
+priv fn obey(mut c: project.Client, line: str) -> str {
+    let doc = std.json.Doc.parse("{${FILES},${line[1..]}") catch { _bad => return "bad" }
+    ran(mut c, place.call(if line.contains("place.fit") { "fit" } else { "set" }, doc.root(), "", c.project))
+}
+
 /// A copy of the clip as it is now. One that isn't there is empty.
 priv fn clip(c: project.Client, id: str) -> project.Clip {
     match c.project.scenes[0].clip(id) {

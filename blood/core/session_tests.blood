@@ -537,3 +537,36 @@ test "the faces follow a step of a person, and one undo takes back both" {
     let _ = s.ask(r#"{"v":1,"do":"agent.delete","clip":"c0","person":true}"#)
     assert times_of(s, "c0") == (-1.0, -1.0) && times_of(s, "c0-face") == (-1.0, -1.0) && times_of(s, "c1-face").1 == 4.0
 }
+
+/// The messages that the warnings of an answer tell to send.
+priv fn told_in(answer: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let doc = std.json.Doc.parse(line(answer)) catch { _bad => return out }
+    let got = doc.root().get("got") ?? return out
+    let read = feature.texts(got, "warnings") catch { _wrong => return out }
+    for text in read ?? [] {
+        let parts = std.text.split(text, "{\"do\"")
+        for i in 1..parts.len() { out.push("{\"do\"${std.text.split(parts[i], "}")[0]}}") }
+    }
+    out
+}
+
+test "what the warning of a shape says to send shows the thing, as it stands" {
+    let take = project.Clip { id: "v1", content: .Video("rec"), duration: tempo.Time.seconds(10.0) }
+    for path in ["transform.scaleX", "transform.scaleY"] { take.params.set(path, .Number(3.16)) }
+    let text = project.save(project.Project {
+        metadata: project.Metadata { id: "p" }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1080.0, height: 1920.0 } }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks { main: project.Track { id: "t", kind: .Video, clips: [take] } } }]
+    })
+    let files = r#""v":1,"files":[{"id":"rec","width":1920,"height":1080}]"#
+    let add = "{${files},\"do\":\"shapes.add\",\"kind\":\"arrow\",\"on\":\"v1\",\"area\":[0.85,0.1,0.1,0.08]}"
+    for i in 0..2 {
+        let s = writer("agent-first", text)
+        let ways = told_in(s.ask(add))
+        assert ways == [r#"{"do":"place.set","clip":"v1","x":-1017}"#, r#"{"do":"scenes.fill","on":false}"#]
+        assert line(s.ask("{${files},${ways[i][1..]}")).starts_with(r#"{"v":1,"ok":true,"seq":2"#)
+        let again = line(s.ask(add))
+        assert again.starts_with(r#"{"v":1,"ok":true,"seq":3"#) && !again.contains("warnings")
+    }
+}

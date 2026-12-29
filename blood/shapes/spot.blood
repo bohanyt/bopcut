@@ -60,6 +60,15 @@ priv fn area_in(ask: std.json.DocNode) -> Option<Box> fails { animation.Stop } {
     .Some(Box { left: std.f64.max(n[0], 0.0), top: std.f64.max(n[1], 0.0), right: std.f64.min(n[0] + n[2], 1.0), bottom: std.f64.min(n[1] + n[3], 1.0) })
 }
 
+/// The part of a picture a message is about, in shares: its "area", or its "point" as a box without a size.
+priv fn part_in(ask: std.json.DocNode) -> Option<Box> fails { animation.Stop } {
+    let area = area_in(ask)?
+    let point = point_in(ask, "point")?
+    if area.is_some() && point.is_some() { fail animation.stop("Send \"area\" for a thing, or \"point\" for one point of it, not both.") }
+    if point is .Some(at) { return .Some(Box { left: at.0, top: at.1, right: at.0, bottom: at.1 }) }
+    area
+}
+
 /// A point of a picture, in shares of it from its left top. A "point" a little over the edge is on it.
 priv fn point_in(ask: std.json.DocNode, key: str) -> Option<(f64, f64)> fails { animation.Stop } {
     if !feature.has(ask, key) { return .None }
@@ -94,12 +103,9 @@ priv fn spot_in(ask: std.json.DocNode, p: project.Project, s: project.Scene, on:
         spot.holder = .Some(under.box)
         shown = Box { left: under.left, top: under.top, right: under.right, bottom: under.bottom }
     }
-    let area = area_in(ask)?
-    let point = point_in(ask, "point")?
-    if area.is_some() && point.is_some() { fail animation.stop("Send \"area\" for a thing, or \"point\" for one point of it, not both.") }
-    let part = if area is .Some(a) { a } else if point is .Some(at) { Box { left: at.0, top: at.1, right: at.0, bottom: at.1 } } else { return spot }
+    let .Some(part) = part_in(ask)? else { return spot }
     spot.is_told = true
-    spot.is_point = area.is_none()
+    spot.is_point = !feature.has(ask, "area")
     let (ax, ay) = spot.at(part.left, part.top)
     let (bx, by) = spot.at(part.right, part.bottom)
     // A mirrored picture has its left on the right.

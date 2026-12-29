@@ -203,6 +203,38 @@ test "a shape on a shape on a clip goes where the clip goes" {
     assert near(close.x, 432.0) && near(close.y, -437.4) && near(close.scale_x, 0.2)
 }
 
+test "two clips that go with each other are moved by a zoom layer once" {
+    let c = alone()
+    let _ = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"duration":10,"id":"b"}"#)
+    let _ = zoom(mut c, r#"{"from":4,"seconds":2,"amount":200,"ease":0}"#)
+    let link = clip(c, "b").links.attached ?? return assert false
+    let back = project.Attachment { to: ["b"], ..link.clone() }
+    assert (try c.run("ring", [project.Edit.set_clip("s", "take", .Attached(.Some(back)))], .Strict)) is .Ok(_)
+    let (before, close) = (pictured(c, "b", 1.0), pictured(c, "b", 5.0))
+    assert before.scale_x > 0.0 && near(close.scale_x, before.scale_x * 2.0) && near(close.x, before.x * 2.0) && near(close.y, before.y * 2.0)
+}
+
+test "a zoom layer above a shape moves it once, also when what it is on has ended" {
+    let c = alone()
+    let _ = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"duration":4,"id":"b"}"#)
+    let _ = send(mut c, "add", r#"{"kind":"star","on":"b","point":[0.5,0.5],"width":108,"duration":10,"id":"c"}"#)
+    let _ = zoom(mut c, r#"{"from":0,"seconds":10,"amount":200,"ease":0}"#)
+    // From the top: the box, the layer, the star, and the recording on the main track.
+    let order: Vec<project.Track> = []
+    for id in ["b", "", "c"] {
+        for t in c.project.scenes[0].tracks.overlay { if (id.is_empty() && t.kind == .Effect) || t.clips.any({ x => x.id == id }) { order.push(t.clone()) } }
+    }
+    assert order.len() == 3
+    let film = c.project.clone()
+    film.scenes[0].tracks.overlay = order
+    let d = project.Client.alone(film)
+    // The layer zooms the star with the rest of the picture, so its own place is without that.
+    for time in [2.0f64, 6.0] {
+        let at = pictured(d, "c", time)
+        assert near(at.x, 216.0) && near(at.y, -218.7) && near(at.scale_x, 0.1)
+    }
+}
+
 test "of a split clip the piece that plays says whether a zoom layer lies over it" {
     let film = film()
     film.scenes[0].tracks.main.clips[0].duration = seconds(5.0)
@@ -394,4 +426,95 @@ test "kinds and read" {
     let _ = send(mut c, "add", r#"{"kind":"arrow","on":"take","point":[0.5,0.2],"line":9,"id":"a"}"#)
     let said = send(mut c, "read", "{}")
     assert said.contains("old rectangle, 0 to 10 s") && said.contains("a arrow, 0 to 3 s, goes with take: stroke #ff3b30, strokeWidth 9")
+}
+
+priv const WHOLE: str = r#"{"do":"scenes.fill","on":false}"#
+
+/// "take" fills the tall frame, so its sides are cut off.
+priv fn filled(across: f64) -> project.Client {
+    let c = alone()
+    change(mut c, "take", [("transform.scaleX", across), ("transform.scaleY", 3.16)])
+    c
+}
+
+test "a thing that the frame cuts off: the warning has the message that shows it" {
+    let c = filled(3.16)
+    let said = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.85,0.1,0.1,0.08]}"#)
+    let doc = std.json.Doc.parse(said) catch { _bad => return assert false }
+    let read = feature.texts(doc.root(), "warnings") catch { _wrong => return assert false }
+    assert (read ?? []) == [r#"That part of "take" is outside of the frame. Send {"do":"place.set","clip":"take","x":-1017} to show it, or {"do":"scenes.fill","on":false} to show the whole picture."#]
+    for (across, thing, to) in [
+        (3.16, r#""area":[0.85,0.1,0.1,0.08]"#, r#""x":-1017"#),
+        (3.16, r#""area":[0.02,0.5,0.1,0.08]"#, r#""x":1119"#),
+        // At the very edge of the picture there is no room beside it.
+        (3.16, r#""area":[0.93,0.1,0.07,0.08]"#, r#""x":-1166"#),
+        // Mirrored it is on the other side.
+        (-3.16, r#""area":[0.85,0.1,0.1,0.08]"#, r#""x":1017"#),
+        // So near the frame that its arrow would show, and it wouldn't.
+        (3.16, r#""area":[0.66,0.4,0.05,0.05]"#, r#""x":-198"#),
+    ] {
+        for kind in ["box", "arrow"] {
+            let c = filled(across)
+            let line = "{\"kind\":\"${kind}\",\"on\":\"take\",${thing}}"
+            let ways = told_in(send(mut c, "add", line))
+            assert ways == ["{\"do\":\"place.set\",\"clip\":\"take\",${to}}", WHOLE]
+            assert obey(mut c, ways[0]).contains("placed")
+            // The one that is there went along, and another one has nothing to warn of.
+            let b = bounds(seen(c, "shape-1", 1.0), project.Size { width: 1080.0, height: 1920.0 })
+            assert b.right > -540.0 && b.left < 540.0
+            assert !send(mut c, "add", line).contains("warnings")
+            // No bar beside the picture.
+            let at = seen(c, "take", 1.0)
+            assert at.x - 1706.4 <= -539.0 && at.x + 1706.4 >= 539.0
+        }
+    }
+}
+
+test "a thing under the frame, or beside and under it, and a clip that was moved" {
+    let c = alone()
+    change(mut c, "take", [("transform.scaleX", 4.0), ("transform.scaleY", 4.0)])
+    assert told_in(send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.5,0.92,0.05,0.05]}"#)) == [r#"{"do":"place.set","clip":"take","y":-203}"#, WHOLE]
+    let both = told_in(send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.85,0.92,0.05,0.05]}"#))
+    assert both == [r#"{"do":"place.set","clip":"take","x":-1209,"y":-203}"#, WHOLE]
+    assert obey(mut c, both[0]).contains("placed") && !send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.85,0.92,0.05,0.05]}"#).contains("warnings")
+    // One that isn't in the middle would stay beside it, so it is fitted. The scene is named when the message names it.
+    let moved = filled(3.16)
+    change(mut moved, "take", [("transform.positionX", -420.0)])
+    let line = r#"{"kind":"arrow","on":"take","area":[0.85,0.1,0.1,0.08],"scene":"s"}"#
+    let ways = told_in(send(mut moved, "add", line))
+    assert ways == [r#"{"do":"place.set","scene":"s","clip":"take","x":-1017}"#, r#"{"do":"place.fit","scene":"s","clip":"take"}"#]
+    assert obey(mut moved, ways[1]).contains("placed") && !send(mut moved, "add", line).contains("warnings")
+    // Another place for a shape that is there.
+    let old = filled(3.16)
+    let _ = send(mut old, "add", r#"{"kind":"box","on":"take","area":[0.45,0.4,0.1,0.1],"id":"b"}"#)
+    assert told_in(send(mut old, "set", r#"{"clip":"b","area":[0.85,0.1,0.1,0.08]}"#)) == [r#"{"do":"place.set","clip":"take","x":-1017}"#, WHOLE]
+}
+
+test "no number where it would not hold" {
+    let line = r#"{"kind":"box","on":"take","area":[0.85,0.1,0.1,0.08],"id":"b"}"#
+    let usual = r#"\"b\" is outside of the frame there: that part of the picture doesn't show. Move the clip with place.set, or send another place."#
+    // Its place has keyframes.
+    let keyed = filled(3.16)
+    key(mut keyed, "take", "transform.positionX", [(0.0, 0.0), (5.0, 10.0)])
+    // It comes closer, so at first the move would leave a bar.
+    let closer = alone()
+    for path in ["transform.scaleX", "transform.scaleY"] { key(mut closer, "take", path, [(0.0, 1.0), (2.0, 3.16)]) }
+    // A person put it there.
+    let held = film()
+    held.scenes[0].tracks.main.clips[0].params.set("transform.scaleX", .Number(3.16))
+    held.scenes[0].tracks.main.clips[0].agent_id = .Some("take")
+    held.scenes[0].tracks.main.clips[0].human_fields = .Some(["params.transform.positionX"])
+    // The inside of a compound clip.
+    let inner = film()
+    inner.scenes[0].kind = .Some("compound")
+    inner.scenes[0].tracks.main.clips[0].params.set("transform.scaleX", .Number(3.16))
+    let films: Vec<project.Project> = [keyed.project.clone(), closer.project.clone(), held, inner]
+    for p in films {
+        let mine = project.Client.alone(p.clone())
+        let said = send(mut mine, "add", line)
+        assert said.contains(usual) && told_in(said).is_empty()
+    }
+    // Without a clip it is a place in the frame.
+    let c = alone()
+    assert send(mut c, "add", r#"{"kind":"star","x":3000,"y":0,"id":"b"}"#).contains(usual)
 }
