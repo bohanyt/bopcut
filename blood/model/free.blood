@@ -21,7 +21,7 @@ priv const NO_FREE_ONE: str = "\"character\" is one of:"
 priv fn free_named(name: str) -> Option<u64> {
     let wanted = name.trim().lower()
     if wanted.is_empty() { return .None }
-    for i in 0..FREE_ONES.len() { if [FREE_ONES[i].key.clone(), FREE_ONES[i].en.lower(), FREE_ONES[i].id.lower()].contains(wanted) { return .Some(i) } }
+    for i in 0..FREE_ONES.len() { if FREE_ONES[i].key == wanted || FREE_ONES[i].en.lower() == wanted || FREE_ONES[i].id.lower() == wanted { return .Some(i) } }
     let found: Option<u64> = .None
     for i in 0..FREE_ONES.len() {
         let words: Vec<str> = std.text.split(FREE_ONES[i].words, " ")
@@ -91,7 +91,8 @@ priv fn room_beside(p: project.Project, s: project.Scene, from: tempo.Time) -> f
     let step = std.f64.round(unit_of(frame_of(p, s)) * 1.2 / 10.0) * 10.0
     let taken: Vec<f64> = []
     for at in s.clips_where({ c => has_body(c) && c.end() > from }) { if s.clip_at(at) is .Some(c) { taken.push(point_of(c, tempo.Time.ZERO).x) } }
-    for side in [0.0, 1.0, -1.0, 2.0, -2.0] {
+    let sides: Vec<f64> = [0.0, 1.0, -1.0, 2.0, -2.0]
+    for side in sides {
         let x = side * step
         if !taken.any({ y => (y - x).abs() < step * 0.7 }) { return x }
     }
