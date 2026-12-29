@@ -39,6 +39,7 @@ priv fn told(name: str, ask: std.json.DocNode, p: project.Project) -> feature.Re
         "forget" => forget(ask)?,
         "panel" => panel(ask, p)?,
         "press" => press(ask, p)?,
+        "drop" => drop(ask, p)?,
         _ => .Unknown,
     }
 }

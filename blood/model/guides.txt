@@ -5,6 +5,8 @@ A model stands alone on the timeline, or with others in a 3D scene: a clip whose
 == model.add
 Puts a 3D file of the project on the timeline:
 {"do":"model.add","media":"m1","start":0,"duration":4,"id":"hero"}
+A free character needs no file: streamer (anime), plain, casual, cap, long-hair, hijab or suit.
+{"do":"model.add","character":"streamer","start":4,"duration":3}
 With "scene" it goes into a 3D scene. "on":"ground" stands it on the ground; "x", "z", "turn", "size" as in model.place. "pixel":true for blocky models.
 == model.scene
 Puts clips into one 3D space, each before or behind the model as its track is. They look as they did:

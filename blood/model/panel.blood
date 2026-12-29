@@ -1,4 +1,4 @@
-/// The tab "3D" of the settings: a model, a text in 3D, and the camera, the lights and the ground of a 3D scene. `press.blood` does
+/// The tab "3D" of the settings (that of the bin is in `free.blood`): a model, a text in 3D, and the camera, the lights and the ground of a 3D scene. `press.blood` does
 /// what a press or a typed value asks for. The key of a slider or a color is the setting's own name, that of a list
 /// "pick:NAME", that of a switch "flag:NAME".
 namespace model
@@ -190,7 +190,10 @@ priv fn room_in(p: project.Project, c: project.Clip) -> Option<str> {
 priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
     let sheet = animation.sheet_of(ask)?
-    if (animation.field_text(ask, "place")? ?? "settings") != "settings" { return sheet.reply() }
+    if (animation.field_text(ask, "place")? ?? "settings") != "settings" {
+        bin_parts(mut sheet)
+        return sheet.reply()
+    }
     let ids = animation.picked(ask, s)?
     let at = animation.playhead(ask)?
     match kind_of(p, s, ids) {

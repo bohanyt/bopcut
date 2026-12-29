@@ -17,7 +17,7 @@ const TRIES = 4;
 const RATE = 48000;
 
 /** What is worked out here. For anything else the server is asked. */
-const HERE = ["picture", "beats", "places", "path", "plate", "loud", "typing", "covered", "shake", "colors", "measured"];
+const HERE = ["picture", "beats", "places", "path", "plate", "loud", "typing", "covered", "shake", "colors", "measured", "character"];
 
 /** Only one at a time: a second press while it listens would do the same again. */
 let working = false;
@@ -49,7 +49,7 @@ export function fillNeeds() {
 		setTimeout(async () => {
 			try {
 				const left = await fill(got);
-				if (left || got.needs?.some((what) => what !== "picture" && what !== "colors")) note(left ?? "");
+				if (left || got.needs?.some((what) => what !== "picture" && what !== "colors" && what !== "character")) note(left ?? "");
 			} catch (error) {
 				note(error.message);
 			}
@@ -134,6 +134,11 @@ async function fill(got) {
 	}
 	if (needs.includes("picture")) fields.picture = await pictureOf(file, time);
 	if (needs.includes("colors")) fields.colors = await colorsIn(got);
+	if (needs.includes("character")) {
+		const { bringCharacter } = await import("./characters.js");
+		fields.character_file = await bringCharacter(got.of);
+		if (!fields.character_file) return;
+	}
 	if (needs.includes("beats")) {
 		note(say("Listening", "Mendengarkan"));
 		const found = await beatsOf(clips[0]);
@@ -193,6 +198,7 @@ async function fill(got) {
 	if (!needs.includes("measured")) {
 		if (!goOn()) return left;
 		const made = await post(name, fields);
+		if (made?.select) send({ kind: "pickIn", clips: made.select, more: false });
 		return left ?? made?.told;
 	}
 	note(say("Listening", "Mendengarkan"));

@@ -1,0 +1,152 @@
+/// The free characters: seven models that come with the editor (`web/characters`), for everybody. One goes in by its
+/// name. Its file is brought into the project first, so the message asks for that once.
+namespace model
+
+/// `words`: what else somebody may call them. `blocky`: their skin is small squares.
+priv struct FreeOne { key: str, en: str, id: str, words: str, blocky: bool }
+
+priv const FREE_ONES: [FreeOne; 7] = [
+    FreeOne { key: "streamer", en: "Anime streamer", id: "Streamer anime", words: "vtuber anime chibi hoodie blond pirang", blocky: false },
+    FreeOne { key: "plain", en: "Plain mannequin", id: "Manekin polos", words: "mannequin dummy blank manekin polos", blocky: true },
+    FreeOne { key: "casual", en: "Blue shirt", id: "Kaus biru", words: "shirt kaus santai", blocky: true },
+    FreeOne { key: "cap", en: "Red cap", id: "Topi merah", words: "hat kid topi anak", blocky: true },
+    FreeOne { key: "long-hair", en: "Long hair", id: "Rambut panjang", words: "girl woman cewek perempuan", blocky: true },
+    FreeOne { key: "hijab", en: "Girl in a hijab", id: "Cewek berhijab", words: "headscarf kerudung jilbab", blocky: true },
+    FreeOne { key: "suit", en: "Suit and tie", id: "Jas dan dasi", words: "tie office boss jas dasi kantor bos", blocky: true },
+]
+
+priv const NO_FREE_ONE: str = "\"character\" is one of:"
+
+/// Which of them is meant: by the name in a message, on the tile, or a word that only one goes by.
+priv fn free_named(name: str) -> Option<u64> {
+    let wanted = name.trim().lower()
+    if wanted.is_empty() { return .None }
+    for i in 0..FREE_ONES.len() { if [FREE_ONES[i].key.clone(), FREE_ONES[i].en.lower(), FREE_ONES[i].id.lower()].contains(wanted) { return .Some(i) } }
+    let found: Option<u64> = .None
+    for i in 0..FREE_ONES.len() {
+        let words: Vec<str> = std.text.split(FREE_ONES[i].words, " ")
+        if !words.contains(wanted) { continue }
+        if found.is_some() { return .None }
+        found = .Some(i)
+    }
+    found
+}
+
+/// "streamer, plain (Plain mannequin)": the name says enough for some.
+priv fn free_ones_said() -> str {
+    std.text.join(["${x.key} (${x.en.lower()})" for x in FREE_ONES], ", ")
+}
+
+/// Puts one of them in. Everything else is as for a model of the project; what the message leaves out is as good as it
+/// can be for a character: on the ground of a scene, beside who stands there.
+priv fn add_free(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let name = animation.field_text(ask, "character")? ?? ""
+    let i = free_named(name) ?? fail animation.stop("${NO_FREE_ONE} ${free_ones_said()}. For a file of the project send \"media\".")
+    if feature.has(ask, "media") { fail animation.stop("Send \"character\" for a free character, or \"media\" for a file of the project, not both.") }
+    let media = ""
+    let file = ""
+    if ask.get("character_file") is .Some(there) { if there.is_object() {
+        media = said_of(there, "media")
+        if there.get("file") is .Some(x) { file = std.text.from_utf8_lossy(x.raw_bytes()) }
+    } }
+    let line = as_model(ask, p, i, if media.is_empty() { FREE_ONES[i].key.clone() } else { media.clone() }, file)?
+    let doc = std.json.Doc.parse(line) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
+    let reply = add(doc.root(), p)?
+    if !media.is_empty() { return reply }
+    // It would go in. Only its file is missing.
+    let v = feature.Values.new()
+    v.json("needs", "[\"character\"]")
+    v.text("of", FREE_ONES[i].key)
+    feature.says(v)
+}
+
+/// The same message about its file.
+priv fn as_model(ask: std.json.DocNode, p: project.Project, i: u64, media: str, file: str) -> str fails { animation.Stop } {
+    let out = feature.Values.new()
+    let fields = ask.fields()
+    while fields.next(ask) is .Some(one) {
+        let key = one.key_str()
+        if key != "character" && key != "character_file" && key != "file" { out.json(key, std.text.from_utf8_lossy(one.value.raw_bytes())) }
+    }
+    out.text("media", media)
+    if !file.is_empty() { out.json("file", file) }
+    if !feature.has(ask, "id") { out.text("id", if named_anywhere(p, FREE_ONES[i].key) { free_name(p, "${FREE_ONES[i].key}-") } else { FREE_ONES[i].key.clone() }) }
+    if !feature.has(ask, "name") { out.text("name", FREE_ONES[i].en) }
+    if FREE_ONES[i].blocky && !feature.has(ask, "pixel") { out.flag("pixel", true) }
+    let s = p.scene(scene_id(ask, p)?) ?? fail animation.stop(animation.NO_SCENE)
+    if s.is_3d() && !feature.has(ask, "on") {
+        if !feature.has(ask, "y") { out.text("on", "ground") }
+        if !feature.has(ask, "x") && !feature.has(ask, "z") {
+            let x = room_beside(p, s, tempo.Time.seconds(animation.number_in(ask, "start", 0.0, 1000000.0)? ?? 0.0))
+            if x != 0.0 { out.number("x", x) }
+        }
+    }
+    out.done()
+}
+
+priv fn named_anywhere(p: project.Project, name: str) -> bool { p.scenes.any({ s => named_in(s, name).is_some() }) }
+
+/// Where there is room for one more from a moment on: the middle, or a step to a side of it.
+priv fn room_beside(p: project.Project, s: project.Scene, from: tempo.Time) -> f64 {
+    let step = std.f64.round(unit_of(frame_of(p, s)) * 1.2 / 10.0) * 10.0
+    let taken: Vec<f64> = []
+    for at in s.clips_where({ c => has_body(c) && c.end() > from }) { if s.clip_at(at) is .Some(c) { taken.push(point_of(c, tempo.Time.ZERO).x) } }
+    for side in [0.0, 1.0, -1.0, 2.0, -2.0] {
+        let x = side * step
+        if !taken.any({ y => (y - x).abs() < step * 0.7 }) { return x }
+    }
+    0.0
+}
+
+/// The tab "3D" of the bin.
+priv fn bin_parts(mut sheet: animation.Sheet) {
+    sheet.title("characters", "Free characters", "Karakter gratis")
+    for x in FREE_ONES {
+        let v = feature.Values.new()
+        v.flag("drag", true)
+        v.text("picture", "characters/${x.key}.webp")
+        let label = sheet.say(x.en, x.id)
+        sheet.put("tile", "character:${x.key}", label, v)
+    }
+    sheet.hint("charactersHint", "Yours to use in anything. Select one on the timeline to turn it, move it and give it a motion.", "Bebas dipakai untuk apa saja. Pilih di timeline untuk memutar, memindah, dan memberinya gerakan.")
+    sheet.hint("ownModels", "Your own 3D files (.glb) come in under Media.", "File 3D-mu sendiri (.glb) masuk lewat Media.")
+}
+
+/// A tile was pressed, or let go over the timeline on `track`. The file of the character comes along as
+/// `"character_file"`; without it the answer asks for that, with the message to send then as `"send"`.
+priv fn put_free(ask: std.json.DocNode, p: project.Project, s: project.Scene, does: str, name: str, track: str) -> feature.Reply fails { animation.Stop } {
+    let i = FREE_ONES.find_index({ x => x.key == name }) ?? return .Unknown
+    let sheet = animation.sheet_of(ask)?
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    v.text("character", name)
+    v.text("name", sheet.say(FREE_ONES[i].en, FREE_ONES[i].id))
+    v.json("start", animation.exact(animation.playhead(ask)?.to_seconds()))
+    if ask.get("character_file") is .Some(x) { v.json("character_file", std.text.from_utf8_lossy(x.raw_bytes())) } else {
+        let doc = std.json.Doc.parse(animation.as_person(v)) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
+        let _ = add(doc.root(), p)?
+        let send = feature.Values.new()
+        send.text("do", "model.${does}")
+        for key in ["key", "scene", "clips", "at", "track", "lang"] { if ask.get(key) is .Some(x) { send.json(key, std.text.from_utf8_lossy(x.raw_bytes())) } }
+        let asks = feature.Values.new()
+        asks.json("needs", "[\"character\"]")
+        asks.text("of", name)
+        asks.json("send", send.done())
+        return feature.says(asks)
+    }
+    let t = animation.turn_of(p)
+    if track.is_empty() { tell(mut t, "add", v)? } else {
+        // Another clip may be in the way there: then it goes on a track with room.
+        let there = v.clone()
+        there.text("track", track)
+        tell(mut t, "add", there) catch { _why => tell(mut t, "add", v)? }
+    }
+    t.select_new()
+    t.done("Add 3D character")
+}
+
+priv fn drop(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let name = animation.after_word(animation.field_text(ask, "key")? ?? "", "character:") ?? return .Unknown
+    put_free(ask, p, s, "drop", name, animation.field_text(ask, "track")? ?? "")?
+}

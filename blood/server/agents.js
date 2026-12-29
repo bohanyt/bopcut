@@ -31,6 +31,7 @@ import { placesOfFiles } from "./places.js";
 import { loadGuides } from "./guides.js";
 import { hdrPicture } from "./hdr.js";
 import { countChat } from "./chat.js";
+import { characterFile } from "./characters.js";
 import { colorsOf } from "./colors.js";
 import { behindOf } from "./behind.js";
 import { keep, known, MEASURES, rowsOf } from "./measure.js";
@@ -106,7 +107,7 @@ const TIMES = {
 	"shapes.emoji": ["start"],
 };
 /** What a message may need that is worked out by listening (hear.js) or by looking (measure.js). */
-const HEARS = new Set(["typing", "covered", "beats", "loud", "picture", "plate", "colors", "measured", "parts", "voiced", ...MEASURES]);
+const HEARS = new Set(["typing", "covered", "beats", "loud", "picture", "plate", "colors", "measured", "parts", "voiced", "character", ...MEASURES]);
 /** Messages of a page for each press of a key: nothing is measured for them. */
 const ONLY_KNOWN = new Set(["moments.press", "moments.typed"]);
 /** The picture that was taken out of a video for an operation. */
@@ -1118,6 +1119,7 @@ export class Agents {
 			Object.assign(fields, { at: found.at, bar: found.bar, ...(found.drop && { drop: found.drop }) });
 			if (found.strength < 0.3) notes.push("The beat is not clear, so this is a rough guess.");
 		}
+		if (lacks.includes("character")) fields.character_file = await this.#character(project, got.of);
 		if (lacks.includes("typing")) fields.typing = await this.#typed(project, got.sounds ?? []);
 		if (lacks.includes("loud")) {
 			await this.#measured(project, [got.media].flat(), until);
@@ -1157,6 +1159,23 @@ export class Agents {
 			}
 		}
 		return { fields, notes };
+	}
+
+	/** A free character as a file of the project, and what is in it. The same one again is the same file. */
+	async #character(project, key) {
+		const bytes = await characterFile(key);
+		for (const { id, kind, path, bytes: long } of this.outside.kept(project, "media")?.files ?? []) {
+			if (kind !== "model" || (long !== undefined && long !== bytes.length)) continue;
+			const real = await this.files.find(project, path).catch(() => null);
+			const there = real && (await stat(real)).size === bytes.length && (await readFile(real));
+			if (there && there.equals(bytes)) return { media: id, file: modelOf(real) };
+		}
+		const part = await this.files.place(project);
+		await writeFile(part, bytes);
+		const made = await this.received(project, part, `${key}.glb`, {}, "", "sounds");
+		if (!made.ok) throw new Refusal("call", made.why);
+		const { path } = this.outside.kept(project, "media").files.find((one) => one.id === made.got.media);
+		return { media: made.got.media, file: modelOf(await this.files.find(project, path)) };
 	}
 
 	/** The beats of the song that a clip plays, on the audio track that it plays. */

@@ -25,7 +25,7 @@ const put = (from, to) => {
 };
 
 /** What the browser and the server load. The rest of a folder is for who works on it. */
-const LOADED = new Set([".js", ".css", ".html", ".wgsl", ".wasm", ".ps1", ".vbs", ".woff2"]);
+const LOADED = new Set([".js", ".css", ".html", ".wgsl", ".wasm", ".ps1", ".vbs", ".woff2", ".gz", ".webp"]);
 const isLoaded = (path) => statSync(path).isDirectory() ? !["tests", "node_modules", "vendor"].includes(basename(path)) : LOADED.has(extname(path)) || basename(path) === "LICENSE" || (extname(path) === ".txt" && basename(dirname(path)) === "fonts");
 for (const part of ["app", "server", "web"]) cpSync(join(blood, part), join(program, part), { recursive: true, filter: isLoaded });
 for (const name of ["start.vbs", "remove.vbs"]) rmSync(join(program, "app", name));

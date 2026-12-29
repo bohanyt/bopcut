@@ -21,6 +21,7 @@ priv fn kinds(ask: std.json.DocNode) -> feature.Reply fails { animation.Stop } {
         lines.push("held: ${HANDS}")
         lines.push("lens: natural, wide, long")
     }
+    if of.is_empty() || of == "characters" { lines.push("character (model.add): ${free_ones_said()}") }
     if of == "style" { lines.push("style: ${std.text.join(["${x.name}${said(x.key)}" for x in style_names()], ", ")}") }
     if of == "letters" { lines.push("letters: look (${std.text.join([x.clone() for x in picture.LETTER_LOOKS], ", ")}), ${std.text.join(["${x.name}${said(x.key)}" for x in letter_names()], ", ")}") }
     if of == "set" {
@@ -28,7 +29,7 @@ priv fn kinds(ask: std.json.DocNode) -> feature.Reply fails { animation.Stop } {
         picture.each_setting(.Model, "") { x => all.push("${x.key}${said(x.key)}") }
         lines.push("set: ${std.text.join(all, ", ")}")
     }
-    if lines.is_empty() { fail animation.stop("\"of\" is pose, light, camera, style, letters or set.") }
+    if lines.is_empty() { fail animation.stop("\"of\" is pose, light, camera, characters, style, letters or set.") }
     if of.is_empty() || of == "pose" || of == "light" {
         let own = [x.name.clone() for x in kept_of(ask, "poses")]
         if !own.is_empty() { lines.push("saved poses: ${std.text.join(own, ", ")}") }

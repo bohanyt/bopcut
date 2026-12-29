@@ -28,7 +28,7 @@ test "a place nobody fills shows its name, and the tabs of the bin change it" {
     let p = open()
     let l = editor.read_laid(p.app.laid) ?? { assert false; return }
     let tabs = room(l, "tabs")
-    assert tabs.len() == 6 && tabs[0].label == "Media" && tabs[0].side == "open" && tabs[2].label == "Text" && tabs[2].side == ""
+    assert tabs.len() == 7 && tabs[6].label == "3D" && tabs[0].label == "Media" && tabs[0].side == "open" && tabs[2].label == "Text" && tabs[2].side == ""
     assert room(l, "bin").len() == 1 && room(l, "bin")[0].label == "Media" && room(l, "bin")[0].side == "empty"
     assert room(l, "title")[0].label == "Properties"
     p.says("tabs", "2")

@@ -48,6 +48,7 @@ Checked by reading every `import`, `src`, `href` and `url()` in `web/`: nothing 
 
 - **Fonts:** the ten families below. A project can bring files of its own, which are the person's; for the rest the page asks the system.
 - **Icons:** none are copied. The few signs are drawn by `editor/icons.blood`.
+- **3D characters:** the seven in `web/characters/` were made for this editor, and anybody may use them in anything. Their pictures, `streamer.webp`, `plain.webp`, `casual.webp`, `cap.webp`, `long-hair.webp`, `hijab.webp` and `suit.webp`, are drawn by `check/space/characters-run.mjs`.
 - **Pictures, sounds:** none.
 
 The fonts in `web/fonts/`, each a part of the family for some scripts, as WOFF2, not changed here. They were in this repository before, in `apps/web/public/fonts/text/`. Each licence text travels beside its files.

@@ -18,7 +18,7 @@ import { refuse } from "../server/media-http.js";
 const HOME = fileURLToPath(new URL("./home.html", import.meta.url));
 const TYPES = {
 	".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".wgsl": "text/plain; charset=utf-8",
-	".wasm": "application/wasm", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2",
+	".wasm": "application/wasm", ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".gz": "application/gzip", ".ico": "image/x-icon", ".woff2": "font/woff2",
 };
 const HEADERS = {
 	"cache-control": "no-cache",

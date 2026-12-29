@@ -41,6 +41,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let sheet = animation.sheet_of(ask)?
     let key = animation.field_text(ask, "key")? ?? ""
     let at = animation.playhead(ask)?
+    if animation.after_word(key, "character:") is .Some(name) { return put_free(ask, p, s, "press", name, "")? }
     let Picked { ids, kind } = picked_in(ask, p, s, sheet)?
     let t = animation.turn_of(p)
     if animation.after_word(key, "keyed ") is .Some(name) {

@@ -129,3 +129,21 @@ test("a page gets the fields its own message lacks", NEEDS, async (t) => {
 	const got = await fetch(`${web.at}/given/${project}`, { method: "POST", body: JSON.stringify({ ...wave("yard"), asked: { needs: ["acted"], scene: "yard" } }) });
 	assert.deepEqual([got.status, await got.json()], [200, { ok: true, fields: { of: ["acted", "model.act", null] }, notes: ["So."] }]);
 });
+
+test("a free character comes with its file, which the project keeps once", NEEDS, async (t) => {
+	const { agents, rooms } = await start(t, null);
+	const got = await agents.tool("do", { ops: [{ do: "model.add", character: "suit", start: 0, duration: 4 }, { do: "model.add", character: "boss", start: 5, duration: 2 }, { do: "model.pose", clip: "suit", pose: "wave" }] });
+	assert.equal(got.ok, true, got.text);
+	assert.deepEqual(got.results.slice(0, 2).map((one) => one.got.clip), ["suit", "suit-1"]);
+	const [project] = await rooms.list();
+	const files = agents.outside.kept(project, "media").files.filter(({ name }) => name === "suit.glb");
+	assert.equal(files.length, 1, JSON.stringify(files));
+	// In one step it is the same, and what is refused brings nothing.
+	const one = await agents.tool("do", { one: true, ops: [{ do: "model.scene", start: 8, duration: 3, id: "yard" }, { do: "model.add", character: "streamer", scene: "yard" }, { do: "model.add", character: "plain", scene: "yard" }] });
+	assert.equal(one.ok, true, one.text);
+	const no = await agents.tool("do", { ops: [{ do: "model.add", character: "robot" }] });
+	assert.match(no.text, /"character" is one of: streamer/);
+	const taken = await agents.tool("do", { ops: [{ do: "model.add", character: "cap", id: "suit" }] });
+	assert.match(taken.text, /There is a clip "suit" already/);
+	assert.deepEqual(agents.outside.kept(project, "media").files.map(({ name }) => name).sort(), ["hero.glb", "plain.glb", "streamer.glb", "suit.glb"]);
+});

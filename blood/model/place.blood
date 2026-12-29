@@ -105,8 +105,9 @@ priv fn changed(ask: std.json.DocNode, p: project.Project, label: str, scene: st
 
 /// Puts a model on the timeline, or into a 3D scene.
 priv fn add(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
-    check_names(ask, "media start duration id name track pixel ${WHERE} placement")?
-    let media = animation.field_text(ask, "media")? ?? fail animation.stop("Send \"media\" with the id of the model's file, as {\"media\":\"m1\",\"start\":0,\"duration\":5}.")
+    if feature.has(ask, "character") { return add_free(ask, p)? }
+    check_names(ask, "media character start duration id name track pixel ${WHERE} placement")?
+    let media = animation.field_text(ask, "media")? ?? fail animation.stop("Send \"media\" with the id of the model's file, as {\"media\":\"m1\",\"start\":0,\"duration\":5}, or \"character\" for a free one, as {\"character\":\"streamer\"}.")
     let scene = scene_id(ask, p)?
     let s = p.scene(scene) ?? fail animation.stop(animation.NO_SCENE)
     let id = animation.field_text(ask, "id")? ?? ""
