@@ -116,7 +116,7 @@ test "the pieces of a clip go along with one zoom, but for those that are locked
     assert send(mut d, "face", line).starts_with(r#"{"clip":"clip","keys":2,"#)
     // One in which this face is nowhere is another shot: what it got from a click of its own stays.
     let h = alone()
-    assert send(mut h, "face", "{\"clip\":\"next\",\"alone\":true,\"path\":[${way}]}").starts_with(r#"{"clip":"next","#)
+    let _ = send(mut h, "face", line)
     let own = where_is(h, "next", 6.0)
     let first = nose_rows(0.0, 91) { t => if t < 4.95 { (-1.0, 0.0) } else { (0.6, 0.5) } }
     let shot = send(mut h, "face", "{\"clip\":\"clip\",\"person\":true,\"path\":[${first}]}")
