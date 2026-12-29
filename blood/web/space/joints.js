@@ -12,6 +12,8 @@ import { standModel } from "./stand.js";
 /** What a limb goes to. Another part goes from where it turns to the middle of what belongs to it, and a little on. */
 const NEXT = { Body: "Chest", Chest: "Head", ArmR: "ForearmR", ArmL: "ForearmL", ForearmR: "HandR", ForearmL: "HandL", LegR: "ShinR", LegL: "ShinL" };
 const PAST_MIDDLE = 1.7;
+/** A part without a shape of its own, as a hand that is the end of a block, goes on from the one above it by this share. */
+const GOES_ON = 0.3;
 const LIMB = /^(Body|Chest|Head|(Arm|Forearm|Hand|Leg|Shin)[RL])$/;
 /** Of a large mesh so many corners are looked at. */
 const MOST = 20000;
@@ -60,7 +62,7 @@ export class Joints {
 			const end = next ? new THREE.Vector3().setFromMatrixPosition(next.matrixWorld) : tips.get(name).clone().applyMatrix4(object.matrixWorld);
 			const [from, to] = [seen(pivot), seen(end)];
 			if (!from || !to) continue;
-			const turn = turning(object, parts.get(name)?.rotation ?? [0, 0, 0], camera, pivot, isMirrored);
+			const turn = turning(object, parts.get(name)?.rotation ?? [0, 0, 0], camera, { pivot, end, seen }, isMirrored);
 			out.set(name, { from, to, turned: turn });
 		}
 		holder.clear();
@@ -230,24 +232,46 @@ function endsOf(model, names) {
 			boxes.get(owners.get(owner)).expandByPoint(place);
 		}
 	});
-	return new Map([...boxes].map(([name, box]) => [name, box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3()).multiplyScalar(PAST_MIDDLE)]));
+	const further = (name) => {
+		const object = model.parts.get(name)?.object;
+		if (!object) return new THREE.Vector3();
+		const [own, above] = [object, object.parent].map((one) => new THREE.Vector3().setFromMatrixPosition(one.matrixWorld));
+		return own.addScaledVector(own.clone().sub(above), GOES_ON).applyMatrix4(back.get(object));
+	};
+	return new Map([...boxes].map(([name, box]) => [name, box.isEmpty() ? further(name) : box.getCenter(new THREE.Vector3()).multiplyScalar(PAST_MIDDLE)]));
 }
 
-/** What a part's turns are after it was turned about where it hangs, as the camera sees it. */
-function turning(object, rotation, camera, pivot, isMirrored) {
+/** What a part's turns are after it was turned about where it hangs, as the camera sees it. `end` is where it goes to. */
+function turning(object, rotation, camera, { pivot, end, seen }, isMirrored) {
 	const change = changeOf(rotation);
 	// As the file and its animation have it.
 	const base = object.quaternion.clone().multiply(change.clone().invert());
 	const holds = object.parent.matrixWorld.clone().setPosition(0, 0, 0);
-	const toward = camera.position.clone().sub(pivot).normalize();
-	const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
-	const above = new THREE.Vector3().crossVectors(toward, right).normalize();
-	right.crossVectors(above, toward);
+	const [right, above, toward] = [0, 1, 2].map((i) => new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, i).normalize());
 	const was = rotation.map((angle) => angle / DEGREES);
 	const about = (axis, degrees) => new THREE.Quaternion().setFromAxisAngle(axis, degrees * DEGREES);
+	const sense = isMirrored ? -1 : 1;
+	const clock = (degrees) => about(toward, -degrees * sense);
+	/** Which way the part goes in the picture after such a turn. One that points at the camera goes nowhere. */
+	const wayAfter = (degrees) => {
+		const [from, to] = [seen(pivot), seen(end.clone().sub(pivot).applyQuaternion(clock(degrees)).add(pivot))];
+		return from && to && Math.hypot(to[0] - from[0], to[1] - from[1]) > 4 ? Math.atan2(to[1] - from[1], to[0] - from[0]) / DEGREES : null;
+	};
+	/** Beside the middle of the picture a part that comes nearer goes further there than it is turned. */
+	const made = (around) => {
+		const start = wayAfter(0);
+		let turn = around;
+		for (let i = 0; i < 4 && around && start !== null; i++) {
+			const now = wayAfter(turn);
+			if (now === null) return around;
+			const off = ((((around - (now - start)) % 360) + 540) % 360) - 180;
+			if (Math.abs(off) > 60) return around;
+			turn += off;
+		}
+		return turn;
+	};
 	return ({ around = 0, right: aside = 0, up = 0 }) => {
-		const sense = isMirrored ? -1 : 1;
-		const whole = about(toward, -around * sense).multiply(about(above, aside * sense)).multiply(about(right, -up));
+		const whole = clock(made(around)).multiply(about(above, aside * sense)).multiply(about(right, -up));
 		const within = new THREE.Quaternion();
 		holds.clone().invert().multiply(new THREE.Matrix4().makeRotationFromQuaternion(whole)).multiply(holds).decompose(new THREE.Vector3(), within, new THREE.Vector3());
 		const next = base.clone().invert().multiply(within).multiply(base).multiply(change);
