@@ -217,8 +217,10 @@ priv fn add_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong }
 priv fn second_of(c: project.Clip, at: f64, fps: tempo.Rate) -> Option<f64> {
     if !at.is_finite() || std.f64.abs(at) > 1000000.0 { return .None }
     let time = fps.grid().nearest(tempo.Time.seconds(at))
-    if time < c.start || time >= c.end() { return .None }
-    .Some(timeline.file_time(c, time).to_seconds())
+    if time < c.start || time > c.end() { return .None }
+    // Where it ends it is its last picture.
+    let shown = if time == c.end() { time.sub(fps.grid().frame()).max(c.start) } else { time }
+    .Some(timeline.file_time(c, shown).to_seconds())
 }
 
 /// The file a clip plays, and what is known of it. The clip is looked for in the scene that is open, then in

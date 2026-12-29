@@ -22,6 +22,7 @@ priv fn answer(name: str, ask: std.json.DocNode, body: [u8], p: project.Project)
         "review" => review(ask, p)?,
         "count" => recount(ask, p)?,
         "list" => list_texts(ask, p)?,
+        "when" => when_said(ask, p)?,
         "fix" => fix_words(ask, body, p)?,
         "mark" => mark_words(ask, p)?,
         "split" => split_caption(ask, p)?,

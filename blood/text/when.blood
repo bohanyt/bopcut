@@ -1,0 +1,34 @@
+/// When a word is said, for a message that says a time by a word: `"at":"easy"`. The server asks this before such an
+/// operation (`server/agents.js`), so every package gets seconds.
+namespace text
+
+/// `"word"` is what is said, one word or several, and the answer when it begins. `"after"` in its place: when it is
+/// over. `"nth"`: the second time it is said, and so on.
+priv fn when_said(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "word after nth", false)?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let is_after = feature.has(ask, "after")
+    let form = "A word in place of seconds is one that a caption has, as \"easy\" (when it begins) or {\"after\":\"easy\"} (when it is over). \"nth\":2 is the second time."
+    let said = field_text(ask, if is_after { "after" } else { "word" })? ?? fail stop(form)
+    let keys = [key_of(w) for w in std.text.split_whitespace(said)]
+    if keys.is_empty() { fail stop(form) }
+    let nth = field_number(ask, "nth")? ?? 1.0
+    if !(nth >= 1.0 && nth <= 1000.0) || nth != std.f64.round(nth) { fail stop(form) }
+    let words: Vec<project.Word> = []
+    for id in in_time(s, { c => is_caption(c) && !c.hidden }) { if s.clip(id) is .Some(c) { words.append_move(shown_words(c)) } }
+    if words.is_empty() { fail stop("${feature.quoted(said)} can't be a time yet: there are no captions. Send text.caption first, or seconds.") }
+    let all = [key_of(w.text) for w in words]
+    let count: u64 = 0
+    for i in 0..all.len() {
+        if !are_at(all, i, keys) { continue }
+        count += 1
+        if count.to_f64() < nth { continue }
+        let v = feature.Values.new()
+        v.number("at", if is_after { words[i + keys.len() - 1].end } else { words[i].start })
+        return feature.says(v)
+    }
+    if count > 0 { fail stop("The captions say ${feature.quoted(said)} ${count} time${if count == 1 { "" } else { "s" }}. Send \"nth\" from 1 to ${count}, or seconds.") }
+    let some = [w.text.clone() for w in words]
+    some.truncate(30)
+    fail stop("No caption says ${feature.quoted(said)}. They say: ${std.text.join(some, " ")}${if words.len() > 30 { "..." } else { "" }}")
+}

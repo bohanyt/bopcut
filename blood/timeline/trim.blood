@@ -28,7 +28,8 @@ priv fn trim(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, side: Si
             most = most.min(shorter)
         } else {
             least = least.max(shorter.neg())
-            for q in w.pieces { if q.row == p.row && q.id != p.id && q.start >= p.start { most = most.min(q.start.sub(end_of(p)).max(tempo.Time.ZERO)) } }
+            // On a track without gaps the clips after it make room.
+            if !makes_room(how, w, i) { for q in w.pieces { if q.row == p.row && q.id != p.id && q.start >= p.start { most = most.min(q.start.sub(end_of(p)).max(tempo.Time.ZERO)) } } }
             if all is .Some(end) { most = most.min(v.time_between(p.trim_start, end).sub(p.duration).max(tempo.Time.ZERO)) }
         }
     }
@@ -40,6 +41,23 @@ priv fn trim(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, side: Si
         if elastic.contains(w.pieces[i].id) { pull(s, how, mut w, i, side, shift) } else if side == .Start { cut_start(s, how, mut w, i, shift) } else { cut_end(s, how, mut w, i, shift) }
     }
     finish(s, how, mut ids, move w)?
+}
+
+/// Whether the clips after this one move when it gets longer: its track closes its gaps, and none of them is locked.
+priv fn makes_room(how: How, w: Work, i: u64) -> bool {
+    let p = w.pieces[i]
+    how.ripple == .Main && w.rows[p.row].layer == .Main && !w.pieces.any({ q => q.row == p.row && !q.gone && q.locked && q.start >= end_of(p) })
+}
+
+/// Moves the clips of its track from `from` on by `by`: the piece ended there and got longer.
+priv fn push_on(how: How, mut w: Work, i: u64, from: tempo.Time, by: tempo.Time) {
+    let row = w.pieces[i].row
+    if by <= tempo.Time.ZERO || how.ripple != .Main || w.rows[row].layer != .Main { return }
+    for j in 0..w.pieces.len() {
+        let q = w.pieces[j]
+        if j == i || q.gone || q.locked || q.start < from || q.row != row { continue }
+        carry(mut w, j, by)
+    }
 }
 
 priv fn is_still(c: project.Clip) -> bool { c.content is .Image(_) }
@@ -61,6 +79,7 @@ priv fn pull(s: project.Scene, how: How, mut w: Work, i: u64, side: Side, by: te
     if !ripples(how, w.rows[row].layer) { return }
     if side == .Start && by > tempo.Time.ZERO { w.rows[row].freed.push(Span { from: start, to: start.add(by) }) }
     if side == .End && by < tempo.Time.ZERO { w.rows[row].freed.push(Span { from: end.add(by), to: end }) }
+    if side == .End { push_on(how, mut w, i, end, by) }
 }
 
 /// Moves the start of the piece by `by` in the timeline and in its media.
@@ -92,6 +111,7 @@ priv fn cut_end(s: project.Scene, how: How, mut w: Work, i: u64, by: tempo.Time)
     w.pieces[i].asked = true
     let row = w.pieces[i].row
     if by < tempo.Time.ZERO && ripples(how, w.rows[row].layer) { w.rows[row].freed.push(Span { from: end.add(by), to: end }) }
+    push_on(how, mut w, i, end, by)
 }
 
 /// Keeps the keys of the piece on their pictures when it starts `by` later in its media. Those of a slide into it

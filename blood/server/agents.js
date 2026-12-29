@@ -83,6 +83,24 @@ const FOR_PAGE = 1000;
 /** What a call hears that comes while the program ends, and so many milliseconds it waits for what is half done. */
 const ENDING = "The editor is closing: nothing was done. Start it, then send this again.";
 const ENDS_WITHIN = 5000;
+/** The fields of an operation that are seconds of the timeline, and may name a word that is said instead. */
+const TIMES = {
+	place: ["start"],
+	move: ["start"],
+	split: ["at"],
+	trim: ["start", "end"],
+	cut: ["from", "to"],
+	freeze: ["at"],
+	ramp: ["at"],
+	angle: ["at"],
+	note: ["start", "end"],
+	"text.title": ["start"],
+	"text.add": ["start"],
+	"text.template": ["start"],
+	"animation.zoom": ["from"],
+	"shapes.add": ["start"],
+	"shapes.emoji": ["start"],
+};
 /** What a message may need that is worked out by listening (hear.js) or by looking (measure.js). */
 const HEARS = new Set(["typing", "covered", "beats", "loud", "picture", "plate", "colors", "measured", ...MEASURES]);
 /** Messages of a page for each press of a key: nothing is measured for them. */
@@ -858,7 +876,9 @@ export class Agents {
 			for (const op of asked) {
 				const ready = await this.#prepare(seat, project, op, until);
 				// What comes after a file that is not there yet is not run, so nothing more is fetched for it.
-				ops.push(one ? await this.#withTemplate(seat, project, await this.#frozen(seat, project, ready)) : ready);
+				// The captions a time is taken from may come with this list: then it is found at its turn.
+				const timed = one ? this.#timed(seat, ready) : ready;
+				ops.push(one ? await this.#withTemplate(seat, project, await this.#frozen(seat, project, timed[REFUSED] ? ready : timed)) : ready);
 				if (ready?.[REFUSED]) break;
 			}
 			const late = await this.#runAll(place, project, ops, one, results, label, until);
@@ -890,7 +910,8 @@ export class Agents {
 				tells.length = 0;
 				seat.begin(typeof label === "string" && label.trim() ? label.trim().slice(0, 80) : "Agent's edits");
 				let asks = null;
-				for (const [i, op] of ready.entries()) {
+				for (const [i, raw] of ready.entries()) {
+					const op = this.#timed(seat, raw);
 					const result = this.#send(seat, project, op, true);
 					if (result.ok && op?.[SHEET]) result.image = op[SHEET];
 					// The text with what the operations before this one did.
@@ -941,7 +962,7 @@ export class Agents {
 		}
 		for (let i = 0; i < ops.length; i += 1) {
 			// The clip may be one that an operation before this made.
-			ops[i] = await this.#withTemplate(seat, project, await this.#frozen(seat, project, ops[i]));
+			ops[i] = await this.#withTemplate(seat, project, await this.#frozen(seat, project, this.#timed(seat, ops[i])));
 			const op = ops[i];
 			let result;
 			let late = false;
@@ -1698,6 +1719,23 @@ export class Agents {
 			if (error?.name !== "Refusal") throw error;
 			return { do: op.do, [REFUSED]: error.message };
 		}
+	}
+
+	/** The operation with seconds where it says a time by a word of the captions: `"at":"easy"`, `"start":{"after":"easy"}`. */
+	#timed(seat, op) {
+		const keys = TIMES[String(op?.do).replace(/^agent\./, "")];
+		if (!keys || op[REFUSED]) return op;
+		let timed = op;
+		for (const key of keys) {
+			const said = op[key];
+			if (said === null || said === "" || !(typeof said === "string" || (typeof said === "object" && !Array.isArray(said)))) continue;
+			// "3.5" is a number that was sent as a text: the operation says so itself.
+			if (typeof said === "string" && Number.isFinite(Number(said))) continue;
+			const found = seat.message("text.when", { ...(typeof said === "string" ? { word: said } : said), ...(op.scene !== undefined && { scene: op.scene }) });
+			if (!found.ok) return { do: op.do, [REFUSED]: `"${key}": ${found.why}` };
+			timed = { ...timed, [key]: found.got.at };
+		}
+		return timed;
 	}
 
 	/** The files of the person's own template that an operation places, brought into the project before it. */

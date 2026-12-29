@@ -219,3 +219,12 @@ test "a word that is only half heard has no caption, and the answer names it" {
     let said = send_with(mut c, "caption", r#"{"clip":"take"}"#, r#"[["is",5.2,5.6],["easy",5.6,6],["then",6,6.4]]"#)
     assert said.contains(r#""notHeard":2"#) && said.contains(r#""cutOff":"easy""#)
 }
+
+test "when a word is said, for a time that is sent as a word" {
+    let c = captioned()
+    assert send(mut c, "when", r#"{"word":"apa kabar"}"#) == r#"ok {"at":1.3}"# && send(mut c, "when", r#"{"after":"Apa kabar"}"#) == r#"ok {"at":1.9}"#
+    assert send(mut c, "when", r#"{"word":"naga"}"#).starts_with("No caption says \"naga\". They say: Halo semua, apa kabar")
+    assert send(mut c, "when", r#"{"word":"oke","nth":2}"#) == "The captions say \"oke\" 1 time. Send \"nth\" from 1 to 1, or seconds."
+    let bare = tall()
+    assert send(mut bare, "when", r#"{"word":"oke"}"#) == "\"oke\" can't be a time yet: there are no captions. Send text.caption first, or seconds."
+}

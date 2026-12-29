@@ -191,3 +191,15 @@ test "an image gets as long as asked, whatever length it came with" {
     s.tracks.overlay[0].clips = [move i]
     assert look(after(s, trim_end(s, steady(), mut fresh(), ["i"], sec(30.0))?)?) == "video v: i 0-32\nmain m: a 0-2"
 }
+
+test "on the main track without gaps a clip that gets longer moves those after it" {
+    let s = scene_of("video v: c 0-6\nmain m: a 0-2 +3, b 2-4, d 4-5")
+    assert look(after(s, trim_end(s, closing(.Main), mut fresh(), ["a"], sec(1.0))?)?) == "video v: c 0-6\nmain m: a 0-3 +3, b 3-5, d 5-6"
+    // Two of them, each by as much.
+    assert look(after(s, trim_end(s, closing(.Main), mut fresh(), ["a", "b"], sec(1.0))?)?) == "video v: c 0-6\nmain m: a 0-3 +3, b 3-6, d 6-7"
+    // Where gaps stay open, on another track, and before a locked clip it stops at the next one.
+    assert trim_end(s, steady(), mut fresh(), ["a"], sec(1.0))?.is_empty()
+    let held = s.clone()
+    held.tracks.main.clips[2].locked = true
+    assert trim_end(held, closing(.Main), mut fresh(), ["a"], sec(1.0))?.is_empty()
+}

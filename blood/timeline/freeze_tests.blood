@@ -20,7 +20,7 @@ test "a still stands between the two parts of the clip, and what comes later mak
 
 test "what a freeze needs" {
     let s = scene_of("text t: w 0-4\nvideo v: p 5-6, q! 7-8\nmain m: a 0-4, b! 6-8")
-    assert (try freeze(s, steady(), mut fresh(), "a", sec(4.0), sec(1.0), "x")) is .Err(.NotThere)
+    assert (try freeze(s, steady(), mut fresh(), "a", sec(4.5), sec(1.0), "x")) is .Err(.NotThere)
     assert (try freeze(s, steady(), mut fresh(), "a", sec(1.0), sec(0.0), "x")) is .Err(.TooShort)
     assert (try freeze(s, steady(), mut fresh(), "w", sec(1.0), sec(1.0), "x")) is .Err(.NoVideo)
     assert (try freeze(s, steady(), mut fresh(), "b", sec(7.0), sec(1.0), "x")) is .Err(.Locked)

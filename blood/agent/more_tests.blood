@@ -408,3 +408,36 @@ test "check names sound that plays after the last picture on the main track" {
     } else { assert false }
     assert !send(mut muted, "check", "{}").contains("Only sound plays")
 }
+
+test "several parts of a recording in one message: they play in the order they are sent, and one undo takes them back" {
+    let c = project.Client.alone(empty())
+    let before = project.save(c.project)
+    assert send(mut c, "place", r#"{"media":"rec","length":600,"parts":[[30,32],[4,5.5],[9,12]],"id":"s"}"#) == r#"ok {"clips":"s-1,s-2,s-3","at":"0-2, 2-3.5, 3.5-6.5"}"#
+    assert line_of(c.project, "s-2") == "s-2 video 2-3.5 of rec from 4"
+    // Between two that are there, at twice the speed.
+    assert send(mut c, "place", r#"{"media":"rec","length":600,"parts":[[100,102],[110,112]],"id":"t","start":2,"rate":2}"#) == r#"ok {"clips":"t-1,t-2","at":"2-3, 3-4"}"#
+    assert line_of(c.project, "s-2") == "s-2 video 4-5.5 of rec from 4"
+    for i in 0..2 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+    assert send(mut c, "place", r#"{"media":"rec","parts":[[5,3]]}"#).starts_with("\"parts\" are the parts of the file in the order they play") && send(mut c, "place", r#"{"media":"rec","parts":[[1,3]],"duration":2}"#).starts_with("\"parts\" says what plays")
+    assert send(mut c, "place", r#"{"media":"rec","length":60,"parts":[[1,3],[59,62]]}"#).starts_with("Part 2: The file is 60 s long") && project.save(c.project) == before
+}
+
+test "a clip that is made longer moves the next ones, and says where it can go no further" {
+    let c = project.Client.alone(empty())
+    let _ = send(mut c, "place", r#"{"media":"rec","length":10,"parts":[[2,4],[5,6]],"id":"s"}"#)
+    assert send(mut c, "trim", r#"{"clip":"s-1","end":3}"#) == r#"ok {"clip":"s-1"}"# && line_of(c.project, "s-2") == "s-2 video 3-4 of rec from 5"
+    assert send(mut c, "trim", r#"{"clip":"s-1","end":30}"#) == r#"ok {"clip":"s-1","note":"It ends at 8 s, not at 30 s: its file has no more."}"#
+    assert send(mut c, "trim", r#"{"clip":"s-1","end":30}"#) == "\"s-1\" can't end after 8 s: its file has no more."
+    assert send(mut c, "trim", r#"{"clip":"s-2","start":4}"#) == "\"s-2\" can't start before 8 s: another clip is before it."
+    let _ = send(mut c, "place", r#"{"text":"ONE","start":0,"duration":2,"id":"one"}"#)
+    let _ = send(mut c, "place", r#"{"text":"TWO","start":2,"duration":2,"id":"two"}"#)
+    assert send(mut c, "trim", r#"{"clip":"one","end":3}"#) == "\"one\" can't end after 2 s: \"two\" starts there."
+}
+
+test "a freeze where a clip ends holds its last picture, and cuts nothing" {
+    let c = project.Client.alone(empty())
+    let _ = send(mut c, "place", r#"{"media":"rec","length":60,"parts":[[4,6],[30,32]],"id":"s"}"#)
+    assert send(mut c, "freeze", r#"{"clip":"s-1","at":2,"duration":1,"image":"still"}"#) == r#"ok {"still":"a1"}"#
+    assert line_of(c.project, "s-1") == "s-1 video 0-2 of rec from 4" && line_of(c.project, "a1") == "a1 image 2-3 of still" && line_of(c.project, "s-2") == "s-2 video 3-5 of rec from 30"
+}

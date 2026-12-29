@@ -3,12 +3,12 @@ namespace timeline
 
 pub struct Frozen {
     pub edits: Vec<project.Edit>
-    /// The still, and the clip that plays after it.
+    /// The still, and the clip that plays after it: empty when the clip is held at its end.
     pub still: str
     pub after: str
 }
 
-/// Cuts a video at `at` and puts a still of that moment in for `length`. `image` is the picture as media: the
+/// Cuts a video at `at` and puts a still of that moment in for `length`. At the end of the clip its last picture stands still, and nothing is cut. `image` is the picture as media: the
 /// frame at `file_time(clip, at)`. The still looks as the clip did then, without sound and without the
 /// animations in and out. What comes later on the track moves back, on all tracks when all close gaps.
 pub fn freeze(s: project.Scene, how: How, mut ids: Ids, clip: str, at: tempo.Time, length: tempo.Time, image: str) -> Frozen fails { Refusal } {
@@ -18,19 +18,21 @@ pub fn freeze(s: project.Scene, how: How, mut ids: Ids, clip: str, at: tempo.Tim
     if !(c.content is .Video(_)) { fail .NoVideo }
     let from = on_frame(how, at)
     let long = on_frame(how, length)
-    if from < c.start || from >= c.end() { fail .NotThere }
+    if from < c.start || from > c.end() { fail .NotThere }
     if long < how.frame() { fail .TooShort }
-    let still = still_of(c, from, image)
+    let is_end = from == c.end()
+    let shown = if is_end { from.sub(how.frame()).max(c.start) } else { from }
+    let still = still_of(c, shown, image)
     // It stands where the clip did, also when that follows another one.
     let deep = s.is_3d()
-    let local = from.sub(c.start).ticks.to_f64()
+    let local = shown.sub(c.start).ticks.to_f64()
     shift_place(mut still, deep, own_place(still, deep, 0.0), shown_place(poses_of(s, c), c, c.start.ticks.to_f64(), local, 0))
     still.id = new_clip_id(s, w, mut ids)
     still.start = from
     still.duration = long
     let id = still.id.clone()
     let row = w.pieces[i].row
-    let after = if from > c.start { cut_in_two(s, mut w, mut ids, i, from) } else { i }
+    let after = if from > c.start && !is_end { cut_in_two(s, mut w, mut ids, i, from) } else { i }
     for j in 0..w.pieces.len() {
         if w.pieces[j].start < from || (w.pieces[j].row != row && how.ripple != .All) || w.pieces[j].gone { continue }
         if w.pieces[j].locked {
@@ -40,7 +42,7 @@ pub fn freeze(s: project.Scene, how: How, mut ids: Ids, clip: str, at: tempo.Tim
         carry(mut w, j, long)
     }
     let _ = put_new(mut w, move still, row)
-    let rest = w.pieces[after].id.clone()
+    let rest = if is_end { "" } else { w.pieces[after].id.clone() }
     Frozen { edits: finish(s, how, mut ids, move w)?, still: id, after: rest }
 }
 

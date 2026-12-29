@@ -313,16 +313,70 @@ priv fn problems(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
     .Says { values: v.done(), text: std.text.join(lines, "\n") }
 }
 
+/// Several parts of a file, one after the other on the main track: `"parts":[[95,101],[103.5,121]]`, seconds of the
+/// file in the order they are to play. One step. Their ids are the one that was sent with -1, -2 and so on.
+priv fn place_parts(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    let form = "\"parts\" are the parts of the file in the order they play, each from and to in seconds of the file: {\"parts\":[[95,101],[103.5,121]]}."
+    let list = ask.get("parts") ?? return feature.refuses(form)
+    if !list.is_array() || list.len() == 0 || list.len() > 100 { return feature.refuses(form) }
+    for key in ["from", "duration", "text", "track"] { if feature.has(ask, key) { return feature.refuses("\"parts\" says what plays and for how long, on the main track. Leave \"${key}\" out.") } }
+    let kind = feature.text(ask, "kind")? ?? "video"
+    if kind != "video" { return feature.refuses("\"parts\" are those of a video. For ${kind} send \"duration\".") }
+    let rate = feature.number(ask, "rate")? ?? 1.0
+    let name = feature.text(ask, "id")? ?? ""
+    let work = p.clone()
+    let all: Vec<project.Edit> = []
+    let ids: Vec<str> = []
+    let told: Vec<str> = []
+    let next: Option<tempo.Time> = if feature.has(ask, "start") { time_of(ask, "start")? } else { .None }
+    let items = list.elems()
+    let i: u64 = 0
+    while items.next(list) is .Some(n) {
+        if !n.is_array() || n.len() != 2 { return feature.refuses(form) }
+        let from = if n.at(0) is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
+        let to = if n.at(1) is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
+        if !(from >= 0.0 && to > from) || !to.is_finite() { return feature.refuses(form) }
+        i += 1
+        let long = if rate > 0.0 { (to - from) / rate } else { to - from }
+        let one = Part { from: tempo.Time.seconds(from), duration: tempo.Time.seconds(long), id: if name.is_empty() { "" } else { "${name}-${i}" }, start: next }
+        match place_one(ask, body, work, .Some(one))? {
+            .Does { edits, .. } => {
+                let again = edits.clone()
+                let _ = work.apply_all(move again) catch { why => return feature.refuses("Part ${i}: ${why.message()}") }
+                let new = timeline.new_clips(edits)
+                let here = feature.scene_of(ask, work) ?? return feature.refuses(NO_SCENE)
+                for id in new { if here.clip(id) is .Some(c) { ids.push(id.clone()); told.push("${sec(c.start)}-${sec(c.end())}"); next = .Some(c.end()) } }
+                all.append_move(edits)
+            }
+            .Refuses { why } => return feature.refuses("Part ${i}: ${why}"),
+            other => return other,
+        }
+    }
+    let v = feature.Values.new()
+    v.text("clips", std.text.join(ids, ","))
+    v.text("at", std.text.join(told, ", "))
+    step(p, "Place", move all, v)
+}
+
+/// A part of a file for `place_one`, in place of what the message says.
+priv struct Part { from: tempo.Time, duration: tempo.Time, id: str, start: Option<tempo.Time> }
+
 /// Puts a new clip on the timeline: a file with `"media"` (and `"kind"`: video, image or audio), or a text
 /// with `"text"` or with what follows the first line.
 priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    if feature.has(ask, "parts") { return place_parts(ask, body, p)? }
+    place_one(ask, body, p, .None)?
+}
+
+priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: Option<Part>) -> feature.Reply fails { feature.Wrong } {
     let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
     if feature.text(ask, "clip")? is .Some(there) { return feature.refuses("\"place\" puts in a new clip. For \"${there}\", which is there, send speed (\"rate\"), freeze, trim, move, transform or place.set.") }
-    let asked = time_of(ask, "duration")?
+    let asked = if part is .Some(one) { .Some(one.duration) } else { time_of(ask, "duration")? }
     let duration = asked ?? rest_of_file(ask)? ?? return feature.refuses("\"duration\" is missing. Send how long the clip plays, in seconds, as {\"duration\":4.5}.")
     if duration <= tempo.Time.ZERO { return feature.refuses("\"duration\" has to be above 0, in seconds, as {\"duration\":4.5}.") }
-    let start = time_of(ask, "start")? ?? tempo.Time.ZERO
-    let from = time_of(ask, "from")? ?? tempo.Time.ZERO
+    let sent_start = if part is .Some(one) { one.start } else { time_of(ask, "start")? }
+    let start = sent_start ?? tempo.Time.ZERO
+    let from = if part is .Some(one) { one.from } else { time_of(ask, "from")? ?? tempo.Time.ZERO }
     let rate = feature.number(ask, "rate")? ?? 1.0
     if !(rate >= timeline.SLOWEST && rate <= timeline.FASTEST) { return feature.refuses(wanted_rate()) }
     if start < tempo.Time.ZERO || from < tempo.Time.ZERO { return feature.refuses("\"start\" and \"from\" can't be below 0.") }
@@ -347,7 +401,7 @@ priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
         if words.trim().is_empty() { return feature.refuses("Send \"media\" with the id of a file, or \"text\" with the words to show.") }
         .Text(.None)
     }
-    let id = feature.text(ask, "id")? ?? ""
+    let id = if part is .Some(one) { one.id.clone() } else { feature.text(ask, "id")? ?? "" }
     let c = project.Clip { id: id.clone(), content: move content, start, duration, trim_start: from }
     let shows_words = is_text(c)
     let is_only_heard = is_sound(c)
@@ -397,19 +451,19 @@ priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
     let ids = timeline.Ids.new("a")
     let how = how_of(ask, p)?
     let v = feature.Values.new()
-    if feature.flag(ask, "insert")? ?? false {
+    if part.is_some() || (feature.flag(ask, "insert")? ?? false) {
         if shows_words || is_sound(c) { return feature.refuses(INSERTS_PICTURES) }
         if on is .Some(track) { if track != s.tracks.main.id { return feature.refuses(inserts_on_main(s)) } }
         // Several sent one after the other without a time play in that order.
         let last = tempo.Time.ZERO
         for x in s.tracks.main.clips { last = last.max(x.end()) }
-        let put = timeline.insert_new(s, how, mut ids, move c, if feature.has(ask, "start") { start } else { last }) catch { why => return refused(why, s) }
+        let put = timeline.insert_new(s, how, mut ids, move c, if sent_start.is_some() { start } else { last }) catch { why => return refused(why, s) }
         v.text("clip", std.text.join(timeline.new_clips(put.edits), ","))
         // What nobody sent is said.
         if asked.is_none() { v.number("duration", duration.to_seconds()) }
         v.number("start", put.line.to_seconds())
         let where_to = if put.line == tempo.Time.ZERO { "first on" } else if put.line >= last { "last on" } else { "between two clips of" }
-        if feature.has(ask, "start") && put.line.sub(start).abs() >= how.fps.grid().frame() { v.text("note", "It goes ${where_to} the main track, so it starts at ${sec(put.line)} s, not at ${sec(start)} s.") }
+        if sent_start.is_some() && put.line.sub(start).abs() >= how.fps.grid().frame() { v.text("note", "It goes ${where_to} the main track, so it starts at ${sec(put.line)} s, not at ${sec(start)} s.") }
         return step(p, "Insert", put.edits.clone(), v)
     }
     let edits = timeline.add(s, how, mut ids, move c, to) catch { why => return refused(why, s) }
@@ -510,11 +564,40 @@ priv fn trim(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let first = time_of(ask, "start")?
     if first is .Some(to) {
         let edits = timeline.trim_start(s, how, mut ids, [id.clone()], to.sub(c.start)) catch { why => return refused(why, s) }
+        // It stops where its file begins, and at the clip before it.
+        if to < c.start && c.start.sub(to) >= how.fps.grid().frame() && start_after(c, edits).sub(to) >= how.fps.grid().frame() {
+            let now = start_after(c, edits)
+            let why = if timeline.media_time(c, c.start).sub(c.start.sub(now)) <= how.fps.grid().frame() && c.source_duration.is_some() { "its file begins there" } else { "another clip is before it" }
+            if edits.is_empty() { return feature.refuses("\"${id}\" can't start before ${sec(now)} s: ${why}.") }
+            v.text("note", "It starts at ${sec(now)} s, not at ${sec(to)} s: ${why}.")
+        }
         return step(p, "Trim", move edits, v)
     }
     let to = time_of(ask, "end")? ?? return feature.refuses(one)
     let edits = timeline.trim_end(s, how, mut ids, [id.clone()], to.sub(c.end())) catch { why => return refused(why, s) }
+    let now = end_after(c, edits)
+    if to.sub(now) >= how.fps.grid().frame() {
+        let next = [x.id.clone() for x in clips_beside(s, id) if x.start >= c.end() && x.start.sub(now) < how.fps.grid().frame()]
+        let why = if next.is_empty() { "its file has no more" } else { "\"${next[0]}\" starts there" }
+        if edits.is_empty() { return feature.refuses("\"${id}\" can't end after ${sec(now)} s: ${why}.") }
+        v.text("note", "It ends at ${sec(now)} s, not at ${sec(to)} s: ${why}.")
+    }
     step(p, "Trim", move edits, v)
+}
+
+/// When the clip starts after these edits.
+priv fn start_after(c: project.Clip, edits: Vec<project.Edit>) -> tempo.Time {
+    let start = c.start
+    for e in edits { if e is .In { edit: .SetClip { id, change: .Start(to) }, .. } { if id == c.id { start = to } } }
+    start
+}
+
+/// The other clips of the track that this clip is on.
+priv fn clips_beside(s: project.Scene, id: str) -> Vec<project.Clip> {
+    let out: Vec<project.Clip> = []
+    let on = s.track_of(id) ?? return out
+    if s.track(on) is .Some(t) { for x in t.clips { if x.id != id { out.push(x.clone()) } } }
+    out
 }
 
 /// Takes the time from `"from"` to `"to"` out of every track but those of `"keep"`, and moves what comes after up.

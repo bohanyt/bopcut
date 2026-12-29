@@ -106,7 +106,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 	]);
 	if (guides.packages.includes("animation")) assert.match(guides.get("animation.set").text, /^"set", "value"; "at" when the setting has keys\.$/);
 	// No message of a package is without a guide, but those the server asks for itself.
-	const asked = ["media.of", "media.name", "media.lost", "media.plan", "media.full"];
+	const asked = ["media.of", "media.name", "media.lost", "media.plan", "media.full", "text.when"];
 	// Those of a panel are for the page (contracts/features.md, "A panel").
 	const page = ["panel", "press", "typed", "drop"];
 	for (const pack of guides.packages) {
@@ -759,4 +759,25 @@ test("an edit that waits is taken back for the person who rejects it, also when 
 	assert.ok(mine.ok, mine.why);
 	await person.settled();
 	assert.deepEqual(await later.takenBack("wait", "n1"), { stays: "changed" });
+});
+
+test("a time can be a word that a caption has", TIME, async (t) => {
+	const { agents } = await start(t);
+	const list = [
+		{ do: "new", name: "Words", shape: "tall" },
+		{ do: "place", media: "rec", length: 60, parts: [[4, 6], [30, 32]], id: "s" },
+		{ do: "text.caption", timeline: true, words: [["so", 0.2, 0.5], ["easy", 1, 1.4], ["game", 2.5, 2.8], ["over", 2.8, 3.2]] },
+	];
+	assert.equal((await agents.tool("do", { ops: list }, "agent")).ok, true);
+	const place = { do: "place", text: "BOOM", duration: 0.5 };
+	const said = await agents.tool("do", { ops: [{ ...place, id: "a", start: "easy" }, { ...place, id: "b", start: { after: "game over" } }] }, "agent");
+	assert.equal(said.ok, true, said.text);
+	const { text } = await agents.tool("read", {}, "agent");
+	assert.match(text, /a text 1-1\.5 "BOOM"/);
+	assert.match(text, /b text 3\.2-3\.7 "BOOM"/);
+	// In one step, with captions that the same list makes.
+	const one = await agents.tool("do", { one: true, ops: [{ do: "new", name: "One", shape: "tall" }, ...list.slice(1), { do: "split", clip: "s-1", at: "easy" }] }, "agent");
+	assert.equal(one.ok, true, one.text);
+	assert.match((await agents.tool("read", {}, "agent")).text, /s-1 video 0-1 of rec from 4/);
+	assert.match((await agents.tool("do", { ops: [{ do: "split", clip: "s-1", at: "dragon" }] }, "agent")).text, /^1 split: "at": No caption says "dragon"\. They say: so easy game over/);
 });

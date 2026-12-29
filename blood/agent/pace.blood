@@ -77,7 +77,7 @@ priv fn freeze(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let c = s.clip(id) ?? return feature.refuses(no_clip(s, id))
     let inside = inside_line(c)
     let at = time_of(ask, "at")? ?? return feature.refuses(inside)
-    if at < c.start || at >= c.end() { return feature.refuses("${inside}${plays_then(s, c, at, true)}") }
+    if at < c.start || at > c.end() { return feature.refuses("${inside}${plays_then(s, c, at, true)}") }
     let length = time_of(ask, "duration")? ?? tempo.Time.seconds(2.0)
     if length <= tempo.Time.ZERO { return feature.refuses("\"duration\" has to be above 0: how many seconds the picture stands still.") }
     let image = feature.text(ask, "image")? ?? return feature.refuses("\"image\" is missing: the id of a picture of that moment among the project's files. The editor takes it itself when the clip plays one of the project's videos.")
@@ -86,6 +86,6 @@ priv fn freeze(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let frozen = timeline.freeze(s, how, mut ids, id, at, length, image) catch { why => return refused(why, s) }
     let v = feature.Values.new()
     v.text("still", frozen.still)
-    v.text("after", frozen.after)
+    if !frozen.after.is_empty() { v.text("after", frozen.after) }
     step(p, "Freeze", std.mem.take(mut frozen.edits), v)
 }
