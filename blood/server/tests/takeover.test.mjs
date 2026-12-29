@@ -186,11 +186,13 @@ test("the file the other editor saves of a project opens here", TIME, async (t) 
 	const [kept] = JSON.parse(await readFile(`${root}/${id}/kept/media.json`, "utf8")).files;
 	assert.deepEqual([kept.id, kept.path, kept.words, kept.copied], [file, `${root}/${id}/media/My film_ part 1.mp4`, 1, true]);
 	assert.deepEqual(differences(JSON.parse(await readFile(`${folder}/project.json`, "utf8")), JSON.parse(await fileText(root, id))), []);
+	// Once more: it opens beside the first.
+	assert.equal((await unpacked(await saved(folder, id), { root, makeHost, facts })).id, `${id}-2`);
+	assert.deepEqual((await readdir(root)).sort(), [id, `${id}-2`].sort());
 	const refused = async (change, why) => {
 		await assert.rejects(async () => unpacked(await saved(folder, id, change), { root, makeHost, facts }), why);
-		assert.deepEqual(await readdir(root), [id]);
+		assert.deepEqual((await readdir(root)).sort(), [id, `${id}-2`].sort());
 	};
-	await refused((list) => list, /here already, and it is not replaced/);
 	const other = (more) => (list) => ({ ...list, id: "another", ...more(list) });
 	await refused(other(() => ({ version: 2 })), /from a newer version/);
 	await refused(other(({ files }) => ({ files: files.slice(1) })), /are not the same/);
