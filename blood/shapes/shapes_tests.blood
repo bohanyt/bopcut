@@ -126,7 +126,7 @@ test "after a clip was split, a part is one of the piece that plays with the sha
     assert (try c.run("both", [project.Edit.set_clip("s", "b", .Attached(.Some(both)))], .Strict)) is .Ok(_)
     let now = if clip(c, "b").links.attached is .Some(a) { std.text.join(a.to, " ") } else { "" }
     assert now == "take take-2"
-    assert send(mut c, "set", r#"{"clip":"b","area":[0,0,0.5,0.5]}"#).starts_with("{\"clip\":\"b\"")
+    assert send(mut c, "set", r#"{"clip":"b","area":[0,0,0.5,0.5]}"#) == r#"{"box":[0,0.342,0.5,0.5],"clip":"b"}"#
     assert box_said(c, "b", 7.0) == "-540 -304 0 0"
     let then = if clip(c, "b").links.attached is .Some(a) { std.text.join(a.to, " ") } else { "" }
     assert then == "take take-2"
