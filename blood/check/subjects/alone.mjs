@@ -13,9 +13,10 @@ export default async function (first, check) {
 	const { tab } = page;
 	const asked = new Set();
 	tab.on("request", (request) => {
-		const { origin, pathname } = new URL(request.url());
+		const { protocol, origin, pathname } = new URL(request.url());
 		const isFile = request.method() === "GET" && (pathname.startsWith("/web/") || /^\/server\/(seat|link)\.js$/.test(pathname));
-		if (/^http/.test(origin) && !isFile) asked.add(`${request.method()} ${origin}${pathname}`);
+		// A `blob:` address has the origin of the page, and is a file in its memory.
+		if (/^https?:$/.test(protocol) && !isFile) asked.add(`${request.method()} ${origin}${pathname}`);
 	});
 	const clips = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.length);
 
