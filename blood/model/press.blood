@@ -73,6 +73,18 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         }
         return t.done("Add motion")
     }
+    if key == "still" && (kind == .Alone || kind == .Stands) {
+        // Its parts go back to how they stood without keyframes. Where the clip itself goes stays.
+        for id in ids {
+            let c = s.clip(id) ?? continue
+            let paths = moving_parts(c)
+            if paths.is_empty() { continue }
+            let v = animation.for_clips(s, [id.clone()])
+            v.json("set", animation.names_json(paths))
+            t.send("clear", v)?
+        }
+        return t.done("Remove motions")
+    }
     if animation.after_word(key, "light:") is .Some(name) {
         if !LIGHTINGS.any({ x => x.0 == name }) || kind != .Room { return .Unknown }
         for id in ids {

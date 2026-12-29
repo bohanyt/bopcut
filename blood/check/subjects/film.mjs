@@ -894,8 +894,28 @@ export default async function (first, check, { steps }) {
 		const others = before.filter((color, i) => color.some((part, k) => Math.abs(part - after[i][k]) > 24)).length;
 		if (others < 60) throw Error(`only ${others} places look different`);
 		await page.look("parts-lines");
-		for (let i = 0; i < 3; i++) await page.key("Control+z");
-		return `${others} places of ${before.length} look different`;
+		const differ = (one, other) => one.filter((color, i) => color.some((part, k) => Math.abs(part - other[i][k]) > 24)).length;
+		// The right hand on the head, and gone from it.
+		await tab.locator('#settings select[aria-label="Part"]').selectOption({ label: "Right hand" });
+		const list = tab.locator('#settings [data-key="hold:HandR"] select');
+		await list.scrollIntoViewIfNeeded();
+		await list.selectOption({ label: "Head" });
+		await page.until(() => editor.projectText().includes("hold.HandR.object"), "the hold", 20000);
+		await page.settle();
+		const held = differ(await pixels("parts-hold"), after);
+		if (held < 15) throw Error(`with the hand on the head only ${held} places look different`);
+		await page.key("Control+z");
+		// A ready-made motion, in the middle of it, and without it again.
+		await tab.locator('#settings [data-key="move:cheer"]').click();
+		await page.settle();
+		await page.seek(3000);
+		const moving = await pixels("motion");
+		await tab.locator('#settings [data-key="still"]').click();
+		await page.settle();
+		const moved = differ(moving, await pixels("motion-off"));
+		if (moved < 60) throw Error(`with the motion only ${moved} places look different`);
+		for (let i = 0; i < 5; i++) await page.key("Control+z");
+		return `of ${before.length} places ${others} look different when posed, ${held} with a hand that holds, ${moved} in a motion`;
 	});
 
 	await check("a folder is opened, a file of it goes on the timeline, gets a name and goes", async () => {

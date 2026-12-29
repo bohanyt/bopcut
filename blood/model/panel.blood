@@ -163,6 +163,9 @@ priv const MOTIONS: [(str, str, str); 10] = [
     ("cheer", "Cheer", "Sorak"), ("walk", "Walk", "Jalan"), ("jump", "Jump", "Lompat"), ("talk", "Talk", "Bicara"), ("idle", "Breathe", "Bernapas"),
 ]
 
+/// The settings of its parts that have keyframes: what motions leave behind, and what somebody made by hand.
+priv fn moving_parts(c: project.Clip) -> Vec<str> { [a.path.clone() for a in c.animations if a.path.starts_with("part.")] }
+
 priv const LETTER_NAMES: [(str, str, str); 4] = [("clean", "Clean", "Polos"), ("gold", "Gold", "Emas"), ("chrome", "Chrome", "Krom"), ("toon", "Toon", "Toon")]
 
 priv const LIGHTINGS: [(str, str, str); 6] = [
@@ -221,6 +224,7 @@ priv fn model_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: projec
         sheet.fold("motions", "Ready-made motions", "Gerakan siap pakai", true)
         sheet.hint("motionsHint", "Added at the playhead, as keyframes. Breathing fills the whole clip.", "Masuk di playhead sebagai keyframe. Bernapas mengisi seluruh klip.")
         for x in MOTIONS { sheet.button("move:${x.0}", x.1, x.2, true) }
+        if ids.any({ id => if s.clip(id) is .Some(c) { !moving_parts(c).is_empty() } else { false } }) { sheet.button("still", "Take the motions off", "Lepas gerakannya", true) }
     }
     part_parts(mut sheet, ask, p, s, ids, at)
     sheet.fold("shading", "Shading", "Pencahayaan", false)
