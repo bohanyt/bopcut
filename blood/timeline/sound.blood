@@ -11,7 +11,8 @@ pub fn take_out_sound(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>)
     for i in videos {
         let video = old_clip(s, w, i).to_owned()
         let id = new_clip_id(s, w, mut ids)
-        let sound = sounding_as(video, video.media() ?? "", mut ids)
+        let media = (video.media() ?? "").to_owned()
+        let sound = sounding_as(video, media, mut ids)
         sound.id = move id
         let fx: Option<project.Params> = .None
         if video_track(s, w, i) is .Some(t) { fx = t.audio_fx.clone() }
