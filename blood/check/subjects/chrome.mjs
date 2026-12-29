@@ -159,7 +159,9 @@ export default async function (page, check) {
 	await check(
 		"a menu lies over the preview and over the timeline",
 		async () => {
-			await tab.setViewportSize({ width: 1100, height: 448 });
+			// So low that the menu of a clip has to go up, and just high enough that it stays under the head.
+			const low = 480;
+			await tab.setViewportSize({ width: 1100, height: low });
 			await page.wait(300);
 			const clip = await page.clip("Stream start");
 			await page.openMenu(clip.x + 30, clip.y + 10);
@@ -172,8 +174,8 @@ export default async function (page, check) {
 			const x = (box.left + box.right) / 2;
 			if (!(box.top - 2 < preview.bottom - 4 && box.top - 2 > preview.top))
 				throw Error(`the menu starts at ${box.top}, the preview ends at ${preview.bottom}`);
-			if (!(box.top >= 0 && box.bottom <= 448))
-				throw Error(`the menu is at ${box.top} to ${box.bottom} in a window of 448`);
+			if (!(box.top >= 0 && box.bottom <= low))
+				throw Error(`the menu is at ${box.top} to ${box.bottom} in a window of ${low}`);
 			if (!(box.bottom + 2 > clip.y))
 				throw Error(`the menu ends at ${box.bottom}, the clip starts at ${clip.y}`);
 			sameColor(await pixel(x, box.top - 2), MENU, "over the preview");
