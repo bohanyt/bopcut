@@ -1,0 +1,58 @@
+namespace story
+
+/// A recording: words 0.4 s apart, "/" is a pause of a second.
+priv fn recording(line: str) -> Vec<Said> {
+    let out: Vec<Said> = []
+    let t = 1.0
+    for word in std.text.split_whitespace(line) {
+        if word == "/" { t += 1.0; continue }
+        out.push(Said { text: word.clone(), from: t, to: t + 0.3 })
+        t += 0.4
+    }
+    out
+}
+
+/// Each line as the parts it is, by the words of the recording that lie in them, or "-".
+priv fn found(lines: Vec<str>, voice: Vec<Said>) -> str {
+    let out: Vec<str> = []
+    for one in hear([words_of_line(line) for line in lines], voice) {
+        let .Some(heard) = one else { out.push("-"); continue }
+        let parts: Vec<str> = []
+        for x in heard.spans { parts.push(std.text.join([w.text.clone() for w in voice if w.from >= x.from && w.to <= x.to], " ")) }
+        out.push(std.text.join(parts, " + "))
+    }
+    std.text.join(out, " | ")
+}
+
+test "each line is found with other things said around it, and of two takes the later one" {
+    assert found(["We went home.", "Then it rained."], recording("okay so / we went home / no wait / we went home / hm / then it rained / done")) == "we went home | then it rained"
+    let voice = recording("we went home / we went home")
+    let heard = hear([words_of_line("We went home.")], voice)
+    let .Some(one) = heard[0] else { return assert false }
+    assert num(one.words[0].from) == "3.2"
+}
+
+test "a word that was heard wrongly or not at all, and a slip inside a line" {
+    assert found(["They travelled to Yogyakarta on Monday."], recording("they traveled to Jogjakarta Monday")) == "they traveled to Jogjakarta Monday"
+    assert found(["The door was open that night."], recording("the door was / sorry sorry sorry / open that night")) == "the door was + open that night"
+    assert found(["It cost 40 dollars."], recording("it cost 41 dollars")) == "it cost 41 dollars"
+}
+
+test "a script in another order than the recording, and a line nobody says" {
+    assert found(["Then it rained all day.", "We went home by train."], recording("we went home by train / then it rained all day")) == "then it rained all day | we went home by train"
+    assert found(["We went home.", "The moon is made of cheese."], recording("we went home / then it rained")) == "we went home | -"
+}
+
+test "the words get the times they were said at, as they are written in the script" {
+    let heard = hear([words_of_line("It cost — forty dollars!")], recording("it cost forty dollars"))
+    let .Some(one) = heard[0] else { return assert false }
+    assert std.text.join(["${w.text} ${num(w.from)}" for w in one.words], ", ") == "It 1, cost 1.4, forty 1.8, dollars! 2.2"
+}
+
+test "two spellings are one word, and two numbers are two" {
+    assert alike("travelled", "traveled")
+    assert alike("color", "colour")
+    assert !alike("cat", "car")
+    assert !alike("1990", "1991")
+    assert !alike("house", "mouth")
+}

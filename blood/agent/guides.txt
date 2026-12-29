@@ -1,7 +1,7 @@
 == start
 A video is clips on tracks. Times are seconds. Every clip has an id.
-Making one? First read the list that fits, it saves most work: guide short (from a recording), talk (people), reaction (one above, one below), photos (or clips, to a song) or screen (a tutorial).
-read shows the timeline, do changes it, check says what is wrong, guide a,b,c explains several topics at once.
+Making one? First read the list that fits, it saves most work: guide short (from a recording), talk (people), script (a narrator), reaction (two halves), photos (or clips, to a song) or screen (a tutorial).
+read shows the timeline, do changes it, check says what is wrong, guide a,b explains two topics.
 do runs "ops" in order and stops at the first refusal, which says what to send. With "one":true one undo takes it all back.
 {"ops":[{"do":"split","clip":"take","at":3},{"do":"delete","clip":"a1","ripple":true}]}
 == short
@@ -67,6 +67,15 @@ A tall tutorial from a recording of a screen. In this order, with your names and
 7. {"do":"shapes.emoji","emoji":"hourglass","on":"wait-1","point":[0.5,0.3],"start":7,"duration":6}
 8. {"do":"text.title","text":"A WEBSITE IN 30 SECONDS","start":0,"duration":2}
 9. check.
+== script
+[story] A story that a narrator tells, with pictures and real clips between. The editor finds the times, never count them. In this order, with your files:
+[story] 1. {"do":"new","name":"The heist","shape":"wide"} and media.add for each file.
+[story] 2. What is said in the voice and in real clips, while the editor is open: {"do":"text.hear","file":"vo"} {"do":"text.hear","file":"meeting"}. Not open? media.words. No recording? {"do":"sound.speak","text":"They planned it."} makes one.
+[story] 3. "say": what the voice says, word for word. "show": what is seen, the first with the line, each other at "when", words of that line. "clip": a real one with its sound.
+[story] All in one: {"do":"story.make","voice":"vo","music":"calm","parts":[{"say":"They planned it for weeks. But one of them talked.","show":["map",{"text":"WEEKS","when":"weeks"},{"file":"phone","when":"But one"}]},{"clip":"meeting","from":52.3,"to":55,"said":[{"who":"Ann","says":"we go tonight"}]},{"say":"Nobody came.","show":{"need":"an empty street"}}]}
+[story] 4. Refused? It names every mistake, and nothing was placed. "missing" are pictures still to find.
+[story] 5. Another picture or line: send all of step 3 again, changed. What a person changed by hand stays.
+[story] 6. check.
 == new
 Makes an empty project and goes on in it. "shape": tall (1080 x 1920), wide (1920 x 1080) or square. It is the first of a list.
 {"do":"new","name":"My short","shape":"tall"}

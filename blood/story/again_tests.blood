@@ -1,0 +1,86 @@
+/// The same story sent again after somebody changed it by hand, or with another script.
+namespace story
+
+priv const LINES: str = r#""voice":"vo","captions":false,"parts":[{"say":"They planned it for weeks but one of them talked","show":["map",{"file":"phone","when":"but"}]},{"say":"Nobody came.","show":"meeting"}]"#
+priv const LONGER: str = r#""voice":"vo","captions":false,"parts":[{"clip":"meeting","from":10,"to":12},{"say":"They planned it for weeks but one of them talked","show":["map",{"file":"phone","when":"but"}]},{"say":"Nobody came.","show":"meeting"}]"#
+
+test "a part put in before the others only moves them, and one that is gone from the script goes" {
+    let c = empty()
+    assert send(mut c, LINES).starts_with("ok ")
+    let before = seen(c.project)
+    assert before == "Pictures: 0-2.1 map | 2.1-4.3 phone@0 | 4.3-5.4 meeting@0\nVoice: 0-4.3 vo@5.88 | 4.3-5.4 vo@14.88"
+    assert send(mut c, LONGER).starts_with("ok ")
+    assert seen(c.project) == "Pictures: 0-2 meeting@10 | 2-4.1 map | 4.1-6.3 phone@0 | 6.3-7.4 meeting@0\nVoice: 2-6.3 vo@5.88 | 6.3-7.4 vo@14.88"
+    assert c.project.scenes[0].clip("show-1") is .Some(_)
+    assert send(mut c, LINES).starts_with("ok ")
+    assert seen(c.project) == before
+}
+
+test "what a person set stays, each setting by itself, and one that was moved stays as far away" {
+    let c = empty()
+    assert send(mut c, LINES).starts_with("ok ")
+    let louder: Vec<project.Edit> = [project.Edit.set_param("s", "say-1", "volume", .Some(.Number(7.0))), set("say-1", .HumanFields { to: .Some(["params.volume"]) })]
+    assert by_hand(mut c, move louder) == "ok"
+    let later: Vec<project.Edit> = [set("say-2", .Start { to: tempo.Time.seconds(4.8) }), set("say-2", .HumanFields { to: .Some(["start"]) })]
+    assert by_hand(mut c, move later) == "ok"
+    let said = send(mut c, LONGER)
+    assert said.contains(r#""kept":["say-1","say-2"]"#)
+    assert number_of(c.project, "say-1", "volume") == "7"
+    assert seen(c.project).contains("Voice: 2-6.3 vo@5.88 | 6.8-7.9 vo@14.88")
+    // Unless somebody asks for it.
+    let over = send(mut c, "${LONGER},\"over\":true")
+    assert !over.contains("kept")
+    assert number_of(c.project, "say-1", "volume") == "0"
+    assert seen(c.project).contains("Voice: 2-6.3 vo@5.88 | 6.3-7.4 vo@14.88")
+}
+
+test "what a person took away stays away, and what was cut stays cut" {
+    let c = empty()
+    assert send(mut c, LINES).starts_with("ok ")
+    let first = c.project.scenes[0].clip("say-1") ?? return assert false
+    let rest = first.clone()
+    rest.id = "rest"
+    rest.start = tempo.Time.seconds(2.5)
+    rest.duration = tempo.Time.seconds(1.8)
+    rest.trim_start = first.trim_start.add(tempo.Time.seconds(2.5))
+    let track = "${c.project.scenes[0].track_of("say-1") ?? ""}"
+    let trim_end = first.trim_end.add(tempo.Time.seconds(2.3))
+    // Half a second is taken out of the middle.
+    let cut: Vec<project.Edit> = [
+        set("say-1", .Duration { to: tempo.Time.seconds(2.0) })
+        set("say-1", .TrimEnd { to: trim_end })
+        project.Edit.insert_clip("s", track, rest, .None)
+        project.Edit.remove_clip("s", "show-1-2")
+    ]
+    assert by_hand(mut c, move cut) == "ok"
+    let said = send(mut c, LONGER)
+    assert said.contains(r#""takenAway":["show phone"]"#)
+    assert !seen(c.project).contains("phone")
+    assert seen(c.project).contains("Voice: 2-4 vo@5.88 | 4.5-6.3 vo@8.38 | 6.3-7.4 vo@14.88")
+    assert send(mut c, LONGER) == SAME
+}
+
+test "captions keep what a person made of them, and those of a new line come" {
+    let c = empty()
+    assert send(mut c, HEIST).starts_with("ok ")
+    let first = ""
+    for place in c.project.scenes[0].clips_where({ x => x.content is .Text(.Some(_)) }) { if c.project.scenes[0].clip_at(place) is .Some(x) { if first.is_empty() || x.start == tempo.Time.ZERO { first = x.id.clone() } } }
+    let mine: Vec<project.Edit> = [project.Edit.set_param("s", first, "color", .Some(.Text("#ff0000"))), set(first, .HumanFields { to: .Some(["params.color"]) })]
+    assert by_hand(mut c, move mine) == "ok"
+    let count = captions_of(c.project).len()
+    let more = HEIST.replace("[{\"say\":\"They", "[{\"say\":\"So okay.\",\"show\":\"map\"},{\"say\":\"They")
+    assert send(mut c, more).starts_with("ok ")
+    let now = captions_of(c.project)
+    assert now.len() > count
+    assert [x for x in now if x.contains("#ff0000")].len() == 1
+}
+
+test "clips of others stay as they are" {
+    let c = empty()
+    let own = project.Clip { id: "logo", content: .Image("map"), start: tempo.Time.ZERO, duration: tempo.Time.seconds(3.0) }
+    let puts: Vec<project.Edit> = [project.Edit.insert_clip("s", "main", own, .None)]
+    assert by_hand(mut c, move puts) == "ok"
+    assert send(mut c, LINES).starts_with(r#"ok {"name":"story","start":3,"#)
+    assert send(mut c, LONGER).starts_with(r#"ok {"name":"story","start":3,"#)
+    assert c.project.scenes[0].clip("logo") is .Some(_)
+}

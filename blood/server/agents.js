@@ -1171,8 +1171,14 @@ export class Agents {
 			// The first time how loud they are; then again with the volume that the answer asks for.
 			const louder = got.measure;
 			const clips = louder ? Object.keys(louder) : got.clips;
-			const key = createHash("sha256").update(text).update(JSON.stringify([clips, louder, fields.scene, await stampsOf(files)])).digest("hex");
-			const heard = await this.#inTime(`clips ${project} ${key}`, until, (how) => this.clips({ text, scene: fields.scene, clips, louder, files, core: this.reel }, how), { holds: 600000, says: "being listened to" });
+			// What is not on the timeline yet comes as a small project of its own.
+			const played = typeof got.project === "string" ? got.project : text;
+			const key = createHash("sha256").update(played).update(JSON.stringify([clips, louder, fields.scene, await stampsOf(files)])).digest("hex");
+			const heard = await this.#inTime(`clips ${project} ${key}`, until, (how) => this.clips({ text: played, scene: fields.scene, clips, louder, files, core: this.reel }, how), { holds: 600000, says: "being listened to" }).catch((error) => {
+				if (!got.optional || error?.name !== "Refusal" || error.fetching) throw error;
+				notes.push(`${error.message} So everything plays as loud as it was recorded.`);
+				return {};
+			});
 			fields.measured = louder ? structuredClone(message.measured) : heard;
 			if (louder) for (const [clip, by] of Object.entries(louder)) {
 				const known = fields.measured[clip];

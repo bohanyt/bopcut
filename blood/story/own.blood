@@ -1,0 +1,265 @@
+/// What a story has on the timeline already. Each of its clips keeps which part of the story it is, so that the same story
+/// sent again changes its own clips, and what a person made different on them stays.
+namespace story
+
+/// The settings on a clip of a story: which story, what of it, the id it was made with, when it began by the script (in
+/// ticks), and the words that got captions.
+priv const OF: str = "story.of"
+priv const KEY: str = "story.key"
+priv const ID: str = "story.id"
+priv const AT: str = "story.at"
+priv const SAID: str = "story.said"
+
+/// The settings a story may set and take away again: how the picture lies in the frame.
+priv const PLACES: [str; 5] = ["transform.scaleX", "transform.scaleY", "transform.positionX", "transform.positionY", "transform.rotate"]
+
+/// One thing of the story on the timeline: a clip, or its parts when a person cut it.
+priv struct Old { key: str, clips: Vec<project.Clip>, at: tempo.Time, shut: bool }
+
+/// The rows of a story, from top to bottom.
+priv const CAPTIONS: u64 = 0
+priv const TEXTS: u64 = 1
+priv const PICTURES: u64 = 2
+priv const VOICES: u64 = 3
+priv const SONGS: u64 = 4
+priv const ROWS: [str; 5] = ["Subtitles", "Titles", "Pictures", "Voice", "Music"]
+
+/// A clip as it will be. `stays`: on the track where it is, whatever is there.
+priv struct Final { clip: project.Clip, row: u64, stays: bool }
+
+/// The story while it is made.
+priv struct Making {
+    name: str
+    over: bool
+    grid: tempo.Grid
+    /// What is there of it, and each caption by itself.
+    old: Vec<Old>
+    captions: Vec<project.Clip>
+    /// What it had when it was made last, and has now.
+    known: Vec<str>
+    keys: Vec<str> = []
+    used: Set<str>
+    out: Vec<Final> = []
+    kept: Vec<str> = []
+    /// What somebody took off the timeline since.
+    gone: Vec<str> = []
+}
+
+/// What became of one thing: its clips in `Making.out`, and how far a person moved it.
+priv struct Settled { ids: Vec<u64>, moved: tempo.Time }
+
+priv fn is_shut(s: project.Scene, c: project.Clip) -> bool {
+    if c.locked { return true }
+    let track = s.track_of(c.id) ?? return false
+    if s.track(track) is .Some(t) { t.locked } else { false }
+}
+
+/// The clips of the story `name`. A copy that somebody made of one is none of it; the parts of one that was cut are.
+priv fn own_clips(s: project.Scene, name: str) -> (Vec<Old>, Vec<project.Clip>) {
+    let clips: Vec<project.Clip> = []
+    for place in s.clips_where({ c => (c.params.text(OF) ?? "") == name }) { if s.clip_at(place) is .Some(c) { clips.push(c.clone()) } }
+    clips.sort_by({ a, b => a.start.cmp(b.start) })
+    let captions: Vec<project.Clip> = []
+    let out: Vec<Old> = []
+    for c in clips {
+        let key = c.params.text(KEY) ?? ""
+        if key.starts_with("cap ") {
+            if (c.params.text(ID) ?? "") == c.id { captions.push(c.clone()) }
+            continue
+        }
+        // The one that was made comes first, whatever was cut off it.
+        let is_first = (c.params.text(ID) ?? "") == c.id
+        let i = out.find_index({ o => o.key == key }) ?? {
+            out.push(Old { key: key.clone(), clips: [c.clone()], at: tempo.Time.nearest(c.params.number(AT) ?? 0.0), shut: is_shut(s, c) })
+            continue
+        }
+        if out[i].clips.any({ x => plays_same(x, c) }) {
+            if is_first {
+                out[i].clips.retain({ x => !plays_same(x, c) })
+                out[i].clips.push(c.clone())
+            }
+            continue
+        }
+        out[i].clips.push(c.clone())
+        if is_shut(s, c) { out[i].shut = true }
+    }
+    (out, captions)
+}
+
+/// Whether two clips play some of the same: then one is a copy of the other. Two of a picture or a text always do.
+priv fn plays_same(a: project.Clip, b: project.Clip) -> bool {
+    if !(a.content is .Video(_) | .Sound(_)) || !(b.content is .Video(_) | .Sound(_)) { return true }
+    let (from, to) = timeline.file_part(a)
+    let (first, last) = timeline.file_part(b)
+    last.min(to).sub(first.max(from)) > tempo.Time.seconds(0.05)
+}
+
+/// A name no clip has yet: the one that is wanted, or with a number.
+priv fn new_id(mut m: Making, wanted: str) -> str {
+    let id = wanted.clone()
+    let n: u64 = 2
+    while m.used.contains(id) {
+        id = "${wanted}-${n}"
+        n += 1
+    }
+    let _ = m.used.insert(id.clone())
+    id
+}
+
+/// What a thing of the story is called to find it again: by what it is, not by where it stands, so that a part put in
+/// before it changes nothing. The second one of the same gets a number.
+priv fn numbered(mut m: Making, base: str) -> str {
+    let key = base.clone()
+    let n: u64 = 2
+    while m.keys.contains(key) {
+        key = "${base} #${n}"
+        n += 1
+    }
+    m.keys.push(key.clone())
+    key
+}
+
+/// Puts a thing into the story: `fresh` as the script has it. When it is there already it becomes so, but for what a
+/// person changed. When somebody took it away it stays away.
+priv fn settle(mut m: Making, base: str, move fresh: project.Clip, row: u64) -> Settled {
+    let key = numbered(mut m, base)
+    let out = Settled { ids: [], moved: tempo.Time.ZERO }
+    fresh.params.set(OF, .Text(m.name.clone()))
+    fresh.params.set(KEY, .Text(key.clone()))
+    fresh.params.set(AT, .Number(fresh.start.ticks.to_f64()))
+    if m.old.find_index({ o => o.key == key }) is .Some(i) {
+        let old = m.old[i].clone()
+        if old.shut {
+            for c in old.clips { keep(mut m, mut out, c.clone(), row, true) }
+            return out
+        }
+        if old.clips.len() == 1 || m.over {
+            let one = old.clips[0].clone()
+            if !m.over && timeline.is_persons(one, "start") { out.moved = one.start.sub(old.at) }
+            let c = merged(one, fresh, m.over, out.moved)
+            c.params.set(ID, .Text(c.id.clone()))
+            let stays = timeline.is_persons(c, "track")
+            keep(mut m, mut out, move c, row, stays)
+            return out
+        }
+        // A person cut it: the parts stay as they are and go where it is now.
+        let by = fresh.start.sub(old.at)
+        for x in old.clips {
+            let c = x.clone()
+            c.start = c.start.add(by).max(tempo.Time.ZERO)
+            c.params.set(AT, .Number(fresh.start.ticks.to_f64()))
+            if !m.kept.contains(c.id) { m.kept.push(c.id.clone()) }
+            let stays = timeline.is_persons(c, "track")
+            keep(mut m, mut out, move c, row, stays)
+        }
+        return out
+    }
+    if m.known.contains(key) && !m.over {
+        m.gone.push(key)
+        return out
+    }
+    let c = move fresh
+    c.id = new_id(mut m, c.id)
+    c.agent_id = .Some(c.id.clone())
+    c.params.set(ID, .Text(c.id.clone()))
+    keep(mut m, mut out, move c, row, false)
+    out
+}
+
+priv fn keep(mut m: Making, mut out: Settled, move c: project.Clip, row: u64, stays: bool) {
+    if timeline.is_kept(c) && !m.kept.contains(c.id) { m.kept.push(c.id.clone()) }
+    out.ids.push(m.out.len())
+    m.out.push(Final { clip: move c, row, stays })
+}
+
+/// The clip that is there as the script has it now, `moved` as far as a person moved it. What a person set stays, and so
+/// does all that a story sets nothing of: effects, keyframes, masks.
+priv fn merged(old: project.Clip, fresh: project.Clip, over: bool, moved: tempo.Time) -> project.Clip {
+    let c = old.clone()
+    if over { c.human_fields = .None }
+    c.start = fresh.start.add(moved).max(tempo.Time.ZERO)
+    if !timeline.is_persons(c, "duration") { c.duration = fresh.duration }
+    if !timeline.is_persons(c, "trimStart") { c.trim_start = fresh.trim_start }
+    if !timeline.is_persons(c, "retime") { c.retime = fresh.retime.clone() }
+    c.source_duration = fresh.source_duration
+    if !timeline.is_persons(c, "caption") { c.content = marked_as(fresh.content, old.content) }
+    let has_words = fresh.content is .Text(.Some(_))
+    for e in fresh.params.entries_view() {
+        let setting = e.key
+        let field = if setting == "content" && has_words { "caption" } else { "params.${setting}" }
+        if !timeline.is_persons(c, field) { c.params.set(e.key, e.value.clone()) }
+    }
+    // It covered the frame, and is to be seen whole now.
+    let left: Vec<str> = []
+    for key in PLACES { if fresh.params.get_view(key).is_none() && !timeline.is_persons(c, "params.${key}") { left.push(key.clone()) } }
+    if fresh.content is .Video(_) | .Image(_) { c.params = without(c.params, left) }
+    fit(mut c)
+    c
+}
+
+/// The words of a caption, those marked that were marked in it before.
+priv fn marked_as(new: project.Content, old: project.Content) -> project.Content {
+    let .Text(.Some(now)) = new else { return new.clone() }
+    let .Text(.Some(was)) = old else { return new.clone() }
+    if now.words.len() != was.words.len() { return new.clone() }
+    let out = now.clone()
+    for i in 0..out.words.len() { if was.words[i].highlight && was.words[i].text == out.words[i].text { out.words[i].highlight = true } }
+    .Text(.Some(out))
+}
+
+priv fn without(p: project.Params, keys: Vec<str>) -> project.Params {
+    let out = project.Params.new()
+    for e in p.entries_view() { if !keys.contains(e.key) { out.set(e.key, e.value.clone()) } }
+    out
+}
+
+/// Lets a clip end where its file does, and says how much of the file comes after it.
+priv fn fit(mut c: project.Clip) {
+    let all = c.source_duration ?? return
+    if !(c.content is .Video(_) | .Sound(_)) { return }
+    let speed = timeline.Speed.of(c.retime)
+    let end = speed.media_after(c.trim_start, c.duration)
+    if end > all {
+        c.duration = speed.time_between(c.trim_start, all).max(tempo.Time.TICK)
+        end = all
+    }
+    c.trim_end = all.sub(end).max(tempo.Time.ZERO)
+}
+
+/// A caption of the story: as `settle`, but it belongs to the clip `owner`, whose words it shows, and counts its time from
+/// there. `same`: that clip says what it said before, so a caption that is missing was taken away.
+priv fn settle_caption(mut m: Making, s: project.Scene, owner: project.Clip, move fresh: project.Clip, same: bool) {
+    let key = "cap ${fresh.params.text("content") ?? ""}"
+    let since = fresh.start.sub(owner.start)
+    fresh.params.set(OF, .Text(m.name.clone()))
+    fresh.params.set(KEY, .Text(key.clone()))
+    fresh.params.set(AT, .Number(since.ticks.to_f64()))
+    fresh.links.caption_of = .Some(owner.id.clone())
+    let nobody = Settled { ids: [], moved: tempo.Time.ZERO }
+    if m.captions.find_index({ c => c.links.caption_of == .Some(owner.id) && (c.params.text(KEY) ?? "") == key }) is .Some(i) {
+        let old = m.captions[i].clone()
+        let _ = m.captions.try_remove(i)
+        if is_shut(s, old) {
+            keep(mut m, mut nobody, move old, CAPTIONS, true)
+            return
+        }
+        let moved = tempo.Time.ZERO
+        if !m.over && timeline.is_persons(old, "start") {
+            if s.clip(owner.id) is .Some(was) { moved = old.start.sub(was.start).sub(tempo.Time.nearest(old.params.number(AT) ?? 0.0)) }
+        }
+        let c = merged(old, fresh, m.over, moved)
+        c.params.set(ID, .Text(c.id.clone()))
+        let stays = timeline.is_persons(c, "track")
+        keep(mut m, mut nobody, move c, CAPTIONS, stays)
+        return
+    }
+    if same && !m.over {
+        m.gone.push(key)
+        return
+    }
+    let c = move fresh
+    c.id = new_id(mut m, "cap-${m.out.len() + 1}")
+    c.agent_id = .Some(c.id.clone())
+    c.params.set(ID, .Text(c.id.clone()))
+    keep(mut m, mut nobody, move c, CAPTIONS, false)
+}

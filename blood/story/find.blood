@@ -1,0 +1,253 @@
+/// Finding the lines of a script in what was recorded: which words of the recording each line is, whatever else was said
+/// around it, and when each word of it is spoken.
+namespace story
+
+/// A word that is said, in seconds of its file. `guess`: nobody heard when.
+priv struct Said { text: str, from: f64, to: f64, guess: bool = false }
+
+@derive(Copy)
+priv struct Span { from: f64, to: f64 }
+
+/// A line in a recording: the parts of the file that are it, and its own words with their times.
+priv struct Heard { spans: Vec<Span>, words: Vec<Said> }
+
+/// Nobody says one word for longer. A recogniser that lets a word last up to the next one hides the pause between them.
+priv const LONGEST_WORD: f64 = 1.5
+/// What is left around a line, in seconds: where a voice comes and goes.
+priv const AIR_BEFORE: f64 = 0.12
+priv const AIR_AFTER: f64 = 0.25
+/// A word that nobody heard gets this long, in seconds.
+priv const GUESSED: f64 = 0.25
+/// A line is found when so much of it was heard.
+priv const ENOUGH: f64 = 0.6
+/// So many pairs of words are compared for one recording: 2000 of the script with 2000 of the voice.
+priv const MOST_PAIRS: u64 = 4000000
+
+/// What is said in a file, in the order of time, a word each: `"words"` of the message as {"vo":[["so",0.5,0.8]]}.
+priv fn said_in(ask: std.json.DocNode, file: str) -> Vec<Said> {
+    let out: Vec<Said> = []
+    let all = ask.get("words") ?? return out
+    if !all.is_object() { return out }
+    let list = all.get(file) ?? return out
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        if !n.is_array() { continue }
+        let text = if n.at(0) is .Some(x) { x.as_str() ?? "" } else { "" }
+        let from = if n.at(1) is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
+        let to = if n.at(2) is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
+        if !(from >= 0.0 && to >= from && to < 1000000.0) { continue }
+        let words = words_of_line(text)
+        if words.is_empty() { continue }
+        let each = std.f64.min(to - from, LONGEST_WORD * words.len().to_f64()) / words.len().to_f64()
+        for i in 0..words.len() { out.push(Said { text: words[i].clone(), from: from + each * i.to_f64(), to: from + each * (i + 1).to_f64() }) }
+    }
+    out.sort_by({ a, b => tempo.Time.seconds(a.from).cmp(tempo.Time.seconds(b.from)) })
+    out
+}
+
+/// Two words that are one, written in another way: one letter of four to seven may differ, two of eight and more. A
+/// number is only itself.
+priv fn alike(a: str, b: str) -> bool {
+    if a == b { return true }
+    let x: [u8] = a
+    let y: [u8] = b
+    let most = std.num.max(x.len(), y.len())
+    let least = std.num.min(x.len(), y.len())
+    let allowed = std.num.min(most / 4, 2)
+    if least < 3 || most < 4 || most - least > allowed { return false }
+    if x[0] >= 48 && x[0] <= 57 { return false }
+    // How many letters have to change, a row for each letter of `a`.
+    let row: Vec<u64> = [j for j in 0..y.len() + 1]
+    for i in 0..x.len() {
+        let before = row[0]
+        row[0] = i + 1
+        for j in 0..y.len() {
+            let up = row[j + 1]
+            let change = before + (if x[i] == y[j] { 0 } else { 1 })
+            row[j + 1] = std.num.min(change, std.num.min(up, row[j]) + 1)
+            before = up
+        }
+    }
+    row[y.len()] <= allowed
+}
+
+/// Which word of the recording each word of the script is, and whether it is the same one.
+priv struct Pairs { at: Vec<Option<u64>>, sure: Vec<bool> }
+
+/// Lays the script over the recording. `free` says for each place in the script whether anything may be said there that
+/// is not in it: before, between and after the lines. Of two takes that are as good, the later one counts.
+priv fn paired(script: Vec<str>, free: Vec<bool>, voice: Vec<str>) -> Pairs {
+    let n = script.len()
+    let m = voice.len()
+    let out = Pairs { at: [Option<u64>.None for _x in script], sure: [false for _x in script] }
+    if n == 0 || m == 0 || n > MOST_PAIRS / m { return out }
+    // Each word once, so that two are compared once.
+    let words: Vec<str> = []
+    let known: Map<str, u64> = Map.new()
+    let a = numbered_words(script, mut words, mut known)
+    let b = numbered_words(voice, mut words, mut known)
+    let count = words.len()
+    // 0: not compared yet, 1: other words, 2: the same.
+    let same: Vec<u8> = if count <= 2000 { [0u8 for _i in 0..count * count] } else { [] }
+    // Which way each place is reached: 1 a word of both, 2 a word only the voice has, 3 one only the script has.
+    let ways: Vec<u8> = [2u8 for _i in 0..(n + 1) * (m + 1)]
+    let row = m + 1
+    let costs: Vec<u64> = [0u64 for _i in 0..row]
+    for i in 1..n + 1 {
+        let before = costs[0]
+        costs[0] = 2 * i
+        ways[i * row] = 3
+        let skip: u64 = if free[i] { 0 } else { 2 }
+        for j in 1..m + 1 {
+            let up = costs[j]
+            let x = a[i - 1]
+            let y = b[j - 1]
+            let one = x == y
+            if !one && !same.is_empty() {
+                let k = x * count + y
+                if same[k] == 0 { same[k] = if alike(words[x], words[y]) { 2 } else { 1 } }
+                one = same[k] == 2
+            }
+            let both = before + (if one { 0 } else { 3 })
+            let left = costs[j - 1] + skip
+            let least = std.num.min(both, std.num.min(left, up + 2))
+            ways[i * row + j] = if both == least { 1 } else if left == least { 2 } else { 3 }
+            costs[j] = least
+            before = up
+        }
+    }
+    let i = n
+    let j = m
+    while i > 0 {
+        let way = ways[i * row + j]
+        if way == 1 && j > 0 {
+            out.at[i - 1] = .Some(j - 1)
+            out.sure[i - 1] = a[i - 1] == b[j - 1] || alike(words[a[i - 1]], words[b[j - 1]])
+            i -= 1
+            j -= 1
+        } else if way == 2 && j > 0 { j -= 1 } else { i -= 1 }
+    }
+    out
+}
+
+/// The words as numbers, the same one the same number.
+priv fn numbered_words(some: Vec<str>, mut words: Vec<str>, mut known: Map<str, u64>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for word in some {
+        if known.lookup(word.clone()) is .Some(k) { out.push(k); continue }
+        let k = words.len()
+        words.push(word.clone())
+        known.insert(word.clone(), k)
+        out.push(k)
+    }
+    out
+}
+
+/// Finds lines in a recording, in the order they are in, and one that is said elsewhere by itself. A line that is not
+/// said there is nothing.
+priv fn hear(lines: Vec<Vec<str>>, voice: Vec<Said>) -> Vec<Option<Heard>> {
+    let keys = [key_of(w.text) for w in voice]
+    let script: Vec<str> = []
+    let free: Vec<bool> = [true]
+    for line in lines {
+        for word in line { script.push(key_of(word)); free.push(false) }
+        free[free.len() - 1] = true
+    }
+    let all = paired(script, free, keys)
+    let out: Vec<Option<Heard>> = []
+    let at: u64 = 0
+    for line in lines {
+        let own = Pairs { at: [], sure: [] }
+        for i in at..at + line.len() {
+            own.at.push(all.at[i])
+            own.sure.push(all.sure[i])
+        }
+        at += line.len()
+        if !is_found(own) {
+            let ends: Vec<bool> = [true]
+            for i in 0..line.len() { ends.push(i + 1 == line.len()) }
+            own = paired(keys_of(line), ends, keys)
+        }
+        if is_found(own) { out.push(.Some(heard_as(line, own.at, voice))) } else { out.push(.None) }
+    }
+    out
+}
+
+priv fn is_found(p: Pairs) -> bool {
+    let sure: u64 = 0
+    for one in p.sure { if one { sure += 1 } }
+    sure > 0 && sure.to_f64() >= ENOUGH * p.sure.len().to_f64()
+}
+
+/// The parts of the recording a line is, and when its words are said. Two words and more that are not in the line, as a
+/// slip that was said again, are cut out of it.
+priv fn heard_as(line: Vec<str>, pairs: Vec<Option<u64>>, voice: Vec<Said>) -> Heard {
+    let runs: Vec<(u64, u64)> = []
+    let missed = false
+    for one in pairs {
+        let .Some(j) = one else { missed = true; continue }
+        let last = runs.len()
+        if last == 0 || (j > runs[last - 1].1 + 2 && !missed) { runs.push((j, j)) } else { runs[last - 1].1 = j }
+        missed = false
+    }
+    let spans: Vec<Span> = []
+    for (first, last) in runs {
+        let from = voice[first].from
+        let to = voice[last].to
+        let before = if first == 0 { 0.0 } else { std.f64.min(voice[first - 1].to, from) }
+        let after = if last + 1 == voice.len() { to + AIR_AFTER } else { std.f64.max(voice[last + 1].from, to) }
+        spans.push(Span { from: std.f64.max(from - AIR_BEFORE, before), to: std.f64.min(to + AIR_AFTER, after) })
+    }
+    Heard { spans, words: timed(line, pairs, voice) }
+}
+
+/// The words of the line as they are written, with the times of those that were heard. One that was not shares the time
+/// between those around it, or the time of the word beside it.
+priv fn timed(line: Vec<str>, pairs: Vec<Option<u64>>, voice: Vec<Said>) -> Vec<Said> {
+    let out: Vec<Said> = []
+    let i: u64 = 0
+    while i < line.len() {
+        if pairs[i] is .Some(j) {
+            out.push(Said { text: line[i].clone(), from: voice[j].from, to: voice[j].to })
+            i += 1
+            continue
+        }
+        let k = i
+        while k < line.len() && pairs[k].is_none() { k += 1 }
+        let next: Option<u64> = if k < line.len() { pairs[k] } else { .None }
+        let few = (k - i).to_f64()
+        let last = out.len()
+        let from = if last > 0 { out[last - 1].to } else if next is .Some(j) { std.f64.max(voice[j].from - AIR_BEFORE, 0.0) } else { 0.0 }
+        let to = if next is .Some(j) { std.f64.max(voice[j].from, from) } else { from + GUESSED }
+        if to - from >= 0.1 * few { out.append_move(even(line, i, k, from, to)) } else if last > 0 {
+            // No room of their own: they are said with the word before them.
+            let before = out[last - 1].clone()
+            let all = std.f64.max(before.to, to) - before.from
+            let each = all / (few + 1.0)
+            out[last - 1].to = before.from + each
+            out.append_move(even(line, i, k, before.from + each, before.from + all))
+        } else if next is .Some(j) {
+            // The line begins with them: they share the time of the first word that was heard.
+            let each = (voice[j].to - voice[j].from) / (few + 1.0)
+            out.append_move(even(line, i, k, voice[j].from, voice[j].to - each))
+            out.push(Said { text: line[k].clone(), from: voice[j].to - each, to: voice[j].to })
+            k += 1
+        }
+        i = k
+    }
+    out
+}
+
+/// The words from `first` up to `end` of a line, one after another in even times.
+priv fn even(line: Vec<str>, first: u64, end: u64, from: f64, to: f64) -> Vec<Said> {
+    let each = std.f64.max(to - from, 0.0) / std.num.max(end - first, 1).to_f64()
+    [Said { text: line[i].clone(), from: from + each * (i - first).to_f64(), to: from + each * (i - first + 1).to_f64(), guess: true } for i in first..end]
+}
+
+/// What the recording says from `from` on, for who sent a line that is not in it.
+priv fn heard_after(voice: Vec<Said>, from: f64, to: f64) -> str {
+    let words: Vec<str> = []
+    for w in voice { if w.from >= from && w.from < to { words.push(w.text.clone()) } }
+    short(words, 24)
+}

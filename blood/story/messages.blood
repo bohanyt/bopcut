@@ -1,0 +1,9 @@
+/// The message of this package. Times of a file are its seconds. `README.md` has the whole of it.
+namespace story
+
+pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
+    match name {
+        "make" => make(ask, p) catch { e => feature.refuses(e.why) },
+        _ => .Unknown,
+    }
+}

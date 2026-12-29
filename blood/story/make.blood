@@ -1,0 +1,614 @@
+/// Making the story: when each part begins, what is seen when, the captions, how loud everything is and where the music
+/// plays. Every time follows from the recording: nobody counts seconds.
+namespace story
+
+/// The loudness of speech, in LUFS, and of music under it.
+priv const VOICE_LEVEL: f64 = -16.0
+priv const MUSIC_LEVEL: f64 = -32.0
+/// How much softer music is where nobody could measure it, in decibels.
+priv const MUSIC_GUESS: f64 = -16.0
+/// A video that is too short for its place plays slower, down to this.
+priv const SLOWEST: f64 = 0.6
+/// An end of a real clip moves so far, in seconds, to where the word is over that it would cut.
+priv const TO_A_WORD: f64 = 0.8
+/// How long a text stays that nobody gave a time, in seconds.
+priv const TEXT_STAYS: f64 = 3.0
+/// Music fades so long where it stops and begins, and at the end, in seconds.
+priv const SONG_FADES: f64 = 0.3
+priv const SONG_ENDS: f64 = 1.5
+/// A shorter piece of music is none, in seconds.
+priv const LEAST_SONG: f64 = 0.5
+/// A short song that begins again and again does so at most this often.
+priv const MOST_PIECES: u64 = 400
+/// The colors of the captions of those who speak, but for the narrator.
+priv const COLORS: [str; 6] = ["#ffd60a", "#7ec8e3", "#ffb347", "#9be28f", "#ff9ecd", "#c3a6ff"]
+priv const NARRATOR: str = "narrator"
+
+/// Something that begins at a time: a picture, the place of one, or a real clip, which also has an end.
+priv struct Seen { start: tempo.Time, part: u64, show: Option<u64>, end: tempo.Time }
+
+/// A line that was found: its file, and its words there.
+priv struct Spoken { file: u64, heard: Heard }
+
+/// A loudness to be measured: one clip that plays only this. `of` is what they are measured together for.
+priv struct Sound { of: str, clip: project.Clip }
+
+/// The clips of a part as the script has them, without what a person moved, and the time it takes.
+priv struct Placed { clips: Vec<project.Clip>, from: tempo.Time, to: tempo.Time }
+
+/// `story.make`.
+priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let files = files_in(ask)
+    let wrongs = Wrongs {}
+    let story = read_story(ask, files, mut wrongs)?
+    let spoken = find_lines(ask, story, files, mut wrongs)
+    let notes: Vec<str> = []
+    trim_to_words(ask, mut story, files, mut notes)
+
+    let sounds = sounds_of(story, spoken, files)
+    let grid = p.settings.fps.grid()
+    let record = "story.${story.name}"
+    let (known, began) = record_in(p, record)
+    let (old, captions) = own_clips(s, story.name)
+    let at = grid.nearest(if story.start is .Some(x) { tempo.Time.seconds(x) } else if began is .Some(x) { x } else { rest_end(s, story.name) })
+
+    let used: Set<str> = Set.new()
+    for one in p.scenes { for place in one.track_places() { if one.track_at(place) is .Some(t) { for c in t.clips { let _ = used.insert(c.id.clone()) } } } }
+    let m = Making { name: story.name.clone(), over: story.over, grid, old, captions, known, used }
+    let frame = s.canvas ?? p.settings.canvas
+
+    // The voice and the real clips say how long everything takes.
+    let placed: Vec<Placed> = []
+    let owners: Vec<Vec<u64>> = []
+    let t = at
+    for i in 0..story.parts.len() {
+        let part = story.parts[i]
+        let from = t
+        let clips: Vec<project.Clip> = []
+        let mine: Vec<u64> = []
+        for (base, fresh) in backbone(story, i, spoken, files, grid, frame) {
+            let c = fresh.clone()
+            c.start = t
+            if story.level { c.params.set("volume", .Number(gain_for(ask, sounds, sound_name(story, i, spoken, files), VOICE_LEVEL) ?? 0.0)) }
+            let done = settle(mut m, base, move c, if part.clip.is_some() { PICTURES } else { VOICES })
+            for k in done.ids {
+                let own = m.out[k].clip.clone()
+                own.start = own.start.sub(done.moved)
+                t = t.max(grid.ceil(own.end()))
+                clips.push(move own)
+                mine.push(k)
+            }
+        }
+        placed.push(Placed { clips, from, to: t })
+        owners.push(mine)
+    }
+    let end = t
+
+    let seen = pictures_of(story, placed, spoken, grid)
+    let missing: Vec<str> = []
+    let black: Vec<(tempo.Time, tempo.Time)> = []
+    place_pictures(mut m, story, seen, files, frame, at, end, mut missing, mut black, mut wrongs)
+    if !wrongs.lines.is_empty() { fail told(wrongs) }
+    if story.level && !sounds.is_empty() && !feature.has(ask, "measured") { return measure_first(p, sounds) }
+
+    let kit = kit_for(ask, p, s, story)
+    place_texts(mut m, story, placed, spoken, kit, grid, end)?
+    if story.captions { place_captions(ask, mut m, s, story, owners, spoken, files, kit, mut notes)? }
+    if story.music is .Some(music) { place_music(ask, mut m, story, music, files, placed, sounds, at, end)? }
+    if m.out.is_empty() { fail no("Everything of this story was taken off the timeline by hand. Send it with \"over\":true to make all of it again.") }
+
+    let edits = animation.with_follows(p, laid(m, p, s.id, at)?)
+    let keep_for = recorded(m.keys, at)
+    let was = if p.data.get_view(record) is .Some(.Json(text)) { text.clone() } else { "" }
+    // Where nothing on the timeline changes there is nothing to undo.
+    if edits.is_empty() { fail no(SAME) }
+    if was != keep_for { edits.push(project.Edit.set_data(record, .Some(.Json(keep_for)))) }
+
+    let v = feature.Values.new()
+    v.text("name", story.name)
+    v.number("start", at.to_seconds())
+    v.number("end", end.to_seconds())
+    v.json("parts", "[${std.text.join(["[${sec(x.from)},${sec(x.to)}]" for x in placed], ",")}]")
+    if !missing.is_empty() { v.json("missing", "[${std.text.join(missing, ",")}]") }
+    if !black.is_empty() { v.json("nothingSeen", "[${std.text.join(["[${sec(x.0)},${sec(x.1)}]" for x in black], ",")}]") }
+    if !m.kept.is_empty() { v.json("kept", list_json(m.kept)) }
+    if !m.gone.is_empty() {
+        let some = [short(std.text.split_whitespace(x), 6) for x in m.gone]
+        some.truncate(12)
+        v.json("takenAway", list_json(some))
+        notes.push("Somebody took these off the timeline, so they stay away. \"over\":true brings them back, and undoes what was changed by hand.")
+    }
+    if !notes.is_empty() { v.text("note", std.text.join(notes, " ")) }
+    .Does { label: "Make a story", edits, values: v.done() }
+}
+
+/// Where everything else in the scene ends.
+priv fn rest_end(s: project.Scene, name: str) -> tempo.Time {
+    let end = tempo.Time.ZERO
+    for place in s.clips_where({ c => (c.params.text(OF) ?? "") != name }) { if s.clip_at(place) is .Some(c) { end = end.max(c.end()) } }
+    end
+}
+
+/// What the project keeps of a story: where it begins, and what it is made of, so that what somebody takes away stays away.
+priv fn recorded(keys: Vec<str>, at: tempo.Time) -> str {
+    let v = feature.Values.new()
+    v.whole("start", at.ticks)
+    v.json("keys", list_json(keys))
+    v.done()
+}
+
+priv fn record_in(p: project.Project, record: str) -> (Vec<str>, Option<tempo.Time>) {
+    let nothing: Option<tempo.Time> = .None
+    let .Some(.Json(text)) = p.data.get_view(record) else { return ([], nothing) }
+    let doc = std.json.Doc.parse(text) catch { _bad => return ([], nothing) }
+    let read = feature.texts(doc.root(), "keys") catch { _wrong => .None }
+    let ticks = feature.number(doc.root(), "start") catch { _wrong => .None }
+    let start: Option<tempo.Time> = if ticks is .Some(x) { .Some(tempo.Time.nearest(x).max(tempo.Time.ZERO)) } else { .None }
+    (read ?? [], start)
+}
+
+/// The file a part is spoken in.
+priv fn voice_of(story: Story, part: Part) -> Option<u64> { if part.voice.is_some() { part.voice } else { story.voice } }
+
+/// Looks for every line in its recording. What is not found is told, with what is said there.
+priv fn find_lines(ask: std.json.DocNode, story: Story, files: Vec<File>, mut w: Wrongs) -> Vec<Option<Spoken>> {
+    let out: Vec<Option<Spoken>> = [Option<Spoken>.None for _x in story.parts]
+    let done: Vec<u64> = []
+    for first in story.parts {
+        if first.words.is_empty() { continue }
+        let file = voice_of(story, first) ?? continue
+        if done.contains(file) { continue }
+        done.push(file)
+        let mine: Vec<u64> = [i for i in 0..story.parts.len() if !story.parts[i].words.is_empty() && voice_of(story, story.parts[i]) == .Some(file)]
+        let f = files[file]
+        let voice = said_in(ask, f.id)
+        if f.silent {
+            tell(mut w, "\"${f.id}\" has no sound, so nobody speaks in it. Send the recording of the narrator as \"voice\".")
+            continue
+        }
+        if voice.is_empty() {
+            // A recording of one line alone needs no words: it is that line.
+            if mine.len() == 1 && story.parts[mine[0]].voice.is_some() && f.length > 0.0 {
+                let words = story.parts[mine[0]].words
+                out[mine[0]] = .Some(Spoken { file, heard: Heard { spans: [Span { from: 0.0, to: f.length }], words: even(words, 0, words.len(), 0.0, f.length) } })
+                continue
+            }
+            tell(mut w, "Nobody has written down what is said in \"${f.id}\", so the lines can't be found in it. Send {\"do\":\"text.hear\",\"file\":\"${f.id}\"} while the editor is open, or its words with media.words, then this again.")
+            continue
+        }
+        let count: u64 = 0
+        for i in mine { count += story.parts[i].words.len() }
+        if count > MOST_PAIRS / voice.len() {
+            tell(mut w, "\"${f.id}\" has ${voice.len()} words, and these parts have ${count}: too many at once. Send the parts in two stories, each with a \"name\".")
+            continue
+        }
+        let heard = hear([story.parts[i].words.clone() for i in mine], voice)
+        let since = 0.0
+        for k in 0..mine.len() {
+            if heard[k] is .Some(one) {
+                out[mine[k]] = .Some(Spoken { file, heard: one.clone() })
+                since = one.spans[one.spans.len() - 1].to
+                continue
+            }
+            // Up to the next line that was found.
+            let until = 1000000.0
+            for j in k + 1..mine.len() { if heard[j] is .Some(next) { if until == 1000000.0 && next.spans[0].from > since { until = next.spans[0].from } } }
+            let there = heard_after(voice, since, until)
+            let what = if there.is_empty() { "Nothing else is said where it belongs" } else { "Where it belongs one hears: \"${there}\"" }
+            tell(mut w, "Part ${mine[k] + 1}: nobody says \"${short(story.parts[mine[k]].words, 12)}\" in \"${f.id}\". ${what}. Write the line as it is spoken, leave the part out, or give it its own \"voice\".")
+        }
+    }
+    out
+}
+
+/// Moves the ends of real clips off the words they would cut.
+priv fn trim_to_words(ask: std.json.DocNode, mut story: Story, files: Vec<File>, mut notes: Vec<str>) {
+    for i in 0..story.parts.len() {
+        let file = story.parts[i].clip ?? continue
+        let from = story.parts[i].from
+        let to = story.parts[i].to
+        for w in said_in(ask, files[file].id) {
+            if w.from < from && w.to > from {
+                let near = if from - w.from <= w.to - from { std.f64.max(w.from - 0.05, 0.0) } else { w.to }
+                if std.f64.abs(near - from) <= TO_A_WORD { story.parts[i].from = near }
+            }
+            if w.from < to && w.to > to {
+                let near = if w.to - to <= to - w.from { w.to + 0.05 } else { w.from }
+                if std.f64.abs(near - to) <= TO_A_WORD && near > story.parts[i].from { story.parts[i].to = if files[file].length > 0.0 { std.f64.min(near, files[file].length) } else { near } }
+            }
+        }
+        if story.parts[i].from != from || story.parts[i].to != to { notes.push("Part ${i + 1} plays from ${num(story.parts[i].from)} to ${num(story.parts[i].to)}, so that no word is cut.") }
+    }
+}
+
+/// The clips that carry a part: its line in the recording, or the real clip. Each with what it is found again by.
+priv fn backbone(story: Story, i: u64, spoken: Vec<Option<Spoken>>, files: Vec<File>, grid: tempo.Grid, frame: project.Size) -> Vec<(str, project.Clip)> {
+    let part = story.parts[i]
+    let out: Vec<(str, project.Clip)> = []
+    if part.clip is .Some(file) {
+        let f = files[file]
+        let c = part_of(f, false, part.from, part.to, grid)
+        c.id = "clip-${i + 1}"
+        c.name = f.name.clone()
+        if !part.whole { c = covering(c, f, frame, part.area) }
+        out.push(("clip ${f.id} ${num(part.from)}", move c))
+        return out
+    }
+    if spoken[i] is .Some(one) {
+        let f = files[one.file]
+        for x in one.heard.spans {
+            let c = part_of(f, true, x.from, x.to, grid)
+            c.id = "say-${i + 1}"
+            c.name = short(part.words, 6)
+            out.push(("say ${f.id} ${std.text.join(keys_of(part.words), " ")}", move c))
+        }
+    }
+    out
+}
+
+/// A clip of a part of a file, in whole frames: one more rather than a word cut short, as far as the file goes.
+priv fn part_of(f: File, is_heard: bool, from: f64, to: f64, grid: tempo.Grid) -> project.Clip {
+    let first = tempo.Time.seconds(from)
+    let length = grid.ceil(tempo.Time.seconds(to).sub(first)).max(grid.frame())
+    let content: project.Content = if is_heard { .Sound(f.id.clone()) } else { .Video(f.id.clone()) }
+    let c = project.Clip { id: "", content, duration: length, trim_start: first }
+    if f.length > 0.0 {
+        let all = tempo.Time.seconds(f.length)
+        c.source_duration = .Some(all)
+        if all.sub(first) < length { c.duration = grid.floor(all.sub(first)).max(tempo.Time.TICK) }
+    }
+    fit(mut c)
+    c
+}
+
+/// The picture covers the frame, around the box that matters when there is one.
+priv fn covering(c: project.Clip, f: File, frame: project.Size, area: Option<place.Area>) -> project.Clip {
+    if !(f.width >= 1.0 && f.height >= 1.0) { return c.clone() }
+    place.over_area(c, project.Size { width: f.width, height: f.height }, frame, .Whole, area ?? place.Area { point: (0.5, 0.5), only: (1.0, 1.0) })
+}
+
+/// When a moment of the recording is heard, by the clips of its part. One that was cut away is where the next begins.
+priv fn heard_at(clips: Vec<project.Clip>, w: Said) -> tempo.Time {
+    let middle = tempo.Time.seconds((w.from + w.to) / 2.0)
+    let next: Option<tempo.Time> = .None
+    let end = tempo.Time.ZERO
+    for c in clips {
+        let (from, to) = timeline.file_part(c)
+        if middle >= from && middle < to { return timeline.shown_time(c, tempo.Time.seconds(w.from).max(from)).max(c.start) }
+        if from > middle { next = .Some(if next is .Some(x) { x.min(c.start) } else { c.start }) }
+        end = end.max(c.end())
+    }
+    next ?? end
+}
+
+/// When each picture and each real clip begins.
+priv fn pictures_of(story: Story, placed: Vec<Placed>, spoken: Vec<Option<Spoken>>, grid: tempo.Grid) -> Vec<Seen> {
+    let out: Vec<Seen> = []
+    for i in 0..story.parts.len() {
+        let here = placed[i]
+        if here.clips.is_empty() { continue }
+        if story.parts[i].clip.is_some() {
+            out.push(Seen { start: here.from, part: i, show: .None, end: here.to })
+            continue
+        }
+        for k in 0..story.parts[i].shows.len() {
+            if !story.parts[i].shows[k].text.is_empty() { continue }
+            out.push(Seen { start: show_start(story.parts[i].shows[k], here, spoken[i], grid), part: i, show: .Some(k), end: here.to })
+        }
+    }
+    out
+}
+
+priv fn show_start(show: Show, here: Placed, spoken: Option<Spoken>, grid: tempo.Grid) -> tempo.Time {
+    let word = show.word ?? return here.from
+    let .Some(one) = spoken else { return here.from }
+    if word == 0 || word >= one.heard.words.len() { return here.from }
+    grid.floor(heard_at(here.clips, one.heard.words[word])).max(here.from)
+}
+
+/// Pictures for the lines: each stays until the next one or a real clip comes.
+priv fn place_pictures(mut m: Making, story: Story, seen: Vec<Seen>, files: Vec<File>, frame: project.Size, begin: tempo.Time, end: tempo.Time, mut missing: Vec<str>, mut black: Vec<(tempo.Time, tempo.Time)>, mut w: Wrongs) {
+    // Up to here something is seen.
+    let shown = begin
+    for i in 0..seen.len() {
+        let x = seen[i]
+        if x.start.sub(shown) >= m.grid.frame() { black.push((shown, x.start)) }
+        let k = x.show ?? {
+            shown = x.end
+            continue
+        }
+        let until = if i + 1 < seen.len() { seen[i + 1].start } else { end }
+        shown = until
+        let show = story.parts[x.part].shows[k]
+        let at = "Part ${x.part + 1}: "
+        let long = until.sub(x.start)
+        if !show.need.is_empty() {
+            let v = feature.Values.new()
+            v.text("need", show.need)
+            v.number("start", x.start.to_seconds())
+            v.number("duration", long.to_seconds())
+            missing.push(v.done())
+            continue
+        }
+        let f = files[show.file ?? continue]
+        if long < m.grid.frame() {
+            tell(mut w, "${at}\"${f.id}\" would be seen for no time, because the next one comes on the same word. Send another \"when\".")
+            continue
+        }
+        let c = project.Clip { id: "show-${x.part + 1}", content: .Image(f.id.clone()), start: x.start, duration: long, name: f.name.clone() }
+        if f.kind == "video" {
+            c = part_of(f, false, show.from, show.from + long.to_seconds(), m.grid)
+            c.id = "show-${x.part + 1}"
+            c.name = f.name.clone()
+            c.start = x.start
+            c.params.set("muted", .Flag(true))
+            let there = f.length - show.from
+            if f.length > 0.0 && there < long.to_seconds() {
+                let rate = there / long.to_seconds()
+                if rate < SLOWEST {
+                    tell(mut w, "${at}\"${f.id}\" has ${num(std.f64.max(there, 0.0))} s from ${num(show.from)} on, and is seen for ${sec(long)} s. Send ${if show.from > 0.0 { "a smaller \"from\", " } else { "" }}a longer file, or another one after it with \"when\".")
+                    continue
+                }
+                c.retime = timeline.stored_speed(project.Retime { rate: rate * 0.999 })
+            }
+            c.duration = long
+            fit(mut c)
+        }
+        if !show.whole { c = covering(c, f, frame, show.area) }
+        let _ = settle(mut m, "show ${f.id}", move c, PICTURES)
+    }
+    if end.sub(shown) >= m.grid.frame() { black.push((shown, end)) }
+}
+
+/// What the package `text` needs to make captions and texts: a project with the frame, the saved styles and nothing on it.
+priv struct Kit { p: project.Project, more: Vec<(str, str)> }
+
+priv fn kit_for(ask: std.json.DocNode, p: project.Project, s: project.Scene, story: Story) -> Kit {
+    let bare = project.Project { metadata: project.Metadata { id: "story" }, settings: p.settings.clone(), scenes: [], current_scene: "story", data: p.data.clone() }
+    bare.scenes.push(project.Scene { id: "story", is_main: true, canvas: s.canvas.clone(), tracks: project.Tracks { main: project.Track { id: "main", kind: .Video } } })
+    let more: Vec<(str, str)> = []
+    for key in ["library", "packs", "fonts"] { if ask.get(key) is .Some(x) { more.push((key.clone(), x.encode())) } }
+    Kit { p: bare, more }
+}
+
+/// Has the package `text` make clips. Nothing when it finds nothing to show.
+priv fn written(kit: Kit, name: str, move v: feature.Values, on: Option<project.Clip>) -> Vec<project.Clip> fails { No } {
+    for x in kit.more { v.json(x.0, x.1) }
+    let p = kit.p.clone()
+    if on is .Some(c) { p.scenes[0].tracks.main.clips.push(c.clone()) }
+    let doc = std.json.Doc.parse(v.done()) catch { _bad => fail no("The words of this story could not be read.") }
+    let reply = text.call(name, doc.root(), "", p)
+    let out: Vec<project.Clip> = []
+    match move reply {
+        .Does { edits, .. } => { for e in edits { if e is .In { edit: .InsertClip { clip, .. }, .. } { out.push(clip.view().to_owned()) } } },
+        .Refuses { why } => if !why.starts_with("None of these words") { fail no(why) },
+        _ => {}
+    }
+    out
+}
+
+/// The texts over the pictures.
+priv fn place_texts(mut m: Making, story: Story, placed: Vec<Placed>, spoken: Vec<Option<Spoken>>, kit: Kit, grid: tempo.Grid, end: tempo.Time) fails { No } {
+    let all: Vec<(u64, u64, tempo.Time)> = []
+    for i in 0..story.parts.len() {
+        if placed[i].clips.is_empty() { continue }
+        for k in 0..story.parts[i].shows.len() { if !story.parts[i].shows[k].text.is_empty() { all.push((i, k, show_start(story.parts[i].shows[k], placed[i], spoken[i], grid))) } }
+    }
+    for n in 0..all.len() {
+        let (i, k, start) = all[n]
+        let show = story.parts[i].shows[k]
+        // Not over what comes after its line, unless somebody says how long.
+        let until = if show.long is .Some(x) { start.add(tempo.Time.seconds(x)) } else { start.add(tempo.Time.seconds(TEXT_STAYS)).min(placed[i].to.max(start.add(tempo.Time.seconds(1.0)))) }
+        until = until.min(end)
+        if n + 1 < all.len() && all[n + 1].2 > start { until = until.min(all[n + 1].2) }
+        let long = until.sub(start).max(grid.frame())
+        let v = feature.Values.new()
+        v.text("text", show.text)
+        v.json("start", "0")
+        v.number("duration", std.f64.max(long.to_seconds(), 0.001))
+        if !show.style.is_empty() { v.text("style", show.style) }
+        for c in written(kit, "title", move v, .None)? {
+            let own = c.clone()
+            own.id = "text-${i + 1}"
+            own.start = start
+            own.duration = long
+            let _ = settle(mut m, "text ${show.text}", move own, TEXTS)
+        }
+    }
+}
+
+/// Captions of everything that is said, each speaker in a color.
+priv fn place_captions(ask: std.json.DocNode, mut m: Making, s: project.Scene, story: Story, owners: Vec<Vec<u64>>, spoken: Vec<Option<Spoken>>, files: Vec<File>, kit: Kit, mut notes: Vec<str>) fails { No } {
+    let people: Vec<str> = []
+    let guessed: Vec<str> = []
+    for i in 0..story.parts.len() {
+        if owners[i].is_empty() { continue }
+        let part = story.parts[i]
+        let lines: Vec<(str, Vec<Said>)> = []
+        if part.clip is .Some(file) {
+            let (found, is_guess) = lines_in_clip(ask, part, files[file])
+            lines = found
+            if is_guess { guessed.push("${i + 1}") }
+            if lines.is_empty() { notes.push("Part ${i + 1} has no captions: nobody has written down what is said in \"${files[file].id}\". Send \"said\", as [{\"who\":\"Ann\",\"says\":\"we go tonight\"}].") }
+        } else if spoken[i] is .Some(one) { lines.push((NARRATOR.clone(), one.heard.words.clone())) }
+        for k in owners[i] {
+            let owner = m.out[k].clip.clone()
+            // Captions that somebody else made of it stay, and there are no others.
+            if is_shut(s, owner) || !s.clips_where({ c => c.links.caption_of == .Some(owner.id) && c.params.get_view(OF).is_none() }).is_empty() { continue }
+            let said = std.text.join([std.text.join([w.text.clone() for w in x.1], " ") for x in lines], " / ")
+            let same = if s.clip(owner.id) is .Some(was) { was.params.text(SAID) == .Some(said) } else { false }
+            m.out[k].clip.params.set(SAID, .Text(said))
+            let made: Vec<project.Clip> = []
+            for (who, words) in lines {
+                if words.is_empty() { continue }
+                let v = feature.Values.new()
+                v.text("clip", owner.id)
+                v.json("words", "[${std.text.join(["[${feature.quoted(w.text)},${num(w.from)},${num(w.to)}]" for w in words], ",")}]")
+                let color = color_for(story, who, mut people)
+                if !color.is_empty() { v.text("color", color) }
+                if !story.style.is_empty() { v.text("style", story.style) }
+                if story.count is .Some(n) { v.number("count", n) }
+                made.append_move(written(kit, "caption", move v, .Some(owner))?)
+            }
+            made.sort_by({ a, b => a.start.cmp(b.start) })
+            // Each is gone when the next one comes, also when somebody else says that.
+            for n in 0..made.len() {
+                let c = made[n].clone()
+                if n + 1 < made.len() && c.end() > made[n + 1].start { c.duration = made[n + 1].start.sub(c.start) }
+                if c.duration < m.grid.frame() { continue }
+                settle_caption(mut m, s, owner, move c, same)
+            }
+        }
+    }
+    if !guessed.is_empty() { notes.push("When each word is said is a guess in part ${std.text.join(guessed, ", ")}: these words were not heard there.") }
+}
+
+/// The color somebody's captions have: the one that was sent, or the next that is free. The narrator's are as the style is.
+priv fn color_for(story: Story, who: str, mut people: Vec<str>) -> str {
+    let name = who.lower()
+    for x in story.colors { if x.0 == name { return x.1.clone() } }
+    if name == NARRATOR { return "" }
+    let at = people.find_index({ x => x == name }) ?? people.len()
+    if at == people.len() { people.push(name) }
+    COLORS[at % COLORS.len()].clone()
+}
+
+/// What is said in a real clip and by whom, with the times of the words. Lines that were not heard there, as those in
+/// another language, share the time in which somebody speaks: that is a guess.
+priv fn lines_in_clip(ask: std.json.DocNode, part: Part, f: File) -> (Vec<(str, Vec<Said>)>, bool) {
+    let voice = [w.clone() for w in said_in(ask, f.id) if (w.from + w.to) / 2.0 >= part.from && (w.from + w.to) / 2.0 < part.to]
+    let out: Vec<(str, Vec<Said>)> = []
+    if part.said.is_empty() {
+        if !voice.is_empty() { out.push(("", voice)) }
+        return (out, false)
+    }
+    if !voice.is_empty() {
+        let heard = hear([x.words.clone() for x in part.said], voice)
+        if heard.all({ x => x.is_some() }) {
+            for i in 0..heard.len() { if heard[i] is .Some(one) { out.push((part.said[i].who.clone(), one.words.clone())) } }
+            return (out, false)
+        }
+    }
+    let from = if voice.is_empty() { part.from } else { std.f64.max(voice[0].from, part.from) }
+    let to = if voice.is_empty() { part.to } else { std.f64.min(voice[voice.len() - 1].to, part.to) }
+    let count: u64 = 0
+    for x in part.said { count += x.words.len() }
+    let each = std.f64.max(to - from, 0.0) / std.num.max(count, 1).to_f64()
+    let at = from
+    for x in part.said {
+        let end = at + each * x.words.len().to_f64()
+        out.push((x.who.clone(), even(x.words, 0, x.words.len(), at, end)))
+        at = end
+    }
+    (out, true)
+}
+
+/// Music under everything but the real clips. It stops where one begins, and after it goes on where it was.
+priv fn place_music(ask: std.json.DocNode, mut m: Making, story: Story, music: Music, files: Vec<File>, placed: Vec<Placed>, sounds: Vec<Sound>, at: tempo.Time, end: tempo.Time) fails { No } {
+    let f = files[music.file]
+    let length = grid_seconds(m, f.length)
+    if f.length > 0.0 && f.length - music.from < LEAST_SONG { fail no("Nothing was placed. Music: \"${f.id}\" is ${num(f.length)} s long. Send a smaller \"from\".") }
+    let gain = MUSIC_GUESS
+    if story.level { gain = gain_for(ask, sounds, "music", MUSIC_LEVEL) ?? MUSIC_GUESS }
+    gain = std.f64.round(std.f64.clamp(gain + music.louder, -60.0, 20.0) * 100.0) / 100.0
+    // Where nobody else plays.
+    let free: Vec<(tempo.Time, tempo.Time)> = []
+    let from = at
+    for i in 0..placed.len() {
+        if story.parts[i].clip.is_none() || placed[i].clips.is_empty() { continue }
+        if placed[i].from > from { free.push((from, placed[i].from)) }
+        from = placed[i].to
+    }
+    if end > from { free.push((from, end)) }
+    let least = tempo.Time.seconds(LEAST_SONG)
+    let pos = tempo.Time.seconds(music.from)
+    let pieces: u64 = 0
+    for (first, last) in free {
+        let t = first
+        while last.sub(t) >= least {
+            // At its end it begins again.
+            if f.length > 0.0 && length.sub(pos) < least.add(m.grid.frame()) { pos = tempo.Time.ZERO }
+            let long = if f.length > 0.0 { m.grid.floor(last.sub(t).min(length.sub(pos))) } else { last.sub(t) }
+            if long < least || pieces >= MOST_PIECES { break }
+            pieces += 1
+            let c = project.Clip { id: "music", content: .Sound(f.id.clone()), start: t, duration: long, trim_start: pos, name: f.name.clone() }
+            if f.length > 0.0 { c.source_duration = .Some(tempo.Time.seconds(f.length)) }
+            fit(mut c)
+            let half = long.to_seconds() / 2.0
+            c.params.set("volume", .Number(gain))
+            c.params.set("fadeIn", .Number(if t == at { 0.0 } else { std.f64.min(SONG_FADES, half) }))
+            c.params.set("fadeOut", .Number(std.f64.min(if t.add(long) >= end { SONG_ENDS } else { SONG_FADES }, half)))
+            let _ = settle(mut m, "music ${f.id}", move c, SONGS)
+            pos = pos.add(long)
+            t = t.add(long)
+        }
+    }
+}
+
+priv fn grid_seconds(m: Making, seconds: f64) -> tempo.Time { m.grid.floor(tempo.Time.seconds(seconds)) }
+
+/// What the loudness of a part is measured as: one recording of the narrator keeps one volume, a real clip has its own.
+priv fn sound_name(story: Story, i: u64, spoken: Vec<Option<Spoken>>, files: Vec<File>) -> str {
+    if story.parts[i].clip.is_some() { return "clip-${i + 1}" }
+    if spoken[i] is .Some(one) { return "voice ${files[one.file].id}" }
+    ""
+}
+
+/// Everything whose loudness has to be known: the lines of each recording, each real clip, and the music.
+priv fn sounds_of(story: Story, spoken: Vec<Option<Spoken>>, files: Vec<File>) -> Vec<Sound> {
+    let out: Vec<Sound> = []
+    let grid = tempo.Rate.AT_30.grid()
+    for i in 0..story.parts.len() {
+        let of = sound_name(story, i, spoken, files)
+        if story.parts[i].clip is .Some(file) { if !files[file].silent && story.parts[i].to > story.parts[i].from { out.push(Sound { of, clip: part_of(files[file], true, story.parts[i].from, story.parts[i].to, grid) }) } }
+        if spoken[i] is .Some(one) { for x in one.heard.spans { out.push(Sound { of: of.clone(), clip: part_of(files[one.file], true, x.from, x.to, grid) }) } }
+    }
+    if story.music is .Some(music) {
+        let f = files[music.file]
+        if !f.silent && f.length > music.from { out.push(Sound { of: "music", clip: part_of(f, true, music.from, std.f64.min(f.length, music.from + 300.0), grid) }) }
+    }
+    let t = tempo.Time.ZERO
+    for i in 0..out.len() {
+        out[i].clip.id = "sound-${i + 1}"
+        out[i].clip.start = t
+        t = t.add(out[i].clip.duration)
+    }
+    out
+}
+
+/// Asks for the loudness of these, as a small project of their own: the clips of the story are not there yet.
+priv fn measure_first(p: project.Project, sounds: Vec<Sound>) -> feature.Reply {
+    let track = project.Track { id: "sounds", kind: .Audio, clips: [x.clip.clone() for x in sounds] }
+    let alone = project.Project { metadata: project.Metadata { id: "story" }, settings: p.settings.clone(), scenes: [], current_scene: "story" }
+    alone.scenes.push(project.Scene { id: "story", is_main: true, tracks: project.Tracks { main: project.Track { id: "main", kind: .Video }, audio: [move track] } })
+    let v = feature.Values.new()
+    v.json("needs", list_json(["measured"]))
+    v.json("clips", list_json([x.clip.id.clone() for x in sounds]))
+    v.text("project", project.save(alone))
+    // Where nobody can measure, everything plays as it was recorded, and the answer says so.
+    v.flag("optional", true)
+    feature.says(v)
+}
+
+/// How many decibels bring these to `target`. Nothing when they are silent, or nobody measured them.
+priv fn gain_for(ask: std.json.DocNode, sounds: Vec<Sound>, of: str, target: f64) -> Option<f64> {
+    let all = ask.get("measured") ?? return .None
+    if !all.is_object() { return .None }
+    let power = 0.0
+    let seconds = 0.0
+    for x in sounds {
+        if x.of != of { continue }
+        let one = all.get(x.clip.id) ?? continue
+        if !one.is_object() { continue }
+        let read = feature.number(one, "lufs") catch { _wrong => .None }
+        let lufs = read ?? continue
+        if !(lufs > -70.0 && lufs < 20.0) { continue }
+        let long = x.clip.duration.to_seconds()
+        power += long * std.f64.pow(10.0, lufs / 10.0)
+        seconds += long
+    }
+    if !(power > 0.0 && seconds > 0.0) { return .None }
+    let level = 10.0 * std.f64.ln(power / seconds) / std.f64.ln(10.0)
+    .Some(std.f64.round(std.f64.clamp(target - level, -60.0, 20.0) * 100.0) / 100.0)
+}
