@@ -24,6 +24,7 @@ import { keepFound } from "./finding.js";
 import { fillNeeds } from "./needs.js";
 import { keepEar } from "./sound/ear.js";
 import { addPreview } from "./preview.js";
+import { keepProjectPicture } from "./project-picture.js";
 import {
 	addFiles,
 	offerSaves,
@@ -45,6 +46,7 @@ tellFiles();
 fillNeeds();
 keepFound();
 keepEar();
+keepProjectPicture(player);
 
 let texts = [];
 onFrame(({ runs }) => {
