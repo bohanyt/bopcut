@@ -722,6 +722,8 @@ test("newer files from a folder take the place of the old ones", TIME, async (t)
 	assert.notEqual(of("logo").path, old);
 	assert.equal(await readFile(of("logo").path, "utf8"), "another picture");
 	assert.ok(of("logo").copied);
+	// The answer does not wait for the old one to be gone from the disk.
+	for (let i = 0; i < 60 && (await files.copies("renew")).length > 1; i++) await new Promise((done) => setTimeout(done, 50));
 	assert.deepEqual(await files.copies("renew"), [of("logo").path.split("/").at(-1)]);
 
 	// Two of one name: the folder tells which is meant, and nothing is guessed when it doesn't.
