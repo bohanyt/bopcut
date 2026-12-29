@@ -509,6 +509,17 @@ export default async function (first, check, { steps }) {
 		equal(`${wav.name.split(".").at(-1)}, ${wav.codec_name}, ${wav.sample_rate}, ${wav.channels}`, "wav, pcm_s16le, 48000, 2", "the sound");
 		if (Math.abs(wav.long - 6) > 0.05) throw Error(`the sound is ${wav.long} s long`);
 		equal(texts, "0:00 The beginning\n0:02 The blue one", "the chapters");
+		// Only what lies between In and Out. The same key at the same place takes a mark off again.
+		const marks = async () => {
+			for (const [at, key] of [[1000, "i"], [3000, "o"]]) {
+				await page.seek(at);
+				await page.key(key);
+			}
+		};
+		await marks();
+		const part = await exported([["Format", "wav"], ["Part", "marks"]]);
+		if (Math.abs(part.long - 2) > 0.05) throw Error(`two seconds of the sound are ${part.long} s long`);
+		await marks();
 		const gif = await exported([["Format", "gif"]]);
 		equal(`${gif.name.split(".").at(-1)}, ${gif.codec_name}`, "gif, gif", "the GIF");
 		if (Math.abs(gif.long - 6) > 0.3) throw Error(`the GIF is ${gif.long} s long`);

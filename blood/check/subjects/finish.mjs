@@ -137,7 +137,7 @@ export default async function (page, check, { steps }) {
 		await page.seek(3000);
 		await page.press("Transitions", "#tabs").catch(() => page.press("Effects", "#tabs"));
 		for (const kind of ["crossfade", "wipe"]) {
-			await tab.locator(`#bin .tile[data-key="cut:${kind}"]`).click();
+			await tab.locator(`#bin .tile[data-key="cut:${kind}"]`).dblclick();
 			await page.wait();
 			const now = await parts();
 			if (now.length !== 1 || !now[0].endsWith(`~${kind}`)) throw Error(`after ${kind}: ${now} (${await note()})`);
@@ -145,18 +145,6 @@ export default async function (page, check, { steps }) {
 		await page.key("Control+z");
 		await page.key("Control+z");
 		equal(JSON.stringify(JSON.parse(await saved()).scenes), JSON.stringify(JSON.parse(before).scenes), "the project after two undos");
-	});
-
-	await check("the export window offers the part from In to Out", async () => {
-		await page.openProject(SAMPLE);
-		await page.seek(5000);
-		await page.key("i");
-		await page.seek(7000);
-		await page.key("o");
-		await page.press("Export", "#head");
-		await tab.locator("option", { hasText: "In to Out" }).first().waitFor({ state: "attached", timeout: 8000 });
-		await page.look("part");
-		await page.press("Close");
 	});
 
 	await check("the selected text is kept as a template, and stands in the list with a name", async () => {
