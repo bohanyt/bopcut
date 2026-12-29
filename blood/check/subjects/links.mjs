@@ -113,6 +113,25 @@ export default async function (page, check, { steps }) {
 		equal((await files("Big_ day_ 1-10")).length, 1, "files of this part");
 	});
 
+	await check("a part is picked where most people wrote in the chat, from 25 seconds before", async () => {
+		await pastes(`${SITE}/long`, "Big: day?");
+		await page.press("Read what is said", "#links");
+		await window.locator(".parts input").waitFor({ timeout: 15000 });
+		// The one list takes the place of the other.
+		await page.press("Busiest chat moments", "#links");
+		const moment = window.locator('.parts ul[aria-label="Busiest chat moments"] button');
+		await moment.waitFor({ timeout: 15000 });
+		equal(await window.locator(".parts input").count(), 0, "searches of the list before");
+		equal((await moment.locator("span").allTextContents()).join("; "), "1:01; Wow · what a goal; 3 people", "when, what they wrote, and how many");
+		equal(await tab.evaluate(() => document.activeElement.closest(".parts") !== null), true, "the list has the focus");
+		await page.key("Enter");
+		equal(await window.locator('[name="from"]').inputValue(), "0:36", "where the part begins");
+		equal(await window.locator('[name="to"]').inputValue(), "1:04", "where it ends");
+		await page.look("chat");
+		await page.press("Fetch", "#links");
+		await arrived("Big_ day_ 36-64");
+	});
+
 	await check("a video without captions says so", async () => {
 		await pastes(`${SITE}/clip`, "Clip");
 		equal(await window.locator(".ways").textContent(), "This video has no captions to read", "what it says");
@@ -198,6 +217,15 @@ export default async function (page, check, { steps }) {
 			await pastes(`${SITE}/long`, "Big: day?");
 			await page.press(say("Read what is said", "Baca yang diucapkan"), "#links");
 			await window.locator(".parts li button").nth(1).click();
+		}),
+	);
+
+	await check("the moments of a chat, in both languages and sizes", () =>
+		page.pictures("chat", "#links", async (say) => {
+			await tab.evaluate(() => document.getElementById("surface").focus());
+			await pastes(`${SITE}/long`, "Big: day?");
+			await page.press(say("Busiest chat moments", "Momen chat teramai"), "#links");
+			await window.locator(".parts li button").first().click();
 		}),
 	);
 

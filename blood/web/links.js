@@ -4,7 +4,7 @@
 import { corner } from "./aside.js";
 import { report, send, wake } from "./bridge.js";
 import { takeTicket } from "./bin.js";
-import { clock, saidList } from "./link-parts.js";
+import { chatList, clock, saidList } from "./link-parts.js";
 import { media } from "./media.js";
 import { askMedia, isShared } from "./projects.js";
 import { sign } from "./signs.js";
@@ -194,7 +194,7 @@ function linksWindow() {
 	};
 
 	/** What can be fetched of it. */
-	function offer(url, { title, by, duration = 0, live, long, captions }) {
+	function offer(url, { title, by, duration = 0, live, long, captions, chat }) {
 		link = { url, title: title || url, live, duration };
 		about.replaceChildren(make("strong", { textContent: link.title }), ` ${[by, live ? say("live now", "sedang live") : duration > 0 && clock(duration)].filter(Boolean).join(" · ")}`);
 		if (live) {
@@ -218,6 +218,7 @@ function linksWindow() {
 					? way(say("Read what is said", "Baca yang diucapkan"), { do: "said", url, person: true }, ({ said }) => saidList(said, takePart))
 					: make("span", { className: "quiet", textContent: say("This video has no captions to read", "Video ini tidak punya caption untuk dibaca") }),
 			);
+			if (chat) ways.append(way(say("Busiest chat moments", "Momen chat teramai"), { do: "chat", url, person: true }, ({ busy }) => chatList(busy, takePart)));
 		}
 		go.hidden = false;
 		go.focus();

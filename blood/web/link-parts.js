@@ -94,3 +94,24 @@ export function saidList(lines, take) {
 	});
 	return [seek, none, list];
 }
+
+/** So many seconds before a flood of messages the part begins: people write after they saw it. */
+const BEFORE = 25;
+
+/** Where the most people wrote at once, as `[{ from, to, people, said }]`. A press gives `take` its seconds, with what came before. */
+export function chatList(moments, take) {
+	if (!moments.length) return [make("p", { textContent: say("The chat was calm all the time", "Chat-nya tenang terus") })];
+	const hint = make("p", { textContent: say(`A part begins ${BEFORE} s before, when it happened`, `Potongannya mulai ${BEFORE} detik sebelumnya, waktu kejadiannya`) });
+	const rows = moments.map(({ from, to, people, said }) => {
+		const many = make("span", { className: "side", textContent: say(`${people} people`, `${people} orang`) });
+		return { from, to, ...rowOf(from, said.join(" · "), [many]) };
+	});
+	const list = make("ul", { ariaLabel: say("Busiest chat moments", "Momen chat teramai") }, ...rows.map(({ item }) => item));
+	for (const { from, to, button } of rows)
+		button.addEventListener("click", () => {
+			for (const one of rows) one.button.ariaPressed = String(one.button === button);
+			take(from - BEFORE, to);
+		});
+	walk(list);
+	return [hint, list];
+}

@@ -13,7 +13,8 @@
 //                                        where the server can't read the file itself (no ffprobe);
 //                                        `for=mask` says it is the mask of a cutout, `for=plate` what is behind a box
 //   POST      {prefix}/{project}         a message of the package `media`, as {"do":"add","path":"…"}:
-//                                        add, found, rename, remove, list, words, said, link, fetch, search
+//                                        add, found, rename, remove, list, words, said, link, fetch, search,
+//                                        chat
 //                                        (media/README.md). What is still being fetched from a link is
 //                                        answered with 202 and { ok: true, fetching: { part, left, bytes } }:
 //                                        a share, seconds and bytes, each where it is known. The same
@@ -65,7 +66,7 @@ const SPARE = 256 * 1024 * 1024;
 const LARGEST = 32 * 1024 * 1024;
 /** How long the rest of a refused file is read before the connection is cut. */
 const LINGER = 3000;
-const MESSAGES = ["add", "found", "rename", "remove", "list", "words", "said", "still", "fetch", "link", "search", "renew"];
+const MESSAGES = ["add", "found", "rename", "remove", "list", "words", "said", "still", "fetch", "link", "search", "chat", "renew"];
 const TYPES = {
 	mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm", mkv: "video/x-matroska",
 	mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", ogg: "audio/ogg", opus: "audio/ogg", flac: "audio/flac",
