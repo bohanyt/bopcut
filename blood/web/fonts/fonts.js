@@ -61,6 +61,7 @@ export class Fonts {
 		}
 		for (const [id, one] of now) {
 			if (this.#own.has(id)) continue;
+			// The name as it is, "20th Century" too: the browser puts the quotes itself, and any here would be part of it.
 			const face = new FontFace(one.family, `url(${JSON.stringify(one.url)})`, { weight: [one.weight ?? 400].flat().join(" "), style: one.italic ? "italic" : "normal", display: "swap" });
 			this.#set.add(face);
 			this.#own.set(id, { family: one.family, face, is: JSON.stringify(one) });

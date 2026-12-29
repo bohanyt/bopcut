@@ -1,6 +1,18 @@
 // The names a file may have on every system, by the same rule as the package `media` (media/names.blood): Windows
 // refuses some letters and some whole names. For what the server names itself.
 
+/**
+ * Letters nobody sees, or that turn the ones around them. What holds an emoji together stays: the joiner between two
+ * pictures, and one sign after a letter that says how it is drawn.
+ */
+const HIDDEN = /(?!(?<=\p{ExtPict}[\ufe0f\p{EMod}]?)\u200d\p{ExtPict}|(?<=[^\s\p{C}\p{DI}])\p{VS})[\p{Cf}\p{DI}]/gu;
+
+/** A text from outside without them. */
+export const shown = (text) => String(text).toWellFormed().replace(HIDDEN, "");
+
+/** A text from outside as one line of at most `most` characters that says all it holds; "" for what is no text. */
+export const line = (value, most) => (typeof value === "string" ? [...shown(value).replace(/[\s\p{Cc}]+/gu, " ").trim()].slice(0, most).join("").trim() : "");
+
 /** Whether Windows keeps this name for a device, with any ending: "nul.txt" is one of them. */
 export const isDevice = (name) => /^\s*(con|prn|aux|nul|com[1-9]|lpt[1-9])\s*(\.|$)/i.test(name);
 

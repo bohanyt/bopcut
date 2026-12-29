@@ -340,14 +340,16 @@ export function mediaHandler(agents, { prefix = "/media" } = {}) {
 			if (id === undefined) {
 				const gone = new Set(files.gone(bin));
 				const small = await smallOf(agents, project, all.filter(({ id }) => !gone.has(id)));
+				agents.packs?.readForPage();
 				const fonts = (agents.packs?.fonts() ?? []).map(({ path: _, pack: _pack, ...font }) => font);
 				say(response, 200, { ok: true, files: all.map((file) => shown(file, gone, small)), ...(fonts.length && { fonts }) });
 				return true;
 			}
 			if (id.startsWith("pack~")) {
 				const font = agents.packs?.fonts().find((one) => one.id === id);
-				if (!font) return no(404, "gone", "There is no such font in the packs.");
-				await sendFile(request, response, font.path);
+				const path = font && agents.packs.still(font);
+				if (!path) return no(404, "gone", "There is no such font in the packs.");
+				await sendFile(request, response, path);
 				return true;
 			}
 			// Who began to read a light copy goes on with it, though its full version is there.

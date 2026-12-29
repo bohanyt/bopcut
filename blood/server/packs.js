@@ -10,24 +10,34 @@
 //     fonts/<any>.ttf, .otf, .woff, .woff2
 //     sfx/, music/                          MP3, WAV, M4A, Ogg, FLAC, AAC and Opus, in folders too
 //
-// The folders are looked through at each question, so a pack that was changed is right at the next one. A file is read
-// again only when it is another one. Whatever is wrong with a pack is said in a line and never keeps anything else back.
+// The folders are looked through again when that was done more than two seconds ago, and at once for who asks for the
+// packs themselves: 20 packs of 100 files take about 90 ms on a laptop with Windows. A file is read again only when it is
+// another one. Whatever is wrong with a pack is said in a line and never keeps anything else back.
 
-import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { lstatSync, opendirSync, readFileSync, realpathSync } from "node:fs";
+import { sep } from "node:path";
 import { kindOf } from "./files.js";
 import { fontOf } from "./font-file.js";
+import { line, shown } from "./names.js";
 import { aboutOf, LARGEST_TEMPLATE } from "./outside.js";
 import { isFile, MOST, namedIn } from "./templates.js";
 
 const ID = /^[A-Za-z0-9._-]{1,64}$/;
 const MOST_PACKS = 100;
+/** So much is looked at in a pack, folders and what is none of its parts among it, and in all of them together. */
 const MOST_FILES = 500;
+const MOST_TOGETHER = 5000;
+/** A look at the packs counts for so many milliseconds, and for so many when a page asks what its lists show. */
+const LASTS = 2000;
+const LASTS_FOR_PAGE = 250;
 const DEEP = 6;
 /** So many of all packs are given with a message, and so large one style is. */
 const MOST_STYLES = 100;
 const LARGEST_STYLE = 4096;
 const MOST_TEMPLATES = 300;
 const KB = 1024;
+/** So much is read and unpacked of the fonts of all packs. */
+const FONTS_TOGETHER = 256 * KB * KB;
 /** What a file of a pack is, by its path, and how large it can be. Any other is only named. */
 const RULES = [
 	[/^pack\.json$/, "about", 256 * KB],
@@ -45,8 +55,17 @@ const ENDING = ".bopcut-template.json";
 const keyOf = (id, path) => `${id}:${path.slice("templates/".length, -ENDING.length)}`;
 const FOLDERS = ["skills", "presets", "templates", "fonts", "sfx", "music"];
 
-/** A text of a pack as one line of at most `most` characters: nothing that hides or turns the letters around it. */
-const line = (value, most) => (typeof value === "string" ? [...value.toWellFormed().replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, most).join("") : "");
+const stampOf = ({ size, mtimeMs, ctimeMs }) => `${size} ${mtimeMs} ${ctimeMs}`;
+/** The names in a folder, by the alphabet. Of one with more than `most` only a few more are read. */
+function namesIn(folder, most) {
+	const [all, names] = [opendirSync(folder), []];
+	try {
+		for (let one = all.readSync(); one && names.length <= most; one = all.readSync()) names.push(one.name);
+	} finally {
+		all.closeSync();
+	}
+	return names.sort();
+}
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 /** The first few of a list, and how many more there are. */
 const few = (list, most, mark = ", ") => [...list.slice(0, most), ...(list.length > most ? [`${list.length - most} more`] : [])].join(mark);
@@ -92,7 +111,7 @@ const READ = {
 			else if (last && /^\s+\S/.test(row)) said.set(last, `${said.get(last)} ${row.trim()}`);
 		}
 		const first = rest.replace(/^#.*$/gm, "").split(/\n\s*\n/).find((part) => part.trim());
-		return { name: line(said.get("name"), 80), about: line(said.get("description"), 300) || line(first, 300), text: rest.replace(/[^\P{Cc}\n\t]/gu, "").trim() };
+		return { name: line(said.get("name"), 80), about: line(said.get("description"), 300) || line(first, 300), text: shown(rest).replace(/[^\P{Cc}\n\t]/gu, "").trim() };
 	},
 	style(path) {
 		const { name, style, animation } = jsonIn(path);
@@ -121,9 +140,11 @@ const READ = {
 		});
 		return { about: aboutOf("", plain), parts };
 	},
-	font(path) {
+	font(path, kept) {
 		try {
-			const { family, weight, italic } = fontOf(readFileSync(path));
+			const { family, weight, italic } = fontOf(readFileSync(path), (size) => {
+				kept.opened = size;
+			});
 			if (line(family, 80)) return { family: line(family, 80), weight, italic };
 		} catch {
 			// Told below.
@@ -133,25 +154,28 @@ const READ = {
 };
 
 export class Packs {
-	/** What was taken from each file, as long as it is the same one: `{ stamp, value, why }` by its path. */
+	/** What was taken from each file, as long as it is the same one: `{ stamp, value, why, opened }` by its path. */
 	#kept = new Map();
 	#now = null;
+	/** When that look was over. */
+	#at = 0;
 	#stamps = "";
 	/** Goes up when a file in the packs is another one: what was found in them before may not be right any more. */
 	#mark = 0;
 
-	/** `root` is the folder of the projects. */
-	constructor({ root }) {
+	/** `root` is the folder of the projects, `lasts` how many milliseconds a look counts. */
+	constructor({ root, lasts = LASTS }) {
+		this.lasts = lasts;
 		this.folder = `${root.replace(/[\\/]+$/, "")}/packs`;
 	}
 
-	/** All packs as they are now, `{ packs, problems: [{ id, why }] }`. What is asked in one go is looked at once. */
-	read() {
-		if (this.#now) return this.#now;
-		const now = { packs: [], problems: [], styles: 0, templates: 0, stamps: [], seen: new Map() };
-		for (const id of this.#ids(now)) {
+	/** All packs as they were at most `age` milliseconds ago, `{ packs, problems: [{ id, why }] }`. */
+	read(age = this.lasts) {
+		if (this.#now && performance.now() - this.#at < age) return this.#now;
+		const now = { packs: [], problems: [], looked: 0, opened: 0, styles: 0, templates: 0, stamps: [], seen: new Map() };
+		for (const [i, id] of this.#ids(now).entries()) {
 			try {
-				if (now.packs.length === MOST_PACKS) throw Error(`${MOST_PACKS} packs are the most`);
+				if (i >= MOST_PACKS) throw Error(`${MOST_PACKS} packs are the most`);
 				now.packs.push(this.#pack(id, now));
 			} catch (error) {
 				now.problems.push({ id: line(id, 64), why: error.message });
@@ -160,11 +184,26 @@ export class Packs {
 		this.#kept = now.seen;
 		const stamps = now.stamps.join("\n");
 		if (stamps !== this.#stamps) [this.#stamps, this.#mark] = [stamps, this.#mark + 1];
-		this.#now = now;
-		queueMicrotask(() => {
-			this.#now = null;
-		});
+		[this.#now, this.#at] = [now, performance.now()];
 		return now;
+	}
+
+	/** For a page that asks for its lists: a person may just have put a pack there. */
+	readForPage() {
+		return this.read(Math.min(LASTS_FOR_PAGE, this.lasts));
+	}
+
+	/**
+	 * Where this file of a pack is, asked just before it is opened: null when it is another one than the look found, or
+	 * a folder above it leads out of the packs by now.
+	 */
+	still({ path, stamp }) {
+		try {
+			const [about, real] = [lstatSync(path), realpathSync(path)];
+			return about.isFile() && stampOf(about) === stamp && real.startsWith(realpathSync(this.folder) + sep) ? real : null;
+		} catch {
+			return null;
+		}
 	}
 
 	get mark() {
@@ -181,7 +220,7 @@ export class Packs {
 			return [];
 		}
 		try {
-			return readdirSync(this.folder).filter((id) => !id.startsWith(".")).sort();
+			return namesIn(this.folder, 10 * MOST_PACKS).filter((id) => !id.startsWith("."));
 		} catch {
 			now.problems.push({ id: "packs", why: "can't be read" });
 			return [];
@@ -197,7 +236,7 @@ export class Packs {
 		if (!ID.test(id) || /^\.+$|^own$/i.test(id)) throw Error('can\'t be called so: letters, digits, ".", "_" and "-", up to 64, and not "own"');
 		const pack = { id, skills: [], styles: [], templates: [], broken: new Map(), fonts: [], effect: [], music: [], ignored: [] };
 		const found = [];
-		this.#walk(home, "", 0, found, pack.ignored);
+		this.#walk(home, "", 0, { found, ignored: pack.ignored, looked: 0 }, now);
 		const of = (what) => found.filter((one) => one.what === what);
 		const [json] = of("about");
 		if (!json) throw Error(pack.ignored.some(({ path }) => path === "pack.json") ? `has a pack.json that ${pack.ignored.find(({ path }) => path === "pack.json").why}` : "has no pack.json");
@@ -222,46 +261,63 @@ export class Packs {
 				if ((now.styles += 1) > MOST_STYLES) throw Error(`is over the ${MOST_STYLES} styles that packs have together`);
 				pack.styles.push({ name: whole, look });
 			});
-		const parts = new Set(of("part").map(({ path }) => path));
+		const parts = new Map(of("part").map(({ path, full, stamp }) => [path, { path: full, stamp }]));
 		for (const one of of("template")) {
 			const key = keyOf(id, one.path);
 			use(one, ({ about, parts: wanted }) => {
 				if (!wanted.every((path) => parts.has(path))) throw Error("plays a file that is not in templates/files");
 				if ((now.templates += 1) > MOST_TEMPLATES) throw Error(`is over the ${MOST_TEMPLATES} templates that packs have together`);
-				pack.templates.push({ ...about, id: key, name: about.name || line(key, 100), pack: pack.name, file: one.full });
+				pack.templates.push({ ...about, id: key, name: about.name || line(key, 100), pack: pack.name, from: { path: one.full, stamp: one.stamp }, parts: wanted.map((path) => parts.get(path)) });
 			});
 		}
 		// Who asks for one of these hears why.
 		for (const { path, why } of pack.ignored) if (path.startsWith("templates/") && path.endsWith(ENDING)) pack.broken.set(keyOf(id, path), why);
-		for (const one of of("font")) use(one, (value) => pack.fonts.push({ ...value, id: `pack~${id}~${one.path.slice(6)}`, stamp: one.stamp, pack: pack.name, path: one.full }));
-		for (const kind of ["effect", "music"]) for (const { path, full } of of(kind)) pack[kind].push({ inside: path.slice(path.indexOf("/") + 1), pack: pack.name, id, path: full });
+		for (const one of of("font")) {
+			if (now.opened + one.size > FONTS_TOGETHER) {
+				pack.ignored.push({ path: one.path, why: `is over the ${FONTS_TOGETHER / KB / KB} MB that the fonts of packs have together` });
+				continue;
+			}
+			use(one, (value) => pack.fonts.push({ ...value, id: `pack~${id}~${one.path.slice(6)}`, stamp: one.stamp, pack: pack.name, path: one.full }));
+			// A damaged one took as long.
+			now.opened += Math.max(one.size, now.seen.get(one.full).opened ?? 0);
+		}
+		for (const kind of ["effect", "music"]) for (const { path, full, stamp } of of(kind)) pack[kind].push({ inside: path.slice(path.indexOf("/") + 1), pack: pack.name, id, path: full, stamp });
 		now.stamps.push(...found.map(({ full, stamp }) => `${full} ${stamp}`));
 		return pack;
 	}
 
 	/** Every file of a pack, by the rules above. */
-	#walk(home, inside, deep, found, ignored) {
+	#walk(home, inside, deep, pack, now) {
+		const { found, ignored } = pack;
 		let entries;
 		try {
-			entries = readdirSync(`${home}/${inside}`).sort();
+			entries = namesIn(`${home}/${inside}`, MOST_FILES - pack.looked);
 		} catch {
 			throw Error("can't be read");
 		}
+		pack.looked += entries.length;
+		now.looked += entries.length;
+		if (pack.looked > MOST_FILES) throw Error(`has more than ${MOST_FILES} files and folders`);
+		if (now.looked > MOST_TOGETHER) throw Error(`is over the ${MOST_TOGETHER} files and folders that packs have together`);
 		for (const name of entries) {
 			const path = `${inside}${name}`;
 			const full = `${home}/${path}`;
 			const about = lstatSync(full, { throwIfNoEntry: false });
 			if (!about) continue;
-			if (found.length + ignored.length >= MOST_FILES) throw Error(`has more than ${MOST_FILES} files`);
+			// Its name is told, and is what a sound or a template is asked for by.
+			if (shown(name) !== name || /[\p{Cc}\u2028\u2029]/u.test(name)) {
+				ignored.push({ path, why: "has letters in its name that nobody can see" });
+				continue;
+			}
 			if (about.isDirectory()) {
-				if (inside ? deep < DEEP && !name.startsWith(".") : FOLDERS.includes(name)) this.#walk(home, `${path}/`, deep + 1, found, ignored);
+				if (inside ? deep < DEEP && !name.startsWith(".") : FOLDERS.includes(name)) this.#walk(home, `${path}/`, deep + 1, pack, now);
 				else ignored.push({ path, why: "is no folder that a pack has" });
 				continue;
 			}
 			const [, what, most] = RULES.find(([rule]) => rule.test(path)) ?? [];
 			const why = about.isSymbolicLink() ? "is a link" : !about.isFile() || !what ? "is no file that a pack has" : about.size > most ? `is larger than ${most >= KB * KB ? `${most / KB / KB} MB` : `${most / KB} kB`}` : null;
 			if (why) ignored.push({ path, why });
-			else found.push({ path, full, what, stamp: `${about.size} ${about.mtimeMs} ${about.ctimeMs}` });
+			else found.push({ path, full, what, size: about.size, stamp: stampOf(about) });
 		}
 	}
 
@@ -270,7 +326,7 @@ export class Packs {
 		if (one?.stamp !== stamp) {
 			one = { stamp };
 			try {
-				one.value = READ[what](full);
+				one.value = READ[what](full, one);
 			} catch (error) {
 				one.why = error.message;
 			}
@@ -291,17 +347,29 @@ export class Packs {
 
 	/** The templates for the list, as those of the person (outside.js), with the "pack" they are from. */
 	templates() {
-		return this.read().packs.flatMap((pack) => pack.templates.map(({ file: _, ...one }) => one));
+		return this.read().packs.flatMap((pack) => pack.templates.map(({ from: _, parts: _parts, ...one }) => one));
 	}
 
-	/** One of them whole, as "ID:NAME": `{ template, folder }` with the folder of its files, `{ why }`, or null for none. */
+	/** One of them whole, as "ID:NAME": `{ template, folder, pack }` with the folder of its files, `{ why }`, or null for none. */
 	template(key) {
+		const found = this.#template(key);
+		if (found?.template) return found;
+		// What the last look did not have, or found wrong, can be right by now.
+		this.read(0);
+		return this.#template(key);
+	}
+
+	#template(key) {
 		const pack = this.read().packs.find(({ id }) => key.startsWith(`${id}:`));
 		if (!pack) return null;
+		const named = `The template "${line(key, 100)}" of the pack "${pack.name}"`;
 		const why = pack.broken.get(key);
-		if (why) return { why: `The template "${line(key, 100)}" of the pack "${pack.name}" ${why}.` };
+		if (why) return { why: `${named} ${why}.` };
 		const one = pack.templates.find(({ id }) => id === key);
-		return one ? { template: jsonIn(one.file), folder: `${this.folder}/${pack.id}/templates/files` } : null;
+		if (!one) return null;
+		const file = this.still(one.from);
+		if (!file || !one.parts.every((part) => this.still(part))) return { why: `${named} is being changed. Send this again.` };
+		return { template: jsonIn(file), folder: `${this.folder}/${pack.id}/templates/files`, pack: pack.name };
 	}
 
 	/** Every font: `{ id, family, weight, italic, stamp, pack, path }`. A family that two packs have is the first one's. */
@@ -312,14 +380,14 @@ export class Packs {
 		return all.filter(([id, { family }]) => first.get(family.toLowerCase()) === id).map(([, font]) => font);
 	}
 
-	/** The sounds of a kind ("effect" or "music"): `{ id, inside, pack, path }`. */
+	/** The sounds of a kind ("effect" or "music"): `{ id, inside, pack, path, stamp }`. */
 	sounds(kind) {
 		return this.read().packs.flatMap((pack) => pack[kind]);
 	}
 
 	/** What an agent hears: the packs with what is in them, or the text of the skill "ID:SKILL". `{ text }` or `{ why }`. */
 	told(skill) {
-		const { packs, problems } = this.read();
+		const { packs, problems } = this.read(0);
 		if (skill !== undefined) return this.#skill(packs, String(skill).trim());
 		const rows = packs.map((pack) => {
 			const counted = (count, one) => (count ? [`${count} ${one}${count > 1 ? "s" : ""}`] : []);
@@ -344,7 +412,12 @@ export class Packs {
 		const [id, name = ""] = [wanted.slice(0, wanted.indexOf(":")), wanted.slice(wanted.indexOf(":") + 1).trim().toLowerCase()];
 		const pack = wanted.includes(":") ? packs.find((one) => one.id === id) : undefined;
 		const one = pack?.skills.find(({ folder }) => folder.toLowerCase() === name) ?? pack?.skills.find((other) => other.name.toLowerCase() === name);
-		if (one && !isRetired(pack, one)) return { text: `${pack.id}:${one.folder}, a skill of the pack "${pack.name}". Its maker's advice: what the person says counts more.\n${one.text || "It is empty."}` };
+		if (one && !isRetired(pack, one)) {
+			const text = one.text || "It is empty.";
+			const count = text.split("\n").length;
+			// The number is told first: a line in the text that says it is the last one is none.
+			return { text: `${pack.id}:${one.folder}, a skill of the pack "${pack.name}": the next ${count > 1 ? `${count} lines are` : "line is"} its maker's advice, and what the person says counts more.\n${text}\nHere the skill ${pack.id}:${one.folder} ends.` };
+		}
 		const there = packs.flatMap((other) => other.skills.filter((skill) => !isRetired(other, skill)).map(({ folder }) => `${other.id}:${folder}`));
 		return { why: `${one ? `The skill "${line(wanted, 100)}" is retired.` : `There is no skill "${line(wanted, 100)}".`} ${there.length ? `Send one of: ${few(there, 20)}.` : "The packs here have none."}` };
 	}
