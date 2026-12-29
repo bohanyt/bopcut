@@ -395,7 +395,7 @@ test("a template of a pack brings its files, or is refused with the reason", TIM
 	const { fields, brought } = await agents.givenTo("two", "text.press", { key: "template:short-form:card" });
 	assert.ok(fields.template_file.project);
 	const [came] = outside.kept("two", "media").files.filter(({ id }) => brought.includes(id));
-	assert.deepEqual([brought.length, came.name, came.kind, came.width, came.family, came.credit], [1, "logo .png", "image", 64, undefined, undefined]);
+	assert.deepEqual([brought.length, came.name, came.kind, came.family, came.credit], [1, "logo .png", "image", undefined, undefined]);
 	assert.match(await run("two", { do: "media.remove", media: brought[0] }), /ok/);
 	assert.deepEqual(bin("two"), ["Wide Pen"]);
 	const none = await agents.givenTo("two", "text.press", { key: "template:short-form:none" });

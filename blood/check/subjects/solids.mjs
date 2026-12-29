@@ -31,6 +31,12 @@ export default async function (page, check, { steps }) {
 		await page.click(box.x + box.width / 2, box.y + box.height / 2);
 	};
 	const inTab = (name) => page.press(name, "#title");
+	const unfold = async (name) => {
+		const one = tab.locator("#settings button.more", { hasText: name }).first();
+		await one.scrollIntoViewIfNeeded();
+		if ((await one.getAttribute("aria-expanded")) !== "true") await one.click();
+		await page.wait();
+	};
 	const field = async (label, value) => {
 		const input = tab.locator(`#settings .row:has(.name:text-is("${label}")) input:not([type="range"])`).first();
 		await input.scrollIntoViewIfNeeded();
@@ -64,7 +70,7 @@ export default async function (page, check, { steps }) {
 		await inTab("3D");
 		await field("Scale", 2);
 		await field("Rotation Y", 35);
-		await page.press("Camera", "#settings");
+		await unfold("Camera");
 		await field("Look at X", 0.5);
 		const { params } = await model();
 		near(params.modelScale, 2, "its size");
@@ -75,7 +81,7 @@ export default async function (page, check, { steps }) {
 	await check("a ready-made motion is put on it, and undone", async () => {
 		const box = await page.clip((await model()).name);
 		await page.click(box.x + box.width / 4, RULER);
-		await page.press("Ready-made motions", "#settings");
+		await unfold("Ready-made motions");
 		await page.press("Wave", "#settings");
 		await page.wait();
 		const moved = async () => Object.keys((await model()).animations ?? {}).filter((key) => key.startsWith("part."));

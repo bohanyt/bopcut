@@ -43,9 +43,11 @@ function plainPicture([red, green, blue]) {
 	return bmp;
 }
 
+const ANTON = new URL("../../web/fonts/anton-400-latin.woff2", import.meta.url);
+
 /** The editor's Anton as a font of another name with as many letters, as somebody else's file would come (.woff2). */
 function antonAs(name) {
-	const font = fs.readFileSync(new URL("../../web/fonts/anton-400-latin.woff2", import.meta.url));
+	const font = fs.readFileSync(ANTON);
 	const size = font.readUInt32BE(20);
 	// The tables are packed as one piece, after a list whose length nobody says.
 	let [at, tables] = [47, Buffer.alloc(0)];
@@ -443,7 +445,7 @@ export default async function (page, check, { steps }) {
 		const sha = createHash("sha256").update(picture).digest("hex");
 		// The text package can't place it: it has no scenes.
 		const logo = { about: { name: "Logo" }, project: { scenes: "none", mediaId: "logo" }, files: { logo: { sha, ending: ".bmp", name: "Kit logo.bmp", kind: "image" } } };
-		for (const [path, bytes] of [["pack.json", '{"name":"Poster kit"}'], ["fonts/brand.woff2", antonAs("3 (B)")], ["fonts/anton.woff2", antonAs("Anton")], ["presets/loud.json", '{"name":"Loud","style":{"fontFamily":"3 (B)","color":"#ff8800"}}'], ["templates/logo.bopcut-template.json", JSON.stringify(logo)], [`templates/files/${sha}.bmp`, picture]]) {
+		for (const [path, bytes] of [["pack.json", '{"name":"Poster kit"}'], ["fonts/brand.woff2", antonAs("3 (B)")], ["fonts/anton.woff2", fs.readFileSync(ANTON)], ["presets/loud.json", '{"name":"Loud","style":{"fontFamily":"3 (B)","color":"#ff8800"}}'], ["templates/logo.bopcut-template.json", JSON.stringify(logo)], [`templates/files/${sha}.bmp`, picture]]) {
 			fs.mkdirSync(`${steps.root}/packs/poster/${path.replace(/[^/]*$/, "")}`, { recursive: true });
 			fs.writeFileSync(`${steps.root}/packs/poster/${path}`, bytes);
 		}
