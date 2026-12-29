@@ -70,6 +70,14 @@ try {
 		t.check(wrongTwo === 0, "two clips of one file at once, one forward and one backward", `${wrongTwo} of 48 wrong, ${JSON.stringify(two.stats)} ${two.notes.join(" ")}`);
 	});
 
+	await part("clips that share", async () => {
+		const steps = 12;
+		const shared = await tab.evaluate((x) => window.check.shared(x), { name: "steady.mp4", steps });
+		const wrong = shared.frames.filter(([time, n]) => n !== steadily(time)).length;
+		const [together, apart] = [shared.open.slice(0, 2 * steps), shared.open.slice(2 * steps)];
+		t.check(wrong === 0 && together.every((n) => n === 1) && apart.every((n) => n === 2) && shared.stats.lookups === 2, "clips at one moment of a file have one decoder, and the one that stays goes on with it", `${wrong} wrong of ${shared.frames.length}, open: ${shared.open.join("")}, ${JSON.stringify(shared.stats)} ${shared.notes.join(" ")}`);
+	});
+
 	// Playing by the clock: how far the picture is behind the time.
 	for (const [rate, from, least, by] of [[1, 0.2, 0.9, 1], [2, 0.2, 0.85, 2], [-1, 2.6, 0.6, 3]]) {
 		await part(`playing at ${rate} times`, async () => {

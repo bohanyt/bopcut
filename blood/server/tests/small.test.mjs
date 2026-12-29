@@ -227,6 +227,11 @@ test("a page hears of the small copy of a large video, and reads it beside the o
 	assert.deepEqual([told, await list()], [[["films", "files"]], [["large", true], ["usual", undefined]]]);
 	const part = await fetch(`${url}/large?light=1`, { headers: { range: "bytes=0-4" } });
 	assert.deepEqual([part.status, await part.text(), part.headers.get("content-type"), Boolean(part.headers.get("etag"))], [206, "small", "video/mp4", true]);
+	// Each use is noted at the file: who reads it in parts goes on all the same.
+	await new Promise((done) => setTimeout(done, 20));
+	const more = await fetch(`${url}/large?light=1`, { headers: { range: "bytes=1-2", "if-match": part.headers.get("etag") } });
+	assert.deepEqual([more.status, await more.text()], [206, "ma"]);
+	assert.equal((await fetch(`${url}/large?light=1`, { headers: { "if-match": '"another"' } })).status, 412);
 	assert.equal(await (await fetch(`${url}/large`)).text(), "the original");
 	assert.equal((await fetch(`${url}/usual?light=1`)).status, 404);
 	assert.equal((await post({ do: "small", pause: -1 })).ok, false);

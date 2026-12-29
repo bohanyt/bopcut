@@ -13,7 +13,7 @@ export const PLAIN = "Arial";
 /** A font that has not come after so many milliseconds counts as one that can't come. */
 const LONGEST = 30_000;
 /** Fonts that come with Windows, macOS, Android or Linux: those a computer has are offered on it. */
-const USUAL = ["Arial Black", "Avenir Next", "Bahnschrift", "Calibri", "Cambria", "Comic Sans MS", "Consolas", "Courier New", "DejaVu Sans", "Futura", "Georgia", "Helvetica Neue", "Impact", "Noto Sans", "Roboto", "Segoe UI", "Tahoma", "Times New Roman", "Trebuchet MS", "Verdana"];
+export const USUAL = ["Arial Black", "Avenir Next", "Bahnschrift", "Calibri", "Cambria", "Comic Sans MS", "Consolas", "Courier New", "DejaVu Sans", "Futura", "Georgia", "Helvetica Neue", "Impact", "Noto Sans", "Roboto", "Segoe UI", "Tahoma", "Times New Roman", "Trebuchet MS", "Verdana"];
 /** Letters whose widths differ in any two fonts. */
 const PROBE = "mmMWQ@il1.,agRS";
 

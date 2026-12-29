@@ -7,14 +7,16 @@
 //   --data FOLDER    the data folder of this editor, as app.js takes it
 //   --copy           copies the files of the projects; without it they get a second name, which takes no room
 //   --use            leaves the files where they are and uses them there
-//   --rules FOLDER   where else a PREFERENCES.md lies, what you wrote for agents; can be given several times
+//   --rules FOLDER   where else a PREFERENCES.md lies, what you wrote for agents, or a folder "fonts"; can be given
+//                    several times
 //   --core FILE      the module of the editor; without it the one of this folder
 //   --help           this
 //
 // FOLDER is the data folder of the other editor, the one with "projects" in it. Nothing in it is written: it goes on
 // working as before, and the two editors never write one file.
 // Its PREFERENCES.md become rules of yours, a line each: those in FOLDER, and in the folders AGENT_PREFS and
-// AGENT_WORKSPACE when they are set. The same text again adds nothing.
+// AGENT_WORKSPACE when they are set. The same text again adds nothing. Your own fonts are looked for in "fonts" of the
+// same folders, and those a project uses come along with it.
 
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -22,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { Files } from "../server/files.js";
 import { Outside } from "../server/outside.js";
-import { examine, preferencesIn, projectsIn, said, takeOver, takePreferences } from "../server/takeover.js";
+import { examine, fontsIn, preferencesIn, projectsIn, said, takeOver, takePreferences } from "../server/takeover.js";
 import { loadWants } from "../server/wants.js";
 import { Host } from "../web/host/host.js";
 import { compile } from "../web/host/module.js";
@@ -40,6 +42,7 @@ export async function run({ from, data, rules = [], ids = [], all = false, how =
 	const outside = new Outside({ root });
 	const files = new Files({ root, outside });
 	const there = await projectsIn(from);
+	const fonts = await fontsIn(from, rules);
 	for (const id of ids) if (!there.includes(id)) throw Error(`There is no project "${id}" in ${from}.`);
 	const count = { looked: 0, clean: 0, done: 0, failed: 0 };
 	const asked = ids.length ? ids : there;
@@ -47,9 +50,9 @@ export async function run({ from, data, rules = [], ids = [], all = false, how =
 	const [clean, others] = [[], []];
 	const many = asked.length > MANY;
 	for (const id of asked) {
-		const one = await examine({ data: from, id, root, makeHost });
+		const one = await examine({ data: from, id, root, makeHost, fonts });
 		const lines = said(one);
-		const isClean = !one.refused && !one.missing.length && !one.unknown.length && !one.changes.length;
+		const isClean = !one.refused && !one.missing.length && !one.unknown.length && !one.unfound.length && !one.changes.length;
 		count.looked += 1;
 		if (isClean) count.clean += 1;
 		const failed = count.failed;

@@ -2,11 +2,11 @@
 //   CORE_WASM=path/to/core-check.wasm node --test blood/server/tests/takeover.test.mjs
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import { unpacked } from "../bundle.js";
-import { differences, examine, projectsIn, said, takeOver } from "../takeover.js";
+import { differences, examine, fontsIn, projectsIn, said, takeOver } from "../takeover.js";
 import { fileText, makeHost, REAL, tempRoot } from "./setup.mjs";
 
 const TIME = { timeout: 120000, skip: REAL ? false : "needs the real module: set CORE_WASM" };
@@ -99,6 +99,34 @@ test("what would be lost is said before: a missing file, an effect nobody draws 
 	assert.equal(broken.refused, "its file is damaged");
 	await assert.rejects(takeOver(broken, { root, facts }), /can't come over: its file is damaged/);
 	assert.deepEqual(await readdir(root), []);
+});
+
+test("the person's own fonts come along with the projects that use them", TIME, async (t) => {
+	const text = (id, startTime, fontFamily) => ({ id, type: "text", name: id, startTime, duration: 120000, trimStart: 0, trimEnd: 0, params: { content: id, fontFamily } });
+	const { data, id } = await present(t, (project) => project.scenes[0].tracks.overlay.push({ id: "words", type: "text", name: "Words", hidden: false, elements: [text("one", 0, "anton"), text("two", 120000, "Lost Pen"), text("three", 240000, "Arial")] }));
+	const work = (await tempRoot(t)).replaceAll("\\", "/");
+	const root = (await tempRoot(t)).replaceAll("\\", "/");
+	await mkdir(`${work}/fonts`);
+	await mkdir(`${data}/packs/mine/fonts`, { recursive: true });
+	const shipped = (name) => new URL(`../../web/fonts/${name}`, import.meta.url);
+	await copyFile(shipped("anton-400-latin.woff2"), `${work}/fonts/my pen.woff2`);
+	await copyFile(shipped("bebas-neue-400-latin.woff2"), `${data}/packs/mine/fonts/other.woff2`);
+	await writeFile(`${work}/fonts/broken.ttf`, "no font");
+	await writeFile(`${work}/fonts/README.md`, "about them");
+	const fonts = await fontsIn(data, [work]);
+	assert.deepEqual(fonts.map(({ family }) => family).sort(), ["Anton", "Bebas Neue"]);
+	const one = await examine({ data, id, root, makeHost, fonts });
+	assert.deepEqual(one.files.filter(({ kind }) => kind === "font").map(({ name }) => name), ["my pen.woff2"], "only what its texts use, in any letters");
+	assert.deepEqual(one.unfound, ["Lost Pen"]);
+	assert.match(said(one).join("\n"), /FONT NOT FOUND: "Lost Pen"\. Its texts are drawn in another one/);
+	assert.doesNotMatch(said(one).join("\n"), /nothing is lost/);
+	const about = async (path) => (path.endsWith(".woff2") ? { kind: "font", family: "Anton", weight: 400, italic: false, bytes: 4 } : facts(path));
+	await takeOver(one, { root, facts: about, how: "use" });
+	const [font] = JSON.parse(await readFile(`${root}/${id}/kept/media.json`, "utf8")).files.filter(({ kind }) => kind === "font");
+	assert.deepEqual([font.path, font.family, font.copied], [`${root}/${id}/media/my pen.woff2`, "Anton", true]);
+	assert.deepEqual(await readFile(font.path), await readFile(shipped("anton-400-latin.woff2")), "a copy, also when the other files stay where they are");
+	const without = await examine({ data, id, root: await tempRoot(t), makeHost });
+	assert.deepEqual(without.unfound, ["Lost Pen"], "the editor has the other one itself");
 });
 
 /** A folder as the file the other editor saves of it: a tar archive with its list last. */

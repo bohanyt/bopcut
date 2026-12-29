@@ -53,7 +53,7 @@ export function binParts([bring, , hint, missing]) {
 	if (canOpenFolders()) parts.push({ kind: "button", key: "folder", label: say("Open folder", "Buka folder") });
 	if (isShared()) parts.push({ kind: "field", key: "link", label: "Link", side: "" });
 	const inFolders = folderParts();
-	if (tiles.length + inFolders.length > MANY) parts.push({ kind: "search", key: "search" });
+	if (tiles.length + inFolders.length > MANY) parts.push({ kind: "search", key: "search", label: say("Search", "Cari") });
 	if (tiles.length) parts.push(...tiles);
 	else if (!inFolders.length) parts.push({ kind: "text", key: "hint", label: hint, side: "empty" });
 	return [...parts, ...inFolders];

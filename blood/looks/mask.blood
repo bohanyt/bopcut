@@ -214,7 +214,7 @@ priv const BLENDS: [str; 17] = ["normal", "multiply", "screen", "overlay", "dark
 
 priv fn blend(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     let names = std.text.join([x.clone() for x in BLENDS], ", ")
-    let sent = animation.field_text(ask, "blend")? ?? fail animation.stop("Send \"blend\" with one of: ${names}.")
+    let sent = animation.field_text(ask, "blend")? ?? fail animation.stop(if feature.has(ask, "opacity") { "How much a clip lets through is another operation: looks.opacity with \"clip\" and \"opacity\"." } else { "Send \"blend\" with one of: ${names}." })
     let mode = if sent == "add" || sent == "linear-dodge" { "plus-lighter" } else { sent.clone() }
     if !BLENDS.any({ x => x == mode }) { fail animation.stop("There is no blend mode \"${sent}\". Send one of: ${names}.") }
     set_own(ask, p, "Blend clips", "blendMode", .Text(mode), .Text("normal"))?

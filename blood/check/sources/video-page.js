@@ -121,6 +121,26 @@ report.two = ({ name, steps }) =>
 		})(),
 	);
 
+/** Two clips that show the same moment of a file in every frame, the second one alone after `steps`, and then apart. */
+report.shared = ({ name, steps }) =>
+	limited(
+		(async () => {
+			const videos = new Videos({ address, exact: true });
+			const out = [];
+			const open = [];
+			for (let i = 0; i < 3 * steps; i++) {
+				const time = i / 30;
+				const asks = i < steps ? [["a", name, time], ["b", name, time]] : i < 2 * steps ? [["b", name, time]] : [["b", name, time], ["c", name, time - 0.5]];
+				const got = await exactly(videos, asks);
+				got.forEach((source, n) => out.push([asks[n][2], source ? number(source) : null]));
+				open.push(videos.stats.open);
+			}
+			const result = { frames: out, open, stats: { ...videos.stats }, notes: videos.notes.map((n) => n.problem) };
+			videos.close();
+			return result;
+		})(),
+	);
+
 /** Plays for `seconds` by the clock, `rate` seconds of the file for each: what showed when. */
 report.play = ({ name, from, seconds, rate, pace = "still" }) =>
 	limited(

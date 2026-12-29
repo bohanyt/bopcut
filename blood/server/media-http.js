@@ -190,13 +190,16 @@ async function doSmall(response, { small, rooms, files, outside }, project, { on
 /** The name of a file's bytes: another one when they are others. */
 const tagOf = (about) => `"${about.ino.toString(36)}-${about.size.toString(36)}-${about.mtimeNs.toString(36)}"`;
 
-/** Sends a file, whole or the part that is asked for. */
-export async function sendFile(request, response, path) {
+/** The same of a small copy. Its time says when it was used last, so it changes while somebody reads it: its bytes never do. */
+const smallTagOf = (about) => `"${about.ino.toString(36)}-${about.size.toString(36)}-small"`;
+
+/** Sends a file, whole or the part that is asked for. `tagged` gives the name of its bytes. */
+export async function sendFile(request, response, path, tagged = tagOf) {
 	const file = await open(path, "r");
 	try {
 		const about = await file.stat({ bigint: true });
 		const size = Number(about.size);
-		const tag = tagOf(about);
+		const tag = tagged(about);
 		const { range, "if-match": match, "if-none-match": noneMatch, "if-range": ifRange } = request.headers;
 		const headers = { etag: tag, "accept-ranges": "bytes" };
 		if (match !== undefined && !names(match, tag, false)) return refuse(response, 412, "changed", "The file has changed since.", headers);
@@ -359,7 +362,7 @@ export function mediaHandler(agents, { prefix = "/media" } = {}) {
 			if (!real) return no(403, "closed", `"${file.name}" lies outside the folders that are opened.`);
 			const at = isSmall ? isLarge(file) && (await agents.small?.ready(real)) : real;
 			if (!at) return no(404, "none", `"${file.name}" has no small copy.`);
-			await sendFile(request, response, at);
+			await sendFile(request, response, at, isSmall ? smallTagOf : tagOf);
 		} catch (error) {
 			if (response.headersSent) response.destroy();
 			else if (error?.name === "Refusal") refuse(response, error.status ?? 404, error.status ? error.kind : "gone", error.message);

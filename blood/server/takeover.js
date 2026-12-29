@@ -8,7 +8,10 @@
 import { randomUUID } from "node:crypto";
 import { copyFile, link, mkdir, readdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { basename, extname, resolve } from "node:path";
+import { PLAIN, USUAL } from "../web/fonts/fonts.js";
+import { SHIPPED } from "../web/fonts/list.js";
 import { kindOf } from "./files.js";
+import { fontOf, LARGEST_FONT } from "./font-file.js";
 import { originalChanged, makeProject } from "./store.js";
 import { emptyProject } from "./agents.js";
 import { Refusal } from "./refusal.js";
@@ -50,6 +53,42 @@ export async function preferencesIn(data, more = []) {
 		const text = (await readFile(path, "utf8")).replace(/^\uFEFF/, "").trim();
 		if (text && !out.some((one) => one.text === text)) out.push({ path, text });
 	}
+	return out;
+}
+
+/** Families that need no file: those of this editor, those most computers have, and the plain ones of CSS. */
+const NEEDS_NO_FILE = new Set([PLAIN, ...USUAL, ...SHIPPED.map(([family]) => family), "sans-serif", "serif", "monospace", "cursive", "system-ui"].map((family) => family.toLowerCase()));
+
+/**
+ * The person's own fonts, which the other editor keeps for all projects: in "fonts" of its data folder, of the folder
+ * of its agents and of those of `more`, and in that of each pack there. Answers `[{ path, family, bytes }]`.
+ */
+export async function fontsIn(data, more = []) {
+	const out = [];
+	for (const at of new Set([data, `${slashes(data)}/workspace`, ...more].map(slashes))) {
+		const packs = await readdir(`${at}/packs`, { withFileTypes: true }).catch(() => []);
+		for (const folder of [`${at}/fonts`, ...packs.filter((one) => one.isDirectory()).map((one) => `${at}/packs/${one.name}/fonts`)]) {
+			for (const one of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
+				if (!one.isFile() || kindOf(one.name) !== "font") continue;
+				const path = `${folder}/${one.name}`;
+				const bytes = (await stat(path)).size;
+				if (bytes > LARGEST_FONT) continue;
+				try {
+					out.push({ path, bytes, family: fontOf(await readFile(path)).family });
+				} catch {
+					// No font, whatever its name says. A text that wants it is told of below.
+				}
+			}
+		}
+	}
+	return out;
+}
+
+/** The fonts the texts of a project are set in, each once. */
+function familiesIn(value, out = new Map()) {
+	if (value === null || typeof value !== "object") return out;
+	if (typeof value.fontFamily === "string" && value.fontFamily.trim()) out.set(value.fontFamily.trim().toLowerCase(), value.fontFamily.trim());
+	for (const one of Object.values(value)) familiesIn(one, out);
 	return out;
 }
 
@@ -157,7 +196,7 @@ function nameOf(wanted, path) {
 }
 
 /**
- * Looks at one project and writes nothing. Answers
+ * Looks at one project and writes nothing. `fonts` is what `fontsIn` answered. Answers
  *   id, name, changed      which one, and when its file was written last
  *   refused                why it can't come over at all, or null
  *   here                   "same" when it was copied before, "changed" when the original changed since, else null
@@ -165,13 +204,14 @@ function nameOf(wanted, path) {
  *   missing                names of files that clips play and that are not there either
  *   changes                `[{ at, was, now }]`: where the project's text comes out another
  *   unknown                what is in it that this editor can't draw
+ *   unfound                fonts of its texts that no file was found for
  *   left                   what stays in the other editor only
  *   text                   the project as it was read
  */
-export async function examine({ data, id, root, makeHost }) {
+export async function examine({ data, id, root, makeHost, fonts = [] }) {
 	const folder = `${slashes(data)}/projects/${id}`;
 	const text = await readFile(`${folder}/project.json`);
-	const out = { id, name: id, changed: (await stat(`${folder}/project.json`)).mtime.toISOString(), refused: null, here: null, files: [], missing: [], changes: [], unknown: [], left: await leftBehind(folder), text };
+	const out = { id, name: id, changed: (await stat(`${folder}/project.json`)).mtime.toISOString(), refused: null, here: null, files: [], missing: [], changes: [], unknown: [], unfound: [], left: await leftBehind(folder), text };
 	if (await there(`${slashes(root)}/${id}`)) out.here = (await originalChanged(`${slashes(root)}/${id}`, `${folder}/project.json`)) ? "changed" : "same";
 	let project;
 	try {
@@ -215,6 +255,17 @@ export async function examine({ data, id, root, makeHost }) {
 			names.push(own);
 			out.files.push({ id: file, name: own, path, bytes: (await stat(path)).size, kind: kindOf(path), duration: wanted.get(file)?.duration, ...facts, words });
 		}
+		// Its fonts lie outside of it there, and in the project here: all files of a family, the bold ones too.
+		for (const [key, family] of familiesIn(project.scenes)) {
+			const faces = fonts.filter((one) => one.family.toLowerCase() === key);
+			if (!faces.length && !NEEDS_NO_FILE.has(key)) out.unfound.push(family);
+			for (const { path, bytes } of faces) {
+				const named = host.message("media.name", { name: basename(path), taken: names });
+				const own = named.ok ? named.got.name : basename(path);
+				names.push(own);
+				out.files.push({ id: randomUUID(), name: own, path, bytes, kind: "font", words: [] });
+			}
+		}
 	} finally {
 		host.dispose();
 	}
@@ -224,7 +275,7 @@ export async function examine({ data, id, root, makeHost }) {
 /**
  * Makes the project here out of what `examine` answered. `how` is what becomes of its files: "link" gives them a
  * second name, which takes no room and needs the same drive; "copy" copies them; "use" leaves them where they are,
- * in the other editor's folder. `facts(path)` says what a file is. Answers `{ id, how }`.
+ * in the other editor's folder. A font is small and lies elsewhere, so it is always copied. `facts(path)` says what a file is. Answers `{ id, how }`.
  */
 export async function takeOver(one, { root: asked, how = "link", facts }) {
 	const root = slashes(resolve(asked));
@@ -242,7 +293,8 @@ export async function takeOver(one, { root: asked, how = "link", facts }) {
 		const files = [];
 		for (const file of one.files) {
 			let copied = false;
-			if (how === "link") {
+			const does = file.kind === "font" ? "copy" : how;
+			if (does === "link") {
 				copied = await link(file.path, `${beside}/media/${file.name}`).then(
 					() => true,
 					(error) => {
@@ -251,7 +303,7 @@ export async function takeOver(one, { root: asked, how = "link", facts }) {
 						throw error;
 					},
 				);
-			} else if (how === "copy") {
+			} else if (does === "copy") {
 				await copyFile(file.path, `${beside}/media/${file.name}`);
 				copied = true;
 			}
@@ -287,8 +339,9 @@ export function said(one) {
 	if (one.left.length) lines.push(`  stays there only: ${one.left.join(", ")}`);
 	if (one.missing.length) lines.push(`  MISSING there too: ${one.missing.map((name) => `"${name}"`).join(", ")}`);
 	if (one.unknown.length) lines.push(`  NOT DRAWN here, but kept in the file: ${one.unknown.join(", ")}`);
+	if (one.unfound.length) lines.push(`  FONT NOT FOUND: ${one.unfound.map((family) => `"${family}"`).join(", ")}. Its texts are drawn in another one until you add the file. --rules FOLDER names a folder that has "fonts" in it`);
 	for (const { at, was, now } of one.changes.slice(0, MOST)) lines.push(`  CHANGED ${at}: ${was} becomes ${now}`);
 	if (one.changes.length > MOST) lines.push(`  … and ${one.changes.length - MOST} more`);
-	if (!one.missing.length && !one.unknown.length && !one.changes.length) lines.push("  nothing is lost or changed");
+	if (!one.missing.length && !one.unknown.length && !one.unfound.length && !one.changes.length) lines.push("  nothing is lost or changed");
 	return lines;
 }

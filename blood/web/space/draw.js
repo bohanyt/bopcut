@@ -81,6 +81,15 @@ export class Painter {
 		return room;
 	}
 
+	/** An empty canvas of this size. To set its size, also to the same one, makes it anew: that took longer than what is drawn on it. */
+	#sized(width, height) {
+		const gl = this.#gl;
+		const { domElement: canvas } = gl;
+		if (canvas.width !== Math.floor(width) || canvas.height !== Math.floor(height)) return gl.setSize(width, height, false);
+		gl.setRenderTarget(null);
+		gl.clear();
+	}
+
 	/**
 	 * Draws `model` as `settings` (see settings.js) say it is when its clip has run to `clock`, into `canvas`, which
 	 * gets this many pixels. `sharp`: pixels for one of the frame. False when the graphics card is gone.
@@ -88,7 +97,7 @@ export class Painter {
 	draw(model, settings, clock, { width, height, sharp, canvas }) {
 		const gl = this.#gl;
 		if (gl.getContext().isContextLost()) return false;
-		gl.setSize(width, height, false);
+		this.#sized(width, height);
 		this.#render(model, settings, clock, width, height, sharp);
 		if (canvas.width !== width || canvas.height !== height) [canvas.width, canvas.height] = [width, height];
 		const ink = canvas.getContext("2d");
@@ -145,7 +154,7 @@ export class Painter {
 	space(scene, size) {
 		const gl = this.#gl;
 		if (gl.getContext().isContextLost()) return null;
-		gl.setSize(size.width, size.height, false);
+		this.#sized(size.width, size.height);
 		this.#space ??= new SpaceDrawing(gl, { cameraOf, outline: this.#outline });
 		const isWhole = this.#space.draw(scene, size);
 		return gl.getContext().isContextLost() ? null : { canvas: gl.domElement, isWhole };

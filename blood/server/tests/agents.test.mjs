@@ -441,6 +441,7 @@ test("the four calls over HTTP, for this computer only and for no other site", T
 	let got = await ask(at);
 	assert.equal(got.status, 200);
 	assert.match(got.json.text, /^A video is clips on tracks/);
+	assert.match(got.json.text, /\nThere is no project yet: new comes first, before read and media\.list\.\n/);
 	// Over HTTP the first guide says where the four calls are; a guide on a topic does not.
 	assert.match(got.json.text, /\nOver HTTP: GET \/agent\/read, POST \/agent\/do with \{"ops":\[\.\.\.\]\}, GET \/agent\/check, GET \/agent\/guide\/TOPIC\.$/);
 	assert.doesNotMatch((await agents.tool("guide")).text, /HTTP/);
@@ -457,6 +458,7 @@ test("the four calls over HTTP, for this computer only and for no other site", T
 	assert.equal(got.json.text, checked);
 	got = await post(`${at}/do`, { ops: [{ do: "check" }] });
 	assert.equal(got.json.text, checked);
+	assert.doesNotMatch((await ask(at)).json.text, /no project yet/);
 	got = await ask(`${at}/read`);
 	assert.equal(got.json.text, "project web\nscene s: 1920 x 1080, 8 s, gaps on main close\ntrack main (main), clips: take video 0-8 of recording from 95");
 	got = await post(`${at}/read`, { project: "web", scene: "s" });

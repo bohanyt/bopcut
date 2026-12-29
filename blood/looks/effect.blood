@@ -81,7 +81,7 @@ priv fn put_effect(ask: std.json.DocNode, p: project.Project, named: Option<str>
             need_own_look(s, old)?
             let there: Option<u64> = if is_new { .None } else { effect_at(old, sent)? }
             if there is .None {
-                let kind = kind_of(sent) ?? fail animation.stop("There is no effect \"${sent}\". Send one of: ${kind_names()}.")
+                let kind = kind_of(sent) ?? fail animation.stop(no_effect(sent))
                 need_fitting(old, kind)?
                 let e = project.Effect { id: animation.new_effect_id(old, kind), kind: kind.clone() }
                 for x in settings_for(.Effect, kind) { e.params.set(x.key, x.rest.clone()) }
@@ -154,8 +154,14 @@ priv fn need_fitting(c: project.Clip, kind: str) fails { animation.Stop } {
     }
 }
 
+/// Why there is no effect of that name. Some of them are done at a cut.
+priv fn no_effect(sent: str) -> str {
+    if mover_of(sent).is_some() { return "\"${sent}\" is a transition, it plays at a cut. Send looks.transition with \"clip\", the one after the cut, and \"kind\":\"${sent}\"." }
+    "There is no effect \"${sent}\". Send one of: ${kind_names()}."
+}
+
 priv fn effect_layer(ask: std.json.DocNode, p: project.Project, s: project.Scene, sent: str) -> feature.Reply fails { animation.Stop } {
-    let kind = kind_of(sent) ?? fail animation.stop("There is no effect \"${sent}\". Send one of: ${kind_names()}.")
+    let kind = kind_of(sent) ?? fail animation.stop(no_effect(sent))
     let wrong = "Send \"clip\" with the id of a clip, or \"from\" and \"seconds\" for a layer over a part of the timeline, as {\"effect\":\"${kind}\",\"from\":3,\"seconds\":2}."
     if kind == "green-screen" || kind == "outline" || kind == "erase" { fail animation.stop("${kind} works on a clip only. Send \"clip\" with its id.") }
     let from = animation.number_in(ask, "from", 0.0, 1000000.0)? ?? fail animation.stop(wrong)

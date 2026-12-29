@@ -413,7 +413,12 @@ export class Agents {
 		try {
 			if (!args || typeof args !== "object" || Array.isArray(args)) return no(`Send what ${name} takes as an object, as {}.`);
 			if (!NAME.test(who)) return no("The name of an agent is letters, digits and dashes, 32 at most.");
-			if (name === "guide") return this.guides.get(args.topic);
+			if (name === "guide") {
+				const answer = this.guides.get(args.topic);
+				// The first thing an agent reads. Without this line its first call is one that needs a project.
+				if (answer.ok && !args.topic && !(await this.rooms.list()).length) return { ...answer, text: `${answer.text}\nThere is no project yet: new comes first, before read and media.list.` };
+				return answer;
+			}
 			if (name === "read") return await this.#look("read", args, who);
 			if (name === "check") return await this.#look("check", args, who);
 			if (name === "do") return await this.#do(args, who);

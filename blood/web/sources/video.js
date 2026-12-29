@@ -1,6 +1,6 @@
 // Frames of video files by time, as sources of the drawer. A file is read in ranges over HTTP and decoded with
 // WebCodecs; one file is opened once and each clip that shows it has a decoder of its own, so two clips of one
-// file play side by side. The rule from a time to a frame is one: the last frame that starts at or before it
+// file play side by side. Clips that show the same moment of it, as a video before its blurred copy, share one. The rule from a time to a frame is one: the last frame that starts at or before it
 // (a millisecond early still counts), and before the first frame the first.
 //
 //   const videos = new Videos({ address, changed });
@@ -72,6 +72,10 @@ export class Videos {
 	#files = new Map();
 	#readers = new Map();
 	#counts = new Map();
+	/** Which clip asked first for a moment of a file, in the picture that is made now. */
+	#firsts = new Map();
+	/** The clip whose decoder another one shares, by the key of the one that has none. */
+	#follows = new Map();
 	#waits = new Set();
 	#pass = 0;
 	/** "still", "jump" while the pointer is dragged along the timeline, or "play". Only light copies care. */
@@ -91,6 +95,8 @@ export class Videos {
 	/** A frame of the timeline begins: a clip that is asked for twice in it gets two decoders. */
 	begin() {
 		this.#counts.clear();
+		this.#firsts.clear();
+		if (this.#follows.size > 200) this.#follows.clear();
 		this.#pass++;
 		this.#thin(2);
 		if (this.#files.size > FILES) this.#closeFiles();
@@ -112,6 +118,8 @@ export class Videos {
 				spare++;
 				bytes += bytesOf(reader);
 			}
+		// On the way to a picture nobody waits for any more, a decoder only takes the time of those that are needed.
+		for (const reader of this.#readers.values()) if (reader.seeking && !reader.isWarm && isSpare(reader)) this.#stop(reader);
 		for (const [key, reader] of this.#readers)
 			if (isSpare(reader) && (spare > SPARE || bytes > (pictures ? SPARE_BYTES : REST_BYTES) || now - reader.asked > IDLE)) {
 				spare--;
@@ -142,8 +150,8 @@ export class Videos {
 	frame(clip, media, ticks) {
 		const nth = this.#counts.get(clip) ?? 0;
 		this.#counts.set(clip, nth + 1);
-		const key = `${clip}|${media}|${nth}`;
 		const t = Math.max(0, ticks / SECOND);
+		const key = this.#sharedBy(`${clip}|${media}|${nth}`, `${media}|${t}`);
 		const file = this.#file(media);
 		const light = this.#lightFor(file);
 		if (light) return this.#either(key, file, light, t);
@@ -191,6 +199,28 @@ export class Videos {
 			}
 		light.input?.dispose();
 		if (this.#files.get(lightOf(light.name)) === light) this.#files.delete(lightOf(light.name));
+	}
+
+	/** Whose decoder shows a clip: its own, or that of the clip before it that shows the same moment (`now`) of the file. */
+	#sharedBy(key, now) {
+		const first = this.#firsts.get(now);
+		if (first === undefined) this.#firsts.set(now, key);
+		if (this.#readers.has(key) || this.#readers.has(lightOf(key))) return key;
+		if (first !== undefined) {
+			this.#follows.set(key, first);
+			return first;
+		}
+		// The clip it shared with is gone from the picture: its decoder is where this one goes on.
+		const before = this.#follows.get(key);
+		this.#follows.delete(key);
+		if (before !== undefined)
+			for (const [from, to] of [[before, key], [lightOf(before), lightOf(key)]]) {
+				const reader = this.#readers.get(from);
+				if (!reader || reader.pass === this.#pass) continue;
+				this.#readers.delete(from);
+				this.#readers.set(to, reader);
+			}
+		return key;
 	}
 
 	/** The frame of a file with a light copy: of the one that is nearer to the time, and at rest of the file itself. */
@@ -259,6 +289,17 @@ export class Videos {
 		const t = Math.max(0, ticks / SECOND);
 		let file = this.#file(media);
 		let key = `${clip}|${media}|0`;
+		if (!this.#readers.has(key) && !this.#readers.has(lightOf(key))) {
+			// It is on screen with the decoder of another clip, or begins together with one at the same moment.
+			const isWith = (reader) => reader?.pass === this.#pass || (reader?.isWarm && t >= reader.want && t < reader.want + JUMP);
+			const before = this.#follows.get(key);
+			if (before !== undefined && (isWith(this.#readers.get(before)) || isWith(this.#readers.get(lightOf(before))))) return;
+			for (const [other, reader] of this.#readers)
+				if (reader.file.name === media && reader.isWarm && reader.want === t) {
+					this.#follows.set(key, other.replace(/\|light$/, ""));
+					return;
+				}
+		}
 		const light = this.pace === "play" ? this.#lightFor(file) : null;
 		if (light) [file, key] = [light, lightOf(key)];
 		let reader = this.#readers.get(key);
