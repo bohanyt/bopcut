@@ -51,13 +51,13 @@ priv fn zoom_layer(height: u64, effect: EffectNow, canvas: project.Size) -> Zoom
 /// went. `time` is that of the frame and `now` the layers under the clip then. A layer zooms a frame as a whole, so this
 /// is one place for all moments of motion blur.
 priv fn lifted(stage: Stage, shown: Option<str>, now: Vec<ZoomLayer>, c: project.Clip, height: u64, time: f64) -> Option<Place> {
-    lifted_with(stage, shown, now, c, height, time, false, height, [])
+    lifted_with(stage, shown, now, c, height, time, false, [])
 }
 
 /// `is_held`: `time` is not that of the frame, but the last one, or the first, at which the clip that is followed showed.
-/// `top` is the height of the clip that is drawn: a layer above that zooms it itself. `above` are the clips that led
-/// here, so a ring ends where `place_at` ends it.
-priv fn lifted_with(stage: Stage, shown: Option<str>, now: Vec<ZoomLayer>, c: project.Clip, height: u64, time: f64, is_held: bool, top: u64, above: Vec<str>) -> Option<Place> {
+/// `height` is that of the lowest clip on the way here: a layer above one of them counted there, or zooms the drawn clip
+/// itself. `above` are the clips that led here, so a ring ends where `place_at` ends it.
+priv fn lifted_with(stage: Stage, shown: Option<str>, now: Vec<ZoomLayer>, c: project.Clip, height: u64, time: f64, is_held: bool, above: Vec<str>) -> Option<Place> {
     let .Some(link) = c.links.attached else { return .None }
     if box_held(link).is_none() { return .None }
     let found = holder_of(stage, c, link, time, above)?
@@ -70,9 +70,9 @@ priv fn lifted_with(stage: Stage, shown: Option<str>, now: Vec<ZoomLayer>, c: pr
     // The thing can lie on another one that a layer moves: what is lowest counts.
     let on = above.clone()
     on.push(c.id.clone())
-    let out = lifted_with(stage, shown, now, h, under, then, holds, top, on)
+    let out = lifted_with(stage, shown, now, h, std.num.min(height, under), then, holds, on)
     let layers: Vec<ZoomLayer> = if holds { zoom_layers_at(stage, shown, tempo.Time.nearest(then)) } else { now.clone() }
-    for z in layers { if z.height > under && z.height < height && z.height < top { out = .Some(placed(z.place, out ?? Place {})) } }
+    for z in layers { if z.height > under && z.height < height { out = .Some(placed(z.place, out ?? Place {})) } }
     out
 }
 

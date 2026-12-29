@@ -64,7 +64,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 	assert.equal(guides.get("agent.Split").topic, "split");
 	assert.equal(guides.get("fly").why, `There is no guide "fly". The topics are: ${guides.listed}`);
 	// Several in one call: each under its name, the unknown ones say so, and one twice is one.
-	const both = guides.get("freeze, text.mark,fly,freeze");
+	const both = guides.get("freeze, text.mark,fly,agent.Freeze,Text.Mark");
 	assert.equal(both.topic, "freeze,text.mark,fly");
 	assert.equal(both.text, `== freeze\n${guides.get("freeze").text}\n== text.mark\n${guides.get("text.mark").text}\n== fly\n${guides.get("fly").why}`);
 	assert.deepEqual(guides.get(["split"]), guides.get("split"));

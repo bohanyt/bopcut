@@ -63,7 +63,9 @@ priv fn move_to_show(ask: std.json.DocNode, p: project.Project, s: project.Scene
     let room = std.f64.min(frame.width, frame.height) * 0.02
     let both = Box { left: std.f64.min(thing.left, shape.left) - room, top: std.f64.min(thing.top, shape.top) - room, right: std.f64.max(thing.right, shape.right) + room, bottom: std.f64.max(thing.bottom, shape.bottom) + room }
     let now = timeline.seen_at(s, timeline.stilled(c), c.start)
-    for goal in [both, thing] {
+        // Alone it comes a pixel farther in if it can, or else up to the edge.
+    let close = Box { left: thing.left - 1.0, top: thing.top - 1.0, right: thing.right + 1.0, bottom: thing.bottom + 1.0 }
+    for goal in [both, close, thing] {
         let .Some(dx) = way_in(goal.left, goal.right, whole.left, whole.right) else { continue }
         let .Some(dy) = way_in(goal.top, goal.bottom, whole.top, whole.bottom) else { continue }
         let (x, y) = (whole_step(now.x, dx), whole_step(now.y, dy))
@@ -77,6 +79,8 @@ priv fn move_to_show(ask: std.json.DocNode, p: project.Project, s: project.Scene
             to = "${to},\"y\":${animation.num(y)}"
             new.params.set(DOWN, .Number(y))
         }
+        let (across, down) = (x - now.x, y - now.y)
+        if apart(Box { left: thing.left + across, top: thing.top + down, right: thing.right + across, bottom: thing.bottom + down }, whole) { continue }
         if !to.is_empty() && covers_as_before(ask, p, s, c, new)? { return .Some(to) }
     }
     .None

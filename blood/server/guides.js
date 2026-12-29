@@ -35,6 +35,8 @@ const FIRST = "agent";
 const MOST_ALSO = 24;
 /** The topics one call answers. */
 const MOST_TOPICS = 12;
+/** A topic as it is written here. */
+const named = (topic) => String(topic ?? "").trim().toLowerCase().replace(/^agent\./, "");
 /** Whole videos as lists to copy: the first lines of `agent` name them with what each is for. */
 const LISTS = new Set(["short", "talk", "photos", "screen"]);
 
@@ -221,14 +223,19 @@ export class Guides {
 	/** `{ ok, text }` for a topic, or for several with commas; without one, where to start, the topics and the packages there are. */
 	get(topic) {
 		const several = Array.isArray(topic) ? topic : String(topic ?? "").split(",");
-		const asked = [...new Set(several.map((one) => String(one).trim()).filter(Boolean))].slice(0, MOST_TOPICS);
+		const asked = [...new Set(several.map(named).filter(Boolean))].slice(0, MOST_TOPICS);
 		if (asked.length < 2) return this.#one(asked[0]);
-		const got = asked.map((one) => this.#one(one));
-		return { ok: true, topic: got.map((one, i) => one.topic ?? asked[i]).join(","), text: got.map((one, i) => `== ${one.topic ?? asked[i]}\n${one.text ?? one.why}`).join("\n") };
+		// Two names of one topic are one, as "zoom" and "animation.zoom".
+		const got = new Map();
+		for (const name of asked) {
+			const one = this.#one(name);
+			got.set(one.topic ?? name, one.text ?? one.why);
+		}
+		return { ok: true, topic: [...got.keys()].join(","), text: [...got].map(([name, text]) => `== ${name}\n${text}`).join("\n") };
 	}
 
 	#one(topic) {
-		const name = String(topic ?? "").trim().toLowerCase().replace(/^agent\./, "");
+		const name = named(topic);
 		if (!name || name === "start") {
 			const packs = this.packages.filter((pack) => !this.also.has(pack)).map((pack) => `${pack}: ${this.about.get(pack) ?? "more operations."}`);
 			const rare = this.packages.filter((pack) => this.also.has(pack)).map((pack) => `${pack} (${this.also.get(pack)})`);

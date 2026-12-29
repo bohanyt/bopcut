@@ -218,13 +218,14 @@ test "a zoom layer above a shape moves it once, also when what it is on has ende
     let c = alone()
     let _ = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"duration":4,"id":"b"}"#)
     let _ = send(mut c, "add", r#"{"kind":"star","on":"b","point":[0.5,0.5],"width":108,"duration":10,"id":"c"}"#)
+    let _ = send(mut c, "add", r#"{"kind":"star","on":"c","point":[0.5,0.5],"width":108,"duration":10,"id":"e"}"#)
     let _ = zoom(mut c, r#"{"from":0,"seconds":10,"amount":200,"ease":0}"#)
-    // From the top: the box, the layer, the star, and the recording on the main track.
+    // From the top: a star on the star, the box, the layer, the star, and the recording on the main track.
     let order: Vec<project.Track> = []
-    for id in ["b", "", "c"] {
+    for id in ["e", "b", "", "c"] {
         for t in c.project.scenes[0].tracks.overlay { if (id.is_empty() && t.kind == .Effect) || t.clips.any({ x => x.id == id }) { order.push(t.clone()) } }
     }
-    assert order.len() == 3
+    assert order.len() == 4
     let film = c.project.clone()
     film.scenes[0].tracks.overlay = order
     let d = project.Client.alone(film)
@@ -232,6 +233,9 @@ test "a zoom layer above a shape moves it once, also when what it is on has ende
     for time in [2.0f64, 6.0] {
         let at = pictured(d, "c", time)
         assert near(at.x, 216.0) && near(at.y, -218.7) && near(at.scale_x, 0.1)
+        // The one on top lies above the layer, and goes where the star is seen.
+        let over = pictured(d, "e", time)
+        assert near(over.x, 432.0) && near(over.y, -437.4) && near(over.scale_x, 0.2)
     }
 }
 
@@ -516,6 +520,15 @@ test "no number where it would not hold" {
         let said = send(mut mine, "add", line)
         assert said.contains(usual) && told_in(said).is_empty()
     }
+    // Right at the edge of the picture no whole pixel shows the point without a bar beside it.
+    let edge = filled(3.16)
+    let said = send(mut edge, "add", r#"{"kind":"arrow","on":"take","point":[1,0.5]}"#)
+    assert told_in(said) == [WHOLE]
+    // A little inside of it, it does.
+    let near_it = filled(3.16)
+    let line = r#"{"kind":"arrow","on":"take","point":[0.999,0.5]}"#
+    let ways = told_in(send(mut near_it, "add", line))
+    assert ways.len() == 2 && obey(mut near_it, ways[0]).contains("placed") && !send(mut near_it, "add", line).contains("warnings")
     // Without a clip it is a place in the frame.
     let c = alone()
     assert send(mut c, "add", r#"{"kind":"star","x":3000,"y":0,"id":"b"}"#).contains(usual)
