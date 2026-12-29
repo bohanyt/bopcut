@@ -31,6 +31,9 @@ const ABOUT_STEP = {
 /** This tab's place at the project of a server (server/seat.js), and where that is. */
 let seat = null;
 let shared = null;
+/** What keeps the open project in the browser on a page without a server (alone/keep.js), or null. */
+let keeper = null;
+export const keptBy = (one) => void (keeper = one);
 /** The line that stays while the server can't be heard or can't write. */
 let trouble = null;
 
@@ -39,6 +42,7 @@ let trouble = null;
  * be opened, and the page says why. `files` are the project's media, as `media.add` takes them.
  */
 export async function openProject(text, files = []) {
+	if (keeper && !(await keeper.rest())) return false;
 	const opened = await openText(text);
 	if (!opened.ok) {
 		send({ kind: "note", text: `${say("Can't open the project.", "Proyek ini tidak bisa dibuka.")} ${opened.why}` });
@@ -176,7 +180,7 @@ async function takeFiles() {
 const saysIn = ({ kind, words }) => (kind === "video" || kind === "audio" ? words !== undefined && words !== null && words !== false : undefined);
 
 /** The id of the open project: the server's, or that in its file. */
-export const openId = () => shared?.id ?? JSON.parse(projectText()).metadata?.id ?? "";
+export const openId = () => shared?.id ?? keeper?.id ?? JSON.parse(projectText()).metadata?.id ?? "";
 
 /** The files of the open project as `{ id, name }`, as the server has them now. */
 export async function filesThere() {
@@ -235,9 +239,10 @@ export async function takeIn(file, role) {
 	const opened = shared && isForServer(file) ? {} : await openFile(file);
 	const isSame = () => report()?.opened === project;
 	if (!shared) {
-		if (isSame()) addFiles([opened]);
+		let took = opened;
+		if (isSame()) addFiles([(took = keeper?.took(opened, file) ?? opened)]);
 		else URL.revokeObjectURL(opened.url);
-		return isSame() ? media.get(opened.id) : null;
+		return isSame() ? media.get(took.id) : null;
 	}
 	if (opened.url) URL.revokeObjectURL(opened.url);
 	const { width, height } = opened;
@@ -500,7 +505,7 @@ export function offerSaves() {
 		if (state.saves === saves) return;
 		saves = state.saves;
 		// The listener is called in the middle of a frame.
-		setTimeout(shared ? saveShared : save);
+		setTimeout(shared ? saveShared : keeper ? keeper.save : save);
 	});
 }
 

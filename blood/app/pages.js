@@ -26,6 +26,8 @@ const HEADERS = {
 	"x-frame-options": "DENY",
 	"referrer-policy": "same-origin",
 	"cross-origin-resource-policy": "same-origin",
+	// The page reads this: with a server the browser keeps no projects of its own (web/alone).
+	"server-timing": "editor",
 	// A module with several threads needs a page that shares nothing with other sites.
 	"cross-origin-opener-policy": "same-origin",
 	"cross-origin-embedder-policy": "require-corp",

@@ -30,7 +30,8 @@ export async function serve(folder, port, steps = null) {
 			return;
 		}
 		const type = TYPES[path.extname(file)] ?? "application/octet-stream";
-		response.writeHead(200, { "content-type": type });
+		// The real server says in the same way that it is there (app/pages.js).
+		response.writeHead(200, { "content-type": type, ...(steps && { "server-timing": "editor" }) });
 		fs.createReadStream(file).pipe(response);
 	});
 	await new Promise((done, fail) => {
