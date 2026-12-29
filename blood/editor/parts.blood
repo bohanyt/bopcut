@@ -44,6 +44,8 @@ pub struct Laid {
     pub panels: Vec<Panel>
     /// Where the selected clips are in the picture, for the handles: an answer of `place.read`, or nothing.
     pub placed: str
+    /// The box of the selected note, over the picture: "x y width height" in shares of it, or nothing.
+    pub boxed: str
     /// The features whose panels are open: of the bin, and beside the preview.
     pub open: str
     pub open_settings: str
@@ -115,7 +117,7 @@ pub fn Editor.lay_out(s: Editor) -> Laid {
     let keys: Vec<KeyOf> = []
     for b in s.binds { for key in b.keys { keys.push(KeyOf { key: key.clone(), tool: b.tool.clone() }) } }
     Laid {
-        look: s.theme.vars(), bar: s.bar_parts(), path, details: s.details_parts(), staged: review.waiting(s.work.project), panels: s.panels.clone(), placed: s.placed.clone(), open: s.open_bin(), open_settings: s.settings_open(), bin_words: s.bin_words(), note: s.t(s.note), focus: s.wish.clone(), asked: s.wished, menu, about, x, y, dialog, title
+        look: s.theme.vars(), bar: s.bar_parts(), path, details: s.details_parts(), staged: review.waiting(s.work.project), panels: s.panels.clone(), placed: s.placed.clone(), boxed: s.boxed(), open: s.open_bin(), open_settings: s.settings_open(), bin_words: s.bin_words(), note: s.t(s.note), focus: s.wish.clone(), asked: s.wished, menu, about, x, y, dialog, title
         rooms: s.rooms(), angles: s.angles(), phone: s.phone, drawer: s.drawer.key(), upright: s.style.stands.tools == .Beside, hand: s.hand.key(), plain_numbers: s.style.stands.plain_numbers, keys, shortcuts: s.shortcut_rows(), shortcut_words: s.shortcut_words(), projects: s.projects_parts()
         kept: s.settings.text(), lang: s.settings.tongue.key(), act: s.act.clone(), acted: s.acted
     }
@@ -156,6 +158,7 @@ fn Editor.ask_focus(mut s: Editor, key: str) {
 /// What typing in a field of the page sends. Nothing for a field that is not there any more.
 fn Editor.typed(s: Editor, key: str, text: str) -> Option<Msg> {
     if key == "name" { return .Some(Msg.DialogText(text.clone())) }
+    if key == NOTE_BOX { return .Some(Msg.NoteBoxed(text.clone())) }
     if key == PROJECT_NAME { return .Some(Msg.NameProject(text.clone())) }
     for p in s.details_parts() {
         if p.kind == "field" && p.key == key {

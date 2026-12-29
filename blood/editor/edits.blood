@@ -176,13 +176,18 @@ fn Editor.mark(mut s: Editor, out: bool) {
     }
 }
 
-/// Puts the playhead on the next cut or the one before, or with `notes` on a note, and brings it into view.
+/// Puts the playhead on the next cut or the one before, or with `notes` on a note, which is selected then, and brings it into view.
 fn Editor.go(mut s: Editor, notes: bool, on: bool) {
     let how = timeline.How.of(s.work.project)
     let points = if notes { timeline.note_points(s.scene(), how) } else { timeline.cut_points(s.scene(), how) }
     let at = time(s.playhead)
     let to = (if on { timeline.next_point(points, at) } else { timeline.previous_point(points, at) }) ?? return
     s.show_time(to.ticks)
+    if !notes { return }
+    let here = ""
+    // An open one before one that is done, as on the ruler.
+    for n in s.scene().notes { if s.on_frame(n.time.ticks) == s.playhead && (here.is_empty() || !n.resolved) { here = n.key.clone() } }
+    if !here.is_empty() { s.pick_note(here) }
 }
 
 /// Puts the playhead on a time and scrolls there when it is out of view.

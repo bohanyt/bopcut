@@ -108,7 +108,7 @@ The recorder is in the page, `web/voice`: microphone, countdown, file, upload. H
 | `saves`, `tighten` | How many seconds of pauses it would take out, and whether it will |
 | `retry` | Whether saving can be tried again |
 
-A press of these parts (`record:start`, `record:keep` and so on), and "Record it again" at a clip with takes, changes nothing in the project. It answers what the recorder is to do: `{"recorder":{"do":"start"}}`, with `value` for a choice. The recorder then sends `sound.take`, `sound.tighten` and `sound.take_name` itself.
+A press of these parts (`record:start`, `record:keep` and so on), and "Record it again" at a clip with takes, changes nothing in the project. It answers what the recorder is to do: `{"recorder":{"do":"start"}}`, with `value` for a choice, and with `ticks`, where the clip begins, for another take of it. The recorder then sends `sound.take`, `sound.tighten` and `sound.take_name` itself.
 
 Another take only goes in place of a clip that nobody cut, trimmed, moved or locked. Otherwise it gets a clip of its own at the same time, and nothing is lost.
 

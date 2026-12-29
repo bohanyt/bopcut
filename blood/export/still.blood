@@ -3,7 +3,7 @@ namespace export
 
 /// A PNG of one moment. Without `"at"` the scene has to be a still one, and the moment is found.
 priv fn plan_picture(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
-    check_names(ask, "at size transparent name media allowMissing")?
+    check_names(ask, "at size transparent name media allowMissing lang")?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let all = s.duration()
     if all <= tempo.Time.ZERO { fail stop("The timeline is empty. Send agent.place with an image or a text first.") }
@@ -45,7 +45,7 @@ priv fn plan_picture(ask: std.json.DocNode, body: [u8], p: project.Project) -> f
     let own = text_in(ask, "name")? ?? ""
     // Two pictures of one timeline get two names.
     let moment = if still.why.is_empty() { size_name(out) } else { "${clock_name(at)} ${size_name(out)}" }
-    let name = "${if own.trim().is_empty() { file_name(p, s, part, moment) } else { safe_name(own) }}.png"
+    let name = "${if own.trim().is_empty() { file_name(p, s, part, moment, text_in(ask, "lang")?) } else { safe_name(own) }}.png"
     v.text("file", name)
     .Says { values: v.done(), text: "${name}: ${num(out.width)} x ${num(out.height)}, at ${sec(at)} s" }
 }

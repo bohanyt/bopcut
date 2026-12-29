@@ -169,6 +169,7 @@ pub fn Theme.vars(th: Theme) -> Vec<Var> {
     out.push(tone("line", th.line))
     out.push(tone("preview", th.preview))
     out.push(tone("accent", th.menu_hover))
+    out.push(tone("note", th.note))
     out.push(tone("ruler", th.ruler))
     out.push(tone("button", th.button))
     out.push(tone("button-hover", th.button_hover))

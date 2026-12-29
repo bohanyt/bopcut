@@ -118,6 +118,11 @@ priv fn Editor.large(s: Editor, key: str, name: str, drawn: str, on: bool) -> Pa
     Part { kind: "large", key: key.clone(), label: s.t(name), side: "", on, sign: drawn.clone() }
 }
 
+/// A switch as a large button.
+priv fn Editor.held_large(s: Editor, key: str, name: str, drawn: str, held: bool) -> Part {
+    Part { kind: "large", key: key.clone(), label: s.t(name), side: "", on: true, sign: drawn.clone(), held: if held { "on" } else { "off" } }
+}
+
 /// A tool of the timeline as a large button.
 priv fn Editor.large_tool(s: Editor, tool: str) -> Part {
     let one = s.tool_part(tool)
@@ -127,7 +132,7 @@ priv fn Editor.large_tool(s: Editor, tool: str) -> Part {
 /// The row at the bottom. More than fit are reached by scrolling it.
 fn Editor.foot_parts(s: Editor) -> Vec<Part> {
     if s.noted.is_some() {
-        return [s.large("leave", "Back", "back", true), s.large("note text", "Note text", "note", true), s.large_tool("delete")]
+        return [s.large("leave", "Back", "back", true), s.large("note text", "Note text", "note", true), s.held_large("range", "Range", "range", s.note_spans()), s.held_large("box", "Box", "shapes", s.note_points_at()), s.large_tool("delete")]
     }
     if s.picked.is_empty() { s.foot_to_add() } else { s.foot_for_clips() }
 }
@@ -206,6 +211,8 @@ fn Editor.foot_msg(s: Editor, key: str) -> Option<Msg> {
     match key {
         "leave" => .Some(Msg.Deselect)
         "note text" => .Some(Msg.OpenPart { place: .Settings, feature: "", part: "" })
+        "range" => .Some(Msg.SpanNote)
+        "box" => .Some(Msg.BoxNote)
         "captions" => .Some(Msg.OpenPart { place: .Bin, feature: "text", part: "captions" })
         "speed" => .Some(Msg.OpenPart { place: .Settings, feature: "place", part: "pace" })
         "gather" => .Some(Msg.Choose(Command.Gather))

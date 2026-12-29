@@ -12,6 +12,17 @@ priv fn for_recorder(what: str, value: Option<str>) -> feature.Reply {
     feature.says(v)
 }
 
+/// Another take of this clip: it is recorded from where the clip begins, wherever the playhead is.
+priv fn record_again(c: project.Clip) -> feature.Reply {
+    let one = feature.Values.new()
+    one.text("do", "again")
+    one.text("value", c.id)
+    one.whole("ticks", c.start.ticks)
+    let v = feature.Values.new()
+    v.json("recorder", one.done())
+    feature.says(v)
+}
+
 /// What the recorder tells, as the line a person reads.
 priv fn told_line(told: str) -> str {
     match told {

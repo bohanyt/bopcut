@@ -187,6 +187,8 @@ priv fn put_on(sheet: animation.Sheet, p: project.Project, s: project.Scene, key
         let v = animation.for_clips(s, cuts)
         v.text("kind", kind)
         send_to(mut t, "transition", v)?
+        // Its settings stand beside the preview then, and Delete takes it away and not the clip.
+        t.select_new()
         return t.done("Set transition")
     }
     sheet.need_free(s, ids)?

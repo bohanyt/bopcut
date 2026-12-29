@@ -232,5 +232,5 @@ test "the tab shows what the recorder does, and a press tells it what to do" {
     let _ = recorded(mut c, "v2", "4", "\"again\":\"$id\"")
     assert shown(c, at_settings(id, "")).contains("|text takes=title|button take:1=0:03|button take:2=now|button takeAgain=|text loudness=title|")
     assert push(mut c, id, "take:1").starts_with("ok ") && voices(c.project) == "v1 2-5 0"
-    assert push(mut c, id, "takeAgain") == "{\"recorder\":{\"do\":\"again\",\"value\":\"$id\"}}"
+    assert push(mut c, id, "takeAgain") == "{\"recorder\":{\"do\":\"again\",\"value\":\"$id\",\"ticks\":240000}}"
 }

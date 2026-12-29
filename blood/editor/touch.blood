@@ -55,7 +55,7 @@ fn Editor.finger(mut s: Editor, does: str, x: f32, y: f32) {
         "take" => {
             s.note = ""
             s.slid_from = s.playhead
-            if down < 0.0 { if s.note_at(along) is .Some(id) { s.grab_note(id, along) } } else if s.clip_under(along, down) is .Some(id) {
+            if down < 0.0 { if s.note_at(along) is .Some(found) { s.grab_note(found.0, along, found.1) } } else if s.clip_under(along, down) is .Some(id) {
                 s.pick_for_action(id)
                 // While it is held nobody is asked, and the row of buttons goes by the answers.
                 if s.phone { s.ask_panels() }
@@ -111,16 +111,23 @@ fn Editor.clip_under(s: Editor, x: f32, y: f32) -> Option<str> {
     found
 }
 
-/// The mark of a note near this place of the times.
-priv fn Editor.note_at(s: Editor, x: f32) -> Option<str> {
+/// The mark of a note near this place of the times, and whether it is the end of its range that is near.
+priv fn Editor.note_at(s: Editor, x: f32) -> Option<(str, bool)> {
     let near = shell.FINGER / 2.0
-    let found: Option<str> = .None
+    let found: Option<(str, bool)> = .None
     for n in s.scene().notes {
         let by = s.x_of(n.time.ticks) + s.theme.note_w / 2.0 - x
         let off = if by < 0.0 { -by } else { by }
         if off <= near {
             near = off
-            found = .Some(n.key.clone())
+            found = .Some((n.key.clone(), false))
+        }
+        let length = n.duration ?? continue
+        by = s.x_of(n.time.ticks + length.ticks) - x
+        off = if by < 0.0 { -by } else { by }
+        if off < near {
+            near = off
+            found = .Some((n.key.clone(), true))
         }
     }
     found

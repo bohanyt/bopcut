@@ -85,10 +85,10 @@ test "typed in and deleted at the end are two sounds, and a busy or silent track
     assert c.project.scenes[0].tracks.audio.any({ t => t.name == "Typing 2" && t.clips.len() == 2 })
 }
 
-test "why there is no typing sound, and the button in the tab" {
+test "why there is no typing sound, and the press that asks for one" {
     let c = typed_project("0123456789")
     assert send(mut c, "typing", r#"{"clip":"song"}"#).starts_with("\"song\" is no text.") && send(mut c, "typing", "{}").starts_with("\"clip\" is missing")
-    assert shown(c, r#"{"place":"settings","clips":["title"]}"#) == "|button typing=|button aloud=|"
+    assert shown(c, r#"{"place":"settings","clips":["title"]}"#) == "|button aloud=|"
     assert push(mut c, "title", "typing").starts_with("{\"needs\":[\"typing\"]")
     change_text(mut c, "animation.in", .Text("fade"))
     assert send(mut c, "typing", r#"{"clip":"title"}"#).starts_with("Nothing of \"title\" is typed.") && shown(c, r#"{"place":"settings","clips":["title"]}"#) == "|button aloud=|"

@@ -14,6 +14,7 @@ import { levels } from "./levels.js";
 import { awayCard } from "./away.js";
 import { likeDialog } from "./like.js";
 import { clipsCopied } from "./links.js";
+import { drawNoteBox, showNoteBox } from "./note-box.js";
 import { media } from "./media.js";
 import { drawOver } from "./over.js";
 import { showOverlays } from "./overlays.js";
@@ -122,7 +123,7 @@ export function showPageChrome(surface, player, recordKey) {
 	const waits = waitingCard(surface);
 	awayCard(surface, versions);
 	const answers = (keep) => (scene, ...note) => answerEdit(keep, scene, note.join(" "));
-	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions, waiting: waits.open, keep: answers(true), reject: answers(false), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), copied: clipsCopied, face: pickNose, record: () => recordKey(), frame: () => player.saveFrame(), quality: (name) => (player.quality = name), effects: showTrackEffects });
+	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions, waiting: waits.open, keep: answers(true), reject: answers(false), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), copied: clipsCopied, face: pickNose, record: () => recordKey(), box: drawNoteBox, frame: () => player.saveFrame(), quality: (name) => (player.quality = name), effects: showTrackEffects });
 
 	const showBar = strip(bar, "bar", surface);
 	const showPath = strip(path, "path", surface);
@@ -155,6 +156,7 @@ export function showPageChrome(surface, player, recordKey) {
 		angles.show(laid.angles);
 		showPanels(laid);
 		handles.show(laid.placed);
+		showNoteBox(laid.boxed);
 		showNews(laid.note);
 		// Which project is in which tab of the browser.
 		const called = laid.rooms.find(({ key }) => key === "header")?.parts.find(({ kind }) => kind === "field")?.side;
@@ -183,7 +185,7 @@ export function showPageChrome(surface, player, recordKey) {
 			field?.setSelectionRange(field.value.length, field.value.length);
 			// Or for a part of a panel. Its room is there after this frame.
 			const part = /^part (.*)$/s.exec(laid.focus)?.[1];
-			if (part) requestAnimationFrame(() => (drawer === "bin" ? binPanel : settingsPanel).reveal(part));
+			if (part) requestAnimationFrame(() => (drawer !== "settings" && binPanel.reveal(part)) || (drawer !== "bin" && settingsPanel.reveal(part)));
 		}
 		asked = laid.asked;
 	}

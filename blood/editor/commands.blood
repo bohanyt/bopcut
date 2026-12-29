@@ -13,6 +13,8 @@ pub enum Command {
     Separate
     /// The selected texts, read aloud.
     Aloud
+    /// Asks for the name under which the selected clips are kept as a template.
+    SaveTemplate
     /// Recordings of one moment: in place by what they heard, and as the cameras of one clip.
     LineUp, Multicam
     /// The second page of the menu, and one of its speeds.
@@ -117,6 +119,9 @@ priv fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     if c.content is .Text(_) && !(c.params.text("content") ?? "").trim().is_empty() { out.push(Item { key: "aloud", label: "Read aloud", does: .Aloud }) }
     if has_speed(c.content) { out.push(Item { key: "speed", label: "Speed", side: speed_name(c), does: .Speeds }) }
     if c.content is .Video(_) | .Sound(_) { out.push(Item { key: "reverse", label: "Reverse", does: .Reverse }) }
+    // The captions fill their track, so its own menu is hard to hit.
+    if captioned(c) { out.push(s.words_item(s.track_id(id))) }
+    if s.can_be_template() { out.push(Item { key: "template", label: "Save as template…", does: .SaveTemplate }) }
     if s.has_face(id) { out.push(Item { key: "face", label: "Follow the face…", does: .FollowFace }) }
     if s.is_piece(id) { out.push(Item { key: "angles", label: "Angles", side: if s.angles_shut { "" } else { "now" }, does: .Angles }) }
     if s.can_fine(id, .Roll) || s.can_fine(id, .Slip) { out.push(Item { key: "fine", label: "Fine trim", does: .Fines }) }
@@ -188,7 +193,7 @@ priv fn Editor.track_items(s: Editor, id: str, at: i64) -> Vec<Item> {
         let gaps = timeline.gaps(s.scene(), .Some(id.clone()))
         if s.gap_at(id, at).is_some() { out.push(Item { key: "gap", label: "Close this gap", does: .CloseGap }) }
         out.push(Item { key: "gaps", label: "Close all its gaps", on: !gaps.is_empty(), does: .CloseGaps })
-        if s.has_words(id) { out.push(Item { key: "words", label: "Snap to its words", side: if s.settings.wordless.contains(id) { "" } else { "now" }, on: s.settings.snaps, does: .TurnWords }) }
+        if s.has_words(id) { out.push(s.words_item(id)) }
     }
     out.push(Item { key: "video", label: "Add video track", does: .AddVideo })
     out.push(Item { key: "text", label: "Add text track", does: .AddText })
@@ -206,7 +211,24 @@ priv fn Editor.track_items(s: Editor, id: str, at: i64) -> Vec<Item> {
 /// Captions with the times of their words are on this track.
 priv fn Editor.has_words(s: Editor, id: str) -> bool {
     let t = s.scene().track(id) ?? return false
-    t.clips.any({ c => if c.content is .Text(.Some(caption)) { !caption.words.is_empty() } else { false } })
+    t.clips.any({ c => captioned(c) })
+}
+
+priv fn captioned(c: project.Clip) -> bool { if c.content is .Text(.Some(caption)) { !caption.words.is_empty() } else { false } }
+
+priv fn Editor.words_item(s: Editor, track: str) -> Item { Item { key: "words", label: "Snap to its words", side: if s.settings.wordless.contains(track) { "" } else { "now" }, on: s.settings.snaps, does: .TurnWords } }
+
+/// The track a clip is on, or "".
+priv fn Editor.track_id(s: Editor, clip: str) -> str {
+    let at = s.scene().find_clip(clip) ?? return ""
+    let t = s.scene().track_at(at.track) ?? return ""
+    t.id.clone()
+}
+
+/// Something of the selection can go into a template, and there is a place to keep one. As `can_be_template` in text/panel.blood.
+priv fn Editor.can_be_template(s: Editor) -> bool {
+    if s.known.get_view("templates").is_none() { return false }
+    s.picked.items_view().any({ id => if s.scene().clip(id) is .Some(c) { c.content is .Text(_) | .Sticker { .. } | .Graphic(_) | .Compound { .. } } else { false } })
 }
 
 /// Whether gaps on the main track close by themselves is the project's, and a step like any other.
@@ -305,7 +327,9 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Delete => s.delete()
         .Angles => s.angles_shut = !s.angles_shut
         .TurnSnapping => s.settings.snaps = !s.settings.snaps
-        .TurnWords => s.settings.turn_words(track)
+        .TurnWords => s.settings.turn_words(if track.is_empty() { s.track_id(clip) } else { track.clone() })
+        // Its name is typed where the templates are.
+        .SaveTemplate => s.open_part(.Bin, "text", "saveTemplate")
         .TurnClosing => s.turn_closing()
         .Turn { state } => s.switch_state(track, state)
         .TrackEffects => s.open_effects(track)

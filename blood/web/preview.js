@@ -132,7 +132,7 @@ function plainView(inside) {
 		show(state, size) {
 			clock(state);
 			// What plays only changes with these.
-			const now = [state.playhead, state.playing, state.revision, state.opened, state.path, media.changes, size].join();
+			const now = [state.playhead, state.playing, state.revision, state.opened, state.path, state.cut, media.changes, size].join();
 			if (now === last) return;
 			last = now;
 			player.show(silent ? plays().map((one) => ({ ...one, gain: 0 })) : plays(), state.playing, size);

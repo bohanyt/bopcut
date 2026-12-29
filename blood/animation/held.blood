@@ -10,13 +10,14 @@ priv fn held_now(c: project.Clip) -> str { c.params.text("held.like") ?? "none" 
 
 priv fn hold(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
-    for key in others_in(ask, ["like", "strength", "smooth", "at"]) { fail stop("animation.held has no \"${key}\". It has: like, strength, smooth, at.") }
+    for key in others_in(ask, ["like", "strength", "smooth", "at", "fill"]) { fail stop("animation.held has no \"${key}\". It has: like, strength, smooth, at, fill.") }
     let ids = free_clips(ask, s)?
     let like = field_text(ask, "like")?
     if like is .Some(way) { if !HELD_LIKE.any({ x => x.0 == way }) { fail stop("Nobody holds a camera like \"${way}\". \"like\" is one of: calm, walk, run, jolt, none.") } }
     let strength = number_in(ask, "strength", 0.0, 2.0)?
     let smooth = number_in(ask, "smooth", 0.0, 1.0)?
     let when = number_in(ask, "at", 0.0, 1000000.0)?
+    let fill = (feature.flag(ask, "fill") catch { wrong => fail stop(wrong.why) }) ?? false
     let edits: Vec<project.Edit> = []
     for id in ids {
         let old = s.clip(id) ?? continue
@@ -36,6 +37,14 @@ priv fn hold(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             if when is .Some(at) { new.params.set("held.start", .Number(time_in(old, at)?.to_seconds())) }
             if strength is .Some(x) { new.params.set("held.strength", .Number(x)) }
             if smooth is .Some(x) { new.params.set("held.smooth", .Number(x)) }
+            if fill {
+                if has_scale_keys(old) { fail stop("The size of \"${id}\" has keyframes. Make those larger with animation.keys, or clear them first.").told("The size of this clip has keyframes. Clear them first.", "Ukuran klip ini punya keyframe. Hapus dulu.") }
+                let zoom = picture.zoom_for_hand(new, frame_of(p, s))
+                for key in SCALES {
+                    let size = new.params.number(key) ?? 1.0
+                    if std.f64.abs(size) < zoom { new.params.set(key, .Number(if size < 0.0 { -zoom } else { zoom })) }
+                }
+            }
         }
         add_changes(mut edits, s.id, old, new)
     }
@@ -44,11 +53,26 @@ priv fn hold(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     step(ask, p, "Held by hand", move edits, v)?
 }
 
-priv fn held_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
+priv const SCALES: [str; 2] = ["transform.scaleX", "transform.scaleY"]
+
+priv fn has_scale_keys(c: project.Clip) -> bool { c.animations.any({ a => a.path == SCALES[0] || a.path == SCALES[1] }) }
+
+priv fn frame_of(p: project.Project, s: project.Scene) -> project.Size { s.canvas ?? p.settings.canvas }
+
+/// Whether the edges of the picture come into the frame while it is held. One that is smaller on purpose counts too: it is
+/// only offered.
+priv fn shows_edges(p: project.Project, s: project.Scene, c: project.Clip) -> bool {
+    if !(c.content is .Video(_) | .Image(_) | .Compound { .. }) || has_scale_keys(c) { return false }
+    let zoom = picture.zoom_for_hand(c, frame_of(p, s))
+    SCALES.any({ key => std.f64.abs(c.params.number(key) ?? 1.0) < zoom - 0.001 })
+}
+
+priv fn held_parts(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>) {
     let now = same_of(s, ids) { c => held_now(c) }
     let ways = items_of(HELD_LIKE)
     if now == "video" { ways.push(item("video", "As in a video", "Seperti di video")) }
     sheet.choice("held", "Handheld camera", "Kamera di tangan", now, ways)
     if now == "none" || now.is_empty() { return }
     sheet.number("heldFar", "Handheld strength", "Kekuatan goyangan", same_number(s, ids) { c => c.params.number("held.strength") ?? 1.0 }, HELD_STRENGTH)
+    if ids.any({ id => if s.clip(id) is .Some(c) { shows_edges(p, s, c) } else { false } }) { sheet.button("heldFill", "Zoom in to hide the edges", "Perbesar supaya tepinya hilang", true) }
 }

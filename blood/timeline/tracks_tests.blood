@@ -60,6 +60,10 @@ test "notes" {
     assert after(two, move_note(two, steady(), "n2", sec(0.51))?)?.notes[1].time == sec(0.5)
     assert after(two, write_note(two, "n1", " Look here ")?)?.notes[0].text == .Some("Look here") && write_note(two, "n1", " ")?.is_empty()
     assert after(two, stretch_note(two, steady(), "n1", .Some(sec(0.01)))?)?.notes[0].duration == .Some(steady().frame())
+    let boxed = after(two, point_note(two, "n1", .Some([0.5, -0.25, 0.25, 0.75]))?)?
+    let area = boxed.notes[0].area.clone() ?? project.Params.new()
+    assert area.number("x") == .Some(0.5) && area.number("y") == .Some(0.0) && area.number("width") == .Some(0.25) && area.number("height") == .Some(0.5)
+    assert point_note(two, "n1", .None)?.is_empty() && after(boxed, point_note(boxed, "n1", .None)?)?.notes[0].area.is_none()
     assert after(two, resolve_note(two, "n1", true)?)?.notes[0].resolved && after(two, remove_note(two, "n1")?)?.notes.len() == 1
     assert (try remove_note(two, "n3")) is .Err(.NoNote(_))
     let old = scene_of("main m: a 0-2")

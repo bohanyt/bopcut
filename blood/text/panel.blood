@@ -145,6 +145,10 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there:
     if has { count_part(mut sheet, s, in_time(s, { c => is_caption(c) })) }
     sheet.title("styles", "Text styles", "Gaya teks")
     style_parts(mut sheet, there, "")
+    if !mine.is_empty() {
+        sheet.title("mine", "Your templates", "Template kamu")
+        for one in mine { sheet.button("template:${whole_id(one)}", if one.pack.is_empty() { one.name.clone() } else { "${one.name} (${one.pack})" }, true) }
+    }
     let more = sheet.say("Templates and more", "Template dan lainnya")
     sheet.put("more", "more", more, feature.Values.new())
     if can_save {
@@ -153,7 +157,6 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there:
         v.text("side", "")
         sheet.put("field", "saveTemplate", save, move v)
     }
-    for one in mine { sheet.button("template:${whole_id(one)}", if one.pack.is_empty() { one.name.clone() } else { "${one.name} (${one.pack})" }, true) }
     for d in DESIGNS { sheet.button("template:${d.id}", sheet.say(titled(d.id.replace("-", " ")), design_label(d.id)), true) }
     if has {
         let fillers = sheet.say("Take out \"umm\"", "Buang kata \"eh\"")

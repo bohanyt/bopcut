@@ -84,8 +84,52 @@ test "old bookmarks without an id can be used too" {
     assert p.app.scene().notes.len() == 2
     p.press(mark("~1"))
     assert p.app.playhead == 480000 && p.app.picked_note() is .Some(n) && n.text == .Some("cut")
-    // Its span is a line up to 6 s.
-    assert p.rect(area().child("notes").child("marks").child("note ~1").child("span")).right() == SIDE + 240.0
+    // Its span is a line up to 6 s, the last of it with the end that is held.
+    assert p.rect(area().child("notes").child("marks").child("note ~1").child("span")).right() == SIDE + 229.0
     p.wheel(500.0, DOWN + 60.0, 200, 0) // 5 s: the mark is out, the span not
     assert !p.shows(mark("~1")) && p.rect(area().child("notes").child("marks").child("note ~1").child("span")).x == SIDE
+}
+
+priv fn ticks(n: i64) -> tempo.Time { tempo.Time { ticks: n } }
+
+test "a note is about a range up to the playhead, whose end is dragged, and about its moment again" {
+    let p = open()
+    p.seek(5000)
+    p.tool("note")
+    let id = p.noted()
+    // At its own moment there is no end to go to yet.
+    p.says("details", "range")
+    assert p.app.picked_note() is .Some(n) && n.duration == .Some(ticks(2 * tempo.SECOND))
+    p.says("details", "range")
+    assert p.app.picked_note() is .Some(n) && n.duration.is_none()
+    p.seek(8000)
+    p.says("details", "range")
+    assert p.app.picked_note() is .Some(n) && n.duration == .Some(ticks(3 * tempo.SECOND)) && n.time == ticks(5 * tempo.SECOND)
+    let end = p.rect(area().child("notes").child("marks").child("note $id").child("end"))
+    assert end.x < SIDE + 320.0 && end.right() > SIDE + 320.0
+    p.drag(end.x + 2.0, end.y + 20.0, 40.0)
+    assert p.app.picked_note() is .Some(n) && n.duration == .Some(ticks(4 * tempo.SECOND)) && n.time == ticks(5 * tempo.SECOND)
+    // One step, and it never ends before it begins.
+    p.tool("undo")
+    assert p.app.picked_note() is .Some(n) && n.duration == .Some(ticks(3 * tempo.SECOND))
+    p.drag(end.x + 2.0, end.y + 20.0, -300.0)
+    assert p.app.picked_note() is .Some(n) && n.duration is .Some(left) && left > tempo.Time.ZERO && left < ticks(tempo.SECOND / 10)
+}
+
+test "a note has a box of the picture, which shows while the playhead is in its time" {
+    let p = open()
+    p.seek(5000)
+    p.tool("note")
+    p.says("details", "box")
+    assert p.app.act == "box" && p.app.scene().notes[0].area.is_none()
+    // Drawn from the lower right to the upper left, and out of the picture.
+    p.tell("{\"kind\":\"typed\",\"key\":\"note box\",\"text\":\"0.75 1.2 0.25 0.5\"}")
+    assert p.app.lay_out().boxed == "0.25 0.5 0.5 0.5"
+    p.seek(6000)
+    assert p.app.lay_out().boxed == ""
+    p.seek(5000)
+    p.says("details", "box")
+    assert p.app.scene().notes[0].area.is_none() && p.app.lay_out().boxed == ""
+    p.tool("undo")
+    assert p.app.lay_out().boxed == "0.25 0.5 0.5 0.5"
 }

@@ -148,7 +148,11 @@ priv fn name_edit(name: str, auto: bool) -> project.Edit { .SetName { name: name
 /// The ids of the clips that `edits` put in, to select them.
 pub fn new_clips(edits: Vec<project.Edit>) -> Vec<str> {
     let out: Vec<str> = []
-    for e in edits { if e is .In { edit: .InsertClip { clip, .. }, .. } { out.push(clip.view().id.clone()) } }
+    for e in edits {
+        if e is .In { edit: .InsertClip { clip, .. }, .. } { out.push(clip.view().id.clone()) }
+        // A track can come with clips on it.
+        if e is .In { edit: .InsertTrack { track, .. }, .. } { for c in track.view().clips { out.push(c.id.clone()) } }
+    }
     out
 }
 

@@ -570,6 +570,10 @@ export default async function (first, check, { steps }) {
 			throw Error(`${error.message}. The page says "${await tab.evaluate(() => document.querySelector("#note")?.textContent)}"`);
 		});
 		sameColor(await seen("cover", 0.02, 0.02), [0, 255, 0], "the frame at 3 s", 40);
+		// The cover is open now. The rest is about the film.
+		await page.until(() => /^cover/.test(editor.where().scene), "the cover, opened", 5000);
+		await tab.evaluate(() => editor.send({ kind: "openCut", scene: JSON.parse(editor.projectText()).scenes.find(({ isMain }) => isMain).id }));
+		await page.wait(300);
 	});
 
 	await check("the preview is drawn with fewer pixels, and a frame is saved as a file", async () => {

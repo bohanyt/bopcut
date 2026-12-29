@@ -154,7 +154,10 @@ async function fill(got) {
 		Object.assign(fields, (await givenBy(name, { ...fields, asked: { ...asked, needs: rest } }, goOn)).fields);
 		delete fields.asked;
 	}
-	if (needs.includes("picture")) fields.picture = await pictureOf(file, time);
+	if (needs.includes("picture")) {
+		if (name === "scenes.cover") note(say("Making the cover", "Membuat sampul"));
+		fields.picture = await pictureOf(file, time);
+	}
 	if (needs.includes("colors")) fields.colors = await colorsIn(got);
 	if (needs.includes("character")) {
 		const { bringCharacter } = await import("./characters.js");
@@ -228,6 +231,11 @@ async function fill(got) {
 		if (!goOn()) return left;
 		const made = await post(name, fields);
 		if (made?.select) send({ kind: "pickIn", clips: made.select, more: false });
+		// The project has it open: so does the window of who asked for it.
+		if (name === "scenes.cover" && made?.scene) {
+			send({ kind: "openCut", scene: made.scene });
+			note(say("The cover is ready", "Sampulnya sudah jadi"));
+		}
 		return left ?? made?.told;
 	}
 	note(say("Listening", "Mendengarkan"));

@@ -249,7 +249,7 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     match key {
         "keyed volume" | "keyed volumeHere" => flip_key(ask, p, s, c)?,
         // Another take of what this clip says.
-        "takeAgain" => for_recorder("again", .Some(c.id.clone())),
+        "takeAgain" => record_again(c),
         "muted" => {
             let v = order_for("set", s, ids)
             v.flag("muted", !clips.all({ one => is_muted(one) }))

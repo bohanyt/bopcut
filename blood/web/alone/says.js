@@ -1,5 +1,5 @@
 // The sentences about the projects of this browser that both the editor and the first page say.
-import { say } from "../words.js";
+import { say, titleOf } from "../words.js";
 
 /** Where the projects are, and what takes them away. */
 export async function whereTheyAre() {
@@ -10,7 +10,7 @@ export async function whereTheyAre() {
 }
 
 /** The projects of the store as a list shows them. The address of a picture is good until the page goes. */
-export const forList = (all) => all.map(({ picture, ...one }) => ({ ...one, name: one.name && one.name !== "Untitled" ? one.name : say("Untitled", "Tanpa judul"), src: addressOf(one, picture) }));
+export const forList = (all) => all.map(({ picture, ...one }) => ({ ...one, name: titleOf(one.name), src: addressOf(one, picture) }));
 
 /** The same picture has the same address, so that a list that is the same stays as it is. */
 const addresses = new Map();

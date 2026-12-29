@@ -5,7 +5,7 @@ import { newHost, onFrame, onStartedAgain, projectBytes, projectHost, projectTex
 import { media } from "../media.js";
 import { addFiles, cannotOpen, fileNameOf, keptBy, openProject } from "../projects.js";
 import { saveAs } from "../save-as.js";
-import { say } from "../words.js";
+import { say, titleOf } from "../words.js";
 import { ask, askToKeep, newId, trouble } from "./ask.js";
 import { hideCard, showCard, workLine } from "./cards.js";
 import { bringAllBack, bringBack, forgetAside, PATIENCE, putAside } from "./late.js";
@@ -357,7 +357,7 @@ async function saveFile(id = at.id) {
 			if (!isOpen || error.kind !== "gone") throw error;
 			return ask("pack", [id], { tell: line.tell });
 		});
-		const file = `${fileNameOf(name)}.bopcut`;
+		const file = `${fileNameOf(titleOf(name))}.bopcut`;
 		saveAs(blob, file);
 		send({ kind: "note", text: missing.length ? say(`Saved ${file} without ${missing.join(", ")}`, `${file} tersimpan tanpa ${missing.join(", ")}`) : say(`Saved ${file}`, `${file} tersimpan`) });
 	} catch (error) {

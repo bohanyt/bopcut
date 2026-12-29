@@ -187,6 +187,8 @@ jobs:
         include:
           - part: server
             subjects: film cameras hearing models parts motions phone-film
+          - part: daily
+            subjects: daily-film
           - part: alone
             subjects: alone kept kept-list
           - part: website

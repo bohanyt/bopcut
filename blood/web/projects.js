@@ -20,7 +20,7 @@ import { inWords, refusedFor } from "./refusals.js";
 import { saveAs } from "./save-as.js";
 import { sendFile as sendTo } from "./send-file.js";
 import { withTool } from "./tools.js";
-import { onlyInstalled, say } from "./words.js";
+import { onlyInstalled, say, titleOf } from "./words.js";
 
 /** Characters that no name of a file can have. */
 const NOT_IN_NAMES = /[\\/:*?"<>|\p{Cc}]+/gu;
@@ -538,7 +538,7 @@ async function saveShared() {
 function save() {
 	const text = projectText();
 	if (!text) return;
-	const name = `${fileNameOf(JSON.parse(text).metadata?.name ?? "")}.json`;
+	const name = `${fileNameOf(titleOf(JSON.parse(text).metadata?.name))}.json`;
 	saveAs(new Blob([text], { type: "application/json" }), name);
 	send({ kind: "note", text: say(`Saved ${name}`, `${name} tersimpan`) });
 }

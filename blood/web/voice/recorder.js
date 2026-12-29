@@ -12,6 +12,8 @@ const AGAIN = 5000;
 /** Shorter than this is a press by mistake. Seconds. */
 const NOTHING = 0.2;
 const COUNTS = [0, 3, 5];
+/** Ticks of the project. */
+const SECOND = 120_000;
 const REMEMBERED = "bopcut-voice";
 
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -44,6 +46,8 @@ export class Recorder {
 	#made = null;
 	/** The clip that the next take is another take of. */
 	#again = null;
+	/** Where that clip begins, in seconds, when the playhead can be elsewhere. */
+	#from = null;
 	#choice = { device: "", countIn: 3, quieter: false, tighten: false };
 
 	constructor(page, { keep = new Keeper(), open = openMicrophone, list = microphones, now = Date.now, wait = pause } = {}) {
@@ -88,7 +92,7 @@ export class Recorder {
 	}
 
 	/** Does what a press answered: `{"do":"start"}`. */
-	async do({ do: what, value }) {
+	async do({ do: what, value, ticks }) {
 		const does = {
 			open: () => this.#setup(null),
 			close: () => this.close(),
@@ -96,7 +100,7 @@ export class Recorder {
 			stop: () => (this.#phase === "count" ? this.close() : this.stop()),
 			keep: () => this.#save(""),
 			next: () => this.#save("next"),
-			again: () => (this.#phase === "review" ? this.#save("again") : this.#setup(value ?? null)),
+			again: () => (this.#phase === "review" ? this.#save("again") : this.#setup(value ?? null, ticks === undefined ? null : ticks / SECOND)),
 			retry: () => this.#save(""),
 			file: () => this.#asFile(),
 			files: () => this.#allFiles(),
@@ -123,16 +127,17 @@ export class Recorder {
 		} catch {
 			// Only for this time, then.
 		}
-		if (this.#phase === "setup" && ("device" in what || "quieter" in what)) return this.#setup(this.#again);
+		if (this.#phase === "setup" && ("device" in what || "quieter" in what)) return this.#setup(this.#again, this.#from);
 		this.#page.changed?.();
 	}
 
 	// ---- the microphone
 
-	async #setup(again) {
+	async #setup(again, from = null) {
 		if (this.busy) return;
 		const turn = ++this.#turn;
 		this.#again = again;
+		this.#from = from;
 		await this.#release();
 		if (turn !== this.#turn) return;
 		this.#show("setup", "opening");
@@ -214,6 +219,9 @@ export class Recorder {
 	}
 
 	async #begin(turn) {
+		const from = this.#from;
+		if (from !== null) await this.#page.seek?.(from);
+		if (turn !== this.#turn) return;
 		for (this.#count = this.#choice.countIn; this.#count > 0; this.#count--) {
 			this.#show("count");
 			await this.#wait(1000);
@@ -221,7 +229,7 @@ export class Recorder {
 		}
 		const id = `${this.#now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 		const place = this.#page.place();
-		const take = { id, turn, state: "recording", project: place.project, scene: place.scene, at: place.at, again: this.#again, lines: place.lines ?? null, rate: this.#mic.rate, late: this.#mic.latency, started: this.#now(), play: null };
+		const take = { id, turn, state: "recording", project: place.project, scene: place.scene, at: from ?? place.at, again: this.#again, lines: place.lines ?? null, rate: this.#mic.rate, late: this.#mic.latency, started: this.#now(), play: null };
 		this.#take = take;
 		this.#n = 0;
 		this.#made = null;
@@ -289,6 +297,7 @@ export class Recorder {
 		this.#take = null;
 		this.#made = null;
 		this.#again = null;
+		this.#from = null;
 		if (take) await this.#keep.drop(take.id);
 		this.#show("idle");
 	}
