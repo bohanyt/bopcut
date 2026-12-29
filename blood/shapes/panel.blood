@@ -57,7 +57,7 @@ priv fn shape_tile(mut sheet: animation.Sheet, x: Form, by_hand: bool) {
     shown.text("kind", kind)
     shown.json("width", animation.exact(body.width))
     shown.json("height", animation.exact(body.height))
-    shown.json("settings", settings.done())
+    shown.json("settings", if params.is_empty() { "{}" } else { settings.done() })
     // One that plays once is shown while it is at its best, any other when it is done.
     shown.json("seconds", if is_hit(kind) { "0.3" } else { "2" })
     shown.json("duration", if is_hit(kind) { animation.exact(HIT_TIME) } else { animation.exact(USUAL_TIME) })

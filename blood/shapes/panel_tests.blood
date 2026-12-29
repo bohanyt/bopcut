@@ -13,6 +13,9 @@ priv fn sent(mut c: project.Client, name: str, line: str, body: str) -> str {
 test "a tile adds a shape at the playhead and selects it" {
     let c = alone()
     let bin = sent(mut c, "panel", r#"{"place":"bin","tab":"shapes"}"#, "")
+    let read = std.json.Doc.parse(bin[5..]) catch { _bad => return assert false }
+    let parts = read.root().get("parts") ?? return assert false
+    assert parts.len() > 40 && bin.contains("\"settings\":{}")
     assert bin.contains("\"shape:arrow\"") && bin.contains("\"shape:hand-circle\"") && bin.contains("\"emoji:🔥\"")
     assert sent(mut c, "press", r#"{"key":"shape:arrow","at":240000}"#, "") == r#"{"select":["shape-1"]}"#
     assert clip(c, "shape-1").start == seconds(2.0) && clip(c, "shape-1").content is .Graphic(kind) && kind == "arrow"
