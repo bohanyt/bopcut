@@ -39,20 +39,24 @@ function build() {
 	const button = (does, act, className = "") => {
 		const one = make("button", { type: "button", className });
 		one.dataset.does = does;
-		one.addEventListener("click", act);
+		one.addEventListener("click", (event) => {
+			act();
+			// A press with the pointer leaves the keys with the card: Enter is done.
+			if (event.detail > 0 && now) made.card.focus({ preventScroll: true });
+		});
 		return one;
 	};
 	const title = make("h2");
 	const close = button("close", shutHalves, "signed");
 	close.append(sign("close"));
 	const canvas = make("canvas");
-	const ask = make("p", { className: "ask" });
+	const ask = make("span", { className: "ask" });
 	const layer = draw("svg");
 	const shade = draw("path", { class: "shade", "fill-rule": "evenodd" });
 	const box = draw("rect", { class: "box", tabindex: 0, role: "group" });
 	const handles = HANDLES.map((_, i) => draw("circle", { class: "handle", r: 5, style: `cursor: ${CURSORS[i]}` }));
 	layer.append(shade, box, ...handles);
-	const whole = make("div", { className: "whole" }, canvas, layer, ask);
+	const whole = make("div", { className: "whole" }, canvas, layer);
 	const picture = make("div", { className: "picture" }, whole);
 	const sides = ["bottom", "top"].map((side) =>
 		button(side, () => {
@@ -62,7 +66,7 @@ function build() {
 	);
 	const done = button("done", finish, "go");
 	const choice = make("div", { className: "sides", role: "group" }, ...sides);
-	const card = make("section", { id: "halves", tabIndex: -1, hidden: true }, make("header", {}, title, close), picture, make("footer", {}, choice, make("span", { className: "space" }), done));
+	const card = make("section", { id: "halves", tabIndex: -1, hidden: true }, make("header", {}, title, ask, close), picture, make("footer", {}, choice, make("span", { className: "space" }), done));
 	document.body.append(card);
 
 	/** While it is pressed: where that began, the box then, and the sides that are pulled. */

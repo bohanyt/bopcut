@@ -144,7 +144,6 @@ priv fn face_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, 
     if twin_of(s, c.id) is .Some(face) { v.text("side", face.params.text(HALF_BOX) ?? "") }
     if !can_fill(c) { v.flag("on", false) }
     let name = sheet.say("Game and face", "Game dan muka")
-    sheet.title("streams", "Game and face", "Game dan muka")
     sheet.put("face", "halves", name, v)
     sheet.hint("halvesHint", "The game gets one half, the face the other, in all clips of this video. When you cut, trim or move one, its face goes along.", "Game dapat satu bagian, muka bagian lainnya, di semua klip video ini. Kalau klipnya dipotong atau digeser, mukanya ikut.")
 }

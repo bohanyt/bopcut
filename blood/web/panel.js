@@ -587,8 +587,8 @@ const KINDS = {
 
 /** How many places after the point a step has. */
 const places = (step) => (String(step).split(".")[1] ?? "").length;
-/** A number as it is read: one digit after the point, or as many as its step has. The value itself keeps all of its digits. */
-const readable = (text, step) => (text === "" || !Number.isFinite(Number(text)) ? text : String(Number(Number(text).toFixed(Math.max(1, places(step))))));
+/** A number as it is read: one digit after the point, or as many as its step has, and none more from a thousand on. The value itself keeps all of its digits. */
+const readable = (text, step) => (text === "" || !Number.isFinite(Number(text)) ? text : String(Number(Number(text).toFixed(Math.abs(text) >= 1000 ? places(step) : Math.max(1, places(step))))));
 const unitOf = (unit) => (unit === "s" ? say("s", "dtk") : unit);
 
 function number(first, hands) {
