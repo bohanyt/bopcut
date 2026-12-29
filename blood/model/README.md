@@ -40,6 +40,7 @@ A setting has one value for the whole clip or keyframes: those of a model and of
 | Which camera of up to 40 is taken | `"clear"`, `[["0100","crane"]]`: for each of the answer's `"eyes"` a 1 for each of its `"marks"` that a thing hides, and which thing hides most. A mark is `[second,x,y,z,own]`, or with a box as `x,y,z` of its middle and half of its sizes after them, whose insides hide nothing; what `"own"` names does not hide marks with 1. `[]` when nothing hides anything |
 | The way of one camera to the next shot, round people and inside the walls | `"ways"`, `[[2,"crane"],[0,""]]`: how many pieces of each of the answer's `"ways"` go through a thing, and through which. `[]` when there is none |
 | Where one stands on a part of a place, `"on":"hall.Stage"` in `model.place` and `model.add` | `"spots"`, `{"hall.Stage":[0,224,-931]}` in pixels of the scene. Without them the answer is `"needs":["spots"]`, with `"of"` and `"from"` |
+| The model of a free character (`web/characters`) as a file of the project | `"character_file"`, `{"media":"m7","file":{"parts","animations","height"}}`. Without it `model.add` with `"character"` answers `"needs":["character"]`, with the key of the character as `"of"`; everything else of the message is checked before |
 | Which movement of a hand a camera has, and how much | For the movement of a video: `"curve"`, `h1:RATE:MOMENTS:SECOND:NAME`. Without it the answer is `"needs":["curve"]`, with the video, `"start"` and `"seconds"` |
 
 ## Messages
@@ -49,7 +50,7 @@ Times are seconds: `"at"` from the start of the clip, over `"seconds"` (0.5; 0 f
 | Message | What it does |
 |---|---|
 | `model.scene` | Puts clips into a 3D scene, makes an empty one, turns a compound clip into one or back, gives it a ground, also a wet one. Clips look as before |
-| `model.add` | Puts a model on the timeline or into a scene |
+| `model.add` | Puts a model on the timeline or into a scene: `"media"` of the project, or a free `"character"` by its name (`free.blood`), which stands on the ground of a scene beside who is there |
 | `model.place` | Moves, turns and sizes a clip; on the ground, toward a clip or the camera |
 | `model.play` | Plays an animation of the file, or holds one moment of it |
 | `model.pose` | Poses a character by a name, or single parts |
@@ -75,7 +76,7 @@ Clips that go into a scene look as before: the first model gives it its camera, 
 
 A shot can begin with a `jolt`, written as keyframes. A shot alone is not held by hand: `held` is for the scene, and shots made later have it too.
 
-**The tab "3D".** `model.panel`, `model.press` and `model.typed` are for the page (`contracts/features.md`, "A panel"), not for agents. `panel.blood` says what stands in the settings of a model, a camera, a light, a ground and a clip that shows a 3D scene; `press.blood` does it with the messages above. A video chosen under "Held by hand" answers `"needs":["curve"]` and the message to send with the curve as `"send"`. The names of animations are there when the clip knows its file (`model.file`). Not there: the parts of a model one by one, a hand that holds something, the photo of a light, and more than the lights a scene can have as a whole.
+**The tab "3D".** `model.panel`, `model.press` and `model.typed` are for the page (`contracts/features.md`, "A panel"), not for agents. `panel.blood` says what stands in the settings of a model, a camera, a light, a ground and a clip that shows a 3D scene; `press.blood` does it with the messages above. In the bin the tab has a tile for each free character: a press puts it at the playhead, and it can be dragged to the timeline. Under the ready-made motions one press takes them off: the keyframes of the parts go, those of the clip itself stay. A video chosen under "Held by hand" answers `"needs":["curve"]` and the message to send with the curve as `"send"`. The names of animations are there when the clip knows its file (`model.file`). `parts.blood` has the fold "Parts": one part is picked in the list or over the preview, the page keeps which and tells it as `"part"`. Over the preview it is turned by a drag (`typed` with the key `pose`), beside it by numbers; a turn with keyframes gets one at the playhead. Under a hand stands what it holds: a choice answers `"needs":["grip"]` with `"clip"`, `"hand"` and `"part"`, and as `"send"` the message `model.hold`, to which the page adds `"x"`, `"y"` and `"z"`, the place on the part where this hand takes it. Not there: moving, sizing and hiding a part, the photo of a light, and more than the lights a scene can have as a whole.
 
 Not yet: `held` on a clip that is no camera has no message here; the settings are the same.
 
@@ -101,6 +102,7 @@ Not yet: `held` on a clip that is no camera has no message here; the settings ar
 | The camera: what it looks at, moves, lens, look | `camera_tests` "the camera of a scene", "it moves slowly", "the lens" |
 | The topmost camera counts, a new one goes on top | `camera_tests` "a scene without a camera" |
 | Lights: presets, kinds, aim, colors over time | `camera_tests` "a preset lights", "a light is put in", "a color moves" |
+| Free characters: by name, on the ground beside each other, with one press or dragged to a track | `free_tests` |
 | A model alone: its camera and its light | `camera_tests` "a model alone has a camera", "a model alone has one light" |
 | A light of one's own: the colors of key, edge and around, a lamp from the other side where there is none, its strength, kept by its name | `camera_tests` "a light of one's own" |
 | Light from a photo: in place of the even light, turned over time, shown; a picture that is not taken all around is refused | `camera_tests` "a photo of a place" |

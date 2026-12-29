@@ -2,6 +2,7 @@
 
 import * as THREE from "three";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
+import { holdParts } from "./hold.js";
 import { animationTime, shownOf } from "./settings.js";
 import { ownMaterials, releaseShading } from "./shading.js";
 import { restShape } from "./stage.js";
@@ -72,6 +73,7 @@ export function pose(model, settings, clock) {
 		if (change.isHidden) object.visible = false;
 		moved.add(name);
 	}
+	if (settings.holds?.length) holdArms(model, settings.holds);
 	const turn = turnOf(settings.rotation);
 	if (settings.placement === "file") {
 		model.asFile.add(model.root);
@@ -83,6 +85,14 @@ export function pose(model, settings, clock) {
 	model.fitted.quaternion.copy(turn);
 	model.fitted.scale.setScalar(settings.scale);
 	return model.fitted;
+}
+
+/** The arms are put back with the parts that were moved. */
+function holdArms(model, holds) {
+	const { parts, moved } = model;
+	const stood = new Map([...parts].map(([name, { object }]) => [name, object.quaternion.clone()]));
+	holdParts(model, holds);
+	for (const [name, was] of stood) if (!was.equals(parts.get(name).object.quaternion)) moved.add(name);
 }
 
 const turnOf = (angles) => new THREE.Quaternion().setFromEuler(new THREE.Euler(...angles));

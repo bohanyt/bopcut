@@ -1,4 +1,4 @@
-/// The tab "3D" of the settings: a model, a text in 3D, and the camera, the lights and the ground of a 3D scene. `press.blood` does
+/// The tab "3D" of the settings (that of the bin is in `free.blood`): a model, a text in 3D, and the camera, the lights and the ground of a 3D scene. `press.blood` does
 /// what a press or a typed value asks for. The key of a slider or a color is the setting's own name, that of a list
 /// "pick:NAME", that of a switch "flag:NAME".
 namespace model
@@ -124,6 +124,7 @@ priv fn still_lines() -> Vec<Slide> {
 
 /// The slider or color of this name, wherever it stands.
 priv fn line_of(key: str) -> Option<Slide> {
+    if key.starts_with("part.") || key.starts_with("hold.") { return part_line(key) }
     let all = placing_lines()
     for more in [letter_lines("file"), camera_lines(true), camera_lines(false), look_lines(), own_light_lines(), light_lines("spot", ""), light_lines("surroundings", "sky"), light_lines("surroundings", "photo"), shadow_lines(), ground_lines(true), ground_lines(false), shading_lines("flat"), shading_lines("toon"), own_shadow_lines(), background_lines("gradient"), background_lines("sky"), [edge_line()], still_lines()] { all.append_cloned(more) }
     let i = all.find_index({ x => x.key == key })?
@@ -162,6 +163,9 @@ priv const MOTIONS: [(str, str, str); 10] = [
     ("cheer", "Cheer", "Sorak"), ("walk", "Walk", "Jalan"), ("jump", "Jump", "Lompat"), ("talk", "Talk", "Bicara"), ("idle", "Breathe", "Bernapas"),
 ]
 
+/// The settings of its parts that have keyframes: what motions leave behind, and what somebody made by hand.
+priv fn moving_parts(c: project.Clip) -> Vec<str> { [a.path.clone() for a in c.animations if a.path.starts_with("part.")] }
+
 priv const LETTER_NAMES: [(str, str, str); 4] = [("clean", "Clean", "Polos"), ("gold", "Gold", "Emas"), ("chrome", "Chrome", "Krom"), ("toon", "Toon", "Toon")]
 
 priv const LIGHTINGS: [(str, str, str); 6] = [
@@ -190,12 +194,15 @@ priv fn room_in(p: project.Project, c: project.Clip) -> Option<str> {
 priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
     let sheet = animation.sheet_of(ask)?
-    if (animation.field_text(ask, "place")? ?? "settings") != "settings" { return sheet.reply() }
+    if (animation.field_text(ask, "place")? ?? "settings") != "settings" {
+        bin_parts(mut sheet)
+        return sheet.reply()
+    }
     let ids = animation.picked(ask, s)?
     let at = animation.playhead(ask)?
     match kind_of(p, s, ids) {
-        .Alone => model_parts(mut sheet, p, s, ids, at, true),
-        .Stands => model_parts(mut sheet, p, s, ids, at, false),
+        .Alone => model_parts(mut sheet, ask, p, s, ids, at, true),
+        .Stands => model_parts(mut sheet, ask, p, s, ids, at, false),
         .Letters => letter_parts(mut sheet, p, s, ids, at),
         .Camera => camera_parts(mut sheet, ask, p, s, ids, at),
         .Light => light_parts(mut sheet, p, s, ids, at),
@@ -209,7 +216,7 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     sheet.reply()
 }
 
-priv fn model_parts(mut sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time, alone: bool) {
+priv fn model_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time, alone: bool) {
     pick(mut sheet, s, ids, "modelPlacement")
     sliders(mut sheet, p, s, ids, at, placing_lines())
     room_or_into(mut sheet, s, ids, alone)
@@ -217,7 +224,9 @@ priv fn model_parts(mut sheet: animation.Sheet, p: project.Project, s: project.S
         sheet.fold("motions", "Ready-made motions", "Gerakan siap pakai", true)
         sheet.hint("motionsHint", "Added at the playhead, as keyframes. Breathing fills the whole clip.", "Masuk di playhead sebagai keyframe. Bernapas mengisi seluruh klip.")
         for x in MOTIONS { sheet.button("move:${x.0}", x.1, x.2, true) }
+        if ids.any({ id => if s.clip(id) is .Some(c) { !moving_parts(c).is_empty() } else { false } }) { sheet.button("still", "Remove motions", "Hapus gerakan", true) }
     }
+    part_parts(mut sheet, ask, p, s, ids, at)
     sheet.fold("shading", "Shading", "Pencahayaan", false)
     pick(mut sheet, s, ids, "modelShading")
     sliders(mut sheet, p, s, ids, at, shading_lines(word_of_all(s, ids, "modelShading")))

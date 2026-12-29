@@ -1,0 +1,77 @@
+/// The free characters: by name in a message, and with one press in the tab "3D" of the bin.
+namespace model
+
+priv const STREAMER: str = r#""character_file":{"media":"m-7","file":{"parts":["Body","Head","ArmR","ArmL","LegR","LegL"],"animations":[],"height":2.8}}"#
+
+test "a free character goes in by its name, once its file is there" {
+    let c = stage()
+    assert send(mut c, "add", r#"{"character":"streamer","start":1,"duration":2}"#) == "{\"needs\":[\"character\"],\"of\":\"streamer\"}\n"
+    assert send(mut c, "add", "{\"scene\":\"s\",\"character\":\"streamer\",\"start\":1,\"duration\":2,${STREAMER}}") == "ok {\"clip\":\"streamer\"}"
+    let k = clip(c, "streamer")
+    assert k.content is .Image(media) && media == "m-7" && k.name == "Anime streamer" && k.start == seconds(1.0) && k.duration == seconds(2.0)
+    assert text(c, "streamer", "modelPlacement") == "fit" && text(c, "streamer", "modelTexture") == ""
+    assert file_of(k) is .Some(f) && is_character(f)
+}
+
+test "every free character goes by its key, its names and the words only it goes by" {
+    for i in 0..FREE_ONES.len() {
+        for name in [FREE_ONES[i].key.clone(), FREE_ONES[i].en.clone(), FREE_ONES[i].id.lower()] { assert free_named(name) == .Some(i) }
+        let words: Vec<str> = std.text.split(FREE_ONES[i].words, " ")
+        for word in words { assert free_named(word) == .Some(i) }
+    }
+    assert free_named("") == .None && free_named("robot") == .None
+    let c = film()
+    let no = send(mut c, "add", r#"{"character":"robot"}"#)
+    assert no.starts_with("\"character\" is one of: streamer (anime streamer), plain (plain mannequin)") && no.ends_with("For a file of the project send \"media\".")
+    assert send(mut c, "add", r#"{"character":"suit","media":"m1"}"#).contains("not both")
+    // What else is wrong is said before any file is brought.
+    assert send(mut c, "add", r#"{"character":"suit","id":"robot"}"#).starts_with("There is a clip \"robot\" already.")
+    assert send(mut c, "add", r#"{"character":"suit","hat":1}"#).starts_with("\"hat\" means nothing here.")
+    assert send(mut c, "kinds", r#"{"of":"characters"}"#).contains("suit (suit and tie)")
+}
+
+test "in a 3D scene they stand on the ground beside each other" {
+    let c = stage()
+    let _ = send(mut c, "place", r#"{"clip":"car","x":2000}"#)
+    assert send(mut c, "add", "{\"scene\":\"stage\",\"character\":\"boss\",${STREAMER}}") == "ok {\"clip\":\"suit\"}"
+    // Ann stands in the middle.
+    let step = number(c, "suit", "transform.positionX")
+    assert step > 250.0 && number(c, "suit", "transform.positionY") == 373.0 && text(c, "suit", "modelPlacement") == "file" && text(c, "suit", "modelTexture") == "pixel"
+    assert send(mut c, "add", "{\"scene\":\"stage\",\"character\":\"suit\",${STREAMER}}") == "ok {\"clip\":\"suit-1\"}" && number(c, "suit-1", "transform.positionX") == 0.0 - step
+    // Where the message says is where one stands.
+    let _ = send(mut c, "add", "{\"scene\":\"stage\",\"character\":\"cap\",\"x\":40,\"y\":10,${STREAMER}}")
+    assert number(c, "cap", "transform.positionX") == 40.0 && number(c, "cap", "transform.positionY") == 10.0
+}
+
+priv fn of_bin(c: project.Client, does: str, key: str, lang: str, more: str) -> feature.Reply {
+    message(c.project, does, "{\"place\":\"bin\",\"scene\":\"s\",\"clips\":[\"title\"],\"at\":${seconds(2.0).ticks},\"lang\":\"${lang}\",\"key\":\"${key}\"${more}}")
+}
+
+priv fn did_in_bin(mut c: project.Client, does: str, key: str, more: str) -> str {
+    let reply = of_bin(c, does, key, "id", more)
+    carried_out(mut c, reply)
+}
+
+test "the bin has a tile for each, and a press puts one at the playhead as one step" {
+    let c = film()
+    let tiles = seen_of(of_bin(c, "panel", "", "en", ""))
+    for x in FREE_ONES { assert tiles.contains("|tile character:${x.key}=|") }
+    assert of_bin(c, "panel", "", "id", "") is .Says { values: said, .. } && said.contains("\"Topi merah\"") && said.contains("\"picture\":\"characters/cap.webp\"") && said.contains("\"drag\":true")
+    // The page is told what to bring, and what to send then.
+    let first = of_bin(c, "press", "character:streamer", "id", "")
+    assert first is .Says { values: asks, .. } && asks.starts_with("{\"needs\":[\"character\"],\"of\":\"streamer\",\"send\":{\"do\":\"model.press\",\"key\":\"character:streamer\",") && asks.contains("\"lang\":\"id\"")
+    let then = of_bin(c, "press", "character:streamer", "id", ",${STREAMER}")
+    assert then is .Does { values, .. } && values == "{\"select\":[\"streamer\"]}"
+    assert carried_out(mut c, then) == "ok Add 3D character"
+    assert clip(c, "streamer").start == seconds(2.0) && clip(c, "streamer").name == "Streamer anime"
+    assert did_in_bin(mut c, "press", "character:nobody", "") == "unknown"
+}
+
+test "a tile let go over the timeline goes on that track, or on one with room" {
+    let c = film()
+    assert of_bin(c, "drop", "character:cap", "en", ",\"track\":\"t-model\"") is .Says { values: asks, .. } && asks.contains("\"do\":\"model.drop\"") && asks.contains("\"track\":\"t-model\"")
+    // The robot is there until second 4.
+    assert did_in_bin(mut c, "drop", "character:cap", ",\"track\":\"t-model\",${STREAMER}") == "ok Add 3D character"
+    assert clip(c, "cap").start == seconds(2.0) && clip(c, "robot").start == seconds(0.0) && clip(c, "robot").duration == seconds(4.0)
+    assert did_in_bin(mut c, "drop", "nothing", "") == "unknown"
+}

@@ -41,6 +41,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let sheet = animation.sheet_of(ask)?
     let key = animation.field_text(ask, "key")? ?? ""
     let at = animation.playhead(ask)?
+    if animation.after_word(key, "character:") is .Some(name) { return put_free(ask, p, s, "press", name, "")? }
     let Picked { ids, kind } = picked_in(ask, p, s, sheet)?
     let t = animation.turn_of(p)
     if animation.after_word(key, "keyed ") is .Some(name) {
@@ -71,6 +72,18 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             tell(mut t, "move", v)?
         }
         return t.done("Add motion")
+    }
+    if key == "still" && (kind == .Alone || kind == .Stands) {
+        // Its parts go back to how they stood without keyframes. Where the clip itself goes stays.
+        for id in ids {
+            let c = s.clip(id) ?? continue
+            let paths = moving_parts(c)
+            if paths.is_empty() { continue }
+            let v = animation.for_clips(s, [id.clone()])
+            v.json("set", animation.names_json(paths))
+            t.send("clear", v)?
+        }
+        return t.done("Remove motions")
     }
     if animation.after_word(key, "light:") is .Some(name) {
         if !LIGHTINGS.any({ x => x.0 == name }) || kind != .Room { return .Unknown }
@@ -111,7 +124,10 @@ priv fn typed(ask: std.json.DocNode, body: str, p: project.Project) -> feature.R
     let key = animation.field_text(ask, "key")? ?? ""
     let value = body.trim()
     let at = animation.playhead(ask)?
+    if key == "part" { return pick_part(s, animation.picked(ask, s)?, value) }
     let Picked { ids, kind } = picked_in(ask, p, s, sheet)?
+    if animation.after_word(key, "hold:") is .Some(hand) { return take_hold(ask, p, s, ids, hand, value, at)? }
+    if key == "pose" { return turn_part(sheet, p, s, ids, at, value)? }
     let t = animation.turn_of(p)
     if animation.after_word(key, "pick:") is .Some(name) {
         if name == "modelAnimationName" {
@@ -148,7 +164,7 @@ priv fn typed(ask: std.json.DocNode, body: str, p: project.Project) -> feature.R
     let now = animation.setting_now(p, s, ids, key, at) ?? return .Unknown
     let to: project.Value = if picture.Color.read(value).is_some() && value.starts_with("#") { .Text(value) } else { .Number(within(now.limits, sheet.typed_number(value, x.slider.scale)?)) }
     t.set(sheet, p, s, ids, key, at, to)?
-    t.done("Set ${x.en.lower()}")
+    t.done(if key.starts_with("part.") { "Turn part" } else { "Set ${x.en.lower()}" })
 }
 
 /// Holds a camera, or all of the scene a clip shows.

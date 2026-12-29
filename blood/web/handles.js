@@ -5,6 +5,7 @@ import { report, send } from "./bridge.js";
 import { ABOVE, boxesOf, cursorOf, held, isIn, turned } from "./box.js";
 import { isBusy, isChanging, onOver } from "./over.js";
 import { clipsAt, kindOf } from "./placed.js";
+import { isPosing, onPosing } from "./posing.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 /** Points: how far the pointer goes before a press is a drag, how near a line pulls, and the same in degrees for a turn. */
@@ -61,7 +62,7 @@ export function showHandles(surface, player) {
 	/** Lays the box, the handles and the lines over the preview. */
 	function lay() {
 		const isOn = !!room && !isBusy();
-		const now = isOn ? [answer, room, state.width, state.height, state.playing, isChanging(), !!press?.isDrag].join() : "";
+		const now = isOn ? [answer, room, state.width, state.height, state.playing, isChanging(), isPosing(), !!press?.isDrag].join() : "";
 		if (now === last) return;
 		last = now;
 		layer.style.display = isOn ? "" : "none";
@@ -75,7 +76,7 @@ export function showHandles(surface, player) {
 		const frame = [state.width, state.height];
 		const scale = width / frame[0];
 		const on = ([x, y]) => [width / 2 + x * scale, height / 2 + y * scale];
-		const list = state.playing || isChanging() ? [] : boxesOf(answer, frame);
+		const list = state.playing || isChanging() || isPosing() ? [] : boxesOf(answer, frame);
 		const cornersOf = ({ x, y, width: w, height: h, turn }) =>
 			Object.values(CORNERS).map(([right, down]) => {
 				const [dx, dy] = turned([(right * w) / 2, (down * h) / 2], turn);
@@ -226,6 +227,7 @@ export function showHandles(surface, player) {
 		send({ kind: "menuIn", clips: [...own.map(({ clip }) => clip), ...clipsAt(from, player.textSizes)], x: event.clientX - left, y: event.clientY - top });
 	});
 	onOver(lay);
+	onPosing(lay);
 	return {
 		/** An answer of `place` that says where the selected clips are. */
 		show(now) {

@@ -20,6 +20,7 @@ import { showOverlays } from "./overlays.js";
 import { inStyle } from "./names.js";
 import { panelIn } from "./panel.js";
 import { showHandles } from "./handles.js";
+import { drawPose } from "./posing.js";
 import { rulesDialog } from "./rules.js";
 import { storageDialog } from "./storage.js";
 import { smallCard } from "./small.js";
@@ -242,6 +243,7 @@ export function showPageChrome(surface, player, recordKey) {
 		binPanel.drawTiles();
 		settingsPanel.drawTiles();
 		drawOver();
+		drawPose();
 		handles.draw(state, slot(PREVIEW_SLOT));
 	});
 }

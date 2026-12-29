@@ -11,6 +11,7 @@ import { heard, listen } from "./listen.js";
 import { media } from "./media.js";
 import { pictures } from "./draw/pictures.js";
 import { pick, setChanging, showArea, stopPicking } from "./over.js";
+import { showPose } from "./posing.js";
 import { placeOf } from "./placed.js";
 import { slid, stepAt } from "./scale.js";
 import { sign } from "./signs.js";
@@ -544,6 +545,19 @@ const KINDS = {
 			},
 		};
 	},
+	/** The parts of a model are lines over the preview. Here stands what one does with them. */
+	pose({ key }, { hold, settle, drop }) {
+		const element = make("p", { className: "text quiet" });
+		const given = { element, hold: (text) => hold(key, text), settle: (text) => settle(key, text), choose: (name) => settle("part", name), drop };
+		return {
+			element,
+			set({ label, clip, items, side = "" }) {
+				setText(element, label);
+				Object.assign(given, { clip, items, now: side });
+			},
+			draw: () => showPose(given),
+		};
+	},
 	pick({ key }, { settle }) {
 		const label = make("span", { className: "label" });
 		const element = make("button", { type: "button", className: "pick", ariaPressed: "false" }, sign("pick"), label);
@@ -789,8 +803,8 @@ const watcher = new IntersectionObserver((seen) => {
 });
 
 /** `twice` is the key that a double press gives in place of its own. */
-function tile({ key, twice = key, media: id, drag, draws, shape, letters }, { press }, feature) {
-	const picture = make("canvas", shape ? { width: 256, height: 144 } : { width: 128, height: 72 });
+function tile({ key, twice = key, media: id, drag, draws, shape, letters, picture: address }, { press }, feature) {
+	const picture = make("canvas", shape || address ? { width: 256, height: 144 } : { width: 128, height: 72 });
 	const corner = make("span", { className: "side" });
 	const add = make("span", { className: "add" }, sign("add"));
 	const name = make("span", { className: "label" });
@@ -805,15 +819,20 @@ function tile({ key, twice = key, media: id, drag, draws, shape, letters }, { pr
 		picture.getContext("2d").drawImage(found, 0, 0, picture.width, picture.height);
 	};
 	/** What a press on it does is tried on a picture, where nothing else shows it. */
-	const isTried = !id && drag && !draws && !shape && !letters;
+	const isTried = !id && drag && !draws && !shape && !letters && !address;
 	if (isTried) watcher.observe(element);
+	if (address) {
+		const own = new Image();
+		own.onload = () => show(own);
+		own.src = new URL(address, import.meta.url);
+	}
 	if (letters) face.prepend(make("span", { className: "letters emoji", textContent: letters }));
 	const does = (which = key) => element.ariaDisabled === "true" || press(which);
 	// A folder opens with one press. The second of a double press would fall on what is in it.
 	const opens = !!draws && !drag;
 	element.classList.toggle("opens", opens);
-	// So is a shape or an emoji added with one, as a text is: there is nothing to look at first.
-	const once = opens || !!shape || !!letters;
+	// So is a shape, an emoji or a character added with one, as a text is: there is nothing to look at first.
+	const once = opens || !!shape || !!letters || !!address;
 	element.addEventListener("click", (event) => {
 		if (once) return void (event.detail < 2 && does());
 		// The plus, or the keyboard. A plain press only takes hold of the tile.
@@ -839,7 +858,7 @@ function tile({ key, twice = key, media: id, drag, draws, shape, letters }, { pr
 			setOff(element, on);
 		},
 		draw() {
-			if (letters) return;
+			if (letters || address) return;
 			if (shape) {
 				if (!drawn && paintShape(picture, shape)) drawn = "shape";
 				return;

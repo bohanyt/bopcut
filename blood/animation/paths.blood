@@ -157,6 +157,7 @@ priv fn find_setting(s: project.Scene, c: project.Clip, name: str) -> Option<Fou
         if path == SHAKE { return .Some(own_number(c, name, path, 0.0)) }
     }
     if path == "volume" && is_heard(c) { return .Some(own_number(c, name, path, 0.0)) }
+    if name.starts_with("part.") || name.starts_with("hold.") { return part_number(c, name) }
     let key = std.text.strip_prefix(name, "params.") ?? name.clone()
     match c.content {
         .Graphic(kind) => found_in(.Graphic, kind, c.params, name, key, std.text.join(["params", key.clone()], "."), .Clip(key.clone())),
@@ -170,6 +171,33 @@ priv fn find_setting(s: project.Scene, c: project.Clip, name: str) -> Option<Fou
         .Video(_) => found_in(.Model, "", c.params, name, key, key, .Clip(key.clone())),
         _ => .None,
     }
+}
+
+/// A number of one part of a 3D model, as "part.ArmR.rotationX", or of a hand that holds one, as "hold.HandR.strength".
+/// Which parts there are its file says, so they stand in no list.
+priv fn part_number(c: project.Clip, name: str) -> Option<Found> {
+    let words: Vec<str> = std.text.split(name, ".")
+    if words.len() != 3 || words[1].is_empty() { return .None }
+    let is_model = match c.content {
+        .Image(_) => c.params.entries_view().any({ e => e.key.starts_with("model") || e.key.starts_with("part.") }),
+        .Text(_) => c.params.flag("text3d.enabled") == .Some(true),
+        _ => false,
+    }
+    if !is_model { return .None }
+    if c.params.get_view("model.file") is .Some(file) { if file is .Json(text) { if !text.contains("\"${words[1]}\"") { return .None } } }
+    let is_hold = words[0] == "hold"
+    let limits = picture.Limits { min: -100000.0, max: 100000.0 }
+    let usual: f64 = match words[2] {
+        "positionX" | "positionY" | "positionZ" => 0.0,
+        "rotationX" | "rotationY" | "rotationZ" => if is_hold { return .None } else { 0.0 },
+        "scale" => if is_hold { return .None } else { 1.0 },
+        "elbow" => if is_hold { 0.0 } else { return .None },
+        "strength" => if is_hold { 1.0 } else { return .None },
+        _ => return .None,
+    }
+    if words[2] == "strength" { limits = picture.Limits { min: 0.0, max: 1.0 } }
+    if words[2] == "scale" { limits = picture.Limits { min: 0.0, max: 100.0 } }
+    .Some(Found { name: name.clone(), path: name.clone(), home: .Clip(name.clone()), rest: .Number(c.params.number(name) ?? usual), limits })
 }
 
 priv fn own_number(c: project.Clip, name: str, path: str, usual: f64) -> Found {

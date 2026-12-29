@@ -8,6 +8,7 @@ namespace editor
 /// "fonts" are the families besides those of the editor, "templates" the person's own, and "template_file" one of them whole, for the press that needs it.
 /// "packs" are the styles and fonts of packs: `{"styles":{"short-form: Bold":{…}},"fonts":{"Brush Pen":"Short form"}}`.
 /// "library" is what the package keeps for the person beside all projects, told as "library.text".
+/// "part" is the part of a 3D model that is picked in its settings, or over the preview.
 /// "dry" is what the page plays without its effects: `{"clips":[],"tracks":[]}`.
 /// "recorder" is what the recorder of a voice does now, "finding" what a search for sounds found, "tools" which programs the person has for this: `{"cutout":true,"separate":false}`.
 priv fn wanted_by(message: str) -> Vec<str> {
@@ -20,7 +21,7 @@ priv fn wanted_by(message: str) -> Vec<str> {
         "habits.typed" => ["library", "now"],
         "looks.panel" => ["media"],
         "looks.typed" => ["files", "media"],
-        "model.panel" => ["media"],
+        "model.panel" => ["media", "part"],
         "model.press" => ["now"],
         "moments.panel" => ["media"],
         "moments.press" => ["chat", "files", "loud", "media", "now", "words"],

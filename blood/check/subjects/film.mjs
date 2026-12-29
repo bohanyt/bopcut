@@ -882,6 +882,63 @@ export default async function (first, check, { steps }) {
 		return `${colors.size} colors, animations ${names.join()}`;
 	});
 
+	await check("a character is posed by its parts, and the picture follows", async () => {
+		await page.press("3D", "#tabs");
+		await page.seek(2000);
+		await tab.locator('#bin .tile[data-key="character:streamer"]').click();
+		const count = () => page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.some(({ name }) => name === "Anime streamer"), "the character on the main track, which is free there", 20000);
+		await count();
+		await page.settle();
+		await page.press("3D", "#title");
+		await page.press("Parts", "#settings");
+		await tab.locator('#pose .limb[data-part="ArmL"]').waitFor({ timeout: 20000 });
+		/** How many places of the picture have another color than before. */
+		const pixels = async (name) => {
+			await seen(name);
+			const at = await page.still(name, { width: 640, height: 360 });
+			const all = [];
+			for (let x = 0; x < 640; x += 5) for (let y = 0; y < 360; y += 5) all.push(await at(x, y));
+			return all;
+		};
+		const before = await pixels("parts-before");
+		for (const [part, name, turn] of [["Left arm", "part.ArmL.rotationZ", "120"], ["Head", "part.Head.rotationZ", "18"]]) {
+			await tab.locator('#settings select[aria-label="Part"]').selectOption({ label: part });
+			const field = tab.locator(`#settings [data-key="${name}"] input[type="text"]`);
+			await field.scrollIntoViewIfNeeded();
+			await field.click();
+			await tab.keyboard.press("Control+a");
+			await tab.keyboard.type(turn);
+			await tab.keyboard.press("Enter");
+			await page.settle();
+		}
+		const after = await pixels("parts-after");
+		const others = before.filter((color, i) => color.some((part, k) => Math.abs(part - after[i][k]) > 24)).length;
+		if (others < 60) throw Error(`only ${others} places look different`);
+		await page.look("parts-lines");
+		const differ = (one, other) => one.filter((color, i) => color.some((part, k) => Math.abs(part - other[i][k]) > 24)).length;
+		// The right hand on the head, and gone from it.
+		await tab.locator('#settings select[aria-label="Part"]').selectOption({ label: "Right hand" });
+		const list = tab.locator('#settings [data-key="hold:HandR"] select');
+		await list.scrollIntoViewIfNeeded();
+		await list.selectOption({ label: "Head" });
+		await page.until(() => editor.projectText().includes("hold.HandR.object"), "the hold", 20000);
+		await page.settle();
+		const held = differ(await pixels("parts-hold"), after);
+		if (held < 15) throw Error(`with the hand on the head only ${held} places look different`);
+		await page.key("Control+z");
+		// A ready-made motion, in the middle of it, and without it again.
+		await tab.locator('#settings [data-key="move:cheer"]').click();
+		await page.settle();
+		await page.seek(3000);
+		const moving = await pixels("motion");
+		await tab.locator('#settings [data-key="still"]').click();
+		await page.settle();
+		const moved = differ(moving, await pixels("motion-off"));
+		if (moved < 60) throw Error(`with the motion only ${moved} places look different`);
+		for (let i = 0; i < 5; i++) await page.key("Control+z");
+		return `of ${before.length} places ${others} look different when posed, ${held} with a hand that holds, ${moved} in a motion`;
+	});
+
 	await check("a folder is opened, a file of it goes on the timeline, gets a name and goes", async () => {
 		steps.footage("Footage", { "talk.wav": tone(), "Day 1/walk.mp4": fs.readFileSync(process.env.FILM) });
 		await page.press("Media", "#tabs");
