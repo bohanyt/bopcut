@@ -229,7 +229,7 @@ function encoded(kind, write) {
 	};
 	const some = (x) => x ?? NONE;
 	const settingsOf = (all) =>
-		list(settings, Object.entries(all ?? {}), ([key, value]) => {
+		list(settings, Object.entries(all), ([key, value]) => {
 			const name = text(key);
 			if (typeof value === "number") return [name, 0, value];
 			if (typeof value === "boolean") return [name, 2, Number(value)];
@@ -259,7 +259,8 @@ function encoded(kind, write) {
 			["add", "subtract", "intersect"].indexOf(m.mode),
 			...settingsOf(m.settings),
 		]),
-		...settingsOf(l.settings),
+		// Only one that moves in a 3D scene has settings of its own.
+		...settingsOf(l.settings ?? {}),
 		some(l.seconds),
 	];
 	const layerRow = (l) => {

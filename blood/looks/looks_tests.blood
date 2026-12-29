@@ -53,7 +53,8 @@ test "one message gives several clips an effect as one step" {
 test "an effect over a part of the timeline is a layer under the texts" {
     let c = project.Client.alone(film())
     let said = send(mut c, "effect", r#"{"effect":"black-white","from":3,"seconds":2,"contrast":20}"#)
-    assert said.starts_with(r#"ok {"clip":""#)
+    assert said == r#"ok {"clip":"black-white-1"}"#
+    assert send(mut c, "effect", r#"{"effect":"black-white","from":6,"seconds":2}"#) == r#"ok {"clip":"black-white-2"}"#
     let row = c.project.scenes[0].tracks.overlay[2].clone()
     assert row.kind == .Effect && row.clips[0].start == seconds(3.0) && row.clips[0].duration == seconds(2.0) && row.clips[0].params.number("contrast") == .Some(20.0)
     let id = row.clips[0].id.clone()

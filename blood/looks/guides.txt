@@ -5,6 +5,7 @@ Puts an effect on a clip, or changes the one it has. A glow on the title:
 Others: blur, sharpen, grain, vignette, black-white, old-film, rgb-split, pixelate, mirror, outline. {"do":"looks.kinds","of":"glow"} lists the settings of one.
 Over everything for a part of the timeline, without "clip":
 {"do":"looks.effect","effect":"vignette","from":3,"seconds":2}
+All of the frame slowly to black, texts too: {"do":"shapes.add","kind":"rectangle","area":[0,0,1,1],"color":"black","start":27,"duration":3,"id":"dark"}, then {"do":"animation.animate","clip":"dark","in":"fade","inSeconds":2.5}
 {"do":"looks.remove","clip":"title","effect":"glow"}
 == looks.look
 A few effects at once: warm, cold, dramatic, dreamy, retro, noir, vhs. "none" takes them off.

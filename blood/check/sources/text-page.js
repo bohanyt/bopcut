@@ -153,8 +153,8 @@ report.changes = (c) => {
 		for (let i = 0; i < 30; i++) mine.source(layer, c.frame, 1);
 		coming = mine.painted - start;
 	}
-	// How strong a word by itself is when half of its time is over.
-	const alone = mine.source({ ...layer, words: [{ ...c.words[0], shown: 0.5 }] }, c.frame, 1);
+	// How strong a word by itself is when half of its time is over. Without its outline, which would lie under it.
+	const alone = mine.source({ ...layer, settings: settingsOf({ ...c.settings, "stroke.outer.width": 0 }), words: [{ ...c.words[0], shown: 0.5 }] }, c.frame, 1);
 	let strength = 0;
 	if (alone) {
 		const { data } = boundsOf(alone.image);
