@@ -57,7 +57,7 @@ priv fn is_shut(s: project.Scene, c: project.Clip) -> bool {
 /// The clips of the story `name`. A copy that somebody made of one is none of it; the parts of one that was cut are.
 priv fn own_clips(s: project.Scene, name: str) -> (Vec<Old>, Vec<project.Clip>) {
     let clips: Vec<project.Clip> = []
-    for place in s.clips_where({ c => (c.params.text(OF) ?? "") == name }) { if s.clip_at(place) is .Some(c) { clips.push(c.clone()) } }
+    for place in s.clips_where({ c => (c.params.text(OF) ?? "") == name }) { if s.clip_at(place) is .Some(c) { clips.push(c.to_owned()) } }
     clips.sort_by({ a, b => a.start.cmp(b.start) })
     let captions: Vec<project.Clip> = []
     let out: Vec<Old> = []
@@ -173,7 +173,7 @@ priv fn keep(mut m: Making, mut out: Settled, move c: project.Clip, row: u64, st
 }
 
 /// What the mark of a person on a setting is called.
-priv fn mark_of(setting: str) -> str { std.text.join(["params", setting], ".") }
+priv fn mark_of(setting: str) -> str { std.text.join(["params", setting.clone()], ".") }
 
 /// The clip that is there as the script has it now, `moved` as far as a person moved it. What a person set stays, and so
 /// does all that a story sets nothing of: effects, keyframes, masks.

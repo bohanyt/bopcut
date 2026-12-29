@@ -184,7 +184,7 @@ priv fn find_lines(ask: std.json.DocNode, story: Story, files: Vec<File>, mut w:
             continue
         }
         let heard = hear([story.parts[i].words.clone() for i in mine], voice)
-        let since = 0.0
+        let since: f64 = 0.0
         for k in 0..mine.len() {
             if heard[k] is .Some(one) {
                 out[mine[k]] = .Some(Spoken { file, heard: one.clone() })
@@ -192,7 +192,7 @@ priv fn find_lines(ask: std.json.DocNode, story: Story, files: Vec<File>, mut w:
                 continue
             }
             // Up to the next line that was found.
-            let until = 1000000.0
+            let until: f64 = 1000000.0
             for j in k + 1..mine.len() { if heard[j] is .Some(next) { if until == 1000000.0 && next.spans[0].from > since { until = next.spans[0].from } } }
             let there = heard_after(voice, since, until)
             let what = if there.is_empty() { "Nothing else is said where it belongs" } else { "Where it belongs one hears: \"${there}\"" }
@@ -561,7 +561,7 @@ priv fn sounds_of(story: Story, spoken: Vec<Option<Spoken>>, files: Vec<File>) -
     let grid = tempo.Rate.AT_30.grid()
     for i in 0..story.parts.len() {
         let of = sound_name(story, i, spoken, files)
-        if story.parts[i].clip is .Some(file) { if !files[file].silent && story.parts[i].to > story.parts[i].from { out.push(Sound { of, clip: part_of(files[file], true, story.parts[i].from, story.parts[i].to, grid) }) } }
+        if story.parts[i].clip is .Some(file) { if !files[file].silent && story.parts[i].to > story.parts[i].from { out.push(Sound { of: of.clone(), clip: part_of(files[file], true, story.parts[i].from, story.parts[i].to, grid) }) } }
         if spoken[i] is .Some(one) { for x in one.heard.spans { out.push(Sound { of: of.clone(), clip: part_of(files[one.file], true, x.from, x.to, grid) }) } }
     }
     if story.music is .Some(music) {

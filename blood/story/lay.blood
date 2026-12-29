@@ -165,7 +165,7 @@ priv fn hung_on(s: project.Scene, id: str, ids: Set<str>, by: tempo.Time) -> Vec
     })
     for at in places {
         let c = s.clip_at(at) ?? continue
-        let new = c.clone()
+        let new = c.to_owned()
         new.start = new.start.add(by).max(tempo.Time.ZERO)
         out.push(move new)
     }

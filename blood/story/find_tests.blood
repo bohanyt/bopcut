@@ -3,7 +3,7 @@ namespace story
 /// A recording: words 0.4 s apart, "/" is a pause of a second.
 priv fn recording(line: str) -> Vec<Said> {
     let out: Vec<Said> = []
-    let t = 1.0
+    let t: f64 = 1.0
     for word in std.text.split_whitespace(line) {
         if word == "/" { t += 1.0; continue }
         out.push(Said { text: word.clone(), from: t, to: t + 0.3 })

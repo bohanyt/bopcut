@@ -92,7 +92,7 @@ priv fn clip_line(c: project.Clip) -> str {
 priv fn captions_of(p: project.Project) -> Vec<str> {
     let s = p.scenes[0]
     let found: Vec<project.Clip> = []
-    for place in s.clips_where({ c => c.content is .Text(.Some(_)) }) { if s.clip_at(place) is .Some(c) { found.push(c.clone()) } }
+    for place in s.clips_where({ c => c.content is .Text(.Some(_)) }) { if s.clip_at(place) is .Some(c) { found.push(c.to_owned()) } }
     found.sort_by({ a, b => a.start.cmp(b.start) })
     ["${sec(c.start)}-${sec(c.end())} ${c.params.text("color") ?? "-"} ${c.params.text("content") ?? ""}" for c in found]
 }
