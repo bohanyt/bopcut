@@ -48,6 +48,9 @@ pub enum News {
     Dropped { ticket: u64, name: str, x: f32, y: f32, drop: u64 }
     /// Only this part of it goes on the timeline, in ticks of the file. It comes before `Opened`.
     Part { ticket: u64, from: i64, to: i64 }
+    /// The 3D model goes in as it was seen before: turned by these degrees around the axes from side to side and from
+    /// top to bottom, with this animation of its file, which goes on or stands `still` at a second (-1 when it goes on).
+    Seen { ticket: u64, x: f64, y: f64, animation: str, still: f64 }
     Opened { ticket: u64, what: FileKind, media: Media }
     Failed { ticket: u64, why: str }
     /// What is in the file of a 3D model, which the package `model` keeps on its clips ("model.file").

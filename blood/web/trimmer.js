@@ -8,7 +8,7 @@ import { toolOf } from "./keys.js";
 import { media, SECOND } from "./media.js";
 import { givenBy } from "./projects.js";
 import { sign } from "./signs.js";
-import { boxAround, putAt, standOver } from "./stand.js";
+import { boxAround, putAt, standOver, takeOver } from "./stand.js";
 import { drawWave, waveOf } from "./waves.js";
 import { say } from "./words.js";
 
@@ -181,6 +181,7 @@ export async function openTrimmer(key) {
 	if (!file?.url || !["video", "sound"].includes(file.what)) return placeFile(id, 0, 0, newDrop());
 	made ??= build();
 	if (now?.id === id) return made.box.focus({ preventScroll: true });
+	takeOver(shut);
 	leave();
 	if (report()?.playing) send({ kind: "pause" });
 	const length = file.info.len / SECOND;

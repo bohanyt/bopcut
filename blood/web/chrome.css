@@ -157,25 +157,25 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #angles .none { opacity: var(--off); }
 
 /* A file of the bin, opened to pick a part of it, and the words that are said in it (trimmer.js). */
-#trimmer, #trimmer-words, #halves { position: fixed; z-index: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); color: var(--ink); font: 500 var(--text) system-ui, sans-serif; user-select: none; }
-:is(#trimmer, #trimmer-words, #halves)[hidden] { display: none; }
+#trimmer, #trimmer-words, #halves, #model-view { position: fixed; z-index: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); color: var(--ink); font: 500 var(--text) system-ui, sans-serif; user-select: none; }
+:is(#trimmer, #trimmer-words, #halves, #model-view)[hidden] { display: none; }
 /* It lies over the picture, not over what the picture shows of the selected clip. */
-body:has(:is(#trimmer, #halves):not([hidden])) #handles { visibility: hidden; }
-:is(#trimmer, #halves):focus { outline: none; }
-:is(#trimmer, #halves) :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
-:is(#trimmer, #halves) button { flex: none; height: var(--control); padding: 0 var(--edge); border: 0; border-radius: var(--radius); background: var(--button); color: inherit; font: inherit; }
-:is(#trimmer, #halves) button:hover { background: var(--button-hover); }
-:is(#trimmer, #halves) button.signed { padding: 0; background: none; }
-:is(#trimmer, #halves) button.signed:hover { background: var(--button-hover); }
-:is(#trimmer, #halves) button.go { background: var(--accent); font-weight: 600; }
-:is(#trimmer, #halves) button.go:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
-:is(#trimmer, #halves) header { display: flex; align-items: center; flex: none; gap: var(--gap); height: var(--control); padding: 2px var(--gap) 2px var(--edge); }
-:is(#trimmer, #halves) h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font: 500 var(--quiet-text) system-ui, sans-serif; }
-:is(#trimmer, #halves) .picture { position: relative; display: grid; place-items: center; flex: 1; min-height: 0; background: #000; color: var(--quiet); }
+body:has(:is(#trimmer, #halves, #model-view):not([hidden])) #handles { visibility: hidden; }
+:is(#trimmer, #halves, #model-view):focus { outline: none; }
+:is(#trimmer, #halves, #model-view) :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
+:is(#trimmer, #halves, #model-view) button { flex: none; height: var(--control); padding: 0 var(--edge); border: 0; border-radius: var(--radius); background: var(--button); color: inherit; font: inherit; }
+:is(#trimmer, #halves, #model-view) button:hover { background: var(--button-hover); }
+:is(#trimmer, #halves, #model-view) button.signed { padding: 0; background: none; }
+:is(#trimmer, #halves, #model-view) button.signed:hover { background: var(--button-hover); }
+:is(#trimmer, #halves, #model-view) button.go { background: var(--accent); font-weight: 600; }
+:is(#trimmer, #halves, #model-view) button.go:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
+:is(#trimmer, #halves, #model-view) header { display: flex; align-items: center; flex: none; gap: var(--gap); height: var(--control); padding: 2px var(--gap) 2px var(--edge); }
+:is(#trimmer, #halves, #model-view) h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font: 500 var(--quiet-text) system-ui, sans-serif; }
+:is(#trimmer, #halves, #model-view) .picture { position: relative; display: grid; place-items: center; flex: 1; min-height: 0; background: #000; color: var(--quiet); }
 #trimmer video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 #trimmer video[hidden] { display: none; }
 #trimmer .picture svg { width: 40px; height: 40px; }
-:is(#trimmer, #halves) .picture[data-why]::after { content: attr(data-why); position: absolute; padding: 0 var(--edge); text-align: center; font: 400 var(--quiet-text) system-ui, sans-serif; }
+:is(#trimmer, #halves, #model-view) .picture[data-why]::after { content: attr(data-why); position: absolute; padding: 0 var(--edge); text-align: center; font: 400 var(--quiet-text) system-ui, sans-serif; }
 #trimmer .strip { position: relative; flex: none; height: 40px; margin: var(--gap) var(--edge) 0; background: var(--field); touch-action: none; }
 #trimmer .strip canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 #trimmer .strip i { position: absolute; top: 0; bottom: 0; pointer-events: none; }
@@ -185,8 +185,8 @@ body:has(:is(#trimmer, #halves):not([hidden])) #handles { visibility: hidden; }
 #trimmer .strip .part { box-sizing: border-box; border: solid var(--accent); border-width: 2px 4px; border-radius: 3px; }
 #trimmer .strip .head { width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 2px #000; }
 #trimmer .strip .head[hidden] { display: none; }
-:is(#trimmer, #halves) footer { display: flex; align-items: center; flex: none; gap: var(--gap); padding: var(--gap) var(--edge); }
-:is(#trimmer, #halves) .space { flex: 1; }
+:is(#trimmer, #halves, #model-view) footer { display: flex; align-items: center; flex: none; gap: var(--gap); padding: var(--gap) var(--edge); }
+:is(#trimmer, #halves, #model-view) .space { flex: 1; }
 #trimmer .time { flex: none; color: var(--quiet); font: 400 var(--quiet-text) ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
 #trimmer-words input { flex: none; box-sizing: border-box; height: var(--control); margin: var(--edge); padding: 0 10px; border: 0; border-radius: var(--radius); background: var(--field); color: var(--field-ink); font: 400 var(--quiet-text) system-ui, sans-serif; }
 #trimmer-words .lines { flex: 1; min-height: 0; padding: 0 var(--edge) var(--edge); overflow-y: auto; scrollbar-color: var(--menu-line) transparent; cursor: pointer; }
@@ -212,6 +212,13 @@ body:has(:is(#trimmer, #halves):not([hidden])) #handles { visibility: hidden; }
 #halves .sides { display: flex; gap: 2px; }
 #halves .sides button[aria-pressed="true"] { background: var(--button-hover); box-shadow: inset 0 0 0 1.5px var(--accent); }
 #halves button:disabled { opacity: var(--off); }
+/* A 3D model of the bin, seen before it is placed (model-view.js). */
+#model-view .picture { background: radial-gradient(#4a4d52, #202225); }
+#model-view canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#model-view canvas:active { cursor: grabbing; }
+#model-view :is(canvas, select, button)[hidden] { display: none; }
+#model-view select { min-width: 0; max-width: 200px; height: var(--control); padding: 0 var(--gap); border: 0; border-radius: var(--radius); background: var(--field); color: var(--field-ink); font: inherit; }
+#model-view button:disabled { opacity: var(--off); }
 
 /* A part of a recording that plays by itself (watch.js). */
 #watched { position: fixed; z-index: 2; background: #000; object-fit: contain; }

@@ -852,6 +852,8 @@ export default async function (first, check, { steps }) {
 		const tile = tab.locator('#bin .tile[aria-label^="crane.glb"]');
 		await tile.waitFor({ timeout: 15000 });
 		await tile.dblclick();
+		await page.until(() => document.querySelector("#model-view:not([hidden]) .picture:not([data-why])"), "the model by itself", 20000);
+		await page.press("Add", "#model-view");
 		await page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.length === 2, "the clip", 20000).catch(async (error) => {
 			throw Error(`${error.message}. The page says "${await tab.textContent("#note")}"`);
 		});
