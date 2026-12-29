@@ -109,6 +109,11 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     }
     let frame = frame_of(p, s)
     let asked = asked_look(ask, p, usual_style(ask, p, frame))?
+    if !gone.is_empty() {
+        // New captions look as those did whose place they take, unless the message names a style.
+        if !feature.has(ask, "style") { asked = look_kept(s, gone, move asked, frame) }
+        keep_marks(s, gone, mut cues)
+    }
     let v = feature.Values.new()
     v.count("captions", cues.len())
     v.text("track", name)
@@ -319,6 +324,39 @@ priv fn replaced(ask: std.json.DocNode, s: project.Scene, old: Vec<str>) -> Vec<
         if c.human_fields is .Some(fields) { if !free && !fields.is_empty() { fail stop(persons_line(id, fields)) } }
     }
     old.clone()
+}
+
+/// The look of the first of the captions that go, with what the message itself asks for. One that stood where captions
+/// stand has no place to keep.
+priv fn look_kept(s: project.Scene, gone: Vec<str>, move asked: Asked, frame: project.Size) -> Asked {
+    for id in gone {
+        let c = s.clip(id) ?? continue
+        if !is_caption(c) { continue }
+        let look = project.Params.new()
+        let is_low = stands_low(c, frame)
+        for e in c.params.entries_view() {
+            if e.key == "content" || e.key == WORN || (e.key == DOWN && is_low) { continue }
+            look.set(e.key, e.value.clone())
+        }
+        return Asked { name: c.params.text(WORN) ?? "", look, own: asked.own.clone() }
+    }
+    asked
+}
+
+/// The words that mattered in the captions that go matter in the new ones: those that were marked wherever they were said.
+priv fn keep_marks(s: project.Scene, gone: Vec<str>, mut cues: Vec<Cue>) {
+    let marked: Vec<str> = []
+    let plain: Vec<str> = []
+    for id in gone {
+        let c = s.clip(id) ?? continue
+        let .Text(.Some(caption)) = c.content else { continue }
+        for w in caption.words { if w.highlight { marked.push(key_of(w.text)) } else { plain.push(key_of(w.text)) } }
+    }
+    marked.retain({ key => !plain.contains(key) })
+    if marked.is_empty() { return }
+    for i in 0..cues.len() {
+        for j in 0..cues[i].words.len() { if marked.contains(key_of(cues[i].words[j].text)) { cues[i].words[j].highlight = true } }
+    }
 }
 
 /// The settings all captions of one message share. Without a `"y"` each gets its own (`low_place`).

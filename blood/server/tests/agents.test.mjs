@@ -63,6 +63,11 @@ test("the guides: every operation has a topic, every sample line is an operation
 	assert.deepEqual(guides.operations.slice(0, 11), ["new", "place", "split", "trim", "cut", "delete", "move", "text", "volume", "transform", "undo"]);
 	assert.equal(guides.get("agent.Split").topic, "split");
 	assert.equal(guides.get("fly").why, `There is no guide "fly". The topics are: ${guides.listed}`);
+	// Several in one call: each under its name, the unknown ones say so, and one twice is one.
+	const both = guides.get("freeze, text.mark,fly,freeze");
+	assert.equal(both.topic, "freeze,text.mark,fly");
+	assert.equal(both.text, `== freeze\n${guides.get("freeze").text}\n== text.mark\n${guides.get("text.mark").text}\n== fly\n${guides.get("fly").why}`);
+	assert.deepEqual(guides.get(["split"]), guides.get("split"));
 	// The topics of another package stand under its name, and one is found by its last part too.
 	// Another package is one line of the first guide: the first line of its file. Its name answers what it has.
 	const other = new Guides()

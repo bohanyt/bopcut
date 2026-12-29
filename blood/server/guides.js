@@ -33,6 +33,8 @@ import { fileURLToPath } from "node:url";
 const FIRST = "agent";
 /** The characters a package has in the line of what is rarely wanted. */
 const MOST_ALSO = 24;
+/** The topics one call answers. */
+const MOST_TOPICS = 12;
 /** Whole videos as lists to copy: the first lines of `agent` name them with what each is for. */
 const LISTS = new Set(["short", "talk", "photos", "screen"]);
 
@@ -216,8 +218,16 @@ export class Guides {
 			.join("\n");
 	}
 
-	/** `{ ok, text }` for a topic; without one, where to start, the topics and the packages there are. */
+	/** `{ ok, text }` for a topic, or for several with commas; without one, where to start, the topics and the packages there are. */
 	get(topic) {
+		const several = Array.isArray(topic) ? topic : String(topic ?? "").split(",");
+		const asked = [...new Set(several.map((one) => String(one).trim()).filter(Boolean))].slice(0, MOST_TOPICS);
+		if (asked.length < 2) return this.#one(asked[0]);
+		const got = asked.map((one) => this.#one(one));
+		return { ok: true, topic: got.map((one, i) => one.topic ?? asked[i]).join(","), text: got.map((one, i) => `== ${one.topic ?? asked[i]}\n${one.text ?? one.why}`).join("\n") };
+	}
+
+	#one(topic) {
 		const name = String(topic ?? "").trim().toLowerCase().replace(/^agent\./, "");
 		if (!name || name === "start") {
 			const packs = this.packages.filter((pack) => !this.also.has(pack)).map((pack) => `${pack}: ${this.about.get(pack) ?? "more operations."}`);

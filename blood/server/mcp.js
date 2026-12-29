@@ -38,7 +38,7 @@ export const TOOLS = [
 	},
 	{
 		name: "guide",
-		description: "A few lines on one topic. Without a topic: where to start, and the topics.",
+		description: "A few lines on a topic, or on several with commas between them. Without a topic: where to start, and the topics.",
 		inputSchema: { type: "object", properties: { topic: text } },
 	},
 ];

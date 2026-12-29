@@ -149,6 +149,24 @@ test "refusals of captions say what to send" {
     assert send_with(mut c, "caption", r#"{"media":"rec","track":"Second"}"#, TALK).starts_with("ok")
 }
 
+test "captions made anew look as the old ones did, and the words that mattered still do" {
+    let c = captioned()
+    let _ = send(mut c, "style", r##"{"color":"#7ec8e3","size":7,"y":0}"##)
+    let _ = send(mut c, "mark", r##"{"words":["kabar"],"color":"#ff0000"}"##)
+    assert send_with(mut c, "caption", r#"{"clip":"take","count":6,"replace":true}"#, TALK).starts_with("ok {\"captions\":2")
+    let id = c.project.scenes[0].tracks.overlay[0].clips[0].id.clone()
+    assert setting(c.project, id, "fontSize") == "7" && setting(c.project, id, "color").contains("#7ec8e3") && setting(c.project, id, "transform.positionY") == "0"
+    assert setting(c.project, id, "caption.highlightColor").contains("#ff0000") && texts(c.project).starts_with("0.5-2.6 Halo semua, apa kabar hari ini?")
+    if c.project.scenes[0].clip(id) is .Some(cap) { if cap.content is .Text(.Some(words)) { assert words.words[3].highlight && !words.words[2].highlight } else { assert false } } else { assert false }
+    // What the message asks for comes first, and a style by its name is that style.
+    let _ = send_with(mut c, "caption", r#"{"clip":"take","size":5,"replace":true}"#, TALK)
+    let small = c.project.scenes[0].tracks.overlay[0].clips[0].id.clone()
+    assert setting(c.project, small, "fontSize") == "5" && setting(c.project, small, "transform.positionY") == "0"
+    let _ = send_with(mut c, "caption", r#"{"clip":"take","style":"Bold","replace":true}"#, TALK)
+    let bold = c.project.scenes[0].tracks.overlay[0].clips[0].id.clone()
+    assert setting(c.project, bold, "transform.positionY") == "448" && !setting(c.project, bold, "color").contains("#7ec8e3")
+}
+
 test "captions with times of the timeline take the place of all captions in their time on the track" {
     let c = captioned()
     let line = r#"{"timeline":true,"replace":true,"words":[["All",0.5,1],["new",1,1.4],["here.",1.4,2]]}"#

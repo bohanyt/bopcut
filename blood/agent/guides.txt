@@ -1,8 +1,8 @@
 == start
 A video is clips on tracks. Times are seconds. Every clip has an id.
-Making one? First read the list to copy that fits, it saves most of the work: guide short (a story from a recording), talk (people), photos (to a song) or screen (a tutorial).
-read shows the timeline, do changes it, check says what is wrong, guide TOPIC explains one.
-do runs "ops" in order and stops at the first refusal, which says what to send. With "one":true one undo takes back the whole list.
+Making one? First read the list to copy that fits, it saves most work: guide short (from a recording), talk (people), photos (to a song) or screen (a tutorial).
+read shows the timeline, do changes it, check says what is wrong, guide TOPIC explains one, guide a,b,c several.
+do runs "ops" in order and stops at the first refusal, which says what to send. With "one":true one undo takes it all back.
 {"ops":[{"do":"split","clip":"take","at":3},{"do":"delete","clip":"a1","ripple":true}]}
 == short
 A short from a recording: send these in order, with your names and times.
