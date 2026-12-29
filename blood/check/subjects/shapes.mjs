@@ -89,9 +89,30 @@ export default async function (page, check) {
 		await page.press("Arrow", "#bin .draws");
 		await page.click(...(await on([0.5, 0.5])));
 		equal(await tab.locator("#drawing").count(), 1, "the cross after a press without a drag");
+		// Back where it began, or lost on the way, it draws nothing, and the next drag can come.
+		const [begin, end] = [await on([0.4, 0.4]), await on([0.6, 0.6])];
+		await tab.mouse.move(...begin);
+		await tab.mouse.down();
+		await tab.mouse.move(...end, { steps: 3 });
+		await tab.mouse.move(...begin, { steps: 3 });
+		await tab.mouse.up();
+		await tab.mouse.down();
+		await tab.mouse.move(...end, { steps: 3 });
+		await tab.evaluate(() => window.dispatchEvent(new Event("blur")));
+		equal(await tab.locator("#drawing svg > *").count(), 0, "the sketch after the window lost the drag");
+		await tab.mouse.up();
+		equal(await tab.locator("#drawing").count(), 1, "the cross after drags that draw nothing");
 		await page.key("Escape");
 		equal(await tab.locator("#drawing").count(), 0, "the cross after Escape");
 		equal((await shapes()).length, 4, "shapes");
+		// With Shift its direction is kept where the picture ends.
+		await tab.keyboard.down("Shift");
+		await draw("Arrow", [0.25, 0.2], [0, 0]);
+		await tab.keyboard.up("Shift");
+		const turned = (await shapes()).filter(({ name }) => name === "Arrow").map(({ params }) => params["transform.rotate"]);
+		if (!turned.some((turn) => Math.abs(turn + 135) < 0.5)) throw Error(`the arrows are turned by ${turned}`);
+		await page.key("Control+z");
+		equal((await shapes()).length, 4, "shapes after an undo");
 	});
 
 	await check("an emoji is added at the playhead with one press, sized by a corner and turned", async () => {

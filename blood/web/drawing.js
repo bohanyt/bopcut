@@ -79,10 +79,32 @@ function endOf([x, y], [toX, toY], isShift) {
 	const turn = (Math.atan2(dy, dx) * 180) / Math.PI;
 	if (isShift) {
 		const step = (Math.round(turn / 45) * Math.PI) / 4;
-		return [x + long * Math.cos(step), y + long * Math.sin(step)];
+		const way = [Math.cos(step), Math.sin(step)];
+		// At the edge it gets shorter, and keeps its direction.
+		const most = way.map((part, i) => {
+			const room = part < 0 ? [x, y][i] : [layer.clientWidth - x, layer.clientHeight - y][i];
+			return Math.abs(part) < 1e-9 ? long : room / Math.abs(part);
+		});
+		const length = Math.max(0, Math.min(long, ...most));
+		return [x + length * way[0], y + length * way[1]];
 	}
 	const isLevel = waits.shape === "underline" && Math.min(Math.abs(turn), 180 - Math.abs(turn)) < LEVEL;
 	return isLevel ? [toX, y] : [toX, toY];
+}
+
+/** Whether there is something to see between two points: a line has a length, a box two sides. */
+function isDrawn(from, to) {
+	const [wide, high] = [Math.abs(to[0] - from[0]), Math.abs(to[1] - from[1])];
+	const isLine = waits.shape === "underline" || waits.shape === "arrow";
+	return Math.hypot(wide, high) >= DRAWN && (isLine || Math.min(wide, high) >= 1);
+}
+
+/** Ends the drag without a shape. The next one can begin. */
+function giveUp() {
+	if (!drag) return;
+	drag = null;
+	svg.replaceChildren();
+	lay();
 }
 
 function sketch() {
@@ -106,14 +128,18 @@ function sketch() {
 }
 
 layer.addEventListener("pointerdown", (event) => {
-	if (event.button || !waits) return;
+	if (!waits) return;
 	event.preventDefault();
 	event.stopPropagation();
-	drag = { from: at(event), to: at(event), drawn: false };
+	// One pointer draws, with its first button.
+	if (event.button || drag) return;
+	drag = { pointer: event.pointerId, from: at(event), to: at(event), drawn: false };
 	layer.setPointerCapture(event.pointerId);
 });
 layer.addEventListener("pointermove", (event) => {
-	if (!drag || !waits) return;
+	if (!waits || event.pointerId !== drag?.pointer) return;
+	// It came up where the page didn't hear of it.
+	if (!event.buttons) return giveUp();
 	const now = at(event);
 	if (!drag.drawn && Math.hypot(now[0] - drag.from[0], now[1] - drag.from[1]) < DRAWN) return;
 	drag.drawn = true;
@@ -121,22 +147,19 @@ layer.addEventListener("pointermove", (event) => {
 	sketch();
 	lay();
 });
-layer.addEventListener("pointerup", () => {
-	if (!drag || !waits) return;
+layer.addEventListener("pointerup", (event) => {
+	if (!waits || event.pointerId !== drag?.pointer) return;
 	const { from, to, drawn } = drag;
+	if (!drawn || !isDrawn(from, to)) return giveUp();
 	drag = null;
-	if (!drawn) return;
 	const [width, height] = [layer.clientWidth, layer.clientHeight];
 	const text = [from[0] / width, from[1] / height, to[0] / width, to[1] / height].map((share) => String(Number(share.toFixed(4)))).join(" ");
 	const { done } = waits;
 	stopDrawing();
 	done(text);
 });
-layer.addEventListener("pointercancel", () => {
-	drag = null;
-	svg.replaceChildren();
-	lay();
-});
+for (const lost of ["pointercancel", "lostpointercapture"]) layer.addEventListener(lost, (event) => event.pointerId === drag?.pointer && giveUp());
+window.addEventListener("blur", giveUp);
 // Before the keys of the editor (keys.js): there Escape gives up what is selected.
 window.addEventListener(
 	"keydown",
