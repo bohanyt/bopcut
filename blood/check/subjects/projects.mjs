@@ -2,8 +2,31 @@ import fs from "node:fs";
 import { equal } from "../lib/checks.mjs";
 import { FILM } from "../lib/page.mjs";
 import { SAMPLE } from "../lib/project.mjs";
+import { png } from "../space/made-up.mjs";
 
-export default async function (page, check) {
+export const seconds = 150;
+
+const LONG = "The long way home, with everybody who came along and everything that was said about it afterwards (second version, for the big screen)";
+/** Projects of the server: name, width, height, and whether there is a picture. */
+const LISTED = [
+	["Weekend by the sea", 1920, 1080, true],
+	["Cooking for one", 1080, 1920, true],
+	[LONG, 1080, 1920, false],
+	["Shoes on a table", 1080, 1080, true],
+	["Square and new", 1080, 1080, false],
+	["Portrait of a town", 1080, 1350, true],
+	["Harbour at night", 1920, 1080, false],
+	["Broken picture", 1920, 1080, null],
+];
+
+/** A picture with a sky, a ground and a sun, so that it is seen when it is cut or pulled. */
+function view(width, height) {
+	const [w, h] = [width, height].map((side) => Math.round((side * 320) / Math.max(width, height)));
+	const sun = [w * 0.7, h * 0.3, Math.min(w, h) * 0.16];
+	return png(Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => (Math.hypot(x - sun[0], y - sun[1]) < sun[2] ? [250, 214, 120] : y < h * 0.62 ? [70 + Math.round((y / h) * 160), 110, 170] : [40, 74, 66]))));
+}
+
+export default async function (page, check, { steps }) {
 	const { tab } = page;
 	const clips = async () => (await page.report()).clips;
 	const says = async (part) => {
@@ -94,5 +117,104 @@ export default async function (page, check) {
 		await says("Can't open the project.");
 		equal(await clips(), 10, "clips");
 		await page.clip("Stream start");
+	});
+	if (!steps) return;
+
+	const mine = (name) => tab.locator("#projects li").filter({ has: tab.getByRole("link", { name, exact: true }) });
+	const open = async (say = (english) => english) => {
+		await page.press(say("Project", "Proyek"), "#head");
+		await page.press(say("Projects", "Proyek"), "#menu");
+		await mine(LISTED[0][0]).waitFor();
+		await page.until(() => [...document.querySelectorAll("#projects img")].every((one) => one.complete), "the pictures of the list");
+	};
+	/** What goes out of its place in the list. */
+	const outside = () =>
+		tab.evaluate(() => {
+			const found = [];
+			const list = document.querySelector("#projects ul");
+			if (list.scrollWidth > list.clientWidth) found.push("the list goes to the side");
+			for (const line of list.querySelectorAll("li.project")) {
+				const name = line.querySelector(".label").textContent.slice(0, 24);
+				const box = line.getBoundingClientRect();
+				const about = line.querySelector(".about").getBoundingClientRect();
+				if (box.height !== 56) found.push(`${name} is ${box.height} high`);
+				if (about.width < 100) found.push(`${name} has ${about.width} for its name`);
+				if (line.querySelector(".tools").getBoundingClientRect().left < about.right - 0.5) found.push(`the buttons of ${name} lie over it`);
+				if (line.querySelector(".facts").scrollWidth > line.querySelector(".facts").clientWidth) found.push(`what is known of ${name} is cut off`);
+			}
+			return found.join(", ");
+		});
+
+	await check("the list of projects shows each by its picture, its length and its shape", async () => {
+		for (const [i, [name, width, height, has]] of LISTED.entries()) {
+			const id = `listed-${i}`;
+			await steps.make(id, JSON.stringify({ ...SAMPLE, metadata: { ...SAMPLE.metadata, id, name, duration: (42 + i * 700) * 120_000 }, settings: { ...SAMPLE.settings, canvasSize: { width, height } } }));
+			if (has !== false) fs.writeFileSync(`${steps.root}/${id}/picture-0.png`, has ? view(width, height) : "no picture");
+			// The first is the one changed last.
+			const then = new Date(Date.now() + 3600_000 - i * 26 * 3600_000);
+			fs.utimesSync(`${steps.root}/${id}/project.json`, then, then);
+		}
+		await open();
+		await page.look("list");
+		for (const [name, width, height, has] of LISTED) {
+			const line = mine(name);
+			equal(await line.count(), 1, `lines whose link is called "${name}"`);
+			const { shape, images, facts, link } = await line.evaluate((one) => {
+				const { width, height } = one.querySelector(".frame").getBoundingClientRect();
+				return { shape: width / height, images: [...one.querySelectorAll("img")].map((image) => `${image.naturalWidth > 0} ${image.getAttribute("alt")}`).join(), facts: [...one.querySelectorAll(".facts > *")].map((part) => part.textContent), link: one.querySelector("a").getAttribute("href") };
+			});
+			if (Math.abs(shape / (width / height) - 1) > 0.04) throw Error(`${name} stands in a shape of ${shape}`);
+			equal(images, has ? "true " : "", `the picture of ${name}`);
+			equal(facts[1], { "1920x1080": "16:9", "1080x1920": "9:16", "1080x1080": "1:1", "1080x1350": "4:5" }[`${width}x${height}`], `the shape of ${name}`);
+			if (!link.startsWith("?shared=listed-")) throw Error(link);
+		}
+		equal((await mine(LISTED[0][0]).locator(".facts > span").first().textContent()), "0:42", "the length of the first");
+		equal((await mine(LISTED[7][0]).locator(".facts > span").first().textContent()), "1:22:22", "the length of the last");
+		equal(await outside(), "", "what is out of its place");
+	});
+	await check("the whole line opens a project, its buttons are reached with the keys, and the question keeps its height", async () => {
+		const line = mine(LONG);
+		equal(await line.evaluate((one) => {
+			const { left, right, top } = one.querySelector(".picture").getBoundingClientRect();
+			return document.elementFromPoint((left + right) / 2, top + 20).localName;
+		}), "a", "what is under the mouse at the picture");
+		await line.getByRole("link").focus();
+		const at = () => tab.evaluate(() => document.activeElement.ariaLabel ?? document.activeElement.textContent);
+		await tab.keyboard.press("Tab");
+		equal(await at(), `Save as a file: ${LONG}`, "after the name");
+		await page.look("list-keys");
+		await tab.keyboard.press("Tab");
+		equal(await at(), `Delete: ${LONG}`, "after that");
+		await tab.keyboard.press("Enter");
+		equal(await at(), "Keep", "what the question offers first");
+		equal(await tab.evaluate(() => document.activeElement.closest("li").getBoundingClientRect().height), 56, "the height of the line with the question");
+		await page.look("list-question");
+		await tab.keyboard.press("Enter");
+		equal(await at(), `Delete: ${LONG}`, "after Keep");
+		await page.key("Escape");
+	});
+	await check("the list looks right in every style, in both languages and in a narrow window", async () => {
+		const wrong = [];
+		try {
+			for (const style of ["bopcut", "premiere-pro", "after-effects", "davinci-resolve", "filmora"]) {
+				await page.setStyle(style, "en");
+				await open();
+				await page.look(`list-${style}`);
+				wrong.push(await outside());
+				await page.key("Escape");
+			}
+			await page.setStyle("bopcut", "en");
+			await open();
+			await tab.setViewportSize({ width: 400, height: 720 });
+			await page.wait(300);
+			await page.look("list-narrow");
+			wrong.push(await outside());
+			await page.key("Escape");
+		} finally {
+			await tab.setViewportSize({ width: 1100, height: 720 });
+			await page.setStyle("bopcut", "en");
+		}
+		equal(wrong.filter(Boolean).join("; "), "", "what is out of its place");
+		await page.pictures("list", "#projects", open);
 	});
 }
