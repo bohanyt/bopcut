@@ -19,6 +19,8 @@ function row(source, v = 0.5) {
 	const width = image.displayWidth ?? image.videoWidth ?? image.width;
 	const height = image.displayHeight ?? image.videoHeight ?? image.height;
 	if (!ink || ink.canvas.width !== width || ink.canvas.height !== height) ink = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true });
+	// Of a player that has nothing to draw, the picture before it would stay.
+	ink.clearRect(0, 0, width, height);
 	ink.drawImage(image, 0, 0, width, height);
 	return { width, height, data: ink.getImageData(0, Math.floor(height * v), width, 1).data };
 }

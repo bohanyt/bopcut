@@ -99,8 +99,10 @@ priv fn after(s: project.Scene, move edits: Vec<project.Edit>) -> project.Scene 
     out
 }
 
-/// Whether only the last frame of a clip goes on after its file, and the clip knows where it was to end.
+/// Whether only the last frame of a clip goes on after its file, and the clip knows where it was to end. One that has no
+/// more than this frame need not: less than a frame of its file was left.
 priv fn is_last_frame(c: project.Clip, all: tempo.Time) -> bool {
+    if c.duration <= steady().frame() && c.trim_start < all { return true }
     let .Some(r) = c.retime else { return false }
     r.ends is .Some(end) && end <= all && media_time(c, c.end().sub(steady().frame())) < all
 }

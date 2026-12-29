@@ -837,6 +837,8 @@ export class Videos {
 			player.crossOrigin = "anonymous";
 			const came = () => {
 				if (player.readyState < 2 || player.seeking) return;
+				// It is there, but not always to be drawn yet. Where it was before, no new one is told of: that wait is short.
+				if (reader.isDue && player.requestVideoFrameCallback) return void (reader.late ??= setTimeout(drawn, 150));
 				reader.source.image = player;
 				reader.source.version++;
 				reader.source.from = reader.shown = player.currentTime;
@@ -845,6 +847,19 @@ export class Videos {
 				this.#changed();
 				this.#servePlain(reader);
 			};
+			const drawn = () => {
+				clearTimeout(reader.late);
+				reader.late = null;
+				reader.isDue = false;
+				if (reader.player === player) came();
+			};
+			let turn = 0;
+			reader.due = () => {
+				const mine = ++turn;
+				reader.isDue = true;
+				player.requestVideoFrameCallback?.(() => mine === turn && drawn());
+			};
+			reader.due();
 			player.addEventListener("seeked", came);
 			player.addEventListener("loadeddata", came);
 			player.addEventListener("error", () => {
@@ -866,6 +881,7 @@ export class Videos {
 		}
 		reader.goal = reader.want;
 		reader.moving = true;
+		reader.due();
 		player.currentTime = t;
 	}
 
