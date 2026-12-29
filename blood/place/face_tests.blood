@@ -37,7 +37,7 @@ test "in a tall frame the clip fills it and goes along with the nose, as far as 
     // It goes evenly, so two keys are enough. It is not larger than needed.
     assert said == r#"{"clip":"clip","keys":2,"zoom":1,"fills":true,"lost":[],"lostShare":0}"#
     assert abs(number(c, "clip", "transform.scaleX") - 1920.0 / 607.5) < 0.0001
-    for t in [0.0, 1.0, 2.5, 3.9] { assert abs(spot(c, "clip", (0.3 + t / 10.0, 0.5), t).0) < 1.5 && near(seen(c, "clip", t).y, 0.0) }
+    for t in [0.0f64, 1.0, 2.5, 3.9] { assert abs(spot(c, "clip", (0.3 + t / 10.0, 0.5), t).0) < 1.5 && near(seen(c, "clip", t).y, 0.0) }
     let _ = try c.undo(.Strict)
     assert project.save(c.project) == before
     // Near the edge the nose goes off the middle, and the picture still covers the frame.
@@ -86,8 +86,8 @@ test "while the face is nowhere the picture stands still, and jumps to where it 
     let way = nose_rows(5.0, 41) { t => if t < 0.95 { (0.3, 0.5) } else if t < 1.95 { (-1.0, 0.0) } else { (0.7, 0.5) } }
     let said = send(mut c, "face", "{\"clip\":\"clip\",\"alone\":true,\"person\":true,\"lang\":\"en\",\"path\":[${way}]}")
     assert said.contains(r#""lost":[[0.933,2]],"lostShare":0.267"#) && said.contains("\"told\":\"The face isn't seen in 27% of this clip. The picture stands still there.\"")
-    for t in [0.5, 1.0, 1.9] { assert abs(spot(c, "clip", (0.3, 0.5), t).0) < 0.1 }
-    for t in [2.0, 3.0] { assert abs(spot(c, "clip", (0.7, 0.5), t).0) < 0.1 }
+    for t in [0.5f64, 1.0, 1.9] { assert abs(spot(c, "clip", (0.3, 0.5), t).0) < 0.1 }
+    for t in [2.0f64, 3.0] { assert abs(spot(c, "clip", (0.7, 0.5), t).0) < 0.1 }
     // One look without it is nothing.
     let short = nose_rows(5.0, 41) { t => if t > 0.95 && t < 1.05 { (-1.0, 0.0) } else { (0.3 + t / 10.0, 0.5) } }
     assert send(mut c, "face", "{\"clip\":\"clip\",\"alone\":true,\"over\":true,\"path\":[${short}]}").contains(r#""keys":2,"zoom":1,"fills":true,"lost":[]"#)

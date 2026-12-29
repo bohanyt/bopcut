@@ -111,7 +111,7 @@ priv fn pieces_of(ask: std.json.DocNode, s: project.Scene, c: project.Clip, mut 
     let row = s.track_at(here.track) ?? return out
     for x in row.clips {
         if x.id == c.id || x.hidden || x.links.transition_of.is_some() || !(x.content is .Video(_)) || x.media() != c.media() { continue }
-        let one = x.to_owned()
+        let one = x.clone()
         if (one.params.text(HALF_BOX) ?? "") != (c.params.text(HALF_BOX) ?? "") { continue }
         if !is_as_large(one, c, "transform.scaleX") || !is_as_large(one, c, "transform.scaleY") { continue }
         if animation.is_locked(s, one.id) || (is_agent && is_placed_by_hand(one)) { skipped.push(one.id.clone()) } else { out.push(one.id.clone()) }
@@ -445,7 +445,7 @@ priv fn nose_picked(ask: std.json.DocNode, p: project.Project, sheet: animation.
     let body = need_body(w, c.to_owned())?
     // Where the click was in the frame: a zoom or a steady picture shows another point of the file there.
     let there = point_at(timeline.seen_at(w.s, c.to_owned(), at), (n[0] - 0.5) * body.whole_width, (n[1] - 0.5) * body.whole_height)
-    let seen = [animation.exact(tidied(clamped(there.0 / w.canvas.width + 0.5))), animation.exact(tidied(clamped(there.1 / w.canvas.height + 0.5)))]
+    let seen: Vec<str> = [animation.exact(tidied(clamped(there.0 / w.canvas.width + 0.5))), animation.exact(tidied(clamped(there.1 / w.canvas.height + 0.5)))]
     let v = feature.Values.new()
     v.text("scene", s.id)
     v.text("clip", c.id)
