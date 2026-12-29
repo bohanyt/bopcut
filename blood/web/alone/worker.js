@@ -23,7 +23,7 @@ const does = {
 	rescue: (id, project) => store.rescue(id, project),
 	remove: (id) => store.remove(id),
 	/** These read or write whole files, and tell how far they are. */
-	putFile: (tell, ...args) => store.putFile(...args, tell),
+	putFile: (tell, id, name, blob, among) => store.putFile(id, name, blob, { among, tell }),
 	/** `project` is the id of one that is stored, or what `pack` takes. */
 	pack: async (tell, project) => pack(typeof project === "string" ? await store.read(project) : project, tell),
 	unpack: (tell, file) => unpack(file, tell),

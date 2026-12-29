@@ -243,7 +243,7 @@ function tellGone() {
 	if (!at.gone.length) return hideCard("gone");
 	showCard("gone", {
 		title: say("Files are missing", "Ada file yang hilang"),
-		text: say(`The tab was closed before this was saved: ${namesOf(at.gone)}. Import it again.`, `Tab ditutup sebelum ini tersimpan: ${namesOf(at.gone)}. Impor lagi ya.`),
+		text: say(`Not in this browser: ${namesOf(at.gone)}. Import it again.`, `Tidak ada di browser ini: ${namesOf(at.gone)}. Impor lagi ya.`),
 	});
 }
 

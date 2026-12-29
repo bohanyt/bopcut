@@ -39,7 +39,9 @@ export default async function (_, check, { steps }) {
 		await (await chooser).setFiles(process.env.FILM);
 		await card("where").waitFor();
 		equal(await card("where").locator(".side").textContent(), "It is on this device and nowhere else. Clearing the browser's data, or closing a private window, deletes it.", "what it says");
-		await tab.locator("#bin .tile", { hasText: "colors.mp4" }).first().click();
+		await tab.locator("#bin .tile", { hasText: "colors.mp4" }).first().dblclick();
+		await tab.locator("#trimmer").waitFor({ timeout: 20000 });
+		await page.press("Add", "#trimmer");
 		await page.until(() => editor.report().clips === 1, "the clip", 10000);
 		await settled();
 		await page.look("where");

@@ -7,7 +7,7 @@ import { big } from "../lib/project.mjs";
 
 export const seconds = 420;
 
-export default async function (first, check) {
+export default async function (_, check) {
 	const site = await website();
 	const browser = await lastingBrowser("kept");
 	let page = await browser.tab(site.address);
@@ -216,21 +216,34 @@ export default async function (first, check) {
 				last = now;
 			}
 			if (isPlaying) editor.send({ kind: "pause" });
-			gaps.sort((a, b) => a - b);
-			return [0.5, 0.95, 0.99, 1].map((part) => Math.round(gaps[Math.floor((gaps.length - 1) * part)] * 10) / 10);
+			return gaps;
+		};
+		/** The average, and what one in twenty is longer than. The average tells more: a frame is a whole number of the screen's ticks. */
+		const about = (gaps) => {
+			const sorted = [...gaps].sort((a, b) => a - b);
+			return [gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length, sorted[Math.floor((sorted.length - 1) * 0.95)], sorted.at(-1)].map((ms) => Math.round(ms * 10) / 10);
 		};
 		const text = JSON.stringify(big(3000));
-		const measure = async (one) => {
+		// The same page that keeps nothing, in the same browser. They take turns, so that a slow moment of the computer meets both.
+		const plain = await browser.tab(site.address, false);
+		equal(await plain.tab.evaluate(() => !!editor.here), false, "whether the page of a server keeps anything here");
+		const both = { without: plain, with: page };
+		const all = { without: { editing: [], playing: [] }, with: { editing: [], playing: [] } };
+		for (const one of Object.values(both)) {
 			await one.tab.bringToFront();
 			await one.tab.evaluate((text) => editor.openProject(text), text);
 			await one.wait(1500);
-			return { editing: await one.tab.evaluate(work, [false, 8]), playing: await one.tab.evaluate(work, [true, 8]) };
-		};
-		// The page of a server keeps nothing: this is how fast it was before.
-		const plain = await first.another({ film: true });
-		const before = await measure(plain);
-		await plain.close();
-		const after = await measure(page);
+		}
+		for (const turn of [["without", "with"], ["with", "without"]])
+			for (const which of turn) {
+				const { tab } = both[which];
+				await tab.bringToFront();
+				all[which].editing.push(...(await tab.evaluate(work, [false, 4])));
+				all[which].playing.push(...(await tab.evaluate(work, [true, 6])));
+			}
+		await plain.tab.close();
+		await page.tab.bringToFront();
+		const [before, after] = [all.without, all.with].map(({ editing, playing }) => ({ editing: about(editing), playing: about(playing) }));
 		await settled();
 		const { read, saves } = await page.tab.evaluate(() => editor.here.cost);
 		const big300 = page.tab.evaluate(async () => {
@@ -241,12 +254,12 @@ export default async function (first, check) {
 			await editor.here.settled();
 			return Math.round(performance.now() - began);
 		});
-		const copying = await page.tab.evaluate(work, [false, 3]);
-		const said = `middle / 95% / 99% / worst ms between frames. Editing: ${before.editing.join(" / ")} without, ${after.editing.join(" / ")} with. Playing: ${before.playing.join(" / ")} without, ${after.playing.join(" / ")} with. While 300 MB are copied in ${await big300} ms: ${copying.join(" / ")}. ${saves} saves, ${read.toFixed(1)} ms each`;
+		const copying = about(await page.tab.evaluate(work, [false, 3]));
+		const said = `Average / 95% / worst ms between frames. Editing: ${before.editing.join(" / ")} without, ${after.editing.join(" / ")} with. Playing: ${before.playing.join(" / ")} without, ${after.playing.join(" / ")} with. While 300 MB are copied in ${await big300} ms: ${copying.join(" / ")}. ${saves} saves, ${read.toFixed(1)} ms each`;
 		console.log(`        ${said}`);
 		for (const how of ["editing", "playing"])
-			for (const [i, name] of ["middle", "95%"].entries())
-				if (after[how][i] > before[how][i] * 1.25 + 4) throw Error(`${how}, ${name}: ${after[how][i]} ms, and ${before[how][i]} without`);
+			for (const [i, name, most] of [[0, "average", before[how][0] * 1.2 + 2], [1, "95%", before[how][1] * 1.25 + 17]])
+				if (after[how][i] > most) throw Error(`${how}, ${name}: ${after[how][i]} ms, and ${before[how][i]} without`);
 	});
 
 	await browser.end();

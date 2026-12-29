@@ -309,9 +309,10 @@ export class Store {
 
 	/**
 	 * Copies a file into a project this page has taken, a piece at a time. `tell(bytes)` hears how far it is. What is
-	 * not whole at the end is taken away again. `among`: "files", or "beside".
+	 * not whole at the end is taken away again. `among`: "files", or "beside" for what the page has no use for.
 	 */
-	async putFile(id, name, blob, among = "files", tell = () => {}) {
+	async putFile(id, name, blob, { among = "files", tell = () => {} } = {}) {
+		if (among !== "files" && among !== "beside") throw new Trouble("trouble", `no place "${among}"`);
 		this.#mine(id);
 		this.#copies.set(id, (this.#copies.get(id) ?? 0) + 1);
 		try {

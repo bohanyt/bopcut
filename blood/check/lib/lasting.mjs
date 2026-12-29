@@ -29,12 +29,17 @@ export async function lastingBrowser(name) {
 		async start() {
 			context = await chromium.launchPersistentContext(folder, { channel: "chrome", headless: true, args: chromeArgs(pictures), viewport: { width: 1100, height: 720 } });
 		},
-		/** A tab with the editor at this address, without a project of its own. */
-		async tab(address) {
+		/** A tab with the editor at this address, without a project of its own. Not `isKept`: it takes the site for a server, and keeps nothing. */
+		async tab(address, isKept = true) {
 			const [eye, tab] = [await context.newPage(), await context.newPage()];
 			const page = new EditorPage(tab, eye, `${pictures}/${name}`);
+			if (!isKept)
+				await tab.route(address, async (route) => {
+					const response = await route.fetch();
+					await route.fulfill({ response, headers: { ...response.headers(), "server-timing": "editor" } });
+				});
 			await page.open(address, null);
-			await page.until(() => editor.here, "what keeps the projects");
+			if (isKept) await page.until(() => editor.here, "what keeps the projects");
 			return page;
 		},
 		context: () => context,

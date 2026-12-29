@@ -42,7 +42,7 @@ test("a project and its files are there again, and only the last two saves stay"
 	assert.equal(await store.take("a"), true);
 	const film = new Blob([new Uint8Array(9_000_001).fill(7)], { type: "video/mp4" });
 	const told = [];
-	await store.putFile("a", "film", film, "files", (many) => told.push(many));
+	await store.putFile("a", "film", film, { tell: (many) => told.push(many) });
 	assert.deepEqual(told, [4 << 20, 8 << 20, 9_000_001]);
 	const files = [{ id: "film", name: "take 1.mp4", what: "video", seconds: 3, bytes: film.size, type: film.type }];
 	for (let i = 1; i <= 5; i++) assert.equal(await store.save("a", { text: project("Trip", String(i)), files }), i);
@@ -222,7 +222,7 @@ test("a copy goes on after the project was left, and only then another page gets
 	await one.take("a");
 	await one.save("a", { text: project("Trip"), files: [{ id: "film", bytes: 12 << 20 }] });
 	let taken;
-	const copying = one.putFile("a", "film", new Blob([new Uint8Array(12 << 20)]), "files", () => (taken ??= two.take("a")));
+	const copying = one.putFile("a", "film", new Blob([new Uint8Array(12 << 20)]), { tell: () => (taken ??= two.take("a")) });
 	await one.letGo("a");
 	await copying;
 	assert.equal(await taken, false);
@@ -235,7 +235,7 @@ test("a project is read while another page has it, and deleted only when none ha
 	const [one, two] = [at.page().store, at.page().store];
 	await one.take("a");
 	await one.putFile("a", "film", new Blob(["film"]));
-	await one.putFile("a", "words take-1.json", new Blob(["[]"]), "beside");
+	await one.putFile("a", "words take-1.json", new Blob(["[]"]), { among: "beside" });
 	for (const more of ["1", "2"]) await one.save("a", { text: project("Trip", more), files: [{ id: "film", bytes: 4 }] });
 	const got = await two.read("a");
 	assert.deepEqual([read(got).more, got.files[0].blob.size, got.beside[0].path, await got.beside[0].blob.text()], ["2", 4, "project/words/take-1.json", "[]"]);

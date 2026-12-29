@@ -34,7 +34,8 @@ With a server none of this is loaded. `main.js` asks two things: the address nam
 | The browser killed during saves of 3,000 clips | `check/subjects/kept.mjs` |
 | Reload right after an edit; the browser closed and started again; the video plays, is shown and is exported | the same |
 | Two tabs, a save that was cut off, a full browser, one that keeps nothing | the same |
-| Saving makes neither editing nor playing slower | the same: with and without, side by side |
+| Saving makes neither editing nor playing slower | the same: with and without, in turns in one browser |
+| What the page asks of the worker reaches the store as it was meant | `tests/worker.test.mjs` |
 | List, other name, delete that asks, file there and back, links | `check/subjects/kept-list.mjs` |
 | The file opens in the installed version, and its files open here | `tests/bundle.test.mjs` with `CORE_WASM`, and `kept-list` |
 
