@@ -221,7 +221,8 @@
 .panel .face { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius); background: var(--field); color: var(--quiet); }
 .panel .face canvas { grid-area: 1 / 1; width: 100%; height: 100%; }
 .panel .face .letters { grid-area: 1 / 1; color: var(--ink); font-size: 26px; line-height: 1; }
-.panel .face .letters.emoji { font-size: 34px; }
+/* The fonts that sources/emoji.js draws with: else a letter font can have some of the faces, in one colour. */
+.panel .face .letters.emoji { font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif; font-size: 34px; }
 .panel .face svg.kind { grid-area: 1 / 1; width: 22px; height: 22px; }
 .panel .face .side { position: absolute; right: 4px; bottom: 4px; padding: 0 4px; border-radius: 3px; background: rgb(0 0 0 / 0.62); color: #fff; font: 400 10px/15px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .panel .face .add { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #fff; opacity: 0; cursor: pointer; }

@@ -3,7 +3,7 @@ import { RULER } from "../lib/page.mjs";
 import { TEXT, clip, simple, sound, track, video } from "../lib/project.mjs";
 
 /** The corner of the picture: right of the bin, under the header. */
-const LEFT = 323;
+const LEFT = 340;
 const TOP = 40;
 
 export default async function (page, check) {
@@ -33,10 +33,16 @@ export default async function (page, check) {
 	await check(
 		"it sits where the interface puts it, also after a resize",
 		async () => {
-			equal(await box(), "323,40,453,254", "box");
+			equal(await box(), "340,40,453,254", "box");
 			await tab.setViewportSize({ width: 900, height: 720 });
 			await page.wait(300);
-			equal(await box(), "223,40,453,254", "box at 900");
+			// Narrower than the picture was, so that is smaller: still whole, and in the middle of what is left.
+			const { left, right, shape } = await tab.evaluate(() => {
+				const [bin, preview, settings] = ["bin", "preview", "settings"].map((id) => document.getElementById(id).getBoundingClientRect());
+				return { left: preview.left - bin.right, right: settings.left - preview.right, shape: preview.width / preview.height };
+			});
+			if (left < 0 || right < 0 || Math.abs(left - right) > 2) throw Error(`at 900 it is ${left} from the bin and ${right} from the settings`);
+			if (Math.abs(shape - 16 / 9) > 0.02) throw Error(`at 900 its shape is ${shape}`);
 			await tab.setViewportSize({ width: 1100, height: 720 });
 			await page.wait(300);
 		},

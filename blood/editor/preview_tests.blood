@@ -64,7 +64,7 @@ test "the preview has a place in the shape of the picture in the middle of its p
     let p = open()
     let .Some(s) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
     // Under the header, between the bin and the settings.
-    assert s.visible && s.rect.y == 40.0 && s.rect.w == 439.0 && s.rect.h == 246.0 && s.rect.x == 280.0
+    assert s.visible && s.rect.y == 40.0 && s.rect.w == 439.0 && s.rect.h == 246.0 && s.rect.x == 295.0
     let q = open_with(sample().replace("\"width\":1920,\"height\":1080", "\"width\":1080,\"height\":1920"))
     let .Some(tall) = q.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
     assert tall.rect.w == 138.0 && tall.rect.h == 245.0

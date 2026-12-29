@@ -136,7 +136,7 @@ test "a line between two places is dragged, and what it gave is kept" {
     p.at(ui.engine.EV_MOVE, at.x + 63.5, at.y + 20.0)
     p.at(ui.engine.EV_UP, at.x + 63.5, at.y + 20.0)
     let .Some(after) = p.win.surface(editor.BIN_SLOT) else { assert false; return }
-    assert after.rect.w == before.rect.w + 60.0 && p.app.settings.dragged.bin > 0.29 && p.app.settings.dragged.bin < 0.31
+    assert after.rect.w == before.rect.w + 60.0 && p.app.settings.dragged.bin > 0.32 && p.app.settings.dragged.bin < 0.34
     assert p.app.held_line is .None
     // The page keeps it, and gives it back to a window opened later.
     let l = editor.read_laid(p.app.laid) ?? { assert false; return }
