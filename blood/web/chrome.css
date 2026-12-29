@@ -672,6 +672,8 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 #links .parts ul { height: clamp(120px, 100dvh - 460px, 300px); max-height: none; margin-bottom: var(--edge); border-block: 1px solid var(--line); padding-top: var(--gap); user-select: none; }
 #links .parts li { content-visibility: auto; contain-intrinsic-size: auto 30px; }
 #links .parts li button:not(.signed, .key) { align-items: baseline; height: auto; min-height: calc(var(--control) - 2px); padding-block: 5px; line-height: 1.35; }
+/* Each line is drawn by itself, so nothing shows outside of it. */
+#links .parts li button:focus-visible { outline-offset: -2px; }
 #links .parts li button[aria-pressed="true"]:not(.signed, .key) { background: color-mix(in srgb, var(--accent) 32%, transparent); }
 #links .parts li .label { white-space: normal; overflow-wrap: anywhere; }
 #links .parts li .side { min-width: 48px; font-variant-numeric: tabular-nums; }
