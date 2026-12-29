@@ -355,7 +355,9 @@ priv fn in_order(shows: Vec<Show>, count: u64, at: str, mut w: Wrongs) -> Vec<Sh
             // Two on the same word are told where the times are known.
             let need = groups[i].word + groups[i].shows.len()
             if need > next && groups[i].shows.len() > 1 { tell(mut w, "${at}Each ${if is_text { "text" } else { "picture" }} comes on a word of its own, and this line has too few. Take ${need - next} away, or show them on another line.") }
-            for x in groups[i].shows { out.push(x.clone()) }
+            // Those that have no word are told already.
+            let room = std.num.max(next - groups[i].word, 1)
+            for k in 0..groups[i].shows.len() { if k < room { out.push(groups[i].shows[k].clone()) } }
         }
     }
     out
