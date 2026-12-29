@@ -31,7 +31,7 @@ test "a sound that is heard twice" {
     let twin = sound("waves", 1.0, 2.0)
     twin.content = .Sound("m-beach")
     twin.trim_start = tempo.Time.seconds(1.0)
-    let beach = [video("beach", 0.0, 4.0)]
+    let beach: Vec<project.Clip> = [video("beach", 0.0, 4.0)]
     assert told(film(640.0, 360.0, beach.clone(), [], [twin.clone()]), "{}") == "\"beach\" and \"waves\" play the same sound at 1 s, so it is heard twice. Send {\"do\":\"sound.mute\",\"clip\":\"waves\"}."
     // Only the part that is exported counts, and a third one is told too, but none of them twice.
     assert found(film(640.0, 360.0, beach.clone(), [], [twin.clone()]), r#"{"from":2,"to":4}"#) == "doubled 2-3 waves"
