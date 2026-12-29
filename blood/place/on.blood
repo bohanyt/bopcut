@@ -19,8 +19,8 @@ pub struct Lying {
     pub box: project.Size
 }
 
-/// The picture of the clip `on` at `time`, with what a zoom or a steady picture does to it. "files" and "sizes" of the message say how large its file is, as in every
-/// message of this package; without them it is refused with what to send.
+/// The picture of the clip `on` at `time`, with what a zoom or a steady picture does to it. "files" and "sizes" of the
+/// message say how large its file is, as in every message of this package; without them it is refused with what to send.
 pub fn lying(ask: std.json.DocNode, p: project.Project, s: project.Scene, on: str, time: tempo.Time) -> Lying fails { animation.Stop } {
     let none: Vec<str> = []
     let one: Vec<str> = [on.clone()]
@@ -34,7 +34,15 @@ pub fn lying(ask: std.json.DocNode, p: project.Project, s: project.Scene, on: st
     let at = picture.placed(timeline.seen_at(w.s, c, time), inner)
     let b = body.shows
     let (wide, high) = (std.f64.max(body.whole_width, 0.001), std.f64.max(body.whole_height, 0.001))
-    // The box stays where it is while the picture in it grows, so less of that shows.
-    let (across, down) = (inner.scale_x * wide, inner.scale_y * high)
-    Lying { plane: picture.Place { scale_x: 1.0, scale_y: 1.0, ..at }, width: body.whole_width * at.scale_x, height: body.whole_height * at.scale_y, left: (b.left - inner.x) / across + 0.5, top: (b.top - inner.y) / down + 0.5, right: (b.right - inner.x) / across + 0.5, bottom: (b.bottom - inner.y) / down + 0.5, box }
+    // The box stays where it is while the picture in it grows or turns: its corners, as they lie on the picture then.
+    let first = picture.within(inner, picture.Place { x: b.left, y: b.top })
+    let (left, top, right, bottom) = (first.x, first.y, first.x, first.y)
+    for corner in [(b.right, b.top), (b.right, b.bottom), (b.left, b.bottom)] {
+        let on_it = picture.within(inner, picture.Place { x: corner.0, y: corner.1 })
+        left = std.f64.min(left, on_it.x)
+        top = std.f64.min(top, on_it.y)
+        right = std.f64.max(right, on_it.x)
+        bottom = std.f64.max(bottom, on_it.y)
+    }
+    Lying { plane: picture.Place { scale_x: 1.0, scale_y: 1.0, ..at }, width: body.whole_width * at.scale_x, height: body.whole_height * at.scale_y, left: left / wide + 0.5, top: top / high + 0.5, right: right / wide + 0.5, bottom: bottom / high + 0.5, box }
 }

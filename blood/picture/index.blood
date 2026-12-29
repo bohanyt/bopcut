@@ -11,6 +11,8 @@ priv struct TrackIndex {
     starts: Vec<i64>
     /// The latest end of this clip and all before it. Where that has passed, nothing before it plays.
     reach: Vec<i64>
+    /// Whether it has a layer that zooms what is under it.
+    zooms: bool = false
 }
 
 /// In the order of `Scene.track_places`.
@@ -34,6 +36,7 @@ priv fn index_track(t: project.Track) -> TrackIndex {
         latest = std.num.max(latest, c.end().ticks)
         ix.starts.push(c.start.ticks)
         ix.reach.push(latest)
+        if c.content is .Effect(kind) && kind == "zoom" { ix.zooms = true }
     }
     ix
 }

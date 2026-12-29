@@ -7,7 +7,7 @@
 //   const widths = texts.widths(["one line", "another"], style, frame.height);
 
 import { fonts, PLAIN } from "../fonts/fonts.js";
-import { gradientCanvas } from "../gpu/gradient.js";
+import { gradientFor } from "../gpu/gradient.js";
 
 /** A text of `fontSize` 1 is this share of the canvas height: docs/agent/captions.md. */
 export const SIZE_STEPS = 90;
@@ -648,11 +648,10 @@ export class Texts {
 		const paintOf = (css) => {
 			if (!isGradient(css)) return css;
 			// A long text at a large size is wider than a canvas can be: its colors are drawn smaller and stretched.
-			const share = Math.min(1, MOST / Math.max(block.width, block.height, 1));
-			const picture = gradientCanvas(css, Math.max(1, Math.ceil(block.width * share)), Math.max(1, Math.ceil(block.height * share)));
+			const picture = gradientFor(css, Math.max(1, block.width), Math.max(1, block.height), MOST);
 			if (!picture) return "#ffffff";
-			const pattern = ink.createPattern(picture, "no-repeat");
-			pattern.setTransform(new DOMMatrix().translate(block.left, block.top).scale(1 / share));
+			const pattern = ink.createPattern(picture.canvas, "no-repeat");
+			pattern.setTransform(new DOMMatrix([picture.across, 0, 0, picture.down, block.left, block.top]));
 			return pattern;
 		};
 		const fill = paintOf(style.color);
