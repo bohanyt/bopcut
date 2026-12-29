@@ -448,11 +448,18 @@ export default async function (page, check, { steps }) {
 		await page.click(text.x + text.width / 2, RULER);
 		const style = tab.locator('#settings .sample[data-key="style:poster: Loud"]');
 		await style.click({ timeout: 10000 });
+		// The preview and an export draw with the fonts of the page (check/fonts/run.mjs): here the page draws a line itself.
+		const lines = {};
 		const drawnIn = async (family) => {
 			await page.until((family) => editor.projectText().includes(`"fontFamily":"${family}"`), `the font ${family} on the text`, 5000, family);
 			await page.until((family) => [...document.fonts].some((face) => face.family.replaceAll('"', "") === family && face.status === "loaded"), `the letters of ${family}`, 10000, family);
-			await page.wait(400);
-			await page.still(`pack-${family}`);
+			lines[family] = await tab.evaluate((family) => {
+				const canvas = Object.assign(document.createElement("canvas"), { width: 400, height: 60 });
+				const ink = canvas.getContext("2d");
+				ink.font = `40px "${family}", monospace`;
+				ink.fillText("Rain on Monday", 5, 45);
+				return canvas.toDataURL();
+			}, family);
 		};
 		await drawnIn("Brand");
 		const choice = tab.locator("#settings select").filter({ has: tab.locator('option[value="Brand"]') });
@@ -461,8 +468,7 @@ export default async function (page, check, { steps }) {
 		await drawnIn("Anton");
 		await choice.selectOption("Newsreader");
 		await drawnIn("Newsreader");
-		const [same, others] = [await page.difference("pack-Brand", "pack-Anton"), await page.difference("pack-Brand", "pack-Newsreader")];
-		if (!(same.average < 0.1 && others.average > 4 * same.average && others.off > 0.1)) throw Error(`to the same letters ${JSON.stringify(same)}, to others ${JSON.stringify(others)}`);
+		equal(`${lines.Brand === lines.Anton} ${lines.Brand === lines.Newsreader}`, "true false", "drawn with the letters of its file, which are Anton's, and not with those of another font");
 		await page.click(text.x + 10, text.y + text.height / 2);
 		for (let i = 0; i < 3; i++) await page.key("Control+z");
 		// It goes as it came.

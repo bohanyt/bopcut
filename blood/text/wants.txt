@@ -4,7 +4,7 @@ caption: words
 # The saved styles of the person, for every project.
 save, forget, styles, style, add, title, caption, import, panel, press, typed: library
 # The styles and fonts of packs, apart from the person's own.
-styles, style, add, title, caption, import, panel, press, typed: packs
+styles, forget, style, add, title, caption, import, panel, press, typed: packs
 # The fonts the project brings, and the person's own templates.
 panel, press, typed: fonts, templates
 # The families of the project's own font files: a text in one of them isn't said to be drawn in another.
