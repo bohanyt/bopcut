@@ -88,7 +88,10 @@ export function agentHandler(agents, { prefix = "/agent", largest = LARGEST } = 
 			if (sessions.size > MOST_SESSIONS) sessions.delete(sessions.keys().next().value);
 			headers["mcp-session-id"] = session;
 		}
-		const reply = await protocol(message, sessions.get(session) ?? "agent");
+		const name = sessions.get(session);
+		// The one that was silent longest is forgotten first.
+		if (name && sessions.delete(session)) sessions.set(session, name);
+		const reply = await protocol(message, name ?? "agent");
 		if (reply) send(response, 200, reply, headers);
 		else send(response, 202, null, headers);
 	};

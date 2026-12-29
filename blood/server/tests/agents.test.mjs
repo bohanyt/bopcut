@@ -550,6 +550,11 @@ test("the protocol over HTTP: four tools, each program an agent of its own", TIM
 	assert.notEqual(second["mcp-session-id"], first["mcp-session-id"]);
 	got = await post(at, call(9, "do", { ops: [{ do: "undo" }] }), second);
 	assert.equal(got.json.result.content[0].text, "1 undo: There is nothing to undo.");
+	// Many others come: only those that say nothing are forgotten.
+	for (let i = 0; i < 70; i++) {
+		await post(at, hello);
+		if (i % 30 === 0) await post(at, { jsonrpc: "2.0", id: 3, method: "ping" }, first);
+	}
 	got = await post(at, call(10, "do", { ops: [{ do: "undo" }] }), first);
 	assert.match(got.json.result.content[0].text, /^1 undo: ok\nTook back /);
 
