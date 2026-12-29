@@ -30,7 +30,10 @@ priv fn background(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     if color is .Some(given) {
         let c = given.trim().lower()
         for x in BACK_NAMES { if x.0 == c { c = x.1.clone() } }
-        if c == "transparent" || picture.Color.read(c).is_none() { fail no(how) }
+        // Written the one way the page's color field and the other checks read. Nothing is behind it, so none shows through.
+        let read = picture.Color.read(c) ?? fail no(how)
+        if read.a < 1.0 { fail no(how) }
+        c = read.write()
         if back_blur(p).is_none() && back_color(p) == c { fail no(SAME) }
         set.set("type", .Text("color"))
         set.set("color", .Text(c))

@@ -228,7 +228,9 @@ test "the background is a blur or a color, and one undo brings back the one befo
     let .Ok(again) = try project.open(project.save(c.project)) else { return assert false }
     assert back_blur(again) == .Some(30.0)
     assert send(mut c, "background", r#"{"color":" White"}"#).starts_with("ok") && back_blur(c.project).is_none() && back_color(c.project) == "#ffffff"
-    for wrong in ["{}", r#"{"blur":0}"#, r#"{"blur":101}"#, r#"{"color":"soft"}"#, r#"{"color":"transparent"}"#, r#"{"blur":3,"color":"red"}"#] {
+    // However it is written, it is kept one way.
+    assert send(mut c, "background", r#"{"color":"rgb(255,255,255)"}"#) == SAME && send(mut c, "background", r#"{"color":"#FFF"}"#) == SAME
+    for wrong in ["{}", r#"{"blur":0}"#, r#"{"blur":101}"#, r#"{"color":"soft"}"#, r#"{"color":"transparent"}"#, r#"{"color":"rgba(0,0,0,0)"}"#, r#"{"color":"#ffffff80"}"#, r#"{"blur":3,"color":"red"}"#] {
         assert send(mut c, "background", wrong).starts_with("Send \"blur\" from 1 to 100")
     }
     for _i in 0..2 { let _ = try c.undo(.Strict) }

@@ -108,6 +108,11 @@ priv fn track_ids(s: project.Scene) -> str {
 priv fn no_clip(s: project.Scene, id: str) -> str {
     let ids = clip_ids(s)
     if ids.is_empty() { return "There is no clip \"${id}\": this scene has no clips. Send agent.place first." }
+    // The lower half of a clip comes with the halves.
+    if id.ends_with("-face") {
+        let whole = id[0..id.len() - 5].clone()
+        if s.clip(whole).is_some() { return "There is no clip \"${id}\" yet: place.halves makes it from \"${whole}\". Send that first." }
+    }
     "There is no clip \"${id}\". Send one of: ${ids}."
 }
 

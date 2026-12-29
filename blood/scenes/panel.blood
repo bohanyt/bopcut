@@ -109,6 +109,8 @@ priv fn frame_parts(mut sheet: Sheet, p: project.Project, s: project.Scene) {
 priv fn background_parts(mut sheet: Sheet, p: project.Project) {
     sheet.title("back", "Behind the video", "Di belakang video")
     let blur = back_blur(p)
+    let dark = sheet.say("Black", "Hitam")
+    sheet.button("back:black", dark, if blur.is_none() && back_color(p) == "#000000" { "now" } else { "" }, true)
     let soft = sheet.say("Blurred video", "Video diburamkan")
     sheet.button("back:blur", soft, if blur.is_some() { "now" } else { "" }, true)
     if blur is .Some(x) {
@@ -190,6 +192,11 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
             again(p, "new", v)?
         }
         "delete" => again(p, "delete", order_for("delete", id))?,
+        "back:black" => {
+            let v = order_for("background", id)
+            v.text("color", "black")
+            again(p, "background", v)?
+        }
         "back:blur" => {
             let v = order_for("background", id)
             v.number("blur", back_blur(p) ?? SOFT)

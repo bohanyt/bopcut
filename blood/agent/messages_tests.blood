@@ -95,6 +95,7 @@ test "a refusal is one line that says what to send instead" {
     assert send(mut c, "split", r#"{"clip":"take"}"#) == "The clip \"take\" plays from 0 to 10 s. Send \"at\" between them, in seconds."
     assert send(mut c, "delete", r#"{"clip":"zz"}"#) == "There is no clip \"zz\". Send one of: take."
     assert send(mut c, "delete", "{}") == "\"clip\" is missing. Send the id of a clip, as {\"clip\":\"a1\"}: agent.read lists them."
+    assert send(mut c, "trim", r#"{"clip":"take-face","end":9}"#) == "There is no clip \"take-face\" yet: place.halves makes it from \"take\". Send that first."
     assert send(mut c, "trim", r#"{"clip":"take","to":8,"end":9}"#) == send(mut c, "trim", r#"{"clip":"take","start":1,"end":9}"#)
     assert send(mut c, "trim", r#"{"clip":"take","start":1,"end":9}"#) == "The clip \"take\" plays from 0 to 10 s. Send \"start\" or \"end\", one of them, with the new time."
     assert send(mut c, "cut", r#"{"from":5,"to":4}"#) == "Send \"from\" and \"to\" in seconds of the timeline, \"to\" after \"from\", as {\"from\":4.2,\"to\":5.1}."

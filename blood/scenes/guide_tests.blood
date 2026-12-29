@@ -53,7 +53,7 @@ test "every line of the guides runs" {
 
 test "the wishes of the guides: a tall cut that is filled, and a cover" {
     let c = film()
-    for i in 0..6 { let _ = follow_guide(mut c, GUIDE[i]) }
+    for i in 0..8 { let _ = follow_guide(mut c, GUIDE[i]) }
     let short = c.project.current_scene.clone()
     assert scene_in(c.project, short).name == "Short" && scene_in(c.project, short).canvas == .Some(project.Size { width: 1080.0, height: 1350.0 })
     // A wide picture is 607.5 pixels high in this frame, which is 1350 high.
