@@ -4,7 +4,7 @@
 // project). A line that starts with `#{` is an operation the checks run before the ones of its
 // topic, to make what they need; an agent never reads it. The package `agent` has the topic
 // `start`, which an agent gets when it names none. Its topic `more` names the topics after it, which
-// are needed less often: the first guide lists the topics up to `more`, so it stays short.
+// are needed less often: `guide topics` lists the topics up to `more`, so it stays short.
 //
 // A line `[animation] ...` is read only while there is a feature package of that name, and a line
 // `[no text] ...` only while there is none: what another package will do is said in one line until
@@ -12,14 +12,14 @@
 //
 // Another package names its topics after its messages, as `== media.add`. The first line of its
 // file, before the first topic, says in at most 60 characters what a person would want from the
-// package. The first guide has that line for each package and not its topics, so it grows by a
+// package. `guide topics` has that line for each package and not its topics, so it grows by a
 // line with a package and not with every message. `guide media` lists the topics of the package,
 // and then its own guide when it wrote one (`== media`). `guide media.add` answers that topic, and
 // "add" too where only one package has it.
 //
 // What is rarely wanted has a second line there, `also: ` and at most 24 characters: such packages
-// share one line at the end of the first guide, `Also: export (check, GIF), ...`, and their first
-// line is read with `guide export`. So the first guide has a line only for the work of every day.
+// share one line at the end of `guide topics`, `Also: export (check, GIF), ...`, and their first
+// line is read with `guide export`. So it has a line only for the work of every day.
 //
 // A message without a topic gets one from the package's README.md: the row of the table that names
 // it (`rowsOf`), so that no message is without a guide. A package without the first line is told by
@@ -39,6 +39,15 @@ const MOST_TOPICS = 12;
 const named = (topic) => String(topic ?? "").trim().toLowerCase().replace(/^agent\./, "");
 /** Whole videos as lists to copy: the first lines of `agent` name them with what each is for. */
 const LISTS = new Set(["short", "talk", "script", "photos", "screen", "reaction"]);
+/** What is asked for under another name: all of a story is in its list. */
+const SAME_AS = new Map([["story", "script"]]);
+/** The four calls, for who asks for a guide on one. */
+const CALLS = new Map([
+	["read", 'read is a call, no operation (over HTTP: GET /agent/read). It answers the timeline as it is now: each track with its clips, their ids, times, place and settings. {"scene":"ID"} reads another cut than the open one.'],
+	["do", 'do is the call that changes things (over HTTP: POST /agent/do). It takes a list: {"ops":[{"do":"split","clip":"take","at":3}]}. guide topics names the operations.'],
+	["check", 'check is a call (over HTTP: GET /agent/check), and {"do":"export.check"} is the same as an operation. check looks at every cut of the project, export.check at the open one, or at a part of it.'],
+	["guide", "guide is a call (over HTTP: GET /agent/guide/TOPIC). Without a topic it says where to start; guide topics names every operation."],
+]);
 
 /**
  * The topics of one file, in their order, as `[topic, text, before]`. A line before the first topic
@@ -193,7 +202,7 @@ export class Guides {
 		return this.names.filter((name) => !name.includes("."));
 	}
 
-	/** The agents' topics the first guide lists: those up to `more`, which names the others. */
+	/** The agents' topics that `topics` lists: those up to `more`, which names the others. */
 	get first() {
 		const own = this.own;
 		const more = own.indexOf("more");
@@ -220,7 +229,7 @@ export class Guides {
 			.join("\n");
 	}
 
-	/** `{ ok, text }` for a topic, or for several with commas; without one, where to start, the topics and the packages there are. */
+	/** `{ ok, text }` for a topic, or for several with commas; without one, where to start. `topics` are the topics and the packages there are: in the first text a model takes them for a list of what to read. */
 	get(topic) {
 		const several = Array.isArray(topic) ? topic : String(topic ?? "").split(",");
 		const asked = [...new Set(several.map(named).filter(Boolean))].slice(0, MOST_TOPICS);
@@ -236,12 +245,15 @@ export class Guides {
 
 	#one(topic) {
 		const name = named(topic);
-		if (!name || name === "start") {
+		if (!name || name === "start") return { ok: true, text: this.topics.get("start") ?? "" };
+		if (SAME_AS.has(name) && this.topics.has(SAME_AS.get(name))) return this.#one(SAME_AS.get(name));
+		if (CALLS.has(name) && !this.topics.has(name)) return { ok: true, topic: name, text: [CALLS.get(name), name === "check" && this.topics.get("export.check")].filter(Boolean).join("\n") };
+		if (name === "topics") {
 			const packs = this.packages.filter((pack) => !this.also.has(pack)).map((pack) => `${pack}: ${this.about.get(pack) ?? "more operations."}`);
 			const rare = this.packages.filter((pack) => this.also.has(pack)).map((pack) => `${pack} (${this.also.get(pack)})`);
 			if (rare.length) packs.push(`Also: ${rare.join(", ")}.`);
 			const more = packs.length ? `\n${packs.join("\n")}\nguide NAME lists what one has.` : "";
-			return { ok: true, text: `${this.topics.get("start") ?? ""}\nTopics: ${this.first.filter((topic) => !LISTS.has(topic)).join(", ")}${this.own.includes("speed") ? " (speed, freeze, groups)" : ""}.${more}`.trim() };
+			return { ok: true, topic: name, text: `Topics: ${this.first.filter((topic) => !LISTS.has(topic)).join(", ")}${this.own.includes("speed") ? " (speed, freeze, groups)" : ""}.${more}`.trim() };
 		}
 		const pack = name.includes(".") ? name.slice(0, name.indexOf(".")) : name;
 		const packed = this.packages.includes(pack);

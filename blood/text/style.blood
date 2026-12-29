@@ -189,12 +189,22 @@ priv fn restyle(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     wear(mut look, asked.own, false)
     if !asked.name.is_empty() { look.set(WORN, .Text(asked.name.clone())) }
     let edits = dressed(p, s, ids, look, !asked.name.is_empty())
+    if edits.is_empty() && !ids.is_empty() { fail stop("${SAME} ${values_now(s, ids[0])}") }
     let v = feature.Values.new()
     v.count("texts", ids.len())
     if !asked.name.is_empty() { v.text("style", asked.name) }
     tell_font(ask, mut v, look)?
     if ids.len() == 1 { return step(ask, p, "Style", move edits, v)? }
     step_where_free(ask, p, "Style", move edits, move v)?
+}
+
+/// What a text has now, for who sent what it has already.
+priv fn values_now(s: project.Scene, id: str) -> str {
+    let c = s.clip(id) ?? return ""
+    let x = c.params.number("transform.positionX") ?? 0.0
+    let y = c.params.number(DOWN) ?? 0.0
+    let style = if c.params.text(WORN) is .Some(name) { ", \"style\":${feature.quoted(name)}" } else { "" }
+    "\"$id\" has \"size\":${num(c.params.number("fontSize") ?? 15.0)}, \"x\":${num(x)}, \"y\":${num(y)}, \"color\":${feature.quoted(c.params.text("color") ?? "#ffffff")}${style}."
 }
 
 /// The edits that put `look` on these texts: with `whole` in place of the look they have.

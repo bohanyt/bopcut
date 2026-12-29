@@ -24,6 +24,16 @@ test "a card where a picture is still wanted is named, and its place is no gap a
     assert told(p, "{}") == "A picture is still wanted from 2 to 4 s, and a card stands there: \"an empty street\". Bring one in, name it in \"show\" in place of \"need\", and send story.make again. It may stay if the person brings it later."
 }
 
+test "captions of a story that come at a guess are told" {
+    let clip = video("clip-2", 0.0, 3.0)
+    clip.params.set("story.guess", .Text("\"we go tonight\""))
+    let after = video("b", 3.0, 2.0)
+    after.params.set("story.guess", .Text(""))
+    let p = film(640.0, 360.0, [move clip, move after], [], [])
+    assert found(p, "{}") == "guessed 0-3 clip-2"
+    assert told(p, "{}").starts_with("The captions over \"clip-2\" (\"we go tonight\") from 0 to 3 s come at a guess: nobody wrote down when these words are said in ")
+}
+
 test "a file that is here as a small copy is named once" {
     let again = video("a2", 2.0, 2.0)
     again.content = .Video("m-a")

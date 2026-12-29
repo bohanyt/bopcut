@@ -261,7 +261,7 @@ function shown(value) {
 /** What an operation made, in a few words: `ok clip=take`, and what it read on the lines after. */
 function said(result) {
 	if (!result.ok) return result.why;
-	if (result.got?.unchanged) return "ok, nothing changed: it was so already";
+	if (result.got?.unchanged) return `ok, nothing changed: it was so already${result.text ? `\n${result.text}` : ""}`;
 	const got = Object.entries(result.got ?? {}).map(([key, value]) => `${key}=${shown(value)}`);
 	return ["ok", ...got].join(" ") + (result.text ? `\n${result.text}` : "");
 }
@@ -458,7 +458,7 @@ export class Agents {
 			if (name === "guide") {
 				const answer = this.guides.get(args.topic);
 				// The first thing an agent reads. Without this line its first call is one that needs a project.
-				if (answer.ok && !args.topic && !(await this.rooms.list()).length) return { ...answer, text: `${answer.text}\nThere is no project yet: new comes first, before read and media.list.` };
+				if (answer.ok && !args.topic && !(await this.rooms.list()).length) return { ...answer, text: `${answer.text}\nThere is no project yet: every list begins with {"do":"new","name":"My short","shape":"tall"}.` };
 				return answer;
 			}
 			if (name === "read") return await this.#look("read", args, who);
@@ -2599,7 +2599,10 @@ export class Agents {
 		}
 		if (answer.kind === "call" && answer.same) return no(`There is no operation "${name}". ${known()}`, { do: name });
 		// It is as asked: no reason to stop what comes after it.
-		if (answer.why === SAME) return { ok: true, do: name, got: { unchanged: true } };
+		if (answer.why?.startsWith(SAME)) {
+			const now = answer.why.slice(SAME.length).trim();
+			return { ok: true, do: name, got: { unchanged: true }, ...(now && { text: now }) };
+		}
 		return no(plainly(answer.why) ?? "The editor refused this.", { do: name });
 	}
 }

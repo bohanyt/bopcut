@@ -42,7 +42,7 @@ test "a style by its name replaces the old look, and leaves words, size and plac
     assert setting(c.project, "a", "background.enabled") == "null" && setting(c.project, "a", "color") == "\"#eeeeee\""
     assert setting(c.project, "a", "caption.activeColor") == "\"#ffd60a\"" && setting(c.project, "a", "stroke.inner.width") == "0.12"
     assert setting(c.project, "a", "fontSize") == "9" && setting(c.project, "a", "transform.positionY") == "300" && texts(c.project) == "0-3 Hi"
-    assert send(mut c, "style", r##"{"clip":"a","style":"Bold","color":"#eeeeee"}"##) == SAME
+    assert send(mut c, "style", r##"{"clip":"a","style":"Bold","color":"#eeeeee"}"##) == "${SAME} \"a\" has \"size\":9, \"x\":0, \"y\":300, \"color\":\"#eeeeee\", \"style\":\"Bold\"."
 }
 
 test "a look is saved under a name, used again, chosen for what comes, replaced and forgotten" {

@@ -41,6 +41,7 @@ priv fn check(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     let timed: Vec<Finding> = []
     find_ends(s, look, mut timed)
     find_wanted(s, look, mut timed)
+    find_guessed(s, look, mut timed)
     find_gaps(s, look, mut timed)
     find_holes(look, mut timed)
     find_cut_words(s, look, mut timed)
@@ -286,6 +287,18 @@ priv fn find_wanted(s: project.Scene, look: Look, mut out: Vec<Finding>) {
         if to <= from { continue }
         let what = c.params.text("story.need") ?? ""
         out.push(Finding { kind: "wanted", from, to, clip: c.id.clone(), say: "A picture is still wanted from ${sec(from)} to ${sec(to)} s, and a card stands there: ${feature.quoted(what)}. Bring one in, name it in \"show\" in place of \"need\", and send story.make again. It may stay if the person brings it later." })
+    }
+}
+
+/// Real clips of a story whose words nobody heard there (`story.guess`): their captions come at a guess.
+priv fn find_guessed(s: project.Scene, look: Look, mut out: Vec<Finding>) {
+    for place in s.clips_where({ c => !c.hidden && !(c.params.text("story.guess") ?? "").is_empty() }) {
+        let c = s.clip_at(place) ?? continue
+        let from = c.start.max(look.part.from)
+        let to = c.end().min(look.part.to)
+        if to <= from { continue }
+        let file = c.media() ?? ""
+        out.push(Finding { kind: "guessed", from, to, clip: c.id.clone(), say: "The captions over \"${c.id}\" (${c.params.text("story.guess") ?? ""}) from ${sec(from)} to ${sec(to)} s come at a guess: nobody wrote down when these words are said in \"$file\". They may stay so. For the real times send them with media.words, then story.make again." })
     }
 }
 

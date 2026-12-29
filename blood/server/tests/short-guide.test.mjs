@@ -183,19 +183,24 @@ test("the guide of a narrated video is one as well: one message makes it, and on
 		await rm(folder, { recursive: true, force: true });
 	});
 	const said = { vo: [...spoken(1, "so okay"), ...spoken(6, "they planned it for weeks but one of them talked"), ...spoken(15, "nobody came")], meeting: spoken(52.6, "we go tonight") };
-	// Here nobody listens, so the words come from who heard them; the voice is a recording and is not spoken anew.
-	const list = messagesIn(loadGuides().get("script").text)
-		.filter((message) => !["sound.speak", "media.add", "media.words"].includes(message.do))
-		.flatMap((message) => {
-			if (message.do === "new") return [message, ...names.map((path) => ({ do: "media.add", path }))];
-			return message.do === "text.hear" ? Object.entries(said).map(([media, words]) => ({ do: "media.words", media, words })) : [message];
-		});
-	const tall = list.pop();
-	assert.equal(tall.do, "scenes.new");
+	// One call holds the whole job, from the new project to the check. Here nobody listens, so the words come from who
+	// heard them, and the guide shows one file for each kind.
+	const guide = loadGuides().get("script").text;
+	const { ops } = JSON.parse(/^do (\{"ops":.*\})$/m.exec(guide)[1]);
+	assert.deepEqual(ops.map((one) => one.do), ["new", "media.add", "media.words", "story.make", "check"]);
+	const list = ops.flatMap((one) => {
+		if (one.do === "media.add") return names.map((path) => ({ ...one, path }));
+		return one.do === "media.words" ? Object.entries(said).map(([media, words]) => ({ ...one, media, words })) : [one];
+	});
+	const later = messagesIn(guide).slice(ops.length);
+	assert.deepEqual(later.map((one) => one.do), ["text.hear", "sound.speak", "transform", "scenes.new"]);
+	const [, , change, wide] = later;
 	const story = list.find((message) => message.do === "story.make");
 	const got = await agents.tool("do", { ops: list });
 	assert.equal(got.ok, true, got.text);
 	t.diagnostic(got.text);
+	assert.doesNotMatch(got.text, /did not fit|music stops|a guess/);
+	assert.equal((await agents.tool("do", { ops: [change] })).ok, true);
 	// What was heard was a small project of its own with the sounds of the story, before any of it was placed.
 	assert.equal(heard.length, 1);
 	assert.deepEqual(heard[0].clips, ["sound-1", "sound-2", "sound-3", "sound-4"]);
@@ -222,8 +227,43 @@ test("the guide of a narrated video is one as well: one message makes it, and on
 	const check = await agents.tool("check");
 	assert.equal(check.problems, 0, check.text);
 	assert.equal(check.findings ?? 0, 0, check.text);
-	// The tall one beside it: which one is open, and how the way back goes, is said.
-	const cut = await agents.tool("do", { ops: [tall] });
-	assert.match(cut.text, /stays as it is\. Back to it with/);
-	assert.match((await agents.tool("read")).text, /This is the open cut, "Tall"\. There are also: \S+ /);
+	// What a text has already is answered with what it has.
+	assert.match((await agents.tool("do", { ops: [{ do: "text.style", clip: "text-1", y: -400 }] })).text, /^1 text\.style: ok, nothing changed: it was so already\n"text-1" has "size":12, "x":0, "y":-400, /);
+	// The wide one beside it: which one is open, and how the way back goes, is said.
+	const cut = await agents.tool("do", { ops: [wide] });
+	assert.match(cut.text, /The new cut "\w+" is open now: what you send next goes there\. The cut "\w+" is as it was\. To go back to it send \{"do":"scenes\.open"/);
+	assert.match((await agents.tool("read")).text, /This is the open cut, "Wide"\. There are also: \S+ /);
+});
+
+test("the card of a wanted picture and a large title are clear of the captions, in every shape and in a second one", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	const folder = (await realpath(await mkdtemp(join(tmpdir(), "cards-")))).replaceAll("\\", "/");
+	for (const name of ["vo.mp3", "map.jpg"]) await writeFile(`${folder}/${name}`, name);
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const clips = async ({ clips }) => Object.fromEntries(clips.map((id) => [id, { lufs: -20, peak: -3 }]));
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, clips, files: new Files({ root, outside, folders: [folder], probe }) });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+		await rm(folder, { recursive: true, force: true });
+	});
+	const parts = [
+		{ say: "This one flashes every eleven seconds", show: ["map", { text: "11 SECONDS", when: "eleven", size: 14 }] },
+		{ say: "one man counted by hand for forty years", show: { need: "picture of the man who counted" } },
+		{ say: "nobody came to help him with that", show: { need: "the old tower in the evening, with nobody on the stairs" } },
+	];
+	const words = spoken(1, parts.map((part) => part.say).join(" "));
+	for (const [shape, other] of [["tall", "16:9"], ["wide", "9:16"], ["square", "9:16"]]) {
+		const made = await agents.tool("do", {
+			ops: [{ do: "new", name: shape, shape }, { do: "media.add", path: "vo.mp3" }, { do: "media.add", path: "map.jpg" }, { do: "media.words", media: "vo", words }, { do: "story.make", voice: "vo", parts }],
+		});
+		assert.equal(made.ok, true, made.text);
+		for (const second of [false, true]) {
+			if (second) assert.equal((await agents.tool("do", { project: shape, ops: [{ do: "scenes.new", name: "Other", size: other, open: true }] })).ok, true);
+			const { text } = await agents.tool("do", { project: shape, ops: [{ do: "export.check" }] });
+			assert.match(text, /findings=2\n/, `${shape}${second ? ` as ${other}` : ""}: ${text}`);
+			assert.equal(text.match(/A picture is still wanted/g).length, 2, text);
+		}
+	}
 });

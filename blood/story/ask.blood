@@ -41,11 +41,13 @@ priv struct Show {
     /// The word of the line it comes on. Without one the first comes with the line, and the others share the time.
     word: Option<u64> = .None
     from: f64 = 0.0
+    /// Where the wanted piece of a video ends in its file.
+    to: Option<f64> = .None
     long: Option<f64> = .None
     whole: bool = false
     area: Option<place.Area> = .None
     style: str = ""
-    /// How large a text is, as in `text.add`.
+    /// How large a text is at most, as in `text.add`: one that does not fit into the frame is made smaller.
     size: Option<f64> = .None
     /// Other settings of a text, as `text.title` takes them, each value as JSON.
     look: Vec<(str, str)> = []
@@ -268,14 +270,17 @@ priv fn read_show(n: std.json.DocNode, files: Vec<File>, words: Vec<str>, above:
         tell(mut w, "${at}${SHOW_FORM}.")
         return .None
     }
-    check_names(n, "file text need when from duration whole area style size color", false, at, mut w)
-    let file = text_in(n, "file", at, mut w)
+    check_names(n, "file text need when from to duration whole area style size color clip", false, at, mut w)
+    // A "clip" here is meant as in a part: a video, and the piece of it.
+    let file = text_in(n, if feature.has(n, "file") { "file" } else { "clip" }, at, mut w)
     out.text = text_in(n, "text", at, mut w).trim()
     out.need = text_in(n, "need", at, mut w).trim()
     let kinds: u64 = (if file.is_empty() { 0 } else { 1 }) + (if out.text.is_empty() { 0 } else { 1 }) + (if out.need.is_empty() { 0 } else { 1 })
     if kinds != 1 { tell(mut w, "${at}Each thing in \"show\" has one of \"file\", \"text\" (over the picture) or \"need\" (a picture nobody has yet).") }
     if !file.is_empty() { out.file = file_for(files, file, "image video", at, mut w) }
     out.from = seconds_in(n, "from", at, mut w) ?? 0.0
+    out.to = seconds_in(n, "to", at, mut w)
+    if out.to is .Some(x) { if file.is_empty() || x <= out.from { tell(mut w, "${at}\"from\" and \"to\" are the piece of a video that is seen, in seconds of its file, as {\"file\":\"phone.mp4\",\"from\":2,\"to\":5.5}.") } }
     out.long = seconds_in(n, "duration", at, mut w)
     if out.long.is_some() && out.text.is_empty() { tell(mut w, "${at}\"duration\" is for a text. A picture stays until the next one comes: leave it out.") } else if out.long is .Some(x) && x < 0.1 { tell(mut w, "${at}\"duration\" is how long the text stays, in seconds, as \"duration\":2.") }
     out.whole = flag_in(n, "whole", at, mut w) ?? false
@@ -315,6 +320,10 @@ priv fn read_look(n: std.json.DocNode, mut show: Show, at: str, mut w: Wrongs) {
             let key = x.key_str()
             // What stands beside it counts.
             if (key == "color" && !color.is_empty()) || (key == "size" && show.size.is_some()) { continue }
+            if key == "size" && x.value.as_f64().is_some() && !show.text.is_empty() {
+                show.size = x.value.as_f64()
+                continue
+            }
             if NO_LOOK.any({ one => one == key }) { tell(mut w, "${at}\"${key}\" is no setting of a \"style\". Send one as {\"color\":\"#ffd60a\"}.") } else { show.look.push((key.clone(), x.value.encode())) }
         }
     } else { show.style = text_in(n, "style", at, mut w) }
