@@ -23,8 +23,8 @@ export default async function (_, check) {
 	};
 	/** The editor shows the video, whose first two seconds are red and the next ones green. */
 	const shows = async (name) => {
-		sameColor((await page.stillAt(1, `${name}-red`))(16, 160), [254, 0, 0], "the picture at 1 s", 24);
-		sameColor((await page.stillAt(3, `${name}-green`))(16, 160), [0, 255, 0], "the picture at 3 s", 24);
+		sameColor(await (await page.stillAt(1, `${name}-red`))(16, 160), [254, 0, 0], "the picture at 1 s", 24);
+		sameColor(await (await page.stillAt(3, `${name}-green`))(16, 160), [0, 255, 0], "the picture at 3 s", 24);
 	};
 	const plays = async () => {
 		await page.go(0);

@@ -77,7 +77,7 @@ export function projectLine(project, { side, gone, opened = () => {}, fails }) {
 	const facts = make("span", { className: "facts" });
 	if (seconds > 0) facts.append(make("span", { textContent: lengthOf(seconds) }));
 	if (width > 0 && height > 0) facts.append(make("span", { textContent: shapeOf(width, height) }));
-	if (own && !side) facts.append(make("span", { textContent: sizeOf(project.bytes) }));
+	if (own && !side) facts.append(make("span", { className: "size", textContent: sizeOf(project.bytes) }));
 	// The hour goes where there is little room.
 	if (changed) facts.append(make("time", { dateTime: changed }, when({ dateStyle: "medium" }), make("span", { className: "hour", textContent: when({ timeStyle: "short" }) })));
 	const line = make("li", { className: "project" }, pictureOf(address, project), make("span", { className: "about" }, link, facts), ...(side ? [make("span", { className: "side", textContent: side })] : []), tools);

@@ -536,6 +536,8 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose)
 #storage li.project .hour { display: none; }
 @media (max-width: 480px) {
 	li.project .hour { display: none; }
+	/* What a project takes says more there than its day. */
+	li.project .size + time { display: none; }
 }
 /* A project: its picture, and its name over what is known of it. The whole line opens it. */
 :is(#projects, #storage) li.project { min-height: 56px; }

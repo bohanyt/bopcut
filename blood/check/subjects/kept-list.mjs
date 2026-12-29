@@ -75,14 +75,16 @@ export default async function (_, check, { steps }) {
 		await (await chooser).setFiles(file);
 		await page.until(() => editor.report().opened === 1 && editor.report().clips === 1, "the project of the file", 20000);
 		await settled();
-		sameColor((await page.stillAt(3, "file"))(16, 160), [0, 255, 0], "the picture at 3 s", 24);
 		await tab.reload();
 		await page.until(() => window.editor?.here && editor.report()?.clips === 1, "it after a reload", 20000);
 		await list();
 		equal(await names().then((all) => all.sort().join()), "Colors,Untitled", "the list");
 		await rename("Untitled", "From a file");
+		await page.key("Escape");
+		sameColor(await (await page.stillAt(3, "file"))(16, 160), [0, 255, 0], "the picture at 3 s", 24);
 	});
 	await check("a project that is not open gets another name, and one opens in the page", async () => {
+		await list();
 		await rename("Colors", "Three colors");
 		await line("Three colors").getByRole("link").click();
 		await page.until(() => document.title === "Three colors", "the other project", 15000);
@@ -154,6 +156,7 @@ export default async function (_, check, { steps }) {
 				await page.wait(300);
 				await list((english, indonesian) => (lang === "id" ? indonesian : english));
 				await page.look(`list-${lang}-400`);
+				equal(await tab.locator("#projects .facts").evaluateAll((all) => all.filter((one) => one.scrollWidth > one.clientWidth).length), 0, "lines that are cut off");
 				await page.key("Escape");
 				await tab.evaluate(() => localStorage.removeItem("editor.told-where"));
 				await tab.evaluate(async (name) => editor.here.took({ id: crypto.randomUUID(), name, what: "sound", seconds: 1 }, new File(["sound"], name)), `take ${lang}.wav`);
