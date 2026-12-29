@@ -366,10 +366,11 @@ try {
 		const gone = await both("alone-goes", goes);
 		t.check(gone.share > 0.01 && gone.drawn === 1, "one that only goes somewhere is drawn once too", said(gone));
 		const two = await both("alone-goes-and-spins", { ...spin, ...goes });
-		// Spread along its way, but about the same middle: at a place of its own for each moment.
+		// Beside the same turn in one place: as much light about the same middle, but spread. Its width would not tell, as the turn can draw its sides in.
 		await drawn("alone-spins-there", dices(true, { x: -40 }, spin), { ...flat, isKept: false });
 		const [here, there] = [await ask("lit", { name: "alone-goes-and-spins-blurred" }), await ask("lit", { name: "alone-spins-there" })];
-		t.check(two.drawn > 8 && two.drawn <= 32 && near(here.middle[0], there.middle[0], 2) && near(here.sum / there.sum, 1, 0.03) && wide(here) > wide(there) + 4, "and one that does both is spread along its way as it turns", `${said(two)}; middles ${here.middle[0].toFixed(1)} and ${there.middle[0].toFixed(1)}, light ${(here.sum / there.sum).toFixed(3)}, ${wide(here)} and ${wide(there)} wide`);
+		const spread = await apart("alone-goes-and-spins-blurred", "alone-spins-there");
+		t.check(two.drawn > 8 && two.drawn <= 32 && near(here.middle[0], there.middle[0], 2) && near(here.sum / there.sum, 1, 0.03) && spread.share > 0.003 && spread.most > 40, "and one that does both is spread along its way as it turns", `${said(two)}; middles ${here.middle[0].toFixed(1)} and ${there.middle[0].toFixed(1)}, light ${(here.sum / there.sum).toFixed(3)}, ${(spread.share * 100).toFixed(1)} % differ from the turn in one place, by ${spread.most} at most`);
 		// The arm of the crane swings by the animation of its file.
 		const cranes = (some, more) => [model("crane", "crane.glb", { modelAnimationName: "swing", modelAnimationLoop: "loop", modelAnimationSpeed: 10, motionBlur: some, ...more })];
 		await drawn("alone-plays", cranes(false), { ...flat, isKept: false });
