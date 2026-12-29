@@ -447,6 +447,9 @@ window.addEventListener(
 	true,
 );
 
+// Who goes on with something else wants to see the film again. A sound goes to the playhead, which can be set meanwhile.
+window.addEventListener("pointerdown", ({ target }) => now && target.closest?.(now.file.what === "sound" ? "#tabs, #settings" : "#tabs, #settings, #surface") && setTimeout(shut), true);
+
 onFrame(({ state }) => {
 	if (!now) return;
 	// The listener is called in the middle of a frame.
