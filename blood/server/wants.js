@@ -49,7 +49,7 @@
 //   loud     how loud the files are that "media", "clip" or "clips" name, or all that sound in the scene for moments.tighten:
 //            {"take-1":{"step":0.5,"levels":[-41,-38],"quiet":[[12.3,14.1]]}} (hear.js, web/sound/loud.js). It is measured
 //            when it is asked for the first time, but for "press" and "typed", which get what is known
-//   tools    what the person installed beside the editor, as {"cutout":true} for a program that finds people (matte-http.js)
+//   tools    what the person installed beside the editor, as {"cutout":true,"separate":false} for a program that finds people (matte-http.js) and one that takes a voice apart (separate.js)
 //   chat     how much was written in the chat of the stream beside the files that "media", "clip" or "clips" name, for
 //            those that were fetched from a link and have one: {"day":{"step":5,"counts":[2,14],"people":[2,9],
 //            "said":[[5,"wow",6]]}}, by the seconds of the file (chat.js). People write some seconds after they saw it

@@ -1,6 +1,7 @@
 // Presses that need more than the project: clips that are heard first, words the server keeps, files that go to it,
 // a voice that is recorded, sounds that are searched for.
 import { equal } from "../lib/checks.mjs";
+import { MENUS } from "../lib/page.mjs";
 import { project, scene, track } from "../lib/project.mjs";
 import { knocks, talk, tone, wav } from "../lib/sounds.mjs";
 
@@ -16,7 +17,7 @@ const SONG = project("Song", [
 		"Main scene",
 		[],
 		track("t1", "Video", "video", []),
-		[track("t2", "Tone", "audio", [sound("c1", "Tone", "a1", 4)]), track("t3", "Knocks", "audio", [sound("c2", "Knocks", "a2", 12)]), track("t4", "Camera", "audio", [sound("c3", "Camera", "a3", 6, 13)]), track("t5", "Microphone", "audio", [sound("c4", "Microphone", "a4", 5, 13)])],
+		[track("t2", "Tone", "audio", [sound("c1", "Tone", "a1", 4), sound("c5", "Speech", "a6", 6, 5)]), track("t3", "Knocks", "audio", [sound("c2", "Knocks", "a2", 12)]), track("t4", "Camera", "audio", [sound("c3", "Camera", "a3", 6, 13)]), track("t5", "Microphone", "audio", [sound("c4", "Microphone", "a4", 5, 13)])],
 		{ isMain: true },
 	),
 ]);
@@ -36,6 +37,7 @@ export default async function (first, check, { steps }) {
 		{ id: "a3", name: "camera.wav", kind: "audio", duration: 6, bytes: wav(6, talk()) },
 		// It was started this much later than the camera.
 		{ id: "a4", name: "microphone.wav", kind: "audio", duration: 5, bytes: wav(5, talk(0.75)) },
+		{ id: "a6", name: "speech.wav", kind: "audio", duration: 6, bytes: wav(6, talk(2)), words: [{ text: "so", start: 0.5, end: 0.8 }] },
 		// Somebody shouts after 20 seconds.
 		{ id: "a5", name: "long.wav", kind: "audio", duration: 40, bytes: wav(40, (t) => tone(t > 20 && t < 23 ? 0.6 : 0.02)(t)) },
 	]);
@@ -196,6 +198,45 @@ export default async function (first, check, { steps }) {
 		for (let i = 0; i < 50 && !JSON.stringify(await read()).includes("Nobody"); i++) await page.wait(100);
 		if (!JSON.stringify(await read()).includes("Nobody")) throw Error(`no caption. The page says "${await note()}"`);
 		await page.look("captions");
+	});
+
+	const byMenu = async (name, item) => {
+		const { x, y, width, height } = await page.clip(name);
+		await page.click(x + width / 2, y + height / 2);
+		await page.openMenu(x + width / 2, y + height / 2);
+		await page.press(item, MENUS);
+	};
+	const audio = async () => (await read()).scenes[0].tracks.audio;
+	const says = async (passes, what) => {
+		for (let i = 0; i < 100; i++) {
+			if (passes(await note())) return;
+			await page.wait(100);
+		}
+		throw Error(`${what}. The page says "${await note()}"`);
+	};
+
+	await check("a voice goes apart from the music under it, which can be stopped, and undo brings the clip back", async () => {
+		const before = (await audio()).length;
+		await byMenu("Tone", "Separate voice");
+		await says((text) => text.startsWith("Make captions of this recording first"), "nothing about its captions");
+		await byMenu("Speech", "Separate voice");
+		await tab.locator("#separate-small").click();
+		await page.look("separate");
+		await tab.locator("#separate footer button, #separate .inside button").first().click();
+		await says((text) => text === "Stopped.", "it was not stopped");
+		equal((await audio()).length, before, "tracks after it was stopped");
+		await byMenu("Speech", "Separate voice");
+		const one = await becomes("c5", ({ params }) => params.muted === true, "the clip is heard");
+		await page.wait(200);
+		const rows = await audio();
+		const at = rows.findIndex((row) => row.elements.some(({ id }) => id === "c5"));
+		const made = rows.slice(at + 1, at + 3).map((row) => row.elements[0]);
+		equal(rows.length, before + 2, "tracks");
+		equal(made.map(({ name, startTime, duration }) => [name, startTime, duration].join()).join(" "), ["voice", "background"].map((what) => [`Speech · ${what}`, one.startTime, one.duration].join()).join(" "), "the two under it");
+		await page.look("separated");
+		await page.key("Control+z");
+		equal((await audio()).length, before, "tracks after undo");
+		equal((await clip("c5")).params.muted ?? false, false, "muted after undo");
 	});
 
 	await check("a moment is found in a long recording, and plays by itself", async () => {

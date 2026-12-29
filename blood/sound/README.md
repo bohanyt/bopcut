@@ -23,6 +23,7 @@ Every message is one step. Times are seconds, loudness is decibels. `"clip"` nam
 | `sound.apart`, `sound.together` | clips | The sound of a video as a clip of its own, and back |
 | `sound.recording` | `clip` or `media`; `number` | Which audio track of a recording plays, from 0, in all its clips and in those that come later |
 | `sound.split_tracks` | `clip`; `count` | Every audio track of a recording as a clip of its own. `count` is how many there are, for a file the project does not tell it of |
+| `sound.separate` | `clip`, or `media` with `start`, `end`, `number`; `stop`, `parts` | The voice of a recording apart from what plays under it: two sounds right under the clip, which is silent then. Of a file only the two files |
 | `sound.take` | `media`, `length`, `at`; `name`, `track`, `again` | A recording on the timeline, on an audio track with room. `again` names the clip it is another take of: it gets that place, and the clip remembers both. Sent twice, it is done once |
 | `sound.typing` | `clip`; `volume`, `track`, `typing` | A click for each letter of a text that types itself, on the track `Typing` or the first of `Typing 2`, … that is free |
 | `sound.unheard` | `from`, `to`; `covered` | The short sounds that others cover, a line each with what brings them out |
@@ -138,6 +139,22 @@ A text with the animation `typewriter`, or keyframes for `typewriter`, gets a cl
 - **Once more** after the text changed: the sound of this text that begins at the same moment is replaced and keeps its volume, unless `volume` says another. The setting `sound.typing` of a sound's clip names its text.
 - **When the text changed while the sounds were made,** it asks for them again.
 
+## The voice apart
+
+"Separate voice" in the menu of a clip or in its settings. `sound.separate` says which part of which file it is about, and with what the server made of it (`server/separate.js`) it is one step:
+
+```json
+{"needs":["parts"],"clips":["take"],"name":"take","media":"m1","number":0,"from":5,"to":15,"send":{"do":"sound.separate","scene":"s","clip":"take"}}
+{"do":"sound.separate","clip":"take","parts":{"media":"m1","number":0,"from":5,"to":15,"by":"words","voice":{"media":"m7","length":10},"background":{"media":"m8","length":10}}}
+```
+
+- **The two sounds** are on two new tracks right under the clip, for a video right under the main track. They have its volume, fades, pitch, keys, speed and effects, and those of its track. The clip is muted. One undo takes all of it back; the files stay in the bin, and the same part again uses them.
+- **Without a program** the server goes by the words of the file: `server/voice-apart.js` learns from the moments without words what plays there, and takes that away from under the words. It needs about a second without words in the part. What is much louder than the music and not like it, as a laugh, belongs to the voice. In stereo a voice in the middle is taken out of the middle only. `by` is `"words"`.
+- **`BLOOD_SEPARATE`** (or `BOPENCUT_SEPARATE`) names a program of the person's own: `PROGRAM --in IN.wav --voice VOICE.wav --background BACKGROUND.wav`. It needs no words and is always used once it is set. `by` is `"command"`.
+- **The two add up** to the sound, sample by sample, when it is done here. At most 3 hours at once.
+- **Meanwhile the person goes on.** A button at the edge says how far it is, with "Stop" behind it (`web/separate.js`); an agent sends `"stop":true`. A clip that plays another part by then, or is gone, stays as it is, and the files are in the bin.
+- **How well,** on a made-up band 6 dB under a made-up voice: the music is about 19 dB quieter while somebody speaks and gone in the pauses, and the voice loses less than 1 dB. Of plain noise 9 dB go. `node check/separate.mjs` measures it.
+
 ## Sounds nobody hears
 
 A short sound under a voice or a song. `sound.unheard` says which to listen to: clips of at most 6 s, from a file of at most 10 s, that play together with another sound; the first 100, and all of each, also outside `from` and `to`.
@@ -205,6 +222,7 @@ These are nobody's yet but this package's. A person should judge them by ear; ea
 | Several audio tracks of a recording; the choice stays with the file | "every clip of a recording plays the audio track…", `core`: "a clip that a message puts in…" |
 | Keys made by hand that ducking takes the place of are named | "ducking says which keys made by hand…" |
 | Typing sound (#2268, #2278) | `typing_tests` |
+| The voice apart: one step, in step at any speed and backwards, a clip that changed, a file alone, the button | `separate_tests`; how well: `server/tests/separate.test.mjs`, `check/separate.mjs` |
 | Sounds nobody hears (#2277) | `unheard_tests`; the hearing itself: `check/sound/listen.mjs` |
 | Lining up: who stays, what moves along, trimmed, not sure, in place already, only measured | `lineup_tests` |
 | Finding: order, licences, using, credits, the tab | `find_tests` |

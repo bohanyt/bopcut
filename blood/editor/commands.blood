@@ -9,6 +9,8 @@ const RATES: [f64; 7] = [0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0]
 @derive(Copy, Eq, Show)
 pub enum Command {
     Open, Split, Cut, Copy, Paste, PasteSettings, Duplicate, Group, Ungroup, TakeSound, ReturnSound
+    /// The voice apart from what plays under it.
+    Separate
     /// Recordings of one moment: in place by what they heard, and as the cameras of one clip.
     LineUp, Multicam
     /// The second page of the menu, and one of its speeds.
@@ -103,6 +105,7 @@ priv fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     if c.content is .Video(_) {
         out.push(if c.source_audio { Item { key: "sound", label: "Detach sound", does: .TakeSound } } else { Item { key: "sound", label: "Put sound back", does: .ReturnSound } })
     }
+    if (c.content is .Video(_) && c.source_audio) || (c.content is .Sound(_)) { out.push(Item { key: "separate", label: "Separate voice", does: .Separate }) }
     if has_speed(c.content) { out.push(Item { key: "speed", label: "Speed", side: speed_name(c), does: .Speeds }) }
     if c.content is .Video(_) | .Sound(_) { out.push(Item { key: "reverse", label: "Reverse", does: .Reverse }) }
     if s.is_piece(id) { out.push(Item { key: "angles", label: "Angles", side: if s.angles_shut { "" } else { "now" }, does: .Angles }) }
@@ -256,6 +259,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Ungroup => s.ungroup()
         .TakeSound => s.move_sound(true)
         .LineUp => s.press_sound("lineUp")
+        .Separate => s.press_sound("separate")
         .Multicam => s.press_sound("multicam")
         .ReturnSound => s.move_sound(false)
         .Speeds | .Fines | .Leaders | .GoWith => {}

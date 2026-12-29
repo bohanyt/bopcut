@@ -35,6 +35,10 @@ export function fillNeeds() {
 			setTimeout(() => cutOut(got).catch((error) => note(error.message)));
 			return;
 		}
+		if (got?.needs?.includes("parts")) {
+			setTimeout(() => separate(got).catch((error) => note(error.message)));
+			return;
+		}
 		if (!got?.send?.do || working) return;
 		working = true;
 		// The answer comes in the middle of a frame.
@@ -76,6 +80,12 @@ async function cutOut(got) {
 			if (next) cutForAgent(next);
 		}
 	}
+}
+
+/** A voice is taken apart on the server, while the person goes on. */
+async function separate(got) {
+	const { separateFor } = await import("./separate.js");
+	await separateFor(got);
 }
 /** What the card is open for, and what agents asked for meanwhile. */
 let cutting = null;

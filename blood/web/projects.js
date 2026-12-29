@@ -280,7 +280,7 @@ function sendFile(address, file) {
  * A project edited alone has only the date. Fails with the reason when something is missing. While the server
  * still fetches something for it, it is asked again, as long as `goesOn` says so.
  */
-export async function givenBy(name, fields = {}, goesOn = () => true) {
+export async function givenBy(name, fields = {}, goesOn = () => true, told = null) {
 	if (!shared) {
 		const now = name.startsWith("scenes.") ? { now: new Date().toISOString() } : {};
 		return { fields: { ...now, ...fields } };
@@ -293,7 +293,8 @@ export async function givenBy(name, fields = {}, goesOn = () => true) {
 		if (!answer.fetching) return answer;
 		const { part } = answer.fetching;
 		const far = part > 0 ? ` ${Math.floor(part * 100)}%` : "";
-		send({ kind: "note", text: say(`Fetching${far}`, `Mengambil${far}`) });
+		if (told) told(part ?? 0);
+		else send({ kind: "note", text: say(`Fetching${far}`, `Mengambil${far}`) });
 		await new Promise((done) => setTimeout(done, 500));
 		if (from !== shared || !goesOn()) throw refusal("");
 	}

@@ -29,7 +29,7 @@ test "the settings show the selected clip, and nothing without a sound" {
     let c = talk()
     assert shown(c, r#"{"place":"settings","clips":[],"at":0,"lang":"en"}"#) == "||"
     let parts = shown(c, at_settings("a", ""))
-    assert parts.starts_with("|number volume=0|switch muted=|number fadeIn=0|number fadeOut=0|number pitch=0|text loudness=title|button clean=|button loud:voice=|button loud:music=|text effects=title|choice add=|text rhythm=title|button findBeats=|")
+    assert parts.starts_with("|number volume=0|switch muted=|number fadeIn=0|number fadeOut=0|number pitch=0|text loudness=title|button clean=|button separate=|button loud:voice=|button loud:music=|text effects=title|choice add=|text rhythm=title|button findBeats=|")
     let _ = send(mut c, "set", r#"{"clip":"a","volume":-6}"#)
     assert shown(c, r#"{"place":"settings","clips":["a","b"],"at":0}"#).starts_with("|number volume=|switch muted=|")
 }

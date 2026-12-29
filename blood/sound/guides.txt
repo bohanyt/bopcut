@@ -64,6 +64,10 @@ Which audio track of a recording plays, counted from 0: the second is often the 
 == sound.split_tracks
 A recording with several audio tracks, such as game and microphone: each as a clip of its own, on a track with room. The one that plays keeps its volume and effects. "count" is how many the file has: leave it out for a file of the project.
 {"do":"sound.split_tracks","clip":"a3","count":2}
+== sound.separate
+The voice of a clip apart from the music or game under it: two sounds right under the clip, which is silent then. It listens for a while; send it again when told to.
+{"do":"sound.separate","clip":"take"}
+The words of the recording say where nobody speaks, so it needs them (media.words) and about a second without speech. "media" with "start" and "end" in place of "clip" only makes the two files. "stop":true ends it.
 == sound.takes
 The voices that a person recorded here, a line each, with every take of them and which one plays.
 {"do":"sound.takes"}

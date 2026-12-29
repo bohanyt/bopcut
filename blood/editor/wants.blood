@@ -8,7 +8,7 @@ namespace editor
 /// "fonts" are the families besides those of the editor, "templates" the person's own, and "template_file" one of them whole, for the press that needs it.
 /// "library" is what the package keeps for the person beside all projects, told as "library.text".
 /// "dry" is what the page plays without its effects: `{"clips":[],"tracks":[]}`.
-/// "recorder" is what the recorder of a voice does now, "finding" what a search for sounds found, "tools" which programs the person has for this: `{"cutout":true}`.
+/// "recorder" is what the recorder of a voice does now, "finding" what a search for sounds found, "tools" which programs the person has for this: `{"cutout":true,"separate":false}`.
 priv fn wanted_by(message: str) -> Vec<str> {
     let out: Vec<str> = match message {
         "cutout.panel" => ["media", "tools"],
@@ -36,7 +36,7 @@ priv fn wanted_by(message: str) -> Vec<str> {
         "shapes.typed" => ["files", "sizes", "areas"],
         "sound.drop" => ["media", "finding"],
         "sound.panel" => ["media", "recorder", "finding", "dry"],
-        "sound.press" => ["media", "recorder", "finding", "dry"],
+        "sound.press" => ["media", "recorder", "finding", "dry", "tools"],
         "sound.typed" => ["recorder", "finding"],
         "text.panel" => ["fonts", "library", "templates"],
         "text.press" => ["fonts", "heard", "library", "media", "template_file", "templates", "words"],

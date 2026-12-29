@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { Host } from "../../web/host/host.js";
 import { toText } from "../../web/host/message.js";
 import { compile } from "../../web/host/module.js";
+import { wav } from "./sounds.mjs";
 import {
 	Agents,
 	Files,
@@ -30,6 +31,17 @@ const PREFIX = "/steps";
 const FETCHES = [process.execPath, fileURLToPath(new URL("../../server/tests/fake-ytdlp.mjs", import.meta.url))];
 const encoder = new TextEncoder();
 
+/** Stands in for the work of server/separate.js, which needs FFmpeg: two silent files, after so long that it can be stopped. */
+async function separate(_, { from, until, voice, background }, { signal, told }) {
+	for (let share = 0; share < 1; share += 0.1) {
+		told({ part: share });
+		await new Promise((next) => setTimeout(next, 200));
+		if (signal.aborted) throw Error("stopped");
+	}
+	for (const path of [voice, background]) fs.writeFileSync(path, wav(until - from, () => 0));
+	return { by: "words" };
+}
+
 /** `wasm` is the file of the module of `core`. */
 export async function startSteps(wasm) {
 	const bytes = fs.readFileSync(wasm);
@@ -51,7 +63,7 @@ export async function startSteps(wasm) {
 	let chosen = null;
 	const outside = () => {
 		const kept = new Outside({ root });
-		agents = new Agents({ rooms, outside: kept, tools: { cutout: true }, links: new Links({ root, command: FETCHES }), files: new Files({ root, outside: kept, folders: [root] }) });
+		agents = new Agents({ rooms, outside: kept, tools: { cutout: true }, separate, links: new Links({ root, command: FETCHES }), files: new Files({ root, outside: kept, folders: [root] }) });
 		// The project's own folder is open for `fill`, and is not shown.
 		const { files } = agents;
 		const shown = {

@@ -44,6 +44,7 @@ import { Outside } from "./outside.js";
 import { People } from "./people.js";
 import { Refusal } from "./refusal.js";
 import { Seat } from "./seat.js";
+import { LONGEST as LONGEST_APART, ownSeparate, separated } from "./separate.js";
 import { Versions } from "./versions.js";
 import { Small } from "./small.js";
 import { SOURCES, Sounds } from "./sounds.js";
@@ -102,7 +103,7 @@ const TIMES = {
 	"shapes.emoji": ["start"],
 };
 /** What a message may need that is worked out by listening (hear.js) or by looking (measure.js). */
-const HEARS = new Set(["typing", "covered", "beats", "loud", "picture", "plate", "colors", "measured", ...MEASURES]);
+const HEARS = new Set(["typing", "covered", "beats", "loud", "picture", "plate", "colors", "measured", "parts", ...MEASURES]);
 /** Messages of a page for each press of a key: nothing is measured for them. */
 const ONLY_KNOWN = new Set(["moments.press", "moments.typed"]);
 /** The picture that was taken out of a video for an operation. */
@@ -308,8 +309,9 @@ export class Agents {
 		covered = coveredIn,
 		beats = beatsOf,
 		clips = clipsLoud,
+		separate = separated,
 		needs = (got, asked, how) => needsOf(got, { ...asked, core: reel }, how),
-		tools = { cutout: ownCutout().length > 0 },
+		tools = { cutout: ownCutout().length > 0, separate: ownSeparate().length > 0 },
 	}) {
 		this.rooms = rooms;
 		this.makeHost = makeHost;
@@ -353,6 +355,7 @@ export class Agents {
 		this.covered = covered;
 		this.beats = beats;
 		this.clips = clips;
+		this.separate = separate;
 		// What people did, for the package that learns from how they correct agents (people.js).
 		this.people = new People();
 		if (wants.of("habits.gather").size) rooms.learnWith?.(this.people, (project) => this.#learn(project));
@@ -1122,6 +1125,7 @@ export class Agents {
 			fields.picture = { media: made.media, width, height };
 		}
 		if (lacks.includes("plate")) fields.plate = await this.#plate(project, got, until);
+		if (lacks.includes("parts")) fields.parts = await this.#parted(project, got, until);
 		if (lacks.includes("covered")) {
 			const files = await this.#there(project);
 			const { sounds, send: { scene } = {} } = got;
@@ -1203,6 +1207,101 @@ export class Agents {
 		return rows;
 	}
 
+	/**
+	 * The voice in a part of a recording and what plays under it, as two files of the project (separate.js). The same
+	 * part again is the same files. `stop` ends what is being made.
+	 */
+	async #parted(project, { media, number = 0, from = 0, to, stop }, until) {
+		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === media);
+		if (!file) throw new Refusal("call", `"${media}" is no file of this project: media.list shows them.`);
+		if (file.kind !== "video" && file.kind !== "audio") throw new Refusal("call", `"${file.name}" has no sound.`);
+		if (number >= (file.audio ?? 1)) throw new Refusal("call", file.audio ? `"${file.name}" has ${file.audio} audio track${file.audio === 1 ? "" : "s"}, counted from 0.` : `"${file.name}" has no sound.`);
+		const end = to ?? file.duration;
+		if (!(end > from) || from >= (file.duration ?? end)) throw new Refusal("call", `"${file.name}" is ${file.duration ?? "?"} s long. Send "start" and "end" in its seconds.`);
+		if (end - from > LONGEST_APART) throw new Refusal("call", `At most ${LONGEST_APART / 3600} hours are taken apart at once. Send "start" and "end" for a part.`);
+		const path = await this.files.find(project, file.path);
+		const { size, mtimeMs } = await stat(path);
+		const command = ownSeparate();
+		const words = (this.outside.words(project, media) ?? []).map((word) => (Array.isArray(word) ? word : [word.text, word.start, word.end]));
+		const origin = `parts ${createHash("sha256").update(JSON.stringify([media, size, Math.round(mtimeMs), number, from, end, command, command.length ? [] : words])).digest("hex").slice(0, 32)}`;
+		const key = `${origin} ${project}`;
+		if (stop) {
+			const runs = this.#jobs.get(key);
+			runs?.end.abort();
+			throw new Refusal("call", runs && !runs.over ? "It was stopped." : "This is not being worked on.");
+		}
+		const about = { media, number, from, to: end, by: command.length ? "command" : "words" };
+		const kept = (which) => (this.outside.kept(project, "media")?.files ?? []).find((one) => one.origin === `${origin} ${which}` && !this.files.gone({ files: [one] }).length);
+		const ready = () => {
+			const [voice, background] = [kept("voice"), kept("background")].map((one) => one && { media: one.id, length: one.duration });
+			return voice && background && { ...about, voice, background };
+		};
+		const there = ready();
+		if (there) return there;
+		if (!command.length) {
+			if (file.heard && !words.length) throw new Refusal("call", `Nobody speaks in what was heard of "${file.name}", so there is no voice to take apart.`);
+			if (!words.length) throw new Refusal("call", `"${file.name}" has no words yet, and they tell when nobody speaks. Make captions of it first, or send its words with media.words; then this again.`);
+			const unheard = file.heard && !file.heard.some(([a, b]) => a <= from + 0.5 && b >= end - 0.5);
+			if (unheard) throw new Refusal("call", `Only ${file.heard.map((part) => part.join("-")).join(", ")} s of "${file.name}" were listened to. Make captions of the rest first, or send a part inside of that.`);
+		}
+		const work = async ({ signal, told }) => {
+			if (signal.aborted) throw new Refusal("call", "It was stopped.");
+			const { channels } = (await this.files.tracks(path)) ?? {};
+			const [voice, background] = [await this.files.place(project), await this.files.place(project)];
+			try {
+				const wish = { track: number, from, until: end, channels: Math.min(2, channels?.[number] ?? 2), words, voice, background };
+				await this.separate(path, wish, { signal, told, command });
+				if (signal.aborted) throw new Refusal("call", "It was stopped.");
+				const long = Math.round((end - from) * 1000) / 1000;
+				const all = [[0, long]];
+				// The words go along with the voice, and in the background nobody speaks.
+				const inside = words.map(([text, a, b, ...sure]) => [text, Math.max(0, a - from), Math.min(long, b - from), ...sure]).filter(([, a, b]) => b > a);
+				const said = inside.map(([text, ...times]) => [text, ...times.map((x) => Math.round(x * 1000) / 1000)]);
+				const name = file.name.replace(/\.[^.]*$/, "");
+				await this.#at(project, "sounds", async ({ seat }) => {
+					const first = await this.#keepSound(seat, project, voice, { name: `${name} voice.wav`, duration: long, origin: `${origin} voice`, ...(words.length && { words: said, heard: all }) });
+					try {
+						await this.#keepSound(seat, project, background, { name: `${name} background.wav`, duration: long, origin: `${origin} background`, words: [], heard: all });
+					} catch (error) {
+						this.#send(seat, project, { do: "media.remove", media: first }, false);
+						throw error;
+					}
+				});
+				return ready();
+			} finally {
+				for (const part of [voice, background]) await rm(part, { force: true }).catch(() => {});
+			}
+		};
+		// One after the other: each of them keeps a processor busy for minutes.
+		const inTurn = (how) => {
+			const mine = this.#apart.then(() => work(how));
+			this.#apart = mine.catch(() => {});
+			return mine;
+		};
+		return this.#inTime(key, until, inTurn, { says: "being taken apart" });
+	}
+
+	/** The voice that is taken apart now, or the last one. */
+	#apart = Promise.resolve();
+
+	/** Puts a sound that was made here into the bin, and answers its id. `words` are those said in it, `heard` where it was listened to. */
+	async #keepSound(seat, project, part, { name, duration, origin, words, heard }) {
+		let path = null;
+		try {
+			const { size } = await stat(part);
+			const named = seat.message("media.name", { name, taken: await this.files.copies(project) });
+			if (!named.ok) throw new Refusal("call", named.why);
+			path = await this.files.settle(project, part, named.got.name);
+			const added = this.#send(seat, project, { do: "media.add", kind: "audio", path, name: named.got.name, duration, audio: 1, bytes: size, copied: true, origin }, false);
+			if (!added.ok) throw new Refusal("call", added.why);
+			if (words) this.#send(seat, project, { do: "media.words", media: added.got.media, words, heard }, false);
+			return added.got.media;
+		} catch (error) {
+			if (path) await this.files.drop(project, path).catch(() => {});
+			throw error;
+		}
+	}
+
 	/** Makes the sounds of keys as files of the project in which nobody speaks. The same keys are one file. */
 	async #typed(project, sounds) {
 		const out = [];
@@ -1218,21 +1317,12 @@ export class Agents {
 					? about(there)
 					: await this.#at(project, "sounds", async ({ seat }) => {
 							const part = await this.files.place(project);
-							let path = null;
 							try {
 								const bytes = clicksOf(keys);
 								await writeFile(part, bytes);
-								const named = seat.message("media.name", { name: `${name}.wav`, taken: await this.files.copies(project) });
-								if (!named.ok) throw new Refusal("call", named.why);
-								path = await this.files.settle(project, part, named.got.name);
 								const duration = Math.round(((bytes.length - 44) / 96000) * 1000) / 1000;
-								const added = this.#send(seat, project, { do: "media.add", kind: "audio", path, name: named.got.name, duration, audio: 1, bytes: bytes.length, copied: true, origin }, false);
-								if (!added.ok) throw new Refusal("call", added.why);
-								this.#send(seat, project, { do: "media.words", media: added.got.media, words: [], heard: [[0, duration]] }, false);
+								await this.#keepSound(seat, project, part, { name: `${name}.wav`, duration, origin, words: [], heard: [[0, duration]] });
 								return about(kept());
-							} catch (error) {
-								if (path) await this.files.drop(project, path).catch(() => {});
-								throw error;
 							} finally {
 								await rm(part, { force: true }).catch(() => {});
 							}

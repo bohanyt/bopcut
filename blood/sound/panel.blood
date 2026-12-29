@@ -270,6 +270,7 @@ priv fn settings_sheet(mut sheet: Sheet, ask: std.json.DocNode, p: project.Proje
     }
     add_title(mut sheet, "loudness", "Loudness")
     if plain_clips { add_button(mut sheet, "clean", "Clean voice", "", !clips.any({ c => is_library(c) })) }
+    if clips.any({ c => can_separate(c) }) { add_button(mut sheet, "separate", "Separate voice", "", true) }
     add_button(mut sheet, "loud:voice", "As loud as a voice", "", true)
     add_button(mut sheet, "loud:music", "As loud as music", "", true)
     if clips.all({ c => c.content is .Sound(_) }) { add_toggle(mut sheet, "duck", "Quieter while somebody speaks", clips.all({ c => is_ducked(c) })) }

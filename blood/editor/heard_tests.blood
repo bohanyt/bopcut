@@ -54,3 +54,13 @@ test "the menu lines up two recordings, and makes a multicam clip of cameras" {
     p.command("line up")
     assert p.app.menu.is_none() && p.app.note == "" && p.app.work.project.revision == revision
 }
+
+test "the menu takes the voice of a recording apart, which the page has the server do" {
+    let p = open()
+    p.press(clip(2, 8))
+    p.right_click(clip(2, 8))
+    assert p.offers("separate")
+    let revision = p.app.work.project.revision
+    p.command("separate")
+    assert p.app.menu.is_none() && p.app.note == "" && p.app.work.project.revision == revision
+}
