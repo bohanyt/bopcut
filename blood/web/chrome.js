@@ -226,6 +226,9 @@ export function showPageChrome(surface, player, recordKey) {
 	}
 	// Files come into a folder while the person is elsewhere.
 	window.addEventListener("focus", () => open.bin === "media" && lookInFolders());
+	const measureAgain = () => (corner = null);
+	window.addEventListener("resize", measureAgain);
+	new ResizeObserver(measureAgain).observe(surface);
 	let files = -1;
 	let project = -1;
 	function showFiles() {
@@ -316,14 +319,18 @@ function setLook(look) {
 	}
 }
 
+/** Where the surface is on the page. The free edges of a phone move it (phone.css); null until it is measured anew. */
+let corner = null;
+
 /** Moves the toolbar to the room the interface keeps free for it. True when it moved. */
 function place(bar, surface, slot) {
 	bar.hidden = !slot?.visible;
 	if (bar.hidden) return false;
-	const wanted = String(slot.rect);
+	corner ??= surface.getBoundingClientRect();
+	const box = corner;
+	const wanted = `${slot.rect} ${box.left} ${box.top}`;
 	if (bar.dataset.at === wanted) return false;
 	bar.dataset.at = wanted;
-	const box = surface.getBoundingClientRect();
 	const [x, y, w, h] = slot.rect;
 	Object.assign(bar.style, {
 		left: `${box.left + x}px`,

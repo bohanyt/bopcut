@@ -66,10 +66,10 @@ async function editByTouch(page, check, as) {
 	const clips = async () => (await page.report()).clips;
 	const isOpen = async () => !!(await at("#sheet"))["#sheet"];
 	const press = (row, name) => hand.press(key(row, name));
-	/** Presses on the preview beside the sheet, where nothing is. */
+	/** Presses beside the sheet, over the picture, where nothing is. */
 	const beside = async () => {
-		const [left, top] = (await at("#preview"))["#preview"];
-		await hand.tap(Math.max(6, left - 8), top + 12);
+		const { "#head": head, "#preview": preview } = await at("#head", "#preview");
+		await hand.tap((preview[0] + preview[2]) / 2, (head[3] + preview[1]) / 2);
 	};
 
 	await check("the preview stands above, the timeline under it and the row of buttons at the bottom", async () => {
@@ -165,6 +165,12 @@ async function editByTouch(page, check, as) {
 		equal(await isOpen(), true, "open again");
 		await beside();
 		equal(await isOpen(), false, "open after a press beside it");
+		equal((await page.report()).selected, 1, "the clip is still selected");
+		// A press on its own picture is beside the sheet too.
+		await press("bar", "beside place");
+		const [left, top, right, bottom] = (await at("#preview"))["#preview"];
+		await hand.tap(left + (right - left) / 3, top + (bottom - top) / 3);
+		equal(await isOpen(), false, "open after a press on the picture");
 		equal((await page.report()).selected, 1, "the clip is still selected");
 		await press("bar", "beside place");
 		await press("sheet", "close");

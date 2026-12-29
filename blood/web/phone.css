@@ -137,7 +137,7 @@ body.fingers {
 .phone :is(#sheet, #tabs, #title, #bin, #settings) { transform: translateY(var(--pulled, 0)); }
 .phone #title:not([role]) { padding: 0 12px; }
 /* What is selected and its panel scroll as one, the panel first: it is what the sheet was opened for. */
-.phone #settings { display: block; overflow: hidden auto; }
+.phone #settings:not([hidden]) { display: block; overflow: hidden auto; }
 .phone #settings > .panel { overflow: visible; }
 .phone #details:has(+ .panel:not(:empty)) { border-bottom: 0; }
 .phone #details { padding: 12px 12px 0; }
