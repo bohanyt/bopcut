@@ -94,6 +94,8 @@ export default async function (page, check, { steps }) {
 		await page.press("1 edit to check", "#head");
 		await card.locator("li").getByText("Reject", { exact: true }).click();
 		await heard("");
+		// The AI writes the same clip again next, and may not while the server has not heard the answer.
+		await page.settled();
 	});
 
 	await check("one that was changed since stays, and the list says why", async () => {
