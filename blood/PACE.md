@@ -12,6 +12,18 @@ One row a day, for `DESIGN.md` 7.1. It is meant to show it as it is, also when i
 |---|---|---|---|---|---|---|---|
 | 28 Dec (first day, 08:55 to 18:20) | 52 of 105 | 5 of 105 | 47 of 72, usable 5 of 72 | 10 | 2 | 3 h and 5 h; the other 8 are open | about 1.5 h |
 | 29 Dec (count at 00:15) | about 67 of 104 | about 43 of 104 | about 50 of 72, usable 36 of 72 | 0 yet | of the 11 of 28 Dec: all 11 | under an hour to 15 h | about 1 h |
+| 29 Dec (second count, 20:30) | 80 of 106 | 62 of 106 | 63 of 82, usable 52 of 82 | 0 | nothing to catch up with | - | about 1 h |
+
+## 29 December, evening
+
+- In 20 hours: from about 43 lines that a person can use to 62, and from 67 to 80 whose rule is there. The count is stricter than the one before: "yes" now needs a check that clicks through it, and the counter split the lines anew (82 of them are daily editing, not 72). About half of the 44 lines that are not a full yes miss only such a check for one part of the line.
+- New for a person: links with a part chosen by what was said or by a busy chat, a voice from text, a voice apart from music, follow the face, roll, slip and slide, trimming before placing, recording again, notes with a range and a box, a layout for phones, taking over projects of the present editor, an installer for Windows, and a version that is only files for a website and keeps the work in the browser.
+- For an agent: a video from its script in one call. A small model needed 33 to 37 calls for it in the morning and 21 to 28 in the evening; the aim of 12 is not reached.
+- Really missing: searching free pictures (Commons), Lottie, taking the movement of a hand-held video for a flat clip (it is drawn, and for 3D scenes it is measured too), a cutout with an outline in one press.
+- Speed on one laptop with a graphics card: two halves in 1080p with title, zoom and blur play at 102 new pictures a second; 20 seconds of 1080p export in 5.4 to 7.5 seconds.
+- Bad for us, not for the language: a check passed for days because an old picture was still on the canvas; a commit in a branch could have put an empty project over a real one, and its own checks found it before it was joined; joining branches that had grown apart broke checks six times.
+- Lost to the language: the compiler refused about ten pushes (a closure kept in a variable, an option of an option, a list whose first number has no type). No fault of the compiler itself.
+- Lost to other things, and much more: waiting for machines on GitHub, and a laptop too hot to try things on.
 
 ## 29 December
 
