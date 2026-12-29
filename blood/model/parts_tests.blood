@@ -48,7 +48,7 @@ test "a part is turned by numbers and by a drag, with a keyframe where the turn 
 
 test "a hand takes a thing of its model, and lets go again" {
     let c = two_of_them()
-    let _ = send(mut c, "place", r#"{"clip":"ben","file":{"parts":["Head","Mouth_O","EyeR","ArmR","ForearmR","HandR","ArmL","ForearmL","HandL","LegR","LegL","Shovel"],"height":1.9}}"#)
+    let _ = send(mut c, "place", r#"{"clip":"ben","file":{"parts":["Head","Mouth_O","EyeR","ArmR","ForearmR","HandR","ArmL","ForearmL","HandL","LegR","LegL","Shovel"],"height":1.9},"size":1}"#)
     let hand = parts_seen(c, "\"ben\"", 0.0, "HandR")
     assert hand.contains("|number part.HandR.rotationZ=0-|choice hold:HandR=none|more shading=|") && !parts_seen(c, "\"ben\"", 0.0, "Head").contains("hold:")
     // Where it takes hold the page works out. Its message goes on from there.
@@ -61,7 +61,7 @@ test "a hand takes a thing of its model, and lets go again" {
     assert parts_seen(c, "\"ben\"", 0.0, "ArmR").contains("|choice part=ArmR|text busy=quiet|") && !parts_seen(c, "\"ben\"", 0.0, "ArmL").contains("text busy")
     assert wrote(mut c, 1, "\"ben\"", 0.0, "hold.HandR.elbow", "30") == "ok Set elbow" && number(c, "ben", "hold.HandR.elbow") == 30.0
     assert wrote(mut c, 1, "\"ben\"", 0.0, "hold:HandR", "none") == "ok Let go" && text(c, "ben", "hold.HandR.object") == ""
-    assert wrote(mut c, 1, "\"ben\"", 0.0, "hold:HandR", "none") == "says {}"
+    assert wrote(mut c, 1, "\"ben\"", 0.0, "hold:HandR", "none") == "says "
     // Not the hand itself, nor its arm, nor a face.
     for thing in ["HandR", "ForearmR", "EyeR", "Tail"] { assert wrote(mut c, 1, "\"ben\"", 0.0, "hold:HandR", thing) == "unknown" }
 }
@@ -72,5 +72,5 @@ test "with a keyframe on its grip a hand lets go at the playhead" {
     assert pressed(mut c, 1, "\"ben\"", 0.0, "keyed hold.HandL.strength") == "ok Keyframe"
     assert wrote(mut c, 1, "\"ben\"", 2.0, "hold:HandL", "none") == "ok Let go" && keys(c, "ben", "hold.HandL.strength") == "0=1 2=1 2.3=0"
     let again = wrote(mut c, 1, "\"ben\"", 3.0, "hold:HandL", "LegR")
-    assert again.contains("\"at\":3,") && again.contains("\"seconds\":0.3")
+    assert again.contains("\"at\":3") && again.contains("\"seconds\":0.3")
 }

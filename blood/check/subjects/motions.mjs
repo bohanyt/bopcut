@@ -1,5 +1,6 @@
 // The ready-made motions of a 3D character, in the tab "3D" of its settings: one goes on at the playhead as keyframes,
-// another one after it, and all come off again, while the way of the clip itself stays. film.mjs looks at the picture.
+// another one after it, and all come off again, while the way of the clip itself stays. The lines of the parts say
+// where the arm is, so this needs WebGPU. film.mjs looks at the picture.
 import { equal } from "../lib/checks.mjs";
 import { FILES, clip, project, scene, track, video } from "../lib/project.mjs";
 
@@ -109,6 +110,8 @@ export default async function (page, check) {
 
 	await check("the motions in both languages, in a narrow and a wide window", async () => {
 		await page.pictures("panel", "#settings", async () => {
+			const { x, y, height } = await page.clip("Blue shirt");
+			await page.click(x + 20, y + height / 2);
 			await page.wait(400);
 			await motion("wave").scrollIntoViewIfNeeded();
 		});

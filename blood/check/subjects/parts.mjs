@@ -1,6 +1,6 @@
 // The parts of a 3D character, in the tab "3D" of its settings: one is picked there or over the preview, and turned by
-// numbers, by a drag and with the keys, with keyframes. Nothing here needs a graphics card but the picture itself, which
-// film.mjs looks at.
+// numbers, by a drag and with the keys, with keyframes. The lines are there while the preview is, so this needs WebGPU.
+// film.mjs looks at the picture.
 import { equal } from "../lib/checks.mjs";
 import { FILES, clip, project, scene, track, video } from "../lib/project.mjs";
 
@@ -235,6 +235,8 @@ export default async function (page, check) {
 
 	await check("in both languages, in a narrow and a wide window", async () => {
 		await page.pictures("panel", "#settings", async () => {
+			const { x, y, height } = await page.clip("Plain mannequin");
+			await page.click(x + 20, y + height / 2);
 			await page.wait(400);
 			await tab.locator('#settings [data-key="part"]').scrollIntoViewIfNeeded();
 		});

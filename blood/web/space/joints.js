@@ -247,7 +247,12 @@ function turning(object, rotation, camera, { pivot, end, seen }, isMirrored) {
 	// As the file and its animation have it.
 	const base = object.quaternion.clone().multiply(change.clone().invert());
 	const holds = object.parent.matrixWorld.clone().setPosition(0, 0, 0);
-	const [right, above, toward] = [0, 1, 2].map((i) => new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, i).normalize());
+	const [right, above, back] = [0, 1, 2].map((i) => new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, i).normalize());
+	// Turned about the way the camera looks, an arm at the side of somebody seen from the front only leans. One that points
+	// nearly at the camera has to go around the line to the camera, or it would not go around in the picture.
+	const sight = camera.position.clone().sub(pivot).normalize();
+	const far = (way) => new THREE.Vector3().crossVectors(way, back).length();
+	const toward = far(end.clone().sub(pivot).normalize()) > 3 * far(sight) ? back : sight;
 	const was = rotation.map((angle) => angle / DEGREES);
 	const about = (axis, degrees) => new THREE.Quaternion().setFromAxisAngle(axis, degrees * DEGREES);
 	const sense = isMirrored ? -1 : 1;
@@ -261,12 +266,10 @@ function turning(object, rotation, camera, { pivot, end, seen }, isMirrored) {
 	const made = (around) => {
 		const start = wayAfter(0);
 		let turn = around;
-		for (let i = 0; i < 4 && around && start !== null; i++) {
+		for (let i = 0; i < 8 && around && start !== null; i++) {
 			const now = wayAfter(turn);
 			if (now === null) return around;
-			const off = ((((around - (now - start)) % 360) + 540) % 360) - 180;
-			if (Math.abs(off) > 60) return around;
-			turn += off;
+			turn += ((((around - (now - start)) % 360) + 540) % 360) - 180;
 		}
 		return turn;
 	};

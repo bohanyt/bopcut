@@ -104,7 +104,7 @@ test "a motion goes in at the playhead, and breathing over the whole clip" {
 test "motions are taken off, and the clip keeps its way and how its parts stood" {
     let c = stage()
     assert !tab_of(c, 1, "\"ann\"").contains("button still")
-    assert send(mut c, "pose", r#"{"clip":"ann","parts":{"ArmR":[0,0,-20]}}"#).starts_with("ok ") && send(mut c, "place", r#"{"clip":"ann","x":100,"at":1,"seconds":1}"#).starts_with("ok ")
+    assert send(mut c, "pose", r#"{"clip":"ann","parts":{"ArmR":{"roll":-20}}}"#).starts_with("ok ") && send(mut c, "place", r#"{"clip":"ann","x":100,"at":1,"seconds":1}"#).starts_with("ok ")
     let way = keys(c, "ann", "transform.positionX")
     assert pressed(mut c, 1, "\"ann\"", 1.0, "move:wave") == "ok Add motion" && keys(c, "ann", "part.ArmR.rotationZ").contains("1=-20 ")
     assert tab_of(c, 1, "\"ann\"").contains("|button still=|")

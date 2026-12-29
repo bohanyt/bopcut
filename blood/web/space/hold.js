@@ -6,8 +6,8 @@ import * as THREE from "three";
 /** An elbow that lies less than this share of the upper arm beside the line to the hand has no way of its own, and one over the second share has. */
 const STRAIGHT = 0.04;
 const BENT = 0.16;
-/** Where such an elbow goes: down and back, for somebody who faces +z. */
-const DOWN_AND_BACK = new THREE.Vector3(0, -1, -1).normalize();
+/** Where such an elbow goes: down and a little back, for somebody who faces +z. */
+const DOWN_AND_BACK = new THREE.Vector3(0, -1, -0.4).normalize();
 
 const vector = () => new THREE.Vector3();
 

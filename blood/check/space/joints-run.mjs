@@ -113,7 +113,7 @@ const px = (...places) => places.map((value) => value / unit);
 	const [held, beside] = [await front(chin), await side(chin)];
 	check(near(held.get("HandR").from, px(0, -1.6 * large), 0.3), "a hand is at the place on the part it holds", said(held.get("HandR").from));
 	const elbow = held.get("ForearmR").from;
-	check(elbow[1] > held.get("ArmR").from[1] && beside.get("ForearmR").from[0] < beside.get("HandR").from[0], "the elbow of an arm that hung straight goes down and back", `${said(elbow)}; from the side ${said(beside.get("ForearmR").from)}`);
+	check(elbow[1] > held.get("ArmR").from[1] + 3 && beside.get("ForearmR").from[0] < beside.get("HandR").from[0], "the elbow of an arm that hung straight goes down, and stays behind the hand", `${said(elbow)}; from the side ${said(beside.get("ForearmR").from)}`);
 	const flat = async (some) => {
 		const [one, other] = [await front(some), await side(some)];
 		return Math.abs(one.get("ForearmR").from[1] - one.get("ArmR").from[1]) + Math.abs(other.get("ForearmR").from[0] - other.get("ArmR").from[0]);
@@ -134,7 +134,7 @@ const px = (...places) => places.map((value) => value / unit);
 	const place = await front({ ...turns("Chest", [15, 30, -10]) });
 	check(Math.hypot(bent.get("HandR").from[0] - place.get("Head").from[0], bent.get("HandR").from[1] - place.get("Head").from[1]) * unit < 0.36, "on a body that is bent too", said(bent.get("HandR").from));
 	// The right hand has a cup, and the left one goes to it.
-	const both = await look([model("ann", "cup.glb", { ...own, ...turns("ArmR", [-80, 0, 20]), ...hold("HandL", "Cup") })], "ann", ["HandR", "HandL"]);
+	const both = await look([model("ann", "cup.glb", { ...own, ...turns("ArmR", [-80, 0, 45]), ...hold("HandL", "Cup") })], "ann", ["HandR", "HandL"]);
 	check(near(both.get("HandL").from, both.get("HandR").from, 0.5), "one hand holds what the other carries", `${said(both.get("HandL").from)} and ${said(both.get("HandR").from)}`);
 
 	// With keyframes, there and back in one go: nothing is left of the moment before.

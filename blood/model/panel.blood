@@ -224,7 +224,7 @@ priv fn model_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: projec
         sheet.fold("motions", "Ready-made motions", "Gerakan siap pakai", true)
         sheet.hint("motionsHint", "Added at the playhead, as keyframes. Breathing fills the whole clip.", "Masuk di playhead sebagai keyframe. Bernapas mengisi seluruh klip.")
         for x in MOTIONS { sheet.button("move:${x.0}", x.1, x.2, true) }
-        if ids.any({ id => if s.clip(id) is .Some(c) { !moving_parts(c).is_empty() } else { false } }) { sheet.button("still", "Take the motions off", "Lepas gerakannya", true) }
+        if ids.any({ id => if s.clip(id) is .Some(c) { !moving_parts(c).is_empty() } else { false } }) { sheet.button("still", "Remove motions", "Hapus gerakan", true) }
     }
     part_parts(mut sheet, ask, p, s, ids, at)
     sheet.fold("shading", "Shading", "Pencahayaan", false)
