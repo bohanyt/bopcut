@@ -44,8 +44,7 @@ jobs:
       - name: Install the browser driver, three.js, the file reader, fonts and a software Vulkan
         run: |
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0 mediabunny@1.41.0 three@0.186.1
-          sudo apt-get update > /dev/null || true
-          sudo apt-get install -y --no-install-recommends fonts-liberation fonts-noto-color-emoji mesa-vulkan-drivers libvulkan1 > /dev/null || true
+          sh "$GITHUB_WORKSPACE/blood/check/packages.sh" fonts-liberation fonts-noto-color-emoji mesa-vulkan-drivers libvulkan1
           google-chrome --version || true
 
       # A whole project goes through the module of `reel`, as it will in the page.
@@ -64,7 +63,7 @@ jobs:
         if: matrix.part == 'server'
         run: |
           set -o pipefail
-          sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+          sh "$GITHUB_WORKSPACE/blood/check/packages.sh" ffmpeg
           ffmpeg -hide_banner -filters 2> /dev/null | grep -q vidstabdetect
           export PATH="$PATH:$(tr '\n' ':' < "$GITHUB_PATH")"
           cd ../..

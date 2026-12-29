@@ -46,11 +46,7 @@ jobs:
         if: matrix.part == 'files'
         run: |
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0 mediabunny@1.41.0
-          # A mirror that hangs is given up and asked once more.
-          for try in 1 2; do
-            sudo timeout 60 apt-get update > /dev/null || true
-            sudo timeout 150 apt-get install -y --no-install-recommends ffmpeg > /dev/null && break || true
-          done
+          sh "$GITHUB_WORKSPACE/blood/check/packages.sh" ffmpeg
 
       - name: Whole files, in the browser
         if: matrix.part == 'files'

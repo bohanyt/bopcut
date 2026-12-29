@@ -82,11 +82,7 @@ jobs:
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0 mediabunny@1.41.0
           if [ "$SCENES" = card ]; then sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 > /dev/null || true; fi
           if [ "$SCENES" = "ball jumps photo" ]; then
-            # A mirror that hangs is given up and asked once more.
-            for try in 1 2; do
-              sudo timeout 60 apt-get update > /dev/null || true
-              sudo timeout 150 apt-get install -y --no-install-recommends ffmpeg > /dev/null && break || true
-            done
+            sh "$GITHUB_WORKSPACE/blood/check/packages.sh" ffmpeg
           fi
           mkdir -p "$RUNNER_TEMP/cutout"
 
