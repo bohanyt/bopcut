@@ -24,10 +24,12 @@ const SECOND = 120000;
 /** While it plays, the clips that begin within so many seconds are opened; it looks for them this often. */
 const SOON = 0.8;
 const LOOK = 0.1;
-/** So many milliseconds a picture stays when the one after it lacks a video. */
+/** So many milliseconds a picture stays when the one after it lacks a video. Then another picture of its file stands in for that. */
 const HOLD = 700;
 /** So many milliseconds after its last picture a film that stands still lets go of what that does not need. */
 const REST = 1000;
+/** A page that stops a film may say once more where, some pictures off: so many seconds count as the same place. */
+const STOPPED = 0.2;
 /** Milliseconds after a jump until the picture counts as standing still: a light copy gives way to the file then. */
 const CALM = 200;
 
@@ -196,6 +198,8 @@ export class Show {
 	#seconds = 0;
 	#playing = 0;
 	#runs = 0;
+	/** It was stopped, and nobody has asked for another moment since. */
+	#justStopped = false;
 	#looked = -1;
 	/** The last frame of the film whose clips were opened ahead of time. */
 	#lookedTo = -1;
@@ -214,7 +218,7 @@ export class Show {
 		return new Show(options, options.device ?? (await newDevice()));
 	}
 
-	constructor({ canvas, film, address, told, device, context, output, ear, space, photoBytes, quality = "full" }, card) {
+	constructor({ canvas, film, address, near, told, device, context, output, ear, space, photoBytes, quality = "full" }, card) {
 		this.#canvas = canvas;
 		this.#place = [canvas.width, canvas.height];
 		this.#quality.name = quality;
@@ -228,7 +232,7 @@ export class Show {
 		this.#told = told ?? (() => {});
 		this.#context = canvas.getContext("webgpu");
 		if (!this.#context) throw Error("This canvas was used for something else before: give a new one.");
-		this.#sources = new Sources({ address: this.#address, changed: () => this.#again(), space: this.#space, photoBytes });
+		this.#sources = new Sources({ address: this.#address, changed: () => this.#again(), space: this.#space, photoBytes, near });
 		this.#room = new Room(film.wasm);
 		this.#ahead = new Room(film.wasm);
 		this.#sounds = soundsOf(film);
@@ -293,7 +297,7 @@ export class Show {
 	/** For the checks: what the last picture lacked, and what the drawer did. */
 	get stats() {
 		const { pictures, videos } = this.#sources;
-		return { left: this.#player.left, ...this.#player.stats, late: this.#mix.late, photos: pictures.count, photoBytes: pictures.bytes, decoders: videos.stats.open, videoFiles: videos.files, soundFiles: this.#mix.files };
+		return { left: this.#player.left, ...this.#player.stats, late: this.#mix.late, standIns: this.#sources.stood, photos: pictures.count, photoBytes: pictures.bytes, decoders: videos.stats.open, videoFiles: videos.files, soundFiles: this.#mix.files };
 	}
 
 	resize(width, height) {
@@ -334,6 +338,10 @@ export class Show {
 
 	/** Shows the picture of a second. While it plays, it goes on from there. */
 	at(seconds) {
+		// Where it was stopped, what stands in for a late video goes on until that is there. Anywhere else only the video shows.
+		const isSame = tickOf(this.#film, seconds) === tickOf(this.#film, this.#seconds);
+		if (!isSame && !(this.#justStopped && Math.abs(momentOf(seconds) - this.#seconds) < STOPPED)) this.#sources.standsIn = false;
+		this.#justStopped = false;
 		this.#seconds = momentOf(seconds);
 		if (this.#playing) this.play(this.#seconds).catch(() => {});
 		else {
@@ -367,6 +375,7 @@ export class Show {
 		this.#playing = run;
 		this.#seconds = momentOf(seconds);
 		this.#lookAnew();
+		this.#sources.standsIn = true;
 		this.#pace("play");
 		this.#quality.begin();
 		this.#draw(this.#fit());
@@ -399,6 +408,7 @@ export class Show {
 	/** Stops at once, and answers the second it stopped at. */
 	stop() {
 		if (this.#playing) this.#seconds = this.time;
+		if (this.#playing) this.#justStopped = true;
 		if (this.#playing) this.#pace("still");
 		this.#playing = 0;
 		this.#mix.stop();
@@ -411,6 +421,7 @@ export class Show {
 
 	/** The film changed: its picture and its sounds are asked for once more. */
 	changed() {
+		if (!this.#playing) this.#sources.standsIn = false;
 		this.#draw(true);
 		if (this.#playing) this.#mix.changed();
 	}

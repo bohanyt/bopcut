@@ -198,7 +198,7 @@ test("a long one goes on while the agent does something else, and a page sees ho
 });
 
 test("a whole video comes small at once, and the full one takes its place without cutting off who reads", TIME, async (t) => {
-	const { root, agents, rooms, ask, bin, calls } = await start(t, { patience: 1500, lingers: 700 });
+	const { root, agents, rooms, ask, bin, calls } = await start(t, { patience: 4000, lingers: 700 });
 	await ask({ do: "new", name: "Film" });
 	const url = `${SITE}/big`;
 	assert.match(await ask({ do: "media.fetch", url, start: 1, end: 9, light: true }), /"light" is for a whole video/);

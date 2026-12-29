@@ -432,7 +432,8 @@ export class Drawer {
 			const sum = s.take(w, h, FLOAT);
 			s.clear(sum);
 			const n = looks.length - 1;
-			for (let i = 1; i <= n; i++) this.#look(sum, layer, looks[i], entry, 1 / n, ADDED, kx, ky, w, h);
+			const { blur } = source;
+			for (let i = 1; i <= n; i++) this.#look(sum, layer, looks[i], blur ? this.#picture(blur[Math.floor(((i - 0.5) * blur.length) / n)]) : entry, 1 / n, ADDED, kx, ky, w, h);
 			this.#join(target, sum, mode);
 			s.give(sum);
 		} else this.#look(target, layer, looks[0], entry, 1, mode, kx, ky, w, h);

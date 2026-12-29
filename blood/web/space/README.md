@@ -98,6 +98,7 @@ A text clip with `text3d.enabled` is a model without a file. Its letters stand w
 - What cannot stand in a space as it is, is drawn first and stands there as a picture: a clip with effects or masks, a compound clip, two flat clips at a cut. A model at a cut fades.
 - Alone, a fitted model is a square as high as the shorter side of the frame; one placed `file` has the frame's shape.
 - What stays the same is drawn once.
+- **Motion blur of a model alone** (or a text in 3D) that turns, plays or is seen by a camera of its own that moves: it is drawn at up to 32 moments. Where it stays in its place they become one picture. Where it goes somewhere at the same time they become 8, and the drawer lays each at the places of its own time. One that looks the same all the while is drawn once, as without the blur.
 - Nothing outside a file is fetched for it.
 - A lost graphics card: the models are read and drawn anew. After three times `notes` says so.
 - On a card where a canvas of WebGPU arrives empty in WebGL, the pictures of flat clips are read back. They are then there one round later; an export waits.
@@ -108,7 +109,7 @@ A text clip with `text3d.enabled` is a model without a file. Its letters stand w
 - A move taken from another character. It is sent as a pose or as keys.
 - More than two wet heights in one scene: the ground and the first part of a model.
 - Raw `.hdr` files as a photo: only one an earlier editor already kept as a picture.
-- Motion blur of settings, such as a camera that goes round, or of what a model does. The frame gives settings only for the moment itself; places are blurred.
+- Motion blur of lights, and of keyframes on the effects and masks of a model.
 - Models packed with Draco or KTX2, and other formats than glTF: a note says so.
 
 ## Checks

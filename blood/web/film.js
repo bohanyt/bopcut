@@ -7,7 +7,9 @@ import { withFrame } from "./frames.js";
 
 const SMALL_W = 128;
 const SMALL_H = 72;
-/** So many pictures are kept, 37 kB each. Then the ones that were made first go. */
+/** The pixels of the longer side of the whole picture of a file that has another shape than its strip. */
+const WHOLE = 128;
+/** So many pictures are kept, 37 kB each at most. Then the ones that were made first go. */
 const MOST = 2000;
 /** The window is drawn again this long after a new picture, in milliseconds, with all until then. */
 const TOGETHER = 60;
@@ -27,11 +29,15 @@ export function filmOf(file, count) {
 		count,
 		file,
 		have: new Set(),
+		whole: wholeOf(file),
+		/** The whole pictures by their place in the film, where the strip shows only a part of each. */
+		wholes: new Map(),
 		broken: false,
 		close() {
 			film.closed = true;
 			for (const i of film.have) pictures.remove(film.first + i);
 			film.have.clear();
+			film.wholes.clear();
 			films = films.filter((other) => other !== film);
 			made = made.filter((other) => other.film !== film);
 		},
@@ -39,6 +45,26 @@ export function filmOf(file, count) {
 	nextPicture += count;
 	if (count) films.push(film);
 	return film;
+}
+
+/** The size of a picture that shows all of a file, or null when the strip's do, and nothing when its shape is not known. */
+function wholeOf({ width, height }) {
+	if (!(width > 0 && height > 0)) return undefined;
+	if (Math.abs((width * SMALL_H) / (height * SMALL_W) - 1) < 0.02) return null;
+	const share = WHOLE / Math.max(width, height);
+	return [width, height].map((side) => Math.max(1, Math.round(side * share)));
+}
+
+/**
+ * The small picture of a video that is nearest to a second of it and here already, `{ image, seconds }`, with all of
+ * the video's picture in it. None is made for this: a video that plays has all of the computer.
+ */
+export function nearestOf(film, seconds) {
+	const { have, count, file, whole, wholes } = film;
+	if (whole === undefined || film.closed) return null;
+	const index = closest(have, (seconds * count) / file.seconds - 0.5);
+	const image = index === undefined ? null : whole ? wholes.get(index) : pictures.get(film.first + index);
+	return image ? { image, seconds: ((index + 0.5) * file.seconds) / count } : null;
 }
 
 /** Whether every picture that was asked for is here. */
@@ -98,8 +124,8 @@ async function work() {
 		open = film;
 		try {
 			const seconds = ((index + 0.5) * film.file.seconds) / film.count;
-			const picture = await withFrame(film.file, seconds, smallPicture);
-			if (!film.closed) keep(film, index, picture);
+			const picture = await withFrame(film.file, seconds, (paint) => [smallPicture(paint, SMALL_W, SMALL_H), film.whole && smallPicture(paint, ...film.whole)]);
+			if (!film.closed) keep(film, index, ...picture);
 		} catch (error) {
 			film.broken = true;
 			console.info(`No pictures of ${film.file.url}: ${error.message}`);
@@ -108,13 +134,15 @@ async function work() {
 	working = false;
 }
 
-function keep(film, index, picture) {
+function keep(film, index, picture, whole) {
 	pictures.set(film.first + index, picture);
 	film.have.add(index);
+	if (whole) film.wholes.set(index, whole);
 	made.push({ film, index });
-	if (made.length > MOST) {
+	while (made.length + films.reduce((sum, { wholes }) => sum + wholes.size, 0) > MOST) {
 		const old = made.shift();
 		old.film.have.delete(old.index);
+		old.film.wholes.delete(old.index);
 		pictures.remove(old.film.first + old.index);
 	}
 	timer ||= setTimeout(() => {
@@ -123,22 +151,22 @@ function keep(film, index, picture) {
 	}, TOGETHER);
 }
 
-const canvas = (options) => {
+const canvas = (width, height, options) => {
 	const made = document.createElement("canvas");
-	made.width = SMALL_W;
-	made.height = SMALL_H;
+	made.width = width;
+	made.height = height;
 	return made.getContext("2d", options);
 };
-const scratch = canvas();
+const scratch = canvas(WHOLE, WHOLE);
 
 /**
  * A small picture of whatever `paint` draws. It is kept in main memory, so that it is still there
  * after the graphics card was lost; only the scaling down is done by the card.
  */
-function smallPicture(paint) {
-	scratch.clearRect(0, 0, SMALL_W, SMALL_H);
-	paint(scratch, SMALL_W, SMALL_H);
-	const kept = canvas({ willReadFrequently: true });
+function smallPicture(paint, width, height) {
+	scratch.clearRect(0, 0, WHOLE, WHOLE);
+	paint(scratch, width, height);
+	const kept = canvas(width, height, { willReadFrequently: true });
 	kept.drawImage(scratch.canvas, 0, 0);
 	return kept.canvas;
 }

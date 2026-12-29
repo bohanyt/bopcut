@@ -37,6 +37,8 @@ priv fn again(p: project.Project, name: str, v: feature.Values) -> feature.Reply
         "duck" => duck(doc.root(), p)?,
         "choose_take" => choose_take(doc.root(), p)?,
         "typing" => typing(doc.root(), p)?,
+        "separate" => separate(doc.root(), p)?,
+        "speak" => speak(doc.root(), p)?,
         "recording" => recording(doc.root(), p)?,
         "split_tracks" => split_tracks(doc.root(), p)?,
         "cut_to_beats" => cut_to_beats(doc.root(), p)?,
@@ -210,6 +212,24 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
         v.flag("person", true)
         return again(p, "typing", v)?
     }
+    // The card for it is the page's.
+    if key == "speak" {
+        let one = feature.Values.new()
+        one.text("do", "open")
+        let v = feature.Values.new()
+        v.json("speaker", one.done())
+        return feature.says(v)
+    }
+    if key == "aloud" {
+        let texts = readable(ask, s)?
+        if texts.is_empty() { fail no(in_words(if picked.any({ x => is_locked(s, x) }) { "It is locked. Unlock it first." } else { "Select a text first." }, in_indonesian(ask)?)) }
+        let v = feature.Values.new()
+        v.text("scene", s.id)
+        v.json("clips", list_json(texts))
+        v.text("lang", if in_indonesian(ask)? { "id" } else { "en" })
+        v.flag("person", true)
+        return again(p, "speak", v)?
+    }
     let ids = free_ones(ask, s)?
     let clips = clips_of(s, ids)
     let c = clips[0].clone()
@@ -240,6 +260,17 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
             let new = feature.Values.new()
             for one in clips { new.json(one.id, params_json(cleaned(one.params))) }
             needs(["measured"], ids, new.done(), order_for("clean", s, ids))
+        }
+        // The recording above the music under it, when several are selected.
+        "separate" => {
+            let one = clips.find_index({ x => can_separate(x) }) ?? return .Unknown
+            if lacks_words(ask, source_of(clips[one])) { fail no(in_words("Make captions of this recording first: they tell when nobody speaks.", in_indonesian(ask)?)) }
+            let v = feature.Values.new()
+            v.text("scene", s.id)
+            v.text("clip", clips[one].id)
+            v.text("lang", if in_indonesian(ask)? { "id" } else { "en" })
+            v.flag("person", true)
+            again(p, "separate", v)?
         }
         "duck" => {
             let v = order_for("duck", s, ids)

@@ -55,7 +55,7 @@ export function inputFor(path, to, { kind, from, until, rate }) {
 	return ["-v", "error", "-nostdin", "-y", "-seek_timestamp", "1", "-ss", from.toFixed(6), "-t", (until - from).toFixed(6), "-i", path, "-map", "0:v:0", "-vf", `${upright},fps=${rate}:start_time=0`, ...written];
 }
 
-function run([command, ...words], { signal, missing, patience = PATIENCE }) {
+export function run([command, ...words], { signal, missing, patience = PATIENCE }) {
 	return new Promise((done, fail) => {
 		const child = spawn(command, words, { windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "ignore", "pipe"] });
 		let said = "";

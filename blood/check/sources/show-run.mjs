@@ -72,6 +72,39 @@ try {
 		t.check(after.length > 5 && !odd.length, "begun shortly before a cut, the next clip shows its first frames and none of later", `${after.length} pictures after the cut, ${odd.length} wrong (${odd.slice(0, 4).join(", ")})`);
 	});
 
+	await part("a video that is late while it plays", async () => {
+		const all = [...files, { id: "front.mp4", width: 320, height: 180, silent: true }];
+		const like = (color, wanted) => color.every((v, i) => Math.abs(v - wanted[i]) < 30);
+		const [ORANGE, BLUE, BLACK] = [[255, 140, 0], [0, 90, 255], [0, 0, 0]];
+		// A cut at 1 second to another file, half as high as the picture. Nothing of it is decoded before 2.4.
+		const flat = { ...video("b", 1, 2, 0), mediaId: "front.mp4", params: { ...place, "transform.scaleY": 0.5 } };
+		const film = { text: project({ words: null, main: [video("a", 0, 1, 1), flat] }), files: all, release: 2.4, to: 2.9, points: [[0.25, 0.3], [0.75, 0.7], [0.25, 0.1]] };
+		const between = (list, from, to) => list.filter(({ seconds }) => seconds >= from && seconds < to);
+		const bare = await ask("late", film);
+		const none = between(bare.played, 1.8, 2.35);
+		t.check(none.length > 2 && none.every((one) => one.colors.every((color) => like(color, BLACK)) && one.standIns === 0), "with nothing of its file at hand it is missing", `${none.length} pictures, ${JSON.stringify(none[0])}`);
+		const out = await ask("late", { ...film, small: ["rgb(255 140 0)", "rgb(0 90 255)"], written: { from: 1, to: 1.3, times: [0.02, 0.12, 0.28] } });
+		const stood = between(out.played, 1.8, 2.35);
+		t.check(stood.length > 2 && stood.every((one) => like(one.colors[0], ORANGE) && like(one.colors[1], BLUE) && like(one.colors[2], BLACK) && one.standIns === 1), "the small picture that is nearest stands in for it, as large as the clip and in its place", `${stood.length} pictures, ${JSON.stringify(stood[0])}`);
+		t.check(between(out.played, 1.05, 1.6).length === 0, "after the picture before the cut has stayed for a moment", between(out.played, 1.05, 1.6).map((one) => one.seconds.toFixed(2)).join(" "));
+		const last = Math.floor((out.at - 1) * 30 + 1e-4);
+		t.check(out.end.n === last && out.end.standIns === 0 && out.notes.length === 0, "then the frame itself shows", `frame ${out.end.n} for ${last} ${JSON.stringify(out.notes)}`);
+		t.check(out.written.join(" ") === "0 3 8" && out.still === 6 && out.asks > 0 && out.asksAfter === out.asks, "an export and a still wait for the video, however late it is, and ask for no other picture", `${out.written.join(" ")}, ${out.still}; asked ${out.asks} times, then ${out.asksAfter}`);
+
+		// From one place of a file to another: the decoder of the clip before still has its last picture.
+		const jump = await ask("late", { text: project({ words: null, main: [video("a", 0, 1, 1), video("b", 1, 2, 0)] }), files: all, stopAt: 2.1, after: 2.5 });
+		const before = between(jump.played, 1.8, 2.1);
+		t.check(before.length > 0 && before.every((one) => one.n >= 57 && one.n <= 59 && one.standIns === 1), "without one the last picture of a clip of the same file stands in", before.map((one) => one.n).join(" "));
+		t.check(jump.stopped.length > 0 && jump.stopped.every((one) => one.n >= 57 && one.n <= 59), "it stays where the film is stopped", JSON.stringify(jump.stopped));
+		t.check(jump.moved.length > 0 && jump.moved.every((one) => one.n === 0 && one.standIns === 0) && jump.end.n === 45, "and not where somebody goes from there", `${JSON.stringify(jump.moved)}, then frame ${jump.end.n}`);
+
+		// The clip before is long gone, and so is its decoder.
+		const long = await ask("late", { text: project({ words: null, main: [video("a", 0, 1, 1), video("b", 6, 2, 0)], seconds: 8 }), files: all, release: 7.3, to: 7.8 });
+		const kept = between(long.played, 6.8, 7.25);
+		t.check(kept.length > 2 && kept.every((one) => one.n >= 57 && one.n <= 59 && one.standIns === 1), "also seconds later, from the small copy that is kept of it", kept.map((one) => one.n).join(" "));
+		t.check(long.end.n === Math.floor((long.at - 6) * 30 + 1e-4) && long.end.standIns === 0, "until its own frame is there", `frame ${long.end.n} at ${long.at.toFixed(3)}`);
+	});
+
 	await part("a change while it plays", async () => {
 		// The first two clips change places.
 		const other = project({ words: null, main: [video("b", 0, 1, 0), video("a", 1, 1, 1), video("c", 2, 1, 1)] });

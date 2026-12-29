@@ -49,6 +49,8 @@ function seen(image) {
 	return judged(eye.getImageData(0, 0, width, height));
 }
 
+const numberIn = (image) => seen(image).n;
+
 /** The number the video in a picture carries, and how many points of the text's place are green: the lower fifth, the middle half. */
 function judged({ width, height, data }) {
 	const row = Math.floor(height * 0.3) * width;
@@ -169,6 +171,112 @@ report.play = ({ from, to = null, edit = null, editAt = 0 }) =>
 			for (const picture of pictures) picture[2] = await picture[2];
 			return { pictures, left, started: Math.round(started), stoppedAt, late: show.stats.late, playing: show.playing, notes: show.notes };
 		})(),
+	);
+
+// Decoders that begin while `isHeld` is set get nothing to do before it is let go: so a video is late on purpose.
+let isHeld = false;
+const waiting = [];
+const slow = new WeakSet();
+const { configure: begin, decode, flush } = VideoDecoder.prototype;
+VideoDecoder.prototype.configure = function (...given) {
+	if (isHeld) slow.add(this);
+	return begin.apply(this, given);
+};
+VideoDecoder.prototype.decode = function (chunk) {
+	if (!isHeld || !slow.has(this)) return decode.call(this, chunk);
+	waiting.push(() => this.state === "configured" && decode.call(this, chunk));
+};
+VideoDecoder.prototype.flush = function () {
+	if (!isHeld || !slow.has(this)) return flush.call(this);
+	return new Promise((done, fail) => waiting.push(() => this.state === "configured" && flush.call(this).then(done, fail)));
+};
+const letGo = () => {
+	isHeld = false;
+	for (const go of waiting.splice(0)) go();
+};
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/**
+ * Plays a film whose next video is not decoded before the second `release`: what each picture showed, by its bars and at
+ * `points`, shares of the picture. `small`: the colours left and right of the small picture that somebody has of any
+ * file. `stopAt`: it is stopped there instead, and then asked for another moment. `written`: what is exported after it.
+ */
+report.late = ({ text, files, release = null, to = null, stopAt = null, after = null, points = [], small = null, written = null }) =>
+	limited(
+		(async () => {
+			const canvas = Object.assign(document.createElement("canvas"), { width: 640, height: 360 });
+			const made = openFilm(await module(), text, { files });
+			const image = Object.assign(document.createElement("canvas"), { width: 128, height: 72 });
+			const ink = image.getContext("2d");
+			for (const [i, color] of (small ?? []).entries()) {
+				ink.fillStyle = color;
+				ink.fillRect(i * 64, 0, 64, 72);
+			}
+			let asks = 0;
+			const near = (_, seconds) => (asks++, { image, seconds: seconds + 0.4 });
+			let seen = [];
+			let second = null;
+			second = await Show.open({ canvas, film: made, address, near: small ? near : undefined, told: ({ kind, seconds }) => kind === "picture" && second && seen.push([seconds, second.stats.standIns, pixels(canvas)]) });
+			const read = async () => {
+				const list = seen;
+				seen = [];
+				const out = [];
+				for (const [seconds, standIns, picture] of list) {
+					const shot = await picture;
+					const { width, height, data } = shot;
+					out.push({ seconds, standIns, n: judged(shot).n, colors: points.map(([u, v]) => [...data.subarray((Math.floor(v * height) * width + Math.floor(u * width)) * 4).subarray(0, 3)]) });
+				}
+				return out;
+			};
+			second.at(0);
+			await pause(600);
+			seen = [];
+			isHeld = true;
+			await second.play(0);
+			const out = {};
+			if (stopAt !== null) {
+				while (second.time < stopAt) await pause(10);
+				const stopped = second.stop();
+				out.played = await read();
+				// As a page does, which knows of the last picture.
+				second.at(stopped - 0.03);
+				await pause(300);
+				second.resize(320, 180);
+				out.stopped = await read();
+				second.at(after);
+				await pause(300);
+				out.moved = await read();
+				letGo();
+				await pause(900);
+			} else {
+				while (second.time < release) await pause(10);
+				letGo();
+				while (second.time < to) await pause(10);
+				out.at = second.stop();
+				await pause(600);
+				out.played = await read();
+				second.resize(320, 180);
+			}
+			out.end = (await read()).at(-1);
+			out.asks = asks;
+			if (written) {
+				isHeld = true;
+				setTimeout(letGo, 1200);
+				const film = await second.export({ ...written, sound: false });
+				await kept("late.mp4", film.bytes);
+				out.written = (await framesOf("out/late.mp4", written.times)).numbers;
+				isHeld = true;
+				setTimeout(letGo, 700);
+				const still = await second.still({ seconds: written.from + 0.2 });
+				out.still = numberIn(still);
+				still.close();
+				out.asksAfter = asks;
+			}
+			out.notes = second.notes;
+			second.close();
+			made.close();
+			return out;
+		})().finally(letGo),
 	);
 
 /** Another text of the project, shown at once. */

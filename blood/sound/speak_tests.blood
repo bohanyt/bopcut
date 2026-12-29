@@ -1,0 +1,127 @@
+/// A voice from text.
+namespace sound
+
+/// A text at seconds 2 to 7, over a song.
+priv fn asking() -> project.Client {
+    let title = project.Clip { id: "title", name: "title", content: .Text(.None), start: at(2.0), duration: at(5.0) }
+    title.params.set("content", .Text("Who wins this?"))
+    let all = project_with([], [clip_from("song", .Sound("tune"), 0.0, 15.0)])
+    all.scenes[0].tracks.overlay = [text_track(move title)]
+    project.Client.alone(move all)
+}
+
+priv const VOICE: str = r#""voiced":[{"clip":"title","text":"Who wins this?","start":240000,"duration":600000,"trim":0,"media":"said","length":1.2,"words":[["Who",0,0.3],["wins",0.4,0.7],["this",0.8,1.1]]}]"#
+
+/// What a voice says, for a text that was typed.
+priv fn typed_voice(media: str, length: f64) -> str { "\"voiced\":[{\"text\":\"Hello there\",\"media\":\"${media}\",\"length\":${num(length)},\"words\":[]}]" }
+
+/// The voices, as "track from-to file volume".
+priv fn voice_rows(p: project.Project) -> str {
+    let out: Vec<str> = []
+    for t in p.scenes[0].tracks.audio { for c in t.clips { if source_of(c) != "tune" { out.push("${t.name} ${sec(c.start)}-${sec(c.end())} ${source_of(c)} ${num(c.params.number("volume") ?? 0.0)}") } } }
+    std.text.join(out, ", ")
+}
+
+/// The words of the text with their times. One that stands out has stars.
+priv fn times_of(p: project.Project) -> str {
+    let c = p.scenes[0].clip("title") ?? return "no text"
+    let out: Vec<str> = []
+    if c.content is .Text(.Some(caption)) {
+        for w in caption.words {
+            let star = if w.highlight { "*" } else { "" }
+            out.push("$star${w.text}$star ${num(w.start)}-${num(w.end)}")
+        }
+    }
+    std.text.join(out, ", ")
+}
+
+priv fn change_title(mut c: project.Client, words: str) { c.project.scenes[0].tracks.overlay[0].clips[0].params.set("content", .Text(words.clone())) }
+
+test "it says what to speak, and with the voice it is one step: a clip where the text begins, and the times of its words" {
+    let c = asking()
+    let before = project.save(c.project)
+    assert send(mut c, "speak", r#"{"clip":"title","voice":"Puck","style":"calm"}"#) == r#"{"needs":["voiced"],"clips":["title"],"texts":[{"clip":"title","text":"Who wins this?","start":240000,"duration":600000,"trim":0}],"voice":"Puck","style":"calm","send":{"do":"sound.speak","scene":"s","clips":["title"],"voice":"Puck","style":"calm"}}"#
+    assert project.save(c.project) == before
+    let said = send(mut c, "speak", "{\"clip\":\"title\",$VOICE}")
+    assert said.starts_with("ok {\"clips\":[") && said.ends_with(r#","media":["said"],"seconds":1.2,"timed":["title"]}"#)
+    assert voice_rows(c.project) == "Narration 2-3.2 said 0" && times_of(c.project) == "Who 0-0.3, wins 0.4-0.7, this? 0.8-1.1"
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
+test "a word that stands out goes on doing so, and the next voice takes the place of the last" {
+    let c = asking()
+    let caption = project.Caption { words: [project.Word { text: "Who", start: 0.0, end: 1.0 }, project.Word { text: "wins", start: 1.0, end: 2.0, highlight: true }, project.Word { text: "this?", start: 2.0, end: 3.0 }] }
+    c.project.scenes[0].tracks.overlay[0].clips[0].content = .Text(.Some(move caption))
+    assert send(mut c, "speak", "{\"clip\":\"title\",$VOICE}").starts_with("ok ") && times_of(c.project) == "Who 0-0.3, *wins* 0.4-0.7, this? 0.8-1.1"
+    for i in 0..c.project.scenes[0].tracks.audio.len() { if c.project.scenes[0].tracks.audio[i].name == "Narration" { c.project.scenes[0].tracks.audio[i].clips[0].params.set("volume", .Number(-5.0)) } }
+    let other = VOICE.replace("\"said\"", "\"again\"").replace("1.2", "1.5")
+    assert send(mut c, "speak", "{\"clip\":\"title\",$other}").starts_with("ok ") && voice_rows(c.project) == "Narration 2-3.5 again -5"
+}
+
+test "a voice that is longer than its text, or says something else, gives no times" {
+    let c = asking()
+    c.project.scenes[0].tracks.overlay[0].clips[0].duration = at(1.0)
+    let short = VOICE.replace("600000", "120000")
+    assert !send(mut c, "speak", "{\"clip\":\"title\",$short}").contains("timed")
+    assert voice_rows(c.project) == "Narration 2-3.2 said 0" && times_of(c.project) == ""
+    let d = asking()
+    let other = VOICE.replace("\"wins\"", "\"won\"")
+    assert !send(mut d, "speak", "{\"clip\":\"title\",$other}").contains("timed") && times_of(d.project) == ""
+    // One word here is two of the voice.
+    let e = asking()
+    change_title(mut e, "Who-wins this?")
+    let joined = VOICE.replace("Who wins", "Who-wins")
+    assert send(mut e, "speak", "{\"clip\":\"title\",$joined}").contains("timed") && times_of(e.project) == "Who-wins 0-0.7, this? 0.8-1.1"
+}
+
+test "a text that changed meanwhile gets no voice" {
+    let c = asking()
+    change_title(mut c, "Who lost this?")
+    let before = project.save(c.project)
+    assert send(mut c, "speak", "{\"clip\":\"title\",$VOICE}") == "The text changed meanwhile, so its voice is only in the media."
+    assert send(mut c, "speak", "{\"clip\":\"title\",\"lang\":\"id\",\"person\":true,$VOICE}").starts_with("Teksnya sudah berubah") && project.save(c.project) == before
+    // Of two texts the other one gets its voice.
+    let d = asking()
+    let two = VOICE.replace("[{\"clip\"", "[{\"clip\":\"gone\",\"text\":\"Hm\",\"media\":\"hm\",\"length\":1},{\"clip\"")
+    assert send(mut d, "speak", "{\"clips\":[\"gone\",\"title\"],$two}").ends_with(r#""media":["hm","said"],"seconds":2.2,"timed":["title"],"left":["gone"]}"#)
+    assert voice_rows(d.project) == "Narration 2-3.2 said 0"
+}
+
+test "typed words go where they are asked for, on a track with room, or are only a file" {
+    let c = asking()
+    assert send(mut c, "speak", r#"{"text":"Hello there","at":4,"speed":1.2}"#) == r#"{"needs":["voiced"],"clips":[],"texts":[{"text":"Hello there"}],"speed":1.2,"send":{"do":"sound.speak","scene":"s","text":"Hello there","at":4,"speed":1.2}}"#
+    assert send(mut c, "speak", "{\"text\":\"Hello there\",\"at\":4,${typed_voice("one", 0.8)}}").starts_with("ok ")
+    assert send(mut c, "speak", "{\"text\":\"Hello there\",\"at\":4.5,${typed_voice("two", 0.8)}}").starts_with("ok ")
+    assert send(mut c, "speak", "{\"text\":\"Hello there\",\"at\":9,\"track\":\"Guide\",${typed_voice("three", 0.8)}}").starts_with("ok ")
+    let rows = voice_rows(c.project)
+    assert rows.contains("Narration 4-4.8 one 0") && rows.contains("Narration 2 4.5-5.3 two 0") && rows.contains("Guide 9-9.8 three 0")
+    let before = project.save(c.project)
+    assert send(mut c, "speak", "{\"text\":\"Hello there\",${typed_voice("four", 0.8)}}") == r#"{"media":["four"],"seconds":0.8}"# && project.save(c.project) == before
+}
+
+test "what can't be spoken says why" {
+    let c = asking()
+    assert send(mut c, "speak", "{}").starts_with("Send \"text\"") && send(mut c, "speak", r#"{"text":"Hi","clip":"title"}"#).starts_with("Send \"text\"")
+    assert send(mut c, "speak", r#"{"text":"?!","at":1}"#) == "There are no words in \"text\"."
+    assert send(mut c, "speak", r#"{"clip":"title","at":3}"#).starts_with("A text of the timeline is read where it begins.")
+    assert send(mut c, "speak", r#"{"clip":"gone"}"#).starts_with("There is no clip \"gone\".") && send(mut c, "speak", r#"{"clip":"song"}"#).starts_with("\"song\" is no text.")
+    assert send(mut c, "speak", r#"{"clip":"title","voiced":7}"#) == VOICED_FORM && send(mut c, "speak", r#"{"clip":"title","voiced":[{"clip":"title"}]}"#) == VOICED_FORM
+    let long = std.text.join(["word" for _i in 0..1001], " ")
+    assert send(mut c, "speak", "{\"text\":\"$long\"}").starts_with("At most 5000 characters are spoken at once, and these are 5004.")
+    c.project.scenes[0].tracks.overlay[0].clips[0].locked = true
+    assert send(mut c, "speak", r#"{"clip":"title"}"#).contains("is locked")
+}
+
+test "the buttons: a text is read aloud as a person asks, and the card is the page's" {
+    let c = asking()
+    assert shown(c, r#"{"place":"settings","clips":["title"]}"#) == "|button aloud=|"
+    let asked = push(mut c, "title", "aloud")
+    assert asked.contains("\"needs\":[\"voiced\"]") && asked.ends_with(r#""send":{"do":"sound.speak","scene":"s","clips":["title"],"lang":"en","person":true}}"#)
+    assert push(mut c, "song", "aloud") == "Select a text first."
+    assert send(mut c, "press", r#"{"place":"bin","clips":[],"key":"speak","lang":"en"}"#) == r#"{"speaker":{"do":"open"}}"#
+    c.project.scenes[0].tracks.overlay[0].clips[0].locked = true
+    assert push(mut c, "title", "aloud") == "It is locked. Unlock it first."
+    change_title(mut c, " ")
+    assert !shown(c, r#"{"place":"settings","clips":["title"]}"#).contains("aloud")
+}

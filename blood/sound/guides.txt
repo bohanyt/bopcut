@@ -64,6 +64,14 @@ Which audio track of a recording plays, counted from 0: the second is often the 
 == sound.split_tracks
 A recording with several audio tracks, such as game and microphone: each as a clip of its own, on a track with room. The one that plays keeps its volume and effects. "count" is how many the file has: leave it out for a file of the project.
 {"do":"sound.split_tracks","clip":"a3","count":2}
+== sound.separate
+The voice of a clip apart from the music or game under it: two sounds right under the clip, which is silent then. It listens for a while; send it again when told to.
+{"do":"sound.separate","clip":"take"}
+The words of the recording say where nobody speaks, so it needs them (media.words) and about a second without speech. "media" with "start" and "end" in place of "clip" only makes the two files. "stop":true ends it.
+== sound.speak
+Words as a voice: a text of the timeline, which gets the times of its words from it, or "text" with "at" for the second where it goes. It takes a while; send it again when told to.
+{"do":"sound.speak","clip":"title","voice":"Sulafat"}
+Voices: Kore (firm), Puck (upbeat), Charon (informative), Gacrux (mature), Sulafat (warm), Leda (youthful), Aoede (breezy), Zephyr (bright), Fenrir (excitable), Achird (friendly), Algieba (smooth), Vindemiatrix (gentle). "style" says how it sounds, as "calm, a little slow". "clips" reads several texts, each where it begins. Without "at", "text" is only a file of the project. The person gives the key for it in the editor: tell them so when there is none.
 == sound.takes
 The voices that a person recorded here, a line each, with every take of them and which one plays.
 {"do":"sound.takes"}

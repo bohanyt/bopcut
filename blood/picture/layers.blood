@@ -309,7 +309,7 @@ priv fn moments_of(work: Work, stage: Stage, c: project.Clip, time: tempo.Time, 
     let shapes = worn_by(stage, c) is .None && has_animation(c.animations, "masks.")
     let before = between(opens, first, last)
     let was = look_at(stage, c, before, size, lift)
-    let turns = stage.scene.is_3d() && moves_by_settings(work, c)
+    let turns = moves_by_settings(work, c)
     let set = if turns { kind_settings(work, c, before - first) } else { project.Params.new() }
     let turned = 0.0
     let most: u64 = if !was.effects.is_empty() || stage.scene.is_3d() { 32 } else if !was.masks.is_empty() { 16 } else { 64 }
@@ -319,7 +319,7 @@ priv fn moments_of(work: Work, stage: Stage, c: project.Clip, time: tempo.Time, 
         for corner in 0..4 { travel[corner] += way_of(corner, was.place, now.place, at) }
         if turns {
             let next = kind_settings(work, c, probe - first)
-            turned += way_of_settings(is_of_space(c), set, next, stage.canvas)
+            turned += way_of_settings(is_of_space(c), !stage.scene.is_3d(), set, next, stage.canvas)
             set = next
         }
         if !reshapes && shapes { reshapes = masks_at(c, probe - first, stage.canvas, .None) != masks_at(c, before - first, stage.canvas, .None) }
@@ -343,7 +343,7 @@ priv fn moments_of(work: Work, stage: Stage, c: project.Clip, time: tempo.Time, 
     out
 }
 
-/// Whether a clip of a 3D scene moves in more ways than its place says: the camera, a model and a text in 3D.
+/// Whether a clip moves in more ways than its place says: the camera of a 3D scene, a model and a text in 3D.
 priv fn moves_by_settings(work: Work, c: project.Clip) -> bool {
     match c.content {
         .Graphic(kind) => kind == "camera3d",
@@ -354,19 +354,26 @@ priv fn moves_by_settings(work: Work, c: project.Clip) -> bool {
 }
 
 /// About how many pixels of the canvas the picture moves between two moments of such a clip, by its settings alone.
-priv fn way_of_settings(is_camera: bool, a: project.Params, b: project.Params, canvas: project.Size) -> f64 {
+/// On a flat canvas a model `stands_alone`, before a camera that is among its own settings.
+priv fn way_of_settings(is_camera: bool, stands_alone: bool, a: project.Params, b: project.Params, canvas: project.Size) -> f64 {
     let half = std.f64.hypot(canvas.width, canvas.height) / 2.0
+    let way = 0.0
     if !is_camera {
         // One that plays an animation of its own, and one whose parts move, gets 16 moments.
         let plays = b.text("modelAnimation") == .Some("play") || b.entries_view().any({ e => e.key.starts_with("part.") && (if a.get_view(e.key) is .Some(v) { v != e.value } else { true }) })
-        return half * radians(apart_in(a, b, "rotationX") + apart_in(a, b, "rotationY") + apart_in(a, b, "rotationZ")) + if plays { 4.0 } else { 0.0 }
+        way += half * (radians(apart_in(a, b, "rotationX") + apart_in(a, b, "rotationY") + apart_in(a, b, "rotationZ")) + abs(std.f64.ln(model_scale(b) / model_scale(a))))
+        if plays { way += 4.0 }
+        if !stands_alone { return way }
+        way += canvas.height / 2.0 / half_seen(b) * (apart_in(a, b, "cameraTargetX") + apart_in(a, b, "cameraTargetY") + apart_in(a, b, "cameraTargetZ"))
     }
     let turn = radians(apart_in(a, b, "cameraOrbit") + apart_in(a, b, "cameraElevation") + apart_in(a, b, "cameraRoll") + apart_in(a, b, "held.roll"))
     let nearer = abs(std.f64.ln(half_seen(b) / half_seen(a))) + apart_in(a, b, "held.near")
-    half * (turn + nearer) + canvas.height / 2.0 / opening(b) * radians(apart_in(a, b, "held.turn") + apart_in(a, b, "held.up"))
+    way + half * (turn + nearer) + canvas.height / 2.0 / opening(b) * radians(apart_in(a, b, "held.turn") + apart_in(a, b, "held.up"))
 }
 
 priv fn apart_in(a: project.Params, b: project.Params, key: str) -> f64 { abs((b.number(key) ?? 0.0) - (a.number(key) ?? 0.0)) }
+
+priv fn model_scale(a: project.Params) -> f64 { std.f64.max(0.01, a.number("modelScale") ?? 1.0) }
 
 /// The tangent of half the angle a camera sees, and half the height of what it sees where it looks at, in units.
 priv fn opening(camera: project.Params) -> f64 { std.f64.tan(radians((camera.number("cameraFov") ?? 45.0) / 2.0)) }

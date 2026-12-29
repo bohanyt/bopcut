@@ -3,6 +3,7 @@
 
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { Average } from "./average.js";
 import { newText } from "./letters/model.js";
 import { dispose, fitLamps, pose, prepare } from "./model.js";
 import { Outline } from "./outline.js";
@@ -22,6 +23,7 @@ export class Painter {
 	#stage = new Stage();
 	#outline = new Outline();
 	#space = null;
+	#average = null;
 	#models = new Set();
 	/** Texts in 3D by their names, the ones asked for last at the end. */
 	#texts = new Map();
@@ -92,13 +94,15 @@ export class Painter {
 
 	/**
 	 * Draws `model` as `settings` (see settings.js) say it is when its clip has run to `clock`, into `canvas`, which
-	 * gets this many pixels. `sharp`: pixels for one of the frame. False when the graphics card is gone.
+	 * gets this many pixels. `sharp`: pixels for one of the frame. `turns`: the `settings` and the `clock` of several
+	 * moments, for the mean of them. False when the graphics card is gone.
 	 */
-	draw(model, settings, clock, { width, height, sharp, canvas }) {
+	draw(model, settings, clock, { width, height, sharp, canvas, turns = null }) {
 		const gl = this.#gl;
 		if (gl.getContext().isContextLost()) return false;
 		this.#sized(width, height);
-		this.#render(model, settings, clock, width, height, sharp);
+		if (turns) (this.#average ??= new Average()).draw(gl, width, height, turns.length, (nth) => this.#render(model, turns[nth].settings, turns[nth].clock, width, height, sharp));
+		else this.#render(model, settings, clock, width, height, sharp);
 		if (canvas.width !== width || canvas.height !== height) [canvas.width, canvas.height] = [width, height];
 		const ink = canvas.getContext("2d");
 		ink.clearRect(0, 0, width, height);
@@ -194,6 +198,7 @@ export class Painter {
 		this.#room?.dispose();
 		this.#stage.close();
 		this.#space?.close();
+		this.#average?.close();
 		this.#outline.close();
 		this.#gl.domElement.removeEventListener("webglcontextlost", this.#isGone);
 		this.#gl.dispose();

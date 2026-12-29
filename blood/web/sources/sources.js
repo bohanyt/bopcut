@@ -13,12 +13,23 @@ import { Pictures } from "./pictures.js";
 import { Texts } from "./text.js";
 import { Videos } from "./video.js";
 
+/** A second, in the ticks of the timeline. */
+const SECOND = 120000;
+
 /** Whether a layer is a 3D model, or a text with a thickness: those are drawn by who draws 3D. */
 const isSolid = (read) => (read.source === "image" && read.settings.has("modelPlacement")) || (read.source === "text" && read.settings.get("text3d.enabled", false) === true);
+
+/** Whether what is kept of a clip is another picture at each moment. */
+const isCutInTime = (read) => (cutoutOf(read)?.settings.get("time", null) ?? null) !== null;
 
 export class Sources {
 	/** Pixels that are drawn for one pixel of the frame. */
 	scale = 1;
+	/** Whether another picture of its file shows in place of a video that is late: only `show.js` says so, while it plays. */
+	standsIn = false;
+	/** How many did in the last picture. */
+	stood = 0;
+	#near;
 	#address;
 	#changed;
 	#exact;
@@ -35,21 +46,23 @@ export class Sources {
 	/**
 	 * `address(kind, name)` answers where a file is: `media` or `sticker`. `changed()` is called when something has
 	 * arrived and the same frame looks different now. `space(given)` makes who draws 3D: see README.md. `photoBytes`:
-	 * how many bytes of pictures are kept decoded.
+	 * how many bytes of pictures are kept decoded. `near(name, seconds)` answers the nearest small picture of a video
+	 * that somebody has already, `{ image, seconds }`, or nothing.
 	 */
-	constructor({ address, changed, exact = false, space = null, photoBytes } = {}) {
+	constructor({ address, changed, exact = false, space = null, photoBytes, near = null } = {}) {
 		this.#address = address ?? (() => null);
 		this.#changed = () => {
 			this.#arrived++;
 			changed?.();
 		};
 		this.#exact = exact;
+		this.#near = near;
 		const more = { address: this.#address, changed: this.#changed };
 		this.texts = new Texts(more);
 		this.graphics = new Graphics(more);
 		this.emoji = new Emoji();
 		this.pictures = new Pictures({ ...more, most: photoBytes });
-		this.videos = new Videos({ ...more, exact });
+		this.videos = new Videos({ ...more, exact, small: (source, most, keep) => this.player?.small(source, most, keep) ?? null });
 		this.cutouts = new Cutouts({ videos: this.videos, pictures: this.pictures, exact });
 		const flat = (read, frame, scale, keep) => this.player?.flat(read, frame, scale, keep) ?? null;
 		const standing = (read, frame) => this.texts.standing(read, frame);
@@ -60,6 +73,7 @@ export class Sources {
 
 	begin() {
 		this.#blocks.clear();
+		this.stood = 0;
 		this.videos.begin();
 		this.pictures.begin();
 		this.cutouts.begin();
@@ -68,6 +82,7 @@ export class Sources {
 
 	/** The device to draw 3D with: at the start, and another one after that was lost. */
 	use(device) {
+		this.videos.anew();
 		this.threeD?.use(device);
 	}
 
@@ -95,7 +110,7 @@ export class Sources {
 				return source;
 			}
 			case "video":
-				return this.#whole(read, this.videos.frame(read.clip, read.name, read.time ?? 0));
+				return this.#whole(read, this.#frame(read.clip, read, read.width !== null && !isCutInTime(read)));
 			case "image":
 				return this.#whole(read, this.pictures.source("media", read.name, read.seconds, this.#exact));
 			case "sticker":
@@ -106,6 +121,24 @@ export class Sources {
 				this.#note(read.name ?? read.source, `Clips of the kind "${read.name ?? read.source}" are not drawn yet.`);
 				return null;
 		}
+	}
+
+	/**
+	 * The frame of a video. While the film plays and it is late, the picture of the file that is nearest to its time shows
+	 * in its place, of those that are here. `mayStand` is false where that would not do: a cutout that goes with the time
+	 * would cut another picture, and one nobody has said the size of would stand as small as it is.
+	 */
+	#frame(clip, { name, time }, mayStand = true) {
+		const ticks = time ?? 0;
+		const { late } = this.videos;
+		const frame = this.videos.frame(clip, name, ticks);
+		if (frame || this.#exact || !this.standsIn || !mayStand || this.videos.late === late) return frame;
+		const shown = this.videos.nearest(name, ticks);
+		const small = this.#near?.(name, ticks / SECOND) ?? null;
+		const off = (one) => (one ? Math.abs(one.seconds - ticks / SECOND) : Infinity);
+		const source = off(small) < off(shown) ? { image: small.image, version: 0 } : (shown?.source ?? null);
+		if (source) this.stood++;
+		return source;
 	}
 
 	/** A picture that shows without a cutout is told to them: it stays when the clip gets one. */
@@ -131,7 +164,7 @@ export class Sources {
 
 	/** A picture of a blurred background. */
 	picture(read) {
-		if (read.kind === "video") return this.videos.frame("background", read.name, read.time ?? 0);
+		if (read.kind === "video") return this.#frame("background", read);
 		return this.pictures.source("media", read.name, null, this.#exact);
 	}
 

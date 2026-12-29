@@ -43,7 +43,7 @@ pub fn table() -> Vec<Word> {
         word("Show all", "Tampilkan semua"), word("Cut", "Potong"), word("Copy", "Salin"), word("Paste", "Tempel")
         word("Duplicate", "Duplikat"), word("Group", "Grup"), word("Ungroup", "Pisahkan grup")
         word("Detach sound", "Lepas suara"), word("Put sound back", "Kembalikan suara"), word("Speed", "Kecepatan")
-        word("Line up by sound", "Paskan menurut suara"), word("Make a multicam clip", "Jadikan klip multikamera")
+        word("Separate voice", "Pisahkan suara"), word("Read aloud", "Bacakan"), word("Line up by sound", "Paskan menurut suara"), word("Make a multicam clip", "Jadikan klip multikamera")
         word("Effects of {1}", "Efek {1}"), word("Audio {1}", "Audio {1}")
         word("Reverse", "Balik"), word("Follow the face…", "Ikuti muka…"), word("Rename", "Ganti nama"), word("Delete left", "Hapus kiri"), word("Delete right", "Hapus kanan")
         word("Cut off start", "Buang awal"), word("Cut out", "Buang bagian"), word("Mark In", "Tandai awal"), word("Mark Out", "Tandai akhir")

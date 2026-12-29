@@ -150,12 +150,16 @@ async function opened({ text, files }) {
 const canvas = document.getElementById("film");
 let show = null;
 let film = null;
+/** Who drew the 3D of the last still: each has its own. */
+let drawer = null;
 report.open = async (project) => {
 	show?.close();
 	film?.close();
 	film = await opened(project);
-	show = await Show.open({ canvas, film, address, device, space: space3d });
+	show = await Show.open({ canvas, film, address, device, space: (given) => (drawer = space3d(given)) });
 };
+/** How many pictures of models alone the last still took. */
+report.drawn = () => drawer.drawn.models;
 /** Pictures by name, to be measured and compared. */
 const pictures = new Map();
 
@@ -195,6 +199,22 @@ function whereIn(data, width, height, color, by) {
 	}
 	return { box, middle: sum.map((each) => each / count), share: count / (width * height) };
 }
+/** Before black: the box of what is seen, and the middle and the sum of all light. */
+report.lit = ({ name }) => {
+	const { width, height, data } = pictures.get(name);
+	const box = [width, height, -1, -1];
+	const middle = [0, 0];
+	let sum = 0;
+	for (let i = 0; i < width * height; i++) {
+		const light = data[i * 4] + data[i * 4 + 1] + data[i * 4 + 2];
+		const [x, y] = [i % width, Math.floor(i / width)];
+		sum += light;
+		middle[0] += light * (x + 0.5);
+		middle[1] += light * (y + 0.5);
+		if (light > 12) [box[0], box[1], box[2], box[3]] = [Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x + 1), Math.max(box[3], y + 1)];
+	}
+	return { box, middle: middle.map((each) => each / sum), sum };
+};
 /** Of letters as this browser draws them: how many outlines each has, and which part of what they hold its front covers. */
 report.fronts = async ({ letters, font }) => {
 	// Not at the top: three.js is only there once something needs it.

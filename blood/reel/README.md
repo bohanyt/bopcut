@@ -1,6 +1,6 @@
 # The frame as numbers
 
-`reel` writes a frame, or the sounds of a stretch of time, into one flat list of numbers. JavaScript reads it where it lies in the memory of the module, with `web/frame/read.js`. This page is the layout, format 1. A change of it changes three things together: this page, the writer (`FORMAT` in `reel.blood`) and the reader (`FORMAT` in `read.js`).
+`reel` writes a frame, or the sounds of a stretch of time, into one flat list of numbers. JavaScript reads it where it lies in the memory of the module, with `web/frame/read.js`. This page is the layout, format 2. A change of it changes three things together: this page, the writer (`FORMAT` in `reel.blood`) and the reader (`FORMAT` in `read.js`).
 
 Who draws or plays needs nothing else of the project. Where a frame comes from is in `picture/frame.blood`.
 
@@ -138,7 +138,7 @@ A row of `words`:
 | 8 | opacity | 0 to 1 |
 | 9, 10 | effects | list in `effects`, first to last |
 | 11, 12 | masks | list in `masks`, first to last |
-| 13, 14 | settings | list in `settings`. Only among the moments of a motion blur, for a camera, a model or a text in 3D of a space: what holds at that moment **in place of** the settings of its layer. Else empty |
+| 13, 14 | settings | list in `settings`. Only among the moments of a motion blur, for a model, a text in 3D or the camera of a space: what holds at that moment **in place of** the settings of its layer. Else empty |
 | 15 | seconds | the same for the clock of a model, or none |
 
 On a flat canvas a layer of size w × h is a quad: its middle is (canvas width / 2 + x, canvas height / 2 + y), its size w·|scale x| × h·|scale y|, turned by `turn` around its middle, and mirrored in its own frame where the scale is below 0.
