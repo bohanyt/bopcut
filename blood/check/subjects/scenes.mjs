@@ -1,6 +1,6 @@
 import { equal } from "../lib/checks.mjs";
 import { MENUS, TRACKS } from "../lib/page.mjs";
-import { NESTED } from "../lib/project.mjs";
+import { NESTED, SAMPLE } from "../lib/project.mjs";
 
 /** Above the first track of a scene, as text and compound clips have no film strips. */
 const FIRST = TRACKS + 28;
@@ -61,5 +61,46 @@ export default async function (page, check) {
 			"m2 7.00",
 			"file",
 		);
+	});
+	await check("a copy of the cut opens at once, and its size is its own", async () => {
+		await page.openProject(SAMPLE);
+		await page.seek(3500);
+		const { playhead } = await page.report();
+		await page.press("Scenes", "#tabs");
+		await page.wait(200);
+		const sizes = () =>
+			tab.evaluate(() => {
+				const { scenes, settings } = JSON.parse(editor.projectText());
+				return scenes.map(({ canvasSize: own }) => own ?? settings.canvasSize).map(({ width, height }) => `${width}x${height}`).join(" ");
+			});
+		const open = () => tab.evaluate(() => [...document.querySelectorAll('#bin [data-key^="open:"]')].findIndex((one) => /now|true/.test(`${one.className} ${one.ariaCurrent} ${one.ariaPressed}`)));
+		const go = async (which) => {
+			await tab.locator('#bin [data-key^="open:"]').nth(which).click();
+			await page.wait(300);
+		};
+		await page.press("Copy this cut", "#bin");
+		await page.wait(300);
+		equal(await sizes(), "1920x1080 1920x1080", "the cuts after the copy");
+		equal(await open(), 1, "the cut that is open");
+		equal((await page.report()).playhead, playhead, "the playhead");
+		await page.press("9:16", "#bin");
+		await page.wait(300);
+		equal(await sizes(), "1920x1080 1080x1920", "the cuts after 9:16 in the copy");
+		await page.look("cut-tall");
+		await go(0);
+		equal(await open(), 0, "the cut that is open");
+		await page.press("1:1", "#bin");
+		await page.wait(300);
+		equal(await sizes(), "1080x1080 1080x1920", "the cuts after 1:1 in the first");
+		await go(1);
+		await page.press("16:9", "#bin");
+		await page.wait(300);
+		equal(await sizes(), "1080x1080 1920x1080", "the cuts after 16:9 in the copy");
+		// Undo takes the way back too: the size, the opening, and the size of the first.
+		for (let i = 0; i < 2; i++) await page.key("Control+z");
+		await page.wait(300);
+		equal(await open(), 0, "the cut that is open after two undos");
+		await page.key("Control+z");
+		equal(await sizes(), "1920x1080 1080x1920", "the cuts after three");
 	});
 }

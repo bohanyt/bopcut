@@ -323,6 +323,7 @@ priv fn effect_rows(mut sheet: Sheet, p: project.Params, pre: str, of: str) {
             add_put(mut sheet, "meter", "${pre}meter:$id", label, move v)
         }
         if !e.styles.is_empty() { add_choice(mut sheet, "${pre}style:$id", "Style", style_worn(p, e), [x.name.clone() for x in e.styles]) }
+        if id == "eq" { bands_part(mut sheet, p, e, pre) }
         for k in e.knobs { knob_part(mut sheet, p, e, k, pre) }
         add_button(mut sheet, "${pre}up:$id", "Earlier", "", i > 0)
         add_button(mut sheet, "${pre}down:$id", "Later", "", i + 1 < chain.len())
@@ -353,6 +354,36 @@ priv fn knob_part(mut sheet: Sheet, p: project.Params, e: Effect, k: Knob, pre: 
         .Switch { rest } => add_toggle(mut sheet, "${pre}flip:${e.name}:${k.name}", label, p.flag(k.key) ?? rest),
         .Choice { names, .. } => add_choice(mut sheet, key, label, chosen(p, k), names.clone()),
     }
+}
+
+priv const BANDS: [str; 7] = ["lowCut", "low", "mid1", "mid2", "mid3", "high", "highCut"]
+
+/// The equalizer as a graph with a point for each band. One that cuts is there while it is on.
+priv fn bands_part(mut sheet: Sheet, p: project.Params, e: Effect, pre: str) {
+    let rows: Vec<str> = []
+    for name in BANDS {
+        let cuts = name.ends_with("Cut")
+        if cuts { if knob_named(e, name) is .Some(k) { if !(p.flag(e.knobs[k].key) ?? false) { continue } } }
+        let one = feature.Values.new()
+        one.text("key", "${pre}band:${e.name}:$name")
+        one.text("name", name)
+        one.text("label", in_words(band_label(name), sheet.id))
+        if cuts { one.flag("cuts", true) }
+        rows.push(one.done())
+    }
+    let now = feature.Values.new()
+    for k in e.knobs {
+        match k.shape {
+            .Number { rest, .. } => now.number(k.name, p.number(k.key) ?? rest),
+            .Switch { rest } => now.flag(k.name, p.flag(k.key) ?? rest),
+            .Choice { .. } => now.text(k.name, chosen(p, k)),
+        }
+    }
+    let v = feature.Values.new()
+    v.json("bands", "[${std.text.join(rows, ",")}]")
+    v.json("values", now.done())
+    let label = in_words(e.title, sheet.id)
+    add_put(mut sheet, "bands", "${pre}bands:${e.name}", label, move v)
 }
 
 /// What a choice is at. An older project can have a slope as a number.

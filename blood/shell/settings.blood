@@ -11,6 +11,9 @@ pub struct Kept {
     pub settings: f32
     pub given: Vec<Change>
     pub taken: Vec<Change>
+    /// Not there in what an earlier version kept.
+    pub snaps: Option<bool> = .None
+    pub wordless: Option<Vec<str>> = .None
 }
 
 /// The settings a person has, ready to use.
@@ -20,12 +23,28 @@ pub struct Settings {
     pub tongue: Tongue = .English
     pub dragged: Dragged = Dragged {}
     pub changes: Changes = Changes.none()
+    /// A dragged clip sticks to what is near.
+    pub snaps: bool = true
+    /// The tracks of captions whose words nothing sticks to, the last ones that were chosen.
+    pub wordless: Vec<str> = []
+}
+
+/// Tracks go and projects too, and nobody takes them off the list.
+const MOST_WORDLESS: u64 = 64
+
+/// Lets things stick to the words of a track again, or no more.
+pub fn Settings.turn_words(mut s: Settings, track: str) {
+    let others: Vec<str> = [id.clone() for id in s.wordless if id != track]
+    if others.len() == s.wordless.len() { others.push(track.clone()) }
+    while others.len() > MOST_WORDLESS { let _ = try others.remove(0) }
+    s.wordless = move others
 }
 
 pub fn Settings.kept(s: Settings) -> Kept {
     Kept {
         style: s.kind.key(), lang: s.tongue.key(), upper: s.dragged.upper, bin: s.dragged.bin, settings: s.dragged.settings
         given: s.changes.given.clone(), taken: s.changes.taken.clone()
+        snaps: .Some(s.snaps), wordless: .Some(s.wordless.clone())
     }
 }
 
@@ -42,5 +61,6 @@ pub fn read_settings(text: str) -> Settings {
         dragged: Dragged { upper: sane(k.upper), bin: sane(k.bin), settings: sane(k.settings) }
         // One for a tool that is not known here stays: another version of the editor may have it.
         changes: Changes { given: once([one.clone() for one in k.given if is_key(one.key)]), taken: once([one.clone() for one in k.taken if is_key(one.key)]) }
+        snaps: k.snaps ?? true, wordless: k.wordless ?? []
     }
 }

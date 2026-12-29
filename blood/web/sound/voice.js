@@ -3,7 +3,7 @@
 import { Filters, Glide, Past, row, shape, Swap } from "./tools.js";
 
 /** The filters of an equalizer: a low cut, a low shelf, three bells, a high shelf, a high cut. A flat band has none. */
-export function bands(v, rate) {
+export function shapesOf(v, rate) {
 	const out = [];
 	if (v.lowCut) for (const q of row(v.lowCutSlope)) out.push(shape("high", v.lowCutHz, rate, { q }));
 	if (v.lowDb) out.push(shape("lowShelf", v.lowHz, rate, { db: v.lowDb }));
@@ -17,7 +17,7 @@ export class Equalizer extends Swap {
 	constructor(rate, values) {
 		// As many filters as before: only their numbers moved, so they go on with what they hold.
 		super(rate, 15, (v, last) => {
-			const shapes = bands(v, rate);
+			const shapes = shapesOf(v, rate);
 			return new Filters(shapes, last?.shapes.length === shapes.length ? last : null);
 		}, values);
 	}

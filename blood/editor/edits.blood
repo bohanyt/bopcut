@@ -236,7 +236,9 @@ fn Editor.undo(mut s: Editor) {
     s.leave_note()
     s.note = ""
     s.renaming = .None
+    let was = s.work.project.current_scene.clone()
     s.undo_step() catch { why => { s.note = why.message(); return } }
+    s.follow_cut(was)
 }
 
 fn Editor.redo(mut s: Editor) {
@@ -244,7 +246,9 @@ fn Editor.redo(mut s: Editor) {
     s.leave_note()
     s.note = ""
     s.renaming = .None
+    let was = s.work.project.current_scene.clone()
     s.redo_step() catch { why => { s.note = why.message(); return } }
+    s.follow_cut(was)
 }
 
 /// The selected clip, when it is only one.
@@ -317,10 +321,10 @@ fn Editor.grab(mut s: Editor, id: str, grip: Grip, x: f32, y: f32) {
 
 /// Takes the held clips to where the pointer is, worked out from where they were at the start. When a
 /// rule refuses that place, they stay where the last move brought them.
-fn Editor.drag_to(mut s: Editor, x: f32, y: f32) {
+fn Editor.drag_to(mut s: Editor, x: f32, y: f32, free: bool) {
     let d = std.mem.take(mut s.drag) ?? return
     if d.fine is .Some(fine) {
-        s.drag_fine(move d, fine, x)
+        s.drag_fine(move d, fine, x, free)
         return
     }
     if !d.open {
@@ -331,7 +335,7 @@ fn Editor.drag_to(mut s: Editor, x: f32, y: f32) {
     // Back to how it was at the start, to work the move out from there.
     if !d.done.is_empty() { s.step_again([]) catch { why => { s.note = why.message(); return } } }
     let was: Option<i64> = if d.grip == .Right || s.ticks(x - d.x) == 0 { .None } else { s.first_start(d.ids) }
-    match try s.dragged(d, x, y) {
+    match try s.dragged(d, x, y, free) {
         .Ok(edits) => {
             s.note = ""
             let scene = s.scene().id.clone()
@@ -348,15 +352,21 @@ fn Editor.drag_to(mut s: Editor, x: f32, y: f32) {
     s.drag = .Some(move d)
 }
 
+/// What dragged clips stick to: nothing while snapping is off, or for a `free` drag.
+fn Editor.points_near(s: Editor, moving: Vec<str>, trims: bool, free: bool) -> Vec<timeline.SnapPoint> {
+    if free || !s.settings.snaps { return [] }
+    timeline.snap_points(s.work.project.scenes[s.here], timeline.How.of(s.work.project), timeline.SnapTo { moving: moving.clone(), trims, playhead: .Some(time(s.playhead)), beats: s.beat_times(moving), wordless: s.settings.wordless.clone() })
+}
+
 /// The edits for the held clips with the pointer at `x` from the left of the window and `y` from the top of the tracks.
-priv fn Editor.dragged(mut s: Editor, d: Drag, x: f32, y: f32) -> Vec<project.Edit> fails { timeline.Refusal } {
+priv fn Editor.dragged(mut s: Editor, d: Drag, x: f32, y: f32, free: bool) -> Vec<project.Edit> fails { timeline.Refusal } {
     let how = timeline.How.of(s.work.project)
     let by = s.ticks(x - d.x)
     let at = s.scene().find_clip(d.id) ?? fail .NoClip { id: d.id.clone() }
     let c = s.scene().clip_at(at) ?? fail .NoClip { id: d.id.clone() }
     let start = c.start.ticks
     let end = c.end().ticks
-    let points = timeline.snap_points(s.work.project.scenes[s.here], how, timeline.SnapTo { moving: d.ids.clone(), trims: d.grip != .Body, playhead: .Some(time(s.playhead)), beats: s.beat_times(d.ids) })
+    let points = s.points_near(d.ids, d.grip != .Body, free)
     let reach = time(s.ticks(SNAP_PT))
     if d.grip == .Body {
         let to = timeline.snap_clip(how, points, time(start + by), time(end - start), reach)

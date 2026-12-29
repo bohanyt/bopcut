@@ -24,7 +24,8 @@ pub enum Msg {
     Select { id: str, more: bool }
     Grab { id: str, grip: Grip, x: f32, y: f32, more: bool }
     GrabFine { id: str, fine: timeline.Fine, x: f32, y: f32 }
-    DragTo { x: f32, y: f32 }
+    /// `free` moves without sticking to anything.
+    DragTo { x: f32, y: f32, free: bool }
     Drop
     CancelDrag
     Scrub { x: f32, start: bool }
@@ -412,7 +413,7 @@ impl ui.App<Msg> for Editor {
                 if more { s.pick(id, true) } else { s.pick_for_action(id); s.grab(id, grip, x, y) }
             }
             .GrabFine { id, fine, x, y } => { s.note = ""; s.pick_for_action(id); s.grab_fine(id, fine, x, y) }
-            .DragTo { x, y } => s.drag_to(x, y)
+            .DragTo { x, y, free } => s.drag_to(x, y, free)
             .Drop => s.drop_drag()
             .CancelDrag => s.cancel_drag()
             .Scrub { x, start } => {

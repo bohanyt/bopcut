@@ -156,6 +156,17 @@ priv fn effect_written(p: project.Project, s: project.Scene, key: str, value: st
         v.text("style", value)
         return again(p, "effect", v)?
     }
+    // A point of the graph: its hertz, and its decibels where it has them.
+    if rest_after(key, "band:") is .Some(at) {
+        let (id, name) = knob_at(at) ?? return .Unknown
+        let e = effect_of(id)
+        if knob_named(e, "${name}Hz").is_none() { return .Unknown }
+        let words = std.text.split(value, " ")
+        let v = order_to("effect", s, whom, id)
+        v.text("${name}Hz", words[0])
+        if words.len() > 1 { v.text("${name}Db", words[1]) }
+        return again(p, "effect", v)?
+    }
     let at = rest_after(key, "set:") ?? return .Unknown
     let (id, name) = knob_at(at) ?? return .Unknown
     let v = order_to("effect", s, whom, id)

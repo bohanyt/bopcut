@@ -108,6 +108,19 @@ priv fn Editor.arrive(mut s: Editor, playhead: i64) {
     s.down = 0.0
 }
 
+/// Shows the cut `scene`, when it is another than the one on the page. The playhead stays where it is.
+fn Editor.go_to_cut(mut s: Editor, scene: str) {
+    if s.work.project.scene(scene).is_none() || s.path[s.path.len() - 1].scene == scene { return }
+    s.path = way_to(s.work.project, scene)
+    s.arrive(s.playhead)
+}
+
+/// After a step of the person: when it opened another cut than `was`, or made one, the page goes along.
+fn Editor.follow_cut(mut s: Editor, was: str) {
+    let now = s.work.project.current_scene.clone()
+    if now != was { s.go_to_cut(now) }
+}
+
 /// Opens the scene that the compound clip `id` shows. The playhead stays on the moment it was on.
 pub fn Editor.enter(mut s: Editor, id: str) {
     let c = s.scene().clip(id) ?? return

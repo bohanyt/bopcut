@@ -1,6 +1,12 @@
 // The drawings on buttons that show no words: drawn here, sixteen points wide, in the colour of the text.
 const NS = "http://www.w3.org/2000/svg";
 
+const MAGNET = "M3 3h3v4.6a2 2 0 0 0 4 0V3h3v4.6a5 5 0 0 1-10 0zM3 5.4h3M10 5.4h3";
+/** Two clips that go to each other. */
+const GAP = "M1.5 4.5h3v7h-3zM11.5 4.5h3v7h-3zM6 6.4 7.5 8 6 9.6M10 6.4 8.5 8 10 9.6";
+/** Off: a line through it. */
+const SLASH = "M2 14 14 2";
+
 /** Lines of each sign; `fill` is drawn full, `dash` is what a tool takes away. */
 const SIGNS = {
 	menu: { line: "M2.5 4.5h11M2.5 8h11M2.5 11.5h11" },
@@ -19,6 +25,10 @@ const SIGNS = {
 	delete: {
 		line: "M3 4.5h10M6.5 4.5V3h3v1.5M4.4 4.5l.6 8.5h6l.6-8.5M6.9 7v3.5M9.1 7v3.5",
 	},
+	snap: { line: MAGNET },
+	"snap-off": { line: MAGNET + SLASH },
+	"close-gaps": { line: GAP },
+	"close-gaps-off": { line: GAP + SLASH },
 	note: { line: "M4.5 2.5h7v8.2L8 13.5l-3.5-2.8z" },
 	undo: { line: "M5.5 3.2 2.5 6.2l3 3M2.5 6.2H9.2a3.4 3.4 0 0 1 0 6.8H6" },
 	redo: { line: "M10.5 3.2l3 3-3 3M13.5 6.2H6.8a3.4 3.4 0 0 0 0 6.8H10" },

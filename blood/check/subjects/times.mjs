@@ -181,6 +181,124 @@ export default async function (page, check) {
 		await page.key("Control+z");
 	});
 
+	await check("the switch for snapping, by button, by key and with Shift for one drag", async () => {
+		await page.openProject(THREE);
+		await page.setStyle("bopcut", "en");
+		const snap = tab.locator('#bar button[data-key="snap"]');
+		const nearly = async (hold) => {
+			// The end of the last clip, let go a few points beside the playhead.
+			await page.seek(16000);
+			const box = await page.clip("Three");
+			const { scroll } = await page.report();
+			const [x, y] = [box.x + box.width - 4, box.y + box.height / 2];
+			const to = page.x(16000, scroll);
+			await tab.mouse.move(x, y);
+			await tab.mouse.down();
+			if (hold) await tab.keyboard.down("Shift");
+			await tab.mouse.move(to, y, { steps: 5 });
+			await tab.mouse.up();
+			if (hold) await tab.keyboard.up("Shift");
+			await page.wait();
+			const { Three } = await byName();
+			await page.key("Control+z");
+			return Three.start + Three.duration === 16000 * TICKS;
+		};
+		equal(await snap.getAttribute("aria-pressed"), "true", "on at first");
+		equal(await nearly(false), true, "it sticks to the playhead");
+		equal(await nearly(true), false, "it sticks with Shift");
+		await snap.click();
+		equal(await snap.getAttribute("aria-pressed"), "false", "after a press");
+		equal(await nearly(false), false, "it sticks while snapping is off");
+		equal(await tab.evaluate(() => JSON.parse(localStorage.getItem("editor.settings")).snaps), false, "what the browser keeps");
+		await page.key("n");
+		equal(await snap.getAttribute("aria-pressed"), "true", "after N");
+		await page.setStyle("premiere-pro", "en");
+		await page.key("s");
+		equal(await tab.getAttribute('#corner button[data-key="snap"]', "aria-pressed"), "false", "after S in Premiere's style");
+		await page.key("s");
+		await page.setStyle("bopcut", "en");
+	});
+
+	await check("nothing sticks to the words of a track that was turned off by a right click", async () => {
+		await page.openProject(CAPTION);
+		const wordStart = 2000 * TICKS + 0.5 * S;
+		const hello = await page.clip("Hello there");
+		const empty = [hello.x + hello.width + 60, hello.y + hello.height / 2];
+		const words = async () => {
+			const talk = await page.clip("Talk");
+			const { scroll } = await page.report();
+			const y = talk.y + talk.height / 2;
+			await page.drag([talk.x + talk.width - 4, y], [page.x(wordStart / TICKS, scroll) + 4, y]);
+			const { Talk } = await byName();
+			await page.key("Control+z");
+			return Talk.start + Talk.duration === wordStart;
+		};
+		await page.openMenu(...empty);
+		await page.look("snap-to-words");
+		equal(await tab.getAttribute('#menu button[data-key="words"]', "aria-current"), "true", "on at first");
+		await page.press("Snap to its words", "#menu");
+		equal(await words(), false, "it sticks to a word");
+		await page.chooseInMenu(empty[0], "Snap to its words", empty[1]);
+		equal(await words(), true, "it sticks again");
+	});
+
+	await check("the switch for closing gaps is one step, in every style and both languages", async () => {
+		const closes = () => tab.evaluate(() => JSON.parse(editor.projectText()).settings.ripplesMain === true);
+		await page.openProject(withRipple(false));
+		for (const style of ["bopcut", "premiere-pro", "after-effects", "davinci-resolve", "filmora", "capcut"])
+			for (const lang of ["en", "id"]) {
+				await page.setStyle(style, lang);
+				const button = tab.locator('button[data-key="close-gaps"]:visible');
+				equal(await button.getAttribute("aria-pressed"), "false", `${style} ${lang}: before`);
+				await button.click();
+				equal(await button.getAttribute("aria-pressed"), "true", `${style} ${lang}: after a press`);
+				equal(await closes(), true, "the project after a press");
+				await tab.mouse.move(5, 300);
+				await button.hover();
+				await page.wait(800);
+				const tip = await tab.textContent("#tip");
+				if (!tip.includes(lang === "id" ? "Celah di trek utama" : "Gaps on the main track")) throw Error(`the tip says "${tip}"`);
+				await page.look(`switches-${style}-${lang}`);
+				await tab.mouse.move(5, 300);
+				await page.key("Control+z");
+				equal(await closes(), false, "the project after one undo");
+			}
+		await page.setStyle("bopcut", "en");
+		await page.press("Close gaps", "#bar");
+		await page.click((await page.clip("Two")).x + 10, FILM);
+		await page.key("Delete");
+		equal((await byName()).Three.start, (await byName()).One.duration, "the last clip after deleting the one before it");
+	});
+
+	await check("every piece in view is a clip for a screen reader, and one out of view is not", async () => {
+		await page.openProject(
+			simple([clip("a", "Long", video("m1"), 0, 9000)], [track("t", "Texts", "text", [clip("x", "Line", TEXT, 3000, 2000, { params: { content: "Line" } })])]),
+		);
+		await page.key("Shift+z");
+		const spans = async (name) => (await page.clips(name)).map((says) => says.slice(name.length + 2)).join(" | ");
+		const whole = await spans("Long");
+		for (const at of [2500, 5000]) {
+			await page.seek(at);
+			await page.key("Escape");
+			await page.key("s");
+			await page.wait();
+		}
+		const { scroll, down } = await tab.evaluate(() => editor.report());
+		const said = await page.clips("Long");
+		equal((await main()).length, 3, "pieces in the project");
+		if (said.length !== 3) throw Error(`${said.length} pieces: ${said.join(" | ")}; before: ${whole}; scroll ${scroll}, down ${down}`);
+		await page.seek(3500);
+		equal((await page.clips("Line")).length, 1, "the text at 3 to 5 s, with the playhead at 3.5 s");
+		// Closer in, the first piece leaves the window, and the list with it.
+		for (let i = 0; i < 12 && (await page.clips("Long")).length === 3; i++) await page.key("=");
+		const near = await page.clips("Long");
+		await page.look("pieces-near");
+		if (near.length >= 3) throw Error("the first piece never left");
+		await page.key("Shift+z");
+		equal((await page.clips("Long")).length, 3, "pieces with all in view again");
+		return `whole: ${said.join(" | ")}; near: ${near.join(" | ")}`;
+	});
+
 	await check("equals and minus zoom the timeline and Shift+z fits it", async () => {
 		await page.openProject(THREE);
 		await page.readZoom();

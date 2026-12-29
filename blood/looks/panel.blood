@@ -380,10 +380,11 @@ priv fn mark_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, 
     if !ids.any({ id => can_key(s, id) }) { return }
     let (en, id) = called(EFFECT_NAMES, "erase")
     let names: Vec<str> = if ids.len() == 1 { marks_on(s, ids[0]) } else if all_have_one(s, ids, "erase") { ["erase"] } else { [] }
-    sheet.fold("is:erase", en, id, false)
+    // Folded, a box that is there can't be seen or dragged over the preview.
+    sheet.fold("is:erase", en, id, !names.is_empty())
     for n in 0..names.len() {
         let name = names[n].clone()
-        if n > 0 { sheet.fold("effects.${name}", "${en} ${n + 1}", "${id} ${n + 1}", false) }
+        if n > 0 { sheet.fold("effects.${name}", "${en} ${n + 1}", "${id} ${n + 1}", true) }
         let area = feature.Values.new()
         area.text("clip", ids[0])
         area.text("side", animation.same_of(s, ids) { c => if effect_named(c, name) is .Some(i) { said_area(area_at(c, i, at), " ") } else { "" } })

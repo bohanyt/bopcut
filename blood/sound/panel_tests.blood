@@ -68,6 +68,23 @@ test "an effect is added, set, moved, switched off and taken out" {
     assert wrote(mut c, "a", "set:comp:nothing", "1") != "ok" && push(mut c, "a", "on:nothing") != "ok" && push(mut c, "a", "nothing") == "unknown"
 }
 
+test "a point of the equalizer sets where its band is and how loud, in one step" {
+    let c = talk()
+    assert wrote(mut c, "a", "add", "equalizer") == "ok"
+    let before = settings(c.project, "a", "eq")
+    let said = match message(c.project, "panel", at_settings("a", "")) { .Says { values, .. } => values.clone(), _ => "" }
+    assert said.contains(r#""key":"band:eq:mid1","name":"mid1","label":"Low middle""#) && !said.contains("band:eq:lowCut") && said.contains(r#""mid2Hz":1000"#)
+    assert wrote(mut c, "a", "band:eq:mid1", "420 -3.5") == "ok"
+    let now = settings(c.project, "a", "eqMid1")
+    assert now.contains("eqMid1Hz 420") && now.contains("eqMid1Db -3.5")
+    let _ = try c.undo(.Strict)
+    assert settings(c.project, "a", "eq") == before
+    // One that cuts has only a pitch.
+    assert push(mut c, "a", "flip:eq:lowCut").starts_with("ok ") && wrote(mut c, "a", "band:eq:lowCut", "120") == "ok"
+    assert settings(c.project, "a", "eqLowCutHz") == "eqLowCutHz 120"
+    assert wrote(mut c, "a", "band:eq:mid9", "120 1") == "unknown" && wrote(mut c, "a", "band:comp:mid1", "120 1") == "unknown"
+}
+
 test "each style is known by its settings, a slope as text or as number" {
     for id in USUAL {
         let e = effect_of(id)

@@ -20,6 +20,8 @@ pub enum Command {
     Reverse, Rename, Delete
     /// The row of the cameras of a multicam clip.
     Angles
+    /// Whether dragged clips stick to what is near, and to the words of a track; whether the main track closes its gaps.
+    TurnSnapping, TurnWords, TurnClosing
     CloseGap, CloseGaps, AddVideo, AddText, AddSound, TrackUp, TrackDown, RenameTrack, RemoveTrack
     /// At the playhead: what is left or right of it goes, and what follows closes up. `CutStart` leaves the
     /// rest of the clip where the clip began.
@@ -155,6 +157,7 @@ priv fn Editor.track_items(s: Editor, id: str, at: i64) -> Vec<Item> {
         let gaps = timeline.gaps(s.scene(), .Some(id.clone()))
         if s.gap_at(id, at).is_some() { out.push(Item { key: "gap", label: "Close this gap", does: .CloseGap }) }
         out.push(Item { key: "gaps", label: "Close all its gaps", on: !gaps.is_empty(), does: .CloseGaps })
+        if s.has_words(id) { out.push(Item { key: "words", label: "Snap to its words", side: if s.settings.wordless.contains(id) { "" } else { "now" }, on: s.settings.snaps, does: .TurnWords }) }
     }
     out.push(Item { key: "video", label: "Add video track", does: .AddVideo })
     out.push(Item { key: "text", label: "Add text track", does: .AddText })
@@ -166,6 +169,19 @@ priv fn Editor.track_items(s: Editor, id: str, at: i64) -> Vec<Item> {
     }
     if known { out.push(Item { key: "name", label: "Rename track", does: .RenameTrack }) }
     out
+}
+
+/// Captions with the times of their words are on this track.
+priv fn Editor.has_words(s: Editor, id: str) -> bool {
+    let t = s.scene().track(id) ?? return false
+    t.clips.any({ c => if c.content is .Text(.Some(caption)) { !caption.words.is_empty() } else { false } })
+}
+
+/// Whether gaps on the main track close by themselves is the project's, and a step like any other.
+priv fn Editor.turn_closing(mut s: Editor) {
+    let new = s.work.project.settings.clone()
+    new.ripples_main = !new.ripples_main
+    let _ = s.run("Close gaps", [.SetSettings { settings: Box.new(move new) }])
 }
 
 /// More than one clip is selected, and they are not one group already.
@@ -252,6 +268,9 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Rename => { s.pick(clip, false); s.ask_focus("name $clip") }
         .Delete => s.delete()
         .Angles => s.angles_shut = !s.angles_shut
+        .TurnSnapping => s.settings.snaps = !s.settings.snaps
+        .TurnWords => s.settings.turn_words(track)
+        .TurnClosing => s.turn_closing()
         .CloseGap => s.close_gap(track, at)
         .CloseGaps => s.close_gaps(track)
         .AddVideo => s.add_track(track, .Video)

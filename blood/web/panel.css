@@ -179,6 +179,9 @@
 .panel .channels button[aria-selected="true"]::before { opacity: 1; }
 /* A browser keeps what is in view in its place by scrolling, a dragged point too: the graph would run after it. */
 .panel .graph { overflow-anchor: none; display: block; width: 100%; max-width: min(300px, 26vh); aspect-ratio: 1; margin: 4px auto 0; overflow: visible; border-radius: var(--radius); background: var(--field); color: var(--ink); touch-action: none; cursor: crosshair; }
+.panel .graph.wide { max-width: 320px; aspect-ratio: 2; }
+.panel .graph.wide .level { stroke: var(--quiet); opacity: 0.6; }
+.panel .bands { padding: 0 6px 4px; }
 .panel .graph path { fill: none; vector-effect: non-scaling-stroke; }
 .panel .graph .tones { fill: currentColor; opacity: 0.16; }
 .panel .graph .grid { stroke: var(--line); stroke-width: 1px; }

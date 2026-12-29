@@ -163,7 +163,8 @@ export function exportDialog(surface, view) {
 		if (plan?.emptyStart)
 			parts.push({ kind: "switch", key: "skip", label: say("Skip the empty start", "Lewati awal yang kosong"), side: choice.skip ? "on" : "" });
 		const extras = [
-			[plan?.subtitles, "subtitles", say("Subtitles (SRT)", "Subtitle (SRT)")],
+			[plan?.subtitles, "srt", say("Subtitles (SRT)", "Subtitle (SRT)")],
+			[plan?.subtitles, "vtt", say("Subtitles (VTT)", "Subtitle (VTT)")],
 		];
 		for (const [there, key, label] of extras) if (there) parts.push({ kind: "button", key, label });
 		panel.show("export", parts);
@@ -207,13 +208,12 @@ export function exportDialog(surface, view) {
 		);
 		texts.scrollIntoView({ block: "nearest" });
 	}
-	const EXTRAS = {
-		async subtitles() {
-			const { do: name, ...fields } = plan.subtitles;
-			const { text } = await answerOf(name, fields);
-			saveAs(new Blob([text], { type: "application/x-subrip" }), plan.file.replace(/\.\w+$/, ".srt"));
-		},
-	};
+	async function saveSubtitles(as, type) {
+		const { do: name, ...fields } = plan.subtitles;
+		const { text } = await answerOf(name, { ...fields, as });
+		saveAs(new Blob([text], { type }), plan.file.replace(/\.\w+$/, `.${as}`));
+	}
+	const EXTRAS = { srt: () => saveSubtitles("srt", "application/x-subrip"), vtt: () => saveSubtitles("vtt", "text/vtt") };
 
 	const goIn = (scene) => (at) => {
 		shut();

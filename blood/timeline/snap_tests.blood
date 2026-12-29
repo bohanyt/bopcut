@@ -42,6 +42,13 @@ test "words pull only from near, and not when they are guessed or hidden" {
     assert snap_points(s, steady(), SnapTo { clips: false }).is_empty()
 }
 
+test "the words of a track that was taken out do not pull, and its edges still do" {
+    let s = spoken()
+    let track = s.tracks.overlay[0].id.clone()
+    assert snap_points(s, steady(), SnapTo { clips: false, wordless: [track.clone()] }).is_empty()
+    assert !snap_points(s, steady(), SnapTo { wordless: [track] }).is_empty()
+}
+
 test "in a caption with one guessed word the others still pull" {
     let s = spoken()
     let words: Vec<project.Word> = [word("one", 0.0, 0.8), project.Word { approximate: true, ..word("two", 1.0, 1.8) }, word("three", 2.0, 2.8)]

@@ -143,7 +143,7 @@ priv fn clip_input(s: Editor, c: project.Clip, left: bool, right: bool, move e: 
             .Send(.Grab { id: c.id.clone(), grip: grip_at(e.x, e.rect.w, left, right), x, y, more: e.mods.cmd || e.mods.shift })
         }
         .Down { button, .. } if button == ui.Button.Right => .Send(.OpenMenu { id: c.id.clone(), x, y: e.rect.y + e.y })
-        .Move if held => .Send(.DragTo { x, y })
+        .Move if held => .Send(.DragTo { x, y, free: e.mods.shift && !e.mods.opt })
         .Up { .. } if held => .Send(.Drop)
         .Cancel if held => .Send(.CancelDrag)
         .Wheel { dx, dy, .. } => wheel(dx, dy)

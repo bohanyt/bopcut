@@ -193,6 +193,7 @@ text Format
 text All
 text Colors
 text Saved
+text Auto snapping
 
 # A key of the keyboard.
 text Alt

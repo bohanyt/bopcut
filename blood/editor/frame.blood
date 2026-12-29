@@ -12,6 +12,7 @@ pub const TITLE_SLOT: u32 = 8
 pub const SETTINGS_SLOT: u32 = 9
 pub const PLAYER_SLOT: u32 = 10
 pub const STAGE_SLOT: u32 = 11
+pub const CORNER_SLOT: u32 = 13
 
 /// Takes on a person's settings: the style with its theme, the words and the keys.
 pub fn Editor.settle_in(mut s: Editor, move set: shell.Settings) {
@@ -60,6 +61,7 @@ fn Editor.rooms(s: Editor) -> Vec<Room> {
         let name = s.t("Preview")
         out.push(Room { slot: STAGE_SLOT, key: "stage", name: name.clone(), parts: [text_part("name", name, "title")] })
     }
+    if !st.corner.is_empty() { out.push(Room { slot: CORNER_SLOT, key: "corner", name: s.t("Timeline"), parts: [s.tool_part(tool) for tool in st.corner] }) }
     if st.player {
         out.push(Room { slot: PLAYER_SLOT, key: "player", name: s.t("Preview"), parts: [
             text_part("time", "${clock_text(s.playhead)} / ${clock_text(s.length)}", "time")
@@ -113,8 +115,14 @@ pub fn Editor.tool_part(s: Editor, tool: str) -> Part {
             _ => true
         }
     }
-    // The one of the tools for a drag that is in hand.
-    let held = if hand_of(tool) is .Some(hand) { if hand == s.hand { "on" } else { "off" } } else { "" }
+    // A switch, and the one of the tools for a drag that is in hand.
+    let turned: Option<bool> = match tool { "snap" => .Some(s.settings.snaps), "close-gaps" => .Some(s.work.project.settings.ripples_main), _ => if hand_of(tool) is .Some(hand) { .Some(hand == s.hand) } else { .None } }
+    let held = if turned is .Some(is_on) { if is_on { "on" } else { "off" } } else { "" }
+    if tool == "snap" || tool == "close-gaps" {
+        // Its drawing says whether it is on, so it has one in every style.
+        let hint = if tool == "snap" { "Clips stick to edges, notes and words\nHold Shift to move freely" } else { "Gaps on the main track close by themselves" }
+        return Part { kind: "button", key: tool.clone(), label: s.t(shell.tool_name(tool)), side: s.key_of(tool), on, sign: if held == "on" { tool.clone() } else { "$tool-off" }, held, hint: s.t(hint) }
+    }
     let name = if tool == "play" && s.playing { "Pause" } else { shell.tool_name(tool) }
     let sign = if !s.style.stands.signs { "" } else if tool == "play" && s.playing { "pause" } else { tool.clone() }
     Part { kind: "button", key: tool.clone(), label: s.t(name), side: if sign.is_empty() { "" } else { s.key_of(tool) }, on, sign, held }
@@ -122,6 +130,7 @@ pub fn Editor.tool_part(s: Editor, tool: str) -> Part {
 
 /// What a press in a room of the frame sends.
 fn Editor.frame_msg(s: Editor, part: str, key: str) -> Option<Msg> {
+    if part == "corner" { return if s.style.stands.corner.any({ tool => tool == key }) { tool_msg(key) } else { .None } }
     if part == "player" && key == "view" { return .Some(Msg.OpenView) }
     if part == "player" { return if key == "play" && s.length > 0 { .Some(Msg.Play) } else { .None } }
     if part == "title" { return if shell.tabs_in(s.settings.kind, .Settings).any({ t => t.feature == key }) { .Some(Msg.OpenSettings(key.clone())) } else { .None } }
@@ -229,13 +238,15 @@ fn Editor.project_items(s: Editor) -> Vec<Item> {
 }
 
 fn Editor.set_style(mut s: Editor, kind: shell.Kind) {
-    let next = shell.Settings { kind, tongue: s.settings.tongue, dragged: s.settings.dragged, changes: s.settings.changes.clone() }
+    let next = s.settings.clone()
+    next.kind = kind
     s.settle_in(move next)
 }
 
 fn Editor.other_language(mut s: Editor) {
     let tongue: shell.Tongue = if s.settings.tongue == .English { .Indonesian } else { .English }
-    let next = shell.Settings { kind: s.settings.kind, tongue, dragged: s.settings.dragged, changes: s.settings.changes.clone() }
+    let next = s.settings.clone()
+    next.tongue = tongue
     s.settle_in(move next)
 }
 
@@ -309,7 +320,8 @@ fn Editor.overlay_press(mut s: Editor, part: str, key: str) {
 }
 
 priv fn Editor.change_keys(mut s: Editor, move changes: shell.Changes) {
-    let next = shell.Settings { kind: s.settings.kind, tongue: s.settings.tongue, dragged: s.settings.dragged, changes }
+    let next = s.settings.clone()
+    next.changes = changes
     s.settle_in(move next)
 }
 

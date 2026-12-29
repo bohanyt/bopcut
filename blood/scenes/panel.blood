@@ -174,7 +174,7 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let id = scene_named(ask, p, "scene")?
     if key.starts_with("open:") {
         let to = key[5..].clone()
-        if to == p.current_scene { fail no(SAME) }
+        if to == id { fail no(SAME) }
         return again(p, "open", order_for("open", to))?
     }
     if key.starts_with("size:") {

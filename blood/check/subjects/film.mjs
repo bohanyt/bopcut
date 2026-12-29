@@ -769,6 +769,35 @@ export default async function (first, check, { steps }) {
 		return said;
 	});
 
+	await check("the captions are saved as .srt and as .vtt, in both languages", async () => {
+		const line = (id, start, content) => ({ id, name: content, type: "text", startTime: start * S, duration: S, ...whole, params: { content }, caption: { words: [{ text: content, start: 0, end: 1 }] } });
+		await steps.make("lines", JSON.stringify(project("Lines", [scene("s", "Main scene", [track("t1", "Captions", "text", [line("k1", 0, "Good morning"), line("k2", 2, "Off we go")])], track("t2", "Video", "video", []), [], { isMain: true })])));
+		equal(await tab.evaluate(() => editor.openShared("lines")), true, "opened");
+		await page.settle();
+		const button = (name) => tab.locator("#export button", { hasText: name });
+		await page.press("Export", "#head");
+		const files = [];
+		for (const [name, end] of [["Subtitles (SRT)", "srt"], ["Subtitles (VTT)", "vtt"]]) {
+			await button(name).waitFor({ timeout: 20000 });
+			const coming = tab.waitForEvent("download", { timeout: 15000 });
+			await button(name).click();
+			const file = await coming.catch(async () => {
+				throw Error(`no .${end}. It says "${await tab.textContent("#export footer .line")}"`);
+			});
+			equal(file.suggestedFilename().split(".").at(-1), end, "what the file is");
+			files.push(fs.readFileSync(await file.path(), "utf8"));
+		}
+		await page.key("Escape");
+		const [srt, vtt] = files;
+		if (!srt.startsWith("1\n00:00:00,000 --> ") || !srt.includes("Off we go")) throw Error(`the .srt is "${srt}"`);
+		if (!vtt.startsWith("WEBVTT\n") || !vtt.includes("00:00:02.000 --> ") || !vtt.includes("Good morning")) throw Error(`the .vtt is "${vtt}"`);
+		await page.pictures("subtitles", "#export", async (say) => {
+			await page.press(say("Export", "Ekspor"), "#head");
+			await button(say("Subtitles (VTT)", "Subtitle (VTT)")).waitFor({ timeout: 20000 });
+			await button(say("Subtitles (VTT)", "Subtitle (VTT)")).scrollIntoViewIfNeeded();
+		});
+	});
+
 	await page.noErrors();
 	await page.close();
 }
