@@ -428,6 +428,14 @@ export class Agents {
 	 * why }` with one line that says what to send instead.
 	 */
 	async tool(name, args = {}, who = "agent") {
+		const answer = await this.#answer(name, args, who);
+		// A program of others that is missing, and what the person can do about it (app/tools.js).
+		if (!this.explain || who === "page") return answer;
+		if (answer.why) return { ...answer, why: await this.explain(answer.why) };
+		return name === "do" && answer.text ? { ...answer, text: await this.explain(answer.text) } : answer;
+	}
+
+	async #answer(name, args, who) {
 		try {
 			if (!args || typeof args !== "object" || Array.isArray(args)) return no(`Send what ${name} takes as an object, as {}.`);
 			if (!NAME.test(who)) return no("The name of an agent is letters, digits and dashes, 32 at most.");

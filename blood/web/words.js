@@ -1,6 +1,9 @@
 /** The words of what only the page does, in the person's language. The interface has its own (shell/words.blood). */
 export const say = (english, indonesian) => (document.documentElement.lang === "id" ? indonesian : english);
 
+/** What a page without a server says of what it can't do. */
+export const onlyInstalled = (what, indonesian) => say(`${what} in the installed version.`, `${indonesian} cuma bisa di versi yang dipasang.`);
+
 /** How large a file is. */
 export function sizeOf(bytes) {
 	if (bytes < 1e6) return `${Math.max(1, Math.round(bytes / 1e3))} KB`;

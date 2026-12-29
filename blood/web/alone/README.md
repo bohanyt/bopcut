@@ -9,6 +9,8 @@ With a server none of this is loaded. `main.js` asks two things: the address nam
 | `store.js` | The projects in the browser's files: saves, files, list, delete, one page at a time. Knows nothing of the page |
 | `worker.js` | Runs `store.js` and `bundle.js` beside the page |
 | `keep.js` | When something is saved, what is opened, what the person is told |
+| `front.js` | The first page (`app/home.html`) as a page of a website: the list, and a video that is dropped there |
+| `ask.js`, `says.js` | How the page asks the worker, and the sentences both pages say |
 | `cards.js`, `cards.css` | The cards in the corner |
 | `bundle.js`, `sum.js` | A project as one file, and its sums |
 
@@ -38,6 +40,14 @@ With a server none of this is loaded. `main.js` asks two things: the address nam
 | What the page asks of the worker reaches the store as it was meant | `tests/worker.test.mjs` |
 | List, other name, delete that asks, file there and back, links | `check/subjects/kept-list.mjs` |
 | The file opens in the installed version, and its files open here | `tests/bundle.test.mjs` with `CORE_WASM`, and `kept-list` |
+
+## The first page
+
+A video that is dropped on `app/home.html` is kept first, as a project with files and an empty text, and then the editor opens it with `?here=`. The editor sees that nobody has worked on it yet and puts the files on the timeline (`toPlace` in `keep.js`). So the file is copied once, and a reload has it once. A link is answered with one sentence; nothing asks for tools of others.
+
+What needs the editor's own server says "… in the installed version" and starts nothing: links, captions from speech, cutting out, separating a voice, a voice from text, the rules for the AI and earlier versions (`APART` in `needs.js`, `serverOnly` in `projects.js`).
+
+`app/pack-web.mjs` makes the folder for a website. `check/subjects/visitor.mjs` goes through it as a new person: first page, drop, link, cut, export, and the same under a path.
 
 ## What can still be lost
 

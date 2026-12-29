@@ -11,11 +11,13 @@ import {
 	where,
 } from "./bridge.js";
 import { pageTexts, showPageChrome, showSample } from "./chrome.js";
+import { takeArrived } from "./arrived.js";
 import { rememberProject } from "./overlays.js";
 import { drawWhole, loseGraphics, stats } from "./draw/renderer.js";
 import { acceptDrops } from "./drop.js";
 import "./clip-waves.js";
 import { filmsReady } from "./film.js";
+import { hasServer } from "./server-there.js";
 import { fail, start } from "./ui/host.js";
 import { passKeys } from "./keys.js";
 import { hearPaste } from "./links.js";
@@ -119,15 +121,17 @@ window.editor = {
 };
 wake();
 
-/** The editor's own server says in a header of the page that it is there. */
-const hasServer = performance.getEntriesByType("navigation")[0]?.serverTiming?.some(({ name }) => name === "editor");
-
 // `?project=` names a folder with a project to edit alone, `?shared=` a project of this server. Without a server the
 // browser keeps the projects.
 const asked = new URLSearchParams(location.search);
 const folder = asked.get("project");
 const shared = asked.get("shared");
-if (shared) openShared(shared).then((opened) => opened && rememberProject());
+if (shared)
+	openShared(shared).then((opened) => {
+		if (!opened) return;
+		rememberProject();
+		takeArrived(asked).catch((error) => send({ kind: "note", text: error.message }));
+	});
 else if (folder)
 	openFolder(folder).then(
 		(opened) => opened && rememberProject(),

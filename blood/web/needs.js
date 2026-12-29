@@ -7,9 +7,9 @@ import { Reader, Room } from "./frame/read.js";
 import { withFrame } from "./frames.js";
 import { addressOf, media, SECOND } from "./media.js";
 import { colorsIn } from "./tones.js";
-import { givenBy, onAsked, post, sharedSeat, takeIn } from "./projects.js";
+import { givenBy, keptHere, onAsked, post, serverOnly, sharedSeat, takeIn } from "./projects.js";
 import { wavOf } from "./wav.js";
-import { say } from "./words.js";
+import { onlyInstalled, say } from "./words.js";
 
 /** A clip is measured so often at most, each time at the volume its answer asks for. */
 const TRIES = 4;
@@ -19,6 +19,14 @@ const RATE = 48000;
 /** What is worked out here. For anything else the server is asked. */
 const HERE = ["picture", "beats", "places", "path", "plate", "loud", "typing", "covered", "shake", "colors", "measured", "character", "grip"];
 
+/** What a page without a server can't do, and what it is called. */
+const APART = [
+	["heard", "Captions from speech work", "Caption dari suara"],
+	["mask", "Cutting out works", "Potong latar"],
+	["parts", "Separating a voice works", "Memisahkan suara"],
+	["voiced", "A voice from text works", "Suara dari teks"],
+];
+
 /** Only one at a time: a second press while it listens would do the same again. */
 let working = false;
 
@@ -27,6 +35,9 @@ export function fillNeeds() {
 	onMade(({ ok, got }) => {
 		// A search has its own way (finding.js).
 		if (!ok || got?.finding) return;
+		// Their models and programs come from the editor's own server.
+		const apart = keptHere() && APART.find(([what]) => got?.needs?.includes(what) || (what === "voiced" && got?.speaker));
+		if (apart) return void setTimeout(note, 0, onlyInstalled(...apart.slice(1)));
 		if (got?.needs?.some((what) => what === "heard" || what === "review")) {
 			setTimeout(() => showWords(got).catch((error) => note(error.message)));
 			return;
@@ -125,7 +136,7 @@ async function fill(got) {
 	const rest = needs.filter((what) => !HERE.includes(what));
 	if (rest.length) {
 		const seat = sharedSeat();
-		if (!seat) throw Error(say("Only a project on the server can do this.", "Ini cuma bisa untuk proyek di server."));
+		if (!seat) throw Error(serverOnly());
 		note(say("Working it out", "Menghitung"));
 		await seat.settled();
 		const { send: _, ...asked } = got;

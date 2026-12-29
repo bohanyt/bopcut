@@ -11,16 +11,8 @@ if ($told.trouble) {
 	exit
 }
 
-# A drawn sign: this program has no picture of its own yet.
-$picture = New-Object Drawing.Bitmap 32, 32
-$pen = [Drawing.Graphics]::FromImage($picture)
-$pen.SmoothingMode = "AntiAlias"
-$pen.FillEllipse((New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(236, 96, 150))), 0, 0, 31, 31)
-$corners = @((New-Object Drawing.Point 12, 8), (New-Object Drawing.Point 12, 23), (New-Object Drawing.Point 24, 15))
-$pen.FillPolygon([Drawing.Brushes]::White, [Drawing.Point[]]$corners)
-
 $icon = New-Object Windows.Forms.NotifyIcon
-$icon.Icon = [Drawing.Icon]::FromHandle($picture.GetHicon())
+$icon.Icon = New-Object Drawing.Icon "$PSScriptRoot\bopcut.ico", ([Windows.Forms.SystemInformation]::SmallIconSize)
 $icon.Text = "bopcut-next"
 $menu = New-Object Windows.Forms.ContextMenuStrip
 [void]$menu.Items.Add($told.open, $null, { Start-Process $told.url })

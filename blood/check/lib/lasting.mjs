@@ -8,14 +8,20 @@ import { fileURLToPath } from "node:url";
 import { chromeArgs, playwright } from "./browser.mjs";
 import { EditorPage } from "./page.mjs";
 import { serve } from "./server.mjs";
+import { serveSite } from "./site.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-/** The files of the page, and nothing else: no server of the editor behind them. Its port is the one after the page's. */
-export async function website() {
+/**
+ * The page as files of a website: the folder SITE that app/pack-web.mjs made, or without it the files as they lie here.
+ * `address` is the editor, `first` the first page, and `asked` every request, `{ status, method, pathname, bytes }`. The port
+ * is the one after the page's.
+ */
+export async function website({ folder = process.env.SITE, under = "" } = {}) {
 	const port = Number(process.env.PORT ?? 3118) + 1;
-	const { address, close } = await serve(path.join(here, "../.."), port);
-	return { address: `${address}web/`, close };
+	const asked = [];
+	const { address, close } = folder ? await serveSite(folder, port, (one) => asked.push(one)) : await serve(path.join(here, "../.."), port);
+	return { first: `${address}${under}`, address: `${address}${under}web/`, asked, close };
 }
 
 /** Pictures go to `pictures/<name>-…`. */
@@ -29,10 +35,15 @@ export async function lastingBrowser(name) {
 		async start() {
 			context = await chromium.launchPersistentContext(folder, { channel: "chrome", headless: true, args: chromeArgs(pictures), viewport: { width: 1100, height: 720 } });
 		},
+		/** An empty tab. */
+		async blank() {
+			const [eye, tab] = [await context.newPage(), await context.newPage()];
+			return new EditorPage(tab, eye, `${pictures}/${name}`);
+		},
 		/** A tab with the editor at this address, without a project of its own. Not `isKept`: it takes the site for a server, and keeps nothing. */
 		async tab(address, isKept = true) {
-			const [eye, tab] = [await context.newPage(), await context.newPage()];
-			const page = new EditorPage(tab, eye, `${pictures}/${name}`);
+			const page = await browser.blank();
+			const { tab } = page;
 			if (!isKept)
 				await tab.route(address, async (route) => {
 					const response = await route.fetch();

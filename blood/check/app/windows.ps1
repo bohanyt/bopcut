@@ -15,35 +15,7 @@ function Show-Programs {
 }
 function Get-Icons { @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like "*tray.ps1*" }) }
 
-# Every window a person can see, with its program.
-Add-Type @"
-using System;
-using System.Collections.Generic;
-using System.Runtime.InteropServices;
-using System.Text;
-public static class Seen {
-	delegate bool Each(IntPtr window, IntPtr more);
-	[DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr more);
-	[DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
-	[DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
-	[DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int most);
-	public static string[] Now() {
-		List<string> all = new List<string>();
-		EnumWindows(delegate(IntPtr window, IntPtr more) {
-			if (!IsWindowVisible(window)) return true;
-			uint process;
-			GetWindowThreadProcessId(window, out process);
-			string name = "?";
-			try { name = System.Diagnostics.Process.GetProcessById((int)process).ProcessName; } catch { }
-			StringBuilder title = new StringBuilder(200);
-			GetWindowText(window, title, 200);
-			all.Add(name + " | " + title);
-			return true;
-		}, IntPtr.Zero);
-		return all.ToArray();
-	}
-}
-"@
+. "$PSScriptRoot\seen.ps1"
 $before = [Seen]::Now()
 "windows before: $($before.Count)"
 # The look itself has to work: a command prompt has to be seen.
@@ -81,7 +53,7 @@ function Start-ForTester($program, $arguments) {
 	$how.WorkingDirectory = $env:SystemRoot
 	[Diagnostics.Process]::Start($how)
 }
-function Start-AsTester { Start-ForTester "$env:SystemRoot\System32\wscript.exe" "`"$editor\Open the editor.vbs`"" }
+function Start-AsTester { Start-ForTester "$env:SystemRoot\System32\cmd.exe" "/c `"`"$editor\Open the editor.cmd`"`"" }
 $new = @{}
 function Watch-Windows($seconds, [scriptblock]$until) {
 	$end = (Get-Date).AddSeconds($seconds)
@@ -117,6 +89,10 @@ Watch-Windows 60 { (Read-Log) -match "The editor is at http" }
 if ((Read-Log) -notmatch "The editor is at (http://127\.0\.0\.1:\d+)/") { Read-Log; Show-Trouble $first; throw "the editor did not start" }
 $at = $Matches[1]
 "started in $([Math]::Round($clock.Elapsed.TotalSeconds, 1)) s at $at"
+Watch-Windows 5 { $first.HasExited }
+Test-That "the window of the file that starts it is gone" $first.HasExited
+"it was there for $([Math]::Round(($first.ExitTime - $first.StartTime).TotalSeconds, 1)) s: $($new.Keys -join '; ')"
+$new.Clear()
 # The icon, the browser and the first tool are started in these seconds.
 Watch-Windows 12 $null
 
@@ -136,6 +112,7 @@ Start-AsTester | Out-Null
 Watch-Windows 15 { (Read-Log) -match "It runs already at" }
 Test-That "a second start says that it runs" ((Read-Log) -match "It runs already at")
 Start-Sleep 1
+$new.Clear()
 Test-That "there is still one" (@(Get-Nodes).Count -eq 1)
 
 # The tools, fetched by the editor itself.
@@ -166,18 +143,14 @@ Test-That "it starts again at the same address" ((Read-Log) -match $again)
 $list = (Invoke-WebRequest -UseBasicParsing "$at/projects?names=1").Content
 Test-That "the project is there: $list" ($list -match '"id":"untitled"')
 
-# It is removed while it runs: what somebody else put into the folder stays, and the projects stay.
+# It is stopped the way the installer does it, and its folder can be deleted: nothing holds it.
 Copy-Item $log "$Out\log-2.txt"
-Set-Content "$editor\mine.txt" "mine"
 $new.Clear()
-$remove = Start-ForTester "$env:SystemRoot\System32\wscript.exe" "`"$editor\Remove the editor.vbs`" /keep"
-Watch-Windows 60 { $remove.HasExited }
-Test-That "it was removed, answer $($remove.ExitCode)" ($remove.HasExited -and $remove.ExitCode -eq 0)
-Start-Sleep 3
+$end = Start-ForTester "$editor\app\node.exe" "`"$editor\app\blood\app\start.js`" --stop"
+Watch-Windows 20 { $end.HasExited }
+Test-That "it was stopped, answer $($end.ExitCode)" ($end.HasExited -and $end.ExitCode -eq 0)
+Start-Sleep 2
 Test-That "nothing of it runs" (@(Get-Nodes).Count -eq 0 -and @(Get-Icons).Count -eq 0)
-$left = (Get-ChildItem -Force $editor | ForEach-Object Name) -join ", "
-Test-That "of its folder there is left: $left" ($left -eq "mine.txt")
-$left = (Get-ChildItem -Force $data | ForEach-Object Name) -join ", "
-Test-That "of its data there is left: $left" ($left -eq "projects" -and (Test-Path "$data\projects\untitled\project.json"))
-Test-That "no window came with it" (@($new.Keys | Where-Object { $_ -match "^(node|wscript|cscript|cmd|conhost|powershell) \|" }).Count -eq 0)
+Remove-Item -Recurse -Force $editor
+Test-That "its folder is gone, and the project is there" (-not (Test-Path $editor) -and (Test-Path "$data\projects\untitled\project.json"))
 "PASS"

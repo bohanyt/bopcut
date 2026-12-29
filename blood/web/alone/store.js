@@ -51,8 +51,9 @@ async function sumOf(bytes) {
 	return Array.from(sum, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** What a list says of a project, out of its text. */
+/** What a list says of a project, out of its text. One that only the first page has seen has none yet. */
 function aboutOf(text) {
+	if (!text.length) return { name: "" };
 	const { metadata, settings } = JSON.parse(decoder.decode(text));
 	return {
 		name: String(metadata?.name ?? "").slice(0, 200),

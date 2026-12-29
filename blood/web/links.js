@@ -4,12 +4,13 @@
 import { corner } from "./aside.js";
 import { report, send, wake } from "./bridge.js";
 import { takeTicket } from "./bin.js";
-import { isPicture } from "./drop-parse.js";
+import { isPicture, linkIn } from "./drop-parse.js";
 import { chatList, clock, saidList } from "./link-parts.js";
+import { typesIn } from "./keys.js";
 import { media } from "./media.js";
 import { askMedia, isShared, keptHere, takeIn } from "./projects.js";
 import { sign } from "./signs.js";
-import { say, sizeOf } from "./words.js";
+import { onlyInstalled, say, sizeOf } from "./words.js";
 
 /** The longest part that is fetched at once, in seconds (LONGEST in media/link.blood). */
 const LONGEST = 1800;
@@ -25,10 +26,7 @@ const make = (tag, properties = {}, ...inside) => {
 };
 
 /** Only a server fetches what is behind a link. */
-const noLinks = () => (keptHere() ? say("Links work in the installed version.", "Link cuma bisa di versi yang dipasang.") : say("Links need a project on the server.", "Link cuma bisa untuk proyek di server."));
-
-/** The text when it is one link, else null. */
-export const linkIn = (text) => (/^https?:\/\/[^\s/]+\S*$/i.test((text ?? "").trim()) ? text.trim() : null);
+const noLinks = () => (keptHere() ? onlyInstalled("Links work", "Link") : say("Links need a project on the server.", "Link cuma bisa untuk proyek di server."));
 
 /** Seconds as a person writes them: "95", "1:35", "1:02:03", "1h2m3s". Null for anything else. */
 function secondsIn(text) {
@@ -358,10 +356,11 @@ export function pasteKey(clips) {
 /** Hears what was pasted outside of the fields. */
 export function hearPaste() {
 	window.addEventListener("paste", (event) => {
-		if (!waits) return;
+		// By the menu of the browser, or over another window of the page, where the key is not one of the editor.
+		if (!waits && typesIn(event.target)) return;
 		const link = (isShared() || keptHere()) && linkIn(event.clipboardData?.getData("text/plain"));
 		if (!link) return pasteClips();
-		clearTimeout(waits.timer);
+		clearTimeout(waits?.timer);
 		waits = null;
 		event.preventDefault();
 		if (isPicture(link)) bringPicture(link);

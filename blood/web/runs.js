@@ -1,7 +1,7 @@
 // Work the server does for some clips while the person goes on: a small button at the edge says how far it is. Pressed,
 // it is a card with a line for each, on which it can be stopped.
 import { makeRoom, styleFrom } from "./aside.js";
-import { givenBy, sharedSeat } from "./projects.js";
+import { givenBy, serverOnly, sharedSeat } from "./projects.js";
 import { say } from "./words.js";
 
 const element = (tag, given = {}, ...inside) => {
@@ -37,7 +37,7 @@ export function makeRuns(id, title, { stays = false } = {}) {
 
 	async function work({ key, named, name, fields, asked }) {
 		const seat = sharedSeat();
-		if (!seat) throw Error(say("Only a project on the server can do this.", "Ini cuma bisa untuk proyek di server."));
+		if (!seat) throw Error(serverOnly());
 		const line = element("p", { textContent: `${named}: 0%` });
 		line.setAttribute("role", "status");
 		const stop = element("button", { type: "button", className: "stop", textContent: say("Stop", "Hentikan") });

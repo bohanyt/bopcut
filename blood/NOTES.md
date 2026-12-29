@@ -15,7 +15,7 @@ The editor's new parts, written in [Blood](https://blood-lang.org) 0.0.25.
 | `editor/` | The interface: timeline, details, menu, theme. All looks are in `theme.blood` |
 | `web/` | The page around it: drawing, files, video, preview. `web/ui/` is the toolkit's browser host, taken over as ours (`ORIGIN.md` in it) |
 | `web/host/` | The JavaScript that owns a module: memory, the journal, what happens after a trap |
-| `app/` | The editor as a person starts it: one file to open, the server with the pages, an icon near the clock, a data folder of its own; `pack.mjs` makes the folder |
+| `app/` | The editor as a person starts it: one file to open, the server with the pages, an icon near the clock, a data folder of its own; `pack.mjs` makes the folder, `pack-web.mjs` the one without a server for a website |
 | `check/` | Checks of the built page in a real browser |
 | `pkg/` | The toolkit, copied from Blood. Don't edit it |
 
@@ -72,6 +72,16 @@ node app/pack.mjs --system windows --core core.wasm --editor editor.wasm --packa
 node --test server/tests/app.test.mjs             # with CORE_WASM
 ```
 
+The programs of others, FFmpeg and yt-dlp (`app/tools.js`): one the computer has is taken without a word. On Windows a missing one is fetched from its makers into `tools/` of the data folder, and only when the person agreed. What they said is one small file in the data folder, `tools-wanted.json`, which the editor and whatever installs it both read and may both write, at any time:
+
+```json
+{ "ffmpeg": true, "yt-dlp": false }
+```
+
+`true`: they agreed, so it is fetched at the next start without asking, and a yt-dlp of ours is renewed every two weeks. `false`: they said later; the page asks when something needs it. A name that is missing, a file that is missing or can't be read: not asked yet. Nothing is fetched for a name that is not `true`. `GET /tools` says how each stands, `POST /tools` takes an answer from the editor's own pages only. In the page (`web/tools.js`) whatever asks the server goes through `withTool`: a refusal that names a missing tool (`web/tool-in.js`, "FFmpeg is not installed") becomes the question, and the same thing is done again once the tool is here. An agent hears that the person has to agree, and where.
+
+The first page (`app/home.html`) takes files that are dropped or pasted and links that are pasted: `web/arrive.js` makes a project, sends the files and opens the editor with them in the address (`place`, `link`), and `web/arrived.js` takes them out of it. That page loads nothing of the editor itself. `/app.webmanifest` lets the browser open the same address in a window of its own.
+
 Projects of the editor before this one: `app/takeover.js` looks into its data folder and says of each project what would be lost or changed; with `--do` it copies the ones that are named. Nothing is written there. The files get a second name (a hard link), or `--copy`, or `--use` where they are. The person's `PREFERENCES.md` (in that folder, in `AGENT_WORKSPACE` and `AGENT_PREFS`, or where `--rules` says) go to `habits.take_over`.
 
 ```sh
@@ -80,6 +90,14 @@ node app/takeover.js --from FOLDER --do ID        # or --do all
 ```
 
 The **Blood app** workflow packs it for Windows and Linux, starts both and keeps the folders for five days. On Windows an account without special rights starts it (`check/app/windows.ps1`).
+
+The editor without its server, for a website, is a folder of its own:
+
+```
+node app/pack-web.mjs --editor web/editor.wasm --packages node_modules --out OUT [--under PATH]
+```
+
+All but the pages lies under `files-<sum>/`, so that a browser may keep it for good; `_headers` says that in the form Cloudflare Pages reads. The folder of the packages is not called `node_modules`, because the tool that uploads leaves such folders out. The **Blood** workflow makes it, checks it behind a host of plain files (`check/lib/site.mjs`) and keeps it as `blood-website` for a week. A tab that was open while a new one went up can't load what it had not loaded yet: it has to be loaded again, and the work is there.
 
 The **Blood** workflow builds the module and runs all of this. Its `blood-page` artifact is the page with the module.
 

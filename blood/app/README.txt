@@ -1,7 +1,8 @@
 bopcut-next: a trial build of the new editor
 
 START
-  Windows: take the whole folder out of the zip file, then open "Open the editor.vbs".
+  Windows: take the whole folder out of the zip file, then open "Open the editor.cmd".
+           A black window shows for a moment and closes by itself.
            If nothing happens, open a command prompt in this folder and run:
              app\node.exe app\blood\app\app.js
   Linux:   sh open-the-editor.sh
@@ -19,9 +20,10 @@ WHERE THINGS ARE
   Set BOPCUT_NEXT_DATA to another folder to keep it there.
 
 REMOVE
-  Windows: open "Remove the editor.vbs".
+  Windows: stop it, then delete this folder. Your projects stay where they are, see above.
+           Delete that folder too when you want them gone for good.
   Linux:   sh remove-the-editor.sh
-  It asks about your projects, and keeps them unless you say otherwise.
+           It asks about your projects, and keeps them unless you say otherwise.
 
   It never reads or changes the projects of the present bopcut by itself. To see what would come over:
     app\node.exe app\blood\app\takeover.js --from FOLDER_OF_THE_OTHER_WORKSPACE

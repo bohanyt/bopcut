@@ -28,7 +28,7 @@ import { examine, fontsIn, preferencesIn, projectsIn, said, takeOver, takePrefer
 import { loadWants } from "../server/wants.js";
 import { Host } from "../web/host/host.js";
 import { compile } from "../web/host/module.js";
-import { dataFolder } from "./app.js";
+import { dataFolder } from "./place.js";
 import { usePaths } from "./tools.js";
 
 const blood = fileURLToPath(new URL("../", import.meta.url));

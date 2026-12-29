@@ -9,8 +9,9 @@ import { hostname } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { dataFolder, PORTS, start } from "../../app/app.js";
-import { fetchFile, usePaths } from "../../app/tools.js";
+import { PORTS, start } from "../../app/app.js";
+import { dataFolder } from "../../app/place.js";
+import { fetchFile, Tools, usePaths } from "../../app/tools.js";
 import { REAL, tempRoot } from "./setup.mjs";
 
 const TIME = { timeout: 60000, skip: REAL ? false : "needs the real module: set CORE_WASM" };
@@ -88,6 +89,9 @@ test("the pages: the list, a new project, the files of the page and nothing else
 	const { at } = editor;
 	const list = await ask(`${at}/`);
 	assert.match(list.text, /<title>Projects/);
+	const manifest = await ask(`${at}/app.webmanifest`);
+	assert.match(manifest.headers["content-type"], /^application\/manifest\+json/);
+	for (const { src } of JSON.parse(manifest.text).icons) assert.equal((await ask(`${at}${src}`)).status, 200, src);
 	for (const [, path] of list.text.matchAll(/from "\.(\/web\/[^"]+)"/g)) assert.equal((await ask(`${at}${path}`)).status, 200, path);
 	assert.deepEqual(JSON.parse((await ask(`${at}/projects?names=1`)).text).projects, []);
 	const made = await ask(`${at}/web/`);
@@ -138,4 +142,111 @@ test("its data and its tools have folders of their own", async (t) => {
 	await assert.rejects(fetchFile(`${at}/tool`, `${root}/wrong`, "0".repeat(64)), /not the file it should be/);
 	assert.equal(existsSync(`${root}/wrong`), false);
 	await assert.rejects(fetchFile(`${at}/none`, `${root}/none`, sum), /answered 404/);
+});
+
+/** Tools that fetch nothing: each "comes" as a file in the folder of the tools, once `gate` opens. */
+async function madeUpTools(t) {
+	const data = await tempRoot(t);
+	const fetched = [];
+	const names = { ffmpeg: ["ffmpeg", "ffprobe"], "yt-dlp": ["yt-dlp"] };
+	const env = Object.fromEntries(Object.values(names).flat().map((name) => [`BLOOD_${name.replace("-", "").toUpperCase()}`, `${data}/tools/${name}`]));
+	const made = { data, env, fetched, gate: Promise.resolve(), fails: "" };
+	const get = (id) => async (folder, far) => {
+		fetched.push(id);
+		far(0.5);
+		await made.gate;
+		if (made.fails) throw Error(made.fails);
+		for (const name of names[id]) await writeFile(`${folder}/${name}`, "");
+	};
+	made.tools = new Tools({ data, env, get: { ffmpeg: get("ffmpeg"), "yt-dlp": get("yt-dlp") }, say() {} });
+	made.said = async () => JSON.parse(await readFile(`${data}/tools-wanted.json`, "utf8"));
+	return made;
+}
+
+test("no tool is fetched without a yes, and the file that says so may come from elsewhere", async (t) => {
+	const made = await madeUpTools(t);
+	const { tools, data, fetched } = made;
+	const states = async () => (await tools.list()).map(({ id, here, asked }) => `${id} ${here} ${asked}`);
+	await tools.start();
+	assert.deepEqual(await states(), ["ffmpeg false undefined", "yt-dlp false undefined"]);
+	// What can't be read says nothing.
+	for (const text of ["", "[true]", '{"ffmpeg":"yes"}', '{"ffmpeg":false}']) {
+		await writeFile(`${data}/tools-wanted.json`, text);
+		await tools.start();
+	}
+	assert.deepEqual(fetched, []);
+	assert.deepEqual(await states(), ["ffmpeg false false", "yt-dlp false undefined"]);
+	await writeFile(`${data}/tools-wanted.json`, '{"ffmpeg":true,"yt-dlp":false}');
+	await tools.start();
+	assert.deepEqual(fetched, ["ffmpeg"]);
+	assert.deepEqual(await states(), ["ffmpeg true true", "yt-dlp false false"]);
+	// One that is there is not fetched again.
+	await tools.start();
+	await tools.answer({ ffmpeg: true, other: true });
+	assert.deepEqual(fetched, ["ffmpeg"]);
+	assert.deepEqual(await made.said(), { ffmpeg: true, "yt-dlp": false });
+});
+
+test("after a yes it says how far it is, why it did not come, and is tried again", async (t) => {
+	const made = await madeUpTools(t);
+	const { tools, fetched } = made;
+	const one = async () => (await tools.list()).find(({ id }) => id === "yt-dlp");
+	let open;
+	made.gate = new Promise((done) => (open = done));
+	made.fails = "the site is away";
+	await tools.answer({ "yt-dlp": true });
+	const coming = tools.fetch("yt-dlp");
+	for (const until = Date.now() + 5000; (await one()).part !== 0.5 && Date.now() < until; ) await new Promise((done) => setTimeout(done, 10));
+	assert.equal((await one()).part, 0.5);
+	assert.match(await tools.explain("yt-dlp is not installed."), /being fetched, 50% is here/);
+	open();
+	assert.equal(await coming, false);
+	assert.deepEqual(fetched, ["yt-dlp"], "fetched once at a time");
+	assert.deepEqual([(await one()).why, (await one()).part], ["the site is away", undefined]);
+	made.fails = "";
+	await tools.answer({ "yt-dlp": true });
+	assert.equal(await tools.fetch("yt-dlp"), true);
+	assert.deepEqual([(await one()).why, (await one()).here], [undefined, true]);
+});
+
+test("only the person agrees to a tool, in the page; an agent hears that", TIME, async (t) => {
+	const made = await madeUpTools(t);
+	const { data, tools, fetched } = made;
+	const before = { ...process.env };
+	Object.assign(process.env, made.env);
+	t.after(() => {
+		for (const name of Object.keys(made.env)) if (before[name] === undefined) delete process.env[name];
+	});
+	const editor = await start({ data, tools, port: 0, program, modules });
+	t.after(() => editor.stop());
+	const { at } = editor;
+	const post = (body, headers) => fetch(`${at}/tools`, { method: "POST", headers, body });
+	const yes = '{"yt-dlp":true}';
+	assert.equal((await post(yes, {})).status, 403, "without a page");
+	assert.equal((await post(yes, { origin: "http://elsewhere.test" })).status, 403, "another page");
+	assert.equal((await post('{"else":true}', { origin: at })).status, 400);
+	assert.equal((await post("no", { origin: at })).status, 400);
+	assert.equal((await fetch(`${at}/tools`, { method: "PUT" })).status, 405);
+	assert.equal(existsSync(`${data}/tools-wanted.json`), false);
+	const agent = async (ops) => {
+		const answer = await fetch(`${at}/agent/mcp`, {
+			method: "POST",
+			headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "do", arguments: { ops } } }),
+		});
+		return (await answer.json()).result.content[0].text;
+	};
+	const told = await agent([{ do: "new", name: "One" }, { do: "media.search", query: "rain" }]);
+	assert.match(told, /yt-dlp is not installed/);
+	assert.ok(told.includes(`The person has to agree to yt-dlp first: ask them to open ${at}/ in the browser`), told);
+	assert.deepEqual(fetched, []);
+	assert.equal((await (await fetch(`${at}/tools`)).json()).tools[1].needed, true);
+	const said = await post('{"yt-dlp":false}', { origin: at });
+	assert.deepEqual([said.status, (await said.json()).tools[1].asked], [200, false]);
+	assert.deepEqual(await made.said(), { "yt-dlp": false });
+	assert.deepEqual(fetched, []);
+	assert.equal((await post(yes, { origin: at })).status, 200);
+	for (const until = Date.now() + 5000; !tools.isHere("yt-dlp") && Date.now() < until; ) await new Promise((done) => setTimeout(done, 10));
+	assert.equal(tools.isHere("yt-dlp"), true);
+	assert.deepEqual(fetched, ["yt-dlp"]);
 });

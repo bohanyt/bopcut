@@ -4,6 +4,8 @@ import { makeRoom, styleFrom } from "./aside.js";
 import { onFrame, projectHost, report, send, where } from "./bridge.js";
 import { media, SECOND } from "./media.js";
 import { serverAddress, post } from "./projects.js";
+import { toolIn } from "./tool-in.js";
+import { withTool } from "./tools.js";
 import { say } from "./words.js";
 
 let made = null;
@@ -36,7 +38,21 @@ async function makeCard() {
 			voice: (file, from, until) => serverAddress("voice", `${encodeURIComponent(file)}?from=${from}&until=${until}`),
 			whole: (file) => media.get(file)?.url,
 			// A project that is edited alone has no server that reads its files: the browser does.
-			fetch: async (address, how) => (address ? fetch(address, how) : new Response(null, { status: 404 })),
+			fetch: async (address, how) => {
+				if (!address) return new Response(null, { status: 404 });
+				let last = null;
+				const once = async () => {
+					last = await fetch(address, how);
+					const why = last.status === 501 ? (await last.clone().json().catch(() => null))?.why : "";
+					if (toolIn(why)) throw Error(why);
+					return last;
+				};
+				// Without the tool the browser reads the sound itself, as far as it can.
+				return withTool(once).catch((error) => {
+					if (error.refused || toolIn(error.message)) return last;
+					throw error;
+				});
+			},
 		}),
 		keep: (file, words, heard) => post("media.words", { media: file, words, heard }),
 		models: new URL("../models/speech", location.href).pathname,

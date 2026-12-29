@@ -3,7 +3,7 @@
 //
 //   node app/app.js [--data FOLDER] [--port 4870] [--icon]
 //
-// --icon: started without a window, so an icon near the clock stands for it, and a failed start is told in a box.
+// --icon: started without a window (start.js), so an icon near the clock stands for it, and a failed start is told in a box.
 //
 // The projects, the log and the tools that were fetched are in a folder of its own, never in that of another
 // editor: %LOCALAPPDATA%\bopcut-next on Windows, ~/.local/share/bopcut-next elsewhere, or what --data or
@@ -15,7 +15,6 @@
 
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync, createWriteStream } from "node:fs";
-import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { format, parseArgs } from "node:util";
@@ -37,46 +36,25 @@ import { matteHandler } from "../server/matte-http.js";
 import { speakHandler } from "../server/speak-http.js";
 import { voiceHandler } from "../server/voice-http.js";
 import { pagesHandler } from "./pages.js";
-import { getTools, usePaths } from "./tools.js";
+import { dataFolder, lastPort, NAME, running } from "./place.js";
+import { Tools, toolsHandler, usePaths } from "./tools.js";
 import { showIcon, showTrouble } from "./tray.js";
 
-const NAME = "bopcut-next";
 /** Not a port of the other editor or of its checks (3000 on, 3117 to 3190, 3773). */
 export const PORTS = Array.from({ length: 30 }, (_, i) => 4870 + i);
-const HERE = "127.0.0.1";
 const windows = process.platform === "win32";
 /** Without an icon nobody can stop it: it ends by itself when nobody was connected for so long, in milliseconds. */
 const IDLE = 30 * 60 * 1000;
 const blood = fileURLToPath(new URL("../", import.meta.url)).replace(/[\\/]+$/, "");
 
-/** Where this person's data is. */
-export function dataFolder(asked, env = process.env) {
-	const own = asked || env.BOPCUT_NEXT_DATA;
-	if (own) return resolve(own);
-	return join(windows && env.LOCALAPPDATA ? env.LOCALAPPDATA : env.XDG_DATA_HOME || join(homedir(), ".local", "share"), NAME);
-}
-
 /** How long a start waits for another one that has the same data and does not answer yet, or is ending, in milliseconds. */
 const PATIENCE = 20000;
-
-/** Where the copy runs that has the same data open, or null. The last one to start wrote its port into the folder. */
-async function running(data, mark) {
-	const port = lastPort(data);
-	if (!port) return null;
-	try {
-		const said = await (await fetch(`http://${HERE}:${port}/alive`, { signal: AbortSignal.timeout(1000) })).json();
-		return said.editor === NAME && said.mark === mark ? `http://${HERE}:${port}` : null;
-	} catch {
-		// Nobody is there, or another program.
-		return null;
-	}
-}
 
 /** Takes the projects in `root` for this start: `{ guard }`, or `{ at }` of the copy that has them. */
 async function take(data, root, mark, patience) {
 	for (const until = Date.now() + patience; ; ) {
-		const at = await running(data, mark);
-		if (at) return { at };
+		const other = await running(data, mark);
+		if (other) return { at: other.at };
 		const guard = await alone(root);
 		if (guard) return { guard };
 		// It is starting or ending right now.
@@ -107,16 +85,6 @@ function keepLog(path) {
 	}
 }
 
-/** The port of the last start, 0 before the first. */
-function lastPort(data) {
-	try {
-		const port = Number(readFileSync(join(data, "port"), "utf8"));
-		return port > 0 && port < 65536 ? port : 0;
-	} catch {
-		return 0;
-	}
-}
-
 /** The port of the last start first. */
 function portsOf(data, asked) {
 	if (asked !== undefined) return [Number(asked)];
@@ -127,9 +95,9 @@ function portsOf(data, asked) {
 /**
  * Starts the editor with its data in `data`. Answers `{ at, stop() }`, or `{ at, there: true }` when it runs already.
  * `modules` are the built modules; `program` is the folder of this program. `patience`: how long it waits for a copy
- * with the same data that does not answer.
+ * with the same data that does not answer. `tools` are the programs of others (tools.js).
  */
-export async function start({ data, port: asked, patience = PATIENCE, program = blood, modules = { core: join(program, "core.wasm"), reel: join(program, "reel.wasm"), editor: join(program, "web", "editor.wasm") }, packages = join(program, "node_modules") }) {
+export async function start({ data, tools = new Tools({ data }), port: asked, patience = PATIENCE, program = blood, modules = { core: join(program, "core.wasm"), reel: join(program, "reel.wasm"), editor: join(program, "web", "editor.wasm") }, packages = join(program, "node_modules") }) {
 	const root = join(data, "projects").replaceAll("\\", "/");
 	mkdirSync(root, { recursive: true });
 	const mark = markOf(data);
@@ -142,15 +110,16 @@ export async function start({ data, port: asked, patience = PATIENCE, program = 
 	});
 	const outside = new Outside({ root });
 	const agents = new Agents({ rooms, outside, files: new Files({ root, outside }), reel: modules.reel });
+	agents.explain = (why) => tools.explain(why);
 	const alive = async (request, response) => {
 		if (request.url !== "/alive") return false;
 		response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-		response.end(JSON.stringify({ editor: NAME, mark }));
+		response.end(JSON.stringify({ editor: NAME, mark, process: process.pid }));
 		return true;
 	};
 	const models = modelsHandler({ root });
 	const matte = matteHandler(agents);
-	const also = [alive, mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), voiceHandler(agents), speakHandler(agents), matte, models, agentHandler(agents), pagesHandler(agents, { program, packages })];
+	const also = [alive, mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), voiceHandler(agents), speakHandler(agents), matte, models, toolsHandler(tools), agentHandler(agents), pagesHandler(agents, { program, packages })];
 	const letGo = async () => {
 		await agents.finish();
 		await agents.close();
@@ -163,6 +132,9 @@ export async function start({ data, port: asked, patience = PATIENCE, program = 
 		try {
 			const web = await serve(rooms, { port, also });
 			writeFileSync(join(data, "port"), String(web.port));
+			tools.at = web.at;
+			// What the person agreed to before; without a word of theirs nothing is fetched.
+			tools.start().catch((error) => console.log(`The tools could not be fetched: ${error.message}`));
 			return {
 				at: web.at,
 				server: web.server,
@@ -227,7 +199,6 @@ async function main() {
 				endWhenIdle(editor.server, end);
 			});
 		}
-		getTools(data).catch((error) => console.log(`The tools could not be fetched: ${error.message}`));
 	} catch (error) {
 		console.error(error.stack ?? String(error));
 		if (hidden) await showTrouble(`${error.message}\n\n${log}`);

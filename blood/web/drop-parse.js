@@ -1,5 +1,11 @@
 // What is dragged out of another tab or window: a picture, the link of a video, or files.
-import { linkIn } from "./links.js";
+
+/** The text when it is one link, else null. */
+export const linkIn = (text) => (/^https?:\/\/[^\s/]+\S*$/i.test((text ?? "").trim()) ? text.trim() : null);
+
+/** Whether files are held over the page, or the kinds of text it can use. The browser tells no more until they are let go. */
+export const holdsFiles = ({ types }) => [...types].some((type) => /^files$/i.test(type));
+export const holdsLink = ({ types }) => types.includes("text/uri-list") || types.includes("text/plain");
 
 /** Sites where a picture that leads somewhere is the still of a video. */
 const VIDEOS = /(^|\.)(youtube\.com|youtu\.be|twitch\.tv|tiktok\.com|vimeo\.com|kick\.com|bilibili\.com|dailymotion\.com|streamable\.com)$/i;

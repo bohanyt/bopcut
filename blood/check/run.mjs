@@ -8,7 +8,9 @@
 //   PART=1/3     only the first of three parts of the subjects, for machines that share the work
 //   NO_GPU=1     hides WebGPU from the page, for a computer without a graphics card. The subjects of
 //                `DRAWN` below need WebGPU, and only run when they are named
-//   FILM         for `film`, `cameras`, `parts`, `motions`, `alone`, `kept` and `kept-list`: a video of 6 seconds, red, green and blue for 2 seconds each
+//   FILM         for `film`, `cameras`, `parts`, `motions`, `alone`, `kept`, `kept-list` and `visitor`: a video of 6 seconds, red, green and blue for 2 seconds each
+//   SITE         for `alone`, `kept`, `kept-list` and `visitor`: the folder of app/pack-web.mjs. Without it the
+//                files as they lie here, and `visitor` fails. SITE_UNDER is one made with `--under try`
 //   THING        for `film`: the same with a small thing going across it
 //   FACE         for `film`: the made-up face that `measure/write-film.mjs` writes
 //   CHROME_ARGS  more switches for Chrome, for example for WebGPU without a graphics card
@@ -30,7 +32,7 @@ const all = fs
 	.readdirSync(path.join(here, "subjects"))
 	.map((file) => path.basename(file, ".mjs"));
 /** Those that need WebGPU. */
-const DRAWN = ["film", "cameras", "hearing", "models", "parts", "motions", "alone", "kept", "kept-list"];
+const DRAWN = ["film", "cameras", "hearing", "models", "parts", "motions", "alone", "kept", "kept-list", "visitor"];
 const asked = process.argv.length > 2 ? process.argv.slice(2) : all.filter((name) => !DRAWN.includes(name));
 const [part, parts] = (process.env.PART ?? "1/1").split("/").map(Number);
 if (!(part >= 1 && part <= parts)) stop(`PART=${process.env.PART} is not like 1/3`);
