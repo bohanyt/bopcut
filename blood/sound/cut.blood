@@ -143,7 +143,7 @@ priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply
         // Each clip plays as many beats as bring them nearest to it.
         let least = std.f64.INFINITY
         for n in 1..33 {
-            let these = plan(how, clips, wanted, beat, n)
+            let these = plan(how, clips, wanted, beat, n.to_i64())
             let off = (length_of(these).to_seconds() - long).abs()
             if off < least - 0.001 { least = off; every = n.to_f64(); parts = these }
         }

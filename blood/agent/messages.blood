@@ -338,11 +338,11 @@ priv fn place_parts(ask: std.json.DocNode, body: [u8], p: project.Project) -> fe
     let kind = feature.text(ask, "kind")? ?? "video"
     if kind != "video" && kind != "audio" { return feature.refuses("\"parts\" are those of a video or a sound. For ${kind} send \"duration\".") }
     let on = feature.text(ask, "track")? ?? (if kind == "audio" { "new" } else { s.tracks.main.id.clone() })
-    let to: Option<timeline.Where> = if on == s.tracks.main.id { .None } else { .Some(track_named(s, on)) }
+    let lane: Option<timeline.Where> = if on == s.tracks.main.id { .None } else { .Some(track_named(s, on)) }
     let rate = feature.number(ask, "rate")? ?? 1.0
     let name = feature.text(ask, "id")? ?? ""
     let row = Row { work: p.clone(), next: time_of(ask, "start")? }
-    if to.is_some() && row.next.is_none() { row.next = .Some(tempo.Time.ZERO) }
+    if lane.is_some() && row.next.is_none() { row.next = .Some(tempo.Time.ZERO) }
     let items = list.elems()
     let i: u64 = 0
     while items.next(list) is .Some(n) {
@@ -353,11 +353,11 @@ priv fn place_parts(ask: std.json.DocNode, body: [u8], p: project.Project) -> fe
         i += 1
         // Rounded down, so that it does not play past the end of the file.
         let long = std.f64.floor(tempo.Time.seconds(to).sub(tempo.Time.seconds(from)).ticks.to_f64() / (if rate > 0.0 { rate } else { 1.0 }))
-        let one = Part { from: tempo.Time.seconds(from), duration: tempo.Time { ticks: long.to_i64() }, id: if name.is_empty() { "" } else { "${name}-${i}" }, start: row.next, to: to.clone() }
+        let one = Part { from: tempo.Time.seconds(from), duration: tempo.Time { ticks: long.to_i64() }, id: if name.is_empty() { "" } else { "${name}-${i}" }, start: row.next, to: lane.clone() }
         let said = place_one(ask, body, row.work, .Some(one))?
         if goes_on(mut row, ask, move said) is .Some(why) { return feature.refuses("Part ${i}: ${why}") }
         // The others go beside the first one.
-        if to.is_some() { if track_of_new(row.edits) is .Some(made) { to = .Some(.On(made)) } }
+        if lane.is_some() { if track_of_new(row.edits) is .Some(made) { lane = .Some(.On(made)) } }
     }
     placed(p, move row, time_of(ask, "start")?)
 }
