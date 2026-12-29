@@ -90,6 +90,8 @@ export default async function (page, check, { steps }) {
 		await tab.keyboard.type("ger");
 		equal(await window.locator(".parts p:visible").textContent(), "Nobody says that", "what nobody says");
 		await window.locator(".parts input").fill("");
+		// The lines have their places in the next frame.
+		await page.wait();
 		await page.press("id-orig", "#links");
 		equal(await times(), "0:09-0:10", "the part of one line");
 		equal(await window.locator('[name="what"]:checked').inputValue(), "part", "what is chosen");
