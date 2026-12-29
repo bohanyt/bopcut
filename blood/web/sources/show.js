@@ -2,6 +2,7 @@
 
 import { Reader, Room } from "../frame/read.js";
 import { Player } from "../player/player.js";
+import { breaks } from "./breaks.js";
 import { exportFilm } from "./export.js";
 import { savedFrame } from "./frame.js";
 import { exportGif } from "./gif.js";
@@ -479,7 +480,7 @@ export class Show {
 	}
 
 	/** Writes the film, or its sound alone, as one of the `FORMATS`: see README.md. */
-	async export({ as = "mp4", film = this.#film, from = 0, to = film.seconds, width = film.width, height = film.height, fps = film.fps, sound = true, loudness = null, ceiling = null, signal = null, progress = null, ...rest } = {}) {
+	async export({ as = "mp4", film = this.#film, from = 0, to = film.seconds, width = film.width, height = film.height, fps = film.fps, sound = true, loudness = null, ceiling = null, gently = false, signal = null, progress = null, ...rest } = {}) {
 		if (!FORMATS.includes(as)) throw Error(`A film is exported as ${FORMATS.join(", ")}, not as "${as}".`);
 		if (!(to > from)) throw Error("There is nothing to export: the film is empty there.");
 		const seconds = to - from;
@@ -488,8 +489,16 @@ export class Show {
 		const sounds = isHeard ? soundsOf(film) : null;
 		const mix = isHeard ? new Mix({ address: this.#address, sounds }) : null;
 		const notes = [];
+		// The pictures and the sound are made beside each other: each has breaks of its own.
+		const [drawing, mixing] = gently ? [breaks(), breaks()] : [];
+		const sounding = async function* (pieces) {
+			for await (const piece of pieces) {
+				yield piece;
+				await mixing?.();
+			}
+		};
 		try {
-			let heard = mix && { rate: mix.rate, render: (start, end, more) => mix.render(from + start, from + end, more) };
+			let heard = mix && { rate: mix.rate, render: (start, end, more) => sounding(mix.render(from + start, from + end, more)) };
 			// Listening to all of it first is half the work of a sound, and little of that of a film.
 			let done = 0;
 			const share = as === "wav" ? 0.5 : 0.1;
@@ -511,12 +520,15 @@ export class Show {
 				signal,
 				progress: progress && ((part) => progress(done + (1 - done) * part)),
 				// Of the canvas a VideoFrame is made on the card: nothing is copied out and in again.
-				picture: async (at) => new VideoFrame(await exact.draw(from + at), { timestamp: 0, alpha: "discard" }),
+				picture: async (at) => {
+					await drawing?.();
+					return new VideoFrame(await exact.draw(from + at), { timestamp: 0, alpha: "discard" });
+				},
 				mix: heard,
 			};
 			const made = await (as === "wav" ? exportSound(settings) : as === "gif" ? exportGif(settings) : exportFilm({ ...settings, as }));
 			made.level = heard?.level ?? null;
-			made.times = { ...exact?.times, ...made.times };
+			made.times = { ...exact?.times, ...made.times, ...(gently && { breaks: (exact ? drawing : mixing).took }) };
 			made.notes = [...[...made.notes, ...notes].map((problem) => ({ name: "", problem })), ...(exact?.sources.notes ?? []), ...(mix?.notes ?? [])];
 			return made;
 		} finally {
@@ -527,7 +539,7 @@ export class Show {
 	}
 
 	/** Looks through a file that `export` wrote with the same settings: see README.md. */
-	async look({ file, as = "mp4", film = this.#film, from = 0, to = film.seconds, fps = film.fps, sound = true, signal = null, progress = null } = {}) {
+	async look({ file, as = "mp4", film = this.#film, from = 0, to = film.seconds, fps = film.fps, sound = true, whole = false, signal = null, progress = null } = {}) {
 		if (!FORMATS.includes(as)) throw Error(`A film is exported as ${FORMATS.join(", ")}, not as "${as}".`);
 		if (!(to > from)) throw Error("There is nothing to look at: the film is empty there.");
 		// A card of its own: where the one of the export stopped drawing, this one still does.
@@ -545,6 +557,7 @@ export class Show {
 				from,
 				seconds: to - from,
 				fps,
+				whole,
 				signal,
 				progress,
 				drawn: (at) => exact.draw(from + at),

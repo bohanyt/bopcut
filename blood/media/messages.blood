@@ -21,6 +21,7 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
         "look" => looked(ask)?,
         "link" => about_link(ask)?,
         "search" => found_videos(ask)?,
+        "chat" => chat_moments(ask)?,
         "full" => full_came(ask)?,
         "plan" => plan(ask)?,
         "fetch" => fetched(ask)?,

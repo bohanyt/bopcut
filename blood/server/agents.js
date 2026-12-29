@@ -30,7 +30,7 @@ import { Links } from "./links.js";
 import { placesOfFiles } from "./places.js";
 import { loadGuides } from "./guides.js";
 import { hdrPicture } from "./hdr.js";
-import { countChat } from "./chat.js";
+import { busiest, countChat } from "./chat.js";
 import { colorsOf } from "./colors.js";
 import { behindOf } from "./behind.js";
 import { keep, known, MEASURES, rowsOf } from "./measure.js";
@@ -929,7 +929,7 @@ export class Agents {
 		// What needs the disk is looked at first: the operations themselves then run in one breath.
 		const ops = [];
 		// A page shows how far a link is and lets the person stop it: it asks again and again, and hears soon.
-		const shows = who === "page" && asked.every((op) => /^media\.(fetch|link|search|said)$/.test(op?.do));
+		const shows = who === "page" && asked.every((op) => /^media\.(fetch|link|search|said|chat)$/.test(op?.do));
 		const until = Date.now() + (shows ? Math.min(this.patience, FOR_PAGE) : this.patience);
 		try {
 			for (const op of asked) {
@@ -1528,7 +1528,7 @@ export class Agents {
 	 */
 	async #prepare(seat, project, op, until) {
 		const name = typeof op?.do === "string" ? op.do.replaceAll("-", "_") : "";
-		if (name === "media.fetch" || name === "media.link" || (name === "media.said" && op.url !== undefined)) return this.#linked(seat, project, name, op, until);
+		if (name === "media.fetch" || name === "media.link" || name === "media.chat" || (name === "media.said" && op.url !== undefined)) return this.#linked(seat, project, name, op, until);
 		if (!name) return op;
 		if (name === "habits.gather" || name === "habits.take_over") return { do: name, [REFUSED]: "Only the server does that. habits.list shows what is known." };
 		if (name === "media.full") return { do: name, [REFUSED]: "Only the server does that. Send media.fetch with the same \"url\" for the full version." };
@@ -1665,10 +1665,10 @@ export class Agents {
 
 	/**
 	 * An operation about a link, with what the site answered: `media.link` gets what the link is,
-	 * `media.said` the words of its captions, and `media.fetch` the id of the file it became.
+	 * `media.said` the words of its captions, `media.chat` the busiest moments of its chat, and `media.fetch` the id of the file it became.
 	 */
 	async #linked(seat, project, name, op, until) {
-		const { link: _, words: _w, media: _m, ...fields } = op;
+		const { link: _, words: _w, media: _m, busy: _b, ...fields } = op;
 		try {
 			if (typeof fields.url !== "string" || !fields.url.trim()) return { ...fields, do: name };
 			const kept = this.outside.kept(project, "media") ?? {};
@@ -1681,6 +1681,11 @@ export class Agents {
 				const language = typeof wish.language === "string" ? wish.language : undefined;
 				const { words } = await this.#inTime(`words ${url} ${language ?? ""}`, until, (how) => this.links.words(url, language, how), { holds: 600000 });
 				return { ...fields, do: name, words };
+			}
+			if (name === "media.chat") {
+				const chat = await this.#inTime(`chat ${url}`, until, (how) => this.links.chat(url, how), { holds: 600000, says: "being fetched" });
+				if (!chat) throw new Refusal("call", "This video has no chat to read: only a stream that is over may have one.");
+				return { ...fields, do: name, busy: busiest(chat) };
 			}
 			first = seat.message("media.plan", { ...wish, kept });
 			if (!first.ok) throw new Refusal("call", first.why);

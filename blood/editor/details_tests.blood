@@ -84,6 +84,23 @@ test "a dropped model is a clip of the package model, and knows what is in its f
     assert p.app.panels.any({ one => one.place == "settings" && one.feature == "model" })
 }
 
+test "a model that was seen from a side goes in turned to it, with its animation, as one step" {
+    let p = open()
+    let fox = "{\"id\":\"fox\",\"name\":\"fox.glb\",\"len\":600000,\"first\":0,\"count\":0}"
+    p.drop_with(7, "fox.glb", 0.0, 0.0, 4)
+    p.tell("{\"kind\":\"seen\",\"ticket\":7,\"x\":0,\"y\":-90,\"animation\":\"walk\",\"still\":-1}")
+    p.opened(7, "model", fox)
+    let id = p.picked()
+    assert p.app.scene().clip(id) is .Some(c) && c.params.number("rotationY") == .Some(-90.0) && c.params.get_view("rotationX").is_none()
+    assert p.app.scene().clip(id) is .Some(c) && c.params.text("modelAnimationName") == .Some("walk") && c.params.text("modelAnimationLoop") == .Some("loop") && c.params.get_view("modelAnimation").is_none()
+    p.tool("undo")
+    assert p.app.clips == 10
+    p.drop_with(8, "fox.glb", 0.0, 0.0, 5)
+    p.tell("{\"kind\":\"seen\",\"ticket\":8,\"x\":15,\"y\":0,\"animation\":\"walk\",\"still\":0.5}")
+    p.opened(8, "model", fox)
+    assert p.app.scene().clip(p.picked()) is .Some(c) && c.params.number("rotationX") == .Some(15.0) && c.params.text("modelAnimation") == .Some("still") && c.params.number("modelAnimationStart") == .Some(0.5)
+}
+
 /// What the only selected clip leaves out before, how long it plays, and what it leaves out after.
 fn Page.trims(p: Page) -> (i64, i64, i64) {
     let c = p.app.only_picked() ?? return (-1, -1, -1)

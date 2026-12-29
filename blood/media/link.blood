@@ -213,7 +213,7 @@ priv fn fetched(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } 
 }
 
 /// What a link is, without fetching it. The server puts what the site says into `"link"`. For a page (`"person"`) the
-/// title, who made it and what a running stream can give are values of their own.
+/// title, who made it, what a running stream can give and whether there are captions and a chat are values of their own.
 priv fn about_link(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
     let site = ask.get("link") ?? return feature.refuses(NO_LINK)
     let title = feature.text(site, "title")? ?? ""
@@ -237,8 +237,46 @@ priv fn about_link(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong
         let whole = if long > LONGEST { " Fetch a part of it with \"start\" and \"end\", ${clock(LONGEST)} at most." } else { "" }
         lines.push("${feature.quoted(title)}${by}${length}.${whole}")
         let captions: Vec<str> = feature.texts(site, "captions")? ?? []
+        if person { v.flag("captions", !captions.is_empty()) }
         lines.push(if captions.is_empty() { "No captions: what is said is not known." } else { "Captions: ${std.text.join(captions, ", ")}. media.said with this \"url\" shows what is said, \"find\" looks for words." })
+        let chat = feature.flag(site, "chat")? ?? false
+        if person { v.flag("chat", chat) }
+        if chat { lines.push("Its chat was kept: media.chat shows where the most people wrote at once.") }
     }
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+/// `media.chat`: where the most people wrote at once in the chat of a stream that is over, and what. The server reads the
+/// chat and puts it into `"busy"` as `[{"from","to","people","said":["wow"]}]`, without a name of anybody who wrote.
+priv fn chat_moments(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
+    let busy = ask.get("busy") ?? return feature.refuses(NO_LINK)
+    let person = feature.flag(ask, "person")? ?? false
+    let lines: Vec<str> = []
+    let rows: Vec<str> = []
+    if busy.is_array() {
+        let items = busy.elems()
+        while items.next(busy) is .Some(x) {
+            let from = feature.number(x, "from")? ?? continue
+            let to = feature.number(x, "to")? ?? from
+            let people = feature.number(x, "people")? ?? 0.0
+            let said: Vec<str> = feature.texts(x, "said")? ?? []
+            let texts: Vec<str> = [feature.quoted(one) for one in said]
+            let row = feature.Values.new()
+            row.number("from", from)
+            row.number("to", to)
+            row.number("people", people)
+            row.json("said", "[${std.text.join(texts, ",")}]")
+            rows.push(row.done())
+            lines.push("${num(from)}-${num(to)} ${num(people)} people: ${std.text.join(texts, ", ")}")
+        }
+    }
+    let v = feature.Values.new()
+    v.count("moments", lines.len())
+    if person {
+        v.json("busy", "[${std.text.join(rows, ",")}]")
+        return feature.says(v)
+    }
+    lines.push(if lines.is_empty() { "The chat was calm: never three people at once." } else { "People write after they saw it: fetch from 25 s before." })
     .Says { values: v.done(), text: std.text.join(lines, "\n") }
 }
 

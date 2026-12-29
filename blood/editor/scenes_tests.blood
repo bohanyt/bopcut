@@ -69,3 +69,12 @@ test "a scene in itself can't be opened again" {
     p.app.enter("c1")
     assert p.app.path.len() == 1 && p.app.plays().is_empty()
 }
+
+test "the page opens a cut that it just made, and one that is not there changes nothing" {
+    let one = track_json("m", "", "video", [clip_json(1, "one", video("m1"), 0, 4000)])
+    let p = open_with(project_json("s", [scene_json("s", "First", "\"isMain\":true,", [], one, []), scene_json("t", "Second", "", [], track_json("n", "", "video", []), [])]))
+    p.tell("{\"kind\":\"openCut\",\"scene\":\"gone\"}")
+    assert p.app.scene().id == "s" && p.app.clips == 1
+    p.tell("{\"kind\":\"openCut\",\"scene\":\"t\"}")
+    assert p.app.scene().id == "t" && p.app.clips == 0 && p.app.path.len() == 1
+}

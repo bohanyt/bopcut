@@ -143,6 +143,19 @@ try {
 		t.check(!failure && /webm/.test(made.type) && Number(picture?.nb_read_frames) === 90 && picture.width === 640 && voice?.codec_name === "opus", "a WebM has all pictures and the sound", `${failure ?? ""} ${made?.type}, ${picture?.nb_read_frames} pictures of ${picture?.codec_name}, ${voice?.codec_name}, ${JSON.stringify(made?.notes)}`);
 	});
 
+	await part("gently", async () => {
+		for (const as of ["webm", "wav"]) {
+			const plain = await ask("write", { as, name: `plain-${as}.${as}` });
+			const { made, failure, isRising, ms } = await ask("write", { as, name: `gently.${as}`, gently: true });
+			const share = made?.times.breaks / ms;
+			// A short sound is written faster than a stretch of work ends, and needs no break.
+			const least = plain.ms > 500 ? 0.2 : -1;
+			t.check(!failure && isRising && made.frames === plain.made.frames && made.bytes > 0 && share > least && share < 0.56 && plain.made.times.breaks === undefined, `a ${as} that leaves the computer usable has breaks, up to as long as the work`, `${failure ?? ""} ${n(share * 100, 0)} % of ${n(ms / 1000, 1)} s, ${n(plain.ms / 1000, 1)} s without`);
+		}
+		t.check(Number(probe("gently.webm").streams.find((one) => one.codec_type === "video")?.nb_read_frames) === 90, "and every picture is in it");
+		t.check(fs.readFileSync(out("gently.wav")).equals(fs.readFileSync(out("plain-wav.wav"))), "and every sample");
+	});
+
 	await part("loudness", async () => {
 		await ask("change", project({ audio: [track("t3", clip("tone", "long.wav", 3, 70))] }));
 		const tone = await ask("write", { as: "wav", name: "tone.wav", loudness: -14, ceiling: -1 });

@@ -87,6 +87,13 @@ test "an agent's edits leave alone what is a person's, until it is let go" {
     assert marks(after(s, release(s, ["a"], .Some(["params.opacity"]))?)?) == "a: start"
     assert marks(after(s, release(s, ["a", "b"], .None)?)?) == ""
     assert release(s, ["b"], .None)?.is_empty()
+    assert is_kept(s.tracks.main.clips[0])
+    let free = after(s, release(s, ["a"], .None)?)?
+    assert free.clip("a") is .Some(c) && !is_kept(c)
+    // A clip that no agent named is nobody's to keep, whatever stands on it.
+    let own = s.tracks.main.clips[0].clone()
+    own.agent_id = .None
+    assert !is_kept(own)
 }
 
 priv fn span_of(s: project.Scene, id: str) -> str { if s.clip(id) is .Some(c) { "${show(c.start)}-${show(c.end())}" } else { "" } }

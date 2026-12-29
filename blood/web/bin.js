@@ -1,10 +1,11 @@
 // The panel of the project's files. The page fills it by itself: the files are the page's and the
 // server's, not the project's. It is drawn like every panel (panel.js).
-import { ready, send } from "./bridge.js";
+import { ready, send, wake } from "./bridge.js";
 import { bringFromFolder, canOpenFolders, folderParts, goInto, isInFolder, openFolderHere } from "./folders.js";
 import { media, SECOND } from "./media.js";
 import { bringPicture, openLinks } from "./links.js";
 import { isPicture } from "./drop-parse.js";
+import { openModel } from "./model-view.js";
 import { FOR_SERVER } from "./open-file.js";
 import { cannotOpen, isProjectFile, isShared, openProjectFile, takeIn } from "./projects.js";
 import { findAgain } from "./tile-menu.js";
@@ -23,6 +24,10 @@ export const newDrop = () => nextDrop++;
 /** Before the key of a file that is opened to pick a part of it. */
 const OPEN = "open ";
 
+/** The key of the button that leaves only 3D models in the bin, and whether it is pressed. */
+const ONLY_3D = "only 3d";
+let only3d = false;
+
 /** With more files than this there is a field to look for one. */
 const MANY = 12;
 
@@ -37,7 +42,11 @@ const clock = (seconds) => {
 
 /** What is in the bin, as parts. `words` are `Laid.bin_words`. */
 export function binParts([bring, , hint, missing]) {
-	const files = media.all().filter(({ role }) => !role);
+	const all = media.all().filter(({ role }) => !role);
+	const hasModels = all.some(({ what }) => what === "model");
+	// In another project all files are shown again.
+	if (!hasModels) only3d = false;
+	const files = only3d ? all.filter(({ what }) => what === "model") : all;
 	const tiles = files.map(({ what, info }) => ({
 		kind: "tile",
 		key: info.id,
@@ -46,14 +55,15 @@ export function binParts([bring, , hint, missing]) {
 		media: info.id,
 		// A font has no place on the timeline.
 		drag: what !== "font",
-		...((what === "video" || what === "sound") && { twice: `${OPEN}${info.id}` }),
+		...(["video", "sound", "model"].includes(what) && { twice: `${OPEN}${info.id}` }),
 	}));
-	for (const { id, name } of media.gone)
+	for (const { id, name } of only3d ? [] : media.gone)
 		tiles.push({ kind: "tile", key: id, label: name, side: missing, media: id, on: isShared() });
 	const parts = [{ kind: "button", key: "import", label: bring }];
 	if (canOpenFolders()) parts.push({ kind: "button", key: "folder", label: say("Open folder", "Buka folder") });
 	if (isShared()) parts.push({ kind: "field", key: "link", label: "Link", side: "" });
-	const inFolders = folderParts();
+	if (hasModels) parts.push({ kind: "button", key: ONLY_3D, label: "3D", side: only3d ? "now" : "" });
+	const inFolders = folderParts(only3d);
 	if (tiles.length + inFolders.length > MANY) parts.push({ kind: "search", key: "search", label: say("Search", "Cari") });
 	if (tiles.length) parts.push(...tiles);
 	else if (!inFolders.length) parts.push({ kind: "text", key: "hint", label: hint, side: "empty" });
@@ -74,8 +84,12 @@ export async function binDid({ does, key, text }) {
 	const gone = media.gone.find(({ id }) => id === key);
 	if (key === "import") chooseFiles();
 	else if (key === "folder") openFolderHere().catch((error) => note(error.message));
-	else if (gone) findAgain(gone);
-	else if (key.startsWith(OPEN)) openTrimmer(key.slice(OPEN.length)).catch((error) => note(error.message));
+	else if (key === ONLY_3D) {
+		only3d = !only3d;
+		media.changes++;
+		wake();
+	} else if (gone) findAgain(gone);
+	else if (key.startsWith(OPEN)) lookAt(key.slice(OPEN.length)).catch((error) => note(error.message));
 	else if (await goInto(key)) return;
 	// A table of colors goes on the selected clips, as a press in the panel of the looks does.
 	else if (media.get(key)?.what === "lut") onSelected("looks", "press", `lut:${key}`);
@@ -83,6 +97,12 @@ export async function binDid({ does, key, text }) {
 	else if (media.get(key)?.what === "font") onSelected("text", "typed", "font", media.get(key).font.family);
 	// Pictures go after the end of the main track, sound to the playhead.
 	else placeFile(key, 0, 0, newDrop());
+}
+
+/** Opens a file before it is placed. What one of a folder is, is known once it is in the project. */
+async function lookAt(key) {
+	const id = isInFolder(key) ? await bringFromFolder(key) : key;
+	return media.get(id)?.what === "model" ? openModel(id) : openTrimmer(id);
 }
 
 function chooseFiles() {
@@ -114,9 +134,9 @@ export const takeTicket = () => nextTicket++;
 
 /**
  * Puts a file of the bin on the timeline: at this point of the window, or with the others of `drop`. `part`: only these
- * seconds of it, `[from, to]`.
+ * seconds of it, `[from, to]`. `seen`: a 3D model from this side, `{ x, y, animation, still }`, see `News.Seen`.
  */
-export async function placeFile(id, x, y, drop = 0, part = null) {
+export async function placeFile(id, x, y, drop = 0, part = null, seen = null) {
 	if (isInFolder(id)) {
 		try {
 			id = await bringFromFolder(id);
@@ -134,6 +154,7 @@ export async function placeFile(id, x, y, drop = 0, part = null) {
 	const ticket = takeTicket();
 	send({ kind: "dropped", ticket, name: file.info.name, x, y, drop });
 	if (part) send({ kind: "part", ticket, from: Math.round(part[0] * SECOND), to: Math.round(part[1] * SECOND) });
+	if (seen) send({ kind: "seen", ticket, ...seen });
 	if (file.what === "model") {
 		const { shapeOf } = await import("./shape.js");
 		// Without it the clip only does not know the names in the file.

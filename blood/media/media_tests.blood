@@ -122,6 +122,8 @@ test "what is said reads as lines with their seconds, and a pause or the end of 
     assert send("said", "${open}\"from\":5,\"to\":2,${talk}${close}") == r#""to" is before "from". Send seconds of the file, as "from":10,"to":40."#
     assert send("said", "${open}\"find\":\" Look\",${talk}${close}") == "{\"lines\":1}\n3.5-4.2 look here"
     assert send("said", "${open}\"find\":\"cat\",${talk}${close}").starts_with("{\"lines\":0}\nNobody says \"cat\" there.")
+    assert send("said", "${open}\"person\":true,${talk}${close}") == r#"{"lines":3,"said":[[0.5,1.4,"So this works."],[1.5,2.1,"Then wait"],[3.5,4.2,"look here"]]}"#
+    assert send("said", "${open}\"person\":true,\"words\":[]${close}") == r#"{"lines":0,"said":[]}"#
     assert send("said", "{}") == r#"Whose words? Send "media" with the id of a file, "clip", or "url" with a link: media.list marks the files that have words."#
 }
 
@@ -308,6 +310,8 @@ test "what a link is, in a line or two" {
     assert send("link", r#"{"link":{"title":"Now","live":true,"long":30}}"#) == "{\"live\":true}\n\"Now\", a stream that still runs. media.fetch takes \"last\":60 for its last minute, 30 at most."
     // A page has the title and the rest as values.
     assert send("link", r#"{"person":true,"link":{"title":"Now","channel":"Ann","live":true,"from":100,"to":3700,"long":3600}}"#).starts_with(r#"{"title":"Now","by":"Ann","from":100,"to":3700,"long":3600,"live":true}"#)
+    assert send("link", r#"{"person":true,"link":{"title":"Short","duration":61}}"#).starts_with(r#"{"title":"Short","duration":61,"captions":false,"chat":false}"#)
+    assert send("link", r#"{"person":true,"link":{"title":"Short","captions":["en"],"chat":true}}"#) == "{\"title\":\"Short\",\"captions\":true,\"chat\":true}\n\"Short\".\nCaptions: en. media.said with this \"url\" shows what is said, \"find\" looks for words.\nIts chat was kept: media.chat shows where the most people wrote at once."
     assert send("link", "{}") == r#""url" is missing: the link of the video, as "url":"https://example.com/watch?v=1"."#
 }
 
@@ -349,6 +353,16 @@ test "a file in the settings of a light or of an effect is used too" {
     let bin = r#"{"media":"street","kept":{"files":[{"id":"street","name":"street.hdr","path":"/street.hdr","kind":"image"}]}}"#
     assert ask_of(p, "remove", bin) == r#"The file "street" is played by sun. Delete those clips first, or leave the file."#
     assert ask_of(p, "lost", "{}").contains(r#"{"id":"street","name":"Around light","kind":"image"}"#)
+}
+
+test "the busiest moments of a chat: lines for an agent, values for a page" {
+    let busy = r#""busy":[{"from":61,"to":64,"people":3,"said":["wow","what, a \"goal\""]},{"to":9},{"from":400,"to":401,"people":4,"said":[]}]"#
+    let open = "{"
+    let close = "}"
+    assert send("chat", "${open}${busy}${close}") == "{\"moments\":2}\n61-64 3 people: \"wow\", \"what, a \\\"goal\\\"\"\n400-401 4 people: \nPeople write after they saw it: fetch from 25 s before."
+    assert send("chat", "${open}\"person\":true,${busy}${close}") == r#"{"moments":2,"busy":[{"from":61,"to":64,"people":3,"said":["wow","what, a \"goal\""]},{"from":400,"to":401,"people":4,"said":[]}]}"#
+    assert send("chat", r#"{"busy":[]}"#) == "{\"moments\":0}\nThe chat was calm: never three people at once."
+    assert send("chat", "{}") == r#""url" is missing: the link of the video, as "url":"https://example.com/watch?v=1"."#
 }
 
 /// A small copy of a video from a link, as the server keeps it.

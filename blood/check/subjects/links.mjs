@@ -5,7 +5,7 @@ import { SAMPLE } from "../lib/project.mjs";
 
 const SITE = "https://videos.test";
 
-export const seconds = 180;
+export const seconds = 240;
 
 export default async function (page, check, { steps }) {
 	if (!steps) {
@@ -77,6 +77,68 @@ export default async function (page, check, { steps }) {
 		if (Math.abs(clip.x - 952) > 2) throw Error(`the clip is at ${clip.x} (${await note()})`);
 	});
 
+	await check("a part is picked by what is said: a search, a press, and Shift for all up to another line", async () => {
+		const times = () => tab.evaluate(() => ["from", "to"].map((name) => document.querySelector(`#links [name="${name}"]`).value).join("-"));
+		const lines = () => window.locator(".parts li button:visible .label").allTextContents();
+		await pastes(`${SITE}/long`, "Big: day?");
+		await page.press("Read what is said", "#links");
+		await window.locator(".parts li button").first().waitFor({ timeout: 15000 });
+		equal((await lines()).join("; "), "The big goal; id-orig", "what is said");
+		// The search has the focus. Every word counts, in any order.
+		await tab.keyboard.type("goal BIG");
+		equal((await lines()).join("; "), "The big goal", "what was looked for");
+		await tab.keyboard.type("ger");
+		equal(await window.locator(".parts p:visible").textContent(), "Nobody says that", "what nobody says");
+		await window.locator(".parts input").fill("");
+		// The lines have their places in the next frame.
+		await page.wait();
+		await page.press("id-orig", "#links");
+		equal(await times(), "0:09-0:10", "the part of one line");
+		equal(await window.locator('[name="what"]:checked').inputValue(), "part", "what is chosen");
+		await window.locator(".parts li button").first().click({ modifiers: ["Shift"] });
+		equal(await times(), "0:01-0:10", "the part up to another line");
+		equal(await window.locator('.parts [aria-pressed="true"]').count(), 2, "lines that are marked");
+		await page.look("said");
+		// The same with the keys: Enter in the search goes to the lines and fetches nothing.
+		await window.locator(".parts input").focus();
+		await page.key("Enter");
+		await page.key("Enter");
+		equal(await times(), "0:01-0:03", "the first line, by Enter");
+		await page.key("Shift+ArrowDown");
+		equal(await times(), "0:01-0:10", "with the next one, by Shift and an arrow");
+		await page.key("Tab");
+		equal(await tab.evaluate(() => document.activeElement.name), "what", "where Tab goes from the lines");
+		await page.press("Fetch", "#links");
+		await arrived("Big_ day_ 1-10");
+		equal((await files("Big_ day_ 1-10")).length, 1, "files of this part");
+	});
+
+	await check("a part is picked where most people wrote in the chat, from 25 seconds before", async () => {
+		await pastes(`${SITE}/long`, "Big: day?");
+		await page.press("Read what is said", "#links");
+		await window.locator(".parts input").waitFor({ timeout: 15000 });
+		// The one list takes the place of the other.
+		await page.press("Busiest chat moments", "#links");
+		const moment = window.locator('.parts ul[aria-label="Busiest chat moments"] button');
+		await moment.waitFor({ timeout: 15000 });
+		equal(await window.locator(".parts input").count(), 0, "searches of the list before");
+		equal((await moment.locator("span").allTextContents()).join("; "), "1:01; Wow · what a goal; 3 people", "when, what they wrote, and how many");
+		equal(await tab.evaluate(() => document.activeElement.closest(".parts") !== null), true, "the list has the focus");
+		await page.key("Enter");
+		equal(await window.locator('[name="from"]').inputValue(), "0:36", "where the part begins");
+		equal(await window.locator('[name="to"]').inputValue(), "1:04", "where it ends");
+		await page.look("chat");
+		await page.press("Fetch", "#links");
+		await arrived("Big_ day_ 36-64");
+	});
+
+	await check("a video without captions says so", async () => {
+		await pastes(`${SITE}/clip`, "Clip");
+		equal(await window.locator(".ways").textContent(), "This video has no captions to read", "what it says");
+		equal(await window.locator(".ways button").count(), 0, "ways to look for a part");
+		await page.key("Escape");
+	});
+
 	await check("one dropped on the bin stays there", async () => {
 		const box = await tab.locator("#bin").boundingBox();
 		await page.dropLink(box.x + box.width / 2, box.y + box.height - 20, `${SITE}/long`);
@@ -146,6 +208,24 @@ export default async function (page, check, { steps }) {
 		page.pictures("window", "#links", async () => {
 			await tab.evaluate(() => document.getElementById("surface").focus());
 			await pastes(`${SITE}/clip`, "Clip");
+		}),
+	);
+
+	await check("what is said, in both languages and sizes", () =>
+		page.pictures("said", "#links", async (say) => {
+			await tab.evaluate(() => document.getElementById("surface").focus());
+			await pastes(`${SITE}/long`, "Big: day?");
+			await page.press(say("Read what is said", "Baca yang diucapkan"), "#links");
+			await window.locator(".parts li button").nth(1).click();
+		}),
+	);
+
+	await check("the moments of a chat, in both languages and sizes", () =>
+		page.pictures("chat", "#links", async (say) => {
+			await tab.evaluate(() => document.getElementById("surface").focus());
+			await pastes(`${SITE}/long`, "Big: day?");
+			await page.press(say("Busiest chat moments", "Momen chat teramai"), "#links");
+			await window.locator(".parts li button").first().click();
 		}),
 	);
 

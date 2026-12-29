@@ -24,6 +24,9 @@ const HEARD = 0.01;
 const PIECE = 0.05;
 /** At most so many stretches are looked at again, the longest first, and so many moments spread over the film. */
 const STRETCHES = 60;
+/** With `whole`, so many pictures at most are looked at one after the other, no closer than this; and stretches that were meant black or silent are told from this length on. Seconds. */
+const [EACH, CLOSE] = [4000, 0.25];
+const MEANT = { dark: 0.5, quiet: 1 };
 const SPREAD = 24;
 
 const wait = () => globalThis.scheduler?.yield?.() ?? new Promise((done) => setTimeout(done));
@@ -153,8 +156,10 @@ function stretches(list, is) {
  * `file` is a Blob, the handle of a file, bytes, or an address. `drawn(second)` answers the picture of the timeline that
  * the file should show then, `mixed(from, to)` its sound as AudioBuffers, `isHeard(from, to)` whether there is any; all
  * count from the start of the exported part, which begins at `from` of the timeline. Answers `{ ok, found, lines, … }`.
+ * `whole`: a person asked for it. It goes through the film from end to end, and tells of black and silence that the
+ * timeline has too, as `dark` and `quiet`.
  */
-export async function lookThrough({ file, as = "mp4", from = 0, seconds, fps, drawn, mixed = null, isHeard = () => false, signal = null, progress = null }) {
+export async function lookThrough({ file, as = "mp4", from = 0, seconds, fps, drawn, mixed = null, isHeard = () => false, whole = false, signal = null, progress = null }) {
 	const began = performance.now();
 	const found = [];
 	const stop = () => {
@@ -223,6 +228,7 @@ export async function lookThrough({ file, as = "mp4", from = 0, seconds, fps, dr
 		const little = 40 + video.width * video.height * 0.0004;
 		const times = new Set([0, lastAt]);
 		for (const one of sizes) if (one.isKey && one.at <= lastAt + 1e-6) times.add(Math.max(0, one.at));
+		if (whole) for (let at = 0; at < lastAt; at += Math.max(CLOSE, lastAt / EACH)) times.add(Math.round(at * fps) / fps);
 		const quiet = stretches(sizes, (one) => one.size < little)
 			.map(([a, b]) => [Math.max(0, a - 1), b])
 			.filter(([a, b]) => sizes[b].at - sizes[a].at >= BLACK)
@@ -316,6 +322,7 @@ export async function lookThrough({ file, as = "mp4", from = 0, seconds, fps, dr
 		for (const [a, b] of black) {
 			const there = await odd(a, b, async (at) => !isBlack(await should(at)) && (await own(at, isBlack)));
 			if (there && there[1] - there[0] >= BLACK / 2) say("black", ...there, `${place(...there)} the video is black, and the timeline has a picture there.`);
+			else if (whole && b - a >= MEANT.dark) say("dark", a, b, `${place(a, b)} the video is black, as the timeline is.`);
 			share(0.45 + (0.1 * ++done) / black.length);
 		}
 		const still = longest(
@@ -351,6 +358,7 @@ export async function lookThrough({ file, as = "mp4", from = 0, seconds, fps, dr
 		if (!track) {
 			const there = await missed(0, seconds);
 			if (there) say("no-sound", 0, seconds, `The file has no sound, and the timeline has some from ${clock(from + there[0])} on.`);
+			else if (whole) say("quiet", 0, seconds, "The file has no sound, as the timeline has none.");
 			return;
 		}
 		const pieces = [];
@@ -395,6 +403,7 @@ export async function lookThrough({ file, as = "mp4", from = 0, seconds, fps, dr
 		for (const [a, b] of silent) {
 			const there = await missed(a, b);
 			if (there) say("silent", ...there, `${place(...there)} there is no sound, and the timeline has some there.`);
+			else if (whole && b - a >= MEANT.quiet) say("quiet", a, b, `${place(a, b)} there is no sound, as on the timeline.`);
 			share(0.9 + (0.1 * ++done) / silent.length);
 		}
 	}

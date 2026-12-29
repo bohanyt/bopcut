@@ -8,6 +8,7 @@ import http from "node:http";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Agents } from "../agents.js";
+import { busiest, chatOf } from "../chat.js";
 import { ffmpegStill, Files } from "../files.js";
 import { serve } from "../http.js";
 import { Links, wordsOf } from "../links.js";
@@ -137,7 +138,7 @@ test("a part of a video by what is said in it: found, fetched once, and placed",
 	const { root, ask, bin, calls } = await start(t);
 	await ask({ do: "new", name: "Film" });
 	const url = `${SITE}/long?t=5`;
-	assert.equal(await ask({ do: "media.link", url }), '1 media.link: ok duration=3725.5\n"Big: day?" by "Ann", 1:02:05 long. Fetch a part of it with "start" and "end", 30:00 at most.\nCaptions: en, auto id. media.said with this "url" shows what is said, "find" looks for words.');
+	assert.equal(await ask({ do: "media.link", url }), '1 media.link: ok duration=3725.5\n"Big: day?" by "Ann", 1:02:05 long. Fetch a part of it with "start" and "end", 30:00 at most.\nCaptions: en, auto id. media.said with this "url" shows what is said, "find" looks for words.\nIts chat was kept: media.chat shows where the most people wrote at once.');
 	assert.equal(await ask({ do: "media.said", url, find: "GOAL" }), "1 media.said: ok lines=1\n1-3 The big goal");
 	assert.equal(await ask({ do: "media.said", url, from: 5 }), "1 media.said: ok lines=1\n9-10 id-orig");
 	assert.equal(await ask({ do: "media.said", url, from: 5, language: "en" }), "1 media.said: ok lines=1\n9-10 en");
@@ -335,7 +336,42 @@ test("videos by words: what they are and where, and nothing is fetched", TIME, a
 	const web = await serve(rooms, { also: [mediaHandler(agents)] });
 	t.after(() => web.close());
 	const got = await (await fetch(`${web.at}/media/film`, { method: "POST", body: JSON.stringify({ do: "search", query: "rain", person: true }) })).json();
+	const said = await (await fetch(`${web.at}/media/film`, { method: "POST", body: JSON.stringify({ do: "said", url: `${SITE}/long`, person: true }) })).json();
+	assert.deepEqual(said, { ok: true, lines: 2, said: [[1, 3, "The big goal"], [9, 10, "id-orig"]] }, "all that is said, for a page to pick from");
 	assert.deepEqual(got.finding.results[0], { url: `${SITE}/song`, name: "Rain song", seconds: 2, by: "Ann", views: 1200, preview: "https://videos.test/small.jpg" });
+});
+
+test("where the most people wrote at once, without a name of anybody", TIME, async (t) => {
+	const line = (seconds, who, text) => JSON.stringify({ replayChatItemAction: { videoOffsetTimeMsec: String(seconds * 1000), actions: [{ addChatItemAction: { item: { liveChatTextMessageRenderer: { message: { runs: [{ text }] }, authorName: { simpleText: "Somebody" }, authorExternalChannelId: who } } } }] } });
+	const flood = (at, many, text) => Array.from({ length: many }, (_, i) => line(at + i / many, `w${i}`, text(i)));
+	const chat = await chatOf([
+		// One who writes a lot is one, and a prize is no moment.
+		...Array.from({ length: 30 }, (_, i) => line(10 + i / 10, "same", `again ${i}`)),
+		...flood(200, 20, () => "!join"),
+		...flood(300, 5, (i) => (i < 2 ? "@some.body LOL" : `text ${i} ${"long ".repeat(20)}`)),
+		...flood(330, 4, () => "too near"),
+		...flood(500, 8, (i) => (i % 2 ? "Wow" : "wow")),
+	]);
+	assert.deepEqual(busiest(chat), [
+		{ from: 500, to: 501, people: 8, said: ["wow"] },
+		{ from: 300, to: 301, people: 5, said: ["LOL", ...[2, 3].map((i) => `${`text ${i} ${"long ".repeat(20)}`.slice(0, 60)}…`)] },
+	]);
+	assert.deepEqual(busiest([]), []);
+	assert.equal(busiest(Array.from({ length: 60 }, (_, i) => [Math.floor(i / 3) * 100, i, "ok"])).length, 12, "no more than this");
+
+	const { agents, rooms, ask, bin, calls } = await start(t);
+	await ask({ do: "new", name: "Film" });
+	const told = await ask({ do: "media.chat", url: `${SITE}/long?t=5` });
+	assert.equal(told, '1 media.chat: ok moments=1\n61-64 3 people: "Wow", "what a goal"\nPeople write after they saw it: fetch from 25 s before.');
+	const count = calls().length;
+	const web = await serve(rooms, { also: [mediaHandler(agents)] });
+	t.after(() => web.close());
+	const got = await (await fetch(`${web.at}/media/film`, { method: "POST", body: JSON.stringify({ do: "chat", url: `${SITE}/long`, person: true, busy: [{ from: 1 }] }) })).json();
+	assert.deepEqual(got, { ok: true, moments: 1, busy: [{ from: 61, to: 64, people: 3, said: ["Wow", "what a goal"] }] });
+	assert.equal(calls().length, count, "it is not asked for twice");
+	assert.match(await ask({ do: "media.chat", url: `${SITE}/clip` }), /This video has no chat to read/);
+	assert.match(await ask({ do: "media.chat" }), /"url" is missing/);
+	assert.equal(bin().length, 0);
 });
 
 test("how much was written in the chat of a stream comes with a message that wants it, by the seconds of the file", TIME, async (t) => {

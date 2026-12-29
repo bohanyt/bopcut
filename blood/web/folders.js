@@ -4,7 +4,7 @@ import { media } from "./media.js";
 import { askMedia, folderAddress } from "./projects.js";
 import { say } from "./words.js";
 
-const SIGNS = { folder: "folder", video: "film", audio: "sound", image: "image" };
+const SIGNS = { folder: "folder", video: "film", audio: "sound", image: "image", model: "model" };
 /** The keys of the tiles: a file, and a folder that is gone into or out of. */
 const FILE = "at:";
 const INTO = "into:";
@@ -60,14 +60,16 @@ export async function closeFolder(path) {
 	await lookInFolders();
 }
 
-export function folderParts() {
+/** `only3d`: of the files only 3D models. */
+export function folderParts(only3d = false) {
 	if (!canOpenFolders()) return [];
-	return opened.flatMap(({ path, name, inside, entries, more }) => {
+	return opened.flatMap(({ path, name, inside, entries: all, more }) => {
+		const entries = only3d ? all.filter(({ kind }) => kind === "folder" || kind === "model") : all;
 		const parts = [{ kind: "more", key: `folder ${path}`, label: name, side: "open" }];
 		if (inside !== path) parts.push({ kind: "tile", key: `${INTO}${path}|${above(inside)}`, label: say("Back", "Kembali"), draws: "back" });
 		for (const { name, path: at, kind } of entries) {
 			const isFolder = kind === "folder";
-			parts.push({ kind: "tile", key: isFolder ? `${INTO}${path}|${at}` : `${FILE}${at}`, label: name, draws: SIGNS[kind], drag: !isFolder, ...((kind === "video" || kind === "audio") && { twice: `open ${FILE}${at}` }) });
+			parts.push({ kind: "tile", key: isFolder ? `${INTO}${path}|${at}` : `${FILE}${at}`, label: name, draws: SIGNS[kind], drag: !isFolder, ...(["video", "audio", "model"].includes(kind) && { twice: `open ${FILE}${at}` }) });
 		}
 		if (!entries.length) parts.push({ kind: "text", key: `none ${path}`, label: say("Nothing here", "Kosong") });
 		if (more) parts.push({ kind: "text", key: `more ${path}`, label: say(`${more} more`, `${more} lagi`) });

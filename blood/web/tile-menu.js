@@ -3,6 +3,7 @@ import { send } from "./bridge.js";
 import { closeFolder } from "./folders.js";
 import { media } from "./media.js";
 import { askMedia, isShared } from "./projects.js";
+import { openModel } from "./model-view.js";
 import { openTrimmer } from "./trimmer.js";
 import { say } from "./words.js";
 
@@ -41,6 +42,7 @@ export function tileMenus(bin) {
 function itemsOf(tile, key) {
 	const there = media.get(key);
 	const picks = there?.url && ["video", "sound"].includes(there.what) ? [[say("Pick a part", "Ambil sebagian"), () => openTrimmer(key).catch((error) => note(error.message))]] : [];
+	if (there?.what === "model") picks.push([say("View 3D model", "Lihat model 3D"), () => openModel(key).catch((error) => note(error.message))]);
 	// The rest is the server's to do.
 	if (!isShared()) return picks;
 	const folder = /^folder (.*)$/s.exec(key)?.[1];
