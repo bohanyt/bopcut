@@ -162,10 +162,18 @@ jobs:
           if-no-files-found: ignore
 
   film:
-    name: play a film in the page
+    name: play a film in the page (${{ matrix.part }})
     needs: [page, steps]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: server
+            subjects: film cameras hearing models parts motions
+          - part: alone
+            subjects: alone kept kept-list
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -202,7 +210,7 @@ jobs:
       - name: Play it in Chrome
         run: |
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
-          node check/run.mjs film cameras hearing models parts motions alone
+          node check/run.mjs ${{ matrix.subjects }}
         env:
           FILM: ${{ runner.temp }}/colors.mp4
           THING: ${{ runner.temp }}/thing.mp4
@@ -218,7 +226,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: blood-pictures-film
+          name: blood-pictures-film-${{ matrix.part }}
           path: blood/check/pictures
           retention-days: 3
           if-no-files-found: ignore
@@ -254,7 +262,7 @@ jobs:
 
       - name: Try the small parts of the page
         if: always()
-        run: node --test check/page.test.mjs
+        run: node --test check/page.test.mjs web/alone/tests/*.test.mjs
 
       # A rule that is new on main has to be named in check/BEHAVIOUR.md.
       - name: Compare with the rules written down on main

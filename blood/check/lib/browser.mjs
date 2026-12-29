@@ -5,7 +5,7 @@ import { EditorPage } from "./page.mjs";
 
 const withoutGpu = !!process.env.NO_GPU;
 
-async function playwright() {
+export async function playwright() {
 	const from = process.env.PLAYWRIGHT;
 	if (!from) return import("playwright-core");
 	return import(fs.existsSync(from) ? pathToFileURL(from).href : from);
@@ -32,10 +32,8 @@ function microphone(path) {
 	return resolve(path);
 }
 
-/** Starts Chrome. `newPage` opens the editor in a tab of its own and waits until it has drawn. */
-export async function openBrowser(address, pictures) {
-	const { chromium } = await playwright();
-	fs.mkdirSync(pictures, { recursive: true });
+/** What Chrome is started with. */
+export function chromeArgs(pictures) {
 	// Text without coloured edges, so that the same text is the same pixels wherever it is drawn.
 	const args = [
 		"--autoplay-policy=no-user-gesture-required",
@@ -46,10 +44,17 @@ export async function openBrowser(address, pictures) {
 		"--use-fake-ui-for-media-stream",
 	];
 	if (!withoutGpu) args.push("--enable-unsafe-webgpu", ...(process.env.CHROME_ARGS ?? "").split(" ").filter(Boolean));
+	return args;
+}
+
+/** Starts Chrome. `newPage` opens the editor in a tab of its own and waits until it has drawn. */
+export async function openBrowser(address, pictures) {
+	const { chromium } = await playwright();
+	fs.mkdirSync(pictures, { recursive: true });
 	const chrome = await chromium.launch({
 		channel: "chrome",
 		headless: true,
-		args,
+		args: chromeArgs(pictures),
 	});
 	const browser = {
 		/**

@@ -8,7 +8,7 @@ import { isPicture, linkIn } from "./drop-parse.js";
 import { chatList, clock, saidList } from "./link-parts.js";
 import { typesIn } from "./keys.js";
 import { media } from "./media.js";
-import { askMedia, isShared, takeIn } from "./projects.js";
+import { askMedia, isShared, keptHere, takeIn } from "./projects.js";
 import { sign } from "./signs.js";
 import { say, sizeOf } from "./words.js";
 
@@ -24,6 +24,9 @@ const make = (tag, properties = {}, ...inside) => {
 	made.append(...inside);
 	return made;
 };
+
+/** Only a server fetches what is behind a link. */
+const noLinks = () => (keptHere() ? say("Links work in the installed version.", "Link cuma bisa di versi yang dipasang.") : say("Links need a project on the server.", "Link cuma bisa untuk proyek di server."));
 
 /** Seconds as a person writes them: "95", "1:35", "1:02:03", "1h2m3s". Null for anything else. */
 function secondsIn(text) {
@@ -41,7 +44,7 @@ const reasonOf = (error) => (/web page at this address/.test(error.message) ? sa
 
 /** Brings in the picture at this address. `at` as below; `instead`: a file that is taken when it can't be fetched. */
 export function bringPicture(url, at = null, instead = null) {
-	if (!isShared()) return note(say("Links need a project on the server.", "Link cuma bisa untuk proyek di server."));
+	if (!isShared()) return note(noLinks());
 	fetchLink({ do: "add", url }, new URL(url).hostname, at, instead);
 }
 
@@ -113,7 +116,7 @@ let shown = null;
 
 /** Opens the window, with this link or these words. `at`: the point of the timeline where what is fetched goes. */
 export function openLinks(text = "", at = null) {
-	if (!isShared()) return note(say("Links need a project on the server.", "Link cuma bisa untuk proyek di server."));
+	if (!isShared()) return note(noLinks());
 	shown ??= linksWindow();
 	shown(text, at);
 }
@@ -355,7 +358,7 @@ export function hearPaste() {
 	window.addEventListener("paste", (event) => {
 		// By the menu of the browser, or over another window of the page, where the key is not one of the editor.
 		if (!waits && typesIn(event.target)) return;
-		const link = isShared() && linkIn(event.clipboardData?.getData("text/plain"));
+		const link = (isShared() || keptHere()) && linkIn(event.clipboardData?.getData("text/plain"));
 		if (!link) return pasteClips();
 		clearTimeout(waits?.timer);
 		waits = null;

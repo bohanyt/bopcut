@@ -1,0 +1,60 @@
+// The page as files of a website, in a browser that remembers: what a page keeps is there when the browser is started
+// again. The browsers of lib/browser.mjs forget everything with each context.
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromeArgs, playwright } from "./browser.mjs";
+import { EditorPage } from "./page.mjs";
+import { serve } from "./server.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+/** The files of the page, and nothing else: no server of the editor behind them. Its port is the one after the page's. */
+export async function website() {
+	const port = Number(process.env.PORT ?? 3118) + 1;
+	const { address, close } = await serve(path.join(here, "../.."), port);
+	return { address: `${address}web/`, close };
+}
+
+/** Pictures go to `pictures/<name>-…`. */
+export async function lastingBrowser(name) {
+	const { chromium } = await playwright();
+	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "lasting-"));
+	const pictures = path.join(here, "../pictures");
+	fs.mkdirSync(pictures, { recursive: true });
+	let context = null;
+	const browser = {
+		async start() {
+			context = await chromium.launchPersistentContext(folder, { channel: "chrome", headless: true, args: chromeArgs(pictures), viewport: { width: 1100, height: 720 } });
+		},
+		/** A tab with the editor at this address, without a project of its own. Not `isKept`: it takes the site for a server, and keeps nothing. */
+		async tab(address, isKept = true) {
+			const [eye, tab] = [await context.newPage(), await context.newPage()];
+			const page = new EditorPage(tab, eye, `${pictures}/${name}`);
+			if (!isKept)
+				await tab.route(address, async (route) => {
+					const response = await route.fetch();
+					await route.fulfill({ response, headers: { ...response.headers(), "server-timing": "editor" } });
+				});
+			await page.open(address, null);
+			if (isKept) await page.until(() => editor.here, "what keeps the projects");
+			return page;
+		},
+		context: () => context,
+		close: () => context.close(),
+		/** The browser is gone from one moment to the next, as with a computer that loses its power. */
+		async kill() {
+			const gone = new Promise((done) => context.once("close", done));
+			execFileSync("pkill", ["-9", "-f", folder]);
+			await gone;
+		},
+		async end() {
+			await context.close().catch(() => {});
+			fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+		},
+	};
+	await browser.start();
+	return browser;
+}

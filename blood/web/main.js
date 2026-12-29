@@ -8,6 +8,7 @@ import {
 	report,
 	send,
 	wake,
+	where,
 } from "./bridge.js";
 import { pageTexts, showPageChrome, showSample } from "./chrome.js";
 import { takeArrived } from "./arrived.js";
@@ -97,6 +98,7 @@ watchSharpness();
 window.editor = {
 	send,
 	report,
+	where,
 	plays,
 	projectText,
 	openProject,
@@ -118,7 +120,11 @@ window.editor = {
 };
 wake();
 
-// `?project=` names a folder with a project to edit alone, `?shared=` a project of this server.
+/** The editor's own server says in a header of the page that it is there. */
+const hasServer = performance.getEntriesByType("navigation")[0]?.serverTiming?.some(({ name }) => name === "editor");
+
+// `?project=` names a folder with a project to edit alone, `?shared=` a project of this server. Without a server the
+// browser keeps the projects.
 const asked = new URLSearchParams(location.search);
 const folder = asked.get("project");
 const shared = asked.get("shared");
@@ -133,3 +139,4 @@ else if (folder)
 		(opened) => opened && rememberProject(),
 		(error) => send({ kind: "note", text: error.message }),
 	);
+else if (!hasServer) import("./alone/keep.js").then(async ({ keepHere }) => (window.editor.here = await keepHere()));

@@ -642,15 +642,19 @@ export function projectText() {
 	return guarded(() => readText(wasm.project_surface, true)) ?? "";
 }
 
+/** The same as bytes of their own, for who hands them on. Null when the editor stopped. */
+export const projectBytes = () => guarded(() => readBytes(wasm.project_surface, true).slice()) ?? null;
+
 /** Reads what `copy(handle, at, size)` writes. It answers its size, and writes nothing without room. */
-function readText(copy, twice = false) {
+const readText = (copy, twice) => decoder.decode(readBytes(copy, twice));
+function readBytes(copy, twice = false) {
 	let length = copy(handle, room.at, twice ? 0 : room.size) >>> 0;
 	if (length > room.size) {
 		grow(length);
 		twice = true;
 	}
 	if (twice) length = copy(handle, room.at, room.size) >>> 0;
-	return decoder.decode(new Uint8Array(wasm.memory.buffer, room.at, length));
+	return new Uint8Array(wasm.memory.buffer, room.at, length);
 }
 
 /** An input event that the host does not listen for. It takes the same way as one it does. */

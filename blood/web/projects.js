@@ -23,6 +23,7 @@ import { say } from "./words.js";
 
 /** Characters that no name of a file can have. */
 const NOT_IN_NAMES = /[\\/:*?"<>|\p{Cc}]+/gu;
+export const fileNameOf = (title) => title.replace(NOT_IN_NAMES, " ").replace(/\s+/g, " ").trim() || "project";
 /** About a step of the person that the server or another writer's step undid. */
 const ABOUT_STEP = {
 	refused: ["was taken back", "dibatalkan"],
@@ -33,6 +34,10 @@ const ABOUT_STEP = {
 /** This tab's place at the project of a server (server/seat.js), and where that is. */
 let seat = null;
 let shared = null;
+/** What keeps the open project in the browser on a page without a server (alone/keep.js), or null. */
+let keeper = null;
+export const keptBy = (one) => void (keeper = one);
+export const keptHere = () => keeper;
 /** The line that stays while the server can't be heard or can't write. */
 let trouble = null;
 
@@ -41,6 +46,7 @@ let trouble = null;
  * be opened, and the page says why. `files` are the project's media, as `media.add` takes them.
  */
 export async function openProject(text, files = []) {
+	if (keeper && !(await keeper.rest())) return false;
 	const opened = await openText(text);
 	if (!opened.ok) {
 		send({ kind: "note", text: `${say("Can't open the project.", "Proyek ini tidak bisa dibuka.")} ${opened.why}` });
@@ -61,6 +67,7 @@ export const isProjectFile = (file) => /\.(json|bopcut)$/i.test(file.name);
 /** Opens such a file in place of the open project. Answers whether it did. */
 export async function openProjectFile(file) {
 	if (!/\.bopcut$/i.test(file.name)) return openProject(await file.text());
+	if (keeper) return keeper.openFile(file);
 	try {
 		const { id } = await sendFile(`${projectsAddress()}/file`, file);
 		location.search = `?shared=${encodeURIComponent(id)}`;
@@ -178,7 +185,7 @@ async function takeFiles() {
 const saysIn = ({ kind, words }) => (kind === "video" || kind === "audio" ? words !== undefined && words !== null && words !== false : undefined);
 
 /** The id of the open project: the server's, or that in its file. */
-export const openId = () => shared?.id ?? JSON.parse(projectText()).metadata?.id ?? "";
+export const openId = () => shared?.id ?? keeper?.id ?? JSON.parse(projectText()).metadata?.id ?? "";
 
 /** The files of the open project as `{ id, name }`, as the server has them now. */
 export async function filesThere() {
@@ -239,9 +246,10 @@ export async function takeIn(file, role) {
 	const opened = shared && isForServer(file) ? {} : await openFile(file);
 	const isSame = () => report()?.opened === project;
 	if (!shared) {
-		if (isSame()) addFiles([opened]);
+		let took = opened;
+		if (isSame()) addFiles([(took = keeper?.took(opened, file) ?? opened)]);
 		else URL.revokeObjectURL(opened.url);
-		return isSame() ? media.get(opened.id) : null;
+		return isSame() ? media.get(took.id) : null;
 	}
 	if (opened.url) URL.revokeObjectURL(opened.url);
 	const { width, height } = opened;
@@ -499,7 +507,7 @@ export function offerSaves() {
 		if (state.saves === saves) return;
 		saves = state.saves;
 		// The listener is called in the middle of a frame.
-		setTimeout(shared ? saveShared : save);
+		setTimeout(shared ? saveShared : keeper ? keeper.save : save);
 	});
 }
 
@@ -525,9 +533,7 @@ async function saveShared() {
 function save() {
 	const text = projectText();
 	if (!text) return;
-	const title = JSON.parse(text).metadata?.name ?? "";
-	const plain = title.replace(NOT_IN_NAMES, " ").replace(/\s+/g, " ").trim();
-	const name = `${plain || "project"}.json`;
+	const name = `${fileNameOf(JSON.parse(text).metadata?.name ?? "")}.json`;
 	saveAs(new Blob([text], { type: "application/json" }), name);
 	send({ kind: "note", text: say(`Saved ${name}`, `${name} tersimpan`) });
 }

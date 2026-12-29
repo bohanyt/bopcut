@@ -2,6 +2,7 @@
 // the page never asks a server for anything else. FILM is a video of 6 seconds (run.mjs).
 import { execFileSync } from "node:child_process";
 import { equal } from "../lib/checks.mjs";
+import { website } from "../lib/lasting.mjs";
 import { project, scene, track } from "../lib/project.mjs";
 
 export const seconds = 240;
@@ -11,6 +12,8 @@ const EMPTY = project("Alone", [scene("s", "Main scene", [], track("m", "Main tr
 export default async function (first, check) {
 	const page = await first.another({ film: true });
 	const { tab } = page;
+	const site = await website();
+	await page.open(site.address, null);
 	const asked = new Set();
 	tab.on("request", (request) => {
 		const { protocol, origin, pathname } = new URL(request.url());
@@ -65,4 +68,5 @@ export default async function (first, check) {
 	});
 	await check("no errors in the tab", () => page.noErrors());
 	await page.close();
+	site.close();
 }
