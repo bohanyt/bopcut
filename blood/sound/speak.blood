@@ -257,15 +257,9 @@ priv fn voices_needed(ask: std.json.DocNode, s: project.Scene, typed: str, ids: 
 }
 
 /// Letters and signs, whatever they are written with.
-priv fn long_text(text: str) -> bool { letters_in(text) > LONGEST_TEXT }
+priv fn long_text(text: str) -> bool { text.char_count() > LONGEST_TEXT }
 
-priv fn letters_in(text: str) -> u64 {
-    let n: u64 = 0
-    for _c in text.chars() { n += 1 }
-    n
-}
-
-priv fn too_long(text: str) -> str { "At most $LONGEST_TEXT characters are spoken at once, and these are ${letters_in(text)}. Send them in parts." }
+priv fn too_long(text: str) -> str { "At most $LONGEST_TEXT characters are spoken at once, and these are ${text.char_count()}. Send them in parts." }
 
 /// The selected texts that can be read aloud.
 priv fn readable(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { No } { [x.clone() for x in field_texts(ask, "clips")? if can_read(s, x)] }
