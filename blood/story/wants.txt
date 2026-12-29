@@ -1,0 +1,5 @@
+# What the server gives with a message of this package: see server/wants.js.
+# The files with their names, lengths and sizes, and the words that are said in them.
+make: media, spoken
+# The saved styles of the person, those of the packs, and the fonts: for the captions and the texts.
+make: library, packs, fonts

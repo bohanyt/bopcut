@@ -1,0 +1,16 @@
+/// The guide an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
+namespace story
+
+priv const GUIDE: [str; 1] = [
+    r#"{"do":"story.make","voice":"vo","music":"calm","parts":[{"say":"They planned it.","show":["map",{"file":"phone","when":"planned"}]},{"clip":"meeting","from":52.3,"to":55}]}"#,
+]
+
+test "every line of the guides runs" {
+    let c = empty()
+    for line in GUIDE {
+        // The files and the words as the server adds them.
+        let inside = "${line[1..line.len() - 1]}"
+        assert send(mut c, inside).starts_with("ok ")
+    }
+    assert seen(c.project).contains("meeting@52.3")
+}

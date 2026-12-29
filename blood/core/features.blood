@@ -20,6 +20,7 @@ priv fn features(prefix: str, name: str, ask: std.json.DocNode, body: [u8], p: p
         "scenes" => scenes.call(name, ask, body, p),
         "shapes" => shapes.call(name, ask, body, p),
         "sound" => sound.call(name, ask, body, p),
+        "story" => story.call(name, ask, body, p),
         "text" => text.call(name, ask, body, p),
         _ => .Unknown,
     }

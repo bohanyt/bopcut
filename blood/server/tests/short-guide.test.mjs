@@ -160,3 +160,58 @@ test("the guide of a tutorial is one as well: parts, a wait that plays fast, the
 	assert.equal(check.problems, 0, check.text);
 	assert.equal(check.findings ?? 0, 0, check.text);
 });
+
+/** Words that follow each other from `from` on, one every 0.4 s. */
+const spoken = (from, line) => line.split(" ").map((text, i) => ({ text, start: from + i * 0.4, end: from + i * 0.4 + 0.3 }));
+
+test("the guide of a narrated video is one as well: one message makes it, and once more changes only what is new", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	const folder = (await realpath(await mkdtemp(join(tmpdir(), "script-")))).replaceAll("\\", "/");
+	const names = ["vo.mp3", "calm.mp3", "map.jpg", "phone.mp4", "meeting.mp4"];
+	for (const name of names) await writeFile(`${folder}/${name}`, name);
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const heard = [];
+	const clips = async ({ text, clips }) => {
+		heard.push({ project: JSON.parse(text), clips });
+		return Object.fromEntries(clips.map((id) => [id, { lufs: -20, peak: -3 }]));
+	};
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, clips, files: new Files({ root, outside, folders: [folder], probe }) });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+		await rm(folder, { recursive: true, force: true });
+	});
+	const said = { vo: [...spoken(1, "so okay"), ...spoken(6, "they planned it for weeks but one of them talked"), ...spoken(15, "nobody came")], meeting: spoken(52.6, "we go tonight") };
+	// Here nobody listens, so the words come from who heard them; the voice is a recording and is not spoken anew.
+	const list = messagesIn(loadGuides().get("script").text)
+		.filter((message) => message.do !== "sound.speak")
+		.flatMap((message) => {
+			if (message.do === "new") return [message, ...names.map((path) => ({ do: "media.add", path }))];
+			return [message.do === "text.hear" ? { do: "media.words", media: message.file, words: said[message.file] } : message];
+		});
+	const story = list.find((message) => message.do === "story.make");
+	const got = await agents.tool("do", { ops: list });
+	assert.equal(got.ok, true, got.text);
+	t.diagnostic(got.text);
+	// What was heard was a small project of its own with the sounds of the story, before any of it was placed.
+	assert.equal(heard.length, 1);
+	assert.deepEqual(heard[0].clips, ["sound-1", "sound-2", "sound-3", "sound-4"]);
+	const { text } = await agents.tool("read");
+	t.diagnostic(text);
+	assert.match(text, /show-1 image 0-2\.1 of map/);
+	assert.match(text, /clip-2 video 4\.3-7 of meeting from 52\.3/);
+	assert.match(text, /say-1 audio 0-4\.3 of vo from 5\.88/);
+	// A picture is still wanted, and check says where nothing shows.
+	assert.match((await agents.tool("check")).text, /Nothing shows from 7 /);
+	const same = await agents.tool("do", { ops: [story] });
+	assert.match(same.text ?? same.why, /^1 story\.make: ok, nothing changed/);
+	// The picture that was missing is there now.
+	const next = structuredClone(story);
+	next.parts[2].show = "map";
+	assert.equal((await agents.tool("do", { ops: [next] })).ok, true);
+	assert.match((await agents.tool("read")).text, /show-3 image 7-8\.1 of map/);
+	const check = await agents.tool("check");
+	assert.equal(check.problems, 0, check.text);
+	assert.equal(check.findings ?? 0, 0, check.text);
+});

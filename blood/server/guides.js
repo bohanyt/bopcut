@@ -38,7 +38,7 @@ const MOST_TOPICS = 12;
 /** A topic as it is written here. */
 const named = (topic) => String(topic ?? "").trim().toLowerCase().replace(/^agent\./, "");
 /** Whole videos as lists to copy: the first lines of `agent` name them with what each is for. */
-const LISTS = new Set(["short", "talk", "photos", "screen", "reaction"]);
+const LISTS = new Set(["short", "talk", "script", "photos", "screen", "reaction"]);
 
 /**
  * The topics of one file, in their order, as `[topic, text, before]`. A line before the first topic
