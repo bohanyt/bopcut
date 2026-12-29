@@ -101,7 +101,7 @@ test "pictures that go on after the music is over" {
     assert found(film(640.0, 360.0, main.clone(), [], [sound("voice", 5.0, 8.0)]), "{}") == "nothing"
     assert found(film(640.0, 360.0, [video("a", 0.0, 20.0)], [], [sound("song", 0.0, 14.5)]), "{}") == "nothing"
     // A video that is heard under the music makes no difference, from the start or a moment later; one that is heard longer does.
-    for from in [0.0, 0.1] {
+    for from in [0.0f64, 0.1] {
         let intro = video("a", 0.0, from)
         intro.params.set("muted", .Flag(true))
         let outro = video("c", 10.0, 10.0)
