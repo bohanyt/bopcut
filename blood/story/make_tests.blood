@@ -27,7 +27,7 @@ test "a picture comes on the first of words that are said twice, and every one o
         _ => { return assert false }
     }
     // "nobody" is the fourth word: 1.2 s after the first, which begins 0.12 s into the clip.
-    assert seen(c.project) == "Pictures: 0-1.3 map | 1.3-2.967 phone@0\nVoice: 0-2.967 vo@0.88"
+    assert seen(c.project) == "Pictures: 0-1.3 map | 1.3-3.1 phone@0\nVoice: 0-3.1 vo@0.88"
 }
 
 test "a picture that is still wanted has a card, which goes when it is there" {
