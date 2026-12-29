@@ -1,7 +1,9 @@
 // Presses that need more than the project: clips that are heard first, words the server keeps, files that go to it,
 // a voice that is recorded, sounds that are searched for.
 import { equal } from "../lib/checks.mjs";
+import { MENUS } from "../lib/page.mjs";
 import { project, scene, track } from "../lib/project.mjs";
+import { GOOGLE_KEY } from "../../server/tests/fake-voices.mjs";
 import { knocks, talk, tone, wav } from "../lib/sounds.mjs";
 
 export const seconds = 180;
@@ -16,7 +18,7 @@ const SONG = project("Song", [
 		"Main scene",
 		[],
 		track("t1", "Video", "video", []),
-		[track("t2", "Tone", "audio", [sound("c1", "Tone", "a1", 4)]), track("t3", "Knocks", "audio", [sound("c2", "Knocks", "a2", 12)]), track("t4", "Camera", "audio", [sound("c3", "Camera", "a3", 6, 13)]), track("t5", "Microphone", "audio", [sound("c4", "Microphone", "a4", 5, 13)])],
+		[track("t2", "Tone", "audio", [sound("c1", "Tone", "a1", 4), sound("c5", "Speech", "a6", 6, 5)]), track("t3", "Knocks", "audio", [sound("c2", "Knocks", "a2", 12)]), track("t4", "Camera", "audio", [sound("c3", "Camera", "a3", 6, 13)]), track("t5", "Microphone", "audio", [sound("c4", "Microphone", "a4", 5, 13)])],
 		{ isMain: true },
 	),
 ]);
@@ -36,6 +38,7 @@ export default async function (first, check, { steps }) {
 		{ id: "a3", name: "camera.wav", kind: "audio", duration: 6, bytes: wav(6, talk()) },
 		// It was started this much later than the camera.
 		{ id: "a4", name: "microphone.wav", kind: "audio", duration: 5, bytes: wav(5, talk(0.75)) },
+		{ id: "a6", name: "speech.wav", kind: "audio", duration: 6, bytes: wav(6, talk(2)), words: [{ text: "so", start: 0.5, end: 0.8 }] },
 		// Somebody shouts after 20 seconds.
 		{ id: "a5", name: "long.wav", kind: "audio", duration: 40, bytes: wav(40, (t) => tone(t > 20 && t < 23 ? 0.6 : 0.02)(t)) },
 	]);
@@ -170,7 +173,7 @@ export default async function (first, check, { steps }) {
 			all = (await read()).scenes[0].tracks.audio.flatMap((row) => row.elements);
 		}
 		equal(all.length, before + 1, `clips with sound (${await note()})`);
-		const take = all.find((one) => !["c1", "c2", "c3", "c4"].includes(one.id));
+		const take = all.find((one) => !["c1", "c2", "c3", "c4", "c5"].includes(one.id));
 		const [at, long] = [take.startTime / S, take.duration / S];
 		if (Math.abs(at - 2) > 0.1 || long < 1.5 || long > 4) throw Error(`the take is at ${at} s and ${long} s long`);
 		equal((await page.report()).playing, false, "playing after the take");
@@ -196,6 +199,89 @@ export default async function (first, check, { steps }) {
 		for (let i = 0; i < 50 && !JSON.stringify(await read()).includes("Nobody"); i++) await page.wait(100);
 		if (!JSON.stringify(await read()).includes("Nobody")) throw Error(`no caption. The page says "${await note()}"`);
 		await page.look("captions");
+	});
+
+	const byMenu = async (name, item) => {
+		const { x, y, width, height } = await page.clip(name);
+		await page.click(x + width / 2, y + height / 2);
+		await page.openMenu(x + width / 2, y + height / 2);
+		await page.press(item, MENUS);
+	};
+	const audio = async () => (await read()).scenes[0].tracks.audio;
+	const says = async (passes, what) => {
+		for (let i = 0; i < 100; i++) {
+			if (passes(await note())) return;
+			await page.wait(100);
+		}
+		throw Error(`${what}. The page says "${await note()}"`);
+	};
+
+	await check("a voice goes apart from the music under it, which can be stopped, and undo brings the clip back", async () => {
+		const before = (await audio()).length;
+		// Nobody has listened to this one yet.
+		await byMenu("Knocks", "Separate voice");
+		await says((text) => text.startsWith("Make captions of this recording first"), "nothing about its captions");
+		await byMenu("Speech", "Separate voice");
+		await tab.locator("#separate-small").click();
+		await page.look("separate");
+		await tab.locator("#separate footer button, #separate .inside button").first().click();
+		await says((text) => text === "Stopped.", "it was not stopped");
+		equal((await audio()).length, before, "tracks after it was stopped");
+		await byMenu("Speech", "Separate voice");
+		const one = await becomes("c5", ({ params }) => params.muted === true, "the clip is heard");
+		await page.wait(200);
+		const rows = await audio();
+		const at = rows.findIndex((row) => row.elements.some(({ id }) => id === "c5"));
+		const made = rows.slice(at + 1, at + 3).map((row) => row.elements[0]);
+		equal(rows.length, before + 2, "tracks");
+		equal(made.map(({ name, startTime, duration }) => [name, startTime, duration].join()).join(" "), ["voice", "background"].map((what) => [`Speech · ${what}`, one.startTime, one.duration].join()).join(" "), "the two under it");
+		await page.look("separated");
+		await page.key("Control+z");
+		equal((await audio()).length, before, "tracks after undo");
+		equal((await clip("c5")).params.muted ?? false, false, "muted after undo");
+	});
+
+	await check("words are spoken at the playhead once there is a key, and a text is read aloud where it begins", async () => {
+		const spoken = async (count, what) => {
+			for (let i = 0; i < 100; i++) {
+				const all = (await audio()).filter(({ name }) => name.startsWith("Narration")).flatMap((row) => row.elements);
+				if (all.length === count) return all;
+				await page.wait(100);
+			}
+			throw Error(`${what}. The page says "${await note()}"`);
+		};
+		await page.press("Sounds", "#tabs");
+		await page.press("Voice from text", "#bin");
+		await tab.locator("#speak-key").waitFor({ timeout: 10000 });
+		await page.look("speak-key");
+		await tab.locator("#speak-key").fill(GOOGLE_KEY);
+		await tab.locator("#speak .keyed .go").click();
+		await tab.locator("#speak-words").waitFor({ timeout: 10000 });
+		equal((await tab.locator("#speak").textContent()).includes(GOOGLE_KEY), false, "the key is seen again");
+		await tab.locator("#speak-words").fill("Nobody saw that");
+		await tab.locator("#speak-voice").selectOption("Sulafat");
+		await page.look("speak");
+		const { playhead } = await page.report();
+		await tab.locator("#speak .form .go").click();
+		const [one] = await spoken(1, "nothing was spoken");
+		equal([Math.abs(one.startTime - playhead) < S / 30, one.duration].join(), [true, 1.2 * S].join(), `the voice at ${one.startTime}, the playhead at ${playhead}`);
+		await tab.locator("#speak header button").click();
+		await steps.edit(id, [{ do: "text.add", text: "Who wins this?", start: 4, duration: 3, id: "title" }], "A text");
+		const texts = async () => (await read()).scenes[0].tracks.overlay.flatMap((row) => row.elements);
+		for (let i = 0; i < 50 && !(await texts()).some(({ id }) => id === "title"); i++) await page.wait(100);
+		await page.settle();
+		const { name } = (await texts()).find(({ id }) => id === "title");
+		await byMenu(name, "Read aloud");
+		const all = await spoken(2, "the text was not read");
+		equal(all.some(({ startTime, duration }) => startTime === 4 * S && duration === 1.2 * S), true, "a voice where the text begins");
+		equal((await texts()).find(({ id }) => id === "title").caption.words.map(({ text, start }) => `${text} ${start}`).join(), "Who 0,wins 0.4,this? 0.8", "the times of its words");
+		await page.look("spoken");
+		await page.key("Control+z");
+		await spoken(1, "undo leaves the voice");
+		equal((await texts()).find(({ id }) => id === "title").caption?.words?.length ?? 0, 0, "the times after undo");
+		// The step of the agent stays: undo takes back what the person did.
+		await page.key("Control+z");
+		await spoken(0, "undo leaves the first voice");
 	});
 
 	await check("a moment is found in a long recording, and plays by itself", async () => {

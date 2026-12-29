@@ -124,7 +124,7 @@ test "the tab looks for a sound, shows what was found, and puts it at the playhe
     assert closed == r#"{"finding":{}}"#
     assert wrote_there(mut c, "", "find:music", 3.0, "?!") == "Type a word or two of its name."
     let waits = r#"{"place":"bin","clips":[],"at":0,"finding":{"kind":"effect","query":"vine boom","waiting":true}}"#
-    assert shown(c, waits) == "|field find:effect=vine boom|field find:music=|text found:told=quiet|text own=title|tile file:tune=1:00|"
+    assert shown(c, waits) == "|button speak=|field find:effect=vine boom|field find:music=|text found:told=quiet|text own=title|tile file:tune=1:00|"
     // What a person's search answers is what the page sends back.
     let said = looked(c.project, "\"person\":true,")
     assert said.starts_with(r#"{"finding":{"kind":"effect","query":"Vine  boom!","results":[{"source":"myinstants","ref":"vine-boom-392","name":"VINE BOOM SOUND","preview":"https://sounds.example/392.mp3"}"#) && said.contains(r#""silent":["openverse"]"#)

@@ -151,8 +151,8 @@ priv fn old_typing(s: project.Scene, text: str, start: tempo.Time) -> Option<pro
 }
 
 /// A track of this name, or the first of "Typing 2", "Typing 3" … that is heard and has room. One that isn't there yet
-/// is made.
-priv fn typing_track(mut b: Bench, name: str, from: tempo.Time, to: tempo.Time) -> str fails { No } {
+/// is made, with an id that begins with `called`.
+priv fn named_track(mut b: Bench, name: str, called: str, from: tempo.Time, to: tempo.Time) -> str fails { No } {
     let n: u64 = 1
     while n < 1000 {
         let wanted = if n == 1 { name.clone() } else { "$name $n" }
@@ -165,8 +165,8 @@ priv fn typing_track(mut b: Bench, name: str, from: tempo.Time, to: tempo.Time) 
         }
         if there { continue }
         let k: u64 = 1
-        while b.p.scenes[0].find_track("typing-track$k").is_some() { k += 1 }
-        let id = "typing-track$k"
+        while b.p.scenes[0].find_track("$called$k").is_some() { k += 1 }
+        let id = "$called$k"
         let track = project.Track { id: id.clone(), name: wanted, kind: .Audio }
         let scene = b.p.scenes[0].id.clone()
         use_edits(mut b, [.In { scene, edit: .InsertTrack { track: Box.new(move track), to: project.TrackSpot { layer: .Audio, before: .None } } }])?
@@ -232,7 +232,7 @@ priv fn typing(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
         }
         new.params.set(TYPING, .Text(id.clone()))
         if level is .Some(x) { new.params.set("volume", .Number(x)) }
-        let row = typing_track(mut b, if track.is_empty() { "Typing" } else { track }, new.start, new.end())?
+        let row = named_track(mut b, if track.is_empty() { "Typing" } else { track }, "typing-track", new.start, new.end())?
         let edits = timeline.add(b.p.scenes[0], b.how, mut b.ids, move new, .On(row)) catch { why => fail said(why, s) }
         out.append_move(timeline.new_clips(edits))
         use_edits(mut b, move edits)?

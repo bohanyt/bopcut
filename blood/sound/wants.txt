@@ -2,6 +2,8 @@
 # When somebody speaks, for music that makes way without captions.
 duck, tighten: spoken
 # The sounds of the project, for the bin.
+# Whether the person has a program of their own that takes a voice apart.
+press: tools
 panel, press, drop, take_name, take_files, credits, split_tracks: media
 # What takes the server time: sounds by name, one from its source, and where recordings belong beside each other.
 find: found

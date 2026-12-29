@@ -10,17 +10,10 @@ pub fn take_out_sound(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>)
     if videos.is_empty() { fail .NoSound }
     for i in videos {
         let video = old_clip(s, w, i).to_owned()
-        let sound = project.Clip {
-            id: new_clip_id(s, w, mut ids), content: .Sound((video.media() ?? "").to_owned()), name: video.name.clone()
-            start: video.start, duration: video.duration, trim_start: video.trim_start, trim_end: video.trim_end
-            source_duration: video.source_duration, retime: video.retime.clone()
-        }
-        sound.params.set("volume", .Number(0.0))
-        for x in video.params.entries_view() { if is_sound_setting(x.key) { sound.params.set(x.key, x.value.clone()) } }
-        sound.params.set("muted", .Flag(false))
-        set_back(mut sound, back_of(video))
-        for a in video.animations { if is_sound_setting(a.path) { sound.animations.push(a.clone()) } }
-        own_keys(mut sound, mut ids)
+        let id = new_clip_id(s, w, mut ids)
+        let media = (video.media() ?? "").to_owned()
+        let sound = sounding_as(video, media, mut ids)
+        sound.id = move id
         let fx: Option<project.Params> = .None
         if video_track(s, w, i) is .Some(t) { fx = t.audio_fx.clone() }
         let row = sound_row(s, mut w, mut ids, sound, fx)
@@ -28,6 +21,45 @@ pub fn take_out_sound(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>)
         change(s, mut w, i) { mut c => c.source_audio = false }
     }
     finish(s, how, mut ids, move w)?
+}
+
+/// A clip without an id that sounds as `c` does, at the same time and speed, and plays `media`.
+priv fn sounding_as(c: project.Clip, media: str, mut ids: Ids) -> project.Clip {
+    let sound = project.Clip {
+        id: "", content: .Sound(media.clone()), name: c.name.clone()
+        start: c.start, duration: c.duration, trim_start: c.trim_start, trim_end: c.trim_end
+        source_duration: c.source_duration, retime: c.retime.clone()
+    }
+    sound.params.set("volume", .Number(0.0))
+    for x in c.params.entries_view() { if is_sound_setting(x.key) { sound.params.set(x.key, x.value.clone()) } }
+    sound.params.set("muted", .Flag(false))
+    set_back(mut sound, back_of(c))
+    for a in c.animations { if is_sound_setting(a.path) { sound.animations.push(a.clone()) } }
+    own_keys(mut sound, mut ids)
+    sound
+}
+
+/// The same for a file made of one part of what `c` plays, which begins at `from` in the file of `c` and is `length`
+/// long. What is known of the other file, as its beats, does not go along.
+pub fn sounding_part(c: project.Clip, media: str, from: tempo.Time, length: tempo.Time, mut ids: Ids) -> project.Clip {
+    let sound = sounding_as(c, media, mut ids)
+    let params = project.Params.new()
+    for x in sound.params.entries_view() { if !x.key.starts_with("sound.") { params.set(x.key, x.value.clone()) } }
+    sound.params = move params
+    // The time of a clip that goes backwards counts from the other end of its file.
+    let before = if back_of(c) is .Some(all) { all.sub(from.add(length)) } else { from }
+    let (first, last) = file_part(c)
+    sound.source_duration = .Some(length)
+    sound.trim_start = c.trim_start.sub(before).max(tempo.Time.ZERO)
+    sound.trim_end = length.sub(sound.trim_start).sub(last.sub(first)).max(tempo.Time.ZERO)
+    if is_backwards(c) { set_back(mut sound, .Some(length)) }
+    if c.retime is .Some(was) {
+        let speed = was.clone()
+        for p in mut speed.points { p.time = p.time.sub(before) }
+        if was.ends is .Some(end) { speed.ends = .Some(end.sub(before)) }
+        sound.retime = .Some(move speed)
+    }
+    sound
 }
 
 priv fn video_track(s: project.Scene, w: Work, i: u64) -> Option<view project.Track> from { s } { s.track_at(place_of(w, i).track) }

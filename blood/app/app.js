@@ -34,6 +34,7 @@ import { startRooms } from "../server/server.js";
 import { soundsHandler } from "../server/sounds-http.js";
 import { versionsHandler } from "../server/versions-http.js";
 import { matteHandler } from "../server/matte-http.js";
+import { speakHandler } from "../server/speak-http.js";
 import { voiceHandler } from "../server/voice-http.js";
 import { pagesHandler } from "./pages.js";
 import { getTools, usePaths } from "./tools.js";
@@ -149,7 +150,7 @@ export async function start({ data, port: asked, patience = PATIENCE, program = 
 	};
 	const models = modelsHandler({ root });
 	const matte = matteHandler(agents);
-	const also = [alive, mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), voiceHandler(agents), matte, models, agentHandler(agents), pagesHandler(agents, { program, packages })];
+	const also = [alive, mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), voiceHandler(agents), speakHandler(agents), matte, models, agentHandler(agents), pagesHandler(agents, { program, packages })];
 	const letGo = async () => {
 		await agents.finish();
 		await agents.close();

@@ -1,0 +1,189 @@
+/// The voice of a recording apart from the music or the game under it. The server makes both as files that are as long as
+/// the part of the recording a clip plays (`server/separate.js`), and they come back as `"parts"`. Here they go under the
+/// clip, on new tracks, and sound together as it did.
+namespace sound
+
+/// So many seconds are taken apart at once, at most and at least.
+priv const LONGEST_PART: f64 = 10800.0
+priv const SHORTEST_PART: f64 = 0.1
+
+/// One of the two, as a file of the project.
+priv struct MadePart { media: str, length: f64 }
+
+/// Whether the file has no words yet, and no program of the person's own does without them (`"tools"`). Of a file that is
+/// not in the list nothing is said.
+priv fn lacks_words(ask: std.json.DocNode, file: str) -> bool {
+    if ask.get("tools") is .Some(tools) {
+        if tools.is_object() {
+            let own: Option<bool> = feature.flag(tools, "separate") catch { _wrong => .None }
+            if own ?? false { return false }
+        }
+    }
+    let list = ask.get("media") ?? return false
+    if !list.is_array() { return false }
+    let items = list.elems()
+    while items.next(list) is .Some(item) {
+        if word_in(item, "id") != file { continue }
+        let has: Option<bool> = feature.flag(item, "words") catch { _wrong => .None }
+        return !(has ?? false)
+    }
+    false
+}
+
+/// What was made, and of what: seconds `from` to `to` of a file, of its audio track `number`.
+priv struct Parts { media: str, number: u64, from: f64, to: f64, by: str, voice: MadePart, background: MadePart }
+
+/// A video or a sound of the project that can be heard.
+priv fn can_separate(c: project.Clip) -> bool { is_heard(c) && (c.content is .Video(_) | .Sound(_)) }
+
+/// The seconds of its file that a clip plays, in whole milliseconds around them.
+priv fn part_played(c: project.Clip) -> (f64, f64) {
+    let (from, to) = timeline.file_part(c)
+    (std.f64.max(std.f64.floor(from.to_seconds() * 1000.0 + 0.001) / 1000.0, 0.0), std.f64.ceil(to.to_seconds() * 1000.0 - 0.001) / 1000.0)
+}
+
+priv const PARTS_FORM: str = "\"parts\" is what the server made: {\"media\",\"number\",\"from\",\"to\",\"by\",\"voice\":{\"media\",\"length\"},\"background\":{\"media\",\"length\"}}. Leave it out."
+
+priv fn part_at(at: std.json.DocNode, key: str) -> MadePart fails { No } {
+    let one = at.get(key) ?? fail no(PARTS_FORM)
+    if !one.is_object() { fail no(PARTS_FORM) }
+    let length = field_number(one, "length")? ?? 0.0
+    if word_in(one, "media").is_empty() || !(length > 0.0 && length < 1000000.0) { fail no(PARTS_FORM) }
+    MadePart { media: word_in(one, "media"), length }
+}
+
+priv fn parts_in(ask: std.json.DocNode) -> Option<Parts> fails { No } {
+    let at = ask.get("parts") ?? return .None
+    if !at.is_object() { fail no(PARTS_FORM) }
+    let from = field_number(at, "from")? ?? 0.0
+    let to = field_number(at, "to")? ?? 0.0
+    let number = field_number(at, "number")? ?? 0.0
+    if !(from >= 0.0 && to > from && to < 1000000.0 && number >= 0.0 && number < 64.0) { fail no(PARTS_FORM) }
+    .Some(Parts { media: word_in(at, "media"), number: number.to_u64(), from, to, by: word_in(at, "by"), voice: part_at(at, "voice")?, background: part_at(at, "background")? })
+}
+
+/// Says what is to be made. `to` is left out for all of the file.
+priv fn parts_needed(clips: Vec<str>, name: str, media: str, number: u64, from: f64, to: Option<f64>, stop: bool, send: feature.Values) -> feature.Reply {
+    let v = feature.Values.new()
+    v.json("needs", "[\"parts\"]")
+    v.json("clips", list_json(clips))
+    if !name.is_empty() { v.text("name", name) }
+    v.text("media", media)
+    v.count("number", number)
+    v.number("from", from)
+    if to is .Some(x) { v.number("to", x) }
+    if stop { v.flag("stop", true) }
+    v.json("send", send.done())
+    feature.says(v)
+}
+
+/// The audio track under the one a clip is on, or the first one for a clip above them. None when nothing is under it.
+priv fn track_under(s: project.Scene, id: str) -> Option<str> {
+    let after: u64 = 0
+    if s.find_clip(id) is .Some(at) {
+        if s.track_at(at.track) is .Some(own) { if s.tracks.audio.find_index({ t => t.id == own.id }) is .Some(i) { after = i + 1 } }
+    }
+    if after < s.tracks.audio.len() { .Some(s.tracks.audio[after].id.clone()) } else { .None }
+}
+
+/// The sound effects of the track a clip is on.
+priv fn fx_around(s: project.Scene, id: str) -> Option<project.Params> {
+    let at = s.find_clip(id) ?? return .None
+    let t = s.track_at(at.track) ?? return .None
+    t.audio_fx.clone()
+}
+
+/// `sound.separate`: the voice of a clip and what plays under it as two sounds, right under the clip, which is silent
+/// then. Of a file, `"media"`, only the two files are made.
+priv fn separate(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let made = parts_in(ask)?
+    let stop = field_flag(ask, "stop")? ?? false
+    if field_text(ask, "clip")? is .Some(id) { return separate_clip(ask, p, id, made, stop)? }
+    let media = media_named(ask)
+    if media.is_empty() { fail no("Send \"clip\", the id of a clip in which somebody speaks, or \"media\" with the id of a file and \"start\" and \"end\" in its seconds.") }
+    if made is .Some(x) {
+        let v = feature.Values.new()
+        v.text("voice", x.voice.media)
+        v.text("background", x.background.media)
+        v.number("start", x.from)
+        v.number("seconds", x.voice.length)
+        if !x.by.is_empty() { v.text("by", x.by) }
+        return feature.says(v)
+    }
+    let from = number_from(ask, "start", 0.0, 1000000.0, " seconds of the file")? ?? 0.0
+    let to = number_from(ask, "end", 0.0, 1000000.0, " seconds of the file")?
+    if to is .Some(x) {
+        if !(x - from >= SHORTEST_PART) { fail no("\"end\" comes after \"start\", both in seconds of the file.") }
+        if x - from > LONGEST_PART { fail no("At most ${num(LONGEST_PART / 3600.0)} hours are taken apart at once. Send \"start\" and \"end\" for a part.") }
+    }
+    let number = number_from(ask, "number", 0.0, 63.0, "")? ?? (p.settings.audio_tracks.number(media) ?? 0.0)
+    let again = feature.Values.new()
+    again.text("do", "sound.separate")
+    again.text("media", media)
+    parts_needed([], "", media, if number > 0.0 { number.to_u64() } else { 0 }, from, to, stop, again)
+}
+
+/// The clip is not there: deleted since its parts were asked for, or never.
+priv fn gone_line(s: project.Scene, id: str, is_made: bool, changed: str) -> No { if is_made { no(changed) } else { no_clip(s, id) } }
+
+priv fn separate_clip(ask: std.json.DocNode, p: project.Project, id: str, made: Option<Parts>, stop: bool) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let changed = in_words("This clip changed meanwhile, so it stays as it is. Its voice and its background are in the media.", in_indonesian(ask)?)
+    let is_made = made.is_some()
+    let named = s.clip(id) ?? fail gone_line(s, id, is_made, changed)
+    if !is_heard(named) {
+        if is_made { fail no(changed) }
+        fail no(silent_line(s, named))
+    }
+    if !can_separate(named) { fail no("\"${id}\" plays no file of its own. Send the clip of a video or a sound.") }
+    if is_locked(s, id) { fail no("The clip \"${id}\" is locked, and only a person unlocks it.") }
+    let c = named.to_owned()
+    let media = source_of(c)
+    let (from, to) = part_played(c)
+    let parts = made ?? {
+        if to - from > LONGEST_PART { fail no("\"${id}\" plays more than ${num(LONGEST_PART / 3600.0)} hours of its file, which is too long. Split it first.") }
+        let again = feature.Values.new()
+        again.text("do", "sound.separate")
+        again.text("scene", s.id)
+        again.text("clip", id)
+        if feature.has(ask, "lang") { again.text("lang", if in_indonesian(ask)? { "id" } else { "en" }) }
+        if is_person(ask)? { again.flag("person", true) }
+        if may_change_all(ask)? { again.flag("over", true) }
+        return parts_needed([id.clone()], c.name, media, audio_played(c), from, .Some(to), stop, again)
+    }
+    if parts.media != media || parts.number != audio_played(c) || std.f64.abs(parts.from - from) > 0.0015 || std.f64.abs(parts.to - to) > 0.0015 { fail no(changed) }
+    let said_in_file = parts.voice.media.clone()
+    if !s.clips_where({ x => source_of(x) == said_in_file && x.start == c.start && x.duration == c.duration }).is_empty() { fail no(SAME) }
+    let b = bench_for(ask, p, s, "part")?
+    let under = track_under(s, id)
+    let fx = fx_around(s, id)
+    let out: Vec<str> = []
+    let both: [(str, f64, str); 2] = [(parts.voice.media.clone(), parts.voice.length, "voice"), (parts.background.media.clone(), parts.background.length, "background")]
+    for part in both {
+        let new = timeline.sounding_part(c, part.0, tempo.Time.seconds(parts.from), tempo.Time.seconds(part.1), mut b.ids)
+        new.name = if c.name.trim().is_empty() { part.2.clone() } else { "${c.name.trim()} · ${part.2}" }
+        let spot: timeline.Spot = if under is .Some(track) { .Before(track.clone()) } else { .Last }
+        let edits = timeline.add(b.p.scenes[0], b.how, mut b.ids, move new, .New(spot)) catch { why => fail said(why, s) }
+        let ids = timeline.new_clips(edits)
+        use_edits(mut b, move edits)?
+        if ids.is_empty() { fail no("There is no room for this sound.") }
+        out.push(ids[0].clone())
+        // What the whole track does to its sounds goes on for these two.
+        if fx is .Some(own) {
+            if b.p.scenes[0].find_clip(ids[0]) is .Some(at) {
+                let track = if b.p.scenes[0].track_at(at.track) is .Some(t) { t.id.clone() } else { "" }
+                use_edits(mut b, [.In { scene: s.id.clone(), edit: .SetTrack { id: track, change: .AudioFx(.Some(own.clone())) } }])?
+            }
+        }
+    }
+    let quiet = timeline.set_clips_muted(b.p.scenes[0], b.how, [id.clone()], true) catch { why => fail said(why, s) }
+    use_edits(mut b, move quiet)?
+    let v = feature.Values.new()
+    v.text("voice", out[0])
+    v.text("background", out[1])
+    v.text("muted", id)
+    if !parts.by.is_empty() { v.text("by", parts.by) }
+    // The page selects them, so that a person sees what came.
+    if is_person(ask)? { v.json("select", list_json(out)) }
+    answer(ask, p, "Separate voice", std.mem.take(mut b.edits), v)?
+}

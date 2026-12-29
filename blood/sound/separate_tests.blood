@@ -1,0 +1,144 @@
+/// The voice apart from what plays under it.
+namespace sound
+
+/// A take of seconds 5 to 15 of a recording, at second 2 of the timeline, and a song under it.
+priv fn take_over_song() -> project.Client {
+    let take = clip_from("a", .Video("rec"), 2.0, 10.0)
+    take.trim_start = at(5.0)
+    take.trim_end = at(45.0)
+    project.Client.alone(project_with([move take], [clip_from("song", .Sound("tune"), 0.0, 15.0)]))
+}
+
+/// What the server made of seconds `from` to `to`.
+priv fn parts_of(from: f64, to: f64) -> str {
+    "\"parts\":{\"media\":\"rec\",\"number\":0,\"from\":${num(from)},\"to\":${num(to)},\"by\":\"words\",\"voice\":{\"media\":\"said\",\"length\":${num(to - from)}},\"background\":{\"media\":\"rest\",\"length\":${num(to - from)}}}"
+}
+
+/// The audio tracks from top to bottom, each with its clips as "file from-to volume".
+priv fn sound_rows(p: project.Project) -> str {
+    let out: Vec<str> = []
+    for t in p.scenes[0].tracks.audio { out.push(std.text.join(["${source_of(c)} ${sec(c.start)}-${sec(c.end())} ${num(c.params.number("volume") ?? 0.0)}" for c in t.clips], ", ")) }
+    std.text.join(out, " | ")
+}
+
+test "it says what to make, and the two parts are one step right under the clip" {
+    let c = take_over_song()
+    c.project.scenes[0].tracks.main.clips[0].params.set("volume", .Number(-3.0))
+    c.project.scenes[0].tracks.main.clips[0].params.set("fadeOut", .Number(1.5))
+    c.project.scenes[0].tracks.main.clips[0].params.set("opacity", .Number(0.5))
+    let before = project.save(c.project)
+    assert send(mut c, "separate", r#"{"clip":"a"}"#) == r#"{"needs":["parts"],"clips":["a"],"name":"a","media":"rec","number":0,"from":5,"to":15,"send":{"do":"sound.separate","scene":"s","clip":"a"}}"#
+    assert project.save(c.project) == before
+    let said = send(mut c, "separate", "{\"clip\":\"a\",${parts_of(5.0, 15.0)}}")
+    assert said.starts_with("ok {\"voice\":") && said.ends_with("\"muted\":\"a\",\"by\":\"words\"}")
+    assert sound_rows(c.project) == "said 2-12 -3 | rest 2-12 -3 | tune 0-15 0"
+    let new = c.project.scenes[0].tracks.audio[0].clips[0].clone()
+    assert new.name == "a · voice" && c.project.scenes[0].tracks.audio[1].clips[0].name == "a · background"
+    assert params_line(new.params, "") == "volume -3, fadeOut 1.5, muted false"
+    assert new.trim_start == tempo.Time.ZERO && new.trim_end == tempo.Time.ZERO && new.source_duration == Option.Some(at(10.0))
+    assert settings(c.project, "a", "muted") == "muted true"
+    // The same again finds them there.
+    assert send(mut c, "separate", "{\"clip\":\"a\",${parts_of(5.0, 15.0)}}") == SAME
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
+test "under a sound come its parts, above the next track, with the effects of its own" {
+    let c = take_over_song()
+    c.project.scenes[0].tracks.audio.push(project.Track { id: "more", name: "More", kind: .Audio, clips: [clip_from("x", .Sound("hum"), 0.0, 1.0)] })
+    let fx = project.Params.new()
+    fx.set("audioChain", .Text("rev"))
+    c.project.scenes[0].tracks.audio[0].audio_fx = .Some(move fx)
+    let said = send(mut c, "separate", r#"{"clip":"song","parts":{"media":"tune","number":0,"from":0,"to":15,"voice":{"media":"said","length":15},"background":{"media":"rest","length":15}}}"#)
+    assert said.starts_with("ok ") && !said.contains("\"by\"")
+    assert sound_rows(c.project) == "tune 0-15 0 | said 0-15 0 | rest 0-15 0 | hum 0-1 0"
+    for i in 1..3 { assert params_line(c.project.scenes[0].tracks.audio[i].audio_fx.clone() ?? project.Params.new(), "") == "audioChain rev" }
+}
+
+/// Whether the parts are at the same moment of the recording as the clip, all along it.
+priv fn is_in_step(c: project.Client, from: f64) -> bool {
+    let s = c.project.scenes[0].clone()
+    let old = s.clip("a") ?? return false
+    let new = s.tracks.audio[0].clips[0].clone()
+    for i in 0..41 {
+        let t = old.start.add(old.duration.scale(i.to_f64() / 40.0))
+        let off = timeline.file_time(old, t).sub(timeline.file_time(new, t)).sub(at(from)).to_seconds()
+        if std.f64.abs(off) > 0.0001 { return false }
+    }
+    source_of(new) == "said"
+}
+
+test "faster, backwards and with a ramp the parts stay in step with the clip" {
+    // Twice as fast.
+    let c = take_over_song()
+    c.project.scenes[0].tracks.main.clips[0].retime = .Some(project.Retime { rate: 2.0 })
+    assert send(mut c, "separate", r#"{"clip":"a"}"#).contains(r#""from":5,"to":25,"#)
+    assert send(mut c, "separate", "{\"clip\":\"a\",${parts_of(5.0, 25.0)}}").starts_with("ok ") && is_in_step(c, 5.0)
+    // Backwards: its time counts from the end of the file, at 60 seconds.
+    let d = take_over_song()
+    d.project.scenes[0].tracks.main.clips[0].params.set(timeline.BACK, .Number(at(60.0).ticks.to_f64()))
+    assert send(mut d, "separate", r#"{"clip":"a"}"#).contains(r#""from":45,"to":55,"#)
+    assert send(mut d, "separate", "{\"clip\":\"a\",${parts_of(45.0, 55.0)}}").starts_with("ok ") && is_in_step(d, 45.0)
+    // A ramp that begins before the part that plays. Its points count from the start of the file.
+    let e = take_over_song()
+    let ramp = project.Retime { rate: 1.0, points: [project.SpeedPoint { time: at(2.0), rate: 1.0 }, project.SpeedPoint { time: at(8.0), rate: 2.0 }] }
+    e.project.scenes[0].tracks.main.clips[0].retime = .Some(move ramp)
+    let ramped = e.project.scenes[0].tracks.main.clips[0].clone()
+    let (from, to) = part_played(ramped)
+    assert send(mut e, "separate", "{\"clip\":\"a\",${parts_of(from, to)}}").starts_with("ok ") && is_in_step(e, from)
+}
+
+test "a clip that changed meanwhile gets nothing, and the files stay" {
+    let c = take_over_song()
+    let parts = parts_of(5.0, 15.0)
+    let changed = "This clip changed meanwhile, so it stays as it is. Its voice and its background are in the media."
+    let before = project.save(c.project)
+    c.project.scenes[0].tracks.main.clips[0].duration = at(8.0)
+    assert send(mut c, "separate", "{\"clip\":\"a\",$parts}") == changed
+    c.project.scenes[0].tracks.main.clips[0].duration = at(10.0)
+    assert project.save(c.project) == before
+    assert send(mut c, "separate", "{\"clip\":\"gone\",$parts}") == changed && send(mut c, "separate", r#"{"clip":"gone"}"#).starts_with("There is no clip \"gone\".")
+    assert send(mut c, "separate", "{\"clip\":\"song\",$parts}") == changed
+    assert send(mut c, "separate", "{\"clip\":\"a\",\"lang\":\"id\",\"person\":true,${parts_of(5.0, 14.0)}}").starts_with("Klip ini sudah berubah")
+    // Where it is on the timeline does not matter.
+    c.project.scenes[0].tracks.main.clips[0].start = at(4.0)
+    assert send(mut c, "separate", "{\"clip\":\"a\",$parts}").starts_with("ok ") && sound_rows(c.project).starts_with("said 4-14 0 | rest 4-14 0")
+}
+
+test "of a file only the parts are made" {
+    let c = take_over_song()
+    assert send(mut c, "separate", r#"{"media":"rec","start":1.5,"end":4}"#) == r#"{"needs":["parts"],"clips":[],"media":"rec","number":0,"from":1.5,"to":4,"send":{"do":"sound.separate","media":"rec"}}"#
+    assert send(mut c, "separate", r#"{"media":"rec","stop":true}"#).contains(r#""from":0,"stop":true,"send""#)
+    let before = project.save(c.project)
+    assert send(mut c, "separate", "{\"media\":\"rec\",${parts_of(1.5, 4.0)}}") == r#"{"voice":"said","background":"rest","start":1.5,"seconds":2.5,"by":"words"}"#
+    assert project.save(c.project) == before
+}
+
+test "what can't be taken apart says why" {
+    let c = take_over_song()
+    assert send(mut c, "separate", "{}").starts_with("Send \"clip\"")
+    assert send(mut c, "separate", r#"{"media":"rec","start":5,"end":2}"#).starts_with("\"end\" comes after")
+    assert send(mut c, "separate", r#"{"media":"rec","end":20000}"#).starts_with("At most 3 hours")
+    assert send(mut c, "separate", r#"{"clip":"a","parts":{"media":"rec"}}"#) == PARTS_FORM && send(mut c, "separate", r#"{"clip":"a","parts":7}"#) == PARTS_FORM
+    c.project.scenes[0].tracks.main.clips[0].locked = true
+    assert send(mut c, "separate", r#"{"clip":"a"}"#).contains("is locked")
+    c.project.scenes[0].tracks.main.clips[0].locked = false
+    c.project.scenes[0].tracks.main.clips[0].source_audio = false
+    assert send(mut c, "separate", r#"{"clip":"a"}"#).contains("was taken out")
+    c.project.scenes[0].tracks.audio[0].clips[0].content = .LibrarySound("boom")
+    assert send(mut c, "separate", r#"{"clip":"song"}"#).contains("plays no file of its own")
+}
+
+test "the button asks for it as a person, and a library sound has none" {
+    let c = take_over_song()
+    let asked = push(mut c, "a", "separate")
+    assert asked.contains("\"needs\":[\"parts\"]") && asked.ends_with(r#""send":{"do":"sound.separate","scene":"s","clip":"a","lang":"en","person":true}}"#)
+    assert shown(c, r#"{"place":"settings","clips":["a"]}"#).contains("|button separate=|")
+    // The words are needed first, unless a program of the person's own does without them.
+    let press = r#""place":"settings","clips":["a"],"key":"separate","lang":"id","media":[{"id":"rec","name":"rec.mp4","kind":"video","width":9,"height":16"#
+    assert send(mut c, "press", "{$press}]}").starts_with("Buat dulu teks")
+    assert send(mut c, "press", "{$press,\"words\":false}]}").starts_with("Buat dulu teks") && send(mut c, "press", "{$press,\"words\":true}]}").contains("\"needs\":[\"parts\"]")
+    assert send(mut c, "press", "{$press}],\"tools\":{\"separate\":true}}").contains("\"needs\":[\"parts\"]")
+    c.project.scenes[0].tracks.audio[0].clips[0].content = .LibrarySound("boom")
+    assert !shown(c, r#"{"place":"settings","clips":["song"]}"#).contains("separate")
+}
