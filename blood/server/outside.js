@@ -17,7 +17,7 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { isDevice, safeName } from "./names.js";
+import { isDevice, line, safeName } from "./names.js";
 import { Refusal } from "./refusal.js";
 
 const PACKAGE = /^[a-z][a-z0-9]*$/;
@@ -65,7 +65,7 @@ export function put(file, text) {
 export function aboutOf(id, file) {
 	if (!file || typeof file !== "object" || Array.isArray(file)) return null;
 	const { name, group, seconds, fields } = file.about ?? {};
-	const word = (value) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 100) : undefined);
+	const word = (value) => line(value, 100) || undefined;
 	const known = (Array.isArray(fields) ? fields : []).filter((one) => word(one?.id)).slice(0, 40);
 	return { id, name: word(name) ?? id, ...(word(group) && { group: word(group) }), ...(seconds > 0 && Number.isFinite(seconds) && { seconds }), fields: known.map((one) => ({ id: word(one.id), name: word(one.name) ?? word(one.id) })) };
 }

@@ -165,7 +165,8 @@ export class Sounds {
 	async #inLibrary(kind, ref) {
 		if (ref.startsWith("pack~")) {
 			const found = this.packs?.sounds(kind).find(({ id, inside }) => ref === `pack~${id}/${inside}`);
-			if (found) return found.path;
+			const path = found && this.packs.still(found);
+			if (path) return path;
 		}
 		const [, at, inside] = /^(\d{1,3})\/(.+)$/.exec(ref) ?? [];
 		const dir = this.#own(kind)[Number(at)];

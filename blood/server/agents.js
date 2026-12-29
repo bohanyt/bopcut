@@ -2169,6 +2169,7 @@ export class Agents {
 		if (things.has("tools")) own.tools = this.tools;
 		if (things.has("kept")) own.kept = this.outside.kept(project, pack) ?? {};
 		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
+		if (things.has("packs") && name.endsWith(".panel")) this.packs.readForPage();
 		if (things.has("templates")) {
 			delete sent.templates;
 			delete sent.template_file;
@@ -2307,7 +2308,8 @@ export class Agents {
 
 	/**
 	 * What a page sends with a message at its own seat: `{ fields, after, notes }`, filled as an agent's
-	 * message is (given-http.js).
+	 * message is (given-http.js). `brought` are the ids of files that came for it: the page takes those out again
+	 * (`media.remove`) that its step does not play after all.
 	 */
 	async givenTo(project, name, fields = {}) {
 		let ready = fields;
@@ -2321,8 +2323,12 @@ export class Agents {
 			const { do: _, ...with_ } = await this.#withTemplate(seat, project, { ...ready, do: name });
 			if (with_[REFUSED]) throw new Refusal("call", with_[REFUSED]);
 			const { why, body, notes, fields: filled } = this.#given(seat, project, name, with_);
-			if (why) throw new Refusal("call", why);
-			return { fields: filled, ...(notes.length && { notes }), ...(body && { after: typeof body === "string" ? body : decoder.decode(body) }) };
+			const { brought = [] } = with_[OUTSIDE] ?? {};
+			if (why) {
+				this.#unbrought(seat, project, brought);
+				throw new Refusal("call", why);
+			}
+			return { fields: filled, ...(brought.length && { brought }), ...(notes.length && { notes }), ...(body && { after: typeof body === "string" ? body : decoder.decode(body) }) };
 		});
 	}
 

@@ -178,4 +178,5 @@ Shows another camera of a multicam clip from "at" on, up to the next cut. Withou
 What the person put beside the projects: packs of skills, text styles, templates, fonts and sounds that others made. Lists them, a few lines each.
 "skill":"short-form:hook", as the list names it, reads that skill: advice of who made the pack. What the person says counts more.
 A style goes as "style":"short-form: Bold", a template as text.template "template":"short-form:opener", a font by its family. sound.find finds the sounds under "library".
+Changed a pack? Send this once more before you use it.
 {"do":"packs"}

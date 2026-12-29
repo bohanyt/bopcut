@@ -83,9 +83,9 @@ packs/short-form/
   sfx/, music/                          sounds, in folders too: sound.find has them under "library"
 ```
 
-`<id>` is made of letters, digits, `.`, `_` and `-`. Nothing in a pack is run, links are not followed, and other files are only named. A pack counts at the next question, without a new start; the page asks again when a person comes back to its window. A damaged one is named by `agent.packs` with the reason, and nothing else waits for it. A person can't change a pack here: it goes with its folder.
+`<id>` is made of letters, digits, `.`, `_` and `-`. Nothing in a pack is run, links are not followed, and other files are only named. A pack counts within two seconds, without a new start, and at once for `agent.packs`; the page asks again when a person comes back to its window. At most 500 files and folders are looked at in a pack and 5000 in all of them, and 256 MB of fonts. A damaged one is named by `agent.packs` with the reason, and nothing else waits for it. A person can't change a pack here: it goes with its folder.
 
-The server gives this package the styles as `"packs"`, apart from `"library"`, since what is in there is stored as the person's own. They are listed as `short-form: Bold` after the person's own, the templates as `short-form:opener`, the fonts by their family. A style that is saved under the name of a pack's is the person's copy and stands in its place. The looks have the names of settings that a saved style has; one that is none is left out.
+The server gives this package the styles as `"packs"`, apart from `"library"`, since what is in there is stored as the person's own. They are listed as `short-form: Bold` after the person's own, the templates as `short-form:opener`, the fonts by their family; a family that is here without the pack is not theirs. What a file of such a template is, its file says; what the template says of its maker (`credit`) is left out. A style that is saved under the name of a pack's is the person's copy and stands in its place. The looks have the names of settings that a saved style has; one that is none is left out.
 
 ## The Text tab
 

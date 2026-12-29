@@ -1,5 +1,6 @@
 // A project of the server (blood/server), open in several tabs and edited by an agent besides:
 // every change is a step that goes to the server and comes to everybody else.
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { brotliCompressSync, brotliDecompressSync } from "node:zlib";
 import { equal } from "../lib/checks.mjs";
@@ -42,9 +43,11 @@ function plainPicture([red, green, blue]) {
 	return bmp;
 }
 
+const ANTON = new URL("../../web/fonts/anton-400-latin.woff2", import.meta.url);
+
 /** The editor's Anton as a font of another name with as many letters, as somebody else's file would come (.woff2). */
 function antonAs(name) {
-	const font = fs.readFileSync(new URL("../../web/fonts/anton-400-latin.woff2", import.meta.url));
+	const font = fs.readFileSync(ANTON);
 	const size = font.readUInt32BE(20);
 	// The tables are packed as one piece, after a list whose length nobody says.
 	let [at, tables] = [47, Buffer.alloc(0)];
@@ -435,9 +438,14 @@ export default async function (page, check, { steps }) {
 		await page.key("Control+z");
 	});
 
+	// A family that CSS takes only in quotes, as "20th Century" and "Brush (Pro)" are. It has as many letters as Anton.
 	await check("a pack that is put there while the page is open has its style and its font, and the font is drawn", async () => {
 		const { tab } = page;
-		for (const [path, bytes] of [["pack.json", '{"name":"Poster kit"}'], ["fonts/brand.woff2", antonAs("Brand")], ["presets/loud.json", '{"name":"Loud","style":{"fontFamily":"Brand","color":"#ff8800"}}']]) {
+		const picture = plainPicture([10, 200, 30]);
+		const sha = createHash("sha256").update(picture).digest("hex");
+		// The text package can't place it: it has no scenes.
+		const logo = { about: { name: "Logo" }, project: { scenes: "none", mediaId: "logo" }, files: { logo: { sha, ending: ".bmp", name: "Kit logo.bmp", kind: "image" } } };
+		for (const [path, bytes] of [["pack.json", '{"name":"Poster kit"}'], ["fonts/brand.woff2", antonAs("3 (B)")], ["fonts/anton.woff2", fs.readFileSync(ANTON)], ["presets/loud.json", '{"name":"Loud","style":{"fontFamily":"3 (B)","color":"#ff8800"}}'], ["templates/logo.bopcut-template.json", JSON.stringify(logo)], [`templates/files/${sha}.bmp`, picture]]) {
 			fs.mkdirSync(`${steps.root}/packs/poster/${path.replace(/[^/]*$/, "")}`, { recursive: true });
 			fs.writeFileSync(`${steps.root}/packs/poster/${path}`, bytes);
 		}
@@ -461,20 +469,39 @@ export default async function (page, check, { steps }) {
 				return canvas.toDataURL();
 			}, family);
 		};
-		await drawnIn("Brand");
-		const choice = tab.locator("#settings select").filter({ has: tab.locator('option[value="Brand"]') });
-		equal(await choice.locator('option[value="Brand"]').textContent(), "Brand (Poster kit)", "what the list says");
+		await drawnIn("3 (B)");
+		const choice = tab.locator("#settings select").filter({ has: tab.locator('option[value="3 (B)"]') });
+		equal(await choice.locator('option[value="3 (B)"]').textContent(), "3 (B) (Poster kit)", "what the list says");
+		equal(await choice.locator('option[value="Anton"]').textContent(), "Anton", "what it says of a font that is here without the pack");
 		await choice.selectOption("Anton");
 		await drawnIn("Anton");
 		await choice.selectOption("Newsreader");
 		await drawnIn("Newsreader");
-		equal(`${lines.Brand === lines.Anton} ${lines.Brand === lines.Newsreader}`, "true false", "drawn with the letters of its file, which are Anton's, and not with those of another font");
+		equal(`${lines["3 (B)"] === lines.Anton} ${lines["3 (B)"] === lines.Newsreader}`, "true false", "drawn with the letters of its file, which are Anton's, and not with those of another font");
 		await page.click(text.x + 10, text.y + text.height / 2);
 		for (let i = 0; i < 3; i++) await page.key("Control+z");
+		// A template that can't be placed: the page says why, and the file that came for it is gone again.
+		const names = async () => (await (await fetch(`${steps.address().replace(/[^/]*$/, "media")}/${id}`)).json()).files.map(({ name }) => name).join();
+		const files = await names();
+		const said = (words, what) => page.until((words) => (document.querySelector("#note")?.textContent ?? "").includes(words), what, 10000, words);
+		const template = tab.locator('#bin button[data-key="template:poster:logo"]');
+		await page.press("Text", "#tabs");
+		const more = tab.locator('#bin button[data-key="more"]');
+		if ((await more.getAttribute("aria-expanded")) !== "true") await more.click();
+		await template.click({ timeout: 10000 });
+		await said('"poster:logo"', "why the template is not placed");
+		for (const end = Date.now() + 10000; (await names()) !== files; await page.wait(100)) if (Date.now() > end) throw Error(`the files are ${await names()}, and were ${files}`);
+		fs.rmSync(`${steps.root}/packs/poster/templates/files`, { recursive: true });
+		await template.click();
+		await said("templates/files", "what the server says of a file that is not there");
+		// The browser writes down each answer that refuses.
+		page.errors = page.errors.filter((one) => !/status of 422/.test(one));
 		// It goes as it came.
 		fs.rmSync(`${steps.root}/packs`, { recursive: true });
+		// A look at the packs counts for a quarter of a second: nobody is back from another window sooner.
+		await page.wait(400);
 		await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
-		await page.until(() => ![...document.fonts].some((face) => /Brand/.test(face.family)), "the font to go", 10000);
+		await page.until(() => ![...document.fonts].some((face) => face.family.includes("3 (B)")), "the font to go", 10000);
 		await style.waitFor({ state: "detached", timeout: 10000 });
 	});
 

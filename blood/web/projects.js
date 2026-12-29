@@ -283,7 +283,7 @@ function sendFile(address, file) {
 }
 
 /**
- * What a message needs from outside the project, filled in by the server: `{ fields, after }` (`POST /given`).
+ * What a message needs from outside the project, filled in by the server: `{ fields, after, brought }` (`POST /given`).
  * A project edited alone has only the date. Fails with the reason when something is missing. While the server
  * still fetches something for it, it is asked again, as long as `goesOn` says so.
  */
@@ -358,6 +358,12 @@ export async function rejectEdit(scene, note) {
 export async function giveBack(name, { kept, library, keep_template } = {}) {
 	if (!shared || (kept === undefined && library === undefined && keep_template === undefined)) return;
 	await fetch(addressAt("given"), { method: "POST", body: JSON.stringify({ do: name, got: { kept, library, keep_template } }) }).catch(() => {});
+}
+
+/** Takes files out again that the server brought in for a step that came to nothing (`"brought"` of `/given`). */
+export async function takeBack(ids) {
+	// One that somebody's clip plays by now stays: the server refuses it.
+	for (const media of ids) await askMedia({ do: "media.remove", media }).catch(() => {});
 }
 
 /** This tab's name among the writers of a project. It stays the same when the page loads again. */

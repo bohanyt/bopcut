@@ -5,7 +5,9 @@
 //                             { ok: true, fields: { clip, words: […] }, after }: the message with what
 //                             its package wants (wants.js), as an agent's message gets it. `after` is
 //                             the text that follows the first line, when there is one. `notes` are lines
-//                             for the person, when something is left out. 422 with the
+//                             for the person, when something is left out. `brought` are the ids of
+//                             files that came into the project for it, with a template: the page
+//                             takes them out again when its step comes to nothing. 422 with the
 //                             reason when something is missing, as the words of a file. 202 with
 //                             { ok: true, fetching: {…} } while it is being fetched: the page sends
 //                             the same again
