@@ -332,15 +332,15 @@ test('a list with "one" is one step: one undo takes all of it back', TIME, async
 	assert.equal(room.delivered, 3);
 	got = await agents.tool("do", { one: true, ops: [{ do: "undo" }, { do: "split", clip: "take", at: 3 }] });
 	assert.match(got.text, /^1 undo: "undo" can't be in a list with "one"\. Send it alone\.\n/);
+	// The same list, each operation a step of its own.
+	got = await agents.tool("do", { ops: [{ do: "undo" }, ...list] });
+	assert.equal(got.ok, true, got.text);
+	assert.equal(room.delivered, 8);
 	// Alone it goes, also with "one".
 	for (const name of ["undo", "redo"]) {
 		got = await agents.tool("do", { one: true, ops: [{ do: name }] });
 		assert.equal(got.ok, true, got.text);
 	}
-	// The same list, each operation a step of its own.
-	got = await agents.tool("do", { ops: [{ do: "undo" }, ...list] });
-	assert.equal(got.ok, true, got.text);
-	assert.equal(room.delivered, 8);
 });
 
 test("two agents at once never end with one id: the second one is made again", TIME, async (t) => {
