@@ -30,7 +30,7 @@ const all = fs
 	.readdirSync(path.join(here, "subjects"))
 	.map((file) => path.basename(file, ".mjs"));
 /** Those that need WebGPU. */
-const DRAWN = ["film", "cameras", "hearing", "parts", "motions"];
+const DRAWN = ["film", "cameras", "hearing", "models", "parts", "motions", "alone"];
 const asked = process.argv.length > 2 ? process.argv.slice(2) : all.filter((name) => !DRAWN.includes(name));
 const [part, parts] = (process.env.PART ?? "1/1").split("/").map(Number);
 if (!(part >= 1 && part <= parts)) stop(`PART=${process.env.PART} is not like 1/3`);

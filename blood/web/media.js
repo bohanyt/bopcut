@@ -48,6 +48,8 @@ export const media = {
 	emptied: 0,
 	/** Files of the project that are not where they were, as `{ id, name }`. */
 	gone: [],
+	/** The fonts of the packs, for every project: `{ id, family, weight, italic, stamp, url }`. They are no files of it. */
+	shelf: [],
 	/** A promise while the list of the files is on its way. */
 	coming: null,
 	/** `{ info, what, url?, paint?, film, width?, height?, silent? }` of a file. */
@@ -103,7 +105,8 @@ export const media = {
 	clear() {
 		for (const { url, film } of files.values()) {
 			film.close();
-			if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
+			// Not at once: what is being read of it at this moment would fail, with an error in the page.
+			if (url?.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(url), 1000);
 		}
 		files.clear();
 		media.emptied++;

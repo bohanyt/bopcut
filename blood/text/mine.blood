@@ -2,7 +2,8 @@
 /// as "templates", and the one it names as "template_file" (`wants.txt`). A file is
 ///   {"about":{"name":"Price","group":"own","seconds":4,"fields":[{"id":"title","name":"Title"}]},"project":{…}}
 /// and its "project" is a project file with one scene, the inside of the template: what reads and writes a project reads
-/// and writes it. Keeping one is no step, so nothing undoes it.
+/// and writes it. Keeping one is no step, so nothing undoes it. Those of packs come with the list and are placed the same
+/// way, as "short-form:opener", and nothing here changes one.
 namespace text
 
 /// The id of a person's own template begins with this where a design of ours has its name.
@@ -17,10 +18,13 @@ priv const NO_FILES: [str; 22] = ["con", "prn", "aux", "nul", "com1", "com2", "c
 /// The settings that hold a color which is asked for each time.
 priv const COLORS: [str; 3] = ["color", "background.color", "fill"]
 
-/// One of the list.
-priv struct Mine { id: str, name: str, seconds: f64, fields: Vec<str> }
+/// One of the list. `pack` is the name of the pack it is from, empty for the person's own.
+priv struct Mine { id: str, name: str, pack: str, seconds: f64, fields: Vec<str> }
 
-/// Those the person has.
+/// What a message names it by.
+priv fn whole_id(one: Mine) -> str { if one.pack.is_empty() { "${OWN}${one.id}" } else { one.id.clone() } }
+
+/// Those the person has, and those of packs.
 priv fn mine_in(ask: std.json.DocNode) -> Vec<Mine> {
     let out: Vec<Mine> = []
     let list = ask.get("templates") ?? return out
@@ -29,7 +33,7 @@ priv fn mine_in(ask: std.json.DocNode) -> Vec<Mine> {
         i += 1
         let id = member_text(n, "id")
         if id.is_empty() { continue }
-        let one = Mine { id, name: member_text(n, "name"), seconds: 0.0, fields: [] }
+        let one = Mine { id, name: member_text(n, "name"), pack: member_text(n, "pack"), seconds: 0.0, fields: [] }
         if one.name.is_empty() { one.name = one.id.clone() }
         if n.get("seconds") is .Some(x) { one.seconds = x.as_f64() ?? 0.0 }
         if n.get("fields") is .Some(fields) {
@@ -95,6 +99,7 @@ priv fn save_template(ask: std.json.DocNode, p: project.Project) -> feature.Repl
 priv fn forget_template(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
     check_names(ask, "template", false)?
     let wanted = field_text(ask, "template")? ?? fail stop("\"template\" is missing. Send one of the person's own, as {\"template\":\"own:price\"}: text.templates lists them.")
+    if wanted.contains(":") && !wanted.starts_with(OWN) { fail stop("\"${wanted}\" is of a pack and stays. Only the person's own can go: text.templates lists them.") }
     let id = rest_after(wanted, OWN) ?? fail stop("\"${wanted}\" comes with the editor and stays. Only the person's own can go: text.templates lists them.")
     if ask.get("template_file").is_none() { fail stop(gone_line(wanted)) }
     let v = feature.Values.new()

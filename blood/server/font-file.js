@@ -3,9 +3,15 @@
 //
 // The layouts are those of the OpenType specification and of the W3C recommendations for WOFF 1.0 and 2.0.
 import { brotliDecompressSync, inflateSync } from "node:zlib";
+import { line } from "./names.js";
 
 /** So large a font can be, packed and unpacked. The largest ones, for Chinese, are about 20 MB. */
 export const LARGEST_FONT = 64 << 20;
+/** The tables that are read here are small: none is unpacked further than this. */
+const LARGEST_TABLE = 1 << 20;
+/** So many names are looked at. A font for all languages has some hundreds, and a family some letters. */
+const MOST_NAMES = 4096;
+const LONGEST_NAME = 400;
 /** The tables WOFF 2.0 has a number for, in that order. */
 const KNOWN = "cmap head hhea hmtx maxp name OS/2 post cvt_ fpgm glyf loca prep CFF_ VORG EBDT EBLC gasp hdmx kern LTSH PCLT VDMX vhea vmtx BASE GDEF GPOS GSUB EBSC JSTF MATH CBDT CBLC COLR CPAL SVG_ sbix acnt avar bdat bloc bsln cvar fdsc feat fmtx fvar gvar hsty just lcar mort morx opbd prop trak Zapf Silf Glat Gloc Feat Sill"
 	.split(" ")
@@ -18,11 +24,14 @@ function part(bytes, from, length) {
 	return bytes.subarray(from, from + length);
 }
 
-/** The tables of a font by their names: `table("name")` answers its bytes, or null. */
-export function tablesOf(bytes) {
+/**
+ * The tables of a font by their names: `table("name")` answers its bytes, or null; with `false` after it they may still
+ * be packed, for who only asks whether it is there. `told(size)` hears how much is unpacked at once, before it is.
+ */
+export function tablesOf(bytes, told = () => {}) {
 	const kind = tagAt(bytes, 0);
 	if (kind === "wOFF") return packed(bytes);
-	if (kind === "wOF2") return packedTwice(bytes);
+	if (kind === "wOF2") return packedTwice(bytes, told);
 	if (kind !== "OTTO" && kind !== "true" && bytes.readUInt32BE(0) !== 0x00010000) throw Error(kind === "ttcf" ? "it holds several fonts" : "it is no font");
 	const at = new Map();
 	for (let i = 0; i < bytes.readUInt16BE(4); i++) {
@@ -38,15 +47,15 @@ function packed(bytes) {
 		const row = 44 + i * 20;
 		at.set(tagAt(bytes, row), [4, 8, 12].map((more) => bytes.readUInt32BE(row + more)));
 	}
-	return (tag) => {
+	return (tag, isOpened = true) => {
 		if (!at.has(tag)) return null;
 		const [from, length, whole] = at.get(tag);
 		const own = part(bytes, from, length);
-		return length < whole ? inflateSync(own, { maxOutputLength: Math.min(whole, LARGEST_FONT) }) : own;
+		return isOpened && length < whole ? inflateSync(own, { maxOutputLength: Math.min(whole, LARGEST_TABLE) }) : own;
 	};
 }
 
-function packedTwice(bytes) {
+function packedTwice(bytes, told) {
 	if (tagAt(bytes, 4) === "ttcf") throw Error("it holds several fonts");
 	let next = 48;
 	/** A number in as many bytes as it needs, seven bits in each. */
@@ -76,7 +85,11 @@ function packedTwice(bytes) {
 		at.set(tag, [from, length, isChanged]);
 		from += length;
 	}
-	const all = brotliDecompressSync(part(bytes, next, bytes.readUInt32BE(20)), { maxOutputLength: LARGEST_FONT });
+	if (from > LARGEST_FONT) throw Error(`it is larger than ${LARGEST_FONT >> 20} MB`);
+	const own = part(bytes, next, bytes.readUInt32BE(20));
+	told(from);
+	// One that holds more than its tables is damaged.
+	const all = brotliDecompressSync(own, { maxOutputLength: from });
 	return (tag) => {
 		const [start, length, isChanged] = at.get(tag) ?? [];
 		if (start === undefined) return null;
@@ -85,39 +98,41 @@ function packedTwice(bytes) {
 	};
 }
 
-/** The names a font has, by their numbers: 1 family, 2 face, 16 the family of all its faces, 17 the face in that. */
+/** The names that are read, by their numbers: 1 family, 2 face, 16 the family of all its faces. */
+const READ = new Set([1, 2, 16]);
 function namesOf(table) {
 	const names = new Map();
 	const letters = table.readUInt16BE(4);
-	for (let i = 0; i < table.readUInt16BE(2); i++) {
+	for (let i = 0; i < Math.min(table.readUInt16BE(2), MOST_NAMES); i++) {
 		const row = 6 + i * 12;
 		const [platform, , language, id, length, from] = [0, 2, 4, 6, 8, 10].map((more) => table.readUInt16BE(row + more));
-		if (platform !== 3 && platform !== 1) continue;
-		const own = part(table, letters + from, length);
-		const text = (platform === 3 ? Buffer.from(own.subarray(0, length & ~1)).swap16().toString("utf16le") : own.toString("latin1")).replaceAll("\0", "").trim();
+		if (!READ.has(id) || (platform !== 3 && platform !== 1)) continue;
 		// The English one counts, then any of Windows, then the one of a Mac.
 		const rank = platform === 1 ? 1 : language === 0x409 ? 3 : 2;
-		if (text && rank > (names.get(id)?.rank ?? 0)) names.set(id, { text, rank });
+		if (rank <= (names.get(id)?.rank ?? 0)) continue;
+		const own = part(table, letters + from, length).subarray(0, Math.min(length & (platform === 3 ? ~1 : ~0), LONGEST_NAME));
+		const text = line((platform === 3 ? Buffer.from(own).swap16().toString("utf16le") : own.toString("latin1")).replaceAll("\0", ""), 100);
+		if (text) names.set(id, { text, rank });
 	}
 	return (id) => names.get(id)?.text ?? "";
 }
 
 /**
  * `{ family, weight, italic }` of the bytes of a font. `weight` is 100 to 900, or `[from, to]` for a font that has
- * all between. Throws an Error with a few words when it can't be read.
+ * all between. Throws an Error with a few words when it can't be read. `told` as for `tablesOf`.
  */
-export function fontOf(bytes) {
+export function fontOf(bytes, told) {
 	if (bytes.length > LARGEST_FONT) throw Error(`it is larger than ${LARGEST_FONT >> 20} MB`);
 	let table;
 	try {
-		table = tablesOf(bytes);
+		table = tablesOf(bytes, told);
 		const names = table("name");
-		if (!names || !table("cmap")) throw Error("it has no names or no letters");
+		if (!names || !table("cmap", false)) throw Error("it has no names or no letters");
 		const name = namesOf(names);
 		const about = table("OS/2");
 		// A narrow or wide face has a family of its own: the browser would take it for the ordinary one.
 		const isUsual = !about || about.readUInt16BE(6) === 5;
-		const family = ((isUsual && name(16)) || name(1) || name(16)).slice(0, 100);
+		const family = (isUsual && name(16)) || name(1) || name(16);
 		if (!family) throw Error("it doesn't say what it is called");
 		const said = about ? about.readUInt16BE(4) : 400;
 		let weight = Math.min(900, Math.max(100, said < 10 ? said * 100 : said));

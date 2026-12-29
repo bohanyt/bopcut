@@ -3,8 +3,9 @@ The files: add, list, find again.
 The files of the project, a line each: id, kind, length, size, name. MISSING: the file is not where it was. "folders":true also shows the files media.add can bring in; a project without files shows them by itself.
 {"do":"media.list"}
 == media.add
-Brings a file into the project. "path" is one that media.list with "folders":true shows, or whole. The answer names its id ("media"): place takes that. "copy":true keeps a copy with the project.
+Brings a file into the project. "path" is one that media.list with "folders":true shows, or whole. The answer names its id ("media"): place takes that. "copy":true keeps a copy with the project. "url" in place of "path": the address of a picture on the internet (a video: media.fetch).
 {"do":"media.add","path":"take 1.mp4"}
+{"do":"media.add","url":"https://example.com/logo.png"}
 A building saved in Minecraft (.litematic, .schem, .nbt) becomes a 3D model. The answer names its areas; one of them, lit and with room to act in:
 {"do":"media.add","path":"house.litematic","area":"inside"}
 == media.look
@@ -33,6 +34,9 @@ Who heard only a part says which seconds, "heard":[[60,90]]: the words of the re
 What is said in a file, a line for each stretch with its seconds: to find a moment. "from" and "to" pick a part, "find" the lines with some words. With "url" it is what the captions of a video on the internet say, before anything of it is fetched.
 {"do":"media.said","url":"https://example.com/watch?v=1","find":"goal"}
 {"do":"media.said","media":"take-1","from":0,"to":60}
+== media.chat
+Where the most people wrote at once in the chat of a stream that is over, the busiest first, and what they wrote. Nothing of the video is fetched. What they write about happened some seconds before: take media.fetch from 25 s before to the end of the line.
+{"do":"media.chat","url":"https://example.com/watch?v=1"}
 == media.rename
 Another name for a file in the list. The file on disk keeps its own.
 {"do":"media.rename","media":"take-1","name":"Interview"}

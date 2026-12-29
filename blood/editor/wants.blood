@@ -6,6 +6,7 @@ namespace editor
 /// The fields a message wants. "words" are those of every file ("spoken" in `wants.txt`), "heard" the seconds listened to, "loud" how loud each file is, "chat" how much was written beside it. "sizes" are how large the
 /// selected texts are drawn, which only the page knows: `{"CLIP":[width,height]}` in pixels of the frame at scale 1, and "areas" which part of that they fill.
 /// "fonts" are the families besides those of the editor, "templates" the person's own, and "template_file" one of them whole, for the press that needs it.
+/// "packs" are the styles and fonts of packs: `{"styles":{"short-form: Bold":{…}},"fonts":{"Brush Pen":"Short form"}}`.
 /// "library" is what the package keeps for the person beside all projects, told as "library.text".
 /// "part" is the part of a 3D model that is picked in its settings, or over the preview.
 /// "dry" is what the page plays without its effects: `{"clips":[],"tracks":[]}`.
@@ -39,9 +40,9 @@ priv fn wanted_by(message: str) -> Vec<str> {
         "sound.panel" => ["media", "recorder", "finding", "dry"],
         "sound.press" => ["media", "recorder", "finding", "dry", "tools"],
         "sound.typed" => ["recorder", "finding"],
-        "text.panel" => ["fonts", "library", "templates"],
-        "text.press" => ["fonts", "heard", "library", "media", "template_file", "templates", "words"],
-        "text.typed" => ["fonts", "library", "templates"],
+        "text.panel" => ["fonts", "library", "packs", "templates"],
+        "text.press" => ["fonts", "heard", "library", "media", "packs", "template_file", "templates", "words"],
+        "text.typed" => ["fonts", "library", "packs", "templates"],
         _ => [],
     }
     out

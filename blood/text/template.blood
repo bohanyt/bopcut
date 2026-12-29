@@ -8,7 +8,10 @@ priv fn list_designs(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
     let lines: Vec<str> = []
     // The person's own come first: it is the look they chose.
     if (group ?? "own") == "own" {
-        for one in mine_in(ask) { lines.push("${OWN}${one.id} (own, ${num(one.seconds)} s): ${one.name}. Fields: ${if one.fields.is_empty() { "none" } else { std.text.join(one.fields, ", ") }}") }
+        for one in mine_in(ask) {
+            if group == .Some("own") && !one.pack.is_empty() { continue }
+            lines.push("${whole_id(one)} (${if one.pack.is_empty() { "own" } else { "of ${one.pack}" }}, ${num(one.seconds)} s): ${one.name}. Fields: ${if one.fields.is_empty() { "none" } else { std.text.join(one.fields, ", ") }}")
+        }
         if group == .Some("own") && lines.is_empty() { fail stop("There are no templates of the person's own yet: text.save_template makes one.") }
     }
     for d in DESIGNS {
@@ -29,7 +32,7 @@ priv fn place_template(ask: std.json.DocNode, p: project.Project) -> feature.Rep
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let ids = std.text.join([d.id.clone() for d in DESIGNS], ", ")
     let wanted = field_text(ask, "template")? ?? fail stop("\"template\" is missing. Send one of: ${ids}.")
-    let is_own = wanted.starts_with(OWN)
+    let is_own = wanted.contains(":")
     let made_here = design_named(wanted)
     if !is_own && made_here.is_none() { fail stop("There is no template \"${wanted}\". Send one of: ${ids}.") }
     let start = time_of(ask, "start")? ?? fail stop("\"start\" is missing. Send when it comes, in seconds, as {\"start\":2}.")

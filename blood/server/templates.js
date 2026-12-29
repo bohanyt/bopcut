@@ -10,18 +10,20 @@ import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
 import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import { extname } from "node:path";
+import { kindOf } from "./files.js";
+import { line } from "./names.js";
 import { read } from "./outside.js";
 import { Refusal } from "./refusal.js";
 import { alike, copyOne } from "./same.js";
 
 /** So many files a template can have, and so many bytes they are together. */
-const MOST = 40;
+export const MOST = 40;
 const LARGEST = 200 << 20;
 /** What is known of a file that the server may not be able to read again. */
 const FACTS = ["name", "kind", "duration", "width", "height", "fps", "audio", "family", "weight", "italic", "credit"];
 
 const factsOf = (one) => Object.fromEntries(FACTS.filter((key) => one[key] !== undefined).map((key) => [key, one[key]]));
-const isFile = (one) => /^[0-9a-f]{64}$/.test(one?.sha) && /^(\.[a-z0-9]{1,6})?$/.test(one.ending) && typeof one.name === "string";
+export const isFile = (one) => /^[0-9a-f]{64}$/.test(one?.sha) && /^(\.[a-z0-9]{1,6})?$/.test(one.ending) && typeof one.name === "string";
 
 /** The same JSON with other names for the files in it: `name(id, key)` answers the new one. */
 export function renamed(value, name, key = "") {
@@ -35,7 +37,7 @@ export function renamed(value, name, key = "") {
 }
 
 /** Which files a template names: the ids of what its clips play and of the masks on them, and the families of its letters. */
-function namedIn(template) {
+export function namedIn(template) {
 	const [played, ids, families] = [new Set(), new Set(), new Set()];
 	renamed(template, (id, key) => {
 		ids.add(id);
@@ -64,7 +66,8 @@ export class Templates {
 		this.files = files;
 	}
 
-	get #folder() {
+	/** Where the files are that the person's own play. */
+	get folder() {
 		return `${this.root}/.library/templates/files`;
 	}
 
@@ -117,11 +120,11 @@ export class Templates {
 			found.push({ one, path });
 		}
 		if (bytes > LARGEST) throw new Refusal("call", `The files of this template are ${Math.ceil(bytes / 1048576)} MB together, and ${LARGEST / 1048576} is the most. Leave out the clips that play long videos.`);
-		await mkdir(this.#folder, { recursive: true });
+		await mkdir(this.folder, { recursive: true });
 		for (const { one, path } of found) {
 			const ending = /^\.[a-z0-9]{1,6}$/.exec(extname(path).toLowerCase())?.[0] ?? "";
 			const sha = await shaOf(path);
-			const to = `${this.#folder}/${sha}${ending}`;
+			const to = `${this.folder}/${sha}${ending}`;
 			if (!existsSync(to)) await copyOne(this.root, path, to);
 			files[one.id] = { sha, ending, ...factsOf(one) };
 		}
@@ -135,7 +138,7 @@ export class Templates {
 
 	/** Takes away the files that no template names any more. */
 	async #clean() {
-		const names = await readdir(this.#folder).catch(() => []);
+		const names = await readdir(this.folder).catch(() => []);
 		if (!names.length) return;
 		const named = new Set();
 		for (const file of await readdir(`${this.root}/.library/templates`)) {
@@ -145,26 +148,39 @@ export class Templates {
 			if (!template) return;
 			for (const one of Object.values(template.files ?? {})) if (isFile(one)) named.add(`${one.sha}${one.ending}`);
 		}
-		for (const name of names) if (!named.has(name)) await rm(`${this.#folder}/${name}`, { force: true }).catch(() => {});
+		for (const name of names) if (!named.has(name)) await rm(`${this.folder}/${name}`, { force: true }).catch(() => {});
 	}
 
 	/**
-	 * Brings the files of the template `id` into a project. `add({ path, name, ...facts })` puts one into its files and
-	 * answers its id there. Answers a map of the ids the template has to those of this project.
+	 * A file as its pack's template names it, with what it says of itself. What the template says of it counts only where
+	 * nothing here can read it, and who made it, as the template says, is left out: nobody here knows whether that is so.
 	 */
-	async bring(project, id, add) {
+	async #seen(path, one) {
+		const { bytes: _, unread, kind = kindOf(path), ...known } = await this.files.facts(path);
+		const { duration, width, height, fps, audio } = one;
+		const said = Object.entries(unread ? { duration, width, height, fps, audio } : {}).filter(([, value]) => Number.isFinite(value) && value >= 0);
+		return { sha: one.sha, ending: one.ending, name: line(one.name, 100) || `file${one.ending}`, ...Object.fromEntries(said), ...known, kind };
+	}
+
+	/**
+	 * Brings the files of a template into a project: `template` as it is kept, with its files in `folder`, and of which `pack`.
+	 * `add({ path, name, ...facts })` puts one into the project's files and answers its id there. Answers a map of the ids
+	 * the template has to those of this project.
+	 */
+	async bring(project, { template, folder, pack }, add) {
 		const names = new Map();
-		const { files, ...plain } = this.outside.template(id) ?? {};
+		const { files, ...plain } = template ?? {};
 		if (!files || typeof files !== "object") return names;
 		const { ids } = namedIn(plain);
-		for (const [was, one] of Object.entries(files).slice(0, MOST)) {
-			if (!isFile(one)) continue;
-			const path = `${this.#folder}/${one.sha}${one.ending}`;
+		for (const [was, said] of Object.entries(files).slice(0, MOST)) {
+			if (!isFile(said)) continue;
+			const path = `${folder}/${said.sha}${said.ending}`;
 			const about = await stat(path).catch(() => null);
+			const one = pack !== undefined && about?.isFile() ? await this.#seen(path, said) : said;
 			const bin = this.outside.kept(project, "media")?.files ?? [];
 			// Letters look for their family, not for an id.
 			if (!ids.has(was) && bin.some((file) => familyOf(file) && familyOf(file) === familyOf(one))) continue;
-			if (!about?.isFile()) throw new Refusal("call", `"${one.name}", which this template plays, is gone from the person's library. Save the template again where the file is.`);
+			if (!about?.isFile()) throw new Refusal("call", `"${one.name}", which this template plays, is gone from ${folder === this.folder ? "the person's library" : "its pack"}. Save the template again where the file is.`);
 			let there = null;
 			for (const file of bin) {
 				if (there || file.kind !== one.kind || (file.bytes !== undefined && file.bytes !== about.size)) continue;

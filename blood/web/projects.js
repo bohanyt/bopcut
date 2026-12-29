@@ -118,17 +118,24 @@ async function takeFiles() {
 	if (!from) return;
 	const address = addressAt("media");
 	let files = [];
+	let shelf = [];
 	let isListed = false;
 	try {
 		const response = await fetch(address, { cache: "no-store" });
 		isListed = response.ok;
-		if (isListed) files = (await response.json()).files ?? [];
+		if (isListed) ({ files = [], fonts: shelf = [] } = await response.json());
 	} catch {
 		// The seat says that the server can't be reached.
 	}
 	if (from !== shared) return;
 	const gone = files.filter((file) => file.missing);
+	const urlOf = (id) => new URL(`${address}/${encodeURIComponent(id)}`, location.href).href;
 	if (isListed) {
+		shelf = shelf.map((font) => ({ ...font, url: `${urlOf(font.id)}?v=${encodeURIComponent(font.stamp)}` }));
+		if (JSON.stringify(shelf) !== JSON.stringify(media.shelf)) {
+			media.shelf = shelf;
+			media.changes++;
+		}
 		const there = new Map(files.filter((file) => !file.missing).map((file) => [file.id, file]));
 		const renamed = [];
 		for (const { info } of media.all())
@@ -161,7 +168,7 @@ async function takeFiles() {
 				light: !!small,
 				role,
 				font: kind === "font" ? { family, weight, italic } : undefined,
-				url: new URL(`${address}/${encodeURIComponent(id)}`, location.href).href,
+				url: urlOf(id),
 			})),
 	);
 }
@@ -276,7 +283,7 @@ function sendFile(address, file) {
 }
 
 /**
- * What a message needs from outside the project, filled in by the server: `{ fields, after }` (`POST /given`).
+ * What a message needs from outside the project, filled in by the server: `{ fields, after, brought }` (`POST /given`).
  * A project edited alone has only the date. Fails with the reason when something is missing. While the server
  * still fetches something for it, it is asked again, as long as `goesOn` says so.
  */
@@ -353,6 +360,12 @@ export async function giveBack(name, { kept, library, keep_template } = {}) {
 	await fetch(addressAt("given"), { method: "POST", body: JSON.stringify({ do: name, got: { kept, library, keep_template } }) }).catch(() => {});
 }
 
+/** Takes files out again that the server brought in for a step that came to nothing (`"brought"` of `/given`). */
+export async function takeBack(ids) {
+	// One that somebody's clip plays by now stays: the server refuses it.
+	for (const media of ids) await askMedia({ do: "media.remove", media }).catch(() => {});
+}
+
 /** This tab's name among the writers of a project. It stays the same when the page loads again. */
 function writerName(id) {
 	const key = `editor.writer.${id}`;
@@ -376,6 +389,9 @@ function leave() {
 	shared = null;
 	setTrouble(null);
 }
+
+/** Asks the server again what files and fonts there are, where a server has the project. */
+export const lookAgain = () => void takeFiles();
 
 /** Calls `listener(got)` when an agent asks for what only an open page can do: `got` is the answer with its `needs`. */
 export function onAsked(listener) {

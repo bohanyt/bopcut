@@ -1,7 +1,8 @@
 // Files dropped on the page. The interface hears of a drop at once, and gets the file when it is open.
 import { ready, send } from "./bridge.js";
 import { bringIn, newDrop, placeFile, takeTicket } from "./bin.js";
-import { linkIn, openLinks } from "./links.js";
+import { draggedIn } from "./drop-parse.js";
+import { bringPicture, openLinks } from "./links.js";
 import { isForServer, isTable } from "./open-file.js";
 import { TILE } from "./panel.js";
 import { positionIn } from "./pointer.js";
@@ -11,11 +12,6 @@ const onProjects = (event) => !!event.target.closest?.("#projects");
 /** On the timeline, or on the preview, over which the handles lie. */
 const isOn = (surface, event) => surface.contains(event.target) || !!event.target.closest?.("#handles");
 const onBin = (event) => !!event.target.closest?.("#bin");
-/** The link that is dragged out of another tab or window. */
-const linkOf = ({ dataTransfer }) => {
-	const [first] = dataTransfer.getData("text/uri-list").split(/\r?\n/).filter((line) => line && !line.startsWith("#"));
-	return linkIn(first) ?? linkIn(dataTransfer.getData("text/plain"));
-};
 
 export function acceptDrops(surface) {
 	window.addEventListener("dragover", (event) => {
@@ -32,11 +28,12 @@ export function acceptDrops(surface) {
 			if (isOn(surface, event)) putTile(JSON.parse(tile), positionIn(surface, event));
 			return;
 		}
-		const files = [...event.dataTransfer.files];
-		const link = files.length ? null : linkOf(event);
-		if (link) {
-			if (onBin(event)) openLinks(link);
-			else if (isOn(surface, event)) openLinks(link, positionIn(surface, event));
+		const { files = [], picture, instead, link } = draggedIn(event.dataTransfer);
+		if (picture || link) {
+			if (!onBin(event) && !isOn(surface, event)) return;
+			const at = onBin(event) ? null : positionIn(surface, event);
+			if (picture) bringPicture(picture, at, instead);
+			else openLinks(link, at);
 			return;
 		}
 		if (onBin(event)) {

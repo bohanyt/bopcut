@@ -5,7 +5,7 @@ import { onFrame, report, send, wake } from "./bridge.js";
 import { withFrame } from "./frames.js";
 import { media } from "./media.js";
 import { sign } from "./signs.js";
-import { standOver } from "./stand.js";
+import { standOver, takeOver } from "./stand.js";
 import { say } from "./words.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -111,6 +111,7 @@ function between(a, b) {
 export function openHalves(given) {
 	const file = media.get(given.media);
 	if (now?.given.element === given.element) return shutHalves();
+	takeOver(shutHalves);
 	shutHalves();
 	if (!file) return send({ kind: "note", text: say("This file is not open here.", "File ini tidak terbuka di sini.") });
 	if (report()?.playing) send({ kind: "pause" });

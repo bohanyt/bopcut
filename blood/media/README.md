@@ -13,14 +13,15 @@ The project's text knows a file by its id only. What else is known of it (its na
 | Message | Fields | Does |
 |---|---|---|
 | `media.list` | `folders` | A line for each file: `take-1 video 62.5s 1920x1080 30fps 2 audio tracks "take 1.mp4"`. `MISSING` when it is not where it was, with the clips that play it. With `"folders":true`, and in a project without files, also what lies in the folders the person opened, as `media.add` takes it |
-| `media.add` | `path`; `name`, `id`, `kind`, `copy`; for a building `area`, `sun` | Brings a file in. The id is made of the name (`Take 1.mp4` gives `take-1`, then `take-1-2`). The same file is not put in twice. With `copy` the server keeps a copy in the project's folder |
+| `media.add` | `path` or `url`; `name`, `id`, `kind`, `copy`; for a building `area`, `sun` | Brings a file in. The id is made of the name (`Take 1.mp4` gives `take-1`, then `take-1-2`). The same file is not put in twice. With `copy` the server keeps a copy in the project's folder. `"url"` fetches a public picture (32 MB, 30 s); the bin keeps its `link`. A video link answers: send `media.fetch`. The same address twice is one file |
 | `media.look` | `of`: 1 to 12 of `"take-1"`, `{"media","at","area"}` or `{"path"}`; `grid` | One sheet with each as large as fits, as a picture beside the answer, and a line for each: its size, and for one that is see-through the box of what is drawn. One that can't be read is left out with its reason |
 | `media.found` | `media`; `path`, `over` | A missing file is somewhere else now. Without `path` the server looks for it in the opened folders: the same name and length in bytes, or the one file with that length and ending under another name. Where neither length is kept, it names what it found and asks for `path`. It has to be the same kind, as long to a tenth of a second, and long enough for the clips that play it, unless `over`. Where the length can't be read, send `duration` or `over`. A file that only the clips know (see "An old project") comes back the same way, under the id the clips have |
 | `media.fetch` | `url`; `start` with `end` or `duration`, or `last`; `light`, `audio`, `height`, `name`, `id`, `stop` | Fetches a video from a link into the project's folder and the bin: a part, the whole video, or the last seconds of a stream that still runs. See "From a link" |
 | `media.search` | `query`; `limit`, `person` | Videos by words, 10, or as many as `limit` says up to 30: a line each with title, who made it, length, views and link. Nothing is fetched. Streams that still run are left out and counted. With `"person":true` the answer has them as `"finding"`: `{"query","results":[{"url","name","seconds","by","views","over","preview"}]}`, `preview` a small picture on the site |
-| `media.link` | `url`; `person` | What a link is, without fetching it: title, length, captions, and of a running stream the seconds it can give. With `"person":true` the title, who made it (`by`) and those seconds (`from`, `to`, `long`) are values too |
+| `media.chat` | `url`; `person` | Where the most different people wrote at once in the chat of a stream that is over, the busiest first, 12 at most: `61-64 3 people: "wow"`. At least three people within 10 seconds, a minute between two moments. With `"person":true` the answer has them as `"busy"`: `[{"from","to","people","said"}]`. Who wrote it does not leave the server, and an `@name` inside a text is taken out |
+| `media.link` | `url`; `person` | What a link is, without fetching it: title, length, captions, and of a running stream the seconds it can give. With `"person":true` the title, who made it (`by`), those seconds (`from`, `to`, `long`) and whether there are `captions` and a `chat` are values too |
 | `media.words` | `media`, `words` | The words said in a recording: `[{"text","start","end","highlight"}]` or `[["so",0.5,0.8]]`, in seconds of the file; a fourth number, or `sure`, from 0 to 1, is how sure the program is that heard it. They are put in the order of their starts. An empty list takes them away. `heard`, as `[[0,30],[60,90]]`: the list is what was said in those seconds; the words of the rest stay, and an empty list means that nobody speaks there. A stretch ends with the file at the latest |
-| `media.said` | `media`, `clip` or `url`; `from`, `to`, `find`, `language` | What is said, a line for each stretch of speech: `6-6.9 So this works.` A pause, the end of a sentence or 14 words end a line; 60 lines at most, then where to go on. A word counts when a part of it lies in `from` to `to`, and its line has its whole time |
+| `media.said` | `media`, `clip` or `url`; `from`, `to`, `find`, `language`, `person` | What is said, a line for each stretch of speech: `6-6.9 So this works.` A pause, the end of a sentence or 14 words end a line; 60 lines at most, then where to go on. A word counts when a part of it lies in `from` to `to`, and its line has its whole time. With `"person":true` the answer has all lines as `"said"`: `[[6,6.9,"So this works."]]` |
 | `media.rename` | `media`, `name` | Another name in the list. The file on disk keeps its own |
 | `media.remove` | `media` | Takes a file out. Refused while clips play it; it names them. A copy in the project's folder goes with it |
 | `media.renew` | `path`; `check`, `over` | Files that another tool wrote again: those in the folder (8 deep, 2000 at most) that have the name of a file of the project and other bytes take its place, under the same id, so every clip shows the newer one. One that is too short for its clip stays out and is named; `over` takes it. Of several with one name the folder tells which is meant, and nothing is guessed. Recordings made here stay. `check` only says what would change |
@@ -41,7 +42,8 @@ The server asks five more itself: `media.plan` (what to fetch for a link, and wh
 
 - *A part* begins exactly at `start`: second 0 of the file is that second of the video. Times are seconds or as a clock shows them (`"1:02:03"`, `"1h2m3s"`), and without `start` the link's own `t=` counts. 30 minutes are the most at once, also for a whole video. `height` is the shorter side of the picture, 1080 at most without it.
 - *A stream that still runs*: `last` takes its last seconds, or `start` and `end` in seconds from its beginning, as far back as the site gives them. Only the pieces of those seconds are fetched. An encrypted stream can't be.
-- *By what is said*: `media.said` with `url` reads the captions, `find` the lines with some words; then `media.fetch` takes that part.
+- *By what is said*: `media.said` with `url` reads the captions, `find` the lines with some words; then `media.fetch` takes that part. A person reads the same lines in the window for links (`web/link-parts.js`), and a press on one picks the part.
+- *By its chat*: `media.chat` tells where the most people wrote at once. They write after they saw it, so the part begins 25 seconds before.
 - *It takes time.* A call waits 25 seconds, then says how far it is. The same call again goes on waiting for the same file; what comes after it in a list is not run before. When the file is there it is in the bin, also when nobody asks again. The same part of the same video is not fetched twice. `stop` ends it.
 - *A light copy first*: with `"light":true` a whole video comes small (360 points on the shorter side), which takes seconds, and the full one is fetched after it, one video at a time. The bin has the size of the full one from the start, so clips are laid out for it, and `"light":{"height"}` until it is there. Then the same file of the project is the full one, as a new file on the disk: a page that reads the small one goes on with it until it has not read for 20 seconds. The same call without `light` waits for the full one, with `stop` it is left at the small one (`"stopped":true`). It goes on when the server is started again. The thing `media` marks such a file with `"light":true`, for who exports.
 - *The bin keeps where it is from* (`link`, `linkFrom`, `linkTo`), and the list shows it: for the credit, and to fetch more of it.
@@ -68,6 +70,7 @@ The server asks five more itself: `media.plan` (what to fetch for a link, and wh
 | A font: its family, and the texts in it hold it | `media_tests` "a font has the family it calls itself", `media.test` "a font comes into the bin" |
 | A small copy of a large video | `small.test` |
 | Videos by words | `media_tests` "videos by words", `links.test` "videos by words" |
+| The busiest moments of a chat | `media_tests` "the busiest moments of a chat", `links.test` "where the most people wrote at once" |
 | Names Windows refuses | `media_tests` "a name Windows refuses" |
 | The list, missing files with their clips | `media_tests` "the list says what a file is" |
 | A clip's file, renaming, a file that clips play stays | `media_tests` "the file of a clip" |
@@ -88,6 +91,8 @@ The server asks five more itself: `media.plan` (what to fetch for a link, and wh
 | A copy whose file is refused goes again | the same file, "a copy for a file that is not taken" |
 | Which part of a link is meant, its limits, its name, the same part twice | `media_tests` "a link and a part of it", "what a link is" |
 | Fetching with a program in yt-dlp's place: a part, a whole video, waiting, stopping, captions, failures | `server/tests/links.test.mjs` |
+| Pictures from a public address; a redirect inside this computer; html; one too large; the same twice | `server/tests/webpicture.test.mjs` |
+| A data picture dropped on the timeline lands as a clip | `check/subjects/webpicture.mjs` |
 | The last seconds of a stream, to the picture; addresses that are not public | the same file, "the last seconds of a stream", "only public addresses" |
 | Bytes in parts, a changed file, opened folders | `server/tests/media-http.test.mjs` |
 
@@ -97,5 +102,5 @@ The server asks five more itself: `media.plan` (what to fetch for a link, and wh
 |---|---|
 | A caption call gets all the words of its file; only those the clip plays would do | The journal holds the call: worth it for long recordings |
 | A light copy of a whole video first, and the full one in its place later | The editor has no other place for a second file of one id yet |
-| Pictures from outside; searching videos; the busiest moments of a chat | After the links |
+| Searching videos | After the links |
 | Hearing a stream that still runs, which has no captions | Needs a program or a service that hears |

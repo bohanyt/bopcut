@@ -13,6 +13,12 @@
 //   template_files  no field: when the message places one of these templates ("template":"own:ID", or the "key"
 //            "template:own:ID"), the files it plays are brought into the project first, and "template_file" has the
 //            ids they have there
+//            After the person's own come those of the packs (packs.js), as {"id":"short-form:opener",…,"pack":"Short form"}:
+//            "template":"short-form:opener" names one, and nothing keeps it or takes it away
+//   packs    the styles and fonts of the packs, when there are any: {"styles":{"short-form: Bold":{…}},"fonts":{"Brush Pen":
+//            "Short form"}}, a font with the name of its pack. A look is {} but for "panel" and the style that the
+//            message names. They are no part of "library", so giving that back keeps none of them as the person's own
+//   pack_list  what an agent hears of the packs, or of the skill in "skill": {"text"}, or {"why"} when there is none
 //   facts    "kind", "length", "width" and "height" (of a font its "family") of the file that "media" names, or that the clip
 //            in "clip" plays
 //   file     what is in the 3D model file that "media" names or the clip in "clip" shows, as
@@ -26,7 +32,7 @@
 //   opened   what lies in the folders the person opened and is not in the project yet, as
 //            [{"folder","files":["take 1.mp4"],"more"}]: only for a project without files, or when the
 //            message has "folders":true
-//   fonts    the families of the project's font files, each once: ["Brush Pen"]
+//   fonts    the families of the project's font files, then of those in the packs, each once: ["Brush Pen"]
 //   files    the project's files with a picture, as [{"id","width","height"}]
 //   media    every file of the project as "media": [{"id","name","kind","length","missing","width","height","silent","audio"}],
 //            "missing" for one that is not where it was, or that clips play and nobody brought, "silent" for a video without sound,
@@ -61,13 +67,13 @@
 //
 // The server puts them into the first line of the call (agents.js), so they are part of the call the
 // journal holds, and a replay needs neither the files nor a clock. A field the caller sends itself
-// wins over a filled one, but not "kept", "library", "found", "fetched", "look", "chat", "paths" and "templates": those nobody outside can forge. A message
+// wins over a filled one, but not "kept", "library", "found", "fetched", "look", "chat", "paths", "packs", "pack_list" and "templates": those nobody outside can forge. A message
 // gives "kept" or "library" back as a value of its answer, and the server stores it.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const THINGS = ["now", "kept", "library", "facts", "file", "models", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look", "loud", "tools", "chat", "paths", "fonts", "templates", "template_files", "renew"];
+export const THINGS = ["now", "kept", "library", "facts", "file", "models", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look", "loud", "tools", "chat", "paths", "fonts", "templates", "template_files", "packs", "pack_list", "renew"];
 
 /** The lines of one file, as `[[message, things]]`. */
 export function wantsOf(text, where = "wants.txt") {

@@ -722,7 +722,20 @@ test("newer files from a folder take the place of the old ones", TIME, async (t)
 	assert.notEqual(of("logo").path, old);
 	assert.equal(await readFile(of("logo").path, "utf8"), "another picture");
 	assert.ok(of("logo").copied);
+	// The answer does not wait for the old one to be gone from the disk.
+	for (let i = 0; i < 60 && (await files.copies("renew")).length > 1; i++) await new Promise((done) => setTimeout(done, 50));
 	assert.deepEqual(await files.copies("renew"), [of("logo").path.split("/").at(-1)]);
+
+	// One step holds or it doesn't: the file that a refused one took out is there again, and so is its copy.
+	const before = JSON.stringify(bin());
+	await writeFile(`${at.more}/renders/in/logo.png`, "not this time");
+	for (const first of [{ do: "media.renew", path: "renders" }, { do: "media.remove", media: "logo" }]) {
+		assert.equal((await agents.tool("do", { one: true, ops: [first, { do: "media.remove", media: "nothing" }] })).results.at(-1).ok, false);
+		assert.equal(JSON.stringify(bin()), before);
+		assert.equal(await readFile(of("logo").path, "utf8"), "another picture");
+		assert.deepEqual(await files.copies("renew"), [of("logo").path.split("/").at(-1)]);
+	}
+	await writeFile(`${at.more}/renders/in/logo.png`, "another picture");
 
 	// Two of one name: the folder tells which is meant, and nothing is guessed when it doesn't.
 	await writeFile(`${at.more}/renders/in/a/logo.png`, "a third");

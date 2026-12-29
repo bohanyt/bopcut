@@ -17,6 +17,7 @@ Plain modules, no build step. A page needs `show.js` only.
 | `wav.js`, `level.js` | `exportSound`: the mix alone; `leveled`: a mix as loud as it is asked for, with a limiter |
 | `target.js` | Where an export writes: a file, a stream or the memory, and never half of it |
 | `cutout.js` | `Cutouts`: a picture and what is kept of it, always of one moment |
+| `breaks.js` | Breaks in long work, so that the computer stays usable |
 | `look.js` | `lookThrough`: a finished file beside its timeline |
 | `frame.js`, `quality.js` | a moment as a file; how many pixels the preview draws |
 
@@ -85,6 +86,7 @@ const made = await show.export({ file, signal: stop.signal, progress, film: open
 | `bitrate`, `soundBitrate` | Bits a second |
 | `loudness`, `ceiling` | LUFS, such as -14, and the highest true peak in dB, -1 unless given. The mix is heard once, then gets one gain, and a limiter where that goes over the ceiling. `ceiling` alone only limits. Not for a GIF |
 | `colors`, `loop` | For a GIF: `"smaller"`, one table of 255 colours for all pictures, or `"better"`, one for each; and whether it begins again, `true` unless given. Give it a small `width` and `height` too |
+| `gently` | `true`: after each stretch of work comes a break as long, so that the computer stays usable (`breaks.js`). It takes up to twice as long; `made.times.breaks` are the milliseconds of them |
 | `progress(share)`, `signal` | How far, 0 to 1; an `AbortSignal` that stops it |
 
 It answers `{ bytes, type, size, frames, seconds, picture, sound, level, times, notes }`; `level` is `{ was, gain, lufs, peak }` when a loudness or a ceiling was asked for; `times` are the milliseconds each part took. The preview can go on meanwhile. Stopped, failed or with the page closed there is no file, and a file that was there before stays as it was. An export that is stopped is over within a second or so: it waits for the piece of sound at hand. A `writable` of your own is closed only when the film is whole, and aborted otherwise: a server keeps it under another name until it is closed.
@@ -110,6 +112,8 @@ const seen = await show.look({ file, film, as, from, to, fps, sound, signal, pro
 **What was meant so is no alarm.** Where the file looks odd, that moment is drawn or mixed once more from the timeline, and only a difference counts. So black footage, a fade, an empty stretch, a still picture and a muted clip pass. It does not say that a file is missing: `export.check` does that before the export.
 
 It is light: of the picture it reads the sizes of all packets, and decodes only the frames that stand alone (one in two seconds) and those around stretches where hardly anything changes. A single wrong frame between them is not seen. The sound is decoded once from end to end.
+
+With `whole: true`, for a person who asks for it, the film is looked at every quarter of a second from end to end (4,000 pictures at most), and what was meant black or silent is told too: `dark` for black of half a second or more, `quiet` for silence of a second or more.
 
 ### The film
 

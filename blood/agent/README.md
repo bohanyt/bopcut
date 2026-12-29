@@ -105,6 +105,7 @@ The guides an agent reads are in `guides.txt`: a topic for each operation, with 
 | `agent.note` | `text`, `start`, `end`, `clips` | Leaves the person a note at that time, or about the time up to `end`. `got.note` is its id |
 | `agent.resolve_note` | `note`, `resolved` | Marks a note as done, so that `read` no longer lists it |
 | `agent.delete_note` | `note` | Takes away a note an agent wrote that nobody answered. A person's note stays |
+| `agent.packs` | `skill`, as `"short-form:hook"` | The packs a person put beside the projects, a few lines each: their skills, styles, templates, fonts and sounds, and what is wrong with one. With `skill` the text of that skill. The server reads them (`text/README.md`, "Packs"). It changes nothing |
 | `undo`, `redo` | `steps`: how many; for `undo` also `step`: one by its number, or `list` | Take the agent's last step back, or do it again, and say which it was and which is next. A step out of the middle goes alone when no later one changed the same; otherwise the refusal names that one. Several go all or not at all |
 
 Every message may name a `scene`; without it the open one is meant.

@@ -4,6 +4,9 @@
 //                                        kind, duration, width, height, fps, audio, words, missing }] }.
 //                                        No paths: where a file lies is the server's alone. "for" says of a
 //                                        mask or of what is behind a box that it is no material of the person
+//                                        "fonts" beside them, when there are any: those of the packs
+//                                        (packs.js), [{ id, family, weight, italic, stamp }]. Their bytes are
+//                                        at {prefix}/{project}/{id} too, and "stamp" changes with them
 //   GET, HEAD {prefix}/{project}/{id}    the bytes of one of them, whole (200) or a part (206)
 //             {prefix}/{project}/{id}?light=1   the small copy of a large video, for a preview that
 //                                        moves (small.js). 404 while there is none; asking starts
@@ -13,7 +16,8 @@
 //                                        where the server can't read the file itself (no ffprobe);
 //                                        `for=mask` says it is the mask of a cutout, `for=plate` what is behind a box
 //   POST      {prefix}/{project}         a message of the package `media`, as {"do":"add","path":"…"}:
-//                                        add, found, rename, remove, list, words, said, link, fetch, search
+//                                        add, found, rename, remove, list, words, said, link, fetch, search,
+//                                        chat
 //                                        (media/README.md). What is still being fetched from a link is
 //                                        answered with 202 and { ok: true, fetching: { part, left, bytes } }:
 //                                        a share, seconds and bytes, each where it is known. The same
@@ -65,7 +69,7 @@ const SPARE = 256 * 1024 * 1024;
 const LARGEST = 32 * 1024 * 1024;
 /** How long the rest of a refused file is read before the connection is cut. */
 const LINGER = 3000;
-const MESSAGES = ["add", "found", "rename", "remove", "list", "words", "said", "still", "fetch", "link", "search", "renew"];
+const MESSAGES = ["add", "found", "rename", "remove", "list", "words", "said", "still", "fetch", "link", "search", "chat", "renew"];
 const TYPES = {
 	mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm", mkv: "video/x-matroska",
 	mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", ogg: "audio/ogg", opus: "audio/ogg", flac: "audio/flac",
@@ -337,7 +341,16 @@ export function mediaHandler(agents, { prefix = "/media" } = {}) {
 			if (id === undefined) {
 				const gone = new Set(files.gone(bin));
 				const small = await smallOf(agents, project, all.filter(({ id }) => !gone.has(id)));
-				say(response, 200, { ok: true, files: all.map((file) => shown(file, gone, small)) });
+				agents.packs?.readForPage();
+				const fonts = (agents.packs?.fonts() ?? []).map(({ path: _, pack: _pack, ...font }) => font);
+				say(response, 200, { ok: true, files: all.map((file) => shown(file, gone, small)), ...(fonts.length && { fonts }) });
+				return true;
+			}
+			if (id.startsWith("pack~")) {
+				const font = agents.packs?.fonts().find((one) => one.id === id);
+				const path = font && agents.packs.still(font);
+				if (!path) return no(404, "gone", "There is no such font in the packs.");
+				await sendFile(request, response, path);
 				return true;
 			}
 			// Who began to read a light copy goes on with it, though its full version is there.

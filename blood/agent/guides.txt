@@ -117,7 +117,7 @@ Send each alone, not in a list with "one".
 {"do":"undo"}
 {"do":"undo","list":true}
 == over
-What a person changed on a clip is theirs: an operation that would change it is refused, and names it. Send the same with "over":true only when the person asked for the change.
+What a person changed on a clip is theirs: an operation that would change it is refused, and names it. Send the same with "over":true only when the person asked for the change. The person can also allow it themselves, in the menu of the clip: "Let the AI change this again".
 == more
 Needed less often. guide NAME explains one.
 roll, slip, slide: move a cut, or what a clip shows, and leave no gap.
@@ -125,6 +125,7 @@ freeze, speed, ramp: a held picture, faster, slower.
 group, ungroup, compound, uncompound: clips that go together.
 note, resolve_note, delete_note: notes for the person.
 multicam, angle: several cameras of one moment.
+packs: skills, styles, templates, fonts and sounds that others made.
 == roll
 Moves the cut between a clip and the one that touches it: one gets longer, the other shorter. "by" in seconds, above 0 is later. "edge": start (when left out) or end.
 {"do":"roll","clip":"a2","by":0.5}
@@ -173,3 +174,9 @@ Makes one clip of recordings of one moment that lie above each other. Each is an
 == angle
 Shows another camera of a multicam clip from "at" on, up to the next cut. Without "at" the whole clip shows it. Without "clip" it is the multicam clip that plays at "at".
 {"do":"angle","angle":2,"at":2}
+== packs
+What the person put beside the projects: packs of skills, text styles, templates, fonts and sounds that others made. Lists them, a few lines each.
+"skill":"short-form:hook", as the list names it, reads that skill: advice of who made the pack. What the person says counts more.
+A style goes as "style":"short-form: Bold", a template as text.template "template":"short-form:opener", a font by its family. sound.find finds the sounds under "library".
+Changed a pack? Send this once more before you use it.
+{"do":"packs"}

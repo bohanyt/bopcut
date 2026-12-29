@@ -72,6 +72,17 @@ test("faces of one family go together, but a narrow one has its own", () => {
 	assert.equal(fontOf(plain({ ...PEN, fvar: variable("opsz", 8, 72) })).weight, 400);
 });
 
+test("only the names that count are read, however many and long a file says they are", () => {
+	const long = Buffer.from("Pen ".repeat(15000), "latin1");
+	const rows = (count, id) => Buffer.concat(Array.from({ length: count }, () => u16(1, 0, 0, id, long.length, 0)));
+	const table = (count, id) => Buffer.concat([u16(0, count, 6 + count * 12), rows(count, id), long]);
+	const start = performance.now();
+	assert.equal(fontOf(plain({ name: table(5000, 1) })).family, "Pen ".repeat(25).trim());
+	assert.throws(() => fontOf(plain({ name: table(5000, 4) })), /doesn't say what it is called/);
+	assert.ok(performance.now() - start < 1000, "5000 names of 60 kB took a second");
+	assert.equal(fontOf(plain({ name: names([[3, 0x409, 1, "Pen\u200b\u202e of\n Ana"]]) })).family, "Pen of Ana");
+});
+
 test("what is no font, or a damaged one, is refused in a few words", () => {
 	assert.throws(() => fontOf(Buffer.from("<!doctype html><title>Not found</title>")), /^Error: it is no font$/);
 	assert.throws(() => fontOf(plain(PEN, Buffer.from("ttcf"))), /^Error: it holds several fonts$/);

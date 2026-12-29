@@ -117,10 +117,10 @@ export class Links {
 	}
 
 	/**
-	 * What a link is: `{ title, channel, duration, live, from, to, long, captions, list }`, in seconds.
+	 * What a link is: `{ title, channel, duration, live, from, to, long, captions, chat, list }`, in seconds.
 	 * For a stream that runs `from` and `to` are what can be fetched now, counted from its start, or
 	 * only `long` when it does not say when it began. `captions`: the languages, those made by a machine
-	 * with `auto` before.
+	 * with `auto` before. `chat`: the site kept what was written beside a stream that is over.
 	 */
 	async info(address) {
 		const url = linkOf(address, this.anywhere).href;
@@ -135,6 +135,7 @@ export class Links {
 			...(raw.duration > 0 && !live && { duration: raw.duration }),
 			...(live && { live: true }),
 			...(captions.length && !live && { captions: captions.slice(0, 12) }),
+			...(raw.subtitles?.live_chat && !live && { chat: true }),
 		};
 		if (list) {
 			const { long, start, end } = windowOf(list, this.#began(raw));

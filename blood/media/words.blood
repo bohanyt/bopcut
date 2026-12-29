@@ -167,6 +167,12 @@ priv fn set_words(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong 
 
 priv fn ends_sentence(line: str) -> bool { line.ends_with(".") || line.ends_with("?") || line.ends_with("!") }
 
+/// A line of what is said: for an agent as text, for a page as `[from, to, "text"]`.
+priv fn said_line(from: f64, to: f64, line: str, person: bool) -> str {
+    if person { return "[${num(from)},${num(to)},${feature.quoted(line)}]" }
+    "${num(from)}-${num(to)} ${line}"
+}
+
 /// What is said in a recording, for an agent that looks for a moment: a line for each stretch of speech with
 /// its seconds in the file. A pause, the end of a sentence or 14 words end a line. `"from"` and `"to"` pick a
 /// part, and `"find"` only the lines that have some words. The server gives the words with the call, also those of
@@ -178,6 +184,9 @@ priv fn said(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
     let to = feature.number(ask, "to")? ?? 1000000.0
     if to < from { return feature.refuses("\"to\" is before \"from\". Send seconds of the file, as \"from\":10,\"to\":40.") }
     let find = (feature.text(ask, "find")? ?? "").trim().lower()
+    // A page shows all of them, and looks through them itself.
+    let person = feature.flag(ask, "person")? ?? false
+    let most = if person { MOST_WORDS } else { MOST_LINES }
     let lines: Vec<str> = []
     let line = ""
     let start: f64 = 0.0
@@ -187,7 +196,7 @@ priv fn said(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
     for w in words {
         if w.end < from || w.start > to { continue }
         if count > 0 && (w.start - end > 0.7 || count >= 14 || ends_sentence(line)) {
-            if !find.is_empty() && !line.lower().contains(find) { } else if lines.len() < MOST_LINES { lines.push("${num(start)}-${num(end)} ${line}") } else if next < 0.0 { next = start }
+            if !find.is_empty() && !line.lower().contains(find) { } else if lines.len() < most { lines.push(said_line(start, end, line, person)) } else if next < 0.0 { next = start }
             line = ""
             count = 0
         }
@@ -201,10 +210,14 @@ priv fn said(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
         count += 1
     }
     if count > 0 && (find.is_empty() || line.lower().contains(find)) {
-        if lines.len() < MOST_LINES { lines.push("${num(start)}-${num(end)} ${line}") } else if next < 0.0 { next = start }
+        if lines.len() < most { lines.push(said_line(start, end, line, person)) } else if next < 0.0 { next = start }
     }
     let v = feature.Values.new()
     v.count("lines", lines.len())
+    if person {
+        v.json("said", "[${std.text.join(lines, ",")}]")
+        return feature.says(v)
+    }
     if lines.is_empty() { return .Says { values: v.done(), text: if find.is_empty() { "Nothing is said there." } else { "Nobody says \"${find}\" there. Look for one word of it: a line has 14 words at most." } } }
     if next >= 0.0 { lines.push("More follows: send \"from\":${num(next)}.") }
     .Says { values: v.done(), text: std.text.join(lines, "\n") }

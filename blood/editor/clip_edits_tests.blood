@@ -152,6 +152,21 @@ test "the name of a compound clip is that of its scene" {
     assert p.app.work.project.scene("inner") is .Some(inside) && inside.name == "Intro card two"
 }
 
+test "what a person changed on an agent's clip is free again from its menu, and only then is there a line for it" {
+    let its = "$TEXT,\"agentId\":\"title\",\"humanFields\":[\"start\"]"
+    let mine = "$TEXT,\"humanFields\":[\"start\"]"
+    let main = track_json("m", "", "video", [clip_json(1, "one", video("m1"), 0, 9000)])
+    let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [track_json("t", "", "text", [clip_json(3, "words", its, 0, 4000), clip_json(4, "more", mine, 5000, 4000)])], main, [])]))
+    p.right_click(clip(0, 4))
+    assert !p.app.lay_out().menu.any({ one => one.key == "release" })
+    p.key(27, 0)
+    p.choose(clip(0, 3), "release")
+    assert p.app.menu is .None && p.app.scene().clip("c3") is .Some(c) && c.human_fields.is_none()
+    assert p.app.work.undo_label() == .Some("Let the AI change this again")
+    p.right_click(clip(0, 3))
+    assert !p.app.lay_out().menu.any({ one => one.key == "release" })
+}
+
 test "from the menu a clip goes with another one, and is let go" {
     let main = track_json("m", "", "video", [clip_json(1, "one", video("m1"), 0, 4000), clip_json(2, "two", video("m1"), 5000, 4000)])
     let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [track_json("t", "", "text", [clip_json(3, "words", TEXT, 0, 9000)])], main, [])]))

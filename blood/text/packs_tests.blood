@@ -1,0 +1,67 @@
+/// Styles, fonts and templates of packs: used like the person's own, listed after them, and never kept as theirs.
+namespace text
+
+priv const PACKS: str = r##""packs":{"styles":{"short-form: Bold":{"color":"#ff8800","fontSize":9,"nonsense":4},"short-form: Low":{"color":"#00ff00"}},"fonts":{"Brush Pen":"Short form"}},"fonts":["My Pen","Brush Pen"]"##
+
+/// The line with what the server gives of the packs.
+priv fn with_packs(line: str) -> str {
+    let end = "}"
+    if line == "{}" { "{${PACKS}${end}" } else { "${line[0..line.len() - 1]},${PACKS}${end}" }
+}
+
+test "a style of a pack is worn like one's own, and stays the pack's" {
+    let c = tall()
+    let library = r##"{"styles":{"Mine":{"color":"#0000ff"}}}"##.clone()
+    assert send(mut c, "add", with_packs(r#"{"text":"Hi","id":"a","style":"short-form: Bold"}"#)) == r#"ok {"clip":"a","style":"short-form: Bold"}"#
+    assert setting(c.project, "a", "color") == "\"#ff8800\"" && setting(c.project, "a", "fontSize") == "9" && setting(c.project, "a", "text.style") == "\"short-form: Bold\""
+    assert send(mut c, "styles", with_packs("{\"library\":${library}}")).contains(r#""saved":["Mine"],"packs":["short-form: Bold","short-form: Low"],"starters":["Bold""#)
+    assert !send(mut c, "styles", "{}").contains("packs")
+    assert send(mut c, "style", with_packs(r#"{"clip":"a","style":"short-form: Loud"}"#)).contains("Send one of: short-form: Bold, short-form: Low, Bold, ")
+    assert send(mut c, "forget", with_packs(r#"{"name":"short-form: Bold"}"#)).starts_with("\"short-form: Bold\" is of a pack and stays.")
+
+    // What is kept for every project has nothing of a pack in it.
+    let said = send_kept(mut c, mut library, "save", with_packs(r#"{"clip":"a","name":"Third"}"#))
+    assert said.starts_with("ok") && library.contains("\"Mine\"") && library.contains("\"Third\"") && !library.contains("short-form: Low")
+    // Under the same name the person's own counts, and is listed once.
+    let _ = send(mut c, "style", r##"{"clip":"a","color":"#123456"}"##)
+    let _ = send_kept(mut c, mut library, "save", r#"{"clip":"a","name":"short-form: Bold"}"#)
+    let d = tall()
+    let _ = send_kept(mut d, mut library, "add", with_packs(r#"{"text":"Hi","id":"b","style":"short-form: Bold"}"#))
+    assert setting(d.project, "b", "color") == "\"#123456\""
+    assert send_kept(mut d, mut library, "styles", with_packs("{}")).contains(r#""saved":["Mine","Third","short-form: Bold"],"packs":["short-form: Low"]"#)
+}
+
+test "the Text tab shows what packs have after the person's own, with the pack's name" {
+    let c = tall()
+    let _ = send(mut c, "add", r#"{"text":"Hi","id":"a"}"#)
+    let mine = r#""templates":[{"id":"price","name":"Price"},{"id":"short-form:opener","name":"Opener","pack":"Short form"}]"#
+    let end = "}"
+    let bin = "{\"clips\":[],\"at\":0,\"lang\":\"en\",\"library\":{\"styles\":{\"Mine\":{}}},${mine}${end}"
+    let parts = shown(c, with_packs(bin))
+    assert parts.contains("|sample style:Mine=|sample style:short-form: Bold=|sample style:short-form: Low=|sample style:Bold=|")
+    assert parts.contains("|button template:own:price=|button template:short-form:opener=|button template:margin-name=|")
+    // They go with the folder of the pack, not here.
+    assert parts.contains("|button forget:Mine=|button forget-template:own:price=|end end=|")
+    let read = match reply_of(c.project, "panel", with_packs(bin), "") { .Says { values, .. } => values.clone(), _ => "" }
+    assert read.contains(r#""label":"Opener (Short form)""#) && read.contains(r#""label":"Price""#)
+    assert send(mut c, "press", with_packs(r#"{"key":"style:short-form: Low","clips":[],"at":600000,"lang":"en"}"#)).starts_with("ok")
+    assert setting(c.project, "text-1", "color") == "\"#00ff00\""
+
+    let fonts = match reply_of(c.project, "panel", with_packs(r#"{"place":"settings","clips":["a"],"at":0,"lang":"en"}"#), "") { .Says { values, .. } => values.clone(), _ => "" }
+    assert fonts.contains(r#"{"key":"My Pen","label":"My Pen"},{"key":"Brush Pen","label":"Brush Pen (Short form)"},{"key":"Anton","label":"Anton"}"#)
+    assert send_with(mut c, "typed", with_packs(r#"{"place":"settings","clips":["a"],"at":0,"key":"font"}"#), "Brush Pen").starts_with("ok") && setting(c.project, "a", "fontFamily") == "\"Brush Pen\""
+}
+
+test "a template of a pack is placed like one's own, and nobody takes it away" {
+    let c = price()
+    let file = file_in(send(mut c, "save_template", KEEP))
+    let d = wide()
+    let list = r#"{"templates":[{"id":"short-form:opener","name":"Opener","pack":"Short form","seconds":3,"fields":[{"id":"title","name":"Title"}]}]}"#
+    assert send(mut d, "templates", list).contains("short-form:opener (of Short form, 3 s): Opener. Fields: title = Title\nmargin-name")
+    assert send(mut d, "templates", "${list[0..list.len() - 1]},\"group\":\"own\"}") == "There are no templates of the person's own yet: text.save_template makes one."
+    assert send(mut d, "template", "{\"template\":\"short-form:opener\",\"id\":\"p\",\"start\":1,\"title\":\"Rp 9.000\",\"template_file\":${file}}").starts_with(r#"ok {"clip":"p""#)
+    assert send(mut d, "template", r#"{"template":"short-form:none","start":1}"#) == "There is no template \"short-form:none\". text.templates lists those there are."
+    assert send(mut d, "forget_template", "{\"template\":\"short-form:opener\",\"template_file\":${file}}").starts_with("\"short-form:opener\" is of a pack and stays.")
+    // A person's own gets the name it would have without packs.
+    assert send(mut c, "save_template", "{\"clips\":[\"name\"],\"name\":\"Opener\",${list[1..]}").starts_with(r#"{"template":"own:opener""#)
+}

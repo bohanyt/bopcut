@@ -5,7 +5,10 @@ namespace editor
 /// A dropped file that is still being opened, and where its clip goes. The track can be gone by then.
 /// `drop` is the same for the files that were dropped together, and 0 for one alone. `clip` is there when
 /// the file is open and waits for the others of its drop. `part` is what of the file is wanted, when not all.
-pub struct Waiting { ticket: u64, name: str, track: str, at: i64, drop: u64 = 0, clip: Option<project.Clip> = .None, part: Option<(i64, i64)> = .None }
+pub struct Waiting { ticket: u64, name: str, track: str, at: i64, drop: u64 = 0, clip: Option<project.Clip> = .None, part: Option<(i64, i64)> = .None, seen: Option<ModelSide> = .None }
+
+/// The side a 3D model was seen from before it was placed, and its animation, see `News.Seen`.
+pub struct ModelSide { x: f64, y: f64, animation: str, still: f64 }
 
 /// The hint when the clip that starts the main track is moved and stays.
 const FIRST_STAYS: str = "The first clip of the main track starts at 0"
@@ -489,6 +492,7 @@ fn Editor.place_file(mut s: Editor, ticket: u64, kind: FileKind, move media: Med
     if kind == .Model {
         clip.params.set("modelPlacement", .Text("fit"))
         if s.shapes.get_view(media.id) is .Some(shape) { clip.params.set("model.file", .Json(shape.to_owned())) }
+        if s.waiting[i].seen is .Some(seen) { turn_as_seen(mut clip, seen) }
     }
     s.files.insert(media.id.clone(), move media)
     s.stale = true
@@ -510,6 +514,19 @@ fn Editor.place_file(mut s: Editor, ticket: u64, kind: FileKind, move media: Med
         s.show_new(first, new)
         s.picked = set_of(move new)
         s.note = s.fill("Added {1}", w.name)
+    }
+}
+
+/// What is as it is at first is not set.
+priv fn turn_as_seen(mut c: project.Clip, seen: ModelSide) {
+    if seen.x != 0.0 { c.params.set("rotationX", .Number(seen.x)) }
+    if seen.y != 0.0 { c.params.set("rotationY", .Number(seen.y)) }
+    if seen.animation.is_empty() { return }
+    c.params.set("modelAnimationName", .Text(seen.animation.clone()))
+    c.params.set("modelAnimationLoop", .Text("loop"))
+    if seen.still >= 0.0 {
+        c.params.set("modelAnimation", .Text("still"))
+        c.params.set("modelAnimationStart", .Number(seen.still))
     }
 }
 

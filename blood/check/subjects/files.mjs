@@ -196,6 +196,7 @@ export default async function (page, check) {
 		await page.wait(300);
 		equal(await videos(), 0, "open videos");
 		// The three recordings, and the three tones of the project before.
+		await page.until(() => released.length >= 6, "the released files");
 		equal(await tab.evaluate(() => released.length), 6, "released files");
 	});
 	await check("a file that opens after that stays out", async () => {

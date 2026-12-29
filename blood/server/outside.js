@@ -17,7 +17,7 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { isDevice, safeName } from "./names.js";
+import { isDevice, line, safeName } from "./names.js";
 import { Refusal } from "./refusal.js";
 
 const PACKAGE = /^[a-z][a-z0-9]*$/;
@@ -27,7 +27,7 @@ const FILE = /^[\p{L}\p{N}_-]{1,60}$/u;
 
 const isTemplate = (id) => /^[a-z0-9-]{1,60}$/.test(String(id)) && !isDevice(id);
 /** It travels with the call that places it, into the journal: so large it may be, in bytes. */
-const LARGEST_TEMPLATE = 256 << 10;
+export const LARGEST_TEMPLATE = 256 << 10;
 /** So many are listed. */
 const MOST_TEMPLATES = 300;
 
@@ -62,10 +62,10 @@ export function put(file, text) {
 }
 
 /** What a list says of a template, or null when the file is none. */
-function aboutOf(id, file) {
+export function aboutOf(id, file) {
 	if (!file || typeof file !== "object" || Array.isArray(file)) return null;
 	const { name, group, seconds, fields } = file.about ?? {};
-	const word = (value) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 100) : undefined);
+	const word = (value) => line(value, 100) || undefined;
 	const known = (Array.isArray(fields) ? fields : []).filter((one) => word(one?.id)).slice(0, 40);
 	return { id, name: word(name) ?? id, ...(word(group) && { group: word(group) }), ...(seconds > 0 && Number.isFinite(seconds) && { seconds }), fields: known.map((one) => ({ id: word(one.id), name: word(one.name) ?? word(one.id) })) };
 }

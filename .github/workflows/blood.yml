@@ -202,7 +202,7 @@ jobs:
       - name: Play it in Chrome
         run: |
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
-          node check/run.mjs film cameras hearing parts motions
+          node check/run.mjs film cameras hearing models parts motions alone
         env:
           FILM: ${{ runner.temp }}/colors.mp4
           THING: ${{ runner.temp }}/thing.mp4

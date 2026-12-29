@@ -4,8 +4,10 @@
 import { corner } from "./aside.js";
 import { report, send, wake } from "./bridge.js";
 import { takeTicket } from "./bin.js";
+import { isPicture } from "./drop-parse.js";
+import { chatList, clock, saidList } from "./link-parts.js";
 import { media } from "./media.js";
-import { askMedia, isShared } from "./projects.js";
+import { askMedia, isShared, takeIn } from "./projects.js";
 import { sign } from "./signs.js";
 import { say, sizeOf } from "./words.js";
 
@@ -33,24 +35,23 @@ function secondsIn(text) {
 	return plain && /^[\dhms.]+$/.test(plain) && (h || m || s) ? h * 3600 + m * 60 + Number(s) : null;
 }
 
-const clock = (seconds) => {
-	const whole = Math.floor(seconds);
-	const two = (n) => String(n).padStart(2, "0");
-	const [h, m, s] = [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60];
-	return h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
-};
-
 /** The moment a link was copied at, as `t=1m35s`. */
 const momentIn = (link) => secondsIn(/[?&#](?:t|start)=([^&#]+)/.exec(link)?.[1] ?? "");
 
 /** What failed, for the person: the server's reason, or that nobody answered. */
-const reasonOf = (error) => (error.refused || error.name !== "TypeError" ? error.message : say("The server can't be reached.", "Server tidak bisa dihubungi."));
+const reasonOf = (error) => (/web page at this address/.test(error.message) ? say(error.message, "Alamat ini halaman web, bukan gambar. Tarik gambarnya langsung, atau simpan dulu.") : error.refused || error.name !== "TypeError" ? error.message : say("The server can't be reached.", "Server tidak bisa dihubungi."));
+
+/** Brings in the picture at this address. `at` as below; `instead`: a file that is taken when it can't be fetched. */
+export function bringPicture(url, at = null, instead = null) {
+	if (!isShared()) return note(say("Links need a project on the server.", "Link cuma bisa untuk proyek di server."));
+	fetchLink({ do: "add", url }, new URL(url).hostname, at, instead);
+}
 
 /**
  * Fetches what was chosen, with a line at the edge that says how far it is and stops it. `at` is the point of the
  * timeline where it goes when it is there.
  */
-async function fetchLink(fields, title, at) {
+async function fetchLink(fields, title, at, instead = null) {
 	const project = report()?.opened;
 	const isSame = () => report()?.opened === project;
 	const label = make("span", { className: "label", textContent: title });
@@ -79,7 +80,11 @@ async function fetchLink(fields, title, at) {
 					line.style.width = `${Math.round((part ?? 0) * 100)}%`;
 				},
 			},
-		);
+		).catch(async (error) => {
+			const taken = instead && !stopped && isSame() ? await takeIn(instead) : null;
+			if (!taken) throw error;
+			return { media: taken.info.id };
+		});
 		row.remove();
 		const file = got && isSame() ? media.get(got.media) : null;
 		if (at && file && !stopped) send({ kind: "opened", ticket, what: file.what, media: file.info });
@@ -89,7 +94,7 @@ async function fetchLink(fields, title, at) {
 		if (stopped) {
 			missed(say("it was stopped", "dihentikan"));
 			// Asked only now: an ask that was still on its way would have begun it again. The answer is that it is over.
-			if (isSame()) await askMedia({ do: "fetch", ...fields, stop: true }).catch(() => {});
+			if (isSame() && !fields.do) await askMedia({ do: "fetch", ...fields, stop: true }).catch(() => {});
 			return;
 		}
 		if (!isSame()) return row.remove();
@@ -122,12 +127,15 @@ function linksWindow() {
 	const seek = make("button", { type: "submit", className: "signed" }, sign("search"));
 	const found = make("ul");
 	const about = make("p", { className: "about" });
+	/** The ways to look for a part, and the list of the one that is open. */
+	const ways = make("div", { className: "ways" });
+	const parts = make("div", { className: "parts" });
 	const choices = make("div", { className: "choices" });
 	const line = make("p", { className: "line" });
 	line.setAttribute("role", "status");
 	const go = make("button", { type: "submit", className: "go" });
 	const top = make("form", { className: "top" }, field, seek);
-	const rest = make("form", { className: "rest" }, about, choices, make("footer", {}, line, go));
+	const rest = make("form", { className: "rest" }, about, ways, parts, choices, make("footer", {}, line, go));
 	const dialog = make("dialog", { id: "links" }, make("header", {}, title, close), top, found, rest);
 	dialog.setAttribute("aria-labelledby", title.id);
 	document.body.append(dialog);
@@ -148,6 +156,8 @@ function linksWindow() {
 		link = null;
 		found.replaceChildren();
 		about.replaceChildren();
+		ways.replaceChildren();
+		parts.replaceChildren();
 		choices.replaceChildren();
 		go.hidden = true;
 		line.textContent = "";
@@ -195,7 +205,7 @@ function linksWindow() {
 	};
 
 	/** What can be fetched of it. */
-	function offer(url, { title, by, duration = 0, live, long }) {
+	function offer(url, { title, by, duration = 0, live, long, captions, chat }) {
 		link = { url, title: title || url, live, duration };
 		about.replaceChildren(make("strong", { textContent: link.title }), ` ${[by, live ? say("live now", "sedang live") : duration > 0 && clock(duration)].filter(Boolean).join(" · ")}`);
 		if (live) {
@@ -214,9 +224,52 @@ function linksWindow() {
 			});
 			choices.replaceChildren(...(whole ? [make("div", {}, radio("all", say("All of it", "Semuanya"), moment === null))] : []), times);
 			if (!whole) line.textContent = say("30 minutes at most", "Paling lama 30 menit");
+			ways.append(
+				captions
+					? way(say("Read what is said", "Baca yang diucapkan"), { do: "said", url, person: true }, ({ said }) => saidList(said, takePart))
+					: make("span", { className: "quiet", textContent: say("This video has no captions to read", "Video ini tidak punya caption untuk dibaca") }),
+			);
+			if (chat) ways.append(way(say("Busiest chat moments", "Momen chat teramai"), { do: "chat", url, person: true }, ({ busy }) => chatList(busy, takePart)));
 		}
 		go.hidden = false;
 		go.focus();
+	}
+
+	/** A button that asks the server for something to pick the part by, and shows the list that `made` makes of the answer. A second press puts it away. */
+	function way(name, fields, made) {
+		const button = make("button", { type: "button", textContent: name, ariaExpanded: "false" });
+		button.addEventListener("click", async () => {
+			const opens = button.ariaExpanded !== "true";
+			for (const one of ways.querySelectorAll("button")) one.ariaExpanded = String(one === button && opens);
+			parts.replaceChildren();
+			line.textContent = "";
+			if (!opens) return;
+			const mine = turn;
+			const goesOn = () => mine === turn && button.ariaExpanded === "true";
+			line.textContent = say("Reading", "Sedang dibaca");
+			try {
+				const got = await askMedia(fields, { goesOn, tell() {} });
+				if (!goesOn() || !got) return;
+				line.textContent = "";
+				parts.replaceChildren(...made(got));
+				parts.querySelector("input, button")?.focus();
+			} catch (error) {
+				if (!goesOn()) return;
+				button.ariaExpanded = "false";
+				line.textContent = reasonOf(error);
+			}
+		});
+		return button;
+	}
+
+	/** Fills in the part from one second to another. */
+	function takePart(from, to) {
+		const { duration } = link;
+		const one = (name) => rest.elements[name];
+		one("from").value = clock(Math.max(0, from));
+		one("to").value = clock(Math.min(Math.ceil(to), duration || Infinity));
+		one("what").value = "part";
+		line.textContent = to - from > LONGEST ? say("30 minutes at most", "Paling lama 30 menit") : "";
 	}
 
 	/** The fields of `media.fetch` for what was chosen, or an Error that says what is wrong. */
@@ -308,7 +361,8 @@ export function hearPaste() {
 		clearTimeout(waits.timer);
 		waits = null;
 		event.preventDefault();
-		openLinks(link);
+		if (isPicture(link)) bringPicture(link);
+		else openLinks(link);
 	});
 }
 

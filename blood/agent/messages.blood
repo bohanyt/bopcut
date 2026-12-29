@@ -40,8 +40,27 @@ priv fn answer(name: str, ask: std.json.DocNode, body: [u8], p: project.Project)
         "angle" => angle(ask, p)?,
         "compound" => compound(ask, p)?,
         "uncompound" => uncompound(ask, p)?,
+        "packs" => packs(ask)?,
         _ => .Unknown,
     }
+}
+
+priv const NO_PACKS: str = "There are no packs. A person puts one into the folder \"packs\" beside the projects."
+
+/// The packs a person put beside the projects, a few lines each, or with `"skill"` the text of one of their skills. The
+/// server reads them and gives what it found as `"pack_list"` (`server/packs.js`); without it there are none.
+priv fn packs(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
+    let wanted = feature.text(ask, "skill")?
+    let text = ""
+    if ask.get("pack_list") is .Some(list) {
+        if feature.text(list, "why")? is .Some(why) { return feature.refuses(why) }
+        text = feature.text(list, "text")? ?? ""
+    }
+    if text.is_empty() {
+        if wanted.is_some() { return feature.refuses(NO_PACKS) }
+        text = NO_PACKS.clone()
+    }
+    .Says { values: feature.Values.new().done(), text }
 }
 
 /// How an agent's action is done. `"ripple"` closes the gap an action leaves on its track; without it the
