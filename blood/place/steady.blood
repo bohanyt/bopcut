@@ -48,7 +48,7 @@ priv fn stabilize(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     for id in ids {
         let old = s.clip(id) ?? continue
         if old.content is .Sound(_) { fail animation.stop("\"${id}\" is a sound and has no picture to keep steady. Send the id of a video.").told("A sound has no picture to keep steady. Select a video.", "Suara tidak punya gambar. Pilih video.") }
-        if !(old.content is .Video(_)) { fail animation.stop("\"${id}\" is a ${old.content.kind()} and plays no file. Send the id of a video.").told("Only a video can be kept steady. Select one.", "Hanya video yang bisa distabilkan. Pilih videonya.") }
+        if !(old.content is .Video(_)) { fail animation.stop("\"${id}\" is ${old.content.a_kind()} and plays no file. Send the id of a video.").told("Only a video can be kept steady. Select one.", "Hanya video yang bisa distabilkan. Pilih videonya.") }
         let new = old.to_owned()
         if !on {
             for key in [STEADY, EDGES, WAY, WAY_OF, ENLARGED, MOVES] { animation.drop_param(mut new, key) }

@@ -100,6 +100,17 @@ pub fn Content.kind(c: Content) -> view str {
     }
 }
 
+/// The same in a sentence: "an image", "a sound".
+pub fn Content.a_kind(c: Content) -> str {
+    match c {
+        .Image(_) => "an image",
+        .Effect(_) => "an effect",
+        .Sound(_) | .LibrarySound(_) => "a sound",
+        .Compound { .. } => "a compound clip",
+        _ => "a ${c.kind()}",
+    }
+}
+
 /// A clip that lacks what its kind plays (a video without `mediaId`, a sound without `sourceType`) is
 /// `.Other`: the editor opened those too, and so it is saved as it was.
 priv fn read_content(mut r: Reader, n: std.json.DocNode) -> Content fails { Damage } {

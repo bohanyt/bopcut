@@ -184,7 +184,7 @@ test "a wrong message is refused with one line that says what to send" {
         ("set", r#"{"clip":"box"}"#, "Send what to change, as"),
         ("set", r#"{"clip":"box","rotation":4}"#, "There is no \"rotation\" here. Send one of: x, y,"),
         ("set", r#"{"clip":"nobody","x":4}"#, "There is no clip \"nobody\". Send one of: hey, box, head, photo, clip, next, song."),
-        ("set", r#"{"clip":"song","x":4}"#, "The clip \"song\" is a audio and has no place in the picture."),
+        ("set", r#"{"clip":"song","x":4}"#, "The clip \"song\" is a sound and has no place in the picture."),
         ("set", r#"{"clip":"box","x":"left"}"#, "\"x\" is a number from -100000 to 100000."),
         ("set", r#"{"clip":"box","scaleX":0}"#, "\"scaleX\" is 0.01 or more"),
         ("set", r#"{"clip":"box","width":7}"#, "\"width\" is a share up to 5"),

@@ -13,7 +13,7 @@ priv fn reverse(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     for id in ids {
         let now = after.scene(s.id) ?? break
         let c = now.clip(id) ?? continue
-        if !(c.content is .Video(_) | .Sound(_)) { fail animation.stop("\"${id}\" is a ${c.content.kind()} and plays no file. Send the id of a video.").told("Only a video or a sound plays backwards. Select one of those.", "Hanya video atau suara yang bisa diputar mundur. Pilih salah satunya.") }
+        if !(c.content is .Video(_) | .Sound(_)) { fail animation.stop("\"${id}\" is ${c.content.a_kind()} and plays no file. Send the id of a video.").told("Only a video or a sound plays backwards. Select one of those.", "Hanya video atau suara yang bisa diputar mundur. Pilih salah satunya.") }
         // The sound taken out of a video turns around with it.
         if timeline.is_backwards(c) == on { continue }
         let more = timeline.turn_around(now, how, mut names, id) catch { why => fail animation.stopped(why, now) }

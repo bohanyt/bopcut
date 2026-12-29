@@ -120,8 +120,8 @@ priv fn erase(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         if ids.len() == 1 { v.text("effect", new.effects[i].id) }
         let at = if when is .Some(x) { tempo.Time.seconds(x) } else { new.start }
         if moves && (at < new.start || at > new.end()) { fail animation.stop("\"at\" ${animation.sec(at)} is outside of \"${id}\", which shows from ${animation.sec(new.start)} to ${animation.sec(new.end())}.").told("Move the playhead over this clip first.", "Taruh playhead di klip ini dulu.") }
-        if moves && !(new.content is .Video(_)) { fail animation.stop("\"${id}\" is a ${new.content.kind()}, in which nothing moves. Leave \"follow\" out.").told("Nothing moves in a picture. This is for a video.", "Di gambar tidak ada yang bergerak. Ini untuk video.") }
-        if is_behind && !(new.content is .Video(_)) { fail animation.stop("\"${id}\" is a ${new.content.kind()}, which never shows what is behind something. Send another \"fill\".").told("A picture never shows what is behind something. This is for a video.", "Gambar tidak pernah menunjukkan yang ada di belakang sesuatu. Ini untuk video.") }
+        if moves && !(new.content is .Video(_)) { fail animation.stop("\"${id}\" is ${new.content.a_kind()}, in which nothing moves. Leave \"follow\" out.").told("Nothing moves in a picture. This is for a video.", "Di gambar tidak ada yang bergerak. Ini untuk video.") }
+        if is_behind && !(new.content is .Video(_)) { fail animation.stop("\"${id}\" is ${new.content.a_kind()}, which never shows what is behind something. Send another \"fill\".").told("A picture never shows what is behind something. This is for a video.", "Gambar tidak pernah menunjukkan yang ada di belakang sesuatu. Ini untuk video.") }
         if area is .Some(b) { stand_still(mut new, i, b) } else if follow == .Some(false) { stand_still(mut new, i, area_at(new, i, at)) }
         if fill is .Some(way) { new.effects[i].params.set("fill", .Text(way.clone())) }
         if has_plate { if put_plate(ask, mut new, i)? is .Some(is_steady) { v.flag("steady", is_steady) } }

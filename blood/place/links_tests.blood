@@ -112,7 +112,7 @@ test "a new pick goes on from a second and leaves what was before" {
 test "what can't be followed" {
     let c = alone()
     for (line, why) in [
-        (r#"{"clip":"box","video":"photo","points":[[0,0.5,0.5]]}"#, "\"photo\" is a image."),
+        (r#"{"clip":"box","video":"photo","points":[[0,0.5,0.5]]}"#, "\"photo\" is an image."),
         (r#"{"clip":"box","video":"clip","points":[[0,500,300]]}"#, "\"points\" goes from 0 to 1"),
         (r#"{"clip":"box","video":"clip","points":[[0,0.5]]}"#, "\"points\" is a list of"),
         (r#"{"clip":"box","video":"clip","points":[[0],[1]]}"#, "The point is not seen"),

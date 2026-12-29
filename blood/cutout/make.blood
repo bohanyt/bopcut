@@ -16,7 +16,7 @@ priv const SPARE: f64 = 0.5
 
 priv fn need_picture(c: project.Clip) fails { animation.Stop } {
     if c.content is .Video(_) | .Image(_) { return }
-    let say = if c.content is .Compound { .. } { "\"${c.id}\" is a compound clip. Cut out the clip in it: send \"scene\" with the scene it shows, and that clip's id." } else { "\"${c.id}\" is a ${c.content.kind()} and has no background. Send the id of a video or an image." }
+    let say = if c.content is .Compound { .. } { "\"${c.id}\" is a compound clip. Cut out the clip in it: send \"scene\" with the scene it shows, and that clip's id." } else { "\"${c.id}\" is ${c.content.a_kind()} and has no background. Send the id of a video or an image." }
     fail animation.stop(say).told("Only a video or a picture has a background to cut away. Select one.", "Hanya video atau gambar yang latarnya bisa dihapus. Pilih salah satunya.")
 }
 

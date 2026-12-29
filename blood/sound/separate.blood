@@ -158,6 +158,7 @@ priv fn separate_clip(ask: std.json.DocNode, p: project.Project, id: str, made: 
     let under = track_under(s, id)
     let fx = fx_around(s, id)
     let out: Vec<str> = []
+    let is_id = in_indonesian(ask)?
     let both: [(str, f64, str); 2] = [(parts.voice.media.clone(), parts.voice.length, "voice"), (parts.background.media.clone(), parts.background.length, "background")]
     for part in both {
         let new = timeline.sounding_part(c, part.0, tempo.Time.seconds(parts.from), tempo.Time.seconds(part.1), mut b.ids)
@@ -168,12 +169,11 @@ priv fn separate_clip(ask: std.json.DocNode, p: project.Project, id: str, made: 
         use_edits(mut b, move edits)?
         if ids.is_empty() { fail no("There is no room for this sound.") }
         out.push(ids[0].clone())
-        // What the whole track does to its sounds goes on for these two.
-        if fx is .Some(own) {
-            if b.p.scenes[0].find_clip(ids[0]) is .Some(at) {
-                let track = if b.p.scenes[0].track_at(at.track) is .Some(t) { t.id.clone() } else { "" }
-                use_edits(mut b, [.In { scene: s.id.clone(), edit: .SetTrack { id: track, change: .AudioFx(.Some(own.clone())) } }])?
-            }
+        if b.p.scenes[0].find_clip(ids[0]) is .Some(at) {
+            let track = if b.p.scenes[0].track_at(at.track) is .Some(t) { t.id.clone() } else { "" }
+            use_edits(mut b, [.In { scene: s.id.clone(), edit: .SetTrack { id: track.clone(), change: .Name(in_words(if part.2 == "voice" { "Speech" } else { "Background" }, is_id)) } }])?
+            // What the whole track does to its sounds goes on for these two.
+            if fx is .Some(own) { use_edits(mut b, [.In { scene: s.id.clone(), edit: .SetTrack { id: track, change: .AudioFx(.Some(own.clone())) } }])? }
         }
     }
     let quiet = timeline.set_clips_muted(b.p.scenes[0], b.how, [id.clone()], true) catch { why => fail said(why, s) }

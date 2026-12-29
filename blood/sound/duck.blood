@@ -198,7 +198,7 @@ priv fn duck(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         edits.push(project.Edit.set_clip(s.id, id, .Animation(project.AnimationChange { path: "volume", channels: .Some(.One(move channel)) })))
     }
     if !heard { fail no("Nobody speaks while this plays. \"speech\" counts in seconds of the timeline, not of the clip.") }
-    v.text("down", "${num(0.0 - d.amount)} dB in ${places} ${if places == 1 { "place" } else { "places" }}")
+    v.text("down", "${num(0.0 - d.amount)} dB, ${places} ${if places == 1 { "time" } else { "times" }}")
     say_gone(mut v, gone)
     answer(ask, p, "Duck", move edits, v)?
 }

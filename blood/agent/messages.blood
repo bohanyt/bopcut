@@ -811,7 +811,7 @@ priv fn set_text(ask: std.json.DocNode, body: [u8], p: project.Project) -> featu
     let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
     let id = feature.text(ask, "clip")? ?? return feature.refuses(NO_CLIP)
     let c = s.clip(id) ?? return feature.refuses(no_clip(s, id))
-    if !is_text(c) { return feature.refuses("The clip \"${id}\" is a ${c.content.kind()}, not a text. Send agent.place with \"text\" for a new text.") }
+    if !is_text(c) { return feature.refuses("The clip \"${id}\" is ${c.content.a_kind()}, not a text. Send agent.place with \"text\" for a new text.") }
     let sent = feature.text(ask, "text")?
     let words = if sent is .Some(given) { given.clone() } else { std.text.from_utf8_lossy(body) }
     if words.trim().is_empty() { return feature.refuses("Send \"text\" with the words to show. To take the clip away, send agent.delete.") }
@@ -842,7 +842,7 @@ priv fn volume(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
         .Compound { .. } => true,
         _ => false,
     }
-    if !sounds { return feature.refuses("The clip \"${id}\" is a ${c.content.kind()} and makes no sound. Send the id of a video or a sound.") }
+    if !sounds { return feature.refuses("The clip \"${id}\" is ${c.content.a_kind()} and makes no sound. Send the id of a video or a sound.") }
     set_numbers(ask, p, s, c, "Volume", ["volume"], [db])?
 }
 

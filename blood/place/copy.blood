@@ -37,7 +37,7 @@ priv fn copy(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         animation.add_changes(mut edits, s.id, old, new)
         reached.push(id.clone())
     }
-    if reached.is_empty() { fail animation.stop("Settings go to clips of the same kind only, and \"${source.id}\" is a ${source.content.kind()}. Send \"what\":\"place\" for place, size and turn alone.") }
+    if reached.is_empty() { fail animation.stop("Settings go to clips of the same kind only, and \"${source.id}\" is ${source.content.a_kind()}. Send \"what\":\"place\" for place, size and turn alone.") }
     let v = feature.Values.new()
     animation.put_clips(mut v, reached)
     if !skipped.is_empty() { v.json("skipped", list_of(skipped)) }

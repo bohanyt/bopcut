@@ -191,7 +191,7 @@ priv fn pick_of(s: project.Scene, wanted: Vec<str>) -> Picked fails { No } {
 
 priv fn silent_line(s: project.Scene, c: project.Clip) -> str {
     let kind = "${c.content.kind()}"
-    if kind != "video" { return "The clip \"${c.id}\" is a ${kind} and makes no sound. Clips with sound: ${some_of(heard_clips(s))}." }
+    if kind != "video" { return "The clip \"${c.id}\" is ${c.content.a_kind()} and makes no sound. Clips with sound: ${some_of(heard_clips(s))}." }
     let media = "${c.media() ?? ""}"
     for at in s.clips_where({ d => d.start < c.end() && c.start < d.end() }) {
         let d = s.clip_at(at) ?? continue

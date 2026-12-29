@@ -34,6 +34,7 @@ test "it says what to make, and the two parts are one step right under the clip"
     assert sound_rows(c.project) == "said 2-12 -3 | rest 2-12 -3 | tune 0-15 0"
     let new = c.project.scenes[0].tracks.audio[0].clips[0].clone()
     assert new.name == "a · voice" && c.project.scenes[0].tracks.audio[1].clips[0].name == "a · background"
+    assert c.project.scenes[0].tracks.audio[0].name == "Speech" && c.project.scenes[0].tracks.audio[1].name == "Background"
     assert params_line(new.params, "") == "volume -3, fadeOut 1.5, muted false"
     assert new.trim_start == tempo.Time.ZERO && new.trim_end == tempo.Time.ZERO && new.source_duration == Option.Some(at(10.0))
     assert settings(c.project, "a", "muted") == "muted true"

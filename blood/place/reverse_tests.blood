@@ -21,7 +21,7 @@ test "a clip plays its own file backwards, and forwards again" {
     let _ = send(mut c, "reverse", r#"{"clip":"clip"}"#)
     let _ = send(mut c, "copy", r#"{"clip":"clip","to":"next"}"#)
     assert !timeline.is_backwards(clip(c, "next"))
-    assert send(mut c, "reverse", r#"{"clip":"photo"}"#) == "\"photo\" is a image and plays no file. Send the id of a video."
+    assert send(mut c, "reverse", r#"{"clip":"photo"}"#) == "\"photo\" is an image and plays no file. Send the id of a video."
 }
 
 test "clips go to the front and the back, one layer at a time, and next to another" {

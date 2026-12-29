@@ -150,7 +150,7 @@ priv fn histogram(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
         let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
         let ids = animation.clips_of(ask, s)?
         let c = s.clip(ids[0]) ?? fail animation.stop(animation.NO_SCENE)
-        if !can_key(s, c.id) { fail animation.stop("\"${c.id}\" is a ${c.content.kind()}. A histogram is of a video or an image.").told("This is for a video or an image.", "Ini untuk video atau gambar.") }
+        if !can_key(s, c.id) { fail animation.stop("\"${c.id}\" is ${c.content.a_kind()}. A histogram is of a video or an image.").told("This is for a video or an image.", "Ini untuk video atau gambar.") }
         let send = feature.Values.new()
         send.text("do", "looks.histogram")
         send.text("scene", s.id)

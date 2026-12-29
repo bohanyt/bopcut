@@ -92,7 +92,7 @@ priv fn piece_with(s: project.Scene, c: project.Clip, to: Vec<str>) -> str {
 }
 
 priv fn no_shape(s: project.Scene, id: str) -> str {
-    let what = if s.clip(id) is .Some(c) { "\"${id}\" is a ${c.content.kind()} and not a shape." } else { "There is no clip \"${id}\"." }
+    let what = if s.clip(id) is .Some(c) { "\"${id}\" is ${c.content.a_kind()} and not a shape." } else { "There is no clip \"${id}\"." }
     let ids = shapes_in(s)
     if ids.is_empty() { return "${what} There are none yet: send shapes.add." }
     "${what} Send one of: ${std.text.join(ids, ", ")}."

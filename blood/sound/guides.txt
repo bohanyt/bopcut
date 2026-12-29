@@ -4,7 +4,7 @@ How loud clips are, how they begin and end. "volume" is in dB: 0 is as recorded,
 {"do":"sound.set","clip":"take","louder":6}
 Music under a voice, that comes and goes softly ("fadeIn" and "fadeOut" in seconds):
 {"do":"sound.set","clip":"song","volume":-18,"fadeIn":1,"fadeOut":2}
-Also "pitch" (semitones, -12 to 12) and "muted" (true or false). "clips" takes a list of ids, or "all".
+Also "pitch" (semitones, -12 to 12) and "muted" (true or false). "clips" takes a list of ids, or "all". Quieter only for a part, as in a verse: sound.duck with those seconds as "speech".
 == sound.duck
 Music that goes down while somebody speaks, and comes back. "clip" is the music. "speech" is when somebody speaks: [from, to] in seconds of the timeline. Without it the captions say when.
 [media] Without captions the words of the recording do.

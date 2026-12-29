@@ -99,7 +99,7 @@ priv fn follow(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let videos = animation.clips_under(ask, s, "video")?
     if videos.len() != 1 { fail animation.stop("\"video\" is one clip.") }
     let video = s.clip(videos[0]) ?? fail animation.stop(animation.NO_SCENE)
-    if !(video.content is .Video(_)) { fail animation.stop("\"${video.id}\" is a ${video.content.kind()}. A point is followed in a video; for another clip send place.attach.") }
+    if !(video.content is .Video(_)) { fail animation.stop("\"${video.id}\" is ${video.content.a_kind()}. A point is followed in a video; for another clip send place.attach.") }
     let w = work_on(ask, p, s, ids, [video.id.clone()])?
     need_flat(w, "Send place.attach.")?
     if ids[0] == video.id || is_led_by(w.s, video.id, ids[0]) { fail animation.stop("\"${video.id}\" goes with \"${ids[0]}\", so that can't stay by a point of it. Send place.detach for \"${video.id}\" first.") }
