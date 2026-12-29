@@ -165,9 +165,11 @@ body.fingers {
 }
 .phone :is(#menu, #tile-menu) button { height: 48px; padding: 0 12px; font-size: 15px; }
 
-/* News, and what goes on by itself, over the row at the bottom. */
+/* News over the row at the bottom. What stays longer stands under the header, over the picture: the files in the sheet,
+   the timeline and the rows stay in reach. A file that is open there goes first. */
 .phone #note { bottom: calc(76px + var(--below)); font-size: 13px; }
-.phone #asides { right: 8px; bottom: calc(76px + var(--below)); }
+.phone #asides { right: 8px; top: calc(56px + var(--above)); bottom: auto; }
+.phone:has(:is(#trimmer, #halves, #model-view):not([hidden])) #asides { visibility: hidden; }
 
 /* The windows over the editor (overlays.js, export.js, links.js) and the cards. */
 .fingers :is(#dialog, #like, #projects, #export, #versions, #rules, #storage, #links) button:not(.signed, .key, .panel *) { min-height: 44px; }
