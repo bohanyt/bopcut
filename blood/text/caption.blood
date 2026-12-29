@@ -327,7 +327,7 @@ priv fn replaced(ask: std.json.DocNode, s: project.Scene, old: Vec<str>) -> Vec<
 }
 
 /// The look of the first of the captions that go, with what the message itself asks for. One that stood where captions
-/// stand has no place to keep.
+/// stand has no place to keep. The color and size of words that matter are on the captions that have such words.
 priv fn look_kept(s: project.Scene, gone: Vec<str>, move asked: Asked, frame: project.Size) -> Asked {
     for id in gone {
         let c = s.clip(id) ?? continue
@@ -337,6 +337,13 @@ priv fn look_kept(s: project.Scene, gone: Vec<str>, move asked: Asked, frame: pr
         for e in c.params.entries_view() {
             if e.key == "content" || e.key == WORN || (e.key == DOWN && is_low) { continue }
             look.set(e.key, e.value.clone())
+        }
+        for other in gone {
+            let m = s.clip(other) ?? continue
+            let .Text(.Some(caption)) = m.content else { continue }
+            if !caption.words.any({ w => w.highlight }) { continue }
+            for e in m.params.entries_view() { if e.key == "caption.highlightColor" || e.key == "caption.highlightScale" { look.set(e.key, e.value.clone()) } }
+            break
         }
         return Asked { name: c.params.text(WORN) ?? "", look, own: asked.own.clone() }
     }

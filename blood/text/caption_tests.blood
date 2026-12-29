@@ -152,7 +152,9 @@ test "refusals of captions say what to send" {
 test "captions made anew look as the old ones did, and the words that mattered still do" {
     let c = captioned()
     let _ = send(mut c, "style", r##"{"color":"#7ec8e3","size":7,"y":0}"##)
+    // The mark is on the second caption alone.
     let _ = send(mut c, "mark", r##"{"words":["kabar"],"color":"#ff0000"}"##)
+    assert setting(c.project, "cap-1", "caption.highlightColor") == "null"
     assert send_with(mut c, "caption", r#"{"clip":"take","count":6,"replace":true}"#, TALK).starts_with("ok {\"captions\":2")
     let id = c.project.scenes[0].tracks.overlay[0].clips[0].id.clone()
     assert setting(c.project, id, "fontSize") == "7" && setting(c.project, id, "color").contains("#7ec8e3") && setting(c.project, id, "transform.positionY") == "0"
