@@ -1,7 +1,7 @@
 // Videos from links and by words, with a program that only acts as if it fetched (server/tests/fake-ytdlp.mjs).
 import { equal } from "../lib/checks.mjs";
 import { FILM, TITLES } from "../lib/page.mjs";
-import { SAMPLE } from "../lib/project.mjs";
+import { SAMPLE, project, scene, track } from "../lib/project.mjs";
 
 const SITE = "https://videos.test";
 
@@ -231,4 +231,19 @@ export default async function (page, check, { steps }) {
 
 	// The browser itself writes down every answer that was a no: those above are meant.
 	page.errors = page.errors.filter((one) => !one.includes("status of 422"));
+
+	await check("the first video of a new project goes on the timeline, from a link that was only pasted", async () => {
+		await steps.make(`${id}-new`, JSON.stringify(project("New", [scene("main", "Main", [], track("main", "Main", "video", [], { isMain: true }), [])])));
+		equal(await tab.evaluate((id) => editor.openShared(id), `${id}-new`), true, "opened");
+		await page.settle();
+		await tab.evaluate(() => document.getElementById("surface").focus());
+		await pastes(`${SITE}/clip`, "Clip");
+		await page.press("Fetch", "#links");
+		await page.until(() => editor.report().clips === 1, "the video on the timeline", 15000);
+		await pastes(`${SITE}/song`, "Rain song");
+		await page.press("Fetch", "#links");
+		await arrived("Rain song");
+		await page.wait(300);
+		equal((await page.report()).clips, 1, "clips: the second one waits in the bin");
+	});
 }

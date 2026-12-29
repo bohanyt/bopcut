@@ -353,6 +353,9 @@ export function pasteKey(clips) {
 	waits = { clips, timer: setTimeout(pasteClips, SAYS) };
 }
 
+/** Where a link goes that was only pasted: the first one of a project on the timeline, the others into the bin. */
+export const placeOfPasted = () => (report()?.length ? null : [0, 0]);
+
 /** Hears what was pasted outside of the fields. */
 export function hearPaste() {
 	window.addEventListener("paste", (event) => {
@@ -363,8 +366,7 @@ export function hearPaste() {
 		clearTimeout(waits?.timer);
 		waits = null;
 		event.preventDefault();
-		if (isPicture(link)) bringPicture(link);
-		else openLinks(link);
+		(isPicture(link) ? bringPicture : openLinks)(link, placeOfPasted());
 	});
 }
 

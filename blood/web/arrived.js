@@ -4,7 +4,7 @@ import { MISSED } from "./arrive.js";
 import { newDrop, placeFile } from "./bin.js";
 import { isPicture, linkIn } from "./drop-parse.js";
 import { send } from "./bridge.js";
-import { bringPicture, openLinks } from "./links.js";
+import { bringPicture, openLinks, placeOfPasted } from "./links.js";
 
 /** Takes it out of the address first, so that the same page loaded again does not do it again. */
 export async function takeArrived(asked) {
@@ -18,5 +18,5 @@ export async function takeArrived(asked) {
 	for (const id of files) await placeFile(id, 0, 0, drop);
 	// Last: what is placed says something too, and only one line is seen.
 	if (missed) send({ kind: "note", text: missed });
-	if (link) (isPicture(link) ? bringPicture : openLinks)(link);
+	if (link) (isPicture(link) ? bringPicture : openLinks)(link, placeOfPasted());
 }
