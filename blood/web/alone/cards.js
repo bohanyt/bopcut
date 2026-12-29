@@ -40,16 +40,15 @@ export function hideCard(key) {
 /** After so many milliseconds a copy is told of: a small file is there before. */
 const SLOW = 1000;
 
-/** A line about a file that is being copied. Answers `{ tell(bytes), end() }`. */
-export function copyLine(name, size) {
+/** A line about work on so many bytes. Answers `{ tell(bytes), end() }`. */
+export function workLine(words, size) {
 	const far = make("span", { className: "side" });
 	const line = make("i");
-	const words = say(`Keeping ${name}`, `Menyimpan ${name}`);
 	const row = make("section", { className: "coming", ariaLabel: words }, make("span", { className: "label", textContent: words }), far, line);
 	const timer = setTimeout(() => corner().append(row), SLOW);
 	return {
 		tell(bytes) {
-			const part = size ? bytes / size : 1;
+			const part = size ? Math.min(1, bytes / size) : 1;
 			far.textContent = `${Math.floor(part * 100)}%`;
 			line.style.width = `${Math.round(part * 100)}%`;
 		},

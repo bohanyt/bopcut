@@ -3,6 +3,7 @@
 //
 //   projects/<id>/save-12        the project as it was saved the 12th time, whole, with what is known of its files
 //   projects/<id>/files/<file>   a video, picture, sound, 3D model or font, as it was brought in
+//   projects/<id>/beside/<name>  what came with a project file and is no use here, to go back into the next one
 //
 // A save is a new file every time: a sum of all that follows, a line that says what is in it, the list of the files and
 // the text. The one before it goes only when the new one is on the disk. So a save that was cut off leaves the last
@@ -178,7 +179,45 @@ export class Store {
 	}
 
 	/**
-	 * A project this page has taken: `{ n, text, files, cut }`, `n` the number of its last save. A file is what `save` was told of it, with its `blob`, or
+	 * A project as it was saved last, also one that another page has open: `{ text, files, beside }`, as `open` answers it.
+	 * Nothing is tidied up.
+	 */
+	async read(id) {
+		// A page that has it open may take a save away while it is read here.
+		for (let tries = 3; ; tries--) {
+			try {
+				const folder = await (await this.#projects()).getDirectoryHandle(id);
+				for (const { file, head } of await this.#savesIn(folder)) {
+					const read = head && (await readSave(file, head));
+					if (read) return { text: read.text, files: await this.#filesOf(folder, read.files, false), beside: await besideOf(folder) };
+				}
+				throw new Trouble("trouble", "every save of it is damaged");
+			} catch (error) {
+				if (!tries || error?.name !== "NotFoundError") throw error;
+			}
+		}
+	}
+
+	/** Deletes a project for good, with its files. False when another page has it. */
+	async remove(id) {
+		if (!(await this.take(id))) return false;
+		try {
+			await this.#turn(id, async () => {
+				const projects = await this.#projects();
+				const folder = await projects.getDirectoryHandle(id).catch(nothingThere);
+				if (!folder) return;
+				// The newest save goes last: a delete that is cut off never brings an older one back.
+				for (const { n } of (await this.#savesIn(folder)).reverse()) await folder.removeEntry(`save-${n}`);
+				await projects.removeEntry(id, { recursive: true });
+			});
+			return true;
+		} finally {
+			await this.letGo(id);
+		}
+	}
+
+	/**
+	 * A project this page has taken: `{ n, text, files, beside, cut }`, `n` the number of its last save. A file is what `save` was told of it, with its `blob`, or
 	 * null when it was never whole here. `cut`: a newer save was cut off, and this is the one before it. Null when there is no such project.
 	 */
 	open(id) {
@@ -192,14 +231,14 @@ export class Store {
 				if (!read) continue;
 				this.#saves.set(id, { whole: [n], last: all[0].n });
 				const files = await this.#filesOf(folder, read.files);
-				return { n: all[0].n, text: read.text, files, cut: at > 0 };
+				return { n: all[0].n, text: read.text, files, beside: await besideOf(folder), cut: at > 0 };
 			}
 			if (all.length) throw new Trouble("trouble", "every save of it is damaged");
 			return null;
 		});
 	}
 
-	async #filesOf(folder, list) {
+	async #filesOf(folder, list, isTidied = true) {
 		const inside = await folder.getDirectoryHandle("files").catch(nothingThere);
 		const there = new Map();
 		if (inside) for await (const [name, handle] of inside.entries()) if (handle.kind === "file") there.set(name, handle);
@@ -212,7 +251,7 @@ export class Store {
 			// The browser knows a file by its ending, and here it has none.
 			out.push({ ...one, blob: isWhole ? file.slice(0, file.size, one.type ?? "") : null });
 		}
-		for (const name of there.keys()) await inside.removeEntry(name).catch(() => {});
+		if (isTidied) for (const name of there.keys()) await inside.removeEntry(name).catch(() => {});
 		return out;
 	}
 
@@ -270,16 +309,16 @@ export class Store {
 
 	/**
 	 * Copies a file into a project this page has taken, a piece at a time. `tell(bytes)` hears how far it is. What is
-	 * not whole at the end is taken away again.
+	 * not whole at the end is taken away again. `among`: "files", or "beside".
 	 */
-	async putFile(id, name, blob, tell = () => {}) {
+	async putFile(id, name, blob, among = "files", tell = () => {}) {
 		this.#mine(id);
 		this.#copies.set(id, (this.#copies.get(id) ?? 0) + 1);
 		try {
 			const room = await this.#room();
 			if (room !== null && blob.size > room - SPARE) throw new Trouble("full");
 			const project = await (await this.#projects()).getDirectoryHandle(id, { create: true });
-			const folder = await project.getDirectoryHandle("files", { create: true });
+			const folder = await project.getDirectoryHandle(among, { create: true });
 			await write(folder, name, (access) => copy(blob, access, tell));
 		} finally {
 			this.#copies.set(id, this.#copies.get(id) - 1);
@@ -343,6 +382,15 @@ async function write(folder, name, fill) {
 /** Writes all of `bytes`. Some browsers write a part of them when the disk is full, and say so. */
 function put(access, bytes, at) {
 	if (access.write(bytes, { at }) < bytes.length) throw new Trouble("full");
+}
+
+/** `project/words/take-1.json` in the file of a project is `words take-1.json` here. */
+export const besideName = (path) => path.replace(/^project\//, "").replace("/", " ");
+async function besideOf(folder) {
+	const inside = await folder.getDirectoryHandle("beside").catch(nothingThere);
+	const out = [];
+	if (inside) for await (const [name, handle] of inside.entries()) out.push({ path: `project/${name.replace(" ", "/")}`, blob: await handle.getFile() });
+	return out;
 }
 
 async function sizeOf(folder) {

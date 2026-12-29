@@ -7,7 +7,7 @@ import { takeTicket } from "./bin.js";
 import { isPicture } from "./drop-parse.js";
 import { chatList, clock, saidList } from "./link-parts.js";
 import { media } from "./media.js";
-import { askMedia, isShared, takeIn } from "./projects.js";
+import { askMedia, isShared, keptHere, takeIn } from "./projects.js";
 import { sign } from "./signs.js";
 import { say, sizeOf } from "./words.js";
 
@@ -23,6 +23,9 @@ const make = (tag, properties = {}, ...inside) => {
 	made.append(...inside);
 	return made;
 };
+
+/** Only a server fetches what is behind a link. */
+const noLinks = () => (keptHere() ? say("Links work in the installed version.", "Link cuma bisa di versi yang dipasang.") : say("Links need a project on the server.", "Link cuma bisa untuk proyek di server."));
 
 /** The text when it is one link, else null. */
 export const linkIn = (text) => (/^https?:\/\/[^\s/]+\S*$/i.test((text ?? "").trim()) ? text.trim() : null);
@@ -43,7 +46,7 @@ const reasonOf = (error) => (/web page at this address/.test(error.message) ? sa
 
 /** Brings in the picture at this address. `at` as below; `instead`: a file that is taken when it can't be fetched. */
 export function bringPicture(url, at = null, instead = null) {
-	if (!isShared()) return note(say("Links need a project on the server.", "Link cuma bisa untuk proyek di server."));
+	if (!isShared()) return note(noLinks());
 	fetchLink({ do: "add", url }, new URL(url).hostname, at, instead);
 }
 
@@ -115,7 +118,7 @@ let shown = null;
 
 /** Opens the window, with this link or these words. `at`: the point of the timeline where what is fetched goes. */
 export function openLinks(text = "", at = null) {
-	if (!isShared()) return note(say("Links need a project on the server.", "Link cuma bisa untuk proyek di server."));
+	if (!isShared()) return note(noLinks());
 	shown ??= linksWindow();
 	shown(text, at);
 }
@@ -356,7 +359,7 @@ export function pasteKey(clips) {
 export function hearPaste() {
 	window.addEventListener("paste", (event) => {
 		if (!waits) return;
-		const link = isShared() && linkIn(event.clipboardData?.getData("text/plain"));
+		const link = (isShared() || keptHere()) && linkIn(event.clipboardData?.getData("text/plain"));
 		if (!link) return pasteClips();
 		clearTimeout(waits.timer);
 		waits = null;

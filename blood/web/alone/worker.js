@@ -1,6 +1,7 @@
 // The worker that keeps the projects of this browser (store.js): what is written and read here never holds up the page.
-// A message is `{ id, does, args }`, and its answer `{ id, ok, value }` or `{ id, ok: false, kind, why }`. A copy tells
+// A message is `{ id, what, args }`, and its answer `{ id, ok, value }` or `{ id, ok: false, kind, why }`. A copy tells
 // `{ id, bytes }` on its way.
+import { pack, unpack } from "./bundle.js";
 import { Store, troubleOf } from "./store.js";
 
 const store = new Store({
@@ -12,18 +13,32 @@ const store = new Store({
 	},
 });
 
-const DOES = new Set(["take", "letGo", "list", "open", "save", "rescue", "putFile"]);
+const does = {
+	take: (id) => store.take(id),
+	letGo: (id) => store.letGo(id),
+	list: () => store.list(),
+	open: (id) => store.open(id),
+	read: (id) => store.read(id),
+	save: (id, project) => store.save(id, project),
+	rescue: (id, project) => store.rescue(id, project),
+	remove: (id) => store.remove(id),
+	/** These read or write whole files, and tell how far they are. */
+	putFile: (tell, ...args) => store.putFile(...args, tell),
+	/** `project` is the id of one that is stored, or what `pack` takes. */
+	pack: async (tell, project) => pack(typeof project === "string" ? await store.read(project) : project, tell),
+	unpack: (tell, file) => unpack(file, tell),
+};
+const LONG = new Set(["putFile", "pack", "unpack"]);
 
-self.onmessage = async ({ data: { id, does, args } }) => {
+self.onmessage = async ({ data: { id, what, args } }) => {
 	try {
-		if (!DOES.has(does)) throw Error(`there is no "${does}"`);
 		let told = 0;
 		const tell = (bytes) => {
 			if (Date.now() - told < 200) return;
 			told = Date.now();
 			self.postMessage({ id, bytes });
 		};
-		self.postMessage({ id, ok: true, value: await store[does](...args, ...(does === "putFile" ? [tell] : [])) });
+		self.postMessage({ id, ok: true, value: await does[what](...(LONG.has(what) ? [tell] : []), ...args) });
 	} catch (error) {
 		const { kind, message } = troubleOf(error);
 		self.postMessage({ id, ok: false, kind, why: message });

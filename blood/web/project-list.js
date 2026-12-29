@@ -1,9 +1,9 @@
 // The projects of this page's server, for the page of projects: each opens, is saved as one file, or is deleted
-// (server/projects-http.js). A page that came from no such server has none.
+// (server/projects-http.js). Without a server they are those the browser keeps (alone/keep.js), and get another name here too.
 import { lengthOf, shapeOf } from "./project-facts.js";
-import { openId, projectsAddress, sharedSeat } from "./projects.js";
+import { keptHere, openId, projectsAddress, sharedSeat } from "./projects.js";
 import { sign } from "./signs.js";
-import { say } from "./words.js";
+import { say, sizeOf } from "./words.js";
 
 const make = (tag, properties = {}, ...inside) => {
 	const made = Object.assign(document.createElement(tag), properties);
@@ -13,6 +13,7 @@ const make = (tag, properties = {}, ...inside) => {
 
 /** The projects as `{ id, name, changed, seconds, width, height, picture }`, the one changed last first. Null without a server. */
 export async function serverProjects() {
+	if (keptHere()) return keptHere().list().catch(() => null);
 	try {
 		const response = await fetch(`${projectsAddress()}?names=1`, { cache: "no-store" });
 		return response.ok ? ((await response.json()).projects ?? null) : null;
@@ -41,15 +42,24 @@ function pictureOf(address, { width, height, picture }) {
 }
 
 /**
- * One line of the list: its picture, its name over its length, shape and day, and a button that saves it, or else `side`. `gone()` is called when the project was deleted, `fails(why)` when something
- * did not work.
+ * One line of the list: its picture, its name over its length, shape and day, and a button that saves it, or else `side`. `gone()` is called when the project was deleted
+ * or has another name, `opened()` when one of this browser took the place of the open one, `fails(why)` when something did not work.
  */
-export function projectLine(project, { side, gone, fails }) {
+export function projectLine(project, { side, gone, opened = () => {}, fails }) {
 	const { id, name, changed, seconds, width, height } = project;
 	const address = `${projectsAddress()}/${encodeURIComponent(id)}`;
-	const isOpen = sharedSeat() && id === openId();
+	const own = keptHere();
+	const isOpen = (sharedSeat() || own) && id === openId();
 	const when = (how) => new Intl.DateTimeFormat(document.documentElement.lang, how).format(new Date(changed));
-	const link = make("a", { href: `?shared=${encodeURIComponent(id)}`, className: "label", textContent: name });
+	const link = make("a", { href: `?${own ? "here" : "shared"}=${encodeURIComponent(id)}`, className: "label", textContent: name });
+	if (own)
+		link.addEventListener("click", (event) => {
+			// With Ctrl it opens in another tab, as every link.
+			if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+			event.preventDefault();
+			if (isOpen) opened();
+			else own.open(id).then((did) => did && opened());
+		});
 	if (isOpen) link.ariaCurrent = "page";
 	const button = (drawn, label, does) => {
 		const made = make("button", { type: "button", className: "signed", ariaLabel: `${label}: ${name}` }, sign(drawn));
@@ -58,6 +68,7 @@ export function projectLine(project, { side, gone, fails }) {
 		return made;
 	};
 	const save = button("save", say("Save as a file", "Simpan jadi file"), async () => {
+		if (own) return own.saveFile(id);
 		// The file has what the server has.
 		if (isOpen) await sharedSeat().settled();
 		make("a", { href: `${address}/file`, download: "" }).click();
@@ -66,13 +77,16 @@ export function projectLine(project, { side, gone, fails }) {
 	const facts = make("span", { className: "facts" });
 	if (seconds > 0) facts.append(make("span", { textContent: lengthOf(seconds) }));
 	if (width > 0 && height > 0) facts.append(make("span", { textContent: shapeOf(width, height) }));
+	if (own && !side) facts.append(make("span", { textContent: sizeOf(project.bytes) }));
 	// The hour goes where there is little room.
 	if (changed) facts.append(make("time", { dateTime: changed }, when({ dateStyle: "medium" }), make("span", { className: "hour", textContent: when({ timeStyle: "short" }) })));
 	const line = make("li", { className: "project" }, pictureOf(address, project), make("span", { className: "about" }, link, facts), ...(side ? [make("span", { className: "side", textContent: side })] : []), tools);
-	if (isOpen) return line;
-
 	const shown = [...line.childNodes];
+	if (own) tools.prepend(button("rename", say("Rename", "Ganti nama"), () => askName(line, shown, name, (to) => own.rename(id, to).then(gone, (error) => fails(error.message)))));
+	if (isOpen && !own) return line;
+
 	const remove = async () => {
+		if (own) return own.remove(id).then(gone);
 		const response = await fetch(address, { method: "DELETE" });
 		const { ok, why } = await response.json();
 		if (!ok) throw Error(why);
@@ -98,4 +112,32 @@ export function projectLine(project, { side, gone, fails }) {
 	});
 	tools.append(ask);
 	return line;
+}
+
+/** Asks in the line itself what a project is called from now on. Escape leaves it as it was. */
+function askName(line, shown, name, does) {
+	const field = make("input", { type: "text", value: name, maxLength: 200, autocomplete: "off", spellcheck: false, ariaLabel: say("Project name", "Nama proyek") });
+	const form = make("form", { className: "name" }, field, make("button", { type: "submit", textContent: say("Rename", "Ganti nama") }));
+	const back = () => {
+		line.replaceChildren(...shown);
+		line.querySelector(".tools button").focus();
+	};
+	form.addEventListener("submit", (event) => {
+		event.preventDefault();
+		const to = field.value.trim();
+		if (!to || to === name) return back();
+		line.inert = true;
+		does(to).finally(() => {
+			line.inert = false;
+			back();
+		});
+	});
+	form.addEventListener("keydown", (event) => {
+		event.stopPropagation();
+		if (event.key !== "Escape") return;
+		event.preventDefault();
+		back();
+	});
+	line.replaceChildren(form);
+	field.select();
 }

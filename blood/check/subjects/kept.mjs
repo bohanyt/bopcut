@@ -14,7 +14,8 @@ export default async function (first, check) {
 	const clips = () => page.tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.length);
 	const title = () => page.tab.evaluate(() => JSON.parse(editor.projectText()).metadata.name);
 	const settled = () => page.tab.evaluate(() => editor.here.settled());
-	const cards = () => page.tab.evaluate(() => [...document.querySelectorAll(".kept")].map((card) => `${card.querySelector(".label").textContent}: ${card.querySelector(".side").textContent}`).join(" | "));
+	const cards = () => page.tab.evaluate(() => [...document.querySelectorAll('.kept:not([data-key="where"])')].map((card) => `${card.querySelector(".label").textContent}: ${card.querySelector(".side").textContent}`).join(" | "));
+	// (The card about where the work is has its own checks: kept-list.mjs.)
 	/** The page is there again, with its project. */
 	const back = async (count) => {
 		await page.until(() => window.editor?.here, "the page", 20000);
@@ -22,10 +23,8 @@ export default async function (first, check) {
 	};
 	/** The editor shows the video, whose first two seconds are red and the next ones green. */
 	const shows = async (name) => {
-		await page.tab.evaluate(() => editor.send({ kind: "go", at: 120000 }));
-		sameColor(await (await page.still(`${name}-red`))(160, 40), [254, 0, 0], "the picture at 1 s", 24);
-		await page.tab.evaluate(() => editor.send({ kind: "go", at: 360000 }));
-		sameColor(await (await page.still(`${name}-green`))(160, 40), [0, 255, 0], "the picture at 3 s", 24);
+		sameColor((await page.stillAt(1, `${name}-red`))(16, 160), [254, 0, 0], "the picture at 1 s", 24);
+		sameColor((await page.stillAt(3, `${name}-green`))(16, 160), [0, 255, 0], "the picture at 3 s", 24);
 	};
 	const plays = async () => {
 		await page.tab.evaluate(() => editor.send({ kind: "go", at: 0 }));
@@ -90,7 +89,7 @@ export default async function (first, check) {
 		const address = page.tab.url();
 		const other = await browser.tab(address);
 		page = other;
-		await page.until(() => document.querySelector(".kept"), "what the second tab says");
+		await page.until(() => document.querySelector('.kept:not([data-key="where"])'), "what the second tab says");
 		equal(await cards(), "Can't open the project: It is open in another tab. Go on there.", "what it says");
 		equal((await page.report()).clips, 0, "clips in the second tab");
 		await page.look("second-tab");
@@ -137,7 +136,7 @@ export default async function (first, check) {
 		equal(await cards(), "", "what it complains of with room");
 		await quota.send("Storage.overrideQuotaForOrigin", { origin, quotaSize: 1000 });
 		await bring();
-		await page.until(() => document.querySelector(".kept"), "what it says of a file", 10000);
+		await page.until(() => document.querySelector('.kept:not([data-key="where"])'), "what it says of a file", 10000);
 		await settled();
 		await quota.send("Storage.overrideQuotaForOrigin", { origin });
 		await page.press("Try again", ".kept");

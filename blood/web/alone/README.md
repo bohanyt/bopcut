@@ -1,0 +1,55 @@
+# The editor without a server keeps a person's work
+
+Opened as files of a website, the page has no server to keep a project. Here the browser does: the open project with its videos, sounds, pictures, 3D models and fonts is there after a reload and after the browser was closed.
+
+With a server none of this is loaded. `main.js` asks two things: the address names no project of a server (`?shared=`, `?project=`), and the page did not come with the header `Server-Timing: editor`, which the editor's server sends (`app/pages.js`).
+
+| File | What it does |
+|---|---|
+| `store.js` | The projects in the browser's files: saves, files, list, delete, one page at a time. Knows nothing of the page |
+| `worker.js` | Runs `store.js` and `bundle.js` beside the page |
+| `keep.js` | When something is saved, what is opened, what the person is told |
+| `cards.js`, `cards.css` | The cards in the corner |
+| `bundle.js`, `sum.js` | A project as one file, and its sums |
+
+## Why the origin private file system
+
+- **Large files.** A video is copied 4 MB at a time, and afterwards the page reads it by its parts, as from a disk. In IndexedDB a file goes in whole, in one transaction: there is no progress, no stop, and a full disk is known only at the end.
+- **A save that is on the disk is told apart from one that is not.** A worker writes with `createSyncAccessHandle` and `flush`. Every browser of the last years has that; `createWritable` came to Safari late.
+- **localStorage** is too small. It is used for one thing: what was not saved yet in the last moment of a page, because it is written at once.
+- Not the person's own file: a page may not open it again by itself after a reload. So a video takes its space a second time.
+
+## What is kept, and when
+
+- **A save** is a new file each time, `save-12`: a sum, a line about the project, the list of its files, its text. The one before it goes only when the new one is on the disk, and one of the older ones always stays. A save that was cut off is known by its length and its sum; the one before it opens, and that is said.
+- **When:** half a second after the last change, and at the latest five seconds after the first. Never during a drag. At once when the page is hidden. To read a long project takes time from the page, so the waits are 50 and 200 times as long as that: a fiftieth of the time at most.
+- **The page goes** (reload, close) before that: the project goes to localStorage at once, and the next page puts it into the store. When it is too large for that, or a file is still being copied, the browser asks before it closes.
+- **A file** is copied as soon as it comes in, one after another. Until it is whole it is missing after a reload. The same file, imported again, takes its place.
+- **`navigator.storage.persist()`** is asked with the first change. With a no the browser may clear the projects away when the disk gets full, and the words beside the list say so.
+- **Two tabs:** a Web Lock per project, held by the worker as long as the tab lives. The second tab says that the project is open elsewhere.
+
+| Rule | Its test |
+|---|---|
+| Wherever the computer stops, a whole project is there, and never an older one than the last that was answered | `tests/store.test.mjs`: a stop at every single change of the disk, half-way through each |
+| The browser killed during saves of 3,000 clips | `check/subjects/kept.mjs` |
+| Reload right after an edit; the browser closed and started again; the video plays, is shown and is exported | the same |
+| Two tabs, a save that was cut off, a full browser, one that keeps nothing | the same |
+| Saving makes neither editing nor playing slower | the same: with and without, side by side |
+| List, other name, delete that asks, file there and back, links | `check/subjects/kept-list.mjs` |
+| The file opens in the installed version, and its files open here | `tests/bundle.test.mjs` with `CORE_WASM`, and `kept-list` |
+
+## What can still be lost
+
+- What was done in the last five seconds, when the browser or the computer dies without a word. A reload or a closed tab loses nothing.
+- A video that was still being copied then. The project has its place, and the page says which file to import again.
+- Everything, when the person clears the browser's data, when a private window closes, or when a browser that gave no promise clears up a full disk. The page can't stop that, and can't know whether its window is a private one: Chrome doesn't say. So the words are there for everybody, with the first file and beside the list.
+- Undo does not go back past a reload.
+
+## A project as one file
+
+It is the `.bopcut` of the installed version (`server/bundle.js` says what is in it), so each opens the files of the other. Nothing large goes through memory: what is made is a `Blob` out of the stored files, and what is opened stays in the person's own file until it is copied. The sums are worked out in pieces (`sum.js`), as `crypto.subtle` wants all of a file at once.
+
+- Each file gets an id of its own, because the installed version never replaces a project it has.
+- What came with a file and is of no use here (words of recordings, what packages keep) stays in `beside/` and goes back into the next file.
+- A file of the editor before this one opens in the installed version only, and the page says so.
+- A name whose ending the installed version doesn't know gets one it does.

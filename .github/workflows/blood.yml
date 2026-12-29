@@ -173,7 +173,7 @@ jobs:
           - part: server
             subjects: film cameras hearing models parts motions
           - part: alone
-            subjects: alone kept
+            subjects: alone kept kept-list
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -262,7 +262,7 @@ jobs:
 
       - name: Try the small parts of the page
         if: always()
-        run: node --test check/page.test.mjs web/alone/tests/store.test.mjs
+        run: node --test check/page.test.mjs web/alone/tests/*.test.mjs
 
       # A rule that is new on main has to be named in check/BEHAVIOUR.md.
       - name: Compare with the rules written down on main

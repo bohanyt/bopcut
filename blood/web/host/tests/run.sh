@@ -43,6 +43,7 @@ stage "the host on the module that ships" env CORE_WASM=$out/core.wasm node --te
 stage "the host on the module of the checks" env CORE_WASM=$out/core-check.wasm node --test "web/host/tests/*.test.mjs"
 stage "the server on the stand-in" env CORE_WASM= node --test "server/tests/*.test.mjs"
 stage "build the module of reel" build reel.core.root "$out/reel.wasm"
+stage "a project of a browser as a file" env CORE_WASM=$out/core-check.wasm node --test web/alone/tests/bundle.test.mjs
 stage "the server on the module of the checks" env CORE_WASM=$out/core-check.wasm REEL_WASM=$out/reel.wasm SHIP_WASM=$out/core.wasm CHECK_OUT=$out node --test "server/tests/*.test.mjs"
 stage "the samples of the contracts" env CORE_WASM=$out/core.wasm REEL_WASM=$out/reel.wasm node contracts/check.mjs "$out/contracts"
 stage "a crash file plays in the VM" crash_in_vm

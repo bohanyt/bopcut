@@ -1,11 +1,13 @@
 // The page without a server keeps the person's work by itself: the open project with its files, in the files that belong
 // to this page in the browser (store.js, in a worker). README.md says what is kept when, and what can still be lost.
 // With a server none of this is loaded (main.js).
-import { onFrame, onStartedAgain, projectBytes, projectText, report, send } from "../bridge.js";
+import { newHost, onFrame, onStartedAgain, projectBytes, projectHost, projectText, report, send, shut, wake } from "../bridge.js";
 import { media } from "../media.js";
-import { keptBy, openProject } from "../projects.js";
+import { cannotOpen, fileNameOf, keptBy, openProject } from "../projects.js";
+import { saveAs } from "../save-as.js";
 import { say } from "../words.js";
-import { copyLine, hideCard, showCard } from "./cards.js";
+import { hideCard, showCard, workLine } from "./cards.js";
+import { besideName } from "./store.js";
 
 /** Milliseconds: a save waits until nothing changed for so long, and no longer than that after the first change. */
 const QUIET = [500, 3000];
@@ -14,6 +16,8 @@ const MOST = [5000, 20_000];
 const SHARE = [50, 200];
 /** Before the id of a project, where the browser keeps what was not saved when the page went. */
 const ASIDE = "editor.aside.";
+/** Where the browser keeps that the person was told where their work is. */
+const TOLD = "editor.told-where";
 
 // The worker ---------------------------------------------------------------------------------------
 
@@ -22,11 +26,11 @@ const asked = new Map();
 let asks = 0;
 
 /** Asks the worker for something of the store. `tell(bytes)` hears how far a copy is. */
-function ask(does, args, { tell, transfer = [] } = {}) {
+function ask(what, args, { tell, transfer = [] } = {}) {
 	return new Promise((resolve, reject) => {
 		const id = ++asks;
 		asked.set(id, { resolve, reject, tell });
-		worker.postMessage({ id, does, args }, transfer);
+		worker.postMessage({ id, what, args }, transfer);
 	});
 }
 
@@ -62,8 +66,10 @@ class Kept {
 	isBegun = false;
 	/** Why it can't be saved, as the store says it. */
 	lost = null;
-	/** `{ bytes, type, file }` of each file that came in here, by its id. `file` is there until its copy is whole. */
+	/** `{ bytes, type, file, more }` of each file, by its id: `file` is a Blob of it, `more` what a project file said of it. */
 	files = new Map();
+	/** What came with a project file and is no use here, `[{ path, blob }]`. */
+	beside = [];
 	/** What was known of files that are not here, as `save` told it. */
 	gone = [];
 	/** Files that found no room, `{ id, name, file }`, by their id. */
@@ -120,8 +126,8 @@ function begin(one) {
 /** What the store is told of the files of the open project. */
 const filesOf = (one) => [
 	...media.all().map(({ info, what, seconds, width, height, silent, credit, font, role, sounds }) => {
-		const { bytes = null, type } = one.files.get(info.id) ?? {};
-		return { id: info.id, name: info.name, what, seconds, width, height, silent, credit, font, role, sounds, bytes, type };
+		const { bytes = null, type, more } = one.files.get(info.id) ?? {};
+		return { id: info.id, name: info.name, what, seconds, width, height, silent, credit, font, role, sounds, bytes, type, more };
 	}),
 	...one.gone,
 ];
@@ -163,13 +169,11 @@ async function save(one) {
 function copy(one, { id, name, file }) {
 	copying++;
 	one.copies = one.copies.then(async () => {
-		const line = copyLine(name, file.size);
+		const line = workLine(say(`Keeping ${name}`, `Menyimpan ${name}`), file.size);
 		try {
 			if (!(await ask("take", [one.id]))) throw trouble("elsewhere");
 			await ask("putFile", [one.id, id, file], { tell: line.tell });
 			one.failed.delete(id);
-			const known = one.files.get(id);
-			if (known) known.file = null;
 		} catch (error) {
 			one.failed.set(id, { id, name, file, error });
 		} finally {
@@ -191,6 +195,7 @@ function took(opened, file) {
 	at.files.set(taken.id, { bytes: file.size, type: file.type, file });
 	copy(at, { id: taken.id, name: file.name, file });
 	changed();
+	tellWhere();
 	return taken;
 }
 
@@ -210,6 +215,7 @@ function tellLost() {
 	const failed = [...at.failed.values()];
 	const error = at.lost ?? failed[0]?.error;
 	if (!error) return hideCard("lost");
+	hideCard("where");
 	const what = at.lost ? say("your work", "kerjaanmu") : namesOf(failed);
 	const after = say(`When you close this tab, ${what} ${!at.lost && failed.length > 1 ? "are" : "is"} gone.`, `Kalau tab ini ditutup, ${what} hilang.`);
 	const why = {
@@ -220,7 +226,7 @@ function tellLost() {
 	showCard("lost", {
 		title: say("Not saved", "Belum tersimpan"),
 		text: `${why ?? say(`This browser could not save it: ${error.message}.`, `Browser ini gagal menyimpannya: ${error.message}.`)} ${after}`,
-		actions: [[say("Try again", "Coba lagi"), again]],
+		actions: [[say("Save as a file", "Simpan jadi file"), () => saveFile()], [say("Try again", "Coba lagi"), again]],
 	});
 }
 
@@ -239,6 +245,30 @@ function tellGone() {
 		title: say("Files are missing", "Ada file yang hilang"),
 		text: say(`The tab was closed before this was saved: ${namesOf(at.gone)}. Import it again.`, `Tab ditutup sebelum ini tersimpan: ${namesOf(at.gone)}. Impor lagi ya.`),
 	});
+}
+
+/** Once in this browser, with the first file that comes in: where the work is, and what takes it away. */
+function tellWhere() {
+	try {
+		if (localStorage.getItem(TOLD)) return;
+		localStorage.setItem(TOLD, "1");
+	} catch {
+		// It is told each time then.
+	}
+	showCard("where", {
+		title: say("Saved in this browser only", "Tersimpan di browser ini saja"),
+		text: say("It is on this device and nowhere else. Clearing the browser's data, or closing a private window, deletes it.", "Adanya di perangkat ini, tidak di tempat lain. Kalau data browser dihapus atau jendela privat ditutup, ikut hilang."),
+		actions: [[say("Save as a file", "Simpan jadi file"), () => saveFile()]],
+		isAlert: false,
+	});
+}
+
+/** The same beside the list of the projects. */
+async function whereTheyAre() {
+	const isLasting = await navigator.storage?.persisted?.().catch(() => false);
+	const only = say("Your projects are only in this browser, on this device. Clearing the browser's data deletes them.", "Proyekmu cuma ada di browser ini, di perangkat ini. Kalau data browser dihapus, proyeknya ikut terhapus.");
+	// The browser did not promise to keep them.
+	return isLasting ? only : `${only} ${say("It may also delete them when the disk is full.", "Browser juga bisa menghapusnya kalau disk penuh.")}`;
 }
 
 // Opening ------------------------------------------------------------------------------------------
@@ -275,39 +305,147 @@ async function openNow(id, isLost) {
 		await ask("letGo", [id]).catch(() => {});
 		return note(say("It is not in this browser any more.", "Proyek ini sudah tidak ada di browser ini."));
 	}
-	const before = at;
 	const next = new Kept(id);
 	Object.assign(next, { n: there.n, isBegun: true });
-	const isSame = before.id === id;
-	if (isSame) Object.assign(next, { copies: before.copies, failed: before.failed });
-	const files = [];
-	for (const { blob, bytes, type, ...facts } of there.files) {
-		// Opened again in the same page, a file may still be on its way: this page has it.
-		const had = isSame ? before.files.get(facts.id) : null;
-		const file = blob ?? had?.file;
-		if (!file) {
-			next.gone.push({ ...facts, bytes, type });
-			continue;
-		}
-		next.files.set(facts.id, had ?? { bytes, type, file: null });
-		files.push({ ...facts, url: URL.createObjectURL(file) });
+	const before = at;
+	if (before.id === id) {
+		Object.assign(next, { copies: before.copies, failed: before.failed });
+		// A file may still be on its way, and this page has it.
+		for (const one of there.files) one.blob ??= before.files.get(one.id)?.file ?? null;
 	}
 	// What was changed while the store was read.
 	if (!isLost && !(await rest())) return false;
-	isOpening = true;
-	at = next;
-	if (!(await openProject(new TextDecoder().decode(there.text), files))) {
-		at = before;
-		if (!isSame) await ask("letGo", [id]);
+	if (!(await show(next, there))) {
+		if (before.id !== id) await ask("letGo", [id]);
 		return false;
 	}
-	if (!isSame) leave(before);
 	history.replaceState(null, "", `${location.pathname}?here=${id}`);
+	if (there.cut) send({ kind: "note", text: say("The last save was cut off. This is the one before it.", "Simpanan terakhir terputus. Ini yang sebelumnya.") });
+	return true;
+}
+
+/** Shows a project, `{ text, files, beside }` with a `blob` of each file, in place of the open one. Answers whether the editor opens it. */
+async function show(next, { text, files, beside }) {
+	const before = at;
+	const list = [];
+	for (const { blob, bytes, type, more, ...facts } of files) {
+		if (blob) {
+			next.files.set(facts.id, { bytes, type, more, file: blob });
+			list.push({ ...facts, url: URL.createObjectURL(blob) });
+		} else next.gone.push({ ...facts, bytes, type, more });
+	}
+	next.beside = beside;
+	isOpening = true;
+	at = next;
+	if (!(await openProject(new TextDecoder().decode(text), list))) {
+		at = before;
+		for (const { url } of list) URL.revokeObjectURL(url);
+		return false;
+	}
+	if (before.id !== next.id) leave(before);
 	hideCard("open");
 	tellLost();
 	isGone(next.gone);
-	if (there.cut) send({ kind: "note", text: say("The last save was cut off. This is the one before it.", "Simpanan terakhir terputus. Ini yang sebelumnya.") });
 	return true;
+}
+
+/** Why a project file can't be opened, by what `unpack` says. */
+const reasonOf = ({ kind, message }) =>
+	message === "cut"
+		? say("it ends too early, so it was not copied or downloaded whole", "file-nya terpotong, jadi belum tersalin atau terunduh utuh")
+		: ({
+				damage: say("it is no project file, or it is damaged", "ini bukan file proyek, atau file-nya rusak"),
+				before: say("an older version made it. Open it in the installed version", "ini dari versi lama. Buka di versi yang dipasang"),
+				newer: say("a newer version made it", "ini dari versi yang lebih baru"),
+			}[kind] ?? message);
+
+/** Opens a project file with its media in it (`.bopcut`), as a new project of this browser. */
+async function openFile(file) {
+	if (!(await rest())) return false;
+	const line = workLine(say(`Opening ${file.name}`, `Membuka ${file.name}`), file.size);
+	try {
+		const got = await ask("unpack", [file], { tell: line.tell });
+		if (!(await rest())) return false;
+		const next = new Kept(newId());
+		if (!(await show(next, got))) return false;
+		for (const { id, name, blob } of got.files) if (blob) copy(next, { id, name, file: blob });
+		for (const { path, blob } of got.beside) next.copies = next.copies.then(() => ask("putFile", [next.id, besideName(path), blob, "beside"])).catch(() => {});
+		changed();
+		tellWhere();
+		return true;
+	} catch (error) {
+		send({ kind: "note", text: cannotOpen(file.name, Error(reasonOf(error))) });
+		return false;
+	} finally {
+		line.end();
+		isOpening = false;
+		seen = pick(report()) ?? seen;
+	}
+}
+
+/** Saves a project of this browser as a file with its media in it, which the installed version opens too. */
+async function saveFile(id = at.id) {
+	const isOpen = id === at.id;
+	if (isOpen) await save(at);
+	const files = isOpen ? filesOf(at).map((one) => ({ ...one, blob: at.files.get(one.id)?.file ?? null })) : [];
+	const line = workLine(say("Making the file", "Membuat file-nya"), files.reduce((sum, { blob }) => sum + (blob?.size ?? 0), 0));
+	try {
+		// The page has the open one, also when the store has no room for it. A file that was moved since is in the store.
+		const { blob, name, missing } = await ask("pack", [isOpen ? { text: projectBytes(), files, beside: at.beside } : id], { tell: line.tell }).catch((error) => {
+			if (!isOpen || error.kind !== "gone") throw error;
+			return ask("pack", [id], { tell: line.tell });
+		});
+		const file = `${fileNameOf(name)}.bopcut`;
+		saveAs(blob, file);
+		send({ kind: "note", text: missing.length ? say(`Saved ${file} without ${missing.join(", ")}`, `${file} tersimpan tanpa ${missing.join(", ")}`) : say(`Saved ${file}`, `${file} tersimpan`) });
+	} catch (error) {
+		send({ kind: "note", text: say(`The file could not be made: ${error.message}`, `File-nya gagal dibuat: ${error.message}`) });
+	} finally {
+		line.end();
+	}
+}
+
+const elsewhere = () => Error(say("It is open in another tab.", "Proyek ini terbuka di tab lain."));
+
+/** Gives a project another name, also one that is not open. */
+async function rename(id, name) {
+	const step = ["Rename", [{ do: "setName", name, auto: false }], "forced"];
+	if (id === at.id) {
+		projectHost().run(...step);
+		wake();
+		at.since ||= performance.now();
+		return save(at);
+	}
+	if (!(await ask("take", [id]))) throw elsewhere();
+	try {
+		const there = await ask("open", [id]);
+		if (!there) throw Error(say("It is not in this browser any more.", "Proyek ini sudah tidak ada di browser ini."));
+		const host = await newHost();
+		try {
+			for (const { ok, why } of [host.open(there.text, { as: "alone" }), host.run(...step)]) if (!ok) throw Error(why);
+			await ask("save", [id, { text: host.save({ length: true }).text, files: there.files.map(({ blob: _, ...one }) => one) }]);
+		} finally {
+			shut(host.module?.window);
+		}
+	} finally {
+		await ask("letGo", [id]);
+	}
+}
+
+/** Deletes a project for good. When it is the open one, an empty page takes its place. */
+async function remove(id) {
+	const isOpen = id === at.id;
+	if (isOpen) {
+		clearTimeout(timer);
+		at.since = 0;
+		await at.saving;
+		await at.copies;
+	}
+	if (!(await ask("remove", [id]))) throw elsewhere();
+	forgetAside(id);
+	if (!isOpen) return;
+	at = new Kept(newId());
+	location.replace(`${location.pathname}?lang=${document.documentElement.lang}`);
 }
 
 const pick = (state) => state && { opened: state.opened, revision: state.revision };
@@ -417,12 +555,23 @@ const keeper = {
 	/** For the checks: resolves when everything is on the disk or was refused. */
 	async settled() {
 		do {
+			// The first look at a new project comes with a frame.
 			await save(at);
 			await at.copies;
 		} while (at.since && !at.lost);
 	},
 	cost,
+	/** The projects of this browser, for a list, as the server answers its own. */
+	async list() {
+		await save(at);
+		return (await ask("list", [])).map((one) => ({ ...one, name: one.name && one.name !== "Untitled" ? one.name : say("Untitled", "Tanpa judul"), isOpen: one.id === at.id }));
+	},
 	open,
+	openFile,
+	saveFile,
+	rename,
+	remove,
+	words: whereTheyAre,
 };
 
 /** Keeps this page's work from now on, and opens the project the address names, or else the one of last time. */

@@ -21,6 +21,7 @@ import { say } from "./words.js";
 
 /** Characters that no name of a file can have. */
 const NOT_IN_NAMES = /[\\/:*?"<>|\p{Cc}]+/gu;
+export const fileNameOf = (title) => title.replace(NOT_IN_NAMES, " ").replace(/\s+/g, " ").trim() || "project";
 /** About a step of the person that the server or another writer's step undid. */
 const ABOUT_STEP = {
 	refused: ["was taken back", "dibatalkan"],
@@ -34,6 +35,7 @@ let shared = null;
 /** What keeps the open project in the browser on a page without a server (alone/keep.js), or null. */
 let keeper = null;
 export const keptBy = (one) => void (keeper = one);
+export const keptHere = () => keeper;
 /** The line that stays while the server can't be heard or can't write. */
 let trouble = null;
 
@@ -63,6 +65,7 @@ export const isProjectFile = (file) => /\.(json|bopcut)$/i.test(file.name);
 /** Opens such a file in place of the open project. Answers whether it did. */
 export async function openProjectFile(file) {
 	if (!/\.bopcut$/i.test(file.name)) return openProject(await file.text());
+	if (keeper) return keeper.openFile(file);
 	try {
 		const { id } = await sendFile(`${projectsAddress()}/file`, file);
 		location.search = `?shared=${encodeURIComponent(id)}`;
@@ -531,9 +534,7 @@ async function saveShared() {
 function save() {
 	const text = projectText();
 	if (!text) return;
-	const title = JSON.parse(text).metadata?.name ?? "";
-	const plain = title.replace(NOT_IN_NAMES, " ").replace(/\s+/g, " ").trim();
-	const name = `${plain || "project"}.json`;
+	const name = `${fileNameOf(JSON.parse(text).metadata?.name ?? "")}.json`;
 	saveAs(new Blob([text], { type: "application/json" }), name);
 	send({ kind: "note", text: say(`Saved ${name}`, `${name} tersimpan`) });
 }

@@ -552,6 +552,8 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 @media (hover: hover) {
 	#projects li:not(:hover, :focus-within) .tools { opacity: 0; }
 }
+:is(#projects, #storage) form.name { display: flex; flex: 1; align-items: center; gap: var(--gap); padding: 0 var(--gap) 0 calc(var(--dialog-pad) - var(--gap)); }
+:is(#projects, #storage) form.name input { flex: 1; min-width: 0; height: var(--control); box-sizing: border-box; padding: 0 var(--gap); color: inherit; background: var(--field); border: 1px solid var(--line); border-radius: var(--radius); font: inherit; }
 #projects p { padding: 2px var(--dialog-pad); }
 #projects p:last-child { padding-bottom: var(--dialog-pad); }
 :is(#keys, #projects, #export, #versions, #rules, #storage, #links) [hidden] { display: none; }

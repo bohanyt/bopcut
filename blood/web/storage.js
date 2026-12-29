@@ -2,7 +2,7 @@
 // fetched beside them. It is measured when the window opens, never before.
 import { send, wake } from "./bridge.js";
 import { projectLine, serverProjects } from "./project-list.js";
-import { projectsAddress } from "./projects.js";
+import { keptHere, projectsAddress } from "./projects.js";
 import { sign } from "./signs.js";
 import { say, sizeOf } from "./words.js";
 
@@ -65,6 +65,13 @@ export function storageDialog(surface) {
 
 	async function look() {
 		const mine = ++turn;
+		if (keptHere()) {
+			const all = await serverProjects();
+			projects.replaceChildren(...all.map((one) => projectLine(one, { side: sizeOf(one.bytes), gone: () => look().then(() => (line.textContent = freed(one.bytes)), fails), opened: () => shut(), fails: (why) => fails({ message: why }) })));
+			total.textContent = say(`${sizeOf(all.reduce((sum, { bytes }) => sum + bytes, 0))} in all`, `Total ${sizeOf(all.reduce((sum, { bytes }) => sum + bytes, 0))}`);
+			line.textContent = await keptHere().words();
+			return;
+		}
 		const [names, sizes] = await Promise.all([serverProjects(), ask()]);
 		const [first] = sizes.projects;
 		// An editor without ffmpeg makes none.

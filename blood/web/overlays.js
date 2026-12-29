@@ -4,7 +4,7 @@
 import { projectText, send, wake } from "./bridge.js";
 import { keyText } from "./keys.js";
 import { projectLine, serverProjects } from "./project-list.js";
-import { openProjectFile } from "./projects.js";
+import { keptHere, openProjectFile } from "./projects.js";
 import { sign } from "./signs.js";
 
 /** Where the browser keeps the projects it opened, and how many. */
@@ -220,17 +220,21 @@ function projectsPage(surface) {
 	dialog.append(start, heading, list, none, hint);
 	/** What the server has: asked each time the page opens. */
 	let there = null;
+	/** Where the projects of a page without a server are, in words. */
+	let where = "";
 	let asked = false;
 	let wrong = "";
 	let shown = [];
 	const ask = async () => {
 		there = await serverProjects();
+		where = (await keptHere()?.words()) ?? "";
 		if (shown.length) show({ projects: shown });
 	};
 	const fromServer = () =>
 		there.map((one) =>
 			projectLine(one, {
 				gone: ask,
+				opened: () => press("projects", "close"),
 				fails(why) {
 					wrong = why;
 					show({ projects: shown });
@@ -287,7 +291,7 @@ function projectsPage(surface) {
 		list.hidden = !now.length;
 		none.textContent = say("none");
 		none.hidden = now.length > 0;
-		hint.textContent = wrong || say("hint");
+		hint.textContent = wrong || where || say("hint");
 		open(true, surface);
 	};
 	return show;

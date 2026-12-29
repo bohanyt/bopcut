@@ -284,6 +284,21 @@ export class EditorPage {
 		return this.#pixels(name, data);
 	}
 
+	/** Goes to a second of the film and waits until the preview has it whole. Answered like `still`. */
+	async stillAt(seconds, name) {
+		await this.tab.evaluate((at) => editor.send({ kind: "go", at }), seconds * 120000);
+		await this.until(
+			(seconds) => {
+				const { seconds: at, left } = editor.picture() ?? {};
+				return left && left.sources + left.spaces === 0 && Math.abs(at - seconds) < 0.05;
+			},
+			`the picture at ${seconds} s`,
+			15000,
+			seconds,
+		);
+		return this.still(name);
+	}
+
 	/** Answers a function that gives the colour at a place of this PNG. */
 	async #pixels(name, png) {
 		await this.eye.evaluate(
