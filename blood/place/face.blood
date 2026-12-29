@@ -263,17 +263,27 @@ priv fn calmed(noses: Vec<Nose>) -> Vec<Nose> {
         // As far on one side as on the other, or the way would be pulled to one of them.
         let reach: u64 = 0
         while reach < 3 && i > reach && i + reach + 1 < noses.len() && noses[i - reach - 1].run == noses[i].run && noses[i + reach + 1].run == noses[i].run { reach += 1 }
-        let (sum, x, y) = (0.0f64, 0.0f64, 0.0f64)
+        if reach == 0 { continue }
+        // The straight line that suits them best, there: looks that are missing or come unevenly don't pull it aside.
+        let (sum, turn, square) = (0.0f64, 0.0f64, 0.0f64)
+        let (x, y, x_way, y_way) = (0.0f64, 0.0f64, 0.0f64, 0.0f64)
         let (from, to) = (i - reach, i + reach + 1)
         for k in from..to {
             let off = (noses[k].time - noses[i].time) / CALM
             let counts = std.f64.exp(-off * off / 2.0)
             sum += counts
+            turn += counts * off
+            square += counts * off * off
             x += counts * noses[k].x
             y += counts * noses[k].y
+            x_way += counts * off * noses[k].x
+            y_way += counts * off * noses[k].y
         }
-        out[i].x = x / sum
-        out[i].y = y / sum
+        let all = sum * square - turn * turn
+        // The next ones are too far away to say anything.
+        if all < 0.000000001 { continue }
+        out[i].x = (square * x - turn * x_way) / all
+        out[i].y = (square * y - turn * y_way) / all
     }
     out
 }

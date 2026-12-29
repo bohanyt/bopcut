@@ -674,6 +674,7 @@ export default async function (first, check, { steps }) {
 		const nose = talk.way(Math.round((playhead / S) * FPS));
 		await click(nose);
 		await wait();
+		equal((await page.report()).playhead, playhead, "the playhead, which stays");
 		const told = await news();
 		if (!told.includes("The face isn't seen in")) throw Error(`it doesn't say where the face is gone: "${told}"`);
 		const made = await clip();
@@ -686,7 +687,8 @@ export default async function (first, check, { steps }) {
 		// The same from the quick tools, in the other language.
 		await page.setStyle("bopcut", "id");
 		await page.click(colors.x + 20, colors.y + colors.height / 2);
-		await page.press("Ikuti muka…", "#settings");
+		await tab.locator('#settings [data-key="moments"]').click();
+		await tab.locator('#settings [data-key="moments tool:face"]').click();
 		await page.look("face-pick-id");
 		await click(nose);
 		await wait();

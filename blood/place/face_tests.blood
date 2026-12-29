@@ -91,6 +91,10 @@ test "while the face is nowhere the picture stands still, and jumps to where it 
     // One look without it is nothing.
     let short = nose_rows(5.0, 41) { t => if t > 0.95 && t < 1.05 { (-1.0, 0.0) } else { (0.3 + t / 10.0, 0.5) } }
     assert send(mut c, "face", "{\"clip\":\"clip\",\"alone\":true,\"over\":true,\"path\":[${short}]}").contains(r#""keys":2,"zoom":1,"fills":true,"lost":[]"#)
+    // Looks from a program that are seconds apart are taken as they are.
+    let rare = "[5,0.3,0.5],[9,0.7,0.5]"
+    let _ = send(mut c, "face", "{\"clip\":\"clip\",\"alone\":true,\"over\":true,\"path\":[[1,0.3,0.5],${rare}]}")
+    assert abs(spot(c, "clip", (0.5, 0.5), 2.0).0) < 1.5
     // A cut to the same person elsewhere: nothing is lost, and the way before doesn't reach over it.
     let cut = nose_rows(5.0, 41) { t => if t < 1.95 { (0.3, 0.5) } else { (0.7, 0.5) } }
     assert send(mut c, "face", "{\"clip\":\"clip\",\"alone\":true,\"over\":true,\"path\":[${cut}]}").contains(r#""lost":[]"#)
@@ -120,6 +124,7 @@ test "the pieces of a clip go along with one zoom, but for those that are locked
     q.scenes[0].tracks.main.clips[1].human_fields = .Some(["params.transform.positionX"])
     let f = project.Client.alone(q)
     assert send(mut f, "face", line).contains(r#""skipped":["next"]"#)
+    let _ = try f.undo(.Strict)
     assert send(mut f, "face", "{\"clip\":\"clip\",\"over\":true,\"path\":[${way}]}").contains(r#""clips":["clip","next"]"#)
 }
 
