@@ -266,19 +266,19 @@ pub fn Editor.report(s: Editor) -> [f64; 16] {
     ]
 }
 
-/// The largest step at which all of the scene is in view.
-fn Editor.zoom_that_fits(s: Editor) -> u64 {
+/// The largest step at which the scene takes no more than this share of the view.
+fn Editor.zoom_that_fits(s: Editor, share: f32) -> u64 {
     if s.length == 0 { return FIRST_ZOOM }
     let best: u64 = 0
-    // With the playhead in the middle its start is there.
-    let room = tracks_w(s) * (if s.fingers { 0.48 } else { 0.95 })
+    let room = tracks_w(s) * share
     for i in 0..ZOOM.len() { if ZOOM[i] <= ZOOM[FIRST_ZOOM + 2] && s.length.to_f64() / SECOND.to_f64() * ZOOM[i].to_f64() <= room.to_f64() { best = i } }
     best
 }
 
 /// All of the scene in view, from its start.
 fn Editor.show_all(mut s: Editor) {
-    s.zoom = s.zoom_that_fits()
+    // Under fingers its start is in the middle.
+    s.zoom = s.zoom_that_fits(if s.fingers { 0.48 } else { 0.95 })
     s.scroll_to(0)
 }
 

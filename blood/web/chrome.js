@@ -226,9 +226,6 @@ export function showPageChrome(surface, player, recordKey) {
 	}
 	// Files come into a folder while the person is elsewhere.
 	window.addEventListener("focus", () => open.bin === "media" && lookInFolders());
-	const measureAgain = () => (corner = null);
-	window.addEventListener("resize", measureAgain);
-	new ResizeObserver(measureAgain).observe(surface);
 	let files = -1;
 	let project = -1;
 	function showFiles() {
@@ -236,6 +233,7 @@ export function showPageChrome(surface, player, recordKey) {
 		binPanel.show("media", [...binParts(words), ...guests]);
 	}
 	onFrame(({ state, surfaces }) => {
+		corner = surface.getBoundingClientRect();
 		let changed = state.chrome !== seen;
 		if (changed) {
 			seen = state.chrome;
@@ -319,15 +317,14 @@ function setLook(look) {
 	}
 }
 
-/** Where the surface is on the page. The free edges of a phone move it (phone.css); null until it is measured anew. */
+/** Where the surface is on the page, in this frame: the free edges of a phone move it (phone.css). */
 let corner = null;
 
 /** Moves the toolbar to the room the interface keeps free for it. True when it moved. */
 function place(bar, surface, slot) {
 	bar.hidden = !slot?.visible;
 	if (bar.hidden) return false;
-	corner ??= surface.getBoundingClientRect();
-	const box = corner;
+	const box = corner ?? surface.getBoundingClientRect();
 	const wanted = `${slot.rect} ${box.left} ${box.top}`;
 	if (bar.dataset.at === wanted) return false;
 	bar.dataset.at = wanted;

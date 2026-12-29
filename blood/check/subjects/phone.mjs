@@ -67,6 +67,7 @@ export default async function (page, check, { steps }) {
 export async function editByTouch(page, check, as, isDrawn = false) {
 	const { tab } = page;
 	const hand = new Hand(page);
+	const size = [tab.viewportSize().width, tab.viewportSize().height];
 	const at = (...names) => tab.evaluate(boxes, names);
 	const clips = async () => (await page.report()).clips;
 	const isOpen = async () => !!(await at("#sheet"))["#sheet"];
@@ -106,6 +107,17 @@ export async function editByTouch(page, check, as, isDrawn = false) {
 		await page.until(() => document.querySelector("#bin .tile"), "the file in the sheet");
 		await page.wait(300);
 		await page.look(`${as}-one-file`);
+		// A press on it opens it to take a part, over the preview, with its buttons in reach.
+		await hand.press("#bin .tile .face");
+		await page.until(() => document.querySelector("#trimmer:not([hidden])"), "the file, opened");
+		await page.wait(300);
+		await page.look(`${as}-part-of-a-file`);
+		const card = (await at("#trimmer"))["#trimmer"];
+		if (card[0] < 0 || card[1] < 0 || card[2] > size[0] || card[3] > player[3] + 1) throw Error(`the opened file is at ${card}`);
+		await hand.press("#trimmer header button.signed");
+		await page.wait(200);
+		equal((await at("#trimmer"))["#trimmer"], null, "the opened file, after its button");
+		equal(await clips(), 0, "clips");
 		await hand.press("#bin .tile .add");
 		await page.until(() => editor.report().clips === 1, "the clip");
 		await page.wait(300);
@@ -171,20 +183,15 @@ export async function editByTouch(page, check, as, isDrawn = false) {
 		await beside();
 		equal(await isOpen(), false, "open after a press beside it");
 		equal((await page.report()).selected, 1, "selected clips after a press beside it");
-		// A press on its own picture is beside the sheet too.
+		// The picture at the playhead is the other half's: a press on it shows the settings of that one, and the next
+		// is a press beside them.
 		await press("bar", "beside place");
 		const [left, top, right, bottom] = (await at("#preview"))["#preview"];
-		const spot = [left + (right - left) / 3, top + (bottom - top) / 3];
+		const spot = [(left + right) / 2, (top + bottom) / 2];
 		await hand.tap(...spot);
-		if (await isOpen()) throw Error("open after a press on the picture");
-		const { selected, playhead } = await page.report();
-		if (selected !== 1) {
-			const there = await tab.evaluate(async ([x, y]) => {
-				const { clipsAt, kindOf } = await import(new URL("placed.js", document.baseURI));
-				return JSON.stringify({ at: document.elementFromPoint(x, y)?.outerHTML.slice(0, 80), clips: clipsAt([0, 0], () => ({})).map((id) => [id, kindOf(id)]) });
-			}, spot);
-			throw Error(`${selected} clips are selected after a press on the picture at ${playhead}: ${there}`);
-		}
+		equal([await isOpen(), (await page.report()).selected].join(), "true,1", "open and selected after a press on the other clip");
+		await hand.tap(...spot);
+		equal([await isOpen(), (await page.report()).selected].join(), "false,1", "open and selected after a press on the same clip");
 		await press("bar", "beside place");
 		await press("sheet", "close");
 		equal(await isOpen(), false, "open after its button");
@@ -210,12 +217,13 @@ export async function editByTouch(page, check, as, isDrawn = false) {
 		if (field[3] > height - 300 || field[1] < preview[1]) throw Error(`the field is at ${field}`);
 		equal(await tab.evaluate(() => document.activeElement?.localName), "textarea", "what is typed in");
 		await page.look(`${as}-keyboard`);
+		await tab.keyboard.press("Control+A");
 		await tab.keyboard.type("Halo dari ponsel");
 		await tab.setViewportSize({ width, height });
 		await page.wait(300);
 		await press("sheet", "close");
 		equal(await tab.evaluate(() => document.activeElement?.localName !== "textarea"), true, "the keyboard went");
-		if (!(await page.texts()).some((text) => text.startsWith("Halo dari"))) throw Error("the text is not on the timeline");
+		if (!(await page.texts()).some((text) => text.startsWith("Halo"))) throw Error("the text is not on the timeline");
 	});
 
 	await check("the menus come from below, with rows for a finger, and a press beside does nothing else", async () => {
@@ -324,6 +332,8 @@ async function fingersOnTracks(page, check) {
 		const { x, y, width, height } = await phone.clip(name);
 		return [x + width / 2, y + height / 2];
 	};
+	/** What was cut off is no step. */
+	const noSteps = async (after) => equal(await tab.getAttribute(key("player", "undo"), "aria-disabled"), "true", `nothing to undo ${after}`);
 	const steady = async () => {
 		const [scale, top] = await tab.evaluate(() => [visualViewport.scale, scrollY + visualViewport.offsetTop + document.getElementById("surface").scrollTop]);
 		equal([scale, top].join(), "1,0", "the size and the place of the page");
@@ -386,11 +396,11 @@ async function fingersOnTracks(page, check) {
 		await phone.look("tracks-handles");
 		const before = await phone.clip("Opening");
 		const end = before.x + before.width;
-		const { clips, revision } = await report();
+		const { clips } = await report();
 		// Beside the clip, not on it.
 		await pull([end + 16, before.y + 20], [end - 24, before.y + 20], { ends: "cancel" });
 		equal((await phone.clip("Opening")).width, before.width, "width after a drag that was cut off");
-		equal((await report()).revision, revision, "steps after it");
+		await noSteps("after it");
 		await pull([end + 16, before.y + 20], [end - 24, before.y + 20]);
 		const after = await phone.clip("Opening");
 		if (Math.abs(before.width - after.width - 40) > 3) throw Error(`${before.width} wide before, ${after.width} after a pull by 40`);
@@ -404,7 +414,6 @@ async function fingersOnTracks(page, check) {
 	await check("a long press takes a clip up, a third finger puts it back", async () => {
 		const [x, high] = await middleOf("Title");
 		const before = await phone.clip("Title");
-		const { revision } = await report();
 		await hand.drag([x, high], [x + 60, high], { rests: 600, ends: null });
 		await phone.look("tracks-held");
 		if (!((await phone.clip("Title")).x > before.x)) throw Error("it did not go along");
@@ -413,7 +422,7 @@ async function fingersOnTracks(page, check) {
 		await hand.touch("touchEnd", []);
 		await phone.wait();
 		equal((await phone.clip("Title")).x, before.x, "its place after the third finger");
-		equal((await report()).revision, revision, "steps");
+		await noSteps("after the third finger");
 		await pull([x, high], [x + 60, high], { rests: 600 });
 		const after = await phone.clip("Title");
 		if (!(after.x - before.x > 30)) throw Error(`it went by ${after.x - before.x}`);

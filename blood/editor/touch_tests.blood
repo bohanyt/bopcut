@@ -59,6 +59,23 @@ test "a clip that is held goes along, and back when the finger is taken away" {
     assert p.app.drag.is_none()
 }
 
+test "a clip that is held over another one keeps the track of its own that it got there" {
+    let p = in_hand(390.0, 844.0)
+    let r = p.rect(clip(0, 5))
+    let (x, y) = (r.x + 4.0, r.y + r.h / 2.0)
+    let by = 4.0 * p.app.pps()
+    p.finger("take", x, y)
+    p.finger("move", x + by, y)
+    assert p.app.rows.len() == 4 && p.app.note == ""
+    p.finger("move", x + by + 3.0, y)
+    assert p.app.rows.len() == 4 && p.app.note == ""
+    // Back over free room it needs none.
+    p.finger("move", x + 2.0, y)
+    assert p.app.rows.len() == 3
+    p.finger("leave", x, y)
+    assert p.app.rows.len() == 3 && p.rect(clip(0, 5)).x == r.x
+}
+
 test "the handles of the selected clip stand beside it and trim it" {
     let p = in_hand(390.0, 844.0)
     assert p.win.surface(editor.END_SLOT) is .None

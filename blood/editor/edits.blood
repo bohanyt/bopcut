@@ -336,7 +336,11 @@ fn Editor.drag_to(mut s: Editor, x: f32, y: f32, free: bool) {
     }
     s.snap = .None
     // Back to how it was at the start, to work the move out from there.
-    if !d.done.is_empty() { s.step_again([]) catch { why => { s.note = why.message(); return } } }
+    if !d.done.is_empty() {
+        s.step_again([]) catch { why => { s.note = why.message(); return } }
+        // A track that it made is gone with it, and the pointer is over what was there.
+        s.look()
+    }
     let was: Option<i64> = if d.grip == .Right || s.ticks(x - d.x) == 0 { .None } else { s.first_start(d.ids) }
     match try s.dragged(d, x, y, free) {
         .Ok(edits) => {
