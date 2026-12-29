@@ -39,6 +39,10 @@ export function fillNeeds() {
 			setTimeout(() => separate(got).catch((error) => note(error.message)));
 			return;
 		}
+		if (got?.speaker || got?.needs?.includes("voiced")) {
+			setTimeout(() => readAloud(got).catch((error) => note(error.message)));
+			return;
+		}
 		if (!got?.send?.do || working) return;
 		working = true;
 		// The answer comes in the middle of a frame.
@@ -87,6 +91,13 @@ async function separate(got) {
 	const { separateFor } = await import("./separate.js");
 	await separateFor(got);
 }
+
+/** So does reading aloud. The card for it opens with a press of its own. */
+async function readAloud(got) {
+	const { openSpeaker, speakFor } = await import("./speak.js");
+	await (got.speaker ? openSpeaker() : speakFor(got));
+}
+
 /** What the card is open for, and what agents asked for meanwhile. */
 let cutting = null;
 const asked = [];

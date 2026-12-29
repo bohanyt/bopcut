@@ -1,0 +1,84 @@
+// Stands in for the two services that read a text aloud (speak.js): no real one is asked, and the keys are made up.
+// Each word lasts 0.3 seconds and 0.1 are quiet after it.
+//
+//   const service = fakeVoices();
+//   new Speaker({ root, fetch: service.fetch, services: SERVICES })
+//
+// or over HTTP: `createServer(service.listener)`. `service.calls` is what was asked: { path, body }.
+import { waveOf } from "../speak.js";
+
+export const GOOGLE_KEY = "AIza-made-up-1234";
+export const ROUTER_KEY = "sk-or-made-up-9876";
+/** Addresses for the checks, on this computer. */
+export const servicesAt = (base) => ({ google: `${base}/google`, openrouter: `${base}/router` });
+
+const RATE = 24000;
+const soundOf = (words) => {
+	const data = Buffer.alloc(Math.round(words.length * 0.4 * RATE) * 2);
+	for (let i = 0; i * 2 < data.length; i += 1) data.writeInt16LE(Math.round((i / RATE) % 0.4 < 0.3 ? 6000 * Math.sin((i / RATE) * 220 * 2 * Math.PI) : 0), i * 2);
+	return data;
+};
+const round = (x) => Math.round(x * 1000) / 1000;
+
+/** `slow`: so many milliseconds a voice takes. */
+export function fakeVoices({ slow = 0 } = {}) {
+	const calls = [];
+	/** What is in a sound, by its length: the service that listens is told no text. */
+	const spoken = new Map();
+	const wrong = (status, message) => ({ status, body: { error: { code: status, message } } });
+	const speak = (text) => {
+		const words = text.trim().split(/\s+/);
+		const data = soundOf(words);
+		spoken.set(data.length + 44, words);
+		return data;
+	};
+	const wordsOf = (base64) => spoken.get(Buffer.from(base64, "base64").length) ?? [];
+
+	async function answer(path, headers, body, signal) {
+		calls.push({ path, body });
+		if (body && slow)
+			await new Promise((next) => {
+				const timer = setTimeout(next, slow);
+				signal?.addEventListener("abort", () => (clearTimeout(timer), next()), { once: true });
+			});
+		if (path.startsWith("/google")) {
+			const key = headers["x-goog-api-key"];
+			if (key !== GOOGLE_KEY) return wrong(400, `API key not valid: ${key}. Please pass a valid API key.`);
+			if (path.startsWith("/google/models")) return { status: 200, body: { models: ["made-3.1-flash-tts-preview", "made-3.8-flash-lite-tts", "made-3.8-flash-tts", "made-3.1-pro-tts", "made-4-live", "made-3.5-transcribe-live", "made-transcribe-1", "made-3.8-flash"].map((name) => ({ name: `models/${name}` })) } };
+			if (body.generation_config.speech_config) {
+				const { text } = body.input[0].content[0];
+				if (text.includes("LIMIT")) return wrong(429, "Too many today.");
+				if (text.includes("NOTHING")) return { status: 200, body: { status: "completed", steps: [{ type: "model_output", content: [{ type: "text", text: "no" }] }] } };
+				return { status: 200, body: { status: "completed", steps: [{ type: "thought" }, { type: "model_output", content: [{ type: "audio", mime_type: "audio/l16;rate=24000", data: speak(text).toString("base64") }] }] } };
+			}
+			const words = wordsOf(body.input[0].data);
+			if (words.includes("DEAF")) return wrong(503, "Too many listeners.");
+			return { status: 200, body: { status: "completed", steps: [{ type: "model_output", content: [{ type: "text", text: words.join(" "), annotations: words.map((text, i) => ({ type: "word_info", text, start_offset: `${round(i * 0.4)}s`, end_offset: `${round(i * 0.4 + 0.3)}s` })) }] }] } };
+		}
+		if (headers.authorization !== `Bearer ${ROUTER_KEY}`) return wrong(401, "User not found.");
+		if (path === "/router/key") return { status: 200, body: { data: { label: "made up" } } };
+		if (path === "/router/audio/speech/models") return { status: 200, body: { data: [{ id: "other/loud-9-tts" }, { id: "google/made-3.8-flash-lite-tts" }, { id: "google/made-3.8-flash-tts" }] } };
+		if (path === "/router/audio/transcriptions/models") return { status: 200, body: { data: [{ id: "some/whisper-1", output_modalities: [{ supported_parameters: { timestamp_granularities: {} } }] }, { id: "some/whisper-large-v3", output_modalities: [{ supported_parameters: { timestamp_granularities: {} } }] }, { id: "some/whisper-large-v4", output_modalities: [{ supported_parameters: { response_format: {} } }] }] } };
+		if (path === "/router/audio/speech") return body.input.includes("LIMIT") ? wrong(402, "Buy more.") : { status: 200, bytes: waveOf(speak(body.input)) };
+		if (path === "/router/audio/transcriptions") return { status: 200, body: { text: "", words: wordsOf(body.input_audio.data).map((word, i) => ({ word, start: round(i * 0.4), end: round(i * 0.4 + 0.3) })) } };
+		return wrong(404, "There is no such address.");
+	}
+
+	return {
+		calls,
+		/** As `fetch`, without a network. */
+		async fetch(address, { headers = {}, body, signal } = {}) {
+			const { pathname, search } = new URL(address);
+			const got = await answer(pathname + search, headers, body && JSON.parse(body), signal);
+			signal?.throwIfAborted();
+			return new Response(got.bytes ?? JSON.stringify(got.body), { status: got.status });
+		},
+		listener: async (request, response) => {
+			const parts = [];
+			for await (const part of request) parts.push(part);
+			const got = await answer(request.url, request.headers, parts.length ? JSON.parse(Buffer.concat(parts)) : undefined);
+			response.writeHead(got.status, { "content-type": got.bytes ? "audio/wav" : "application/json" });
+			response.end(got.bytes ?? JSON.stringify(got.body));
+		},
+	};
+}

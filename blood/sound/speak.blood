@@ -1,0 +1,271 @@
+/// A voice from text. A service the person has a key of speaks, or a program of their own: the server asks it
+/// (`server/speak.js`), and the sounds come back as files with the times of their words, as `"voiced"`. Here they go on
+/// the timeline: words that were typed at the moment asked for, a text of the timeline where it begins.
+namespace sound
+
+/// So many characters are spoken at once.
+priv const LONGEST_TEXT: u64 = 5000
+/// The text a voice reads, by its id: a setting of the sound's clip.
+priv const READS: str = "sound.reads"
+
+/// A text as it was when its voice was asked for, and that voice. Without `clip` it was typed.
+priv struct Voiced { clip: str, text: str, start: f64, duration: f64, trim: f64, media: str, length: f64, words: Vec<Said> }
+
+/// A word with its seconds in the voice.
+priv struct Said { key: str, from: f64, to: f64 }
+
+priv const VOICED_FORM: str = "\"voiced\" is what the server made: [{\"text\",\"media\",\"length\",\"words\":[[\"so\",0.1,0.3]]}]. Leave it out."
+
+/// A word without case and signs, or as it is when it has only signs.
+priv fn bare(word: str) -> str {
+    let out = std.text.join(words_in(word), "")
+    if out.is_empty() { word.clone() } else { out }
+}
+
+priv fn said_words(one: std.json.DocNode) -> Vec<Said> {
+    let out: Vec<Said> = []
+    let list = one.get("words") ?? return out
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(item) {
+        if !item.is_array() { return [] }
+        let word = ""
+        let times: Vec<f64> = []
+        let parts = item.elems()
+        while parts.next(item) is .Some(part) {
+            if part.as_str() is .Some(text) { word = "${text}" }
+            if part.as_f64() is .Some(x) { times.push(x) }
+        }
+        if times.len() != 2 || !(times[0] >= 0.0 && times[1] >= times[0]) { return [] }
+        if !words_in(word).is_empty() { out.push(Said { key: bare(word), from: times[0], to: times[1] }) }
+    }
+    out
+}
+
+priv fn voiced_in(ask: std.json.DocNode) -> Option<Vec<Voiced>> fails { No } {
+    let list = ask.get("voiced") ?? return .None
+    if !list.is_array() { fail no(VOICED_FORM) }
+    let out: Vec<Voiced> = []
+    let items = list.elems()
+    while items.next(list) is .Some(one) {
+        if !one.is_object() { fail no(VOICED_FORM) }
+        let length = field_number(one, "length")? ?? 0.0
+        if word_in(one, "media").is_empty() || !(length > 0.0 && length < 1000000.0) { fail no(VOICED_FORM) }
+        out.push(Voiced {
+            clip: word_in(one, "clip"), text: word_in(one, "text"), start: number_in(one, "start"), duration: number_in(one, "duration")
+            trim: number_in(one, "trim"), media: word_in(one, "media"), length, words: said_words(one)
+        })
+    }
+    if out.is_empty() { fail no(VOICED_FORM) }
+    .Some(out)
+}
+
+priv fn text_shown(c: project.Clip) -> str { c.params.text("content") ?? "" }
+
+/// A text with words that is not locked.
+priv fn can_read(s: project.Scene, id: str) -> bool {
+    let c = s.clip(id) ?? return false
+    is_text(c) && !words_in(text_shown(c)).is_empty() && !is_locked(s, id)
+}
+
+/// The words of a text with the seconds in which the voice says them. None when it says others. A voice can write as two
+/// words what is one here, and what has only signs is said with the word before it.
+priv fn words_said(text: str, voice: Vec<Said>) -> Option<Vec<project.Word>> {
+    let out: Vec<project.Word> = []
+    let k: u64 = 0
+    let last = 0.0f64
+    for part in std.text.split_whitespace(text) {
+        let word = project.Word { text: part.clone(), start: last, end: last }
+        if !words_in(part).is_empty() {
+            let wanted = bare(part)
+            if k >= voice.len() { return .None }
+            word.start = voice[k].from
+            let heard = ""
+            while heard.len() < wanted.len() && k < voice.len() {
+                heard = "$heard${voice[k].key}"
+                word.end = voice[k].to
+                k += 1
+            }
+            if heard != wanted { return .None }
+            last = word.end
+        }
+        out.push(word)
+    }
+    if k == voice.len() && !out.is_empty() { .Some(out) } else { .None }
+}
+
+/// Gives a text the times of its words in the voice that begins with it, when it says these words and is through with them
+/// while the text shows. A word that stands out goes on standing out.
+priv fn take_times(mut b: Bench, scene: str, c: project.Clip, one: Voiced) -> bool fails { No } {
+    let words = words_said(text_shown(c), one.words) ?? return false
+    if words[words.len() - 1].end > c.duration.to_seconds() + 0.001 { return false }
+    let marked: Vec<bool> = [false for _w in words]
+    if c.content is .Text(.Some(was)) {
+        // The same words in the same order, or as many of them as there are.
+        let k: u64 = 0
+        for i in 0..words.len() {
+            for j in k..was.words.len() {
+                if bare(was.words[j].text) != bare(words[i].text) { continue }
+                marked[i] = was.words[j].highlight
+                k = j + 1
+                break
+            }
+        }
+    }
+    let zero = c.trim_start.to_seconds()
+    let new = [project.Word { text: words[i].text.clone(), start: zero + words[i].start, end: zero + words[i].end, highlight: marked[i] } for i in 0..words.len()]
+    use_edits(mut b, [project.Edit.set_clip(scene, c.id, .Content(.Text(.Some(project.Caption { words: move new }))))])?
+    true
+}
+
+/// The voice that read this text before, where the text begins.
+priv fn old_voice(s: project.Scene, text: str, start: tempo.Time) -> Option<project.Clip> {
+    for at in s.clips_where({ c => c.start == start && c.params.text(READS) == .Some(text.clone()) }) { if s.clip_at(at) is .Some(c) { return .Some(c.to_owned()) } }
+    .None
+}
+
+/// Puts a voice on the timeline, and answers its id.
+priv fn lay_voice(mut b: Bench, s: project.Scene, one: Voiced, start: tempo.Time, track: str) -> str fails { No } {
+    let whole = tempo.Time.seconds(one.length)
+    let new = project.Clip { id: "", name: first_words(one.text), content: .Sound(one.media.clone()), start, duration: whole, source_duration: .Some(whole) }
+    if !one.clip.is_empty() {
+        if old_voice(b.p.scenes[0], one.clip, start) is .Some(old) {
+            if old.params.number("volume") is .Some(x) { new.params.set("volume", .Number(x)) }
+            let gone = timeline.delete(b.p.scenes[0], b.how, mut b.ids, [old.id.clone()]) catch { why => fail said(why, s) }
+            use_edits(mut b, move gone)?
+        }
+        new.params.set(READS, .Text(one.clip.clone()))
+    }
+    let row = named_track(mut b, if track.is_empty() { "Narration" } else { track }, "voice-track", new.start, new.end())?
+    let edits = timeline.add(b.p.scenes[0], b.how, mut b.ids, move new, .On(row)) catch { why => fail said(why, s) }
+    let ids = timeline.new_clips(edits)
+    use_edits(mut b, move edits)?
+    if ids.is_empty() { fail no("There is no room for this sound.") }
+    ids[0].clone()
+}
+
+priv fn first_words(text: str) -> str {
+    let words = std.text.split_whitespace(text)
+    let more = words.len() > 6
+    words.truncate(6)
+    let first = std.text.join(words, " ")
+    if more { "$first…" } else { first }
+}
+
+/// The field a message has as it came, to send it again.
+priv fn pass_on(mut v: feature.Values, ask: std.json.DocNode, keys: Vec<str>) fails { No } {
+    for key in keys {
+        if !feature.has(ask, key) { continue }
+        if key == "speed" || key == "at" || key == "anew" { if field_number(ask, key)? is .Some(x) { v.number(key, x) } }
+        else if field_text(ask, key)? is .Some(text) { v.text(key, text) }
+    }
+}
+
+/// `sound.speak`: words as a voice. `"text"` with `"at"` stands at that second, and without it is only a file of the
+/// project. `"clip"` or `"clips"` are texts of the timeline: each voice begins with its text.
+priv fn speak(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let id = in_indonesian(ask)?
+    let made = voiced_in(ask)?
+    let typed = field_text(ask, "text")? ?? ""
+    let ids = field_texts(ask, "clips")?
+    for one in field_texts(ask, "clip")? { ids.push(one.clone()) }
+    let at = number_from(ask, "at", 0.0, 1000000.0, " seconds")?
+    let track = (field_text(ask, "track")? ?? "").trim()
+    if typed.trim().is_empty() == ids.is_empty() { fail no("Send \"text\", the words to say, with \"at\" for where they go; or \"clip\" with the id of a text of the timeline.") }
+    if !ids.is_empty() && at.is_some() { fail no("A text of the timeline is read where it begins. Leave \"at\" out.") }
+    let all = made ?? { return voices_needed(ask, s, typed, ids)? }
+    let b = bench_for(ask, p, s, "voice")?
+    let out: Vec<str> = []
+    let left: Vec<str> = []
+    let timed: Vec<str> = []
+    let seconds = 0.0f64
+    for one in all {
+        seconds += one.length
+        if one.clip.is_empty() {
+            if at is .Some(x) { out.push(lay_voice(mut b, s, one, tempo.Time.seconds(x), track)?) }
+            continue
+        }
+        // One that was deleted, moved, cut, written anew or locked meanwhile gets no voice.
+        let c = s.clip(one.clip)
+        let same = if c is .Some(x) { can_read(s, x.id) && text_shown(x) == one.text && x.start.ticks.to_f64() == one.start && x.duration.ticks.to_f64() == one.duration && x.trim_start.ticks.to_f64() == one.trim } else { false }
+        if !same {
+            left.push(one.clip.clone())
+            continue
+        }
+        if c is .Some(x) {
+            let text = x.to_owned()
+            out.push(lay_voice(mut b, s, one, text.start, track)?)
+            // An agent leaves words alone that a person wrote.
+            if is_person(ask)? || may_change_all(ask)? || !timeline.is_persons(text, "caption") { if take_times(mut b, s.id, text, one)? { timed.push(text.id.clone()) } }
+        }
+    }
+    let v = feature.Values.new()
+    if !out.is_empty() { v.json("clips", list_json(out)) }
+    v.json("media", list_json([one.media.clone() for one in all]))
+    v.number("seconds", std.f64.round(seconds * 1000.0) / 1000.0)
+    if !timed.is_empty() { v.json("timed", list_json(timed)) }
+    if !left.is_empty() { v.json("left", list_json(left)) }
+    if out.is_empty() {
+        if !left.is_empty() { fail no(in_words("The text changed meanwhile, so its voice is only in the media.", id)) }
+        return feature.says(v)
+    }
+    answer(ask, p, if typed.is_empty() { "Read aloud" } else { "Voice from text" }, std.mem.take(mut b.edits), v)?
+}
+
+/// Says which texts are to be spoken, and what to send then.
+priv fn voices_needed(ask: std.json.DocNode, s: project.Scene, typed: str, ids: Vec<str>) -> feature.Reply fails { No } {
+    let rows: Vec<str> = []
+    if ids.is_empty() {
+        if words_in(typed).is_empty() { fail no("There are no words in \"text\".") }
+        if long_text(typed) { fail no(too_long(typed)) }
+        let one = feature.Values.new()
+        one.text("text", typed.trim())
+        rows.push(one.done())
+    }
+    let wanted: Vec<str> = []
+    for id in ids {
+        if wanted.contains(id) { continue }
+        let c = s.clip(id) ?? fail no("There is no clip \"${id}\". Send the id of a text of the timeline.")
+        if !is_text(c) { fail no("\"${id}\" is no text. Send the id of a text of the timeline, or the words as \"text\".") }
+        if words_in(text_shown(c)).is_empty() { fail no("There are no words in \"${id}\".") }
+        if is_locked(s, id) { fail no("The clip \"${id}\" is locked, and only a person unlocks it.") }
+        if long_text(text_shown(c)) { fail no(too_long(text_shown(c))) }
+        wanted.push(id.clone())
+        let one = feature.Values.new()
+        one.text("clip", id)
+        one.text("text", text_shown(c))
+        one.whole("start", c.start.ticks)
+        one.whole("duration", c.duration.ticks)
+        one.whole("trim", c.trim_start.ticks)
+        rows.push(one.done())
+    }
+    let v = feature.Values.new()
+    v.json("needs", "[\"voiced\"]")
+    v.json("clips", list_json(wanted))
+    v.json("texts", "[${std.text.join(rows, ",")}]")
+    pass_on(mut v, ask, ["voice", "style", "speed", "anew"])?
+    let again = feature.Values.new()
+    again.text("do", "sound.speak")
+    again.text("scene", s.id)
+    if wanted.is_empty() { again.text("text", typed) } else { again.json("clips", list_json(wanted)) }
+    pass_on(mut again, ask, ["at", "track", "voice", "style", "speed", "anew", "lang"])?
+    if is_person(ask)? { again.flag("person", true) }
+    if may_change_all(ask)? { again.flag("over", true) }
+    v.json("send", again.done())
+    feature.says(v)
+}
+
+/// Letters and signs, whatever they are written with.
+priv fn long_text(text: str) -> bool { letters_in(text) > LONGEST_TEXT }
+
+priv fn letters_in(text: str) -> u64 {
+    let n: u64 = 0
+    for _c in text.chars() { n += 1 }
+    n
+}
+
+priv fn too_long(text: str) -> str { "At most $LONGEST_TEXT characters are spoken at once, and these are ${letters_in(text)}. Send them in parts." }
+
+/// The selected texts that can be read aloud.
+priv fn readable(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { No } { [x.clone() for x in field_texts(ask, "clips")? if can_read(s, x)] }

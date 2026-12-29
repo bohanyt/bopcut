@@ -95,8 +95,10 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             for every in ["1", "2", "4"] { add_button(mut sheet, "cut:$every", cut_label(every), "", true) }
         }
         if typed_text(ask, p, s)? is .Some(_) { add_button(mut sheet, "typing", "Add typing sound", "", true) }
+        if !readable(ask, s)?.is_empty() { add_button(mut sheet, "aloud", "Read aloud", "", true) }
     } else {
         if ask.get("recorder") is .Some(now) { recorder_sheet(mut sheet, now) }
+        add_button(mut sheet, "speak", "Voice from text", "", true)
         find_sheet(mut sheet, ask)
         bin_sheet(mut sheet, sound_files(ask, p))
         credits_sheet(mut sheet, ask, p, s)

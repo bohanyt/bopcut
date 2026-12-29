@@ -24,6 +24,7 @@ Every message is one step. Times are seconds, loudness is decibels. `"clip"` nam
 | `sound.recording` | `clip` or `media`; `number` | Which audio track of a recording plays, from 0, in all its clips and in those that come later |
 | `sound.split_tracks` | `clip`; `count` | Every audio track of a recording as a clip of its own. `count` is how many there are, for a file the project does not tell it of |
 | `sound.separate` | `clip`, or `media` with `start`, `end`, `number`; `stop`, `parts` | The voice of a recording apart from what plays under it: two sounds right under the clip, which is silent then. Of a file only the two files |
+| `sound.speak` | `text` with `at`, or `clip`, `clips`; `voice`, `style`, `speed`, `track`, `anew`, `stop`, `voiced` | Words as a voice. Texts of the timeline are read where they begin, and get the times of their words from it. `text` without `at` is only a file |
 | `sound.take` | `media`, `length`, `at`; `name`, `track`, `again` | A recording on the timeline, on an audio track with room. `again` names the clip it is another take of: it gets that place, and the clip remembers both. Sent twice, it is done once |
 | `sound.typing` | `clip`; `volume`, `track`, `typing` | A click for each letter of a text that types itself, on the track `Typing` or the first of `Typing 2`, … that is free |
 | `sound.unheard` | `from`, `to`; `covered` | The short sounds that others cover, a line each with what brings them out |
@@ -152,8 +153,27 @@ A text with the animation `typewriter`, or keyframes for `typewriter`, gets a cl
 - **Without a program** the server goes by the words of the file: `server/voice-apart.js` learns from the moments without words what plays there, and takes that away from under the words. It needs about a second without words in the part. What is much louder than the music and not like it, as a laugh, belongs to the voice. In stereo a voice in the middle is taken out of the middle only. `by` is `"words"`.
 - **`BLOOD_SEPARATE`** (or `BOPENCUT_SEPARATE`) names a program of the person's own: `PROGRAM --in IN.wav --voice VOICE.wav --background BACKGROUND.wav`. It needs no words and is always used once it is set. `by` is `"command"`.
 - **The two add up** to the sound, sample by sample, when it is done here. At most 3 hours at once.
-- **Meanwhile the person goes on.** A button at the edge says how far it is, with "Stop" behind it (`web/separate.js`); an agent sends `"stop":true`. A clip that plays another part by then, or is gone, stays as it is, and the files are in the bin.
+- **Meanwhile the person goes on.** A button at the edge says how far it is, with "Stop" behind it (`web/separate.js`, `web/runs.js`); an agent sends `"stop":true`. A clip that plays another part by then, or is gone, stays as it is, and the files are in the bin.
 - **How well,** on a made-up band 6 dB under a made-up voice: the music is about 19 dB quieter while somebody speaks and gone in the pauses, and the voice loses less than 1 dB. Of plain noise 9 dB go. `node check/separate.mjs` measures it.
+
+## A voice from text
+
+"Voice from text" in the Sounds tab opens a card (`web/speak.js`) with the words to say, the voice, how it sounds and "Speak": the voice begins at the playhead. "Read aloud" in the menu of a text and in its settings reads the selected texts with what was chosen last. `sound.speak` says what to speak, and with what came back (`server/speak.js`) it is one step:
+
+```json
+{"needs":["voiced"],"clips":["title"],"texts":[{"clip":"title","text":"Who wins?","start":240000,"duration":600000,"trim":0}],"send":{"do":"sound.speak","scene":"s","clips":["title"]}}
+{"do":"sound.speak","clips":["title"],"voiced":[{"clip":"title","text":"Who wins?","start":240000,"duration":600000,"trim":0,"media":"m7","length":0.8,"words":[["Who",0,0.3],["wins",0.4,0.7]]}]}
+```
+
+- **Who speaks:** Google or OpenRouter, with a key of the person's own. The card asks for it when there is none; it stays in a file of this computer, and an agent never sees it. Which of their models speaks and which one listens is asked of the service: the newest that can. `BLOOD_VOICE_MODEL` and `BLOOD_WORDS_MODEL` name others.
+- **`BLOOD_TTS`** (or `BOPENCUT_TTS`) names a program of the person's own, which is used in place of a service: `PROGRAM --text-file IN.txt --out OUT.wav --words OUT.json [--voice ID] [--speed N]`, and `PROGRAM --list-voices` for its voices.
+- **Twelve voices** of the services, `Kore` when none is named. `style` is up to 500 characters on how it sounds. `speed`, from 0.5 to 2, is for a program that can do it.
+- **The words' times** come from sending the voice back once to be written down with times. They are the words of the file, as with any recording, so captions can be made of it. Without them the voice comes all the same, and the answer says so.
+- **A text of the timeline** gets these times too when the voice says its words and is through before the text ends: then its words come one by one with the voice. What stands out goes on standing out. An agent leaves the times of a text alone that a person wrote.
+- **On the timeline** it is on the track `Narration`, or the first of `Narration 2`, … with room. The next voice of a text takes the place of the last and keeps its volume; `sound.reads` in the sound's clip names the text.
+- **The same words in the same voice** are the same file and cost nothing again. `anew` with another number reads them once more, as each "Speak" on the card does.
+- **Meanwhile the person goes on,** as with the voice apart (`web/runs.js`). A text that changed by then gets no voice; the file is in the media.
+- At most 5000 characters at once, and 100 texts.
 
 ## Sounds nobody hears
 
@@ -223,6 +243,7 @@ These are nobody's yet but this package's. A person should judge them by ear; ea
 | Keys made by hand that ducking takes the place of are named | "ducking says which keys made by hand…" |
 | Typing sound (#2268, #2278) | `typing_tests` |
 | The voice apart: one step, in step at any speed and backwards, a clip that changed, a file alone, the button | `separate_tests`; how well: `server/tests/separate.test.mjs`, `check/separate.mjs` |
+| A voice from text: one step, the times of the words, a text that changed, typed words, the buttons | `speak_tests`; the services, the key and a program: `server/tests/speak.test.mjs` |
 | Sounds nobody hears (#2277) | `unheard_tests`; the hearing itself: `check/sound/listen.mjs` |
 | Lining up: who stays, what moves along, trimmed, not sure, in place already, only measured | `lineup_tests` |
 | Finding: order, licences, using, credits, the tab | `find_tests` |

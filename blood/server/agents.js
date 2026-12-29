@@ -47,6 +47,7 @@ import { Seat } from "./seat.js";
 import { LONGEST as LONGEST_APART, ownSeparate, separated } from "./separate.js";
 import { Versions } from "./versions.js";
 import { Small } from "./small.js";
+import { LONGEST_TEXT, Speaker } from "./speak.js";
 import { SOURCES, Sounds } from "./sounds.js";
 import { renamed, Templates } from "./templates.js";
 import { loadWants } from "./wants.js";
@@ -79,6 +80,8 @@ const SHEET = Symbol("sheet");
 const NOTES = Symbol("notes");
 /** The shorter side of a copy that comes first, in points: it is there in seconds. */
 const LIGHT = 360;
+/** So many texts are read aloud with one operation. */
+const MOST_TEXTS = 100;
 /** How long a page waits for what is being fetched, before it hears how far that is. */
 const FOR_PAGE = 1000;
 /** What a call hears that comes while the program ends, and so many milliseconds it waits for what is half done. */
@@ -103,7 +106,7 @@ const TIMES = {
 	"shapes.emoji": ["start"],
 };
 /** What a message may need that is worked out by listening (hear.js) or by looking (measure.js). */
-const HEARS = new Set(["typing", "covered", "beats", "loud", "picture", "plate", "colors", "measured", "parts", ...MEASURES]);
+const HEARS = new Set(["typing", "covered", "beats", "loud", "picture", "plate", "colors", "measured", "parts", "voiced", ...MEASURES]);
 /** Messages of a page for each press of a key: nothing is measured for them. */
 const ONLY_KNOWN = new Set(["moments.press", "moments.typed"]);
 /** The picture that was taken out of a video for an operation. */
@@ -310,6 +313,7 @@ export class Agents {
 		beats = beatsOf,
 		clips = clipsLoud,
 		separate = separated,
+		speaker = new Speaker({ root: rooms.root }),
 		needs = (got, asked, how) => needsOf(got, { ...asked, core: reel }, how),
 		tools = { cutout: ownCutout().length > 0, separate: ownSeparate().length > 0 },
 	}) {
@@ -356,6 +360,8 @@ export class Agents {
 		this.beats = beats;
 		this.clips = clips;
 		this.separate = separate;
+		// Reading a text aloud (speak.js).
+		this.speaker = speaker;
 		// What people did, for the package that learns from how they correct agents (people.js).
 		this.people = new People();
 		if (wants.of("habits.gather").size) rooms.learnWith?.(this.people, (project) => this.#learn(project));
@@ -1126,6 +1132,11 @@ export class Agents {
 		}
 		if (lacks.includes("plate")) fields.plate = await this.#plate(project, got, until);
 		if (lacks.includes("parts")) fields.parts = await this.#parted(project, got, until);
+		if (lacks.includes("voiced")) {
+			const spoken = await this.#voiced(project, got, until);
+			fields.voiced = spoken.voiced;
+			notes.push(...spoken.notes);
+		}
 		if (lacks.includes("covered")) {
 			const files = await this.#there(project);
 			const { sounds, send: { scene } = {} } = got;
@@ -1279,6 +1290,53 @@ export class Agents {
 			return mine;
 		};
 		return this.#inTime(key, until, inTurn, { says: "being taken apart" });
+	}
+
+	/**
+	 * Has the texts of `got` read aloud, each as a file of the project with its words (speak.js). `{ voiced, notes }`:
+	 * each text with `media`, `length` and `words`. The same text in the same voice is the same file, but for one that is
+	 * wanted `anew`: a number of its own for each time. `stop` ends what is being spoken.
+	 */
+	async #voiced(project, { texts, voice, style, speed, anew, stop }, until) {
+		if (!Array.isArray(texts) || !texts.length || texts.length > MOST_TEXTS) throw new Refusal("call", `1 to ${MOST_TEXTS} texts are read aloud at once.`);
+		const asked = [texts, voice, style, speed, anew];
+		const key = `voiced ${project} ${createHash("sha256").update(JSON.stringify(asked)).digest("hex")}`;
+		if (stop) {
+			const runs = this.#jobs.get(key);
+			runs?.end.abort();
+			throw new Refusal("call", runs && !runs.over ? "It was stopped." : "This is not being worked on.");
+		}
+		const work = async ({ signal, told }) => {
+			const wish = await this.speaker.wish({ voice, style, speed });
+			const by = await this.speaker.by();
+			const long = texts.find(({ text }) => typeof text !== "string" || !text.trim() || text.length > LONGEST_TEXT);
+			if (long) throw new Refusal("call", String(long.text ?? "").trim() ? `At most ${LONGEST_TEXT} characters are spoken at once, and these are ${long.text.length}. Send them in parts.` : "A text without words can't be read aloud.");
+			const [voiced, notes] = [[], new Set()];
+			for (const [i, one] of texts.entries()) {
+				told({ part: i / texts.length });
+				const origin = `voice ${createHash("sha256").update(JSON.stringify([one.text, wish, by, anew])).digest("hex").slice(0, 32)}`;
+				const kept = () => (this.outside.kept(project, "media")?.files ?? []).find((file) => file.origin === origin && !this.files.gone({ files: [file] }).length);
+				if (!kept()) {
+					const part = await this.files.place(project);
+					try {
+						const { seconds, words, note } = await this.speaker.speak(one.text, wish, part, { signal });
+						if (signal.aborted) throw new Refusal("call", "It was stopped.");
+						if (note) notes.add(note);
+						const duration = Math.round(seconds * 1000) / 1000;
+						const name = `${one.text.trim().split(/\s+/).slice(0, 6).join(" ").slice(0, 60)}.wav`;
+						await this.#at(project, "sounds", ({ seat }) => this.#keepSound(seat, project, part, { name, duration, origin, ...(words && { words, heard: [[0, duration]] }) }));
+					} finally {
+						await rm(part, { force: true }).catch(() => {});
+					}
+				}
+				const file = kept();
+				if (!file) throw new Refusal("call", "The voice could not be kept in the project.");
+				const words = (this.outside.words(project, file.id) ?? []).map((word) => (Array.isArray(word) ? word.slice(0, 3) : [word.text, word.start, word.end]));
+				voiced.push({ ...one, media: file.id, length: file.duration, words });
+			}
+			return { voiced, notes: [...notes] };
+		};
+		return this.#inTime(key, until, work, { says: "being spoken" });
 	}
 
 	/** The voice that is taken apart now, or the last one. */

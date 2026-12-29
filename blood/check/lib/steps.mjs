@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { Host } from "../../web/host/host.js";
 import { toText } from "../../web/host/message.js";
 import { compile } from "../../web/host/module.js";
+import { fakeVoices, servicesAt } from "../../server/tests/fake-voices.mjs";
 import { wav } from "./sounds.mjs";
 import {
 	Agents,
@@ -22,6 +23,8 @@ import {
 	Outside,
 	projectsHandler,
 	Seat,
+	Speaker,
+	speakHandler,
 	startRooms,
 	versionsHandler,
 } from "../../server/server.js";
@@ -31,11 +34,16 @@ const PREFIX = "/steps";
 const FETCHES = [process.execPath, fileURLToPath(new URL("../../server/tests/fake-ytdlp.mjs", import.meta.url))];
 const encoder = new TextEncoder();
 
-/** Stands in for the work of server/separate.js, which needs FFmpeg: two silent files, after so long that it can be stopped. */
+/** Stands in for the work of server/separate.js, which needs FFmpeg: two silent files. The first time it takes so long that it is stopped. */
+let separations = 0;
 async function separate(_, { from, until, voice, background }, { signal, told }) {
+	const each = ++separations === 1 ? 6000 : 100;
 	for (let share = 0; share < 1; share += 0.1) {
 		told({ part: share });
-		await new Promise((next) => setTimeout(next, 200));
+		await new Promise((next) => {
+			const timer = setTimeout(next, each);
+			signal.addEventListener("abort", () => (clearTimeout(timer), next()), { once: true });
+		});
 		if (signal.aborted) throw Error("stopped");
 	}
 	for (const path of [voice, background]) fs.writeFileSync(path, wav(until - from, () => 0));
@@ -63,7 +71,9 @@ export async function startSteps(wasm) {
 	let chosen = null;
 	const outside = () => {
 		const kept = new Outside({ root });
-		agents = new Agents({ rooms, outside: kept, tools: { cutout: true }, separate, links: new Links({ root, command: FETCHES }), files: new Files({ root, outside: kept, folders: [root] }) });
+		// No real service is asked, and the keys are made up.
+		const speaker = new Speaker({ root, command: [], voiceModel: "", wordsModel: "", fetch: fakeVoices({ slow: 300 }).fetch, services: servicesAt("http://127.0.0.1:9") });
+		agents = new Agents({ rooms, speaker, outside: kept, tools: { cutout: true }, separate, links: new Links({ root, command: FETCHES }), files: new Files({ root, outside: kept, folders: [root] }) });
 		// The project's own folder is open for `fill`, and is not shown.
 		const { files } = agents;
 		const shown = {
@@ -78,7 +88,7 @@ export async function startSteps(wasm) {
 				opened.splice(opened.indexOf(path), 1);
 			},
 		};
-		others = [mediaHandler(agents), givenHandler(agents), foldersHandler({ files: shown }, { choose: async () => chosen }), versionsHandler(agents), projectsHandler(agents)];
+		others = [mediaHandler(agents), givenHandler(agents), foldersHandler({ files: shown }, { choose: async () => chosen }), versionsHandler(agents), projectsHandler(agents), speakHandler(agents)];
 	};
 	outside();
 	/** The connections of who listens or sends, to cut them when the server stops. */
@@ -93,7 +103,7 @@ export async function startSteps(wasm) {
 		/** For lib/server.mjs. While the server is stopped, who asks is cut off. */
 		handle(request, response) {
 			const { pathname } = new URL(request.url, "http://localhost");
-			const other = ["/media/", "/given/", "/folders", "/versions/", "/projects"].findIndex((start) => pathname.startsWith(start));
+			const other = ["/media/", "/given/", "/folders", "/versions/", "/projects", "/speak"].findIndex((start) => pathname.startsWith(start));
 			if (other >= 0 && take) return others[other](request, response);
 			if (pathname !== PREFIX && !pathname.startsWith(`${PREFIX}/`))
 				return false;

@@ -195,7 +195,7 @@ test "the volume gets keyframes at the playhead" {
 test "the bin has the sounds of the project, and puts one on the timeline" {
     let c = talk()
     // `tune` plays already; `rec` is a video.
-    assert shown(c, r#"{"place":"bin","clips":[],"at":0,"lang":"en"}"#) == "|field find:effect=|field find:music=|space found=|tile file:tune=1:00|"
+    assert shown(c, r#"{"place":"bin","clips":[],"at":0,"lang":"en"}"#) == "|button speak=|field find:effect=|field find:music=|space found=|tile file:tune=1:00|"
     let files = r#""media":[{"id":"rec","name":"rec.mp4","width":1920,"height":1080},{"id":"boom","name":"boom.wav","length":2.5},{"id":"lost","name":"lost.wav","missing":true}]"#
     let end = "}"
     let bin = message(c.project, "panel", "{\"place\":\"bin\",${files}${end}")
@@ -208,7 +208,7 @@ test "the bin has the sounds of the project, and puts one on the timeline" {
     assert new.start == at(2.0) && new.duration == at(2.5) && new.source_duration == .Some(at(2.5))
     assert send(mut c, "press", "{\"key\":\"file:lost\",\"lang\":\"id\",\"at\":0,${files}${end}") == "File ini tidak ada."
     let none = project.Client.alone(project_with([], []))
-    assert shown(none, r#"{"place":"bin"}"#) == "|field find:effect=|field find:music=|space found=|text none=quiet|"
+    assert shown(none, r#"{"place":"bin"}"#) == "|button speak=|field find:effect=|field find:music=|space found=|text none=quiet|"
 }
 
 test "a locked clip stays, and everything has a name in both languages" {
