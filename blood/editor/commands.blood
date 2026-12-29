@@ -28,6 +28,8 @@ pub enum Command {
     Angles
     /// Whether dragged clips stick to what is near, and to the words of a track; whether the main track closes its gaps.
     TurnSnapping, TurnWords, TurnClosing
+    /// What the buttons of a track do, from its menu.
+    Turn { state: TrackState }, TrackEffects
     CloseGap, CloseGaps, AddVideo, AddText, AddSound, TrackUp, TrackDown, RenameTrack, RemoveTrack
     /// At the playhead: what is left or right of it goes, and what follows closes up. `CutStart` leaves the
     /// rest of the clip where the clip began.
@@ -169,8 +171,10 @@ priv fn Editor.speed_items(s: Editor, id: str) -> Vec<Item> {
 }
 
 priv fn Editor.track_items(s: Editor, id: str, at: i64) -> Vec<Item> {
-    let out: Vec<Item> = [s.paste_item()]
+    let out: Vec<Item> = []
     let known = s.scene().track(id).is_some()
+    if s.phone && known { out.append_move(s.switch_items(id)) }
+    out.push(s.paste_item())
     if known { out.push(Item { key: "all", label: "Select track", on: !timeline.clips_on(s.scene(), id).is_empty(), does: .SelectTrack }) }
     out.push(Item { key: "after", label: "Select from playhead", on: s.clips > 0, does: .SelectAfter })
     out.push(Item { key: "before", label: "Select up to playhead", on: s.clips > 0, does: .SelectBefore })
@@ -189,6 +193,7 @@ priv fn Editor.track_items(s: Editor, id: str, at: i64) -> Vec<Item> {
         out.push(Item { key: "remove", label: "Remove track", does: .RemoveTrack })
     }
     if known { out.push(Item { key: "name", label: "Rename track", does: .RenameTrack }) }
+    if s.fingers && !known { out.append_move(s.key_items()) }
     out
 }
 
@@ -290,12 +295,14 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Reverse => s.turn_around(clip)
         .FollowFace => s.follow_face(clip)
         .Release => { let edits = s.kept(); let _ = s.run(RELEASE, move edits) }
-        .Rename => { s.pick(clip, false); s.ask_focus("name $clip") }
+        .Rename => { s.pick(clip, false); s.open_drawer(.Settings); s.ask_focus("name $clip") }
         .Delete => s.delete()
         .Angles => s.angles_shut = !s.angles_shut
         .TurnSnapping => s.settings.snaps = !s.settings.snaps
         .TurnWords => s.settings.turn_words(track)
         .TurnClosing => s.turn_closing()
+        .Turn { state } => s.switch_state(track, state)
+        .TrackEffects => s.open_effects(track)
         .CloseGap => s.close_gap(track, at)
         .CloseGaps => s.close_gaps(track)
         .AddVideo => s.add_track(track, .Video)
@@ -350,6 +357,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Record => {
             // What the recorder does stands there.
             s.tab = "sound"
+            s.open_drawer(.Bin)
             s.ask_page("record")
         }
         .SaveFile => s.save()

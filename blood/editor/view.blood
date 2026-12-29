@@ -15,13 +15,33 @@ fn draw_window(s: Editor, mut v: ui.View<Msg>) {
     declare_keys(s, mut v)
     v.stack("window", ui.Box.fill()) { mut v =>
         v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(th.window)) }) }) { mut v =>
-            draw_upper(s, mut v)
-            // Rooms for the page's own rows. Its menus and dialogs lie above the window.
-            if s.bar_h() > 0.0 { v.surface("bar", BAR_SLOT, .Fill, px(th.toolbar_h)) }
-            if s.path.len() > 1 { v.surface("path", PATH_SLOT, .Fill, px(th.path_h)) }
-            draw_timeline(s, mut v)
-            draw_scroll_bar(s, mut v)
+            if s.style.stands.sideways { draw_sideways(s, mut v) } else {
+                draw_upper(s, mut v)
+                // Rooms for the page's own rows. Its menus and dialogs lie above the window.
+                if s.bar_h() > 0.0 { v.surface("bar", BAR_SLOT, .Fill, px(th.toolbar_h)) }
+                draw_lower(s, mut v)
+            }
+            if s.foot_h() > 0.0 { v.surface("foot", BAR_SLOT, .Fill, px(s.foot_h())) }
         }
+        if s.phone && s.drawer != .Shut { draw_drawer(s, mut v) }
+    }
+}
+
+/// The way back out of a scene, the timeline and its bar.
+priv fn draw_lower(s: Editor, mut v: ui.View<Msg>) {
+    if s.path.len() > 1 { v.surface("path", PATH_SLOT, .Fill, px(s.theme.path_h)) }
+    draw_timeline(s, mut v)
+    draw_scroll_bar(s, mut v)
+}
+
+/// A phone on its side: the header, and under it the preview left of the timeline.
+priv fn draw_sideways(s: Editor, mut v: ui.View<Msg>) {
+    let h = s.places_h()
+    let w = s.stage_beside()
+    v.surface("head", HEADER_SLOT, .Fill, px(s.theme.header_h))
+    v.row("beside", ui.Box { h: px(h) }) { mut v =>
+        draw_stage(s, w, h, mut v)
+        v.col("lower", ui.Box { w: px(s.width - w), h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v => draw_lower(s, mut v) }
     }
 }
 
@@ -81,6 +101,18 @@ priv fn draw_stage(s: Editor, w: f32, h: f32, mut v: ui.View<Msg>) {
         if st.whole_bar { draw_whole(s, w, mut v) }
         if st.player { v.surface("player", PLAYER_SLOT, .Fill, px(th.player_h)) }
     }
+    // Beside a sheet: it goes.
+    if s.phone && s.drawer != .Shut {
+        v.decorative()
+        v.on_input({ move e => beside_input(move e) })
+    }
+}
+
+priv fn beside_input(move e: ui.InputEvent) -> ui.Reply<Msg> {
+    match e.kind {
+        .Down { .. } => .Send(.CloseDrawer)
+        _ => .Pass
+    }
 }
 
 /// The room for the page's own picture, in the shape of the scene's frame.
@@ -129,7 +161,7 @@ priv fn declare_keys(s: Editor, mut v: ui.View<Msg>) {
         if tool_msg(b.tool).is_none() { continue }
         for key in b.keys { declare_key(mut v, b.tool, key) }
     }
-    v.key(.Escape, ui.Mods {}, if s.dialog is .Some(_) { Msg.DialogClose } else if s.shortcuts || s.projects { Msg.CloseOverlay } else if s.menu is .Some(_) { Msg.CloseMenu } else if s.drag is .Some(_) { Msg.CancelDrag } else if s.held_note is .Some(_) { Msg.LeaveNote } else if s.hand != .Select { Msg.Choose(Command.Take { hand: .Select, once: false }) } else { Msg.Deselect })
+    v.key(.Escape, ui.Mods {}, if s.dialog is .Some(_) { Msg.DialogClose } else if s.shortcuts || s.projects { Msg.CloseOverlay } else if s.menu is .Some(_) { Msg.CloseMenu } else if s.drag is .Some(_) { Msg.CancelDrag } else if s.held_note is .Some(_) { Msg.LeaveNote } else if s.drawer != .Shut { Msg.CloseDrawer } else if s.hand != .Select { Msg.Choose(Command.Take { hand: .Select, once: false }) } else { Msg.Deselect })
 }
 
 priv fn declare_key(mut v: ui.View<Msg>, tool: str, key: str) {

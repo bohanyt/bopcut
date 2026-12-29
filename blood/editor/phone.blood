@@ -1,0 +1,263 @@
+/// The editor in a hand. On a phone the preview stands above, the timeline under it and a row of large buttons at the
+/// bottom: what can be added, or what can be done with the selected clip. The bin and the settings are the same as on a
+/// computer; here they come as a sheet over the timeline, so that the preview stays in view. The page says when it is
+/// one (`News.Hands`, web/hands.js), and where things stand is `shell.on_phone`.
+namespace editor
+
+/// The top of the sheet: what it is pulled down by, and the button that shuts it.
+pub const SHEET_SLOT: u32 = 14
+const SHEET_GRIP: f32 = 16.0
+/// The sheet is at least this high, also when a keyboard takes half of the window.
+const SHEET_LEAST: f32 = 240.0
+
+/// What stands over the timeline.
+@derive(Copy, Eq, Show)
+pub enum Drawer { Shut, Bin, Settings }
+
+fn Drawer.key(d: Drawer) -> str { match d { .Shut => "", .Bin => "bin", .Settings => "settings" } }
+
+/// Before the key of a button that opens a tab of the bin, and of one beside the preview.
+const OPENS: str = "open "
+const BESIDE: str = "beside "
+
+/// The page tells how the editor is held: with fingers in place of a mouse, on a screen as small as a phone's, and
+/// lying on its side.
+fn Editor.take_in_hands(mut s: Editor, fingers: bool, phone: bool, sideways: bool) {
+    if s.fingers == fingers && s.phone == phone && s.sideways == sideways { return }
+    s.fingers = fingers
+    s.phone = phone
+    s.sideways = sideways
+    if !phone { s.drawer = .Shut }
+    let same = s.settings.clone()
+    s.settle_in(move same)
+}
+
+// The sheet ---------------------------------------------------------------------------------------
+
+fn Editor.open_drawer(mut s: Editor, which: Drawer) {
+    if !s.phone { return }
+    s.drawer = which
+    s.drawer_for = s.picked_ids()
+}
+
+fn Editor.picked_ids(s: Editor) -> Vec<str> {
+    let ids = s.picked.items()
+    ids.sort()
+    ids
+}
+
+/// After every message: the settings go with what they were about, and the bin when something of it was put in. A new
+/// text shows its settings at once, as its words are still to be typed.
+fn Editor.mind_drawer(mut s: Editor) {
+    match s.drawer {
+        .Shut => {}
+        .Settings => { if s.picked.is_empty() && s.noted.is_none() { s.drawer = .Shut } }
+        .Bin => {
+            let now = s.picked_ids()
+            if now.is_empty() || now == s.drawer_for { return }
+            let writes = if s.only_picked() is .Some(c) { c.content is .Text(_) } else { false }
+            s.drawer = if writes && s.tab == "text" { .Settings } else { .Shut }
+        }
+    }
+}
+
+/// Its top left corner. The ruler above it stays free: settings are often about a moment.
+fn Editor.drawer_at(s: Editor) -> (f32, f32) {
+    let top = s.theme.header_h
+    if s.sideways { return (s.stage_beside(), top) }
+    (0.0, std.num.max(std.num.min(s.tracks_y(), s.height - SHEET_LEAST), top))
+}
+
+fn draw_drawer(s: Editor, mut v: ui.View<Msg>) {
+    let (x, y) = s.drawer_at()
+    let w = s.width - x
+    let h = s.height - y
+    let tabs = s.theme.tabs_h
+    let bin = s.drawer == .Bin
+    v.col("over", ui.Box { h: .Fill }) { mut v =>
+        v.spacer("above", .Fill, px(y))
+        v.row("sheet", ui.Box { h: px(h) }) { mut v =>
+            v.spacer("left", px(x), .Fill)
+            v.stack("room", ui.Box { w: px(w), h: px(h) }) { mut v =>
+                v.surface("grip", SHEET_SLOT, .Fill, px(SHEET_GRIP + tabs))
+                v.col("in", ui.Box { h: px(h) }) { mut v =>
+                    v.spacer("grip", .Fill, px(SHEET_GRIP))
+                    // The button that shuts it stands right of the tabs.
+                    v.surface("tabs", if bin { TABS_SLOT } else { TITLE_SLOT }, px(w - shell.FINGER), px(tabs))
+                    v.surface("body", if bin { BIN_SLOT } else { SETTINGS_SLOT }, .Fill, px(std.num.max(h - SHEET_GRIP - tabs, 1.0)))
+                }
+            }
+        }
+    }
+}
+
+fn Editor.drawer_room(s: Editor) -> Room {
+    Room { slot: SHEET_SLOT, key: "sheet", name: s.t("Close"), parts: [Part { kind: "button", key: "close", label: s.t("Close"), side: "", on: true, sign: "close" }] }
+}
+
+// The rows ----------------------------------------------------------------------------------------
+
+/// Under the preview: the time, play in the middle, and what is needed all the time.
+fn Editor.phone_player(s: Editor) -> Vec<Part> {
+    [
+        text_part("time", "${clock_text(s.playhead)} / ${clock_text(s.length)}", "time")
+        s.tool_part("play")
+        space_part("room")
+        s.tool_part("undo")
+        s.tool_part("redo")
+        s.view_part()
+    ]
+}
+
+/// A large button: a drawing over its name.
+priv fn Editor.large(s: Editor, key: str, name: str, drawn: str, on: bool) -> Part {
+    Part { kind: "large", key: key.clone(), label: s.t(name), side: "", on, sign: drawn.clone() }
+}
+
+/// A tool of the timeline as a large button.
+priv fn Editor.large_tool(s: Editor, tool: str) -> Part {
+    let one = s.tool_part(tool)
+    Part { kind: "large", key: one.key.clone(), label: one.label.clone(), side: "", on: one.on, sign: if one.sign.is_empty() { tool.clone() } else { one.sign.clone() }, held: one.held.clone() }
+}
+
+/// The row at the bottom. More than fit are reached by scrolling it.
+fn Editor.foot_parts(s: Editor) -> Vec<Part> {
+    if s.noted.is_some() {
+        return [s.large("leave", "Back", "back", true), s.large("note text", "Note text", "note", true), s.large_tool("delete")]
+    }
+    if s.picked.is_empty() { s.foot_to_add() } else { s.foot_for_clips() }
+}
+
+priv fn Editor.foot_to_add(s: Editor) -> Vec<Part> {
+    let out: Vec<Part> = []
+    let tabs = shell.tabs_in(s.settings.kind, .Bin)
+    let order: [str; 8] = ["media", "text", "sound", "shapes", "model", "looks", "transitions", "scenes"]
+    for feature in order {
+        let k = tabs.find_index({ t => t.feature == feature }) ?? continue
+        out.push(s.large("$OPENS$feature", tabs[k].name, sign_of(feature), true))
+        // They are made in the tab of the texts, further down.
+        if feature == "model" { out.push(s.large("captions", "Subtitles", "captions", true)) }
+    }
+    out.push(s.large("record", "Record a voice", "record", true))
+    out.push(s.large_tool("note"))
+    if s.copied.is_some() { out.push(s.large("paste", "Paste", "paste", true)) }
+    out.push(s.large_tool("snap"))
+    out.push(s.large_tool("close-gaps"))
+    out.push(s.large("more", "More tools", "more", true))
+    out
+}
+
+priv fn Editor.foot_for_clips(s: Editor) -> Vec<Part> {
+    let out: Vec<Part> = [s.large("leave", "Back", "back", true)]
+    // What the clip is made of comes first: a text is there to be written.
+    if s.has_beside("text") { out.push(s.large("${BESIDE}text", "Text", "text", true)) }
+    if s.has_beside("shapes") { out.push(s.large("${BESIDE}shapes", "Shape", "shapes", true)) }
+    if s.has_beside("model") { out.push(s.large("${BESIDE}model", "3D", "model", true)) }
+    out.push(s.large_tool("split"))
+    out.push(s.large_tool("delete"))
+    if s.has_beside("place") && s.picks_pace() { out.push(s.large("speed", "Speed", "speed", true)) }
+    if s.has_beside("sound") { out.push(s.large("${BESIDE}sound", "Volume", "sound", true)) }
+    if s.has_beside("animation") { out.push(s.large("${BESIDE}animation", "Animation", "animation", true)) }
+    if s.has_beside("place") && s.picks_shown() { out.push(s.large("${BESIDE}place", "Transform", "place", true)) }
+    if s.has_beside("looks") { out.push(s.large("${BESIDE}looks", "Adjust", "adjust", true)) }
+    if s.picks_shown() {
+        out.push(s.large("${OPENS}looks", "Effects", "effect", true))
+        if shell.tabs_in(s.settings.kind, .Bin).any({ t => t.feature == "transitions" }) { out.push(s.large("${OPENS}transitions", "Transitions", "transitions", true)) }
+    }
+    out.push(s.large_tool("delete-left"))
+    out.push(s.large_tool("delete-right"))
+    out.push(s.large("duplicate", "Duplicate", "duplicate", true))
+    out.push(s.large("copy", "Copy", "copy", true))
+    out.push(s.large("more", "More tools", "more", true))
+    out
+}
+
+/// Whether this feature has something to say about what is selected.
+priv fn Editor.has_beside(s: Editor, feature: str) -> bool { s.panels.any({ one => one.place == "settings" && one.feature == feature }) }
+
+/// Whether one of the selected clips has a speed, and whether one is in the picture.
+priv fn Editor.picks_pace(s: Editor) -> bool {
+    for id in s.picked.items_view() { if s.scene().clip(id) is .Some(c) { if has_speed(c.content) { return true } } }
+    false
+}
+priv fn Editor.picks_shown(s: Editor) -> bool {
+    for id in s.picked.items_view() { if s.scene().clip(id) is .Some(c) { if !(c.content is .Sound(_) | .LibrarySound(_)) { return true } } }
+    false
+}
+
+/// The drawing for a tab of the bin.
+priv fn sign_of(feature: str) -> str {
+    match feature { "media" => "media", "sound" => "sounds", "looks" => "effect", _ => feature.clone() }
+}
+
+/// What a large button sends.
+fn Editor.foot_msg(s: Editor, key: str) -> Option<Msg> {
+    if std.text.strip_prefix(key, OPENS) is .Some(feature) {
+        let k = shell.tabs_in(s.settings.kind, .Bin).find_index({ t => t.feature == feature })?
+        return .Some(Msg.OpenTab(k))
+    }
+    if std.text.strip_prefix(key, BESIDE) is .Some(feature) { return .Some(Msg.OpenSettings(feature.clone())) }
+    match key {
+        "leave" => .Some(Msg.Deselect)
+        "note text" => .Some(Msg.OpenPart { place: .Settings, feature: "", part: "" })
+        "captions" => .Some(Msg.OpenPart { place: .Bin, feature: "text", part: "captions" })
+        "speed" => .Some(Msg.OpenPart { place: .Settings, feature: "place", part: "pace" })
+        "more" => {
+            let ids = s.picked_ids()
+            .Some(if ids.is_empty() { Msg.OpenTrack("") } else { Msg.OpenMenu { id: ids[0].clone(), x: 0.0, y: 0.0 } })
+        }
+        _ => tool_msg(key)
+    }
+}
+
+/// Opens a tab at one of its parts, which the page brings into view.
+fn Editor.open_part(mut s: Editor, place: Drawer, feature: str, part: str) {
+    if place == .Bin { s.tab = feature.clone() } else if !feature.is_empty() {
+        let kind = s.first_settings()
+        s.settings_tabs_opened.insert(move kind, feature.clone())
+    }
+    s.open_drawer(place)
+    if !part.is_empty() { s.ask_focus("part $part") }
+}
+
+// The tracks --------------------------------------------------------------------------------------
+
+/// A track has one button on a phone, which opens its menu. It shows what is unusual about the track.
+fn draw_track_button(s: Editor, t: project.Track, h: f32, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(rgb(th.button_pressed)) })
+    let says = "${s.t("Track")}: ${s.t(track_name(t))}"
+    v.stack("menu", ui.Box { style: st, w: px(th.side_w), h: px(h) }) { mut v =>
+        v.on_click(.OpenTrack(t.id.clone()))
+        tell(mut v, says, th.side_w)
+        v.col("middle", ui.Box { h: px(h), justify: .Center }) { mut v =>
+            let on = rgb(th.state_on)
+            let size: f32 = 26.0
+            v.row("sign", ui.Box { h: px(size), pad: ui.Insets { left: std.f32.floor((th.side_w - size) / 2.0), top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                if t.locked { draw_state(mut v, .Locked, true, size, on) } else if t.hidden { draw_state(mut v, .Hidden, true, size, on) } else if t.muted { draw_state(mut v, .Muted, true, size, on) } else { draw_dots(mut v, size, rgb(th.quiet_text.ink)) }
+            }
+        }
+    }
+}
+
+/// What the small buttons of a track do elsewhere, for its menu.
+fn Editor.switch_items(s: Editor, id: str) -> Vec<Item> {
+    let t = s.scene().track(id) ?? return []
+    let name = s.t(track_name(t))
+    let out: Vec<Item> = []
+    if t.kind is .Audio | .Video { out.push(Item { key: "mute", label: s.fill(if t.muted { "Unmute {1}" } else { "Mute {1}" }, name), does: .Turn { state: .Muted } }) }
+    if !(t.kind is .Audio) { out.push(Item { key: "hide", label: s.fill(if t.hidden { "Show {1}" } else { "Hide {1}" }, name), does: .Turn { state: .Hidden } }) }
+    out.push(Item { key: "lock", label: s.fill(if t.locked { "Unlock {1}" } else { "Lock {1}" }, name), does: .Turn { state: .Locked } })
+    if s.heard.tracks.contains(t.id) { out.push(Item { key: "effects", label: s.fill("Effects of {1}", name), does: .TrackEffects }) }
+    out
+}
+
+/// What only keys do on a computer, for the menu of the empty ground.
+fn Editor.key_items(s: Editor) -> Vec<Item> {
+    let some = s.clips > 0
+    let tools: [(str, Command); 9] = [
+        ("show-all", Command.ShowAll), ("to-start", Command.ToStart), ("to-end", Command.ToEnd), ("frame-back", Command.FrameBack), ("frame-on", Command.FrameOn)
+        ("mark-in", Command.MarkIn), ("mark-out", Command.MarkOut), ("cut-out", Command.CutOut), ("cut-start", Command.CutStart)
+    ]
+    [Item { key: x.0.clone(), label: shell.tool_name(x.0), on: some, does: x.1 } for x in tools]
+}

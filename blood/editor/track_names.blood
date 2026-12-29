@@ -33,6 +33,7 @@ priv fn draw_name(s: Editor, k: u64, shown: f32, mut v: ui.View<Msg>) {
     let t = s.scene().track_at(r.place) ?? return
     let lane = v.style(ui.Style { bg: .Some(rgb(lane_color(th, r, k))), clip_children: true })
     v.col_at("name", k, ui.Box { h: px(shown), justify: .End, style: lane }) { mut v =>
+        if s.phone { draw_track_button(s, t, r.height, mut v); return }
         v.row("row", ui.Box { h: px(r.height), align: .Center, pad: ui.Insets { left: th.edge, top: 0.0, right: 4.0, bottom: 0.0 } }) { mut v =>
             let sounds = t.kind is .Audio | .Video
             let shows = !(t.kind is .Audio)

@@ -34,6 +34,7 @@ pub fn table() -> Vec<Word> {
         word("This is not a key", "Ini bukan tombol"), word("{1} had this key", "Tombol ini tadinya untuk {1}")
         word("Drag to resize", "Seret untuk mengubah ukuran"), word("Whole video", "Seluruh video")
         word("Nothing opened yet", "Belum ada yang dibuka"), word("Drop a project file here, or start a new one", "Taruh file proyek di sini, atau mulai yang baru")
+        word("Subtitles", "Subtitle"), word("Adjust", "Atur"), word("Volume", "Volume"), word("More tools", "Lainnya"), word("Back", "Kembali")
         // Tools.
         word("Split", "Bagi"), word("Delete", "Hapus"), word("Note", "Catatan"), word("Undo", "Undo"), word("Redo", "Redo")
         word("Play", "Putar"), word("Pause", "Jeda"), word("Zoom out", "Perkecil"), word("Zoom in", "Perbesar")

@@ -129,6 +129,7 @@ fn Editor.open_effects(mut s: Editor, track: str) {
     s.ask_panels()
     let kind = s.first_settings()
     s.settings_tabs_opened.insert(move kind, "sound")
+    s.open_drawer(.Settings)
     s.ask_page("effects")
 }
 

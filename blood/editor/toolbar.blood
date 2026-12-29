@@ -3,6 +3,7 @@
 namespace editor
 
 fn Editor.bar_parts(s: Editor) -> Vec<Part> {
+    if s.phone { return s.foot_parts() }
     let out: Vec<Part> = []
     let k: u64 = 0
     for tool in s.style.stands.bar {

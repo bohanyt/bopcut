@@ -74,6 +74,10 @@ pub enum Msg {
     /// A tab of the bin, and one beside the preview by its feature.
     OpenTab(u64)
     OpenSettings(str)
+    /// The sheet of a phone: open at a part of a tab, and shut. And the menu of a track, or of the ground without one.
+    OpenPart { place: Drawer, feature: str, part: str }
+    CloseDrawer
+    OpenTrack(str)
     News(News)
 }
 
@@ -117,6 +121,12 @@ pub struct Editor {
     /// page of projects are open, and the tool that waits for its new key.
     pub held_line: Option<shell.Line> = .None
     pub tab: str = "media"
+    /// How the editor is held, see `phone.blood`; the sheet over the timeline, and what was selected when it opened.
+    pub fingers: bool = false
+    pub phone: bool = false
+    pub sideways: bool = false
+    pub drawer: Drawer = .Shut
+    drawer_for: Vec<str> = []
     /// What the open panels show, for whom they were asked, the features that have none, the tab beside the
     /// preview that was opened last for what has this first tab, and whether a slider of a panel is held.
     pub panels: Vec<Panel> = []
@@ -355,6 +365,7 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Opened { ticket, what, media } => s.place_file(ticket, what, move media)
         .Failed { ticket, why } => s.failed(ticket, why)
         .Shape { media, json } => s.shapes.insert(move media, move json)
+        .Hands { fingers, phone, sideways } => s.take_in_hands(fingers, phone, sideways)
         .Pause => { if s.playing { s.play() } }
         .Like { what } => s.paste_settings(what)
         .Angle { key, whole } => s.show_angle(key, whole)
@@ -476,11 +487,15 @@ impl ui.App<Msg> for Editor {
             // The page puts it at its button.
             .OpenView => s.menu = .Some(Menu { about: .View, x: -1.0, y: -1.0 })
             .CloseOverlay => s.close_overlay()
-            .OpenTab(k) => { if k < shell.tabs_in(s.settings.kind, .Bin).len() { s.tab = shell.tabs_in(s.settings.kind, .Bin)[k].feature.clone() } }
+            .OpenTab(k) => { if k < shell.tabs_in(s.settings.kind, .Bin).len() { s.tab = shell.tabs_in(s.settings.kind, .Bin)[k].feature.clone(); s.open_drawer(.Bin) } }
             .OpenSettings(feature) => {
                 let kind = s.first_settings()
                 s.settings_tabs_opened.insert(move kind, feature.clone())
+                s.open_drawer(.Settings)
             }
+            .OpenPart { place, feature, part } => s.open_part(place, feature, part)
+            .CloseDrawer => s.drawer = .Shut
+            .OpenTrack(id) => { s.note = ""; s.menu = .Some(Menu { about: .Track { id: id.clone(), at: -1 }, x: 0.0, y: 0.0 }) }
             .DialogText(text) => s.dialog_text(text)
             .DialogDone => s.name_track()
             .DialogClose => s.dialog = .None
@@ -497,6 +512,7 @@ impl ui.App<Msg> for Editor {
         }
         s.end_left_step()
         s.look()
+        s.mind_drawer()
         s.lay()
     }
 }

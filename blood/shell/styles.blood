@@ -101,9 +101,10 @@ pub struct Sizes {
 @derive(Copy, Eq, Show)
 pub enum Place { Bin, Preview, Settings, Timeline }
 
-/// The tools of the timeline: a row above it, a column beside it, or a row right under the header.
+/// The tools of the timeline: a row above it, a column beside it, a row right under the header, or large ones at the
+/// bottom of a phone.
 @derive(Copy, Eq, Show)
-pub enum Tools { Above, Beside, Top }
+pub enum Tools { Above, Beside, Top, Below }
 
 /// A track without a name of its own is called after what it holds ("Video"), by a letter and its number
 /// from the main track outwards ("V1", "A1"), or by its number from the top.
@@ -148,10 +149,12 @@ pub struct Stands {
     pub bar: Vec<str> = []
     /// Tools over the names of the tracks, beside the ruler.
     pub corner: Vec<str> = []
+    /// The preview stands left of the timeline, on a phone that lies on its side.
+    pub sideways: bool = false
 }
 
 @derive(Eq, Show)
-pub struct Style { pub kind: Kind, pub tones: Tones, pub sizes: Sizes, pub stands: Stands }
+pub struct Style { pub kind: Kind, pub tones: Tones, pub sizes: Sizes, pub stands: Stands, pub for_fingers: bool = false }
 
 /// The tools every style shows, with those of one-sided cuts where the program has them.
 priv fn bar_with_sides() -> Vec<str> { ["undo", "redo", "|", "split", "delete-left", "delete-right", "delete", "|", "note", "~", "close-gaps", "snap", "|", "zoom-out", "zoom-in"] }
@@ -162,6 +165,48 @@ pub fn style(kind: Kind) -> Style {
         .Own => own(), .Premiere => premiere(), .AfterEffects => after_effects()
         .Resolve => resolve(), .Filmora => filmora(), .CapCut => capcut()
     }
+}
+
+/// The least a finger hits for sure, in points.
+pub const FINGER: f32 = 44.0
+
+/// A style for a screen without a mouse: everything stands where it stood, and what is pressed is larger.
+pub fn for_fingers(look: Style) -> Style {
+    let out = look.clone()
+    let z = look.sizes
+    out.for_fingers = true
+    out.sizes.header_h = 48.0
+    out.sizes.tabs_h = FINGER
+    out.sizes.player_h = 48.0
+    out.sizes.toolbar_h = 52.0
+    out.sizes.tools_w = 48.0
+    out.sizes.ruler_h = 32.0
+    out.sizes.row_h = FINGER
+    out.sizes.film_row_h = std.num.max(z.film_row_h, 64.0)
+    out.sizes.sound_row_h = std.num.max(z.sound_row_h, FINGER)
+    out.sizes.clip_title_h = std.num.max(z.clip_title_h, 17.0)
+    out.sizes.control_h = 40.0
+    out
+}
+
+/// A style on a phone: the preview above, the timeline under it and large buttons at the bottom. The bin and the
+/// settings come as a sheet over the timeline. Colours, names and how tracks look stay those of the style.
+pub fn on_phone(look: Style, sideways: bool) -> Style {
+    let out = for_fingers(look)
+    let st = look.stands
+    out.stands = Stands {
+        upper: [Place.Preview], tools: .Below, signs: true, player: true, preview_name: false, upper_part: 0.5
+        plain_numbers: st.plain_numbers, names: st.names, name_below: st.name_below, lengths: st.lengths, closes_gaps: st.closes_gaps
+        bar: [], corner: [], sideways
+    }
+    // One button for each track, in place of its name and three small ones.
+    out.sizes.side_w = FINGER
+    out.sizes.toolbar_h = if sideways { 56.0 } else { 64.0 }
+    if sideways {
+        out.sizes.header_h = FINGER
+        out.sizes.player_h = FINGER
+    }
+    out
 }
 
 /// As the editor was before it had a frame: the timeline is where it was, to the point.
