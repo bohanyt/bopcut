@@ -388,7 +388,10 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) #handles { visibilit
 	position: fixed;
 	z-index: 3;
 	box-sizing: border-box;
-	width: var(--menu-wide);
+	/* As wide as its longest line. A name of a clip is cut before it gets wider than this. */
+	width: max-content;
+	min-width: var(--menu-wide);
+	max-width: min(320px, 100vw);
 	max-height: 100dvh;
 	overflow-y: auto;
 	padding: var(--menu-pad);

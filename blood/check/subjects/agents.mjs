@@ -166,6 +166,7 @@ export default async function (page, check, { steps }) {
 		await page.key("Escape");
 		await page.openMenu(...(await middle("Sticker")));
 		await page.look("allow");
+		equal(await tab.evaluate(() => [...document.querySelectorAll("#menu .label")].filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.textContent).join()), "", "lines that are cut off");
 		// By the keyboard: up from the first line goes to the last, and from there to it.
 		const at = (await lines()).indexOf(RELEASE);
 		const from = (await lines()).length;
@@ -199,6 +200,7 @@ export default async function (page, check, { steps }) {
 			await page.openMenu(...(await middle("Sticker")));
 			equal((await lines()).includes("Izinkan AI mengubah ini lagi"), true, "the line in Indonesian");
 			await page.look("allow-id");
+			equal(await tab.evaluate(() => [...document.querySelectorAll("#menu .label")].filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.textContent).join()), "", "lines that are cut off");
 			await page.key("Escape");
 		} finally {
 			await page.setStyle("bopcut", "en");
