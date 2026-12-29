@@ -19,7 +19,7 @@ priv fn background(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     let blur = field_number(ask, "blur")?
     let color = field_text(ask, "color")?
     if blur.is_some() == color.is_some() { fail no(how) }
-    let set = project.Params {}
+    let set = project.Params.new()
     let label = "Blurred background"
     if blur is .Some(x) {
         if !(x >= 1.0 && x <= SOFTEST) { fail no(how) }
@@ -40,24 +40,4 @@ priv fn background(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     new.background = move set
     let edits: Vec<project.Edit> = [.SetSettings { settings: Box.new(move new) }]
     answer(ask, p, label, move edits, feature.Values.new())?
-}
-
-priv fn background_parts(mut sheet: Sheet, p: project.Project) {
-    sheet.title("back", "Behind the video", "Di belakang video")
-    let blur = back_blur(p)
-    let soft = sheet.say("Blurred video", "Video diburamkan")
-    sheet.button("back:blur", soft, if blur.is_some() { "now" } else { "" }, true)
-    if blur is .Some(x) {
-        let v = feature.Values.new()
-        v.text("side", num(x))
-        v.number("least", 1.0)
-        v.number("most", SOFTEST)
-        v.number("step", 1.0)
-        let much = sheet.say("How blurred", "Seberapa buram")
-        sheet.put("number", "back_blur", much, move v)
-    }
-    let v = feature.Values.new()
-    v.text("side", if blur.is_some() { "" } else { back_color(p) })
-    let plain = sheet.say("One color", "Satu warna")
-    sheet.put("color", "back_color", plain, move v)
 }

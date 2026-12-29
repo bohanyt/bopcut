@@ -106,6 +106,26 @@ priv fn frame_parts(mut sheet: Sheet, p: project.Project, s: project.Scene) {
     }
 }
 
+priv fn background_parts(mut sheet: Sheet, p: project.Project) {
+    sheet.title("back", "Behind the video", "Di belakang video")
+    let blur = back_blur(p)
+    let soft = sheet.say("Blurred video", "Video diburamkan")
+    sheet.button("back:blur", soft, if blur.is_some() { "now" } else { "" }, true)
+    if blur is .Some(x) {
+        let v = feature.Values.new()
+        v.text("side", num(x))
+        v.number("least", 1.0)
+        v.number("most", SOFTEST)
+        v.number("step", 1.0)
+        let much = sheet.say("How blurred", "Seberapa buram")
+        sheet.put("number", "back_blur", much, move v)
+    }
+    let v = feature.Values.new()
+    v.text("side", if blur.is_some() { "" } else { back_color(p) })
+    let plain = sheet.say("One color", "Satu warna")
+    sheet.put("color", "back_color", plain, move v)
+}
+
 /// A person's message about the cut `scene`.
 priv fn order_for(name: str, scene: str) -> feature.Values {
     let v = feature.Values.new()
