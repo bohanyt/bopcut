@@ -171,7 +171,9 @@ export const followed = {
 };
 
 /** From 0 beside an oval to 1 inside of it, over a soft edge. */
-const oval = (x, y, wide, high, soft = 0.12) => Math.max(0, Math.min(1, (1 + soft - Math.hypot(x / wide, y / high)) / (2 * soft)));
+const oval = (x, y, wide, high, soft = 0.12) => Math.max(0, Math.min(1, (1 + soft - far(x / wide, y / high)) / (2 * soft)));
+/** `Math.hypot`, which is many times slower and is asked for every point here. */
+const far = (x, y) => Math.sqrt(x * x + y * y);
 /**
  * Somebody who looks into the camera, with the nose at 0: `size` 1 is a head 120 points wide. `aside` is how far the head is
  * turned, -1 to 1: the nose goes further than the rest then. `open` is the mouth. `who` gives every face its own look.
@@ -188,7 +190,7 @@ export function head({ x, y, size = 1, turn = 0, aside = 0, open = 0, who = 0 })
 		const [u, v] = [dx * cos + dy * sin, dy * cos - dx * sin];
 		// The rest of the face stays a little behind the nose.
 		const [a, b] = [u + 9 * aside, v];
-		if (Math.hypot(a / (wide + 10), (b + 14) / (long + 12)) > 1 && !(b > 60 && Math.abs(a) < 34 + (b > 84 ? 90 : 0))) return null;
+		if (far(a / (wide + 10), (b + 14) / (long + 12)) > 1 && !(b > 60 && Math.abs(a) < 34 + (b > 84 ? 90 : 0))) return null;
 		if (b > 84) return 0.55 * cloth(a, b);
 		let light = b > 60 ? skin - 45 : hair;
 		const mix = (other, share) => (light += (other - light) * share);
@@ -264,7 +266,11 @@ export const faces = {
 		pick: { i: 60 },
 		area: [0.75, 0.6, 0.25, 0.4],
 		way: (i) => ({ x: 236 + 17 * Math.sin(i / 19), y: 112 + 7 * Math.sin(i / 11), size: 0.42, turn: 3 * Math.sin(i / 15), aside: 0.5 * Math.sin(i / 17), seen: true }),
-		scene: (i, at) => (x, y) => (x >= 160 && y >= 36 ? over(talking(i, at), calm)(x, y) : (over(head({ x: 40 * Math.sin(i / 8), y: 0, open: talks(i) }), seenFrom(wall, { x: 5 * i }))(x, y))),
+		scene(i, at) {
+			const camera = over(talking(i, at), calm);
+			const game = over(head({ x: 40 * Math.sin(i / 8), y: 0, open: talks(i) }), seenFrom(wall, { x: 5 * i }));
+			return (x, y) => (x >= 160 && y >= 36 ? camera(x, y) : game(x, y));
+		},
 		noise: 3,
 	},
 };

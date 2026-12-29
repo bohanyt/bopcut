@@ -140,7 +140,8 @@ test("an agent without an open page steadies a clip and follows a thing, and the
 
 test("a face is followed by its nose: past something before it, and in the small camera over a game", TOOLS, async (t) => {
 	const root = await tempRoot(t);
-	const [gone, small] = [named(faces, "behind something"), named(faces, "small camera")];
+	// Drawing the second one in full takes a minute, and its first half says as much.
+	const [gone, small] = [named(faces, "behind something"), { ...named(faces, "small camera"), count: 75 }];
 	await Promise.all([write(gone, `${root}/gone.mp4`), write(small, `${root}/small.mp4`, { times: 2 })]);
 	await Promise.all(
 		[[gone, "gone"], [small, "small"]].map(async ([film, name]) => {
