@@ -69,9 +69,17 @@ export default async function (page, check) {
 		return `${seconds.toFixed(1)} s`;
 	});
 	await check("its film strip shows what is in it", async () => {
-		const pixel = await page.look("film");
-		sameColor(await pixel(960, FILM), GREEN, "first picture", 40);
-		sameColor(await pixel(960 + FILM_W, FILM), BLUE, "second picture", 40);
+		// A picture that isn't there yet shows the one beside it for a moment.
+		for (const until = Date.now() + 8000; ; await page.wait(250)) {
+			const pixel = await page.look("film");
+			try {
+				sameColor(await pixel(960, FILM), GREEN, "first picture", 40);
+				sameColor(await pixel(960 + FILM_W, FILM), BLUE, "second picture", 40);
+				return;
+			} catch (wrong) {
+				if (Date.now() > until) throw wrong;
+			}
+		}
 	});
 	await check("it plays in the preview", async () => {
 		const { x } = await page.clip(NAME);

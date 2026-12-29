@@ -145,11 +145,21 @@ export default async function (page, check, { steps }) {
 		const heard = (text) =>
 			page.until((text) => (document.querySelector('#head [data-key="waiting"]')?.textContent ?? "") === text, `the header to say "${text}"`, 8000, text);
 		const card = tab.locator("#waiting");
-		const propose = (text, note) =>
-			steps.edit(id, [
-				{ do: "text", clip: "c7", text },
-				{ do: "review.note", text: note, clip: "c7", review: true },
-			]);
+		// The page shows an answer before the server has it: until then the clip still waits for the person.
+		const propose = async (text, note) => {
+			const until = Date.now() + 8000;
+			for (;;) {
+				try {
+					return await steps.edit(id, [
+						{ do: "text", clip: "c7", text },
+						{ do: "review.note", text: note, clip: "c7", review: true },
+					]);
+				} catch (wrong) {
+					if (!/is staged/.test(wrong.message) || Date.now() > until) throw wrong;
+					await new Promise((done) => setTimeout(done, 100));
+				}
+			}
+		};
 		await check("Keep and Reject in the list of notes undo once each", async () => {
 			await steps.make(id, JSON.stringify(SAMPLE));
 			equal(await tab.evaluate((id) => editor.openShared(id), id), true, "opened");
