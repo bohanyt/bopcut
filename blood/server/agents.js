@@ -424,6 +424,22 @@ export class Agents {
 	}
 
 	/**
+	 * What to send instead, for who called `name` as if it were one of the four: an operation goes with `do`, with the
+	 * `fields` that came along or those of its sample, and a topic is a guide. `at` is the address of the four over HTTP.
+	 */
+	meant(name, { fields, at } = {}) {
+		const wanted = String(name).replaceAll("/", ".").replace(/^agent\./, "");
+		const none = `There is no "${name}"${at ? " here" : ""}. There are read, do, check and guide.`;
+		if (this.guides.operations.includes(wanted)) {
+			const sample = this.guides.examples(wanted).find((one) => one.do === wanted) ?? { do: wanted };
+			const op = fields && Object.keys(fields).length ? { ...fields, do: wanted } : sample;
+			return `"${wanted}" is an operation. ${at ? `POST ${at}/do with` : "Send do with"} ${JSON.stringify({ ops: [op] })}.`;
+		}
+		if (!this.guides.names.includes(wanted) && !this.guides.packages.includes(wanted)) return none;
+		return `"${wanted}" is a topic of the guide. ${at ? `GET ${at}/guide/${wanted}` : `Send guide with {"topic":"${wanted}"}`}.`;
+	}
+
+	/**
 	 * One call of an agent named `who`. Never throws: an answer is `{ ok, text }`, or `{ ok: false,
 	 * why }` with one line that says what to send instead.
 	 */
@@ -448,7 +464,7 @@ export class Agents {
 			if (name === "read") return await this.#look("read", args, who);
 			if (name === "check") return await this.#look("check", args, who);
 			if (name === "do") return await this.#do(args, who);
-			return no(`There is no "${name}". There are read, do, check and guide.`);
+			return no(this.meant(name));
 		} catch (error) {
 			if (error?.name === "Refusal" || error?.name === "LinkError" || error?.kind) return no(error.message);
 			return no(`The editor failed: ${error?.message ?? error}`);

@@ -21,7 +21,7 @@ test "a card where a picture is still wanted is named, and its place is no gap a
     card.params.set("story.need", .Text("an empty street"))
     let p = film(640.0, 360.0, [video("a", 0.0, 2.0), video("b", 4.0, 2.0)], [move card], [])
     assert found(p, "{}") == "wanted 2-4 need-1"
-    assert told(p, "{}") == "A picture is still wanted from 2 to 4 s, and a card stands there: \"an empty street\". Bring one in, name it in \"show\" in place of \"need\", and send story.make again."
+    assert told(p, "{}") == "A picture is still wanted from 2 to 4 s, and a card stands there: \"an empty street\". Bring one in, name it in \"show\" in place of \"need\", and send story.make again. It may stay if the person brings it later."
 }
 
 test "a file that is here as a small copy is named once" {
@@ -179,6 +179,31 @@ test "on a tall frame, texts under the buttons of an app" {
     assert told(at_place("side", 1.0, 440.0, -840.0), "{}").contains("covers the top of the video")
     // Where captions are put by themselves.
     assert found(at_place("cap", 5.0, 0.0, 538.0), "{}") == "nothing"
+}
+
+/// What a person set on a clip of an agent.
+priv fn by_person(c: project.Clip, fields: Vec<str>) -> project.Clip {
+    let own = c.clone()
+    own.agent_id = .Some(own.id.clone())
+    own.human_fields = .Some(fields.clone())
+    own
+}
+
+test "where a person put a text is told, and nobody is asked to put it back" {
+    let p = at_place("low", 3.0, 0.0, 650.0)
+    let c = p.scenes[0].tracks.overlay[0].clips[0].clone()
+    p.scenes[0].tracks.overlay[0].clips[0] = by_person(c.clone(), ["params.transform.positionY"])
+    assert found(p, "{}") == "text-under-buttons 0-2 low"
+    assert told(p, "{}") == "The text \"low\" (Hello there) at 0 s is where a phone app covers the bottom of the video. A person placed it so: leave it."
+    // Something else that a person set says nothing about its place.
+    p.scenes[0].tracks.overlay[0].clips[0] = by_person(c.clone(), ["params.color"])
+    assert told(p, "{}").contains("\"y\":576")
+    // Of two on each other the other one goes away, or none.
+    let over = film(640.0, 360.0, [video("a", 0.0, 6.0)], [by_person(caption("one", "Hello there", 0.0, 3.0), ["params.transform.positionY"]), caption("two", "General", 2.0, 2.0)], [])
+    assert told(over, "{}").ends_with("lie on each other from 2 to 3 s. A person placed \"one\": give \"two\" another \"y\" with text.style.")
+    // Captions that a person made larger are one line.
+    let big = film(640.0, 360.0, [video("a", 0.0, 4.0)], [by_person(large("cap-1", "no no", 0.0, 80.0), ["params.fontSize"]), by_person(large("cap-2", "no", 1.0, 80.0), ["params.fontSize"])], [])
+    assert told(big, "{}") == "The text \"cap-1\" (no no) at 0 s is larger than the frame, and 1 more caption like it. A person placed them so: leave them."
 }
 
 test "a text that is too large gets a size, and a measured one its real one" {

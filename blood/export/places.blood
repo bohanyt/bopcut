@@ -3,7 +3,12 @@
 namespace export
 
 /// Where a text is on the frame, in pixels from the top left.
-priv struct Box { clip: str, words: str, from: tempo.Time, to: tempo.Time, left: f64, top: f64, right: f64, bottom: f64, size: f64, is_caption: bool }
+priv struct Box { clip: str, words: str, from: tempo.Time, to: tempo.Time, left: f64, top: f64, right: f64, bottom: f64, size: f64, is_caption: bool, by_person: bool }
+
+/// The settings that say where a text is and how large. One of them that a person set stays as it is.
+priv const PLACED: [str; 5] = ["transform.positionX", "transform.positionY", "transform.scaleX", "transform.scaleY", "fontSize"]
+
+priv fn is_placed_by_person(c: project.Clip) -> bool { PLACED.any({ setting => ["params", "keyframes"].any({ kind => timeline.is_persons(c, "${kind}.${setting}") }) }) }
 
 priv fn area_of(b: Box) -> f64 { std.f64.max(b.right - b.left, 0.0) * std.f64.max(b.bottom - b.top, 0.0) }
 
@@ -43,7 +48,7 @@ priv fn box_of(look: Look, c: project.Clip) -> Option<Box> {
     // A file can have any numbers.
     if !(x + y + wide + high).is_finite() { return .None }
     .Some(Box {
-        clip: c.id.clone(), words: opening_of(words), from: c.start, to: c.end(), size, is_caption: is_caption(c)
+        clip: c.id.clone(), words: opening_of(words), from: c.start, to: c.end(), size, is_caption: is_caption(c), by_person: is_placed_by_person(c)
         left: x - wide / 2.0, right: x + wide / 2.0, top: y - high / 2.0, bottom: y + high / 2.0
     })
 }
@@ -150,7 +155,7 @@ priv fn misplaced(frame: project.Size, b: Box) -> Option<Misplaced> {
     .None
 }
 
-/// What is wrong with a text, and the message that puts it right: with `more`, for that many other captions as well.
+/// What is wrong with a text, and the message that puts it right. What a person placed is only told. With `more`, for that many other captions as well.
 priv fn misplaced_line(b: Box, m: Misplaced, more: u64) -> str {
     let set: Vec<str> = []
     if m.size is .Some(n) { set.push("\"size\":${num(n)}") }
@@ -158,6 +163,10 @@ priv fn misplaced_line(b: Box, m: Misplaced, more: u64) -> str {
     if m.y is .Some(n) { set.push("\"y\":${num(std.f64.round(n))}") }
     let what = "The text \"${b.clip}\" (${b.words}) at ${sec(b.from)} s ${m.is}"
     let to = std.text.join(set, ",")
+    if b.by_person {
+        let others = if more == 0 { "" } else { ", and ${more} more caption${if more == 1 { "" } else { "s" }} like it" }
+        return "${what}${others}. A person placed ${if more == 0 { "it" } else { "them" }} so: leave ${if more == 0 { "it" } else { "them" }}."
+    }
     if more == 0 { return "${what}. Send {\"do\":\"text.style\",\"clip\":\"${b.clip}\",${to}}${if m.size.is_some() { ", or break its lines" } else { "" }}." }
     "${what}, and ${more} more caption${if more == 1 { "" } else { "s" }} like it. For all captions send {\"do\":\"text.style\",${to}}."
 }
@@ -170,6 +179,7 @@ priv fn are_alike(s: project.Scene) -> bool {
         for c in t.clips {
             if c.content.kind() != "text" || !is_caption(c) { continue }
             let own = middle_of(c, "fontSize", 15.0)
+            if is_placed_by_person(c) { continue }
             if t.locked || c.locked || own != (size ?? own) { same = false }
             size = .Some(own)
         }
@@ -178,13 +188,19 @@ priv fn are_alike(s: project.Scene) -> bool {
 }
 
 /// One line for captions that all have the same size and need a smaller one: a size each would put them right one after
-/// the other, and leave them different. `out` has the other findings, for each text its own.
+/// the other, and leave them different. Those that a person made so are a line of their own. `out` has the other findings, for each text its own.
 priv fn find_misplaced(look: Look, boxes: Vec<Box>, alike: bool, mut out: Vec<Finding>) {
+    find_misplaced_by(look, boxes, true, true, mut out)
+    find_misplaced_by(look, boxes, false, alike, mut out)
+}
+
+priv fn find_misplaced_by(look: Look, boxes: Vec<Box>, person: bool, alike: bool, mut out: Vec<Finding>) {
     let least: Option<f64> = .None
     let first: Option<u64> = .None
     let count: u64 = 0
     for i in 0..boxes.len() {
         let b = boxes[i]
+        if b.by_person != person { continue }
         let m = misplaced(look.frame, b) ?? continue
         if alike && b.is_caption {
             if m.size is .Some(n) {
@@ -234,7 +250,9 @@ priv fn find_over(look: Look, mut boxes: Vec<Box>, mut out: Vec<Finding>) {
             if to.sub(from) < frame { continue }
             let shared = overlap(a.left, a.right, b.left, b.right) * overlap(a.top, a.bottom, b.top, b.bottom)
             if shared <= std.f64.min(area_of(a), area_of(b)) * 0.2 { continue }
-            let say = "\"${a.clip}\" (${a.words}) and \"${b.clip}\" (${b.words}) lie on each other from ${sec(from)} to ${sec(to)} s. Give one another \"y\" with text.style, or take it away with agent.delete."
+            // What a person placed is not the one to move.
+            let what = if a.by_person && b.by_person { "A person placed them so: leave them." } else if a.by_person || b.by_person { "A person placed \"${if a.by_person { a.clip } else { b.clip }}\": give \"${if a.by_person { b.clip } else { a.clip }}\" another \"y\" with text.style." } else { "Give one another \"y\" with text.style, or take it away with agent.delete." }
+            let say = "\"${a.clip}\" (${a.words}) and \"${b.clip}\" (${b.words}) lie on each other from ${sec(from)} to ${sec(to)} s. ${what}"
             out.push(Finding { kind: "captions-over", from, to, clip: b.clip.clone(), say })
         }
     }

@@ -42,7 +42,7 @@ What the project doesn't hold comes with the message, from who has it:
 | Gaps, and pictures of a frame or two | `check_tests` "a gap under a voice", "clips and gaps of a frame or two" |
 | A word that is cut | `check_tests` "a word is only cut" |
 | The same sound from two clips at once | `check_tests` "a sound that is heard twice" |
-| Texts outside the frame, at its edge, under the buttons of an app | `check_tests` "on a tall frame", "a text that is too large" |
+| Texts outside the frame, at its edge, under the buttons of an app | `check_tests` "on a tall frame", "a text that is too large", "where a person put a text" |
 | A text in a font that is not here | `check_tests` "a font that is not here" |
 | Captions over each other, and none at all | `check_tests` "captions on top of each other", "a tall video in which somebody talks" |
 | Bars beside the picture, an icon as large as the frame | `check_tests` "a wide recording in a tall frame" |

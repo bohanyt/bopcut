@@ -108,6 +108,30 @@ test "what a person took away stays away, and what was cut stays cut" {
     assert send(mut c, LONGER) == SAME
 }
 
+test "a part whose voice was taken away keeps its time, and one that was taken away whole has none" {
+    let c = empty()
+    assert send(mut c, LINES).starts_with("ok ")
+    let quiet: Vec<project.Edit> = [project.Edit.remove_clip("s", "say-1"), project.Edit.remove_clip("s", "say-2")]
+    assert by_hand(mut c, move quiet) == "ok"
+    assert send(mut c, LINES) == SAME
+    let said = send(mut c, LONGER)
+    assert said.contains(r#""parts":[[0,2],[2,6.3],[6.3,7.4]]"#) && said.contains(r#""takenAway":["say vo they planned"#)
+    assert seen(c.project) == "Pictures: 0-2 meeting@10 | 2-4.1 map | 4.1-6.3 phone@0 | 6.3-7.4 meeting@0"
+    let d = empty()
+    assert send(mut d, HEIST).starts_with("ok ")
+    let track: Vec<project.Edit> = [project.Edit.remove_clip("s", "say-1"), project.Edit.remove_clip("s", "say-3")]
+    assert by_hand(mut d, move track) == "ok"
+    assert send(mut d, HEIST).contains(r#""parts":[[0,4.3],[4.3,7],[7,8.1]]"#)
+    assert seen(d.project).contains("Needed: 7-8.1 \"an empty street\"\nPictures: 0-2.1 map | 2.1-4.3 phone@0 | 4.3-7 meeting@52.3\n")
+    // Its picture as well: nothing stands there any more, so no hole comes back.
+    let e = empty()
+    assert send(mut e, LINES).starts_with("ok ")
+    let part: Vec<project.Edit> = [project.Edit.remove_clip("s", "say-2"), project.Edit.remove_clip("s", "show-2")]
+    assert by_hand(mut e, move part) == "ok"
+    assert send(mut e, LONGER).contains(r#""parts":[[0,2],[2,6.3],[6.3,6.3]]"#)
+    assert seen(e.project) == "Pictures: 0-2 meeting@10 | 2-4.1 map | 4.1-6.3 phone@0\nVoice: 2-6.3 vo@5.88"
+}
+
 test "captions keep what a person made of them, and those of a new line come" {
     let c = empty()
     assert send(mut c, HEIST).starts_with("ok ")
