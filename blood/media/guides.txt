@@ -1,7 +1,7 @@
 The files: add, list, find again.
 == media.list
 The files of the project, a line each: id, kind, length, size, name. MISSING: the file is not where it was. "folders":true also shows the files media.add can bring in; a project without files shows them by itself.
-{"do":"media.list"}
+{"do":"media.list","folders":true}
 == media.add
 Brings a file into the project. "path" is one that media.list with "folders":true shows, or whole. The answer names its id ("media"): place takes that. "copy":true keeps a copy with the project. "url" in place of "path": the address of a picture on the internet (a video: media.fetch).
 {"do":"media.add","path":"take 1.mp4"}

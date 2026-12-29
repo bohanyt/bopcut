@@ -475,7 +475,15 @@ test("the four calls over HTTP, for this computer only and for no other site", T
 
 	// What is no call.
 	got = await ask(`${at}/fly`);
-	assert.deepEqual({ status: got.status, ok: got.json.ok }, { status: 404, ok: false });
+	assert.deepEqual({ status: got.status, ok: got.json.ok, why: got.json.why }, { status: 404, ok: false, why: 'There is no "fly" here. There are read, do, check and guide.' });
+	// An operation or a topic as an address: the answer is the call.
+	got = await ask(`${at}/media/list`);
+	assert.equal(got.json.why, '"media.list" is an operation. POST /agent/do with {"ops":[{"do":"media.list","folders":true}]}.');
+	got = await post(`${at}/split`, { clip: "hi", at: 1 });
+	assert.deepEqual({ status: got.status, why: got.json.why }, { status: 404, why: '"split" is an operation. POST /agent/do with {"ops":[{"clip":"hi","at":1,"do":"split"}]}.' });
+	assert.equal((await ask(`${at}/script`)).json.why, '"script" is a topic of the guide. GET /agent/guide/script.');
+	assert.equal((await ask(`${at}/media`)).json.why, '"media" is a topic of the guide. GET /agent/guide/media.');
+	assert.equal((await agents.tool("cut")).why, '"cut" is an operation. Send do with {"ops":[{"do":"cut","from":6,"to":8.5}]}.');
 	got = await ask(`${at}/do`, { method: "POST", body: "{" });
 	assert.equal(got.status, 400);
 	assert.match(got.json.why, /^The body is not JSON\./);

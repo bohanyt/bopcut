@@ -295,16 +295,52 @@ priv fn pictures_of(story: Story, placed: Vec<Placed>, spoken: Vec<Option<Spoken
             out.push(Seen { start: here.from, part: i, show: .None, end: here.to })
             continue
         }
-        for k in 0..story.parts[i].shows.len() {
-            if !story.parts[i].shows[k].text.is_empty() { continue }
-            out.push(Seen { start: show_start(story.parts[i].shows[k], here, spoken[i], grid), part: i, show: .Some(k), end: here.to })
-        }
+        for (k, start) in starts_of(story.parts[i], false, here, spoken[i], grid) { out.push(Seen { start, part: i, show: .Some(k), end: here.to }) }
     }
     out
 }
 
-priv fn show_start(show: Show, here: Placed, spoken: Option<Spoken>, grid: tempo.Grid) -> tempo.Time {
-    let word = show.word ?? return here.from
+/// Which pictures a part has, or with `is_text` which texts, and when each begins. Those without a word share the time from
+/// the one before them up to the next that has one, or to the end of the part. They come where a word begins, too.
+priv fn starts_of(part: Part, is_text: bool, here: Placed, spoken: Option<Spoken>, grid: tempo.Grid) -> Vec<(u64, tempo.Time)> {
+    let out: Vec<(u64, tempo.Time)> = []
+    let mine: Vec<u64> = [k for k in 0..part.shows.len() if part.shows[k].text.is_empty() != is_text]
+    let i: u64 = 0
+    while i < mine.len() {
+        let next = i + 1
+        while next < mine.len() && part.shows[mine[next]].word.is_none() { next += 1 }
+        let word = part.shows[mine[i]].word ?? 0
+        let last = if next < mine.len() { part.shows[mine[next]].word ?? 0 } else { part.words.len() }
+        let from = word_start(word, here, spoken, grid)
+        let to = if next < mine.len() { word_start(last, here, spoken, grid) } else { here.to }
+        out.push((mine[i], from))
+        let before = from
+        for n in 1..next - i {
+            let goal = from.to_seconds() + to.sub(from).to_seconds() * n.to_f64() / (next - i).to_f64()
+            // Those after it need a word each.
+            let after = next - i - 1 - n
+            let best: Option<u64> = .None
+            let least = 0.0
+            for k in 0..last {
+                if k <= word || k + after >= last { continue }
+                let start = word_start(k, here, spoken, grid)
+                let off = std.f64.abs(start.to_seconds() - goal)
+                // Words that were cut away begin together.
+                if start <= before || start >= to || (best.is_some() && off >= least) { continue }
+                best = .Some(k)
+                least = off
+            }
+            word = best ?? word
+            before = word_start(word, here, spoken, grid)
+            out.push((mine[i + n], before))
+        }
+        i = next
+    }
+    out
+}
+
+/// When a word of a part begins, on the timeline.
+priv fn word_start(word: u64, here: Placed, spoken: Option<Spoken>, grid: tempo.Grid) -> tempo.Time {
     let .Some(one) = spoken else { return here.from }
     if word == 0 || word >= one.heard.words.len() { return here.from }
     grid.floor(heard_at(here.clips, one.heard.words[word])).max(here.from)
@@ -422,7 +458,7 @@ priv fn place_texts(mut m: Making, story: Story, placed: Vec<Placed>, spoken: Ve
     let all: Vec<(u64, u64, tempo.Time)> = []
     for i in 0..story.parts.len() {
         if placed[i].clips.is_empty() { continue }
-        for k in 0..story.parts[i].shows.len() { if !story.parts[i].shows[k].text.is_empty() { all.push((i, k, show_start(story.parts[i].shows[k], placed[i], spoken[i], grid))) } }
+        for (k, start) in starts_of(story.parts[i], true, placed[i], spoken[i], grid) { all.push((i, k, start)) }
     }
     for n in 0..all.len() {
         let (i, k, start) = all[n]
@@ -438,7 +474,9 @@ priv fn place_texts(mut m: Making, story: Story, placed: Vec<Placed>, spoken: Ve
         v.number("duration", std.f64.max(long.to_seconds(), 0.001))
         if !show.style.is_empty() { v.text("style", show.style) }
         if show.size is .Some(size) { v.number("size", size) }
-        for c in written(kit, "title", move v, .None)? {
+        for x in show.look { v.json(x.0, x.1) }
+        let made = written(kit, "title", move v, .None) catch { wrong => fail no("${NOTHING_PLACED} Part ${i + 1}: ${wrong.why}") }
+        for c in made {
             let own = c.clone()
             own.id = "text-${i + 1}"
             own.start = start
@@ -539,9 +577,10 @@ priv fn lines_in_clip(ask: std.json.DocNode, part: Part, f: File) -> (Vec<(str, 
 priv fn place_music(ask: std.json.DocNode, mut m: Making, story: Story, music: Music, files: Vec<File>, placed: Vec<Placed>, sounds: Vec<Sound>, at: tempo.Time, end: tempo.Time) fails { No } {
     let f = files[music.file]
     let length = grid_seconds(m, f.length)
-    if f.length > 0.0 && f.length - music.from < LEAST_SONG { fail no("Nothing was placed. Music: \"${f.id}\" is ${num(f.length)} s long. Send a smaller \"from\".") }
+    if f.length > 0.0 && f.length - music.from < LEAST_SONG { fail no("${NOTHING_PLACED} Music: \"${f.id}\" is ${num(f.length)} s long. Send a smaller \"from\".") }
     let gain = MUSIC_GUESS
     if story.level { gain = gain_for(ask, sounds, "music", MUSIC_LEVEL) ?? MUSIC_GUESS }
+    if music.volume is .Some(x) { gain = x }
     gain = std.f64.round(std.f64.clamp(gain + music.louder, -60.0, 20.0) * 100.0) / 100.0
     // Where nobody else plays.
     let free: Vec<(tempo.Time, tempo.Time)> = []
@@ -597,7 +636,7 @@ priv fn sounds_of(story: Story, spoken: Vec<Option<Spoken>>, files: Vec<File>) -
     }
     if story.music is .Some(music) {
         let f = files[music.file]
-        if !f.silent && f.length > music.from { out.push(Sound { of: "music", clip: part_of(f, true, music.from, std.f64.min(f.length, music.from + 300.0), grid) }) }
+        if music.volume.is_none() && !f.silent && f.length > music.from { out.push(Sound { of: "music", clip: part_of(f, true, music.from, std.f64.min(f.length, music.from + 300.0), grid) }) }
     }
     let t = tempo.Time.ZERO
     for i in 0..out.len() {

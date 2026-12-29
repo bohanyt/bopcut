@@ -110,7 +110,12 @@ export function agentHandler(agents, { prefix = "/agent", largest = LARGEST } = 
 			if (notLocal(request)) send(response, 403, { ok: false, why: "Only programs on this computer may ask for this." });
 			else if (foreign(request)) send(response, 403, { ok: false, why: "Only this editor's own pages may ask for this." });
 			else if (what === "mcp") await speak(request, response);
-			else if (!TOOLS.includes(what)) send(response, 404, { ok: false, why: `There is no "${what}" here. There are read, do, check and guide.` });
+			else if (!TOOLS.includes(what)) {
+				// The name of an operation as an address, as /agent/media/list: the answer is the call that does it.
+				const sent = request.method === "POST" ? await json(request, response).catch(() => null) : null;
+				const fields = sent && typeof sent === "object" && !Array.isArray(sent) && !sent.ops ? sent : null;
+				if (!response.headersSent) send(response, 404, { ok: false, why: agents.meant(what, { fields, at: base }) });
+			}
 			else if (request.method !== "GET" && request.method !== "POST") send(response, 405, { ok: false, why: "Send GET or POST." }, { allow: "GET, POST" });
 			else {
 				const { agent = "agent", ...asked } = Object.fromEntries(url.searchParams);

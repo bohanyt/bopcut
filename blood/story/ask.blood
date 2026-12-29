@@ -7,6 +7,8 @@ priv struct No { why: str }
 priv fn no(why: str) -> No { No { why: why.clone() } }
 
 priv const NO_SCENE: str = "There is no such scene. Leave \"scene\" out for the one that is open."
+/// Other messages of the same list may have worked.
+priv const NOTHING_PLACED: str = "Nothing of the story was placed."
 priv const SAME: str = "Nothing changes: it is so already."
 priv const PARTS_FORM: str = "\"parts\" is what happens, in order: {\"parts\":[{\"say\":\"They planned it.\",\"show\":\"map.png\"},{\"clip\":\"meeting.mp4\",\"from\":52.3,\"to\":55}]}."
 priv const SHOW_FORM: str = "\"show\" is a file, or a list as [\"map.png\",{\"file\":\"phone.mp4\",\"when\":\"But one\"},{\"text\":\"3 DAYS\",\"when\":\"days\"}]"
@@ -25,7 +27,7 @@ priv fn told(w: Wrongs) -> No {
     let some = w.lines.clone()
     some.truncate(MOST_WRONGS)
     let more = if w.lines.len() > MOST_WRONGS { " And ${w.lines.len() - MOST_WRONGS} more." } else { "" }
-    no("Nothing was placed. ${std.text.join(some, " ")}${more}")
+    no("${NOTHING_PLACED} ${std.text.join(some, " ")}${more}")
 }
 
 /// A file of the project.
@@ -36,7 +38,7 @@ priv struct Show {
     file: Option<u64> = .None
     text: str = ""
     need: str = ""
-    /// The word of the line it comes on. Without one it comes with the part.
+    /// The word of the line it comes on. Without one the first comes with the line, and the others share the time.
     word: Option<u64> = .None
     from: f64 = 0.0
     long: Option<f64> = .None
@@ -45,6 +47,8 @@ priv struct Show {
     style: str = ""
     /// How large a text is, as in `text.add`.
     size: Option<f64> = .None
+    /// Other settings of a text, as `text.title` takes them, each value as JSON.
+    look: Vec<(str, str)> = []
 }
 
 /// What somebody says in a real clip.
@@ -64,8 +68,8 @@ priv struct Part {
     area: Option<place.Area> = .None
 }
 
-/// `goes_on`: under the real clips too.
-priv struct Music { file: u64, from: f64, louder: f64, goes_on: bool }
+/// `volume`: exactly this gain, as in `sound.set`, and nobody measures it. `goes_on`: under the real clips too.
+priv struct Music { file: u64, from: f64, volume: Option<f64> = .None, louder: f64, goes_on: bool }
 
 priv struct Story {
     name: str
@@ -238,20 +242,33 @@ priv fn found_from(keys: Vec<str>, wanted: Vec<str>, after: u64) -> Option<u64> 
     .None
 }
 
-/// One thing that is seen on a line. `least` is the word from which on it can come.
-priv fn read_show(n: std.json.DocNode, files: Vec<File>, words: Vec<str>, first: bool, least: u64, at: str, mut w: Wrongs) -> Option<Show> {
+/// Whether one of these, a text or a picture, comes on this word.
+priv fn is_taken(shows: Vec<Show>, word: u64, is_text: bool) -> bool {
+    shows.any({ x => x.word == .Some(word) && x.text.is_empty() != is_text })
+}
+
+/// As `found_from`, but none that another text, or another picture, has already.
+priv fn free_from(keys: Vec<str>, wanted: Vec<str>, after: u64, shows: Vec<Show>, is_text: bool) -> Option<u64> {
+    let from = after
+    while found_from(keys, wanted, from) is .Some(k) {
+        if !is_taken(shows, k, is_text) { return .Some(k) }
+        from = k + 1
+    }
+    .None
+}
+
+/// One thing that is seen on a line. `above` are those before it in the list.
+priv fn read_show(n: std.json.DocNode, files: Vec<File>, words: Vec<str>, above: Vec<Show>, at: str, mut w: Wrongs) -> Option<Show> {
     let out = Show {}
     if n.as_str() is .Some(name) {
-        let wanted = name.clone()
-        out.file = file_for(files, wanted, "image video", at, mut w)
-        if !first { tell(mut w, "${at}\"${wanted}\" needs the word it comes on, as {\"file\":${feature.quoted(wanted)},\"when\":${feature.quoted(sample_word(words))}}.") }
+        out.file = file_for(files, name, "image video", at, mut w)
         return .Some(out)
     }
     if !n.is_object() {
         tell(mut w, "${at}${SHOW_FORM}.")
         return .None
     }
-    check_names(n, "file text need when from duration whole area style size", false, at, mut w)
+    check_names(n, "file text need when from duration whole area style size color", false, at, mut w)
     let file = text_in(n, "file", at, mut w)
     out.text = text_in(n, "text", at, mut w).trim()
     out.need = text_in(n, "need", at, mut w).trim()
@@ -263,44 +280,84 @@ priv fn read_show(n: std.json.DocNode, files: Vec<File>, words: Vec<str>, first:
     if out.long.is_some() && out.text.is_empty() { tell(mut w, "${at}\"duration\" is for a text. A picture stays until the next one comes: leave it out.") } else if out.long is .Some(x) && x < 0.1 { tell(mut w, "${at}\"duration\" is how long the text stays, in seconds, as \"duration\":2.") }
     out.whole = flag_in(n, "whole", at, mut w) ?? false
     out.area = area_in(n, at, mut w)
-    out.style = text_in(n, "style", at, mut w)
     out.size = number_in(n, "size", at, mut w)
     if out.size is .Some(x) { if out.text.is_empty() || !(x >= 1.0 && x <= 40.0) { tell(mut w, "${at}\"size\" is how large a \"text\" is, from 1 to 40: 14 is large, 6 is small. For a picture leave it out.") } }
+    read_look(n, mut out, at, mut w)
     let when = text_in(n, "when", at, mut w)
-    if when.trim().is_empty() {
-        if !first && out.text.is_empty() { tell(mut w, "${at}What comes after the first needs the word it comes on, as \"when\":${feature.quoted(sample_word(words))}.") }
-        return .Some(out)
-    }
+    if when.trim().is_empty() { return .Some(out) }
     let keys = keys_of(words)
     let wanted = keys_of(words_of_line(when))
-    out.word = found_from(keys, wanted, least)
-    if out.word.is_none() {
-        let early = found_from(keys, wanted, 0).is_some()
-        let why = if early { "is said before the thing above it in the list. Put them in the order of the words" } else { "is not in this line, which says \"${short(words, 30)}\". Send words of it" }
-        tell(mut w, "${at}\"when\":${feature.quoted(when)} ${why}.")
-    }
+    // Of words that are said twice, those after the thing above it are meant, when there are any.
+    let least: u64 = 0
+    for x in above { if x.word is .Some(k) { least = k } }
+    let is_text = !out.text.is_empty()
+    out.word = free_from(keys, wanted, least, above, is_text)
+    if out.word.is_none() { out.word = free_from(keys, wanted, 0, above, is_text) }
+    if out.word.is_none() { out.word = found_from(keys, wanted, 0) }
+    if out.word.is_none() { tell(mut w, "${at}\"when\":${feature.quoted(when)} is not in this line, which says \"${short(words, 30)}\". Send words of it.") }
     .Some(out)
 }
 
-/// A word from the middle of the line, for a sample.
-priv fn sample_word(words: Vec<str>) -> str { if words.is_empty() { "word" } else { words[words.len() / 2].clone() } }
+/// The names in a "style" that say what a text is, or when, and not how it looks.
+priv const NO_LOOK: [str; 9] = ["text", "start", "duration", "id", "track", "style", "scene", "do", "clip"]
+
+/// How a text looks: "color", and "style" with the name of one or with settings, as {"color":"#ffd60a"}.
+priv fn read_look(n: std.json.DocNode, mut show: Show, at: str, mut w: Wrongs) {
+    let color = text_in(n, "color", at, mut w)
+    if !color.is_empty() { show.look.push(("color", feature.quoted(color))) }
+    let style = n.get("style") ?? {
+        only_text(show, at, mut w)
+        return
+    }
+    if style.is_object() {
+        let fields = style.fields()
+        while fields.next(style) is .Some(x) {
+            let key = x.key_str()
+            // What stands beside it counts.
+            if (key == "color" && !color.is_empty()) || (key == "size" && show.size.is_some()) { continue }
+            if NO_LOOK.any({ one => one == key }) { tell(mut w, "${at}\"${key}\" is no setting of a \"style\". Send one as {\"color\":\"#ffd60a\"}.") } else { show.look.push((key.clone(), x.value.encode())) }
+        }
+    } else { show.style = text_in(n, "style", at, mut w) }
+    only_text(show, at, mut w)
+}
+
+priv fn only_text(show: Show, at: str, mut w: Wrongs) {
+    if show.text.is_empty() && !show.look.is_empty() { tell(mut w, "${at}\"color\" and \"style\" are for a \"text\". For a picture leave them out.") }
+}
 
 /// What is seen on a line: a file, a thing, or a list of them.
 priv fn read_shows(n: std.json.DocNode, files: Vec<File>, words: Vec<str>, at: str, mut w: Wrongs) -> Vec<Show> {
     let out: Vec<Show> = []
-    let least: u64 = 0
-    // The picture that comes with the line needs no word; every other one does.
-    let first = true
     if n.is_array() {
         let items = n.elems()
-        while items.next(n) is .Some(one) {
-            if read_show(one, files, words, first, least, at, mut w) is .Some(show) {
-                if show.text.is_empty() { first = false }
-                if show.word is .Some(k) { least = k }
-                out.push(show.clone())
-            }
+        while items.next(n) is .Some(one) { if read_show(one, files, words, out, at, mut w) is .Some(show) { out.push(show.clone()) } }
+    } else if read_show(n, files, words, out, at, mut w) is .Some(show) { out.push(show.clone()) }
+    in_order(out, words.len(), at, mut w)
+}
+
+/// A thing on a word, with those below it that have none.
+priv struct Group { word: u64, shows: Vec<Show> }
+
+/// The pictures of a line in the order in which they come, then its texts so. One without a word stays behind the one above it in the
+/// list, and needs a word of its own to come on before the next one: `count` words the line has.
+priv fn in_order(shows: Vec<Show>, count: u64, at: str, mut w: Wrongs) -> Vec<Show> {
+    let out: Vec<Show> = []
+    for is_text in [false, true] {
+        let groups: Vec<Group> = []
+        for x in shows {
+            if x.text.is_empty() == is_text { continue }
+            if x.word.is_some() || groups.is_empty() { groups.push(Group { word: x.word ?? 0, shows: [] }) }
+            groups[groups.len() - 1].shows.push(x.clone())
         }
-    } else if read_show(n, files, words, true, 0, at, mut w) is .Some(show) { out.push(show.clone()) }
+        groups.sort_by({ a, b => a.word.cmp(b.word) })
+        for i in 0..groups.len() {
+            let next = if i + 1 < groups.len() { groups[i + 1].word } else { count }
+            // Two on the same word are told where the times are known.
+            let need = groups[i].word + groups[i].shows.len()
+            if need > next && groups[i].shows.len() > 1 { tell(mut w, "${at}Each ${if is_text { "text" } else { "picture" }} comes on a word of its own, and this line has too few. Take ${need - next} away, or show them on another line.") }
+            for x in groups[i].shows { out.push(x.clone()) }
+        }
+    }
     out
 }
 
@@ -364,7 +421,7 @@ priv fn read_part(n: std.json.DocNode, files: Vec<File>, number: u64, mut w: Wro
     out
 }
 
-/// The music: a file, or {"file","from","louder","on"}.
+/// The music: a file, or {"file","from","volume","louder","on"}.
 priv fn read_music(n: std.json.DocNode, files: Vec<File>, mut w: Wrongs) -> Option<Music> {
     if n.as_str() is .Some(name) {
         let file = file_for(files, name, "audio video", "Music: ", mut w) ?? return .None
@@ -374,15 +431,15 @@ priv fn read_music(n: std.json.DocNode, files: Vec<File>, mut w: Wrongs) -> Opti
         tell(mut w, "\"music\" is a file, as \"music\":\"calm.mp3\", or {\"file\":\"calm.mp3\",\"louder\":-6} for quieter music.")
         return .None
     }
-    let is_volume = feature.has(n, "volume")
-    if is_volume { tell(mut w, "Music: \"volume\" is not taken here, because the music is brought to one loudness first. Send \"louder\": dB more than that, or less, as \"louder\":-6.") }
-    check_names(n, if is_volume { "file from louder on volume" } else { "file from louder on" }, false, "Music: ", mut w)
+    check_names(n, "file from volume louder on", false, "Music: ", mut w)
     let from = seconds_in(n, "from", "Music: ", mut w) ?? 0.0
     let louder = number_in(n, "louder", "Music: ", mut w) ?? 0.0
     if !(louder >= -40.0 && louder <= 40.0) { tell(mut w, "Music: \"louder\" is how many dB more or less than usual, from -40 to 40.") }
+    let volume = number_in(n, "volume", "Music: ", mut w)
+    if volume is .Some(x) { if !(x >= -60.0 && x <= 20.0) { tell(mut w, "Music: \"volume\" is in dB, from -60 to 20: 0 is as recorded, -22 is quiet.") } }
     let file = file_for(files, text_in(n, "file", "Music: ", mut w), "audio video", "Music: ", mut w) ?? return .None
     let goes_on = flag_in(n, "on", "Music: ", mut w) ?? false
-    .Some(Music { file, from, louder, goes_on })
+    .Some(Music { file, from, volume, louder, goes_on })
 }
 
 priv fn read_story(ask: std.json.DocNode, files: Vec<File>, mut w: Wrongs) -> Story fails { No } {

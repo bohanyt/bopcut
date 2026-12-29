@@ -285,7 +285,7 @@ priv fn find_wanted(s: project.Scene, look: Look, mut out: Vec<Finding>) {
         let to = c.end().min(look.part.to)
         if to <= from { continue }
         let what = c.params.text("story.need") ?? ""
-        out.push(Finding { kind: "wanted", from, to, clip: c.id.clone(), say: "A picture is still wanted from ${sec(from)} to ${sec(to)} s, and a card stands there: ${feature.quoted(what)}. Bring one in, name it in \"show\" in place of \"need\", and send story.make again." })
+        out.push(Finding { kind: "wanted", from, to, clip: c.id.clone(), say: "A picture is still wanted from ${sec(from)} to ${sec(to)} s, and a card stands there: ${feature.quoted(what)}. Bring one in, name it in \"show\" in place of \"need\", and send story.make again. It may stay if the person brings it later." })
     }
 }
 

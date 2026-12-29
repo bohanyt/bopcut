@@ -48,7 +48,63 @@ test "quieter music, music that goes on under a real clip, and a text of its own
     assert number_of(c.project, "music", "volume") == "-22"
     assert number_of(c.project, "text-1", "fontSize") == "14"
     let wrong = empty()
-    assert send(mut wrong, r#""voice":"vo","music":{"file":"calm","volume":-6},"parts":[{"say":"Nobody came.","show":{"file":"map","size":3}}]"#) == "Nothing was placed. Music: \"volume\" is not taken here, because the music is brought to one loudness first. Send \"louder\": dB more than that, or less, as \"louder\":-6. Part 1: \"size\" is how large a \"text\" is, from 1 to 40: 14 is large, 6 is small. For a picture leave it out."
+    assert send(mut wrong, r#""voice":"vo","music":{"file":"calm","volume":-90},"parts":[{"say":"Nobody came.","show":{"file":"map","size":3}}]"#) == "Nothing of the story was placed. Music: \"volume\" is in dB, from -60 to 20: 0 is as recorded, -22 is quiet. Part 1: \"size\" is how large a \"text\" is, from 1 to 40: 14 is large, 6 is small. For a picture leave it out."
+}
+
+test "the volume of the music is what it says, and nobody measures it" {
+    let c = empty()
+    let own = HEIST.replace("\"music\":\"calm.mp3\"", "\"music\":{\"file\":\"calm\",\"volume\":-22}")
+    assert send_with(mut c, own, "").starts_with(r#"{"needs":["measured"],"clips":["sound-1","sound-2","sound-3"],"project":"#)
+    assert send_with(mut c, own, r#","measured":{"sound-1":{"lufs":-20,"peak":-3},"sound-2":{"lufs":-10,"peak":-1},"sound-3":{"lufs":-20,"peak":-3}}"#).starts_with("ok ")
+    assert number_of(c.project, "music", "volume") == "-22" && number_of(c.project, "say-1", "volume") == "4"
+}
+
+test "pictures that nobody gave a word share the time, each from the start of a word" {
+    let line = r#""voice":"vo","captions":false,"parts":[{"say":"They planned it for weeks but one of them talked","show":SHOW}]"#
+    let two = empty()
+    assert send(mut two, line.replace("SHOW", r#"["map","phone"]"#)).starts_with("ok ")
+    assert seen(two.project) == "Pictures: 0-2.1 map | 2.1-4.3 phone@0\nVoice: 0-4.3 vo@5.88"
+    let three = empty()
+    assert send(mut three, line.replace("SHOW", r#"["map","phone","meeting"]"#)).starts_with("ok ")
+    assert seen(three.project).contains("Pictures: 0-1.3 map | 1.3-2.9 phone@0 | 2.9-4.3 meeting@0\n")
+    // Up to the next one that has a word, and also between two that have.
+    let between = empty()
+    assert send(mut between, line.replace("SHOW", r#"["map",{"need":"a car"},{"file":"meeting","when":"talked"}]"#)).starts_with("ok ")
+    assert seen(between.project).contains("Needed: 1.7-3.7 \"a car\"\nPictures: 0-1.7 map | 3.7-4.3 meeting@0\n")
+    // Texts are shared out by themselves.
+    let texts = empty()
+    assert send(mut texts, line.replace("SHOW", r#"["map",{"text":"ONE"},{"text":"TWO"}]"#)).starts_with("ok ")
+    assert seen(texts.project) == "Titles: 0-2.1 \"ONE\" | 2.1-4.3 \"TWO\"\nPictures: 0-4.3 map\nVoice: 0-4.3 vo@5.88"
+    // More of them than words.
+    assert send(mut texts, r#""voice":"vo","parts":[{"say":"Nobody came.","show":["map","phone","meeting"]}]"#) == "Nothing of the story was placed. Part 1: Each picture comes on a word of its own, and this line has too few. Take 1 away, or show them on another line."
+}
+
+test "pictures in another order than their words are sorted, and two on one word are refused" {
+    let line = r#""voice":"vo","captions":false,"parts":[{"say":"They planned it for weeks but one of them talked","show":["map",{"file":"phone","when":"one of"},{"file":"meeting","when":"planned"}]}]"#
+    let c = empty()
+    assert send(mut c, line).starts_with("ok ")
+    assert seen(c.project).contains("Pictures: 0-0.5 map | 0.5-2.5 meeting@0 | 2.5-4.3 phone@0\n")
+    assert send(mut c, line) == SAME
+    let same = empty()
+    assert send(mut same, line.replace("one of\"", "planned\"")) == "Nothing of the story was placed. Part 1: \"phone\" would be seen for no time, because the next one comes on the same word. Send another \"when\"."
+}
+
+test "a text in a color" {
+    let c = empty()
+    let yellow = HEIST.replace("\"when\":\"weeks\"", "\"when\":\"weeks\",\"color\":\"#ffd60a\"")
+    assert yellow != HEIST && send(mut c, yellow).starts_with("ok ")
+    let one = c.project.scenes[0].clip("text-1") ?? return assert false
+    assert (one.params.text("color") ?? "") == "#ffd60a"
+    // The same by a style that is settings: what else the text has stays.
+    let d = empty()
+    assert send(mut d, HEIST.replace("\"when\":\"weeks\"", "\"when\":\"weeks\",\"style\":{\"color\":\"#ffd60a\",\"size\":9}")).starts_with("ok ")
+    let two = d.project.scenes[0].clip("text-1") ?? return assert false
+    assert (two.params.text("color") ?? "") == "#ffd60a" && number_of(d.project, "text-1", "fontSize") == "9"
+    assert (two.params.text("fontFamily") ?? "") == (one.params.text("fontFamily") ?? "")
+    let wrong = empty()
+    assert send(mut wrong, HEIST.replace("\"when\":\"weeks\"", "\"when\":\"weeks\",\"color\":\"sunny\"")) == "Nothing of the story was placed. Part 1: \"color\" is a color, as {\"color\":\"#ffd60a\"}."
+    assert send(mut wrong, HEIST.replace("\"when\":\"But one\"", "\"when\":\"But one\",\"color\":\"#ffd60a\"")).contains("Part 1: \"color\" and \"style\" are for a \"text\". For a picture leave them out.")
+    assert seen(wrong.project) == ""
 }
 
 test "what has to be heard first" {
@@ -82,7 +138,7 @@ test "a short video plays slower, and one that is far too short is refused" {
     assert send(mut c, r#""voice":"vo","captions":false,"parts":[{"say":"They planned it for weeks but one of them talked","show":{"file":"phone","from":17}}]"#).starts_with("ok ")
     assert seen(c.project).contains("0-4.3 phone@17 x0.697")
     let short = empty()
-    assert send(mut short, r#""voice":"vo","parts":[{"say":"They planned it for weeks but one of them talked","show":{"file":"phone","from":18.5}}]"#) == "Nothing was placed. Part 1: \"phone\" has 1.5 s from 18.5 on, and is seen for 4.3 s. Send a smaller \"from\", a longer file, or another one after it with \"when\"."
+    assert send(mut short, r#""voice":"vo","parts":[{"say":"They planned it for weeks but one of them talked","show":{"file":"phone","from":18.5}}]"#) == "Nothing of the story was placed. Part 1: \"phone\" has 1.5 s from 18.5 on, and is seen for 4.3 s. Send a smaller \"from\", a longer file, or another one after it with \"when\"."
 }
 
 test "a real clip does not cut a word, and says which seconds it plays" {
@@ -94,10 +150,10 @@ test "a real clip does not cut a word, and says which seconds it plays" {
 test "everything wrong is told at once, and nothing is placed" {
     let c = empty()
     let wrong = send(mut c, r#""voice":"vo","music":"map","parts":[{"say":"They planned it for weeks","show":["map",{"file":"dragon","when":"months"},"phone"]},{"clip":"quiet","from":40},{"say":"The moon is made of cheese"},{"speak":"x"}]"#)
-    assert wrong.starts_with("Nothing was placed. Music: \"map\" is of the kind \"image\", and here goes one of the kind audio or video. Part 1: There is no file \"dragon\". Send one of: map, phone, meeting, quiet. Or bring it in with media.add first. Part 1: \"when\":\"months\" is not in this line, which says \"They planned it for weeks\". Send words of it. Part 1: \"phone\" needs the word it comes on, as {\"file\":\"phone\",\"when\":\"it\"}. Part 2: \"from\" and \"to\" are where the clip begins and ends in its file, in seconds, as \"from\":52.3,\"to\":55. Part 4: A part has either \"say\", the line of the narrator, or \"clip\", a video that plays with its own sound.")
+    assert wrong.starts_with("Nothing of the story was placed. Music: \"map\" is of the kind \"image\", and here goes one of the kind audio or video. Part 1: There is no file \"dragon\". Send one of: map, phone, meeting, quiet. Or bring it in with media.add first. Part 1: \"when\":\"months\" is not in this line, which says \"They planned it for weeks\". Send words of it. Part 2: \"from\" and \"to\" are where the clip begins and ends in its file, in seconds, as \"from\":52.3,\"to\":55. Part 4: A part has either \"say\", the line of the narrator, or \"clip\", a video that plays with its own sound.")
     assert wrong.contains("Part 3: nobody says \"The moon is made of cheese\" in \"vo\". Where it belongs one hears: \"but one of them talked nobody came\".")
-    assert send(mut c, r#""voice":"vo","parts":[{"say":"The moon is made of cheese"}]"#).starts_with("Nothing was placed. Part 1: nobody says \"The moon is made of cheese\" in \"vo\".")
-    assert send(mut c, r#""parts":[{"say":"Nobody came."}]"#) == "Nothing was placed. Part 1 is spoken, and there is no recording of it. Send \"voice\", the file with the narrator, as {\"voice\":\"vo.wav\"}, or \"voice\" in each part."
+    assert send(mut c, r#""voice":"vo","parts":[{"say":"The moon is made of cheese"}]"#).starts_with("Nothing of the story was placed. Part 1: nobody says \"The moon is made of cheese\" in \"vo\".")
+    assert send(mut c, r#""parts":[{"say":"Nobody came."}]"#) == "Nothing of the story was placed. Part 1 is spoken, and there is no recording of it. Send \"voice\", the file with the narrator, as {\"voice\":\"vo.wav\"}, or \"voice\" in each part."
     assert send(mut c, r#""voice":"phone","parts":[{"say":"Nobody came."},{"say":"They left."}]"#).contains("text.hear")
     assert send(mut c, r#""voice":"vo""#) == PARTS_FORM
     assert seen(c.project) == ""

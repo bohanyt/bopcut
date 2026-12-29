@@ -16,10 +16,10 @@ One message that makes a whole narrated video: it takes the recording of the nar
 A file is named by its id, or by its name with or without the ending.
 
 - `parts`: what happens, in order. A part is one of two:
-  - `say`, a line of the narrator as it is spoken. `show` is what is seen: a file, or a list. The first one comes with the line, each other with the words in `when`. Instead of a `file` one can be a `text` over the picture (`duration`, `style`, and `size` as in `text.add`) or a `need`: a picture that nobody has yet. A plain card with those words stands there, `check` and `export.check` say that it is still wanted, and it goes when the script names a file. `from` is where a video begins, `whole` shows all of the picture instead of filling the frame, `area` is the box that has to stay in the frame. `voice` is the recording of this line, when it has one of its own.
+  - `say`, a line of the narrator as it is spoken. `show` is what is seen: a file, or a list. The first one comes with the line, each other with the words in `when`, in any order. Those without a `when` share the time between those that have one, and each comes where a word begins. Two pictures on the same word are refused. Instead of a `file` one can be a `text` over the picture (`duration`, `style` as a name or as settings, `color`, and `size` as in `text.add`) or a `need`: a picture that nobody has yet. A plain card with those words stands there, `check` and `export.check` say that it is still wanted, and it goes when the script names a file. `from` is where a video begins, `whole` shows all of the picture instead of filling the frame, `area` is the box that has to stay in the frame. `voice` is the recording of this line, when it has one of its own.
   - `clip`, a video that plays `from` one second `to` another with its own sound, while narrator and music wait. `said` is what is heard there and by whom, `[{"who","says"}]`: for the colors of the captions, and for words that nobody wrote down. `whole` and `area` as above.
 - `voice`: the recording with the narrator. The lines can be in it with anything between them: pauses, slips, other takes. Of two takes that are as good the later one is taken.
-- `music`: a file, or `{"file","from","louder","on"}`: `louder` is dB more or less than the loudness it is brought to, as -6 for quieter; with `on` it plays under the real clips too.
+- `music`: a file, or `{"file","from","louder","volume","on"}`: `louder` is dB more or less than the loudness it is brought to, as -6 for quieter; `volume` is the gain itself, as in `sound.set`, and nobody measures it; with `on` it plays under the real clips too.
 - `name`: which story. A project can have several; without a name it is `story`.
 - `start`: where it begins. Without it a new one comes after what is on the timeline, and one that is there stays.
 - `captions`: `false` for none. `style` and `count` as in `text.caption`. `colors`: `{"Ann":"#7ec8e3"}`; who has none gets one, the narrator keeps that of the style.
@@ -58,7 +58,8 @@ Every clip keeps in its settings which story it is of (`story.of`), what of it (
 | A video that is too short, words that a clip would cut | `make_tests` "a short video plays slower", "a real clip does not cut a word" |
 | Mistakes, all at once | `make_tests` "everything wrong is told at once, and nothing is placed" |
 | Takes, slips, words heard wrongly, another order | `find_tests` |
-| Music that is quieter or goes on, the size of a text | `make_tests` "quieter music" |
+| Music that is quieter or goes on, the size and color of a text | `make_tests` "quieter music", "a text in a color" |
+| Pictures without a word, words in another order | `make_tests` "pictures that nobody gave a word", "in another order" |
 | The card of a picture that is wanted | `make_tests` "a picture that is still wanted", `export/check_tests` |
 | Sent again | `again_tests` |
 | The sample of the guide | `guide_tests` |
