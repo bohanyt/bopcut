@@ -48,16 +48,26 @@ test("the guides: every operation has a topic, every sample line is an operation
 	const first = guides.get();
 	assert.equal(first.ok, true);
 	assert.match(first.text, /^A video is clips on tracks/);
+	// Each whole job is named with what it is for, and not one operation to read about: a model reads every name it sees.
+	for (const list of ["script", "short", "talk", "reaction", "photos", "screen"]) assert.match(first.text, new RegExp(`\\n${list}: .+\\n`));
+	assert.doesNotMatch(first.text, /Topics:|\nmedia:|\nAlso:/);
+	const topics = guides.get("topics");
 	// The agent's own topics come first; other packages add theirs after them.
-	assert.match(first.text, /\nTopics: new, place, split, trim, cut, delete, move, text, volume, transform, undo, over, more \(speed, freeze, groups\)\.\n/);
+	assert.match(topics.text, /^Topics: new, place, split, trim, cut, delete, move, text, volume, transform, undo, over, more \(speed, freeze, groups\)\.\n/);
 	// What is needed less often is named by "more", each of them there.
 	for (const topic of guides.own.slice(guides.own.indexOf("more") + 1)) assert.match(guides.get("more").text, new RegExp(`(^|[ ,])${topic}[,:]`, "m"), `"more" does not name "${topic}"`);
 	assert.equal(guides.get("angle").topic, "angle");
 	// It has a line for a package of every day and a few words for one that is rarely wanted, and no
 	// more with every message of one. A new package that does not fit gets the line `also: `.
 	assert.ok(first.text.length < 1400, `the first guide is long: ${first.text.length} characters, 1400 at most`);
-	assert.match(first.text, /\nAlso: .*export \(check, GIF, chapters\).*\.\nguide NAME lists what one has\.$/);
-	for (const pack of guides.also.keys()) assert.ok(!first.text.includes(`\n${pack}: `), `"${pack}" stands in the first guide twice`);
+	assert.ok(topics.text.length < 1000, `the list of the topics is long: ${topics.text.length} characters`);
+	assert.match(topics.text, /\nAlso: .*export \(check, GIF, chapters\).*\.\nguide NAME lists what one has\.$/);
+	for (const pack of guides.also.keys()) assert.ok(!topics.text.includes(`\n${pack}: `), `"${pack}" stands in the list of the topics twice`);
+	// The four calls have a guide too, and what is asked for under another name is the list for it.
+	for (const { name } of TOOLS) assert.match(guides.get(name).text, new RegExp(`^${name} is .*call`), name);
+	assert.match(guides.get("read").text, /GET \/agent\/read/);
+	assert.match(guides.get("check").text, /export\.check.* is the same[^]*\{"do":"export\.check"\}/);
+	assert.deepEqual(guides.get("story"), guides.get("script"));
 	assert.match(guides.get("export").text, /^export: What to check before an export/);
 	for (const pack of guides.packages) assert.ok(`${pack}: ${guides.about.get(pack)}`.length <= 75, `what "${pack}" is for is long`);
 	assert.deepEqual(guides.operations.slice(0, 11), ["new", "place", "split", "trim", "cut", "delete", "move", "text", "volume", "transform", "undo"]);
@@ -74,7 +84,8 @@ test("the guides: every operation has a topic, every sample line is an operation
 		.add("== start\nStart here.\n== cut\nCuts.\n== looks\nHow a clip looks.", "a")
 		.add("Files of the project.\n== media.add\nAdds.\n== media.list\nLists.\n== media\nPaths count from an opened folder.", "b", [], "media")
 		.add("== looks.add\nLooks.", "c", [], "looks");
-	assert.equal(other.get().text, "Start here.\nTopics: cut, looks.\nmedia: Files of the project.\nlooks: more operations.\nguide NAME lists what one has.");
+	assert.equal(other.get().text, "Start here.");
+	assert.equal(other.get("topics").text, "Topics: cut, looks.\nmedia: Files of the project.\nlooks: more operations.\nguide NAME lists what one has.");
 	const has = "media: Files of the project.\nmedia has: add, list. Ask for one as media.add.\nPaths count from an opened folder.";
 	assert.equal(other.get("media").text, has);
 	assert.equal(other.get("media.fly").text, `There is no "media.fly".\n${has}`);
@@ -131,7 +142,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 	assert.ok(JSON.stringify(TOOLS).length < 1500, `the list of tools is ${JSON.stringify(TOOLS).length} bytes`);
 	// What is rarely wanted shares one line, in a few words; its own line is read under its name.
 	other.add("Turns a clip into a film.\nalso: GIF, film\n== export.make\nMakes.", "d", [], "export");
-	assert.equal(other.get().text, "Start here.\nTopics: cut, looks.\nmedia: Files of the project.\nlooks: more operations.\nAlso: export (GIF, film).\nguide NAME lists what one has.");
+	assert.equal(other.get("topics").text, "Topics: cut, looks.\nmedia: Files of the project.\nlooks: more operations.\nAlso: export (GIF, film).\nguide NAME lists what one has.");
 	assert.equal(other.get("export").text, "export: Turns a clip into a film.\nexport has: make. Ask for one as export.make.");
 	assert.throws(() => new Guides().add("A.\nalso: more words than fit in it\n== e.f\nG.", "e", [], "e"), /longer than 24/);
 });
@@ -248,11 +259,11 @@ test("every sample line of the guides runs, in the order of the topics", TIME, a
 	assert.match(read.text, / angle 2 of 2/, "the last piece of the multicam clip shows the second camera");
 });
 
-test("the operations of another feature package run by their full name, and its topics are in the first guide", TIME, async (t) => {
+test("the operations of another feature package run by their full name, and its topics are in the list", TIME, async (t) => {
 	const { agents } = await start(t);
 	const guides = loadGuides();
 	if (!guides.topics.has("animation.keys")) return t.skip("there is no package animation with a guide");
-	const first = await agents.tool("guide");
+	const first = await agents.tool("guide", { topic: "topics" });
 	assert.match(first.text, /\nanimation: .+\n/);
 	assert.match((await agents.tool("guide", { topic: "animation" })).text, /(^|\n)animation has: [a-z, ]*keys[.,]/);
 	assert.equal((await agents.tool("guide", { topic: "keys" })).topic, "animation.keys");
@@ -441,7 +452,7 @@ test("the four calls over HTTP, for this computer only and for no other site", T
 	let got = await ask(at);
 	assert.equal(got.status, 200);
 	assert.match(got.json.text, /^A video is clips on tracks/);
-	assert.match(got.json.text, /\nThere is no project yet: new comes first, before read and media\.list\.\n/);
+	assert.match(got.json.text, /\nThere is no project yet: every list begins with \{"do":"new","name":"My short","shape":"tall"\}\.\n/);
 	// Over HTTP the first guide says where the four calls are; a guide on a topic does not.
 	assert.match(got.json.text, /\nOver HTTP: GET \/agent\/read, POST \/agent\/do with \{"ops":\[\.\.\.\]\}, GET \/agent\/check, GET \/agent\/guide\/TOPIC\.$/);
 	assert.doesNotMatch((await agents.tool("guide")).text, /HTTP/);

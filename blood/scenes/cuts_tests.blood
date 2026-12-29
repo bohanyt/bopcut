@@ -204,7 +204,7 @@ test "a cut that an agent makes is not opened, and the answer says where the nex
     assert c.project.current_scene == "s"
     let before = project.save(c.project)
     // In one step, when the message says so.
-    assert send(mut c, "new", r#"{"name":"Post","open":true}"#).ends_with(r#""open":"cut2","note":"\"s\" stays as it is. Back to it with {\"do\":\"scenes.open\",\"scene\":\"s\"}."}"#) && c.project.current_scene == "cut2"
+    assert send(mut c, "new", r#"{"name":"Post","open":true}"#).ends_with(r#""open":"cut2","note":"The new cut \"cut2\" is open now: what you send next goes there. The cut \"s\" is as it was. To go back to it send {\"do\":\"scenes.open\",\"scene\":\"s\"}."}"#) && c.project.current_scene == "cut2"
     let _ = try c.undo(.Strict)
     assert project.save(c.project) == before
 }

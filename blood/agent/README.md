@@ -28,7 +28,7 @@ curl http://127.0.0.1:3127/agent/read
 curl http://127.0.0.1:3127/agent/check
 ```
 
-The first guide over HTTP ends with these addresses. Operations posted to `/agent` itself are done, as if posted to `/agent/do`.
+The first guide over HTTP ends with these addresses; `guide topics` names every operation. Operations posted to `/agent` itself are done, as if posted to `/agent/do`.
 
 An answer is `{"ok":true,"text":…}`, or `{"ok":false,"why":…}` with one line. `text` is what a model reads; `do` also has `results`, one for each operation. `?agent=NAME` tells two programs apart: each has its own undo.
 

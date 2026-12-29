@@ -3,8 +3,8 @@
 namespace story
 
 /// The settings on a clip of a story: which story, what of it, the id it was made with, when it began by the script (in
-/// ticks), the words that got captions, what the story set on it, and the picture that is still wanted in its place.
-/// `export.check` reads the last one.
+/// ticks), the words that got captions, what the story set on it, and the picture that is still wanted in its place,
+/// and the words of a real clip whose times are a guess. `export.check` reads the last two.
 priv const OF: str = "story.of"
 priv const KEY: str = "story.key"
 priv const ID: str = "story.id"
@@ -12,6 +12,7 @@ priv const AT: str = "story.at"
 priv const SAID: str = "story.said"
 priv const SET: str = "story.set"
 priv const NEED: str = "story.need"
+priv const GUESS: str = "story.guess"
 
 /// The settings a story may set and take away again: how the picture lies in the frame.
 priv const PLACES: [str; 5] = ["transform.scaleX", "transform.scaleY", "transform.positionX", "transform.positionY", "transform.rotate"]

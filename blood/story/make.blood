@@ -16,6 +16,8 @@ priv const TEXT_STAYS: f64 = 3.0
 /// Music fades so long where it stops and begins, and at the end, in seconds.
 priv const SONG_FADES: f64 = 0.3
 priv const SONG_ENDS: f64 = 1.5
+/// The letters of that card are no larger than this, so that it stays clear of the captions.
+priv const CARD_SIZE: f64 = 6.0
 /// How the card of a picture that is still wanted looks.
 priv const CARD: str = r##"{"color":"#e6e8eb","background":"#2a2e36"}"##
 /// A shorter piece of music is none, in seconds.
@@ -102,9 +104,9 @@ priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
 
     let kit = kit_for(ask, p, s, story)
     let missing = place_needed(mut m, needed, kit)?
-    place_texts(mut m, story, placed, spoken, kit, grid, end)?
+    place_texts(mut m, story, placed, spoken, kit, frame, grid, end, mut notes)?
     if story.captions { place_captions(ask, mut m, s, story, owners, spoken, files, kit, mut notes)? }
-    if story.music is .Some(music) { place_music(ask, mut m, story, music, files, placed, sounds, at, end)? }
+    if story.music is .Some(music) { place_music(ask, mut m, story, music, files, placed, sounds, at, end, mut notes)? }
     if m.out.is_empty() { fail no("Everything of this story was taken off the timeline by hand. Send it with \"over\":true to make all of it again.") }
 
     let edits = animation.with_follows(p, laid(m, p, s.id, at)?)
@@ -399,11 +401,24 @@ priv fn place_needed(mut m: Making, needed: Vec<Needed>, kit: Kit) -> Vec<str> f
             own.id = "need-${x.part + 1}"
             own.start = x.start
             own.duration = x.long
+            own.params.set("fontSize", .Number(std.f64.min(card_size(x.what), own.params.number("fontSize") ?? CARD_SIZE)))
             own.params.set(NEED, .Text(x.what.clone()))
             let _ = settle(mut m, "need ${x.what}", move own, NEEDED)
         }
     }
     out
+}
+
+/// The size of a card's letters at which its words stay in three lines in the middle of the frame, also of a tall one: a
+/// second cut in another shape keeps the size.
+priv fn card_size(what: str) -> f64 {
+    let longest: u64 = 1
+    for word in std.text.split_whitespace(what) { longest = std.num.max(longest, word.char_count()) }
+    let all = std.num.max(what.char_count(), 1).to_f64()
+    // Lines take three quarters of a 9:16 frame, which is 38 sizes. Of the longest word a letter counts as 0.6 of its
+    // size, as in `text.add`. Three lines hold 228 halves, less what is left free where they break.
+    let size = std.f64.min(CARD_SIZE, std.f64.min(63.0 / longest.to_f64(), 200.0 / all))
+    std.f64.max(2.0, std.f64.floor(size * 10.0) / 10.0)
 }
 
 /// Pictures for the lines: each stays until the next one or a real clip comes.
@@ -438,7 +453,9 @@ priv fn place_pictures(mut m: Making, story: Story, seen: Vec<Seen>, files: Vec<
             c.name = f.name.clone()
             c.start = x.start
             c.params.set("muted", .Flag(true))
-            let there = f.length - show.from
+            // The piece that was asked for, when it is long enough for its place.
+            let last = if show.to is .Some(x) && (x - show.from) >= long.to_seconds() * SLOWEST { std.f64.min(x, f.length) } else { f.length }
+            let there = last - show.from
             if f.length > 0.0 && there < long.to_seconds() {
                 let rate = there / long.to_seconds()
                 if rate < SLOWEST {
@@ -483,8 +500,22 @@ priv fn written(kit: Kit, name: str, move v: feature.Values, on: Option<project.
     out
 }
 
+/// The size at which a text stays inside the frame, `wanted` at most. A letter counts as half its size, as in
+/// `export.check`, and no line is broken.
+priv fn size_inside(words: str, wanted: f64, frame: project.Size) -> f64 {
+    let longest: u64 = 1
+    let rows: u64 = 0
+    for row in std.text.split(words, "\n") {
+        longest = std.num.max(longest, row.trim().char_count())
+        rows += 1
+    }
+    let by_width = frame.width * 0.85 / (longest.to_f64() * 0.5 * frame.height / 90.0)
+    let by_height = 90.0 * 0.85 / (rows.to_f64() * 1.2)
+    std.f64.min(wanted, std.f64.max(1.0, std.f64.floor(std.f64.min(by_width, by_height) * 10.0) / 10.0))
+}
+
 /// The texts over the pictures.
-priv fn place_texts(mut m: Making, story: Story, placed: Vec<Placed>, spoken: Vec<Option<Spoken>>, kit: Kit, grid: tempo.Grid, end: tempo.Time) fails { No } {
+priv fn place_texts(mut m: Making, story: Story, placed: Vec<Placed>, spoken: Vec<Option<Spoken>>, kit: Kit, frame: project.Size, grid: tempo.Grid, end: tempo.Time, mut notes: Vec<str>) fails { No } {
     let all: Vec<(u64, u64, tempo.Time)> = []
     for i in 0..story.parts.len() {
         if placed[i].clips.is_empty() { continue }
@@ -503,7 +534,8 @@ priv fn place_texts(mut m: Making, story: Story, placed: Vec<Placed>, spoken: Ve
         v.json("start", "0")
         v.number("duration", std.f64.max(long.to_seconds(), 0.001))
         if !show.style.is_empty() { v.text("style", show.style) }
-        if show.size is .Some(size) { v.number("size", size) }
+        let size = size_inside(show.text, show.size ?? 40.0, frame)
+        if show.size.is_some() { v.number("size", size) }
         for x in show.look { v.json(x.0, x.1) }
         let made = written(kit, "title", move v, .None) catch { wrong => fail no("${NOTHING_PLACED} Part ${i + 1}: ${wrong.why}") }
         for c in made {
@@ -511,7 +543,16 @@ priv fn place_texts(mut m: Making, story: Story, placed: Vec<Placed>, spoken: Ve
             own.id = "text-${i + 1}"
             own.start = start
             own.duration = long
-            let _ = settle(mut m, thing_of(show, []), move own, TEXTS)
+            if show.size.is_some() && own.params.get_view("fit.width").is_none() {
+                // With the letters of a wide font, or in another shape of the video, it gets smaller by itself.
+                own.params.set("fit.width", .Number(std.f64.round(frame.width * 0.92)))
+                own.params.set("fit.lines", .Number(std.f64.min(8.0, std.text.split(show.text, "\n").len().to_f64())))
+            }
+            let done = settle(mut m, thing_of(show, []), move own, TEXTS)
+            for k in done.ids {
+                let now = m.out[k].clip.clone()
+                if show.size is .Some(asked) && asked > size && now.params.number("fontSize") == .Some(size) { notes.push("\"${now.id}\" (${show.text}): size ${num(asked)} did not fit into the frame, made ${num(size)}.") }
+            }
         }
     }
 }
@@ -535,6 +576,8 @@ priv fn place_captions(ask: std.json.DocNode, mut m: Making, s: project.Scene, s
             // Captions that somebody else made of it stay, and there are no others.
             if is_shut(s, owner) || !s.clips_where({ c => names_it(c.links.caption_of, owner.id) && c.params.get_view(OF).is_none() }).is_empty() { continue }
             let said = std.text.join([std.text.join([w.text.clone() for w in x.1], " ") for x in lines], " / ")
+            // `export.check` reads it.
+            if guessed.contains("${i + 1}") { m.out[k].clip.params.set(GUESS, .Text(said_by(lines))) } else if owner.params.get_view(GUESS).is_some() { m.out[k].clip.params.set(GUESS, .Text("")) }
             let same = if s.clip(owner.id) is .Some(was) { (was.params.text(SAID) ?? "") == said } else { false }
             m.out[k].clip.params.set(SAID, .Text(said))
             let made: Vec<project.Clip> = []
@@ -560,6 +603,13 @@ priv fn place_captions(ask: std.json.DocNode, mut m: Making, s: project.Scene, s
         }
     }
     if !guessed.is_empty() { notes.push("When each word is said is a guess in part ${std.text.join(guessed, ", ")}: these words were not heard there.") }
+}
+
+/// The words of these lines: "we go", "tonight".
+priv fn said_by(lines: Vec<(str, Vec<Said>)>) -> str {
+    let out: Vec<str> = []
+    for x in lines { out.push(feature.quoted(std.text.join([w.text.clone() for w in x.1], " "))) }
+    std.text.join(out, ", ")
 }
 
 /// The color somebody's captions have: the one that was sent, or the next that is free. The narrator's are as the style is.
@@ -604,7 +654,7 @@ priv fn lines_in_clip(ask: std.json.DocNode, part: Part, f: File) -> (Vec<(str, 
 
 /// Music under everything but the real clips: it stops where one begins, and after it goes on where it was. With `"on"`
 /// it plays under them too.
-priv fn place_music(ask: std.json.DocNode, mut m: Making, story: Story, music: Music, files: Vec<File>, placed: Vec<Placed>, sounds: Vec<Sound>, at: tempo.Time, end: tempo.Time) fails { No } {
+priv fn place_music(ask: std.json.DocNode, mut m: Making, story: Story, music: Music, files: Vec<File>, placed: Vec<Placed>, sounds: Vec<Sound>, at: tempo.Time, end: tempo.Time, mut notes: Vec<str>) fails { No } {
     let f = files[music.file]
     let length = grid_seconds(m, f.length)
     if f.length > 0.0 && f.length - music.from < LEAST_SONG { fail no("${NOTHING_PLACED} Music: \"${f.id}\" is ${num(f.length)} s long. Send a smaller \"from\".") }
@@ -612,6 +662,9 @@ priv fn place_music(ask: std.json.DocNode, mut m: Making, story: Story, music: M
     if story.level { gain = gain_for(ask, sounds, "music", MUSIC_LEVEL) ?? MUSIC_GUESS }
     if music.volume is .Some(x) { gain = x }
     gain = std.f64.round(std.f64.clamp(gain + music.louder, -60.0, 20.0) * 100.0) / 100.0
+    let quiet: Vec<str> = []
+    for i in 0..placed.len() { if !music.goes_on && story.parts[i].clip.is_some() && !placed[i].clips.is_empty() { quiet.push("${i + 1}") } }
+    if !quiet.is_empty() { notes.push("The music stops while the clip of part ${std.text.join(quiet, ", ")} plays with its own sound. \"music\":{\"file\":\"${f.id}\",\"on\":true} lets it go on there.") }
     // Where nobody else plays.
     let free: Vec<(tempo.Time, tempo.Time)> = []
     let from = at
