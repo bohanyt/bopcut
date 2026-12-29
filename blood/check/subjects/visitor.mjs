@@ -202,6 +202,7 @@ export default async function (_, check) {
 		await page.until(() => /again\.bopcut/.test(document.querySelector("#note")?.textContent), "a word about the second one", 5000);
 	});
 	await check("New project is an empty one", async () => {
+		await tab.goto(site.first);
 		await tab.locator("#new").click();
 		await inEditor(0);
 		equal((await tab.evaluate(() => editor.here.list())).length, 3, "projects before anything is done in it");

@@ -240,9 +240,10 @@ export default async function (page, check, { steps }) {
 		await pastes(`${SITE}/clip`, "Clip");
 		await page.press("Fetch", "#links");
 		await page.until(() => editor.report().clips === 1, "the video on the timeline", 15000);
-		await pastes(`${SITE}/clip`, "Clip");
+		await pastes(`${SITE}/long`, "Big: day?");
+		await window.locator('[name="to"]').fill("9");
 		await page.press("Fetch", "#links");
-		await page.until(() => [...document.querySelectorAll("#bin .tile")].filter((tile) => tile.textContent.includes("Clip")).length === 2, "the second one in the bin", 15000);
+		await arrived("Big_ day_ 0-9");
 		await page.wait(300);
 		equal((await page.report()).clips, 1, "clips: the second one waits in the bin");
 	});
