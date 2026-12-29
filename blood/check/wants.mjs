@@ -8,7 +8,7 @@ import { features } from "./features.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 /** The name of a thing as a field of the message, where it is another one. */
-const FIELD = { spoken: "words" };
+const FIELD = { spoken: "words", template_files: "template_file" };
 
 const wants = loadWants(root);
 const asked = [];

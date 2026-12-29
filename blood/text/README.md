@@ -38,7 +38,7 @@ Texts, their look, captions from the words of a recording, subtitle files and te
 | `text.templates` | `group` | The templates and their fields |
 | `text.template` | `template`, `start`, `duration`, `id`, `track`, fields | Places one, filled in |
 | `text.save_template` | `clips` or `clip`, `name`, `group`, `fields`, `id` | Keeps clips, or what is in a compound clip, as a template for every project. No step |
-| `text.forget_template` | `template` | Takes one of the person's own away |
+| `text.forget_template` | `template` | Takes one of the person's own away. One of a pack stays |
 | `text.fields` | `clip` | What a template says now |
 | `text.panel`, `text.press`, `text.typed` | see `contracts/features.md`, "A panel" | The Text tab. For the page, not for agents |
 | `text.fill` | `clip`, fields, `duration`, `fit` | Fills it in, makes it longer or shorter, lays it out again for another frame |
@@ -71,6 +71,22 @@ Different from the first editor: it hears the mix of the timeline, here each fil
 
 **Saved styles** are in the data of the project (`text.saved.NAME`, and `text.default` for the one new texts get), so they stay when a text goes. A project from before has them on its texts: they are read there, and the next save or forget brings them over. They are kept beside the projects too (`own.blood`, `"library"` in `wants.txt`), so every project offers them, and the chosen one is chosen in each that says nothing else. What a project has under a name counts there. Undo takes a style out of the project, not out of what is kept beside it; `text.forget` takes it out of both.
 
+**Packs** are folders a person puts beside the projects, `packs/<id>/`, with what somebody else made (`server/packs.js`):
+
+```
+packs/short-form/
+  pack.json                             {"name":"Short form"}; also description, version, author, license, homepage, retired
+  skills/hook/SKILL.md                  a text for agents, with "name" and "description" at its head
+  presets/bold.json                     {"name":"Bold","style":{"color":"#ffd60a"},"animation":{"in":{"type":"pop","duration":0.3}}}
+  templates/opener.bopcut-template.json a file of .library/templates as it is, and in templates/files/ the files it plays
+  fonts/pen.ttf                         .ttf, .otf, .woff, .woff2
+  sfx/, music/                          sounds, in folders too: sound.find has them under "library"
+```
+
+`<id>` is made of letters, digits, `.`, `_` and `-`. Nothing in a pack is run, links are not followed, and other files are only named. A pack counts at the next question, without a new start; the page asks again when a person comes back to its window. A damaged one is named by `agent.packs` with the reason, and nothing else waits for it. A person can't change a pack here: it goes with its folder.
+
+The server gives this package the styles as `"packs"`, apart from `"library"`, since what is in there is stored as the person's own. They are listed as `short-form: Bold` after the person's own, the templates as `short-form:opener`, the fonts by their family. A style that is saved under the name of a pack's is the person's copy and stands in its place. The looks have the names of settings that a saved style has; one that is none is left out.
+
 ## The Text tab
 
 `panel.blood` says what stands in it, `press.blood` what a press does: the step of a message, as a person's. In the bin: a text, a title, captions, styles, templates. In the settings, while a text is selected: its words, font, size, color, place, styles, how it comes and goes, and the rest behind "more". What changes the look of a caption changes all captions of its track, but those a person switched to "Change only this caption" (`text.alone` on the clip). "Add captions" reads `"words"`, the words of each file by the file's id, and `"heard"`. What is not heard yet comes back as `"needs":["heard"]` with `"hear"`, `"seconds"` and `"language"`, as from `text.hear`, and nothing changes. The page has the engine listen (`web/speech/README.md`) and sends the same press again, with the files that could not be heard in `"without"`. The panel has the spoken language (`text.language`) and, when a song or a second recording plays too, a switch for each file ("Listen to").
@@ -85,6 +101,7 @@ Different from the first editor: it hears the mix of the timeline, here each fil
 | A font that is not here is named, with what is drawn instead | `fonts_tests` |
 | Styles with a name | `style_tests` "a style by its name", "a look is saved under a name", "saved styles stay", "a style from before" |
 | Saved styles in every project | `own_tests` |
+| Styles, fonts and templates of packs: after the person's own, and never kept as theirs | `packs_tests`; on the disk `server/tests/packs.test.mjs` |
 | What a person set stays | `style_tests` "what a person set", "a person's own change"; `retime_tests` "captions that are locked"; `template_tests` "what a person filled in" |
 | Words to captions, breaks, the look for the frame | `caption_tests` "a recording is captioned", "without a style", "a caption has at most count words" |
 | Words of a trimmed or faster clip | `caption_tests` "times are seconds of the file" |
@@ -131,7 +148,7 @@ Not in this package:
 | Snap to words (#2265) | `timeline` has it (`snap.blood`) |
 | Turned text (#2261), how letters look | `picture` and the player |
 | A full disk (#2264) | The server saves |
-| Own templates | `mine_tests`. Open: pictures in them, the files of the first editor (`.bopcut-template.json`), those of packs, giving one to somebody as a file, and bringing clips up to date with a template that was saved again |
+| Own templates | `mine_tests`. Open: pictures in them, the files of the first editor (`.bopcut-template.json`), giving one to somebody as a file, and bringing clips up to date with a template that was saved again |
 | A size measured from the letters | No widths here: the size is worked out from the number of letters, and `fit.width` and `fit.lines` let the player make it fit |
 
 ## Where the rules are from

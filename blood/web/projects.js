@@ -118,17 +118,24 @@ async function takeFiles() {
 	if (!from) return;
 	const address = addressAt("media");
 	let files = [];
+	let shelf = [];
 	let isListed = false;
 	try {
 		const response = await fetch(address, { cache: "no-store" });
 		isListed = response.ok;
-		if (isListed) files = (await response.json()).files ?? [];
+		if (isListed) ({ files = [], fonts: shelf = [] } = await response.json());
 	} catch {
 		// The seat says that the server can't be reached.
 	}
 	if (from !== shared) return;
 	const gone = files.filter((file) => file.missing);
+	const urlOf = (id) => new URL(`${address}/${encodeURIComponent(id)}`, location.href).href;
 	if (isListed) {
+		shelf = shelf.map((font) => ({ ...font, url: `${urlOf(font.id)}?v=${encodeURIComponent(font.stamp)}` }));
+		if (JSON.stringify(shelf) !== JSON.stringify(media.shelf)) {
+			media.shelf = shelf;
+			media.changes++;
+		}
 		const there = new Map(files.filter((file) => !file.missing).map((file) => [file.id, file]));
 		const renamed = [];
 		for (const { info } of media.all())
@@ -161,7 +168,7 @@ async function takeFiles() {
 				light: !!small,
 				role,
 				font: kind === "font" ? { family, weight, italic } : undefined,
-				url: new URL(`${address}/${encodeURIComponent(id)}`, location.href).href,
+				url: urlOf(id),
 			})),
 	);
 }
@@ -376,6 +383,9 @@ function leave() {
 	shared = null;
 	setTrouble(null);
 }
+
+/** Asks the server again what files and fonts there are, where a server has the project. */
+export const lookAgain = () => void takeFiles();
 
 /** Calls `listener(got)` when an agent asks for what only an open page can do: `got` is the answer with its `needs`. */
 export function onAsked(listener) {

@@ -153,7 +153,7 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there:
         v.text("side", "")
         sheet.put("field", "saveTemplate", save, move v)
     }
-    for one in mine { sheet.button("template:${OWN}${one.id}", one.name, true) }
+    for one in mine { sheet.button("template:${whole_id(one)}", if one.pack.is_empty() { one.name.clone() } else { "${one.name} (${one.pack})" }, true) }
     for d in DESIGNS { sheet.button("template:${d.id}", sheet.say(titled(d.id.replace("-", " ")), design_label(d.id)), true) }
     if has {
         let fillers = sheet.say("Take out \"umm\"", "Buang kata \"eh\"")
@@ -164,6 +164,8 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there:
         sheet.button("forget:${one.name}", label, true)
     }
     for one in mine {
+        // A pack goes with its folder.
+        if !one.pack.is_empty() { continue }
         let label = sheet.say("Delete template ${one.name}", "Hapus template ${one.name}")
         sheet.button("forget-template:${OWN}${one.id}", label, true)
     }
@@ -381,7 +383,7 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, i
     let font = word_of(c, "fontFamily")
     let names = shelf_names(shelf)
     if !names.contains(font) { names.insert(0, font.clone()) catch { NotFound => {} } }
-    sheet.choice("font", sheet.say("Font", "Font"), font, [Item { key: name.clone(), en: name.clone(), id: name.clone() } for name in names], true)
+    sheet.choice("font", sheet.say("Font", "Font"), font, [Item { key: name.clone(), en: font_label(shelf, name), id: font_label(shelf, name) } for name in names], true)
     if !is_on_shelf(shelf, font) {
         let gone = if shelf.is_told { sheet.say("${font} is not here. This text is shown in ${PLAIN}.", "${font} tidak ada di sini. Teks ini tampil dengan ${PLAIN}.") } else { sheet.say("${font} does not come with the editor. Where it is missing, this text is shown in ${PLAIN}.", "${font} bukan font bawaan. Kalau tidak ada, teks ini tampil dengan ${PLAIN}.") }
         sheet.put("text", "fontGone", gone, with_side("quiet"))

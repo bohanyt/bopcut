@@ -7,13 +7,27 @@ priv const SHIPPED: [str; 10] = ["Anton", "Archivo Narrow", "Barlow Condensed", 
 priv const PLAIN: str = "Arial"
 
 /// The fonts that are here. `more` are those besides the ones of the editor, from `"fonts"` of the message: of the
-/// files a person brought, and in the page also of the computer. `is_told`: whether the message says it at all.
-priv struct Shelf { more: Vec<str>, is_told: bool }
+/// files a person brought and of packs, and in the page also of the computer. `is_told`: whether the message says it at
+/// all. `packs`: the families a pack brought, each with the name of its pack.
+priv struct Shelf { more: Vec<str>, is_told: bool, packs: Vec<(str, str)> }
 
 priv fn shelf_in(ask: std.json.DocNode) -> Shelf fails { Stop } {
     let read = feature.texts(ask, "fonts") catch { wrong => fail stop(wrong.why) }
     let is_told = read.is_some()
-    Shelf { more: read ?? [], is_told }
+    let packs: Vec<(str, str)> = []
+    if ask.get("packs") is .Some(given) {
+        if given.get("fonts") is .Some(fonts) && fonts.is_object() {
+            let each = fonts.fields()
+            while each.next(fonts) is .Some(x) { packs.push(("${x.key_str()}", "${x.value.as_str() ?? ""}")) }
+        }
+    }
+    Shelf { more: read ?? [], is_told, packs }
+}
+
+/// What a person reads for a family: one of a pack has the pack's name after it.
+priv fn font_label(s: Shelf, family: str) -> str {
+    for one in s.packs { if one.0.lower() == family.lower() { return "${family} (${one.1})" } }
+    family.clone()
 }
 
 /// All of them by name: a person's own first, then those of the editor.

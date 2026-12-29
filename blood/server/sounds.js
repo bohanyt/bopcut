@@ -9,7 +9,7 @@
 //   <root>/.library/effects/openverse/Movie boom.flac.json    { source, ref, credit }
 //
 // Folders of the person's own: BLOOD_SOUND_DIRS and BLOOD_MUSIC_DIRS, more than one as in PATH. Files in
-// them are taken as they are; a fetched effect gets its peak at -1 dB, a fetched song -16 LUFS.
+// them are taken as they are, and so are the sounds of packs (packs.js); a fetched effect gets its peak at -1 dB, a fetched song -16 LUFS.
 
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -60,12 +60,13 @@ export class Sounds {
 	#running = new Set();
 
 	/**
-	 * `root` is the folder of the projects, `links` fetches songs (links.js). `dirs` are the person's own folders,
+	 * `root` is the folder of the projects, `links` fetches songs (links.js), `packs` has those of packs. `dirs` are the person's own folders,
 	 * `{ effect: [], music: [] }`. `sites`, `lookup` and `anywhere` are for the checks.
 	 */
 	constructor({
 		root,
 		links = null,
+		packs = null,
 		dirs = { effect: dirsOf(process.env.BLOOD_SOUND_DIRS), music: dirsOf(process.env.BLOOD_MUSIC_DIRS) },
 		ffmpeg = process.env.BLOOD_FFMPEG || "ffmpeg",
 		sites = SITES,
@@ -73,7 +74,7 @@ export class Sounds {
 		anywhere = false,
 	}) {
 		this.root = root.replace(/[\\/]+$/, "");
-		Object.assign(this, { links, dirs, ffmpeg, sites, lookup, anywhere });
+		Object.assign(this, { links, packs, dirs, ffmpeg, sites, lookup, anywhere });
 	}
 
 	close() {
@@ -122,6 +123,11 @@ export class Sounds {
 		const wanted = wordsIn(query);
 		const out = [];
 		let left = ENTRIES;
+		const take = (path, inside, file, more) => {
+			const name = file.slice(0, -extname(file).length);
+			const all = plain([...inside, name].join(" "));
+			if (wanted.every((word) => all.includes(word))) out.push({ inName: wanted.every((word) => plain(name).includes(word)), path, name: short(name), tags: inside.map(short), ...more });
+		};
 		const look = async (at, dir, inside, deep) => {
 			const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
 			entries.sort((a, b) => (a.name < b.name ? -1 : 1));
@@ -130,19 +136,17 @@ export class Sounds {
 				if (one.name.startsWith(".")) continue;
 				const path = [...inside, one.name];
 				if (one.isDirectory() && deep < DEEP) await look(at, `${dir}/${one.name}`, path, deep + 1);
-				if (!one.isFile() || !HEARD.test(one.name)) continue;
-				const name = one.name.slice(0, -extname(one.name).length);
-				const all = plain([...inside, name].join(" "));
-				if (!wanted.every((word) => all.includes(word))) continue;
-				out.push({ inName: wanted.every((word) => plain(name).includes(word)), path: `${dir}/${one.name}`, ref: `${at}/${path.join("/")}`, name: short(name), tags: inside.map(short) });
+				if (one.isFile() && HEARD.test(one.name)) take(`${dir}/${one.name}`, inside, one.name, { ref: `${at}/${path.join("/")}` });
 			}
 		};
 		for (const [at, dir] of this.#own(kind).entries()) await look(at, dir, [], 0);
+		for (const { id, inside, pack, path } of this.packs?.sounds(kind) ?? []) take(path, inside.split("/").slice(0, -1), basename(inside), { ref: `pack~${id}/${inside}`, pack });
 		// Those with the words in their name first, when there are too many.
 		out.sort((a, b) => b.inName - a.inName);
 		return Promise.all(
 			out.slice(0, MOST).map(async ({ path, inName: _, ...one }) => {
-				const { credit = {} } = await this.#beside(path);
+				// Beside a sound of a pack lies nothing that is read.
+				const { credit = {} } = one.pack ? {} : await this.#beside(path);
 				return { ...one, by: credit.by, page: credit.page, licence: credit.licence, licenceUrl: credit.licenceUrl };
 			}),
 		);
@@ -157,8 +161,12 @@ export class Sounds {
 		}
 	}
 
-	/** Where a file of the library really is. Never outside the person's folders. */
+	/** Where a file of the library really is. Never outside the person's folders, and of a pack only what it lists. */
 	async #inLibrary(kind, ref) {
+		if (ref.startsWith("pack~")) {
+			const found = this.packs?.sounds(kind).find(({ id, inside }) => ref === `pack~${id}/${inside}`);
+			if (found) return found.path;
+		}
 		const [, at, inside] = /^(\d{1,3})\/(.+)$/.exec(ref) ?? [];
 		const dir = this.#own(kind)[Number(at)];
 		const gone = () => new Refusal("gone", "This sound is not in the library any more. Look for it again.");
@@ -267,7 +275,7 @@ export class Sounds {
 		if (!SOURCES[kind]?.includes(source)) throw cant(`There is no source "${String(source).slice(0, 40)}" for this. There are: ${SOURCES[kind].join(", ")}.`);
 		if (source === "library") {
 			const path = await this.#inLibrary(kind, ref);
-			return { path, name: basename(path, extname(path)), credit: (await this.#beside(path)).credit };
+			return { path, name: basename(path, extname(path)), credit: ref.startsWith("pack~") ? undefined : (await this.#beside(path)).credit };
 		}
 		const folder = `${this.root}/.library/${FOLDERS[kind]}/${source}`;
 		for (const one of await readdir(folder).catch(() => [])) {

@@ -219,6 +219,7 @@ priv fn list_styles(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     let v = feature.Values.new()
     let there = wardrobe(ask, p)
     v.json("saved", "[${std.text.join([feature.quoted(x.name) for x in there.saved], ",")}]")
+    if !there.packs.is_empty() { v.json("packs", "[${std.text.join([feature.quoted(x.name) for x in there.packs], ",")}]") }
     v.json("starters", "[${std.text.join([feature.quoted(titled(n)) for n in STARTERS], ",")}]")
     if chosen_of(there) is .Some(name) { v.text("default", name) }
     let shelf = shelf_in(ask)?
@@ -290,9 +291,11 @@ priv fn brought_over(p: project.Project, but: str) -> Vec<project.Edit> {
 /// Takes a saved style away. The texts that have its look keep it.
 priv fn forget_style(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
     check_names(ask, "name", false)?
-    let names: Vec<str> = [x.name.clone() for x in wardrobe(ask, p).saved]
+    let there = wardrobe(ask, p)
+    let names: Vec<str> = [x.name.clone() for x in there.saved]
     let have = if names.is_empty() { "There are no saved styles: text.save makes one." } else { "Send one of: ${std.text.join(names, ", ")}." }
     let name = field_text(ask, "name")? ?? fail stop("\"name\" is missing. ${have}")
+    if there.packs.any({ x => x.name == name }) { fail stop("\"${name}\" is of a pack and stays. ${have}") }
     if !names.contains(name) { fail stop("There is no saved style \"${name}\". ${have}") }
     let edits: Vec<project.Edit> = []
     if saved_names(p).contains(name) {

@@ -1,9 +1,9 @@
 // What the messages of the panels need from outside the project, for `Editor.learn` in editor/wants.blood: the
 // files, the date, and the words somebody speaks.
 import { onFrame, onMade, onStartedAgain, send, tell } from "./bridge.js";
-import { fonts } from "./fonts/fonts.js";
+import { fonts, PLAIN } from "./fonts/fonts.js";
 import { media, SECOND } from "./media.js";
-import { giveBack, givenBy } from "./projects.js";
+import { giveBack, givenBy, lookAgain } from "./projects.js";
 
 /** The messages that want the words of every file. The server has them. */
 const WORDS = new Set(["text.press", "moments.press", "moments.typed"]);
@@ -45,6 +45,8 @@ function keepFor(field, value, by = send) {
 async function askKept() {
 	const { fields } = await givenBy("text.panel");
 	if (fields.library) keepFor("library.text", fields.library);
+	// The styles of packs. When the last one is gone, that is said too.
+	if (fields.packs || keeping.has("packs")) keepFor("packs", fields.packs ?? {});
 	if (fields.templates) keepFor("templates", fields.templates);
 	const { fields: more } = await givenBy("cutout.panel");
 	if (more.tools) keepFor("tools", more.tools);
@@ -69,6 +71,12 @@ export function tellFiles() {
 		for (const [field, value] of lasting) know(field, value);
 		for (const [field, value] of keeping) know(field, value);
 	});
+	// A person who comes back may have put a pack there meanwhile, or changed one.
+	window.addEventListener("focus", () => {
+		if (opened < 0) return;
+		askAgain();
+		lookAgain();
+	});
 	onFrame(({ state }) => {
 		if (state.opened !== opened) {
 			opened = state.opened;
@@ -85,7 +93,10 @@ export function tellFiles() {
 		setTimeout(() => {
 			const files = fileList();
 			know("files", files.filter((file) => file.width).map(({ id, width, height }) => ({ id, width, height })));
-			fonts.own(media.all().filter(({ font }) => font).map(({ info, font, url }) => ({ id: info.id, ...font, url })));
+			const own = media.all().filter(({ font }) => font).map(({ info, font, url }) => ({ id: info.id, ...font, url }));
+			// A pack takes no place of a font that is here already.
+			const taken = new Set([...own.map(({ family }) => family), ...fonts.shipped, PLAIN].map((family) => String(family).toLowerCase()));
+			fonts.own([...own, ...media.shelf.filter(({ family }) => !taken.has(family.toLowerCase()))]);
 			know("fonts", fonts.here());
 			know("media", files, send);
 		});
@@ -117,8 +128,8 @@ export async function panelDid(what) {
 	if (what.does === "press") know("now", new Date().toISOString());
 	const message = `${what.feature}.${what.does}`;
 	if (WORDS.has(message)) {
-		// One of the person's own templates comes whole, for this press alone.
-		const own = message === "text.press" && /(^|:)own:/.test(what.key) ? { key: what.key } : {};
+		// One of the person's own templates, or of a pack ("template:short-form:opener"), comes whole, for this press alone.
+		const own = message === "text.press" && /^(forget-)?template:.+:/.test(what.key) ? { key: what.key } : {};
 		const given = await givenBy(message, own).catch(() => null);
 		for (const field of ["words", "heard", "loud", "chat"]) if (given?.fields[field]) know(field, given.fields[field]);
 		if (given?.fields.library) keepFor(`library.${what.feature}`, given.fields.library);
