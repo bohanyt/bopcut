@@ -429,7 +429,7 @@ test "several photos in one message play one after the other, and a short video 
     let files = r#""files":[{"id":"a","kind":"image","width":1600,"height":1200},{"id":"v","kind":"video","length":1.5,"width":1920,"height":1080},{"id":"b","kind":"image","width":1200,"height":1600},{"id":"song","kind":"audio","length":9}]"#
     let end = "}"
     assert send(mut c, "place", "{\"media\":[\"a\",\"v\",\"b\"],\"duration\":2,\"fill\":true,\"id\":\"p\",${files}${end}") == r#"ok {"clips":"p-1,p-2,p-3","at":"0-2, 2-3.5, 3.5-5.5"}"#
-    assert line_of(c.project, "p-1").starts_with("p-1 image 0-2 of a") && line_of(c.project, "p-3").contains("fills the frame")
+    assert line_of(c.project, "p-1").starts_with("p-1 image 0-2 of a") && line_of(c.project, "p-3").starts_with("p-3 image 3.5-5.5 of b")
     let _ = try c.undo(.Strict)
     assert project.save(c.project) == before
     assert send(mut c, "place", "{\"media\":[\"a\",\"b\"],${files}${end}").starts_with("\"duration\" is missing.")

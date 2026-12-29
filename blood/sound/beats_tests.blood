@@ -136,6 +136,13 @@ test "a video shows from the same moment as before, at its speed" {
     assert sec(clip.trim_start) == "1" && sec(clip.trim_end) == "4"
 }
 
+test "the last clip ends with the song, where the next beat would be" {
+    let four = three()
+    four.push(picture_from("d", 15.0, 5.0))
+    let c = over_song(move four, 0.0, 7.25)
+    assert send(mut c, "cut_to_beats", r#"{"every":4}"#) == r#"ok {"on":4,"end":7.267}"# && spans(c.project, "main") == "a 0-1.267, b 1.267-3.267, c 3.267-5.267, d 5.267-7.267"
+}
+
 test "past the end of the music and before it, clips keep their length" {
     let c = over_song(three(), 0.0, 1.0)
     let _ = send(mut c, "cut_to_beats", "{}")
