@@ -96,6 +96,7 @@ export class Videos {
 	begin() {
 		this.#counts.clear();
 		this.#firsts.clear();
+		this.late = 0;
 		if (this.#follows.size > 200) this.#follows.clear();
 		this.#pass++;
 		this.#thin(2);
@@ -154,8 +155,13 @@ export class Videos {
 		const key = this.#sharedBy(`${clip}|${media}|${nth}`, `${media}|${t}`);
 		const file = this.#file(media);
 		const light = this.#lightFor(file);
-		if (light) return this.#either(key, file, light, t);
+		if (light) {
+			const source = this.#either(key, file, light, t);
+			if (!source && file.state !== "broken") this.late++;
+			return source;
+		}
 		const reader = this.#ask(key, file, t);
+		if (!reader.source.image && file.state !== "broken" && reader.badUntil === null) this.late++;
 		if (this.#exact) {
 			if (reader.exactFor === t) return reader.source.image ? reader.source : null;
 			this.#await(reader);
@@ -200,6 +206,9 @@ export class Videos {
 		light.input?.dispose();
 		if (this.#files.get(lightOf(light.name)) === light) this.#files.delete(lightOf(light.name));
 	}
+
+	/** Clips of the picture that is made now whose video has no frame yet, though it can come. */
+	late = 0;
 
 	/** Whose decoder shows a clip: its own, or that of the clip before it that shows the same moment (`now`) of the file. */
 	#sharedBy(key, now) {

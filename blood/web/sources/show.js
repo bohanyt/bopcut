@@ -24,6 +24,8 @@ const SECOND = 120000;
 /** While it plays, the clips that begin within so many seconds are opened; it looks for them this often. */
 const SOON = 0.8;
 const LOOK = 0.1;
+/** So many milliseconds a picture stays when the one after it lacks a video. */
+const HOLD = 700;
 /** So many milliseconds after its last picture a film that stands still lets go of what that does not need. */
 const REST = 1000;
 /** Milliseconds after a jump until the picture counts as standing still: a light copy gives way to the file then. */
@@ -187,6 +189,8 @@ export class Show {
 	#sounds;
 	#room;
 	#ahead;
+	/** Since when the picture before a cut stays, for want of the video after it. */
+	#heldFrom = null;
 	#aheadReader = new Reader();
 	#made;
 	#seconds = 0;
@@ -582,8 +586,18 @@ export class Show {
 		}
 		const isNew = filled(film, this.#room, framesAt(film, tickOf(film, this.#seconds)));
 		if (isNew === null || (!isNew && !always && !this.#stale)) return false;
+		this.#player.prepare(film.wasm.memory.buffer, this.#room.at);
+		// At a cut to a video that is not decoded yet the picture before it stays: a black one in between is a flash.
+		if (!this.playing || !this.#sources.videos.late) this.#heldFrom = null;
+		else {
+			this.#heldFrom ??= performance.now();
+			if (performance.now() - this.#heldFrom < HOLD) {
+				this.#stale = true;
+				return false;
+			}
+		}
 		this.#stale = false;
-		this.#player.show(film.wasm.memory.buffer, this.#room.at, this.#context.getCurrentTexture());
+		this.#player.again(this.#context.getCurrentTexture());
 		this.#told({ kind: "picture", seconds: this.#seconds });
 		clearTimeout(this.#rests);
 		if (!this.playing) this.#rest();
