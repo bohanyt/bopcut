@@ -236,7 +236,9 @@ fn Editor.undo(mut s: Editor) {
     s.leave_note()
     s.note = ""
     s.renaming = .None
+    let was = s.work.project.current_scene.clone()
     s.undo_step() catch { why => { s.note = why.message(); return } }
+    s.follow_cut(was)
 }
 
 fn Editor.redo(mut s: Editor) {
@@ -244,7 +246,9 @@ fn Editor.redo(mut s: Editor) {
     s.leave_note()
     s.note = ""
     s.renaming = .None
+    let was = s.work.project.current_scene.clone()
     s.redo_step() catch { why => { s.note = why.message(); return } }
+    s.follow_cut(was)
 }
 
 /// The selected clip, when it is only one.

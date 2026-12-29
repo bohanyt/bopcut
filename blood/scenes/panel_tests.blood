@@ -39,6 +39,8 @@ test "the tab lists the cuts, and what the open one can be" {
     assert cut.starts_with("|text cuts=title|button open:s=|button open:cut1=now|") && cut.contains("|button delete=|")
     // The one that is open already.
     assert push(mut c, "open:cut1") == ""
+    // The page can be in another cut than the project has open.
+    assert send(mut c, "press", r#"{"place":"bin","scene":"s","at":0,"key":"open:cut1"}"#).contains("cut1") && c.project.current_scene == "cut1"
 }
 
 test "each press is one step of a person, and undo gives the bytes of before" {

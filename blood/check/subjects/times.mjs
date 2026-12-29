@@ -270,6 +270,35 @@ export default async function (page, check) {
 		equal((await byName()).Three.start, (await byName()).One.duration, "the last clip after deleting the one before it");
 	});
 
+	await check("every piece in view is a clip for a screen reader, and one out of view is not", async () => {
+		await page.openProject(
+			simple([clip("a", "Long", video("m1"), 0, 9000)], [track("t", "Texts", "text", [clip("x", "Line", TEXT, 3000, 2000, { params: { content: "Line" } })])]),
+		);
+		await page.key("Shift+z");
+		const spans = async (name) => (await page.clips(name)).map((says) => says.slice(name.length + 2)).join(" | ");
+		const whole = await spans("Long");
+		for (const at of [2500, 5000]) {
+			await page.seek(at);
+			await page.key("Escape");
+			await page.key("s");
+			await page.wait();
+		}
+		const { scroll, down } = await tab.evaluate(() => editor.report());
+		const said = await page.clips("Long");
+		equal((await main()).length, 3, "pieces in the project");
+		if (said.length !== 3) throw Error(`${said.length} pieces: ${said.join(" | ")}; before: ${whole}; scroll ${scroll}, down ${down}`);
+		await page.seek(3500);
+		equal((await page.clips("Line")).length, 1, "the text at 3 to 5 s, with the playhead at 3.5 s");
+		// Closer in, the first piece leaves the window, and the list with it.
+		for (let i = 0; i < 12 && (await page.clips("Long")).length === 3; i++) await page.key("=");
+		const near = await page.clips("Long");
+		await page.look("pieces-near");
+		if (near.length >= 3) throw Error("the first piece never left");
+		await page.key("Shift+z");
+		equal((await page.clips("Long")).length, 3, "pieces with all in view again");
+		return `whole: ${said.join(" | ")}; near: ${near.join(" | ")}`;
+	});
+
 	await check("equals and minus zoom the timeline and Shift+z fits it", async () => {
 		await page.openProject(THREE);
 		await page.readZoom();

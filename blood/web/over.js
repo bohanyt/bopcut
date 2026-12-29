@@ -27,11 +27,17 @@ const SHAPES = {
 const shape = draw("polygon", { class: "shape" });
 const box = draw("polygon", { class: "box", tabindex: 0, role: "group" });
 const handles = HANDLES.map(() => draw("circle", { class: "handle", r: 5 }));
-layer.append(outline, box, shape, ...handles);
+/** The boxes of the other areas on the page. */
+const others = draw("g");
+layer.append(outline, others, box, shape, ...handles);
 layer.style.display = "none";
 
-/** The part "area" that is on the page: `{ element, clip, now(), hold(rect), settle(rect), label, turn?, loose?, shape? }`. */
+/** The parts "area" that are on the page: `{ element, clip, now(), hold(rect), settle(rect), label, turn?, loose?, shape? }`. */
+const areas = new Set();
+/** The one of them that has the handles: the first, until one more comes or another is pressed. */
 let area = null;
+/** Whether `area` was there at the last frame. */
+let laid = false;
 /** The press that waits for a click: `{ element, clip, color, done(text), ends() }`. */
 let picking = null;
 /** While the box is dragged: what is held and where it was. */
@@ -58,7 +64,18 @@ export function setChanging(now) {
 
 /** The box of an area is there as long as its element is on the page. */
 export function showArea(given) {
-	if (!area || !isShown(area.element) || area.element === given.element) area = given;
+	if (areas.has(given) || !isShown(given.element)) return;
+	areas.add(given);
+	if (drag || !(laid || !area || !isShown(area.element))) return;
+	area = given;
+	laid = false;
+}
+
+/** Leaves out what went from the page. */
+function dropGone() {
+	for (const one of areas) if (!isShown(one.element)) areas.delete(one);
+	if (area && !areas.has(area)) area = areas.values().next().value ?? null;
+	laid = !!area;
 }
 
 export function pick(given) {
@@ -89,7 +106,7 @@ export function drawOver() {
 
 function layOver() {
 	if (picking && !isShown(picking.element)) return stopPicking();
-	if (area && !isShown(area.element)) area = null;
+	dropGone();
 	const one = picking ?? area;
 	const preview = one && document.getElementById("preview")?.getBoundingClientRect();
 	const place = preview?.width > 0 && !covered ? placeOf(one.clip) : null;
@@ -107,6 +124,7 @@ function layOver() {
 	outline.setAttribute("points", written([[0, 0], [1, 0], [1, 1], [0, 1]]));
 	box.style.display = picking ? "none" : "";
 	for (const handle of handles) handle.style.display = picking ? "none" : "";
+	layOthers(written);
 	const inside = picking ? null : SHAPES[area.shape];
 	shape.style.display = inside ? "" : "none";
 	if (picking) return;
@@ -120,6 +138,18 @@ function layOver() {
 		const [cx, cy] = on(...at(side));
 		handles[i].setAttribute("cx", cx.toFixed(1));
 		handles[i].setAttribute("cy", cy.toFixed(1));
+	});
+}
+
+/** The boxes without handles. A press on one takes it. */
+function layOthers(written) {
+	const rest = picking ? [] : [...areas].filter((one) => one !== area && one.clip === area.clip);
+	while (others.childNodes.length > rest.length) others.lastChild.remove();
+	rest.forEach((one, i) => {
+		const made = others.childNodes[i] ?? others.appendChild(draw("polygon", { class: "other" }));
+		made.area = one;
+		const how = { size: placeOf(one.clip)?.size, turn: one.turn };
+		made.setAttribute("points", written([[-1, -1], [1, -1], [1, 1], [-1, 1]].map((spot) => inBox(one.now(), spot, how))));
 	});
 }
 
@@ -138,8 +168,13 @@ layer.addEventListener("pointerdown", (event) => {
 	event.stopPropagation();
 	if (picking) return void take(event);
 	if (!area) return;
+	const other = event.target.area;
+	if (other) {
+		area = other;
+		drawOver();
+	}
 	const handle = handles.indexOf(event.target);
-	if (handle < 0 && event.target !== box) return;
+	if (handle < 0 && event.target !== box && !other) return;
 	const start = under(event, area.clip);
 	if (!start) return;
 	box.focus({ preventScroll: true });

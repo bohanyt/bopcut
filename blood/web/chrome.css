@@ -223,6 +223,7 @@ body:has(:is(#trimmer, #halves):not([hidden])) #handles { visibility: hidden; }
 #over.picks .outline { fill: transparent; stroke: #fff; stroke-width: 1; stroke-dasharray: 5 4; pointer-events: all; cursor: crosshair; }
 #over .box { fill: rgb(255 255 255 / 0.08); stroke: #fff; stroke-width: 1.5; paint-order: stroke; pointer-events: all; cursor: move; outline: none; filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.8)); }
 #over .box:focus-visible { stroke: var(--accent); }
+#over .other { fill: transparent; stroke: #fff; stroke-width: 1; stroke-dasharray: 4 3; pointer-events: all; cursor: move; filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.8)); }
 #over .shape { fill: none; stroke: #fff; stroke-width: 1.5; }
 #over .box:has(+ .shape:not([style*="none"])) { stroke-width: 1; stroke-dasharray: 4 3; }
 #over .handle { fill: #fff; stroke: rgb(0 0 0 / 0.55); stroke-width: 1; pointer-events: all; cursor: crosshair; }

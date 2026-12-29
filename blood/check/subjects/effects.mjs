@@ -335,13 +335,50 @@ export default async function (page, check) {
 		await tab.evaluate(() => document.querySelector('#settings [data-key="erase"]')?.click());
 		await page.wait();
 		if (!(await one("c1")).effects?.some((e) => e.type === "erase")) throw Error("no erase");
-		const [p0, p1] = [await share([0.15, 0.2]), await share([0.55, 0.5])];
-		await drag(p0, p1);
-		const box = (await one("c1")).effects.find((e) => e.type === "erase").params;
-		if (!(box.width > 0.15 && box.height > 0.1)) throw Error(`box ${JSON.stringify(box)}`);
-		await tab.evaluate(() => document.querySelector('#settings [data-key^="drop:"]')?.click());
-		await page.wait();
-		equal((await one("c1")).effects?.some((e) => e.type === "erase") ?? false, false, "erase removed");
+		const boxes = async () => (await one("c1")).effects.filter((e) => e.type === "erase").map(({ params }) => [params.x, params.y, params.width, params.height]);
+		const middle = async (locator) => {
+			await locator.waitFor({ timeout: 8000 });
+			const { x, y, width, height } = await locator.boundingBox();
+			return [x + width / 2, y + height / 2];
+		};
+		const by = ([x, y], right, down) => [x + right, y + down];
+		const box = tab.locator("#over polygon.box");
+		const other = tab.locator("#over polygon.other");
+		const at = await middle(box);
+		await drag(at, by(at, 60, 25));
+		const [moved] = await boxes();
+		if (!(moved[0] > 0.52 && moved[1] > 0.52)) throw Error(`the box is at ${moved}`);
+		near(moved[2], 0.2, 0.001, "its width after a drag");
+		await page.look("erase-moved");
+		await page.key("Control+z");
+		near((await boxes())[0][0], 0.5, 0.001, "its middle after one undo");
+		await page.key("Control+Shift+z");
+		// A corner makes it larger.
+		const { x, y, width, height } = await box.boundingBox();
+		await drag([x + width, y + height], [x + width + 30, y + height + 15]);
+		const [large] = await boxes();
+		if (!(large[2] > 0.22 && large[3] > 0.22)) throw Error(`the box is ${large}`);
+		// The one that comes next has the handles, and the first is still within reach.
+		await tab.evaluate(() => document.querySelector('#settings [data-key="erase"]').click());
+		await page.wait(300);
+		equal((await boxes()).length, 2, "boxes");
+		const second = await middle(box);
+		await drag(second, by(second, -90, -40));
+		const both = await boxes();
+		equal(String(both[0]), String(large), "the first box, while the second is dragged");
+		if (!(both[1][0] < 0.45)) throw Error(`the second box is at ${both[1]}`);
+		await page.look("erase-two");
+		const first = await middle(other);
+		await drag(first, by(first, 20, 10));
+		const last = await boxes();
+		if (!(last[0][0] > large[0] + 0.01)) throw Error(`the first box is at ${last[0]}, and was at ${large}`);
+		equal(String(last[1]), String(both[1]), "the second box, while the first is dragged");
+		for (let left = 1; left >= 0; left--) {
+			await tab.evaluate(() => document.querySelector('#settings [data-key^="drop:"]')?.click());
+			await page.wait(250);
+			equal((await one("c1")).effects?.filter((e) => e.type === "erase").length ?? 0, left, "boxes left");
+		}
+		equal(await box.isVisible(), false, "a box over the preview");
 		await page.key("Control+z");
 	});
 
