@@ -200,6 +200,28 @@ priv fn find_ends(s: project.Scene, look: Look, mut out: Vec<Finding>) {
         let say = "Nothing shows or plays from ${sec(quiet)} s to the end at ${sec(look.part.to)} s. Export with \"to\":${sec(quiet)}, or take the hidden or muted clips there away."
         out.push(Finding { kind: "empty-end", from: quiet, to: look.part.to, clip: "", say })
     }
+    find_silent_end(s, look, last, mut out)
+}
+
+/// So long do pictures go on after a sound under all of them before it is told, and so long is a sound that counts.
+priv const SILENT: f64 = 2.0
+priv const UNDER_ALL: f64 = 5.0
+
+/// Pictures that go on after the music under them is over, with nothing else to hear. `last` is where the last picture ends.
+priv fn find_silent_end(s: project.Scene, look: Look, last: tempo.Time, mut out: Vec<Finding>) {
+    let over = look.part.from
+    let under: Option<str> = .None
+    for x in look.heard {
+        let end = x.start.add(x.duration).min(look.part.to)
+        if end <= over { continue }
+        over = end
+        let is_under = is_only_sound(s, x) && end.sub(x.start).to_seconds() >= UNDER_ALL && x.start.sub(look.part.from).to_seconds() < 1.0
+        under = if is_under { .Some(x.clip.clone()) } else { .None }
+    }
+    let clip = under ?? return
+    if last.sub(over).to_seconds() < SILENT { return }
+    let say = "\"${clip}\" is over at ${sec(over)} s, and the pictures go on without a sound to ${sec(last)} s. End them there, make it longer, or leave it if that is meant."
+    out.push(Finding { kind: "silent-end", from: over, to: last, clip, say })
 }
 
 /// Holes between the clips of the main track, and clips and holes so short that they flash.
