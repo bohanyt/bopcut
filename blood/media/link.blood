@@ -213,7 +213,7 @@ priv fn fetched(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } 
 }
 
 /// What a link is, without fetching it. The server puts what the site says into `"link"`. For a page (`"person"`) the
-/// title, who made it and what a running stream can give are values of their own.
+/// title, who made it, what a running stream can give and whether there are captions are values of their own.
 priv fn about_link(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
     let site = ask.get("link") ?? return feature.refuses(NO_LINK)
     let title = feature.text(site, "title")? ?? ""
@@ -237,6 +237,7 @@ priv fn about_link(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong
         let whole = if long > LONGEST { " Fetch a part of it with \"start\" and \"end\", ${clock(LONGEST)} at most." } else { "" }
         lines.push("${feature.quoted(title)}${by}${length}.${whole}")
         let captions: Vec<str> = feature.texts(site, "captions")? ?? []
+        if person { v.flag("captions", !captions.is_empty()) }
         lines.push(if captions.is_empty() { "No captions: what is said is not known." } else { "Captions: ${std.text.join(captions, ", ")}. media.said with this \"url\" shows what is said, \"find\" looks for words." })
     }
     .Says { values: v.done(), text: std.text.join(lines, "\n") }

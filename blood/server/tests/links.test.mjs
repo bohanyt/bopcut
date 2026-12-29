@@ -335,6 +335,8 @@ test("videos by words: what they are and where, and nothing is fetched", TIME, a
 	const web = await serve(rooms, { also: [mediaHandler(agents)] });
 	t.after(() => web.close());
 	const got = await (await fetch(`${web.at}/media/film`, { method: "POST", body: JSON.stringify({ do: "search", query: "rain", person: true }) })).json();
+	const said = await (await fetch(`${web.at}/media/film`, { method: "POST", body: JSON.stringify({ do: "said", url: `${SITE}/long`, person: true }) })).json();
+	assert.deepEqual(said, { ok: true, lines: 2, said: [[1, 3, "The big goal"], [9, 10, "id-orig"]] }, "all that is said, for a page to pick from");
 	assert.deepEqual(got.finding.results[0], { url: `${SITE}/song`, name: "Rain song", seconds: 2, by: "Ann", views: 1200, preview: "https://videos.test/small.jpg" });
 });
 
