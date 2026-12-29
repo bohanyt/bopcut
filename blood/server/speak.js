@@ -25,6 +25,8 @@ import { Refusal } from "./refusal.js";
 
 /** The most characters at once. */
 export const LONGEST_TEXT = 5000;
+/** How long a text is, counted as the rules do (sound/speak.blood): an emoji is one. */
+export const lengthOf = (text) => [...text].length;
 /** So long one text may take, and the question which voices there are, in milliseconds. */
 const PATIENCE = 600_000;
 const ASKING = 30_000;
@@ -217,7 +219,7 @@ export class Speaker {
 	 */
 	async speak(text, asked, to, { signal } = {}) {
 		if (typeof text !== "string" || !text.trim()) throw new Refusal("call", '"text" is missing: the words to say.');
-		if (text.length > LONGEST_TEXT) throw new Refusal("call", `At most ${LONGEST_TEXT} characters are spoken at once, and these are ${text.length}. Send them in parts.`);
+		if (lengthOf(text) > LONGEST_TEXT) throw new Refusal("call", `At most ${LONGEST_TEXT} characters are spoken at once, and these are ${lengthOf(text)}. Send them in parts.`);
 		const wish = await this.wish(asked);
 		const late = AbortSignal.timeout(this.patience);
 		const ends = signal ? AbortSignal.any([signal, late]) : late;

@@ -138,7 +138,7 @@ priv fn is_staged_alike(c: project.Clip, size: project.Size, canvas: project.Siz
     own.part == as_one.part && abs(a.left - b.left) + abs(a.top - b.top) + abs(a.right - b.right) + abs(a.bottom - b.bottom) < 0.001
 }
 
-priv fn is_as_large(a: project.Clip, b: project.Clip, key: str) -> bool { abs((a.params.number(key) ?? 1.0) - (b.params.number(key) ?? 1.0)) < 0.001 }
+priv fn is_as_large(a: project.Clip, b: project.Clip, key: str) -> bool { abs(abs(a.params.number(key) ?? 1.0) - abs(b.params.number(key) ?? 1.0)) < 0.001 }
 
 priv fn is_placed_by_hand(c: project.Clip) -> bool {
     for name in ["positionX", "positionY", "scaleX", "scaleY"] {

@@ -169,3 +169,48 @@ test "where no face can be followed" {
     let _ = send(mut c, "attach", r#"{"clip":"clip","to":"box"}"#)
     assert send(mut c, "face", r#"{"clip":"clip","seen":[0.5,0.5],"alone":true}"#).starts_with("\"clip\" goes with another clip.")
 }
+
+test "a mirrored clip stays mirrored when the face is followed" {
+    let c = alone()
+    let _ = send(mut c, "mirror", r#"{"clip":"clip"}"#)
+    assert number(c, "clip", "transform.scaleX") < 0.0
+    let way = nose_rows(5.0, 41) { t => (0.3, 0.5) }
+    let _ = send(mut c, "face", "{\"clip\":\"clip\",\"alone\":true,\"path\":[${way}]}")
+    assert number(c, "clip", "transform.scaleX") < 0.0
+    for t in [0.0f64, 1.0, 2.0] { assert abs(spot(c, "clip", (0.3, 0.5), t).0) < 2.0 }
+}
+
+test "the same face message with the same path twice gives the same clip" {
+    let c = alone()
+    let way = nose_rows(5.0, 41) { t => (0.3 + t / 10.0, 0.5) }
+    let line = "{\"clip\":\"clip\",\"alone\":true,\"path\":[${way}]}"
+    let before = project.save(c.project)
+    let _ = send(mut c, "face", line)
+    let mid = project.save(c.project)
+    let _ = send(mut c, "face", line)
+    assert project.save(c.project) == mid
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
+test "a clip at double speed keeps the nose in the middle on the timeline" {
+    let p = film()
+    p.scenes[0].tracks.main.clips[0].retime = .Some(project.Retime { rate: 2.0 })
+    let c = project.Client.alone(p)
+    let way = nose_rows(5.0, 41) { t => (0.3 + t / 10.0, 0.5) }
+    let _ = send(mut c, "face", "{\"clip\":\"clip\",\"alone\":true,\"path\":[${way}]}")
+    for t in [0.0f64, 0.5, 1.0, 1.5] {
+        let file = timeline.file_time(clip(c, "clip"), seconds(t)).to_seconds() - 5.0
+        assert abs(spot(c, "clip", (0.3 + file / 10.0, 0.5), t).0) < 2.0
+    }
+}
+
+test "a mirrored piece of the same file still gets the same face zoom as its neighbour" {
+    let c = alone()
+    let _ = send(mut c, "mirror", r#"{"clip":"next"}"#)
+    assert number(c, "next", "transform.scaleX") < 0.0
+    let way = nose_rows(0.0, 91) { _ => (0.4, 0.5) }
+    let said = send(mut c, "face", "{\"clip\":\"clip\",\"path\":[${way}]}")
+    assert said.contains(r#""clips":["clip","next"]"#)
+    assert abs(spot(c, "next", (0.4, 0.5), 6.0).0) < 0.5
+}

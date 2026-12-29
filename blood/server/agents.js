@@ -47,7 +47,7 @@ import { Seat } from "./seat.js";
 import { LONGEST as LONGEST_APART, ownSeparate, separated } from "./separate.js";
 import { Versions } from "./versions.js";
 import { Small } from "./small.js";
-import { LONGEST_TEXT, Speaker } from "./speak.js";
+import { LONGEST_TEXT, lengthOf, Speaker } from "./speak.js";
 import { SOURCES, Sounds } from "./sounds.js";
 import { renamed, Templates } from "./templates.js";
 import { loadWants } from "./wants.js";
@@ -1309,8 +1309,8 @@ export class Agents {
 		const work = async ({ signal, told }) => {
 			const wish = await this.speaker.wish({ voice, style, speed });
 			const by = await this.speaker.by();
-			const long = texts.find(({ text }) => typeof text !== "string" || !text.trim() || text.length > LONGEST_TEXT);
-			if (long) throw new Refusal("call", String(long.text ?? "").trim() ? `At most ${LONGEST_TEXT} characters are spoken at once, and these are ${long.text.length}. Send them in parts.` : "A text without words can't be read aloud.");
+			const long = texts.find(({ text }) => typeof text !== "string" || !text.trim() || lengthOf(text) > LONGEST_TEXT);
+			if (long) throw new Refusal("call", String(long.text ?? "").trim() ? `At most ${LONGEST_TEXT} characters are spoken at once, and these are ${lengthOf(long.text)}. Send them in parts.` : "A text without words can't be read aloud.");
 			const [voiced, notes] = [[], new Set()];
 			for (const [i, one] of texts.entries()) {
 				told({ part: i / texts.length });
