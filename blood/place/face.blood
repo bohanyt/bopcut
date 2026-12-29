@@ -1,0 +1,458 @@
+/// A face stays in the middle: `place.face`. The nose is clicked once, or an agent says where it is; what is measured then
+/// (`web/measure/face.js`) comes back in "path", and the clip gets ordinary keyframes for its position and one size. A clip
+/// that covers a half of the frame is seen in that half as before, and its picture moves behind it; any other one fills
+/// the frame. No more shows than the picture has: near its edge the nose goes off the middle.
+namespace place
+
+/// How much larger than needed the picture is at least, to have room to move.
+priv const ROOM: f64 = 1.15
+/// The most a small camera over a game is enlarged for it, and the share of the time in which the nose is in the middle then.
+priv const NEAREST: f64 = 1.6
+priv const MOSTLY: f64 = 0.95
+/// Seconds between two looks, with a little more for a file whose pictures come unevenly.
+priv const LOOK: f64 = 0.15
+/// Of the part of the picture that may show: a nose that goes this far from one look to the next is at another place.
+priv const JUMP: f64 = 0.12
+/// How far around each look the way is made calm, in seconds.
+priv const CALM: f64 = 0.07
+
+/// Where the nose is at a second of the file, in shares of the picture. A new `run` begins where it was lost or jumped;
+/// `is_back` when it was lost before.
+@derive(Copy)
+priv struct Nose { time: f64, x: f64, y: f64, run: u64, is_back: bool }
+
+/// What a clip shows while it keeps a face: a part of the frame, and the part of its picture that may show there.
+@derive(Copy)
+priv struct Stage {
+    part: Part
+    /// In canvas pixels from the middle of the frame.
+    window: Box4
+    /// In shares of the picture, from its left top.
+    within: Box4
+    /// The camera of who plays: its box in the picture is all that is not the game.
+    is_camera: bool
+    /// The picture at scale 1, and how large it is to cover the window.
+    one: project.Size
+    fills: f64
+}
+
+/// A moment of a clip, from its start: where the nose is in what it shows, and the part that may show then.
+@derive(Copy)
+priv struct Look { time: tempo.Time, x: f64, y: f64, within: Box4, is_seen: bool, is_lost: bool }
+
+priv fn face(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, ["seen", "point", "path", "alone"])?
+    let s = scene_in(ask, p)?
+    let named = animation.free_clips(ask, s)?
+    if named.len() != 1 { fail animation.stop("One \"clip\" at a time: the other pieces of its file on that track go along.").told("Select one clip for this.", "Pilih satu klip untuk ini.") }
+    let first = s.clip(named[0]) ?? fail animation.stop(animation.NO_SCENE)
+    let c = first.to_owned()
+    if !(c.content is .Video(_)) || c.links.transition_of.is_some() { fail animation.stop("\"${c.id}\" is a ${c.content.kind()}. A face is followed in a video: send the id of one.").told("Only in a video can a face be followed. Select one.", "Cuma muka di video yang bisa diikuti. Pilih videonya.") }
+    if twin_of(s, c.id) is .Some(other) { fail animation.stop("\"${c.id}\" has its face in \"${other.id}\". Send that as \"clip\".").told("The face is in the other half. Select that clip.", "Mukanya ada di bagian satunya. Pilih klip itu.") }
+    let skipped: Vec<str> = []
+    let ids: Vec<str> = [c.id.clone()]
+    if !(animation.flag_in(ask, "alone")? ?? false) { ids = pieces_of(ask, s, c, mut skipped)? }
+    let w = work_on(ask, p, s, ids, [])?
+    need_flat(w, "A face can't be followed there.")?
+    for id in ids {
+        let one = known_clip(w, id)
+        if one.links.attached is .Some(_) { fail animation.stop("\"${id}\" goes with another clip. Send place.detach first.").told("This clip goes along with another one. Let it go first.", "Klip ini ikut klip lain. Lepaskan dulu.") }
+        if timeline.stilled(one).animations.any({ a => a.path == "transform.rotate" && moves(a) }) { fail animation.stop(turns_line(id)).told("This clip turns by keyframes, which would show a bar. Remove those of Turn first.", "Klip ini berputar dengan keyframe, jadi pinggirnya akan kosong. Hapus keyframe Putar dulu.") }
+    }
+    let body = need_body(w, c)?
+    let size = project.Size { width: body.whole_width, height: body.whole_height }
+    let stage = stage_of(c, size, w.canvas)?
+    if !feature.has(ask, "path") { return nose_wanted(ask, p, w, c, stage)? }
+
+    let noses = calmed(noses_in(ask, stage.within)?)
+    let grid = p.settings.fps.grid()
+    let ways: Vec<Vec<Look>> = [looks_of(known_clip(w, id), stage, noses, grid) for id in ids]
+    let zoom = face_zoom(stage, ways)
+    let new: Vec<project.Clip> = []
+    let count: u64 = 0
+    let lost: Vec<str> = []
+    let (gone, all) = (0u64, 0u64)
+    for i in 0..ids.len() {
+        let old = known_clip(w, ids[i])
+        let looks = ways[i].clone()
+        for x in looks {
+            all += 1
+            if x.is_lost { gone += 1 }
+        }
+        lost.append_move(lost_spans(old, looks))
+        let out = old.clone()
+        count += put_face(mut out, stage, zoom, looks, noses, grid, w.canvas)
+        need_own_way(old, out)?
+        new.push(move out)
+    }
+    let share = if all > 0 { gone.to_f64() / all.to_f64() } else { 0.0 }
+    let v = feature.Values.new()
+    animation.put_clips(mut v, ids)
+    v.count("keys", count)
+    v.number("zoom", zoom)
+    v.flag("fills", stage.part == .Whole)
+    v.json("lost", "[${std.text.join(lost, ",")}]")
+    v.number("lostShare", share)
+    if !skipped.is_empty() { v.json("skipped", animation.names_json(skipped)) }
+    if share >= 0.005 {
+        let much = animation.num(std.f64.max(std.f64.round(share * 100.0), 1.0))
+        let is_id = animation.field_text(ask, "lang")? == .Some("id")
+        v.text("told", if is_id { "Mukanya tidak terlihat di ${much}% klip ini. Di situ gambarnya diam." } else { "The face isn't seen in ${much}% of this clip. The picture stands still there." })
+    }
+    animation.step(ask, p, "Follow the face", changes(w, new), v)?
+}
+
+/// The clip and the other pieces of its file on its track that are as large as it is: what cuts left of one clip. Those
+/// that are locked stay as they are, and for an agent those that a person placed; they go to `skipped`.
+priv fn pieces_of(ask: std.json.DocNode, s: project.Scene, c: project.Clip, mut skipped: Vec<str>) -> Vec<str> fails { animation.Stop } {
+    let is_agent = !(animation.flag_in(ask, "person")? ?? false) && !(animation.flag_in(ask, "over")? ?? false)
+    let out: Vec<str> = [c.id.clone()]
+    let here = s.find_clip(c.id) ?? return out
+    let row = s.track_at(here.track) ?? return out
+    for x in row.clips {
+        if x.id == c.id || x.hidden || x.links.transition_of.is_some() || !(x.content is .Video(_)) || x.media() != c.media() { continue }
+        let one = x.to_owned()
+        if (one.params.text(HALF_BOX) ?? "") != (c.params.text(HALF_BOX) ?? "") { continue }
+        if !is_as_large(one, c, "transform.scaleX") || !is_as_large(one, c, "transform.scaleY") { continue }
+        if animation.is_locked(s, one.id) || (is_agent && is_placed_by_hand(one)) { skipped.push(one.id.clone()) } else { out.push(one.id.clone()) }
+    }
+    out
+}
+
+priv fn is_as_large(a: project.Clip, b: project.Clip, key: str) -> bool { abs((a.params.number(key) ?? 1.0) - (b.params.number(key) ?? 1.0)) < 0.001 }
+
+priv fn is_placed_by_hand(c: project.Clip) -> bool {
+    for name in ["positionX", "positionY", "scaleX", "scaleY"] {
+        for kind in ["params", "keyframes"] { if timeline.is_persons(c, "${kind}.transform.${name}") { return true } }
+    }
+    false
+}
+
+priv fn stage_of(c: project.Clip, size: project.Size, canvas: project.Size) -> Stage fails { animation.Stop } {
+    let one = picture.fitted(size, canvas) ?? size
+    let part = held_part(c, size, canvas)
+    let within = Box4 { left: 0.0, top: 0.0, right: 1.0, bottom: 1.0 }
+    let is_camera = false
+    if part != .Whole {
+        if camera_box(c.params.text(HALF_BOX) ?? "") is .Some(box) {
+            within = overlap(within, box)
+            is_camera = true
+        }
+    } else if crop_of(c) is .Some(i) {
+        // What a crop took off the picture stays off.
+        if c.masks[i].params.flag(STAYS) != .Some(true) {
+            let b = crop_box(project.Size { width: 1.0, height: 1.0 }, c.masks[i].params)
+            within = overlap(within, Box4 { left: b.left + 0.5, top: b.top + 0.5, right: b.right + 0.5, bottom: b.bottom + 0.5 })
+        }
+    }
+    let (wide, tall) = (within.right - within.left, within.bottom - within.top)
+    if wide < 0.01 || tall < 0.01 { fail animation.stop("Nothing of \"${c.id}\" shows. Send place.crop with \"off\":true first.").told("Everything of this clip is cut off. Take its crop off first.", "Seluruh klip ini terpotong. Lepaskan crop-nya dulu.") }
+    let window = box_of_part(part, canvas)
+    let fills = std.f64.max((window.right - window.left) / (one.width * wide), (window.bottom - window.top) / (one.height * tall))
+    Stage { part, window, within, is_camera, one, fills }
+}
+
+/// The box in "0.75 0.6 0.25 0.4 bottom".
+priv fn camera_box(text: str) -> Option<Box4> {
+    let n: Vec<f64> = []
+    for word in std.text.split_whitespace(text) { if n.len() < 4 { n.push(std.num.parse_f64(word) catch { std.Malformed { .. } => return .None }) } }
+    if n.len() != 4 { return .None }
+    .Some(Box4 { left: n[0], top: n[1], right: n[0] + n[2], bottom: n[1] + n[3] })
+}
+
+/// Where the nose is, from "seen" in the frame or "point" in the picture of the file; both in shares.
+priv fn nose_in(ask: std.json.DocNode, p: project.Project, w: Work, c: project.Clip, stage: Stage, at: tempo.Time) -> (f64, f64) fails { animation.Stop } {
+    let point = share_in(ask, "point")?
+    let seen = share_in(ask, "seen")?
+    if point is .Some(there) {
+        if seen.is_some() { fail animation.stop("Send \"seen\" or \"point\", one of them.") }
+        return there
+    }
+    let there = seen ?? fail animation.stop("Send \"seen\":[x,y], where the nose is in the frame at \"at\", from 0 to 1 across and down. Or \"point\":[x,y], the same in the picture of the file.")
+    let (x, y) = ((there.0 - 0.5) * w.canvas.width, (there.1 - 0.5) * w.canvas.height)
+    let b = stage.window
+    let on = lying(ask, p, w.s, c.id, at)?
+    let own = picture.within(on.plane, picture.Place { x, y })
+    let (across, down) = (own.x / on.width + 0.5, own.y / on.height + 0.5)
+    if x < b.left || x > b.right || y < b.top || y > b.bottom || !(across >= on.left && across <= on.right && down >= on.top && down <= on.bottom) {
+        fail animation.stop("\"${c.id}\" doesn't show at \"seen\" ${animation.num(there.0)}, ${animation.num(there.1)} then. Look at the frame at \"at\" and send where the nose is.").told("Click the nose in the picture of this clip.", "Klik hidungnya di gambar klip ini.")
+    }
+    (across.clamp(0.0, 1.0), down.clamp(0.0, 1.0))
+}
+
+/// What somebody has to measure first: which file, from where to where, and the message to send then with "path".
+priv fn nose_wanted(ask: std.json.DocNode, p: project.Project, w: Work, c: project.Clip, stage: Stage) -> feature.Reply fails { animation.Stop } {
+    let at = w.at ?? c.start
+    if at < c.start || at > c.end() { fail animation.stop("\"at\" ${animation.sec(at)} is outside of \"${c.id}\", which shows from ${animation.sec(c.start)} to ${animation.sec(c.end())}.").told("Move the playhead over this clip first.", "Taruh playhead di klip ini dulu.") }
+    // At its very end the clip still shows its last frame.
+    let moment = at.min(c.end().sub(p.settings.fps.grid().frame())).max(c.start)
+    let (x, y) = nose_in(ask, p, w, c, stage, moment)?
+    let b = stage.within
+    if x < b.left || x > b.right || y < b.top || y > b.bottom {
+        fail animation.stop(if stage.is_camera { "${animation.num(x)}, ${animation.num(y)} is outside of the box with the face, which goes from ${animation.num(b.left)}, ${animation.num(b.top)} to ${animation.num(b.right)}, ${animation.num(b.bottom)} of the picture. Send where the nose is." } else { "${animation.num(x)}, ${animation.num(y)} is cut off the picture. Send where the nose is." }).told("Click the nose in the part that shows.", "Klik hidungnya di bagian yang terlihat.")
+    }
+    let send = feature.Values.new()
+    send.text("do", "place.face")
+    send.text("scene", w.s.id)
+    send.text("clip", c.id)
+    if animation.field_text(ask, "lang")? is .Some(lang) { send.text("lang", lang) }
+    for key in ["alone", "person", "over"] { if animation.flag_in(ask, key)? is .Some(is_on) { send.flag(key, is_on) } }
+    let (from, to) = timeline.file_part(c)
+    for id in w.ids {
+        let (a, z) = timeline.file_part(known_clip(w, id))
+        from = from.min(a)
+        to = to.max(z)
+    }
+    let v = feature.Values.new()
+    v.json("needs", "[\"path\"]")
+    v.flag("face", true)
+    v.text("clip", c.id)
+    v.text("media", (c.media() ?? "").to_owned())
+    v.number("from", from.max(tempo.Time.ZERO).to_seconds())
+    v.number("to", to.to_seconds())
+    v.number("at", timeline.file_time(c, moment).max(tempo.Time.ZERO).to_seconds())
+    v.json("x", animation.exact(tidied(x)))
+    v.json("y", animation.exact(tidied(y)))
+    if b.left > 0.0 || b.top > 0.0 || b.right < 1.0 || b.bottom < 1.0 {
+        let sides = [animation.exact(tidied(n)) for n in [b.left, b.top, b.right - b.left, b.bottom - b.top]]
+        v.json("area", "[${std.text.join(sides, ",")}]")
+    }
+    v.json("send", send.done())
+    feature.says(v)
+}
+
+/// The rows of "path": [seconds of the file, x, y, …], or [seconds] alone where no face was found.
+priv fn noses_in(ask: std.json.DocNode, within: Box4) -> Vec<Nose> fails { animation.Stop } {
+    let wanted = "\"path\" is a list of [seconds of the file, x, y] with x and y from 0 to 1, one after the other, and [seconds] where the nose isn't seen."
+    let all = ask.get("path") ?? fail animation.stop(wanted)
+    if !all.is_array() || all.len() == 0 { fail animation.stop(wanted) }
+    let (wide, tall) = (within.right - within.left, within.bottom - within.top)
+    let out: Vec<Nose> = []
+    let before = -1.0
+    let misses = false
+    for i in 0..all.len() {
+        let row = all.at(i) ?? break
+        let n: Vec<f64> = []
+        for k in 0..row.len() { n.push((row.at(k) ?? fail animation.stop(wanted)).as_f64() ?? fail animation.stop(wanted)) }
+        if !row.is_array() || n.is_empty() || n.len() == 2 || n.len() > 5 || !(n[0] > before && n[0] <= 1000000.0) { fail animation.stop(wanted) }
+        before = n[0]
+        if n.len() == 1 {
+            misses = true
+            continue
+        }
+        need_share("path", n[1], n[2])?
+        let one = Nose { time: n[0], x: n[1], y: n[2], run: 0, is_back: false }
+        if !out.is_empty() {
+            let last = out[out.len() - 1]
+            let took = one.time - last.time
+            let far = std.f64.max(abs(one.x - last.x) / wide, abs(one.y - last.y) / tall)
+            one.is_back = misses && took >= SHORT_LOSS
+            one.run = last.run + (if one.is_back || far > JUMP * std.f64.max(took / 0.1, 1.0) { 1u64 } else { 0u64 })
+        }
+        misses = false
+        out.push(one)
+    }
+    if out.is_empty() { fail animation.stop("The nose is not seen at any of these moments. Pick it again at another one.").told("The nose isn't seen here. Click it at another moment.", "Hidungnya tidak terlihat di sini. Klik di saat yang lain.") }
+    out
+}
+
+/// The same without the tremble of measuring. What lies before a jump doesn't count after it.
+priv fn calmed(noses: Vec<Nose>) -> Vec<Nose> {
+    let out = noses.clone()
+    for i in 0..noses.len() {
+        // As far on one side as on the other, or the way would be pulled to one of them.
+        let reach: u64 = 0
+        while reach < 3 && i > reach && i + reach + 1 < noses.len() && noses[i - reach - 1].run == noses[i].run && noses[i + reach + 1].run == noses[i].run { reach += 1 }
+        let (sum, x, y) = (0.0f64, 0.0f64, 0.0f64)
+        let (from, to) = (i - reach, i + reach + 1)
+        for k in from..to {
+            let off = (noses[k].time - noses[i].time) / CALM
+            let counts = std.f64.exp(-off * off / 2.0)
+            sum += counts
+            x += counts * noses[k].x
+            y += counts * noses[k].y
+        }
+        out[i].x = x / sum
+        out[i].y = y / sum
+    }
+    out
+}
+
+/// The last of the noses at or before a second of the file, or None before the first.
+priv fn nose_before(noses: Vec<Nose>, time: f64) -> Option<u64> {
+    if noses[0].time > time { return .None }
+    let (low, high) = (0u64, noses.len())
+    while high - low > 1 {
+        let middle = (low + high) / 2
+        if noses[middle].time <= time { low = middle } else { high = middle }
+    }
+    .Some(low)
+}
+
+/// Where the nose is in each frame of the clip. While it is nowhere it stays where it was seen last on the timeline.
+priv fn looks_of(c: project.Clip, stage: Stage, noses: Vec<Nose>, grid: tempo.Grid) -> Vec<Look> {
+    let out: Vec<Look> = []
+    let is_back = timeline.is_backwards(c)
+    let last = noses.len() - 1
+    let whole = !stage.is_camera
+    let step: i64 = 0
+    while step < 100000000 {
+        let time = grid.start_of(grid.frame_at(c.start) + step).max(c.start)
+        step += 1
+        if time >= c.end() && !out.is_empty() { break }
+        let second = timeline.file_time(c, time).to_seconds()
+        let at = nose_before(noses, second)
+        let (x, y) = (noses[0].x, noses[0].y)
+        let is_seen = false
+        let is_lost = false
+        if at is .Some(i) {
+            let a = noses[i]
+            x = a.x
+            y = a.y
+            if i == last {
+                is_lost = second - a.time > LOOK
+                is_seen = !is_lost
+            } else {
+                let b = noses[i + 1]
+                if a.run == b.run {
+                    let share = (second - a.time) / (b.time - a.time)
+                    x = a.x + (b.x - a.x) * share
+                    y = a.y + (b.y - a.y) * share
+                    is_seen = true
+                } else {
+                    // Between two places there is nothing: it stays at the one the clip showed before.
+                    is_seen = second - a.time < 0.0005
+                    is_lost = b.is_back && !is_seen
+                    if is_back && !is_seen {
+                        x = b.x
+                        y = b.y
+                    }
+                }
+            }
+        } else {
+            is_lost = noses[0].time - second > LOOK
+            is_seen = !is_lost
+        }
+        let within = stage.within
+        if picture.still_at(c, c, time.sub(c.start).ticks.to_f64()) is .Some(still) {
+            // A picture that is kept steady shows all of it elsewhere, also the box of the camera.
+            if !whole {
+                let middle = still.moved(middle_x(within), middle_y(within))
+                let (dx, dy) = (middle.0 - middle_x(within), middle.1 - middle_y(within))
+                within = overlap(Box4 { left: 0.0, top: 0.0, right: 1.0, bottom: 1.0 }, Box4 { left: within.left + dx, top: within.top + dy, right: within.right + dx, bottom: within.bottom + dy })
+            }
+            let there = still.moved(x, y)
+            x = there.0
+            y = there.1
+        }
+        out.push(Look { time: time.sub(c.start), x, y, within, is_seen, is_lost })
+    }
+    out
+}
+
+/// How much larger than needed the picture is: a small camera as little as keeps the nose in its middle for nearly all of
+/// the time, anything else so that it has room to move across.
+priv fn face_zoom(stage: Stage, ways: Vec<Vec<Look>>) -> f64 {
+    let (wide, tall) = (stage.window.right - stage.window.left, stage.window.bottom - stage.window.top)
+    if !stage.is_camera { return std.f64.max(ROOM * wide / (stage.one.width * (stage.within.right - stage.within.left) * stage.fills), 1.0) }
+    let needed: Vec<f64> = []
+    for looks in ways {
+        for look in looks {
+            let across = std.f64.min(look.x - look.within.left, look.within.right - look.x)
+            let down = std.f64.min(look.y - look.within.top, look.within.bottom - look.y)
+            // Half of what shows is as wide as the way to the nearest edge.
+            let by_width = wide / (2.0 * stage.one.width * stage.fills * std.f64.max(across, 0.001))
+            let by_height = tall / (2.0 * stage.one.height * stage.fills * std.f64.max(down, 0.001))
+            needed.push(std.f64.max(by_width, by_height))
+        }
+    }
+    if needed.is_empty() { return ROOM }
+    needed.sort_by_key { x => tempo.Time.nearest(std.f64.min(x, 100.0) * 100000.0).ticks }
+    let i = std.f64.floor(needed.len().to_f64() * MOSTLY).to_u64()
+    needed[std.num.min(i, needed.len() - 1)].clamp(ROOM, NEAREST)
+}
+
+/// Gives the clip the keys for its position, and its size. The answer is how many moments got a key.
+priv fn put_face(mut c: project.Clip, stage: Stage, zoom: f64, looks: Vec<Look>, noses: Vec<Nose>, grid: tempo.Grid, canvas: project.Size) -> u64 {
+    let size = stage.fills * zoom
+    let across = side(c.params.number("transform.scaleX") ?? 1.0) * size
+    let down = side(c.params.number("transform.scaleY") ?? 1.0) * size
+    let half_x = (stage.window.right - stage.window.left) / (2.0 * stage.one.width * size)
+    let half_y = (stage.window.bottom - stage.window.top) / (2.0 * stage.one.height * size)
+    // Between two looks the way is straight, so only the frames after one can be a corner.
+    let is_steady = picture.still_at(c, c, 0.0).is_some()
+    let way: Vec<Step> = []
+    let nth: Option<u64> = .None
+    for i in 0..looks.len() {
+        let look = looks[i]
+        let now = nose_before(noses, timeline.file_time(c, c.start.add(look.time)).to_seconds())
+        let is_corner = is_steady || i == 0 || i + 1 == looks.len() || now != nth || look.is_seen != looks[i - 1].is_seen || look.is_seen != looks[i + 1].is_seen
+        nth = now
+        if !is_corner { continue }
+        let x = between(look.x, look.within.left + half_x, look.within.right - half_x) - 0.5
+        let y = between(look.y, look.within.top + half_y, look.within.bottom - half_y) - 0.5
+        way.push(Step { time: look.time, at: [middle_x(stage.window) - x * stage.one.width * across, middle_y(stage.window) - y * stage.one.height * down, 1.0, 1.0, 0.0], is_seen: look.is_seen })
+    }
+    let kept = few_steps(way, 2.0)
+    put_way(mut c, "transform.positionX", 0, way, kept, .None, grid.frame())
+    put_way(mut c, "transform.positionY", 1, way, kept, .None, grid.frame())
+    c.animations.retain({ a => a.path != "transform.scaleX" && a.path != "transform.scaleY" && a.path != "transform.rotate" })
+    c.params.set("transform.scaleX", .Number(tidied(across)))
+    c.params.set("transform.scaleY", .Number(tidied(down)))
+    c.params.set("transform.rotate", .Number(0.0))
+    if stage.part != .Whole { stay_behind(mut c, stage.part, canvas) }
+    kept.len()
+}
+
+/// The seconds of the timeline without the nose, as "[from,to]" each.
+priv fn lost_spans(c: project.Clip, looks: Vec<Look>) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < looks.len() {
+        let end = i
+        while end < looks.len() && looks[end].is_lost { end += 1 }
+        if end > i { out.push("[${animation.sec(c.start.add(looks[i].time))},${animation.sec(if end < looks.len() { c.start.add(looks[end].time) } else { c.end() })}]") }
+        i = end + 1
+    }
+    out
+}
+
+/// Whether the tab offers it: one video, in which the playhead is, that goes with no other clip.
+priv fn has_face(s: project.Scene, ids: Vec<str>, at: tempo.Time) -> bool {
+    if ids.len() != 1 || s.is_3d() { return false }
+    let c = s.clip(ids[0]) ?? return false
+    c.content is .Video(_) && c.links.attached.is_none() && c.links.transition_of.is_none() && at >= c.start && at < c.end() && twin_of(s, c.id).is_none()
+}
+
+priv fn nose_part(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
+    if !has_face(s, ids, at) { return }
+    let label = sheet.say("Follow the face…", "Ikuti muka…")
+    let v = feature.Values.new()
+    v.text("clip", ids[0])
+    sheet.put("pick", "face", label, v)
+}
+
+/// A click on the nose, "0.4 0.2" across and down the picture of the clip as it lies in the frame.
+priv fn nose_picked(ask: std.json.DocNode, p: project.Project, sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, value: str, at: tempo.Time) -> feature.Reply fails { animation.Stop } {
+    if ids.len() != 1 { fail sheet.stop("Select one clip for this.", "Pilih satu klip untuk ini.") }
+    sheet.need_free(s, ids)?
+    let c = s.clip(ids[0]) ?? fail sheet.nothing_picked()
+    if at < c.start || at > c.end() { fail sheet.stop("Move the playhead over this clip first.", "Taruh playhead di klip ini dulu.") }
+    let n: Vec<f64> = []
+    for word in std.text.split_whitespace(value) { if n.len() < 2 { n.push(std.f64.clamp(sheet.typed_number(word, 1.0)?, 0.0, 1.0)) } }
+    if n.len() != 2 { fail sheet.stop("Click the nose in the video.", "Klik hidungnya di video.") }
+    let w = work_on(ask, p, s, [c.id.clone()], [])?
+    let body = need_body(w, c.to_owned())?
+    // Where the click was in the frame: a zoom or a steady picture shows another point of the file there.
+    let there = point_at(timeline.seen_at(w.s, c.to_owned(), at), (n[0] - 0.5) * body.whole_width, (n[1] - 0.5) * body.whole_height)
+    let seen = [animation.exact(tidied(clamped(there.0 / w.canvas.width + 0.5))), animation.exact(tidied(clamped(there.1 / w.canvas.height + 0.5)))]
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    v.text("clip", c.id)
+    v.json("seen", "[${std.text.join(seen, ",")}]")
+    v.json("at", animation.exact(at.to_seconds()))
+    v.text("lang", animation.field_text(ask, "lang")? ?? "en")
+    for key in ["files", "sizes"] { if ask.get(key) is .Some(x) { v.json(key, std.text.from_utf8_lossy(x.raw_bytes())) } }
+    let doc = std.json.Doc.parse(animation.as_person(v)) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
+    face(doc.root(), p)?
+}

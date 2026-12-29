@@ -34,7 +34,17 @@ No scene change: a camera that swings, somebody who runs through, a flash of up 
 - A plain place is refused: there is nothing to hold on to.
 - `pathOf(answer)` makes the short rows that [`place.follow`](../../place/README.md) takes back as `path`: `[time, x, y, size, turn]`, or `[time]` where it is not seen.
 
-What it cannot do: tell two things apart that look the same, follow what looks quite different within a few pictures, or lean with a surface that turns away. **Faces** are followed as any other thing; finding a face by itself, or knowing it from the side, needs a trained model and is left out.
+What it cannot do: tell two things apart that look the same, follow what looks quite different within a few pictures, or lean with a surface that turns away. Finding a face by itself, or knowing it from the side, needs a trained model and is left out.
+
+### A face
+
+`follow(address, { at, x, y, face: true, area, …more })` follows the nose of a face, with ten looks a second. The nose alone is lost behind a hand, and at a cut another thing can look like it. So the face around it, 2.5 times as wide and high, is remembered from the pick, too:
+
+- A nose that is much like the picked one is enough. Else the face around it has to be itself: at least 0.58 alike, or 0.45 where the nose is still seen, and in its fine detail too (0.5, or 0.3), since large patches of light and dark that suit a face are on many a wall.
+- Where it isn't, the face is looked for near its last place, and every third look in the whole picture, also a quarter larger or smaller. Another place has to be 0.15 more alike than the last one, with the nose on it.
+- Until it is found the answer is that it isn't seen. After a cut that is at most three looks.
+
+`area`, as `[left, top, width, height]` in shares, is the only part that is looked at: the small camera over a game. The picture is read larger for it, up to 1280 points. The places in the answer are those of the whole picture. A pick outside of it is refused.
 
 ## The shake
 
@@ -65,6 +75,9 @@ Checked by [`blood/check/measure`](../../check/measure) on made-up films of 640 
 | it leaves the picture and comes in elsewhere | 0.4 | 0.1 |
 | something like it passes in front | 0.3; 2.4 while half of it is hidden | 0.05 |
 | its look becomes another one within 3 seconds | 3.0 | 1.6 |
+| the nose of a face that talks, turns and comes nearer | 2.2 | 0.5 |
+| the same: it goes behind something and comes back elsewhere, or the film cuts away and back | 1.3; never seen while it is gone | 0.3 |
+| the same in a small camera over a game | 0.1 | 0.03 |
 | the shake, from one picture to the next | 0.21, a quarter of the picture hidden by somebody who goes by included | 0.09 |
 | the way the steps add up to, over 2 to 3 seconds | 0.5 held by hand; 3.2 over a swing of 800 points | |
 | scene changes: 4 cuts, a slow change, one through black | the picture itself; 2 pictures; 8 pictures | none missing, none too many |
@@ -79,3 +92,4 @@ On a computer without a graphics card one picture takes 8 to 37 ms with followin
 | `small.js` | a frame as a small grey picture |
 | `match.js` | finds a patch of one picture in another |
 | `follow.js`, `shake.js`, `cuts.js` | the three kinds of measuring |
+| `face.js` | follows a face by its nose |

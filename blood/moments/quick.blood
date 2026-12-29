@@ -5,8 +5,9 @@ namespace moments
 /// A tool: its key, and its name in both languages.
 priv struct Tool { key: str, en: str, id: str }
 
-priv const TOOLS: [Tool; 6] = [
+priv const TOOLS: [Tool; 7] = [
     Tool { key: "tighten", en: "Tighten pauses", id: "Rapatkan jeda" },
+    Tool { key: "face", en: "Follow the face…", id: "Ikuti muka…" },
     Tool { key: "clean", en: "Clean voice", id: "Jernihkan suara" },
     Tool { key: "captions", en: "Make captions", id: "Buat caption" },
     Tool { key: "duck", en: "Lower music under speech", id: "Kecilkan musik saat bicara" },
@@ -57,10 +58,10 @@ priv fn heard_as(ask: std.json.DocNode, p: project.Project, s: project.Scene, c:
 priv fn fitting(heard: Heard, c: project.Clip) -> Vec<str> {
     match heard {
         .Nothing => [],
-        .Speech => ["tighten", "clean", "captions"],
+        .Speech => if c.content is .Video(_) { ["tighten", "face", "clean", "captions"] } else { ["tighten", "clean", "captions"] },
         .Music => ["duck", "beats", "fade"],
         // Nobody has read it yet: a video most likely speaks, a sound can be either.
-        .Unread => if is_sound(c) { ["clean", "duck", "beats", "fade"] } else { ["clean", "captions", "fade"] },
+        .Unread => if is_sound(c) { ["clean", "duck", "beats", "fade"] } else if c.content is .Video(_) { ["face", "clean", "captions", "fade"] } else { ["clean", "captions", "fade"] },
     }
 }
 
@@ -75,6 +76,8 @@ priv fn tools_for(ask: std.json.DocNode, p: project.Project, s: project.Scene, i
         if is_first { out = own } else { out.retain({ x => own.contains(x) }) }
         is_first = false
     }
+    // One face at a time.
+    if ids.len() > 1 { out.retain({ x => x != "face" }) }
     out
 }
 
@@ -114,6 +117,8 @@ priv fn quick(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let first = s.clip(ids[0]) ?? fail no_clip(s, ids[0])
     match tool.key {
         "tighten" => return tighten(ask, p)?,
+        // In the editor a person clicks the nose; the press never comes here.
+        "face" => fail no("Somebody has to say where the nose is. Send place.face {\"clip\":\"${ids[0]}\",\"at\":SECOND,\"seen\":[x,y]}: its place in the frame at that second, from 0 to 1."),
         "captions" => {
             // The words of the server go along as they came.
             if words_of(ask, file_of(first)).is_empty() { fail no("The words of \"${ids[0]}\" are not known yet. Send them once with media.words, then this again.") }

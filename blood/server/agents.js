@@ -1190,12 +1190,12 @@ export class Agents {
 	}
 
 	/** The way of a point, the shake or the scene changes of a file: measured once, and kept beside the project. */
-	async #rows(project, what, { media, from, to, at, x, y, width, height }, until) {
+	async #rows(project, what, { media, from, to, at, x, y, width, height, face, area }, until) {
 		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === media);
 		if (!file) throw new Refusal("call", `"${media}" is no file of this project: media.list shows them.`);
 		const path = await this.files.find(project, file.path);
 		const { size, mtimeMs } = await stat(path);
-		const [stamp, wish] = [`${size} ${Math.round(mtimeMs)}`, { from, to, at, x, y, width, height }];
+		const [stamp, wish] = [`${size} ${Math.round(mtimeMs)}`, { from, to, at, x, y, width, height, face, area }];
 		const before = known(this.outside.measured(project, media), what, wish, stamp);
 		if (before) return before;
 		const rows = await this.#inTime(`measure ${project} ${media} ${stamp} ${what} ${JSON.stringify(wish)}`, until, (how) => this.measure(what, path, wish, how), { holds: 60000, says: "being measured" });

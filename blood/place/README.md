@@ -17,6 +17,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | `place.fit`, `place.fill` | For `fill`: `point`, and `part` (`top`, `bottom`, `left`, `right`, `whole`) for a half of the frame, cut off there; `area` (`[left, top, width, height]`, shares of the picture) in place of `point` shows no more than that box. A clip over a half stays so without `part`. Keyframes for place and size go along, so a zoom stays one. Its answer has the fields of an `animation.zoom` to that point |
 | `place.people` | `media`, `people` (each `name`, `point`, `said`), `shortest`: cuts the clips of a recording where another one begins to speak and fills the frame with who does. A turn shorter than `shortest` is cut too, but doesn't get the picture; a word while another one goes on is no turn |
 | `place.halves` | `face` (a box as `[left, top, width, height]`), `media`, `game` (a box), `side` (`bottom`, `top`), or `clips`: each clip of the recording on the main track gets one half and a second clip with the face of the same moment gets the other, right above the main track and without its sound. Whatever is done to a clip afterwards, by anybody, its second clip follows in the same step (`follow_faces`, called by `core`): a cut, a trim, a move, another speed, a copy, hiding and taking away. One that was given other times of its own stays as it is, and one that was taken away does not come back. Sent again, clips that came in later get theirs, and what was set on the others stays, unless the box is another one. A clip that shows only a box of its picture stays, and is named in `stay` |
+| `place.face` | `seen` (where the nose is in the frame at the second `at`, `[x, y]` as shares) or `point` (the same in the picture of the file), `alone`; `path`, what was measured. The clip gets keys for its position and one size that keep the nose in the middle. See "A face in the middle" |
 | `place.mirror` | `way` (`across`, `down`) |
 | `place.crop` | `left`, `top`, `right`, `bottom` as shares; for an image `shape` (width by height) and `fit` (`cover`, `contain`); `off`. A still clip over a half of the frame stays over it when an agent sends the sides: what they leave of the picture fills the half |
 | `place.order` | `to` (`front`, `back`, `forward`, `backward`), or `above`, `below` with a clip |
@@ -47,6 +48,15 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 ```
 
 `from`, `to` and `at` are seconds of the file `media`, `x`, `y`, `width` and `height` shares of its upright picture. Who measures it sends `send` again with `"path"`: rows as those of `points`, with the seconds of the file. The way from there to the timeline (trim, speed) is this package's.
+
+**A face in the middle.** `face.blood`. `place.face` with where the nose is changes nothing yet, and answers as `place.follow` does, with `"face":true` and, where only a part of the picture may show, `"area":[left,top,width,height]`: what is followed then is a face, and only in that part (`web/measure/README.md`). With the rows in `"path"` it is one step.
+
+- A clip over a half of the frame is seen in that half as before, through a mask that stands still, and its picture moves behind it. That of `place.halves` shows no more than the box of its face: the zoom is the least with which the nose is in the middle for 95 % of the time, from 1.15 to 1.6 times what fills the half, and near the edge of the box the nose goes off the middle.
+- Any other clip fills the frame. It is enlarged only when it has less than 15 % of its width to move across. A crop stays, and nothing beyond it shows.
+- The other clips on the track that play the same file at the same size go along with one zoom: they are what cuts left of one clip. Those that are locked stay, and for an agent those that a person placed; they are in `skipped`. `"alone":true` follows only the clip that is named.
+- Where the face is nowhere the picture stands still, and jumps to where it is seen again. `lost` has those seconds, `lostShare` their share, and `told` says it to the person. For less than a quarter of a second it goes straight on.
+- The way is made calm with a bell curve of 0.07 seconds, which does not reach over a jump, and gets as few keys as keep it within 1.2 pixels.
+- A person picks **Follow the face…** in the menu of the clip, among the quick tools or in the tab, and clicks the nose (`web/nose.js`). The click comes as `typed` with the key `face`, or `face:CLIP` from the menu.
 
 **Backwards.** The clip plays its own file from the other end, so nothing is made or waited for. The setting `place.back` marks it (`timeline/back.blood`), and `picture` reads the file accordingly. The length of the file has to be known.
 
@@ -119,6 +129,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | Following a point, few keyframes, dragging it, letting go | a clip stays by a point of a video, with few keyframes; a point that is not measured yet, and its way in seconds of the file; on the point, growing and turning with it |
 | The point is covered | a clip waits where the point is lost, and jumps to it when it is back |
 | Pick the point again | a new pick goes on from a second and leaves what was before |
+| A face in the middle: what to measure, a tall frame, a small camera over a game, lost and found again (#2271), pieces, refusals, the click | `face_tests` |
 | Reverse | a clip plays its own file backwards, and forwards again |
 | Stabilize: what to measure, strengths, edges, off, cuts and flashes, a swing | `steady_tests` |
 | Locked clips, a person's changes, settings that follow | a locked clip, and what a person set on an agent's clip; a setting that goes as that of another clip is not changed here |

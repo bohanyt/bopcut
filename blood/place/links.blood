@@ -167,7 +167,7 @@ priv fn follow(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     }
     if way.is_empty() { fail animation.stop("None of the \"points\" is at or after \"from\".") }
     let lost = wait_where_lost(mut way)
-    let kept = few_steps(way)
+    let kept = few_steps(way, 1.0)
     let paths: Vec<str> = ["transform.positionX", "transform.positionY", "transform.scaleX", "transform.scaleY", "transform.rotate"]
     for n in 0..5u64 {
         if (n == 4 && !turns) || ((n == 2 || n == 3) && !grows) { continue }
@@ -375,8 +375,8 @@ priv fn off_way(way: Vec<Step>, a: u64, b: u64, i: u64) -> f64 {
     std.f64.max(length(off[0], off[1]) / 0.6, std.f64.max(size / 0.01, abs(off[4]) / 0.5))
 }
 
-/// The moments that get a key: as few as keep the clip within a pixel of the point.
-priv fn few_steps(way: Vec<Step>) -> Vec<u64> {
+/// The moments that get a key: as few as keep the clip near the point, by `off_way`.
+priv fn few_steps(way: Vec<Step>, slack: f64) -> Vec<u64> {
     let last = way.len() - 1
     let marks: Vec<bool> = [i == 0 || i == last for i in 0..way.len()]
     // Where the point comes back, the clip jumps to it.
@@ -396,7 +396,7 @@ priv fn few_steps(way: Vec<Step>) -> Vec<u64> {
     while open.try_pop() is .Some(span) {
         let (a, b) = span
         let worst = a
-        let most = 1.0
+        let most = slack
         for i in a + 1..b {
             let off = off_way(way, a, b, i)
             if off > most {

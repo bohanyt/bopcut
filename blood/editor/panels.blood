@@ -152,6 +152,16 @@ fn Editor.panel_did(mut s: Editor, d: Did) {
     if s.sliding { s.drop_step() }
     s.sliding = false
     if d.does != "press" && d.does != "typed" { return }
+    // This quick tool waits for a click in the picture.
+    if d.feature == "moments" && d.key == "tool:face" {
+        let ids = s.picked.items()
+        for id in ids {
+            if !s.has_face(id) { continue }
+            s.follow_face(id)
+            return
+        }
+        return
+    }
     if d.held {
         s.open_step("Settings")
         s.sliding = true

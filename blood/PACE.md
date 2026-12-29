@@ -18,7 +18,7 @@ One row a day, for `DESIGN.md` 7.1. It is meant to show it as it is, also when i
 - All eleven abilities that came to `main` on 28 December were in Blood the same evening. The ones about 3D took 35 minutes to 3 hours (#2288, #2290, #2291, #2293), because the same people had just written them; the oldest of the day took about 14 hours (#2277, #2278, #2279), because nobody had begun on them. #2293 came after the count of the first row.
 - The count is rough: it was made by reading, and it missed two things that are there (the quick tools, looking through a finished film), and called the storage numbers missing although only their window is.
 - Usable in the page went from 5 to about 43 lines in a day, because the interface, the drawer and the server were joined for the first time.
-- Still missing in daily editing: a voice from text, a voice apart from music, following a face, roll, slip and slide on the timeline, trimming a file before it is placed, a window for what takes space. The phone layout has not begun.
+- Still missing in daily editing: a voice from text, a voice apart from music, roll, slip and slide on the timeline, trimming a file before it is placed, a window for what takes space. The phone layout has not begun.
 - Lost to the language: three rounds in which the compiler refused code (a failure that was not handled, a field that is not there), 5 to 15 minutes each, and one private method found only on GitHub. No fault of the compiler itself.
 - Lost to other things, and more: waiting for machines on GitHub (30 to 60 minutes a round at busy times), and two branches that had changed the same file of texts.
 

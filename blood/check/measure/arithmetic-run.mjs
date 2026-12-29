@@ -1,15 +1,16 @@
 // Measures the made-up films without a browser and without any file between: only the arithmetic. Says the largest
 // error of each in points of the picture. Heavy: on GitHub, by the workflow `blood-measure`.
 //
-//   node arithmetic-run.mjs follow|shake|cuts|behind [a part of a film's name]
+//   node arithmetic-run.mjs follow|face|shake|cuts|behind [a part of a film's name]
 
 import { Behind, momentsIn } from "../../web/measure/behind.js";
 import { Cuts, CUTS_SIZE, differ } from "../../web/measure/cuts.js";
 import { Follower, pick, sureOf } from "../../web/measure/follow.js";
+import { measure } from "../../web/measure/jobs.js";
 import { heard, Shake } from "../../web/measure/shake.js";
 import { shrunk, smallSize } from "../../web/measure/small.js";
-import { behind, between, followed, FPS, frameOf, H, passed, scenes, shaken, W } from "./films.mjs";
-import { behindErrors, behindText, cutErrors, cutText, followErrors, followText, n, shakeErrors, shakeText } from "./judge.mjs";
+import { behind, between, faces, followed, FPS, frameOf, H, passed, scenes, shaken, W } from "./films.mjs";
+import { behindErrors, behindText, cutErrors, cutText, faceText, followErrors, followText, n, shakeErrors, shakeText } from "./judge.mjs";
 import { LIMITS } from "./limits.mjs";
 
 const [kind, only = ""] = process.argv.slice(2);
@@ -49,6 +50,35 @@ if (kind === "follow")
 		const errors = followErrors(film, points);
 		if (process.env.TELL && !LIMITS.follow(errors, name)) console.log(points.map((p) => `${p.i}:${p.seen ? `${n(Math.hypot(p.x * W - W / 2 - film.way(p.i).x, p.y * H - H / 2 - film.way(p.i).y), 1)}/${n(p.sure ?? 1)}` : "-"}`).join(" "));
 		check(LIMITS.follow(errors, name), `${name}: ${followText(errors)}; ${n(ms, 1)} ms a picture`);
+	}
+
+// As a page or a server asks for it: ten looks a second, and only the part of the picture the face is in.
+if (kind === "face")
+	for (const [name, film] of Object.entries(faces)) {
+		if (!name.includes(only)) continue;
+		let ms = 0;
+		const made = {
+			first: 0,
+			end: film.count / FPS,
+			async *frames(from, to, { longest }, looks) {
+				let last = -1;
+				for (let i = Math.max(0, Math.floor(from * FPS + 1e-6)); i < film.count && i / FPS <= to + 1e-6; i++) {
+					if (last >= 0 && (i - last) / FPS < 1 / looks - 0.006) continue;
+					last = i;
+					const began = performance.now();
+					const picture = longest <= W ? smaller(frameOf(film, i), longest) : frameOf(film, i, longest / W);
+					ms -= performance.now() - began;
+					yield { time: i / FPS, picture };
+				}
+			},
+		};
+		const { x, y } = film.way(film.pick.i);
+		const began = performance.now();
+		const { points } = await measure("follow", made, { at: film.pick.i / FPS, x: x / W + 0.5, y: y / H + 0.5, face: true, area: film.area }, () => {});
+		ms += performance.now() - began;
+		const errors = followErrors(film, points.map((one) => ({ ...one, i: Math.round(one.time * FPS) })));
+		if (process.env.TELL && !LIMITS.face(errors)) console.log(points.map((p) => `${Math.round(p.time * FPS)}:${p.seen ? `${n(Math.hypot(p.x * W - W / 2 - film.way(Math.round(p.time * FPS)).x, p.y * H - H / 2 - film.way(Math.round(p.time * FPS)).y), 1)}/${n(p.sure)}` : "-"}`).join(" "));
+		check(LIMITS.face(errors), `${name}: ${faceText(errors)}; ${n(ms / points.length, 1)} ms a look`);
 	}
 
 if (kind === "shake")

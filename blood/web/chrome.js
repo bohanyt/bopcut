@@ -30,6 +30,7 @@ import { tileMenus } from "./tile-menu.js";
 import { sign } from "./signs.js";
 import { showTrackEffects } from "./sound/ear.js";
 import { EV } from "./ui/abi.js";
+import { pickNose } from "./nose.js";
 import { panelDid } from "./wants.js";
 import { say } from "./words.js";
 
@@ -118,7 +119,7 @@ export function showPageChrome(surface, player, recordKey) {
 	const waits = waitingCard(surface);
 	awayCard(surface, versions);
 	const answers = (keep) => (scene, ...note) => answerEdit(keep, scene, note.join(" "));
-	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions, waiting: waits.open, keep: answers(true), reject: answers(false), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), copied: clipsCopied, record: () => recordKey(), frame: () => player.saveFrame(), quality: (name) => (player.quality = name), effects: showTrackEffects });
+	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions, waiting: waits.open, keep: answers(true), reject: answers(false), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), copied: clipsCopied, face: pickNose, record: () => recordKey(), frame: () => player.saveFrame(), quality: (name) => (player.quality = name), effects: showTrackEffects });
 
 	const showBar = strip(bar, "bar", surface);
 	const showPath = strip(path, "path", surface);

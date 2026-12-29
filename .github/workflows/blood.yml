@@ -196,6 +196,8 @@ jobs:
           # The same with a small thing that goes across, for what follows a point.
           thing='testsrc2=s=40x40:r=30:d=6,trim=end_frame=1,loop=loop=-1:size=1,setpts=N/30/TB'
           ffmpeg -hide_banner -loglevel error -y -i "$RUNNER_TEMP/colors.mp4" -f lavfi -i "$thing" -filter_complex "[0][1]overlay=x='40+20*t':y=120:shortest=1,$hd" $said -t 6 -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 45 -bf 2 "$RUNNER_TEMP/thing.mp4"
+          # A drawn face that goes behind something and comes back elsewhere, for what follows a face.
+          node check/measure/write-film.mjs "behind something" "$RUNNER_TEMP/face.mp4"
 
       - name: Play it in Chrome
         run: |
@@ -204,6 +206,7 @@ jobs:
         env:
           FILM: ${{ runner.temp }}/colors.mp4
           THING: ${{ runner.temp }}/thing.mp4
+          FACE: ${{ runner.temp }}/face.mp4
           CHROME_ARGS: --enable-features=Vulkan --use-angle=swiftshader --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist
           # Chrome's own driver alone. With another one beside it the window can't show what this one drew: the preview is white.
           VK_DRIVER_FILES: /opt/google/chrome/vk_swiftshader_icd.json

@@ -68,7 +68,7 @@ test "the ends and the name are typed" {
 
 test "the settings show the tools that fit, and a press uses one" {
     let c = talk()
-    assert shown(c, with(r#"{"place":"settings","clips":["take"]}"#, WORDS)) == "|button tool:tighten=|button tool:clean=|button tool:captions=|"
+    assert shown(c, with(r#"{"place":"settings","clips":["take"]}"#, WORDS)) == "|button tool:tighten=|button tool:face=|button tool:clean=|button tool:captions=|"
     assert shown(c, r#"{"place":"settings","clips":[]}"#) == "||"
     assert send(mut c, "press", with(r#"{"place":"settings","clips":["song"],"key":"tool:fade"}"#, WORDS)).starts_with("ok ")
     assert send(mut c, "press", with(r#"{"place":"settings","clips":["take"],"key":"tool:tighten"}"#, WORDS)).starts_with("ok {\"cuts\":3,")
