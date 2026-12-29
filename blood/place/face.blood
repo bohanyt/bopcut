@@ -62,6 +62,13 @@ priv fn face(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let body = need_body(w, c)?
     let size = project.Size { width: body.whole_width, height: body.whole_height }
     let stage = stage_of(c, size, w.canvas)?
+    // A piece with a crop of its own, or in another half, shows another part of the picture: the same way would bare its edge.
+    let alike: Vec<str> = []
+    for id in ids { if id == c.id || is_staged_alike(known_clip(w, id), size, w.canvas, stage) { alike.push(id.clone()) } else { skipped.push(id.clone()) } }
+    if alike.len() < ids.len() {
+        ids = move alike
+        w = work_on(ask, p, s, ids, [])?
+    }
     if !feature.has(ask, "path") { return nose_wanted(ask, p, w, c, stage)? }
 
     let noses = calmed(noses_in(ask, stage.within)?)
@@ -117,6 +124,12 @@ priv fn pieces_of(ask: std.json.DocNode, s: project.Scene, c: project.Clip, mut 
         if animation.is_locked(s, one.id) || (is_agent && is_placed_by_hand(one)) { skipped.push(one.id.clone()) } else { out.push(one.id.clone()) }
     }
     out
+}
+
+priv fn is_staged_alike(c: project.Clip, size: project.Size, canvas: project.Size, as_one: Stage) -> bool {
+    let own = stage_of(c, size, canvas) catch { _wrong => return false }
+    let (a, b) = (own.within, as_one.within)
+    own.part == as_one.part && abs(a.left - b.left) + abs(a.top - b.top) + abs(a.right - b.right) + abs(a.bottom - b.bottom) < 0.001
 }
 
 priv fn is_as_large(a: project.Clip, b: project.Clip, key: str) -> bool { abs((a.params.number(key) ?? 1.0) - (b.params.number(key) ?? 1.0)) < 0.001 }

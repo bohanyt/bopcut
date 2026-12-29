@@ -213,20 +213,22 @@ priv const NEXT_TO: f64 = 0.5
 priv fn find_silent_end(s: project.Scene, look: Look, last: tempo.Time, mut out: Vec<Finding>) {
     let over = look.part.from
     let under: Option<str> = .None
-    // Whether nothing but sounds of their own, one right after the other, was heard to the end so far.
+    // Whether sounds of their own were heard to the end so far, one right after the other.
     let is_whole = true
-    let all: Vec<u64> = [i for i in 0..look.heard.len()]
+    let all: Vec<u64> = [i for i in 0..look.heard.len() if is_only_sound(s, look.heard[i])]
     all.sort_by({ a, b => look.heard[a].start.cmp(look.heard[b].start) })
     for i in all {
         let x = look.heard[i]
         let end = x.start.add(x.duration).min(look.part.to)
         if end <= over { continue }
         let room = if over == look.part.from { 1.0 } else { NEXT_TO }
-        is_whole = is_whole && is_only_sound(s, x) && x.start.sub(over).to_seconds() < room
+        is_whole = is_whole && x.start.sub(over).to_seconds() < room
         over = end
         under = if is_whole && over.sub(look.part.from).to_seconds() >= UNDER_ALL { .Some(x.clip.clone()) } else { .None }
     }
     let clip = under ?? return
+    // A video or a compound clip that is heard longer than the music goes on without it.
+    if look.heard.any({ x => !is_only_sound(s, x) && x.start.add(x.duration) > over }) { return }
     if last.sub(over).to_seconds() < SILENT { return }
     let say = "\"${clip}\" is over at ${sec(over)} s, and the pictures go on without a sound to ${sec(last)} s. End them there, make it longer, or leave it if that is meant."
     out.push(Finding { kind: "silent-end", from: over, to: last, clip, say })

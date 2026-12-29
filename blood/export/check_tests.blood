@@ -100,6 +100,16 @@ test "pictures that go on after the music is over" {
     assert found(film(640.0, 360.0, main.clone(), [], [sound("bell", 0.0, 2.0)]), "{}") == "nothing"
     assert found(film(640.0, 360.0, main.clone(), [], [sound("voice", 5.0, 8.0)]), "{}") == "nothing"
     assert found(film(640.0, 360.0, [video("a", 0.0, 20.0)], [], [sound("song", 0.0, 14.5)]), "{}") == "nothing"
+    // A video that is heard under the music makes no difference, from the start or a moment later; one that is heard longer does.
+    for from in [0.0, 0.1] {
+        let intro = video("a", 0.0, from)
+        intro.params.set("muted", .Flag(true))
+        let outro = video("c", 10.0, 10.0)
+        outro.params.set("muted", .Flag(true))
+        let parts: Vec<project.Clip> = if from > 0.0 { [move intro, video("b", from, 10.0 - from), move outro] } else { [video("b", 0.0, 10.0), move outro] }
+        assert found(film(640.0, 360.0, parts.clone(), [], [sound("song", 0.0, 14.5)]), "{}") == "silent-end 14.5-20 song"
+        assert found(film(640.0, 360.0, parts, [], [sound("song", 0.0, 9.0)]), "{}") == "nothing"
+    }
     // Two songs, one after the other, whichever was put there first; and one with a hole before it.
     assert found(film(640.0, 360.0, main.clone(), [], [sound("one", 0.0, 10.0), sound("two", 10.0, 5.0)]), "{}") == "silent-end 15-20 two"
     assert found(film(640.0, 360.0, main.clone(), [], [sound("two", 4.0, 8.0), sound("one", 0.0, 4.0)]), "{}") == "silent-end 12-20 two"

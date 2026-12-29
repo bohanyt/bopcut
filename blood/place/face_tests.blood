@@ -114,6 +114,11 @@ test "the pieces of a clip go along with one zoom, but for those that are locked
     // One of another size is another picture.
     let d = with_params("next", [("transform.scaleX", 0.5), ("transform.scaleY", 0.5)])
     assert send(mut d, "face", line).starts_with(r#"{"clip":"clip","keys":2,"#)
+    // One that is cropped otherwise would show an empty bar on the same way.
+    let g = alone()
+    assert send(mut g, "crop", r#"{"clip":"next","left":0.3}"#).starts_with("{")
+    let cropped = send(mut g, "face", line)
+    assert cropped.starts_with(r#"{"clip":"clip","keys":2,"#) && cropped.contains(r#""skipped":["next"]"#)
     let p = film()
     p.scenes[0].tracks.main.clips[1].locked = true
     let e = project.Client.alone(p)
@@ -143,7 +148,7 @@ test "a click on the nose in the tab, and from the menu of a clip" {
 test "where no face can be followed" {
     let c = alone()
     for (line, why) in [
-        (r#"{"clip":"photo","seen":[0.5,0.5]}"#, "\"photo\" is a image."),
+        (r#"{"clip":"photo","seen":[0.5,0.5]}"#, "\"photo\" is an image."),
         (r#"{"clips":["clip","next"],"seen":[0.5,0.5]}"#, "One \"clip\" at a time"),
         (r#"{"clip":"clip"}"#, "Send \"seen\":[x,y]"),
         (r#"{"clip":"clip","seen":[0.5,0.5],"point":[0.5,0.5]}"#, "Send \"seen\" or \"point\""),

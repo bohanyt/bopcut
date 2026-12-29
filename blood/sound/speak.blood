@@ -245,6 +245,7 @@ priv fn voices_needed(ask: std.json.DocNode, s: project.Scene, typed: str, ids: 
     v.json("clips", list_json(wanted))
     v.json("texts", "[${std.text.join(rows, ",")}]")
     pass_on(mut v, ask, ["voice", "style", "speed", "anew"])?
+    if field_flag(ask, "stop")? ?? false { v.flag("stop", true) }
     let again = feature.Values.new()
     again.text("do", "sound.speak")
     again.text("scene", s.id)

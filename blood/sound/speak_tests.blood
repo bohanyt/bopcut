@@ -90,6 +90,7 @@ test "a text that changed meanwhile gets no voice" {
 
 test "typed words go where they are asked for, on a track with room, or are only a file" {
     let c = asking()
+    assert send(mut c, "speak", r#"{"text":"Hello there","at":4,"stop":true}"#) == r#"{"needs":["voiced"],"clips":[],"texts":[{"text":"Hello there"}],"stop":true,"send":{"do":"sound.speak","scene":"s","text":"Hello there","at":4}}"#
     assert send(mut c, "speak", r#"{"text":"Hello there","at":4,"speed":1.2}"#) == r#"{"needs":["voiced"],"clips":[],"texts":[{"text":"Hello there"}],"speed":1.2,"send":{"do":"sound.speak","scene":"s","text":"Hello there","at":4,"speed":1.2}}"#
     assert send(mut c, "speak", "{\"text\":\"Hello there\",\"at\":4,${typed_voice("one", 0.8)}}").starts_with("ok ")
     assert send(mut c, "speak", "{\"text\":\"Hello there\",\"at\":4.5,${typed_voice("two", 0.8)}}").starts_with("ok ")

@@ -58,7 +58,7 @@
 	/** The picture of a project, or a quiet field of its shape. */
 	function frameOf({ id, width, height, picture }) {
 		const shape = width > 0 && height > 0 ? width / height : 16 / 9;
-		const frame = make("span", { className: `frame ${shape < 1.6 ? "tall" : "wide"}` });
+		const frame = make("span", { className: `frame ${shape < 1 ? "tall" : "wide"}` });
 		frame.style.aspectRatio = shape;
 		if (picture !== undefined) {
 			const image = make("img", { alt: "", loading: "lazy", decoding: "async", draggable: false });

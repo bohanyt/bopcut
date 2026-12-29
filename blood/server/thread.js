@@ -11,13 +11,14 @@ const cannot = (why) => new Refusal("call", why);
 /**
  * The answer of the thread at `url`. `longest`: so many milliseconds are waited for it; `tooLong` and `fell` are what is
  * said when they are over, and when the thread itself broke (its reason comes after it). `told` hears `{ share }`.
+ * When it is stopped or takes too long, this ends after the thread has: until then it holds the files it works on.
  */
 export function inThread(url, data, { signal, longest = 600000, tooLong, fell, told }) {
 	if (signal?.aborted) return Promise.reject(cannot("It was stopped."));
 	return new Promise((done, fail) => {
 		const worker = new Worker(url, { workerData: data });
 		let isOver = false;
-		const over = (run) => {
+		const over = (run, waits = false) => {
 			if (isOver) return;
 			isOver = true;
 			clearTimeout(timer);
@@ -25,11 +26,14 @@ export function inThread(url, data, { signal, longest = 600000, tooLong, fell, t
 			// A program it started may still run: the thread ends it and then itself.
 			worker.postMessage("end");
 			const last = setTimeout(() => worker.terminate(), 2000);
-			worker.once("exit", () => clearTimeout(last));
-			run();
+			worker.once("exit", () => {
+				clearTimeout(last);
+				if (waits) run();
+			});
+			if (!waits) run();
 		};
-		const stopped = () => over(() => fail(cannot("It was stopped.")));
-		const timer = setTimeout(() => over(() => fail(cannot(tooLong))), longest);
+		const stopped = () => over(() => fail(cannot("It was stopped.")), true);
+		const timer = setTimeout(() => over(() => fail(cannot(tooLong)), true), longest);
 		signal?.addEventListener("abort", stopped, { once: true });
 		worker.on("message", ({ why, ...answer }) => (answer.share === undefined ? over(() => (why ? fail(cannot(why)) : done(answer))) : isOver || told?.(answer)));
 		worker.on("error", (error) => over(() => fail(cannot(`${fell}: ${error.message}`))));
