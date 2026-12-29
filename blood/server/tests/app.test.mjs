@@ -86,7 +86,9 @@ test("the pages: the list, a new project, the files of the page and nothing else
 	const editor = await start({ data: root, port: 0, program, modules });
 	t.after(() => editor.stop());
 	const { at } = editor;
-	assert.match((await ask(`${at}/`)).text, /<title>Projects/);
+	const list = await ask(`${at}/`);
+	assert.match(list.text, /<title>Projects/);
+	for (const [, path] of list.text.matchAll(/from "\.(\/web\/[^"]+)"/g)) assert.equal((await ask(`${at}${path}`)).status, 200, path);
 	assert.deepEqual(JSON.parse((await ask(`${at}/projects?names=1`)).text).projects, []);
 	const made = await ask(`${at}/web/`);
 	assert.deepEqual([made.status, made.headers.location], [303, "/web/?shared=untitled"]);

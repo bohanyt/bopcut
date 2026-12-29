@@ -5,21 +5,34 @@
 <link rel="icon" href="data:,">
 <title>Projects</title>
 <style>
-	body { margin: 0 auto; max-width: 640px; padding: 48px 24px; background: #16181c; color: #e8eaee; font: 15px/1.5 system-ui, sans-serif; }
+	body { margin: 0 auto; max-width: 1080px; padding: 40px 24px; background: #16181c; color: #e8eaee; font: 15px/1.5 system-ui, sans-serif; }
 	header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
 	h1 { font-size: 22px; margin: 0; }
 	a { color: inherit; text-decoration: none; }
 	#new { background: #e8eaee; color: #16181c; border-radius: 8px; padding: 8px 14px; font-weight: 600; }
 	ul { list-style: none; margin: 0; padding: 0; }
-	li a { display: flex; justify-content: space-between; gap: 16px; padding: 12px; border-radius: 8px; }
-	li a:hover, li a:focus-visible { background: #23262c; }
-	li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-	time, #none { color: #a0a6b1; white-space: nowrap; }
+	ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 24px 16px; }
+	li { min-width: 0; }
+	li a { display: block; border-radius: 10px; }
+	a:focus-visible { outline: 2px solid #e8eaee; outline-offset: 3px; }
+	.room { display: grid; place-items: center; box-sizing: border-box; aspect-ratio: 16 / 10; padding: 10px; border-radius: 10px; background: #1e2126; }
+	li a:hover .room { background: #2a2e36; }
+	/* A project stands in its own shape, as large as the room allows. */
+	.frame { display: block; overflow: hidden; border-radius: 4px; background: #2a2e36; }
+	li a:hover .frame { background: #363b45; }
+	.frame.tall { height: 100%; }
+	.frame.wide { width: 100%; }
+	.frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+	.name { display: block; margin-top: 8px; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+	.facts { display: block; overflow: hidden; color: #a0a6b1; font-size: 13px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+	#none { color: #a0a6b1; }
 </style>
 <header><h1>Projects</h1><a id="new" href="web/">New project</a></header>
 <ul></ul>
 <p id="none" hidden>Nothing here yet.</p>
 <script type="module">
+	import { lengthOf, shapeOf } from "./web/project-facts.js";
+
 	/** The language chosen in the editor, or the browser's. */
 	function language() {
 		try {
@@ -37,21 +50,41 @@
 		document.getElementById("none").textContent = words.none;
 	}
 	const list = document.querySelector("ul");
+	const make = (tag, properties, ...inside) => {
+		const made = Object.assign(document.createElement(tag), properties);
+		made.append(...inside);
+		return made;
+	};
+	/** The picture of a project, or a quiet field of its shape. */
+	function frameOf({ id, width, height, picture }) {
+		const shape = width > 0 && height > 0 ? width / height : 16 / 9;
+		const frame = make("span", { className: `frame ${shape < 1.6 ? "tall" : "wide"}` });
+		frame.style.aspectRatio = shape;
+		if (picture !== undefined) {
+			const image = make("img", { alt: "", loading: "lazy", decoding: "async", draggable: false });
+			image.addEventListener("error", () => image.remove());
+			image.src = `projects/${encodeURIComponent(id)}/picture?v=${picture}`;
+			frame.append(image);
+		}
+		return make("span", { className: "room" }, frame);
+	}
+	function card(project) {
+		const { id, name, changed, seconds, width, height } = project;
+		const facts = [];
+		if (seconds > 0) facts.push(lengthOf(seconds));
+		if (width > 0 && height > 0) facts.push(shapeOf(width, height));
+		if (changed) facts.push(new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium" }).format(new Date(changed)));
+		const link = make("a", { href: `web/?shared=${encodeURIComponent(id)}`, title: name }, frameOf(project), make("span", { className: "name", textContent: name }), make("span", { className: "facts", textContent: facts.join(" · ") }));
+		return make("li", {}, link);
+	}
+	let shown = "";
 	async function show() {
 		const { projects = [] } = await (await fetch("projects?names=1", { cache: "no-store" })).json();
+		// Who comes back to the same list keeps the place and the pictures.
+		if (JSON.stringify(projects) === shown) return;
+		shown = JSON.stringify(projects);
 		document.getElementById("none").hidden = projects.length > 0;
-		list.replaceChildren(...projects.map(({ id, name, changed }) => {
-			const line = document.createElement("li");
-			const link = document.createElement("a");
-			link.href = `web/?shared=${encodeURIComponent(id)}`;
-			const [title, when] = [document.createElement("span"), document.createElement("time")];
-			title.textContent = name;
-			when.dateTime = changed;
-			when.textContent = new Date(changed).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-			link.append(title, when);
-			line.append(link);
-			return line;
-		}));
+		list.replaceChildren(...projects.map(card));
 	}
 	show();
 	// Who comes back from a project sees its new name.
