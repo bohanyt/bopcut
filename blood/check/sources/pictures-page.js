@@ -7,6 +7,16 @@ import { Pictures } from "../../web/sources/pictures.js";
 const report = { ready: false, changes: 0 };
 window.check = report;
 
+/** The longest side of all canvases that were made. */
+let longest = 0;
+const Plain = window.OffscreenCanvas;
+window.OffscreenCanvas = class extends Plain {
+	constructor(width, height) {
+		super(width, height);
+		longest = Math.max(longest, width, height);
+	}
+};
+
 const address = (kind, name) => `/scratch/media/${name}`;
 const pictures = new Pictures({ address, changed: () => report.changes++ });
 const graphics = new Graphics({ changed: () => report.changes++ });
@@ -49,6 +59,7 @@ report.picture = async ({ kind = "media", name, seconds = null, exact = false, p
 
 /** A graphic: its picture, how often it was painted for 61 frames that show the same, and what is where. */
 report.graphic = async (c) => {
+	longest = 0;
 	const values = c.settings;
 	const layer = { name: c.kind, width: c.width, height: c.height, look: { scaleX: c.look?.[0] ?? c.look ?? 1, scaleY: c.look?.[1] ?? c.look ?? 1 }, settings: { get: (name, otherwise) => (name in values ? values[name] : otherwise) } };
 	const frame = { width: 1920, height: 1080 };
@@ -80,7 +91,7 @@ report.graphic = async (c) => {
 		const at = (py * width + px) * 4;
 		return [...data.subarray(at, at + 4)];
 	});
-	return { png: await png(source.image, width, height), width, height, size: [...source.size], pixels: q, again: graphics.painted - before, area: area / (q * (height / source.size[1])), edge, colors };
+	return { longest, png: await png(source.image, width, height), width, height, size: [...source.size], pixels: q, again: graphics.painted - before, area: area / (q * (height / source.size[1])), edge, colors };
 };
 
 /** A sticker without a file, in a box: its picture, the box of its ink as shares, how many colours it has, how often it was painted. */

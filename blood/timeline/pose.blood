@@ -80,13 +80,21 @@ priv fn shown_place(p: Poses, c: project.Clip, begin: f64, local: f64, depth: u6
     if depth > 30 { return own }
     let .Some(h) = followed(p, c, begin + local) else { return own }
     let .Some(a) = c.links.attached else { return own }
-    picture.placed(holder_place(p, h, begin + local, depth + 1), picture.within(rest_of(a), own))
+    picture.placed(held_at(p, a, h, begin + local, depth + 1), picture.within(rest_of(a), own))
 }
 
 /// Where a clip that is followed shows at `time`: before its start and after its end it stands where it was then.
 priv fn holder_place(p: Poses, h: project.Clip, time: f64, depth: u64) -> picture.Place {
     let start = h.start.ticks.to_f64()
     shown_place(p, h, start, time.clamp(start, h.end().ticks.to_f64()) - start, depth)
+}
+
+/// The place that `a` goes with: that of the clip `h`, or that of the picture in it for what lies on a thing there.
+priv fn held_at(p: Poses, a: project.Attachment, h: project.Clip, time: f64, depth: u64) -> picture.Place {
+    let at = holder_place(p, h, time, depth)
+    let .Some(box) = picture.box_held(a) else { return at }
+    let start = h.start.ticks.to_f64()
+    picture.placed(at, picture.inside_at(h, time.clamp(start, h.end().ticks.to_f64()) - start, box))
 }
 
 /// Where the clip that is followed was when the other one was attached.
@@ -166,7 +174,7 @@ priv fn stand_alone(p: Poses, how: How, mut ids: Ids, mut c: project.Clip, begin
 
 /// Whether nothing on the way to its place changes over time.
 priv fn stands_still(p: Poses, c: project.Clip) -> bool {
-    if place_moves(c) || p.clips.any({ h => place_moves(h) }) { return false }
+    if place_moves(c) || p.clips.any({ h => place_moves(h) || picture.moves_inside(h) }) { return false }
     let one = if c.links.attached is .Some(a) { a.to.len() <= 1 } else { true }
     one && !p.clips.any({ h => h.links.attached is .Some(a) && a.to.len() > 1 })
 }

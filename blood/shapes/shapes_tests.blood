@@ -87,6 +87,101 @@ test "a shape lies above the clip it is on" {
     assert order == ["hey", "b a", "cam", "old"]
 }
 
+test "the newest shape on a clip is on top, and nothing else is jumped over" {
+    let c = alone()
+    for id in ["one", "two", "three"] { let _ = send(mut c, "add", "{\"kind\":\"box\",\"on\":\"old\",\"area\":[0.4,0.4,0.2,0.2],\"id\":\"${id}\"}") }
+    assert rows(c) == ["hey", "cam", "three", "two", "one", "old"]
+    // One that shows later has room right above the clip.
+    let _ = send(mut c, "add", r#"{"kind":"box","on":"old","area":[0.4,0.4,0.2,0.2],"start":5,"id":"late"}"#)
+    assert rows(c) == ["hey", "cam", "three", "two", "one late", "old"]
+    // One on the main track is above all that shows then, also above the shapes.
+    let _ = send(mut c, "add", r#"{"kind":"arrow","on":"take","point":[0.5,0.5],"id":"a"}"#)
+    let _ = send(mut c, "add", r#"{"kind":"arrow","on":"take","point":[0.5,0.5],"start":1,"id":"b"}"#)
+    assert rows(c) == ["b", "a", "hey", "cam", "three", "two", "one late", "old"]
+}
+
+test "a hidden track is none for a new shape" {
+    let film = film()
+    film.scenes[0].tracks.overlay[0] = a_track("marks", .Graphic, [])
+    film.scenes[0].tracks.overlay[0].hidden = true
+    let c = project.Client.alone(film)
+    let _ = send(mut c, "add", r#"{"kind":"box","on":"cam","area":[0.4,0.4,0.2,0.2],"id":"b"}"#)
+    let _ = send(mut c, "add", r#"{"kind":"star","id":"s"}"#)
+    assert rows(c) == ["s", "", "b", "cam", "old"]
+}
+
+test "after a clip was split, a part is one of the piece that plays with the shape" {
+    let film = film()
+    let half = film.scenes[0].tracks.main.clips[0].clone()
+    half.id = "take-2"
+    half.start = seconds(5.0)
+    half.duration = seconds(5.0)
+    half.trim_start = seconds(5.0)
+    film.scenes[0].tracks.main.clips[0].duration = seconds(5.0)
+    film.scenes[0].tracks.main.clips.push(half)
+    let c = project.Client.alone(film)
+    let _ = send(mut c, "add", r#"{"kind":"box","on":"take-2","area":[0.6,0.1,0.2,0.08],"start":6,"id":"b"}"#)
+    let link = clip(c, "b").links.attached ?? return assert false
+    let both = project.Attachment { to: ["take", "take-2"], ..link.clone() }
+    assert (try c.run("both", [project.Edit.set_clip("s", "b", .Attached(.Some(both)))], .Strict)) is .Ok(_)
+    let now = if clip(c, "b").links.attached is .Some(a) { std.text.join(a.to, " ") } else { "" }
+    assert now == "take take-2"
+    assert send(mut c, "set", r#"{"clip":"b","area":[0,0,0.5,0.5]}"#) == r#"{"box":[0,0.342,0.5,0.5],"clip":"b"}"#
+    assert box_said(c, "b", 7.0) == "-540 -304 0 0"
+    let then = if clip(c, "b").links.attached is .Some(a) { std.text.join(a.to, " ") } else { "" }
+    assert then == "take take-2"
+}
+
+test "a mirrored shape stays mirrored when only its place or turn is sent" {
+    let c = alone()
+    let _ = send(mut c, "emoji", r#"{"emoji":"cat","id":"e"}"#)
+    change(mut c, "e", [("transform.scaleX", -0.4)])
+    let _ = send(mut c, "set", r#"{"clip":"e","x":100,"turn":20}"#)
+    assert near(seen(c, "e", 1.0).scale_x, -0.4) && near(seen(c, "e", 1.0).x, 100.0) && near(seen(c, "e", 1.0).turn, 20.0)
+    let _ = send(mut c, "set", r#"{"clip":"e","width":540}"#)
+    assert std.f64.abs(seen(c, "e", 1.0).scale_x + 0.5) < 0.001 && seen(c, "e", 1.0).scale_y > 0.0
+}
+
+test "a zoom inside of the clip takes along what is on a thing in it, whichever came first" {
+    let c = alone()
+    let _ = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"duration":10,"id":"b"}"#)
+    // To the middle of the thing: it grows there around its own middle.
+    assert zoom(mut c, r#"{"clip":"take","amount":200,"x":70,"y":14}"#).contains("take")
+    let _ = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"duration":10,"id":"late"}"#)
+    for id in ["b", "late"] { assert box_said(c, id, 1.0) == "0 -267 432 -170" && box_pictured(c, id, 1.0) == "0 -267 432 -170" }
+    // It takes 0.2 s to get there.
+    assert box_said(c, "b", 0.0) == "108 -243 324 -194" && box_pictured(c, "late", 0.0) == "108 -243 324 -194"
+    // Another part while it is close.
+    let _ = send(mut c, "set", r#"{"clip":"b","area":[0.65,0.1,0.1,0.08]}"#)
+    assert box_said(c, "b", 1.0) == "108 -267 324 -170"
+    // The clip itself is moved and mirrored too.
+    change(mut c, "take", [("transform.scaleX", -1.0), ("transform.positionY", 100.0)])
+    assert box_said(c, "late", 1.0) == "-432 -167 0 -70" && box_pictured(c, "late", 1.0) == "-432 -167 0 -70"
+}
+
+test "a zoom for a while, of the clip or of all that is under a layer" {
+    for line in [r#"{"clip":"take","from":4,"seconds":2,"amount":200,"ease":0}"#, r#"{"from":4,"seconds":2,"amount":200,"ease":0}"#] {
+        let c = alone()
+        let _ = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"duration":10,"id":"b"}"#)
+        let _ = send(mut c, "add", r#"{"kind":"rectangle","x":0,"y":0,"width":108,"height":108,"duration":10,"id":"free"}"#)
+        assert zoom(mut c, line).starts_with("{")
+        assert box_pictured(c, "b", 1.0) == "108 -243 324 -194" && box_pictured(c, "b", 5.0) == "216 -486 648 -389" && box_pictured(c, "b", 7.0) == "108 -243 324 -194"
+        // What is on no clip stays.
+        assert box_pictured(c, "free", 5.0) == "-54 -54 54 54"
+    }
+}
+
+test "a shape on a video that is kept steady stays on the thing" {
+    let film = film()
+    let moves: Vec<i64> = []
+    for _ in 0..100u64 { moves.append_move([6000, 0, 0, 0]) }
+    for (key, x) in [("steady.like", "light"), ("steady.media", "screen"), ("steady.moves", picture.track_text(10.0, 0.0, 1.7777778, moves))] { film.scenes[0].tracks.main.clips[0].params.set(key, .Text(x.clone())) }
+    let c = project.Client.alone(film)
+    let _ = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"id":"b"}"#)
+    // Each picture lies a tenth of its width further to the right.
+    assert box_said(c, "b", 1.0) == "216 -243 432 -194" && box_pictured(c, "b", 1.0) == "216 -243 432 -194"
+}
+
 test "in the frame: a place in pixels, shares of it, and a size that keeps its proportion" {
     let c = alone()
     let _ = send(mut c, "add", r##"{"kind":"star","x":100,"y":-200,"width":0.25,"color":"#00ff00","points":8,"id":"s"}"##)
@@ -190,6 +285,8 @@ test "what can't be done says what to send" {
         (r#"{"kind":"arrow","headStyle":"big"}"#, "\"headStyle\" is one of: open, filled"),
         (r#"{"kind":"box","draw":1}"#, "\"rectangle\" doesn't draw itself on"),
         (r#"{"kind":"box","id":"old"}"#, "There is a clip \"old\" already"),
+        (r#"{"kind":"star","draw":1}"#, "\"star\" doesn't draw itself on. Leave \"draw\" out."),
+        (r#"{"kind":"box","area":[-0.02,0.1,0.01,0.2]}"#, "\"area\" is [left,top,width,height]"),
         (r#"{"kind":"box","start":-1}"#, "\"start\""),
         (r#"{"kind":"box","duration":0}"#, "\"duration\""),
     ] { assert send(mut c, "add", line).starts_with(why) }
@@ -201,6 +298,28 @@ test "what can't be done says what to send" {
         (r#"{"clip":"old"}"#, "Nothing changes"),
     ] { assert send(mut c, "set", line).starts_with(why) }
     assert c.project.scenes[0].tracks.overlay.len() == was
+    // The name an agent gave a clip counts as one, though its id is another.
+    let named = film()
+    named.scenes[0].tracks.overlay[1].clips[0].agent_id = .Some("photo-1")
+    let other = project.Client.alone(named)
+    assert send(mut other, "add", r#"{"kind":"box","id":"photo-1"}"#).starts_with("There is a clip \"photo-1\" already")
+    // A point a little over the edge is on it.
+    let _ = send(mut other, "add", r#"{"kind":"arrow","point":[1.01,0.5],"from":"left","id":"a"}"#)
+    assert ends_said(other, "a", 0.0).ends_with(" 540 0")
+}
+
+test "why a shape can't go with a clip, in the words of these messages" {
+    let c = alone()
+    let _ = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.1,0.1,0.1,0.1],"start":1,"duration":2,"id":"b"}"#)
+    let _ = send(mut c, "add", r#"{"kind":"star","on":"b","point":[0.5,0.5],"start":1,"id":"s"}"#)
+    let ring = send(mut c, "set", r#"{"clip":"b","on":"s","area":[0,0,1,1]}"#)
+    assert ring.starts_with("\"s\" goes with this shape already") && !ring.contains("\"to\"")
+    let _ = send(mut c, "add", r#"{"kind":"star","start":6,"duration":1,"id":"far"}"#)
+    let never = send(mut c, "set", r#"{"clip":"b","on":"far","area":[0,0,1,1]}"#)
+    assert never.contains("never at the same time") && never.contains(r#"{"do":"move","clip":"b","start":6}"#)
+    change(mut c, "cam", [("transform.scaleX", 0.0), ("transform.scaleY", 0.0)])
+    let small = send(mut c, "add", r#"{"kind":"box","on":"cam","area":[0.1,0.1,0.1,0.1]}"#)
+    assert small.starts_with("\"cam\" is too small") && !small.contains("\"at\"")
 }
 
 test "a size that isn't known is asked for, and a hidden part is told" {

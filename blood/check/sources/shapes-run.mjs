@@ -110,6 +110,27 @@ try {
 		t.check(agree(out, 3), "the preview, a still and the exported film show them at the same places", JSON.stringify([out.stills, out.canvas, out.film]));
 		t.check(out.notes.length === 0, "nothing is left out of the picture", JSON.stringify(out.notes));
 	}
+	for (const [name, message] of [
+		["closer", { do: "animation.zoom", clip: "take", from: 0.5, seconds: 1.5, amount: 250, ease: 0.6, x: 75, y: 10 }],
+		["layer", { do: "animation.zoom", from: 0.5, seconds: 1.5, amount: 160, ease: 0.6, x: 60, y: 40 }],
+	]) {
+		// The usual way to go closer: an effect of the clip, or a layer over everything. One shape is there before, one comes after.
+		const text = film({ width: 540, height: 960 });
+		const made = after(text, [
+			{ do: "shapes.add", kind: "box", on: "take", area: AREA, ...line },
+			message,
+			{ do: "shapes.add", kind: "arrow", on: "take", area: AREA, color: "#00ffff", line: 6 },
+		]);
+		const out = await looked(name, made, [0.2, 0.8, 1.6, 2.5], true);
+		const off = out.stills.map(({ button, line: box }) => (button && box ? button.map((x, i) => Math.round((i < 2 ? x - box[i] : box[i] - x) * 10) / 10) : null));
+		t.check(off.every((one) => one?.every((x) => Math.abs(x - 6) <= 1.8)), `${name}: the box lies around the button before, in and after the zoom`, JSON.stringify(off));
+		const wide = out.stills.map(({ button }) => button && button[2] - button[0]);
+		t.check(wide[2] > wide[0] * 1.5 && wide[1] > wide[0] + 4 && wide[1] < wide[2] && Math.abs(wide[3] - wide[0]) < 2, `${name}: and it did zoom`, JSON.stringify(wide));
+		const tips = out.stills.map(({ button, arrow }) => (button && arrow ? [arrow[1] - button[3], middle(arrow) - middle(button)] : null));
+		t.check(tips.every((one) => one && one[0] >= 0 && one[0] < 20 && Math.abs(one[1]) < 2.5), `${name}: the tip of the arrow stays at the button`, JSON.stringify(tips));
+		// The compression takes up to 5 pixels of the thin end of an arrow that just stopped growing.
+		t.check(agree(out, 5), `${name}: the preview and the exported film show the same`, JSON.stringify([out.stills, out.canvas, out.film]));
+	}
 	{
 		// A wide film: the recording mirrored, smaller, turned and off the middle; shapes drawn by hand.
 		const text = film({ width: 960, height: 540, params: { "transform.scaleX": -0.7, "transform.scaleY": 0.7, "transform.rotate": 8, "transform.positionX": -80 } });

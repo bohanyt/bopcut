@@ -17,7 +17,7 @@ pub fn own_for(s: project.Scene, c: project.Clip, time: tempo.Time, there: pictu
     let p = poses_of(s, c)
     let at = c.start.ticks.to_f64() + within_clip(c, time)
     let .Some(h) = followed(p, c, at) else { return there }
-    picture.placed(rest_of(a), picture.within(holder_place(p, h, at, 0), there))
+    picture.placed(rest_of(a), picture.within(held_at(p, a, h, at, 0), there))
 }
 
 /// The clip without what sways or wiggles by itself, to measure it by the settings somebody gave it.
@@ -160,15 +160,26 @@ pub fn mirror_own(mut c: project.Clip, across: bool) {
 
 /// Lets the clip, a copy, follow others: from `time` on it goes where they go, and then it is where its own settings
 /// say. `attach_at` leaves it where it is seen instead.
-pub fn go_with(s: project.Scene, mut c: project.Clip, to: Vec<str>, time: tempo.Time) fails { Refusal } {
+pub fn go_with(s: project.Scene, mut c: project.Clip, to: Vec<str>, time: tempo.Time) fails { Refusal } { go_onto(s, mut c, to, time, .None)? }
+
+/// The same for a clip that is put on a thing in the picture of another one: it goes along also when a zoom, or what
+/// keeps a video steady, moves the picture inside of that clip. `box` is how large that clip is at scale 1.
+pub fn go_with_picture(s: project.Scene, mut c: project.Clip, to: Vec<str>, time: tempo.Time, box: project.Size) fails { Refusal } { go_onto(s, mut c, to, time, .Some(box))? }
+
+priv fn go_onto(s: project.Scene, mut c: project.Clip, to: Vec<str>, time: tempo.Time, box: Option<project.Size>) fails { Refusal } {
     can_follow(s, c.id, to)?
-    c.links.attached = .Some(project.Attachment { to: to.clone() })
+    let rest = project.Params.new()
+    if box is .Some(size) {
+        rest.set("width", .Number(size.width))
+        rest.set("height", .Number(size.height))
+    }
+    let a = project.Attachment { to: to.clone(), rest: rest.clone() }
+    c.links.attached = .Some(a.clone())
     let at = c.start.ticks.to_f64() + within_clip(c, time)
     let p = poses_of(s, c)
     let .Some(h) = followed(p, c, at) else { fail .NoPicture }
-    let holder = holder_place(p, h, at, 0)
+    let holder = held_at(p, a, h, at, 0)
     if std.f64.abs(holder.scale_x) < NO_SIZE || std.f64.abs(holder.scale_y) < NO_SIZE { fail .NothingToSee }
-    let rest = project.Params.new()
     for n in 0..ways_of(s.is_3d()) { rest.set(WAYS[n].rest, .Number(part(holder, n))) }
     c.links.attached = .Some(project.Attachment { to: to.clone(), rest })
 }

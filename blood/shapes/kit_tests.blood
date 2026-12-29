@@ -71,10 +71,33 @@ priv fn near(a: f64, b: f64) -> bool { std.f64.abs(a - b) < 0.05 }
 /// Where a clip is seen.
 priv fn seen(c: project.Client, id: str, time: f64) -> picture.Place { timeline.seen_at(c.project.scenes[0], clip(c, id), seconds(time)) }
 
+/// Where the picture has a clip, in what a frame is made of.
+priv fn pictured(c: project.Client, id: str, time: f64) -> picture.Place {
+    let frame = picture.frame_at(c.project, "s", seconds(time), picture.Media {}) ?? return picture.Place { x: -9999.0 }
+    for item in frame.items { if item is .Layer(layer) { if layer.clip == id { return layer.look.place } } }
+    picture.Place { x: -9999.0 }
+}
+
+/// The box the picture has of a shape, as `box_said`.
+priv fn box_pictured(c: project.Client, id: str, time: f64) -> str { box_of(pictured(c, id, time)) }
+
+priv fn box_of(at: picture.Place) -> str {
+    let b = bounds(at, project.Size { width: 1080.0, height: 1920.0 })
+    std.text.join([animation.num(std.f64.round(x) + 0.0) for x in [b.left, b.top, b.right, b.bottom]], " ")
+}
+
+/// Sends a zoom, a message of another package.
+priv fn zoom(mut c: project.Client, line: str) -> str {
+    let doc = std.json.Doc.parse(line) catch { _bad => return "bad" }
+    ran(mut c, animation.call("zoom", doc.root(), "", c.project))
+}
+
+/// The tracks above the main one from the top, each as the ids of its clips.
+priv fn rows(c: project.Client) -> Vec<str> { [std.text.join([k.id.clone() for k in t.clips], " ") for t in c.project.scenes[0].tracks.overlay] }
+
 /// The box of a shape in the frame, "left top right bottom" in whole pixels from the middle.
 priv fn box_said(c: project.Client, id: str, time: f64) -> str {
-    let b = bounds(seen(c, id, time), project.Size { width: 1080.0, height: 1920.0 })
-    std.text.join([animation.num(std.f64.round(x)) for x in [b.left, b.top, b.right, b.bottom]], " ")
+    box_of(seen(c, id, time))
 }
 
 /// Where the ends of an arrow are, "tail x y, tip x y", in whole pixels from the middle.

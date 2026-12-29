@@ -21,6 +21,14 @@ test "a new clip goes to the first track with room" {
     assert above.tracks.overlay[0].name == "Text track" && new_clips(add(s, steady(), mut fresh(), new_clip(.Sound("m"), 1.0, 3.0), .Auto)?) == ["n1"]
 }
 
+test "a hidden track is none a new clip goes to by itself" {
+    let s = scene_of(TWO)
+    s.tracks.overlay[0].hidden = true
+    assert look(after(s, add(s, steady(), mut fresh(), new_clip(.Text(.None), 3.0, 4.0), .Auto)?)?) == "text n2: n1 3-4\ntext t: w 1-2\nmain m: a 0-2, b 2-5\naudio x: s 0-5"
+    // It still goes there when it is told to.
+    assert look(after(s, add(s, steady(), mut fresh(), new_clip(.Text(.None), 3.0, 4.0), .On("t"))?)?) == "text t: w 1-2, n1 3-4\nmain m: a 0-2, b 2-5\naudio x: s 0-5"
+}
+
 test "the first video starts the main track at 0" {
     let s = scene_of("main m:")
     assert look(after(s, add(s, steady(), mut fresh(), new_clip(.Video("m"), 3.0, 5.0), .Auto)?)?) == "main m: n1 0-2"

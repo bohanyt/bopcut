@@ -15,17 +15,26 @@ pub struct Lying {
     pub top: f64
     pub right: f64
     pub bottom: f64
+    /// The box of the clip at scale 1, which `timeline.go_with_picture` wants.
+    pub box: project.Size
 }
 
-/// The picture of the clip `on` at `time`. "files" and "sizes" of the message say how large its file is, as in every
+/// The picture of the clip `on` at `time`, with what a zoom or a steady picture does to it. "files" and "sizes" of the message say how large its file is, as in every
 /// message of this package; without them it is refused with what to send.
 pub fn lying(ask: std.json.DocNode, p: project.Project, s: project.Scene, on: str, time: tempo.Time) -> Lying fails { animation.Stop } {
     let none: Vec<str> = []
     let one: Vec<str> = [on.clone()]
     let w = work_on(ask, p, s, none, one)?
-    let ground = ground_of(w, .Some(on.clone()), time)?
-    let body = need_body(w, known_clip(w, on))?
+    // It refuses what nothing can stay on.
+    let _ = ground_of(w, .Some(on.clone()), time)?
+    let c = known_clip(w, on)
+    let body = need_body(w, c)?
+    let box = project.Size { width: body.width, height: body.height }
+    let inner = picture.inside_at(c, time.sub(c.start).max(tempo.Time.ZERO).min(c.duration).ticks.to_f64(), box)
+    let at = picture.placed(timeline.seen_at(w.s, c, time), inner)
     let b = body.shows
     let (wide, high) = (std.f64.max(body.whole_width, 0.001), std.f64.max(body.whole_height, 0.001))
-    Lying { plane: ground.plane, width: ground.width, height: ground.height, left: b.left / wide + 0.5, top: b.top / high + 0.5, right: b.right / wide + 0.5, bottom: b.bottom / high + 0.5 }
+    // The box stays where it is while the picture in it grows, so less of that shows.
+    let (across, down) = (inner.scale_x * wide, inner.scale_y * high)
+    Lying { plane: picture.Place { scale_x: 1.0, scale_y: 1.0, ..at }, width: body.whole_width * at.scale_x, height: body.whole_height * at.scale_y, left: (b.left - inner.x) / across + 0.5, top: (b.top - inner.y) / down + 0.5, right: (b.right - inner.x) / across + 0.5, bottom: (b.bottom - inner.y) / down + 0.5, box }
 }

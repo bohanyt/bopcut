@@ -40,35 +40,55 @@ priv fn moved(ask: std.json.DocNode, p: project.Project, s: project.Scene, mut c
     let shorter = std.f64.min(frame.width, frame.height)
     if c.links.attached is .Some(a) { if a.offset.is_some() { fail animation.stop("\"${c.id}\" stays by a point of a video. Send place.detach for it first.").told("This clip stays by a point of a video. Let it go first.", "Klip ini menempel pada titik di video. Lepaskan dulu.") } }
     let on = on_of(ask, s)?
-    let goes_new = !on.is_empty()
+    let to: Vec<str> = if on.is_empty() { [] } else { [on.clone()] }
     if on == c.id { fail animation.stop("A shape can't be put on itself. Send another \"on\".") }
     // Without "on" a part is one of the clip it goes with already.
-    if on.is_empty() && (feature.has(ask, "area") || feature.has(ask, "point")) { if c.links.attached is .Some(a) { if !a.to.is_empty() { on = a.to[0].clone() } } }
-    if s.clip(on) is .Some(holder) { if c.start >= holder.end() || c.end() <= holder.start { fail animation.stop("\"${on}\" and \"${c.id}\" never show at the same time.") } }
+    if on.is_empty() && (feature.has(ask, "area") || feature.has(ask, "point")) {
+        if c.links.attached is .Some(a) {
+            to = [id.clone() for id in a.to if s.clip(id).is_some()]
+            on = piece_with(s, c, to)
+        }
+    }
+    if s.clip(on) is .Some(holder) { if c.start >= holder.end() || c.end() <= holder.start { fail animation.stop("\"${on}\" shows from ${animation.sec(holder.start)} to ${animation.sec(holder.end())} s, and \"${c.id}\" from ${animation.sec(c.start)} to ${animation.sec(c.end())}: never at the same time. Send another \"on\", or first {\"do\":\"move\",\"clip\":\"${c.id}\",\"start\":${animation.sec(holder.start)}}.") } }
     let at = moment_for(s, c, on)
     let now = timeline.seen_at(s, timeline.stilled(c), at)
     if std.f64.abs(now.scale_x) < 0.0001 || std.f64.abs(now.scale_y) < 0.0001 { fail animation.stop("\"${c.id}\" has no size at ${animation.sec(at)} s, as it grows or goes then. Send place.set with \"at\".") }
     let body = Body { kind: kind.clone(), line: line_of(kind, c.params), outline: is_outline(kind, c.params), width: std.f64.abs(now.scale_x) * shorter, height: std.f64.abs(now.scale_y) * shorter, bend: .None }
     if c.params.number("bend") is .Some(bend) { body.bend = .Some(if set.contains("bend") { bend } else { std.f64.abs(bend) }) }
     let goal = goal_of(ask, p, s, on, at, body, frame, mut notes)?
-    // In the frame, what isn't sent stays.
+    // In the frame, what isn't sent stays. So does a mirrored one, but not an arrow that got two new ends.
     let there = goal.at
+    if !goal.points {
+        if now.scale_x < 0.0 { there.scale_x = -there.scale_x }
+        if now.scale_y < 0.0 { there.scale_y = -there.scale_y }
+    }
     if !feature.has(ask, "area") && !feature.has(ask, "point") {
         there = picture.Place { x: if feature.has(ask, "x") { there.x } else { now.x }, y: if feature.has(ask, "y") { there.y } else { now.y }, turn: if feature.has(ask, "turn") { there.turn } else { now.turn }, ..there }
         if s.is_3d() { there = picture.Place { z: now.z, turn_x: now.turn_x, turn_y: now.turn_y, ..there } }
     }
     if goal.bend is .Some(bend) { c.params.set("bend", .Number(bend)) }
     let still = timeline.stilled(c)
-    if goes_new {
-        let to: Vec<str> = [on.clone()]
-        timeline.go_with(s, mut still, to.clone(), at) catch { why => fail animation.stopped(why, s) }
-        timeline.go_with(s, mut c, to, at) catch { why => fail animation.stopped(why, s) }
+    if goal.box is .Some(box) {
+        timeline.go_with_picture(s, mut still, to, at, box) catch { why => fail not_on(why, s, on, "\"area\"") }
+        timeline.go_with_picture(s, mut c, to, at, box) catch { why => fail not_on(why, s, on, "\"area\"") }
     }
     let own = timeline.own_at(s, still, at)
     let next = timeline.own_for(s, still, at, there)
     timeline.shift_own(mut c, s.is_3d(), own, next)
     note_frame(s, c.id, there, frame, mut notes)
     there
+}
+
+/// The piece of a clip that was split which plays with the shape: the first one then, or else any.
+priv fn piece_with(s: project.Scene, c: project.Clip, to: Vec<str>) -> str {
+    let best: Option<view project.Clip> = .None
+    for id in to {
+        let x = s.clip(id) ?? continue
+        if !meets(x, c) { continue }
+        let is_first = if best is .Some(was) { x.start < was.start } else { true }
+        if is_first { best = .Some(x) }
+    }
+    if best is .Some(x) { x.id.clone() } else if to.is_empty() { "" } else { to[0].clone() }
 }
 
 priv fn no_shape(s: project.Scene, id: str) -> str {

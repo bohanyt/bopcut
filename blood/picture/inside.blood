@@ -1,0 +1,72 @@
+/// What the effects of a clip do to where its picture lies, for what is put on a thing in that picture: a zoom comes
+/// closer inside of the clip's box, and what keeps a video steady moves the picture there.
+namespace picture
+
+/// Where the picture of `c` lies in its own box `local` ticks after its start. `size` is that box at scale 1. What is
+/// seen from this place, and that from the place of the clip, is where a thing in the picture shows.
+pub fn inside_at(c: project.Clip, local: f64, size: project.Size) -> Place {
+    let at = Place {}
+    if still_at(c, c, local) is .Some(s) { at = Place { x: s.x * size.width, y: s.y * size.height, turn: s.turn, scale_x: s.scale, scale_y: s.scale } }
+    for e in c.effects {
+        if !e.enabled || e.kind != "zoom" { continue }
+        at = placed(closer(settled(.Effect, e.kind, e.params, c.animations, "effects.${e.id}.params.", local), local / TICKS, size), at)
+    }
+    at
+}
+
+/// Whether anything can move the picture of the clip inside of its box.
+pub fn moves_inside(c: project.Clip) -> bool { c.params.text("steady.like").is_some() || c.effects.any({ e => e.enabled && e.kind == "zoom" }) }
+
+/// The box at scale 1 of the clip that is followed, for one that goes with a thing in its picture and not with the box
+/// alone. It is kept with where that clip was, as `width` and `height`.
+pub fn box_held(a: project.Attachment) -> Option<project.Size> {
+    let width = a.rest.number("width")?
+    let height = a.rest.number("height")?
+    .Some(project.Size { width, height })
+}
+
+/// What a zoom makes of a picture as large as `size`, `seconds` after it began: the point it goes to stays where it is.
+priv fn closer(s: project.Params, seconds: f64, size: project.Size) -> Place {
+    let most = std.f64.max(s.number("amount") ?? 100.0, 100.0) / 100.0
+    let ease = s.number("ease") ?? 0.0
+    let share = if ease > 0.0 { between(seconds / ease, 0.0, 1.0) } else { 1.0 }
+    let times = 1.0 + (most - 1.0) * share * share * (3.0 - 2.0 * share)
+    let x = ((s.number("centerX") ?? 50.0) / 100.0 - 0.5) * size.width * (1.0 - times)
+    let y = ((s.number("centerY") ?? 50.0) / 100.0 - 0.5) * size.height * (1.0 - times)
+    Place { x, y, scale_x: times, scale_y: times }
+}
+
+/// Where a clip on a thing is seen when a layer zooms all that is under it, the thing too, and the clip lies above
+/// that layer: it goes to where the thing went.
+priv fn with_layers(stage: Stage, c: project.Clip, time: f64, at: Place) -> Place {
+    let .Some(a) = c.links.attached else { return at }
+    if box_held(a).is_none() || stage.scene.is_3d() { return at }
+    let own = height_of(stage, c.id) ?? return at
+    let thing: Option<u64> = .None
+    for id in a.to { if thing is .None { thing = height_of(stage, id) } }
+    let under = thing ?? return at
+    let out = at
+    each_playing(stage, tempo.Time.nearest(time)) { track, e =>
+        if e.content is .Effect(kind) && kind == "zoom" && !e.hidden && shows_track(stage.scene, track, .None) {
+            let height = height_on(stage, track)
+            if height > under && height < own {
+                let local = time - e.start.ticks.to_f64()
+                out = placed(closer(settled(.Effect, kind, e.params, e.animations, "params.", local), local / TICKS, stage.canvas), out)
+            }
+        }
+    }
+    out
+}
+
+/// How high the track of a clip lies: 0 for the main track.
+priv fn height_of(stage: Stage, id: str) -> Option<u64> {
+    let found = stage.scene.find_clip(id)?
+    .Some(height_on(stage, found.track))
+}
+
+priv fn height_on(stage: Stage, track: project.TrackPlace) -> u64 {
+    match track {
+        .Overlay(i) => stage.scene.tracks.overlay.len() - i,
+        _ => 0,
+    }
+}
