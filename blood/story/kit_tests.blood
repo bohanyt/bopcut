@@ -64,14 +64,16 @@ priv fn by_hand(mut c: project.Client, move edits: Vec<project.Edit>) -> str {
     }
 }
 
-/// The tracks from top to bottom, each as "Name: 0-4.3 vo@5.88 | 7-8.1 vo@14.88". Those with captions are left out.
+/// The tracks from top to bottom, the clips of each in the order of time, as "Name: 0-4.3 vo@5.88 | 7-8.1 vo@14.88". Those with captions are left out.
 priv fn seen(p: project.Project) -> str {
     let out: Vec<str> = []
     let s = p.scenes[0]
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
         let line: Vec<str> = []
-        for c in t.clips { if !(c.content is .Text(.Some(_))) { line.push(clip_line(c)) } }
+        let clips = t.clips.to_owned()
+        clips.sort_by({ a, b => a.start.cmp(b.start) })
+        for c in clips { if !(c.content is .Text(.Some(_))) { line.push(clip_line(c)) } }
         if !line.is_empty() { out.push("${t.name}: ${std.text.join(line, " | ")}") }
     }
     std.text.join(out, "\n")

@@ -89,7 +89,9 @@ priv fn laid(m: Making, p: project.Project, scene: str, at: tempo.Time) -> Vec<p
     let changed: Vec<project.Clip> = []
     let moves: Vec<project.Edit> = []
     let puts: Vec<project.Edit> = []
-    for i in 0..m.out.len() {
+    let in_time: Vec<u64> = [i for i in 0..m.out.len()]
+    in_time.sort_by({ a, b => m.out[a].clip.start.cmp(m.out[b].clip.start) })
+    for i in in_time {
         let c = m.out[i].clip
         if before.clip(c.id) is .Some(there) {
             changed.push(c.clone())

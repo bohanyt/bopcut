@@ -202,8 +202,8 @@ test("the guide of a narrated video is one as well: one message makes it, and on
 	assert.match(text, /show-1 image 0-2\.1 of map/);
 	assert.match(text, /clip-2 video 4\.3-7 of meeting from 52\.3/);
 	assert.match(text, /say-1 audio 0-4\.3 of vo from 5\.88/);
-	const check = await agents.tool("check");
-	assert.equal(check.problems, 0, check.text);
+	// A picture is still wanted, and check says where nothing shows.
+	assert.match((await agents.tool("check")).text, /Nothing shows from 7 /);
 	const same = await agents.tool("do", { ops: [story] });
 	assert.match(same.text ?? same.why, /Nothing changes/);
 	// The picture that was missing is there now.
@@ -211,4 +211,7 @@ test("the guide of a narrated video is one as well: one message makes it, and on
 	next.parts[2].show = "map";
 	assert.equal((await agents.tool("do", { ops: [next] })).ok, true);
 	assert.match((await agents.tool("read")).text, /show-3 image 7-8\.1 of map/);
+	const check = await agents.tool("check");
+	assert.equal(check.problems, 0, check.text);
+	assert.equal(check.findings ?? 0, 0, check.text);
 });
