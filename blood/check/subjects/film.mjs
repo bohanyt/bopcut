@@ -1,8 +1,10 @@
 // The preview with the real drawer and the real sound (web/screen.js): a project of the server with a video
-// and a tone, whose bytes come from there. It needs WebGPU, and the videos in FILM and THING: see blood.yml.
+// and a tone, whose bytes come from there. It needs WebGPU, and the videos in FILM, THING and FACE: see blood.yml.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { equal, sameColor } from "../lib/checks.mjs";
+import { faces, FPS, H, W } from "../measure/films.mjs";
+import { noseOff } from "../measure/judge.mjs";
 import { FILM, RULER } from "../lib/page.mjs";
 import { project, scene, track } from "../lib/project.mjs";
 import { WINDOWS } from "../lib/windows.mjs";
@@ -11,6 +13,9 @@ import { crane } from "../space/made-up.mjs";
 export const seconds = 380;
 /** The pictures it looks at. */
 const [WIDE, HIGH] = [320, 180];
+
+/** The made-up film in FACE. */
+const FACE = "behind something";
 
 const S = 120_000;
 const whole = { trimStart: 0, trimEnd: 0, params: {} };
@@ -654,6 +659,65 @@ export default async function (first, check, { steps }) {
 		const says = `${went.toFixed(1)} pixels of the video in ${long.toFixed(2)} s, with ${keys.length} keyframes`;
 		if (long < 1.8 || Math.abs(went / long - 20) > 0.8) throw Error(`it went ${says}`);
 		return says;
+	});
+
+	await check("a face stays in the middle after one click on its nose, and one undo takes it back", async () => {
+		const [name, talk] = Object.entries(faces).find(([what]) => what.includes(FACE));
+		const other = JSON.parse(JSON.stringify(TALK));
+		other.settings.canvasSize = { width: 1080, height: 1920 };
+		other.scenes[0].tracks.overlay = [];
+		await steps.make(`${id}-8`, JSON.stringify(other));
+		steps.fill(`${id}-8`, [{ id: "v1", name: "face.mp4", kind: "video", duration: talk.count / FPS, width: W, height: H, audio: 0, bytes: fs.readFileSync(process.env.FACE) }]);
+		equal(await tab.evaluate((id) => editor.openShared(id), `${id}-8`), true, "opened");
+		await page.settle();
+		await page.readZoom();
+		await page.seek(1000);
+		const clip = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements[0]);
+		const news = () => tab.evaluate(() => document.querySelector("#note")?.textContent ?? "");
+		/** Clicks a place of the picture, which is as wide as the frame, in points from its middle. */
+		const click = async ({ x, y }) => {
+			const box = await tab.locator("#preview").boundingBox();
+			await page.click(box.x + box.width * (0.5 + x / W), box.y + box.height * 0.5 + (box.width * y) / W);
+		};
+		const wait = async () => {
+			await page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements[0].animations?.["transform.positionX"], "the face to be followed", 90000).catch(async (error) => {
+				throw Error(`${error.message}. The page says "${await news()}"`);
+			});
+			await page.wait(300);
+		};
+		const colors = await page.clip("Colors");
+		await page.chooseInMenu(colors.x + colors.width / 2, "Follow the face…", colors.y + colors.height / 2);
+		equal(await tab.locator("#over").isVisible(), true, "the picture waits for a click");
+		await page.look("face-pick");
+		await page.key("Escape");
+		equal(await tab.locator("#over").isVisible(), false, "after Escape");
+		await page.chooseInMenu(colors.x + colors.width / 2, "Follow the face…", colors.y + colors.height / 2);
+		const { playhead } = await page.report();
+		const nose = talk.way(Math.round((playhead / S) * FPS));
+		await click(nose);
+		await wait();
+		equal((await page.report()).playhead, playhead, "the playhead, which stays");
+		const told = await news();
+		if (!told.includes("The face isn't seen in")) throw Error(`it doesn't say where the face is gone: "${told}"`);
+		const made = await clip();
+		const [off, picture] = noseOff(talk, made, 1080, (i) => i < 46 || i >= 150);
+		if (off > 14) throw Error(`the nose is ${off.toFixed(1)} pixels off the middle at picture ${picture}`);
+		await page.look("face-followed");
+		await page.key("Control+z");
+		equal((await clip()).animations?.["transform.positionX"], undefined, "the keyframes after one undo");
+		equal((await clip()).params["transform.scaleX"] ?? 1, 1, "the size after one undo");
+		// The same from the quick tools, in the other language.
+		await page.setStyle("bopcut", "id");
+		await page.click(colors.x + 20, colors.y + colors.height / 2);
+		await tab.locator('#settings [data-key="moments"]').click();
+		await tab.locator('#settings [data-key="moments tool:face"]').click();
+		await page.look("face-pick-id");
+		await click(nose);
+		await wait();
+		if (!(await news()).includes("Mukanya tidak terlihat di")) throw Error(`in Indonesian it says "${await news()}"`);
+		await page.key("Control+z");
+		await page.setStyle("bopcut", "en");
+		return `${name}: at most ${off.toFixed(1)} of 1080 pixels off the middle, with ${made.animations["transform.positionX"].keys.length} keyframes. "${told}"`;
 	});
 
 	await check("a box around a thing in the video fills the half below with it, and the rest is above", async () => {

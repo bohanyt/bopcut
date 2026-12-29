@@ -6,8 +6,8 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { behind, followed, FPS, frameOf, H, passed, scenes, shaken, W } from "../../check/measure/films.mjs";
-import { behindErrors, behindText, cutErrors, cutText, followErrors, followText, shakeErrors, shakeText } from "../../check/measure/judge.mjs";
+import { behind, faces, followed, FPS, frameOf, H, passed, scenes, shaken, W } from "../../check/measure/films.mjs";
+import { behindErrors, behindText, cutErrors, cutText, faceText, followErrors, followText, noseOff, shakeErrors, shakeText } from "../../check/measure/judge.mjs";
 import { LIMITS } from "../../check/measure/limits.mjs";
 import { Agents } from "../agents.js";
 import { behindOf } from "../behind.js";
@@ -16,7 +16,7 @@ import { Files } from "../files.js";
 import { keep, known, rowsOf } from "../measure.js";
 import { Outside } from "../outside.js";
 import { FFMPEG } from "./numbered.mjs";
-import { makeHost, makeRooms, REAL, tempRoot } from "./setup.mjs";
+import { makeHost, makeRooms, REAL, tempRoot, textOf } from "./setup.mjs";
 
 const TOOLS = { timeout: 180000, skip: FFMPEG.skip || (REAL ? false : "once is enough: with the real module") };
 const named = (list, part) => Object.entries(list).find(([name]) => name.includes(part))[1];
@@ -94,6 +94,12 @@ test("what was measured serves every part of it, until the file is another one",
 	const both = keep(kept, "path", pick, "a", rows);
 	assert.equal(known(both, "path", { ...pick, x: 0.6 }, "a"), null);
 	assert.equal(known(both, "path", { ...pick, to: 2 }, "a").length, 3);
+	// A face, and one in a part of the picture, is another way.
+	const face = { ...pick, face: true, area: [0.75, 0.6, 0.25, 0.4] };
+	const faced = keep(both, "path", face, "a", rows);
+	assert.equal(known(both, "path", face, "a"), null);
+	assert.equal(known(faced, "path", JSON.parse(JSON.stringify(face)), "a").length, rows.length);
+	for (const other of [{ ...face, area: undefined }, { ...face, area: [0.7, 0.6, 0.25, 0.4] }, { ...face, face: undefined }]) assert.equal(known(faced, "path", other, "a"), null);
 	assert.deepEqual(keep(both, "shake", { from: 0, to: 9 }, "a", rows).map(({ what, from }) => [what, from]), [["shake", 0], ["path", 1]]);
 	assert.equal(keep(both, "shake", { from: 0, to: 9 }, "b", rows).length, 1);
 });
@@ -130,6 +136,53 @@ test("an agent without an open page steadies a clip and follows a thing, and the
 	const kept = JSON.parse(await readFile(`${root}/film/measured/going.json`, "utf8"));
 	assert.deepEqual(kept.map(({ what }) => what).sort(), ["path", "shake"]);
 	assert.ok(existsSync(`${footage}/going.mp4`));
+});
+
+test("a face is followed by its nose: past something before it, and in the small camera over a game", TOOLS, async (t) => {
+	const root = await tempRoot(t);
+	// Drawing the second one in full takes a minute, and its first half says as much.
+	const [gone, small] = [named(faces, "behind something"), { ...named(faces, "small camera"), count: 75 }];
+	await Promise.all([write(gone, `${root}/gone.mp4`), write(small, `${root}/small.mp4`, { times: 2 })]);
+	await Promise.all(
+		[[gone, "gone"], [small, "small"]].map(async ([film, name]) => {
+			const rows = await rowsOf("path", `${root}/${name}.mp4`, { ...wishOf(film), face: true, area: film.area });
+			const errors = followErrors(film, pointsOf(rows));
+			t.diagnostic(`${name}: ${faceText(errors)}`);
+			assert.ok(Math.abs(rows.length - film.count / 3) <= 1 && LIMITS.face(errors), `${name}: ${rows.length} looks, ${faceText(errors)}`);
+		}),
+	);
+	await assert.rejects(rowsOf("path", `${root}/small.mp4`, { ...wishOf(small), x: 0.2, face: true, area: small.area }), /outside of the part to look at/);
+});
+
+test("an agent keeps a face in the middle of a tall frame with one message, and undo takes it back", TOOLS, async (t) => {
+	const [root, footage] = [await tempRoot(t), await tempRoot(t)];
+	const film = named(faces, "behind something");
+	await write(film, `${footage}/talk.mp4`);
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	let count = 0;
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [footage] }), measure: (...sent) => ((count += 1), rowsOf(...sent)), patience: 60000 });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+	});
+	const ask = async (...ops) => {
+		const got = await agents.tool("do", { ops });
+		return got.text ?? got.why;
+	};
+	assert.match(await ask({ do: "new", name: "Film", shape: "tall" }, { do: "media.add", path: "talk.mp4" }, { do: "place", media: "talk", duration: film.count / FPS, id: "take" }), /3 place: ok/);
+	const room = await rooms.open("film");
+	const before = textOf(room.host);
+	const { at, x, y } = wishOf(film);
+	const said = await ask({ do: "place.face", clip: "take", at, point: [x, y] });
+	assert.match(said, /^1 place\.face: ok/);
+	assert.equal(count, 1);
+	const [clip] = JSON.parse(textOf(room.host)).scenes[0].tracks.main.elements;
+	const [off, picture] = noseOff(film, clip, 1080, (i) => i < 46 || i >= 150);
+	t.diagnostic(`${said} The nose is ${off.toFixed(1)} of 1080 pixels off the middle at most (picture ${picture}), with ${clip.animations["transform.positionX"].keys.length} keys.`);
+	assert.ok(off < 14, `${off} pixels at picture ${picture}`);
+	assert.match(await ask({ do: "undo" }), /^1 undo: ok/);
+	assert.deepEqual(JSON.parse(textOf(room.host)), JSON.parse(before));
 });
 
 test("what is behind somebody who goes by: made once, kept as a file of the project, and shown in the box", TOOLS, async (t) => {

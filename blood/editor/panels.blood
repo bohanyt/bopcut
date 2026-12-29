@@ -39,10 +39,11 @@ priv fn Editor.addressed(s: Editor, place: str, feature: str) -> (str, str) {
     (feature.clone(), "")
 }
 
-/// The moment an answer wants the playhead at.
+/// The moment an answer wants the playhead at. One that asks for something to be measured says a second of a file there.
 priv fn to_show(answer: str) -> Option<i64> {
     let doc = std.json.Doc.parse_bytes(std.bytes.of_str(answer)) catch { _bad => return .None }
     let got = doc.root().get("got")?
+    if got.get("needs").is_some() { return .None }
     let at = got.get("at")?
     if at.as_f64() is .Some(ticks) { .Some(ticks.to_i64()) } else { .None }
 }
@@ -152,6 +153,16 @@ fn Editor.panel_did(mut s: Editor, d: Did) {
     if s.sliding { s.drop_step() }
     s.sliding = false
     if d.does != "press" && d.does != "typed" { return }
+    // This quick tool waits for a click in the picture.
+    if d.feature == "moments" && d.key == "tool:face" {
+        let ids = s.picked.items()
+        for id in ids {
+            if !s.has_face(id) { continue }
+            s.follow_face(id)
+            return
+        }
+        return
+    }
     if d.held {
         s.open_step("Settings")
         s.sliding = true

@@ -21,7 +21,7 @@ pub enum Command {
     Fines, Take { hand: Hand, once: bool }
     /// Another page: the clips it can go with. Its lines, and Detach, carry the clip in their key, see `GO_WITH`.
     Leaders, GoWith
-    Reverse, Rename, Delete
+    Reverse, FollowFace, Rename, Delete
     /// The row of the cameras of a multicam clip.
     Angles
     /// Whether dragged clips stick to what is near, and to the words of a track; whether the main track closes its gaps.
@@ -111,6 +111,7 @@ priv fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     if c.content is .Text(_) && !(c.params.text("content") ?? "").trim().is_empty() { out.push(Item { key: "aloud", label: "Read aloud", does: .Aloud }) }
     if has_speed(c.content) { out.push(Item { key: "speed", label: "Speed", side: speed_name(c), does: .Speeds }) }
     if c.content is .Video(_) | .Sound(_) { out.push(Item { key: "reverse", label: "Reverse", does: .Reverse }) }
+    if s.has_face(id) { out.push(Item { key: "face", label: "Follow the face…", does: .FollowFace }) }
     if s.is_piece(id) { out.push(Item { key: "angles", label: "Angles", side: if s.angles_shut { "" } else { "now" }, does: .Angles }) }
     if s.can_fine(id, .Roll) || s.can_fine(id, .Slip) { out.push(Item { key: "fine", label: "Fine trim", does: .Fines }) }
     let goes = c.links.attached is .Some(_)
@@ -273,6 +274,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         }
         .Speed { rate } => s.set_speed(clip, rate)
         .Reverse => s.turn_around(clip)
+        .FollowFace => s.follow_face(clip)
         .Rename => { s.pick(clip, false); s.ask_focus("name $clip") }
         .Delete => s.delete()
         .Angles => s.angles_shut = !s.angles_shut

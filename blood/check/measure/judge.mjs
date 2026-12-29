@@ -31,7 +31,32 @@ export function followErrors(film, points) {
 	const mean = open.reduce((sum, [off]) => sum + off, 0) / Math.max(1, open.length);
 	return { worst: most(open), partly: most(place.filter((one) => !one[2])), mean, size: most(size), turn: most(turn), missed, wrong, seen: place.length };
 }
+/** Of a face only where its nose is counts: a head that turns is no larger. */
+export const faceText = (e) => `at most ${n(e.worst[0])} points off (picture ${e.worst[1]}), ${n(e.mean, 3)} on average; half hidden ${n(e.partly[0])}; not seen though it is there: ${e.missed.length} (${e.missed.slice(0, 8).join(" ")}); seen though it is hidden: ${e.wrong.length} (${e.wrong.slice(0, 8).join(" ")})`;
 export const followText = (e) => `at most ${n(e.worst[0])} points off (picture ${e.worst[1]}), ${n(e.mean, 3)} on average; size ${n(100 * e.size[0], 1)} % and turn ${n(e.turn[0])} degrees at most; half hidden ${n(e.partly[0])}; not seen though it is there: ${e.missed.length} (${e.missed.slice(0, 8).join(" ")}); seen though it is hidden: ${e.wrong.length}`;
+
+/**
+ * How far the nose of a film is from the middle of the frame, across, in a clip that shows the film from its start as wide
+ * as `canvas` times its scale: the largest, in pixels of the canvas, over the pictures `isMeant` names. `clip` as it is stored.
+ */
+export function noseOff(film, clip, canvas, isMeant) {
+	const { keys } = clip.animations["transform.positionX"];
+	const at = (ticks) => {
+		const next = keys.findIndex(({ time }) => time > ticks);
+		if (next <= 0) return keys.at(next).value;
+		const [a, b] = [keys[next - 1], keys[next]];
+		return a.value + ((b.value - a.value) * (ticks - a.time)) / (b.time - a.time);
+	};
+	let worst = [0, -1];
+	for (let i = 0; i < film.count; i++) {
+		if (!isMeant(i)) continue;
+		const off = Math.abs(at((i * TICKS) / FPS) + (film.way(i).x / W) * canvas * clip.params["transform.scaleX"]);
+		if (off > worst[0]) worst = [off, i];
+	}
+	return worst;
+}
+/** A second in a project file. */
+const TICKS = 120000;
 
 /** `steps` as `measureShake` answers them. Also how far the way is off that they add up to. */
 export function shakeErrors(film, steps) {

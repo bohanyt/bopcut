@@ -130,11 +130,15 @@ pub fn cover_part(c: project.Clip, size: project.Size, canvas: project.Size, par
     }
     out.params.set("transform.rotate", .Number(0.0))
     drop_crop(mut out)
-    if part != .Whole {
-        set_crop(mut out, Box4 { left: b.left / canvas.width, top: b.top / canvas.height, right: b.right / canvas.width, bottom: b.bottom / canvas.height })
-        if crop_of(out) is .Some(i) { out.masks[i].params.set(STAYS, .Flag(true)) }
-    }
+    if part != .Whole { stay_behind(mut out, part, canvas) }
     Covering { clip: out, has_gaps }
+}
+
+/// The clip is seen in the part only, which stays where it is while the picture moves.
+priv fn stay_behind(mut c: project.Clip, part: Part, canvas: project.Size) {
+    let b = box_of_part(part, canvas)
+    set_crop(mut c, Box4 { left: b.left / canvas.width, top: b.top / canvas.height, right: b.right / canvas.width, bottom: b.bottom / canvas.height })
+    if crop_of(c) is .Some(i) { c.masks[i].params.set(STAYS, .Flag(true)) }
 }
 
 priv fn turns_line(id: str) -> str { "\"${id}\" has keyframes for \"turn\", which would show a bar. Send animation.clear with \"set\":\"turn\" first." }

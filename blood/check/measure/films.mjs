@@ -170,6 +170,111 @@ export const followed = {
 	},
 };
 
+/** From 0 beside an oval to 1 inside of it, over a soft edge. */
+const oval = (x, y, wide, high, soft = 0.12) => Math.max(0, Math.min(1, (1 + soft - far(x / wide, y / high)) / (2 * soft)));
+/** `Math.hypot`, which is many times slower and is asked for every point here. */
+const far = (x, y) => Math.sqrt(x * x + y * y);
+/**
+ * Somebody who looks into the camera, with the nose at 0: `size` 1 is a head 120 points wide. `aside` is how far the head is
+ * turned, -1 to 1: the nose goes further than the rest then. `open` is the mouth. `who` gives every face its own look.
+ */
+export function head({ x, y, size = 1, turn = 0, aside = 0, open = 0, who = 0 }) {
+	const [cos, sin] = [Math.cos((turn * Math.PI) / 180) / size, Math.sin((turn * Math.PI) / 180) / size];
+	const [skin, hair, apart, wide, long] = [
+		[178, 45, 23, 58, 78],
+		[128, 205, 29, 66, 70],
+	][who];
+	const cloth = pattern(61 + who, 1.2);
+	return (px, py) => {
+		const [dx, dy] = [px - x, py - y];
+		const [u, v] = [dx * cos + dy * sin, dy * cos - dx * sin];
+		// The rest of the face stays a little behind the nose.
+		const [a, b] = [u + 9 * aside, v];
+		if (far(a / (wide + 10), (b + 14) / (long + 12)) > 1 && !(b > 60 && Math.abs(a) < 34 + (b > 84 ? 90 : 0))) return null;
+		if (b > 84) return 0.55 * cloth(a, b);
+		let light = b > 60 ? skin - 45 : hair;
+		const mix = (other, share) => (light += (other - light) * share);
+		mix(skin + 0.35 * a - 0.12 * b, oval(a, b + (who ? 2 : 0), wide - 6, long - 12) * (b > -42 + 0.012 * a * a * (who ? -1 : 1) ? 1 : 0));
+		for (const side of [-1, 1]) {
+			const eye = a - 4 * aside - side * apart;
+			mix(hair, oval(eye, b + 33, 13, who ? 5 : 3));
+			mix(235, oval(eye, b + 21, 11, 6));
+			mix(25, oval(eye - 3 * aside, b + 21, 4.5, 5));
+		}
+		// The nose: a ridge with its shadow, and what is under it.
+		mix(skin + 40, 0.8 * oval(u, v + 6, 5, 14, 0.4));
+		mix(skin - 60, 0.8 * oval(u - 7, v + 2, 4, 9, 0.5));
+		for (const side of [-1, 1]) mix(40, oval(u - side * 6, v + 7 - 1, 3, 2.2, 0.4));
+		mix(95, oval(a, b - 30, 20 - 4 * open, 4 + 9 * open));
+		mix(30, oval(a, b - 30, 15 - 4 * open, 0.5 + 7 * open) * (open > 0.05 ? 1 : 0));
+		if (who) mix(60, oval(a, b - 17, 17, 4, 0.3));
+		return light;
+	};
+}
+/** A mouth that says something, five times a second at most. */
+const talks = (i) => Math.max(0, 0.45 + 0.35 * Math.sin(i * 1.05) + 0.3 * Math.sin(i * 0.43 + 1));
+const talking = (i, at) => head({ ...at, open: talks(i) });
+const room = pattern(17, 2.2);
+const calm = (x, y) => 60 + 0.35 * room(x, y);
+
+/**
+ * Films in which a face is followed by its nose: `way(i)` is where the nose is. With `area` it is only in that part of the
+ * picture, `[left, top, width, height]` in shares, as the camera of who plays over the game.
+ */
+export const faces = {
+	"somebody talks and moves the head": {
+		count: 150,
+		pick: { i: 45 },
+		way: (i) => ({ x: 70 * Math.sin(i / 24) + 9 * Math.sin(i / 5), y: 12 * Math.sin(i / 11) + 5 * Math.sin(i / 4), size: 1 + 0.08 * Math.sin(i / 31), turn: 6 * Math.sin(i / 17), aside: 0.8 * Math.sin(i / 21), seen: true }),
+		scene: (i, at) => over(talking(i, at), calm),
+		noise: 4,
+	},
+	"behind something, and elsewhere after it": {
+		count: 180,
+		pick: { i: 10 },
+		way(i) {
+			const x = i < 60 ? -150 + 0.3 * i : i < 105 ? -132 + 6.4 * (i - 60) : 156;
+			return { x, y: 10 * Math.sin(i / 13), size: 1, turn: 0, aside: 0.4 * Math.sin(i / 15), seen: i < 48 || i > 132, hidden: i >= 60 && i <= 114 };
+		},
+		// A board comes from below, stands before all of it, and goes again.
+		scene: (i, at) => over((x, y) => (y > 200 - 400 * eased(i, 45, 60) + 400 * eased(i, 115, 135) ? 40 + 0.5 * wall(x + 90, y) : null), talking(i, at), calm),
+		noise: 4,
+	},
+	"a cut to a place without them, and back elsewhere": {
+		count: 150,
+		pick: { i: 0 },
+		way: (i) => ({ ...(i < 95 ? { x: -110 + 0.2 * i, y: 0, size: 1 } : { x: 120, y: -20 + 0.2 * (i - 95), size: 1.18 }), turn: 0, aside: 0.3 * Math.sin(i / 14), seen: i < 50 || i >= 95, hidden: i >= 50 && i < 95 }),
+		scene: (i, at) => (i >= 50 && i < 95 ? worlds[2] : over(talking(i, at), calm)),
+		noise: 4,
+	},
+	"a cut, and they are elsewhere at once": {
+		count: 120,
+		pick: { i: 100 },
+		way: (i) => ({ x: i < 60 ? -140 : 130, y: i < 60 ? 24 : -30, size: 1, turn: 0, aside: 0.4 * Math.sin(i / 12), seen: true }),
+		scene: (i, at) => over(talking(i, at), i < 60 ? calm : (x, y) => calm(x + 400, y + 90)),
+		noise: 4,
+	},
+	"somebody else beside them, who stays when they go": {
+		count: 150,
+		pick: { i: 5 },
+		way: (i) => ({ x: -120 - 9 * Math.max(0, i - 60), y: 8 * Math.sin(i / 9), size: 1, turn: 0, aside: 0, seen: i < 64, hidden: i > 85 }),
+		scene: (i, at) => over(talking(i, at), head({ x: 130 + 10 * Math.sin(i / 14), y: 6, open: talks(i + 9), who: 1 }), calm),
+		noise: 4,
+	},
+	"the small camera of who plays, over a game": {
+		count: 150,
+		pick: { i: 60 },
+		area: [0.75, 0.6, 0.25, 0.4],
+		way: (i) => ({ x: 236 + 17 * Math.sin(i / 19), y: 112 + 7 * Math.sin(i / 11), size: 0.42, turn: 3 * Math.sin(i / 15), aside: 0.5 * Math.sin(i / 17), seen: true }),
+		scene(i, at) {
+			const camera = over(talking(i, at), calm);
+			const game = over(head({ x: 40 * Math.sin(i / 8), y: 0, open: talks(i) }), seenFrom(wall, { x: 5 * i }));
+			return (x, y) => (x >= 160 && y >= 36 ? camera(x, y) : game(x, y));
+		},
+		noise: 3,
+	},
+};
+
 /** Light as in another place: brighter or darker, softer or harder. */
 const lit = (light, times, add) => (x, y) => add + times * light(x, y);
 

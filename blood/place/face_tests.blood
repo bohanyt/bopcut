@@ -1,0 +1,159 @@
+/// A face that stays in the middle: what is asked for, and what the clip gets for the way of a nose.
+namespace place
+
+/// Rows as they are measured, ten a second from a second of the file on: where the nose is `t` seconds later, or below 0
+/// where it isn't seen.
+priv fn nose_rows(from: f64, count: i64, way: f64 -> (f64, f64)) -> str {
+    let out: Vec<str> = []
+    for i in 0..count {
+        let t = i.to_f64() / 10.0
+        let (x, y) = way(t)
+        out.push(if x < 0.0 { "[${animation.num(from + t)}]" } else { "[${animation.num(from + t)},${animation.exact(x)},${animation.exact(y)},1,0]" })
+    }
+    std.text.join(out, ",")
+}
+
+/// How far the nose at `x`, `y` of the picture is from a point of the frame then, across and down.
+priv fn nose_off(c: project.Client, id: str, time: f64, nose: (f64, f64), to: (f64, f64)) -> f64 {
+    let (x, y) = spot(c, id, nose, time)
+    std.f64.max(abs(x - to.0), abs(y - to.1))
+}
+
+test "where the nose is: the answer says what to measure, for all pieces of the file or for one" {
+    let c = alone()
+    // "clip" begins 5 s into the file and "next" at its start. Both are as large as fits the frame.
+    assert send(mut c, "face", r#"{"clip":"clip","at":1,"seen":[0.6,0.5]}"#) == r#"says {"needs":["path"],"face":true,"clip":"clip","media":"film","from":0,"to":9,"at":6,"x":0.6,"y":0.5,"send":{"do":"place.face","scene":"s","clip":"clip"}}"#
+    assert send(mut c, "face", r#"{"clip":"clip","point":{"x":0.2,"y":0.9},"alone":true}"#) == r#"says {"needs":["path"],"face":true,"clip":"clip","media":"film","from":5,"to":9,"at":5,"x":0.2,"y":0.9,"send":{"do":"place.face","scene":"s","clip":"clip","alone":true}}"#
+    // Backwards the last second of the file shows first.
+    let _ = send(mut c, "reverse", r#"{"clip":"clip"}"#)
+    assert send(mut c, "face", r#"{"clip":"clip","at":1,"point":[0.2,0.9],"alone":true}"#).contains(r#""from":5,"to":9,"at":8,"#)
+}
+
+test "in a tall frame the clip fills it and goes along with the nose, as far as the picture reaches" {
+    let c = alone()
+    let before = project.save(c.project)
+    let way = nose_rows(5.0, 41) { t => (0.3 + t / 10.0, 0.4) }
+    let said = send(mut c, "face", "{\"clip\":\"clip\",\"alone\":true,\"path\":[${way}]}")
+    // It goes evenly, so two keys are enough. It is not larger than needed.
+    assert said == r#"{"clip":"clip","keys":2,"zoom":1,"fills":true,"lost":[],"lostShare":0}"#
+    assert abs(number(c, "clip", "transform.scaleX") - 1920.0 / 607.5) < 0.0001
+    for t in [0.0f64, 1.0, 2.5, 3.9] { assert abs(spot(c, "clip", (0.3 + t / 10.0, 0.5), t).0) < 1.5 && near(seen(c, "clip", t).y, 0.0) }
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    // Near the edge the nose goes off the middle, and the picture still covers the frame.
+    let edge = nose_rows(5.0, 41) { t => (0.02 + t / 20.0, 0.4) }
+    let _ = send(mut c, "face", "{\"clip\":\"clip\",\"alone\":true,\"path\":[${edge}]}")
+    assert near(spot(c, "clip", (0.0, 0.0), 0.0).0, -540.0) && near(spot(c, "clip", (0.0, 0.0), 0.0).1, -960.0) && abs(spot(c, "clip", (0.21, 0.0), 3.8).0) < 1.5
+}
+
+test "a clip as wide as the frame gets a little room to move" {
+    let c = alone()
+    let way = nose_rows(5.0, 41) { t => (0.48 + t / 100.0, 0.5) }
+    let said = ran(mut c, bare(c.project, "face", "{\"clip\":\"clip\",\"alone\":true,\"path\":[${way}],\"sizes\":{\"film\":[1080,1920]}}"))
+    assert said.contains(r#""zoom":1.15,"fills":true"#) && near(number(c, "clip", "transform.scaleX"), 1.15) && abs(seen(c, "clip", 0.0).x - 0.02 * 1080.0 * 1.15) < 1.5
+}
+
+test "the camera over a game moves behind its half of the frame and never shows the game" {
+    let c = alone()
+    let _ = send(mut c, "halves", STREAM)
+    assert send(mut c, "face", r#"{"clip":"clip","point":[0.9,0.8]}"#).starts_with("\"clip\" has its face in \"clip-face\".")
+    assert send(mut c, "face", r#"{"clip":"clip-face","point":[0.4,0.3]}"#).starts_with("0.4, 0.3 is outside of the box with the face, which goes from 0.75, 0.6 to 1, 1")
+    assert send(mut c, "face", r#"{"clip":"clip-face","seen":[0.5,0.2]}"#).starts_with("\"clip-face\" doesn't show at \"seen\" 0.5, 0.2 then.")
+    let asks = send(mut c, "face", r#"{"clip":"clip-face","at":1,"seen":[0.5,0.75]}"#)
+    assert asks.contains(r#""x":0.875,"y":0.8,"area":[0.75,0.6,0.25,0.4],"send":"#)
+    // In the middle of its box: the least zoom. "next" plays the file from its start.
+    let calm = nose_rows(0.0, 91) { t => (0.87 + t / 900.0, 0.8) }
+    let said = send(mut c, "face", "{\"clip\":\"clip-face\",\"path\":[${calm}]}")
+    assert said.contains(r#""clips":["clip-face","next-face"]"#) && said.contains(r#""zoom":1.15,"fills":false"#) && near(number(c, "next-face", "transform.scaleX"), 4.6)
+    assert half_at(c, "clip-face") == .Bottom && window_of(clip(c, "clip-face")) == .Some(.Bottom)
+    assert nose_off(c, "clip-face", 2.0, (0.87 + 7.0 / 900.0, 0.8), (0.0, 480.0)) < 1.5 && nose_off(c, "next-face", 6.0, (0.87 + 2.0 / 900.0, 0.8), (0.0, 480.0)) < 1.5
+    // Off to the side it takes more, to have it in the middle: a quarter of the picture is 1080 pixels.
+    let aside = nose_rows(0.0, 91) { _ => (0.83, 0.8) }
+    let near_edge = send(mut c, "face", "{\"clip\":\"clip-face\",\"path\":[${aside}]}")
+    assert near_edge.contains(r#""zoom":1.56"#) && nose_off(c, "clip-face", 1.0, (0.83, 0.8), (0.0, 480.0)) < 1.5
+    // Nearer than that the box ends at the edge of the half.
+    let far = nose_rows(0.0, 91) { _ => (0.77, 0.8) }
+    assert send(mut c, "face", "{\"clip\":\"clip-face\",\"path\":[${far}]}").contains(r#""zoom":1.6"#)
+    assert near(spot(c, "clip-face", (0.75, 0.8), 1.0).0, -540.0)
+    // The halves sent again leave what the face got.
+    let was = where_is(c, "clip-face", 1.0)
+    let _ = send(mut c, "halves", STREAM)
+    assert where_is(c, "clip-face", 1.0) == was
+}
+
+test "while the face is nowhere the picture stands still, and jumps to where it is again" {
+    let c = alone()
+    let way = nose_rows(5.0, 41) { t => if t < 0.95 { (0.3, 0.5) } else if t < 1.95 { (-1.0, 0.0) } else { (0.7, 0.5) } }
+    let said = send(mut c, "face", "{\"clip\":\"clip\",\"alone\":true,\"person\":true,\"lang\":\"en\",\"path\":[${way}]}")
+    assert said.contains(r#""lost":[[0.933,2]],"lostShare":0.267"#) && said.contains("\"told\":\"The face isn't seen in 27% of this clip. The picture stands still there.\"")
+    for t in [0.5f64, 1.0, 1.9] { assert abs(spot(c, "clip", (0.3, 0.5), t).0) < 0.1 }
+    for t in [2.0f64, 3.0] { assert abs(spot(c, "clip", (0.7, 0.5), t).0) < 0.1 }
+    // One look without it is nothing.
+    let short = nose_rows(5.0, 41) { t => if t > 0.95 && t < 1.05 { (-1.0, 0.0) } else { (0.3 + t / 10.0, 0.5) } }
+    assert send(mut c, "face", "{\"clip\":\"clip\",\"alone\":true,\"over\":true,\"path\":[${short}]}").contains(r#""keys":2,"zoom":1,"fills":true,"lost":[]"#)
+    // Looks from a program that are seconds apart are taken as they are.
+    let rare = "[5,0.3,0.5],[9,0.7,0.5]"
+    let _ = send(mut c, "face", "{\"clip\":\"clip\",\"alone\":true,\"over\":true,\"path\":[[1,0.3,0.5],${rare}]}")
+    assert abs(spot(c, "clip", (0.5, 0.5), 2.0).0) < 1.5
+    // A cut to the same person elsewhere: nothing is lost, and the way before doesn't reach over it.
+    let cut = nose_rows(5.0, 41) { t => if t < 1.95 { (0.3, 0.5) } else { (0.7, 0.5) } }
+    assert send(mut c, "face", "{\"clip\":\"clip\",\"alone\":true,\"over\":true,\"path\":[${cut}]}").contains(r#""lost":[]"#)
+    assert abs(spot(c, "clip", (0.3, 0.5), 1.95).0) < 0.1 && abs(spot(c, "clip", (0.7, 0.5), 2.0).0) < 0.1
+    // Backwards it waits at the place that was shown before, which is later in the file.
+    let _ = send(mut c, "reverse", r#"{"clip":"clip"}"#)
+    let _ = send(mut c, "face", "{\"clip\":\"clip\",\"alone\":true,\"over\":true,\"path\":[${way}]}")
+    assert abs(spot(c, "clip", (0.7, 0.5), 2.5).0) < 0.1 && abs(spot(c, "clip", (0.3, 0.5), 3.5).0) < 0.1
+}
+
+test "the pieces of a clip go along with one zoom, but for those that are locked or that somebody placed" {
+    let c = alone()
+    let way = nose_rows(0.0, 91) { _ => (0.4, 0.5) }
+    let line = "{\"clip\":\"clip\",\"path\":[${way}]}"
+    assert send(mut c, "face", line).starts_with(r#"{"clips":["clip","next"],"keys":4,"#)
+    assert abs(spot(c, "next", (0.4, 0.5), 6.0).0) < 0.1 && abs(spot(c, "clip", (0.4, 0.5), 2.0).0) < 0.1
+    // One of another size is another picture.
+    let d = with_params("next", [("transform.scaleX", 0.5), ("transform.scaleY", 0.5)])
+    assert send(mut d, "face", line).starts_with(r#"{"clip":"clip","keys":2,"#)
+    let p = film()
+    p.scenes[0].tracks.main.clips[1].locked = true
+    let e = project.Client.alone(p)
+    let said = send(mut e, "face", line)
+    assert said.starts_with(r#"{"clip":"clip","#) && said.contains(r#""skipped":["next"]"#)
+    let q = film()
+    q.scenes[0].tracks.main.clips[1].agent_id = .Some("next")
+    q.scenes[0].tracks.main.clips[1].human_fields = .Some(["params.transform.positionX"])
+    let f = project.Client.alone(q)
+    assert send(mut f, "face", line).contains(r#""skipped":["next"]"#)
+    let _ = try f.undo(.Strict)
+    assert send(mut f, "face", "{\"clip\":\"clip\",\"over\":true,\"path\":[${way}]}").contains(r#""clips":["clip","next"]"#)
+}
+
+test "a click on the nose in the tab, and from the menu of a clip" {
+    let c = alone()
+    assert tab_of(c, r#""clip""#).contains("|pick face=|") && !tab_of(c, r#""photo""#).contains("pick face") && !tab_of(c, r#""clip","next""#).contains("pick face")
+    for (clips, key) in [(r#""clip""#, "face"), ("", "face:clip")] {
+        let line = asked(clips, 120000, key)
+        let doc = std.json.Doc.parse("${line[..line.len() - 1]},${SIZES}}") catch { _bad => return }
+        let said = match call("typed", doc.root(), "0.25 0.5", c.project) { .Says { values, .. } => values.clone(), .Refuses { why } => why.clone(), _ => "nothing" }
+        assert said.starts_with(r#"{"needs":["path"],"face":true,"clip":"clip","#) && said.contains(r#""at":6,"x":0.25,"y":0.5,"#) && said.contains(r#""lang":"en","person":true"#)
+    }
+    assert wrote(mut c, r#""clip""#, "face", "0.3") == "Click the nose in the video." && wrote(mut c, r#""hey""#, "face", "0.3 0.3") == "Only in a video can a face be followed. Select one."
+}
+
+test "where no face can be followed" {
+    let c = alone()
+    for (line, why) in [
+        (r#"{"clip":"photo","seen":[0.5,0.5]}"#, "\"photo\" is a image."),
+        (r#"{"clips":["clip","next"],"seen":[0.5,0.5]}"#, "One \"clip\" at a time"),
+        (r#"{"clip":"clip"}"#, "Send \"seen\":[x,y]"),
+        (r#"{"clip":"clip","seen":[0.5,0.5],"point":[0.5,0.5]}"#, "Send \"seen\" or \"point\""),
+        (r#"{"clip":"clip","seen":[540,900]}"#, "\"seen\" goes from 0 to 1"),
+        (r#"{"clip":"clip","seen":[0.5,0.1]}"#, "\"clip\" doesn't show at \"seen\" 0.5, 0.1 then."),
+        (r#"{"clip":"clip","at":9,"seen":[0.5,0.5]}"#, "\"at\" 9 is outside of \"clip\""),
+        (r#"{"clip":"clip","path":[[5],[6]]}"#, "The nose is not seen at any"),
+        (r#"{"clip":"clip","path":[[6,0.5,0.5],[5,0.5,0.5]]}"#, "\"path\" is a list of"),
+        (r#"{"clip":"clip","path":[[5,300,200]]}"#, "\"path\" goes from 0 to 1"),
+    ] { assert send(mut c, "face", line).starts_with(why) }
+    let _ = send(mut c, "attach", r#"{"clip":"clip","to":"box"}"#)
+    assert send(mut c, "face", r#"{"clip":"clip","seen":[0.5,0.5],"alone":true}"#).starts_with("\"clip\" goes with another clip.")
+}

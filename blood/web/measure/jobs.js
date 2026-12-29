@@ -6,6 +6,7 @@
 // points a side. The first is the one that is seen at `from`; `isWanted` leaves out those that are too many.
 
 import { Cuts, CUTS_SIZE } from "./cuts.js";
+import { FaceFollower } from "./face.js";
 import { Follower, pick, sureOf } from "./follow.js";
 import { Shake } from "./shake.js";
 
@@ -14,6 +15,10 @@ const FOLLOWED = 640;
 const SHAKEN = 480;
 /** At most so many looks a second: a film of 60 frames a second is looked at every second one. */
 const LOOKS = 30;
+/** A face is looked at so often: a head takes its time. */
+const FACE_LOOKS = 10;
+/** For a thing in a small part of the picture the whole of it is made larger, up to so many points. */
+const LARGEST = 1280;
 /** Going backwards, a stretch of so many seconds is read forwards and kept: 0.9 MB for each picture. */
 const STRETCH = 2;
 /** A frame that begins so little after a moment counts as begun: as in the player. */
@@ -43,6 +48,23 @@ function checked(name, value) {
 	if (value !== undefined && value !== null && !Number.isFinite(value)) throw Error(`\`${name}\` has to be a number of seconds of the file, and it is ${typeof value === "string" ? `"${value}"` : String(value)}.`);
 }
 
+/** The part of the picture that is looked at, on whole points: `[left, top, width, height]` in shares of it. */
+function partOf(area) {
+	if (area === undefined || area === null) return { longest: FOLLOWED, cut: (picture) => ({ picture, left: 0, top: 0 }) };
+	const [x, y, w, h] = Array.isArray(area) ? area : [];
+	if (![x, y, w, h].every(Number.isFinite) || x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > 1.01 || y + h > 1.01) throw Error("`area` is the part to look at, as [left, top, width, height] from 0 to 1.");
+	return {
+		longest: Math.min(LARGEST, Math.round(FOLLOWED / Math.max(w, h))),
+		cut({ width, height, data }) {
+			const [left, top] = [Math.floor(x * width), Math.floor(y * height)];
+			const [across, down] = [Math.min(width, Math.ceil((x + w) * width - 1e-6)) - left, Math.min(height, Math.ceil((y + h) * height - 1e-6)) - top];
+			const out = new Float32Array(across * down);
+			for (let row = 0; row < down; row++) out.set(data.subarray((top + row) * width + left, (top + row) * width + left + across), row * across);
+			return { picture: { width: across, height: down, data: out }, left, top };
+		},
+	};
+}
+
 const jobs = {
 	async cuts(film, { from, to }, tell) {
 		const [start, end] = rangeOf(film, from, to);
@@ -68,20 +90,31 @@ const jobs = {
 		return { steps };
 	},
 
-	async follow(film, { at, x, y, width, height, from, to }, tell) {
+	async follow(film, { at, x, y, width, height, from, to, face, area }, tell) {
 		if (![at, x, y, width ?? 1, height ?? 1].every(Number.isFinite) || x < 0 || x > 1 || y < 0 || y > 1) throw Error("Say where the thing is: `at` in seconds, `x` and `y` from 0 to 1, and for a box its `width` and `height`.");
 		const [start, end] = rangeOf(film, from, to);
 		if (!CLIPPED(at, start, end)) throw Error("The moment of the pick is not in the part to follow.");
-		const small = { longest: FOLLOWED };
+		const { longest, cut } = partOf(area);
+		const small = { longest };
+		const looks = face ? FACE_LOOKS : LOOKS;
 		const points = [];
 		let picked = null;
+		let pickedIn = null;
 		let picture = null;
+		// Where the part that is looked at begins in the whole picture, and how large that is.
+		let [left, top, across, down] = [0, 0, 1, 1];
+		const partOfFilm = (whole) => {
+			const one = cut(whole);
+			[left, top, across, down] = [one.left, one.top, whole.width, whole.height];
+			return one.picture;
+		};
+		const newFollower = () => (face ? new FaceFollower(picked, pickedIn) : new Follower(picked));
 		const add = (time, { pose, like, seen }) => {
 			if (!CLIPPED(time, start, end) && time !== first) return;
 			if (!seen) return points.push({ time, seen: false, sure: 0 });
 			const [px, py, a, b] = pose;
 			const size = Math.hypot(a, b);
-			points.push({ time, x: (px + 0.5) / picture.width, y: (py + 0.5) / picture.height, ...(picked.isBox ? { width: width * size, height: height * size } : {}), size, turn: turnOf(a, b), sure: sureOf(like), seen: true });
+			points.push({ time, x: (left + px + 0.5) / across, y: (top + py + 0.5) / down, ...(picked.isBox ? { width: width * size, height: height * size } : {}), size, turn: turnOf(a, b), sure: sureOf(like), seen: true });
 		};
 		const turnOf = (a, b) => {
 			// Goes on past half a turn: from 170 to 190, not to -170.
@@ -94,24 +127,27 @@ const jobs = {
 		let first = null;
 		// From the pick on.
 		let follower = null;
-		for await (const one of film.frames(at + SOON, end, small, LOOKS)) {
-			picture = one.picture;
+		for await (const one of film.frames(at + SOON, end, small, looks)) {
+			picture = partOfFilm(one.picture);
 			if (!picked) {
 				first = one.time;
-				picked = pick(picture, { x: x * picture.width - 0.5, y: y * picture.height - 0.5, width: (width ?? 0) * picture.width, height: (height ?? 0) * picture.height });
-				follower = new Follower(picked);
+				const [px, py] = [x * across - 0.5 - left, y * down - 0.5 - top];
+				if (px < -0.5 || py < -0.5 || px > picture.width - 0.5 || py > picture.height - 0.5) throw Error("This place is outside of the part to look at.");
+				picked = pick(picture, { x: px, y: py, width: (width ?? 0) * across, height: (height ?? 0) * down });
+				pickedIn = picture;
+				follower = newFollower();
 				add(first, { pose: picked.pose, like: 1, seen: true });
 			} else add(one.time, follower.next(picture));
 			tell((one.time - first) / (end - start));
 		}
 		if (!picked) throw Error("There is no picture at that moment.");
 		// And back from it: a stretch is read forwards, and gone through from its end.
-		follower = new Follower(picked);
+		follower = newFollower();
 		lastTurn = 0;
 		for (let until = first; until > start + SOON; ) {
 			const begin = Math.max(start, until - STRETCH);
 			const stretch = [];
-			for await (const one of film.frames(begin, until, small, LOOKS)) if (one.time < until - SOON && one.time >= start - SOON) stretch.push(one);
+			for await (const one of film.frames(begin, until, small, looks)) if (one.time < until - SOON && one.time >= start - SOON) stretch.push({ time: one.time, picture: partOfFilm(one.picture) });
 			for (const one of stretch.reverse()) {
 				picture = one.picture;
 				add(one.time, follower.next(picture));

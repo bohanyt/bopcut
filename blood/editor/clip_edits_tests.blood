@@ -75,6 +75,20 @@ test "Reverse plays a sound or a video from the other end, and forwards again" {
     assert !p.offers("reverse")
 }
 
+test "Follow the face is for a video, and waits for a click in its picture" {
+    let p = open()
+    p.right_click(clip(0, 5))
+    assert !p.offers("face")
+    p.key(27, 0)
+    p.right_click(clip(2, 9))
+    assert !p.offers("face")
+    p.key(27, 0)
+    p.choose(clip(1, 3), "face")
+    assert p.app.menu is .None && p.picked() == "c3" && p.app.lay_out().act == "face c3"
+    // The clip shows, so that there is a picture to click.
+    assert p.app.playhead == 8000 * 120
+}
+
 test "a gap closes from the menu where it is, or all of the track" {
     let p = open()
     p.right_at(SIDE + 7.6 * 40.0, DOWN + 45.0)

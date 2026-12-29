@@ -145,8 +145,8 @@ async function fill(got) {
 		fields.places = await placesFor(clips);
 	}
 	if (needs.includes("path")) {
-		const { at, x, y, width, height, from, to } = got;
-		fields.path = await watched(file, goOn, say("Following", "Mengikuti"), async (url, more, { follow, pathOf }) => pathOf(await follow(url, { at, x, y, width, height, from, to, ...more })));
+		const { at, x, y, width, height, from, to, face, area } = got;
+		fields.path = await watched(file, goOn, say("Following", "Mengikuti"), async (url, more, { follow, pathOf }) => pathOf(await follow(url, { at, x, y, width, height, from, to, face, area, ...more })));
 		if (!fields.path) return;
 	}
 	let left;

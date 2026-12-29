@@ -81,7 +81,18 @@ export class Follower {
 		this.#pose = [...picked.pose];
 	}
 
-	/** The next picture, one way or the other in time: `{ pose, like, seen }`. */
+	/** Somebody else found it: it goes on from there, and what it learned on the way is forgotten. */
+	put(pose) {
+		this.#pose = [...pose];
+		this.#way = [0, 0];
+		this.#gone = 0;
+		this.#looks.length = 1;
+		this.#last = 0;
+		this.#recent = null;
+		this.#calm = 0;
+	}
+
+	/** The next picture, one way or the other in time: `{ pose, like, seen, look }`. `look` 0 is that of the pick, others were learned later. */
 	next(picture) {
 		const pictures = halves(picture, 7);
 		const longer = Math.max(picture.width, picture.height);
@@ -100,8 +111,9 @@ export class Follower {
 		this.#way = this.#gone ? [0, 0] : [pose[0] - this.#pose[0], pose[1] - this.#pose[1]];
 		this.#gone = 0;
 		this.#pose = pose;
+		const look = this.#last;
 		this.#learn(pictures, found);
-		return { pose, like, seen: true };
+		return { pose, like, seen: true, look };
 	}
 
 	/** The middle where it is expected now. */

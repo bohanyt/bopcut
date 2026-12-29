@@ -1,7 +1,7 @@
 name: Blood measuring
 
-# What is measured in the pictures of a file (blood/web/measure): scene changes, the way of a point, the shake of the
-# camera, what is behind somebody who goes by, on made-up films whose true ways are known.
+# What is measured in the pictures of a file (blood/web/measure): scene changes, the way of a point and of a face,
+# the shake of the camera, what is behind somebody who goes by, on made-up films whose true ways are known.
 on:
   workflow_dispatch:
     inputs:
@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.part && format('["{0}"]', inputs.part) || '["follow","shake","cuts","behind","files","steady"]') }}
+        part: ${{ fromJSON(inputs.part && format('["{0}"]', inputs.part) || '["follow","face","shake","cuts","behind","files","steady"]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0

@@ -50,6 +50,24 @@ fn Editor.turn_around(mut s: Editor, id: str) {
     let _ = s.make("\"do\":\"place.reverse\",\"scene\":${scene},\"clip\":${std.json.encode(id)},\"on\":$on,\"lang\":\"${s.settings.tongue.key()}\"${given},\"mode\":\"forced\"", "") catch { no => { s.note = no.why.clone(); return } }
 }
 
+/// The clip whose picture has the face: the video itself, or that of the other half where the face has a clip of its own.
+priv fn Editor.with_face(s: Editor, id: str) -> Option<project.Clip> {
+    let c = (s.scene().clip(id)?).to_owned()
+    if !(c.content is .Video(_)) || c.links.attached.is_some() || s.scene().is_3d() { return .None }
+    if place.face_of(c).is_none() && place.partner_of(s.scene(), c) is .Some(other) { return .Some(other.clone()) }
+    .Some(c)
+}
+
+fn Editor.has_face(s: Editor, id: str) -> bool { s.with_face(id).is_some() }
+
+/// Lets the page wait for a click on the nose. The package `place` does the rest with it.
+fn Editor.follow_face(mut s: Editor, id: str) {
+    let c = s.with_face(id) ?? return
+    s.pick(c.id, false)
+    if s.playhead < c.start.ticks || s.playhead >= c.end().ticks { s.show_time(c.start.ticks) }
+    s.ask_page("face ${c.id}")
+}
+
 // Tracks ------------------------------------------------------------------------------------------
 
 fn Editor.close_gap(mut s: Editor, track: str, at: i64) {
