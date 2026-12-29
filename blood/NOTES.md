@@ -72,6 +72,16 @@ node app/pack.mjs --system windows --core core.wasm --editor editor.wasm --packa
 node --test server/tests/app.test.mjs             # with CORE_WASM
 ```
 
+The programs of others, FFmpeg and yt-dlp (`app/tools.js`): one the computer has is taken without a word. On Windows a missing one is fetched from its makers into `tools/` of the data folder, and only when the person agreed. What they said is one small file in the data folder, `tools-wanted.json`, which the editor and whatever installs it both read and may both write, at any time:
+
+```json
+{ "ffmpeg": true, "yt-dlp": false }
+```
+
+`true`: they agreed, so it is fetched at the next start without asking, and a yt-dlp of ours is renewed every two weeks. `false`: they said later; the page asks when something needs it. A name that is missing, a file that is missing or can't be read: not asked yet. Nothing is fetched for a name that is not `true`. `GET /tools` says how each stands, `POST /tools` takes an answer from the editor's own pages only. In the page (`web/tools.js`) whatever asks the server goes through `withTool`: a refusal that names a missing tool (`web/tool-in.js`, "FFmpeg is not installed") becomes the question, and the same thing is done again once the tool is here. An agent hears that the person has to agree, and where.
+
+The first page (`app/home.html`) takes files that are dropped or pasted and links that are pasted: `web/arrive.js` makes a project, sends the files and opens the editor with them in the address (`place`, `link`), and `web/arrived.js` takes them out of it. That page loads nothing of the editor itself. `/app.webmanifest` lets the browser open the same address in a window of its own.
+
 Projects of the editor before this one: `app/takeover.js` looks into its data folder and says of each project what would be lost or changed; with `--do` it copies the ones that are named. Nothing is written there. The files get a second name (a hard link), or `--copy`, or `--use` where they are. The person's `PREFERENCES.md` (in that folder, in `AGENT_WORKSPACE` and `AGENT_PREFS`, or where `--rules` says) go to `habits.take_over`.
 
 ```sh

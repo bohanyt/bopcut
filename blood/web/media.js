@@ -2,6 +2,7 @@
 // editor/media.blood).
 import { wakeSoon } from "./bridge.js";
 import { filmOf, nearestOf } from "./film.js";
+import { PICTURE } from "./open-file.js";
 
 /**
  * Where the film finds a file (sources/README.md). A sound of the library has its address for a name. While the list
@@ -25,8 +26,6 @@ export function nearestTo(name, seconds) {
 export const SECOND = 120_000;
 /** A film strip has one small picture for every second of its file. */
 const PICTURES = 1;
-/** A picture stays on the timeline this long, in seconds. */
-export const PICTURE = 3;
 /** And a 3D model this long. */
 const MODEL = 5;
 

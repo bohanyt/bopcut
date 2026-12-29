@@ -2,7 +2,9 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<link rel="icon" href="data:,">
+<link rel="icon" href="web/icon.webp">
+<link rel="manifest" href="app.webmanifest">
+<link id="tools-style" rel="stylesheet" href="web/tools.css">
 <title>Projects</title>
 <style>
 	body { margin: 0 auto; max-width: 1080px; padding: 40px 24px; background: #16181c; color: #e8eaee; font: 15px/1.5 system-ui, sans-serif; }
@@ -25,13 +27,29 @@
 	.frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
 	.name { display: block; margin-top: 8px; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 	.facts { display: block; overflow: hidden; color: #a0a6b1; font-size: 13px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
-	#none { color: #a0a6b1; }
+	#none { display: grid; place-items: center; gap: 14px; min-height: 40vh; border: 1.5px dashed #363b45; border-radius: 14px; color: #a0a6b1; font-size: 17px; text-align: center; }
+	#none button, #own { background: #2a2e36; color: inherit; border: 0; border-radius: 8px; padding: 8px 14px; font: 500 15px system-ui, sans-serif; cursor: pointer; }
+	#none button:hover, #own:hover { background: #363b45; }
+	[hidden], #none[hidden] { display: none; }
+	header .side { display: flex; gap: 8px; }
+	/* Something is held over the page. */
+	body.over::after { content: ""; position: fixed; inset: 8px; border: 2px solid #ff2a7f; border-radius: 14px; pointer-events: none; }
+	#line { min-height: 1.5em; margin: 0 0 12px; color: #a0a6b1; font-variant-numeric: tabular-nums; }
+	#line:empty { display: none; }
+	#needs { margin-bottom: 24px; padding: 16px 20px; border-radius: 12px; }
+	#needs p { margin: 0 0 8px; }
 </style>
-<header><h1>Projects</h1><a id="new" href="web/">New project</a></header>
+<header><h1>Projects</h1><span class="side"><button id="own" type="button" hidden></button><a id="new" href="web/">New project</a></span></header>
+<section id="needs" hidden></section>
+<p id="line" role="status"></p>
 <ul></ul>
-<p id="none" hidden>Nothing here yet.</p>
+<div id="none" hidden><span>Drop a video here, or paste a link</span><button id="pick" type="button">Choose a file</button></div>
 <script type="module">
+	import { arrive } from "./web/arrive.js";
+	import { draggedIn, holdsFiles, holdsLink, linkIn } from "./web/drop-parse.js";
 	import { lengthOf, shapeOf } from "./web/project-facts.js";
+	import { aboutOf, bringTools, namesOf, sayOf, toolsNow } from "./web/tools.js";
+	import { say, sizeOf } from "./web/words.js";
 
 	/** The language chosen in the editor, or the browser's. */
 	function language() {
@@ -41,13 +59,14 @@
 			return navigator.language;
 		}
 	}
-	const words = language().startsWith("id") ? { title: "Proyek", make: "Proyek baru", none: "Belum ada apa-apa di sini." } : null;
+	const words = language().startsWith("id") ? { title: "Proyek", make: "Proyek baru" } : null;
 	if (words) {
 		document.documentElement.lang = "id";
 		document.title = document.querySelector("h1").textContent = words.title;
 		document.getElementById("new").textContent = words.make;
 		document.getElementById("new").search = "?lang=id";
-		document.getElementById("none").textContent = words.none;
+		document.querySelector("#none span").textContent = "Taruh video di sini, atau tempel link";
+		document.getElementById("pick").textContent = "Pilih file";
 	}
 	const list = document.querySelector("ul");
 	const make = (tag, properties, ...inside) => {
@@ -87,8 +106,105 @@
 		list.replaceChildren(...projects.map(card));
 	}
 	show();
+
+	// A video or a link that is put here gets a project of its own, and the editor opens with it.
+	const line = document.getElementById("line");
+	let isBusy = false;
+	async function take(what) {
+		if (isBusy) return;
+		isBusy = true;
+		// It stays so while the editor opens.
+		isBusy = await arrive(what, (text) => (line.textContent = text));
+	}
+	const isHeld = ({ dataTransfer }) => holdsFiles(dataTransfer) || holdsLink(dataTransfer);
+	// A project of the list is not something that is put here.
+	window.addEventListener("dragstart", (event) => event.preventDefault());
+	window.addEventListener("dragover", (event) => {
+		event.preventDefault();
+		event.dataTransfer.dropEffect = isHeld(event) ? "copy" : "none";
+		document.body.classList.toggle("over", isHeld(event));
+	});
+	window.addEventListener("dragleave", (event) => event.relatedTarget ?? document.body.classList.remove("over"));
+	window.addEventListener("drop", (event) => {
+		event.preventDefault();
+		document.body.classList.remove("over");
+		const { files = [], picture, link } = draggedIn(event.dataTransfer);
+		if (files.length || picture || link) take({ files, link: picture ?? link });
+	});
+	window.addEventListener("paste", ({ clipboardData }) => {
+		const files = [...clipboardData.files];
+		const link = linkIn(clipboardData.getData("text/plain"));
+		if (files.length || link) take({ files, link: files.length ? null : link });
+	});
+	document.getElementById("pick").addEventListener("click", () => {
+		const input = make("input", { type: "file", multiple: true });
+		input.addEventListener("change", () => take({ files: [...input.files] }));
+		input.click();
+	});
+
+	// What this is and what it needs, until the person said something about it. Everything else works meanwhile.
+	const needs = document.getElementById("needs");
+	async function tellNeeds() {
+		if (needs.dataset.busy) return;
+		const all = ((await toolsNow()) ?? []).filter(({ here, can }) => can && !here);
+		const comes = all.filter(({ part, asked }) => asked && part !== undefined);
+		const tools = comes.length ? comes : all.filter(({ asked, needed }) => asked === undefined || needed);
+		needs.hidden = !tools.length;
+		if (!tools.length) return;
+		const later = make("button", { type: "button", className: "later", textContent: say("Later", "Nanti") });
+		const yes = make("button", { type: "button", className: "yes", textContent: say(`Get ${namesOf(tools)}`, `Ambil ${namesOf(tools)}`) });
+		const room = sizeOf(tools.reduce((sum, one) => sum + one.room, 0));
+		const text = make("p", {
+			textContent: [
+				say("A video editor that runs on this computer.", "Editor video yang jalan di komputer ini."),
+				say(`It does more with ${tools.length > 1 ? "two free tools" : "a free tool"} by others: ${tools.map((one) => `${one.name} ${aboutOf(one)}`).join(", and ")}.`, `Bisa lebih banyak dengan ${tools.length > 1 ? "dua alat gratis" : "satu alat gratis"} dari pembuat lain: ${tools.map((one) => `${one.name} ${aboutOf(one)}`).join(", dan ")}.`),
+				say(`They stay in the editor's own folder and take ${room}.`, `Disimpan di folder editor sendiri dan makan tempat ${room}.`),
+			].join(" "),
+		});
+		const progress = make("progress", { max: 1, value: 0, hidden: true, ariaLabel: namesOf(tools) });
+		const far = make("p", { className: "line", hidden: true });
+		far.setAttribute("role", "status");
+		const footer = make("footer", {}, later, yes);
+		needs.replaceChildren(text, progress, far, footer);
+		const bring = async () => {
+			needs.dataset.busy = "yes";
+			footer.hidden = true;
+			progress.hidden = far.hidden = false;
+			const why = await bringTools(tools, (part) => {
+				progress.value = part;
+				far.textContent = say(`Getting ${namesOf(tools)}, ${Math.floor(part * 100)}%`, `Mengambil ${namesOf(tools)}, ${Math.floor(part * 100)}%`);
+			});
+			delete needs.dataset.busy;
+			if (!why) return tellNeeds();
+			far.textContent = why;
+			progress.hidden = true;
+			footer.hidden = false;
+			yes.textContent = say("Try again", "Coba lagi");
+		};
+		yes.addEventListener("click", bring);
+		later.addEventListener("click", async () => {
+			await toolsNow(sayOf(tools, false));
+			needs.hidden = true;
+		});
+		if (comes.length) bring();
+	}
+	tellNeeds();
+
+	// An own window, for who wants one: the browser says when it can.
+	const own = document.getElementById("own");
+	own.textContent = say("Open in its own window", "Buka di jendela sendiri");
+	window.addEventListener("beforeinstallprompt", (event) => {
+		event.preventDefault();
+		own.hidden = false;
+		own.onclick = () => event.prompt();
+	});
+	window.addEventListener("appinstalled", () => (own.hidden = true));
+
 	// Who comes back from a project sees its new name.
 	window.addEventListener("pageshow", ({ persisted }) => persisted && show());
-	window.addEventListener("focus", show);
+	window.addEventListener("focus", () => {
+		show();
+		tellNeeds();
+	});
 </script>
 </html>

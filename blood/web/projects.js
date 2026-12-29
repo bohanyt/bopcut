@@ -17,6 +17,8 @@ import {
 import { media } from "./media.js";
 import { isForServer, openFile } from "./open-file.js";
 import { saveAs } from "./save-as.js";
+import { sendFile as sendTo } from "./send-file.js";
+import { withTool } from "./tools.js";
 import { say } from "./words.js";
 
 /** Characters that no name of a file can have. */
@@ -208,7 +210,9 @@ const tellFar = ({ part }) => send({ kind: "note", text: `${say("Fetching", "Men
  * fetches from a link, `tell({ part, left, bytes })` hears how far that is and it is asked again, as long as
  * `goesOn` says so. Null when another project was opened before it was there.
  */
-export async function askMedia(fields, { tell = tellFar, goesOn = () => true } = {}) {
+export const askMedia = (fields, how) => withTool(() => askOnce(fields, how));
+
+async function askOnce(fields, { tell = tellFar, goesOn = () => true } = {}) {
 	const from = shared;
 	const address = addressAt("media");
 	for (;;) {
@@ -258,28 +262,21 @@ export async function keepMask(file, { name, seconds, width, height }) {
 }
 
 /** Sends a file to the server. A large one says how far it is. */
-function sendFile(address, file) {
-	return new Promise((resolve, reject) => {
-		const request = new XMLHttpRequest();
-		let told = Date.now();
-		let said = false;
-		request.upload.onprogress = ({ loaded, total }) => {
-			if (Date.now() - told < 1000) return;
-			told = Date.now();
-			said = true;
-			send({ kind: "note", text: `${file.name}: ${Math.floor((loaded / total) * 100)}%` });
-		};
-		request.onerror = () => reject(Error(say("the server can't be reached", "server tidak bisa dihubungi")));
-		request.onload = () => {
-			if (said) send({ kind: "note", text: "" });
-			const answer = request.response;
-			if (answer?.ok) resolve(answer);
-			else reject(Error(answer?.why ?? `the server answered ${request.status}`));
-		};
-		request.open("PUT", address);
-		request.responseType = "json";
-		request.send(file);
-	});
+async function sendFile(address, file) {
+	let told = Date.now();
+	let said = false;
+	const far = (part) => {
+		if (Date.now() - told < 1000) return;
+		told = Date.now();
+		said = true;
+		send({ kind: "note", text: `${file.name}: ${Math.floor(part * 100)}%` });
+	};
+	const away = say("the server can't be reached", "server tidak bisa dihubungi");
+	try {
+		return await withTool(() => sendTo(address, file, { far, away }));
+	} finally {
+		if (said) send({ kind: "note", text: "" });
+	}
 }
 
 /**
@@ -287,7 +284,9 @@ function sendFile(address, file) {
  * A project edited alone has only the date. Fails with the reason when something is missing. While the server
  * still fetches something for it, it is asked again, as long as `goesOn` says so.
  */
-export async function givenBy(name, fields = {}, goesOn = () => true, told = null) {
+export const givenBy = (name, fields, goesOn, told) => withTool(() => givenOnce(name, fields, goesOn, told));
+
+async function givenOnce(name, fields = {}, goesOn = () => true, told = null) {
 	if (!shared) {
 		const now = name.startsWith("scenes.") ? { now: new Date().toISOString() } : {};
 		return { fields: { ...now, ...fields } };

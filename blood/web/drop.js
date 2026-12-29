@@ -1,23 +1,26 @@
 // Files dropped on the page. The interface hears of a drop at once, and gets the file when it is open.
+import { arrive } from "./arrive.js";
 import { ready, send } from "./bridge.js";
 import { bringIn, newDrop, placeFile, takeTicket } from "./bin.js";
-import { draggedIn } from "./drop-parse.js";
+import { draggedIn, holdsFiles } from "./drop-parse.js";
 import { bringPicture, openLinks } from "./links.js";
 import { isForServer, isTable } from "./open-file.js";
 import { TILE } from "./panel.js";
 import { positionIn } from "./pointer.js";
-import { cannotOpen, isProjectFile, openProjectFile, takeIn } from "./projects.js";
+import { cannotOpen, isProjectFile, isShared, openProjectFile, takeIn } from "./projects.js";
 
 const onProjects = (event) => !!event.target.closest?.("#projects");
 /** On the timeline, or on the preview, over which the handles lie. */
 const isOn = (surface, event) => surface.contains(event.target) || !!event.target.closest?.("#handles");
 const onBin = (event) => !!event.target.closest?.("#bin");
+const note = (text) => send({ kind: "note", text });
 
 export function acceptDrops(surface) {
 	window.addEventListener("dragover", (event) => {
 		event.preventDefault();
 		const tile = event.dataTransfer.types.includes(TILE);
-		const over = isOn(surface, event) || (!tile && (onProjects(event) || onBin(event)));
+		// Files go in wherever they are let go.
+		const over = isOn(surface, event) || (!tile && (onProjects(event) || onBin(event) || holdsFiles(event.dataTransfer)));
 		event.dataTransfer.dropEffect = over ? "copy" : "none";
 	});
 	window.addEventListener("drop", (event) => {
@@ -41,15 +44,17 @@ export function acceptDrops(surface) {
 			return;
 		}
 		const projects = files.filter(isProjectFile);
-		// The page of projects takes a project file, and closes over it.
+		// The page of projects takes a project file, and closes over it. Other files get a new project there.
 		if (onProjects(event)) {
 			const [file] = projects;
 			if (file)
 				openProjectFile(file).then((opened) => opened && send({ kind: "press", part: "projects", key: "close" }));
+			else if (files.length && isShared()) arrive({ files }, note);
 			return;
 		}
-		if (!isOn(surface, event)) return;
-		const [x, y] = positionIn(surface, event);
+		if (!files.length) return;
+		// Beside the timeline and the preview they go after the end, as from the bin.
+		const [x, y] = isOn(surface, event) ? positionIn(surface, event) : [0, 0];
 		const others = files.filter((file) => !projects.includes(file));
 		for (const file of projects) openProjectFile(file);
 		// One file goes where it was dropped.
