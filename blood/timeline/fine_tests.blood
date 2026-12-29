@@ -57,6 +57,21 @@ test "at another speed a slip keeps the length and stays in the media" {
     assert last.duration == sec(2.0) && last.trim_start > sec(18.9) && media_time(last, last.end()).ticks <= sec(20.0).ticks + 2
 }
 
+test "a last frame that goes on after the file has nothing later to go to" {
+    let s = scene_of("main m: a 0-2 +58, b 2-4 +3, c 4-6 +3")
+    s.tracks.main.clips[0].source_duration = .Some(sec(60.0))
+    s.tracks.main.clips[0].trim_end = tempo.Time.ZERO
+    let fast = after(s, set_speed(s, steady(), mut fresh(), ["a"], at_rate(100.0))?)?
+    assert fast.clip("a") is .Some(c) && c.duration == steady().frame() && media_time(c, c.end()) > sec(61.0)
+    let slip = trimmed(fast, "a", .Slip, 10)?
+    assert slip.frames == 0 && stop_of(slip) == "Recording a" && trimmed(fast, "a", .Slip, -1)?.frames == -1
+    // Its neighbour closes up on the main track.
+    for (clip, kind) in [("b", cut_at_start()), ("b", .Slide)] {
+        let out = trimmed(fast, clip, kind, 10)?
+        assert out.frames == 0 && stop_of(out) == "Recording a"
+    }
+}
+
 /// Three videos whose sound is taken out, on one track, and music from 5 s on.
 priv fn with_sounds() -> project.Scene {
     let s = scene_of("main m: a 0-2 +3, b 2-4 +3, c 4-6 +3\naudio x: sa 0-2 +3, sb 2-4 +3, sc 4-6 +3")

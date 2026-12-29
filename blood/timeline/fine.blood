@@ -164,8 +164,7 @@ priv fn bounds_of(p: project.Project, s: project.Scene, w: Work, how: How, x: Pa
         let first = speed.media_after(c.trim_start, tempo.Time.ZERO)
         let last = speed.media_after(first, length)
         let room = recorded_in(p, c, first, last, all)
-        // A tick or two of rounding is no footage.
-        let most = room.to.ticks + 2
+        let most = last_shown(speed, first, length, one, room.to)
         if x.act != .EndMoves { out.push(Bound { least: reach(-1, { n => speed.media_after(first, grid.length(n)).ticks >= room.from.ticks }), most: FAR, why: .Recording, clip: i }) }
         if x.act != .StartMoves {
             out.push(Bound { least: -FAR, most: reach(1, { n => new_end(speed, first, length, grid.length(n), x.act == .EndMoves).ticks <= most }), why: .Recording, clip: i })
@@ -173,7 +172,8 @@ priv fn bounds_of(p: project.Project, s: project.Scene, w: Work, how: How, x: Pa
             for t in s.clips_where({ t => t.links.transition_from == Option.Some(c.id.clone()) && t.content is .Video(_) | .Compound { .. } }) {
                 let .Some(part) = s.clip_at(t) else { continue }
                 let longer = length.add(part.end().sub(c.end()))
-                out.push(Bound { least: -FAR, most: reach(1, { n => new_end(speed, first, longer, grid.length(n), x.act == .EndMoves).ticks <= all.ticks + 2 }), why: .Transition, clip: i })
+                let furthest = last_shown(speed, first, longer, one, all)
+                out.push(Bound { least: -FAR, most: reach(1, { n => new_end(speed, first, longer, grid.length(n), x.act == .EndMoves).ticks <= furthest }), why: .Transition, clip: i })
             }
         }
     }
@@ -192,6 +192,14 @@ priv fn bounds_of(p: project.Project, s: project.Scene, w: Work, how: How, x: Pa
         if q.start >= c.end() && (x.act == .EndMoves || x.act == .Moves) { out.push(Bound { least: -FAR, most: reach(1, { n => c.end().add(grid.length(n)) <= q.start }), why: .Clip, clip: j }) }
         if end_of(q) <= c.start && (x.act == .StartMoves || x.act == .Moves) { out.push(Bound { least: reach(-1, { n => c.start.add(grid.length(n)) >= end_of(q) }), most: FAR, why: .Clip, clip: j }) }
     }
+}
+
+/// The last tick of the media that such a clip may show when the media ends at `end`. A tick or two of rounding is no
+/// footage, and the last frame of a fast clip can go on after the end: it may stay, and nothing later may come.
+priv fn last_shown(speed: Speed, first: tempo.Time, length: tempo.Time, one: tempo.Time, end: tempo.Time) -> i64 {
+    let last = speed.media_after(first, length)
+    let is_last_frame = last > end && speed.media_after(first, length.sub(one).max(tempo.Time.ZERO)) < end
+    (if is_last_frame { last.ticks } else { end.ticks }) + 2
 }
 
 /// Where the media ends that a clip from `first` on plays, when its end moves by `by`, or the start of its media.
