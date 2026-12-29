@@ -125,6 +125,13 @@ pub struct Editor {
     pub fingers: bool = false
     pub phone: bool = false
     pub sideways: bool = false
+    /// Whether a press selects one more, see `Command.Gather`.
+    gathers: bool = false
+    /// While fingers pull the film, see `touch.blood`: the exact time in the middle, and the one before.
+    pub aim: Option<i64> = .None
+    slid_from: i64 = 0
+    /// Where a finger pressed on the times: the playhead goes there when it is lifted.
+    scrub_at: Option<i64> = .None
     pub drawer: Drawer = .Shut
     drawer_for: Vec<str> = []
     /// What the open panels show, for whom they were asked, the features that have none, the tab beside the
@@ -237,6 +244,7 @@ pub fn Editor.resize(mut s: Editor, width: f32, height: f32) {
     s.width = width
     s.height = height
     s.down = std.num.clamp(s.down, 0.0, s.most_down())
+    s.keep_middle()
     s.follow_waves()
 }
 
@@ -262,7 +270,8 @@ pub fn Editor.report(s: Editor) -> [f64; 16] {
 fn Editor.zoom_that_fits(s: Editor) -> u64 {
     if s.length == 0 { return FIRST_ZOOM }
     let best: u64 = 0
-    let room = tracks_w(s) * 0.95
+    // With the playhead in the middle its start is there.
+    let room = tracks_w(s) * (if s.fingers { 0.48 } else { 0.95 })
     for i in 0..ZOOM.len() { if ZOOM[i] <= ZOOM[FIRST_ZOOM + 2] && s.length.to_f64() / SECOND.to_f64() * ZOOM[i].to_f64() <= room.to_f64() { best = i } }
     best
 }
@@ -366,6 +375,10 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Failed { ticket, why } => s.failed(ticket, why)
         .Shape { media, json } => s.shapes.insert(move media, move json)
         .Hands { fingers, phone, sideways } => s.take_in_hands(fingers, phone, sideways)
+        .Slide { dx, dy } => s.slide(dx, dy)
+        .Slid { stays } => s.end_slide(stays)
+        .Pinch { closer } => s.pinch(closer)
+        .Finger { does, x, y } => s.finger(does, x, y)
         .Pause => { if s.playing { s.play() } }
         .Like { what } => s.paste_settings(what)
         .Angle { key, whole } => s.show_angle(key, whole)
@@ -423,7 +436,7 @@ impl ui.App<Msg> for Editor {
             .Select { id, more } => { if more || !s.picked.contains(id) { s.pick(id, more) } }
             .Grab { id, grip, x, y, more } => {
                 s.note = ""
-                if more { s.pick(id, true) } else { s.pick_for_action(id); s.grab(id, grip, x, y) }
+                if more || s.gathers { s.pick(id, true) } else { s.pick_for_action(id); s.grab(id, grip, x, y) }
             }
             .GrabFine { id, fine, x, y } => { s.note = ""; s.pick_for_action(id); s.grab_fine(id, fine, x, y) }
             .DragTo { x, y, free } => s.drag_to(x, y, free)
@@ -431,9 +444,12 @@ impl ui.App<Msg> for Editor {
             .CancelDrag => s.cancel_drag()
             .Scrub { x, start } => {
                 if start { s.scrubbing = true }
-                s.seek(s.scroll + s.ticks(x))
+                if s.fingers { s.scrub_at = if start { .Some(s.scroll + s.ticks(x)) } else { .None } } else { s.seek(s.scroll + s.ticks(x)) }
             }
-            .ScrubEnd => s.scrubbing = false
+            .ScrubEnd => {
+                s.scrubbing = false
+                if std.mem.take(mut s.scrub_at) is .Some(at) { s.seek(std.num.min(at, s.length)) }
+            }
             // A plain mouse wheel only has `dy`. It goes sideways when all tracks are in view.
             .Scroll { dx, dy } => {
                 if s.most_down() > 0.0 { s.scroll_down(s.down + dy) } else if dx == 0.0 { s.scroll_to(s.scroll + s.ticks(dy)) }
@@ -512,6 +528,11 @@ impl ui.App<Msg> for Editor {
         }
         s.end_left_step()
         s.look()
+        s.keep_middle()
+        if s.picked.is_empty() {
+            s.gathers = false
+            if s.fingers && s.once { s.hand = .Select; s.once = false }
+        }
         s.mind_drawer()
         s.lay()
     }

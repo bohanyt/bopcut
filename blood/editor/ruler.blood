@@ -18,7 +18,8 @@ fn draw_ruler(s: Editor, w: f32, mut v: ui.View<Msg>) {
     let wide = step.to_f32() / SECOND.to_f32() * s.pps()
     let line = v.style(ui.Style { bg: .Some(rgb(th.tick)) })
     v.row("ruler", ui.Box { h: px(th.ruler_h), align: .Center, style: v.style(ui.Style { bg: .Some(rgb(th.ruler)), clip_children: true }) }) { mut v =>
-        let k = (s.scroll + step - 1) / step
+        // Under fingers the view can begin before the film.
+        let k = std.num.max((s.scroll + step - 1) / step, 0)
         v.spacer("lead", px(s.x_of(k * step)), .Fill)
         while s.x_of(k * step) < w {
             v.row_ix(k.to_u64(), ui.Box { w: px(wide), h: .Fill, gap: 5.0, align: .Center }) { mut v =>

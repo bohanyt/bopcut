@@ -1,6 +1,7 @@
 // The place of a card for work that takes minutes, over the settings beside the preview. Made small it is a button at
 // the edge that says how far it is and brings the card back.
 import { onFrame } from "./bridge.js";
+import { underPreview } from "./stand.js";
 
 const rooms = [];
 
@@ -59,7 +60,7 @@ export function makeRoom(id, name) {
 		const top = boxes.length ? Math.min(...boxes.map((box) => box.top)) : 48;
 		const bottom = boxes.length ? Math.max(...boxes.map((box) => box.bottom)) : innerHeight / 2;
 		const left = Math.min(boxes[0]?.left ?? innerWidth, innerWidth - wide);
-		const place = [left, top, wide, Math.max(220, bottom - top)].map((v) => `${v}px`);
+		const place = (underPreview() ?? [left, top, wide, Math.max(220, bottom - top)]).map((v) => `${v}px`);
 		["left", "top", "width", "height"].forEach((side, i) => {
 			if (element.style[side] !== place[i]) element.style[side] = place[i];
 		});

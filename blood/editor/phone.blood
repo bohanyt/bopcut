@@ -166,6 +166,7 @@ priv fn Editor.foot_for_clips(s: Editor) -> Vec<Part> {
     }
     out.push(s.large_tool("delete-left"))
     out.push(s.large_tool("delete-right"))
+    out.push(Part { kind: "large", key: "gather", label: s.t("Select more"), side: "", on: true, sign: "gather", held: if s.gathers { "on" } else { "off" } })
     out.push(s.large("duplicate", "Duplicate", "duplicate", true))
     out.push(s.large("copy", "Copy", "copy", true))
     out.push(s.large("more", "More tools", "more", true))
@@ -203,6 +204,7 @@ fn Editor.foot_msg(s: Editor, key: str) -> Option<Msg> {
         "note text" => .Some(Msg.OpenPart { place: .Settings, feature: "", part: "" })
         "captions" => .Some(Msg.OpenPart { place: .Bin, feature: "text", part: "captions" })
         "speed" => .Some(Msg.OpenPart { place: .Settings, feature: "place", part: "pace" })
+        "gather" => .Some(Msg.Choose(Command.Gather))
         "more" => {
             let ids = s.picked_ids()
             .Some(if ids.is_empty() { Msg.OpenTrack("") } else { Msg.OpenMenu { id: ids[0].clone(), x: 0.0, y: 0.0 } })
@@ -256,9 +258,15 @@ fn Editor.switch_items(s: Editor, id: str) -> Vec<Item> {
 /// What only keys do on a computer, for the menu of the empty ground.
 fn Editor.key_items(s: Editor) -> Vec<Item> {
     let some = s.clips > 0
-    let tools: [(str, Command); 9] = [
-        ("show-all", Command.ShowAll), ("to-start", Command.ToStart), ("to-end", Command.ToEnd), ("frame-back", Command.FrameBack), ("frame-on", Command.FrameOn)
+    let tools: [(str, Command); 11] = [
+        ("show-all", Command.ShowAll), ("to-start", Command.ToStart), ("to-end", Command.ToEnd), ("previous-cut", Command.PreviousCut), ("next-cut", Command.NextCut)
+        ("frame-back", Command.FrameBack), ("frame-on", Command.FrameOn)
         ("mark-in", Command.MarkIn), ("mark-out", Command.MarkOut), ("cut-out", Command.CutOut), ("cut-start", Command.CutStart)
     ]
-    [Item { key: x.0.clone(), label: shell.tool_name(x.0), on: some, does: x.1 } for x in tools]
+    let out: Vec<Item> = [Item { key: x.0.clone(), label: shell.tool_name(x.0), on: some, does: x.1 } for x in tools]
+    if !s.scene().notes.is_empty() {
+        out.push(Item { key: "previous-note", label: shell.tool_name("previous-note"), does: .PreviousNote })
+        out.push(Item { key: "next-note", label: shell.tool_name("next-note"), does: .NextNote })
+    }
+    out
 }

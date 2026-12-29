@@ -8,7 +8,7 @@ import { toolOf } from "./keys.js";
 import { media, SECOND } from "./media.js";
 import { givenBy } from "./projects.js";
 import { sign } from "./signs.js";
-import { boxAround, putAt, standOver, takeOver } from "./stand.js";
+import { boxAround, putAt, standOver, takeOver, underPreview } from "./stand.js";
 import { drawWave, waveOf } from "./waves.js";
 import { say } from "./words.js";
 
@@ -18,6 +18,8 @@ const [LONGEST, PAUSE] = [14, 0.7];
 const CLOSEST = 4;
 /** This near to an end of the part, in points, the pointer takes hold of it. */
 const NEAR = 7;
+/** And a finger. */
+const NEAR_FINGER = 24;
 
 const make = (tag, properties = {}, ...inside) => {
 	const made = Object.assign(document.createElement(tag), properties);
@@ -84,7 +86,7 @@ function build() {
 		if (event.button) return;
 		const x = event.clientX - bar.getBoundingClientRect().left;
 		const near = ["from", "to"].map((end) => [end, Math.abs(x - xOf(now[end]))]).sort(([, a], [, b]) => a - b)[0];
-		held = near[1] <= NEAR ? near[0] : "head";
+		held = near[1] <= (event.pointerType === "touch" ? NEAR_FINGER : NEAR) ? near[0] : "head";
 		bar.setPointerCapture(event.pointerId);
 		// The picture shows the end that is held, and I and O mark what is seen.
 		if (held === "head") seek(event);
@@ -316,8 +318,8 @@ function tick() {
 /** Over the preview with its name and its buttons, and the words over what is beside it. */
 function stand() {
 	if (!now) return;
-	const [, top] = standOver(made.box);
-	putAt(made.words, boxAround(["title", "settings"]) ?? [innerWidth - 260, top, 260, height]);
+	const [, top, , height] = standOver(made.box);
+	putAt(made.words, underPreview() ?? boxAround(["title", "settings"]) ?? [innerWidth - 260, top, 260, height]);
 }
 
 function draw() {

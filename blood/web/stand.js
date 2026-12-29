@@ -1,5 +1,7 @@
 // Where a card stands that is laid over the preview: that of a file (trimmer.js), of a 3D model (model-view.js) and of a face (halves.js).
 
+import { held } from "./hands.js";
+
 /** The box around these elements of the page, `[left, top, width, height]`, or null while none is there. */
 export function boxAround(ids) {
 	const boxes = ids.map((id) => document.getElementById(id)?.getBoundingClientRect()).filter((box) => box?.width && box.height);
@@ -13,6 +15,21 @@ let last = null;
 export function takeOver(shut) {
 	if (last && last !== shut) last();
 	last = shut;
+}
+
+/**
+ * On a phone, where a card lies that stands beside the preview elsewhere: under the preview, over the timeline and what
+ * a sheet shows. Null with room for more than that.
+ */
+export function underPreview() {
+	if (!held().phone) return null;
+	const [player, surface] = [boxAround(["player"]), boxAround(["surface"])];
+	if (!player || !surface) return null;
+	const [left, top] = held().sideways ? [player[0] + player[2], boxAround(["head"])?.[3] ?? 0] : [surface[0], player[1] + player[3]];
+	const end = surface[1] + surface[3];
+	// Above a keyboard there is little room: then it lies over the preview.
+	const from = Math.max(surface[1], Math.min(top, end - 260));
+	return [left, from, surface[0] + surface[2] - left, end - from];
 }
 
 export function putAt(element, box) {

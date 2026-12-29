@@ -1,0 +1,100 @@
+/// Fingers on the timeline: the film is pulled under the playhead, clips are held, and what is cut off changes nothing.
+namespace editor.window_tests
+
+fn Page.finger(mut p: Page, does: str, x: f32, y: f32) { p.tell("{\"kind\":\"finger\",\"does\":\"$does\",\"x\":$x,\"y\":$y}") }
+fn Page.slide(mut p: Page, dx: f32, dy: f32) { p.tell("{\"kind\":\"slide\",\"dx\":$dx,\"dy\":$dy}") }
+
+/// Where the playhead is in the window.
+fn head_x(p: Page) -> f32 { p.app.tracks_x() + p.app.x_of(p.app.playhead) }
+
+test "the playhead stays in the middle, and the film goes along under a finger" {
+    let p = in_hand(390.0, 844.0)
+    let middle = p.app.tracks_x() + (390.0 - p.app.tracks_x()) / 2.0
+    assert p.app.playhead == 0 && head_x(p) == middle
+    let revision = p.app.work.project.revision
+    p.slide(100.0, 0.0)
+    let on = p.app.playhead
+    assert on > 0 && p.app.aim.is_some()
+    p.tell("{\"kind\":\"slid\",\"stays\":true}")
+    assert p.app.playhead == on && p.app.aim.is_none() && head_x(p) == middle
+    // Not before its start.
+    p.slide(-4000.0, 0.0)
+    p.tell("{\"kind\":\"slid\",\"stays\":true}")
+    assert p.app.playhead == 0
+    // A finger that is taken away leaves the time as it was.
+    p.slide(100.0, 0.0)
+    p.tell("{\"kind\":\"slid\",\"stays\":false}")
+    assert p.app.playhead == 0 && p.app.work.project.revision == revision
+}
+
+test "two fingers change the zoom around the time in the middle" {
+    let p = in_hand(390.0, 844.0)
+    p.slide(80.0, 0.0)
+    p.tell("{\"kind\":\"slid\",\"stays\":true}")
+    let (at, x, wide) = (p.app.playhead, head_x(p), p.rect(clip(1, 1)).w)
+    p.tell("{\"kind\":\"pinch\",\"closer\":true}")
+    assert p.app.playhead == at && head_x(p) == x && p.rect(clip(1, 1)).w > wide
+    p.tell("{\"kind\":\"pinch\",\"closer\":false}")
+    assert p.app.playhead == at && p.rect(clip(1, 1)).w == wide
+}
+
+test "a clip that is held goes along, and back when the finger is taken away" {
+    let p = in_hand(390.0, 844.0)
+    let r = p.rect(clip(0, 5))
+    let (x, y) = (r.x + 10.0, r.y + r.h / 2.0)
+    let was = p.app.work.project.revision
+    p.finger("take", x, y)
+    assert p.app.drag.is_some() && p.app.picked.len() == 1
+    p.finger("move", x + 60.0, y)
+    assert p.app.work.undo_label().is_none()
+    assert p.rect(clip(0, 5)).x > r.x
+    p.finger("leave", x + 60.0, y)
+    assert p.app.drag.is_none() && p.rect(clip(0, 5)).x == r.x && p.app.work.undo_label().is_none()
+    p.finger("take", x, y)
+    p.finger("move", x + 60.0, y)
+    p.finger("drop", x + 60.0, y)
+    assert p.app.work.undo_label() == .Some("Move") && p.app.work.project.revision > was
+    // Beside every clip there is nothing to hold.
+    p.finger("take", p.app.tracks_x() + 2.0, y)
+    p.finger("move", 200.0, y)
+    assert p.app.drag.is_none()
+}
+
+test "the handles of the selected clip stand beside it and trim it" {
+    let p = in_hand(390.0, 844.0)
+    assert p.win.surface(editor.END_SLOT) is .None
+    p.press(clip(1, 1))
+    let r = p.rect(clip(1, 1))
+    let .Some(end) = p.win.surface(editor.END_SLOT) else { assert false; return }
+    let .Some(lanes) = p.win.surface(editor.LANES_SLOT) else { assert false; return }
+    assert end.rect.w >= 30.0 && end.rect.x < r.x + r.w && end.rect.x + end.rect.w > r.x + r.w + 20.0
+    assert end.rect.y >= lanes.rect.y && end.rect.h >= shell.FINGER
+    let y = end.rect.y + 10.0
+    p.finger("end", r.x + r.w + 12.0, y)
+    p.finger("move", r.x + r.w - 20.0, y)
+    p.finger("drop", r.x + r.w - 20.0, y)
+    assert p.app.work.undo_label() == .Some("Trim") && p.rect(clip(1, 1)).w < r.w
+}
+
+test "a fine trim from the menu is the next drag of a finger, and goes with the selection" {
+    let p = in_hand(390.0, 844.0)
+    let r = p.rect(clip(1, 1))
+    let (x, y) = (r.x + 20.0, r.y + r.h / 2.0)
+    p.finger("take", x, y)
+    p.finger("drop", x, y)
+    p.app.take_hand(.Slip, true)
+    p.finger("take", x, y)
+    assert p.app.drag is .Some(d) && d.fine.is_some()
+    p.finger("leave", x, y)
+    assert p.app.drag.is_none() && p.app.work.undo_label().is_none()
+    p.app.take_hand(.Slip, true)
+    p.app.picked.clear()
+    p.slide(0.0, 0.0)
+    assert p.app.hand == .Select
+}
+
+test "a mouse has none of this" {
+    let p = open()
+    p.press(clip(1, 1))
+    assert p.win.surface(editor.END_SLOT) is .None && p.win.surface(editor.LANES_SLOT) is .None && p.app.scroll == 0
+}

@@ -20,6 +20,7 @@ import { fail, start } from "./ui/host.js";
 import { passKeys } from "./keys.js";
 import { hearPaste } from "./links.js";
 import { showTips } from "./tips.js";
+import { feelTimeline } from "./touch.js";
 import { passRightClicks } from "./pointer.js";
 import { keepFound } from "./finding.js";
 import { keepPart } from "./posing.js";
@@ -77,6 +78,7 @@ passKeys();
 hearPaste();
 passRightClicks(surface);
 scrollQuick(surface);
+feelTimeline(surface);
 acceptDrops(surface);
 
 // The host looks at the size of the window only, and not whether it moved to a finer screen.

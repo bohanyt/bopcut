@@ -123,7 +123,7 @@ fn Editor.note_to(mut s: Editor, x: f32) {
     }
     if held.changed { s.step_again([]) catch { why => { s.note = why.message(); return } } }
     let last = std.num.max(s.scroll, s.scroll + s.ticks(tracks_w(s) - s.theme.note_w))
-    let to = std.num.clamp(held.from + s.ticks(x - held.x), s.scroll, last)
+    let to = std.num.clamp(held.from + s.ticks(x - held.x), std.num.max(s.scroll, 0), std.num.max(last, 0))
     let edits = timeline.move_note(s.scene(), timeline.How.of(s.work.project), held.id, time(to)) catch { why => { s.note = why.message(); return } }
     held.changed = !edits.is_empty()
     if held.changed { s.step_again(edits) catch { why => { s.note = why.message(); held.changed = false } } }

@@ -56,6 +56,7 @@ export default async function (page, check, { steps }) {
 			await phone.close();
 		}
 	}
+	await fingersOnTracks(page, check);
 	await others(page, check, steps);
 }
 
@@ -283,6 +284,164 @@ async function editByTouch(page, check, as) {
 		});
 		await hand.tap(...spot);
 		equal((await page.report()).selected, 1, "selected clips");
+	}
+}
+
+/** The timeline by touch, in a project with ten clips. */
+async function fingersOnTracks(page, check) {
+	const phone = await page.another({ hand: [390, 844], sharpness: 2 });
+	const { tab } = phone;
+	const hand = new Hand(phone);
+	const report = () => phone.report();
+	/** A drag that lies still before it is let go, so that nothing runs on. */
+	const pull = (from, to, more = {}) => hand.drag(from, to, { during: () => phone.wait(120), ...more });
+	const middleOf = async (name) => {
+		const { x, y, width, height } = await phone.clip(name);
+		return [x + width / 2, y + height / 2];
+	};
+	const steady = async () => {
+		const [scale, top] = await tab.evaluate(() => [visualViewport.scale, scrollY + visualViewport.offsetTop + document.getElementById("surface").scrollTop]);
+		equal([scale, top].join(), "1,0", "the size and the place of the page");
+	};
+	const [, y] = await middleOf("Opening");
+
+	await check("one finger pulls the film along under the playhead, which stays in the middle", async () => {
+		await phone.look("tracks");
+		const { revision } = await report();
+		const { x } = await phone.clip("Opening");
+		await pull([330, y], [210, y]);
+		const now = await report();
+		if (!(now.playhead > 0)) throw Error("the time did not move");
+		const then = await phone.clip("Stream start");
+		equal(now.revision, revision, "steps");
+		equal(now.selected, 0, "selected clips");
+		// The film went to the left by as much as the finger, but for what it takes to mean it.
+		await phone.look("tracks-pulled");
+		await pull([210, y], [370, y]);
+		const back = await phone.clip("Opening");
+		if (Math.abs(back.x - x) > 2) throw Error(`the first clip was at ${x} and is at ${back.x}`);
+		if (then.x >= (await phone.clip("Stream start")).x) throw Error("the film did not go along");
+		await steady();
+	});
+
+	await check("a film that is pushed runs on, and comes to rest", async () => {
+		await hand.drag([340, y], [240, y]);
+		const at = (await report()).playhead;
+		await phone.wait(1600);
+		const { playhead } = await report();
+		if (!(playhead > at)) throw Error("it stood still at once");
+		const { drawn } = await phone.stats();
+		await phone.wait(800);
+		equal((await phone.stats()).drawn, drawn, "frames drawn after it");
+	});
+
+	await check("a finger that the system takes away leaves the time as it was", async () => {
+		const { playhead } = await report();
+		await hand.drag([330, y], [180, y], { ends: "cancel" });
+		equal((await report()).playhead, playhead, "the time");
+	});
+
+	await check("two fingers change the zoom around the time, and not the page", async () => {
+		await press0();
+		const { playhead } = await report();
+		const { width } = await phone.clip("Opening");
+		await hand.pinch([[190, y], [240, y]], [[100, y], [330, y]]);
+		const wide = (await phone.clip("Opening")).width;
+		if (!(wide > width)) throw Error(`${width} wide before, ${wide} after`);
+		equal((await report()).playhead, playhead, "the time");
+		await phone.look("tracks-closer");
+		await hand.pinch([[100, y], [330, y]], [[190, y], [240, y]]);
+		equal((await phone.clip("Opening")).width, width, "width as before");
+		await steady();
+	});
+
+	await check("a short press selects, and its handles are wide enough to hold", async () => {
+		await hand.tap(...(await middleOf("Opening")));
+		equal((await report()).selected, 1, "selected clips");
+		await phone.look("tracks-handles");
+		const before = await phone.clip("Opening");
+		const end = before.x + before.width;
+		const { clips, revision } = await report();
+		// Beside the clip, not on it.
+		await pull([end + 16, before.y + 20], [end - 24, before.y + 20], { ends: "cancel" });
+		equal((await phone.clip("Opening")).width, before.width, "width after a drag that was cut off");
+		equal((await report()).revision, revision, "steps after it");
+		await pull([end + 16, before.y + 20], [end - 24, before.y + 20]);
+		const after = await phone.clip("Opening");
+		if (Math.abs(before.width - after.width - 40) > 3) throw Error(`${before.width} wide before, ${after.width} after a pull by 40`);
+		equal((await report()).clips, clips, "clips");
+		await hand.press(key("player", "undo"));
+		equal((await phone.clip("Opening")).width, before.width, "width after undo");
+		// A press where nothing is lets go of it.
+		await hand.press(key("bar", "leave"));
+	});
+
+	await check("a long press takes a clip up, a third finger puts it back", async () => {
+		const [x, high] = await middleOf("Title");
+		const before = await phone.clip("Title");
+		const { revision } = await report();
+		await hand.drag([x, high], [x + 60, high], { rests: 600, ends: null });
+		await phone.look("tracks-held");
+		if (!((await phone.clip("Title")).x > before.x)) throw Error("it did not go along");
+		await hand.touch("touchStart", [[x + 60, high], [100, high + 200]]);
+		await hand.touch("touchStart", [[x + 60, high], [100, high + 200], [200, high + 200]]);
+		await hand.touch("touchEnd", []);
+		await phone.wait();
+		equal((await phone.clip("Title")).x, before.x, "its place after the third finger");
+		equal((await report()).revision, revision, "steps");
+		await pull([x, high], [x + 60, high], { rests: 600 });
+		const after = await phone.clip("Title");
+		if (!(after.x - before.x > 30)) throw Error(`it went by ${after.x - before.x}`);
+		await hand.press(key("player", "undo"));
+		await hand.press(key("bar", "leave"));
+	});
+
+	await check("a long press without a move opens the menu, of the clip or of the track", async () => {
+		await hand.hold(...(await middleOf("Title")));
+		await phone.wait(250);
+		if (!(await tab.evaluate(() => document.querySelector('#menu:not([hidden]) [data-key="rename"]')))) throw Error("no menu of the clip");
+		await tab.touchscreen.tap(200, 90);
+		await phone.wait(250);
+		equal(await tab.evaluate(() => document.getElementById("menu").hidden), true, "the menu went");
+		await hand.press(key("bar", "leave"));
+	});
+
+	await check("a fine trim from the menu is the next drag, and the film stays", async () => {
+		await hand.tap(...(await middleOf("Opening")));
+		await hand.press(key("bar", "more"));
+		await phone.wait(250);
+		await hand.press(key("menu", "fine"));
+		await phone.wait(250);
+		await phone.look("tracks-fine");
+		await hand.press(key("menu", "slip"));
+		await phone.wait(250);
+		const { revision, playhead } = await report();
+		const [x, high] = await middleOf("Opening");
+		const before = await phone.clip("Opening");
+		await pull([x, high], [x + 40, high]);
+		const now = await report();
+		if (!(now.revision > revision)) throw Error("nothing was trimmed");
+		equal(now.playhead, playhead, "the time");
+		equal((await phone.clip("Opening")).x, before.x, "its place");
+		equal(await tab.evaluate(() => document.body.dataset.hand), "select", "what a drag does next");
+		await hand.press(key("player", "undo"));
+		await hand.press(key("bar", "leave"));
+	});
+
+	await check("a press on the times goes there", async () => {
+		await press0();
+		const ruler = await tab.evaluate(() => document.getElementById("player").getBoundingClientRect().bottom + 16);
+		await hand.tap(300, ruler);
+		if (!((await report()).playhead > 0)) throw Error("the time did not move");
+	});
+	await check("no errors in the page after all of it", () => phone.noErrors());
+	await phone.close();
+
+	/** Back to the start. */
+	async function press0() {
+		await tab.evaluate(() => editor.send({ kind: "slide", dx: -100000, dy: 0 }));
+		await tab.evaluate(() => editor.send({ kind: "slid", stays: true }));
+		await phone.wait();
 	}
 }
 

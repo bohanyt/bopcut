@@ -1,0 +1,173 @@
+/// The timeline under fingers. The playhead stays in the middle, and the film is pulled along under it. That is the
+/// calmer of the two: the time that is seen is always at one place, the finger never lies on it, and the view never has
+/// to run after a playhead that leaves it. The page tells what a finger does (web/touch.js): one that goes along pulls
+/// the film, one that lies still takes a clip up, two change the zoom. A short press is a press of the pointer.
+namespace editor
+
+/// Where fingers find what they do by themselves: the times, the tracks, and the handles of the selected clip.
+pub const RULER_SLOT: u32 = 15
+pub const LANES_SLOT: u32 = 16
+pub const START_SLOT: u32 = 17
+pub const END_SLOT: u32 = 18
+
+/// A handle stands outside of its clip, so that it hides nothing of it and both of a short one can be held.
+const HANDLE_W: f32 = 14.0
+/// So far from the edge a finger still holds it: away from the clip, and over it.
+const REACH_OUT: f32 = 28.0
+const REACH_IN: f32 = 6.0
+
+/// The time in the middle: where the film was pulled to, which can be between two frames.
+fn Editor.middle(s: Editor) -> i64 { s.aim ?? s.playhead }
+
+/// After every message.
+fn Editor.keep_middle(mut s: Editor) { if s.fingers { s.scroll = s.middle() - s.ticks(tracks_w(s) / 2.0) } }
+
+/// The film is pulled by so many points: to later times, and to lower tracks. A held clip stays under the finger.
+fn Editor.slide(mut s: Editor, dx: f32, dy: f32) {
+    if dy != 0.0 { s.scroll_down(s.down + dy) }
+    if dx == 0.0 { return }
+    s.playing = false
+    let was = s.middle()
+    if s.aim.is_none() { s.slid_from = was }
+    let at = std.num.clamp(was + s.ticks(dx), 0, std.num.max(s.length, was))
+    s.seek(at)
+    s.aim = .Some(at)
+    if std.mem.take(mut s.drag) is .Some(d) {
+        d.x -= ((at - was).to_f64() * s.pps().to_f64() / SECOND.to_f64()).to_f32()
+        s.drag = .Some(move d)
+    }
+}
+
+/// The finger is lifted, or it was taken away: then the time is what it was.
+fn Editor.end_slide(mut s: Editor, stays: bool) {
+    if s.aim.is_none() { return }
+    s.aim = .None
+    if !stays { s.playhead = s.slid_from }
+}
+
+/// What a finger holds. `x` and `y` are of the window.
+fn Editor.finger(mut s: Editor, does: str, x: f32, y: f32) {
+    let along = x - s.tracks_x()
+    let down = y - s.tracks_y()
+    match does {
+        "start" => s.hold_end(.Left, x, down)
+        "end" => s.hold_end(.Right, x, down)
+        "take" => {
+            s.note = ""
+            s.slid_from = s.playhead
+            if down < 0.0 { if s.note_at(along) is .Some(id) { s.grab_note(id, along) } } else if s.clip_under(along, down) is .Some(id) {
+                s.pick_for_action(id)
+                s.hold(id, .Body, x, down)
+            }
+        }
+        "move" => { if s.held_note.is_some() { s.note_to(along) } else if s.drag.is_some() { s.drag_to(x, down, false) } }
+        "drop" => {
+            s.end_slide(true)
+            if s.held_note.is_some() { s.drop_note() } else { s.drop_drag() }
+        }
+        "leave" => {
+            if s.drag.is_some() { s.playhead = s.slid_from }
+            s.aim = .None
+            s.leave_note()
+            s.cancel_drag()
+        }
+        _ => {}
+    }
+}
+
+/// An edge of the selected clip.
+priv fn Editor.hold_end(mut s: Editor, grip: Grip, x: f32, y: f32) {
+    s.note = ""
+    s.slid_from = s.playhead
+    let c = s.only_picked() ?? return
+    let id = c.id.clone()
+    s.hold(id, grip, x, y)
+}
+
+/// With a fine trim in hand (fine.blood) it is that; at an edge it is about that edge.
+priv fn Editor.hold(mut s: Editor, id: str, grip: Grip, x: f32, y: f32) {
+    let c = s.scene().clip(id) ?? return
+    let from = s.x_of(c.start.ticks)
+    let wide = s.x_of(c.end().ticks) - from
+    let into = match grip { .Left => 0.0, .Right => wide, _ => x - s.tracks_x() - from }
+    if s.fine_at(into, wide, true, true, ui.Mods {}) is .Some(fine) { s.grab_fine(id, fine, x, y) } else { s.grab(id, grip, x, y) }
+}
+
+/// The clip at a point of the tracks. Where two lie over each other it is the later one, as it is drawn.
+fn Editor.clip_under(s: Editor, x: f32, y: f32) -> Option<str> {
+    let below = y + s.down
+    if below >= s.rows_h() { return .None }
+    let r = s.rows[s.row_at(below)]
+    let t = s.scene().track_at(r.place)?
+    let at = s.scroll + s.ticks(x)
+    let found: Option<str> = .None
+    for i in r.first_after(at)..r.order.len() {
+        let c = t.clips[r.order[i]]
+        if c.start.ticks > at { break }
+        if c.end().ticks > at { found = .Some(c.id.clone()) }
+    }
+    found
+}
+
+/// The mark of a note near this place of the times.
+priv fn Editor.note_at(s: Editor, x: f32) -> Option<str> {
+    let near = shell.FINGER / 2.0
+    let found: Option<str> = .None
+    for n in s.scene().notes {
+        let by = s.x_of(n.time.ticks) + s.theme.note_w / 2.0 - x
+        let off = if by < 0.0 { -by } else { by }
+        if off <= near {
+            near = off
+            found = .Some(n.key.clone())
+        }
+    }
+    found
+}
+
+/// Two fingers: one step of the zoom in or out, around the time in the middle.
+fn Editor.pinch(mut s: Editor, closer: bool) { if closer { if s.can_zoom_in() { s.zoom += 1 } } else if s.zoom > 0 { s.zoom -= 1 } }
+
+/// Tells the page where the times and the tracks are.
+fn draw_reach(s: Editor, h: f32, mut v: ui.View<Msg>) {
+    v.col("reach", ui.Box { h: .Fill }) { mut v =>
+        v.surface("ruler", RULER_SLOT, .Fill, px(s.theme.ruler_h))
+        v.surface("lanes", LANES_SLOT, .Fill, px(h))
+    }
+}
+
+/// The handles of the selected clip, as far as its edges are in view.
+fn draw_handles(s: Editor, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let c = s.only_picked() ?? return
+    let at = s.scene().find_clip(c.id) ?? return
+    let k = s.rows.find_index({ r => r.place == at.track }) ?? return
+    let r = s.rows[k]
+    let top = std.num.max(r.top - s.down, 0.0)
+    let high = std.num.min(r.top + r.height - s.down, h) - top
+    if c.locked || high < shell.FINGER / 3.0 { return }
+    let from = s.x_of(c.start.ticks)
+    let to = s.x_of(c.end().ticks)
+    if from >= 0.0 && from <= w { draw_handle(s, "start", START_SLOT, from - HANDLE_W, from - REACH_OUT, top, high, mut v) }
+    if to >= 0.0 && to <= w { draw_handle(s, "end", END_SLOT, to, to - REACH_IN, top, high, mut v) }
+}
+
+priv fn draw_handle(s: Editor, key: str, slot: u32, x: f32, reach: f32, top: f32, high: f32, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let st = v.style(ui.Style { bg: .Some(rgb(th.picked)), radius: 4.0 })
+    v.col("handle $key", ui.Box { h: .Fill }) { mut v =>
+        v.spacer("above", .Fill, px(th.ruler_h + top))
+        v.row("bar", ui.Box { h: px(high), align: .Center }) { mut v =>
+            v.spacer("before", px(std.num.max(x, 0.0)), .Fill)
+            v.row("grip", ui.Box { w: px(HANDLE_W + std.num.min(x, 0.0)), h: .Fill, align: .Center, style: st }) { mut v =>
+                v.spacer("side", px(std.num.max(HANDLE_W / 2.0 - 1.0 + std.num.min(x, 0.0), 0.0)), .Fill)
+                v.rect("line", ui.Box { w: px(2.0), h: px(std.num.min(high * 0.4, 18.0)), style: v.style(ui.Style { bg: .Some(rgb(th.window)), radius: 1.0 }) })
+            }
+        }
+    }
+    v.col("reach $key", ui.Box { h: .Fill }) { mut v =>
+        v.spacer("above", .Fill, px(th.ruler_h + top))
+        v.row("bar", ui.Box { h: px(high) }) { mut v =>
+            v.spacer("before", px(std.num.max(reach, 0.0)), .Fill)
+            v.surface("hit", slot, px(REACH_OUT + REACH_IN + std.num.min(reach, 0.0)), .Fill)
+        }
+    }
+}

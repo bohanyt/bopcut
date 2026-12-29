@@ -30,6 +30,8 @@ pub enum Command {
     TurnSnapping, TurnWords, TurnClosing
     /// What the buttons of a track do, from its menu.
     Turn { state: TrackState }, TrackEffects
+    /// Each press selects one more clip, or lets go of it: for fingers, which have no Shift.
+    Gather
     CloseGap, CloseGaps, AddVideo, AddText, AddSound, TrackUp, TrackDown, RenameTrack, RemoveTrack
     /// At the playhead: what is left or right of it goes, and what follows closes up. `CutStart` leaves the
     /// rest of the clip where the clip began.
@@ -121,6 +123,10 @@ priv fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     let goes = c.links.attached is .Some(_)
     if goes { out.push(Item { key: "${GO_WITH}none", label: "Detach", does: .GoWith }) } else if s.leads(id).len() > 0 { out.push(Item { key: "attach", label: "Attach to…", does: .Leaders }) }
     if !s.kept().is_empty() { out.push(Item { key: "release", label: RELEASE, does: .Release }) }
+    if s.fingers {
+        out.push(Item { key: "nudge-back", label: shell.tool_name("nudge-back"), does: .NudgeBack })
+        out.push(Item { key: "nudge-on", label: shell.tool_name("nudge-on"), does: .NudgeOn })
+    }
     out.push(Item { key: "rename", label: "Rename", does: .Rename })
     out.push(Item { key: "delete", label: "Delete", side: s.key_of("delete"), does: .Delete })
     out
@@ -303,6 +309,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .TurnClosing => s.turn_closing()
         .Turn { state } => s.switch_state(track, state)
         .TrackEffects => s.open_effects(track)
+        .Gather => s.gathers = !s.gathers && !s.picked.is_empty()
         .CloseGap => s.close_gap(track, at)
         .CloseGaps => s.close_gaps(track)
         .AddVideo => s.add_track(track, .Video)

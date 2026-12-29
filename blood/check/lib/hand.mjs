@@ -11,7 +11,8 @@ export class Hand {
 		this.page = page;
 	}
 
-	async #tell(type, points) {
+	/** The fingers as they are now, in the words of the browser's own protocol. */
+	async touch(type, points) {
 		this.#session ??= await this.page.tab.context().newCDPSession(this.page.tab);
 		await this.#session.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id, radiusX: 8, radiusY: 8, force: 0.5 })) });
 	}
@@ -53,36 +54,36 @@ export class Hand {
 	 * lifted, taken away by the system ("cancel"), or stays down (null). `during()` runs before the end.
 	 */
 	async drag(from, to, { rests = 0, ends = "lift", during, slow = 0 } = {}) {
-		await this.#tell("touchStart", [from]);
+		await this.touch("touchStart", [from]);
 		if (rests) await this.page.wait(rests);
 		const steps = Math.max(2, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / STEP));
 		for (let i = 1; i <= steps; i++) {
-			await this.#tell("touchMove", [from.map((v, k) => v + ((to[k] - v) * i) / steps)]);
+			await this.touch("touchMove", [from.map((v, k) => v + ((to[k] - v) * i) / steps)]);
 			await this.page.wait(Math.max(16, slow));
 		}
 		await during?.();
-		if (ends) await this.#tell(ends === "cancel" ? "touchCancel" : "touchEnd", []);
+		if (ends) await this.touch(ends === "cancel" ? "touchCancel" : "touchEnd", []);
 		await this.page.wait();
 	}
 
 	/** Lies still on a point for a while. */
 	async hold(x, y, ms = 700) {
-		await this.#tell("touchStart", [[x, y]]);
+		await this.touch("touchStart", [[x, y]]);
 		await this.page.wait(ms);
-		await this.#tell("touchEnd", []);
+		await this.touch("touchEnd", []);
 		await this.page.wait();
 	}
 
 	/** Two fingers go from their places to others. */
 	async pinch(from, to, { during } = {}) {
-		await this.#tell("touchStart", [from[0]]);
-		await this.#tell("touchStart", from);
+		await this.touch("touchStart", [from[0]]);
+		await this.touch("touchStart", from);
 		for (let i = 1; i <= 12; i++) {
-			await this.#tell("touchMove", from.map((point, one) => point.map((v, k) => v + ((to[one][k] - v) * i) / 12)));
+			await this.touch("touchMove", from.map((point, one) => point.map((v, k) => v + ((to[one][k] - v) * i) / 12)));
 			await this.page.wait(16);
 		}
 		await during?.();
-		await this.#tell("touchEnd", []);
+		await this.touch("touchEnd", []);
 		await this.page.wait();
 	}
 }
