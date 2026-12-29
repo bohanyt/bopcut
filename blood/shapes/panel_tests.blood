@@ -1,6 +1,9 @@
 /// The panels of shapes, as a person uses them.
 namespace shapes
 
+/// Sends what was drawn, with the sizes of the files.
+priv fn drew(mut c: project.Client, key: str, at: u64, text: str) -> str { sent(mut c, "typed", "{\"key\":\"${key}\",\"at\":${at},${FILES}}", text) }
+
 /// A message of the page: the playhead is told in ticks.
 priv fn sent(mut c: project.Client, name: str, line: str, body: str) -> str {
     let doc = std.json.Doc.parse(line) catch { _bad => return "no JSON" }
@@ -49,4 +52,56 @@ test "a line draws itself on" {
     let _ = sent(mut c, "press", r#"{"key":"shape:line","at":0}"#, "")
     let _ = sent(mut c, "press", r#"{"key":"draw","clips":["shape-1"],"at":0}"#, "")
     assert has_keys(clip(c, "shape-1"), "drawProgress")
+}
+
+test "a box drawn over the preview is where it was drawn, and goes with the picture under it" {
+    let c = alone()
+    // In the lower part of the frame there is only the recording: "cam" is 1080x1080 in the middle.
+    let _ = try c.run("away", [project.Edit.remove_clip("s", "cam")], .Strict)
+    assert drew(mut c, "on:box", 240000, "0.75 0.55 0.25 0.45") == r#"{"select":["shape-1"]}"#
+    assert box_said(c, "shape-1", 2.0) == "-270 -96 270 96" && clip(c, "shape-1").start == seconds(2.0) && clip(c, "shape-1").duration == seconds(3.0)
+    assert clip(c, "shape-1").links.attached is .Some(a) && a.to == ["take"]
+    change(mut c, "take", [("transform.positionX", 100.0)])
+    assert box_said(c, "shape-1", 2.0) == "-170 -96 370 96"
+    // One step took it, and one undo takes it away.
+    let _ = try c.undo(.Strict)
+    let _ = try c.undo(.Strict)
+    assert clip(c, "shape-1").id.is_empty()
+}
+
+test "a circle fills what was drawn, an arrow has its tip where the pointer came up, a line lies where it was drawn" {
+    let c = alone()
+    let _ = drew(mut c, "on:circle", 0, "0.25 0.45 0.75 0.55")
+    assert box_said(c, "shape-1", 0.0) == "-270 -96 270 96"
+    let _ = drew(mut c, "on:arrow", 0, "0.75 0.05 0.5 0.5")
+    assert ends_said(c, "shape-2", 0.0) == "270 -864 0 0" && clip(c, "shape-2").links.attached is .Some(a) && a.to == ["cam"]
+    let _ = drew(mut c, "on:underline", 0, "0.75 0.6 0.25 0.6")
+    assert ends_said(c, "shape-3", 0.0) == "-270 192 270 192"
+}
+
+test "what is drawn beside every picture goes with nothing, and what makes no sense is no message" {
+    let c = alone()
+    let _ = drew(mut c, "on:box", 0, "0.1 0.01 0.3 0.05")
+    assert clip(c, "shape-1").links.attached.is_none() && box_said(c, "shape-1", 0.0) == "-432 -941 -216 -864"
+    assert drew(mut c, "on:box", 0, "0.1 0.01 0.3") == "unknown" && drew(mut c, "on:star", 0, "0.1 0.01 0.3 0.4") == "unknown" && drew(mut c, "on:box", 0, "a b c d") == "unknown"
+}
+
+test "what is drawn ends with the clip it goes with" {
+    let c = alone()
+    let _ = drew(mut c, "on:box", 960000, "0.25 0.45 0.75 0.55")
+    assert clip(c, "shape-1").duration == seconds(2.0)
+    // So near the end it stays for its usual time and goes with nothing.
+    let _ = drew(mut c, "on:box", 1176000, "0.25 0.45 0.75 0.55")
+    assert clip(c, "shape-2").duration == seconds(3.0) && clip(c, "shape-2").links.attached.is_none()
+}
+
+test "a shape goes with a clip that is chosen in its panel, and with none again" {
+    let c = alone()
+    let _ = sent(mut c, "press", r#"{"key":"shape:star","at":0}"#, "")
+    assert sent(mut c, "panel", r#"{"place":"settings","clips":["shape-1"],"at":0}"#, "").contains("\"goesWith\"")
+    let typed = "{\"key\":\"goesWith\",\"clips\":[\"shape-1\"],\"at\":0,${FILES}}"
+    let _ = sent(mut c, "typed", typed, "cam")
+    assert clip(c, "shape-1").links.attached is .Some(a) && a.to == ["cam"]
+    let _ = sent(mut c, "typed", typed, "none")
+    assert clip(c, "shape-1").links.attached.is_none()
 }

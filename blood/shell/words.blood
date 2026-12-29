@@ -76,7 +76,7 @@ pub fn table() -> Vec<Word> {
         word("Track name", "Nama trek"), word("Cancel", "Batal"), word("{1} clips selected", "{1} klip dipilih")
         word("Rename {1}", "Ganti nama {1}"), word("{1} to {2}", "{1} sampai {2}"), word("Back to {1}", "Kembali ke {1}")
         // What things are called.
-        word("Video", "Video"), word("Picture", "Gambar"), word("Text", "Teks"), word("Sticker", "Stiker"), word("Effect", "Efek")
+        word("Video", "Video"), word("Picture", "Gambar"), word("Text", "Teks"), word("Sticker", "Stiker"), word("Effect", "Efek"), word("Shapes", "Bentuk"), word("Shape", "Bentuk")
         word("Sound", "Suara"), word("Compound", "Gabungan"), word("Camera", "Kamera"), word("Light", "Lampu"), word("Model", "Model")
         word("Graphics", "Grafik"), word("Effects", "Efek"), word("Main scene", "Scene utama"), word("Scene", "Scene")
         word("Main track", "Trek utama"), word("Clip", "Klip"), word("Track", "Trek"), word("Scenes", "Scene")

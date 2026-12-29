@@ -1,10 +1,21 @@
-/// The panels of shapes. In the bin: a tile for each to add, and emoji. In the settings: the colors, the line and the
-/// size of the selected shapes. `press.blood` does what a press or a typed value asks for. A setting has the key it has
+/// The panels of shapes. In the bin: four to draw straight over the preview, a tile for each to add, and emoji. In the
+/// settings: the colors, the line, the size, and the clip that the selected shapes go with. `press.blood` does what a press or a typed value asks for. A setting has the key it has
 /// in the project.
 namespace shapes
 
-/// Emoji with a tile of their own. Any other is typed.
-priv const FIRST_SIGNS: [str; 24] = ["laugh", "love", "shock", "cry", "angry", "think", "skull", "eyes", "like", "clap", "point-down", "point-right", "heart", "fire", "star", "boom", "hundred", "check", "cross", "warning", "question", "idea", "money", "trophy"]
+/// Emoji with a tile of their own, by their word and their Indonesian name. Any other is typed.
+priv const FIRST_SIGNS: [(str, str); 24] = [
+    ("laugh", "Ketawa"), ("love", "Suka"), ("shock", "Kaget"), ("cry", "Nangis"), ("angry", "Marah"), ("think", "Mikir"), ("skull", "Tengkorak"), ("eyes", "Mata"),
+    ("like", "Jempol"), ("clap", "Tepuk tangan"), ("point-down", "Tunjuk bawah"), ("point-right", "Tunjuk kanan"), ("heart", "Hati"), ("fire", "Api"), ("star", "Bintang"), ("boom", "Duar"),
+    ("hundred", "Seratus"), ("check", "Centang"), ("cross", "Silang"), ("warning", "Awas"), ("question", "Tanda tanya"), ("idea", "Ide"), ("money", "Uang"), ("trophy", "Piala"),
+]
+
+/// What can be drawn over the preview, with its word on the button.
+priv const DRAWN: [(str, str, str); 4] = [("box", "Box", "Kotak"), ("circle", "Circle", "Lingkaran"), ("arrow", "Arrow", "Panah"), ("underline", "Underline", "Garis bawah")]
+
+/// The frame that a shape on a tile is painted for.
+priv const TILE_WIDE: f64 = 284.0
+priv const TILE_HIGH: f64 = 160.0
 
 /// Settings only somebody who knows them looks for.
 priv const DEEP: [str; 9] = ["lineCap", "lineJoin", "strokeAlign", "headStyle", "roughness", "passes", "seed", "morphTo", "morph"]
@@ -28,25 +39,62 @@ priv fn mine_in(s: project.Scene, ids: Vec<str>) -> Vec<str> {
     out
 }
 
-priv fn tile(mut sheet: animation.Sheet, key: str, en: str, id: str) {
+/// A tile with the shape itself, painted as in the film.
+priv fn shape_tile(mut sheet: animation.Sheet, x: Form, by_hand: bool) {
+    let name = if by_hand { "hand-${x.name}" } else { x.name.clone() }
+    let asked = Asked { form: form_named(x.name) ?? return, by_hand }
+    let kind = kind_asked(asked)
+    let params = first_look(asked, TILE_HIGH)
+    let body = usual_body(asked, params, project.Size { width: TILE_WIDE, height: TILE_HIGH })
+    if kind == "arrow" { params.set("headSize", .Number(head_share(body.line, body.width))) }
+    let settings = feature.Values.new()
+    for one in params.entries_view() { match one.value {
+        .Number(n) => settings.json(one.key, animation.exact(n)),
+        .Text(text) => settings.text(one.key, text),
+        _ => {},
+    } }
+    let shown = feature.Values.new()
+    shown.text("kind", kind)
+    shown.json("width", animation.exact(body.width))
+    shown.json("height", animation.exact(body.height))
+    shown.json("settings", settings.done())
+    // One that plays once is shown while it is at its best, any other when it is done.
+    shown.json("seconds", if is_hit(kind) { "0.3" } else { "2" })
+    shown.json("duration", if is_hit(kind) { animation.exact(HIT_TIME) } else { animation.exact(USUAL_TIME) })
     let v = feature.Values.new()
     v.flag("drag", true)
+    v.json("shape", shown.done())
+    let label = sheet.say(x.en, x.id)
+    sheet.put("tile", "shape:${name}", label, v)
+}
+
+priv fn sign_tile(mut sheet: animation.Sheet, sign: str, en: str, id: str) {
+    let v = feature.Values.new()
+    v.flag("drag", true)
+    v.text("letters", sign)
     let label = sheet.say(en, id)
-    sheet.put("tile", key, label, v)
+    sheet.put("tile", "emoji:${sign}", label, v)
 }
 
 priv fn bin_parts(mut sheet: animation.Sheet) {
     let label = sheet.say("Search", "Cari")
     sheet.put("search", "find", label, feature.Values.new())
+    sheet.title("draws", "Draw on the picture", "Gambar di layar")
+    for x in DRAWN {
+        let v = feature.Values.new()
+        v.text("shape", x.0)
+        let name = sheet.say(x.1, x.2)
+        sheet.put("draw", "on:${x.0}", name, v)
+    }
     sheet.title("shapes", "Shapes", "Bentuk")
-    for x in FORMS { if !is_hit(x.kind) && x.name != "path" && x.name != "brackets" { tile(mut sheet, "shape:${x.name}", x.en, x.id) } }
-    sheet.title("hand", "Drawn by hand", "Digambar tangan")
-    for x in FORMS { if !x.hand.is_empty() { tile(mut sheet, "shape:hand-${x.name}", x.en, x.id) } }
-    sheet.title("hits", "Hit effects", "Efek pukulan")
-    for x in FORMS { if is_hit(x.kind) { tile(mut sheet, "shape:${x.name}", x.en, x.id) } }
+    for x in FORMS { if !is_hit(x.kind) && x.name != "path" && x.name != "brackets" { shape_tile(mut sheet, x, false) } }
     sheet.title("emoji", "Emoji", "Emoji")
-    for word in FIRST_SIGNS { if signs_for(word) is .Some(sign) { tile(mut sheet, "emoji:${sign}", "${sign} ${name_of(sign)}", "${sign} ${name_of(sign)}") } }
+    for x in FIRST_SIGNS { if signs_for(x.0) is .Some(sign) { sign_tile(mut sheet, sign, name_of(sign), x.1) } }
     sheet.field("anyEmoji", "Another emoji", "Emoji lain", "")
+    sheet.title("hand", "Drawn by hand", "Digambar tangan")
+    for x in FORMS { if !x.hand.is_empty() { shape_tile(mut sheet, x, true) } }
+    sheet.title("hits", "Hit effects", "Efek pukulan")
+    for x in FORMS { if is_hit(x.kind) { shape_tile(mut sheet, x, false) } }
 }
 
 /// The kind of all these clips, or "" when they differ.
@@ -59,6 +107,7 @@ priv fn settings_parts(mut sheet: animation.Sheet, p: project.Project, s: projec
     if !kind.is_empty() { for x in settings_for(kind) { if !DEEP.any({ key => key == x.key }) { one_part(mut sheet, p, s, ids, kind, x, at) } } }
     sheet.setting(p, s, ids, "scale", "Size", "Ukuran", SIZE, at)
     if kind == "line" || kind == "arrow" || kind == "path" { sheet.button("draw", "Draw itself on", "Tergambar sendiri", true) }
+    place.leader_part(mut sheet, s, ids)
     if kind.is_empty() { return }
     let deep = [x.key.clone() for x in settings_for(kind) if DEEP.any({ key => key == x.key })]
     if deep.is_empty() { return }

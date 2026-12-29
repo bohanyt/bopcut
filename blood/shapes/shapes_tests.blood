@@ -162,7 +162,7 @@ test "signs are told from words" {
             met.push(word.clone())
         }
     }
-    for word in FIRST_SIGNS { assert signs_for(word).is_some() }
+    for x in FIRST_SIGNS { assert signs_for(x.0).is_some() && !x.1.is_empty() }
 }
 
 test "what can't be done says what to send" {

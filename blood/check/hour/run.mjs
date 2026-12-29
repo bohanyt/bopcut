@@ -753,6 +753,64 @@ await step("a transition on the first cut", async () => {
 	return `${clip.says}; ${JSON.stringify((await scene()).transitions ?? (await mainClips())[1].transition ?? "in a clip").slice(0, 200)}`;
 });
 
+/** What is drawn or picked in the tab of shapes, newest last. */
+const shapes = async () => (await allClips()).filter(({ type }) => type === "graphic" || type === "sticker");
+const DRAWN = [["Box", "Kotak"], ["Circle", "Lingkaran"], ["Arrow", "Panah"], ["Underline", "Garis bawah"]];
+const WAYS = [[0.2, 0.1, 0.6, 0.2], [0.55, 0.25, 0.85, 0.35], [0.2, 0.42, 0.45, 0.3], [0.3, 0.45, 0.75, 0.45]];
+for (const [i, [en, id]] of DRAWN.entries())
+	await step(`${en.toLowerCase()} drawn on the picture`, async () => {
+		if (!i) await press(t("Shapes", "Bentuk"), "#tabs");
+		await goTo(2);
+		const { length } = await shapes();
+		await press(t(en, id), "#bin .draws");
+		await page.locator("#drawing").waitFor({ timeout: 3000 });
+		const { x, y, width, height } = await page.locator("#preview").boundingBox();
+		const [fromX, fromY, toX, toY] = WAYS[i];
+		await drag([x + fromX * width, y + fromY * height], [x + toX * width, y + toY * height]);
+		await becomes("one more shape", (_, clips, wanted) => clips.filter(({ type }) => type === "graphic").length === wanted, length + 1);
+		const one = (await shapes()).at(-1);
+		await whole();
+		if (i === 3) await still("still-drawn");
+		return `${one.name} ${span(one)}`;
+	});
+await step("what was drawn goes with the talk", async () => {
+	const all = await shapes();
+	const ids = (await mainClips()).map(({ id }) => id);
+	const loose = all.filter(({ attachedTo, attached }) => !ids.some((id) => JSON.stringify(attachedTo ?? attached ?? "").includes(id)));
+	if (loose.length) throw Error(`these go with nothing: ${loose.map((one) => JSON.stringify(one).slice(0, 300)).join(" ")}`);
+	return `${all.length} shapes`;
+});
+await step("an emoji with one press", async () => {
+	await goTo(6);
+	const one = page.locator('#bin .tile[data-key="emoji:🔥"]');
+	await one.scrollIntoViewIfNeeded();
+	const { x, y, width, height } = await one.boundingBox();
+	await page.mouse.click(x + width / 2, y + height / 2);
+	await becomes("an emoji", (_, clips) => clips.some(({ stickerId }) => stickerId === "emoji:🔥"));
+	await whole();
+	await still("still-emoji");
+	return span((await allClips()).find(({ stickerId }) => stickerId === "emoji:🔥"));
+});
+await step("the emoji made larger by its corner and turned", async () => {
+	const emoji = async () => (await allClips()).find(({ stickerId }) => stickerId === "emoji:🔥").params;
+	const was = await emoji();
+	const middleOf = async (name) => {
+		const { x, y, width, height } = await page.locator(`#handles [data-handle="${name}"]`).boundingBox({ timeout: 3000 });
+		return [x + width / 2, y + height / 2];
+	};
+	const corner = await middleOf("bottom-right");
+	await drag(corner, [corner[0] + 25, corner[1] + 25]);
+	const larger = await emoji();
+	if (!(larger["transform.scaleX"] > was["transform.scaleX"])) throw Error(`its size is still ${larger["transform.scaleX"]}`);
+	const turner = await middleOf("turn");
+	await drag(turner, [turner[0] + 40, turner[1] + 20]);
+	const turned = await emoji();
+	if (!turned["transform.rotate"]) throw Error(`it is not turned: ${JSON.stringify(turned)}`);
+	await whole();
+	await still("still-emoji-turned");
+	return `scale ${larger["transform.scaleX"].toFixed(3)}, turned by ${turned["transform.rotate"].toFixed(0)}`;
+});
+
 /** The first places at which two projects differ. When something was changed and how long the film was do not count. */
 function differenceOf(a, b, place = "") {
 	if (/\.(updatedAt|metadata\.duration)$/.test(place) || a === b) return "";

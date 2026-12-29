@@ -37,7 +37,9 @@ An emoji is a sticker whose picture is a sign, drawn with the font of the comput
 
 | Part | What it does |
 |---|---|
-| Bin: a tile for each shape, those drawn by hand, hit effects, emoji | At the playhead for 3 s, in the middle of the frame. `drop`: where it is let go |
+| Draw on the picture: Box, Circle, Arrow, Underline | One drag over the preview draws it at the playhead (`web/drawing.js`). It comes as `typed` with `on:box` and `"x y x y"` in shares of the frame, and is one step. It goes with the video, picture or compound clip that is under it, for an arrow under its tip, and ends with that clip |
+| Bin: a tile for each shape, emoji, those drawn by hand, hit effects | At the playhead for 3 s, in the middle of the frame. `drop`: where it is let go |
 | Another emoji | A word or the sign |
 | Settings: colors, line, what the kind has, size, More | On the selected shapes, one slider for several of one kind; keyframes with `animation` |
 | Draw itself on | `draw` of 0.6 s |
+| Goes with | The clip that the shapes follow, or nothing, as in the settings of `place` |

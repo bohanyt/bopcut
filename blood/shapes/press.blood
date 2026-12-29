@@ -29,6 +29,48 @@ priv fn put_tile(p: project.Project, s: project.Scene, key: str, at: tempo.Time)
     t.done("Add shape")
 }
 
+/// Adds what was drawn over the preview. `line` is "x y x y": where the pointer went down and where it came up, in shares
+/// of the frame. It goes with the picture that is under it, for an arrow under its tip, and is gone when that clip is.
+priv fn put_drawn(ask: std.json.DocNode, p: project.Project, s: project.Scene, name: str, line: str, at: tempo.Time) -> feature.Reply fails { animation.Stop } {
+    let ends: Vec<f64> = []
+    for word in std.text.split(line, " ") {
+        let x = std.num.parse_f64(word) catch { std.Malformed { .. } => return .Unknown }
+        if !x.is_finite() { return .Unknown }
+        ends.push(std.f64.clamp(x, 0.0, 1.0))
+    }
+    if ends.len() != 4 || !DRAWN.any({ x => x.0 == name }) { return .Unknown }
+    let frame = frame_of(p, s)
+    let (wide, high) = ((ends[2] - ends[0]) * frame.width, (ends[3] - ends[1]) * frame.height)
+    let (x, y) = (((ends[0] + ends[2]) / 2.0 - 0.5) * frame.width, ((ends[1] + ends[3]) / 2.0 - 0.5) * frame.height)
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    v.text("kind", name)
+    v.json("start", animation.exact(at.to_seconds()))
+    v.json("x", animation.exact(x))
+    v.json("y", animation.exact(y))
+    let tip = (x, y)
+    if name == "arrow" || name == "underline" {
+        v.json("width", animation.exact(std.f64.max(std.f64.sqrt(wide * wide + high * high) / frame.width, 0.001)))
+        // A line has no head, so it never lies on its own.
+        let back = if name == "underline" && wide < 0.0 { -1.0 } else { 1.0 }
+        v.json("turn", animation.exact(std.f64.atan2(high * back, wide * back) * 180.0 / std.f64.PI))
+        if name == "arrow" { tip = (x + wide / 2.0, y + high / 2.0) }
+    } else {
+        v.json("width", animation.exact(std.f64.max(std.f64.abs(wide) / frame.width, 0.001)))
+        v.json("height", animation.exact(std.f64.max(std.f64.abs(high) / frame.height, 0.001)))
+    }
+    if !s.is_3d() && place.under(ask, p, s, tip.0, tip.1, at) is .Some(id) {
+        // With one that is about to end nobody would see it.
+        let stays = if s.clip(id) is .Some(c) { c.end().sub(at).to_seconds() >= 0.5 } else { false }
+        if stays { v.text("on", id) }
+    }
+    for key in ["files", "sizes"] { if ask.get(key) is .Some(x) { v.json(key, std.text.from_utf8_lossy(x.raw_bytes())) } }
+    let t = animation.turn_of(p)
+    send_to(mut t, "add", v)?
+    t.select_new()
+    t.done("Add shape")
+}
+
 priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
     let sheet = animation.sheet_of(ask)?
@@ -70,9 +112,11 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
         let sign = sign_in(value) catch { why => fail sheet.stop("There is no emoji with this name. Type the emoji itself.", "Tidak ada emoji dengan nama ini. Ketik emojinya langsung.") }
         return put_tile(p, s, "emoji:${sign}", at)?
     }
+    if animation.after_word(key, "on:") is .Some(name) { return put_drawn(ask, p, s, name, value, at)? }
     let ids = mine_in(s, animation.picked(ask, s)?)
     if ids.is_empty() { fail sheet.nothing_picked() }
     sheet.need_free(s, ids)?
+    if key == "goesWith" { return place.leader_chosen(ask, sheet, p, s, ids, value, at)? }
     let t = animation.turn_of(p)
     if key == "scale" {
         t.set(sheet, p, s, ids, key, at, .Number(sheet.typed_number(value, SIZE.scale)?))?

@@ -19,7 +19,15 @@ priv fn add_shape(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     for x in NEW_FIELDS { known.push(x.clone()) }
     let set = dress(ask, kind, mut c.params, known)?
     if kind == "path" && !set.contains("d") { fail animation.stop(ASK_LINE) }
-    let body = Body { kind: kind.clone(), line: line_of(kind, c.params), outline: is_outline(kind, c.params), width: FORMS[form].wide * shorter, height: FORMS[form].high * shorter, bend: c.params.number("bend") }
+    put_in(ask, p, move c, usual_body(asked, c.params, frame), set, if is_hit(kind) { HIT_TIME } else { USUAL_TIME })?
+}
+
+/// How large a new shape is when nobody says it.
+priv fn usual_body(asked: Asked, params: project.Params, frame: project.Size) -> Body {
+    let kind = kind_asked(asked)
+    let form = asked.form
+    let shorter = std.f64.min(frame.width, frame.height)
+    let body = Body { kind: kind.clone(), line: line_of(kind, params), outline: is_outline(kind, params), width: FORMS[form].wide * shorter, height: FORMS[form].high * shorter, bend: params.number("bend") }
     if kind == "speed-lines" {
         body.width = frame.width
         body.height = frame.height
@@ -27,7 +35,7 @@ priv fn add_shape(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     if is_thin(kind) { body.height = std.f64.max(body.line, 1.0) }
     if kind == "hand-arrow" { body.height = body.width * BOW }
     if kind == "arrow" { body.height = shorter * 0.03 + body.line * 3.0 }
-    put_in(ask, p, move c, body, set, if is_hit(kind) { HIT_TIME } else { USUAL_TIME })?
+    body
 }
 
 priv fn frame_in(ask: std.json.DocNode, p: project.Project) -> project.Size fails { animation.Stop } {
@@ -74,7 +82,8 @@ priv fn put_in(ask: std.json.DocNode, p: project.Project, move c: project.Clip, 
         if c.end() > holder.end() || c.start < holder.start { notes.push("\"${on}\" shows from ${animation.sec(holder.start)} to ${animation.sec(holder.end())} s. Beside of that the shape stands still where it is.") }
     }
     let _ = draw_in(ask, mut c, body.kind)?
-    let at = moment_for(s, c, on)
+    // A place in the frame is where it is at the start, and one on a thing where that is seen largest.
+    let at = if feature.has(ask, "area") || feature.has(ask, "point") { moment_for(s, c, on) } else { c.start }
     let goal = goal_of(ask, p, s, on, at, body, frame, mut notes)?
     if goal.bend is .Some(bend) { c.params.set("bend", .Number(bend)) }
     if body.kind == "arrow" && !set.contains("headSize") { c.params.set("headSize", .Number(head_share(body.line, goal.at.scale_x * std.f64.min(frame.width, frame.height)))) }

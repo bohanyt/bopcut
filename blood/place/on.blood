@@ -1,4 +1,5 @@
-/// Where the picture of a clip lies, for another package that puts something on a part of it.
+/// Where the picture of a clip lies, for another package that puts something on a part of it, and the choice of the clip
+/// that others go with.
 namespace place
 
 /// The whole picture of a clip at one moment, flat and as large as it is seen. A part of it is told in shares of the
@@ -28,4 +29,31 @@ pub fn lying(ask: std.json.DocNode, p: project.Project, s: project.Scene, on: st
     let b = body.shows
     let (wide, high) = (std.f64.max(body.whole_width, 0.001), std.f64.max(body.whole_height, 0.001))
     Lying { plane: ground.plane, width: ground.width, height: ground.height, left: b.left / wide + 0.5, top: b.top / high + 0.5, right: b.right / wide + 0.5, bottom: b.bottom / high + 0.5 }
+}
+
+/// The clip whose picture shows at a point of the frame, in canvas pixels from its middle: the one on top. Videos, images
+/// and compound clips have one. None where there is none, and for a file nobody said the size of.
+pub fn under(ask: std.json.DocNode, p: project.Project, s: project.Scene, x: f64, y: f64, time: tempo.Time) -> Option<str> {
+    for row in s.track_places() {
+        let t = s.track_at(row) ?? continue
+        if t.hidden { continue }
+        for c in t.clips {
+            if !c.is_at(time) || c.hidden || c.links.transition_of.is_some() || !(c.content is .Video(_) | .Image(_) | .Compound { .. }) { continue }
+            let there = lying(ask, p, s, c.id, time) catch { _no_size => continue }
+            let own = picture.within(there.plane, picture.Place { x, y })
+            let across = own.x / there.width + 0.5
+            let down = own.y / there.height + 0.5
+            if across >= there.left && across <= there.right && down >= there.top && down <= there.bottom { return .Some(c.id.clone()) }
+        }
+    }
+    .None
+}
+
+/// The choice "Goes with" of these clips, for the panel of another package. It comes back under the key "goesWith".
+pub fn leader_part(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>) { attached_parts(mut sheet, s, ids) }
+
+/// What was chosen there, as a step.
+pub fn leader_chosen(ask: std.json.DocNode, sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, to: str, at: tempo.Time) -> feature.Reply fails { animation.Stop } {
+    let t = animation.turn_of(p)
+    go_with(mut t, ask, sheet, s, ids, to, at)?
 }
