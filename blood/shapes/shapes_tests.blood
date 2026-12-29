@@ -171,6 +171,56 @@ test "a zoom for a while, of the clip or of all that is under a layer" {
     }
 }
 
+test "a zoom layer is one picture for a whole frame, also for what blurs as it moves" {
+    let c = alone()
+    let _ = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"duration":10,"id":"b"}"#)
+    let _ = try c.run("blur", [project.Edit.set_param("s", "b", "motionBlur", .Some(.Flag(true)))], .Strict)
+    let _ = zoom(mut c, r#"{"from":4,"seconds":2,"amount":200,"ease":1}"#)
+    let frame = picture.frame_at(c.project, "s", seconds(4.5), picture.Media {}) ?? return assert false
+    for item in frame.items { if item is .Layer(layer) { if layer.clip == "b" { assert layer.motion.is_empty() && near(layer.look.place.x, 324.0) } } }
+}
+
+test "a shape that goes on after its clip stays where the thing was last" {
+    let film = film()
+    film.scenes[0].tracks.main.clips[0].duration = seconds(3.0)
+    for (line, last) in [(r#"{"from":4,"seconds":2,"amount":200,"ease":0}"#, "108 -243 324 -194"), (r#"{"from":2,"seconds":3,"amount":200,"ease":0}"#, "216 -486 648 -389")] {
+        let c = project.Client.alone(film.clone())
+        let _ = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"start":0,"duration":8,"id":"b"}"#)
+        let _ = zoom(mut c, line)
+        assert box_pictured(c, "b", 1.0) == "108 -243 324 -194"
+        // After the clip, while the layer plays, and after both.
+        for time in [2.9f64, 3.5, 4.5, 7.0] { assert box_pictured(c, "b", time) == last }
+    }
+}
+
+test "a shape on a shape on a clip goes where the clip goes" {
+    let c = alone()
+    let _ = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"duration":10,"id":"b"}"#)
+    let _ = send(mut c, "add", r#"{"kind":"star","on":"b","point":[0.5,0.5],"width":108,"duration":10,"id":"s"}"#)
+    let _ = zoom(mut c, r#"{"from":4,"seconds":2,"amount":200,"ease":0}"#)
+    let (before, close) = (pictured(c, "s", 1.0), pictured(c, "s", 5.0))
+    assert near(before.x, 216.0) && near(before.y, -218.7) && near(before.scale_x, 0.1)
+    assert near(close.x, 432.0) && near(close.y, -437.4) && near(close.scale_x, 0.2)
+}
+
+test "of a split clip the piece that plays says whether a zoom layer lies over it" {
+    let film = film()
+    film.scenes[0].tracks.main.clips[0].duration = seconds(5.0)
+    film.scenes[0].tracks.overlay[1] = a_track("cams", .Video, [a_clip("take-2", .Video("screen"), 5.0, 5.0)])
+    let c = project.Client.alone(film)
+    let _ = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"start":4,"duration":5,"id":"b"}"#)
+    let link = clip(c, "b").links.attached ?? return assert false
+    let orders: Vec<Vec<str>> = [["take", "take-2"], ["take-2", "take"]]
+    for to in orders {
+        let both = project.Attachment { to: to.clone(), ..link.clone() }
+        assert (try c.run("both", [project.Edit.set_clip("s", "b", .Attached(.Some(both)))], .Strict)) is .Ok(_)
+        if to[0] == "take" { let _ = zoom(mut c, r#"{"from":4,"seconds":3,"amount":200,"ease":0}"#) }
+        // The layer is right above the main track, so it lies over the first piece only.
+        assert box_pictured(c, "b", 4.5) == "216 -486 648 -389"
+        assert box_pictured(c, "b", 6.0) == "108 -243 324 -194"
+    }
+}
+
 test "a shape on a video that is kept steady stays on the thing" {
     let film = film()
     let moves: Vec<i64> = []

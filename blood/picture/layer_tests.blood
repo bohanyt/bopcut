@@ -133,6 +133,20 @@ test "of 3,000 clips a frame looks at the ones that play" {
     assert at == 1501 && ix.reach[at - 1] > 150050 && ix.reach[at - 2] <= 150050
 }
 
+test "a scene without a zoom layer is not looked through for one" {
+    let glow = clip_of("glow", "effect", 0, 100, ",\"effectType\":\"glow\",\"params\":{}")
+    let p = project_of(scene_of("s", image_of("main", 0, 100), track_of("t", glow, false), ""))?
+    let ix = index_scene(p.scenes[0])
+    assert !can_lift(p.scenes[0], ix)
+    // The index sees it when one comes, and when it goes.
+    let _ = p.apply(project.Edit.set_clip("s", "glow", .Content(.Effect("zoom"))))?
+    follow_scene(mut ix, p.scenes[0])
+    assert can_lift(p.scenes[0], ix)
+    let _ = p.apply(project.Edit.set_clip("s", "glow", .Content(.Effect("glow"))))?
+    follow_scene(mut ix, p.scenes[0])
+    assert !can_lift(p.scenes[0], ix)
+}
+
 test "a picture follows the changes of its project" {
     let p = project_of(scene_of("s", image_of("main", 0, 100), "${track_of("t1", image_of("one", 0, 100), false)},${track_of("t2", image_of("two", 0, 100), false)}", ""))?
     let pic = Picture.new()

@@ -2,7 +2,7 @@
 // that move by themselves with moving.js. Each is painted on a 2D canvas when its settings change, at the size it has on the screen, and
 // kept until then, as texts are. README.md says what each setting does and what is taken for granted.
 
-import { gradientCanvas } from "../gpu/gradient.js";
+import { gradientFor } from "../gpu/gradient.js";
 import { MOVING } from "./moving.js";
 import { makeCanvas, Signature } from "./text.js";
 
@@ -370,13 +370,10 @@ export class Graphics {
 		ink.miterLimit = SHARPEST;
 		const paintOf = (css) => {
 			if (typeof css !== "string" || !css.includes("gradient(")) return css;
-			// As large as the box, and at a large zoom no larger than a picture gets: then it is laid over the box.
-			const k = Math.min(1, MOST / w, MOST / h);
-			const [gw, gh] = [Math.max(1, Math.ceil(w * k)), Math.max(1, Math.ceil(h * k))];
-			const picture = gradientCanvas(k < 1 ? css.replace(/(-?[\d.]+)px/g, (_, x) => `${x * k}px`) : css, gw, gh);
+			const picture = gradientFor(css, w, h, MOST);
 			if (!picture) return "#ffffff";
-			const pattern = ink.createPattern(picture, "no-repeat");
-			pattern.setTransform(new DOMMatrix([w / gw, 0, 0, h / gh, 0, 0]));
+			const pattern = ink.createPattern(picture.canvas, "no-repeat");
+			pattern.setTransform(new DOMMatrix([picture.across, 0, 0, picture.down, 0, 0]));
 			return pattern;
 		};
 		if (moving) {

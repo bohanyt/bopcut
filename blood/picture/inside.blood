@@ -36,37 +36,59 @@ priv fn closer(s: project.Params, seconds: f64, size: project.Size) -> Place {
     Place { x, y, scale_x: times, scale_y: times }
 }
 
-/// Where a clip on a thing is seen when a layer zooms all that is under it, the thing too, and the clip lies above
-/// that layer: it goes to where the thing went.
-priv fn with_layers(stage: Stage, c: project.Clip, time: f64, at: Place) -> Place {
-    let .Some(a) = c.links.attached else { return at }
-    if box_held(a).is_none() || stage.scene.is_3d() { return at }
-    let own = height_of(stage, c.id) ?? return at
-    let thing: Option<u64> = .None
-    for id in a.to { if thing is .None { thing = height_of(stage, id) } }
-    let under = thing ?? return at
-    let out = at
-    each_playing(stage, tempo.Time.nearest(time)) { track, e =>
-        if e.content is .Effect(kind) && kind == "zoom" && !e.hidden && shows_track(stage.scene, track, .None) {
-            let height = height_on(stage, track)
-            if height > under && height < own {
-                let local = time - e.start.ticks.to_f64()
-                out = placed(closer(settled(.Effect, kind, e.params, e.animations, "params.", local), local / TICKS, stage.canvas), out)
-            }
+/// A layer that zooms all that is under it, as it is in one frame: how high it lies, and what it makes of the canvas.
+@derive(Copy)
+priv struct ZoomLayer { height: u64, place: Place }
+
+/// Whether a layer of the scene can move what lies above it on a thing under it. Without one nothing else is asked.
+priv fn can_lift(s: project.Scene, index: SceneIndex) -> bool { !s.is_3d() && index.tracks.any({ t => t.zooms }) }
+
+priv fn zoom_layer(height: u64, effect: EffectNow, canvas: project.Size) -> ZoomLayer {
+    ZoomLayer { height, place: closer(effect.settings, effect.seconds ?? 0.0, canvas) }
+}
+
+/// What zoom layers do to a clip that lies on a thing under them and above them itself: it goes to where the thing
+/// went. `time` is that of the frame and `now` the layers under the clip then. A layer zooms a frame as a whole, so this
+/// is one place for all moments of motion blur.
+priv fn lifted(stage: Stage, shown: Option<str>, now: Vec<ZoomLayer>, c: project.Clip, height: u64, time: f64) -> Option<Place> {
+    lifted_with(stage, shown, now, c, height, time, false, 0)
+}
+
+/// `is_held`: `time` is not that of the frame, but the last one, or the first, at which the clip that is followed showed.
+/// `depth` ends a ring.
+priv fn lifted_with(stage: Stage, shown: Option<str>, now: Vec<ZoomLayer>, c: project.Clip, height: u64, time: f64, is_held: bool, depth: u64) -> Option<Place> {
+    let .Some(link) = c.links.attached else { return .None }
+    if depth > 30 || box_held(link).is_none() { return .None }
+    let found = holder_of(stage, c, link, time, [])?
+    let h = stage.scene.clip_at(found)?
+    let start = h.start.ticks.to_f64()
+    let last = std.f64.max(h.end().ticks.to_f64() - 1.0, start)
+    let holds = is_held || time < start || time > last
+    let then = between(time, start, last)
+    let under = height_on(stage.scene, found.track)
+    // The thing can lie on another one that a layer moves: what is lowest counts.
+    let out = lifted_with(stage, shown, now, h, under, then, holds, depth + 1)
+    let layers: Vec<ZoomLayer> = if holds { zoom_layers_at(stage, shown, tempo.Time.nearest(then)) } else { now.clone() }
+    for z in layers { if z.height > under && z.height < height { out = .Some(placed(z.place, out ?? Place {})) } }
+    out
+}
+
+/// The zoom layers that play at another time than that of the frame, from the lowest up.
+priv fn zoom_layers_at(stage: Stage, shown: Option<str>, time: tempo.Time) -> Vec<ZoomLayer> {
+    let out: Vec<ZoomLayer> = []
+    each_playing(stage, time) { track, e =>
+        if e.content is .Effect(kind) && kind == "zoom" && !e.hidden && shows_track(stage.scene, track, shown) {
+            let local = (time.ticks - e.start.ticks).to_f64()
+            out.push(zoom_layer(height_on(stage.scene, track), effect_at(kind, e.params, e.animations, "params.", local, local), stage.canvas))
         }
     }
     out
 }
 
-/// How high the track of a clip lies: 0 for the main track.
-priv fn height_of(stage: Stage, id: str) -> Option<u64> {
-    let found = stage.scene.find_clip(id)?
-    .Some(height_on(stage, found.track))
-}
-
-priv fn height_on(stage: Stage, track: project.TrackPlace) -> u64 {
+/// How high a track lies: 0 for the main track.
+priv fn height_on(s: project.Scene, track: project.TrackPlace) -> u64 {
     match track {
-        .Overlay(i) => stage.scene.tracks.overlay.len() - i,
+        .Overlay(i) => s.tracks.overlay.len() - i,
         _ => 0,
     }
 }

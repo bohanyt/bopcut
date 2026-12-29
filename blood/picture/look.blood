@@ -11,18 +11,8 @@ priv struct Stage { scene: view project.Scene, index: view SceneIndex, canvas: p
 priv fn place_at(stage: Stage, c: project.Clip, time: f64, above: Vec<str>) -> Place {
     let own = own_place(stage, c, time)
     let .Some(link) = c.links.attached else { return own }
-    let holder: Option<view project.Clip> = .None
-    for id in link.to {
-        if id == c.id || above.any({ a => a == id }) { continue }
-        let h = stage.scene.clip(id) ?? continue
-        // The piece that shows now, or else the last one that did, or else the first.
-        let better = match holder {
-            .None => true,
-            .Some(best) => if h.start.ticks.to_f64() <= time { best.start < h.start || best.start.ticks.to_f64() > time } else { h.start < best.start },
-        }
-        if better { holder = .Some(h) }
-    }
-    let .Some(h) = holder else { return own }
+    let .Some(found) = holder_of(stage, c, link, time, above) else { return own }
+    let .Some(h) = stage.scene.clip_at(found) else { return own }
     let on = above.clone()
     on.push(c.id.clone())
     let start = h.start.ticks.to_f64()
@@ -30,6 +20,23 @@ priv fn place_at(stage: Stage, c: project.Clip, time: f64, above: Vec<str>) -> P
     let at = place_at(stage, h, then, on)
     if box_held(link) is .Some(box) { at = placed(at, inside_at(h, then - start, box)) }
     placed(at, within(rest_place(link.rest), own))
+}
+
+/// The clip that `c` follows at `time`: the piece that shows then, or else the last one that did, or else the first.
+priv fn holder_of(stage: Stage, c: project.Clip, link: project.Attachment, time: f64, above: Vec<str>) -> Option<project.ClipPlace> {
+    let found: Option<project.ClipPlace> = .None
+    let start = 0.0
+    for id in link.to {
+        if id == c.id || above.any({ a => a == id }) { continue }
+        let at = stage.scene.find_clip(id) ?? continue
+        let h = stage.scene.clip_at(at) ?? continue
+        let from = h.start.ticks.to_f64()
+        if found.is_none() || (if from <= time { start < from || start > time } else { from < start }) {
+            found = .Some(at)
+            start = from
+        }
+    }
+    found
 }
 
 /// Where the clip that is followed was when they were attached.
@@ -92,12 +99,13 @@ priv fn each_playing(stage: Stage, time: tempo.Time, f: (project.TrackPlace, pro
     }
 }
 
-/// `size` is that of its source on the canvas, when it is known.
-priv fn look_at(stage: Stage, c: project.Clip, time: f64, size: Option<project.Size>) -> Look {
+/// `size` is that of its source on the canvas, when it is known, and `lift` what zoom layers do to its place.
+priv fn look_at(stage: Stage, c: project.Clip, time: f64, size: Option<project.Size>, lift: Option<Place>) -> Look {
     let local = time - c.start.ticks.to_f64()
     let preset = preset_at(c.params, local, c.duration.ticks.to_f64(), stage.canvas.height)
     let shake = shake_at(c.params, c.animations, local)
-    let place = with_layers(stage, c, time, place_at(stage, c, time, []))
+    let place = place_at(stage, c, time, [])
+    if lift is .Some(zoomed) { place = placed(zoomed, place) }
     if !is_of_space(c) { place = seen_by(hand_at(c.params, local / TICKS), place, stage.canvas) }
     place.x += shake.x
     place.y += shake.y + preset.drop

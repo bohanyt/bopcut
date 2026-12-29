@@ -112,3 +112,15 @@ export function gradientCanvas(css, width, height) {
 	for (const [, , kind, inner] of layers.reverse()) (kind === "linear" ? linear : radial)(c, inner, width, height);
 	return canvas;
 }
+
+/**
+ * The same for a box of `width` by `height` that can be larger than a canvas may be, whose sides are `most` at most:
+ * `{ canvas, across, down }`, how much wider and higher the box is than the canvas. Nothing without a gradient.
+ */
+export function gradientFor(css, width, height, most) {
+	const k = Math.min(1, most / width, most / height);
+	const side = (length) => Math.min(most, Math.max(1, Math.ceil(length * k)));
+	// Places in pixels get smaller too, written out: "5e-6px" is no number of CSS here.
+	const canvas = gradientCanvas(k < 1 ? css.replace(/(-?[\d.]+)px/g, (_, x) => `${(x * k).toFixed(4)}px`) : css, side(width), side(height));
+	return canvas && { canvas, across: width / canvas.width, down: height / canvas.height };
+}

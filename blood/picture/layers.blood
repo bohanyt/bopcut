@@ -66,14 +66,19 @@ priv fn scene_frame(work: Work, s: project.Scene, angle: Option<str>, time: temp
     let .Some(index) = index_in(work.pic, s.id) else { return out }
     let stage = Stage { scene: s, index, canvas }
     let shown = shown_angle(s, angle)
+    let lifts = can_lift(s, index)
+    let zooms: Vec<ZoomLayer> = []
     each_playing(stage, time) { place, c =>
         if c.hidden || !shows_track(s, place, shown) || hides_with_clip(s, c, shown) { return }
         if c.content is .Effect(kind) {
             let local = (time.ticks - c.start.ticks).to_f64()
-            out.items.push(.Adjust { clip: c.id.clone(), effect: effect_at(kind, c.params, c.animations, "params.", local, local) })
+            let effect = effect_at(kind, c.params, c.animations, "params.", local, local)
+            if lifts && kind == "zoom" { zooms.push(zoom_layer(height_on(s, place), effect, canvas)) }
+            out.items.push(.Adjust { clip: c.id.clone(), effect })
             return
         }
-        if layer_of(work, stage, c, time, above) is .Some(layer) { add_layer(mut out.items, c, layer, time, frame_ticks(work.p.settings)) }
+        let lift: Option<Place> = if lifts { lifted(stage, shown, zooms, c, height_on(s, place), time.ticks.to_f64()) } else { .None }
+        if layer_of(work, stage, c, time, above, lift) is .Some(layer) { add_layer(mut out.items, c, layer, time, frame_ticks(work.p.settings)) }
     }
     out
 }
@@ -128,14 +133,14 @@ priv fn is_away(s: project.Scene, id: str, shown: Option<str>) -> bool {
 }
 
 /// Nothing for a clip without a picture of its own, and for a compound clip in which nothing shows now.
-priv fn layer_of(work: Work, stage: Stage, c: project.Clip, time: tempo.Time, above: Vec<str>) -> Option<Layer> {
+priv fn layer_of(work: Work, stage: Stage, c: project.Clip, time: tempo.Time, above: Vec<str>, lift: Option<Place>) -> Option<Layer> {
     let local = (time.ticks - c.start.ticks).to_f64()
     let source = source_of(work, stage, c, time, above)?
     let size = natural_size(work, c, stage.canvas)
     if size is .Some(natural) { size = fitted(natural, stage.canvas) }
-    let look = look_at(stage, c, time.ticks.to_f64(), size)
+    let look = look_at(stage, c, time.ticks.to_f64(), size, lift)
     let layer = Layer { clip: c.id.clone(), source, size, look, blend: c.params.text("blendMode") ?? "normal", settings: kind_settings(work, c, local) }
-    if c.params.flag("motionBlur") == .Some(true) { layer.motion = moments_of(work, stage, c, time, size) }
+    if c.params.flag("motionBlur") == .Some(true) { layer.motion = moments_of(work, stage, c, time, size, lift) }
     if moves_by_itself(work, c) {
         // A file that moves plays on from its trim; its clip has no speed. A shape that moves starts with its clip.
         let now = if c.content is .Image(_) { local + c.trim_start.ticks.to_f64() } else { local }
@@ -293,7 +298,7 @@ priv fn caption_words(caption: project.Caption, c: project.Clip, local: f64) -> 
 
 /// How a layer that moves looks while the shutter is open: one moment for every two pixels it goes. A text counts as
 /// large as the canvas, since its size is not known here: it may get more moments than it needs, never fewer.
-priv fn moments_of(work: Work, stage: Stage, c: project.Clip, time: tempo.Time, size: Option<project.Size>) -> Vec<Look> {
+priv fn moments_of(work: Work, stage: Stage, c: project.Clip, time: tempo.Time, size: Option<project.Size>, lift: Option<Place>) -> Vec<Look> {
     let first = c.start.ticks.to_f64()
     let last = std.f64.max(first, c.end().ticks.to_f64() - 1.0)
     let opens = time.ticks.to_f64() - work.shutter / 2.0
@@ -303,11 +308,11 @@ priv fn moments_of(work: Work, stage: Stage, c: project.Clip, time: tempo.Time, 
     // The masks a part of a transition wears stand still.
     let shapes = worn_by(stage, c) is .None && has_animation(c.animations, "masks.")
     let before = between(opens, first, last)
-    let was = look_at(stage, c, before, size)
+    let was = look_at(stage, c, before, size, lift)
     let most: u64 = if !was.effects.is_empty() || stage.scene.is_3d() { 32 } else if !was.masks.is_empty() { 16 } else { 64 }
     for i in 1..9 {
         let probe = between(opens + work.shutter * i.to_f64() / 8.0, first, last)
-        let now = look_at(stage, c, probe, size)
+        let now = look_at(stage, c, probe, size, lift)
         for corner in 0..4 { travel[corner] += way_of(corner, was.place, now.place, at) }
         if !reshapes && shapes { reshapes = masks_at(c, probe - first, stage.canvas, .None) != masks_at(c, before - first, stage.canvas, .None) }
         before = probe
@@ -318,7 +323,7 @@ priv fn moments_of(work: Work, stage: Stage, c: project.Clip, time: tempo.Time, 
     let most = std.num.min(most, work.pic.most_moments)
     let n = if reshapes { most } else { std.num.min(most, std.num.max(2, std.f64.ceil(travel / 2.0).to_u64())) }
     let out: Vec<Look> = []
-    for i in 0..n { out.push(look_at(stage, c, tempo.Time.nearest(between(opens + work.shutter * (i.to_f64() + 0.5) / n.to_f64(), first, last)).ticks.to_f64(), size)) }
+    for i in 0..n { out.push(look_at(stage, c, tempo.Time.nearest(between(opens + work.shutter * (i.to_f64() + 0.5) / n.to_f64(), first, last)).ticks.to_f64(), size, lift)) }
     out
 }
 
