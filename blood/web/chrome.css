@@ -253,7 +253,7 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose)
 #pose .reach { stroke: transparent; stroke-width: 18; pointer-events: stroke; }
 #pose .line { stroke: rgb(255 255 255 / 0.75); stroke-width: 2; filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.9)); }
 #pose circle { fill: #fff; stroke: rgb(0 0 0 / 0.55); stroke-width: 1; pointer-events: all; }
-#pose .limb:hover .line { stroke: #fff; stroke-width: 3; }
+#pose .limb.near .line { stroke: #fff; stroke-width: 3; }
 #pose .limb[aria-pressed="true"] .line { stroke: var(--accent); stroke-width: 4; }
 #pose .limb[aria-pressed="true"] circle { fill: var(--accent); }
 #pose .limb:focus-visible .reach { stroke: rgb(255 255 255 / 0.3); }

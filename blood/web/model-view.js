@@ -270,6 +270,9 @@ window.addEventListener(
 	true,
 );
 
+// Who goes on with something else wants to see the film again, as with the window of a file (trimmer.js).
+window.addEventListener("pointerdown", ({ target }) => now && target.closest?.("#tabs, #settings, #surface") && setTimeout(shut), true);
+
 onFrame(({ state }) => {
 	if (!now) return;
 	// The listener is called in the middle of a frame.

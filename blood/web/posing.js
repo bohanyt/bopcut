@@ -155,6 +155,37 @@ function limbOf(name) {
 }
 
 const nameAt = (event) => event.target.closest?.(".limb")?.dataset.part ?? "";
+/** How far a point is from the line between two others. */
+function farFrom([x, y], [ax, ay], [bx, by]) {
+	const [dx, dy] = [bx - ax, by - ay];
+	const share = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+	return Math.hypot(x - ax - share * dx, y - ay - share * dy);
+}
+/**
+ * The part under the pointer. In a small picture the places to press lie over each other: then it is the one whose line
+ * is nearest, and where two meet the one that turns there.
+ */
+function nearestAt(event) {
+	const under = nameAt(event);
+	if (!under) return "";
+	const { left, top, width, height } = layer.getBoundingClientRect();
+	const now = report();
+	const on = ([x, y]) => [(x / now.width + 0.5) * width, (y / now.height + 0.5) * height];
+	const point = [event.clientX - left, event.clientY - top];
+	const all = [...layer.children].flatMap(({ dataset: { part } }) => {
+		const place = places.get(part);
+		if (!place) return [];
+		const [from, to] = [on(place.from), on(place.to)];
+		return [{ part, far: farFrom(point, from, to), turns: Math.hypot(point[0] - from[0], point[1] - from[1]) }];
+	});
+	const least = Math.min(...all.map(({ far }) => far));
+	const near = all.filter(({ far }) => far < least + 0.5).sort((a, b) => a.turns - b.turns);
+	return near[0]?.part ?? under;
+}
+/** Marks the part that a press would take. */
+function mark(name) {
+	for (const limb of layer.children) limb.classList.toggle("near", limb.dataset.part === name);
+}
 /** From the middle of the turn to the pointer, on the screen. */
 function fromPivot(event, { from }) {
 	const { left, top, width, height } = layer.getBoundingClientRect();
@@ -165,7 +196,7 @@ const angleOf = ([x, y]) => (Math.atan2(y, x) * 180) / Math.PI;
 const written = (name, turns) => [name, ...turns].join(" ");
 
 layer.addEventListener("pointerdown", (event) => {
-	const name = nameAt(event);
+	const name = nearestAt(event);
 	if (event.button !== 0 || press || !asked || !places.has(name)) return;
 	event.preventDefault();
 	event.stopPropagation();
@@ -173,11 +204,13 @@ layer.addEventListener("pointerdown", (event) => {
 	const way = fromPivot(event, joint);
 	press = { name, joint, x: event.clientX, y: event.clientY, last: Math.hypot(...way) < DEAD ? null : angleOf(way), around: 0, isDrag: false, text: "" };
 	layer.setPointerCapture(event.pointerId);
-	event.target.closest(".limb").focus({ preventScroll: true });
+	[...layer.children].find(({ dataset }) => dataset.part === name)?.focus({ preventScroll: true });
+	mark(name);
 	show();
 });
 layer.addEventListener("pointermove", (event) => {
-	if (!press || !asked) return;
+	if (!press) return mark(nearestAt(event));
+	if (!asked) return;
 	const [dx, dy] = [event.clientX - press.x, event.clientY - press.y];
 	if (!press.isDrag && Math.hypot(dx, dy) < SLACK) return;
 	press.isDrag = true;
@@ -209,6 +242,7 @@ function giveUp() {
 	show();
 }
 layer.addEventListener("pointercancel", giveUp);
+layer.addEventListener("pointerleave", () => press || mark(""));
 window.addEventListener(
 	"keydown",
 	(event) => {
