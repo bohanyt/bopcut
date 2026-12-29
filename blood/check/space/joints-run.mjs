@@ -112,8 +112,11 @@ const px = (...places) => places.map((value) => value / unit);
 	const chin = hold("HandR", "Head", [0, 0.1, 0.3]);
 	const [held, beside] = [await front(chin), await side(chin)];
 	check(near(held.get("HandR").from, px(0, -1.6 * large), 0.3), "a hand is at the place on the part it holds", said(held.get("HandR").from));
+	// How far before the middle it is shows from the side, and what is nearer is seen higher.
 	const elbow = held.get("ForearmR").from;
-	check(elbow[1] > held.get("ArmR").from[1] + 3 && beside.get("ForearmR").from[0] < beside.get("HandR").from[0], "the elbow of an arm that hung straight goes down, and stays behind the hand", `${said(elbow)}; from the side ${said(beside.get("ForearmR").from)}`);
+	const before = beside.get("ForearmR").from[0] * unit;
+	const height = (-elbow[1] * unit * (3.5 - before)) / 3.5;
+	check(height < 1.37 && beside.get("ForearmR").from[0] < beside.get("HandR").from[0], "the elbow of an arm that hung straight goes down, and stays behind the hand", `${height.toFixed(2)} high, ${before.toFixed(2)} before the middle; the shoulder is at 1.4`);
 	const flat = async (some) => {
 		const [one, other] = [await front(some), await side(some)];
 		return Math.abs(one.get("ForearmR").from[1] - one.get("ArmR").from[1]) + Math.abs(other.get("ForearmR").from[0] - other.get("ArmR").from[0]);

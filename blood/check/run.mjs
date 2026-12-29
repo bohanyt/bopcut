@@ -8,7 +8,7 @@
 //   PART=1/3     only the first of three parts of the subjects, for machines that share the work
 //   NO_GPU=1     hides WebGPU from the page, for a computer without a graphics card. The subjects of
 //                `DRAWN` below need WebGPU, and only run when they are named
-//   FILM         for `film` and `cameras`: a video of 6 seconds, red, green and blue for 2 seconds each
+//   FILM         for `film`, `cameras`, `parts` and `motions`: a video of 6 seconds, red, green and blue for 2 seconds each
 //   THING        for `film`: the same with a small thing going across it
 //   FACE         for `film`: the made-up face that `measure/write-film.mjs` writes
 //   CHROME_ARGS  more switches for Chrome, for example for WebGPU without a graphics card

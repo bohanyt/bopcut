@@ -252,7 +252,7 @@ function turning(object, rotation, camera, { pivot, end, seen }, isMirrored) {
 	// nearly at the camera has to go around the line to the camera, or it would not go around in the picture.
 	const sight = camera.position.clone().sub(pivot).normalize();
 	const far = (way) => new THREE.Vector3().crossVectors(way, back).length();
-	const toward = far(end.clone().sub(pivot).normalize()) > 3 * far(sight) ? back : sight;
+	const toward = far(end.clone().sub(pivot).normalize()) > 2 * far(sight) ? back : sight;
 	const was = rotation.map((angle) => angle / DEGREES);
 	const about = (axis, degrees) => new THREE.Quaternion().setFromAxisAngle(axis, degrees * DEGREES);
 	const sense = isMirrored ? -1 : 1;
@@ -266,10 +266,10 @@ function turning(object, rotation, camera, { pivot, end, seen }, isMirrored) {
 	const made = (around) => {
 		const start = wayAfter(0);
 		let turn = around;
-		for (let i = 0; i < 8 && around && start !== null; i++) {
+		for (let i = 0; i < 12 && around && start !== null; i++) {
 			const now = wayAfter(turn);
 			if (now === null) return around;
-			turn += ((((around - (now - start)) % 360) + 540) % 360) - 180;
+			turn += 0.75 * (((((around - (now - start)) % 360) + 540) % 360) - 180);
 		}
 		return turn;
 	};

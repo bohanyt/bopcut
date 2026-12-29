@@ -1,17 +1,22 @@
 // The ready-made motions of a 3D character, in the tab "3D" of its settings: one goes on at the playhead as keyframes,
 // another one after it, and all come off again, while the way of the clip itself stays. The lines of the parts say
 // where the arm is, so this needs WebGPU. film.mjs looks at the picture.
+import fs from "node:fs";
 import { equal } from "../lib/checks.mjs";
-import { FILES, clip, project, scene, track, video } from "../lib/project.mjs";
+import { clip, project, scene, track, video } from "../lib/project.mjs";
 
-export const seconds = 90;
+export const seconds = 180;
 
 const TICKS = 120;
 const WALK = project("Walk", [
-	scene("s", "Main scene", [], track("m", "Video", "video", [clip("c1", "Walk", video("walk"), 0, 8000, { trimStart: 0, trimEnd: 0, sourceDuration: 8000 * TICKS })]), [], { isMain: true }),
+	scene("s", "Main scene", [], track("m", "Video", "video", [clip("c1", "Walk", video("walk"), 0, 6000, { trimStart: 0, trimEnd: 0, sourceDuration: 6000 * TICKS })]), [], { isMain: true }),
 ]);
 
-export default async function (page, check) {
+export default async function (first, check, { steps }) {
+	const id = "motions";
+	await steps.make(id, JSON.stringify(WALK));
+	steps.fill(id, [{ id: "walk", name: "walk.mp4", kind: "video", duration: 6, width: 320, height: 180, audio: 0, bytes: fs.readFileSync(process.env.FILM) }]);
+	const page = await first.another({ film: true, project: null });
 	const { tab } = page;
 	const one = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay.flatMap(({ elements }) => elements)[0]);
 	/** What has keyframes, by its name. */
@@ -35,9 +40,9 @@ export default async function (page, check) {
 		});
 
 	await check("a motion goes on with one press, at the playhead, as one step", async () => {
-		await page.openProject(WALK);
-		await tab.evaluate((file) => editor.addFiles(madeUpFiles([file])), { ...FILES[0], id: "walk", name: "walk.webm", seconds: 8, width: 1920, height: 1080 });
+		equal(await tab.evaluate((id) => editor.openShared(id), id), true, "opened");
 		await page.settle();
+		await page.readZoom();
 		await page.press("3D", "#tabs");
 		await page.seek(1000);
 		await tab.locator('#bin .tile[data-key="character:casual"]').click();
@@ -65,7 +70,7 @@ export default async function (page, check) {
 		for (const at of [2000, 2900, 4500]) {
 			await page.seek(at);
 			await page.settle();
-			await page.wait(80);
+			await page.wait(250);
 			heights.push(await raised());
 			if (at === 2900) await page.look("arm-up");
 		}
@@ -116,4 +121,7 @@ export default async function (page, check) {
 			await motion("wave").scrollIntoViewIfNeeded();
 		});
 	});
+
+	await check("no errors in the tab", () => page.noErrors());
+	await page.close();
 }

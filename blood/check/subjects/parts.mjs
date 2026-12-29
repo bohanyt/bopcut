@@ -1,17 +1,22 @@
 // The parts of a 3D character, in the tab "3D" of its settings: one is picked there or over the preview, and turned by
 // numbers, by a drag and with the keys, with keyframes. The lines are there while the preview is, so this needs WebGPU.
 // film.mjs looks at the picture.
+import fs from "node:fs";
 import { equal } from "../lib/checks.mjs";
-import { FILES, clip, project, scene, track, video } from "../lib/project.mjs";
+import { clip, project, scene, track, video } from "../lib/project.mjs";
 
-export const seconds = 150;
+export const seconds = 240;
 
 const TICKS = 120;
 const WALK = project("Walk", [
-	scene("s", "Main scene", [], track("m", "Video", "video", [clip("c1", "Walk", video("walk"), 0, 8000, { trimStart: 0, trimEnd: 0, sourceDuration: 8000 * TICKS })]), [], { isMain: true }),
+	scene("s", "Main scene", [], track("m", "Video", "video", [clip("c1", "Walk", video("walk"), 0, 6000, { trimStart: 0, trimEnd: 0, sourceDuration: 6000 * TICKS })]), [], { isMain: true }),
 ]);
 
-export default async function (page, check) {
+export default async function (first, check, { steps }) {
+	const id = "parts";
+	await steps.make(id, JSON.stringify(WALK));
+	steps.fill(id, [{ id: "walk", name: "walk.mp4", kind: "video", duration: 6, width: 320, height: 180, audio: 0, bytes: fs.readFileSync(process.env.FILM) }]);
+	const page = await first.another({ film: true, project: null });
 	const { tab } = page;
 	const one = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay.flatMap(({ elements }) => elements)[0]);
 	const turnOf = async (part) => {
@@ -37,7 +42,7 @@ export default async function (page, check) {
 		);
 	/** Which way the line goes, in degrees with the clock from the right. */
 	const wayOf = async (part) => {
-		await page.wait(80);
+		await page.wait(250);
 		const [from, to] = [await on(part, 0), await on(part, 1)];
 		return (Math.atan2(to[1] - from[1], to[0] - from[0]) * 180) / Math.PI;
 	};
@@ -69,9 +74,9 @@ export default async function (page, check) {
 	};
 
 	await check("a character has its parts in a list, and each is a line over the preview", async () => {
-		await page.openProject(WALK);
-		await tab.evaluate((file) => editor.addFiles(madeUpFiles([file])), { ...FILES[0], id: "walk", name: "walk.webm", seconds: 8, width: 1920, height: 1080 });
+		equal(await tab.evaluate((id) => editor.openShared(id), id), true, "opened");
 		await page.settle();
+		await page.readZoom();
 		await page.press("3D", "#tabs");
 		await page.seek(1000);
 		await tab.locator('#bin .tile[data-key="character:plain"]').click();
@@ -198,7 +203,7 @@ export default async function (page, check) {
 		await page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay[0].elements[0].params["hold.HandR.object"] === "Head", "the hold", 10000).catch(async (error) => {
 			throw Error(`${error.message}. The page says "${await tab.textContent("#note")}"`);
 		});
-		await page.wait(200);
+		await page.wait(400);
 		const [hand, neck] = [await on("HandR", 0), await on("Head", 0)];
 		if (!(hand[1] < hung[1] - 40)) throw Error(`the hand is at ${hand}, and hung at ${hung}`);
 		if (Math.hypot(hand[0] - neck[0], hand[1] - neck[1]) > 80) throw Error(`the hand is at ${hand}, the neck at ${neck}`);
@@ -241,4 +246,7 @@ export default async function (page, check) {
 			await tab.locator('#settings [data-key="part"]').scrollIntoViewIfNeeded();
 		});
 	});
+
+	await check("no errors in the tab", () => page.noErrors());
+	await page.close();
 }
