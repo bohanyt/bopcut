@@ -71,7 +71,7 @@ Makes an empty project and goes on in it. "shape": tall (1080 x 1920), wide (192
 {"do":"new","name":"My short","shape":"tall"}
 == place
 A new clip. A file: "media" (its id), "duration" (or all of it). A text: "text", "duration".
-More: "start", "from" (where in the file), "track" ("new" is one of its own), "id", "rate" (2 is twice as fast), "insert":true (between clips on main, or last). "parts":[[95,101],[103,121]] for several, from and to. "media":["a","b"]: one by one.
+More: "start", "from" (where in the file), "track" ("new" is one of its own), "id", "rate" (2 is twice as fast), "insert":true (into main, or last). "parts":[[95,101],[103,121]] for several, from and to. "media":["a","b"]: one by one.
 "fill":true covers the frame, "fill":"top" a half (bottom, left, right).
 A file not in media.list needs "kind" (image, audio), "length", "width", "height".
 {"do":"place","media":"recording","duration":20,"from":95,"length":3600,"id":"take"}
