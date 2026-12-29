@@ -123,9 +123,13 @@ test "after a clip was split, a part is one of the piece that plays with the sha
     let _ = send(mut c, "add", r#"{"kind":"box","on":"take-2","area":[0.6,0.1,0.2,0.08],"start":6,"id":"b"}"#)
     let link = clip(c, "b").links.attached ?? return assert false
     let both = project.Attachment { to: ["take", "take-2"], ..link.clone() }
-    let _ = try c.run("both", [project.Edit.set_clip("s", "b", .Attached(.Some(both)))], .Strict)
+    assert (try c.run("both", [project.Edit.set_clip("s", "b", .Attached(.Some(both)))], .Strict)) is .Ok(_)
+    let now = if clip(c, "b").links.attached is .Some(a) { std.text.join(a.to, " ") } else { "" }
+    assert now == "take take-2"
     assert send(mut c, "set", r#"{"clip":"b","area":[0,0,0.5,0.5]}"#).starts_with("{\"clip\":\"b\"")
-    assert box_said(c, "b", 7.0) == "-540 -304 0 0" && clip(c, "b").links.attached is .Some(a) && a.to == ["take", "take-2"]
+    assert box_said(c, "b", 7.0) == "-540 -304 0 0"
+    let then = if clip(c, "b").links.attached is .Some(a) { std.text.join(a.to, " ") } else { "" }
+    assert then == "take take-2"
 }
 
 test "a mirrored shape stays mirrored when only its place or turn is sent" {
