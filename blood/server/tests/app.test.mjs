@@ -263,8 +263,8 @@ test("the extension for a chat program finds the editor, says when it is closed,
 	await writeFile(`${root}/bopcut.mcpb`, Buffer.from(await file.arrayBuffer()));
 	const folder = `${root}/extension`;
 	await mkdir(folder);
-	// Another program than ours has to be able to open it.
-	if (process.platform === "win32") execFileSync("tar", ["-xf", `${root}/bopcut.mcpb`, "-C", folder]);
+	// Another program than ours has to be able to open it. Windows' own: a tar of another make opens no zip.
+	if (process.platform === "win32") execFileSync(`${process.env.SystemRoot}\\System32\\tar.exe`, ["-xf", `${root}/bopcut.mcpb`, "-C", folder]);
 	else execFileSync("unzip", ["-q", `${root}/bopcut.mcpb`, "-d", folder]);
 	const { server } = JSON.parse(await readFile(`${folder}/manifest.json`, "utf8"));
 	assert.ok(existsSync(`${folder}/${server.entry_point}`));
