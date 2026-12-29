@@ -1,0 +1,135 @@
+/// The panels of shapes. In the bin: a tile for each to add, and emoji. In the settings: the colors, the line and the
+/// size of the selected shapes. `press.blood` does what a press or a typed value asks for. A setting has the key it has
+/// in the project.
+namespace shapes
+
+/// Emoji with a tile of their own. Any other is typed.
+priv const FIRST_SIGNS: [str; 24] = ["laugh", "love", "shock", "cry", "angry", "think", "skull", "eyes", "like", "clap", "point-down", "point-right", "heart", "fire", "star", "boom", "hundred", "check", "cross", "warning", "question", "idea", "money", "trophy"]
+
+/// Settings only somebody who knows them looks for.
+priv const DEEP: [str; 9] = ["lineCap", "lineJoin", "strokeAlign", "headStyle", "roughness", "passes", "seed", "morphTo", "morph"]
+
+priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let sheet = animation.sheet_of(ask)?
+    if (animation.field_text(ask, "place")? ?? "bin") == "bin" {
+        bin_parts(mut sheet)
+        return sheet.reply()
+    }
+    let ids = mine_in(s, animation.picked(ask, s)?)
+    if !ids.is_empty() { settings_parts(mut sheet, p, s, ids, animation.playhead(ask)?) }
+    sheet.reply()
+}
+
+/// The selected shapes and stickers.
+priv fn mine_in(s: project.Scene, ids: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in ids { if s.clip(id) is .Some(c) { if kind_of(c).is_some() { out.push(id.clone()) } } }
+    out
+}
+
+priv fn tile(mut sheet: animation.Sheet, key: str, en: str, id: str) {
+    let v = feature.Values.new()
+    v.flag("drag", true)
+    let label = sheet.say(en, id)
+    sheet.put("tile", key, label, v)
+}
+
+priv fn bin_parts(mut sheet: animation.Sheet) {
+    let label = sheet.say("Search", "Cari")
+    sheet.put("search", "find", label, feature.Values.new())
+    sheet.title("shapes", "Shapes", "Bentuk")
+    for x in FORMS { if !is_hit(x.kind) && x.name != "path" && x.name != "brackets" { tile(mut sheet, "shape:${x.name}", x.en, x.id) } }
+    sheet.title("hand", "Drawn by hand", "Digambar tangan")
+    for x in FORMS { if !x.hand.is_empty() { tile(mut sheet, "shape:hand-${x.name}", x.en, x.id) } }
+    sheet.title("hits", "Hit effects", "Efek pukulan")
+    for x in FORMS { if is_hit(x.kind) { tile(mut sheet, "shape:${x.name}", x.en, x.id) } }
+    sheet.title("emoji", "Emoji", "Emoji")
+    for word in FIRST_SIGNS { if signs_for(word) is .Some(sign) { tile(mut sheet, "emoji:${sign}", "${sign} ${name_of(sign)}", "${sign} ${name_of(sign)}") } }
+    sheet.field("anyEmoji", "Another emoji", "Emoji lain", "")
+}
+
+/// The kind of all these clips, or "" when they differ.
+priv fn one_kind(s: project.Scene, ids: Vec<str>) -> str { animation.same_of(s, ids, { c => kind_of(c) ?? "" }) }
+
+priv const SIZE: animation.Slider = animation.Slider { least: 1.0, most: 200.0, step: 1.0, unit: "%", scale: 100.0 }
+
+priv fn settings_parts(mut sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
+    let kind = one_kind(s, ids)
+    if !kind.is_empty() { for x in settings_for(kind) { if !DEEP.any({ key => key == x.key }) { one_part(mut sheet, p, s, ids, kind, x, at) } } }
+    sheet.setting(p, s, ids, "scale", "Size", "Ukuran", SIZE, at)
+    if kind == "line" || kind == "arrow" || kind == "path" { sheet.button("draw", "Draw itself on", "Tergambar sendiri", true) }
+    if kind.is_empty() { return }
+    let deep = [x.key.clone() for x in settings_for(kind) if DEEP.any({ key => key == x.key })]
+    if deep.is_empty() { return }
+    sheet.fold("more", "More settings", "Pengaturan lain", false)
+    for x in settings_for(kind) { if deep.contains(x.key) { one_part(mut sheet, p, s, ids, kind, x, at) } }
+    sheet.fold_ends()
+}
+
+priv fn one_part(mut sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, kind: str, x: Known, at: tempo.Time) {
+    if x.key == "d" || x.key == "viewBox" { return }
+    if x.key == "morph" { if animation.same_of(s, ids, { c => c.params.text("morphTo") ?? "none" }) == "none" { return } }
+    let (en, id) = named(x.key)
+    let choices = choices_of(kind, said_key(x.key))
+    if !choices.is_empty() {
+        let rest = value_said(x.rest)
+        let now = animation.same_of(s, ids, { c => c.params.text(x.key) ?? rest })
+        sheet.choice(x.key, en, id, now, [animation.item(word, choice_said(word).0, choice_said(word).1) for word in choices])
+        return
+    }
+    let is_keyed = ids.any({ one => if s.clip(one) is .Some(c) { has_keys(c, x.key) } else { false } })
+    if x.key == "fill" && !is_keyed {
+        // One can look through a shape: its inside is switched off.
+        let now = animation.same_of(s, ids, { c => c.params.text("fill") ?? "#ffffff" })
+        sheet.color("fill", en, id, if now == "transparent" { "" } else { now }, true)
+        return
+    }
+    sheet.setting(p, s, ids, x.key, en, id, animation.slider_of(x.key, x.limits, false), at)
+}
+
+/// What a setting is called on the page.
+priv fn named(key: str) -> (str, str) {
+    match key {
+        "color" => ("Color", "Warna"),
+        "dash" => ("Dashes", "Putus-putus"),
+        "sides" => ("Number of sides", "Jumlah sisi"),
+        "points" => ("Number of points", "Jumlah ujung"),
+        "depth" => ("Depth", "Kedalaman"),
+        "drawTime" => ("Draws itself on, seconds", "Tergambar sendiri, detik"),
+        "roughness" => ("Roughness", "Kasar"),
+        "passes" => ("Times drawn", "Berapa kali digambar"),
+        "seed" => ("Variation", "Variasi"),
+        "count" => ("How many", "Berapa banyak"),
+        "opening" => ("Clear middle", "Tengah kosong"),
+        "kind" => ("Lines", "Garis"),
+        "lineCap" => ("Line ends", "Ujung garis"),
+        "lineJoin" => ("Corners", "Sudut"),
+        "headStyle" => ("Arrow head", "Kepala panah"),
+        "headSize" => ("Size of the head", "Ukuran kepala"),
+        "morphTo" => ("Turn into", "Berubah jadi"),
+        _ => animation.label_for(key),
+    }
+}
+
+priv fn choice_said(word: str) -> (str, str) {
+    match word {
+        "inside" => ("Inside the edge", "Di dalam tepi"),
+        "center" => ("On the edge", "Di tepi"),
+        "outside" => ("Outside the edge", "Di luar tepi"),
+        "round" => ("Round", "Bulat"),
+        "butt" => ("Flat", "Datar"),
+        "square" => ("Squared off", "Kotak"),
+        "miter" => ("Sharp", "Tajam"),
+        "bevel" => ("Cut", "Terpotong"),
+        "open" => ("Open", "Terbuka"),
+        "filled" => ("Filled", "Penuh"),
+        "none" => ("None", "Tidak ada"),
+        "both" => ("Both", "Keduanya"),
+        "left" => ("Left", "Kiri"),
+        "right" => ("Right", "Kanan"),
+        "focus" => ("To the middle", "Ke tengah"),
+        "straight" => ("Straight", "Lurus"),
+        _ => if form_named(word) is .Some(i) { (FORMS[i].en.clone(), FORMS[i].id.clone()) } else { (word.clone(), word.clone()) },
+    }
+}

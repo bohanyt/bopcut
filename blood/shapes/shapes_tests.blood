@@ -1,0 +1,228 @@
+/// Shapes on a part of the picture of a clip, and in the frame.
+namespace shapes
+
+test "a box around a thing in a wide recording in a tall frame" {
+    let c = alone()
+    let said = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"start":2,"duration":3,"id":"b"}"#)
+    assert said.starts_with(r#"{"clip":"b","box":["#)
+    // The picture is 1080x607.5 there: 0.6 is 108 right of the middle, 0.1 is 243 above it.
+    assert box_said(c, "b", 2.0) == "108 -243 324 -194"
+    let b = clip(c, "b")
+    assert b.content is .Graphic(kind) && kind == "rectangle" && b.start == seconds(2.0) && b.duration == seconds(3.0) && b.name == "Box"
+    assert b.params.text("fill") == .Some("transparent") && b.params.text("stroke") == .Some("#ff3b30") && b.params.text("strokeAlign") == .Some("outside") && near(b.params.number("strokeWidth") ?? 0.0, 8.0)
+    assert b.links.attached is .Some(a) && a.to == ["take"]
+}
+
+test "it goes along when the recording zooms, moves, turns or is mirrored" {
+    let c = alone()
+    let _ = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"id":"b"}"#)
+    change(mut c, "take", [("transform.scaleX", 2.0), ("transform.scaleY", 2.0), ("transform.positionX", 50.0)])
+    assert box_said(c, "b", 1.0) == "266 -486 698 -389"
+    // One put on it now is at the same place.
+    let _ = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"id":"late"}"#)
+    assert box_said(c, "late", 1.0) == "266 -486 698 -389"
+    let flat = alone()
+    change(mut flat, "take", [("transform.scaleX", -1.0)])
+    let _ = send(mut flat, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"id":"b"}"#)
+    assert box_said(flat, "b", 1.0) == "-324 -243 -108 -194"
+    change(mut flat, "take", [("transform.scaleX", 1.0), ("transform.rotate", 90.0)])
+    let turned = seen(flat, "b", 1.0)
+    assert near(std.f64.abs(turned.turn), 90.0)
+}
+
+test "without a time it is as long as the clip at most, and it starts with it" {
+    let c = alone()
+    let _ = send(mut c, "add", r#"{"kind":"circle","on":"cam","point":[0.5,0.5],"id":"a"}"#)
+    let _ = send(mut c, "add", r#"{"kind":"circle","on":"take","point":[0.5,0.5],"start":8,"id":"b"}"#)
+    assert clip(c, "a").start == seconds(0.0) && clip(c, "a").duration == seconds(3.0) && clip(c, "b").duration == seconds(2.0)
+    assert send(mut c, "add", r#"{"kind":"circle","on":"take","point":[0.5,0.5],"start":12}"#).starts_with("\"take\" shows from 0 to 10 s, and not at 12")
+    assert send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.1,0.1,0.1,0.1],"start":9,"duration":4}"#).contains("stands still")
+}
+
+test "a circle goes around the corners, an underline lies under the thing" {
+    let c = alone()
+    let _ = send(mut c, "add", r#"{"kind":"circle","on":"cam","area":[0.4,0.4,0.2,0.2],"id":"o"}"#)
+    // The picture is 1080x1080: the thing is 216 wide, the circle 1.4142 times that.
+    assert box_said(c, "o", 1.0) == "-153 -153 153 153"
+    let _ = send(mut c, "add", r#"{"kind":"underline","on":"cam","area":[0.4,0.4,0.2,0.2],"line":10,"id":"u"}"#)
+    assert box_said(c, "u", 1.0) == "-108 118 108 128"
+    let _ = send(mut c, "add", r#"{"kind":"box","hand":true,"on":"cam","area":[0.4,0.4,0.2,0.2],"line":10,"id":"h"}"#)
+    assert clip(c, "h").content is .Graphic(kind) && kind == "hand-box" && box_said(c, "h", 1.0) == "-118 -118 118 118"
+}
+
+test "an arrow: its tip at the thing, its tail where there is room" {
+    let c = alone()
+    let _ = send(mut c, "add", r#"{"kind":"arrow","on":"take","area":[0.6,0.1,0.2,0.08],"line":8,"id":"a"}"#)
+    // Below the thing is the most room of a tall frame. The gap is 0.012 of 1080 and half the line.
+    assert ends_said(c, "a", 1.0) == "216 147 216 -177"
+    let _ = send(mut c, "add", r#"{"kind":"arrow","on":"take","area":[0.6,0.1,0.2,0.08],"line":8,"from":"left","id":"l"}"#)
+    assert ends_said(c, "l", 1.0) == "-233 -219 91 -219"
+    let _ = send(mut c, "add", r#"{"kind":"arrow","on":"take","point":[0.7,0.14],"from":[0.5,0.5],"id":"p"}"#)
+    assert ends_said(c, "p", 1.0) == "0 0 216 -219"
+    // It goes along too.
+    change(mut c, "take", [("transform.positionY", -100.0)])
+    assert ends_said(c, "p", 1.0) == "0 -100 216 -319" && ends_said(c, "a", 1.0) == "216 47 216 -277"
+}
+
+test "a thing that fills the frame gets the arrow on it" {
+    let c = alone()
+    let said = send(mut c, "add", r#"{"kind":"arrow","area":[0,0,1,1],"id":"a"}"#)
+    assert !said.contains("warnings") && ends_said(c, "a", 1.0).ends_with(" 0 0")
+}
+
+test "an arrow drawn by hand bows upward also when it points to the left" {
+    let c = alone()
+    let _ = send(mut c, "add", r#"{"kind":"arrow","hand":true,"point":[0.5,0.5],"from":"left","id":"r"}"#)
+    let _ = send(mut c, "add", r#"{"kind":"hand-arrow","point":[0.5,0.5],"from":"right","id":"l"}"#)
+    assert near(clip(c, "r").params.number("bend") ?? 0.0, 0.5) && near(clip(c, "l").params.number("bend") ?? 0.0, -0.5)
+    assert near(std.f64.abs(seen(c, "l", 1.0).turn), 180.0)
+}
+
+test "a shape lies above the clip it is on" {
+    let c = alone()
+    let _ = send(mut c, "add", r#"{"kind":"box","on":"cam","area":[0.4,0.4,0.2,0.2],"id":"b"}"#)
+    let _ = send(mut c, "add", r#"{"kind":"arrow","on":"cam","area":[0.4,0.4,0.2,0.2],"start":5,"id":"a"}"#)
+    let s = c.project.scenes[0].clone()
+    let order: Vec<str> = [std.text.join([k.id.clone() for k in t.clips], " ") for t in s.tracks.overlay]
+    assert order == ["hey", "b a", "cam", "old"]
+}
+
+test "in the frame: a place in pixels, shares of it, and a size that keeps its proportion" {
+    let c = alone()
+    let _ = send(mut c, "add", r##"{"kind":"star","x":100,"y":-200,"width":0.25,"color":"#00ff00","points":8,"id":"s"}"##)
+    assert box_said(c, "s", 0.0) == "-35 -335 235 -65" && clip(c, "s").params.text("fill") == .Some("#00ff00") && near(clip(c, "s").params.number("points") ?? 0.0, 8.0)
+    let _ = send(mut c, "add", r#"{"kind":"rectangle","area":[0,0.75,1,0.25],"fill":"black","id":"bar"}"#)
+    assert box_said(c, "bar", 0.0) == "-540 480 540 960"
+    let _ = send(mut c, "add", r#"{"kind":"line","point":[1,0.5],"from":[0,0.5],"draw":1,"id":"l"}"#)
+    assert ends_said(c, "l", 0.0) == "-540 0 540 0"
+    // The picture has half of it, or more as it slows down, and later all.
+    let share = drawn_at(c, "l", 0.5)
+    assert share > 0.4 && share < 1.0 && near(drawn_at(c, "l", 0.0), 0.0) && near(drawn_at(c, "l", 1.5), 1.0)
+    let _ = send(mut c, "add", r#"{"kind":"speed-lines","id":"fast"}"#)
+    assert near(seen(c, "fast", 0.0).scale_y, 1920.0 / 1080.0) && near(clip(c, "fast").duration.to_seconds(), 0.8)
+}
+
+test "a triangle is a polygon of three, and a line can be drawn as in SVG" {
+    let c = alone()
+    let _ = send(mut c, "add", r#"{"kind":"triangle","id":"t"}"#)
+    assert clip(c, "t").content is .Graphic(kind) && kind == "polygon" && clip(c, "t").params.number("sides") == .Some(3.0)
+    let _ = send(mut c, "add", r#"{"kind":"path","d":"M 0 50 L 100 50","id":"w"}"#)
+    assert clip(c, "w").params.text("d") == .Some("M 0 50 L 100 50")
+    assert send(mut c, "add", r#"{"kind":"path"}"#).starts_with("Send \"d\"")
+}
+
+test "another look and another place" {
+    let c = alone()
+    let _ = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"id":"b"}"#)
+    assert send(mut c, "set", r#"{"clip":"b","color":"yellow","line":12}"#) == r#"{"clip":"b"}"#
+    assert clip(c, "b").params.text("stroke") == .Some("#ffd60a") && clip(c, "b").params.number("strokeWidth") == .Some(12.0)
+    // A part is again one of the clip it goes with.
+    let _ = send(mut c, "set", r#"{"clip":"b","area":[0,0,0.5,0.5]}"#)
+    assert box_said(c, "b", 1.0) == "-540 -304 0 0"
+    let _ = send(mut c, "set", r#"{"clip":"b","on":"cam","area":[0,0,0.5,0.5]}"#)
+    assert box_said(c, "b", 1.0) == "-540 -540 0 0" && clip(c, "b").links.attached is .Some(a) && a.to == ["cam"]
+    let _ = send(mut c, "set", r#"{"clip":"b","x":10}"#)
+    assert box_said(c, "b", 1.0) == "-260 -540 280 0"
+    // A filled shape has its color inside.
+    let _ = send(mut c, "set", r#"{"clip":"old","color":"blue"}"#)
+    assert clip(c, "old").params.text("fill") == .Some("#0a84ff")
+}
+
+test "what a person set stays, and a setting with keyframes is not overwritten" {
+    let c = alone()
+    let _ = send(mut c, "add", r#"{"kind":"line","draw":1,"id":"l"}"#)
+    assert send(mut c, "set", r#"{"clip":"l","drawProgress":0.5}"#).starts_with("\"drawProgress\" has keyframes on \"l\"")
+    let _ = send(mut c, "set", r#"{"clip":"l","color":"red","person":true,"line":20}"#)
+    assert send(mut c, "set", r#"{"clip":"l","line":5}"#).starts_with("A person set strokeWidth")
+    assert send(mut c, "set", r#"{"clip":"l","line":5,"over":true}"#) == r#"{"clip":"l"}"#
+}
+
+test "an emoji by its word or as itself" {
+    let c = alone()
+    let _ = send(mut c, "emoji", r#"{"emoji":"cat","id":"e"}"#)
+    assert clip(c, "e").content is .Sticker { sticker, .. } && sticker == "emoji:🐱" && clip(c, "e").name == "Cat"
+    assert box_said(c, "e", 0.0) == "-180 -180 180 180"
+    let _ = send(mut c, "emoji", r#"{"emoji":"👨‍💻","on":"take","point":[0.7,0.14],"width":0.2,"id":"w"}"#)
+    assert clip(c, "w").content is .Sticker { sticker, .. } && sticker == "emoji:👨‍💻" && box_said(c, "w", 0.0) == "108 -327 324 -111"
+    assert clip(c, "w").links.attached.is_some()
+    assert send(mut c, "emoji", r#"{"emoji":"noto:cat-face"}"#).contains("nothing is fetched")
+    assert send(mut c, "emoji", r#"{"emoji":"firetruck"}"#).contains("fire")
+    assert send(mut c, "emoji", r#"{"emoji":"cat","color":"red"}"#).contains("has no color")
+}
+
+test "signs are told from words" {
+    for x in ["🐱", "❤️", "❤", "🇮🇩", "1️⃣", "#️⃣", "👍🏽", "👨‍👩‍👧", "✈️", "☕"] { assert is_sign(x) }
+    for x in ["", "a", "1", "#", "🐱🐶", "🇮", "cat 🐱", "é", "‍"] { assert !is_sign(x) }
+    // Each word means one sign only, and every sign is one.
+    let met: Vec<str> = []
+    for x in SIGNS {
+        assert is_sign(x.1)
+        for word in std.text.split(x.0, " ") {
+            assert !met.contains(word)
+            met.push(word.clone())
+        }
+    }
+    for word in FIRST_SIGNS { assert signs_for(word).is_some() }
+}
+
+test "what can't be done says what to send" {
+    let c = alone()
+    let was = c.project.scenes[0].tracks.overlay.len()
+    for (line, why) in [
+        (r#"{}"#, "Send \"kind\""),
+        (r#"{"kind":"blob"}"#, "There is no shape \"blob\""),
+        (r#"{"kind":"star","hand":true}"#, "\"star\" is not drawn by hand"),
+        (r#"{"kind":"box","on":"nobody","area":[0,0,1,1]}"#, "There is no clip \"nobody\""),
+        (r#"{"kind":"box","on":"song","area":[0,0,1,1]}"#, "The clip \"song\""),
+        (r#"{"kind":"box","on":"take","area":[1152,108,384,86]}"#, "\"area\" is [left,top,width,height]"),
+        (r#"{"kind":"box","on":"take","area":[0.6,0.1,0.8,0.18]}"#, "This \"area\" goes out of the picture"),
+        (r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2]}"#, "\"area\" is"),
+        (r#"{"kind":"box","area":[0.1,0.1,0.2,0.2],"point":[0.5,0.5]}"#, "Send \"area\" for a thing"),
+        (r#"{"kind":"box","area":[0.1,0.1,0.2,0.2],"width":300}"#, "\"area\" says how large"),
+        (r#"{"kind":"box","from":"left"}"#, "\"from\" is where"),
+        (r#"{"kind":"arrow","from":"left"}"#, "\"from\" needs the other end"),
+        (r#"{"kind":"arrow","point":[0.5,0.5],"from":"north"}"#, "\"from\" is left, right"),
+        (r#"{"kind":"arrow","point":[0.5,0.5],"from":[0.5,0.5]}"#, "Both ends of the arrow"),
+        (r#"{"kind":"arrow","fill":"red"}"#, "\"arrow\" has no inside"),
+        (r#"{"kind":"box","color":"reddish"}"#, "\"color\" is a color"),
+        (r#"{"kind":"box","sides":5}"#, "\"sides\" means nothing for rectangle"),
+        (r#"{"kind":"star","points":40}"#, "\"points\""),
+        (r#"{"kind":"arrow","headStyle":"big"}"#, "\"headStyle\" is one of: open, filled"),
+        (r#"{"kind":"box","draw":1}"#, "\"rectangle\" doesn't draw itself on"),
+        (r#"{"kind":"box","id":"old"}"#, "There is a clip \"old\" already"),
+        (r#"{"kind":"box","start":-1}"#, "\"start\""),
+        (r#"{"kind":"box","duration":0}"#, "\"duration\""),
+    ] { assert send(mut c, "add", line).starts_with(why) }
+    for (line, why) in [
+        (r#"{"clip":"take","color":"red"}"#, "\"take\" is a video and not a shape"),
+        (r#"{"clip":"old","kind":"star"}"#, "A shape keeps its kind"),
+        (r#"{"clip":"old","start":3}"#, "The times of a shape"),
+        (r#"{"clip":"old","on":"take"}"#, "Send \"area\" or \"point\" too"),
+        (r#"{"clip":"old"}"#, "Nothing changes"),
+    ] { assert send(mut c, "set", line).starts_with(why) }
+    assert c.project.scenes[0].tracks.overlay.len() == was
+}
+
+test "a size that isn't known is asked for, and a hidden part is told" {
+    let c = alone()
+    let doc = std.json.Doc.parse(r#"{"kind":"box","on":"take","area":[0.1,0.1,0.1,0.1]}"#) catch { _bad => return assert false }
+    assert call("add", doc.root(), "", c.project) is .Refuses { why } && why.contains("\"sizes\":{\"screen\"")
+    change(mut c, "take", [("transform.scaleX", 4.0), ("transform.scaleY", 4.0)])
+    assert send(mut c, "add", r#"{"kind":"box","on":"take","area":[0,0.4,0.1,0.1]}"#).contains("outside of the frame")
+}
+
+test "a zoom that comes later: the arrow has room when it is closest" {
+    let c = alone()
+    for path in ["transform.scaleX", "transform.scaleY"] { key(mut c, "take", path, [(0.0, 1.0), (1.0, 3.0)]) }
+    let _ = send(mut c, "add", r#"{"kind":"arrow","on":"take","area":[0.45,0.45,0.1,0.1],"id":"a"}"#)
+    let late = bounds(seen(c, "a", 2.0), project.Size { width: 1080.0, height: 1920.0 })
+    assert late.bottom <= 960.0 && late.top >= -960.0 && late.left >= -540.0
+}
+
+test "kinds and read" {
+    let c = alone()
+    assert send(mut c, "kinds", "{}").contains("hit-burst: spikes") && send(mut c, "kinds", r#"{"of":"arrow"}"#).contains("headSize 1 to 48 (16)")
+    let _ = send(mut c, "add", r#"{"kind":"arrow","on":"take","point":[0.5,0.2],"line":9,"id":"a"}"#)
+    let said = send(mut c, "read", "{}")
+    assert said.contains("old rectangle, 0 to 10 s") && said.contains("a arrow, 0 to 3 s, goes with take: stroke #ff3b30, strokeWidth 9")
+}

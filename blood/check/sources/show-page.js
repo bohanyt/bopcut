@@ -94,10 +94,12 @@ const next = (kind, seconds = 10) =>
 		};
 	});
 
-report.open = ({ text, files }) =>
+/** `own`: the canvas gets the size of the film, as on the page, so that places on it can be compared with a still. */
+report.open = ({ text, files, own = false }) =>
 	limited(
 		(async () => {
 			film = openFilm(await module(), text, { files });
+			if (own) [canvas.width, canvas.height] = [film.width, film.height];
 			show = await Show.open({ canvas, film, address, told: (one) => (told.push(one.kind), listen(one)) });
 			return { width: film.width, height: film.height, fps: film.fps, seconds: film.seconds };
 		})(),
@@ -532,6 +534,72 @@ report.save = ({ seconds, wishes }) =>
 			const refused = [];
 			for (const wrong of [{ type: "tiff" }, { width: 100000 }]) await show.save(wrong).catch((e) => refused.push(e.message));
 			return { out, refused };
+		})(),
+	);
+
+/**
+ * Where things of one colour are, as [left, top, right, bottom] in points of the picture, or null: in stills, on the
+ * canvas of the preview and in an exported film. The stills are kept as `<name>-<n>.png`.
+ */
+report.spots = ({ times, colours, name, exported = false }) =>
+	limited(
+		(async () => {
+			const boxes = ({ width, height, data }) =>
+				Object.fromEntries(
+					Object.entries(colours).map(([key, [r, g, b]]) => {
+						// A row or a column with less than three of them is a crumb that the compression of the film left.
+						const across = new Uint32Array(width);
+						const down = new Uint32Array(height);
+						for (let y = 0; y < height; y++)
+							for (let x = 0; x < width; x++) {
+								const i = (y * width + x) * 4;
+								if (Math.abs(data[i] - r) > 60 || Math.abs(data[i + 1] - g) > 60 || Math.abs(data[i + 2] - b) > 60) continue;
+								across[x]++;
+								down[y]++;
+							}
+						const many = (n) => n > 2;
+						const box = across.some(many) && down.some(many) ? [across.findIndex(many), down.findIndex(many), across.findLastIndex(many) + 1, down.findLastIndex(many) + 1] : null;
+						return [key, box];
+					}),
+				);
+			const flat = (image) => {
+				const ink = new OffscreenCanvas(image.displayWidth ?? image.width, image.displayHeight ?? image.height).getContext("2d");
+				ink.drawImage(image, 0, 0);
+				return ink.getImageData(0, 0, ink.canvas.width, ink.canvas.height);
+			};
+			const out = { stills: [], canvas: [], film: [], notes: [] };
+			for (const seconds of times) {
+				const image = await show.still({ seconds });
+				await kept(`${name}-${out.stills.length + 1}.png`, await pngOf(image));
+				out.stills.push(boxes(flat(image)));
+				image.close();
+				let last = null;
+				listen = (one) => one.kind === "picture" && (last = pixels(canvas));
+				show.at(seconds);
+				const until = performance.now() + 400;
+				while (performance.now() < until) await new Promise((done) => setTimeout(done, 20));
+				listen = () => {};
+				out.canvas.push(last ? boxes(await last) : null);
+			}
+			if (exported) {
+				const made = await show.export({ sound: false });
+				await kept(`${name}.mp4`, made.bytes);
+				const videos = new Videos({ address, exact: true });
+				for (const seconds of times) {
+					let source = null;
+					for (let round = 0; round < 4 && !source; round++) {
+						videos.begin();
+						source = videos.frame("a", `out/${name}.mp4`, Math.round(seconds * TICKS));
+						if (!source) await videos.settled(8000);
+					}
+					const picture = source && flat(source.image);
+					if (picture) await kept(`${name}-film-${out.film.length + 1}.png`, await pngOf(await createImageBitmap(picture)));
+					out.film.push(picture ? boxes(picture) : null);
+				}
+				videos.close();
+			}
+			out.notes = show.notes;
+			return out;
 		})(),
 	);
 

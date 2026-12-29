@@ -522,7 +522,7 @@ test("the protocol over HTTP: four tools, each program an agent of its own", TIM
 	});
 	got = await post(at, call(6, "do", { ops: [{ do: "split", clip: "a1", at: 1 }] }), first);
 	assert.deepEqual(got.json.result, {
-		content: [{ type: "text", text: '1 split: The clip "a1" plays from 3 to 20 s. Send "at" between them, in seconds.' }],
+		content: [{ type: "text", text: '1 split: The clip "a1" plays from 3 to 20 s. Send "at" between them, in seconds. At 1 s it is "take", from 0 to 3 s.' }],
 		isError: true,
 	});
 	got = await post(at, call(7, "read", {}), first);

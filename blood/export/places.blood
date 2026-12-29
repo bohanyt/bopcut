@@ -72,10 +72,7 @@ priv fn find_texts(s: project.Scene, look: Look, mut out: Vec<Finding>) {
             if box_of(look, c) is .Some(b) { boxes.push(b) }
         }
     }
-    for b in boxes {
-        let .Some(found) = misplaced(look.frame, b) else { continue }
-        out.push(Finding { kind: found.0.clone(), from: b.from.max(look.part.from), to: b.to.min(look.part.to), clip: b.clip.clone(), say: found.1.clone() })
-    }
+    find_misplaced(look, boxes, are_alike(s), mut out)
     find_over(look, mut boxes, mut out)
 }
 
@@ -112,9 +109,10 @@ priv fn find_fonts(s: project.Scene, look: Look, mut out: Vec<Finding>) {
     }
 }
 
-/// What is wrong with the place of a text, and the message that puts it right.
-priv fn misplaced(frame: project.Size, b: Box) -> Option<(str, str)> {
-    let what = "The text \"${b.clip}\" (${b.words}) at ${sec(b.from)} s"
+/// What is wrong with the place of a text, and the size or the place that puts it right.
+priv struct Misplaced { kind: str, is: str, size: Option<f64> = .None, x: Option<f64> = .None, y: Option<f64> = .None }
+
+priv fn misplaced(frame: project.Size, b: Box) -> Option<Misplaced> {
     let wide = b.right - b.left
     let high = b.bottom - b.top
     // The middle of the box from the middle of the frame, and the furthest it can be with some room at the edge.
@@ -122,14 +120,11 @@ priv fn misplaced(frame: project.Size, b: Box) -> Option<(str, str)> {
     let y = (b.top + b.bottom - frame.height) / 2.0
     let far_x = std.f64.max((frame.width * 0.92 - wide) / 2.0, 0.0)
     let far_y = std.f64.max((frame.height * 0.92 - high) / 2.0, 0.0)
-    let style = "Send {\"do\":\"text.style\",\"clip\":\"${b.clip}\""
     let slack = std.f64.min(frame.width, frame.height) * 0.02
+    let share = std.f64.min(frame.width * 0.85 / wide, frame.height * 0.85 / high)
     if b.left < 0.0 - slack || b.right > frame.width + slack || b.top < 0.0 - slack || b.bottom > frame.height + slack {
-        if wide > frame.width || high > frame.height {
-            let share = std.f64.min(frame.width * 0.85 / wide, frame.height * 0.85 / high)
-            return .Some(("text-outside", "${what} is larger than the frame. ${style},\"size\":${num(size_at(b, share))}}, or break its lines."))
-        }
-        return .Some(("text-outside", "${what} goes outside the frame. ${style},${place(clamped(x, far_x), clamped(y, far_y))}}."))
+        if wide > frame.width || high > frame.height { return .Some(Misplaced { kind: "text-outside", is: "is larger than the frame", size: .Some(size_at(b, share)) }) }
+        return .Some(Misplaced { kind: "text-outside", is: "goes outside the frame", x: .Some(clamped(x, far_x)), y: .Some(clamped(y, far_y)) })
     }
     if is_tall(frame) {
         // What a phone app lays over the video: its bar at the top, the words at the bottom, and the buttons on the right.
@@ -138,33 +133,84 @@ priv fn misplaced(frame: project.Size, b: Box) -> Option<(str, str)> {
         let right = under(b, frame.width * 0.88, frame.height * 0.4, frame.width, frame.height * 0.84)
         if bottom || top {
             let to = if bottom { frame.height * 0.32 - high / 2.0 } else { 0.0 - frame.height * 0.4 + high / 2.0 }
-            return .Some(("text-under-buttons", "${what} is where a phone app covers the ${if bottom { "bottom" } else { "top" }} of the video. ${style},\"y\":${num(std.f64.round(to))}}."))
+            return .Some(Misplaced { kind: "text-under-buttons", is: "is where a phone app covers the ${if bottom { "bottom" } else { "top" }} of the video", y: .Some(to) })
         }
         // One across the frame has only its end there, and moving it does not help.
         let beside = overlap(b.top, b.bottom, frame.height * 0.4, frame.height * 0.84) > high * 0.3
         if beside && wide > frame.width * 0.76 && b.right > frame.width * 0.88 {
-            return .Some(("text-under-buttons", "${what} is so wide that a phone app's buttons, on the right, cover its end. ${style},\"size\":${num(size_at(b, frame.width * 0.72 / wide))}}, or break its lines."))
+            return .Some(Misplaced { kind: "text-under-buttons", is: "is so wide that a phone app's buttons, on the right, cover its end", size: .Some(size_at(b, frame.width * 0.72 / wide)) })
         }
-        if right {
-            let to = std.f64.max(frame.width * 0.36 - wide / 2.0, 0.0)
-            return .Some(("text-under-buttons", "${what} is where a phone app has its buttons, on the right. ${style},\"x\":${num(std.f64.round(to))}}."))
-        }
+        if right { return .Some(Misplaced { kind: "text-under-buttons", is: "is where a phone app has its buttons, on the right", x: .Some(std.f64.max(frame.width * 0.36 - wide / 2.0, 0.0)) }) }
     }
     // No other place helps one that is nearly as large as the frame.
-    if wide > frame.width - slack * 2.0 || high > frame.height - slack * 2.0 {
-        let share = std.f64.min(frame.width * 0.85 / wide, frame.height * 0.85 / high)
-        return .Some(("text-at-edge", "${what} reaches from edge to edge. ${style},\"size\":${num(size_at(b, share))}}, or break its lines."))
-    }
+    if wide > frame.width - slack * 2.0 || high > frame.height - slack * 2.0 { return .Some(Misplaced { kind: "text-at-edge", is: "reaches from edge to edge", size: .Some(size_at(b, share)) }) }
     if b.left < slack || b.right > frame.width - slack || b.top < slack || b.bottom > frame.height - slack {
-        return .Some(("text-at-edge", "${what} touches the edge of the frame. ${style},${place(clamped(x, far_x), clamped(y, far_y))}}."))
+        return .Some(Misplaced { kind: "text-at-edge", is: "touches the edge of the frame", x: .Some(clamped(x, far_x)), y: .Some(clamped(y, far_y)) })
     }
     .None
 }
 
-/// The size of its letters that makes a text this share as large.
-priv fn size_at(b: Box, share: f64) -> f64 { std.f64.max(std.f64.floor(b.size * share * 10.0) / 10.0, 1.0) }
+/// What is wrong with a text, and the message that puts it right: with `more`, for that many other captions as well.
+priv fn misplaced_line(b: Box, m: Misplaced, more: u64) -> str {
+    let set: Vec<str> = []
+    if m.size is .Some(n) { set.push("\"size\":${num(n)}") }
+    if m.x is .Some(n) { set.push("\"x\":${num(std.f64.round(n))}") }
+    if m.y is .Some(n) { set.push("\"y\":${num(std.f64.round(n))}") }
+    let what = "The text \"${b.clip}\" (${b.words}) at ${sec(b.from)} s ${m.is}"
+    let to = std.text.join(set, ",")
+    if more == 0 { return "${what}. Send {\"do\":\"text.style\",\"clip\":\"${b.clip}\",${to}}${if m.size.is_some() { ", or break its lines" } else { "" }}." }
+    "${what}, and ${more} more caption${if more == 1 { "" } else { "s" }} like it. For all captions send {\"do\":\"text.style\",${to}}."
+}
 
-priv fn place(x: f64, y: f64) -> str { "\"x\":${num(std.f64.round(x))},\"y\":${num(std.f64.round(y))}" }
+/// Whether a message for all captions of the scene changes each, and none that was fine with another size.
+priv fn are_alike(s: project.Scene) -> bool {
+    let size: Option<f64> = .None
+    let same = true
+    for t in s.tracks.overlay {
+        for c in t.clips {
+            if c.content.kind() != "text" || !is_caption(c) { continue }
+            let own = middle_of(c, "fontSize", 15.0)
+            if t.locked || c.locked || own != (size ?? own) { same = false }
+            size = .Some(own)
+        }
+    }
+    same
+}
+
+/// One line for captions that all have the same size and need a smaller one: a size each would put them right one after
+/// the other, and leave them different. `out` has the other findings, for each text its own.
+priv fn find_misplaced(look: Look, boxes: Vec<Box>, alike: bool, mut out: Vec<Finding>) {
+    let least: Option<f64> = .None
+    let first: Option<u64> = .None
+    let count: u64 = 0
+    for i in 0..boxes.len() {
+        let b = boxes[i]
+        let m = misplaced(look.frame, b) ?? continue
+        if alike && b.is_caption {
+            if m.size is .Some(n) {
+                count += 1
+                least = .Some(std.f64.min(n, least ?? n))
+                if first is .Some(k) { if b.from < boxes[k].from { first = .Some(i) } } else { first = .Some(i) }
+                continue
+            }
+        }
+        out.push(finding_of(look, b, m.kind, misplaced_line(b, m, 0)))
+    }
+    let k = first ?? return
+    let m = misplaced(look.frame, boxes[k]) ?? return
+    m.size = least
+    out.push(finding_of(look, boxes[k], m.kind, misplaced_line(boxes[k], m, count - 1)))
+}
+
+priv fn finding_of(look: Look, b: Box, kind: str, say: str) -> Finding {
+    Finding { kind: kind.clone(), from: b.from.max(look.part.from), to: b.to.min(look.part.to), clip: b.clip.clone(), say: say.clone() }
+}
+
+/// The largest size `text.style` takes from a message.
+priv const MOST_SIZE: f64 = 40.0
+
+/// The size of its letters that makes a text this share as large.
+priv fn size_at(b: Box, share: f64) -> f64 { std.f64.clamp(std.f64.floor(b.size * share * 10.0) / 10.0, 1.0, MOST_SIZE) }
 
 priv fn clamped(x: f64, far: f64) -> f64 { std.f64.clamp(x, 0.0 - far, far) }
 

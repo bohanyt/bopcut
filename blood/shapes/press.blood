@@ -1,0 +1,101 @@
+/// What a press in the panels of shapes does, a value typed or chosen there, and a tile let go over the timeline. Each
+/// is made of the messages an agent sends, as one step of a person.
+namespace shapes
+
+/// Sends a message of this package, as a person's.
+priv fn send_to(mut t: animation.Turn, name: str, fields: feature.Values) fails { animation.Stop } {
+    let line = animation.as_person(fields)
+    let doc = std.json.Doc.parse(line) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
+    let reply = answer(name, doc.root(), t.now) catch { why => if animation.is_same(why) { return } else { fail why } }
+    t.take(reply)?
+}
+
+/// Adds what a tile stands for at a moment of the timeline, in the middle of the frame, and selects it.
+priv fn put_tile(p: project.Project, s: project.Scene, key: str, at: tempo.Time) -> feature.Reply fails { animation.Stop } {
+    let t = animation.turn_of(p)
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    v.json("start", animation.exact(at.to_seconds()))
+    if animation.after_word(key, "emoji:") is .Some(sign) {
+        v.text("emoji", sign)
+        send_to(mut t, "emoji", v)?
+        t.select_new()
+        return t.done("Add emoji")
+    }
+    let kind = animation.after_word(key, "shape:") ?? return .Unknown
+    v.text("kind", kind)
+    send_to(mut t, "add", v)?
+    t.select_new()
+    t.done("Add shape")
+}
+
+priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let sheet = animation.sheet_of(ask)?
+    let key = animation.field_text(ask, "key")? ?? ""
+    let at = animation.playhead(ask)?
+    if key.starts_with("shape:") || key.starts_with("emoji:") { return put_tile(p, s, key, at)? }
+    let ids = mine_in(s, animation.picked(ask, s)?)
+    if ids.is_empty() { fail sheet.nothing_picked() }
+    sheet.need_free(s, ids)?
+    let t = animation.turn_of(p)
+    if animation.after_word(key, "keyed ") is .Some(name) {
+        let now = animation.setting_now(p, s, ids, name, at) ?? return .Unknown
+        t.mark(p, s, ids, name, at)?
+        return t.done(if now.mark == "on" { "Delete keyframe" } else { "Keyframe" })
+    }
+    if key == "draw" {
+        let v = animation.for_clips(s, ids)
+        v.json("draw", "0.6")
+        send_to(mut t, "set", v)?
+        return t.done("Draw itself on")
+    }
+    .Unknown
+}
+
+priv fn drop(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    put_tile(p, s, animation.field_text(ask, "key")? ?? "", animation.playhead(ask)?)?
+}
+
+priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let sheet = animation.sheet_of(ask)?
+    let key = animation.field_text(ask, "key")? ?? ""
+    let given = std.text.from_utf8_lossy(body)
+    let value = given.trim().clone()
+    let at = animation.playhead(ask)?
+    if key == "anyEmoji" {
+        if value.is_empty() { return feature.says(feature.Values.new()) }
+        let sign = sign_in(value) catch { why => fail sheet.stop("There is no emoji with this name. Type the emoji itself.", "Tidak ada emoji dengan nama ini. Ketik emojinya langsung.") }
+        return put_tile(p, s, "emoji:${sign}", at)?
+    }
+    let ids = mine_in(s, animation.picked(ask, s)?)
+    if ids.is_empty() { fail sheet.nothing_picked() }
+    sheet.need_free(s, ids)?
+    let t = animation.turn_of(p)
+    if key == "scale" {
+        t.set(sheet, p, s, ids, key, at, .Number(sheet.typed_number(value, SIZE.scale)?))?
+        return t.done("Set size")
+    }
+    let kind = one_kind(s, ids)
+    let all = settings_for(kind)
+    let i = all.find_index({ x => x.key == key }) ?? return .Unknown
+    let label = animation.step_for(key)
+    if !choices_of(kind, said_key(key)).is_empty() {
+        let v = animation.for_clips(s, ids)
+        v.text(said_key(key), value)
+        send_to(mut t, "set", v)?
+        return t.done(label)
+    }
+    let color = if key == "fill" && value.is_empty() { "transparent".clone() } else { value }
+    if all[i].rest is .Text(_) {
+        // A color can only be a color: taking it away is no change.
+        if picture.Color.read(color).is_none() { return t.done(label) }
+        t.set(sheet, p, s, ids, key, at, .Text(color))?
+        return t.done(label)
+    }
+    let x = sheet.typed_number(value, animation.slider_of(key, all[i].limits, false).scale)?
+    t.set(sheet, p, s, ids, key, at, .Number(x))?
+    t.done(label)
+}

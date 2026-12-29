@@ -1,0 +1,92 @@
+/// Emoji on the timeline. They are stickers whose picture is a sign: whoever draws takes the font of the computer for
+/// it, so nothing is fetched and no file comes in.
+namespace shapes
+
+priv const NO_SIGN: str = "Send \"emoji\" with a word, as \"cat\", or the sign itself, as {\"emoji\":\"🔥\",\"start\":2,\"duration\":1.5}."
+
+priv fn add_emoji(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let given = animation.field_text(ask, "emoji")? ?? fail animation.stop(NO_SIGN)
+    let sign = sign_in(given)?
+    let known: Vec<str> = [x.clone() for x in PLACE_FIELDS]
+    for x in ["emoji", "start", "duration", "id", "scene"] { known.push(x.clone()) }
+    let frame = frame_in(ask, p)?
+    let shorter = std.f64.min(frame.width, frame.height)
+    let c = project.Clip { id: "", content: .Sticker { sticker: "emoji:${sign}", width: .Some(100.0), height: .Some(100.0) }, name: name_of(sign) }
+    let set = dress(ask, "sticker", mut c.params, known)?
+    let body = Body { kind: "sticker", line: 0.0, outline: false, width: shorter / 3.0, height: shorter / 3.0, bend: .None }
+    put_in(ask, p, move c, body, set, USUAL_TIME)?
+}
+
+/// The sign a word means, or the sign itself.
+priv fn sign_in(given: str) -> str fails { animation.Stop } {
+    let text = given.trim().clone()
+    if text.is_empty() { fail animation.stop(NO_SIGN) }
+    if is_sign(text) { return text }
+    if animation.after_word(text, "emoji:") is .Some(rest) { return sign_in(rest)? }
+    if text.contains(":") { fail animation.stop("The picture of \"${text}\" is not in this project, and nothing is fetched for it. Send an emoji, or bring a picture in with media.add and put it down with place.") }
+    let word = text.lower().replace(" ", "-").replace("_", "-")
+    if signs_for(word) is .Some(sign) { return sign.clone() }
+    fail animation.stop("There is no word \"${text}\" for an emoji here. Send the sign itself, as \"🐱\"${near_words(word)}.")
+}
+
+priv fn signs_for(word: str) -> Option<str> {
+    for x in SIGNS { if std.text.split(x.0, " ").contains(word) { return .Some(x.1.clone()) } }
+    .None
+}
+
+/// Words that have the wanted one in them, or are in it.
+priv fn near_words(word: str) -> str {
+    let out: Vec<str> = []
+    if word.len() > 2 { for x in SIGNS { for one in std.text.split(x.0, " ") { if out.len() < 6 && one.len() > 2 && (one.contains(word) || word.contains(one)) { out.push(one.clone()) } } } }
+    if out.is_empty() { "" } else { ", or one of: ${std.text.join(out, ", ")}" }
+}
+
+priv fn name_of(sign: str) -> str {
+    for x in SIGNS { if x.1 == sign {
+        let words = std.text.split(x.0, " ")
+        let first = words[0].replace("-", " ")
+        return "${first[0..1].upper()}${first[1..]}"
+    } }
+    "Emoji"
+}
+
+/// Whether the text is one emoji: a sign with what is joined to it, and no letters. A number or # only with its key.
+priv fn is_sign(text: str) -> bool {
+    if text.len() > 60 { return false }
+    let signs: u64 = 0
+    let flags: u64 = 0
+    let is_key = false
+    let plain: u64 = 0
+    let joined = false
+    for c in text.chars() {
+        if c == 0x200d {
+            if signs == 0 { return false }
+            joined = true
+            continue
+        }
+        // The ways a sign looks: in color, the tones of skin, the letters behind some flags.
+        if c == 0xfe0f || (c >= 0x1f3fb && c <= 0x1f3ff && signs > 0) || (c >= 0xe0020 && c <= 0xe007f && signs > 0) { continue }
+        if c == 0x20e3 {
+            is_key = true
+            continue
+        }
+        if c >= 0x1f1e6 && c <= 0x1f1ff {
+            flags += 1
+            continue
+        }
+        if c < 0x80 {
+            plain += 1
+            if !((c >= 0x30 && c <= 0x39) || c == 0x23 || c == 0x2a) { return false }
+            continue
+        }
+        let is_picture = c == 0xa9 || c == 0xae || c == 0x203c || c == 0x2049 || (c >= 0x2122 && c <= 0x2bff) || c == 0x3030 || c == 0x303d || c == 0x3297 || c == 0x3299 || (c >= 0x1f000 && c <= 0x1faff)
+        if !is_picture { return false }
+        if signs > 0 && !joined { return false }
+        joined = false
+        signs += 1
+    }
+    if joined { return false }
+    if is_key { return plain == 1 && signs == 0 && flags == 0 }
+    if flags > 0 { return flags == 2 && signs == 0 && plain == 0 }
+    signs > 0 && plain == 0
+}

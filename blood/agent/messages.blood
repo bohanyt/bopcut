@@ -461,14 +461,30 @@ priv fn place_of(edits: Vec<project.Edit>) -> Option<tempo.Time> {
 priv const INSERTS_PICTURES: str = "\"insert\" is for a video or an image: they go between the clips of the main track. Leave it out."
 priv fn inserts_on_main(s: project.Scene) -> str { "\"insert\" puts a clip on the main track, \"${s.tracks.main.id}\". Leave \"track\" out." }
 
+priv fn inside_line(c: project.Clip) -> str { "The clip \"${c.id}\" plays from ${sec(c.start)} to ${sec(c.end())} s. Send \"at\" between them, in seconds." }
+
+/// Which clip of the track of `c` plays at `at`, for a message that names the wrong one, as after a split: with `held` a video, which can stand still at its first picture too. Empty for none.
+priv fn plays_then(s: project.Scene, c: project.Clip, at: tempo.Time, held: bool) -> str {
+    let on = s.track_of(c.id) ?? return ""
+    for t in s.track_places() {
+        let track = s.track_at(t) ?? continue
+        if track.id != on { continue }
+        for x in track.clips {
+            let fits = if held { x.start <= at && x.content.kind() == "video" } else { x.start < at }
+            if x.id != c.id && fits && at < x.end() { return " At ${sec(at)} s it is \"${x.id}\", from ${sec(x.start)} to ${sec(x.end())} s." }
+        }
+    }
+    ""
+}
+
 /// Cuts a clip in two at `"at"`. The left part keeps the id.
 priv fn split(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
     let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
     let id = feature.text(ask, "clip")? ?? return feature.refuses(NO_CLIP)
     let c = s.clip(id) ?? return feature.refuses(no_clip(s, id))
-    let inside = "The clip \"${id}\" plays from ${sec(c.start)} to ${sec(c.end())} s. Send \"at\" between them, in seconds."
+    let inside = inside_line(c)
     let at = time_of(ask, "at")? ?? return feature.refuses(inside)
-    if at <= c.start || at >= c.end() { return feature.refuses(inside) }
+    if at <= c.start || at >= c.end() { return feature.refuses("${inside}${plays_then(s, c, at, false)}") }
     let ids = timeline.Ids.new("a")
     let how = how_of(ask, p)?
     let edits = timeline.split(s, how, mut ids, [id.clone()], at, .Both) catch { why => return refused(why, s) }
