@@ -75,7 +75,7 @@ async function run(name, hasCopies) {
 		// The same place once more, and the frame after it: the file has them already.
 		const here = any(304, film.seconds * FPS);
 		calm.push(await ask("calm", film.at(here % (CUT * FPS) === CUT * FPS - 1 ? here : here + 1)));
-		t.check(calm.every((one) => one.last?.right && !one.last.isLight && one.own !== null), `${name}: at rest the file itself shows, and the right frame of it`, calm.map((one) => `${one.small === null ? "" : `light after ${round(one.small)} ms, `}itself after ${one.own === null ? "never" : round(one.own)}`).join("; "));
+		t.check(calm.every((one) => one.last?.right && !one.last.isLight && one.own !== null && one.own < 5000), `${name}: at rest the file itself shows, and the right frame of it`, calm.map((one) => `${one.small === null ? "" : `light after ${round(one.small)} ms, `}itself after ${one.own === null ? "never" : round(one.own)}`).join("; "));
 		if (hasCopies) {
 			t.check(calm.at(-1).small === null, "a step to the next frame shows the file at once");
 			const slow = await ask("drag", { places: Array.from({ length: 20 }, (_, i) => 10 + i * 0.35), slow: 250 });

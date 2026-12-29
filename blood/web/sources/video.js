@@ -21,10 +21,12 @@ import { LeanSink, WAITING } from "./lean.js";
 const SECOND = 120000;
 /** So many frames are decoded ahead of the one that shows. Behind it wait some more, see lean.js. */
 const AHEAD = 4;
-/** A time further than this ahead of what is decoded may be nearer to a key frame: it is asked where the last one before it is. */
+/** A time further than this ahead of what is decoded is looked up anew rather than decoded towards. */
 const JUMP = 1;
-/** The same where each frame has to be the exact one: nobody waits for the decoder to begin anew there. */
+/** In an export, and where a video plays many times as fast: from this far on it is asked whether a key frame is nearer. */
 const NEAR = 0.3;
+/** Played so many times as fast as it was recorded, a video goes from key frame to key frame. */
+const FAST = 4;
 /** Playing backwards, frames are decoded in stretches of this many seconds, and at most so many are kept. */
 const BACK = 0.5;
 const KEPT_BACK = 16;
@@ -230,6 +232,8 @@ export class Videos {
 		if (reader.last !== null) {
 			if (t < reader.last - EPS) reader.back = true;
 			else if (t > reader.last + EPS) reader.back = false;
+			// By the clock, so a slow machine that asks seldom is not taken for a fast video. One look alone says little.
+			if (this.pace === "play" && t !== reader.last) reader.speed += 0.2 * (Math.min(100, Math.max(0, (1000 * (t - reader.last)) / Math.max(1, nowMs() - reader.asked))) - reader.speed);
 		}
 		reader.isWarm = false;
 		reader.last = t;
@@ -482,7 +486,10 @@ export class Videos {
 		}
 		// A video many times as fast passes a lot of frames between two pictures. Where a key frame lies between, the way
 		// from there is shorter; without one the decoder goes on, for a look-up would begin before what is here.
-		if (t > newest + this.#far && !reader.ended) {
+		if (!this.#hasLeaps(reader)) {
+			// Looked up just there already, it is a picture that stands long, or the last one of the file: the decoder says.
+			if (t > newest + JUMP && t > reader.from + JUMP && !reader.ended) return this.#restart(reader, t);
+		} else if (t > newest + NEAR && !reader.ended) {
 			// While it does not play, the way there is not shown.
 			const isFar = t > newest + JUMP && this.pace !== "play";
 			if (!isAsked && reader.askedFor !== t) {
@@ -565,8 +572,9 @@ export class Videos {
 		reader.sink?.stop();
 	}
 
-	get #far() {
-		return this.#exact ? NEAR : JUMP;
+	/** Whether the way to a time goes by key frames. Else a decoder that is too slow would show every frame it is late for. */
+	#hasLeaps(reader) {
+		return this.#exact || (this.pace === "play" && reader.speed > FAST);
 	}
 
 	/** Goes to the last key frame before the time that is wanted, if that is nearer than what is decoded. */
@@ -585,9 +593,9 @@ export class Videos {
 		// Looked up anew, let go of or damaged meanwhile.
 		if (reader.isGone) return;
 		// Nothing was done for the time that is wanted while this was asked: it is looked at again.
-		if (reader.epoch !== epoch || reader.seeking || !reader.have.length) return this.#arrived(reader);
+		if (reader.epoch !== epoch || reader.seeking || !reader.have.length || !this.#hasLeaps(reader)) return this.#arrived(reader);
 		reader.askedFor = t;
-		if (!reader.ended && reader.want >= key && key > reader.have.at(-1).timestamp + this.#far) {
+		if (!reader.ended && reader.want >= key && key > reader.have.at(-1).timestamp + NEAR) {
 			// While it plays each frame on the way shows: a decoder that is too slow for all of them still has a picture.
 			this.#restart(reader, reader.want, this.pace === "play" ? key : reader.want + SOON);
 		} else this.#arrived(reader, true);
@@ -600,6 +608,7 @@ export class Videos {
 		reader.at = 0;
 		reader.ended = false;
 		reader.askedFor = null;
+		reader.from = t;
 		reader.seeking = true;
 		this.stats.lookups++;
 		this.#pump(reader, start, -Infinity);
@@ -811,6 +820,10 @@ function newReader(file) {
 		seeking: false,
 		/** Opened or moved for a clip that has not begun yet. */
 		isWarm: false,
+		/** The time it was last looked up at. */
+		from: -Infinity,
+		/** Seconds of the file that pass in one of the clock while it plays, about. */
+		speed: 0,
 		/** It is asked where a key frame is, and the time it was last asked for. */
 		leaping: false,
 		askedFor: null,
