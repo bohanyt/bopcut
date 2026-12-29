@@ -218,7 +218,8 @@ export default async function (first, check, { steps }) {
 
 	await check("a voice goes apart from the music under it, which can be stopped, and undo brings the clip back", async () => {
 		const before = (await audio()).length;
-		await byMenu("Tone", "Separate voice");
+		// Nobody has listened to this one yet.
+		await byMenu("Knocks", "Separate voice");
 		await says((text) => text.startsWith("Make captions of this recording first"), "nothing about its captions");
 		await byMenu("Speech", "Separate voice");
 		await tab.locator("#separate-small").click();

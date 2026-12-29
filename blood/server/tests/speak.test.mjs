@@ -218,7 +218,7 @@ test("an agent has words spoken and a text read aloud, whose words then have the
 	const said = title.caption.words.map(({ text, start, end }) => [text, start, end]);
 	assert.deepEqual(said, [["Who", 0, 0.3], ["wins", 0.4, 0.7], ["this?", 0.8, 1.1]], JSON.stringify(title));
 	const { files } = outside.kept("film", "media");
-	assert.deepEqual([files.length, files[0].name, files[0].duration, outside.words("film", voice.mediaId).length], [1, "Who wins this?.wav", 1.2, 3]);
+	assert.deepEqual([files.length, files[0].name, files[0].duration, outside.words("film", voice.mediaId).length], [1, "Who wins this.wav", 1.2, 3]);
 	// The same text once more is the same file, and the voice takes the place of the one that was there.
 	const spoken = () => service.calls.filter(({ body }) => body?.generation_config?.speech_config).length;
 	assert.equal(spoken(), 1);

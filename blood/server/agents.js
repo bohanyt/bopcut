@@ -1323,7 +1323,9 @@ export class Agents {
 						if (signal.aborted) throw new Refusal("call", "It was stopped.");
 						if (note) notes.add(note);
 						const duration = Math.round(seconds * 1000) / 1000;
-						const name = `${one.text.trim().split(/\s+/).slice(0, 6).join(" ").slice(0, 60)}.wav`;
+						// Its first words, without the signs a file's name can't have.
+						const first = one.text.replace(/[<>:"/\\|?*]+/g, " ").trim().split(/\s+/).slice(0, 6).join(" ").slice(0, 60);
+						const name = `${first || "voice"}.wav`;
 						await this.#at(project, "sounds", ({ seat }) => this.#keepSound(seat, project, part, { name, duration, origin, ...(words && { words, heard: [[0, duration]] }) }));
 					} finally {
 						await rm(part, { force: true }).catch(() => {});

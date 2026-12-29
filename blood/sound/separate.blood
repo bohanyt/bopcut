@@ -22,7 +22,11 @@ priv fn lacks_words(ask: std.json.DocNode, file: str) -> bool {
     let list = ask.get("media") ?? return false
     if !list.is_array() { return false }
     let items = list.elems()
-    while items.next(list) is .Some(item) { if word_in(item, "id") == file { return !(number_in(item, "words") > 0.0) } }
+    while items.next(list) is .Some(item) {
+        if word_in(item, "id") != file { continue }
+        let has: Option<bool> = feature.flag(item, "words") catch { _wrong => .None }
+        return !(has ?? false)
+    }
     false
 }
 

@@ -85,7 +85,7 @@ function theCard() {
 	if (made) return made;
 	styleFrom(new URL("./speak.css", import.meta.url).href);
 	const runs = makeRuns("speak", () => say("Voice from text", "Suara dari teks"), { stays: true });
-	const words = make("textarea", { maxLength: MOST, rows: 5, id: "speak-words" });
+	const words = make("textarea", { maxLength: MOST, rows: 3, id: "speak-words" });
 	const voice = make("select", { id: "speak-voice" });
 	const style = make("input", { type: "text", maxLength: 500, id: "speak-style", placeholder: say("excited, a little fast", "bersemangat, agak cepat") });
 	const speed = make("input", { type: "range", min: 0.5, max: 2, step: 0.05, value: 1, id: "speak-speed" });
