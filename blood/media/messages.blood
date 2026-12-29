@@ -158,7 +158,7 @@ priv fn no_length(name: str) -> str { "The length of \"${name}\" is not known. S
 /// the bin already is not put in twice: the answer names the one that is there.
 priv fn add_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
     let b = bin_of(ask)
-    let path = feature.text(ask, "path")? ?? return feature.refuses("\"path\" is missing: where the file is, as \"path\":\"D:/footage/take 1.mp4\".")
+    let path = feature.text(ask, "path")? ?? return feature.refuses("\"path\" is missing: where the file is, as \"path\":\"D:/footage/take 1.mp4\". Or \"url\": the address of a picture.")
     for f in b.files {
         if f.path == path {
             let v = feature.Values.new()

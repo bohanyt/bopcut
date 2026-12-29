@@ -4,8 +4,9 @@
 import { corner } from "./aside.js";
 import { report, send, wake } from "./bridge.js";
 import { takeTicket } from "./bin.js";
+import { isPicture } from "./drop-parse.js";
 import { media } from "./media.js";
-import { askMedia, isShared } from "./projects.js";
+import { askMedia, isShared, takeIn } from "./projects.js";
 import { sign } from "./signs.js";
 import { say, sizeOf } from "./words.js";
 
@@ -44,13 +45,19 @@ const clock = (seconds) => {
 const momentIn = (link) => secondsIn(/[?&#](?:t|start)=([^&#]+)/.exec(link)?.[1] ?? "");
 
 /** What failed, for the person: the server's reason, or that nobody answered. */
-const reasonOf = (error) => (error.refused || error.name !== "TypeError" ? error.message : say("The server can't be reached.", "Server tidak bisa dihubungi."));
+const reasonOf = (error) => (/web page at this address/.test(error.message) ? say(error.message, "Alamat ini halaman web, bukan gambar. Tarik gambarnya langsung, atau simpan dulu.") : error.refused || error.name !== "TypeError" ? error.message : say("The server can't be reached.", "Server tidak bisa dihubungi."));
+
+/** Brings in the picture at this address. `at` as below; `instead`: a file that is taken when it can't be fetched. */
+export function bringPicture(url, at = null, instead = null) {
+	if (!isShared()) return note(say("Links need a project on the server.", "Link cuma bisa untuk proyek di server."));
+	fetchLink({ do: "add", url }, new URL(url).hostname, at, instead);
+}
 
 /**
  * Fetches what was chosen, with a line at the edge that says how far it is and stops it. `at` is the point of the
  * timeline where it goes when it is there.
  */
-async function fetchLink(fields, title, at) {
+async function fetchLink(fields, title, at, instead = null) {
 	const project = report()?.opened;
 	const isSame = () => report()?.opened === project;
 	const label = make("span", { className: "label", textContent: title });
@@ -79,7 +86,11 @@ async function fetchLink(fields, title, at) {
 					line.style.width = `${Math.round((part ?? 0) * 100)}%`;
 				},
 			},
-		);
+		).catch(async (error) => {
+			const taken = instead && !stopped && isSame() ? await takeIn(instead) : null;
+			if (!taken) throw error;
+			return { media: taken.info.id };
+		});
 		row.remove();
 		const file = got && isSame() ? media.get(got.media) : null;
 		if (at && file && !stopped) send({ kind: "opened", ticket, what: file.what, media: file.info });
@@ -89,7 +100,7 @@ async function fetchLink(fields, title, at) {
 		if (stopped) {
 			missed(say("it was stopped", "dihentikan"));
 			// Asked only now: an ask that was still on its way would have begun it again. The answer is that it is over.
-			if (isSame()) await askMedia({ do: "fetch", ...fields, stop: true }).catch(() => {});
+			if (isSame() && !fields.do) await askMedia({ do: "fetch", ...fields, stop: true }).catch(() => {});
 			return;
 		}
 		if (!isSame()) return row.remove();
@@ -308,7 +319,8 @@ export function hearPaste() {
 		clearTimeout(waits.timer);
 		waits = null;
 		event.preventDefault();
-		openLinks(link);
+		if (isPicture(link)) bringPicture(link);
+		else openLinks(link);
 	});
 }
 

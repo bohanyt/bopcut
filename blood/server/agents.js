@@ -51,6 +51,7 @@ import { LONGEST_TEXT, lengthOf, Speaker } from "./speak.js";
 import { SOURCES, Sounds } from "./sounds.js";
 import { renamed, Templates } from "./templates.js";
 import { loadWants } from "./wants.js";
+import { fetchPicture } from "./web-picture.js";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 const SHAPES = { tall: [1080, 1920], wide: [1920, 1080], square: [1080, 1080] };
@@ -1527,7 +1528,8 @@ export class Agents {
 		if (name !== "media.add" && name !== "media.found") return this.#sought(seat, project, name, op, until);
 		try {
 			// Where a file was fetched from is the server's to say.
-			const { copy, area, sun, copied: _, origin: _o, credit: _c, link: _l, linkFrom: _f, linkTo: _t, light: _s, ...fields } = op;
+			const { copy, area, sun, copied: _, origin: _o, credit: _c, link: _l, linkFrom: _f, linkTo: _t, light: _s, url, ...fields } = op;
+			if (name === "media.add" && url !== undefined && fields.path === undefined && fields.file === undefined) return await this.#fromWeb(seat, project, url, fields, until);
 			// "file" is what other programs call it.
 			if (fields.path === undefined && typeof fields.file === "string") {
 				fields.path = fields.file;
@@ -1596,6 +1598,31 @@ export class Agents {
 		} catch (error) {
 			if (error?.name !== "Refusal") throw error;
 			return { do: "media.renew", [REFUSED]: error.message };
+		}
+	}
+
+	/** `media.add` with `"url"`: a picture from the internet, kept in the project's own folder. */
+	async #fromWeb(seat, project, url, fields, until) {
+		const { lookup, anywhere } = this.links;
+		const got = await this.#inTime(`picture ${url}`, until, ({ signal, told }) => {
+			let bytes = 0;
+			return fetchPicture(url, { lookup, anywhere, signal, heard: (more) => told({ bytes: (bytes += more) }) });
+		});
+		const there = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.link === got.url);
+		if (there && !this.files.gone({ files: [there] }).length) return { do: "media.add", path: there.path };
+		const part = await this.files.place(project);
+		try {
+			await writeFile(part, got.bytes);
+			const named = seat.message("media.name", { name: got.name, taken: await this.files.copies(project) });
+			if (!named.ok) throw new Refusal("call", named.why ?? "The picture can't be kept.");
+			const path = await this.files.settle(project, part, named.got.name);
+			const other = fields.kind === "image" ? null : Object.values(OTHERS).find((one) => one.ending.test(path));
+			const made = other && (await this.#asOther(seat, project, path, other, {}, until));
+			if (made) await this.files.drop(project, path);
+			const { unread: _, ...known } = made || (await this.files.facts(path));
+			return { ...known, ...fields, path: made?.path ?? path, copied: true, link: got.url, [COPIED]: made?.path ?? path };
+		} finally {
+			await rm(part, { force: true }).catch(() => {});
 		}
 	}
 

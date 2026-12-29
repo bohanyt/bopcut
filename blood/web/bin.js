@@ -3,7 +3,8 @@
 import { ready, send } from "./bridge.js";
 import { bringFromFolder, canOpenFolders, folderParts, goInto, isInFolder, openFolderHere } from "./folders.js";
 import { media, SECOND } from "./media.js";
-import { openLinks } from "./links.js";
+import { bringPicture, openLinks } from "./links.js";
+import { isPicture } from "./drop-parse.js";
 import { FOR_SERVER } from "./open-file.js";
 import { cannotOpen, isProjectFile, isShared, openProjectFile, takeIn } from "./projects.js";
 import { findAgain } from "./tile-menu.js";
@@ -64,7 +65,11 @@ const onSelected = (feature, does, key, text = "") => send({ kind: "panel", plac
 
 /** What a person does in the bin. */
 export async function binDid({ does, key, text }) {
-	if (does === "typed" && key === "link" && text.trim()) openLinks(text.trim());
+	if (does === "typed" && key === "link" && text.trim()) {
+		const link = text.trim();
+		if (isPicture(link)) bringPicture(link);
+		else openLinks(link);
+	}
 	if (does !== "press") return;
 	const gone = media.gone.find(({ id }) => id === key);
 	if (key === "import") chooseFiles();
