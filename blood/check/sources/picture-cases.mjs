@@ -25,8 +25,8 @@ add("morph-star", "ellipse", { fill: RED, morphTo: "star", morph: 0.6 }, {});
 add("gradient", "rectangle", { fill: "linear-gradient(90deg, #ff0000 0%, #0000ff 100%)" }, { at: [[4, 100, [255, 0, 0, 255]], [296, 100, [0, 0, 255, 255]]] });
 // Seen 6,000 by 4,000: the gradient reaches from side to side, and no canvas is larger than a picture gets.
 add("gradient-large", "rectangle", { fill: "linear-gradient(90deg, #ff0000 0%, #ff0000 100px, #0000ff 5900px, #0000ff 100%)" }, { look: 20, at: [[3, 100, [255, 0, 0, 255]], [150, 100, [128, 0, 128, 255]], [297, 100, [0, 0, 255, 255]]] });
-// Its box is 25 times as large as a canvas may be, so a stop near the edge is far less than a pixel of it.
-add("gradient-huge", "rectangle", { fill: "linear-gradient(90deg, #ff0000 0px, #0000ff 0.00005px)" }, { look: 341, at: [[3, 100, [0, 0, 255, 255]], [297, 100, [0, 0, 255, 255]]] });
+// A stop so near the edge that its place on the smaller canvas is 6.8e-7: written out, or the gradient cannot be read.
+add("gradient-tiny-stop", "rectangle", { fill: "linear-gradient(90deg, #ff0000 0px, #0000ff 0.000001px)" }, { look: 20, at: [[3, 100, [0, 0, 255, 255]], [297, 100, [0, 0, 255, 255]]] });
 add("line", "line", { stroke: WHITE, strokeWidth: 10 }, { height: 20, at: [[150, 10, WHITE], [150, 18, NONE]] });
 add("line-half", "line", { stroke: WHITE, strokeWidth: 10, drawProgress: 0.5 }, { height: 20, at: [[75, 10, WHITE], [225, 10, NONE]] });
 add("line-dashes", "line", { stroke: WHITE, strokeWidth: 10, dash: 20, lineCap: "butt" }, { height: 20, at: [[10, 10, WHITE], [30, 10, NONE], [50, 10, WHITE]] });
