@@ -71,6 +71,8 @@ export async function editByTouch(page, check, as, isDrawn = false) {
 	const at = (...names) => tab.evaluate(boxes, names);
 	const clips = async () => (await page.report()).clips;
 	const isOpen = async () => !!(await at("#sheet"))["#sheet"];
+	/** The sheet comes or goes, with a frame that can take its time where no graphics card draws it. */
+	const sheetIs = (open, when) => page.until((open) => !!document.getElementById("sheet")?.getClientRects().length === open, `the sheet to be ${open ? "open" : "shut"} ${when}`, 4000, open);
 	const press = (row, name) => hand.press(key(row, name));
 	/** Presses beside the sheet, over the picture, where nothing is. */
 	const beside = async () => {
@@ -180,15 +182,16 @@ export async function editByTouch(page, check, as, isDrawn = false) {
 		await hand.drag([x, y], [x, y + 150], { ends: "cancel" });
 		equal(await isOpen(), true, "open after a pull that was cut off");
 		await hand.drag([x, y], [x, y + 150]);
-		equal(await isOpen(), false, "open after a swipe");
+		await sheetIs(false, "after a swipe");
 		await press("bar", "beside sound").catch(() => press("bar", "beside place"));
-		equal(await isOpen(), true, "open again");
+		await sheetIs(true, "again");
 		await beside();
-		equal(await isOpen(), false, "open after a press beside it");
+		await sheetIs(false, "after a press beside it");
 		equal((await page.report()).selected, 1, "selected clips after a press beside it");
 		// The picture at the playhead is the other half's: a press on it shows the settings of that one, and the next
 		// is a press beside them.
 		await press("bar", "beside place");
+		await sheetIs(true, "once more");
 		const [left, top, right, bottom] = (await at("#preview"))["#preview"];
 		const spot = [(left + right) / 2, (top + bottom) / 2];
 		await hand.tap(...spot);
@@ -196,8 +199,9 @@ export async function editByTouch(page, check, as, isDrawn = false) {
 		await hand.tap(...spot);
 		equal([await isOpen(), (await page.report()).selected].join(), "false,1", "open and selected after a press on the same clip");
 		await press("bar", "beside place");
+		await sheetIs(true, "for its button");
 		await press("sheet", "close");
-		equal(await isOpen(), false, "open after its button");
+		await sheetIs(false, "after its button");
 		equal((await page.report()).revision, revision, "steps");
 		equal((await page.report()).opened, opened, "projects that were opened");
 	});

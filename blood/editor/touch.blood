@@ -57,6 +57,8 @@ fn Editor.finger(mut s: Editor, does: str, x: f32, y: f32) {
             s.slid_from = s.playhead
             if down < 0.0 { if s.note_at(along) is .Some(id) { s.grab_note(id, along) } } else if s.clip_under(along, down) is .Some(id) {
                 s.pick_for_action(id)
+                // While it is held nobody is asked, and the row of buttons goes by the answers.
+                if s.phone { s.ask_panels() }
                 s.hold(id, .Body, x, down)
             }
         }

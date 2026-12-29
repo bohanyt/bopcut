@@ -44,7 +44,7 @@ test "a clip that is held goes along, and back when the finger is taken away" {
     let (x, y) = (r.x + 10.0, r.y + r.h / 2.0)
     let was = p.app.work.project.revision
     p.finger("take", x, y)
-    assert p.app.drag.is_some() && p.app.picked.len() == 1
+    assert p.app.drag.is_some() && p.app.picked.len() == 1 && p.app.drawer == .Shut
     p.finger("move", x + 60.0, y)
     assert p.rect(clip(0, 5)).x > r.x
     p.finger("leave", x + 60.0, y)

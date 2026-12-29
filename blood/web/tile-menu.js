@@ -71,11 +71,12 @@ export function tileMenus(bin) {
 	let waits = null;
 	// Neither is that finger a press on the tile, nor one that shut the menu.
 	let quietUntil = 0;
-	menu.addEventListener("toggle", ({ newState }) => newState === "closed" && (quietUntil = performance.now() + 300));
+	let isBeside = false;
+	window.addEventListener("pointerdown", () => (isBeside = menu.matches(":popover-open")), true);
 	bin.addEventListener(
 		"click",
 		(event) => {
-			if (event.pointerType === "mouse" || !event.detail || performance.now() > quietUntil) return;
+			if (event.pointerType === "mouse" || !event.detail || (!isBeside && performance.now() > quietUntil)) return;
 			event.preventDefault();
 			event.stopImmediatePropagation();
 			if (waits) setTimeout(waits);
