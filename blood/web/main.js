@@ -10,6 +10,7 @@ import {
 	wake,
 } from "./bridge.js";
 import { pageTexts, showPageChrome, showSample } from "./chrome.js";
+import { takeArrived } from "./arrived.js";
 import { rememberProject } from "./overlays.js";
 import { drawWhole, loseGraphics, stats } from "./draw/renderer.js";
 import { acceptDrops } from "./drop.js";
@@ -121,7 +122,12 @@ wake();
 const asked = new URLSearchParams(location.search);
 const folder = asked.get("project");
 const shared = asked.get("shared");
-if (shared) openShared(shared).then((opened) => opened && rememberProject());
+if (shared)
+	openShared(shared).then((opened) => {
+		if (!opened) return;
+		rememberProject();
+		takeArrived(asked).catch((error) => send({ kind: "note", text: error.message }));
+	});
 else if (folder)
 	openFolder(folder).then(
 		(opened) => opened && rememberProject(),

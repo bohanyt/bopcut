@@ -37,7 +37,7 @@ import { speakHandler } from "../server/speak-http.js";
 import { voiceHandler } from "../server/voice-http.js";
 import { pagesHandler } from "./pages.js";
 import { dataFolder, lastPort, NAME, running } from "./place.js";
-import { getTools, usePaths } from "./tools.js";
+import { Tools, toolsHandler, usePaths } from "./tools.js";
 import { showIcon, showTrouble } from "./tray.js";
 
 /** Not a port of the other editor or of its checks (3000 on, 3117 to 3190, 3773). */
@@ -95,9 +95,9 @@ function portsOf(data, asked) {
 /**
  * Starts the editor with its data in `data`. Answers `{ at, stop() }`, or `{ at, there: true }` when it runs already.
  * `modules` are the built modules; `program` is the folder of this program. `patience`: how long it waits for a copy
- * with the same data that does not answer.
+ * with the same data that does not answer. `tools` are the programs of others (tools.js).
  */
-export async function start({ data, port: asked, patience = PATIENCE, program = blood, modules = { core: join(program, "core.wasm"), reel: join(program, "reel.wasm"), editor: join(program, "web", "editor.wasm") }, packages = join(program, "node_modules") }) {
+export async function start({ data, tools = new Tools({ data }), port: asked, patience = PATIENCE, program = blood, modules = { core: join(program, "core.wasm"), reel: join(program, "reel.wasm"), editor: join(program, "web", "editor.wasm") }, packages = join(program, "node_modules") }) {
 	const root = join(data, "projects").replaceAll("\\", "/");
 	mkdirSync(root, { recursive: true });
 	const mark = markOf(data);
@@ -110,6 +110,7 @@ export async function start({ data, port: asked, patience = PATIENCE, program = 
 	});
 	const outside = new Outside({ root });
 	const agents = new Agents({ rooms, outside, files: new Files({ root, outside }), reel: modules.reel });
+	agents.explain = (why) => tools.explain(why);
 	const alive = async (request, response) => {
 		if (request.url !== "/alive") return false;
 		response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
@@ -118,7 +119,7 @@ export async function start({ data, port: asked, patience = PATIENCE, program = 
 	};
 	const models = modelsHandler({ root });
 	const matte = matteHandler(agents);
-	const also = [alive, mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), voiceHandler(agents), speakHandler(agents), matte, models, agentHandler(agents), pagesHandler(agents, { program, packages })];
+	const also = [alive, mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), voiceHandler(agents), speakHandler(agents), matte, models, toolsHandler(tools), agentHandler(agents), pagesHandler(agents, { program, packages })];
 	const letGo = async () => {
 		await agents.finish();
 		await agents.close();
@@ -131,6 +132,9 @@ export async function start({ data, port: asked, patience = PATIENCE, program = 
 		try {
 			const web = await serve(rooms, { port, also });
 			writeFileSync(join(data, "port"), String(web.port));
+			tools.at = web.at;
+			// What the person agreed to before; without a word of theirs nothing is fetched.
+			tools.start().catch((error) => console.log(`The tools could not be fetched: ${error.message}`));
 			return {
 				at: web.at,
 				server: web.server,
@@ -195,7 +199,6 @@ async function main() {
 				endWhenIdle(editor.server, end);
 			});
 		}
-		getTools(data).catch((error) => console.log(`The tools could not be fetched: ${error.message}`));
 	} catch (error) {
 		console.error(error.stack ?? String(error));
 		if (hidden) await showTrouble(`${error.message}\n\n${log}`);

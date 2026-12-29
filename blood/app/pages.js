@@ -5,6 +5,7 @@
 //   /web/                a new project: its address is the answer. The page's own "new" opens this, with
 //                        `?lang=id` for its name in Indonesian; without it the browser's language counts
 //   /web/…, /node_modules/…   the files of the page, and the packages it asks for by name
+//   /app.webmanifest     what the browser needs to open the editor in a window of its own
 //   /server/seat.js      the two parts of the server that run in the page too
 
 import { existsSync } from "node:fs";
@@ -30,6 +31,18 @@ const HEADERS = {
 	"cross-origin-opener-policy": "same-origin",
 	"cross-origin-embedder-policy": "require-corp",
 };
+/** The same address as a tab has, so the same projects and settings. */
+const MANIFEST = JSON.stringify({
+	id: "/",
+	name: "bopcut",
+	short_name: "bopcut",
+	start_url: "/",
+	scope: "/",
+	display: "standalone",
+	background_color: "#16181c",
+	theme_color: "#16181c",
+	icons: [{ src: "/web/icon.webp", sizes: "256x256", type: "image/webp", purpose: "any" }],
+});
 const SHARED = new Set(["/server/seat.js", "/server/link.js"]);
 
 /** `program` is the folder with `web/` and `server/`, `packages` the one with what the page asks for by name. */
@@ -63,7 +76,7 @@ export function pagesHandler(agents, { program, packages }) {
 
 	return async function handle(request, response) {
 		const { pathname: raw, searchParams } = new URL(request.url, "http://server");
-		if (raw !== "/" && !/^\/(web|node_modules|server)\//.test(raw)) return false;
+		if (raw !== "/" && raw !== "/app.webmanifest" && !/^\/(web|node_modules|server)\//.test(raw)) return false;
 		try {
 			const pathname = decodeURIComponent(raw);
 			if (notLocal(request)) return refuse(response, 403, "call", "Only this computer may open the editor."), true;
@@ -76,6 +89,11 @@ export function pagesHandler(agents, { program, packages }) {
 				const id = await making;
 				response.writeHead(303, { ...HEADERS, "cache-control": "no-store", location: `/web/?shared=${encodeURIComponent(id)}` });
 				response.end();
+				return true;
+			}
+			if (pathname === "/app.webmanifest") {
+				response.writeHead(200, { ...HEADERS, "content-type": "application/manifest+json" });
+				response.end(request.method === "HEAD" ? undefined : MANIFEST);
 				return true;
 			}
 			const path = pathname === "/" ? HOME : await fileOf(pathname === "/web/" ? "/web/index.html" : pathname);

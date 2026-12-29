@@ -1,6 +1,8 @@
 // Looks into a picture, video, sound or table of colors the user dropped.
 import { lengthOf, openVideo } from "./frames.js";
-import { PICTURE } from "./media.js";
+
+/** A picture stays on the timeline this long, in seconds. */
+export const PICTURE = 3;
 
 /** Browsers know no type for these. */
 export const isTable = (file) => /\.cube$/i.test(file.name);
