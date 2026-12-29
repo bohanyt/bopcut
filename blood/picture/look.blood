@@ -25,7 +25,10 @@ priv fn place_at(stage: Stage, c: project.Clip, time: f64, above: Vec<str>) -> P
     let .Some(h) = holder else { return own }
     let on = above.clone()
     on.push(c.id.clone())
-    let at = place_at(stage, h, between(time, h.start.ticks.to_f64(), h.end().ticks.to_f64()), on)
+    let start = h.start.ticks.to_f64()
+    let then = between(time, start, h.end().ticks.to_f64())
+    let at = place_at(stage, h, then, on)
+    if box_held(link) is .Some(box) { at = placed(at, inside_at(h, then - start, box)) }
     placed(at, within(rest_place(link.rest), own))
 }
 
@@ -94,7 +97,7 @@ priv fn look_at(stage: Stage, c: project.Clip, time: f64, size: Option<project.S
     let local = time - c.start.ticks.to_f64()
     let preset = preset_at(c.params, local, c.duration.ticks.to_f64(), stage.canvas.height)
     let shake = shake_at(c.params, c.animations, local)
-    let place = place_at(stage, c, time, [])
+    let place = with_layers(stage, c, time, place_at(stage, c, time, []))
     if !is_of_space(c) { place = seen_by(hand_at(c.params, local / TICKS), place, stage.canvas) }
     place.x += shake.x
     place.y += shake.y + preset.drop

@@ -202,6 +202,6 @@ priv fn draw_on(mut c: project.Clip, kind: str, seconds: f64) -> bool {
 
 priv fn draw_in(ask: std.json.DocNode, mut c: project.Clip, kind: str) -> bool fails { animation.Stop } {
     let seconds = animation.number_in(ask, "draw", 0.0, 10.0)? ?? return false
-    if !draw_on(mut c, kind, seconds) { fail animation.stop("\"${kind}\" doesn't draw itself on. Leave \"draw\" out${if is_closed(kind) { ", or add one with \"hand\":true" } else { "" }}.") }
+    if !draw_on(mut c, kind, seconds) { fail animation.stop("\"${kind}\" doesn't draw itself on. Leave \"draw\" out${if kind == "rectangle" || kind == "ellipse" { ", or add a box or a circle with \"hand\":true" } else { "" }}.") }
     true
 }

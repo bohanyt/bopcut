@@ -370,8 +370,14 @@ export class Graphics {
 		ink.miterLimit = SHARPEST;
 		const paintOf = (css) => {
 			if (typeof css !== "string" || !css.includes("gradient(")) return css;
-			const picture = gradientCanvas(css, Math.max(1, Math.ceil(w)), Math.max(1, Math.ceil(h)));
-			return picture ? ink.createPattern(picture, "no-repeat") : "#ffffff";
+			// As large as the box, and at a large zoom no larger than a picture gets: then it is laid over the box.
+			const k = Math.min(1, MOST / w, MOST / h);
+			const [gw, gh] = [Math.max(1, Math.ceil(w * k)), Math.max(1, Math.ceil(h * k))];
+			const picture = gradientCanvas(k < 1 ? css.replace(/(-?[\d.]+)px/g, (_, x) => `${x * k}px`) : css, gw, gh);
+			if (!picture) return "#ffffff";
+			const pattern = ink.createPattern(picture, "no-repeat");
+			pattern.setTransform(new DOMMatrix([w / gw, 0, 0, h / gh, 0, 0]));
+			return pattern;
 		};
 		if (moving) {
 			ink.save();

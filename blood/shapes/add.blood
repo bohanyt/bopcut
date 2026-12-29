@@ -57,7 +57,7 @@ priv fn put_in(ask: std.json.DocNode, p: project.Project, move c: project.Clip, 
     let frame = frame_of(p, s)
     let on = on_of(ask, s)?
     let id = animation.field_text(ask, "id")? ?? ""
-    if !id.is_empty() && s.clip(id).is_some() { fail animation.stop("There is a clip \"${id}\" already. Send another \"id\", or shapes.set to change it.") }
+    if !id.is_empty() && names_in(p).contains(id) { fail animation.stop("There is a clip \"${id}\" already. Send another \"id\", or shapes.set to change it.") }
     if id.is_empty() { id = free_name(p, if body.kind == "sticker" { "emoji-" } else { "shape-" }) }
     c.id = id.clone()
     c.agent_id = .Some(id.clone())
@@ -78,9 +78,9 @@ priv fn put_in(ask: std.json.DocNode, p: project.Project, move c: project.Clip, 
     let goal = goal_of(ask, p, s, on, at, body, frame, mut notes)?
     if goal.bend is .Some(bend) { c.params.set("bend", .Number(bend)) }
     if body.kind == "arrow" && !set.contains("headSize") { c.params.set("headSize", .Number(head_share(body.line, goal.at.scale_x * std.f64.min(frame.width, frame.height)))) }
-    if !on.is_empty() {
+    if goal.box is .Some(box) {
         let to: Vec<str> = [on.clone()]
-        timeline.go_with(with_clip(s, c), mut c, to, at) catch { why => fail animation.stopped(why, s) }
+        timeline.go_with_picture(with_clip(s, c), mut c, to, at, box) catch { why => fail not_on(why, s, on, "\"start\"") }
     }
     timeline.shift_own(mut c, s.is_3d(), timeline.own_at(s, c, at), timeline.own_for(s, c, at, goal.at))
     note_frame(s, c.id, goal.at, frame, mut notes)
@@ -95,6 +95,15 @@ priv fn put_in(ask: std.json.DocNode, p: project.Project, move c: project.Clip, 
     .Does { label: if body.kind == "sticker" { "Add emoji" } else { "Add shape" }, edits, values: v.done() }
 }
 
+/// Why a shape can't go with the clip `on`, in the words of these messages. `other` is what else can be sent.
+priv fn not_on(why: timeline.Refusal, s: project.Scene, on: str, other: str) -> animation.Stop {
+    match why {
+        .NothingToSee => animation.stop("\"${on}\" is too small to see while the shape shows. Send another ${other}, or another clip as \"on\"."),
+        .FollowsItself => animation.stop("\"${on}\" goes with this shape already, so the shape can't go with it. Send another \"on\"."),
+        _ => animation.stopped(why, s),
+    }
+}
+
 /// The scene as if the clip were in it: only a clip that is there can go with another one.
 priv fn with_clip(s: project.Scene, c: project.Clip) -> project.Scene {
     let out = s.clone()
@@ -105,7 +114,9 @@ priv fn with_clip(s: project.Scene, c: project.Clip) -> project.Scene {
 /// Where the shape is to be seen at `at`.
 priv fn goal_of(ask: std.json.DocNode, p: project.Project, s: project.Scene, on: str, at: tempo.Time, body: Body, frame: project.Size, mut notes: Vec<str>) -> Laid fails { animation.Stop } {
     let spot = spot_in(ask, p, s, on, at, frame, mut notes)?
-    laid(ask, spot, body, frame, !s.is_3d())?
+    let goal = laid(ask, spot, body, frame, !s.is_3d())?
+    goal.box = spot.holder
+    goal
 }
 
 /// The moment of the shape at which the clip it is on is largest: a zoom has come close then, so what has room beside
@@ -113,12 +124,13 @@ priv fn goal_of(ask: std.json.DocNode, p: project.Project, s: project.Scene, on:
 priv fn moment_for(s: project.Scene, c: project.Clip, on: str) -> tempo.Time {
     let holder = s.clip(on) ?? return c.start
     let from = c.start.max(holder.start)
-    let to = c.end().min(holder.end())
+    // At its very end the next piece of a clip that was split plays already.
+    let to = c.end().min(holder.end()).sub(tempo.Time.TICK).max(from)
     let best = from
     let most = -1.0
     for i in 0..9 {
         let time = tempo.Time.nearest(from.ticks.to_f64() + to.sub(from).ticks.to_f64() * i.to_f64() / 8.0)
-        let there = timeline.seen_at(s, holder.to_owned(), time)
+        let there = picture.placed(timeline.seen_at(s, holder, time), picture.inside_at(holder, time.sub(holder.start).ticks.to_f64(), project.Size { width: 1.0, height: 1.0 }))
         let size = std.f64.abs(there.scale_x * there.scale_y)
         if size > most + 0.000001 {
             most = size
@@ -141,22 +153,47 @@ priv fn note_frame(s: project.Scene, id: str, at: picture.Place, frame: project.
 
 priv fn put_notes(mut v: feature.Values, notes: Vec<str>) { if !notes.is_empty() { v.json("warnings", animation.names_json(notes)) } }
 
-/// The track of shapes right above the clip, so that nothing it was under before covers the shape: one with room, or
-/// a new one.
+/// The track for a shape. One on an overlay clip lies right above that and the shapes that are on it then, so the
+/// newest is on top and nothing that covers the clip is jumped over. Any other lies above all that shows then.
 priv fn track_for(s: project.Scene, on: str, c: project.Clip) -> timeline.Where {
-    let its_track = s.track_of(on) ?? return .Auto
-    let own = its_track.to_owned()
-    let above = s.tracks.overlay.find_index({ t => t.id == own }) ?? return .Auto
-    for i in 0..above {
-        let t = s.tracks.overlay[above - 1 - i]
-        if t.kind != .Graphic || t.locked { continue }
-        if !t.clips.any({ x => x.start < c.end() && c.start < x.end() }) { return .On(t.id.clone()) }
+    let name = if s.track_of(on) is .Some(id) { id.to_owned() } else { "" }
+    let own = s.tracks.overlay.find_index({ t => t.id == name })
+    let under = own ?? s.tracks.overlay.len()
+    for i in 0..under {
+        if s.tracks.overlay[i].clips.any({ x => meets(x, c) && (own.is_none() || lies_on(x, on)) }) {
+            under = i
+            break
+        }
     }
-    .New(.Before(own))
+    if own.is_none() {
+        for i in 0..under { if has_room(s.tracks.overlay[i], c) { return .On(s.tracks.overlay[i].id.clone()) } }
+        return .New(.First)
+    }
+    if under > 0 && has_room(s.tracks.overlay[under - 1], c) { return .On(s.tracks.overlay[under - 1].id.clone()) }
+    .New(.Before(s.tracks.overlay[under].id.clone()))
 }
+
+priv fn meets(a: project.Clip, b: project.Clip) -> bool { a.start < b.end() && b.start < a.end() }
+
+/// Whether it is a shape on the clip `on`.
+priv fn lies_on(c: project.Clip, on: str) -> bool { kind_of(c).is_some() && (if c.links.attached is .Some(a) { a.to.contains(on) } else { false }) }
+
+/// A track of graphics that takes the shape and shows it.
+priv fn has_room(t: project.Track, c: project.Clip) -> bool { t.kind == .Graphic && !t.locked && !t.hidden && !t.clips.any({ x => meets(x, c) }) }
 
 /// The first of "shape-1", "shape-2" and so on that nobody has.
 priv fn free_name(p: project.Project, prefix: str) -> str {
+    let used = names_in(p)
+    let next: u64 = 1
+    loop {
+        let name = "${prefix}${next}"
+        if !used.contains(name) { return name }
+        next += 1
+    }
+}
+
+/// The names of all clips: their ids, and what an agent called them.
+priv fn names_in(p: project.Project) -> Set<str> {
     let used: Set<str> = Set.new()
     for s in p.scenes {
         for at in s.clips_where({ _ => true }) {
@@ -165,10 +202,5 @@ priv fn free_name(p: project.Project, prefix: str) -> str {
             if c.agent_id is .Some(name) { let _ = used.insert(name.clone()) }
         }
     }
-    let next: u64 = 1
-    loop {
-        let name = "${prefix}${next}"
-        if !used.contains(name) { return name }
-        next += 1
-    }
+    used
 }

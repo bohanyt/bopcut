@@ -78,6 +78,7 @@ try {
 			notes.push(text);
 		};
 		if (out.again !== 0) wrong(`painted ${out.again} times more for 60 frames that show the same`);
+		if (out.longest > 4096) wrong(`a canvas of ${out.longest} was made for it`);
 		if (out.edge > 0) wrong(`${out.edge} pixels at the picture's edge: something is cut off`);
 		if (c.area && Math.abs(out.area - c.area) > c.area * 0.015) wrong(`its area should be ${Math.round(c.area)}`);
 		if (c.between && !(out.area > c.between[0] && out.area < c.between[1])) wrong(`its area should lie between ${c.between.map(Math.round).join(" and ")}`);

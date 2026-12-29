@@ -28,6 +28,8 @@ priv struct Spot {
     is_point: bool
     /// The message says where: with "area" or "point".
     is_told: bool
+    /// The box of the clip it is on, at scale 1.
+    holder: Option<project.Size> = .None
 }
 
 priv const PLACE_FIELDS: [str; 11] = ["on", "area", "point", "from", "x", "y", "width", "height", "turn", "files", "sizes"]
@@ -53,16 +55,18 @@ priv fn area_in(ask: std.json.DocNode) -> Option<Box> fails { animation.Stop } {
     if !feature.has(ask, "area") { return .None }
     let n = numbers_in(ask, "area", 4) ?? fail animation.stop(ASK_AREA)
     if n.any({ x => x < -0.02 || x > 1.02 }) || n[2] <= 0.0 || n[3] <= 0.0 || n[0] >= 1.0 || n[1] >= 1.0 { fail animation.stop(ASK_AREA) }
+    if n[0] + n[2] <= 0.0 || n[1] + n[3] <= 0.0 { fail animation.stop(ASK_AREA) }
     if n[0] + n[2] > 1.05 || n[1] + n[3] > 1.05 { fail animation.stop("This \"area\" goes out of the picture: left and width together are at most 1, and so are top and height. The numbers are [left,top,width,height], not a right and a bottom.") }
     .Some(Box { left: std.f64.max(n[0], 0.0), top: std.f64.max(n[1], 0.0), right: std.f64.min(n[0] + n[2], 1.0), bottom: std.f64.min(n[1] + n[3], 1.0) })
 }
 
-/// A point of a picture, in shares of it from its left top.
+/// A point of a picture, in shares of it from its left top. A "point" a little over the edge is on it.
 priv fn point_in(ask: std.json.DocNode, key: str) -> Option<(f64, f64)> fails { animation.Stop } {
     if !feature.has(ask, key) { return .None }
     let wanted = "\"${key}\" is [x,y], shares of the picture from 0 to 1 from its left top, as [0.7,0.14]."
     let n = numbers_in(ask, key, 2) ?? fail animation.stop(wanted)
     if n.any({ x => x < -1.0 || x > 2.0 }) || (key == "point" && n.any({ x => x < -0.02 || x > 1.02 })) { fail animation.stop(wanted) }
+    if key == "point" { return .Some((std.f64.clamp(n[0], 0.0, 1.0), std.f64.clamp(n[1], 0.0, 1.0))) }
     .Some((n[0], n[1]))
 }
 
@@ -87,6 +91,7 @@ priv fn spot_in(ask: std.json.DocNode, p: project.Project, s: project.Scene, on:
         spot.plane = under.plane
         spot.width = under.width
         spot.height = under.height
+        spot.holder = .Some(under.box)
         shown = Box { left: under.left, top: under.top, right: under.right, bottom: under.bottom }
     }
     let area = area_in(ask)?
@@ -134,7 +139,14 @@ priv struct Body {
 }
 
 /// Where a shape is seen, and for an arrow the bend that lets it bow upward.
-priv struct Laid { at: picture.Place, bend: Option<f64> = .None }
+priv struct Laid {
+    at: picture.Place
+    bend: Option<f64> = .None
+    /// It goes from one point to another, so its turn says which side is which.
+    points: bool = false
+    /// The box of the clip it is on, at scale 1.
+    box: Option<project.Size> = .None
+}
 
 /// Puts the shape on its spot. `flat`: the scene has no depth, so the frame's own sides count.
 priv fn laid(ask: std.json.DocNode, spot: Spot, body: Body, frame: project.Size, flat: bool) -> Laid fails { animation.Stop } {
@@ -273,7 +285,7 @@ priv fn between_points(tail: (f64, f64), tip: (f64, f64), plane: picture.Place, 
     let own = picture.Place { x: (tail.0 + tip.0) / 2.0, y: (tail.1 + tip.1) / 2.0, turn, scale_x: long / shorter, scale_y: high / shorter }
     // One that goes to the left lies on its head, so its bow would hang down.
     let bend = body.bend ?? 0.5
-    Laid { at: picture.placed(plane, own), bend: if body.kind == "hand-arrow" { .Some(if std.f64.abs(turn) > 90.0 { -bend } else { bend }) } else { .None } }
+    Laid { at: picture.placed(plane, own), bend: if body.kind == "hand-arrow" { .Some(if std.f64.abs(turn) > 90.0 { -bend } else { bend }) } else { .None }, points: true }
 }
 
 /// How high the box of an arrow drawn by hand is, for its length.
