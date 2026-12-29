@@ -243,10 +243,8 @@ test "a half that is inserted plays after the other one, and says so" {
 
 test "a clip says which effects it has, but for those that are off" {
     let c = three_parts()
-    let place = c.project.scenes[0].tracks.main.clips[0]
-    place.effects.push(project.Effect { id: "e1", kind: "blur" })
-    place.effects.push(project.Effect { id: "e2", kind: "glow", enabled: false })
-    c.project.scenes[0].tracks.main.clips[0] = place
+    c.project.scenes[0].tracks.main.clips[0].effects.push(project.Effect { id: "e1", kind: "blur" })
+    c.project.scenes[0].tracks.main.clips[0].effects.push(project.Effect { id: "e2", kind: "glow", enabled: false })
     assert line_of(c.project, "take").ends_with(" with blur")
 }
 
