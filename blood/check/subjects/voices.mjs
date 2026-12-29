@@ -142,6 +142,8 @@ export default async function (first, check, { steps }) {
 		const before = { ...(await params("Take")) };
 		const graph = tab.locator("#settings .graph");
 		if (await graph.count()) {
+			await graph.evaluate((element) => element.scrollIntoView({ block: "center" }));
+			await page.wait(100);
 			const box = await graph.boundingBox();
 			const down = [box.x + box.width * 0.55, box.y + box.height * 0.45];
 			const up = [down[0], box.y + box.height * 0.25];
@@ -157,8 +159,20 @@ export default async function (first, check, { steps }) {
 		await page.wait(400);
 		const midDb = (await params("Take")).eqMid2Db ?? 0;
 		if (!(midDb > 0.5)) throw Error(`eqMid2Db is ${midDb}`);
+		await page.look("equalizer");
 		await undo();
 		equal((await params("Take")).eqMid2Db ?? 0, before.eqMid2Db ?? 0, "the middle after undo");
+		equal((await params("Take")).eqMid2Hz ?? 1000, before.eqMid2Hz ?? 1000, "its pitch after the same undo");
+		// To the side is another pitch.
+		const dot = await tab.locator('#settings .graph [data-band="mid1"]').boundingBox();
+		const at = [dot.x + dot.width / 2, dot.y + dot.height / 2];
+		await page.drag(at, [at[0] - 20, at[1] + 20]);
+		await page.wait(300);
+		const low = await params("Take");
+		if (!(low.eqMid1Hz < 290 && low.eqMid1Db < -2)) throw Error(`the low middle is at ${low.eqMid1Hz} Hz, ${low.eqMid1Db} dB`);
+		equal(await tab.locator('#settings [data-key="set:eq:mid1Hz"] input[type="text"]').inputValue(), String(low.eqMid1Hz), "the number beside the graph");
+		await undo();
+		equal((await params("Take")).eqMid1Db ?? 0, before.eqMid1Db ?? 0, "the low middle after undo");
 		await part("flip:eq:lowCut").click();
 		equal((await params("Take")).eqLowCut, true, "low cut on");
 		await part("flip:eq:lowCut").click();

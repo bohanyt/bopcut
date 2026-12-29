@@ -1,6 +1,7 @@
 // A feature's panel: the list of parts it answers (contracts/features.md, "A panel") as elements of the
 // page. Every kind of part is made here once, for every feature and every editor style; how it looks is
 // in panel.css. What a person does goes back as `act({ does, key, text, held })`.
+import { bandsPart } from "./bands.js";
 import { curvePart, rampsPart } from "./curve.js";
 import { wake } from "./bridge.js";
 import { startDrawing, stopDrawing } from "./drawing.js";
@@ -501,6 +502,7 @@ const KINDS = {
 		};
 	},
 	curve: curvePart,
+	bands: bandsPart,
 	/** The box itself is over the preview. Here stands how large it is. */
 	area({ key }, { hold, settle, isHeld }) {
 		const size = make("span", { className: "size" });

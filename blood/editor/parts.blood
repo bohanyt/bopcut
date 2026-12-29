@@ -12,9 +12,10 @@ pub const PATH_SLOT: u32 = 3
 /// (a little room) or "levels" (how loud the film is). `side` is the key of a command, what is in a field, the look of a text ("quiet", "plain",
 /// "time", "title", or "empty" for the name of a place with nothing in it), or "open" for the open tab. A
 /// button that is not `on` can't be pressed. `says` is its name for a screen reader when that is not its
-/// label. A button with a `sign` shows that drawing (web/signs.js) and has its label as a tip.
+/// label. A button with a `sign` shows that drawing (web/signs.js) and has its label as a tip, with `hint` on a line below:
+/// what it does. `held` is "on" or "off" for a switch.
 @derive(Eq, Show, std.Json)
-pub struct Part { pub kind: str, pub key: str, pub label: str, pub side: str, pub on: bool, pub says: str = "", pub sign: str = "", pub held: str = "" }
+pub struct Part { pub kind: str, pub key: str, pub label: str, pub side: str, pub on: bool, pub says: str = "", pub sign: str = "", pub held: str = "", pub hint: str = "" }
 
 /// A room of the frame that the page fills, like the toolbar: its box in the window is the surface `slot`.
 /// `key` is its name in a press ("header", "tabs", "bin", "title", "settings", "player"), `name` what a
@@ -178,7 +179,7 @@ fn Editor.pressed(s: Editor, part: str, key: str) -> Option<Msg> {
     }
     if part == "dialog" { return dialog_msg(key) }
     if part == "angles" { return .Some(Msg.Choose(Command.Angles)) }
-    if part == "header" || part == "tabs" || part == "title" || part == "player" { return s.frame_msg(part, key) }
+    if part == "header" || part == "tabs" || part == "title" || part == "player" || part == "corner" { return s.frame_msg(part, key) }
     if key == "close" { return .Some(Msg.CloseMenu) }
     if s.menu is .Some(m) {
         for one in s.items(m.about) { if one.key == key && one.on { return .Some(if one.does == .GoWith { Msg.GoWith(std.text.strip_prefix(key, GO_WITH) ?? key.clone()) } else { Msg.Choose(one.does) }) } }

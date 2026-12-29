@@ -56,6 +56,7 @@ const ROOMS = [
 	["bin", "div", "tabpanel"],
 	["stage", "div", null],
 	["player", "div", "toolbar"],
+	["corner", "div", "toolbar"],
 	["title", "div", null],
 	["settings", "div", "region"],
 ];
@@ -413,7 +414,7 @@ function fill(box, parts, role) {
 			}),
 		);
 	}
-	parts.forEach(({ kind, label, side, on, says, sign: drawn, held }, i) => {
+	parts.forEach(({ kind, label, side, on, says, sign: drawn, held, hint }, i) => {
 		const element = box.children[i];
 		if (kind === "field") {
 			if (element.ariaLabel !== label) element.ariaLabel = label;
@@ -429,7 +430,8 @@ function fill(box, parts, role) {
 				element.dataset.sign = drawn;
 				element.replaceChildren(sign(drawn));
 			}
-			const tip = side ? `${label}  ${side}` : label;
+			const tip = [side ? `${label}  ${side}` : label, hint].filter(Boolean).join("\n");
+			if (element.ariaDescription !== (hint || null)) element.ariaDescription = hint || null;
 			if (element.dataset.tip !== tip) element.dataset.tip = tip;
 			const keys = side || null;
 			if (element.ariaKeyShortcuts !== keys) element.ariaKeyShortcuts = keys;

@@ -70,7 +70,7 @@ fn Editor.grab_fine(mut s: Editor, id: str, fine: timeline.Fine, x: f32, y: f32)
 }
 
 /// The pointer is at `x`: the trim is worked out anew from how the clips were at the press.
-fn Editor.drag_fine(mut s: Editor, move held: Drag, fine: timeline.Fine, x: f32) {
+fn Editor.drag_fine(mut s: Editor, move held: Drag, fine: timeline.Fine, x: f32, free: bool) {
     let d = move held
     if !d.open {
         s.open_step(fine_label(fine))
@@ -80,7 +80,7 @@ fn Editor.drag_fine(mut s: Editor, move held: Drag, fine: timeline.Fine, x: f32)
     if !d.done.is_empty() { s.step_again([]) catch { why => { s.note = why.message(); return } } }
     d.done = []
     let scene = "${s.scene().id}"
-    let frames = s.fine_frames(d.id, fine, s.ticks(x - d.x))
+    let frames = s.fine_frames(d.id, fine, s.ticks(x - d.x), free)
     match try s.fine_edits(d.id, fine, frames) {
         .Ok(out) => {
             if out.frames != frames { s.snap = .None }
@@ -114,7 +114,7 @@ priv fn Editor.fine_edits(mut s: Editor, id: str, fine: timeline.Fine, frames: i
 
 /// The frames for a pointer that went `by` ticks. A cut and a clip that slides jump to what is near; footage goes with
 /// the pointer, so it shows what was earlier when that goes right.
-priv fn Editor.fine_frames(mut s: Editor, id: str, fine: timeline.Fine, by: i64) -> i64 {
+priv fn Editor.fine_frames(mut s: Editor, id: str, fine: timeline.Fine, by: i64, free: bool) -> i64 {
     let how = timeline.How.of(s.work.project)
     let grid = how.fps.grid()
     if fine is .Slip { return -grid.frame_at(grid.nearest(time(by))) }
@@ -122,7 +122,7 @@ priv fn Editor.fine_frames(mut s: Editor, id: str, fine: timeline.Fine, by: i64)
     let start = c.start.ticks
     let end = c.end().ticks
     let near = s.with_touching(id)
-    let points = timeline.snap_points(s.work.project.scenes[s.here], how, timeline.SnapTo { moving: near.clone(), trims: fine != .Slide, playhead: .Some(time(s.playhead)), beats: s.beat_times(near) })
+    let points = s.points_near(near, fine != .Slide, free)
     let reach = time(s.ticks(SNAP_PT))
     let go = by
     if fine is .Roll { side } {

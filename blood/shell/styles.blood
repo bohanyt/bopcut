@@ -146,14 +146,16 @@ pub struct Stands {
     pub closes_gaps: bool = true
     /// The tools of the timeline in their order, by the names of `keys.blood`. "|" is room between two groups.
     pub bar: Vec<str> = []
+    /// Tools over the names of the tracks, beside the ruler.
+    pub corner: Vec<str> = []
 }
 
 @derive(Eq, Show)
 pub struct Style { pub kind: Kind, pub tones: Tones, pub sizes: Sizes, pub stands: Stands }
 
 /// The tools every style shows, with those of one-sided cuts where the program has them.
-priv fn bar_with_sides() -> Vec<str> { ["undo", "redo", "|", "split", "delete-left", "delete-right", "delete", "|", "note", "~", "zoom-out", "zoom-in"] }
-priv fn bar_plain() -> Vec<str> { ["undo", "redo", "|", "split", "delete", "|", "note", "~", "zoom-out", "zoom-in"] }
+priv fn bar_with_sides() -> Vec<str> { ["undo", "redo", "|", "split", "delete-left", "delete-right", "delete", "|", "note", "~", "close-gaps", "snap", "|", "zoom-out", "zoom-in"] }
+priv fn bar_plain() -> Vec<str> { ["undo", "redo", "|", "split", "delete", "|", "note", "|", "snap", "close-gaps", "~", "zoom-out", "zoom-in"] }
 
 pub fn style(kind: Kind) -> Style {
     match kind {
@@ -168,7 +170,7 @@ priv fn own() -> Style {
         kind: .Own, tones: Tones {}, sizes: Sizes {}
         stands: Stands {
             signs: false, player: false, preview_name: false, upper_part: 0.42, bin_part: 0.27
-            bar: ["split", "delete", "note", "undo", "redo", "~", "play", "time", "~", "zoom-out", "zoom-in"]
+            bar: ["split", "delete", "note", "undo", "redo", "|", "snap", "close-gaps", "~", "play", "time", "~", "zoom-out", "zoom-in"]
         }
     }
 }
@@ -192,6 +194,7 @@ priv fn premiere() -> Style {
             names: .Lettered, closes_gaps: false
             // Q and W have no button there either: the column is as high as the smallest window lets it be.
             bar: ["select", "roll", "slip", "slide", "split", "|", "delete", "note", "undo", "redo", "~", "zoom-in", "zoom-out"]
+            corner: ["snap", "close-gaps"]
         }
     }
 }

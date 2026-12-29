@@ -49,3 +49,42 @@ test "zoom keeps the playhead in place, and is off at both ends" {
     for _ in 0..14u64 { p.tool("out") }
     assert p.app.zoom == 0 && p.app.pps() < 0.5
 }
+
+test "a switch lets dragged clips go free, and Shift does it for one drag" {
+    let p = open()
+    let r = p.rect(clip(1, 4)) // 11.0 s; the boss fight ends at 10.5 s
+    // From the button and by its key.
+    p.tool("snap")
+    assert !p.app.settings.snaps && p.app.settings.text().contains("\"snaps\":false")
+    p.drag(r.x + 60.0, r.y + 10.0, -17.0)
+    assert p.spot(4).0 > 10500 && p.spot(4).0 < 10650
+    p.tool("undo")
+    p.key(110, 0)
+    assert p.app.settings.snaps
+    p.drag(r.x + 60.0, r.y + 10.0, -17.0)
+    assert p.spot(4).0 == 10500
+    p.tool("undo")
+    // Shift after the press: before it, it adds to what is selected.
+    p.at(ui.engine.EV_DOWN, r.x + 60.0, r.y + 10.0)
+    p.send(ui.engine.EV_MOVE, 2, ((r.x + 43.0) * 16.0).to_i32(), ((r.y + 10.0) * 16.0).to_i32())
+    assert p.spot(4).0 > 10500 && p.spot(4).0 < 10650 && p.app.snap.is_none()
+    p.at(ui.engine.EV_MOVE, r.x + 43.0, r.y + 11.0)
+    assert p.spot(4).0 == 10500 && p.app.snap is .Some(_)
+    p.at(ui.engine.EV_UP, r.x + 43.0, r.y + 11.0)
+    assert p.app.settings.snaps
+}
+
+test "a switch makes the main track close its gaps, as one step of the project" {
+    let p = open()
+    let part = p.app.tool_part("close-gaps")
+    assert part.held == "off" && part.sign == "close-gaps-off" && !part.hint.is_empty()
+    p.tool("close-gaps")
+    assert p.app.work.project.settings.ripples_main && p.app.tool_part("close-gaps").held == "on"
+    p.press(clip(1, 1))
+    p.tool("delete")
+    assert p.spot(2).0 == 0
+    p.tool("undo")
+    assert p.spot(2).0 == 3000 && p.app.work.project.settings.ripples_main
+    p.tool("undo")
+    assert !p.app.work.project.settings.ripples_main && p.app.work.undo_label().is_none()
+}

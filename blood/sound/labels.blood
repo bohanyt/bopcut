@@ -20,6 +20,14 @@ priv fn titled(text: str) -> str {
     "${text[0..1].upper()}${text[1..]}"
 }
 
+/// What a band of the equalizer is called.
+priv fn band_label(name: str) -> str {
+    match name {
+        "low" => "Bass", "high" => "Treble", "mid1" => "Low middle", "mid2" => "The middle", "mid3" => "High middle"
+        "lowCut" => "Cut the lows", _ => "Cut the highs"
+    }
+}
+
 /// What a setting of an effect is called.
 priv fn knob_label(effect: str, knob: str) -> str {
     match "$effect.$knob" {
@@ -147,6 +155,7 @@ priv fn words_known() -> Vec<Word> {
         word("Quiet is below", "Pelan itu di bawah"), word("Turned down by", "Dikecilkan"), word("Opens in", "Terbuka dalam"), word("Stays open for", "Tetap terbuka")
         word("Closes in", "Tertutup dalam"), word("Cut the lows", "Potong nada rendah"), word("Lows end at", "Nada rendah berakhir di")
         word("How steep the lows end", "Securam apa nada rendah berakhir"), word("Bass is below", "Bass itu di bawah"), word("More or less bass", "Tambah atau kurangi bass")
+        word("Bass", "Bass"), word("Treble", "Treble")
         word("Low middle at", "Tengah bawah di"), word("Low middle", "Tengah bawah"), word("How narrow the low middle", "Sempitnya tengah bawah")
         word("The middle at", "Tengah di"), word("The middle", "Tengah"), word("How narrow the middle", "Sempitnya tengah")
         word("High middle at", "Tengah atas di"), word("High middle", "Tengah atas"), word("How narrow the high middle", "Sempitnya tengah atas")

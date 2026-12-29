@@ -60,6 +60,7 @@ pub fn own_keys() -> Vec<Bind> {
         bind("nudge-back", ["alt+left"]), bind("nudge-on", ["alt+right"])
         bind("nudge-far-back", ["alt+shift+left"]), bind("nudge-far-on", ["alt+shift+right"])
         bind("zoom-in", ["="]), bind("zoom-out", ["-"]), bind("show-all", ["shift+z"])
+        bind("snap", ["n"]), bind("close-gaps", [])
         bind("select", []), bind("roll", []), bind("slip", []), bind("slide", [])
         bind("select-track", []), bind("select-after", []), bind("select-before", [])
     ]
@@ -71,13 +72,13 @@ pub fn style_keys(kind: Kind) -> Vec<Bind> {
         .Own => []
         .Premiere => [
             bind("split", ["ctrl+k"]), bind("show-all", ["\\"])
-            bind("paste-settings", ["ctrl+alt+v"])
+            bind("paste-settings", ["ctrl+alt+v"]), bind("snap", ["s"])
             bind("select", ["v"]), bind("roll", ["n"]), bind("slip", ["y"]), bind("slide", ["u"])
         ]
         .AfterEffects => [bind("split", ["ctrl+shift+d"])]
         .Resolve => [bind("split", ["ctrl+b", "ctrl+\\"]), bind("nudge-back", [","]), bind("nudge-on", ["."])]
         .Filmora => [bind("split", ["ctrl+b"]), bind("delete-left", ["alt+["]), bind("delete-right", ["alt+]"])]
-        .CapCut => [bind("split", ["ctrl+b"]), bind("delete-left", ["q"]), bind("delete-right", ["w"])]
+        .CapCut => [bind("split", ["ctrl+b"]), bind("delete-left", ["q"]), bind("delete-right", ["w"]), bind("close-gaps", ["p"])]
     }
 }
 
@@ -256,6 +257,7 @@ pub fn tool_name(tool: str) -> str {
         "nudge-back" => "Move back one frame", "nudge-on" => "Move on one frame"
         "nudge-far-back" => "Move back five frames", "nudge-far-on" => "Move on five frames"
         "zoom-in" => "Zoom in", "zoom-out" => "Zoom out", "show-all" => "Show all"
+        "snap" => "Snapping", "close-gaps" => "Close gaps"
         "select" => "Select", "roll" => "Roll the cut", "slip" => "Slip the content", "slide" => "Slide the clip"
         "select-track" => "Select track", "select-after" => "Select from playhead", "select-before" => "Select up to playhead"
         _ => tool.clone()

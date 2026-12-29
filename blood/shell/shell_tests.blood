@@ -24,6 +24,14 @@ test "every style has the places and the tools it needs" {
         assert st.upper.any({ place => place == .Settings })
         // Every tool of the bar is one of the list of keys, or room, or what only the bar has.
         let known = own_keys()
+        assert st.corner.all({ tool => known.any({ b => b.tool == tool }) })
+        // Both switches are in every style, once.
+        for tool in ["snap", "close-gaps"] {
+            let places: u64 = 0
+            for one in st.bar { if one == tool { places += 1 } }
+            for one in st.corner { if one == tool { places += 1 } }
+            assert places == 1
+        }
         for tool in st.bar {
             assert tool == "|" || tool == "~" || tool == "time" || known.any({ b => b.tool == tool })
         }
@@ -197,6 +205,15 @@ test "the settings come back as they were kept, and nonsense gives the first one
     let mine = Settings { kind: .CapCut, tongue: .Indonesian, dragged: Dragged { upper: 0.5, bin: 0.25, settings: 0.0 }, changes: give(Changes.none(), .CapCut, "note", "n")? }
     assert read_settings(mine.text()) == mine
     assert read_settings("") == Settings {} && read_settings("{\"style\":3}") == Settings {}
+    // What an earlier version kept says nothing of snapping: it is on.
+    let earlier = read_settings("{\"style\":\"capcut\",\"lang\":\"id\",\"upper\":0,\"bin\":0,\"settings\":0,\"given\":[],\"taken\":[]}")
+    assert earlier.kind == .CapCut && earlier.snaps && earlier.wordless.is_empty()
+    let calm = Settings { snaps: false }
+    calm.turn_words("t1")
+    calm.turn_words("t2")
+    assert read_settings(calm.text()) == calm && calm.wordless == ["t1", "t2"]
+    calm.turn_words("t1")
+    assert calm.wordless == ["t2"]
     // A size out of its limits is as if it was never dragged.
     let odd = Settings { dragged: Dragged { upper: 7.0, bin: 0.01, settings: 0.3 } }
     assert read_settings(odd.text()).dragged == Dragged { upper: 0.0, bin: 0.0, settings: 0.3 }

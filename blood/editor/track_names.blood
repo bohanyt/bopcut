@@ -4,7 +4,11 @@ namespace editor
 fn draw_names(s: Editor, mut v: ui.View<Msg>) {
     let th = s.theme
     v.col("side", ui.Box { w: px(th.side_w), h: .Fill }) { mut v =>
-        v.spacer_styled("corner", .Fill, px(th.ruler_h), v.style(ui.Style { bg: .Some(rgb(th.ruler)) }))
+        if s.style.stands.corner.is_empty() {
+            v.spacer_styled("corner", .Fill, px(th.ruler_h), v.style(ui.Style { bg: .Some(rgb(th.ruler)) }))
+        } else {
+            v.surface("corner", CORNER_SLOT, .Fill, px(th.ruler_h))
+        }
         v.stack("names", ui.Box { h: px(s.tracks_h()), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             // For the wheel and the menu. `decorative` on the box itself would hide the buttons in it as well.
             v.rect("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
