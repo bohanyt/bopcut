@@ -257,7 +257,7 @@ export function showPageChrome(surface, player, recordKey) {
 		settingsPanel.drawTiles();
 		drawOver();
 		drawPose();
-		handles.draw(state, slot(PREVIEW_SLOT));
+		handles.draw(state, slot(PREVIEW_SLOT), corner);
 	});
 }
 

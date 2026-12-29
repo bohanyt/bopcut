@@ -107,8 +107,13 @@ export default async function (computer, check, { steps }) {
 		await page.wait(250);
 		const [left, top] = await box("#bin .tile");
 		const { clips } = await page.report();
+		await tab.evaluate(() => {
+			window.heard = [];
+			for (const name of ["pointerdown", "pointerup", "pointercancel", "contextmenu", "dragstart", "click", "toggle"]) window.addEventListener(name, ({ target }) => heard.push(`${name} ${target.id || target.className || target.localName}`), true);
+		});
 		await hand.hold(left + 30, top + 24, 650);
 		await page.wait(300);
+		if (!(await box("#tile-menu"))) throw Error(`no menu after ${await tab.evaluate(() => heard.join(", "))}`);
 		await fits("#tile-menu");
 		await page.look("menu-of-a-file");
 		// A press beside it shuts it and is no press on what is there.

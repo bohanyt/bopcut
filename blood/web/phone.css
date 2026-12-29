@@ -83,6 +83,9 @@ body.fingers {
 .fingers #handles .turner { stroke: none; }
 .fingers #handles .turner circle { stroke: transparent; stroke-width: 18; }
 
+/* What was pressed last keeps no hover: no pointer is there any more. */
+.fingers :is(#player, #sheet) button:hover:not(:active), .fingers #head button.signed:hover:not(:active) { background: none; }
+
 /* A phone ------------------------------------------------------------------------------------------ */
 
 .phone .more-tabs { display: none; }
@@ -203,4 +206,8 @@ body.fingers {
 .phone #waiting { right: 8px !important; left: 8px; width: auto; max-width: none; max-height: 60dvh; }
 .phone :is(#small, #away, .coming) { width: calc(100vw - 16px); max-width: none; }
 .phone .aside { border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; }
+/* The card of a file has its time beside its name: under the strip are its buttons. */
+.phone :is(#trimmer, #halves, #model-view) footer { flex-wrap: wrap; padding: 6px 12px; }
+.phone #trimmer h2 { padding-right: 140px; }
+.phone #trimmer footer .time:not(.time ~ .time) { position: absolute; top: 0; right: 56px; line-height: 46px; }
 .phone #tile-name { inset: calc(var(--above) + 56px) 12px auto 12px !important; width: auto !important; }

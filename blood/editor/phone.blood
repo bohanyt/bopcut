@@ -24,12 +24,15 @@ const BESIDE: str = "beside "
 /// lying on its side.
 fn Editor.take_in_hands(mut s: Editor, fingers: bool, phone: bool, sideways: bool) {
     if s.fingers == fingers && s.phone == phone && s.sideways == sideways { return }
+    let first = s.fingers != fingers
     s.fingers = fingers
     s.phone = phone
     s.sideways = sideways
     if !phone { s.drawer = .Shut }
     let same = s.settings.clone()
     s.settle_in(move same)
+    // A window opens its project before it hears of hands: how much fits was reckoned without them.
+    if first { s.zoom = s.zoom_that_fits(0.95) }
 }
 
 // The sheet ---------------------------------------------------------------------------------------
@@ -47,12 +50,13 @@ fn Editor.picked_ids(s: Editor) -> Vec<str> {
 }
 
 /// After every message: the settings go with what they were about, and the bin when something of it was put in. A new
-/// text shows its settings at once, as its words are still to be typed.
+/// text shows its settings at once, as its words are still to be typed, and so does a new note.
 fn Editor.mind_drawer(mut s: Editor) {
     match s.drawer {
         .Shut => {}
         .Settings => { if s.picked.is_empty() && s.noted.is_none() { s.drawer = .Shut } }
         .Bin => {
+            if s.noted.is_some() { s.drawer = .Settings; return }
             let now = s.picked_ids()
             if now.is_empty() || now == s.drawer_for { return }
             let writes = if s.only_picked() is .Some(c) { c.content is .Text(_) } else { false }

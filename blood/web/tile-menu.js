@@ -29,8 +29,11 @@ export function tileMenus(bin) {
 	};
 	bin.addEventListener("contextmenu", (event) => {
 		event.preventDefault();
-		if (!finger) open(event);
+		// The browser's own long press.
+		if (finger) finger.isLong = true;
+		else open(event);
 	});
+	bin.addEventListener("dragstart", (event) => finger && event.preventDefault(), true);
 
 	// A finger that lies still on a tile opens it, once it is lifted: a menu that is there before goes with that.
 	let finger = null;
@@ -49,14 +52,15 @@ export function tileMenus(bin) {
 		finger = mine;
 	});
 	bin.addEventListener("pointermove", (event) => finger && Math.hypot(event.clientX - finger.x, event.clientY - finger.y) > 10 && forget());
-	bin.addEventListener("pointercancel", forget);
-	bin.addEventListener("pointerup", (event) => {
-		const isLong = finger?.isLong;
-		forget();
-		if (!isLong) return;
-		quietUntil = performance.now() + 400;
-		setTimeout(() => open(event));
-	});
+	// Some browsers take the finger away once it lay still for long.
+	for (const over of ["pointerup", "pointercancel"])
+		bin.addEventListener(over, (event) => {
+			const isLong = finger?.isLong;
+			forget();
+			if (!isLong) return;
+			quietUntil = performance.now() + 400;
+			setTimeout(() => open(event));
+		});
 	// Neither is that finger a press on the tile, nor one that shut the menu.
 	let quietUntil = 0;
 	menu.addEventListener("toggle", ({ newState }) => newState === "closed" && (quietUntil = performance.now() + 300));

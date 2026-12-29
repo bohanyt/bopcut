@@ -114,6 +114,9 @@ export async function editByTouch(page, check, as, isDrawn = false) {
 		await page.look(`${as}-part-of-a-file`);
 		const card = (await at("#trimmer"))["#trimmer"];
 		if (card[0] < 0 || card[1] < 0 || card[2] > size[0] || card[3] > player[3] + 1) throw Error(`the opened file is at ${card}`);
+		// Its last button is not beyond the edge.
+		const [x, y] = await hand.where("#trimmer footer button.go");
+		if (x > size[0] - 20 || y > card[3]) throw Error(`the button that adds it is at ${x}, ${y}`);
 		await hand.press("#trimmer header button.signed");
 		await page.wait(200);
 		equal((await at("#trimmer"))["#trimmer"], null, "the opened file, after its button");
@@ -165,7 +168,7 @@ export async function editByTouch(page, check, as, isDrawn = false) {
 	});
 
 	await check("the sheet goes with a swipe down, a press beside it and its button, and changes nothing", async () => {
-		const { revision } = await page.report();
+		const { revision, opened } = await page.report();
 		const grip = async () => {
 			const [left, top, right] = (await at("#sheet"))["#sheet"];
 			return [(left + right) / 2, top + 9];
@@ -196,7 +199,7 @@ export async function editByTouch(page, check, as, isDrawn = false) {
 		await press("sheet", "close");
 		equal(await isOpen(), false, "open after its button");
 		equal((await page.report()).revision, revision, "steps");
-		equal((await page.report()).opened > 0, true, "the project is still open");
+		equal((await page.report()).opened, opened, "projects that were opened");
 	});
 
 	await check("a text can be added and written, and its field stays above the keyboard", async () => {
@@ -287,7 +290,9 @@ export async function editByTouch(page, check, as, isDrawn = false) {
 				document.body.style.setProperty("--below", `${bottom}px`);
 			}, EDGES);
 		await page.wait(300);
-		const { "#head": head, "#bar": bar } = await at("#head", "#bar");
+		const { "#head": head, "#bar": bar, "#preview": preview, "#handles": handles } = await at("#head", "#bar", "#preview", "#handles");
+		// The handles lie over the preview with a margin.
+		equal(Math.round(handles[1] + 7), Math.round(preview[1]), "top of what is held in the picture");
 		const { height } = tab.viewportSize();
 		equal(Math.round(head[1]), EDGES.top, "top of the header");
 		equal(Math.round(bar[3]), height - EDGES.bottom, "end of the row at the bottom");
@@ -398,12 +403,12 @@ async function fingersOnTracks(page, check) {
 		const end = before.x + before.width;
 		const { clips } = await report();
 		// Beside the clip, not on it.
-		await pull([end + 16, before.y + 20], [end - 24, before.y + 20], { ends: "cancel" });
+		await pull([end + 14, before.y + 20], [end - 4, before.y + 20], { ends: "cancel" });
 		equal((await phone.clip("Opening")).width, before.width, "width after a drag that was cut off");
 		await noSteps("after it");
-		await pull([end + 16, before.y + 20], [end - 24, before.y + 20]);
+		await pull([end + 14, before.y + 20], [end - 4, before.y + 20]);
 		const after = await phone.clip("Opening");
-		if (Math.abs(before.width - after.width - 40) > 3) throw Error(`${before.width} wide before, ${after.width} after a pull by 40`);
+		if (Math.abs(before.width - after.width - 18) > 3) throw Error(`${before.width} wide before, ${after.width} after a pull by 18`);
 		equal((await report()).clips, clips, "clips");
 		await hand.press(key("player", "undo"));
 		equal((await phone.clip("Opening")).width, before.width, "width after undo");
