@@ -50,7 +50,7 @@ const setOff = (element, on) => {
 
 /**
  * Shows panels in `box`. `act` hears what a person does, `surface` gets the keys back. Answers
- * `{ show(feature, parts), refresh() }`; a panel without parts leaves the box empty.
+ * `{ show(feature, parts), refresh(), reveal(key) }`; a panel without parts leaves the box empty.
  */
 export function panelIn(box, surface, act) {
 	let of = "";
@@ -212,11 +212,23 @@ export function panelIn(box, surface, act) {
 		for (const { part, set } of shown) if (part) set?.(part);
 	}
 
+	/** Brings a part to the top of what can be seen, unfolded and out of what is folded. */
+	function reveal(key) {
+		const at = shown.findIndex(({ part }) => part?.key === key);
+		if (at < 0) return;
+		const outer = shown.slice(0, at + 1).findLast(({ part }) => part?.kind === "more" || part?.kind === "end");
+		if (outer?.part.kind === "more") {
+			unfold(of, outer.part.key);
+			outer.fold();
+		}
+		shown[at].element?.scrollIntoView({ block: "start" });
+	}
+
 	/** The pictures of tiles come one after the other, as those of the film strips do (film.js). */
 	function drawTiles() {
 		for (const { draw } of shown) draw?.();
 	}
-	return { show, refresh, drawTiles };
+	return { show, refresh, reveal, drawTiles };
 }
 
 /** What makes a part another element, and not the same one with other words. */

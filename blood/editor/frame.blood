@@ -36,7 +36,8 @@ fn Editor.fill(s: Editor, text: str, first: str) -> str { s.words.fill(text, fir
 fn Editor.fill_two(s: Editor, text: str, first: str, second: str) -> str { s.words.fill_two(text, first, second) }
 
 /// The first key of a tool, as a person reads it.
-fn Editor.key_of(s: Editor, tool: str) -> str { shell.shown_key(s.binds, tool) }
+/// On a phone there is none to name.
+fn Editor.key_of(s: Editor, tool: str) -> str { if s.phone { "" } else { shell.shown_key(s.binds, tool) } }
 
 // The rooms ---------------------------------------------------------------------------------------
 

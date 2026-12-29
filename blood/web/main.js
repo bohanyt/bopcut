@@ -15,6 +15,7 @@ import { drawWhole, loseGraphics, stats } from "./draw/renderer.js";
 import { acceptDrops } from "./drop.js";
 import "./clip-waves.js";
 import { filmsReady } from "./film.js";
+import { onHeld } from "./hands.js";
 import { fail, start } from "./ui/host.js";
 import { passKeys } from "./keys.js";
 import { hearPaste } from "./links.js";
@@ -62,6 +63,7 @@ const host = await start().catch((error) => {
 });
 hostedBy(host.send);
 await firstFrame;
+onHeld((held) => send({ kind: "hands", ...held }));
 /** For the checks: how long it took from the address to the first frame, in milliseconds. */
 const firstFrameAt = performance.now();
 

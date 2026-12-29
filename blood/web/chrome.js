@@ -20,6 +20,7 @@ import { showOverlays } from "./overlays.js";
 import { inStyle } from "./names.js";
 import { panelIn } from "./panel.js";
 import { showHandles } from "./handles.js";
+import { pullSheet } from "./sheet.js";
 import { drawPose } from "./posing.js";
 import { rulesDialog } from "./rules.js";
 import { storageDialog } from "./storage.js";
@@ -54,6 +55,7 @@ const NOW = "now";
  */
 const ROOMS = [
 	["header", "header", null],
+	["sheet", "div", null],
 	["tabs", "div", "tablist"],
 	["bin", "div", "tabpanel"],
 	["stage", "div", null],
@@ -129,7 +131,11 @@ export function showPageChrome(surface, player, recordKey) {
 	const showDialog = modal(dialog);
 	let seen = -1;
 	let asked = null;
+	/** What lies over the timeline of a phone: "bin", "settings" or nothing. */
+	let drawer = "";
+	pullSheet(["sheet", "tabs", "title"].map(boxOf), () => drawer !== "", () => press("sheet", "close"));
 	function show(laid) {
+		drawer = laid.drawer;
 		setLook(laid.look);
 		if (document.documentElement.lang !== laid.lang) {
 			document.documentElement.lang = laid.lang;
@@ -157,7 +163,10 @@ export function showPageChrome(surface, player, recordKey) {
 		document.body.dataset.hand = laid.hand;
 		document.body.classList.toggle("plain-numbers", laid.plain_numbers);
 		bar.ariaOrientation = laid.upright ? "vertical" : null;
+		const first = bar.firstElementChild?.dataset.key;
 		showBar(laid.bar);
+		// Another row, for another thing that is selected: from its beginning.
+		if (laid.phone && bar.firstElementChild?.dataset.key !== first) bar.scrollLeft = 0;
 		showPath(laid.path);
 		showDetails(laid.details);
 		selectedNow(laid.details.find(({ kind }) => kind === "field")?.key ?? null);
@@ -172,6 +181,9 @@ export function showPageChrome(surface, player, recordKey) {
 			);
 			field?.focus({ preventScroll: true });
 			field?.setSelectionRange(field.value.length, field.value.length);
+			// Or for a part of a panel. Its room is there after this frame.
+			const part = /^part (.*)$/s.exec(laid.focus)?.[1];
+			if (part) requestAnimationFrame(() => (drawer === "bin" ? binPanel : settingsPanel).reveal(part));
 		}
 		asked = laid.asked;
 	}
@@ -378,6 +390,12 @@ function build({ kind, side, sign: drawn }) {
 	}
 	const button = make("button", { type: "button" });
 	if (kind === "tab") button.role = "tab";
+	// A drawing over its name, for a finger.
+	if (kind === "large") {
+		button.className = "large";
+		button.append(sign(drawn) ?? make("span"), make("span", { className: "label" }));
+		return button;
+	}
 	// A drawing in place of the words, which are its tip then.
 	if (drawn && sign(drawn)) {
 		button.className = "signed";
@@ -439,7 +457,11 @@ function fill(box, parts, role) {
 			const keys = side || null;
 			if (element.ariaKeyShortcuts !== keys) element.ariaKeyShortcuts = keys;
 		} else {
-			const text = kind === "button" || kind === "tab" ? element.firstChild : element;
+			if (kind === "large" && element.dataset.sign !== drawn) {
+				element.dataset.sign = drawn;
+				element.firstChild.replaceWith(sign(drawn) ?? make("span"));
+			}
+			const text = kind === "large" ? element.lastChild : kind === "button" || kind === "tab" ? element.firstChild : element;
 			if (text.textContent !== label) text.textContent = label;
 		}
 		if (kind === "text" || kind === "mark") {
@@ -458,7 +480,7 @@ function fill(box, parts, role) {
 			if (element.tabIndex !== (open ? 0 : -1)) element.tabIndex = open ? 0 : -1;
 			return;
 		}
-		if (!signed && side && side !== NOW && element.lastChild.textContent !== side)
+		if (kind === "button" && !signed && side && side !== NOW && element.lastChild.textContent !== side)
 			element.lastChild.textContent = side;
 		const name = says || (signed ? label : null);
 		if (element.ariaLabel !== name) element.ariaLabel = name;

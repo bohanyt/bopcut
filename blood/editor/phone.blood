@@ -192,11 +192,12 @@ priv fn sign_of(feature: str) -> str {
 
 /// What a large button sends.
 fn Editor.foot_msg(s: Editor, key: str) -> Option<Msg> {
-    if std.text.strip_prefix(key, OPENS) is .Some(feature) {
+    if key.starts_with(OPENS) {
+        let feature = std.text.strip_prefix(key, OPENS) ?? ""
         let k = shell.tabs_in(s.settings.kind, .Bin).find_index({ t => t.feature == feature })?
         return .Some(Msg.OpenTab(k))
     }
-    if std.text.strip_prefix(key, BESIDE) is .Some(feature) { return .Some(Msg.OpenSettings(feature.clone())) }
+    if key.starts_with(BESIDE) { return .Some(Msg.OpenSettings(std.text.strip_prefix(key, BESIDE) ?? "")) }
     match key {
         "leave" => .Some(Msg.Deselect)
         "note text" => .Some(Msg.OpenPart { place: .Settings, feature: "", part: "" })
