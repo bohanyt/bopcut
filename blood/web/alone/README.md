@@ -25,7 +25,7 @@ With a server none of this is loaded. `main.js` asks two things: the address nam
 
 - **A save** is a new file each time, `save-12`: a sum, a line about the project, the list of its files, its text. The one before it goes only when the new one is on the disk, and one of the older ones always stays. A save that was cut off is known by its length and its sum; the one before it opens, and that is said.
 - **When:** half a second after the last change, and at the latest five seconds after the first. Never during a drag. At once when the page is hidden. To read a long project takes time from the page, so the waits are 50 and 200 times as long as that: a fiftieth of the time at most.
-- **The page goes** (reload, close) before that: the project goes to localStorage at once, and the next page puts it into the store (`late.js`). That page is often there before the old one has let go of the project, so it waits two seconds for it, and what was put aside goes only when the store has it or something newer. When it is too large for that, or a file is still being copied, the browser asks before it closes.
+- **The page goes** (reload, close) before that: the project goes to localStorage at once, and the next page puts it into the store (`late.js`). That page is often there before the old one has let go of the project, so it waits two seconds for it, and what was put aside goes only when the store has it or something newer. It is read before the interface ends the editor, which happens with the same event, and the store never takes an empty text in place of a project. When it is too large for that, or a file is still being copied, the browser asks before it closes.
 - **A file** is copied as soon as it comes in, one after another. Until it is whole it is missing after a reload. The same file, imported again, takes its place.
 - **`navigator.storage.persist()`** is asked with the first change. With a no the browser may clear the projects away when the disk gets full, and the words beside the list say so.
 - **Two tabs:** a Web Lock per project, held by the worker as long as the tab lives. The second tab says that the project is open elsewhere.
@@ -40,6 +40,7 @@ With a server none of this is loaded. `main.js` asks two things: the address nam
 | What the page asks of the worker reaches the store as it was meant | `tests/worker.test.mjs` |
 | A new person on the website; fonts; the picture in the list | `check/subjects/visitor.mjs` |
 | A file of 1 GB: how long, what is said, and the browser dying before it is whole | `check/subjects/large.mjs` |
+| Saving in Firefox | `check/subjects/firefox.mjs` |
 | List, other name, delete that asks, file there and back, links | `check/subjects/kept-list.mjs` |
 | The file opens in the installed version, and its files open here | `tests/bundle.test.mjs` with `CORE_WASM`, and `kept-list` |
 
@@ -57,6 +58,11 @@ What needs the editor's own server says "… in the installed version" and start
 - A video that was still being copied then. The project has its place, and the page says which file to import again.
 - Everything, when the person clears the browser's data, when a private window closes, or when a browser that gave no promise clears up a full disk. The page can't stop that, and can't know whether its window is a private one: Chrome doesn't say. So the words are there for everybody, with the first file and beside the list.
 - Undo does not go back past a reload.
+
+## A large file, and Firefox
+
+- **A video of 1.04 GB** on a machine of GitHub: safe after 5 to 7 seconds from the first page, which counts and then opens the editor; safe after 8 to 9 seconds in the editor, where it can be used at once and a card counts. The project is open again a quarter of a second after a reload.
+- **Firefox 144** (Linux, without a graphics card): all of the saving works, with the reload right after an edit, the closed browser and the second tab. There is no WebGPU in it, so texts and effects don't show and there is no export; the page says that over the preview. Not tried: project files, a full disk, Firefox on Windows, Safari.
 
 ## Fonts and pictures
 

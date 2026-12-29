@@ -122,6 +122,8 @@ export default async function (_, check) {
 		// The window of the browser itself can't be pressed by a check: a place in the browser's own files stands for it.
 		await tab.evaluate(() => (window.showSaveFilePicker = async () => (await navigator.storage.getDirectory()).getFileHandle("trip.mp4", { create: true })));
 		await page.press("Export again", "#export");
+		// Smaller: without a graphics card the full size takes a minute and a half.
+		await tab.locator('#export select[aria-label="Size"]').selectOption("540");
 		await page.until(() => /^About/.test(document.querySelector("#export footer .line")?.textContent), "the plan", 40000);
 		await tab.locator("#export .go").click();
 		await page.until(() => /^Done: trip\.mp4, .+, in the folder you chose/.test(document.querySelector("#export footer .line").textContent), "where it is", 120000);
