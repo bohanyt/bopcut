@@ -189,7 +189,7 @@ test "a shape that goes on after its clip stays where the thing was last" {
         let _ = zoom(mut c, line)
         assert box_pictured(c, "b", 1.0) == "108 -243 324 -194"
         // After the clip, while the layer plays, and after both.
-        for time in [2.9, 3.5, 4.5, 7.0] { assert box_pictured(c, "b", time) == last }
+        for time in [2.9f64, 3.5, 4.5, 7.0] { assert box_pictured(c, "b", time) == last }
     }
 }
 
@@ -210,7 +210,8 @@ test "of a split clip the piece that plays says whether a zoom layer lies over i
     let c = project.Client.alone(film)
     let _ = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"start":4,"duration":5,"id":"b"}"#)
     let link = clip(c, "b").links.attached ?? return assert false
-    for to in [["take", "take-2"], ["take-2", "take"]] {
+    let orders: Vec<Vec<str>> = [["take", "take-2"], ["take-2", "take"]]
+    for to in orders {
         let both = project.Attachment { to: to.clone(), ..link.clone() }
         assert (try c.run("both", [project.Edit.set_clip("s", "b", .Attached(.Some(both)))], .Strict)) is .Ok(_)
         if to[0] == "take" { let _ = zoom(mut c, r#"{"from":4,"seconds":3,"amount":200,"ease":0}"#) }
