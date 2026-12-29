@@ -11,10 +11,16 @@ priv fn add_emoji(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     for x in ["emoji", "start", "duration", "id", "scene"] { known.push(x.clone()) }
     let frame = frame_in(ask, p)?
     let shorter = std.f64.min(frame.width, frame.height)
-    let c = project.Clip { id: "", content: .Sticker { sticker: "emoji:${sign}", width: .Some(100.0), height: .Some(100.0) }, name: name_of(sign) }
+    let c = project.Clip { id: "", content: .Sticker { sticker: "emoji:${sign}", width: .Some(100.0), height: .Some(100.0) }, name: tile_name(sign, speaks_indonesian(ask)?) }
     let set = dress(ask, "sticker", mut c.params, known)?
     let body = Body { kind: "sticker", line: 0.0, outline: false, width: shorter / 3.0, height: shorter / 3.0, bend: .None }
     put_in(ask, p, move c, body, set, USUAL_TIME)?
+}
+
+/// Its name as on its tile. Only those with a tile have an Indonesian one.
+priv fn tile_name(sign: str, indonesian: bool) -> str {
+    if indonesian { for x in FIRST_SIGNS { if signs_for(x.0) is .Some(own) { if own == sign { return x.1.clone() } } } }
+    name_of(sign)
 }
 
 /// The sign a word means, or the sign itself.

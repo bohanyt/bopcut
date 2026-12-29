@@ -7,7 +7,7 @@ export const seconds = 240;
 
 /** These are said the same way: words of the trade, and names. */
 const SAME = [
-	...["Media", "Reset", "Volume", "Filter", "Chroma key", "LUT", "Preset", "Camera shake", "Motion blur", "Font"],
+	...["Media", "Reset", "Volume", "Filter", "Chroma key", "LUT", "Preset", "Emoji", "Camera shake", "Motion blur", "Font"],
 	...["Retro", "Noir", "VHS", "Blur", "Grain", "Glow", "Zoom", "Vignette", "Crossfade", "Flash", "Whip", "Cross zoom", "Glitch"],
 	...["bopcut", "Premiere Pro", "After Effects", "DaVinci Resolve", "Filmora", "CapCut"],
 ];

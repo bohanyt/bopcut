@@ -3,6 +3,7 @@
 // in panel.css. What a person does goes back as `act({ does, key, text, held })`.
 import { curvePart, rampsPart } from "./curve.js";
 import { wake } from "./bridge.js";
+import { startDrawing, stopDrawing } from "./drawing.js";
 import { toEditor, typesIn } from "./keys.js";
 import { openHalves } from "./halves.js";
 import { heard, listen } from "./listen.js";
@@ -13,6 +14,7 @@ import { placeOf } from "./placed.js";
 import { slid, stepAt } from "./scale.js";
 import { sign } from "./signs.js";
 import { downPart } from "./sound/down.js";
+import { paintShape } from "./tile-shapes.js";
 import { tried } from "./tried.js";
 import { isWatched, watch } from "./watch.js";
 import { say } from "./words.js";
@@ -20,7 +22,7 @@ import { say } from "./words.js";
 /** What a dragged tile carries. */
 export const TILE = "application/x-editor-tile";
 /** Parts of these kinds that follow each other share a box. */
-const TOGETHER = { button: "buttons", sample: "samples", tile: "tiles" };
+const TOGETHER = { button: "buttons", draw: "draws", sample: "samples", tile: "tiles" };
 /** A number is taken along with the pointer after this many points; less is a press. */
 const PULL = 3;
 
@@ -565,6 +567,24 @@ const KINDS = {
 			draw: () => setOff(element, part.on !== false && !!placeOf(part.clip)),
 		};
 	},
+	/** One drag over the preview draws it. */
+	draw({ key, shape }, { settle }) {
+		const label = make("span", { className: "label" });
+		const element = make("button", { type: "button", className: "drawn", ariaPressed: "false" }, sign(`draw-${shape}`), label);
+		element.addEventListener("click", () => {
+			if (element.ariaDisabled === "true") return;
+			if (element.ariaPressed === "true") return stopDrawing();
+			element.ariaPressed = "true";
+			startDrawing({ element, shape, done: (text) => settle(key, text), ends: () => (element.ariaPressed = "false") });
+		});
+		return {
+			element,
+			set({ label: text, on }) {
+				setText(label, text);
+				setOff(element, on);
+			},
+		};
+	},
 	/** The box and the side are chosen over the preview. */
 	face({ key }, { settle }) {
 		const element = make("button", { type: "button", className: "pick", ariaPressed: "false" });
@@ -766,8 +786,8 @@ const watcher = new IntersectionObserver((seen) => {
 });
 
 /** `twice` is the key that a double press gives in place of its own. */
-function tile({ key, twice = key, media: id, drag, draws }, { press }, feature) {
-	const picture = make("canvas", { width: 128, height: 72 });
+function tile({ key, twice = key, media: id, drag, draws, shape, letters }, { press }, feature) {
+	const picture = make("canvas", shape ? { width: 256, height: 144 } : { width: 128, height: 72 });
 	const corner = make("span", { className: "side" });
 	const add = make("span", { className: "add" }, sign("add"));
 	const name = make("span", { className: "label" });
@@ -781,18 +801,23 @@ function tile({ key, twice = key, media: id, drag, draws }, { press }, feature) 
 		face.querySelector("svg.kind")?.remove();
 		picture.getContext("2d").drawImage(found, 0, 0, picture.width, picture.height);
 	};
-	if (!id && drag && !draws) watcher.observe(element);
+	/** What a press on it does is tried on a picture, where nothing else shows it. */
+	const isTried = !id && drag && !draws && !shape && !letters;
+	if (isTried) watcher.observe(element);
+	if (letters) face.prepend(make("span", { className: "letters emoji", textContent: letters }));
 	const does = (which = key) => element.ariaDisabled === "true" || press(which);
 	// A folder opens with one press. The second of a double press would fall on what is in it.
 	const opens = !!draws && !drag;
 	element.classList.toggle("opens", opens);
+	// So is a shape or an emoji added with one, as a text is: there is nothing to look at first.
+	const once = opens || !!shape || !!letters;
 	element.addEventListener("click", (event) => {
-		if (opens) return void (event.detail < 2 && does());
+		if (once) return void (event.detail < 2 && does());
 		// The plus, or the keyboard. A plain press only takes hold of the tile.
 		if (event.detail === 0 || event.target.closest(".add")) does();
 		else if (source()) listen(source());
 	});
-	element.addEventListener("dblclick", (event) => opens || event.target.closest(".add") || does(twice));
+	element.addEventListener("dblclick", (event) => once || event.target.closest(".add") || does(twice));
 	element.draggable = !!drag;
 	element.addEventListener("dragstart", (event) => {
 		event.dataTransfer.setData(TILE, JSON.stringify({ feature, key }));
@@ -811,10 +836,15 @@ function tile({ key, twice = key, media: id, drag, draws }, { press }, feature) 
 			setOff(element, on);
 		},
 		draw() {
+			if (letters) return;
+			if (shape) {
+				if (!drawn && paintShape(picture, shape)) drawn = "shape";
+				return;
+			}
 			const file = media.get(id);
 			const film = file?.film;
 			if (!film?.count) {
-				const found = !id && drag && !draws && !sound && (inView.has(element) || drawn === "tried") ? tried(feature, key) : null;
+				const found = isTried && !sound && (inView.has(element) || drawn === "tried") ? tried(feature, key) : null;
 				if (found) {
 					if (drawn !== "tried") show(found);
 					drawn = "tried";

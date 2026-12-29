@@ -39,8 +39,15 @@ let drag = null;
 
 const isShown = (element) => element.isConnected && element.getClientRects().length > 0;
 
+/** Whether something else covers the preview, as while a shape is drawn there (drawing.js). */
+let covered = false;
+export function cover(now) {
+	covered = now;
+	drawOver();
+}
+
 /** Whether a panel has something over the preview: the handles stay away then. */
-export const isBusy = () => !!(picking ?? area);
+export const isBusy = () => covered || !!(picking ?? area);
 
 /** While a value of a panel is on its way, what is drawn is another size than the box around it knows. */
 let changing = false;
@@ -85,7 +92,7 @@ function layOver() {
 	if (area && !isShown(area.element)) area = null;
 	const one = picking ?? area;
 	const preview = one && document.getElementById("preview")?.getBoundingClientRect();
-	const place = preview?.width > 0 ? placeOf(one.clip) : null;
+	const place = preview?.width > 0 && !covered ? placeOf(one.clip) : null;
 	layer.style.display = place ? "" : "none";
 	if (!place) return;
 	if (!layer.isConnected) document.body.append(layer);

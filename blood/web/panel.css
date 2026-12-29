@@ -204,6 +204,15 @@
 .panel button.pick svg { width: 15px; height: 15px; }
 .panel button.pick[aria-pressed="true"] { background: var(--accent); color: #fff; }
 
+/* What is drawn straight over the preview. */
+.panel .draws { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.panel button.drawn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 48px; min-width: 0; padding: 0 2px; background: var(--button); font: 500 var(--quiet-text) system-ui, sans-serif; }
+.panel button.drawn:hover { background: var(--button-hover); }
+.panel button.drawn[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.panel button.drawn svg { width: 16px; height: 16px; }
+.panel button.drawn .label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container (width < 290px) { .panel .draws { grid-template-columns: repeat(2, minmax(0, 1fr)); } .panel button.drawn { flex-direction: row; gap: 7px; height: 30px; } }
+
 .panel .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px 8px; }
 .panel button.tile { display: block; height: auto; min-width: 0; padding: 0; background: none; text-align: start; cursor: grab; }
 .panel button.tile:hover { background: none; }
@@ -212,6 +221,8 @@
 .panel .face { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius); background: var(--field); color: var(--quiet); }
 .panel .face canvas { grid-area: 1 / 1; width: 100%; height: 100%; }
 .panel .face .letters { grid-area: 1 / 1; color: var(--ink); font-size: 26px; line-height: 1; }
+/* The fonts that sources/emoji.js draws with: else a letter font can have some of the faces, in one colour. */
+.panel .face .letters.emoji { font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif; font-size: 34px; }
 .panel .face svg.kind { grid-area: 1 / 1; width: 22px; height: 22px; }
 .panel .face .side { position: absolute; right: 4px; bottom: 4px; padding: 0 4px; border-radius: 3px; background: rgb(0 0 0 / 0.62); color: #fff; font: 400 10px/15px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .panel .face .add { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #fff; opacity: 0; cursor: pointer; }

@@ -33,6 +33,7 @@ priv fn wanted_by(message: str) -> Vec<str> {
         "place.turn" => ["files", "sizes", "areas"],
         "place.typed" => ["files", "sizes", "areas"],
         "scenes.press" => ["now", "files"],
+        "shapes.typed" => ["files", "sizes", "areas"],
         "sound.drop" => ["media", "finding"],
         "sound.panel" => ["media", "recorder", "finding", "dry"],
         "sound.press" => ["media", "recorder", "finding", "dry"],

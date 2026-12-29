@@ -149,9 +149,11 @@ export class Models {
 		return this.state(id);
 	}
 
-	/** Waits until the download that runs has ended. Fails as it does. */
+	/** Waits until the download that runs has ended. Fails as it does, also when it had ended before. */
 	async whole(id) {
 		await this.#running.get(id)?.done;
+		const why = this.failures.get(id);
+		if (why) throw why;
 	}
 
 	/** Ends a download. What came stays for the next time. */
@@ -184,14 +186,15 @@ export class Models {
 		running.done = (async () => {
 			try {
 				for (const file of model.files) if (!(await this.file(id, file.name))) await this.#bring(new URL(file.name, model.from), file, ending.signal, count);
+			} catch (error) {
+				this.failures.set(id, ending.signal.aborted ? null : error);
+				throw error;
 			} finally {
 				this.#running.delete(id);
 			}
 		})();
 		// Whoever waits hears of it; nobody has to.
-		running.done.catch((error) => {
-			this.failures.set(id, ending.signal.aborted ? null : error);
-		});
+		running.done.catch(() => {});
 		this.failures.delete(id);
 		this.#running.set(id, running);
 	}
