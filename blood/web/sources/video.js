@@ -41,6 +41,9 @@ const REST_BYTES = 64 * 1024 * 1024;
 const bytesOf = ({ file }) => (AHEAD + WAITING + 2) * file.width * file.height * 1.5;
 /** So many files stay open that no clip shows now; the others are opened again when they come back. */
 const FILES = 6;
+/** Of so many clips that are gone a small copy of the last picture is kept, with this many pixels on its longer side. */
+const LAST = 32;
+const SMALL = 256;
 /** Bytes of a file kept in memory. */
 const CACHE = 24 * 1024 * 1024;
 const EPS = 1e-6;
@@ -78,18 +81,23 @@ export class Videos {
 	#follows = new Map();
 	#waits = new Set();
 	#pass = 0;
+	#small;
+	/** By the key of a decoder that was let go of the last picture it showed: `{ media, seconds, source }`, the newest at the end. */
+	#last = new Map();
 	/** "still", "jump" while the pointer is dragged along the timeline, or "play". Only light copies care. */
 	pace = "still";
 
 	/**
 	 * `address("media", name)` answers where a file is, `changed()` is called when a frame has arrived that the
-	 * last answer did not have. `exact`: see above. `without`: do as if the browser had no WebCodecs.
+	 * last answer did not have. `exact`: see above. `without`: do as if the browser had no WebCodecs. `small(source,
+	 * most, keep)` makes the copies `nearest` answers: see `small` of the player.
 	 */
-	constructor({ address, changed, exact = false, without = false } = {}) {
+	constructor({ address, changed, exact = false, without = false, small = null } = {}) {
 		this.#address = address ?? (() => null);
 		this.#changed = changed ?? (() => {});
 		this.#exact = exact;
 		this.#without = without;
+		this.#small = exact ? null : small;
 	}
 
 	/** A frame of the timeline begins: a clip that is asked for twice in it gets two decoders. */
@@ -125,10 +133,51 @@ export class Videos {
 			if (isSpare(reader) && (spare > SPARE || bytes > (pictures ? SPARE_BYTES : REST_BYTES) || now - reader.asked > IDLE)) {
 				spare--;
 				bytes -= bytesOf(reader);
+				this.#remember(key, reader);
 				this.#let(reader);
 				this.#readers.delete(key);
 			}
 		return spare;
+	}
+
+	/** Keeps the last picture of a clip that is gone. It lies on the card already, and is copied there. */
+	#remember(key, { file, source, shown, last }) {
+		// One that was opened ahead and never asked for was not drawn: to send it there now would take time.
+		if (!this.#small || !source.image || last === null) return;
+		const before = this.#last.get(key);
+		const copy = this.#small(source, SMALL, before?.source ?? null);
+		if (!copy) return;
+		this.#last.delete(key);
+		this.#last.set(key, { media: file.name, seconds: shown, source: copy });
+		if (this.#last.size > LAST) this.#forgetLast(([oldest]) => oldest === this.#last.keys().next().value);
+	}
+
+	/** Lets go of the pictures of clips that are gone: those that `isIt([key, picture])` says, or all. */
+	#forgetLast(isIt = () => true) {
+		for (const one of [...this.#last].filter(isIt)) {
+			one[1].source.texture.destroy();
+			this.#last.delete(one[0]);
+		}
+	}
+
+	/** Another card draws from now on: what lay on the last one is gone. */
+	anew() {
+		this.#forgetLast();
+	}
+
+	/**
+	 * The picture of a file that is nearest to `ticks` of it, of those that are here already: what its other decoders
+	 * show, and what clips that are gone showed last. `{ source, seconds }` or null; nothing is decoded for it.
+	 */
+	nearest(media, ticks) {
+		const t = ticks / SECOND;
+		let best = null;
+		const look = (source, seconds) => {
+			if (!best || Math.abs(seconds - t) < Math.abs(best.seconds - t)) best = { source, seconds };
+		};
+		for (const { file, source, shown } of this.#readers.values()) if (file.name === media && source.image) look(source, shown);
+		for (const one of this.#last.values()) if (one.media === media) look(one.source, one.seconds);
+		return best;
 	}
 
 	/** Closes files no decoder reads, but for the few that were used last. */
@@ -337,6 +386,7 @@ export class Videos {
 	/** A file has other bytes, or is there now: it is opened again when it is asked for. */
 	forget(media) {
 		this.notes = this.notes.filter((n) => n.name !== media);
+		this.#forgetLast(([, one]) => one.media === media);
 		for (const [key, reader] of this.#readers)
 			if (reader.file.name === media) {
 				this.#let(reader);
@@ -404,6 +454,7 @@ export class Videos {
 	close() {
 		for (const reader of this.#readers.values()) this.#let(reader);
 		this.#readers.clear();
+		this.#forgetLast();
 		for (const file of this.#files.values()) file.input?.dispose();
 		this.#files.clear();
 	}

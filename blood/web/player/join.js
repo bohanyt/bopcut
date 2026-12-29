@@ -59,7 +59,9 @@ export class Join {
 	 *   layer(layer, frame)  for a layer of the reader: its `source`, `name`, `time`, `settings`, `typed`, `words` … say
 	 *                    what; `frame` is the frame of the reader it stands in. Where the frame does not say how large
 	 *                    the layer is, as for a text, the source says it: `size`, in pixels of that frame.
-	 *                    A source that says a size is drawn at that size in any case
+	 *                    A source that says a size is drawn at that size in any case. One that has `blur`, a list of
+	 *                    sources, is another one in the course of a motion blur: see README.md of `gpu`. With just one
+	 *                    in it the layer is in its place all that time, and is drawn once
 	 *   picture(picture) for a picture of a blurred background: `kind`, `name`, `time`
 	 *   space(frame, layer)  for a frame whose layers stand in one 3D space; `layer` is the compound clip it is, or null
 	 *   cutout(layer, settings, source)  for a layer with the effect `cutout`: `{ source, mask }`, its picture and what
@@ -207,7 +209,8 @@ export class Join {
 		this.#cut = mask;
 		layer.looks.length = 0;
 		layer.looks.push(this.#look(read.look));
-		for (const look of read.motion) layer.looks.push(this.#look(look));
+		// A picture that is blurred already, and stands still, is drawn once.
+		if (source?.blur?.length !== 1) for (const look of read.motion) layer.looks.push(this.#look(look));
 		return layer;
 	}
 

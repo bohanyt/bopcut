@@ -80,7 +80,9 @@ mask   = { kind, mode: "add" | "subtract" | "intersect", settings: { name: value
 | `{ color }` | one colour filling `size` |
 | `{ frame }` | another frame: a compound clip. It is drawn in its own shape, as large as the longer way `size` shows it on the target, and stretched to `size` when it is placed |
 
-and can also have `crop: [left, top, width, height]` as shares of the source, and `straight: true` for a texture whose colours are not multiplied.
+A source with `blur: [source, …]` looks another way in the course of the motion blur of its layer, as a 3D model that turns does: the looks from the second on show these in turn, each for an equal share of them.
+
+A source can also have `crop: [left, top, width, height]` as shares of the source, and `straight: true` for a texture whose colours are not multiplied.
 
 An `image` or `pixels` source is sent to the card when it is new and kept there. `slot` is any value that names the place it is kept in: a clip's id, so that each new frame of a video writes over the last one in the same texture. Without `slot` the object itself is the name. It is sent again when the object under a slot is another one, or `version` differs.
 

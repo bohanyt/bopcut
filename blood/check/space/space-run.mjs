@@ -346,6 +346,45 @@ try {
 		t.check(spun.share > 0.03 && stood.most <= 1, "and a model that turns, but not one that stands", `${(spun.share * 100).toFixed(1)} % differ, ${stood.most}`);
 	});
 
+	await part("models alone that turn", async () => {
+		const flat = { isFlat: true, seconds: 0.2, background: "#000000" };
+		const dices = (some, moves, animations) => [{ ...model("dice", "dice.glb", { motionBlur: some, ...moves }), animations }];
+		const spin = { rotationY: keys([0, 0], [0.5, 360]) };
+		const goes = { "transform.positionX": keys([0, -200], [0.5, 200]) };
+		const both = async (name, animations, more = {}) => {
+			await drawn(name, dices(false, {}, animations), { ...flat, isKept: false, ...more });
+			await drawn(`${name}-blurred`, dices(true, {}, animations), { ...flat, ...more });
+			return { ...(await apart(name, `${name}-blurred`)), drawn: await ask("drawn") };
+		};
+		const said = ({ share, most, drawn }) => `${(share * 100).toFixed(1)} % differ, by ${most} at most; drawn ${drawn} times`;
+		const spun = await both("alone-spins", spin);
+		t.check(spun.share > 0.01 && spun.most > 60 && spun.drawn > 8 && spun.drawn <= 32, "a model on a flat canvas that turns is blurred", said(spun));
+		const seen = await both("alone-camera", { cameraOrbit: keys([0, 0], [0.5, 360]) });
+		t.check(seen.share > 0.01 && seen.drawn > 8 && seen.drawn <= 32, "also when its own camera goes round it", said(seen));
+		const stood = await both("alone-stands", { rotationY: keys([0, 30], [0.5, 30]) });
+		t.check(stood.most <= 1 && stood.drawn === 1, "one that stands is drawn once, as without the blur", said(stood));
+		const gone = await both("alone-goes", goes);
+		t.check(gone.share > 0.01 && gone.drawn === 1, "one that only goes somewhere is drawn once too", said(gone));
+		const two = await both("alone-goes-and-spins", { ...spin, ...goes });
+		// Spread along its way, but about the same middle: at a place of its own for each moment.
+		await drawn("alone-spins-there", dices(true, { x: -40 }, spin), { ...flat, isKept: false });
+		const [here, there] = [await ask("lit", { name: "alone-goes-and-spins-blurred" }), await ask("lit", { name: "alone-spins-there" })];
+		t.check(two.drawn > 8 && two.drawn <= 32 && near(here.middle[0], there.middle[0], 2) && near(here.sum / there.sum, 1, 0.03) && wide(here) > wide(there) + 4, "and one that does both is spread along its way as it turns", `${said(two)}; middles ${here.middle[0].toFixed(1)} and ${there.middle[0].toFixed(1)}, light ${(here.sum / there.sum).toFixed(3)}, ${wide(here)} and ${wide(there)} wide`);
+		// The arm of the crane swings by the animation of its file.
+		const cranes = (some, more) => [model("crane", "crane.glb", { modelAnimationName: "swing", modelAnimationLoop: "loop", modelAnimationSpeed: 10, motionBlur: some, ...more })];
+		await drawn("alone-plays", cranes(false), { ...flat, isKept: false });
+		await drawn("alone-plays-blurred", cranes(true), flat);
+		const plays = { ...(await apart("alone-plays", "alone-plays-blurred")), drawn: await ask("drawn") };
+		t.check(plays.share > 0.002 && plays.drawn > 8 && plays.drawn <= 32, "and one that plays its own animation", said(plays));
+		await drawn("alone-still", cranes(true, { modelAnimation: "still" }), { ...flat, isKept: false });
+		t.check((await ask("drawn")) === 1, "which is drawn once while that stands still");
+		const text = (some) => [{ ...words("text", "3D", { "text3d.enabled": true, "text3d.depth": 40, fontSize: 40, motionBlur: some }), animations: { rotationY: keys([0, -60], [0.5, 140]) } }];
+		await drawn("alone-letters", text(false), { ...flat, isKept: false });
+		await drawn("alone-letters-blurred", text(true), flat);
+		const letters = { ...(await apart("alone-letters", "alone-letters-blurred")), drawn: await ask("drawn") };
+		t.check(letters.share > 0.005 && letters.drawn > 8 && letters.drawn <= 32, "a text in 3D that turns", said(letters));
+	});
+
 	await part("the same picture", async () => {
 		const clips = [
 			{ ...model("crane", "crane.glb", { modelAnimationName: "swing", modelAnimationLoop: "loop", y: 20 }), animations: { "transform.positionX": keys([0, -120], [4, 120]) } },

@@ -1,7 +1,7 @@
 // The files of the open project: where each one is, and how the interface knows it (`Media` in
 // editor/media.blood).
 import { wakeSoon } from "./bridge.js";
-import { filmOf } from "./film.js";
+import { filmOf, nearestOf } from "./film.js";
 
 /**
  * Where the film finds a file (sources/README.md). A sound of the library has its address for a name. While the list
@@ -13,6 +13,12 @@ export function addressOf(kind, name) {
 	const now = () => files.get(name)?.url ?? null;
 	if (lent.has(name)) return lent.get(name);
 	return now() ?? media.coming?.then(now) ?? null;
+}
+
+/** The small picture of a video that is nearest to a second of it, of those the timeline has shown (sources/README.md, "A video that is late"). */
+export function nearestTo(name, seconds) {
+	const file = files.get(name);
+	return file?.what === "video" ? nearestOf(file.film, seconds) : null;
 }
 
 /** Ticks of the timeline in a second. */

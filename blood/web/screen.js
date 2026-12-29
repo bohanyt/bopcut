@@ -2,7 +2,7 @@
 // (sources/show.js). While it plays, the playhead follows the sound.
 import { keptQuality, openFilm, projectText, ready, send, where } from "./bridge.js";
 import { hearLevels, levelsPlay, showLevels } from "./levels.js";
-import { addressOf, media, SECOND } from "./media.js";
+import { addressOf, media, nearestTo, SECOND } from "./media.js";
 import { sendQuick } from "./quick.js";
 import { saveAs } from "./save-as.js";
 import { ear, onHeardOtherwise } from "./sound/ear.js";
@@ -169,7 +169,7 @@ export class Screen {
 		const canvas = document.createElement("canvas");
 		const device = this.#device;
 		canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
-		Show.open({ canvas, film, address: addressOf, device, space: space3d, quality: keptQuality(), output: (context) => this.#output(context), ear, told: (what) => this.#hear(what) }).then(
+		Show.open({ canvas, film, address: addressOf, near: nearestTo, device, space: space3d, quality: keptQuality(), output: (context) => this.#output(context), ear, told: (what) => this.#hear(what) }).then(
 			(show) => {
 				if (film !== this.#film) {
 					close(show);
