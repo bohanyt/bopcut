@@ -11,8 +11,10 @@ import { copiesRest } from "./small.js";
 /** Its longer side, in points, and the second of the film it shows; of a shorter film the middle. */
 const LONGER = 320;
 const MOMENT = 1;
-/** Milliseconds without a hand on the page before it is drawn, and from one to the next. */
+/** Milliseconds without a hand on the page before it is drawn: the first one since the page opened, so that a short visit leaves one too, and any later one. */
+const FIRST_REST = 3_000;
 const REST = 10_000;
+/** From one to the next. */
 const APART = 120_000;
 /** How often it waits for a preview that is still starting. */
 const TRIES = 6;
@@ -45,6 +47,7 @@ export function keepProjectPicture(view) {
 	let known = "";
 	let last = "";
 
+	const rest = () => (drawnAt < 0 ? FIRST_REST : REST);
 	const now = () => {
 		const { opened, revision } = report() ?? {};
 		return `${opened} ${revision} ${media.gone.length} ${keeps() ? openId() : ""}`;
@@ -52,7 +55,7 @@ export function keepProjectPicture(view) {
 	const isBusy = () => isHeld || document.hidden || !keeps() || copiesRest() || !!report()?.playing;
 	const soon = () => {
 		if (timer || isWorking || (tries >= TRIES && !view.draws) || isBusy() || now() === known) return;
-		timer = setTimeout(look, Math.max(touched + REST, drawnAt + APART) - performance.now());
+		timer = setTimeout(look, Math.max(touched + rest(), drawnAt + APART) - performance.now());
 	};
 	const touch = () => (touched = performance.now());
 	/** After every frame. A change by somebody else and a film that plays keep the page from resting too. */
@@ -66,7 +69,7 @@ export function keepProjectPicture(view) {
 		timer = 0;
 		// Whatever is in the way ends with a frame, and that comes back here.
 		if (isBusy()) return;
-		if (performance.now() < touched + REST) return soon();
+		if (performance.now() < touched + rest()) return soon();
 		if (!view.draws) {
 			tries++;
 			touch();

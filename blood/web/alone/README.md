@@ -67,7 +67,7 @@ What needs the editor's own server says "… in the installed version" and start
 ## Fonts and pictures
 
 - **Fonts:** `web/font-names.js` reads family, weight and slant out of a .ttf, .otf or .woff; `server/tests/font-file.test.mjs` holds it to the server's reader. A .woff2 is packed in a way a page can't open: it goes by the name of its file, as an ordinary weight. The browser has to read the letters of each, or it does not come in.
-- **The picture of a project** is drawn as with a server (`web/project-picture.js`), once nobody has touched the page for ten seconds, and lies beside the saves as `picture-<save>`. When it can't be kept, nothing is said: the list shows an empty frame.
+- **The picture of a project** is drawn as with a server (`web/project-picture.js`), once nobody has touched the page for ten seconds (three for the first one of a visit), and lies beside the saves as `picture-<save>`. When it can't be kept, nothing is said: the list shows an empty frame.
 
 ## A project as one file
 
