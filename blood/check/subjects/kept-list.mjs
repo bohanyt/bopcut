@@ -136,6 +136,7 @@ export default async function (_, check, { steps }) {
 		await page.press("Settings", "#head");
 		await page.press("Storage", "#menu");
 		await tab.locator("#storage li.project").first().waitFor();
+		equal(await tab.locator("#storage li.project").first().getByRole("button").evaluateAll((all) => all.map((one) => one.ariaLabel.split(":")[0]).join()), "Delete", "its buttons");
 		await page.look("storage");
 		await page.key("Escape");
 	});
@@ -156,6 +157,7 @@ export default async function (_, check, { steps }) {
 				await page.key("Escape");
 				await tab.evaluate(() => localStorage.removeItem("editor.told-where"));
 				await tab.evaluate(async (name) => editor.here.took({ id: crypto.randomUUID(), name, what: "sound", seconds: 1 }, new File(["sound"], name)), `take ${lang}.wav`);
+				await card("where").waitFor({ timeout: 5000 });
 				await page.look(`where-${lang}-400`);
 				await tab.setViewportSize({ width: 1100, height: 720 });
 				await page.wait(300);

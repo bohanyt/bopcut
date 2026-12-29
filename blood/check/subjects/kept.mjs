@@ -27,7 +27,7 @@ export default async function (_, check) {
 		sameColor((await page.stillAt(3, `${name}-green`))(16, 160), [0, 255, 0], "the picture at 3 s", 24);
 	};
 	const plays = async () => {
-		await page.tab.evaluate(() => editor.send({ kind: "go", at: 0 }));
+		await page.go(0);
 		await page.tab.evaluate(() => editor.send({ kind: "press", part: "player", key: "play" }));
 		await page.until(() => editor.report().playhead > 120000, "a second of playing", 15000);
 		await page.tab.evaluate(() => editor.send({ kind: "pause" }));

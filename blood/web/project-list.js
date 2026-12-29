@@ -82,7 +82,7 @@ export function projectLine(project, { side, gone, opened = () => {}, fails }) {
 	if (changed) facts.append(make("time", { dateTime: changed }, when({ dateStyle: "medium" }), make("span", { className: "hour", textContent: when({ timeStyle: "short" }) })));
 	const line = make("li", { className: "project" }, pictureOf(address, project), make("span", { className: "about" }, link, facts), ...(side ? [make("span", { className: "side", textContent: side })] : []), tools);
 	const shown = [...line.childNodes];
-	if (own) tools.prepend(button("rename", say("Rename", "Ganti nama"), () => askName(line, shown, name, (to) => own.rename(id, to).then(gone, (error) => fails(error.message)))));
+	if (own && !side) tools.prepend(button("rename", say("Rename", "Ganti nama"), () => askName(line, shown, name, (to) => own.rename(id, to).then(gone, (error) => fails(error.message)))));
 	if (isOpen && !own) return line;
 
 	const remove = async () => {

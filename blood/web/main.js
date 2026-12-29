@@ -8,6 +8,7 @@ import {
 	report,
 	send,
 	wake,
+	where,
 } from "./bridge.js";
 import { pageTexts, showPageChrome, showSample } from "./chrome.js";
 import { rememberProject } from "./overlays.js";
@@ -96,6 +97,7 @@ watchSharpness();
 window.editor = {
 	send,
 	report,
+	where,
 	plays,
 	projectText,
 	openProject,

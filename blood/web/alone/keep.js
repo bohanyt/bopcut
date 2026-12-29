@@ -255,6 +255,8 @@ function tellWhere() {
 	} catch {
 		// It is told each time then.
 	}
+	// One that was closed counts as shown.
+	hideCard("where");
 	showCard("where", {
 		title: say("Saved in this browser only", "Tersimpan di browser ini saja"),
 		text: say("It is on this device and nowhere else. Clearing the browser's data, or closing a private window, deletes it.", "Adanya di perangkat ini, tidak di tempat lain. Kalau data browser dihapus atau jendela privat ditutup, ikut hilang."),
