@@ -647,10 +647,12 @@ export class Texts {
 		const block = { left: made.left, top: -made.height / 2, width: made.width, height: made.height };
 		const paintOf = (css) => {
 			if (!isGradient(css)) return css;
-			const picture = gradientCanvas(css, Math.max(1, Math.ceil(block.width)), Math.max(1, Math.ceil(block.height)));
+			// A long text at a large size is wider than a canvas can be: its colors are drawn smaller and stretched.
+			const share = Math.min(1, MOST / Math.max(block.width, block.height, 1));
+			const picture = gradientCanvas(css, Math.max(1, Math.ceil(block.width * share)), Math.max(1, Math.ceil(block.height * share)));
 			if (!picture) return "#ffffff";
 			const pattern = ink.createPattern(picture, "no-repeat");
-			pattern.setTransform(new DOMMatrix().translate(block.left, block.top));
+			pattern.setTransform(new DOMMatrix().translate(block.left, block.top).scale(1 / share));
 			return pattern;
 		};
 		const fill = paintOf(style.color);
