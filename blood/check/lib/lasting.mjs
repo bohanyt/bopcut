@@ -12,6 +12,16 @@ import { serveSite } from "./site.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
+/** What a subject opened. One that breaks off closes nothing, and the next one needs the port. */
+let left = [];
+
+/** Ends what the subject before left open. */
+export async function clear() {
+	const ends = left;
+	left = [];
+	for (const end of ends) await end();
+}
+
 /**
  * The page as files of a website: the folder SITE that app/pack-web.mjs made, or without it the files as they lie here.
  * `address` is the editor, `first` the first page, and `asked` every request, `{ status, method, pathname, bytes }`. The port
@@ -21,6 +31,7 @@ export async function website({ folder = process.env.SITE, under = "" } = {}) {
 	const port = Number(process.env.PORT ?? 3118) + 1;
 	const asked = [];
 	const { address, close } = folder ? await serveSite(folder, port, (one) => asked.push(one)) : await serve(path.join(here, "../.."), port);
+	left.push(close);
 	return { first: `${address}${under}`, address: `${address}${under}web/`, asked, close };
 }
 
@@ -68,5 +79,6 @@ export async function lastingBrowser(name, kind = "chrome") {
 		},
 	};
 	await browser.start();
+	left.push(browser.end);
 	return browser;
 }

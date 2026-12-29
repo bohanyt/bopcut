@@ -23,6 +23,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { openBrowser } from "./lib/browser.mjs";
+import { clear } from "./lib/lasting.mjs";
 import { serve } from "./lib/server.mjs";
 import { startSteps } from "./lib/steps.mjs";
 import { Checks } from "./lib/checks.mjs";
@@ -74,6 +75,7 @@ try {
 			await checks.run("no errors in the page", () => page.noErrors());
 			await page.close();
 		});
+		await clear();
 		console.log(`  ${name} took ${((Date.now() - began) / 1000).toFixed(1)} s`);
 	}
 } finally {

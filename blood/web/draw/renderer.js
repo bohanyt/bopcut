@@ -46,8 +46,9 @@ export function drawWhole() {
 	wake();
 }
 
+/** The module lies beside these files, and on a website not beside the page. */
 export const load = (path) =>
-	loadFile(path === "surface.wasm" ? "editor.wasm" : path);
+	loadFile(path === "surface.wasm" ? new URL("../editor.wasm", import.meta.url).href : path);
 
 /** `[kind, draw, stop]` for the host. The canvases are found by their ids, as they get replaced. */
 export async function renderer() {
