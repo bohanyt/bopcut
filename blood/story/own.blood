@@ -1,14 +1,17 @@
 /// What a story has on the timeline already. Each of its clips keeps which part of the story it is, so that the same story
-/// sent again changes its own clips, and what a person made different on them stays.
+/// sent again changes its own clips, and what somebody made different on them stays.
 namespace story
 
 /// The settings on a clip of a story: which story, what of it, the id it was made with, when it began by the script (in
-/// ticks), and the words that got captions.
+/// ticks), the words that got captions, what the story set on it, and the picture that is still wanted in its place.
+/// `export.check` reads the last one.
 priv const OF: str = "story.of"
 priv const KEY: str = "story.key"
 priv const ID: str = "story.id"
 priv const AT: str = "story.at"
 priv const SAID: str = "story.said"
+priv const SET: str = "story.set"
+priv const NEED: str = "story.need"
 
 /// The settings a story may set and take away again: how the picture lies in the frame.
 priv const PLACES: [str; 5] = ["transform.scaleX", "transform.scaleY", "transform.positionX", "transform.positionY", "transform.rotate"]
@@ -22,7 +25,8 @@ priv const TEXTS: u64 = 1
 priv const PICTURES: u64 = 2
 priv const VOICES: u64 = 3
 priv const SONGS: u64 = 4
-priv const ROWS: [str; 5] = ["Subtitles", "Titles", "Pictures", "Voice", "Music"]
+priv const NEEDED: u64 = 5
+priv const ROWS: [str; 6] = ["Subtitles", "Titles", "Pictures", "Voice", "Music", "Needed"]
 
 /// A clip as it will be. `stays`: on the track where it is, whatever is there.
 priv struct Final { clip: project.Clip, row: u64, stays: bool }
@@ -32,6 +36,8 @@ priv struct Making {
     name: str
     over: bool
     grid: tempo.Grid
+    /// The frame, as "1920x1080".
+    frame: str
     /// What is there of it, and each caption by itself.
     old: Vec<Old>
     captions: Vec<project.Clip>
@@ -119,14 +125,70 @@ priv fn numbered(mut m: Making, base: str) -> str {
     key
 }
 
-/// Puts a thing into the story: `fresh` as the script has it. When it is there already it becomes so, but for what a
-/// person changed. When somebody took it away it stays away.
+/// What a story set on a clip, a number for each setting with its value: enough to see later which are still so, and
+/// short, as every caption has them.
+priv fn marks_of(c: project.Clip, frame: str) -> str {
+    let out: Vec<str> = [mark("frame", frame), mark("duration", ticks_of(c.duration)), mark("trimStart", ticks_of(c.trim_start)), mark("retime", pace_of(c))]
+    for e in c.params.entries_view() { if !e.key.starts_with("story.") { out.push(mark(e.key, value_text(e.value))) } }
+    std.text.join(out, " ")
+}
+
+priv fn mark(setting: str, value: str) -> str {
+    let all = "${setting}=${value}"
+    let bytes: [u8] = all
+    let sum: u64 = 7
+    for b in bytes { sum = (sum * 131 + b.to_u64()) % 1000003 }
+    "$sum"
+}
+
+priv fn ticks_of(t: tempo.Time) -> str { "${t.ticks}" }
+priv fn pace_of(c: project.Clip) -> str { if c.retime is .Some(r) { num(r.rate) } else { "1" } }
+
+priv fn value_text(v: project.Value) -> str {
+    match v {
+        .Number { value } => num(value),
+        .Text { text } => text.clone(),
+        .Json { text } => text.clone(),
+        .Flag { on } => if on { "true" } else { "false" },
+    }
+}
+
+/// What the story set on a clip when it was made last. Nothing is known of one that is older than that, and of one whose
+/// frame has another size now: with the frame every place and size changed.
+priv struct Before { marks: Vec<str>, is_known: bool }
+
+priv fn before_of(c: project.Clip, frame: str) -> Before {
+    let marks: Vec<str> = [x.clone() for x in std.text.split_whitespace(c.params.text(SET) ?? "")]
+    let is_known = marks.contains(mark("frame", frame))
+    Before { marks, is_known }
+}
+
+/// Whether somebody, a person or an agent, gave a setting another value since.
+priv fn is_changed(b: Before, setting: str, value: str) -> bool { b.is_known && !b.marks.contains(mark(setting, value)) }
+
+/// How far somebody moved a thing of the story: a person's mark says so, or it alone is elsewhere. Where several went the
+/// same way, what was before them became longer or shorter, and the script has their times.
+priv fn shift_of(m: Making, i: u64) -> tempo.Time {
+    let one = m.old[i].clips[0]
+    let by = one.start.sub(m.old[i].at)
+    if m.over || by == tempo.Time.ZERO { return tempo.Time.ZERO }
+    if timeline.is_persons(one, "start") { return by }
+    if !before_of(one, m.frame).is_known { return tempo.Time.ZERO }
+    let same: u64 = 0
+    for o in m.old { if o.clips.len() == 1 && o.clips[0].start.sub(o.at) == by { same += 1 } }
+    if same == 1 { by } else { tempo.Time.ZERO }
+}
+
+/// Puts a thing into the story: `fresh` as the script has it. When it is there already it becomes so, but for what
+/// somebody changed. When somebody took it away it stays away.
 priv fn settle(mut m: Making, base: str, move fresh: project.Clip, row: u64) -> Settled {
     let key = numbered(mut m, base)
     let out = Settled { ids: [], moved: tempo.Time.ZERO }
     fresh.params.set(OF, .Text(m.name.clone()))
     fresh.params.set(KEY, .Text(key.clone()))
     fresh.params.set(AT, .Number(fresh.start.ticks.to_f64()))
+    let marks = marks_of(fresh, m.frame)
+    fresh.params.set(SET, .Text(marks))
     if m.old.find_index({ o => o.key == key }) is .Some(i) {
         let old = m.old[i].clone()
         if old.shut {
@@ -135,8 +197,9 @@ priv fn settle(mut m: Making, base: str, move fresh: project.Clip, row: u64) -> 
         }
         if old.clips.len() == 1 || m.over {
             let one = old.clips[0].clone()
-            if !m.over && timeline.is_persons(one, "start") { out.moved = one.start.sub(old.at) }
-            let c = merged(one, fresh, m.over, out.moved)
+            out.moved = shift_of(m, i)
+            let (c, is_other) = merged(one, fresh, m.over, out.moved, m.frame)
+            if (is_other || out.moved != tempo.Time.ZERO) && !m.kept.contains(c.id) { m.kept.push(c.id.clone()) }
             c.params.set(ID, .Text(c.id.clone()))
             let stays = timeline.is_persons(c, "track")
             keep(mut m, mut out, move c, row, stays)
@@ -175,29 +238,50 @@ priv fn keep(mut m: Making, mut out: Settled, move c: project.Clip, row: u64, st
 /// What the mark of a person on a setting is called.
 priv fn mark_of(setting: str) -> str { std.text.join(["params", setting.clone()], ".") }
 
-/// The clip that is there as the script has it now, `moved` as far as a person moved it. What a person set stays, and so
-/// does all that a story sets nothing of: effects, keyframes, masks.
-priv fn merged(old: project.Clip, fresh: project.Clip, over: bool, moved: tempo.Time) -> project.Clip {
+/// The clip that is there as the script has it now, `moved` as far as somebody moved it. What a person or an agent set
+/// since stays, and so does all that a story sets nothing of: effects, keyframes, masks. Also whether something stayed
+/// that the script has otherwise.
+priv fn merged(old: project.Clip, fresh: project.Clip, over: bool, moved: tempo.Time, frame: str) -> (project.Clip, bool) {
     let c = old.clone()
-    if over { c.human_fields = .None }
+    let was = before_of(old, frame)
+    if over {
+        c.human_fields = .None
+        was.is_known = false
+    }
+    let is_other = false
     c.start = fresh.start.add(moved).max(tempo.Time.ZERO)
-    if !timeline.is_persons(c, "duration") { c.duration = fresh.duration }
-    if !timeline.is_persons(c, "trimStart") { c.trim_start = fresh.trim_start }
-    if !timeline.is_persons(c, "retime") { c.retime = fresh.retime.clone() }
+    if is_changed(was, "duration", ticks_of(old.duration)) { if old.duration != fresh.duration { is_other = true } } else if !timeline.is_persons(c, "duration") { c.duration = fresh.duration }
+    if is_changed(was, "trimStart", ticks_of(old.trim_start)) { if old.trim_start != fresh.trim_start { is_other = true } } else if !timeline.is_persons(c, "trimStart") { c.trim_start = fresh.trim_start }
+    if is_changed(was, "retime", pace_of(old)) { if pace_of(old) != pace_of(fresh) { is_other = true } } else if !timeline.is_persons(c, "retime") { c.retime = fresh.retime.clone() }
     c.source_duration = fresh.source_duration
-    if !timeline.is_persons(c, "caption") { c.content = marked_as(fresh.content, old.content) }
     let has_words = fresh.content is .Text(.Some(_))
+    let is_rewritten = has_words && is_changed(was, "content", old.params.text("content") ?? "")
+    if !timeline.is_persons(c, "caption") && !is_rewritten { c.content = marked_as(fresh.content, old.content) }
     for e in fresh.params.entries_view() {
         let setting = e.key
         let field = if setting == "content" && has_words { "caption" } else { mark_of(setting) }
-        if !timeline.is_persons(c, field) { c.params.set(e.key, e.value.clone()) }
+        if timeline.is_persons(c, field) { continue }
+        if !setting.starts_with("story.") {
+            if old.params.get_view(setting) is .Some(now) {
+                let value = value_text(now)
+                if is_changed(was, setting, value) {
+                    if value != value_text(e.value) { is_other = true }
+                    continue
+                }
+            }
+        }
+        c.params.set(e.key, e.value.clone())
     }
     // It covered the frame, and is to be seen whole now.
     let left: Vec<str> = []
-    for key in PLACES { if fresh.params.get_view(key).is_none() && !timeline.is_persons(c, mark_of(key)) { left.push(key.clone()) } }
+    for key in PLACES {
+        if fresh.params.get_view(key).is_some() || timeline.is_persons(c, mark_of(key)) { continue }
+        if old.params.get_view(key) is .Some(now) { if is_changed(was, key, value_text(now)) { continue } }
+        left.push(key.clone())
+    }
     if fresh.content is .Video(_) | .Image(_) { c.params = without(c.params, left) }
     fit(mut c)
-    c
+    (c, is_other)
 }
 
 /// The words of a caption, those marked that were marked in it before.
@@ -241,6 +325,8 @@ priv fn settle_caption(mut m: Making, s: project.Scene, owner: project.Clip, mov
     fresh.params.set(KEY, .Text(key.clone()))
     fresh.params.set(AT, .Number(since.ticks.to_f64()))
     fresh.links.caption_of = .Some(owner.id.clone())
+    let marks = marks_of(fresh, m.frame)
+    fresh.params.set(SET, .Text(marks))
     let nobody = Settled { ids: [], moved: tempo.Time.ZERO }
     if m.captions.find_index({ c => names_it(c.links.caption_of, owner.id) && (c.params.text(KEY) ?? "") == key }) is .Some(i) {
         let old = m.captions[i].clone()
@@ -253,7 +339,8 @@ priv fn settle_caption(mut m: Making, s: project.Scene, owner: project.Clip, mov
         if !m.over && timeline.is_persons(old, "start") {
             if s.clip(owner.id) is .Some(was) { moved = old.start.sub(was.start).sub(tempo.Time.nearest(old.params.number(AT) ?? 0.0)) }
         }
-        let c = merged(old, fresh, m.over, moved)
+        let (c, is_other) = merged(old, fresh, m.over, moved, m.frame)
+        if is_other && !m.kept.contains(c.id) { m.kept.push(c.id.clone()) }
         c.params.set(ID, .Text(c.id.clone()))
         let stays = timeline.is_persons(c, "track")
         keep(mut m, mut nobody, move c, CAPTIONS, stays)

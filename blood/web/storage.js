@@ -3,6 +3,7 @@
 import { send, wake } from "./bridge.js";
 import { projectLine, serverProjects } from "./project-list.js";
 import { keptHere, projectsAddress } from "./projects.js";
+import { refusedFor } from "./refusals.js";
 import { sign } from "./signs.js";
 import { say, sizeOf } from "./words.js";
 
@@ -15,7 +16,7 @@ const make = (tag, properties = {}, ...inside) => {
 async function ask(rest = "", body, address = projectsAddress()) {
 	const response = await fetch(`${address}${rest}`, { cache: "no-store", ...(body && { method: "POST", body: JSON.stringify(body) }) });
 	const answer = await response.json();
-	if (!answer.ok) throw Error(answer.why);
+	if (!answer.ok) throw refusedFor(answer.why);
 	return answer;
 }
 /** The small copies are of all projects, whichever is asked. */

@@ -35,13 +35,12 @@ import { versionsHandler } from "../server/versions-http.js";
 import { matteHandler } from "../server/matte-http.js";
 import { speakHandler } from "../server/speak-http.js";
 import { voiceHandler } from "../server/voice-http.js";
+import { extensionHandler } from "./extension.js";
 import { pagesHandler } from "./pages.js";
-import { dataFolder, lastPort, NAME, running } from "./place.js";
+import { dataFolder, lastPort, NAME, PORTS, running } from "./place.js";
 import { Tools, toolsHandler, usePaths } from "./tools.js";
 import { showIcon, showTrouble } from "./tray.js";
 
-/** Not a port of the other editor or of its checks (3000 on, 3117 to 3190, 3773). */
-export const PORTS = Array.from({ length: 30 }, (_, i) => 4870 + i);
 const windows = process.platform === "win32";
 /** Without an icon nobody can stop it: it ends by itself when nobody was connected for so long, in milliseconds. */
 const IDLE = 30 * 60 * 1000;
@@ -119,7 +118,7 @@ export async function start({ data, tools = new Tools({ data }), port: asked, pa
 	};
 	const models = modelsHandler({ root });
 	const matte = matteHandler(agents);
-	const also = [alive, mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), voiceHandler(agents), speakHandler(agents), matte, models, toolsHandler(tools), agentHandler(agents), pagesHandler(agents, { program, packages })];
+	const also = [alive, mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), voiceHandler(agents), speakHandler(agents), matte, models, toolsHandler(tools), extensionHandler({ mark }), agentHandler(agents), pagesHandler(agents, { program, packages })];
 	const letGo = async () => {
 		await agents.finish();
 		await agents.close();

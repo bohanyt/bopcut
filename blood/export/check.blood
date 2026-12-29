@@ -40,6 +40,7 @@ priv fn check(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     find_behind(look, mut all)
     let timed: Vec<Finding> = []
     find_ends(s, look, mut timed)
+    find_wanted(s, look, mut timed)
     find_gaps(s, look, mut timed)
     find_holes(look, mut timed)
     find_cut_words(s, look, mut timed)
@@ -246,6 +247,8 @@ priv fn find_gaps(s: project.Scene, look: Look, mut out: Vec<Finding>) {
         if to <= from { continue }
         // A picture on another track that is there all the time leaves no hole. A text does.
         if look.shown.any({ x => x.from <= from && x.to >= to && (x.kind == "video" || x.kind == "image") }) { continue }
+        // Its card says it already.
+        if out.any({ f => f.kind == "wanted" && f.from <= from && f.to >= to }) { continue }
         let cut = "{\"do\":\"agent.cut\",\"from\":${sec(gap.from)},\"to\":${sec(gap.to)}}"
         if gap.to.sub(gap.from) <= short {
             out.push(Finding { kind: "flash", from, to, clip: "", say: "The main track is empty for a moment at ${sec(from)} s, which flashes. Send ${cut}." })
@@ -271,6 +274,18 @@ priv fn find_gaps(s: project.Scene, look: Look, mut out: Vec<Finding>) {
         let id = clips[i].2.clone()
         let say = "The clip \"${id}\" shows for a moment only at ${sec(at)} s, which flashes. Send {\"do\":\"agent.delete\",\"clip\":\"${id}\",\"ripple\":true}, or make it longer with agent.trim."
         out.push(Finding { kind: "flash", from: at, to: clips[i].1, clip: id, say })
+    }
+}
+
+/// Cards that stand where a picture is still wanted (`story.need`, from `story.make`).
+priv fn find_wanted(s: project.Scene, look: Look, mut out: Vec<Finding>) {
+    for place in s.clips_where({ c => !c.hidden && c.params.text("story.need").is_some() }) {
+        let c = s.clip_at(place) ?? continue
+        let from = c.start.max(look.part.from)
+        let to = c.end().min(look.part.to)
+        if to <= from { continue }
+        let what = c.params.text("story.need") ?? ""
+        out.push(Finding { kind: "wanted", from, to, clip: c.id.clone(), say: "A picture is still wanted from ${sec(from)} to ${sec(to)} s, and a card stands there: ${feature.quoted(what)}. Bring one in, name it in \"show\" in place of \"need\", and send story.make again." })
     }
 }
 

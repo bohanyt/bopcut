@@ -9,6 +9,7 @@ import { cutTexts } from "./draw/cut.js";
 import { held } from "./hands.js";
 import { Host } from "./host/host.js";
 import { compile, Module, readTrap, Trap } from "./host/module.js";
+import { refusedFor } from "./refusals.js";
 import { EV } from "./ui/abi.js";
 import { openWindow as openInner } from "./ui/window.js";
 import { forgetWidths, learnWidths } from "./widths.js";
@@ -136,7 +137,7 @@ export async function openWindow(bytes, width, height, reduced) {
 	// The project every window starts with becomes the start of the journal.
 	lastOpened = { text: projectText(), options: { as: "alone" } };
 	const opened = first.open(lastOpened.text, lastOpened.options);
-	if (!opened.ok) throw Error(opened.why);
+	if (!opened.ok) throw refusedFor(opened.why);
 	tell({ kind: "note", text: "" });
 	return {
 		get dead() {
@@ -576,7 +577,7 @@ export async function trialFilm(text, list) {
 	const opened = alone.open(text, { as: "alone" });
 	if (!opened.ok) {
 		shut(window);
-		throw Error(opened.why);
+		throw refusedFor(opened.why);
 	}
 	const { exports: own, handle: id } = window;
 	const at = own.blood_alloc(BUFFER_BYTES, 16) >>> 0;

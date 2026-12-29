@@ -16,6 +16,14 @@ test "missing files come first, then gaps, cut words and texts in the order of t
     assert send(good, "check", "{}") == "{\"findings\":0}\nNothing to look at. Send export.plan."
 }
 
+test "a card where a picture is still wanted is named, and its place is no gap as well" {
+    let card = words("need-1", "an empty street", 2.0, 2.0, 0.0, 0.0)
+    card.params.set("story.need", .Text("an empty street"))
+    let p = film(640.0, 360.0, [video("a", 0.0, 2.0), video("b", 4.0, 2.0)], [move card], [])
+    assert found(p, "{}") == "wanted 2-4 need-1"
+    assert told(p, "{}") == "A picture is still wanted from 2 to 4 s, and a card stands there: \"an empty street\". Bring one in, name it in \"show\" in place of \"need\", and send story.make again."
+}
+
 test "a file that is here as a small copy is named once" {
     let again = video("a2", 2.0, 2.0)
     again.content = .Video("m-a")

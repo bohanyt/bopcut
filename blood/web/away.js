@@ -5,6 +5,7 @@ import { corner } from "./aside.js";
 import { onFrame, onMade, projectText, send, where } from "./bridge.js";
 import { partsBetween } from "./changes.js";
 import { openId, post, serverRoot, sharedSeat } from "./projects.js";
+import { refusedFor } from "./refusals.js";
 import { sign } from "./signs.js";
 import { say } from "./words.js";
 
@@ -62,7 +63,7 @@ export function awayCard(surface, versions) {
 		if (before?.version !== version) {
 			const from = version;
 			const response = await fetch(`${serverRoot("versions")}/${encodeURIComponent(from)}`, { cache: "no-store" });
-			if (!response.ok) throw Error((await response.json()).why);
+			if (!response.ok) throw refusedFor((await response.json()).why);
 			before = { version: from, project: await response.json() };
 		}
 		return partsBetween(before.project, JSON.parse(projectText()), where().scene);

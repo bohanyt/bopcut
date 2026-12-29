@@ -32,11 +32,12 @@ The first guide over HTTP ends with these addresses. Operations posted to `/agen
 
 An answer is `{"ok":true,"text":…}`, or `{"ok":false,"why":…}` with one line. `text` is what a model reads; `do` also has `results`, one for each operation. `?agent=NAME` tells two programs apart: each has its own undo.
 
-**As a server of the Model Context Protocol**, with the same four as tools:
+**As a server of the Model Context Protocol**, with the same four as tools (the first page of the editor shows all of this with its own address, under "Let an AI edit too"):
 
 | A chat program that | Give it |
 |---|---|
 | Connects to an address | `http://127.0.0.1:3127/agent/mcp` (Streamable HTTP) |
+| Starts its servers itself, and takes extensions | `bopcut.mcpb` from the first page (`app/extension.js`): it finds the editor on its ports, and says so when it is closed |
 | Starts its servers itself | `node blood/server/run.js mcp --url http://127.0.0.1:3127` : it passes every call on to the server that runs |
 | Starts its servers itself, and no server runs | `node blood/server/run.js mcp --root FOLDER --wasm core.wasm` : the projects are in that process. A folder has one server, so not while another one has it |
 

@@ -16,10 +16,10 @@ One message that makes a whole narrated video: it takes the recording of the nar
 A file is named by its id, or by its name with or without the ending.
 
 - `parts`: what happens, in order. A part is one of two:
-  - `say`, a line of the narrator as it is spoken. `show` is what is seen: a file, or a list. The first one comes with the line, each other with the words in `when`. Instead of a `file` one can be a `text` over the picture (`duration`, `style`) or a `need`: the place of a picture that nobody has yet. `from` is where a video begins, `whole` shows all of the picture instead of filling the frame, `area` is the box that has to stay in the frame. `voice` is the recording of this line, when it has one of its own.
+  - `say`, a line of the narrator as it is spoken. `show` is what is seen: a file, or a list. The first one comes with the line, each other with the words in `when`. Instead of a `file` one can be a `text` over the picture (`duration`, `style`, and `size` as in `text.add`) or a `need`: a picture that nobody has yet. A plain card with those words stands there, `check` and `export.check` say that it is still wanted, and it goes when the script names a file. `from` is where a video begins, `whole` shows all of the picture instead of filling the frame, `area` is the box that has to stay in the frame. `voice` is the recording of this line, when it has one of its own.
   - `clip`, a video that plays `from` one second `to` another with its own sound, while narrator and music wait. `said` is what is heard there and by whom, `[{"who","says"}]`: for the colors of the captions, and for words that nobody wrote down. `whole` and `area` as above.
 - `voice`: the recording with the narrator. The lines can be in it with anything between them: pauses, slips, other takes. Of two takes that are as good the later one is taken.
-- `music`: a file, or `{"file","from","louder"}`.
+- `music`: a file, or `{"file","from","louder","on"}`: `louder` is dB more or less than the loudness it is brought to, as -6 for quieter; with `on` it plays under the real clips too.
 - `name`: which story. A project can have several; without a name it is `story`.
 - `start`: where it begins. Without it a new one comes after what is on the timeline, and one that is there stays.
 - `captions`: `false` for none. `style` and `count` as in `text.caption`. `colors`: `{"Ann":"#7ec8e3"}`; who has none gets one, the narrator keeps that of the style.
@@ -39,10 +39,11 @@ The answer has `start`, `end`, `parts` (`[[from,to]]`, a pair for each), and whe
 
 ## Sent again
 
-Every clip keeps in its settings which story it is of (`story.of`), what of it (`story.key`), its id (`story.id`), when it began by the script (`story.at`) and, for a caption's owner, what was said (`story.said`). `Project.data["story.NAME"]` has the start and the list of keys. So the message sent again, with changes, changes its own clips:
+Every clip keeps in its settings which story it is of (`story.of`), what of it (`story.key`), its id (`story.id`), when it began by the script (`story.at`), what the story set on it (`story.set`: a short number for each setting with its value), the picture that is wanted in its place (`story.need`) and, for a caption's owner, what was said (`story.said`). `Project.data["story.NAME"]` has the start and the list of keys. So the message sent again, with changes, changes its own clips:
 
 - A thing is found by what it is (the words of the line, the file), not by its number: a part put in before it only moves it.
-- What a person set on a clip stays (`human_fields`): each setting by itself. One that a person moved stays as far from its place as it was.
+- What a person set on a clip stays (`human_fields`): each setting by itself. So does what an agent or anything else set since: a value that is no longer what the story set last is left alone, and the clip is named in `kept`. In a frame of another size only a person's marks count, since every place changed with it.
+- One that was moved stays as far from its place as it was. Where several went the same way without a person's mark, something before them became longer or shorter, and they go back to the times of the script.
 - What a person cut into pieces stays cut, and the pieces go where the line goes now.
 - What a person took off the timeline stays away. `"over":true` makes everything as the script has it.
 - What is locked is not touched. What others hung on a clip (captions, transitions, what follows it) goes with it.
@@ -57,6 +58,8 @@ Every clip keeps in its settings which story it is of (`story.of`), what of it (
 | A video that is too short, words that a clip would cut | `make_tests` "a short video plays slower", "a real clip does not cut a word" |
 | Mistakes, all at once | `make_tests` "everything wrong is told at once, and nothing is placed" |
 | Takes, slips, words heard wrongly, another order | `find_tests` |
+| Music that is quieter or goes on, the size of a text | `make_tests` "quieter music" |
+| The card of a picture that is wanted | `make_tests` "a picture that is still wanted", `export/check_tests` |
 | Sent again | `again_tests` |
 | The sample of the guide | `guide_tests` |
 | The recipe `script`, with the server | `server/tests/short-guide.test.mjs` |

@@ -4,6 +4,7 @@
 import { frozenFilm, onFrame, report } from "./bridge.js";
 import { media } from "./media.js";
 import { openId, projectsAddress, sharedSeat } from "./projects.js";
+import { refusedFor } from "./refusals.js";
 import { copiesRest } from "./small.js";
 
 /** Its longer side, in points, and the second of the film it shows; of a shorter film the middle. */
@@ -90,7 +91,7 @@ export function keepProjectPicture(view) {
 async function draw(view, isBusy) {
 	const address = `${projectsAddress()}/${encodeURIComponent(openId())}/picture`;
 	const has = await fetch(`${address}?about=1`, { cache: "no-store" }).then((response) => response.json());
-	if (!has.ok) throw Error(has.why);
+	if (!has.ok) throw refusedFor(has.why);
 	const step = sharedSeat()?.host.seen;
 	// With files missing the one that is there says more.
 	if (has.step === step || (has.step !== null && media.gone.length)) return "none";
@@ -107,7 +108,7 @@ async function draw(view, isBusy) {
 		picture.close();
 		const body = await flat.convertToBlob({ type: "image/webp", quality: 0.8 });
 		const kept = await fetch(`${address}?step=${step}`, { method: "PUT", body }).then((response) => response.json());
-		if (!kept.ok) throw Error(kept.why);
+		if (!kept.ok) throw refusedFor(kept.why);
 		return "drawn";
 	} finally {
 		film.close();

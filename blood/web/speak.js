@@ -4,6 +4,7 @@
 import { where, report, send } from "./bridge.js";
 import { SECOND } from "./media.js";
 import { post } from "./projects.js";
+import { refusedFor } from "./refusals.js";
 import { makeRuns } from "./runs.js";
 import { styleFrom } from "./aside.js";
 import { say } from "./words.js";
@@ -63,7 +64,7 @@ function remember(chosen) {
 async function ask(message) {
 	const response = await fetch(ADDRESS, message && { method: "POST", body: JSON.stringify(message) });
 	const answer = await response.json().catch(() => ({ why: say("The server doesn't answer.", "Server tidak menjawab.") }));
-	if (!answer.ok) throw Error(answer.why);
+	if (!answer.ok) throw refusedFor(answer.why);
 	return answer;
 }
 

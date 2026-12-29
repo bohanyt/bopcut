@@ -714,7 +714,10 @@ export class Agents {
 				if (!others?.length) return { ok: true, project: id, ...got, text: text || "Nothing is wrong." };
 				return { ok: true, project: id, ...this.#checkedAll(seat, id, { got, text }, others) };
 			}
-			return { ok: true, project: id, ...answer.got, text: `project ${id}\n${this.#habits(place, id)}${said}` };
+			// A cut that was opened hides the others from who reads only this.
+			const [open, ...others] = (args.scene === undefined && this.#otherCuts(seat, id)) || [];
+			const cuts = open ? `\nThis is the open cut, "${open[1]}". There are also: ${others.map(([scene, name]) => `${scene} "${name}"`).join(", ")}. scenes.open opens one.` : "";
+			return { ok: true, project: id, ...answer.got, text: `project ${id}\n${this.#habits(place, id)}${said}${cuts}` };
 		});
 	}
 
@@ -1128,6 +1131,12 @@ export class Agents {
 			// Minutes of work on a graphics card, and models that a person agrees to fetch: that is for a page.
 			this.rooms.tell?.(project, { e: "asks", got });
 			throw new Refusal("call", `Not done yet: a person looks at one picture of "${got.clip}" in the open editor and presses "Cut out". Ask them to, and go on with the rest. Sent again later, this says "Nothing changes" when it is done.`);
+		}
+		if (lacks.includes("heard")) {
+			// The page has what listens, with a model that a person agrees to fetch.
+			this.rooms.tell?.(project, { e: "asks", got });
+			const file = [got.hear].flat()[0]?.media ?? "";
+			throw new Refusal("call", `Not done: nobody can listen here but the open editor. If the person has this project open, a card there listens now, or asks them to begin: send this again when it is done. Or send the words yourself: {"do":"media.words","media":"${file}","words":[["so",0.5,0.8]]}, with the seconds in the file.`);
 		}
 		if (!this.needs) throw new Refusal("call", `This needs ${[got.needs].flat().join(" and ")}, which can't be worked out here.`);
 		if (round > 3) throw new Refusal("call", "This asks for more each time it is worked out.");

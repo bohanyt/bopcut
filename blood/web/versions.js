@@ -2,6 +2,7 @@
 // person asks for one. Bringing one back is one step, which undo takes back (server/versions-http.js).
 import { send, wake } from "./bridge.js";
 import { serverRoot, sharedSeat } from "./projects.js";
+import { refusedFor } from "./refusals.js";
 import { sign } from "./signs.js";
 import { say } from "./words.js";
 
@@ -24,7 +25,7 @@ async function ask(rest = "", body) {
 	const response = await fetch(`${serverRoot("versions")}${rest}`, { cache: "no-store", ...(body && { method: "POST", body: JSON.stringify(body) }) });
 	if (rest && response.ok) return new Uint8Array(await response.arrayBuffer());
 	const answer = await response.json();
-	if (!answer.ok) throw Error(answer.why);
+	if (!answer.ok) throw refusedFor(answer.why);
 	return answer;
 }
 
@@ -40,7 +41,7 @@ async function bringBack({ id }) {
 	if (seat !== sharedSeat()) return;
 	const answer = seat.message("review.restore", { person: true }, text);
 	wake();
-	if (!answer.ok) throw Error(answer.why);
+	if (!answer.ok) throw refusedFor(answer.why);
 }
 
 /** Answers what opens the window. */

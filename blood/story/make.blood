@@ -16,6 +16,8 @@ priv const TEXT_STAYS: f64 = 3.0
 /// Music fades so long where it stops and begins, and at the end, in seconds.
 priv const SONG_FADES: f64 = 0.3
 priv const SONG_ENDS: f64 = 1.5
+/// How the card of a picture that is still wanted looks.
+priv const CARD: str = r##"{"color":"#e6e8eb","background":"#2a2e36"}"##
 /// A shorter piece of music is none, in seconds.
 priv const LEAST_SONG: f64 = 0.5
 /// A short song that begins again and again does so at most this often.
@@ -55,8 +57,8 @@ priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
 
     let used: Set<str> = Set.new()
     for one in p.scenes { for place in one.track_places() { if one.track_at(place) is .Some(t) { for c in t.clips { let _ = used.insert(c.id.clone()) } } } }
-    let m = Making { name: story.name.clone(), over: story.over, grid, old, captions, known, used }
     let frame = s.canvas ?? p.settings.canvas
+    let m = Making { name: story.name.clone(), over: story.over, grid, frame: "${num(frame.width)}x${num(frame.height)}", old, captions, known, used }
 
     // The voice and the real clips say how long everything takes.
     let placed: Vec<Placed> = []
@@ -86,13 +88,14 @@ priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let end = t
 
     let seen = pictures_of(story, placed, spoken, grid)
-    let missing: Vec<str> = []
     let black: Vec<(tempo.Time, tempo.Time)> = []
-    place_pictures(mut m, story, seen, files, frame, at, end, mut missing, mut black, mut wrongs)
+    let needed: Vec<Needed> = []
+    place_pictures(mut m, story, seen, files, frame, at, end, mut needed, mut black, mut wrongs)
     if !wrongs.lines.is_empty() { fail told(wrongs) }
     if story.level && !sounds.is_empty() && !feature.has(ask, "measured") { return measure_first(p, sounds) }
 
     let kit = kit_for(ask, p, s, story)
+    let missing = place_needed(mut m, needed, kit)?
     place_texts(mut m, story, placed, spoken, kit, grid, end)?
     if story.captions { place_captions(ask, mut m, s, story, owners, spoken, files, kit, mut notes)? }
     if story.music is .Some(music) { place_music(ask, mut m, story, music, files, placed, sounds, at, end)? }
@@ -117,7 +120,7 @@ priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         let some = [short(std.text.split_whitespace(x), 6) for x in m.gone]
         some.truncate(12)
         v.json("takenAway", list_json(some))
-        notes.push("Somebody took these off the timeline, so they stay away. \"over\":true brings them back, and undoes what was changed by hand.")
+        notes.push("Somebody took these off the timeline, so they stay away. \"over\":true brings them back, and undoes what was changed since.")
     }
     if !notes.is_empty() { v.text("note", std.text.join(notes, " ")) }
     .Does { label: "Make a story", edits, values: v.done() }
@@ -307,8 +310,38 @@ priv fn show_start(show: Show, here: Placed, spoken: Option<Spoken>, grid: tempo
     grid.floor(heard_at(here.clips, one.heard.words[word])).max(here.from)
 }
 
+/// The place of a picture that nobody has yet.
+priv struct Needed { what: str, part: u64, start: tempo.Time, long: tempo.Time }
+
+/// A plain card with its words where a picture is still wanted, in the middle of the frame, so that captions stay free. It
+/// goes when the script names a file there. Answers what is missing, for the message.
+priv fn place_needed(mut m: Making, needed: Vec<Needed>, kit: Kit) -> Vec<str> fails { No } {
+    let out: Vec<str> = []
+    for x in needed {
+        let told = feature.Values.new()
+        told.text("need", x.what)
+        told.number("start", x.start.to_seconds())
+        told.number("duration", x.long.to_seconds())
+        out.push(told.done())
+        let v = feature.Values.new()
+        v.text("text", x.what)
+        v.json("start", "0")
+        v.number("duration", std.f64.max(x.long.to_seconds(), 0.001))
+        v.json("style", CARD)
+        for c in written(kit, "add", move v, .None)? {
+            let own = c.clone()
+            own.id = "need-${x.part + 1}"
+            own.start = x.start
+            own.duration = x.long
+            own.params.set(NEED, .Text(x.what.clone()))
+            let _ = settle(mut m, "need ${x.what}", move own, NEEDED)
+        }
+    }
+    out
+}
+
 /// Pictures for the lines: each stays until the next one or a real clip comes.
-priv fn place_pictures(mut m: Making, story: Story, seen: Vec<Seen>, files: Vec<File>, frame: project.Size, begin: tempo.Time, end: tempo.Time, mut missing: Vec<str>, mut black: Vec<(tempo.Time, tempo.Time)>, mut w: Wrongs) {
+priv fn place_pictures(mut m: Making, story: Story, seen: Vec<Seen>, files: Vec<File>, frame: project.Size, begin: tempo.Time, end: tempo.Time, mut needed: Vec<Needed>, mut black: Vec<(tempo.Time, tempo.Time)>, mut w: Wrongs) {
     // Up to here something is seen.
     let shown = begin
     for i in 0..seen.len() {
@@ -324,11 +357,7 @@ priv fn place_pictures(mut m: Making, story: Story, seen: Vec<Seen>, files: Vec<
         let at = "Part ${x.part + 1}: "
         let long = until.sub(x.start)
         if !show.need.is_empty() {
-            let v = feature.Values.new()
-            v.text("need", show.need)
-            v.number("start", x.start.to_seconds())
-            v.number("duration", long.to_seconds())
-            missing.push(v.done())
+            if long >= m.grid.frame() { needed.push(Needed { what: show.need.clone(), part: x.part, start: x.start, long }) }
             continue
         }
         let f = files[show.file ?? continue]
@@ -408,6 +437,7 @@ priv fn place_texts(mut m: Making, story: Story, placed: Vec<Placed>, spoken: Ve
         v.json("start", "0")
         v.number("duration", std.f64.max(long.to_seconds(), 0.001))
         if !show.style.is_empty() { v.text("style", show.style) }
+        if show.size is .Some(size) { v.number("size", size) }
         for c in written(kit, "title", move v, .None)? {
             let own = c.clone()
             own.id = "text-${i + 1}"
@@ -504,7 +534,8 @@ priv fn lines_in_clip(ask: std.json.DocNode, part: Part, f: File) -> (Vec<(str, 
     (out, true)
 }
 
-/// Music under everything but the real clips. It stops where one begins, and after it goes on where it was.
+/// Music under everything but the real clips: it stops where one begins, and after it goes on where it was. With `"on"`
+/// it plays under them too.
 priv fn place_music(ask: std.json.DocNode, mut m: Making, story: Story, music: Music, files: Vec<File>, placed: Vec<Placed>, sounds: Vec<Sound>, at: tempo.Time, end: tempo.Time) fails { No } {
     let f = files[music.file]
     let length = grid_seconds(m, f.length)
@@ -516,7 +547,7 @@ priv fn place_music(ask: std.json.DocNode, mut m: Making, story: Story, music: M
     let free: Vec<(tempo.Time, tempo.Time)> = []
     let from = at
     for i in 0..placed.len() {
-        if story.parts[i].clip.is_none() || placed[i].clips.is_empty() { continue }
+        if music.goes_on || story.parts[i].clip.is_none() || placed[i].clips.is_empty() { continue }
         if placed[i].from > from { free.push((from, placed[i].from)) }
         from = placed[i].to
     }

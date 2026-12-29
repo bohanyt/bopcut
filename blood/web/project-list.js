@@ -2,6 +2,7 @@
 // (server/projects-http.js). Without a server they are those the browser keeps (alone/keep.js), and get another name here too.
 import { lengthOf, shapeOf } from "./project-facts.js";
 import { keptHere, openId, projectsAddress, sharedSeat } from "./projects.js";
+import { refusedFor } from "./refusals.js";
 import { sign } from "./signs.js";
 import { say, sizeOf } from "./words.js";
 
@@ -89,7 +90,7 @@ export function projectLine(project, { side, gone, opened = () => {}, fails }) {
 		if (own) return own.remove(id).then(gone);
 		const response = await fetch(address, { method: "DELETE" });
 		const { ok, why } = await response.json();
-		if (!ok) throw Error(why);
+		if (!ok) throw refusedFor(why);
 		gone();
 	};
 	const ask = button("delete", say("Delete", "Hapus"), () => {

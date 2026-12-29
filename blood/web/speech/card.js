@@ -211,6 +211,11 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 				}
 				// Another project is open by now.
 				if (!goOn()) return shut();
+				// Only the words were asked for: they are kept with the file.
+				if (!got.send) {
+					shut();
+					return note(say("The words are written down.", "Kata-katanya sudah dicatat."));
+				}
 				const { v: _v, do: name, mode: _mode, ...fields } = got.send;
 				await post(name, { ...fields, ...(without.length && { without }) });
 				return await review({ send: { do: "text.review", ...(fields.scene && { scene: fields.scene }), all: true } });
