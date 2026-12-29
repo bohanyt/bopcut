@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { equal } from "../lib/checks.mjs";
+import { RULER } from "../lib/page.mjs";
 import { clip, simple, video } from "../lib/project.mjs";
 import { person } from "../space/made-up.mjs";
 import { MADE_GAME, madeJar, madeLitematic } from "../../server/tests/made-blocks.mjs";
@@ -72,11 +73,13 @@ export default async function (page, check, { steps }) {
 	});
 
 	await check("a ready-made motion is put on it, and undone", async () => {
+		const box = await page.clip((await model()).name);
+		await page.click(box.x + box.width / 4, RULER);
 		await page.press("Ready-made motions", "#settings");
 		await page.press("Wave", "#settings");
 		await page.wait();
 		const moved = async () => Object.keys((await model()).animations ?? {}).filter((key) => key.startsWith("part."));
-		if (!(await moved()).length) throw Error("no part of it moves");
+		if (!(await moved()).length) throw Error(`no part of it moves: "${await tab.locator("#note").textContent()}"`);
 		await page.key("Control+z");
 		equal((await moved()).length, 0, "parts that move after undo");
 	});
