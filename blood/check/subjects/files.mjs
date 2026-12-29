@@ -81,6 +81,39 @@ export default async function (page, check) {
 			}
 		}
 	});
+	await check("a frame that comes late is waited for, and one that stays for seconds is not", async () => {
+		const [late, slides] = await tab.evaluate(async () => {
+			const { showFrame } = await import("./frames.js");
+			/** A video whose frame for a time is there so many milliseconds after the seek. */
+			const film = (after, frameOf) => {
+				const target = new EventTarget();
+				let [time, asked] = [0, []];
+				Object.defineProperty(target, "currentTime", {
+					get: () => time,
+					set(to) {
+						time = to;
+						setTimeout(() => target.dispatchEvent(new Event("seeked")), 5);
+						setTimeout(() => {
+							target.shows = frameOf(to);
+							for (const tell of asked.splice(0)) tell(0, { mediaTime: target.shows });
+						}, after);
+					},
+				});
+				target.requestVideoFrameCallback = (tell) => asked.push(tell);
+				return target;
+			};
+			const one = film(700, (time) => time);
+			await showFrame(one, 0.5);
+			await showFrame(one, 1.6);
+			const two = film(20, (time) => Math.floor(time / 5) * 5);
+			const from = performance.now();
+			await showFrame(two, 3);
+			await showFrame(two, 8);
+			return [one.shows, performance.now() - from];
+		});
+		equal(late, 1.6, "the frame that shows then");
+		if (slides > 1500) throw Error(`two pictures of slides took ${Math.round(slides)} ms`);
+	});
 	await check("it plays in the preview", async () => {
 		const { x } = await page.clip(NAME);
 		await page.click(x + 12, RULER);

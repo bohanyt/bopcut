@@ -2,6 +2,8 @@
 const LOAD_TIMEOUT = 8000;
 /** How long to wait for a frame that may never be announced, because it is on the screen already. */
 const FRAME_TIMEOUT = 300;
+/** And how long when no other frame came at all: a slow computer may still show the one before. */
+const LATE = 2000;
 /** The hidden video goes when nobody needed it for this long, in milliseconds. */
 const REST = 3000;
 
@@ -79,13 +81,20 @@ export async function lengthOf(opened) {
  * Goes to a time and waits until its frame can be drawn. `seeked` alone is not enough: it can come
  * before the frame does, and then the picture stays empty.
  */
-async function showFrame(opened, seconds) {
+export async function showFrame(opened, seconds) {
 	if (Math.abs(opened.currentTime - seconds) < 0.001) return;
-	const shown = frameAt(opened, seconds);
+	const before = said.get(opened);
+	let isHere = !opened.requestVideoFrameCallback;
+	const shown = frameAt(opened, seconds).then(() => (isHere = true));
 	await seek(opened, seconds);
-	const tooLong = new Promise((done) => setTimeout(done, FRAME_TIMEOUT));
-	await Promise.race([shown, tooLong]);
+	const long = (time) => new Promise((done) => setTimeout(done, time));
+	await Promise.race([shown, long(FRAME_TIMEOUT)]);
+	// Another frame than before is the right one, also where each stays for seconds.
+	for (const end = performance.now() + LATE; !isHere && said.get(opened) === before && performance.now() < end; ) await Promise.race([shown, long(50)]);
 }
+
+/** The time of the frame that a video said last that it shows. */
+const said = new WeakMap();
 
 /** Asked before the seek, as the frame can also come before `seeked`. After it an older one can still come first. */
 function frameAt(opened, seconds) {
@@ -93,6 +102,7 @@ function frameAt(opened, seconds) {
 		if (!opened.requestVideoFrameCallback) return;
 		const look = () =>
 			opened.requestVideoFrameCallback((_, { mediaTime }) => {
+				said.set(opened, mediaTime);
 				if (Math.abs(mediaTime - seconds) > 0.1) look();
 				else done();
 			});
