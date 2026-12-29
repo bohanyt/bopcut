@@ -73,7 +73,7 @@ export default async function (page, check) {
 	const asks = () => page.until(() => document.querySelector("#tools")?.open, "the question for the tools", 15000);
 	const line = (inside) => tab.evaluate((inside) => document.querySelector(`${inside} .line`)?.textContent ?? "", inside);
 
-	/** What the server refused: only the link, while the tool for it is missing. */
+	/** What the server refused: only the link, while the tool for it is missing, and the file that is no model. */
 	const refused = [];
 	tab.on("response", (answer) => answer.status() >= 400 && refused.push(`${answer.status()} ${answer.request().method()} ${new URL(answer.url()).pathname.split("/")[1]}`));
 
@@ -169,6 +169,42 @@ export default async function (page, check) {
 			await page.look("goes-on");
 		});
 
+		await check("the first page says how an AI gets in, with this editor's own address", async () => {
+			await tab.goto(home);
+			await page.press("Let an AI edit too");
+			await tab.locator("#connect").waitFor();
+			const address = `${editor.at}/agent/mcp`;
+			await tab.locator("#connect .copy button").nth(1).click();
+			equal(await tab.evaluate(() => navigator.clipboard.readText()), address, "what was copied");
+			const settings = JSON.parse(await tab.locator("#connect code").nth(2).textContent());
+			equal(settings.mcpServers.bopcut.url, address, "the address in the settings");
+			// The line for an agent leads to a guide.
+			const [there] = /http\S+/.exec(await tab.locator("#connect code").first().textContent());
+			equal((await (await fetch(there)).json()).ok, true, "what is at the address of the line");
+			await page.look("connect");
+			const [file] = await Promise.all([tab.waitForEvent("download"), tab.locator("#connect a").click()]);
+			equal(file.suggestedFilename(), "bopcut.mcpb", "the file");
+			equal(fs.readFileSync(await file.path()).subarray(0, 2).toString(), "PK", "how it begins");
+			await page.press("Close", "#connect");
+			equal(await tab.locator("dialog").count(), 0, "windows");
+		});
+
+		await check("what the server refuses is said in Indonesian to who reads it", async () => {
+			await tab.goto(home);
+			await tab.evaluate(() => localStorage.setItem("editor.settings", '{"lang":"id"}'));
+			await tab.reload();
+			equal(await tab.locator("#ai").textContent(), "Biar AI ikut mengedit", "a button");
+			await tab.evaluate(() => {
+				const dataTransfer = new DataTransfer();
+				dataTransfer.items.add(new File(["no model at all"], "cat.glb"));
+				document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+			});
+			await page.until(() => /cat\.glb tidak bisa dibuka/.test(document.querySelector("#line").textContent), "the line", 10000);
+			const text = await tab.locator("#line").textContent();
+			if (!text.includes("tidak terbaca sebagai model 3D")) throw Error(`the reason is not in Indonesian: ${text}`);
+			await tab.evaluate(() => localStorage.removeItem("editor.settings"));
+		});
+
 		await check("the first page has nothing more to ask", async () => {
 			await tab.goto(home);
 			await tab.locator("li").first().waitFor();
@@ -178,7 +214,7 @@ export default async function (page, check) {
 		});
 	} finally {
 		// The browser writes down that a link was refused because its tool is missing.
-		if (refused.every((one) => one === "422 POST media")) page.errors = page.errors.filter((error) => !/status of 422/.test(error));
+		if (refused.every((one) => one === "422 POST media" || one === "422 PUT media")) page.errors = page.errors.filter((error) => !/status of 422/.test(error));
 		else page.errors.push(`refused: ${refused.join(", ")}`);
 		await tab.goto("about:blank");
 		await editor.stop();

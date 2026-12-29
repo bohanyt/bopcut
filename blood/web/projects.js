@@ -16,6 +16,7 @@ import {
 } from "./bridge.js";
 import { media } from "./media.js";
 import { isForServer, openFile } from "./open-file.js";
+import { inWords, refusedFor } from "./refusals.js";
 import { saveAs } from "./save-as.js";
 import { sendFile as sendTo } from "./send-file.js";
 import { withTool } from "./tools.js";
@@ -43,7 +44,7 @@ let trouble = null;
 export async function openProject(text, files = []) {
 	const opened = await openText(text);
 	if (!opened.ok) {
-		send({ kind: "note", text: `${say("Can't open the project.", "Proyek ini tidak bisa dibuka.")} ${opened.why}` });
+		send({ kind: "note", text: `${say("Can't open the project.", "Proyek ini tidak bisa dibuka.")} ${inWords(opened.why)}` });
 		return false;
 	}
 	leave();
@@ -295,7 +296,7 @@ async function givenOnce(name, fields = {}, goesOn = () => true, told = null) {
 	for (;;) {
 		const response = await fetch(addressAt("given"), { method: "POST", body: JSON.stringify({ do: name, ...fields }) });
 		const answer = await response.json();
-		if (!answer.ok) throw response.status < 500 ? refusal(answer.why) : Error(answer.why);
+		if (!answer.ok) throw response.status < 500 ? refusal(answer.why) : refusedFor(answer.why);
 		if (answer.stopped) throw refusal(answer.stopped);
 		if (!answer.fetching) return answer;
 		const { part } = answer.fetching;
@@ -308,7 +309,7 @@ async function givenOnce(name, fields = {}, goesOn = () => true, told = null) {
 }
 
 /** The same will be answered the next time. Anything else that fails may be a server that is away. */
-const refusal = (why) => Object.assign(Error(why), { refused: true });
+const refusal = (why) => refusedFor(why, { refused: true });
 
 /**
  * Sends a message as the person's step, with what it needs from outside, and answers what it gave. Fails with the
@@ -399,7 +400,7 @@ export function onAsked(listener) {
 const askers = new Set();
 
 /** What a seat has to tell the person. */
-function hear(from, { kind, why, label, got }) {
+function hear(from, { kind, why: english, label, got }) {
 	if (seat && from !== seat) return;
 	// Somebody brought a file in, or took one out.
 	if (kind === "files") return void takeFiles();
@@ -409,6 +410,7 @@ function hear(from, { kind, why, label, got }) {
 	}
 	// The window of the earlier versions asks when it opens, and the page says itself that it is connected again.
 	if (kind === "versions" || kind === "online") return;
+	const why = inWords(english);
 	if (kind === "offline" || kind === "trouble") {
 		setTrouble(why);
 		// The seat finds its way back by itself.
@@ -515,7 +517,7 @@ async function saveShared() {
 			send({ kind: "note", text: say("Stored on the server", "Tersimpan di server") });
 			return;
 		}
-		why = head.why ?? why;
+		why = inWords(head.why) ?? why;
 	} catch {
 		// The reason above.
 	}

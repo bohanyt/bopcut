@@ -1,5 +1,6 @@
 // Programs of others that something needs, FFmpeg and yt-dlp, which the server fetches once the person agreed
 // (app/tools.js). What the person was doing goes on by itself then.
+import { inWords } from "./refusals.js";
 import { toolIn } from "./tool-in.js";
 import { say, sizeOf } from "./words.js";
 
@@ -45,7 +46,7 @@ export async function bringTools(tools, tell) {
 		const mine = now.filter(({ id }) => tools.some((one) => one.id === id));
 		if (mine.every(({ part }) => part === undefined)) {
 			const gone = mine.find(({ here }) => !here);
-			return gone ? (gone.why ?? say(`${gone.name} did not come`, `${gone.name} tidak datang`)) : "";
+			return gone ? (inWords(gone.why) ?? say(`${gone.name} did not come`, `${gone.name} tidak datang`)) : "";
 		}
 		tell(mine.reduce((sum, { here, part = here ? 1 : 0, bytes }) => sum + part * bytes, 0) / all);
 		await new Promise((done) => setTimeout(done, OFTEN));
@@ -141,7 +142,7 @@ export async function withTool(work) {
 		try {
 			return await work();
 		} catch (error) {
-			const id = toolIn(error?.message);
+			const id = toolIn(error?.english ?? error?.message);
 			const tools = id && tries < 3 ? await toolsNow() : null;
 			const tool = tools?.find((one) => one.id === id);
 			if (!tool?.can) throw error;

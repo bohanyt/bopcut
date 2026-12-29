@@ -1,16 +1,18 @@
 // The editor as a person starts it (app/app.js), without a browser and without an icon:
 //   CORE_WASM=path/to/core-check.wasm SHIP_WASM=path/to/core.wasm node --test blood/server/tests/app.test.mjs
 import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { hostname } from "node:os";
 import { delimiter, join } from "node:path";
+import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { PORTS, start } from "../../app/app.js";
-import { dataFolder } from "../../app/place.js";
+import { start } from "../../app/app.js";
+import { dataFolder, PORTS } from "../../app/place.js";
 import { fetchFile, Tools, usePaths } from "../../app/tools.js";
 import { REAL, tempRoot } from "./setup.mjs";
 
@@ -249,4 +251,45 @@ test("only the person agrees to a tool, in the page; an agent hears that", TIME,
 	for (const until = Date.now() + 5000; !tools.isHere("yt-dlp") && Date.now() < until; ) await new Promise((done) => setTimeout(done, 10));
 	assert.equal(tools.isHere("yt-dlp"), true);
 	assert.deepEqual(fetched, ["yt-dlp"]);
+});
+
+test("the extension for a chat program finds the editor, says when it is closed, and finds it again", TIME, async (t) => {
+	const root = await tempRoot(t);
+	const data = `${root}/data`;
+	const first = await start({ data, program, modules });
+	t.after(() => first.stop().catch(() => {}));
+	const file = await fetch(`${first.at}/bopcut.mcpb`);
+	assert.match(file.headers.get("content-disposition"), /filename="bopcut.mcpb"/);
+	await writeFile(`${root}/bopcut.mcpb`, Buffer.from(await file.arrayBuffer()));
+	const folder = `${root}/extension`;
+	await mkdir(folder);
+	// Another program than ours has to be able to open it.
+	if (process.platform === "win32") execFileSync("tar", ["-xf", `${root}/bopcut.mcpb`, "-C", folder]);
+	else execFileSync("unzip", ["-q", `${root}/bopcut.mcpb`, "-d", folder]);
+	const { server } = JSON.parse(await readFile(`${folder}/manifest.json`, "utf8"));
+	assert.ok(existsSync(`${folder}/${server.entry_point}`));
+	assert.equal(server.mcp_config.command, "node");
+	const chat = spawn(process.execPath, server.mcp_config.args.map((one) => one.replace("${__dirname}", folder)), { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
+	t.after(() => chat.kill());
+	const answers = createInterface(chat.stdout)[Symbol.asyncIterator]();
+	let id = 0;
+	const call = async (method, params) => {
+		chat.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params })}\n`);
+		return JSON.parse((await answers.next()).value).result;
+	};
+	const tool = async (name, args) => (await call("tools/call", { name, arguments: args })).content[0].text;
+	assert.equal((await call("initialize", {})).serverInfo.name, "bopcut");
+	assert.equal((await call("tools/list")).tools.length, 4);
+	assert.match(await tool("do", { ops: [{ do: "new", name: "From a chat" }] }), /^1 new: ok/);
+	const port = Number(new URL(first.at).port);
+	await first.stop();
+	assert.match(await tool("read", {}), /does not answer .*Ask the person to start it/);
+	// Its port went to somebody else meanwhile.
+	const other = http.createServer((request, response) => response.end("{}")).listen(port, "127.0.0.1");
+	await new Promise((done) => other.once("listening", done));
+	t.after(() => other.close());
+	const again = await start({ data, program, modules });
+	t.after(() => again.stop().catch(() => {}));
+	assert.notEqual(again.at, first.at);
+	assert.match(await tool("read", {}), /From a chat/);
 });

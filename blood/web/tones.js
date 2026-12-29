@@ -4,6 +4,7 @@ import { projectHost, report } from "./bridge.js";
 import { withFrame } from "./frames.js";
 import { media, SECOND } from "./media.js";
 import { sharedSeat } from "./projects.js";
+import { refusedFor } from "./refusals.js";
 import { say } from "./words.js";
 
 export async function colorsIn({ media: id, time, size }) {
@@ -28,7 +29,7 @@ export async function tonesOf({ v: _, do: name, mode: __, ...fields }) {
 	if (last.of !== of) {
 		const { v: ___, do: again, mode: ____, ...rest } = got.send;
 		const answer = ask(again, { ...rest, colors: await colorsIn(got) });
-		if (!answer.ok) throw Error(answer.why);
+		if (!answer.ok) throw refusedFor(answer.why);
 		last = { of, got: answer.got };
 	}
 	return last.got;

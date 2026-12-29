@@ -37,7 +37,7 @@ function secondsIn(text) {
 const momentIn = (link) => secondsIn(/[?&#](?:t|start)=([^&#]+)/.exec(link)?.[1] ?? "");
 
 /** What failed, for the person: the server's reason, or that nobody answered. */
-const reasonOf = (error) => (/web page at this address/.test(error.message) ? say(error.message, "Alamat ini halaman web, bukan gambar. Tarik gambarnya langsung, atau simpan dulu.") : error.refused || error.name !== "TypeError" ? error.message : say("The server can't be reached.", "Server tidak bisa dihubungi."));
+const reasonOf = (error) => (error.refused || error.name !== "TypeError" ? error.message : say("The server can't be reached.", "Server tidak bisa dihubungi."));
 
 /** Brings in the picture at this address. `at` as below; `instead`: a file that is taken when it can't be fetched. */
 export function bringPicture(url, at = null, instead = null) {

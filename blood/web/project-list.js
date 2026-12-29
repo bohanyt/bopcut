@@ -2,6 +2,7 @@
 // (server/projects-http.js). A page that came from no such server has none.
 import { lengthOf, shapeOf } from "./project-facts.js";
 import { openId, projectsAddress, sharedSeat } from "./projects.js";
+import { refusedFor } from "./refusals.js";
 import { sign } from "./signs.js";
 import { say } from "./words.js";
 
@@ -75,7 +76,7 @@ export function projectLine(project, { side, gone, fails }) {
 	const remove = async () => {
 		const response = await fetch(address, { method: "DELETE" });
 		const { ok, why } = await response.json();
-		if (!ok) throw Error(why);
+		if (!ok) throw refusedFor(why);
 		gone();
 	};
 	const ask = button("delete", say("Delete", "Hapus"), () => {

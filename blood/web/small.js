@@ -4,6 +4,7 @@ import { corner } from "./aside.js";
 import { onFrame, send } from "./bridge.js";
 import { media } from "./media.js";
 import { serverRoot } from "./projects.js";
+import { inWords, refusedFor } from "./refusals.js";
 import { sign } from "./signs.js";
 import { say, sizeOf } from "./words.js";
 
@@ -20,7 +21,7 @@ async function ask(fields = {}) {
 	if (!address) return null;
 	const response = await fetch(address, { method: "POST", body: JSON.stringify({ do: "small", ...fields }) });
 	const answer = await response.json();
-	if (!answer.ok) throw Error(answer.why);
+	if (!answer.ok) throw refusedFor(answer.why);
 	return answer;
 }
 
@@ -89,7 +90,7 @@ export function smallCard(surface) {
 		const offers = !on && here?.files > 0;
 		card.ariaLabel = say("Small copies", "Salinan kecil");
 		close.ariaLabel = say("Close", "Tutup");
-		line.textContent = why ?? (offers ? offer(here) : state(now));
+		line.textContent = inWords(why) ?? (offers ? offer(here) : state(now));
 		const row = [];
 		if (files) row.push(button(say("Delete them", "Hapus"), () => press({ on: false, clear: true }, true)));
 		if (on) row.push(button(say("Turn off", "Matikan"), () => press({ on: false }, true)));

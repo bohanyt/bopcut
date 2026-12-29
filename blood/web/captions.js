@@ -4,6 +4,7 @@ import { makeRoom, styleFrom } from "./aside.js";
 import { onFrame, projectHost, report, send, where } from "./bridge.js";
 import { media, SECOND } from "./media.js";
 import { serverAddress, post } from "./projects.js";
+import { refusedFor } from "./refusals.js";
 import { toolIn } from "./tool-in.js";
 import { withTool } from "./tools.js";
 import { say } from "./words.js";
@@ -31,7 +32,7 @@ async function makeCard() {
 		// These only count: nothing of them is a step.
 		async rules(name, fields) {
 			const answer = projectHost().message(`text.${name}`, fields, undefined, "forced");
-			if (!answer.ok) throw Error(answer.why);
+			if (!answer.ok) throw refusedFor(answer.why);
 			return answer.got;
 		},
 		sound: soundOf({
@@ -44,12 +45,12 @@ async function makeCard() {
 				const once = async () => {
 					last = await fetch(address, how);
 					const why = last.status === 501 ? (await last.clone().json().catch(() => null))?.why : "";
-					if (toolIn(why)) throw Error(why);
+					if (toolIn(why)) throw refusedFor(why);
 					return last;
 				};
 				// Without the tool the browser reads the sound itself, as far as it can.
 				return withTool(once).catch((error) => {
-					if (error.refused || toolIn(error.message)) return last;
+					if (error.refused || toolIn(error.english ?? error.message)) return last;
 					throw error;
 				});
 			},

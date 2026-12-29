@@ -2,6 +2,7 @@
 // or a drag. The server has them (server/folders-http.js); a project that is edited alone has none.
 import { media } from "./media.js";
 import { askMedia, folderAddress } from "./projects.js";
+import { refusedFor } from "./refusals.js";
 import { say } from "./words.js";
 
 const SIGNS = { folder: "folder", video: "film", audio: "sound", image: "image", model: "model" };
@@ -18,7 +19,7 @@ let of = "";
 async function ask(rest = "", body) {
 	const response = await fetch(`${folderAddress()}${rest}`, { cache: "no-store", ...(body && { method: "POST", body: JSON.stringify(body) }) });
 	const answer = await response.json();
-	if (!answer.ok) throw Error(answer.why);
+	if (!answer.ok) throw refusedFor(answer.why);
 	return answer;
 }
 

@@ -6,6 +6,8 @@ import { join, resolve } from "node:path";
 
 export const NAME = "bopcut-next";
 export const HERE = "127.0.0.1";
+/** Not a port of the other editor or of its checks (3000 on, 3117 to 3190, 3773). */
+export const PORTS = Array.from({ length: 30 }, (_, i) => 4870 + i);
 
 /** Where this person's data is. */
 export function dataFolder(asked, env = process.env) {
@@ -30,7 +32,11 @@ export function lastPort(data) {
  */
 export async function running(data, mark) {
 	const port = lastPort(data);
-	if (!port) return null;
+	return port ? editorAt(port, mark) : null;
+}
+
+/** The copy with the data of `mark` at a port: `{ at, process }`, or null. */
+export async function editorAt(port, mark) {
 	try {
 		const said = await (await fetch(`http://${HERE}:${port}/alive`, { signal: AbortSignal.timeout(1000) })).json();
 		return said.editor === NAME && said.mark === mark ? { at: `http://${HERE}:${port}`, process: said.process } : null;

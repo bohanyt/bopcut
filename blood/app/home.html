@@ -27,11 +27,11 @@
 	.frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
 	.name { display: block; margin-top: 8px; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 	.facts { display: block; overflow: hidden; color: #a0a6b1; font-size: 13px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
-	#none { display: grid; place-items: center; gap: 14px; min-height: 40vh; border: 1.5px dashed #363b45; border-radius: 14px; color: #a0a6b1; font-size: 17px; text-align: center; }
-	#none button, #own { background: #2a2e36; color: inherit; border: 0; border-radius: 8px; padding: 8px 14px; font: 500 15px system-ui, sans-serif; cursor: pointer; }
-	#none button:hover, #own:hover { background: #363b45; }
+	#none { display: grid; place-items: center; align-content: center; gap: 14px; min-height: 40vh; border: 1.5px dashed #363b45; border-radius: 14px; color: #a0a6b1; font-size: 17px; text-align: center; }
+	#none button, .side button { background: #2a2e36; color: inherit; border: 0; border-radius: 8px; padding: 8px 14px; font: 500 15px system-ui, sans-serif; cursor: pointer; }
+	#none button:hover, .side button:hover { background: #363b45; }
 	[hidden], #none[hidden] { display: none; }
-	header .side { display: flex; gap: 8px; }
+	header .side { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 	/* Something is held over the page. */
 	body.over::after { content: ""; position: fixed; inset: 8px; border: 2px solid #ff2a7f; border-radius: 14px; pointer-events: none; }
 	#line { min-height: 1.5em; margin: 0 0 12px; color: #a0a6b1; font-variant-numeric: tabular-nums; }
@@ -39,13 +39,14 @@
 	#needs { margin-bottom: 24px; padding: 16px 20px; border-radius: 12px; }
 	#needs p { margin: 0 0 8px; }
 </style>
-<header><h1>Projects</h1><span class="side"><button id="own" type="button" hidden></button><a id="new" href="web/">New project</a></span></header>
+<header><h1>Projects</h1><span class="side"><button id="own" type="button" hidden></button><button id="ai" type="button"></button><a id="new" href="web/">New project</a></span></header>
 <section id="needs" hidden></section>
 <p id="line" role="status"></p>
 <ul></ul>
 <div id="none" hidden><span>Drop a video here, or paste a link</span><button id="pick" type="button">Choose a file</button></div>
 <script type="module">
 	import { arrive } from "./web/arrive.js";
+	import { showConnect } from "./web/connect.js";
 	import { draggedIn, holdsFiles, holdsLink, linkIn } from "./web/drop-parse.js";
 	import { lengthOf, shapeOf } from "./web/project-facts.js";
 	import { aboutOf, bringTools, namesOf, sayOf, toolsNow } from "./web/tools.js";
@@ -199,6 +200,11 @@
 		own.onclick = () => event.prompt();
 	});
 	window.addEventListener("appinstalled", () => (own.hidden = true));
+
+	const ai = document.getElementById("ai");
+	ai.textContent = say("Let an AI edit too", "Biar AI ikut mengedit");
+	// By this name, not "localhost": the server listens there and nowhere else.
+	ai.addEventListener("click", () => showConnect(`http://127.0.0.1:${location.port}`));
 
 	// Who comes back from a project sees its new name.
 	window.addEventListener("pageshow", ({ persisted }) => persisted && show());
