@@ -112,7 +112,7 @@ Moves a clip between the two that touch it. They give and take the room.
 #{"do":"split","clip":"a2","at":8}
 {"do":"slide","clip":"a2","by":0.5}
 == freeze
-Holds one picture of a video from "at" on, a second of the timeline, for "duration" seconds (2 when left out). The video goes on after it. The picture is taken for you; "image" is the id of another one.
+Holds one picture of a video from "at" on, a second of the timeline, for "duration" seconds (2 when left out). The video goes on after it. The picture is taken for you; "image" is the id of another one. "at" a word stops before it is said, "at":{"after":"easy"} once it is said.
 {"do":"freeze","clip":"a2","at":6,"duration":1.5,"image":"still"}
 == speed
 Plays a clip faster or slower. "rate": 2 is twice as fast, 0.5 half as fast, 1 as recorded.

@@ -197,7 +197,7 @@ priv fn zoom_for_a_while(ask: std.json.DocNode, p: project.Project, s: project.S
         // Without "from" it begins with the clip, without "seconds" it lasts to its end.
         let first = if feature.has(ask, "from") { grid.nearest(from) } else { old.start }
         let last = if seconds is .Some(x) { grid.nearest(first.add(tempo.Time.seconds(x))).max(first.add(grid.frame())) } else { old.end() }
-        if first >= old.end() || last <= old.start { fail stop("\"${id}\" plays from ${sec(old.start)} to ${sec(old.end())} s of the timeline. Send \"from\" in it, or leave it out for the whole clip.") }
+        if first >= old.end() || last <= old.start { fail stop(not_then(s, old, first)) }
         let start = first.sub(old.start).max(tempo.Time.ZERO)
         let end = last.sub(old.start).min(old.duration)
         let new = old.to_owned()
@@ -235,6 +235,17 @@ priv fn zoom_for_a_while(ask: std.json.DocNode, p: project.Project, s: project.S
     let v = feature.Values.new()
     put_clips(mut v, ids)
     step(ask, p, "Zoom", move edits, v)?
+}
+
+/// A time at which the clip does not play. One that fits when it is counted from the clip is said as a time of the timeline;
+/// for any other the clip of its track that plays then is named.
+priv fn not_then(s: project.Scene, c: project.Clip, at: tempo.Time) -> str {
+    let line = "\"${c.id}\" plays from ${sec(c.start)} to ${sec(c.end())} s, and \"from\" is a time of the timeline."
+    if at < c.duration { return "${line} Send \"from\":${sec(c.start.add(at))}, or leave it out for the whole clip." }
+    if s.find_clip(c.id) is .Some(place) && s.track_at(place.track) is .Some(t) {
+        for x in t.clips { if x.id != c.id && x.start <= at && at < x.end() { return "${line} At ${sec(at)} s it is \"${x.id}\"." } }
+    }
+    "${line} Send one in it, or leave it out for the whole clip."
 }
 
 priv fn plain_key(clip: str, path: str, time: tempo.Time, x: f64, segment: str) -> project.Keyframe {

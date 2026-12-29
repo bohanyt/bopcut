@@ -380,7 +380,8 @@ test "check names sound that plays after the last picture on the main track" {
     let _ = send(mut c, "place", r#"{"media":"song","kind":"audio","duration":15,"id":"song"}"#)
     let said = send(mut c, "check", "{}")
     assert said.contains("Only sound plays from 10") && said.contains("agent.trim") && said.contains("song")
-    let _ = send(mut c, "trim", r#"{"clip":"song","end":10}"#)
+    // "to" is the end too.
+    let _ = send(mut c, "trim", r#"{"clip":"song","to":10}"#)
     assert send(mut c, "check", "{${files}}").starts_with("{\"problems\":0")
     let audio = project.Client.alone(empty())
     let _ = send(mut audio, "place", r#"{"media":"song","kind":"audio","duration":20,"id":"song"}"#)

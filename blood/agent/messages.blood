@@ -624,7 +624,10 @@ priv fn trim(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let id = feature.text(ask, "clip")? ?? return feature.refuses(NO_CLIP)
     let c = s.clip(id) ?? return feature.refuses(no_clip(s, id))
     let one = "The clip \"${id}\" plays from ${sec(c.start)} to ${sec(c.end())} s. Send \"start\" or \"end\", one of them, with the new time."
-    if feature.has(ask, "start") == feature.has(ask, "end") { return feature.refuses(one) }
+    // "to" is where it ends, as people say it.
+    let last = if feature.has(ask, "end") { "end" } else { "to" }
+    if feature.has(ask, "end") && feature.has(ask, "to") { return feature.refuses(one) }
+    if feature.has(ask, "start") == feature.has(ask, last) { return feature.refuses(one) }
     let ids = timeline.Ids.new("a")
     let how = how_of(ask, p)?
     let v = feature.Values.new()
@@ -643,7 +646,7 @@ priv fn trim(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         }
         return step(p, "Trim", move edits, v)
     }
-    let to = time_of(ask, "end")? ?? return feature.refuses(one)
+    let to = time_of(ask, last)? ?? return feature.refuses(one)
     let edits = timeline.trim_end(s, how, mut ids, [id.clone()], to.sub(c.end())) catch { why => return refused(why, s) }
     let now = end_after(c, edits)
     if to.sub(now) >= how.fps.grid().frame() {

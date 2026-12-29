@@ -88,7 +88,7 @@ const TIMES = {
 	place: ["start"],
 	move: ["start"],
 	split: ["at"],
-	trim: ["start", "end"],
+	trim: ["start", "end", "to"],
 	cut: ["from", "to"],
 	freeze: ["at"],
 	ramp: ["at"],
