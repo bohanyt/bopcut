@@ -322,6 +322,7 @@ export class Show {
 	}
 
 	#wanted() {
+		this.#quality.pixels = this.#place[0] * this.#place[1];
 		return this.#place.map((side) => Math.max(1, Math.round(side * this.share)));
 	}
 

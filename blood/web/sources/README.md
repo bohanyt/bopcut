@@ -64,7 +64,7 @@ show.close();
 
 `show.quality = "full"`, `"half"`, `"quarter"` or `"automatic"`; `QUALITIES` is the list. It is a setting of the page and stands in no project. `half` draws half the width and half the height. **Give the canvas its size on the page with CSS** and tell `resize` the pixels there is room for, as always: `show` sets `canvas.width` and `canvas.height` to its share of them, and the browser stretches the picture. Texts, boxes and `textSizes` stay where they are. `still`, `save` and `export` are full whatever is set.
 
-`automatic` is full while it stands still. While it plays it goes a step down when more than one picture in eight is missing over 0.7 seconds, and a step up again after 4 smooth seconds; when that was too much, it waits twice as long before the next try, up to a minute. The next play begins with the step the last one ended with. `show.share` is what is drawn now: 1, 0.5 or 0.25.
+`automatic` is full while it stands still. While it plays it goes a step down when more than one picture in eight is missing over 0.7 seconds, and a step up again after 4 smooth seconds; when that was too much, it waits twice as long before the next try, up to a minute. A step down that did not bring the pictures at least 15 % sooner is taken back, and none is tried for 5 seconds, then 10, up to a minute; and no step leaves less than 50,000 points, which are never what is slow. The next play begins with the step the last one ended with. `show.share` is what is drawn now: 1, 0.5 or 0.25.
 
 ### The export
 

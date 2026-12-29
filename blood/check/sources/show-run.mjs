@@ -217,7 +217,7 @@ try {
 		t.check(slow.before === 640 && slow.shares[0] === 1 && slow.during < 640 && slow.after === 640, "automatic: with pictures that come late it draws fewer points, and all of them when it stands still", JSON.stringify(slow));
 
 		// The same by the clock alone: pictures late for a second, then in time for 20 s, then late whenever it is full.
-		const quality = new Quality();
+		let quality = new Quality();
 		quality.name = "automatic";
 		let now = 0;
 		const play = (seconds, wait) => {
@@ -227,6 +227,17 @@ try {
 		};
 		const said = [play(5, () => 16.7), play(2, (share) => (share === 1 ? 70 : 16.7)), play(1.5, () => 33.4), play(20, () => 16.7), play(40, (share) => (share === 1 ? 70 : 16.7)), quality.share(false)];
 		t.check(said[0] === "1" && said[1] === "1 0.5" && said[2] === "0.5" && said[3] === "0.5 1" && said[4].split(" ").length >= 4 && said[4].split(" ").length <= 9 && said[5] === 1, "it goes up again when pictures come in time, and tries that less and less often", said.join(" | "));
+		quality = new Quality();
+		quality.name = "automatic";
+		const vain = [play(12, () => 70), play(30, () => 70)];
+		t.check(vain[0] === "1 0.5 1 0.5 1" && vain[1] === "1 0.5 1 0.5", "a step that makes nothing faster is taken back, and is tried again only after a while", vain.join(" | "));
+		quality = new Quality();
+		quality.name = "automatic";
+		quality.pixels = 186 * 331;
+		const small = play(10, () => 70);
+		quality.pixels = 1920 * 1080;
+		quality.begin();
+		t.check(small === "1" && play(4, (share) => 160 * share) === "1 0.5 0.25", "a small preview keeps all its points, a large one gives them up", small);
 	});
 
 	await part("a frame as a file", async () => {
