@@ -22,7 +22,8 @@ priv fn plan(how: timeline.How, clips: Vec<project.Clip>, named: Vec<str>, r: Rh
     let at = clips[0].start
     for c in clips {
         let part = Part { clip: c.id.clone(), length: c.duration, on: false, kept: !named.contains(c.id) }
-        if !part.kept && r.plays.any({ x => x.0 <= at && at < x.1 }) && next_beat(counted, at) is .Some(beat) {
+        let beat_after: Option<tempo.Time> = if next_beat(counted, at) is .Some(found) { .Some(found) } else { song_end(how, counted, r, at) }
+        if !part.kept && r.plays.any({ x => x.0 <= at && at < x.1 }) && beat_after is .Some(beat) {
             let most = longest(how, c) ?? tempo.Time.MOST
             part.length = beat.sub(at)
             part.on = true
@@ -43,6 +44,18 @@ priv fn next_beat(counted: Vec<tempo.Time>, at: tempo.Time) -> Option<tempo.Time
         if counted[i] <= at { continue }
         let step = if i + 1 < counted.len() { counted[i + 1].sub(counted[i]) } else if i > 0 { counted[i].sub(counted[i - 1]) } else { tempo.Time.ZERO }
         if counted[i].sub(at).times(2) >= step { return .Some(counted[i]) }
+    }
+    .None
+}
+
+/// The end of the song, where the beat after its last one would be: a picture does not go on after it.
+priv fn song_end(how: timeline.How, counted: Vec<tempo.Time>, r: Rhythm, at: tempo.Time) -> Option<tempo.Time> {
+    if counted.len() < 2 { return .None }
+    let step = counted[counted.len() - 1].sub(counted[counted.len() - 2])
+    for x in r.plays {
+        if at < x.0 || at >= x.1 { continue }
+        let left = x.1.sub(at)
+        if left <= step.add(how.fps.grid().frame()) && left.times(2) >= step { return .Some(how.fps.grid().nearest(x.1)) }
     }
     .None
 }

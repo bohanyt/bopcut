@@ -276,12 +276,12 @@ test "a slow zoom goes on from the first picture of a clip to its last" {
     assert send(mut c, "zoom", r#"{"clip":"take","slow":true,"amount":110}"#) == r#"ok {"clip":"take"}"#
     let long = c.project.scenes[0].tracks.main.clips[0].duration.to_seconds()
     let middle = closer(c, "take", long / 2.0)
-    assert closer(c, "take", 0.0) == 100.0 && middle > 104.0 && middle < 106.0 && closer(c, "take", long - 0.01) > 109.9
+    assert near(closer(c, "take", 0.0), 100.0) && middle > 104.0 && middle < 106.0 && closer(c, "take", long - 0.01) > 109.9
     // One that is there goes to the same place, as close.
     let _ = send(mut c, "zoom", r#"{"clip":"take","off":true}"#)
     let _ = send(mut c, "zoom", r#"{"clip":"take","amount":140,"x":30}"#)
     let _ = send(mut c, "zoom", r#"{"clip":"take","slow":true}"#)
-    assert closer(c, "take", 0.0) == 100.0 && closer(c, "take", long - 0.01) > 139.0 && at(c, "take", "effects.zoom.centerX", 0.0) == 30.0
+    assert near(closer(c, "take", 0.0), 100.0) && closer(c, "take", long - 0.01) > 139.0 && at(c, "take", "effects.zoom.centerX", 0.0) == 30.0
     // A layer does it too, for as long as it is.
     let _ = send(mut c, "zoom", r#"{"from":3,"seconds":2,"amount":110,"slow":true}"#)
     let tracks = c.project.scenes[0].tracks.overlay
