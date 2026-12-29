@@ -103,6 +103,15 @@ test "what follows stays, closes up with ripple, and makes way where it has to" 
     assert cut_to(tight.clone(), r#"{"clips":["a","b"]}"#) == "a 0-0.267, b 0.267-0.767, c 2-7"
 }
 
+test "one between them that is not named stays as long as it is, and the next ends on a beat again" {
+    assert cut_to(three(), r#"{"clips":["a","c"],"every":4}"#) == "a 0-1.267, b 1.267-6.267, c 6.267-9.267"
+    let c = over_song(three(), 0.0, 20.0)
+    assert send(mut c, "cut_to_beats", r#"{"clips":["a","c"],"every":4}"#) == r#"ok {"on":2,"end":9.267}"#
+    let locked = three()
+    locked[1].locked = true
+    assert cut_to(move locked, r#"{"clips":["a","c"],"every":4}"#).starts_with("The clip \"b\" is locked")
+}
+
 test "a clip too short ends on the last beat it reaches, and one that reaches none keeps all it has" {
     let short: Vec<project.Clip> = [clip_from("a", .Video("x"), 0.0, 1.1), clip_from("b", .Video("y"), 2.0, 0.3), picture_from("c", 3.0, 5.0)]
     short[0].source_duration = .Some(at(1.1))
@@ -152,8 +161,8 @@ test "sound that was taken out of a video is cut with it" {
 }
 
 test "which clips can be cut to beats" {
-    assert cut_to(three(), r#"{"clips":["a","c"]}"#) == "These clips don't follow each other on one track. Send some that do, from \"main\": a, b, c."
-    assert cut_to(three(), r#"{"clips":["a"]}"#) == "Send \"clips\" with two or more that follow each other on a track."
+    assert cut_to(three(), r#"{"clips":["a","song"]}"#) == "These clips are not on one track. Send some that are, from \"main\": a, b, c."
+    assert cut_to(three(), r#"{"clips":["a"]}"#) == "Send \"clips\" with two or more of one track."
     assert cut_to(three(), r#"{"clips":["a","zz"]}"#) == "There is no clip \"zz\". agent.read lists the clips."
     assert cut_to(three(), r#"{"every":2.5}"#) == "\"every\" is how many beats each clip plays: 1, 2, 4 for a bar, up to 32."
     assert cut_to(three(), r#"{"every":6}"#) == "a 0-4.267, b 4.267-7.267, c 7.267-10.267"

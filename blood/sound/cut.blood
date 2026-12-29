@@ -1,8 +1,8 @@
 /// Cutting clips to the beats of a song: they play one after another, each until a beat.
 namespace sound
 
-/// How long a clip is to be, and whether it then ends on a beat.
-priv struct Part { clip: str, length: tempo.Time, on: bool }
+/// How long a clip is to be, and whether it then ends on a beat. One that nobody named is `kept` as long as it is.
+priv struct Part { clip: str, length: tempo.Time, on: bool, kept: bool }
 
 /// The longest a clip can get from where it starts in its file, in whole frames. None when it has no end.
 priv fn longest(how: timeline.How, c: project.Clip) -> Option<tempo.Time> {
@@ -15,13 +15,14 @@ priv fn longest(how: timeline.How, c: project.Clip) -> Option<tempo.Time> {
 /// second, fourth or eighth, from the first bar on. The next one is too near when the clip would show for less
 /// than half of what it does between two of them. A clip that is too short ends on the last beat it reaches; one
 /// that reaches none keeps all it has. Where no song plays, or no beat comes any more, clips keep their length.
-priv fn plan(how: timeline.How, clips: Vec<project.Clip>, r: Rhythm, every: i64) -> Vec<Part> {
+/// So do those between them that are not `named`: the next one ends on a beat again.
+priv fn plan(how: timeline.How, clips: Vec<project.Clip>, named: Vec<str>, r: Rhythm, every: i64) -> Vec<Part> {
     let counted: Vec<tempo.Time> = [m.time for m in r.marks if m.count % every == 0]
     let out: Vec<Part> = []
     let at = clips[0].start
     for c in clips {
-        let part = Part { clip: c.id.clone(), length: c.duration, on: false }
-        if r.plays.any({ x => x.0 <= at && at < x.1 }) && next_beat(counted, at) is .Some(beat) {
+        let part = Part { clip: c.id.clone(), length: c.duration, on: false, kept: !named.contains(c.id) }
+        if !part.kept && r.plays.any({ x => x.0 <= at && at < x.1 }) && next_beat(counted, at) is .Some(beat) {
             let most = longest(how, c) ?? tempo.Time.MOST
             part.length = beat.sub(at)
             part.on = true
@@ -89,7 +90,7 @@ priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply
     let wanted = field_texts(ask, "clips")?
     if wanted.is_empty() || (wanted.len() == 1 && wanted[0] == "all") { wanted = [c.id.clone() for c in s.tracks.main.clips] }
     for id in wanted { if s.clip(id).is_none() { fail no("There is no clip \"${id}\". agent.read lists the clips.") } }
-    if wanted.len() < 2 { fail no("Send \"clips\" with two or more that follow each other on a track.") }
+    if wanted.len() < 2 { fail no("Send \"clips\" with two or more of one track.") }
     let track = "${s.track_of(wanted[0]) ?? ""}"
     let t = s.track(track) ?? fail no(NO_SCENE)
     let row: Vec<project.Clip> = [c.clone() for c in t.clips]
@@ -97,17 +98,22 @@ priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply
     let first = row.find_index({ c => wanted.contains(c.id) }) ?? 0
     let clips: Vec<project.Clip> = []
     let after: Vec<project.Clip> = []
+    let found: u64 = 0
+    // Those between them go along and stay as long as they are.
     for i in first..row.len() {
-        if clips.len() < wanted.len() && wanted.contains(row[i].id) && after.is_empty() { clips.push(row[i].clone()) } else { after.push(row[i].clone()) }
+        if found == wanted.len() { after.push(row[i].clone()); continue }
+        if wanted.contains(row[i].id) { found += 1 }
+        clips.push(row[i].clone())
     }
-    if clips.len() != wanted.len() { fail no("These clips don't follow each other on one track. Send some that do, from \"${track}\": ${some_of([c.id.clone() for c in row])}.") }
+    if found != wanted.len() { fail no("These clips are not on one track. Send some that are, from \"${track}\": ${some_of([c.id.clone() for c in row])}.") }
     for c in clips { if is_locked(s, c.id) { fail no("The clip \"${c.id}\" is locked, and only a person unlocks it. Leave it out.") } }
 
     let how = how_of(ask, p)?
-    let beat = rhythm(p, s, how, wanted)
+    let all: Vec<str> = [c.id.clone() for c in clips]
+    let beat = rhythm(p, s, how, all)
     if beat.marks.is_empty() { fail no("No song here has beats. Send sound.beats with the song's clip first.") }
     if !beat.marks.any({ m => m.time > clips[0].start }) { fail no("The last beat is before these clips. Move them to the music.") }
-    let parts = plan(how, clips, beat, every.to_i64())
+    let parts = plan(how, clips, wanted, beat, every.to_i64())
 
     let closes = how.ripple == .All || (how.ripple == .Main && track == s.tracks.main.id)
     let b = Bench {
@@ -151,9 +157,9 @@ priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply
         let from = start_on(b, after[0].id)
         shift_on(mut b, rest, to.sub(from))?
     }
-    let off: Vec<str> = [x.clip.clone() for x in parts if !x.on]
+    let off: Vec<str> = [x.clip.clone() for x in parts if !x.on && !x.kept]
     let v = feature.Values.new()
-    v.count("on", parts.len() - off.len())
+    v.count("on", wanted.len() - off.len())
     v.number("end", ends.to_seconds())
     if !off.is_empty() { v.json("off", list_json(off)) }
     let edits = settled(s, b.edits)

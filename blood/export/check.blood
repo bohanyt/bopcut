@@ -43,6 +43,7 @@ priv fn check(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     find_gaps(s, look, mut timed)
     find_holes(look, mut timed)
     find_cut_words(s, look, mut timed)
+    find_doubled(s, look, mut timed)
     find_texts(s, look, mut timed)
     find_fonts(s, look, mut timed)
     find_bars(s, look, mut timed)
@@ -293,6 +294,34 @@ priv fn is_heard(t: project.Track, c: project.Clip) -> bool {
         .Video(_) => c.source_audio,
         .Sound(_) => true,
         _ => false,
+    }
+}
+
+/// So long do two clips have to say the same before it is told.
+priv const TOGETHER: tempo.Time = tempo.Time { ticks: 60000 }
+/// Two that are this far apart in their file, in ticks, are heard as an echo, which may be meant. 0.02 s.
+priv const ECHO: f64 = 2400.0
+
+/// The same moment of the same file from two clips at once, as when a video plays its sound and somebody puts that
+/// on an audio track too: it is only louder.
+priv fn find_doubled(s: project.Scene, look: Look, mut out: Vec<Finding>) {
+    for i in 0..look.heard.len() {
+        for j in i + 1..look.heard.len() {
+            let (a, b) = (look.heard[i], look.heard[j])
+            let from = a.start.max(b.start)
+            let to = a.start.add(a.duration).min(b.start.add(b.duration))
+            if to.sub(from) < TOGETHER || a.source != b.source { continue }
+            if (a.settings.number(project.AUDIO_TRACK) ?? 0.0) != (b.settings.number(project.AUDIO_TRACK) ?? 0.0) { continue }
+            let (first, last) = (from.ticks.to_f64(), to.ticks.to_f64() - 1.0)
+            if std.f64.abs(a.source_at(first) - b.source_at(first)) > ECHO || std.f64.abs(a.source_at(last) - b.source_at(last)) > ECHO { continue }
+            let middle = (first + last) / 2.0
+            if a.gain_at(middle) < 0.01 || b.gain_at(middle) < 0.01 { continue }
+            let (one, two) = (outer_of(a), outer_of(b))
+            if one == two { continue }
+            // The one that is only a sound goes: nobody sees that.
+            if s.clip(one) is .Some(c) && c.content is .Sound(_) && s.clip(two) is .Some(d) && !(d.content is .Sound(_)) { (one, two) = (two, one) }
+            out.push(Finding { kind: "doubled", from, to, clip: two.clone(), say: "\"${one}\" and \"${two}\" play the same sound at ${sec(from)} s, so it is heard twice. Send {\"do\":\"sound.mute\",\"clip\":\"${two}\"}." })
+        }
     }
 }
 

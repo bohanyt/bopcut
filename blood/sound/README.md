@@ -18,7 +18,7 @@ Every message is one step. Times are seconds, loudness is decibels. `"clip"` nam
 | `sound.normalize` | clips or `media`; `to`, `once`; `measured` | One loudness for several clips: `"voice"` (-16 LUFS, the usual), `"music"` (-14) or a number. Without `measured` it answers `needs`, and the server listens to the clips (`server/hear.js`) and sends it again |
 | `sound.duck` | clips; `speech`, `amount`, `attack`, `release`, `off` | Music down while somebody speaks: at the times in `speech`, else at the words of the captions, else at the words of the recordings that are heard (`media.words`) |
 | `sound.beats` | `clip`; `at`, `bar`, `drop`, `hidden`, `off` | Keeps the beats of a song; without them it says when they are, and has them found first when nobody did |
-| `sound.cut_to_beats` | `clips`, `every`, `ripple` | Clips one after another, each until a beat |
+| `sound.cut_to_beats` | `clips`, `every`, `ripple` | Clips one after another, each until a beat. One between them that is not named keeps its length |
 | `sound.snap` | `at`; `to`, `reach`, `clip` | The nearest beat, word, clip end or note |
 | `sound.apart`, `sound.together` | clips | The sound of a video as a clip of its own, and back |
 | `sound.recording` | `clip` or `media`; `number` | Which audio track of a recording plays, from 0, in all its clips and in those that come later |

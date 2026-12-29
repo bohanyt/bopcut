@@ -1,7 +1,7 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, and runs.
 namespace place
 
-priv const GUIDE: [str; 20] = [
+priv const GUIDE: [str; 21] = [
     r#"{"do":"place.set","clip":"title","x":0,"y":-600}"#,
     r#"{"do":"place.set","clip":"photo","scale":0.5,"turn":-5}"#,
     r#"{"do":"place.read"}"#,
@@ -20,6 +20,7 @@ priv const GUIDE: [str; 20] = [
     r#"{"do":"place.put","clip":"title","beside":"photo","side":"below","gap":20}"#,
     r#"{"do":"place.order","clip":"photo","to":"front"}"#,
     r#"{"do":"place.attach","clip":"title","to":"photo"}"#,
+    r#"{"do":"place.detach","clip":"title"}"#,
     r#"{"do":"place.reverse","clip":"take"}"#,
     r#"{"do":"place.stabilize","clip":"take","strength":"medium"}"#,
 ]
@@ -37,8 +38,9 @@ test "every line of the guides runs" {
     let c = alone()
     for line in GUIDE {
         let said = follow_guide(mut c, line)
+        if line.contains("place.attach") { assert clip(c, "hey").links.attached is .Some(a) && a.to == ["photo"] }
         assert said.starts_with("{") || line.contains("place.read") || said.starts_with(r#"says {"needs":["shake"]"#)
     }
-    assert layers(c).starts_with("photo") && clip(c, "hey").links.attached is .Some(a) && a.to == ["photo"]
+    assert layers(c).starts_with("photo") && clip(c, "hey").links.attached.is_none()
     assert apart(c, "head", (0.8, 0.5), "photo", (0.5, 0.42), 1.0) < 0.5 && timeline.is_backwards(clip(c, "clip"))
 }

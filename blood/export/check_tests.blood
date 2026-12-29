@@ -27,6 +27,24 @@ test "a file that is here as a small copy is named once" {
     assert told(p, r#"{"media":[{"id":"m-a","missing":true}]}"#).starts_with("The file \"m-a\" is missing: ")
 }
 
+test "a sound that is heard twice" {
+    let twin = sound("waves", 1.0, 2.0)
+    twin.content = .Sound("m-beach")
+    twin.trim_start = tempo.Time.seconds(1.0)
+    let beach = [video("beach", 0.0, 4.0)]
+    assert told(film(640.0, 360.0, beach.clone(), [], [twin.clone()]), "{}") == "\"beach\" and \"waves\" play the same sound at 1 s, so it is heard twice. Send {\"do\":\"sound.mute\",\"clip\":\"waves\"}."
+    // Another moment of it, another of its audio tracks, or one that is silent.
+    let later = twin.clone()
+    later.trim_start = tempo.Time.seconds(1.5)
+    let game = twin.clone()
+    game.params.set(project.AUDIO_TRACK, .Number(1.0))
+    let silent = twin.clone()
+    silent.params.set("volume", .Number(-60.0))
+    let muted = twin.clone()
+    muted.params.set("muted", .Flag(true))
+    for other in [later, game, silent, muted] { assert found(film(640.0, 360.0, beach.clone(), [], [other.clone()]), "{}") == "nothing" }
+}
+
 test "what is wrong inside a compound clip names the compound clip" {
     let box = of("parent", .Compound { scene: "nested", angle: .None }, 1.0, 5.0)
     let p = film(640.0, 360.0, [video("a", 0.0, 1.0), move box], [], [])

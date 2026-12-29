@@ -455,9 +455,21 @@ test("a freeze gets its picture out of the video, also in a list that makes the 
 	assert.equal(bin().length, 3);
 	assert.match(await one(agents, { do: "freeze", clip: "take", at: 99 }), /Send "at" between them/);
 	assert.equal(bin().length, 3);
+	// Of a clip that the same step puts in and cuts, at a word of captions it makes.
+	const late = await agents.tool("do", {
+		one: true,
+		ops: [
+			{ do: "place", media: "take-1", parts: [[100, 103]], id: "late" },
+			{ do: "text.caption", timeline: true, words: [["easy", 9, 9.5]] },
+			{ do: "split", clip: "late-1", at: 8.5 },
+			{ do: "freeze", clip: "a1", at: "easy", duration: 1 },
+		],
+	});
+	assert.equal(late.ok, true, late.text);
+	assert.deepEqual(bin().slice(3), ["take 1 at 101 s.png"]);
 	files.still = async () => false;
 	assert.match(await one(agents, { do: "freeze", clip: "take", at: 0.25 }), /FFmpeg is not installed/);
-	assert.deepEqual((await readdir(`${root}/my-files/media`)).length, 2);
+	assert.deepEqual((await readdir(`${root}/my-files/media`)).length, 3);
 });
 
 test("a 3D model comes into the bin, and a message about it is told what is in it", TIME, async (t) => {

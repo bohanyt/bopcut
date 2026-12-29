@@ -51,6 +51,9 @@ Which clip lies over which: front, back, forward, backward, or "above" or "below
 == place.attach
 Goes, turns and grows with another clip from now on. place.detach ends it.
 {"do":"place.attach","clip":"title","to":"photo"}
+== place.detach
+Ends that. The sound of a video is not taken out with it: that is sound.apart.
+{"do":"place.detach","clip":"title"}
 == place.reverse
 Plays backwards. "on":false for forwards again.
 {"do":"place.reverse","clip":"take"}

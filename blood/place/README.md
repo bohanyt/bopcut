@@ -22,7 +22,8 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | `place.order` | `to` (`front`, `back`, `forward`, `backward`), or `above`, `below` with a clip |
 | `place.put` | `on` (a clip; without it the frame), `point`, `its`, `width` (up to 5 times the width of the other picture, or pixels), `attach`; or `beside`, `side`, `gap`. Two points in `point` and `its` set size and turn |
 | `place.copy` | `to`, `what` (`all`, `place`, `effects`) |
-| `place.attach`, `place.detach` | `to` (a clip, or `controller`) |
+| `place.attach` | `to` (a clip, or `controller`) |
+| `place.detach` | `clip` or `clips` |
 | `place.follow` | `video`; `point` (`[x, y]` at the second `at`) and `box` (`[width, height]`), or `points` (`[second, x, y, size, turn]`, or `[second]` where the point isn't seen); `on`, `size`, `turn`, `from` |
 | `place.reverse` | `on` |
 | `place.stabilize` | `on`, `strength` (`light`, `medium`, `strong`), `edges` (`false`: does not zoom in to hide them); `shake`, what was measured |
