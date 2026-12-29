@@ -15,7 +15,7 @@ fn Editor.foot_h(s: Editor) -> f32 { if s.style.stands.tools == .Below { s.theme
 fn Editor.stage_beside(s: Editor) -> f32 { if s.style.stands.sideways { std.f32.round(s.width * 0.42) } else { 0.0 } }
 
 /// What the person dragged. A phone has no lines to drag, and what was dragged on a computer is no use there.
-priv fn Editor.dragged(s: Editor) -> shell.Dragged { if s.phone { shell.Dragged {} } else { s.settings.dragged } }
+priv fn Editor.shares_kept(s: Editor) -> shell.Dragged { if s.phone { shell.Dragged {} } else { s.settings.dragged } }
 
 priv fn Editor.shared_h(s: Editor) -> f32 {
     let th = s.theme
@@ -27,7 +27,7 @@ fn Editor.upper_h(s: Editor) -> f32 {
     // Over a timeline beside the preview there is only the header.
     if s.style.stands.sideways { return s.theme.header_h }
     let most = std.num.max(s.shared_h() - s.theme.tracks_min, 0.0)
-    let part = shell.upper_part(s.style.stands, s.dragged())
+    let part = shell.upper_part(s.style.stands, s.shares_kept())
     std.f32.round(std.num.min(std.num.max(s.height * part, s.theme.preview_min), most))
 }
 
@@ -46,7 +46,7 @@ fn Editor.places_h(s: Editor) -> f32 {
 /// How wide they are.
 fn Editor.places_w(s: Editor) -> shell.Widths {
     if s.style.stands.sideways { return shell.Widths { bin: 0.0, preview: s.stage_beside(), settings: 0.0 } }
-    shell.widths(s.style.stands, s.dragged(), s.width)
+    shell.widths(s.style.stands, s.shares_kept(), s.width)
 }
 
 /// The room for the picture in the preview's place: what its name, the row under it and the bar of the whole
@@ -62,7 +62,7 @@ fn Editor.picture_h(s: Editor) -> f32 {
 fn Editor.stage_name_h(s: Editor) -> f32 { if s.style.stands.preview_name { std.num.min(s.theme.tabs_h, s.places_h()) } else { 0.0 } }
 
 /// A bin beside the timeline, and the tools as a column: what stands left of the names of the tracks.
-fn Editor.bin_beside(s: Editor) -> f32 { shell.bin_beside(s.style.stands, s.dragged(), s.width) }
+fn Editor.bin_beside(s: Editor) -> f32 { shell.bin_beside(s.style.stands, s.shares_kept(), s.width) }
 fn Editor.tools_beside(s: Editor) -> f32 { if s.style.stands.tools == .Beside { s.theme.tools_w } else { 0.0 } }
 pub fn Editor.left(s: Editor) -> f32 {
     let bin = s.bin_beside()
