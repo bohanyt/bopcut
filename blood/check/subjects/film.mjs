@@ -1011,7 +1011,9 @@ export default async function (first, check, { steps }) {
 		await page.press("Export", "#head");
 		equal(await rows(), found, "what was found, when the window is opened again");
 		await page.press("Make another clip", "#export");
-		await page.until(() => editor.report().clips === 0, "an empty timeline", 5000);
+		await page.until(() => editor.report().clips === 0, "an empty timeline", 5000).catch(async (error) => {
+			throw Error(`${error.message}. The window says "${await tab.textContent("#export footer .line")}", the page "${await tab.textContent("#note")}"`);
+		});
 		equal(await tab.locator("#export").isVisible(), false, "the window after that");
 		await page.look("another-clip");
 		equal(await tab.locator("#bin .tile", { hasText: "colors.mp4" }).count(), 1, "the files in the bin");

@@ -176,7 +176,8 @@ export function exportDialog(surface, view) {
 	/** An empty timeline in the same project: the files and their words are there already. */
 	async function another() {
 		const { scene } = last;
-		const { name } = await post("scenes.new", { from: scene, empty: true, person: true });
+		const { scene: made, name } = await post("scenes.new", { from: scene, empty: true, person: true });
+		send({ kind: "openCut", scene: made });
 		shut();
 		note(say(`${name}: empty, and your files are in the bin`, `${name}: masih kosong, file-filemu ada di bin`));
 	}

@@ -359,6 +359,7 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Angle { key, whole } => s.show_angle(key, whole)
         .Multicam { clips, places, now } => s.make_multicam(clips, places, now)
         .Go { scene, at } => { if s.scene().id == scene { s.show_time(at) } }
+        .OpenCut { scene } => s.go_to_cut(scene)
         .PlayParts { scene, parts } => s.play_parts(scene, parts)
         .PlayedTo { at } => s.played_to(at)
     }
