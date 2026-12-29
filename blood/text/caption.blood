@@ -184,11 +184,15 @@ priv fn voices_of(ask: std.json.DocNode, p: project.Project, s: project.Scene) -
     []
 }
 
-/// The clips that "place" made of several "parts" sent under one name: "take" is take-1, take-2 and so on.
+/// The clips that "place" made of several "parts" sent under one name: "take" is take-1, take-2 and so on,
+/// also when one between them is gone.
 priv fn parts_named(s: project.Scene, name: str) -> Vec<str> {
-    let out: Vec<str> = []
-    while s.clip("${name}-${out.len() + 1}").is_some() { out.push("${name}-${out.len() + 1}") }
-    out
+    in_time(s, { c =>
+        let rest = std.text.strip_prefix(c.id, "${name}-") ?? ""
+        let is_number = !rest.is_empty()
+        for letter in rest.chars() { if letter < 0x30 || letter > 0x39 { is_number = false } }
+        is_number
+    })
 }
 
 priv fn voices_line(p: project.Project, s: project.Scene) -> str {

@@ -248,3 +248,15 @@ test "when a word is said, for a time that is sent as a word" {
     let bare = tall()
     assert send(mut bare, "when", r#"{"word":"oke"}"#) == "\"oke\" can't be a time yet: there are no captions. Send text.caption first, or seconds."
 }
+
+priv fn two_seconds(id: str, start: f64, from: f64) -> project.Clip {
+    project.Clip { id: id.clone(), content: .Sound("rec"), start: tempo.Time.seconds(start), duration: tempo.Time.seconds(2.0), trim_start: tempo.Time.seconds(from), trim_end: tempo.Time.seconds(58.0 - from), source_duration: .Some(tempo.Time.seconds(60.0)) }
+}
+
+test "the name of a place with parts stands for all its clips, also when one between them is gone" {
+    let c = tall()
+    c.project.scenes[0].tracks.audio.push(project.Track { id: "voice", kind: .Audio, clips: [two_seconds("s-1", 0.0, 0.0), two_seconds("s-3", 2.0, 30.0), two_seconds("s-end", 4.0, 40.0)] })
+    let said = send_with(mut c, "caption", r#"{"clip":"s"}"#, r#"[["early",0.6,1],["late",31,31.5],["never",41,41.5]]"#)
+    assert said.starts_with("ok ") && texts(c.project).contains("early") && texts(c.project).contains("late") && !texts(c.project).contains("never")
+    assert send_with(mut c, "caption", r#"{"clip":"t"}"#, r#"[["early",0.6,1]]"#).starts_with("There is no clip \"t\".")
+}
