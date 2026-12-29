@@ -45,7 +45,7 @@ test "a sound that is heard twice" {
     let box = of("box", .Compound { scene: "nested", angle: .None }, 0.0, 4.0)
     let deep = film(640.0, 360.0, beach.clone(), [], [])
     deep.scenes[0].tracks.audio.push(project.Track { id: "t-box", kind: .Audio, clips: [move box] })
-    deep.scenes.push(project.Scene { id: "nested", kind: .Some("compound"), tracks: project.Tracks { audio: [project.Track { id: "in", kind: .Audio, clips: [twin.clone()] }] } })
+    deep.scenes.push(project.Scene { id: "nested", kind: .Some("compound"), tracks: project.Tracks { main: project.Track { id: "in-main", kind: .Video }, audio: [project.Track { id: "in", kind: .Audio, clips: [twin.clone()] }] } })
     assert told(deep, "{}").contains("Send sound.mute for \"waves\" in its own scene.")
     // Another moment of it, another of its audio tracks, or one that is silent.
     let later = twin.clone()
