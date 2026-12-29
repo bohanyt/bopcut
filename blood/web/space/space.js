@@ -63,7 +63,7 @@ export class SpaceDrawing {
 
 	/**
 	 * Draws into the renderer's own canvas, `width` by `height`. `scene` is that of `sceneOf`; each of its things is
-	 * drawn with `what`, which the caller adds: a `model` with its `settings` and `clock`, or a `picture` for a card with
+	 * drawn with `what`, which the caller adds: a `model` with its `settings` and `clock` (`turns` has both for each moment of a motion blur), or a `picture` for a card with
 	 * the `size` it has on the canvas at a scale of 1. `finish(thing, moment, canvas)` answers the picture of a model
 	 * with its effects and masks, or null while it is on its way. False when one was.
 	 */
@@ -175,8 +175,9 @@ export class SpaceDrawing {
 				const nth = clips.get(thing.model) ?? 0;
 				clips.set(thing.model, nth + 1);
 				const model = copyOf(thing.model, nth);
-				const settings = inSpace(thing.settings, shadingLight(lights, place, canvas.height));
-				const posed = pose(model, settings, thing.clock);
+				const turn = thing.turns ? atMoment(thing.turns, moment, space.moments) : thing;
+				const settings = inSpace(turn.settings, shadingLight(lights, place, canvas.height));
+				const posed = pose(model, settings, turn.clock);
 				applyShading(model.root, settings);
 				const holder = standModel(posed, place, settings, canvas, unit);
 				scene.add(holder);

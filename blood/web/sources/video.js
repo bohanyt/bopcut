@@ -299,8 +299,8 @@ export class Videos {
 		let file = this.#file(media);
 		let key = `${clip}|${media}|0`;
 		if (!this.#readers.has(key) && !this.#readers.has(lightOf(key))) {
-			// It is on screen with the decoder of another clip, or begins together with one at the same moment.
-			const isWith = (reader) => reader?.pass === this.#pass || (reader?.isWarm && t >= reader.want && t < reader.want + JUMP);
+			// It is on screen with the decoder of another clip, also of one that has just left, or begins together with one at the same moment.
+			const isWith = (reader) => this.#pass - (reader?.pass ?? -2) <= 1 || (reader?.isWarm && t >= reader.want && t < reader.want + JUMP);
 			const before = this.#follows.get(key);
 			if (before !== undefined && (isWith(this.#readers.get(before)) || isWith(this.#readers.get(lightOf(before))))) return;
 			for (const [other, reader] of this.#readers)

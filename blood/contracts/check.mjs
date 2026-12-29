@@ -110,7 +110,7 @@ const MEDIA = [
 	{ id: "recording", width: 1920, height: 1080, moves: true },
 	{ id: "photo", width: 800, height: 600 },
 ];
-const WIDTHS = [10, 7, 22, 13, 4, 4, 3, 1, 5, 3, 14, 5, 1, 3, 2];
+const WIDTHS = [10, 7, 22, 16, 4, 4, 3, 1, 5, 3, 14, 5, 1, 3, 2];
 const SCENE = "s";
 const MOMENTS = [
 	["frame.json", 60000],
@@ -146,7 +146,7 @@ function moment(wasm, handed, handle, room, reader, sample, ticks) {
 	if (fill() !== true) return fail("the module of reel has no frame for the sample");
 	const cells = new Float64Array(wasm.memory.buffer, room.at, 38);
 	const head = { mark: cells[0], format: cells[1], kind: cells[2] };
-	if (head.mark !== 0x5245454c || head.format !== 1 || head.kind !== 1) fail(`the head of the frame is ${JSON.stringify(head)}`);
+	if (head.mark !== 0x5245454c || head.format !== 2 || head.kind !== 1) fail(`the head of the frame is ${JSON.stringify(head)}`);
 	// The tables follow each other in their order, each as wide as the layout says, and then the texts.
 	for (let t = 0; t < WIDTHS.length; t += 1) {
 		const [first, rows, next] = [cells[6 + 2 * t], cells[7 + 2 * t], cells[8 + 2 * t]];

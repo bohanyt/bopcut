@@ -1365,6 +1365,11 @@ export class Agents {
 		try {
 			// Where a file was fetched from is the server's to say.
 			const { copy, area, sun, copied: _, origin: _o, credit: _c, link: _l, linkFrom: _f, linkTo: _t, light: _s, ...fields } = op;
+			// "file" is what other programs call it.
+			if (fields.path === undefined && typeof fields.file === "string") {
+				fields.path = fields.file;
+				delete fields.file;
+			}
 			let was = {};
 			if (name === "media.found" && fields.path === undefined) {
 				const bin = this.outside.kept(project, "media") ?? {};

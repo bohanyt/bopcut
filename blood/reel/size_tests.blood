@@ -48,7 +48,7 @@ test "3,000 clips of which 5 play" {
     for time in [150020i64, 150030, 150040] { let _ = b.film.write(drawn(mut b, time)) }
     let f = draw_five(mut b)
     assert !write_five(mut b, f)
-    assert bytes(b) == 2216
+    assert bytes(b) == 2336
 }
 
 @budget(max_steps: 400000)
@@ -64,5 +64,5 @@ test "40 layers" {
     let f = draw_forty(mut b)
     assert f.items.len() == 40
     let _ = write_forty(mut b, f)
-    assert bytes(b) == 14616
+    assert bytes(b) == 15576
 }

@@ -10,7 +10,7 @@ import { project, scene, track } from "../lib/project.mjs";
 import { WINDOWS } from "../lib/windows.mjs";
 import { crane } from "../space/made-up.mjs";
 
-export const seconds = 300;
+export const seconds = 380;
 /** The pictures it looks at. */
 const [WIDE, HIGH] = [320, 180];
 
@@ -109,6 +109,68 @@ export default async function (first, check, { steps }) {
 		const at = await page.look("window");
 		sameColor(await at(box.x + box.width / 2, box.y + box.height / 4), [0, 255, 0], "in the window at 3 s", 24);
 		equal(JSON.stringify((await film()).notes), "[]", "what is not as it should be");
+	});
+
+	await check("a project gets its small picture when the page rests, once, and it is no change of the project", async () => {
+		const other = "pictured";
+		await steps.make(other, JSON.stringify({ ...TALK, metadata: { ...TALK.metadata, id: other, name: "Pictured" } }));
+		steps.fill(other, [
+			{ id: "v1", name: "colors.mp4", kind: "video", duration: 6, width: 320, height: 180, audio: 0, bytes: fs.readFileSync(process.env.FILM) },
+			{ id: "a1", name: "tone.wav", kind: "audio", duration: 6, bytes: tone() },
+		]);
+		const before = steps.stored(other);
+		const kept = () => fs.readdirSync(`${steps.root}/${other}`).filter((name) => name.startsWith("picture"));
+		const visit = async (does) => {
+			const guest = await first.another({ film: true, project: null });
+			const sent = [];
+			guest.tab.on("request", (request) => /\/projects\/[^/]+\/picture/.test(request.url()) && sent.push(request.method()));
+			equal(await guest.tab.evaluate((id) => editor.openShared(id), other), true, "opened");
+			await guest.settle();
+			await guest.until(() => "left" in (editor.picture() ?? {}), "the drawer", 30000);
+			await does(guest, sent);
+			await guest.noErrors();
+			await guest.close();
+		};
+		const arrives = async (name, sent) => {
+			for (let i = 0; i < 160 && kept().join() !== name; i++) await page.wait(250);
+			equal(kept().join(), name, `the picture in its folder (${sent.join()})`);
+		};
+		let took = 0;
+		await visit(async (guest, sent) => {
+			// While somebody plays or moves nothing is drawn.
+			await guest.key("Space");
+			await guest.wait(1500);
+			await guest.key("Space");
+			equal(sent.join(), "", "requests before the page rests");
+			const began = Date.now();
+			await arrives("picture-0.webp", sent);
+			took = Date.now() - began;
+			const colour = await guest.tab.evaluate(async (id) => {
+				const bitmap = await createImageBitmap(await (await fetch(new URL(`../projects/${id}/picture`, location.href))).blob());
+				const ink = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+				ink.drawImage(bitmap, 0, 0);
+				return [bitmap.width, bitmap.height, ...ink.getImageData(20, 20, 1, 1).data.slice(0, 3)];
+			}, other);
+			equal(Math.max(...colour.slice(0, 2)), 320, "its longer side");
+			sameColor(colour.slice(2), [255, 0, 0], "in it, at 1 s", 30);
+			equal(steps.stored(other), before, "the project's file");
+			equal(await guest.tab.evaluate(() => editor.seat().host.seen), 0, "steps");
+			// A look around is no change.
+			await guest.seek(3000);
+			await guest.wait(12000);
+			equal(sent.filter((method) => method === "PUT").length, 1, "how often it was sent");
+		});
+		await steps.edit(other, [{ do: "delete", clip: "x1" }], "Without the words");
+		await visit(async (guest, sent) => {
+			await arrives("picture-1.webp", sent);
+			equal(sent.join(), "GET,PUT", "what it asked");
+		});
+		await visit(async (guest, sent) => {
+			await guest.wait(12000);
+			equal(sent.join(), "GET", "what a page of a project with a picture asks");
+		});
+		await tab.bringToFront();
+		return `${took} ms after the last touch`;
 	});
 
 	await check("without a graphics card the preview says so, and the export says why it is off", async () => {

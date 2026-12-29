@@ -90,6 +90,22 @@ test "an end with only sound, or with nothing" {
     assert found(film(640.0, 360.0, [video("a", 0.0, 4.0), move hidden], [], []), "{}") == "empty-end 4-6"
 }
 
+test "pictures that go on after the music is over" {
+    let quiet = video("a", 0.0, 20.0)
+    quiet.params.set("muted", .Flag(true))
+    let main: Vec<project.Clip> = [quiet.clone()]
+    assert told(film(640.0, 360.0, main.clone(), [], [sound("song", 0.0, 14.5)]), "{}") == "\"song\" is over at 14.5 s, and the pictures go on without a sound to 20 s. End them there, make it longer, or leave it if that is meant."
+    // A moment longer, a short sound, one that comes later, and a video that is heard itself.
+    assert found(film(640.0, 360.0, main.clone(), [], [sound("song", 0.0, 18.5)]), "{}") == "nothing"
+    assert found(film(640.0, 360.0, main.clone(), [], [sound("bell", 0.0, 2.0)]), "{}") == "nothing"
+    assert found(film(640.0, 360.0, main.clone(), [], [sound("voice", 5.0, 8.0)]), "{}") == "nothing"
+    assert found(film(640.0, 360.0, [video("a", 0.0, 20.0)], [], [sound("song", 0.0, 14.5)]), "{}") == "nothing"
+    // Two songs, one after the other, whichever was put there first; and one with a hole before it.
+    assert found(film(640.0, 360.0, main.clone(), [], [sound("one", 0.0, 10.0), sound("two", 10.0, 5.0)]), "{}") == "silent-end 15-20 two"
+    assert found(film(640.0, 360.0, main.clone(), [], [sound("two", 4.0, 8.0), sound("one", 0.0, 4.0)]), "{}") == "silent-end 12-20 two"
+    assert found(film(640.0, 360.0, main.clone(), [], [sound("one", 0.0, 8.0), sound("two", 11.0, 5.0)]), "{}") == "nothing"
+}
+
 test "a gap under a voice is not answered with the cut alone, and one that a picture covers is none" {
     let p = film(640.0, 360.0, [video("a", 0.0, 4.0), video("c", 8.0, 4.0)], [], [sound("voice", 0.0, 12.0)])
     assert told(p, "{}") == "The main track is empty from 4 to 8 s. Put a picture there, or make the clip before it longer with agent.trim. {\"do\":\"agent.cut\",\"from\":4,\"to\":8} closes it too, but takes those seconds out of \"voice\"."

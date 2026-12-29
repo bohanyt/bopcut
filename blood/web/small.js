@@ -25,6 +25,8 @@ async function ask(fields = {}) {
 }
 
 let rests = 0;
+/** Whether something that needs the whole computer runs, like an export. */
+export const copiesRest = () => rests > 0;
 /** Nothing is made until the function this answers is called, by everybody who asked. */
 export function pauseCopies() {
 	const tell = (pause) => ask({ pause }).catch(() => {});

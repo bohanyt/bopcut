@@ -16,6 +16,8 @@ const look = (more = {}) => ({
 	opacity: 1,
 	effects: [],
 	masks: [],
+	settings: {},
+	seconds: null,
 	...more,
 });
 const layer = (clip, source, name, more = {}) => ({
@@ -84,7 +86,7 @@ export const FRAME = {
 						{ kind: "text", mode: "intersect", settings: { content: "#fff" } },
 					],
 				}),
-				motion: [look({ x: -13 }), look({ x: -11.5, opacity: 0.8 })],
+				motion: [look({ x: -13 }), look({ x: -11.5, opacity: 0.8, settings: { rotationY: 90 }, seconds: 0.25 })],
 			}),
 		),
 		{
@@ -197,7 +199,7 @@ export const SOUNDS = [
 
 const NONE = Number.NaN;
 const SOURCES = ["image", "video", "text", "sticker", "graphic", "scene", "other"];
-const WIDTH = [10, 7, 22, 13, 4, 4, 3, 1, 5, 3, 14, 5, 1, 3, 2];
+const WIDTH = [10, 7, 22, 16, 4, 4, 3, 1, 5, 3, 14, 5, 1, 3, 2];
 const HEAD = 6 + 2 * WIDTH.length + 2;
 
 /** The numbers of a buffer, as `Float64Array`; `write` fills its tables. */
@@ -257,6 +259,9 @@ function encoded(kind, write) {
 			["add", "subtract", "intersect"].indexOf(m.mode),
 			...settingsOf(m.settings),
 		]),
+		// Only one that moves in a 3D scene has settings of its own.
+		...settingsOf(l.settings ?? {}),
+		some(l.seconds),
 	];
 	const layerRow = (l) => {
 		const clip = text(l.clip);
@@ -362,7 +367,7 @@ function encoded(kind, write) {
 	cells[HEAD - 2] = cells.length;
 	cells[HEAD - 1] = bytes.length;
 	const size = cells.length + Math.ceil(bytes.length / 8);
-	cells.splice(0, 6, 0x5245454c, 1, kind, size, 1, 1);
+	cells.splice(0, 6, 0x5245454c, 2, kind, size, 1, 1);
 	const out = new Float64Array(size);
 	out.set(cells);
 	new Uint8Array(out.buffer).set(bytes, cells.length * 8);

@@ -22,6 +22,7 @@ import { createReadStream } from "node:fs";
 import { mkdir, open, readdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { kindOf } from "./files.js";
+import { pictureIn } from "./picture.js";
 import { Refusal } from "./refusal.js";
 import { makeProject } from "./store.js";
 import { examine, takeOver } from "./takeover.js";
@@ -40,7 +41,7 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 const PLACES = /^project\/(project\.json|kept\/[a-z][a-z0-9]*\.json|words\/[\p{L}\p{N}_-]{1,60}\.json|media\/\d{1,6}\.[a-z0-9]{1,5})$/u;
 
 /** What is read of a file of the editor before this one: the text, the files, and what is known of them. */
-const PLACES_BEFORE = /^project\/(project\.json|media\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.[A-Za-z0-9]{1,5}|media\/_metadata\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.json)$/;
+const PLACES_BEFORE = /^project\/(project\.json|thumbnail|media\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.[A-Za-z0-9]{1,5}|media\/_metadata\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.json)$/;
 /** What else it holds, as its undo and its earlier versions, is left where it is. */
 const LEFT_BEFORE = /^project\/[\w.-]+(\/[\w.-]+)?$/;
 
@@ -382,17 +383,18 @@ export async function space(root, ids, outside) {
 }
 
 /**
- * The projects for a list, the one changed last first: `[{ id, name, changed, seconds, width, height }]`. `changed` is
- * when its folder was written last. One whose file can't be read is there by its id.
+ * The projects for a list, the one changed last first: `[{ id, name, changed, seconds, width, height, picture }]`.
+ * `changed` is when the project was written last; a copy has the time of its original until then (takeover.js). `picture`
+ * is the step its small picture shows, when it has one. One whose file can't be read is there by its id.
  */
 export async function named(root, ids) {
 	const out = await Promise.all(
 		ids.map(async (id) => {
-			const [file, log] = await Promise.all(["project.json", "steps.log"].map((name) => stat(`${root}/${id}/${name}`).catch(() => null)));
+			const [file, log, picture] = await Promise.all([...["project.json", "steps.log"].map((name) => stat(`${root}/${id}/${name}`).catch(() => null)), pictureIn(`${root}/${id}`)]);
 			const at = Math.max(file?.mtimeMs ?? 0, log?.mtimeMs ?? 0);
 			const key = `${root}/${id}`;
 			if (known.get(key)?.at !== at) known.set(key, { at, about: await aboutOf(`${key}/project.json`) });
-			return { id, changed: new Date(at).toISOString(), ...known.get(key).about, name: known.get(key).about.name || id };
+			return { id, changed: new Date(at).toISOString(), ...known.get(key).about, name: known.get(key).about.name || id, ...(picture && { picture: picture.step }) };
 		}),
 	);
 	return out.sort((a, b) => (a.changed < b.changed ? 1 : a.changed > b.changed ? -1 : a.id < b.id ? -1 : 1));
