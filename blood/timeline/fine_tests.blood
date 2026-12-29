@@ -61,7 +61,7 @@ test "a last frame that goes on after the file has nothing later to go to" {
     let s = scene_of("main m: a 0-2 +58, b 2-4 +3, c 4-6 +3")
     s.tracks.main.clips[0].source_duration = .Some(sec(60.0))
     s.tracks.main.clips[0].trim_end = tempo.Time.ZERO
-    let fast = after(s, set_speed(s, steady(), mut fresh(), ["a"], at_rate(100.0))?)?
+    let fast = after(s, set_speed(s, closing(.All), mut fresh(), ["a"], at_rate(100.0))?)?
     assert fast.clip("a") is .Some(c) && c.duration == steady().frame() && media_time(c, c.end()) > sec(61.0)
     let slip = trimmed(fast, "a", .Slip, 10)?
     assert slip.frames == 0 && stop_of(slip) == "Recording a" && trimmed(fast, "a", .Slip, -1)?.frames == -1
