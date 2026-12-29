@@ -6,7 +6,8 @@
 //                               its `shared` is what other projects have too, and the `shared` beside the
 //                               projects is all of that, each file once
 //   GET  {prefix}?names=1       the list for a page of projects, the one changed last first:
-//                               { ok: true, projects: [{ id, name, changed, seconds, width, height }] }
+//                               { ok: true, projects: [{ id, name, changed, seconds, width, height, picture }] },
+//                               `picture` the step its small picture shows, left out when it has none
 //   GET  {prefix}?repeated=1    media that projects store more than once, only counted: { ok: true, files, bytes, left }:
 //                               the names that can be replaced, what that frees, and how many stay because their
 //                               project is open (same.js). It reads whole files, so ask when the person asks
@@ -16,6 +17,10 @@
 //   GET  {prefix}/{project}/file?media=0  the same without its videos, pictures and sounds
 //   PUT  {prefix}/file          opens such a file, sent as it is: { ok: true, id, name, media, missing }.
 //                               A project that is there is never replaced (409, `taken`)
+//   GET  {prefix}/{project}/picture          its small picture (picture.js)
+//   GET  {prefix}/{project}/picture?about=1  { ok: true, step }: the step it shows, null when there is none
+//   PUT  {prefix}/{project}/picture?step=12  puts this one in its place, a WebP, PNG or JPEG of 512 KB at most.
+//                               It is no change of the project. It needs the `Origin` a browser sends
 //   POST {prefix}/{project}     {"clear":true} takes away the copies in the project's folder that its bin
 //                               does not have any more: { ok: true, bytes }
 //   DELETE {prefix}/{project}   deletes the project with all of its folder, for good: the page asks the
@@ -27,9 +32,10 @@
 import { once } from "node:events";
 import { notLocal } from "./agent-http.js";
 import { clear, named, packed, space, unpacked } from "./bundle.js";
-import { foreign } from "./http.js";
+import { bodyOf, foreign } from "./http.js";
+import { messageOf, refuse, say, sendFile, turnAway } from "./media-http.js";
+import { keepPicture, LARGEST_PICTURE, pictureIn } from "./picture.js";
 import { repeated } from "./same.js";
-import { messageOf, refuse, say, turnAway } from "./media-http.js";
 
 /** Answers a function `(request, response)` that answers true when the request was for the projects as a whole. */
 export function projectsHandler(agents, { prefix = "/projects" } = {}) {
@@ -59,7 +65,7 @@ export function projectsHandler(agents, { prefix = "/projects" } = {}) {
 					turnAway(request);
 					throw error;
 				}
-			} else if (!first || more.length || (second !== undefined && second !== "file") || !(await rooms.list()).includes(first)) refuse(response, 404, "gone", "There is no such project.");
+			} else if (!first || more.length || (second !== undefined && second !== "file" && second !== "picture") || !(await rooms.list()).includes(first)) refuse(response, 404, "gone", "There is no such project.");
 			else if (second === "file" && method === "GET") {
 				const { text } = await (await rooms.open(first)).load();
 				const { name, bytes, stream } = await packed(first, text, { outside, files, media: searchParams.get("media") !== "0" });
@@ -73,6 +79,16 @@ export function projectsHandler(agents, { prefix = "/projects" } = {}) {
 					if (part.length && !response.write(part)) await Promise.race([once(response, "drain"), once(response, "close")]);
 				}
 				response.end();
+			} else if (second === "picture" && (method === "GET" || method === "HEAD")) {
+				const picture = await pictureIn(`${root}/${first}`);
+				if (searchParams.has("about")) say(response, 200, { ok: true, step: picture?.step ?? null });
+				else if (picture) await sendFile(request, response, `${root}/${first}/${picture.name}`);
+				else refuse(response, 404, "gone", "This project has no picture.");
+			} else if (second === "picture" && method === "PUT") {
+				const step = searchParams.get("step") ?? "";
+				if (!request.headers.origin) refuse(response, 403, "call", "Only the editor's own page sends the picture of a project.");
+				else if (!/^\d{1,15}$/.test(step)) refuse(response, 400, "call", '"step" is the number of the step the picture shows.');
+				else say(response, 200, { ok: true, ...(await keepPicture(`${root}/${first}`, await bodyOf(request, response, LARGEST_PICTURE, "This is too large for the picture of a project."), Number(step))) });
 			} else if (second === undefined && method === "POST") {
 				const asked = await messageOf(request, response);
 				if (asked.clear !== true) refuse(response, 400, "call", 'Send {"clear":true}.');
@@ -84,7 +100,7 @@ export function projectsHandler(agents, { prefix = "/projects" } = {}) {
 					say(response, 200, { ok: true });
 				}
 			} else {
-				const allow = second === "file" ? "GET" : "POST, DELETE";
+				const allow = { file: "GET", picture: "GET, PUT" }[second] ?? "POST, DELETE";
 				refuse(response, 405, "call", `Send ${allow}.`, { allow });
 			}
 		} catch (error) {
