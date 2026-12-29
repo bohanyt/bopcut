@@ -58,8 +58,8 @@ test "a sound that is heard twice" {
     muted.params.set("muted", .Flag(true))
     // As long on the whole, and another moment of it in between.
     let uneven = twin.clone()
-    uneven.retime = .Some(project.Retime { rate: 1.0, points: [project.SpeedPoint { time: tempo.Time.ZERO, rate: 0.5 }, project.SpeedPoint { time: tempo.Time.seconds(2.0), rate: 1.5 }] })
-    for other in [later, game, silent, muted] { assert found(film(640.0, 360.0, beach.clone(), [], [other.clone()]), "{}") == "nothing" }
+    uneven.retime = .Some(project.Retime { rate: 1.0, points: [project.SpeedPoint { time: tempo.Time.seconds(1.0), rate: 0.5, easing: .Some("hold") }, project.SpeedPoint { time: tempo.Time.seconds(1.5), rate: 1.5, easing: .Some("hold") }] })
+    for other in [later, game, silent, muted, uneven] { assert found(film(640.0, 360.0, beach.clone(), [], [other.clone()]), "{}") == "nothing" }
 }
 
 test "what is wrong inside a compound clip names the compound clip" {

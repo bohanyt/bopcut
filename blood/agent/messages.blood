@@ -376,9 +376,10 @@ priv fn placed(p: project.Project, move row: Row) -> feature.Reply {
 /// shorter plays whole. `"files"` says what they are, as `[{"id","kind","length","width","height"}]`: the server
 /// gives that. Their ids are the one that was sent with -1, -2 and so on.
 priv fn place_files(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    if feature.text(ask, "clip")?.is_some() { return feature.refuses("\"place\" puts in new clips. Leave \"clip\" out.") }
     let files = feature.texts(ask, "media")? ?? []
     if files.is_empty() || files.len() > 200 { return feature.refuses("\"media\" is the id of a file, or a list of up to 200 that play one after the other: {\"media\":[\"photo-1\",\"photo-2\"],\"duration\":2}.") }
-    for key in ["parts", "from", "rate", "text", "track", "area"] { if feature.has(ask, key) { return feature.refuses("\"${key}\" is for one file. Leave it out, or place that file alone.") } }
+    for key in ["parts", "from", "rate", "text", "track", "area", "name"] { if feature.has(ask, key) { return feature.refuses("\"${key}\" is for one file. Leave it out, or place that file alone.") } }
     let asked = time_of(ask, "duration")?
     let name = feature.text(ask, "id")? ?? ""
     let row = Row { work: p.clone(), next: time_of(ask, "start")? }

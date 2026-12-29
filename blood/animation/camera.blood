@@ -116,10 +116,17 @@ priv fn zoom(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     if flag_in(ask, "slow")? ?? false {
         if feature.has(ask, "ease") { fail stop("\"slow\" goes on for as long as the clip or \"seconds\". Leave \"ease\" out.") }
         if feature.has(ask, "clip") || feature.has(ask, "clips") {
-            sent.push(("ease", 1000000.0))
-            return zoom_for_a_while(ask, p, s, sent, off)?
+            // A layer that zooms has its time in "ease", and is changed below.
+            let long = 0.0
+            for id in free_clips(ask, s)? { if s.clip(id) is .Some(c) && c.content is .Effect(_) { long = std.f64.max(long, c.duration.to_seconds()) } }
+            if long == 0.0 {
+                sent.push(("ease", 1000000.0))
+                return zoom_for_a_while(ask, p, s, sent, off)?
+            }
+            sent.push(("ease", std.f64.min(long, 60.0)))
+        } else {
+            sent.push(("ease", std.f64.min(number_in(ask, "seconds", 0.01, 1000000.0)? ?? 0.0, 60.0)))
         }
-        sent.push(("ease", number_in(ask, "seconds", 0.01, 60.0)? ?? 0.0))
     }
     let v = feature.Values.new()
     if !feature.has(ask, "clip") && !feature.has(ask, "clips") { return zoom_part(ask, p, s, sent)? }
@@ -199,6 +206,10 @@ priv fn zoom_for_a_while(ask: std.json.DocNode, p: project.Project, s: project.S
         if !off {
             let e = project.Effect { id: new_effect_id(new, "zoom"), kind: "zoom" }
             picture.each_setting(.Effect, "zoom") { x => e.params.set(x.key, x.rest.clone()) }
+            // One that gets slow keeps where it goes and how close.
+            if (flag_in(ask, "slow")? ?? false) && old.effects.find_index({ e => e.kind == "zoom" }) is .Some(was) {
+                for key in ["amount", "centerX", "centerY"] { if old.effects[was].params.number(key) is .Some(x) { e.params.set(key, .Number(x)) } }
+            }
             for x in sent { e.params.set(x.0, .Number(x.1)) }
             let amount = e.params.number("amount") ?? 120.0
             // It is there a frame before it cuts back, however long it was to take.

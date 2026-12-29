@@ -328,7 +328,7 @@ priv fn find_doubled(s: project.Scene, look: Look, mut out: Vec<Finding>) {
     }
 }
 
-priv fn is_of_transition(s: project.Scene, x: picture.Sound) -> bool { if s.clip(x.clip) is .Some(c) { c.links.transition_of.is_some() } else { false } }
+priv fn is_of_transition(s: project.Scene, x: picture.Sound) -> bool { x.within.is_empty() && s.clip(x.clip) is .Some(c) && c.links.transition_of.is_some() }
 
 /// Whether a clip of the scene itself is a sound without a picture.
 priv fn is_only_sound(s: project.Scene, x: picture.Sound) -> bool { x.within.is_empty() && s.clip(x.clip) is .Some(c) && c.content is .Sound(_) }
