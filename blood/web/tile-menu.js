@@ -59,8 +59,16 @@ export function tileMenus(bin) {
 			forget();
 			if (!isLong) return;
 			quietUntil = performance.now() + 400;
-			setTimeout(() => open(event));
+			// The browser can still make a press of it, which would shut the menu again.
+			const now = () => {
+				clearTimeout(late);
+				waits = null;
+				open(event);
+			};
+			const late = setTimeout(now, 150);
+			waits = now;
 		});
+	let waits = null;
 	// Neither is that finger a press on the tile, nor one that shut the menu.
 	let quietUntil = 0;
 	menu.addEventListener("toggle", ({ newState }) => newState === "closed" && (quietUntil = performance.now() + 300));
@@ -70,6 +78,7 @@ export function tileMenus(bin) {
 			if (event.pointerType === "mouse" || !event.detail || performance.now() > quietUntil) return;
 			event.preventDefault();
 			event.stopImmediatePropagation();
+			if (waits) setTimeout(waits);
 		},
 		true,
 	);

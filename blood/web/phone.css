@@ -202,7 +202,7 @@ body.fingers {
 .phone :is(#dialog, #like) .buttons button { flex: 1; }
 .phone :is(#projects, #storage) ul { flex: 1; min-height: 0; overscroll-behavior: contain; }
 .phone #versions ul, .phone #links ul { max-height: none; }
-.phone #export .panel .row:not(.switch) { grid-template-columns: minmax(96px, 38%) minmax(0, 1fr) auto auto; }
+.phone #export .panel .row:not(.switch) { grid-template-columns: minmax(84px, 28%) minmax(0, 1fr) auto auto; }
 .phone #waiting { right: 8px !important; left: 8px; width: auto; max-width: none; max-height: 60dvh; }
 .phone :is(#small, #away, .coming) { width: calc(100vw - 16px); max-width: none; }
 .phone .aside { border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; }
