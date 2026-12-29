@@ -15,9 +15,11 @@ import { Refusal } from "./refusal.js";
 import { isBuilding, LARGEST } from "./buildings.js";
 import { fontOf, LARGEST_FONT } from "./font-file.js";
 import { headOfHdr } from "./hdr.js";
-import { copyOne, shareOne } from "./same.js";
+import { alike, copyOne, shareOne } from "./same.js";
 
 const FOLDERS = ".folders.json";
+/** The largest folder of newer files that is looked through. */
+const NEWER = { files: 2000, deep: 8 };
 /** What a file is, by its ending: for a list of a folder. What is brought in is read by ffprobe. */
 const KINDS = {
 	video: ["mp4", "m4v", "mov", "webm", "mkv", "avi", "mts", "m2ts", "mpg", "mpeg", "ogv", "wmv", "flv", "3gp"],
@@ -319,9 +321,9 @@ export class Files {
 
 	/**
 	 * Where a file really is: `asked` is a whole path, or one counted from an opened folder. Refused
-	 * when it is no file in an opened folder or among the project's own copies.
+	 * when it is no file in an opened folder or among the project's own copies. With `folder` it is a folder.
 	 */
-	async find(project, asked) {
+	async find(project, asked, { folder: isFolder = false } = {}) {
 		if (typeof asked !== "string" || !asked.trim() || asked.includes("\0")) throw new Refusal("call", '"path" is where the file is, as "path":"take 1.mp4".');
 		const own = this.outside.copies(project);
 		const places = [...this.#folders, own];
@@ -333,13 +335,15 @@ export class Files {
 			for (const folder of places) {
 				const at = await realpath(folder).catch(() => null);
 				if (!at || !(real === at || below(at, real))) continue;
-				if ((await stat(real)).isFile()) return slashes(real);
+				const about = await stat(real);
+				if (isFolder ? about.isDirectory() : about.isFile()) return slashes(real);
+				if (isFolder) throw new Refusal("call", `"${asked}" is a file. Send the folder it is in.`);
 				throw new Refusal("call", `"${asked}" is a folder. media.list with "folders":true shows the files in it.`);
 			}
 			leads = true;
 		}
 		const opened = this.#folders.length ? `The opened folders are: ${this.#folders.join(", ")}.` : "No folder is opened yet: the person opens one in the editor.";
-		throw new Refusal("call", leads ? `"${asked}" is outside the folders the person opened. ${opened}` : `There is no file "${asked}". ${opened}`);
+		throw new Refusal("call", leads ? `"${asked}" is outside the folders the person opened. ${opened}` : `There is no ${isFolder ? "folder" : "file"} "${asked}". ${opened}`);
 	}
 
 	/**
@@ -518,5 +522,75 @@ export class Files {
 	/** The ids of the bin's files that are not where they were. */
 	gone(bin) {
 		return (bin?.files ?? []).filter((file) => typeof file?.path !== "string" || !existsSync(file.path)).map((file) => file.id);
+	}
+
+	/**
+	 * What the media files in a folder are to those of the project (`bin`), a few folders deep:
+	 * `[{ shown, path }]`, with `media`, the file of the project that has its name, and `different` when its bytes are
+	 * others, then with its facts, or `why` it can't be read. `unsure` when more than one could be meant and their folders
+	 * don't tell. Only names are compared before that, so a large folder is seen quickly.
+	 */
+	async newer(project, asked, bin) {
+		const root = await this.find(project, asked, { folder: true });
+		const found = [];
+		const look = async (folder, inside) => {
+			if (inside.length > NEWER.deep) throw new Refusal("call", `"${asked}" goes more than ${NEWER.deep} folders deep. Send a folder further in.`);
+			// Links are not followed, as in `search`.
+			for (const one of await readdir(folder, { withFileTypes: true })) {
+				if (one.name.startsWith(".") || one.name.startsWith("$") || one.name === "node_modules") continue;
+				const path = `${folder}/${one.name}`;
+				if (one.isDirectory()) await look(path, [...inside, one.name]);
+				else if (one.isFile() && kindOf(one.name)) found.push({ shown: [...inside, one.name].join("/"), path });
+				if (found.length > NEWER.files) throw new Refusal("call", `"${asked}" has more than ${NEWER.files} files. Send a folder further in.`);
+			}
+		};
+		await look(root, []);
+		// How many folders two paths have in common, counted from the file.
+		const partsOf = (path) => slashes(path).toLowerCase().split("/").slice(0, -1).reverse();
+		const shared = (a, b) => {
+			const [x, y] = [partsOf(a), partsOf(b)];
+			const end = x.findIndex((part, i) => part !== y[i]);
+			return end < 0 ? x.length : end;
+		};
+		const same = (one, file) => String(file.name).toLowerCase() === basename(one.path).toLowerCase();
+		/** The one of `list` that has the most folders in common, when it is one alone. */
+		const closest = (list, sharedWith) => {
+			if (list.length < 2) return list[0];
+			const most = Math.max(...list.map(sharedWith));
+			const best = list.filter((each) => sharedWith(each) === most);
+			return most > 0 && best.length === 1 ? best[0] : undefined;
+		};
+		const out = [];
+		for (const one of found) {
+			const files = bin.filter((file) => same(one, file));
+			if (!files.length) {
+				out.push(one);
+				continue;
+			}
+			const file = closest(files, (each) => shared(one.shown, each.path ?? ""));
+			const others = found.filter((each) => file && same(each, file));
+			if (!file || closest(others, (each) => shared(each.shown, file.path ?? "")) !== one) {
+				out.push({ ...one, unsure: true });
+				continue;
+			}
+			out.push({ ...one, media: file.id, ...(await this.#newerOf(file, one.path)) });
+		}
+		return out;
+	}
+
+	/** Whether the file at `path` has other bytes than the one the project knows, and what it is then. */
+	async #newerOf(file, path) {
+		const [was, now] = await Promise.all([file.path, path].map((each) => stat(each ?? "").catch(() => null)));
+		if (!now) return { different: true, why: "it can't be read" };
+		// The tool may have written over the very file the project plays: its length is what is known of it.
+		const isSame = slashes(file.path ?? "") === path ? file.bytes === undefined || file.bytes === now.size : was?.size === now.size && (await alike(file.path, path));
+		if (isSame) return { different: false };
+		try {
+			const { unread: _, ...facts } = await this.facts(path);
+			return { different: true, ...facts, ...(facts.kind === null && { why: "it can't be read" }) };
+		} catch (error) {
+			if (error?.name !== "Refusal") throw error;
+			return { different: true, why: error.message };
+		}
 	}
 }

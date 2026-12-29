@@ -23,6 +23,7 @@ The project's text knows a file by its id only. What else is known of it (its na
 | `media.said` | `media`, `clip` or `url`; `from`, `to`, `find`, `language` | What is said, a line for each stretch of speech: `6-6.9 So this works.` A pause, the end of a sentence or 14 words end a line; 60 lines at most, then where to go on. A word counts when a part of it lies in `from` to `to`, and its line has its whole time |
 | `media.rename` | `media`, `name` | Another name in the list. The file on disk keeps its own |
 | `media.remove` | `media` | Takes a file out. Refused while clips play it; it names them. A copy in the project's folder goes with it |
+| `media.renew` | `path`; `check`, `over` | Files that another tool wrote again: those in the folder (8 deep, 2000 at most) that have the name of a file of the project and other bytes take its place, under the same id, so every clip shows the newer one. One that is too short for its clip stays out and is named; `over` takes it. Of several with one name the folder tells which is meant, and nothing is guessed. Recordings made here stay. `check` only says what would change |
 
 The server asks five more itself: `media.plan` (what to fetch for a link, and what it is called), `media.full` (the full version of a light copy is there), `media.of` with `clip` (the file a clip plays, and its facts), `media.lost` (the files that clips play and the bin does not know: `[{"id","name","kind","duration"}]`; an editor asks it for its own list), and `media.name` with `name` and `taken` (a name every system takes, and that none of `taken` has).
 
@@ -71,6 +72,7 @@ The server asks five more itself: `media.plan` (what to fetch for a link, and wh
 | The list, missing files with their clips | `media_tests` "the list says what a file is" |
 | A clip's file, renaming, a file that clips play stays | `media_tests` "the file of a clip" |
 | A file found again is the same recording | `media_tests` "a file found again" |
+| Newer files from a folder: the same id, too short, unsure, recordings, copies | `media_tests` "newer files take the place", "a newer file that is too short"; `server/tests/media.test.mjs` "newer files from a folder" |
 | The files of an old project: named, brought back under their ids, only ones that fit | `media_tests` "files that only the clips know"; `server/tests/media.test.mjs` "an old project" |
 | Words: checked, in order, given back; another recording's; what is said as lines | `media_tests` "the words of a recording", "what is said reads as lines" |
 | Words of a part of a file; files in the settings of a 3D scene | `media_tests` "words of a part", "a file in the settings" |

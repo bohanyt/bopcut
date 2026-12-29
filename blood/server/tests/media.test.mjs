@@ -4,7 +4,7 @@
 //   CORE_WASM=path/to/core-check.wasm node --test blood/server/tests/media.test.mjs
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -80,6 +80,7 @@ test("a package says what it wants with a message, a line each", () => {
 	assert.ok(here.of("agent.note").has("now"));
 	assert.ok(here.of("agent.place").has("facts"));
 	assert.ok(here.of("media.list").has("gone") && here.of("media.add").has("kept"));
+	assert.ok(here.of("media.renew").has("renew") && here.of("media.renew").has("kept"));
 	assert.equal(here.of("text.style").has("now"), false, "nothing is added to a call of a package that did not ask");
 	assert.ok(here.of("text.caption").has("words") && here.of("media.said").has("words"));
 	assert.ok(here.of("review.note").has("now") && !here.of("review.notes").has("now"));
@@ -686,6 +687,56 @@ test("the files of an old project come back, and the first edit keeps the projec
 	assert.match(await one(agents, { do: "media.found", media: "5f1c" }), /Nothing is kept that tells "Trip\.mp4" from another file/);
 	assert.match(await one(agents, { do: "media.found", media: "5f1c", path: `${at.more}/Trip.mp4`, duration: 3 }), /The file there is 3 s long, and the clip "b" plays it up to 4 s: another recording\./);
 	assert.equal(await one(agents, { do: "media.found", media: "5f1c", path: `${at.more}/Trip.mp4` }), "1 media.found: ok media=5f1c name=Trip.mp4");
+});
+
+test("newer files from a folder take the place of the old ones", TIME, async (t) => {
+	const { at, agents, outside, files } = await start(t);
+	const renew = (more = {}) => one(agents, { do: "media.renew", path: "renders", ...more });
+	const bin = () => outside.kept("renew", "media").files;
+	const of = (id) => bin().find((file) => file.id === id);
+	await agents.tool("do", { ops: [{ do: "new", name: "Renew" }, { do: "media.add", path: `${at.footage}/take 1.mp4` }, { do: "place", media: "take-1", duration: 10, id: "clip" }, { do: "media.add", path: `${at.footage}/logo.png`, copy: true }] });
+	const old = of("logo").path;
+	assert.match(await renew(), /There is no folder "renders"/);
+	assert.match(await renew({ path: `${at.closed}` }), /is outside the folders/);
+	assert.match(await renew({ path: `${at.footage}/logo.png` }), /is a file/);
+
+	await mkdir(`${at.more}/renders/in/a`, { recursive: true });
+	await writeFile(`${at.more}/renders/Take 1.mp4`, "newer");
+	await writeFile(`${at.more}/renders/in/logo.png`, "picture");
+	await writeFile(`${at.more}/renders/in/intro.png`, "one");
+	await writeFile(`${at.more}/renders/words.txt`, "no media");
+	outside.setWords("renew", "take-1", [{ text: "old", start: 0, end: 1 }]);
+	// Looking changes nothing, not even on the disk.
+	const copies = await files.copies("renew");
+	assert.match(await renew({ check: true }), /would renew take 1\.mp4 \(1 clip\)\nthe same: 1\nnew, not in the project: in\/intro\.png/);
+	assert.equal(of("take-1").path, `${at.footage}/take 1.mp4`);
+	assert.match(await renew(), /renewed take 1\.mp4 \(1 clip\)/);
+	assert.equal(of("take-1").path, `${at.more}/renders/Take 1.mp4`);
+	assert.equal(outside.words("renew", "take-1") ?? null, null, "what was heard in the old one is not known of the newer");
+	assert.deepEqual(await files.copies("renew"), copies);
+	assert.match(await renew(), /Nothing changes\.\nthe same: 2/);
+
+	// The old one was a copy: so is the newer, and the old copy goes.
+	await writeFile(`${at.more}/renders/in/logo.png`, "another picture");
+	assert.match(await renew(), /renewed logo\.png/);
+	assert.notEqual(of("logo").path, old);
+	assert.equal(await readFile(of("logo").path, "utf8"), "another picture");
+	assert.ok(of("logo").copied);
+	assert.deepEqual(await files.copies("renew"), [of("logo").path.split("/").at(-1)]);
+
+	// Two of one name: the folder tells which is meant, and nothing is guessed when it doesn't.
+	await writeFile(`${at.more}/renders/in/a/logo.png`, "a third");
+	assert.match(await renew(), /Nothing changes\.\nthe same: 1\nunsure, more than one has this name: .*logo\.png/);
+	await mkdir(`${at.footage}/a`);
+	await writeFile(`${at.footage}/a/intro.png`, "old");
+	await writeFile(`${at.more}/renders/in/a/intro.png`, "new");
+	await agents.tool("do", { ops: [{ do: "media.add", path: `${at.footage}/a/intro.png` }] });
+	assert.match(await renew(), /renewed intro\.png/);
+	assert.equal(of("intro").path, `${at.more}/renders/in/a/intro.png`);
+
+	// Too much to look through.
+	await mkdir(`${at.more}/deep/${"d/".repeat(9)}`, { recursive: true });
+	assert.match(await renew({ path: "deep" }), /more than 8 folders deep/);
 });
 
 test("a project of a version that can't be read is told so, and its file stays", TIME, async (t) => {

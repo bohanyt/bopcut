@@ -5,3 +5,4 @@ said: words
 words: before
 look: look
 search: found
+renew: renew

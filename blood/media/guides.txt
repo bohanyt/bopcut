@@ -13,6 +13,9 @@ Shows 1 to 12 pictures or moments of videos side by side, before they are placed
 == media.found
 A file that is MISSING is looked for in the opened folders by its name, or send its "path". Only the same recording is taken; "over":true takes any.
 {"do":"media.found","media":"take-1"}
+== media.renew
+Another tool wrote files again: the ones in this folder that have the name of a file of the project, and are different, take its place. Every clip, cut and keyframe stays. "check":true only says what would change; "over":true takes one that is too short for its clip too.
+{"do":"media.renew","path":"renders 2"}
 == media.fetch
 Fetches a video from a link into the project: a part with "start" and "end" (seconds, or "1:02:03"), all of it without, or "last":60 of a stream that still runs. "audio":true takes the sound alone. The answer names its id ("media") for place; the file begins at "start". A long one says that it is still being fetched: send the same again. "light":true with a whole video brings a small copy in seconds to cut with; the full one takes its place under the same id.
 {"do":"media.fetch","url":"https://example.com/watch?v=1","start":95,"end":115}

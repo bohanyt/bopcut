@@ -26,6 +26,7 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
         "fetch" => fetched(ask)?,
         "words" => set_words(ask)?,
         "said" => said(ask)?,
+        "renew" => renew(ask, p)?,
         _ => .Unknown,
     }
 }

@@ -68,7 +68,7 @@ const plainly = (text) => text?.replace(/("do":"|\b(?:send|with|or) |: )agent\.(
 const REFUSED = Symbol("refused");
 /** On an operation whose file is still being fetched: how far it is. */
 const FETCHING = Symbol("fetching");
-/** Where the copy lies that was made for an operation. */
+/** Where the copy lies that was made for an operation, or a list of them. */
 const COPIED = Symbol("copied");
 /** What was found and fetched outside for an operation, before it runs. */
 const OUTSIDE = Symbol("outside");
@@ -938,7 +938,7 @@ export class Agents {
 			// What came with a template that was refused goes too.
 			for (const op of ops) this.#unbrought(seat, project, op?.[OUTSIDE]?.brought);
 			// A copy whose file did not come into the bin after all goes again.
-			const copies = ops.map((op) => op?.[COPIED]).filter(Boolean);
+			const copies = ops.flatMap((op) => op?.[COPIED] ?? []);
 			if (copies.length) {
 				const kept = new Set((this.outside.kept(project, "media")?.files ?? []).map((file) => file.path));
 				for (const path of copies) if (!kept.has(path)) await this.files.drop(project, path).catch(() => {});
@@ -1511,6 +1511,7 @@ export class Agents {
 		if (!name) return op;
 		if (name === "habits.gather" || name === "habits.take_over") return { do: name, [REFUSED]: "Only the server does that. habits.list shows what is known." };
 		if (name === "media.full") return { do: name, [REFUSED]: "Only the server does that. Send media.fetch with the same \"url\" for the full version." };
+		if (name === "media.renew") return this.#newer(seat, project, op);
 		if (name !== "media.add" && name !== "media.found") return this.#sought(seat, project, name, op, until);
 		try {
 			// Where a file was fetched from is the server's to say.
@@ -1558,6 +1559,31 @@ export class Agents {
 		} catch (error) {
 			if (error?.name !== "Refusal") throw error;
 			return { do: name, [REFUSED]: error.message, ...(error.fetching && { [FETCHING]: error.fetching }) };
+		}
+	}
+
+	/** What the folder of `media.renew` holds, and copies of the newer files whose old one is a copy. One that is not taken goes again. */
+	async #newer(seat, project, op) {
+		try {
+			const bin = this.outside.kept(project, "media")?.files ?? [];
+			const renew = op.path === undefined ? undefined : await this.files.newer(project, op.path, bin);
+			const own = await this.files.own(project);
+			const copies = [];
+			for (const one of renew ?? []) {
+				if (!one.different || one.why) continue;
+				if (below(own, one.path)) one.copied = true;
+				else if (bin.find((file) => file.id === one.media)?.copied && op.check !== true && op.check !== "true") {
+					const named = seat.message("media.name", { name: basename(one.path), taken: await this.files.copies(project) });
+					if (!named.ok) throw new Refusal("call", named.why ?? `"${one.shown}" can't be copied.`);
+					one.path = await this.files.copy(project, one.path, named.got.name);
+					one.copied = true;
+					copies.push(one.path);
+				}
+			}
+			return { ...op, [OUTSIDE]: { renew }, [COPIED]: copies };
+		} catch (error) {
+			if (error?.name !== "Refusal") throw error;
+			return { do: "media.renew", [REFUSED]: error.message };
 		}
 	}
 
@@ -2078,7 +2104,7 @@ export class Agents {
 		const { [OUTSIDE]: outside = {} } = sent;
 		if (typeof sent.media === "string") sent.media = this.#idOf(project, sent.media);
 		else if (Array.isArray(sent.media)) sent.media = sent.media.map((one) => (typeof one === "string" ? this.#idOf(project, one) : one));
-		for (const thing of ["found", "fetched", "look", "paths"]) {
+		for (const thing of ["found", "fetched", "look", "paths", "renew"]) {
 			if (!things.has(thing)) continue;
 			delete sent[thing];
 			if (outside[thing]) own[thing] = outside[thing];
@@ -2280,6 +2306,16 @@ export class Agents {
 			this.outside.setLoud(project, got.media, null);
 			if (got.copy) this.files.drop(project, got.copy).catch(() => {});
 			delete got.copy;
+		}
+		if (name === "media.renew") {
+			// What was heard in the old files goes, and their copies in the project's folder.
+			for (const id of got.renewed ?? []) {
+				this.outside.setWords(project, id, null);
+				this.outside.setLoud(project, id, null);
+			}
+			for (const path of got.drops ?? []) this.files.drop(project, path).catch(() => {});
+			delete got.renewed;
+			delete got.drops;
 		}
 		return waits;
 	}

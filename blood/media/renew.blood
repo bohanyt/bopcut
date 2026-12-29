@@ -1,0 +1,115 @@
+/// `media.renew`: another tool wrote files of the project again, and the newer ones take the place of the old. The server
+/// looks through the folder and sends as `renew` which file of the project each one is, and whether its bytes differ.
+namespace media
+
+/// The names the editor gives to what a person records in it.
+priv const RECORDED: [str; 2] = ["voice ", "rekaman "]
+
+/// Whether a file is a take that was recorded here: "Voice 3 · A01.webm", or one that a clip has among its takes.
+priv fn is_recorded(p: project.Project, f: File) -> bool {
+    let name: [u8] = f.name.lower()
+    for first in RECORDED {
+        let n: u64 = first.len()
+        if f.name.lower().starts_with(first) && name.len() > n && name[n] >= 48 && name[n] <= 57 { return true }
+    }
+    for s in p.scenes {
+        for place in s.track_places() {
+            if s.track_at(place) is .Some(t) {
+                for c in t.clips {
+                    if c.params.get_view("voice.takes") is .Some(.Json(takes)) { if takes.contains("\"media\":${feature.quoted(f.id)}") { return true } }
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Why a newer file can't take the place of the old one. `over` takes one that is too short all the same.
+priv fn not_taken(n: std.json.DocNode, p: project.Project, f: File, over: bool) -> Option<str> {
+    if text_in(n, "why") is .Some(why) { return .Some("not taken: ${f.name}, ${why}") }
+    let kind = text_in(n, "kind") ?? f.kind.clone()
+    if kind != f.kind { return .Some("not taken: ${f.name}, it is ${kind} now and was ${f.kind}") }
+    if f.font is .Some(before) {
+        let now = text_in(n, "family") ?? ""
+        if now.lower() != before.family.lower() { return .Some("not taken: ${f.name}, the font is ${feature.quoted(now)} now and was ${feature.quoted(before.family)}") }
+    }
+    if over || !has_length(kind) { return .None }
+    let now = number_in(n, "duration") ?? return .Some("not taken: ${f.name}, its length can't be read. \"over\":true takes it")
+    let to = played_to(p, f.id)
+    if to.0 <= now + 0.1 { return .None }
+    .Some("too short: ${f.name}, \"${to.1}\" needs ${num(to.0 - now)} s more. \"over\":true takes it")
+}
+
+/// The file `i` of the bin is the newer one from now on. What was known of the old one goes: its words, and that it was a small copy.
+priv fn renew_file(mut b: Bin, i: u64, n: std.json.DocNode) {
+    b.files[i].path = text_in(n, "path") ?? ""
+    b.files[i].copied = flag_in(n, "copied") ?? false
+    if b.files[i].font.is_some() { b.files[i].font = face_in(n) }
+    b.files[i].duration = number_in(n, "duration") ?? b.files[i].duration
+    b.files[i].width = number_in(n, "width") ?? b.files[i].width
+    b.files[i].height = number_in(n, "height") ?? b.files[i].height
+    b.files[i].fps = number_in(n, "fps") ?? b.files[i].fps
+    b.files[i].audio = number_in(n, "audio") ?? b.files[i].audio
+    b.files[i].bytes = number_in(n, "bytes")
+    b.files[i].words = .None
+    b.files[i].heard = []
+    b.files[i].light = .None
+}
+
+priv fn renew(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    let over = feature.flag(ask, "over")? ?? false
+    let check = feature.flag(ask, "check")? ?? false
+    let list = ask.get("renew") ?? return feature.refuses("\"path\" is missing: the folder with the newer files, as \"path\":\"renders 2\".")
+    let b = bin_of(ask)
+    let lines: Vec<str> = []
+    let fresh: Vec<str> = []
+    let unsure: Vec<str> = []
+    let done: Vec<str> = []
+    let drops: Vec<str> = []
+    let same: u64 = 0
+    let recorded: u64 = 0
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        let shown = text_in(n, "shown") ?? ""
+        if flag_in(n, "unsure") ?? false {
+            unsure.push(shown)
+            continue
+        }
+        let at: Option<u64> = place_of(b, text_in(n, "media") ?? "")
+        let i = at ?? {
+            fresh.push(shown)
+            continue
+        }
+        if is_recorded(p, b.files[i]) {
+            recorded += 1
+            continue
+        }
+        if !(flag_in(n, "different") ?? false) {
+            same += 1
+            continue
+        }
+        if not_taken(n, p, b.files[i], over) is .Some(why) {
+            lines.push(why)
+            continue
+        }
+        let clips = users_of_file(p, b.files[i]).len()
+        lines.push("${if check { "would renew" } else { "renewed" }} ${b.files[i].name} (${clips} ${if clips == 1 { "clip" } else { "clips" }})")
+        done.push(feature.quoted(b.files[i].id))
+        let old = b.files[i].path.clone()
+        let was_copy = b.files[i].copied
+        renew_file(mut b, i, n)
+        if was_copy && b.files[i].path != old { drops.push(feature.quoted(old)) }
+    }
+    if done.is_empty() { lines.push("Nothing changes.") }
+    if same > 0 { lines.push("the same: ${same}") }
+    if recorded > 0 { lines.push("recordings left alone: ${recorded}") }
+    if !fresh.is_empty() { lines.push("new, not in the project: ${some_of(fresh)}") }
+    if !unsure.is_empty() { lines.push("unsure, more than one has this name: ${some_of(unsure)}") }
+    let v = feature.Values.new()
+    if !check && !done.is_empty() {
+        v.json("kept", bin_json(b))
+        v.json("renewed", "[${std.text.join(done, ",")}]")
+        v.json("drops", "[${std.text.join(drops, ",")}]")
+    }
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}

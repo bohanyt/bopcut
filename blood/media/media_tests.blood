@@ -200,6 +200,43 @@ test "a font has the family it calls itself, and stays while a text is written i
     assert send("found", with_pen(r#""media":"pen","path":"E:/x.mp3","kind":"audio","duration":3"#)) == r#"The file there is audio, and "pen.woff2" was font. Send "over":true to take it anyway."#
 }
 
+/// What the server saw of one newer file, as `media.renew` gets it.
+priv fn newer(fields: str) -> str { with_two("\"renew\":[{\"shown\":\"r/x\",${fields}}]") }
+
+test "newer files take the place of the old ones, under the same id" {
+    let take = r#""media":"take-1","path":"E:/r/Take 1.mp4","different":true,"kind":"video""#
+    // A longer one is fine, and what was heard in the old one is not known any more.
+    let got = send("renew", newer("${take},\"duration\":70,\"width\":1280,\"bytes\":7"))
+    assert got.contains(r#"{"id":"take-1","name":"Take 1.mp4","path":"E:/r/Take 1.mp4","kind":"video","duration":70,"width":1280,"height":1080,"fps":30,"audio":2,"bytes":7}"#)
+    assert got.contains(r#""renewed":["take-1"],"drops":[]"#)
+    assert got.ends_with("\nrenewed Take 1.mp4 (1 clip)")
+    assert send("renew", newer(r#""media":"take-1","path":"E:/r/Take 1.mp4","different":false"#)) == "Nothing changes.\nthe same: 1"
+    assert send("renew", newer(r#""path":"E:/r/x""#)) == "Nothing changes.\nnew, not in the project: r/x"
+    assert send("renew", newer(r#""path":"E:/r/x","unsure":true"#)) == "Nothing changes.\nunsure, more than one has this name: r/x"
+    assert send("renew", newer(r#""media":"take-1","path":"E:/r/Take 1.mp4","different":true,"kind":"audio","duration":70"#)) == "not taken: Take 1.mp4, it is audio now and was video\nNothing changes."
+    assert send("renew", newer(r#""media":"take-1","path":"E:/r/Take 1.mp4","different":true,"why":"it can't be read""#)) == "not taken: Take 1.mp4, it can't be read\nNothing changes."
+    assert send("renew", newer(take)) == "not taken: Take 1.mp4, its length can't be read. \"over\":true takes it\nNothing changes."
+    assert send("renew", "{}") == r#""path" is missing: the folder with the newer files, as "path":"renders 2"."#
+}
+
+test "a newer file that is too short for its clip, one only looked at, and a recording" {
+    let p = one_clip()
+    p.scenes[0].tracks.main.clips[0].trim_start = tempo.Time.seconds(20.0)
+    p.scenes[0].tracks.main.clips[0].duration = tempo.Time.seconds(10.0)
+    let short = r#""renew":[{"shown":"a","media":"take-1","path":"E:/a.mp4","different":true,"kind":"video","duration":12.5}]"#
+    assert ask_of(p, "renew", with_two(short)) == "too short: Take 1.mp4, \"c0\" needs 17.5 s more. \"over\":true takes it\nNothing changes."
+    assert ask_of(p, "renew", with_two("\"over\":true,${short}")).ends_with("\nrenewed Take 1.mp4 (1 clip)")
+    // Nothing is kept.
+    assert ask_of(p, "renew", with_two("\"over\":true,\"check\":true,${short}")) == "would renew Take 1.mp4 (1 clip)"
+    let voice = r#"{"renew":[{"shown":"v","media":"v1","path":"E:/v.wav","different":true,"kind":"audio","duration":3}],"kept":{"files":[{"id":"v1","name":"NAME","path":"C:/p/v.wav","kind":"audio","copied":true,"duration":3}]}}"#
+    assert ask_of(p, "renew", voice.replace("NAME", "Rekaman 2 · A01.wav")) == "Nothing changes.\nrecordings left alone: 1"
+    // The copy of the old one goes. A newer one at the same place is no old one.
+    assert ask_of(p, "renew", voice.replace("NAME", "voices.wav")).contains(r#""drops":["C:/p/v.wav"]"#)
+    assert ask_of(p, "renew", voice.replace("NAME", "voices.wav").replace("E:/v.wav", "C:/p/v.wav")).contains(r#""drops":[]"#)
+    p.scenes[0].tracks.main.clips[0].params.set("voice.takes", .Json(r#"[{"media":"v1","length":3,"name":"x"}]"#))
+    assert ask_of(p, "renew", voice.replace("NAME", "voices.wav")) == "Nothing changes.\nrecordings left alone: 1"
+}
+
 test "a file found again has to be the same recording" {
     assert send("found", with_two(r#""media":"take-1","path":"E:/moved/Take 1.mp4","duration":62.52"#)).starts_with(r#"{"media":"take-1","name":"Take 1.mp4","kept":{"files":[{"id":"take-1","name":"Take 1.mp4","path":"E:/moved/Take 1.mp4","kind":"video","duration":62.52,"#)
     assert send("found", with_two(r#""media":"take-1","path":"E:/moved/other.mp4","duration":12.5"#)) == r#"The file there is 12.5 s long, and "Take 1.mp4" was 62.5 s: another recording. Send "over":true to take it anyway."#
