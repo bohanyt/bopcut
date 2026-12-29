@@ -178,10 +178,33 @@ export default async function (_, check) {
 		await tab.locator("li a").nth(1).waitFor();
 		equal(await tab.locator("li").count(), 2, "projects");
 	});
+	await check("what is dropped beside a project file waits in its bin, and a second project file is named", async () => {
+		const download = tab.waitForEvent("download");
+		await tab.locator("li a").first().click();
+		await inEditor(2);
+		await tab.evaluate(() => editor.here.saveFile());
+		const file = fs.readFileSync(await (await download).path()).toString("base64");
+		await tab.goto(site.first);
+		await tab.locator("li a").first().waitFor();
+		await tab.evaluate(async (data) => {
+			const whole = await (await fetch(`data:;base64,${data}`)).blob();
+			const dataTransfer = new DataTransfer();
+			const dot = new OffscreenCanvas(64, 64);
+			dot.getContext("2d").fillRect(0, 0, 64, 64);
+			dataTransfer.items.add(new File([await dot.convertToBlob()], "dot.png", { type: "image/png" }));
+			dataTransfer.items.add(new File([whole], "trip.bopcut"));
+			dataTransfer.items.add(new File([whole], "again.bopcut"));
+			document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+		}, file);
+		await tab.waitForURL(/web\/\?here=here-/, { timeout: 15000 });
+		await inEditor(2);
+		await page.until(() => [...document.querySelectorAll("#bin .tile")].some((tile) => tile.textContent.includes("dot.png")), "the picture in the bin", 10000);
+		await page.until(() => /again\.bopcut/.test(document.querySelector("#note")?.textContent), "a word about the second one", 5000);
+	});
 	await check("New project is an empty one", async () => {
 		await tab.locator("#new").click();
 		await inEditor(0);
-		equal((await tab.evaluate(() => editor.here.list())).length, 2, "projects before anything is done in it");
+		equal((await tab.evaluate(() => editor.here.list())).length, 3, "projects before anything is done in it");
 	});
 	await check("fonts come in under the name they have, and are there after a reload", async () => {
 		const folder = "/usr/share/fonts";
