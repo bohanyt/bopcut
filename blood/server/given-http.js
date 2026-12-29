@@ -15,7 +15,9 @@
 //   POST {prefix}/{project}   {"do":"model.shot",…,"asked":{"needs":["curve"],…}}
 //                             { ok: true, fields, notes }: the message answered that it needs something
 //                             the page can't work out itself. `asked` is that answer. The page stores its
-//                             steps first, and sends the message once more with `fields`. 202 as above
+//                             steps first, and sends the message once more with `fields`. 202 as above.
+//                             { ok: true, stopped: "It was stopped." } when somebody ended it, also for who
+//                             asks for that with `"stop":true` in `asked`
 //
 //   POST {prefix}/{project}   {"do":"review.reject","note":"n1","back":true}
 //                             { ok: true, edits: […] }: what takes back the edit of an agent that the
@@ -58,6 +60,7 @@ export function givenHandler(agents, { prefix = "/given" } = {}) {
 			if (response.headersSent) response.destroy();
 			else if (error instanceof URIError) refuse(response, 400, "call", "The address can't be read.");
 			else if (error?.fetching) say(response, 202, { ok: true, fetching: error.fetching });
+			else if (error?.stopped) say(response, 200, { ok: true, stopped: String(error.message) });
 			else if (error?.name === "Refusal") refuse(response, error.status ?? 422, error.kind, error.message);
 			else refuse(response, 503, "trouble", `This did not work: ${error?.code ?? error?.message ?? error}`);
 		}

@@ -290,6 +290,7 @@ export async function givenBy(name, fields = {}, goesOn = () => true, told = nul
 		const response = await fetch(addressAt("given"), { method: "POST", body: JSON.stringify({ do: name, ...fields }) });
 		const answer = await response.json();
 		if (!answer.ok) throw response.status < 500 ? refusal(answer.why) : Error(answer.why);
+		if (answer.stopped) throw refusal(answer.stopped);
 		if (!answer.fetching) return answer;
 		const { part } = answer.fetching;
 		const far = part > 0 ? ` ${Math.floor(part * 100)}%` : "";

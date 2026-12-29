@@ -1239,7 +1239,7 @@ export class Agents {
 		if (stop) {
 			const runs = this.#jobs.get(key);
 			runs?.end.abort();
-			throw new Refusal("call", runs && !runs.over ? "It was stopped." : "This is not being worked on.");
+			throw Object.assign(new Refusal("call", runs && !runs.over ? "It was stopped." : "This is not being worked on."), { stopped: true });
 		}
 		const about = { media, number, from, to: end, by: command.length ? "command" : "words" };
 		const kept = (which) => (this.outside.kept(project, "media")?.files ?? []).find((one) => one.origin === `${origin} ${which}` && !this.files.gone({ files: [one] }).length);
@@ -1304,7 +1304,7 @@ export class Agents {
 		if (stop) {
 			const runs = this.#jobs.get(key);
 			runs?.end.abort();
-			throw new Refusal("call", runs && !runs.over ? "It was stopped." : "This is not being worked on.");
+			throw Object.assign(new Refusal("call", runs && !runs.over ? "It was stopped." : "This is not being worked on."), { stopped: true });
 		}
 		const work = async ({ signal, told }) => {
 			const wish = await this.speaker.wish({ voice, style, speed });
@@ -1772,7 +1772,8 @@ export class Agents {
 			throw Object.assign(new Refusal("call", `It is still ${says}${far ? ` (${far})` : ""}. Send this again, with what comes after it, to go on: nothing is ${says === "being fetched" ? "fetched" : "done"} twice.`), { fetching: { ...job.far } });
 		}
 		if ((over.error || !holds) && this.#jobs.get(key) === job) this.#jobs.delete(key);
-		if (over.error) throw over.error;
+		// Somebody wanted it to end: a page is told so without an error.
+		if (over.error) throw job.end.signal.aborted ? Object.assign(over.error, { stopped: true }) : over.error;
 		return over.value;
 	}
 

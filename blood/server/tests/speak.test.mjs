@@ -233,6 +233,6 @@ test("an agent has words spoken and a text read aloud, whose words then have the
 	// A page has the same made for it, and one that is stopped leaves nothing.
 	const { fields } = await agents.neededBy("film", "sound.speak", {}, { needs: ["voiced"], texts: [{ clip: "title", text: "Who wins this?" }], style: "excited" });
 	assert.deepEqual([fields.voiced[0].media, fields.voiced[0].length, fields.voiced[0].words[0]], [voice.mediaId, 1.2, ["Who", 0, 0.3]]);
-	await assert.rejects(agents.neededBy("film", "sound.speak", {}, { needs: ["voiced"], texts: [{ text: "So" }], stop: true }), /This is not being worked on/);
+	await assert.rejects(agents.neededBy("film", "sound.speak", {}, { needs: ["voiced"], texts: [{ text: "So" }], stop: true }), ({ message, stopped }) => stopped === true && message === "This is not being worked on.");
 	assert.deepEqual(readdirSync(outside.copies("film")).filter((name) => name.endsWith(".part")), []);
 });
