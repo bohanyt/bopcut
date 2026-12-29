@@ -90,7 +90,7 @@ test "a fast clip that is cut ends where it was cut" {
     let second = back.clip("p1") ?? assert false
     assert first.duration.ticks == 920000 && second.trim_start == sec(20.0).add(first.duration) && second.trim_end == tempo.Time.ZERO
     assert first.duration.add(second.duration) == sec(40.0)
-    let short = after(fast, trim_end(fast, steady(), mut fresh(), ["b"], tempo.Time { ticks: -40000 })?)?
+    let short = after(fast, trim_end(fast, steady(), mut fresh(), ["b"], tempo.Time { ticks: -4000 })?)?
     let whole = after(short, set_speed(short, steady(), mut fresh(), ["b"], .None)?)?
     assert (whole.clip("b") ?? assert false).duration == sec(39.1)
 }
