@@ -143,7 +143,7 @@ function show() {
 		joint.setAttribute("cx", from[0].toFixed(1));
 		joint.setAttribute("cy", from[1].toFixed(1));
 		limb.setAttribute("aria-label", label);
-		limb.setAttribute("aria-pressed", String(key === asked.now));
+		limb.setAttribute("aria-pressed", String(key === (press?.name ?? asked.now)));
 	});
 }
 
@@ -174,7 +174,7 @@ layer.addEventListener("pointerdown", (event) => {
 	press = { name, joint, x: event.clientX, y: event.clientY, last: Math.hypot(...way) < DEAD ? null : angleOf(way), around: 0, isDrag: false, text: "" };
 	layer.setPointerCapture(event.pointerId);
 	event.target.closest(".limb").focus({ preventScroll: true });
-	if (name !== asked.now) asked.choose(name);
+	show();
 });
 layer.addEventListener("pointermove", (event) => {
 	if (!press || !asked) return;
@@ -196,13 +196,17 @@ layer.addEventListener("pointermove", (event) => {
 layer.addEventListener("pointerup", () => {
 	const was = press;
 	press = null;
-	if (was?.isDrag && asked) asked.settle(was.text);
+	if (!was || !asked) return;
+	if (was.isDrag) asked.settle(was.text);
+	// Only now: the panel has other sliders for another part, and what is held is given up when they come.
+	if (was.name !== asked.now) asked.choose(was.name);
 });
 function giveUp() {
 	if (!press) return;
 	const was = press;
 	press = null;
 	if (was.isDrag) asked?.drop();
+	show();
 }
 layer.addEventListener("pointercancel", giveUp);
 window.addEventListener(

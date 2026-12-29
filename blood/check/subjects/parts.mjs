@@ -198,7 +198,8 @@ export default async function (first, check, { steps }) {
 		};
 		await choose("part", "Right hand");
 		const [hung, was] = [await on("HandR", 0), await turnOf("ArmR")];
-		equal((await tab.locator('#settings [data-key="hold:HandR"] option:not([hidden])').allTextContents()).slice(0, 2).join(), "Nothing,Head", "what it can hold");
+		const things = await tab.locator('#settings [data-key="hold:HandR"] option:not([hidden])').allTextContents();
+		equal(things.filter((name) => ["Nothing", "Head", "Left hand", "Right arm", "Right forearm", "Right hand"].includes(name)).sort().join(), "Head,Left hand,Nothing", "what it can hold, without its own arm");
 		await choose("hold:HandR", "Head");
 		await page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay[0].elements[0].params["hold.HandR.object"] === "Head", "the hold", 10000).catch(async (error) => {
 			throw Error(`${error.message}. The page says "${await tab.textContent("#note")}"`);
