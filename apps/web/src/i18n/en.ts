@@ -3036,7 +3036,7 @@ export const en = {
 	"brief.noMedia": "This project has no media yet: import files in Media first.",
 	"brief.add": "Add source",
 	"brief.full": "The Brief is full. Remove some sources to add more.",
-	"connectAi.intro": "Your AI app works on the video through this editor's MCP server. Add it once, then ask your AI to work on a project.",
+	"connectAi.intro": "Your AI app works on the video through this editor's MCP server. Add it once, then ask your AI to work on a project. Use an AI app that runs on this computer: a chat on a website or a phone cannot reach bopcut.",
 	"connectAi.apps": "AI apps",
 	"connectAi.desktop": "Desktop chat app",
 	"connectAi.download": "Download the extension",

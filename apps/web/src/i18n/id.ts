@@ -3039,7 +3039,7 @@ export const id = {
 	"brief.noMedia": "Proyek ini belum punya media: impor file di Media dulu.",
 	"brief.full": "Brief sudah penuh. Hapus beberapa sumber untuk menambah.",
 	"brief.add": "Tambah sumber",
-	"connectAi.intro": "Aplikasi AI kamu mengerjakan video lewat server MCP editor ini. Tambahkan sekali, lalu minta AI kamu mengerjakan sebuah proyek.",
+	"connectAi.intro": "Aplikasi AI kamu mengerjakan video lewat server MCP editor ini. Tambahkan sekali, lalu minta AI kamu mengerjakan sebuah proyek. Pakai aplikasi AI yang jalan di komputer ini: chat di situs web atau HP tidak bisa menjangkau bopcut.",
 	"connectAi.apps": "Aplikasi AI",
 	"connectAi.desktop": "Aplikasi chat di komputer",
 	"connectAi.download": "Unduh ekstensinya",
