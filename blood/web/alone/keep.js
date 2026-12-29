@@ -8,6 +8,7 @@ import { saveAs } from "../save-as.js";
 import { say } from "../words.js";
 import { ask, askToKeep, newId, trouble } from "./ask.js";
 import { hideCard, showCard, workLine } from "./cards.js";
+import { bringAllBack, bringBack, forgetAside, PATIENCE, putAside } from "./late.js";
 import { forList, whereTheyAre, whyNoProject, whyNot } from "./says.js";
 import { besideName } from "./store.js";
 
@@ -16,8 +17,6 @@ const QUIET = [500, 3000];
 const MOST = [5000, 20_000];
 /** To read the project takes time from the page. The waits are so many times as long, so that it is a fiftieth of it at most. */
 const SHARE = [50, 200];
-/** Before the id of a project, where the browser keeps what was not saved when the page went. */
-const ASIDE = "editor.aside.";
 /** Where the browser keeps that the person was told where their work is. */
 const TOLD = "editor.told-where";
 
@@ -236,12 +235,12 @@ const leave = (one) => void (one.isBegun && one.copies.then(() => ask("letGo", [
 
 /**
  * Opens a project of this browser in place of the open one. Answers whether it did, and says why not. `isLost`: the
- * editor has not what the store has, so nothing of the open one is kept.
+ * editor has not what the store has, so nothing of the open one is kept. `wait`: so many milliseconds for the page that has it.
  */
-async function open(id, isLost = false) {
+async function open(id, isLost = false, wait = 0) {
 	isOpening = isLost;
 	try {
-		if (!(await openNow(id, isLost))) return false;
+		if (!(await openNow(id, isLost, wait))) return false;
 	} finally {
 		isOpening = false;
 		seen = pick(report()) ?? seen;
@@ -255,12 +254,13 @@ async function open(id, isLost = false) {
 	return true;
 }
 
-async function openNow(id, isLost) {
+async function openNow(id, isLost, wait) {
 	const note = (text) => (showCard("open", { title: say("Can't open the project", "Proyek ini tidak bisa dibuka"), text }), false);
 	if (!isLost && !(await rest())) return false;
 	let there;
 	try {
-		if (!(await ask("take", [id]))) return note(say("It is open in another tab. Go on there.", "Proyek ini terbuka di tab lain. Lanjutkan di sana."));
+		if (!(await ask("take", [id, wait]))) return note(say("It is open in another tab. Go on there.", "Proyek ini terbuka di tab lain. Lanjutkan di sana."));
+		if (id !== at.id) await bringBack(id);
 		there = await ask("open", [id]);
 	} catch (error) {
 		await ask("letGo", [id]).catch(() => {});
@@ -441,47 +441,13 @@ function look({ state }) {
 
 // The end of the page ------------------------------------------------------------------------------
 
-function forgetAside(id) {
-	try {
-		localStorage.removeItem(ASIDE + id);
-	} catch {
-		// Nothing was kept there then.
-	}
-}
-
-/**
- * The page goes, and the worker with it: what is not saved yet goes where the browser writes at once. The next page
- * puts it into the store (`rescue`). Answers false when it is too large for that.
- */
-function putAside() {
+/** The page goes. Answers false when what is not saved yet can't be kept for the next one (late.js). */
+function keepLate() {
+	// What was done since the last frame.
+	const state = report();
+	if (state) look({ state });
 	if (!at.since && !at.saving) return true;
-	if (at.lost) return false;
-	try {
-		localStorage.setItem(ASIDE + at.id, JSON.stringify({ n: at.n + (at.saving ? 1 : 0), text: projectText(), files: filesOf(at) }));
-		return true;
-	} catch {
-		return false;
-	}
-}
-
-/** Puts what pages set aside in their last moment into the store. */
-async function rescue() {
-	const all = [];
-	try {
-		all.push(...Object.keys(localStorage).filter((key) => key.startsWith(ASIDE)));
-	} catch {
-		return;
-	}
-	for (const key of all) {
-		try {
-			const { n, text, files } = JSON.parse(localStorage.getItem(key));
-			await ask("rescue", [key.slice(ASIDE.length), { n, text: new TextEncoder().encode(text), files }]);
-			localStorage.removeItem(key);
-		} catch (error) {
-			// It stays there for the next time.
-			console.info(`What was set aside is not saved yet: ${error.message}`);
-		}
-	}
+	return !at.lost && putAside(at.id, { n: at.n + (at.saving ? 1 : 0), text: projectText(), files: filesOf(at) });
 }
 
 function hearTheEnd() {
@@ -490,10 +456,10 @@ function hearTheEnd() {
 	document.addEventListener("visibilitychange", () => document.hidden && save(at));
 	addEventListener("beforeunload", (event) => {
 		// The browser asks the person: a file is on its way, or something could not be kept.
-		if (!putAside() || copying || at.failed.size) event.preventDefault();
+		if (!keepLate() || copying || at.failed.size) event.preventDefault();
 		save(at);
 	});
-	addEventListener("pagehide", putAside);
+	addEventListener("pagehide", keepLate);
 	// It came back as it was, and goes on from there.
 	addEventListener("pageshow", ({ persisted }) => persisted && save(at));
 }
@@ -557,11 +523,11 @@ export async function keepHere() {
 	});
 	const about = new URLSearchParams(location.search);
 	try {
-		await rescue();
+		await bringAllBack();
 		// `?lang=` is the address of a new project (overlays.js).
 		const id = about.get("here") ?? (about.has("lang") ? null : (await ask("list", []))[0]?.id);
 		// Who began already goes on with that.
-		if (id && !at.since && !at.isBegun) await open(id);
+		if (id && !at.since && !at.isBegun) await open(id, false, PATIENCE);
 	} catch (error) {
 		// Nothing is lost yet. The first change tries it, and says what is wrong.
 		console.info(`This browser keeps no projects: ${error.message}`);

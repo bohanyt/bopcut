@@ -57,6 +57,11 @@ const server = await serve(
 	steps?.handle,
 );
 steps?.at(server.address);
+// A check that broke off may leave a wait behind, which fails when its browser ends. The other subjects go on.
+process.on("unhandledRejection", (error) => {
+	checks.failed++;
+	console.log(`  FAIL  left behind: ${String(error?.message ?? error).split("\n")[0]}`);
+});
 const browser = await openBrowser(
 	`${server.address}web/`,
 	path.join(here, "pictures"),

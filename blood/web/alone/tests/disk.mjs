@@ -96,8 +96,12 @@ class File {
 /** Locks as a browser's, which end with their page. */
 export class Locks {
 	#held = new Set();
-	async request(name, { ifAvailable }, work) {
-		if (this.#held.has(name)) return ifAvailable ? work(null) : fail("NotSupportedError");
+	async request(name, { ifAvailable, signal }, work) {
+		while (this.#held.has(name)) {
+			if (ifAvailable) return work(null);
+			signal.throwIfAborted();
+			await new Promise((done) => setTimeout(done, 1));
+		}
 		this.#held.add(name);
 		try {
 			return await work({ name });

@@ -160,7 +160,16 @@ test("what a page put aside in its last moment is saved, unless something newer 
 	await store.take("a");
 	await store.putFile("a", "film", new Blob(["film"]));
 	const other = at.page().store;
-	assert.equal(await other.rescue("a", late(0, "aside")), false, "the page that has it is still there");
+	await assert.rejects(other.rescue("a", late(0, "aside"), 20), kind("elsewhere"), "the page that has it is still there");
+	const waits = other.rescue("a", late(0, "early"), 5000);
+	await store.letGo("a");
+	assert.equal(await waits, true, "it lets go a moment later");
+	await store.take("a");
+	assert.equal(await store.rescue("a", late(1, "mine")), true);
+	assert.equal(await other.take("a"), false, "who has it keeps it");
+	await store.remove("a");
+	await store.take("a");
+	await store.putFile("a", "film", new Blob(["film"]));
 	await store.letGo("a");
 	// It was never saved before.
 	assert.equal(await other.rescue("a", late(0, "aside")), true);

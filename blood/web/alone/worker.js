@@ -14,13 +14,13 @@ const store = new Store({
 });
 
 const does = {
-	take: (id) => store.take(id),
+	take: (id, wait) => store.take(id, wait),
 	letGo: (id) => store.letGo(id),
 	list: () => store.list(),
 	open: (id) => store.open(id),
 	read: (id) => store.read(id),
 	save: (id, project) => store.save(id, project),
-	rescue: (id, project) => store.rescue(id, project),
+	rescue: (id, project, wait) => store.rescue(id, project, wait),
 	remove: (id) => store.remove(id),
 	pictureOf: (id) => store.pictureOf(id),
 	putPicture: (id, n, blob) => store.putPicture(id, n, blob),

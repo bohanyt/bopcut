@@ -26,7 +26,7 @@ const PICTURE = /^picture-(\d{1,15})$/;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-/** What stands in the way, by its `kind`: "full", "refused", "gone" (the project or the file is not there any more), "trouble". */
+/** What stands in the way, by its `kind`: "full", "refused", "gone" (the project or the file is not there any more), "elsewhere" (another page has it), "trouble". */
 export class Trouble extends Error {
 	constructor(kind, message = kind) {
 		super(message);
@@ -103,22 +103,23 @@ export class Store {
 		return now;
 	}
 
-	/** Holds the lock of a project until the function this answers is called. Null when another page has it. */
-	#lock(id) {
+	/** Holds the lock of a project until the function this answers is called. Null when another page has it, and still has it after `wait` milliseconds. */
+	#lock(id, wait = 0) {
 		if (!this.#locks) throw new Trouble("refused");
+		const signal = wait ? AbortSignal.timeout(wait) : null;
 		return new Promise((resolve, reject) => {
 			this.#locks
-				.request(`editor.project.${id}`, { ifAvailable: true }, (lock) => (lock ? new Promise((letGo) => resolve(letGo)) : void resolve(null)))
-				.catch(reject);
+				.request(`editor.project.${id}`, signal ? { signal } : { ifAvailable: true }, (lock) => (lock ? new Promise((letGo) => resolve(letGo)) : void resolve(null)))
+				.catch((error) => (signal?.aborted ? resolve(null) : reject(error)));
 		});
 	}
 
-	/** Takes a project for this page, a new one too. False when another page has it. */
-	async take(id) {
+	/** Takes a project for this page, a new one too. False when another page has it, and does not let go of it within `wait` milliseconds. */
+	async take(id, wait = 0) {
 		this.#leaving.delete(id);
 		if (this.#held.has(id)) return true;
-		const letGo = await this.#lock(id);
-		if (!letGo) return false;
+		const letGo = await this.#lock(id, wait);
+		if (!letGo) return this.#held.has(id);
 		this.#held.set(id, letGo);
 		return true;
 	}
@@ -259,11 +260,13 @@ export class Store {
 	}
 
 	/**
-	 * Saves what a page put aside in its last moment (keep.js), when nothing newer was saved since: `n` is the number of
-	 * the last save it knew of, or had begun. Answers whether it did. A project another page has is that page's to save.
+	 * Saves what a page put aside in its last moment (late.js), when nothing newer was saved since: `n` is the number of
+	 * the last save it knew of, or had begun. Answers false when there is something newer. A project that another page has,
+	 * and keeps for `wait` milliseconds, is trouble of the kind "elsewhere": nothing is known of what was put aside then.
 	 */
-	async rescue(id, { n, text, files }) {
-		if (!(await this.take(id))) return false;
+	async rescue(id, { n, text, files }, wait = 0) {
+		const isMine = this.#held.has(id);
+		if (!(await this.take(id, wait))) throw new Trouble("elsewhere");
 		try {
 			const folder = await (await this.#projects()).getDirectoryHandle(id, { create: true });
 			const last = (await this.#savesIn(folder)).find(({ head }) => head)?.n ?? 0;
@@ -271,7 +274,7 @@ export class Store {
 			await this.save(id, { text, files });
 			return true;
 		} finally {
-			await this.letGo(id);
+			if (!isMine) await this.letGo(id);
 		}
 	}
 

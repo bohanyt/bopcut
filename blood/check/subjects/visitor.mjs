@@ -121,6 +121,8 @@ export default async function (_, check) {
 	await check("where the browser asks for a place, the file goes there and the page says so", async () => {
 		// The window of the browser itself can't be pressed by a check: a place in the browser's own files stands for it.
 		await tab.evaluate(() => (window.showSaveFilePicker = async () => (await navigator.storage.getDirectory()).getFileHandle("trip.mp4", { create: true })));
+		await page.press("Export again", "#export");
+		await page.until(() => /^About/.test(document.querySelector("#export footer .line")?.textContent), "the plan", 40000);
 		await tab.locator("#export .go").click();
 		await page.until(() => /^Done: trip\.mp4, .+, in the folder you chose/.test(document.querySelector("#export footer .line").textContent), "where it is", 120000);
 		const long = await tab.evaluate(async () => {

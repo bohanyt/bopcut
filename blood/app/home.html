@@ -8,7 +8,7 @@
 <title>Projects</title>
 <style>
 	body { margin: 0 auto; max-width: 1080px; padding: 40px 24px; background: #16181c; color: #e8eaee; font: 15px/1.5 system-ui, sans-serif; }
-	header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
+	header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; }
 	h1 { font-size: 22px; margin: 0; }
 	a { color: inherit; text-decoration: none; }
 	#new { background: #e8eaee; color: #16181c; border-radius: 8px; padding: 8px 14px; font-weight: 600; }
@@ -31,7 +31,7 @@
 	#none button, #own { background: #2a2e36; color: inherit; border: 0; border-radius: 8px; padding: 8px 14px; font: 500 15px system-ui, sans-serif; cursor: pointer; }
 	#none button:hover, #own:hover { background: #363b45; }
 	[hidden], #none[hidden] { display: none; }
-	header .side { display: flex; gap: 8px; }
+	header .side { display: flex; gap: 8px; white-space: nowrap; }
 	/* Something is held over the page. */
 	body.over::after { content: ""; position: fixed; inset: 8px; border: 2px solid #ff2a7f; border-radius: 14px; pointer-events: none; }
 	#line { min-height: 1.5em; margin: 0 0 12px; color: #a0a6b1; font-variant-numeric: tabular-nums; }
