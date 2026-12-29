@@ -19,7 +19,8 @@ priv fn add_shape(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     for x in NEW_FIELDS { known.push(x.clone()) }
     let set = dress(ask, kind, mut c.params, known)?
     if kind == "path" && !set.contains("d") { fail animation.stop(ASK_LINE) }
-    put_in(ask, p, move c, usual_body(asked, c.params, frame), set, if is_hit(kind) { HIT_TIME } else { USUAL_TIME })?
+    let body = usual_body(asked, c.params, frame)
+    put_in(ask, p, move c, body, set, if is_hit(kind) { HIT_TIME } else { USUAL_TIME })?
 }
 
 /// How large a new shape is when nobody says it.
