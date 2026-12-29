@@ -160,6 +160,16 @@ export default async function (first, check, { steps }) {
 		const midDb = (await params("Take")).eqMid2Db ?? 0;
 		if (!(midDb > 0.5)) throw Error(`eqMid2Db is ${midDb}`);
 		await page.look("equalizer");
+		for (const [style, lang, width, height] of [["bopcut", "id", 1100, 720], ["capcut", "en", 1920, 1080], ["capcut", "id", 1920, 1080]]) {
+			await page.setStyle(style, lang);
+			await tab.setViewportSize({ width, height });
+			await page.wait(300);
+			await graph.evaluate((element) => element.scrollIntoView({ block: "center" }));
+			await page.wait(100);
+			await page.look(`equalizer-${style}-${lang}-${width}`);
+		}
+		await tab.setViewportSize({ width: 1100, height: 720 });
+		await page.setStyle("bopcut", "en");
 		await undo();
 		equal((await params("Take")).eqMid2Db ?? 0, before.eqMid2Db ?? 0, "the middle after undo");
 		equal((await params("Take")).eqMid2Hz ?? 1000, before.eqMid2Hz ?? 1000, "its pitch after the same undo");

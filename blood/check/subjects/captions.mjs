@@ -10,10 +10,10 @@ const TALK = simple(
 	[clip("c1", "Talk", video("m1"), 0, 6000)],
 	[
 		track("t1", "Captions", "text", [
-			clip("k1", "Hello world.", TEXT, 0, 2000, {
+			clip("k1", "Hello friends.", TEXT, 0, 2000, {
 				captionOf: "c1",
-				params: { content: "Hello world." },
-				caption: { words: [{ text: "Hello", start: 0, end: 0.5 }, { text: "world.", start: 0.5, end: 1 }] },
+				params: { content: "Hello friends." },
+				caption: { words: [{ text: "Hello", start: 0, end: 0.5 }, { text: "friends.", start: 0.5, end: 1 }] },
 			}),
 		]),
 		track("t2", "Texts", "text", [clip("x1", "Line", TEXT, 3000, 2000, { params: { content: "Line" } })]),
@@ -123,7 +123,7 @@ export default async function (page, check, { steps }) {
 
 	await check("each caption style changes how every caption looks", async () => {
 		await page.openProject(TALK);
-		await select("Hello world.");
+		await select("Hello friends.");
 		for (const [name, ok] of STYLES) {
 			await tab.locator(`#settings .sample[data-key="style:${name}"]`).click();
 			await page.wait();
@@ -183,8 +183,8 @@ export default async function (page, check, { steps }) {
 		await page.openProject(TALK);
 		await page.seek(500);
 		await page.press("Text", "#tabs");
-		await select("Hello world.");
-		await page.press("world.", "#settings");
+		await select("Hello friends.");
+		await page.press("friends.", "#settings");
 		let words = (await caption("k1")).caption.words;
 		equal(words[1].highlight, true, "marked");
 		await page.press("More settings", "#settings");
@@ -202,7 +202,7 @@ export default async function (page, check, { steps }) {
 		equal((await caption("k1")).params["caption.highlightColor"], "#ff0088", "colour");
 		const scale = (await caption("k1")).params["caption.highlightScale"];
 		if (!(scale > 1.4 && scale < 1.6)) throw Error(`size is ${scale}`);
-		await page.press("world.", "#settings");
+		await page.press("friends.", "#settings");
 		equal(!!(await caption("k1")).caption.words[1].highlight, false, "unmarked");
 		await page.key("Control+z");
 	});

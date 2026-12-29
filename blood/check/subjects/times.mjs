@@ -248,7 +248,7 @@ export default async function (page, check) {
 		for (const style of ["bopcut", "premiere-pro", "after-effects", "davinci-resolve", "filmora", "capcut"])
 			for (const lang of ["en", "id"]) {
 				await page.setStyle(style, lang);
-				const button = tab.locator('button[data-key="close-gaps"]');
+				const button = tab.locator('button[data-key="close-gaps"]:visible');
 				equal(await button.getAttribute("aria-pressed"), "false", `${style} ${lang}: before`);
 				await button.click();
 				equal(await button.getAttribute("aria-pressed"), "true", `${style} ${lang}: after a press`);
