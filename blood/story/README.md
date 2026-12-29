@@ -45,7 +45,7 @@ Every clip keeps in its settings which story it is of (`story.of`), what of it (
 - What a person set on a clip stays (`human_fields`): each setting by itself. So does what an agent or anything else set since: a value that is no longer what the story set last is left alone, and the clip is named in `kept`. In a frame of another size only a person's marks count, since every place changed with it.
 - One that was moved stays as far from its place as it was. Where several went the same way without a person's mark, something before them became longer or shorter, and they go back to the times of the script.
 - What a person cut into pieces stays cut, and the pieces go where the line goes now.
-- What a person took off the timeline stays away. `"over":true` makes everything as the script has it.
+- What a person took off the timeline stays away. A part whose voice is gone keeps the time its words have, so that its pictures stay where they are; one that is gone with its pictures has none. `"over":true` makes everything as the script has it.
 - What is locked is not touched. What others hung on a clip (captions, transitions, what follows it) goes with it.
 - What the script has no more goes. Clips of nobody's story are never touched.
 

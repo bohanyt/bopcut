@@ -73,7 +73,13 @@ priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             let c = fresh.clone()
             c.start = t
             if story.level { c.params.set("volume", .Number(gain_for(ask, sounds, sound_name(story, i, spoken, files), VOICE_LEVEL) ?? 0.0)) }
+            let as_written = c.clone()
             let done = settle(mut m, base, move c, if part.clip.is_some() { PICTURES } else { VOICES })
+            if done.ids.is_empty() && part.clip.is_none() && !is_cut_out(m, story, i, files) {
+                // Somebody took the voice away: what is seen meanwhile keeps its times.
+                t = t.max(grid.ceil(as_written.end()))
+                clips.push(move as_written)
+            }
             for k in done.ids {
                 let own = m.out[k].clip.clone()
                 own.start = own.start.sub(done.moved)
@@ -124,6 +130,30 @@ priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     }
     if !notes.is_empty() { v.text("note", std.text.join(notes, " ")) }
     .Does { label: "Make a story", edits, values: v.done() }
+}
+
+/// Whether somebody took all of a spoken part away, and not only its voice: then it has no time either. One that shows
+/// nothing of its own is cut out when others are still spoken.
+priv fn is_cut_out(m: Making, story: Story, i: u64, files: Vec<File>) -> bool {
+    let mine = [thing_of(x, files) for x in story.parts[i].shows]
+    if mine.is_empty() { return m.old.any({ o => o.key.starts_with("say ") }) }
+    let before: Vec<str> = []
+    for k in 0..i { for x in story.parts[k].shows { before.push(thing_of(x, files)) } }
+    for one in mine {
+        // As `numbered` calls it.
+        let count: u64 = 1
+        for x in before { if x == one { count += 1 } }
+        let key = if count == 1 { one.clone() } else { "${one} #${count}" }
+        if !m.known.contains(key) || m.old.any({ o => o.key == key }) { return false }
+        before.push(one.clone())
+    }
+    true
+}
+
+/// What a thing that is seen on a line is found again by.
+priv fn thing_of(show: Show, files: Vec<File>) -> str {
+    if !show.text.is_empty() { return "text ${show.text}" }
+    if show.file is .Some(k) { "show ${files[k].id}" } else { "need ${show.need}" }
 }
 
 /// Where everything else in the scene ends.
@@ -421,7 +451,7 @@ priv fn place_pictures(mut m: Making, story: Story, seen: Vec<Seen>, files: Vec<
             fit(mut c)
         }
         if !show.whole { c = covering(c, f, frame, show.area) }
-        let _ = settle(mut m, "show ${f.id}", move c, PICTURES)
+        let _ = settle(mut m, thing_of(show, files), move c, PICTURES)
     }
     if end.sub(shown) >= m.grid.frame() { black.push((shown, end)) }
 }
@@ -481,7 +511,7 @@ priv fn place_texts(mut m: Making, story: Story, placed: Vec<Placed>, spoken: Ve
             own.id = "text-${i + 1}"
             own.start = start
             own.duration = long
-            let _ = settle(mut m, "text ${show.text}", move own, TEXTS)
+            let _ = settle(mut m, thing_of(show, []), move own, TEXTS)
         }
     }
 }
