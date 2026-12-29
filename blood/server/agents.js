@@ -41,6 +41,7 @@ import { modelOf } from "./model-file.js";
 import { ownCutout } from "./matte-http.js";
 import { needsOf } from "./needs.js";
 import { Outside } from "./outside.js";
+import { Packs } from "./packs.js";
 import { People } from "./people.js";
 import { Refusal } from "./refusal.js";
 import { Seat } from "./seat.js";
@@ -164,8 +165,11 @@ function aboutBuilding({ size, blocks, looks, left, mobs, area, areas }) {
 		...(mobs ? [`${mobs} mob${mobs === 1 ? " is" : "s are"} left out`] : []),
 	];
 }
-/** The id of the person's own template that a field names, as "own:rain-card" or a key that ends so. */
-const ownTemplate = (text) => /(?:^|:)own:([^:]+)$/.exec(typeof text === "string" ? text : "")?.[1] ?? null;
+/** The template a call names that is no design of the editor: "own:rain-card", or "short-form:opener" of a pack. */
+function templateIn({ template, key }) {
+	const named = typeof template === "string" ? template : /^(?:forget-)?template:(.+)$/s.exec(typeof key === "string" ? key : "")?.[1];
+	return named?.includes(":") ? named : null;
+}
 const PICTURE = /\.(png|jpe?g|webp|gif|bmp|avif|hei[cf]|svg)$/i;
 
 /**
@@ -302,7 +306,8 @@ export class Agents {
 		versions = new Versions({ root: rooms.root }),
 		draftLasts = 600000,
 		links = new Links({ root: rooms.root }),
-		sounds = new Sounds({ root: rooms.root, links }),
+		packs = new Packs({ root: rooms.root }),
+		sounds = new Sounds({ root: rooms.root, links, packs }),
 		small = new Small({ folder: `${rooms.root}/.small` }),
 		patience = 25000,
 		lingers = 20000,
@@ -332,6 +337,8 @@ export class Agents {
 		this.files = files;
 		// The files that the person's own templates play (templates.js).
 		this.templates = new Templates({ root: rooms.root, outside, files });
+		// Skills, styles, templates, fonts and sounds that others made (packs.js).
+		this.packs = packs;
 		// The earlier versions (versions.js). Before an agent's first change the project is kept as it
 		// was; so much later, or with a "label", its next change begins another draft.
 		this.versions = versions;
@@ -578,7 +585,8 @@ export class Agents {
 		}
 		if (!size) return no('"shape" is tall, wide or square.', { do: "new" });
 		if (!(typeof fps === "number" && fps >= 1 && fps <= 240 && Number.isInteger(fps))) return no('"fps" is a whole number from 1 to 240. Leave it out for 30.', { do: "new" });
-		const taken = new Set(await this.rooms.list());
+		// The packs lie in the folder "packs".
+		const taken = new Set([...(await this.rooms.list()), "packs"]);
 		const base = folderName(name);
 		for (let n = 1; n < 1000; n += 1) {
 			const id = n === 1 ? base : `${base}-${n}`;
@@ -1723,7 +1731,7 @@ export class Agents {
 				}
 			} else if (things.has("found") && text(op.query) && SOURCES[kind]) {
 				const sources = Array.isArray(op.sources) && op.sources.length ? op.sources.slice(0, 8).map(String) : undefined;
-				const key = `found ${JSON.stringify([kind, op.query, sources])}`;
+				const key = `found ${JSON.stringify([kind, op.query, sources, this.packs.mark])}`;
 				out.found = await this.#inTime(key, until, (how) => this.sounds.find(kind, op.query, sources, how), { holds: 600000 });
 				// A source that did not answer is asked again the next time.
 				if (out.found.errors.length) this.#jobs.delete(key);
@@ -2042,16 +2050,24 @@ export class Agents {
 		return timed;
 	}
 
-	/** The files of the person's own template that an operation places, brought into the project before it. */
+	/** The template of this name as it is kept, `{ template, folder }` with the folder of its files; `{ why }` for one that can't be used. */
+	#template(named) {
+		const own = /^own:([^:]+)$/.exec(named)?.[1];
+		return own ? { template: this.outside.template(own), folder: this.templates.folder } : this.packs.template(named);
+	}
+
+	/** The files of the person's own template, or of one from a pack, that an operation places, brought into the project before it. */
 	async #withTemplate(seat, project, op) {
 		if (!op || op[REFUSED]) return op;
 		const name = String(op.do).replaceAll("-", "_");
 		if (!this.wants.of(name.includes(".") ? name : `agent.${name}`).has("template_files")) return op;
-		const id = ownTemplate(op.template) ?? (/^template:/.test(op.key) ? ownTemplate(op.key) : null);
-		if (!id) return op;
+		const named = /^forget-/.test(op.key) ? null : templateIn(op);
+		const found = named && this.#template(named);
+		if (found?.why) return { do: op.do, [REFUSED]: found.why };
+		if (!found) return op;
 		const brought = [];
 		try {
-			const names = await this.templates.bring(project, id, async ({ path, name, ...facts }) => {
+			const names = await this.templates.bring(project, found, async ({ path, name, ...facts }) => {
 				const ending = extname(path);
 				const named = seat.message("media.name", { name: name.toLowerCase().endsWith(ending) ? name : `${name}${ending}`, taken: await this.files.copies(project) });
 				if (!named.ok) throw new Refusal("call", named.why);
@@ -2131,7 +2147,7 @@ export class Agents {
 
 	/**
 	 * The fields of a call with what its package wants from outside (wants.js). What the caller sent
-	 * wins over what is filled in, but "kept" and "library" are the server's alone.
+	 * wins over what is filled in, but "kept", "library" and what is in the packs are the server's alone.
 	 */
 	#given(seat, project, name, { kept: _kept, library: _library, ...sent }) {
 		const pack = name.slice(0, name.indexOf("."));
@@ -2156,15 +2172,21 @@ export class Agents {
 		if (things.has("templates")) {
 			delete sent.templates;
 			delete sent.template_file;
-			const wanted = ownTemplate(sent.template) ?? ownTemplate(sent.key);
-			const file = wanted && this.outside.template(wanted);
+			const wanted = templateIn(sent);
+			const file = wanted && this.#template(wanted)?.template;
 			if (file && typeof file === "object" && !Array.isArray(file)) {
 				// Its files have other ids in this project, and where they are kept is the server's to know.
 				const { files: _files, ...plain } = file;
 				own.template_file = renamed(plain, (id) => outside.names?.get(id) ?? id);
 			}
-			if (!wanted) own.templates = this.outside.templates();
+			if (!wanted) own.templates = [...this.outside.templates(), ...this.packs.templates()];
 		}
+		if (things.has("packs")) {
+			delete sent.packs;
+			const packs = this.packs.forTexts((style) => name.endsWith(".panel") || style === sent.style || `style:${style}` === sent.key);
+			if (packs) own.packs = packs;
+		}
+		if (things.has("pack_list")) own.pack_list = this.packs.told(sent.skill);
 		const needsBin = ["before", "gone", "facts", "file", "files", "fonts", "heard", "media", "models", "opened", "spoken", "words"].some((thing) => things.has(thing));
 		const bin = needsBin ? (this.outside.kept(project, "media") ?? {}) : {};
 		if (things.has("versions")) filled.versions = this.versions.list(project);
@@ -2219,7 +2241,7 @@ export class Agents {
 		if (things.has("heard")) filled.heard = Object.fromEntries((bin.files ?? []).filter((one) => one.heard).map((one) => [one.id, one.heard]));
 		if (things.has("fonts")) {
 			const families = new Map();
-			for (const { kind, family } of bin.files ?? []) if (kind === "font" && family && !families.has(family.toLowerCase())) families.set(family.toLowerCase(), family);
+			for (const { family } of [...(bin.files ?? []).filter(({ kind }) => kind === "font"), ...this.packs.fonts()]) if (family && !families.has(family.toLowerCase())) families.set(family.toLowerCase(), family);
 			filled.fonts = [...families.values()];
 		}
 		if (things.has("models")) {

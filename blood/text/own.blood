@@ -6,47 +6,58 @@ namespace text
 /// A saved style: its name and its look, as JSON.
 priv struct Kept { name: str, look: str }
 
-/// The saved styles a message can use, and the one for what comes when the message names none.
-priv struct Wardrobe { saved: Vec<Kept>, usual: str }
+/// The saved styles a message can use, those of packs, and the one for what comes when the message names none.
+priv struct Wardrobe { saved: Vec<Kept>, packs: Vec<Kept>, usual: str }
 
 /// So many styles are kept for every project: they travel with each message.
 priv const MOST_KEPT: u64 = 60
 
 /// Those kept beside the projects.
 priv fn library_of(ask: std.json.DocNode) -> Wardrobe {
-    let out = Wardrobe { saved: [], usual: "" }
+    let out = Wardrobe { saved: [], packs: [], usual: "" }
     let library = ask.get("library") ?? return out
     if !library.is_object() { return out }
     if library.get("default") is .Some(n) { out.usual = "${n.as_str() ?? ""}" }
-    let styles = library.get("styles") ?? return out
-    if !styles.is_object() { return out }
-    let fields = styles.fields()
-    while fields.next(styles) is .Some(x) { if x.value.is_object() { out.saved.push(Kept { name: "${x.key_str()}", look: std.text.from_utf8_lossy(x.value.raw_bytes()) }) } }
+    out.saved = styles_in(library)
     out
 }
 
-/// Those of the project, then the person's own from elsewhere, each name once.
+/// The styles under `"styles"`, by their names.
+priv fn styles_in(kept: std.json.DocNode) -> Vec<Kept> {
+    let out: Vec<Kept> = []
+    let styles = kept.get("styles") ?? return out
+    if !styles.is_object() { return out }
+    let fields = styles.fields()
+    while fields.next(styles) is .Some(x) { if x.value.is_object() { out.push(Kept { name: "${x.key_str()}", look: std.text.from_utf8_lossy(x.value.raw_bytes()) }) } }
+    out
+}
+
+/// Those of the project, then the person's own from elsewhere, each name once. A person's own stands in the place of one
+/// of a pack that is called the same.
 priv fn wardrobe(ask: std.json.DocNode, p: project.Project) -> Wardrobe {
-    let out = Wardrobe { saved: [], usual: "" }
+    let out = Wardrobe { saved: [], packs: [], usual: "" }
     for name in saved_names(p) { if saved_text(p, name) is .Some(look) { out.saved.push(Kept { name: name.clone(), look }) } }
     let kept = library_of(ask)
     for one in kept.saved { if !out.saved.any({ x => x.name == one.name }) { out.saved.push(one.clone()) } }
     out.saved.sort_by({ a, b => a.name.cmp(b.name) })
+    if ask.get("packs") is .Some(packs) { for one in styles_in(packs) { if !out.saved.any({ x => x.name == one.name }) { out.packs.push(one.clone()) } } }
     // A project that says there is none has none.
     let said: Option<str> = if p.data.text(FIRST_CHOICE) is .Some(own) { .Some(own) } else { choice_on_clips(p) }
     out.usual = said ?? kept.usual
     out
 }
 
-/// The look saved under a name.
+/// The look saved under a name, or that a pack has under it.
 priv fn saved_look(w: Wardrobe, name: str) -> Option<project.Params> {
     for one in w.saved { if one.name == name { return look_read(one.look) } }
+    for one in w.packs { if one.name == name { return look_read(one.look) } }
     .None
 }
 
-/// Every name there is: the saved ones, then those there always are.
+/// Every name there is: the saved ones, those of packs, then those there always are.
 priv fn style_names(w: Wardrobe) -> Vec<str> {
     let out: Vec<str> = [x.name.clone() for x in w.saved]
+    for one in w.packs { out.push(one.name.clone()) }
     for name in STARTERS { if !out.contains(titled(name)) { out.push(titled(name)) } }
     out
 }
@@ -61,7 +72,7 @@ priv fn style_named(w: Wardrobe, name: str) -> project.Params fails { Stop } {
     fail stop("There is no style \"${name}\". Send one of: ${std.text.join(style_names(w), ", ")}.")
 }
 
-/// What is to be kept beside the projects from now on, for `"library"` in an answer.
+/// What is to be kept beside the projects from now on, for `"library"` in an answer. Never what a pack has.
 priv fn library_json(w: Wardrobe) -> str {
     let styles = feature.Values.new()
     for one in w.saved { styles.json(one.name, one.look) }
@@ -86,5 +97,5 @@ priv fn kept_step(ask: std.json.DocNode, p: project.Project, label: str, move ed
 
 /// Hands on what came from outside to the message a press makes.
 priv fn hand_on(ask: std.json.DocNode, mut v: feature.Values) {
-    for key in ["library", "fonts", "templates", "template_file"] { if ask.get(key) is .Some(x) { v.json(key, std.text.from_utf8_lossy(x.raw_bytes())) } }
+    for key in ["library", "packs", "fonts", "templates", "template_file"] { if ask.get(key) is .Some(x) { v.json(key, std.text.from_utf8_lossy(x.raw_bytes())) } }
 }

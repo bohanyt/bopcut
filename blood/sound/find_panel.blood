@@ -17,16 +17,16 @@ priv fn finding_in(ask: std.json.DocNode) -> Option<Finding> {
     while items.next(list) is .Some(item) {
         let seconds = feature.number(item, "seconds") catch { _wrong => .None }
         out.hits.push(Hit {
-            source: word_in(item, "source"), id: word_in(item, "ref"), name: word_in(item, "name"), tags: [], seconds
+            source: word_in(item, "source"), id: word_in(item, "ref"), name: word_in(item, "name"), pack: word_in(item, "pack"), tags: [], seconds
             by: word_in(item, "by"), page: "", preview: word_in(item, "preview"), licence: word_in(item, "licence"), licence_url: word_in(item, "licenceUrl")
         })
     }
     .Some(out)
 }
 
-/// Where a sound comes from, or its licence and who made it.
+/// Where a sound comes from, with the name of its pack, or its licence and who made it.
 priv fn hit_hint(h: Hit) -> str {
-    if h.licence.is_empty() { return h.source.clone() }
+    if h.licence.is_empty() { return if h.pack.is_empty() { h.source.clone() } else { h.pack.clone() } }
     let title = licence_title(h.licence, h.licence_url)
     if h.by.is_empty() { title } else { "$title, ${h.by}" }
 }

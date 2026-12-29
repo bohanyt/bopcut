@@ -3,8 +3,8 @@
 /// has to write under it is decided here.
 namespace sound
 
-/// A sound somewhere: in the person's own folders, or at a site.
-priv struct Hit { source: str, id: str, name: str, tags: Vec<str>, seconds: Option<f64>, by: str, page: str, preview: str, licence: str, licence_url: str }
+/// A sound somewhere: in the person's own folders, in a pack (`pack` is its name), or at a site.
+priv struct Hit { source: str, id: str, name: str, pack: str, tags: Vec<str>, seconds: Option<f64>, by: str, page: str, preview: str, licence: str, licence_url: str }
 
 priv fn sources_of(kind: str) -> Vec<str> { if kind == "music" { ["library", "online", "openverse"] } else { ["library", "myinstants", "openverse"] } }
 
@@ -85,7 +85,7 @@ priv fn found_in(found: std.json.DocNode, kind: str, query: str) -> Found {
         let tags = feature.texts(item, "tags") catch { _wrong => .None }
         let seconds = feature.number(item, "seconds") catch { _wrong => .None }
         let hit = Hit {
-            source: word_in(item, "source"), id: word_in(item, "ref"), name: word_in(item, "name"), tags: tags ?? [], seconds
+            source: word_in(item, "source"), id: word_in(item, "ref"), name: word_in(item, "name"), pack: word_in(item, "pack"), tags: tags ?? [], seconds
             by: word_in(item, "by"), page: word_in(item, "page"), preview: word_in(item, "preview")
             licence: licence_named(word_in(item, "licence")), licence_url: word_in(item, "licenceUrl")
         }
@@ -115,10 +115,11 @@ priv const MOST_HITS: u64 = 24
 priv fn hit_line(h: Hit) -> str {
     let long = if h.seconds is .Some(x) { " ${num(x)} s" } else { "" }
     let mark = if h.licence.is_empty() { "" } else { ", ${licence_title(h.licence, h.licence_url)}${if needs_credit(h.licence) { ": needs a credit" } else { "" }}" }
+    let whose = if h.pack.is_empty() { "" } else { ", of the pack ${h.pack}" }
     let v = feature.Values.new()
     v.text("source", h.source)
     v.text("ref", h.id)
-    "\"${h.name}\"$long$mark ${v.done()}"
+    "\"${h.name}\"$long$mark$whose ${v.done()}"
 }
 
 priv fn hit_json(h: Hit) -> str {
@@ -126,6 +127,7 @@ priv fn hit_json(h: Hit) -> str {
     v.text("source", h.source)
     v.text("ref", h.id)
     v.text("name", h.name)
+    if !h.pack.is_empty() { v.text("pack", h.pack) }
     if h.seconds is .Some(x) { v.number("seconds", x) }
     if !h.by.is_empty() { v.text("by", h.by) }
     if !h.preview.is_empty() { v.text("preview", h.preview) }

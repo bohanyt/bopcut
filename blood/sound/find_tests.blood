@@ -32,6 +32,18 @@ test "a search has what fits best first, and nothing a video may not use" {
     assert lines[3].starts_with("\"boom_vine\" 1.25 s ") && lines[4].starts_with("\"big-boom\" 2 s ") && lines[5].starts_with("\"Thud\" ")
 }
 
+test "a sound of a pack is one of the library, with the pack's name" {
+    let found = r#""found":{"results":[{"source":"library","ref":"pack~short-form/hits/Boom.wav","name":"Boom","tags":["hits"],"pack":"Short form"}]}"#
+    let end = "}"
+    let c = talk()
+    assert send(mut c, "find", "{\"query\":\"boom\",$found$end").ends_with(r#""Boom", of the pack Short form {"source":"library","ref":"pack~short-form/hits/Boom.wav"}"#)
+    let seen = send(mut c, "find", "{\"query\":\"boom\",\"person\":true,$found$end")
+    assert seen.contains(r#""name":"Boom","pack":"Short form""#)
+    let doc = std.json.Doc.parse(std.text.split(seen, "\n")[0]) catch { _bad => return }
+    let now = finding_in(doc.root()) ?? return
+    assert now.hits.len() == 1 && hit_hint(now.hits[0]) == "Short form"
+}
+
 test "what a search needs" {
     let c = talk()
     assert send(mut c, "find", r#"{"query":" - "}"#).starts_with("\"query\" is missing")

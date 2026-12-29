@@ -159,3 +159,14 @@ test "a flag or a number in quotes is read as such, and another kind of value is
     assert send(mut c, "volume", r#"{"clip":"a2","db":"-3","over":"true"}"#) == r#"ok {"clip":"a2"}"#
     assert number_of(c.project, "a2", "volume") == -3.0
 }
+
+test "the packs are what the server found, and a skill is read by its name" {
+    let c = project.Client.alone(empty())
+    let before = project.save(c.project)
+    assert send(mut c, "packs", "{}").contains("There are no packs.") && send(mut c, "packs", r#"{"pack_list":{"text":""}}"#).contains("There are no packs.")
+    assert send(mut c, "packs", r#"{"skill":"a:b"}"#).starts_with("There are no packs.")
+    assert send(mut c, "packs", r#"{"pack_list":{"text":"short-form: Short\n  skill short-form:hook"}}"#).ends_with("\nshort-form: Short\n  skill short-form:hook")
+    assert send(mut c, "packs", r#"{"skill":"a:b","pack_list":{"why":"There is no skill \"a:b\"."}}"#) == "There is no skill \"a:b\"."
+    assert send(mut c, "packs", r#"{"skill":true}"#).contains("\"skill\"")
+    assert project.save(c.project) == before
+}
