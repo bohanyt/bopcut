@@ -53,6 +53,8 @@ test("the guide of a short is a list that runs from its first line to its last",
 	const text = guides.get("short").text;
 	const list = messagesIn(text);
 	assert.ok(list.length >= 6, text);
+	// The last one begins another short.
+	const another = list.pop();
 	for (const message of list) {
 		const got = await agents.tool("do", { ops: [message] });
 		assert.equal(got.ok, true, `${JSON.stringify(message)} -> ${got.text ?? got.why}`);
@@ -63,6 +65,10 @@ test("the guide of a short is a list that runs from its first line to its last",
 	assert.match(read, /song audio 0-23\.5 of song/);
 	const check = await agents.tool("check");
 	assert.equal(check.problems, 0, check.text);
+	assert.equal(another.do, "scenes.new");
+	const next = await agents.tool("do", { ops: [another, list.find((message) => message.parts)] });
+	assert.equal(next.ok, true, next.text);
+	assert.match((await agents.tool("read")).text, /scene (?!s:)\w+: 1080 x 1920, /);
 });
 
 test("the guide of photos is such a list too: cuts on the beat, a video that keeps its length, a dark end, and a tall one", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {

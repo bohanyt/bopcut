@@ -43,7 +43,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 	for (const topic of guides.names) {
 		for (const example of guides.examples(topic)) assert.equal(typeof example.do, "string", `${topic}: a sample line is an operation`);
 		// A topic made from a README's row may be longer, until its package writes a short one.
-		assert.ok(guides.get(topic).text.length < (["short", "talk", "photos", "screen", "reaction"].includes(topic) ? 1200 : topic.includes(".") ? 800 : guides.packages.includes(topic) ? 900 : 600), `the guide "${topic}" is long: a model pays for every word`);
+		assert.ok(guides.get(topic).text.length < (["short", "talk", "photos", "screen", "reaction"].includes(topic) ? 1300 : topic.includes(".") ? 800 : guides.packages.includes(topic) ? 900 : 600), `the guide "${topic}" is long: a model pays for every word`);
 	}
 	const first = guides.get();
 	assert.equal(first.ok, true);
@@ -55,7 +55,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 	assert.equal(guides.get("angle").topic, "angle");
 	// It has a line for a package of every day and a few words for one that is rarely wanted, and no
 	// more with every message of one. A new package that does not fit gets the line `also: `.
-	assert.ok(first.text.length < 1350, `the first guide is long: ${first.text.length} characters, 1350 at most`);
+	assert.ok(first.text.length < 1400, `the first guide is long: ${first.text.length} characters, 1400 at most`);
 	assert.match(first.text, /\nAlso: .*export \(check, GIF, chapters\).*\.\nguide NAME lists what one has\.$/);
 	for (const pack of guides.also.keys()) assert.ok(!first.text.includes(`\n${pack}: `), `"${pack}" stands in the first guide twice`);
 	assert.match(guides.get("export").text, /^export: What to check before an export/);

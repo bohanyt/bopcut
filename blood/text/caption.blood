@@ -120,6 +120,7 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     if !asked.name.is_empty() { v.text("style", asked.name) }
     v.number("from", cues[0].from)
     v.number("to", cues[cues.len() - 1].to)
+    if gone.len() > cues.len() { v.text("replaced", "${gone.len()} captions. For those of some seconds only, send \"said\" with it, as {\"said\":[[1.2,3.4]]}") }
     if voices.len() > 0 && heard < all { v.count("notHeard", all - heard) }
     let short = cut_short(voices, runs)
     if !short.is_empty() { v.text("cutOff", std.text.join(short, ", ")) }

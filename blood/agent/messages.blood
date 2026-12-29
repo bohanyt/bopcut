@@ -122,7 +122,7 @@ priv fn refused(why: timeline.Refusal, s: project.Scene) -> feature.Reply {
     let line = match why {
         .NoClip(id) => no_clip(s, id),
         .NoTrack(id) => "There is no track \"${id}\". Send one of: ${track_ids(s)}, \"new\" for one of its own, or leave \"track\" out.",
-        .NoRoom => "There is no room: another clip is there. Send another \"start\", or leave \"track\" out for a free track.",
+        .NoRoom => "There is no room: another clip is there. Send another \"start\", or \"track\":\"new\" for a track of its own.",
         .Persons { clip, fields } => persons_line(clip, fields),
         .WrongTrack { .. } => "${plain} Leave \"track\" out.",
         .Locked => "This clip is locked, and only a person unlocks it. Leave it as it is.",
@@ -206,9 +206,11 @@ priv fn span(c: project.Clip) -> str {
     let from = if timeline.is_backwards(c) { " backwards from ${sec(timeline.file_time(c, c.start))}" } else if c.trim_start == tempo.Time.ZERO { "" } else { " from ${sec(c.trim_start)}" }
     let pace = pace_of(c)
     let set = set_of(c)
+    let kinds: Vec<str> = [e.kind.clone() for e in c.effects if e.enabled]
+    let with = if kinds.is_empty() { "" } else { " with ${std.text.join(kinds, ", ")}" }
     let together = if c.group is .Some(g) { " in group ${g}" } else { "" }
     let locked = if c.locked { " (locked)" } else { "" }
-    "${c.id} ${c.content.kind()} ${sec(c.start)}-${sec(c.end())}${what}${from}${pace}${set}${together}${locked}"
+    "${c.id} ${c.content.kind()} ${sec(c.start)}-${sec(c.end())}${what}${from}${pace}${set}${with}${together}${locked}"
 }
 
 /// What is set on a clip and is not as usual, in a few words: where it lies, how large, how loud. A clip that
@@ -555,7 +557,8 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
         if asked.is_none() { v.number("duration", duration.to_seconds()) }
         v.number("start", put.line.to_seconds())
         let where_to = if put.line == tempo.Time.ZERO { "first on" } else if put.line >= last { "last on" } else { "between two clips of" }
-        if sent_start.is_some() && put.line.sub(start).abs() >= how.fps.grid().frame() { v.text("note", "It goes ${where_to} the main track, so it starts at ${sec(put.line)} s, not at ${sec(start)} s.") }
+        let is_half = if fill is .Named { part } { part != .Whole } else { false }
+        if !in_row && is_half && put.line > tempo.Time.ZERO { v.text("note", "It plays after the clip before it, not beside it. To play at the same time: no \"insert\", and \"track\":\"new\".") } else if sent_start.is_some() && put.line.sub(start).abs() >= how.fps.grid().frame() { v.text("note", "It goes ${where_to} the main track, so it starts at ${sec(put.line)} s, not at ${sec(start)} s.") }
         return step(p, "Insert", put.edits.clone(), v)
     }
     let edits = timeline.add(s, how, mut ids, move c, to) catch { why => return refused(why, s) }

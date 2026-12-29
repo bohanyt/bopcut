@@ -233,6 +233,23 @@ test "without a length a clip plays to the end of its file, and without a time t
     assert line_of(c.project, "one") == "one video 0-8 of rec from 2" && line_of(c.project, "two").starts_with("two video 8-11.333 of rec")
 }
 
+test "a half that is inserted plays after the other one, and says so" {
+    let c = project.Client.alone(empty())
+    let size = r#""length":60,"width":1920,"height":1080"#
+    assert send(mut c, "place", "{\"media\":\"game\",\"duration\":15,\"fill\":\"top\",\"insert\":true,\"id\":\"game\",${size}}") == r#"ok {"clip":"game","start":0}"#
+    assert send(mut c, "place", "{\"media\":\"me\",\"duration\":15,\"fill\":\"bottom\",\"insert\":true,\"id\":\"me\",${size}}").contains("It plays after the clip before it, not beside it.")
+    assert send(mut c, "move", r#"{"clip":"me","start":0,"track":"new"}"#).starts_with("ok") && line_of(c.project, "me").starts_with("me video 0-15 of me")
+}
+
+test "a clip says which effects it has, but for those that are off" {
+    let c = three_parts()
+    let place = c.project.scenes[0].tracks.main.clips[0]
+    place.effects.push(project.Effect { id: "e1", kind: "blur" })
+    place.effects.push(project.Effect { id: "e2", kind: "glow", enabled: false })
+    c.project.scenes[0].tracks.main.clips[0] = place
+    assert line_of(c.project, "take").ends_with(" with blur")
+}
+
 test "the main track starts at 0 and closes up, and a move that so changes nothing says why" {
     let c = three_parts()
     let first = send(mut c, "move", r#"{"clip":"take","start":2}"#)

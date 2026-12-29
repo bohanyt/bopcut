@@ -1,7 +1,7 @@
 == start
 A video is clips on tracks. Times are seconds. Every clip has an id.
-Making one? First read the list that fits, it saves most work: guide short (from a recording), talk (people), reaction, photos (to a song) or screen (a tutorial).
-read shows the timeline, do changes it, check says what is wrong, guide TOPIC explains one, guide a,b,c several.
+Making one? First read the list that fits, it saves most work: guide short (from a recording), talk (people), reaction (one above, one below), photos (or clips, to a song) or screen (a tutorial).
+read shows the timeline, do changes it, check says what is wrong, guide a,b,c explains several topics at once.
 do runs "ops" in order and stops at the first refusal, which says what to send. With "one":true one undo takes it all back.
 {"ops":[{"do":"split","clip":"take","at":3},{"do":"delete","clip":"a1","ripple":true}]}
 == short
@@ -19,6 +19,7 @@ A short from a recording: send these in order, with your names and times.
 [no text] 8. The hook: {"do":"place","text":"WAIT FOR IT","duration":2}
 9. A time can be a word of the captions: {"do":"freeze","clip":"take-1","at":"nobody"}, or {"after":"nobody"}.
 10. check, and send what it names.
+11. Another short: {"do":"scenes.new","name":"Short 2","size":"9:16","empty":true,"open":true}, then from 3 on.
 [place] A game with a face in the corner: place.halves, last, after all cuts.
 == talk
 People who talk, each with a camera and a microphone, all started together. In this order, with your names and times:
@@ -39,7 +40,7 @@ A film above and you below, both recorded at once. In this order, with your name
 3. You at the same moments. Here your recording began 4 s earlier, so 4 more: {"do":"place","media":"me","parts":[[22,30],[44,52]],"track":"new","fill":"bottom","id":"me"}
 4. Stop the film a moment, and you with it, so that you stay together: {"do":"freeze","clip":"film-2","at":12,"duration":2} {"do":"freeze","clip":"me-2","at":12,"duration":2}
 5. A big word then: {"do":"text.title","text":"?","start":12,"duration":2}
-6. Closer to your face: {"do":"animation.zoom","clip":"me-1","from":4,"seconds":3,"amount":140}
+6. Closer to your face, "from" in seconds of the timeline: {"do":"animation.zoom","clip":"me-1","from":4,"seconds":3,"amount":140}
 7. The film lower while you talk, in seconds of the timeline: {"do":"sound.duck","clip":"film-1","speech":[[3,6]]}
 8. {"do":"text.title","text":"MY REACTION","start":0,"duration":2}
 9. check.
@@ -49,7 +50,7 @@ Photos and videos to a song. In this order, with your names and times:
 2. {"do":"place","media":"song","duration":10,"id":"song"} {"do":"sound.beats","clip":"song"}
 3. All photos, one after the other: {"do":"place","media":["photo-1","photo-2","photo-3"],"duration":2.5,"fill":true,"id":"p"}
 A video between them, it has its sound: {"do":"place","media":"beach","duration":4,"start":2.5,"insert":true,"fill":true,"id":"beach"}
-4. Cuts every 4 beats, or "length":30 for all. One left out stays as it is: {"do":"sound.cut_to_beats","clips":["p-1","p-2","p-3"],"every":4}
+4. Cuts every 4 beats, or "length":30 for all, not both. Faster after the drop: once more for those clips, "every":2. One left out stays as it is: {"do":"sound.cut_to_beats","clips":["p-1","p-2","p-3"],"every":4}
 5. Closer: {"do":"animation.zoom","clips":["p-1","p-2","p-3"],"slow":true,"amount":110}
 6. {"do":"text.title","text":"BALI 2026","start":0,"duration":2} {"do":"text.template","template":"margin-place","start":6,"duration":3,"fields":{"title":"Ubud"}}
 7. It ends dark and quiet: {"do":"animation.animate","clip":"p-3","out":"fade","outSeconds":1.5} {"do":"sound.set","clip":"song","fadeOut":3}
@@ -71,8 +72,8 @@ Makes an empty project and goes on in it. "shape": tall (1080 x 1920), wide (192
 {"do":"new","name":"My short","shape":"tall"}
 == place
 A new clip. A file: "media" (its id), "duration" (or all of it). A text: "text", "duration".
-More: "start", "from" (where in the file), "track" ("new" is one of its own), "id", "rate" (2 is twice as fast), "insert":true (into main, or last). "parts":[[95,101],[103,121]] for several, from and to. "media":["a","b"]: one by one.
-"fill":true covers the frame, "fill":"top" a half (bottom, left, right).
+More: "start", "from" (where in the file), "track" ("new" is one of its own), "id", "rate" (2: double), "insert":true (into main). "parts":[[95,101],[103,121]] for several, from and to. "media":["a","b"]: one by one.
+"fill":true covers the frame, "fill":"top" a half (bottom, left, right), for two at once.
 A file not in media.list needs "kind" (image, audio), "length", "width", "height".
 {"do":"place","media":"recording","duration":20,"from":95,"length":3600,"id":"take"}
 {"do":"place","text":"NOBODY SAW IT COMING","duration":2.5,"id":"hook"}

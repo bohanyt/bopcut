@@ -101,12 +101,12 @@ priv fn with_sounds(s: project.Scene, clips: Vec<str>) -> Vec<str> {
 }
 
 /// `sound.cut_to_beats`: makes clips that follow each other on a track end on beats. Without `"clips"` it is all of
-/// the main track. `"length"` in place of `"every"` picks the number of beats that brings them nearest to it.
+/// the main track. `"length"` in place of `"every"` picks the number of beats that brings them nearest to it,
+/// also when both are sent.
 priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
     let wished = field_number(ask, "length")?
     if wished is .Some(long) {
-        if feature.has(ask, "every") { fail no("Send \"every\", how many beats each clip plays, or \"length\", how many seconds they play together.") }
         if !(long > 0.0 && long <= 86400.0) { fail no("\"length\" is how many seconds the clips play together, as {\"length\":30}.") }
     }
     let every = field_number(ask, "every")? ?? 1.0
