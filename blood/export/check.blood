@@ -206,17 +206,25 @@ priv fn find_ends(s: project.Scene, look: Look, mut out: Vec<Finding>) {
 /// So long do pictures go on after a sound under all of them before it is told, and so long is a sound that counts.
 priv const SILENT: f64 = 2.0
 priv const UNDER_ALL: f64 = 5.0
+/// A song in two pieces, or two songs, with no more than this between them are one sound.
+priv const NEXT_TO: f64 = 0.5
 
 /// Pictures that go on after the music under them is over, with nothing else to hear. `last` is where the last picture ends.
 priv fn find_silent_end(s: project.Scene, look: Look, last: tempo.Time, mut out: Vec<Finding>) {
     let over = look.part.from
     let under: Option<str> = .None
-    for x in look.heard {
+    // Whether nothing but sounds of their own, one right after the other, was heard to the end so far.
+    let is_whole = true
+    let all: Vec<u64> = [i for i in 0..look.heard.len()]
+    all.sort_by({ a, b => look.heard[a].start.cmp(look.heard[b].start) })
+    for i in all {
+        let x = look.heard[i]
         let end = x.start.add(x.duration).min(look.part.to)
         if end <= over { continue }
+        let room = if over == look.part.from { 1.0 } else { NEXT_TO }
+        is_whole = is_whole && is_only_sound(s, x) && x.start.sub(over).to_seconds() < room
         over = end
-        let is_under = is_only_sound(s, x) && end.sub(x.start).to_seconds() >= UNDER_ALL && x.start.sub(look.part.from).to_seconds() < 1.0
-        under = if is_under { .Some(x.clip.clone()) } else { .None }
+        under = if is_whole && over.sub(look.part.from).to_seconds() >= UNDER_ALL { .Some(x.clip.clone()) } else { .None }
     }
     let clip = under ?? return
     if last.sub(over).to_seconds() < SILENT { return }

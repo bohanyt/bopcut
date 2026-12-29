@@ -41,9 +41,14 @@ test("a project has one picture, and none is kept where no project is", async (t
 	await keepPicture(folder, smallPng(32, 19), 12);
 	assert.deepEqual(await readdir(folder), ["picture-12.png"]);
 	assert.equal(pictureOf(await readFile(`${folder}/picture-12.png`)).height, 19);
+	assert.deepEqual(await keepPicture(folder, smallWebp(320, 180), 11), { step: 12, stays: true }, "a slow page does not bring an earlier one back");
+	await Promise.all([3, 14, 13, 9].map((step) => keepPicture(folder, smallPng(32, 19), step)));
+	assert.equal((await pictureIn(folder)).step, 14, "whichever comes last");
+	await keepPicture(folder, smallPng(32, 19), 15);
+	assert.deepEqual(await readdir(folder), ["picture-15.png"]);
 	await assert.rejects(keepPicture(folder, Buffer.from("none".repeat(20)), 13), (error) => error.name === "Refusal" && error.status === 415);
 	await assert.rejects(keepPicture(`${folder}/gone`, smallPng(32, 18), 1), (error) => error.kind === "gone");
-	assert.deepEqual(await readdir(folder), ["picture-12.png"]);
+	assert.deepEqual(await readdir(folder), ["picture-15.png"]);
 });
 
 test("the page sends the picture of a project, and the list has it", TIME, async (t) => {

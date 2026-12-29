@@ -61,10 +61,15 @@ export async function pictureIn(folder) {
 	return all.sort((a, b) => b.step - a.step)[0] ?? null;
 }
 
-/** Puts these bytes in the place of the picture of a project. The folder has to be there. */
+/**
+ * Puts these bytes in the place of the picture of a project. The folder has to be there. One of an earlier step than the
+ * one that is there comes from a page that was slow: the later one stays, and the answer has its step.
+ */
 export async function keepPicture(folder, bytes, step) {
 	const about = pictureOf(bytes);
 	if (!about) throw new Refusal("call", "This is no small picture: send a whole WebP, PNG or JPEG.", { status: 415 });
+	const there = await pictureIn(folder);
+	if (there?.step > step) return { step: there.step, stays: true };
 	const name = `picture-${step}.${about.ending}`;
 	const part = `${folder}/picture-${randomUUID()}.new`;
 	try {
@@ -75,6 +80,7 @@ export async function keepPicture(folder, bytes, step) {
 		if (error.code === "ENOENT") throw new Refusal("gone", "There is no such project.");
 		throw error;
 	}
-	for (const old of await readdir(folder)) if (NAME.test(old) && old !== name) await rm(`${folder}/${old}`, { force: true }).catch(() => {});
+	// A later one that came in this moment stays too.
+	for (const old of await readdir(folder)) if (Number(NAME.exec(old)?.[1]) <= step && old !== name) await rm(`${folder}/${old}`, { force: true }).catch(() => {});
 	return { step, ...about };
 }
