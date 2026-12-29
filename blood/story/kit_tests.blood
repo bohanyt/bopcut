@@ -71,7 +71,7 @@ priv fn seen(p: project.Project) -> str {
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
         let line: Vec<str> = []
-        let clips = t.clips.to_owned()
+        let clips = t.clips.clone()
         clips.sort_by({ a, b => a.start.cmp(b.start) })
         for c in clips { if !(c.content is .Text(.Some(_))) { line.push(clip_line(c)) } }
         if !line.is_empty() { out.push("${t.name}: ${std.text.join(line, " | ")}") }

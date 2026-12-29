@@ -205,7 +205,7 @@ test("the guide of a narrated video is one as well: one message makes it, and on
 	// A picture is still wanted, and check says where nothing shows.
 	assert.match((await agents.tool("check")).text, /Nothing shows from 7 /);
 	const same = await agents.tool("do", { ops: [story] });
-	assert.match(same.text ?? same.why, /Nothing changes/);
+	assert.match(same.text ?? same.why, /^1 story\.make: ok, nothing changed/);
 	// The picture that was missing is there now.
 	const next = structuredClone(story);
 	next.parts[2].show = "map";
