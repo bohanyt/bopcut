@@ -753,7 +753,7 @@ await step("a transition on the first cut", async () => {
 	return `${clip.says}; ${JSON.stringify((await scene()).transitions ?? (await mainClips())[1].transition ?? "in a clip").slice(0, 200)}`;
 });
 
-/** What is drawn or picked in the tab of shapes, newest last. */
+/** What is drawn or picked in the tab of shapes, the top track first. */
 const shapes = async () => (await allClips()).filter(({ type }) => type === "graphic" || type === "sticker");
 const DRAWN = [["Box", "Kotak"], ["Circle", "Lingkaran"], ["Arrow", "Panah"], ["Underline", "Garis bawah"]];
 const WAYS = [[0.2, 0.1, 0.6, 0.2], [0.55, 0.25, 0.85, 0.35], [0.2, 0.42, 0.45, 0.3], [0.3, 0.45, 0.75, 0.45]];
@@ -768,7 +768,7 @@ for (const [i, [en, id]] of DRAWN.entries())
 		const [fromX, fromY, toX, toY] = WAYS[i];
 		await drag([x + fromX * width, y + fromY * height], [x + toX * width, y + toY * height]);
 		await becomes("one more shape", (_, clips, wanted) => clips.filter(({ type }) => type === "graphic").length === wanted, length + 1);
-		const one = (await shapes()).at(-1);
+		const [one] = await shapes();
 		await whole();
 		if (i === 3) await still("still-drawn");
 		return `${one.name} ${span(one)}`;

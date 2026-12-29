@@ -22,6 +22,10 @@ test "a tile adds a shape at the playhead and selects it" {
     assert sent(mut c, "drop", r#"{"key":"emoji:🔥","at":120000,"track":"olds"}"#, "") == r#"{"select":["emoji-1"]}"#
     assert sent(mut c, "typed", r#"{"key":"anyEmoji","at":120000}"#, "cat") == r#"{"select":["emoji-2"]}"#
     assert sent(mut c, "typed", r#"{"key":"anyEmoji","at":120000,"lang":"id"}"#, "zzz").starts_with("Tidak ada emoji")
+    // What is made has the name that stands on its tile, in the language of the page.
+    let _ = sent(mut c, "press", r#"{"key":"shape:box","at":0,"lang":"id"}"#, "")
+    let _ = sent(mut c, "press", r#"{"key":"emoji:🔥","at":0,"lang":"id"}"#, "")
+    assert clip(c, "shape-2").name == "Kotak garis" && clip(c, "emoji-3").name == "Api" && clip(c, "shape-1").name == "Arrow"
 }
 
 test "every tile of the bin adds something" {

@@ -11,7 +11,7 @@ priv fn add_shape(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     let asked = asked_form(ask)?
     let kind = kind_asked(asked)
     let form = asked.form
-    let c = project.Clip { id: "", content: .Graphic(kind.clone()), name: FORMS[form].en.clone() }
+    let c = project.Clip { id: "", content: .Graphic(kind.clone()), name: if speaks_indonesian(ask)? { FORMS[form].id.clone() } else { FORMS[form].en.clone() } }
     let frame = frame_in(ask, p)?
     let shorter = std.f64.min(frame.width, frame.height)
     c.params = first_look(asked, shorter)
@@ -22,6 +22,9 @@ priv fn add_shape(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     let body = usual_body(asked, c.params, frame)
     put_in(ask, p, move c, body, set, if is_hit(kind) { HIT_TIME } else { USUAL_TIME })?
 }
+
+/// Whether a person made it on an Indonesian page: then it has the name that stands on its tile.
+priv fn speaks_indonesian(ask: std.json.DocNode) -> bool fails { animation.Stop } { (animation.field_text(ask, "lang")? ?? "en") == "id" }
 
 /// How large a new shape is when nobody says it.
 priv fn usual_body(asked: Asked, params: project.Params, frame: project.Size) -> Body {

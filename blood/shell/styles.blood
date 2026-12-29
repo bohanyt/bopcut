@@ -167,7 +167,7 @@ priv fn own() -> Style {
     Style {
         kind: .Own, tones: Tones {}, sizes: Sizes {}
         stands: Stands {
-            signs: false, player: false, preview_name: false, upper_part: 0.42
+            signs: false, player: false, preview_name: false, upper_part: 0.42, bin_part: 0.27
             bar: ["split", "delete", "note", "undo", "redo", "~", "play", "time", "~", "zoom-out", "zoom-in"]
         }
     }

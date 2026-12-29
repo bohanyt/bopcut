@@ -130,7 +130,9 @@ export default async function (page, check) {
 		await tab.keyboard.press("Enter");
 		await page.settle();
 		equal((await shapes()).length, length + 1, "clips");
-		const star = await tab.locator('#bin .tile[data-key="shape:star"]').boundingBox();
+		const tile = tab.locator('#bin .tile[data-key="shape:star"]');
+		await tile.scrollIntoViewIfNeeded();
+		const star = await tile.boundingBox();
 		const main = await page.clip("Walk");
 		await page.drag([star.x + 20, star.y + 20], [main.x + main.width * 0.1, main.y - 14]);
 		await page.settle();
