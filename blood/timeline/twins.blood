@@ -67,7 +67,9 @@ pub fn follow_twins(before: project.Scene, after: project.Scene, key: str, gone:
     // Nobody asked for these edits by themselves, so they leave no marks of a person.
     let how = How { fps: tempo.Rate.AT_30, by: .Agent, over: true }
     let ids = Ids.new("$first-track")
-    finish(after, how, mut ids, move w) catch { _why => [] }
+    // The step itself is done. Twins that cannot go along stay where they are.
+    let .Ok(edits) = move (try finish(after, how, mut ids, move w)) else { return [] }
+    edits
 }
 
 /// A clip and its twin as they were before the step.
