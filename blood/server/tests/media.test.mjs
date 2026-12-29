@@ -726,7 +726,7 @@ test("newer files from a folder take the place of the old ones", TIME, async (t)
 
 	// Two of one name: the folder tells which is meant, and nothing is guessed when it doesn't.
 	await writeFile(`${at.more}/renders/in/a/logo.png`, "a third");
-	assert.match(await renew(), /Nothing changes\.\nthe same: 1\nunsure, more than one has this name: .*logo\.png/);
+	assert.match(await renew(), /Nothing changes\.\nthe same: 1\nnew, not in the project: in\/intro\.png\nunsure, more than one has this name: in\/a\/logo\.png, in\/logo\.png/);
 	await mkdir(`${at.footage}/a`);
 	await writeFile(`${at.footage}/a/intro.png`, "old");
 	await writeFile(`${at.more}/renders/in/a/intro.png`, "new");
