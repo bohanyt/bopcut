@@ -516,6 +516,7 @@ const KINDS = {
 		};
 		const given = {
 			element,
+			key,
 			now: () => now,
 			hold(rect) {
 				show(rect);

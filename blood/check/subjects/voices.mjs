@@ -174,6 +174,8 @@ export default async function (first, check, { steps }) {
 		equal((await params("Take")).eqMid2Db ?? 0, before.eqMid2Db ?? 0, "the middle after undo");
 		equal((await params("Take")).eqMid2Hz ?? 1000, before.eqMid2Hz ?? 1000, "its pitch after the same undo");
 		// To the side is another pitch.
+		await graph.evaluate((element) => element.scrollIntoView({ block: "center" }));
+		await page.wait(100);
 		const dot = await tab.locator('#settings .graph [data-band="mid1"]').boundingBox();
 		const at = [dot.x + dot.width / 2, dot.y + dot.height / 2];
 		await page.drag(at, [at[0] - 20, at[1] + 20]);

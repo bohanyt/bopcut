@@ -32,12 +32,12 @@ const others = draw("g");
 layer.append(outline, others, box, shape, ...handles);
 layer.style.display = "none";
 
-/** The parts "area" that are on the page: `{ element, clip, now(), hold(rect), settle(rect), label, turn?, loose?, shape? }`. */
+/** The parts "area" that are on the page: `{ element, key, clip, now(), hold(rect), settle(rect), label, turn?, loose?, shape? }`. */
 const areas = new Set();
 /** The one of them that has the handles: the first, until one more comes or another is pressed. */
 let area = null;
-/** Whether `area` was there at the last frame. */
-let laid = false;
+/** What was there at the last frame: the clip, and the keys of its areas. */
+let laid = [];
 /** The press that waits for a click: `{ element, clip, color, done(text), ends() }`. */
 let picking = null;
 /** While the box is dragged: what is held and where it was. */
@@ -66,16 +66,20 @@ export function setChanging(now) {
 export function showArea(given) {
 	if (areas.has(given) || !isShown(given.element)) return;
 	areas.add(given);
-	if (drag || !(laid || !area || !isShown(area.element))) return;
-	area = given;
-	laid = false;
+	area ??= given;
 }
 
-/** Leaves out what went from the page. */
-function dropGone() {
+/** Leaves out what went from the page, and finds the one that has the handles. A panel makes its parts anew when one
+ *  comes or goes, so they are known by their keys. */
+function sortAreas() {
 	for (const one of areas) if (!isShown(one.element)) areas.delete(one);
-	if (area && !areas.has(area)) area = areas.values().next().value ?? null;
-	laid = !!area;
+	const all = [...areas];
+	const now = [all[0]?.clip, ...all.map(({ key }) => key)];
+	if (String(now) !== String(laid) || !areas.has(area)) {
+		const came = laid.length > 1 && now[0] === laid[0] ? all.filter(({ key }) => !laid.includes(key, 1)) : [];
+		area = came.at(-1) ?? all.find(({ key }) => key === area?.key) ?? all[0] ?? null;
+	}
+	laid = now;
 }
 
 export function pick(given) {
@@ -106,7 +110,7 @@ export function drawOver() {
 
 function layOver() {
 	if (picking && !isShown(picking.element)) return stopPicking();
-	dropGone();
+	if (!drag) sortAreas();
 	const one = picking ?? area;
 	const preview = one && document.getElementById("preview")?.getBoundingClientRect();
 	const place = preview?.width > 0 && !covered ? placeOf(one.clip) : null;
