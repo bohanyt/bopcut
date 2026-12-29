@@ -449,7 +449,7 @@ priv fn place_captions(ask: std.json.DocNode, mut m: Making, s: project.Scene, s
                 if !color.is_empty() { v.text("color", color) }
                 if !story.style.is_empty() { v.text("style", story.style) }
                 if story.count is .Some(n) { v.number("count", n) }
-                made.append_move(written(kit, "caption", move v, .Some(owner))?)
+                made.append_move(written(kit, "caption", move v, .Some(owner.clone()))?)
             }
             made.sort_by({ a, b => a.start.cmp(b.start) })
             // Each is gone when the next one comes, also when somebody else says that.
