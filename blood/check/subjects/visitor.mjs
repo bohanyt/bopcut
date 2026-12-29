@@ -149,7 +149,11 @@ export default async function (_, check) {
 	});
 	await check("the first page has the project now with its picture, and says where it is", async () => {
 		// The picture is drawn when nobody has touched the page for ten seconds.
-		await tab.waitForFunction(() => editor.here.picture.has().then((n) => n !== null), null, { timeout: 40000, polling: 1000 });
+		const began = Date.now();
+		while ((await tab.evaluate(() => editor.here.picture.has())) === null) {
+			if (Date.now() - began > 40000) throw Error("no picture was made");
+			await page.wait(500);
+		}
 		await tab.goto(site.first);
 		await tab.locator("li a").waitFor();
 		equal((await tab.locator("#where").textContent()).startsWith("Your projects are only in this browser, on this device."), true, "where they are");

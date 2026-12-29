@@ -447,7 +447,9 @@ function keepLate() {
 	const state = report();
 	if (state) look({ state });
 	if (!at.since && !at.saving) return true;
-	return !at.lost && putAside(at.id, { n: at.n + (at.saving ? 1 : 0), text: projectText(), files: filesOf(at) });
+	const text = projectText();
+	// Without an editor that answers, what was put aside before stays.
+	return !at.lost && !!text && putAside(at.id, { n: at.n + (at.saving ? 1 : 0), text, files: filesOf(at) });
 }
 
 function hearTheEnd() {
@@ -459,7 +461,8 @@ function hearTheEnd() {
 		if (!keepLate() || copying || at.failed.size) event.preventDefault();
 		save(at);
 	});
-	addEventListener("pagehide", keepLate);
+	// In the capture: the host of the interface (ui/host.js) ends the editor with the same event.
+	addEventListener("pagehide", keepLate, { capture: true });
 	// It came back as it was, and goes on from there.
 	addEventListener("pageshow", ({ persisted }) => persisted && save(at));
 }

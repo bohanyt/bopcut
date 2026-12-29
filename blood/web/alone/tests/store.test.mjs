@@ -179,6 +179,7 @@ test("what a page put aside in its last moment is saved, unless something newer 
 	await store.save("a", late(1, "newer"));
 	await store.letGo("a");
 	assert.equal(await other.rescue("a", late(1, "old")), false);
+	await assert.rejects(other.rescue("a", { n: 9, text: new Uint8Array(0), files: [] }), kind("trouble"), "nothing at all never takes the place of a project");
 	assert.equal(await other.rescue("a", late(2, "last")), true);
 	await store.take("a");
 	opened = await store.open("a");

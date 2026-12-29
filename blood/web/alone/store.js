@@ -292,6 +292,8 @@ export class Store {
 			const folder = await (await this.#projects()).getDirectoryHandle(id, { create: true });
 			const known = this.#saves.get(id) ?? { whole: [], last: (await this.#savesIn(folder))[0]?.n ?? 0 };
 			this.#saves.set(id, known);
+			// Only a project that nobody has worked on is empty. This would take somebody's work away.
+			if (!text.length && known.last) throw new Trouble("trouble", "the project has no text");
 			const list = encoder.encode(JSON.stringify(files));
 			const head = encoder.encode(`${JSON.stringify({ v: FORMAT, changed: this.#now(), ...aboutOf(text), files: list.length, text: text.length })}\n`);
 			const rest = new Uint8Array(head.length + list.length + text.length);
