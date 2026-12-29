@@ -28,32 +28,24 @@ export class Hand {
 		await this.page.wait();
 	}
 
-	/** A press on a button by its name, as `EditorPage.press`; what is scrolled is brought into view first. */
-	async press(name, inside) {
-		const [x, y] = await this.where(name, inside);
-		await this.tap(x, y);
+	/** A press on what this selector finds first that can be pressed; what is scrolled is brought into view before. */
+	async press(selector) {
+		await this.tap(...(await this.where(selector)));
 	}
 
-	/** The middle of a button that can be pressed there. Fails when something else lies over it. */
-	where(name, inside = "body") {
-		return this.page.tab.evaluate(
-			async ([name, inside]) => {
-				const says = (button) => button.ariaLabel ?? button.querySelector(".label")?.textContent ?? button.textContent;
-				for (const root of document.querySelectorAll(inside))
-					for (const button of root.querySelectorAll("button, [role=button], a, select, input")) {
-						if (says(button) !== name || button.disabled || button.ariaDisabled === "true" || !button.getClientRects().length) continue;
-						button.scrollIntoView({ block: "nearest", inline: "center" });
-						await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-						const { x, y, width, height } = button.getBoundingClientRect();
-						const at = [x + width / 2, y + height / 2];
-						const there = document.elementFromPoint(...at);
-						if (!button.contains(there)) throw Error(`"${name}" is under ${there?.id || there?.className || there?.localName}`);
-						return at;
-					}
-				throw Error(`no button "${name}"`);
-			},
-			[name, inside],
-		);
+	/** Its middle. Fails when something else lies over it. */
+	where(selector) {
+		return this.page.tab.evaluate(async (selector) => {
+			const found = [...document.querySelectorAll(selector)].find((one) => one.getClientRects().length && !one.closest(":disabled, [aria-disabled=true]"));
+			if (!found) throw Error(`nothing to press for ${selector}`);
+			found.scrollIntoView({ block: "nearest", inline: "center" });
+			await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+			const { x, y, width, height } = found.getBoundingClientRect();
+			const at = [x + width / 2, y + height / 2];
+			const there = document.elementFromPoint(...at);
+			if (!found.contains(there)) throw Error(`${selector} is under ${there?.id || there?.className || there?.localName}`);
+			return at;
+		}, selector);
 	}
 
 	/**
