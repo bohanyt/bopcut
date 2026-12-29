@@ -121,7 +121,7 @@ priv fn refused(why: timeline.Refusal, s: project.Scene) -> feature.Reply {
     let plain = why.message()
     let line = match why {
         .NoClip(id) => no_clip(s, id),
-        .NoTrack(id) => "There is no track \"${id}\". Send one of: ${track_ids(s)}, or leave \"track\" out.",
+        .NoTrack(id) => "There is no track \"${id}\". Send one of: ${track_ids(s)}, \"new\" for one of its own, or leave \"track\" out.",
         .NoRoom => "There is no room: another clip is there. Send another \"start\", or leave \"track\" out for a free track.",
         .Persons { clip, fields } => persons_line(clip, fields),
         .WrongTrack { .. } => "${plain} Leave \"track\" out.",
@@ -322,18 +322,27 @@ priv fn problems(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
     .Says { values: v.done(), text: std.text.join(lines, "\n") }
 }
 
-/// Several parts of a file, one after the other on the main track: `"parts":[[95,101],[103.5,121]]`, seconds of the
+/// The track a message names. "new" is one of its own: right above the main track, and for sound below all.
+priv fn track_named(s: project.Scene, name: str) -> timeline.Where {
+    if name == "new" && s.track(name).is_none() { .New { at: .Last } } else { .On(name.clone()) }
+}
+
+/// Several parts of a file, one after the other on the main track, or from `"start"` on on the one of `"track"`: `"parts":[[95,101],[103.5,121]]`, seconds of the
 /// file in the order they are to play. One step. Their ids are the one that was sent with -1, -2 and so on.
 priv fn place_parts(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { feature.Wrong } {
     let form = "\"parts\" are the parts of the file in the order they play, each from and to in seconds of the file: {\"parts\":[[95,101],[103.5,121]]}."
     let list = ask.get("parts") ?? return feature.refuses(form)
     if !list.is_array() || list.len() == 0 || list.len() > 100 { return feature.refuses(form) }
-    for key in ["from", "duration", "text", "track"] { if feature.has(ask, key) { return feature.refuses("\"parts\" says what plays and for how long, on the main track. Leave \"${key}\" out.") } }
+    for key in ["from", "duration", "text"] { if feature.has(ask, key) { return feature.refuses("\"parts\" says what plays and for how long. Leave \"${key}\" out.") } }
+    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
     let kind = feature.text(ask, "kind")? ?? "video"
-    if kind != "video" { return feature.refuses("\"parts\" are those of a video. For ${kind} send \"duration\".") }
+    if kind != "video" && kind != "audio" { return feature.refuses("\"parts\" are those of a video or a sound. For ${kind} send \"duration\".") }
+    let on = feature.text(ask, "track")? ?? (if kind == "audio" { "new" } else { s.tracks.main.id.clone() })
+    let to: Option<timeline.Where> = if on == s.tracks.main.id { .None } else { .Some(track_named(s, on)) }
     let rate = feature.number(ask, "rate")? ?? 1.0
     let name = feature.text(ask, "id")? ?? ""
     let row = Row { work: p.clone(), next: time_of(ask, "start")? }
+    if to.is_some() && row.next.is_none() { row.next = .Some(tempo.Time.ZERO) }
     let items = list.elems()
     let i: u64 = 0
     while items.next(list) is .Some(n) {
@@ -344,9 +353,11 @@ priv fn place_parts(ask: std.json.DocNode, body: [u8], p: project.Project) -> fe
         i += 1
         // Rounded down, so that it does not play past the end of the file.
         let long = std.f64.floor(tempo.Time.seconds(to).sub(tempo.Time.seconds(from)).ticks.to_f64() / (if rate > 0.0 { rate } else { 1.0 }))
-        let one = Part { from: tempo.Time.seconds(from), duration: tempo.Time { ticks: long.to_i64() }, id: if name.is_empty() { "" } else { "${name}-${i}" }, start: row.next }
+        let one = Part { from: tempo.Time.seconds(from), duration: tempo.Time { ticks: long.to_i64() }, id: if name.is_empty() { "" } else { "${name}-${i}" }, start: row.next, to: to.clone() }
         let said = place_one(ask, body, row.work, .Some(one))?
         if goes_on(mut row, ask, move said) is .Some(why) { return feature.refuses("Part ${i}: ${why}") }
+        // The others go beside the first one.
+        if to.is_some() { if track_of_new(row.edits) is .Some(made) { to = .Some(.On(made)) } }
     }
     placed(p, move row, time_of(ask, "start")?)
 }
@@ -379,7 +390,7 @@ priv fn placed(p: project.Project, move row: Row, asked: Option<tempo.Time>) -> 
     let v = feature.Values.new()
     v.text("clips", std.text.join(row.ids, ","))
     v.text("at", std.text.join(row.told, ", "))
-    if asked is .Some(start) && row.first is .Some(now) { if now.sub(start).abs() >= p.settings.fps.grid().frame() { v.text("note", elsewhere(now, start, "place them one by one with \"track\", another track")) } }
+    if asked is .Some(start) && row.first is .Some(now) { if now.sub(start).abs() >= p.settings.fps.grid().frame() { v.text("note", elsewhere(now, start, "send \"track\":\"new\"")) } }
     step(p, "Place", row.edits.clone(), v)
 }
 
@@ -437,7 +448,7 @@ priv fn fact_of(ask: std.json.DocNode, id: str) -> Option<str> {
 }
 
 /// A part of a file for `place_one`, in place of what the message says.
-priv struct Part { from: tempo.Time, duration: tempo.Time, id: str, start: Option<tempo.Time> }
+priv struct Part { from: tempo.Time, duration: tempo.Time, id: str, start: Option<tempo.Time>, to: Option<timeline.Where> = .None }
 
 /// Puts a new clip on the timeline: a file with `"media"` (and `"kind"`: video, image or audio), or a text
 /// with `"text"` or with what follows the first line.
@@ -526,11 +537,13 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
         c.trim_end = length.sub(played)
     }
     let on = feature.text(ask, "track")?
-    let to: timeline.Where = if on is .Some(track) { .On(track.clone()) } else { .Auto }
+    let apart: Option<timeline.Where> = if part is .Some(one) { one.to.clone() } else { .None }
+    let in_row = part.is_some() && apart.is_none()
+    let to: timeline.Where = apart ?? (if on is .Some(track) { track_named(s, track) } else { .Auto })
     let ids = timeline.Ids.new("a")
     let how = how_of(ask, p)?
     let v = feature.Values.new()
-    if part.is_some() || (feature.flag(ask, "insert")? ?? false) {
+    if in_row || (feature.flag(ask, "insert")? ?? false) {
         if shows_words || is_sound(c) { return feature.refuses(INSERTS_PICTURES) }
         if on is .Some(track) { if track != s.tracks.main.id { return feature.refuses(inserts_on_main(s)) } }
         // Several sent one after the other without a time play in that order.
@@ -562,7 +575,7 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
     if place_of(edits) is .Some(now) {
         if now.sub(start).abs() >= how.fps.grid().frame() {
             v.number("start", now.to_seconds())
-            v.text("note", elsewhere(now, start, "send \"track\" with another track"))
+            v.text("note", elsewhere(now, start, "send \"track\":\"new\""))
         }
     }
     step(p, "Place", move edits, v)
@@ -731,7 +744,7 @@ priv fn move_to(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let start = time_of(ask, "start")? ?? c.start
     if start < tempo.Time.ZERO { return feature.refuses("\"start\" can't be below 0.") }
     let on = feature.text(ask, "track")?
-    let to: Option<timeline.Where> = if on is .Some(track) { .Some(.On(track.clone())) } else { .None }
+    let to: Option<timeline.Where> = if on is .Some(track) { .Some(track_named(s, track)) } else { .None }
     let ids = timeline.Ids.new("a")
     let how = how_of(ask, p)?
     let v = feature.Values.new()

@@ -131,6 +131,8 @@ test "the list shows a text in a line" {
     let c = captioned()
     assert send(mut c, "list", r#"{"from":1.6}"#) == "{\"texts\":2}\ncap-2 1.5-2.6: kabar hari ini?\ncap-3 4-4.8: Oke."
     assert send(mut c, "list", r#"{"track":"Captions","to":1}"#) == "{\"texts\":1}\ncap-1 0.5-1.5: Halo semua, apa"
+    let _ = send(mut c, "style", r##"{"clip":"cap-1","color":"#7ec8e3"}"##)
+    assert send(mut c, "list", r#"{"clip":"cap-1"}"#) == "{\"texts\":1}\ncap-1 0.5-1.5: Halo semua, apa (#7ec8e3)"
 }
 
 test "what goes with a caption that goes is let go" {

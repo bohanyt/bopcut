@@ -240,7 +240,7 @@ test "the main track starts at 0 and closes up, and a move that so changes nothi
     assert send(mut c, "move", r#"{"clip":"a2","start":30}"#).starts_with("\"a2\" stays at 7 s, right after the clip before it")
     assert send(mut c, "move", r#"{"clip":"a2","start":30,"insert":true}"#).starts_with("\"a2\" stays at 7 s, right after the clip before it")
     let parts = send(mut c, "place", r#"{"media":"rec","parts":[[1,2],[4,6]],"start":30,"id":"p"}"#)
-    assert parts.contains("The main track has no gaps, so this starts at ") && parts.contains(" s, not at 30.") && parts.contains("place them one by one")
+    assert parts.contains("The main track has no gaps, so this starts at ") && parts.contains(" s, not at 30.") && parts.contains("send \\\"track\\\":\\\"new\\\"")
     // Over the clip before it, it goes to the nearer end, which is where it is.
     assert send(mut c, "move", r#"{"clip":"a1","start":3,"insert":true}"#) == "\"a1\" stays at 4 s: 3 s is nearer to that end of \"take\". For the other side of it send \"start\":0."
     assert send(mut c, "move", r#"{"clip":"a1","start":0,"insert":true}"#).starts_with("ok")
@@ -248,8 +248,8 @@ test "the main track starts at 0 and closes up, and a move that so changes nothi
 
 test "a clip that the main track takes at another time than it was sent for says so" {
     let c = project.Client.alone(empty())
-    assert send(mut c, "place", r#"{"media":"one","duration":4,"start":0.5,"id":"one"}"#) == r#"ok {"clip":"one","start":0,"note":"The main track begins at 0 s, so this starts at 0 s, not at 0.5. To keep your time, send \"track\" with another track."}"#
-    assert send(mut c, "place", r#"{"media":"two","duration":4,"start":4.5,"id":"two"}"#) == r#"ok {"clip":"two","start":4,"note":"The main track has no gaps, so this starts at 4 s, not at 4.5. To keep your time, make the clip before it longer, or send \"track\" with another track."}"#
+    assert send(mut c, "place", r#"{"media":"one","duration":4,"start":0.5,"id":"one"}"#) == r#"ok {"clip":"one","start":0,"note":"The main track begins at 0 s, so this starts at 0 s, not at 0.5. To keep your time, send \"track\":\"new\"."}"#
+    assert send(mut c, "place", r#"{"media":"two","duration":4,"start":4.5,"id":"two"}"#) == r#"ok {"clip":"two","start":4,"note":"The main track has no gaps, so this starts at 4 s, not at 4.5. To keep your time, make the clip before it longer, or send \"track\":\"new\"."}"#
     assert send(mut c, "place", r#"{"media":"three","duration":4,"start":8.01,"id":"three"}"#) == r#"ok {"clip":"three"}"#
     assert send(mut c, "place", r#"{"text":"HI","duration":2,"start":20.5,"id":"hi"}"#) == r#"ok {"clip":"hi"}"#
     // Sent without a time.
@@ -455,6 +455,24 @@ test "several parts of a recording in one message: they play in the order they a
     assert project.save(c.project) == before
     assert send(mut c, "place", r#"{"media":"rec","parts":[[5,3]]}"#).starts_with("\"parts\" are the parts of the file in the order they play") && send(mut c, "place", r#"{"media":"rec","parts":[[1,3]],"duration":2}"#).starts_with("\"parts\" says what plays")
     assert send(mut c, "place", r#"{"media":"rec","length":60,"parts":[[1,3],[59,62]]}"#).starts_with("Part 2: The file is 60 s long") && project.save(c.project) == before
+}
+
+test "the parts of a second recording play beside those of the first, on a track of their own" {
+    let c = project.Client.alone(empty())
+    let _ = send(mut c, "place", r#"{"media":"film","length":600,"parts":[[18,26],[40,48]],"id":"film"}"#)
+    assert send(mut c, "place", r#"{"media":"me","length":600,"parts":[[22,30],[44,52]],"track":"new","id":"me"}"#) == r#"ok {"clips":"me-1,me-2","at":"0-8, 8-16"}"#
+    let me = c.project.scenes[0].track_of("me-1") ?? ""
+    assert me != "main" && (c.project.scenes[0].track_of("me-2") ?? "") == me && c.project.scenes[0].tracks.overlay.len() == 1
+    assert line_of(c.project, "film-2") == "film-2 video 8-16 of film from 40" && line_of(c.project, "me-2") == "me-2 video 8-16 of me from 44"
+    // On a track that is there, and from a time on.
+    assert send(mut c, "place", "{\"media\":\"me\",\"length\":600,\"parts\":[[60,61],[70,72]],\"track\":\"${me}\",\"start\":20,\"id\":\"end\"}") == r#"ok {"clips":"end-1,end-2","at":"20-21, 21-23"}"#
+    // A sound has no place on the main track.
+    assert send(mut c, "place", r#"{"media":"voice","kind":"audio","length":60,"parts":[[1,3],[5,6]],"start":2,"id":"v"}"#) == r#"ok {"clips":"v-1,v-2","at":"2-4, 4-5"}"#
+    assert c.project.scenes[0].tracks.audio.len() == 1
+    // One clip can go on a new track too, there or later.
+    assert send(mut c, "place", r#"{"media":"me","length":600,"duration":2,"start":30,"track":"new","id":"late"}"#) == r#"ok {"clip":"late"}"#
+    assert c.project.scenes[0].tracks.overlay.len() == 2 && line_of(c.project, "late") == "late video 30-32 of me"
+    assert send(mut c, "move", r#"{"clip":"end-2","track":"new"}"#).starts_with("ok") && c.project.scenes[0].tracks.overlay.len() == 3
 }
 
 test "several photos in one message play one after the other, and a short video in between whole" {

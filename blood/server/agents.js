@@ -251,6 +251,7 @@ function shown(value) {
 /** What an operation made, in a few words: `ok clip=take`, and what it read on the lines after. */
 function said(result) {
 	if (!result.ok) return result.why;
+	if (result.got?.unchanged) return "ok, nothing changed: it was so already";
 	const got = Object.entries(result.got ?? {}).map(([key, value]) => `${key}=${shown(value)}`);
 	return ["ok", ...got].join(" ") + (result.text ? `\n${result.text}` : "");
 }
@@ -677,10 +678,41 @@ export class Agents {
 			const said = answer.text ? decoder.decode(answer.text) : "";
 			if (what === "check") {
 				const { got, text } = this.#checked(seat, id, { got: answer.got, text: plainly(said) }, args.scene);
-				return { ok: true, project: id, ...got, text: text || "Nothing is wrong." };
+				const others = args.scene === undefined ? this.#otherCuts(seat, id) : null;
+				if (!others?.length) return { ok: true, project: id, ...got, text: text || "Nothing is wrong." };
+				return { ok: true, project: id, ...this.#checkedAll(seat, id, { got, text }, others) };
 			}
 			return { ok: true, project: id, ...answer.got, text: `project ${id}\n${this.#habits(place, id)}${said}` };
 		});
+	}
+
+	/** The cuts of the project with clips, as `[id, name]`, when there are several: the open one first. */
+	#otherCuts(seat, project) {
+		const read = this.#send(seat, project, { do: "scenes.read" }, false);
+		if (!read.ok) return null;
+		const cuts = (read.text ?? "")
+			.split("\n")
+			.map((line) => /^(\S+) "(.*)": (?:main|cut), .*, (\d+) clips(, open)?$/.exec(line))
+			.filter((cut) => cut && (cut[4] || cut[3] !== "0"));
+		return cuts.length > 1 && cuts.some((cut) => cut[4]) ? cuts.sort((a, b) => Boolean(b[4]) - Boolean(a[4])).map(([, id, name]) => [id, name]) : null;
+	}
+
+	/** `check` of every cut: a video and its short are both sent out. `open` is what the open one, the first, got. */
+	#checkedAll(seat, project, open, cuts) {
+		const all = cuts.map(([scene, name], i) => {
+			if (!i) return { scene, name, ...open };
+			const answer = seat.message("agent.check", this.#given(seat, project, "agent.check", { scene }).fields);
+			if (!answer.ok) return { scene, name, got: { problems: 1 }, text: plainly(answer.why) };
+			return { scene, name, ...this.#checked(seat, project, { got: answer.got, text: plainly(answer.text ? decoder.decode(answer.text) : "") }, scene) };
+		});
+		const sum = (key) => all.reduce((sum, { got }) => sum + (got[key] ?? 0), 0);
+		const wrong = all.filter(({ text }) => text);
+		const fine = all.filter(({ text }) => !text).map(({ name, scene }) => `"${name}" (${scene})`);
+		return {
+			problems: sum("problems"),
+			...(sum("findings") && { findings: sum("findings") }),
+			text: [...wrong.map(({ name, scene, text }) => `In "${name}" (${scene}):\n${text}`), ...(fine.length ? [`Nothing is wrong in ${fine.join(", ")}.`] : [])].join("\n"),
+		};
 	}
 
 	/**
@@ -736,6 +768,8 @@ export class Agents {
 			rest = ops.slice(1);
 		}
 		let late = false;
+		// An undo alone is a call of its own, whatever stands beside it.
+		const isOne = args.one === true && !(rest.length === 1 && /^(undo|redo)$/.test(rest[0]?.do));
 		const restores = rest.some((op) => op?.do === "review.restore");
 		if (restores && ops.length > 1) {
 			results.push(no('"review.restore" is the only operation of its call. Nothing after it was run: send it alone.', { do: "review.restore" }));
@@ -746,7 +780,7 @@ export class Agents {
 				id ??= await this.#project(args);
 				const project = id;
 				late = await this.#at(id, who, (place) => {
-					const work = () => this.#run(place, project, rest, args.one === true, results, args.label, who).finally(() => this.#stage(place, project, results));
+					const work = () => this.#run(place, project, rest, isOne, results, args.label, who).finally(() => this.#stage(place, project, results));
 					// What brings an earlier version back keeps what was there itself, and ends the draft.
 					if (restores) place.draft = null;
 					return restores || who === "page" ? work() : this.#draft(place, project, args.label, results, work);

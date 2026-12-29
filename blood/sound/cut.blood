@@ -39,6 +39,12 @@ priv fn plan(how: timeline.How, clips: Vec<project.Clip>, named: Vec<str>, r: Rh
     out
 }
 
+priv fn length_of(parts: Vec<Part>) -> tempo.Time {
+    let out = tempo.Time.ZERO
+    for x in parts { out = out.add(x.length) }
+    out
+}
+
 priv fn next_beat(counted: Vec<tempo.Time>, at: tempo.Time) -> Option<tempo.Time> {
     for i in 0..counted.len() {
         if counted[i] <= at { continue }
@@ -95,9 +101,14 @@ priv fn with_sounds(s: project.Scene, clips: Vec<str>) -> Vec<str> {
 }
 
 /// `sound.cut_to_beats`: makes clips that follow each other on a track end on beats. Without `"clips"` it is all of
-/// the main track.
+/// the main track. `"length"` in place of `"every"` picks the number of beats that brings them nearest to it.
 priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let wished = field_number(ask, "length")?
+    if wished is .Some(long) {
+        if feature.has(ask, "every") { fail no("Send \"every\", how many beats each clip plays, or \"length\", how many seconds they play together.") }
+        if !(long > 0.0 && long <= 86400.0) { fail no("\"length\" is how many seconds the clips play together, as {\"length\":30}.") }
+    }
     let every = field_number(ask, "every")? ?? 1.0
     if !(every >= 1.0 && every <= 32.0) || every != std.f64.round(every) { fail no("\"every\" is how many beats each clip plays: 1, 2, 4 for a bar, up to 32.") }
     let wanted = field_texts(ask, "clips")?
@@ -128,6 +139,15 @@ priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply
     if beat.marks.is_empty() { fail no("No song here has beats. Send sound.beats with the song's clip first.") }
     if !beat.marks.any({ m => m.time > clips[0].start }) { fail no("The last beat is before these clips. Move them to the music.") }
     let parts = plan(how, clips, wanted, beat, every.to_i64())
+    if wished is .Some(long) {
+        // Each clip plays as many beats as bring them nearest to it.
+        let least = std.f64.INFINITY
+        for n in 1..33 {
+            let these = plan(how, clips, wanted, beat, n)
+            let off = (length_of(these).to_seconds() - long).abs()
+            if off < least - 0.001 { least = off; every = n.to_f64(); parts = these }
+        }
+    }
 
     let closes = how.ripple == .All || (how.ripple == .Main && track == s.tracks.main.id)
     let b = Bench {
@@ -138,8 +158,7 @@ priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply
     }
     let rest = with_sounds(s, [c.id.clone() for c in after])
     let blocked = after.any({ c => is_locked(s, c.id) })
-    let ends = clips[0].start
-    for x in parts { ends = ends.add(x.length) }
+    let ends = clips[0].start.add(length_of(parts))
     if blocked && after[0].start < ends { fail no("A locked clip comes too soon after them, and only a person unlocks it. Send fewer clips, or a smaller \"every\".") }
     // First everything goes far apart, past the end of the track, so that every clip can get its length without
     // another in its way. What follows a locked clip never moves.
@@ -174,6 +193,7 @@ priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply
     let off: Vec<str> = [x.clip.clone() for x in parts if !x.on && !x.kept]
     let v = feature.Values.new()
     v.count("on", wanted.len() - off.len())
+    if wished.is_some() { v.number("every", every) }
     v.number("end", ends.to_seconds())
     if !off.is_empty() { v.json("off", list_json(off)) }
     let edits = settled(s, b.edits)

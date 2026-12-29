@@ -157,6 +157,11 @@ priv fn voices_of(ask: std.json.DocNode, p: project.Project, s: project.Scene) -
     let of_clip = field_text(ask, "clip")?
     let of_file = field_text(ask, "media")?
     if of_clip is .Some(id) {
+        if s.clip(id).is_none() {
+            let out: Vec<Voice> = []
+            for one in parts_named(s, id) { if s.clip(one) is .Some(c) { if is_heard(c) && !c.hidden && !timeline.is_backwards(c) { out.append_move(voices_in(p, c)) } } }
+            if !out.is_empty() { return out }
+        }
         let c = s.clip(id) ?? fail stop("There is no clip \"${id}\". ${voices_line(p, s)}")
         if timeline.is_backwards(c) { fail stop("The clip \"${id}\" plays backwards, and nobody says words like that. ${voices_line(p, s)}") }
         let inside = voices_in(p, c)
@@ -177,6 +182,13 @@ priv fn voices_of(ask: std.json.DocNode, p: project.Project, s: project.Scene) -
     let there = ids_of(s, { c => has_voice(p, c) })
     if !(field_flag(ask, "timeline")? ?? false) && !there.is_empty() { fail stop("Say what these words are of. ${voices_line(p, s)}") }
     []
+}
+
+/// The clips that "place" made of several "parts" sent under one name: "take" is take-1, take-2 and so on.
+priv fn parts_named(s: project.Scene, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    while s.clip("${name}-${out.len() + 1}").is_some() { out.push("${name}-${out.len() + 1}") }
+    out
 }
 
 priv fn voices_line(p: project.Project, s: project.Scene) -> str {
@@ -543,11 +555,17 @@ priv fn list_texts(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
         if one is .Some(wanted) { if wanted != id { continue } }
         let track = s.track_of(id) ?? ""
         if on is .Some(name) { if named_track(s, name) is .Some(t) { if t.id != track { continue } } else { fail stop("There is no track \"${name}\". Send one of: ${text_tracks(s)}.") } }
-        lines.push("${id} ${sec(c.start)}-${sec(c.end())}: ${marked_text(c)}")
+        lines.push("${id} ${sec(c.start)}-${sec(c.end())}: ${marked_text(c)}${own_color(c)}")
     }
     let v = feature.Values.new()
     v.count("texts", lines.len())
     .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+/// The color of its letters, when it is not the usual white: whose words they are, most often.
+priv fn own_color(c: project.Clip) -> str {
+    let .Some(.Text(color)) = c.params.get_view("color") else { return "" }
+    if color.is_empty() || color == "#ffffff" || color == "#FFFFFF" { "" } else { " (${color})" }
 }
 
 priv fn marked_text(c: project.Clip) -> str {

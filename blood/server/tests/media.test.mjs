@@ -226,8 +226,16 @@ test("an agent brings a file in, and place knows how long and how large it is", 
 	const checked = await agents.tool("check");
 	assert.match(checked.text, /Worth a look before an export:\nNothing shows from 0 to 2 s/);
 	assert.ok(checked.findings >= 1 && !checked.text.includes("main track"), checked.text);
-	for (let i = 0; i < 2; i += 1) await one(agents, { do: "undo" });
+	// Another cut is looked at too, and each is named. An empty one is not.
+	await agents.tool("do", { ops: [{ do: "scenes.new", name: "Wide", size: "16:9" }, { do: "scenes.new", name: "Later", size: "1:1", empty: true }] });
+	const both = await agents.tool("check");
+	assert.match(both.text, /^In "[^"]+" \(s\):\nWorth a look before an export:\nNothing shows from 0 to 2 s[^]*\nIn "Wide" \(\w+\):\nWorth a look before an export:\nNothing shows from 0 to 2 s/);
+	assert.ok(both.findings >= 2 * checked.findings && !both.text.includes("Later"), both.text);
+	for (let i = 0; i < 4; i += 1) await one(agents, { do: "undo" });
 	assert.equal((await agents.tool("check")).text, "Nothing is wrong.");
+	await one(agents, { do: "scenes.new", name: "Wide", size: "16:9" });
+	assert.match((await agents.tool("check")).text, /Nothing is wrong in "[^"]+" \(s\)/);
+	await one(agents, { do: "undo" });
 	assert.match(await one(agents, { do: "place", media: "take-1", duration: 100, id: "long" }), /^1 place: The file is 62\.5 s long/);
 	// Its name does as well as its id, with or without a folder.
 	for (const media of ["take 1.mp4", "Take 1.MP4", `${at.footage}/take 1.mp4`]) {

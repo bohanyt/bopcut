@@ -43,7 +43,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 	for (const topic of guides.names) {
 		for (const example of guides.examples(topic)) assert.equal(typeof example.do, "string", `${topic}: a sample line is an operation`);
 		// A topic made from a README's row may be longer, until its package writes a short one.
-		assert.ok(guides.get(topic).text.length < (["short", "talk", "photos", "screen"].includes(topic) ? 1200 : topic.includes(".") ? 800 : guides.packages.includes(topic) ? 900 : 600), `the guide "${topic}" is long: a model pays for every word`);
+		assert.ok(guides.get(topic).text.length < (["short", "talk", "photos", "screen", "reaction"].includes(topic) ? 1200 : topic.includes(".") ? 800 : guides.packages.includes(topic) ? 900 : 600), `the guide "${topic}" is long: a model pays for every word`);
 	}
 	const first = guides.get();
 	assert.equal(first.ok, true);
@@ -144,12 +144,12 @@ test("an operation that finds everything as it asks for stops nothing", TIME, as
 	for (const one of [false, true]) {
 		const db = one ? -5 : -4;
 		got = await agents.tool("do", { one, ops: [{ do: "volume", clip: "take", db: one ? -4 : -6 }, { do: "volume", clip: "a1", db }, { do: "volume", clip: "take", db }] });
-		assert.equal(got.text, "1 volume: ok unchanged=true\n2 volume: ok clip=a1\n3 volume: ok clip=take");
+		assert.equal(got.text, "1 volume: ok, nothing changed: it was so already\n2 volume: ok clip=a1\n3 volume: ok clip=take");
 		assert.deepEqual([got.ok, got.done, got.results[0].got], [true, 3, { unchanged: true }]);
 	}
 	// Nothing but such steps: nothing is stored, and there is no step to take back.
 	got = await agents.tool("do", { one: true, ops: [{ do: "volume", clip: "take", db: -5 }] });
-	assert.deepEqual([got.ok, got.text], [true, "1 volume: ok unchanged=true"]);
+	assert.deepEqual([got.ok, got.text], [true, "1 volume: ok, nothing changed: it was so already"]);
 	got = await agents.tool("do", { ops: [{ do: "split", at: 2 }] });
 	assert.equal(got.text, '1 split: "clip" is missing. Send the id of a clip, as {"clip":"a1"}: read lists them.');
 });
@@ -330,8 +330,13 @@ test('a list with "one" is one step: one undo takes all of it back', TIME, async
 	assert.equal(got.done, 1);
 	assert.match(got.text, /\nStopped at 2 of 3\. 1 is done\. 1 after it was not run\.$/);
 	assert.equal(room.delivered, 3);
-	got = await agents.tool("do", { one: true, ops: [{ do: "undo" }] });
-	assert.equal(got.text, '1 undo: "undo" can\'t be in a list with "one". Send it alone.');
+	got = await agents.tool("do", { one: true, ops: [{ do: "undo" }, { do: "split", clip: "take", at: 3 }] });
+	assert.match(got.text, /^1 undo: "undo" can't be in a list with "one"\. Send it alone\.\n/);
+	// Alone it goes, also with "one".
+	for (const name of ["undo", "redo"]) {
+		got = await agents.tool("do", { one: true, ops: [{ do: name }] });
+		assert.equal(got.ok, true, got.text);
+	}
 	// The same list, each operation a step of its own.
 	got = await agents.tool("do", { ops: [{ do: "undo" }, ...list] });
 	assert.equal(got.ok, true, got.text);

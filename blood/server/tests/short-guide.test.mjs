@@ -98,6 +98,37 @@ test("the guide of photos is such a list too: cuts on the beat, a video that kee
 	assert.match(missing.text, /There is no file "dragon"/);
 });
 
+test("the guide of a reaction is one as well: two recordings that stay together, also where both stand still", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	const folder = (await realpath(await mkdtemp(join(tmpdir(), "reaction-")))).replaceAll("\\", "/");
+	for (const name of ["film.mp4", "me.mp4"]) await writeFile(`${folder}/${name}`, name);
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const still = async (_path, _seconds, to) => {
+		await writeFile(to, "a picture");
+		return true;
+	};
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe, still }) });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+		await rm(folder, { recursive: true, force: true });
+	});
+	const list = messagesIn(loadGuides().get("reaction").text).flatMap((message) => (message.do === "new" ? [message, { do: "media.add", path: "film.mp4" }, { do: "media.add", path: "me.mp4" }] : [message]));
+	assert.ok(list.length >= 11, `${list.length} operations`);
+	const got = await agents.tool("do", { ops: list });
+	assert.equal(got.ok, true, got.text);
+	const { text } = await agents.tool("read");
+	t.diagnostic(text);
+	// Held for as long, each then goes on 4 s apart in its file as before.
+	for (const [name, from] of [["film", 40], ["me", 44]]) {
+		assert.match(text, new RegExp(`${name}-2 video 8-12 of ${name} from ${from} [^|]*\\| \\w+ image 12-14 of [^|]*\\| \\w+ video 14-18 of ${name} from ${from + 4} `));
+	}
+	const check = await agents.tool("check");
+	assert.equal(check.problems, 0, check.text);
+	assert.equal(check.findings ?? 0, 0, check.text);
+});
+
 test("the guide of a tutorial is one as well: parts, a wait that plays fast, the whole screen, and an arrow at a word", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
 	const root = await tempRoot(t);
 	const folder = (await realpath(await mkdtemp(join(tmpdir(), "screen-")))).replaceAll("\\", "/");

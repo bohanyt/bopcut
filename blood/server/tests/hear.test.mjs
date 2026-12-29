@@ -214,7 +214,7 @@ test("an agent cuts a talk of two people at each turn, shows who speaks, and mak
 	assert.ok(Math.abs(louder - 18) < 1, `${louder} dB`);
 	assert.ok(clips[0].params["transform.positionX"] > 100 && clips[1].params["transform.positionX"] < -100, JSON.stringify(clips.map(({ params }) => params)));
 	// As it is now, there is nothing left to move.
-	assert.match(await ask({ do: "sound.normalize", media: "talk" }), /^1 sound\.normalize: ok unchanged=true/);
+	assert.match(await ask({ do: "sound.normalize", media: "talk" }), /^1 sound\.normalize: ok, nothing changed: it was so already/);
 });
 
 test("an agent asks for the beats of a song and cuts to them", WIRED, async (t) => {
