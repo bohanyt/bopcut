@@ -125,10 +125,30 @@ export default async function (page, check) {
 			equal(fetched.length, 0, "tools fetched");
 		});
 
+		await check("a project file brings along what is dropped with it and right after it, and what can't be opened is named", async () => {
+			await tab.goto(home);
+			await tab.evaluate(record);
+			await tab.evaluate(async () => {
+				const { projects } = await (await fetch("projects")).json();
+				const whole = await (await fetch(`projects/${projects[0].id}/file`)).blob();
+				const drop = (...files) => {
+					const dataTransfer = new DataTransfer();
+					for (const file of files) dataTransfer.items.add(file);
+					document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+				};
+				drop(new File(["no"], "notes.xyz"), window.recording, new File([whole], "trip.bopcut"));
+				drop(new File([window.recording], "later.webm", { type: "video/webm" }));
+			});
+			await tab.waitForURL(/shared=/, { timeout: 15000 });
+			await inEditor();
+			await page.until(() => editor.report().clips === 3, "the clip of the project and the two others", 15000);
+			await page.until(() => /notes\.xyz/.test(document.querySelector("#note")?.textContent), "a word about the file that did not come in", 5000);
+		});
+
 		await check("a link pasted on the first page is offered at once, and what it needs is asked", async () => {
 			await tab.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: editor.at });
 			await tab.goto(home);
-			equal(await tab.locator("li").count(), 1, "projects");
+			equal(await tab.locator("li").count(), 2, "projects");
 			await copied(LINK);
 			await page.key("Control+v");
 			await tab.waitForURL(/shared=/, { timeout: 15000 });

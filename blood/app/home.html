@@ -109,12 +109,17 @@
 
 	// A video or a link that is put here gets a project of its own, and the editor opens with it.
 	const line = document.getElementById("line");
-	let isBusy = false;
+	let coming = null;
 	async function take(what) {
-		if (isBusy) return;
-		isBusy = true;
+		// What is put here meanwhile comes along.
+		if (coming) {
+			coming.push(...what.files);
+			if (what.link) line.textContent = say("Paste the link again in a moment", "Tempel link-nya lagi sebentar lagi");
+			return;
+		}
+		coming = [...what.files];
 		// It stays so while the editor opens.
-		isBusy = await arrive(what, (text) => (line.textContent = text));
+		if (!(await arrive({ ...what, files: coming }, (text) => (line.textContent = text)))) coming = null;
 	}
 	const isHeld = ({ dataTransfer }) => holdsFiles(dataTransfer) || holdsLink(dataTransfer);
 	// A project of the list is not something that is put here.

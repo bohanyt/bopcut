@@ -5,6 +5,9 @@ import { sendFile } from "./send-file.js";
 import { withTool } from "./tools.js";
 import { say } from "./words.js";
 
+/** What did not come in, for the editor to say when it is open. */
+export const MISSED = "arrive.missed";
+
 const AT = new URL("../", import.meta.url);
 
 /** The id of a new project: the server leads there. */
@@ -23,38 +26,49 @@ async function factsOf(file) {
 	return { name: file.name, ...(what !== "image" && seconds && { duration: seconds }), ...(width && { width, height }) };
 }
 
+const isWhole = ({ name }) => /\.bopcut$/i.test(name);
+
 /**
- * Opens the editor with these files on the timeline, or with the window for this link. `tell` hears what happens in a
- * line. Answers false when nothing could be used; the line says why then.
+ * Opens the editor with these files on the timeline, or with the window for this link. The first project file is the
+ * project they go into, and each other one gets its own. Files that are added to `files` meanwhile come too. `tell`
+ * hears what happens in a line. Answers false when nothing could be used; the line says why then.
  */
 export async function arrive({ files = [], link }, tell) {
 	const go = (id, more = []) => {
 		location.assign(new URL(`web/?${new URLSearchParams([["shared", id], ...more])}`, AT));
 		return true;
 	};
-	const cannot = (file, error) => tell(`${say(`Can't open ${file.name}`, `${file.name} tidak bisa dibuka`)}: ${error.message}`);
+	const cannot = (file, error) => `${say(`Can't open ${file.name}`, `${file.name} tidak bisa dibuka`)}: ${error.message}`;
 	try {
 		if (link) return go(await newProject(), [["link", link]]);
-		const whole = files.find(({ name }) => /\.bopcut$/i.test(name));
-		if (whole) return go((await sendFile(new URL("projects/file", AT), whole)).id);
+		files.sort((one, other) => isWhole(other) - isWhole(one));
 		let project = null;
 		const there = [];
-		let isWrong = false;
+		const missed = [];
+		let hasWhole = false;
 		for (const file of files) {
 			try {
+				const far = (part) => tell(`${file.name}: ${Math.floor(part * 100)}%`);
+				if (isWhole(file)) {
+					far(0);
+					const { id } = await sendFile(new URL("projects/file", AT), file, { far });
+					project ??= id;
+					hasWhole = true;
+					continue;
+				}
 				const facts = await factsOf(file);
 				project ??= await newProject();
-				const far = (part) => tell(`${file.name}: ${Math.floor(part * 100)}%`);
 				far(0);
 				const { media } = await withTool(() => sendFile(new URL(`media/${encodeURIComponent(project)}?${new URLSearchParams(facts)}`, AT), file, { far }));
 				there.push(["place", media]);
 			} catch (error) {
-				isWrong = true;
-				cannot(file, error);
+				missed.push(cannot(file, error));
+				tell(missed.at(-1));
 			}
 		}
-		if (!there.length) return false;
-		if (!isWrong) tell("");
+		if (!there.length && !hasWhole) return false;
+		if (missed.length) sessionStorage.setItem(MISSED, missed.join("\n"));
+		else tell("");
 		return go(project, there);
 	} catch (error) {
 		tell(error.message);
