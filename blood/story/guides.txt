@@ -1,0 +1,7 @@
+A video that a narrator tells, all in one message.
+also: from a script
+== story.make
+A whole narrated video from its script: cuts, pictures on their words, captions, one loudness, music that stops while a real clip plays. All steps: guide script.
+"say" is what the voice says, word for word. "show": what is seen, one or a list, each later one with "when", words of that line. "clip": a real clip with its own sound.
+{"do":"story.make","voice":"vo","music":"calm","parts":[{"say":"They planned it.","show":["map",{"file":"phone","when":"planned"}]},{"clip":"meeting","from":52.3,"to":55}]}
+Sent again it changes its own clips; what a person changed stays. More: "captions":false, "colors":{"Ann":"#7ec8e3"}, "style", "start"; a part: "voice" (its own file), "whole":true (all of the picture).

@@ -1,0 +1,434 @@
+/// Reading the message: the parts of the story, the files they name, and everything that is wrong with them, told at once.
+namespace story
+
+/// Why a message can't be done: one line, with what to send instead.
+priv struct No { why: str }
+
+priv fn no(why: str) -> No { No { why: why.clone() } }
+
+priv const NO_SCENE: str = "There is no such scene. Leave \"scene\" out for the one that is open."
+priv const SAME: str = "Nothing changes: it is so already."
+priv const PARTS_FORM: str = "\"parts\" is what happens, in order: {\"parts\":[{\"say\":\"They planned it.\",\"show\":\"map.png\"},{\"clip\":\"meeting.mp4\",\"from\":52.3,\"to\":55}]}."
+priv const SHOW_FORM: str = "\"show\" is a file, or a list as [\"map.png\",{\"file\":\"phone.mp4\",\"when\":\"But one\"},{\"text\":\"3 DAYS\",\"when\":\"days\"}]"
+
+/// So many parts in one story.
+priv const MOST_PARTS: u64 = 300
+/// So many lines of what is wrong are told.
+priv const MOST_WRONGS: u64 = 12
+
+/// What is wrong, a line each. Nothing is placed while there is one.
+priv struct Wrongs { lines: Vec<str> = [] }
+
+priv fn tell(mut w: Wrongs, line: str) { w.lines.push(line.clone()) }
+
+priv fn told(w: Wrongs) -> No {
+    let some = w.lines.clone()
+    some.truncate(MOST_WRONGS)
+    let more = if w.lines.len() > MOST_WRONGS { " And ${w.lines.len() - MOST_WRONGS} more." } else { "" }
+    no("Nothing was placed. ${std.text.join(some, " ")}${more}")
+}
+
+/// A file of the project.
+priv struct File { id: str, name: str, kind: str, length: f64, width: f64, height: f64, silent: bool, missing: bool }
+
+/// Something seen while the narrator speaks: a file, a text over it, or only the place for a picture nobody has yet.
+priv struct Show {
+    file: Option<u64> = .None
+    text: str = ""
+    need: str = ""
+    /// The word of the line it comes on. Without one it comes with the part.
+    word: Option<u64> = .None
+    from: f64 = 0.0
+    long: Option<f64> = .None
+    whole: bool = false
+    area: Option<place.Area> = .None
+    style: str = ""
+}
+
+/// What somebody says in a real clip.
+priv struct Line { who: str, words: Vec<str> }
+
+/// One part: a line of the narrator, or a real clip.
+priv struct Part {
+    words: Vec<str> = []
+    /// The file its line is in, when it has one of its own.
+    voice: Option<u64> = .None
+    shows: Vec<Show> = []
+    clip: Option<u64> = .None
+    from: f64 = 0.0
+    to: f64 = 0.0
+    said: Vec<Line> = []
+    whole: bool = false
+    area: Option<place.Area> = .None
+}
+
+priv struct Music { file: u64, from: f64, louder: f64 }
+
+priv struct Story {
+    name: str
+    start: Option<f64>
+    voice: Option<u64>
+    music: Option<Music>
+    parts: Vec<Part>
+    captions: bool
+    style: str
+    count: Option<f64>
+    colors: Vec<(str, str)>
+    level: bool
+    over: bool
+}
+
+/// The names every message has, and what the server adds to this one.
+priv const EVERYWHERE: [str; 12] = ["v", "do", "mode", "scene", "over", "person", "media", "words", "library", "packs", "fonts", "measured"]
+
+/// A name of a line that means nothing there, so that a slip is not lost.
+priv fn check_names(n: std.json.DocNode, known: str, extra: bool, at: str, mut w: Wrongs) {
+    let names = std.text.split(known, " ")
+    let fields = n.fields()
+    while fields.next(n) is .Some(x) {
+        let key = x.key_str()
+        if names.contains(key) || (extra && EVERYWHERE.any({ one => one == key })) { continue }
+        tell(mut w, "${at}\"${key}\" means nothing here. Send one of: ${std.text.join(names, ", ")}.")
+    }
+}
+
+priv fn text_in(n: std.json.DocNode, key: str, at: str, mut w: Wrongs) -> str {
+    let read = try feature.text(n, key)
+    match move read {
+        .Ok(said) => said ?? "",
+        .Err(wrong) => { tell(mut w, "${at}${wrong.why}"); "" }
+    }
+}
+
+priv fn number_in(n: std.json.DocNode, key: str, at: str, mut w: Wrongs) -> Option<f64> {
+    let read = try feature.number(n, key)
+    match move read {
+        .Ok(x) => x,
+        .Err(wrong) => { tell(mut w, "${at}${wrong.why}"); .None }
+    }
+}
+
+priv fn flag_in(n: std.json.DocNode, key: str, at: str, mut w: Wrongs) -> Option<bool> {
+    let read = try feature.flag(n, key)
+    match move read {
+        .Ok(on) => on,
+        .Err(wrong) => { tell(mut w, "${at}${wrong.why}"); .None }
+    }
+}
+
+/// Seconds of a file: 0 or more.
+priv fn seconds_in(n: std.json.DocNode, key: str, at: str, mut w: Wrongs) -> Option<f64> {
+    let x = number_in(n, key, at, mut w) ?? return .None
+    if x >= 0.0 && x < 1000000.0 { return .Some(x) }
+    tell(mut w, "${at}\"${key}\" is a time in seconds, 0 or more, as \"${key}\":52.3.")
+    .None
+}
+
+priv fn area_in(n: std.json.DocNode, at: str, mut w: Wrongs) -> Option<place.Area> {
+    let read = try place.area_in(n)
+    match move read {
+        .Ok(area) => area,
+        .Err(wrong) => { tell(mut w, "${at}${wrong.why}"); .None }
+    }
+}
+
+/// The files of the project, as the server lists them in "media".
+priv fn files_in(ask: std.json.DocNode) -> Vec<File> {
+    let out: Vec<File> = []
+    let list = ask.get("media") ?? return out
+    if !list.is_array() { return out }
+    let nobody = Wrongs {}
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        if !n.is_object() { continue }
+        let id = text_in(n, "id", "", mut nobody)
+        if id.is_empty() { continue }
+        let read = File {
+            id: id.clone()
+            name: text_in(n, "name", "", mut nobody)
+            kind: text_in(n, "kind", "", mut nobody)
+            length: number_in(n, "length", "", mut nobody) ?? 0.0
+            width: number_in(n, "width", "", mut nobody) ?? 0.0
+            height: number_in(n, "height", "", mut nobody) ?? 0.0
+            silent: flag_in(n, "silent", "", mut nobody) ?? false
+            missing: flag_in(n, "missing", "", mut nobody) ?? false
+        }
+        out.push(move read)
+    }
+    out
+}
+
+/// The file somebody means: its id, its name, or its name without the ending, in any letters.
+priv fn file_named(files: Vec<File>, wanted: str) -> Option<u64> {
+    if files.find_index({ f => f.id == wanted }) is .Some(i) { return .Some(i) }
+    let low = wanted.trim().lower()
+    let from_folder = std.text.split(low.replace("\\", "/"), "/")
+    let last = from_folder[from_folder.len() - 1].clone()
+    if last.is_empty() { return .None }
+    if files.find_index({ f => f.name.lower() == last || f.id.lower() == last }) is .Some(i) { return .Some(i) }
+    files.find_index({ f => f.name.lower().starts_with("${last}.") })
+}
+
+/// The file a field names. `kinds` are what it can be there.
+priv fn file_for(files: Vec<File>, wanted: str, kinds: str, at: str, mut w: Wrongs) -> Option<u64> {
+    let i = file_named(files, wanted) ?? {
+        tell(mut w, "${at}There is no file ${feature.quoted(wanted)}. ${files_line(files, kinds)}")
+        return .None
+    }
+    let f = files[i]
+    if !std.text.split(kinds, " ").contains(f.kind) {
+        tell(mut w, "${at}\"${f.id}\" is of the kind \"${f.kind}\", and here goes one of the kind ${kinds.replace(" ", " or ")}.")
+        return .None
+    }
+    if f.missing {
+        tell(mut w, "${at}\"${f.id}\" is not where it was. Send media.found.")
+        return .None
+    }
+    .Some(i)
+}
+
+/// The files that fit, for who named one that is not there.
+priv fn files_line(files: Vec<File>, kinds: str) -> str {
+    let some: Vec<str> = []
+    let fit = std.text.split(kinds, " ")
+    let more: u64 = 0
+    for f in files {
+        if !fit.contains(f.kind) { continue }
+        if some.len() < 12 { some.push(f.id.clone()) } else { more += 1 }
+    }
+    if some.is_empty() { return "None is in the project yet: bring it in with media.add first." }
+    let rest = if more > 0 { " and ${more} more" } else { "" }
+    "Send one of: ${std.text.join(some, ", ")}${rest}. Or bring it in with media.add first."
+}
+
+/// The words of a line, each as it is written. A dash that stands alone is none.
+priv fn words_of_line(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for word in std.text.split_whitespace(text) { if !key_of(word).is_empty() { out.push(word.clone()) } }
+    out
+}
+
+/// A word as it is compared: its letters and figures, small. Empty for one that has none.
+priv fn key_of(word: str) -> str {
+    let out = ""
+    for c in word.chars() { if std.text.is_alphanumeric(c) { std.text.push_char(mut out, c) } }
+    out.lower()
+}
+
+priv fn keys_of(words: Vec<str>) -> Vec<str> { [key_of(word) for word in words] }
+
+/// The first `most` words, for a line that names them.
+priv fn short(words: Vec<str>, most: u64) -> str {
+    let some = words.clone()
+    some.truncate(most)
+    "${std.text.join(some, " ")}${if words.len() > most { "…" } else { "" }}"
+}
+
+/// Where the words `wanted` begin among `keys`, from the word `after` on.
+priv fn found_from(keys: Vec<str>, wanted: Vec<str>, after: u64) -> Option<u64> {
+    if wanted.is_empty() || after + wanted.len() > keys.len() { return .None }
+    for i in after..keys.len() - wanted.len() + 1 {
+        let same = true
+        for k in 0..wanted.len() { if keys[i + k] != wanted[k] { same = false } }
+        if same { return .Some(i) }
+    }
+    .None
+}
+
+/// One thing that is seen on a line. `least` is the word from which on it can come.
+priv fn read_show(n: std.json.DocNode, files: Vec<File>, words: Vec<str>, first: bool, least: u64, at: str, mut w: Wrongs) -> Option<Show> {
+    let out = Show {}
+    if n.as_str() is .Some(name) {
+        let wanted = name.clone()
+        out.file = file_for(files, wanted, "image video", at, mut w)
+        if !first { tell(mut w, "${at}\"${wanted}\" needs the word it comes on, as {\"file\":${feature.quoted(wanted)},\"when\":${feature.quoted(sample_word(words))}}.") }
+        return .Some(out)
+    }
+    if !n.is_object() {
+        tell(mut w, "${at}${SHOW_FORM}.")
+        return .None
+    }
+    check_names(n, "file text need when from duration whole area style", false, at, mut w)
+    let file = text_in(n, "file", at, mut w)
+    out.text = text_in(n, "text", at, mut w).trim()
+    out.need = text_in(n, "need", at, mut w).trim()
+    let kinds: u64 = (if file.is_empty() { 0 } else { 1 }) + (if out.text.is_empty() { 0 } else { 1 }) + (if out.need.is_empty() { 0 } else { 1 })
+    if kinds != 1 { tell(mut w, "${at}Each thing in \"show\" has one of \"file\", \"text\" (over the picture) or \"need\" (a picture nobody has yet).") }
+    if !file.is_empty() { out.file = file_for(files, file, "image video", at, mut w) }
+    out.from = seconds_in(n, "from", at, mut w) ?? 0.0
+    out.long = seconds_in(n, "duration", at, mut w)
+    if out.long.is_some() && out.text.is_empty() { tell(mut w, "${at}\"duration\" is for a text. A picture stays until the next one comes: leave it out.") } else if out.long is .Some(x) && x < 0.1 { tell(mut w, "${at}\"duration\" is how long the text stays, in seconds, as \"duration\":2.") }
+    out.whole = flag_in(n, "whole", at, mut w) ?? false
+    out.area = area_in(n, at, mut w)
+    out.style = text_in(n, "style", at, mut w)
+    let when = text_in(n, "when", at, mut w)
+    if when.trim().is_empty() {
+        if !first && out.text.is_empty() { tell(mut w, "${at}What comes after the first needs the word it comes on, as \"when\":${feature.quoted(sample_word(words))}.") }
+        return .Some(out)
+    }
+    let keys = keys_of(words)
+    let wanted = keys_of(words_of_line(when))
+    out.word = found_from(keys, wanted, least)
+    if out.word.is_none() {
+        let early = found_from(keys, wanted, 0).is_some()
+        let why = if early { "is said before the thing above it in the list. Put them in the order of the words" } else { "is not in this line, which says \"${short(words, 30)}\". Send words of it" }
+        tell(mut w, "${at}\"when\":${feature.quoted(when)} ${why}.")
+    }
+    .Some(out)
+}
+
+/// A word from the middle of the line, for a sample.
+priv fn sample_word(words: Vec<str>) -> str { if words.is_empty() { "word" } else { words[words.len() / 2].clone() } }
+
+/// What is seen on a line: a file, a thing, or a list of them.
+priv fn read_shows(n: std.json.DocNode, files: Vec<File>, words: Vec<str>, at: str, mut w: Wrongs) -> Vec<Show> {
+    let out: Vec<Show> = []
+    let least: u64 = 0
+    // The picture that comes with the line needs no word; every other one does.
+    let first = true
+    if n.is_array() {
+        let items = n.elems()
+        while items.next(n) is .Some(one) {
+            if read_show(one, files, words, first, least, at, mut w) is .Some(show) {
+                if show.text.is_empty() { first = false }
+                if show.word is .Some(k) { least = k }
+                out.push(show.clone())
+            }
+        }
+    } else if read_show(n, files, words, true, 0, at, mut w) is .Some(show) { out.push(show.clone()) }
+    out
+}
+
+/// What is said in a real clip, and by whom.
+priv fn read_said(n: std.json.DocNode, at: str, mut w: Wrongs) -> Vec<Line> {
+    let form = "\"said\" is what is heard in the clip, and by whom: [{\"who\":\"Ann\",\"says\":\"we go tonight\"}]"
+    let out: Vec<Line> = []
+    if n.as_str() is .Some(text) {
+        out.push(Line { who: "", words: words_of_line(text) })
+        return out
+    }
+    if !n.is_array() {
+        tell(mut w, "${at}${form}.")
+        return out
+    }
+    let items = n.elems()
+    while items.next(n) is .Some(one) {
+        if !one.is_object() {
+            tell(mut w, "${at}${form}.")
+            continue
+        }
+        check_names(one, "who says", false, at, mut w)
+        let words = words_of_line(text_in(one, "says", at, mut w))
+        if words.is_empty() { tell(mut w, "${at}${form}.") } else { out.push(Line { who: text_in(one, "who", at, mut w).trim(), words }) }
+    }
+    out
+}
+
+priv fn read_part(n: std.json.DocNode, files: Vec<File>, number: u64, mut w: Wrongs) -> Part {
+    let at = "Part $number: "
+    let out = Part {}
+    if !n.is_object() {
+        tell(mut w, "${at}${PARTS_FORM}")
+        return out
+    }
+    let says = text_in(n, "say", at, mut w)
+    let clip = text_in(n, "clip", at, mut w)
+    if says.trim().is_empty() == clip.trim().is_empty() {
+        tell(mut w, "${at}A part has either \"say\", the line of the narrator, or \"clip\", a video that plays with its own sound.")
+        return out
+    }
+    if !clip.is_empty() {
+        check_names(n, "clip from to said whole area", false, at, mut w)
+        out.clip = file_for(files, clip, "video", at, mut w)
+        out.from = seconds_in(n, "from", at, mut w) ?? 0.0
+        let length = if out.clip is .Some(i) { files[i].length } else { 0.0 }
+        out.to = seconds_in(n, "to", at, mut w) ?? length
+        if out.clip.is_some() && out.to <= out.from { tell(mut w, "${at}\"from\" and \"to\" are where the clip begins and ends in its file, in seconds, as \"from\":52.3,\"to\":55.") } else if out.clip.is_some() && length > 0.0 && out.from >= length { tell(mut w, "${at}${feature.quoted(clip)} is only ${num(length)} s long. Send a smaller \"from\".") }
+        if length > 0.0 { out.to = std.f64.min(out.to, length) }
+        if n.get("said") is .Some(said) { if !said.is_null() { out.said = read_said(said, at, mut w) } }
+        out.whole = flag_in(n, "whole", at, mut w) ?? false
+        out.area = area_in(n, at, mut w)
+        return out
+    }
+    check_names(n, "say show voice", false, at, mut w)
+    out.words = words_of_line(says)
+    if out.words.is_empty() { tell(mut w, "${at}\"say\" has no words. Send the line as it is spoken.") }
+    let voice = text_in(n, "voice", at, mut w)
+    if !voice.is_empty() { out.voice = file_for(files, voice, "audio video", at, mut w) }
+    if n.get("show") is .Some(seen) { if !seen.is_null() { out.shows = read_shows(seen, files, out.words, at, mut w) } }
+    out
+}
+
+/// The music: a file, or {"file","from","louder"}.
+priv fn read_music(n: std.json.DocNode, files: Vec<File>, mut w: Wrongs) -> Option<Music> {
+    if n.as_str() is .Some(name) {
+        let file = file_for(files, name, "audio video", "Music: ", mut w) ?? return .None
+        return .Some(Music { file, from: 0.0, louder: 0.0 })
+    }
+    if !n.is_object() {
+        tell(mut w, "\"music\" is a file, as \"music\":\"calm.mp3\", or {\"file\":\"calm.mp3\",\"from\":12,\"louder\":-3}.")
+        return .None
+    }
+    check_names(n, "file from louder", false, "Music: ", mut w)
+    let from = seconds_in(n, "from", "Music: ", mut w) ?? 0.0
+    let louder = number_in(n, "louder", "Music: ", mut w) ?? 0.0
+    if !(louder >= -40.0 && louder <= 40.0) { tell(mut w, "Music: \"louder\" is how many dB more or less than usual, from -40 to 40.") }
+    let file = file_for(files, text_in(n, "file", "Music: ", mut w), "audio video", "Music: ", mut w) ?? return .None
+    .Some(Music { file, from, louder })
+}
+
+priv fn read_story(ask: std.json.DocNode, files: Vec<File>, mut w: Wrongs) -> Story fails { No } {
+    if !ask.is_object() { fail no(PARTS_FORM) }
+    check_names(ask, "name voice music parts start captions style count colors level", true, "", mut w)
+    let name = text_in(ask, "name", "", mut w).trim()
+    let out = Story {
+        name: if name.is_empty() { "story" } else { name }
+        start: seconds_in(ask, "start", "", mut w)
+        voice: .None
+        music: .None
+        parts: []
+        captions: flag_in(ask, "captions", "", mut w) ?? true
+        style: text_in(ask, "style", "", mut w)
+        count: number_in(ask, "count", "", mut w)
+        colors: []
+        level: flag_in(ask, "level", "", mut w) ?? true
+        over: flag_in(ask, "over", "", mut w) ?? false
+    }
+    let voice = text_in(ask, "voice", "", mut w)
+    if !voice.is_empty() { out.voice = file_for(files, voice, "audio video", "Voice: ", mut w) }
+    if ask.get("music") is .Some(music) { if !music.is_null() { out.music = read_music(music, files, mut w) } }
+    if ask.get("colors") is .Some(colors) {
+        if colors.is_object() {
+            let fields = colors.fields()
+            while fields.next(colors) is .Some(x) { if x.value.as_str() is .Some(color) { out.colors.push((x.key_str().lower(), color.clone())) } }
+        } else if !colors.is_null() { tell(mut w, "\"colors\" gives a speaker a color, as {\"colors\":{\"Ann\":\"#7ec8e3\"}}.") }
+    }
+    let parts = ask.get("parts") ?? fail no(PARTS_FORM)
+    if !parts.is_array() || parts.len() == 0 { fail no(PARTS_FORM) }
+    if parts.len() > MOST_PARTS { fail no("A story has at most ${MOST_PARTS} parts. Send the rest as another one, with another \"name\".") }
+    let items = parts.elems()
+    let number: u64 = 0
+    while items.next(parts) is .Some(n) {
+        number += 1
+        out.parts.push(read_part(n, files, number, mut w))
+    }
+    number = 0
+    for part in out.parts {
+        number += 1
+        if part.words.is_empty() || part.voice.is_some() || !voice.is_empty() { continue }
+        tell(mut w, "Part $number is spoken, and there is no recording of it. Send \"voice\", the file with the narrator, as {\"voice\":\"vo.wav\"}, or \"voice\" in each part.")
+        break
+    }
+    out
+}
+
+/// A number with at most three places after the point.
+priv fn num(x: f64) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, x, 3)
+    out
+}
+
+priv fn sec(t: tempo.Time) -> str { num(t.to_seconds()) }
+
+priv fn list_json(ids: Vec<str>) -> str { "[${std.text.join([feature.quoted(id) for id in ids], ",")}]" }

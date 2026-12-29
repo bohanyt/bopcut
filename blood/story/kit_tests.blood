@@ -1,0 +1,112 @@
+/// What the tests of this package share: files and what is said in them, sending a message as the server does, and
+/// looking at the timeline in a line for each track.
+namespace story
+
+priv const FILES: str = r#"[{"id":"vo","name":"vo.wav","kind":"audio","length":60},{"id":"map","name":"map.png","kind":"image","width":1600,"height":900},{"id":"phone","name":"Phone.mp4","kind":"video","length":20,"width":1920,"height":1080},{"id":"meeting","name":"meeting.mp4","kind":"video","length":120,"width":1920,"height":1080},{"id":"calm","name":"calm.mp3","kind":"audio","length":90},{"id":"quiet","name":"quiet.mp4","kind":"video","length":30,"width":1920,"height":1080,"silent":true}]"#
+
+/// Words that follow each other from `from` on, one every 0.4 s, each 0.3 s long: `["they",3,3.3],["planned",3.4,3.7]`.
+priv fn words_from(from: f64, line: str) -> str {
+    let out: Vec<str> = []
+    let t = from
+    for word in std.text.split_whitespace(line) {
+        out.push("[${feature.quoted(word)},${num(t)},${num(t + 0.3)}]")
+        t += 0.4
+    }
+    std.text.join(out, ",")
+}
+
+/// The narrator says something else first, breaks off a take, and says the line again.
+priv fn all_words() -> str {
+    let vo = std.text.join([words_from(1.0, "so okay"), words_from(3.0, "they planned it um"), words_from(6.0, "they planned it for weeks but one of them talked"), words_from(15.0, "nobody came")], ",")
+    "{\"vo\":[${vo}],\"meeting\":[${words_from(52.6, "we go tonight")}]}"
+}
+
+priv const HEIST: str = r#""voice":"vo.wav","music":"calm.mp3","parts":[{"say":"They planned it for weeks. But one of them talked.","show":["map.png",{"text":"WEEKS","when":"weeks"},{"file":"phone.mp4","when":"But one"}]},{"clip":"meeting.mp4","from":52.3,"to":55,"said":[{"who":"Ann","says":"We go tonight!"}]},{"say":"Nobody came.","show":{"need":"an empty street"}}]"#
+
+priv fn empty() -> project.Client {
+    project.Client.alone(project.Project {
+        metadata: project.Metadata { id: "p" }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1920.0, height: 1080.0 } }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks { main: project.Track { id: "main", name: "Pictures", kind: .Video } } }]
+    })
+}
+
+/// A message with the files and the words, as the server fills it in.
+priv fn filled(fields: str, more: str) -> str { "{${fields},\"media\":${FILES},\"words\":${all_words()}${more}}" }
+
+priv fn reply_of(p: project.Project, line: str) -> feature.Reply {
+    let doc = std.json.Doc.parse(line) catch { _bad => return .Unknown }
+    call("make", doc.root(), "", p)
+}
+
+/// Sends the story and does what `core` does with the answer: "ok" and the values, or the line of a refusal. Nobody
+/// measures the loudness.
+priv fn send(mut c: project.Client, fields: str) -> str { send_with(mut c, fields, ",\"measured\":{}") }
+
+priv fn send_with(mut c: project.Client, fields: str, more: str) -> str {
+    let reply = reply_of(c.project, filled(fields, more))
+    match move reply {
+        .Does { label, edits, values } => match try c.run(label, move edits, .Strict) {
+            .Ok(_) => "ok ${values}",
+            .Err(why) => "project: ${why.message()}",
+        },
+        .Says { values, .. } => values,
+        .Refuses { why } => why,
+        .Unknown => "unknown",
+    }
+}
+
+/// What a person did, or somebody else.
+priv fn by_hand(mut c: project.Client, move edits: Vec<project.Edit>) -> str {
+    match try c.run("By hand", move edits, .Strict) {
+        .Ok(_) => "ok",
+        .Err(why) => why.message(),
+    }
+}
+
+/// The tracks from top to bottom, the clips of each in the order of time, as "Name: 0-4.3 vo@5.88 | 7-8.1 vo@14.88". Those with captions are left out.
+priv fn seen(p: project.Project) -> str {
+    let out: Vec<str> = []
+    let s = p.scenes[0]
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        let line: Vec<str> = []
+        let clips = t.clips.clone()
+        clips.sort_by({ a, b => a.start.cmp(b.start) })
+        for c in clips { if !(c.content is .Text(.Some(_))) { line.push(clip_line(c)) } }
+        if !line.is_empty() { out.push("${t.name}: ${std.text.join(line, " | ")}") }
+    }
+    std.text.join(out, "\n")
+}
+
+priv fn clip_line(c: project.Clip) -> str {
+    let what = match c.content {
+        .Video(id) | .Image(id) | .Sound(id) => "${id}",
+        .Text(_) => "\"${c.params.text("content") ?? ""}\"",
+        _ => "?",
+    }
+    let from = if c.content is .Video(_) | .Sound(_) { "@${sec(c.trim_start)}" } else { "" }
+    let speed = if c.retime is .Some(r) { " x${num(r.rate)}" } else { "" }
+    "${sec(c.start)}-${sec(c.end())} ${what}${from}${speed}"
+}
+
+/// The captions in the order of time: "0.1-1.2 #ffd60a We go tonight!".
+priv fn captions_of(p: project.Project) -> Vec<str> {
+    let s = p.scenes[0]
+    let found: Vec<project.Clip> = []
+    for place in s.clips_where({ c => c.content is .Text(.Some(_)) }) { if s.clip_at(place) is .Some(c) { found.push(c.to_owned()) } }
+    found.sort_by({ a, b => a.start.cmp(b.start) })
+    ["${sec(c.start)}-${sec(c.end())} ${c.params.text("color") ?? "-"} ${c.params.text("content") ?? ""}" for c in found]
+}
+
+priv fn number_of(p: project.Project, id: str, key: str) -> str {
+    let c = p.scenes[0].clip(id) ?? return "no clip"
+    if c.params.number(key) is .Some(x) { num(x) } else { "-" }
+}
+
+priv fn is_on(p: project.Project, id: str, key: str) -> bool {
+    let c = p.scenes[0].clip(id) ?? return false
+    c.params.flag(key) ?? false
+}
+
+priv fn set(id: str, move change: project.ClipChange) -> project.Edit { project.Edit.set_clip("s", id, move change) }

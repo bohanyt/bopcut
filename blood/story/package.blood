@@ -1,0 +1,7 @@
+/// A video from its script: a voice, what is seen on which word, and the real clips that play in between. One message
+/// makes all of it, and sent again it makes its own part again. `README.md` says how.
+Package {
+    name: "story"
+    caps: []
+    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }, Dep { name: "picture" }, Dep { name: "animation" }, Dep { name: "place" }, Dep { name: "text" }]
+}
