@@ -83,16 +83,17 @@ test("its small picture and the day it was changed come along", TIME, async (t) 
 	const { data, id } = await present(t);
 	const original = `${data}/projects/${id}`;
 	const then = new Date("2025-03-04T05:06:07.000Z");
-	await writeFile(`${original}/thumbnail`, smallWebp(320, 180));
+	const picture = smallWebp(320, 180, { more: 2000 });
+	await writeFile(`${original}/thumbnail`, picture);
 	await utimes(`${original}/project.json`, then, then);
 	const root = await tempRoot(t);
 	await takeOver(await examine({ data, id, root, makeHost }), { root, facts });
 	const [one] = await named(root, [id]);
 	assert.deepEqual([one.name, one.changed, one.picture], ['A day: "one"', then.toISOString(), 0]);
-	assert.deepEqual(await readFile(`${root}/${id}/picture-0.webp`), smallWebp(320, 180));
+	assert.deepEqual(await readFile(`${root}/${id}/picture-0.webp`), picture);
 	assert.equal((await examine({ data, id, root, makeHost })).here, "same");
-	// One that is none stays there, and the project comes all the same.
-	for (const [i, bytes] of [smallWebp(320, 180).subarray(0, 30), Buffer.from("no picture ".repeat(9)), Buffer.alloc(3e6), Buffer.alloc(0)].entries()) {
+	// One that is none stays there, and so does one of a single colour. The project comes all the same.
+	for (const [i, bytes] of [picture.subarray(0, 30), smallWebp(320, 180), Buffer.from("no picture ".repeat(9)), Buffer.alloc(3e6), Buffer.alloc(0)].entries()) {
 		await writeFile(`${original}/thumbnail`, bytes);
 		const other = await tempRoot(t);
 		await takeOver(await examine({ data, id, root: other, makeHost }), { root: other, facts });
@@ -177,7 +178,7 @@ test("the file the other editor saves of a project opens here", TIME, async (t) 
 	const { data, id, file } = await present(t);
 	const root = (await tempRoot(t)).replaceAll("\\", "/");
 	const folder = `${data}/projects/${id}`;
-	await writeFile(`${folder}/thumbnail`, smallWebp(180, 320));
+	await writeFile(`${folder}/thumbnail`, smallWebp(180, 320, { more: 2000 }));
 	assert.deepEqual(await unpacked(await saved(folder, id), { root, makeHost, facts }), { id, name: 'A day: "one"', media: 1, missing: [] });
 	assert.deepEqual(await readdir(root), [id]);
 	assert.deepEqual((await readdir(`${root}/${id}`)).sort(), ["kept", "media", "owner.json", "picture-0.webp", "project.json", "words"]);

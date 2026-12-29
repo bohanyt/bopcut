@@ -191,6 +191,28 @@ export default async function (first, check, { steps }) {
 		return said.join(" / ");
 	});
 
+	await check("the pictures of its timeline are at hand for a video that is late", async () => {
+		const near = (seconds) =>
+			tab.evaluate(async (seconds) => {
+				const { nearestTo } = await import("./media.js");
+				const found = nearestTo("v1", seconds);
+				if (!found) return null;
+				const canvas = new OffscreenCanvas(1, 1).getContext("2d");
+				canvas.drawImage(found.image, 0, 0, 1, 1);
+				return { seconds: found.seconds, color: [...canvas.getImageData(0, 0, 1, 1).data.slice(0, 3)] };
+			}, seconds);
+		let [start, end] = [null, null];
+		for (let tries = 0; tries < 60; tries++) {
+			[start, end] = [await near(1.4), await near(5.4)];
+			if (start?.seconds < 2 && end?.seconds > 5) break;
+			await page.wait(250);
+		}
+		if (!(start?.seconds < 2 && end?.seconds > 5)) throw Error(`at hand: ${JSON.stringify([start, end])}`);
+		sameColor(start.color, [255, 0, 0], "near 1.4 s", 40);
+		sameColor(end.color, [0, 0, 255], "near 5.4 s", 40);
+		return `${start.seconds} s and ${end.seconds} s`;
+	});
+
 	await check("a text stands in it, and goes with its clip", async () => {
 		await page.seek(5000);
 		sameColor(await seen("words"), [0, 0, 255], "beside the text", 24);

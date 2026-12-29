@@ -131,6 +131,17 @@ test("a cutout is asked for with the picture of its layer, and stands with the e
 	assert.equal(cut.left.sources, 1);
 });
 
+test("a source that is blurred already is drawn once where it stands still, and at every look where it moves", () => {
+	const settings = { get: (name, rest) => rest, has: () => false, all: () => ({}) };
+	const look = { x: 0, y: 0, turn: 0, scaleX: 1, scaleY: 1, opacity: 1, effects: [], masks: [] };
+	const layer = { source: "model", name: "cube", width: 300, height: 300, blend: "normal", look, motion: [{ ...look, x: 1 }, { ...look, x: 2 }], settings };
+	const read = { width: 640, height: 360, isSpace: false, background: null, items: [{ kind: "layer", layer }] };
+	const looksWith = (blur) => new Join({ layer: () => ({ image: "cube", blur }) }).frame(read).items[0].layer.looks.map((one) => one.x);
+	assert.deepEqual(looksWith(undefined), [0, 1, 2]);
+	assert.deepEqual(looksWith([{ image: "blurred" }]), [0]);
+	assert.deepEqual(looksWith([{ image: "first" }, { image: "second" }]), [0, 1, 2]);
+});
+
 test("a layer without a picture is left out, and counted", () => {
 	const [memory, at] = inMemory(all[0].cells);
 	const none = new Join({ layer: () => null, picture: () => null });

@@ -24,12 +24,13 @@ export function smallPng(width, height, color = [60, 90, 140]) {
 	]);
 }
 
-export function smallWebp(width, height, { lossless = true } = {}) {
+/** `more` bytes that say nothing make it as large as a picture of something. */
+export function smallWebp(width, height, { lossless = true, more = 0 } = {}) {
 	const size = Buffer.alloc(4);
 	if (lossless) size.writeUInt32LE((((height - 1) << 14) | (width - 1)) >>> 0);
 	else size.writeUInt16LE(width), size.writeUInt16LE(height, 2);
 	const data = Buffer.concat([lossless ? Buffer.from([0x2f]) : Buffer.from([0x10, 0, 0, 0x9d, 0x01, 0x2a]), size, Buffer.alloc(lossless ? 15 : 10)]);
-	const inside = Buffer.concat([word("WEBP"), word(lossless ? "VP8L" : "VP8 "), four(data.length, true), data]);
+	const inside = Buffer.concat([word("WEBP"), word(lossless ? "VP8L" : "VP8 "), four(data.length, true), data, ...(more ? [word("EXIF"), four(more, true), Buffer.alloc(more)] : [])]);
 	return Buffer.concat([word("RIFF"), four(inside.length, true), inside]);
 }
 

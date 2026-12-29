@@ -180,13 +180,21 @@ async function aboutFiles(folder) {
 	return out;
 }
 
-/** The small picture the other editor keeps of a project: a file without an ending. Null when there is none that is sound. */
+/** Under so many bytes for each of its points a picture is of one colour. */
+const ONE_COLOUR = 0.02;
+
+/**
+ * The small picture the other editor keeps of a project: a file without an ending. Null when there is none that is
+ * sound, and when it is of one colour, as those are of a project that was only ever made by an agent: without one the
+ * editor draws its own.
+ */
 async function thumbnailIn(folder) {
 	const path = `${folder}/thumbnail`;
 	const about = await stat(path).catch(() => null);
 	if (!about?.isFile() || about.size > LARGEST_PICTURE) return null;
 	const bytes = await readFile(path).catch(() => null);
-	return bytes && pictureOf(bytes) ? bytes : null;
+	const { width, height } = (bytes && pictureOf(bytes)) ?? {};
+	return bytes?.length >= width * height * ONE_COLOUR ? bytes : null;
 }
 
 /** What of a project stays in the other editor: `["3 earlier versions", …]`. */

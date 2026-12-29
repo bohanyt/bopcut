@@ -12,6 +12,9 @@ import { Reader } from "../frame/read.js";
 import { Drawer } from "../gpu/drawer.js";
 import { Join } from "./join.js";
 
+/** A layer as it is. */
+const WHOLE = { x: 0, y: 0, turn: 0, scaleX: 1, scaleY: 1, opacity: 1, effects: [], masks: [] };
+
 export class Player {
 	#reader = new Reader();
 	#join;
@@ -88,6 +91,19 @@ export class Player {
 	flat(read, within, scale, keep) {
 		const layer = this.#join.one(read, within);
 		return layer ? this.drawer.flat(layer, within.width, within.height, scale, keep) : null;
+	}
+
+	/**
+	 * A small copy of what a source shows, `most` pixels on its longer side, that stays on the card: a source again, with
+	 * a texture for the caller. Hand it in as `keep` the next time and its texture is used again. To be called between
+	 * two pictures, for a source that was drawn: then it costs one small pass.
+	 */
+	small({ image, slot, version }, most, keep = null) {
+		const [width, height] = [image.displayWidth ?? image.videoWidth ?? image.width, image.displayHeight ?? image.videoHeight ?? image.height];
+		if (!(width > 0 && height > 0)) return null;
+		const share = Math.min(1, most / Math.max(width, height));
+		const size = [width, height].map((side) => Math.max(1, Math.round(side * share)));
+		return this.drawer.flat({ source: { image, slot, version }, size, kind: undefined, looks: [WHOLE] }, ...size, 1, keep);
 	}
 
 	/** The frame at `at` of `memory` as `{ width, height, data }`: RGBA of 8 bits, not multiplied by the opacity. */

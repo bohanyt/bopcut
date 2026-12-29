@@ -1,5 +1,6 @@
 // The projects of this page's server, for the page of projects: each opens, is saved as one file, or is deleted
 // (server/projects-http.js). A page that came from no such server has none.
+import { lengthOf, shapeOf } from "./project-facts.js";
 import { openId, projectsAddress, sharedSeat } from "./projects.js";
 import { sign } from "./signs.js";
 import { say } from "./words.js";
@@ -22,17 +23,6 @@ export async function serverProjects() {
 
 /** How wide and high the room of a picture is, in points: a project stands in it in its own shape. */
 const ROOM = [72, 44];
-/** Shapes that have a name people know. */
-const SHAPES = [[16, 9], [9, 16], [1, 1], [4, 5], [5, 4], [4, 3], [3, 4], [2, 3], [3, 2], [21, 9]];
-
-const shapeOf = (width, height) => SHAPES.find(([a, b]) => Math.abs(width / height / (a / b) - 1) < 0.005)?.join(":") ?? `${width} × ${height}`;
-
-/** Minutes and seconds, with the hours before them when there are any. */
-export function lengthOf(seconds) {
-	const whole = Math.round(seconds);
-	const parts = [Math.floor(whole / 60) % 60, whole % 60].map((part) => String(part).padStart(2, "0"));
-	return whole < 3600 ? parts.join(":").replace(/^0/, "") : [Math.floor(whole / 3600), ...parts].join(":");
-}
 
 /** The picture of a project, or a quiet field of its shape. It says nothing that the line does not. */
 function pictureOf(address, { width, height, picture }) {

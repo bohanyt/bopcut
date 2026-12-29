@@ -21,8 +21,11 @@ priv fn goes(path: str, from: f64, to: f64) -> str {
 }
 
 /// How many moments the motion blur of a clip in a space has halfway through its keyframes, and `key` at the first and the last.
-priv fn moments_said(kind: str, more: str, key: str) -> (u64, f64, f64) fails { project.Damage } {
-    let p = project_of(scene_of("s", "", track_of("t", clip_of("it", kind, 0, 240000, more), false), ",\"space\":\"3d\""))?
+priv fn moments_said(kind: str, more: str, key: str) -> (u64, f64, f64) fails { project.Damage } { moments_in(",\"space\":\"3d\"", kind, more, key)? }
+
+/// The same in a scene that is flat, or whatever `space` makes of it.
+priv fn moments_in(space: str, kind: str, more: str, key: str) -> (u64, f64, f64) fails { project.Damage } {
+    let p = project_of(scene_of("s", "", track_of("t", clip_of("it", kind, 0, 240000, more), false), space))?
     let media = Media {}
     media.by_id.insert("street", MediaFacts { is_model: true })
     let .Some(frame) = frame_at(p, "s", tempo.Time { ticks: 120000 }, media) else { return (0, 0.0, 0.0) }
@@ -45,6 +48,26 @@ test "motion blur follows a camera and a model by their settings too, and does n
     assert n == 0
     let (n, first, last) = moments_said("image", ",\"mediaId\":\"street\",\"params\":{\"motionBlur\":true,\"modelAnimation\":\"still\"}${goes("rotationY", 0.0, 720.0)}", "rotationY")?
     assert n > 1 && first < 360.0 && last > 360.0
+}
+
+test "motion blur follows a model and a text in 3D on a flat canvas as well, and the camera of a model alone" {
+    let street = ",\"mediaId\":\"street\",\"params\":{\"motionBlur\":true,\"modelAnimation\":\"still\"}"
+    let (n, first, last) = moments_in("", "image", "$street${goes("rotationY", 0.0, 720.0)}", "rotationY")?
+    assert n > 1 && first < 360.0 && last > 360.0
+    let (n, first, last) = moments_in("", "image", "$street${goes("cameraOrbit", 0.0, 720.0)}", "cameraOrbit")?
+    assert n > 1 && first < 360.0 && last > 360.0
+    let (n, _, _) = moments_said("image", "$street${goes("cameraOrbit", 0.0, 720.0)}", "cameraOrbit")?
+    assert n == 0
+    let (n, _, _) = moments_in("", "image", "$street${goes("modelScale", 1.0, 40.0)}", "modelScale")?
+    assert n > 1
+    let (n, _, _) = moments_in("", "image", street, "rotationY")?
+    assert n == 0
+    let (n, _, _) = moments_in("", "image", ",\"mediaId\":\"street\",\"params\":{\"motionBlur\":true}", "rotationY")?
+    assert n == 16
+    let (n, _, _) = moments_in("", "text", ",\"params\":{\"content\":\"ab\",\"text3d.enabled\":true,\"motionBlur\":true}${goes("rotationY", 0.0, 720.0)}", "rotationY")?
+    assert n > 1
+    let (n, _, _) = moments_in("", "text", ",\"params\":{\"content\":\"ab\",\"motionBlur\":true}${goes("rotationY", 0.0, 720.0)}", "rotationY")?
+    assert n == 0
 }
 
 test "a ground is dry until somebody makes it wet" {

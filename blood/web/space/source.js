@@ -18,6 +18,10 @@ const MOST_FLAT = 8192;
 const LADDER = 2 ** 0.25;
 /** A flat clip near the camera is drawn larger, up to so many times, so that it stays sharp. */
 const LARGEST = 4;
+/** A model alone that turns while the shutter is open is drawn at so many moments at most. */
+const MOMENTS = 32;
+/** Where it goes from place to place meanwhile as well, they make so many pictures, each the mean of its share. */
+const PARTS = 8;
 /** A graphics card that is lost this often is not asked again. */
 const TRIES = 3;
 
@@ -36,6 +40,8 @@ export class Space3d {
 	#device = null;
 	#flats;
 	#shelf = new Shelf((entry) => entry.answer.texture?.destroy());
+	/** Where the pictures of a motion blur are drawn, one after the other, on their way to the card. */
+	#sheet = null;
 	/** Models by the name of their file, and pictures whose points a space needs. */
 	#files = new Map();
 	/** Goes up with each frame. */
@@ -94,7 +100,8 @@ export class Space3d {
 
 	/**
 	 * The picture of a layer that stands alone: `{ texture, size }`, `size` in pixels of the frame. Nothing while its file
-	 * is on its way. `scale`: pixels that are drawn for one pixel of the frame.
+	 * is on its way. `scale`: pixels that are drawn for one pixel of the frame. With a motion blur `blur` has the pictures
+	 * of it, one after the other, where they differ, or the only one where the layer stays in its place.
 	 */
 	layer(layer, frame, scale = 1) {
 		if (this.#pictures.has(layer)) return this.#pictures.get(layer);
@@ -106,14 +113,48 @@ export class Space3d {
 		const sharp = Math.min(LADDER ** Math.ceil(Math.log(seen) / Math.log(LADDER) - 1e-9), MOST / Math.max(...size));
 		const [width, height] = size.map((side) => Math.max(1, Math.round(side * sharp)));
 		const clock = animationClock(settings, layer.seconds ?? 0);
-		const key = JSON.stringify([nth, width, height, sharp, momentsOf(model, settings, clock), settings]);
-		return this.#answer(`model ${layer.clip}`, key, (entry) => {
-			entry.canvas ??= new OffscreenCanvas(width, height);
-			const isDrawn = this.#drawn(name, isModel(layer) ? "This 3D model" : "This text", () => this.#painter.draw(model, settings, clock, { width, height, sharp, canvas: entry.canvas }));
-			if (!isDrawn) return null;
-			this.drawn.models++;
-			return { canvas: entry.canvas, size };
+		const picture = (turns = null) => {
+			const key = JSON.stringify([nth, width, height, sharp, turns ? turns.map(({ key }) => key) : momentsOf(model, settings, clock), settings]);
+			return this.#answer(`model ${layer.clip}`, key, (entry) => {
+				const canvas = turns ? (this.#sheet ??= new OffscreenCanvas(width, height)) : (entry.canvas ??= new OffscreenCanvas(width, height));
+				const isDrawn = this.#drawn(name, isModel(layer) ? "This 3D model" : "This text", () => this.#painter.draw(model, settings, clock, { width, height, sharp, canvas, turns }));
+				if (!isDrawn) return null;
+				this.drawn.models += turns?.length ?? 1;
+				return { canvas, size };
+			});
+		};
+		const { stays, parts } = this.#blurOf(layer, model, settings);
+		if (!parts) {
+			const only = picture();
+			return only && stays ? { ...only, blur: [only] } : only;
+		}
+		const blur = parts.map(picture);
+		return blur.every(Boolean) ? { ...blur[0], blur } : null;
+	}
+
+	/**
+	 * What a motion blur needs of a model alone: whether it `stays` in its place meanwhile, and the moments it is drawn at,
+	 * in `parts` that make one picture each; null when it looks the same all the time.
+	 */
+	#blurOf({ motion }, model, settings) {
+		if (!motion?.some((look) => look.settings.size > 0)) return { stays: false, parts: null };
+		const placed = ({ x, y, turn, scaleX, scaleY, opacity, effects, masks }) => JSON.stringify([x, y, turn, scaleX, scaleY, opacity, effects.map((each) => [each.kind, each.settings.all()]), masks.map((each) => [each.kind, each.mode, each.settings.all()])]);
+		const place = placed(motion[0]);
+		const stays = motion.every((look) => placed(look) === place);
+		const turns = motion.map((look) => {
+			const turn = this.#turnOf(look, settings);
+			return { ...turn, key: JSON.stringify([turn.said, momentsOf(model, turn.settings, turn.clock)]) };
 		});
+		if (turns.every(({ key }) => key === turns[0].key)) return { stays, parts: null };
+		const count = stays ? 1 : Math.min(PARTS, turns.length);
+		// The looks from one of these to the next show one picture, as the drawer shares them out.
+		const begins = (part) => Math.ceil((part * turns.length) / count - 0.5);
+		const parts = Array.from({ length: count }, (_, part) => {
+			const own = turns.slice(begins(part), begins(part + 1));
+			const most = Math.min(own.length, MOMENTS / count);
+			return Array.from({ length: most }, (_, i) => own[Math.floor(((i + 0.5) * own.length) / most)]);
+		});
+		return { stays, parts };
 	}
 
 	/** The model a layer shows, or none while its file is on its way: `{ model, nth, settings, name }`. */
@@ -307,6 +348,7 @@ export class Space3d {
 	/** Lets go of the models, the textures and the graphics card. */
 	close() {
 		this.#isClosed = true;
+		this.#sheet = null;
 		this.#files.clear();
 		this.#pointed.clear();
 		this.#shelf.clear();
