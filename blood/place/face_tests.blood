@@ -85,7 +85,7 @@ test "while the face is nowhere the picture stands still, and jumps to where it 
     let c = alone()
     let way = nose_rows(5.0, 41) { t => if t < 0.95 { (0.3, 0.5) } else if t < 1.95 { (-1.0, 0.0) } else { (0.7, 0.5) } }
     let said = send(mut c, "face", "{\"clip\":\"clip\",\"alone\":true,\"person\":true,\"lang\":\"en\",\"path\":[${way}]}")
-    assert said.contains(r#""lost":[[0.933,2]],"lostShare":0.267"#) && said.contains("\"told\":\"The face isn't seen in 27% of this clip. The picture stands still there.\"")
+    assert said.contains(r#""lost":[[0.933,2]],"lostShare":0.267"#) && said.contains("\"told\":\"The face isn't seen in 27% of this clip. The picture stands still there. Where another shot begins, split the clip and click the nose again.\"")
     for t in [0.5f64, 1.0, 1.9] { assert abs(spot(c, "clip", (0.3, 0.5), t).0) < 0.1 }
     for t in [2.0f64, 3.0] { assert abs(spot(c, "clip", (0.7, 0.5), t).0) < 0.1 }
     // One look without it is nothing.
@@ -114,6 +114,13 @@ test "the pieces of a clip go along with one zoom, but for those that are locked
     // One of another size is another picture.
     let d = with_params("next", [("transform.scaleX", 0.5), ("transform.scaleY", 0.5)])
     assert send(mut d, "face", line).starts_with(r#"{"clip":"clip","keys":2,"#)
+    // One in which this face is nowhere is another shot: what it got from a click of its own stays.
+    let h = alone()
+    assert send(mut h, "face", "{\"clip\":\"next\",\"alone\":true,\"path\":[${way}]}").starts_with(r#"{"clip":"next","#)
+    let own = where_is(h, "next", 6.0)
+    let first = nose_rows(0.0, 91) { t => if t < 4.95 { (-1.0, 0.0) } else { (0.6, 0.5) } }
+    let shot = send(mut h, "face", "{\"clip\":\"clip\",\"person\":true,\"path\":[${first}]}")
+    assert shot.contains(r#""clip":"clip","#) && shot.contains(r#""skipped":["next"]"#) && where_is(h, "next", 6.0) == own
     // One that is cropped otherwise would show an empty bar on the same way.
     let g = alone()
     assert send(mut g, "crop", r#"{"clip":"next","left":0.3}"#).starts_with("{")

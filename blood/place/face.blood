@@ -13,6 +13,8 @@ priv const MOSTLY: f64 = 0.95
 priv const LOOK: f64 = 0.15
 /// Of the part of the picture that may show: a nose that goes this far from one look to the next is at another place.
 priv const JUMP: f64 = 0.12
+/// From this share of the time on without the face it is likely that the recording shows another shot there.
+priv const SHOT: f64 = 0.2
 /// How far around each look the way is made calm, in seconds.
 priv const CALM: f64 = 0.07
 
@@ -73,6 +75,10 @@ priv fn face(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
 
     let noses = calmed(noses_in(ask, stage.within)?)
     let grid = p.settings.fps.grid()
+    // Another piece in which this face is nowhere is another shot: it stays as it is, with a face of its own maybe.
+    let seen: Vec<str> = []
+    for id in ids { if id == c.id || looks_of(known_clip(w, id), stage, noses, grid).any({ x => x.is_seen }) { seen.push(id.clone()) } else { skipped.push(id.clone()) } }
+    ids = move seen
     let ways: Vec<Vec<Look>> = [looks_of(known_clip(w, id), stage, noses, grid) for id in ids]
     let zoom = face_zoom(stage, ways)
     let new: Vec<project.Clip> = []
@@ -104,7 +110,7 @@ priv fn face(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     if share >= 0.005 {
         let much = animation.num(std.f64.max(std.f64.round(share * 100.0), 1.0))
         let is_id = animation.field_text(ask, "lang")? == .Some("id")
-        v.text("told", if is_id { "Mukanya tidak terlihat di ${much}% klip ini. Di situ gambarnya diam." } else { "The face isn't seen in ${much}% of this clip. The picture stands still there." })
+        v.text("told", if is_id { "Mukanya tidak terlihat di ${much}% klip ini. Di situ gambarnya diam.${if share >= SHOT { " Kalau gambarnya ganti, potong di situ dan klik hidungnya lagi." } else { "" }}" } else { "The face isn't seen in ${much}% of this clip. The picture stands still there.${if share >= SHOT { " Where another shot begins, split the clip and click the nose again." } else { "" }}" })
     }
     animation.step(ask, p, "Follow the face", changes(w, new), v)?
 }
