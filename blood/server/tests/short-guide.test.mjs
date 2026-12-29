@@ -39,7 +39,11 @@ test("the guide of a short is a list that runs from its first line to its last",
 	await writeFile(`${folder}/song.mp3`, "a song");
 	const rooms = makeRooms(root);
 	const outside = new Outside({ root });
-	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe }) });
+	const still = async (_path, _seconds, to) => {
+		await writeFile(to, "a picture");
+		return true;
+	};
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe, still }) });
 	t.after(async () => {
 		await agents.close();
 		await rooms.close();
@@ -55,7 +59,7 @@ test("the guide of a short is a list that runs from its first line to its last",
 	}
 	const read = (await agents.tool("read")).text;
 	t.diagnostic(read);
-	assert.match(read, /take video 0-6 of take-1 from 95 scale [\d.]+ fills the frame/);
+	assert.match(read, /take-1 video 0-0\.5 of take-1 from 95 scale [\d.]+ fills the frame \| a1 image 0\.5-2\.5 of [^|]+ fills the frame \| a2 video 2\.5-8 of take-1 from 95\.5 /);
 	assert.match(read, /song audio 0-23\.5 of song/);
 	const check = await agents.tool("check");
 	assert.equal(check.problems, 0, check.text);

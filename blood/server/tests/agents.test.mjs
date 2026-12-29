@@ -778,6 +778,7 @@ test("a time can be a word that a caption has", TIME, async (t) => {
 	// In one step, with captions that the same list makes.
 	const one = await agents.tool("do", { one: true, ops: [{ do: "new", name: "One", shape: "tall" }, ...list.slice(1), { do: "split", clip: "s-1", at: "easy" }] }, "agent");
 	assert.equal(one.ok, true, one.text);
-	assert.match((await agents.tool("read", {}, "agent")).text, /s-1 video 0-1 of rec from 4/);
-	assert.match((await agents.tool("do", { ops: [{ do: "split", clip: "s-1", at: "dragon" }] }, "agent")).text, /^1 split: "at": No caption says "dragon"\. They say: so easy game over/);
+	const { project } = one;
+	assert.match((await agents.tool("read", { project }, "agent")).text, /s-1 video 0-1 of rec from 4/);
+	assert.match((await agents.tool("do", { project, ops: [{ do: "split", clip: "s-1", at: "dragon" }] }, "agent")).text, /^1 split: "at": No caption says "dragon"\. They say: so easy game over/);
 });
