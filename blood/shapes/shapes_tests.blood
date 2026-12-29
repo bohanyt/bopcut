@@ -442,7 +442,8 @@ test "a thing that the frame cuts off: the warning has the message that shows it
     let said = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.85,0.1,0.1,0.08]}"#)
     let doc = std.json.Doc.parse(said) catch { _bad => return assert false }
     let read = feature.texts(doc.root(), "warnings") catch { _wrong => return assert false }
-    assert (read ?? []) == [r#"That part of "take" is outside of the frame. Send {"do":"place.set","clip":"take","x":-1017} to show it, or {"do":"scenes.fill","on":false} to show the whole picture."#]
+    let texts: Vec<str> = read ?? []
+    assert texts == [r#"That part of "take" is outside of the frame. Send {"do":"place.set","clip":"take","x":-1017} to show it, or {"do":"scenes.fill","on":false} to show the whole picture."#]
     for (across, thing, to) in [
         (3.16, r#""area":[0.85,0.1,0.1,0.08]"#, r#""x":-1017"#),
         (3.16, r#""area":[0.02,0.5,0.1,0.08]"#, r#""x":1119"#),
