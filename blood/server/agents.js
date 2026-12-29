@@ -107,6 +107,8 @@ const HEARS = new Set(["typing", "covered", "beats", "loud", "picture", "plate",
 const ONLY_KNOWN = new Set(["moments.press", "moments.typed"]);
 /** The picture that was taken out of a video for an operation. */
 const STILL = Symbol("still");
+/** The moment that picture is of: which file, and the second of it. */
+const HELD = Symbol("held");
 /**
  * What is brought in as one kind and kept as another. A GIF as a video has a length, so it can be trimmed and played
  * slower. A phone's photo becomes a JPEG, which every browser shows. A photo with real light becomes the picture a 3D
@@ -876,9 +878,7 @@ export class Agents {
 			for (const op of asked) {
 				const ready = await this.#prepare(seat, project, op, until);
 				// What comes after a file that is not there yet is not run, so nothing more is fetched for it.
-				// The captions a time is taken from may come with this list: then it is found at its turn.
-				const timed = one ? this.#timed(seat, ready) : ready;
-				ops.push(one ? await this.#withTemplate(seat, project, await this.#frozen(seat, project, timed[REFUSED] ? ready : timed)) : ready);
+				ops.push(one ? await this.#withTemplate(seat, project, ready) : ready);
 				if (ready?.[REFUSED]) break;
 			}
 			const late = await this.#runAll(place, project, ops, one, results, label, until);
@@ -910,14 +910,37 @@ export class Agents {
 				tells.length = 0;
 				seat.begin(typeof label === "string" && label.trim() ? label.trim().slice(0, 80) : "Agent's edits");
 				let asks = null;
+				let holds = null;
 				for (const [i, raw] of ready.entries()) {
 					const op = this.#timed(seat, raw);
+					// The picture of a freeze is that of the moment as the list has it here, by a clip it may have made itself.
+					const moment = this.#held(seat, project, op);
+					if (moment && !(raw[HELD]?.media === moment.media && raw[HELD].second === moment.second)) {
+						holds = { i, moment };
+						break;
+					}
 					const result = this.#send(seat, project, op, true);
 					if (result.ok && op?.[SHEET]) result.image = op[SHEET];
 					// The text with what the operations before this one did.
 					if (result.ok && result.got.needs) asks = { i, op, got: result.got, text: seat.host.save().text };
 					results.push(result);
 					if (!result.ok || asks) break;
+				}
+				if (holds) {
+					seat.cancel();
+					results.length = start;
+					const { i, moment } = holds;
+					const round = (rounds.get(i) ?? 0) + 1;
+					rounds.set(i, round);
+					const { [STILL]: old, [HELD]: _held, ...raw } = ready[i];
+					if (old) {
+						delete raw.image;
+						this.#send(seat, project, { do: "media.remove", media: old }, false);
+					}
+					// The others keep what was brought for them.
+					ops[i] = ready[i] = round > 3 ? { do: raw.do, [REFUSED]: "The moment to hold changes each time it is looked up. Send freeze alone." } : await this.#pictured(seat, project, raw, moment);
+					attempt -= 1;
+					continue;
 				}
 				if (asks) {
 					// Nobody waits inside of one step: all of it is taken back, and done again with what was missing.
@@ -962,8 +985,9 @@ export class Agents {
 		}
 		for (let i = 0; i < ops.length; i += 1) {
 			// The clip may be one that an operation before this made.
-			ops[i] = await this.#withTemplate(seat, project, await this.#frozen(seat, project, this.#timed(seat, ops[i])));
-			const op = ops[i];
+			const raw = ops[i];
+			ops[i] = await this.#withTemplate(seat, project, await this.#frozen(seat, project, this.#timed(seat, raw)));
+			let op = ops[i];
 			let result;
 			let late = false;
 			for (let attempt = 1; ; attempt += 1) {
@@ -988,6 +1012,11 @@ export class Agents {
 				if (attempt >= this.tries) {
 					result = byLog(answered.refused, result.do);
 					break;
+				}
+				// Another writer may have moved the word that says when.
+				if (Object.keys(raw).some((key) => typeof op[key] === "number" && typeof raw[key] !== "number")) {
+					if (op[STILL]) this.#send(seat, project, { do: "media.remove", media: op[STILL] }, false);
+					ops[i] = op = await this.#withTemplate(seat, project, await this.#frozen(seat, project, this.#timed(seat, raw)));
 				}
 				this.again += 1;
 			}
@@ -1707,14 +1736,23 @@ export class Agents {
 
 	/** An operation `freeze` without a picture gets one, taken out of the video at that moment. */
 	async #frozen(seat, project, op) {
-		if (!/^(agent\.)?freeze$/.test(String(op?.do)) || op.image !== undefined || typeof op.clip !== "string" || typeof op.at !== "number") return op;
+		const moment = this.#held(seat, project, op);
+		return moment ? this.#pictured(seat, project, op, moment) : op;
+	}
+
+	/** The moment of a video whose picture `freeze` holds, or null: no freeze, one with a picture, or one that says itself what is wrong. */
+	#held(seat, project, op) {
+		if (!/^(agent\.)?freeze$/.test(String(op?.do)) || (op.image !== undefined && !op[HELD]) || typeof op.clip !== "string" || typeof op.at !== "number") return null;
 		const of = seat.message("media.of", { clip: op.clip, at: op.at, ...(op.scene !== undefined && { scene: op.scene }) });
 		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => of.ok && one.id === of.got.media);
 		// No such clip, a picture, or a moment outside the clip: `freeze` says so itself.
-		if (file?.kind !== "video" || of.got.second === undefined) return op;
+		return file?.kind !== "video" || of.got.second === undefined ? null : { media: of.got.media, second: of.got.second };
+	}
+
+	async #pictured(seat, project, op, moment) {
 		try {
-			const { got } = await this.#still(seat, project, of.got.media, of.got.second);
-			return { ...op, image: got.media, [STILL]: got.media };
+			const { got } = await this.#still(seat, project, moment.media, moment.second);
+			return { ...op, image: got.media, [STILL]: got.media, [HELD]: moment };
 		} catch (error) {
 			if (error?.name !== "Refusal") throw error;
 			return { do: op.do, [REFUSED]: error.message };

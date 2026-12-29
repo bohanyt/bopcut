@@ -202,4 +202,13 @@ test "on the main track without gaps a clip that gets longer moves those after i
     let held = s.clone()
     held.tracks.main.clips[2].locked = true
     assert trim_end(held, closing(.Main), mut fresh(), ["a"], sec(1.0))?.is_empty()
+    // The room there is it takes, and the clip behind that stays.
+    held.tracks.main.clips[1].start = sec(2.5)
+    held.tracks.main.clips[1].duration = sec(1.0)
+    assert look(after(held, trim_end(held, closing(.Main), mut fresh(), ["a"], sec(1.0))?)?).starts_with("video v: c 0-6\nmain m: a 0-2.5 +3, b 2.5-3.5")
+    // An agent does not move what a person put where it is.
+    let theirs = s.clone()
+    theirs.tracks.main.clips[1].agent_id = .Some("agent")
+    theirs.tracks.main.clips[1].human_fields = .Some(["start"])
+    assert trim_end(theirs, How { by: .Agent, ..closing(.Main) }, mut fresh(), ["a"], sec(1.0))?.is_empty()
 }

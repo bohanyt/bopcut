@@ -337,8 +337,9 @@ priv fn place_parts(ask: std.json.DocNode, body: [u8], p: project.Project) -> fe
         let to = if n.at(1) is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
         if !(from >= 0.0 && to > from) || !to.is_finite() { return feature.refuses(form) }
         i += 1
-        let long = if rate > 0.0 { (to - from) / rate } else { to - from }
-        let one = Part { from: tempo.Time.seconds(from), duration: tempo.Time.seconds(long), id: if name.is_empty() { "" } else { "${name}-${i}" }, start: next }
+        // Rounded down, so that it does not play past the end of the file.
+        let long = std.f64.floor(tempo.Time.seconds(to).sub(tempo.Time.seconds(from)).ticks.to_f64() / (if rate > 0.0 { rate } else { 1.0 }))
+        let one = Part { from: tempo.Time.seconds(from), duration: tempo.Time { ticks: long.to_i64() }, id: if name.is_empty() { "" } else { "${name}-${i}" }, start: next }
         match place_one(ask, body, work, .Some(one))? {
             .Does { edits, .. } => {
                 let again = edits.clone()
@@ -371,10 +372,10 @@ priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
 priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: Option<Part>) -> feature.Reply fails { feature.Wrong } {
     let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
     if feature.text(ask, "clip")? is .Some(there) { return feature.refuses("\"place\" puts in a new clip. For \"${there}\", which is there, send speed (\"rate\"), freeze, trim, move, transform or place.set.") }
-    let asked = if part is .Some(one) { .Some(one.duration) } else { time_of(ask, "duration")? }
+    let asked: Option<tempo.Time> = if part is .Some(one) { .Some(one.duration) } else { time_of(ask, "duration")? }
     let duration = asked ?? rest_of_file(ask)? ?? return feature.refuses("\"duration\" is missing. Send how long the clip plays, in seconds, as {\"duration\":4.5}.")
     if duration <= tempo.Time.ZERO { return feature.refuses("\"duration\" has to be above 0, in seconds, as {\"duration\":4.5}.") }
-    let sent_start = if part is .Some(one) { one.start } else { time_of(ask, "start")? }
+    let sent_start: Option<tempo.Time> = if part is .Some(one) { one.start } else { time_of(ask, "start")? }
     let start = sent_start ?? tempo.Time.ZERO
     let from = if part is .Some(one) { one.from } else { time_of(ask, "from")? ?? tempo.Time.ZERO }
     let rate = feature.number(ask, "rate")? ?? 1.0
@@ -567,7 +568,9 @@ priv fn trim(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         // It stops where its file begins, and at the clip before it.
         if to < c.start && c.start.sub(to) >= how.fps.grid().frame() && start_after(c, edits).sub(to) >= how.fps.grid().frame() {
             let now = start_after(c, edits)
-            let why = if timeline.media_time(c, c.start).sub(c.start.sub(now)) <= how.fps.grid().frame() && c.source_duration.is_some() { "its file begins there" } else { "another clip is before it" }
+            let before = timeline.Speed.of(c.retime).time_between(tempo.Time.ZERO, c.trim_start)
+            let is_all = c.source_duration.is_some() && before.sub(c.start.sub(now)) < how.fps.grid().frame()
+            let why = if is_all { "its file begins there" } else if now == tempo.Time.ZERO { "nothing plays before that" } else { "another clip is before it" }
             if edits.is_empty() { return feature.refuses("\"${id}\" can't start before ${sec(now)} s: ${why}.") }
             v.text("note", "It starts at ${sec(now)} s, not at ${sec(to)} s: ${why}.")
         }
@@ -577,8 +580,10 @@ priv fn trim(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let edits = timeline.trim_end(s, how, mut ids, [id.clone()], to.sub(c.end())) catch { why => return refused(why, s) }
     let now = end_after(c, edits)
     if to.sub(now) >= how.fps.grid().frame() {
+        let played = timeline.Speed.of(c.retime).media_after(c.trim_start, now.sub(c.start))
+        let is_all = if c.source_duration is .Some(length) { length.sub(played) < how.fps.grid().frame() } else { false }
         let next = [x.id.clone() for x in clips_beside(s, id) if x.start >= c.end() && x.start.sub(now) < how.fps.grid().frame()]
-        let why = if next.is_empty() { "its file has no more" } else { "\"${next[0]}\" starts there" }
+        let why = if is_all || next.is_empty() { "its file has no more" } else { "\"${next[0]}\" starts there" }
         if edits.is_empty() { return feature.refuses("\"${id}\" can't end after ${sec(now)} s: ${why}.") }
         v.text("note", "It ends at ${sec(now)} s, not at ${sec(to)} s: ${why}.")
     }
