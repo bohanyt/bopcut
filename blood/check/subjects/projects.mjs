@@ -174,6 +174,7 @@ export default async function (page, check, { steps }) {
 	});
 	await check("the whole line opens a project, its buttons are reached with the keys, and the question keeps its height", async () => {
 		const line = mine(LONG);
+		const remove = ["Delete", LONG].join(": ");
 		equal(await line.evaluate((one) => {
 			const { left, right, top } = one.querySelector(".picture").getBoundingClientRect();
 			return document.elementFromPoint((left + right) / 2, top + 20).localName;
@@ -184,13 +185,13 @@ export default async function (page, check, { steps }) {
 		equal(await at(), `Save as a file: ${LONG}`, "after the name");
 		await page.look("list-keys");
 		await tab.keyboard.press("Tab");
-		equal(await at(), `Delete: ${LONG}`, "after that");
+		equal(await at(), remove, "after that");
 		await tab.keyboard.press("Enter");
 		equal(await at(), "Keep", "what the question offers first");
 		equal(await tab.evaluate(() => document.activeElement.closest("li").getBoundingClientRect().height), 56, "the height of the line with the question");
 		await page.look("list-question");
 		await tab.keyboard.press("Enter");
-		equal(await at(), `Delete: ${LONG}`, "after Keep");
+		equal(await at(), remove, "after Keep");
 		await page.key("Escape");
 	});
 	await check("the list looks right in every style, in both languages and in a narrow window", async () => {

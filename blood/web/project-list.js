@@ -58,7 +58,7 @@ export function projectLine(project, { side, gone, fails }) {
 	const { id, name, changed, seconds, width, height } = project;
 	const address = `${projectsAddress()}/${encodeURIComponent(id)}`;
 	const isOpen = sharedSeat() && id === openId();
-	const when = new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium", timeStyle: "short" });
+	const when = (how) => new Intl.DateTimeFormat(document.documentElement.lang, how).format(new Date(changed));
 	const link = make("a", { href: `?shared=${encodeURIComponent(id)}`, className: "label", textContent: name });
 	if (isOpen) link.ariaCurrent = "page";
 	const button = (drawn, label, does) => {
@@ -76,7 +76,8 @@ export function projectLine(project, { side, gone, fails }) {
 	const facts = make("span", { className: "facts" });
 	if (seconds > 0) facts.append(make("span", { textContent: lengthOf(seconds) }));
 	if (width > 0 && height > 0) facts.append(make("span", { textContent: shapeOf(width, height) }));
-	if (changed) facts.append(make("time", { dateTime: changed, textContent: when.format(new Date(changed)) }));
+	// The hour goes where there is little room.
+	if (changed) facts.append(make("time", { dateTime: changed }, when({ dateStyle: "medium" }), make("span", { className: "hour", textContent: when({ timeStyle: "short" }) })));
 	const line = make("li", { className: "project" }, pictureOf(address, project), make("span", { className: "about" }, link, facts), ...(side ? [make("span", { className: "side", textContent: side })] : []), tools);
 	if (isOpen) return line;
 

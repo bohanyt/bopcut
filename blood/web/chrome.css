@@ -505,6 +505,13 @@ body:has(:is(#trimmer, #halves):not([hidden])) #handles { visibility: hidden; }
 :is(#projects, #storage) li button.bad:not(.signed, .key):hover { background: #c8443c; }
 :is(#projects, #storage) li .tools { display: flex; flex: none; }
 :is(#projects, #storage) li .tools { z-index: 1; }
+:is(#projects, #storage) li.project > button { margin-inline-end: var(--gap); }
+:is(#projects, #storage) li.project > button.bad:not(.signed, .key) { margin-inline-start: 0; }
+/* Beside a size, or in a narrow window, the day is enough. */
+#storage li.project .hour { display: none; }
+@media (max-width: 480px) {
+	li.project .hour { display: none; }
+}
 /* A project: its picture, and its name over what is known of it. The whole line opens it. */
 :is(#projects, #storage) li.project { min-height: 56px; }
 li.project .picture { display: grid; flex: none; place-items: center; width: 72px; height: 44px; margin-inline-start: calc(var(--dialog-pad) - var(--gap)); }
@@ -515,7 +522,8 @@ li.project .about { display: flex; flex: 1; flex-direction: column; min-width: 0
 :is(#projects, #storage) li.project .about .label { flex: none; padding: 2px 0; }
 li.project a::after { content: ""; position: absolute; inset: 0; }
 li.project .facts { overflow: hidden; color: var(--quiet); font-size: var(--quiet-text); font-weight: 400; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
-li.project .facts > :not(:first-child)::before { content: "·"; margin: 0 0.45em; }
+li.project:is(:hover, :focus-within) .facts { color: inherit; opacity: 0.8; }
+li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; margin: 0 0.45em; }
 @media (hover: hover) {
 	#projects li:not(:hover, :focus-within) .tools { opacity: 0; }
 }

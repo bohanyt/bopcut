@@ -118,7 +118,7 @@ export default async function (first, check, { steps }) {
 		const visit = async (does) => {
 			const guest = await first.another({ film: true, project: null });
 			const sent = [];
-			guest.tab.on("request", (request) => request.url().includes("/picture") && sent.push(request.method()));
+			guest.tab.on("request", (request) => /\/projects\/[^/]+\/picture/.test(request.url()) && sent.push(request.method()));
 			equal(await guest.tab.evaluate((id) => editor.openShared(id), other), true, "opened");
 			await guest.settle();
 			await guest.until(() => "left" in (editor.picture() ?? {}), "the drawer", 30000);
