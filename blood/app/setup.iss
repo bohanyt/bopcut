@@ -20,7 +20,6 @@
 ; Another name than the present editor's, whose shortcut would be written over.
 #define Name "bopcut-next"
 #define Node "{app}\app\node.exe"
-#define Start """{app}\app\blood\app\start.js"""
 
 [Setup]
 AppId={{B0C7A1E2-5D43-4E0B-9C57-3E1F6A2D8B94}
@@ -107,11 +106,11 @@ Type: filesandordirs; Name: "{app}\app"; Check: IsOurs
 Source: "{#Packed}\bopcut-next\app\*"; DestDir: "{app}\app"; Flags: recursesubdirs ignoreversion
 
 [Icons]
-Name: "{autoprograms}\{#Name}"; Filename: "{#Node}"; Parameters: "{#Start}"; WorkingDir: "{app}"; IconFilename: "{app}\app\blood\app\bopcut.ico"; Flags: runminimized
-Name: "{autodesktop}\{#Name}"; Filename: "{#Node}"; Parameters: "{#Start}"; WorkingDir: "{app}"; IconFilename: "{app}\app\blood\app\bopcut.ico"; Flags: runminimized; Check: WantsIcon
+Name: "{autoprograms}\{#Name}"; Filename: "{#Node}"; Parameters: """{app}\app\blood\app\start.js"""; WorkingDir: "{app}"; IconFilename: "{app}\app\blood\app\bopcut.ico"; Flags: runminimized
+Name: "{autodesktop}\{#Name}"; Filename: "{#Node}"; Parameters: """{app}\app\blood\app\start.js"""; WorkingDir: "{app}"; IconFilename: "{app}\app\blood\app\bopcut.ico"; Flags: runminimized; Check: WantsIcon
 
 [Run]
-Filename: "{#Node}"; Parameters: "{#Start}"; WorkingDir: "{app}"; Description: "{cm:Open}"; Flags: postinstall nowait skipifsilent runhidden
+Filename: "{#Node}"; Parameters: """{app}\app\blood\app\start.js"""; WorkingDir: "{app}"; Description: "{cm:Open}"; Flags: postinstall nowait skipifsilent runhidden
 
 [Code]
 const
@@ -146,7 +145,7 @@ var
 	Answer: Integer;
 begin
 	if FileExists(ExpandConstant('{app}\app\blood\app\start.js')) then
-		Exec(ExpandConstant('{#Node}'), ExpandConstant('{#Start} --stop'), '', SW_HIDE, ewWaitUntilTerminated, Answer);
+		Exec(ExpandConstant('{#Node}'), ExpandConstant('"{app}\app\blood\app\start.js" --stop'), '', SW_HIDE, ewWaitUntilTerminated, Answer);
 end;
 
 function HasTool(Name: String): Boolean;
@@ -309,12 +308,12 @@ begin
 	FindClose(Found);
 end;
 
-function IsAsked(Word: String): Boolean;
+function IsAsked(Asked: String): Boolean;
 var
 	I: Integer;
 begin
 	Result := False;
-	for I := 1 to ParamCount do if CompareText(ParamStr(I), Word) = 0 then Result := True;
+	for I := 1 to ParamCount do if CompareText(ParamStr(I), Asked) = 0 then Result := True;
 end;
 
 procedure RemoveData;
