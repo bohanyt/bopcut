@@ -1,4 +1,5 @@
 // Looks into a picture, video, sound or table of colors the user dropped.
+import { fontIn, isFont } from "./font-names.js";
 import { lengthOf, openVideo } from "./frames.js";
 
 /** A picture stays on the timeline this long, in seconds. */
@@ -18,6 +19,7 @@ export async function openFile(file) {
 		if (!/^\s*LUT_[13]D_SIZE\s+\d+/im.test(await file.text())) throw Error("it has no table of colors");
 		return { id: crypto.randomUUID(), name: file.name, what: "lut", url: URL.createObjectURL(file) };
 	}
+	if (isFont(file)) return { id: crypto.randomUUID(), name: file.name, what: "font", font: await fontIn(file), url: URL.createObjectURL(file) };
 	if (/\.glb$/i.test(file.name)) return { id: crypto.randomUUID(), name: file.name, what: "model", url: URL.createObjectURL(file) };
 	if (!["image", "video", "audio"].includes(kind))
 		throw Error("this kind of file is not supported");

@@ -145,11 +145,13 @@ export default async function (_, check) {
 			await page.wait(400);
 		}
 	});
-	await check("the first page has the project now, and says where it is", async () => {
-		await tab.evaluate(() => editor.here.settled());
+	await check("the first page has the project now with its picture, and says where it is", async () => {
+		// The picture is drawn when nobody has touched the page for ten seconds.
+		await tab.waitForFunction(() => editor.here.picture.has().then((n) => n !== null), null, { timeout: 40000, polling: 1000 });
 		await tab.goto(site.first);
 		await tab.locator("li a").waitFor();
 		equal((await tab.locator("#where").textContent()).startsWith("Your projects are only in this browser, on this device."), true, "where they are");
+		await page.until(() => document.querySelector("li img")?.naturalWidth > 0, "its picture");
 		await page.look("list");
 		await tab.locator("li a").click();
 		await inEditor(2);
@@ -172,6 +174,34 @@ export default async function (_, check) {
 		await tab.locator("#new").click();
 		await inEditor(0);
 		equal((await tab.evaluate(() => editor.here.list())).length, 2, "projects before anything is done in it");
+	});
+	await check("fonts come in under the name they have, and are there after a reload", async () => {
+		const folder = "/usr/share/fonts";
+		const found = fs.readdirSync(folder, { recursive: true }).find((name) => /LiberationSans-BoldItalic\.ttf$/.test(name));
+		if (!found) throw Error(`no font to try in ${folder}`);
+		const faces = () => tab.evaluate(() => [...document.fonts].filter(({ family }) => /Liberation Sans|poster/.test(family)).map(({ family, weight, style }) => `${family.replaceAll('"', "")} ${weight} ${style}`).sort().join());
+		await page.press("Media", "#tabs");
+		const chooser = tab.waitForEvent("filechooser");
+		await page.press("Import", "#bin");
+		await (await chooser).setFiles([
+			{ name: "bold.ttf", mimeType: "font/ttf", buffer: fs.readFileSync(`${folder}/${found}`) },
+			{ name: "poster.woff2", mimeType: "font/woff2", buffer: fs.readFileSync(new URL("../../web/fonts/anton-400-latin.woff2", import.meta.url)) },
+			{ name: "bad.ttf", mimeType: "font/ttf", buffer: Buffer.from("this is no font at all") },
+		]);
+		await page.until(() => editor.texts().some(({ text }) => text === "Can't open bad.ttf: it is no font"), "why the third did not come");
+		equal(await tab.locator("#bin .tile .letters").count(), 2, "fonts in the bin");
+		// The name of a .woff2 can't be read here: it is that of the file.
+		equal(await faces(), "Liberation Sans 700 italic,poster 400 normal", "the fonts of the page");
+		await page.press("Text", "#tabs");
+		await page.press("Add title", "#bin");
+		await page.press("Media", "#tabs");
+		await tab.locator('#bin .tile[aria-label^="poster.woff2"]').dblclick();
+		await page.until(() => editor.projectText().includes('"fontFamily":"poster"'), "the font on the title");
+		await page.look("fonts");
+		await tab.evaluate(() => editor.here.settled());
+		await tab.reload();
+		await inEditor(1);
+		equal(await faces(), "Liberation Sans 700 italic,poster 400 normal", "the fonts after a reload");
 	});
 	await check("the first page looks right in both languages, wide and narrow", async () => {
 		for (const lang of ["en", "id"]) {

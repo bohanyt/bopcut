@@ -12,7 +12,7 @@ import { findAgain } from "./tile-menu.js";
 import { openTrimmer } from "./trimmer.js";
 import { say } from "./words.js";
 
-const TYPES = ["video/*", "audio/*", "image/*", ".cube", ".glb", ".json", ".bopcut"];
+const TYPES = ["video/*", "audio/*", "image/*", ".cube", ".glb", ".ttf", ".otf", ".woff", ".woff2", ".json", ".bopcut"];
 /** What stands on the tile of a file that has no length. */
 const CORNERS = { image: "", lut: "LUT", model: "3D", font: "FONT" };
 

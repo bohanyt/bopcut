@@ -1,9 +1,10 @@
-// The small picture of the open project, for the list of projects (server/picture.js keeps it). It is drawn when nobody
+// The small picture of the open project, for the list of projects. The server keeps it (server/picture.js), or without
+// one the browser (alone/keep.js). It is drawn when nobody
 // has touched the page for a while, and only of a project that changed since its last one. Nothing asks for it again
 // and again: a frame of the interface says that there may be something to do, and a page that rests draws none.
 import { frozenFilm, onFrame, report } from "./bridge.js";
 import { media } from "./media.js";
-import { openId, projectsAddress, sharedSeat } from "./projects.js";
+import { keptHere, openId, projectsAddress, sharedSeat } from "./projects.js";
 import { copiesRest } from "./small.js";
 
 /** Its longer side, in points, and the second of the film it shows; of a shorter film the middle. */
@@ -14,6 +15,22 @@ const REST = 10_000;
 const APART = 120_000;
 /** How often it waits for a preview that is still starting. */
 const TRIES = 6;
+
+const answerOf = async (address, how) => {
+	const answer = await fetch(address, how).then((response) => response.json());
+	if (!answer.ok) throw Error(answer.why);
+	return answer;
+};
+/** The server as who keeps the picture: `settled()`, `step()` of the project as it is now, `has()` the step of the picture it has or null, `keep(step, body)`. */
+const server = {
+	settled: () => sharedSeat().settled(),
+	step: () => sharedSeat()?.host.seen,
+	address: () => `${projectsAddress()}/${encodeURIComponent(openId())}/picture`,
+	has: async () => (await answerOf(`${server.address()}?about=1`, { cache: "no-store" })).step,
+	keep: (step, body) => answerOf(`${server.address()}?step=${step}`, { method: "PUT", body }),
+};
+/** Who keeps it, or null for a project that nobody keeps. */
+const keeps = () => (sharedSeat() ? server : (keptHere()?.picture ?? null));
 
 /** `view` is the preview: its `still` draws a film, and `draws` is missing where the browser can't. */
 export function keepProjectPicture(view) {
@@ -29,9 +46,9 @@ export function keepProjectPicture(view) {
 
 	const now = () => {
 		const { opened, revision } = report() ?? {};
-		return `${opened} ${revision} ${media.gone.length} ${sharedSeat() ? openId() : ""}`;
+		return `${opened} ${revision} ${media.gone.length} ${keeps() ? openId() : ""}`;
 	};
-	const isBusy = () => isHeld || document.hidden || !sharedSeat() || copiesRest() || !!report()?.playing;
+	const isBusy = () => isHeld || document.hidden || !keeps() || copiesRest() || !!report()?.playing;
 	const soon = () => {
 		if (timer || isWorking || (tries >= TRIES && !view.draws) || isBusy() || now() === known) return;
 		timer = setTimeout(look, Math.max(touched + REST, drawnAt + APART) - performance.now());
@@ -57,7 +74,7 @@ export function keepProjectPicture(view) {
 		isWorking = true;
 		try {
 			await media.coming;
-			await sharedSeat().settled();
+			await keeps().settled();
 			const seen = now();
 			const has = await draw(view, isBusy);
 			if (has === "drawn") drawnAt = performance.now();
@@ -86,14 +103,13 @@ export function keepProjectPicture(view) {
 	onFrame(see);
 }
 
-/** Draws the picture and sends it, when the server has none of the last step. Answers "drawn", "busy" when somebody came back, or "none". */
+/** Draws the picture and has it kept, when there is none of the last step. Answers "drawn", "busy" when somebody came back, or "none". */
 async function draw(view, isBusy) {
-	const address = `${projectsAddress()}/${encodeURIComponent(openId())}/picture`;
-	const has = await fetch(`${address}?about=1`, { cache: "no-store" }).then((response) => response.json());
-	if (!has.ok) throw Error(has.why);
-	const step = sharedSeat()?.host.seen;
+	const keeper = keeps();
+	const has = await keeper.has();
+	const step = keeper.step();
 	// With files missing the one that is there says more.
-	if (has.step === step || (has.step !== null && media.gone.length)) return "none";
+	if (has === step || (has !== null && media.gone.length)) return "none";
 	if (isBusy()) return "busy";
 	const film = await frozenFilm(media.facts());
 	try {
@@ -106,8 +122,7 @@ async function draw(view, isBusy) {
 		flat.getContext("2d", { alpha: false }).drawImage(picture, 0, 0);
 		picture.close();
 		const body = await flat.convertToBlob({ type: "image/webp", quality: 0.8 });
-		const kept = await fetch(`${address}?step=${step}`, { method: "PUT", body }).then((response) => response.json());
-		if (!kept.ok) throw Error(kept.why);
+		await keeper.keep(step, body);
 		return "drawn";
 	} finally {
 		film.close();

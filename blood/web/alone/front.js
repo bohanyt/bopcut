@@ -3,7 +3,7 @@
 import { openFile } from "../open-file.js";
 import { onlyInstalled, say } from "../words.js";
 import { ask, askToKeep, newId } from "./ask.js";
-import { whereTheyAre, whyNoProject, whyNot } from "./says.js";
+import { forList, whereTheyAre, whyNoProject, whyNot } from "./says.js";
 import { besideName } from "./store.js";
 
 const lang = () => document.documentElement.lang;
@@ -11,7 +11,7 @@ const lang = () => document.documentElement.lang;
 export const addressOf = (id) => `web/?${new URLSearchParams({ here: id })}`;
 
 /** The projects of this browser, the one changed last first. None when it keeps nothing. */
-export const projects = () => ask("list").then((all) => all.map((one) => ({ ...one, name: one.name && one.name !== "Untitled" ? one.name : say("Untitled", "Tanpa judul") })), () => []);
+export const projects = () => ask("list").then(forList, () => []);
 
 /** The words of the page that are others than with a server. */
 export async function dress() {

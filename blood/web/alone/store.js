@@ -3,6 +3,7 @@
 //
 //   projects/<id>/save-12        the project as it was saved the 12th time, whole, with what is known of its files
 //   projects/<id>/files/<file>   a video, picture, sound, 3D model or font, as it was brought in
+//   projects/<id>/picture-12     the small picture of the 12th save, for the list
 //   projects/<id>/beside/<name>  what came with a project file and is no use here, to go back into the next one
 //
 // A save is a new file every time: a sum of all that follows, a line that says what is in it, the list of the files and
@@ -20,6 +21,7 @@ const SUM = 65;
 const HEAD = 4096;
 const LINE_BREAK = 10;
 const SAVE = /^save-(\d{1,15})$/;
+const PICTURE = /^picture-(\d{1,15})$/;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -148,7 +150,7 @@ export class Store {
 		return found.sort((a, b) => b.n - a.n);
 	}
 
-	/** Every project, the one changed last first: `[{ id, name, changed, seconds, width, height, bytes, isOpen }]`. */
+	/** Every project, the one changed last first: `[{ id, name, changed, seconds, width, height, bytes, isOpen, picture }]`, `picture` a file or null. */
 	async list() {
 		const out = [];
 		for await (const [id, folder] of (await this.#projects()).entries()) {
@@ -160,7 +162,7 @@ export class Store {
 				continue;
 			}
 			const { changed, name, seconds, width, height } = save.head;
-			out.push({ id, name, changed, seconds, width, height, bytes: await sizeOf(folder), isOpen: this.#held.has(id) });
+			out.push({ id, name, changed, seconds, width, height, bytes: await sizeOf(folder), isOpen: this.#held.has(id), picture: (await (await pictureIn(folder))?.handle.getFile()) ?? null });
 		}
 		return out.sort((a, b) => (a.changed < b.changed ? 1 : a.changed > b.changed ? -1 : a.id < b.id ? -1 : 1));
 	}
@@ -308,6 +310,23 @@ export class Store {
 		});
 	}
 
+	/** The number of the save that its picture shows, or null. */
+	async pictureOf(id) {
+		return (await pictureIn(await (await this.#projects()).getDirectoryHandle(id)))?.n ?? null;
+	}
+
+	/** Keeps the picture of the save `n` of a project this page has taken, in place of the one before it. */
+	putPicture(id, n, blob) {
+		return this.#turn(id, async () => {
+			this.#mine(id);
+			const folder = await (await this.#projects()).getDirectoryHandle(id);
+			const before = await pictureIn(folder);
+			if (before?.n === n) return;
+			await write(folder, `picture-${n}`, (access) => copy(blob, access, () => {}));
+			if (before) await folder.removeEntry(`picture-${before.n}`);
+		});
+	}
+
 	/**
 	 * Copies a file into a project this page has taken, a piece at a time. `tell(bytes)` hears how far it is. What is
 	 * not whole at the end is taken away again. `among`: "files", or "beside" for what the page has no use for.
@@ -361,6 +380,16 @@ async function readSave(file, { end, files }) {
 	const rest = bytes.subarray(SUM);
 	if ((await sumOf(rest)) !== decoder.decode(bytes.subarray(0, SUM - 1))) return null;
 	return { files: JSON.parse(decoder.decode(rest.subarray(end, end + files))), text: rest.slice(end + files) };
+}
+
+/** The newest picture in a folder, `{ n, handle }`, or null. */
+async function pictureIn(folder) {
+	let best = null;
+	for await (const [name, handle] of folder.entries()) {
+		const n = Number(PICTURE.exec(name)?.[1] ?? 0);
+		if (n > (best?.n ?? 0)) best = { n, handle };
+	}
+	return best;
 }
 
 /** Makes a file with `fill(access)` and brings it to the disk. A file that did not get whole is taken away. */

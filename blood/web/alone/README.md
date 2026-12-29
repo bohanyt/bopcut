@@ -38,6 +38,8 @@ With a server none of this is loaded. `main.js` asks two things: the address nam
 | Two tabs, a save that was cut off, a full browser, one that keeps nothing | the same |
 | Saving makes neither editing nor playing slower | the same: with and without, in turns in one browser |
 | What the page asks of the worker reaches the store as it was meant | `tests/worker.test.mjs` |
+| A new person on the website; fonts; the picture in the list | `check/subjects/visitor.mjs` |
+| A file of 1 GB: how long, what is said, and the browser dying before it is whole | `check/subjects/large.mjs` |
 | List, other name, delete that asks, file there and back, links | `check/subjects/kept-list.mjs` |
 | The file opens in the installed version, and its files open here | `tests/bundle.test.mjs` with `CORE_WASM`, and `kept-list` |
 
@@ -55,6 +57,11 @@ What needs the editor's own server says "… in the installed version" and start
 - A video that was still being copied then. The project has its place, and the page says which file to import again.
 - Everything, when the person clears the browser's data, when a private window closes, or when a browser that gave no promise clears up a full disk. The page can't stop that, and can't know whether its window is a private one: Chrome doesn't say. So the words are there for everybody, with the first file and beside the list.
 - Undo does not go back past a reload.
+
+## Fonts and pictures
+
+- **Fonts:** `web/font-names.js` reads family, weight and slant out of a .ttf, .otf or .woff; `server/tests/font-file.test.mjs` holds it to the server's reader. A .woff2 is packed in a way a page can't open: it goes by the name of its file, as an ordinary weight. The browser has to read the letters of each, or it does not come in.
+- **The picture of a project** is drawn as with a server (`web/project-picture.js`), once nobody has touched the page for ten seconds, and lies beside the saves as `picture-<save>`. When it can't be kept, nothing is said: the list shows an empty frame.
 
 ## A project as one file
 

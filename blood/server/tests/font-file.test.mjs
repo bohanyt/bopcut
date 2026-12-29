@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { deflateSync } from "node:zlib";
+import { namesOfFont } from "../../web/font-names.js";
 import { fontOf } from "../font-file.js";
 
 const shipped = (name) => readFileSync(new URL(`../../web/fonts/${name}.woff2`, import.meta.url));
@@ -91,4 +92,15 @@ test("what is no font, or a damaged one, is refused in a few words", () => {
 	for (const length of [0, 3, 11, 40, 60, 200, whole.length - 500]) assert.throws(() => fontOf(whole.subarray(0, length)), /^Error: (it is no font|it is damaged|a table reaches out of the file)$/, String(length));
 	const cut = plain(PEN);
 	for (let length = 0; length < cut.length - 1; length++) assert.throws(() => fontOf(cut.subarray(0, length)), /^Error: /, String(length));
+});
+
+test("the reader of a page without a server says the same", async () => {
+	const name = names([[1, 0, 1, "Pen of a Mac"], [3, 0x421, 1, "Pena"], [3, 0x409, 1, "Pen SemiBold"], [3, 0x409, 2, "Italic"], [3, 0x409, 16, "Pen"]]);
+	const all = [PEN, { name }, { name, "OS/2": about(600, 5, 1) }, { name, "OS/2": about(7, 3) }, { ...PEN, fvar: variable("wght", 100, 900) }, { ...PEN, fvar: variable("opsz", 8, 72) }, { name: names([[1, 0, 1, "Old Pen"], [1, 0, 2, "Oblique"]]) }];
+	for (const tables of all)
+		for (const bytes of [plain(tables), plain(tables, Buffer.from("OTTO")), woff(tables)]) assert.deepEqual(await namesOfFont(new Uint8Array(bytes)), fontOf(bytes));
+	const whole = new Uint8Array(woff({ ...PEN, name: names([[3, 0x409, 1, "Pen ".repeat(20)]]) }));
+	for (const [bytes, why] of [[new Uint8Array(plain({})), /no names/], [new TextEncoder().encode("this is no font at all"), /no font/], [new Uint8Array(3), /damaged/], ...[60, 90, 120, 150].map((length) => [whole.subarray(0, length), /damaged/])])
+		await assert.rejects(namesOfFont(bytes), why);
+	assert.throws(() => fontOf(Buffer.from(whole.subarray(0, 120))));
 });

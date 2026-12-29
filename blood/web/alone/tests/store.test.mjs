@@ -51,7 +51,7 @@ test("a project and its files are there again, and only the last two saves stay"
 	const { store: next } = at.later();
 	assert.deepEqual(
 		(await next.list()).map(({ bytes: _, ...one }) => one),
-		[{ id: "a", name: "Trip", changed: "2026-01-01T00:00:04.000Z", seconds: 2, width: 1080, height: 1920, isOpen: false }],
+		[{ id: "a", name: "Trip", changed: "2026-01-01T00:00:04.000Z", seconds: 2, width: 1080, height: 1920, isOpen: false, picture: null }],
 	);
 	await next.take("a");
 	const opened = await next.open("a");
@@ -266,4 +266,30 @@ test("without a place to keep things it says so", async () => {
 	await assert.rejects(refused.save("a", { text: project("Trip"), files: [] }), kind("refused"));
 	const lockless = new Store({ root: async () => {}, locks: undefined });
 	await assert.rejects(lockless.take("a"), kind("refused"));
+});
+
+test("a project has the picture of one save, and the list has it", async (t) => {
+	const at = place(t);
+	const { store } = at.page();
+	await store.take("a");
+	const n = await store.save("a", { text: project("Trip"), files: [] });
+	assert.equal(await store.pictureOf("a"), null);
+	assert.equal((await store.list())[0].picture, null);
+	await store.putPicture("a", n, new Blob(["one"]));
+	await store.putPicture("a", await store.save("a", { text: project("Trip"), files: [] }), new Blob(["two"]));
+	assert.equal(await store.pictureOf("a"), n + 1);
+	assert.equal(await (await store.list())[0].picture.text(), "two");
+	assert.deepEqual(readdirSync(at.in("a")).filter((name) => name.startsWith("picture")), [`picture-${n + 1}`]);
+	assert.equal((await store.open("a")).n, n + 1);
+});
+
+test("a project that only the first page has seen has files and no text", async (t) => {
+	const { store } = place(t).page();
+	await store.take("a");
+	await store.putFile("a", "film", new Blob(["film"]));
+	await store.save("a", { text: new Uint8Array(0), files: [{ id: "film", name: "film.mp4", bytes: 4 }] });
+	assert.equal((await store.list())[0].name, "");
+	const { text, files } = await store.open("a");
+	assert.equal(text.length, 0);
+	assert.equal(await files[0].blob.text(), "film");
 });

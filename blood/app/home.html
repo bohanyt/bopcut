@@ -85,14 +85,14 @@
 		return made;
 	};
 	/** The picture of a project, or a quiet field of its shape. */
-	function frameOf({ id, width, height, picture }) {
+	function frameOf({ id, width, height, picture, src }) {
 		const shape = width > 0 && height > 0 ? width / height : 16 / 9;
 		const frame = make("span", { className: `frame ${shape < 1 ? "tall" : "wide"}` });
 		frame.style.aspectRatio = shape;
-		if (picture !== undefined) {
+		if (picture !== undefined || src) {
 			const image = make("img", { alt: "", loading: "lazy", decoding: "async", draggable: false });
 			image.addEventListener("error", () => image.remove());
-			image.src = `projects/${encodeURIComponent(id)}/picture?v=${picture}`;
+			image.src = src ?? `projects/${encodeURIComponent(id)}/picture?v=${picture}`;
 			frame.append(image);
 		}
 		return make("span", { className: "room" }, frame);

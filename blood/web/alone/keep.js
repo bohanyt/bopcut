@@ -8,7 +8,7 @@ import { saveAs } from "../save-as.js";
 import { say } from "../words.js";
 import { ask, askToKeep, newId, trouble } from "./ask.js";
 import { hideCard, showCard, workLine } from "./cards.js";
-import { whereTheyAre, whyNoProject, whyNot } from "./says.js";
+import { forList, whereTheyAre, whyNoProject, whyNot } from "./says.js";
 import { besideName } from "./store.js";
 
 /** Milliseconds: a save waits until nothing changed for so long, and no longer than that after the first change. */
@@ -248,7 +248,6 @@ async function open(id, isLost = false) {
 	}
 	const files = toPlace.splice(0);
 	if (files.length) {
-		tellWhere();
 		const { newDrop, placeFile } = await import("../bin.js");
 		const drop = newDrop();
 		for (const one of files) await placeFile(one, 0, 0, drop);
@@ -307,7 +306,9 @@ async function show(next, { text, files, beside }) {
 	at = next;
 	if (!text.length) {
 		addFiles(list);
-		toPlace = list.map(({ id }) => id);
+		tellWhere();
+		// A font and a table of colors go on something, and have no place of their own.
+		toPlace = list.filter(({ what }) => what !== "font" && what !== "lut").map(({ id }) => id);
 	} else if (!(await openProject(new TextDecoder().decode(text), list))) {
 		at = before;
 		for (const { url } of list) URL.revokeObjectURL(url);
@@ -525,7 +526,14 @@ const keeper = {
 	/** The projects of this browser, for a list, as the server answers its own. */
 	async list() {
 		await save(at);
-		return (await ask("list", [])).map((one) => ({ ...one, name: one.name && one.name !== "Untitled" ? one.name : say("Untitled", "Tanpa judul"), isOpen: one.id === at.id }));
+		return forList(await ask("list")).map((one) => ({ ...one, isOpen: one.id === at.id }));
+	},
+	/** Its small picture (project-picture.js). The step it shows is the number of the save. */
+	picture: {
+		settled: () => save(at),
+		step: () => at.n,
+		has: async () => (at.n ? ask("pictureOf", [at.id]) : null),
+		keep: (n, body) => ask("putPicture", [at.id, n, body]),
 	},
 	open,
 	openFile,

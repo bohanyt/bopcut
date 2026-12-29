@@ -9,6 +9,22 @@ export async function whereTheyAre() {
 	return isLasting ? only : `${only} ${say("It may also delete them when the disk is full.", "Browser juga bisa menghapusnya kalau disk penuh.")}`;
 }
 
+/** The projects of the store as a list shows them. The address of a picture is good until the page goes. */
+export const forList = (all) => all.map(({ picture, ...one }) => ({ ...one, name: one.name && one.name !== "Untitled" ? one.name : say("Untitled", "Tanpa judul"), src: addressOf(one, picture) }));
+
+/** The same picture has the same address, so that a list that is the same stays as it is. */
+const addresses = new Map();
+function addressOf({ id }, picture) {
+	const before = addresses.get(id);
+	if (before && before.name === picture?.name) return before.address;
+	if (before) URL.revokeObjectURL(before.address);
+	addresses.delete(id);
+	if (!picture) return undefined;
+	const address = URL.createObjectURL(picture);
+	addresses.set(id, { name: picture.name, address });
+	return address;
+}
+
 /** Why something can't be kept, by the `kind` of the error. */
 export const whyNot = ({ kind, message }) =>
 	({

@@ -24,16 +24,17 @@ export async function website({ folder = process.env.SITE, under = "" } = {}) {
 	return { first: `${address}${under}`, address: `${address}${under}web/`, asked, close };
 }
 
-/** Pictures go to `pictures/<name>-…`. */
-export async function lastingBrowser(name) {
-	const { chromium } = await playwright();
+/** Pictures go to `pictures/<name>-…`. `kind`: "chrome", or "firefox". */
+export async function lastingBrowser(name, kind = "chrome") {
+	const { chromium, firefox } = await playwright();
 	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "lasting-"));
 	const pictures = path.join(here, "../pictures");
 	fs.mkdirSync(pictures, { recursive: true });
 	let context = null;
 	const browser = {
 		async start() {
-			context = await chromium.launchPersistentContext(folder, { channel: "chrome", headless: true, args: chromeArgs(pictures), viewport: { width: 1100, height: 720 } });
+			const viewport = { width: 1100, height: 720 };
+			context = kind === "firefox" ? await firefox.launchPersistentContext(folder, { headless: true, viewport }) : await chromium.launchPersistentContext(folder, { channel: "chrome", headless: true, args: chromeArgs(pictures), viewport });
 		},
 		/** An empty tab. */
 		async blank() {

@@ -188,7 +188,11 @@ jobs:
           - part: server
             subjects: film cameras hearing models parts motions
           - part: alone
-            subjects: alone kept kept-list visitor
+            subjects: alone kept kept-list
+          - part: website
+            subjects: visitor large
+          - part: firefox
+            subjects: firefox
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -208,7 +212,7 @@ jobs:
           path: ${{ runner.temp }}
 
       - name: Take the folder for a website
-        if: matrix.part == 'alone'
+        if: matrix.part != 'server'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: blood-website
@@ -229,14 +233,24 @@ jobs:
           # A drawn face that goes behind something and comes back elsewhere, for what follows a face.
           node check/measure/write-film.mjs "behind something" "$RUNNER_TEMP/face.mp4"
 
+      # Ten seconds that can't be made small, twenty times: about 1 GB.
+      - name: Make a large recording
+        if: matrix.part == 'website'
+        run: |
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i "testsrc2=s=1280x720:r=30:d=10,noise=alls=60:allf=t" -f lavfi -i "sine=440:d=10" -c:v libx264 -preset ultrafast -pix_fmt yuv420p -b:v 40M -minrate 40M -maxrate 40M -bufsize 40M -g 30 -c:a aac "$RUNNER_TEMP/ten.mp4"
+          ffmpeg -hide_banner -loglevel error -y -stream_loop 19 -i "$RUNNER_TEMP/ten.mp4" -c copy -movflags +faststart "$RUNNER_TEMP/recording.mp4"
+          ls -l "$RUNNER_TEMP/recording.mp4"
+
       - name: Play it in Chrome
         run: |
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+          if [ ${{ matrix.part }} = firefox ]; then node "$RUNNER_TEMP/driver/node_modules/playwright-core/cli.js" install --with-deps firefox > /dev/null; fi
           node check/run.mjs ${{ matrix.subjects }}
         env:
+          BIG: ${{ runner.temp }}/recording.mp4
           FILM: ${{ runner.temp }}/colors.mp4
-          SITE: ${{ matrix.part == 'alone' && format('{0}/website/top', runner.temp) || '' }}
-          SITE_UNDER: ${{ matrix.part == 'alone' && format('{0}/website/under', runner.temp) || '' }}
+          SITE: ${{ matrix.part != 'server' && format('{0}/website/top', runner.temp) || '' }}
+          SITE_UNDER: ${{ matrix.part != 'server' && format('{0}/website/under', runner.temp) || '' }}
           THING: ${{ runner.temp }}/thing.mp4
           FACE: ${{ runner.temp }}/face.mp4
           CHROME_ARGS: --enable-features=Vulkan --use-angle=swiftshader --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist
