@@ -360,7 +360,7 @@ priv fn way_of_settings(is_camera: bool, stands_alone: bool, a: project.Params, 
     let way = 0.0
     if !is_camera {
         // One that plays an animation of its own, and one whose parts move, gets 16 moments.
-        let plays = b.text("modelAnimation") == .Some("play") || b.entries_view().any({ e => e.key.starts_with("part.") && (if a.get_view(e.key) is .Some(v) { v != e.value } else { true }) })
+        let plays = b.text("modelAnimation") == .Some("play") || b.entries_view().any({ e => (e.key.starts_with("part.") || e.key.starts_with("hold.")) && (if a.get_view(e.key) is .Some(v) { v != e.value } else { true }) })
         way += half * (radians(apart_in(a, b, "rotationX") + apart_in(a, b, "rotationY") + apart_in(a, b, "rotationZ")) + abs(std.f64.ln(model_scale(b) / model_scale(a))))
         if plays { way += 4.0 }
         if !stands_alone { return way }

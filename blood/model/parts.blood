@@ -52,10 +52,14 @@ priv fn part_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project
     let now = part_picked(ask, names)
     sheet.fold("parts", "Parts", "Bagian-bagian", false)
     let items: Vec<animation.Item> = [part_item(x) for x in names]
+    let busy: Vec<str> = []
+    if ids.len() == 1 { if s.clip(ids[0]) is .Some(c) { busy = arms_that_hold(c, at) } }
     if ids.len() == 1 {
         let label = sheet.say("Drag a part in the preview to turn it. With Shift it tips toward you or away.", "Seret bagiannya di pratinjau untuk memutarnya. Dengan Shift, bagiannya miring ke arahmu atau menjauh.")
         let rows: Vec<str> = []
         for x in items {
+            // An arm goes where its hand holds something.
+            if busy.contains(x.key) { continue }
             let one = feature.Values.new()
             one.text("key", x.key)
             one.text("label", sheet.say(x.en, x.id))
@@ -68,15 +72,122 @@ priv fn part_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project
         sheet.put("pose", "pose", label, v)
     }
     sheet.choice("part", "Part", "Bagian", now, items)
+    if busy.contains(now) { sheet.hint("busy", "This arm goes to what its hand holds. To pose it, pick the hand and let go.", "Lengan ini mengikuti benda yang dipegang tangannya. Untuk mengatur posenya, pilih tangannya lalu lepaskan.") }
     for x in TURNS { sheet.setting(p, s, ids, "part.${now}.${x.0}", x.1, x.2, animation.Slider { least: -180.0, most: 180.0, step: 1.0, unit: "°" }, at) }
+    hold_parts(mut sheet, p, s, ids, now, at)
 }
 
 /// The slider of a part, by the name of its setting.
 priv fn part_line(key: str) -> Option<Slide> {
     let words: Vec<str> = std.text.split(key, ".")
-    if words.len() != 3 || words[0] != "part" { return .None }
+    if words.len() != 3 { return .None }
+    if words[0] == "hold" {
+        for x in hold_lines(words[1]) { if x.key == key { return .Some(x.clone()) } }
+        return .None
+    }
     for x in TURNS { if x.0 == words[2] { return .Some(degrees(key, x.1, x.2)) } }
     .None
+}
+
+/// Parts of a face, and what a file has for its own ends: nobody holds them.
+priv fn can_be_held(name: str) -> bool {
+    if name.ends_with("_of_file") || name == "Rest" || name == "Character" || name == "Clothes" || name == "HeadShape" { return false }
+    !["Mouth", "Eye", "Brow", "Pupil", "Smile", "Shoulder", "Finger", "Foot"].any({ x => name.starts_with(x) })
+}
+
+/// The parts right above a hand, which bend for it.
+priv fn arm_of(hand: str) -> Vec<str> {
+    let side = hand[hand.len() - 1..].clone()
+    ["Arm${side}", "Forearm${side}"]
+}
+
+/// What a hand of the clip can hold: first what is no limb of it.
+priv fn holdable(c: project.Clip, hand: str) -> Vec<str> {
+    let .Some(f) = file_of(c) else { return [] }
+    let arm = arm_of(hand)
+    let things: Vec<str> = []
+    let limbs: Vec<str> = []
+    for x in f.parts {
+        if x == hand || x == arm[0] || x == arm[1] { continue }
+        if BODY_PARTS.any({ y => y.0 == x }) { limbs.push(x.clone()) } else if can_be_held(x) && things.len() < MOST_PARTS { things.push(x.clone()) }
+    }
+    things.append_cloned(limbs)
+    things
+}
+
+/// What the hand holds at the playhead; empty for nothing.
+priv fn thing_in(c: project.Clip, hand: str, at: tempo.Time) -> str {
+    let key = "hold.${hand}.object"
+    let rest: project.Value = .Text(c.params.text(key) ?? "")
+    let out = rest.clone()
+    for a in c.animations {
+        if a.path != key { continue }
+        if a.channels is .One(channel) { out = worn_at(channel, rest, at.sub(c.start).clamp(tempo.Time.ZERO, c.duration)) }
+    }
+    out.text() ?? ""
+}
+
+/// The arms that go to what their hands hold at the playhead.
+priv fn arms_that_hold(c: project.Clip, at: tempo.Time) -> Vec<str> {
+    let out: Vec<str> = []
+    for hand in ["HandR", "HandL"] {
+        if thing_in(c, hand, at).is_empty() || now_of(c, "hold.${hand}.strength", at.sub(c.start).clamp(tempo.Time.ZERO, c.duration)) <= 0.0 { continue }
+        for x in arm_of(hand) { out.push(x.clone()) }
+    }
+    out
+}
+
+/// Under a hand: what it holds, how firmly, and where the elbow goes meanwhile.
+priv fn hold_parts(mut sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, hand: str, at: tempo.Time) {
+    if ids.len() != 1 || (hand != "HandR" && hand != "HandL") { return }
+    let c = s.clip(ids[0]) ?? return
+    let things = holdable(c, hand)
+    if things.is_empty() { return }
+    let items: Vec<animation.Item> = [animation.item("none", "Nothing", "Tidak ada")]
+    for x in things { items.push(part_item(x)) }
+    let now = thing_in(c, hand, at)
+    sheet.choice("hold:${hand}", "Holds", "Memegang", if now.is_empty() { "none" } else { now.clone() }, items)
+    if now.is_empty() { return }
+    for x in hold_lines(hand) { sheet.setting(p, s, ids, x.key, x.en, x.id, x.slider.clone(), at) }
+}
+
+priv fn hold_lines(hand: str) -> Vec<Slide> { [share("hold.${hand}.strength", "Grip", "Genggaman", 100.0), degrees("hold.${hand}.elbow", "Elbow", "Siku")] }
+
+/// A thing was chosen for a hand, or nothing. Where the hand takes hold depends on its shape, which the page knows: it
+/// sends `model.hold` on with "x", "y" and "z". A hand that took something with keyframes goes on with them.
+priv fn take_hold(ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>, hand: str, thing: str, at: tempo.Time) -> feature.Reply fails { animation.Stop } {
+    if ids.len() != 1 || (hand != "HandR" && hand != "HandL") { return .Unknown }
+    let c = s.clip(ids[0]) ?? return .Unknown
+    let was = thing_in(c, hand, at)
+    if thing == was || (thing == "none" && was.is_empty()) { return feature.says(feature.Values.new()) }
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    v.text("clip", c.id)
+    v.text("hand", hand)
+    let moves = c.animations.any({ a => a.path == "hold.${hand}.object" || a.path == "hold.${hand}.strength" })
+    if moves {
+        if at < c.start || at > c.end() { fail animation.stop(if (animation.field_text(ask, "lang")? ?? "en") == "id" { "Ini punya keyframe. Taruh playhead di atas klipnya untuk mengubahnya." } else { "This has keyframes. Put the playhead over the clip to change it." }) }
+        v.json("at", animation.exact(at.sub(c.start).to_seconds()))
+        v.number("seconds", 0.3)
+    }
+    if thing == "none" {
+        let t = animation.turn_of(p)
+        v.flag("release", true)
+        tell(mut t, "hold", v)?
+        return t.done("Let go")
+    }
+    if !holdable(c, hand).contains(thing) { return .Unknown }
+    v.text("part", thing)
+    if !moves && c.params.number("hold.${hand}.strength") == .Some(0.0) { v.number("strength", 1.0) }
+    let asks = feature.Values.new()
+    asks.json("needs", "[\"grip\"]")
+    asks.text("clip", c.id)
+    asks.text("hand", hand)
+    asks.text("part", thing)
+    let line = animation.as_person(v)
+    let end = "}"
+    asks.json("send", "{\"do\":\"model.hold\",${line[1..line.len() - 1]}${end}")
+    feature.says(asks)
 }
 
 /// A part was picked. The page keeps it.

@@ -124,7 +124,7 @@ priv fn still_lines() -> Vec<Slide> {
 
 /// The slider or color of this name, wherever it stands.
 priv fn line_of(key: str) -> Option<Slide> {
-    if key.starts_with("part.") { return part_line(key) }
+    if key.starts_with("part.") || key.starts_with("hold.") { return part_line(key) }
     let all = placing_lines()
     for more in [letter_lines("file"), camera_lines(true), camera_lines(false), look_lines(), own_light_lines(), light_lines("spot", ""), light_lines("surroundings", "sky"), light_lines("surroundings", "photo"), shadow_lines(), ground_lines(true), ground_lines(false), shading_lines("flat"), shading_lines("toon"), own_shadow_lines(), background_lines("gradient"), background_lines("sky"), [edge_line()], still_lines()] { all.append_cloned(more) }
     let i = all.find_index({ x => x.key == key })?

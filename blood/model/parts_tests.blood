@@ -45,3 +45,32 @@ test "a part is turned by numbers and by a drag, with a keyframe where the turn 
     assert pressed(mut c, 1, "\"ann\"", 2.0, "keyed part.ArmR.rotationZ") == "ok Delete keyframe" && keys(c, "ann", "part.ArmR.rotationZ") == "1=-40"
     assert wrote(mut c, 1, "\"ann\"", 0.0, "pose", "Tail 1 2 3") == "unknown" && wrote(mut c, 1, "\"ann\"", 0.0, "pose", "ArmR 1 2") == "unknown"
 }
+
+test "a hand takes a thing of its model, and lets go again" {
+    let c = two_of_them()
+    let _ = send(mut c, "place", r#"{"clip":"ben","file":{"parts":["Head","Mouth_O","EyeR","ArmR","ForearmR","HandR","ArmL","ForearmL","HandL","LegR","LegL","Shovel"],"height":1.9}}"#)
+    let hand = parts_seen(c, "\"ben\"", 0.0, "HandR")
+    assert hand.contains("|number part.HandR.rotationZ=0-|choice hold:HandR=none|more shading=|") && !parts_seen(c, "\"ben\"", 0.0, "Head").contains("hold:")
+    // Where it takes hold the page works out. Its message goes on from there.
+    let asked_for = wrote(mut c, 1, "\"ben\"", 0.0, "hold:HandR", "Shovel")
+    assert asked_for.starts_with("says {\"needs\":[\"grip\"],\"clip\":\"ben\",\"hand\":\"HandR\",\"part\":\"Shovel\",\"send\":{\"do\":\"model.hold\",") && asked_for.contains("\"person\":true")
+    assert send(mut c, "hold", r#"{"scene":"stage","clip":"ben","hand":"HandR","part":"Shovel","person":true,"x":0.1,"y":0.4,"z":0}"#).starts_with("ok ")
+    assert text(c, "ben", "hold.HandR.object") == "Shovel" && number(c, "ben", "hold.HandR.positionY") == 0.4
+    assert parts_seen(c, "\"ben\"", 0.0, "HandR").contains("|choice hold:HandR=Shovel|number hold.HandR.strength=100-|number hold.HandR.elbow=0-|")
+    // The arm goes where the hand is.
+    assert parts_seen(c, "\"ben\"", 0.0, "ArmR").contains("|choice part=ArmR|text busy=quiet|") && !parts_seen(c, "\"ben\"", 0.0, "ArmL").contains("text busy")
+    assert wrote(mut c, 1, "\"ben\"", 0.0, "hold.HandR.elbow", "30") == "ok Set elbow" && number(c, "ben", "hold.HandR.elbow") == 30.0
+    assert wrote(mut c, 1, "\"ben\"", 0.0, "hold:HandR", "none") == "ok Let go" && text(c, "ben", "hold.HandR.object") == ""
+    assert wrote(mut c, 1, "\"ben\"", 0.0, "hold:HandR", "none") == "says {}"
+    // Not the hand itself, nor its arm, nor a face.
+    for thing in ["HandR", "ForearmR", "EyeR", "Tail"] { assert wrote(mut c, 1, "\"ben\"", 0.0, "hold:HandR", thing) == "unknown" }
+}
+
+test "with a keyframe on its grip a hand lets go at the playhead" {
+    let c = two_of_them()
+    let _ = send(mut c, "hold", r#"{"clip":"ben","hand":"left","part":"Head"}"#)
+    assert pressed(mut c, 1, "\"ben\"", 0.0, "keyed hold.HandL.strength") == "ok Keyframe"
+    assert wrote(mut c, 1, "\"ben\"", 2.0, "hold:HandL", "none") == "ok Let go" && keys(c, "ben", "hold.HandL.strength") == "0=1 2=1 2.3=0"
+    let again = wrote(mut c, 1, "\"ben\"", 3.0, "hold:HandL", "LegR")
+    assert again.contains("\"at\":3,") && again.contains("\"seconds\":0.3")
+}

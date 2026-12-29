@@ -17,7 +17,7 @@ const TRIES = 4;
 const RATE = 48000;
 
 /** What is worked out here. For anything else the server is asked. */
-const HERE = ["picture", "beats", "places", "path", "plate", "loud", "typing", "covered", "shake", "colors", "measured", "character"];
+const HERE = ["picture", "beats", "places", "path", "plate", "loud", "typing", "covered", "shake", "colors", "measured", "character", "grip"];
 
 /** Only one at a time: a second press while it listens would do the same again. */
 let working = false;
@@ -49,7 +49,7 @@ export function fillNeeds() {
 		setTimeout(async () => {
 			try {
 				const left = await fill(got);
-				if (left || got.needs?.some((what) => what !== "picture" && what !== "colors" && what !== "character")) note(left ?? "");
+				if (left || got.needs?.some((what) => what !== "picture" && what !== "colors" && what !== "character" && what !== "grip")) note(left ?? "");
 			} catch (error) {
 				note(error.message);
 			}
@@ -139,6 +139,14 @@ async function fill(got) {
 		fields.character_file = await bringCharacter(got.of);
 		if (!fields.character_file) return;
 	}
+	let left;
+	if (needs.includes("grip")) {
+		const { gripOf } = await import("./posing.js");
+		const grip = await gripOf(got);
+		if (!grip) throw Error(say("This hand can't hold that: it hangs on the same arm.", "Tangan ini tidak bisa memegangnya: itu menempel di lengan yang sama."));
+		[fields.x, fields.y, fields.z] = grip.at;
+		if (!grip.reaches) left = say("The hand doesn't reach it: the arm is straight and points at it.", "Tangannya tidak sampai: lengannya lurus dan mengarah ke sana.");
+	}
 	if (needs.includes("beats")) {
 		note(say("Listening", "Mendengarkan"));
 		const found = await beatsOf(clips[0]);
@@ -154,7 +162,6 @@ async function fill(got) {
 		fields.path = await watched(file, goOn, say("Following", "Mengikuti"), async (url, more, { follow, pathOf }) => pathOf(await follow(url, { at, x, y, width, height, from, to, face, area, ...more })));
 		if (!fields.path) return;
 	}
-	let left;
 	if (needs.includes("plate")) {
 		const { from, to } = got;
 		const made = await watched(file, goOn, say("Looking for what is behind it", "Mencari latar di belakangnya"), (url, more, { findBehind }) => findBehind(url, { from, to, ...more }));

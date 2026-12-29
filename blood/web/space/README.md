@@ -92,6 +92,7 @@ A text clip with `text3d.enabled` is a model without a file. Its letters stand w
 
 ## What holds
 
+- **A hand that holds a part** of its model (`hold.*`) has its arm worked out last, in [hold.js](hold.js): after the animation, and after every part is where it belongs.
 - **A picture depends on the frame and the files**, on nothing drawn before it. Every moment sets a model back as stored, then its animations to their second, then the settings on top. Animations are never stepped. The preview and an export show the same.
 - **The names and values of the settings** are those of projects so far, with the rest values of `picture/defaults.blood`.
 - Flat clips at depth 0 look as on a flat canvas; a model in a space without lights looks as it does alone.
@@ -105,7 +106,6 @@ A text clip with `text3d.enabled` is a model without a file. Its letters stand w
 
 ## Not yet
 
-- Hands that hold a part (`hold.*`).
 - A move taken from another character. It is sent as a pose or as keys.
 - More than two wet heights in one scene: the ground and the first part of a model.
 - Raw `.hdr` files as a photo: only one an earlier editor already kept as a picture.

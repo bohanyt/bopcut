@@ -183,6 +183,41 @@ export default async function (page, check) {
 		near(turned(ways[1], ways[0]), turned(ways[2], ways[0]) / 2, 8, "half of the way");
 	});
 
+	await check("a hand takes hold of the head, and lets go again", async () => {
+		const choose = async (key, label) => {
+			const list = tab.locator(`#settings [data-key="${key}"] select`);
+			await list.scrollIntoViewIfNeeded();
+			await list.selectOption({ label });
+			await page.settle();
+		};
+		await choose("part", "Right hand");
+		const [hung, was] = [await on("HandR", 0), await turnOf("ArmR")];
+		equal((await tab.locator('#settings [data-key="hold:HandR"] option:not([hidden])').allTextContents()).slice(0, 2).join(), "Nothing,Head", "what it can hold");
+		await choose("hold:HandR", "Head");
+		await page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay[0].elements[0].params["hold.HandR.object"] === "Head", "the hold", 10000).catch(async (error) => {
+			throw Error(`${error.message}. The page says "${await tab.textContent("#note")}"`);
+		});
+		await page.wait(200);
+		const [hand, neck] = [await on("HandR", 0), await on("Head", 0)];
+		if (!(hand[1] < hung[1] - 40)) throw Error(`the hand is at ${hand}, and hung at ${hung}`);
+		if (Math.hypot(hand[0] - neck[0], hand[1] - neck[1]) > 80) throw Error(`the hand is at ${hand}, the neck at ${neck}`);
+		equal((await turnOf("ArmR")).join(), was.join(), "the turns of the arm itself");
+		equal(await tab.locator('#pose .limb[data-part="ArmR"]').count(), 0, "the line of the arm, which goes with the hand");
+		await page.look("holds");
+		await choose("part", "Right arm");
+		if (!(await tab.locator("#settings").textContent()).includes("pick the hand and let go")) throw Error("nothing says why the arm can't be posed");
+		await page.key("Control+z");
+		equal((await one()).params["hold.HandR.object"] ?? "", "", "after one undo");
+		await page.press("Redo");
+		equal((await one()).params["hold.HandR.object"], "Head", "after redo");
+		await choose("part", "Right hand");
+		await choose("hold:HandR", "Nothing");
+		equal((await one()).params["hold.HandR.object"], "", "after it let go");
+		const back = await on("HandR", 0);
+		near(back[0], hung[0], 2, "the place of the hand, across,");
+		near(back[1], hung[1], 2, "the place of the hand, down,");
+	});
+
 	await check("beside its lines the character is moved as before, and with the fold closed it has its handles", async () => {
 		const [x, y] = [await on("Head", 0), await on("ArmR", 0)].reduce(([ax, ay], [bx, by]) => [(ax + bx) / 2, Math.max(ay, by) + 25]);
 		const before = (await one()).params["transform.positionX"] ?? 0;

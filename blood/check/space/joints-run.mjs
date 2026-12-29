@@ -27,7 +27,7 @@ const near = (a, b, by = 0.6) => a.length === b.length && a.every((x, i) => Math
 const said = (list) => list.map((x) => x.toFixed(1)).join(" ");
 
 const free = ["streamer", "plain", "casual", "cap", "long-hair", "hijab", "suit"];
-const files = { "crane.glb": crane(), "ann.glb": person() };
+const files = { "crane.glb": crane(), "ann.glb": person(), "cup.glb": person({ holds: ["Cup"] }) };
 for (const name of free) files[name] = gunzipSync(fs.readFileSync(new URL(`../../web/characters/${name}.glb.gz`, import.meta.url)));
 const wasm = (await WebAssembly.instantiate(fs.readFileSync(path.join(scratch, "core.wasm")), {})).instance.exports;
 wasm._initialize?.();
@@ -99,6 +99,58 @@ const px = (...places) => places.map((value) => value / unit);
 	check((await look([sways], "nobody", ["arm"])) === null && (await look([sways], "c", ["Tail"])).size === 0, "a clip or a part that is not there");
 	const beside = await look([model("a", "ann.glb", { x: -100 }), model("b", "ann.glb", { x: 100, ...turns("ArmR", [0, 0, -90]) })], "b", ["ArmR", "Head"]);
 	check(beside.get("Head").from[0] > 90 && beside.get("ArmR").to[0] < beside.get("ArmR").from[0] - 10, "of two with one file the right one", said(beside.get("Head").from));
+}
+{
+	// A hand holds a part of its model. The arm is 0.6 long, from the shoulder at 1.4.
+	const own = { modelPlacement: "file" };
+	const hold = (hand, object, [x, y, z] = [0, 0, 0], more = {}) => ({ [`hold.${hand}.object`]: object, [`hold.${hand}.positionX`]: x, [`hold.${hand}.positionY`]: y, [`hold.${hand}.positionZ`]: z, ...Object.fromEntries(Object.entries(more).map(([name, value]) => [`hold.${hand}.${name}`, value])) });
+	const ARM = ["ArmR", "ForearmR", "HandR", "Head"];
+	const front = (some, how) => look([model("ann", "ann.glb", { ...own, ...some })], "ann", ARM, how);
+	const side = (some) => look([model("ann", "ann.glb", { ...own, ...some }), camera({ cameraOrbit: -90 })], "ann", ARM);
+	// What stands 0.3 before the middle is seen a little larger.
+	const large = 3.5 / 3.2;
+	const chin = hold("HandR", "Head", [0, 0.1, 0.3]);
+	const [held, beside] = [await front(chin), await side(chin)];
+	check(near(held.get("HandR").from, px(0, -1.6 * large), 0.3), "a hand is at the place on the part it holds", said(held.get("HandR").from));
+	const elbow = held.get("ForearmR").from;
+	check(elbow[1] > held.get("ArmR").from[1] && beside.get("ForearmR").from[0] < beside.get("HandR").from[0], "the elbow of an arm that hung straight goes down and back", `${said(elbow)}; from the side ${said(beside.get("ForearmR").from)}`);
+	const flat = async (some) => {
+		const [one, other] = [await front(some), await side(some)];
+		return Math.abs(one.get("ForearmR").from[1] - one.get("ArmR").from[1]) + Math.abs(other.get("ForearmR").from[0] - other.get("ArmR").from[0]);
+	};
+	check(Math.abs((await flat({ ...chin, "hold.HandR.elbow": 60 })) - (await flat(chin))) > 5, "and can be turned around the line to the hand");
+	const turnedHead = await front({ ...chin, "part.Head.rotationY": 90 });
+	check(near(turnedHead.get("HandR").from, px(0.3, -1.6), 0.3) || near([turnedHead.get("HandR").from[0]], px(0.3), 14), "the hand goes along when the part turns", said(turnedHead.get("HandR").from));
+	const far = await front(hold("HandR", "LegL", [0.6, -0.6, 0]));
+	const [a, b, c] = [far.get("ArmR").from, far.get("ForearmR").from, far.get("HandR").from];
+	check(Math.abs(Math.hypot(c[0] - a[0], c[1] - a[1]) * unit - 0.6) < 0.01 && Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) * unit * unit < 0.001, "out of reach the arm is straight and points at it", `${said(a)} ${said(b)} ${said(c)}`);
+	const [as, none] = [await front({}), await front({ ...chin, "hold.HandR.strength": 0 })];
+	check(near(none.get("HandR").from, as.get("HandR").from, 0.01), "at a strength of 0 the arm is as posed");
+	const half = (await front({ ...chin, "hold.HandR.strength": 0.5 })).get("HandR").from;
+	check(half[1] < as.get("HandR").from[1] - 10 && Math.hypot(half[0] - held.get("HandR").from[0], half[1] - held.get("HandR").from[1]) > 10, "at a half it is on its way", said(half));
+	const same = await front(hold("HandR", "ForearmR", [0, 0.1, 0.3]));
+	check(near(same.get("HandR").from, as.get("HandR").from, 0.01), "what hangs on the same arm can't be held");
+	const bent = await front({ ...chin, ...turns("Chest", [15, 30, -10]), ...turns("ArmR", [-20, 10, -30]), ...turns("ForearmR", [-50, 0, 0]) });
+	const place = await front({ ...turns("Chest", [15, 30, -10]) });
+	check(Math.hypot(bent.get("HandR").from[0] - place.get("Head").from[0], bent.get("HandR").from[1] - place.get("Head").from[1]) * unit < 0.36, "on a body that is bent too", said(bent.get("HandR").from));
+	// The right hand has a cup, and the left one goes to it.
+	const both = await look([model("ann", "cup.glb", { ...own, ...turns("ArmR", [-80, 0, 20]), ...hold("HandL", "Cup") })], "ann", ["HandR", "HandL"]);
+	check(near(both.get("HandL").from, both.get("HandR").from, 0.5), "one hand holds what the other carries", `${said(both.get("HandL").from)} and ${said(both.get("HandR").from)}`);
+
+	// With keyframes, there and back in one go: nothing is left of the moment before.
+	const film = openFilm(wasm, scene([model("ann", "ann.glb", { ...own, ...chin }, { animations: { "hold.HandR.strength": keys([0, 0], [2, 1]) } })]), { scene: "s1", files: list });
+	const joints = new Joints({ film, bytes: async (name) => files[name] });
+	const at = async (second) => (await joints.of("ann", second, ARM)).get("HandR").from;
+	const [end, begin] = [await at(2), await at(0)];
+	check(near(end, held.get("HandR").from, 0.01) && near(begin, as.get("HandR").from, 0.01), "it takes hold with keyframes, and before that it is as posed", `${said(begin)}, then ${said(end)}`);
+	const grip = await joints.grip("ann", 0, "HandR", "Head");
+	const taken = await front(hold("HandR", "Head", grip.at));
+	const gap = Math.hypot(taken.get("HandR").from[0] - taken.get("Head").from[0], taken.get("HandR").from[1] - taken.get("Head").from[1]) * unit;
+	check(grip.reaches && gap > 0.15 && gap < 0.45, "a hand takes a head at its side", `${said(grip.at.map((x) => x * 100))} hundredths, ${gap.toFixed(2)} from the neck`);
+	check((await joints.grip("ann", 0, "HandR", "ShinL")).reaches === false, "it knows what is out of reach");
+	check((await joints.grip("ann", 0, "HandR", "ForearmR")) === null && (await joints.grip("ann", 0, "HandR", "Tail")) === null, "and what can't be held");
+	joints.free();
+	film.close();
 }
 for (const name of free) {
 	const all = await look([model("one", name)], "one", LIMBS);

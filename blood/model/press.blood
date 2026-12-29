@@ -114,6 +114,7 @@ priv fn typed(ask: std.json.DocNode, body: str, p: project.Project) -> feature.R
     let at = animation.playhead(ask)?
     if key == "part" { return pick_part(s, animation.picked(ask, s)?, value) }
     let Picked { ids, kind } = picked_in(ask, p, s, sheet)?
+    if animation.after_word(key, "hold:") is .Some(hand) { return take_hold(ask, p, s, ids, hand, value, at)? }
     if key == "pose" { return turn_part(sheet, p, s, ids, at, value)? }
     let t = animation.turn_of(p)
     if animation.after_word(key, "pick:") is .Some(name) {

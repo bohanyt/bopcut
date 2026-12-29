@@ -12,6 +12,7 @@ import { standModel } from "./stand.js";
 /** What a limb goes to. Another part goes from where it turns to the middle of what belongs to it, and a little on. */
 const NEXT = { Body: "Chest", Chest: "Head", ArmR: "ForearmR", ArmL: "ForearmL", ForearmR: "HandR", ForearmL: "HandL", LegR: "ShinR", LegL: "ShinL" };
 const PAST_MIDDLE = 1.7;
+const LIMB = /^(Body|Chest|Head|(Arm|Forearm|Hand|Leg|Shin)[RL])$/;
 /** Of a large mesh so many corners are looked at. */
 const MOST = 20000;
 const DEGREES = Math.PI / 180;
@@ -66,6 +67,35 @@ export class Joints {
 		return out;
 	}
 
+	/**
+	 * Where a hand takes hold of a part of its model: `{ at, reaches }`, `at` in the part's directions and units. A hand
+	 * that is at the part holds it right there, another one takes the nearest place on it. Null when there is nothing to
+	 * hold, or it hangs on the same arm.
+	 */
+	async grip(clip, second, hand, thing) {
+		const first = this.#layer(clip, second);
+		if (!first) return null;
+		const { model } = await this.#look.file(first.layer.name);
+		const { layer } = this.#layer(clip, second) ?? {};
+		if (!layer) return null;
+		const [own, held] = [hand, thing].map((name) => model.parts.get(name)?.object);
+		const arm = own && aboveIn(model, own).slice(0, 2);
+		if (!held || !(arm?.length > 1) || isBelow(held, arm[1])) return null;
+		const settings = modelOf(layer.settings.all());
+		const middle = this.#tipsOf(layer.name, model, [hand]).get(hand).clone().divideScalar(PAST_MIDDLE);
+		// As the hand is before it takes it.
+		pose(model, { ...settings, placement: "file", holds: settings.holds.filter(([name]) => name !== hand) }, animationClock(settings, layer.seconds ?? 0));
+		model.root.updateWorldMatrix(true, true);
+		const at = (object) => new THREE.Vector3().setFromMatrixPosition(object.matrixWorld);
+		const wrist = at(own);
+		const palm = middle.applyMatrix4(own.matrixWorld).distanceTo(wrist);
+		const spot = nearestOn(model, held, wrist);
+		const [upper, lower] = [arm[1], arm[0]].map(at);
+		const to = spot && wrist.distanceTo(spot) > palm * 1.3 ? spot.clone().add(wrist.clone().sub(spot).setLength(palm)) : wrist;
+		const long = upper.distanceTo(lower) + lower.distanceTo(wrist);
+		return { at: held.worldToLocal(to.clone()).toArray().map((x) => Math.round(x * 10000) / 10000 + 0), reaches: to.distanceTo(upper) <= long * 1.001 };
+	}
+
 	#layer(clip, second) {
 		this.film.again?.();
 		const frame = this.#look.frame(second);
@@ -117,6 +147,57 @@ export class Joints {
 	}
 }
 
+/** The named parts above one, the nearest first. */
+function aboveIn({ parts }, object) {
+	const named = new Set([...parts.values()].map((part) => part.object));
+	const out = [];
+	for (let each = object.parent; each; each = each.parent) if (named.has(each)) out.push(each);
+	return out;
+}
+const isBelow = (object, above) => object === above || (!!object.parent && isBelow(object.parent, above));
+
+/** The bone, or the mesh itself, that moves a corner most. */
+function moverOf(mesh, i) {
+	const { skinIndex, skinWeight } = mesh.geometry.attributes;
+	if (!mesh.isSkinnedMesh || !skinIndex || !skinWeight) return mesh;
+	let most = 0;
+	for (let k = 1; k < 4; k++) if (skinWeight.getComponent(i, k) > skinWeight.getComponent(i, most)) most = k;
+	return mesh.skeleton.bones[skinIndex.getComponent(i, most)];
+}
+
+/** The place on what is drawn of a part that is nearest to `to`; null for one without a shape. Of a body the next limb is not the same part. */
+function nearestOn({ root, parts }, part, to) {
+	const limbs = new Set([...parts].filter(([name]) => LIMB.test(name)).map(([, { object }]) => object));
+	const known = new Map([[part, true]]);
+	const isOwn = (object) => {
+		if (!object) return false;
+		if (!known.has(object)) known.set(object, !limbs.has(object) && isOwn(object.parent));
+		return known.get(object);
+	};
+	const [triangle, on, best] = [new THREE.Triangle(), new THREE.Vector3(), new THREE.Vector3()];
+	let least = Infinity;
+	const corners = [triangle.a, triangle.b, triangle.c];
+	root.traverse((mesh) => {
+		const places = mesh.isMesh && mesh.visible && mesh.geometry.attributes.position;
+		if (!places) return;
+		const { index } = mesh.geometry;
+		const many = Math.floor((index?.count ?? places.count) / 3);
+		const step = Math.max(1, Math.ceil(many / MOST));
+		for (let i = 0; i < many; i += step) {
+			const corner = (k) => (index ? index.getX(i * 3 + k) : i * 3 + k);
+			if (!isOwn(moverOf(mesh, corner(0)))) continue;
+			corners.forEach((place, k) => mesh.getVertexPosition(corner(k), place).applyMatrix4(mesh.matrixWorld));
+			triangle.closestPointToPoint(to, on);
+			const far = on.distanceToSquared(to);
+			if (far < least) {
+				least = far;
+				best.copy(on);
+			}
+		}
+	});
+	return least < Infinity ? best : null;
+}
+
 const atMiddle = (all, moments) => atMoment(all, Math.floor(moments / 2), moments);
 
 /** Where the camera sees a place, or null behind it. */
@@ -141,17 +222,9 @@ function endsOf(model, names) {
 	model.root.traverse((mesh) => {
 		const at = mesh.isMesh && mesh.geometry.attributes.position;
 		if (!at) return;
-		const { skinIndex, skinWeight } = mesh.geometry.attributes;
-		const isRigged = mesh.isSkinnedMesh && skinIndex && skinWeight;
 		const step = Math.max(1, Math.ceil(at.count / MOST));
 		for (let i = 0; i < at.count; i += step) {
-			let on = mesh;
-			if (isRigged) {
-				let most = 0;
-				for (let k = 1; k < 4; k++) if (skinWeight.getComponent(i, k) > skinWeight.getComponent(i, most)) most = k;
-				on = mesh.skeleton.bones[skinIndex.getComponent(i, most)];
-			}
-			const owner = ownerOf(on);
+			const owner = ownerOf(moverOf(mesh, i));
 			if (!owner) continue;
 			mesh.getVertexPosition(i, place).applyMatrix4(mesh.matrixWorld).applyMatrix4(back.get(owner));
 			boxes.get(owners.get(owner)).expandByPoint(place);

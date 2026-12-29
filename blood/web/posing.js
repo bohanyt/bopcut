@@ -86,6 +86,17 @@ async function bytesOf(name) {
 	return (await fetch(address)).arrayBuffer();
 }
 
+/** Where a hand takes hold of a part of its model at the playhead (`Joints.grip`), for a press that needs it. */
+export async function gripOf({ clip, hand, part }) {
+	const { Joints } = await import("./space/joints.js");
+	const joints = new Joints({ film: openFilm(), bytes: bytesOf });
+	try {
+		return await joints.grip(clip, report().playhead / SECOND, hand, part);
+	} finally {
+		joints.free();
+	}
+}
+
 async function find(wanted, second) {
 	const film = openFilm();
 	if (!film) return;

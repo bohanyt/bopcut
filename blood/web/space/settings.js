@@ -6,6 +6,8 @@ const radians = (degrees) => (degrees * Math.PI) / 180;
 const WET = /^part\.(.+)\.(wet|puddles)$/;
 const PART = /^part\.(.+)\.(visible|positionX|positionY|positionZ|rotationX|rotationY|rotationZ|scale)$/;
 
+const HOLD = /^hold\.(.+)\.object$/;
+
 /** Whether a layer is a 3D model: only those say how they are placed. */
 export const isModel = (layer) => layer.source === "image" && layer.settings.has("modelPlacement");
 
@@ -69,6 +71,7 @@ export function modelOf(values) {
 		},
 		softEdge: number("modelSoftEdge", 0, 0),
 		parts: partsOf(values),
+		holds: holdsOf(values),
 		wetParts: wetPartsOf(values),
 		rotation: [radians(number("rotationX", 0)), radians(number("rotationY", 0)), radians(number("rotationZ", 0))],
 		scale: number("modelScale", 1, 0.01),
@@ -111,6 +114,26 @@ export function partsOf(values) {
 		else part.position[axis] = value;
 	}
 	return [...parts];
+}
+
+/**
+ * The hands that hold a part: pairs of the hand and `{ object, position, strength, elbow, forearm, upperArm }`, where
+ * `position` is the place on the part for the hand's own middle, in the part's directions and units, and `elbow` is degrees.
+ */
+export function holdsOf(values) {
+	const holds = [];
+	for (const key in values) {
+		const [, hand] = HOLD.exec(key) ?? [];
+		const object = values[key];
+		if (!hand || typeof object !== "string" || !object) continue;
+		const number = (name, rest) => {
+			const value = values[`hold.${hand}.${name}`];
+			return typeof value === "number" && Number.isFinite(value) ? value : rest;
+		};
+		const text = (name) => (typeof values[`hold.${hand}.${name}`] === "string" ? values[`hold.${hand}.${name}`] : "");
+		holds.push([hand, { object, position: ["X", "Y", "Z"].map((axis) => number(`position${axis}`, 0)), strength: Math.min(1, Math.max(0, number("strength", 1))), elbow: number("elbow", 0), forearm: text("forearm"), upperArm: text("upperArm") }]);
+	}
+	return holds;
 }
 
 /** The parts of a model that are wet, or polished as if they were: pairs of a name and `{ amount, puddles }`, 0 to 1. */
