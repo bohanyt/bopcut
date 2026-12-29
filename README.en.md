@@ -146,6 +146,8 @@ On macOS or Linux, [install it by hand](docs/setup.md#by-hand-windows-macos-linu
 
 Any app that speaks MCP can join: a command-line agent, an AI code editor, or a chat app on your computer. bopcut does not come with an AI and does not sell one; you use the one you already have.
 
+The AI has to run on the same computer as bopcut. An AI chat on a website or a phone runs on its company's servers, so it cannot reach bopcut, and it cannot install it for you.
+
 1. Start bopcut.
 2. Add it to your AI app as an MCP server with this address: `http://127.0.0.1:3000/api/mcp`
    Your desktop chat app does not take an address? Open **Setup** > **Connect your AI** > **Desktop chat app**, download the extension, and install it in that app's settings.

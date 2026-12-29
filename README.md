@@ -146,6 +146,8 @@ Di macOS atau Linux, [pasang dengan cara manual](docs/setup-id.md#cara-manual-wi
 
 Aplikasi apa pun yang bisa MCP bisa ikut: agen di terminal, editor kode dengan AI, atau aplikasi chat di komputermu. bopcut tidak membawa AI sendiri dan tidak menjualnya; kamu pakai yang sudah kamu punya.
 
+AI-nya harus jalan di komputer yang sama dengan bopcut. Chat AI di situs web atau di HP jalan di server perusahaannya, jadi tidak bisa menjangkau bopcut, dan tidak bisa memasangkannya untukmu.
+
 1. Jalankan bopcut.
 2. Tambahkan di aplikasi AI-mu sebagai server MCP dengan alamat ini: `http://127.0.0.1:3000/api/mcp`
    Aplikasi chat di komputermu tidak menerima alamat? Buka **Persiapan** > **Hubungkan AI kamu** > **Aplikasi chat di komputer**, unduh ekstensinya, lalu pasang di pengaturan aplikasi itu.
