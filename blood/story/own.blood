@@ -172,6 +172,9 @@ priv fn keep(mut m: Making, mut out: Settled, move c: project.Clip, row: u64, st
     m.out.push(Final { clip: move c, row, stays })
 }
 
+/// What the mark of a person on a setting is called.
+priv fn mark_of(setting: str) -> str { std.text.join(["params", setting], ".") }
+
 /// The clip that is there as the script has it now, `moved` as far as a person moved it. What a person set stays, and so
 /// does all that a story sets nothing of: effects, keyframes, masks.
 priv fn merged(old: project.Clip, fresh: project.Clip, over: bool, moved: tempo.Time) -> project.Clip {
@@ -186,12 +189,12 @@ priv fn merged(old: project.Clip, fresh: project.Clip, over: bool, moved: tempo.
     let has_words = fresh.content is .Text(.Some(_))
     for e in fresh.params.entries_view() {
         let setting = e.key
-        let field = if setting == "content" && has_words { "caption" } else { "params.${setting}" }
+        let field = if setting == "content" && has_words { "caption" } else { mark_of(setting) }
         if !timeline.is_persons(c, field) { c.params.set(e.key, e.value.clone()) }
     }
     // It covered the frame, and is to be seen whole now.
     let left: Vec<str> = []
-    for key in PLACES { if fresh.params.get_view(key).is_none() && !timeline.is_persons(c, "params.${key}") { left.push(key.clone()) } }
+    for key in PLACES { if fresh.params.get_view(key).is_none() && !timeline.is_persons(c, mark_of(key)) { left.push(key.clone()) } }
     if fresh.content is .Video(_) | .Image(_) { c.params = without(c.params, left) }
     fit(mut c)
     c
