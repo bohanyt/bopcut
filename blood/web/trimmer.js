@@ -8,6 +8,7 @@ import { toolOf } from "./keys.js";
 import { media, SECOND } from "./media.js";
 import { givenBy } from "./projects.js";
 import { sign } from "./signs.js";
+import { boxAround, putAt, standOver } from "./stand.js";
 import { drawWave, waveOf } from "./waves.js";
 import { say } from "./words.js";
 
@@ -314,25 +315,8 @@ function tick() {
 /** Over the preview with its name and its buttons, and the words over what is beside it. */
 function stand() {
 	if (!now) return;
-	const boxOf = (ids) => {
-		const boxes = ids.map((id) => document.getElementById(id)?.getBoundingClientRect()).filter((box) => box?.width && box.height);
-		if (!boxes.length) return null;
-		const [left, top] = [Math.min(...boxes.map((box) => box.left)), Math.min(...boxes.map((box) => box.top))];
-		return [left, top, Math.max(...boxes.map((box) => box.right)) - left, Math.max(...boxes.map((box) => box.bottom)) - top];
-	};
-	const put = (element, box) => {
-		if (!box) return;
-		["left", "top", "width", "height"].forEach((side, i) => {
-			const next = `${box[i]}px`;
-			if (element.style[side] !== next) element.style[side] = next;
-		});
-	};
-	const [left, top, width, height] = boxOf(["stage", "preview", "player"]) ?? [0, 0, innerWidth, innerHeight / 2];
-	// The picture alone can be narrower than what has to stand under it.
-	const wide = Math.min(Math.max(width, 380), innerWidth);
-	put(made.box, [clamp(left - (wide - width) / 2, 0, innerWidth - wide), top, wide, height]);
-	const beside = boxOf(["title", "settings"]);
-	put(made.words, beside ?? [innerWidth - 260, top, 260, height]);
+	const [, top] = standOver(made.box);
+	putAt(made.words, boxAround(["title", "settings"]) ?? [innerWidth - 260, top, 260, height]);
 }
 
 function draw() {

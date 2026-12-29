@@ -156,3 +156,19 @@ test "what can't be laid out is said" {
     c.project.scenes[0].tracks.main.clips[0].locked = true
     assert send(mut c, "halves", STREAM).contains("is locked")
 }
+
+test "after a cut, a trim or a freeze the faces follow, and nothing has to be sent again" {
+    let c = alone()
+    let _ = send(mut c, "halves", STREAM)
+    assert has_faces(c.project) && !has_faces(alone().project)
+    for step in 0..3 {
+        let before = c.project.clone()
+        if step == 0 { cut(mut c, "clip", 1.0) } else if step == 1 { shorten(mut c, "next") } else { stand(mut c, "next", 5.0) }
+        let _ = try c.run("follow", follow_faces(before, c.project), .Strict)
+        let s = c.project.scenes[0].clone()
+        for one in s.tracks.main.clips {
+            assert twin_of(s, one.id) is .Some(face) && face.start == one.start && face.duration == one.duration && half_at(c, face.id) == .Bottom
+        }
+        assert s.clips_where({ x => face_of(x).is_some() }).len() == s.tracks.main.clips.len()
+    }
+}

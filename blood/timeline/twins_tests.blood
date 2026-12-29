@@ -1,0 +1,95 @@
+/// A face below its game: the clips `fa` and `fb` go with `a` and `b`.
+namespace timeline
+
+priv const WITH: str = "with"
+
+/// Two clips of one recording on the main track, and their twins.
+priv fn paired() -> project.Scene {
+    let s = scene_of("video v: fa 0-4, fb 4-8 +6\nmain m: a 0-4, b 4-8 +6")
+    for c in mut s.tracks.main.clips {
+        c.content = .Video("talk")
+        c.params.set("transform.scaleX", .Number(2.0))
+    }
+    for c in mut s.tracks.overlay[0].clips {
+        c.content = .Video("talk")
+        c.params.set(WITH, .Text(if c.id == "fa" { "a" } else { "b" }))
+        c.params.set("transform.scaleX", .Number(5.0))
+    }
+    s
+}
+
+priv fn after_all(s: project.Scene, edits: Vec<project.Edit>) -> project.Scene {
+    let p = project_of(s.clone())
+    let _ = try p.apply_all(edits.clone())
+    p.scenes[0].clone()
+}
+
+/// What stands on both tracks when the step did `edits` and the twins went along.
+priv fn along(s: project.Scene, edits: Vec<project.Edit>) -> project.Scene {
+    let now = after_all(s, edits)
+    after_all(now, follow_twins(s, now, WITH) { id => now.clip(id).is_none() })
+}
+
+priv fn ripple_main() -> How { How { fps: tempo.Rate.AT_30, ripple: .Main } }
+
+test "a trim, a cut and a move take the twin along" {
+    let s = paired()
+    let trimmed = along(s, trim_end(s, ripple_main(), mut Ids.new("t"), ["a"], sec(-1.0)) catch { _why => [] })
+    assert look(trimmed) == "video v: fa 0-3, fb 3-7 +6\nmain m: a 0-3, b 3-7 +6"
+    let started = along(s, trim_start(s, ripple_main(), mut Ids.new("t"), ["b"], sec(1.0)) catch { _why => [] })
+    assert look(started) == "video v: fa 0-4, fb 4-7 +7\nmain m: a 0-4, b 4-7 +7"
+    let cut = along(s, split(s, ripple_main(), mut Ids.new("t"), ["a"], sec(1.0), .Both) catch { _why => [] })
+    assert look(cut) == "video v: fa 0-1, t1-face 1-4 +1, fb 4-8 +6\nmain m: a 0-1, t1 1-4 +1, b 4-8 +6"
+    assert cut.clip("t1-face") is .Some(c) && c.params.text(WITH) == .Some("t1") && c.params.number("transform.scaleX") == .Some(5.0)
+    let swapped = along(s, [project.Edit.set_clip("s", "a", .Start(sec(4.0))), project.Edit.set_clip("s", "b", .Start(sec(0.0)))])
+    assert look(swapped) == "video v: fb 0-4 +6, fa 4-8\nmain m: b 0-4 +6, a 4-8"
+}
+
+test "a twin that was cut along is one again with its part" {
+    let s = paired()
+    let cut = along(s, split(s, ripple_main(), mut Ids.new("t"), ["a", "fa"], sec(1.0), .Both) catch { _why => [] })
+    let names = [c.id.clone() for c in cut.tracks.overlay[0].clips]
+    assert names.len() == 3 && !names.any({ id => id.ends_with("-face") })
+    for c in cut.tracks.main.clips { assert cut.clips_where({ x => x.params.text(WITH) == .Some(c.id.clone()) }).len() == 1 }
+}
+
+test "a clip that goes takes its twin with it, and a copy of a clip gets one" {
+    let s = paired()
+    let gone = along(s, delete(s, ripple_main(), mut Ids.new("t"), ["a"]) catch { _why => [] })
+    assert look(gone) == "video v: fb 0-4 +6\nmain m: b 0-4 +6"
+    let copy = s.tracks.main.clips[1].clone()
+    copy.id = "b2"
+    copy.start = sec(8.0)
+    let more = along(s, add(s, ripple_main(), mut Ids.new("t"), move copy, .On("m")) catch { _why => [] })
+    assert look(more) == "video v: fa 0-4, fb 4-8 +6, b2-face 8-12 +6\nmain m: a 0-4, b 4-8 +6, b2 8-12 +6"
+    // Another place in the frame: it was not made for two halves.
+    let plain = s.tracks.main.clips[1].clone()
+    plain.id = "whole"
+    plain.start = sec(8.0)
+    plain.params.set("transform.scaleX", .Number(1.0))
+    let other = along(s, add(s, ripple_main(), mut Ids.new("t"), move plain, .On("m")) catch { _why => [] })
+    assert other.clip("whole").is_some() && other.clip("whole-face").is_none()
+}
+
+test "what a person set on a twin itself stays, and one they took away does not come back" {
+    let s = paired()
+    let short = after_all(s, trim_end(s, ripple_main(), mut Ids.new("t"), ["fa"], sec(-2.0)) catch { _why => [] })
+    assert follow_twins(s, short, WITH) { _id => true }.is_empty()
+    let cut = along(short, trim_end(short, ripple_main(), mut Ids.new("t"), ["a"], sec(-1.0)) catch { _why => [] })
+    assert cut.clip("fa") is .Some(c) && c.duration == sec(2.0)
+    let without = after_all(s, delete(s, ripple_main(), mut Ids.new("t"), ["fa"]) catch { _why => [] })
+    let later = along(without, trim_end(without, ripple_main(), mut Ids.new("t"), ["a"], sec(-1.0)) catch { _why => [] })
+    assert later.clip("fa").is_none() && later.clip("fb") is .Some(x) && x.start == sec(3.0)
+}
+
+test "a twin with no room goes to a track of its own, and a hidden clip hides its twin" {
+    let s = paired()
+    let other = s.tracks.main.clips[0].clone()
+    other.id = "x"
+    other.start = sec(9.0)
+    s.tracks.overlay[0].clips.push(move other)
+    let long = along(s, trim_end(s, ripple_main(), mut Ids.new("t"), ["b"], sec(3.0)) catch { _why => [] })
+    assert long.clip("fb") is .Some(c) && c.duration == sec(7.0) && long.track_of("fb") != long.track_of("x")
+    let hidden = along(s, set_clips_hidden(s, ["a"], true) catch { _why => [] })
+    assert hidden.clip("fa") is .Some(a) && a.hidden && hidden.clip("fb") is .Some(b) && !b.hidden
+}

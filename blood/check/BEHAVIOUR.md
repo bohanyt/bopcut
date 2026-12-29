@@ -7,6 +7,8 @@
 What was decided for this editor and has no row there yet, as text so that the comparison passes it over:
 
 - Two tabs may both edit one project. Neither is locked: each sees the other's steps, and undo takes back only the steps of its own tab. Held by `server/tests/room.test.mjs` "an agent and two tabs edit one project at once: the file on disk is the log played from the start"; `check/subjects/shared.mjs` "two tabs and an agent open one project of the server".
+- The face below a game goes with its clip in the step that changes that one, whoever makes the step, so one undo takes back both. Held by `core/session_tests.blood` "the faces follow a step of a person, and one undo takes back both", `timeline/twins_tests.blood` and `check/subjects/halves.mjs`.
+- A note that was answered or is done does not keep a new one off its frame. Held by `review/notes_tests.blood` "a new note goes on the frame of one that was answered or is done, and not of an open one".
 
 | Row | Package | Held by |
 |---|---|---|

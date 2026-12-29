@@ -11,6 +11,7 @@ Package {
         Dep { name: "shell" },
         Dep { name: "picture" },
         Dep { name: "animation" },
+        Dep { name: "place" },
         Dep { name: "review" },
         Dep { name: "reel", allow_ffi: true },
         Dep { name: "core", allow_ffi: true },

@@ -1,0 +1,162 @@
+/// A clip can have a twin: another clip that shows the same moment of the same recording, as the face below a game.
+/// The twin names its clip in a setting (`key`). While both play the same part at the same time, the twin goes along
+/// with whatever a step does to the clip.
+namespace timeline
+
+/// The edits that bring the twins in line after a step made `after` out of `before`: they take the new times of their
+/// clips, a new part or copy of a clip on the main track gets one too, and they go with a clip that is `gone`. One
+/// that was set to other times by hand, taken away or locked is left alone.
+pub fn follow_twins(before: project.Scene, after: project.Scene, key: str, gone: str -> bool) -> Vec<project.Edit> {
+    let w = work_on(after)
+    let pairs: Vec<Pair> = []
+    let first = ""
+    for at in before.clips_where({ c => c.params.text(key).is_some() }) {
+        let twin = before.clip_at(at) ?? continue
+        let own = before.clip(twin.params.text(key) ?? "") ?? continue
+        let is_along = plays_with(twin, own)
+        if is_along { pairs.push(Pair { own: own.to_owned(), twin: twin.to_owned() }) }
+        let i = find_piece(after, w, twin.id) ?? continue
+        if w.pieces[i].locked { continue }
+        if after.clip(own.id) is .Some(now) {
+            if !is_along || (plays_with(now, own) && now.hidden == own.hidden && same_media(now, own)) { continue }
+            let here = old_clip(after, w, i)
+            let shown = twin.hidden == own.hidden
+            let same = same_media(twin, own)
+            if plays_with(here, now) && (!shown || here.hidden == now.hidden) && (!same || same_media(here, now)) { continue }
+            go_along(after, mut w, i, now)
+            change(after, mut w, i) { mut c =>
+                if shown { c.hidden = now.hidden }
+                if same { c.content = now.content.clone() }
+            }
+        } else if gone(own.id) { w.pieces[i].gone = true } else { continue }
+        if first.is_empty() { first = twin.id.clone() }
+    }
+    let taken: Vec<str> = []
+    for c in after.tracks.main.clips {
+        if before.clip(c.id).is_some() || !after.clips_where({ x => (x.params.text(key) ?? "") == c.id }).is_empty() { continue }
+        let pair = pair_of(pairs, c) ?? continue
+        // Cut along with its clip, it has its other part already.
+        let part: Option<u64> = .None
+        for i in 0..w.old {
+            let x = old_clip(after, w, i)
+            if x.start == c.start && (x.params.text(key) ?? "") == pair.own.id && before.clip(x.id).is_none() && !taken.contains(x.id) { part = .Some(i) }
+        }
+        if part is .Some(i) {
+            taken.push(w.pieces[i].id.clone())
+            go_along(after, mut w, i, c)
+            change(after, mut w, i) { mut x => x.params.set(key, .Text(c.id.clone())) }
+        } else {
+            let i = find_piece(after, w, pair.twin.id) ?? continue
+            if w.pieces[i].locked || w.rows[w.pieces[i].row].locked { continue }
+            let new = part_for(pair.twin, c, key)
+            if is_taken(after, w, new.id) { continue }
+            let row = w.pieces[i].row
+            // Both parts were one: what ends the whole ends the last of them.
+            if plays_on(pair.own, c) {
+                change(after, mut w, i) { mut x =>
+                    stop_fade(mut x, "fadeOut")
+                    stop_preset(mut x, "animation.out")
+                }
+            }
+            let j = put_new(mut w, move new, row)
+            w.pieces[j].follows = true
+        }
+        if first.is_empty() { first = c.id.clone() }
+    }
+    if first.is_empty() { return [] }
+    // Nobody asked for these edits by themselves, so they leave no marks of a person.
+    let how = How { fps: tempo.Rate.AT_30, by: .Agent, over: true }
+    let ids = Ids.new("$first-track")
+    finish(after, how, mut ids, move w) catch { _why => [] }
+}
+
+/// A clip and its twin as they were before the step.
+priv struct Pair { own: project.Clip, twin: project.Clip }
+
+/// The same part of the media at the same time, at the same speed and the same way round.
+priv fn plays_with(a: project.Clip, b: project.Clip) -> bool { a.start == b.start && a.duration == b.duration && a.trim_start == b.trim_start && same_speed(a.retime, b.retime) && back_of(a) == back_of(b) }
+
+priv fn same_media(a: project.Clip, b: project.Clip) -> bool { (a.media() ?? "") == (b.media() ?? "") }
+
+/// Gives the piece the times of the clip. Its keys stay on their pictures.
+priv fn go_along(s: project.Scene, mut w: Work, i: u64, to: project.Clip) {
+    let by = keys_later(old_clip(s, w, i), to)
+    w.pieces[i].start = to.start
+    w.pieces[i].duration = to.duration
+    w.pieces[i].trim_start = to.trim_start
+    w.pieces[i].trim_end = to.trim_end
+    w.pieces[i].touched = true
+    w.pieces[i].follows = true
+    change(s, mut w, i) { mut c =>
+        take_speed(mut c, to)
+        if by != tempo.Time.ZERO { shift_keys(mut c, by) }
+    }
+}
+
+priv fn keys_later(c: project.Clip, to: project.Clip) -> tempo.Time {
+    if c.animations.is_empty() || to.content is .Image(_) || !same_speed(c.retime, to.retime) { return tempo.Time.ZERO }
+    Speed.of(to.retime).time_between(c.trim_start, to.trim_start)
+}
+
+priv fn take_speed(mut c: project.Clip, of: project.Clip) {
+    c.retime = of.retime.clone()
+    c.source_duration = of.source_duration
+    if back_of(c) == back_of(of) { return }
+    let left = project.Params.new()
+    for x in c.params.entries_view() { if x.key != BACK { left.set(x.key, x.value.clone()) } }
+    if of.params.get_view(BACK) is .Some(back) { left.set(BACK, back.to_owned()) }
+    c.params = left
+}
+
+/// The pair that a new clip is a part, a copy or a still of. It fills the same place of the frame.
+priv fn pair_of(pairs: Vec<Pair>, c: project.Clip) -> Option<Pair> {
+    let found: Option<Pair> = .None
+    for x in pairs {
+        if !same_spot(x.own, c) { continue }
+        if c.content is .Image(_) && c.name.ends_with("(freeze)") && x.own.content is .Video(_) {
+            if c.start >= x.own.start && c.start <= x.own.end() { return .Some(x.clone()) }
+            continue
+        }
+        if !same_media(x.own, c) { continue }
+        if plays_on(x.own, c) || x.own.trim_start == c.trim_start { return .Some(x.clone()) }
+        if found.is_none() { found = .Some(x.clone()) }
+    }
+    found
+}
+
+/// Whether `c` begins inside the part of the media that `own` plays, after its start.
+priv fn plays_on(own: project.Clip, c: project.Clip) -> bool {
+    let end = Speed.of(own.retime).media_after(own.trim_start, own.duration)
+    same_media(own, c) && c.trim_start > own.trim_start && c.trim_start < end
+}
+
+priv fn same_spot(a: project.Clip, b: project.Clip) -> bool {
+    for (key, usual) in [("transform.positionX", 0.0f64), ("transform.positionY", 0.0), ("transform.scaleX", 1.0), ("transform.scaleY", 1.0)] { if (a.params.number(key) ?? usual) != (b.params.number(key) ?? usual) { return false } }
+    true
+}
+
+/// The twin for a new clip, made like that of the clip it comes from.
+priv fn part_for(twin: project.Clip, c: project.Clip, key: str) -> project.Clip {
+    let out = twin.clone()
+    out.id = "${c.id}-face"
+    out.agent_id = .Some(out.id.clone())
+    out.group = .None
+    out.links = project.Links {}
+    out.content = c.content.clone()
+    out.hidden = c.hidden
+    let by = keys_later(twin, c)
+    out.start = c.start
+    out.duration = c.duration
+    out.trim_start = c.trim_start
+    out.trim_end = c.trim_end
+    take_speed(mut out, c)
+    if c.content is .Image(_) { out.animations = [] } else if by != tempo.Time.ZERO {
+        shift_keys(mut out, by)
+        stop_fade(mut out, "fadeIn")
+        stop_preset(mut out, "animation.in")
+    }
+    let ids = Ids.new("${out.id}-key")
+    own_keys(mut out, mut ids)
+    out.params.set(key, .Text(c.id.clone()))
+    out
+}

@@ -122,8 +122,8 @@ priv fn area_in(ask: std.json.DocNode) -> Option<project.Params> fails { Stop } 
     .Some(area)
 }
 
-/// Leaves a note: an agent's for the person, or with `"person":true` a person's for the agent. There is one note on
-/// a frame. `"review":true` stages an edit: until the person answers, its clips are held.
+/// Leaves a note: an agent's for the person, or with `"person":true` a person's for the agent. There is one open
+/// note on a frame. `"review":true` stages an edit: until the person answers, its clips are held.
 priv fn leave_note(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
     check_names(ask, "text start end clip clips area review")?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
@@ -145,7 +145,10 @@ priv fn leave_note(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
     let new = project.Note { time: span.from }
     let key = ""
     let grid = p.settings.fps.grid()
-    if s.notes.find_index({ n => grid.nearest(n.time) == span.from }) is .Some(i) {
+    // One that the person answered or that is done stays beside the new one.
+    let there = s.notes.find_index({ n => grid.nearest(n.time) == span.from && !n.resolved && !is_turned_down(n) })
+    if there.is_none() && person { there = s.notes.find_index({ n => grid.nearest(n.time) == span.from }) }
+    if there is .Some(i) {
         let old = s.notes[i].clone()
         if !person { fail stop("There is a note at ${sec(span.from)} s already: \"${old.key}\". Send review.answer with it, or another \"start\".") }
         if has_words(old) {

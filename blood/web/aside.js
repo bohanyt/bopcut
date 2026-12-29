@@ -29,7 +29,7 @@ export function selectedNow(field) {
 window.addEventListener(
 	"keydown",
 	(event) => {
-		if (event.key !== "Escape" || event.target.matches?.("input, textarea, select") || event.target.closest?.("#waiting, #away, #small") || document.querySelector("dialog:modal, #menu:not([hidden]), #trimmer:not([hidden])")) return;
+		if (event.key !== "Escape" || event.target.matches?.("input, textarea, select") || event.target.closest?.("#waiting, #away, #small") || document.querySelector("dialog:modal, #menu:not([hidden]), #trimmer:not([hidden]), #halves:not([hidden])")) return;
 		const open = rooms.find((room) => !room.element.hidden);
 		if (!open) return;
 		event.preventDefault();

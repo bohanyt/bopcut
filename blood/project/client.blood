@@ -232,6 +232,15 @@ pub fn Client.redo_label(c: Client) -> Option<view str> {
     c.history.redo_label()
 }
 
+/// The project as it was before the open step, when that changed something.
+pub fn Client.before_open(c: Client) -> Option<Project> {
+    let .Some(o) = c.open else { return .None }
+    if o.dead.is_some() || o.back.is_empty() { return .None }
+    let out = c.project.clone()
+    if (try out.apply_all(o.back.clone())) is .Err(_) { return .None }
+    .Some(move out)
+}
+
 /// Whether a step is open.
 pub fn Client.is_open(c: Client) -> bool { c.open.is_some() }
 

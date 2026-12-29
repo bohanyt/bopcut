@@ -97,8 +97,8 @@ export default async function (page, check, { steps }) {
 	});
 
 	await check("one that was changed since stays, and the list says why", async () => {
-		// Not in the same frame as the note that was answered.
-		await writes("NOT YET", { start: 12.2 });
+		// In the same frame as the notes that were answered.
+		await writes("NOT YET");
 		await heard("1 edit to check");
 		const box = await page.clip("Sticker");
 		await page.click(box.x + box.width / 2, box.y + box.height / 2);

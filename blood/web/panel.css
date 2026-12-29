@@ -199,7 +199,8 @@
 .panel .ramps path { fill: none; stroke: currentColor; stroke-width: 1.6px; stroke-linecap: round; }
 
 .panel .area .size { grid-column: 2 / -1; justify-self: end; color: var(--field-ink); font: 400 var(--quiet-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
-.panel button.pick { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; }
+.panel button.pick { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; background: var(--button); }
+.panel button.pick:hover { background: var(--button-hover); }
 .panel button.pick svg { width: 15px; height: 15px; }
 .panel button.pick[aria-pressed="true"] { background: var(--accent); color: #fff; }
 

@@ -4,6 +4,7 @@
 import { curvePart, rampsPart } from "./curve.js";
 import { wake } from "./bridge.js";
 import { toEditor, typesIn } from "./keys.js";
+import { openHalves } from "./halves.js";
 import { heard, listen } from "./listen.js";
 import { media } from "./media.js";
 import { pictures } from "./draw/pictures.js";
@@ -563,6 +564,22 @@ const KINDS = {
 			draw: () => setOff(element, part.on !== false && !!placeOf(part.clip)),
 		};
 	},
+	/** The box and the side are chosen over the preview. */
+	face({ key }, { settle }) {
+		const element = make("button", { type: "button", className: "pick", ariaPressed: "false" });
+		let part = null;
+		element.addEventListener("click", () => {
+			if (element.ariaDisabled !== "true") openHalves({ ...part, second: Number(part.second), element, done: (text) => settle(key, text) });
+		});
+		return {
+			element,
+			set(next) {
+				part = next;
+				setText(element, next.label);
+				setOff(element, next.on);
+			},
+		};
+	},
 	meter: downPart,
 	end: () => ({}),
 	space: () => ({ element: make("div", { className: "break" }) }),
@@ -570,8 +587,8 @@ const KINDS = {
 
 /** How many places after the point a step has. */
 const places = (step) => (String(step).split(".")[1] ?? "").length;
-/** A number as it is read: one digit after the point, or as many as its step has. The value itself keeps all of its digits. */
-const readable = (text, step) => (text === "" || !Number.isFinite(Number(text)) ? text : String(Number(Number(text).toFixed(Math.max(1, places(step))))));
+/** A number as it is read: one digit after the point, or as many as its step has, and none more from a thousand on. The value itself keeps all of its digits. */
+const readable = (text, step) => (text === "" || !Number.isFinite(Number(text)) ? text : String(Number(Number(text).toFixed(Math.abs(text) >= 1000 ? places(step) : Math.max(1, places(step))))));
 const unitOf = (unit) => (unit === "s" ? say("s", "dtk") : unit);
 
 function number(first, hands) {

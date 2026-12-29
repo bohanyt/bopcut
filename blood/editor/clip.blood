@@ -14,8 +14,8 @@ const LEAST_FILM: f32 = 12.0
 @derive(Copy)
 struct Span { from: f32, a: f32, b: f32, starts: bool, ends: bool }
 
-/// Draws clip `c` in a row of `row_h` points.
-fn draw_clip(s: Editor, t: project.Track, c: project.Clip, at: Span, row_h: f32, mut v: ui.View<Msg>) {
+/// Draws clip `c` in a row of `row_h` points. `along`: it belongs to the selected one, which a pale edge says.
+fn draw_clip(s: Editor, t: project.Track, c: project.Clip, at: Span, row_h: f32, along: bool, mut v: ui.View<Msg>) {
     let th = s.theme
     let w = at.b - at.a
     let h = row_h - th.row_gap
@@ -23,7 +23,7 @@ fn draw_clip(s: Editor, t: project.Track, c: project.Clip, at: Span, row_h: f32,
     let base = rgb(th.clip(c.content))
     let white = rgb(0xffffff)
     let bar = w < th.bar_w
-    let edge = if picked { rgb(th.picked) } else { ui.Color.over_srgb(base, white, 0.2) }
+    let edge = if picked { rgb(th.picked) } else if along { ui.Color.over_srgb(base, rgb(th.picked), 0.45) } else { ui.Color.over_srgb(base, white, 0.2) }
     let st = v.style(ui.Style {
         bg: .Some(if bar { edge } else { base }), hover_bg: .Some(ui.Color.over_srgb(base, white, 0.08)), pressed_bg: .Some(base)
         radius: if bar { 0.0 } else { th.clip_radius }, border_w: if bar { 0.0 } else { th.clip_border }
