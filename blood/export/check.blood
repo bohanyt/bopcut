@@ -313,15 +313,18 @@ priv fn find_doubled(s: project.Scene, look: Look, mut out: Vec<Finding>) {
     let told: Vec<u64> = []
     for i in 0..all.len() {
         for j in i + 1..all.len() {
-            let (a, b) = (look.heard[all[i]], look.heard[all[j]])
+            let a = look.heard[all[i]]
+            let b = look.heard[all[j]]
             let from = b.start.max(look.part.from)
             let to = a.start.add(a.duration).min(b.start.add(b.duration)).min(look.part.to)
             if b.start >= a.start.add(a.duration) { break }
             if to.sub(from) < TOGETHER || told.contains(all[i]) || told.contains(all[j]) || !is_same_sound(a, b, from, to) { continue }
             // The one that is only a sound goes: nobody sees that.
             let is_first = is_only_sound(s, a) && !is_only_sound(s, b)
-            let (stays, goes) = if is_first { (b, a) } else { (a, b) }
-            told.push(if is_first { all[i] } else { all[j] })
+            let (keep, drop) = if is_first { (all[j], all[i]) } else { (all[i], all[j]) }
+            let stays = look.heard[keep]
+            let goes = look.heard[drop]
+            told.push(drop)
             let send = if goes.within.is_empty() { "{\"do\":\"sound.mute\",\"clip\":\"${goes.clip}\"}" } else { "sound.mute for \"${goes.clip}\" in its own scene" }
             out.push(Finding { kind: "doubled", from, to, clip: outer_of(goes), say: "\"${stays.clip}\" and \"${goes.clip}\" play the same sound at ${sec(from)} s, so it is heard twice. Send ${send}." })
         }

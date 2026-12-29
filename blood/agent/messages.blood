@@ -376,7 +376,7 @@ priv fn placed(p: project.Project, move row: Row) -> feature.Reply {
 /// shorter plays whole. `"files"` says what they are, as `[{"id","kind","length","width","height"}]`: the server
 /// gives that. Their ids are the one that was sent with -1, -2 and so on.
 priv fn place_files(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { feature.Wrong } {
-    if feature.text(ask, "clip")?.is_some() { return feature.refuses("\"place\" puts in new clips. Leave \"clip\" out.") }
+    if feature.has(ask, "clip") { return feature.refuses("\"place\" puts in new clips. Leave \"clip\" out.") }
     let files = feature.texts(ask, "media")? ?? []
     if files.is_empty() || files.len() > 200 { return feature.refuses("\"media\" is the id of a file, or a list of up to 200 that play one after the other: {\"media\":[\"photo-1\",\"photo-2\"],\"duration\":2}.") }
     for key in ["parts", "from", "rate", "text", "track", "area", "name"] { if feature.has(ask, key) { return feature.refuses("\"${key}\" is for one file. Leave it out, or place that file alone.") } }
@@ -386,7 +386,10 @@ priv fn place_files(ask: std.json.DocNode, body: [u8], p: project.Project) -> fe
     let i: u64 = 0
     for file in files {
         i += 1
-        let facts = fact_of(ask, file) ?? return feature.refuses("There is no file ${feature.quoted(file)}. media.list shows the files.")
+        let nobody = "There is no file ${feature.quoted(file)}. media.list shows the files."
+        let known = fact_of(ask, file) ?? return feature.refuses(nobody)
+        let about = std.json.Doc.parse(known) catch { _bad => return feature.refuses(nobody) }
+        let facts = about.root()
         // The message as it would be for this file alone.
         let one = feature.Values.new()
         one.text("media", file)
@@ -413,11 +416,12 @@ priv fn exactly(x: f64) -> str {
     out
 }
 
-/// What `"files"` of the message says about one of them.
-priv fn fact_of(ask: std.json.DocNode, id: str) -> Option<std.json.DocNode> {
+/// What `"files"` of the message says about one of them, as JSON.
+priv fn fact_of(ask: std.json.DocNode, id: str) -> Option<str> {
     let all = ask.get("files") ?? return .None
     if !all.is_array() { return .None }
-    for i in 0..all.len() { if all.at(i) is .Some(one) && one.get("id") is .Some(own) && own.as_str() == .Some(id) { return .Some(one) } }
+    let items = all.elems()
+    while items.next(all) is .Some(one) { if one.get("id") is .Some(own) && own.as_str() is .Some(name) && name == id { return .Some(one.encode()) } }
     .None
 }
 
