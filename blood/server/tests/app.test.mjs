@@ -291,5 +291,5 @@ test("the extension for a chat program finds the editor, says when it is closed,
 	const again = await start({ data, program, modules });
 	t.after(() => again.stop().catch(() => {}));
 	assert.notEqual(again.at, first.at);
-	assert.match(await tool("read", {}), /From a chat/);
+	assert.match(await tool("read", {}), /project from-a-chat/);
 });
