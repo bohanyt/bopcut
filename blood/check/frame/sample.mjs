@@ -259,7 +259,8 @@ function encoded(kind, write) {
 			["add", "subtract", "intersect"].indexOf(m.mode),
 			...settingsOf(m.settings),
 		]),
-		...settingsOf(l.settings),
+		// Only one that moves in a 3D scene has settings of its own.
+		...settingsOf(l.settings ?? {}),
 		some(l.seconds),
 	];
 	const layerRow = (l) => {
