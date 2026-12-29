@@ -866,9 +866,10 @@ export default async function (first, check, { steps }) {
 		await page.press("3D", "#tabs");
 		await page.seek(2000);
 		await tab.locator('#bin .tile[data-key="character:streamer"]').click();
-		const count = () => page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay.some(({ elements }) => elements.some(({ name }) => name === "Anime streamer")), "the character", 20000);
+		const count = () => page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.some(({ name }) => name === "Anime streamer"), "the character on the main track, which is free there", 20000);
 		await count();
 		await page.settle();
+		await page.press("3D", "#title");
 		await page.press("Parts", "#settings");
 		await tab.locator('#pose .limb[data-part="ArmL"]').waitFor({ timeout: 20000 });
 		/** How many places of the picture have another color than before. */

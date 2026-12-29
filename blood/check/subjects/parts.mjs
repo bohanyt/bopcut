@@ -77,6 +77,7 @@ export default async function (page, check) {
 		await tab.locator('#bin .tile[data-key="character:plain"]').click();
 		await page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay.length === 1, "the character", 20000);
 		await page.settle();
+		await page.press("3D", "#title");
 		equal(await tab.locator("#pose .limb").count(), 0, "lines while the fold is closed");
 		await page.press("Parts", "#settings");
 		await tab.locator('#pose .limb[data-part="HandL"]').waitFor({ timeout: 20000 });

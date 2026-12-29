@@ -41,7 +41,7 @@ test "a part is turned by numbers and by a drag, with a keyframe where the turn 
     assert pressed(mut c, 1, "\"ann\"", 1.0, "keyed part.ArmR.rotationZ") == "ok Keyframe" && keys(c, "ann", "part.ArmR.rotationZ") == "1=-40"
     assert parts_seen(c, "\"ann\"", 1.0, "ArmR").contains("|number part.ArmR.rotationZ=-40+|")
     assert wrote(mut c, 1, "\"ann\"", 2.0, "pose", "ArmR 10.5 0.01 -90") == "ok Turn part"
-    assert keys(c, "ann", "part.ArmR.rotationZ") == "1=-40 2=-90" && number(c, "ann", "part.ArmR.rotationX") == 10.5 && number(c, "ann", "part.ArmR.rotationY") == 0.0
+    assert keys(c, "ann", "part.ArmR.rotationZ") == "1=-40 2=-90" && number(c, "ann", "part.ArmR.rotationX") == 10.5 && clip(c, "ann").params.number("part.ArmR.rotationY").is_none()
     assert pressed(mut c, 1, "\"ann\"", 2.0, "keyed part.ArmR.rotationZ") == "ok Delete keyframe" && keys(c, "ann", "part.ArmR.rotationZ") == "1=-40"
     assert wrote(mut c, 1, "\"ann\"", 0.0, "pose", "Tail 1 2 3") == "unknown" && wrote(mut c, 1, "\"ann\"", 0.0, "pose", "ArmR 1 2") == "unknown"
 }

@@ -134,8 +134,8 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 }
 @media (max-width: 1500px) { :is(#tabs, #title) button[role="tab"] { padding: 0 6px; } }
 @media (max-width: 1250px) {
-	#tabs { padding: 0 4px; }
-	#tabs button[role="tab"] { padding: 0 3px; font-size: 11px; }
+	#tabs { padding: 0 2px; }
+	#tabs button[role="tab"] { padding: 0 3px; font-size: 11px; letter-spacing: -0.01em; }
 }
 :is(#tabs, #title) button[role="tab"]:hover { background: none; color: var(--ink); }
 :is(#tabs, #title) button[role="tab"][aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
