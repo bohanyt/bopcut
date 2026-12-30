@@ -152,7 +152,7 @@ priv fn leave_note(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
     let there = s.notes.find_index({ n => grid.nearest(n.time) == span.from && !n.resolved && !is_turned_down(n) })
     if there.is_none() && person { there = s.notes.find_index({ n => grid.nearest(n.time) == span.from }) }
     // An agent that sends its list again means the note it left before, and a chapter that is somewhere else now moves.
-    let again = if person || review { .None } else { s.notes.find_index({ n => n.text == .Some(words) && n.author == .Some("agent") && !n.resolved && n.replies.is_empty() && !is_turned_down(n) }) }
+    let again: Option<u64> = if person || review { .None } else { s.notes.find_index({ n => n.text == .Some(words) && n.author == .Some("agent") && !n.resolved && n.replies.is_empty() && !is_turned_down(n) }) }
     if again is .Some(i) {
         let old = s.notes[i].clone()
         let is_same = grid.nearest(old.time) == span.from
