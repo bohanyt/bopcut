@@ -145,7 +145,7 @@ Only words on a color: no file is needed. One list, with your words and times:
 1. {"do":"new","name":"Notice","shape":"tall"}
 2. The color behind it, by its name (maroon is a dark red, red a bright one) or as "#7b1e28": {"do":"scenes.background","color":"maroon"}
 3. A large soft shape or two that float, so that it is not stiff: {"do":"shapes.add","kind":"ellipse","x":-420,"y":-760,"width":0.9,"color":"#93303b","start":0,"end":10,"id":"dot-1"} {"do":"shapes.add","kind":"ellipse","x":460,"y":800,"width":1.1,"color":"#93303b","start":0,"end":10,"id":"dot-2"} {"do":"animation.sway","clips":["dot-1","dot-2"],"how":"float"}
-4. The words, the news first, short and largest. "stack" puts them under each other, smaller than their "size" where they need it to fit. Each comes at its "start" and stays: {"do":"text.add","text":["CLOSED","on January 1","Back on January 2, 7 am","Thank you for this year!"],"start":[0,1.5,3.5,6],"end":10,"size":[13,7,7,5],"stack":true,"color":"cream","font":"Poppins","bold":true,"id":"t"}
+4. The words, the news first, short and largest. "stack" puts them under each other, smaller than their "size" where they need it to fit. Each comes at its "start" and stays: {"do":"text.add","text":["CLOSED","on January 1","Back on January 2, 7 am","Thank you for this year!"],"start":[0,1.5,3.5,6],"end":10,"size":[13,7,7,4.5],"stack":true,"color":"cream","font":"Poppins","bold":true,"id":"t"}
 5. How they come: {"do":"animation.animate","clips":["t"],"in":"pop","out":"fade","inSeconds":0.4,"outSeconds":0.4}
 6. A song, if there is a file for it: media.add, then place with "start":0 and "end":10.
 7. check. Each needs 1.5 s and more to be read.
@@ -154,7 +154,7 @@ One photo and words: a birthday, an opening, a sale. One list, with your names, 
 1. {"do":"new","name":"Invite","shape":"tall"} and media.add for each file: its answer has the name for "media".
 2. A color behind the words: {"do":"scenes.background","color":"#ffd9e8"}
 3. The photo above them, a little closer all the time: {"do":"place","media":"photo","start":0,"duration":12,"fill":"top","id":"photo"} {"do":"animation.zoom","clip":"photo","slow":true,"amount":108}
-4. Emoji that float where the two meet: {"do":"shapes.emoji","emoji":"balloon","x":-390,"y":-30,"width":0.2,"start":0,"end":12,"id":"e-1"} {"do":"shapes.emoji","emoji":"cake","x":390,"y":-30,"width":0.2,"start":0,"end":12,"id":"e-2"} {"do":"animation.sway","clips":["e-1","e-2"],"how":"float"}
+4. Emoji that float where the two meet: {"do":"shapes.emoji","emoji":"balloon","x":-390,"y":-80,"width":0.2,"start":0,"end":12,"id":"e-1"} {"do":"shapes.emoji","emoji":"cake","x":390,"y":-80,"width":0.2,"start":0,"end":12,"id":"e-2"} {"do":"animation.sway","clips":["e-1","e-2"],"how":"float"}
 5. What it is, when, where, under each other in the lower half: {"do":"text.add","text":["MIA IS 5!","Sunday, 3 pm","12 Rose Street"],"start":[0,1.5,3.5],"end":12,"size":[10,5.5,5.5],"stack":"bottom","color":"#d6336c","font":"Poppins","bold":true,"id":"t"} {"do":"animation.animate","clips":["t"],"in":"pop"}
 6. {"do":"place","media":"song","start":0,"end":12,"volume":-8,"fadeOut":2}
 7. check.
