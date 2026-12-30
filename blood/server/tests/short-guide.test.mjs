@@ -192,6 +192,62 @@ test("the usual steps are a list that runs as well: two halves, a flash to a slo
 	assert.equal(check.findings ?? 0, 0, check.text);
 });
 
+test("the words of a song are such a list too: loops behind them, a chorus that is larger, and a title at the end", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	const folder = (await realpath(await mkdtemp(join(tmpdir(), "lyrics-")))).replaceAll("\\", "/");
+	const names = ["song.mp3", "clip-1.mp4", "clip-2.mp4", "clip-3.mp4"];
+	for (const name of names) await writeFile(`${folder}/${name}`, name);
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe }) });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+		await rm(folder, { recursive: true, force: true });
+	});
+	const list = messagesIn(loadGuides().get("lyrics").text).flatMap((message) => (message.do === "new" ? [message, ...names.map((path) => ({ do: "media.add", path }))] : [message]));
+	const got = await agents.tool("do", { ops: list });
+	assert.equal(got.ok, true, got.text);
+	const { text } = await agents.tool("read");
+	t.diagnostic(text);
+	assert.match(text, /1080 x 1920/);
+	assert.match(text, /song audio 0-24 of song/);
+	assert.match(text, /bg-3 video 16-24 of clip-3 .*fills the frame/);
+	assert.match(text, /"PAPER SUNS"/);
+	const check = await agents.tool("check");
+	assert.equal(check.problems, 0, check.text);
+	assert.equal(check.findings ?? 0, 0, check.text);
+});
+
+test("the right part of a cut may be called by the name an agent expects, in the same list", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	const folder = (await realpath(await mkdtemp(join(tmpdir(), "parts-")))).replaceAll("\\", "/");
+	await writeFile(`${folder}/take.mp4`, "a recording");
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe }) });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+		await rm(folder, { recursive: true, force: true });
+	});
+	for (const one of [true, false]) {
+		const made = [{ do: "new", name: one ? "Parts" : "Parts by one" }, { do: "media.add", path: "take.mp4" }, { do: "place", media: "take", duration: 12, id: "take" }];
+		const began = await agents.tool("do", { ops: made });
+		assert.equal(began.ok, true, JSON.stringify(began));
+		// take is 0-4, take-2 is 4-8 and goes, take-3 is what comes after it.
+		const got = await agents.tool("do", { one, ops: [{ do: "split", clip: "take", at: 4 }, { do: "split", clip: "take-2", at: 8 }, { do: "delete", clip: "take-2" }, { do: "volume", clip: "take-3", db: -6 }] });
+		assert.equal(got.ok, true, got.text);
+		assert.match(got.text, /"take-2" is called "[^"]+"\./);
+		const { text, why } = await agents.tool("read");
+		assert.ok(text, why);
+		assert.match(text, /video 0-4 of take/);
+		assert.match(text, /video 4-8 of take from 8 /);
+		// In the next list they have the names they were given: what was meant is not guessed.
+		assert.equal((await agents.tool("do", { ops: [{ do: "delete", clip: "take-9" }] })).ok, false);
+	}
+});
+
 /** Words that follow each other from `from` on, one every 0.4 s. */
 const spoken = (from, line) => line.split(" ").map((text, i) => ({ text, start: from + i * 0.4, end: from + i * 0.4 + 0.3 }));
 

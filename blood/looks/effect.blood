@@ -160,12 +160,20 @@ priv fn no_effect(sent: str) -> str {
     "There is no effect \"${sent}\". Send one of: ${kind_names()}."
 }
 
+/// Where the last clip ends, in seconds.
+priv fn end_of(s: project.Scene) -> f64 {
+    let end = tempo.Time.ZERO
+    for place in s.clips_where({ _ => true }) { if s.clip_at(place) is .Some(c) { end = end.max(c.end()) } }
+    end.to_seconds()
+}
+
 priv fn effect_layer(ask: std.json.DocNode, p: project.Project, s: project.Scene, sent: str) -> feature.Reply fails { animation.Stop } {
     let kind = kind_of(sent) ?? fail animation.stop(no_effect(sent))
-    let wrong = "Send \"clip\" with the id of a clip, or \"from\" and \"seconds\" for a layer over a part of the timeline, as {\"effect\":\"${kind}\",\"from\":3,\"seconds\":2}."
     if kind == "green-screen" || kind == "outline" || kind == "erase" { fail animation.stop("${kind} works on a clip only. Send \"clip\" with its id.") }
-    let from = animation.number_in(ask, "from", 0.0, 1000000.0)? ?? fail animation.stop(wrong)
-    let seconds = animation.number_in(ask, "seconds", 0.01, 1000000.0)? ?? fail animation.stop(wrong)
+    // Without times it lies over everything there is.
+    let from = animation.number_in(ask, "from", 0.0, 1000000.0)? ?? 0.0
+    let seconds = animation.number_in(ask, "seconds", 0.01, 1000000.0)? ?? end_of(s) - from
+    if !(seconds > 0.0) { fail animation.stop("Nothing plays from ${animation.num(from)} s on. Send \"from\" and \"seconds\" for a part of the timeline, or \"clip\" with the id of a clip.") }
     let grid = p.settings.fps.grid()
     let start = grid.nearest(tempo.Time.seconds(from))
     // Named after what it does: "vignette-1", and "vignette-2" beside it.

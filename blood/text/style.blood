@@ -139,7 +139,6 @@ priv fn asked_look(ask: std.json.DocNode, p: project.Project, usual: str) -> Ask
     let name = usual.clone()
     let there = wardrobe(ask, p)
     let own = project.Params.new()
-    not_in_pixels(ask, p)?
     if ask.get("style") is .Some(n) {
         if n.as_str() is .Some(given) { name = given.clone() } else if n.is_object() {
             name = ""
@@ -149,6 +148,7 @@ priv fn asked_look(ask: std.json.DocNode, p: project.Project, usual: str) -> Ask
     let look = if name.is_empty() { project.Params.new() } else { style_named(there, name)? }
     if saved_look(there, name).is_none() { name = titled(name.lower()) }
     wear(mut own, look_of(ask, false)?, false)
+    from_pixels(ask, p, mut own)
     if own.text("fontFamily") is .Some(given) {
         let shelf = shelf_in(ask)?
         own.set("fontFamily", .Text(as_written(shelf, given)))
@@ -159,17 +159,29 @@ priv fn asked_look(ask: std.json.DocNode, p: project.Project, usual: str) -> Ask
 /// The largest `"size"` a message gives letters. More fills the frame with a few of them, so it was meant in pixels.
 priv const MOST_SIZE: f64 = 40.0
 
-/// Refuses a size that was meant in pixels, and says which one it is here.
-priv fn not_in_pixels(ask: std.json.DocNode, p: project.Project) fails { Stop } {
+/// How many pixels of the frame a size of 1 is.
+priv fn size_one(ask: std.json.DocNode, p: project.Project) -> Option<f64> {
+    let s = feature.scene_of(ask, p) ?? return .None
+    .Some(frame_of(p, s).height / 90.0)
+}
+
+/// A size that was meant in pixels, as one of here.
+priv fn from_pixels(ask: std.json.DocNode, p: project.Project, mut own: project.Params) {
+    let size = own.number("fontSize") ?? return
+    if !size.is_finite() || size <= MOST_SIZE { return }
+    let part = size_one(ask, p) ?? return
+    own.set("fontSize", .Number(std.f64.clamp(std.f64.round(size / part * 10.0) / 10.0, 1.0, MOST_SIZE)))
+}
+
+/// Says so when `"size"` was taken as pixels.
+priv fn tell_size(ask: std.json.DocNode, p: project.Project, mut v: feature.Values, look: project.Params) {
     let sent = ask.get("size")
     if sent.is_none() { if ask.get("style") is .Some(n) { if n.is_object() { sent = if feature.has(n, "size") { n.get("size") } else { n.get("fontSize") } } } }
     let n = sent ?? return
     let size = n.as_f64() ?? return
-    let s = feature.scene_of(ask, p) ?? return
     if !size.is_finite() || size <= MOST_SIZE { return }
-    let part = frame_of(p, s).height / 90.0
-    let same = std.f64.clamp(std.f64.round(size / part * 10.0) / 10.0, 1.0, MOST_SIZE)
-    fail stop("\"size\" is no number of pixels: 1 is a 90th of the frame's height, so ${num(size)} would be letters ${num(std.f64.round(size * part))} pixels high. For ${num(size)} pixels send {\"size\":${num(same)}}.")
+    let part = size_one(ask, p) ?? return
+    v.text("size", "${num(size)} was taken as pixels, that is ${num(look.number("fontSize") ?? 0.0)} here: 1 is a 90th of the frame's height, ${num(std.f64.round(part))} pixels.")
 }
 
 /// Changes how texts look: one with `"clip"`, all of a `"track"`, or all captions of the scene. A style by its name
@@ -194,6 +206,7 @@ priv fn restyle(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     v.count("texts", ids.len())
     if !asked.name.is_empty() { v.text("style", asked.name) }
     tell_font(ask, mut v, look)?
+    tell_size(ask, p, mut v, look)
     if ids.len() == 1 { return step(ask, p, "Style", move edits, v)? }
     step_where_free(ask, p, "Style", move edits, move v)?
 }

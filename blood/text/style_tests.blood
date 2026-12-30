@@ -124,10 +124,11 @@ test "a style from before is read on its text, comes over with the next one, and
     assert (try c.undo(.Strict)) is .Ok(_) && (try c.undo(.Strict)) is .Ok(_) && project.save(c.project) == before
 }
 
-test "a size in pixels is refused, and the answer says which one it is here" {
+test "a size in pixels becomes one of here, and the answer says so" {
     let c = tall()
-    assert send(mut c, "title", r#"{"text":"3 MINUTES EARLIER","start":0,"duration":2,"size":72}"#) == "\"size\" is no number of pixels: 1 is a 90th of the frame's height, so 72 would be letters 1536 pixels high. For 72 pixels send {\"size\":3.4}."
+    assert send(mut c, "title", r#"{"text":"3 MINUTES EARLIER","start":0,"duration":2,"size":72,"id":"t"}"#).contains("72 was taken as pixels, that is 3.4 here: 1 is a 90th of the frame's height, 21 pixels.")
+    assert setting(c.project, "t", "fontSize") == "3.4"
     let _ = send(mut c, "add", r#"{"text":"Hi","id":"a","size":40}"#)
     assert setting(c.project, "a", "fontSize") == "40"
-    assert send(mut c, "style", r#"{"clip":"a","style":{"size":48}}"#).ends_with("For 48 pixels send {\"size\":2.3}.") && send(mut c, "style", r#"{"clip":"a","style":{"fontSize":48}}"#).ends_with("{\"size\":2.3}.") && setting(c.project, "a", "fontSize") == "40"
+    assert send(mut c, "style", r#"{"clip":"a","style":{"size":48}}"#).contains("that is 2.3 here") && setting(c.project, "a", "fontSize") == "2.3"
 }

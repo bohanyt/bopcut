@@ -4,14 +4,15 @@ Making one? Ask for the one guide that fits. It is the whole job as a list to se
 script: a text that a voice tells, recorded or not
 short: the best of a long recording
 talk: people
-reaction: two halves
+reaction: to a film
 photos: or clips, to a song
+lyrics: the words of a song
 screen: a tutorial
-any: something else
+any: the rest, as a game with your face, zoom, pictures, a flash, slow motion
 Changing one: read shows the timeline, do changes it, check says what is wrong.
 do runs "ops" in order and stops at the first refusal, which says what to send. "one":true: one undo takes it all back.
 {"ops":[{"do":"split","clip":"take","at":3},{"do":"delete","clip":"a1","ripple":true}]}
-What no such list has: guide topics names every operation.
+What no such list has: guide split,freeze tells of both at once, up to 12; guide topics names every operation.
 == short
 A short from a recording. In this order, with your names and times:
 1. {"do":"new","name":"My short","shape":"tall"}
@@ -66,7 +67,7 @@ A film above and you below, both recorded at once. In this order, with your name
 9. check.
 == photos
 Photos and videos to a song. In this order, with your names and times:
-1. {"do":"new","name":"Trip","shape":"wide"} and media.add for each file.
+1. {"do":"new","name":"Trip","shape":"tall"} and media.add for each file.
 2. {"do":"place","media":"song","duration":10,"id":"song"} {"do":"sound.beats","clip":"song"}
 3. All photos, one after the other: {"do":"place","media":["photo-1","photo-2","photo-3"],"duration":2.5,"fill":true,"id":"p"}
 A video between them, it has its sound: {"do":"place","media":"beach","duration":4,"start":2.5,"insert":true,"fill":true,"id":"beach"}
@@ -75,7 +76,18 @@ A video between them, it has its sound: {"do":"place","media":"beach","duration"
 6. {"do":"text.title","text":"BALI 2026","start":0,"duration":2} {"do":"text.template","template":"margin-place","start":6,"duration":3,"fields":{"title":"Ubud"}}
 7. It ends dark and quiet: {"do":"animation.animate","clip":"p-3","out":"fade","outSeconds":1.5} {"do":"sound.set","clip":"song","fadeOut":3}
 8. check. The song longer than the photos? trim it.
-9. A tall one beside it: {"do":"scenes.new","name":"Story","size":"9:16","open":true} {"do":"scenes.fill"}
+9. A wide one beside it: {"do":"scenes.new","name":"Wide","size":"16:9","open":true} {"do":"scenes.fill"}
+== lyrics
+The words of a song, each lit when it is sung. In this order, with your names and times:
+1. {"do":"new","name":"Lyrics","shape":"tall"} and media.add for each file.
+2. {"do":"place","media":"song","duration":24,"id":"song"}
+3. Behind the words, as long as the song: {"do":"place","media":["clip-1","clip-2","clip-3"],"duration":8,"fill":true,"id":"bg"}
+4. Blurred and darker, all at once: {"do":"looks.effect","effect":"blur","intensity":30} {"do":"looks.opacity","clips":["bg-1","bg-2","bg-3"],"opacity":0.5}
+5. The words, in seconds of the song's file. A full stop ends a line: {"do":"media.words","media":"song","words":[{"text":"City","start":1.2,"end":1.6},{"text":"lights.","start":1.6,"end":2.3},{"text":"Run!","start":12,"end":12.6}]}
+6. {"do":"text.caption","media":"song","count":4,"size":8,"y":0,"spoken":"#ffd60a"}
+7. The chorus is larger, and moves: {"do":"text.mark","words":["run"],"size":1.6,"color":"#ff3b30","from":12,"to":20} {"do":"animation.shake","clip":"bg-2","at":4,"seconds":4} {"do":"animation.zoom","clip":"bg-2","from":12,"seconds":4,"amount":130}
+8. {"do":"text.title","text":"PAPER SUNS","start":21.5,"duration":2.5,"size":8}
+9. check.
 == screen
 A tall tutorial from a recording of a screen. In this order, with your names and times:
 1. {"do":"new","name":"Tutorial","shape":"tall"} and media.add for the file.

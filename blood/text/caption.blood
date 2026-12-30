@@ -129,6 +129,7 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
         if !boxes.is_empty() { v.text("alsoIn", std.text.join(boxes, ", ")) }
     }
     tell_font(ask, mut v, caption_params(frame, asked))?
+    tell_size(ask, p, mut v, asked.own)
     let edits = taken_off(p, s, gone)
     edits.append_move(place_cues(p, s, name, cues, asked, gone, .Some(anew))?)
     step(ask, p, "Make captions", move edits, v)?

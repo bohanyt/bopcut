@@ -60,7 +60,11 @@ test "an effect over a part of the timeline is a layer under the texts" {
     let id = row.clips[0].id.clone()
     let _ = send(mut c, "effect", "{\"clip\":\"${id}\",\"effect\":\"black-white\",\"contrast\":5}")
     assert clip(c, id).params.number("contrast") == .Some(5.0)
-    assert send(mut c, "effect", r#"{"effect":"blur"}"#) == "Send \"clip\" with the id of a clip, or \"from\" and \"seconds\" for a layer over a part of the timeline, as {\"effect\":\"blur\",\"from\":3,\"seconds\":2}."
+    // Without times it lies over all there is.
+    let end = tempo.Time.ZERO
+    for place in c.project.scenes[0].clips_where({ _ => true }) { if c.project.scenes[0].clip_at(place) is .Some(x) { end = end.max(x.end()) } }
+    assert send(mut c, "effect", r#"{"effect":"blur"}"#) == r#"ok {"clip":"blur-1"}"# && clip(c, "blur-1").start == tempo.Time.ZERO && clip(c, "blur-1").end() == end
+    assert send(mut c, "effect", r#"{"effect":"blur","from":900}"#).starts_with("Nothing plays from 900 s on.")
     assert send(mut c, "effect", r#"{"effect":"outline","from":1,"seconds":1}"#) == "outline works on a clip only. Send \"clip\" with its id."
 }
 

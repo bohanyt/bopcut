@@ -990,6 +990,8 @@ export class Agents {
 	async #runAll(place, project, ops, one, results, label, until) {
 		const { seat, tells } = place;
 		const start = results.length;
+		/** What the right parts of the cuts of this list could be called: "take-2" beside "take". */
+		const parts = new Map();
 		const byLog = (refused, name) => {
 			return no(`The editor refused this (${refused.why}). Nothing changed. Call read, then send it again.`, { do: name });
 		};
@@ -1013,7 +1015,7 @@ export class Agents {
 						holds = { i, moment };
 						break;
 					}
-					const result = this.#send(seat, project, op, step);
+					const result = this.#sendNamed(seat, project, op, step, parts);
 					if (result.ok && op?.[SHEET]) result.image = op[SHEET];
 					// The text with what the operations before this one did.
 					if (result.ok && result.got.needs) asks = { i, op, got: result.got, text: seat.host.save().text };
@@ -1093,7 +1095,7 @@ export class Agents {
 			let late = false;
 			for (let attempt = 1; ; attempt += 1) {
 				tells.length = 0;
-				result = this.#send(seat, project, op, false);
+				result = this.#sendNamed(seat, project, op, false, parts);
 				let more = { op };
 				for (let round = 1; result.ok && result.got.needs; round += 1) {
 					more = await this.#worked(project, more.op, result.got, seat.host.save().text, until, round);
@@ -2533,7 +2535,30 @@ export class Agents {
 		return { ok: true, do: name, seq, got: {}, text, back: true };
 	}
 
-	/** One operation at a seat: `{ ok, do, seq, got, text }`, or `{ ok: false, do, why }`. */
+	/** As `#send`, where the right part of a cut of this list may be called "take-2" too: agents write the list before they hear its name. */
+	#sendNamed(seat, project, op, inOne, parts) {
+		let result = this.#send(seat, project, op, inOne);
+		const unknown = result.ok ? null : /^There is no clip "([^"]+)"/.exec(result.why)?.[1];
+		if (unknown && parts.has(unknown)) {
+			const id = parts.get(unknown);
+			const renamed = { ...op };
+			for (const key of ["clip", "on"]) if (op[key] === unknown) renamed[key] = id;
+			if (Array.isArray(op.clips)) renamed.clips = op.clips.map((one) => (one === unknown ? id : one));
+			// Another name in it may be one of those too, so it is asked again until none is left.
+			parts.delete(unknown);
+			const again = this.#sendNamed(seat, project, renamed, inOne, parts);
+			parts.set(unknown, id);
+			if (again.ok) result = { ...again, text: [`"${unknown}" is called "${id}".`, again.text].filter(Boolean).join("\n") };
+		}
+		const { left, right } = (result.ok && result.do === "split" && result.got) || {};
+		if (typeof right === "string" && /^[^,]+$/.test(right)) {
+			const name = [...parts].find(([, id]) => id === left)?.[0];
+			const [, base, count] = (name && /^(.+)-(\d+)$/.exec(name)) || [null, left, "1"];
+			parts.set(`${base}-${Number(count) + 1}`, right);
+		}
+		return result;
+	}
+
 	/**
 	 * A text for another program (`"save":"Film.xml"` in the answer) goes into the project's folder `exports`: an agent
 	 * hears where it is, and doesn't read it. `also` are messages whose texts belong beside it, each with its own `save`.
@@ -2557,6 +2582,7 @@ export class Agents {
 		return { ok: true, do: name, seq: null, got: { ...got, file }, ...(beside.length && { text: beside.join("\n") }) };
 	}
 
+	/** One operation at a seat: `{ ok, do, seq, got, text }`, or `{ ok: false, do, why }`. */
 	#send(seat, project, op, inOne = null) {
 		if (!op || typeof op !== "object" || Array.isArray(op) || typeof op.do !== "string" || !op.do)
 			return no('An operation is an object with "do", as {"do":"split","clip":"a1","at":3}.', { do: "?" });
