@@ -233,8 +233,12 @@ priv fn entries_in(s: project.Scene) -> Vec<(str, str)> {
         let part = s.clip_at(at) ?? continue
         let of = part.links.transition_of.clone() ?? continue
         if out.any({ e => e.0 == of }) { continue }
-        let kind = if part.agent_id is .Some(name) { std.text.split(name, "~").last() ?? "" } else { "" }
-        out.push((of, " comes in by ${if kind.is_empty() { "transition" } else { kind }} ${sec(part.duration)} s"))
+        let kind = "transition"
+        if part.agent_id is .Some(name) {
+            let names = name.rsplit_once("~") catch { std.NotFound { .. } => continue }
+            kind = names.after.clone()
+        }
+        out.push((of, " comes in by ${kind} ${sec(part.duration)} s"))
     }
     out
 }

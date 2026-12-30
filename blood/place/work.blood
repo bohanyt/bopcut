@@ -78,7 +78,7 @@ priv fn need_body(w: Work, c: project.Clip) -> Body fails { animation.Stop } {
     body_for(w, c.id) ?? fail animation.stop(match c.content {
         .Video(media) => no_size(media, "[1920,1080]", "the pixels of its file"),
         .Image(media) => no_size(media, "[1200,800]", "the pixels of its file"),
-        .Text(_) => "${no_size(c.id, "[640,120]", "its width and height in the frame at scale 1")} Or put it in a corner by its edge: {\"do\":\"text.style\",\"clip\":\"${c.id}\",\"align\":\"left\",\"x\":${std.f64.round(w.canvas.width * -0.45)},\"y\":${std.f64.round(w.canvas.height * 0.4)}}.",
+        .Text(_) => "${no_size(c.id, "[640,120]", "its width and height in the frame at scale 1")} Or put it in a corner by its edge: {\"do\":\"text.style\",\"clip\":\"${c.id}\",\"align\":\"left\",\"x\":${animation.num(std.f64.round(w.canvas.width * -0.45))},\"y\":${animation.num(std.f64.round(w.canvas.height * 0.4))}}.",
         _ => no_size(c.id, "[640,120]", "its width and height in the frame at scale 1"),
     }).told("The size of this file isn't known yet. Wait until it has loaded, then try again.", "Ukuran file ini belum diketahui. Tunggu sampai termuat, lalu coba lagi.")
 }
