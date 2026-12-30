@@ -101,6 +101,9 @@ test("the guide of photos is such a list too: cuts on the beat, a label on each,
 	// The last words lie over the dark end, which was there first.
 	assert.match(text, /the first track lies on top\n[^]*"See you in 2027"[^]*dark graphic 8\.4-10/);
 	const few = await agents.tool("do", { ops: [{ do: "text.template", template: "margin-place", clips: ["p-1", "p-2"], fields: [{ title: "Ubud" }] }] });
+	const two = await agents.tool("do", { ops: [{ do: "text.add", clips: ["p-1", "p-3"], text: ["ONE", "TWO"], y: [100, 200], id: "n" }] });
+	assert.equal(two.ok, true, two.text);
+	for (const one of [/text 0-2\.5 "ONE" y 100 /, /text 5-7\.5 "TWO" y 200 /]) assert.match((await agents.tool("read")).text, one);
 	assert.match(few.text ?? few.why, /"clips" has 2 and "fields" 1: send one of "fields" for each clip/);
 	const check = await agents.tool("check");
 	assert.equal(check.problems, 0, check.text);

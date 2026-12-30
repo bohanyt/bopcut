@@ -33,6 +33,27 @@ test "once more beside it keeps the first, and at the same moment there is one b
     assert keys_line(c.project, "a") == "0:-60 1:-60 1.01:-6 3.99:-6 4:-60 5:-60 5.01:-6"
     let _ = beep_with(mut c, r#"{"from":4.5,"to":5.5}"#, r#"{"media":"t3","length":1}"#)
     assert beeps(c.project) == "Beep 0-1 t2 0, Beep 4.5-5.5 t3 0"
+    // The silence goes with the one whose place it takes, and how loud somebody made it stays.
+    assert keys_line(c.project, "a") == "0:-60 1:-60 1.01:-6 4.49:-6 4.5:-60 5.5:-60 5.51:-6"
+    let _ = beep_with(mut c, r#"{"from":4,"to":6,"volume":-12}"#, r#"{"media":"t4","length":2}"#)
+    let _ = beep_with(mut c, r#"{"from":4.5,"to":5}"#, r#"{"media":"t5","length":0.5}"#)
+    assert beeps(c.project) == "Beep 0-1 t2 0, Beep 4.5-5 t5 -12" && keys_line(c.project, "a") == "0:-60 1:-60 1.01:-6 4.49:-6 4.5:-60 5:-60 5.01:-6"
+}
+
+test "a volume that jumps goes on doing so after the beep" {
+    let c = talk()
+    let keys: Vec<project.Keyframe> = [project.Keyframe { id: "k1", time: at(0.0), value: .Number(-3.0), segment: .Some("step") }, project.Keyframe { id: "k2", time: at(8.0), value: .Number(-20.0), segment: .Some("step") }]
+    c.project.scenes[0].tracks.main.clips[0].animations = [project.Animation { path: "volume", channels: .One(project.Channel { keys: move keys }) }]
+    let _ = beep_with(mut c, r#"{"from":4,"to":5}"#, r#"{"media":"t1","length":1}"#)
+    assert keys_line(c.project, "a") == "0:-3 3.99:-3 4:-60 5:-60 5.01:-3 8:-20"
+    let clip = c.project.scenes[0].tracks.main.clips[0].clone()
+    assert volume_at(clip, at(7.0)) == -3.0 && volume_at(clip, at(3.0)) == -3.0
+}
+
+test "a track that is muted doesn't say it" {
+    let c = talk()
+    c.project.scenes[0].tracks.main.muted = true
+    assert send(mut c, "beep", r#"{"from":4}"#).contains(r#""clips":["song"]"#)
 }
 
 test "why there is no beep" {
@@ -42,6 +63,7 @@ test "why there is no beep" {
     assert send(mut c, "beep", r#"{"from":40}"#) == "Nothing is heard then. The times count on the timeline, not in the file."
     assert send(mut c, "beep", r#"{"clip":"a","from":12,"typing":[{"media":"t","length":0.6}]}"#).starts_with("a is not heard then.")
     c.project.scenes[0].tracks.main.clips[0].locked = true
+    assert send(mut c, "beep", r#"{"clips":["a","b"],"from":4}"#).starts_with("Locked: a.")
     assert send(mut c, "beep", r#"{"from":4}"#) == "The clip \"a\" is locked, and only a person unlocks it."
 }
 

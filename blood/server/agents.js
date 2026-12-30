@@ -119,7 +119,7 @@ const TIMES = {
 	"shapes.emoji": ["start", "end"],
 };
 /** Those that happen inside their clip: a word that is said twice is the one that is said there. */
-const IN_IT = new Set(["split", "freeze", "ramp", "angle", "animation.zoom"]);
+const IN_IT = new Set(["split", "freeze", "ramp", "angle", "animation.zoom", "sound.beep"]);
 /** What goes with each of several times of one operation. */
 const WITH_TIMES = ["media", "text", "end", "duration", "from", "x", "y", "size", "color"];
 /**
@@ -158,7 +158,11 @@ function overClips(op) {
 	const many = op[key].length;
 	const names = clips.length === 1 && many > 1 ? op[key].map((_one, i) => `${clips[0]}-${i + 1}`) : clips;
 	if (names.length !== many) return [{ do: op.do, [REFUSED]: `"clips" has ${names.length} and "${key}" ${many}: send one of "${key}" for each clip, in the same order.` }];
-	return names.map((clip, i) => ({ ...rest, [key]: op[key][i], start: { clip }, end: { endOf: clip }, ...(typeof op.id === "string" && { id: `${op.id}-${i + 1}` }) }));
+	// Sizes, colors and places may come as lists too, one for each.
+	const lists = ["x", "y", "size", "color"].filter((one) => Array.isArray(op[one]));
+	const other = lists.find((one) => op[one].length !== many);
+	if (other) return [{ do: op.do, [REFUSED]: `"${key}" has ${many} and "${other}" ${op[other].length}: send as many of both, or one "${other}" for all.` }];
+	return names.map((clip, i) => ({ ...rest, ...Object.fromEntries(lists.map((one) => [one, op[one][i]])), [key]: op[key][i], start: { clip }, end: { endOf: clip }, ...(typeof op.id === "string" && { id: `${op.id}-${i + 1}` }) }));
 }
 /** Those that take "grid". For a picture of a moment it means lines over it. */
 const SHARES = /^(?:(?:agent\.)?(?:place|transform)|text\.(?:add|title))$/;
