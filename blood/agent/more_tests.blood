@@ -463,6 +463,29 @@ test "read still says a clip fills the frame when only a zoom effect moves" {
     assert !plain.contains("fills the frame") && plain.contains(" moves")
 }
 
+test "read says when a clip is silent under a beep, and that it moves when its volume does so by hand" {
+    let c = project.Client.alone(empty())
+    let _ = send(mut c, "place", r#"{"media":"rec","duration":10,"id":"take"}"#)
+    let clip = c.project.scenes[0].tracks.main.clips[0].clone()
+    let keys: Vec<project.Keyframe> = []
+    let points: Vec<(f64, f64)> = [(1.99, 0.0), (2.0, -60.0), (2.8, -60.0), (2.81, 0.0), (9.0, -60.0), (10.0, -60.0)]
+    for i in 0..points.len() { keys.push(project.Keyframe { id: "take-beep-${i + 1}", time: tempo.Time.seconds(points[i].0), value: .Number(points[i].1), segment: .Some("linear") }) }
+    clip.animations.push(project.Animation { path: "volume", channels: .One(project.Channel { keys }) })
+    replace_clip(mut c, "take", clip.clone())
+    let silent = send(mut c, "read", "{}")
+    assert silent.contains(", silent 2-2.8 and 9-10") && !silent.contains(" moves")
+    one_key(mut clip, "opacity")
+    replace_clip(mut c, "take", clip.clone())
+    let both = send(mut c, "read", "{}")
+    assert both.contains(", silent 2-2.8 and 9-10 moves")
+    let own = c.project.scenes[0].tracks.main.clips[0].clone()
+    own.animations = []
+    one_key(mut own, "volume")
+    replace_clip(mut c, "take", own)
+    let by_hand = send(mut c, "read", "{}")
+    assert by_hand.contains(" moves") && !by_hand.contains("silent")
+}
+
 test "check names sound that plays after the last picture on the main track" {
     let files = r#""files":[{"id":"rec","width":1920,"height":1080}]"#
     let c = project.Client.alone(empty())

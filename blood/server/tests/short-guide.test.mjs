@@ -97,7 +97,7 @@ test("the guide of photos is such a list too: cuts on the beat, a label on each,
 	const { text } = await agents.tool("read");
 	t.diagnostic(text);
 	assert.match(text, /p-1 image 0-2\.5 of photo-1 .*\| p-2 video 2\.5-5 of beach .*muted.*\| p-3 image 5-7\.5 of photo-2 .*\| p-4 image 7\.5-10 of photo-3 /);
-	assert.match(text, /compound 0-2\.5 .*"Ubud".*compound 5-7\.5 .*"Kuta"/);
+	assert.match(text, /compound 0-2\.5 .*"Ubud" at x 0 y 520 of the frame.*compound 5-7\.5 .*"Kuta" at x 0 y 520 of the frame/);
 	// The last words lie over the dark end, which was there first.
 	assert.match(text, /the first track lies on top\n[^]*"See you in 2027"[^]*dark graphic 8\.4-10/);
 	const few = await agents.tool("do", { ops: [{ do: "text.template", template: "margin-place", clips: ["p-1", "p-2"], fields: [{ title: "Ubud" }] }] });
@@ -386,7 +386,7 @@ for (const [topic, title, names, has] of [
 		/text 3-10 "21\.00" x 270 y 5\d\d size 3\.6/, /text 0-10 "06\.00" x -270 y -7\d\d size 3\.6/,
 	]],
 	["censor", "a plate and two bad words are such a list: blocks over the one, a beep in place of the others", ["take.mp4"], [
-		/t video 0-25 of take /, /audio 12-12\.8 of [^|]*\| \S+ audio 21\.5-22\.1 of /,
+		/t video 0-25 of take[^|]*, silent 12-12\.8 and 21\.5-22\.1(?! moves)/, /audio 12-12\.8 of [^|]*\| \S+ audio 21\.5-22\.1 of /,
 	]],
 	["catalog", "a menu is such a list: each thing above with its name and a larger price below", ["cake.jpg", "samosa.jpg", "tea.jpg", "song.mp3"], [
 		/p-1 image 0-2\.5 of cake .*fills the top half.*\| p-2 image 2\.5-5 of samosa .*\| p-5 image 10-12\.5 of samosa /,

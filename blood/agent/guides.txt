@@ -175,7 +175,7 @@ A recording put right: turned, cut, lighter, clearer. One list, with your name a
 A number plate, a mail address or a bad word hidden. One list, with your names and seconds:
 1. {"do":"new","name":"My car","shape":"wide"} and media.add.
 2. The part that stays: {"do":"place","media":"take","duration":25,"fill":true,"id":"t"}
-3. Where it is: media.look with "of":[{"media":"take","at":5}],"grid":true gives a picture with lines to read it from. "area" is left, top, width and height, as shares of it: {"do":"looks.erase","clip":"t","area":[0.44,0.64,0.12,0.08],"fill":"pixelate"} "fill" is also "blur" or "around". It moves? Add "at", a second at which the box fits, and "follow":true.
+3. Where it is: media.look with "of":[{"media":"take","at":5}],"grid":true gives a picture with lines to read it from. "area" is left, top, width and height, shares of the picture from 0 to 1: {"do":"looks.erase","clip":"t","area":[0.44,0.64,0.12,0.08],"fill":"pixelate"} "fill" is also "blur" or "around". It moves? Add "at", a second at which the box fits, and "follow":true.
 4. A beep in place of what is said, in seconds of the timeline: {"do":"sound.beep","parts":[[12,12.8],[21.5,22.1]]} Only where it begins is known? [21.5] beeps for 0.6 s.
 5. check.
 == catalog

@@ -97,7 +97,7 @@ priv fn place_template(ask: std.json.DocNode, p: project.Project) -> feature.Rep
 }
 
 /// Where the first text that can be filled in stands in its template, in pixels from the middle.
-priv fn title_at(inner: project.Scene, key: str) -> f64 {
+pub fn title_at(inner: project.Scene, key: str) -> f64 {
     let .Some(t) = inner.template else { return 0.0 }
     for f in t.fields {
         for target in f.targets {

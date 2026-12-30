@@ -13,7 +13,7 @@ Brings a file into the project. "path" is one that media.list with "folders":tru
 A building saved in Minecraft (.litematic, .schem, .nbt) becomes a 3D model. The answer names its areas; one of them, lit and with room to act in:
 {"do":"media.add","path":"house.litematic","area":"inside"}
 == media.look
-Shows 1 to 12 pictures or moments of videos side by side, before they are placed. "path" shows one of the opened folders. "area":[left,top,width,height] is a part, "grid":true draws lines to read places from: fractions of the whole picture, as place.put takes them.
+Shows 1 to 12 pictures or moments of videos side by side, before they are placed. "path" shows one of the opened folders. "area":[left,top,width,height] is a part, "grid":true draws lines to read places from: fractions of the whole picture, as place.put takes them. They are the files themselves, without what the timeline does to them.
 {"do":"media.look","of":["logo",{"media":"take-1","at":12.5}],"grid":true}
 == media.found
 A file that is MISSING is looked for in the opened folders by its name, or send its "path". Only the same recording is taken; "over":true takes any.

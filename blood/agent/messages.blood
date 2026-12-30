@@ -355,7 +355,10 @@ priv fn set_of(c: project.Clip) -> str {
     if !c.animations.is_empty() {
         let later = later_words(c)
         for one in later { out = "${out}, ${one}" }
-        if later.is_empty() || c.animations.len() > 1 { out = "${out} moves" }
+        let silent = beeped_out(c)
+        if !silent.is_empty() { out = "${out}, silent ${std.text.join(silent, " and ")}" }
+        let told = (if later.is_empty() { 0 } else { 1 }) + (if silent.is_empty() { 0 } else { 1 })
+        if c.animations.len() > told { out = "${out} moves" }
     }
     out
 }
@@ -401,6 +404,32 @@ priv fn later_words(c: project.Clip) -> Vec<str> {
     out
 }
 
+/// When a clip is silent under a beep, as "12-12.8": at most six of them. Empty when its volume moves for another
+/// reason too.
+priv fn beeped_out(c: project.Clip) -> Vec<str> {
+    let out: Vec<str> = []
+    for a in c.animations {
+        if a.path != "volume" { continue }
+        let .One(channel) = a.channels else { return [] }
+        if channel.keys.any({ k => !k.id.contains("-beep-") }) { return [] }
+        let from: Option<tempo.Time> = .None
+        for k in channel.keys {
+            let is_quiet = if k.value is .Number(x) { x <= -60.0 } else { false }
+            if !is_quiet { continue }
+            if from is .Some(began) {
+                out.push("${sec(c.start.add(began))}-${sec(c.start.add(k.time))}")
+                from = .None
+            } else { from = .Some(k.time) }
+        }
+    }
+    if out.len() > 6 {
+        let more = out.len() - 6
+        out.truncate(6)
+        out.push("${more} more")
+    }
+    out
+}
+
 /// The scale at which a file covers the frame of the scene. At 1 it is as large as fits inside the frame.
 /// Fails with what to send when the message does not say how large the file is.
 /// One that is turned on its side by `turn` is measured as it lies then.
@@ -442,7 +471,16 @@ priv fn words_inside(p: project.Project, c: project.Clip) -> str {
             if is_text(one) && !words.is_empty() && said.len() < 3 { said.push("\"${short(words)}\"") }
         }
     }
-    if said.is_empty() { "" } else { " with ${std.text.join(said, ", ")}" }
+    if said.is_empty() { return "" }
+    // What moves a template counts from its own place: the message that made it says where its text stands.
+    let across = c.params.number("transform.positionX") ?? 0.0
+    let down = c.params.number("transform.positionY") ?? 0.0
+    let at = if inner.template.is_some() && (across != 0.0 || down != 0.0) {
+        let x = across + text.title_at(inner, "transform.positionX") * (c.params.number("transform.scaleX") ?? 1.0)
+        let y = down + text.title_at(inner, "transform.positionY") * (c.params.number("transform.scaleY") ?? 1.0)
+        " at x ${num(x)} y ${num(y)} of the frame"
+    } else { "" }
+    " with ${std.text.join(said, ", ")}${at}"
 }
 
 /// The speed of a clip that does not play as recorded.
