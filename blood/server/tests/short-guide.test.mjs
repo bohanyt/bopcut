@@ -497,6 +497,10 @@ for (const [topic, title, names, has] of [
 		assert.match(after, /timer-1 text 30-45 "15", "14" from 31, "13" from 32, and so on, "1" from 44/);
 		assert.match(after, /timer-2 text 47-62 /);
 		assert.match(after, /small text 30-45 "15".* x -475 /);
+		// Titles of one list are as large as each other.
+		await agents.tool("do", { ops: [{ do: "text.title", text: ["SQUAT", "MOUNTAIN CLIMBER"], start: [70, 90], duration: 2, id: "name" }] });
+		const sizes = [...(await agents.tool("read")).text.matchAll(/name-\d text \S+ "[^"]*"[^|\n]*? size ([\d.]+)/g)].map((one) => one[1]);
+		assert.ok(sizes.length === 2 && sizes[0] === sizes[1], String(sizes));
 		// The second half of one begins with the number it shows.
 		assert.equal((await agents.tool("do", { ops: [{ do: "split", clip: "timer-2", at: 52 }] })).ok, true);
 		assert.match((await agents.tool("read")).text, /text 52-62 "10", "9" from 53, /);

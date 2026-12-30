@@ -62,7 +62,7 @@ priv fn counted(c: Count, x: f64) -> str { c.words.replace("{n}", num(x)) }
 /// Puts in a text: `"text"`, or what follows the first line. With `title` it is one in the style "Title", high in the
 /// frame, unless the message says otherwise.
 priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: bool) -> feature.Reply fails { Stop } {
-    check_names(ask, "text count seconds start duration id track style stack corner grid", true)?
+    check_names(ask, "text count seconds start duration id track style stack corner grid alike", true)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let count = count_in(ask)?
     let words = if count is .Some(n) { counted(n, n.from) } else if feature.has(ask, "text") { field_text(ask, "text")? ?? "" } else { std.text.from_utf8_lossy(body) }
@@ -109,7 +109,12 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
     if !asked.name.is_empty() { c.params.set(WORN, .Text(asked.name.clone())) }
     // One that nobody gave a size starts inside the frame, and stays there when its words change.
     if look.get_view("fontSize").is_none() && look.get_view("transform.scaleX").is_none() {
-        c.params.set("fontSize", .Number(fitting_size(widest, frame, title)))
+        let size = fitting_size(widest, frame, title)
+        // Those of one list are as large as each other, as the longest of them can be.
+        if ask.get("alike") is .Some(all) {
+            for i in 0..all.len() { if all.at(i) is .Some(one) { if one.as_str() is .Some(other) { size = std.f64.min(size, fitting_size(other, frame, title)) } } }
+        }
+        c.params.set("fontSize", .Number(size))
         if look.get_view("fit.width").is_none() {
             c.params.set("fit.width", .Number(std.f64.round(frame.width * width_share(frame))))
             if look.get_view("fit.lines").is_none() { c.params.set("fit.lines", .Number(3.0)) }
