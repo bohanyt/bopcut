@@ -514,7 +514,7 @@ priv fn place_parts(ask: std.json.DocNode, body: [u8], p: project.Project) -> fe
 }
 
 /// The parts of a file that play when it is shorter than what is asked for and `"loop"` is sent: all of it again and
-/// again, the last time as far as it is needed. None where once is enough.
+/// again, the last time as far as it is needed. None where once is enough, and for more than 200 times.
 priv fn again_and_again(ask: std.json.DocNode) -> Option<Vec<(f64, f64)>> fails { feature.Wrong } {
     let kind = feature.text(ask, "kind")? ?? "video"
     if !(feature.flag(ask, "loop")? ?? false) || (kind != "video" && kind != "audio") { return .None }
@@ -525,10 +525,10 @@ priv fn again_and_again(ask: std.json.DocNode) -> Option<Vec<(f64, f64)>> fails 
     let rate = feature.number(ask, "rate")? ?? 1.0
     if !(rate > 0.0) || length < 0.1 || from >= length { return .None }
     let left = wished.to_seconds() * rate
-    if left <= length - from { return .None }
+    if left <= length - from || left > length * 200.0 { return .None }
     let out: Vec<(f64, f64)> = []
     let at = from
-    while left > 0.04 && out.len() < 200 {
+    while left > 0.04 {
         let long = std.f64.min(left, length - at)
         out.push((at, at + long))
         left -= long
@@ -551,7 +551,7 @@ priv fn place_spans(ask: std.json.DocNode, body: [u8], p: project.Project, kind:
         i += 1
         // Rounded down, so that it does not play past the end of the file.
         let long = std.f64.floor(tempo.Time.seconds(to).sub(tempo.Time.seconds(from)).ticks.to_f64() / (if rate > 0.0 { rate } else { 1.0 }))
-        let one = Part { from: tempo.Time.seconds(from), duration: tempo.Time { ticks: long.to_i64() }, id: if name.is_empty() { "" } else { "${name}-${i}" }, start: row.next, to: lane.clone() }
+        let one = Part { from: tempo.Time.seconds(from), duration: tempo.Time { ticks: long.to_i64() }, id: if name.is_empty() { "" } else { "${name}-${i}" }, start: row.next, to: lane.clone(), first: i == 1, last: i == spans.len() }
         let said = place_one(ask, body, row.work, .Some(one))?
         if goes_on(mut row, ask, move said) is .Some(why) { return feature.refuses("Part ${i}: ${why}") }
         // The others go beside the first one.
@@ -682,7 +682,7 @@ priv fn fact_of(ask: std.json.DocNode, id: str) -> Option<str> {
 }
 
 /// A part of a file for `place_one`, in place of what the message says.
-priv struct Part { from: tempo.Time, duration: tempo.Time, id: str, start: Option<tempo.Time>, to: Option<timeline.Where> = .None }
+priv struct Part { from: tempo.Time, duration: tempo.Time, id: str, start: Option<tempo.Time>, to: Option<timeline.Where> = .None, first: bool = true, last: bool = true }
 
 /// Puts a new clip on the timeline: a file with `"media"` (and `"kind"`: video, image or audio), or a text
 /// with `"text"` or with what follows the first line.
@@ -782,7 +782,7 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
             let sum = if from == tempo.Time.ZERO && rate == 1.0 { "\"duration\" is ${sec(played)}" } else if rate == 1.0 { "\"from\" plus \"duration\" is ${sec(played)}" } else { "\"from\" plus \"duration\" at \"rate\" ${num(rate)} is ${sec(played)}" }
             let room = std.f64.floor(length.sub(from).to_seconds() / rate * 100.0) / 100.0
             let instead = if room >= 0.1 { "Send \"duration\":${num(room)} or less." } else { "Send a smaller \"from\"." }
-            let more = if from == tempo.Time.ZERO { " To play it again and again up to there: \"loop\":true." } else { "" }
+            let more = if from < length && (feature.flag(ask, "loop")? ?? false) { " Again and again up to there it would be more than 200 clips." } else if from == tempo.Time.ZERO { " To play it again and again up to there: \"loop\":true." } else { "" }
             return feature.refuses("The file is ${sec(length)} s long, and ${sum}. ${instead}${more}")
         }
         c.source_duration = .Some(length)
@@ -794,6 +794,11 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
         if feature.number(ask, "volume")? is .Some(db) {
             if !(db >= -60.0 && db <= 20.0) { return feature.refuses("\"volume\" is dB from -60 to 20: 0 is as recorded. For no sound: \"muted\":true.") }
             c.params.set("volume", .Number(db))
+        }
+        // It comes up in the first of them, and goes down in the last.
+        let (is_first, is_last) = if part is .Some(one) { (one.first, one.last) } else { (true, true) }
+        for (key, here) in [("fadeIn", is_first), ("fadeOut", is_last)] {
+            if feature.number(ask, key)? is .Some(long) { if here && long > 0.0 { c.params.set(key, .Number(std.f64.min(long, duration.to_seconds()))) } }
         }
     }
     let on = feature.text(ask, "track")?

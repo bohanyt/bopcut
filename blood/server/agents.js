@@ -134,14 +134,16 @@ function eachTime(op) {
 }
 /** What `place` reads. */
 const PLACE_READS = new Set("do media text parts clip id name kind start end duration from rate track insert fill top bottom left right area scale x y turn scene length width height family ripple over for label loop".split(" "));
+/** And how loud, for a file that plays again and again. */
+const LOOP_READS = new Set(["volume", "muted", "fadeIn", "fadeOut"]);
 /** What a sound is set to, which `sound.set` reads. */
 const OF_SOUND = ["volume", "louder", "fadeIn", "fadeOut"];
 /** `place` with how loud the clip is does both; what it doesn't read is said, so that nobody takes it for done. */
 function withSound(op) {
 	if (op?.do !== "place" && op?.do !== "agent.place") return [op];
-	// The parts of a loop get their ids there, so it reads these two itself.
+	// The parts of a loop get their ids there, so it reads these itself.
 	const isLoop = op.loop === true;
-	const unread = Object.keys(op).filter((key) => !PLACE_READS.has(key) && !(isLoop && (key === "volume" || key === "muted")) && op[key] !== null && op[key] !== undefined);
+	const unread = Object.keys(op).filter((key) => !PLACE_READS.has(key) && !(isLoop && LOOP_READS.has(key)) && op[key] !== null && op[key] !== undefined);
 	if (!unread.length) return [op];
 	// Several parts, or several files, are called -1, -2 and so on: how loud they are goes to each, a fade to none.
 	const several = Array.isArray(op.parts) ? op.parts.length : Array.isArray(op.media) ? op.media.length : 0;

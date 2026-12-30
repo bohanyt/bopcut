@@ -74,7 +74,7 @@ priv fn set(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { 
     if volume.is_some() && by.is_some() { fail no("Send \"volume\" or \"louder\", not both.") }
     let picked = pick(ask, s)?
     // Many take 0 for silent. Where it would change nothing, that is what was meant.
-    if volume == Option.Some(0.0) && !(field_flag(ask, "person")? ?? false) && muted.is_none() {
+    if volume == Option.Some(0.0) && !(field_flag(ask, "person")? ?? false) && muted.is_none() && fade_in.is_none() && fade_out.is_none() && pitch.is_none() {
         let same: Vec<str> = []
         for id in picked.ids { if s.clip(id) is .Some(c) { if is_as_recorded(c) { same.push(id.clone()) } } }
         if !same.is_empty() && same.len() == picked.ids.len() { fail no(as_recorded_line(same[0])) }

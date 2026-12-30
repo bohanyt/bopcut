@@ -34,16 +34,23 @@ test "a short line shows who says it when there is a pause after it" {
     assert send(mut c, "people", TALK.replace("\"shortest\":0.5,", "")) == r#"{"people":{"Ana":["clip","a1","next"],"Ben":["a2"]}}"#
     let ana = Someone { name: "Ana", point: (0.2, 0.5), said: [(0.0, 3.0), (3.6, 6.0)] }
     let ben = Someone { name: "Ben", point: (0.8, 0.5), said: [(3.1, 3.5), (6.2, 6.5)] }
-    let turns = turns_of([ana.clone(), ben.clone()], 1.0, 8.0)
+    let turns = turns_of([ana.clone(), ben.clone()], 1.0, (0.0, 8.0))
     assert turns.len() == 4 && turns[1].shown == 0 && turns[3].shown == 1
     // The film is over right after the last one.
-    assert turns_of([ana, ben], 1.0, 6.6)[3].shown == 0
+    assert turns_of([ana.clone(), ben.clone()], 1.0, (0.0, 6.6))[3].shown == 0
+    // Also when more of it is said than the film has.
+    let late = Someone { name: "Ben", point: (0.8, 0.5), said: [(3.1, 3.5), (6.2, 7.5)] }
+    assert turns_of([ana, late], 1.0, (0.0, 6.6))[3].shown == 0
+    // Who speaks first shows from the start of the film on.
+    let first = Someone { name: "Ana", point: (0.2, 0.5), said: [(4.0, 4.3)] }
+    let second = Someone { name: "Ben", point: (0.8, 0.5), said: [(4.5, 9.0)] }
+    assert turns_of([first.clone(), second.clone()], 1.0, (0.0, 9.0))[0].shown == 0 && turns_of([first, second], 1.0, (3.9, 9.0))[0].shown == 1
 }
 
 test "what somebody says while another one goes on is no turn" {
     let ana = Someone { name: "Ana", point: (0.2, 0.5), said: [(0.0, 10.0), (12.0, 15.0)] }
     let ben = Someone { name: "Ben", point: (0.8, 0.5), said: [(10.5, 11.6), (4.0, 5.0)] }
-    let turns = turns_of([ana, ben], 1.0, 16.0)
+    let turns = turns_of([ana, ben], 1.0, (0.0, 16.0))
     assert turns.len() == 3 && turns[0].from == 0.0 && near(turns[1].from, 10.3) && near(turns[2].from, 11.8)
     assert turns[1].who == 1 && turns[1].shown == 1 && turns[2].shown == 0
     assert turn_at(turns, 11.0).who == 1 && turn_at(turns, 40.0).who == 0
