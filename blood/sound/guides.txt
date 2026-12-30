@@ -10,6 +10,10 @@ Music that goes down while somebody speaks, and comes back. "clip" is the music.
 [media] Without captions the words of the recording do.
 {"do":"sound.duck","clip":"song","speech":[[0.5,3.2],[4,7.1]],"amount":-12}
 "amount" is how far down, in dB (-12 when left out). "off":true ends it.
+== sound.beep
+A beep over a bad word, which is silent then. Seconds of the timeline; one without an end is 0.6 s.
+{"do":"sound.beep","parts":[[1,1.5],[3.2]]}
+One by its word, when the words are known: "from":"damn","to":{"after":"damn"}. Another sound than on main says it? "clip".
 == sound.mute
 Silent, or with "on":false heard again. "clip", "clips", or "track" for a whole track.
 {"do":"sound.mute","clip":"a2"}
@@ -85,10 +89,6 @@ Silences from "longest" (0.6 s) on are cut down to "leave" (0.3 s). Clips on oth
 == sound.typing
 A click for each letter of a text that types itself (animation "typewriter"). Send it again after the text changed. "volume" in dB.
 {"do":"sound.typing","clip":"title","volume":-4}
-== sound.beep
-A beep over a bad word, which is silent then. Seconds of the timeline; one without an end is 0.6 s.
-{"do":"sound.beep","parts":[[1,1.5],[3.2]]}
-One by its word, when the words are known: "from":"damn","to":{"after":"damn"}. Another sound than on main says it? "clip".
 == sound.unheard
 Which short sound effects nobody hears under the voice or the music, and what to send for each.
 {"do":"sound.unheard"}
