@@ -107,7 +107,7 @@ test "a file that is shorter than what is asked for plays again and again" {
     assert line_of(c.project, "tune-1").starts_with("tune-1 audio 0-4 of tune from 2") && line_of(c.project, "tune-2").starts_with("tune-2 audio 4-10 of tune")
     assert number_of(c.project, "tune-2", "volume") == -12.0 && number_of(c.project, "tune-2", "fadeOut") == 2.0 && number_of(c.project, "tune-1", "fadeIn") == 1.0
     assert line_of(c.project, "tune-1").contains("fade in 1") && !line_of(c.project, "tune-1").contains("fade out")
-    assert send(mut c, "place", r#"{"media":"tick","kind":"audio","duration":300,"length":1,"loop":true}"#).ends_with("Again and again up to there it would be more than 200 clips.")
+    assert send(mut c, "place", r#"{"media":"tick","kind":"audio","duration":300,"length":1,"loop":true}"#).ends_with("up to 200 times, which is not enough here.")
     // One that is long enough is one clip.
     assert send(mut c, "place", r#"{"media":"rec","duration":5,"length":60,"loop":true,"track":"new","id":"once"}"#).contains("\"clip\":\"once\"")
 }

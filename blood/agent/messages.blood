@@ -782,7 +782,7 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
             let sum = if from == tempo.Time.ZERO && rate == 1.0 { "\"duration\" is ${sec(played)}" } else if rate == 1.0 { "\"from\" plus \"duration\" is ${sec(played)}" } else { "\"from\" plus \"duration\" at \"rate\" ${num(rate)} is ${sec(played)}" }
             let room = std.f64.floor(length.sub(from).to_seconds() / rate * 100.0) / 100.0
             let instead = if room >= 0.1 { "Send \"duration\":${num(room)} or less." } else { "Send a smaller \"from\"." }
-            let more = if from < length && (feature.flag(ask, "loop")? ?? false) { " Again and again up to there it would be more than 200 clips." } else if from == tempo.Time.ZERO { " To play it again and again up to there: \"loop\":true." } else { "" }
+            let more = if from < length && (feature.flag(ask, "loop")? ?? false) { " \"loop\" plays a file of 0.1 s or more up to 200 times, which is not enough here." } else if from == tempo.Time.ZERO { " To play it again and again up to there: \"loop\":true." } else { "" }
             return feature.refuses("The file is ${sec(length)} s long, and ${sum}. ${instead}${more}")
         }
         c.source_duration = .Some(length)
