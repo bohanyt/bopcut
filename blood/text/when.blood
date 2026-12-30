@@ -11,14 +11,15 @@ priv fn times_said(words: Vec<project.Word>, keys: Vec<str>, is_after: bool) -> 
 }
 
 /// The time `at`, or the end of the word that is being said then, and which word: what stops there would cut it in two.
-/// The captions are asked first, then the recordings with the words of the files in `"words"`.
+/// The captions shown then are asked first, and where there are none the recordings, with the words of the files in
+/// `"words"`: a part of the video may have no captions yet.
 priv fn clear_of(ask: std.json.DocNode, p: project.Project, s: project.Scene, at: f64) -> feature.Reply fails { Stop } {
     let v = feature.Values.new()
     let near = 0.05
     // Not later than the clip that is meant plays.
     let last = if field_text(ask, "in")? is .Some(id) && s.clip(id) is .Some(c) { c.end().to_seconds() } else { at + 1.5 }
     let said: Vec<project.Word> = []
-    for id in in_time(s, { c => is_caption(c) && !c.hidden }) { if s.clip(id) is .Some(c) { said.append_move(shown_words(c)) } }
+    for id in in_time(s, { c => is_caption(c) && !c.hidden && c.start.to_seconds() <= at && c.end().to_seconds() >= at }) { if s.clip(id) is .Some(c) { said.append_move(shown_words(c)) } }
     if said.is_empty() {
         let told: Vec<Spoken> = spoken_asked(ask, "") catch { _none => [] }
         for id in sounding(s) {

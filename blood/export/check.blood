@@ -231,15 +231,27 @@ priv fn find_silent_end(s: project.Scene, look: Look, last: tempo.Time, mut out:
     let clip = under ?? return
     let left = last.sub(over)
     if left.to_seconds() < SILENT { return }
+    let can_grow = can_last_longer(s, clip)
     // A video or a compound clip that is heard longer than the music goes on without it. Music under all but the last
     // moments is most often one that was not made longer with the video.
     if look.heard.any({ x => !is_only_sound(s, x) && x.start.add(x.duration) > over }) {
         if left.times(4) >= last.sub(look.part.from) { return }
-        out.push(Finding { kind: "silent-end", from: over, to: last, clip: clip.clone(), say: "\"${clip}\" is over at ${sec(over)} s, and the pictures go on without it to ${sec(last)} s. Send {\"do\":\"agent.trim\",\"clip\":\"${clip}\",\"end\":${sec(last)}}, or leave it if that is meant." })
+        let fix = if can_grow { "Send {\"do\":\"agent.trim\",\"clip\":\"${clip}\",\"end\":${sec(last)}}" } else { "It can't be longer: place it once more, or another sound, from there on" }
+        out.push(Finding { kind: "silent-end", from: over, to: last, clip: clip.clone(), say: "\"${clip}\" is over at ${sec(over)} s, and the pictures go on without it to ${sec(last)} s. ${fix}, or leave it if that is meant." })
         return
     }
-    let say = "\"${clip}\" is over at ${sec(over)} s, and the pictures go on without a sound to ${sec(last)} s. End them there, make it longer, or leave it if that is meant."
+    let more = if can_grow { "make it longer" } else { "place more music from there on" }
+    let say = "\"${clip}\" is over at ${sec(over)} s, and the pictures go on without a sound to ${sec(last)} s. End them there, ${more}, or leave it if that is meant."
     out.push(Finding { kind: "silent-end", from: over, to: last, clip, say })
+}
+
+/// Whether a clip of the scene can end later: its file goes on, and nothing locks it.
+priv fn can_last_longer(s: project.Scene, id: str) -> bool {
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for c in t.clips { if c.id == id { return !(t.locked || c.locked || c.source_duration.is_some() && c.trim_end <= tempo.Time.ZERO) } }
+    }
+    false
 }
 
 /// Holes between the clips of the main track, and clips and holes so short that they flash.
@@ -438,8 +450,10 @@ priv fn find_cut_words(s: project.Scene, look: Look, mut out: Vec<Finding>) {
                     let more = speed.time_between(tempo.Time.seconds(w.start), opens)
                     let start = c.start.sub(more)
                     let later = c.start.add(speed.time_between(opens, tempo.Time.seconds(w.end)))
-                    let fix = if held_from(t, file, c.start, opens) is .Some(id) {
-                        "A picture stands still in the middle of it: take that back, and send {\"do\":\"freeze\",\"clip\":\"${id}\",\"at\":{\"after\":\"${w.text}\"}}"
+                    let fix = if held_from(t, file, c.start, opens) is .Some(still) {
+                        // In seconds, as the clip was before: a word may be said several times.
+                        let over = still.from.add(speed.time_between(opens, tempo.Time.seconds(w.end)))
+                        "A picture stands still in the middle of it: take that back, and send {\"do\":\"freeze\",\"clip\":\"${still.clip}\",\"at\":${sec(over)},\"duration\":${sec(still.long)}}"
                     } else if later < c.end() && (start < tempo.Time.ZERO || t.clips.any({ x => x.start < c.start && x.end() > start })) {
                         // No room for the whole word: it is the first clip, or one is right before it.
                         "Send {\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"start\":${sec(later)}} to begin after it"
@@ -456,13 +470,16 @@ priv fn find_cut_words(s: project.Scene, look: Look, mut out: Vec<Finding>) {
     }
 }
 
-/// The clip that a freeze stopped, where one that starts at `at` goes on with the file at `opens` after the still.
-priv fn held_from(t: project.Track, file: str, at: tempo.Time, opens: tempo.Time) -> Option<str> {
+/// A picture that stands still: the clip it stopped, when it begins, and how long it stays.
+priv struct Held { clip: str, from: tempo.Time, long: tempo.Time }
+
+/// The still before a clip that starts at `at` and goes on with the file at `opens`, where the file stopped.
+priv fn held_from(t: project.Track, file: str, at: tempo.Time, opens: tempo.Time) -> Option<Held> {
     let near = tempo.SECOND / 50
     let still = t.clips.find_index({ x => x.content is .Image(_) && x.end().sub(at).abs().ticks <= near }) ?? return .None
     let from = t.clips[still].start
     for x in t.clips {
-        if is_of(x, file) && x.end().sub(from).abs().ticks <= near && timeline.media_time(x, x.end()).sub(opens).abs().ticks <= near { return .Some(x.id.clone()) }
+        if is_of(x, file) && x.end().sub(from).abs().ticks <= near && timeline.media_time(x, x.end()).sub(opens).abs().ticks <= near { return .Some(Held { clip: x.id.clone(), from, long: at.sub(from) }) }
     }
     .None
 }

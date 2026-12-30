@@ -130,12 +130,12 @@ function eachTime(op) {
 	return op.start.map((start, i) => ({ ...op, start, ...Object.fromEntries(lists.map((key) => [key, op[key][i]])), ...(typeof op.id === "string" && { id: `${op.id}-${i + 1}` }) }));
 }
 /** What `place` reads. */
-const PLACE_READS = new Set("do media text parts clip id name kind start end duration from rate track insert fill area scale x y turn scene length width height family ripple over for label".split(" "));
+const PLACE_READS = new Set("do media text parts clip id name kind start end duration from rate track insert fill top bottom left right area scale x y turn scene length width height family ripple over for label".split(" "));
 /** What a sound is set to, which `sound.set` reads. */
 const OF_SOUND = ["volume", "louder", "fadeIn", "fadeOut"];
 /** `place` with how loud the clip is does both; what it doesn't read is said, so that nobody takes it for done. */
 function withSound(op) {
-	if (op?.do !== "place") return [op];
+	if (op?.do !== "place" && op?.do !== "agent.place") return [op];
 	const unread = Object.keys(op).filter((key) => !PLACE_READS.has(key) && op[key] !== null && op[key] !== undefined);
 	if (!unread.length) return [op];
 	const loud = unread.filter((key) => OF_SOUND.includes(key));
@@ -146,6 +146,19 @@ function withSound(op) {
 	const other = op.text !== undefined && op.media === undefined ? "text.add takes how a text looks" : left.some((key) => OF_SOUND.includes(key)) ? 'sound.set takes how loud a clip is, by its "id"' : "guide place tells what it reads";
 	const placed = left.length ? { ...plain, [NOTES]: [`Not used: ${names}. ${other}.`] } : plain;
 	return isOne && loud.length ? [placed, { do: "sound.set", clip: op.id, ...(op.scene !== undefined && { scene: op.scene }), ...Object.fromEntries(loud.map((key) => [key, op[key]])) }] : [placed];
+}
+/**
+ * The operations to run for those that were `sent`, and what each is called in the answer: one that became several is
+ * told as 6.1, 6.2 and so on, so an agent finds in its own list where it stopped.
+ */
+function spread(sent) {
+	const names = [];
+	const ops = sent.flatMap((op, i) => {
+		const parts = eachTime(op).flatMap(withSound);
+		parts.forEach((_, n) => names.push({ of: i, name: parts.length > 1 ? `${i + 1}.${n + 1}` : `${i + 1}` }));
+		return parts;
+	});
+	return { ops, names };
 }
 /** What every clip can do, asked for under the name of a package: "text.move" is `move`. */
 const EVERY_CLIPS = /^(?!(?:model\.move|text\.split|review\.delete|scenes\.delete)$)[a-z][a-z0-9]*\.(move|trim|split|delete)$/;
@@ -868,15 +881,17 @@ export class Agents {
 			const there = this.files.unused({ files: [] }).map(({ folder, files, more }) => `${folder}: ${files.length ? files.map((name) => JSON.stringify(name)).join(", ") + (more ? " and more" : "") : "nothing"}`);
 			return { ok: true, done: 1, text: `${NO_PROJECT}\nIn the folders the person opened, for the "path" of media.add:\n${there.join("\n")}` };
 		}
-		ops = ops.flatMap(eachTime).flatMap(withSound);
 		if (ops.length > MOST_OPS) return no(`A list has at most ${MOST_OPS} operations. Send the first ${MOST_OPS}, then the rest.`);
+		const { ops: all, names } = spread(ops);
+		if (all.length > MOST_OPS) return no(`With one operation for each time these are ${all.length}, and a list has at most ${MOST_OPS}. Send the first half, then the rest.`);
+		ops = all;
 		const results = [];
 		let id = null;
 		let rest = ops;
 		if (ops[0]?.do === "new") {
 			const made = await this.#new(ops[0]);
 			results.push(made);
-			if (!made.ok) return this.#told(results, ops.length, null);
+			if (!made.ok) return this.#told(results, names, null);
 			id = made.got.project;
 			rest = ops.slice(1);
 		}
@@ -886,7 +901,7 @@ export class Agents {
 		const restores = rest.some((op) => op?.do === "review.restore");
 		if (restores && ops.length > 1) {
 			results.push(no('"review.restore" is the only operation of its call. Nothing after it was run: send it alone.', { do: "review.restore" }));
-			return this.#told(results, ops.length, id);
+			return this.#told(results, names, id);
 		}
 		if (rest.length) {
 			try {
@@ -904,16 +919,22 @@ export class Agents {
 				results.push(no(error.message, { do: String(rest[0]?.do ?? "") }));
 			}
 		}
-		return this.#told(results, ops.length, id, late);
+		return this.#told(results, names, id, late);
 	}
 
-	#told(results, asked, id, late = false) {
-		const lines = results.map((result, i) => `${i + 1} ${result.do}: ${said(result)}`);
+	/** `names` is what each operation is called, from `spread`. */
+	#told(results, names, id, late = false) {
+		const asked = names.length;
+		const lines = results.map((result, i) => `${names[i].name} ${result.do}: ${said(result)}`);
 		const failed = results.some((result) => !result.ok);
 		if (failed && asked > 1) {
-			const before = results.length > 1 ? `${results.length === 2 ? "1 is" : `1 to ${results.length - 1} are`} done. ` : "";
-			const after = results.length < asked ? `${asked - results.length} after it ${asked - results.length === 1 ? "was" : "were"} not run.` : "";
-			lines.push(`Stopped at ${results.length} of ${asked}. ${before}${after}`.trim());
+			const at = names[results.length - 1];
+			const before = results.length > 1 ? `${results.length === 2 ? `${names[0].name} is` : `${names[0].name} to ${names[results.length - 2].name} are`} done. ` : "";
+			const count = names.at(-1).of - at.of;
+			const isHalf = names[results.length]?.of === at.of;
+			const left = [isHalf && `the rest of ${at.of + 1}`, count && `${count} after it`].filter(Boolean).join(" and ");
+			const after = left ? `${left[0].toUpperCase()}${left.slice(1)} ${isHalf && count || count > 1 ? "were" : "was"} not run.` : "";
+			lines.push(`Stopped at ${at.name} of ${names.at(-1).of + 1}. ${before}${after}`.trim());
 		}
 		for (const { unkept } of results) if (unkept) lines.push(unkept);
 		if (late) lines.push("The editor has not stored this yet. It goes on trying; nothing is lost.");
