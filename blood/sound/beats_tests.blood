@@ -92,11 +92,11 @@ test "clips play one after another, each until the next beat that counts" {
 
 test "with a length the clips play as many beats each as come nearest to it" {
     let c = over_song(three(), 0.0, 20.0)
-    assert send(mut c, "cut_to_beats", r#"{"length":5}"#) == r#"ok {"on":3,"every":4,"end":5.267}"#
-    assert spans(c.project, "main") == "a 0-1.267, b 1.267-3.267, c 3.267-5.267"
+    assert send(mut c, "cut_to_beats", r#"{"length":5}"#) == r#"ok {"on":3,"every":4,"end":5}"#
+    assert spans(c.project, "main") == "a 0-1.267, b 1.267-3.267, c 3.267-5"
     // Both are sent at times: the length is what somebody asked for.
     let both = over_song(three(), 0.0, 20.0)
-    assert send(mut both, "cut_to_beats", r#"{"length":5,"every":2}"#) == r#"ok {"on":3,"every":4,"note":"The length decided how many beats each clip plays. For 2 of them send \"every\" without \"length\".","end":5.267}"#
+    assert send(mut both, "cut_to_beats", r#"{"length":5,"every":2}"#) == r#"ok {"on":3,"every":4,"note":"The length decided how many beats each clip plays. For 2 of them send \"every\" without \"length\".","end":5}"#
     assert send(mut c, "cut_to_beats", r#"{"length":0}"#).starts_with("\"length\" is how many seconds")
 }
 

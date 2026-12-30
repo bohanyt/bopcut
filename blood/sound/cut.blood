@@ -39,6 +39,15 @@ priv fn plan(how: timeline.How, clips: Vec<project.Clip>, named: Vec<str>, r: Rh
     out
 }
 
+/// The last clip ends when all of them have played `long`: nothing is cut there, so it needs no beat. It stays as it is
+/// when that would leave it very short, or make it far longer than the others.
+priv fn end_at(how: timeline.How, clips: Vec<project.Clip>, long: tempo.Time, mut parts: Vec<Part>) {
+    let last = parts.len() - 1
+    if parts[last].kept { return }
+    let own = how.fps.grid().nearest(parts[last].length.add(long.sub(length_of(parts)))).min(longest(how, clips[last]) ?? tempo.Time.MOST)
+    if own >= tempo.Time.seconds(0.5) && own <= parts[last].length.times(5) { parts[last].length = own }
+}
+
 priv fn length_of(parts: Vec<Part>) -> tempo.Time {
     let out = tempo.Time.ZERO
     for x in parts { out = out.add(x.length) }
@@ -101,7 +110,8 @@ priv fn with_sounds(s: project.Scene, clips: Vec<str>) -> Vec<str> {
 }
 
 /// `sound.cut_to_beats`: makes clips that follow each other on a track end on beats. Without `"clips"` it is all of
-/// the main track. `"length"` in place of `"every"` picks the number of beats that brings them nearest to it,
+/// the main track. `"length"` in place of `"every"` picks the number of beats that brings them nearest to it, and
+/// the last one ends there,
 /// also when both are sent.
 priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
@@ -150,6 +160,7 @@ priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply
             let off = (length_of(these).to_seconds() - long).abs()
             if off < least - 0.001 { least = off; every = n.to_f64(); parts = these }
         }
+        if after.is_empty() { end_at(how, clips, tempo.Time.seconds(long), mut parts) }
     }
 
     let closes = how.ripple == .All || (how.ripple == .Main && track == s.tracks.main.id)
