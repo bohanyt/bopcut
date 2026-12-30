@@ -83,7 +83,7 @@ pub fn each_setting(owner: Owner, name: str, f: Setting -> ()) {
 
 priv fn run(list: [Setting], f: Setting -> ()) { for s in list { f(s) } }
 
-priv const TEXT: [Setting; 49] = [
+priv const TEXT: [Setting; 50] = [
     Setting { key: "content", rest: .Text("Default text") },
     Setting { key: "fontFamily", rest: .Text("Arial") },
     Setting { key: "fontSize", rest: .Number(15.0), limits: Limits { min: 1.0 } },
