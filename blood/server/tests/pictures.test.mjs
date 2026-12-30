@@ -118,7 +118,7 @@ test("one comes in as a picture of the web does, with whom to name, and only onc
 	assert.equal(asked.at(-1).pathname, "/small/File%3APanda.jpg");
 	const [file] = bin();
 	assert.deepEqual([file.name, file.origin, file.credit.by, file.copied, file.link.includes("?")], ["Panda.png", "commons File:Panda.jpg", "Ana & Bo", true, false]);
-	assert.match(await ask({ do: "media.add", ref: "Panda.jpg", width: 400 }), /media=panda already=true/);
+	assert.match(await ask({ do: "media.add", ref: "Panda.jpg", width: 400 }), /media=panda already="in the project"/);
 	assert.match(await ask({ do: "media.add", ref: "File:Old map.png" }), /ok media=old-map(?!.*credit)/);
 	assert.equal(asked.at(-1).pathname, "/whole/File%3AOld%20map.png");
 	assert.equal(bin().length, 2);
