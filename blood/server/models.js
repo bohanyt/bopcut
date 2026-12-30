@@ -8,11 +8,12 @@
 // started again, and a file gets its name only when its sum is right.
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, open, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rm, stat, statfs, writeFile } from "node:fs/promises";
 import http from "node:http";
 import https from "node:https";
 import { basename, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
+import { renameSoon } from "./disk.js";
 import { linkOf, publicLookup } from "./public.js";
 import { Refusal } from "./refusal.js";
 
@@ -216,7 +217,7 @@ export class Models {
 				if (before < file.bytes) await this.#more(from, file, part, signal, count);
 				if ((await sizeOf(part)) >= file.bytes) {
 					if ((await sumOf(part, signal)) === file.sha256) {
-						await rename(part, path);
+						await renameSoon(part, path);
 						await rm(`${path}.tag`, { force: true });
 						return;
 					}

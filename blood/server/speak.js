@@ -16,9 +16,10 @@
 // answers {"voices":[{"id","name"},"id"],"speed":true} within 30 seconds, one of the voices and a speed can be chosen; it
 // is asked once. Each of the settings counts too under its name in the editor before this one, BOPENCUT_ in place of BLOOD_.
 import { spawn } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { renameSoon } from "./disk.js";
 import { stop } from "./links.js";
 import { commandOf, run } from "./matte-http.js";
 import { Refusal } from "./refusal.js";
@@ -155,7 +156,7 @@ export class Speaker {
 		await writeFile(part, `${key}\n`, { mode: 0o600 });
 		// Of a file that was there already the mode stays.
 		await chmod(part, 0o600).catch(() => {});
-		await rename(part, this.#file);
+		await renameSoon(part, this.#file);
 	}
 
 	/** What a page may know: `{ by, hint, voices: [{ id, name }], style, speed }`. `by` is "command", a service, or null. */

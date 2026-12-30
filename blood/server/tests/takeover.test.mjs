@@ -6,6 +6,7 @@ import { copyFile, mkdir, readdir, readFile, stat, utimes, writeFile } from "nod
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import { named, unpacked } from "../bundle.js";
+import { renameSoon } from "../disk.js";
 import { differences, examine, fontsIn, projectsIn, said, takeOver } from "../takeover.js";
 import { smallWebp } from "./pictures.mjs";
 import { fileText, makeHost, REAL, tempRoot } from "./setup.mjs";
@@ -173,6 +174,21 @@ async function saved(folder, id, change = (list) => list) {
 	put("bopcut-project.json", Buffer.from(JSON.stringify(change({ format: "bopcut-project", version: 1, id, name: "A day", media: true, savedAt: "2026-01-02T03:04:05.000Z", files }))));
 	return Readable.from([Buffer.concat([...parts, Buffer.alloc(1024)])]);
 }
+
+test("a rename waits for a program that reads there for a moment, and only on Windows", async () => {
+	const busy = (times, code) => {
+		let asked = 0;
+		return async () => {
+			asked += 1;
+			if (asked <= times) throw Object.assign(Error("in use"), { code });
+			return asked;
+		};
+	};
+	assert.equal(await renameSoon("a", "b", { windows: true, move: busy(3, "EPERM") }), 4);
+	await assert.rejects(renameSoon("a", "b", { windows: true, move: busy(99, "EBUSY") }), { code: "EBUSY" });
+	await assert.rejects(renameSoon("a", "b", { windows: true, move: busy(1, "ENOENT") }), { code: "ENOENT" });
+	await assert.rejects(renameSoon("a", "b", { windows: false, move: busy(1, "EPERM") }), { code: "EPERM" });
+});
 
 test("the file the other editor saves of a project opens here", TIME, async (t) => {
 	const { data, id, file } = await present(t);

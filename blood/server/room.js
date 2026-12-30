@@ -13,10 +13,10 @@
 // A project that is open and quiet has none, and nothing is asked again and again.
 
 import { randomUUID } from "node:crypto";
-import { rename, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { whoOf } from "../web/host/host.js";
 import { failure, toBytes } from "../web/host/message.js";
-import { disk as realDisk, whyNotWritten } from "./disk.js";
+import { disk as realDisk, renameSoon, whyNotWritten } from "./disk.js";
 import { Lock } from "./lock.js";
 import { Refusal } from "./refusal.js";
 import { isProject, makeProject, Store } from "./store.js";
@@ -651,7 +651,7 @@ export class Rooms {
 			const away = `${this.root}/.deleted-${randomUUID()}`;
 			await lock.free();
 			try {
-				await rename(folder, away);
+				await renameSoon(folder, away);
 			} catch (error) {
 				throw new Refusal("trouble", `A file of this project is in use, so nothing was deleted (${error.code}). Close what plays it and try again.`);
 			}

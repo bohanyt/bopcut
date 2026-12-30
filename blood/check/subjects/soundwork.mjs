@@ -168,8 +168,6 @@ export default async function (first, check, { steps }) {
 		await addEffect("compressor");
 		await addEffect("reverb");
 		equal(await chain("Take"), "comp,rev", "order after add");
-		await part("fx:rev").click();
-		await part("fx:comp").click();
 		const rev = tab.locator('#settings [data-key="fx:rev"]');
 		const comp = tab.locator('#settings [data-key="fx:comp"]');
 		const revBox = await rev.boundingBox();

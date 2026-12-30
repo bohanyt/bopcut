@@ -17,8 +17,9 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { mkdir, readdir, rename, rm, stat, statfs, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, statfs, utimes, writeFile } from "node:fs/promises";
 import { availableParallelism, constants, setPriority } from "node:os";
+import { renameSoon } from "./disk.js";
 
 /** The longer side of a copy, in pixels. */
 const LONGER = 1280;
@@ -371,7 +372,7 @@ export class Small {
 				if (!why && one.work > 0 && took > 1) this.#write({ speed: Math.round(one.work / took) });
 				if (why?.startsWith(FAILED)) this.#gone.add(one.key);
 				else if (why) await writeFile(`${this.folder}/${one.key}.no`, why);
-				else await rename(part, `${this.folder}/${one.key}.mp4`);
+				else await renameSoon(part, `${this.folder}/${one.key}.mp4`);
 			} catch (error) {
 				// Paused, it stays the first one. Turned off or cleared, it is not in the row any more.
 				if (stop.signal.aborted) continue;

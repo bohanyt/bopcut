@@ -6,10 +6,11 @@
 // One that is here already stays as it is.
 
 import { randomUUID } from "node:crypto";
-import { copyFile, link, mkdir, readdir, readFile, rename, rm, stat, statfs, utimes, writeFile } from "node:fs/promises";
+import { copyFile, link, mkdir, readdir, readFile, rm, stat, statfs, utimes, writeFile } from "node:fs/promises";
 import { basename, extname, resolve } from "node:path";
 import { PLAIN, USUAL } from "../web/fonts/fonts.js";
 import { SHIPPED } from "../web/fonts/list.js";
+import { renameSoon } from "./disk.js";
 import { kindOf } from "./files.js";
 import { fontOf, LARGEST_FONT } from "./font-file.js";
 import { keepPicture, LARGEST_PICTURE, pictureOf } from "./picture.js";
@@ -345,7 +346,7 @@ export async function takeOver(one, { root: asked, how = "link", facts }) {
 		const changed = new Date(one.changed);
 		await utimes(`${beside}/project.json`, changed, changed);
 		if (await there(to)) throw new Refusal("taken", `"${one.name}" is here already.`);
-		await rename(beside, to);
+		await renameSoon(beside, to);
 	} finally {
 		await rm(beside, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
 	}

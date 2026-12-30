@@ -8,8 +8,9 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, parse, relative, resolve } from "node:path";
+import { renameSoon } from "./disk.js";
 import { modelOf } from "./model-file.js";
 import { Refusal } from "./refusal.js";
 import { isBuilding, LARGEST } from "./buildings.js";
@@ -287,7 +288,7 @@ export class Files {
 
 	async #remember() {
 		await writeFile(`${this.root}/${FOLDERS}.new`, JSON.stringify(this.#folders));
-		await rename(`${this.root}/${FOLDERS}.new`, `${this.root}/${FOLDERS}`);
+		await renameSoon(`${this.root}/${FOLDERS}.new`, `${this.root}/${FOLDERS}`);
 	}
 
 	/**
@@ -463,7 +464,7 @@ export class Files {
 		const to = `${folder}/${name}`;
 		if (!below(resolve(folder), resolve(to)) || existsSync(to)) throw new Refusal("call", `"${name}" is no name for a copy.`);
 		await mkdir(folder, { recursive: true });
-		await rename(part, to);
+		await renameSoon(part, to);
 		await shareOne(this.root, to);
 		return slashes(await realpath(to));
 	}

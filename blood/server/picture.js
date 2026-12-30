@@ -2,7 +2,8 @@
 // .jpg. `step` is the last step of the log it shows, so a page knows without drawing whether it is of the project as
 // it is now. It is no part of the project: it is in no step, no undo and no `.bopcut`, and goes with the folder.
 import { randomUUID } from "node:crypto";
-import { readdir, rename, rm, writeFile } from "node:fs/promises";
+import { readdir, rm, writeFile } from "node:fs/promises";
+import { renameSoon } from "./disk.js";
 import { Refusal } from "./refusal.js";
 
 /** The largest that is taken, in bytes, and in points of a side. */
@@ -74,7 +75,7 @@ export async function keepPicture(folder, bytes, step) {
 	const part = `${folder}/picture-${randomUUID()}.new`;
 	try {
 		await writeFile(part, bytes, { flag: "wx" });
-		await rename(part, `${folder}/${name}`);
+		await renameSoon(part, `${folder}/${name}`);
 	} catch (error) {
 		await rm(part, { force: true }).catch(() => {});
 		if (error.code === "ENOENT") throw new Refusal("gone", "There is no such project.");

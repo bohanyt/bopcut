@@ -6,7 +6,8 @@
 // replaced, takes nothing away from the others. On a drive without hard links everything stays a copy.
 
 import { randomUUID } from "node:crypto";
-import { copyFile, link, open, readdir, rename, rm, stat } from "node:fs/promises";
+import { copyFile, link, open, readdir, rm, stat } from "node:fs/promises";
+import { renameSoon } from "./disk.js";
 
 /** Smaller files are not worth a look. */
 export const FROM = 4 * 1048576;
@@ -87,7 +88,7 @@ export async function copyOne(root, from, to, least = FROM) {
 			if (other.about.size !== about.size) continue;
 			try {
 				await link(other.path, beside);
-				if (await alike(beside, from)) return await rename(beside, to);
+				if (await alike(beside, from)) return await renameSoon(beside, to);
 			} catch {
 				// No hard links here: it is copied.
 			}
@@ -96,7 +97,7 @@ export async function copyOne(root, from, to, least = FROM) {
 	}
 	// A copy that was cut short is never taken for the file.
 	await copyFile(from, beside);
-	await rename(beside, to);
+	await renameSoon(beside, to);
 }
 
 /** Makes `path` a second name of `kept`, if the bytes are the same and `path` is still the file it was. */
@@ -106,7 +107,7 @@ async function replaced(path, about, kept) {
 		// Linked first and compared then: the bytes compared are the ones it gets, whoever replaces a name meanwhile.
 		await link(kept, beside);
 		if (!(await alike(beside, path)) || !unchanged(about, await look(path))) return false;
-		await rename(beside, path);
+		await renameSoon(beside, path);
 		return true;
 	} catch {
 		// No hard links here, or a file that is in use: it stays a copy.

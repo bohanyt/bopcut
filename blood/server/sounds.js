@@ -13,8 +13,9 @@
 
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { basename, delimiter, extname, resolve, sep } from "node:path";
+import { renameSoon } from "./disk.js";
 import { fetchPublic } from "./public.js";
 import { Refusal } from "./refusal.js";
 
@@ -316,7 +317,7 @@ export class Sounds {
 			const credit = told({ licence: about.licence, licenceUrl: about.licenceUrl, by: about.by, title: about.name, page: about.page });
 			// The words first: a sound without them would be one of the person's own.
 			await writeFile(`${path}.json`, JSON.stringify({ source, ref, credit }));
-			await rename(`${work}${ending}`, path);
+			await renameSoon(`${work}${ending}`, path);
 			return { path, name: called.slice(0, -ending.length), credit };
 		} finally {
 			await drop();

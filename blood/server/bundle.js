@@ -20,8 +20,9 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, open, readdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { basename, extname } from "node:path";
+import { renameSoon } from "./disk.js";
 import { kindOf } from "./files.js";
 import { pictureIn } from "./picture.js";
 import { Refusal } from "./refusal.js";
@@ -282,7 +283,7 @@ async function checked(list, got, { root, beside, makeHost, facts }) {
 			const name = named.ok ? named.got.name : basename(file.path);
 			if (!kindOf(name) || extname(name).toLowerCase() !== extname(file.path)) throw damaged(`"${name.slice(0, 80)}" in it is no video, picture, sound, 3D model, file of colors or font`);
 			names.push(name);
-			await rename(`${beside}/media/${basename(file.path)}`, `${beside}/media/${name}`);
+			await renameSoon(`${beside}/media/${basename(file.path)}`, `${beside}/media/${name}`);
 			told.set(file.id, name);
 		}
 	} finally {
@@ -300,7 +301,7 @@ async function checked(list, got, { root, beside, makeHost, facts }) {
 	}
 	await makeProject(beside, text, { from: { what: "file", of: String(list.name ?? "").slice(0, 200) } });
 	if (await isTaken(id)) throw Object.assign(new Refusal("taken", `There is a project "${id}" here already, and it is not replaced.`), { status: 409 });
-	await rename(beside, `${root}/${id}`);
+	await renameSoon(beside, `${root}/${id}`);
 	return { id, name: String(list.name ?? id), media: told.size, missing: (Array.isArray(list.missing) ? list.missing : []).map(String) };
 }
 
@@ -308,7 +309,7 @@ async function checked(list, got, { root, beside, makeHost, facts }) {
 async function before(id, got, { root, beside, makeHost, facts }) {
 	const folder = `${beside}/projects/${id}`;
 	await mkdir(folder, { recursive: true });
-	await rename(`${beside}/media`, `${folder}/media`);
+	await renameSoon(`${beside}/media`, `${folder}/media`);
 	await mkdir(`${folder}/media/_metadata`);
 	for (const [path, { body }] of got) if (body) await writeFile(`${folder}/${path.slice(8)}`, body);
 	const one = await examine({ data: beside, id, root, makeHost });

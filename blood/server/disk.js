@@ -9,6 +9,23 @@ import { link, mkdir, open, readdir, readFile, rename, rm } from "node:fs/promis
 /** What a file system says that has no second name for a file. */
 const NO_LINKS = new Set(["EPERM", "ENOSYS", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "EACCES"]);
 
+/** How long a rename waits between its tries, in ms: 1.6 s in all. */
+const TRIES = [20, 50, 100, 200, 400, 800];
+/** What Windows says while something reads there for a moment: a virus scanner, a backup, the search. */
+const HELD = new Set(["EPERM", "EACCES", "EBUSY"]);
+
+/** A rename that waits for whoever reads a file of it: on Windows a new file or folder is looked through as soon as it is there. */
+export async function renameSoon(from, to, { windows = process.platform === "win32", move = rename } = {}) {
+	for (let i = 0; ; i += 1) {
+		try {
+			return await move(from, to);
+		} catch (error) {
+			if (!windows || !HELD.has(error.code) || i === TRIES.length) throw error;
+		}
+		await new Promise((done) => setTimeout(done, TRIES[i]));
+	}
+}
+
 export const disk = {
 	/** The bytes of a file, or null when it is not there. */
 	async read(path) {
@@ -98,7 +115,7 @@ export const disk = {
 
 	/** Puts a file in the place of another in one go: after a crash there is the old one or the new one. */
 	async rename(from, to) {
-		await rename(from, to);
+		await renameSoon(from, to);
 	},
 
 	/** No error when it is not there. */
