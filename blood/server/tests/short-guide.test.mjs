@@ -372,7 +372,7 @@ for (const [topic, title, names, has] of [
 	["catalog", "a menu is such a list: each thing above with its name and a larger price below", ["cake.jpg", "samosa.jpg", "tea.jpg", "song.mp3"], [
 		/p-1 image 0-2\.5 of cake .*fills the top half.*\| p-2 image 2\.5-5 of samosa .*\| p-5 image 10-12\.5 of samosa /,
 		/text 0-2\.5 "MAMA'S KITCHEN" y \d+ /,
-		/text 2\.5-5 "SAMOSA" y 1\d\d size 6\.5 /, /text 2\.5-5 "\$2" y 4\d\d size 13 /,
+		/text 2\.5-5 "SAMOSA" y 1\d\d size 6\.5 /, /text 2\.5-5 "\$2" y 4\d\d size 13 /, /text 10-12\.5 "ORDER NOW" y \d+ size 6 /, /text 10-12\.5 "0812 3456" y \d+ size 8 /,
 		/audio 0-12\.5 of song volume -8 dB fade out 2/,
 	]],
 	["shorts", "several shorts are such a list: a cut for each, a word at a time and a title", ["talk.mp4"], [/b-1 video 0-14\.8 of talk from 245\.2 /, /"MY FIRST MONEY"/, /"my"/, /"first"/]],

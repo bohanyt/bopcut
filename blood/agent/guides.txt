@@ -17,7 +17,7 @@ reaction: to a film
 photos: or clips, to a song
 steps: cooking, a craft
 join: videos, one after another
-translate: the subtitles
+translate: into another language
 audio: a voice, one picture, a wave
 lyrics: the words of a song
 quiz: a question, the answer
@@ -151,14 +151,13 @@ Only words on a color: no file is needed. One list, with your words and times:
 7. check. Each needs 1.5 s and more to be read.
 == catalog
 Several things, each with a name and a price: a menu, a shop. One list, with your names, words and times:
-1. {"do":"new","name":"Menu","shape":"tall"} and media.add for each file: its answer has the name for "media".
-2. A color behind the words: {"do":"scenes.background","color":"#fff1dc"}
-3. The best one for the title, then each thing, and one for the end: {"do":"place","media":["cake","samosa","tea","cake","samosa"],"duration":2.5,"fill":"top","id":"p"} {"do":"animation.zoom","clips":["p"],"slow":true,"amount":108}
-4. Two texts under each picture, "stack" gives them their places. The title: {"do":"text.add","text":["MAMA'S KITCHEN","Fresh every day"],"size":[8,4.4],"stack":"bottom","start":{"clip":"p-1"},"end":{"endOf":"p-1"},"color":"#3b2314","font":"Poppins","bold":true}
+1. {"do":"new","name":"Menu","shape":"tall"}, media.add for each file, {"do":"scenes.background","color":"#fff1dc"}
+2. The best one for the title, then each thing, and one for the end: {"do":"place","media":["cake","samosa","tea","cake","samosa"],"duration":2.5,"fill":"top","id":"p"} {"do":"animation.zoom","clips":["p"],"slow":true,"amount":108}
+3. Two texts under each picture, "stack" gives them their places. The title: {"do":"text.add","text":["MAMA'S KITCHEN","Fresh every day"],"size":[8,4.4],"stack":"bottom","start":{"clip":"p-1"},"end":{"endOf":"p-1"},"color":"#3b2314","font":"Poppins","bold":true}
 Then one such message for each thing, here for p-2, the price larger: {"do":"text.add","text":["SAMOSA","$2"],"size":[6.5,13],"stack":"bottom","start":{"clip":"p-2"},"end":{"endOf":"p-2"},"color":["#3b2314","#d6336c"],"font":"Poppins","bold":true}
-And how to order under the last one, "text":["ORDER NOW","0812 3456"].
-5. {"do":"place","media":"song","start":0,"end":{"endOf":"p-5"},"volume":-8,"fadeOut":2}
-6. check.
+And how to order: {"do":"text.add","text":["ORDER NOW","0812 3456"],"size":[6,8],"stack":"bottom","start":{"clip":"p-5"},"end":{"endOf":"p-5"},"color":"#3b2314","font":"Poppins","bold":true}
+4. {"do":"place","media":"song","start":0,"end":{"endOf":"p-5"},"volume":-8,"fadeOut":2}
+5. check.
 == invite
 One photo and words: a birthday, an opening, a sale. One list, with your names, words and times:
 1. {"do":"new","name":"Invite","shape":"tall"} and media.add for each file: its answer has the name for "media".

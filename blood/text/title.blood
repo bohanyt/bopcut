@@ -113,6 +113,9 @@ priv fn put_in_pile(mut c: project.Clip, pile: Pile, own: Option<f64>, styled: O
     let first = styled ?? 11.0
     let sizes: Vec<f64> = []
     for i in 0..pile.sizes.len() { sizes.push(pile.sizes[i] ?? own ?? if i == 0 { first } else { std.f64.max(first * 0.6, 1.0) }) }
+    // What the texts are about: the largest, before a long word made it smaller.
+    let head: u64 = 0
+    for i in 1..sizes.len() { if sizes[i] > sizes[head] { head = i } }
     let rows: Vec<f64> = []
     let heights: Vec<f64> = []
     let whole = 0.0f64
@@ -140,8 +143,6 @@ priv fn put_in_pile(mut c: project.Clip, pile: Pile, own: Option<f64>, styled: O
     // The others stay large enough to read, and the largest, which is what they are about, gets smaller then. Only texts that fill
     // the frame even so go below that.
     let begun = sizes.clone()
-    let head: u64 = 0
-    for i in 1..begun.len() { if begun[i] > begun[head] { head = i } }
     for step in 0..60 {
         for i in 0..sizes.len() {
             let least = std.f64.min(begun[i], if i == head { 5.0 } else { 3.2 })
