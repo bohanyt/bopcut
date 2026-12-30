@@ -35,12 +35,14 @@ const FIRST = "agent";
 const MOST_ALSO = 24;
 /** The topics one call answers. */
 const MOST_TOPICS = 12;
+/** The topics named for a word that is none. */
+const MOST_NEAR = 6;
 /** A topic as it is written here. */
 const named = (topic) => String(topic ?? "").trim().toLowerCase().replace(/^agent\./, "");
 /** Whole videos as lists to copy: the first lines of `agent` name them with what each is for. */
 const LISTS = new Set(["short", "talk", "script", "photos", "screen", "reaction"]);
-/** What is asked for under another name: all of a story is in its list. */
-const SAME_AS = new Map([["story", "script"]]);
+/** What is asked for under another name: all of a story is in its list, and a color is most often one of words. */
+const SAME_AS = new Map([["story", "script"], ["color", "text.style"], ["colour", "text.style"], ["style", "text.style"], ["font", "text.style"]]);
 /** The four calls, for who asks for a guide on one. */
 const CALLS = new Map([
 	["read", 'read is a call, no operation (over HTTP: GET /agent/read). It answers the timeline as it is now: each track with its clips, their ids, times, place and settings. {"scene":"ID"} reads another cut than the open one.'],
@@ -243,6 +245,21 @@ export class Guides {
 		return { ok: true, topic: [...got.keys()].join(","), text: [...got].map(([name, text]) => `== ${name}\n${text}`).join("\n") };
 	}
 
+	/** The topics that have a word: in their name first, then those that say it most, as a field of an operation above all. */
+	#near(word) {
+		const stem = word.length > 4 ? word.replace(/s$/, "") : word;
+		if (!/^[a-z]{3,}$/.test(stem)) return [];
+		const said = new RegExp(`\\b${stem}`, "gi");
+		const times = ([name, text]) => (said.test(name) ? 100 : 0) + 3 * (text.split(`"${stem}":`).length - 1) + (text.match(said)?.length ?? 0);
+		return [...this.topics]
+			.filter(([name]) => name !== "start" && !LISTS.has(name) && !/\.(panel|press|typed|drop)$/.test(name))
+			.map((one) => [one[0], times(one)])
+			.filter(([, count]) => count > 0)
+			.sort((a, b) => b[1] - a[1])
+			.slice(0, MOST_NEAR)
+			.map(([name]) => name);
+	}
+
 	#one(topic) {
 		const name = named(topic);
 		if (!name || name === "start") return { ok: true, text: this.topics.get("start") ?? "" };
@@ -265,7 +282,8 @@ export class Guides {
 		if (packed) return { ok: true, topic: pack, text: [found && this.topics.get(found), name !== pack && `There is no "${name}".`, this.#pack(pack)].filter(Boolean).join("\n") };
 		// A message of the agents' own asked for with a point, as "split.at".
 		if (name !== pack && this.topics.has(pack)) return { ok: true, topic: pack, text: this.topics.get(pack) };
-		return { ok: false, why: `There is no guide "${name}". The topics are: ${this.listed}` };
+		const near = this.#near(name);
+		return { ok: false, why: `There is no guide "${name}". ${near.length ? `Maybe one of these has it: ${near.join(", ")}. guide topics names all.` : `The topics are: ${this.listed}`}` };
 	}
 }
 

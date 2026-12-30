@@ -561,6 +561,7 @@ priv fn place_texts(mut m: Making, story: Story, placed: Vec<Placed>, spoken: Ve
 priv fn place_captions(ask: std.json.DocNode, mut m: Making, s: project.Scene, story: Story, owners: Vec<Vec<u64>>, spoken: Vec<Option<Spoken>>, files: Vec<File>, kit: Kit, mut notes: Vec<str>) fails { No } {
     let people: Vec<str> = []
     let guessed: Vec<str> = []
+    let unsaid: Vec<str> = []
     for i in 0..story.parts.len() {
         if owners[i].is_empty() { continue }
         let part = story.parts[i]
@@ -570,7 +571,11 @@ priv fn place_captions(ask: std.json.DocNode, mut m: Making, s: project.Scene, s
             lines = found
             if is_guess { guessed.push("${i + 1}") }
             if lines.is_empty() { notes.push("Part ${i + 1} has no captions: nobody has written down what is said in \"${files[file].id}\". Send \"said\", as [{\"who\":\"Ann\",\"says\":\"we go tonight\"}].") }
-        } else if spoken[i] is .Some(one) { lines.push((NARRATOR.clone(), one.heard.words.clone())) }
+        } else if spoken[i] is .Some(one) {
+            lines.push((NARRATOR.clone(), one.heard.words.clone()))
+            let missed = [w.text.clone() for w in one.heard.words if w.guess]
+            if !missed.is_empty() && missed.len() < one.heard.words.len() { unsaid.push("${feature.quoted(short(missed, 8))} in part ${i + 1}") }
+        }
         for k in owners[i] {
             let owner = m.out[k].clip.clone()
             // Captions that somebody else made of it stay, and there are no others.
@@ -603,6 +608,7 @@ priv fn place_captions(ask: std.json.DocNode, mut m: Making, s: project.Scene, s
         }
     }
     if !guessed.is_empty() { notes.push("When each word is said is a guess in part ${std.text.join(guessed, ", ")}: these words were not heard there.") }
+    if !unsaid.is_empty() { notes.push("The captions show words that were not heard in the recording: ${std.text.join(unsaid, ", ")}. If they are not said, write the line as it is spoken.") }
 }
 
 /// The words of these lines: "we go", "tonight".

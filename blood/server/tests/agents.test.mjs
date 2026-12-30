@@ -72,6 +72,11 @@ test("the guides: every operation has a topic, every sample line is an operation
 	for (const pack of guides.packages) assert.ok(`${pack}: ${guides.about.get(pack)}`.length <= 75, `what "${pack}" is for is long`);
 	assert.deepEqual(guides.operations.slice(0, 11), ["new", "place", "split", "trim", "cut", "delete", "move", "text", "volume", "transform", "undo"]);
 	assert.equal(guides.get("agent.Split").topic, "split");
+	// A word that is no topic: those that have it, by name and by what they say.
+	assert.equal(guides.get("color").topic, "text.style");
+	assert.match(guides.get("styles").topic, /^text\.styles$/);
+	assert.match(guides.get("fill").why, /^There is no guide "fill"\. Maybe one of these has it: place\.fill, .*\btransform\b.*\. guide topics names all\.$/);
+	assert.ok(guides.get("changes").why.length < 200);
 	assert.equal(guides.get("fly").why, `There is no guide "fly". The topics are: ${guides.listed}`);
 	// Several in one call: each under its name, the unknown ones say so, and one twice is one.
 	const both = guides.get("freeze, text.mark,fly,agent.Freeze,Text.Mark");

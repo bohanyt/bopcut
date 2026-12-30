@@ -161,6 +161,12 @@ test "words that nobody heard in a real clip are a guess, and the clip keeps tha
     assert (now.params.text(GUESS) ?? "") == ""
 }
 
+test "words of the script that nobody says are told, since the captions show them" {
+    let c = empty()
+    let line = r#""voice":"vo","parts":[{"say":"They really planned it for weeks","show":"map"}]"#
+    assert send(mut c, line).contains("were not heard in the recording: \\\"really\\\" in part 1.")
+}
+
 test "what has to be heard first" {
     let c = empty()
     let asked = send_with(mut c, HEIST, "")

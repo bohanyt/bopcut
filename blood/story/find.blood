@@ -18,6 +18,9 @@ priv const AIR_BEFORE: f64 = 0.12
 priv const AIR_AFTER: f64 = 0.25
 /// A word that nobody heard gets this long, in seconds.
 priv const GUESSED: f64 = 0.25
+/// Who begins a line again stopped so many words and seconds before, at most.
+priv const RESTART_WORDS: u64 = 16
+priv const RESTART_SECONDS: f64 = 10.0
 /// A line is found when so much of it was heard.
 priv const ENOUGH: f64 = 0.6
 /// So many pairs of words are compared for one recording: 2000 of the script with 2000 of the voice.
@@ -155,6 +158,8 @@ priv fn hear(lines: Vec<Vec<str>>, voice: Vec<Said>) -> Vec<Option<Heard>> {
         free[free.len() - 1] = true
     }
     let all = paired(script, free, keys)
+    let taken: Map<u64, bool> = Map.new()
+    for one in all.at { if one is .Some(j) { taken.insert(j, true) } }
     let out: Vec<Option<Heard>> = []
     let at: u64 = 0
     for line in lines {
@@ -169,9 +174,33 @@ priv fn hear(lines: Vec<Vec<str>>, voice: Vec<Said>) -> Vec<Option<Heard>> {
             for i in 0..line.len() { ends.push(i + 1 == line.len()) }
             own = paired(keys_of(line), ends, keys)
         }
+        begun_before(keys_of(line), mut own, keys, voice, taken)
         if is_found(own) { out.push(.Some(heard_as(line, own.at, voice))) } else { out.push(.None) }
     }
     out
+}
+
+/// Who slips begins again, and often not from the first word: "But one of them, sorry, one of them talked". The words the
+/// second take leaves out are those of the first, when that went on with the same word.
+priv fn begun_before(line: Vec<str>, mut p: Pairs, keys: Vec<str>, voice: Vec<Said>, taken: Map<u64, bool>) {
+    let missing: u64 = 0
+    while missing < line.len() && p.at[missing].is_none() { missing += 1 }
+    if missing == 0 || missing == line.len() { return }
+    let again = p.at[missing] ?? return
+    let s = again
+    while s > 0 && again - s < RESTART_WORDS {
+        s -= 1
+        if voice[again].from - voice[s].from > RESTART_SECONDS || taken.contains(s) { return }
+        if s + missing >= again { continue }
+        let same = true
+        for i in 0..missing + 1 { if !alike(line[i], keys[s + i]) || taken.contains(s + i) { same = false } }
+        if !same { continue }
+        for i in 0..missing {
+            p.at[i] = .Some(s + i)
+            p.sure[i] = true
+        }
+        return
+    }
 }
 
 priv fn is_found(p: Pairs) -> bool {

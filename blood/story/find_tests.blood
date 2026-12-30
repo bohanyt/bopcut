@@ -38,6 +38,14 @@ test "a word that was heard wrongly or not at all, and a slip inside a line" {
     assert found(["It cost 40 dollars."], recording("it cost 41 dollars")) == "it cost 41 dollars"
 }
 
+test "a line begun again after its first words keeps them, from the first take" {
+    let voice = recording("they planned it / but one of them eh one of them told the police / nobody came")
+    assert found(["They planned it.", "But one of them told the police.", "Nobody came."], voice) == "they planned it | but + one of them told the police | nobody came"
+    // Not a word of another line, and not one that went on in another way.
+    assert found(["He said one of them.", "One of us told."], recording("he said one of them / of us told")) == "he said one of them | of us told"
+    assert found(["But one of them told."], recording("but nobody came / one of them told")) == "one of them told"
+}
+
 test "a script in another order than the recording, and a line nobody says" {
     assert found(["Then it rained all day.", "We went home by train."], recording("we went home by train / then it rained all day")) == "then it rained all day | we went home by train"
     assert found(["We went home.", "The moon is made of cheese."], recording("we went home / then it rained")) == "we went home | -"
