@@ -221,6 +221,12 @@ test("an agent's four calls: a project, a list that stops at its first refusal, 
 	// What a small model sends instead of the plain form.
 	got = await agents.tool("do", { do: "volume", clip: "take", db: "-6" });
 	assert.equal(got.text, "1 volume: ok clip=take");
+	// Three or more that did the same are one line.
+	const long = await agents.tool("do", { ops: [-1, -2, -3, -6].map((db) => ({ do: "volume", clip: "take", db })) });
+	assert.equal(long.text, "1 to 4 volume: ok clip=take", long.text);
+	const many = await agents.tool("do", { ops: [...[-1, -6].map((db) => ({ do: "volume", clip: "take", db })), { do: "volume", clip: "a1", db: -6 }] });
+	assert.equal(many.text, "1 to 3 volume: ok clip=take, take, a1", many.text);
+	await agents.tool("do", { ops: [{ do: "volume", clip: "a1", db: 0 }] });
 	got = await agents.tool("do", { ops: '[{"do":"transform","clip":"take","scale":1.2}]' });
 	assert.equal(got.text, "1 transform: ok clip=take");
 	got = await agents.tool("do", { ops: [{ do: "delete", clip: "a1", ripple: 0 }] });

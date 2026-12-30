@@ -433,6 +433,37 @@ function said(result) {
 	return ["ok", ...got].join(" ") + (result.text ? `\n${result.text}` : "");
 }
 
+/**
+ * What each operation did, a line for each. Three or more in a row that did the same are one line: `4 to 13 text.style:
+ * ok texts=1`, and `1 to 3 place: ok clip=a, b, c` where only the one thing they made is another.
+ */
+function linesOf(results, names) {
+	const lines = [];
+	const name = (i) => (names[i] ?? names.at(-1)).name;
+	const single = ({ ok, got, text, unkept }) => {
+		const all = Object.entries(got ?? {});
+		return ok && !text && !unkept && all.length === 1 && all[0][0] !== "unchanged" && typeof all[0][1] !== "object" ? all[0] : null;
+	};
+	for (let i = 0; i < results.length; ) {
+		const one = results[i];
+		const words = said(one);
+		const key = single(one)?.[0];
+		let [same, alike] = [i + 1, i + 1];
+		if (one.ok) while (same < results.length && results[same].do === one.do && said(results[same]) === words) same += 1;
+		if (key) while (alike < results.length && results[alike].do === one.do && single(results[alike])?.[0] === key) alike += 1;
+		const end = Math.max(same, alike);
+		if (end - i < 3) {
+			lines.push(`${name(i)} ${one.do}: ${words}`);
+			i += 1;
+			continue;
+		}
+		const made = same === end ? words : `ok ${key}=${results.slice(i, end).map((each) => shown(single(each)[1])).join(", ")}`;
+		lines.push(`${name(i)} to ${name(end - 1)} ${one.do}: ${made}`);
+		i = end;
+	}
+	return lines;
+}
+
 /** The files, `{ id: path }`, each with its size and its time: another one may come to the same place. */
 const stampsOf = (files) => Promise.all(Object.entries(files).map(async ([id, path]) => [id, path, ...(await stat(path).then(({ size, mtimeMs }) => [size, Math.round(mtimeMs)], () => []))]));
 
@@ -1051,7 +1082,7 @@ export class Agents {
 	#told(results, names, id, late = false) {
 		const asked = names.length;
 		// What failed after the last of them has no number of its own.
-		const lines = results.map((result, i) => `${(names[i] ?? names.at(-1)).name} ${result.do}: ${said(result)}`);
+		const lines = linesOf(results, names);
 		const failed = results.some((result) => !result.ok);
 		if (failed && asked > 1) {
 			const at = names[results.length - 1] ?? names.at(-1);

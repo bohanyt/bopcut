@@ -10,7 +10,8 @@
 //   POST {prefix}/mcp                   the same four as tools of the Model Context Protocol (mcp.js)
 //
 // `?agent=name` tells two programs apart: each has its own undo. An answer is JSON, `{ "ok": true,
-// "text": … }` or `{ "ok": false, "why": … }` with one line that says what to send instead.
+// "text": … }` or `{ "ok": false, "why": … }` with one line that says what to send instead. The text says all
+// that was done; with `?results=1` a program gets it also as `results`, an object for each operation.
 //
 // The guards are the page's, and one more. Only this computer may ask: the caller's address and the
 // name it called the server by are both this computer's, so a page of another site can't reach it
@@ -150,7 +151,7 @@ export function agentHandler(agents, { prefix = "/agent", largest = LARGEST } = 
 			}
 			else if (request.method !== "GET" && request.method !== "POST") send(response, 405, { ok: false, why: "Send GET or POST." }, { allow: "GET, POST" });
 			else {
-				const { agent = "agent", inline, ...asked } = Object.fromEntries(url.searchParams);
+				const { agent = "agent", inline, results, ...asked } = Object.fromEntries(url.searchParams);
 				const sent = request.method === "POST" ? await json(request, response) : {};
 				// A bare list is a list of operations.
 				const args = Array.isArray(sent) ? { ...asked, ops: sent } : sent && typeof sent === "object" ? { ...asked, ...sent } : sent;
@@ -161,7 +162,10 @@ export function agentHandler(agents, { prefix = "/agent", largest = LARGEST } = 
 				// Where the four calls are: only a program that came over HTTP needs to hear it.
 				if (what === "guide" && answer.ok && !answer.topic)
 					answer.text = `${answer.text}\nOver HTTP: GET ${base}/read, POST ${base}/do with {"ops":[...]}, GET ${base}/check, GET ${base}/guide/TOPIC.`;
-				send(response, 200, inline === undefined ? named(answer, request) : answer);
+				const whole = inline === undefined ? named(answer, request) : answer;
+				// The same twice would cost a model that reads it twice as much.
+				if (inline === undefined && results === undefined && typeof whole?.text === "string") delete whole.results;
+				send(response, 200, whole);
 			}
 		} catch (error) {
 			if (response.headersSent) response.end();

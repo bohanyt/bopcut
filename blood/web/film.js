@@ -35,6 +35,8 @@ export function filmOf(file, count) {
 		broken: false,
 		close() {
 			film.closed = true;
+			clearTimeout(film.waits);
+			film.waits = 0;
 			for (const i of film.have) pictures.remove(film.first + i);
 			film.have.clear();
 			film.wholes.clear();
@@ -68,13 +70,13 @@ export function nearestOf(film, seconds) {
 }
 
 /** Whether every picture that was asked for is here. */
-export const filmsReady = () => !working && !timer && !wishes.length;
+export const filmsReady = () => !working && !timer && !wishes.length && !films.some(({ waits }) => waits);
 
 pictures.findWith((id) => {
 	const film = filmWith(id);
 	if (!film || film.closed || film.broken) return undefined;
 	const index = id - film.first;
-	wish(film, index);
+	if (!film.waits) wish(film, index);
 	const near = closest(film.have, index);
 	return near === undefined ? undefined : pictures.get(film.first + near);
 });
@@ -130,12 +132,17 @@ async function work() {
 			const picture = await withFrame(film.file, seconds, (paint) => [smallPicture(paint, SMALL_W, SMALL_H), film.whole && smallPicture(paint, ...film.whole)]);
 			if (!film.closed) keep(film, index, ...picture);
 		} catch (error) {
-			// Once can be a busy computer: the next drawing asks again. A file that never opens is left alone.
+			// Once can be a busy computer: it is asked for again a moment later. A file that never opens is left alone.
 			film.failed = (film.failed ?? 0) + 1;
 			wishes = wishes.filter((other) => other.film !== film);
 			film.broken = film.failed >= TRIES;
 			if (film.broken) console.info(`No pictures of ${film.file.url}: ${error.message}`);
-			else setTimeout(wake, 500 * film.failed);
+			else if (!film.closed) {
+				film.waits = setTimeout(() => {
+					film.waits = 0;
+					wake();
+				}, 500 * film.failed);
+			}
 		}
 	}
 	working = false;

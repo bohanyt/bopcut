@@ -96,7 +96,10 @@ test("an agent sees files of the project and of opened folders, and a folder is 
 	const web = await serve(rooms, { also: [agentHandler(agents)] });
 	t.after(() => web.close());
 	const asked = (more = "") => fetch(`${web.at}/agent/do${more}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ops: [{ do: "media.look", media: "red" }] }) }).then((one) => one.json());
-	const told = await asked();
+	const plain = await asked();
+	assert.equal(plain.results, undefined);
+	assert.match(plain.text, /The picture to look at: http:\S+\/agent\/look\/1\.png /);
+	const told = await asked("?results=1");
 	assert.equal(told.results[0].image, undefined);
 	assert.ok(told.text.includes(told.results[0].picture) && JSON.stringify(told).length < 1000, JSON.stringify(told).slice(0, 1000));
 	const drawn = await fetch(told.results[0].picture);

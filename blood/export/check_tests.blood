@@ -126,7 +126,10 @@ test "music as low as under a voice, where nobody talks" {
     assert told(film(640.0, 360.0, [quiet.clone()], [], [low.clone(), sound("bell", 2.0, 1.0)]), "{}") == "\"song\" plays at -20 dB, and next to nothing else is heard with it: that low is for music under a voice. Send {\"do\":\"sound.set\",\"clip\":\"song\",\"volume\":-6}, or leave it if that is meant."
     // A video that is heard, a voice of its own, and what a person set.
     assert found(film(640.0, 360.0, [video("a", 0.0, 20.0)], [], [low.clone()]), "{}") == "nothing"
-    assert found(film(640.0, 360.0, [quiet.clone()], [], [low.clone(), sound("voice", 2.0, 9.0)]), "{}") == "nothing"
+    assert found(film(640.0, 360.0, [quiet.clone()], [], [low.clone(), sound("voice", 2.0, 4.0)]), "{}") == "nothing"
+    let kept = low.clone()
+    kept.locked = true
+    assert found(film(640.0, 360.0, [quiet.clone()], [], [kept]), "{}") == "nothing"
     low.human_fields = .Some(["params.volume"])
     assert found(film(640.0, 360.0, [quiet], [], [low]), "{}") == "nothing"
 }
