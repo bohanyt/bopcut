@@ -3,7 +3,7 @@
 namespace cutout
 
 /// "look", "pick", "of" and "mask" are for the page and for the message of an answer; "media" and "tools" are from the server.
-priv const FIELDS: [str; 12] = ["box", "at", "all", "people", "tools", "on", "keep", "look", "pick", "of", "mask", "media"]
+priv const FIELDS: [str; 13] = ["box", "at", "all", "people", "tools", "on", "keep", "look", "pick", "of", "mask", "media", "outline"]
 priv const BOX_WANTED: str = "\"box\" is what to keep as [left, top, width, height], each a share of the clip's picture from 0 to 1, with \"at\", the second of the timeline at which it is there: {\"box\":[0.3,0.1,0.2,0.8],\"at\":4}."
 priv const MASK_WANTED: str = "\"mask\" is the file that was made and the seconds of the clip's file it covers: {\"mask\":{\"media\":\"take-mask\",\"from\":4,\"to\":9.5}}; for a picture only \"media\"."
 
@@ -67,9 +67,11 @@ priv fn mask_in(ask: std.json.DocNode, c: project.Clip) -> Option<picture.MaskPa
 priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
     let known: Vec<str> = [x.clone() for x in FIELDS]
-    for key in animation.others_in(ask, known) { fail animation.stop("cutout.make has no \"${key}\". It has \"clip\", and if you like \"box\" with \"at\", \"keep\" and \"on\".") }
+    for key in animation.others_in(ask, known) { fail animation.stop("cutout.make has no \"${key}\". It has \"clip\", and if you like \"box\" with \"at\", \"keep\", \"on\" and \"outline\".") }
     let ids = animation.free_clips(ask, s)?
+    let outline_want = want_in(ask)?
     let on = animation.flag_in(ask, "on")?
+    if on == .Some(false) && outline_want.is_some() { fail animation.stop("With \"on\":false the whole picture shows again, so there is nothing for \"outline\" to go around. Send one of them.") }
     if on == .Some(false) { return put_back(ask, p, s, ids)? }
     if ids.len() != 1 { fail animation.stop("One \"clip\" at a time: send a message for each.").told("Select one clip for this.", "Pilih satu klip untuk ini.") }
     let old = (s.clip(ids[0]) ?? fail animation.stop(animation.NO_SCENE)).to_owned()
@@ -117,7 +119,16 @@ priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         forget(mut new)
     }
     animation.add_changes(mut edits, s.id, old, new)
-    animation.step(ask, p, "Cut out", move edits, v)?
+    let t = animation.turn_of(p)
+    if edits.is_empty() && outline_want.is_none() { fail animation.stop("Nothing changes: it is so already.") }
+    let label = if edits.is_empty() { "Outline" } else { "Cut out" }
+    let keep = animation.flag_in(ask, "keep")? ?? false
+    let targets = outline_ids(s, old.id, keep, timeline.new_clips(edits))
+    if !edits.is_empty() { t.take(animation.step(ask, p, label, move edits, v)?)? }
+    if outline_want is .Some(want) { apply_outline(mut t, ask, s.id, targets, want)? }
+    if t.edits.is_empty() { fail animation.stop("Nothing changes: it is so already.") }
+    t.values = v.done()
+    t.done(label)
 }
 
 /// A copy of the clip on a new track right above it, with only what was cut out.
@@ -195,6 +206,8 @@ priv fn wanted(ask: std.json.DocNode, s: project.Scene, c: project.Clip, gap: (f
         v.json("look", digits(rounded(std.f64.clamp(look, gap.0, gap.1))))
     }
     for key in ["keep", "person", "over"] { if animation.flag_in(ask, key)? is .Some(is_on) { send.flag(key, is_on) } }
+    // The line around it waits with it.
+    if ask.get("outline") is .Some(told) { send.json("outline", told.encode()) }
     if animation.field_text(ask, "lang")? is .Some(lang) { send.text("lang", lang) }
     v.json("send", send.done())
     feature.says(v)

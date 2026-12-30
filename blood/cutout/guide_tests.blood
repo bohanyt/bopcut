@@ -1,10 +1,11 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, and runs.
 namespace cutout
 
-priv const GUIDE: [str; 4] = [
+priv const GUIDE: [str; 5] = [
     r#"{"do":"cutout.make","clip":"take"}"#,
     r#"{"do":"cutout.make","clip":"take","box":[0.3,0.1,0.2,0.8],"at":1}"#,
     r#"{"do":"cutout.make","clip":"take","keep":true}"#,
+    r#"{"do":"cutout.make","clip":"take","outline":true}"#,
     r#"{"do":"cutout.make","clip":"take","on":false}"#,
 ]
 

@@ -21,6 +21,7 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     if ids.len() > 1 {
         if ids.any({ id => if s.clip(id) is .Some(c) { picture.masks_kept(c).is_empty() } else { true } }) { sheet.hint("one", "Select one clip to cut it out", "Pilih satu klip untuk memotongnya") } else {
             sheet.toggle("away", "Cut away", "Dihapus", ids.all({ id => if s.clip(id) is .Some(c) { is_away(c) } else { false } }))
+            outline_panel(mut sheet, p, s, ids, animation.playhead(ask)?)
         }
         return sheet.reply()
     }
@@ -28,6 +29,7 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     drop_gone(mut c, gone_in(ask))
     if !picture.masks_kept(c).is_empty() {
         sheet.toggle("away", "Cut away", "Dihapus", is_away(c))
+        outline_panel(mut sheet, p, s, ids, animation.playhead(ask)?)
         if picture.unmasked(c) is .Some(gap) {
             let seconds = std.f64.ceil(gap.1 - gap.0).to_u64()
             sheet.hint("left", "${seconds} s of this clip are not cut out yet", "${seconds} dtk klip ini belum dipotong")
@@ -86,6 +88,8 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let at = animation.playhead(ask)?
     if ids.is_empty() { fail sheet.nothing_picked() }
     sheet.need_free(s, ids)?
+    if key == "outline" { return outline_press(ask, p, s, ids)? }
+    if is_outline_key(key) { return outline_delegate("press", ask, [], p) }
     if key == "away" {
         let on = !ids.all({ id => if s.clip(id) is .Some(c) { is_away(c) } else { false } })
         let v = animation.for_clips(s, ids)
@@ -127,7 +131,9 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
 priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { animation.Stop } {
     let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
     let sheet = animation.sheet_of(ask)?
-    if (animation.field_text(ask, "key")? ?? "") != "area" { return .Unknown }
+    let key = animation.field_text(ask, "key")? ?? ""
+    if is_outline_key(key) { return outline_delegate("typed", ask, body, p) }
+    if key != "area" { return .Unknown }
     let ids = clips_in(s, animation.picked(ask, s)?)
     if ids.len() != 1 { fail sheet.nothing_picked() }
     sheet.need_free(s, ids)?

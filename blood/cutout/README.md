@@ -5,7 +5,7 @@ Cuts the background away behind a drawn character, a person or a thing, without 
 | Message | Fields |
 |---|---|
 | `cutout.kinds` | A line for each message |
-| `cutout.make` | `clip`. Every drawn character stays; with `box` `[left, top, width, height]` from 0 to 1 and `at`, the second of the timeline, only what is in the box, wherever it goes. `people`: the people in it, where the person has a program for that. `all`: every character again, after a box. `keep`: the cutout goes on a new track above, silent, and the clip stays whole. `on`: `false` shows the background, `true` cuts it away again at once |
+| `cutout.make` | `clip`. Every drawn character stays; with `box` `[left, top, width, height]` from 0 to 1 and `at`, the second of the timeline, only what is in the box, wherever it goes. `people`: the people in it, where the person has a program for that. `all`: every character again, after a box. `keep`: the cutout goes on a new track above, silent, and the clip stays whole. `on`: `false` shows the background, `true` cuts it away again at once. `outline`: `true` for a white line (12 px on a 1080p short side, the outline default), a color as `"#ffd60a"`, or `false` to take it off; the same effect as in looks |
 
 `{"do":"cutout.make","clip":"take"}` is all that is needed. The first time it answers `"needs":["mask"]`:
 
@@ -49,5 +49,6 @@ A project of the editor before this one has cutouts as clips of their own, see-t
 | Cut out people | `people`, only where the person has a program for that | the panel |
 | Only one thing: the box | `box`. It is drawn first, and nothing is worked out until "Cut out" | the panel |
 | Background away | `on` | the panel |
+| Outline | the looks outline effect on the cutout | outline on a cut-out clip |
 | Put something behind it | `keep` | the panel |
 | Cut out the rest | `make` for the seconds that have no mask | the panel |

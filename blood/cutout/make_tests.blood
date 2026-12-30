@@ -175,11 +175,63 @@ test "the panel: characters at once, a box that is drawn first, the rest, and a 
     assert pressed(mut c, r#""one""#, "cut").contains(r#""pick":[0.5,0.1,0.25,0.8,6]"#) && seen(c.project, "one", 1.0) == "whole"
     assert pressed(mut c, r#""one""#, "unpick").starts_with("ok") && clip(c, "one").params.get_view(BOX).is_none()
     cut_one(mut c)
-    let cut = "text background=title|switch away=on|button under=|text underHint=quiet|button pick="
-    assert tab_of(c, r#""one""#) == cut
-    assert pressed(mut c, r#""one""#, "away").starts_with("ok") && tab_of(c, r#""one""#) == cut.replace("away=on", "away=")
+    assert tab_of(c, r#""one""#).contains("switch away=on|switch outline=|button under=")
+    assert pressed(mut c, r#""one""#, "away").starts_with("ok") && tab_of(c, r#""one""#).contains("switch away=|switch outline=")
     assert pressed(mut c, r#""one""#, "away").starts_with("ok") && seen(c.project, "one", 1.0) == "m1 1.5"
     assert pressed(mut c, r#""one""#, "under").contains("one-cutout") && seen(c.project, "one", 1.0) == "whole"
     let _ = send(mut c, r#"{"clip":"two","mask":{"media":"m2","from":9,"to":11}}"#)
-    assert tab_of(c, r#""two""#).contains("switch away=on|text left=quiet|button cut=")
+    assert tab_of(c, r#""two""#).contains("switch away=on") && tab_of(c, r#""two""#).contains("text left=quiet|button cut=")
+}
+
+test "outline on, off, a color, several clips, other effects, keep, and undo" {
+    let c = alone()
+    cut_one(mut c)
+    assert send(mut c, r#"{"clip":"one","outline":true}"#).starts_with("ok ")
+    let with = clip(c, "one")
+    assert with.effects.any({ e => e.kind == "outline" && e.enabled })
+    let edge = with.effects.find_index({ e => e.kind == "outline" }) ?? return
+    assert with.effects[edge].params.number("width") == .Some(12.0)
+    assert with.effects[edge].params.text("color") == .Some("#ffffff")
+    assert looks_effect(mut c, r#"{"scene":"s","clip":"one","effect":"glow","intensity":40}"#).starts_with("ok ")
+    let gi = clip(c, "one").effects.find_index({ e => e.kind == "glow" }) ?? return
+    let glow_id = clip(c, "one").effects[gi].id.clone()
+    assert !glow_id.is_empty()
+    assert send(mut c, r##"{"clip":"one","outline":"#ffd60a"}"##).starts_with("ok ")
+    let oi = clip(c, "one").effects.find_index({ e => e.kind == "outline" }) ?? return
+    assert clip(c, "one").effects[oi].params.text("color") == .Some("#ffd60a")
+    assert clip(c, "one").effects.any({ e => e.id == glow_id })
+    assert send(mut c, r#"{"clip":"one","outline":false}"#).starts_with("ok ")
+    assert !clip(c, "one").effects.any({ e => e.kind == "outline" })
+    let _ = send(mut c, r#"{"clip":"two","mask":{"media":"m2","from":9,"to":13.5}}"#)
+    let save = project.save(c.project)
+    assert pressed(mut c, r#""one","two""#, "outline").starts_with("ok ")
+    assert clip(c, "one").effects.any({ e => e.kind == "outline" }) && clip(c, "two").effects.any({ e => e.kind == "outline" })
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == save
+    assert send(mut c, r#"{"clip":"hey","outline":true}"#).contains("has no background")
+    let k = alone()
+    cut_one(mut k)
+    let _ = send(mut k, r#"{"clip":"one","keep":true,"outline":true}"#)
+    assert clip(k, "one-cutout").effects.any({ e => e.kind == "outline" }) && !clip(k, "one").effects.any({ e => e.kind == "outline" })
+}
+
+test "an outline waits with the mask, and stays the agent's own" {
+    let c = alone()
+    let told = send(mut c, r#"{"clip":"one","outline":true}"#)
+    assert told.contains(r#""needs":["mask"]"#) && told.contains(r#""outline":true"#)
+    assert send(mut c, r##"{"clip":"one","outline":"#ffd60a","mask":{"media":"m1","from":4.5,"to":9.5}}"##).starts_with("ok ")
+    let cut = clip(c, "one")
+    assert !picture.masks_kept(cut).is_empty() && cut.effects.any({ e => e.kind == "outline" }) && cut.human_fields.is_none()
+    assert send(mut c, r#"{"clip":"one","on":false,"outline":true}"#).contains("Send one of them")
+}
+
+test "outline in the cut-out panel matches looks" {
+    let c = alone()
+    cut_one(mut c)
+    assert tab_of(c, r#""one""#).contains("switch outline=")
+    assert pressed(mut c, r#""one""#, "outline").starts_with("ok ")
+    assert clip(c, "one").effects.any({ e => e.kind == "outline" })
+    assert tab_of(c, r#""one""#).contains("switch outline=on") && tab_of(c, r#""one""#).contains("effects.one:outline")
+    assert pressed(mut c, r#""one""#, "outline").starts_with("ok ")
+    assert !tab_of(c, r#""one""#).contains("switch outline=on")
 }

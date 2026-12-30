@@ -3,5 +3,5 @@
 Package {
     name: "cutout"
     caps: []
-    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }, Dep { name: "picture" }, Dep { name: "animation" }]
+    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }, Dep { name: "picture" }, Dep { name: "animation" }, Dep { name: "looks" }]
 }

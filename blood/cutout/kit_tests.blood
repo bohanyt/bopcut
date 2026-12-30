@@ -47,6 +47,11 @@ priv fn ran(mut c: project.Client, move reply: feature.Reply) -> str {
 
 priv fn send(mut c: project.Client, line: str) -> str { ran(mut c, message(c.project, "make", line, "")) }
 
+priv fn looks_effect(mut c: project.Client, line: str) -> str {
+    let doc = std.json.Doc.parse(line) catch { _bad => return "bad json" }
+    ran(mut c, looks.call("effect", doc.root(), "", c.project))
+}
+
 /// Cuts "one" out with a mask of seconds 4.5 to 9.5 of its file.
 priv fn cut_one(mut c: project.Client) { let _ = send(mut c, r#"{"clip":"one","mask":{"media":"m1","from":4.5,"to":9.5}}"#) }
 

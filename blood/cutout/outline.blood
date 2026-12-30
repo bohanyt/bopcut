@@ -1,0 +1,145 @@
+/// The outline effect on cut-out clips: the same as looks.outline, not stored twice.
+namespace cutout
+
+/// Default line width in picture (`EFFECT_OUTLINE`): white at 12 on a 1080p short side matches common sticker covers.
+priv const DEFAULT_WIDTH: f64 = 12.0
+
+priv enum Want { Off, On(Option<str>) }
+
+priv fn is_from_look(e: project.Effect) -> bool { e.id.contains(":look-") }
+
+priv fn effect_named(c: project.Clip, name: str) -> Option<u64> { c.effects.find_index({ e => e.id == name || e.kind == name }) }
+
+priv fn all_have_one(s: project.Scene, ids: Vec<str>, kind: str) -> bool {
+    for id in ids { if s.clip(id) is .Some(c) { if c.effects.count({ e => e.kind == kind }) != 1 { return false } } }
+    true
+}
+
+/// The outline effect id when every selected clip has the same one: "" when none, None when only some do.
+priv fn outline_named(s: project.Scene, ids: Vec<str>) -> Option<str> {
+    let with: u64 = 0
+    let name = ""
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        if c.effects.find_index({ e => e.kind == "outline" && !is_from_look(e) }) is .Some(i) {
+            with += 1
+            name = c.effects[i].id.clone()
+        }
+    }
+    if with == 0 { return .Some("") }
+    if ids.len() == 1 { return .Some(name) }
+    if with == ids.len() && all_have_one(s, ids, "outline") { .Some("outline") } else { .None }
+}
+
+priv fn cutout_on(c: project.Clip) -> bool { !picture.masks_kept(c).is_empty() && c.params.flag(OFF) != .Some(true) }
+
+priv fn need_cutout(c: project.Clip) fails { animation.Stop } {
+    if cutout_on(c) { return }
+    fail animation.stop("Outline needs a cut-out clip. Send cutout.make with this clip's id first, or cut it out in the same message with a mask.").told("Cut the background away before you add an outline.", "Hapus latar dulu sebelum menambah garis tepi.")
+}
+
+priv fn want_in(ask: std.json.DocNode) -> Option<Want> fails { animation.Stop } {
+    if !feature.has(ask, "outline") { return .None }
+    let at = ask.get("outline") ?? return .None
+    if at.as_bool() == .Some(false) { return .Some(.Off) }
+    if at.as_bool() == .Some(true) { return .Some(.On(.None)) }
+    if at.as_str() is .Some(color) {
+        if picture.Color.read(color.clone()).is_none() { fail animation.stop("\"outline\" is true, false, or a color, as \"#ffffff\".") }
+        return .Some(.On(.Some(color.clone())))
+    }
+    fail animation.stop("\"outline\" is true, false, or a color, as \"#ffffff\".")
+}
+
+/// A message for looks about these clips, from whoever sent `ask`.
+priv fn message_for(ask: std.json.DocNode, s: project.Scene, ids: Vec<str>) -> feature.Values fails { animation.Stop } {
+    let v = feature.Values.new()
+    for key in ["person", "over"] { if animation.flag_in(ask, key)? is .Some(is_on) { v.flag(key, is_on) } }
+    v.text("scene", s.id)
+    if ids.len() == 1 { v.text("clip", ids[0]) } else { v.json("clips", animation.names_json(ids)) }
+    v
+}
+
+priv fn send_looks(mut t: animation.Turn, name: str, v: feature.Values) fails { animation.Stop } {
+    let doc = std.json.Doc.parse(v.done()) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
+    let reply = looks.call(name, doc.root(), "", t.now)
+    t.take(reply)?
+}
+
+priv fn apply_outline(mut t: animation.Turn, ask: std.json.DocNode, scene: str, ids: Vec<str>, want: Want) fails { animation.Stop } {
+    let s = t.now.scene(scene) ?? fail animation.stop(animation.NO_SCENE)
+    for id in ids { need_cutout(s.clip(id) ?? fail animation.stop(animation.NO_SCENE))? }
+    match want {
+        .Off => {
+            if outline_named(s, ids) == .Some("") { return }
+            let v = message_for(ask, s, ids)?
+            v.text("effect", "outline")
+            send_looks(mut t, "remove", v)?
+        }
+        .On(color) => {
+            let name = outline_named(s, ids) ?? ""
+            let v = message_for(ask, s, ids)?
+            v.text("effect", if name.is_empty() { "outline" } else { name })
+            if name.is_empty() { v.flag("new", true) }
+            if color is .Some(text) { v.text("color", text) }
+            send_looks(mut t, "outline", v)?
+        }
+    }
+}
+
+/// Sliders for width and color while outline is on.
+priv fn outline_parts(mut sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
+    let name = if outline_named(s, ids) is .Some(n) { n } else { return }
+    if name.is_empty() { return }
+    let own = if ids.len() == 1 { name.clone() } else { "outline" }
+    picture.each_setting(.Effect, "outline") { x =>
+        if x.key == "softness" { return }
+        let (en, id) = animation.label_for(x.key)
+        let key = "effects.${own}.${x.key}"
+        let is_color = if x.rest is .Text(text) { picture.Color.read(text).is_some() } else { false }
+        if is_color {
+            sheet.setting(p, s, ids, key, en, id, animation.slider_of(x.key, x.limits, false), at)
+        } else if x.rest is .Number(_) {
+            sheet.setting(p, s, ids, key, en, id, animation.slider_of(x.key, x.limits, false), at)
+        }
+    }
+}
+
+/// Toggle and settings in the cut-out panel.
+priv fn outline_panel(mut sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
+    if outline_named(s, ids) is .None { return }
+    let on = outline_named(s, ids) is .Some(name) && !name.is_empty()
+    sheet.toggle("outline", "Outline", "Garis tepi", on)
+    if on { outline_parts(mut sheet, p, s, ids, at) }
+}
+
+/// Which clips get the outline when `keep` made a copy above.
+priv fn outline_ids(s: project.Scene, base: str, keep: bool, made: Vec<str>) -> Vec<str> {
+    if keep && !made.is_empty() { return made.clone() }
+    [base.clone()]
+}
+
+/// Press on the outline toggle: all selected clips, one step.
+priv fn outline_press(ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>) -> feature.Reply fails { animation.Stop } {
+    let sheet = animation.sheet_of(ask)?
+    sheet.need_free(s, ids)?
+    let name = outline_named(s, ids) ?? fail sheet.stop("Select clips that all have or all lack an outline.", "Pilih klip yang sama-sama punya atau tidak punya garis tepi.")
+    let t = animation.turn_of(p)
+    let v = message_for(ask, s, ids)?
+    v.flag("person", true)
+    v.text("effect", if name.is_empty() { "outline" } else { name })
+    if name.is_empty() { v.flag("new", true) }
+    send_looks(mut t, if name.is_empty() { "outline" } else { "remove" }, v)?
+    t.done("Outline")
+}
+
+/// Settings of the outline go through looks, like the Looks panel.
+priv fn outline_delegate(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
+    if name == "press" { looks.call("press", ask, "", p) } else { looks.call("typed", ask, body, p) }
+}
+
+priv fn is_outline_key(key: str) -> bool {
+    if key == "outline" { return true }
+    if animation.after_word(key, "new:outline:") is .Some(_) { return true }
+    if animation.after_word(key, "effects.") is .Some(rest) { return rest.contains("outline") }
+    false
+}
