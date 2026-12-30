@@ -175,30 +175,6 @@ export default async function (first, check, { steps }) {
 		return `marker ${xStart.toFixed(2)} ↔ ${xEnd.toFixed(2)}`;
 	});
 
-	await check("subtitles in a file become captions at their times, also from an old program", async () => {
-		await page0.openProject(EMPTY);
-		const lines = [[1, 2, "Selamat pagi"], [2.5, 4, "Café ini tutup"], [5, 6.2, "Sampai besok"]];
-		const at = (s) => new Date(s * 1000).toISOString().slice(11, 23).replace(".", ",");
-		const text = lines.map(([from, to, words], i) => `${i + 1}\r\n${at(from)} --> ${at(to)}\r\n${words}\r\n`).join("\r\n");
-		const captions = () =>
-			tab.evaluate(() =>
-				JSON.parse(editor.projectText())
-					.scenes[0].tracks.overlay.flatMap(({ elements }) => elements)
-					.map((one) => [one.startTime / 120000, (one.startTime + one.duration) / 120000, one.params.content.replaceAll("\n", " ")])
-					.sort((a, b) => a[0] - b[0]),
-			);
-		for (const kind of ["utf8", "latin1"]) {
-			await dropBytes(page0, SIDE + 200, FILM, "Lines.SRT", "", Buffer.from(text, kind));
-			await settles(async () => (await captions()).length === 3, "three captions");
-			equal(JSON.stringify(await captions()), JSON.stringify(lines), `the captions of the file in ${kind}`);
-			await page0.key("Control+z");
-			await settles(async () => (await captions()).length === 0, "one undo");
-		}
-		await dropBytes(page0, SIDE + 200, FILM, "empty.srt", "", Buffer.from("nothing here"));
-		await settles(async () => /empty\.srt/.test(await note()), "why an empty file is not taken");
-		return note();
-	});
-
 	// Plain preview in CI (NO_GPU) plays files without place effects (web/preview.js); moves and undo are checked here.
 	await check("stabilize measures the shake, stores the way, and undo takes it back", async () => {
 		const box = await page0.clip("shake.mp4");
@@ -231,6 +207,30 @@ export default async function (first, check, { steps }) {
 		);
 		equal(steadyAfter, "", "steady after undo");
 		return `${moves} bytes of moves`;
+	});
+
+	await check("subtitles in a file become captions at their times, also from an old program", async () => {
+		await page0.openProject(EMPTY);
+		const lines = [[1, 2, "Selamat pagi"], [2.5, 4, "Café ini tutup"], [5, 6.2, "Sampai besok"]];
+		const at = (s) => new Date(s * 1000).toISOString().slice(11, 23).replace(".", ",");
+		const text = lines.map(([from, to, words], i) => `${i + 1}\r\n${at(from)} --> ${at(to)}\r\n${words}\r\n`).join("\r\n");
+		const captions = () =>
+			tab.evaluate(() =>
+				JSON.parse(editor.projectText())
+					.scenes[0].tracks.overlay.flatMap(({ elements }) => elements)
+					.map((one) => [one.startTime / 120000, (one.startTime + one.duration) / 120000, one.params.content.replaceAll("\n", " ")])
+					.sort((a, b) => a[0] - b[0]),
+			);
+		for (const kind of ["utf8", "latin1"]) {
+			await dropBytes(page0, SIDE + 200, FILM, "Lines.SRT", "", Buffer.from(text, kind));
+			await settles(async () => (await captions()).length === 3, "three captions");
+			equal(JSON.stringify(await captions()), JSON.stringify(lines), `the captions of the file in ${kind}`);
+			await page0.key("Control+z");
+			await settles(async () => (await captions()).length === 0, "one undo");
+		}
+		await dropBytes(page0, SIDE + 200, FILM, "empty.srt", "", Buffer.from("nothing here"));
+		await settles(async () => /empty\.srt/.test(await note()), "why an empty file is not taken");
+		return note();
 	});
 
 	await page0.close();
