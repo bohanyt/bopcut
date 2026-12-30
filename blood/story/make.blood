@@ -490,7 +490,8 @@ priv fn place_pictures(mut m: Making, story: Story, seen: Vec<Seen>, placed: Vec
 /// Who speaks, from `x.start` to `until`: the video of the voice, at each moment what is heard then.
 priv fn place_speaker(mut m: Making, story: Story, x: Seen, voice: Vec<project.Clip>, until: tempo.Time, files: Vec<File>, frame: project.Size) {
     let part = story.parts[x.part]
-    let f = files[voice_of(story, part) ?? return]
+    let file = voice_of(story, part) ?? return
+    let f = files[file]
     for i in 0..voice.len() {
         let heard = voice[i]
         let first = heard.start.max(x.start)
