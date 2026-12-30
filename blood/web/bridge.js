@@ -563,10 +563,15 @@ export function openFilm() {
 }
 
 /**
- * The open scene as it is now, as a film that never changes, for an export: a window of its own with a copy of the
- * project. `list` is what the project does not know of its files. The caller closes it.
+ * The open scene of the project as it is now, as a film that never changes: a window of its own with a copy of the
+ * project. `list` is what the project does not know of its files. The caller closes it. For an export `text` is the
+ * project it was asked for, and `scene` the one the person sees: the project can have another one open.
  */
-export const frozenFilm = (list) => trialFilm(projectText(), list);
+export async function frozenFilm(list, { text = projectText(), scene = "" } = {}) {
+	const film = await trialFilm(text, list);
+	if (scene) film.tell({ kind: "openCut", scene });
+	return film;
+}
 
 /**
  * The film of a project in a window of its own. `tell` gives that window news, `now` reads a number of its report

@@ -93,7 +93,8 @@ export default async function (first, check, { steps }) {
 		equal((await tab.evaluate(() => editor.picture())).moving, true, "the film moves");
 		await page.key("Space");
 		const { playhead } = await page.report();
-		const went = await tab.evaluate(() => window.went);
+		// A pause goes to the nearest frame: only what was while it played counts.
+		const went = (await tab.evaluate(() => window.went)).filter(([, , playing]) => playing);
 		const jumps = went.slice(1).filter(([, at], i) => at < went[i][1] - 0.001);
 		equal(jumps.length, 0, `times the playhead went back, as to ${jumps[0]?.[1]}`);
 		for (const [i, [time, at]] of went.slice(1).entries()) if (at - went[i][1] > (time - went[i][0]) / 1000 + 0.5) throw Error(`the playhead jumped from ${went[i][1]} to ${at} s`);
@@ -130,6 +131,10 @@ export default async function (first, check, { steps }) {
 		await file.saveAs(`${folder}/${name}.mp4`);
 		return `${folder}/${name}.mp4`;
 	};
+	const openExport = async () => {
+		if (await tab.locator("#export").evaluate((dialog) => dialog.open)) await page.key("Escape");
+		await page.press("Export", "#head");
+	};
 	const small = async () => {
 		await tab.locator('#export select[aria-label="Size"]').selectOption("540");
 		await tab.locator('#export select[aria-label="FPS"]').selectOption("24");
@@ -141,7 +146,7 @@ export default async function (first, check, { steps }) {
 	await check("the film is the edit at the press, and what the agent does while it is written is there afterwards", async () => {
 		await open(films);
 		await tab.evaluate(() => (window.showSaveFilePicker = undefined));
-		await page.press("Export", "#head");
+		await openExport();
 		await planned();
 		await small();
 		// The window is open, and the agent goes on: the end of the film is another one now.
@@ -171,7 +176,7 @@ export default async function (first, check, { steps }) {
 				return (await navigator.storage.getDirectory()).getFileHandle("late.mp4", { create: true });
 			};
 		});
-		await page.press("Export", "#head");
+		await openExport();
 		await planned();
 		await small();
 		await tab.locator("#export .go").click();
@@ -205,7 +210,7 @@ export default async function (first, check, { steps }) {
 		await steps.edit(films, [{ do: "scenes.open", scene: "s" }, { do: "text", clip: "x1", text: "IN MAIN" }]);
 		await arrived("IN MAIN");
 		equal((await where()).scene, "blue", "the cut the person sees");
-		await page.press("Export", "#head");
+		await openExport();
 		await planned();
 		await small();
 		const file = await written("cut");
