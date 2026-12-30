@@ -113,6 +113,9 @@ function wish(film, index) {
 		wishes.push({ film, index });
 }
 
+/** So often a picture may fail before a film counts as one that can't be opened. */
+const TRIES = 3;
+
 async function work() {
 	working = true;
 	let open = null;
@@ -127,14 +130,19 @@ async function work() {
 			const picture = await withFrame(film.file, seconds, (paint) => [smallPicture(paint, SMALL_W, SMALL_H), film.whole && smallPicture(paint, ...film.whole)]);
 			if (!film.closed) keep(film, index, ...picture);
 		} catch (error) {
-			film.broken = true;
-			console.info(`No pictures of ${film.file.url}: ${error.message}`);
+			// Once can be a busy computer: the next drawing asks again. A file that never opens is left alone.
+			film.failed = (film.failed ?? 0) + 1;
+			wishes = wishes.filter((other) => other.film !== film);
+			film.broken = film.failed >= TRIES;
+			if (film.broken) console.info(`No pictures of ${film.file.url}: ${error.message}`);
+			else setTimeout(wake, 500 * film.failed);
 		}
 	}
 	working = false;
 }
 
 function keep(film, index, picture, whole) {
+	film.failed = 0;
 	pictures.set(film.first + index, picture);
 	film.have.add(index);
 	if (whole) film.wholes.set(index, whole);

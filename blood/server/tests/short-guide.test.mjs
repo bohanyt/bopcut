@@ -441,6 +441,9 @@ for (const [topic, title, names, has] of [
 		const { text: after } = await agents.tool("read");
 		assert.match(after, /v-1 video [^|]* muted/);
 		assert.match(after, /still video [^|]* muted/);
+		// Nothing but the song is heard there now, so the check says that it is as low as under a voice.
+		assert.match((await agents.tool("do", { ops: [{ do: "export.check" }] })).text, /"song" plays at -24 dB, and next to nothing else is heard/);
+		await agents.tool("do", { ops: [{ do: "sound.set", clip: "v-1", mute: false }] });
 		assert.match(got.text, /The file is over at 180 s, not at 10800\. .*\{"do":"place","media":"song","start":180,"end":10800\}/);
 	}
 	if (topic === "fix") {

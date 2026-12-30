@@ -8,7 +8,7 @@ const BLUE = [0, 0, 192];
 const NAME = "a recording with quite a long name.webm";
 
 /**
- * Records a video of 2.2 seconds, green for the first second and then blue. The clock starts when the
+ * Records a video of 2.2 seconds, green for the first 0.7 seconds and then blue. The clock starts when the
  * recorder does: on a busy machine that can be half a second after it was asked to.
  */
 async function record(name) {
@@ -18,7 +18,7 @@ async function record(name) {
 	const ink = canvas.getContext("2d");
 	let started = Infinity;
 	const paint = () => {
-		ink.fillStyle = performance.now() - started < 1000 ? "#00a000" : "#0000c0";
+		ink.fillStyle = performance.now() - started < 700 ? "#00a000" : "#0000c0";
 		ink.fillRect(0, 0, 320, 180);
 	};
 	paint();
