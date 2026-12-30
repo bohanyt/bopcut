@@ -232,7 +232,7 @@ test("the right part of a cut may be called by the name an agent expects, in the
 		await rm(folder, { recursive: true, force: true });
 	});
 	for (const one of [true, false]) {
-		const made = [{ do: "new", name: one ? "Parts" : "Parts by one" }, { do: "media.add", path: "take.mp4" }, { do: "place", media: "take", duration: 12, id: "take" }];
+		const made = [{ do: "new", name: one ? "Parts" : "Parts by one" }, { do: "media.add", path: "take.mp4" }, { do: "media.words", media: "take", words: [["so", 1, 1.5], ["easy", 9, 9.4]] }, { do: "place", media: "take", duration: 12, id: "take" }];
 		const began = await agents.tool("do", { ops: made });
 		assert.equal(began.ok, true, JSON.stringify(began));
 		// take is 0-4, take-2 is 4-8 and goes, take-3 is what comes after it.
@@ -246,6 +246,12 @@ test("the right part of a cut may be called by the name an agent expects, in the
 		assert.match(text, /video 4-8 of take from 8 /);
 		// In the next list they have the names they were given: what was meant is not guessed.
 		assert.match((await agents.tool("do", { project, ops: [{ do: "delete", clip: "take-9" }] })).text, /There is no clip "take-9"/);
+		// A time by a word that is said, without a caption.
+		const word = await agents.tool("do", { project, one, ops: [{ do: "split", clip: "take", at: { after: "so" } }, { do: "split", clip: "a2", at: "easy" }] });
+		assert.equal(word.ok, true, word.text);
+		const cut = (await agents.tool("read", { project })).text;
+		assert.match(cut, /video 0-1\.5 of take/);
+		assert.match(cut, /video 5-8 of take from 9 /);
 	}
 });
 

@@ -1008,7 +1008,7 @@ export class Agents {
 				let asks = null;
 				let holds = null;
 				for (const [i, raw] of ready.entries()) {
-					const op = this.#timed(seat, raw);
+					const op = this.#timed(seat, project, raw);
 					// The picture of a freeze is that of the moment as the list has it here, by a clip it may have made itself.
 					const moment = this.#held(seat, project, op);
 					if (moment && !(raw[HELD]?.media === moment.media && raw[HELD].second === moment.second)) {
@@ -1089,7 +1089,7 @@ export class Agents {
 		for (let i = 0; i < ops.length; i += 1) {
 			// The clip may be one that an operation before this made.
 			const raw = ops[i];
-			ops[i] = await this.#withTemplate(seat, project, await this.#frozen(seat, project, this.#timed(seat, raw)));
+			ops[i] = await this.#withTemplate(seat, project, await this.#frozen(seat, project, this.#timed(seat, project, raw)));
 			let op = ops[i];
 			let result;
 			let late = false;
@@ -1119,7 +1119,7 @@ export class Agents {
 				// Another writer may have moved the word that says when.
 				if (Object.keys(raw).some((key) => typeof op[key] === "number" && typeof raw[key] !== "number")) {
 					if (op[STILL]) this.#send(seat, project, { do: "media.remove", media: op[STILL] }, false);
-					ops[i] = op = await this.#withTemplate(seat, project, await this.#frozen(seat, project, this.#timed(seat, raw)));
+					ops[i] = op = await this.#withTemplate(seat, project, await this.#frozen(seat, project, this.#timed(seat, project, raw)));
 				}
 				this.again += 1;
 			}
@@ -2112,8 +2112,8 @@ export class Agents {
 		}
 	}
 
-	/** The operation with seconds where it says a time by a word of the captions: `"at":"easy"`, `"start":{"after":"easy"}`. */
-	#timed(seat, op) {
+	/** The operation with seconds where it says a time by a word that is said: `"at":"easy"`, `"start":{"after":"easy"}`. */
+	#timed(seat, project, op) {
 		const keys = TIMES[String(op?.do).replace(/^agent\./, "")];
 		if (!keys || op[REFUSED]) return op;
 		let timed = op;
@@ -2122,7 +2122,10 @@ export class Agents {
 			if (said === null || said === "" || !(typeof said === "string" || (typeof said === "object" && !Array.isArray(said)))) continue;
 			// "3.5" is a number that was sent as a text: the operation says so itself.
 			if (typeof said === "string" && Number.isFinite(Number(said))) continue;
-			const found = seat.message("text.when", { ...(typeof said === "string" ? { word: said } : said), ...(op.scene !== undefined && { scene: op.scene }) });
+			const ask = { ...(typeof said === "string" ? { word: said } : said), ...(op.scene !== undefined && { scene: op.scene }) };
+			let found = seat.message("text.when", ask);
+			// No caption has it: the words of all recordings, which are many, are sent only then.
+			if (!found.ok) found = seat.message("text.when", this.#given(seat, project, "text.when", ask).fields ?? ask);
 			if (!found.ok) return { do: op.do, [REFUSED]: `"${key}": ${found.why}` };
 			timed = { ...timed, [key]: found.got.at };
 		}

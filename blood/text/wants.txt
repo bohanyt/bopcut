@@ -1,6 +1,8 @@
 # What the server gives with a message of this package: see server/wants.js.
 # The words of the recording a clip plays, so that a call that names only the clip is enough.
 caption: words
+# A word that is a time, when no caption has it.
+when: spoken
 # The saved styles of the person, for every project.
 save, forget, styles, style, add, title, caption, import, panel, press, typed: library
 # The styles and fonts of packs, apart from the person's own.

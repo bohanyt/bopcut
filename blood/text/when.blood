@@ -2,13 +2,22 @@
 /// operation (`server/agents.js`), so every package gets seconds.
 namespace text
 
+/// The times at which one of these words begins, or with `is_after` ends, where the words `keys` are said together.
+priv fn times_said(words: Vec<project.Word>, keys: Vec<str>, is_after: bool) -> Vec<tempo.Time> {
+    let all = [key_of(w.text) for w in words]
+    let out: Vec<tempo.Time> = []
+    for i in 0..all.len() { if are_at(all, i, keys) { out.push(tempo.Time.seconds(if is_after { words[i + keys.len() - 1].end } else { words[i].start })) } }
+    out
+}
+
 /// `"word"` is what is said, one word or several, and the answer when it begins. `"after"` in its place: when it is
-/// over. `"nth"`: the second time it is said, and so on.
+/// over. `"nth"`: the second time it is said, and so on. The captions are asked first: a person may have written there
+/// what was heard wrong. Then the recordings that are heard, with the words of the files in `"words"`.
 priv fn when_said(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
-    check_names(ask, "word after nth", false)?
+    check_names(ask, "word after nth words", false)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let is_after = feature.has(ask, "after")
-    let form = "A word in place of seconds is one that a caption has, as \"easy\" (when it begins) or {\"after\":\"easy\"} (when it is over). \"nth\":2 is the second time."
+    let form = "A word in place of seconds is one that is said, as \"easy\" (when it begins) or {\"after\":\"easy\"} (when it is over). \"nth\":2 is the second time."
     let said = field_text(ask, if is_after { "after" } else { "word" })? ?? fail stop(form)
     let keys = [key_of(w) for w in std.text.split_whitespace(said)]
     if keys.is_empty() { fail stop(form) }
@@ -16,19 +25,42 @@ priv fn when_said(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     if !(nth >= 1.0 && nth <= 1000.0) || nth != std.f64.round(nth) { fail stop(form) }
     let words: Vec<project.Word> = []
     for id in in_time(s, { c => is_caption(c) && !c.hidden }) { if s.clip(id) is .Some(c) { words.append_move(shown_words(c)) } }
-    if words.is_empty() { fail stop("${feature.quoted(said)} can't be a time yet: there are no captions. Send text.caption first, or seconds.") }
-    let all = [key_of(w.text) for w in words]
-    let count: u64 = 0
-    for i in 0..all.len() {
-        if !are_at(all, i, keys) { continue }
-        count += 1
-        if count.to_f64() < nth { continue }
+    let found = times_said(words, keys, is_after)
+    let where = "The captions say"
+    let told: Vec<Spoken> = spoken_asked(ask, "") catch { _none => [] }
+    if found.is_empty() && !told.is_empty() {
+        where = "The recordings say"
+        let heard: Vec<project.Word> = []
+        for id in sounding(s) {
+            let c = s.clip(id) ?? continue
+            for v in voices_in(p, c) {
+                for one in told {
+                    if one.file != file_of(v) { continue }
+                    let here = voice_said(v, one.words)
+                    // Two clips can play the same recording at once.
+                    for t in times_said(here, keys, is_after) { if !found.any({ x => x.sub(t).abs() < tempo.Time.seconds(0.05) }) { found.push(t) } }
+                    heard.append_move(here)
+                }
+            }
+        }
+        found.sort_by({ a, b => a.ticks.cmp(b.ticks) })
+        if found.is_empty() {
+            for one in told {
+                let there = times_said(one.words, keys, false)
+                if !there.is_empty() { fail stop("${feature.quoted(said)} is said at ${sec(there[0])} s of the file \"${one.file}\", and no clip plays it there to its end. Make a clip longer with trim, or send seconds.") }
+            }
+        }
+        if words.is_empty() { words = move heard }
+    }
+    let count = found.len()
+    if count > 0 {
+        if nth > count.to_f64() { fail stop("${where} ${feature.quoted(said)} ${count} time${if count == 1 { "" } else { "s" }}. Send \"nth\" from 1 to ${count}, or seconds.") }
         let v = feature.Values.new()
-        v.number("at", if is_after { words[i + keys.len() - 1].end } else { words[i].start })
+        v.number("at", found[nth.to_u64() - 1].to_seconds())
         return feature.says(v)
     }
-    if count > 0 { fail stop("The captions say ${feature.quoted(said)} ${count} time${if count == 1 { "" } else { "s" }}. Send \"nth\" from 1 to ${count}, or seconds.") }
+    if words.is_empty() { fail stop("${feature.quoted(said)} can't be a time yet: nobody told the words of a recording here. Send text.hear or media.words first, or seconds.") }
     let some = [w.text.clone() for w in words]
     some.truncate(30)
-    fail stop("No caption says ${feature.quoted(said)}. They say: ${std.text.join(some, " ")}${if words.len() > 30 { "..." } else { "" }}")
+    fail stop("Nobody says ${feature.quoted(said)}. What is said: ${std.text.join(some, " ")}${if words.len() > 30 { "..." } else { "" }}")
 }

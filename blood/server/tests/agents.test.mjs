@@ -804,7 +804,7 @@ test("an edit that waits is taken back for the person who rejects it, also when 
 	assert.deepEqual(await later.takenBack("wait", "n1"), { stays: "changed" });
 });
 
-test("a time can be a word that a caption has", TIME, async (t) => {
+test("a time can be a word that is said", TIME, async (t) => {
 	const { agents } = await start(t);
 	const list = [
 		{ do: "new", name: "Words", shape: "tall" },
@@ -823,5 +823,5 @@ test("a time can be a word that a caption has", TIME, async (t) => {
 	assert.equal(one.ok, true, one.text);
 	const { project } = one;
 	assert.match((await agents.tool("read", { project }, "agent")).text, /s-1 video 0-1 of rec from 4/);
-	assert.match((await agents.tool("do", { project, ops: [{ do: "split", clip: "s-1", at: "dragon" }] }, "agent")).text, /^1 split: "at": No caption says "dragon"\. They say: so easy game over/);
+	assert.match((await agents.tool("do", { project, ops: [{ do: "split", clip: "s-1", at: "dragon" }] }, "agent")).text, /^1 split: "at": Nobody says "dragon"\. What is said: so easy game over/);
 });
