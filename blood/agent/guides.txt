@@ -7,11 +7,11 @@ talk: people
 vlog: one person to the camera, other pictures over it
 ad: a product and its price
 countdown: a top 5, or clips with a number each
-before: and after, side by side
+before: and after
 quote: sentences over a calm picture
 green: a person off a green screen, over pictures
 shorts: several out of one long recording
-versions: other shapes and lengths of a video that is there
+versions: other shapes and lengths of a video
 reaction: to a film
 photos: or clips, to a song
 steps: cooking, a craft: nobody talks
@@ -23,7 +23,8 @@ quiz: a question, a countdown, the answer
 chat: a story in messages
 screen: a tutorial
 game: a stream with your face
-any: the rest, a flash, slow motion
+replay: a goal once more, slowly
+any: the rest, a flash
 change: a few things in a video that is there
 joke: there, a picture and sound at a word
 Changing one: read shows the timeline, do changes it, check says what is wrong.
@@ -60,6 +61,17 @@ A short from a stream with your face in a corner. In this order, with your names
 8. Then a sound and a picture (or at {"second":5.8,"of":"stream"}): {"do":"place","media":"boom","start":{"after":"easy"},"track":"new"} {"do":"place","media":"cat","start":{"after":"easy"},"duration":1,"track":"new","scale":0.4}
 9. Closer: {"do":"animation.zoom","clip":"part-2-face","from":{"after":"easy"},"seconds":1.5}
 10. check.
+== replay
+A moment of a match, then once more, slowly and closer. With your names and times. Here the goal is at 41.5 of the file, 5.5 of the video:
+1. {"do":"new","name":"Goal","shape":"tall"} and media.add for each file.
+2. As it was, in its seconds, a part for each side of the field: {"do":"place","media":"match","parts":[[36,39.5],[39.5,43]],"fill":true,"id":"live"}
+3. Again, 5 s long: at half speed 2.5 of the file: {"do":"place","media":"match","from":40.5,"duration":5,"rate":0.5,"insert":true,"fill":true,"id":"again"}
+4. A tall frame shows a third of a wide picture. Which, in parts of it: {"do":"place.fill","clip":"live-1","point":[0.4,0.5]} {"do":"place.fill","clip":"live-2","point":[0.8,0.5]} {"do":"place.fill","clip":"again","point":[0.8,0.5]}
+5. {"do":"animation.zoom","clip":"again","slow":true,"amount":140} {"do":"looks.transition","clip":"again","kind":"flash"}
+6. A ring around the ball: left, top, width, height of it in the picture: {"do":"shapes.add","kind":"circle","on":"live-1","area":[0.4,0.45,0.05,0.09],"start":2,"duration":1.5}
+7. The score: {"do":"text.title","text":"3 - 2","start":0,"duration":5.5,"size":6,"y":-650} {"do":"text.title","text":"4 - 2","start":5.5,"duration":6.5,"size":7,"y":-650,"color":"#ffd60a"}
+8. The crowd stays loud: {"do":"place","media":"song","start":0,"duration":12,"volume":-18}
+9. check.
 == any
 For a video that no other list fits. Send what you need in one list, with your names and times.
 1. {"do":"new","name":"My video","shape":"tall"} and media.add for each file.

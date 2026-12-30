@@ -353,6 +353,11 @@ for (const [topic, title, names, has] of [
 		/text 7-9 "2\. Fry them"/,
 		/song audio 0-23 of song volume -14/,
 	]],
+	["replay", "a goal is such a list: as it was, once more slowly, a ring around the ball, and a score that changes", ["match.mp4", "song.mp3"], [
+		/live-1 video 0-3\.5 of match from 36 .*\| live-2 video 3\.5-7 of match from 39\.5 .*\| again video 7-12 of match from 40\.5 speed 0\.5 /,
+		/text 0-5\.5 "3 - 2" .*\| \S+ text 5\.5-12 "4 - 2" /,
+		/graphic 2-3\.5 /,
+	]],
 	["shorts", "several shorts are such a list: a cut for each, a word at a time and a title", ["talk.mp4"], [/b-1 video 0-14\.8 of talk from 245\.2 /, /"MY FIRST MONEY"/, /"my"/, /"first"/]],
 ]) test(title, { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
 	const root = await tempRoot(t);

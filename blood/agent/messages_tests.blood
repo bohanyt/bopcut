@@ -58,6 +58,14 @@ priv fn with_take() -> project.Client {
     c
 }
 
+test "words that change are told with their times" {
+    let keys = [project.Keyframe { id: "k0", time: tempo.Time.ZERO, value: .Text("3 - 2") }, project.Keyframe { id: "k1", time: tempo.Time.seconds(5.5), value: .Text("4 - 2") }]
+    let c = project.Clip { id: "score", content: .Text(.None), start: tempo.Time.seconds(1.0), duration: tempo.Time.seconds(10.0) }
+    c.params.set("content", .Text("3 - 2"))
+    c.animations.push(project.Animation { path: "content", channels: .One(project.Channel { keys }) })
+    assert span(c) == "score text 1-11 \"3 - 2\", \"4 - 2\" from 6.5"
+}
+
 test "a short from a recording: place, split, delete, a title, volume, transform, trim, move, and undo to the bytes of before" {
     let c = project.Client.alone(empty())
     let before = project.save(c.project)
