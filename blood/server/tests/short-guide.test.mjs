@@ -697,14 +697,15 @@ test("the guide of a narrated video is one as well: one message makes it, and on
 		return one.do === "media.words" ? Object.entries(said).map(([media, words]) => ({ ...one, media, words })) : [one];
 	});
 	const later = messagesIn(guide).slice(ops.length);
-	assert.deepEqual(later.map((one) => one.do), ["text.hear", "sound.speak", "transform", "scenes.new"]);
-	const [, , change, wide] = later;
+	assert.deepEqual(later.map((one) => one.do), ["text.hear", "sound.speak", "text.mark", "transform", "scenes.new"]);
+	const [, , mark, change, wide] = later;
 	const story = list.find((message) => message.do === "story.make");
 	const got = await agents.tool("do", { ops: list });
 	assert.equal(got.ok, true, got.text);
 	t.diagnostic(got.text);
 	assert.doesNotMatch(got.text, /did not fit|music stops|a guess/);
-	assert.equal((await agents.tool("do", { ops: [change] })).ok, true);
+	const changed = await agents.tool("do", { ops: [mark, change] });
+	assert.equal(changed.ok, true, changed.text);
 	// What was heard was a small project of its own with the sounds of the story, before any of it was placed.
 	assert.equal(heard.length, 1);
 	assert.deepEqual(heard[0].clips, ["sound-1", "sound-2", "sound-3", "sound-4"]);

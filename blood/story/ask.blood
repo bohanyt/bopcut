@@ -88,6 +88,8 @@ priv struct Story {
     count: Option<f64>
     colors: Vec<(str, str)>
     level: bool
+    /// A silence inside a line that is longer is cut short, in seconds.
+    pauses: Option<f64>
     over: bool
 }
 
@@ -465,7 +467,7 @@ priv fn read_music(n: std.json.DocNode, files: Vec<File>, mut w: Wrongs) -> Opti
 
 priv fn read_story(ask: std.json.DocNode, files: Vec<File>, mut w: Wrongs) -> Story fails { No } {
     if !ask.is_object() { fail no(PARTS_FORM) }
-    check_names(ask, "name voice music parts start captions style count colors level", true, "", mut w)
+    check_names(ask, "name voice music parts start captions style count colors level pauses", true, "", mut w)
     let name = text_in(ask, "name", "", mut w).trim()
     let out = Story {
         name: if name.is_empty() { "story" } else { name }
@@ -479,8 +481,10 @@ priv fn read_story(ask: std.json.DocNode, files: Vec<File>, mut w: Wrongs) -> St
         count: number_in(ask, "count", "", mut w)
         colors: []
         level: flag_in(ask, "level", "", mut w) ?? true
+        pauses: number_in(ask, "pauses", "", mut w)
         over: flag_in(ask, "over", "", mut w) ?? false
     }
+    if out.pauses is .Some(x) { if !(x >= 0.1 && x <= 10.0) { tell(mut w, "\"pauses\" is how long a silence inside a line may be, in seconds, from 0.1 to 10: \"pauses\":0.4 cuts longer ones short.") } }
     // How the captions look: a style by its name, or settings.
     if ask.get("style") is .Some(style) {
         if style.is_object() {

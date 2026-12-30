@@ -276,11 +276,12 @@ A tall tutorial from a recording of a screen. In this order, with your names and
 8. {"do":"text.title","text":"A WEBSITE IN 30 SECONDS","start":0,"duration":2}
 9. check.
 == script
-[story] The whole job, nothing else has to be read. Send it as one list, with your files and words:
+[story] The whole job. Send it as one list, with your files and words:
 [story] do {"ops":[{"do":"new","name":"The heist","shape":"tall"},{"do":"media.add","path":"vo.mp3"},{"do":"media.words","media":"vo","words":[["They",0.5,0.8]]},{"do":"story.make","voice":"vo","music":{"file":"calm","louder":-3,"on":true},"parts":[{"say":"They planned it for weeks. But one of them talked.","show":["map",{"text":"WEEKS","when":"weeks","size":12,"color":"#ffd60a"},{"file":"phone","when":"But one"}]},{"clip":"meeting","from":52.3,"to":55,"said":[{"who":"Ann","says":"we go tonight"}]},{"say":"Nobody came.","show":{"need":"an empty street"}}]},{"do":"check"}]}
-[story] media.add for each file; its id is the name without the ending. Or shape "wide", "square". Nobody wrote the words down: {"do":"text.hear","file":"vo"} in the open editor. No recording: {"do":"sound.speak","text":"They planned it."}
-[story] "say": word for word. "show": the first with the line, others at "when", words of it, or evenly. "need": still to find. Captions come by themselves.
-[story] A change, of a picture or a color too: story.make again, whole. What was changed on a clip since stays: {"do":"transform","clip":"text-1","y":-400}
+[story] media.add for each file; its id is the name without the ending. Nobody wrote the words down: {"do":"text.hear","file":"vo"} in the open editor. No recording: {"do":"sound.speak","text":"They planned it."}
+[story] "say": word for word. "show": the first with the line, others at "when", words of it, or evenly. "need": still to find. Captions come by themselves. "pauses":0.4 beside "parts" cuts longer silences short.
+[story] A word larger in the captions: {"do":"text.mark","words":["weeks"],"size":1.6,"color":"#ffd60a"}
+[story] A change: story.make again, whole. What was changed on a clip since stays: {"do":"transform","clip":"text-1","y":-400}
 [story] Another shape beside it: {"do":"scenes.new","name":"Wide","size":"16:9","open":true}
 == new
 Makes an empty project and goes on in it. "shape": tall (1080 x 1920), wide (1920 x 1080) or square. It is the first of a list.

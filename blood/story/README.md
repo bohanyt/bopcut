@@ -11,7 +11,7 @@ One message that makes a whole narrated video: it takes the recording of the nar
 
 | Message | Fields | Does |
 |---|---|---|
-| `story.make` | `parts`; `voice`, `music`, `name`, `start`, `captions`, `style`, `count`, `colors`, `level` | A narrated video, or the one of that `name` made anew |
+| `story.make` | `parts`; `voice`, `music`, `name`, `start`, `captions`, `style`, `count`, `colors`, `level`, `pauses` | A narrated video, or the one of that `name` made anew |
 
 A file is named by its id, or by its name with or without the ending.
 
@@ -23,6 +23,7 @@ A file is named by its id, or by its name with or without the ending.
 - `name`: which story. A project can have several; without a name it is `story`.
 - `start`: where it begins. Without it a new one comes after what is on the timeline, and one that is there stays.
 - `captions`: `false` for none. `count` as in `text.caption`, and `style`, the name of one or settings, as `{"size":4,"y":440}`. `colors`: `{"Ann":"#7ec8e3"}`; who has none gets one, the narrator keeps that of the style.
+- `pauses`: how long a silence inside a line may be, in seconds. A longer one is cut short, down to about 0.4 s of it, or to less when this is less. Without it a line keeps the pauses it was spoken with; between two lines there is never a long one.
 - `level`: `false` leaves everything as loud as it was recorded.
 
 The words have to be there first: `text.hear` while the editor is open, `media.words` from who heard them, or `sound.speak`, which gives its files their words. A recording that is the `voice` of one part alone needs none.
@@ -31,7 +32,7 @@ The words have to be there first: `text.hear` while the editor is open, `media.w
 
 - **Finding.** The whole script is laid over the whole recording, word by word, so that a line that is said twice, or a word that was heard wrongly, does not throw off the rest. A line is found when 60 % of its words were heard. One that is not is looked for by itself, for a script in another order than the recording. A slip inside a line, two words or more, is cut out.
 - **Times.** A line begins 0.12 s before its first word and ends 0.25 s after its last one, or where the next word begins. A real clip that would cut a word moves its end off it, 0.8 s at most, and says so.
-- **Pictures** stay until the next one or a real clip. A video that is too short plays slower, down to 60 %; one shorter than that is refused, with the seconds that are missing. Videos under the narrator are silent.
+- **Pictures** stay until the next one or a real clip. A video that is also on the next line, without a `from`, goes on there. A video that is too short plays slower, down to 60 %; one shorter than that is refused, with the seconds that are missing. Videos under the narrator are silent.
 - **Loudness.** Narrator and real clips go to -16 LUFS, a recording of the narrator with one volume for all its lines. Music goes to -32, stops for a real clip, and goes on where it was. The message answers `needs` once, with a small project of the sounds it asks about, because they are not on the timeline yet; the server listens and sends it again. Where nobody can listen, everything plays as it was recorded and the answer says so.
 - **All mistakes at once.** Whatever is wrong is told in one answer, each with its part and what to send instead, and then nothing is placed.
 
@@ -54,6 +55,7 @@ Every clip keeps in its settings which story it is of (`story.of`), what of it (
 | What | Test |
 |---|---|
 | The lines, pictures on words, a real clip between, music that stops | `make_tests` "a whole story from one message" |
+| Silences inside a line, the same video on two lines | `make_tests` "a long silence", "the same video on the next line" |
 | Loudness, and where nobody can measure | `make_tests` "what has to be heard first", "one loudness" |
 | A video that is too short, words that a clip would cut | `make_tests` "a short video plays slower", "a real clip does not cut a word" |
 | Mistakes, all at once | `make_tests` "everything wrong is told at once, and nothing is placed" |

@@ -255,6 +255,29 @@ priv fn heard_as(line: Vec<str>, pairs: Vec<Option<u64>>, voice: Vec<Said>) -> H
     Heard { spans, words: timed(line, pairs, voice), more }
 }
 
+/// The parts of the recording without the silences between two words that are longer than `longest`: a breath of them stays.
+priv fn without_pauses(spans: Vec<Span>, voice: Vec<Said>, longest: f64) -> Vec<Span> {
+    let before = std.f64.min(AIR_BEFORE, longest * 0.35)
+    let after = std.f64.min(AIR_AFTER, longest * 0.65)
+    let out: Vec<Span> = []
+    for x in spans {
+        let from = x.from
+        let last: Option<f64> = .None
+        for w in voice {
+            if w.to <= x.from || w.from >= x.to { continue }
+            if last is .Some(end) {
+                if w.from - end > longest {
+                    out.push(Span { from, to: end + after })
+                    from = w.from - before
+                }
+            }
+            last = .Some(std.f64.max(last ?? w.to, w.to))
+        }
+        out.push(Span { from, to: x.to })
+    }
+    out
+}
+
 /// The words of the line as they are written, with the times of those that were heard. One that was not shares the time
 /// between those around it, or the time of the word beside it.
 priv fn timed(line: Vec<str>, pairs: Vec<Option<u64>>, voice: Vec<Said>) -> Vec<Said> {

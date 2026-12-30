@@ -259,6 +259,33 @@ test "a short video plays slower, and one that is far too short is refused" {
     assert send(mut short, r#""voice":"vo","parts":[{"say":"They planned it for weeks but one of them talked","show":{"file":"phone","from":18.5}}]"#) == "Nothing of the story was placed. Part 1: \"phone\" has 1.5 s from 18.5 on, and is seen for 4.3 s. Send a smaller \"from\", a longer file, or another one after it with \"when\"."
 }
 
+test "a long silence inside a line is cut short when that is asked for" {
+    let c = empty()
+    let line = r#""voice":"me","captions":false,"parts":[{"say":"today we cook first to the market then home","show":["map",{"file":"phone","when":"market"}]}]"#
+    assert send(mut c, line).contains("\"end\":10.7,")
+    let said = send(mut c, "${line},\"pauses\":0.5")
+    assert said.contains("\"end\":4.2,")
+    assert seen(c.project) == "Pictures: 0-2.8 map | 2.8-4.2 phone@0\nVoice: 0-1.5 me@1.88 | 1.5-4.2 me@9.88"
+    // A longest silence that is short leaves less of it.
+    let d = empty()
+    assert send(mut d, "${line},\"pauses\":0.2").contains("\"end\":4,")
+    let e = empty()
+    assert send(mut e, "${line},\"pauses\":0").contains("\"pauses\" is how long a silence inside a line may be")
+}
+
+test "the same video on the next line goes on where it stopped" {
+    let c = empty()
+    assert send(mut c, r#""voice":"vo","captions":false,"parts":[{"say":"They planned it for weeks but one of them talked","show":"phone"},{"say":"Nobody came.","show":"phone"}]"#).starts_with("ok ")
+    assert seen(c.project).starts_with("Pictures: 0-4.3 phone@0 | 4.3-5.4 phone@4.3\n")
+    // From another place when that is said, or when another picture was between.
+    let d = empty()
+    assert send(mut d, r#""voice":"vo","captions":false,"parts":[{"say":"They planned it for weeks but one of them talked","show":["phone",{"file":"map","when":"but"}]},{"say":"Nobody came.","show":"phone"}]"#).starts_with("ok ")
+    assert seen(d.project).contains("| 4.3-5.4 phone@0")
+    let e = empty()
+    assert send(mut e, r#""voice":"vo","captions":false,"parts":[{"say":"They planned it for weeks but one of them talked","show":"phone"},{"say":"Nobody came.","show":{"file":"phone","from":1}}]"#).starts_with("ok ")
+    assert seen(e.project).contains("| 4.3-5.4 phone@1")
+}
+
 test "a real clip does not cut a word, and says which seconds it plays" {
     let c = empty()
     let said = send(mut c, r#""captions":false,"parts":[{"clip":"meeting","from":52.7,"to":53.5}]"#)

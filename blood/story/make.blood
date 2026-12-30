@@ -226,7 +226,12 @@ priv fn find_lines(ask: std.json.DocNode, story: Story, files: Vec<File>, mut w:
         let since: f64 = 0.0
         for k in 0..mine.len() {
             if heard[k] is .Some(one) {
-                out[mine[k]] = .Some(Spoken { file, heard: one.clone() })
+                let own = one.clone()
+                if story.pauses is .Some(longest) {
+                    let shorter = without_pauses(own.spans, voice, longest)
+                    own.spans = move shorter
+                }
+                out[mine[k]] = .Some(Spoken { file, heard: move own })
                 since = one.spans[one.spans.len() - 1].to
                 continue
             }
@@ -437,8 +442,12 @@ priv fn card_size(what: str) -> f64 {
 priv fn place_pictures(mut m: Making, story: Story, seen: Vec<Seen>, placed: Vec<Placed>, files: Vec<File>, frame: project.Size, begin: tempo.Time, end: tempo.Time, mut needed: Vec<Needed>, mut black: Vec<(tempo.Time, tempo.Time)>, mut w: Wrongs) {
     // Up to here something is seen.
     let shown = begin
+    // The video just before, and where it stopped: the same one on the next line goes on there.
+    let running: Option<(u64, f64)> = .None
     for i in 0..seen.len() {
         let x = seen[i]
+        let going = running
+        running = .None
         if x.start.sub(shown) >= m.grid.frame() { black.push((shown, x.start)) }
         if x.speaker {
             shown = if i + 1 < seen.len() { seen[i + 1].start } else { end }
@@ -465,14 +474,18 @@ priv fn place_pictures(mut m: Making, story: Story, seen: Vec<Seen>, placed: Vec
         }
         let c = project.Clip { id: "show-${x.part + 1}", content: .Image(f.id.clone()), start: x.start, duration: long, name: f.name.clone() }
         if f.kind == "video" {
-            c = part_of(f, false, show.from, show.from + long.to_seconds(), m.grid)
+            let first = show.from
+            if going is .Some((file, stopped)) {
+                if show.file == .Some(file) && !show.has_from && show.to.is_none() && f.length - stopped >= long.to_seconds() * SLOWEST { first = stopped }
+            }
+            c = part_of(f, false, first, first + long.to_seconds(), m.grid)
             c.id = "show-${x.part + 1}"
             c.name = f.name.clone()
             c.start = x.start
             c.params.set("muted", .Flag(true))
             // The piece that was asked for, when it is long enough for its place.
             let last = if show.to is .Some(x) && (x - show.from) >= long.to_seconds() * SLOWEST { std.f64.min(x, f.length) } else { f.length }
-            let there = last - show.from
+            let there = last - first
             if f.length > 0.0 && there < long.to_seconds() {
                 let rate = there / long.to_seconds()
                 if rate < SLOWEST {
@@ -481,6 +494,7 @@ priv fn place_pictures(mut m: Making, story: Story, seen: Vec<Seen>, placed: Vec
                 }
                 c.retime = timeline.stored_speed(project.Retime { rate: rate * 0.999 })
             }
+            if show.file is .Some(file) { running = .Some((file, first + std.f64.min(there, long.to_seconds()))) }
             c.duration = long
             fit(mut c)
         }
