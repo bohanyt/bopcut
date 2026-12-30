@@ -345,13 +345,22 @@ priv fn set_of(c: project.Clip) -> str {
 
 /// The color of a shape, as `shapes.add` takes it: that of its line, or of its inside where it has no line.
 priv fn paint_of(c: project.Clip) -> str {
+    let .Graphic { definition } = c.content else { return "" }
+    let line = c.params.number("strokeWidth") ?? usual_line(definition)
     for key in ["stroke", "fill", "color"] {
         let paint = c.params.text(key) ?? continue
         if paint.is_empty() || paint == "transparent" || paint.len() > 24 { continue }
-        if key == "stroke" && (c.params.number("strokeWidth") ?? 1.0) == 0.0 { continue }
+        if key == "stroke" && line == 0.0 { continue }
         return " color ${paint}"
     }
     ""
+}
+
+/// How wide the line of such a shape is when nobody set it.
+priv fn usual_line(kind: str) -> f64 {
+    let out = 0.0f64
+    picture.each_setting(.Graphic, kind) { x => if x.key == "strokeWidth" { out = x.rest.number() ?? 0.0 } }
+    out
 }
 
 /// The color behind all clips, when somebody chose one.

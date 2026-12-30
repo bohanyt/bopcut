@@ -42,7 +42,11 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
         c.params.set("fit.lines", .Number(std.f64.max(3.0, std.text.split(words, "\n").len().to_f64())))
     }
     let pile = pile_of(ask, p)?
-    if pile is .Some(all) { put_in_pile(mut c, all, frame) }
+    if pile is .Some(all) {
+        // A size that came with a style, not beside the texts.
+        let own = if feature.has(ask, "size") { .None } else { asked.own.number("fontSize") }
+        put_in_pile(mut c, all, own, look.number("fontSize"), frame)
+    }
     let on_track = field_text(ask, "track")?
     let to: timeline.Where = if on_track is .Some(name) {
         let t = named_track(s, name) ?? fail stop("There is no track \"${name}\". Send one of: ${text_tracks(s)}, or leave \"track\" out.")
@@ -67,7 +71,7 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
 /// Texts that stand under each other, and which of them a message adds: `"stack":{"texts":["CLOSED","on Friday"],"n":0}`.
 /// `"sizes"` has one for each, or null. An agent sends `"stack":true` with a list of texts, and the server makes one
 /// message of each.
-priv struct Pile { texts: Vec<str>, sizes: Vec<f64>, n: u64 }
+priv struct Pile { texts: Vec<str>, sizes: Vec<Option<f64>>, n: u64 }
 
 priv const ASK_PILE: str = "\"stack\":true puts several texts under each other: send them as a list, as {\"text\":[\"CLOSED\",\"on Friday\"],\"start\":[0,1],\"end\":6,\"stack\":true}."
 
@@ -79,13 +83,16 @@ priv fn pile_of(ask: std.json.DocNode, p: project.Project) -> Option<Pile> fails
     for i in 0..all.len() {
         let one = all.at(i) ?? break
         out.texts.push((one.as_str() ?? fail stop(ASK_PILE)).clone())
-        // The first one is what it is about.
-        let size = if i == 0 { 11.0 } else { 6.5 }
-        if at.get("sizes") is .Some(sizes) { if sizes.at(i) is .Some(own) { size = own.as_f64() ?? size } }
+        let sent: Option<f64> = .None
+        if at.get("sizes") is .Some(sizes) { if sizes.at(i) is .Some(own) { sent = own.as_f64() } }
+        let size = sent ?? {
+            out.sizes.push(.None)
+            continue
+        }
         // More was meant in pixels, as for a text alone.
         if size > MOST_SIZE { size = std.f64.min(size / (size_one(ask, p) ?? 1.0), MOST_SIZE) }
         if !(size >= 1.0) { fail stop("\"size\" of a text in a stack is from 1 to ${num(MOST_SIZE)}: 1 is a 90th of the frame's height.") }
-        out.sizes.push(size)
+        out.sizes.push(.Some(size))
     }
     let n = (field_number(at, "n")? ?? 0.0).to_u64()
     if n >= out.texts.len() { fail stop(ASK_PILE) }
@@ -94,12 +101,15 @@ priv fn pile_of(ask: std.json.DocNode, p: project.Project) -> Option<Pile> fails
 }
 
 /// Gives a text its place in the pile: in the middle of the frame, or around the `"y"` it has. A line that is longer
-/// than the frame is wide goes on below, and all get smaller when they are higher than most of the frame.
-priv fn put_in_pile(mut c: project.Clip, pile: Pile, frame: project.Size) {
+/// than the frame is wide goes on below, and all get smaller when they are higher than most of the frame. Without sizes
+/// all have `own`, or the first is as large as in the style, which is what the texts are about, and the others smaller.
+priv fn put_in_pile(mut c: project.Clip, pile: Pile, own: Option<f64>, styled: Option<f64>, frame: project.Size) {
     let wide = std.f64.round(frame.width * width_share(frame))
     let unit = frame.height / 90.0
     let gap = frame.height * 0.018
-    let sizes = pile.sizes.clone()
+    let first = styled ?? 11.0
+    let sizes: Vec<f64> = []
+    for i in 0..pile.sizes.len() { sizes.push(pile.sizes[i] ?? own ?? if i == 0 { first } else { std.f64.max(first * 0.6, 1.0) }) }
     let rows: Vec<f64> = []
     let heights: Vec<f64> = []
     let whole = 0.0f64

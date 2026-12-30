@@ -150,6 +150,7 @@ test "texts in a stack stand under each other, inside the frame, whatever their 
     let flat = wide()
     assert is_a_pile(mut up) && is_a_pile(mut flat)
     let c = tall()
+    assert send(mut c, "add", r#"{"text":"on Friday","id":"small","style":{"size":4},"stack":{"texts":["CLOSED","on Friday"],"sizes":[null,null],"n":1}}"#).starts_with("ok") && setting(c.project, "small", "fontSize") == "4"
     assert send(mut c, "add", r#"{"text":"Alone","stack":true}"#) == ASK_PILE
     assert send(mut c, "add", r#"{"text":"Alone","stack":{"texts":["Alone"],"sizes":[0],"n":0}}"#).starts_with("\"size\" of a text in a stack is from 1 to 40")
 }

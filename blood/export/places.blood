@@ -460,9 +460,15 @@ priv fn find_over(look: Look, mut boxes: Vec<Box>, mut out: Vec<Finding>) {
             }
         }
         for i in pile { told.push(i) }
-        let a = boxes[pair.0]
-        let b = boxes[pair.1]
-        out.push(Finding { kind: "texts-over", from: b.from.max(look.part.from), to: a.to.min(b.to).min(look.part.to), clip: b.clip.clone(), say: pile_line(look, boxes, move pile) })
+        // The time in which any two of them do.
+        let from = tempo.Time.MOST
+        let to = tempo.Time.ZERO
+        for x in pairs {
+            if !pile.contains(x.0) { continue }
+            from = from.min(boxes[x.1].from.max(look.part.from))
+            to = to.max(boxes[x.0].to.min(boxes[x.1].to).min(look.part.to))
+        }
+        out.push(Finding { kind: "texts-over", from, to, clip: boxes[pair.1].clip.clone(), say: pile_line(look, boxes, move pile, from, to) })
     }
 }
 
@@ -470,21 +476,13 @@ priv fn find_over(look: Look, mut boxes: Vec<Box>, mut out: Vec<Finding>) {
 priv fn is_free(b: Box) -> bool { !b.is_caption && !b.by_person && !b.is_design }
 
 /// Texts that lie on each other, and the messages that put them under each other, in the order they have from above.
-priv fn pile_line(look: Look, boxes: Vec<Box>, move pile: Vec<u64>) -> str {
+/// Two that never show together may have the same place, and the same words twice stay on each other, as a shadow does.
+priv fn pile_line(look: Look, boxes: Vec<Box>, move pile: Vec<u64>, from: tempo.Time, to: tempo.Time) -> str {
     pile.sort_by({ a, b => a.cmp(b) })
     let names = std.text.join(["\"${boxes[i].clip}\" (${boxes[i].words})" for i in pile], ", ")
-    let from = boxes[pile[1]].from.max(look.part.from)
-    let to = boxes[pile[0]].to
-    let whole = 0.0f64
-    let gap = look.frame.height * 0.018
-    for i in pile {
-        to = to.max(boxes[i].to)
-        whole += boxes[i].bottom - boxes[i].top + gap
-    }
-    whole -= gap
-    let what = "${names} lie on each other between ${sec(from)} and ${sec(to.min(look.part.to))} s."
-    let (top, bottom) = if is_tall(look.frame) { (look.frame.height * 0.1, look.frame.height * 0.82) } else { (look.frame.height * 0.05, look.frame.height * 0.95) }
-    if whole > bottom - top { return "${what} They are too large to stand under each other: make them smaller with text.style, or give one another time with agent.move or agent.trim." }
+    let what = "${names} lie on each other between ${sec(from)} and ${sec(to)} s."
+    let middle = 0.0f64
+    for i in pile { middle += (boxes[i].top + boxes[i].bottom) / 2.0 / pile.len().to_f64() }
     for i in 1..pile.len() {
         let k = i
         while k > 0 && boxes[pile[k]].top + boxes[pile[k]].bottom < boxes[pile[k - 1]].top + boxes[pile[k - 1]].bottom {
@@ -494,14 +492,33 @@ priv fn pile_line(look: Look, boxes: Vec<Box>, move pile: Vec<u64>) -> str {
             k -= 1
         }
     }
-    let middle = 0.0f64
-    for i in pile { middle += (boxes[i].top + boxes[i].bottom) / 2.0 / pile.len().to_f64() }
-    let y = std.f64.max(top, std.f64.min(bottom - whole, middle - whole / 2.0))
+    // Each goes below those above it that show at the same time.
+    let gap = look.frame.height * 0.018
+    let tops: Vec<f64> = []
+    let whole = 0.0f64
+    for n in 0..pile.len() {
+        let own = boxes[pile[n]]
+        let y = 0.0f64
+        for k in 0..n {
+            let one = boxes[pile[k]]
+            if one.from >= own.to || own.from >= one.to { continue }
+            if one.all == own.all {
+                y = tops[k] + own.top - one.top
+                break
+            }
+            y = std.f64.max(y, tops[k] + one.bottom - one.top + gap)
+        }
+        tops.push(y)
+        whole = std.f64.max(whole, y + own.bottom - own.top)
+    }
+    let (top, bottom) = if is_tall(look.frame) { (look.frame.height * 0.1, look.frame.height * 0.82) } else { (look.frame.height * 0.05, look.frame.height * 0.95) }
+    if whole > bottom - top { return "${what} They are too large to stand under each other: make them smaller with text.style, or give one another time with agent.move or agent.trim." }
+    let first = std.f64.max(top, std.f64.min(bottom - whole, middle - whole / 2.0))
     let sent: Vec<str> = []
-    for i in pile {
-        let high = boxes[i].bottom - boxes[i].top
-        sent.push("{\"do\":\"text.style\",\"clip\":\"${boxes[i].clip}\",\"y\":${num(std.f64.round(y + high / 2.0 - look.frame.height / 2.0 - boxes[i].aside.1))}}")
-        y += high + gap
+    for n in 0..pile.len() {
+        let own = boxes[pile[n]]
+        let y = std.f64.round(first + tops[n] + (own.bottom - own.top) / 2.0 - look.frame.height / 2.0 - own.aside.1)
+        sent.push("{\"do\":\"text.style\",\"clip\":\"${own.clip}\",\"y\":${num(y)}}")
     }
     "${what} Under each other, as high as their lines are: ${std.text.join(sent, " ")} Or give one another time with agent.move or agent.trim."
 }

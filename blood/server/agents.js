@@ -129,6 +129,7 @@ const WITH_TIMES = ["media", "text", "end", "duration", "from", "x", "y", "size"
 function eachTime(op) {
 	if (op?.stack === true && Array.isArray(op.text) && op.text.length) {
 		const { stack, ...rest } = op;
+		if (Array.isArray(op.y)) return [{ do: op.do, [REFUSED]: 'A stack has one "y", that of its middle: the texts get their own places from there. Send one number, or leave it out.' }];
 		const sizes = op.text.map((_, i) => (Array.isArray(op.size) ? op.size[i] : op.size) ?? null);
 		return eachTime({ ...rest, start: Array.isArray(op.start) ? op.start : op.text.map(() => op.start ?? 0) }).map((one, n) => (one[REFUSED] ? one : { ...one, stack: { texts: op.text, sizes, n } }));
 	}

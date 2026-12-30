@@ -296,6 +296,13 @@ test "texts on each other are one finding, with the messages that put them under
         }
     }
     assert found(p, "{}") == "nothing"
+    // A heading over lines that come one after the other: the lines share a place. The times are those of two together.
+    let list = [words("head", "Tips", 0.0, 20.0, 0.0, 0.0), words("a", "One", 2.0, 5.0, 0.0, 0.0), words("b", "Two", 7.0, 5.0, 0.0, 0.0)]
+    let said = told(film(640.0, 360.0, [video("v", 0.0, 20.0)], [list[0].clone(), list[1].clone(), list[2].clone()], []), "{}")
+    assert said.contains("between 2 and 12 s.")
+    let ys: Vec<str> = []
+    for id in ["head", "a", "b"] { ys.push(std.text.split(std.text.split(said, "\"clip\":\"${id}\",\"y\":")[1], "}")[0].clone()) }
+    assert ys[0] != ys[1] && ys[1] == ys[2]
 }
 
 test "a title on another text, also on one of a template, and the same words twice for a shadow" {
