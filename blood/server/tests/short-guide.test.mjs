@@ -273,7 +273,7 @@ test("the guide of a vlog is one call: slips cut out, who speaks is seen in time
 	assert.deepEqual(face.slice(1), voice.slice(1), "the lips and the voice");
 	assert.match(text, /video [\d.]+-[\d.]+ of market/);
 	const chapters = (await agents.tool("do", { ops: [{ do: "export.chapters" }] })).text;
-	assert.match(chapters, /0:00 Start\n0:0\d Market/);
+	assert.match(chapters, /0:00 Start\n0:0\d Market\n0:0\d Food/);
 	const check = await agents.tool("check");
 	assert.equal(check.problems, 0, check.text);
 	assert.equal(check.findings ?? 0, 0, check.text);
@@ -287,12 +287,13 @@ const listOf = (topic, names) => messagesIn(loadGuides().get(topic).text).flatMa
 
 for (const [topic, title, names, has] of [
 	["countdown", "a countdown is such a list: a large number with a sound, then a small one with a name, and a slow end", ["fall.mp4", "win.mp4", "boom.mp3", "song.mp3"], [
-		/five video 0-5 of fall from 10 .*\| one video 5-9 of win from 12 .*\| slow video 9-11 of win from 16 speed 0\.5 /,
+		/five video 0-5 of fall from 10 .*\| one video 5-9 of win from 12 .*\| slow-1 video 9-11 of win from 16 speed 0\.5 /,
 		/text 0-0\.8 "5"/,
 		/text 0\.8-5 "5 {1,2}fell off a chair"/,
 	]],
-	["before", "before and after is such a list: two halves, the work played fast, and a wipe on the beat", ["old.jpg", "new.jpg", "work.mp4", "song.mp3"], [
-		/left image 0-3 of old .*\| work video 3-9 of work speed 40 .*\| was image 9-11 of old .*\| is image 11-14 of new /,
+	["before", "before and after is such a list: two halves, the work played fast, and a wipe on the beat", ["old.jpg", "new.jpg", "work.mp4", "tour.mp4", "song.mp3"], [
+		/left image 0-3 of old .*\| work video 3-9 of work speed 40 .*\| was image 9-11 of old .*\| is image 11-14 of new .*\| tour video 14-19 of tour /,
+		/song audio 0-19 of song/,
 		/right image 0-3 of new /,
 		/text 11-14 "IN 2 DAYS"/,
 	]],

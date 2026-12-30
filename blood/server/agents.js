@@ -114,6 +114,8 @@ const TIMES = {
 	"shapes.add": ["start", "end"],
 	"shapes.emoji": ["start", "end"],
 };
+/** What every clip can do, asked for under the name of a package: "text.move" is `move`. */
+const EVERY_CLIPS = /^[a-z][a-z0-9]*\.(move|trim|split|delete)$/;
 /** Those that have a `duration` themselves: `end` in its place is worked out here, so a label stays until a clip ends. */
 const LASTS = new Set(["place", "text.title", "text.add", "text.template", "shapes.add", "shapes.emoji"]);
 /** What a message may need that is worked out by listening (hear.js) or by looking (measure.js). */
@@ -2140,7 +2142,8 @@ export class Agents {
 
 	/** The operation with seconds where it says a time by a word that is said: `"at":"easy"`, `"start":{"after":"easy"}`. */
 	#timed(seat, project, op) {
-		const keys = TIMES[String(op?.do).replace(/^agent\./, "")];
+		const name = String(op?.do).replace(/^agent\./, "");
+		const keys = TIMES[name] ?? TIMES[EVERY_CLIPS.exec(name)?.[1]];
 		if (!keys || op[REFUSED]) return op;
 		let timed = op;
 		for (const key of keys) {
@@ -2762,6 +2765,8 @@ export class Agents {
 			}
 			return { ok: true, do: name, seq: answer.seq, got, ...(text && { text }), ...(waits && { [KEEPING]: waits }) };
 		}
+		const plain = EVERY_CLIPS.exec(full)?.[1];
+		if (answer.kind === "call" && answer.same && plain && !full.startsWith("agent.")) return this.#send(seat, project, { ...op, do: plain }, inOne);
 		if (answer.kind === "call" && answer.same) return no(`There is no operation "${name}". ${known()}`, { do: name });
 		// It is as asked: no reason to stop what comes after it.
 		if (answer.why?.startsWith(SAME)) {

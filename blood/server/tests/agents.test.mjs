@@ -833,6 +833,11 @@ test("a time can be a word that is said", TIME, async (t) => {
 	const later = await agents.tool("do", { ops: [{ do: "text.title", text: "LATER", start: { clip: "s-2", plus: 0.8 }, end: { endOf: "s-2", plus: -0.2 }, id: "later" }] }, "agent");
 	assert.equal(later.ok, true, later.text);
 	assert.match((await agents.tool("read", {}, "agent")).text, /later text 2\.8-3\.8 "LATER"/);
+	// What every clip can do is found under the name of a package too.
+	const under = await agents.tool("do", { ops: [{ do: "text.trim", clip: "later", end: { endOf: "s-2" } }] }, "agent");
+	assert.equal(under.ok, true, under.text);
+	assert.match((await agents.tool("read", {}, "agent")).text, /later text 2\.8-4 "LATER"/);
+	assert.match((await agents.tool("do", { ops: [{ do: "text.jump", clip: "later" }] }, "agent")).text, /There is no operation "text\.jump"/);
 	const no = async (more) => (await agents.tool("do", { ops: [{ do: "text.title", text: "NO", start: 2, ...more }] }, "agent")).text;
 	assert.match(await no({ end: 1 }), /"end" is when it is over on the timeline, after its "start" at 2 s: 1 is not/);
 	assert.match(await no({ end: 3, duration: 1 }), /Send "duration" or "end", one of them/);

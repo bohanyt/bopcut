@@ -611,8 +611,9 @@ priv fn place_texts(mut m: Making, story: Story, placed: Vec<Placed>, spoken: Ve
             own.id = "text-${i + 1}"
             own.start = start
             own.duration = long
-            if show.size.is_some() && own.params.get_view("fit.width").is_none() {
-                // With the letters of a wide font, or in another shape of the video, it gets smaller by itself.
+            if show.size.is_some() {
+                // On the lines worked out here. With the letters of a wide font, or in another shape of the video, it
+                // gets smaller by itself.
                 own.params.set("fit.width", .Number(std.f64.round(frame.width * 0.92)))
                 own.params.set("fit.lines", .Number(std.f64.min(8.0, std.text.split(words, "\n").len().to_f64())))
             }
