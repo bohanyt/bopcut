@@ -58,13 +58,13 @@ test("the guides: every operation has a topic, every sample line is an operation
 	for (const topic of guides.names) {
 		for (const example of guides.examples(topic)) assert.equal(typeof example.do, "string", `${topic}: a sample line is an operation`);
 		// A topic made from a README's row may be longer, until its package writes a short one.
-		assert.ok(guides.get(topic).text.length < (["short", "talk", "vlog", "ad", "countdown", "before", "quote", "join", "translate", "audio", "quiz", "chat", "green", "shorts", "versions", "change", "joke", "script", "photos", "steps", "screen", "reaction", "lyrics", "game", "replay", "any"].includes(topic) ? 1350 : topic.includes(".") ? 800 : guides.packages.includes(topic) ? 900 : 600), `the guide "${topic}" is long: a model pays for every word`);
+		assert.ok(guides.get(topic).text.length < (["short", "talk", "vlog", "ad", "countdown", "before", "quote", "join", "translate", "audio", "quiz", "chat", "green", "shorts", "versions", "change", "joke", "script", "photos", "steps", "screen", "reaction", "lyrics", "game", "replay", "notice", "any"].includes(topic) ? 1350 : topic.includes(".") ? 800 : guides.packages.includes(topic) ? 900 : 600), `the guide "${topic}" is long: a model pays for every word`);
 	}
 	const first = guides.get();
 	assert.equal(first.ok, true);
 	assert.match(first.text, /^A video is clips on tracks/);
 	// Each whole job is named with what it is for, and not one operation to read about: a model reads every name it sees.
-	for (const list of ["script", "short", "talk", "vlog", "ad", "countdown", "before", "quote", "join", "translate", "audio", "quiz", "chat", "green", "shorts", "versions", "change", "joke", "reaction", "photos", "steps", "screen", "lyrics", "game", "replay", "any"]) assert.match(first.text, new RegExp(`\\n${list}: .+\\n`));
+	for (const list of ["script", "short", "talk", "vlog", "ad", "countdown", "before", "quote", "join", "translate", "audio", "quiz", "chat", "green", "shorts", "versions", "change", "joke", "reaction", "photos", "steps", "screen", "lyrics", "game", "replay", "notice", "any"]) assert.match(first.text, new RegExp(`\\n${list}: .+\\n`));
 	assert.doesNotMatch(first.text, /Topics:|\nmedia:|\nAlso:/);
 	const topics = guides.get("topics");
 	// The agent's own topics come first; other packages add theirs after them.

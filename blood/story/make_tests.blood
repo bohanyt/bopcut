@@ -145,7 +145,7 @@ test "a text in a color" {
     assert (two.params.text("color") ?? "") == "#ffd60a" && number_of(d.project, "text-1", "fontSize") == "9"
     assert (two.params.text("fontFamily") ?? "") == (one.params.text("fontFamily") ?? "")
     let wrong = empty()
-    assert send(mut wrong, HEIST.replace("\"when\":\"weeks\"", "\"when\":\"weeks\",\"color\":\"sunny\"")) == "Nothing of the story was placed. Part 1: \"color\" is a color, as {\"color\":\"#ffd60a\"}."
+    assert send(mut wrong, HEIST.replace("\"when\":\"weeks\"", "\"when\":\"weeks\",\"color\":\"sunny\"")) == "Nothing of the story was placed. Part 1: \"color\" is a color, as \"color\":\"#ffd60a\", or one of: ${picture.color_names()}."
     assert send(mut wrong, HEIST.replace("\"when\":\"But one\"", "\"when\":\"But one\",\"color\":\"#ffd60a\"")).contains("Part 1: \"color\" and \"style\" are for a \"text\". For a picture leave them out.")
     assert seen(wrong.project) == ""
 }

@@ -4,7 +4,7 @@
 namespace export
 
 /// Where a text is on the frame, in pixels from the top left, and how far its middle is from the place of its clip (`aside`).
-priv struct Box { layer: u64 = 0, clip: str, words: str, from: tempo.Time, to: tempo.Time, left: f64, top: f64, right: f64, bottom: f64, size: f64, is_caption: bool, by_person: bool, aside: (f64, f64), all: str }
+priv struct Box { layer: u64 = 0, clip: str, words: str, from: tempo.Time, to: tempo.Time, left: f64, top: f64, right: f64, bottom: f64, size: f64, is_caption: bool, by_person: bool, aside: (f64, f64), all: str, is_design: bool = false }
 
 /// The settings that say where a text is and how large. One of them that a person set stays as it is.
 priv const PLACED: [str; 5] = ["transform.positionX", "transform.positionY", "transform.scaleX", "transform.scaleY", "fontSize"]
@@ -195,6 +195,7 @@ priv fn template_boxes(p: project.Project, s: project.Scene, look: Look) -> Vec<
                     b.from = c.start.add(text.start)
                     b.to = c.start.add(text.end()).min(c.end())
                     b.by_person = is_placed_by_person(c)
+                    b.is_design = true
                     b.left = x + (b.left - own.width / 2.0) * wide
                     b.right = x + (b.right - own.width / 2.0) * wide
                     b.top = y + (b.top - own.height / 2.0) * high
@@ -422,6 +423,7 @@ priv fn free_corner(frame: project.Size, boxes: Vec<Box>, c: project.Clip, wide:
 priv fn find_over(look: Look, mut boxes: Vec<Box>, mut out: Vec<Finding>) {
     boxes.sort_by({ a, b => a.from.cmp(b.from) })
     let frame = look.fps.grid().frame()
+    let pairs: Vec<(u64, u64)> = []
     for i in 0..boxes.len() {
         for k in i + 1..boxes.len() {
             let a = boxes[i]
@@ -433,10 +435,73 @@ priv fn find_over(look: Look, mut boxes: Vec<Box>, mut out: Vec<Finding>) {
             if to.sub(from) < frame { continue }
             let shared = overlap(a.left, a.right, b.left, b.right) * overlap(a.top, a.bottom, b.top, b.bottom)
             if shared <= std.f64.min(area_of(a), area_of(b)) * 0.2 { continue }
+            if is_free(a) && is_free(b) {
+                pairs.push((i, k))
+                continue
+            }
             // What a person placed is not the one to move.
             let what = if a.by_person && b.by_person { "A person placed them so: leave them." } else if a.by_person || b.by_person { "A person placed \"${if a.by_person { a.clip } else { b.clip }}\": give \"${if a.by_person { b.clip } else { a.clip }}\" another \"y\" with text.style." } else if a.is_caption || b.is_caption { "Give one another \"y\" with text.style, or take it away with agent.delete." } else { "Give one another time with agent.move or agent.trim, or another \"y\" with agent.transform." }
             let say = "\"${a.clip}\" (${a.words}) and \"${b.clip}\" (${b.words}) lie on each other from ${sec(from)} to ${sec(to)} s. ${what}"
             out.push(Finding { kind: if a.is_caption || b.is_caption { "captions-over" } else { "texts-over" }, from, to, clip: b.clip.clone(), say })
         }
     }
+    let told: Vec<u64> = []
+    for pair in pairs {
+        if told.contains(pair.0) { continue }
+        // All that lie on each other, one by another, are one finding: moving two of them would lay them on a third.
+        let pile: Vec<u64> = [pair.0]
+        let more = true
+        while more {
+            more = false
+            for x in pairs {
+                if pile.contains(x.0) == pile.contains(x.1) { continue }
+                pile.push(if pile.contains(x.0) { x.1 } else { x.0 })
+                more = true
+            }
+        }
+        for i in pile { told.push(i) }
+        let a = boxes[pair.0]
+        let b = boxes[pair.1]
+        out.push(Finding { kind: "texts-over", from: b.from.max(look.part.from), to: a.to.min(b.to).min(look.part.to), clip: b.clip.clone(), say: pile_line(look, boxes, move pile) })
+    }
+}
+
+/// Whether an agent may give this text another place by itself.
+priv fn is_free(b: Box) -> bool { !b.is_caption && !b.by_person && !b.is_design }
+
+/// Texts that lie on each other, and the messages that put them under each other, in the order they have from above.
+priv fn pile_line(look: Look, boxes: Vec<Box>, move pile: Vec<u64>) -> str {
+    pile.sort_by({ a, b => a.cmp(b) })
+    let names = std.text.join(["\"${boxes[i].clip}\" (${boxes[i].words})" for i in pile], ", ")
+    let from = boxes[pile[1]].from.max(look.part.from)
+    let to = boxes[pile[0]].to
+    let whole = 0.0f64
+    let gap = look.frame.height * 0.018
+    for i in pile {
+        to = to.max(boxes[i].to)
+        whole += boxes[i].bottom - boxes[i].top + gap
+    }
+    whole -= gap
+    let what = "${names} lie on each other between ${sec(from)} and ${sec(to.min(look.part.to))} s."
+    let (top, bottom) = if is_tall(look.frame) { (look.frame.height * 0.1, look.frame.height * 0.82) } else { (look.frame.height * 0.05, look.frame.height * 0.95) }
+    if whole > bottom - top { return "${what} They are too large to stand under each other: make them smaller with text.style, or give one another time with agent.move or agent.trim." }
+    for i in 1..pile.len() {
+        let k = i
+        while k > 0 && boxes[pile[k]].top + boxes[pile[k]].bottom < boxes[pile[k - 1]].top + boxes[pile[k - 1]].bottom {
+            let above = pile[k]
+            pile[k] = pile[k - 1]
+            pile[k - 1] = above
+            k -= 1
+        }
+    }
+    let middle = 0.0f64
+    for i in pile { middle += (boxes[i].top + boxes[i].bottom) / 2.0 / pile.len().to_f64() }
+    let y = std.f64.max(top, std.f64.min(bottom - whole, middle - whole / 2.0))
+    let sent: Vec<str> = []
+    for i in pile {
+        let high = boxes[i].bottom - boxes[i].top
+        sent.push("{\"do\":\"text.style\",\"clip\":\"${boxes[i].clip}\",\"y\":${num(std.f64.round(y + high / 2.0 - look.frame.height / 2.0 - boxes[i].aside.1))}}")
+        y += high + gap
+    }
+    "${what} Under each other, as high as their lines are: ${std.text.join(sent, " ")} Or give one another time with agent.move or agent.trim."
 }

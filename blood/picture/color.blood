@@ -4,6 +4,28 @@ namespace picture
 @derive(Copy, Eq, Show)
 pub struct Color { pub r: f64, pub g: f64, pub b: f64, pub a: f64 = 1.0 }
 
+/// Colors a message may call by their names. The interface has the first eleven.
+priv const NAMES: [(str, str); 24] = [
+    ("red", "#ff3b30"), ("orange", "#ff9500"), ("yellow", "#ffd60a"), ("green", "#34c759"), ("blue", "#0a84ff"), ("purple", "#af52de"),
+    ("pink", "#ff2d92"), ("white", "#ffffff"), ("black", "#000000"), ("gray", "#8e8e93"), ("cream", "#fff3dc"), ("beige", "#ead9bd"),
+    ("brown", "#7a4a26"), ("gold", "#d9a520"), ("maroon", "#7b1e28"), ("navy", "#14264d"), ("teal", "#12908e"), ("lime", "#a6e22e"),
+    ("mint", "#b8f2d5"), ("lavender", "#cbb8ff"), ("peach", "#ffcba4"), ("silver", "#c7ccd1"), ("olive", "#6b7a2c"), ("grey", "#8e8e93"),
+]
+
+/// The color of this name as "#rrggbb", or the text as it was given.
+pub fn color_of(given: str) -> str {
+    let text = given.trim().clone()
+    for x in NAMES { if x.0 == text.lower() { return x.1.clone() } }
+    text
+}
+
+/// Those names, for a refusal.
+pub fn color_names() -> str {
+    let out: Vec<str> = []
+    for x in NAMES { if x.0 != "grey" { out.push(x.0.clone()) } }
+    std.text.join(out, ", ")
+}
+
 /// Reads "#rgb", "#rgba", "#rrggbb", "#rrggbbaa", "rgb(…)", "rgba(…)" and "transparent".
 pub fn Color.read(text: str) -> Option<Color> {
     if text == "transparent" { return .Some(Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }) }

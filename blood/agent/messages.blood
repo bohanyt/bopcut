@@ -186,7 +186,7 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
     let width = if s.canvas is .Some(size) { size.width } else { p.settings.canvas.width }
     let height = if s.canvas is .Some(size) { size.height } else { p.settings.canvas.height }
     let ripple = if p.settings.ripples_main { ", gaps on main close" } else { "" }
-    let behind = if p.settings.background.text("type") == .Some("blur") { ", blur behind" } else { "" }
+    let behind = if p.settings.background.text("type") == .Some("blur") { ", blur behind" } else { behind_of(p) }
     let lines: Vec<str> = ["scene ${s.id}: ${num(width)} x ${num(height)}, ${sec(s.duration())} s${ripple}${behind}"]
     let aim = feature.purpose_told(p)
     if !aim.is_empty() { lines.push(aim) }
@@ -210,8 +210,9 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
                 let lies = frame_of(t.clips[i], shapes, width, height, is_larger && place == .Main)
                 let shown = if !lies.is_empty() && is_just_filling(t.clips[i], shapes, width, height) { without_scale(span(t.clips[i]), t.clips[i]) } else { span(t.clips[i]) }
                 // Captions of one, two and three rows have other middles and the same lower edge, which looks like a jump here.
-                if text.stands_low(t.clips[i], project.Size { width, height }) { shown = shown.replace(" y ${num(t.clips[i].params.number("transform.positionY") ?? 0.0)}", "") }
-                if shown.contains(" x ") || shown.contains(" y ") { is_off = true }
+                let is_low = text.stands_low(t.clips[i], project.Size { width, height })
+                if is_low { shown = shown.replace(" y ${num(t.clips[i].params.number("transform.positionY") ?? 0.0)}", "") }
+                if (t.clips[i].params.number("transform.positionX") ?? 0.0) != 0.0 || (!is_low && (t.clips[i].params.number("transform.positionY") ?? 0.0) != 0.0) { is_off = true }
                 let id = t.clips[i].id
                 let enters = if entries.find_index({ e => e.0 == id }) is .Some(n) { entries[n].1.clone() } else { "" }
                 spans.push("${shown}${words_inside(p, t.clips[i])}${lies}${camera}${enters}")
@@ -329,6 +330,10 @@ priv fn set_of(c: project.Clip) -> str {
             out = "${out} marked ${feature.quoted(std.text.join(marked, " "))}${color}"
         }
     }
+    if c.content is .Graphic { .. } { out = "${out}${paint_of(c)}" }
+    // Captions come one after the other, all alike.
+    let is_said = if c.content is .Text(.Some(_)) { true } else { false }
+    if !is_said { for side in ["in", "out"] { if c.params.text("animation.${side}") is .Some(name) { if name != "none" { out = "${out} ${side} \"${name}\"" } } } }
     // Keyframes show in place of a value: animation.read says what moves. Words that change are told with their times.
     if !c.animations.is_empty() {
         let later = later_words(c)
@@ -336,6 +341,23 @@ priv fn set_of(c: project.Clip) -> str {
         if later.is_empty() || c.animations.len() > 1 { out = "${out} moves" }
     }
     out
+}
+
+/// The color of a shape, as `shapes.add` takes it: that of its line, or of its inside where it has no line.
+priv fn paint_of(c: project.Clip) -> str {
+    for key in ["stroke", "fill", "color"] {
+        let paint = c.params.text(key) ?? continue
+        if paint.is_empty() || paint == "transparent" || paint.len() > 24 { continue }
+        if key == "stroke" && (c.params.number("strokeWidth") ?? 1.0) == 0.0 { continue }
+        return " color ${paint}"
+    }
+    ""
+}
+
+/// The color behind all clips, when somebody chose one.
+priv fn behind_of(p: project.Project) -> str {
+    let color = p.settings.background.text("color") ?? return ""
+    if color.is_empty() || color == "#000000" || color == "transparent" { "" } else { ", ${color} behind" }
 }
 
 /// What a text says after its first words, by its keyframes: `"4 - 2" from 5.5`, in seconds of the timeline.

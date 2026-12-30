@@ -14,6 +14,7 @@ Texts, their look, captions from the words of a recording, subtitle files and te
 | Message | Fields | Does |
 |---|---|---|
 | `text.add` | `text`, `start`, `duration` (3), `id`, `track`, `style`, a look | Puts a text in. Without a size it gets one that fits the frame |
+| `text.add`, `text.title` | `text`: a list, `start`: a list or one time, `stack` | With `"stack":true` the texts stand under each other as one block, in the middle or around `y`. `size` and `color` may be lists. The first is the largest (11, the others 6.5), and all get smaller when they fill more than 0.7 of the height. For the package it is one message for each text, with `"stack":{"texts","sizes","n"}` |
 | `text.title` | the same | The same in the style Title, high in the frame |
 | `text.style` | `clip` or `track`, `style`, a look | A look for one text, a track, or all captions. A style with a name replaces the old look; size and place stay unless they are named |
 | `text.styles` | | The names there are, the one chosen for what comes, and the `fonts` that are here |
@@ -45,7 +46,7 @@ Texts, their look, captions from the words of a recording, subtitle files and te
 
 Every message may name a `scene`. `"over":true` changes what a person set, `"person":true` makes the step a person's.
 
-**A look** is any of `font`, `size`, `color`, `align`, `bold`, `italic`, `underline`, `strike` (a line through it, as for an old price), `case`, `lineHeight`, `spacing`, `background`, `box`, `radius`, `outline`, `outlineWidth`, `glow`, `shadow`, `x`, `y`, `opacity`, `in`, `out`, `spoken` (the word that is said now), `important`, `importantSize`, `reveal` (words come in as they are said). A color is `"#ffd60a"`, and `false` switches it off. The settings' own names go in `style`: `{"style":{"caption.wordSpacing":0.5}}`.
+**A look** is any of `font`, `size`, `color`, `align`, `bold`, `italic`, `underline`, `strike` (a line through it, as for an old price), `case`, `lineHeight`, `spacing`, `background`, `box`, `radius`, `outline`, `outlineWidth`, `glow`, `shadow`, `x`, `y`, `opacity`, `in`, `out`, `spoken` (the word that is said now), `important`, `importantSize`, `reveal` (words come in as they are said). A color is `"#ffd60a"` or one of the names in `picture/color.blood` (`"cream"`), and `false` switches it off. The settings' own names go in `style`: `{"style":{"caption.wordSpacing":0.5}}`.
 
 **Words** are `[{"text","start","end","highlight"}]` or `[["Hello",0.5,0.8]]`, in seconds of the file, so they stay right for a clip that is trimmed, cut or played faster. With `timeline` they are seconds of the timeline. They may come after the first line of the message instead. This package reads no files: who has the words sends them.
 

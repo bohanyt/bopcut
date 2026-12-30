@@ -3,18 +3,12 @@ namespace shapes
 
 priv const RED: str = "#ff3b30"
 
-/// Colors by their names. Any other is told as "#ff3b30".
-priv const COLORS: [(str, str); 12] = [
-    ("red", "#ff3b30"), ("orange", "#ff9500"), ("yellow", "#ffd60a"), ("green", "#34c759"), ("blue", "#0a84ff"), ("purple", "#af52de"),
-    ("pink", "#ff2d92"), ("white", "#ffffff"), ("black", "#000000"), ("gray", "#8e8e93"), ("none", "transparent"), ("transparent", "transparent"),
-]
-
 /// A color of the message, or a gradient where one can be painted.
 priv fn color_from(key: str, given: str, gradients: bool) -> str fails { animation.Stop } {
-    let text = given.trim().clone()
-    for x in COLORS { if x.0 == text.lower() { return x.1.clone() } }
+    let text = picture.color_of(given)
+    if text.lower() == "none" || text.lower() == "transparent" { return "transparent" }
     if gradients && text.contains("gradient(") && text.ends_with(")") && text.len() < 400 { return text }
-    if picture.Color.read(text).is_none() { fail animation.stop("\"${key}\" is a color, as \"#ff3b30\" or \"red\".") }
+    if picture.Color.read(text).is_none() { fail animation.stop("\"${key}\" is a color, as \"#ff3b30\", or one of: ${picture.color_names()}.") }
     text
 }
 

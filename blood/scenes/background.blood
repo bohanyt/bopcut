@@ -3,8 +3,6 @@ namespace scenes
 
 priv const SOFT: f64 = 30.0
 priv const SOFTEST: f64 = 100.0
-priv const BACK_NAMES: [(str, str); 2] = [("black", "#000000"), ("white", "#ffffff")]
-
 /// The blur of the background, or none when it is a color.
 priv fn back_blur(p: project.Project) -> Option<f64> {
     if p.settings.background.text("type") != .Some("blur") { return .None }
@@ -28,8 +26,7 @@ priv fn background(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
         set.set("blurIntensity", .Number(x))
     }
     if color is .Some(given) {
-        let c = given.trim().lower()
-        for x in BACK_NAMES { if x.0 == c { c = x.1.clone() } }
+        let c = picture.color_of(given).lower()
         // Written the one way the page's color field and the other checks read. Nothing is behind it, so none shows through.
         let read = picture.Color.read(c) ?? fail no(how)
         if read.a < 1.0 { fail no(how) }

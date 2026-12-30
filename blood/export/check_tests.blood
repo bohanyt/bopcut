@@ -279,6 +279,25 @@ test "captions on top of each other" {
     assert told(p, "{}") == "\"one\" (Hello there) and \"two\" (General) lie on each other from 2 to 3 s. Give one another \"y\" with text.style, or take it away with agent.delete."
 }
 
+test "texts on each other are one finding, with the messages that put them under each other" {
+    let all = [words("a", "Bali", 0.0, 6.0, 0.0, 0.0), words("b", "Ubud", 1.0, 5.0, 0.0, 10.0), words("c", "Kuta", 2.0, 4.0, 0.0, 20.0)]
+    let p = film(640.0, 360.0, [video("v", 0.0, 6.0)], [all[0].clone(), all[1].clone(), all[2].clone()], [])
+    assert found(p, "{}") == "texts-over 1-6 b"
+    let line = told(p, "{}")
+    assert line.starts_with("\"a\" (Bali), \"b\" (Ubud), \"c\" (Kuta) lie on each other between 1 and 6 s. Under each other, as high as their lines are: {\"do\":\"text.style\",\"clip\":\"a\",\"y\":-")
+    // Sent as it says, nothing is left.
+    for t in 0..p.scenes[0].tracks.overlay.len() {
+        for i in 0..p.scenes[0].tracks.overlay[t].clips.len() {
+            let id = p.scenes[0].tracks.overlay[t].clips[i].id.clone()
+            let parts = std.text.split(line, "\"clip\":\"${id}\",\"y\":")
+            if parts.len() < 2 { continue }
+            let y = std.num.parse_f64(std.text.split(parts[1], "}")[0]) catch { std.Malformed { .. } => return assert false }
+            p.scenes[0].tracks.overlay[t].clips[i].params.set("transform.positionY", .Number(y))
+        }
+    }
+    assert found(p, "{}") == "nothing"
+}
+
 test "a title on another text, also on one of a template, and the same words twice for a shadow" {
     let over = [words("a", "Bali", 0.0, 3.0, 0.0, 0.0), words("b", "Ubud", 2.0, 3.0, 0.0, 10.0), words("c", "Ubud", 2.0, 3.0, 2.0, 12.0)]
     let p = film(640.0, 360.0, [video("v", 0.0, 6.0)], [over[0].clone(), over[1].clone()], [])

@@ -159,9 +159,9 @@ priv fn changes_for(inner: project.Scene, f: project.TemplateField, n: std.json.
         } else if t.param == "mediaId" {
             .Text(n.as_str() ?? fail stop("The field \"${f.id}\" is the id of a picture, or \"\" for none."))
         } else if t.param.ends_with("olor") || t.param == "fill" {
-            let color = n.as_str() ?? ""
+            let color = picture.color_of(n.as_str() ?? "")
             if picture.Color.read(color).is_none() { fail stop("The field \"${f.id}\" is a color, as {\"${f.id}\":\"#ffd60a\"}.") }
-            .Text(if t.takes == .Some("ink") { ink_on(color) } else { color.clone() })
+            .Text(if t.takes == .Some("ink") { ink_on(color) } else { color })
         } else if n.as_str() is .Some(text) { .Text(text.clone()) } else if n.as_f64() is .Some(x) { .Number(x) } else if n.as_bool() is .Some(on) { .Flag(on) } else {
             fail stop("The field \"${f.id}\" is a text, as {\"${f.id}\":\"Ana Lima\"}.")
         }

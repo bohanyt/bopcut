@@ -120,12 +120,18 @@ const TIMES = {
 /** Those that happen inside their clip: a word that is said twice is the one that is said there. */
 const IN_IT = new Set(["split", "freeze", "ramp", "angle", "animation.zoom"]);
 /** What goes with each of several times of one operation. */
-const WITH_TIMES = ["media", "text", "end", "duration", "from", "x", "y"];
+const WITH_TIMES = ["media", "text", "end", "duration", "from", "x", "y", "size", "color"];
 /**
  * An operation with several times is one for each: `{"do":"place","media":"tick","start":[2,3,4]}`. A list of as many
- * files, texts, ends, lengths or places beside it goes with them, one each, and `id` gets -1, -2 and so on.
+ * files, texts, ends, lengths, places, sizes or colors beside it goes with them, one each, and `id` gets -1, -2 and so
+ * on. With `"stack":true` the texts stand under each other: each message has all of them, to know its own place.
  */
 function eachTime(op) {
+	if (op?.stack === true && Array.isArray(op.text) && op.text.length) {
+		const { stack, ...rest } = op;
+		const sizes = op.text.map((_, i) => (Array.isArray(op.size) ? op.size[i] : op.size) ?? null);
+		return eachTime({ ...rest, start: Array.isArray(op.start) ? op.start : op.text.map(() => op.start ?? 0) }).map((one, n) => (one[REFUSED] ? one : { ...one, stack: { texts: op.text, sizes, n } }));
+	}
 	if (!Array.isArray(op?.start) || !op.start.length) return [op];
 	const lists = WITH_TIMES.filter((key) => Array.isArray(op[key]));
 	const other = lists.find((key) => op[key].length !== op.start.length);

@@ -111,7 +111,7 @@ test "refusals of a look say what to send" {
     let _ = send(mut c, "add", r#"{"text":"Hi","id":"a"}"#)
     assert send(mut c, "style", r#"{"clip":"zz","style":"Bold"}"#) == "There is no clip \"zz\". Send one of: a."
     assert send(mut c, "style", r#"{"clip":"take","style":"Bold"}"#) == "The clip \"take\" is audio, not a text. Send one of: a."
-    assert send(mut c, "style", r#"{"clip":"a","color":"redish"}"#) == r##""color" is a color, as {"color":"#ffd60a"}."##
+    assert send(mut c, "style", r#"{"clip":"a","color":"redish"}"#) == r##""color" is a color, as "color":"#ffd60a", or one of: red, orange, yellow, green, blue, purple, pink, white, black, gray, cream, beige, brown, gold, maroon, navy, teal, lime, mint, lavender, peach, silver, olive."##
     assert send(mut c, "style", r#"{"clip":"a","size":0}"#) == r#""size" is a number from 1, as {"size":15}."#
     assert send(mut c, "style", r#"{"clip":"a","align":"middle"}"#) == r#""align" is one of: left, center, right."#
     assert send(mut c, "style", r#"{"clip":"a","style":"Neon"}"#) == "There is no style \"Neon\". Send one of: Bold, Outline, Box, Keyword, Pop, Title."
@@ -123,6 +123,42 @@ test "refusals of a look say what to send" {
     assert send(mut c, "save", r#"{"clip":"a","name":"  "}"#).starts_with("Send \"name\" with what the style is called")
     assert send(mut c, "forget", r#"{"name":"Mine"}"#) == "There is no saved style \"Mine\". There are no saved styles: text.save makes one."
     assert send(mut c, "fly", "{}") == "unknown"
+}
+
+/// Puts four texts in a stack, and answers whether each is below the one before and all are inside the frame.
+priv fn is_a_pile(mut c: project.Client) -> bool {
+    let texts: Vec<str> = ["CLOSED", "on January 1", "We are back on January 2, at seven in the morning", "Thank you for this year with us!"]
+    let all = std.text.join([feature.quoted(x) for x in texts], ",")
+    for n in 0..4 {
+        let line = "{\"text\":${feature.quoted(texts[n])},\"id\":\"t-${n}\",\"start\":${n},\"duration\":5,\"stack\":{\"texts\":[${all}],\"sizes\":[13,null,7,5],\"n\":${n}}}"
+        if !send(mut c, "add", line).starts_with("ok") { return false }
+    }
+    let high = c.project.settings.canvas.height
+    let below = 0.0 - high / 2.0
+    for n in 0..4 {
+        let .Some(one) = c.project.scenes[0].clip("t-${n}") else { return false }
+        let half = (one.params.number("fontSize") ?? 0.0) * high / 90.0 * 1.2 * (one.params.number("fit.lines") ?? 0.0) / 2.0
+        let y = one.params.number(DOWN) ?? 0.0
+        if half <= 0.0 || y - half < below { return false }
+        below = y + half
+    }
+    below < high * 0.46
+}
+
+test "texts in a stack stand under each other, inside the frame, whatever their lengths" {
+    let up = tall()
+    let flat = wide()
+    assert is_a_pile(mut up) && is_a_pile(mut flat)
+    let c = tall()
+    assert send(mut c, "add", r#"{"text":"Alone","stack":true}"#) == ASK_PILE
+    assert send(mut c, "add", r#"{"text":"Alone","stack":{"texts":["Alone"],"sizes":[0],"n":0}}"#).starts_with("\"size\" of a text in a stack is from 1 to 40")
+}
+
+test "a color may be called by its name, and is kept as one the picture reads" {
+    let c = tall()
+    let _ = send(mut c, "add", r#"{"text":"Closed","id":"a","color":" Cream","outline":"maroon","background":"navy"}"#)
+    assert setting(c.project, "a", "color") == "\"#fff3dc\"" && setting(c.project, "a", "background.color") == "\"#14264d\""
+    assert send(mut c, "style", r#"{"clip":"a","color":"gold"}"#).starts_with("ok") && setting(c.project, "a", "color") == "\"#d9a520\""
 }
 
 test "saved styles stay when the text they were saved from goes" {

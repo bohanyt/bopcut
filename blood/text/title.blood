@@ -4,7 +4,7 @@ namespace text
 /// Puts in a text: `"text"`, or what follows the first line. With `title` it is one in the style "Title", high in the
 /// frame, unless the message says otherwise.
 priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: bool) -> feature.Reply fails { Stop } {
-    check_names(ask, "text start duration id track style", true)?
+    check_names(ask, "text start duration id track style stack", true)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let words = if feature.has(ask, "text") { field_text(ask, "text")? ?? "" } else { std.text.from_utf8_lossy(body) }
     if words.trim().is_empty() { fail stop("Send \"text\" with the words to show, as {\"text\":\"WAIT FOR IT\",\"start\":0,\"duration\":2}.") }
@@ -41,11 +41,14 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
         c.params.set("fit.width", .Number(std.f64.round(frame.width * width_share(frame))))
         c.params.set("fit.lines", .Number(std.f64.max(3.0, std.text.split(words, "\n").len().to_f64())))
     }
+    let pile = pile_of(ask, p)?
+    if pile is .Some(all) { put_in_pile(mut c, all, frame) }
     let on_track = field_text(ask, "track")?
     let to: timeline.Where = if on_track is .Some(name) {
         let t = named_track(s, name) ?? fail stop("There is no track \"${name}\". Send one of: ${text_tracks(s)}, or leave \"track\" out.")
         .On(t.id.clone())
     } else { .Auto }
+    let (c_y, c_size) = (c.params.number(DOWN) ?? 0.0, c.params.number("fontSize") ?? 0.0)
     let ids = timeline.Ids.new("text-track-")
     let how = how_of(ask, p)?
     let edits = timeline.add(s, how, mut ids, move c, to) catch { why => fail stop(refusal_line(why, s)) }
@@ -54,7 +57,82 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
     if !asked.name.is_empty() { v.text("style", asked.name) }
     tell_font(ask, mut v, look)?
     tell_size(ask, p, mut v, look)
+    if pile.is_some() {
+        v.number("y", c_y)
+        v.number("size", c_size)
+    }
     made(if title { "Add title" } else { "Add text" }, move edits, v)?
+}
+
+/// Texts that stand under each other, and which of them a message adds: `"stack":{"texts":["CLOSED","on Friday"],"n":0}`.
+/// `"sizes"` has one for each, or null. An agent sends `"stack":true` with a list of texts, and the server makes one
+/// message of each.
+priv struct Pile { texts: Vec<str>, sizes: Vec<f64>, n: u64 }
+
+priv const ASK_PILE: str = "\"stack\":true puts several texts under each other: send them as a list, as {\"text\":[\"CLOSED\",\"on Friday\"],\"start\":[0,1],\"end\":6,\"stack\":true}."
+
+priv fn pile_of(ask: std.json.DocNode, p: project.Project) -> Option<Pile> fails { Stop } {
+    let at = ask.get("stack") ?? return .None
+    if at.as_bool() == .Some(false) { return .None }
+    let all = at.get("texts") ?? fail stop(ASK_PILE)
+    let out = Pile { texts: [], sizes: [], n: 0 }
+    for i in 0..all.len() {
+        let one = all.at(i) ?? break
+        out.texts.push((one.as_str() ?? fail stop(ASK_PILE)).clone())
+        // The first one is what it is about.
+        let size = if i == 0 { 11.0 } else { 6.5 }
+        if at.get("sizes") is .Some(sizes) { if sizes.at(i) is .Some(own) { size = own.as_f64() ?? size } }
+        // More was meant in pixels, as for a text alone.
+        if size > MOST_SIZE { size = std.f64.min(size / (size_one(ask, p) ?? 1.0), MOST_SIZE) }
+        if !(size >= 1.0) { fail stop("\"size\" of a text in a stack is from 1 to ${num(MOST_SIZE)}: 1 is a 90th of the frame's height.") }
+        out.sizes.push(size)
+    }
+    let n = (field_number(at, "n")? ?? 0.0).to_u64()
+    if n >= out.texts.len() { fail stop(ASK_PILE) }
+    out.n = n
+    .Some(out)
+}
+
+/// Gives a text its place in the pile: in the middle of the frame, or around the `"y"` it has. A line that is longer
+/// than the frame is wide goes on below, and all get smaller when they are higher than most of the frame.
+priv fn put_in_pile(mut c: project.Clip, pile: Pile, frame: project.Size) {
+    let wide = std.f64.round(frame.width * width_share(frame))
+    let unit = frame.height / 90.0
+    let gap = frame.height * 0.018
+    let sizes = pile.sizes.clone()
+    let rows: Vec<f64> = []
+    let heights: Vec<f64> = []
+    let whole = 0.0f64
+    for _try in 0..40 {
+        rows = []
+        heights = []
+        whole = gap * (pile.texts.len().to_f64() - 1.0)
+        for i in 0..pile.texts.len() {
+            let one = c.clone()
+            one.params.set("content", .Text(pile.texts[i].clone()))
+            one.params.set("caption.maxWidth", .Number(wide))
+            one.params.set("caption.highlightScale", .Number(1.0))
+            // Its longest word has to fit beside itself.
+            for word in std.text.split_whitespace(pile.texts[i]) {
+                let share = word_share(if (c.params.text("textCase") ?? "") == "upper" { word.upper() } else { word.clone() })
+                if share * sizes[i] * unit > wide { sizes[i] = std.f64.floor(wide / (share * unit) * 10.0) / 10.0 }
+            }
+            one.params.set("fontSize", .Number(sizes[i]))
+            rows.push(rows_of(one, frame).len().to_f64())
+            heights.push(lines_height(one, frame))
+            whole += heights[i]
+        }
+        if whole <= frame.height * 0.7 { break }
+        for i in 0..sizes.len() { sizes[i] = std.f64.max(1.0, std.f64.floor(sizes[i] * 9.4) / 10.0) }
+    }
+    // Clear of what a phone's app has at the top and the bottom.
+    let (top, bottom) = if is_tall(frame) { (0.0 - frame.height * 0.4, frame.height * 0.32) } else { (0.0 - frame.height * 0.45, frame.height * 0.45) }
+    let y = std.f64.max(top, std.f64.min(bottom - whole, (c.params.number(DOWN) ?? 0.0) - whole / 2.0))
+    for i in 0..pile.n { y += heights[i] + gap }
+    c.params.set(DOWN, .Number(std.f64.round(y + heights[pile.n] / 2.0)))
+    c.params.set("fontSize", .Number(sizes[pile.n]))
+    c.params.set("fit.width", .Number(wide))
+    c.params.set("fit.lines", .Number(rows[pile.n]))
 }
 
 /// A refusal of `timeline`, with what to send instead.

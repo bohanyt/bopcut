@@ -31,7 +31,7 @@ priv fn look_of(n: std.json.DocNode, inner: bool) -> project.Params fails { Stop
             "outlineWidth" => put(mut out, "stroke.inner.width", at, key)?,
             "important" => {
                 // Who writes a word here wants to mark it.
-                if at.as_str() is .Some(word) { if picture.Color.read(word).is_none() { fail stop("\"important\" is the color of all marked words, as {\"important\":\"#ffd60a\"}. ${mark_line(word)}") } }
+                if at.as_str() is .Some(word) { if picture.Color.read(picture.color_of(word)).is_none() { fail stop("\"important\" is the color of all marked words, as {\"important\":\"#ffd60a\"}. ${mark_line(word)}") } }
                 put(mut out, "caption.highlightColor", at, key)?
                 out.set("caption.highlightStays", .Flag(true))
             }
@@ -87,8 +87,8 @@ priv fn cast(mut out: project.Params, at: std.json.DocNode, said: str, down: f64
 /// Sets a colour, or answers false for `false`.
 priv fn color_or_off(mut out: project.Params, key: str, at: std.json.DocNode, said: str) -> bool fails { Stop } {
     if at.as_bool() is .Some(on) { if !on { return false } }
-    if at.as_str() is .Some(color) { if picture.Color.read(color).is_some() { out.set(key, .Text(color.clone())); return true } }
-    fail stop("\"${said}\" is a color, as {\"${said}\":\"#ffd60a\"}, or false for none.")
+    if at.as_str() is .Some(given) { let color = picture.color_of(given); if picture.Color.read(color).is_some() { out.set(key, .Text(color)); return true } }
+    fail stop("\"${said}\" is a color, as \"${said}\":\"#ffd60a\" or \"${said}\":\"red\", or false for none.")
 }
 
 priv fn switch_of(at: std.json.DocNode, said: str) -> bool fails { Stop } {
@@ -107,10 +107,11 @@ priv fn put(mut out: project.Params, key: str, at: std.json.DocNode, said: str) 
         .Flag(_) => out.set(key, .Flag(switch_of(at, said)?)),
         .Text(_) => {
             let choices = choices_of(key)
-            let given = at.as_str() ?? fail stop(text_line(said, key, choices))
+            let sent = at.as_str() ?? fail stop(text_line(said, key, choices))
+            let given = if key.ends_with("olor") { picture.color_of(sent) } else { sent.clone() }
             let good = if key.ends_with("olor") { picture.Color.read(given).is_some() } else if choices.is_empty() { !given.trim().is_empty() } else { choices.contains(given) }
             if !good { fail stop(text_line(said, key, choices)) }
-            out.set(key, .Text(given.clone()))
+            out.set(key, .Text(given))
         }
         .Json(_) => {}
     }
@@ -124,7 +125,7 @@ priv fn number_line(said: str, setting: picture.Setting, rest: f64) -> str {
 }
 
 priv fn text_line(said: str, key: str, choices: Vec<str>) -> str {
-    if key.ends_with("olor") { return "\"${said}\" is a color, as {\"${said}\":\"#ffd60a\"}." }
+    if key.ends_with("olor") { return "\"${said}\" is a color, as \"${said}\":\"#ffd60a\", or one of: ${picture.color_names()}." }
     if choices.is_empty() { return "\"${said}\" is a text, as {\"${said}\":\"Arial\"}." }
     "\"${said}\" is one of: ${std.text.join(choices, ", ")}."
 }
