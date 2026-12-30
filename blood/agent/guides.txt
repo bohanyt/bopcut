@@ -14,6 +14,7 @@ shorts: several out of one long recording
 versions: other shapes and lengths of a video that is there
 reaction: to a film
 photos: or clips, to a song
+join: videos, one after another
 lyrics: the words of a song
 quiz: a question, a countdown, the answer
 chat: a story in messages
@@ -121,6 +122,15 @@ Sentences, one after the other, over a calm picture. In this order, with your na
 5. A name below, small: {"do":"text.add","text":"@my.name","start":0,"duration":9,"size":2.5,"y":480,"opacity":0.7}
 6. {"do":"place","media":"song","duration":9,"id":"song"} {"do":"sound.set","clip":"song","volume":-12,"fadeIn":2,"fadeOut":2}
 7. check.
+== join
+Several videos as one: a soft cut between them, a name on each, equally loud, over a song. One list, with your names:
+1. {"do":"new","name":"Trip","shape":"wide"} and media.add for each file. "tall" when most of them stand upright.
+2. In their order, each whole: {"do":"place","media":["one","two","three"],"id":"v"} The clips are v-1, v-2, v-3. No "fill": one of another shape shows whole, with itself blurred beside it: {"do":"scenes.background","blur":30}
+3. At every cut: {"do":"looks.transition","all":true,"kind":"crossfade","seconds":0.6}
+4. A small name in the lower left when each begins: {"do":"text.title","text":["Leaving","Lunch","The beach"],"start":[{"clip":"v-1","plus":0.6},{"clip":"v-2","plus":0.6},{"clip":"v-3","plus":0.6}],"duration":3,"size":5,"align":"left","x":-860,"y":430,"in":"fade","out":"fade"}
+5. As loud as each other: {"do":"sound.normalize","clips":["v-1","v-2","v-3"]}
+6. {"do":"place","media":"song","id":"song","end":{"endOf":"v-3"}} {"do":"sound.set","clip":"song","volume":-24,"fadeOut":2}
+7. check. Too long? {"do":"trim","clip":"v-2","end":{"clip":"v-2","plus":5}} keeps 5 s of one, and what follows comes along.
 == quiz
 Questions with a countdown and the answer. A list of times is one clip for each, and lists of texts or files go with it. Here two questions of 8 s: 5 to guess, 3 for the answer. One list, with your names:
 1. {"do":"new","name":"Quiz","shape":"tall"} and media.add for each file.

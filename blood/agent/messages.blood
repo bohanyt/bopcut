@@ -186,6 +186,7 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
     let shapes = shapes_of(ask)
     let is_larger = s.tracks.main.clips.any({ c => (c.params.number("transform.scaleX") ?? 1.0) != 1.0 })
     let count: u64 = 0
+    let entries = entries_in(s)
     for place in s.track_places() {
         if s.track_at(place) is .Some(t) {
             let kind = if place == .Main { "main" } else { t.kind.name().to_owned() }
@@ -197,7 +198,9 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
                 let shown = span(t.clips[i])
                 let camera = angle_of(p, t.clips[i])
                 let lies = frame_of(t.clips[i], shapes, width, height, is_larger && place == .Main)
-                spans.push("${shown}${lies}${camera}")
+                let id = t.clips[i].id
+                let enters = if entries.find_index({ e => e.0 == id }) is .Some(n) { entries[n].1.clone() } else { "" }
+                spans.push("${shown}${lies}${camera}${enters}")
             }
             count += t.clips.len()
             let locked = if t.locked { " (locked)" } else { "" }
@@ -221,6 +224,19 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
     v.number("duration", s.duration().to_seconds())
     if open > 0 { v.count("notes", open) }
     .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+/// How clips come in from the one before them: the id of each with a transition, and which one in words.
+priv fn entries_in(s: project.Scene) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for at in s.clips_where({ c => c.links.transition_of.is_some() }) {
+        let part = s.clip_at(at) ?? continue
+        let of = part.links.transition_of.clone() ?? continue
+        if out.any({ e => e.0 == of }) { continue }
+        let kind = if part.agent_id is .Some(name) { std.text.split(name, "~").last() ?? "" } else { "" }
+        out.push((of, " comes in by ${if kind.is_empty() { "transition" } else { kind }} ${sec(part.duration)} s"))
+    }
+    out
 }
 
 /// The files of the project that no clip plays, in a line: often they were brought in to be used next.

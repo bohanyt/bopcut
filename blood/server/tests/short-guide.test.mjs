@@ -283,7 +283,7 @@ test("the guide of a vlog is one call: slips cut out, who speaks is seen in time
 const listOf = (topic, names) => messagesIn(loadGuides().get(topic).text).flatMap((message) => {
 	// Nobody looks at a picture or listens here: the green is named.
 	if (message.do === "looks.greenscreen") return [{ do: message.do, clip: message.clip, color: "#00b140" }];
-	if (message.do === "text.hear") return [];
+	if (["text.hear", "sound.normalize"].includes(message.do)) return [];
 	if (message.do === "new") return [message, ...names.map((path) => ({ do: "media.add", path }))];
 	return [message.do === "sound.beats" ? { ...message, at: Array.from({ length: 60 }, (_, i) => i / 2), bar: 0 } : message];
 });
@@ -301,6 +301,10 @@ for (const [topic, title, names, has] of [
 		/text 11-14 "IN 2 DAYS"/,
 	]],
 	["quote", "a quote is such a list: sentences that come and go over a darker picture", ["rain.mp4", "song.mp3"], [/bg video 0-9 of rain /, /q1 text 0-4 "You are not late\."/, /q2 text 4-9 /, /song audio 0-9 of song volume -12/]],
+	["join", "several videos as one are such a list: whole, a soft cut between them, a name on each", ["one.mp4", "two.mp4", "three.mp4", "song.mp3"], [
+		/v-1 video 0-([\d.]+) of one.*\| v-2 video \1-([\d.]+) of two .*comes in by crossfade 0\.6 s \| v-3 video \2-[\d.]+ of three .*comes in by crossfade 0\.6 s/,
+		/text 0\.6-3\.6 "Leaving" x -860 y 430 left/,
+	]],
 	["quiz", "a quiz is such a list: each picture hidden and then seen, a countdown and the answer", ["one.jpg", "two.jpg", "tick.mp3", "ding.mp3", "song.mp3"], [
 		/p-1 image 0-5 of one .* with blur.*\| p-2 image 5-8 of one .*\| p-3 image 8-13 of two .* with blur.*\| p-4 image 13-16 of two /,
 		/text 2-3 "3"[^]*text 12-13 "1"/,
