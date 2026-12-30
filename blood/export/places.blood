@@ -540,7 +540,7 @@ priv fn pile_line(look: Look, boxes: Vec<Box>, move pile: Vec<u64>, from: tempo.
         whole = std.f64.max(whole, y + own.bottom - own.top)
     }
     let (top, bottom) = if is_tall(look.frame) { (look.frame.height * 0.1, look.frame.height * 0.82) } else { (look.frame.height * 0.05, look.frame.height * 0.95) }
-    if whole > bottom - top { return "${what} They are too large to stand under each other: make them smaller with text.style, or give one another time with agent.move or agent.trim." }
+    if whole > bottom - top { return "${what} They are too large to stand under each other: make them smaller, as {\"do\":\"text.style\",\"clip\":\"${boxes[pile[0]].clip}\",\"size\":4}, or give one another time with agent.move or agent.trim." }
     let first = std.f64.max(top, std.f64.min(bottom - whole, middle - whole / 2.0))
     let sent: Vec<str> = []
     for n in 0..pile.len() {

@@ -62,7 +62,7 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
     let corner = field_text(ask, "corner")?
     if corner is .Some(name) {
         if pile.is_some() || feature.has(ask, "x") || feature.has(ask, "y") || feature.has(ask, "align") { fail stop("\"corner\" says where the text is. Leave \"x\", \"y\", \"align\" and \"stack\" out.") }
-        put_in_corner(mut c, name, asked.own.number("fontSize").is_none(), frame)?
+        put_in_corner(mut c, name, asked.own.number("fontSize").is_none(), s, frame)?
     }
     let cell = cell_in(ask)?
     if cell is .Some(at) {
@@ -84,6 +84,7 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
     tell_font(ask, mut v, look)?
     tell_size(ask, p, mut v, look)
     if (corner.is_some() || cell.is_some()) && !feature.has(ask, "size") { v.number("size", c_size) }
+    if corner.is_some() && feature.has(ask, "size") && look.number("fontSize") != Option.Some(c_size) { v.text("smaller", "size ${num(look.number("fontSize") ?? 0.0)} was taken as pixels, that is ${num(c_size)} here: 1 is a 90th of the frame's height. In a corner 3 to 6 is usual.") }
     if pile.is_some() {
         v.number("y", c_y)
         v.number("size", c_size)
@@ -93,20 +94,41 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
     made(if title { "Add title" } else { "Add text" }, move edits, v)?
 }
 
+/// The largest letters that words in a corner are given.
+priv const LARGEST_IN_CORNER: f64 = 12.0
+
 /// Small words in a corner of the frame, clear of what a phone's app has there: a date, a place, whose video it is.
 /// The first line begins, or with a corner on the right ends, at the same distance from the edge whatever its length.
-priv fn put_in_corner(mut c: project.Clip, name: str, usual_size: bool, frame: project.Size) fails { Stop } {
+/// Where other words stand in that corner at the time, it goes below them, or above them in a corner at the bottom.
+priv fn put_in_corner(mut c: project.Clip, name: str, usual_size: bool, s: project.Scene, frame: project.Size) fails { Stop } {
     let said = name.lower()
     let (is_left, is_right) = (said.contains("left"), said.contains("right"))
     let (is_top, is_bottom) = (said.contains("top"), said.contains("bottom"))
     if is_left == is_right || is_top == is_bottom { fail stop("\"corner\" is \"top left\", \"top right\", \"bottom left\" or \"bottom right\".") }
+    let sent = c.params.number("fontSize") ?? 4.0
     if usual_size { c.params.set("fontSize", .Number(if is_tall(frame) { 3.0 } else { 4.0 })) }
+    // Letters so large are no small words: it was meant in pixels, of which so few are too small to read.
+    if !usual_size && sent > LARGEST_IN_CORNER { c.params.set("fontSize", .Number(std.f64.clamp(std.f64.round(sent * 900.0 / frame.height) / 10.0, 3.0, LARGEST_IN_CORNER))) }
     let wide = std.f64.round(frame.width * width_share(frame))
     let high = lines_height(piled(c, c.params.text("content") ?? "", c.params.number("fontSize") ?? 4.0, wide), frame)
     let (left, right, top, bottom): (f64, f64, f64, f64) = if is_tall(frame) { (-0.44, if is_top { 0.44 } else { 0.36 }, -0.4, 0.32) } else { (-0.45, 0.45, -0.43, 0.43) }
     c.params.set("textAlign", .Text(if is_left { "left" } else { "right" }))
-    c.params.set("transform.positionX", .Number(std.f64.round(frame.width * if is_left { left } else { right })))
-    c.params.set(DOWN, .Number(std.f64.round(if is_top { frame.height * top + high / 2.0 } else { frame.height * bottom - high / 2.0 })))
+    let along = std.f64.round(frame.width * if is_left { left } else { right })
+    c.params.set("transform.positionX", .Number(along))
+    let edge = frame.height * if is_top { top } else { bottom }
+    let gap = frame.height * 0.006
+    for t in s.tracks.overlay {
+        if t.hidden || t.kind != .Text { continue }
+        for one in t.clips {
+            if one.hidden || one.start >= c.end() || c.start >= one.end() { continue }
+            if one.params.number("transform.positionX") != Option.Some(along) || one.params.text("textAlign") != c.params.text("textAlign") { continue }
+            let y = one.params.number(DOWN) ?? 0.0
+            if (y < 0.0) != is_top { continue }
+            let half = lines_height(piled(one.clone(), one.params.text("content") ?? "", one.params.number("fontSize") ?? 4.0, one.params.number("fit.width") ?? wide), frame) / 2.0
+            edge = if is_top { std.f64.max(edge, y + half + gap) } else { std.f64.min(edge, y - half - gap) }
+        }
+    }
+    c.params.set(DOWN, .Number(std.f64.round(if is_top { edge + high / 2.0 } else { edge - high / 2.0 })))
     c.params.set("fit.width", .Number(wide))
     if c.params.number("fit.lines").is_none() { c.params.set("fit.lines", .Number(3.0)) }
 }

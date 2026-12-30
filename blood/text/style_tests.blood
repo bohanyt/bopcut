@@ -209,6 +209,25 @@ test "small words stand in a corner, clear of an app's buttons" {
     assert send(mut c, "add", r#"{"text":"@bali","corner":"top left","y":3}"#).starts_with("\"corner\" says where the text is.")
 }
 
+/// How far below the middle a text is.
+priv fn down_of(p: project.Project, id: str) -> f64 {
+    let c = p.scenes[0].clip(id) ?? return -9999.0
+    c.params.number(DOWN) ?? 0.0
+}
+
+test "words in a corner where others stand go below them" {
+    let c = tall()
+    assert send(mut c, "title", r#"{"text":"05.30","id":"hour","start":0,"duration":4,"corner":"top left","size":5}"#).starts_with("ok")
+    assert send(mut c, "title", r#"{"text":"waking up","id":"what","start":0,"duration":4,"corner":"top left","size":28}"#).contains("size 28 was taken as pixels, that is 3 here")
+    // At another time the corner is free again.
+    assert send(mut c, "title", r#"{"text":"06.15","id":"next","start":4,"duration":4,"corner":"top left","size":5}"#).starts_with("ok")
+    assert down_of(c.project, "next") == down_of(c.project, "hour") && down_of(c.project, "what") > down_of(c.project, "hour") + 90.0 && down_of(c.project, "what") < down_of(c.project, "hour") + 130.0
+    // At the bottom the one that was there keeps its place too.
+    let _ = send(mut c, "add", r#"{"text":"@bali","id":"below","corner":"bottom left"}"#)
+    let _ = send(mut c, "add", r#"{"text":"May","id":"above","corner":"bottom left"}"#)
+    assert down_of(c.project, "above") < down_of(c.project, "below") - 60.0 && down_of(c.project, "below") > 500.0
+}
+
 test "a color may be called by its name, and is kept as one the picture reads" {
     let c = tall()
     let _ = send(mut c, "add", r#"{"text":"Closed","id":"a","color":" Cream","outline":"maroon","background":"navy"}"#)

@@ -129,6 +129,12 @@ const WITH_TIMES = ["media", "text", "end", "duration", "from", "x", "y", "size"
  * on. With `"stack":true` the texts stand under each other, or with "top" or "bottom" in that half: each message has all of them, to know its own place.
  */
 function eachTime(op) {
+	// In a corner texts stand under each other by themselves, those at the bottom from the last one up.
+	if (typeof op?.corner === "string" && Array.isArray(op.text) && !Array.isArray(op.clips) && (op.stack !== undefined || !Array.isArray(op.start))) {
+		const { stack: _, ...rest } = op;
+		const each = eachTime({ ...rest, start: Array.isArray(op.start) ? op.start : op.text.map(() => op.start ?? 0) });
+		return /bottom/i.test(op.corner) ? each.reverse() : each;
+	}
 	if (Array.isArray(op?.clips) && op.start === undefined && LABELS.has(op.do) && Array.isArray(op[LABELS.get(op.do)])) return overClips(op);
 	if (op?.grid === true && SHARES.test(op.do)) return inGrid(op);
 	if ((op?.stack === true || op?.stack === "top" || op?.stack === "bottom") && Array.isArray(op.text) && op.text.length) {

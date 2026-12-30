@@ -469,6 +469,19 @@ for (const [topic, title, names, has] of [
 		const less = await stack({ text: ["TEA", "$1", "cold"], size: [6.5, 13] });
 		assert.match(less.text ?? less.why, /"text" has 3 lines and "size" 2: send one for each line, or one "size" for all\./);
 	}
+	if (topic === "photos") {
+		// The hour, and below it what is done then, both sent for the same corner: once as a list, and once by themselves.
+		const at = { corner: "top left", start: { clip: "p-2" }, end: { endOf: "p-2" } };
+		const hour = await agents.tool("do", { ops: [{ do: "text.title", text: ["06.15", "coffee"], size: [5, 3], stack: true, id: "h", ...at }] });
+		assert.equal(hour.ok, true, hour.text);
+		const next = { corner: "top left", start: { clip: "p-3" }, end: { endOf: "p-3" } };
+		const apart = await agents.tool("do", { ops: [{ do: "text.title", text: "09.00", id: "i", ...next }, { do: "text.title", text: "work", size: 28, id: "j", ...next }] });
+		assert.match(apart.text, /size 28 was taken as pixels, that is 3 here/);
+		const { text } = await agents.tool("read");
+		const down = (id) => Number(new RegExp(`${id} text .*? y (-?\\d+)`).exec(text)?.[1]);
+		assert.ok(down("h-1") < down("h-2") - 80 && down("h-2") < -500, text);
+		assert.ok(down("i") < down("j") - 60 && down("j") < -500, text);
+	}
 	if (topic === "quiz") {
 		const wrong = await agents.tool("do", { ops: [{ do: "text.add", text: ["a", "b"], start: [1, 2, 3], duration: 1 }] });
 		assert.match(wrong.text ?? wrong.why, /"start" has 3 times and "text" 2/);

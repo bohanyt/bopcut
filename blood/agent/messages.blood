@@ -894,6 +894,11 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
     // "duration" is the time on the timeline, so a faster clip plays more of its file.
     if rate != 1.0 {
         if !(c.content is .Video(_) | .Sound(_)) { return feature.refuses("\"rate\" is for a video or a sound. Leave it out.") }
+        // All of a file in so many seconds: a rate that was rounded, as 6.67 for 40 s in 6, needs a hair more than there is.
+        if time_of(ask, "length")? is .Some(length) {
+            let whole_rate = length.sub(from).to_seconds() / duration.to_seconds()
+            if whole_rate < rate && whole_rate > rate * 0.99 { rate = std.f64.floor(whole_rate * 100000.0) / 100000.0 }
+        }
         c.retime = timeline.stored_speed(project.Retime { rate })
     }
     let played = timeline.Speed.of(c.retime).media_after(from, duration)
