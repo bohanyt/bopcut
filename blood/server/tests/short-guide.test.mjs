@@ -369,6 +369,10 @@ for (const [topic, title, names, has] of [
 		/t-1 text 0-12 "MIA IS 5!" y \d+ /,
 		/audio 0-12 of song volume -8 dB fade out 2/,
 	]],
+	["fix", "a recording put right is such a list: the parts that stay, upright over the whole frame, lighter and clearer, a name in the corner", ["take.mp4"], [
+		/t-1 video 0-15 of take from 5 turn 90 volume 4 dB cleaned fills the frame with color-adjust brightness 15 .*\| t-2 video 15-29 of take from 26 turn 90 /,
+		/text 0-29 "Grandma is 80" x -475 y -7\d\d left size 3/,
+	]],
 	["catalog", "a menu is such a list: each thing above with its name and a larger price below", ["cake.jpg", "samosa.jpg", "tea.jpg", "song.mp3"], [
 		/p-1 image 0-2\.5 of cake .*fills the top half.*\| p-2 image 2\.5-5 of samosa .*\| p-5 image 10-12\.5 of samosa /,
 		/text 0-2\.5 "MAMA'S KITCHEN" y \d+ /,
@@ -408,6 +412,12 @@ for (const [topic, title, names, has] of [
 		assert.match(after, /v-1 video [^|]* muted/);
 		assert.match(after, /still video [^|]* muted/);
 		assert.match(got.text, /The file is over at 180 s, not at 10800\. .*\{"do":"place","media":"song","start":180,"end":10800\}/);
+	}
+	if (topic === "fix") {
+		// The same, asked for afterwards and in other words.
+		const again = await agents.tool("do", { ops: [{ do: "transform", clips: ["t"], turn: 0, scale: 1 }, { do: "transform", clips: ["t"], turn: -90, fill: true }, { do: "rotate", clip: "t-1", degrees: 90 }] });
+		assert.equal(again.ok, true, again.text);
+		assert.match((await agents.tool("read")).text, /t-1 video .* turn 90 .*fills the frame.*\| t-2 video .* turn -90 .*fills the frame/);
 	}
 	if (topic === "catalog") {
 		// One line with the sizes of a sample that has two, and a line that has none.

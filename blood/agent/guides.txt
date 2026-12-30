@@ -1,7 +1,7 @@
 == start
 A video is clips on tracks. Times are seconds. Every clip has an id.
 Making one? Ask for the one guide that fits, the whole job as a list. Read no other before you sent it:
-script: a text that a voice tells, recorded or not
+script: a text that a voice tells
 short: the best of a long recording
 talk: people
 vlog: one person to the camera, other pictures over it
@@ -16,6 +16,7 @@ versions: other shapes and lengths
 reaction: to a film
 photos: or clips, to a song
 steps: cooking, a craft
+fix: a dark, noisy or turned recording
 join: videos, one after another
 translate: into another language
 audio: a voice, one picture, a wave
@@ -25,10 +26,10 @@ chat: a story in messages
 screen: a tutorial
 game: a stream with your face
 replay: a goal once more, slowly
-notice: only words, on a color
+notice: only words
 invite: a photo with words
 any: the rest, a flash
-change: a few things in a video that is there
+change: a video that is there
 joke: there, a picture and sound at a word
 Changing one: read shows the timeline, do changes it, check says what is wrong. The person exports it.
 do runs "ops" in order and stops at the first refusal, which says what to send. "one":true: one undo takes it all back.
@@ -149,6 +150,15 @@ Only words on a color: no file is needed. One list, with your words and times:
 5. How they come: {"do":"animation.animate","clips":["t"],"in":"pop","out":"fade","inSeconds":0.4,"outSeconds":0.4}
 6. A song, if there is a file for it: media.add, then place with "start":0 and "end":10.
 7. check. Each needs 1.5 s and more to be read.
+== fix
+A recording put right: turned, cut, lighter, clearer. One list, with your name and seconds:
+1. {"do":"new","name":"Grandma","shape":"tall"} ("wide" when it lies) and media.add.
+2. What stays, in seconds of the file: here 0 to 5 and 20 to 26 go. Filmed on its side? "turn":90 turns it to the right, -90 to the left: {"do":"place","media":"take","parts":[[5,20],[26,40]],"turn":90,"fill":true,"id":"t"}
+3. Lighter, from -100 to 100, or "contrast", "saturation", "temperature": {"do":"looks.effect","clips":["t"],"effect":"color-adjust","brightness":15}
+4. Less noise, a clearer voice, and louder, in dB: {"do":"sound.clean","clips":["t"]} {"do":"sound.set","clips":["t"],"louder":4}
+5. Small words in a corner: {"do":"text.title","text":"Grandma is 80","start":0,"end":{"endOf":"t-2"},"corner":"top left"}
+6. A soft cut where something went: {"do":"looks.transition","clip":"t-2","kind":"crossfade","seconds":0.4}
+7. check. It shakes: guide place.steady.
 == catalog
 Several things, each with a name and a price: a menu, a shop. One list, with your names, words and times:
 1. {"do":"new","name":"Menu","shape":"tall"}, media.add for each file, {"do":"scenes.background","color":"#fff1dc"}

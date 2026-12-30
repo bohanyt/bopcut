@@ -617,8 +617,11 @@ priv fn find_bars(s: project.Scene, look: Look, mut out: Vec<Finding>) {
             let file = if c.media() is .Some(id) { "${id}" } else { continue }
             let index = look.facts.find_index({ f => f.id == file }) ?? continue
             let size = project.Size { width: look.facts[index].width, height: look.facts[index].height }
-            if size.width <= size.height { continue }
-            let fits = picture.fitted(size, frame) ?? continue
+            let turn = c.params.number("transform.rotate") ?? 0.0
+            let on_side = picture.is_on_side(turn)
+            if size.width <= size.height && !on_side { continue }
+            let whole = picture.fitted(size, frame) ?? continue
+            let fits = if on_side { project.Size { width: whole.height, height: whole.width } } else { whole }
             let x = c.params.number("transform.positionX") ?? 0.0
             let y = c.params.number("transform.positionY") ?? 0.0
             let wide = overlap(x - fits.width * scale / 2.0, x + fits.width * scale / 2.0, 0.0 - frame.width / 2.0, frame.width / 2.0)

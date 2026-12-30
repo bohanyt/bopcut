@@ -146,6 +146,20 @@ function eachTime(op) {
 	if (other) return [{ do: op.do, [REFUSED]: `"start" has ${op.start.length} times and "${other}" ${op[other].length}: send as many of both, or one "${other}" for all.` }];
 	return op.start.map((start, i) => ({ ...op, start, ...Object.fromEntries(lists.map((key) => [key, op[key][i]])), ...(typeof op.id === "string" && { id: `${op.id}-${i + 1}` }) }));
 }
+/** "rotate" is what most call it: `transform` with "turn", in degrees, to the right. */
+function turned(op) {
+	if (op?.do !== "rotate") return op;
+	const { degrees, angle, turn = degrees ?? angle, ...rest } = op;
+	return { ...rest, do: "transform", ...(turn !== undefined && { turn }) };
+}
+/** `transform` is about one clip. For several, `place.set` and `place.fill` do the same in as few steps. */
+function ofSeveral(op) {
+	if (op?.do !== "transform" || !Array.isArray(op.clips) || op.clip !== undefined) return [op];
+	const { fill, ...set } = op;
+	const about = { clips: op.clips, ...(op.scene !== undefined && { scene: op.scene }) };
+	const sets = Object.keys(set).some((key) => !["do", "clips", "scene"].includes(key));
+	return [...(sets || !fill ? [{ ...set, do: "place.set" }] : []), ...(fill ? [{ do: "place.fill", ...about, ...(typeof fill === "string" && { part: fill }) }] : [])];
+}
 /** What `place` reads. */
 const PLACE_READS = new Set("do media text parts clip id name kind start end duration from rate track insert fill top bottom left right area scale x y turn scene length width height family ripple over for label loop".split(" "));
 /** And how loud, for a file that plays again and again. */
@@ -188,7 +202,7 @@ function withSound(op) {
 function spread(sent) {
 	const names = [];
 	const ops = sent.flatMap((op, i) => {
-		const parts = eachTime(op).flatMap(withSound);
+		const parts = eachTime(turned(op)).flatMap(ofSeveral).flatMap(withSound);
 		parts.forEach((_, n) => names.push({ of: i, name: parts.length > 1 ? `${i + 1}.${n + 1}` : `${i + 1}` }));
 		return parts;
 	});

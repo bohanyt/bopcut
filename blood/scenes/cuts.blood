@@ -353,6 +353,9 @@ priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             if on {
                 let size = sizes.get_cloned(media) ?? continue
                 scale = cover_scale(frame, size)
+                // One that was put right by a quarter turn is measured as it lies.
+                let turn = c.params.number("transform.rotate") ?? 0.0
+                if picture.is_on_side(turn) { scale = std.f64.ceil(picture.cover_scale(size, frame, turn) * 10000.0 - 0.001) / 10000.0 }
             }
             count += 1
             for key in ["transform.scaleX", "transform.scaleY"] {

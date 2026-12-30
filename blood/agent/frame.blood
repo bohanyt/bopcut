@@ -45,11 +45,14 @@ priv fn covers(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_heig
     let media = c.media() ?? return .None
     if is_text(c) || is_sound(c) || moves_place(c) { return .None }
     let at = shapes.find_index({ one => one.id == media }) ?? return .None
-    if (c.params.number("transform.rotate") ?? 0.0) != 0.0 { return .None }
+    let turn = c.params.number("transform.rotate") ?? 0.0
+    let on_side = picture.is_on_side(turn)
+    if turn != 0.0 && !on_side { return .None }
     // At scale 1 the picture is as large as fits inside the frame.
     let fit = std.f64.min(frame_width / shapes[at].width, frame_height / shapes[at].height)
-    let wide = shapes[at].width * fit * std.f64.abs(c.params.number("transform.scaleX") ?? 1.0)
-    let tall = shapes[at].height * fit * std.f64.abs(c.params.number("transform.scaleY") ?? 1.0)
+    let along = shapes[at].width * fit * std.f64.abs(c.params.number("transform.scaleX") ?? 1.0)
+    let across = shapes[at].height * fit * std.f64.abs(c.params.number("transform.scaleY") ?? 1.0)
+    let (wide, tall) = if on_side { (across, along) } else { (along, across) }
     let x = std.f64.abs(c.params.number("transform.positionX") ?? 0.0)
     let y = std.f64.abs(c.params.number("transform.positionY") ?? 0.0)
     // A pixel of slack: a scale is said with two places after the point.
@@ -78,7 +81,8 @@ priv fn is_just_filling(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, f
     let scale = c.params.number("transform.scaleX") ?? 1.0
     let wide = if half == .Left || half == .Right { frame_width / 2.0 } else { frame_width }
     let high = if half == .Top || half == .Bottom { frame_height / 2.0 } else { frame_height }
-    let least = std.f64.max(wide / (shapes[at].width * fit), high / (shapes[at].height * fit))
+    let on_side = picture.is_on_side(c.params.number("transform.rotate") ?? 0.0)
+    let least = if on_side { std.f64.max(wide / (shapes[at].height * fit), high / (shapes[at].width * fit)) } else { std.f64.max(wide / (shapes[at].width * fit), high / (shapes[at].height * fit)) }
     scale > 0.0 && scale <= least * 1.01
 }
 
@@ -96,6 +100,9 @@ priv fn half_of(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_hei
     if is_sound(c) || (moves_place(c) && place.window_of(c).is_none()) { return .Whole }
     place.held_part(c, project.Size { width: shapes[at].width, height: shapes[at].height }, project.Size { width: frame_width, height: frame_height })
 }
+
+/// Whether it says a half.
+priv fn is_half(fill: Fill) -> bool { if fill is .Named { part } { part != .Whole } else { false } }
 
 /// What "fill" says: the whole frame, or a half of it.
 priv enum Fill { No, Yes, Named { part: place.Part } }

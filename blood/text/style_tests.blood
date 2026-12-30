@@ -182,6 +182,19 @@ test "texts in a stack stand under each other, inside the frame, whatever their 
     assert send(mut c, "add", r#"{"text":"Alone","stack":{"texts":["Alone"],"sizes":[0],"n":0}}"#).starts_with("\"size\" of a text in a stack is from 1 to 40")
 }
 
+test "small words stand in a corner, clear of an app's buttons" {
+    let c = tall()
+    assert send(mut c, "title", r#"{"text":"Bali, May 2026","id":"a","corner":"top left"}"#).starts_with("ok")
+    assert setting(c.project, "a", "textAlign") == "\"left\"" && setting(c.project, "a", "transform.positionX") == "-475" && setting(c.project, "a", "fontSize") == "3"
+    let .Some(top) = c.project.scenes[0].clip("a") else { return assert false }
+    // Its upper edge is where the room of an app ends.
+    assert ((top.params.number(DOWN) ?? 0.0) - 3.0 * 1920.0 / 90.0 * 0.6 + 768.0).abs() <= 1.0
+    assert send(mut c, "add", r#"{"text":"@bali","id":"b","corner":"Bottom-Right","size":5}"#).starts_with("ok")
+    assert setting(c.project, "b", "textAlign") == "\"right\"" && setting(c.project, "b", "transform.positionX") == "389" && setting(c.project, "b", "fontSize") == "5"
+    assert send(mut c, "add", r#"{"text":"@bali","corner":"top"}"#) == r#""corner" is "top left", "top right", "bottom left" or "bottom right"."#
+    assert send(mut c, "add", r#"{"text":"@bali","corner":"top left","y":3}"#).starts_with("\"corner\" says where the text is.")
+}
+
 test "a color may be called by its name, and is kept as one the picture reads" {
     let c = tall()
     let _ = send(mut c, "add", r#"{"text":"Closed","id":"a","color":" Cream","outline":"maroon","background":"navy"}"#)

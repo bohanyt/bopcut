@@ -4,7 +4,7 @@ namespace text
 /// Puts in a text: `"text"`, or what follows the first line. With `title` it is one in the style "Title", high in the
 /// frame, unless the message says otherwise.
 priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: bool) -> feature.Reply fails { Stop } {
-    check_names(ask, "text start duration id track style stack", true)?
+    check_names(ask, "text start duration id track style stack corner", true)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let words = if feature.has(ask, "text") { field_text(ask, "text")? ?? "" } else { std.text.from_utf8_lossy(body) }
     if words.trim().is_empty() { fail stop("Send \"text\" with the words to show, as {\"text\":\"WAIT FOR IT\",\"start\":0,\"duration\":2}.") }
@@ -47,6 +47,11 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
         let own: Option<f64> = if feature.has(ask, "size") { .None } else { asked.own.number("fontSize") }
         put_in_pile(mut c, all, own, look.number("fontSize"), frame)
     }
+    let corner = field_text(ask, "corner")?
+    if corner is .Some(name) {
+        if pile.is_some() || feature.has(ask, "x") || feature.has(ask, "y") || feature.has(ask, "align") { fail stop("\"corner\" says where the text is. Leave \"x\", \"y\", \"align\" and \"stack\" out.") }
+        put_in_corner(mut c, name, asked.own.number("fontSize").is_none(), frame)?
+    }
     let on_track = field_text(ask, "track")?
     let to: timeline.Where = if on_track is .Some(name) {
         let t = named_track(s, name) ?? fail stop("There is no track \"${name}\". Send one of: ${text_tracks(s)}, or leave \"track\" out.")
@@ -61,6 +66,7 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
     if !asked.name.is_empty() { v.text("style", asked.name) }
     tell_font(ask, mut v, look)?
     tell_size(ask, p, mut v, look)
+    if corner.is_some() && !feature.has(ask, "size") { v.number("size", c_size) }
     if pile.is_some() {
         v.number("y", c_y)
         v.number("size", c_size)
@@ -68,6 +74,24 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
         if pile is .Some(all) { if all.sizes[all.n] is .Some(sent) { if (sent - c_size).abs() > 0.05 { v.text("smaller", "size ${num(sent)} was too large for that room") } } }
     }
     made(if title { "Add title" } else { "Add text" }, move edits, v)?
+}
+
+/// Small words in a corner of the frame, clear of what a phone's app has there: a date, a place, whose video it is.
+/// The first line begins, or with a corner on the right ends, at the same distance from the edge whatever its length.
+priv fn put_in_corner(mut c: project.Clip, name: str, usual_size: bool, frame: project.Size) fails { Stop } {
+    let said = name.lower()
+    let (is_left, is_right) = (said.contains("left"), said.contains("right"))
+    let (is_top, is_bottom) = (said.contains("top"), said.contains("bottom"))
+    if is_left == is_right || is_top == is_bottom { fail stop("\"corner\" is \"top left\", \"top right\", \"bottom left\" or \"bottom right\".") }
+    if usual_size { c.params.set("fontSize", .Number(if is_tall(frame) { 3.0 } else { 4.0 })) }
+    let wide = std.f64.round(frame.width * width_share(frame))
+    let high = lines_height(piled(c, c.params.text("content") ?? "", c.params.number("fontSize") ?? 4.0, wide), frame)
+    let (left, right, top, bottom) = if is_tall(frame) { (-0.44, if is_top { 0.44 } else { 0.36 }, -0.4, 0.32) } else { (-0.45, 0.45, -0.43, 0.43) }
+    c.params.set("textAlign", .Text(if is_left { "left" } else { "right" }))
+    c.params.set("transform.positionX", .Number(std.f64.round(frame.width * if is_left { left } else { right })))
+    c.params.set(DOWN, .Number(std.f64.round(if is_top { frame.height * top + high / 2.0 } else { frame.height * bottom - high / 2.0 })))
+    c.params.set("fit.width", .Number(wide))
+    if c.params.number("fit.lines").is_none() { c.params.set("fit.lines", .Number(3.0)) }
 }
 
 /// Texts that stand under each other, and which of them a message adds: `"stack":{"texts":["CLOSED","on Friday"],"n":0}`.

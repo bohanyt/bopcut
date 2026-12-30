@@ -46,6 +46,7 @@ After the editor listened: which words may be misheard, and one put right by its
 == text.title
 A text above the picture, in the upper part of the frame. "size", "color", "y" (pixels from the middle, down) and "id" can come along. A person's name: text.template "margin-name".
 {"do":"text.title","text":"WAIT FOR IT","start":0,"duration":2}
+Small, in a corner (top or bottom, left or right): {"do":"text.title","text":"Bali, May 2026","start":0,"duration":5,"corner":"top left"}
 == text.add
 A text in the middle. It takes the same as text.title.
 {"do":"text.add","text":"Part two","start":2.5,"duration":2}

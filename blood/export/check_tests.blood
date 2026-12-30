@@ -214,6 +214,15 @@ test "on a tall frame, texts under the buttons of an app" {
     assert found(at_place("cap", 5.0, 0.0, 538.0), "{}") == "nothing"
 }
 
+test "a wide film put upright by a quarter turn is told when it leaves bars, not when it covers" {
+    let line = r#"{"media":[{"id":"m-a","name":"Talk.mp4","width":640,"height":360}]}"#
+    let p = film(360.0, 640.0, [video("a", 0.0, 2.0)], [], [])
+    p.scenes[0].tracks.main.clips[0].params.set("transform.rotate", .Number(90.0))
+    assert found(p, line) == "bars 0-2 a" && told(p, line).contains("\"scale\":1.78")
+    for side in ["X", "Y"] { p.scenes[0].tracks.main.clips[0].params.set("transform.scale${side}", .Number(1.7778)) }
+    assert found(p, line) == "nothing"
+}
+
 test "words that are too small to read are told, a letter or two are not" {
     assert told(at_place("tiny", 1.2, 0.0, 0.0), "{}") == "The text \"tiny\" (Hello there) at 0 s is too small to read. Send {\"do\":\"text.style\",\"clip\":\"tiny\",\"size\":3}."
     assert found(at_place("fine", 1.6, 0.0, 0.0), "{}") == "nothing" && found(at_place("mark", 1.0, 0.0, 0.0), "{}") == "nothing"

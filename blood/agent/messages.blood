@@ -290,10 +290,23 @@ priv fn span(c: project.Clip) -> str {
     let pace = pace_of(c)
     let set = set_of(c)
     let kinds: Vec<str> = [e.kind.clone() for e in c.effects if e.enabled]
+    // How much lighter or warmer it is: only this one is asked for in numbers.
+    for i in 0..kinds.len() { if kinds[i] == "color-adjust" { kinds[i] = "color-adjust${colors_of(c)}" } }
     let with = if kinds.is_empty() { "" } else { " with ${std.text.join(kinds, ", ")}" }
     let together = if c.group is .Some(g) { " in group ${g}" } else { "" }
     let locked = if c.locked { " (locked)" } else { "" }
     "${c.id} ${c.content.kind()} ${sec(c.start)}-${sec(c.end())}${what}${from}${pace}${set}${with}${together}${locked}"
+}
+
+/// " brightness 15, contrast 5" of the colors that were changed.
+priv fn colors_of(c: project.Clip) -> str {
+    let e = c.effects.find_index({ e => e.enabled && e.kind == "color-adjust" }) ?? return ""
+    let out = ""
+    for key in ["brightness", "contrast", "saturation", "temperature", "tint"] {
+        let x = c.effects[e].params.number(key) ?? 0.0
+        if x != 0.0 { out = "${out} ${key} ${num(x)}" }
+    }
+    out
 }
 
 /// What is set on a clip and is not as usual, in a few words: where it lies, how large, how loud. A clip that
@@ -315,6 +328,7 @@ priv fn set_of(c: project.Clip) -> str {
     if seen != 1.0 { out = "${out} opacity ${num(seen)}" }
     if loud != 0.0 { out = "${out} volume ${num(loud)} dB" }
     if c.params.flag("muted") ?? false { out = "${out} muted" }
+    if ["gateOn", "compOn", "deessOn"].all({ key => c.params.flag(key) ?? false }) { out = "${out} cleaned" }
     let (begins, ends) = (c.params.number("fadeIn") ?? 0.0, c.params.number("fadeOut") ?? 0.0)
     if begins > 0.0 { out = "${out} fade in ${num(begins)}" }
     if ends > 0.0 { out = "${out} fade out ${num(ends)}" }
@@ -388,17 +402,20 @@ priv fn later_words(c: project.Clip) -> Vec<str> {
 
 /// The scale at which a file covers the frame of the scene. At 1 it is as large as fits inside the frame.
 /// Fails with what to send when the message does not say how large the file is.
-priv fn cover(ask: std.json.DocNode, p: project.Project, s: project.Scene) -> f64 fails { feature.Wrong } {
+/// One that is turned on its side by `turn` is measured as it lies then.
+priv fn cover(ask: std.json.DocNode, p: project.Project, s: project.Scene, turn: f64) -> f64 fails { feature.Wrong } {
     let file = file_size(ask)?
     let frame = s.canvas ?? p.settings.canvas
+    if picture.is_on_side(turn) { return std.f64.ceil(picture.cover_scale(file, frame, turn) * 10000.0 - 0.001) / 10000.0 }
     let across = frame.width / file.width
     let down = frame.height / file.height
     std.f64.max(across, down) / std.f64.min(across, down)
 }
 
 /// How far to each side a file that covers the frame can go without a bar beside it.
-priv fn room_beside(ask: std.json.DocNode, p: project.Project, s: project.Scene) -> (f64, f64) fails { feature.Wrong } {
-    let file = file_size(ask)?
+priv fn room_beside(ask: std.json.DocNode, p: project.Project, s: project.Scene, turn: f64) -> (f64, f64) fails { feature.Wrong } {
+    let sent = file_size(ask)?
+    let file = if picture.is_on_side(turn) { project.Size { width: sent.height, height: sent.width } } else { sent }
     let frame = s.canvas ?? p.settings.canvas
     let times = std.f64.max(frame.width / file.width, frame.height / file.height)
     (std.f64.max(file.width * times - frame.width, 0.0) / 2.0, std.f64.max(file.height * times - frame.height, 0.0) / 2.0)
@@ -812,7 +829,7 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
         if fill is .No { return feature.refuses("\"area\" is the box of the picture that fills the frame or a half of it. Send \"fill\" too, as {\"fill\":\"bottom\",\"area\":[0.75,0.65,0.23,0.3]}.") }
         c = place.over_area(c, file_size(ask)?, s.canvas ?? p.settings.canvas, if fill is .Named { part } { part } else { .Whole }, only)
     } else if fill is .Named { part } && part != .Whole { c = place.over_part(c, file_size(ask)?, s.canvas ?? p.settings.canvas, part, (0.5, 0.5)) } else if !(fill is .No) {
-        let scale = cover(ask, p, s)?
+        let scale = cover(ask, p, s, feature.number(ask, "turn")? ?? 0.0)?
         c.params.set("transform.scaleX", .Number(scale))
         c.params.set("transform.scaleY", .Number(scale))
     }
@@ -820,7 +837,8 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
     if !is_sound(c) {
         for (key, path) in [("scale", "transform.scaleX"), ("scale", "transform.scaleY"), ("x", "transform.positionX"), ("y", "transform.positionY"), ("turn", "transform.rotate")] {
             let x = feature.number(ask, key)? ?? continue
-            if !(fill is .No) { return feature.refuses("\"fill\" says where the clip is and how large. Leave \"${key}\" out.") }
+            // A quarter turn puts a film right that lay on its side, and it covers the frame as it stands then.
+            if !(fill is .No) && !(key == "turn" && c.params.number("transform.rotate").is_none() && !(area.is_some() || is_half(fill))) { return feature.refuses("\"fill\" says where the clip is and how large. Leave \"${key}\" out.") }
             if key == "scale" && !(x > 0.0 && x <= 100.0) { return feature.refuses("\"scale\" is above 0: 1 is as large as fits in the frame, 0.5 half of that.") }
             c.params.set(path, .Number(x))
         }
@@ -1265,11 +1283,12 @@ priv fn transform(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     if !(fill is .No) {
         if is_text(c) { return feature.refuses("\"fill\" is for a video or an image. Send \"scale\" for a text.") }
         if feature.has(ask, "scale") { return feature.refuses("Send \"fill\" or \"scale\", one of them.") }
-        let filled = cover(ask, p, s)?
+        let turn = feature.number(ask, "turn")? ?? c.params.number("transform.rotate") ?? 0.0
+        let filled = cover(ask, p, s, turn)?
         keys.push("transform.scaleX"); numbers.push(filled)
         keys.push("transform.scaleY"); numbers.push(filled)
         // It stays where it is as far as it covers the frame there.
-        let (most_x, most_y) = room_beside(ask, p, s)?
+        let (most_x, most_y) = room_beside(ask, p, s, turn)?
         let x = c.params.number("transform.positionX") ?? 0.0
         let y = c.params.number("transform.positionY") ?? 0.0
         if right.is_none() && std.f64.abs(x) > most_x { keys.push("transform.positionX"); numbers.push(x.clamp(-most_x, most_x)) }
