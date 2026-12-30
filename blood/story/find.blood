@@ -8,8 +8,9 @@ priv struct Said { text: str, from: f64, to: f64, guess: bool = false }
 @derive(Copy)
 priv struct Span { from: f64, to: f64 }
 
-/// A line in a recording: the parts of the file that are it, and its own words with their times.
-priv struct Heard { spans: Vec<Span>, words: Vec<Said> }
+/// A line in a recording: the parts of the file that are it, and its own words with their times. `more` are words that
+/// one hears in it, and that it does not have.
+priv struct Heard { spans: Vec<Span>, words: Vec<Said>, more: Vec<str> = [] }
 
 /// Nobody says one word for longer. A recogniser that lets a word last up to the next one hides the pause between them.
 priv const LONGEST_WORD: f64 = 1.5
@@ -220,15 +221,27 @@ priv fn is_found(p: Pairs) -> bool {
     sure > 0 && sure.to_f64() >= ENOUGH * p.sure.len().to_f64()
 }
 
+/// Whether the word between two others is a sound of who thinks, or one of them said twice. Another one may be there only
+/// because a recogniser heard wrongly, as "Jog Jakarta", and a cut would chop what is said.
+priv fn is_slip(voice: Vec<Said>, at: u64) -> bool {
+    let key = key_of(voice[at].text)
+    text.is_filler(voice[at].text) || at > 0 && key == key_of(voice[at - 1].text) || at + 1 < voice.len() && key == key_of(voice[at + 1].text)
+}
+
 /// The parts of the recording a line is, and when its words are said. Two words and more that are not in the line, as a
-/// slip that was said again, are cut out of it.
+/// slip that was said again, are cut out of it, and so is an "umm" alone.
 priv fn heard_as(line: Vec<str>, pairs: Vec<Option<u64>>, voice: Vec<Said>) -> Heard {
     let runs: Vec<(u64, u64)> = []
     let missed = false
+    let more: Vec<str> = []
     for one in pairs {
         let .Some(j) = one else { missed = true; continue }
         let last = runs.len()
-        if last == 0 || (j > runs[last - 1].1 + 2 && !missed) { runs.push((j, j)) } else { runs[last - 1].1 = j }
+        let left = if last == 0 || missed || j <= runs[last - 1].1 { 0 } else { j - runs[last - 1].1 - 1 }
+        if last == 0 || left > 1 || left == 1 && is_slip(voice, j - 1) { runs.push((j, j)) } else {
+            if left == 1 { more.push(voice[j - 1].text.clone()) }
+            runs[last - 1].1 = j
+        }
         missed = false
     }
     let spans: Vec<Span> = []
@@ -239,7 +252,7 @@ priv fn heard_as(line: Vec<str>, pairs: Vec<Option<u64>>, voice: Vec<Said>) -> H
         let after = if last + 1 == voice.len() { to + AIR_AFTER } else { std.f64.max(voice[last + 1].from, to) }
         spans.push(Span { from: std.f64.max(from - AIR_BEFORE, before), to: std.f64.min(to + AIR_AFTER, after) })
     }
-    Heard { spans, words: timed(line, pairs, voice) }
+    Heard { spans, words: timed(line, pairs, voice), more }
 }
 
 /// The words of the line as they are written, with the times of those that were heard. One that was not shares the time

@@ -103,12 +103,16 @@ priv fn is_sound(c: project.Clip) -> bool {
     }
 }
 
-priv fn clip_ids(s: project.Scene) -> str {
+priv fn clip_ids(s: project.Scene) -> str { clip_ids_like(s, "") }
+
+/// The clips whose names begin like this.
+priv fn clip_ids_like(s: project.Scene, stem: str) -> str {
     let ids: Vec<str> = []
     let count: u64 = 0
     for place in s.track_places() {
         if s.track_at(place) is .Some(t) {
             for c in t.clips {
+                if !c.id.starts_with(stem) { continue }
                 if count < 12 { ids.push(c.id.clone()) }
                 count += 1
             }
@@ -125,7 +129,9 @@ priv fn track_ids(s: project.Scene) -> str {
 }
 
 priv fn no_clip(s: project.Scene, id: str) -> str {
-    let ids = clip_ids(s)
+    // One of "show-1" and so on: the others of these are what was meant.
+    let ids = if id.contains("-") { clip_ids_like(s, "${std.text.split(id, "-")[0]}-") } else { "" }
+    if ids.is_empty() { ids = clip_ids(s) }
     if ids.is_empty() { return "There is no clip \"${id}\": this scene has no clips. Send agent.place first." }
     // The lower half of a clip comes with the halves.
     if id.ends_with("-face") {

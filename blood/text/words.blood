@@ -270,9 +270,9 @@ priv fn common(was: Vec<str>, now: Vec<str>) -> Vec<Option<u64>> {
     out
 }
 
-/// A sound of somebody who thinks, in any length: "eh", "ehm", "umm", "uh", "hmm", "erm", "ahm". Words that mean
+/// A sound of somebody who thinks, in any length: "eh", "ehm", "umm", "uh", "hmm", "erm", "ahm", "eee", "mmm". Words that mean
 /// something are none.
-priv fn is_filler(word: str) -> bool {
+pub fn is_filler(word: str) -> bool {
     let bare = ""
     let ended = false
     for c in word.lower().chars() {
@@ -291,7 +291,9 @@ priv fn is_filler(word: str) -> bool {
     }
     match letters {
         "eh" | "ehm" | "um" | "uh" | "uhm" | "erm" | "ahm" => true,
-        "hm" | "em" => last >= 2,
+        "hm" | "em" | "e" => last >= 2,
+        // "aa" is a brother, and "mm" a length.
+        "a" | "m" => last >= 3,
         _ => false,
     }
 }

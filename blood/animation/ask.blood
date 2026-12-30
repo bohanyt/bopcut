@@ -122,7 +122,10 @@ pub fn is_locked(s: project.Scene, id: str) -> bool {
 priv fn no_clip(s: project.Scene, id: str) -> str {
     let ids: Vec<str> = []
     let count: u64 = 0
-    for place in s.clips_where({ _ => true }) {
+    // One of "show-1" and so on: the others of these are what was meant.
+    let stem = if id.contains("-") { "${std.text.split(id, "-")[0]}-" } else { "" }
+    if s.clips_where({ c => c.id.starts_with(stem) }).is_empty() { stem = "" }
+    for place in s.clips_where({ c => c.id.starts_with(stem) }) {
         if count < 12 { if s.clip_at(place) is .Some(c) { ids.push(c.id.clone()) } }
         count += 1
     }

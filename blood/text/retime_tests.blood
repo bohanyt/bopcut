@@ -125,8 +125,8 @@ test "filler words go out of the captions, or out of the recording too" {
 }
 
 test "fillers are sounds of thinking, never words" {
-    for word in ["eh", "Ehm", "umm...", "uh", "Hmm", "erm", "emm", "ahm", "uhhh"] { assert is_filler(word) }
-    for word in ["em", "am", "ya", "anu", "uh-huh", "mhm", "her", "eh-eh", "hmm?ya", "", "hm"] { assert !is_filler(word) }
+    for word in ["eh", "Ehm", "umm...", "uh", "Hmm", "erm", "emm", "ahm", "uhhh", "ee", "Eee,", "aaa", "mmm"] { assert is_filler(word) }
+    for word in ["em", "am", "ya", "anu", "uh-huh", "mhm", "her", "eh-eh", "hmm?ya", "", "hm", "e", "a", "aa", "mm"] { assert !is_filler(word) }
 }
 
 test "the list shows a text in a line" {

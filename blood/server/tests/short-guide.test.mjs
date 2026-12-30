@@ -445,6 +445,8 @@ test("what people ask for on a video that is there is one list as well, and chan
 	assert.match(text, /first-1 video 0-2 of me from 6 .*me video 2-7 of me .*video 7-9 of me from 7 .*p-1 image 9-13 of one .*p-2 image 13-17 of new .*p-3 image 17-19 of three /);
 	assert.match(text, /song audio 0-19 of song/);
 	assert.match(text, /title text 0-3 "JOGJA" .*size 9/);
+	// Who names a clip that is gone is told those that are named like it.
+	for (const op of [{ do: "delete", clip: "p-9" }, { do: "animation.zoom", clip: "p-9" }]) assert.match((await agents.tool("do", { ops: [op] })).text, /There is no clip "p-9"\. Send one of: p-\d, p-\d, p-\d\./);
 	const check = await agents.tool("check");
 	assert.equal(check.problems, 0, check.text);
 	assert.equal(check.findings ?? 0, 0, check.text);

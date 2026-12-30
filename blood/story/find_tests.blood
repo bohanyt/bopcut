@@ -38,6 +38,14 @@ test "a word that was heard wrongly or not at all, and a slip inside a line" {
     assert found(["It cost 40 dollars."], recording("it cost 41 dollars")) == "it cost 41 dollars"
 }
 
+test "an umm and a word said twice are cut out of a line, and another word is told" {
+    assert found(["Today I want to talk."], recording("today I want eee, to talk")) == "today I want + to talk"
+    assert found(["Then she left."], recording("then then she left")) == "then she left"
+    let heard = hear([words_of_line("We went home by train.")], recording("we went back home by train"))
+    let .Some(one) = heard[0] else { return assert false }
+    assert one.spans.len() == 1 && std.text.join(one.more, " ") == "back"
+}
+
 test "a line begun again after its first words keeps them, from the first take" {
     let voice = recording("they planned it / but one of them eh one of them told the police / nobody came")
     assert found(["They planned it.", "But one of them told the police.", "Nobody came."], voice) == "they planned it | but + one of them told the police | nobody came"

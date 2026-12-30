@@ -50,6 +50,9 @@ priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let spoken = find_lines(ask, story, files, mut wrongs)
     let notes: Vec<str> = []
     trim_to_words(ask, mut story, files, mut notes)
+    let still: Vec<str> = []
+    for i in 0..spoken.len() { if spoken[i] is .Some(one) { for word in one.heard.more { if still.len() < 6 { still.push("${feature.quoted(word)} in part ${i + 1}") } } } }
+    if !still.is_empty() { notes.push("One still hears ${std.text.join(still, ", ")}, which the line leaves out. To cut it out, make two parts of the line there.") }
 
     let sounds = sounds_of(story, spoken, files)
     let grid = p.settings.fps.grid()
