@@ -142,7 +142,8 @@ export default async function (page, check, { steps }) {
 	const its = () => JSON.parse(steps.stored(id)).scenes[0].tracks.overlay[0].elements.find((one) => one.id === "c7");
 
 	await check("a note is answered by the AI, and the person answers back", async () => {
-		await page.seek(1000);
+		// Where no edit of an AI waits: M goes to the note that is there.
+		await page.seek(5000);
 		await page.key("m");
 		const field = tab.locator('input[aria-label="Note text"]');
 		await field.fill("Too slow here");
