@@ -42,8 +42,9 @@ A short from a recording. In this order, with your names and times:
 [sound] Lower, and lower still under words: {"do":"sound.set","clip":"song","volume":-8,"fadeOut":2} {"do":"sound.duck","clip":"song"}
 [text] 8. The hook: {"do":"text.title","text":"WAIT FOR IT","start":0,"duration":2}
 [no text] 8. The hook: {"do":"place","text":"WAIT FOR IT","duration":2}
-9. A time can be a word that is said: {"do":"freeze","clip":"take-1","at":"nobody"}, or {"after":"nobody"}. Or a second of the recording: {"second":96,"of":"take-1"}.
-10. check, do what it names.
+[animation] Closer, at a second of the file: {"do":"animation.zoom","clip":"take-1","from":{"second":97,"of":"take-1"},"seconds":2}
+9. It stands still at a word: {"do":"freeze","clip":"take-1","at":"nobody"}, or {"after":"nobody"}.
+10. check.
 11. Another short: {"do":"scenes.new","name":"Short 2","size":"9:16","empty":true,"open":true}, then from 3 on.
 [place] With your face in a corner: guide game.
 == game
