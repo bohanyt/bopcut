@@ -260,7 +260,7 @@ export default async function (page, check, { steps }) {
 		equal(await tab.locator('#settings [data-key="pitch"]').count(), 0, "the line after the press");
 		// The way of a finger: it is up first, then the field is left, and the click comes last.
 		await typed().click();
-		await tab.keyboard.type("12");
+		await tab.keyboard.type("34");
 		await steps.edit(other, [{ do: "speed", clip: "c2", rate: 1.25 }]);
 		await page.until(() => editor.projectText().includes('"rate":1.25'), "the new speed in the page", 8000);
 		await page.wait(300);
