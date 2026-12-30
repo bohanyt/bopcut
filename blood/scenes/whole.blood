@@ -28,28 +28,6 @@ priv fn rate(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     answer(ask, p, "Frames per second", [.SetSettings { settings: Box.new(move new) }], v)?
 }
 
-priv fn rate_parts(mut sheet: Sheet, p: project.Project) {
-    sheet.title("rates", "Frames per second", "Frame per detik")
-    let now = p.settings.fps
-    let is_there = false
-    for x in RATES {
-        let is_now = if tempo.Rate.matching(x) is .Some(r) { now.same_speed(r) } else { false }
-        if is_now { is_there = true }
-        sheet.button("rate:${num(x)}", num(x), if is_now { "now" } else { "" }, true)
-    }
-    // One that came with a file, as 29.97.
-    if !is_there { sheet.button("rate:${num(now.per_second())}", num(std.f64.round(now.per_second() * 100.0) / 100.0), "now", true) }
-}
-
-priv fn purpose_parts(mut sheet: Sheet, p: project.Project) {
-    sheet.title("purposes", "What is it for? Your AI reads this", "Buat apa? AI kamu baca ini")
-    let now = feature.purpose_of(p)
-    for x in PURPOSES {
-        let label = sheet.say(x.1, x.2)
-        sheet.button("for:${x.0}", label, if now == x.0 { "now" } else { "" }, true)
-    }
-}
-
 /// Says what the project is for. The one that is said already is taken back.
 priv fn purpose_pressed(ask: std.json.DocNode, p: project.Project, name: str) -> feature.Reply fails { No } {
     let is_known = false
