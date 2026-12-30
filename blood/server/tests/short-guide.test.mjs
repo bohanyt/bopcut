@@ -135,6 +135,37 @@ test("the guide of a reaction is one as well: two recordings that stay together,
 	assert.equal(check.findings ?? 0, 0, check.text);
 });
 
+test("the guide of a game with a face is one as well: a part told first, a stop at a word, and what happens then", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	const folder = (await realpath(await mkdtemp(join(tmpdir(), "game-")))).replaceAll("\\", "/");
+	for (const name of ["stream.mp4", "boom.mp3", "cat.png"]) await writeFile(`${folder}/${name}`, name);
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const still = async (_path, _seconds, to) => {
+		await writeFile(to, "a picture");
+		return true;
+	};
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe: async (path) => (path.endsWith(".mp3") ? { kind: "audio", duration: 2, audio: 1 } : probe(path)), still }) });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+		await rm(folder, { recursive: true, force: true });
+	});
+	const list = messagesIn(loadGuides().get("game").text).flatMap((message) => (message.do === "new" ? [message, ...["stream.mp4", "boom.mp3", "cat.png"].map((path) => ({ do: "media.add", path }))] : [message]));
+	assert.ok(list.length >= 14, `${list.length} operations`);
+	const got = await agents.tool("do", { ops: list });
+	assert.equal(got.ok, true, got.text);
+	const { text } = await agents.tool("read");
+	t.diagnostic(text);
+	// The word ends at 4 s: there the picture stops for 1.5 s, above and below, and the cat comes, small.
+	assert.match(text, /part-2 video 2-4 of stream from 4 [^|]*\| \w+ image 4-5\.5 of [^|]*\| \w+ video 5\.5-7\.5 of stream from 6 /);
+	assert.match(text, /\w+ image 4-5 of cat scale 0\.4/);
+	assert.match(got.text, /the zoom is on "\w+-face"/);
+	const check = await agents.tool("check");
+	assert.equal(check.problems, 0, check.text);
+	assert.equal(check.findings ?? 0, 0, check.text);
+});
+
 test("the guide of a tutorial is one as well: parts, a wait that plays fast, the whole screen, and an arrow at a word", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
 	const root = await tempRoot(t);
 	const folder = (await realpath(await mkdtemp(join(tmpdir(), "screen-")))).replaceAll("\\", "/");

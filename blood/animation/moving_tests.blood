@@ -332,6 +332,11 @@ test "a zoom on one clip for a while: about its own middle, in its place, and th
     assert send(mut cut, "zoom", r#"{"clip":"one","from":6,"seconds":1,"amount":150}"#) == r#"ok {"note":"At 6 s \"two\" plays, not \"one\": the zoom is on \"two\".","clip":"two"}"#
     let .Some(first) = cut.project.scenes[0].clip("one") else { return assert false }
     assert first.effects.is_empty()
+    // So it does in a picture of the file that stands still.
+    let held = two_pieces()
+    held.scenes[0].tracks.main.clips[1].content = .Image("rec-at-4-s")
+    let frozen = project.Client.alone(held)
+    assert send(mut frozen, "zoom", r#"{"clip":"one","from":6,"seconds":1,"amount":150}"#).contains("the zoom is on \"two\"")
     assert send(mut cut, "zoom", r#"{"clip":"two","from":2,"seconds":1}"#).contains("plays from 4 to 8 s")
     assert send(mut cut, "zoom", r#"{"clip":"one","from":9,"seconds":1}"#).contains("At 9 s it is \"other\".")
     // The lower half comes with the halves.

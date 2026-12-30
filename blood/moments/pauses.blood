@@ -268,7 +268,7 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     if frames.is_empty() {
         if !skipped.is_empty() { fail no("The pauses are where ${some_of(h.unknown_clips)} is heard, and nobody knows what is said in it. If it is music, send \"music\":${list_json(h.unknown_clips)}. If somebody speaks in it, send its words once with media.words.") }
         if only_tries { return .Says { values: v.done(), text: "No pause is long enough." } }
-        fail no("No pause here is as long as ${num(wish.shortest)} s, and nobody says \"eh\". Nothing changes.")
+        fail no("Nothing changes: it is so already. No pause here is as long as ${num(wish.shortest)} s, and nobody says \"eh\".")
     }
 
     let how = how_of(ask, p)?

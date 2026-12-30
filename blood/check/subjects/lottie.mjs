@@ -77,7 +77,7 @@ export default async function (first, check, { steps }) {
 	const note = () => alone.tab.evaluate(() => document.querySelector("#note")?.textContent ?? "");
 	await check("a .json that is no animation is refused, and nothing that draws one is asked for", async () => {
 		await dropBytes(alone, "notes.json", "application/json", Buffer.from('{"hello":"world"}'));
-		await alone.until(() => /notes\.json/.test(document.querySelector("#note")?.textContent), "a word about it", 10000);
+		await alone.until(() => /not a project file/.test(document.querySelector("#note")?.textContent), "a word about it", 10000);
 		equal((await alone.report()).clips, 0, "clips");
 		equal((await asked(alone.tab)).join(), "", "what was asked for");
 		return note();
@@ -128,6 +128,8 @@ export default async function (first, check, { steps }) {
 		equal(others.join(), "", "what other servers were asked for");
 	});
 	await check("in the exported film it is where the preview has it", async () => {
+		// The window to choose a file is the browser's: without it the film is downloaded.
+		await tab.evaluate(() => void (window.showSaveFilePicker = undefined));
 		await page.press("Export", "#head");
 		await page.until(() => /^About/.test(document.querySelector("#export footer .line")?.textContent) && !document.querySelector("#export .go").disabled, "the plan", 30000);
 		const download = tab.waitForEvent("download", { timeout: 90000 });

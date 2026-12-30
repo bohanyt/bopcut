@@ -80,6 +80,11 @@ priv fn put_in(ask: std.json.DocNode, p: project.Project, move c: project.Clip, 
     c.duration = tempo.Time.seconds(long ?? usual)
     if s.clip(on) is .Some(holder) {
         if from.is_none() { c.start = holder.start }
+        // Outside of the clip, but not when it is counted from its start: that is meant then.
+        if from.is_some() && (c.start >= holder.end() || c.end() <= holder.start) && c.start < holder.duration {
+            c.start = holder.start.add(c.start)
+            notes.push("\"start\" counts on the timeline, where \"${on}\" shows from ${animation.sec(holder.start)} to ${animation.sec(holder.end())} s. It was taken from the start of the clip: ${animation.sec(c.start)} s.")
+        }
         if c.start >= holder.end() || c.end() <= holder.start { fail animation.stop("\"${on}\" shows from ${animation.sec(holder.start)} to ${animation.sec(holder.end())} s, and not at ${animation.sec(c.start)}. \"start\" counts on the timeline; without it the shape begins with the clip.") }
         // Without a length it goes when the clip does.
         if long.is_none() && c.end() > holder.end() { c.duration = holder.end().sub(c.start) }

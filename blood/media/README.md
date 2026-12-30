@@ -29,7 +29,7 @@ The project's text knows a file by its id only. What else is known of it (its na
 
 The server asks five more itself: `media.plan` (what to fetch for a link, and what it is called), `media.full` (the full version of a light copy is there), `media.of` with `clip` (the file a clip plays, and its facts), `media.lost` (the files that clips play and the bin does not know: `[{"id","name","kind","duration"}]`; an editor asks it for its own list), and `media.name` with `name` and `taken` (a name every system takes, and that none of `taken` has).
 
-**A GIF** becomes a video (MP4) in the project's folder when nothing shows through it: that has a length, can be trimmed and played slower. The same GIF is one file. With `"kind":"image"`, with see-through parts, or without FFmpeg it stays a picture that goes round and round. Animated WebP and PNG are such pictures too, and so is a Lottie animation: `.lottie`, or a `.json` that is one, which is kept as `.lottie`.
+**A GIF** becomes a video (MP4) in the project's folder when nothing shows through it: that has a length, can be trimmed and played slower. The same GIF is one file. With `"kind":"image"`, with see-through parts, or without FFmpeg it stays a picture that goes round and round. An animated WebP is such a picture too, an animated PNG stands still, and a Lottie animation moves: `.lottie`, or a `.json` that is one, which is kept as `.lottie`.
 
 **A phone's photo** (`.heic`, `.heif`) becomes a JPEG of the same size, the right way up, with what its colours mean (`server/heic.js`): browsers can't show the first. The same photo is one file. It needs FFmpeg.
 

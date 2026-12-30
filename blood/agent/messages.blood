@@ -552,6 +552,15 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
         c.params.set("transform.scaleX", .Number(scale))
         c.params.set("transform.scaleY", .Number(scale))
     }
+    // Where it is and how large, in the words of `transform`: to be sent again after it would be one call more.
+    if !is_sound(c) {
+        for (key, path) in [("scale", "transform.scaleX"), ("scale", "transform.scaleY"), ("x", "transform.positionX"), ("y", "transform.positionY"), ("turn", "transform.rotate")] {
+            let x = feature.number(ask, key)? ?? continue
+            if !(fill is .No) { return feature.refuses("\"fill\" says where the clip is and how large. Leave \"${key}\" out.") }
+            if key == "scale" && !(x > 0.0 && x <= 100.0) { return feature.refuses("\"scale\" is above 0: 1 is as large as fits in the frame, 0.5 half of that.") }
+            c.params.set(path, .Number(x))
+        }
+    }
     // "duration" is the time on the timeline, so a faster clip plays more of its file.
     if rate != 1.0 {
         if !(c.content is .Video(_) | .Sound(_)) { return feature.refuses("\"rate\" is for a video or a sound. Leave it out.") }

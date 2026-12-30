@@ -2300,7 +2300,11 @@ export class Agents {
 		if (files.some(({ id }) => id === media)) return media;
 		const name = media && files.length ? media.slice(media.search(/[^\\/]*$/)).toLowerCase() : "";
 		const named = name ? files.filter((one) => String(one.name).toLowerCase() === name) : [];
-		return named.length === 1 ? named[0].id : media;
+		if (named.length === 1) return named[0].id;
+		// "song-wav" is what somebody makes of "song.wav" who guesses at the id.
+		const plain = (text) => String(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-");
+		const guessed = name && !named.length ? files.filter((one) => plain(one.name) === plain(name)) : [];
+		return guessed.length === 1 ? guessed[0].id : media;
 	}
 
 	/** The file an operation is about: the one `"media"` names, or the one the clip in `"clip"` plays. */

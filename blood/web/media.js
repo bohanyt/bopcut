@@ -29,6 +29,8 @@ export function nearestTo(name, seconds) {
 export const SECOND = 120_000;
 /** A film strip has one small picture for every second of its file. */
 const PICTURES = 1;
+/** Pictures that can move by themselves: they are asked for the moment they are shown at. A PNG hardly ever does, and stands still. */
+const MOVES = /\.(gif|webp|lottie)$/i;
 /** And a 3D model this long. */
 const MODEL = 5;
 
@@ -104,7 +106,7 @@ export const media = {
 		media.changes++;
 	},
 	/** What the film has to know of every file (`openFilm` in bridge.js). */
-	facts: () => [...files].map(([id, { what, width, height, silent }]) => ({ id, width, height, silent, model: what === "model" })),
+	facts: () => [...files].map(([id, { what, width, height, silent, info }]) => ({ id, width, height, silent, moves: what === "image" && MOVES.test(info.name), model: what === "model" })),
 	/** Forgets all files, before another project opens. */
 	clear() {
 		for (const { url, film } of files.values()) {

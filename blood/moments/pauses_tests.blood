@@ -27,7 +27,7 @@ test "how long a pause is, what stays, and which ends go" {
     assert send(mut c, "tighten", with(r#"{"music":["song"],"try":true,"lead":false,"fillers":false,"shortest":1.5}"#, WORDS)).contains("{\"cuts\":1,\"removed\":1.8,")
     assert send(mut c, "tighten", with(r#"{"music":["song"],"try":true,"to":10,"tail":true}"#, WORDS)).ends_with("8.1-10 tail after \"opens.\"")
     assert send(mut c, "tighten", with(r#"{"music":["song"],"try":true,"from":2,"to":5}"#, WORDS)).contains("{\"cuts\":1,")
-    assert send(mut c, "tighten", with(r#"{"music":["song"],"shortest":9,"fillers":false}"#, WORDS)).starts_with("No pause here is as long as 9 s")
+    assert send(mut c, "tighten", with(r#"{"music":["song"],"shortest":9,"fillers":false}"#, WORDS)).starts_with("Nothing changes: it is so already. No pause here is as long as 9 s")
     assert send(mut c, "tighten", with(r#"{"from":30}"#, WORDS)).starts_with("Nothing plays from 30 to 20.")
 }
 

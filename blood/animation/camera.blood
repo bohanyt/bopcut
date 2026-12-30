@@ -251,8 +251,11 @@ priv fn other_piece(s: project.Scene, id: str, at: tempo.Time) -> Option<str> {
     let place = s.find_clip(id) ?? return .None
     let t = s.track_at(place.track) ?? return .None
     // A time that fits when it is counted from the clip may be meant that way.
-    if c.media().is_none() || at < c.end() || at < c.duration { return .None }
-    for x in t.clips { if x.id != id && x.start <= at && at < x.end() && x.media() == c.media() { return .Some(x.id.clone()) } }
+    if at < c.end() || at < c.duration { return .None }
+    let file = c.media() ?? return .None
+    // A picture of it that stands still has the name of the file and its second.
+    let still = "${file}-at-"
+    for x in t.clips { if x.id != id && x.start <= at && at < x.end() && x.media() is .Some(own) && (own == file || own.starts_with(still)) { return .Some(x.id.clone()) } }
     .None
 }
 

@@ -8,7 +8,8 @@ reaction: to a film
 photos: or clips, to a song
 lyrics: the words of a song
 screen: a tutorial
-any: the rest, as a game with your face, zoom, pictures, a flash, slow motion
+game: a stream with your face, told as a joke
+any: the rest, with zoom, pictures, a flash, slow motion
 Changing one: read shows the timeline, do changes it, check says what is wrong.
 do runs "ops" in order and stops at the first refusal, which says what to send. "one":true: one undo takes it all back.
 {"ops":[{"do":"split","clip":"take","at":3},{"do":"delete","clip":"a1","ripple":true}]}
@@ -29,7 +30,19 @@ A short from a recording. In this order, with your names and times:
 9. A time can be a word that is said: {"do":"freeze","clip":"take-1","at":"nobody"}, or {"after":"nobody"}.
 10. check, do what it names.
 11. Another short: {"do":"scenes.new","name":"Short 2","size":"9:16","empty":true,"open":true}, then from 3 on.
-[place] A game with a face in the corner: place.halves, last, after all cuts. More: guide any.
+[place] With your face in a corner: guide game.
+== game
+A short from a stream or a game with your face in a corner. One list in this order, with your names and times:
+1. {"do":"new","name":"Game","shape":"tall"} and media.add for each file.
+2. The story, each part from and to in seconds of the file: {"do":"place","media":"stream","parts":[[30,32],[4,8],[32,36]],"id":"part"}
+3. What is said, in seconds of the file: {"do":"media.words","media":"stream","words":[{"text":"so","start":5.2,"end":5.6},{"text":"easy","start":5.6,"end":6}]}
+4. It stands still after a word: {"do":"freeze","clip":"part-2","at":{"after":"easy"},"duration":1.5}
+5. The game above and your face below, "face" its box in the picture, [left, top, width, height] as shares: {"do":"place.halves","media":"stream","face":[0.75,0.65,0.23,0.3]}
+6. Captions between them: {"do":"text.caption","media":"stream","count":2,"size":14,"y":0} {"do":"text.mark","words":["easy"],"color":"#ff3b30"}
+7. {"do":"text.title","text":"EARLIER","start":2,"duration":1.5}
+8. Then a sound and a picture: {"do":"place","media":"boom","start":{"after":"easy"},"track":"new"} {"do":"place","media":"cat","start":{"after":"easy"},"duration":1,"track":"new","scale":0.4}
+9. Closer to the face: {"do":"animation.zoom","clip":"part-2-face","from":{"after":"easy"},"seconds":1.5}
+10. check.
 == any
 For a video that no other list fits. Send what you need in one list, with your names and times.
 1. {"do":"new","name":"My video","shape":"tall"} and media.add for each file.
@@ -37,7 +50,7 @@ For a video that no other list fits. Send what you need in one list, with your n
 3. Then a part at half speed: {"do":"place","media":"game","from":30,"duration":5,"rate":0.5,"insert":true,"fill":true,"id":"slow"}
 4. A flash where it begins: {"do":"looks.transition","clip":"slow","kind":"flash"}
 5. Closer, and back at 12: {"do":"animation.zoom","clip":"game","from":8,"seconds":4,"amount":150}
-6. A picture in a corner, it pops in and turns: {"do":"place","media":"logo","start":5,"duration":2,"track":"new","id":"logo"} {"do":"transform","clip":"logo","scale":0.25,"turn":10} {"do":"place.align","clip":"logo","to":["right","top"],"within":"safe"} {"do":"animation.animate","clip":"logo","in":"pop"}
+6. A picture in a corner, it pops in and turns: {"do":"place","media":"logo","start":5,"duration":2,"track":"new","scale":0.25,"turn":10,"id":"logo"} {"do":"place.align","clip":"logo","to":["right","top"],"within":"safe"} {"do":"animation.animate","clip":"logo","in":"pop"}
 7. It stands still: {"do":"freeze","clip":"slow","at":18,"duration":1}
 8. {"do":"text.title","text":"3","start":0,"duration":2,"size":14}
 9. When all is right, a copy in another shape: {"do":"scenes.new","name":"Wide","size":"16:9"}
@@ -110,7 +123,7 @@ Makes an empty project and goes on in it. "shape": tall (1080 x 1920), wide (192
 {"do":"new","name":"My short","shape":"tall"}
 == place
 A new clip. A file: "media" (its id), "duration" (or all of it). A text: "text", "duration".
-More: "start", "from" (where in the file), "track" ("new" is one of its own), "id", "rate" (2: double), "insert":true (into main). "parts":[[95,101],[103,121]] for several, from and to. "media":["a","b"]: one by one.
+More: "start", "from" (where in the file), "track" ("new" is one of its own), "id", "rate", "insert":true (into main), "scale", "x", "y". "parts":[[95,101],[103,121]]: several. "media":["a","b"]: one by one.
 "fill":true covers the frame, "fill":"top" a half (bottom, left, right), for two at once.
 A file not in media.list needs "kind" (image, audio), "length", "width", "height".
 {"do":"place","media":"recording","duration":20,"from":95,"length":3600,"id":"take"}

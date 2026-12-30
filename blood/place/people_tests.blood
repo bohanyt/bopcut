@@ -24,7 +24,7 @@ test "a talk is cut where another one begins, and who speaks fills the frame" {
 
 test "a word in between is a clip of its own, but doesn't get the picture" {
     let c = alone()
-    let _ = send(mut c, "people", TALK.replace("\"shortest\":0.5,", ""))
+    assert send(mut c, "people", TALK.replace("\"shortest\":0.5,", "")).contains("Less than 1 s is said in a2, so the picture stays with who spoke before.")
     assert near(number(c, "a2", "transform.positionX"), number(c, "clip", "transform.positionX")) && near(clip(c, "a2").start.to_seconds(), 1.7)
 }
 

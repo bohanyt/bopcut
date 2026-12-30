@@ -37,6 +37,10 @@ test "without a time it is as long as the clip at most, and it starts with it" {
     assert clip(c, "a").start == seconds(0.0) && clip(c, "a").duration == seconds(3.0) && clip(c, "b").duration == seconds(2.0)
     assert send(mut c, "add", r#"{"kind":"circle","on":"take","point":[0.5,0.5],"start":12}"#).starts_with("\"take\" shows from 0 to 10 s, and not at 12")
     assert send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.1,0.1,0.1,0.1],"start":9,"duration":4}"#).contains("stands still")
+    // Counted from the clip it is taken like that, and said.
+    let _ = try c.run("set", [project.Edit.set_clip("s", "cam", .Start(seconds(5.0)))], .Strict)
+    assert send(mut c, "add", r#"{"kind":"circle","on":"cam","point":[0.5,0.5],"start":1,"duration":1,"id":"late"}"#).contains("It was taken from the start of the clip: 6 s.")
+    assert clip(c, "late").start == seconds(6.0)
 }
 
 test "a circle goes around the corners, an underline lies under the thing" {

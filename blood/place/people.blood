@@ -21,7 +21,8 @@ priv fn people(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let s = scene_in(ask, p)?
     let media = animation.field_text(ask, "media")? ?? fail animation.stop("\"media\" is missing: the file in which these people are. ${films_line(s)}")
     let who = people_in(ask)?
-    let turns = turns_of(who, animation.number_in(ask, "shortest", 0.0, 60.0)? ?? 1.0)
+    let shortest = animation.number_in(ask, "shortest", 0.0, 60.0)? ?? 1.0
+    let turns = turns_of(who, shortest)
     let ids: Vec<str> = []
     for c in played_by(s, media) {
         if timeline.is_backwards(c) { fail animation.stop("\"${c.id}\" plays backwards. Turn it around first: place.reverse with \"on\":false.") }
@@ -73,6 +74,9 @@ priv fn people(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     // A picture of the frame's own shape has no room to go from one to the other.
     let is_whole = closer == 1.0 && made.parts.is_empty() && all_lie_alike(made.clips)
     if is_whole { made.notes.push(WHOLE_LINE.clone()) }
+    // A clip is told as of one in which somebody else is seen: that has to be said.
+    let brief: Vec<str> = [x.0.clone() for x in parts if x.1.shown != x.1.who]
+    if !brief.is_empty() { made.notes.push("Less than ${animation.num(shortest)} s is said in ${std.text.join(brief, ", ")}, so the picture stays with who spoke before. For who speaks there too, send it again with \"shortest\":0.") }
     edits.append_move(changes(w, made.clips))
     if is_whole && edits.is_empty() { fail animation.stop("Nothing changes. ${WHOLE_LINE}") }
     let v = feature.Values.new()
