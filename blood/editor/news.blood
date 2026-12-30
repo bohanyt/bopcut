@@ -43,6 +43,8 @@ pub enum News {
     Settings { text: str }
     /// The quality of the preview as the page kept it.
     Quality { name: str }
+    /// The export window turned the background of pictures on or off.
+    Ground { clear: bool }
     /// The key that was pressed for the tool that waits for one, as `shell` writes keys.
     Key { key: str }
     /// A file was dropped at this point of the window. `ticket` names it until it is open. `drop` is the

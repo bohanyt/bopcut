@@ -102,15 +102,17 @@ function canRead(device) {
  * and every picture is there. For a still picture and for an export.
  */
 class Exact {
-	constructor(device, film, { width, height, address, space, photoBytes }) {
+	/** `transparent`: nothing lies behind the clips, not the background of the project either. */
+	constructor(device, film, { width, height, address, space, photoBytes, transparent = false }) {
 		this.film = film;
+		this.isClear = transparent;
 		this.canvas = new OffscreenCanvas(width, height);
 		this.isRead = canRead(device);
 		this.context = this.canvas.getContext(this.isRead ? "webgpu" : "2d");
-		if (this.isRead) this.context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: "opaque" });
+		if (this.isRead) this.context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: transparent ? "premultiplied" : "opaque" });
 		this.sources = new Sources({ address, exact: true, space, photoBytes });
 		this.sources.scale = width / film.width;
-		this.player = new Player(device, { width, height, sources: this.sources });
+		this.player = new Player(device, { width, height, sources: this.sources, transparent });
 		this.sources.player = this.player;
 		this.sources.use(device);
 		this.room = new Room(film.wasm);
@@ -153,8 +155,10 @@ class Exact {
 			const { width, height, data } = await player.drawer.read();
 			this.context.globalCompositeOperation = "source-over";
 			this.context.putImageData(new ImageData(new Uint8ClampedArray(data.buffer, data.byteOffset, width * height * 4), width, height), 0, 0);
-			this.context.globalCompositeOperation = "destination-over";
-			this.context.fillRect(0, 0, width, height);
+			if (!this.isClear) {
+				this.context.globalCompositeOperation = "destination-over";
+				this.context.fillRect(0, 0, width, height);
+			}
 			spent("reading");
 		}
 		return this.canvas;
@@ -469,8 +473,8 @@ export class Show {
 	}
 
 	/** The picture of a second as an ImageBitmap, everything in it exact. `notes`: a list that gets what could not be shown. */
-	async still({ seconds = this.time, width = this.#film.width, height = this.#film.height, film = this.#film, notes = null } = {}) {
-		const exact = new Exact(this.#device, film, { width, height, address: this.#address, space: this.#space, photoBytes: this.#photoBytes });
+	async still({ seconds = this.time, width = this.#film.width, height = this.#film.height, film = this.#film, transparent = false, notes = null } = {}) {
+		const exact = new Exact(this.#device, film, { width, height, transparent, address: this.#address, space: this.#space, photoBytes: this.#photoBytes });
 		try {
 			const picture = await createImageBitmap(await exact.draw(seconds));
 			notes?.push(...exact.sources.notes);

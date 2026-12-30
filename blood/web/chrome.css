@@ -3,13 +3,13 @@
    theme of the interface as variables, see `Theme.vars` in editor/theme.blood: an editor style changes
    them, and nothing here. */
 
-.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #like, #swap, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming {
+.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #like, #swap, #save-it, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming {
 	color: var(--ink);
 	font: 500 var(--text) system-ui, sans-serif;
 	user-select: none;
 }
-:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #like, #swap, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming) button { font: inherit; color: inherit; border: 0; margin: 0; }
-:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #like, #swap, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming) :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
+:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #like, #swap, #save-it, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming) button { font: inherit; color: inherit; border: 0; margin: 0; }
+:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #like, #swap, #save-it, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming) :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
 
 /* The rows, each in the room the interface keeps free for it. */
 :is(.room, #bar, #path)[hidden] { display: none; }
@@ -39,16 +39,16 @@
 }
 
 #bar { gap: var(--gap); padding: 0 var(--edge); background: var(--toolbar); }
-:is(#bar, #details, #dialog, #like, #swap) button {
+:is(#bar, #details, #dialog, #like, #swap, #save-it) button {
 	flex: none;
 	height: var(--control);
 	padding: 0 var(--edge);
 	border-radius: var(--radius);
 	background: var(--button);
 }
-:is(#bar, #details, #dialog, #like, #swap) button:hover { background: var(--button-hover); }
-:is(#bar, #details, #dialog, #like, #swap) button:active { background: var(--button-pressed); }
-:is(#bar, #details, #dialog, #like, #swap) button:is([aria-disabled="true"], :disabled) { opacity: var(--off); background: var(--button); }
+:is(#bar, #details, #dialog, #like, #swap, #save-it) button:hover { background: var(--button-hover); }
+:is(#bar, #details, #dialog, #like, #swap, #save-it) button:active { background: var(--button-pressed); }
+:is(#bar, #details, #dialog, #like, #swap, #save-it) button:is([aria-disabled="true"], :disabled) { opacity: var(--off); background: var(--button); }
 #bar .space { flex: 1; }
 
 /* A button that shows a drawing (signs.js) in place of its words. */
@@ -62,10 +62,10 @@ button.signed {
 	border-radius: var(--radius);
 	background: none;
 }
-:is(#bar, #details, #dialog, #like, #swap) button.signed { padding: 0; background: none; }
+:is(#bar, #details, #dialog, #like, #swap, #save-it) button.signed { padding: 0; background: none; }
 button.signed:hover { background: var(--button-hover); }
 button.signed:active { background: var(--button-pressed); }
-button.signed[aria-disabled="true"], :is(#bar, #details, #dialog, #like, #swap) button.signed[aria-disabled="true"] { opacity: var(--off); background: none; }
+button.signed[aria-disabled="true"], :is(#bar, #details, #dialog, #like, #swap, #save-it) button.signed[aria-disabled="true"] { opacity: var(--off); background: none; }
 svg.sign { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 svg.sign .fill { fill: currentColor; stroke: none; }
 svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
@@ -444,7 +444,7 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose)
 #menu [aria-current="true"] .side { color: var(--ink); }
 
 /* A dialog, in the middle of the window. */
-#dialog, #like, #swap {
+#dialog, #like, #swap, #save-it {
 	box-sizing: border-box;
 	width: var(--dialog-wide);
 	max-width: calc(100vw - 2 * var(--edge));
@@ -454,11 +454,11 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose)
 	border-radius: var(--menu-radius);
 	box-shadow: 0 6px 18px rgb(0 0 0 / 0.4);
 }
-#dialog::backdrop, #like::backdrop, #swap::backdrop { background: rgb(0 0 0 / var(--dim)); }
-:is(#dialog, #like, #swap) form { display: flex; flex-direction: column; gap: var(--edge); margin: 0; }
-:is(#dialog, #like, #swap) h2 { margin: 0; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+#dialog::backdrop, #like::backdrop, #swap::backdrop, #save-it::backdrop { background: rgb(0 0 0 / var(--dim)); }
+:is(#dialog, #like, #swap, #save-it) form { display: flex; flex-direction: column; gap: var(--edge); margin: 0; }
+:is(#dialog, #like, #swap, #save-it) h2 { margin: 0; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 #dialog input { width: 100%; }
-:is(#dialog, #like, #swap) .buttons { display: flex; justify-content: flex-end; gap: var(--gap); }
+:is(#dialog, #like, #swap, #save-it) .buttons { display: flex; justify-content: flex-end; gap: var(--gap); }
 
 /* Which settings of the copied clip are pasted (like.js). */
 #like { width: 240px; }
@@ -468,8 +468,11 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose)
 #like label:hover { background: var(--menu-hover); }
 #like label:has(:disabled) { opacity: var(--off); background: none; }
 #like [type="checkbox"] { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
-#like button.go { background: var(--accent); font-weight: 600; }
-#like button.go:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
+:is(#like, #save-it) button.go { background: var(--accent); font-weight: 600; }
+:is(#like, #save-it) button.go:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
+
+/* When the browser copies no picture (still.js). */
+#save-it p { margin: 0; user-select: text; }
 
 /* The files a clip can show in place of its own (swap.js). */
 #swap { width: 320px; }
