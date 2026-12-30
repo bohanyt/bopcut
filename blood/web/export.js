@@ -11,6 +11,7 @@ import { saveAs } from "./save-as.js";
 import { sign } from "./signs.js";
 import { fileList } from "./wants.js";
 import { pauseCopies } from "./small.js";
+import { clearGround, turnGround } from "./still.js";
 import { say, sizeOf } from "./words.js";
 
 const QUALITIES = { very_high: ["Best", "Terbaik"], high: ["High", "Tinggi"], medium: ["Normal", "Sedang"], low: ["Low", "Rendah"] };
@@ -89,6 +90,11 @@ export function exportDialog(surface, view) {
 	let planning = null;
 	const panel = panelIn(form, surface, ({ does, key, text }) => {
 		if (key === "as") texts.replaceChildren();
+		if (key === "transparent") {
+			turnGround();
+			draw();
+			return;
+		}
 		if (does === "typed") choice[key] = text;
 		else if (key === "skip" || key === "gently") choice[key] = !choice[key];
 		else {
@@ -259,6 +265,10 @@ export function exportDialog(surface, view) {
 		if (plan?.emptyStart)
 			parts.push({ kind: "switch", key: "skip", label: say("Skip the empty start", "Lewati awal yang kosong"), side: choice.skip ? "on" : "" });
 		if (!goesOn) parts.push({ kind: "switch", key: "gently", label: say("Keep my computer usable (up to twice as long)", "Komputer tetap ringan (sampai 2x lebih lama)"), side: choice.gently ? "on" : "" });
+		if (choice.as in PICTURE) {
+			parts.push({ kind: "switch", key: "transparent", label: say("Transparent background", "Latar transparan"), side: clearGround() ? "on" : "" });
+			parts.push({ kind: "button", key: "copyPicture", label: say("Copy picture", "Salin gambar") });
+		}
 		const extras = [
 			[plan?.subtitles, "srt", say("Subtitles (SRT)", "Subtitle (SRT)")],
 			[plan?.subtitles, "vtt", say("Subtitles (VTT)", "Subtitle (VTT)")],
@@ -310,7 +320,7 @@ export function exportDialog(surface, view) {
 		const { text } = await answerOf(name, { ...fields, as });
 		saveAs(new Blob([text], { type }), plan.file.replace(/\.\w+$/, `.${as}`));
 	}
-	const EXTRAS = { srt: () => saveSubtitles("srt", "application/x-subrip"), vtt: () => saveSubtitles("vtt", "text/vtt") };
+	const EXTRAS = { copyPicture: () => view.copyFrame((text) => (line.textContent = text)), srt: () => saveSubtitles("srt", "application/x-subrip"), vtt: () => saveSubtitles("vtt", "text/vtt") };
 
 	const goIn = (scene) => (at) => {
 		shut();

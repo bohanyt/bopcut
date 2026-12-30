@@ -1,0 +1,397 @@
+/// Another file in a clip that is there (`timeline.play_other`): the clip keeps its place, its length and its settings.
+/// What was measured or written for the old file goes with it, and the answer names it.
+namespace place
+
+/// The least share of its own speed at which a short file may fill a clip, as `story` has it for a short video.
+priv const SLOWEST_FIT: f64 = 0.6
+
+/// Settings that say something of the file, besides those that `timeline.forget_file` knows: its beats, which of its
+/// sounds is played, the text it was read from, the other takes of it, and the card it was on.
+priv const OF_THE_FILE: [str; 5] = ["sound.beats", "sound.track", "sound.reads", "voice.takes", "moments.card"]
+
+/// The file that comes in.
+priv struct NewFile { media: str, kind: str, length: Option<tempo.Time>, size: Option<project.Size> }
+
+priv struct Spot { scene: str, clip: str }
+
+/// A video that got the file already, and the sound taken out of it that comes after it.
+priv struct Led { sound: Spot, from: tempo.Time, pace: f64 }
+
+/// What the answer says: a line for each thing to look at, and the few words for a person.
+priv struct Swapped { notes: Vec<str>, en: Vec<str>, id: Vec<str> }
+
+priv fn Swapped.tell(mut w: Swapped, note: str, en: str, id: str) {
+    w.notes.push(note.clone())
+    if !en.is_empty() && !w.en.contains(en) { w.en.push(en.clone()); w.id.push(id.clone()) }
+}
+
+priv fn swap(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, ["media", "file", "from", "fit", "captions", "kind", "length", "width", "height", "name", "was"])?
+    let new = new_file(ask)?
+    let whole = old_file(ask, p)?
+    let how = animation.how_of(ask, p)?
+    let fit = word_in(ask, "fit", ["slow", "short"])?
+    let sent_from = moment_in(ask, "from")?
+    let captions = animation.flag_in(ask, "captions")?
+    let left: Vec<str> = []
+    let spots: Vec<Spot> = if whole is .Some(old) { spots_of(ask, p, old, mut left)? } else { named_spots(ask, p)? }
+    let queue = in_order(p, spots)
+    let led: Vec<Led> = []
+    let after = p.clone()
+    let edits: Vec<project.Edit> = []
+    let names = timeline.Ids.new("w")
+    let said = Swapped { notes: [], en: [], id: [] }
+    let starts: Vec<str> = []
+    for spot in queue {
+        let s = after.scene(spot.scene) ?? continue
+        let c = (s.clip(spot.clip) ?? continue).to_owned()
+        need_fitting(c, new)?
+        let was = c.media() ?? ""
+        let is_other = was != new.media
+        // The sound that was taken out of a video named with it goes on where that video now is.
+        let lead = led.find_index({ x => x.sound.scene == spot.scene && x.sound.clip == spot.clip })
+        let from = if lead is .Some(k) { led[k].from } else if sent_from is .Some(t) { t } else if whole.is_some() && !(c.content is .Image(_)) { timeline.file_part(c).0 } else { tempo.Time.ZERO }
+        if !is_other && sent_from.is_none() && lead.is_none() { continue }
+        let pace = 1.0
+        if new.length is .Some(all) {
+            let room = all.sub(from)
+            if room < how.frame() { fail too_late(c, new, from, all) }
+            let lasts = timeline.lasts_for(how, c, room)
+            if lead is .Some(k) { pace = led[k].pace }
+            if lasts.add(how.frame()) <= c.duration && pace == 1.0 {
+                let share = room.to_seconds() / timeline.played_of(c).to_seconds()
+                if fit == .Some("slow") && share >= SLOWEST_FIT {
+                    pace = share * 0.999
+                    said.tell("\"${c.id}\" plays \"${new.media}\" at ${animation.num(pace)} of its speed, as it is short.", "The new file is short, so it plays slower.", "File barunya pendek, jadi diputar lebih lambat.")
+                } else if fit == .Some("short") && lasts >= how.frame() {
+                    let ripples = timeline.How { ripple: timeline.How.of(p).ripple, ..how }
+                    let less = timeline.trim_end(s, ripples, mut names, [c.id.clone()], lasts.sub(c.duration)) catch { why => fail unswapped(why, s) }
+                    let _ = try after.apply_all(less.clone())
+                    edits.append_move(less)
+                    said.tell("\"${c.id}\" is ${animation.sec(lasts)} s long now, as there is no more of \"${new.media}\".", "The new file is short, so the clip is shorter now.", "File barunya pendek, jadi klipnya lebih pendek sekarang.")
+                } else { fail too_short(c, new, from, all, lasts, share) }
+            }
+        }
+        // Counted before anything changes: the sound plays along with the old file.
+        let sounds = sounds_beside(p, spot)
+        for id in sounds {
+            if !queue.any({ x => x.scene == spot.scene && x.clip == id }) { continue }
+            let scene = p.scene(spot.scene) ?? continue
+            let sound = scene.clip(id) ?? continue
+            let video = scene.clip(spot.clip) ?? continue
+            let later = timeline.file_part(sound).0.sub(timeline.file_part(video).0)
+            led.push(Led { sound: Spot { scene: spot.scene.clone(), clip: id.clone() }, from: from.add(later.scale(pace)).max(tempo.Time.ZERO), pace })
+        }
+        let now = after.scene(spot.scene) ?? continue
+        let content: project.Content = if c.content is .Sound(_) { .Sound(new.media.clone()) } else if new.kind == "image" { .Image(new.media.clone()) } else { .Video(new.media.clone()) }
+        let more = timeline.play_other(now, how, mut names, c.id, timeline.Other { content, length: new.length, from, pace }) catch { why => fail unswapped(why, now) }
+        let _ = try after.apply_all(more.clone())
+        edits.append_move(more)
+        starts.push(animation.sec(from))
+        if !is_other { continue }
+        let settings = own_changes(ask, p, after, spot, c, new, mut said)?
+        let _ = try after.apply_all(settings.clone())
+        edits.append_move(settings)
+        // One file for another everywhere is the same recording made anew: what was said and where things are holds.
+        let gone = beside(after, how, mut names, spot, c, new, whole.is_some(), captions, sounds, queue, mut said)?
+        let _ = try after.apply_all(gone.clone())
+        edits.append_move(gone)
+    }
+    let v = feature.Values.new()
+    animation.put_clips(mut v, [x.clip.clone() for x in queue])
+    v.text("media", new.media)
+    if starts.len() == 1 && new.length.is_some() { v.json("from", starts[0]) }
+    if !left.is_empty() {
+        v.json("locked", list_of(left))
+        said.tell("Locked clips keep the old file.", "Locked clips keep the old file.", "Klip yang dikunci tetap memakai file lama.")
+    }
+    put_notes(mut v, said.notes)
+    if animation.field_text(ask, "lang")? is .Some(lang) && !said.en.is_empty() { v.text("told", std.text.join(if lang == "id" { said.id.clone() } else { said.en.clone() }, " ")) }
+    animation.step(ask, p, "Replace clip", move edits, v)?
+}
+
+/// Why the timeline refuses, with what an agent sends where a person set something.
+priv fn unswapped(why: timeline.Refusal, s: project.Scene) -> animation.Stop {
+    if why is .Persons { clip, fields } { return animation.stop("A person set ${std.text.join(fields, ", ")} on the clip \"${clip}\". Send the same with \"over\":true to change it anyway.") }
+    animation.stopped(why, s)
+}
+
+/// The file under "media". What it is comes with the message: the server knows it, and so does the page.
+priv fn new_file(ask: std.json.DocNode) -> NewFile fails { animation.Stop } {
+    let media = animation.field_text(ask, "media")? ?? ""
+    if media.is_empty() { fail animation.stop("Send \"media\" with the id of the new file, as {\"clip\":\"a1\",\"media\":\"m2\"}: media.list has the ids.") }
+    let kind = animation.field_text(ask, "kind")? ?? fail animation.stop("There is no file \"${media}\". media.list has the ids, and media.add brings a file in by its \"path\".").told("This file isn't in the project. Import it first.", "File ini tidak ada di proyek. Impor dulu.")
+    if kind == "sound" { kind = "audio" }
+    if kind == "model" { fail animation.stop("\"${media}\" is a 3D model, which can't take the place of another file: model.add puts it on the timeline.").told("A 3D model can't replace a clip. Drag it onto the timeline.", "Model 3D tidak bisa menggantikan klip. Seret ke timeline.") }
+    if kind != "video" && kind != "image" && kind != "audio" { fail animation.stop("\"${media}\" is of the kind ${kind}, which no clip shows. Send a video, an image or a sound.").told("Only a video, a picture or a sound can replace a clip.", "Hanya video, gambar, atau suara yang bisa menggantikan klip.") }
+    let length: Option<tempo.Time> = .None
+    if kind != "image" {
+        let x = animation.number_in(ask, "length", 0.0, 1000000.0)? ?? fail animation.stop("How long \"${media}\" is isn't known. Send its \"length\" in seconds along.").told("The length of this file isn't known yet. Wait until it has loaded, then try again.", "Panjang file ini belum diketahui. Tunggu sampai termuat, lalu coba lagi.")
+        length = .Some(tempo.Time.seconds(x))
+    }
+    let size = size_of_file(ask, media)?
+    let width = animation.number_in(ask, "width", 0.0, 1000000.0)? ?? 0.0
+    let height = animation.number_in(ask, "height", 0.0, 1000000.0)? ?? 0.0
+    if size.is_none() && width > 0.0 && height > 0.0 { size = .Some(project.Size { width, height }) }
+    NewFile { media, kind, length, size }
+}
+
+/// The file whose clips all change: under "file", or in place of a clip. None when the message names clips.
+priv fn old_file(ask: std.json.DocNode, p: project.Project) -> Option<str> fails { animation.Stop } {
+    if animation.field_text(ask, "file")? is .Some(file) {
+        if feature.has(ask, "clip") || feature.has(ask, "clips") { fail animation.stop("Send \"clip\" for one clip, or \"file\" for all that show that file, not both.") }
+        if !plays_somewhere(p, file) { fail animation.stop("No clip shows the file \"${file}\". Send a \"clip\", or the id of a file that is on the timeline.") }
+        return .Some(file)
+    }
+    let at = ask.get("clip") ?? return .None
+    let name = at.as_str() ?? return .None
+    for s in p.scenes { if !s.clips_where({ c => c.id == name || c.agent_id == Option.Some(name.clone()) }).is_empty() { return .None } }
+    if plays_somewhere(p, name) { .Some(name.clone()) } else { .None }
+}
+
+priv fn plays_somewhere(p: project.Project, file: str) -> bool { p.scenes.any({ s => !s.clips_where({ c => (c.media() ?? "") == file }).is_empty() }) }
+
+/// Every clip that shows the file, in the whole project or in the "scene" of the message. What goes along with another
+/// clip by itself is not named: the part of a transition, and the face below a game.
+priv fn spots_of(ask: std.json.DocNode, p: project.Project, file: str, mut left: Vec<str>) -> Vec<Spot> fails { animation.Stop } {
+    let only: Option<str> = if feature.has(ask, "scene") { .Some(scene_in(ask, p)?.id.clone()) } else { .None }
+    let out: Vec<Spot> = []
+    for s in p.scenes {
+        if only is .Some(id) && id != s.id { continue }
+        for at in s.clips_where({ c => (c.media() ?? "") == file }) {
+            let c = s.clip_at(at) ?? continue
+            if goes_with_another(s, c.to_owned()) is .Some(_) { continue }
+            if animation.is_locked(s, c.id) { left.push(c.id.clone()) } else { out.push(Spot { scene: s.id.clone(), clip: c.id.clone() }) }
+        }
+    }
+    if out.is_empty() { fail animation.stop("Every clip that shows \"${file}\" is locked, and only a person unlocks one.").told("These clips are locked. Unlock them first.", "Klip-klip ini dikunci. Buka kuncinya dulu.") }
+    out
+}
+
+/// The clips that the message names, none of them locked.
+priv fn named_spots(ask: std.json.DocNode, p: project.Project) -> Vec<Spot> fails { animation.Stop } {
+    let s = scene_in(ask, p)?
+    let out: Vec<Spot> = []
+    for id in animation.free_clips(ask, s)? {
+        let c = s.clip(id) ?? continue
+        if goes_with_another(s, c.to_owned()) is .Some(own) { fail animation.stop("\"${id}\" shows what \"${own}\" shows. Send \"clip\":\"${own}\", and this one goes along.").told("This clip goes along with another one. Replace that one.", "Klip ini ikut klip lain. Ganti klip itu.") }
+        out.push(Spot { scene: s.id.clone(), clip: id.clone() })
+    }
+    out
+}
+
+/// The clip that says which file this one shows.
+priv fn goes_with_another(s: project.Scene, c: project.Clip) -> Option<str> {
+    if c.links.transition_of.is_some() { if c.links.transition_from is .Some(id) { if s.clip(id).is_some() { return .Some(id.clone()) } } }
+    let own = c.params.text(HALF_OF) ?? return .None
+    let first = s.clip(own) ?? return .None
+    if (first.media() ?? "") == (c.media() ?? "") { .Some(own) } else { .None }
+}
+
+/// Videos before sounds, so that what was taken out of one comes after it.
+priv fn in_order(p: project.Project, spots: Vec<Spot>) -> Vec<Spot> {
+    let out: Vec<Spot> = []
+    let later: Vec<Spot> = []
+    for x in spots {
+        let is_sound = if p.scene(x.scene) is .Some(s) { if s.clip(x.clip) is .Some(c) { c.content is .Sound(_) } else { false } } else { false }
+        if is_sound { later.push(x.clone()) } else { out.push(x.clone()) }
+    }
+    out.append_move(later)
+    out
+}
+
+priv fn sounds_beside(p: project.Project, spot: Spot) -> Vec<str> { if p.scene(spot.scene) is .Some(s) { timeline.sounds_of(s, spot.clip) } else { [] } }
+
+/// Refuses a clip that shows no file, and a file of the other sort.
+priv fn need_fitting(c: project.Clip, new: NewFile) fails { animation.Stop } {
+    let is_model = c.params.entries_view().any({ e => e.key.starts_with("model") })
+    if !(c.content is .Video(_) | .Image(_) | .Sound(_)) || is_model {
+        let what = if is_model { "a 3D model" } else { c.content.a_kind() }
+        fail animation.stop("\"${c.id}\" is ${what}, and only a video, an image or a sound shows a file that can be another one. Delete it and place the file there.").told("Only a video, a picture or a sound can be replaced. Select one of those.", "Hanya video, gambar, atau suara yang bisa diganti. Pilih salah satunya.")
+    }
+    if c.content is .Sound(_) {
+        if new.kind == "image" { fail animation.stop("\"${c.id}\" is a sound and \"${new.media}\" is an image, which nobody hears. Send a sound or a video, or the id of a clip in the picture.").told("A picture can't replace a sound. Pick a sound or a video.", "Gambar tidak bisa menggantikan suara. Pilih suara atau video.") }
+        return
+    }
+    if new.kind == "audio" { fail animation.stop("\"${new.media}\" is a sound and \"${c.id}\" is ${c.content.a_kind()}, so nothing would be seen. To hear it there too send {\"do\":\"place\",\"media\":\"${new.media}\",\"start\":${animation.sec(c.start)}}, or send the id of a sound clip.").told("A sound can't replace a picture. Drag it onto a sound track.", "Suara tidak bisa menggantikan gambar. Seret ke trek suara.") }
+}
+
+/// A file that has less than the clip shows, and what works.
+priv fn too_short(c: project.Clip, new: NewFile, from: tempo.Time, all: tempo.Time, lasts: tempo.Time, share: f64) -> animation.Stop {
+    let needs = timeline.played_of(c)
+    let ways: Vec<str> = []
+    if from > tempo.Time.ZERO && all >= needs { ways.push("a \"from\" of ${floored(all.sub(needs))} or less") }
+    if share >= SLOWEST_FIT { ways.push("\"fit\":\"slow\" to play it at ${animation.num(share)} of its speed") }
+    ways.push("\"fit\":\"short\" to end the clip after ${floored(lasts)} s")
+    let left = if from > tempo.Time.ZERO { " from ${animation.sec(from)} s on" } else { "" }
+    animation.stop("\"${new.media}\" has ${floored(all.sub(from))} s${left}, and \"${c.id}\" shows ${animation.sec(needs)} s. Send ${std.text.join(ways, ", or ")}, or a longer file.").told("This file is shorter than the clip. Pick a longer one, or shorten the clip first.", "File ini lebih pendek dari klipnya. Pilih yang lebih panjang, atau pendekkan klipnya dulu.")
+}
+
+priv fn too_late(c: project.Clip, new: NewFile, from: tempo.Time, all: tempo.Time) -> animation.Stop {
+    animation.stop("\"${new.media}\" is ${floored(all)} s long, and \"${c.id}\" would show it from ${animation.sec(from)} s on. Send that \"clip\" with a smaller \"from\", or a longer file.").told("This file ends before the part the clip shows. Pick a longer one.", "File ini habis sebelum bagian yang dipakai klip. Pilih yang lebih panjang.")
+}
+
+/// Seconds that are never more than there are.
+priv fn floored(t: tempo.Time) -> str { animation.num(std.f64.floor(t.to_seconds() * 1000.0) / 1000.0) }
+
+/// What changes on the clip itself with another file: its size where the file has another shape, whether it is heard,
+/// its name, and what was measured on the old one.
+priv fn own_changes(ask: std.json.DocNode, p: project.Project, after: project.Project, spot: Spot, old: project.Clip, new: NewFile, mut said: Swapped) -> Vec<project.Edit> fails { animation.Stop } {
+    let s = after.scene(spot.scene) ?? return []
+    let now = (s.clip(spot.clip) ?? return []).to_owned()
+    let c = now.clone()
+    let left = project.Params.new()
+    let lost: Vec<str> = []
+    for e in c.params.entries_view() { if OF_THE_FILE.any({ key => key == e.key }) { if e.key == "sound.beats" { lost.push("its beats (sound.beats)") } } else { left.set(e.key, e.value.clone()) } }
+    c.params = move left
+    if old.params.entries_view().any({ e => e.key.starts_with("cutout.") }) { lost.push("its cutout (cutout.make)") }
+    if !steadied(old).is_empty() { lost.push("its steadying (place.stabilize)") }
+    if !lost.is_empty() { said.tell("\"${c.id}\" lost ${std.text.join(lost, " and ")}, made for the old file. Send that again for the new one.", "What was measured on the old file is gone: do the cutout, the steadying or the beats again.", "Yang diukur dari file lama hilang: ulangi potong latar, stabilisasi, atau ketukannya.") }
+    if animation.field_text(ask, "name")? is .Some(name) { if !name.is_empty() && (c.name.is_empty() || Option.Some(c.name.clone()) == animation.field_text(ask, "was")?) { c.name = name.clone() } } else if c.name == (old.media() ?? "") { c.name = new.media.clone() }
+    if old.content is .Image(_) && new.kind == "video" && c.params.flag("muted").is_none() {
+        c.params.set("muted", .Flag(true))
+        said.tell("\"${c.id}\" was an image, so the video plays without its sound. sound.set with \"muted\":false lets it be heard.", "The video plays without its sound. Turn it on in Sound.", "Videonya diputar tanpa suara. Nyalakan di Suara.")
+    }
+    // So that a video that comes back is heard again.
+    if old.content is .Video(_) && new.kind == "image" && old.source_audio && c.params.flag("muted").is_none() { c.params.set("muted", .Flag(false)) }
+    if animation.is_shown(c) {
+        let was = size_of_file(ask, old.media() ?? "")?
+        if was is .Some(one) && new.size is .Some(two) {
+            c = resized(c, one, two, s.canvas ?? p.settings.canvas, s.is_3d())
+        } else { said.tell("How large both files are isn't known here, so the size of \"${c.id}\" stayed: look at it.", "", "") }
+    }
+    edits_to(s, [c])
+}
+
+/// The clip with a picture of another shape. One that covered the frame or a half of it covers it again, and a smaller
+/// one is as large as before, counted by its area: back with the old file everything is as it was.
+priv fn resized(c: project.Clip, was: project.Size, now: project.Size, canvas: project.Size, is_3d: bool) -> project.Clip {
+    let one = picture.fitted(was, canvas) ?? return c.clone()
+    let two = picture.fitted(now, canvas) ?? return c.clone()
+    if picture.box_of(c).is_some() || (abs(one.width - two.width) < 0.5 && abs(one.height - two.height) < 0.5) { return c.clone() }
+    if c.animations.any({ a => a.path.starts_with("transform.scale") && a.channels is .One(channel) && channel.follow.is_some() }) { return c.clone() }
+    let part = held_part(c, was, canvas)
+    let middle: (f64, f64) = (0.5, 0.5)
+    if part != .Whole {
+        let made = cover_part(c, now, canvas, part, middle) catch { _why => return c.clone() }
+        return made.clip.clone()
+    }
+    if is_3d || c.links.attached.is_some() || !covers_frame(c, one, canvas) {
+        let start = way_at(timeline.stilled(c), 0.0)
+        // As large as the frame lets it be is how a file comes in.
+        if abs(abs(start.scale_x) - 1.0) < 0.001 && abs(abs(start.scale_y) - 1.0) < 0.001 { return c.clone() }
+        return scaled(c, std.f64.sqrt(one.width * one.height / (two.width * two.height)))
+    }
+    let times = cover_scale(two, canvas) / cover_scale(one, canvas)
+    let out = scaled(c, times)
+    if covers_frame(out, two, canvas) { return out }
+    let is_turned = (c.params.number("transform.rotate") ?? 0.0) != 0.0 || c.animations.any({ a => a.path == "transform.rotate" })
+    if !is_turned {
+        // It stood off the middle, or a pan goes over the edge of the narrower picture.
+        let made = try cover_part(c, now, canvas, .Whole, middle)
+        if made is .Ok(x) { return x.clip.clone() }
+    }
+    for _ in 0..40 {
+        times *= 1.05
+        let larger = scaled(c, times)
+        if covers_frame(larger, two, canvas) { return larger }
+    }
+    out
+}
+
+/// The least size at which a picture covers the frame.
+priv fn cover_scale(size: project.Size, canvas: project.Size) -> f64 { std.f64.max(canvas.width / size.width, canvas.height / size.height) }
+
+/// The clip so many times larger, at every moment.
+priv fn scaled(c: project.Clip, times: f64) -> project.Clip {
+    let out = c.clone()
+    let paths: Vec<str> = ["transform.scaleX", "transform.scaleY"]
+    for path in paths {
+        out.params.set(path, .Number(tidied((out.params.number(path) ?? 1.0) * times)))
+        for a in mut out.animations { if a.path == path { change_values(mut a, times, 0.0) } }
+    }
+    out
+}
+
+/// Whether the picture, `size` large at scale 1, reaches over all four corners of the frame at every moment.
+priv fn covers_frame(c: project.Clip, size: project.Size, canvas: project.Size) -> bool {
+    let still = timeline.stilled(c)
+    for t in way_times(still) {
+        let at = way_at(still, t)
+        let turn = picture.number_of(still.animations, "transform.rotate", t, c.params.number("transform.rotate") ?? 0.0)
+        let (sin, cos) = std.f64.sin_cos(turn * std.f64.PI / 180.0)
+        let (wide, tall) = (size.width * abs(at.scale_x) / 2.0 + 1.0, size.height * abs(at.scale_y) / 2.0 + 1.0)
+        for (sx, sy) in [(-0.5f64, -0.5f64), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+            let (dx, dy) = (sx * canvas.width - at.x, sy * canvas.height - at.y)
+            if abs(dx * cos + dy * sin) > wide || abs(dy * cos - dx * sin) > tall { return false }
+        }
+    }
+    true
+}
+
+/// What stands beside the clip and was made for the old file: its captions, and clips that stay by a point of its picture.
+priv fn beside(after: project.Project, how: timeline.How, mut names: timeline.Ids, spot: Spot, old: project.Clip, new: NewFile, is_file: bool, captions: Option<bool>, sounds: Vec<str>, queue: Vec<Spot>, mut said: Swapped) -> Vec<project.Edit> fails { animation.Stop } {
+    let trial = after.clone()
+    let out: Vec<project.Edit> = []
+    let s = after.scene(spot.scene) ?? return out
+    let id = spot.clip.clone()
+    // Its own sound is a clip that nobody named: it goes on with the old file, and so do the words.
+    let old_sounds: Vec<str> = [x.clone() for x in sounds if !queue.any({ q => q.scene == spot.scene && q.clip == x })]
+    if !old_sounds.is_empty() { said.tell("The sound of the old file is a clip of its own and goes on: ${std.text.join(old_sounds, ", ")}. Name it in \"clips\" too when it is to change.", "The old sound goes on: it is a clip of its own.", "Suara lamanya tetap jalan: itu klip sendiri.") }
+    let words: Vec<str> = []
+    let kept: Vec<str> = []
+    for at in s.clips_where({ c => c.links.caption_of == Option.Some(id.clone()) }) {
+        let c = s.clip_at(at) ?? continue
+        let is_theirs = how.by == .Agent && !how.over && timeline.is_kept(c)
+        if animation.is_locked(s, c.id) || is_theirs { kept.push(c.id.clone()) } else { words.push(c.id.clone()) }
+    }
+    if !words.is_empty() || !kept.is_empty() {
+        let stay = captions ?? (is_file || !old_sounds.is_empty())
+        if stay {
+            if captions.is_none() && is_file { said.tell("The captions of \"${id}\" stayed, as for the same recording made anew. If something else is said now, send \"captions\":false with the clip, and text.caption.", "The captions stayed. Make them again if something else is said now.", "Caption tetap ada. Buat ulang kalau yang diucapkan sekarang berbeda.") }
+        } else {
+            if !words.is_empty() {
+                let less = timeline.delete(s, how, mut names, words.clone()) catch { why => fail animation.stopped(why, s) }
+                let _ = try trial.apply_all(less.clone())
+                out.append_move(less)
+                let again = if new.kind == "image" { "" } else { " Send text.caption with \"clip\":\"${id}\" for new ones." }
+                said.tell("The captions of \"${id}\" said what the old file says, so they are gone (${words.len()}).${again}", "Its captions are gone: they said what the old file says.", "Caption-nya dihapus: isinya ucapan dari file lama.")
+            }
+            if !kept.is_empty() { said.tell("These captions are locked or changed by a person, so they stayed, with the words of the old file: ${std.text.join(kept, ", ")}.", "Locked captions stayed, with the words of the old file.", "Caption yang dikunci tetap ada, dengan ucapan dari file lama.") }
+        }
+    }
+    if old.content is .Sound(_) || is_file { return out }
+    let loose: Vec<str> = []
+    for at in s.clips_where({ c => stays_by(c, id) }) {
+        let c = s.clip_at(at) ?? continue
+        if animation.is_locked(s, c.id) { continue }
+        let here = trial.scene(spot.scene) ?? continue
+        let let_go = timeline.detach_at(here, c.id, c.start.max(old.start)) catch { why => fail animation.stopped(why, here) }
+        loose.push(c.id.clone())
+        let _ = try trial.apply_all(let_go.clone())
+        out.append_move(let_go)
+    }
+    if !loose.is_empty() { said.tell("Stood by a point of the old picture and stand still now: ${std.text.join(loose, ", ")}. Send place.follow or place.put for the new one.", "What followed the old picture stands still now.", "Yang mengikuti gambar lama sekarang diam.") }
+    if old.masks.len() > (if crop_of(old).is_some() { 1u64 } else { 0u64 }) { said.tell("The mask on \"${id}\" was drawn over the old picture and stayed: look whether it fits.", "The mask stayed. Check whether it fits the new picture.", "Mask-nya tetap ada. Cek apa masih pas.") }
+    if old.animations.any({ a => a.path.starts_with("transform.position") && moves(a) }) { said.tell("The keyframes for the place of \"${id}\" stayed. If they followed a face of the old picture, send place.face again.", "Its movement stayed. If it followed a face, follow it again.", "Gerakannya tetap ada. Kalau tadi mengikuti muka, ikuti lagi.") }
+    if !s.clips_where({ c => c.params.text(HALF_OF) == Option.Some(id.clone()) }).is_empty() { said.tell("The other half shows the new file too, with the box of the old face. Send place.halves with \"clips\":[\"${id}\"] and the new \"face\".", "The other half shows the new file too. Draw the box of the face again.", "Separuh lainnya ikut file baru. Gambar ulang kotak mukanya.") }
+    out
+}
+
+/// Whether the clip stands by a point of the picture of the clip `id`.
+priv fn stays_by(c: project.Clip, id: str) -> bool { if c.links.attached is .Some(a) { a.offset.is_some() && a.to.contains(id) } else { false } }
+
+/// A person picked a file for a clip: "Replace…" in its menu, or a file let go over it with Alt. `value` says what the file
+/// is, as JSON. One that is too short makes the clip shorter: nobody can be asked in the middle of it.
+priv fn file_picked(ask: std.json.DocNode, p: project.Project, s: project.Scene, id: str, value: str) -> feature.Reply fails { animation.Stop } {
+    let given = std.json.Doc.parse(value) catch { _bad => return .Unknown }
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    v.text("clip", id)
+    v.text("fit", "short")
+    v.text("lang", animation.field_text(ask, "lang")? ?? "en")
+    for key in ["media", "kind", "length", "width", "height", "name", "was"] { if given.root().get(key) is .Some(x) { v.json(key, std.text.from_utf8_lossy(x.raw_bytes())) } }
+    for key in ["files", "sizes"] { if ask.get(key) is .Some(x) { v.json(key, std.text.from_utf8_lossy(x.raw_bytes())) } }
+    let doc = std.json.Doc.parse(animation.as_person(v)) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
+    swap(doc.root(), p)?
+}

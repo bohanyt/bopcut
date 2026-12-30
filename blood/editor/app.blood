@@ -205,6 +205,8 @@ pub struct Editor {
     pub widths: Widths = Widths.none()
     pub menu: Option<Menu> = .None
     pub quality: Sharpness = .Automatic
+    /// Whether pictures of the film are saved and copied without its background. The page has it as well (`web/still.js`).
+    pub clear_ground: bool = false
     pub dialog: Option<Dialog> = .None
     /// What the page lays out, as JSON (`Laid`); `laid_rev` goes up when that changes.
     pub laid: str = ""
@@ -371,8 +373,10 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .MenuIn { clips, x, y } => s.menu_in_picture(clips, x, y)
         .Known { field, json } => s.learn(field, json)
         .Tile { feature, key, x, y } => s.panel_drop(feature, key, x, y)
+        .Swap { clip, x, y, file } => s.swap_in(clip, x, y, file)
         .Note { text } => s.note = move text
         .Settings { text } => s.settle_in(shell.read_settings(text))
+        .Ground { clear } => s.clear_ground = clear
         .Quality { name } => { for of in SHARPNESSES { if of.key() == name { s.quality = of } } }
         .Key { key } => s.take_key(key)
         .Dropped { ticket, name, x, y, drop } => s.wait_for(ticket, move name, x, y, drop)

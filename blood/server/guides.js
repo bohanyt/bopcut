@@ -42,7 +42,7 @@ const named = (topic) => String(topic ?? "").trim().toLowerCase().replace(/^agen
 /** Whole videos as lists to copy: the first lines of `agent` name them with what each is for. */
 const LISTS = new Set(["short", "talk", "script", "photos", "screen", "reaction"]);
 /** What is asked for under another name: all of a story is in its list, and a color is most often one of words. */
-const SAME_AS = new Map([["story", "script"], ["color", "text.style"], ["colour", "text.style"], ["style", "text.style"], ["font", "text.style"]]);
+const SAME_AS = new Map([["story", "script"], ["color", "text.style"], ["colour", "text.style"], ["style", "text.style"], ["font", "text.style"], ["swap", "place.swap"], ["replace", "place.swap"]]);
 /** The four calls, for who asks for a guide on one. */
 const CALLS = new Map([
 	["read", 'read is a call, no operation (over HTTP: GET /agent/read). It answers the timeline as it is now: each track with its clips, their ids, times, place and settings. {"scene":"ID"} reads another cut than the open one.'],

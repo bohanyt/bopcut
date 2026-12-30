@@ -1,6 +1,6 @@
 /// Which settings of a clip a person changed, so that an agent leaves them alone. Only clips that an agent named
 /// have such marks, in `Clip.human_fields`: `start`, `duration`, `trimStart`, `track`, `retime`, `angle`,
-/// `caption` (text and word times), `params.<key>` and `keyframes.<path>`. Effects, masks, names and switches
+/// `caption` (text and word times), `media` (another file), `params.<key>` and `keyframes.<path>`. Effects, masks, names and switches
 /// have none.
 namespace timeline
 
@@ -104,6 +104,7 @@ priv fn field_of(c: project.Clip, change: project.ClipChange) -> str {
         .Retime(_) => "retime",
         .Content(.Text(_)) => "caption",
         .Content(.Compound { .. }) => "angle",
+        .Content(.Video(_) | .Image(_) | .Sound(_)) => "media",
         .Param(x) => if x.key == "content" && c.content is .Text(.Some(_)) { "caption" } else { mark_of("params", x.key) },
         .Animation(x) => if x.path.starts_with("effects.") || x.path.starts_with("masks.") { "" } else { mark_of("keyframes", x.path) },
         _ => "",
@@ -168,6 +169,7 @@ priv fn changed_fields(s: project.Scene, w: Work, i: u64, from: u64) -> Vec<str>
     if p.row != p.was { fields.push("track") }
     if !same_pace(now.retime, old.retime) { fields.push("retime") }
     if now.content is .Compound { .. } && !same_content(now.content, old.content) { fields.push("angle") }
+    if now.media() != old.media() { fields.push("media") }
     fields
 }
 

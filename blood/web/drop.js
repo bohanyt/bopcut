@@ -7,6 +7,7 @@ import { bringPicture, openLinks } from "./links.js";
 import { isForServer, isTable } from "./open-file.js";
 import { TILE } from "./panel.js";
 import { positionIn } from "./pointer.js";
+import { swapFor } from "./swap.js";
 import { cannotOpen, isProjectFile, isShared, openProjectFile, takeIn } from "./projects.js";
 import { isSubtitles } from "./subtitle-file.js";
 
@@ -29,7 +30,7 @@ export function acceptDrops(surface) {
 		if (!ready()) return;
 		const tile = event.dataTransfer.getData(TILE);
 		if (tile) {
-			if (isOn(surface, event)) putTile(JSON.parse(tile), positionIn(surface, event));
+			if (isOn(surface, event)) putTile(JSON.parse(tile), positionIn(surface, event), event.altKey);
 			return;
 		}
 		const { files = [], picture, instead, link } = draggedIn(event.dataTransfer);
@@ -66,9 +67,10 @@ export function acceptDrops(surface) {
 	});
 }
 
-/** A tile of a panel was let go over the timeline. */
-function putTile({ feature, key }, [x, y]) {
-	if (feature === "media") placeFile(key, x, y);
+/** A tile of a panel was let go over the timeline. A file with Alt held goes into the clip under it, in place of its own. */
+function putTile({ feature, key }, [x, y], isSwap) {
+	if (feature === "media" && isSwap) swapFor({ x, y }, key);
+	else if (feature === "media") placeFile(key, x, y);
 	else send({ kind: "tile", feature, key, x, y });
 }
 

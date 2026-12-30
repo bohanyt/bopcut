@@ -25,7 +25,10 @@ pub enum Command {
     Leaders, GoWith
     /// What a person changed on the selected clips is free for agents again.
     Release
-    Reverse, FollowFace, Rename, Delete
+    Reverse
+    /// Another file in the clip, which the page asks for.
+    Swap
+    FollowFace, Rename, Delete
     /// The row of the cameras of a multicam clip.
     Angles
     /// Whether dragged clips stick to what is near, and to the words of a track; whether the main track closes its gaps.
@@ -53,7 +56,9 @@ pub enum Command {
     Shortcuts, OtherLanguage, NewProject, OpenFile, SaveFile, Projects, Versions, SmallCopies, Rules, Storage, Export
     /// How sharp the preview is, and the picture under the playhead as a file.
     Quality { of: Sharpness }
-    SaveFrame
+    SaveFrame, CopyFrame
+    /// Saved and copied pictures have no background, or have it again.
+    ClearGround
     /// Records a voice: opens the microphone, starts, stops.
     Record
     /// The list of the edits that wait for the person, and the answer to the one whose note is selected.
@@ -75,6 +80,8 @@ priv fn Editor.view_items(s: Editor) -> Vec<Item> {
     let out: Vec<Item> = []
     for of in SHARPNESSES { out.push(Item { key: "quality ${of.key()}", label: s.t(of.name()), side: if of == s.quality { "now" } else { "" }, does: .Quality { of } }) }
     out.push(Item { key: "frame", label: s.t("Save frame"), on: s.length > 0, does: .SaveFrame })
+    out.push(Item { key: "copy", label: s.t("Copy picture"), on: s.length > 0, does: .CopyFrame })
+    out.push(Item { key: "ground", label: s.t("Transparent background"), side: if s.clear_ground { "now" } else { "" }, does: .ClearGround })
     out.push(Item { key: "small", label: s.t("Small copies"), does: .SmallCopies })
     out
 }
@@ -119,6 +126,7 @@ priv fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     if c.content is .Text(_) && !(c.params.text("content") ?? "").trim().is_empty() { out.push(Item { key: "aloud", label: "Read aloud", does: .Aloud }) }
     if has_speed(c.content) { out.push(Item { key: "speed", label: "Speed", side: speed_name(c), does: .Speeds }) }
     if c.content is .Video(_) | .Sound(_) { out.push(Item { key: "reverse", label: "Reverse", does: .Reverse }) }
+    if can_swap(c) { out.push(Item { key: "swap", label: "Replace…", does: .Swap }) }
     // The captions fill their track, so its own menu is hard to hit.
     if captioned(c) { out.push(s.words_item(s.track_id(id))) }
     if s.can_be_template() { out.push(Item { key: "template", label: "Save as template…", does: .SaveTemplate }) }
@@ -321,6 +329,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         }
         .Speed { rate } => s.set_speed(clip, rate)
         .Reverse => s.turn_around(clip)
+        .Swap => s.ask_swap(clip)
         .FollowFace => s.follow_face(clip)
         .Release => { let edits = s.kept(); let _ = s.run(RELEASE, move edits) }
         .Rename => { s.pick(clip, false); s.open_drawer(.Settings); s.ask_focus("name $clip") }
@@ -379,6 +388,8 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Storage => s.ask_page("storage")
         .Quality { of } => { s.quality = of; s.ask_page("quality ${of.key()}") }
         .SaveFrame => s.ask_page("frame")
+        .CopyFrame => s.ask_page("copyFrame")
+        .ClearGround => { s.clear_ground = !s.clear_ground; s.ask_page("ground ${if s.clear_ground { "clear" } else { "full" }}") }
         .Waiting => s.ask_page("waiting")
         .Answer { keep } => {
             let note = s.noted.clone() ?? return

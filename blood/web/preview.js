@@ -6,6 +6,7 @@ import { keepQuality, onFrame, plays, report, send, wake } from "./bridge.js";
 import { media, SECOND } from "./media.js";
 import { Player } from "./player.js";
 import { sendQuick } from "./quick.js";
+import { clearGround, copyPicture, savePicture } from "./still.js";
 import { say } from "./words.js";
 
 const SLOT = 1;
@@ -59,6 +60,12 @@ export function addPreview(surface) {
 		view.pause();
 		send({ kind: "pause" });
 	});
+	const note = (text) => send({ kind: "note", text });
+	/** The picture at the playhead, as `still.js` takes it. */
+	const png = async () => {
+		if (!view.draws) throw Error(view.gone || say(...(missing ?? ["The preview is still starting.", "Pratinjau masih disiapkan."])));
+		return view.png(clearGround());
+	};
 	return {
 		/** Missing while the files are played as they are. */
 		get export() {
@@ -87,10 +94,17 @@ export function addPreview(surface) {
 		},
 		async saveFrame() {
 			try {
-				if (!view.draws) throw Error(this.missing);
-				send({ kind: "note", text: await view.saveFrame() });
+				note(savePicture(await png()));
 			} catch (error) {
-				send({ kind: "note", text: error.message });
+				note(error.message);
+			}
+		},
+		/** Puts the picture at the playhead into the clipboard. */
+		async copyFrame(tell = note) {
+			try {
+				tell(await copyPicture(png()));
+			} catch (error) {
+				tell(error.message);
 			}
 		},
 		textSizes: (clips) => view.textSizes?.(clips) ?? {},

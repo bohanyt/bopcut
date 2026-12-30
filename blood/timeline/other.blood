@@ -1,0 +1,93 @@
+/// Another file in a clip that is there. The clip keeps where it is, how long it is, how fast it plays, its settings,
+/// its keys and its transitions.
+namespace timeline
+
+/// The file that a clip is to show, and which part of it.
+pub struct Other {
+    /// `.Video` or `.Image` for what is seen, `.Sound` for what is heard: the clip stays on its track.
+    pub content: project.Content
+    /// How long the file is. A picture has no length.
+    pub length: Option<tempo.Time> = .None
+    /// Where in the file its part begins. A clip that goes backwards ends there.
+    pub from: tempo.Time = tempo.Time.ZERO
+    /// How much of the new file goes into the clip, for as much of the old one: 1 at the same speed.
+    pub pace: f64 = 1.0
+}
+
+/// How much of a file goes into the clip at its speed.
+pub fn played_of(c: project.Clip) -> tempo.Time {
+    if c.content is .Image(_) { return c.duration }
+    let (from, to) = file_part(c)
+    to.sub(from)
+}
+
+/// How long the clip lasts with only `room` of a file for it, at its speed and in whole frames.
+pub fn lasts_for(how: How, c: project.Clip, room: tempo.Time) -> tempo.Time {
+    let exact = if c.content is .Image(_) { room } else { Speed.of(c.retime).time_between(c.trim_start, c.trim_start.add(room)) }
+    // A tick is lost where a speed is counted there and back.
+    how.fps.grid().floor(exact.add(tempo.Time.TICK).add(tempo.Time.TICK))
+}
+
+/// The sounds that were taken out of a video and still play along with it.
+pub fn sounds_of(s: project.Scene, video: str) -> Vec<str> {
+    let w = work_on(s)
+    let out: Vec<str> = []
+    let .Some(j) = find_piece(s, w, video) else { return out }
+    for i in 0..w.old { if i != j && sounds_for(s, w, i, j) { out.push(w.pieces[i].id.clone()) } }
+    out
+}
+
+/// Lets a clip show another file, or another part of its own. A speed and playing backwards are settings of the clip
+/// and stay. A transition out of it goes on with the new file. The sound that was taken out of it keeps its own.
+/// Captions stay where they are when the file is another one: they know nothing of its words.
+pub fn play_other(s: project.Scene, how: How, mut ids: Ids, clip: str, to: Other) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    let i = pick(s, w, [clip.clone()])?[0]
+    let old = old_clip(s, w, i).to_owned()
+    if !(old.content is .Video(_) | .Image(_) | .Sound(_)) { fail .NoVideo }
+    let shown = old.clone()
+    shown.content = to.content.clone()
+    let is_other = shown.media() != old.media()
+    let trim_start = tempo.Time.ZERO
+    let trim_end = tempo.Time.ZERO
+    let retime: Option<project.Retime> = .None
+    let back: Option<tempo.Time> = .None
+    if to.length is .Some(all) {
+        let till = to.from.add(played_of(old).scale(to.pace))
+        let after = all.sub(till).max(tempo.Time.ZERO)
+        if is_backwards(old) {
+            trim_start = after
+            trim_end = to.from
+            back = .Some(all)
+        } else {
+            trim_start = to.from
+            trim_end = after
+        }
+        retime = moved_speed(old.retime, old.trim_start, trim_start, to.pace)
+    }
+    w.pieces[i].trim_start = trim_start
+    w.pieces[i].trim_end = trim_end
+    w.pieces[i].touched = true
+    w.pieces[i].asked = true
+    change(s, mut w, i) { mut c =>
+        if is_other { forget_file(mut c) }
+        c.content = to.content.clone()
+        c.source_duration = to.length
+        c.retime = retime.clone()
+        set_back(mut c, back)
+    }
+    if is_other { for j in 0..w.old { if old_clip(s, w, j).links.caption_of is .Some(id) && id == clip { w.pieces[j].touched = true } } }
+    finish(s, how, mut ids, move w)?
+}
+
+/// The speed of a clip whose part began at `from` in its file and begins at `to` in the next one. Where its last part
+/// was to end was a moment of the old file.
+priv fn moved_speed(r: Option<project.Retime>, from: tempo.Time, to: tempo.Time, pace: f64) -> Option<project.Retime> {
+    if r.is_none() && pace == 1.0 { return .None }
+    let was = r.clone() ?? project.Retime { rate: 1.0 }
+    let points: Vec<project.SpeedPoint> = []
+    for x in was.points { points.push(project.SpeedPoint { time: to.add(x.time.sub(from).scale(pace)), rate: x.rate * pace, ..x.clone() }) }
+    let new = project.Retime { rate: was.rate * pace, points, ends: .None, ..was.clone() }
+    if pace == 1.0 { return .Some(new) }
+    stored_speed(new)
+}

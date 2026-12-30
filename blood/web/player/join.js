@@ -46,6 +46,7 @@ export class Join {
 	/** What the last frame named and nobody could give: sources, and frames that are a 3D space. */
 	left = { sources: 0, spaces: 0 };
 	#sources;
+	#isClear;
 	#of = new WeakMap();
 	/** The frame of the reader whose layers are joined now. */
 	#within = null;
@@ -68,8 +69,10 @@ export class Join {
 	 *                    is kept of it, of one moment; `mask` null when it cannot be read; nothing while they are not there
 	 *   lut(mediaId)     is told each colour table an effect names
 	 */
-	constructor(sources = {}) {
+	/** `isClear`: the frame itself gets no background. One inside it, of a compound clip, keeps its own. */
+	constructor(sources = {}, isClear = false) {
 		this.#sources = sources;
+		this.#isClear = isClear;
 	}
 
 	/** The frame for the drawer of a frame the reader answered. It holds until the next call. */
@@ -78,7 +81,9 @@ export class Join {
 		this.left.sources = 0;
 		this.left.spaces = 0;
 		this.#sources.begin?.();
-		return this.#frame(read, null);
+		const frame = this.#frame(read, null);
+		if (this.#isClear) frame.background = null;
+		return frame;
 	}
 
 	/** One layer of the reader for the drawer, by itself: `within` is the frame it stands in. Nothing without a picture. */

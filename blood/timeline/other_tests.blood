@@ -1,0 +1,54 @@
+/// Another file in a clip that is there.
+namespace timeline
+
+priv fn other(file: str, from: f64, length: f64) -> Other { Other { content: .Video(file.clone()), length: .Some(sec(length)), from: sec(from) } }
+
+test "a clip plays another file where it was, and its neighbours stay" {
+    let s = scene_of("text t: w 0-1\nmain m: a 0-2, b 2-5 +3, c 5-6")
+    let out = after(s, play_other(s, steady(), mut fresh(), "b", other("new", 1.0, 8.0))?)?
+    assert look(out) == "text t: w 0-1\nmain m: a 0-2, b 2-5 +1, c 5-6"
+    let b = out.tracks.main.clips[1].clone()
+    assert b.media() == Option.Some("new") && b.trim_end == sec(4.0) && b.source_duration == .Some(sec(8.0)) && b.retime.is_none()
+}
+
+test "a ramp and playing backwards are the clip's own, and go on in another file" {
+    let s = scene_of("main m: a 0-4 +6")
+    s.tracks.main.clips[0].retime = .Some(project.Retime { points: [project.SpeedPoint { time: sec(8.0), rate: 1.0 }] })
+    let one = after(s, play_other(s, steady(), mut fresh(), "a", other("new", 1.0, 12.0))?)?
+    assert one.tracks.main.clips[0].retime is .Some(r) && r.points[0].time == sec(3.0) && one.tracks.main.clips[0].duration == sec(4.0)
+    // Backwards: `from` is where it ends.
+    let t = scene_of("main m: a 0-4 +6")
+    let back = after(t, turn_around(t, steady(), mut fresh(), "a")?)?
+    let two = after(back, play_other(back, steady(), mut fresh(), "a", other("new", 1.0, 12.0))?)?
+    let a = two.tracks.main.clips[0].clone()
+    assert back_of(a) == .Some(sec(12.0)) && file_time(a, a.start) == sec(5.0) && file_time(a, a.end()) == sec(1.0)
+}
+
+test "a transition out of the clip goes on with the new file" {
+    let s = faded()
+    let out = after(s, play_other(s, steady(), mut fresh(), "a", other("new", 1.0, 12.0))?)?
+    let x = out.tracks.overlay[0].clips[0].clone()
+    assert look(out) == "video v: x 4-5 +5\nmain m: a 0-4 +1, b 4-8" && x.media() == Option.Some("new") && x.source_duration == .Some(sec(12.0)) && x.trim_end == sec(6.0)
+    // A picture has no part of a file, and one more file after it is a video again.
+    let still = after(out, play_other(out, steady(), mut fresh(), "a", Other { content: .Image("photo") })?)?
+    let y = still.tracks.overlay[0].clips[0].clone()
+    assert y.content is .Image(_) && y.media() == Option.Some("photo") && y.trim_start == sec(0.0) && y.source_duration.is_none() && y.duration == sec(1.0)
+    let again = after(still, play_other(still, steady(), mut fresh(), "a", other("media-a", 0.0, 20.0))?)?
+    assert look(again) == look(s) && again.tracks.overlay[0].clips[0].media() == Option.Some("media-a")
+}
+
+test "a twin shows the new file too, with its own keys where they were" {
+    let s = paired()
+    s.tracks.overlay[0].clips[1].animations = [moving("opacity", [(0.0, 0.0), (1.0, 1.0)])]
+    let out = along(s, play_other(s, steady(), mut fresh(), "b", other("new", 1.0, 12.0))?)
+    let fb = out.tracks.overlay[0].clips[1].clone()
+    assert fb.media() == Option.Some("new") && fb.trim_start == sec(1.0) && fb.start == sec(4.0) && timed(fb, "opacity") == "0=0 1=1"
+    assert out.tracks.overlay[0].clips[0].media() == Option.Some("talk")
+}
+
+test "how much of a file a clip plays, and how long it lasts with less" {
+    let s = scene_of("main m: a 0-4")
+    s.tracks.main.clips[0].retime = .Some(project.Retime { rate: 2.0 })
+    let a = s.tracks.main.clips[0].clone()
+    assert played_of(a) == sec(8.0) && lasts_for(steady(), a, sec(3.0)) == sec(1.5) && lasts_for(steady(), a, sec(8.0)) == sec(4.0)
+}

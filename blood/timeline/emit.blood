@@ -101,6 +101,7 @@ priv fn same_pace(a: Option<project.Retime>, b: Option<project.Retime>) -> bool 
 priv fn same_content(a: project.Content, b: project.Content) -> bool {
     match a {
         .Video(one) => b is .Video(two) && one == two,
+        .Image(one) => b is .Image(two) && one == two,
         .Sound(one) => b is .Sound(two) && one == two,
         .Compound { scene, angle } => b is .Compound { scene: other, angle: shown } && scene == other && angle == shown,
         .Text(.Some(one)) => {

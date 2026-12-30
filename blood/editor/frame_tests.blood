@@ -103,11 +103,29 @@ test "the menu of the preview has its quality and saves the frame" {
     p.tell("{\"kind\":\"quality\",\"name\":\"half\"}")
     p.says("bar", "view")
     let l = editor.read_laid(p.app.laid) ?? { assert false; return }
-    assert l.menu.len() == 6 && l.menu[2].key == "quality half" && l.menu[2].side == "now" && l.menu[4].on
+    assert l.menu.len() == 8 && l.menu[2].key == "quality half" && l.menu[2].side == "now" && l.menu[4].on
     p.command("quality quarter")
     assert p.app.quality == .Quarter && p.app.menu.is_none()
     let then = editor.read_laid(p.app.laid) ?? { assert false; return }
     assert then.act == "quality quarter" && then.acted == l.acted + 1
+}
+
+test "the picture at the playhead is copied, and its background is left out until it is turned on again" {
+    let p = open()
+    p.says("bar", "view")
+    p.command("copy")
+    assert p.app.act == "copyFrame"
+    p.says("bar", "view")
+    p.command("ground")
+    assert p.app.act == "ground clear" && p.app.clear_ground
+    p.says("bar", "view")
+    let l = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert l.menu[6].label == "Transparent background" && l.menu[6].side == "now"
+    p.command("ground")
+    assert p.app.act == "ground full" && !p.app.clear_ground
+    // The switch of the export window is the same one.
+    p.tell("{\"kind\":\"ground\",\"clear\":true}")
+    assert p.app.clear_ground
 }
 
 test "the gear offers the six styles and marks the one in use" {

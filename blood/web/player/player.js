@@ -26,12 +26,13 @@ export class Player {
 	 * `width` and `height` are the pixels to draw: the frame's own for an export, fewer for a preview.
 	 * `sources` are those of `Join`; its `lut(mediaId)` answers the text of a `.cube` file, or nothing while it
 	 * is not there yet (`setLut` gives it later). `onLost` is told when the device is gone: `rebuild` goes on.
+	 * With `transparent` the film stands on nothing: its background is left out.
 	 * `onAgain` is told when the picture drawn last has to be drawn once more: see `Drawer`.
 	 */
-	constructor(device, { width, height, sources = {}, onLost, onAgain } = {}) {
+	constructor(device, { width, height, sources = {}, transparent = false, onLost, onAgain } = {}) {
 		this.drawer = new Drawer(device, { width, height, onLost, onAgain });
 		this.#lutOf = sources.lut;
-		this.#join = new Join({ ...sources, lut: (id) => this.#lut(id) });
+		this.#join = new Join({ ...sources, lut: (id) => this.#lut(id) }, transparent);
 	}
 
 	#lut(id) {

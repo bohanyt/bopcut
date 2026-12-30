@@ -1,4 +1,4 @@
-Place, size, turn, layers; game over face.
+Place, size, layers; game over face.
 == place.set
 Where a clip is, in pixels from the middle of the frame, y down. A title near the top, a picture at half its size:
 {"do":"place.set","clip":"title","x":0,"y":-600}
@@ -61,6 +61,14 @@ Ends that. The sound of a video is not taken out with it: that is sound.apart.
 == place.reverse
 Plays backwards. "on":false for forwards again.
 {"do":"place.reverse","clip":"take"}
+== place.swap
+Another file in a clip, which keeps its place, length, size, effects, keyframes and transitions:
+{"do":"place.swap","clip":"take","media":"market"}
+"from": the second of the new file where it begins (0). "clips" for several.
+A file made anew, in all its clips, each with the part it had:
+{"do":"place.swap","file":"talk","media":"talk-loud"}
+A file that is too short is refused with what works: "fit":"slow" plays it slower, "fit":"short" ends the clip sooner. A video in place of a picture comes muted.
+Captions of a clip go with the old file, or stay with "captions":true. So do its cutout and its steadying: "warnings" names what to make again.
 == place.stabilize
 Steadies a shaky video: "strength" is light, medium or strong. The first time its shake is measured: when the answer says how far that is, send the same again. "on":false ends it.
 {"do":"place.stabilize","clip":"take","strength":"medium"}

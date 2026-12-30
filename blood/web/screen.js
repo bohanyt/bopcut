@@ -5,7 +5,6 @@ import { held } from "./hands.js";
 import { hearLevels, levelsPlay, showLevels } from "./levels.js";
 import { addressOf, media, nearestTo, SECOND } from "./media.js";
 import { sendQuick } from "./quick.js";
-import { saveAs } from "./save-as.js";
 import { ear, onHeardOtherwise } from "./sound/ear.js";
 import * as drawer from "./sources/show.js";
 import { space3d } from "./space/source.js";
@@ -272,11 +271,10 @@ export class Screen {
 		if (this.#show) this.#show.quality = name;
 	}
 
-	/** Gives the person the picture under the playhead, as large as the film. */
-	async saveFrame() {
-		const { bytes, type, name, notes } = await this.#show.save({ name: titleOf(JSON.parse(projectText()).metadata?.name) });
-		saveAs(new Blob([bytes], { type }), name);
-		return [name, ...notes.map(({ problem }) => problem)].join("  ");
+	/** The picture under the playhead as a PNG, as large as the film: `{ blob, name, notes }`. */
+	async png(transparent) {
+		const { bytes, type, name, notes } = await this.#show.save({ transparent, name: titleOf(JSON.parse(projectText()).metadata?.name) });
+		return { blob: new Blob([bytes], { type }), name, notes: notes.map(({ problem }) => problem) };
 	}
 
 	/** How large these texts are drawn, and where the middle of each is from the place of its clip: `{ clip: [width, height, x, y] }`. */

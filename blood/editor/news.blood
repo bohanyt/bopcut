@@ -19,6 +19,8 @@ pub enum News {
     Panel { place: str, feature: str, does: str, key: str, text: str, held: bool }
     /// A tile of a panel was let go at this point of the window.
     Tile { feature: str, key: str, x: f32, y: f32 }
+    /// Another file for the clip with this id, or for the one at this point of the window: see `Editor.swap_in`.
+    Swap { clip: str, x: f32, y: f32, file: str }
     /// What a message of a panel may ask for from outside the project, see `Editor.learn`.
     Known { field: str, json: str }
     /// Files of the project that clips can show now.
@@ -41,6 +43,8 @@ pub enum News {
     Settings { text: str }
     /// The quality of the preview as the page kept it.
     Quality { name: str }
+    /// The export window turned the background of pictures on or off.
+    Ground { clear: bool }
     /// The key that was pressed for the tool that waits for one, as `shell` writes keys.
     Key { key: str }
     /// A file was dropped at this point of the window. `ticket` names it until it is open. `drop` is the

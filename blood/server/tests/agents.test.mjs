@@ -68,6 +68,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 	assert.match(guides.get("read").text, /GET \/agent\/read/);
 	assert.match(guides.get("check").text, /export\.check.* is the same[^]*\{"do":"export\.check"\}/);
 	assert.deepEqual(guides.get("story"), guides.get("script"));
+	for (const name of ["swap", "replace"]) assert.deepEqual(guides.get(name), guides.get("place.swap"));
 	assert.match(guides.get("export").text, /^export: What to check before an export/);
 	for (const pack of guides.packages) assert.ok(`${pack}: ${guides.about.get(pack)}`.length <= 75, `what "${pack}" is for is long`);
 	assert.deepEqual(guides.operations.slice(0, 11), ["new", "place", "split", "trim", "cut", "delete", "move", "text", "volume", "transform", "undo"]);
