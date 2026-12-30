@@ -209,7 +209,7 @@ test "a file covers the frame with fill, and read shows what is set on a clip" {
     assert send(mut c, "transform", r#"{"clip":"take","fill":true,"scale":2,"width":1920,"height":1080}"#) == "Send \"fill\" or \"scale\", one of them."
     // A file of the frame's own shape covers it as it lies.
     assert send(mut c, "transform", r#"{"clip":"take","fill":true,"width":1080,"height":1920,"x":40,"turn":-5,"opacity":0.8}"#) == r#"ok {"clip":"take"}"#
-    assert line_of(c.project, "take") == "take video 0-10 of rec x 40 turn -5 opacity 0.8"
+    assert line_of(c.project, "take") == "take video 0-10 of rec x 40 scale 1.151 turn -5 opacity 0.8"
     // One that lies beside the middle comes back as far as it has to: a wide file has room at its sides, and none above.
     assert send(mut c, "transform", r#"{"clip":"take","x":300,"y":200,"turn":0,"opacity":1}"#).starts_with("ok ")
     assert send(mut c, "transform", r#"{"clip":"take","fill":true,"width":1920,"height":1080}"#) == r#"ok {"clip":"take"}"#
