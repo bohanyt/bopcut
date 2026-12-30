@@ -372,6 +372,10 @@ test "a wide recording in a tall frame, and an icon as large as the frame" {
     let p = film(360.0, 640.0, [video("a", 0.0, 4.0)], [], [])
     let line = r#"{"media":[{"id":"m-a","name":"Talk.mp4","width":640,"height":360}]}"#
     assert told(p, line) == "\"Talk.mp4\" fills only 32% of the tall frame at 0 s, and the rest is empty. Send {\"do\":\"agent.transform\",\"clip\":\"a\",\"scale\":3.17}, with \"x\" to keep the face in it."
+    // A color that somebody chose is a background too, as under a photo with words below it.
+    p.settings.background.set("color", .Text("#ffd9e8"))
+    assert found(p, line) == "nothing"
+    p.settings.background.set("color", .Text("#000000"))
     p.settings.background.set("type", .Text("blur"))
     assert found(p, line) == "nothing"
     let filled = video("a", 0.0, 4.0)

@@ -14,13 +14,20 @@ priv struct Look {
     measured: Vec<Measured>
     shown: Vec<Shown>
     heard: Vec<picture.Sound>
-    is_blurred: bool
+    is_behind_chosen: bool
     /// The fonts that are here besides those of the editor, from "fonts" of the message.
     fonts: Vec<str>
 }
 
 /// How large a text is in the frame, from who can measure letters.
 priv struct Measured { clip: str, width: f64, height: f64 }
+
+/// Whether somebody chose what shows beside the clips: the video blurred, or a color. The project's own is black.
+priv fn has_background(p: project.Project) -> bool {
+    if p.settings.background.text("type") == .Some("blur") { return true }
+    let color = p.settings.background.text("color") ?? return false
+    !color.is_empty() && color != "#000000" && color != "transparent"
+}
 
 priv fn check(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
     check_names(ask, "from to media words texts fonts list")?
@@ -31,7 +38,7 @@ priv fn check(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     let look = Look {
         fps: p.settings.fps, frame: frame_of(p, s), part, facts, recorded: words_in(ask, body)?, measured: measured_in(ask)?
         shown: shown_in(p, s, part), heard: picture.sounds_in(p, s.id, part.from, part.to, media)
-        is_blurred: p.settings.background.text("type") == .Some("blur")
+        is_behind_chosen: has_background(p)
         fonts: fonts_in(ask)?
     }
     let all: Vec<Finding> = []
@@ -606,7 +613,7 @@ priv fn find_bars(s: project.Scene, look: Look, mut out: Vec<Finding>) {
                 }
                 continue
             }
-            if place != .Main || !is_tall(frame) || look.is_blurred { continue }
+            if place != .Main || !is_tall(frame) || look.is_behind_chosen { continue }
             let file = if c.media() is .Some(id) { "${id}" } else { continue }
             let index = look.facts.find_index({ f => f.id == file }) ?? continue
             let size = project.Size { width: look.facts[index].width, height: look.facts[index].height }
