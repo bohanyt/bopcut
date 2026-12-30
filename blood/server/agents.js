@@ -526,7 +526,7 @@ export class Agents {
 				const lines = [answer.text];
 				if (!(await this.rooms.list()).length) lines.push('There is no project yet: every list begins with {"do":"new","name":"My short","shape":"tall"}.');
 				const there = this.#lying(FEW_FILES);
-				if (there) lines.push(`${ADDS}\n${there}`);
+				if (there) lines.push(`${ADDS}\n${there}\nOne of them: {"do":"media.add","path":"a.mp4"} {"do":"place","media":"a.mp4","duration":5}`);
 				return { ...answer, text: lines.join("\n") };
 			}
 			if (name === "read") return await this.#look("read", args, who);

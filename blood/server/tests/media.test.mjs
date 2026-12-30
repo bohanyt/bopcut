@@ -217,7 +217,7 @@ test("an agent brings a file in, and place knows how long and how large it is", 
 	const { root, at, agents, outside } = await start(t);
 	const near = 'In the folders the person opened, for the "path" of media.add:';
 	// The first guide says what the person's files are called, whether there is a project or not. One on a topic doesn't.
-	const lies = `\n${near}\n${at.footage}: "logo.png", "take 1.mp4", "voice.wav"\n${at.more}: "take 1.mp4"`;
+	const lies = `\n${near}\n${at.footage}: "logo.png", "take 1.mp4", "voice.wav"\n${at.more}: "take 1.mp4"\nOne of them: {"do":"media.add","path":"a.mp4"} {"do":"place","media":"a.mp4","duration":5}`;
 	assert.ok((await agents.tool("guide")).text.endsWith(`"shape":"tall"}.${lies}`));
 	await agents.tool("do", { ops: [{ do: "new", name: "My files", shape: "tall" }] });
 	assert.ok((await agents.tool("guide")).text.endsWith(lies));
