@@ -116,6 +116,19 @@ const TIMES = {
 };
 /** Those that happen inside their clip: a word that is said twice is the one that is said there. */
 const IN_IT = new Set(["split", "freeze", "ramp", "angle", "animation.zoom"]);
+/** What goes with each of several times of one operation. */
+const WITH_TIMES = ["media", "text", "end", "duration", "from"];
+/**
+ * An operation with several times is one for each: `{"do":"place","media":"tick","start":[2,3,4]}`. A list of as many
+ * files, texts, ends or lengths beside it goes with them, one each, and `id` gets -1, -2 and so on.
+ */
+function eachTime(op) {
+	if (!Array.isArray(op?.start) || !op.start.length) return [op];
+	const lists = WITH_TIMES.filter((key) => Array.isArray(op[key]));
+	const other = lists.find((key) => op[key].length !== op.start.length);
+	if (other) return [{ do: op.do, [REFUSED]: `"start" has ${op.start.length} times and "${other}" ${op[other].length}: send as many of both, or one "${other}" for all.` }];
+	return op.start.map((start, i) => ({ ...op, start, ...Object.fromEntries(lists.map((key) => [key, op[key][i]])), ...(typeof op.id === "string" && { id: `${op.id}-${i + 1}` }) }));
+}
 /** What every clip can do, asked for under the name of a package: "text.move" is `move`. */
 const EVERY_CLIPS = /^(?!(?:model\.move|text\.split|review\.delete|scenes\.delete)$)[a-z][a-z0-9]*\.(move|trim|split|delete)$/;
 /** Those that have a `duration` themselves: `end` in its place is worked out here, so a label stays until a clip ends. */
@@ -837,6 +850,7 @@ export class Agents {
 			const there = this.files.unused({ files: [] }).map(({ folder, files, more }) => `${folder}: ${files.length ? files.map((name) => JSON.stringify(name)).join(", ") + (more ? " and more" : "") : "nothing"}`);
 			return { ok: true, done: 1, text: `${NO_PROJECT}\nIn the folders the person opened, for the "path" of media.add:\n${there.join("\n")}` };
 		}
+		ops = ops.flatMap(eachTime);
 		if (ops.length > MOST_OPS) return no(`A list has at most ${MOST_OPS} operations. Send the first ${MOST_OPS}, then the rest.`);
 		const results = [];
 		let id = null;

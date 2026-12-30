@@ -345,7 +345,18 @@ export class Files {
 			leads = true;
 		}
 		const opened = this.#folders.length ? `The opened folders are: ${this.#folders.join(", ")}.` : "No folder is opened yet: the person opens one in the editor.";
-		throw new Refusal("call", leads ? `"${asked}" is outside the folders the person opened. ${opened}` : `There is no ${isFolder ? "folder" : "file"} "${asked}". ${opened}`);
+		if (leads) throw new Refusal("call", `"${asked}" is outside the folders the person opened. ${opened}`);
+		if (isFolder || isAbsolute(asked) || /[\\/]/.test(asked)) throw new Refusal("call", `There is no ${isFolder ? "folder" : "file"} "${asked}". ${opened}`);
+		// People leave the ending out, or write large what is small on the disk.
+		const there = [];
+		for (const folder of this.#folders) there.push(...((await this.look(folder).catch(() => null))?.entries ?? []).filter((one) => one.kind !== "folder"));
+		const plain = (name) => name.toLowerCase().replace(/\.[a-z0-9]{1,5}$/, "");
+		const same = there.filter((one) => one.name.toLowerCase() === asked.trim().toLowerCase());
+		const near = same.length ? same : there.filter((one) => plain(one.name) === asked.trim().toLowerCase());
+		if (near.length === 1) return this.find(project, near[0].path);
+		const names = (near.length ? near : there).map((one) => `"${one.name}"`);
+		const list = names.length ? ` In them: ${names.slice(0, 12).join(", ")}${names.length > 12 ? ` and ${names.length - 12} more` : ""}.` : "";
+		throw new Refusal("call", `There is no file "${asked}". ${opened}${list}`);
 	}
 
 	/**

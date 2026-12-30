@@ -43,13 +43,13 @@ test("the guides: every operation has a topic, every sample line is an operation
 	for (const topic of guides.names) {
 		for (const example of guides.examples(topic)) assert.equal(typeof example.do, "string", `${topic}: a sample line is an operation`);
 		// A topic made from a README's row may be longer, until its package writes a short one.
-		assert.ok(guides.get(topic).text.length < (["short", "talk", "vlog", "ad", "countdown", "before", "quote", "green", "shorts", "versions", "change", "joke", "script", "photos", "screen", "reaction", "lyrics", "game", "any"].includes(topic) ? 1350 : topic.includes(".") ? 800 : guides.packages.includes(topic) ? 900 : 600), `the guide "${topic}" is long: a model pays for every word`);
+		assert.ok(guides.get(topic).text.length < (["short", "talk", "vlog", "ad", "countdown", "before", "quote", "quiz", "green", "shorts", "versions", "change", "joke", "script", "photos", "screen", "reaction", "lyrics", "game", "any"].includes(topic) ? 1350 : topic.includes(".") ? 800 : guides.packages.includes(topic) ? 900 : 600), `the guide "${topic}" is long: a model pays for every word`);
 	}
 	const first = guides.get();
 	assert.equal(first.ok, true);
 	assert.match(first.text, /^A video is clips on tracks/);
 	// Each whole job is named with what it is for, and not one operation to read about: a model reads every name it sees.
-	for (const list of ["script", "short", "talk", "vlog", "ad", "countdown", "before", "quote", "green", "shorts", "versions", "change", "joke", "reaction", "photos", "screen", "lyrics", "game", "any"]) assert.match(first.text, new RegExp(`\\n${list}: .+\\n`));
+	for (const list of ["script", "short", "talk", "vlog", "ad", "countdown", "before", "quote", "quiz", "green", "shorts", "versions", "change", "joke", "reaction", "photos", "screen", "lyrics", "game", "any"]) assert.match(first.text, new RegExp(`\\n${list}: .+\\n`));
 	assert.doesNotMatch(first.text, /Topics:|\nmedia:|\nAlso:/);
 	const topics = guides.get("topics");
 	// The agent's own topics come first; other packages add theirs after them.
@@ -59,7 +59,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 	assert.equal(guides.get("angle").topic, "angle");
 	// It has a line for a package of every day and a few words for one that is rarely wanted, and no
 	// more with every message of one. A new package that does not fit gets the line `also: `.
-	assert.ok(first.text.length < 1400, `the first guide is long: ${first.text.length} characters, 1400 at most`);
+	assert.ok(first.text.length < 1500, `the first guide is long: ${first.text.length} characters, 1500 at most`);
 	assert.ok(topics.text.length < 1000, `the list of the topics is long: ${topics.text.length} characters`);
 	assert.match(topics.text, /\nAlso: .*export \(check, GIF, chapters\).*\.\nguide NAME lists what one has\.$/);
 	for (const pack of guides.also.keys()) assert.ok(!topics.text.includes(`\n${pack}: `), `"${pack}" stands in the list of the topics twice`);

@@ -162,7 +162,14 @@ test("a path leads to a file in an opened folder, and nowhere else", async (t) =
 	const opened = `The opened folders are: ${at.footage}, ${at.more}.`;
 	assert.equal(await refused("../closed/take 9.mp4"), `"../closed/take 9.mp4" is outside the folders the person opened. ${opened}`);
 	assert.equal(await refused(`${at.closed}/take 9.mp4`), `"${at.closed}/take 9.mp4" is outside the folders the person opened. ${opened}`);
-	assert.equal(await refused("take 2.mp4"), `There is no file "take 2.mp4". ${opened}`);
+	const lost = await refused("take 2.mp4");
+	assert.ok(lost.startsWith(`There is no file "take 2.mp4". ${opened} In them: `) && lost.includes(`"take 1.mp4"`), lost);
+	// Without its ending, or in other letters, when only one file can be meant.
+	await writeFile(`${at.more}/Cat scared.png`, "a picture");
+	assert.equal(await files.find("p", "cat scared"), `${at.more}/Cat scared.png`);
+	assert.equal(await files.find("p", "cat scared.PNG"), `${at.more}/Cat scared.png`);
+	assert.match(await refused("take 1"), /^There is no file "take 1"\. .* In them: "take 1\.mp4", "take 1\.mp4"\.$/);
+	await rm(`${at.more}/Cat scared.png`);
 	assert.match(await refused(at.footage), /is a folder\. media\.list with "folders":true/, "a folder is no file");
 	assert.match(await refused(""), /^"path" is where the file is/);
 	assert.match(await refused("take\0 1.mp4"), /^"path" is where the file is/);

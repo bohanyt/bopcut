@@ -301,6 +301,13 @@ for (const [topic, title, names, has] of [
 		/text 11-14 "IN 2 DAYS"/,
 	]],
 	["quote", "a quote is such a list: sentences that come and go over a darker picture", ["rain.mp4", "song.mp3"], [/bg video 0-9 of rain /, /q1 text 0-4 "You are not late\."/, /q2 text 4-9 /, /song audio 0-9 of song volume -12/]],
+	["quiz", "a quiz is such a list: each picture hidden and then seen, a countdown and the answer", ["one.jpg", "two.jpg", "tick.mp3", "ding.mp3", "song.mp3"], [
+		/p-1 image 0-5 of one .* with blur.*\| p-2 image 5-8 of one .*\| p-3 image 8-13 of two .* with blur.*\| p-4 image 13-16 of two /,
+		/text 2-3 "3"[^]*text 12-13 "1"/,
+		/text 13-16 "CAT"/,
+		/audio 12-13\.2 of tick/,
+		/song audio 0-16 of song/,
+	]],
 	["green", "a green screen is such a list: a person cut out, large and then small, over two pictures", ["studio.jpg", "game.mp4", "me.mp4"], [
 		/bg-1 image 0-6 of studio .*\| bg-2 video 6-12 of game /,
 		/me-1 video 0-6 of me .*scale 0\.8.*\| me-2 video 6-12 of me from 6 .*scale 0\.4/,
@@ -312,7 +319,7 @@ for (const [topic, title, names, has] of [
 	for (const name of names) await writeFile(`${folder}/${name}`, name);
 	const rooms = makeRooms(root);
 	const outside = new Outside({ root });
-	const lengths = async (path) => (path.endsWith("boom.mp3") ? { kind: "audio", duration: 1.2, audio: 1 } : probe(path));
+	const lengths = async (path) => (/(boom|tick|ding)\.mp3$/.test(path) ? { kind: "audio", duration: 1.2, audio: 1 } : probe(path));
 	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe: lengths }) });
 	t.after(async () => {
 		await agents.close();
@@ -328,6 +335,10 @@ for (const [topic, title, names, has] of [
 	const { text } = await agents.tool("read");
 	t.diagnostic(text);
 	for (const one of has) assert.match(text, one);
+	if (topic === "quiz") {
+		const wrong = await agents.tool("do", { ops: [{ do: "text.add", text: ["a", "b"], start: [1, 2, 3], duration: 1 }] });
+		assert.match(wrong.text ?? wrong.why, /"start" has 3 times and "text" 2/);
+	}
 	const check = await agents.tool("check");
 	assert.equal(check.problems, 0, check.text);
 	assert.equal(check.findings ?? 0, 0, check.text);
