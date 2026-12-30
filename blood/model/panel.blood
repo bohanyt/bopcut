@@ -324,24 +324,9 @@ priv fn held_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, s: project
     // The movement of a video is taken once, and then it is one of the list.
     if like == "video" { items.push(animation.item("video", "From a video", "Dari video")) }
     sheet.choice("pick:held.like", en, id, like, items)
-    let videos = videos_in(ask)
+    let videos = animation.videos_in_media(ask)
     if !videos.is_empty() { sheet.choice("held.video", "Take it from a video", "Ambil dari video", "", videos) }
     if like != "none" { for key in ["held.strength", "held.smooth", "held.start"] { still(mut sheet, s, ids, key) } }
-}
-
-/// The videos of the project, as "media" of the message has them.
-priv fn videos_in(ask: std.json.DocNode) -> Vec<animation.Item> {
-    let out: Vec<animation.Item> = []
-    let files = ask.get("media") ?? return out
-    if !files.is_array() { return out }
-    for i in 0..files.len() {
-        let one = files.at(i) ?? continue
-        if !one.is_object() || said_of(one, "kind") != "video" || said_of(one, "id").is_empty() { continue }
-        let name = said_of(one, "name")
-        if name.is_empty() { name = said_of(one, "id") }
-        out.push(animation.item(said_of(one, "id"), name, name))
-    }
-    out
 }
 
 priv fn light_parts(mut sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {

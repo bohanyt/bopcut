@@ -1,0 +1,40 @@
+/// A flat clip held by hand, also as the camera of a video was.
+namespace animation
+
+priv const MEDIA: str = r#","media":[{"id":"rec","name":"take.mp4","kind":"video"},{"id":"song","name":"tune.mp3","kind":"audio"}]"#
+priv const KEPT: str = "h1:2:AAAAAAAAAACWAM7/GQBkACwBnP8yADj/"
+
+test "a clip moves as the camera of a video did, once the engine has measured it" {
+    let c = project.Client.alone(film())
+    let before = project.save(c.project)
+    assert send(mut c, "held", r#"{"clip":"take","video":"walk","start":2}"#) == "{\"needs\":[\"curve\"],\"video\":\"walk\",\"start\":2,\"seconds\":6}\n"
+    assert send(mut c, "held", r#"{"clip":"take","video":"rec","start":2,"strength":0.8,"curve":"h1:20:AAAAAAAAAAAAAAAAAAAAAA==:2:walk.mp4"}"#) == r#"ok {"clip":"take"}"#
+    assert text(c, "take", "held.like") == "video" && text(c, "take", "held.curve").ends_with("walk.mp4") && number(c, "take", "held.start") == 0.0 && number(c, "take", "held.strength") == 0.8
+    let bad = std.text.join([r#"{"clip":"take","video":"rec","curve":"h1:20:!!""#, MEDIA, "}"], "")
+    assert send(mut c, "held", bad).starts_with("\"curve\" is the movement the engine measured")
+    let audio = std.text.join([r#"{"clip":"take","video":"song","start":0"#, MEDIA, "}"], "")
+    assert send(mut c, "held", audio).starts_with("\"song\" is of the kind audio")
+    let gone = std.text.join([r#"{"clip":"take","video":"gone","start":0"#, MEDIA, "}"], "")
+    assert send(mut c, "held", gone).starts_with("There is no file \"gone\"")
+    assert send(mut c, "held", r#"{"clip":"take","like":"walk","video":"rec"}"#).contains("don't go together")
+    assert send(mut c, "held", r#"{"clips":["take","box"],"video":"rec","curve":"h1:20:AAAAAAAAAAAAAAAAAAAAAA==:2:walk.mp4"}"#).starts_with("ok ")
+    assert text(c, "take", "held.like") == "video" && text(c, "box", "held.like") == "video"
+    assert send(mut c, "held", r#"{"clips":["take","box"],"like":"none"}"#).starts_with("ok ")
+    assert project.save(c.project) == before
+}
+
+test "zoom for hand counts a measured movement, and fill uses it" {
+    let params = project.Params.new()
+    params.set("held.like", .Text("video"))
+    params.set("held.curve", .Text(KEPT))
+    let clip = project.Clip { id: "a", content: .Video("r"), start: seconds(0.0), duration: seconds(10.0), params }
+    let canvas = project.Size { width: 1080.0, height: 1920.0 }
+    assert picture.zoom_for_hand(clip, canvas) > 1.04
+    let c = project.Client.alone(film())
+    let line = "{\"clip\":\"take\",\"video\":\"rec\",\"curve\":\"${KEPT}\",\"fill\":true}"
+    assert send(mut c, "held", line).starts_with("ok ")
+    let k = c.project.scenes[0].clip("take") ?? return assert false
+    let zoom = number(c, "take", "transform.scaleX")
+    assert zoom > 1.04
+    assert std.f64.abs(zoom - picture.zoom_for_hand(k, canvas)) < 0.02
+}

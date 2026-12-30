@@ -35,13 +35,11 @@ priv fn held_of(ask: std.json.DocNode) -> Held fails { animation.Stop } {
         out.values.push(("held.start", .Number(start)))
         out.jolt = animation.number_in(at, "at", 0.0, 1000000.0)?
     } else {
-        out.from = start
-        out.long = animation.number_in(at, "seconds", 1.0, 20.0)? ?? 6.0
-        let curve = animation.field_text(ask, "curve")? ?? ""
-        if curve.is_empty() { out.video = video } else {
-            if !is_curve(curve) { fail animation.stop("\"curve\" is the movement the engine measured in the video. Leave it out.") }
-            out.values = [("held.like", .Text("video")), ("held.curve", .Text(curve)), ("held.start", .Number(0.0))]
-        }
+        let h = animation.held_video_in(ask, at, video, start)?
+        out.video = h.video
+        out.from = h.from
+        out.long = h.long
+        out.values = h.values
     }
     if animation.number_in(at, "strength", 0.0, 2.0)? is .Some(x) { out.values.push(("held.strength", .Number(x))) }
     if animation.number_in(at, "smooth", 0.0, 1.0)? is .Some(x) { out.values.push(("held.smooth", .Number(x))) }
@@ -53,14 +51,6 @@ priv fn need_hand(like: str) fails { animation.Stop } {
 }
 
 priv fn moved_like(like: str) -> Vec<(str, project.Value)> { [("held.like", .Text(like.clone())), ("held.start", .Number(0.0))] }
-
-/// "h1", how many moments a second, the moments, and after them where they are from.
-priv fn is_curve(text: str) -> bool {
-    let words = std.text.split(text, ":")
-    if words.len() < 3 || text.len() > 6000 || words[0] != "h1" { return false }
-    let rate = std.text.parse_u64(words[1]) ?? 0
-    rate >= 1 && rate <= 120 && words[2].len() >= 12
-}
 
 /// Holds the camera so. What was said before about its holding goes, and without values it stands still again.
 priv fn put_held(mut c: project.Clip, h: Held) {
@@ -81,14 +71,7 @@ priv fn hold_on(was: project.Clip, mut c: project.Clip) {
 /// with the one that shows.
 priv fn hold_cameras(ask: std.json.DocNode, p: project.Project, s: project.Scene, named: Option<str>) -> feature.Reply fails { animation.Stop } {
     let h = held_of(ask)?
-    if !h.video.is_empty() {
-        let v = feature.Values.new()
-        v.json("needs", "[\"curve\"]")
-        v.text("video", h.video)
-        v.number("start", h.from)
-        v.number("seconds", h.long)
-        return feature.says(v)
-    }
+    if !h.video.is_empty() { return animation.held_video_needs(animation.HeldVideo { video: h.video, from: h.from, long: h.long }) }
     let more = std.text.split(CAMERA_FIELDS, " ").any({ x => x != "clip" && x != "held" && feature.has(ask, x) })
     let ids: Vec<str> = []
     if named is .Some(id) { ids.push(id.clone()) } else { for at in s.clips_where({ c => is_graphic(c, CAMERA) }) { if s.clip_at(at) is .Some(c) { ids.push(c.id.clone()) } } }

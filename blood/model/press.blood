@@ -186,8 +186,5 @@ priv fn movement_of(ask: std.json.DocNode, p: project.Project, s: project.Scene,
     v.json("held", "{\"video\":${feature.quoted(video)}}")
     let line = animation.as_person(v)
     let doc = std.json.Doc.parse(line) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
-    let reply = camera(doc.root(), p)?
-    let .Says { values, .. } = reply else { return reply }
-    let end = "}"
-    .Says { values: "${values[0..values.len() - 1]},\"send\":{\"do\":\"model.camera\",${line[1..]}${end}", text: "" }
+    animation.held_video_press(camera(doc.root(), p)?, "model.camera", line)
 }

@@ -10,27 +10,31 @@ priv fn held_now(c: project.Clip) -> str { c.params.text("held.like") ?? "none" 
 
 priv fn hold(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
-    for key in others_in(ask, ["like", "strength", "smooth", "at", "fill"]) { fail stop("animation.held has no \"${key}\". It has: like, strength, smooth, at, fill.") }
+    for key in others_in(ask, ["like", "strength", "smooth", "at", "fill", "video", "start", "seconds", "curve", "media"]) { fail stop("animation.held has no \"${key}\". It has: like, strength, smooth, at, fill, video, start, seconds, curve.") }
     let ids = free_clips(ask, s)?
+    let video_h = held_video_flat(ask)?
+    if !video_h.video.is_empty() { return held_video_needs(video_h) }
     let like = field_text(ask, "like")?
     if like is .Some(way) { if !HELD_LIKE.any({ x => x.0 == way }) { fail stop("Nobody holds a camera like \"${way}\". \"like\" is one of: calm, walk, run, jolt, none.") } }
     let strength = number_in(ask, "strength", 0.0, 2.0)?
     let smooth = number_in(ask, "smooth", 0.0, 1.0)?
     let when = number_in(ask, "at", 0.0, 1000000.0)?
     let fill = (feature.flag(ask, "fill") catch { wrong => fail stop(wrong.why) }) ?? false
+    let from_video = !video_h.values.is_empty()
     let edits: Vec<project.Edit> = []
     for id in ids {
         let old = s.clip(id) ?? continue
         need_shown(old)?
         if old.content is .Graphic(kind) { if kind == "camera3d" { fail stop("\"${id}\" is a camera of a 3D scene. Send model.camera with \"held\".").told("This is a camera of the 3D scene. Hold it in the 3D tab.", "Ini kamera adegan 3D. Aturnya di tab 3D.") } }
-        let now = like.clone() ?? held_now(old)
-        if now == "none" && like.is_none() { fail stop("\"${id}\" isn't held by hand yet. Send \"like\" with calm, walk, run or jolt.") }
+        let now = if from_video { "video" } else { like.clone() ?? held_now(old) }
+        if now == "none" && like.is_none() && !from_video { fail stop("\"${id}\" isn't held by hand yet. Send \"like\" with calm, walk, run or jolt.") }
         if when.is_some() && now != "jolt" { fail stop("\"at\" is the second of the clip a jolt comes at. Send it with \"like\":\"jolt\".") }
         let new = old.to_owned()
         if now == "none" {
             for key in ["held.like", "held.strength", "held.smooth", "held.start", "held.curve"] { drop_param(mut new, key) }
         } else {
-            if like.is_some() && now != held_now(old) {
+            if from_video { put_held_video(mut new, video_h, true) }
+            else if like.is_some() && now != held_now(old) {
                 for key in ["held.start", "held.curve"] { drop_param(mut new, key) }
                 new.params.set("held.like", .Text(now))
             }
@@ -53,6 +57,17 @@ priv fn hold(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     step(ask, p, "Held by hand", move edits, v)?
 }
 
+/// The clip moves as the camera of a video did. The video has to be measured first.
+priv fn movement_of_held(ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>, video: str) -> feature.Reply fails { Stop } {
+    if ids.len() != 1 { fail stop(if (field_text(ask, "lang")? ?? "en") == "id" { "Pilih satu klip." } else { "Select one clip." }) }
+    let v = for_clips(s, [ids[0].clone()])
+    v.text("video", video)
+    v.flag("person", true)
+    let line = as_person(v)
+    let doc = std.json.Doc.parse(line) catch { _bad => fail stop(NO_MESSAGE) }
+    held_video_press(hold(doc.root(), p)?, "animation.held", line)
+}
+
 priv const SCALES: [str; 2] = ["transform.scaleX", "transform.scaleY"]
 
 priv fn has_scale_keys(c: project.Clip) -> bool { c.animations.any({ a => a.path == SCALES[0] || a.path == SCALES[1] }) }
@@ -67,11 +82,13 @@ priv fn shows_edges(p: project.Project, s: project.Scene, c: project.Clip) -> bo
     SCALES.any({ key => std.f64.abs(c.params.number(key) ?? 1.0) < zoom - 0.001 })
 }
 
-priv fn held_parts(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>) {
+priv fn held_parts(mut sheet: Sheet, ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>) {
     let now = same_of(s, ids) { c => held_now(c) }
     let ways = items_of(HELD_LIKE)
     if now == "video" { ways.push(item("video", "As in a video", "Seperti di video")) }
     sheet.choice("held", "Handheld camera", "Kamera di tangan", now, ways)
+    let videos = videos_in_media(ask)
+    if !videos.is_empty() { sheet.choice("held.video", "Take it from a video", "Ambil dari video", "", videos) }
     if now == "none" || now.is_empty() { return }
     sheet.number("heldFar", "Handheld strength", "Kekuatan goyangan", same_number(s, ids) { c => c.params.number("held.strength") ?? 1.0 }, HELD_STRENGTH)
     if ids.any({ id => if s.clip(id) is .Some(c) { shows_edges(p, s, c) } else { false } }) { sheet.button("heldFill", "Zoom in to hide the edges", "Perbesar supaya tepinya hilang", true) }

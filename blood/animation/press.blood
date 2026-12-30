@@ -125,6 +125,10 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     if ids.is_empty() { fail sheet.nothing_picked() }
     let at = playhead(ask)?
     sheet.need_free(s, ids)?
+    if key == "held.video" {
+        if value.is_empty() { return .Unknown }
+        return movement_of_held(ask, p, s, ids, value)?
+    }
     let t = turn_of(p)
     let v = for_clips(s, ids)
     match key {

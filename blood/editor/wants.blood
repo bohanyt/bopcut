@@ -13,6 +13,7 @@ namespace editor
 /// "recorder" is what the recorder of a voice does now, "finding" what a search for sounds found, "tools" which programs the person has for this: `{"cutout":true,"separate":false}`.
 priv fn wanted_by(message: str) -> Vec<str> {
     let out: Vec<str> = match message {
+        "animation.panel" => ["media"],
         "cutout.panel" => ["media", "tools"],
         "cutout.press" => ["media", "tools"],
         "cutout.typed" => ["media", "tools"],

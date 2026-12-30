@@ -1,0 +1,116 @@
+/// Movement measured from a video, shared by flat clips and the cameras of a 3D scene.
+namespace animation
+
+priv const HELD_VIDEO_LONG: f64 = 6.0
+
+/// Params to set when the curve is there, or empty while it still has to be measured.
+pub struct HeldVideo { values: Vec<(str, project.Value)> = [], video: str = "", from: f64 = 0.0, long: f64 = HELD_VIDEO_LONG }
+
+/// Whether a text is a measured movement curve (`h1:…`).
+pub fn is_held_curve(text: str) -> bool {
+    let words = std.text.split(text, ":")
+    if words.len() < 3 || text.len() > 6000 || words[0] != "h1" { return false }
+    let rate = std.text.parse_u64(words[1]) ?? 0
+    rate >= 1 && rate <= 120 && words[2].len() >= 12
+}
+
+priv fn knows_media(ask: std.json.DocNode) -> bool { if ask.get("media") is .Some(list) { list.is_array() } else { false } }
+
+priv fn word_at(n: std.json.DocNode, key: str) -> str { if n.get(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
+
+priv fn media_kind(ask: std.json.DocNode, id: str) -> Option<str> {
+    let list = ask.get("media") ?? return .None
+    if !list.is_array() { return .None }
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        if !n.is_object() || word_at(n, "id") != id { continue }
+        return .Some(word_at(n, "kind"))
+    }
+    .None
+}
+
+/// Refuses a file that is missing from `"media"` or is not a video, when the project list is there.
+pub fn need_video_file(ask: std.json.DocNode, video: str) fails { Stop } {
+    if !knows_media(ask) { return }
+    let kind = media_kind(ask, video)
+    if kind is .None { fail stop("There is no file \"${video}\" in this project. media.add or media.fetch brings it in first.") }
+    if kind is .Some(kind) { if kind != "video" { fail stop("\"${video}\" is of the kind ${kind}. Send a video.") } }
+}
+
+/// The videos of the project as panel choices, and `"media"` of the message has them.
+pub fn videos_in_media(ask: std.json.DocNode) -> Vec<Item> {
+    let out: Vec<Item> = []
+    let files = ask.get("media") ?? return out
+    if !files.is_array() { return out }
+    for i in 0..files.len() {
+        let one = files.at(i) ?? continue
+        if !one.is_object() { continue }
+        let id = word_at(one, "id")
+        if id.is_empty() || word_at(one, "kind") != "video" { continue }
+        let name = word_at(one, "name")
+        if name.is_empty() { name = id.clone() }
+        out.push(item(id, name, name))
+    }
+    out
+}
+
+/// Reads `"video"`, `"start"`, `"seconds"` and `"curve"` on the message of `animation.held`.
+pub fn held_video_flat(ask: std.json.DocNode) -> HeldVideo fails { Stop } {
+    let video = field_text(ask, "video")? ?? ""
+    if video.is_empty() {
+        for key in ["start", "seconds", "curve"] { if feature.has(ask, key) { fail stop("\"${key}\" belongs to a \"video\" whose movement the clip takes: send its id too.") } }
+        return HeldVideo {}
+    }
+    if field_text(ask, "like")? is .Some(_) { fail stop("\"like\" and \"video\" don't go together. Send one or the other.") }
+    if feature.has(ask, "at") { fail stop("\"at\" is for a jolt with \"like\":\"jolt\". Send it without \"video\".") }
+    let out = HeldVideo {}
+    out.from = number_in(ask, "start", 0.0, 1000000.0)? ?? 0.0
+    out.long = number_in(ask, "seconds", 1.0, 20.0)? ?? HELD_VIDEO_LONG
+    let curve = field_text(ask, "curve")? ?? ""
+    need_video_file(ask, video)?
+    if curve.is_empty() {
+        out.video = video.clone()
+        return out
+    }
+    if !is_held_curve(curve) { fail stop("\"curve\" is the movement the engine measured in the video. Leave it out.") }
+    out.values = [("held.like", .Text("video")), ("held.curve", .Text(curve)), ("held.start", .Number(0.0))]
+    out
+}
+
+/// The video part of a `"held"` object on `model.camera`, after `like` and `video` were ruled out together.
+pub fn held_video_in(ask: std.json.DocNode, at: std.json.DocNode, video: str, start: f64) -> HeldVideo fails { Stop } {
+    let out = HeldVideo { from: start }
+    out.long = number_in(at, "seconds", 1.0, 20.0)? ?? HELD_VIDEO_LONG
+    need_video_file(ask, video)?
+    let curve = field_text(ask, "curve")? ?? ""
+    if curve.is_empty() {
+        out.video = video.clone()
+        return out
+    }
+    if !is_held_curve(curve) { fail stop("\"curve\" is the movement the engine measured in the video. Leave it out.") }
+    out.values = [("held.like", .Text("video")), ("held.curve", .Text(curve)), ("held.start", .Number(0.0))]
+    out
+}
+
+/// The answer while the engine still has to measure the video.
+pub fn held_video_needs(h: HeldVideo) -> feature.Reply {
+    let v = feature.Values.new()
+    v.json("needs", "[\"curve\"]")
+    v.text("video", h.video)
+    v.number("start", h.from)
+    v.number("seconds", h.long)
+    feature.says(v)
+}
+
+/// Sets the movement-from-video fields on a clip. Other `held.*` settings stay unless `clear` is true.
+pub fn put_held_video(mut c: project.Clip, h: HeldVideo, clear: bool) {
+    if clear { for key in ["held.like", "held.start", "held.curve"] { drop_param(mut c, key) } }
+    for x in h.values { c.params.set(x.0, x.1.clone()) }
+}
+
+/// A panel choice that still needs the video measured: `"send"` is the person's message without `"curve"`.
+pub fn held_video_press(move reply: feature.Reply, do: str, person_line: str) -> feature.Reply {
+    let .Says { values, .. } = reply else { return reply }
+    let end = "}"
+    .Says { values: "${values[0..values.len() - 1]},\"send\":{\"do\":\"${do}\",${person_line[1..]}${end}", text: "" }
+}

@@ -16,7 +16,11 @@ priv fn shown(c: project.Client, line: str) -> str {
 
 priv fn word_in(n: std.json.DocNode, key: str) -> str { if n.get(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
 
-priv fn asked(clips: str, at: u64, key: str) -> str { "{\"place\":\"settings\",\"clips\":[${clips}],\"at\":${at},\"lang\":\"en\",\"key\":\"${key}\"}" }
+priv fn asked(clips: str, at: u64, key: str) -> str { asked_media(clips, at, key, "") }
+
+priv fn asked_media(clips: str, at: u64, key: str, media: str) -> str {
+    if media.is_empty() { "{\"place\":\"settings\",\"clips\":[${clips}],\"at\":${at},\"lang\":\"en\",\"key\":\"${key}\"}" } else { "{\"place\":\"settings\",\"clips\":[${clips}],\"at\":${at},\"lang\":\"en\",\"key\":\"${key}\",\"media\":${media}}" }
+}
 
 priv fn pressed(mut c: project.Client, clips: str, at: u64, key: str) -> str { send(mut c, "press", asked(clips, at, key)) }
 
@@ -205,6 +209,18 @@ test "a locked clip says so in the language of the page, and a press is a person
     let d = project.Client.alone(q)
     assert wrote(mut d, r#""dot""#, 120000, "x", "40") == "ok Set position X"
     assert send(mut d, "set", r#"{"clip":"dot","set":"x","value":0}"#).starts_with("A person set ")
+}
+
+test "filmed by hand in the tab, also from a video of the project" {
+    let c = project.Client.alone(film())
+    let media = r#"[{"id":"rec","name":"take.mp4","kind":"video"}]"#
+    let parts = shown(c, asked_media(r#""take""#, 0, "", media))
+    assert parts.contains("|choice held.video=|")
+    let doc = std.json.Doc.parse(asked_media(r#""take""#, 0, "held.video", media)) catch { _bad => return assert false }
+    match call("typed", doc.root(), "rec", c.project) {
+        .Says { values, .. } => assert values.contains("\"needs\":[\"curve\"]") && values.contains("\"send\":{\"do\":\"animation.held\",") && values.contains("\"video\":\"rec\""),
+        _ => assert false,
+    }
 }
 
 test "filmed by hand in the tab, and how much it moves" {

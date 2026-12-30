@@ -24,7 +24,8 @@ Shakes a clip. For one second, from 2 s after its start:
 == animation.held
 A clip as if somebody filmed it with a phone: "like" is calm, walk, run, or jolt with "at", a second of the clip. "strength" goes from 0 to 2.
 {"do":"animation.held","clip":"take","like":"walk","strength":0.8}
-"like":"none" ends it. "fill":true zooms in as far as it takes for no edge to show.
+{"do":"animation.held","clip":"take","video":"walk","start":2}
+"like":"none" ends it. "fill":true zooms in as far as it takes for no edge to show. "video" is movement measured from another file of the project when the engine sends back "curve".
 == animation.animate
 How a clip comes and goes. "in": fade, pop, impact, push, blur; for texts also typewriter, letters, words, scramble, write-on. "out": fade, fall, dissolve. "none" takes one off.
 {"do":"animation.animate","clip":"hook","in":"pop","out":"fade","inSeconds":0.3}
