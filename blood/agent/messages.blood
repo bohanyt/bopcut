@@ -822,7 +822,7 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
         c.params.set("fit.width", .Number(std.f64.round(frame.width * if frame.height > frame.width { 0.75 } else { 0.8 })))
         c.params.set("fit.lines", .Number(3.0))
     }
-    let fill = fill_in(ask)?
+    let fill = fill_in(ask, s.canvas ?? p.settings.canvas)?
     if !(fill is .No) && (shows_words || is_sound(c)) { return feature.refuses("\"fill\" is for a video or an image. Leave it out.") }
     let area = place.area_in(ask) catch { why => return feature.refuses(why.why) }
     if area is .Some(only) {
@@ -1267,7 +1267,7 @@ priv fn transform(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     if right is .Some(x) { keys.push("transform.positionX"); numbers.push(x) }
     let down = feature.number(ask, "y")?
     if down is .Some(y) { keys.push("transform.positionY"); numbers.push(y) }
-    let fill = fill_in(ask)?
+    let fill = fill_in(ask, s.canvas ?? p.settings.canvas)?
     let part = part_for(ask, p, s, c, fill)?
     if part is .Some(half) {
         if ["x", "y", "scale", "turn"].any({ key => feature.has(ask, key) }) { return feature.refuses("\"fill\" says where the clip is and how large. Leave \"x\", \"y\", \"scale\" and \"turn\" out.") }

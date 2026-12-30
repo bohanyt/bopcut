@@ -13,6 +13,7 @@ const KINDS = {
 	"cut-word": ["A word is cut off", "Ada kata yang terpotong"],
 	"no-captions": ["Nobody can read along: no captions", "Belum ada caption"],
 	"large-icon": ["An icon covers the picture", "Ikon menutupi gambar"],
+	covered: ["A video is hidden behind another", "Video tertutup video lain"],
 	bars: ["Empty bars beside the picture", "Ada bagian kosong di samping gambar"],
 	review: ["An edit waits for your answer", "Ada edit yang menunggu jawabanmu"],
 	rejected: ["A rejected edit is still in it", "Edit yang ditolak masih ada"],

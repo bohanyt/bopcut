@@ -237,7 +237,7 @@ test "a photo covers a half of the frame, and stays there until another part is 
     assert near(number(c, "photo", "transform.positionY"), -480.0) && held_part(clip(c, "photo"), size, frame) == .Top
     let _ = send(mut c, "fill", r#"{"clip":"photo","point":[0.3,0.5]}"#)
     assert held_part(clip(c, "photo"), size, frame) == .Top
-    for (name, part) in [("left", Part.Left), ("right", Part.Right), ("bottom", Part.Bottom)] {
+    for (name, part) in [("left", Part.Left), ("top right", Part.TopRight), ("middle third", Part.MiddleThird), ("right", Part.Right), ("bottom", Part.Bottom)] {
         let _ = send(mut c, "fill", "{\"clip\":\"photo\",\"part\":\"${name}\"}")
         assert held_part(clip(c, "photo"), size, frame) == part
     }
@@ -245,6 +245,23 @@ test "a photo covers a half of the frame, and stays there until another part is 
     assert held_part(clip(c, "photo"), size, frame) == .Whole && clip(c, "photo").masks.is_empty()
     assert near(number(c, "photo", "transform.scaleX"), 2.37037) && near(number(c, "photo", "transform.positionY"), 0.0)
     assert send(mut c, "fill", r#"{"clip":"photo","part":"middle"}"#).starts_with("\"part\" is")
+}
+
+test "several share a frame as a page is read, and leave nothing of it empty" {
+    let (tall, wide) = (project.Size { width: 1080.0, height: 1920.0 }, project.Size { width: 1920.0, height: 1080.0 })
+    assert part_in_grid(1, 2, tall) == .Some(.Bottom) && part_in_grid(1, 2, wide) == .Some(.Right)
+    assert part_in_grid(1, 3, tall) == .Some(.MiddleThird) && part_in_grid(2, 3, wide) == .Some(.RightThird)
+    assert part_in_grid(2, 4, tall) == .Some(.BottomLeft) && part_in_grid(4, 4, tall).is_none() && part_in_grid(0, 5, tall).is_none()
+    for of in 2..5u64 {
+        let whole = 0.0f64
+        for n in 0..of {
+            let (_, _, across, down) = span_of_part(part_in_grid(n, of, tall) ?? .Whole)
+            whole += across * down
+        }
+        assert near(whole, 1.0)
+    }
+    assert words_of_part(.TopLeft) == "top left quarter" && words_of_part(.Left) == "left half" && words_of_part(.MiddleThird) == "middle third"
+    for name in PART_NAMES { assert name_of_part(part_named(name) ?? .Whole) == name }
 }
 
 test "a half shows only a box of the picture, and is full of it" {
@@ -259,7 +276,7 @@ test "a half shows only a box of the picture, and is full of it" {
     // The same by its sides: what an agent leaves of a clip that fills a half fills that half.
     let _ = send(mut c, "fill", r#"{"clip":"photo","part":"bottom"}"#)
     let cropped = send(mut c, "crop", r#"{"clip":"photo","left":0.5,"top":0.5,"right":0.25,"bottom":0.25}"#)
-    assert cropped.contains(r#""part":"bottom""#) && cropped.contains("fills its half")
+    assert cropped.contains(r#""part":"bottom""#) && cropped.contains("fills its part")
     assert near(number(c, "photo", "transform.scaleX"), 4.740741) && near(number(c, "photo", "transform.positionX"), -640.0)
     assert held_part(clip(c, "photo"), size, frame) == .Bottom
     // A side that isn't sent is that of the picture, not of what showed: 0.25 of the width is 270, 0.5 of it 540.

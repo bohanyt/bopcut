@@ -373,6 +373,10 @@ for (const [topic, title, names, has] of [
 		/t-1 video 0-15 of take from 5 turn 90 volume 4 dB cleaned fills the frame with color-adjust brightness 15 .*\| t-2 video 15-29 of take from 26 turn 90 /,
 		/text 0-29 "Grandma is 80" x -475 y -7\d\d left size 3/,
 	]],
+	["collage", "videos at once are such a list: each in its own quarter with its label, one after another, and a song", ["dawn.mp4", "noon.mp4", "dusk.mp4", "night.mp4", "song.mp3"], [
+		/v-4 video 3-10 of night x 270 y 480 .*muted in "fade" .*fills the bottom right quarter/, /v-1 video 0-10 of dawn x -270 y -480 .*fills the top left quarter/,
+		/text 3-10 "21\.00" x 270 y 5\d\d size 3\.6/, /text 0-10 "06\.00" x -270 y -7\d\d size 3\.6/,
+	]],
 	["catalog", "a menu is such a list: each thing above with its name and a larger price below", ["cake.jpg", "samosa.jpg", "tea.jpg", "song.mp3"], [
 		/p-1 image 0-2\.5 of cake .*fills the top half.*\| p-2 image 2\.5-5 of samosa .*\| p-5 image 10-12\.5 of samosa /,
 		/text 0-2\.5 "MAMA'S KITCHEN" y \d+ /,
@@ -418,6 +422,16 @@ for (const [topic, title, names, has] of [
 		const again = await agents.tool("do", { ops: [{ do: "transform", clips: ["t"], turn: 0, scale: 1 }, { do: "transform", clips: ["t"], turn: -90, fill: true }, { do: "rotate", clip: "t-1", degrees: 90 }] });
 		assert.equal(again.ok, true, again.text);
 		assert.match((await agents.tool("read")).text, /t-1 video .* turn 90 .*fills the frame.*\| t-2 video .* turn -90 .*fills the frame/);
+	}
+	if (topic === "collage") {
+		// Two of them again, above each other; and more than fit.
+		const two = await agents.tool("do", { ops: [{ do: "transform", clips: ["v-1", "v-2"], grid: true }] });
+		assert.equal(two.ok, true, two.text);
+		assert.match((await agents.tool("read")).text, /v-2 video .*fills the bottom half/);
+		const back = await agents.tool("do", { ops: [{ do: "transform", clips: ["v-1", "v-2", "v-3", "v-4"], grid: true }] });
+		assert.equal(back.ok, true, back.text);
+		const five = await agents.tool("do", { ops: [{ do: "place", media: ["dawn", "noon", "dusk", "night", "dawn"], grid: true, duration: 2 }] });
+		assert.match(five.text ?? five.why, /shares the frame among 2 to 4.* Here are 5/);
 	}
 	if (topic === "catalog") {
 		// One line with the sizes of a sample that has two, and a line that has none.

@@ -1,8 +1,12 @@
-/// A photo or video over the whole frame or a half of it, as the game above and the face below.
+/// A photo or video over the whole frame or a part of it: a half, as the game above and the face below, a third or a
+/// quarter.
 namespace place
 
 @derive(Copy, Eq, Show)
-pub enum Part { Whole, Top, Bottom, Left, Right }
+pub enum Part { Whole, Top, Bottom, Left, Right, TopLeft, TopRight, BottomLeft, BottomRight, TopThird, MiddleThird, BottomThird, LeftThird, CenterThird, RightThird }
+
+/// The names of the parts for an agent, in the order they are told.
+pub const PART_NAMES: [str; 15] = ["whole", "top", "bottom", "left", "right", "top left", "top right", "bottom left", "bottom right", "top third", "middle third", "bottom third", "left third", "center third", "right third"]
 
 pub fn part_named(name: str) -> Option<Part> {
     match name {
@@ -11,25 +15,77 @@ pub fn part_named(name: str) -> Option<Part> {
         "bottom" => .Some(.Bottom),
         "left" => .Some(.Left),
         "right" => .Some(.Right),
+        "top left" => .Some(.TopLeft),
+        "top right" => .Some(.TopRight),
+        "bottom left" => .Some(.BottomLeft),
+        "bottom right" => .Some(.BottomRight),
+        "top third" => .Some(.TopThird),
+        "middle third" => .Some(.MiddleThird),
+        "bottom third" => .Some(.BottomThird),
+        "left third" => .Some(.LeftThird),
+        "center third" => .Some(.CenterThird),
+        "right third" => .Some(.RightThird),
         _ => .None,
     }
 }
 
 pub fn name_of_part(part: Part) -> str {
-    match part { .Whole => "whole", .Top => "top", .Bottom => "bottom", .Left => "left", .Right => "right" }
+    match part {
+        .Whole => "whole", .Top => "top", .Bottom => "bottom", .Left => "left", .Right => "right"
+        .TopLeft => "top left", .TopRight => "top right", .BottomLeft => "bottom left", .BottomRight => "bottom right"
+        .TopThird => "top third", .MiddleThird => "middle third", .BottomThird => "bottom third"
+        .LeftThird => "left third", .CenterThird => "center third", .RightThird => "right third"
+    }
+}
+
+/// The part in words: "top half", "top left quarter", "top third".
+pub fn words_of_part(part: Part) -> str {
+    match part {
+        .Top | .Bottom | .Left | .Right => "${name_of_part(part)} half",
+        .TopLeft | .TopRight | .BottomLeft | .BottomRight => "${name_of_part(part)} quarter",
+        _ => name_of_part(part),
+    }
+}
+
+/// The part of number `n`, from 0, where so many share the frame, read as a page is. Two lie above each other in a tall
+/// frame and beside each other in a wide one, three likewise, and four have a quarter each.
+pub fn part_in_grid(n: u64, of: u64, canvas: project.Size) -> Option<Part> {
+    let tall = canvas.height > canvas.width
+    let parts: Vec<Part> = match of {
+        2 => if tall { [.Top, .Bottom] } else { [.Left, .Right] },
+        3 => if tall { [.TopThird, .MiddleThird, .BottomThird] } else { [.LeftThird, .CenterThird, .RightThird] },
+        4 => [.TopLeft, .TopRight, .BottomLeft, .BottomRight],
+        _ => [],
+    }
+    if n < parts.len() { .Some(parts[n]) } else { .None }
+}
+
+/// Where the part is, in shares of the frame: its left and top edge, its width and its height.
+pub fn span_of_part(part: Part) -> (f64, f64, f64, f64) {
+    let third = 1.0 / 3.0
+    match part {
+        .Whole => (0.0, 0.0, 1.0, 1.0),
+        .Top => (0.0, 0.0, 1.0, 0.5),
+        .Bottom => (0.0, 0.5, 1.0, 0.5),
+        .Left => (0.0, 0.0, 0.5, 1.0),
+        .Right => (0.5, 0.0, 0.5, 1.0),
+        .TopLeft => (0.0, 0.0, 0.5, 0.5),
+        .TopRight => (0.5, 0.0, 0.5, 0.5),
+        .BottomLeft => (0.0, 0.5, 0.5, 0.5),
+        .BottomRight => (0.5, 0.5, 0.5, 0.5),
+        .TopThird => (0.0, 0.0, 1.0, third),
+        .MiddleThird => (0.0, third, 1.0, third),
+        .BottomThird => (0.0, 2.0 * third, 1.0, third),
+        .LeftThird => (0.0, 0.0, third, 1.0),
+        .CenterThird => (third, 0.0, third, 1.0),
+        .RightThird => (2.0 * third, 0.0, third, 1.0),
+    }
 }
 
 /// The part of the frame, in its pixels from the middle.
 priv fn box_of_part(part: Part, canvas: project.Size) -> Box4 {
-    let b = around(canvas)
-    match part {
-        .Whole => {}
-        .Top => b.bottom = 0.0,
-        .Bottom => b.top = 0.0,
-        .Left => b.right = 0.0,
-        .Right => b.left = 0.0,
-    }
-    b
+    let (left, top, wide, high) = span_of_part(part)
+    Box4 { left: (left - 0.5) * canvas.width, top: (top - 0.5) * canvas.height, right: (left + wide - 0.5) * canvas.width, bottom: (top + high - 0.5) * canvas.height }
 }
 
 /// A photo or video just large enough to cover the part, cut off at its edges, with `point` of its picture (shares
@@ -201,15 +257,16 @@ pub fn window_of(c: project.Clip) -> Option<Part> {
 }
 
 priv fn part_like(b: Box4, canvas: project.Size, slack: f64) -> Option<Part> {
-    let halves: Vec<Part> = [.Top, .Bottom, .Left, .Right]
-    for part in halves {
+    for name in PART_NAMES {
+        let part = part_named(name) ?? continue
+        if part == .Whole { continue }
         let h = box_of_part(part, canvas)
         if abs(b.left - h.left) < slack && abs(b.right - h.right) < slack && abs(b.top - h.top) < slack && abs(b.bottom - h.bottom) < slack { return .Some(part) }
     }
     .None
 }
 
-/// The half of the frame that what shows of the clip covers exactly, to a pixel. `.Whole` when it is none.
+/// The part of the frame that what shows of the clip covers exactly, to a pixel. `.Whole` when it is none.
 pub fn held_part(c: project.Clip, size: project.Size, canvas: project.Size) -> Part {
     if window_of(c) is .Some(part) { return part }
     let one = picture.fitted(size, canvas) ?? return .Whole

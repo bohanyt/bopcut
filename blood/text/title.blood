@@ -4,7 +4,7 @@ namespace text
 /// Puts in a text: `"text"`, or what follows the first line. With `title` it is one in the style "Title", high in the
 /// frame, unless the message says otherwise.
 priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: bool) -> feature.Reply fails { Stop } {
-    check_names(ask, "text start duration id track style stack corner", true)?
+    check_names(ask, "text start duration id track style stack corner grid", true)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let words = if feature.has(ask, "text") { field_text(ask, "text")? ?? "" } else { std.text.from_utf8_lossy(body) }
     if words.trim().is_empty() { fail stop("Send \"text\" with the words to show, as {\"text\":\"WAIT FOR IT\",\"start\":0,\"duration\":2}.") }
@@ -52,6 +52,11 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
         if pile.is_some() || feature.has(ask, "x") || feature.has(ask, "y") || feature.has(ask, "align") { fail stop("\"corner\" says where the text is. Leave \"x\", \"y\", \"align\" and \"stack\" out.") }
         put_in_corner(mut c, name, asked.own.number("fontSize").is_none(), frame)?
     }
+    let cell = cell_in(ask)?
+    if cell is .Some(at) {
+        if pile.is_some() || corner.is_some() || feature.has(ask, "x") || feature.has(ask, "y") { fail stop("\"grid\" says where the text is. Leave \"x\", \"y\", \"corner\" and \"stack\" out.") }
+        put_in_cell(mut c, at, asked.own.number("fontSize").is_none(), frame)
+    }
     let on_track = field_text(ask, "track")?
     let to: timeline.Where = if on_track is .Some(name) {
         let t = named_track(s, name) ?? fail stop("There is no track \"${name}\". Send one of: ${text_tracks(s)}, or leave \"track\" out.")
@@ -66,7 +71,7 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
     if !asked.name.is_empty() { v.text("style", asked.name) }
     tell_font(ask, mut v, look)?
     tell_size(ask, p, mut v, look)
-    if corner.is_some() && !feature.has(ask, "size") { v.number("size", c_size) }
+    if (corner.is_some() || cell.is_some()) && !feature.has(ask, "size") { v.number("size", c_size) }
     if pile.is_some() {
         v.number("y", c_y)
         v.number("size", c_size)
@@ -92,6 +97,37 @@ priv fn put_in_corner(mut c: project.Clip, name: str, usual_size: bool, frame: p
     c.params.set(DOWN, .Number(std.f64.round(if is_top { frame.height * top + high / 2.0 } else { frame.height * bottom - high / 2.0 })))
     c.params.set("fit.width", .Number(wide))
     if c.params.number("fit.lines").is_none() { c.params.set("fit.lines", .Number(3.0)) }
+}
+
+/// Which of so many texts one is that name the parts of a shared frame: `"grid":{"n":0,"of":4}`. An agent sends
+/// `"grid":true` with a list of texts, and the server makes one message of each.
+priv fn cell_in(ask: std.json.DocNode) -> Option<(u64, u64)> fails { Stop } {
+    let at = ask.get("grid") ?? return .None
+    if at.is_null() || at.as_bool() == .Some(false) { return .None }
+    for of in 2..5u64 { for n in 0..of { if at.get("n") is .Some(x) && at.get("of") is .Some(y) { if x.as_f64() == .Some(n.to_f64()) && y.as_f64() == .Some(of.to_f64()) { return .Some((n, of)) } } } }
+    fail stop("\"grid\":true puts 2 to 4 texts each into its own part of the frame, as the files of place with \"grid\": send them as a list, as {\"text\":[\"BALI\",\"LOMBOK\"],\"grid\":true,\"start\":0,\"duration\":5}.")
+}
+
+/// Where the parts are that so many share, as `place.part_in_grid` has them: left, top, width and height, in shares.
+priv fn span_of_cell(n: u64, of: u64, frame: project.Size) -> (f64, f64, f64, f64) {
+    if of == 4 { return (if n % 2 == 0 { 0.0 } else { 0.5 }, if n < 2 { 0.0 } else { 0.5 }, 0.5, 0.5) }
+    let one = 1.0 / of.to_f64()
+    if is_tall(frame) { (0.0, n.to_f64() * one, 1.0, one) } else { (n.to_f64() * one, 0.0, one, 1.0) }
+}
+
+/// A label in its part of a shared frame, at the edge that is far from the middle, where a title may stand: at the top,
+/// or at the bottom in the lower half. Clear of what a phone's app has there.
+priv fn put_in_cell(mut c: project.Clip, cell: (u64, u64), usual_size: bool, frame: project.Size) {
+    let (left, top, across, down) = span_of_cell(cell.0, cell.1, frame)
+    if usual_size { c.params.set("fontSize", .Number(if is_tall(frame) { 3.6 } else { 5.0 })) }
+    let wide = std.f64.round(frame.width * std.f64.min(across * 0.88, width_share(frame)))
+    let high = lines_height(piled(c, c.params.text("content") ?? "", c.params.number("fontSize") ?? 4.0, wide), frame)
+    let (first, last) = if is_tall(frame) { (-0.4, 0.32) } else { (-0.43, 0.43) }
+    c.params.set("transform.positionX", .Number(std.f64.round(frame.width * (left + across / 2.0 - 0.5))))
+    let y = if top < 0.49 { frame.height * std.f64.max(top - 0.5 + 0.03, first) + high / 2.0 } else { frame.height * std.f64.min(top + down - 0.5 - 0.03, last) - high / 2.0 }
+    c.params.set(DOWN, .Number(std.f64.round(y)))
+    c.params.set("fit.width", .Number(wide))
+    c.params.set("fit.lines", .Number(2.0))
 }
 
 /// Texts that stand under each other, and which of them a message adds: `"stack":{"texts":["CLOSED","on Friday"],"n":0}`.

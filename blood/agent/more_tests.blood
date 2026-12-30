@@ -223,6 +223,12 @@ test "a file covers the frame with fill, and read shows what is set on a clip" {
     assert send(mut c, "place", r#"{"media":"rec","start":20,"duration":5,"id":"up","turn":-90,"fill":true,"width":1920,"height":1080}"#) == r#"ok {"clip":"up"}"#
     assert line_of(c.project, "up").contains("scale 1.78 turn -90")
     assert send(mut c, "place", r#"{"media":"rec","start":25,"duration":5,"turn":90,"fill":"top","width":1920,"height":1080}"#).contains("Leave \"turn\" out")
+    // One of four that share the frame, and what is said of it afterwards.
+    assert send(mut c, "place", r#"{"media":"rec","start":30,"duration":5,"id":"one","track":"new","grid":{"n":1,"of":4},"width":1920,"height":1080}"#).starts_with("ok ")
+    assert line_of(c.project, "one").starts_with("one video 30-35 of rec x 270 y -480 scale 1.58")
+    assert send(mut c, "transform", r#"{"clip":"one","grid":{"n":2,"of":3},"width":1920,"height":1080}"#) == r#"ok {"clip":"one","part":"bottom third"}"#
+    assert send(mut c, "transform", r#"{"clip":"one","grid":true,"width":1920,"height":1080}"#).contains("shares the frame among 2 to 4")
+    assert send(mut c, "transform", r#"{"clip":"one","grid":{"n":0,"of":2},"fill":true,"width":1920,"height":1080}"#).contains("Leave \"fill\" out")
     // The face in the corner of a stream, over the lower half.
     assert send(mut c, "place", r#"{"media":"rec","start":10,"duration":10,"id":"face","fill":"bottom","area":[0.75,0.6,0.25,0.4],"width":1920,"height":1080}"#).starts_with("ok ")
     // The box is 270 by 243 where the file fits the frame, and the half 1080 by 960.

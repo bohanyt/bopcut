@@ -1,0 +1,85 @@
+/// Pictures that nobody sees, as another one lies over all of them. An agent that puts several into one frame with sizes
+/// it worked out itself does this, and every clip is there when it reads the timeline.
+namespace export
+
+/// What a clip covers of the frame half way through, from its middle.
+@derive(Copy)
+priv struct Field { left: f64, top: f64, right: f64, bottom: f64 }
+
+/// A picture that is told: from when on, and what lies over it.
+priv struct Under { clip: str, from: tempo.Time, to: tempo.Time, by: str, layer: u64 }
+
+/// The field of a photo or a video whose file is known, inside the frame. None for one that lies askew.
+priv fn field_of(look: Look, c: project.Clip) -> Option<Field> {
+    if c.hidden || c.links.attached.is_some() || !(c.content is .Video(_) | .Image(_)) { return .None }
+    let file = (c.media() ?? return .None).to_owned()
+    let index = look.facts.find_index({ f => f.id == file && !f.is_missing }) ?? return .None
+    let one = picture.fitted(project.Size { width: look.facts[index].width, height: look.facts[index].height }, look.frame) ?? return .None
+    let turn = middle_of(c, "transform.rotate", 0.0)
+    let on_side = picture.is_on_side(turn)
+    if turn != 0.0 && !on_side { return .None }
+    let along = one.width * middle_of(c, "transform.scaleX", 1.0).abs() / 2.0
+    let across = one.height * middle_of(c, "transform.scaleY", 1.0).abs() / 2.0
+    let (wide, high) = if on_side { (across, along) } else { (along, across) }
+    let (x, y) = (middle_of(c, "transform.positionX", 0.0), middle_of(c, "transform.positionY", 0.0))
+    let (far, low) = (look.frame.width / 2.0, look.frame.height / 2.0)
+    .Some(Field { left: std.f64.max(x - wide, 0.0 - far), top: std.f64.max(y - high, 0.0 - low), right: std.f64.min(x + wide, far), bottom: std.f64.min(y + high, low) })
+}
+
+/// Whether nothing below it shows through: a video, or a photo of a kind that has no clear parts, as it is.
+priv fn is_solid(look: Look, c: project.Clip) -> bool {
+    if !c.masks.is_empty() || !c.effects.is_empty() || !picture.masks_kept(c).is_empty() || (c.params.text("blendMode") ?? "normal") != "normal" { return false }
+    // It may come and go softly.
+    if c.animations.any({ a => a.path.starts_with("transform.") }) || middle_of(c, "opacity", 1.0) < 0.99 { return false }
+    let file = (c.media() ?? return false).to_owned()
+    let index = look.facts.find_index({ f => f.id == file }) ?? return false
+    let name = look.facts[index].name.lower()
+    if c.content is .Image(_) { name.ends_with(".jpg") || name.ends_with(".jpeg") } else { !name.ends_with(".webm") && !name.ends_with(".mov") && !name.ends_with(".gif") }
+}
+
+/// Whether it may be there to be heard only, with another picture over it on purpose: as a rule one that somebody moved
+/// aside, or made silent, is there to be seen.
+priv fn is_to_be_seen(t: project.Track, c: project.Clip, frame: project.Size) -> bool {
+    !is_heard(t, c) || middle_of(c, "transform.positionX", 0.0).abs() > frame.width * 0.05 || middle_of(c, "transform.positionY", 0.0).abs() > frame.height * 0.05
+}
+
+/// Clips above the main track that lie under another one to their end. One of the main track is often covered so: a
+/// voice goes on there under other pictures.
+priv fn find_covered(s: project.Scene, look: Look, mut out: Vec<Finding>) {
+    let found: Vec<Under> = []
+    for i in 0..s.tracks.overlay.len() {
+        let t = s.tracks.overlay[i]
+        if t.hidden { continue }
+        for c in t.clips {
+            if !is_to_be_seen(t, c, look.frame) { continue }
+            let low = field_of(look, c) ?? continue
+            if low.right - low.left < 2.0 || low.bottom - low.top < 2.0 { continue }
+            let to = c.end().min(look.part.to)
+            // The first track lies on top.
+            let over: Option<Under> = .None
+            for j in 0..i {
+                let above = s.tracks.overlay[j]
+                if above.hidden { continue }
+                for x in above.clips {
+                    let from = x.start.max(c.start).max(look.part.from)
+                    if x.end() < c.end() || to.sub(from) < tempo.Time.seconds(1.0) || !is_solid(look, x) { continue }
+                    let high = field_of(look, x) ?? continue
+                    if high.left > low.left + 1.0 || high.top > low.top + 1.0 || high.right < low.right - 1.0 || high.bottom < low.bottom - 1.0 { continue }
+                    let is_first = if over is .Some(now) { from < now.from } else { true }
+                    if is_first { over = .Some(Under { clip: c.id.clone(), from, to, by: x.id.clone(), layer: i }) }
+                }
+            }
+            if over is .Some(one) { found.push(one) }
+        }
+    }
+    if found.is_empty() { return }
+    // The lowest first, which is the order they were put in.
+    let ids: Vec<str> = []
+    for k in 0..found.len() { ids.push(found[found.len() - 1 - k].clip.clone()) }
+    for x in found { if !ids.contains(x.by) { ids.push(x.by.clone()) } }
+    let first = found[found.len() - 1].clone()
+    let more = if found.len() > 1 { ", and ${found.len() - 1} more lie so" } else { "" }
+    let named = std.text.join([feature.quoted(id) for id in ids], ",")
+    let way = if ids.len() <= 4 { "To see all of them at once, each in its own part of the frame: {\"do\":\"agent.transform\",\"clips\":[${named}],\"grid\":true}. Or end \"${first.clip}\" there with agent.trim." } else { "Make the upper one smaller, or end \"${first.clip}\" there with agent.trim." }
+    out.push(Finding { kind: "covered", from: first.from, to: first.to, clip: first.clip.clone(), say: "\"${first.clip}\" lies under \"${first.by}\" from ${sec(first.from)} to ${sec(first.to)} s, where nobody sees it${more}. ${way}" })
+}

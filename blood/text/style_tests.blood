@@ -182,6 +182,19 @@ test "texts in a stack stand under each other, inside the frame, whatever their 
     assert send(mut c, "add", r#"{"text":"Alone","stack":{"texts":["Alone"],"sizes":[0],"n":0}}"#).starts_with("\"size\" of a text in a stack is from 1 to 40")
 }
 
+test "a label stands in its own part of a shared frame, away from the middle" {
+    let c = tall()
+    for n in 0..4 { assert send(mut c, "add", "{\"text\":\"0${n}.00\",\"id\":\"t${n}\",\"grid\":{\"n\":${n},\"of\":4}}").starts_with("ok") }
+    assert setting(c.project, "t0", "transform.positionX") == "-270" && setting(c.project, "t3", "transform.positionX") == "270"
+    let down: Vec<f64> = []
+    for id in ["t0", "t1", "t2", "t3"] { if c.project.scenes[0].clip(id) is .Some(one) { down.push(one.params.number(DOWN) ?? 0.0) } }
+    assert down.len() == 4 && down[0] == down[1] && down[2] == down[3] && down[0] > -768.0 && down[0] < -650.0 && down[2] < 614.4 && down[2] > 500.0
+    let flat = wide()
+    assert send(mut flat, "add", r#"{"text":"Left","id":"l","grid":{"n":0,"of":3}}"#).starts_with("ok") && setting(flat.project, "l", "transform.positionX") == "-640"
+    assert send(mut c, "add", r#"{"text":"one","grid":true}"#).starts_with("\"grid\":true puts 2 to 4 texts")
+    assert send(mut c, "add", r#"{"text":"one","grid":{"n":0,"of":2},"y":5}"#).starts_with("\"grid\" says where the text is.")
+}
+
 test "small words stand in a corner, clear of an app's buttons" {
     let c = tall()
     assert send(mut c, "title", r#"{"text":"Bali, May 2026","id":"a","corner":"top left"}"#).starts_with("ok")

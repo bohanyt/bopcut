@@ -66,7 +66,7 @@ priv fn reshape_track(mut t: project.Track, sizes: Map<str, project.Size>, f: Fr
     }
 }
 
-/// A photo or a video that covers the frame, or a half of it, covers the same part of the new one. False when it does
+/// A photo or a video that covers the frame, or a part of it, covers the same part of the new one. False when it does
 /// neither.
 priv fn refilled(mut c: project.Clip, size: project.Size, f: Frames) -> bool {
     let was = picture.fitted(size, f.old) ?? return false
@@ -80,7 +80,8 @@ priv fn refilled(mut c: project.Clip, size: project.Size, f: Frames) -> bool {
     let half = part != .Whole
     if !half && !covers(c, was, f.old) { return false }
     // Where the middle of the part is, as shares of the frame.
-    let (mx, my): (f64, f64) = match part { .Whole => (0.0, 0.0), .Top => (0.0, -0.25), .Bottom => (0.0, 0.25), .Left => (-0.25, 0.0), .Right => (0.25, 0.0) }
+    let (left, top, across, down) = place.span_of_part(part)
+    let (mx, my): (f64, f64) = (left + across / 2.0 - 0.5, top + down / 2.0 - 0.5)
     let k = 1.0
     if half {
         // The point of the picture that is in the middle of the part.
@@ -88,7 +89,7 @@ priv fn refilled(mut c: project.Clip, size: project.Size, f: Frames) -> bool {
         let py = 0.5 + (my * f.old.height - y) / (sy * was.height)
         // One that shows less than it could, as only the face of a stream, shows all of that in the new part, and
         // what is beside it where the part has another shape.
-        let share: (f64, f64) = (if mx == 0.0 { 1.0 } else { 0.5 }, if my == 0.0 { 1.0 } else { 0.5 })
+        let share: (f64, f64) = (across, down)
         let seen: (f64, f64) = (f.old.width * share.0 / (was.width * std.f64.abs(sx)), f.old.height * share.1 / (was.height * std.f64.abs(sy)))
         let part_size = (f.new.width * share.0, f.new.height * share.1)
         let is_box = seen.0 < 0.99 && seen.1 < 0.99 && !c.animations.any({ a => a.path.starts_with("transform.") })
@@ -105,8 +106,8 @@ priv fn refilled(mut c: project.Clip, size: project.Size, f: Frames) -> bool {
     change_by(mut c, "transform.positionX", ax, mx * f.new.width - ax * mx * f.old.width, 0.0)
     change_by(mut c, "transform.positionY", ay, my * f.new.height - ay * my * f.old.height, 0.0)
     // The new part is wider or taller than the old one, so it may show past an edge of the picture.
-    let wide = f.new.width * (if mx == 0.0 { 1.0 } else { 0.5 })
-    let tall = f.new.height * (if my == 0.0 { 1.0 } else { 0.5 })
+    let wide = f.new.width * across
+    let tall = f.new.height * down
     hold_edge(mut c, "transform.positionX", "transform.scaleX", one.width, wide, mx * f.new.width)
     hold_edge(mut c, "transform.positionY", "transform.scaleY", one.height, tall, my * f.new.height)
     true

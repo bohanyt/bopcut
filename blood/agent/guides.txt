@@ -4,10 +4,11 @@ Making one? Ask for the one guide that fits, the whole job as a list. Read no ot
 script: a text that a voice tells
 short: the best of a long recording
 talk: people
-vlog: one person to the camera, other pictures over it
+vlog: one person, other pictures over it
 ad: a product and its price
 catalog: a menu, things with prices
-countdown: a top 5, clips with numbers
+collage: 2 to 4 videos at once
+countdown: a top 5
 before: and after
 quote: sentences over a calm picture
 green: a person off a green screen
@@ -150,6 +151,17 @@ Only words on a color: no file is needed. One list, with your words and times:
 5. How they come: {"do":"animation.animate","clips":["t"],"in":"pop","out":"fade","inSeconds":0.4,"outSeconds":0.4}
 6. A song, if there is a file for it: media.add, then place with "start":0 and "end":10.
 7. check. Each needs 1.5 s and more to be read.
+== collage
+Several videos or photos at once, each in its own part of the frame: 2 to 4. One list, with your names and times:
+1. {"do":"new","name":"Our beach day","shape":"tall"} and media.add for each file.
+2. One comes after another here; all together: "start":0. "from":[3,0,12,5] is where each begins in its file.
+{"do":"place","media":["dawn","noon","dusk","night"],"grid":true,"start":[0,1,2,3],"end":10,"muted":true,"id":"v"}
+Two lie above each other in a tall frame and side by side in a wide one, three likewise, four have a quarter each.
+3. {"do":"animation.animate","clips":["v-1","v-2","v-3","v-4"],"in":"fade","inSeconds":0.5}
+4. A label for each, in the same order: {"do":"text.add","text":["06.00","12.00","17.30","21.00"],"grid":true,"start":[0,1,2,3],"end":10,"id":"at"}
+5. In the middle, over all: {"do":"text.add","text":"A DAY AT THE BEACH","start":0,"end":10,"size":6,"id":"title"}
+6. {"do":"place","media":"song","duration":10,"id":"song"} {"do":"sound.set","clip":"song","fadeOut":2}
+7. check. Clips that are there already: {"do":"transform","clips":["a","b"],"grid":true}, at one time on two tracks.
 == fix
 A recording put right: turned, cut, lighter, clearer. One list, with your name and seconds:
 1. {"do":"new","name":"Grandma","shape":"tall"} ("wide" when it lies) and media.add.
@@ -340,7 +352,7 @@ Makes an empty project and goes on in it. "shape": tall (1080 x 1920), wide (192
 == place
 A new clip. File: "media" (its id), "duration" (or all). Text: "text", "duration".
 More: "start", "from" (in the file), "track" ("new": its own), "id", "rate", "volume", "muted":true, "insert":true (into main), "scale", "x", "y". "parts":[[95,101],[103,121]]: several. "media":["a","b"]: one by one. "loop":true: again until "duration".
-"fill":true covers the frame, "fill":"top" a half (bottom, left, right).
+"fill":true covers the frame, "fill":"top" a half (bottom, left, right). "media":["a","b","c"],"grid":true: at once, each in its part.
 One not in media.list needs "kind" (image, audio), "length", "width", "height".
 {"do":"place","media":"recording","duration":20,"from":95,"length":3600,"id":"take"}
 {"do":"place","text":"WAIT","duration":2,"id":"hook"}
@@ -373,7 +385,7 @@ How loud a clip is, as "db": 0 is as recorded, -60 is silent, 20 is the most.
 {"do":"volume","clip":"take","db":-4.5}
 == transform
 Where a clip is in the picture. Any of "x" and "y" (pixels from the middle, y down), "scale", "turn" (degrees), "opacity" (0 to 1).
-At scale 1 a file is as large as fits in the frame. "fill":true covers the frame, "fill":"top" a half of it (bottom, left, right): the game above, the face below. A clip in a half stays there until "fill":"whole".
+At scale 1 a file is as large as fits in the frame. "fill":true covers the frame, "fill":"top" a half of it (bottom, left, right), "top left" a quarter, "top third" a third: the game above, the face below. A clip in a half stays there until "fill":"whole".
 [animation] A zoom or a move over time: guide animation.zoom, animation.keys.
 [no animation] A zoom or a move over time has no operation yet.
 {"do":"transform","clip":"take","scale":1.2,"y":-160}

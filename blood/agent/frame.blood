@@ -63,7 +63,7 @@ priv fn covers(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_heig
 /// does as it is: where others are said to, one without it looks as if it left bars.
 priv fn frame_of(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_height: f64, all: bool) -> str {
     let half = half_of(c, shapes, frame_width, frame_height)
-    if half != .Whole { return " fills the ${place.name_of_part(half)} half" }
+    if half != .Whole { return " fills the ${place.words_of_part(half)}" }
     let plain = (c.params.number("transform.scaleX") ?? 1.0) == 1.0 && (c.params.number("transform.scaleY") ?? 1.0) == 1.0
     if (all || !plain) && covers(c, shapes, frame_width, frame_height) == .Some(true) { " fills the frame" } else { "" }
 }
@@ -79,8 +79,8 @@ priv fn is_just_filling(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, f
     let fit = std.f64.min(frame_width / shapes[at].width, frame_height / shapes[at].height)
     // Below 0 it is turned over, which the line has to say.
     let scale = c.params.number("transform.scaleX") ?? 1.0
-    let wide = if half == .Left || half == .Right { frame_width / 2.0 } else { frame_width }
-    let high = if half == .Top || half == .Bottom { frame_height / 2.0 } else { frame_height }
+    let (_, _, across, down) = place.span_of_part(half)
+    let (wide, high) = (frame_width * across, frame_height * down)
     let on_side = picture.is_on_side(c.params.number("transform.rotate") ?? 0.0)
     let least = if on_side { std.f64.max(wide / (shapes[at].height * fit), high / (shapes[at].width * fit)) } else { std.f64.max(wide / (shapes[at].width * fit), high / (shapes[at].height * fit)) }
     scale > 0.0 && scale <= least * 1.01
@@ -93,7 +93,7 @@ priv fn without_scale(line: str, c: project.Clip) -> str {
     line.replace(" scale ${num(scale)}", "")
 }
 
-/// The half of the frame that a clip was made to fill, or `.Whole` for none.
+/// The part of the frame that a clip was made to fill, or `.Whole` for none.
 priv fn half_of(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_height: f64) -> place.Part {
     let media = c.media() ?? return .Whole
     let at = shapes.find_index({ one => one.id == media }) ?? return .Whole
@@ -101,10 +101,10 @@ priv fn half_of(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_hei
     place.held_part(c, project.Size { width: shapes[at].width, height: shapes[at].height }, project.Size { width: frame_width, height: frame_height })
 }
 
-/// Whether it says a half.
+/// Whether it says a part of the frame.
 priv fn is_half(fill: Fill) -> bool { if fill is .Named { part } { part != .Whole } else { false } }
 
-/// What "fill" says: the whole frame, or a half of it.
+/// What "fill" says: the whole frame, or a part of it.
 priv enum Fill { No, Yes, Named { part: place.Part } }
 
 priv const HALF_CLASH: str = "Send \"fill\":\"top\", \"bottom\", \"left\" or \"right\" for a half, or \"fill\":true for the whole frame, not two of them."
@@ -120,7 +120,23 @@ priv fn half_from_flags(ask: std.json.DocNode) -> Option<place.Part> fails { fea
     if found.is_empty() { Option.None } else { Option.Some(found[0]) }
 }
 
-priv fn fill_in(ask: std.json.DocNode) -> Fill fails { feature.Wrong } {
+/// Which part of the frame a message is about by `"grid":{"n":0,"of":4}`. An agent sends `"grid":true` with a list of
+/// clips or files, and the server makes one message of each.
+priv fn grid_in(ask: std.json.DocNode, frame: project.Size) -> Option<place.Part> fails { feature.Wrong } {
+    let at = ask.get("grid") ?? return .None
+    if at.is_null() || at.as_bool() == .Some(false) { return .None }
+    let wanted = "\"grid\":true shares the frame among 2 to 4 files or clips, sent as a list: {\"do\":\"place\",\"media\":[\"a\",\"b\",\"c\",\"d\"],\"grid\":true,\"start\":0,\"duration\":10} or {\"do\":\"transform\",\"clips\":[\"a\",\"b\"],\"grid\":true}."
+    let n = feature.number(at, "n") catch { _ => .None }
+    let of = feature.number(at, "of") catch { _ => .None }
+    for i in 0..4u64 { for all in 2..5u64 { if n == .Some(i.to_f64()) && of == .Some(all.to_f64()) { if place.part_in_grid(i, all, frame) is .Some(part) { return .Some(part) } } } }
+    fail feature.Wrong { why: wanted }
+}
+
+priv fn fill_in(ask: std.json.DocNode, frame: project.Size) -> Fill fails { feature.Wrong } {
+    if grid_in(ask, frame)? is .Some(part) {
+        if ["fill", "top", "bottom", "left", "right"].any({ key => feature.has(ask, key) }) { fail feature.Wrong { why: "\"grid\" says which part of the frame each fills. Leave \"fill\" out." } }
+        return .Named { part }
+    }
     let fill = fill_said(ask)?
     let half = half_from_flags(ask)? ?? return fill
     match fill {
@@ -135,7 +151,7 @@ priv fn fill_said(ask: std.json.DocNode) -> Fill fails { feature.Wrong } {
     if !feature.has(ask, "fill") { return .No }
     let word = feature.text(ask, "fill") catch { _ => .None }
     if word is .Some(name) { if place.part_named(name) is .Some(part) { return .Named { part } } }
-    let on = feature.flag(ask, "fill") catch { _ => fail feature.Wrong { why: "\"fill\" is true for the whole frame, or a half of it: \"top\", \"bottom\", \"left\" or \"right\"." } }
+    let on = feature.flag(ask, "fill") catch { _ => fail feature.Wrong { why: "\"fill\" is true for the whole frame, or a part of it: \"top\", \"bottom\", \"left\", \"right\", \"top left\" for a quarter, or \"top third\"." } }
     if on ?? false { .Yes } else { .No }
 }
 

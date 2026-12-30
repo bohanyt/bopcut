@@ -193,7 +193,7 @@ priv fn fit(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { 
 /// without a bar. With "part" over a half of the frame, and cut off there; a clip that is over a half stays so.
 priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     need_names(ask, ["point", "part", "area"])?
-    let named = word_in(ask, "part", ["whole", "top", "bottom", "left", "right"])?
+    let named = word_in(ask, "part", [name.clone() for name in PART_NAMES])?
     let w = work_of(ask, p)?
     w.at = .None
     need_flat(w, "Send place.set with \"scale\".")?
@@ -402,7 +402,7 @@ priv fn crop(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     animation.put_clips(mut v, w.ids)
     if !parts.is_empty() {
         v.text("part", std.text.join(parts, ","))
-        v.text("note", "What is left of the picture fills its half of the frame.")
+        v.text("note", "What is left of the picture fills its part of the frame.")
     }
     animation.step(ask, p, "Crop", changes(w, new), v)?
 }
