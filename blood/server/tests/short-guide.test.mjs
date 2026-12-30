@@ -289,6 +289,8 @@ const listOf = (topic, names) => messagesIn(loadGuides().get(topic).text).flatMa
 	if (message.do === "looks.greenscreen") return [{ do: message.do, clip: message.clip, color: "#00b140" }];
 	if (["text.hear", "sound.normalize"].includes(message.do)) return [];
 	if (message.do === "new") return [message, ...names.map((path) => ({ do: "media.add", path }))];
+	// Ana talks up to 7.3 s, Ben from 9.5 s to the end: 2.2 s of silence between them.
+	if (topic === "talk" && message.do === "media.words") return [{ ...message, words: spoken(0.2, "so today we talk about how the two of us began this little shop") }, { ...message, media: "mic-b", words: spoken(9.5, "yes and it nearly went wrong ".repeat(17).trim()) }];
 	return [message.do === "sound.beats" ? { ...message, at: Array.from({ length: 60 }, (_, i) => i / 2), bar: 0 } : message];
 });
 
@@ -338,6 +340,11 @@ for (const [topic, title, names, has] of [
 	["green", "a green screen is such a list: a person cut out, large and then small, over two pictures", ["studio.jpg", "game.mp4", "me.mp4"], [
 		/bg-1 image 0-6 of studio .*\| bg-2 video 6-12 of game /,
 		/me-1 video 0-6 of me .*scale 0\.8.*\| me-2 video 6-12 of me from 6 .*scale 0\.4/,
+	]],
+	["talk", "two people with a camera each are such a list: both in the picture at first, then whoever talks", ["cam-a.mp4", "cam-b.mp4", "mic-a.mp3", "mic-b.mp3"], [
+		/video 0-5 of cam-b y 480 scale 1.58 muted fills the bottom half/,
+		/video 0-5 of cam-a y -480 scale 1.58 muted fills the top half/,
+		/angle 1 of 2 .*angle 2 of 2/,
 	]],
 	["shorts", "several shorts are such a list: a cut for each, a word at a time and a title", ["talk.mp4"], [/b-1 video 0-14\.8 of talk from 245\.2 /, /"MY FIRST MONEY"/, /"my"/, /"first"/]],
 ]) test(title, { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {

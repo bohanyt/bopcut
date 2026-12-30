@@ -92,6 +92,15 @@ priv fn down_in(d: Design, slot: Slot, frame: project.Size) -> f64 {
     std.f64.round(if own >= first { std.f64.max(own, first + least) } else { std.f64.min(own, first - least) })
 }
 
+/// How far a design moves up so that it stays above the captions: two rows of them, in a wide frame one.
+priv fn lift_in(d: Design, frame: project.Size) -> f64 {
+    let rows = if frame.width > frame.height { 1.0 } else { 2.0 }
+    let room = low_edge(frame) - rows * frame.height / 15.0 - 10.0
+    let first = down_in(d, d.first, frame) + height_in(d.first, frame) / 2.0
+    let second = down_in(d, d.second, frame) + height_in(d.second, frame) / 2.0
+    std.f64.round(std.f64.max(0.0, std.f64.max(first, second) - room))
+}
+
 priv fn width_in(d: Design, frame: project.Size) -> f64 { std.f64.round(frame.width * (if is_tall(frame) { std.f64.max(d.wide, 0.75) } else { d.wide })) }
 
 /// About how many letters go in at full size, a letter being 0.55 of its size wide.
@@ -106,6 +115,7 @@ priv fn build(d: Design, frame: project.Size, length: tempo.Time, id: str, prefi
     let t = project.Template { name: d.id.clone(), frame: .Some(frame), lead_in: tempo.Time.seconds(LEAD_IN), lead_out: tempo.Time.seconds(LEAD_OUT) }
     let accent = project.TemplateField { id: "accent", name: "Accent" }
     let paper = project.TemplateField { id: "paper", name: "Plate" }
+    let lift = lift_in(d, frame)
     for slot in [d.second.clone(), d.first.clone()] {
         let is_first = slot.field == d.first.field
         let clip = "${prefix}.${slot.field}"
@@ -120,7 +130,7 @@ priv fn build(d: Design, frame: project.Size, length: tempo.Time, id: str, prefi
         c.params.set("fit.width", .Number(width_in(d, frame)))
         c.params.set("fit.lines", .Number(slot.lines))
         c.params.set("transform.positionX", .Number(if is_tall(frame) { 0.0 } else { std.f64.round(0.0 - d.side * frame.width) }))
-        c.params.set("transform.positionY", .Number(down_in(d, slot, frame)))
+        c.params.set("transform.positionY", .Number(down_in(d, slot, frame) - lift))
         c.params.set("animation.in", .Text(slot.comes.clone()))
         c.params.set("animation.inDuration", .Number(0.4))
         c.params.set("animation.out", .Text("fade"))
