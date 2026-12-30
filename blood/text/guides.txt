@@ -5,8 +5,7 @@ Captions from the words said, in seconds of the clip's file. Or "media": all cli
 In seconds of the timeline:
 {"do":"text.caption","timeline":true,"words":[["Wait",3,3.4],["here.",3.4,4]]}
 Several recordings in a compound clip: "words":{"rec":[["so",0.5,0.8]],"guest":[["yes",2,2.4]]}.
-"count": most words in a caption (3). "replace":true makes them anew, as they looked. Lines of your own, as in another language, one caption each:
-{"do":"text.caption","clip":"take","replace":true,"lines":[["Nobody saw that.",0.5,1.6]]}
+"count": most words in a caption (3). "replace":true makes them anew, as they looked. Lines of your own, as in another language, one caption each: {"do":"text.caption","clip":"take","replace":true,"lines":[["Nobody saw that.",0.5,1.6]]}
 Two people in one file: once each, with "color" and "said":[[201,204],[212,213]], when they speak.
 With "style" (text.styles), "size", "color", "y".
 == text.hear

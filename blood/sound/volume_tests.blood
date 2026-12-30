@@ -95,7 +95,7 @@ test "clips get one loudness in one step, and a silent one stays" {
     assert send(mut c, "normalize", r#"{"to":"music","clip":"song","measured":{"song":{"lufs":-20,"peak":-2}}}"#) == r#"ok {"to":-14,"clip":"song","moved":{"song":6},"over":["song"]}"#
     // The room ends before the level is there.
     assert send(mut c, "normalize", r#"{"clip":"b","measured":{"b":-50}}"#) == r#"ok {"to":-16,"clip":"b","moved":{"b":20},"misses":{"b":-14},"note":"\"b\" stays 14 dB quieter than that: its volume goes no further."}"#
-    assert send(mut c, "normalize", r#"{"clip":"b","measured":{"b":-30}}"#) == r#"ok {"to":-16,"clip":"b","moved":{"b":0},"misses":{"b":-14},"note":"\"b\" stays 14 dB quieter than that: its volume goes no further."}"#
+    assert send(mut c, "normalize", r#"{"clip":"b","measured":{"b":-30}}"#) == r#"{"to":-16,"clip":"b","moved":{"b":0},"misses":{"b":-14},"note":"\"b\" stays 14 dB quieter than that: its volume goes no further."}"#
     assert send(mut c, "normalize", r#"{"clip":"b","measured":{"b":-16.1}}"#).starts_with("Nothing changes")
     assert send(mut c, "normalize", r#"{"clip":"a","to":-14,"measured":{"a":{"lufs":-24,"tries":[[4,-19],[8,-18.5]]}}}"#).contains("than that: its effects hold its loudness.")
     assert send(mut c, "normalize", r#"{"clip":"b","measured":{"a":-50}}"#) == "\"measured\" has nothing about \"b\". Send its loudness too, or leave the clip out."

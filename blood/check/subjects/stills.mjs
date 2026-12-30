@@ -164,6 +164,8 @@ export default async function (first, check, { steps }) {
 
 	await check("a marked word keeps its colour while it is said, and only where that was asked for", async () => {
 		const said = (id, start, more) => clip(id, "Hello friends.", TEXT, start, 1000, {
+			trimStart: 0,
+			trimEnd: 0,
 			params: { content: "Hello friends.", "caption.activeEnabled": true, "caption.activeColor": "#0000ff", "caption.highlightColor": "#ff0000", ...more },
 			caption: { words: [{ text: "Hello", start: 0, end: 0.5 }, { text: "friends.", start: 0.5, end: 1, highlight: true }] },
 		});

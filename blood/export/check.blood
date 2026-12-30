@@ -206,10 +206,12 @@ priv fn find_ends(s: project.Scene, look: Look, mut out: Vec<Finding>) {
     find_silent_end(s, look, last, mut out)
 }
 
-/// Words that began over the pictures and stand on black once those are over. An end of words alone starts after them.
+/// Words that began over the pictures and stand on black once those are over. An end of words alone is meant: some of it
+/// starts after them.
 priv fn find_left_alone(s: project.Scene, look: Look, mut out: Vec<Finding>) {
     let film = look.part.from
     for x in look.shown { if is_seen(x) && (x.kind != "text" || is_wanted(s, x.clip)) { film = film.max(x.to) } }
+    if look.shown.any({ x => x.kind == "text" && is_seen(x) && x.from >= film }) { return }
     let over = film
     let clip = ""
     for x in look.shown {
