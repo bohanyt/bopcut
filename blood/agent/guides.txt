@@ -7,7 +7,7 @@ talk: people
 vlog: one person to the camera, with other pictures over it
 ad: a product and its price
 countdown: a top 5, or clips with a number each
-before: and after, side by side, then one into the other
+before: and after, side by side
 quote: sentences one by one over a calm picture
 green: a person cut out of a green screen, over other pictures
 shorts: several out of one long recording
@@ -15,11 +15,12 @@ versions: other shapes and lengths of a video that is there
 reaction: to a film
 photos: or clips, to a song
 join: videos, one after another
+translate: subtitles in another language
 lyrics: the words of a song
 quiz: a question, a countdown, the answer
 chat: a story in messages
 screen: a tutorial
-game: a stream with your face, told as a joke
+game: a stream with your face
 any: the rest, with zoom, pictures, a flash, slow motion
 change: a few things in a video that is there
 joke: there too, a picture, a sound and a still at a word
@@ -220,6 +221,14 @@ A video between them: {"do":"place","media":"beach","duration":4,"start":2.5,"in
 7. A dark, quiet end: {"do":"shapes.add","kind":"rectangle","area":[0,0,1,1],"color":"black","start":8,"end":{"endOf":"p-3"},"id":"dark"} {"do":"animation.animate","clip":"dark","in":"fade","inSeconds":1.5} {"do":"sound.set","clip":"song","fadeOut":3}
 8. check. The song is longer? trim it.
 9. The other size: {"do":"scenes.new","name":"Wide","size":"16:9","open":true} {"do":"scenes.fill"}
+== translate
+Subtitles in another language than the one that is spoken. You translate. One list, with your names and times:
+1. {"do":"new","name":"The stranger","shape":"tall"} and media.add for each file.
+2. What plays, from and to in seconds of the file: {"do":"place","media":"speech","parts":[[3.3,8.2],[20.5,27]],"fill":true,"id":"take"} All of it: no "parts".
+3. A line for each thing that is said, short and as people talk, in seconds of the file. Each is one caption, and two rows are the most that anybody reads: {"do":"text.caption","media":"speech","size":5,"lines":[["Waktu umurku 19,",3.3,4.9],["aku tidur di lantai toko.",4.9,8.1],["Aku hampir nyerah.",20.5,23.8],["Terus ada orang masuk.",23.9,26.9]]}
+4. {"do":"text.title","text":"SATU ORANG","start":0,"duration":2}
+5. {"do":"check"}
+Nobody wrote down what is said? {"do":"text.hear"}, then media.said. Other lines: the same with "replace":true. A video that is there already: only 3 and 5.
 == lyrics
 The words of a song, each lit when it is sung. In this order, with your names and times:
 1. {"do":"new","name":"Lyrics","shape":"tall"} and media.add for each file.

@@ -188,6 +188,7 @@ priv fn find_ends(s: project.Scene, look: Look, mut out: Vec<Finding>) {
         out.push(Finding { kind: "empty-start", from: look.part.from, to: start, clip: "", say })
     }
     if s.tracks.main.clips.is_empty() { return }
+    find_left_alone(s, look, mut out)
     let quiet = last
     let clip = ""
     for x in look.heard {
@@ -203,6 +204,19 @@ priv fn find_ends(s: project.Scene, look: Look, mut out: Vec<Finding>) {
         out.push(Finding { kind: "empty-end", from: quiet, to: look.part.to, clip: "", say })
     }
     find_silent_end(s, look, last, mut out)
+}
+
+/// Words that began over the pictures and stand on black once those are over. An end of words alone starts after them.
+priv fn find_left_alone(s: project.Scene, look: Look, mut out: Vec<Finding>) {
+    let film = look.part.from
+    for x in look.shown { if is_seen(x) && x.kind != "text" { film = film.max(x.to) } }
+    let over = film
+    let clip = ""
+    for x in look.shown {
+        if x.kind == "text" && x.from < film && x.to > over && s.clip(x.clip).is_some() { over = x.to; clip = x.clip.clone() }
+    }
+    if over.sub(film) < look.fps.grid().frame() { return }
+    out.push(Finding { kind: "left-alone", from: film, to: over, clip: clip.clone(), say: "The last picture is over at ${sec(film)} s, and the text \"${clip}\" stands on black to ${sec(over)} s. Send {\"do\":\"agent.trim\",\"clip\":\"${clip}\",\"end\":${sec(film)}}, or leave it if that is meant." })
 }
 
 /// So long do pictures go on after a sound under all of them before it is told, and so long is a sound that counts.

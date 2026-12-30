@@ -232,6 +232,18 @@ test "phrases are captions of their own, and a long one becomes a few of about t
     assert texts(d.project) == "0-1.1 okay so today | 1.1-2.3 one screw left over | 2.3-3.1 wait"
 }
 
+test "lines are captions as they are, as in another language" {
+    let c = tall()
+    let _ = act(mut c, [project.Edit.set_clip("s", "take", .Duration(tempo.Time.seconds(5.0)))])
+    assert send(mut c, "caption", r#"{"clip":"take","lines":[["Nobody at all saw that one coming, not even me.",0,2.4],["So?",2.4,3],["It goes on after the clip",4,7],["Not here",8,9]]}"#).starts_with("ok {\"captions\":3")
+    assert texts(c.project) == "0-2.4 Nobody at all saw that one coming, not even me. | 2.4-3.2 So? | 4-5 It goes on after the clip"
+    assert setting(c.project, "cap-1", "caption.activeEnabled") == "false"
+    let d = tall()
+    assert send(mut d, "caption", r##"{"clip":"take","lines":[["One two",0,1]],"spoken":"#ffd60a"}"##).starts_with("ok ") && setting(d.project, "cap-1", "caption.activeEnabled") == "true"
+    assert send(mut d, "caption", r#"{"clip":"take","lines":[["a",0,1]],"words":[["a",0,1]]}"#).starts_with("Send \"lines\" or \"words\", not both")
+    assert send(mut d, "caption", r#"{"clip":"take","lines":"a"}"#).starts_with("\"lines\" is what each caption says and when")
+}
+
 test "a word that is only half heard has no caption, and the answer names it" {
     let c = tall()
     // It plays up to second 5.7 of its file.

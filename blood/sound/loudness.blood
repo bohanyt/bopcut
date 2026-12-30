@@ -138,7 +138,7 @@ priv fn level(s: project.Scene, ids: Vec<str>, measured: Vec<Measured>, target: 
         out.shifts.number(id, fine(step.shift))
         if std.f64.abs(step.misses) > NEAR {
             out.misses.number(id, fine(step.misses))
-            let (by, how) = (fine(std.f64.abs(step.misses)), if step.misses < 0.0 { "quieter" } else { "louder" })
+            let (by, how) = (num(fine(std.f64.abs(step.misses))), if step.misses < 0.0 { "quieter" } else { "louder" })
             let ends = std.f64.abs(step.shift - (if step.misses < 0.0 { room.up } else { room.down })) < 0.01
             out.told.push("\"${id}\" stays ${by} dB ${how} than that: ${if ends { "its volume goes no further" } else { "its effects hold its loudness" }}.")
         }

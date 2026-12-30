@@ -2550,7 +2550,7 @@ export class Agents {
 			const facts = ({ id, kind, duration, width, height }) => ({ id, kind, ...(duration !== undefined && { length: duration }), ...(width !== undefined && { width, height }) });
 			filled.files = (bin.files ?? []).filter(({ id }) => sent.media.includes(id)).map(facts);
 		}
-		const lacks = things.has("words") && sent.words === undefined;
+		const lacks = things.has("words") && sent.words === undefined && sent.lines === undefined;
 		const noWords = (id, more = "") =>
 			`The file "${id}"${more} has no words yet. Send them once with {"do":"media.words","media":"${id}","words":[{"text":"so","start":0.5,"end":0.8}]}${this.wants.of("text.hear").size ? ", or send text.hear and the open editor hears it" : ""}, then send this again.`;
 		if (things.has("facts") || things.has("file") || lacks) {

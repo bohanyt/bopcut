@@ -103,6 +103,7 @@ test "an end with only sound, or with nothing" {
     let song = film(1080.0, 1920.0, [video("a", 0.0, 8.0), video("b", 8.0, 8.0)], [], [sound("song", 0.0, 60.0)])
     assert told(song, "{}") == "Only sound plays from 16 to 60 s. Send {\"do\":\"agent.trim\",\"clip\":\"song\",\"end\":16}, or put a picture there."
     assert found(film(1080.0, 1920.0, [video("a", 0.0, 16.0)], [words("end", "Thanks", 16.0, 44.0, 0.0, 0.0)], [sound("song", 0.0, 60.0)]), "{}") == "nothing"
+    assert told(film(1080.0, 1920.0, [video("a", 0.0, 16.0)], [words("title", "Bali", 0.0, 16.5, 0.0, 0.0)], []), "{}") == "The last picture is over at 16 s, and the text \"title\" stands on black to 16.5 s. Send {\"do\":\"agent.trim\",\"clip\":\"title\",\"end\":16}, or leave it if that is meant."
     let hidden = video("b", 4.0, 2.0)
     hidden.hidden = true
     assert found(film(640.0, 360.0, [video("a", 0.0, 4.0), move hidden], [], []), "{}") == "empty-end 4-6"

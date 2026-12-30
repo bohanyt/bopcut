@@ -308,6 +308,10 @@ for (const [topic, title, names, has] of [
 		// The parts of a transition are told with the clip that comes in by it, and are no tracks of their own.
 		/^(?![^]*~crossfade)[^]*, blur behind\n/,
 	]],
+	["translate", "subtitles in another language are such a list: a line for each thing said, whole", ["speech.mp4"], [
+		/take-1 video 0-4\.9 of speech from 3\.3 .*\| take-2 video 4\.9-11\.4 of speech from 20\.5 /,
+		/text 0-1\.6 "Waktu umurku 19,"[^|]*\| cap-2 text 1\.6-4\.8 "aku tidur di lantai toko\."[^|]*\| cap-3 text 4\.9-8\.2 "Aku hampir nyerah\."/,
+	]],
 	["quiz", "a quiz is such a list: each picture hidden and then seen, a countdown and the answer", ["one.jpg", "two.jpg", "tick.mp3", "ding.mp3", "song.mp3"], [
 		/p-1 image 0-5 of one .* with blur.*\| p-2 image 5-8 of one .*\| p-3 image 8-13 of two .* with blur.*\| p-4 image 13-16 of two /,
 		/text 2-3 "3"[^]*text 12-13 "1"/,

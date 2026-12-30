@@ -42,15 +42,44 @@ priv fn only_said(one: Spoken, said: Vec<(f64, f64)>) -> Spoken {
 /// The style captions get when nobody names one.
 priv fn usual_style(ask: std.json.DocNode, p: project.Project, frame: project.Size) -> str { chosen_of(wardrobe(ask, p)) ?? (if is_tall(frame) { "bold" } else { "keyword" }) }
 
+/// The lines of a message, as in another language than the one that is spoken: each is one caption, however long.
+priv fn lines_asked(ask: std.json.DocNode) -> Vec<Spoken> fails { Stop } {
+    let form = "\"lines\" is what each caption says and when, in seconds of the file, or of the timeline with \"timeline\":true, as {\"lines\":[[\"Nobody saw that.\",0.5,1.6]]}."
+    if feature.has(ask, "words") { fail stop("Send \"lines\" or \"words\", not both: lines are captions as they are, words are shared out.") }
+    let list = ask.get("lines") ?? fail stop(form)
+    if !list.is_array() || list.len() == 0 { fail stop(form) }
+    [Spoken { file: "", words: read_words(list)? }]
+}
+
+/// A line in the part of a file that plays, whole: its words come sooner where the part is over before it. None when
+/// most of it is not heard there.
+priv fn line_within(words: Vec<project.Word>, from: f64, to: f64) -> Vec<project.Word> {
+    if words.is_empty() { return [] }
+    let opens = words[0].start
+    let long = words[words.len() - 1].end - opens
+    let start = std.f64.max(opens, from)
+    let left = std.f64.min(opens + long, to) - start
+    if left <= 0.0 || long <= 0.0 || left * 2.0 < long && left < 1.0 { return [] }
+    [project.Word { start: start + (w.start - opens) * left / long, end: start + (w.end - opens) * left / long, ..w.clone() } for w in words]
+}
+
+/// Where the last picture or sound is over, in seconds of the timeline.
+priv fn film_end(s: project.Scene) -> f64 {
+    let end = tempo.Time.ZERO
+    for at in s.clips_where({ c => !(c.content is .Text(_)) }) { if s.clip_at(at) is .Some(c) { end = end.max(c.end()) } }
+    end.to_seconds()
+}
+
 /// Makes captions of the words of a recording, all in one step.
 priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
-    check_names(ask, "words clip media timeline count track style fillers replace names said", true)?
+    check_names(ask, "words lines clip media timeline count track style fillers replace names said", true)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
-    let read = spoken_asked(ask, body)?
+    let whole = feature.has(ask, "lines")
+    let read = if whole { lines_asked(ask)? } else { spoken_asked(ask, body)? }
     let said = said_asked(ask)?
     if !said.is_empty() { read = [only_said(one, said) for one in read] }
     if !said.is_empty() && read.all({ one => one.words.is_empty() }) { fail stop("No word lies in \"said\". Its times are those of the words, ${if field_flag(ask, "timeline")? ?? false { "of the timeline" } else { "of the file" }}, in seconds.") }
-    let count = count_of(ask)?
+    let count: u64 = if whole { MOST_WORDS } else { count_of(ask)? }
     let voices = voices_of(ask, p, s)?
     let owners: Vec<str> = []
     for v in voices { if !owners.contains(owner_of(v)) { owners.push(owner_of(v)) } }
@@ -65,7 +94,7 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     for one in read {
         if !one.file.is_empty() && !files.contains(one.file) { continue }
         // A phrase is a caption of its own, so each is shared out alone.
-        let phrases = are_phrases(one.words)
+        let phrases = whole || are_phrases(one.words)
         let parts: Vec<Vec<project.Word>> = []
         if phrases { parts = phrase_words(one.words) } else { parts.push(tidied(one.words)) }
         let names = names_for(ask, p, one.words)?
@@ -80,12 +109,16 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     let cues: Vec<Cue> = []
     if voices.is_empty() {
         let joints = joints_of(s)
-        for run in runs { cues.append_move(cues_in(run.words, count, run.phrases, joints, .None, 1000000.0)) }
+        for run in runs { cues.append_move(cues_in(run.words, count, run.phrases, if whole { [] } else { joints.clone() }, .None, 1000000.0)) }
+        // No words are left standing on black when the film is over.
+        let end = film_end(s)
+        for i in 0..cues.len() { if cues[i].from + 0.2 < end && cues[i].to > end { cues[i].to = end } }
     }
     for v in voices {
         for run in runs {
             if !run.file.is_empty() && run.file != file_of(v) { continue }
-            cues.append_move(cues_in(voice_said(v, run.words), count, run.phrases, [], .Some(owner_of(v)), voice_end(v)))
+            let part = if whole { line_within(run.words, v.part.from, v.part.to) } else { run.words.clone() }
+            cues.append_move(cues_in(voice_said(v, part), count, run.phrases, [], .Some(owner_of(v)), voice_end(v)))
         }
     }
     let heard: u64 = 0
@@ -114,6 +147,8 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
         if !feature.has(ask, "style") { asked = look_kept(s, gone, move asked, frame) }
         keep_marks(s, gone, mut cues)
     }
+    // Nobody says these words as they stand there: none is lit as if somebody did.
+    if whole && !feature.has(ask, "spoken") && !feature.has(ask, "style") { asked.look.set("caption.activeEnabled", .Flag(false)) }
     let v = feature.Values.new()
     v.count("captions", cues.len())
     v.text("track", name)
@@ -121,8 +156,8 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     v.number("from", cues[0].from)
     v.number("to", cues[cues.len() - 1].to)
     if gone.len() > cues.len() { v.text("replaced", "${gone.len()} captions. For those of some seconds only, send \"said\" with it, as {\"said\":[[1.2,3.4]]}") }
-    if voices.len() > 0 && heard < all { v.count("notHeard", all - heard) }
-    let short = cut_short(voices, runs)
+    if voices.len() > 0 && heard < all && !whole { v.count("notHeard", all - heard) }
+    let short: Vec<str> = if whole { [] } else { cut_short(voices, runs) }
     if !short.is_empty() { v.text("cutOff", std.text.join(short, ", ")) }
     if field_text(ask, "media")? is .Some(file) && !feature.has(ask, "clip") {
         let boxes = boxes_with(p, s, file)
