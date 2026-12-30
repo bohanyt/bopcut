@@ -85,7 +85,7 @@ priv fn is_just_filling(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, f
 /// The line of a clip without its scale.
 priv fn without_scale(line: str, c: project.Clip) -> str {
     let scale = c.params.number("transform.scaleX") ?? 1.0
-    if scale != (c.params.number("transform.scaleY") ?? 1.0) { return line }
+    if scale != (c.params.number("transform.scaleY") ?? 1.0) { return line.clone() }
     line.replace(" scale ${num(scale)}", "")
 }
 
