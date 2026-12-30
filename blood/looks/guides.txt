@@ -18,6 +18,9 @@ Takes a background of one color out. "find" looks for the color; the answer says
 Another color, and more of it taken out (0 to 100):
 {"do":"looks.greenscreen","clip":"take","color":"#1e4cd7","similarity":45}
 [cutout] A background that is no screen: cutout.make.
+== looks.outline
+A line around who or what is cut out, or around a text or a shape:
+{"do":"looks.outline","clip":"me","color":"#ffffff","width":8}
 == looks.copy
 The look of one clip on others: its effects, blend mode and opacity.
 {"do":"looks.copy","clip":"take","to":["next"]}

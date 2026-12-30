@@ -58,7 +58,7 @@ import { fetchPicture } from "./web-picture.js";
 import { LARGEST_LOTTIE, lottieFacts } from "../web/sources/lottie-facts.js";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
-const SHAPES = { tall: [1080, 1920], wide: [1920, 1080], square: [1080, 1080] };
+const SHAPES = { tall: [1080, 1920], wide: [1920, 1080], square: [1080, 1080], "9:16": [1080, 1920], "16:9": [1920, 1080], "1:1": [1080, 1080] };
 const NO_PROJECT = 'There is no project yet. Send do with {"ops":[{"do":"new","name":"My short","shape":"tall"}]}.';
 const NO_OPS = 'Send "ops": a list of operations, as {"ops":[{"do":"split","clip":"a1","at":3}]}. guide lists them.';
 const MOST_OPS = 200;

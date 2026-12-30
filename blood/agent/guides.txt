@@ -122,7 +122,7 @@ A person in front of a green screen, over other pictures. In this order, with yo
 1. {"do":"new","name":"Review","shape":"wide"} (or tall) and media.add for each file.
 2. What is behind, in a row: {"do":"place","media":"studio","duration":6,"fill":true,"id":"bg-1"} {"do":"place","media":"game","duration":6,"insert":true,"fill":true,"id":"bg-2"}
 3. The person over it, a part for each place they stand in: {"do":"place","media":"me","parts":[[0,6],[6,12]],"start":0,"track":"new","id":"me"}
-4. The green goes, a white line around them, and the same for the next part: {"do":"looks.greenscreen","clip":"me-1","find":true} {"do":"looks.effect","clip":"me-1","effect":"outline","color":"#ffffff","width":8} {"do":"looks.copy","clip":"me-1","to":["me-2"]}
+4. The green goes, a white line around them, and the same for the next part: {"do":"looks.greenscreen","clip":"me-1","find":true} {"do":"looks.outline","clip":"me-1","color":"#ffffff","width":8} {"do":"looks.copy","clip":"me-1","to":["me-2"]}
 5. Large on the right, then small on the left: {"do":"transform","clip":"me-1","scale":0.8} {"do":"place.align","clip":"me-1","to":["right","bottom"]} {"do":"transform","clip":"me-2","scale":0.4} {"do":"place.align","clip":"me-2","to":["left","bottom"]}
 6. {"do":"looks.transition","clip":"bg-2","kind":"whip"} Its sound: sound.find "whoosh".
 7. {"do":"text.title","text":"MY REVIEW","start":0,"duration":3}
