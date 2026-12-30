@@ -161,7 +161,8 @@ function eachTime(op) {
 }
 /** `text.style` is about one text. For several it is one for each, and a list of sizes, places or colors goes with them. */
 function ofEach(op) {
-	const { clip, clips = clip, ...rest } = op;
+	const { clip, clips: named, ...rest } = op;
+	const clips = Array.isArray(named) ? named : clip;
 	const lists = ["x", "y", "size", "color"].filter((key) => Array.isArray(op[key]));
 	const other = lists.find((key) => op[key].length !== clips.length);
 	if (other || !clips.length) return [{ do: op.do, [REFUSED]: other ? `"clips" has ${clips.length} and "${other}" ${op[other].length}: send as many of both, or one "${other}" for all.` : '"clips" is empty: name the texts, as read tells them.' }];

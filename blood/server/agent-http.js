@@ -163,8 +163,8 @@ export function agentHandler(agents, { prefix = "/agent", largest = LARGEST } = 
 				if (what === "guide" && answer.ok && !answer.topic)
 					answer.text = `${answer.text}\nOver HTTP: GET ${base}/read, POST ${base}/do with {"ops":[...]}, GET ${base}/check, GET ${base}/guide/TOPIC.`;
 				const whole = inline === undefined ? named(answer, request) : answer;
-				// The same twice would cost a model that reads it twice as much.
-				if (inline === undefined && results === undefined && typeof whole?.text === "string") delete whole.results;
+				// The same twice would cost a model that reads it twice as much. Which files it may be is only told whole there.
+				if (inline === undefined && results === undefined && typeof whole?.text === "string" && !whole.results?.some(({ may }) => may)) delete whole.results;
 				send(response, 200, whole);
 			}
 		} catch (error) {

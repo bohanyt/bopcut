@@ -236,7 +236,7 @@ priv fn find_ends(s: project.Scene, look: Look, mut out: Vec<Finding>) {
 /// Music this low is under a voice. Where nobody talks it is hardly heard.
 priv const UNDER_A_VOICE: f64 = -14.0
 
-/// A sound this long may be a voice. Shorter ones are effects.
+/// Sounds that are this long together may be a voice. Less is an effect.
 priv const LONGEST_EFFECT: f64 = 3.0
 
 /// Music that is as low as under a voice, and next to nothing else is heard while it plays.
@@ -249,15 +249,13 @@ priv fn find_too_low(s: project.Scene, look: Look, mut out: Vec<Finding>) {
         let end = x.start.add(x.duration)
         if is_locked(s, x.clip) { continue }
         let others = 0.0f64
-        let voice = false
         for y in look.heard {
             if y.clip == x.clip { continue }
             let both = y.start.add(y.duration).min(end).sub(y.start.max(x.start)).to_seconds()
             if both > 0.0 { others += both }
-            // Somebody may talk there, and the music is as low as it is for that.
-            if both >= LONGEST_EFFECT { voice = true }
         }
-        if voice || others > x.duration.to_seconds() * 0.25 { continue }
+        // Somebody may talk there, also in short pieces, and the music is as low as it is for that.
+        if others >= LONGEST_EFFECT || others > x.duration.to_seconds() * 0.25 { continue }
         out.push(Finding { kind: "music-low", from: x.start, to: end, clip: x.clip.clone(), say: "\"${x.clip}\" plays at ${num(level)} dB, and next to nothing else is heard with it: that low is for music under a voice. Send {\"do\":\"sound.set\",\"clip\":\"${x.clip}\",\"volume\":-6}, or leave it if that is meant." })
     }
 }
