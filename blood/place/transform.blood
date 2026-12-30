@@ -203,20 +203,18 @@ priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let made = covers(w, named, [(fx, fy) for _ in w.ids], area, 1.0)?
     let v = feature.Values.new()
     put_notes(mut v, made.notes)
-    v.json("zoom", "[${std.text.join(made.zooms, ",")}]")
     if !made.parts.is_empty() { v.text("part", std.text.join(made.parts, ",")) }
     placed_step(ask, p, w, "Fill frame", made.clips, v)?
 }
 
-/// Clips that cover the frame, what is odd about them, and the zooms that would go to their points.
-priv struct Covers { clips: Vec<project.Clip>, notes: Vec<str>, zooms: Vec<str>, parts: Vec<str> }
+/// Clips that cover the frame, and what is odd about them.
+priv struct Covers { clips: Vec<project.Clip>, notes: Vec<str>, parts: Vec<str> }
 
 /// The clips of the message over the frame or the part `named`, each with its own point near the middle, or with only
 /// a box of its picture. `closer` is how many times larger than it has to be a clip over the whole frame gets.
 priv fn covers(w: Work, named: Option<str>, points: Vec<(f64, f64)>, area: Option<Area>, closer: f64) -> Covers fails { animation.Stop } {
     let new: Vec<project.Clip> = []
     let notes: Vec<str> = []
-    let zooms: Vec<str> = []
     let parts: Vec<str> = []
     for i in 0..w.ids.len() {
         let c = nth_clip(w, i)
@@ -255,11 +253,9 @@ priv fn covers(w: Work, named: Option<str>, points: Vec<(f64, f64)>, area: Optio
         if !(sx > 0.0 && sx < 1.0 && sy > 0.0 && sy < 1.0) { notes.push("The point of \"${c.id}\" is too near the edge of its picture: it lies outside of the frame.") }
         if filled.has_gaps { notes.push(small_line(c.id)) }
         if c.masks.len() > (if crop_of(c).is_some() { 1u64 } else { 0u64 }) { notes.push("\"${c.id}\" has a mask, so parts of the frame can stay empty.") }
-        // Its point is counted in the picture of the clip, wherever that lies, or in the box it stands in.
-        zooms.push("{\"clip\":\"${c.id}\",\"from\":${animation.sec(c.start)},\"seconds\":${animation.sec(c.duration)},\"amount\":120,\"x\":${animation.num(clamped((fx - 0.5) * body.whole_width / body.width + 0.5) * 100.0)},\"y\":${animation.num(clamped((fy - 0.5) * body.whole_height / body.height + 0.5) * 100.0)}}")
         new.push(move out)
     }
-    Covers { clips: new, notes, zooms, parts }
+    Covers { clips: new, notes, parts }
 }
 
 priv fn small_line(id: str) -> str { "\"${id}\" gets very small on its way, and the frame is not covered then." }

@@ -193,6 +193,8 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
     let shapes = shapes_of(ask)
     let is_larger = s.tracks.main.clips.any({ c => (c.params.number("transform.scaleX") ?? 1.0) != 1.0 })
     let count: u64 = 0
+    // What "x" and "y" of a clip count from is said once, when one has them.
+    let is_off = false
     let entries = entries_in(s)
     for place in s.track_places() {
         if s.track_at(place) is .Some(t) {
@@ -209,6 +211,7 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
                 let shown = if !lies.is_empty() && is_just_filling(t.clips[i], shapes, width, height) { without_scale(span(t.clips[i]), t.clips[i]) } else { span(t.clips[i]) }
                 // Captions of one, two and three rows have other middles and the same lower edge, which looks like a jump here.
                 if text.stands_low(t.clips[i], project.Size { width, height }) { shown = shown.replace(" y ${num(t.clips[i].params.number("transform.positionY") ?? 0.0)}", "") }
+                if shown.contains(" x ") || shown.contains(" y ") { is_off = true }
                 let id = t.clips[i].id
                 let enters = if entries.find_index({ e => e.0 == id }) is .Some(n) { entries[n].1.clone() } else { "" }
                 spans.push("${shown}${words_inside(p, t.clips[i])}${lies}${camera}${enters}")
@@ -220,6 +223,7 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
             lines.push("track ${t.id} (${kind})${locked}${all}")
         }
     }
+    if is_off { lines[0] = "${lines[0]}, x and y in pixels from the middle" }
     let unused = not_placed(ask, p)
     if !unused.is_empty() { lines.push(unused) }
     // What a person or an agent left to be read, and is not done yet.
