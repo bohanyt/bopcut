@@ -321,6 +321,7 @@ priv fn set_of(c: project.Clip) -> str {
     if c.content is .Text(.None) {
         if c.params.number("fontSize") is .Some(size) { out = "${out} size ${num(size)}" }
         if c.params.text("color") is .Some(color) { if color != "#ffffff" { out = "${out} color ${color}" } }
+        if c.params.flag("background.enabled") ?? false { if c.params.text("background.color") is .Some(color) { out = "${out} on ${color}" } }
         if c.params.text("textDecoration") == .Some("line-through") { out = "${out} struck out" }
     }
     if c.content is .Text(.Some(caption)) {
@@ -444,7 +445,8 @@ priv fn angle_of(p: project.Project, c: project.Clip) -> str {
 
 /// The first words of a text, on one line.
 priv fn short(text: str) -> str {
-    let line = text.replace("\n", " ")
+    // A new line is told as it is sent.
+    let line = text.replace("\n", "\\n")
     let words = std.text.split(line.trim(), " ")
     if words.len() <= 8 { return std.text.join(words, " ") }
     words.truncate(8)

@@ -10,14 +10,14 @@ countdown: a top 5, clips with numbers
 before: and after
 quote: sentences over a calm picture
 green: a person off a green screen
-shorts: several out of one long recording
-versions: other shapes and lengths of a video
+shorts: several of one recording
+versions: other shapes and lengths
 reaction: to a film
 photos: or clips, to a song
 steps: cooking, a craft
 join: videos, one after another
 translate: subtitles in another language
-audio: a voice over one picture, with a wave
+audio: a voice, one picture, a wave
 lyrics: the words of a song
 quiz: a question, a countdown, the answer
 chat: a story in messages
@@ -25,6 +25,7 @@ screen: a tutorial
 game: a stream with your face
 replay: a goal once more, slowly
 notice: only words, on a color
+invite: a photo with words
 any: the rest, a flash
 change: a few things in a video that is there
 joke: there, a picture and sound at a word
@@ -148,6 +149,15 @@ Only words on a color: no file is needed. One list, with your words and times:
 5. How they come: {"do":"animation.animate","clips":["t"],"in":"pop","out":"fade","inSeconds":0.4,"outSeconds":0.4}
 6. A song, if there is a file for it: media.add, then place with "start":0 and "end":10.
 7. check. Each needs 1.5 s and more to be read.
+== invite
+One photo and words: a birthday, an opening, a sale. One list, with your names, words and times:
+1. {"do":"new","name":"Invite","shape":"tall"} and media.add for each file: its answer has the name for "media".
+2. A color behind the words: {"do":"scenes.background","color":"#ffd9e8"}
+3. The photo above them, a little closer all the time: {"do":"place","media":"photo","start":0,"duration":12,"fill":"top","id":"photo"} {"do":"animation.zoom","clip":"photo","slow":true,"amount":108}
+4. Emoji that float where the two meet: {"do":"shapes.emoji","emoji":"balloon","x":-390,"y":-30,"width":0.2,"start":0,"end":12,"id":"e-1"} {"do":"shapes.emoji","emoji":"cake","x":390,"y":-30,"width":0.2,"start":0,"end":12,"id":"e-2"} {"do":"animation.sway","clips":["e-1","e-2"],"how":"float"}
+5. What it is, when, where, under each other: {"do":"text.add","text":["MIA IS 5!","Sunday, 3 pm","12 Rose Street"],"start":[0,1.5,3.5],"end":12,"size":[10,5.5,5.5],"stack":true,"y":360,"color":"#d6336c","font":"Poppins","bold":true,"id":"t"} {"do":"animation.animate","clips":["t"],"in":"pop"}
+6. {"do":"place","media":"song","start":0,"end":12,"volume":-8,"fadeOut":2}
+7. check.
 == join
 Several videos as one: a soft cut between them, a name on each, equally loud, over a song. One list, with your names:
 1. {"do":"new","name":"Trip","shape":"wide"} and media.add for each file. "tall" when most of them stand upright.
