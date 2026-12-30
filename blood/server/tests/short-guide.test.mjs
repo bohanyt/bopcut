@@ -503,7 +503,7 @@ for (const [topic, title, names, has] of [
 		assert.ok(sizes.length === 2 && sizes[0] === sizes[1], String(sizes));
 		// The second half of one begins with the number it shows.
 		assert.equal((await agents.tool("do", { ops: [{ do: "split", clip: "timer-2", at: 52 }] })).ok, true);
-		assert.match((await agents.tool("read")).text, /text 52-62 "10" size 22, "9" from 53, /);
+		assert.match((await agents.tool("read")).text, /text 52-62 "10" from 5 size 22, "9" from 53, /);
 	}
 	if (topic !== "shorts") return;
 	// The first cut is not the open one: which one has the clip is said, and how to get there.
