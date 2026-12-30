@@ -113,27 +113,35 @@ priv fn put_in_pile(mut c: project.Clip, pile: Pile, own: Option<f64>, styled: O
     let rows: Vec<f64> = []
     let heights: Vec<f64> = []
     let whole = 0.0f64
+    for i in 0..sizes.len() {
+        // Its longest word has to fit beside itself.
+        for word in std.text.split_whitespace(pile.texts[i]) {
+            let share = word_share(if (c.params.text("textCase") ?? "") == "upper" { word.upper() } else { word.clone() })
+            if share * sizes[i] * unit > wide { sizes[i] = std.f64.max(1.0, std.f64.floor(wide / (share * unit) * 10.0) / 10.0) }
+        }
+        // Smaller, down to 0.7, is better than one more line, which is often a single word.
+        let lines = rows_of(piled(c, pile.texts[i], sizes[i], wide), frame).len()
+        for step in 1..7 {
+            let less = std.f64.max(1.0, std.f64.floor(sizes[i] * (1.0 - step.to_f64() * 0.05) * 10.0) / 10.0)
+            if lines > 1 && rows_of(piled(c, pile.texts[i], less, wide), frame).len() < lines {
+                sizes[i] = less
+                break
+            }
+        }
+    }
     for _try in 0..40 {
         rows = []
         heights = []
         whole = gap * (pile.texts.len().to_f64() - 1.0)
         for i in 0..pile.texts.len() {
-            let one = c.clone()
-            one.params.set("content", .Text(pile.texts[i].clone()))
-            one.params.set("caption.maxWidth", .Number(wide))
-            one.params.set("caption.highlightScale", .Number(1.0))
-            // Its longest word has to fit beside itself.
-            for word in std.text.split_whitespace(pile.texts[i]) {
-                let share = word_share(if (c.params.text("textCase") ?? "") == "upper" { word.upper() } else { word.clone() })
-                if share * sizes[i] * unit > wide { sizes[i] = std.f64.floor(wide / (share * unit) * 10.0) / 10.0 }
-            }
-            one.params.set("fontSize", .Number(sizes[i]))
+            let one = piled(c, pile.texts[i], sizes[i], wide)
             rows.push(rows_of(one, frame).len().to_f64())
             heights.push(lines_height(one, frame))
             whole += heights[i]
         }
         if whole <= frame.height * 0.7 { break }
-        for i in 0..sizes.len() { sizes[i] = std.f64.max(1.0, std.f64.floor(sizes[i] * 9.4) / 10.0) }
+        // What the texts are about stays large the longest.
+        for i in 0..sizes.len() { sizes[i] = std.f64.max(1.0, std.f64.floor(sizes[i] * (if i == 0 { 9.7 } else { 9.4 })) / 10.0) }
     }
     // Clear of what a phone's app has at the top and the bottom.
     let (top, bottom) = if is_tall(frame) { (0.0 - frame.height * 0.4, frame.height * 0.32) } else { (0.0 - frame.height * 0.45, frame.height * 0.45) }
@@ -143,6 +151,16 @@ priv fn put_in_pile(mut c: project.Clip, pile: Pile, own: Option<f64>, styled: O
     c.params.set("fontSize", .Number(sizes[pile.n]))
     c.params.set("fit.width", .Number(wide))
     c.params.set("fit.lines", .Number(rows[pile.n]))
+}
+
+/// The text as one of a pile, to see how many lines it takes.
+priv fn piled(c: project.Clip, text: str, size: f64, wide: f64) -> project.Clip {
+    let one = c.clone()
+    one.params.set("content", .Text(text.clone()))
+    one.params.set("fontSize", .Number(size))
+    one.params.set("caption.maxWidth", .Number(wide))
+    one.params.set("caption.highlightScale", .Number(1.0))
+    one
 }
 
 /// A refusal of `timeline`, with what to send instead.
