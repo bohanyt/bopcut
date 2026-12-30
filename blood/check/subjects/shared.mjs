@@ -173,7 +173,8 @@ export default async function (page, check, { steps }) {
 		const tab = await page.another({ project: null });
 		equal(await tab.tab.evaluate((id) => editor.openShared(id), own), true, "opened");
 		await tab.settle();
-		const says = await tab.tab.locator("#bin .tile").evaluateAll((all) => all.map((one) => `${one.ariaLabel}${one.ariaDisabled ? " off" : ""}`));
+		// Without the folders that another subject has opened, which every project shows.
+		const says = await tab.tab.locator("#bin .tile[data-key]").evaluateAll((all) => all.filter((one) => !/^(at|into):/.test(one.dataset.key)).map((one) => `${one.ariaLabel}${one.ariaDisabled ? " off" : ""}`));
 		equal(says.join("; "), "hush.wav, 0:02; red.bmp; lost.mp4, Missing", "the bin");
 		await tab.look("server-files");
 		const red = await tab.tab.evaluate(() => {
