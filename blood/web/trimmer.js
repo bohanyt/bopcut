@@ -5,7 +5,7 @@ import { newDrop, placeFile } from "./bin.js";
 import { pictures } from "./draw/pictures.js";
 import { bringFromFolder, isInFolder } from "./folders.js";
 import { toolOf } from "./keys.js";
-import { media, SECOND } from "./media.js";
+import { lightOf, media, SECOND } from "./media.js";
 import { givenBy } from "./projects.js";
 import { sign } from "./signs.js";
 import { boxAround, putAt, standOver, takeOver, underPreview } from "./stand.js";
@@ -205,7 +205,7 @@ export async function openTrimmer(key) {
 	picture.querySelector("svg")?.remove();
 	if (file.what === "sound") picture.append(sign("sound"));
 	screen.hidden = file.what === "sound";
-	screen.src = file.light ? `${file.url}?light=1` : file.url;
+	screen.src = file.light ? lightOf(file.url) : file.url;
 	screen.currentTime = from;
 	box.hidden = false;
 	stand();

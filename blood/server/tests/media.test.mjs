@@ -120,6 +120,9 @@ test("a missing file is looked for in the opened folders, by its name and its le
 	// A folder that is not opened is not looked in, and a file of another length is only named.
 	assert.deepEqual(await files.search({ name: "take 9.mp4", bytes: 15 }), { path: null, named: [], whole: true });
 	assert.deepEqual(await files.search({ name: "logo.png", bytes: 1 }), { path: null, named: [`${at.footage}/logo.png`], whole: true });
+	// The project may call it otherwise than the disk did.
+	assert.deepEqual(await files.search({ name: "take 1 (2).mp4", also: "Take 1.mp4", bytes: 5 }), { path: `${at.footage}/take 1.mp4` });
+	assert.deepEqual((await files.search({ name: "far.mp4", also: "take 1.mp4" })).named, [`${at.more}/take 1.mp4`, `${at.footage}/take 1.mp4`]);
 	// Renamed: one file of that length and ending is it, also where one opened folder is in another. Two are not.
 	await mkdir(`${at.footage}/day 2`);
 	await writeFile(`${at.footage}/day 2/interview.mp4`, "interview");
@@ -381,6 +384,46 @@ test("a copy with the project, a file that is missing and found again, and one t
 	await rm(`${at.more}/deeper/take 1.mp4`);
 	assert.equal(await one(agents, { do: "media.found", media: "take-1", path: `${at.more}/take 1.mp4` }), "1 media.found: ok media=take-1 name=take 1.mp4");
 	assert.equal(await one(agents, { do: "media.list" }), '1 media.list: ok files=1\ntake-1 video 62.5s 1920x1080 30fps 2 audio tracks "take 1.mp4"');
+});
+
+test("a page hears which files a missing one may be, and the others of its folder come back with it", TIME, async (t) => {
+	const { at, agents, outside } = await start(t);
+	const names = ["one", "two", "three", "four"];
+	for (const name of names) await writeFile(`${at.footage}/${name}.mp4`, name);
+	await agents.tool("do", { ops: [{ do: "new", name: "Gone" }, ...names.map((name) => ({ do: "media.add", path: `${at.footage}/${name}.mp4` })), { do: "place", media: "one", duration: 60, id: "clip" }] });
+	for (const name of names) await rm(`${at.footage}/${name}.mp4`);
+	const none = await agents.foundFor("gone", { media: "one" });
+	assert.deepEqual([none.ok, none.may, none.unfit], [false, [], undefined]);
+
+	// Two of its name, and one of them is another recording. An agent hears where they are too.
+	await mkdir(`${at.more}/moved/deep`, { recursive: true });
+	await mkdir(`${at.more}/short`);
+	await writeFile(`${at.more}/moved/one.mp4`, "one, written again");
+	await writeFile(`${at.more}/short/one.mp4`, "one, but short");
+	const { why, may, was } = await agents.foundFor("gone", { media: "one" });
+	assert.match(why, /It may be: /);
+	assert.deepEqual(was, { kind: "video", duration: 62.5, width: 1920, height: 1080, bytes: 3 });
+	const facts = { name: "one.mp4", kind: "video", width: 1920, height: 1080 };
+	assert.deepEqual(may.sort((a, b) => b.duration - a.duration), [
+		{ path: `${at.more}/moved/one.mp4`, folder: `${at.more}/moved`, ...facts, duration: 62.5, bytes: 18 },
+		{ path: `${at.more}/short/one.mp4`, folder: `${at.more}/short`, ...facts, duration: 12.5, bytes: 14, over: true },
+	]);
+	const { results } = await agents.tool("do", { ops: [{ do: "media.found", media: "one" }] });
+	assert.deepEqual(results[0].may.sort(), may.map(({ path }) => path).sort());
+
+	// The very same recording comes with it, one that only has the name is told, and one that is nowhere is not.
+	await writeFile(`${at.more}/moved/two.mp4`, "two");
+	await writeFile(`${at.more}/moved/three.mp4`, "three, written again");
+	const { ok, got } = await agents.foundFor("gone", { media: "one", path: `${at.more}/moved/one.mp4` });
+	assert.deepEqual([ok, got.media, got.also, got.left.map(({ media, name, may: [one] }) => [media, name, one.path])], [true, "one", ["two.mp4"], [["three", "three.mp4", `${at.more}/moved/three.mp4`]]]);
+	assert.equal(outside.kept("gone", "media").files.find(({ id }) => id === "two").path, `${at.more}/moved/two.mp4`);
+	assert.match(await one(agents, { do: "media.list" }), /ok files=4 missing=2/);
+
+	// The same bytes under its name: nothing has to be asked.
+	await rm(`${at.more}/moved/one.mp4`);
+	await rm(`${at.more}/short/one.mp4`);
+	await writeFile(`${at.footage}/one.mp4`, "one, written again");
+	assert.equal((await agents.foundFor("gone", { media: "one" })).ok, true);
 });
 
 test("a page sends a file, brings one in and takes it out, and everybody hears that the bin changed", TIME, async (t) => {
@@ -654,6 +697,12 @@ test("an old project: looking at it changes nothing, its files are named and com
 	await writeFile(`${at.more}/robot.glb`, glb({ scenes: [{ nodes: [0] }], nodes: [{ name: "Head" }] }));
 	assert.match(await one(agents, { do: "media.found", media: "3f2a" }), /^1 media\.found: Nothing is kept that tells "robot\.glb" from another file of that name\. Found: .*\/robot\.glb\. Send the right one as "path"\.$/);
 	assert.match(await one(agents, { do: "media.found", media: "5f1c" }), /^1 media\.found: "Trip\.mp4" is not in the opened folders\./);
+	// A page hears of the same file what it needs to ask the person, or that none of them fits.
+	const asked = await agents.foundFor("old", { media: "3f2a" });
+	assert.deepEqual([asked.was, asked.may.map(({ kind, over }) => [kind, over])], [{ kind: "image", duration: undefined, width: undefined, height: undefined, bytes: undefined }, [["model", undefined]]]);
+	await writeFile(`${at.more}/talk.wav`, "no sound of which a length is known");
+	assert.deepEqual([(await agents.foundFor("old", { media: "77aa" })).may, (await agents.foundFor("old", { media: "77aa" })).unfit], [[], true]);
+	await rm(`${at.more}/talk.wav`);
 	await agents.tool("check");
 	await agents.close();
 	await rooms.close();
@@ -710,6 +759,7 @@ test("newer files from a folder take the place of the old ones", TIME, async (t)
 	const copies = await files.copies("renew");
 	assert.match(await renew({ check: true }), /would renew take 1\.mp4 \(1 clip\)\nthe same: 1\nnew, not in the project: in\/intro\.png/);
 	assert.equal(of("take-1").path, `${at.footage}/take 1.mp4`);
+	assert.match(await renew({ only: ["logo"] }), /Nothing changes\.\nthe same: 1\nnot in "only", so left as they are: 1/);
 	assert.match(await renew(), /renewed take 1\.mp4 \(1 clip\)/);
 	assert.equal(of("take-1").path, `${at.more}/renders/Take 1.mp4`);
 	assert.equal(outside.words("renew", "take-1") ?? null, null, "what was heard in the old one is not known of the newer");

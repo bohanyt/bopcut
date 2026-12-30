@@ -9,7 +9,7 @@ import { openModel } from "./model-view.js";
 import { FOR_SERVER } from "./open-file.js";
 import { cannotOpen, isProjectFile, isShared, openProjectFile, takeIn } from "./projects.js";
 import { isSubtitles, SUBTITLES, takeSubtitles } from "./subtitle-file.js";
-import { findAgain } from "./tile-menu.js";
+import { findAgain } from "./again.js";
 import { openTrimmer } from "./trimmer.js";
 import { say } from "./words.js";
 
@@ -59,7 +59,7 @@ export function binParts([bring, , hint, missing]) {
 		...(["video", "sound", "model"].includes(what) && { twice: `${OPEN}${info.id}` }),
 	}));
 	for (const { id, name } of only3d ? [] : media.gone)
-		tiles.push({ kind: "tile", key: id, label: name, side: missing, media: id, on: isShared() });
+		tiles.push({ kind: "tile", key: id, label: name, side: missing, media: id, opens: true, on: isShared() });
 	const parts = [{ kind: "button", key: "import", label: bring }];
 	if (canOpenFolders()) parts.push({ kind: "button", key: "folder", label: say("Open folder", "Buka folder") });
 	if (isShared()) parts.push({ kind: "field", key: "link", label: "Link", side: "" });

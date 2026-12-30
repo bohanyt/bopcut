@@ -119,8 +119,11 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 	return true;
 }
 
+/** What the server's list said of each file, for the open project (`of`): `{ stamp, isLight, version }` by id. */
+const stamped = { of: null, files: new Map() };
+
 /**
- * Takes the files of the server's project that this tab does not have yet: their names and lengths.
+ * Takes the files of the server's project that this tab does not have yet, and those that are others now: their names and lengths.
  * The bytes come when something shows or plays them. An older server has no list, and the bin is empty then.
  */
 async function takeFiles() {
@@ -139,9 +142,23 @@ async function takeFiles() {
 	}
 	if (from !== shared) return;
 	const gone = files.filter((file) => file.missing);
-	const urlOf = (id) => new URL(`${address}/${encodeURIComponent(id)}`, location.href).href;
+	const at = (id) => new URL(`${address}/${encodeURIComponent(id)}`, location.href).href;
+	const others = new Set();
+	if (stamped.of !== from) Object.assign(stamped, { of: from, files: new Map() });
+	const urlOf = (id) => {
+		const version = stamped.files.get(id)?.version;
+		return version ? `${at(id)}?v=${version}` : at(id);
+	};
 	if (isListed) {
-		shelf = shelf.map((font) => ({ ...font, url: `${urlOf(font.id)}?v=${encodeURIComponent(font.stamp)}` }));
+		for (const { id, stamp, light, missing } of files) {
+			const known = stamped.files.get(id);
+			// The full version of a small copy is the same recording: who reads the copy goes on with it.
+			const isOther = known && known.stamp !== stamp && !(known.isLight && !light);
+			stamped.files.set(id, { stamp, isLight: !!light, version: isOther ? stamp : (known?.version ?? "") });
+			// It comes again below, in its place and with another address: nothing that was read of the old one is taken for it.
+			if (isOther && !missing) others.add(id);
+		}
+		shelf = shelf.map((font) => ({ ...font, url: `${at(font.id)}?v=${encodeURIComponent(font.stamp)}` }));
 		if (JSON.stringify(shelf) !== JSON.stringify(media.shelf)) {
 			media.shelf = shelf;
 			media.changes++;
@@ -162,7 +179,7 @@ async function takeFiles() {
 	}
 	addFiles(
 		files
-			.filter((file) => !file.missing && !media.get(file.id))
+			.filter((file) => !file.missing && (others.has(file.id) || !media.get(file.id)))
 			.map(({ words, ...file }) => ({ ...file, words: saysIn({ ...file, words }) }))
 			.map(({ id, name, kind, duration, width, height, audio, credit, words, small, family, weight, italic, for: role }) => ({
 				id,
@@ -229,7 +246,8 @@ async function askOnce(fields, { tell = tellFar, goesOn = () => true } = {}) {
 	for (;;) {
 		const response = await fetch(address, { method: "POST", body: JSON.stringify(fields) });
 		const answer = await response.json();
-		if (!answer.ok) throw refusal(answer.why);
+		// Which files a missing one may be (again.js).
+		if (!answer.ok) throw Object.assign(refusal(answer.why), answer.may && { may: answer.may, was: answer.was, unfit: answer.unfit });
 		if (from !== shared) return answer.fetching ? null : answer;
 		if (!answer.fetching) {
 			await takeFiles();

@@ -82,7 +82,10 @@ test("a page gets the list of a project's files, without where they lie", async 
 	const { base, at, web } = await start(t);
 	const list = await ask(at);
 	assert.equal(list.status, 200);
-	assert.deepEqual(list.json.files[0], { id: "take-1", name: "take 1.mp4", kind: "video", duration: 62.5, width: 1920, height: 1080, fps: 30, audio: 2 });
+	const [{ stamp, ...first }] = list.json.files;
+	assert.match(stamp, /^[\w-]{10}$/);
+	assert.equal(new Set(list.json.files.map((file) => file.stamp)).size, list.json.files.length, "another file has another stamp");
+	assert.deepEqual(first, { id: "take-1", name: "take 1.mp4", kind: "video", duration: 62.5, width: 1920, height: 1080, fps: 30, audio: 2 });
 	assert.deepEqual(list.json.files.filter((file) => file.missing).map((file) => file.id), ["lost"]);
 	assert.ok(!list.body.toString().includes(base), "no path goes out");
 	assert.deepEqual((await ask(`${web.at}/media/other`)).json, { ok: true, files: [] });

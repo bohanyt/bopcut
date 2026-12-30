@@ -1,7 +1,8 @@
 // The files of the projects over HTTP, for the pages of this same server on this computer.
 //
 //   GET       {prefix}/{project}         the files of the bin, as JSON: { ok: true, files: [{ id, name,
-//                                        kind, duration, width, height, fps, audio, words, missing }] }.
+//                                        kind, duration, width, height, fps, audio, words, missing,
+//                                        stamp }] }. "stamp" changes when the file is another one.
 //                                        No paths: where a file lies is the server's alone. "for" says of a
 //                                        mask or of what is behind a box that it is no material of the person
 //                                        "fonts" beside them, when there are any: those of the packs
@@ -18,7 +19,13 @@
 //   POST      {prefix}/{project}         a message of the package `media`, as {"do":"add","path":"…"}:
 //                                        add, found, rename, remove, list, words, said, link, fetch, search,
 //                                        chat
-//                                        (media/README.md). What is still being fetched from a link is
+//                                        (media/README.md). A `found` that is refused says beside the
+//                                        reason which files it may be: { was, may: [{ path, name, folder,
+//                                        kind, duration, width, height, bytes, over }] }, an empty `may`
+//                                        when there is none of that name, and `unfit` when none of them
+//                                        can be taken. One that is done says which others came back from
+//                                        the same folder, `also`, and which may have, `left`: [{ media,
+//                                        name, was, may }]. What is still being fetched from a link is
 //                                        answered with 202 and { ok: true, fetching: { part, left, bytes } }:
 //                                        a share, seconds and bytes, each where it is known. The same
 //                                        message again waits on, with "stop":true it ends;
@@ -53,6 +60,7 @@
 // where it really is and compared with the opened folders each time (files.js): a folder that is no
 // longer opened, or a link that was changed since, serves nothing.
 
+import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { open, rm, stat, statfs } from "node:fs/promises";
 import { notLocal } from "./agent-http.js";
@@ -151,10 +159,13 @@ function goneOut(response) {
 	});
 }
 
+/** Another one when the bin has another file under the same id. */
+const stampOf = ({ path = "", bytes = 0 }) => createHash("sha256").update(`${bytes} ${path}`).digest("base64url").slice(0, 10);
+
 /** What the page may know of a file of the bin. */
 function shown(file, gone, small) {
 	const { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, family, weight, italic, for: role } = file;
-	return { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, family, weight, italic, ...(role && { for: role }), ...(gone.has(id) && { missing: true }), ...(small.has(id) && { small: true }) };
+	return { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, family, weight, italic, stamp: stampOf(file), ...(role && { for: role }), ...(gone.has(id) && { missing: true }), ...(small.has(id) && { small: true }) };
 }
 
 /** The files with a small copy, by id. For the large ones without, one is made, and the page hears of it. */
@@ -292,14 +303,18 @@ async function doMessage(request, response, agents, project) {
 	if (name === "small") return doSmall(response, agents, project, fields);
 	if (!MESSAGES.includes(name)) return refuse(response, 400, "call", `"do" is one of: ${[...MESSAGES, "small"].join(", ")}.`);
 	let result;
-	if (name === "still") result = await agents.still(project, fields.media, fields.second);
+	if (name === "found") result = await agents.foundFor(project, fields);
+	else if (name === "still") result = await agents.still(project, fields.media, fields.second);
 	else {
 		const answer = await agents.tool("do", { project, ops: [{ ...fields, do: `media.${name}` }] }, "page");
 		result = answer.results?.[0] ?? answer;
 	}
 	if (result.ok) say(response, 200, { ok: true, ...result.got, ...(result.text && { text: result.text }) });
 	else if (result.fetching) say(response, 202, { ok: true, fetching: result.fetching });
-	else refuse(response, 422, "call", result.why);
+	else {
+		const { why, was, may, unfit } = result;
+		say(response, 422, { ok: false, kind: "call", why, ...(may && { may, was, ...(unfit && { unfit }) }) });
+	}
 }
 
 /**

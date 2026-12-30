@@ -244,6 +244,21 @@ test "a newer file that is too short for its clip, one only looked at, and a rec
     assert renewed(p, voice.replace("NAME", "voices.wav")) == "Nothing changes.\nrecordings left alone: 1"
 }
 
+test "a person sees what newer files would do, and says which of them are taken" {
+    let p = one_clip()
+    p.scenes[0].tracks.main.clips[0].trim_start = tempo.Time.seconds(20.0)
+    p.scenes[0].tracks.main.clips[0].duration = tempo.Time.seconds(10.0)
+    let long = r#""renew":[{"shown":"a","media":"take-1","path":"E:/a.mp4","different":true,"kind":"video","duration":70}]"#
+    let short = long.replace("70", "12.5")
+    let seen = ask_of(p, "renew", with_two("\"check\":true,\"person\":true,${long}"))
+    assert seen.starts_with(r##"{"files":[{"media":"take-1","name":"Take 1.mp4","is":"newer","clips":1,"was":62.5,"now":70}],"unsure":[],"same":0,"new":0}"##) && seen.ends_with("\nwould renew Take 1.mp4 (1 clip)")
+    assert ask_of(p, "renew", with_two("\"check\":true,\"person\":true,${short}")).starts_with(r##"{"files":[{"media":"take-1","name":"Take 1.mp4","is":"short","clips":1,"needs":17.5,"was":62.5,"now":12.5}],"unsure""##)
+    assert ask_of(p, "renew", with_two("\"person\":true,${long.replace("video", "audio")}")).starts_with(r##"{"files":[{"media":"take-1","name":"Take 1.mp4","is":"kind","clips":1,"##)
+    // Only the ones that were named.
+    assert renewed(p, with_two("\"only\":[],${long}")) == "Nothing changes.\nnot in \"only\", so left as they are: 1"
+    assert renewed(p, with_two("\"only\":[\"take-1\"],${long}")).ends_with("\nrenewed Take 1.mp4 (1 clip)")
+}
+
 test "a file found again has to be the same recording" {
     assert send("found", with_two(r#""media":"take-1","path":"E:/moved/Take 1.mp4","duration":62.52"#)).starts_with(r#"{"media":"take-1","name":"Take 1.mp4","kept":{"files":[{"id":"take-1","name":"Take 1.mp4","path":"E:/moved/Take 1.mp4","kind":"video","duration":62.52,"#)
     assert send("found", with_two(r#""media":"take-1","path":"E:/moved/other.mp4","duration":12.5"#)) == r#"The file there is 12.5 s long, and "Take 1.mp4" was 62.5 s: another recording. Send "over":true to take it anyway."#
