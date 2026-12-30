@@ -63,6 +63,26 @@ test "edits in a compound clip stay there, and undo works from outside" {
     assert p.app.clips == 3
 }
 
+test "when the open scene is taken away, the person is back where they left the one before" {
+    let p = open_with(nested("s"))
+    p.press(clip(0, 2))
+    p.letter('c', CTRL)
+    p.letter('v', CTRL)
+    let copy = p.picked()
+    p.seek(5000)
+    let zoom = p.app.zoom
+    p.app.enter(copy)
+    p.redraw()
+    p.tool("in")
+    p.tool("in")
+    p.tell("{\"kind\":\"go\",\"scene\":${std.json.encode(p.app.scene().id)},\"at\":120000}")
+    p.key(32, 0)
+    assert p.app.playing && p.app.playhead == 120000 && p.app.zoom != zoom
+    p.tool("undo")
+    assert p.app.path.len() == 1 && p.app.scene().id == "s" && p.app.clips == 3
+    assert p.app.playhead == 5000 * 120 && p.app.zoom == zoom && !p.app.playing
+}
+
 test "a scene in itself can't be opened again" {
     let round = track_json("t", "", "video", [clip_json(1, "again", compound("s"), 0, 4000)])
     let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [], round, [])]))

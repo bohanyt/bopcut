@@ -1,7 +1,7 @@
 // Exports the open scene. The package `export` says how large and how good the file gets (`export.presets`,
 // `export.plan`) and what is worth a look before (`export.check`), and the drawer of the preview writes it
 // (sources/README.md). What is written is the project as it was when the export began, so the person can go on.
-import { frozenFilm, projectHost, report, send, wake, where } from "./bridge.js";
+import { frozenFilm, projectHost, projectText, report, send, wake, where } from "./bridge.js";
 import { findingRows, firstOf } from "./look-first.js";
 import { keepVersion } from "./versions.js";
 import { media, SECOND } from "./media.js";
@@ -89,6 +89,8 @@ export function exportDialog(surface, view) {
 	let writing = null;
 	/** Resolves when the plan is that of the last choice. */
 	let planning = null;
+	/** Which state of the project the plan was made for: an agent goes on while the window is open. */
+	let plannedAt = -1;
 	const panel = panelIn(form, surface, ({ does, key, text }) => {
 		if (key === "as") texts.replaceChildren();
 		if (key === "transparent") {
@@ -430,6 +432,7 @@ export function exportDialog(surface, view) {
 			if (made.emptyStart && choice.skip) made = { ...(await ask("export.plan", { ...ownFiles(), ...fields, from: made.emptyStart })), emptyStart: made.emptyStart, file: made.file };
 			if (mine !== asked) return;
 			plan = made;
+			plannedAt = report().revision;
 		} catch (error) {
 			if (mine !== asked) return;
 			plan = null;
@@ -487,8 +490,12 @@ export function exportDialog(surface, view) {
 	async function write() {
 		// The name may just have been typed.
 		await planning;
+		if (plan && !(plan.as in PLANLESS) && plannedAt !== report().revision) await (planning = plans());
 		const mine = plan;
 		if (!mine) return;
+		// The film is the edit at the press, however long the person takes to choose a file.
+		const { scene } = where();
+		const text = projectText();
 		if (mine.as in EDITORS) return handOver(mine.as);
 		if (mine.as in PICTURE) {
 			await view.saveFrame();
@@ -506,7 +513,6 @@ export function exportDialog(surface, view) {
 		await forget();
 		writing = new AbortController();
 		const letGo = holdUpdate("export");
-		const { scene } = where();
 		const { opened } = report();
 		bar.value = 0;
 		texts.replaceChildren();
@@ -516,7 +522,7 @@ export function exportDialog(surface, view) {
 		let film = null;
 		const goOn = pauseCopies();
 		try {
-			film = await frozenFilm(media.facts());
+			film = await frozenFilm(media.facts(), { text, scene });
 			keepVersion("export").catch((error) => console.info(`No version kept: ${error.message}`));
 			const how = {
 				film,
