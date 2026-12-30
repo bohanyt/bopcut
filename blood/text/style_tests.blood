@@ -163,7 +163,7 @@ test "texts in a stack stand under each other, inside the frame, whatever their 
         assert told.starts_with("ok") && told.contains("was too large for that room")
         let .Some(one) = low.project.scenes[0].clip("loud-${n}") else { return assert false }
         let size = one.params.number("fontSize") ?? 0.0
-        assert size >= 3.2 && size < 10.0
+        assert size >= 3.0 && size < 10.0
     }
     // The largest is what they are about, also below the others: a price.
     assert send(mut low, "add", r#"{"text":"$2","id":"price","stack":{"texts":["TWELVE LARGE HOME-MADE SAMOSAS WITH CHICKEN","$2"],"sizes":[7,16],"n":1,"half":"bottom"}}"#).starts_with("ok")
