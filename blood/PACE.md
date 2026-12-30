@@ -13,6 +13,20 @@ One row a day, for `DESIGN.md` 7.1. It is meant to show it as it is, also when i
 | 28 Dec (first day, 08:55 to 18:20) | 52 of 105 | 5 of 105 | 47 of 72, usable 5 of 72 | 10 | 2 | 3 h and 5 h; the other 8 are open | about 1.5 h |
 | 29 Dec (count at 00:15) | about 67 of 104 | about 43 of 104 | about 50 of 72, usable 36 of 72 | 0 yet | of the 11 of 28 Dec: all 11 | under an hour to 15 h | about 1 h |
 | 29 Dec (second count, 20:30) | 80 of 106 | 62 of 106 | 63 of 82, usable 52 of 82 | 0 | nothing to catch up with | - | about 1 h |
+| 30 Dec (count of the morning) | 86 of 108 | 70 of 108 | 62 of 71, usable 59 of 71 | 0 | nothing to catch up with | - | about 1 h |
+
+## 30 December
+
+- The count was made by another reader, who split the lines anew: 71 of them are daily editing now, not 82, so the share is to be compared and not the number. Five lines it called missing are there with a check that clicks through them (a box and a range on a note, the typing sound, sounds as tiles, the movement of a hand-held video on a flat clip, following a point). They are not added here.
+- New for a person: replacing a clip's file, a picture with its transparency to the clipboard or a file, subtitles by dropping a file, effects by dragging, files that are gone or newer, an outline with the cutout, words beside the recorder, frames per second, Lottie, free pictures from the internet, updates that wait for a press, and what an AI answers under a note, with a place to answer back.
+- For an agent: a recipe is one list for a whole video. A small and cheap model needed, from the first try to the last: an ad 41, 26, 21, then 16 calls; a vlog 52, 13, 9, then 15; a countdown 39, then 13; before and after 37, then 12; a video from its script 7 to 11. One call was refused in each of the last four. The aim, right at the first try, is not reached.
+- What the count of calls hides: films were made of the recipes and looked at. That found a picture hidden behind the face, a title outside the frame, tiny labels, a logo on a title, lips that were not in time, captions at the top and music that was nearly silent. All tests had passed. There are checks for each now.
+- Found by checks that failed once in some runs, and were real: "New project" opened the last one when it was pressed before the page was ready, and animated pictures stood still in the page.
+- Updates were tried on a real Windows laptop from a test address: found, fetched, put in after a press, put back when the new version does not start, older versions deleted. Not tried: a power cut in the middle, and the real address.
+- A long sitting: nothing piles up in an hour's worth of editing (the page 5.9 to 6.1 MB, the module 41 MB).
+- Bad for us: small tasks given to a cheap model came back with patches that broke two other things, found by reading them; several checks raced the page and failed for no fault of the editor; half a day of answers under notes that nobody could see.
+- Lost to the language: about eight pushes refused by the compiler (a value moved twice, a list or an empty option without a type). No fault of the compiler itself.
+- Lost to other things: a laptop at 96 degrees that allows no work beside the person's own, and an hour on GitHub for each full round.
 
 ## 29 December, evening
 
