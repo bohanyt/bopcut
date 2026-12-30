@@ -141,14 +141,19 @@ function withSound(op) {
 	if (op?.do !== "place" && op?.do !== "agent.place") return [op];
 	const unread = Object.keys(op).filter((key) => !PLACE_READS.has(key) && op[key] !== null && op[key] !== undefined);
 	if (!unread.length) return [op];
-	const loud = unread.filter((key) => OF_SOUND.includes(key));
-	const isOne = typeof op.media === "string" && !op.parts && typeof op.id === "string" && op.id.trim() !== "";
-	const left = isOne ? unread.filter((key) => !loud.includes(key)) : unread;
+	// Several parts, or several files, are called -1, -2 and so on: how loud they are goes to each, a fade to none.
+	const several = Array.isArray(op.parts) ? op.parts.length : Array.isArray(op.media) ? op.media.length : 0;
+	const isNamed = typeof op.id === "string" && op.id.trim() !== "" && (typeof op.media === "string" || several > 0);
+	const clips = !isNamed ? [] : several ? Array.from({ length: several }, (_, i) => `${op.id}-${i + 1}`) : [op.id];
+	const loud = unread.filter((key) => OF_SOUND.includes(key) && clips.length && (!several || !key.startsWith("fade")));
+	const isMute = op.muted === true && clips.length > 0;
+	const left = unread.filter((key) => !loud.includes(key) && !(key === "muted" && (isMute || op.muted === false)));
 	const plain = Object.fromEntries(Object.entries(op).filter(([key]) => PLACE_READS.has(key)));
 	const names = left.map((key) => `"${key}"`).join(", ");
 	const other = op.text !== undefined && op.media === undefined ? "text.add takes how a text looks" : left.some((key) => OF_SOUND.includes(key)) ? 'sound.set takes how loud a clip is, by its "id"' : "guide place tells what it reads";
 	const placed = left.length ? { ...plain, [NOTES]: [`Not used: ${names}. ${other}.`] } : plain;
-	return isOne && loud.length ? [placed, { do: "sound.set", clip: op.id, ...(op.scene !== undefined && { scene: op.scene }), ...Object.fromEntries(loud.map((key) => [key, op[key]])) }] : [placed];
+	const to = { ...(several ? { clips } : { clip: op.id }), ...(op.scene !== undefined && { scene: op.scene }) };
+	return [placed, ...(loud.length ? [{ do: "sound.set", ...to, ...Object.fromEntries(loud.map((key) => [key, op[key]])) }] : []), ...(isMute ? [{ do: "sound.mute", clips, ...(op.scene !== undefined && { scene: op.scene }) }] : [])];
 }
 /**
  * The operations to run for those that were `sent`, and what each is called in the answer: one that became several is

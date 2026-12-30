@@ -348,6 +348,11 @@ for (const [topic, title, names, has] of [
 		/video 0-5 of cam-a y -480 scale 1.58 muted fills the top half/,
 		/angle 1 of 2 .*angle 2 of 2/,
 	]],
+	["steps", "a work in steps is such a list: what came out of it first, a fast part, words on each, and a song under its own sound", ["cook.mp4", "song.mp3"], [
+		/look-1 video 0-2 of cook from 150 .*\| cut-1 video 2-7 of cook from 10 .*volume -6.*\| fry-1 video 7-17 of cook from 40 speed 5 .*\| done-1 video 17-23 of cook from 156 /,
+		/text 7-9 "2\. Fry them"/,
+		/song audio 0-23 of song volume -14/,
+	]],
 	["shorts", "several shorts are such a list: a cut for each, a word at a time and a title", ["talk.mp4"], [/b-1 video 0-14\.8 of talk from 245\.2 /, /"MY FIRST MONEY"/, /"my"/, /"first"/]],
 ]) test(title, { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
 	const root = await tempRoot(t);
@@ -558,6 +563,14 @@ test("a still in the middle of a word waits for its end, unless that is meant", 
 	assert.equal(half.ok, true, half.text);
 	assert.doesNotMatch(half.text, /Not used/);
 	assert.match((await agents.tool("read")).text, /half video 40-42 of me .*volume -6 fade out 1/);
+	// Several parts are as loud as asked, each, and one is silent. A fade is for one clip.
+	const several = await agents.tool("do", { ops: [{ do: "place", media: "me", start: 60, parts: [[1, 2], [4, 6]], track: "new", id: "row", volume: -6, fadeOut: 1 }, { do: "place", media: "me", start: 70, duration: 2, track: "new", id: "mute", muted: true }] });
+	assert.equal(several.ok, true, several.text);
+	assert.match(several.text, /Not used: "fadeOut"\. sound\.set takes/);
+	const now = (await agents.tool("read")).text;
+	assert.match(now, /row-1 video 60-61 of me from 1 volume -6 \| row-2 video 61-63 of me from 4 volume -6/);
+	assert.match(now, /mute video 70-72 of me .*muted/);
+	assert.equal((await agents.tool("do", { ops: [{ do: "undo" }] })).ok, true);
 	// What became several is told by where it stood in the list that was sent.
 	const stopped = await agents.tool("do", { ops: [{ do: "undo" }, { do: "place", text: ["A", "B", "C"], start: [50, "nobody", 54], duration: 1, id: "t" }, { do: "check" }] });
 	assert.equal(stopped.ok, false);

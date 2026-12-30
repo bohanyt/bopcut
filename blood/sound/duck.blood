@@ -178,7 +178,7 @@ priv fn duck(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     }
     let speech = if feature.has(ask, "speech") { speech_in(ask)? } else { spoken(s, picked.ids) }
     if speech.is_empty() && !feature.has(ask, "speech") { speech = said_in(ask, s, picked.ids) }
-    if speech.is_empty() { fail no("Nobody speaks here that this scene knows of. Send \"speech\" with the times in seconds, as {\"speech\":[[0.5,3.2],[4,7.1]]}, or the words of the recording once with media.words.") }
+    if speech.is_empty() { fail no("Nobody speaks here that this scene knows of. Send \"speech\" with the times in seconds, as {\"speech\":[[0.5,3.2],[4,7.1]]}, or the words of the recording once with media.words. Nobody talks in it? sound.set with \"volume\" makes a song quieter.") }
     let places: u64 = 0
     let heard = false
     let plays: Vec<str> = []
