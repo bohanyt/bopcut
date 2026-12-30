@@ -124,8 +124,8 @@ priv fn no_clip(s: project.Scene, id: str) -> str {
     let count: u64 = 0
     // One of "show-1" and so on: the others of these are what was meant.
     let stem = if id.contains("-") { "${std.text.split(id, "-")[0]}-" } else { "" }
-    if s.clips_where({ c => c.id.starts_with(stem) }).is_empty() { stem = "" }
-    for place in s.clips_where({ c => c.id.starts_with(stem) }) {
+    if s.clips_where({ c => c.id.starts_with(stem) && c.links.transition_of.is_none() }).is_empty() { stem = "" }
+    for place in s.clips_where({ c => c.id.starts_with(stem) && c.links.transition_of.is_none() }) {
         if count < 12 { if s.clip_at(place) is .Some(c) { ids.push(c.id.clone()) } }
         count += 1
     }
