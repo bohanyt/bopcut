@@ -186,8 +186,7 @@ fn Editor.panel_did(mut s: Editor, d: Did) {
     }
     let about = s.about(s.playhead)
     let was = s.work.project.current_scene.clone()
-    let body = if d.does == "moved" { d.text.clone() } else { "" }
-    s.message(d.place, d.feature, d.does, "\"place\":${std.json.encode(d.place)},\"key\":${std.json.encode(d.key)},$about", body)
+    s.message(d.place, d.feature, d.does, "\"place\":${std.json.encode(d.place)},\"key\":${std.json.encode(d.key)},$about", d.text)
     if d.feature != "scenes" { return }
     s.follow_cut(was)
     // The project may have that cut open already, by another person or a program, while this page shows another.
