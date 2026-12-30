@@ -300,7 +300,7 @@ for (const [topic, title, names, has] of [
 		/right image 0-3 of new /,
 		/text 11-14 "IN 2 DAYS"/,
 	]],
-	["quote", "a quote is such a list: sentences that come and go over a darker picture", ["rain.mp4", "song.mp3"], [/bg video 0-15 of rain /, /q1 text 0-4 "You are not late\."/, /q2 text 4-9 /, /song audio 0-15 of song volume -12/]],
+	["quote", "a quote is such a list: sentences that come and go over a darker picture", ["rain.mp4", "song.mp3"], [/bg video 0-9 of rain /, /q1 text 0-4 "You are not late\."/, /q2 text 4-9 /, /song audio 0-9 of song volume -12/]],
 	["green", "a green screen is such a list: a person cut out, large and then small, over two pictures", ["studio.jpg", "game.mp4", "me.mp4"], [
 		/bg-1 image 0-6 of studio .*\| bg-2 video 6-12 of game /,
 		/me-1 video 0-6 of me .*scale 0\.8.*\| me-2 video 6-12 of me from 6 .*scale 0\.4/,

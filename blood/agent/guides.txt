@@ -111,11 +111,11 @@ Before and after. In this order, with your names and times:
 == quote
 Sentences, one after the other, over a calm picture. In this order, with your names and times:
 1. {"do":"new","name":"Quote","shape":"tall"} and media.add for each file.
-2. The picture, a little darker: {"do":"place","media":"rain","duration":15,"fill":true,"id":"bg"} {"do":"looks.opacity","clip":"bg","opacity":0.65}
-3. The sentences in the middle, 2 s and more each: {"do":"text.add","text":"You are not late.","start":0,"duration":4,"font":"Newsreader","size":6,"id":"q1"} {"do":"text.add","text":"You walk on a road of your own.","start":4,"duration":5,"font":"Newsreader","size":6,"id":"q2"}
+2. The picture, a little darker: {"do":"place","media":"rain","duration":9,"fill":true,"id":"bg"} {"do":"looks.opacity","clip":"bg","opacity":0.65}
+3. The sentences in the middle, 2 s and more each, up to the end: {"do":"text.add","text":"You are not late.","start":0,"duration":4,"font":"Newsreader","size":6,"id":"q1"} {"do":"text.add","text":"You walk on a road of your own.","start":4,"duration":5,"font":"Newsreader","size":6,"id":"q2"}
 4. They come and go softly: {"do":"animation.animate","clips":["q1","q2"],"in":"fade","out":"fade","inSeconds":0.6,"outSeconds":0.4}
-5. A name below, small: {"do":"text.add","text":"@my.name","start":0,"duration":15,"size":2.5,"y":480,"opacity":0.7}
-6. {"do":"place","media":"song","duration":15,"id":"song"} {"do":"sound.set","clip":"song","volume":-12,"fadeIn":2,"fadeOut":2}
+5. A name below, small: {"do":"text.add","text":"@my.name","start":0,"duration":9,"size":2.5,"y":480,"opacity":0.7}
+6. {"do":"place","media":"song","duration":9,"id":"song"} {"do":"sound.set","clip":"song","volume":-12,"fadeIn":2,"fadeOut":2}
 7. check.
 == green
 A person in front of a green screen, over other pictures. In this order, with your names and times:
