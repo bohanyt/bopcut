@@ -59,6 +59,34 @@ test "a clip that was moved is silent under the new beep only" {
     assert keys_line(c.project, "voice") == "3.99:0 4:-60 5:-60 5.01:0" && beeps(c.project) == "Beep 4.5-5.5 t2 0"
 }
 
+test "a silence of a clip that was cut or moved goes with its tone too" {
+    let c = talk()
+    let _ = beep_with(mut c, r#"{"from":4,"to":5}"#, r#"{"media":"t1","length":1}"#)
+    let ids = timeline.Ids.new("n")
+    let edits = timeline.split(c.project.scenes[0], timeline.How { fps: c.project.settings.fps, ripple: .Off }, mut ids, ["a"], at(2.0), .Both)?
+    let _ = try c.run("Split", edits, .Strict)
+    let _ = beep_with(mut c, r#"{"from":4.2,"to":4.8}"#, r#"{"media":"t2","length":0.6}"#)
+    let right = std.text.join([x.id.clone() for x in c.project.scenes[0].tracks.main.clips if x.start == at(2.0)], ",")
+    assert keys_line(c.project, right) == "2.19:0 2.2:-60 2.8:-60 2.81:0"
+    let c = project.Client.alone(project_with([], [clip_from("voice", .Sound("rec"), 0.0, 10.0)]))
+    let _ = beep_with(mut c, r#"{"from":4,"to":5}"#, r#"{"media":"t1","length":1}"#)
+    for t in mut c.project.scenes[0].tracks.audio { for one in mut t.clips { if one.id == "voice" { one.start = at(0.5) } } }
+    let _ = beep_with(mut c, r#"{"from":4.2,"to":4.6}"#, r#"{"media":"t2","length":0.4}"#)
+    assert keys_line(c.project, "voice") == "3.69:0 3.7:-60 4.1:-60 4.11:0"
+}
+
+test "of two beeps that become one, what a person set counts" {
+    let c = talk()
+    let _ = beep_with(mut c, r#"{"from":4,"to":5,"volume":-3}"#, r#"{"media":"t1","length":1}"#)
+    let _ = beep_with(mut c, r#"{"from":5.5,"to":6}"#, r#"{"media":"t2","length":0.5}"#)
+    for t in mut c.project.scenes[0].tracks.audio { for one in mut t.clips { if one.start == at(5.5) {
+        one.params.set("volume", .Number(-12.0))
+        one.human_fields = .Some(["params.volume"])
+    } } }
+    let _ = beep_with(mut c, r#"{"from":4,"to":6}"#, r#"{"media":"t3","length":2}"#)
+    assert beeps(c.project) == "Beep 4-6 t3 -12"
+}
+
 test "a beep over a cut that gets shorter leaves nothing silent on the other side" {
     let c = talk()
     let _ = beep_with(mut c, r#"{"from":9.8,"to":10.6}"#, r#"{"media":"t1","length":0.8}"#)

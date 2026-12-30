@@ -140,6 +140,21 @@ priv fn shift_keys(mut c: project.Clip, by: tempo.Time) {
     }
 }
 
+/// What ids of keys say about who made them: a beep, or the music that goes lower under words.
+priv const MADE_BY: [str; 2] = ["-beep-", "-duck-"]
+
+/// The id `new` for a copy of the key `old`, which still says who made it.
+pub fn same_maker(old: str, new: str) -> str {
+    for mark in MADE_BY { if old.contains(mark) { return "$new${mark}1" } }
+    new.clone()
+}
+
+/// An id for a key of a copy.
+priv fn new_key_id(mut ids: Ids, old: str) -> str {
+    let id = new_id(mut ids) { _ => false }
+    same_maker(old, id)
+}
+
 /// New ids for the keys of a copy or a part of another clip: a key is on one clip only. A setting that follows
 /// another one has the keys of that, with their ids.
 priv fn own_keys(mut c: project.Clip, mut ids: Ids) {
@@ -149,7 +164,7 @@ priv fn own_keys(mut c: project.Clip, mut ids: Ids) {
 
 priv fn own_channels(move channels: project.Channels, mut ids: Ids) -> project.Channels {
     change_channels(move channels) { move channel =>
-        if channel.follow.is_none() { for key in mut channel.keys { key.id = new_id(mut ids) { _ => false } } }
+        if channel.follow.is_none() { for key in mut channel.keys { key.id = new_key_id(mut ids, key.id) } }
         channel
     }
 }
@@ -163,7 +178,7 @@ priv fn renew_keys(mut c: project.Clip, mut ids: Ids, mut new: Map<str, str>) {
         a.channels = change_channels(move channels) { move channel =>
             if channel.follow.is_none() {
                 for key in mut channel.keys {
-                    let id = new_id(mut ids) { _ => false }
+                    let id = new_key_id(mut ids, key.id)
                     new.insert(key_name(clip, path, key.id), id.clone())
                     key.id = move id
                 }

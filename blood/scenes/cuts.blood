@@ -148,7 +148,7 @@ priv fn new_keys(move channel: project.Channel, mut keys: Map<str, str>, scene: 
     for key in mut out.keys {
         if key.id.is_empty() { continue }
         let old = key.id.clone()
-        let new = keys.get_cloned(old) ?? "${scene}-k${keys.len() + 1}"
+        let new = keys.get_cloned(old) ?? timeline.same_maker(old, "${scene}-k${keys.len() + 1}")
         keys.insert(move old, new.clone())
         key.id = new
     }

@@ -480,6 +480,11 @@ test "read says when a clip is silent under a beep, and that it moves when its v
     replace_clip(mut c, "take", clip.clone())
     let silent = send(mut c, "read", "{}")
     assert silent.contains(", silent 2-2.8 and 9-10") && !silent.contains(" moves")
+    // Each part of a clip that is cut tells its own.
+    let _ = send(mut c, "split", r#"{"clip":"take","at":5}"#)
+    let parts = send(mut c, "read", "{}")
+    assert parts.contains(", silent 2-2.8 |") && parts.contains(", silent 9-10") && !parts.contains(" moves")
+    let _ = try c.undo(.Strict)
     one_key(mut clip, "opacity")
     replace_clip(mut c, "take", clip.clone())
     let both = send(mut c, "read", "{}")

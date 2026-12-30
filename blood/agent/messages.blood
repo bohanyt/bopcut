@@ -356,8 +356,9 @@ priv fn set_of(c: project.Clip) -> str {
         let later = later_words(c)
         for one in later { out = "${out}, ${one}" }
         let silent = beeped_out(c)
+        let is_beeped = !silent.is_empty() || c.animations.any({ a => a.path == "volume" && a.channels is .One(channel) && !channel.keys.is_empty() && channel.keys.all({ k => k.id.contains("-beep-") }) })
         if !silent.is_empty() { out = "${out}, silent ${std.text.join(silent, " and ")}" }
-        let told = (if later.is_empty() { 0 } else { 1 }) + (if silent.is_empty() { 0 } else { 1 })
+        let told = (if later.is_empty() { 0 } else { 1 }) + (if is_beeped { 1 } else { 0 })
         if c.animations.len() > told { out = "${out} moves" }
     }
     out
@@ -404,6 +405,8 @@ priv fn later_words(c: project.Clip) -> Vec<str> {
     out
 }
 
+priv fn is_silent(k: project.Keyframe) -> bool { if k.value is .Number(x) { x <= -60.0 } else { false } }
+
 /// When a clip is silent under a beep, as "12-12.8": at most six of them. Empty when its volume moves for another
 /// reason too.
 priv fn beeped_out(c: project.Clip) -> Vec<str> {
@@ -412,14 +415,18 @@ priv fn beeped_out(c: project.Clip) -> Vec<str> {
         if a.path != "volume" { continue }
         let .One(channel) = a.channels else { return [] }
         if channel.keys.any({ k => !k.id.contains("-beep-") }) { return [] }
-        let from: Option<tempo.Time> = .None
-        for k in channel.keys {
-            let is_quiet = if k.value is .Number(x) { x <= -60.0 } else { false }
-            if !is_quiet { continue }
-            if from is .Some(began) {
-                out.push("${sec(c.start.add(began))}-${sec(c.start.add(k.time))}")
-                from = .None
-            } else { from = .Some(k.time) }
+        // A part of a clip keeps the keys of the rest, before its start and after its end.
+        let i: u64 = 0
+        while i < channel.keys.len() {
+            let first = i
+            while i < channel.keys.len() && is_silent(channel.keys[i]) { i += 1 }
+            if i == first {
+                i += 1
+                continue
+            }
+            let from = if first == 0 { tempo.Time.ZERO } else { channel.keys[first].time.max(tempo.Time.ZERO) }
+            let to = if i == channel.keys.len() { c.duration } else { channel.keys[i - 1].time.min(c.duration) }
+            if from < to { out.push("${sec(c.start.add(from))}-${sec(c.start.add(to))}") }
         }
     }
     if out.len() > 6 {
