@@ -93,6 +93,7 @@ const LINES = {
 	"The link leads from one address to the next without an end.": "Link ini berputar-putar tanpa ujung.",
 
 	// Sounds and songs
+	'There is no sound {1} in the library. sound.find looks for one by its name, and tells the "source" and "ref" to send.': "Suara {1} tidak ada di perpustakaan. Cari dulu dengan namanya.",
 	"This sound is not in the library any more. Look for it again.": "Suara ini sudah tidak ada di perpustakaan. Cari lagi.",
 	"Its answer can't be read.": "Jawabannya tidak terbaca.",
 	"Nothing here can search for songs.": "Di sini belum bisa mencari lagu.",
