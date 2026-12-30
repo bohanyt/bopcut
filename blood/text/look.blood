@@ -2,9 +2,9 @@
 namespace text
 
 /// The names of a look in the first line of a message. Each stands for one or more settings.
-priv const LOOK_NAMES: [str; 27] = [
+priv const LOOK_NAMES: [str; 28] = [
     "font", "size", "color", "align", "bold", "italic", "underline", "strike", "case", "lineHeight", "spacing",
-    "background", "box", "radius", "outline", "outlineWidth", "glow", "shadow",
+    "background", "box", "radius", "padding", "outline", "outlineWidth", "glow", "shadow",
     "x", "y", "opacity", "in", "out", "spoken", "important", "importantSize", "reveal",
 ]
 
@@ -23,6 +23,11 @@ priv fn look_of(n: std.json.DocNode, inner: bool) -> project.Params fails { Stop
             "spacing" => put(mut out, "letterSpacing", at, key)?,
             "case" => put(mut out, "textCase", at, key)?,
             "radius" => put(mut out, "background.cornerRadius", at, key)?,
+            "padding" => {
+                // The room beside the letters; above and below them there is some in the line already.
+                put(mut out, "background.paddingX", at, key)?
+                if out.number("background.paddingX") is .Some(x) { out.set("background.paddingY", .Number(std.f64.round(x * 0.7))) }
+            }
             "outlineWidth" => put(mut out, "stroke.inner.width", at, key)?,
             "important" => {
                 // Who writes a word here wants to mark it.
