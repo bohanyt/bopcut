@@ -42,7 +42,7 @@ const listenTo = (one) => {
 	one.on("pageerror", (error) => wrong.push(String(error)));
 	one.on("console", (line) => {
 		// A read of a file that was cut off and goes on by itself is told, and is no fault.
-		if (/Attempting to resume/.test(line.text())) console.log(`        ${line.text().slice(0, 300)}`);
+		if (/Attempting to resume|^Retrying failed fetch/.test(line.text())) console.log(`        ${line.text().slice(0, 300)}`);
 		else if (line.type() === "error") wrong.push(line.text().slice(0, 300));
 		if (line.text().startsWith("Export: ")) exported = line.text();
 	});
