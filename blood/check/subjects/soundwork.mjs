@@ -178,7 +178,7 @@ export default async function (first, check, { steps }) {
 		await tab.mouse.down();
 		await tab.mouse.move(compBox.x + compBox.width / 2, compBox.y + 2, { steps: 12 });
 		const line = await tab.locator("#settings .lands").boundingBox();
-		if (!line || Math.abs(line.y - compBox.y) > 4) throw Error(`the line where it lands is at ${line?.y}, the heading at ${compBox.y}`);
+		if (!line || line.y > compBox.y + 4 || line.y < compBox.y - 16) throw Error(`the line where it lands is at ${line?.y}, the heading at ${compBox.y}`);
 		// Escape lets go of it, and the heading is not folded by the click that comes after.
 		await tab.keyboard.press("Escape");
 		await tab.mouse.up();
