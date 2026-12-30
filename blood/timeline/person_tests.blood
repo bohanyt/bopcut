@@ -182,7 +182,7 @@ test "what a person set is still theirs when the file is opened again" {
 
 test "every kind of mark stays in the file" {
     let p = project_of(agents())
-    let all: Vec<str> = ["angle", "caption", "duration", "keyframes.opacity", "params.opacity", "retime", "start", "track", "trimStart"]
+    let all: Vec<str> = ["angle", "caption", "duration", "keyframes.opacity", "media", "params.opacity", "retime", "start", "track", "trimStart"]
     p.scenes[0].tracks.main.clips[0].human_fields = .Some(all.clone())
     let q = project.open_first(project.save(p))?
     assert q.scenes[0].tracks.main.clips[0].human_fields == .Some(all)

@@ -205,20 +205,30 @@ priv fn follow_cut(s: project.Scene, how: How, mut w: Work, i: u64, j: u64) {
     let start = c.start.add(now).sub(old_clip(s, w, j).start)
     let duration = c.duration
     let trim_start = c.trim_start
+    // What it plays from now on: that of the clip before the cut, which can have got another file.
+    let content = c.content.clone()
+    let length = c.source_duration
+    let is_other = false
     if before is .Some(k) {
         let last = from[from.len() - 1]
+        if c.media().is_some() && clip_of(s, w, last).media() != old_clip(s, w, k).media() {
+            content = clip_of(s, w, last).content.clone()
+            length = clip_of(s, w, last).source_duration
+            is_other = true
+        }
         let ends = piece_media_end(s, w, last)
         let ended = media_time(old_clip(s, w, k), old_clip(s, w, k).end())
         let speed_same = same_speed(clip_of(s, w, last).retime, old_clip(s, w, k).retime)
         if ends != ended || !speed_same || !same_file(clip_of(s, w, last), old_clip(s, w, k)) {
             if end_of(w.pieces[last]) != now { return end_cut(s, mut w, i, into) }
-            if c.content is .Video(_) | .Compound { .. } { trim_start = ends.add(start).sub(now).max(tempo.Time.ZERO) }
+            if content is .Video(_) | .Compound { .. } { trim_start = ends.add(start).sub(now).max(tempo.Time.ZERO) } else if is_other { trim_start = tempo.Time.ZERO }
             // A part that held its last picture had another speed for that.
             if !speed_same || !same_file(clip_of(s, w, last), old_clip(s, w, k)) || !same_retime(c.retime, clip_of(s, w, last).retime) {
                 let shown = clip_of(s, w, last).to_owned()
                 change(s, mut w, i) { mut c =>
                     c.retime = shown.retime.clone()
                     if c.media() is .Some(_) { c.content = shown.content.clone() }
+                    if is_other { c.source_duration = length }
                     set_back(mut c, back_of(shown))
                 }
             }
@@ -237,8 +247,8 @@ priv fn follow_cut(s: project.Scene, how: How, mut w: Work, i: u64, j: u64) {
     }
     duration = duration.min(run_end(w, into).sub(start))
     let runs_out = false
-    if c.source_duration is .Some(all) {
-        if c.content is .Video(_) {
+    if length is .Some(all) {
+        if content is .Video(_) {
             if duration >= how.frame() && speed.media_after(trim_start, duration).ticks > all.ticks + 2 {
                 let held = hold_last(speed, trim_start, all, duration, how.frame())
                 trim_start = held.from
@@ -261,7 +271,7 @@ priv fn follow_cut(s: project.Scene, how: How, mut w: Work, i: u64, j: u64) {
     if duration < how.frame() { return end_cut(s, mut w, i, into) }
     quicken(s, mut w, i, j, into[0], duration, runs_out)
     let played = speed.media_after(trim_start, duration)
-    let trim_end = if c.source_duration is .Some(all) { all.sub(played) } else { c.trim_end.add(media_time(c, c.end())).sub(played) }
+    let trim_end = if length is .Some(all) { all.sub(played) } else if is_other { tempo.Time.ZERO } else { c.trim_end.add(media_time(c, c.end())).sub(played) }
     w.pieces[i].start = start
     w.pieces[i].duration = duration
     w.pieces[i].trim_start = trim_start

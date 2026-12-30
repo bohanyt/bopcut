@@ -249,15 +249,18 @@ priv fn merged(old: project.Clip, fresh: project.Clip, over: bool, moved: tempo.
         c.human_fields = .None
         was.is_known = false
     }
-    let is_other = false
+    // What a thing of the story is called has its file in it, so another one was put into the clip since. Its part of that
+    // file and its speed there are none of the script's.
+    let is_swapped = !over && old.media().is_some() && fresh.media().is_some() && old.media() != fresh.media()
+    let is_other = is_swapped
     c.start = fresh.start.add(moved).max(tempo.Time.ZERO)
     if is_changed(was, "duration", ticks_of(old.duration)) { if old.duration != fresh.duration { is_other = true } } else if !timeline.is_persons(c, "duration") { c.duration = fresh.duration }
-    if is_changed(was, "trimStart", ticks_of(old.trim_start)) { if old.trim_start != fresh.trim_start { is_other = true } } else if !timeline.is_persons(c, "trimStart") { c.trim_start = fresh.trim_start }
-    if is_changed(was, "retime", pace_of(old)) { if pace_of(old) != pace_of(fresh) { is_other = true } } else if !timeline.is_persons(c, "retime") { c.retime = fresh.retime.clone() }
-    c.source_duration = fresh.source_duration
+    if is_changed(was, "trimStart", ticks_of(old.trim_start)) { if old.trim_start != fresh.trim_start { is_other = true } } else if !timeline.is_persons(c, "trimStart") && !is_swapped { c.trim_start = fresh.trim_start }
+    if is_changed(was, "retime", pace_of(old)) { if pace_of(old) != pace_of(fresh) { is_other = true } } else if !timeline.is_persons(c, "retime") && !is_swapped { c.retime = fresh.retime.clone() }
+    if !is_swapped { c.source_duration = fresh.source_duration }
     let has_words = fresh.content is .Text(.Some(_))
     let is_rewritten = has_words && is_changed(was, "content", old.params.text("content") ?? "")
-    if !timeline.is_persons(c, "caption") && !is_rewritten { c.content = marked_as(fresh.content, old.content) }
+    if !timeline.is_persons(c, "caption") && !is_rewritten && !is_swapped { c.content = marked_as(fresh.content, old.content) }
     for e in fresh.params.entries_view() {
         let setting = e.key
         let field = if setting == "content" && has_words { "caption" } else { mark_of(setting) }

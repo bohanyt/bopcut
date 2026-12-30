@@ -1,7 +1,7 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, and runs.
 namespace place
 
-priv const GUIDE: [str; 22] = [
+priv const GUIDE: [str; 24] = [
     r#"{"do":"place.set","clip":"title","x":0,"y":-600}"#,
     r#"{"do":"place.set","clip":"photo","scale":0.5,"turn":-5}"#,
     r#"{"do":"place.read"}"#,
@@ -23,6 +23,8 @@ priv const GUIDE: [str; 22] = [
     r#"{"do":"place.attach","clip":"title","to":"photo"}"#,
     r#"{"do":"place.detach","clip":"title"}"#,
     r#"{"do":"place.reverse","clip":"take"}"#,
+    r#"{"do":"place.swap","clip":"take","media":"market"}"#,
+    r#"{"do":"place.swap","file":"talk","media":"talk-loud"}"#,
     r#"{"do":"place.stabilize","clip":"take","strength":"medium"}"#,
 ]
 
@@ -32,7 +34,9 @@ priv fn follow_guide(mut c: project.Client, line: str) -> str {
     let doc = std.json.Doc.parse(own) catch { _bad => return "no JSON" }
     let name = doc.root().get("do") ?? return "no \"do\""
     let sent = name.as_str() ?? return "no \"do\""
-    send(mut c, std.text.strip_prefix(sent, "place.") ?? sent.clone(), own)
+    // The server says what a new file is.
+    let whole = if sent == "place.swap" { "${own[..own.len() - 1]},\"kind\":\"video\",\"length\":20}" } else { own }
+    send(mut c, std.text.strip_prefix(sent, "place.") ?? sent.clone(), whole)
 }
 
 test "every line of the guides runs" {

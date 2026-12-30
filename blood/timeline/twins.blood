@@ -23,7 +23,8 @@ pub fn follow_twins(before: project.Scene, after: project.Scene, key: str, gone:
             let shown = twin.hidden == own.hidden
             let same = same_media(twin, own)
             if plays_with(here, now) && (!shown || here.hidden == now.hidden) && (!same || same_media(here, now)) { continue }
-            go_along(after, mut w, i, now)
+            // Another file in the clip is in its twin too, with its own keys where they were.
+            go_along(after, mut w, i, now, same && !same_media(here, now))
             change(after, mut w, i) { mut c =>
                 if shown { c.hidden = now.hidden }
                 if same { c.content = now.content.clone() }
@@ -43,7 +44,7 @@ pub fn follow_twins(before: project.Scene, after: project.Scene, key: str, gone:
         }
         if part is .Some(i) {
             taken.push(w.pieces[i].id.clone())
-            go_along(after, mut w, i, c)
+            go_along(after, mut w, i, c, false)
             change(after, mut w, i) { mut x => x.params.set(key, .Text(c.id.clone())) }
         } else {
             let i = find_piece(after, w, pair.twin.id) ?? continue
@@ -80,9 +81,10 @@ priv fn plays_with(a: project.Clip, b: project.Clip) -> bool { a.start == b.star
 
 priv fn same_media(a: project.Clip, b: project.Clip) -> bool { (a.media() ?? "") == (b.media() ?? "") }
 
-/// Gives the piece the times of the clip. Its keys stay on their pictures.
-priv fn go_along(s: project.Scene, mut w: Work, i: u64, to: project.Clip) {
-    let by = keys_later(old_clip(s, w, i), to)
+/// Gives the piece the times of the clip. Its keys stay on their pictures, or where they are in the clip when it gets
+/// another file.
+priv fn go_along(s: project.Scene, mut w: Work, i: u64, to: project.Clip, is_other: bool) {
+    let by = if is_other { tempo.Time.ZERO } else { keys_later(old_clip(s, w, i), to) }
     w.pieces[i].start = to.start
     w.pieces[i].duration = to.duration
     w.pieces[i].trim_start = to.trim_start

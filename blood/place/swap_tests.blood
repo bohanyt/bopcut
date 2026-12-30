@@ -1,0 +1,233 @@
+/// Another file in a clip: what stays, what goes with the old file, and what is refused.
+namespace place
+
+priv const MARKET: str = r#""media":"pasar","kind":"video","length":20,"width":1920,"height":1080"#
+
+priv fn swapped(mut c: project.Client, fields: str) -> str { send(mut c, "swap", "{${fields}}") }
+
+/// The new file with this length in seconds.
+priv fn market_of(length: str) -> str { MARKET.replace("\"length\":20", "\"length\":$length") }
+
+/// Where the part of a clip begins and ends in its file: "5-9".
+priv fn plays_part(c: project.Client, id: str) -> str {
+    let (from, to) = timeline.file_part(clip(c, id))
+    "${animation.sec(from)}-${animation.sec(to)}"
+}
+
+/// The film with a caption of "clip".
+priv fn captioned() -> project.Project {
+    let p = film()
+    let words = a_clip("words", .Text(.Some(project.Caption { words: [project.Word { text: "hello", start: 0.0, end: 1.0 }] })), 1.0, 1.0)
+    words.links.caption_of = .Some("clip")
+    p.scenes[0].tracks.overlay.push(a_track("captions", .Text, [words]))
+    p
+}
+
+/// The film with the sound of "clip" in a clip of its own.
+priv fn apart_sound() -> project.Project {
+    let p = film()
+    p.scenes[0].tracks.main.clips[0].source_audio = false
+    let voice = a_clip("voice", .Sound("film"), 0.0, 4.0)
+    voice.trim_start = seconds(5.0)
+    voice.trim_end = seconds(11.0)
+    voice.source_duration = .Some(seconds(20.0))
+    p.scenes[0].tracks.audio.push(a_track("voices", .Audio, [voice]))
+    p
+}
+
+test "another file comes into a clip, which keeps its place, length and settings, and one undo takes it back" {
+    let c = alone()
+    set(mut c, "clip", [("opacity", 0.5), ("transform.positionX", 40.0)])
+    key(mut c, "clip", "transform.rotate", [(0.0, 0.0), (4.0, 90.0)])
+    let file = project.save(c.project)
+    let was = clip(c, "clip")
+    assert swapped(mut c, "\"clip\":\"clip\",$MARKET").starts_with(r#"{"clip":"clip","media":"pasar","from":0"#)
+    let now = clip(c, "clip")
+    assert media(c, "clip") == .Some("pasar") && now.start == was.start && now.duration == was.duration
+    assert now.params == was.params && keys(c, "clip", "transform.rotate") == "0=0 4=90" && plays_part(c, "clip") == "0-4" && now.trim_end == seconds(16.0)
+    assert media(c, "next") == .Some("film")
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == file
+    // From another second of the new file, and of the same one.
+    let _ = swapped(mut c, "\"clip\":\"clip\",\"from\":3,$MARKET")
+    assert plays_part(c, "clip") == "3-7"
+    let _ = swapped(mut c, "\"clip\":\"clip\",\"from\":10.5,$MARKET")
+    assert plays_part(c, "clip") == "10.5-14.5"
+    assert swapped(mut c, "\"clip\":\"clip\",$MARKET") == "Nothing changes: it is so already."
+}
+
+test "a file changes in all of its clips, and each keeps its own part" {
+    for name in ["file", "clip"] {
+        let c = alone()
+        assert swapped(mut c, "\"$name\":\"film\",$MARKET").starts_with(r#"{"clips":["clip","next"],"media":"pasar""#)
+        assert plays_part(c, "clip") == "5-9" && plays_part(c, "next") == "0-4" && media(c, "clip") == .Some("pasar") && media(c, "next") == .Some("pasar")
+    }
+    let p = film()
+    p.scenes[0].tracks.main.clips[1].locked = true
+    let c = project.Client.alone(p)
+    assert swapped(mut c, "\"file\":\"film\",$MARKET").contains(r#""locked":["next"]"#) && media(c, "next") == .Some("film")
+    assert swapped(mut c, "\"clip\":\"next\",$MARKET").contains("locked")
+    // The new file ends before the part of a clip.
+    let d = alone()
+    assert swapped(mut d, "\"file\":\"film\",${market_of("4")}").starts_with("\"pasar\" is 4 s long, and \"clip\" would show it from 5 s on.")
+    assert swapped(mut d, "\"file\":\"nowhere\",$MARKET").starts_with("No clip shows the file \"nowhere\".")
+    assert swapped(mut d, "\"file\":\"film\",\"clip\":\"clip\",$MARKET").contains("not both")
+}
+
+test "a file that is shorter than the clip is refused with what works, and plays slower or makes the clip shorter" {
+    let c = alone()
+    let three = market_of("3")
+    assert swapped(mut c, "\"clip\":\"next\",$three") == "\"pasar\" has 3 s, and \"next\" shows 4 s. Send \"fit\":\"slow\" to play it at 0.75 of its speed, or \"fit\":\"short\" to end the clip after 3 s, or a longer file."
+    assert swapped(mut c, "\"clip\":\"next\",\"from\":18,$MARKET").contains("Send a \"from\" of 16 or less, or \"fit\":\"short\"")
+    let said = swapped(mut c, "\"clip\":\"next\",\"fit\":\"slow\",$three")
+    assert said.contains("of its speed") && clip(c, "next").duration == seconds(4.0) && clip(c, "next").retime is .Some(r) && near(r.rate, 0.749)
+    let _ = try c.undo(.Strict)
+    assert swapped(mut c, "\"clip\":\"next\",\"fit\":\"short\",$three").contains("is 3 s long now")
+    assert clip(c, "next").duration == seconds(3.0) && plays_part(c, "next") == "0-3"
+    // Half of what there should be would be too slow.
+    let d = alone()
+    let two = market_of("2")
+    assert !swapped(mut d, "\"clip\":\"next\",$two").contains("slow") && swapped(mut d, "\"clip\":\"next\",\"fit\":\"slow\",$two").contains("\"fit\":\"short\"")
+    assert media(d, "next") == .Some("film")
+}
+
+test "a picture takes the place of a video, and a video that of a picture without its sound" {
+    let c = alone()
+    let was = clip(c, "clip")
+    let _ = swapped(mut c, r#""clip":"clip","media":"head","kind":"image""#)
+    let still = clip(c, "clip")
+    assert still.content is .Image(_) && media(c, "clip") == .Some("head") && still.duration == was.duration && still.trim_start == seconds(0.0) && still.trim_end == seconds(0.0) && still.source_duration.is_none()
+    // Back it is heard as before.
+    assert !swapped(mut c, r#""clip":"clip","media":"film","kind":"video","length":20,"from":5"#).contains("without its sound")
+    let home = clip(c, "clip")
+    assert home.content is .Video(_) && media(c, "clip") == .Some("film") && home.trim_start == was.trim_start && home.trim_end == was.trim_end && home.params.flag("muted") != .Some(true)
+    assert swapped(mut c, "\"clip\":\"photo\",$MARKET").contains("so the video plays without its sound")
+    assert clip(c, "photo").content is .Video(_) && media(c, "photo") == .Some("pasar") && clip(c, "photo").duration == seconds(5.0) && clip(c, "photo").params.flag("muted") == .Some(true)
+}
+
+test "a sound takes the place of a sound, and what can't stand for another is refused with what to send" {
+    let c = alone()
+    let song = r#""media":"lagu","kind":"audio","length":30"#
+    let _ = swapped(mut c, "\"clip\":\"song\",$song")
+    assert clip(c, "song").content is .Sound(_) && media(c, "song") == .Some("lagu") && clip(c, "song").duration == seconds(8.0)
+    // Of a video the sound is heard.
+    let _ = swapped(mut c, "\"clip\":\"song\",$MARKET")
+    assert clip(c, "song").content is .Sound(_) && media(c, "song") == .Some("pasar")
+    assert swapped(mut c, r#""clip":"song","media":"photo","kind":"image""#).contains("which nobody hears")
+    assert swapped(mut c, "\"clip\":\"next\",$song").contains(r#"send {"do":"place","media":"lagu","start":4}"#)
+    assert swapped(mut c, "\"clip\":\"hey\",$MARKET").starts_with("\"hey\" is a text")
+    assert swapped(mut c, "\"clip\":\"box\",$MARKET").contains("Delete it and place the file there.")
+    assert swapped(mut c, r#""clip":"clip","media":"nobody""#).starts_with("There is no file \"nobody\".")
+    assert swapped(mut c, r#""clip":"clip","media":"robot","kind":"model""#).contains("3D model")
+    assert swapped(mut c, r#""clip":"clip""#).starts_with("Send \"media\"") && swapped(mut c, "\"clip\":\"nowhere\",$MARKET").starts_with("There is no clip \"nowhere\".")
+}
+
+test "a clip that plays backwards or faster does so with the new file" {
+    let c = alone()
+    let _ = send(mut c, "reverse", r#"{"clip":"clip"}"#)
+    let _ = swapped(mut c, "\"clip\":\"clip\",\"from\":2,${market_of("30")}")
+    assert timeline.is_backwards(clip(c, "clip")) && plays_part(c, "clip") == "2-6"
+    assert near(film_at(c, "clip", 0.0), 5.998) && near(film_at(c, "clip", 3.0), 2.998)
+    let p = film()
+    p.scenes[0].tracks.main.clips[0].retime = .Some(project.Retime { rate: 2.0 })
+    p.scenes[0].tracks.main.clips[0].trim_end = seconds(7.0)
+    let d = project.Client.alone(p)
+    let _ = swapped(mut d, "\"clip\":\"clip\",$MARKET")
+    assert plays_part(d, "clip") == "0-8" && clip(d, "clip").duration == seconds(4.0) && clip(d, "clip").retime is .Some(r) && r.rate == 2.0
+    // It needs twice as much of the file.
+    assert swapped(mut d, "\"clip\":\"clip\",\"from\":0,${market_of("7").replace("pasar", "mall")}").contains("\"clip\" shows 8 s")
+}
+
+test "a sound that was taken out of the video goes on, or changes along when it is named" {
+    let c = project.Client.alone(apart_sound())
+    assert swapped(mut c, "\"clip\":\"clip\",$MARKET").contains("goes on: voice.")
+    assert media(c, "voice") == .Some("film") && plays_part(c, "voice") == "5-9"
+    let d = project.Client.alone(apart_sound())
+    let said = swapped(mut d, "\"clips\":[\"voice\",\"clip\"],\"from\":2,$MARKET")
+    assert !said.contains("goes on") && clip(d, "voice").content is .Sound(_) && media(d, "voice") == .Some("pasar") && plays_part(d, "voice") == "2-6" && plays_part(d, "clip") == "2-6"
+}
+
+test "captions go with the old file, and stay for the same recording made anew or when they are asked for" {
+    let c = project.Client.alone(captioned())
+    let said = swapped(mut c, "\"clip\":\"clip\",$MARKET")
+    assert said.contains("so they are gone (1)") && said.contains("text.caption") && clip(c, "words").id == ""
+    let _ = try c.undo(.Strict)
+    assert clip(c, "words").id == "words" && media(c, "clip") == .Some("film")
+    let _ = swapped(mut c, "\"clip\":\"clip\",\"captions\":true,$MARKET")
+    assert clip(c, "words").id == "words" && clip(c, "words").start == seconds(1.0)
+    let d = project.Client.alone(captioned())
+    assert swapped(mut d, "\"file\":\"film\",$MARKET").contains("The captions of \\\"clip\\\" stayed") && clip(d, "words").id == "words"
+    // They say what is still heard.
+    let p = apart_sound()
+    let q = captioned()
+    p.scenes[0].tracks.overlay.push(q.scenes[0].tracks.overlay[4].clone())
+    let e = project.Client.alone(p)
+    let _ = swapped(mut e, "\"clip\":\"clip\",$MARKET")
+    assert clip(e, "words").id == "words"
+}
+
+test "what was measured on the old file goes, and the answer names it" {
+    let c = alone()
+    let _ = stabilized(mut c, "light", rows(181, { i => shaky(i) }))
+    set(mut c, "clip", [("cutout.on", 1.0), ("sound.beats", 3.0)])
+    let _ = send(mut c, "follow", "{\"clip\":\"box\",\"video\":\"clip\",\"points\":[${points(9.0, 9.0)}]}")
+    let at = where_is(c, "box", 0.0)
+    assert clip(c, "box").links.attached.is_some()
+    let said = swapped(mut c, "\"clip\":\"clip\",$MARKET")
+    assert said.contains("its beats (sound.beats) and its cutout (cutout.make) and its steadying (place.stabilize)")
+    let now = clip(c, "clip")
+    assert steadied(now) == "" && now.params.number("cutout.on").is_none() && now.params.number("sound.beats").is_none()
+    // What stood by a point of the old picture stands still where it was.
+    assert said.contains("stand still now: box.") && clip(c, "box").links.attached.is_none() && where_is(c, "box", 0.0) == at && where_is(c, "box", 3.0) == at
+}
+
+test "a picture of another shape covers what the old one covered, and a small one is as large as it was" {
+    let c = alone()
+    let _ = send(mut c, "fill", r#"{"clip":"photo"}"#)
+    let full = number(c, "photo", "transform.scaleX")
+    assert near(full, 1920.0 / 810.0)
+    let _ = swapped(mut c, "\"clip\":\"photo\",$MARKET")
+    assert near(number(c, "photo", "transform.scaleX"), 1920.0 / 607.5) && near(number(c, "photo", "transform.scaleY"), 1920.0 / 607.5)
+    let _ = swapped(mut c, r#""clip":"photo","media":"photo","kind":"image""#)
+    assert media(c, "photo") == .Some("photo")
+    let d = with_params("photo", [("transform.scaleX", 0.5), ("transform.scaleY", 0.5), ("transform.positionX", 200.0)])
+    let _ = swapped(mut d, r#""clip":"photo","media":"film","kind":"video","length":20"#)
+    assert near(number(d, "photo", "transform.scaleX"), 0.577) && number(d, "photo", "transform.positionX") == 200.0
+    let _ = swapped(mut d, r#""clip":"photo","media":"photo","kind":"image""#)
+    assert near(number(d, "photo", "transform.scaleX"), 0.5)
+    // As it came in it stays, and a file nobody knows the size of is named.
+    let e = alone()
+    let said = swapped(mut e, r#""clip":"photo","media":"far","kind":"image""#)
+    assert said.contains("so the size of \\\"photo\\\" stayed") && number(e, "photo", "transform.scaleX") == -999.0
+}
+
+test "the face below a game goes along with its clip" {
+    let c = alone()
+    let _ = send(mut c, "halves", STREAM)
+    assert swapped(mut c, "\"clip\":\"clip-face\",$MARKET").starts_with("\"clip-face\" shows what \"clip\" shows.")
+    assert swapped(mut c, "\"clip\":\"clip\",$MARKET").contains("The other half shows the new file too")
+}
+
+test "a file that a person picked stays, and an agent changes it only with over" {
+    let p = film()
+    p.scenes[0].tracks.main.clips[0].agent_id = .Some("clip")
+    let c = project.Client.alone(p)
+    assert wrote(mut c, "", "swap:clip", "{$MARKET,\"name\":\"Market\"}") == "ok Replace clip"
+    assert media(c, "clip") == .Some("pasar") && clip(c, "clip").name == "Market"
+    let other = MARKET.replace("pasar", "mall")
+    let said = swapped(mut c, "\"clip\":\"clip\",$other")
+    assert said.starts_with("A person set ") && said.contains("\"over\":true") && media(c, "clip") == .Some("pasar")
+    let _ = swapped(mut c, "\"clip\":\"clip\",\"over\":true,$other")
+    assert media(c, "clip") == .Some("mall")
+}
+
+test "a file from the menu makes the clip shorter when there is less of it, and says so in the person's words" {
+    let c = alone()
+    assert wrote(mut c, "", "swap:next", "{${market_of("3")}}") == "ok Replace clip" && clip(c, "next").duration == seconds(3.0)
+    let line = "{\"place\":\"settings\",\"clips\":[],\"at\":0,\"lang\":\"id\",\"key\":\"swap:photo\",$SIZES}"
+    let ask = std.json.Doc.parse(line) catch { _bad => return assert false }
+    let said = match call("typed", ask.root(), "{$MARKET}", c.project) { .Does { values, .. } => values.clone(), .Refuses { why } => why.clone(), _ => "" }
+    assert said.contains(r#""told":"Videonya diputar tanpa suara. Nyalakan di Suara.""#)
+    let sound = match call("typed", ask.root(), r#"{"media":"lagu","kind":"sound","length":9}"#, c.project) { .Refuses { why } => why.clone(), _ => "" }
+    assert sound.contains("Suara tidak bisa menggantikan gambar.")
+}

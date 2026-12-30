@@ -111,6 +111,7 @@ What `place` builds on. Its messages have their own page.
 | By a point of a video | a clip on a point of a video keeps its distance as that grows and turns |
 | Mirror | a mirrored clip stays where it is, on its whole way |
 | Another file for the same part, and back | a clip plays another file made of a part of its media, and its own again |
+| A file that has nothing to do with the old one (`play_other`): the clip keeps its place, length, speed and direction, and the transition out of it and its twin show the new file | `other_tests` |
 | Backwards: the same file from its other end, for the sound and the transition of the clip too | a clip plays its own file backwards with its sound, a still of it does not, and it goes forwards again; the part of a transition goes on in the direction of its clip; a ramp is played backwards too |
 
 ## Speed

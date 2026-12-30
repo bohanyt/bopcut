@@ -156,3 +156,22 @@ test "clips of others stay as they are" {
     assert send(mut c, LONGER).starts_with(r#"ok {"name":"story","start":3,"#)
     assert c.project.scenes[0].clip("logo") is .Some(_)
 }
+
+test "another file in a clip of the story stays, with its part, until the story is made over it" {
+    let c = empty()
+    assert send(mut c, LINES).starts_with("ok ")
+    let before = seen(c.project)
+    let s = c.project.scenes[0].clone()
+    let how = timeline.How { by: .Agent, ..timeline.How.of(c.project) }
+    let other = timeline.Other { content: .Video("meeting"), length: .Some(tempo.Time.seconds(90.0)), from: tempo.Time.seconds(7.0) }
+    let names = timeline.Ids.new("x")
+    let edits = timeline.play_other(s, how, mut names, "show-1-2", other) catch { _why => return assert false }
+    assert by_hand(mut c, move edits) == "ok"
+    let now = seen(c.project)
+    assert now == before.replace("phone@0", "meeting@7")
+    assert send(mut c, LINES) == SAME && seen(c.project) == now
+    // It goes along when something comes before it.
+    assert send(mut c, LONGER).contains(r#""kept":["show-1-2"]"#) && seen(c.project).contains("4.1-6.3 meeting@7")
+    assert !send(mut c, "${LINES},\"over\":true").contains("kept")
+    assert seen(c.project) == before
+}

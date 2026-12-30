@@ -68,6 +68,36 @@ fn Editor.follow_face(mut s: Editor, id: str) {
     s.ask_page("face ${c.id}")
 }
 
+/// Whether a clip shows a file that can be another one. The part of a transition shows that of the clip before it.
+fn can_swap(c: project.Clip) -> bool {
+    (c.content is .Video(_) | .Image(_) | .Sound(_)) && c.links.transition_of.is_none() && !c.params.entries_view().any({ e => e.key.starts_with("model") })
+}
+
+/// Lets the page ask for a file: one of the project, or one from the computer.
+fn Editor.ask_swap(mut s: Editor, id: str) {
+    let c = s.scene().clip(id) ?? return
+    let what = if c.content is .Sound(_) { "sound" } else { "picture" }
+    s.ask_page("swap $what $id")
+}
+
+/// The file came: into the clip with this id, or without one into the clip under a point of the window. `file` says what
+/// it is, as JSON. The package `place` does the rest.
+fn Editor.swap_in(mut s: Editor, clip: str, x: f32, y: f32, file: str) {
+    s.note = ""
+    let id = clip.clone()
+    if id.is_empty() {
+        let down = y - s.tracks_y()
+        if x >= s.tracks_x() && down >= 0.0 { id = s.clip_under(x - s.tracks_x(), down) ?? "" }
+    }
+    if s.scene().clip(id).is_none() { s.note = s.t("Let go over a clip to replace it"); return }
+    if !file.starts_with("{") { return }
+    // A clip has the name of its file until somebody gives it another.
+    let was = ""
+    if s.scene().clip(id) is .Some(c) { if s.file_of(c) is .Some(m) { was = m.name.clone() } }
+    s.pick(id, false)
+    s.panel_did(Did { place: "settings", feature: "place", does: "typed", key: "swap:$id", text: "{\"was\":${std.json.encode(was)},${file[1..]}", held: false })
+}
+
 // Tracks ------------------------------------------------------------------------------------------
 
 fn Editor.close_gap(mut s: Editor, track: str, at: i64) {

@@ -33,6 +33,7 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
         "follow" => follow(ask, p)?,
         "face" => face(ask, p)?,
         "reverse" => reverse(ask, p)?,
+        "swap" => swap(ask, p)?,
         "stabilize" => stabilize(ask, p)?,
         "panel" => panel(ask, p)?,
         "press" => press(ask, p)?,
@@ -40,7 +41,7 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
     }
 }
 
-priv const LINES: [str; 21] = [
+priv const LINES: [str; 22] = [
     r#"read {"clip":"a1"}: where it is, its size, turn and layer; without a clip, all that shows at "at""#,
     r#"set {"clip":"a1","x":0,"y":-300,"scale":0.5,"turn":10}: also "dx", "dy", "times", "turnBy" from where it is, and "width" or "height" in pixels or as a share of the frame"#,
     r#"align {"clip":"a1","to":"bottom","within":"safe","margin":40}: left, right, top, bottom, center, center-x, center-y; "within" is frame, safe or clips"#,
@@ -58,6 +59,7 @@ priv const LINES: [str; 21] = [
     r#"follow {"clip":"hat","video":"v1","points":[[0,0.4,0.2],[0.5,0.42,0.2]]}: stays by a point of a video, measured as [second, x, y, size, turn]; with "at" and "point":[0.4,0.2] the answer says what to measure; "on":true puts it on the point; "size" and "turn" let it grow and turn along"#,
     r#"face {"clip":"a1","at":2,"seen":[0.5,0.4]}: keeps a face in the middle; "seen" is where the nose is in the frame at "at", or "point" in the picture of the file; the other pieces of its file on that track go along unless "alone":true"#,
     r#"reverse {"clip":"a1"}: plays backwards; stabilize {"clip":"a1","strength":"medium"}: light, medium or strong, and says the first time what to measure; "on":false takes either back"#,
+    r#"swap {"clip":"a1","media":"m2"}: another file in the clip, which keeps its place, length and settings; "from" is where in the file it begins; "file" in place of "clip" changes every clip that shows that file; "fit" is slow or short when the new one is too short"#,
     r#"drag {"clip":"a1","dx":40,"snap":8}, resize {"clip":"a1","handle":"right","times":1.2}, turn {"clip":"a1","by":15}: what the handles in the preview do"#,
     r#""at" is a second of the timeline: a setting with keyframes gets one there. Without it, all its keyframes go along."#,
     r#""sizes":{"m1":[1920,1080]} tells how large a file is, or a text by the id of its clip, where that is asked for."#,
@@ -66,7 +68,7 @@ priv const LINES: [str; 21] = [
 
 priv fn kinds() -> feature.Reply {
     let v = feature.Values.new()
-    v.count("messages", 23)
+    v.count("messages", 24)
     .Says { values: v.done(), text: std.text.join([x.clone() for x in LINES], "\n") }
 }
 

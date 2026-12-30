@@ -227,6 +227,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     }
     // From the menu of a clip it is about that clip.
     if animation.after_word(key, "face:") is .Some(id) { return nose_picked(ask, p, sheet, s, [id.clone()], value, at)? }
+    if animation.after_word(key, "swap:") is .Some(id) { return file_picked(ask, p, s, id, value)? }
     let ids = seen_of(s, chosen)
     if ids.is_empty() { fail sheet.nothing_picked() }
     sheet.need_free(s, ids)?

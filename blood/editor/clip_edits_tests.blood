@@ -89,6 +89,38 @@ test "Follow the face is for a video, and waits for a click in its picture" {
     assert p.app.playhead == 8000 * 120
 }
 
+test "Replace asks for a file, which goes into the clip of the menu or the one under the pointer" {
+    let p = open()
+    p.right_click(clip(0, 5))
+    assert !p.offers("swap")
+    p.key(27, 0)
+    p.choose(clip(2, 9), "swap")
+    assert p.app.lay_out().act == "swap sound c9"
+    p.choose(clip(1, 3), "swap")
+    assert p.app.menu is .None && p.app.lay_out().act == "swap picture c3" && p.app.note == ""
+    let was = p.spot(3)
+    p.swap_in("\"clip\":\"c3\",\"x\":0,\"y\":0", "m9")
+    assert p.file_in("c3") == "m9" && p.spot(3) == was && p.picked() == "c3"
+    p.tool("undo")
+    assert p.file_in("c3") == "m3"
+    // Let go over a clip with Alt held.
+    let over = p.rect(clip(1, 1))
+    p.swap_in("\"clip\":\"\",\"x\":${over.x + 30.0},\"y\":${over.y + 20.0}", "m9")
+    assert p.file_in("c1") == "m9" && p.picked() == "c1"
+    p.swap_in("\"clip\":\"\",\"x\":${SIDE + 700.0},\"y\":5", "m8")
+    assert p.app.note == "Let go over a clip to replace it"
+    // A sound is no picture, and the note says so.
+    p.tell("{\"kind\":\"swap\",\"clip\":\"c1\",\"x\":0,\"y\":0,\"file\":${std.json.encode(SOUND_9)}}")
+    assert p.file_in("c1") == "m9" && p.app.note.contains("A sound can't replace a picture.")
+}
+
+const SOUND_9: str = "{\"media\":\"s9\",\"kind\":\"sound\",\"length\":30}"
+fn Page.swap_in(mut p: Page, to: str, file: str) {
+    let what = "{\"media\":\"$file\",\"kind\":\"video\",\"length\":30,\"width\":1920,\"height\":1080}"
+    p.tell("{\"kind\":\"swap\",$to,\"file\":${std.json.encode(what)}}")
+}
+fn Page.file_in(p: Page, id: str) -> str { if p.app.scene().clip(id) is .Some(c) { (c.media() ?? "").to_owned() } else { "" } }
+
 test "a gap closes from the menu where it is, or all of the track" {
     let p = open()
     p.right_at(SIDE + 7.6 * 40.0, DOWN + 45.0)

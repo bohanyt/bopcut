@@ -371,6 +371,7 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .MenuIn { clips, x, y } => s.menu_in_picture(clips, x, y)
         .Known { field, json } => s.learn(field, json)
         .Tile { feature, key, x, y } => s.panel_drop(feature, key, x, y)
+        .Swap { clip, x, y, file } => s.swap_in(clip, x, y, file)
         .Note { text } => s.note = move text
         .Settings { text } => s.settle_in(shell.read_settings(text))
         .Quality { name } => { for of in SHARPNESSES { if of.key() == name { s.quality = of } } }

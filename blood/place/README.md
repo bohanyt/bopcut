@@ -27,6 +27,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | `place.detach` | `clip` or `clips` |
 | `place.follow` | `video`; `point` (`[x, y]` at the second `at`) and `box` (`[width, height]`), or `points` (`[second, x, y, size, turn]`, or `[second]` where the point isn't seen); `on`, `size`, `turn`, `from` |
 | `place.reverse` | `on` |
+| `place.swap` | `media`; `clip`, `clips`, or `file` (or a file's id as `clip`) for every clip that shows that file; `from`, `fit` (`slow`, `short`), `captions` |
 | `place.stabilize` | `on`, `strength` (`light`, `medium`, `strong`), `edges` (`false`: does not zoom in to hide them); `shake`, what was measured |
 | `place.drag` | `dx`, `dy`, or the pointer's `from` and `to`; `line` for straight on |
 | `place.resize` | `handle` (`top-left`, `right`, ...), `from` and `to`, or `times` |
@@ -72,6 +73,15 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 
 `smooth.blood` works out how each picture has to be moved: a bell curve of up to 0.3, 0.6 or 1.2 seconds over the way, less where the camera swings, so that the picture is enlarged at most 1.08, 1.14 or 1.25 times. One zoom is for the whole clip. `picture` puts the move of the picture that is shown into the look, as the effect `steady`: `x`, `y` (shares of the whole picture of the file, to the right and down), `turn` (degrees clockwise) and `scale`, both about its middle and before the move. It comes after `erase` and before all other effects; what the moved picture doesn't cover is empty. A point that is followed (`place.follow` with `path`) is put where the steady picture has it; one that was followed before the clip was made steady has to be picked again.
 
+**Another file.** `swap.blood`. A clip shows another file and keeps its place, length, speed, direction, settings, keyframes and transitions. The kind, length and size of the new file come with the message.
+
+- *Which part.* From second 0 of the new file, or from `from`. A clip that goes backwards ends there. With `file` it is the same recording made anew: each clip keeps the part it had, and its captions and what follows a point of it stay. Locked clips are listed under `locked`.
+- *Too short.* Refused, with the seconds there are and what works: a smaller `from`, `"fit":"slow"` (down to 0.6 of its speed), or `"fit":"short"`, which ends the clip sooner. A person's own choice does the last by itself, and says so.
+- *What goes with what.* A video and an image take each other's place; the video comes muted then, and one that was heard before is heard again when it comes back. A sound clip takes a sound or the sound of a video. An image for a sound, a sound for a picture, a text, a shape, a compound clip and a 3D model are refused with what to send.
+- *Size.* A picture of another shape covers what the old one covered, the frame or its half. A smaller one gets the same area. One that lies in the frame as it came in stays so.
+- *What was made for the old file.* Its captions go, but not while its sound still plays in a clip of its own, nor with `"captions":true`. Its cutout, steadying and beats go. What stood by a point of it stands still where it was. The sound taken out of it goes on, or changes along when it is named in `clips`. A drawn mask and keyframes for the place stay, and `warnings` says to look at them. Whatever is lost is named there.
+- *Whose.* The file is a setting like others: one that a person chose is changed only with `"over":true`. A story that is made again keeps it (`story/own.blood`).
+
 **Refusals.** An agent gets the line that names the field and what to send. A press in a panel (or any message with `"lang"`) gets a few plain words in that language: `animation/plain.blood`, and `told` behind a refusal.
 
 `"over":true` changes what a person set on an agent's clip. `"person":true` is for the interface: the step leaves the marks of a person.
@@ -88,6 +98,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | A hat on a head | `{"do":"place.put","clip":"hat","on":"photo","point":[0.4,0.2],"its":[0.5,0.9],"width":0.3}` |
 | Bring it to the front | `{"do":"place.order","clip":"photo","to":"front"}` |
 | Play it backwards | `{"do":"place.reverse","clip":"take"}` |
+| Show another file here, as long as before | `{"do":"place.swap","clip":"take","media":"market"}` |
 
 ## Behaviour and tests
 
@@ -131,6 +142,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | Pick the point again | a new pick goes on from a second and leaves what was before |
 | A face in the middle: what to measure, a tall frame, a small camera over a game, lost and found again (#2271), pieces, refusals, the click | `face_tests` |
 | Reverse | a clip plays its own file backwards, and forwards again |
+| Another file in a clip, in one or in all clips of a file; too short; other kinds; size; captions, sound, cutout and points of the old one; a person's choice | `swap_tests` |
 | Stabilize: what to measure, strengths, edges, off, cuts and flashes, a swing | `steady_tests` |
 | Locked clips, a person's changes, settings that follow | a locked clip, and what a person set on an agent's clip; a setting that goes as that of another clip is not changed here |
 | Whatever is sent, nothing breaks, and undo gives the bytes of before | an odd message is answered with a line, and never with a step that can't be made; steps in any order can all be taken back |
