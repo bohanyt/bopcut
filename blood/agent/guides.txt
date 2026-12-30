@@ -6,6 +6,8 @@ short: the best of a long recording
 talk: people
 vlog: one person to the camera, with other pictures over it
 ad: a product and its price
+countdown: a top 5, or clips with a number each
+before: and after, side by side, then one into the other
 reaction: to a film
 photos: or clips, to a song
 lyrics: the words of a song
@@ -72,8 +74,8 @@ All of them in one file? Read place.people for that, and do 1, 5, 6, 8 and 9 of 
 [story] One person talks, other pictures come over it while the voice goes on; also for a lesson or a review. Send it as one list, with your files and words:
 [story] do {"ops":[{"do":"new","name":"Cooking","shape":"wide"},{"do":"media.add","path":"me.mp4"},{"do":"media.words","media":"me","words":[["today",1,1.4],["we",1.4,1.6],["cook",1.6,2.3],["first",6,6.4],["the",6.4,6.5],["market",6.5,7.2]]},{"do":"story.make","voice":"me","music":{"file":"song","louder":-3,"on":true},"style":{"size":4},"parts":[{"say":"today we cook"},{"say":"first the market","show":{"file":"market","when":"market"}},{"clip":"eating","from":0,"to":6}]},{"do":"note","text":"Chapter: Start","start":0},{"do":"note","text":"Chapter: Market","start":{"clip":"say-2"}},{"do":"check"}]}
 [story] media.add for each file; its id is the name without the ending.
-[story] "say": the words that stay, a part for each sentence. What you leave out is cut: slips, pauses. "show": other pictures, from the word "when" to the end of the part; you are seen everywhere else. "clip": a video with its own sound.
-[story] A change: story.make again, whole. export.chapters lists the chapters for YouTube.
+[story] "say": the words that stay, a part for each sentence. What you leave out is cut: slips, pauses. "show": other pictures, from "when", a word of the same "say", to the end of the part; you are seen everywhere else. "clip": a video with its own sound.
+[story] "louder":0 is quiet under a voice already. A change: story.make again, whole. export.chapters lists the chapters for YouTube.
 == ad
 A product in a few seconds, to music. In this order, with your names and times:
 1. {"do":"new","name":"Bag","shape":"tall"} and media.add for each file.
@@ -81,9 +83,27 @@ A product in a few seconds, to music. In this order, with your names and times:
 3. {"do":"animation.zoom","clips":["p-1","p-2","last"],"slow":true,"amount":112} {"do":"place","media":"song","duration":15,"id":"song"} {"do":"sound.set","clip":"song","fadeOut":1}
 4. One thing for each picture: {"do":"text.title","text":"KEEPS WATER OUT","start":{"clip":"p-1"},"end":{"endOf":"p-1"}}
 5. The old price struck out, the new one large: {"do":"text.add","text":"$25","start":10,"end":15,"size":6,"y":-580,"strike":true} {"do":"text.title","text":"$19","start":10.5,"end":15,"y":-300,"color":"#ffd60a","in":"pop"}
-6. What to do now: {"do":"text.add","text":"Tap the basket","start":12,"end":15,"size":5,"y":420,"background":"#e4004f"}
-7. The logo in a corner: {"do":"place","media":"logo","duration":15,"track":"new","scale":0.2,"id":"logo"} {"do":"place.align","clip":"logo","to":["left","bottom"],"within":"safe"}
+6. What to do now: {"do":"text.add","text":"Tap the basket","start":12,"end":15,"size":5,"y":240,"background":"#e4004f"}
+7. The logo in a corner: {"do":"place","media":"logo","duration":15,"track":"new","scale":0.15,"id":"logo"} {"do":"place.align","clip":"logo","to":["left","bottom"],"within":"safe"}
 8. check.
+== countdown
+Clips with a number each, the best one last. In this order, with your names and times:
+1. {"do":"new","name":"Top 5","shape":"tall"} and media.add for each file.
+2. The clips in a row, "from" in seconds of the file: {"do":"place","media":"fall","from":10,"duration":5,"insert":true,"fill":true,"id":"five"} {"do":"place","media":"win","from":12,"duration":4,"insert":true,"fill":true,"id":"one"}
+Its end at half speed: {"do":"place","media":"win","from":16,"duration":2,"rate":0.5,"insert":true,"fill":true,"id":"slow"}
+3. {"do":"text.title","text":"THE 5 WILDEST MOMENTS","start":0,"duration":2,"size":6,"y":400}
+4. For each clip a large number with a sound, then a small one with its name in the corner: {"do":"text.add","text":"5","start":{"clip":"five"},"duration":0.8,"size":22,"y":-100,"in":"pop"} {"do":"place","media":"boom","start":{"clip":"five"}} {"do":"text.add","text":"5  fell off a chair","start":{"clip":"five","plus":0.8},"end":{"endOf":"five"},"size":4,"x":-460,"y":-700,"align":"left","background":"#000000"}
+5. {"do":"place","media":"song","duration":11,"id":"song"} {"do":"sound.set","clip":"song","volume":-20,"fadeOut":2}
+6. check.
+== before
+Before and after. In this order, with your names and times:
+1. {"do":"new","name":"My room","shape":"tall"} and media.add for each file.
+2. Side by side: {"do":"place","media":"old","duration":3,"fill":"left","id":"left"} {"do":"place","media":"new","duration":3,"track":"new","fill":"right","id":"right"} {"do":"text.add","text":"BEFORE","start":0,"duration":3,"size":5,"x":-270,"y":-500} {"do":"text.add","text":"AFTER","start":0,"duration":3,"size":5,"x":270,"y":-500}
+3. The work, 240 s in 6: {"do":"place","media":"work","rate":40,"duration":6,"insert":true,"fill":true,"id":"work"}
+4. One wiped into the other, on the beat: {"do":"place","media":"old","duration":2,"insert":true,"fill":true,"id":"was"} {"do":"place","media":"new","duration":3,"insert":true,"fill":true,"id":"is"} {"do":"place","media":"song","duration":14,"id":"song"} {"do":"sound.beats","clip":"song"} {"do":"sound.cut_to_beats","clips":["was"],"every":4} {"do":"looks.transition","clip":"is","kind":"wipe","seconds":0.6}
+5. {"do":"text.title","text":"IN 2 DAYS","start":{"clip":"is"},"end":{"endOf":"is"}} {"do":"sound.set","clip":"song","fadeOut":1}
+6. A last video: place with "insert":true.
+7. check.
 == reaction
 A film above and you below, both recorded at once. In this order, with your names and times:
 1. {"do":"new","name":"Reaction","shape":"tall"} and media.add for each file.

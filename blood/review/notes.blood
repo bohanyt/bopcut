@@ -48,6 +48,9 @@ priv fn put_note(at: At, move n: project.Note) -> project.Edit {
     .In { scene: at.scene.clone(), edit: .ReplaceNote { id: at.key.clone(), note: Box.new(move n) } }
 }
 
+/// Whether a note is the start of a chapter: `export.chapters` reads them.
+priv fn is_chapter(words: str) -> bool { ["chapter:", "bab:"].any({ mark => words.trim().lower().starts_with(mark) }) }
+
 /// An id no note of the project has.
 priv fn free_note(p: project.Project) -> str {
     let i: u64 = 1
@@ -148,6 +151,20 @@ priv fn leave_note(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
     // One that the person answered or that is done stays beside the new one.
     let there = s.notes.find_index({ n => grid.nearest(n.time) == span.from && !n.resolved && !is_turned_down(n) })
     if there.is_none() && person { there = s.notes.find_index({ n => grid.nearest(n.time) == span.from }) }
+    // An agent that sends its list again means the note it left before, and a chapter that is somewhere else now moves.
+    let again = if person || review { .None } else { s.notes.find_index({ n => n.text == .Some(words) && n.author == .Some("agent") && !n.resolved && n.replies.is_empty() && !is_turned_down(n) }) }
+    if again is .Some(i) {
+        let old = s.notes[i].clone()
+        let is_same = grid.nearest(old.time) == span.from
+        if is_same || is_chapter(words) {
+            v.text("note", old.key)
+            v.flag(if is_same { "there" } else { "moved" }, true)
+            if is_same { return feature.says(v) }
+            let at = At { scene: s.id.clone(), key: old.key.clone() }
+            old.time = span.from
+            return step("Move note", [put_note(at, move old)], v)?
+        }
+    }
     if there is .Some(i) {
         let old = s.notes[i].clone()
         if !person { fail stop("There is a note at ${sec(span.from)} s already: \"${old.key}\". Send review.answer with it, or another \"start\".") }

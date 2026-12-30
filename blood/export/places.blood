@@ -28,13 +28,11 @@ priv fn box_of(frame: project.Size, measured: Vec<Measured>, c: project.Clip) ->
     let most = std.f64.max(c.params.number("fit.width") ?? 0.0, c.params.number("caption.maxWidth") ?? 0.0)
     let width: f64 = 1.0
     let rows: f64 = 0.0
+    let room: f64 = if most >= 1.0 { std.f64.max(most / (LETTER * em), 0.01) } else { 1000000000.0 }
     for row in std.text.split(words, "\n") {
-        let own = row.trim().char_count().to_f64() * LETTER * em
-        if most >= 1.0 && own > most {
-            rows += std.f64.ceil(own / most)
-            own = most
-        } else { rows += 1.0 }
-        width = std.f64.max(width, own)
+        let (lines, longest) = wrapped(row, room)
+        rows += lines
+        width = std.f64.max(width, longest * LETTER * em)
     }
     let height = rows * em * line
     for m in measured { if m.clip == c.id { width = m.width; height = m.height } }
@@ -58,17 +56,37 @@ priv fn box_of(frame: project.Size, measured: Vec<Measured>, c: project.Clip) ->
     })
 }
 
+/// How many lines these words take where one holds `room` letters, and how many letters the longest of them has. A word
+/// longer than a line is broken.
+priv fn wrapped(row: str, room: f64) -> (f64, f64) {
+    let rows: f64 = 1.0
+    let longest: f64 = 0.0
+    let used: f64 = 0.0
+    for word in std.text.split_whitespace(row) {
+        let letters = word.char_count().to_f64()
+        let both = if used > 0.0 { used + 1.0 + letters } else { letters }
+        if both <= room + 0.001 { used = both } else {
+            if used > 0.0 { rows += 1.0 }
+            let more = std.f64.max(std.f64.ceil(letters / room - 0.001), 1.0) - 1.0
+            rows += more
+            used = if more > 0.0 { room } else { letters }
+        }
+        longest = std.f64.max(longest, used)
+    }
+    (rows, longest)
+}
+
 /// The size a text is drawn at: one that has a widest line and a number of lines gets smaller until it is inside of both.
 priv fn drawn_size(c: project.Clip, words: str, asked: f64, frame: project.Size) -> f64 {
     let most = c.params.number("fit.width") ?? 0.0
     let lines = c.params.number("fit.lines") ?? 0.0
     if is_caption(c) || !(most >= 1.0 && lines >= 1.0) { return asked }
-    let rows = [row.trim().char_count().to_f64() for row in std.text.split(words, "\n")]
+    let rows: Vec<str> = std.text.split(words, "\n")
     let size = asked
     for _i in 0..80 {
         let room = std.f64.max(most / (size * frame.height / 90.0 * LETTER), 0.01)
         let used: f64 = 0.0
-        for letters in rows { used += std.f64.max(std.f64.ceil(letters / room - 0.001), 1.0) }
+        for row in rows { used += wrapped(row, room).0 }
         if used <= lines || size <= 1.0 { break }
         size *= 0.95
     }

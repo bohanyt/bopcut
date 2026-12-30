@@ -43,13 +43,13 @@ test("the guides: every operation has a topic, every sample line is an operation
 	for (const topic of guides.names) {
 		for (const example of guides.examples(topic)) assert.equal(typeof example.do, "string", `${topic}: a sample line is an operation`);
 		// A topic made from a README's row may be longer, until its package writes a short one.
-		assert.ok(guides.get(topic).text.length < (["short", "talk", "vlog", "ad", "script", "photos", "screen", "reaction", "lyrics", "game", "any"].includes(topic) ? 1350 : topic.includes(".") ? 800 : guides.packages.includes(topic) ? 900 : 600), `the guide "${topic}" is long: a model pays for every word`);
+		assert.ok(guides.get(topic).text.length < (["short", "talk", "vlog", "ad", "countdown", "before", "script", "photos", "screen", "reaction", "lyrics", "game", "any"].includes(topic) ? 1350 : topic.includes(".") ? 800 : guides.packages.includes(topic) ? 900 : 600), `the guide "${topic}" is long: a model pays for every word`);
 	}
 	const first = guides.get();
 	assert.equal(first.ok, true);
 	assert.match(first.text, /^A video is clips on tracks/);
 	// Each whole job is named with what it is for, and not one operation to read about: a model reads every name it sees.
-	for (const list of ["script", "short", "talk", "vlog", "ad", "reaction", "photos", "screen", "lyrics", "game", "any"]) assert.match(first.text, new RegExp(`\\n${list}: .+\\n`));
+	for (const list of ["script", "short", "talk", "vlog", "ad", "countdown", "before", "reaction", "photos", "screen", "lyrics", "game", "any"]) assert.match(first.text, new RegExp(`\\n${list}: .+\\n`));
 	assert.doesNotMatch(first.text, /Topics:|\nmedia:|\nAlso:/);
 	const topics = guides.get("topics");
 	// The agent's own topics come first; other packages add theirs after them.
@@ -830,6 +830,9 @@ test("a time can be a word that is said", TIME, async (t) => {
 	const both = (await agents.tool("read", {}, "agent")).text;
 	assert.match(both, /here text 0-4 "HERE"/);
 	assert.match(both, /there text 2-3\.5 "THERE"/);
+	const later = await agents.tool("do", { ops: [{ do: "text.title", text: "LATER", start: { clip: "s-2", plus: 0.8 }, end: { endOf: "s-2", plus: -0.2 }, id: "later" }] }, "agent");
+	assert.equal(later.ok, true, later.text);
+	assert.match((await agents.tool("read", {}, "agent")).text, /later text 2\.8-3\.8 "LATER"/);
 	const no = async (more) => (await agents.tool("do", { ops: [{ do: "text.title", text: "NO", start: 2, ...more }] }, "agent")).text;
 	assert.match(await no({ end: 1 }), /"end" is when it is over on the timeline, after its "start" at 2 s: 1 is not/);
 	assert.match(await no({ end: 3, duration: 1 }), /Send "duration" or "end", one of them/);

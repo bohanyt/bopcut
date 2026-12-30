@@ -196,6 +196,8 @@ async function voices(first, check, steps) {
 		await page.key("Shift+R");
 		await there("countIn");
 		await record(1.5);
+		// That pauses go is a choice that stays, and one take can then be two parts.
+		await part("tighten").click({ timeout: 1000 }).catch(() => {});
 		await part("keep").click();
 		const made = (await kept((all) => all.length === before + 1, "the first take")).find((one) => one.startTime > 9 * S);
 		await page.wait(500);

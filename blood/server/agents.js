@@ -828,6 +828,11 @@ export class Agents {
 		}
 		if (ops && !Array.isArray(ops)) ops = [ops];
 		if (!ops?.length) return no(NO_OPS);
+		// Which files there are is asked before anything else: the folders have them without a project too.
+		if (ops.length === 1 && ops[0]?.do === "media.list" && args.project === undefined && this.files?.folders.length && !(await this.rooms.list()).length) {
+			const there = this.files.unused({ files: [] }).map(({ folder, files, more }) => `${folder}: ${files.length ? files.map((name) => JSON.stringify(name)).join(", ") + (more ? " and more" : "") : "nothing"}`);
+			return { ok: true, done: 1, text: `${NO_PROJECT}\nIn the folders the person opened, for the "path" of media.add:\n${there.join("\n")}` };
+		}
 		if (ops.length > MOST_OPS) return no(`A list has at most ${MOST_OPS} operations. Send the first ${MOST_OPS}, then the rest.`);
 		const results = [];
 		let id = null;

@@ -18,6 +18,17 @@ test "an agent leaves a note, the person answers, and the agent resolves it" {
     assert undone(mut c) == before
 }
 
+test "a list that is sent again leaves no note twice, and a chapter moves" {
+    let c = studio()
+    assert send(mut c, "note", r#"{"text":"Chapter: Food","start":1}"#) == r#"ok {"note":"n1"}"#
+    assert send(mut c, "note", r#"{"text":"Chapter: Food","start":1}"#) == r#"{"note":"n1","there":true}"#
+    assert send(mut c, "note", r#"{"text":"Chapter: Food","start":3}"#) == r#"ok {"note":"n1","moved":true}"#
+    assert c.project.scenes[0].notes.len() == 1 && sec(c.project.scenes[0].notes[0].time) == "3"
+    // Other words are other notes, and the same words elsewhere too when they are no chapter.
+    assert send(mut c, "note", r#"{"text":"Louder?","start":1}"#) == r#"ok {"note":"n2"}"#
+    assert send(mut c, "note", r#"{"text":"Louder?","start":2}"#) == r#"ok {"note":"n3"}"#
+}
+
 test "a person asks for a look at a clip or a moment" {
     let c = studio()
     assert send(mut c, "note", r#"{"clip":"b","person":true}"#) == r#"ok {"note":"n1"}"#

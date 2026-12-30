@@ -9,7 +9,8 @@ Where all clips are: place, size, turn, and the box of each in shares of the fra
 {"do":"place.read"}
 == place.align
 Lines up with the frame, or with "within":"safe" clear of the buttons of a phone's player. Set its size before:
-{"do":"place.align","clip":"title","to":["center-x","bottom"],"within":"safe"}
+{"do":"place.align","clip":"logo","to":["right","bottom"],"within":"safe"}
+For a text: text.style with "x", "y" and "align":"left".
 == place.spread
 The same room between three or more clips, "across" or "down". With "gap" that many pixels.
 {"do":"place.spread","clips":["title","photo","hat"],"way":"down"}

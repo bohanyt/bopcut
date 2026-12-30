@@ -95,7 +95,8 @@ test "a clip is put in at another speed, as long on the timeline as was asked" {
     assert slow.trim_end == tempo.Time.seconds(25.0)
     assert send(mut c, "place", r#"{"media":"rec","start":10,"duration":10,"from":40,"length":60,"rate":2,"id":"fast"}"#) == r#"ok {"clip":"fast"}"#
     assert line_of(c.project, "fast") == "fast video 10-20 of rec from 40 speed 2"
-    assert send(mut c, "place", r#"{"media":"rec","duration":10.5,"from":40,"length":60,"rate":2}"#) == "The file is 60 s long, and \"from\" plus \"duration\" at \"rate\" 2 is 61. Send a shorter \"duration\"."
+    assert send(mut c, "place", r#"{"media":"rec","duration":10.5,"from":40,"length":60,"rate":2}"#) == "The file is 60 s long, and \"from\" plus \"duration\" at \"rate\" 2 is 61. Send \"duration\":10 or less."
+    assert send(mut c, "place", r#"{"media":"rec","duration":2,"from":60,"length":60}"#).ends_with("is 62. Send a smaller \"from\".")
     assert send(mut c, "place", r#"{"media":"rec","duration":10,"rate":0}"#).starts_with("Send \"rate\" from 0.01 to 100,")
     assert send(mut c, "place", r#"{"text":"HI","duration":2,"rate":2}"#) == "\"rate\" is for a video or a sound. Leave it out."
 }

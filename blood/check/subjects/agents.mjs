@@ -144,15 +144,16 @@ export default async function (page, check, { steps }) {
 	await check("a note is answered by the AI, and the person answers back", async () => {
 		await page.seek(1000);
 		await page.key("m");
-		await tab.locator('input[aria-label="Note text"]').fill("Too slow here");
-		await page.key("Escape");
+		const field = tab.locator('input[aria-label="Note text"]');
+		await field.fill("Too slow here");
+		await field.blur();
 		const mine = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].bookmarks.find(({ note }) => note === "Too slow here"));
 		const { id: at } = await mine();
 		await until(() => steps.stored(id).includes(at), "the note at the server");
 		await steps.edit(id, [{ do: "review.answer", note: at, text: "I cut the pause before the hit, so it comes a second earlier now." }]);
 		await page.until(() => /^AI: I cut the pause/.test(document.querySelector("#note")?.textContent), "what it answered", 8000);
-		equal(await tab.locator("#details .reply").allTextContents().then(String), "AI: I cut the pause before the hit, so it comes a second earlier now.", "under the note");
 		await page.look("answered");
+		equal(await tab.locator("#details .reply").allTextContents().then(String), "AI: I cut the pause before the hit, so it comes a second earlier now.", "under the note");
 		await tab.locator('#details input[aria-label="Your answer"]').fill("Better, thanks");
 		await page.key("Enter");
 		equal((await mine()).replies.map(({ author, text }) => `${author}: ${text}`)[1], "user: Better, thanks", "the person's answer");

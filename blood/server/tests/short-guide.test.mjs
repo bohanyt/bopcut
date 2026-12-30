@@ -279,6 +279,50 @@ test("the guide of a vlog is one call: slips cut out, who speaks is seen in time
 	assert.equal(check.findings ?? 0, 0, check.text);
 });
 
+/** The steps of a guide as one list, with the files it speaks of, and a beat every half second. */
+const listOf = (topic, names) => messagesIn(loadGuides().get(topic).text).flatMap((message) => {
+	if (message.do === "new") return [message, ...names.map((path) => ({ do: "media.add", path }))];
+	return [message.do === "sound.beats" ? { ...message, at: Array.from({ length: 60 }, (_, i) => i / 2), bar: 0 } : message];
+});
+
+for (const [topic, title, names, has] of [
+	["countdown", "a countdown is such a list: a large number with a sound, then a small one with a name, and a slow end", ["fall.mp4", "win.mp4", "boom.mp3", "song.mp3"], [
+		/five video 0-5 of fall from 10 .*\| one video 5-9 of win from 12 .*\| slow video 9-11 of win from 16 speed 0\.5 /,
+		/text 0-0\.8 "5"/,
+		/text 0\.8-5 "5 {1,2}fell off a chair"/,
+	]],
+	["before", "before and after is such a list: two halves, the work played fast, and a wipe on the beat", ["old.jpg", "new.jpg", "work.mp4", "song.mp3"], [
+		/left image 0-3 of old .*\| work video 3-9 of work speed 40 .*\| was image 9-11 of old .*\| is image 11-14 of new /,
+		/right image 0-3 of new /,
+		/text 11-14 "IN 2 DAYS"/,
+	]],
+]) test(title, { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	const folder = (await realpath(await mkdtemp(join(tmpdir(), `${topic}-`)))).replaceAll("\\", "/");
+	for (const name of names) await writeFile(`${folder}/${name}`, name);
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const lengths = async (path) => (path.endsWith("boom.mp3") ? { kind: "audio", duration: 1.2, audio: 1 } : probe(path));
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe: lengths }) });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+		await rm(folder, { recursive: true, force: true });
+	});
+	// What lies in the folders is told before there is a project.
+	const first = await agents.tool("do", { ops: [{ do: "media.list", folders: true }] });
+	assert.equal(first.ok, true, first.why);
+	for (const name of names) assert.ok(first.text.includes(JSON.stringify(name)), first.text);
+	const got = await agents.tool("do", { ops: listOf(topic, names) });
+	assert.equal(got.ok, true, got.text);
+	const { text } = await agents.tool("read");
+	t.diagnostic(text);
+	for (const one of has) assert.match(text, one);
+	const check = await agents.tool("check");
+	assert.equal(check.problems, 0, check.text);
+	assert.equal(check.findings ?? 0, 0, check.text);
+});
+
 test("the words of a song are such a list too: loops behind them, a chorus that is larger, and a title at the end", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
 	const root = await tempRoot(t);
 	const folder = (await realpath(await mkdtemp(join(tmpdir(), "lyrics-")))).replaceAll("\\", "/");

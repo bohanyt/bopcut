@@ -224,10 +224,12 @@ priv fn is_unseen(s: project.Scene, row: Row) -> bool {
 
 /// The first row for clips of `kind` with room for all `spans`, from top to bottom, or a new one. A hidden track is
 /// none for them. The first video starts an empty main track; when another track has videos already, it is left empty.
+/// One that begins where the main track ends goes on there.
 priv fn seat(s: project.Scene, mut w: Work, mut ids: Ids, move kind: project.TrackKind, spans: Vec<Span>) -> u64 {
     let main = main_row(w)
     let is_empty = !has_clips(w, main)
     if kind == w.rows[main].kind && !w.rows[main].locked && !is_unseen(s, w.rows[main]) && is_empty && !w.order.any({ row => w.rows[row].kind == kind && has_clips(w, row) }) { return main }
+    if kind == w.rows[main].kind && !w.rows[main].locked && !is_unseen(s, w.rows[main]) && !is_empty && spans.len() == 1 && spans[0].from == row_end(w, main) { return main }
     for row in w.order {
         if row == main && is_empty { continue }
         if w.rows[row].gone || w.rows[row].locked || w.rows[row].kind != kind || is_unseen(s, w.rows[row]) { continue }

@@ -12,15 +12,18 @@ priv fn times_said(words: Vec<project.Word>, keys: Vec<str>, is_after: bool) -> 
 
 /// `"word"` is what is said, one word or several, and the answer when it begins. `"after"` in its place: when it is
 /// over. `"nth"`: the second time it is said, and so on. The captions are asked first: a person may have written there
-/// what was heard wrong. `"clip"` in place of a word: when that clip begins, `"endOf"`: when it is over. Then the recordings that are heard, with the words of the files in `"words"`.
+/// what was heard wrong. `"clip"` in place of a word: when that clip begins, `"endOf"`: when it is over. `"plus"` is so
+/// many seconds later. Then the recordings that are heard, with the words of the files in `"words"`.
 priv fn when_said(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
-    check_names(ask, "word after nth words clip endOf", false)?
+    check_names(ask, "word after nth words clip endOf plus", false)?
+    let plus = field_number(ask, "plus")? ?? 0.0
+    if !(plus.abs() <= 36000.0) { fail stop("\"plus\" is how many seconds later, as {\"clip\":\"a1\",\"plus\":0.8}.") }
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     for key in ["clip", "endOf"] {
         let id = field_text(ask, key)? ?? continue
         let c = s.clip(id) ?? fail stop("There is no clip ${feature.quoted(id)}. read lists them.")
         let v = feature.Values.new()
-        v.number("at", (if key == "clip" { c.start } else { c.end() }).to_seconds())
+        v.number("at", std.f64.max((if key == "clip" { c.start } else { c.end() }).to_seconds() + plus, 0.0))
         return feature.says(v)
     }
     let is_after = feature.has(ask, "after")
@@ -63,7 +66,7 @@ priv fn when_said(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     if count > 0 {
         if nth > count.to_f64() { fail stop("${where} ${feature.quoted(said)} ${count} time${if count == 1 { "" } else { "s" }}. Send \"nth\" from 1 to ${count}, or seconds.") }
         let v = feature.Values.new()
-        v.number("at", found[nth.to_u64() - 1].to_seconds())
+        v.number("at", std.f64.max(found[nth.to_u64() - 1].to_seconds() + plus, 0.0))
         return feature.says(v)
     }
     if words.is_empty() { fail stop("${feature.quoted(said)} can't be a time yet: nobody told the words of a recording here. Send text.hear or media.words first, or seconds.") }

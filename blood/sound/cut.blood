@@ -113,9 +113,11 @@ priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply
     let asked = every
     if !(every >= 1.0 && every <= 32.0) || every != std.f64.round(every) { fail no("\"every\" is how many beats each clip plays: 1, 2, 4 for a bar, up to 32.") }
     let wanted = field_texts(ask, "clips")?
-    if wanted.is_empty() || (wanted.len() == 1 && wanted[0] == "all") { wanted = [c.id.clone() for c in s.tracks.main.clips] }
+    // One that is named ends on a beat too: the cut after it is what somebody waits for.
+    let is_all = wanted.is_empty() || (wanted.len() == 1 && wanted[0] == "all")
+    if is_all { wanted = [c.id.clone() for c in s.tracks.main.clips] }
     for id in wanted { if s.clip(id).is_none() { fail no("There is no clip \"${id}\". agent.read lists the clips.") } }
-    if wanted.len() < 2 { fail no("Send \"clips\" with two or more of one track.") }
+    if is_all && wanted.len() < 2 { fail no("Send \"clips\" with two or more of one track.") }
     let track = "${s.track_of(wanted[0]) ?? ""}"
     let t = s.track(track) ?? fail no(NO_SCENE)
     let row: Vec<project.Clip> = [c.clone() for c in t.clips]

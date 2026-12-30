@@ -584,7 +584,9 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
         // The whole length of the file: the clip can then be made longer up to it, and no further.
         if length < played {
             let sum = if rate == 1.0 { "\"from\" plus \"duration\" is ${sec(played)}" } else { "\"from\" plus \"duration\" at \"rate\" ${num(rate)} is ${sec(played)}" }
-            return feature.refuses("The file is ${sec(length)} s long, and ${sum}. Send a shorter \"duration\".")
+            let room = std.f64.floor(length.sub(from).to_seconds() / rate * 100.0) / 100.0
+            let instead = if room >= 0.1 { "Send \"duration\":${num(room)} or less." } else { "Send a smaller \"from\"." }
+            return feature.refuses("The file is ${sec(length)} s long, and ${sum}. ${instead}")
         }
         c.source_duration = .Some(length)
         c.trim_end = length.sub(played)

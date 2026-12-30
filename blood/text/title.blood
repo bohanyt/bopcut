@@ -36,6 +36,10 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
             c.params.set("fit.width", .Number(std.f64.round(frame.width * width_share(frame))))
             if look.get_view("fit.lines").is_none() { c.params.set("fit.lines", .Number(3.0)) }
         }
+    } else if look.get_view("transform.scaleX").is_none() && look.get_view("fit.width").is_none() && look.get_view("fit.lines").is_none() {
+        // One with a size keeps it as long as its words are inside the frame on a few lines.
+        c.params.set("fit.width", .Number(std.f64.round(frame.width * 0.92)))
+        c.params.set("fit.lines", .Number(std.f64.max(3.0, std.text.split(words, "\n").len().to_f64())))
     }
     let on_track = field_text(ask, "track")?
     let to: timeline.Where = if on_track is .Some(name) {

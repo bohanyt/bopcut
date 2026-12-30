@@ -179,7 +179,9 @@ test "sound that was taken out of a video is cut with it" {
 
 test "which clips can be cut to beats" {
     assert cut_to(three(), r#"{"clips":["a","song"]}"#) == "These clips are not on one track. Send some that are, from \"main\": a, b, c."
-    assert cut_to(three(), r#"{"clips":["a"]}"#) == "Send \"clips\" with two or more of one track."
+    // One alone ends on a beat, and the others stay as long as they are.
+    assert cut_to(three(), r#"{"clips":["a"]}"#).starts_with("a 0-0.267, b ")
+    assert cut_to([picture_from("a", 0.0, 1.0)], "{}") == "Send \"clips\" with two or more of one track."
     assert cut_to(three(), r#"{"clips":["a","zz"]}"#) == "There is no clip \"zz\". agent.read lists the clips."
     assert cut_to(three(), r#"{"every":2.5}"#) == "\"every\" is how many beats each clip plays: 1, 2, 4 for a bar, up to 32."
     assert cut_to(three(), r#"{"every":6}"#) == "a 0-4.267, b 4.267-7.267, c 7.267-10.267"
