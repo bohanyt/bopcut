@@ -94,7 +94,8 @@ test "what the design still says, and what is too long, is told" {
 }
 
 test "the two texts of a template never lie on each other, with all their lines, in any shape of the video" {
-    for size in [(1080.0, 1920.0), (1080.0, 1350.0), (1080.0, 1080.0), (1920.0, 1080.0)] {
+    let sizes: Vec<(f64, f64)> = [(1080.0, 1920.0), (1080.0, 1350.0), (1080.0, 1080.0), (1920.0, 1080.0)]
+    for size in sizes {
         let frame = project.Size { width: size.0, height: size.1 }
         for d in DESIGNS {
             let apart = std.f64.abs(down_in(d, d.first, frame) - down_in(d, d.second, frame))
