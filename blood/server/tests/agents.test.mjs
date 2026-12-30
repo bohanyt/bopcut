@@ -243,7 +243,7 @@ test("an agent's four calls: a project, a list that stops at its first refusal, 
 	assert.match(got.text, /^1 undo: ok\nTook back \d+ ".+": .+\.\nThe next undo takes \d+ ".+\.\n2 undo: ok\nTook back .+\n.+\n3 redo: ok\nDid again \d+ ".+\.\nThe next redo does \d+ ".+\.$/);
 	got = await agents.tool("read");
 	// What is set on a clip and is not as usual shows on its part of the line.
-	assert.match(got.text, /track main \(main\), clips: take video 0-3 of recording from 95 volume -6 \| a1 video 3-20 of recording from 98$/);
+	assert.match(got.text, /track main \(main\), clips: take video 0-3 of recording from 95 volume -6 dB \| a1 video 3-20 of recording from 98$/);
 	const room = await rooms.open("my-short");
 	assert.equal((await room.flush()).ok, true);
 	const stored = JSON.parse(await fileText(root, "my-short"));

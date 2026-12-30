@@ -82,7 +82,7 @@ test "a short from a recording: place, split, delete, a title, volume, transform
     assert send(mut c, "move", r#"{"clip":"hook","start":1}"#) == r#"ok {"clip":"hook"}"#
     assert send(mut c, "text", r#"{"clip":"hook","text":"NOW"}"#) == r#"ok {"clip":"hook"}"#
     assert send(mut c, "check", "{}") == "{\"problems\":0,\"duration\":3}\n"
-    assert line_of(c.project, "take") == "take video 0-3 of rec from 30 y -100 scale 1.5 volume -6" && line_of(c.project, "hook") == "hook text 1-3 \"NOW\""
+    assert line_of(c.project, "take") == "take video 0-3 of rec from 30 y -100 scale 1.5 volume -6 dB" && line_of(c.project, "hook") == "hook text 1-3 \"NOW\""
     assert name_of(c.project, "hook") == "NOW"
     assert number_of(c.project, "take", "volume") == -6.0 && number_of(c.project, "take", "transform.scaleX") == 1.5
     assert number_of(c.project, "take", "transform.scaleY") == 1.5 && number_of(c.project, "take", "transform.positionY") == -100.0
@@ -195,9 +195,9 @@ test "what a person set on an agent's clip stays, unless the message says over" 
     // The rules of the timeline refuse the same way: the length of the clip is the person's.
     let kept = send(mut c, "trim", r#"{"clip":"take","end":5}"#)
     assert kept.starts_with("A person set ") && kept.ends_with("on the clip \"take\". Send the same with \"over\":true to change it anyway.")
-    assert line_of(c.project, "take") == "take video 0-10 of rec from 30 opacity 0.5 volume -3"
+    assert line_of(c.project, "take") == "take video 0-10 of rec from 30 opacity 0.5 volume -3 dB"
     assert send(mut c, "trim", r#"{"clip":"take","end":5,"over":true}"#) == r#"ok {"clip":"take"}"#
-    assert line_of(c.project, "take") == "take video 0-5 of rec from 30 opacity 0.5 volume -3"
+    assert line_of(c.project, "take") == "take video 0-5 of rec from 30 opacity 0.5 volume -3 dB"
 }
 
 test "a flag or a number in quotes is read as such, and another kind of value is refused by its field" {

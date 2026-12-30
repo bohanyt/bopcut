@@ -567,13 +567,13 @@ test("a still in the middle of a word waits for its end, unless that is meant", 
 	const half = await agents.tool("do", { ops: [{ do: "agent.place", media: "me", start: 40, duration: 2, track: "new", id: "half", volume: -6, fadeOut: 1, top: true }] });
 	assert.equal(half.ok, true, half.text);
 	assert.doesNotMatch(half.text, /Not used/);
-	assert.match((await agents.tool("read")).text, /half video 40-42 of me .*volume -6 fade out 1/);
+	assert.match((await agents.tool("read")).text, /half video 40-42 of me .*volume -6 dB fade out 1/);
 	// Several parts are as loud as asked, each, and one is silent. A fade is for one clip.
 	const several = await agents.tool("do", { ops: [{ do: "place", media: "me", start: 60, parts: [[1, 2], [4, 6]], track: "new", id: "row", volume: -6, fadeOut: 1 }, { do: "place", media: "me", start: 70, duration: 2, track: "new", id: "mute", muted: true }, { do: "place", media: "me", start: 74, parts: [[1, 3]], track: "new", id: "one", fadeOut: 1 }] });
 	assert.equal(several.ok, true, several.text);
 	assert.match(several.text, /Not used: "fadeOut"\. sound\.set takes/);
 	const now = (await agents.tool("read")).text;
-	assert.match(now, /row-1 video 60-61 of me from 1 volume -6 \| row-2 video 61-63 of me from 4 volume -6/);
+	assert.match(now, /row-1 video 60-61 of me from 1 volume -6 dB \| row-2 video 61-63 of me from 4 volume -6 dB/);
 	assert.match(now, /mute video 70-72 of me .*muted/);
 	assert.match(now, /one-1 video 74-76 of me from 1 .*fade out 1/);
 	assert.equal((await agents.tool("do", { ops: [{ do: "undo" }] })).ok, true);
@@ -583,8 +583,8 @@ test("a still in the middle of a word waits for its end, unless that is meant", 
 		assert.equal(plain.ok, true, plain.text);
 		assert.doesNotMatch(plain.text, /Not used/);
 		const { text } = await agents.tool("read");
-		assert.match(text, /\S+ video 90-92 of me volume -7 fade out 1/);
-		assert.match(text, /\S+ video 93-94 of me from 1 volume -9 muted \| \S+ video 94-96 of me from 4 volume -9 muted/);
+		assert.match(text, /\S+ video 90-92 of me volume -7 dB fade out 1/);
+		assert.match(text, /\S+ video 93-94 of me from 1 volume -9 dB muted \| \S+ video 94-96 of me from 4 volume -9 dB muted/);
 		assert.equal((await agents.tool("do", { ops: [{ do: "undo", ...(!one && { steps: 5 }) }] })).ok, true);
 	}
 	// Longer than the file: again from its beginning, each time as silent as asked.

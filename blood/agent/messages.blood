@@ -307,7 +307,7 @@ priv fn set_of(c: project.Clip) -> str {
     if wide != tall { out = "${out} scale ${num(wide)} by ${num(tall)}" }
     if turn != 0.0 { out = "${out} turn ${num(turn)}" }
     if seen != 1.0 { out = "${out} opacity ${num(seen)}" }
-    if loud != 0.0 { out = "${out} volume ${num(loud)}" }
+    if loud != 0.0 { out = "${out} volume ${num(loud)} dB" }
     if c.params.flag("muted") ?? false { out = "${out} muted" }
     let (begins, ends) = (c.params.number("fadeIn") ?? 0.0, c.params.number("fadeOut") ?? 0.0)
     if begins > 0.0 { out = "${out} fade in ${num(begins)}" }
