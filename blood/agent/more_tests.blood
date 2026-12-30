@@ -103,7 +103,7 @@ test "a clip is put in at another speed, as long on the timeline as was asked" {
 
 test "a freeze frame holds a picture, and the video goes on after it" {
     let c = with_take()
-    assert send(mut c, "freeze", r#"{"clip":"take","at":4,"duration":1.5,"image":"still"}"#) == r#"ok {"still":"a1","after":"a2"}"#
+    assert send(mut c, "freeze", r#"{"clip":"take","at":4,"duration":1.5,"image":"still"}"#) == r#"ok {"still":"a1","after":"a2","longer":1.5}"#
     assert line_of(c.project, "take") == "take video 0-4 of rec from 30" && line_of(c.project, "a1") == "a1 image 4-5.5 of still"
     assert line_of(c.project, "a2") == "a2 video 5.5-11.5 of rec from 34"
     assert send(mut c, "freeze", r#"{"clip":"take","at":2}"#) == "\"image\" is missing: the id of a picture of that moment among the project's files. The editor takes it itself when the clip plays one of the project's videos."
@@ -544,7 +544,7 @@ test "a clip that is made longer moves the next ones, and says where it can go n
 test "a freeze where a clip ends holds its last picture, and cuts nothing" {
     let c = project.Client.alone(empty())
     let _ = send(mut c, "place", r#"{"media":"rec","length":60,"parts":[[4,6],[30,32]],"id":"s"}"#)
-    assert send(mut c, "freeze", r#"{"clip":"s-1","at":2,"duration":1,"image":"still"}"#) == r#"ok {"still":"a1"}"#
+    assert send(mut c, "freeze", r#"{"clip":"s-1","at":2,"duration":1,"image":"still"}"#) == r#"ok {"still":"a1","longer":1}"#
     assert line_of(c.project, "s-1") == "s-1 video 0-2 of rec from 4" && line_of(c.project, "a1") == "a1 image 2-3 of still" && line_of(c.project, "s-2") == "s-2 video 3-5 of rec from 30"
 }
 

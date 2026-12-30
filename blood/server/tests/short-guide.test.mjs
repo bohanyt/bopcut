@@ -508,6 +508,10 @@ test("a still in the middle of a word waits for its end, unless that is meant", 
 		assert.equal((await agents.tool("do", { ops: [{ do: "undo" }] })).ok, true);
 	}
 	// Without captions the words of the recording count, and those of the clip that is meant, not of the one before it.
+	const said = await agents.tool("do", { ops: [{ do: "place", media: "me", start: 20, duration: 2, track: "new", id: "low", volume: -12, sparkle: 3 }] });
+	assert.equal(said.ok, true, said.text);
+	assert.match(said.text, /Not used: "sparkle"\. guide place tells what it reads/);
+	assert.match((await agents.tool("read")).text, /low video 20-22 of me .*volume -12/);
 	const quiet = await agents.tool("do", { ops: [
 		{ do: "new", name: "Quiet" }, { do: "media.add", path: "me.mp4" }, { do: "media.words", media: "me", words },
 		{ do: "place", media: "me", duration: 8, id: "take" },

@@ -129,6 +129,24 @@ function eachTime(op) {
 	if (other) return [{ do: op.do, [REFUSED]: `"start" has ${op.start.length} times and "${other}" ${op[other].length}: send as many of both, or one "${other}" for all.` }];
 	return op.start.map((start, i) => ({ ...op, start, ...Object.fromEntries(lists.map((key) => [key, op[key][i]])), ...(typeof op.id === "string" && { id: `${op.id}-${i + 1}` }) }));
 }
+/** What `place` reads. */
+const PLACE_READS = new Set("do media text parts clip id name kind start end duration from rate track insert fill area scale x y turn scene length width height family ripple over for label".split(" "));
+/** What a sound is set to, which `sound.set` reads. */
+const OF_SOUND = ["volume", "louder", "fadeIn", "fadeOut"];
+/** `place` with how loud the clip is does both; what it doesn't read is said, so that nobody takes it for done. */
+function withSound(op) {
+	if (op?.do !== "place") return [op];
+	const unread = Object.keys(op).filter((key) => !PLACE_READS.has(key) && op[key] !== null && op[key] !== undefined);
+	if (!unread.length) return [op];
+	const loud = unread.filter((key) => OF_SOUND.includes(key));
+	const isOne = typeof op.media === "string" && !op.parts && typeof op.id === "string" && op.id.trim() !== "";
+	const left = isOne ? unread.filter((key) => !loud.includes(key)) : unread;
+	const plain = Object.fromEntries(Object.entries(op).filter(([key]) => PLACE_READS.has(key)));
+	const names = left.map((key) => `"${key}"`).join(", ");
+	const other = op.text !== undefined && op.media === undefined ? "text.add takes how a text looks" : left.some((key) => OF_SOUND.includes(key)) ? 'sound.set takes how loud a clip is, by its "id"' : "guide place tells what it reads";
+	const placed = left.length ? { ...plain, [NOTES]: [`Not used: ${names}. ${other}.`] } : plain;
+	return isOne && loud.length ? [placed, { do: "sound.set", clip: op.id, ...(op.scene !== undefined && { scene: op.scene }), ...Object.fromEntries(loud.map((key) => [key, op[key]])) }] : [placed];
+}
 /** What every clip can do, asked for under the name of a package: "text.move" is `move`. */
 const EVERY_CLIPS = /^(?!(?:model\.move|text\.split|review\.delete|scenes\.delete)$)[a-z][a-z0-9]*\.(move|trim|split|delete)$/;
 /** Those that have a `duration` themselves: `end` in its place is worked out here, so a label stays until a clip ends. */
@@ -850,7 +868,7 @@ export class Agents {
 			const there = this.files.unused({ files: [] }).map(({ folder, files, more }) => `${folder}: ${files.length ? files.map((name) => JSON.stringify(name)).join(", ") + (more ? " and more" : "") : "nothing"}`);
 			return { ok: true, done: 1, text: `${NO_PROJECT}\nIn the folders the person opened, for the "path" of media.add:\n${there.join("\n")}` };
 		}
-		ops = ops.flatMap(eachTime);
+		ops = ops.flatMap(eachTime).flatMap(withSound);
 		if (ops.length > MOST_OPS) return no(`A list has at most ${MOST_OPS} operations. Send the first ${MOST_OPS}, then the rest.`);
 		const results = [];
 		let id = null;

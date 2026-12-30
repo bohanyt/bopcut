@@ -87,5 +87,6 @@ priv fn freeze(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let v = feature.Values.new()
     v.text("still", frozen.still)
     if !frozen.after.is_empty() { v.text("after", frozen.after) }
+    v.number("longer", length.to_seconds())
     step(p, "Freeze", std.mem.take(mut frozen.edits), v)
 }
