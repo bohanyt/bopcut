@@ -91,7 +91,7 @@ priv fn put_in_corner(mut c: project.Clip, name: str, usual_size: bool, frame: p
     if usual_size { c.params.set("fontSize", .Number(if is_tall(frame) { 3.0 } else { 4.0 })) }
     let wide = std.f64.round(frame.width * width_share(frame))
     let high = lines_height(piled(c, c.params.text("content") ?? "", c.params.number("fontSize") ?? 4.0, wide), frame)
-    let (left, right, top, bottom) = if is_tall(frame) { (-0.44, if is_top { 0.44 } else { 0.36 }, -0.4, 0.32) } else { (-0.45, 0.45, -0.43, 0.43) }
+    let (left, right, top, bottom): (f64, f64, f64, f64) = if is_tall(frame) { (-0.44, if is_top { 0.44 } else { 0.36 }, -0.4, 0.32) } else { (-0.45, 0.45, -0.43, 0.43) }
     c.params.set("textAlign", .Text(if is_left { "left" } else { "right" }))
     c.params.set("transform.positionX", .Number(std.f64.round(frame.width * if is_left { left } else { right })))
     c.params.set(DOWN, .Number(std.f64.round(if is_top { frame.height * top + high / 2.0 } else { frame.height * bottom - high / 2.0 })))
@@ -122,7 +122,7 @@ priv fn put_in_cell(mut c: project.Clip, cell: (u64, u64), usual_size: bool, fra
     if usual_size { c.params.set("fontSize", .Number(if is_tall(frame) { 3.6 } else { 5.0 })) }
     let wide = std.f64.round(frame.width * std.f64.min(across * 0.88, width_share(frame)))
     let high = lines_height(piled(c, c.params.text("content") ?? "", c.params.number("fontSize") ?? 4.0, wide), frame)
-    let (first, last) = if is_tall(frame) { (-0.4, 0.32) } else { (-0.43, 0.43) }
+    let (first, last): (f64, f64) = if is_tall(frame) { (-0.4, 0.32) } else { (-0.43, 0.43) }
     c.params.set("transform.positionX", .Number(std.f64.round(frame.width * (left + across / 2.0 - 0.5))))
     let y = if top < 0.49 { frame.height * std.f64.max(top - 0.5 + 0.03, first) + high / 2.0 } else { frame.height * std.f64.min(top + down - 0.5 - 0.03, last) - high / 2.0 }
     c.params.set(DOWN, .Number(std.f64.round(y)))

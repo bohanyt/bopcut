@@ -62,7 +62,7 @@ pub fn part_in_grid(n: u64, of: u64, canvas: project.Size) -> Option<Part> {
 
 /// Where the part is, in shares of the frame: its left and top edge, its width and its height.
 pub fn span_of_part(part: Part) -> (f64, f64, f64, f64) {
-    let third = 1.0 / 3.0
+    let third: f64 = 1.0 / 3.0
     match part {
         .Whole => (0.0, 0.0, 1.0, 1.0),
         .Top => (0.0, 0.0, 1.0, 0.5),
