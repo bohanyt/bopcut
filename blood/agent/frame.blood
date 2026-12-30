@@ -68,13 +68,18 @@ priv fn frame_of(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_he
 /// Whether a clip that fills the frame or a half of it is no larger than it has to be. Its scale says nothing then, and
 /// is easily taken for a wrong one: it counts from the size at which the whole picture is seen.
 priv fn is_just_filling(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_height: f64) -> bool {
-    if half_of(c, shapes, frame_width, frame_height) != .Whole { return true }
+    let half = half_of(c, shapes, frame_width, frame_height)
+    // A part of the picture that is shown there has its own scale.
+    if half != .Whole && place.window_of(c).is_some() { return false }
     let media = c.media() ?? return false
     let at = shapes.find_index({ one => one.id == media }) ?? return false
     let fit = std.f64.min(frame_width / shapes[at].width, frame_height / shapes[at].height)
-    let scale = std.f64.abs(c.params.number("transform.scaleX") ?? 1.0)
-    let least = std.f64.max(frame_width / (shapes[at].width * fit), frame_height / (shapes[at].height * fit))
-    scale <= least * 1.01
+    // Below 0 it is turned over, which the line has to say.
+    let scale = c.params.number("transform.scaleX") ?? 1.0
+    let wide = if half == .Left || half == .Right { frame_width / 2.0 } else { frame_width }
+    let high = if half == .Top || half == .Bottom { frame_height / 2.0 } else { frame_height }
+    let least = std.f64.max(wide / (shapes[at].width * fit), high / (shapes[at].height * fit))
+    scale > 0.0 && scale <= least * 1.01
 }
 
 /// The line of a clip without its scale.

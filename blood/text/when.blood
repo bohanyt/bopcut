@@ -88,10 +88,18 @@ priv fn second_said(ask: std.json.DocNode, s: project.Scene, second: f64, plus: 
 
 /// A clip by its id, or by the id that several parts were placed with: "a" is then "a-1", or the last of them.
 priv fn piece_of(s: project.Scene, id: str, is_end: bool) -> str {
-    if s.clip(id).is_some() || s.clip("${id}-1").is_none() { return id.clone() }
-    let n: u64 = 1
-    if is_end { while s.clip("${id}-${n + 1}").is_some() { n += 1 } }
-    "${id}-${n}"
+    if s.clip(id).is_some() { return id.clone() }
+    let parts = parts_named(s, id)
+    if parts.is_empty() { return id.clone() }
+    let found: u64 = 0
+    let latest = tempo.Time.ZERO
+    if is_end {
+        for i in 0..parts.len() {
+            let c = s.clip(parts[i]) ?? continue
+            if c.end() > latest { latest = c.end(); found = i }
+        }
+    }
+    parts[found].clone()
 }
 
 /// `"word"` is what is said, one word or several, and the answer when it begins. `"after"` in its place: when it is
