@@ -332,7 +332,11 @@ priv fn mark_words(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     wanted.sort_by({ a, b => b.len().cmp(a.len()) })
     let on = field_flag(ask, "on")? ?? true
     let look = project.Params.new()
-    if ask.get("color") is .Some(n) { put(mut look, "caption.highlightColor", n, "color")? }
+    if ask.get("color") is .Some(n) {
+        put(mut look, "caption.highlightColor", n, "color")?
+        // Its moment is when it is said: the color of the word that is spoken doesn't take its place then.
+        look.set("caption.highlightStays", .Flag(true))
+    }
     if ask.get("size") is .Some(n) { put(mut look, "caption.highlightScale", n, "size")? }
     // Only the captions that show in a part of the timeline: a word that matters in the chorus and not after it.
     let from = field_number(ask, "from")? ?? 0.0

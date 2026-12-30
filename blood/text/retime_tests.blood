@@ -88,6 +88,8 @@ test "words that matter get their own color and size" {
     assert texts(c.project) == "0.5-1.5 Halo semua, apa | 1.5-2.6 kabar *hari* *ini?* | 4-4.8 *Oke.*"
     assert setting(c.project, "cap-2", "caption.highlightScale") == "1.3" && setting(c.project, "cap-2", "caption.highlightColor") == "\"#37d67a\""
     assert setting(c.project, "cap-1", "caption.highlightScale") == "null"
+    // Its color is there when it is said, whatever the color of the word that is spoken.
+    assert setting(c.project, "cap-2", "caption.highlightStays") == "true" && setting(c.project, "cap-1", "caption.highlightStays") == "null"
     // Shared out again they stay marked.
     let _ = send(mut c, "count", r#"{"count":1}"#)
     assert texts(c.project).contains("*hari* | 2.2-3 *ini?* |")

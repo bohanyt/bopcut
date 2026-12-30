@@ -194,8 +194,8 @@ In a video that is there: something funny at a word, here "easy". read names the
 2. The picture stands still once the word is said: {"do":"freeze","clip":"take","at":{"after":"easy"},"duration":1}
 3. Then a picture and a sound: {"do":"place","media":"cat","start":{"after":"easy","in":"take"},"duration":1,"track":"new","scale":0.4} {"do":"place","media":"boom","start":{"after":"easy","in":"take"},"track":"new"}
 4. {"do":"text.mark","words":["easy"],"color":"#ff3b30"}
-5. Over soon after it: {"do":"cut","from":{"after":"easy","in":"take","plus":1.2},"to":999}
-6. The music lower under words, and as long as the video: {"do":"sound.duck","clip":"song"} {"do":"trim","clip":"song","end":{"after":"easy","in":"take","plus":1.2}} {"do":"check"}
+5. Over on the picture that stands still: {"do":"cut","from":{"after":"easy","in":"take","plus":1},"to":999}
+6. The music lower under words, and as long as the video: {"do":"sound.duck","clip":"song"} {"do":"trim","clip":"song","end":{"after":"easy","in":"take","plus":1}} {"do":"check"}
 Said twice in "take": "nth":2 as well. Bigger at the word: {"do":"animation.zoom","clip":"take","from":"easy","seconds":0.5}
 == reaction
 A film above and you below, both recorded at once. In this order, with your names and times:

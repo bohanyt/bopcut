@@ -159,6 +159,7 @@ const SETTINGS = [
 	["caption.wordSpacing", 0],
 	["caption.highlightColor", "#ffff00ff"],
 	["caption.highlightScale", 1],
+	["caption.highlightStays", false],
 	["caption.activeColor", "#ffff00ff"],
 	["caption.activeScale", 1],
 	["caption.revealPop", 1],
@@ -657,6 +658,7 @@ export class Texts {
 		const fill = paintOf(style.color);
 		const keyFill = paintOf(style["caption.highlightColor"]);
 		const nowFill = paintOf(style["caption.activeColor"]);
+		const keyStays = style["caption.highlightStays"] === true;
 		const isWhole = layer.typed >= 1 && !now && pieces.every((p) => p.alpha >= 1);
 
 		// Outer ring, inner ring, then the letters, each over the whole text: no word's ring lies on its neighbour's letters.
@@ -674,7 +676,7 @@ export class Texts {
 				ink.direction = p.isRight ? "rtl" : "ltr";
 				ink.textAlign = p.isRight ? "right" : "left";
 				if (p.size !== 1) ink.font = fontOf(style, px * p.size);
-				const colour = p.word.isSpoken ? nowFill : p.word.isKey ? keyFill : fill;
+				const colour = p.word.isKey && (keyStays || !p.word.isSpoken) ? keyFill : p.word.isSpoken ? nowFill : fill;
 				if (pass === "fill") {
 					if (p.pen < 1) {
 						// The pen draws the outline; the letters fill in after it.

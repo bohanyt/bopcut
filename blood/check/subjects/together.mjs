@@ -258,6 +258,25 @@ export default async function (page, check, { steps }) {
 		await page.wait(300);
 		equal(await tab.evaluate(() => window.presses), 1, "presses that arrived");
 		equal(await tab.locator('#settings [data-key="pitch"]').count(), 0, "the line after the press");
+		// The way of a finger: it is up first, then the field is left, and the click comes last.
+		await typed().click();
+		await tab.keyboard.type("12");
+		await steps.edit(other, [{ do: "speed", clip: "c2", rate: 1.25 }]);
+		await page.until(() => editor.projectText().includes('"rate":1.25'), "the new speed in the page", 8000);
+		await page.wait(300);
+		equal(await tab.locator('#settings [data-key="pitch"]').count(), 0, "no line while the person types");
+		const lives = await tab.evaluate(async () => {
+			const button = document.querySelector("#settings button:not([disabled])");
+			const pointer = (kind) => button.dispatchEvent(new PointerEvent(kind, { bubbles: true, pointerType: "touch", buttons: kind === "pointerdown" ? 1 : 0 }));
+			pointer("pointerdown");
+			pointer("pointerup");
+			document.activeElement.blur();
+			await new Promise((done) => setTimeout(done, 60));
+			return button.isConnected;
+		});
+		equal(lives, true, "the button is still there when the click of the finger comes");
+		await page.wait(600);
+		equal(await tab.locator('#settings [data-key="pitch"]').count(), 1, "the line afterwards");
 		return allTheSame(page, steps, other);
 	});
 

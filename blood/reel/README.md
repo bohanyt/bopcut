@@ -120,7 +120,7 @@ A row of `words`:
 | cell | holds |
 |---|---|
 | 0 | the word, a text |
-| 1 | it is a key word: `caption.highlightColor` and `caption.highlightScale` |
+| 1 | it is a key word: `caption.highlightColor` and `caption.highlightScale`; with `caption.highlightStays` it keeps that color while it is spoken |
 | 2 | it is spoken now, and this caption marks that: `caption.activeColor` and `caption.activeScale` |
 | 3 | how far it has come in, 0 to 1; 1 when the caption shows all words at once |
 | 4 | the words come one by one and this one is spoken outside the clip, so it never comes. It keeps its room in the line, but `typed` and `letters` count without it |

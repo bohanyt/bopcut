@@ -126,6 +126,8 @@ priv const TEXT: [Setting; 49] = [
     Setting { key: "caption.noOrphan", rest: .Flag(true) },
     Setting { key: "caption.wordSpacing", rest: .Number(0.0), limits: Limits { min: 0.0, max: 5.0 } },
     Setting { key: "caption.highlightColor", rest: .Text("#ffff00") },
+    /// A key word keeps its own color while it is spoken.
+    Setting { key: "caption.highlightStays", rest: .Flag(false) },
     Setting { key: "caption.highlightScale", rest: .Number(1.0), limits: Limits { min: 1.0, max: 3.0 } },
     Setting { key: "caption.activeColor", rest: .Text("#ffff00") },
     Setting { key: "caption.activeEnabled", rest: .Flag(false) },

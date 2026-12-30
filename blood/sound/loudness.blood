@@ -128,7 +128,8 @@ priv fn level(s: project.Scene, ids: Vec<str>, measured: Vec<Measured>, target: 
         let c = s.clip(id) ?? continue
         let i = measured.find_index({ m => m.clip == id }) ?? fail no("\"measured\" has nothing about \"${id}\". Send its loudness too, or leave the clip out.")
         let start = measured[i].lufs ?? { out.silent.push(id.clone()); continue }
-        let step = next_step(target, start, measured[i].tries, room_of(c), once || follows_volume(c, changed(c)))
+        let room = room_of(c)
+        let step = next_step(target, start, measured[i].tries, room, once || follows_volume(c, changed(c)))
         if !step.done {
             out.ask.number(id, fine(step.shift))
             out.asks += 1
@@ -138,7 +139,8 @@ priv fn level(s: project.Scene, ids: Vec<str>, measured: Vec<Measured>, target: 
         if std.f64.abs(step.misses) > NEAR {
             out.misses.number(id, fine(step.misses))
             let (by, how) = (fine(std.f64.abs(step.misses)), if step.misses < 0.0 { "quieter" } else { "louder" })
-            out.told.push("\"${id}\" stays ${by} dB ${how} than that: its volume goes no further.")
+            let ends = std.f64.abs(step.shift - (if step.misses < 0.0 { room.up } else { room.down })) < 0.01
+            out.told.push("\"${id}\" stays ${by} dB ${how} than that: ${if ends { "its volume goes no further" } else { "its effects hold its loudness" }}.")
         }
         if measured[i].peak is .Some(peak) { if peak + step.shift > 0.0 { out.loud.push(id.clone()) } }
         out.edits.append_move(louder(s.id, c, step.shift))
@@ -204,6 +206,8 @@ priv fn normalize(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     say_clips(mut v, picked)
     say_level(mut v, l)
     let edits = l.edits
+    // It is as near as it gets already: that is no level that was reached.
+    if edits.is_empty() && !l.told.is_empty() { return feature.says(v) }
     answer(ask, p, "Normalize", move edits, v)?
 }
 

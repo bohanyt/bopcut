@@ -33,6 +33,7 @@ priv fn look_of(n: std.json.DocNode, inner: bool) -> project.Params fails { Stop
                 // Who writes a word here wants to mark it.
                 if at.as_str() is .Some(word) { if picture.Color.read(word).is_none() { fail stop("\"important\" is the color of all marked words, as {\"important\":\"#ffd60a\"}. ${mark_line(word)}") } }
                 put(mut out, "caption.highlightColor", at, key)?
+                out.set("caption.highlightStays", .Flag(true))
             }
             "importantSize" => put(mut out, "caption.highlightScale", at, key)?,
             "reveal" => put(mut out, "caption.reveal", at, key)?,

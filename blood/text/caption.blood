@@ -360,7 +360,7 @@ priv fn look_kept(s: project.Scene, gone: Vec<str>, move asked: Asked, frame: pr
             let m = s.clip(other) ?? continue
             let .Text(.Some(caption)) = m.content else { continue }
             if !caption.words.any({ w => w.highlight }) { continue }
-            for e in m.params.entries_view() { if e.key == "caption.highlightColor" || e.key == "caption.highlightScale" { look.set(e.key, e.value.clone()) } }
+            for e in m.params.entries_view() { if e.key == "caption.highlightColor" || e.key == "caption.highlightScale" || e.key == "caption.highlightStays" { look.set(e.key, e.value.clone()) } }
             break
         }
         return Asked { name: c.params.text(WORN) ?? "", look, own: asked.own.clone() }

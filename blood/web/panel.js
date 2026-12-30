@@ -191,21 +191,33 @@ export function panelIn(box, surface, act) {
 	const isTyped = () => shown.some(({ typing }) => typing?.());
 	/** Whether something here is pressed right now: on a new element the press would come to nothing. */
 	let isHeld = false;
+	let letsGo = 0;
 	const catchUp = () =>
 		setTimeout(() => {
 			if (late && !isHeld && !isTyped()) show(...late);
 		});
 	box.addEventListener("focusout", catchUp);
-	box.addEventListener("pointerdown", () => (isHeld = true));
-	for (const kind of ["pointerup", "pointercancel"])
-		window.addEventListener(
-			kind,
-			() => {
-				isHeld = false;
-				catchUp();
-			},
-			true,
-		);
+	box.addEventListener("pointerdown", () => {
+		clearTimeout(letsGo);
+		letsGo = 0;
+		isHeld = true;
+	});
+	/** With `wait` something may still come of it: a finger is up before the click, and a value that was dragged settles after. */
+	const letGo = (wait) => {
+		if (!isHeld) return;
+		clearTimeout(letsGo);
+		letsGo = setTimeout(() => {
+			letsGo = 0;
+			isHeld = false;
+			catchUp();
+		}, wait);
+	};
+	window.addEventListener("pointerup", () => letGo(400), true);
+	window.addEventListener("pointercancel", () => letGo(0), true);
+	window.addEventListener("click", () => letGo(0), true);
+	// The list of a choice swallows the end of its press.
+	box.addEventListener("change", () => letGo(0));
+	window.addEventListener("pointermove", ({ buttons }) => !buttons && !letsGo && letGo(0), true);
 
 	function show(feature, parts) {
 		const next = JSON.stringify([feature, parts.map(shapeOf)]);
