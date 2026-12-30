@@ -90,7 +90,7 @@ priv fn box_of_part(part: Part, canvas: project.Size) -> Box4 {
 
 /// A photo or video just large enough to cover the part, cut off at its edges, with `point` of its picture (shares
 /// from its left top) as near the middle of the part as goes. `size` is that of its file, or of the same shape. It is
-/// turned by a quarter, as a film that lay on its side, or not at all; mirrored it stays so.
+/// turned by a quarter, as a film that lay on its side, by a half, or not at all; mirrored it stays so.
 pub fn over_part(c: project.Clip, size: project.Size, canvas: project.Size, part: Part, point: (f64, f64)) -> project.Clip { over_area(c, size, canvas, part, Area { point, only: (1.0, 1.0) }) }
 
 /// A box of a picture, as the face in the corner of a stream: its middle and its width and height, in shares.
@@ -124,7 +124,7 @@ pub fn over_area(c: project.Clip, size: project.Size, canvas: project.Size, part
     let out = c.clone()
     let one = picture.fitted(size, canvas) ?? return out
     let b = box_of_part(part, canvas)
-    let quarter = quarter_of(c)
+    let (straight, quarter) = facing(c) ?? (1.0, 0.0)
     // The part as the picture sees it.
     let (width, height) = if quarter == 0.0 { (b.right - b.left, b.bottom - b.top) } else { (b.bottom - b.top, b.right - b.left) }
     let times = std.f64.max(width / (one.width * area.only.0), height / (one.height * area.only.1))
@@ -138,19 +138,29 @@ pub fn over_area(c: project.Clip, size: project.Size, canvas: project.Size, part
     out.params.set("transform.scaleX", .Number(tidied(across)))
     out.params.set("transform.scaleY", .Number(tidied(down)))
     let (far, low) = (x * one.width * across, y * one.height * down)
-    let (right, below) = if quarter == 0.0 { (far, low) } else { (0.0 - quarter * low, quarter * far) }
+    let (right, below) = (straight * far - quarter * low, quarter * far + straight * low)
     out.params.set("transform.positionX", .Number(tidied(middle_x(b) - right)))
     out.params.set("transform.positionY", .Number(tidied(middle_y(b) - below)))
-    if quarter == 0.0 { out.params.set("transform.rotate", .Number(0.0)) }
+    if facing(c).is_none() { out.params.set("transform.rotate", .Number(0.0)) }
     drop_crop(mut out)
     if part != .Whole { set_crop(mut out, Box4 { left: x - wide / 2.0, top: y - tall / 2.0, right: x + wide / 2.0, bottom: y + tall / 2.0 }) }
     out
 }
 
-/// 1 for a clip that is turned by a quarter to the right, -1 to the left, 0 for any other.
-pub fn quarter_of(c: project.Clip) -> f64 {
+/// How a clip is turned that stands straight: (1, 0) as it is, (0, 1) by a quarter to the right, (0, -1) to the left and
+/// (-1, 0) upside down, which are the cosine and the sine. None for one that lies askew.
+pub fn facing(c: project.Clip) -> Option<(f64, f64)> {
     let turn = c.params.number("transform.rotate") ?? 0.0
-    if !picture.is_on_side(turn) { 0.0 } else if turn - 360.0 * std.f64.round(turn / 360.0) > 0.0 { 1.0 } else { -1.0 }
+    let rest = turn - 360.0 * std.f64.round(turn / 360.0)
+    if picture.is_on_side(turn) { return .Some((0.0, if rest > 0.0 { 1.0 } else { -1.0 })) }
+    if !picture.is_upright(turn) { return .None }
+    .Some((if rest.abs() > 90.0 { -1.0 } else { 1.0 }, 0.0))
+}
+
+/// Whether it stands as it was filmed, or lies askew.
+priv fn is_as_filmed(c: project.Clip) -> bool {
+    let (straight, _) = facing(c) ?? return true
+    straight == 1.0
 }
 
 /// What `cover_part` made. `has_gaps`: the clip gets very small on its way, and the part is not covered then.
@@ -162,7 +172,7 @@ pub fn cover_part(c: project.Clip, size: project.Size, canvas: project.Size, par
     let still = timeline.stilled(c)
     if still.animations.any({ a => a.path == "transform.rotate" && moves(a) }) { fail animation.stop(turns_line(c.id)).told("This clip turns by keyframes, which would show a bar. Remove those of Turn first.", "Klip ini berputar dengan keyframe, jadi pinggirnya akan kosong. Hapus keyframe Putar dulu.") }
     if !still.animations.any({ a => is_way(a.path) }) { return Covering { clip: over_part(c, size, canvas, part, point) } }
-    if (part == .Whole || quarter_of(c) != 0.0) && (c.params.number("transform.rotate") ?? 0.0) != 0.0 { fail animation.stop("\"${c.id}\" is turned and has keyframes for its place, which would show a bar. Send place.set with \"turn\":0 first.").told("This clip is turned and moves. Set its turn to 0 first.", "Klip ini miring dan bergerak. Atur putarannya ke 0 dulu.") }
+    if (part == .Whole || !is_as_filmed(c)) && (c.params.number("transform.rotate") ?? 0.0) != 0.0 { fail animation.stop("\"${c.id}\" is turned and has keyframes for its place, which would show a bar. Send place.set with \"turn\":0 first.").told("This clip is turned and moves. Set its turn to 0 first.", "Klip ini miring dan bergerak. Atur putarannya ke 0 dulu.") }
     let one = picture.fitted(size, canvas) ?? return Covering { clip: c.clone() }
     let seen: Vec<picture.Place> = [way_at(still, t) for t in way_times(still)]
     let largest = seen[0]
@@ -288,7 +298,7 @@ pub fn held_part(c: project.Clip, size: project.Size, canvas: project.Size) -> P
 priv fn box_seen(c: project.Clip, size: project.Size, canvas: project.Size) -> Option<Box4> {
     let one = picture.fitted(size, canvas) ?? return .None
     let turn = c.params.number("transform.rotate") ?? 0.0
-    if (turn != 0.0 && quarter_of(c) == 0.0) || c.links.attached.is_some() || picture.box_of(c).is_some() { return .None }
+    if facing(c).is_none() || c.links.attached.is_some() || picture.box_of(c).is_some() { return .None }
     let shows = if crop_of(c) is .Some(i) { overlap(around(one), crop_box(one, c.masks[i].params)) } else { around(one) }
     let at = picture.Place { x: c.params.number("transform.positionX") ?? 0.0, y: c.params.number("transform.positionY") ?? 0.0, turn, scale_x: c.params.number("transform.scaleX") ?? 1.0, scale_y: c.params.number("transform.scaleY") ?? 1.0 }
     .Some(bounds_of(at, Body { width: one.width, height: one.height, whole_width: one.width, whole_height: one.height, shows }))

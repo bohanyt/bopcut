@@ -175,11 +175,6 @@ function turned(op) {
 /** `transform` is about one clip. For several, `place.set` and `place.fill` do the same in as few steps. */
 function ofSeveral(op) {
 	if (op?.do !== "transform" || !Array.isArray(op.clips) || op.clip !== undefined) return [op];
-	// How far one shows through is told by `transform` only, a clip at a time.
-	if (op.opacity !== undefined) {
-		const { clips, ...rest } = op;
-		return clips.map((clip) => ({ ...rest, clip }));
-	}
 	const { fill, ...set } = op;
 	const about = { clips: op.clips, ...(op.scene !== undefined && { scene: op.scene }) };
 	const sets = Object.keys(set).some((key) => !["do", "clips", "scene"].includes(key));

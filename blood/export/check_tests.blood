@@ -242,6 +242,15 @@ test "videos that lie under another one to their end are told, those of a voice 
     later.scenes[0].tracks.overlay[2].clips[0].duration = at(5.0)
     later.scenes[0].tracks.overlay[2].clips.push(move next)
     assert told(later, files).contains("[\"c\",\"b\"]")
+    // One more that comes later still, over both: all of them are named.
+    let third = p.clone()
+    let last = video("a", 3.0, 7.0)
+    last.id = "d"
+    for side in ["X", "Y"] { last.params.set("transform.scale${side}", .Number(3.0)) }
+    let rows: Vec<project.Track> = [project.Track { id: "t-d", name: "d", kind: .Video, clips: [move last] }]
+    for t in p.scenes[0].tracks.overlay { rows.push(t.to_owned()) }
+    third.scenes[0].tracks.overlay = move rows
+    assert told(third, files).contains("[\"a\",\"b\",\"d\"]")
     // A slow end of the upper one shows the lower one again.
     p.scenes[0].tracks.overlay[1].clips[0].params.set("animation.out", .Text("fade"))
     p.scenes[0].tracks.overlay[1].clips[0].params.set("animation.outDuration", .Number(3.0))

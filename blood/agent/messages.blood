@@ -828,7 +828,7 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
     if !(fill is .No) && (shows_words || is_sound(c)) { return feature.refuses("\"fill\" is for a video or an image. Leave it out.") }
     // A quarter turn puts a film right that lay on its side, and it covers the frame, or its part, as it stands then.
     let turn = feature.number(ask, "turn")? ?? 0.0
-    if !(fill is .No) && picture.is_on_side(turn) { c.params.set("transform.rotate", .Number(turn)) }
+    if !(fill is .No) && (picture.is_on_side(turn) || picture.is_upright(turn)) { c.params.set("transform.rotate", .Number(turn)) }
     let area = place.area_in(ask) catch { why => return feature.refuses(why.why) }
     if area is .Some(only) {
         if fill is .No { return feature.refuses("\"area\" is the box of the picture that fills the frame or a half of it. Send \"fill\" too, as {\"fill\":\"bottom\",\"area\":[0.75,0.65,0.23,0.3]}.") }
@@ -842,7 +842,7 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
     if !is_sound(c) {
         for (key, path) in [("scale", "transform.scaleX"), ("scale", "transform.scaleY"), ("x", "transform.positionX"), ("y", "transform.positionY"), ("turn", "transform.rotate")] {
             let x = feature.number(ask, key)? ?? continue
-            if !(fill is .No) && !(key == "turn" && (picture.is_on_side(x) || !(area.is_some() || is_half(fill)))) { return feature.refuses("\"fill\" says where the clip is and how large. Leave \"${key}\" out.") }
+            if !(fill is .No) && !(key == "turn" && (picture.is_on_side(x) || picture.is_upright(x) || !(area.is_some() || is_half(fill)))) { return feature.refuses("\"fill\" says where the clip is and how large. Leave \"${key}\" out.") }
             if key == "scale" && !(x > 0.0 && x <= 100.0) { return feature.refuses("\"scale\" is above 0: 1 is as large as fits in the frame, 0.5 half of that.") }
             c.params.set(path, .Number(x))
         }
@@ -1277,8 +1277,8 @@ priv fn transform(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
         let turned = c.to_owned()
         let to = feature.number(ask, "turn")?
         if to is .Some(turn) { turned.params.set("transform.rotate", .Number(turn)) }
-        let is_askew = if to is .Some(turn) { turn != 0.0 && !picture.is_on_side(turn) } else { false }
-        if is_askew || ["x", "y", "scale"].any({ key => feature.has(ask, key) }) { return feature.refuses("\"fill\" says where the clip is and how large. Leave \"x\", \"y\" and \"scale\" out. \"turn\" is 90, -90 or 0 here.") }
+        let is_askew = if to is .Some(turn) { !picture.is_upright(turn) && !picture.is_on_side(turn) } else { false }
+        if is_askew || ["x", "y", "scale"].any({ key => feature.has(ask, key) }) { return feature.refuses("\"fill\" says where the clip is and how large. Leave \"x\", \"y\" and \"scale\" out. \"turn\" is 90, -90, 180 or 0 here.") }
         let size = file_size(ask)?
         let made = place.cover_part(turned, size, s.canvas ?? p.settings.canvas, half, (0.5, 0.5)) catch { why => return feature.refuses(why.why) }
         let new = made.clip.clone()

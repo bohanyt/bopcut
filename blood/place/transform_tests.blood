@@ -247,6 +247,12 @@ test "a photo covers a half of the frame, and stays there until another part is 
     assert send(mut c, "fill", r#"{"clip":"photo","part":"middle"}"#).starts_with("\"part\" is")
 }
 
+test "how far clips show through is set for several at once" {
+    let c = alone()
+    let _ = send(mut c, "set", r#"{"clips":["photo"],"opacity":0.5}"#)
+    assert near(number(c, "photo", "opacity"), 0.5) && send(mut c, "set", r#"{"clip":"photo","opacity":2}"#).contains("\"opacity\"")
+}
+
 test "several share a frame as a page is read, and leave nothing of it empty" {
     let (tall, wide) = (project.Size { width: 1080.0, height: 1920.0 }, project.Size { width: 1920.0, height: 1080.0 })
     assert part_in_grid(1, 2, tall) == .Some(.Bottom) && part_in_grid(1, 2, wide) == .Some(.Right)
@@ -267,7 +273,7 @@ test "several share a frame as a page is read, and leave nothing of it empty" {
 test "a film turned upright by a quarter fills its part as it stands, and stays upright" {
     let size = project.Size { width: 1600.0, height: 1200.0 }
     let frame = project.Size { width: 1080.0, height: 1920.0 }
-    for turn in [90.0f64, -90.0, 270.0] {
+    for turn in [90.0f64, -90.0, 270.0, 180.0] {
         let c = clip(alone(), "photo")
         c.params.set("transform.rotate", .Number(turn))
         for name in PART_NAMES {

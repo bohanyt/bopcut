@@ -71,7 +71,7 @@ priv fn reshape_track(mut t: project.Track, sizes: Map<str, project.Size>, f: Fr
 priv fn refilled(mut c: project.Clip, size: project.Size, f: Frames) -> bool {
     let (plain_was, plain_one) = (picture.fitted(size, f.old) ?? return false, picture.fitted(size, f.new) ?? return false)
     // As it lies in the frame: a film that was turned by a quarter is as wide as its picture is high.
-    let quarter = place.quarter_of(c)
+    let (straight, quarter) = place.facing(c) ?? return false
     let was = lying(plain_was, quarter)
     let one = lying(plain_one, quarter)
     let sx = c.params.number("transform.scaleX") ?? 1.0
@@ -89,8 +89,8 @@ priv fn refilled(mut c: project.Clip, size: project.Size, f: Frames) -> bool {
     if half {
         // The point of the picture that is in the middle of the part.
         let (far, low) = (mx * f.old.width - x, my * f.old.height - y)
-        let px = 0.5 + (if quarter == 0.0 { far } else { quarter * low }) / (sx * plain_was.width)
-        let py = 0.5 + (if quarter == 0.0 { low } else { 0.0 - quarter * far }) / (sy * plain_was.height)
+        let px = 0.5 + (straight * far + quarter * low) / (sx * plain_was.width)
+        let py = 0.5 + (straight * low - quarter * far) / (sy * plain_was.height)
         // One that shows less than it could, as only the face of a stream, shows all of that in the new part, and
         // what is beside it where the part has another shape.
         let share: (f64, f64) = (across, down)
@@ -125,7 +125,7 @@ priv fn cover_of(one: project.Size, frame: project.Size) -> f64 { std.f64.max(fr
 
 /// Whether the picture, `one` large as it lies there at its usual size, leaves no part of the frame empty. To a pixel.
 priv fn covers(c: project.Clip, one: project.Size, frame: project.Size) -> bool {
-    if (c.params.number("transform.rotate") ?? 0.0) != 0.0 && place.quarter_of(c) == 0.0 { return false }
+    if place.facing(c).is_none() { return false }
     let wide = one.width * std.f64.abs(c.params.number("transform.scaleX") ?? 1.0)
     let tall = one.height * std.f64.abs(c.params.number("transform.scaleY") ?? 1.0)
     let x = std.f64.abs(c.params.number("transform.positionX") ?? 0.0)

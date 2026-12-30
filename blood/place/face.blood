@@ -61,6 +61,9 @@ priv fn face(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         if one.links.attached is .Some(_) { fail animation.stop("\"${id}\" goes with another clip. Send place.detach first.").told("This clip goes along with another one. Let it go first.", "Klip ini ikut klip lain. Lepaskan dulu.") }
         if timeline.stilled(one).animations.any({ a => a.path == "transform.rotate" && moves(a) }) { fail animation.stop(turns_line(id)).told("This clip turns by keyframes, which would show a bar. Remove those of Turn first.", "Klip ini berputar dengan keyframe, jadi pinggirnya akan kosong. Hapus keyframe Putar dulu.") }
     }
+    for id in ids {
+        if !is_as_filmed(known_clip(w, id)) { fail animation.stop("\"${id}\" was turned, and a face is followed only in a film that stands as it was filmed. Keep the face in the frame with place.set and \"x\" or \"y\".").told("A face can't be followed in a clip that was turned. Move the picture by hand.", "Muka di klip yang diputar belum bisa diikuti. Geser gambarnya sendiri.") }
+    }
     let body = need_body(w, c)?
     let size = project.Size { width: body.whole_width, height: body.whole_height }
     let stage = stage_of(c, size, w.canvas)?
@@ -149,8 +152,8 @@ priv fn is_placed_by_hand(c: project.Clip) -> bool {
 
 priv fn stage_of(c: project.Clip, size: project.Size, canvas: project.Size) -> Stage fails { animation.Stop } {
     let one = picture.fitted(size, canvas) ?? size
-    // One that lies on its side has no part of its own here.
-    let part = if quarter_of(c) != 0.0 { Part.Whole } else { held_part(c, size, canvas) }
+    // One that was turned has no part of its own here.
+    let part = if !is_as_filmed(c) { Part.Whole } else { held_part(c, size, canvas) }
     let within = Box4 { left: 0.0, top: 0.0, right: 1.0, bottom: 1.0 }
     let is_camera = false
     if part != .Whole {

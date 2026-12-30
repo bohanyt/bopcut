@@ -55,7 +55,8 @@ priv fn find_covered(s: project.Scene, look: Look, mut out: Vec<Finding>) {
                     let whole = x.end().sub(tempo.Time.seconds(picture.preset_seconds(x, true)))
                     let from = x.start.add(tempo.Time.seconds(picture.preset_seconds(x, false))).max(c.start).max(look.part.from)
                     let to = whole.min(c.end()).min(look.part.to)
-                    if whole < gone || to.sub(from) < tempo.Time.seconds(1.0) || !is_solid(look, x) { continue }
+                    // A soft end of a second or less shows no more of the lower one than a blink.
+                    if whole.add(tempo.Time.seconds(1.0)) < gone || to.sub(from) < tempo.Time.seconds(1.0) || !is_solid(look, x) { continue }
                     let high = field_at_middle(look, x) ?? continue
                     if high.0 > low.0 + 1.0 || high.1 > low.1 + 1.0 || high.2 < low.2 - 1.0 || high.3 < low.3 - 1.0 { continue }
                     let is_first = if over is .Some(now) { from < now.from } else { true }
@@ -66,13 +67,13 @@ priv fn find_covered(s: project.Scene, look: Look, mut out: Vec<Finding>) {
         }
     }
     if found.is_empty() { return }
-    // The lowest first, which is the order they were put in, and of the others those that lie there at the same moment.
+    // The lowest first, which is the order they were put in, and of the others those that lie there at the same time.
     let first = found[found.len() - 1].clone()
     let ids: Vec<str> = []
     let above: Vec<str> = []
     for k in 0..found.len() {
         let x = found[found.len() - 1 - k].clone()
-        if x.from > first.from || x.to <= first.from { continue }
+        if x.from >= first.to || x.to <= first.from { continue }
         ids.push(x.clip.clone())
         if !above.contains(x.by) { above.push(x.by.clone()) }
     }
