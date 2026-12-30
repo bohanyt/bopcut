@@ -92,9 +92,27 @@ priv fn folded(all: Vec<Finding>) -> Vec<str> {
         if alike < 3 { out.push(f.say.clone()); continue }
         if told.contains(f.kind) { continue }
         told.push(f.kind.clone())
-        out.push("${alike} like this, the first: ${f.say}")
+        out.push("${alike} like this, the first: ${f.say}${others(all, f)}")
     }
     out
+}
+
+/// So many of the clips that have the same are named.
+priv const MOST_NAMED: u64 = 12
+
+/// The clips that have the same as `first`, so that nobody has to guess which they are.
+priv fn others(all: Vec<Finding>, first: Finding) -> str {
+    let named: Vec<str> = []
+    let left: u64 = 0
+    for g in all {
+        if g.kind != first.kind || g.clip.is_empty() || g.clip == first.clip { continue }
+        let name = "\"${g.clip}\""
+        if named.contains(name) { continue }
+        if named.len() < MOST_NAMED { named.push(name) } else { left += 1 }
+    }
+    if named.is_empty() { return "" }
+    let more = if left > 0 { " and ${left} more" } else { "" }
+    " The others: ${std.text.join(named, ", ")}${more}."
 }
 
 priv fn measured_in(ask: std.json.DocNode) -> Vec<Measured> fails { Stop } {

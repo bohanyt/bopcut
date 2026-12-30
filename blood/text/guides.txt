@@ -54,7 +54,7 @@ A timer, or numbers that run: {"do":"text.add","count":[15,1],"start":0,"size":2
 Several, each at its time: {"do":"text.add","text":["3","2","1"],"start":[0,1,2],"duration":1}
 Under each other, "size" one for each: {"do":"text.add","text":["CLOSED","on Friday"],"start":[0,1],"end":6,"size":[12,7],"stack":true}, or "stack":"bottom" for the lower half, below a photo.
 == text.style
-The look of all captions, or of one text with "clip". "size" 1 is a 90th of the frame's height, no pixel: captions 4 to 8. "y" is pixels from the middle, above it with a minus; captions without it lie at the bottom. "spoken" is the colour of the word that is said now. For single words that matter: text.mark.
+The look of all captions, or of one text with "clip", of several with "clips":["a","b"]. "size" 1 is a 90th of the frame's height, no pixel: captions 4 to 8. "y" is pixels from the middle, above it with a minus; captions without it lie at the bottom. "spoken" is the colour of the word that is said now. For single words that matter: text.mark.
 {"do":"text.style","style":"Box","spoken":"#ffd60a"}
 {"do":"text.style","clip":"hook","size":9,"color":"#ffffff","outline":"#000000","y":-500}
 More: font (text.styles lists them), bold, case (upper), background, padding (the room in it, 30), radius, glow, shadow, opacity, in, out. false switches one off.

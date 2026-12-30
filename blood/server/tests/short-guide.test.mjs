@@ -490,6 +490,14 @@ for (const [topic, title, names, has] of [
 		assert.ok(down("h-1") < down("h-2") - 80 && down("h-2") < -500, text);
 		assert.ok(down("i") < down("j") - 60 && down("j") < -500, text);
 	}
+	if (topic === "day") {
+		// All the hours at once, and a place for each.
+		const clips = [...text.matchAll(/(\S+) text \S+ "\d\d\.\d\d"/g)].map(([, id]) => id);
+		assert.equal(clips.length, 3, text);
+		const looks = await agents.tool("do", { ops: [{ do: "text.style", clips, color: "#ffd60a" }, { do: "text.style", clips: clips.slice(0, 2), y: [-700] }] });
+		assert.equal(looks.text.split("\n")[0], "1.1 to 1.3 text.style: ok texts=1", looks.text);
+		assert.match(looks.text, /"clips" has 2 and "y" 1: send as many of both/);
+	}
 	if (topic === "quiz") {
 		const wrong = await agents.tool("do", { ops: [{ do: "text.add", text: ["a", "b"], start: [1, 2, 3], duration: 1 }] });
 		assert.match(wrong.text ?? wrong.why, /"start" has 3 times and "text" 2/);

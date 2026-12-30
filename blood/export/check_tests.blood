@@ -482,6 +482,7 @@ test "three alike are one line" {
     let p = film(640.0, 360.0, [video("a", 0.0, 8.0)], move texts, [])
     assert found(p, "{}") == "text-outside 1-2 t0, text-outside 2-3 t1, text-outside 3-4 t2, text-outside 4-5 t3"
     assert told(p, "{}").starts_with("4 like this, the first: The text \"t0\" (Hello there) at 1 s goes outside the frame.") && !told(p, "{}").contains("\n")
+    assert told(p, "{}").ends_with(" The others: \"t1\", \"t2\", \"t3\".")
 }
 
 test "a wide recording in a tall frame, and an icon as large as the frame" {

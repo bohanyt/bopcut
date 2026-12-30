@@ -135,6 +135,7 @@ function eachTime(op) {
 		const each = eachTime({ ...rest, start: Array.isArray(op.start) ? op.start : op.text.map(() => op.start ?? 0) });
 		return /bottom/i.test(op.corner) ? each.reverse() : each;
 	}
+	if (op?.do === "text.style" && (Array.isArray(op.clips) || Array.isArray(op.clip))) return ofEach(op);
 	if (Array.isArray(op?.clips) && op.start === undefined && LABELS.has(op.do) && Array.isArray(op[LABELS.get(op.do)])) return overClips(op);
 	if (op?.grid === true && SHARES.test(op.do)) return inGrid(op);
 	if ((op?.stack === true || op?.stack === "top" || op?.stack === "bottom") && Array.isArray(op.text) && op.text.length) {
@@ -157,6 +158,14 @@ function eachTime(op) {
 	// Texts of one list look alike: without a size each would be as large as its own words allow.
 	const alike = /^text\.(?:add|title)$/.test(op.do) && lists.includes("text") && op.size === undefined && op.stack === undefined && op.text.every((one) => typeof one === "string") && new Set(op.text).size > 1 ? { alike: op.text } : {};
 	return op.start.map((start, i) => ({ ...op, ...alike, start, ...Object.fromEntries(lists.map((key) => [key, op[key][i]])), ...(typeof op.id === "string" && { id: `${op.id}-${i + 1}` }) }));
+}
+/** `text.style` is about one text. For several it is one for each, and a list of sizes, places or colors goes with them. */
+function ofEach(op) {
+	const { clip, clips = clip, ...rest } = op;
+	const lists = ["x", "y", "size", "color"].filter((key) => Array.isArray(op[key]));
+	const other = lists.find((key) => op[key].length !== clips.length);
+	if (other || !clips.length) return [{ do: op.do, [REFUSED]: other ? `"clips" has ${clips.length} and "${other}" ${op[other].length}: send as many of both, or one "${other}" for all.` : '"clips" is empty: name the texts, as read tells them.' }];
+	return clips.map((one, i) => ({ ...rest, clip: one, ...Object.fromEntries(lists.map((key) => [key, op[key][i]])) }));
 }
 /** Texts that may come as a list with the clips they belong to, and where that list is. */
 const LABELS = new Map([["text.template", "fields"], ["text.title", "text"], ["text.add", "text"]]);
