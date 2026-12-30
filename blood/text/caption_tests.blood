@@ -145,6 +145,11 @@ test "refusals of captions say what to send" {
     // The id of a clip does for its file as well.
     let named = tall()
     assert send_with(mut named, "caption", r#"{"media":"take"}"#, TALK).starts_with("ok {\"captions\":")
+    let unlit = tall()
+    let none = send_with(mut unlit, "caption", r#"{"clip":"take","spoken":false}"#, TALK)
+    assert none.starts_with("ok ") && !none.contains("spoken")
+    let lit = tall()
+    assert send_with(mut lit, "caption", r##"{"clip":"take","spoken":"#ffd60a"}"##, TALK).contains("\"spoken\":\"#ffd60a\"")
     assert send_with(mut c, "caption", r#"{"media":"other"}"#, TALK).starts_with("No clip here plays the file \"other\". Send \"clip\" with one of: take")
     assert send_with(mut c, "caption", r#"{"clip":"take","track":"main"}"#, TALK).starts_with("The track \"main\" is for video, not for texts.")
     assert send_with(mut c, "caption", r#"{"timeline":true}"#, TALK).starts_with("ok")

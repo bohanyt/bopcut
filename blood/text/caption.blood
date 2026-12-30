@@ -219,7 +219,8 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     v.text("track", name)
     if !asked.name.is_empty() { v.text("style", asked.name) }
     if field_text(ask, "color")? is .Some(color) { v.text("color", color) }
-    if field_text(ask, "spoken")? is .Some(color) { v.text("spoken", color) }
+    // Also false may stand there: none is lit.
+    if ask.get("spoken") is .Some(value) { if value.as_str() is .Some(color) { v.text("spoken", color.clone()) } }
     v.number("from", cues[0].from)
     v.number("to", cues[cues.len() - 1].to)
     if gone.len() > cues.len() { v.text("replaced", "${gone.len()} captions. For those of some seconds only, send \"said\" with it, as {\"said\":[[1.2,3.4]]}") }

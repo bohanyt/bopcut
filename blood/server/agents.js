@@ -2835,7 +2835,7 @@ export class Agents {
 	/** The clips that `place` made of several parts under one name: "bg-1", "bg-2" and so on for "bg", in that order. */
 	#partsNamed(seat, scene, name) {
 		const { scenes = [], currentSceneId } = JSON.parse(decoder.decode(seat.host.save().text));
-		const { overlay = [], main, audio = [] } = scenes.find(({ id }) => id === (scene ?? currentSceneId))?.tracks ?? {};
+		const { overlay = [], main, audio = [] } = scenes.find((one) => one.id === (scene ?? currentSceneId) || one.name === scene)?.tracks ?? {};
 		const number = (id) => (id.startsWith(`${name}-`) && /^[1-9]\d*$/.test(id.slice(name.length + 1)) ? Number(id.slice(name.length + 1)) : 0);
 		const ids = [main, ...overlay, ...audio].flatMap((track) => track?.elements?.map(({ id }) => id) ?? []);
 		return ids.filter(number).sort((a, b) => number(a) - number(b));
