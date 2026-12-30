@@ -285,7 +285,7 @@ priv fn not_placed(ask: std.json.DocNode, p: project.Project) -> str {
 
 /// A clip in a line: its id, its kind, when it plays, and what it shows.
 priv fn span(c: project.Clip) -> str {
-    let words = c.params.text("content") ?? ""
+    let words = first_words(c)
     let what = if is_text(c) { " \"${told_words(words)}\"" } else if c.media() is .Some(media) { " of ${media}" } else if c.content is .Effect { effect } { " ${effect} on all below" } else { inside_of(c) }
     let from = if timeline.is_backwards(c) { " backwards from ${sec(timeline.file_time(c, c.start))}" } else if c.trim_start == tempo.Time.ZERO { "" } else { " from ${sec(c.trim_start)}" }
     let pace = pace_of(c)
@@ -388,6 +388,21 @@ priv fn usual_line(kind: str) -> f64 {
 priv fn behind_of(p: project.Project) -> str {
     let color = p.settings.background.text("color") ?? return ""
     if color.is_empty() || color == "#000000" || color == "transparent" { "" } else { ", ${color} behind" }
+}
+
+/// What a text says when it starts: a part of one that changes has the keys of what came before it.
+priv fn first_words(c: project.Clip) -> str {
+    let out = (c.params.text("content") ?? "").clone()
+    for a in c.animations {
+        if a.path != "content" { continue }
+        if a.channels is .One(channel) {
+            for i in 0..channel.keys.len() {
+                if i > 0 && channel.keys[i].time > tempo.Time.ZERO { break }
+                if channel.keys[i].value is .Text(words) { out = words.clone() }
+            }
+        }
+    }
+    out
 }
 
 /// What a text says after its first words, by its keyframes: `"4 - 2" from 5.5`, in seconds of the timeline. Of many, as

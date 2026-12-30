@@ -13,9 +13,10 @@ priv fn is_buried(s: project.Scene, from: tempo.Time, to: tempo.Time) -> bool {
     false
 }
 
-/// Numbers that count: `"count":[15,1]` shows one a second. With `"seconds"` all of them pass in that time. `"text"` may
-/// have words around the number, which stands where `{n}` is.
-priv struct Count { from: f64, to: f64, words: str, times: Vec<(f64, f64)> }
+/// Numbers that count: `"count":[15,1]` shows one a second. With `"seconds"` all of them pass in that time, each as long
+/// as the others, so that the last one shows too. `"text"` may have words around the number, which stands where `{n}` is.
+/// `whole` is how long they take.
+priv struct Count { from: f64, to: f64, words: str, times: Vec<(f64, f64)>, whole: f64 }
 
 /// The most numbers a count shows, and how many of them in a second where they run.
 priv const MOST_COUNTED: f64 = 600.0
@@ -41,19 +42,18 @@ priv fn count_in(ask: std.json.DocNode) -> Option<Count> fails { Stop } {
     if words.trim().is_empty() { words = "{n}" }
     if !words.contains("{n}") { fail stop("In \"text\" write {n} where the number of \"count\" goes, as \"{n} people\", or leave \"text\" out.") }
     let all = std.f64.abs(to - from) + 1.0
+    let whole = all
     let times: Vec<(f64, f64)> = []
     if field_number(ask, "seconds")? is .Some(long) {
         if !(long > 0.0 && long <= 3600.0) { fail stop("\"seconds\" is how long the count takes, above 0, as {\"count\":[0,250],\"seconds\":2}.") }
-        let shown = std.f64.clamp(std.f64.floor(long * COUNTED_A_SECOND) + 1.0, 2.0, std.f64.min(all, MOST_COUNTED))
-        for i in 0..shown.to_u64() {
-            let part = i.to_f64() / (shown - 1.0)
-            times.push((long * part, std.f64.round(from + (to - from) * part)))
-        }
+        whole = long
+        let shown = std.f64.clamp(std.f64.floor(long * COUNTED_A_SECOND), 2.0, std.f64.min(all, MOST_COUNTED))
+        for i in 0..shown.to_u64() { times.push((long * i.to_f64() / shown, std.f64.round(from + (to - from) * i.to_f64() / (shown - 1.0)))) }
     } else {
         if all > MOST_COUNTED { fail stop("That is ${num(all)} s, a number each second. Send \"seconds\" with how long the count takes, as \"seconds\":2.") }
         for i in 0..all.to_u64() { times.push((i.to_f64(), if to > from { from + i.to_f64() } else { from - i.to_f64() })) }
     }
-    .Some(Count { from, to, words, times })
+    .Some(Count { from, to, words, times, whole })
 }
 
 /// The words of a count with this number in them.
@@ -68,7 +68,8 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
     let words = if count is .Some(n) { counted(n, n.from) } else if feature.has(ask, "text") { field_text(ask, "text")? ?? "" } else { std.text.from_utf8_lossy(body) }
     if words.trim().is_empty() { fail stop("Send \"text\" with the words to show, as {\"text\":\"WAIT FOR IT\",\"start\":0,\"duration\":2}.") }
     let start = time_of(ask, "start")? ?? tempo.Time.ZERO
-    let usual_time = if count is .Some(n) { n.times[n.times.len() - 1].0 + 1.0 } else { 3.0 }
+    // Numbers that ran stay for a second where they end.
+    let usual_time = if count is .Some(n) { n.whole + if feature.has(ask, "seconds") { 1.0 } else { 0.0 } } else { 3.0 }
     let duration = time_of(ask, "duration")? ?? tempo.Time.seconds(usual_time)
     if start < tempo.Time.ZERO { fail stop("\"start\" can't be below 0.") }
     if duration <= tempo.Time.ZERO { fail stop("\"duration\" has to be above 0, in seconds, as {\"duration\":2}.") }
@@ -94,7 +95,7 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
         for x in n.times {
             let time = tempo.Time.seconds(x.0)
             if time >= duration {
-                late = tempo.Time.seconds(n.times[n.times.len() - 1].0 + 1.0)
+                late = tempo.Time.seconds(n.whole)
                 break
             }
             channel.keys.push(project.Keyframe { id: "${id}:content:${time.ticks}", time, value: .Text(counted(n, x.1)) })
@@ -146,7 +147,7 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
     let v = feature.Values.new()
     v.text("clip", std.text.join(timeline.new_clips(edits), ","))
     if !asked.name.is_empty() { v.text("style", asked.name) }
-    if count is .Some(n) { v.text("count", if late > tempo.Time.ZERO { "it stops before ${num(n.to)}: that takes ${sec(late)} s, and this shows ${sec(duration)} s" } else { "${num(n.from)} to ${num(n.to)} in ${num(n.times[n.times.len() - 1].0 + if feature.has(ask, "seconds") { 0.0 } else { 1.0 })} s" }) }
+    if count is .Some(n) { v.text("count", if late > tempo.Time.ZERO { "it stops before ${num(n.to)}: that takes ${sec(late)} s, and this shows ${sec(duration)} s" } else { "${num(n.from)} to ${num(n.to)} in ${num(n.whole)} s" }) }
     tell_font(ask, mut v, look)?
     tell_size(ask, p, mut v, look)
     if (corner.is_some() || cell.is_some()) && !feature.has(ask, "size") { v.number("size", c_size) }

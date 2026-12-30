@@ -497,6 +497,9 @@ for (const [topic, title, names, has] of [
 		assert.match(after, /timer-1 text 30-45 "15", "14" from 31, "13" from 32, and so on, "1" from 44/);
 		assert.match(after, /timer-2 text 47-62 /);
 		assert.match(after, /small text 30-45 "15".* x -475 /);
+		// The second half of one begins with the number it shows.
+		assert.equal((await agents.tool("do", { ops: [{ do: "split", clip: "timer-2", at: 52 }] })).ok, true);
+		assert.match((await agents.tool("read")).text, /text 52-62 "10", "9" from 53, /);
 	}
 	if (topic !== "shorts") return;
 	// The first cut is not the open one: which one has the clip is said, and how to get there.

@@ -243,26 +243,45 @@ priv fn are_at(all: Vec<str>, at: u64, keys: Vec<str>) -> bool {
     true
 }
 
-/// Writes what was heard wrong as it should be, in the text and in the words with their times. Signs around it stay.
-/// Words that become one share their time. Answers how many it found.
-priv fn fix_all(mut c: project.Clip, fixes: Vec<Fix>) -> u64 {
+/// These lines with the fixes in them, and how many there were.
+priv fn fixed_lines(text: str, fixes: Vec<Fix>) -> (str, u64) {
     let lines: Vec<str> = []
     let count: u64 = 0
-    for line in std.text.split(words_text(c), "\n") {
+    for line in std.text.split(text, "\n") {
         let parts = std.text.split_whitespace(line)
         let plain = [project.Word { text: x.clone(), start: 0.0, end: 0.0 } for x in parts]
         let (fixed, n) = with_fixes(plain, fixes)
         count += n
         lines.push(if n == 0 { line.clone() } else { joined(fixed) })
     }
+    (std.text.join(lines, "\n"), count)
+}
+
+/// Writes what was heard wrong as it should be, in the text and in the words with their times, and in what it changes to. Signs around it stay.
+/// Words that become one share their time. Answers how many it found.
+priv fn fix_all(mut c: project.Clip, fixes: Vec<Fix>) -> u64 {
+    let (text, count) = fixed_lines(words_text(c), fixes)
     if c.content is .Text(.Some(caption)) {
         let (fixed, n) = with_fixes(words_in(caption), fixes)
         // Over a line break it is one thing in the words, and two in the lines.
-        if n > count { lines = [joined(fixed)] }
+        if n > count { text = joined(fixed) }
         count = std.num.max(count, n)
         if n > 0 { c.content = .Text(.Some(caption_of(fixed))) }
     }
-    if count > 0 { c.params.set("content", .Text(std.text.join(lines, "\n"))) }
+    if count > 0 { c.params.set("content", .Text(text.clone())) }
+    for a in mut c.animations {
+        if a.path != "content" { continue }
+        let .One(channel) = a.channels else { continue }
+        let new = channel.clone()
+        for k in mut new.keys {
+            let .Text(words) = k.value else { continue }
+            let (fixed, n) = fixed_lines(words, fixes)
+            if n == 0 { continue }
+            count = std.num.max(count, n)
+            k.value = .Text(fixed)
+        }
+        a.channels = .One(move new)
+    }
     count
 }
 

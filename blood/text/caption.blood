@@ -660,6 +660,10 @@ priv fn caption_edits(s: project.Scene, old: project.Clip, new: project.Clip) ->
         out.push(project.Edit.set_param(s.id, old.id, "content", .Some(.Text(words_text(new)))))
         if old.name == short(words_text(old)) { out.push(project.Edit.set_clip(s.id, old.id, .Name(short(words_text(new))))) }
     }
+    for a in new.animations {
+        let .One(channel) = a.channels else { continue }
+        if a.path == "content" && !old.animations.any({ x => x.path == "content" && x.channels is .One(own) && own == channel }) { out.push(project.Edit.set_clip(s.id, old.id, .Animation(project.AnimationChange { path: "content", channels: .Some(.One(channel.clone())) }))) }
+    }
     if new.params.number(DOWN) is .Some(y) { if old.params.number(DOWN) != .Some(y) { out.push(project.Edit.set_param(s.id, old.id, DOWN, .Some(.Number(y)))) } }
     if !same_words(old, new) { out.push(project.Edit.set_clip(s.id, old.id, .Content(new.content.clone()))) }
     if new.start != old.start { out.push(project.Edit.set_clip(s.id, old.id, .Start(new.start))) }

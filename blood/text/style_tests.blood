@@ -232,7 +232,12 @@ test "a count is one text that says another number each second, or runs" {
     assert send(mut c, "add", r#"{"count":[15,1],"id":"short","start":10,"duration":2}"#).contains("it stops before 1: that takes 15 s, and this shows 2 s")
     assert counts_of(c.project, "short") == "0 15, 1 14"
     assert send(mut c, "add", r#"{"text":"{n} people","count":[0,1000],"seconds":0.2,"id":"fans","start":20,"duration":3}"#).contains(r#""count":"0 to 1000 in 0.2 s""#)
-    assert counts_of(c.project, "fans") == "0 0 people, 0.067 333 people, 0.133 667 people, 0.2 1000 people"
+    assert counts_of(c.project, "fans") == "0 0 people, 0.067 500 people, 0.133 1000 people"
+    // A word around the number is put right in all of them.
+    assert send(mut c, "fix", r#"{"heard":"people","written":"fans"}"#).contains("\"fixed\":1") && counts_of(c.project, "fans") == "0 0 fans, 0.067 500 fans, 0.133 1000 fans"
+    // The last number shows when the text is as long as the count.
+    let _ = send(mut c, "add", r#"{"count":[3,1],"seconds":3,"duration":3,"id":"even","start":30}"#)
+    assert counts_of(c.project, "even") == "0 3, 1 2, 2 1"
     assert send(mut c, "add", r#"{"count":15}"#).starts_with("Send \"count\" with the first and the last")
     assert send(mut c, "add", r#"{"count":[0,5000]}"#).starts_with("That is 5001 s, a number each second.")
     assert send(mut c, "add", r#"{"count":[0,5],"text":"people"}"#).starts_with("In \"text\" write {n}")
