@@ -80,6 +80,10 @@ test "a photo fills the frame around a point" {
     assert near(x, 0.0) && near(y, -230.4)
     assert said.contains(r#""zoom":[{"clip":"photo","from":0,"seconds":5,"amount":120,"x":68,"y":38}]"#)
     assert send(mut c, "fill", r#"{"clip":"photo","point":[1,0.38]}"#).contains("too near the edge")
+    // In a square box a quarter of its width is cut away, and a zoom works on the box.
+    let boxed = with_params("photo", [("box.shape", 1.0)])
+    let _ = send(mut boxed, "crop", r#"{"clip":"photo","fit":"cover"}"#)
+    assert send(mut boxed, "fill", r#"{"clip":"photo","point":[0.68,0.38]}"#).contains(r#""amount":120,"x":74,"y":38}]"#)
 }
 
 test "no corner of the frame is bare, however the photo lies" {

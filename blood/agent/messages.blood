@@ -341,7 +341,7 @@ priv fn later_words(c: project.Clip) -> Vec<str> {
         if a.path != "content" { continue }
         if a.channels is .One(channel) {
             for k in channel.keys {
-                if k.time <= tempo.Time.ZERO || out.len() >= 12 { continue }
+                if k.time <= tempo.Time.ZERO || k.time >= c.duration || out.len() >= 12 { continue }
                 if k.value is .Text(words) { out.push("\"${short(words)}\" from ${sec(c.start.add(k.time))}") }
             }
         }

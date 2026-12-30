@@ -59,7 +59,7 @@ priv fn with_take() -> project.Client {
 }
 
 test "words that change are told with their times" {
-    let keys = [project.Keyframe { id: "k0", time: tempo.Time.ZERO, value: .Text("3 - 2") }, project.Keyframe { id: "k1", time: tempo.Time.seconds(5.5), value: .Text("4 - 2") }]
+    let keys: Vec<project.Keyframe> = [project.Keyframe { id: "k0", time: tempo.Time.ZERO, value: .Text("3 - 2") }, project.Keyframe { id: "k1", time: tempo.Time.seconds(5.5), value: .Text("4 - 2") }, project.Keyframe { id: "k2", time: tempo.Time.seconds(12.0), value: .Text("5 - 2") }]
     let c = project.Clip { id: "score", content: .Text(.None), start: tempo.Time.seconds(1.0), duration: tempo.Time.seconds(10.0) }
     c.params.set("content", .Text("3 - 2"))
     c.animations.push(project.Animation { path: "content", channels: .One(project.Channel { keys }) })
