@@ -83,7 +83,9 @@ test("an agent sees files of the project and of opened folders, and a folder is 
 		await agents.close();
 		await rooms.close();
 	});
-	await agents.tool("do", { ops: [{ do: "new", name: "Looks" }, { do: "media.add", path: "red.png" }] });
+	// A file can be looked at in the list that brings it in, by its name or the id it gets.
+	const first = await agents.tool("do", { ops: [{ do: "new", name: "Looks" }, { do: "media.add", path: "red.png" }, { do: "media.look", of: ["red.png", "red"] }] });
+	assert.match(first.text, /3 media\.look: ok shown=2/);
 	const { result } = await mcp(agents)({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "do", arguments: { ops: [{ do: "media.look", of: ["red", { path: "art" }, { path: "red.png", area: [0, 0, 0.5, 1] }, "nothing"] }] } } });
 	const [words, picture] = result.content;
 	assert.equal(result.isError, false, words.text);

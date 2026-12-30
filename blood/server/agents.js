@@ -246,6 +246,8 @@ function spread(sent) {
 	});
 	return { ops, names };
 }
+/** A name as it is compared with what somebody makes of it: "Take 1.mp4" and "take-1-mp4". */
+const alike = (name) => String(name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-");
 /** Fields the server or the page fills in, which nobody is told to send. */
 const FILLED = new Set("over person files kept now needs lang things measured".split(" "));
 /** Why an operation can't be run as it was sent: it has a field that nobody reads, and would be done without it. */
@@ -1159,7 +1161,7 @@ export class Agents {
 		const until = Date.now() + (shows ? Math.min(this.patience, FOR_PAGE) : this.patience);
 		try {
 			for (const op of asked) {
-				const ready = await this.#prepare(seat, project, op, until);
+				const ready = await this.#prepare(seat, project, op, until, ops);
 				// What comes after a file that is not there yet is not run, so nothing more is fetched for it.
 				ops.push(one ? await this.#withTemplate(seat, project, ready) : ready);
 				if (ready?.[REFUSED]) break;
@@ -1804,14 +1806,14 @@ export class Agents {
 	 * again (`media.found`) is looked for in the opened folders, read by ffprobe and, with `"copy"`,
 	 * copied into the project's own folder. The path the module gets is where the file really is.
 	 */
-	async #prepare(seat, project, op, until) {
+	async #prepare(seat, project, op, until, before = []) {
 		const name = typeof op?.do === "string" ? op.do.replaceAll("-", "_") : "";
 		if (name === "media.fetch" || name === "media.link" || name === "media.chat" || (name === "media.said" && op.url !== undefined)) return this.#linked(seat, project, name, op, until);
 		if (!name) return op;
 		if (name === "habits.gather" || name === "habits.take_over") return { do: name, [REFUSED]: "Only the server does that. habits.list shows what is known." };
 		if (name === "media.full") return { do: name, [REFUSED]: "Only the server does that. Send media.fetch with the same \"url\" for the full version." };
 		if (name === "media.renew") return this.#newer(seat, project, op);
-		if (name !== "media.add" && name !== "media.found") return this.#sought(seat, project, name, op, until);
+		if (name !== "media.add" && name !== "media.found") return this.#sought(seat, project, name, op, until, before);
 		let may = null;
 		try {
 			// Where a file was fetched from is the server's to say.
@@ -2006,7 +2008,7 @@ export class Agents {
 	}
 
 	/** An operation with what its package wants that takes time: sounds by name, one from its source, where recordings belong. */
-	async #sought(seat, project, name, op, until) {
+	async #sought(seat, project, name, op, until, before = []) {
 		const full = name.includes(".") ? name : `agent.${name}`;
 		const things = this.wants.of(full);
 		const text = (value) => typeof value === "string" && value.trim() !== "";
@@ -2035,7 +2037,7 @@ export class Agents {
 				out.fetched = await this.#inTime(`fetch ${project} sound ${JSON.stringify([kind, op.source, op.ref])}`, until, (how) => this.#soundOf(project, kind, op.source, op.ref, how));
 			}
 			if (things.has("look")) {
-				const { items, skipped } = await wantedIn(op.of, (one) => this.#toSee(project, one), op);
+				const { items, skipped } = await wantedIn(op.of, (one) => this.#toSee(project, one, before), op);
 				const seen = items.length ? await lookAt(items, { grid: op.grid === true }) : { image: null, shown: [], skipped: [] };
 				if (!seen) throw new Refusal("call", "The server can't look at files: FFmpeg is not installed.");
 				out.look = { shown: seen.shown, skipped: [...skipped, ...seen.skipped] };
@@ -2056,14 +2058,18 @@ export class Agents {
 		return Object.keys(out).length ? { ...op, [OUTSIDE]: out } : op;
 	}
 
-	/** Where a file is that is to be looked at: one of the project, or one in an opened folder. */
-	async #toSee(project, { media, path }) {
+	/** Where a file is that is to be looked at: one of the project, one that the list adds `before`, or one in an opened folder. */
+	async #toSee(project, { media, path }, before) {
 		if (typeof media !== "string") return { name: basename(path), path: await this.files.find(project, path) };
 		const wanted = this.#idOf(project, media);
-		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === wanted);
+		const isMeant = (one) => one.id === media || [one.name, one.id === undefined && String(one.name).replace(/\.\w+$/, "")].some((name) => name && alike(name) === alike(basename(media)));
+		const file =
+			(this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === wanted) ??
+			// Nothing of the list has run yet: a file that comes with it is known by what was read of it.
+			before.find((one) => one?.do === "media.add" && !one[REFUSED] && typeof one.path === "string" && isMeant({ ...one, name: one.name ?? basename(one.path) }));
 		if (!file) throw new Refusal("call", "There is no such file in the project: media.list shows them.");
 		if (file.kind !== "video" && file.kind !== "image") throw new Refusal("call", "It is no picture and no video.");
-		return { name: file.name, path: await this.files.find(project, file.path) };
+		return { name: file.name ?? basename(file.path), path: await this.files.find(project, file.path) };
 	}
 
 	/** Brings a sound into the project's files. Answers what the package is told of it. */
