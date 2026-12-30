@@ -273,6 +273,39 @@ test "a title on another text, also on one of a template, and the same words twi
     assert found(q, "{}") == "nothing"
 }
 
+/// A file of 400 by 400 as large as this share of the frame, with its middle here.
+priv fn small(id: str, scale: f64, x: f64, y: f64) -> project.Clip {
+    let c = image(id, 0.0, 6.0)
+    c.params.set("transform.scaleX", .Number(scale))
+    c.params.set("transform.scaleY", .Number(scale))
+    c.params.set("transform.positionX", .Number(x))
+    c.params.set("transform.positionY", .Number(y))
+    c
+}
+
+/// The project with a picture on a track above the texts, or below them.
+priv fn with_picture(p: project.Project, move c: project.Clip, is_above: bool) -> project.Project {
+    let out = p.clone()
+    let t = project.Track { id: "t-logo", kind: .Video, name: "Logo", clips: [move c] }
+    if is_above { out.scenes[0].tracks.overlay.insert(0, move t) catch { NotFound => {} } } else { out.scenes[0].tracks.overlay.push(move t) }
+    out
+}
+
+test "a small picture on a text, and the corner that is free" {
+    let line = r#"{"media":[{"id":"m-logo","name":"logo.png","width":400,"height":400}]}"#
+    // The title is about 180 by 29 in the middle at the top.
+    let p = film(640.0, 360.0, [video("v", 0.0, 6.0)], [words("title", "Hello there you", 1.0, 3.0, -160.0, -120.0)], [])
+    let over = with_picture(p, small("logo", 0.2, -240.0, -120.0), true)
+    assert found(over, line) == "picture-on-text 1-4 logo"
+    assert told(over, line) == "The picture \"logo\" and the text \"title\" (Hello there you) lie on each other from 1 to 4 s. Send {\"do\":\"place.align\",\"clip\":\"logo\",\"to\":[\"right\",\"top\"],\"within\":\"safe\"}."
+    // Away from it, as large as the frame lets it, or as a plate that the text is written on.
+    assert found(with_picture(p, small("logo", 0.2, 240.0, -120.0), true), line) == "nothing"
+    assert found(with_picture(p, small("logo", 1.0, -160.0, -120.0), true), line) == "nothing"
+    assert found(with_picture(p, small("logo", 0.6, -160.0, -100.0), false), line) == "nothing"
+    // The same plate in front of the text hides it.
+    assert found(with_picture(p, small("logo", 0.6, -160.0, -100.0), true), line) == "picture-on-text 1-4 logo"
+}
+
 test "three alike are one line" {
     let texts = [words("t${i}", "Hello there", 1.0 + i.to_f64(), 1.0, 700.0, 0.0) for i in 0..4u64]
     let p = film(640.0, 360.0, [video("a", 0.0, 8.0)], move texts, [])

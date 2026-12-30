@@ -29,6 +29,9 @@ test "words are struck out, as an old price is" {
     let c = tall()
     let _ = send(mut c, "add", r#"{"text":"$25","id":"a","strike":true}"#)
     assert setting(c.project, "a", "textDecoration") == "\"line-through\""
+    assert send(mut c, "style", r#"{"clip":"a","strike":true}"#).contains("\"strike\":true")
+    assert send(mut c, "style", r#"{"clip":"a","text":"$19"}"#).contains("text.fix")
+    assert send(mut c, "style", r#"{"clip":"a","y":"bottom"}"#).starts_with("\"y\" is a number of pixels from the middle of the frame, above it")
     let _ = send(mut c, "style", r#"{"clip":"a","strike":false}"#)
     assert setting(c.project, "a", "textDecoration") == "\"none\""
 }

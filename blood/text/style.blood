@@ -217,7 +217,7 @@ priv fn values_now(s: project.Scene, id: str) -> str {
     let x = c.params.number("transform.positionX") ?? 0.0
     let y = c.params.number(DOWN) ?? 0.0
     let style = if c.params.text(WORN) is .Some(name) { ", \"style\":${feature.quoted(name)}" } else { "" }
-    "\"$id\" has \"size\":${num(c.params.number("fontSize") ?? 15.0)}, \"x\":${num(x)}, \"y\":${num(y)}, \"color\":${feature.quoted(c.params.text("color") ?? "#ffffff")}${style}."
+    "\"$id\" has \"size\":${num(c.params.number("fontSize") ?? 15.0)}, \"x\":${num(x)}, \"y\":${num(y)}, \"color\":${feature.quoted(c.params.text("color") ?? "#ffffff")}${if c.params.text("textDecoration") == .Some("line-through") { ", \"strike\":true" } else { "" }}${style}."
 }
 
 /// The edits that put `look` on these texts: with `whole` in place of the look they have.

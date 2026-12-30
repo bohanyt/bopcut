@@ -156,6 +156,7 @@ priv fn check_names(ask: std.json.DocNode, known: str, looks: bool) fails { Stop
     while fields.next(ask) is .Some(x) {
         let key = x.key_str()
         if names.contains(key) || EVERYWHERE.any({ n => n == key }) || (looks && LOOK_NAMES.any({ n => n == key })) { continue }
+        if key == "text" && looks && !names.contains("words") { fail stop("\"text\" is no part of a look. Other words for a text: {\"do\":\"text.fix\",\"clip\":\"hook\",\"text\":\"LOOK AT THIS\"}.") }
         let more = if looks { ", or of the look: ${std.text.join([n.clone() for n in LOOK_NAMES], ", ")}" } else { "" }
         fail stop("\"${key}\" means nothing here. Send one of: ${std.text.join(names, ", ")}${more}.")
     }

@@ -735,7 +735,7 @@ priv fn place_music(ask: std.json.DocNode, mut m: Making, story: Story, music: M
     if f.length > 0.0 && f.length - music.from < LEAST_SONG { fail no("${NOTHING_PLACED} Music: \"${f.id}\" is ${num(f.length)} s long. Send a smaller \"from\".") }
     let gain = MUSIC_GUESS
     if story.level { gain = gain_for(ask, sounds, "music", MUSIC_LEVEL) ?? MUSIC_GUESS }
-    if music.volume is .Some(x) { gain = x }
+    if music.volume is .Some(x) { gain = x } else if music.louder <= -12.0 { notes.push("The music plays ${num(0.0 - music.louder)} dB below what is usual under a voice, so it is hardly heard. \"louder\" counts from there: 0 is quiet already, -4 a little quieter.") }
     gain = std.f64.round(std.f64.clamp(gain + music.louder, -60.0, 20.0) * 100.0) / 100.0
     let quiet: Vec<str> = []
     for i in 0..placed.len() { if !music.goes_on && story.parts[i].clip.is_some() && !placed[i].clips.is_empty() { quiet.push("${i + 1}") } }

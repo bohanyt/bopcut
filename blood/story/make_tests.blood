@@ -41,6 +41,14 @@ test "who speaks in a video is seen where nothing else is, in time with the voic
     assert send(mut d, r#""voice":"me","captions":false,"parts":[{"say":"today we cook","show":{"file":"me","from":30}}]"#).starts_with("ok ") && seen(d.project).contains("me@30")
 }
 
+test "music that is hardly heard is told" {
+    let quiet = HEIST.replace("\"music\":\"calm.mp3\"", "\"music\":{\"file\":\"calm\",\"louder\":-20}")
+    let c = empty()
+    assert send(mut c, quiet).contains("The music plays 20 dB below what is usual under a voice, so it is hardly heard.")
+    let d = empty()
+    assert !send(mut d, quiet.replace("-20", "-6")).contains("hardly heard")
+}
+
 test "the captions of a story in a look of their own" {
     let c = empty()
     assert send(mut c, r#""voice":"me","style":{"size":4,"y":440},"parts":[{"say":"today we cook"}]"#).starts_with("ok ")
@@ -260,7 +268,7 @@ test "a real clip does not cut a word, and says which seconds it plays" {
 test "everything wrong is told at once, and nothing is placed" {
     let c = empty()
     let wrong = send(mut c, r#""voice":"vo","music":"map","parts":[{"say":"They planned it for weeks","show":["map",{"file":"dragon","when":"months"},"phone"]},{"clip":"quiet","from":40},{"say":"The moon is made of cheese"},{"speak":"x"}]"#)
-    assert wrong.starts_with("Nothing of the story was placed. Music: \"map\" is of the kind \"image\", and here goes one of the kind audio or video. Part 1: There is no file \"dragon\". Send one of: map, phone, meeting, quiet. Or bring it in with media.add first. Part 1: \"when\":\"months\" is not in this line, which says \"They planned it for weeks\". Send words of it. Part 2: \"from\" and \"to\" are where the clip begins and ends in its file, in seconds, as \"from\":52.3,\"to\":55. Part 4: A part has either \"say\", the line of the narrator, or \"clip\", a video that plays with its own sound.")
+    assert wrong.starts_with("Nothing of the story was placed. Music: \"map\" is of the kind \"image\", and here goes one of the kind audio or video. Part 1: There is no file \"dragon\". Send one of: map, phone, meeting, quiet, me. Or bring it in with media.add first. Part 1: \"when\":\"months\" is not in this line, which says \"They planned it for weeks\". Send words of it. Part 2: \"from\" and \"to\" are where the clip begins and ends in its file, in seconds, as \"from\":52.3,\"to\":55. Part 4: A part has either \"say\", the line of the narrator, or \"clip\", a video that plays with its own sound.")
     assert wrong.contains("Part 3: nobody says \"The moon is made of cheese\" in \"vo\". Where it belongs one hears: \"but one of them talked nobody came\".")
     assert send(mut c, r#""voice":"vo","parts":[{"say":"The moon is made of cheese"}]"#).starts_with("Nothing of the story was placed. Part 1: nobody says \"The moon is made of cheese\" in \"vo\".")
     assert send(mut c, r#""parts":[{"say":"Nobody came."}]"#) == "Nothing of the story was placed. Part 1 is spoken, and there is no recording of it. Send \"voice\", the file with the narrator, as {\"voice\":\"vo.wav\"}, or \"voice\" in each part."

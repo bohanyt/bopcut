@@ -4,7 +4,7 @@
 namespace export
 
 /// Where a text is on the frame, in pixels from the top left, and how far its middle is from the place of its clip (`aside`).
-priv struct Box { clip: str, words: str, from: tempo.Time, to: tempo.Time, left: f64, top: f64, right: f64, bottom: f64, size: f64, is_caption: bool, by_person: bool, aside: (f64, f64), all: str }
+priv struct Box { layer: u64 = 0, clip: str, words: str, from: tempo.Time, to: tempo.Time, left: f64, top: f64, right: f64, bottom: f64, size: f64, is_caption: bool, by_person: bool, aside: (f64, f64), all: str }
 
 /// The settings that say where a text is and how large. One of them that a person set stays as it is.
 priv const PLACED: [str; 5] = ["transform.positionX", "transform.positionY", "transform.scaleX", "transform.scaleY", "fontSize"]
@@ -92,22 +92,27 @@ priv fn opening_of(text: str) -> str {
 priv fn find_texts(p: project.Project, s: project.Scene, look: Look, mut out: Vec<Finding>) {
     if s.is_3d() { return }
     let boxes: Vec<Box> = []
-    for t in s.tracks.overlay {
+    for i in 0..s.tracks.overlay.len() {
+        let t = s.tracks.overlay[i]
         if t.hidden { continue }
         for c in t.clips {
             if c.content.kind() != "text" || c.end() <= look.part.from || c.start >= look.part.to { continue }
-            if box_of(look.frame, look.measured, c) is .Some(b) { boxes.push(b) }
+            let b = box_of(look.frame, look.measured, c) ?? continue
+            b.layer = i
+            boxes.push(b)
         }
     }
     find_misplaced(look, boxes, are_alike(s), mut out)
     boxes.append_move(template_boxes(p, s, look))
     find_over(look, mut boxes, mut out)
+    find_on_pictures(s, look, boxes, mut out)
 }
 
 /// The texts of the templates of the scene where they are seen, each under the name of its template.
 priv fn template_boxes(p: project.Project, s: project.Scene, look: Look) -> Vec<Box> {
     let out: Vec<Box> = []
-    for t in s.tracks.overlay {
+    for i in 0..s.tracks.overlay.len() {
+        let t = s.tracks.overlay[i]
         if t.hidden { continue }
         for c in t.clips {
             if c.hidden || c.links.attached.is_some() || c.end() <= look.part.from || c.start >= look.part.to { continue }
@@ -126,6 +131,7 @@ priv fn template_boxes(p: project.Project, s: project.Scene, look: Look) -> Vec<
                     if text.content.kind() != "text" { continue }
                     let b = box_of(own, [], text) ?? continue
                     b.clip = c.id.clone()
+                    b.layer = i
                     b.from = c.start.add(text.start)
                     b.to = c.start.add(text.end()).min(c.end())
                     b.by_person = is_placed_by_person(c)
@@ -293,6 +299,63 @@ priv fn clamped(x: f64, far: f64) -> f64 { std.f64.clamp(x, 0.0 - far, far) }
 /// Whether a third of the box lies in this part of the frame.
 priv fn under(b: Box, left: f64, top: f64, right: f64, bottom: f64) -> bool {
     overlap(b.left, b.right, left, right) * overlap(b.top, b.bottom, top, bottom) > area_of(b) * 0.3
+}
+
+/// The corners of the frame for a small picture, as `place.align` puts it there with "within":"safe".
+priv const CORNERS: [(str, str); 4] = [("left", "top"), ("right", "top"), ("left", "bottom"), ("right", "bottom")]
+
+/// A small picture, as a logo or a camera, and a text that lie on each other. A large one is what the text is written
+/// on, and so is one that holds all of a text above it. One that is cut out or hardly seen is there on purpose.
+priv fn find_on_pictures(s: project.Scene, look: Look, boxes: Vec<Box>, mut out: Vec<Finding>) {
+    let frame = look.frame
+    let least = look.fps.grid().frame()
+    for i in 0..s.tracks.overlay.len() {
+        let t = s.tracks.overlay[i]
+        if t.hidden { continue }
+        for c in t.clips {
+            if c.hidden || c.links.attached.is_some() || !picture.masks_kept(c).is_empty() || middle_of(c, "opacity", 1.0) < 0.5 { continue }
+            if c.content.kind() != "image" && c.content.kind() != "video" { continue }
+            let file = if c.media() is .Some(id) { "${id}" } else { continue }
+            let index = look.facts.find_index({ f => f.id == file }) ?? continue
+            let fits = picture.fitted(project.Size { width: look.facts[index].width, height: look.facts[index].height }, frame) ?? continue
+            let wide = fits.width * middle_of(c, "transform.scaleX", 1.0).abs()
+            let high = fits.height * middle_of(c, "transform.scaleY", 1.0).abs()
+            if !(wide < frame.width * 0.6 && wide * high < frame.width * frame.height * 0.25) { continue }
+            let x = frame.width / 2.0 + middle_of(c, "transform.positionX", 0.0)
+            let y = frame.height / 2.0 + middle_of(c, "transform.positionY", 0.0)
+            for b in boxes {
+                let from = b.from.max(c.start).max(look.part.from)
+                let to = b.to.min(c.end()).min(look.part.to)
+                if to.sub(from) < least { continue }
+                let shared = on_box(b, x, y, wide, high)
+                if shared <= std.f64.min(area_of(b), wide * high) * 0.2 || (b.layer < i && shared >= area_of(b) * 0.9) { continue }
+                let persons = ["params", "keyframes"].any({ kind => timeline.is_persons(c, "${kind}.transform.positionX") || timeline.is_persons(c, "${kind}.transform.positionY") })
+                let what = if persons && b.by_person { "A person placed them so: leave them." } else if persons { "A person placed \"${c.id}\": give \"${b.clip}\" another \"y\"." } else {
+                    match free_corner(frame, boxes, c, wide, high) {
+                        .Some(k) => "Send {\"do\":\"place.align\",\"clip\":\"${c.id}\",\"to\":[\"${CORNERS[k].0}\",\"${CORNERS[k].1}\"],\"within\":\"safe\"}.",
+                        .None => "Make \"${c.id}\" smaller, or give one of them another \"y\".",
+                    }
+                }
+                out.push(Finding { kind: "picture-on-text", from, to, clip: c.id.clone(), say: "The picture \"${c.id}\" and the text \"${b.clip}\" (${b.words}) lie on each other from ${sec(from)} to ${sec(to)} s. ${what}" })
+            }
+        }
+    }
+}
+
+/// How much of a text lies on a picture with this middle and size.
+priv fn on_box(b: Box, x: f64, y: f64, wide: f64, high: f64) -> f64 {
+    overlap(b.left, b.right, x - wide / 2.0, x + wide / 2.0) * overlap(b.top, b.bottom, y - high / 2.0, y + high / 2.0)
+}
+
+/// The first corner in which the picture touches no text of its time.
+priv fn free_corner(frame: project.Size, boxes: Vec<Box>, c: project.Clip, wide: f64, high: f64) -> Option<u64> {
+    let (right, top, bottom) = if is_tall(frame) { (0.85, 0.1, 0.8) } else { (0.95, 0.05, 0.95) }
+    for k in 0..CORNERS.len() {
+        let x = if CORNERS[k].0 == "left" { frame.width * 0.05 + wide / 2.0 } else { frame.width * right - wide / 2.0 }
+        let y = if CORNERS[k].1 == "top" { frame.height * top + high / 2.0 } else { frame.height * bottom - high / 2.0 }
+        if !boxes.any({ b => b.from < c.end() && c.start < b.to && on_box(b, x, y, wide, high) > 0.0 }) { return .Some(k) }
+    }
+    .None
 }
 
 /// Texts that show at the same time in the same place. The same words twice are one on purpose, as a shadow or an echo.

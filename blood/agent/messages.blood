@@ -255,6 +255,7 @@ priv fn set_of(c: project.Clip) -> str {
     if c.content is .Text(.None) {
         if c.params.number("fontSize") is .Some(size) { out = "${out} size ${num(size)}" }
         if c.params.text("color") is .Some(color) { if color != "#ffffff" { out = "${out} color ${color}" } }
+        if c.params.text("textDecoration") == .Some("line-through") { out = "${out} struck out" }
     }
     // Keyframes show in place of a value: animation.read says what moves.
     if !c.animations.is_empty() { out = "${out} moves" }

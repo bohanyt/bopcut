@@ -111,6 +111,7 @@ priv fn put(mut out: project.Params, key: str, at: std.json.DocNode, said: str) 
 }
 
 priv fn number_line(said: str, setting: picture.Setting, rest: f64) -> str {
+    if said == "x" || said == "y" { return "\"${said}\" is a number of pixels from the middle of the frame, ${if said == "x" { "left of" } else { "above" }} it with a minus: {\"${said}\":-300}. Captions without \"y\" lie at the bottom." }
     let low = if setting.limits.min.is_finite() { " from ${num(setting.limits.min)}" } else { "" }
     let high = if setting.limits.max.is_finite() { " to ${num(setting.limits.max)}" } else { "" }
     "\"${said}\" is a number${low}${high}, as {\"${said}\":${num(rest)}}."

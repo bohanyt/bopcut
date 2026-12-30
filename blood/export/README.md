@@ -44,6 +44,7 @@ What the project doesn't hold comes with the message, from who has it:
 | The same sound from two clips at once | `check_tests` "a sound that is heard twice" |
 | Texts outside the frame, at its edge, under the buttons of an app | `check_tests` "on a tall frame", "a text that is too large", "where a person put a text" |
 | A text in a font that is not here | `check_tests` "a font that is not here" |
+| A small picture on a text, and a free corner for it | `check_tests` "a small picture on a text" |
 | Captions over each other, and none at all | `check_tests` "captions on top of each other", "a tall video in which somebody talks" |
 | Bars beside the picture, an icon as large as the frame | `check_tests` "a wide recording in a tall frame" |
 | A cutout whose mask is gone, or that is cut out only in part | `check_tests` "a clip that is cut out" |
