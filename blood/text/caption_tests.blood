@@ -268,6 +268,27 @@ test "a line is one caption also with two sentences, and over a cut of its recor
     assert texts(p.project) == "0-1.2 Nobody saw that. Not even me. | 1.2-3.6 Nobody saw that. Not even me."
 }
 
+test "lines have two rows at most, in smaller letters where they need it" {
+    let c = tall()
+    let long = r#"{"clip":"take","lines":[["Cuma bawa satu tas dan 40 dolar.",0,2],["Halo.",2,3]]}"#
+    let said = send(mut c, "caption", long)
+    assert said.contains("\"style\":\"Keyword\"") && said.contains("\"size\":")
+    let .Some(first) = c.project.scenes[0].clip("cap-1") else { assert false; return }
+    let .Some(other) = c.project.scenes[0].clip("cap-2") else { assert false; return }
+    let size = first.params.number("fontSize") ?? 0.0
+    assert size >= LEAST_LINE && size < 5.0 && other.params.number("fontSize") == .Some(size)
+    let frame = project.Size { width: 1080.0, height: 1920.0 }
+    assert lines_height(first, frame) < size * 1920.0 / 90.0 * 1.2 * 2.1
+    assert setting(c.project, "cap-1", "textCase") == "null"
+    // Short ones stay as large as captions are, one that never fits changes nothing, and a size that is asked for counts.
+    let d = tall()
+    let _ = send(mut d, "caption", r#"{"clip":"take","lines":[["Halo.",0,1],["This one is so long that no size at all brings it into two rows, whatever anybody tries with it.",1,4]]}"#)
+    assert setting(d.project, "cap-1", "fontSize") == "5"
+    let e = tall()
+    let _ = send(mut e, "caption", long.replace("{\"clip\"", "{\"size\":6,\"clip\""))
+    assert setting(e.project, "cap-1", "fontSize") == "6"
+}
+
 test "a word that is only half heard has no caption, and the answer names it" {
     let c = tall()
     // It plays up to second 5.7 of its file.

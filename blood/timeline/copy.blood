@@ -119,7 +119,10 @@ pub fn paste_into(p: project.Project, scene: str, how: How, mut ids: Ids, from: 
         missing.retain({ id => !media.contains(id) })
         if !missing.is_empty() { fail .NoMedia { media: missing } }
     }
-    let edits = paste(s, how, mut ids, from, at)?
+    let taken = from.clone()
+    // Scenes of two projects can have the same id.
+    if from.project != p.metadata.id { taken.scene = "" }
+    let edits = paste(s, how, mut ids, taken, at)?
     let shared: Set<str> = Set.new()
     if from.project == p.metadata.id && from.scene == scene {
         for inner in p.scenes { if inner.angles.is_some() && !p.shown_by(inner.id).is_empty() { let _ = shared.insert(inner.id.clone()) } }
@@ -155,8 +158,8 @@ priv fn ready_to_paste(s: project.Scene, w: Work, how: How, mut ids: Ids, from: 
         if now.get_view(c.id) is .Some(new) { c.id = new[0].clone() }
         c.agent_id = .None
         c.human_fields = .None
-        // A wave alone goes on showing the sound that is still there.
-        if !is_named(c.links.caption_of, now) && !(is_wave(c) && c.links.caption_of is .Some(of) && s.find_clip(of).is_some()) { c.links.caption_of = .None }
+        // A wave alone goes on showing the sound that is still there, on the timeline it is from.
+        if !is_named(c.links.caption_of, now) && !(from.scene == s.id && is_wave(c) && c.links.caption_of is .Some(of) && s.find_clip(of).is_some()) { c.links.caption_of = .None }
         if !is_named(c.links.transition_of, now) || (c.links.transition_from.is_some() && !is_named(c.links.transition_from, now)) {
             c.links.transition_of = .None
             c.links.transition_from = .None

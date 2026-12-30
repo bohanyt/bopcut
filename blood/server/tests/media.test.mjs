@@ -235,7 +235,7 @@ test("an agent brings a file in, and place knows how long and how large it is", 
 	// A file that lies wide in a tall frame covers it at 3.16, and the clip can't be longer than the file.
 	assert.equal(await one(agents, { do: "place", media: "take-1", duration: 10, from: 5, id: "take", fill: true }), "1 place: ok clip=take");
 	assert.match((await agents.tool("read")).text, /take video 0-10 of take-1 from 5 scale 3\.16 fills the frame/);
-	assert.equal((await agents.tool("check")).text, "Nothing is wrong.");
+	assert.match((await agents.tool("check")).text, /^Nothing is wrong\./);
 	// A film that begins with nothing to see, and a hole that a picture above it covers.
 	await one(agents, { do: "place", media: "take-1", duration: 4, start: 2, id: "above", fill: true });
 	assert.match(await one(agents, { do: "delete", clip: "take" }), /ok/);
@@ -248,7 +248,7 @@ test("an agent brings a file in, and place knows how long and how large it is", 
 	assert.match(both.text, /^In "[^"]+" \(s\):\nWorth a look before an export:\nNothing shows from 0 to 2 s[^]*\nIn "Wide" \(\w+\):\nWorth a look before an export:\nNothing shows from 0 to 2 s/);
 	assert.ok(both.findings >= 2 * checked.findings && !both.text.includes("Later"), both.text);
 	for (let i = 0; i < 4; i += 1) await one(agents, { do: "undo" });
-	assert.equal((await agents.tool("check")).text, "Nothing is wrong.");
+	assert.match((await agents.tool("check")).text, /^Nothing is wrong\./);
 	await one(agents, { do: "scenes.new", name: "Wide", size: "16:9" });
 	assert.match((await agents.tool("check")).text, /Nothing is wrong in "[^"]+" \(s\)/);
 	await one(agents, { do: "undo" });

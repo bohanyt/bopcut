@@ -236,7 +236,7 @@ A song in place of a voice: "of" is its clip, and no 5.
 Subtitles in another language than the one that is spoken. You translate. One list, with your names and times:
 1. {"do":"new","name":"The stranger","shape":"tall"} and media.add for each file.
 2. What plays, from and to in seconds of the file: {"do":"place","media":"speech","parts":[[3.3,8.2],[20.5,27]],"fill":true,"id":"take"} All of it: no "parts".
-3. A line for each thing that is said, short and as people talk, in seconds of the file. Each is one caption, and two rows are the most that anybody reads: {"do":"text.caption","media":"speech","size":5,"lines":[["Waktu umurku 19,",3.3,4.9],["aku tidur di lantai toko.",4.9,8.1],["Aku hampir nyerah.",20.5,23.8],["Terus ada orang masuk.",23.9,26.9]]}
+3. A line for each thing that is said, short and as people talk, in seconds of the file. Each is one caption, of two rows at most when it is short: {"do":"text.caption","media":"speech","lines":[["Waktu umurku 19,",3.3,4.9],["aku tidur di lantai toko.",4.9,8.1],["Aku hampir nyerah.",20.5,23.8],["Terus ada orang masuk.",23.9,26.9]]}
 4. {"do":"text.title","text":"SATU ORANG","start":0,"duration":2}
 5. {"do":"check"}
 Nobody wrote down what is said? {"do":"text.hear"}, then media.said. Other lines: the same with "replace":true. A video that is there already: only 3 and 5.

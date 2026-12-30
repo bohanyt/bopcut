@@ -18,6 +18,20 @@ test "a wave moves, is trimmed and gets longer with its sound" {
     assert look(after(s, set_speed(s, steady(), mut fresh(), ["a"], at_rate(2.0))?)?) == "graphic g: w 1-3\nmain m: x 0-9\naudio s: a 1-3 +2"
 }
 
+test "a copy of the wave alone shows the same sound, and none on another timeline" {
+    let s = waving("graphic g: w 1-5\nmain m: x 0-9\naudio s: a 1-5")
+    let both = after(s, duplicate(s, steady(), mut fresh(), ["w"])?)?
+    let linked: u64 = 0
+    for t in both.tracks.overlay { for c in t.clips { if c.links.caption_of == .Some("a") { linked += 1 } } }
+    assert linked == 2
+    let taken = copy(s, ["w"])?
+    taken.scene = "elsewhere"
+    let more = after(s, paste(s, steady(), mut fresh(), taken, sec(6.0))?)?
+    let loose: u64 = 0
+    for t in more.tracks.overlay { for c in t.clips { if is_wave(c) && c.links.caption_of.is_none() { loose += 1 } } }
+    assert loose == 1
+}
+
 test "a cut sound has a wave for each piece, and a deleted one has none" {
     let s = waving("graphic g: w 0-6\nmain m: x 0-9\naudio s: a 0-6")
     let cut = after(s, split(s, steady(), mut fresh(), ["a"], sec(2.0), .Both)?)?

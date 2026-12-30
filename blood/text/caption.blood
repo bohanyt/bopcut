@@ -70,8 +70,10 @@ priv fn line_cues(run: Speech, voices: Vec<Voice>) -> Vec<Cue> {
     let long = run.words[run.words.len() - 1].end - first
     if long <= 0.0 { return out }
     let parts: Vec<LinePart> = []
+    // A sound of the library beside the recording says none of it.
+    let has_file = voices.any({ v => !file_of(v).is_empty() })
     for v in voices {
-        if !run.file.is_empty() && run.file != file_of(v) { continue }
+        if !run.file.is_empty() && run.file != file_of(v) || has_file && file_of(v).is_empty() { continue }
         let opens = std.f64.max(first, v.part.from)
         let closes = std.f64.min(first + long, v.part.to)
         if closes - opens < 0.001 { continue }
@@ -84,7 +86,7 @@ priv fn line_cues(run: Speech, voices: Vec<Voice>) -> Vec<Cue> {
         let last = i
         let most = i
         let left = parts[i].closes - parts[i].opens
-        while last + 1 < parts.len() && std.f64.abs(parts[last + 1].from - parts[last].to) < 0.1 && parts[last + 1].opens > parts[last].closes - 0.1 {
+        while last + 1 < parts.len() && std.f64.abs(parts[last + 1].from - parts[last].to) < 0.1 && parts[last + 1].opens > parts[last].closes - 0.02 {
             last += 1
             left += parts[last].closes - parts[last].opens
             if parts[last].closes - parts[last].opens > parts[most].closes - parts[most].opens { most = last }
@@ -195,7 +197,9 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
         if have * 2 > heard { fail stop("${have} of these words have captions already. Send text.count with \"count\" for shorter ones, text.style for another look, or this again with \"replace\":true for new ones.") }
     }
     let frame = frame_of(p, s)
-    let asked = asked_look(ask, p, usual_style(ask, p, frame))?
+    // Lines are read, not heard along: letters as they are written, and none lit.
+    let usual = if whole { chosen_of(wardrobe(ask, p)) ?? "keyword" } else { usual_style(ask, p, frame) }
+    let asked = asked_look(ask, p, usual)?
     if !gone.is_empty() {
         // New captions look as those did whose place they take, unless the message names a style.
         if !feature.has(ask, "style") { asked = look_kept(s, gone, move asked, frame) }
@@ -203,8 +207,15 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     }
     // Nobody says these words as they stand there: none is lit as if somebody did.
     if whole && !feature.has(ask, "spoken") && !feature.has(ask, "style") { asked.look.set("caption.activeEnabled", .Flag(false)) }
+    let smaller: Option<f64> = .None
+    if whole && asked.own.number("fontSize").is_none() {
+        let look = caption_params(frame, asked)
+        let size = line_size(cues, look, frame)
+        if size < (look.number("fontSize") ?? size) { asked.own.set("fontSize", .Number(size)); smaller = .Some(size) }
+    }
     let v = feature.Values.new()
     v.count("captions", cues.len())
+    if smaller is .Some(size) { v.number("size", size) }
     v.text("track", name)
     if !asked.name.is_empty() { v.text("style", asked.name) }
     v.number("from", cues[0].from)
@@ -223,6 +234,29 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     let edits = taken_off(p, s, gone)
     edits.append_move(place_cues(p, s, name, cues, asked, gone, .Some(anew))?)
     step(ask, p, "Make captions", move edits, v)?
+}
+
+/// Lines get no smaller letters than this by themselves.
+priv const LEAST_LINE: f64 = 3.4
+
+/// The size at which every line has two rows at most, no larger than that of the look. One that is too long at any size
+/// makes the others no smaller.
+priv fn line_size(cues: Vec<Cue>, look: project.Params, frame: project.Size) -> f64 {
+    let size = look.number("fontSize") ?? 5.0
+    for cue in cues {
+        if !in_two_rows(cue.text, look, frame, LEAST_LINE) { continue }
+        while size > LEAST_LINE && !in_two_rows(cue.text, look, frame, size) { size = std.f64.max(LEAST_LINE, size - 0.2) }
+    }
+    std.f64.round(size * 10.0) / 10.0
+}
+
+priv fn in_two_rows(line: str, look: project.Params, frame: project.Size, size: f64) -> bool {
+    let c = project.Clip { id: "line", content: .Text(.None), params: look.clone() }
+    c.params.set("content", .Text(line.clone()))
+    c.params.set("fontSize", .Number(size))
+    c.params.set("lineHeight", .Number(1.0))
+    c.params.set("transform.scaleY", .Number(1.0))
+    lines_height(c, frame) < size * frame.height / 90.0 * 2.5
 }
 
 /// The words that begin or end in a clip but have their middle in none, so that no caption has them: five at most.

@@ -62,17 +62,19 @@ priv fn wave_now(p: project.Project, s: project.Scene, media: Media, c: project.
     let owner = t.clips.get_view(place.index) ?? return ""
     let now = time.ticks.to_f64()
     let playing = heard_now(p, s, t, owner, media)
+    let row_at = place.track
     // The sound of a video can be a clip of its own.
     if owner.content is .Video(_) && !owner.source_audio && taken_out(s, owner, now) is .Some(at) {
-        if s.track_at(at.track) is .Some(other) && other.clips.get_view(at.index) is .Some(sound) { playing = heard_now(p, s, other, sound, media) }
+        if s.track_at(at.track) is .Some(other) && other.clips.get_view(at.index) is .Some(sound) { playing = heard_now(p, s, other, sound, media); row_at = at.track }
     }
+    let row = s.track_at(row_at) ?? return ""
     let out: Vec<str> = []
     for i in 0..(count + 1) / 2 {
         let then = now - i.to_f64() * LATER
         if then < playing.from {
             // The piece before a cut, on the same track.
-            let before = t.clips.find_index({ x => x.start.ticks.to_f64() <= then && then < x.end().ticks.to_f64() })
-            playing = if before is .Some(k) { heard_now(p, s, t, t.clips.view_of()[k], media) } else { HeardNow { from: -1e18, to: -1e18 } }
+            let before = row.clips.find_index({ x => x.start.ticks.to_f64() <= then && then < x.end().ticks.to_f64() })
+            playing = if before is .Some(k) { heard_now(p, s, row, row.clips.view_of()[k], media) } else { HeardNow { from: -1e18, to: -1e18 } }
         }
         out.push("${std.f64.round(playing.level_at(then) * 1000.0).to_i64()}")
     }
@@ -118,12 +120,14 @@ priv const FARTHEST: f64 = 1200000.0
 /// The sound that was taken out of a video, as it plays at this time: the one that goes along with it best, as somebody
 /// may let it begin sooner or later than the picture.
 priv fn taken_out(s: project.Scene, video: project.Clip, time: f64) -> Option<project.ClipPlace> {
-    let media = video.media() ?? return .None
+    // Another audio track of the file is another sound.
+    let file = wave_file(video)
     let shown = Speed.of(video).source_at(time - video.start.ticks.to_f64())
     let best: Option<project.ClipPlace> = .None
     let least = FARTHEST
-    for at in s.clips_where({ x => x.content is .Sound(id) && id == media }) {
+    for at in s.clips_where({ x => x.content is .Sound(_) && !x.hidden && !is_muted(x) && wave_file(x) == file }) {
         let x = s.clip_at(at) ?? continue
+        if s.track_at(at.track) is .Some(on) { if on.muted || hides_sound(s, on) { continue } }
         let (from, to) = (x.start.ticks.to_f64(), x.end().ticks.to_f64())
         if time < from || time >= to { continue }
         let far = std.f64.abs(Speed.of(x).source_at(time - from) - shown)

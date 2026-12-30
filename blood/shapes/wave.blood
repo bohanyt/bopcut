@@ -168,7 +168,11 @@ priv fn note_pieces(s: project.Scene, ids: Vec<str>, mut notes: Vec<str>) {
 }
 
 /// A wave whose sound isn't there any more, as in a compound clip or a template that was made without it.
-priv fn is_alone(s: project.Scene, wave: project.Clip) -> bool { if wave.links.caption_of is .Some(of) { s.clip(of).is_none() } else { true } }
+priv fn is_alone(s: project.Scene, wave: project.Clip) -> bool {
+    let of = wave.links.caption_of ?? return true
+    let c = s.clip(of) ?? return true
+    picture.wave_file(c).is_empty()
+}
 
 /// The file of the clip that a wave shows was never heard: it is flat.
 priv fn is_unheard(p: project.Project, s: project.Scene, wave: project.Clip) -> bool {
