@@ -517,10 +517,10 @@ test("a still in the middle of a word waits for its end, unless that is meant", 
 	assert.equal(bare.ok, true, bare.text);
 	assert.match(bare.text, /stands still from 34 s on, once "easy" is said/);
 	// The whole name of the message does the same, and a half of the frame is read.
-	const half = await agents.tool("do", { ops: [{ do: "agent.place", media: "me", start: 40, duration: 2, track: "new", id: "half", volume: -6, top: true }] });
+	const half = await agents.tool("do", { ops: [{ do: "agent.place", media: "me", start: 40, duration: 2, track: "new", id: "half", volume: -6, fadeOut: 1, top: true }] });
 	assert.equal(half.ok, true, half.text);
 	assert.doesNotMatch(half.text, /Not used/);
-	assert.match((await agents.tool("read")).text, /half video 40-42 of me .*volume -6/);
+	assert.match((await agents.tool("read")).text, /half video 40-42 of me .*volume -6 fade out 1/);
 	// What became several is told by where it stood in the list that was sent.
 	const stopped = await agents.tool("do", { ops: [{ do: "undo" }, { do: "place", text: ["A", "B", "C"], start: [50, "nobody", 54], duration: 1, id: "t" }, { do: "check" }] });
 	assert.equal(stopped.ok, false);

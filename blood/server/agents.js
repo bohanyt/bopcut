@@ -93,6 +93,9 @@ const LIGHT = 360;
 const MOST_TEXTS = 100;
 /** How long a page waits for what is being fetched, before it hears how far that is. */
 const FOR_PAGE = 1000;
+/** So many files of each opened folder does the first guide name. */
+const FEW_FILES = 20;
+const ADDS = 'In the folders the person opened, for the "path" of media.add:';
 /** What a call hears that comes while the program ends, and so many milliseconds it waits for what is half done. */
 const ENDING = "The editor is closing: nothing was done. Start it, then send this again.";
 const ENDS_WITHIN = 5000;
@@ -517,9 +520,14 @@ export class Agents {
 			if (!NAME.test(who)) return no("The name of an agent is letters, digits and dashes, 32 at most.");
 			if (name === "guide") {
 				const answer = this.guides.get(args.topic);
-				// The first thing an agent reads. Without this line its first call is one that needs a project.
-				if (answer.ok && !args.topic && !(await this.rooms.list()).length) return { ...answer, text: `${answer.text}\nThere is no project yet: every list begins with {"do":"new","name":"My short","shape":"tall"}.` };
-				return answer;
+				if (!answer.ok || args.topic) return answer;
+				// The first thing an agent reads. Without these lines its first calls are one that needs a project, and
+				// several to find out what the person's files are called.
+				const lines = [answer.text];
+				if (!(await this.rooms.list()).length) lines.push('There is no project yet: every list begins with {"do":"new","name":"My short","shape":"tall"}.');
+				const there = this.#lying(FEW_FILES);
+				if (there) lines.push(`${ADDS}\n${there}`);
+				return { ...answer, text: lines.join("\n") };
 			}
 			if (name === "read") return await this.#look("read", args, who);
 			if (name === "check") return await this.#look("check", args, who);
@@ -857,6 +865,15 @@ export class Agents {
 		};
 	}
 
+	/** What lies in the folders the person opened, a line for each: its files by name, `most` of them. Empty for none. */
+	#lying(most) {
+		if (!this.files?.folders.length) return "";
+		return this.files
+			.unused({ files: [] }, { ...(most && { most }) })
+			.map(({ folder, files, more }) => `${folder}: ${files.length ? files.map((name) => JSON.stringify(name)).join(", ") + (more ? ` and more${most ? ': {"do":"media.list","folders":true}' : ""}` : "") : "nothing"}`)
+			.join("\n");
+	}
+
 	async #do(args, who) {
 		let ops = args.ops ?? args.op ?? null;
 		if (typeof ops === "string") {
@@ -878,8 +895,7 @@ export class Agents {
 		if (!ops?.length) return no(NO_OPS);
 		// Which files there are is asked before anything else: the folders have them without a project too.
 		if (ops.length === 1 && ops[0]?.do === "media.list" && args.project === undefined && this.files?.folders.length && !(await this.rooms.list()).length) {
-			const there = this.files.unused({ files: [] }).map(({ folder, files, more }) => `${folder}: ${files.length ? files.map((name) => JSON.stringify(name)).join(", ") + (more ? " and more" : "") : "nothing"}`);
-			return { ok: true, done: 1, text: `${NO_PROJECT}\nIn the folders the person opened, for the "path" of media.add:\n${there.join("\n")}` };
+			return { ok: true, done: 1, text: `${NO_PROJECT}\n${ADDS}\n${this.#lying()}` };
 		}
 		if (ops.length > MOST_OPS) return no(`A list has at most ${MOST_OPS} operations. Send the first ${MOST_OPS}, then the rest.`);
 		const { ops: all, names } = spread(ops);

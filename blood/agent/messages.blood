@@ -277,6 +277,9 @@ priv fn set_of(c: project.Clip) -> str {
     if turn != 0.0 { out = "${out} turn ${num(turn)}" }
     if seen != 1.0 { out = "${out} opacity ${num(seen)}" }
     if loud != 0.0 { out = "${out} volume ${num(loud)}" }
+    let (begins, ends) = (c.params.number("fadeIn") ?? 0.0, c.params.number("fadeOut") ?? 0.0)
+    if begins > 0.0 { out = "${out} fade in ${num(begins)}" }
+    if ends > 0.0 { out = "${out} fade out ${num(ends)}" }
     if is_text(c) && c.params.text("textAlign") is .Some(side) { if side != "center" { out = "${out} ${side}" } }
     if c.content is .Text(.None) {
         if c.params.number("fontSize") is .Some(size) { out = "${out} size ${num(size)}" }
