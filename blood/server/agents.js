@@ -2240,11 +2240,20 @@ export class Agents {
 		const { end, ...rest } = timed;
 		if (!LASTS.has(String(op.do).replace(/^agent\./, "")) || end === undefined || end === null) return timed;
 		if (rest.duration !== undefined && rest.duration !== null) return { do: op.do, [REFUSED]: 'Send "duration" or "end", one of them.' };
-		if (rest.start === undefined || rest.start === null || rest.start === "") return { do: op.do, [REFUSED]: '"end" needs its "start" too, or send "duration".' };
+		// A sound that only says when it is over begins with the video, and goes on as long as its file does.
+		const song = typeof rest.media === "string" && (this.outside.kept(project, "media")?.files ?? []).find((one) => one.kind === "audio" && (one.id === rest.media || one.name === rest.media));
+		const isUnsaid = rest.start === undefined || rest.start === null || rest.start === "";
+		if (song && isUnsaid) rest.start = 0;
+		if (!song && isUnsaid) return { do: op.do, [REFUSED]: '"end" needs its "start" too, or send "duration".' };
 		const from = Number(rest.start);
 		if (!(Number(end) > from)) return { do: op.do, [REFUSED]: `"end" is when it is over on the timeline, after its "start" at ${from} s: ${JSON.stringify(end)} is not.` };
 		// Several files, one after the other, are over then together.
 		const each = (Number(end) - from) / (Array.isArray(rest.media) ? rest.media.length || 1 : 1);
+		const most = song?.duration > 0 ? (song.duration - Number(rest.from ?? 0)) / Number(rest.rate ?? 1) : Number.POSITIVE_INFINITY;
+		if (most > 0 && each > most + 0.05) {
+			const over = Math.round((from + most) * 1000) / 1000;
+			return { ...rest, start: from, duration: Math.round(most * 1e6) / 1e6, [NOTES]: [...(rest[NOTES] ?? []), `The file is over at ${over} s, not at ${end}. For more of it, place it once more: {"do":"place","media":${JSON.stringify(rest.media)},"start":${over},"end":${JSON.stringify(end)}}.`] };
+		}
 		return { ...rest, start: from, duration: Math.round(each * 1e6) / 1e6 };
 	}
 

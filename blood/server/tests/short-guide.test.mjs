@@ -345,6 +345,11 @@ for (const [topic, title, names, has] of [
 	const { text } = await agents.tool("read");
 	t.diagnostic(text);
 	for (const one of has) assert.match(text, one);
+	if (topic === "join") {
+		// The song is shorter than the videos: it plays as far as it goes, and the answer says how it goes on.
+		assert.match(text, /song audio 0-180 of song/);
+		assert.match(got.text, /The file is over at 180 s, not at 10800\. .*\{"do":"place","media":"song","start":180,"end":10800\}/);
+	}
 	if (topic === "quiz") {
 		const wrong = await agents.tool("do", { ops: [{ do: "text.add", text: ["a", "b"], start: [1, 2, 3], duration: 1 }] });
 		assert.match(wrong.text ?? wrong.why, /"start" has 3 times and "text" 2/);
