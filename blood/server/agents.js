@@ -1141,14 +1141,10 @@ export class Agents {
 					const round = (rounds.get(asks.i) ?? 0) + 1;
 					rounds.set(asks.i, round);
 					const more = await this.#worked(project, asks.op, asks.got, asks.text, until, round);
-					if (more.why) {
-						results.length = start + asks.i;
-						results.push(more);
-						for (const result of results.slice(start, -1)) delete result.seq;
-						return false;
-					}
 					results.length = start;
-					ready[asks.i] = more.op;
+					// One that can't be worked out is refused in its turn: what stands before it is done and stays, as the
+					// answer says of every refusal.
+					ready[asks.i] = more.why ? { do: more.do, [REFUSED]: more.why, ...(more.fetching && { [FETCHING]: more.fetching }) } : more.op;
 					attempt -= 1;
 					continue;
 				}
