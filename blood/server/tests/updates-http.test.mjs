@@ -1,0 +1,121 @@
+// The button that changes to a newer version, without an editor behind it (app/updates-http.js): what it waits for, who may
+// press it, and what the pages hear.
+import assert from "node:assert/strict";
+import http from "node:http";
+import { test } from "node:test";
+import { busyBy, updatesHandler } from "../../app/updates-http.js";
+import { sleep, until } from "./setup.mjs";
+import { A, B, C } from "./shelf-kit.mjs";
+
+const TIME = { timeout: 30000 };
+
+async function button(t, { waits = B, before = null } = {}) {
+	const it = { told: [], changed: [], busy: [], on: true, why: null, rests: 0, now: A };
+	const requests = busyBy();
+	let end = null;
+	const updates = {
+		id: A,
+		isOn: async () => it.on,
+		turn: async (on) => void (it.on = on),
+		offer: () => waits && { id: waits, news: { en: ["Better"], id: ["Lebih baik"] } },
+		back: () => before && { id: before, newer: false },
+		look: async ({ asked }) => (assert.equal(asked, true), it.why),
+	};
+	const handle = updatesHandler({ updates, rooms: { tellAll: ({ e }) => it.told.push(e) }, busy: () => [...it.busy, ...requests.now()], rest: () => it.rests++, change: (id) => it.changed.push(id), look: 20 });
+	const slow = requests.through([
+		async (_request, response) => {
+			await new Promise((done) => (end = done));
+			response.end();
+			return true;
+		},
+	])[0];
+	const server = http.createServer(async (request, response) => (await handle(request, response)) || (await slow(request, response)));
+	await new Promise((done) => server.listen(0, "127.0.0.1", done));
+	t.after(() => (handle.close(), server.closeAllConnections(), server.close()));
+	const at = `http://127.0.0.1:${server.address().port}`;
+	const ask = async (said, headers = { origin: at }) => {
+		const response = await fetch(`${at}/updates`, said ? { method: "POST", body: JSON.stringify(said), headers } : { headers: {} });
+		return { status: response.status, ...(await response.json()) };
+	};
+	return { it, ask, at, updates, endSlow: () => end() };
+}
+
+test("it says what there is, and changes when nothing is under way", TIME, async (t) => {
+	const { it, ask } = await button(t);
+	const first = await ask();
+	assert.deepEqual([first.id, first.on, first.waits, first.back, first.taking], [A, true, { id: B, news: { en: ["Better"], id: ["Lebih baik"] } }, null, null]);
+	assert.match(first.run, /^[0-9a-f-]{36}$/);
+	assert.equal((await ask()).run, first.run);
+	const taken = await ask({ take: B });
+	assert.deepEqual(taken.taking, { id: B, waits: [] });
+	await until(() => it.changed.length, "the change");
+	assert.deepEqual([it.told, it.changed], [["update"], [B]]);
+	// A second press, or another mind, is too late.
+	await ask({ take: B });
+	await ask({ cancel: true });
+	await sleep(60);
+	assert.deepEqual([it.told, it.changed], [["update"], [B]]);
+});
+
+test("it waits for what is under way, says for what, and goes on by itself", TIME, async (t) => {
+	const { it, ask, at, endSlow } = await button(t);
+	await ask({ hold: "export", page: "tab-1", on: true });
+	await ask({ hold: "export", page: "tab-2", on: true });
+	it.busy = ["small"];
+	const call = fetch(`${at}/agent/mcp`, { method: "POST", body: "{}" });
+	await until(async () => (await ask({ take: B })).taking.waits.includes("agent"), "the call of an agent");
+	assert.deepEqual((await ask()).taking, { id: B, waits: ["export", "small", "agent"] });
+	it.busy = [];
+	endSlow();
+	await call;
+	await ask({ hold: "export", page: "tab-1", on: false });
+	await until(async () => (await ask()).taking.waits.join() === "export", "the export of the other page");
+	assert.ok(it.rests > 1, "nothing long begins while it waits");
+	assert.deepEqual([it.told, it.changed], [[], []]);
+	await ask({ hold: "export", page: "tab-2", on: false });
+	await until(() => it.changed.length, "the change");
+	assert.deepEqual([it.told, it.changed], [["update"], [B]]);
+});
+
+test("while it waits it can be called off", TIME, async (t) => {
+	const { it, ask } = await button(t);
+	await ask({ hold: "recording", page: "tab", on: true });
+	assert.deepEqual((await ask({ take: B })).taking.waits, ["recording"]);
+	assert.equal((await ask({ cancel: true })).taking, null);
+	await ask({ hold: "recording", page: "tab", on: false });
+	await sleep(100);
+	assert.deepEqual([it.told, it.changed], [[], []]);
+});
+
+test("a page that is gone holds nothing for long", TIME, async (t) => {
+	const { it, ask } = await button(t);
+	await ask({ hold: "export", page: "gone", on: true });
+	t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 181000 });
+	await ask({ take: B });
+	t.mock.timers.reset();
+	await until(() => it.changed.length, "the change");
+});
+
+test("only a page of this editor presses it, and only for a version that is there", TIME, async (t) => {
+	const { it, ask, at } = await button(t, { before: C });
+	assert.equal((await ask({ take: B }, {})).status, 403, "an agent");
+	assert.equal((await ask({ take: B }, { origin: "http://elsewhere.test" })).status, 403);
+	assert.equal((await ask({ take: "12-000000000000" })).status, 409);
+	for (const said of [{ take: "../x" }, {}, { hold: "sleep", page: "a" }, { on: "yes" }]) assert.equal((await ask(said)).status, 400, JSON.stringify(said));
+	assert.equal((await fetch(`${at}/updates`, { method: "DELETE" })).status, 405);
+	assert.deepEqual(it.changed, []);
+	await ask({ take: C });
+	await until(() => it.changed.length, "the way back");
+	assert.deepEqual(it.changed, [C]);
+});
+
+test("the switch, a look now, and a version that came", TIME, async (t) => {
+	const { it, ask, updates } = await button(t, { waits: null });
+	assert.equal((await ask({ on: false })).on, false);
+	assert.equal((await ask({ on: true })).on, true);
+	assert.equal((await ask({ look: true })).why, undefined);
+	it.why = "the signature is not ours";
+	assert.equal((await ask({ look: true })).why, "the signature is not ours");
+	updates.here();
+	assert.deepEqual(it.told, ["newer"]);
+});

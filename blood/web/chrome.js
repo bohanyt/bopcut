@@ -36,6 +36,7 @@ import { setGround } from "./still.js";
 import { swapDialog } from "./swap.js";
 import { EV } from "./ui/abi.js";
 import { pickNose } from "./nose.js";
+import { onUpdate, showUpdate, updateSign } from "./updates.js";
 import { panelDid } from "./wants.js";
 import { say } from "./words.js";
 
@@ -75,6 +76,12 @@ export function showSample(given) {
 	sample = given;
 	showAgain();
 	drawOver();
+}
+
+/** The head with the sign for a newer version of the editor, before the button for the export. */
+function withUpdate(parts) {
+	const at = parts.findIndex(({ key }) => key === "export");
+	return parts.toSpliced(at < 0 ? parts.length : at, 0, ...updateSign());
 }
 
 /** `player` is what `addPreview` answered, `recordKey` what the key for recording does. */
@@ -132,6 +139,8 @@ export function showPageChrome(surface, player, recordKey) {
 	const showDetails = strip(details, "details", surface);
 	const showMenu = popup(menu, shade, surface);
 	const showDialog = modal(dialog);
+	let showHead = () => {};
+	onUpdate(() => showHead());
 	let seen = -1;
 	let asked = null;
 	/** What lies over the timeline of a phone: "bin", "settings" or nothing. */
@@ -153,7 +162,9 @@ export function showPageChrome(surface, player, recordKey) {
 			if (!now) continue;
 			if (room.box.ariaLabel !== now.name) room.box.ariaLabel = now.name;
 			if (room.key === "title") room.box.role = now.parts[0]?.kind === "tab" ? "tablist" : null;
-			if (room.key !== "bin" && room.key !== "settings") room.show(now.parts);
+			if (room.key === "header") showHead = () => room.show(withUpdate(now.parts));
+			if (room.key === "header") showHead();
+			else if (room.key !== "bin" && room.key !== "settings") room.show(now.parts);
 		}
 		angles.show(laid.angles);
 		showPanels(laid);
@@ -512,6 +523,8 @@ function strip(box, part, surface) {
 	box.addEventListener("click", (event) => {
 		const button = event.target.closest("button");
 		if (!button || isOff(button)) return;
+		// The interface knows nothing of the program it is in.
+		if (part === "header" && button.dataset.key === "update") return showUpdate();
 		press(part, button.dataset.key);
 		// A press with the pointer leaves the keys with the timeline.
 		if (event.detail > 0) surface.focus({ preventScroll: true });

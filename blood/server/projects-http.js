@@ -7,7 +7,9 @@
 //                               projects is all of that, each file once
 //   GET  {prefix}?names=1       the list for a page of projects, the one changed last first:
 //                               { ok: true, projects: [{ id, name, changed, seconds, width, height, picture }] },
-//                               `picture` the step its small picture shows, left out when it has none
+//                               `picture` the step its small picture shows, left out when it has none.
+//                               `newer`: a newer version of the editor wrote it, and this one leaves it as
+//                               it is. `before`: there is the text it had until then
 //   GET  {prefix}?repeated=1    media that projects store more than once, only counted: { ok: true, files, bytes, left }:
 //                               the names that can be replaced, what that frees, and how many stay because their
 //                               project is open (same.js). It reads whole files, so ask when the person asks
@@ -23,6 +25,9 @@
 //                               It is no change of the project. It needs the `Origin` a browser sends
 //   POST {prefix}/{project}     {"clear":true} takes away the copies in the project's folder that its bin
 //                               does not have any more: { ok: true, bytes }
+//                               {"before":true,"name":"Film (before the update)"} makes a project beside one
+//                               that is `newer`, from the text it had: { ok: true, id, made }. It needs the
+//                               `Origin` a browser sends
 //   DELETE {prefix}/{project}   deletes the project with all of its folder, for good: the page asks the
 //                               person first. Files in folders the person opened stay. It needs the
 //                               `Origin` a browser sends, so no agent's call leads here
@@ -31,7 +36,7 @@
 
 import { once } from "node:events";
 import { notLocal } from "./agent-http.js";
-import { clear, named, packed, space, unpacked } from "./bundle.js";
+import { clear, fromBefore, named, packed, space, unpacked } from "./bundle.js";
 import { bodyOf, foreign } from "./http.js";
 import { messageOf, refuse, say, sendFile, turnAway } from "./media-http.js";
 import { keepPicture, LARGEST_PICTURE, pictureIn } from "./picture.js";
@@ -50,12 +55,14 @@ export function projectsHandler(agents, { prefix = "/projects" } = {}) {
 			const { method } = request;
 			if (notLocal(request)) refuse(response, 403, "call", "Only programs on this computer may ask for this.");
 			else if (foreign(request)) refuse(response, 403, "call", "Only this editor's own pages may ask for this.");
-			else if (!first && method === "GET" && searchParams.has("names")) say(response, 200, { ok: true, projects: await named(root, await rooms.list()) });
+			else if (!first && method === "GET" && searchParams.has("names")) say(response, 200, { ok: true, projects: await named(root, await rooms.list(), rooms.format) });
 			else if (!first && ((method === "GET" && searchParams.has("repeated")) || method === "POST")) {
 				const merge = method === "POST";
 				if (merge && !request.headers.origin) return refuse(response, 403, "call", "Only the person merges files, in the editor."), true;
 				if (merge && (await messageOf(request, response)).merge !== true) return refuse(response, 400, "call", 'Send {"merge":true}.'), true;
-				say(response, 200, { ok: true, ...(await repeated(root, { merge, isOpen: (id) => rooms.isOpen(id) })) });
+				const newer = new Set();
+				for (const id of await rooms.list()) if (await rooms.isNewer(id)) newer.add(id);
+				say(response, 200, { ok: true, ...(await repeated(root, { merge, isOpen: (id) => rooms.isOpen(id) || newer.has(id) })) });
 			} else if (!first && method === "GET") say(response, 200, { ok: true, ...(await space(root, await rooms.list(), outside)) });
 			else if (first === "file" && second === undefined && method === "PUT") {
 				try {
@@ -88,10 +95,14 @@ export function projectsHandler(agents, { prefix = "/projects" } = {}) {
 				const step = searchParams.get("step") ?? "";
 				if (!request.headers.origin) refuse(response, 403, "call", "Only the editor's own page sends the picture of a project.");
 				else if (!/^\d{1,15}$/.test(step)) refuse(response, 400, "call", '"step" is the number of the step the picture shows.');
+				else if (await rooms.isNewer(first)) refuse(response, 422, "call", "Only the version of the editor that wrote this project makes its picture.");
 				else say(response, 200, { ok: true, ...(await keepPicture(`${root}/${first}`, await bodyOf(request, response, LARGEST_PICTURE, "This is too large for the picture of a project."), Number(step))) });
 			} else if (second === undefined && method === "POST") {
 				const asked = await messageOf(request, response);
-				if (asked.clear !== true) refuse(response, 400, "call", 'Send {"clear":true}.');
+				if (asked.before === true && !request.headers.origin) refuse(response, 403, "call", "Only the person does this, in the editor.");
+				else if (asked.before === true) say(response, 200, { ok: true, ...(await fromBefore(root, first, { name: asked.name, makeHost: rooms.makeHost, format: rooms.format })) });
+				else if (asked.clear !== true) refuse(response, 400, "call", 'Send {"clear":true}.');
+				else if (await rooms.isNewer(first)) refuse(response, 422, "call", "A newer version of the editor changed this project: that one can take its loose files away.");
 				else say(response, 200, { ok: true, bytes: await clear(root, first, outside) });
 			} else if (second === undefined && method === "DELETE") {
 				if (!request.headers.origin) refuse(response, 403, "call", "Only the person deletes a project, in the editor.");

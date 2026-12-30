@@ -5,8 +5,10 @@ set -e
 for word in keep everything; do
 	for whole in no yes; do
 		at="$2/$word $whole"
-		mkdir -p "$at/editor/app/blood/app" "$at/data/tools" "$at/far/project/deep" "$at/far/media/deep" "$at/far/models/deep"
-		touch "$at/editor/app/blood/app/app.js" "$at/data/port"
+		mkdir -p "$at/editor/app" "$at/editor/versions" "$at/data/tools" "$at/far/project/deep" "$at/far/media/deep" "$at/far/models/deep"
+		touch "$at/data/port"
+		# Node.js by a second name: it is large.
+		ln "$1/app/"* "$at/editor/app/"
 		cp "$1/remove-the-editor.sh" "$at/editor/"
 		for one in project media models; do echo dear > "$at/far/$one/deep/dear.txt"; done
 		projects="$at/data/projects"

@@ -17,9 +17,10 @@ import { rm } from "node:fs/promises";
 import { whoOf } from "../web/host/host.js";
 import { failure, toBytes } from "../web/host/message.js";
 import { disk as realDisk, renameSoon, whyNotWritten } from "./disk.js";
+import { FORMAT } from "./format.js";
 import { Lock } from "./lock.js";
 import { Refusal } from "./refusal.js";
-import { isProject, makeProject, Store } from "./store.js";
+import { isNewer, isProject, makeProject, Store } from "./store.js";
 import { Versions } from "./versions.js";
 
 const HELD = "Your changes stay in this window and are written as soon as that works again.";
@@ -53,7 +54,7 @@ export class Room {
 	saves = 0;
 
 	#owed = [];
-	/** The save of a file that was put right, until the first step. */
+	/** The save of a file that was put right or that an older version wrote, until the first step. `old`: what that one wrote. */
 	#right = null;
 	#working = null;
 	#wantSave = false;
@@ -64,8 +65,9 @@ export class Room {
 	#retryTimer = null;
 	#closeTimer = null;
 
-	constructor({ id, host, store, opened, place, build, options, onClose }) {
+	constructor({ id, host, store, opened, place, build, options, onClose, versions }) {
 		this.onClose = onClose;
+		this.versions = versions;
 		this.id = id;
 		this.host = host;
 		this.store = store;
@@ -109,6 +111,7 @@ export class Room {
 		// A file the module put right when it opened it. Its text is not the one on the disk.
 		const first = host.save();
 		const repaired = first.ok && !sameBytes(first.text, opened.text);
+		const isOlder = opened.format < options.format;
 		let place = host.journal.place;
 		for (const record of opened.records) {
 			const done =
@@ -123,17 +126,17 @@ export class Room {
 				throw new Refusal("broken", `The step log of this project can't be played: ${done.why}`);
 			}
 		}
-		if (!repaired) return new Room({ id, host, store, opened, place, build, options, onClose });
+		if (!repaired && !isOlder) return new Room({ id, host, store, opened, place, build, options, onClose, versions });
 		// Somebody who only looks at a project does not change its file. The text that was put right
 		// waits, and goes to the disk just before the first step does.
 		const right = host.save({ length: true });
 		place = right.place;
-		const room = new Room({ id, host, store, opened: { ...opened, records: [] }, place, build, options, onClose });
-		room.#right = right;
+		const room = new Room({ id, host, store, opened: { ...opened, records: [] }, place, build, options, onClose, versions });
+		room.#right = { ...right, old: isOlder ? { text: opened.text, format: opened.format } : null };
 		return room;
 	}
 
-	/** Set while the project's file is one that was put right when it opened, and is not stored so yet. */
+	/** Set while the project's file is one that was put right when it opened, or an older version's, and is not stored so yet. */
 	get repaired() {
 		return this.#right !== null;
 	}
@@ -420,11 +423,19 @@ export class Room {
 
 	/**
 	 * The text on the disk has to be the one every stored step was made on, also for a later version
-	 * that puts such a file right another way.
+	 * that puts such a file right another way. What an older version wrote is kept as an earlier version first: it can't
+	 * read what is written from here on.
 	 */
 	async #storeRight() {
 		const right = this.#right;
 		if (!right) return;
+		if (right.old && this.versions) {
+			const [last] = this.versions.list(this.id);
+			// A server that stopped right here kept it already.
+			const isKept = last?.kind === "update" && sameBytes(right.old.text, new Uint8Array(this.versions.text(this.id, last.id)));
+			if (!isKept) this.versions.add(this.id, { at: new Date().toISOString(), kind: "update", format: right.old.format }, right.old.text);
+			this.tell({ e: "versions" });
+		}
 		await this.store.save(right.text, { last: right.last, answered: right.answered });
 		this.host.saved(right);
 		this.#right = null;
@@ -551,9 +562,9 @@ export class Rooms {
 	 *   closeAfter  a project nobody listens to is closed this long after its last call
 	 *   retry       the waits between tries while a write fails; the last one repeats
 	 * `disk` stands in for the files (disk.js), and `owner` for this process as the holder of the
-	 * folders' locks (lock.js), for checks.
+	 * folders' locks (lock.js), and `format` for what this version writes (format.js), for checks.
 	 */
-	constructor({ root, makeHost, build, builds = [], disk = realDisk, owner, saveAfter = 1500, saveEvery = 512, closeAfter = 30000, retry = [250, 500, 1000, 2000, 5000, 10000] }) {
+	constructor({ root, makeHost, build, builds = [], disk = realDisk, owner, saveAfter = 1500, saveEvery = 512, closeAfter = 30000, retry = [250, 500, 1000, 2000, 5000, 10000], format = FORMAT }) {
 		this.root = root.replace(/[\\/]+$/, "");
 		this.makeHost = makeHost;
 		this.build = build;
@@ -562,8 +573,9 @@ export class Rooms {
 		this.disk = disk;
 		this.owner = owner;
 		this.versions = new Versions({ root: this.root });
-		this.makeStore = (folder) => new Store(folder, { disk, owner });
-		this.options = { saveAfter, saveEvery, closeAfter, retry, builds: this.builds };
+		this.format = format;
+		this.makeStore = (folder) => new Store(folder, { disk, owner, format });
+		this.options = { saveAfter, saveEvery, closeAfter, retry, builds: this.builds, format };
 	}
 
 	/** Holds what people do in `people` (people.js). `learn(id)` takes it from there, before a project closes. */
@@ -619,6 +631,16 @@ export class Rooms {
 		);
 	}
 
+	/** Tells it to all who listen to any project. */
+	tellAll(head) {
+		for (const id of this.#rooms.keys()) this.tell(id, head);
+	}
+
+	/** Whether a newer version of the editor wrote a project: this one leaves it as it is. */
+	isNewer(id) {
+		return isNewer(this.folderOf(id), this.format);
+	}
+
 	/** The names of the projects under `root`, in the order of their letters. */
 	async list() {
 		const out = [];
@@ -632,7 +654,7 @@ export class Rooms {
 
 	/** Makes the project `id` with `text` as its file. Refused when there is one of that name. */
 	async create(id, text) {
-		await makeProject(this.folderOf(id), typeof text === "string" ? new TextEncoder().encode(text) : text, { disk: this.disk });
+		await makeProject(this.folderOf(id), typeof text === "string" ? new TextEncoder().encode(text) : text, { disk: this.disk, format: this.format });
 	}
 
 	/**

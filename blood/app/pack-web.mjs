@@ -57,7 +57,7 @@ function lead(html, how, to, many) {
 const editor = lead(readFileSync(join(blood, "web", "index.html"), "utf8"), /((?:href|src)=")([\w./-]+\.(?:css|js))(?=")/g, `../${stamp}/web`, 4);
 mkdirSync(join(top, "web"));
 writeFileSync(join(top, "web", "index.html"), withImports(editor, Object.fromEntries(Object.entries(imports).map(([name, file]) => [name, `../${stamp}/packages/${file}`]))));
-writeFileSync(join(top, "index.html"), lead(readFileSync(join(blood, "app", "home.html"), "utf8"), /(["'])(?:\.\/)?web\/([\w./-]+\.(?:css|js|webp))(?=["'])/g, `./${stamp}/web`, 9));
+writeFileSync(join(top, "index.html"), lead(readFileSync(join(blood, "app", "home.html"), "utf8"), /(["'])(?:\.\/)?web\/([\w./-]+\.(?:css|js|webp))(?=["'])/g, `./${stamp}/web`, 11));
 
 writeFileSync(
 	join(top, "app.webmanifest"),

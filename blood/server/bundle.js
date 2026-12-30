@@ -20,14 +20,16 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, open, readdir, readFile, rm, stat, statfs, writeFile } from "node:fs/promises";
+import { copyFile, link, mkdir, open, readdir, readFile, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { renameSoon } from "./disk.js";
 import { kindOf } from "./files.js";
+import { FORMAT as FORMAT_NOW } from "./format.js";
 import { pictureIn } from "./picture.js";
 import { Refusal } from "./refusal.js";
-import { makeProject } from "./store.js";
+import { isNewer, makeProject } from "./store.js";
 import { examine, takeOver } from "./takeover.js";
+import { Versions } from "./versions.js";
 
 const FORMAT = "bopcut-steps-project";
 const VERSION = 1;
@@ -375,7 +377,8 @@ export async function space(root, ids, outside) {
 		const all = await filesIn(`${root}/${id}`);
 		const own = all.filter(({ others }) => !others);
 		for (const { key, size, others } of all) if (others) several.set(key, size);
-		const isLoose = looseIn(outside, id);
+		// What the bin of a newer version says is not read here.
+		const isLoose = (await isNewer(`${root}/${id}`)) ? () => false : looseIn(outside, id);
 		const under = (folder, is = () => true) => together(own.filter(({ names }) => names.every((name) => name.startsWith(`/${folder}/`) && is(basename(name)))));
 		projects.push({ id, bytes: together(own), shared: together(all) - together(own), media: under("media"), versions: under("versions"), loose: under("media", isLoose) });
 	}
@@ -387,15 +390,17 @@ export async function space(root, ids, outside) {
 /**
  * The projects for a list, the one changed last first: `[{ id, name, changed, seconds, width, height, picture }]`.
  * `changed` is when the project was written last; a copy has the time of its original until then (takeover.js). `picture`
- * is the step its small picture shows, when it has one. One whose file can't be read is there by its id.
+ * is the step its small picture shows, when it has one. One whose file can't be read is there by its id. One that a newer
+ * version of the editor wrote (`format` is what this one reads) has `newer`: true, and `before`: true when there is the
+ * text from before that (`fromBefore`).
  */
-export async function named(root, ids) {
+export async function named(root, ids, format) {
 	const out = await Promise.all(
 		ids.map(async (id) => {
 			const [file, log, picture] = await Promise.all([...["project.json", "steps.log"].map((name) => stat(`${root}/${id}/${name}`).catch(() => null)), pictureIn(`${root}/${id}`)]);
 			const at = Math.max(file?.mtimeMs ?? 0, log?.mtimeMs ?? 0);
 			const key = `${root}/${id}`;
-			if (known.get(key)?.at !== at) known.set(key, { at, about: await aboutOf(`${key}/project.json`) });
+			if (known.get(key)?.at !== at) known.set(key, { at, about: { ...(await aboutOf(`${key}/project.json`)), ...((await isNewer(key, format)) && { newer: true, before: !!textBefore(root, id, format) }) } });
 			return { id, changed: new Date(at).toISOString(), ...known.get(key).about, name: known.get(key).about.name || id, ...(picture && { picture: picture.step }) };
 		}),
 	);
@@ -410,6 +415,65 @@ async function aboutOf(path) {
 	} catch {
 		return {};
 	}
+}
+
+/** The kept text of a project from before a newer version of the editor changed it (room.js), one that this version reads. */
+const textBefore = (root, id, format = FORMAT_NOW) => new Versions({ root }).list(id).find((one) => one.kind === "update" && (one.format ?? 1) <= format);
+
+/**
+ * Makes a project beside `id`, which a newer version of the editor wrote, from the text it had before. That one is not
+ * touched: its files get a second name, and what is kept beside it is copied. Answers `{ id, made }`; `made` is false when
+ * it was made before. `name` is what it is called.
+ */
+export async function fromBefore(root, id, { name, makeHost, format }) {
+	const kept = textBefore(root, id, format);
+	if (!kept) throw new Refusal("gone", "There is no earlier text of this project that this version opens.");
+	const from = { what: "before", of: id, version: kept.id };
+	const all = await readdir(root);
+	for (const one of all) {
+		const owner = await readFile(`${root}/${one}/owner.json`, "utf8").then(JSON.parse).catch(() => null);
+		if (owner?.from?.what === from.what && owner.from.of === id && owner.from.version === kept.id) return { id: one, made: false };
+	}
+	const text = JSON.parse(new Versions({ root }).text(id, kept.id).toString("utf8"));
+	if (typeof name === "string" && name.trim() && text.metadata) text.metadata.name = name.trim().slice(0, 200);
+	const bytes = Buffer.from(JSON.stringify(text));
+	const host = makeHost();
+	try {
+		if (host.ready) await host.ready;
+		const at = host.open(bytes, { as: "writer", writer: "nobody", seen: 0 });
+		if (!at.ok) throw new Refusal("call", at.why ?? "This project can't be opened.");
+	} finally {
+		host.dispose();
+	}
+	let next = `${id.slice(0, 70)}-before`;
+	for (let count = 2; all.includes(next); count++) next = `${id.slice(0, 70)}-before-${count}`;
+	const beside = `${root}/.opened-${randomUUID()}`;
+	try {
+		await mkdir(`${beside}/media`, { recursive: true });
+		for (const one of await readdir(`${root}/${id}/media`, { withFileTypes: true }).catch(() => [])) {
+			if (!one.isFile() || one.name.endsWith(".part")) continue;
+			const [was, is] = [`${root}/${id}/media/${one.name}`, `${beside}/media/${one.name}`];
+			await link(was, is).catch(() => copyFile(was, is));
+		}
+		for (const folder of ["kept", "words"]) {
+			for (const one of await readdir(`${root}/${id}/${folder}`, { withFileTypes: true }).catch(() => [])) {
+				if (!one.isFile() || !one.name.endsWith(".json")) continue;
+				let body = await readFile(`${root}/${id}/${folder}/${one.name}`, "utf8");
+				if (folder === "kept" && one.name === "media.json") {
+					const said = JSON.parse(body);
+					const own = `${root}/${id}/media/`;
+					body = JSON.stringify({ ...said, files: (Array.isArray(said.files) ? said.files : []).map((file) => (String(file.path ?? "").replaceAll("\\", "/").startsWith(own) ? { ...file, path: `${root}/${next}/media/${basename(file.path)}` } : file)) });
+				}
+				await mkdir(`${beside}/${folder}`, { recursive: true });
+				await writeFile(`${beside}/${folder}/${one.name}`, body);
+			}
+		}
+		await makeProject(beside, bytes, { from });
+		await renameSoon(beside, `${root}/${next}`);
+	} finally {
+		await rm(beside, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+	}
+	return { id: next, made: true };
 }
 
 /** Whether a file in a project's own folder is one nothing knows of. One that is just being sent is left alone. */

@@ -7,6 +7,7 @@ import { serverAddress, post } from "./projects.js";
 import { refusedFor } from "./refusals.js";
 import { toolIn } from "./tool-in.js";
 import { withTool } from "./tools.js";
+import { heldWhile } from "./updates.js";
 import { say } from "./words.js";
 
 let made = null;
@@ -58,6 +59,7 @@ async function makeCard() {
 		keep: (file, words, heard) => post("media.words", { media: file, words, heard }),
 		models: new URL("../models/speech", location.href).pathname,
 		memory,
+		during: (work) => heldWhile("speech", work),
 	});
 	return speechCard({ room: makeRoom("speech", () => "Caption"), speech, memory, ask: post, post, say, note, play });
 }

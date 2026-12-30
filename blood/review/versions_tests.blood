@@ -5,8 +5,8 @@ priv fn stamp(day: u64, hour: u64) -> str { "2026-01-${if day < 10 { "0" } else 
 
 priv fn version(id: str, at: str, kind: str) -> str { "{\"id\":\"${id}\",\"at\":\"${at}\",\"kind\":\"${kind}\"}" }
 
-test "the latest twelve stay, then the last of each of eight earlier days, and all that a person saved" {
-    let list: Vec<str> = [version("mine", stamp(1, 5), "saved")]
+test "the latest twelve stay, then the last of each of eight earlier days, and all that a person saved or an update found" {
+    let list: Vec<str> = [version("mine", stamp(1, 5), "saved"), version("older", stamp(1, 4), "update")]
     // Fourteen today, two on each of the ten days before.
     for i in 0..14u64 { list.push(version("t${i}", stamp(20, i), "draft")) }
     for i in 0..10u64 {
@@ -18,7 +18,7 @@ test "the latest twelve stay, then the last of each of eight earlier days, and a
     let first = std.text.splitn(said, "\n", 2)[0].clone()
     // t0 and t1 are the first two of today. Of the days before only the later one stays, and the two oldest days go.
     assert first.contains(r#""gone":["t1","t0","d0-early","d1-early","d2-early","d3-early","d4-early","d5-early","d6-early","d7-early","d8-late","d8-early","d9-late","d9-early"]"#)
-    assert told(said).starts_with("t13 2026-01-20T13:00:00.000Z before an agent's edits\n") && told(said).ends_with("mine 2026-01-01T05:00:00.000Z saved")
+    assert told(said).starts_with("t13 2026-01-20T13:00:00.000Z before an agent's edits\n") && told(said).ends_with("mine 2026-01-01T05:00:00.000Z saved\nolder 2026-01-01T04:00:00.000Z before an update of the editor")
 }
 
 test "a version is kept once, and the reason that says more stays" {
@@ -30,6 +30,9 @@ test "a version is kept once, and the reason that says more stays" {
     assert send_with(mut c, "version", line.replace("KIND", "draft").replace("LABEL", "Two"), text) == r#"{"make":false,"id":"v1","kind":"draft","label":"One","changed":false}"#
     assert send_with(mut c, "version", line.replace("KIND", "export").replace("LABEL", "out.mp4"), text) == r#"{"make":false,"id":"v1","kind":"export","label":"out.mp4","changed":true}"#
     assert send_with(mut c, "version", line.replace("KIND", "saved").replace("LABEL", ""), text) == r#"{"make":false,"id":"v1","kind":"saved","changed":true}"#
+    // The text from before an update stays that, whatever else is a reason for it.
+    let before = line.replace("KIND", "export").replace("LABEL", "").replace("\"draft\"", "\"update\"")
+    assert send_with(mut c, "version", before, text) == r#"{"make":false,"id":"v1","kind":"update","label":"One","changed":false}"#
     assert act(mut c, [project.Edit.remove_clip("s", "hook")])
     assert send_with(mut c, "version", line.replace("KIND", "draft").replace("LABEL", "Two"), text).starts_with(r#"{"make":true,"kind":"draft","label":"Two""#)
     assert send(mut c, "version", r#"{"kind":"often"}"#) == "\"kind\" is one of: draft, export, saved, restore. Leave it out for saved."

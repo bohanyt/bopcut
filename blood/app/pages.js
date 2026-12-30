@@ -47,9 +47,13 @@ const MANIFEST = JSON.stringify({
 });
 const SHARED = new Set(["/server/seat.js", "/server/link.js"]);
 
-/** `program` is the folder with `web/` and `server/`, `packages` the one with what the page asks for by name. */
-export function pagesHandler(agents, { program, packages }) {
+/**
+ * `program` is the folder with `web/` and `server/`, `packages` the one with what the page asks for by name. `offers`:
+ * the editor looks for newer versions of itself, so a page asks for them (web/updates.js).
+ */
+export function pagesHandler(agents, { program, packages, offers = false }) {
 	const { rooms } = agents;
+	const headers = offers ? { ...HEADERS, "server-timing": "editor, updates" } : HEADERS;
 	const homes = { web: join(program, "web"), server: join(program, "server"), node_modules: packages };
 	/** The new project nobody has changed yet: who presses "new" twice gets the same one. */
 	let fresh = null;
@@ -89,12 +93,12 @@ export function pagesHandler(agents, { program, packages }) {
 				const make = () => freshProject(searchParams.get("lang") ?? (/^id\b/i.test(request.headers["accept-language"] ?? "") ? "id" : "en"));
 				making = making.then(make, make);
 				const id = await making;
-				response.writeHead(303, { ...HEADERS, "cache-control": "no-store", location: `/web/?shared=${encodeURIComponent(id)}` });
+				response.writeHead(303, { ...headers, "cache-control": "no-store", location: `/web/?shared=${encodeURIComponent(id)}` });
 				response.end();
 				return true;
 			}
 			if (pathname === "/app.webmanifest") {
-				response.writeHead(200, { ...HEADERS, "content-type": "application/manifest+json" });
+				response.writeHead(200, { ...headers, "content-type": "application/manifest+json" });
 				response.end(request.method === "HEAD" ? undefined : MANIFEST);
 				return true;
 			}
@@ -103,12 +107,12 @@ export function pagesHandler(agents, { program, packages }) {
 			const { size, mtimeMs } = await stat(path);
 			const etag = `"${size.toString(36)}-${Math.round(mtimeMs).toString(36)}"`;
 			if (request.headers["if-none-match"] === etag) {
-				response.writeHead(304, { ...HEADERS, etag });
+				response.writeHead(304, { ...headers, etag });
 				response.end();
 				return true;
 			}
 			const bytes = await readFile(path);
-			response.writeHead(200, { ...HEADERS, etag, "content-type": TYPES[extname(path)], "content-length": bytes.length });
+			response.writeHead(200, { ...headers, etag, "content-type": TYPES[extname(path)], "content-length": bytes.length });
 			response.end(request.method === "HEAD" ? undefined : bytes);
 		} catch (error) {
 			if (response.headersSent) response.destroy();

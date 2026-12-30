@@ -140,6 +140,11 @@ export class Tools {
 		return KNOWN[id].programs.every((name) => whereIs(name, this.#env));
 	}
 
+	/** Whether one is being fetched. */
+	get busy() {
+		return this.#coming.size > 0;
+	}
+
 	/** What the person said about each. The file may be written by something else at any time. */
 	async #said() {
 		try {

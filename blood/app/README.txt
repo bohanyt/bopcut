@@ -4,7 +4,7 @@ START
   Windows: take the whole folder out of the zip file, then open "Open the editor.cmd".
            A black window shows for a moment and closes by itself.
            If nothing happens, open a command prompt in this folder and run:
-             app\node.exe app\blood\app\app.js
+             app\node.exe app\start.js --here
   Linux:   sh open-the-editor.sh
 
   It opens in your browser. Chrome or Edge is best.
@@ -26,7 +26,7 @@ REMOVE
            It asks about your projects, and keeps them unless you say otherwise.
 
   It never reads or changes the projects of the present bopcut by itself. To see what would come over:
-    app\node.exe app\blood\app\takeover.js --from FOLDER_OF_THE_OTHER_WORKSPACE
+    app\node.exe app\start.js --takeover --from FOLDER_OF_THE_OTHER_WORKSPACE
 
 FFMPEG AND YT-DLP
   Taken from this computer when they are there. On Windows a missing one is downloaded from its makers, about 130 MB for
@@ -38,4 +38,4 @@ AGENTS
   Model Context Protocol over HTTP, at the address in your browser with /agent/mcp behind it.
 
 LICENCES
-  app\notices
+  versions\...\notices

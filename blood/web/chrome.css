@@ -387,7 +387,7 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose)
 #waiting .buttons button:hover { background: color-mix(in srgb, var(--ink) 16%, transparent); }
 #waiting .buttons .go { background: var(--accent); font-weight: 600; }
 #waiting .buttons .go:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
-#head [data-key="waiting"] { flex: none; }
+#head [data-key="waiting"], #head [data-key="update"] { flex: none; }
 
 /* A video that is on its way from a link (links.js). */
 .coming { position: relative; display: flex; align-items: center; gap: var(--gap); box-sizing: border-box; width: 320px; max-width: calc(100vw - 24px); padding: 3px 4px 3px var(--edge); overflow: hidden; background: var(--menu); border: 1px solid var(--menu-line); border-radius: var(--radius); box-shadow: 0 4px 14px rgb(0 0 0 / 0.45); font: 400 var(--quiet-text) system-ui, sans-serif; }

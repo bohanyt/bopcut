@@ -29,10 +29,11 @@ export class Cutouts {
 	 * - `keep(file, { name, seconds, width, height })`: puts the mask into the project, `"for":"mask"`, and answers its id.
 	 * - `own(media)`: where the server takes the message for the person's own program (`/matte/PROJECT/MEDIA`).
 	 * - `start()`: a new worker. `models`: the address of the models. `reader`: that of the reader of media files.
+	 * - `during(work)`: called with the promise of a mask that is made, and answers it.
 	 * - `can()`: `whyNot`. `device`: "webgpu", or "wasm" for the checks.
 	 */
-	constructor({ address, keep, own = () => "", start = () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }), models = "/models/cutout", reader = () => import.meta.resolve("mediabunny"), fetch = globalThis.fetch.bind(globalThis), pause = 500, can = whyNot, device = "webgpu" }) {
-		Object.assign(this, { address, keep, own, start, models, reader, fetch, pause, can, device });
+	constructor({ address, keep, own = () => "", start = () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }), models = "/models/cutout", reader = () => import.meta.resolve("mediabunny"), fetch = globalThis.fetch.bind(globalThis), pause = 500, can = whyNot, device = "webgpu", during = (work) => work }) {
+		Object.assign(this, { address, keep, own, start, models, reader, fetch, pause, can, device, during });
 	}
 
 	/** What is cut out now, or null. */
@@ -82,7 +83,11 @@ class Run {
 		return this.#do("look");
 	}
 
-	async cut() {
+	cut() {
+		return this.cutouts.during(this.#cut());
+	}
+
+	async #cut() {
 		const got = await this.#do("cut");
 		this.told({ stage: "keep" });
 		const { needs, cutouts } = this;

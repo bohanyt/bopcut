@@ -560,6 +560,13 @@ export class Agents {
 		return { made: true, store };
 	}
 
+	/** What runs that must not be cut off for an update: something that is fetched or worked out, a small copy, a call. */
+	get under() {
+		const jobs = [...this.#jobs].filter(([, { over }]) => !over).map(([key]) => (/^(fetch|full) /.test(key) ? "file" : "work"));
+		const calls = [...this.#places.values()].some(({ busy }) => busy > 0) ? ["work"] : [];
+		return [...new Set([...jobs, ...calls, ...(this.small.isMaking ? ["small"] : [])])];
+	}
+
 	/**
 	 * Ends: nothing new begins, what is fetched or worked out is stopped, and what is just being put into a project is
 	 * waited for. After this nothing of an agent is written any more, and the rooms can close.
@@ -684,12 +691,14 @@ export class Agents {
 			});
 			place = { seat, host, tells, queue: Promise.resolve(), last: Date.now(), busy: 0, ready: null };
 			place.ready = seat.join().then(
-				() => null,
+				() => {
+					// What a server that ended was still fetching.
+					for (const file of this.outside.kept(id, "media")?.files ?? []) if (file.light && !file.light.stopped && file.link) this.#full(id, file.id).catch(() => {});
+					return null;
+				},
 				(error) => error,
 			);
 			this.#places.set(key, place);
-			// What a server that ended was still fetching.
-			for (const file of this.outside.kept(id, "media")?.files ?? []) if (file.light && !file.light.stopped && file.link) this.#full(id, file.id).catch(() => {});
 		}
 		place.busy += 1;
 		const turn = place.queue.then(async () => {

@@ -19,6 +19,11 @@
 	a:focus-visible { outline: 2px solid #e8eaee; outline-offset: 3px; }
 	.room { display: grid; place-items: center; box-sizing: border-box; aspect-ratio: 1; padding: 10px; border-radius: 10px; background: #1e2126; }
 	li a:hover .room { background: #2a2e36; }
+	/* One that this version does not open. */
+	li .shut .frame { opacity: 0.45; }
+	li .shut .facts { white-space: normal; }
+	li button { margin-top: 8px; padding: 6px 12px; border: 0; border-radius: 8px; background: #2a2e36; color: inherit; font: 500 13px system-ui, sans-serif; cursor: pointer; }
+	li button:hover { background: #363b45; }
 	/* A project stands in its own shape, as large as the room allows. */
 	.frame { display: block; overflow: hidden; border-radius: 4px; background: #2a2e36; }
 	li a:hover .frame { background: #363b45; }
@@ -30,7 +35,7 @@
 	#none { display: grid; place-items: center; align-content: center; gap: 14px; min-height: 40vh; border: 1.5px dashed #363b45; border-radius: 14px; color: #a0a6b1; font-size: 17px; text-align: center; }
 	#none button, .side button { background: #2a2e36; color: inherit; border: 0; border-radius: 8px; padding: 8px 14px; font: 500 15px system-ui, sans-serif; cursor: pointer; }
 	#none button:hover, .side button:hover { background: #363b45; }
-	[hidden], #none[hidden] { display: none; }
+	[hidden], #none[hidden], #edition[hidden] { display: none; }
 	header .side { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; white-space: nowrap; }
 	/* Something is held over the page. */
 	body.over::after { content: ""; position: fixed; inset: 8px; border: 2px solid #ff2a7f; border-radius: 14px; pointer-events: none; }
@@ -38,26 +43,32 @@
 	#line:empty { display: none; }
 	#about, #where { max-width: 62ch; margin: 0 0 24px; color: #a0a6b1; }
 	#where { margin: 24px 0 0; font-size: 13px; }
+	#edition { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 24px 0 0; color: #a0a6b1; font-size: 13px; }
+	#edition button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+	#edition button:hover { color: #e8eaee; }
 	#whose { display: inline-block; margin-top: 24px; color: #a0a6b1; font-size: 13px; }
 	#whose:hover { text-decoration: underline; }
 	#needs { margin-bottom: 24px; padding: 16px 20px; border-radius: 12px; }
 	#needs p { margin: 0 0 8px; }
 </style>
-<header><h1>Projects</h1><span class="side"><button id="own" type="button" hidden></button><button id="ai" type="button"></button><a id="new" href="web/">New project</a></span></header>
+<header><h1>Projects</h1><span class="side"><button id="newer" type="button" hidden></button><button id="own" type="button" hidden></button><button id="ai" type="button"></button><a id="new" href="web/">New project</a></span></header>
 <p id="about" hidden></p>
 <section id="needs" hidden></section>
 <p id="line" role="status"></p>
 <ul></ul>
 <div id="none" hidden><span>Drop a video here, or paste a link</span><button id="pick" type="button">Choose a file</button></div>
 <p id="where" hidden></p>
+<p id="edition" hidden></p>
 <a id="whose" href="notices/" hidden></a>
 <script type="module">
 	import { arrive } from "./web/arrive.js";
 	import { showConnect } from "./web/connect.js";
 	import { draggedIn, holdsFiles, holdsLink, linkIn } from "./web/drop-parse.js";
 	import { lengthOf, shapeOf } from "./web/project-facts.js";
+	import { inWords } from "./web/refusals.js";
 	import { hasServer } from "./web/server-there.js";
 	import { aboutOf, bringTools, namesOf, sayOf, toolsNow } from "./web/tools.js";
+	import { lookForUpdate, onUpdate, showEdition, showUpdate, updateSign } from "./web/updates.js";
 	import { say, sizeOf } from "./web/words.js";
 
 	/** The language chosen in the editor, or the browser's. */
@@ -98,7 +109,23 @@
 		}
 		return make("span", { className: "room" }, frame);
 	}
+	/** One that a newer version of the editor changed: this one leaves it as it is, and opens what it had before. */
+	function shutCard(project) {
+		const { id, name, before } = project;
+		const line = make("span", { className: "facts", textContent: say("Changed in a newer version of the editor", "Diubah di versi editor yang lebih baru") });
+		const open = make("button", { type: "button", textContent: say("Open what it had before", "Buka isi sebelumnya") });
+		open.addEventListener("click", async () => {
+			open.disabled = true;
+			const said = { before: true, name: say(`${name} (before the update)`, `${name} (sebelum diperbarui)`) };
+			const answer = await fetch(`projects/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify(said) }).then((response) => response.json(), () => ({}));
+			if (answer.ok) location.href = `web/?shared=${encodeURIComponent(answer.id)}`;
+			else line.textContent = inWords(answer.why) ?? say("The editor does not answer", "Editornya tidak menjawab");
+			open.disabled = false;
+		});
+		return make("li", {}, make("span", { className: "shut", title: name }, frameOf(project), make("span", { className: "name", textContent: name }), line), ...(before ? [open] : []));
+	}
 	function card(project) {
+		if (project.newer) return shutCard(project);
 		const { id, name, changed, seconds, width, height } = project;
 		const facts = [];
 		if (seconds > 0) facts.push(lengthOf(seconds));
@@ -224,11 +251,26 @@
 	// By this name, not "localhost": the server listens there and nowhere else.
 	ai.addEventListener("click", () => showConnect(`http://127.0.0.1:${location.port}`));
 
+	// A newer version of the editor, and which one this is.
+	const newer = document.getElementById("newer");
+	newer.addEventListener("click", () => showUpdate());
+	onUpdate(
+		() => {
+			const [sign] = updateSign();
+			newer.hidden = !sign;
+			newer.textContent = sign?.label ?? "";
+		},
+		{ leave: () => (location.reload(), true), line: (text) => (line.textContent = text ?? ""), note: (text) => (line.textContent = text) },
+	);
+	showEdition(document.getElementById("edition"));
+	lookForUpdate();
+
 	// Who comes back from a project sees its new name.
 	window.addEventListener("pageshow", ({ persisted }) => persisted && show());
 	window.addEventListener("focus", () => {
 		show();
 		tellNeeds();
+		lookForUpdate();
 	});
 </script>
 </html>

@@ -21,7 +21,8 @@
 // when it took the server's text again; "refused" and what else the host tells of a step; "dropped"
 // for a kept step that can't be done any more; "files" when the files of the project's bin changed, or
 // may have while the server was not heard: ask for their list again; "versions" the same for the
-// earlier versions of the project; and the kind it stopped for.
+// earlier versions of the project; "update" when the editor changes to another version now, and "newer" when there is
+// one to change to; and the kind it stopped for.
 //
 // What is sure after a lost connection: a step has an id (writer and count), so sending it twice
 // does no harm. The seat listens again from the last step it has, hears what it missed, and learns
@@ -211,16 +212,10 @@ export class Seat {
 		}
 		const mine = head.answered.find(([name]) => name === this.writer)?.[1] ?? 0;
 		const kept = this.host.role === "writer" ? null : this.#kept;
-		const opened =
-			this.host.role === "writer"
-				? this.host.reload(text, head.last, mine)
-				: this.host.open(text, {
-						as: "writer",
-						writer: this.writer,
-						seen: head.last,
-						next: Math.max(mine + 1, kept?.next ?? 0),
-						history: kept?.history ?? undefined,
-					});
+		const how = { as: "writer", writer: this.writer, seen: head.last, next: Math.max(mine + 1, kept?.next ?? 0) };
+		let opened = this.host.role === "writer" ? this.host.reload(text, head.last, mine) : this.host.open(text, { ...how, history: kept?.history ?? undefined });
+		// Another version of the editor may have kept a history that this one can't read. The project counts more.
+		if (!opened.ok && kept?.history) opened = this.host.open(text, how);
 		if (!opened.ok) {
 			const error = Error(opened.why ?? "The project can't be opened.");
 			error.kind = opened.kind === "damage" ? "damage" : "closed";
@@ -312,6 +307,8 @@ export class Seat {
 				break;
 			case "files":
 			case "versions":
+			case "update":
+			case "newer":
 				this.#tell({ kind: head.e });
 				break;
 			case "asks":

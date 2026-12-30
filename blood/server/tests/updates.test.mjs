@@ -1,0 +1,301 @@
+// Newer versions of the editor: what is fetched, what is refused, and what is left when the power fails or the disk is
+// full (app/updates.js). The key is made here and thrown away.
+//   SMALL_DISK=FOLDER    an empty disk of 32 to 64 MB, for the check of a full one
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import { join } from "node:path";
+import { test } from "node:test";
+import { brotliCompressSync, constants } from "node:zlib";
+import { choose } from "../../app/choose.js";
+import { NODE, Shelf } from "../../app/shelf.js";
+import { SYSTEM, Updates } from "../../app/updates.js";
+import { tempRoot } from "./setup.mjs";
+import { A, B, C, EDITOR, everything, id, linkFolder, makeHome, makeVersion, put, runner, STOP } from "./shelf-kit.mjs";
+
+const TIME = { timeout: 120000 };
+const pair = () => {
+	const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+	return { key: publicKey.export({ format: "der", type: "spki" }).toString("base64"), privateKey };
+};
+const ours = pair();
+const hashOf = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const NODE_FILE = "this is node";
+
+/** What a version brings, as `[path, bytes]` for each archive. */
+const partsOf = (name, more = []) => [
+	[[NODE, Buffer.from(NODE_FILE)]],
+	[["notices/LICENSE", Buffer.from("free")], ["blood/node_modules/a/b.js", Buffer.from("export {};")], ["blood/node_modules/a/empty.js", Buffer.alloc(0)]],
+	[["blood/app/app.js", Buffer.from(EDITOR)], ["blood/app/start.js", Buffer.from(STOP)], ["blood/app/how.txt", Buffer.from("answers")], ["blood/package.json", Buffer.from('{"type":"module"}')], ["blood/empty.txt", Buffer.alloc(0)], ["blood/core.wasm", Buffer.concat([Buffer.from(name), randomBytes(200000)])], ...more],
+];
+
+/** The files of a release by their addresses. `change` gets the list before it is signed, `bodies` the unpacked archives. */
+function release(name, { change = (list) => list, bodies = (body) => body, parts = partsOf(name), signer = ours } = {}) {
+	const files = new Map();
+	const archives = parts.map((some, i) => {
+		const packed = brotliCompressSync(bodies(Buffer.concat(some.map(([, bytes]) => bytes)), i), { params: { [constants.BROTLI_PARAM_QUALITY]: 1 } });
+		files.set(`/${hashOf(packed)}.br`, packed);
+		return { bytes: packed.length, sha256: hashOf(packed), files: some.map(([path, bytes]) => [path, bytes.length, hashOf(bytes)]) };
+	});
+	const list = Buffer.from(JSON.stringify(change({ v: 1, id: name, system: SYSTEM, starter: 1, format: 1, news: { en: ["Better"], id: ["Lebih baik"] }, archives })));
+	files.set("/newest.json", list);
+	files.set("/newest.json.sig", Buffer.from(sign(null, list, signer.privateKey).toString("base64")));
+	return files;
+}
+
+/** A place on this computer that releases lie at. `site.files` is what is there now, `site.asked` what was asked for. */
+async function makeSite(t) {
+	const site = { files: new Map(), asked: [], headers: [] };
+	const server = http.createServer((request, response) => {
+		site.asked.push(request.url);
+		site.headers.push(request.headers);
+		const bytes = site.files.get(request.url);
+		if (!bytes) return response.writeHead(404).end();
+		// In two parts, so that there is a middle.
+		response.write(bytes.subarray(0, bytes.length >> 1));
+		setTimeout(() => response.end(bytes.subarray(bytes.length >> 1)), 20);
+	});
+	await new Promise((done) => server.listen(0, "127.0.0.1", done));
+	t.after(() => (server.closeAllConnections(), server.close()));
+	site.source = { url: `http://127.0.0.1:${server.address().port}/newest.json`, key: ours.key };
+	return site;
+}
+
+/** A program with version A of the made-up editor, which looks at `site`. */
+async function makeProgram(t, site, { home, spare = 0 } = {}) {
+	const own = home ?? (await makeHome());
+	const shelf = new Shelf(own);
+	makeVersion(own, A, { more: { "notices/LICENSE": "free", "blood/node_modules/a/b.js": "export {};", "blood/node_modules/a/empty.js": "" } });
+	shelf.say({ now: A, before: null, good: true });
+	const data = await tempRoot();
+	const log = [];
+	const updates = new Updates({ shelf, id: A, source: site?.source, data, spare, say: (line) => log.push(line) });
+	t.after(() => updates.close());
+	return { home: own, shelf, updates, log, data, node: join(own, "app", NODE) };
+}
+
+test("a newer version is fetched, and only what is another; it waits for the person", TIME, async (t) => {
+	const site = await makeSite(t);
+	const { updates, shelf, log, node, home } = await makeProgram(t, site);
+	writeFileSync(node, NODE_FILE);
+	const before = everything(shelf.at(A));
+	site.files = release(B);
+	await updates.look();
+	assert.deepEqual(log, [`Fetching version ${B}, 0.2 MB.`, `Version ${B} is here.`]);
+	assert.equal(site.asked.length, 3, "the signature, the list, and the program");
+	assert.deepEqual(readdirSync(shelf.folder).sort(), [A, B, "current.json"]);
+	assert.equal(updates.waits(), B);
+	assert.equal(shelf.stranger(B), null);
+	assert.equal(shelf.current().now, A, "nothing is changed by it");
+	assert.deepEqual(everything(shelf.at(A)), before);
+	assert.equal(readFileSync(shelf.at(B, NODE), "utf8"), NODE_FILE);
+	assert.equal(statSync(shelf.at(B, NODE)).ino, statSync(node).ino, "a second name");
+	assert.equal(shelf.nodeOf(B), shelf.at(B, NODE));
+	assert.deepEqual(JSON.parse(readFileSync(shelf.at(B, "made.json"), "utf8")).news, { en: ["Better"], id: ["Lebih baik"] });
+	// The same again: one small file is asked for.
+	await updates.look();
+	assert.equal(site.asked.length, 4);
+	assert.equal(site.asked.at(-1), "/newest.json.sig");
+	// Nothing of the person or the computer goes out.
+	for (const headers of site.headers) assert.deepEqual(Object.keys(headers).filter((name) => !["host", "connection", "accept", "accept-language", "accept-encoding", "sec-fetch-mode", "user-agent", "cache-control", "pragma"].includes(name)), []);
+	assert.ok(site.headers.every((headers) => headers["user-agent"] === "node" && headers["accept-language"] === "*"));
+	// A still newer one takes its place.
+	site.files = release(C);
+	await updates.look();
+	assert.equal(updates.waits(), C);
+	await updates.tidy();
+	assert.deepEqual(shelf.whole().sort(), [A, C]);
+	assert.ok(existsSync(join(home, "app", "start.js")));
+});
+
+test("switched off it asks nobody, and without an address there is nothing to look at", TIME, async (t) => {
+	const site = await makeSite(t);
+	const { updates, data } = await makeProgram(t, site);
+	site.files = release(B);
+	await updates.turn(false);
+	assert.deepEqual(readdirSync(data), ["updates.json"]);
+	await updates.look();
+	assert.deepEqual([site.asked.length, await updates.isOn(), updates.waits()], [0, false, null]);
+	await updates.turn(true);
+	await updates.look();
+	assert.equal(updates.waits(), B);
+	const without = await makeProgram(t, null);
+	await without.updates.look();
+	makeVersion(without.home, B);
+	assert.deepEqual([without.log, without.updates.waits()], [[], null]);
+	await without.updates.tidy();
+	assert.deepEqual(without.shelf.whole(), [A]);
+});
+
+/** Changes one byte in the middle. */
+const flip = (bytes) => {
+	const other = Buffer.from(bytes);
+	other[other.length >> 1] ^= 1;
+	return other;
+};
+const program = (list) => list.archives[2];
+const REFUSED = {
+	"another key": [() => release(B, { signer: pair() }), /signature is not ours/],
+	"a changed byte in the list": [() => { const files = release(B); return files.set("/newest.json", flip(files.get("/newest.json"))); }, /signature is not ours/],
+	"no signature": [() => { const files = release(B); files.delete("/newest.json.sig"); return files; }, /answered 404/],
+	"a signature that is none": [() => release(B).set("/newest.json.sig", Buffer.from("x")), /signature is not ours/],
+	"an older version": [() => release(id(3)), /older/],
+	"another system": [() => release(B, { change: (list) => ({ ...list, system: "other-x64" }) }), /for other-x64/],
+	"a list of another format": [() => release(B, { change: (list) => ({ ...list, v: 2 }) }), /format 2/],
+	"a newer starter": [() => release(B, { change: (list) => ({ ...list, starter: 2 }) }), /newer setup/],
+	"a name that leads out": [() => release(B, { change: (list) => ({ ...list, id: "../8-abcdef012345" }) }), /no name/],
+	"a changed byte in an archive": [() => { const files = release(B); const path = [...files.keys()][2]; return files.set(path, flip(files.get(path))); }, /archive is not the one/],
+	"an archive that is cut off": [() => { const files = release(B); const path = [...files.keys()][2]; return files.set(path, files.get(path).subarray(0, 1000)); }, /archive is not the one/],
+	"an archive that goes on": [() => { const files = release(B); const path = [...files.keys()][2]; return files.set(path, Buffer.concat([files.get(path), Buffer.alloc(1000)])); }, /larger than the list/],
+	"an archive that is not there": [() => { const files = release(B); files.delete([...files.keys()][2]); return files; }, /answered 404/],
+	"a changed byte in a file": [() => release(B, { bodies: (body, i) => (i === 2 ? flip(body) : body) }), /not the one of the list/],
+	"more than the list says": [() => release(B, { bodies: (body, i) => (i === 2 ? Buffer.concat([body, Buffer.from("more")]) : body) }), /more in an archive/],
+	"less than the list says": [() => release(B, { bodies: (body, i) => (i === 2 ? body.subarray(0, -5) : body) }), /less in an archive/],
+	"a file less than the list says": [() => release(B, { change: (list) => (program(list).files.push(["blood/late.js", 4, hashOf("late")]), list) }), /less in an archive/],
+	"an empty file less, and one that is not empty": [() => release(B, { change: (list) => (program(list).files.splice(4, 1, ["blood/empty.txt", 0, hashOf("x")]), list) }), /not the one of the list/],
+	"a file more than the list says": [() => release(B, { change: (list) => (program(list).files.pop(), list) }), /more in an archive/],
+	"no program in it": [() => release(B, { parts: partsOf(B).slice(0, 2) }), /no whole version/],
+	"one file twice": [() => release(B, { change: (list) => (list.archives[1].files.push(["blood/empty.txt", 0, hashOf("")]), list) }), /one twice/],
+};
+for (const path of ["../../mine.js", "blood/../../mine.js", "/mine.js", "C:/mine.js", "C:mine.js", "blood\\..\\..\\mine.js", "//server/mine.js", "blood/mine.js:stream", "made.json", "BLOOD/app/app.js", "blood/app/app.js/x", "blood/con.js"])
+	REFUSED[`the path ${path}`] = [() => release(B, { parts: partsOf(B, [[path, Buffer.from("mine")]]) }), /no version may have/];
+
+test("whatever is not as the signed list says is refused, with a line in the log, and leaves nothing", TIME, async (t) => {
+	const site = await makeSite(t);
+	const { updates, shelf, log, home } = await makeProgram(t, site);
+	const outside = join(home, "..");
+	const before = everything(outside);
+	for (const [what, [make, why]] of Object.entries(REFUSED)) {
+		site.files = make();
+		log.length = 0;
+		await updates.look();
+		const said = log.filter((line) => !line.startsWith("Fetching"));
+		assert.equal(said.length, 1, `${what}: ${log.join(" | ")}`);
+		assert.match(said[0], /^No update: /, what);
+		assert.match(said[0], why, what);
+		assert.deepEqual(everything(outside), before, what);
+		assert.deepEqual(shelf.current(), { now: A, before: null, good: true }, what);
+	}
+	// And the next look takes one that is right.
+	site.files = release(B);
+	await updates.look();
+	assert.equal(updates.waits(), B);
+});
+
+test("a link that somebody puts in the way is not written through", TIME, async (t) => {
+	const site = await makeSite(t);
+	const { updates, shelf, home } = await makeProgram(t, site);
+
+	const far = join(home, "..", "far");
+	put(join(far, "dear.txt"));
+	linkFolder(far, shelf.at(`.new-${B}`));
+	site.files = release(B);
+	await updates.look();
+	assert.deepEqual(everything(far), ["dear.txt"]);
+	assert.equal(updates.waits(), null);
+});
+
+test("the power fails at every place where something is written: the next start works, and the next look brings it", TIME, async (t) => {
+	const site = await makeSite(t);
+	const places = ["fetch-half", "fetched", "unpack-half", "unpacked", "checked", "named"];
+	for (const place of places) {
+		const one = await runner(t);
+		makeVersion(one.home, A);
+		one.shelf.say({ now: A, before: null, good: true });
+		// Its Node.js is a real one here: the version is started by it.
+		const node = readFileSync(one.shelf.nodeOf(A));
+		const parts = partsOf(B);
+		parts[0] = [[NODE, node]];
+		site.files = release(B, { parts });
+		const code = `
+			import { Shelf } from ${JSON.stringify(new URL("../../app/shelf.js", import.meta.url).href)};
+			import { Updates } from ${JSON.stringify(new URL("../../app/updates.js", import.meta.url).href)};
+			const updates = new Updates({ shelf: new Shelf(${JSON.stringify(one.home)}), id: "${A}", source: ${JSON.stringify(site.source)}, data: ${JSON.stringify(one.home)}, spare: 0 });
+			await updates.look();`;
+		const { signal, status } = await run(code, { BOPCUT_NEXT_FAULT: place });
+		assert.ok(signal || status, `${place}: it was killed`);
+		assert.deepEqual(one.shelf.whole().sort(), place === "named" ? [A, B] : [A], place);
+		assert.equal(choose(one.shelf.current(), one.shelf.whole()).id, A);
+		await one.start().ended;
+		await one.answers(A);
+		await one.ask("/end");
+		const log = [];
+		const updates = new Updates({ shelf: one.shelf, id: A, source: site.source, data: one.home, spare: 0, say: (line) => log.push(line) });
+		await updates.tidy();
+		assert.deepEqual(readdirSync(one.shelf.folder).sort(), place === "named" ? [A, B, "current.json"] : [A, "current.json"], place);
+		await updates.look();
+		assert.equal(updates.waits(), B, `${place}: ${log.join(" | ")}`);
+		// Taken, and it starts, whole.
+		one.shelf.say({ now: B, before: A, good: false });
+		await one.start().ended;
+		await one.answers(B);
+		assert.deepEqual(one.shelf.current(), { now: B, before: A, good: true });
+		await one.ask("/end");
+	}
+});
+
+/** Runs code in a process of its own. */
+async function run(code, env) {
+	const child = spawn(process.execPath, ["--input-type=module", "-e", code], { env: { ...process.env, ...env }, stdio: "inherit" });
+	return new Promise((done) => child.on("close", (status, signal) => done({ status, signal })));
+}
+
+test("two editors of one program: one fetches, and a version that runs is not deleted", TIME, async (t) => {
+	const site = await makeSite(t);
+	const first = await makeProgram(t, site);
+	const log = [];
+	const second = new Updates({ shelf: first.shelf, id: A, source: site.source, data: await tempRoot(), spare: 0, say: (line) => log.push(line) });
+	site.files = release(B);
+	await Promise.all([first.updates.look(), second.look()]);
+	assert.equal(second.waits(), B);
+	assert.equal([...log, ...first.log].filter((line) => /another editor is at it/.test(line)).length, 1);
+	// One that tidies up while it fetches does both.
+	site.files = release(C);
+	first.log.length = 0;
+	await Promise.all([first.updates.look(), first.updates.tidy(), first.updates.tidy()]);
+	assert.deepEqual([first.updates.waits(), first.log.filter((line) => /another editor/.test(line))], [C, []]);
+	first.shelf.clear([C], assert.fail);
+	// A runs with other data while this program is at C, with B before it.
+	makeVersion(first.home, C);
+	first.shelf.say({ now: C, before: B, good: true });
+	const old = new Updates({ shelf: first.shelf, id: A, source: null, data: await tempRoot() });
+	old.start();
+	await new Promise((done) => setTimeout(done, 200));
+	const now = new Updates({ shelf: first.shelf, id: C, source: site.source, data: await tempRoot() });
+	await now.tidy();
+	assert.deepEqual(first.shelf.whole().sort(), [A, B, C]);
+	await old.close();
+	await now.tidy();
+	assert.deepEqual(first.shelf.whole().sort(), [B, C]);
+});
+
+test("without room on the disk nothing is fetched", TIME, async (t) => {
+	const site = await makeSite(t);
+	const { updates, log, shelf } = await makeProgram(t, site, { spare: 1e15 });
+	site.files = release(B);
+	await updates.look();
+	assert.match(log.join(), /^No update: the disk has too little room: \d+ MB are needed\.$/);
+	assert.deepEqual(site.asked, ["/newest.json.sig", "/newest.json"]);
+	assert.deepEqual(readdirSync(shelf.folder).sort(), [A, "current.json"]);
+});
+
+test("a disk that fills up while it is fetched and while it is unpacked", { ...TIME, skip: process.env.SMALL_DISK ? false : "needs SMALL_DISK" }, async (t) => {
+	const site = await makeSite(t);
+	const home = await makeHome(process.env.SMALL_DISK);
+	const { updates, log, shelf } = await makeProgram(t, site, { home, spare: -1e15 });
+	const before = everything(home);
+	const LARGE = 80 << 20;
+	for (const [what, bytes] of [["fetched", randomBytes(LARGE)], ["unpacked", Buffer.alloc(LARGE)]]) {
+		log.length = 0;
+		site.files = release(B, { parts: partsOf(B, [["blood/large.bin", bytes]]) });
+		await updates.look();
+		assert.equal(log.at(-1), "No update: the disk is full.", what);
+		assert.deepEqual(everything(home), before, what);
+		assert.equal(choose(shelf.current(), shelf.whole()).id, A);
+	}
+	site.files = release(B);
+	await updates.look();
+	assert.equal(updates.waits(), B);
+});
