@@ -189,17 +189,29 @@ export function panelIn(box, surface, act) {
 	/** Other parts that came while a field was typed in, as after a step of an agent: with new elements the words would be lost. */
 	let late = null;
 	const isTyped = () => shown.some(({ typing }) => typing?.());
-	box.addEventListener("focusout", () =>
+	/** Whether something here is pressed right now: on a new element the press would come to nothing. */
+	let isHeld = false;
+	const catchUp = () =>
 		setTimeout(() => {
-			if (late && !isTyped()) show(...late);
-		}),
-	);
+			if (late && !isHeld && !isTyped()) show(...late);
+		});
+	box.addEventListener("focusout", catchUp);
+	box.addEventListener("pointerdown", () => (isHeld = true));
+	for (const kind of ["pointerup", "pointercancel"])
+		window.addEventListener(
+			kind,
+			() => {
+				isHeld = false;
+				catchUp();
+			},
+			true,
+		);
 
 	function show(feature, parts) {
 		const next = JSON.stringify([feature, parts.map(shapeOf)]);
 		late = null;
 		if (next !== shape) {
-			if (feature === of && isTyped()) {
+			if (feature === of && (isHeld || isTyped())) {
 				late = [feature, parts];
 				return;
 			}

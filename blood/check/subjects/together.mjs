@@ -228,6 +228,39 @@ export default async function (page, check, { steps }) {
 		return allTheSame(page, steps, other);
 	});
 
+	await check("a button of the panel that is pressed right after typing gets the press, though the agent's change waits for it", async () => {
+		await typed().scrollIntoViewIfNeeded();
+		await typed().click();
+		await tab.keyboard.type("12");
+		// As fast as before: the line goes out of the panel again.
+		await steps.edit(other, [{ do: "speed", clip: "c2", rate: 1 }]);
+		await page.until(() => !editor.projectText().includes('"rate":1.25'), "the old speed in the page", 8000);
+		await page.wait(300);
+		equal(await tab.locator('#settings [data-key="pitch"]').count(), 1, "the line while the person types");
+		const at = await tab.evaluate(() => {
+			window.presses = 0;
+			const [left, top, right, bottom] = Object.values((({ left, top, right, bottom }) => ({ left, top, right, bottom }))(document.querySelector("#settings").getBoundingClientRect()));
+			for (const button of document.querySelectorAll("#settings button:not([disabled])")) {
+				const box = button.getBoundingClientRect();
+				const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+				if (box.width < 8 || x < left || x > right || y < top || y > bottom || !button.contains(document.elementFromPoint(x, y))) continue;
+				// Only the press counts here, not what it does.
+				button.addEventListener("click", (event) => { window.presses += 1; event.stopImmediatePropagation(); }, { capture: true, once: true });
+				return [x, y];
+			}
+			return null;
+		});
+		if (!at) throw Error("no button of the panel is in view");
+		await tab.mouse.move(...at);
+		await tab.mouse.down();
+		await page.wait(200);
+		await tab.mouse.up();
+		await page.wait(300);
+		equal(await tab.evaluate(() => window.presses), 1, "presses that arrived");
+		equal(await tab.locator('#settings [data-key="pitch"]').count(), 0, "the line after the press");
+		return allTheSame(page, steps, other);
+	});
+
 	const area = tab.locator("#settings textarea").first();
 	await check("a text that is typed stays whole while the agent writes the same clip and another one", async () => {
 		await pick("Sticker");

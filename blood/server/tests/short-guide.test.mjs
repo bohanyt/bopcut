@@ -262,9 +262,10 @@ test("the guide of a vlog is one call: slips cut out, who speaks is seen in time
 		await rm(folder, { recursive: true, force: true });
 	});
 	const { ops } = JSON.parse(/^do (\{"ops":.*\})$/m.exec(loadGuides().get("vlog").text)[1]);
-	const got = await agents.tool("do", { ops: ops.flatMap((one) => (one.do === "media.add" ? names.map((path) => ({ ...one, path })) : [one])) });
+	const got = await agents.tool("do", { one: true, ops: ops.flatMap((one) => (one.do === "media.add" ? names.map((path) => ({ ...one, path })) : [one])) });
 	assert.equal(got.ok, true, got.text);
-	assert.doesNotMatch(got.text, /nothingSeen|did not fit|a guess/);
+	// The list is done again each time something had to be listened to. Its files came in by it all the same.
+	assert.doesNotMatch(got.text, /nothingSeen|did not fit|a guess|already/);
 	const { text } = await agents.tool("read");
 	t.diagnostic(text);
 	const voice = /say-2 audio ([\d.]+)-[\d.]+ of me from ([\d.]+)/.exec(text);
@@ -304,6 +305,8 @@ for (const [topic, title, names, has] of [
 	["join", "several videos as one are such a list: whole, a soft cut between them, a name on each", ["one.mp4", "two.mp4", "three.mp4", "song.mp3"], [
 		/v-1 video 0-([\d.]+) of one.*\| v-2 video \1-([\d.]+) of two .*comes in by crossfade 0\.6 s \| v-3 video \2-[\d.]+ of three .*comes in by crossfade 0\.6 s/,
 		/text 0\.6-3\.6 "Leaving" x -860 y 430 left/,
+		// The parts of a transition are told with the clip that comes in by it, and are no tracks of their own.
+		/^(?![^]*~crossfade)[^]*, blur behind\n/,
 	]],
 	["quiz", "a quiz is such a list: each picture hidden and then seen, a countdown and the answer", ["one.jpg", "two.jpg", "tick.mp3", "ding.mp3", "song.mp3"], [
 		/p-1 image 0-5 of one .* with blur.*\| p-2 image 5-8 of one .*\| p-3 image 8-13 of two .* with blur.*\| p-4 image 13-16 of two /,
