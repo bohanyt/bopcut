@@ -1274,7 +1274,7 @@ priv fn transform(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     let fill = fill_in(ask, s.canvas ?? p.settings.canvas)?
     let part = part_for(ask, p, s, c, fill)?
     if part is .Some(half) {
-        let turned = c.clone()
+        let turned = c.to_owned()
         let to = feature.number(ask, "turn")?
         if to is .Some(turn) { turned.params.set("transform.rotate", .Number(turn)) }
         let is_askew = if to is .Some(turn) { turn != 0.0 && !picture.is_on_side(turn) } else { false }
