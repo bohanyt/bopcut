@@ -2702,10 +2702,10 @@ export class Agents {
 
 	/** A clip that is not in the open cut, and is in one other: which one, and how to get there. */
 	#inAnother(seat, { scene }, why) {
-		const clip = /^There is no clip "([^"]+)"/.exec(why ?? "")?.[1];
+		const clip = /^There is no clip "([^"]+)"(?:\.|:| in this scene)/.exec(why ?? "")?.[1];
 		if (!clip || scene !== undefined) return null;
 		const { scenes = [], currentSceneId } = JSON.parse(decoder.decode(seat.host.save().text));
-		const has = ({ id, tracks: { overlay = [], main, audio = [] } = {} }) => id !== currentSceneId && [main, ...overlay, ...audio].some((track) => track?.elements?.some((one) => one.id === clip));
+		const has = ({ id, kind, tracks: { overlay = [], main, audio = [] } = {} }) => id !== currentSceneId && kind !== "compound" && [main, ...overlay, ...audio].some((track) => track?.elements?.some((one) => one.id === clip));
 		const [there, more] = scenes.filter(has);
 		return there && !more ? `The clip "${clip}" is in "${there.name}", which is not open. Send {"do":"scenes.open","scene":"${there.id}"} before this.` : null;
 	}
