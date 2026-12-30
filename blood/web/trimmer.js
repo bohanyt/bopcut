@@ -1,12 +1,12 @@
 // A video or sound of the bin, opened to pick the part of it that goes on the timeline: over the preview, with In and
 // Out, and beside it the words that are said in it. It stays open for the next part.
-import { onFrame, report, send, wake } from "./bridge.js";
+import { onFrame, projectHost, report, send, wake } from "./bridge.js";
 import { newDrop, placeFile } from "./bin.js";
 import { pictures } from "./draw/pictures.js";
 import { bringFromFolder, isInFolder } from "./folders.js";
 import { toolOf } from "./keys.js";
 import { lightOf, media, SECOND } from "./media.js";
-import { givenBy } from "./projects.js";
+import { givenBy, post, sharedSeat } from "./projects.js";
 import { sign } from "./signs.js";
 import { boxAround, putAt, standOver, takeOver, underPreview } from "./stand.js";
 import { drawWave, waveOf } from "./waves.js";
@@ -14,12 +14,16 @@ import { say } from "./words.js";
 
 /** A line of the words ends after so many, or before a pause of so many seconds. */
 const [LONGEST, PAUSE] = [14, 0.7];
+/** A quiet between lines of words, if it lasts this long, is a line of its own. */
+const SILENCE = 3;
 /** The strip shows this many seconds at least. */
 const CLOSEST = 4;
 /** This near to an end of the part, in points, the pointer takes hold of it. */
 const NEAR = 7;
 /** And a finger. */
 const NEAR_FINGER = 24;
+/** How long the page waits after typing before it asks the server for other spellings. */
+const SEARCH_WAIT = 300;
 
 const make = (tag, properties = {}, ...inside) => {
 	const made = Object.assign(document.createElement(tag), properties);
@@ -33,13 +37,21 @@ const clock = (seconds) => {
 	const [h, m, s] = [Math.floor(tenths / 36000), Math.floor(tenths / 600) % 60, (tenths % 600) / 10];
 	return `${h ? `${h}:${String(m).padStart(2, "0")}` : m}:${s.toFixed(1).padStart(4, "0")}`;
 };
+const textOf = (value) => (typeof value === "string" ? value : value ? new TextDecoder().decode(value) : "");
+
+const quietLine = (seconds) => {
+	const n = Math.round(seconds);
+	return say(`${n} s quiet`, `${n} dtk hening`);
+};
 
 /** The part of every file that was open, while the page lives. */
 const kept = new Map();
-/** What is open: `{ id, file, length, from, to, view }`, all in seconds; `view` is what the strip shows. */
+/** What is open, all in seconds; `view` is what the strip shows. */
 let now = null;
 let screen = null;
 let made = null;
+let searchWait = null;
+let searchAsk = 0;
 
 function build() {
 	const video = make("video", { playsInline: true, preload: "auto" });
@@ -60,6 +72,7 @@ function build() {
 	const time = make("span", { className: "time" });
 	const length = make("span", { className: "time" });
 	const [markIn, markOut] = [button("in", () => mark("from")), button("out", () => mark("to"))];
+	const keep = button("keep", keepPart);
 	const add = button("add", place, "go");
 	const picture = make("div", { className: "picture" }, video);
 	const strip = make("canvas");
@@ -70,7 +83,7 @@ function build() {
 	const box = make(
 		"section",
 		{ id: "trimmer", tabIndex: -1, hidden: true },
-		make("header", {}, title, close),
+		make("header", {}, title, keep, close),
 		picture,
 		bar,
 		make("footer", {}, play, time, make("span", { className: "space" }), markIn, markOut, length, add),
@@ -126,15 +139,25 @@ function build() {
 	);
 
 	let first = null;
-	const wordAt = (event) => document.elementFromPoint(event.clientX, event.clientY)?.closest("#trimmer-words [data-at]");
+	let shiftDown = false;
+	const wordAt = (event) => document.elementFromPoint(event.clientX, event.clientY)?.closest("#trimmer-words span[data-at]");
+	const lineAt = (event) => document.elementFromPoint(event.clientX, event.clientY)?.closest("#trimmer-words p[data-second]");
 	lines.addEventListener("pointerdown", (event) => {
+		if (event.button) return;
 		const word = wordAt(event);
-		if (event.button || !word) return;
-		first = Number(word.dataset.at);
+		const line = !word && lineAt(event);
+		if (!word && !line) return;
+		shiftDown = event.shiftKey;
+		if (word) first = Number(word.dataset.at);
+		else {
+			first = null;
+			lines.dataset.second = line.dataset.second;
+		}
 		lines.setPointerCapture(event.pointerId);
 	});
 	lines.addEventListener("pointermove", (event) => {
-		const word = first !== null && wordAt(event);
+		if (first === null || shiftDown) return;
+		const word = wordAt(event);
 		if (!word || (Number(word.dataset.at) === first && !lines.dataset.picks)) return;
 		// From one word to another: that is the part.
 		lines.dataset.picks = "yes";
@@ -144,15 +167,25 @@ function build() {
 		draw();
 	});
 	lines.addEventListener("lostpointercapture", () => {
-		if (first === null || !now) return;
-		goTo(lines.dataset.picks ? now.from : now.words[first][1]);
-		delete lines.dataset.picks;
+		if (!now) return;
+		if (lines.dataset.second) {
+			goTo(Number(lines.dataset.second));
+			delete lines.dataset.second;
+		} else if (first !== null) {
+			if (shiftDown) growToWord(first);
+			else if (lines.dataset.picks) goTo(now.from);
+			else {
+				now.lastWord = first;
+				goTo(now.words[first][1]);
+			}
+			delete lines.dataset.picks;
+		}
 		first = null;
+		shiftDown = false;
 		box.focus({ preventScroll: true });
 	});
 	search.addEventListener("input", () => {
-		const wanted = search.value.trim().toLowerCase();
-		for (const line of lines.children) line.hidden = !line.textContent.toLowerCase().includes(wanted);
+		if (now) applySearch();
 	});
 
 	video.addEventListener("timeupdate", follow);
@@ -162,7 +195,7 @@ function build() {
 		if (now) picture.dataset.why = say("The browser can't play this file.", "Browser tidak bisa memutar file ini.");
 	});
 	screen = video;
-	return { box, title, close, play, time, length, markIn, markOut, add, picture, strip, before, after, part, head, bar, words, search, lines };
+	return { box, title, close, play, time, length, markIn, markOut, keep, add, picture, strip, before, after, part, head, bar, words, search, lines };
 }
 
 const frame = () => {
@@ -173,6 +206,14 @@ const xOf = (second) => ((second - now.view[0]) / (now.view[1] - now.view[0])) *
 function secondAt({ clientX }) {
 	const { left, width } = made.bar.getBoundingClientRect();
 	return clamp(now.view[0] + ((clientX - left) / width) * (now.view[1] - now.view[0]), 0, now.length);
+}
+
+/** A message of the package `moments` that reads but does not change the project. */
+async function sayMoments(name, fields) {
+	const { fields: given, after } = await givenBy(name, fields);
+	const answer = (sharedSeat() ?? projectHost()).message(name, given, after);
+	if (!answer.ok) throw Error(answer.why);
+	return { ...(answer.got ?? {}), text: textOf(answer.text) };
 }
 
 /** Opens a file of the bin, or one of an opened folder, which comes into the project first. */
@@ -188,12 +229,13 @@ export async function openTrimmer(key) {
 	if (report()?.playing) send({ kind: "pause" });
 	const length = file.info.len / SECOND;
 	const [from, to] = kept.get(id) ?? [0, length];
-	now = { id, file, length, from, to, view: [0, length], words: [], project: report()?.opened };
-	const { box, title, close, markIn, markOut, add, bar, picture, search, lines, words } = made;
+	now = { id, file, length, from, to, view: [0, length], words: [], project: report()?.opened, lastWord: null };
+	const { box, title, close, markIn, markOut, keep, add, bar, picture, search, lines, words } = made;
 	title.textContent = file.info.name;
 	close.ariaLabel = say("Back", "Kembali");
 	markIn.textContent = say("In", "Awal");
 	markOut.textContent = say("Out", "Akhir");
+	keep.textContent = say("Keep for later", "Simpan dulu");
 	add.textContent = say("Add", "Tambah");
 	bar.ariaLabel = say("Time", "Waktu");
 	box.ariaLabel = `${say("Pick a part", "Ambil sebagian")}: ${file.info.name}`;
@@ -219,24 +261,159 @@ async function askWords(mine) {
 	const { fields } = await givenBy("text.press");
 	const said = fields.words?.[mine.id];
 	if (now !== mine || !said?.length) return;
+	fillLines(mine, said);
+	made.words.hidden = false;
+	stand();
+	draw();
+	await askKept(mine);
+}
+
+function silenceBetween(words, i) {
+	if (i <= 0) return 0;
+	const gap = words[i][1] - words[i - 1][2];
+	return gap >= SILENCE ? gap : 0;
+}
+
+/** The words in lines, with long quiet between them, and the moments that were kept marked. */
+function fillLines(mine, said) {
 	const spans = [];
-	const lines = [];
+	const rows = [];
 	let line = null;
+	let prevEnd = 0;
 	said.forEach(([text, start], i) => {
+		const gap = silenceBetween(said, i);
+		if (gap && line) {
+			line = null;
+			const at = prevEnd;
+			const quiet = make("p", { className: "silence" }, make("time", { textContent: clock(at).replace(/\.\d$/, "") }), quietLine(gap));
+			quiet.dataset.second = String(at);
+			rows.push(quiet);
+		}
 		if (!line || line.count === LONGEST || start - said[i - 1][2] > PAUSE) {
-			line = { count: 0, element: make("p", {}, make("time", { textContent: clock(start).replace(/\.\d$/, "") })) };
-			lines.push(line.element);
+			const row = make("p", {}, make("time", { textContent: clock(start).replace(/\.\d$/, "") }));
+			row.dataset.first = String(i);
+			line = { count: 0, element: row };
+			rows.push(line.element);
 		}
 		const word = make("span", { textContent: text });
 		word.dataset.at = i;
 		spans.push(word);
 		line.element.append(line.count++ ? " " : "", word);
+		prevEnd = said[i][2];
 	});
-	made.lines.replaceChildren(...lines);
-	made.words.hidden = false;
-	Object.assign(mine, { words: said, spans, marked: "", said: -1 });
-	stand();
+	made.lines.replaceChildren(...rows);
+	Object.assign(mine, { words: said, spans, marked: "", said: -1, painted: [] });
+}
+
+/** Marks what is kept of this file for later in its words, with the name it has. */
+async function askKept(mine) {
+	if (!mine.spans) return;
+	const { text } = await sayMoments("moments.list", { media: mine.id });
+	if (now !== mine) return;
+	for (const span of mine.painted) {
+		span.classList.remove("kept");
+		span.removeAttribute("title");
+	}
+	mine.painted = [];
+	for (const line of text.split("\n")) {
+		// "m1 kept rec 62.4-70 (7.6 s) score 3 "Title", scene s: why"
+		const [, state, from, to, title] = /^\S+ (\w+) \S+ ([\d.]+)-([\d.]+) \([^)]*\)[^"]*"(.*?)"(?=$|, scene |: )/.exec(line) ?? [];
+		if (!title || state === "rejected") continue;
+		for (let i = firstAfter(mine.words, Number(from)); i < mine.words.length && mine.words[i][1] < Number(to); i++) {
+			mine.spans[i].classList.add("kept");
+			mine.spans[i].title = title;
+			mine.painted.push(mine.spans[i]);
+		}
+	}
+}
+
+/** The first word that is still said after this second. */
+function firstAfter(words, second) {
+	let [least, most] = [0, words.length];
+	while (least < most) {
+		const middle = (least + most) >> 1;
+		if (words[middle][2] > second) most = middle;
+		else least = middle + 1;
+	}
+	return least;
+}
+
+/** Shift and a press on a word: the nearer end of the part goes there. */
+function growToWord(i) {
+	const [, start, end] = now.words[i];
+	const whole = now.from <= 0 && now.to >= now.length;
+	const least = frame();
+	if (whole && now.lastWord != null) {
+		const [, a, b] = now.words[now.lastWord];
+		now.from = clamp(Math.min(a, start), 0, now.length - least);
+		now.to = clamp(Math.max(b, end), now.from + least, now.length);
+	} else {
+		const nearFrom = Math.abs(now.from - start);
+		const nearTo = Math.abs(now.to - end);
+		if (nearFrom <= nearTo) now.from = clamp(start, 0, Math.max(0, now.to - least));
+		else now.to = clamp(end, Math.min(now.from + least, now.length), now.length);
+	}
 	draw();
+}
+
+function partTitle() {
+	const { words, from, to } = now;
+	if (!words.length) return say(`Part at ${clock(from)}`, `Bagian di ${clock(from)}`);
+	const said = words.filter(([, start, end]) => start < to && end > from).map(([text]) => text);
+	const line = said.slice(0, 8).join(" ");
+	return line || say(`Part at ${clock(from)}`, `Bagian di ${clock(from)}`);
+}
+
+async function keepPart() {
+	const mine = now;
+	try {
+		await post("moments.keep", { media: mine.id, from: mine.from, to: mine.to, title: partTitle(), person: true });
+		note(say("Kept for later.", "Disimpan dulu."));
+		await askKept(mine);
+	} catch (error) {
+		note(error.message);
+	}
+}
+
+function applySearch() {
+	const mine = now;
+	const wanted = made.search.value.trim().toLowerCase();
+	const ask = ++searchAsk;
+	clearTimeout(searchWait);
+	made.lines.querySelector(".hint")?.remove();
+	mine.searchPick = null;
+	let any = false;
+	for (const line of made.lines.children) {
+		line.hidden = !!wanted && (!line.dataset.first || !line.textContent.toLowerCase().includes(wanted));
+		any ||= !line.hidden;
+	}
+	if (!wanted || any || !mine.words.length) return;
+	searchWait = setTimeout(async () => {
+		const found = await sayMoments("moments.search", { media: mine.id, query: wanted }).catch(() => null);
+		// Another text was typed since, or another file is open.
+		if (ask !== searchAsk || now !== mine) return;
+		for (const row of found?.text.split("\n") ?? []) {
+			const from = /^([\d.]+)-[\d.]+ /.exec(row)?.[1];
+			const line = from && mine.spans[firstAfter(mine.words, Number(from))]?.parentElement;
+			if (line) line.hidden = false;
+			any ||= !!line;
+		}
+		// Words that go on in the next line are written like this all the same.
+		if (found?.found) return;
+		made.lines.prepend(make("p", { className: "hint" }, any ? say("Nothing is written like this. Close to it:", "Tidak ada yang ditulis begini. Yang mirip:") : say("Nobody says this.", "Tidak ada yang bilang ini.")));
+	}, SEARCH_WAIT);
+}
+
+/** From one line that is found to the next, and it is heard. */
+function jumpSearch(step) {
+	const rows = [...made.lines.children].filter((line) => !line.hidden && line.dataset.first);
+	if (!rows.length) return;
+	const at = rows.indexOf(now.searchPick);
+	const line = rows[at < 0 ? (step > 0 ? 0 : rows.length - 1) : (at + step + rows.length) % rows.length];
+	now.searchPick = line;
+	line.scrollIntoView({ block: "nearest" });
+	goTo(now.words[Number(line.dataset.first)][1]);
+	screen.play().catch(() => {});
 }
 
 function leave() {
@@ -435,6 +612,8 @@ window.addEventListener(
 				made.search.value = "";
 				made.search.dispatchEvent(new Event("input"));
 			} else shut();
+		} else if (types && key === "Enter") {
+			jumpSearch(event.shiftKey ? -1 : 1);
 		} else if (types) return;
 		else if ((key === "Enter" || key === " ") && target.localName === "button") return event.stopImmediatePropagation();
 		else if (key === "Enter") place();

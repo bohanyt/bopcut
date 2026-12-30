@@ -190,7 +190,7 @@ jobs:
           - part: daily
             subjects: daily-film stills
           - part: soundwork
-            subjects: soundwork dropped stored
+            subjects: soundwork dropped stored heard-words
           - part: upright
             subjects: upright
           - part: alone

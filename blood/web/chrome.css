@@ -200,6 +200,10 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose)
 #trimmer-words span:hover { background: var(--button-hover); }
 #trimmer-words span.in { color: var(--ink); }
 #trimmer-words span.now { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+#trimmer-words span.kept { box-shadow: inset 2px 0 0 var(--accent); }
+#trimmer-words p.hint { padding: 0; text-indent: 0; }
+#trimmer-words :is(p.hint, p.silence) { font: 400 var(--quiet-text) system-ui, sans-serif; }
+#trimmer-words p.silence { cursor: pointer; }
 /* The whole picture of a clip, to draw a box around the face in it (halves.js). */
 #halves .whole { position: relative; }
 #halves canvas { display: block; width: 100%; height: 100%; }
