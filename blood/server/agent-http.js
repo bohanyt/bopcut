@@ -6,6 +6,7 @@
 //   GET  {prefix}/read?project=         the timeline          (also POST with {"project":…,"scene":…})
 //   GET  {prefix}/check?project=        what is wrong
 //   POST {prefix}/do                    {"ops":[{"do":"split","clip":"a1","at":3}],"one":false,"project":…}
+//   GET  {prefix}/look/3.png            the picture an answer of media.look names, one of the last few
 //   POST {prefix}/mcp                   the same four as tools of the Model Context Protocol (mcp.js)
 //
 // `?agent=name` tells two programs apart: each has its own undo. An answer is JSON, `{ "ok": true,
@@ -25,6 +26,7 @@ const HERE = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const HERE_NAMES = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const LARGEST = 1024 * 1024;
 const MOST_SESSIONS = 64;
+const MOST_LOOKS = 12;
 const TOOLS = ["read", "do", "check", "guide"];
 
 /** Whether the request does not come from this computer, to this computer by its own name. */
@@ -54,6 +56,24 @@ export function agentHandler(agents, { prefix = "/agent", largest = LARGEST } = 
 	/** The programs that speak the protocol over HTTP, each an agent of its own: session to name. */
 	const sessions = new Map();
 	let count = 0;
+	/** The last pictures that were looked at, by their number: as letters in an answer they would cost its reader far more than the rest. */
+	const looks = new Map();
+	let looked = 0;
+
+	/** The answer with the address of each picture in the place of the picture. */
+	const named = (answer, request) => {
+		if (!answer?.results?.some((one) => one.image)) return answer;
+		const at = [];
+		const results = answer.results.map((one) => {
+			if (!one.image) return one;
+			looks.set(`${++looked}.png`, Buffer.from(one.image.data, "base64"));
+			if (looks.size > MOST_LOOKS) looks.delete(looks.keys().next().value);
+			const { image, ...rest } = one;
+			at.push(`http://${request.headers.host}${base}/look/${looked}.png`);
+			return { ...rest, picture: at.at(-1) };
+		});
+		return { ...answer, results, text: `${answer.text}\nThe picture to look at: ${at.join(" ")} (save it with curl -o, and open the file)` };
+	};
 
 	const json = async (request, response) => {
 		const bytes = await bodyOf(request, response, largest, "This is too large for an agent's call.");
@@ -113,6 +133,14 @@ export function agentHandler(agents, { prefix = "/agent", largest = LARGEST } = 
 			if (notLocal(request)) send(response, 403, { ok: false, why: "Only programs on this computer may ask for this." });
 			else if (foreign(request)) send(response, 403, { ok: false, why: "Only this editor's own pages may ask for this." });
 			else if (what === "mcp") await speak(request, response);
+			else if (what.startsWith("look/")) {
+				const picture = looks.get(what.slice(5));
+				if (!picture) send(response, 404, { ok: false, why: "This picture is gone. Send media.look again." });
+				else {
+					response.writeHead(200, { "content-type": "image/png", "content-length": picture.length, "cache-control": "no-store" });
+					response.end(picture);
+				}
+			}
 			else if (!TOOLS.includes(what)) {
 				// The name of an operation as an address, as /agent/media/list: the answer is the call that does it.
 				const sent = request.method === "POST" ? await json(request, response).catch(() => null) : null;
@@ -121,7 +149,7 @@ export function agentHandler(agents, { prefix = "/agent", largest = LARGEST } = 
 			}
 			else if (request.method !== "GET" && request.method !== "POST") send(response, 405, { ok: false, why: "Send GET or POST." }, { allow: "GET, POST" });
 			else {
-				const { agent = "agent", ...asked } = Object.fromEntries(url.searchParams);
+				const { agent = "agent", inline, ...asked } = Object.fromEntries(url.searchParams);
 				const sent = request.method === "POST" ? await json(request, response) : {};
 				// A bare list is a list of operations.
 				const args = Array.isArray(sent) ? { ...asked, ops: sent } : sent && typeof sent === "object" ? { ...asked, ...sent } : sent;
@@ -132,7 +160,7 @@ export function agentHandler(agents, { prefix = "/agent", largest = LARGEST } = 
 				// Where the four calls are: only a program that came over HTTP needs to hear it.
 				if (what === "guide" && answer.ok && !answer.topic)
 					answer.text = `${answer.text}\nOver HTTP: GET ${base}/read, POST ${base}/do with {"ops":[...]}, GET ${base}/check, GET ${base}/guide/TOPIC.`;
-				send(response, 200, answer);
+				send(response, 200, inline === undefined ? named(answer, request) : answer);
 			}
 		} catch (error) {
 			if (response.headersSent) response.end();

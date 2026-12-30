@@ -155,6 +155,16 @@ test "texts in a stack stand under each other, inside the frame, whatever their 
     assert send(mut low, "add", "{\"text\":\"Kila is five years old already!\",\"id\":\"t\",\"stack\":{\"texts\":${long},\"sizes\":[10,5.5,5.5],\"n\":0,\"half\":\"bottom\"}}").starts_with("ok")
     let .Some(head) = low.project.scenes[0].clip("t") else { return assert false }
     assert (head.params.number(DOWN) ?? 0.0) - (head.params.number("fontSize") ?? 0.0) * 1920.0 / 90.0 * 0.6 * (head.params.number("fit.lines") ?? 0.0) >= 50.0
+    // Of a long headline in capitals the lines below stay large enough to read, and are no larger than was sent.
+    let loud = r#"["KILA TURNS FIVE THIS SUNDAY!","Sunday, 10 January, 3 pm","Grandma's house, 7 Melati Street"]"#
+    let words: Vec<str> = ["KILA TURNS FIVE THIS SUNDAY!", "Sunday, 10 January, 3 pm", "Grandma's house, 7 Melati Street"]
+    for n in 0..3 {
+        let told = send(mut low, "add", "{\"text\":${feature.quoted(words[n])},\"id\":\"loud-${n}\",\"font\":\"Poppins\",\"bold\":true,\"stack\":{\"texts\":${loud},\"sizes\":[10,5.5,5.5],\"n\":${n},\"half\":\"bottom\"}}")
+        assert told.starts_with("ok") && told.contains("was too large for that room")
+        let .Some(one) = low.project.scenes[0].clip("loud-${n}") else { return assert false }
+        let size = one.params.number("fontSize") ?? 0.0
+        assert size >= 3.2 && size < 10.0
+    }
     // Two lines a little smaller, not three with one word in the last.
     let c = tall()
     assert send(mut c, "add", r#"{"text":"Back on January 2, 7 am","id":"back","stack":{"texts":["Back on January 2, 7 am"],"sizes":[7],"n":0}}"#).starts_with("ok") && setting(c.project, "back", "fit.lines") == "2"

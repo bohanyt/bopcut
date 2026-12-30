@@ -17,6 +17,7 @@ const KINDS = {
 	review: ["An edit waits for your answer", "Ada edit yang menunggu jawabanmu"],
 	rejected: ["A rejected edit is still in it", "Edit yang ditolak masih ada"],
 	"text-outside": ["Text outside the picture", "Teks keluar dari gambar"],
+	"text-small": ["Text too small to read", "Teks terlalu kecil"],
 	"text-at-edge": ["Text touches the edge", "Teks menempel ke tepi"],
 	"captions-over": ["Captions on each other", "Caption saling menimpa"],
 	"texts-over": ["Texts on each other", "Teks saling menimpa"],

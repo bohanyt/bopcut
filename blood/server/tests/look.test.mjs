@@ -4,8 +4,10 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { test } from "node:test";
+import { agentHandler } from "../agent-http.js";
 import { Agents } from "../agents.js";
 import { Files } from "../files.js";
+import { serve } from "../http.js";
 import { groundFor, isThrough, linesOf, lookAt, roomOf, wantedIn } from "../look.js";
 import { mcp } from "../mcp.js";
 import { Outside } from "../outside.js";
@@ -64,6 +66,9 @@ test("what is asked of a look is checked before anything is opened", async () =>
 	await assert.rejects(wantedIn([{ media: "a", at: -1 }], find), /"at" is a moment/);
 	await assert.rejects(wantedIn([{ media: "a", area: [0.5, 0, 0.6, 1] }], find), /"area" is the part to see/);
 	assert.deepEqual((await wantedIn("a", find)).items, [{ name: "a", path: "/x" }]);
+	// Without "of", the file and its moments beside it.
+	assert.deepEqual((await wantedIn(undefined, find, { media: "a", at: [3, 5] })).items.map((one) => one.at), [3, 5]);
+	assert.deepEqual((await wantedIn(undefined, find, { path: "b.jpg" })).items, [{ name: "b.jpg", path: "/x" }]);
 });
 
 test("an agent sees files of the project and of opened folders, and a folder is left out", { ...FFMPEG, skip: FFMPEG.skip || (REAL ? false : "needs the real module: set CORE_WASM") }, async (t) => {
@@ -85,6 +90,18 @@ test("an agent sees files of the project and of opened folders, and a folder is 
 	assert.match(words.text, /^1 media\.look: ok shown=2\n1 "red\.png" 80x40\n2 "red\.png" 80x40\nnot shown: "art"\. "art" is a folder\. .*\nnot shown: "nothing"\. There is no such file in the project/);
 	assert.equal(picture.type, "image");
 	assert.equal(Buffer.from(picture.data, "base64").toString("latin1", 1, 4), "PNG");
+	// Over HTTP the picture has an address, and only who asks for it so has it in the answer.
+	const web = await serve(rooms, { also: [agentHandler(agents)] });
+	t.after(() => web.close());
+	const asked = (more = "") => fetch(`${web.at}/agent/do${more}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ops: [{ do: "media.look", media: "red" }] }) }).then((one) => one.json());
+	const told = await asked();
+	assert.equal(told.results[0].image, undefined);
+	assert.ok(told.text.includes(told.results[0].picture) && JSON.stringify(told).length < 1000, JSON.stringify(told).slice(0, 1000));
+	const drawn = await fetch(told.results[0].picture);
+	assert.deepEqual([drawn.status, drawn.headers.get("content-type")], [200, "image/png"]);
+	assert.equal(Buffer.from(await drawn.arrayBuffer()).toString("latin1", 1, 4), "PNG");
+	assert.equal((await fetch(`${web.at}/agent/look/99.png`)).status, 404);
+	assert.equal((await asked("?inline=1")).results[0].image.type, "image/png");
 	const none = await agents.tool("do", { ops: [{ do: "media.look", of: ["nothing"] }] });
 	assert.equal(none.ok, false);
 	assert.equal(none.results[0].image, undefined);

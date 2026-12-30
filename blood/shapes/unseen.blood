@@ -19,7 +19,7 @@ priv fn note_frame(ask: std.json.DocNode, p: project.Project, s: project.Scene, 
         if shared(area, share_shown(under)).is_some() && (is_out || apart(thing, whole)) {
             let ways = ways_to_show(ask, p, s, on, time, area, shape)?
             if !ways.is_empty() {
-                notes.push("That part of \"${on}\" is outside of the frame. Send ${std.text.join(ways, ", or ")}.")
+                notes.push("That part of \"${on}\" is outside of the frame: \"area\" is in parts of the clip's own picture, not of the frame. Send ${std.text.join(ways, ", or ")}.")
                 return
             }
             if !is_out { notes.push("\"${id}\" points out of the frame: that part of the picture doesn't show. Move the clip with place.set, or send another place.") }

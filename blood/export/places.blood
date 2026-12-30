@@ -4,7 +4,7 @@
 namespace export
 
 /// Where a text is on the frame, in pixels from the top left, and how far its middle is from the place of its clip (`aside`).
-priv struct Box { layer: u64 = 0, clip: str, words: str, from: tempo.Time, to: tempo.Time, left: f64, top: f64, right: f64, bottom: f64, size: f64, is_caption: bool, by_person: bool, aside: (f64, f64), all: str, is_design: bool = false }
+priv struct Box { layer: u64 = 0, clip: str, words: str, from: tempo.Time, to: tempo.Time, left: f64, top: f64, right: f64, bottom: f64, size: f64, is_caption: bool, by_person: bool, aside: (f64, f64), all: str, is_design: bool = false, scale: f64 = 1.0 }
 
 /// The settings that say where a text is and how large. One of them that a person set stays as it is.
 priv const PLACED: [str; 5] = ["transform.positionX", "transform.positionY", "transform.scaleX", "transform.scaleY", "fontSize"]
@@ -52,7 +52,7 @@ priv fn box_of(frame: project.Size, measured: Vec<Measured>, c: project.Clip) ->
     if !(x + y + wide + high).is_finite() { return .None }
     .Some(Box {
         all: words.lower(), clip: c.id.clone(), words: opening_of(words), from: c.start, to: c.end(), size, is_caption: is_caption(c), by_person: is_placed_by_person(c), aside: (aside_x, aside_y)
-        left: x - wide / 2.0, right: x + wide / 2.0, top: y - high / 2.0, bottom: y + high / 2.0
+        left: x - wide / 2.0, right: x + wide / 2.0, top: y - high / 2.0, bottom: y + high / 2.0, scale: middle_of(c, "transform.scaleY", 1.0).abs()
     })
 }
 
@@ -122,6 +122,7 @@ priv fn find_texts(p: project.Project, s: project.Scene, look: Look, mut out: Ve
         }
     }
     find_misplaced(look, boxes, are_alike(s), mut out)
+    find_small(look, boxes, mut out)
     let designs = template_boxes(p, s, look)
     find_moved_out(look, designs, mut out)
     boxes.append_move(designs)
@@ -238,6 +239,17 @@ priv fn find_fonts(s: project.Scene, look: Look, mut out: Vec<Finding>) {
                 say: "The text \"${c.id}\" at ${sec(c.start)} s is in \"${family}\", which does not come with the editor. Unless the project or the computer has it, it is drawn in ${PLAIN}. Send {\"do\":\"text.style\",\"clip\":\"${c.id}\",\"font\":\"Montserrat\"}, or bring the font's file."
             })
         }
+    }
+}
+
+/// Words that nobody can read on a phone. Those of a template and a letter or two are part of a drawing.
+priv fn find_small(look: Look, boxes: Vec<Box>, mut out: Vec<Finding>) {
+    for b in boxes {
+        let least = if is_tall(look.frame) { 1.5 } else { 2.0 }
+        // As it is drawn: a small one in a large clip is large.
+        if b.is_design || b.words.trim().len() < 3 || b.size * b.scale >= least || b.scale <= 0.0 { continue }
+        let to = if b.by_person { "A person placed it so: leave it." } else { "Send {\"do\":\"text.style\",\"clip\":\"${b.clip}\",\"size\":${num(std.f64.ceil(3.0 / b.scale * 10.0) / 10.0)}}." }
+        out.push(finding_of(look, b, "text-small", "The text \"${b.clip}\" (${b.words}) at ${sec(b.from)} s is too small to read. ${to}"))
     }
 }
 

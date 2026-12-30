@@ -1959,7 +1959,7 @@ export class Agents {
 				out.fetched = await this.#inTime(`fetch ${project} sound ${JSON.stringify([kind, op.source, op.ref])}`, until, (how) => this.#soundOf(project, kind, op.source, op.ref, how));
 			}
 			if (things.has("look")) {
-				const { items, skipped } = await wantedIn(op.of, (one) => this.#toSee(project, one));
+				const { items, skipped } = await wantedIn(op.of, (one) => this.#toSee(project, one), op);
 				const seen = items.length ? await lookAt(items, { grid: op.grid === true }) : { image: null, shown: [], skipped: [] };
 				if (!seen) throw new Refusal("call", "The server can't look at files: FFmpeg is not installed.");
 				out.look = { shown: seen.shown, skipped: [...skipped, ...seen.skipped] };

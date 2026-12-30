@@ -27,7 +27,8 @@ function messagesIn(text) {
 		}
 		from = to;
 	}
-	return out;
+	// The files here are only names, with nothing in them to look at.
+	return out.filter((one) => one.do !== "media.look");
 }
 
 const probe = async (path) => (path.endsWith(".jpg") ? { kind: "image", width: 1600, height: 1200 } : path.endsWith(".mp3") ? { kind: "audio", duration: 180, audio: 1 } : { kind: "video", duration: 3600, width: 1920, height: 1080, fps: 30, audio: 1 });

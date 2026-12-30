@@ -64,6 +64,8 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
     if pile.is_some() {
         v.number("y", c_y)
         v.number("size", c_size)
+        // Said beside it, so that nobody takes the size for the one that was sent.
+        if pile is .Some(all) { if all.sizes[all.n] is .Some(sent) { if (sent - c_size).abs() > 0.05 { v.text("smaller", "size ${num(sent)} was too large for that room") } } }
     }
     made(if title { "Add title" } else { "Add text" }, move edits, v)?
 }
@@ -135,7 +137,15 @@ priv fn put_in_pile(mut c: project.Clip, pile: Pile, own: Option<f64>, styled: O
             }
         }
     }
-    for _try in 0..40 {
+    // The others stay large enough to read, and what the texts are about gets smaller then. Only texts that fill
+    // the frame even so go below that.
+    let begun = sizes.clone()
+    for step in 0..60 {
+        for i in 0..sizes.len() {
+            let least = if step > 30 { 1.0 } else { std.f64.min(begun[i], if i == 0 { 5.0 } else { 3.2 }) }
+            let part = std.f64.pow(if i == 0 { 0.97 } else { 0.94 }, (if step > 30 { step - 15 } else { step }).to_f64())
+            sizes[i] = std.f64.max(least, std.f64.floor(begun[i] * part * 10.0 + 0.001) / 10.0)
+        }
         rows = []
         heights = []
         whole = gap * (pile.texts.len().to_f64() - 1.0)
@@ -146,8 +156,6 @@ priv fn put_in_pile(mut c: project.Clip, pile: Pile, own: Option<f64>, styled: O
             whole += heights[i]
         }
         if whole <= most { break }
-        // What the texts are about stays large the longest.
-        for i in 0..sizes.len() { sizes[i] = std.f64.max(1.0, std.f64.floor(sizes[i] * (if i == 0 { 9.7 } else { 9.4 })) / 10.0) }
     }
     let middle = if pile.half.is_empty() { c.params.number(DOWN) ?? 0.0 } else { (top + bottom) / 2.0 }
     let y = std.f64.max(top, std.f64.min(bottom - whole, middle - whole / 2.0))

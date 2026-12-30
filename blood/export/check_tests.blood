@@ -214,6 +214,16 @@ test "on a tall frame, texts under the buttons of an app" {
     assert found(at_place("cap", 5.0, 0.0, 538.0), "{}") == "nothing"
 }
 
+test "words that are too small to read are told, a letter or two are not" {
+    assert told(at_place("tiny", 1.2, 0.0, 0.0), "{}") == "The text \"tiny\" (Hello there) at 0 s is too small to read. Send {\"do\":\"text.style\",\"clip\":\"tiny\",\"size\":3}."
+    assert found(at_place("fine", 1.6, 0.0, 0.0), "{}") == "nothing" && found(at_place("mark", 1.0, 0.0, 0.0), "{}") == "nothing"
+    // As it is drawn: in a clip three times as large it is.
+    let p = at_place("tiny", 1.2, 0.0, 0.0)
+    p.scenes[0].tracks.overlay[0].clips[0].params.set("transform.scaleX", .Number(3.0))
+    p.scenes[0].tracks.overlay[0].clips[0].params.set("transform.scaleY", .Number(3.0))
+    assert found(p, "{}") == "nothing"
+}
+
 /// What a person set on a clip of an agent.
 priv fn by_person(c: project.Clip, fields: Vec<str>) -> project.Clip {
     let own = c.clone()

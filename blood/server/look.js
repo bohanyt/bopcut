@@ -249,8 +249,13 @@ export async function lookAt(items, { grid = false, patience = PATIENCE, ffmpeg 
 }
 
 /** The files an operation names, as `lookAt` takes them. `find(one)` answers `{ name, path }` of one of them. */
-export async function wantedIn(asked, find) {
+export async function wantedIn(asked, find, op) {
 	const how = 'Send "of" with 1 to 12 files, as "of":["take-1",{"media":"take-2","at":12.5},{"path":"art/red.png","area":[0.5,0,0.5,0.5]}].';
+	// Without "of", what is beside it: "media":"take","at":[36,38] is two moments of one video.
+	if (asked === undefined && op && (typeof op.media === "string" || typeof op.path === "string")) {
+		const { media, path, at, area } = op;
+		asked = (Array.isArray(at) ? at : [at]).map((moment) => ({ ...(media !== undefined ? { media } : { path }), ...(moment !== undefined && { at: moment }), ...(area !== undefined && { area }) }));
+	}
 	const list = Array.isArray(asked) ? asked : asked === undefined ? [] : [asked];
 	if (!list.length || list.length > MOST) throw new Refusal("call", how);
 	const items = [];

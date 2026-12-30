@@ -99,7 +99,7 @@ export function remote(url, { fetch = globalThis.fetch } = {}) {
 		async tool(name, args, who = "agent") {
 			let response;
 			try {
-				response = await fetch(`${base}/agent/${name}?agent=${encodeURIComponent(who)}`, {
+				response = await fetch(`${base}/agent/${name}?inline=1&agent=${encodeURIComponent(who)}`, {
 					method: "POST",
 					headers: { "content-type": "application/json" },
 					body: JSON.stringify(args ?? {}),
