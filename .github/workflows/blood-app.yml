@@ -56,8 +56,8 @@ jobs:
           mkdir -p windows linux packages
           npm install --silent --ignore-scripts --prefix packages $wanted
           node "$GITHUB_WORKSPACE/blood/web/speech/get.mjs"
-          curl -fsSL --retry 3 -o windows/node.exe "https://nodejs.org/dist/$NODE/win-x64/node.exe"
-          curl -fsSL --retry 3 -o linux.tar.xz "https://nodejs.org/dist/$NODE/node-$NODE-linux-x64.tar.xz"
+          curl -fsSL --retry 5 --retry-all-errors -o windows/node.exe "https://nodejs.org/dist/$NODE/win-x64/node.exe"
+          curl -fsSL --retry 5 --retry-all-errors -o linux.tar.xz "https://nodejs.org/dist/$NODE/node-$NODE-linux-x64.tar.xz"
           printf '%s  windows/node.exe\n%s  linux.tar.xz\n' "$NODE_WINDOWS" "$NODE_LINUX" | sha256sum --check
           tar -xJf linux.tar.xz --strip-components=1 -C linux "node-$NODE-linux-x64/LICENSE" "node-$NODE-linux-x64/bin/node"
           mv linux/bin/node linux/node

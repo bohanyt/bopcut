@@ -10,7 +10,7 @@ URL="https://github.com/anomalyco/blood/releases/download/v$VERSION/blood-$VERSI
 to=${1:?a folder for the compiler}
 
 mkdir -p "$to"
-curl --fail --silent --show-error --location --retry 3 -o "$to/blood.tar.gz" "$URL"
+curl --fail --silent --show-error --location --retry 5 --retry-all-errors -o "$to/blood.tar.gz" "$URL"
 echo "$SHA256  $to/blood.tar.gz" | sha256sum --check
 tar -xzf "$to/blood.tar.gz" -C "$to"
 rm "$to/blood.tar.gz"
