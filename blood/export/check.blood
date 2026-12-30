@@ -212,6 +212,29 @@ priv fn find_ends(s: project.Scene, look: Look, mut out: Vec<Finding>) {
         out.push(Finding { kind: "empty-end", from: quiet, to: look.part.to, clip: "", say })
     }
     find_silent_end(s, look, last, mut out)
+    find_too_low(s, look, mut out)
+}
+
+/// Music this low is under a voice. Where nobody talks it is hardly heard.
+priv const UNDER_A_VOICE: f64 = -14.0
+
+/// Music that is as low as under a voice, and next to nothing else is heard while it plays.
+priv fn find_too_low(s: project.Scene, look: Look, mut out: Vec<Finding>) {
+    for x in look.heard {
+        if !is_only_sound(s, x) || x.duration.to_seconds() < UNDER_ALL { continue }
+        let c = s.clip(x.clip) ?? continue
+        let level = c.params.number("volume") ?? 0.0
+        if level >= UNDER_A_VOICE || level <= -50.0 || c.animations.any({ a => a.path == "volume" }) || (c.human_fields.clone() ?? []).contains("params.volume") { continue }
+        let end = x.start.add(x.duration)
+        let others = 0.0f64
+        for y in look.heard {
+            if y.clip == x.clip { continue }
+            let both = y.start.add(y.duration).min(end).sub(y.start.max(x.start)).to_seconds()
+            if both > 0.0 { others += both }
+        }
+        if others > x.duration.to_seconds() * 0.25 { continue }
+        out.push(Finding { kind: "music-low", from: x.start, to: end, clip: x.clip.clone(), say: "\"${x.clip}\" plays at ${num(level)} dB, and next to nothing else is heard with it: that low is for music under a voice. Send {\"do\":\"sound.set\",\"clip\":\"${x.clip}\",\"volume\":-6}, or leave it if that is meant." })
+    }
 }
 
 /// Words that began over the pictures and stand on black once those are over. An end of words alone is meant: some of it
@@ -267,7 +290,7 @@ priv fn find_silent_end(s: project.Scene, look: Look, last: tempo.Time, mut out:
         out.push(Finding { kind: "silent-end", from: over, to: last, clip: clip.clone(), say: "\"${clip}\" is over at ${sec(over)} s, and the pictures go on without it to ${sec(last)} s. ${fix}, or leave it if that is meant." })
         return
     }
-    let more = if can_grow { "make it longer" } else { "place more music from there on" }
+    let more = if can_grow { "make it longer with {\"do\":\"agent.trim\",\"clip\":\"${clip}\",\"end\":${sec(last)}}" } else { "place more music from there on" }
     let say = "\"${clip}\" is over at ${sec(over)} s, and the pictures go on without a sound to ${sec(last)} s. End them there, ${more}, or leave it if that is meant."
     out.push(Finding { kind: "silent-end", from: over, to: last, clip, say })
 }

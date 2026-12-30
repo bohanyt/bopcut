@@ -118,11 +118,24 @@ test "an end with only sound, or with nothing" {
     assert found(film(640.0, 360.0, [video("a", 0.0, 4.0), move hidden], [], []), "{}") == "empty-end 4-6"
 }
 
+test "music as low as under a voice, where nobody talks" {
+    let quiet = video("a", 0.0, 20.0)
+    quiet.params.set("muted", .Flag(true))
+    let low = sound("song", 0.0, 20.0)
+    low.params.set("volume", .Number(-20.0))
+    assert told(film(640.0, 360.0, [quiet.clone()], [], [low.clone(), sound("bell", 2.0, 1.0)]), "{}") == "\"song\" plays at -20 dB, and next to nothing else is heard with it: that low is for music under a voice. Send {\"do\":\"sound.set\",\"clip\":\"song\",\"volume\":-6}, or leave it if that is meant."
+    // A video that is heard, a voice of its own, and what a person set.
+    assert found(film(640.0, 360.0, [video("a", 0.0, 20.0)], [], [low.clone()]), "{}") == "nothing"
+    assert found(film(640.0, 360.0, [quiet.clone()], [], [low.clone(), sound("voice", 2.0, 9.0)]), "{}") == "nothing"
+    low.human_fields = .Some(["params.volume"])
+    assert found(film(640.0, 360.0, [quiet], [], [low]), "{}") == "nothing"
+}
+
 test "pictures that go on after the music is over" {
     let quiet = video("a", 0.0, 20.0)
     quiet.params.set("muted", .Flag(true))
     let main: Vec<project.Clip> = [quiet.clone()]
-    assert told(film(640.0, 360.0, main.clone(), [], [sound("song", 0.0, 14.5)]), "{}") == "\"song\" is over at 14.5 s, and the pictures go on without a sound to 20 s. End them there, make it longer, or leave it if that is meant."
+    assert told(film(640.0, 360.0, main.clone(), [], [sound("song", 0.0, 14.5)]), "{}") == "\"song\" is over at 14.5 s, and the pictures go on without a sound to 20 s. End them there, make it longer with {\"do\":\"agent.trim\",\"clip\":\"song\",\"end\":20}, or leave it if that is meant."
     // A moment longer, a short sound, one that comes later, and a video that is heard itself.
     assert found(film(640.0, 360.0, main.clone(), [], [sound("song", 0.0, 18.5)]), "{}") == "nothing"
     assert found(film(640.0, 360.0, main.clone(), [], [sound("bell", 0.0, 2.0)]), "{}") == "nothing"

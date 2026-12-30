@@ -7,6 +7,7 @@ const KINDS = {
 	light: ["Only a small copy is here yet", "Baru ada salinan kecil"],
 	"empty-start": ["Nothing shows at the start", "Awalnya kosong"],
 	"empty-end": ["Nothing shows at the end", "Akhirnya kosong"],
+	"music-low": ["Music that is hardly heard", "Musik hampir tidak terdengar"],
 	gap: ["Gap on the main track", "Celah di track utama"],
 	hole: ["Nothing shows for a while", "Kosong sebentar"],
 	flash: ["Flashes for a moment", "Berkedip sesaat"],
