@@ -39,13 +39,29 @@ priv fn beep_times(ask: std.json.DocNode, how: timeline.How) -> Vec<(tempo.Time,
     out
 }
 
+priv fn is_beep(s: project.Scene, id: str) -> bool {
+    let c = s.clip(id) ?? return false
+    c.params.get_view(BEEP).is_some()
+}
+
+/// Those of these clips that play at one of the moments.
+priv fn playing(s: project.Scene, ids: Vec<str>, times: Vec<(tempo.Time, tempo.Time)>) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        if times.any({ x => c.start < x.1 && x.0 < c.end() }) { out.push(id.clone()) }
+    }
+    out
+}
+
 /// Which clips say it: those that are named, or what is heard then on the main track. When nothing is, the only sound
 /// there is.
 priv fn under_beep(ask: std.json.DocNode, s: project.Scene, times: Vec<(tempo.Time, tempo.Time)>) -> Vec<str> fails { No } {
     if names_clips(ask) {
         let picked = pick(ask, s)?
-        if !picked.stayed.is_empty() { fail no("Locked: ${some_of(picked.stayed)}. Only a person unlocks a clip or its track, and until then it is still heard there. Leave it out.") }
-        return picked.ids
+        let shut = playing(s, picked.stayed, times)
+        if !shut.is_empty() { fail no("Locked: ${some_of(shut)}. Only a person unlocks a clip or its track, and until then it is still heard there. Leave it out.") }
+        return [id for id in picked.ids if !is_beep(s, id)]
     }
     let main: Vec<str> = []
     let others: Vec<str> = []
@@ -62,6 +78,8 @@ priv fn under_beep(ask: std.json.DocNode, s: project.Scene, times: Vec<(tempo.Ti
     for id in found { if is_locked(s, id) { fail no("The clip \"${id}\" is locked, and only a person unlocks it.") } }
     found
 }
+
+priv fn is_set_by_hand(c: project.Clip) -> bool { (c.human_fields.clone() ?? []).contains("params.volume") }
 
 /// The beeps that are there at these moments.
 priv fn old_beeps(s: project.Scene, times: Vec<(tempo.Time, tempo.Time)>) -> Vec<project.Clip> {
@@ -81,45 +99,121 @@ priv fn with_volume_keys(c: project.Clip, move channel: project.Channel) -> proj
     out
 }
 
-/// The volume of `c` with nothing to hear at these moments. What moves it otherwise stays, and the silence under a beep
-/// of `old` goes with it. None when it doesn't play then.
-priv fn silent_at(c: project.Clip, times: Vec<(tempo.Time, tempo.Time)>, old: Vec<project.Clip>) -> Option<project.Channel> {
-    let now = c.clone()
-    let edge = tempo.Time.seconds(BEEP_EDGE)
-    if volume_channel(now) is .Some(had) {
-        let channel = had.clone()
-        for x in old {
-            let (from, to) = (x.start.sub(c.start).sub(edge), x.end().sub(c.start).add(edge))
-            channel.keys.retain({ k => !k.id.contains("-beep-") || k.time < from || k.time > to })
+priv fn is_quiet(k: project.Keyframe) -> bool { if k.value is .Number(x) { x <= QUIETEST } else { false } }
+
+priv fn is_of_beep(k: project.Keyframe) -> bool { k.id.contains("-beep-") }
+
+/// When the keys of a beep silence a clip, counted from its start. A silence whose first or last key is the first or last
+/// of all lasts to that end of the clip.
+priv fn silences(c: project.Clip, keys: Vec<project.Keyframe>) -> Vec<(tempo.Time, tempo.Time)> {
+    let out: Vec<(tempo.Time, tempo.Time)> = []
+    let i: u64 = 0
+    while i < keys.len() {
+        let first = i
+        let is_ours = false
+        while i < keys.len() && is_quiet(keys[i]) {
+            if is_of_beep(keys[i]) { is_ours = true }
+            i += 1
         }
-        now = with_volume_keys(now, move channel)
+        if i == first {
+            i += 1
+            continue
+        }
+        if !is_ours { continue }
+        let from = if first == 0 { keys[0].time.min(tempo.Time.ZERO) } else { keys[first].time }
+        let to = if i == keys.len() { keys[i - 1].time.max(c.duration) } else { keys[i - 1].time }
+        out.push((from, to))
     }
-    let count: u64 = 0
+    out
+}
+
+/// These stretches without the ones of `less`.
+priv fn without(spans: Vec<(tempo.Time, tempo.Time)>, less: Vec<(tempo.Time, tempo.Time)>) -> Vec<(tempo.Time, tempo.Time)> {
+    let now: Vec<(tempo.Time, tempo.Time)> = [x for x in spans]
+    for cut in less {
+        let next: Vec<(tempo.Time, tempo.Time)> = []
+        for x in now {
+            if cut.1 <= x.0 || cut.0 >= x.1 {
+                next.push(x)
+                continue
+            }
+            if x.0 < cut.0 { next.push((x.0, cut.0)) }
+            if cut.1 < x.1 { next.push((cut.1, x.1)) }
+        }
+        now = next
+    }
+    now
+}
+
+/// These stretches in order, and those that touch or nearly do as one.
+priv fn joined_up(spans: Vec<(tempo.Time, tempo.Time)>) -> Vec<(tempo.Time, tempo.Time)> {
+    let row: Vec<(tempo.Time, tempo.Time)> = [x for x in spans]
+    row.sort_by({ a, b => a.0.cmp(b.0) })
+    let gap = tempo.Time.seconds(2.0 * BEEP_EDGE)
+    let out: Vec<(tempo.Time, tempo.Time)> = []
+    for x in row {
+        let last = out.len()
+        if last > 0 && x.0 <= out[last - 1].1.add(gap) { out[last - 1].1 = out[last - 1].1.max(x.1) } else { out.push(x) }
+    }
+    out
+}
+
+/// The volume of `c` with nothing to hear at these moments, and no longer silent where a beep is `gone`. All its beeps are
+/// written anew each time, so that no key of one is left alone. What moves the volume otherwise stays.
+priv fn silent_at(c: project.Clip, times: Vec<(tempo.Time, tempo.Time)>, gone: Vec<(tempo.Time, tempo.Time)>) -> project.Channel {
+    let had = volume_channel(c) ?? project.Channel {}
+    had.keys.sort_by({ a, b => a.time.cmp(b.time) })
+    let there = silences(c, had.keys.clone())
+    let spans = without(there, [(x.0.sub(c.start), x.1.sub(c.start)) for x in gone])
     for x in times {
-        let from = x.0.sub(c.start)
-        let to = x.1.sub(c.start)
-        if to <= tempo.Time.ZERO || from >= c.duration { continue }
-        let (before, after) = (from.sub(edge), to.add(edge))
-        let (was, then) = (volume_at(now, before.max(tempo.Time.ZERO)), volume_at(now, after.min(c.duration)))
-        let channel = volume_channel(now) ?? project.Channel {}
-        // A volume that jumps from key to key goes on doing so.
-        let way = "linear"
-        for k in channel.keys { if k.time <= after { way = if k.segment == Option.Some("step") { "step" } else { "linear" } } }
-        channel.keys.retain({ k => k.time < before || k.time > after })
+        let (from, to) = (x.0.sub(c.start).max(tempo.Time.ZERO), x.1.sub(c.start).min(c.duration))
+        if from < to { spans.push((from, to)) }
+    }
+    spans = joined_up(spans)
+    // What it would be without a beep: the keys on both sides of one hold it there.
+    let base = had.clone()
+    base.keys.retain({ k => !is_quiet(k) || !there.any({ x => x.0 <= k.time && k.time <= x.1 }) })
+    let rest = with_volume_keys(c, base.clone())
+    // A volume that jumps from key to key goes on doing so.
+    let ways: Vec<(tempo.Time, bool)> = []
+    for i in 0..had.keys.len() {
+        let k = had.keys[i]
+        if is_of_beep(k) && (is_quiet(k) || i == 0 || !is_quiet(had.keys[i - 1])) { continue }
+        ways.push((k.time, k.segment == Option.Some("step")))
+    }
+    let edge = tempo.Time.seconds(BEEP_EDGE)
+    let out = base
+    out.keys.retain({ k => !is_of_beep(k) && !spans.any({ x => x.0.sub(edge) <= k.time && k.time <= x.1.add(edge) }) })
+    let count: u64 = 0
+    for x in spans {
+        let (before, after) = (x.0.sub(edge), x.1.add(edge))
+        let jumps = false
+        for w in ways { if w.0 <= after { jumps = w.1 } }
         let points: Vec<(tempo.Time, f64)> = []
-        if before > tempo.Time.ZERO { points.push((before, was)) }
-        points.push((from.max(tempo.Time.ZERO), QUIETEST))
-        points.push((to.min(c.duration), QUIETEST))
-        if after < c.duration { points.push((after, then)) }
+        if before > tempo.Time.ZERO { points.push((before, volume_at(rest, before))) }
+        points.push((x.0, QUIETEST))
+        points.push((x.1, QUIETEST))
+        if x.1 != c.duration { points.push((after, volume_at(rest, after))) }
         for point in points {
             count += 1
-            while channel.keys.any({ k => k.id == "${c.id}-beep-${count}" }) { count += 1 }
-            channel.keys.push(project.Keyframe { id: "${c.id}-beep-${count}", time: point.0, value: .Number(point.1), segment: .Some(if point.0 == after { way.clone() } else { "linear" }) })
+            out.keys.push(project.Keyframe { id: "${c.id}-beep-${count}", time: point.0, value: .Number(point.1), segment: .Some(if point.0 == after && jumps { "step" } else { "linear" }) })
         }
-        channel.keys.sort_by({ a, b => a.time.cmp(b.time) })
-        now = with_volume_keys(now, move channel)
     }
-    if count == 0 { .None } else { volume_channel(now) }
+    out.keys.sort_by({ a, b => a.time.cmp(b.time) })
+    out
+}
+
+/// The clips that are silent under a beep that goes, and are not among `whom`.
+priv fn once_silent(s: project.Scene, whom: Vec<str>, gone: Vec<(tempo.Time, tempo.Time)>) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in heard_clips(s) {
+        if whom.contains(id) || is_locked(s, id) { continue }
+        let c = s.clip(id) ?? continue
+        let channel = volume_channel(c.to_owned()) ?? continue
+        let there = silences(c.to_owned(), channel.keys.clone())
+        if gone.any({ x => there.any({ y => c.start.add(y.0) < x.1 && x.0 < c.start.add(y.1) }) }) { out.push(id.clone()) }
+    }
+    out
 }
 
 /// `sound.beep`: a tone in place of what is said.
@@ -146,25 +240,38 @@ priv fn beep(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         v.json("send", again.done())
         return feature.says(v)
     }
-    let quiet: Vec<str> = []
+    let quiet = playing(s, whom, times)
+    if quiet.is_empty() { fail no("${if whom.is_empty() { "Nothing" } else { some_of(whom) }} is not heard then. The times count on the timeline, not in the file.") }
     let there = old_beeps(s, times)
-    for id in whom {
-        let c = s.clip(id) ?? continue
-        let channel = silent_at(c.to_owned(), times, there) ?? continue
-        quiet.push(id.clone())
-        if has_channel(c, channel) { continue }
-        use_edits(mut b, [project.Edit.set_clip(s.id, id, .Animation(project.AnimationChange { path: "volume", channels: .Some(.One(move channel)) }))])?
+    // How loud a person made one stays.
+    if volume.is_some() && !is_person(ask)? && !may_change_all(ask)? {
+        for x in there { if is_set_by_hand(x) { fail no(persons_line(x.id, ["volume"])) } }
     }
-    if quiet.is_empty() { fail no("${some_of(whom)} is not heard then. The times count on the timeline, not in the file.") }
+    let gone = without([(x.start, x.end()) for x in there], times)
+    let changed = quiet.clone()
+    changed.append_move(once_silent(s, quiet, gone))
+    for id in changed {
+        let c = s.clip(id) ?? continue
+        let own: Vec<(tempo.Time, tempo.Time)> = if quiet.contains(id) { times.clone() } else { [] }
+        let channel = silent_at(c.to_owned(), own, gone)
+        if has_channel(c, channel) { continue }
+        let is_bare = channel.keys.is_empty() && channel.rule.is_none() && channel.follow.is_none()
+        let new: Option<project.Channels> = if is_bare { .None } else { .Some(.One(move channel)) }
+        use_edits(mut b, [project.Edit.set_clip(s.id, id, .Animation(project.AnimationChange { path: "volume", channels: move new }))])?
+    }
     let out: Vec<str> = []
     for i in 0..times.len() {
         let (from, to) = times[i]
         // The one that was there goes: a longer or a shorter word has its own.
         let old: Vec<str> = []
         let level = volume
+        let by_hand = false
         for x in there {
             if x.start >= to || from >= x.end() { continue }
-            if level.is_none() { level = x.params.number("volume") }
+            if level.is_none() {
+                level = x.params.number("volume")
+                by_hand = is_set_by_hand(x)
+            }
             if b.p.scenes[0].clip(x.id).is_some() { old.push(x.id.clone()) }
         }
         if !old.is_empty() {
@@ -174,6 +281,7 @@ priv fn beep(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         let new = project.Clip { id: "", name: "Beep", content: .Sound(made[i].0.clone()), start: from, duration: to.sub(from), source_duration: .Some(to.sub(from)) }
         new.params.set(BEEP, .Flag(true))
         if level is .Some(x) { new.params.set("volume", .Number(x)) }
+        if by_hand { new.human_fields = .Some(["params.volume"]) }
         let row = named_track(mut b, "Beep", "beep-track", from, to)?
         let edits = timeline.add(b.p.scenes[0], b.how, mut b.ids, move new, .On(row)) catch { why => fail said(why, s) }
         out.append_move(timeline.new_clips(edits))

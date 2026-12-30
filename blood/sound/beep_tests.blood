@@ -40,6 +40,49 @@ test "once more beside it keeps the first, and at the same moment there is one b
     assert beeps(c.project) == "Beep 0-1 t2 0, Beep 4.5-5 t5 -12" && keys_line(c.project, "a") == "0:-60 1:-60 1.01:-6 4.49:-6 4.5:-60 5:-60 5.01:-6"
 }
 
+test "beeps that touch are one silence, and either of them can be made again" {
+    let c = talk()
+    let _ = beep_with(mut c, r#"{"from":4,"to":5}"#, r#"{"media":"t1","length":1}"#)
+    let _ = beep_with(mut c, r#"{"from":5,"to":6}"#, r#"{"media":"t2","length":1}"#)
+    assert keys_line(c.project, "a") == "3.99:0 4:-60 6:-60 6.01:0"
+    let _ = beep_with(mut c, r#"{"from":4,"to":5}"#, r#"{"media":"t3","length":1}"#)
+    assert keys_line(c.project, "a") == "3.99:0 4:-60 6:-60 6.01:0" && beeps(c.project) == "Beep 4-5 t3 0, Beep 5-6 t2 0"
+    let _ = beep_with(mut c, r#"{"from":5.5,"to":6}"#, r#"{"media":"t4","length":0.5}"#)
+    assert keys_line(c.project, "a") == "3.99:0 4:-60 5:-60 5.01:0 5.49:0 5.5:-60 6:-60 6.01:0"
+}
+
+test "a clip that was moved is silent under the new beep only" {
+    let c = project.Client.alone(project_with([], [clip_from("voice", .Sound("rec"), 0.0, 10.0)]))
+    let _ = beep_with(mut c, r#"{"from":4,"to":5}"#, r#"{"media":"t1","length":1}"#)
+    for t in mut c.project.scenes[0].tracks.audio { for one in mut t.clips { if one.id == "voice" { one.start = at(0.5) } } }
+    let _ = beep_with(mut c, r#"{"from":4.5,"to":5.5}"#, r#"{"media":"t2","length":1}"#)
+    assert keys_line(c.project, "voice") == "3.99:0 4:-60 5:-60 5.01:0" && beeps(c.project) == "Beep 4.5-5.5 t2 0"
+}
+
+test "a beep over a cut that gets shorter leaves nothing silent on the other side" {
+    let c = talk()
+    let _ = beep_with(mut c, r#"{"from":9.8,"to":10.6}"#, r#"{"media":"t1","length":0.8}"#)
+    assert keys_line(c.project, "a") == "9.79:0 9.8:-60 10:-60" && keys_line(c.project, "b") == "0:-60 0.6:-60 0.61:0"
+    let _ = beep_with(mut c, r#"{"from":9.5,"to":9.9}"#, r#"{"media":"t2","length":0.4}"#)
+    assert keys_line(c.project, "a") == "9.49:0 9.5:-60 9.9:-60 9.91:0" && keys_line(c.project, "b") == "no keys"
+    // What is still under a tone stays silent, also when only another clip is named.
+    let _ = beep_with(mut c, r#"{"clip":"song","from":9.5,"to":9.9}"#, r#"{"media":"t3","length":0.4}"#)
+    assert keys_line(c.project, "a") == "9.49:0 9.5:-60 9.9:-60 9.91:0" && keys_line(c.project, "song") == "9.49:0 9.5:-60 9.9:-60 9.91:0"
+}
+
+test "how loud a person made a beep stays, and stays theirs" {
+    let c = talk()
+    let _ = beep_with(mut c, r#"{"from":4,"to":5}"#, r#"{"media":"t1","length":1}"#)
+    for t in mut c.project.scenes[0].tracks.audio { for one in mut t.clips { if one.params.get_view(BEEP).is_some() {
+        one.params.set("volume", .Number(-9.0))
+        one.human_fields = .Some(["params.volume"])
+    } } }
+    let _ = beep_with(mut c, r#"{"from":4,"to":4.5}"#, r#"{"media":"t2","length":0.5}"#)
+    assert beeps(c.project) == "Beep 4-4.5 t2 -9"
+    assert beep_with(mut c, r#"{"from":4,"to":4.5,"volume":0}"#, r#"{"media":"t2","length":0.5}"#).starts_with("A person set volume on the clip")
+    assert beep_with(mut c, r#"{"from":4,"to":4.5,"volume":0,"over":true}"#, r#"{"media":"t2","length":0.5}"#).starts_with("ok") && beeps(c.project) == "Beep 4-4.5 t2 0"
+}
+
 test "a volume that jumps goes on doing so after the beep" {
     let c = talk()
     let keys: Vec<project.Keyframe> = [project.Keyframe { id: "k1", time: at(0.0), value: .Number(-3.0), segment: .Some("step") }, project.Keyframe { id: "k2", time: at(8.0), value: .Number(-20.0), segment: .Some("step") }]
@@ -65,6 +108,8 @@ test "why there is no beep" {
     c.project.scenes[0].tracks.main.clips[0].locked = true
     assert send(mut c, "beep", r#"{"clips":["a","b"],"from":4}"#).starts_with("Locked: a.")
     assert send(mut c, "beep", r#"{"from":4}"#) == "The clip \"a\" is locked, and only a person unlocks it."
+    // One that is locked and doesn't play then is in nobody's way.
+    assert send(mut c, "beep", r#"{"clips":"all","from":12}"#).contains(r#""clips":["b","song"]"#)
 }
 
 test "a press puts one over all of a short clip" {
