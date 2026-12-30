@@ -279,8 +279,8 @@ Something filmed turns funny at one second, here 6 of the file. One list, with y
 2. From 3 s before it until just after: {"do":"place","media":"cat","parts":[[3,6.3]],"fill":true,"id":"cat"}
 3. A tall frame shows a third of a wide video. media.look with "of":[{"media":"cat","at":6.2}],"grid":true tells where the face is, here at 0.7 and 0.5: {"do":"place.fill","clip":"cat-1","point":[0.7,0.5]}
 4. It stands still there, without color, and that is the end: {"do":"freeze","clip":"cat-1","at":3.3,"duration":2,"id":"still"} {"do":"looks.effect","clip":"still","effect":"black-white"}
-5. Quickly closer as it turns, and so until the end, with a sound: {"do":"animation.zoom","from":3,"seconds":2.3,"amount":170,"ease":0.2} {"do":"place","media":"boom","start":3,"track":"new"}
-6. The words above, others on the still: {"do":"text.title","text":"POV: \"five more minutes\"","start":0,"duration":3.3,"y":-620} {"do":"text.title","text":"3 HOURS LATER","start":3.3,"duration":2,"y":-620}
+5. Quickly closer as it turns, and so until the end, with a sound: {"do":"animation.zoom","from":3,"seconds":2.3,"amount":150,"ease":0.2} {"do":"place","media":"boom","start":3,"track":"new"}
+6. The words above, others on the still: {"do":"text.title","text":"POV: \"five more minutes\"","start":0,"duration":3.3,"y":-620} {"do":"text.title","text":"3 HOURS LATER","start":3.3,"duration":2,"size":6.5,"y":-620}
 7. check.
 == reaction
 A film above and you below, both recorded at once. In this order, with your names and times:
