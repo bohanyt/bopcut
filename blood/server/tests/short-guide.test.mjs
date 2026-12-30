@@ -189,6 +189,10 @@ test("the guide of a tutorial is one as well: parts, a wait that plays fast, the
 	const check = await agents.tool("check");
 	assert.equal(check.problems, 0, check.text);
 	assert.equal(check.findings ?? 0, 0, check.text);
+	// Second 9 of the file plays at 4 s now. A file can be meant by its name.
+	const timed = await agents.tool("do", { ops: [{ do: "text.title", text: "NINE", start: { second: 9, of: "screen.mp4" }, duration: 1 }, { do: "text.title", text: "NONE", start: { second: 20, of: "screen" }, duration: 1 }] });
+	assert.match(timed.text, /No clip plays second 20 of "screen"\. What plays of it: 1 to 4, 8 to 12, 24 to 54, 55 to 58 s\./);
+	assert.match((await agents.tool("read")).text, /text 4-5 "NINE"/);
 });
 
 test("the usual steps are a list that runs as well: two halves, a flash to a slow part, a picture in a corner, and a wide one", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {

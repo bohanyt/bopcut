@@ -319,6 +319,15 @@ test "a word of a recording is a time too where no caption has it" {
     assert send(mut c, "when", "{\"word\":\"kabar\",${words}}").starts_with("Nobody says \"kabar\". What is said: so easy so")
 }
 
+test "a second of a recording is a time too, wherever it plays now" {
+    let c = tall()
+    let _ = act(mut c, [project.Edit.set_clip("s", "take", .Start(tempo.Time.seconds(2.0))), project.Edit.set_clip("s", "take", .TrimStart(tempo.Time.seconds(3.0))), project.Edit.set_clip("s", "take", .Duration(tempo.Time.seconds(4.0)))])
+    assert send(mut c, "when", r#"{"second":5,"of":"rec"}"#) == "{\"at\":4}\n" && send(mut c, "when", r#"{"second":5}"#) == "{\"at\":4}\n"
+    assert send(mut c, "when", r#"{"second":5,"of":"take","plus":0.5}"#) == "{\"at\":4.5}\n" && send(mut c, "when", r#"{"second":7,"in":"take"}"#) == "{\"at\":6}\n"
+    assert send(mut c, "when", r#"{"second":20,"of":"rec"}"#) == "No clip plays second 20 of \"rec\". What plays of it: 3 to 7 s."
+    assert send(mut c, "when", r#"{"second":5,"of":"nobody"}"#) == "A second of a recording needs its file, as {\"second\":5,\"of\":\"rec\"}. Files that play here: rec."
+}
+
 priv fn two_seconds(id: str, start: f64, from: f64) -> project.Clip {
     project.Clip { id: id.clone(), content: .Sound("rec"), start: tempo.Time.seconds(start), duration: tempo.Time.seconds(2.0), trim_start: tempo.Time.seconds(from), trim_end: tempo.Time.seconds(58.0 - from), source_duration: .Some(tempo.Time.seconds(60.0)) }
 }

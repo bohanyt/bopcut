@@ -42,7 +42,7 @@ A short from a recording. In this order, with your names and times:
 [sound] Lower, and lower still under words: {"do":"sound.set","clip":"song","volume":-8,"fadeOut":2} {"do":"sound.duck","clip":"song"}
 [text] 8. The hook: {"do":"text.title","text":"WAIT FOR IT","start":0,"duration":2}
 [no text] 8. The hook: {"do":"place","text":"WAIT FOR IT","duration":2}
-9. A time can be a word that is said: {"do":"freeze","clip":"take-1","at":"nobody"}, or {"after":"nobody"}.
+9. A time can be a word that is said: {"do":"freeze","clip":"take-1","at":"nobody"}, or {"after":"nobody"}. Or a second of the recording: {"second":96,"of":"take-1"}.
 10. check, do what it names.
 11. Another short: {"do":"scenes.new","name":"Short 2","size":"9:16","empty":true,"open":true}, then from 3 on.
 [place] With your face in a corner: guide game.
@@ -64,7 +64,7 @@ For a video that no other list fits. Send what you need in one list, with your n
 2. One above and one below, or "fill":true for the whole frame: {"do":"place","media":"game","duration":15,"fill":"top","id":"game"} {"do":"place","media":"me","duration":15,"track":"new","fill":"bottom","id":"me"}
 3. Then a part at half speed: {"do":"place","media":"game","from":30,"duration":5,"rate":0.5,"insert":true,"fill":true,"id":"slow"}
 4. A flash where it begins: {"do":"looks.transition","clip":"slow","kind":"flash"}
-5. Closer, and back at 12: {"do":"animation.zoom","clip":"game","from":8,"seconds":4,"amount":150}
+5. Closer, and back at 12. "from" is on the timeline, {"second":8,"of":"game"} in its place in the file: {"do":"animation.zoom","clip":"game","from":8,"seconds":4,"amount":150}
 6. A picture in a corner, it pops in and turns: {"do":"place","media":"logo","start":5,"duration":2,"track":"new","scale":0.25,"turn":10,"id":"logo"} {"do":"place.align","clip":"logo","to":["right","top"],"within":"safe"} {"do":"animation.animate","clip":"logo","in":"pop"}
 7. It stands still: {"do":"freeze","clip":"slow","at":18,"duration":1}
 8. {"do":"text.title","text":"3","start":0,"duration":2,"size":14}
@@ -205,9 +205,9 @@ A film above and you below, both recorded at once. In this order, with your name
 2. The film, from and to in seconds of its file: {"do":"place","media":"film","parts":[[18,26],[40,48]],"fill":"top","id":"film"}
 3. You at the same moments. Here your recording began 4 s earlier, so 4 more. At 22 you stopped the film and talked for 3 s: this part is 3 s longer, and after it it is 7 more: {"do":"place","media":"me","parts":[[22,33],[47,55]],"track":"new","fill":"bottom","id":"me"}
 4. The film lower while you talk over it, in seconds of the timeline: {"do":"sound.duck","clip":"film-1","speech":[[1,3]]}
-5. There the film stands still, without sound, and you talk on: {"do":"freeze","clip":"film-1","at":4,"duration":3}
-6. A big word then: {"do":"text.title","text":"?","start":4,"duration":3}
-7. Closer to your face, "from" in seconds of the timeline: {"do":"animation.zoom","clip":"me-1","from":4,"seconds":3,"amount":140}
+5. There the film stands still, without sound, and you talk on: {"do":"freeze","clip":"film-1","at":{"second":22,"of":"film"},"duration":3}
+6. A big word then: {"do":"text.title","text":"?","start":{"endOf":"film-1"},"duration":3}
+7. Closer to your face: {"do":"animation.zoom","clip":"me-1","from":{"endOf":"film-1"},"seconds":3,"amount":140}
 8. {"do":"text.title","text":"MY REACTION","start":0,"duration":2}
 9. check.
 == photos
@@ -256,10 +256,10 @@ A tall tutorial from a recording of a screen. In this order, with your names and
 1. {"do":"new","name":"Tutorial","shape":"tall"} and media.add for the file.
 2. What plays, in seconds of the file. A wait plays fast, "rate":5: {"do":"place","media":"screen","parts":[[1,4],[8,12]],"id":"s"} {"do":"place","media":"screen","parts":[[24,54]],"rate":5,"insert":true,"id":"wait"} {"do":"place","media":"screen","parts":[[55,58]],"insert":true,"id":"end"}
 3. No "fill": it would cut off what you point at. Behind it: {"do":"scenes.background","blur":30}
-4. What is said, in seconds of the file: {"do":"media.words","media":"screen","words":[{"text":"click","start":8.5,"end":9}]} {"do":"text.caption","media":"screen"}
-5. Closer, at a word: {"do":"animation.zoom","clip":"s-2","from":"click","seconds":2,"amount":180,"x":90,"y":9}
-6. Point at it: {"do":"shapes.add","kind":"arrow","on":"s-2","area":[0.83,0.05,0.13,0.08],"start":"click","duration":2}
-7. {"do":"shapes.emoji","emoji":"hourglass","on":"wait-1","point":[0.5,0.3],"start":7,"duration":6}
+4. What is said, in seconds of the file: {"do":"media.words","media":"screen","words":[{"text":"click","start":8.5,"end":9}]} {"do":"text.caption","media":"screen"} Nobody speaks? Leave this out.
+5. Closer, at a second of the file: {"do":"animation.zoom","clip":"s-2","from":{"second":8.5,"of":"screen"},"seconds":2,"amount":180,"x":90,"y":9}
+6. Point at it, at a word that is said, or at a second as above: {"do":"shapes.add","kind":"arrow","on":"s-2","area":[0.83,0.05,0.13,0.08],"start":"click","duration":2}
+7. {"do":"shapes.emoji","emoji":"hourglass","on":"wait-1","point":[0.5,0.3],"duration":6}
 8. {"do":"text.title","text":"A WEBSITE IN 30 SECONDS","start":0,"duration":2}
 9. check.
 == script
@@ -339,7 +339,7 @@ Moves a clip between the two that touch it. They give and take the room.
 #{"do":"split","clip":"a2","at":8}
 {"do":"slide","clip":"a2","by":0.5}
 == freeze
-Holds one picture of a video from "at" on, a second of the timeline, for "duration" seconds (2 when left out). The video goes on after it. The picture is taken for you. "at" a word stops before it is said, "at":{"after":"easy"} once it is said. Seconds in the middle of a word wait for its end. Nothing of this clip is heard meanwhile.
+Holds one picture of a video from "at" on, a second of the timeline, for "duration" seconds (2 when left out). The video goes on after it. The picture is taken for you. "at" a word stops before it is said, "at":{"after":"easy"} once it is said, "at":{"second":22,"of":"film"} at that second of the file. Seconds in the middle of a word wait for its end. Nothing of this clip is heard meanwhile.
 {"do":"freeze","clip":"a2","at":6,"duration":1.5}
 == speed
 Plays a clip faster or slower. "rate": 2 is twice as fast, 0.5 half as fast, 1 as recorded, at most 100. Above 6 it has no sound.

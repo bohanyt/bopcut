@@ -2252,6 +2252,9 @@ export class Agents {
 			// "3.5" is a number that was sent as a text: the operation says so itself.
 			if (typeof said === "string" && Number.isFinite(Number(said))) continue;
 			const ask = { ...(typeof said === "string" ? { word: said } : said), ...(IN_IT.has(name) && typeof op.clip === "string" && { in: op.clip }), ...(op.scene !== undefined && { scene: op.scene }) };
+			// A file can be meant by its name: "screen.mp4".
+			const named = typeof ask.of === "string" && (this.outside.kept(project, "media")?.files ?? []).find((one) => one.name === ask.of);
+			if (named) ask.of = named.id;
 			let found = seat.message("text.when", ask);
 			// No caption has it: the words of all recordings, which are many, are sent only then.
 			if (!found.ok) found = seat.message("text.when", this.#given(seat, project, "text.when", ask).fields ?? ask);

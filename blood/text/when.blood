@@ -38,12 +38,52 @@ priv fn clear_of(ask: std.json.DocNode, p: project.Project, s: project.Scene, at
     feature.says(v)
 }
 
+/// When the clips of a scene play the second `second` of a file, `"of"`: orders name a moment of a recording by its own
+/// seconds, and cuts and speeds have moved it. In the clip `"in"` when that plays it, or else where it comes first.
+/// `"of"` can be a clip too, and can be left out where only one file plays.
+priv fn second_said(ask: std.json.DocNode, s: project.Scene, second: f64, plus: f64) -> feature.Reply fails { Stop } {
+    let playing = in_time(s, { c => !c.hidden && (c.content is .Video(_) || c.content is .Sound(_)) })
+    let files: Vec<str> = []
+    for id in playing { if s.clip(id) is .Some(c) && c.media() is .Some(own) { if !files.contains("${own}") { files.push("${own}") } } }
+    if files.is_empty() { fail stop("No recording plays here yet, so it has no second ${num(second)}. Place it first.") }
+    let inside = field_text(ask, "in")? ?? ""
+    let file = field_text(ask, "of")? ?? ""
+    let only = ""
+    if file.is_empty() { if s.clip(inside) is .Some(c) && c.media() is .Some(own) { file = "${own}" } }
+    if file.is_empty() && files.len() == 1 { file = files[0].clone() }
+    if !files.contains(file) { if s.clip(file) is .Some(c) && c.media() is .Some(own) { only = file.clone(); file = "${own}" } }
+    if !files.contains(file) { fail stop("A second of a recording needs its file, as {\"second\":${num(second)},\"of\":${feature.quoted(files[0])}}. Files that play here: ${std.text.join(files, ", ")}.") }
+    let at = tempo.Time.seconds(second)
+    let near = tempo.Time.seconds(0.001)
+    let parts: Vec<str> = []
+    // The best is in the clip that is meant, then where the file goes on from there, then where a clip ends with it.
+    let best: u64 = 4
+    let found = 0.0f64
+    for id in playing {
+        let c = s.clip(id) ?? continue
+        if (c.media() ?? "") != file || (!only.is_empty() && id != only) { continue }
+        let (from, to) = timeline.file_part(c)
+        parts.push("${sec(from)} to ${sec(to)}")
+        if at.add(near) < from || at > to.add(near) { continue }
+        let ends = at.add(near) >= to
+        let rank: u64 = if id == inside { if ends { 1 } else { 0 } } else { if ends { 3 } else { 2 } }
+        if rank < best {
+            best = rank
+            found = timeline.shown_time(c, at).to_seconds()
+        }
+    }
+    if best == 4 { fail stop("No clip plays second ${num(second)} of ${feature.quoted(file)}. What plays of it: ${std.text.join(parts, ", ")} s.") }
+    let v = feature.Values.new()
+    v.number("at", std.f64.max(found + plus, 0.0))
+    feature.says(v)
+}
+
 /// `"word"` is what is said, one word or several, and the answer when it begins. `"after"` in its place: when it is
 /// over. `"nth"`: the second time it is said, and so on. The captions are asked first: a person may have written there
 /// what was heard wrong. `"clip"` in place of a word: when that clip begins, `"endOf"`: when it is over. `"plus"` is so
-/// many seconds later. `"in"` is a clip: what is said in it counts, when it is said there. `"clear"` is a time: that one, or the end of the word that is said then. Then the recordings that are heard, with the words of the files in `"words"`.
+/// many seconds later. `"second"` is a second of the file `"of"`. `"in"` is a clip: what is said in it counts, when it is said there. `"clear"` is a time: that one, or the end of the word that is said then. Then the recordings that are heard, with the words of the files in `"words"`.
 priv fn when_said(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
-    check_names(ask, "word after nth words clip endOf plus in clear", false)?
+    check_names(ask, "word after nth words clip endOf second of plus in clear", false)?
     let plus = field_number(ask, "plus")? ?? 0.0
     if !(plus.abs() <= 36000.0) { fail stop("\"plus\" is how many seconds later, as {\"clip\":\"a1\",\"plus\":0.8}.") }
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
@@ -54,6 +94,7 @@ priv fn when_said(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
         v.number("at", std.f64.max((if key == "clip" { c.start } else { c.end() }).to_seconds() + plus, 0.0))
         return feature.says(v)
     }
+    if field_number(ask, "second")? is .Some(second) { return second_said(ask, s, second, plus)? }
     if field_number(ask, "clear")? is .Some(at) { return clear_of(ask, p, s, at)? }
     let is_after = feature.has(ask, "after")
     let form = "A word in place of seconds is one that is said, as \"easy\" (when it begins) or {\"after\":\"easy\"} (when it is over). \"nth\":2 is the second time."
