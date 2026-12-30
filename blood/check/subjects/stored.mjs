@@ -145,7 +145,7 @@ export default async function (first, check, { steps }) {
 			await page.settle();
 			const pixel = await page.look("storage-merged-still-plays");
 			const stage = await tab.locator("#preview").boundingBox();
-			const [red, green, blue] = pixel(stage.x + stage.width / 2, stage.y + stage.height / 2);
+			const [red, green, blue] = await pixel(stage.x + stage.width / 2, stage.y + stage.height / 2);
 			if (!(red > 150 && green < 90 && blue < 90)) throw Error(`the first two seconds are red, the picture is ${[red, green, blue]}`);
 		}
 	});
