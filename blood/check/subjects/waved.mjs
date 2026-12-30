@@ -14,7 +14,7 @@ const LONG = 8;
 const [WIDE, HIGH] = [540, 960];
 /** Somebody speaks for 3 seconds, says nothing for 2, and goes on. */
 const said = talk(0, 11);
-const voice = (t) => (t > 3 && t < 5 ? 0 : 1.6 * said(t) * (0.55 + 0.45 * Math.sin(t * 9)));
+const voice = (t) => (t > 3 && t < 5 ? 0 : Math.max(-0.95, Math.min(0.95, 1.5 * said(t) * (0.55 + 0.45 * Math.sin(t * 9)))));
 
 /** A cover in dark colours, so that the wave is what is bright. */
 function cover() {
