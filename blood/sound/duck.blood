@@ -143,7 +143,7 @@ priv fn own_keys(c: project.Clip) -> str {
         if a.path != "volume" { continue }
         let .One(channel) = a.channels else { continue }
         let count: u64 = 0
-        for k in channel.keys { if !k.id.contains("-duck-") && !is_of_beep(k) { count += 1 } }
+        for k in channel.keys { if !k.id.contains("-duck-") && !k.id.contains("-kept-") && !is_of_beep(k) { count += 1 } }
         if count > 0 { return "${count} on \"${c.id}\"" }
     }
     ""

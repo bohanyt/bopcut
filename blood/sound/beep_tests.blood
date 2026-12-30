@@ -146,6 +146,13 @@ test "music under words goes lower, and stays silent under a beep" {
     assert send(mut c, "duck", duck) == SAME
     assert send(mut c, "duck", r#"{"clip":"song","off":true}"#) == r#"ok {"clip":"song"}"# && keys_line(c.project, "song") == "2.99:0 3:-60 3.5:-60 3.51:0"
     assert send(mut c, "duck", r#"{"clip":"song","off":true}"#) == SAME
+    // A beep that gets shorter leaves no key that anybody would take for one made by hand.
+    let _ = send(mut c, "duck", duck)
+    let _ = beep_with(mut c, r#"{"clip":"song","from":1.8,"to":2.2}"#, r#"{"media":"t2","length":0.4}"#)
+    let _ = beep_with(mut c, r#"{"clip":"song","from":1.8,"to":1.9}"#, r#"{"media":"t3","length":0.1}"#)
+    assert keys_line(c.project, "song").contains("2.21:-10 ")
+    assert !send(mut c, "duck", r#"{"clip":"song","speech":[[2,5]],"amount":-10}"#).contains("made by hand")
+    assert send(mut c, "set", r#"{"clip":"song","volume":-4}"#).starts_with("ok")
 }
 
 test "a silence that a person made beside a beep stays theirs" {
