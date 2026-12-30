@@ -650,6 +650,12 @@ test("the right part of a cut may be called by the name an agent expects, in the
 		assert.match(text, /video 4-8 of take from 8 /);
 		// In the next list they have the names they were given: what was meant is not guessed.
 		assert.match((await agents.tool("do", { project, ops: [{ do: "delete", clip: "take-9" }] })).text, /There is no clip "take-9"/);
+		// Several parts under one name: the name alone is all of them, in a list of clips.
+		const parts = await agents.tool("do", { project, one, ops: [{ do: "place", media: "take", parts: [[20, 21], [30, 31]], id: "bg" }, { do: "looks.opacity", clips: ["bg", "bg-2"], opacity: 0.5 }] });
+		assert.equal(parts.ok, true, parts.text);
+		assert.match(parts.text, /"bg" is bg-1, bg-2\./);
+		assert.match((await agents.tool("do", { project, ops: [{ do: "looks.opacity", clips: ["b"], opacity: 0.5 }] })).text, /There is no clip "b"/);
+		await agents.tool("do", { project, ops: [{ do: "delete", clip: "bg-2" }, { do: "delete", clip: "bg-1" }] });
 		// A time by a word that is said, without a caption.
 		const word = await agents.tool("do", { project, one, ops: [{ do: "split", clip: "take", at: { after: "so" } }, { do: "split", clip: "a2", at: "easy" }] });
 		assert.equal(word.ok, true, word.text);

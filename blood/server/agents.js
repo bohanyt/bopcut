@@ -2791,6 +2791,14 @@ export class Agents {
 			const again = this.#sendNamed(seat, project, renamed, inOne, parts);
 			parts.set(unknown, id);
 			if (again.ok) result = { ...again, text: [`"${unknown}" is called "${id}".`, again.text].filter(Boolean).join("\n") };
+		} else if (unknown && Array.isArray(op.clips) && op.clips.includes(unknown)) {
+			const all = this.#partsNamed(seat, op.scene, unknown);
+			if (all.length) {
+				const clips = [...new Set(op.clips.flatMap((one) => (one === unknown ? all : [one])))];
+				// What is refused now is more to the point than that the name is unknown.
+				result = this.#sendNamed(seat, project, { ...op, clips }, inOne, parts);
+				if (result.ok) result = { ...result, text: [`"${unknown}" is ${some(all, 6)}.`, result.text].filter(Boolean).join("\n") };
+			}
 		}
 		const { left, right } = (result.ok && result.do === "split" && result.got) || {};
 		if (typeof right === "string" && /^[^,]+$/.test(right)) {
@@ -2822,6 +2830,15 @@ export class Agents {
 			else beside.push(`"${as}" was not written: ${why ?? answer.why ?? "there was nothing to write."}`);
 		}
 		return { ok: true, do: name, seq: null, got: { ...got, file }, ...(beside.length && { text: beside.join("\n") }) };
+	}
+
+	/** The clips that `place` made of several parts under one name: "bg-1", "bg-2" and so on for "bg", in that order. */
+	#partsNamed(seat, scene, name) {
+		const { scenes = [], currentSceneId } = JSON.parse(decoder.decode(seat.host.save().text));
+		const { overlay = [], main, audio = [] } = scenes.find(({ id }) => id === (scene ?? currentSceneId))?.tracks ?? {};
+		const number = (id) => (id.startsWith(`${name}-`) && /^[1-9]\d*$/.test(id.slice(name.length + 1)) ? Number(id.slice(name.length + 1)) : 0);
+		const ids = [main, ...overlay, ...audio].flatMap((track) => track?.elements?.map(({ id }) => id) ?? []);
+		return ids.filter(number).sort((a, b) => number(a) - number(b));
 	}
 
 	/** A clip that is not in the open cut, and is in one other: which one, and how to get there. */
