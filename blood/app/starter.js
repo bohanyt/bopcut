@@ -40,8 +40,11 @@ function chosen({ only = false } = {}) {
 	return got;
 }
 const fileOf = (id, name) => shelf.at(id, "blood", "app", name);
-/** What the editor is told: that somebody waits to start it again, and that nobody has to read why it did not start. */
-const envOf = (watch, stays) => ({ ...process.env, BOPCUT_NEXT_WATCHED: watch ? "1" : "", BOPCUT_NEXT_STAYS: stays ? "1" : "" });
+/**
+ * What the editor is told: that nobody has to read why it did not start, that somebody waits to start it again, and that
+ * this is such a start, after which no other tab opens in the browser.
+ */
+const envOf = (watch, stays, again) => ({ ...process.env, BOPCUT_NEXT_WATCHED: watch ? "1" : "", BOPCUT_NEXT_STAYS: stays ? "1" : "", ...(again && { BOPCUT_NEXT_AGAIN: "1" }) });
 
 /** Whether the editor of `child` answers and has its first page. Null when it ended because another one runs. */
 async function comesUp(child, data) {
@@ -75,9 +78,10 @@ async function here(args) {
 	// Ctrl+C goes to both, and the editor ends by itself.
 	process.on("SIGINT", () => {});
 	process.on("SIGTERM", () => child?.kill());
-	for (;;) {
+	// The pages are open already when it starts again.
+	for (let again = false; ; again = true) {
 		const { id, watch } = chosen();
-		child = spawn(shelf.nodeOf(id), [fileOf(id, "app.js"), ...args], { stdio: "inherit", env: envOf(watch, true) });
+		child = spawn(shelf.nodeOf(id), [fileOf(id, "app.js"), ...args], { stdio: "inherit", env: envOf(watch, true, again) });
 		const ended = new Promise((done, fail) => child.on("error", fail).on("exit", (code) => done(code ?? 1)));
 		ended.catch(() => {});
 		const back = watch && !(await lookAfter(child, id, dataOf(args)));

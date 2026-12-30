@@ -13,13 +13,16 @@ import {
 	shut,
 	use,
 	wake,
+	where,
 } from "./bridge.js";
+import { take } from "./host/keep.js";
 import { media } from "./media.js";
 import { isForServer, openFile } from "./open-file.js";
 import { inWords, refusedFor } from "./refusals.js";
 import { saveAs } from "./save-as.js";
 import { sendFile as sendTo } from "./send-file.js";
 import { withTool } from "./tools.js";
+import { changing, isUpdating, lookForUpdate, onUpdate } from "./updates.js";
 import { onlyInstalled, say, titleOf } from "./words.js";
 
 /** Characters that no name of a file can have. */
@@ -93,16 +96,21 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 		import("../server/link.js"),
 	]);
 	const host = await newHost();
+	// What the page before this one had not sent yet, when the editor changed to another version.
+	const kept = take(sessionStorage, id);
 	const joining = new Seat({
 		host,
 		link: httpLink(base, id),
-		writer: writerName(id),
+		writer: kept?.writer ?? writerName(id),
+		kept,
 		mode: "forced",
 		onTell: (told) => hear(joining, told),
 	});
 	try {
 		await joining.join();
 	} catch (error) {
+		// They are there for the next try.
+		if (kept) joining.keep(sessionStorage, id);
 		shut(host.module?.window);
 		setTrouble(null);
 		send({ kind: "note", text: `${say("Can't open the project.", "Proyek ini tidak bisa dibuka.")} ${error.message}` });
@@ -112,12 +120,47 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 	seat = joining;
 	shared = { id, base };
 	use(host);
+	comeBack(id);
 	media.clear();
 	media.coming = takeFiles();
 	await media.coming;
 	media.coming = null;
 	return true;
 }
+
+const placeOf = (id) => `editor.place.${id}`;
+
+/** Loads the page again after an update, with what the server has not heard of yet. False when that can't be kept. */
+function leaveForUpdate() {
+	// What is being typed is done now.
+	document.activeElement?.blur();
+	if (seat && shared) {
+		const place = JSON.stringify(where());
+		const owes = seat.host.pending.size > 0;
+		if (!seat.keep(sessionStorage, shared.id) && owes) return false;
+		try {
+			sessionStorage.setItem(placeOf(shared.id), place);
+		} catch {
+			// No room: it opens at the beginning.
+		}
+	}
+	location.reload();
+	return true;
+}
+
+/** Back to where the person was before that. */
+function comeBack(id) {
+	try {
+		const place = JSON.parse(sessionStorage.getItem(placeOf(id)) ?? "null");
+		sessionStorage.removeItem(placeOf(id));
+		if (place) send(place);
+	} catch {
+		// Another version may have written it another way.
+	}
+}
+
+onUpdate(() => {}, { leave: leaveForUpdate, line: (line) => setTrouble(line), note: (text) => send({ kind: "note", text }) });
+lookForUpdate();
 
 /** What the server's list said of each file, for the open project (`of`): `{ stamp, isLight, version }` by id. */
 const stamped = { of: null, files: new Map() };
@@ -437,8 +480,14 @@ function hear(from, { kind, why: english, label, got }) {
 		for (const listener of askers) listener(got);
 		return;
 	}
+	if (kind === "update") return void changing({ told: true });
+	// The server that is heard again may be another version.
+	if (kind === "newer" || kind === "online") lookForUpdate();
 	// The window of the earlier versions asks when it opens, and the page says itself that it is connected again.
-	if (kind === "versions" || kind === "online") return;
+	if (["versions", "online", "newer"].includes(kind)) return;
+	// It is away because it changes, and `changing` says so.
+	if (isUpdating() && ["offline", "build", "loaded"].includes(kind)) return;
+	if (kind === "build") lookForUpdate();
 	const why = inWords(english);
 	if (kind === "offline" || kind === "trouble") {
 		setTrouble(why);

@@ -5,6 +5,7 @@ import { media, SECOND } from "./media.js";
 import { filesThere, openId, post, takeIn } from "./projects.js";
 import { saveAs } from "./save-as.js";
 import { Recorder, Refused } from "./voice/recorder.js";
+import { holdUpdate } from "./updates.js";
 import { tellLasting } from "./wants.js";
 
 /** Seconds the playhead can be from where it should be before somebody moved it: a frame can come late. */
@@ -102,7 +103,15 @@ export function recordVoices(view) {
 	});
 }
 
+/** Set while something was said that is not in the project yet: an update of the editor waits for it. */
+let letGo = null;
+
 function tell() {
+	if (recorder.busy) letGo ??= holdUpdate("recording");
+	else {
+		letGo?.();
+		letGo = null;
+	}
 	tellLasting("recorder", recorder.state);
 }
 

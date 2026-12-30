@@ -284,10 +284,18 @@ export class Small {
 		this.#go();
 	}
 
-	/** Makes nothing for so many seconds, and stops what is being made: it begins anew after that. 0 ends the pause. */
-	pause(seconds) {
-		this.#pausedTo = Date.now() + seconds * 1000;
-		if (seconds > 0) this.#stop?.abort();
+	/** Whether a copy is being made right now. */
+	get isMaking() {
+		return this.#stop !== null;
+	}
+
+	/**
+	 * Makes nothing for so many seconds, and stops what is being made: it begins anew after that. 0 ends the pause.
+	 * Without `cut` the one that is being made is made.
+	 */
+	pause(seconds, { cut = true } = {}) {
+		this.#pausedTo = cut ? Date.now() + seconds * 1000 : Math.max(this.#pausedTo, Date.now() + seconds * 1000);
+		if (cut && seconds > 0) this.#stop?.abort();
 		this.#go();
 	}
 

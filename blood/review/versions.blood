@@ -2,7 +2,8 @@
 /// The files are the server's: it keeps the text of a project, and sends it back after the first line of a message.
 namespace review
 
-/// So many of the latest stay, then the last one of each of so many earlier days. Those a person saved stay.
+/// So many of the latest stay, then the last one of each of so many earlier days. Those a person saved stay, and those
+/// from before an update of the editor: who goes back to the version before needs one that it can read.
 priv const LATEST: u64 = 12
 priv const EARLIER_DAYS: u64 = 8
 
@@ -33,6 +34,8 @@ priv fn versions_in(ask: std.json.DocNode) -> Vec<Version> fails { Stop } {
 /// The day of a date as "2026-01-02".
 priv fn day_of(at: str) -> str { std.text.splitn(at, "T", 2)[0].clone() }
 
+priv fn is_kept(kind: str) -> bool { kind == "saved" || kind == "update" }
+
 /// Which of these versions go, the newest being first in the list.
 priv fn gone(all: Vec<Version>) -> Vec<str> {
     let out: Vec<str> = []
@@ -40,7 +43,7 @@ priv fn gone(all: Vec<Version>) -> Vec<str> {
     let latest: u64 = 0
     let earlier: u64 = 0
     for x in all {
-        if x.kind == "saved" { continue }
+        if is_kept(x.kind) { continue }
         let day = day_of(x.at)
         if latest < LATEST {
             latest += 1
@@ -55,7 +58,7 @@ priv fn gone(all: Vec<Version>) -> Vec<str> {
 }
 
 /// How much a reason for a version says: one a person saved most.
-priv fn weight(kind: str) -> u64 { match kind { "saved" => 2, "export" => 1, _ => 0 } }
+priv fn weight(kind: str) -> u64 { match kind { "update" => 3, "saved" => 2, "export" => 1, _ => 0 } }
 
 /// The timelines, the settings and the data of other packages of a project, without what is only about the file or the view.
 priv fn timelines_text(p: project.Project) -> str {
@@ -121,7 +124,7 @@ priv fn list_versions(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
     let all = versions_in(ask)?
     let lines: Vec<str> = []
     for x in all {
-        let why = match x.kind { "draft" => "before an agent's edits", "export" => "exported", "restore" => "before an earlier version came back", _ => "saved" }
+        let why = match x.kind { "draft" => "before an agent's edits", "export" => "exported", "restore" => "before an earlier version came back", "update" => "before an update of the editor", _ => "saved" }
         let label = if x.label.is_empty() { "" } else { ": \"${short(x.label, 80)}\"" }
         let long = if x.seconds is .Some(seconds) { ", ${num(seconds)} s" } else { "" }
         let clips = if x.clips is .Some(count) { ", ${num(count)} clips" } else { "" }
@@ -218,7 +221,7 @@ priv fn drafts_since(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
     let unsaved: u64 = 0
     let oldest = ""
     for x in all {
-        if x.kind != "saved" { unsaved += 1 }
+        if !is_kept(x.kind) { unsaved += 1 }
         oldest = x.at.clone()
         if std.text.cmp(x.draft_at, since) != .Greater { continue }
         count += x.draft_changes

@@ -38,8 +38,8 @@ export class Speech {
 	 * - `start()`: a new worker. `models`: the address of the models.
 	 * - `memory`: a storage as `localStorage`, for how fast this computer was the last time.
 	 */
-	constructor({ rules, sound, keep, start = () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }), models = "/models/speech", fetch = globalThis.fetch.bind(globalThis), pause = 500, memory = null }) {
-		Object.assign(this, { rules, sound, keep, start, models, fetch, pause, memory });
+	constructor({ rules, sound, keep, start = () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }), models = "/models/speech", fetch = globalThis.fetch.bind(globalThis), pause = 500, memory = null, during = (work) => work }) {
+		Object.assign(this, { rules, sound, keep, start, models, fetch, pause, memory, during });
 	}
 
 	/** What is heard now, or null. */
@@ -95,10 +95,12 @@ export class Speech {
 		const ending = new AbortController();
 		const run = new Run(this, { hear, language, names, model, told, signal: ending.signal });
 		const stop = () => ending.abort(new Unheard("stopped", "Stopped."));
-		const done = run.all().finally(() => {
-			run.close();
-			this.now = null;
-		});
+		const done = this.during(
+			run.all().finally(() => {
+				run.close();
+				this.now = null;
+			}),
+		);
 		this.now = { done, stop };
 		return this.now;
 	}

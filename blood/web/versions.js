@@ -11,6 +11,7 @@ const KINDS = {
 	export: ["At an export", "Saat ekspor"],
 	saved: ["Saved", "Disimpan"],
 	restore: ["Before going back", "Sebelum dikembalikan"],
+	update: ["Before an update of the editor", "Sebelum editor diperbarui"],
 };
 const note = (text) => send({ kind: "note", text });
 const make = (tag, properties = {}, ...inside) => {

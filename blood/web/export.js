@@ -12,6 +12,7 @@ import { sign } from "./signs.js";
 import { fileList } from "./wants.js";
 import { pauseCopies } from "./small.js";
 import { clearGround, turnGround } from "./still.js";
+import { holdUpdate } from "./updates.js";
 import { say, sizeOf } from "./words.js";
 
 const QUALITIES = { very_high: ["Best", "Terbaik"], high: ["High", "Tinggi"], medium: ["Normal", "Sedang"], low: ["Low", "Rendah"] };
@@ -504,6 +505,7 @@ export function exportDialog(surface, view) {
 		}
 		await forget();
 		writing = new AbortController();
+		const letGo = holdUpdate("export");
 		const { scene } = where();
 		const { opened } = report();
 		bar.value = 0;
@@ -554,6 +556,7 @@ export function exportDialog(surface, view) {
 			if (!dialog.open) note(line.textContent);
 		}
 		writing = null;
+		letGo();
 		const said = line.textContent;
 		if (last) showReady();
 		draw();

@@ -4,6 +4,7 @@
 // `versions/current.json` is what they go by:
 //   now, before   the version that starts, and the one to go back to, or null
 //   good          false until the version came up once after a change: the starter watches it then
+//   older         the one before `before`, until the version came up: it is `before` again when that does not
 //   failed        how often a version did not come up, by its name: after two times it is not offered again
 //   left          the number of a version the person went back from: nothing up to it is offered again
 //   stopping      it was told to end, so that who watches it does not take that for a fall
@@ -31,6 +32,7 @@ export function readCurrent(text) {
 		now: said.now,
 		before: isId(said.before) && said.before !== said.now ? said.before : null,
 		good: said.good !== false,
+		older: isId(said.older) ? said.older : null,
 		failed,
 		left: Number.isInteger(said.left) ? said.left : undefined,
 		stopping: said.stopping === true,
@@ -38,12 +40,13 @@ export function readCurrent(text) {
 }
 
 /** Without what says nothing any more: a version that is older than this one is not offered anyway. */
-function tidied({ now, before, good, failed = {}, left, stopping }) {
+function tidied({ now, before, good, older, failed = {}, left, stopping }) {
 	const still = Object.entries(failed).filter(([id, count]) => count > 0 && (numberOf(id) > numberOf(now) || id === now));
 	return {
 		now,
 		before,
 		good,
+		...(!good && older && older !== now && older !== before && { older }),
 		...(still.length > 0 && { failed: Object.fromEntries(still) }),
 		...(left > numberOf(now) && { left }),
 		...(stopping && { stopping }),
@@ -68,14 +71,14 @@ export function choose(current, whole) {
 
 /** After a change to `id`, a newer version or the one before. It is not good until it came up. */
 export const changedTo = (current, id) =>
-	tidied({ ...current, now: id, before: current.now, good: false, left: numberOf(id) < numberOf(current.now) ? numberOf(current.now) : undefined, stopping: false });
+	tidied({ ...current, now: id, before: current.now, older: current.before, good: false, left: numberOf(id) < numberOf(current.now) ? numberOf(current.now) : undefined, stopping: false });
 
 /** The version came up. */
 export const cameUp = (current) => tidied({ ...current, failed: { ...current.failed, [current.now]: 0 }, good: true });
 
 /** The version did not come up: the one before it is back. */
 export const fellBack = (current) =>
-	tidied({ ...current, now: current.before, before: null, good: true, failed: { ...current.failed, [current.now]: (current.failed?.[current.now] ?? 0) + 1 } });
+	tidied({ ...current, now: current.before, before: current.older ?? null, good: true, failed: { ...current.failed, [current.now]: (current.failed?.[current.now] ?? 0) + 1 } });
 
 /** Whether a version is one to offer in the place of the one that runs. */
 export const isWanted = (id, current) => numberOf(id) > Math.max(numberOf(current.now), current.left ?? 0) && (current.failed?.[id] ?? 0) < TRIES;

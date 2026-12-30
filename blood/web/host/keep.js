@@ -14,7 +14,10 @@ import { toText } from "./message.js";
 const KEEP_FORMAT = 1;
 const key = (project) => `editor.unanswered.${project}`;
 
-/** Stores what `host.leave()` gives. False when the storage refused it (it is full, or switched off). */
+/**
+ * Stores what `host.leave()` gives; without the history when the storage has too little room for both. False when it
+ * refused the steps too (it is full, or switched off).
+ */
 export function keep(storage, project, host) {
 	const left = host.leave();
 	const value = {
@@ -24,7 +27,7 @@ export function keep(storage, project, host) {
 		history: left.history,
 		steps: left.steps.map(toText),
 	};
-	return putBack(storage, project, value);
+	return putBack(storage, project, value) || putBack(storage, project, { ...value, history: null });
 }
 
 /** Stores what `take` gave again: for a page that goes before it could use it. */

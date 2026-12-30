@@ -41,11 +41,17 @@ import { dataFolder, lastPort, NAME, PORTS, running } from "./place.js";
 import { Tools, toolsHandler, usePaths } from "./tools.js";
 import { showIcon, showTrouble } from "./tray.js";
 import { Updates } from "./updates.js";
+import { busyBy, updatesHandler } from "./updates-http.js";
 
 const windows = process.platform === "win32";
 /** Without an icon nobody can stop it: it ends by itself when nobody was connected for so long, in milliseconds. */
 const IDLE = 30 * 60 * 1000;
 const blood = fileURLToPath(new URL("../", import.meta.url)).replace(/[\\/]+$/, "");
+
+/** How long an end may take, in milliseconds. */
+const END = 10000;
+/** The starter that waits for this program starts the editor again when it ends with this (starter.js). */
+const AGAIN = 75;
 
 /** How long a start waits for another one that has the same data and does not answer yet, or is ending, in milliseconds. */
 const PATIENCE = 20000;
@@ -96,9 +102,9 @@ function portsOf(data, asked) {
  * Starts the editor with its data in `data`. Answers `{ at, stop() }`, or `{ at, there: true }` when it runs already.
  * `modules` are the built modules; `program` is the folder of this program. `patience`: how long it waits for a copy
  * with the same data that does not answer. `tools` are the programs of others (tools.js), `updates` newer versions of this
- * one (updates.js), null where the editor is no packed one.
+ * one (updates.js), null where the editor is no packed one; `change(id)` ends this one and starts the version `id`.
  */
-export async function start({ data, tools = new Tools({ data }), updates = Updates.here({ data }), port: asked, patience = PATIENCE, program = blood, modules = { core: join(program, "core.wasm"), reel: join(program, "reel.wasm"), editor: join(program, "web", "editor.wasm") }, packages = join(program, "node_modules") }) {
+export async function start({ data, tools = new Tools({ data }), updates = Updates.of({ data }), change = () => {}, port: asked, patience = PATIENCE, program = blood, modules = { core: join(program, "core.wasm"), reel: join(program, "reel.wasm"), editor: join(program, "web", "editor.wasm") }, packages = join(program, "node_modules") }) {
 	const root = join(data, "projects").replaceAll("\\", "/");
 	mkdirSync(root, { recursive: true });
 	const mark = markOf(data);
@@ -120,8 +126,23 @@ export async function start({ data, tools = new Tools({ data }), updates = Updat
 	};
 	const models = modelsHandler({ root });
 	const matte = matteHandler(agents);
-	const also = [alive, mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), voiceHandler(agents), speakHandler(agents), matte, models, toolsHandler(tools), extensionHandler({ mark }), agentHandler(agents), pagesHandler(agents, { program, packages })];
+	const requests = busyBy();
+	const offers = !!updates?.source;
+	const changing = offers && updatesHandler({
+		updates,
+		rooms,
+		change,
+		busy: () => [...requests.now(), ...agents.under, ...(matte.busy() ? ["cutout"] : []), ...(tools.busy ? ["file"] : [])],
+		// The copy that is being made is made, and no other one begins.
+		rest: () => agents.small.pause(5, { cut: false }),
+	});
+	const also = [
+		alive,
+		...(offers ? [changing] : []),
+		...requests.through([mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), voiceHandler(agents), speakHandler(agents), matte, models, toolsHandler(tools), extensionHandler({ mark }), agentHandler(agents), pagesHandler(agents, { program, packages, offers })]),
+	];
 	const letGo = async () => {
+		if (offers) changing.close();
 		await agents.finish();
 		await agents.close();
 		await models.close();
@@ -140,6 +161,7 @@ export async function start({ data, tools = new Tools({ data }), updates = Updat
 			return {
 				at: web.at,
 				server: web.server,
+				updates,
 				async stop() {
 					await updates?.close();
 					await web.close();
@@ -181,17 +203,34 @@ async function main() {
 		mkdirSync(data, { recursive: true });
 		keepLog(log);
 		usePaths(data);
-		const editor = await start({ data, port: values.port });
-		console.log(`${editor.there ? "It runs already" : "The editor is"} at ${editor.at}/`);
-		openBrowser(`${editor.at}/`);
-		if (editor.there) return;
 		let ending = false;
+		const change = async (id) => {
+			if (ending) return;
+			ending = true;
+			console.log(`Changing to version ${id}.`);
+			try {
+				await Promise.race([editor.stop(), new Promise((done) => setTimeout(done, END))]);
+				editor.updates.change(id);
+			} catch (error) {
+				// Then this one starts again.
+				console.error(`The version could not be changed: ${error.message}`);
+			}
+			if (process.env.BOPCUT_NEXT_STAYS) process.exit(AGAIN);
+			const [node, starter] = editor.updates.starter;
+			spawn(node, [starter, ...process.argv.slice(2).filter((one) => one !== "--icon")], { detached: true, windowsHide: true, stdio: "ignore", env: { ...process.env, BOPCUT_NEXT_AGAIN: "1" } }).unref();
+			process.exit(0);
+		};
+		const editor = await start({ data, port: values.port, change });
+		console.log(`${editor.there ? "It runs already" : "The editor is"} at ${editor.at}/`);
+		// After an update the pages are open already, and come back by themselves.
+		if (!process.env.BOPCUT_NEXT_AGAIN) openBrowser(`${editor.at}/`);
+		if (editor.there) return;
 		const end = async () => {
 			if (ending) return;
 			ending = true;
 			console.log("Stopping.");
 			// What hangs does not keep the program: every step is on the disk since it was answered.
-			setTimeout(() => process.exit(1), 10000).unref();
+			setTimeout(() => process.exit(1), END).unref();
 			await editor.stop();
 			process.exit(0);
 		};

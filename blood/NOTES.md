@@ -98,6 +98,20 @@ The packed folder has the editor in versions, each in a folder of its own, becau
 - `versions/current.json` says which one starts and which was before it. The rules are in `app/choose.js`, what is done on the disk in `app/shelf.js`.
 - A version is deleted file by file, by its own list. With anything else in it, a file, a folder or a link, it stays as it is.
 
+#### Updates
+
+A program that is packed with an address and a public key (`pack.mjs --updates URL --key KEY`, kept as `blood/updates.json`) looks for newer versions; any other one has no button, no line on the first page and asks nobody. Nothing is released yet: no address, no key.
+
+- **What is there** (`app/release.mjs`): `newest.json`, its Ed25519 signature `newest.json.sig`, and up to three archives named by their own sums: Node.js, what rarely changes, the program. An archive has no names in it, only the files one after the other in the order of the signed list, so nothing but the list says where something goes.
+- **Looking** (`app/updates.js`): three minutes after a start and then every six hours, the signature first; the same as last time ends the look. Order: signature, number, room on the disk, archives by their sums, `versions/.new-ID`, every file against the list, the disk, the name. What goes wrong leaves a line in the log and nothing else. A fetch that was cut off starts anew. A version that needs a newer starter (`STARTER` in `choose.js`) is refused: that one comes with a setup.
+- **Changing** (`app/updates-http.js`, `web/updates.js`): only when the person presses the button. It waits for what is under way: requests that run, a small copy, a file that is copied, a cutout, and what a page holds (`holdUpdate`: an export, a recording, speech). A page says so again every half minute, and counts as gone after three minutes. Models that are being fetched are not waited for: they go on where they were. Pages keep their unanswered steps (`seat.keep`) and come back at the same project, place and selection; when the storage is too small, the history goes first and the steps stay.
+- **Watching** (`app/starter.js`): the new one has 30 s to answer and to show its first page, or the version before is back by itself, and the page says so. After two such times it is not offered again.
+- **Going back**: at the foot of the first page, with the version, the switch and "Look now". The version that was left stays there and can be used again; nothing up to its number is offered by itself.
+- **Projects**: `FORMAT` in `server/format.js` goes up when a version writes what the one before can't read. The first step under a newer format keeps the text from before as a version of the kind `update`, which is never cleared away. The format stands in `owner.json` and right after `v` in the first record of `steps.log`; that place stays the same in every version to come, because older ones read it. A version that meets a project of a newer format writes nothing into its folder, and the first page offers the kept text as a project beside it.
+- **Deleting** (`Shelf.clear`, `mayGo`): ten seconds after a start, and only what is neither this version, the one before, one that waits nor one that runs with other data.
+
+A release: pack with `--number` higher than ever before, with the same address and key; `release.mjs --key` with the private key, which never comes near the repository; put the archives there first and `newest.json` last.
+
 The **Blood app** workflow packs it for Windows and Linux, starts both and keeps the folders for five days. On Windows an account without special rights starts it (`check/app/windows.ps1`).
 
 The editor without its server, for a website, is a folder of its own:

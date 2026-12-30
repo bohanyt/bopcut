@@ -34,7 +34,8 @@ test("the named version starts, or else the one before, or else the newest", () 
 
 test("a newer version is taken, comes up, and is the one before for the next", () => {
 	const taken = changedTo(at(A, id(3)), B);
-	assert.deepEqual(taken, at(B, A, { good: false }));
+	assert.deepEqual(taken, at(B, A, { good: false, older: id(3) }));
+	assert.deepEqual(readCurrent(JSON.stringify(taken)), taken);
 	assert.deepEqual(cameUp(taken), at(B, A));
 	assert.equal(waiting(at(A), [A, B, D, C]), D);
 	assert.equal(waiting(at(D), [A, B, C, D]), null);
@@ -51,6 +52,9 @@ test("a version that did not come up is offered once more, and then not", () => 
 	assert.ok(isWanted(C, twice));
 	assert.equal(waiting(twice, [A, B]), null);
 	assert.deepEqual(cameUp(changedTo(twice, C)), at(C, A));
+	// The way back to the version before is still there.
+	assert.deepEqual(fellBack(changedTo(at(B, A), C)), at(B, A, { failed: { [C]: 1 } }));
+	assert.deepEqual(cameUp(changedTo(at(B, A), C)), at(C, B));
 	// The second time it came up.
 	assert.deepEqual(cameUp(changedTo(once, B)), at(B, A));
 });

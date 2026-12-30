@@ -22,11 +22,10 @@ import { createReadStream, existsSync, lstatSync, readFileSync, unlinkSync } fro
 import { constants, copyFile, link, mkdir, open, readFile, statfs, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { pipeline } from "node:stream/promises";
 import { createBrotliDecompress } from "node:zlib";
 import { alone } from "../server/alone.js";
 import { disk, renameSoon } from "../server/disk.js";
-import { isId, isWanted, mayGo, numberOf, waiting } from "./choose.js";
+import { changedTo, isId, isWanted, mayGo, numberOf, waiting } from "./choose.js";
 import { fault, isList, madeIn, NODE, Shelf, syncFolder } from "./shelf.js";
 
 /** After a start, and from then on, in milliseconds. */
@@ -92,7 +91,7 @@ export class Updates {
 	}
 
 	/** Those of the version this file is in, or null when it is in none: started from its sources. */
-	static here({ data, say }) {
+	static of({ data, say }) {
 		const folder = fileURLToPath(new URL("../../", import.meta.url));
 		const id = madeIn(folder)?.id;
 		if (!id) return null;
@@ -123,6 +122,31 @@ export class Updates {
 		const current = this.shelf.current();
 		return this.source && current ? waiting(current, this.shelf.whole()) : null;
 	}
+
+	/** The same with what is new in it, `{ id, news }`, for the page. */
+	offer() {
+		const id = this.waits();
+		return id && { id, news: madeIn(this.shelf.at(id))?.news ?? {} };
+	}
+
+	/** The version to go back to, `{ id, newer }`, or null. `newer`: the person went back from it, and may go on with it. */
+	back() {
+		const { before } = this.shelf.current() ?? {};
+		return this.source && before && before !== this.id && this.shelf.whole().includes(before) ? { id: before, newer: numberOf(before) > numberOf(this.id) } : null;
+	}
+
+	/** What starts the editor: `[program, starter]`. */
+	get starter() {
+		return [join(this.shelf.home, "app", NODE), join(this.shelf.home, "app", "start.js")];
+	}
+
+	/** Writes down that another version starts from now on. */
+	change(id) {
+		this.shelf.say(changedTo(this.shelf.current(), id));
+	}
+
+	/** Called when a version came that waits to be taken. */
+	here = () => {};
 
 	/** Looks a while after the start, and from time to time after that. */
 	start({ first = FIRST, every = EVERY, tidy = TIDY } = {}) {
@@ -166,16 +190,24 @@ export class Updates {
 		return false;
 	}
 
-	/** Looks now. Resolves when what there is lies there, or a line in the log says why not. One look at a time. */
-	look() {
-		this.#looking ??= this.#isIt()
-			.catch((error) => this.say(`No update: ${error.code === "ENOSPC" ? "the disk is full" : (error.cause?.code ?? error.message)}.`))
+	/**
+	 * Looks now. Resolves when what there is lies there, or with why not, which the log has too. One look at a time.
+	 * `asked`: the person wants it, also when looking is switched off.
+	 */
+	look({ asked = false } = {}) {
+		this.#looking ??= this.#isIt(asked)
+			.then(() => null)
+			.catch((error) => {
+				const why = error.code === "ENOSPC" ? "the disk is full" : (error.cause?.code ?? error.message);
+				this.say(`No update: ${why}.`);
+				return why;
+			})
 			.finally(() => (this.#looking = null));
 		return this.#looking;
 	}
 
-	async #isIt() {
-		if (!this.source || !(await this.isOn())) return;
+	async #isIt(asked) {
+		if (!this.source || !(asked || (await this.isOn()))) return;
 		const list = new URL(this.source.url);
 		const signature = (await this.#get(new URL(`${list.pathname}.sig`, list), 1000)).toString("latin1").trim();
 		if (signature === this.#done) return;
@@ -183,7 +215,10 @@ export class Updates {
 		const current = this.shelf.current();
 		if (!current) throw Error("there is no word on which version runs");
 		if (numberOf(newest.id) < numberOf(current.now)) throw Error(`${newest.id} is older than ${current.now}`);
-		if (isWanted(newest.id, current) && !this.shelf.whole().includes(newest.id)) await this.#alone(() => this.#bring(newest, list));
+		if (isWanted(newest.id, current) && !this.shelf.whole().includes(newest.id)) {
+			await this.#alone(() => this.#bring(newest, list));
+			this.here();
+		}
 		this.#done = signature;
 	}
 
@@ -321,27 +356,32 @@ export class Updates {
 			if (now.hash.digest("hex") !== now.sum) throw Error(`${now.path} is not the one of the list`);
 			now = null;
 		};
+		// No `pipeline`: what goes wrong in here would come out of it as "aborted".
+		const packed = createReadStream(this.#archive(archive));
+		const parts = createBrotliDecompress();
+		packed.on("error", (error) => parts.destroy(error)).pipe(parts);
 		try {
-			await pipeline(createReadStream(this.#archive(archive)), createBrotliDecompress(), async (parts) => {
-				for await (let part of parts) {
-					while (part.length) {
-						await turn();
-						if (!now) throw Error("there is more in an archive than the list says");
-						const some = part.subarray(0, now.left);
-						now.hash.update(some);
-						await now.file.writeFile(some);
-						fault("unpack-half");
-						now.left -= some.length;
-						part = part.subarray(some.length);
-						if (!now.left) await over();
-					}
+			for await (let part of parts) {
+				while (part.length) {
+					await turn();
+					if (!now) throw Error("there is more in an archive than the list says");
+					const some = part.subarray(0, now.left);
+					now.hash.update(some);
+					await now.file.writeFile(some);
+					fault("unpack-half");
+					now.left -= some.length;
+					part = part.subarray(some.length);
+					if (!now.left) await over();
 				}
-			});
+			}
 			await turn();
 			if (now) throw Error("there is less in an archive than the list says");
 		} catch (error) {
 			if (now) await now.file.close().catch(() => {});
 			throw error;
+		} finally {
+			packed.destroy();
+			if (!packed.closed) await new Promise((done) => packed.once("close", done));
 		}
 	}
 

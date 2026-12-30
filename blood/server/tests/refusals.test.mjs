@@ -10,7 +10,7 @@ const ASKED = [
 	"bundle", "disk", "files", "folders-http", "given-http", "heic", "links", "live", "matte-http", "media-http", "models", "models-http", "picture",
 	"pictures", "projects-http", "public", "room", "separate", "small", "sounds", "sounds-http", "speak", "speak-http", "store", "templates", "versions-http", "voice-http", "web-picture",
 ].map((name) => `server/${name}.js`);
-const FILES = [...ASKED, "app/tools.js", "web/host/seat.js"];
+const FILES = [...ASKED, "app/tools.js", "app/updates-http.js", "web/host/seat.js"];
 
 /** Only a program that asks wrongly hears these: the page never does. */
 const FOR_PROGRAMS = [

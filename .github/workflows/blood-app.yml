@@ -95,7 +95,7 @@ jobs:
     name: start it on Linux
     needs: pack
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -146,6 +146,27 @@ jobs:
           test -f "$BOPCUT_NEXT_DATA/projects/untitled/project.json" || { ls -R "$BOPCUT_NEXT_DATA/projects" | head -40; exit 1; }
           test -z "$(pgrep -f 'bopcut-next/app/node' || true)"
 
+      # From one version to the next and back, with a key that is made for it here.
+      - name: Update it
+        run: |
+          mkdir "$RUNNER_TEMP/again" && tar -xzf "$RUNNER_TEMP/bopcut-next-linux-x64.tar.gz" -C "$RUNNER_TEMP/again"
+          node blood/check/app/update-make.mjs --packed "$RUNNER_TEMP/again/bopcut-next" --out "$RUNNER_TEMP/versions"
+          export BOPCUT_NEXT_DATA="$RUNNER_TEMP/data of versions" BROWSER=none
+          place="$RUNNER_TEMP/versions/first/bopcut-next"
+          sh "$place/open-the-editor.sh" > "$RUNNER_TEMP/versions.log" 2>&1 &
+          for i in $(seq 60); do grep -q "The editor is at" "$RUNNER_TEMP/versions.log" && break; sleep 0.5; done
+          at=$(sed -n 's|.*The editor is at \(http://[0-9.:]*\)/.*|\1|p' "$RUNNER_TEMP/versions.log" | head -1)
+          export VK_DRIVER_FILES=/opt/google/chrome/vk_swiftshader_icd.json VK_ICD_FILENAMES=/opt/google/chrome/vk_swiftshader_icd.json
+          export PLAYWRIGHT="$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs"
+          export CHROME_ARGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=swiftshader --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist"
+          EXPORT=1 node blood/check/app/update.mjs "$at" "$place" "$BOPCUT_NEXT_DATA" "$RUNNER_TEMP/versions/releases" "$RUNNER_TEMP/pictures" || { cat "$RUNNER_TEMP/versions.log" "$BOPCUT_NEXT_DATA/log.txt"; exit 1; }
+          cat "$RUNNER_TEMP/versions.log"
+          sh "$place/remove-the-editor.sh" --keep
+          test "$(ls -R "$place" | grep -v '^$' | wc -l)" -lt 12 || { ls -R "$place"; exit 1; }
+          test -f "$place/versions/mine/deep/dear.txt" && test -L "$place/versions/5-aaaaaaaaaaaa" && test -f "$RUNNER_TEMP/far away/made.json"
+          test "$(ls -A "$place/versions")" = "$(printf '5-aaaaaaaaaaaa\nmine')"
+          test -z "$(pgrep -f 'bopcut-next/versions' || true)"
+
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -159,7 +180,7 @@ jobs:
     name: start it on Windows
     needs: pack
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -190,7 +211,9 @@ jobs:
           npm install --silent --ignore-scripts --prefix "$env:RUNNER_TEMP\driver" playwright-core@1.57.0
           $env:PLAYWRIGHT = "$env:RUNNER_TEMP\driver\node_modules\playwright-core\index.mjs"
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\pictures" | Out-Null
-          & blood\check\app\windows.ps1 -Folder "$env:RUNNER_TEMP\packed" -Out "$env:RUNNER_TEMP\pictures"
+          node blood\check\app\update-make.mjs --packed "$env:RUNNER_TEMP\packed\bopcut-next" --out "$env:RUNNER_TEMP\versions"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & blood\check\app\windows.ps1 -Folder "$env:RUNNER_TEMP\packed" -Versions "$env:RUNNER_TEMP\versions" -Out "$env:RUNNER_TEMP\pictures"
 
       - name: Keep the pictures and the log
         if: always()
@@ -207,7 +230,7 @@ jobs:
     name: install it on Windows
     needs: pack
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -248,6 +271,19 @@ jobs:
         if: success() || failure()
         shell: powershell
         run: '& blood\check\app\setup.ps1 -Setup "$env:RUNNER_TEMP\setup\bopcut-setup.exe" -Older "$env:RUNNER_TEMP\setup\bopcut-setup-older.exe" -Out "$env:RUNNER_TEMP\pictures"'
+
+      # An installed editor that updates itself twice, with a key that is made for it here.
+      - name: Update the installed one
+        if: success() || failure()
+        shell: powershell
+        run: |
+          npm install --silent --ignore-scripts --prefix "$env:RUNNER_TEMP\driver" playwright-core@1.57.0
+          $env:PLAYWRIGHT = "$env:RUNNER_TEMP\driver\node_modules\playwright-core\index.mjs"
+          node blood\check\app\update-make.mjs --packed "$env:RUNNER_TEMP\packed\bopcut-next" --out "$env:RUNNER_TEMP\versions"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DPacked=$env:RUNNER_TEMP\versions\first" "/DOut=$env:RUNNER_TEMP\setup-first" blood\app\setup.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & blood\check\app\setup-update.ps1 -Setup "$env:RUNNER_TEMP\setup-first\bopcut-setup.exe" -Versions "$env:RUNNER_TEMP\versions" -Out "$env:RUNNER_TEMP\pictures"
 
       - name: Keep the pictures, not the installer
         if: always()

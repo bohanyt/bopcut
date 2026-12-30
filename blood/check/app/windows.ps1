@@ -1,7 +1,7 @@
 # Starts the packed editor as a person without special rights does, by its one file, and looks at what Windows shows:
-#   windows.ps1 -Folder <folder with bopcut-next> -Out <folder for pictures and logs>
+#   windows.ps1 -Folder <folder with bopcut-next> -Versions <folder of update-make.mjs> -Out <folder for pictures and logs>
 # It makes an account for that, so it needs an administrator and a machine that may be thrown away.
-param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Out)
+param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Versions, [Parameter(Mandatory)][string]$Out)
 $ErrorActionPreference = "Stop"
 
 function Test-That($what, $is) { if ($is) { "ok    $what" } else { throw "FAILED $what" } }
@@ -156,4 +156,34 @@ Start-Sleep 2
 Test-That "nothing of it runs" (@(Get-Nodes).Count -eq 0 -and @(Get-Icons).Count -eq 0)
 Remove-Item -Recurse -Force $editor
 Test-That "its folder is gone, and the project is there" (-not (Test-Path $editor) -and (Test-Path "$data\projects\untitled\project.json"))
+
+# The same person has one that updates itself: from version to version and back (update.mjs).
+Copy-Item -Recurse "$Versions\first\bopcut-next" $place
+Clear-Content $log
+Start-AsTester | Out-Null
+Watch-Windows 60 { (Read-Log) -match "The editor is at (http://127\.0\.0\.1:\d+)/" }
+if ((Read-Log) -notmatch "The editor is at (http://127\.0\.0\.1:\d+)/") { Read-Log; throw "the one that updates itself did not start" }
+$at = $Matches[1]
+Watch-Windows 15 { @(Get-Icons).Count -eq 1 }
+Start-Sleep 5
+$new.Clear()
+$arguments = @("$PSScriptRoot\update.mjs", $at, $editor, $data, "$Versions\releases", $Out) | ForEach-Object { "`"$_`"" }
+$run = Start-Process node -ArgumentList $arguments -NoNewWindow -PassThru -RedirectStandardOutput "$Out\update.txt" -RedirectStandardError "$Out\update-errors.txt"
+# Without this its answer is not told later on.
+$null = $run.Handle
+Watch-Windows 600 { $run.HasExited }
+Get-Content "$Out\update.txt", "$Out\update-errors.txt"
+Copy-Item $log "$Out\log-3.txt"
+if (-not $run.HasExited -or $run.ExitCode) { Read-Log; Show-Programs; throw "the update failed, answer $($run.ExitCode)" }
+"windows that came meanwhile: $($new.Keys -join '; ')"
+$bad = @($new.Keys | Where-Object { $_ -match "^(node|wscript|cscript|cmd|conhost|OpenConsole|WindowsTerminal|powershell|tar|rundll32) \|" })
+Test-That "no window of a console or of a script came" ($bad.Count -eq 0)
+$nodes = @(Get-Nodes)
+$owner = (Invoke-CimMethod -InputObject $nodes[0] -MethodName GetOwner).User
+Test-That "one program runs, as ${owner}: $($nodes[0].ExecutablePath)" ($nodes.Count -eq 1 -and $owner -eq $name)
+Test-That "with one icon" (@(Get-Icons).Count -eq 1)
+$end = Start-ForTester "$editor\app\node.exe" "`"$editor\app\start.js`" --stop"
+Watch-Windows 20 { $end.HasExited }
+Start-Sleep 2
+Test-That "it is stopped as before" ($end.ExitCode -eq 0 -and @(Get-Nodes).Count -eq 0 -and @(Get-Icons).Count -eq 0)
 "PASS"

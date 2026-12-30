@@ -185,6 +185,8 @@ export function matteHandler(agents, { prefix = "/matte", command = ownCutout(),
 		}
 		return true;
 	}
+	/** Whether a matte is being made, or waits to be fetched. */
+	handle.busy = () => jobs.size > 0;
 	handle.close = () => Promise.all([...jobs].map(([key, job]) => drop(key, job)));
 	return handle;
 }

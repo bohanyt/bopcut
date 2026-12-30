@@ -5,6 +5,7 @@ import { report, send, where } from "./bridge.js";
 import { addressOf } from "./media.js";
 import { unfold } from "./panel.js";
 import { keepMask, post, serverAddress } from "./projects.js";
+import { heldWhile } from "./updates.js";
 import { say } from "./words.js";
 
 let made = null;
@@ -21,7 +22,7 @@ async function makeCard() {
 	for (const file of ["speech/card.css", "cutout/card.css"]) styleFrom(new URL(`./${file}`, import.meta.url).href);
 	return cutoutCard({
 		room: makeRoom("cutout", () => say("Cut out", "Potong latar")),
-		cutouts: new Cutouts({ address: (media) => addressOf("media", media), keep: keepMask, own: (media) => serverAddress("matte", encodeURIComponent(media)), models: new URL("../models/cutout", location.href).pathname }),
+		cutouts: new Cutouts({ address: (media) => addressOf("media", media), keep: keepMask, own: (media) => serverAddress("matte", encodeURIComponent(media)), models: new URL("../models/cutout", location.href).pathname, during: (work) => heldWhile("cutout", work) }),
 		post,
 		/** The box is drawn from the settings of the clip. */
 		async box(clip) {
