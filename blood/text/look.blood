@@ -2,7 +2,7 @@
 namespace text
 
 /// The names of a look in the first line of a message. Each stands for one or more settings.
-priv const LOOK_NAMES: [str; 26] = [
+priv const LOOK_NAMES: [str; 27] = [
     "font", "size", "color", "align", "bold", "italic", "underline", "strike", "case", "lineHeight", "spacing",
     "background", "box", "radius", "outline", "outlineWidth", "glow", "shadow",
     "x", "y", "opacity", "in", "out", "spoken", "important", "importantSize", "reveal",
