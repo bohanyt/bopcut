@@ -22,14 +22,16 @@ priv fn people(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let media = animation.field_text(ask, "media")? ?? fail animation.stop("\"media\" is missing: the file in which these people are. ${films_line(s)}")
     let who = people_in(ask)?
     let shortest = animation.number_in(ask, "shortest", 0.0, 60.0)? ?? 1.0
-    let turns = turns_of(who, shortest)
     let ids: Vec<str> = []
+    let heard_to = 0.0
     for c in played_by(s, media) {
+        heard_to = std.f64.max(heard_to, timeline.media_time(c.clone(), c.end()).to_seconds())
         if timeline.is_backwards(c) { fail animation.stop("\"${c.id}\" plays backwards. Turn it around first: place.reverse with \"on\":false.") }
         ids.push(c.id.clone())
     }
     if ids.is_empty() { fail animation.stop("No video of \"${media}\" is on the timeline that could be cut. ${films_line(s)}") }
     animation.need_unlocked(s, ids)?
+    let turns = turns_of(who, shortest, heard_to)
 
     let how = animation.how_of(ask, p)?
     let names = timeline.Ids.new("a")
@@ -76,7 +78,7 @@ priv fn people(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     if is_whole { made.notes.push(WHOLE_LINE.clone()) }
     // A clip is told as of one in which somebody else is seen: that has to be said.
     let brief: Vec<str> = [x.0.clone() for x in parts if x.1.shown != x.1.who]
-    if !brief.is_empty() { made.notes.push("Less than ${animation.num(shortest)} s is said in ${std.text.join(brief, ", ")}, so the picture stays with who spoke before. For who speaks there too, send it again with \"shortest\":0.") }
+    if !brief.is_empty() { made.notes.push("${std.text.join(brief, ", ")} would show for less than ${animation.num(shortest)} s, so the picture stays with who spoke before. For who speaks there too, send it again with \"shortest\":0.") }
     edits.append_move(changes(w, made.clips))
     if is_whole && edits.is_empty() { fail animation.stop("Nothing changes. ${WHOLE_LINE}") }
     let v = feature.Values.new()
@@ -166,9 +168,22 @@ priv fn people_in(ask: std.json.DocNode) -> Vec<Someone> fails { animation.Stop 
     out
 }
 
-/// Who has the floor when, in order. What somebody says while another one goes on is no turn, and one shorter than
-/// `shortest` doesn't get the picture.
-priv fn turns_of(who: Vec<Someone>, shortest: f64) -> Vec<Turn> {
+/// Where the turn at `i` begins in the picture: a little before it is heard, in the pause after who spoke before.
+priv fn begins(spans: Vec<(f64, f64, u64)>, i: u64) -> f64 {
+    let from = spans[i].0
+    if i == 0 { return from }
+    from - std.f64.min(std.f64.max(from - spans[i - 1].1, 0.0) / 2.0, EARLY)
+}
+
+/// How long who speaks at `i` would show: until the next one begins, and the last one until the film ends.
+priv fn shows_for(spans: Vec<(f64, f64, u64)>, i: u64, end: f64) -> f64 {
+    let to = if i + 1 < spans.len() { begins(spans, i + 1) } else { end }
+    std.f64.max(to - begins(spans, i), spans[i].1 - spans[i].0)
+}
+
+/// Who has the floor when, in order. What somebody says while another one goes on is no turn, and one who would show
+/// for less than `shortest` doesn't get the picture. The film ends at `end`.
+priv fn turns_of(who: Vec<Someone>, shortest: f64, end: f64) -> Vec<Turn> {
     let all: Vec<(f64, f64, u64)> = []
     for i in 0..who.len() { for (from, to) in who[i].said { all.push((from, to, i)) } }
     all.sort_by({ a, b => tempo.Time.seconds(a.0).cmp(tempo.Time.seconds(b.0)) })
@@ -185,13 +200,16 @@ priv fn turns_of(who: Vec<Someone>, shortest: f64) -> Vec<Turn> {
     let out: Vec<Turn> = []
     // Before the first long turn it is the one of that turn who shows.
     let shown = spans[0].2
-    if spans.find_index({ x => x.1 - x.0 >= shortest }) is .Some(first) { shown = spans[first].2 }
     for i in 0..spans.len() {
-        let (from, to, one) = spans[i]
-        if to - from >= shortest { shown = one }
-        let start = 0.0
-        if i > 0 { start = from - std.f64.min(std.f64.max(from - spans[i - 1].1, 0.0) / 2.0, EARLY) }
-        out.push(Turn { from: start, who: one, shown })
+        if shows_for(spans, i, end) >= shortest {
+            shown = spans[i].2
+            break
+        }
+    }
+    for i in 0..spans.len() {
+        let one = spans[i].2
+        if shows_for(spans, i, end) >= shortest { shown = one }
+        out.push(Turn { from: if i == 0 { 0.0 } else { begins(spans, i) }, who: one, shown })
     }
     out
 }
