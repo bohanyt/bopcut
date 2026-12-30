@@ -161,7 +161,8 @@ priv fn source_of(work: Work, stage: Stage, c: project.Clip, time: tempo.Time, a
     match c.content {
         .Video(media) => .Some(.Video { media: media.clone(), time: source_time(c, time) }),
         .Image(media) => .Some(.Image(media.clone())),
-        .Text(_) => .Some(.Text),
+        // Without a letter there is nothing to draw, also not the plate behind it: the line a template was sent no words for.
+        .Text(caption) => if caption is .None && c.params.text("content") == .Some("") { .None } else { .Some(.Text) },
         .Sticker { sticker, .. } => .Some(.Sticker(sticker.clone())),
         // A camera, a light and the ground are only something in a 3D scene; a controller is there to be followed.
         .Graphic(kind) => if kind == "controller" || (!stage.scene.is_3d() && kind.ends_with("3d")) { .None } else { .Some(.Graphic(kind.clone())) },

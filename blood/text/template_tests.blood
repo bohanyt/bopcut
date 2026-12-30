@@ -70,6 +70,19 @@ test "a template stands where it is asked to: its title there, and the line belo
     }
 }
 
+test "a line that nobody filled in draws nothing, also not its plate" {
+    for (words, lines) in [("{\"title\":\"Ana\"}", 1u64), ("{\"title\":\"Ana\",\"subtitle\":\"Baker\"}", 2u64)] {
+        let c = wide()
+        let _ = send(mut c, "template", "{\"template\":\"margin-name\",\"start\":0,\"id\":\"a\",\"fields\":${words}}")
+        let .Some(frame) = picture.frame_at(c.project, c.project.scenes[0].id, tempo.Time.seconds(2.0), picture.Media {}) else { return assert false }
+        let drawn: u64 = 0
+        for item in frame.items {
+            if item is .Layer(layer) && layer.source is .Scene { frame: inner, .. } { drawn = inner.items.len() }
+        }
+        assert drawn == lines
+    }
+}
+
 test "a color turns the letters on it black or white" {
     let c = wide()
     let _ = send(mut c, "template", GUEST)
