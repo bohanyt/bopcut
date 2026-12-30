@@ -133,6 +133,7 @@ function eachTime(op) {
 		const sizes = op.text.map((_, i) => (Array.isArray(op.size) ? op.size[i] : op.size) ?? null);
 		return eachTime({ ...rest, start: Array.isArray(op.start) ? op.start : op.text.map(() => op.start ?? 0) }).map((one, n) => (one[REFUSED] ? one : { ...one, stack: { texts: op.text, sizes, n, ...(stack !== true && { half: stack }) } }));
 	}
+	if (typeof op?.stack === "string") return [{ do: op.do, [REFUSED]: '"stack" is true, "top" or "bottom", for a list of texts: "text":["CLOSED","on Friday"].' }];
 	if (!Array.isArray(op?.start) || !op.start.length) return [op];
 	const lists = WITH_TIMES.filter((key) => Array.isArray(op[key]));
 	const other = lists.find((key) => op[key].length !== op.start.length);

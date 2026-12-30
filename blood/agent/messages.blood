@@ -203,6 +203,7 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
             let kind = if place == .Main { "main" } else { t.kind.name().to_owned() }
             let order: Vec<u64> = []
             for i in 0..t.clips.len() { if t.clips[i].links.transition_of.is_none() { order.push(i) } }
+            let order_count = order.len()
             order.sort_by({ a, b => t.clips[a].start.cmp(t.clips[b].start) })
             let spans: Vec<str> = []
             for i in order {
@@ -217,7 +218,7 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
                 let enters = if entries.find_index({ e => e.0 == id }) is .Some(n) { entries[n].1.clone() } else { "" }
                 spans.push("${shown}${words_inside(p, t.clips[i])}${lies}${camera}${enters}")
             }
-            count += t.clips.len()
+            count += order_count
             let locked = if t.locked { " (locked)" } else { "" }
             // The id of a track and those of its clips look alike: the line says which is which.
             let all = if spans.is_empty() { ": empty" } else { ", clips: ${std.text.join(spans, " | ")}" }
@@ -284,7 +285,7 @@ priv fn not_placed(ask: std.json.DocNode, p: project.Project) -> str {
 /// A clip in a line: its id, its kind, when it plays, and what it shows.
 priv fn span(c: project.Clip) -> str {
     let words = c.params.text("content") ?? ""
-    let what = if is_text(c) { " \"${short(words)}\"" } else if c.media() is .Some(media) { " of ${media}" } else if c.content is .Effect { effect } { " ${effect} on all below" } else { inside_of(c) }
+    let what = if is_text(c) { " \"${told_words(words)}\"" } else if c.media() is .Some(media) { " of ${media}" } else if c.content is .Effect { effect } { " ${effect} on all below" } else { inside_of(c) }
     let from = if timeline.is_backwards(c) { " backwards from ${sec(timeline.file_time(c, c.start))}" } else if c.trim_start == tempo.Time.ZERO { "" } else { " from ${sec(c.trim_start)}" }
     let pace = pace_of(c)
     let set = set_of(c)
@@ -321,7 +322,7 @@ priv fn set_of(c: project.Clip) -> str {
     if c.content is .Text(.None) {
         if c.params.number("fontSize") is .Some(size) { out = "${out} size ${num(size)}" }
         if c.params.text("color") is .Some(color) { if color != "#ffffff" { out = "${out} color ${color}" } }
-        if c.params.flag("background.enabled") ?? false { if c.params.text("background.color") is .Some(color) { out = "${out} on ${color}" } }
+        if c.params.flag("background.enabled") ?? false { out = "${out} on ${c.params.text("background.color") ?? "#000000"}" }
         if c.params.text("textDecoration") == .Some("line-through") { out = "${out} struck out" }
     }
     if c.content is .Text(.Some(caption)) {
@@ -378,7 +379,7 @@ priv fn later_words(c: project.Clip) -> Vec<str> {
         if a.channels is .One(channel) {
             for k in channel.keys {
                 if k.time <= tempo.Time.ZERO || k.time >= c.duration || out.len() >= 12 { continue }
-                if k.value is .Text(words) { out.push("\"${short(words)}\" from ${sec(c.start.add(k.time))}") }
+                if k.value is .Text(words) { out.push("\"${told_words(words)}\" from ${sec(c.start.add(k.time))}") }
             }
         }
     }
@@ -443,10 +444,12 @@ priv fn angle_of(p: project.Project, c: project.Clip) -> str {
     ""
 }
 
+/// The first words of a text for `read`: a new line is told as it is sent.
+priv fn told_words(text: str) -> str { short(text.trim().replace("\n", "\\n")) }
+
 /// The first words of a text, on one line.
 priv fn short(text: str) -> str {
-    // A new line is told as it is sent.
-    let line = text.replace("\n", "\\n")
+    let line = text.replace("\n", " ")
     let words = std.text.split(line.trim(), " ")
     if words.len() <= 8 { return std.text.join(words, " ") }
     words.truncate(8)
