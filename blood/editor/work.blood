@@ -145,10 +145,11 @@ pub fn Editor.host_call(mut s: Editor, data: [u8]) -> u64 {
         s.host_open(data)
         s.lay()
     } else {
-        let (had, _) = s.agent_answers()
+        let had = s.agent_answers()
         s.ask(data)
-        let (count, last) = s.agent_answers()
-        if count > had { s.note = s.fill("AI: {1}", short_line(last)) }
+        for one in s.agent_answers() {
+            if !had.any({ old => old.0 == one.0 }) { s.note = s.fill("AI: {1}", short_line(one.1)) }
+        }
         if name != "state" && name != "save" && name != "history" { s.heard() }
     }
     if s.reply is .Some(own) { own.len() } else { s.session.answer_len() }

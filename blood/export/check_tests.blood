@@ -424,3 +424,12 @@ test "captions of one size that are too large get one size for all" {
     let q = film(640.0, 360.0, [video("a", 0.0, 4.0)], [large("cap-1", "no no", 0.0, 80.0), large("cap-2", "no", 1.0, 100.0), large("cap-3", "i", 2.0, 5.0)], [])
     assert found(q, "{}") == "text-outside 0-1 cap-1, text-outside 1-2 cap-2" && told(q, "{}").contains("\"clip\":\"cap-2\"")
 }
+
+test "lines are broken between words, and a word longer than a line goes on with the next" {
+    let (rows, longest) = wrapped("tap the basket", 7.0)
+    assert rows == 2.0 && longest == 7.0
+    let (more, widest) = wrapped("abcdefghijkl a", 10.0)
+    assert more == 2.0 && widest == 10.0
+    let (none, nothing) = wrapped("", 10.0)
+    assert none == 1.0 && nothing == 0.0
+}

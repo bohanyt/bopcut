@@ -24,9 +24,11 @@ test "a list that is sent again leaves no note twice, and a chapter moves" {
     assert send(mut c, "note", r#"{"text":"Chapter: Food","start":1}"#) == r#"{"note":"n1","there":true}"#
     assert send(mut c, "note", r#"{"text":"Chapter: Food","start":3}"#) == r#"ok {"note":"n1","moved":true}"#
     assert c.project.scenes[0].notes.len() == 1 && sec(c.project.scenes[0].notes[0].time) == "3"
+    assert send(mut c, "note", r#"{"text":"Look","start":2.5}"#) == r#"ok {"note":"n2"}"#
+    assert send(mut c, "note", r#"{"text":"Chapter: Food","start":2.5}"#).starts_with("There is a note at 2.5 s already: \"n2\".")
     // Other words are other notes, and the same words elsewhere too when they are no chapter.
-    assert send(mut c, "note", r#"{"text":"Louder?","start":1}"#) == r#"ok {"note":"n2"}"#
-    assert send(mut c, "note", r#"{"text":"Louder?","start":2}"#) == r#"ok {"note":"n3"}"#
+    assert send(mut c, "note", r#"{"text":"Louder?","start":1}"#) == r#"ok {"note":"n3"}"#
+    assert send(mut c, "note", r#"{"text":"Louder?","start":2}"#) == r#"ok {"note":"n4"}"#
 }
 
 test "a person asks for a look at a clip or a moment" {

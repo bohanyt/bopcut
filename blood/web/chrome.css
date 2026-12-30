@@ -322,6 +322,7 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose)
 #details:has(+ .panel:not(:empty)) { padding-bottom: var(--edge); border-bottom: 1px solid var(--line); }
 #details input { flex: 1 0 100%; order: -1; min-width: 0; font-size: var(--quiet-text); }
 #details .reply { flex: 1 0 100%; order: -1; font: 400 var(--quiet-text) system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; }
+#details:has(.reply) { max-height: 100%; overflow-y: auto; }
 #details [data-key="span"] { flex: 1 1 0; min-width: 0; }
 /* The time of a note has a line for itself, with its buttons under it. */
 #details [data-key="at"] { flex: 1 0 60%; min-width: 0; }

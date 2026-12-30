@@ -550,6 +550,8 @@ function strip(box, part, surface) {
 			if (event.isComposing || (key !== "Escape" && key !== "Enter")) return;
 			// Done with the text: the keys are the timeline's again.
 			event.preventDefault();
+			// Leaving an answer sends it: Escape takes its words back first.
+			if (key === "Escape" && target.dataset.key === "answer") send({ kind: "typed", key: "answer", text: "" });
 			surface.focus({ preventScroll: true });
 			if (key === "Escape") inject(EV.key, 0, ESCAPE, 0);
 			return;

@@ -69,7 +69,8 @@ priv fn wrapped(row: str, room: f64) -> (f64, f64) {
             if used > 0.0 { rows += 1.0 }
             let more = std.f64.max(std.f64.ceil(letters / room - 0.001), 1.0) - 1.0
             rows += more
-            used = if more > 0.0 { room } else { letters }
+            if more > 0.0 { longest = std.f64.max(longest, room) }
+            used = std.f64.max(letters - more * room, 0.0)
         }
         longest = std.f64.max(longest, used)
     }
