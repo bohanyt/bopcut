@@ -37,6 +37,8 @@ export class Screen {
 	#files = -1;
 	/** The videos that had a small copy when it was told last. */
 	#light = new Set();
+	/** Where the files were that the film was shown with, by id. */
+	#urls = new Map();
 	#seen = "";
 	#size = "";
 	#plays = false;
@@ -101,6 +103,11 @@ export class Screen {
 					this.#light[light ? "add" : "delete"](info.id);
 					show.light?.(info.id);
 				}
+			for (const { info, url } of media.all()) {
+				// Another file under the same id: what was read of the old one goes.
+				if (this.#urls.has(info.id) && this.#urls.get(info.id) !== url) show.forget(info.id);
+				this.#urls.set(info.id, url);
+			}
 			// A clip can be there before its file is.
 			for (const name of new Set(show.notes.map((note) => note.name))) if (media.get(name)) show.forget(name);
 			this.#seen = "";
@@ -185,6 +192,7 @@ export class Screen {
 				// Another card came while it opened.
 				if (device !== this.#device) show.use(this.#device);
 				this.#light.clear();
+				this.#urls.clear();
 				this.#inside.append(canvas);
 				this.show(...this.#asked);
 			},

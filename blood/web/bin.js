@@ -9,7 +9,7 @@ import { openModel } from "./model-view.js";
 import { FOR_SERVER } from "./open-file.js";
 import { cannotOpen, isProjectFile, isShared, openProjectFile, takeIn } from "./projects.js";
 import { isSubtitles, SUBTITLES, takeSubtitles } from "./subtitle-file.js";
-import { findAgain } from "./tile-menu.js";
+import { findAgain } from "./again.js";
 import { openTrimmer } from "./trimmer.js";
 import { say } from "./words.js";
 

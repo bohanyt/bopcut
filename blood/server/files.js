@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
-import { basename, extname, isAbsolute, parse, relative, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, parse, relative, resolve } from "node:path";
 import { modelOf } from "./model-file.js";
 import { Refusal } from "./refusal.js";
 import { isBuilding, LARGEST } from "./buildings.js";
@@ -348,14 +348,14 @@ export class Files {
 
 	/**
 	 * Looks through the opened folders for a file that is not where it was: `name` as it was on the
-	 * disk, and its length in `bytes` where that is known; without it no file is taken for it. Answers `{ path }` when it is found: the same
+	 * disk, `also` what the project calls it, and its length in `bytes` where that is known; without it no file is taken for it. Answers `{ path }` when it is found: the same
 	 * name and length, or one file alone with that length and ending under another name. Otherwise
 	 * `{ path: null, named, whole }`: files that have only the name, and whether all was seen.
 	 */
-	async search({ name, bytes }, { entries = SEARCH.entries, time = SEARCH.time } = {}) {
+	async search({ name, also = name, bytes }, { entries = SEARCH.entries, time = SEARCH.time } = {}) {
 		const until = Date.now() + time;
-		const wanted = name.toLowerCase();
-		const ending = extname(wanted);
+		const wanted = [name, also].map((one) => one.toLowerCase());
+		const ending = extname(wanted[0]);
 		const named = [];
 		const alike = [];
 		let left = entries;
@@ -371,7 +371,7 @@ export class Files {
 				const path = slashes(`${folder}/${one.name}`);
 				if (one.isDirectory()) folders.add(path);
 				if (!one.isFile()) continue;
-				const same = one.name.toLowerCase() === wanted;
+				const same = wanted.includes(one.name.toLowerCase());
 				if (!same && (bytes === undefined || extname(one.name).toLowerCase() !== ending)) continue;
 				const size = (await stat(path).catch(() => null))?.size;
 				if (size === undefined) continue;
@@ -574,6 +574,26 @@ export class Files {
 				continue;
 			}
 			out.push({ ...one, media: file.id, ...(await this.#newerOf(file, one.path)) });
+		}
+		return out;
+	}
+
+	/**
+	 * Where files that are gone (`others`) are now, seen from one that was found: it was at `was` and is at `now`. They
+	 * lie as they lay to it before, or beside it: `[{ file, path, bytes }]`, one with the same length in bytes first.
+	 */
+	async beside(project, was, now, others) {
+		const [from, to] = [dirname(was), dirname(now)];
+		const out = [];
+		for (const file of others) {
+			const spots = [file.path && was && resolve(to, relative(from, file.path)), file.path && resolve(to, basename(slashes(file.path))), resolve(to, basename(slashes(file.name)))];
+			const there = [];
+			for (const spot of new Set(spots.filter(Boolean))) {
+				const path = await this.find(project, spot).catch(() => null);
+				if (path && path !== now && !there.some((one) => one.path === path)) there.push({ file, path, bytes: (await stat(path)).size });
+			}
+			const best = there.find(({ bytes }) => bytes === file.bytes) ?? there[0];
+			if (best) out.push(best);
 		}
 		return out;
 	}

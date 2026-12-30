@@ -22,7 +22,7 @@
 import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
 import { readFile, rm, stat, writeFile } from "node:fs/promises";
-import { basename, extname } from "node:path";
+import { basename, dirname, extname } from "node:path";
 import { buildingModel } from "./buildings.js";
 import { below, Files } from "./files.js";
 import { directLink } from "./link.js";
@@ -61,6 +61,8 @@ const SHAPES = { tall: [1080, 1920], wide: [1920, 1080], square: [1080, 1080] };
 const NO_PROJECT = 'There is no project yet. Send do with {"ops":[{"do":"new","name":"My short","shape":"tall"}]}.';
 const NO_OPS = 'Send "ops": a list of operations, as {"ops":[{"do":"split","clip":"a1","at":3}]}. guide lists them.';
 const MOST_OPS = 200;
+/** So many files are shown to a person who looks for one that is gone. */
+const MOST_SHOWN = 12;
 /** Of so many edits that wait for the person it is kept which steps they are, the newest ones. */
 const MOST_STAGED = 100;
 const decoder = new TextDecoder();
@@ -72,6 +74,8 @@ const plainly = (text) => text?.replace(/("do":"|\b(?:send|with|or) |: )agent\.(
 const REFUSED = Symbol("refused");
 /** On an operation whose file is still being fetched: how far it is. */
 const FETCHING = Symbol("fetching");
+/** Where a file is that may be the missing one, with a `media.found` that is refused. */
+const MAY = Symbol("may");
 /** Where the copy lies that was made for an operation, or a list of them. */
 const COPIED = Symbol("copied");
 /** What was found and fetched outside for an operation, before it runs. */
@@ -1596,6 +1600,7 @@ export class Agents {
 		if (name === "media.full") return { do: name, [REFUSED]: "Only the server does that. Send media.fetch with the same \"url\" for the full version." };
 		if (name === "media.renew") return this.#newer(seat, project, op);
 		if (name !== "media.add" && name !== "media.found") return this.#sought(seat, project, name, op, until);
+		let may = null;
 		try {
 			// Where a file was fetched from is the server's to say.
 			const { copy, area, sun, copied: _, origin: _o, credit: _c, link: _l, linkFrom: _f, linkTo: _t, light: _s, url, ...fields } = op;
@@ -1613,6 +1618,7 @@ export class Agents {
 				// An id that neither the bin nor a clip has is left to the package to refuse.
 				if (!file) return op;
 				fields.path = await this.#searched(file);
+				may = [fields.path];
 				// The same bytes play as long as they did, also where nothing here can read them.
 				if (file.bytes !== undefined && file.duration !== undefined) was = { duration: file.duration };
 			}
@@ -1640,10 +1646,10 @@ export class Agents {
 				copied = path;
 			}
 			// What the caller says of the file itself wins over what was read; where it is does not.
-			return { ...was, ...known, ...fields, path, ...(below(own, path) && { copied: true }), ...(copied && { [COPIED]: copied }) };
+			return { ...was, ...known, ...fields, path, ...(below(own, path) && { copied: true }), ...(copied && { [COPIED]: copied }), ...(may && { [MAY]: may }) };
 		} catch (error) {
 			if (error?.name !== "Refusal") throw error;
-			return { do: name, [REFUSED]: error.message, ...(error.fetching && { [FETCHING]: error.fetching }) };
+			return { do: name, [REFUSED]: error.message, ...((error.may ?? may) && { [MAY]: error.may ?? may }), ...(error.fetching && { [FETCHING]: error.fetching }) };
 		}
 	}
 
@@ -1655,7 +1661,7 @@ export class Agents {
 			const own = await this.files.own(project);
 			const copies = [];
 			for (const one of renew ?? []) {
-				if (!one.different || one.why) continue;
+				if (!one.different || one.why || (Array.isArray(op.only) && !op.only.includes(one.media))) continue;
 				if (below(own, one.path)) one.copied = true;
 				else if (bin.find((file) => file.id === one.media)?.copied && op.check !== true && op.check !== "true") {
 					const named = seat.message("media.name", { name: basename(one.path), taken: await this.files.copies(project) });
@@ -2193,16 +2199,90 @@ export class Agents {
 	/** Where a missing file is now, looked for in the opened folders. */
 	async #searched(file) {
 		if (!this.files.gone({ files: [file] }).length) throw new Refusal("call", `"${file.name}" is where it was. Send "path" to take another file in its place.`);
-		const { path, named = [], whole } = await this.files.search({ name: basename(file.path || file.name), bytes: file.bytes });
+		const { path, named = [], whole } = await this.files.search({ name: basename(file.path || file.name), also: file.name, bytes: file.bytes });
 		if (path) return path;
 		if (file.bytes === undefined && named.length) {
 			// The package compares how long they are, when that is known of the old one.
 			if (file.duration !== undefined && named.length === 1 && whole) return named[0];
-			throw new Refusal("call", `Nothing is kept that tells "${file.name}" from another file of that name. Found: ${some(named, 5)}. Send the right one as "path".`);
+			throw new Refusal("call", `Nothing is kept that tells "${file.name}" from another file of that name. Found: ${some(named, 5)}. Send the right one as "path".`, { may: named });
 		}
-		if (named.length) throw new Refusal("call", `"${file.name}" was not found as it was. It may be: ${some(named, 5)}. Send the right one as "path".`);
+		if (named.length) throw new Refusal("call", `"${file.name}" was not found as it was. It may be: ${some(named, 5)}. Send the right one as "path".`, { may: named });
 		const where = this.files.folders.length ? `is not in the opened folders${whole ? "" : ", as far as was looked"}` : "was not looked for: no folder is opened";
-		throw new Refusal("call", `"${file.name}" ${where}. The person can open the folder it is in, in the editor; or send "path".`);
+		throw new Refusal("call", `"${file.name}" ${where}. The person can open the folder it is in, in the editor; or send "path".`, { may: [] });
+	}
+
+	/** The files a project lacks: those of the bin that are gone, and those that only its clips know. */
+	#lacks(seat, project) {
+		const bin = this.outside.kept(project, "media") ?? {};
+		const gone = this.files.gone(bin);
+		return [...(bin.files ?? []).filter(({ id }) => gone.includes(id)), ...this.#lost(seat, bin)];
+	}
+
+	/**
+	 * What a person has to know of the files at `paths` to say which of them is `file`, that is gone: `{ was, may }`.
+	 * `over` stands with one that the package takes only with `"over":true`. One that it never takes is left out, and
+	 * `unfit` says so when none is left.
+	 */
+	async #mayBe(seat, project, file, paths) {
+		const facts = ({ kind, duration, width, height, bytes }) => ({ kind, duration, width, height, bytes });
+		const seen = await Promise.all(
+			paths.slice(0, MOST_SHOWN).map(async (path) => {
+				const { unread: _, ...known } = await this.files.facts(path).catch(() => ({ kind: null }));
+				if (known.kind === null) return null;
+				// Nothing is kept of the answer: it is only asked whether it would do.
+				const does = (more) => seat.message("media.found", this.#given(seat, project, "media.found", { ...known, media: file.id, path, ...more }).fields).ok;
+				const over = !does({});
+				if (over && !does({ over: true })) return null;
+				return { path, name: basename(path), folder: dirname(path), ...facts(known), ...(over && { over }) };
+			}),
+		);
+		const may = seen.filter(Boolean);
+		return { was: facts(file), may, ...(paths.length && !may.length && { unfit: true }) };
+	}
+
+	/**
+	 * `media.found` for a page. One that is refused says which files it may be (`#mayBe`). After one that is found the
+	 * others that are gone are looked for from there: the very same recordings are taken at once (`also`, their names),
+	 * and those that are only called the same are for the person to say (`left`: `{ media, name, was, may }`).
+	 */
+	async foundFor(project, fields) {
+		const lacks = await this.#at(project, "page", ({ seat }) => this.#lacks(seat, project));
+		const ask = async (op) => {
+			const answer = await this.tool("do", { project, ops: [{ ...op, do: "media.found" }] }, "page");
+			return answer.results?.[0] ?? answer;
+		};
+		const result = await ask(fields);
+		const file = lacks.find(({ id }) => id === fields.media);
+		if (!result.ok) {
+			const { may, ...plain } = result;
+			if (!may || !file) return plain;
+			return { ...plain, ...(await this.#at(project, "page", ({ seat }) => this.#mayBe(seat, project, file, may))) };
+		}
+		const now = (this.outside.kept(project, "media")?.files ?? []).find(({ id }) => id === fields.media)?.path;
+		const others = lacks.filter(({ id }) => id !== fields.media);
+		if (!now || !file || !others.length) return result;
+		const same = [];
+		const left = [];
+		await this.#at(project, "page", async ({ seat }) => {
+			for (const { file: other, path, bytes } of await this.files.beside(project, file.path ?? "", now, others)) {
+				if (bytes === other.bytes) {
+					same.push({ media: other.id, path, ...(other.duration !== undefined && { duration: other.duration }) });
+					continue;
+				}
+				const { was, may } = await this.#mayBe(seat, project, other, [path]);
+				if (!may.length) continue;
+				// Nobody kept how many bytes it had: a file of its name that is as long is the one, as without a page.
+				if (other.bytes === undefined && other.duration !== undefined && !may[0].over) same.push({ media: other.id, path });
+				else if (left.length < MOST_SHOWN) left.push({ media: other.id, name: other.name, was, may });
+			}
+		});
+		const also = [];
+		// One that is refused all the same does not keep the others from coming.
+		for (const op of same) {
+			const one = await ask(op);
+			if (one.ok) also.push(one.got.name);
+		}
+		return { ...result, got: { ...result.got, ...(also.length && { also }), ...(left.length && { left }) } };
 	}
 
 	/** The id of the file somebody means who sends its name, as "take 1.mp4", in place of the id. Anything else stays as it is. */
@@ -2560,7 +2640,7 @@ export class Agents {
 	#send(seat, project, op, inOne = null) {
 		if (!op || typeof op !== "object" || Array.isArray(op) || typeof op.do !== "string" || !op.do)
 			return no('An operation is an object with "do", as {"do":"split","clip":"a1","at":3}.', { do: "?" });
-		if (op[REFUSED]) return no(op[REFUSED], { do: op.do, ...(op[FETCHING] && { fetching: op[FETCHING] }) });
+		if (op[REFUSED]) return no(op[REFUSED], { do: op.do, ...(op[FETCHING] && { fetching: op[FETCHING] }), ...(op[MAY] && { may: op[MAY] }) });
 		const { do: asked, ...fields } = op;
 		// A name with a dash is the one with a line below: "resolve-note" is "resolve_note".
 		const name = asked.replaceAll("-", "_");
@@ -2627,6 +2707,6 @@ export class Agents {
 			const now = answer.why.slice(SAME.length).trim();
 			return { ok: true, do: name, got: { unchanged: true }, ...(now && { text: now }) };
 		}
-		return no(plainly(answer.why) ?? "The editor refused this.", { do: name });
+		return no(plainly(answer.why) ?? "The editor refused this.", { do: name, ...(op[MAY] && { may: op[MAY] }) });
 	}
 }

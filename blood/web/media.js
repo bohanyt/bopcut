@@ -9,12 +9,15 @@ import { PICTURE } from "./open-file.js";
  * of the server's files is on its way, the answer waits for it.
  */
 export function addressOf(kind, name) {
-	if (kind === "light") return files.get(name)?.light ? `${files.get(name).url}?light=1` : null;
+	if (kind === "light") return files.get(name)?.light ? lightOf(files.get(name).url) : null;
 	if (kind !== "media") return kind === "sound" ? name : null;
 	const now = () => files.get(name)?.url ?? null;
 	if (lent.has(name)) return lent.get(name);
 	return now() ?? media.coming?.then(now) ?? null;
 }
+
+/** The address of the small copy of a file that is at `url`. */
+export const lightOf = (url) => `${url}${url.includes("?") ? "&" : "?"}light=1`;
 
 /** The small picture of a video that is nearest to a second of it, of those the timeline has shown (sources/README.md, "A video that is late"). */
 export function nearestTo(name, seconds) {

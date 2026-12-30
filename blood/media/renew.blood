@@ -32,20 +32,42 @@ priv fn is_recorded(p: project.Project, f: File) -> bool {
     false
 }
 
+/// Why a newer file does not take the place of the old one: as a line, and for a page as one word (`sort`) with the seconds
+/// a clip lacks. Of these `over` takes one that is "short" and one whose "length" can't be read.
+priv struct Held { sort: str, line: str, needs: f64 = 0.0 }
+
 /// Why a newer file can't take the place of the old one. `over` takes one that is too short all the same.
-priv fn not_taken(n: std.json.DocNode, p: project.Project, f: File, over: bool) -> Option<str> {
-    if text_in(n, "why") is .Some(why) { return .Some("not taken: ${f.name}, ${why}") }
+priv fn not_taken(n: std.json.DocNode, p: project.Project, f: File, over: bool) -> Option<Held> {
+    if text_in(n, "why") is .Some(why) { return .Some(Held { sort: "unread", line: "not taken: ${f.name}, ${why}" }) }
     let kind = text_in(n, "kind") ?? f.kind.clone()
-    if kind != f.kind { return .Some("not taken: ${f.name}, it is ${kind} now and was ${f.kind}") }
+    if kind != f.kind { return .Some(Held { sort: "kind", line: "not taken: ${f.name}, it is ${kind} now and was ${f.kind}" }) }
     if f.font is .Some(before) {
         let now = text_in(n, "family") ?? ""
-        if now.lower() != before.family.lower() { return .Some("not taken: ${f.name}, the font is ${feature.quoted(now)} now and was ${feature.quoted(before.family)}") }
+        if now.lower() != before.family.lower() { return .Some(Held { sort: "font", line: "not taken: ${f.name}, the font is ${feature.quoted(now)} now and was ${feature.quoted(before.family)}" }) }
     }
     if over || !has_length(kind) { return .None }
-    let now = number_in(n, "duration") ?? return .Some("not taken: ${f.name}, its length can't be read. \"over\":true takes it")
+    let now = number_in(n, "duration") ?? return .Some(Held { sort: "length", line: "not taken: ${f.name}, its length can't be read. \"over\":true takes it" })
     let to = played_to(p, f.id)
     if to.0 <= now + 0.1 { return .None }
-    .Some("too short: ${f.name}, \"${to.1}\" needs ${num(to.0 - now)} s more. \"over\":true takes it")
+    .Some(Held { sort: "short", line: "too short: ${f.name}, \"${to.1}\" needs ${num(to.0 - now)} s more. \"over\":true takes it", needs: to.0 - now })
+}
+
+/// One file as a page shows it to a person: what becomes of it (`is`: "newer", or why not), in how many clips it plays, and
+/// how long it was and is, when that is another length.
+priv fn row(p: project.Project, f: File, n: std.json.DocNode, sort: str, needs: f64) -> str {
+    let v = feature.Values.new()
+    v.text("media", f.id)
+    v.text("name", f.name)
+    v.text("is", sort)
+    v.count("clips", users_of_file(p, f).len())
+    if needs > 0.0 { v.number("needs", needs) }
+    let was = f.duration ?? 0.0
+    let now = number_in(n, "duration") ?? 0.0
+    if was > 0.0 && now > 0.0 && std.f64.abs(now - was) > 0.1 {
+        v.number("was", was)
+        v.number("now", now)
+    }
+    v.done()
 }
 
 /// The file `i` of the bin is the newer one from now on. What was known of the old one goes: its words, and that it was a small copy.
@@ -72,6 +94,9 @@ priv fn renew_file(mut b: Bin, i: u64, n: std.json.DocNode) {
 priv fn renew(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
     let over = feature.flag(ask, "over")? ?? false
     let check = feature.flag(ask, "check")? ?? false
+    let person = feature.flag(ask, "person")? ?? false
+    let some_only = feature.has(ask, "only")
+    let only: Vec<str> = feature.texts(ask, "only")? ?? []
     let list = ask.get("renew") ?? return feature.refuses("\"path\" is missing: the folder with the newer files, as \"path\":\"renders 2\".")
     let b = bin_of(ask)
     let lines: Vec<str> = []
@@ -79,8 +104,10 @@ priv fn renew(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let unsure: Vec<str> = []
     let done: Vec<str> = []
     let drops: Vec<str> = []
+    let rows: Vec<str> = []
     let same: u64 = 0
     let recorded: u64 = 0
+    let left: u64 = 0
     let items = list.elems()
     while items.next(list) is .Some(n) {
         let shown = text_in(n, "shown") ?? ""
@@ -100,10 +127,16 @@ priv fn renew(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             same += 1
             continue
         }
-        if not_taken(n, p, b.files[i], over) is .Some(why) {
-            lines.push(why)
+        if some_only && !only.any({ id => id == b.files[i].id }) {
+            left += 1
             continue
         }
+        if not_taken(n, p, b.files[i], over) is .Some(held) {
+            rows.push(row(p, b.files[i], n, held.sort, held.needs))
+            lines.push(held.line.clone())
+            continue
+        }
+        rows.push(row(p, b.files[i], n, "newer", 0.0))
         let clips = users_of_file(p, b.files[i]).len()
         lines.push("${if check { "would renew" } else { "renewed" }} ${b.files[i].name} (${clips} ${if clips == 1 { "clip" } else { "clips" }})")
         done.push(feature.quoted(b.files[i].id))
@@ -114,10 +147,19 @@ priv fn renew(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     }
     if done.is_empty() { lines.push("Nothing changes.") }
     if same > 0 { lines.push("the same: ${same}") }
+    if left > 0 { lines.push("not in \"only\", so left as they are: ${left}") }
     if recorded > 0 { lines.push("recordings left alone: ${recorded}") }
     if !fresh.is_empty() { lines.push("new, not in the project: ${some_of(fresh)}") }
     if !unsure.is_empty() { lines.push("unsure, more than one has this name: ${some_of(unsure)}") }
     let v = feature.Values.new()
+    if person {
+        v.json("files", "[${std.text.join(rows, ",")}]")
+        let names: Vec<str> = []
+        for one in unsure { names.push(feature.quoted(one)) }
+        v.json("unsure", "[${std.text.join(names, ",")}]")
+        v.count("same", same + recorded)
+        v.count("new", fresh.len())
+    }
     if !check && !done.is_empty() {
         v.json("kept", bin_json(b))
         v.json("renewed", "[${std.text.join(done, ",")}]")

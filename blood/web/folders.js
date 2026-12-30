@@ -50,10 +50,11 @@ export async function lookInFolders() {
 
 export const canOpenFolders = () => can && !!folderAddress();
 
-/** Shows this computer's window to choose a folder. */
+/** Shows this computer's window to choose a folder, and answers the path of the one that is open then. */
 export async function openFolderHere() {
 	const { opened: path } = await ask("", { choose: true });
 	if (path) await lookInFolders();
+	return path;
 }
 
 export async function closeFolder(path) {
@@ -77,6 +78,17 @@ export function folderParts(only3d = false) {
 		parts.push({ kind: "end", key: `end ${path}` });
 		return parts;
 	});
+}
+
+/** The folder of a tile or of a heading, as `{ path, name, isOpened }`: one the person opened, or one that lies in it. */
+export function folderAt(key) {
+	const heading = opened.find(({ path }) => key === `folder ${path}`);
+	if (heading) return { path: heading.path, name: heading.name, isOpened: true };
+	for (const { path, entries } of opened) {
+		const inside = entries.find((one) => one.kind === "folder" && key === `${INTO}${path}|${one.path}`);
+		if (inside) return { path: inside.path, name: inside.name };
+	}
+	return null;
 }
 
 const above = (path) => path.replace(/[\\/]+[^\\/]+[\\/]*$/, "");

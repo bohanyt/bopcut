@@ -172,13 +172,13 @@ body.fingers {
 .phone:has(:is(#trimmer, #halves, #model-view):not([hidden])) #asides { visibility: hidden; }
 
 /* The windows over the editor (overlays.js, export.js, links.js) and the cards. */
-.fingers :is(#dialog, #like, #swap, #save-it, #projects, #export, #versions, #rules, #storage, #links) button:not(.signed, .key, .panel *) { min-height: 44px; }
+.fingers :is(#dialog, #like, #swap, #save-it, #again, #projects, #export, #versions, #rules, #storage, #links) button:not(.signed, .key, .panel *) { min-height: 44px; }
 .fingers :is(#projects, #export, #versions, #rules, #storage, #links, #waiting, #small, #away, .aside, .coming) button.signed { width: 44px; height: 44px; }
 .fingers :is(#dialog, #links) input:not([type="radio"], [type="checkbox"]) { height: 44px; }
 .fingers :is(#projects, #storage) li { min-height: 48px; }
 .fingers :is(#projects, #storage) li:not(.project) a { padding-block: 13px; }
-.fingers #like label { height: 44px; }
-.fingers :is(#like, #links) :is([type="checkbox"], [type="radio"]) { width: 22px; height: 22px; }
+.fingers :is(#like, #again) label { height: 44px; }
+.fingers :is(#like, #links, #again) :is([type="checkbox"], [type="radio"]) { width: 22px; height: 22px; }
 .fingers #links .choices label { min-height: 44px; }
 .fingers #waiting .buttons button, .fingers :is(#small, #away) .buttons button { height: 44px; padding: 0 14px; }
 .fingers #waiting .part { min-height: 44px; align-items: center; }
@@ -190,7 +190,7 @@ body.fingers {
 .fingers .aside-small { min-height: 44px; }
 .fingers #tile-name { height: 44px; }
 
-.phone :is(#dialog, #like, #swap, #save-it, #projects, #export, #versions, #rules, #storage, #links) {
+.phone :is(#dialog, #like, #swap, #save-it, #again, #projects, #export, #versions, #rules, #storage, #links) {
 	width: 100%;
 	max-width: none;
 	max-height: calc(var(--seen, 100dvh) - var(--above) - 12px);
@@ -200,8 +200,8 @@ body.fingers {
 	border-radius: 14px 14px 0 0;
 }
 .phone :is(#projects, #export, #versions, #rules, #storage, #links) { padding: 0 var(--end) var(--below) var(--start); }
-.phone :is(#dialog, #like, #swap, #save-it) { padding: 16px 16px calc(16px + var(--below)); }
-.phone :is(#dialog, #like, #swap, #save-it) .buttons button { flex: 1; }
+.phone :is(#dialog, #like, #swap, #save-it, #again) { padding: 16px 16px calc(16px + var(--below)); }
+.phone :is(#dialog, #like, #swap, #save-it, #again) .buttons button { flex: 1; }
 .phone :is(#projects, #storage) ul { flex: 1; min-height: 0; overscroll-behavior: contain; }
 .phone #versions ul, .phone #links ul { max-height: none; }
 .phone #export .panel .row:not(.switch) { grid-template-columns: minmax(84px, 28%) minmax(0, 1fr) auto auto; }

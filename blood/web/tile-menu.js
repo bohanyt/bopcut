@@ -1,6 +1,8 @@
-// The menu of a file in the bin: a new name, another place for a file that is gone, and out of the project.
+// The menu of a file in the bin: a new name, another place for a file that is gone, and out of the project. That of a
+// folder: newer versions of the project's files out of it, and to close it.
+import { findAgain, renewFrom } from "./again.js";
 import { send } from "./bridge.js";
-import { closeFolder } from "./folders.js";
+import { closeFolder, folderAt } from "./folders.js";
 import { media } from "./media.js";
 import { askMedia, isShared } from "./projects.js";
 import { openModel } from "./model-view.js";
@@ -100,8 +102,12 @@ function itemsOf(tile, key) {
 	if (there?.what === "model") picks.push([say("View 3D model", "Lihat model 3D"), () => openModel(key).catch((error) => note(error.message))]);
 	// The rest is the server's to do.
 	if (!isShared()) return picks;
-	const folder = /^folder (.*)$/s.exec(key)?.[1];
-	if (folder) return [[say("Close folder", "Tutup folder"), () => closeFolder(folder).catch((error) => note(error.message))]];
+	const folder = folderAt(key);
+	if (folder)
+		return [
+			[say("Newer versions…", "Versi baru…"), () => renewFrom(folder)],
+			...(folder.isOpened ? [[say("Close folder", "Tutup folder"), () => closeFolder(folder.path).catch((error) => note(error.message))]] : []),
+		];
 	const file = there?.info ?? media.gone.find(({ id }) => id === key);
 	if (!file) return [];
 	return [
@@ -153,14 +159,5 @@ async function remove({ id, name }) {
 		await askMedia({ do: "remove", media: id });
 	} catch {
 		note(say(`A clip still uses ${name}. Delete that clip first.`, `${name} masih dipakai klip. Hapus klipnya dulu.`));
-	}
-}
-
-/** Looks for a file that is gone in the opened folders. */
-export async function findAgain({ id, name }) {
-	try {
-		await askMedia({ do: "found", media: id });
-	} catch {
-		note(say(`${name} is in none of the opened folders. Open its folder first.`, `${name} tidak ada di folder yang dibuka. Buka foldernya dulu.`));
 	}
 }

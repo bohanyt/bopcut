@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { Host } from "../../web/host/host.js";
 import { toText } from "../../web/host/message.js";
 import { compile } from "../../web/host/module.js";
+import { ffprobe } from "../../server/files.js";
 import { fakeVoices, servicesAt } from "../../server/tests/fake-voices.mjs";
 import { wav } from "./sounds.mjs";
 import {
@@ -50,6 +51,13 @@ async function separate(_, { from, until, voice, background }, { signal, told })
 	return { by: "words" };
 }
 
+/** What a file is, also where there is no ffprobe: a sound that `wav` made says it at its beginning. */
+async function probe(path) {
+	if (!/\.wav$/i.test(path)) return ffprobe(path);
+	const head = fs.readFileSync(path);
+	return { kind: "audio", duration: Math.round((head.readUInt32LE(40) / head.readUInt32LE(28)) * 1000) / 1000, audio: 1 };
+}
+
 /** `wasm` is the file of the module of `core`. */
 export async function startSteps(wasm) {
 	const bytes = fs.readFileSync(wasm);
@@ -67,13 +75,15 @@ export async function startSteps(wasm) {
 	/** Who answers for the files, and for what a message wants from outside. */
 	let others = [];
 	const opened = [];
+	/** Folders beside the root, which no project sees before a person opens them. */
+	const apart = [];
 	/** What the window to choose a folder answers. */
 	let chosen = null;
 	const outside = () => {
 		const kept = new Outside({ root });
 		// No real service is asked, and the keys are made up.
 		const speaker = new Speaker({ root, command: [], voiceModel: "", wordsModel: "", fetch: fakeVoices({ slow: 300 }).fetch, services: servicesAt("http://127.0.0.1:9") });
-		agents = new Agents({ rooms, speaker, outside: kept, tools: { cutout: true }, separate, links: new Links({ root, command: FETCHES }), files: new Files({ root, outside: kept, folders: [root] }) });
+		agents = new Agents({ rooms, speaker, outside: kept, tools: { cutout: true }, separate, links: new Links({ root, command: FETCHES }), files: new Files({ root, outside: kept, folders: [root], probe }) });
 		// The project's own folder is open for `fill`, and is not shown.
 		const { files } = agents;
 		const shown = {
@@ -91,6 +101,12 @@ export async function startSteps(wasm) {
 		others = [mediaHandler(agents), givenHandler(agents), foldersHandler({ files: shown }, { choose: async () => chosen }), versionsHandler(agents), projectsHandler(agents), speakHandler(agents)];
 	};
 	outside();
+	const put = (files) => {
+		for (const [at, bytes] of Object.entries(files)) {
+			fs.mkdirSync(path.dirname(`${chosen}/${at}`), { recursive: true });
+			fs.writeFileSync(`${chosen}/${at}`, bytes);
+		}
+	};
 	/** The connections of who listens or sends, to cut them when the server stops. */
 	const sockets = new Set();
 	return {
@@ -123,23 +139,29 @@ export async function startSteps(wasm) {
 			const answer = await agents.tool("do", { project: id, ops, label });
 			if (!answer.ok) throw Error(answer.text ?? answer.why);
 		},
-		/** Puts files into the bin of a project: `{ id, name, kind, duration, bytes }`, or no bytes for one that is gone. */
+		/**
+		 * Puts files into the bin of a project: `{ id, name, kind, duration, bytes }`, or no bytes for one that is gone.
+		 * `kept` is what else the bin knows of it, as `{ path, bytes }`, its length.
+		 */
 		fill(id, files) {
-			const bin = files.map(({ bytes, words, ...file }) => {
+			const bin = files.map(({ bytes, words, kept, ...file }) => {
 				const at = `${root}/${id}-${file.name}`;
 				if (bytes) fs.writeFileSync(at, bytes);
 				if (words) agents.outside.setWords(id, file.id, words);
-				return { ...file, ...(words && { words: words.length }), path: at };
+				return { ...file, ...(words && { words: words.length }), path: at, ...kept };
 			});
 			agents.outside.setKept(id, "media", { files: bin });
 		},
 		/** A folder with these files, as `{ "path in it": bytes }`: the one the person will choose. */
 		footage(name, files) {
 			chosen = `${root}/${name}`;
-			for (const [at, bytes] of Object.entries(files)) {
-				fs.mkdirSync(path.dirname(`${chosen}/${at}`), { recursive: true });
-				fs.writeFileSync(`${chosen}/${at}`, bytes);
-			}
+			put(files);
+		},
+		/** The same in a place where nothing is looked for before the person opened it. */
+		away(name, files) {
+			apart.push(fs.mkdtempSync(path.join(os.tmpdir(), "away-")).replaceAll("\\", "/"));
+			chosen = `${apart.at(-1)}/${name}`;
+			put(files);
 		},
 		/** The text of a project as it is on the disk. */
 		stored: (id) => fs.readFileSync(`${root}/${id}/project.json`, "utf8"),
@@ -178,7 +200,7 @@ export async function startSteps(wasm) {
 			for (const seat of seats) seat.leave();
 			if (take) agents.close();
 			await rooms?.close();
-			fs.rmSync(root, { recursive: true, force: true });
+			for (const folder of [root, ...apart]) fs.rmSync(folder, { recursive: true, force: true });
 		},
 	};
 }
