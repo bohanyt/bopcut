@@ -205,6 +205,8 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
             lines.push("track ${t.id} (${kind})${locked}${all}")
         }
     }
+    let unused = not_placed(ask, p)
+    if !unused.is_empty() { lines.push(unused) }
     // What a person or an agent left to be read, and is not done yet.
     let open: u64 = 0
     for n in s.notes {
@@ -218,6 +220,28 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
     v.number("duration", s.duration().to_seconds())
     if open > 0 { v.count("notes", open) }
     .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+/// The files of the project that no clip plays, in a line: often they were brought in to be used next.
+priv fn not_placed(ask: std.json.DocNode, p: project.Project) -> str {
+    let list = ask.get("media") ?? return ""
+    if !list.is_array() { return "" }
+    let used: Vec<str> = []
+    for s in p.scenes { for place in s.track_places() { if s.track_at(place) is .Some(t) { for c in t.clips { if c.media() is .Some(id) { used.push(id.to_owned()) } } } } }
+    let out: Vec<str> = []
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        let (Some(name), Some(sort)) = (n.get("id"), n.get("kind")) else { continue }
+        let id = name.as_str() ?? continue
+        let kind = sort.as_str() ?? continue
+        if !(kind == "video" || kind == "image" || kind == "audio") || used.any({ x => x == id }) { continue }
+        let long = if n.get("length") is .Some(x) && x.as_f64() is .Some(length) { " ${num(length)} s" } else { "" }
+        out.push("${id} (${kind}${long})")
+    }
+    if out.is_empty() { return "" }
+    let more = if out.len() > 12 { " and ${out.len() - 12} more: media.list" } else { "" }
+    out.truncate(12)
+    "files on no track yet: ${std.text.join(out, ", ")}${more}"
 }
 
 /// A clip in a line: its id, its kind, when it plays, and what it shows.
@@ -256,6 +280,13 @@ priv fn set_of(c: project.Clip) -> str {
         if c.params.number("fontSize") is .Some(size) { out = "${out} size ${num(size)}" }
         if c.params.text("color") is .Some(color) { if color != "#ffffff" { out = "${out} color ${color}" } }
         if c.params.text("textDecoration") == .Some("line-through") { out = "${out} struck out" }
+    }
+    if c.content is .Text(.Some(caption)) {
+        let marked = [w.text.clone() for w in caption.words if w.highlight]
+        if !marked.is_empty() {
+            let color = if c.params.text("caption.highlightColor") is .Some(own) { " ${own}" } else { "" }
+            out = "${out} marked ${feature.quoted(std.text.join(marked, " "))}${color}"
+        }
     }
     // Keyframes show in place of a value: animation.read says what moves.
     if !c.animations.is_empty() { out = "${out} moves" }
@@ -369,6 +400,17 @@ priv fn track_named(s: project.Scene, name: str, content: project.Content) -> ti
     .New { at: .Last }
 }
 
+/// Where a sound goes that names no track: beside short ones or more of its own file. On the track of a song it would
+/// be in the way when the song is made longer.
+priv fn sound_track(s: project.Scene, c: project.Clip) -> timeline.Where {
+    let long = tempo.Time.seconds(5.0)
+    for t in s.tracks.audio {
+        if t.locked || t.clips.any({ x => x.start < c.end() && x.end() > c.start }) { continue }
+        if t.clips.all({ x => x.media() == c.media() || (x.duration < long && c.duration < long) }) { return .On(t.id.clone()) }
+    }
+    if s.tracks.audio.is_empty() { .Auto } else { .New { at: .Last } }
+}
+
 /// Several parts of a file, one after the other on the main track, or from `"start"` on on the one of `"track"`: `"parts":[[95,101],[103.5,121]]`, seconds of the
 /// file in the order they are to play. One step. Their ids are the one that was sent with -1, -2 and so on.
 priv fn place_parts(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { feature.Wrong } {
@@ -401,7 +443,7 @@ priv fn place_parts(ask: std.json.DocNode, body: [u8], p: project.Project) -> fe
         // The others go beside the first one.
         if lane.is_some() { if track_of_new(row.edits) is .Some(made) { lane = .Some(.On(made)) } }
     }
-    placed(p, move row, time_of(ask, "start")?)
+    placed(p, s.id, move row, time_of(ask, "start")?)
 }
 
 /// Clips that go on the main track one after the other, in one step. `next` is when the next one starts.
@@ -427,12 +469,45 @@ priv fn goes_on(mut row: Row, ask: std.json.DocNode, move said: feature.Reply) -
     }
 }
 
+/// What does not make way for clips of together `long` that go between those of the main track at `line`, in words.
+/// `s` is the scene before it.
+priv fn left_behind(s: project.Scene, line: tempo.Time, long: tempo.Time) -> str {
+    let last = tempo.Time.ZERO
+    for x in s.tracks.main.clips { last = last.max(x.end()) }
+    if line >= last { return "" }
+    let told: Vec<str> = []
+    // Captions and a video's own sound come along. A title that lay over what makes way does not.
+    let stay = [x.id.clone() for x in over_main(s) if x.start >= line]
+    if !stay.is_empty() {
+        let more = if stay.len() > 6 { " and ${stay.len() - 6} more" } else { "" }
+        stay.truncate(6)
+        told.push("${std.text.join(stay, ", ")}${more}: at the same time as before, and what was under it plays later now. One that belongs to it: send move.")
+    }
+    // Music under all of it is over too early now.
+    let end = last.add(long)
+    for t in s.tracks.audio {
+        for x in t.clips {
+            if x.links.attached.is_some() || x.end() < last || x.end() >= end || told.len() > 2 { continue }
+            told.push("The pictures end at ${sec(end)} s now, and the sound \"${x.id}\" at ${sec(x.end())}: {\"do\":\"trim\",\"clip\":\"${x.id}\",\"end\":${sec(end)}}.")
+        }
+    }
+    std.text.join(told, " ")
+}
+
 /// `asked` is when the first of them was to start.
-priv fn placed(p: project.Project, move row: Row, asked: Option<tempo.Time>) -> feature.Reply {
+priv fn placed(p: project.Project, scene: str, move row: Row, asked: Option<tempo.Time>) -> feature.Reply {
     let v = feature.Values.new()
     v.text("clips", std.text.join(row.ids, ","))
     v.text("at", std.text.join(row.told, ", "))
-    if asked is .Some(start) && row.first is .Some(now) { if now.sub(start).abs() >= p.settings.fps.grid().frame() { v.text("note", elsewhere(now, start, "send \"track\":\"new\"")) } }
+    let told: Vec<str> = []
+    if asked is .Some(start) && row.first is .Some(now) { if now.sub(start).abs() >= p.settings.fps.grid().frame() { told.push(elsewhere(now, start, "send \"track\":\"new\"")) } }
+    if row.first is .Some(line) && p.scene(scene) is .Some(before) && row.work.scene(scene) is .Some(after) {
+        let long = tempo.Time.ZERO
+        for x in after.tracks.main.clips { if row.ids.contains(x.id) { long = long.add(x.duration) } }
+        let left = if long > tempo.Time.ZERO { left_behind(before, line, long) } else { "" }
+        if !left.is_empty() { told.push(left) }
+    }
+    if !told.is_empty() { v.text("note", std.text.join(told, " ")) }
     step(p, "Place", row.edits.clone(), v)
 }
 
@@ -471,7 +546,7 @@ priv fn place_files(ask: std.json.DocNode, body: [u8], p: project.Project) -> fe
         let said = place_one(doc.root(), body, row.work, .Some(part))?
         if goes_on(mut row, ask, move said) is .Some(why) { return feature.refuses("${feature.quoted(file)}: ${why}") }
     }
-    placed(p, move row, time_of(ask, "start")?)
+    placed(p, s.id, move row, time_of(ask, "start")?)
 }
 
 priv fn exactly(x: f64) -> str {
@@ -592,9 +667,10 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
         c.trim_end = length.sub(played)
     }
     let on = feature.text(ask, "track")?
+    let own_track = on.is_none() && is_only_heard
     let apart: Option<timeline.Where> = if part is .Some(one) { one.to.clone() } else { .None }
     let in_row = part.is_some() && apart.is_none()
-    let to: timeline.Where = apart ?? (if on is .Some(track) { track_named(s, track, c.content) } else { .Auto })
+    let to: timeline.Where = apart ?? (if on is .Some(track) { track_named(s, track, c.content) } else if own_track { sound_track(s, c) } else { .Auto })
     let ids = timeline.Ids.new("a")
     let how = how_of(ask, p)?
     let v = feature.Values.new()
@@ -616,13 +692,8 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
         let is_half = if fill is .Named { part } { part != .Whole } else { false }
         if is_next { v.text("note", "It goes on after the main track. To lie over it: send \"start\".") }
         if !in_row && is_half && put.line > tempo.Time.ZERO { v.text("note", "It plays after the clip before it, not beside it. To play at the same time: no \"insert\", and \"track\":\"new\".") } else if sent_start.is_some() && put.line.sub(start).abs() >= how.fps.grid().frame() { v.text("note", "It goes ${where_to} the main track, so it starts at ${sec(put.line)} s, not at ${sec(start)} s.") } else if sent_start.is_some() && put.line < last {
-            // Captions and a video's own sound come along. A title that lay over what makes way does not.
-            let stay = [x.id.clone() for x in over_main(s) if x.start >= put.line]
-            if !stay.is_empty() {
-                let more = if stay.len() > 6 { " and ${stay.len() - 6} more" } else { "" }
-                stay.truncate(6)
-                v.text("note", "${std.text.join(stay, ", ")}${more}: at the same time as before, and what was under it plays later now. One that belongs to it: send move.")
-            }
+            let left = left_behind(s, put.line, duration)
+            if !left.is_empty() { v.text("note", left) }
         }
         return step(p, "Insert", put.edits.clone(), v)
     }
@@ -835,7 +906,8 @@ priv fn cut(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { 
     let keep = feature.texts(ask, "keep")? ?? []
     let edits = timeline.cut_beside(s, how, mut ids, from, to, keep) catch { why => return if why is .NoTrack(id) { feature.refuses("There is no track \"${id}\". \"keep\" names the tracks that are not cut, as music: ${track_ids(s)}.") } else { refused(why, s) } }
     let v = feature.Values.new()
-    v.number("shorter", to.sub(from).to_seconds())
+    // "to" may lie after the end, for all that is left.
+    v.number("shorter", to.min(s.duration()).sub(from).max(tempo.Time.ZERO).to_seconds())
     step(p, "Cut", move edits, v)
 }
 

@@ -1,6 +1,7 @@
 # What the server gives with a message of this package: see server/wants.js.
 *: now
 place, transform: facts
-read, check: files
+read: files, media
+check: files
 # What a person put beside the projects: skills, styles, templates, fonts and sounds that others made.
 packs: pack_list

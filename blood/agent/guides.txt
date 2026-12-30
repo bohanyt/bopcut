@@ -19,6 +19,7 @@ screen: a tutorial
 game: a stream with your face, told as a joke
 any: the rest, with zoom, pictures, a flash, slow motion
 change: a few things in a video that is there
+joke: there too, a picture, a sound and a still at a word
 Changing one: read shows the timeline, do changes it, check says what is wrong.
 do runs "ops" in order and stops at the first refusal, which says what to send. "one":true: one undo takes it all back.
 {"ops":[{"do":"split","clip":"take","at":3},{"do":"delete","clip":"a1","ripple":true}]}
@@ -153,9 +154,18 @@ Other words: {"do":"text.fix","clip":"title","text":"JOGJA"} Their look: {"do":"
 Slowly closer: {"do":"animation.zoom","clips":["p-1","p-2"],"slow":true,"amount":110}
 Lower music, lower still while somebody talks: {"do":"sound.set","clip":"song","louder":-4} {"do":"sound.duck","clip":"song","speech":[[0,5]]}
 Between all clips: {"do":"looks.transition","all":true,"kind":"crossfade","seconds":0.4}
-The best part first as well, by its seconds in the file: {"do":"place","media":"me","parts":[[6,8]],"start":0,"insert":true,"fill":true,"id":"first"} Captions then once more: text.caption with "replace":true. "after" the word "easy" is said the second time: {"after":"easy","nth":2}, for freeze, a picture, a sound.
+The best part first as well, by its seconds in the file: {"do":"place","media":"me","parts":[[6,8]],"start":0,"insert":true,"fill":true,"id":"first"} Captions then once more: text.caption with "replace":true. A picture, a sound or a still when a word is said, and its color: guide joke.
 At the end, when the length changed: {"do":"trim","clip":"song","end":{"endOf":"p-3"}} {"do":"check"}
 More: guide split,delete,move,speed,transform.
+== joke
+In a video that is there: something funny at a word, here "easy". "take" is the clip it is said in, "cat" and "boom" are files (media.list), "song" the music. One list, without the lines nobody asked for:
+1. The best seconds of the file first, so that people wait for it: {"do":"place","media":"me","parts":[[6,8]],"start":0,"insert":true,"fill":true,"id":"first"}
+2. The picture stands still once the word is said: {"do":"freeze","clip":"take","at":{"after":"easy"},"duration":1}
+3. Then a picture and a sound: {"do":"place","media":"cat","start":{"after":"easy"},"duration":1,"track":"new","scale":0.4} {"do":"place","media":"boom","start":{"after":"easy"},"track":"new"}
+4. {"do":"text.mark","words":["easy"],"color":"#ff3b30"}
+5. Over soon after it: {"do":"cut","from":{"after":"easy","plus":1.2},"to":999}
+6. The music lower under words, and as long as the video: {"do":"sound.duck","clip":"song"} {"do":"trim","clip":"song","end":{"after":"easy","plus":1.2}} {"do":"check"}
+A word said twice: {"after":"easy","nth":2}. Bigger at the word: {"do":"animation.zoom","clip":"take","from":"easy","seconds":0.5}
 == reaction
 A film above and you below, both recorded at once. In this order, with your names and times:
 1. {"do":"new","name":"Reaction","shape":"tall"} and media.add for each file.
@@ -278,7 +288,7 @@ Moves a clip between the two that touch it. They give and take the room.
 #{"do":"split","clip":"a2","at":8}
 {"do":"slide","clip":"a2","by":0.5}
 == freeze
-Holds one picture of a video from "at" on, a second of the timeline, for "duration" seconds (2 when left out). The video goes on after it. The picture is taken for you. "at" a word stops before it is said, "at":{"after":"easy"} once it is said.
+Holds one picture of a video from "at" on, a second of the timeline, for "duration" seconds (2 when left out). The video goes on after it. The picture is taken for you. "at" a word stops before it is said, "at":{"after":"easy"} once it is said. Seconds in the middle of a word wait for its end.
 {"do":"freeze","clip":"a2","at":6,"duration":1.5}
 == speed
 Plays a clip faster or slower. "rate": 2 is twice as fast, 0.5 half as fast, 1 as recorded, at most 100. Above 6 it has no sound.

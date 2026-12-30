@@ -2148,6 +2148,13 @@ export class Agents {
 		const keys = TIMES[name] ?? TIMES[EVERY_CLIPS.exec(name)?.[1]];
 		if (!keys || op[REFUSED]) return op;
 		let timed = op;
+		if (name === "freeze") {
+			const { exact, ...rest } = op;
+			timed = rest;
+			// A picture that stands still in the middle of a word cuts it, and its caption, in two.
+			const clear = exact !== true && typeof op.at === "number" && seat.message("text.when", { clear: op.at, ...(typeof op.clip === "string" && { in: op.clip }), ...(op.scene !== undefined && { scene: op.scene }) });
+			if (clear?.ok && clear.got.word) timed = { ...rest, at: clear.got.at, [NOTES]: [...(op[NOTES] ?? []), `It stands still from ${clear.got.at} s on, once "${clear.got.word}" is said: ${op.at} is in the middle of the word. To cut it there: "exact":true.`] };
+		}
 		for (const key of keys) {
 			const said = op[key];
 			if (said === null || said === "" || !(typeof said === "string" || (typeof said === "object" && !Array.isArray(said)))) continue;

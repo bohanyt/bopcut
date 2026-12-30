@@ -547,3 +547,18 @@ test "a freeze where a clip ends holds its last picture, and cuts nothing" {
     assert send(mut c, "freeze", r#"{"clip":"s-1","at":2,"duration":1,"image":"still"}"#) == r#"ok {"still":"a1"}"#
     assert line_of(c.project, "s-1") == "s-1 video 0-2 of rec from 4" && line_of(c.project, "a1") == "a1 image 2-3 of still" && line_of(c.project, "s-2") == "s-2 video 3-5 of rec from 30"
 }
+
+test "a short sound gets no place on the track of a song, and joins other short ones" {
+    let c = with_take()
+    let _ = send(mut c, "place", r#"{"media":"song","kind":"audio","length":180,"duration":10,"id":"song"}"#)
+    let _ = send(mut c, "place", r#"{"media":"boom","kind":"audio","length":1.2,"start":12,"id":"boom"}"#)
+    let _ = send(mut c, "place", r#"{"media":"ding","kind":"audio","length":0.8,"start":15,"id":"ding"}"#)
+    let read = send(mut c, "read", "{}")
+    assert read.contains("(audio), clips: song audio 0-10 of song\n") && read.contains("(audio), clips: boom audio 12-13.2 of boom | ding audio 15-15.8 of ding")
+}
+
+test "read names the files that no clip plays yet" {
+    let c = with_take()
+    let read = send(mut c, "read", r#"{"media":[{"id":"cat","kind":"image"},{"id":"rec","kind":"video","length":60},{"id":"boom","kind":"audio","length":1.2},{"id":"letters","kind":"font"}]}"#)
+    assert read.contains("files on no track yet: ") && read.contains("cat (image)") && read.contains("boom (audio 1.2 s)") && !read.contains("letters")
+}

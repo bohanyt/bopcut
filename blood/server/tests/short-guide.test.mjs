@@ -410,6 +410,88 @@ test("what people ask for on a video that is there is one list as well, and chan
 	assert.equal(check.findings ?? 0, 0, check.text);
 });
 
+test("a joke in a video that is there is one list: the best first, a still, a picture and a sound at a word", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	const folder = (await realpath(await mkdtemp(join(tmpdir(), "joke-")))).replaceAll("\\", "/");
+	const names = ["me.mp4", "cat.jpg", "boom.mp3", "song.mp3"];
+	for (const name of names) await writeFile(`${folder}/${name}`, name);
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const still = async (_path, _seconds, to) => {
+		await writeFile(to, "a picture");
+		return true;
+	};
+	const lengths = async (path) => (path.endsWith("boom.mp3") ? { kind: "audio", duration: 1.2, audio: 1 } : probe(path));
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe: lengths, still }) });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+		await rm(folder, { recursive: true, force: true });
+	});
+	const said = ["that", "was", "so", "easy"].map((text, i) => ({ text, start: 8 + i * 0.6, end: 8.5 + i * 0.6 }));
+	const there = [
+		{ do: "new", name: "Fall", shape: "tall" },
+		...names.map((path) => ({ do: "media.add", path })),
+		{ do: "media.words", media: "me", words: said },
+		{ do: "place", media: "me", duration: 14, fill: true, id: "take" },
+		{ do: "place", media: "song", duration: 14, id: "song" },
+		{ do: "text.caption", media: "me", count: 4 },
+	];
+	const made = await agents.tool("do", { ops: there });
+	assert.equal(made.ok, true, made.text);
+	const before = await agents.tool("read");
+	assert.match(before.text, /files on no track yet: cat \(image\), boom \(audio 1\.2 s\)/);
+	const got = await agents.tool("do", { ops: listOf("joke", []) });
+	assert.equal(got.ok, true, got.text);
+	assert.match(got.text, /The pictures end at 16 s now, and the sound "song" at 14/);
+	const { text } = await agents.tool("read");
+	t.diagnostic(text);
+	assert.match(text, /first-1 video 0-2 of me from 6 .*take video 2-12\.3 of me .*image 12\.3-13\.3 of .*video 13\.3-13\.5 of me /);
+	assert.match(text, /image 12\.3-13\.3 of cat scale 0\.4/);
+	assert.match(text, /song audio 0-13\.5 of song/);
+	assert.match(text, /"that was so easy".* marked "easy" #ff3b30/);
+	assert.doesNotMatch(text, /on no track yet/);
+	const check = await agents.tool("check");
+	assert.equal(check.problems, 0, check.text);
+	assert.equal(check.findings ?? 0, 0, check.text);
+});
+
+test("a still in the middle of a word waits for its end, unless that is meant", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	const folder = (await realpath(await mkdtemp(join(tmpdir(), "still-")))).replaceAll("\\", "/");
+	await writeFile(`${folder}/me.mp4`, "me");
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const still = async (_path, _seconds, to) => {
+		await writeFile(to, "a picture");
+		return true;
+	};
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe, still }) });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+		await rm(folder, { recursive: true, force: true });
+	});
+	const words = [{ text: "so", start: 2, end: 2.5 }, { text: "easy", start: 3, end: 4 }];
+	const made = await agents.tool("do", { ops: [{ do: "new", name: "Still" }, { do: "media.add", path: "me.mp4" }, { do: "media.words", media: "me", words }, { do: "place", media: "me", duration: 8, id: "take" }, { do: "text.caption", media: "me", count: 2 }] });
+	assert.equal(made.ok, true, made.text);
+	for (const one of [false, true]) {
+		const got = await agents.tool("do", { one, ops: [{ do: "freeze", clip: "take", at: 3.4, duration: 1 }] });
+		assert.equal(got.ok, true, got.text);
+		assert.match(got.text, /stands still from 4 s on, once "easy" is said: 3\.4 is in the middle/);
+		assert.match((await agents.tool("read")).text, /take video 0-4 of me/);
+		assert.equal((await agents.tool("do", { ops: [{ do: "undo" }] })).ok, true);
+	}
+	// Between two words nothing is moved, and "exact" stays where it was sent.
+	for (const op of [{ do: "freeze", clip: "take", at: 2.8, duration: 1 }, { do: "freeze", clip: "take", at: 3.4, duration: 1, exact: true }]) {
+		const got = await agents.tool("do", { ops: [op] });
+		assert.equal(got.ok, true, got.text);
+		assert.doesNotMatch(got.text, /in the middle/);
+		assert.match((await agents.tool("read")).text, new RegExp(`take video 0-${op.at} of me`));
+		assert.equal((await agents.tool("do", { ops: [{ do: "undo" }] })).ok, true);
+	}
+});
+
 test("the words of a song are such a list too: loops behind them, a chorus that is larger, and a title at the end", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
 	const root = await tempRoot(t);
 	const folder = (await realpath(await mkdtemp(join(tmpdir(), "lyrics-")))).replaceAll("\\", "/");
