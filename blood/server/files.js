@@ -418,10 +418,11 @@ export class Files {
 		}
 		// An FFmpeg of some years ago does not know such a photo. What it holds is read when its JPEG is made (heic.js).
 		if (/\.hei[cf]$/i.test(path)) return { kind: "image", bytes: size };
-		if (/\.lottie$/i.test(path)) {
+		// A `.json` may be one too, and is what it was before when it is not.
+		if (/\.(lottie|json)$/i.test(path)) {
 			const facts = size > LARGEST_LOTTIE ? null : await lottieFacts(await readFile(path));
-			if (!facts) throw new Refusal("call", `"${basename(path)}" is no Lottie animation that can be read. One has up to ${LARGEST_LOTTIE / 1048576} MB.`);
-			return { kind: "image", width: facts.width, height: facts.height, bytes: size };
+			if (!facts && /\.lottie$/i.test(path)) throw new Refusal("call", `"${basename(path)}" is no Lottie animation that can be read. One has up to ${LARGEST_LOTTIE / 1048576} MB.`);
+			if (facts) return { kind: "image", width: facts.width, height: facts.height, bytes: size };
 		}
 		const read = await this.probe(path);
 		if (!read) return { bytes: size, unread: true };
