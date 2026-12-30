@@ -31,7 +31,8 @@ const whole = { trimStart: 0, trimEnd: 0 };
 const REEL = project("Reel", [
 	scene("s", "Main scene", [], track("m", "Video", "video", [clip("cover", "Cover", { type: "image", mediaId: "p1" }, 0, LONG * 1000, whole)]), [track("a", "Voice", "audio", [clip("voice", "Voice", sound("a1"), 0, LONG * 1000, { ...whole, sourceDuration: LONG * 120000 })])], { isMain: true }),
 ]);
-REEL.settings.canvasSize = { width: 1080, height: 1920 };
+/** Small, so that the export ends in time on a slow machine without a graphics card. */
+REEL.settings.canvasSize = { width: WIDE, height: HIGH };
 
 export default async function (first, check, { steps }) {
 	if (!steps) {

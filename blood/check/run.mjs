@@ -20,6 +20,7 @@
 //   PORT=3118    the port of the page while the check runs
 //   PLAYWRIGHT   where Playwright is, when it is not installed as `playwright-core`
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { openBrowser } from "./lib/browser.mjs";
@@ -90,7 +91,7 @@ try {
 }
 const seconds = ((Date.now() - started) / 1000).toFixed(0);
 const result = checks.failed ? `${checks.failed} failed` : "all passed";
-console.log(`\n${checks.count} checks, ${result}, ${seconds} s`);
+console.log(`\n${checks.count} checks, ${result}, ${seconds} s on ${os.cpus().length} × ${os.cpus()[0]?.model.trim()}`);
 process.exit(checks.failed ? 1 : 0);
 
 function stop(why) {
