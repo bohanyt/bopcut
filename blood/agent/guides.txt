@@ -259,7 +259,7 @@ A tall tutorial from a recording of a screen. In this order, with your names and
 3. No "fill": it would cut off what you point at. Behind it: {"do":"scenes.background","blur":30}
 4. What is said, in seconds of the file: {"do":"media.words","media":"screen","words":[{"text":"click","start":8.5,"end":9}]} {"do":"text.caption","media":"screen"} Nobody speaks? Leave this out.
 5. Closer, at a second of the file: {"do":"animation.zoom","clip":"s-2","from":{"second":8.5,"of":"screen"},"seconds":2,"amount":180,"x":90,"y":9}
-6. Point at it, at a word that is said, or at a second as above: {"do":"shapes.add","kind":"arrow","on":"s-2","area":[0.83,0.05,0.13,0.08],"start":"click","duration":2}
+6. Point at it, at a word that is said, or at a second as above. "area" is a part of the recording, the "box" of the answer one of the frame: {"do":"shapes.add","kind":"arrow","on":"s-2","area":[0.83,0.05,0.13,0.08],"start":"click","duration":2}
 7. {"do":"shapes.emoji","emoji":"hourglass","on":"wait-1","point":[0.5,0.3],"duration":6}
 8. {"do":"text.title","text":"A WEBSITE IN 30 SECONDS","start":0,"duration":2}
 9. check.
