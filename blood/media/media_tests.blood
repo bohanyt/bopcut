@@ -51,7 +51,7 @@ test "a file gets an id from its name, and what is known of it is kept" {
 }
 
 test "the same file is not put in twice, and two files with one name are told apart" {
-    assert send("add", with_two(r#""path":"D:/in/Take 1.mp4","duration":62.5"#)) == r#"{"media":"take-1","already":true}"#
+    assert send("add", with_two(r#""path":"D:/in/Take 1.mp4","duration":62.5"#)) == r#"{"media":"take-1","already":"in the project"}"#
     // Another file of the same name, whatever the case of its letters: its own id and its own name.
     assert send("add", with_two(r#""path":"D:/other/take 1.MP4","duration":9"#)).starts_with(r#"{"media":"take-1-2","name":"take 1 (2).mp4","kind":"video","duration":9,"kept":"#)
     assert send("add", with_two(r#""path":"D:/other/x.mp4","duration":9,"id":"song""#)) == r#"There is a file "song" already. Send another "id", or leave it out."#

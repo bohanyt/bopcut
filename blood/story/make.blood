@@ -514,6 +514,28 @@ priv fn size_inside(words: str, wanted: f64, frame: project.Size) -> f64 {
     std.f64.min(wanted, std.f64.max(1.0, std.f64.floor(std.f64.min(by_width, by_height) * 10.0) / 10.0))
 }
 
+/// A text that is wanted larger than its line allows stands on two lines, when that makes it much larger: "BIG NEWS" in
+/// a tall frame.
+priv fn on_rows(words: str, wanted: f64, frame: project.Size) -> str {
+    let one = size_inside(words, wanted, frame)
+    if one >= wanted || words.contains("\n") { return words.clone() }
+    let all: Vec<str> = std.text.split(words.trim(), " ")
+    let best = words.clone()
+    let least = one * 1.4
+    for cut in 1..all.len() {
+        let above: Vec<str> = []
+        let below: Vec<str> = []
+        for k in 0..all.len() { if k < cut { above.push(all[k].clone()) } else { below.push(all[k].clone()) } }
+        let two = "${std.text.join(above, " ")}\n${std.text.join(below, " ")}"
+        let size = size_inside(two, wanted, frame)
+        if size > least {
+            least = size
+            best = two
+        }
+    }
+    best
+}
+
 /// The texts over the pictures.
 priv fn place_texts(mut m: Making, story: Story, placed: Vec<Placed>, spoken: Vec<Option<Spoken>>, kit: Kit, frame: project.Size, grid: tempo.Grid, end: tempo.Time, mut notes: Vec<str>) fails { No } {
     let all: Vec<(u64, u64, tempo.Time)> = []
@@ -530,11 +552,12 @@ priv fn place_texts(mut m: Making, story: Story, placed: Vec<Placed>, spoken: Ve
         if n + 1 < all.len() && all[n + 1].2 > start { until = until.min(all[n + 1].2) }
         let long = until.sub(start).max(grid.frame())
         let v = feature.Values.new()
-        v.text("text", show.text)
+        let words = if show.size is .Some(asked) { on_rows(show.text, asked, frame) } else { show.text.clone() }
+        v.text("text", words)
         v.json("start", "0")
         v.number("duration", std.f64.max(long.to_seconds(), 0.001))
         if !show.style.is_empty() { v.text("style", show.style) }
-        let size = size_inside(show.text, show.size ?? 40.0, frame)
+        let size = size_inside(words, show.size ?? 40.0, frame)
         if show.size.is_some() { v.number("size", size) }
         for x in show.look { v.json(x.0, x.1) }
         let made = written(kit, "title", move v, .None) catch { wrong => fail no("${NOTHING_PLACED} Part ${i + 1}: ${wrong.why}") }
@@ -546,12 +569,12 @@ priv fn place_texts(mut m: Making, story: Story, placed: Vec<Placed>, spoken: Ve
             if show.size.is_some() && own.params.get_view("fit.width").is_none() {
                 // With the letters of a wide font, or in another shape of the video, it gets smaller by itself.
                 own.params.set("fit.width", .Number(std.f64.round(frame.width * 0.92)))
-                own.params.set("fit.lines", .Number(std.f64.min(8.0, std.text.split(show.text, "\n").len().to_f64())))
+                own.params.set("fit.lines", .Number(std.f64.min(8.0, std.text.split(words, "\n").len().to_f64())))
             }
             let done = settle(mut m, thing_of(show, []), move own, TEXTS)
             for k in done.ids {
                 let now = m.out[k].clip.clone()
-                if show.size is .Some(asked) && asked > size && now.params.number("fontSize") == .Some(size) { notes.push("\"${now.id}\" (${show.text}): size ${num(asked)} did not fit into the frame, made ${num(size)}.") }
+                if show.size is .Some(asked) && asked > size && now.params.number("fontSize") == .Some(size) { notes.push("\"${now.id}\" (${show.text}): size ${num(asked)} did not fit into the frame, made ${num(size)}, the largest that does.") }
             }
         }
     }

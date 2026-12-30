@@ -119,7 +119,7 @@ priv fn tall() -> project.Client {
 test "a text that is too large for the frame is made smaller, and the answer says so" {
     let c = tall()
     let line = r#""voice":"vo","captions":false,"parts":[{"say":"They planned it for weeks","show":["map",{"text":"3 MINGGU","when":"weeks","size":14}]}]"#
-    assert send(mut c, line).ends_with(r#""note":"\"text-1\" (3 MINGGU): size 14 did not fit into the frame, made 10.7."}"#)
+    assert send(mut c, line).ends_with(r#""note":"\"text-1\" (3 MINGGU): size 14 did not fit into the frame, made 10.7, the largest that does."}"#)
     assert number_of(c.project, "text-1", "fontSize") == "10.7"
     assert send(mut c, line) == SAME
     // The size a person gave it stays, and nothing is told of another.
@@ -127,6 +127,22 @@ test "a text that is too large for the frame is made smaller, and the answer say
     assert by_hand(mut c, move own) == "ok"
     assert !send(mut c, line.replace("\"map\"", "\"phone\"")).contains("did not fit")
     assert number_of(c.project, "text-1", "fontSize") == "14"
+}
+
+test "a large text of several words stands on two lines when that makes it much larger" {
+    let c = tall()
+    let line = r#""voice":"vo","captions":false,"parts":[{"say":"They planned it for weeks","show":["map",{"text":"HUNDRED MILLION","when":"weeks","size":56}]}]"#
+    assert send(mut c, line).contains("made 12.2, the largest that does.")
+    assert words_on(c.project, "text-1") == "HUNDRED\nMILLION"
+    assert send(mut c, line) == SAME
+    // One that fits as it is keeps its line.
+    let small = tall()
+    assert !send(mut small, line.replace("56", "5")).contains("did not fit")
+    assert words_on(small.project, "text-1") == "HUNDRED MILLION"
+}
+
+priv fn words_on(p: project.Project, id: str) -> str {
+    if p.scenes[0].clip(id) is .Some(c) { c.params.text("content") ?? "" } else { "no such clip" }
 }
 
 test "the card of a wanted picture is small enough for three lines, also in a tall frame" {

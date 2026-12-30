@@ -286,7 +286,11 @@ priv fn read_show(n: std.json.DocNode, files: Vec<File>, words: Vec<str>, above:
     out.whole = flag_in(n, "whole", at, mut w) ?? false
     out.area = area_in(n, at, mut w)
     out.size = number_in(n, "size", at, mut w)
-    if out.size is .Some(x) { if out.text.is_empty() || !(x >= 1.0 && x <= 40.0) { tell(mut w, "${at}\"size\" is how large a \"text\" is, from 1 to 40: 14 is large, 6 is small. For a picture leave it out.") } }
+    if out.size is .Some(x) {
+        if out.text.is_empty() || !(x >= 1.0) { tell(mut w, "${at}\"size\" is how large a \"text\" is, from 1 to 40: 14 is large, 6 is small. For a picture leave it out.") }
+        // Whoever counts in pixels means a large one: it gets as large as the frame allows.
+        out.size = .Some(std.f64.min(x, 40.0))
+    }
     read_look(n, mut out, at, mut w)
     let when = text_in(n, "when", at, mut w)
     if when.trim().is_empty() { return .Some(out) }

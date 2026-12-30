@@ -228,7 +228,7 @@ export default async function (first, check, { steps }) {
 		);
 		if (Math.abs(format.duration - end) > 0.08) throw Error(`file is ${format.duration} s, timeline ${end} s`);
 		await page.key("Escape");
-		return `${format.duration.toFixed(2)} s`;
+		return `${Number(format.duration).toFixed(2)} s`;
 	});
 
 	if (reorderFault) console.log(`  note  ${reorderFault}`);

@@ -165,7 +165,7 @@ priv fn add_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong }
         if f.path == path {
             let v = feature.Values.new()
             v.text("media", f.id)
-            v.flag("already", true)
+            v.text("already", "in the project")
             return feature.says(v)
         }
     }
