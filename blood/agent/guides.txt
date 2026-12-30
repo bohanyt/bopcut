@@ -158,7 +158,7 @@ The best part first as well, by its seconds in the file: {"do":"place","media":"
 At the end, when the length changed: {"do":"trim","clip":"song","end":{"endOf":"p-3"}} {"do":"check"}
 More: guide split,delete,move,speed,transform.
 == joke
-In a video that is there: something funny at a word, here "easy". "take" is the clip it is said in, "cat" and "boom" are files (media.list), "song" the music. One list, without the lines nobody asked for:
+In a video that is there: something funny at a word, here "easy". read names them: "take" is the clip it is said in, "me", "cat" and "boom" are files, "song" the music. One list, without the lines nobody asked for:
 1. The best seconds of the file first, so that people wait for it: {"do":"place","media":"me","parts":[[6,8]],"start":0,"insert":true,"fill":true,"id":"first"}
 2. The picture stands still once the word is said: {"do":"freeze","clip":"take","at":{"after":"easy"},"duration":1}
 3. Then a picture and a sound: {"do":"place","media":"cat","start":{"after":"easy","in":"take"},"duration":1,"track":"new","scale":0.4} {"do":"place","media":"boom","start":{"after":"easy","in":"take"},"track":"new"}

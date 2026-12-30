@@ -842,6 +842,7 @@ priv fn trim(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         if edits.is_empty() { return feature.refuses("\"${id}\" can't end after ${sec(now)} s: ${why}.") }
         v.text("note", "It ends at ${sec(now)} s, not at ${sec(to)} s: ${why}.")
     }
+    if edits.is_empty() { return feature.refuses("${SAME} \"${id}\" plays from ${sec(c.start)} to ${sec(c.end())} s.") }
     step(p, "Trim", move edits, v)
 }
 

@@ -229,9 +229,15 @@ priv fn find_silent_end(s: project.Scene, look: Look, last: tempo.Time, mut out:
         under = if is_whole && over.sub(look.part.from).to_seconds() >= UNDER_ALL { .Some(x.clip.clone()) } else { .None }
     }
     let clip = under ?? return
-    // A video or a compound clip that is heard longer than the music goes on without it.
-    if look.heard.any({ x => !is_only_sound(s, x) && x.start.add(x.duration) > over }) { return }
-    if last.sub(over).to_seconds() < SILENT { return }
+    let left = last.sub(over)
+    if left.to_seconds() < SILENT { return }
+    // A video or a compound clip that is heard longer than the music goes on without it. Music under all but the last
+    // moments is most often one that was not made longer with the video.
+    if look.heard.any({ x => !is_only_sound(s, x) && x.start.add(x.duration) > over }) {
+        if left.times(4) >= last.sub(look.part.from) { return }
+        out.push(Finding { kind: "silent-end", from: over, to: last, clip: clip.clone(), say: "\"${clip}\" is over at ${sec(over)} s, and the pictures go on without it to ${sec(last)} s. Send {\"do\":\"agent.trim\",\"clip\":\"${clip}\",\"end\":${sec(last)}}, or leave it if that is meant." })
+        return
+    }
     let say = "\"${clip}\" is over at ${sec(over)} s, and the pictures go on without a sound to ${sec(last)} s. End them there, make it longer, or leave it if that is meant."
     out.push(Finding { kind: "silent-end", from: over, to: last, clip, say })
 }
