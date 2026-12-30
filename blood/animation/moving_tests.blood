@@ -336,7 +336,7 @@ test "a zoom on one clip for a while: about its own middle, in its place, and th
     let held = two_pieces()
     held.scenes[0].tracks.main.clips[1].content = .Image("rec-at-4-s")
     let frozen = project.Client.alone(held)
-    assert send(mut frozen, "zoom", r#"{"clip":"one","from":6,"seconds":1,"amount":150}"#).contains("the zoom is on \"two\"")
+    assert send(mut frozen, "zoom", r#"{"clip":"one","from":6,"seconds":1,"amount":150}"#).contains(r#"the zoom is on \"two\""#)
     assert send(mut cut, "zoom", r#"{"clip":"two","from":2,"seconds":1}"#).contains("plays from 4 to 8 s")
     assert send(mut cut, "zoom", r#"{"clip":"one","from":9,"seconds":1}"#).contains("At 9 s it is \"other\".")
     // The lower half comes with the halves.

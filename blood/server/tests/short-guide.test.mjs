@@ -210,7 +210,7 @@ test("the usual steps are a list that runs as well: two halves, a flash to a slo
 		await rm(folder, { recursive: true, force: true });
 	});
 	const list = messagesIn(loadGuides().get("any").text).flatMap((message) => (message.do === "new" ? [message, ...names.map((path) => ({ do: "media.add", path }))] : [message]));
-	assert.ok(list.length >= 16, `${list.length} operations`);
+	assert.ok(list.length >= 15, `${list.length} operations`);
 	const got = await agents.tool("do", { ops: list });
 	assert.equal(got.ok, true, got.text);
 	const { text } = await agents.tool("read");

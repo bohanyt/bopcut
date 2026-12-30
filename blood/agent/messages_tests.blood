@@ -100,7 +100,7 @@ test "a refusal is one line that says what to send instead" {
     let _ = send(mut small, "place", r#"{"media":"cat","kind":"image","start":1,"duration":1,"track":"new","scale":0.4,"x":100,"turn":10,"id":"cat"}"#)
     let .Some(cat) = small.project.scenes[0].clip("cat") else { return assert false }
     assert cat.params.number("transform.scaleX") == .Some(0.4) && cat.params.number("transform.scaleY") == .Some(0.4) && cat.params.number("transform.positionX") == .Some(100.0) && cat.params.number("transform.rotate") == .Some(10.0)
-    assert send(mut small, "place", r#"{"media":"cat","kind":"image","duration":1,"track":"new","fill":true,"scale":0.4}"#) == "\"fill\" says where the clip is and how large. Leave \"scale\" out."
+    assert send(mut small, "place", r#"{"media":"cat","kind":"image","duration":1,"track":"new","fill":true,"width":800,"height":800,"scale":0.4}"#) == "\"fill\" says where the clip is and how large. Leave \"scale\" out."
     assert send(mut c, "trim", r#"{"clip":"take-face","end":9}"#) == "There is no clip \"take-face\" yet: place.halves makes it from \"take\". Send that first."
     assert send(mut c, "trim", r#"{"clip":"take","to":8,"end":9}"#) == send(mut c, "trim", r#"{"clip":"take","start":1,"end":9}"#)
     assert send(mut c, "trim", r#"{"clip":"take","start":1,"end":9}"#) == "The clip \"take\" plays from 0 to 10 s. Send \"start\" or \"end\", one of them, with the new time."

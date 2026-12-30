@@ -601,6 +601,8 @@ export default async function (first, check, { steps }) {
 		await page.press("Effects", "#tabs");
 		const start = Date.now();
 		await page.until(() => [...document.querySelectorAll('#bin .tile[data-key^="look:"]')].length > 3, "the tiles");
+		// Only a tile that is in view gets its picture.
+		await tab.locator('#bin .tile[data-key="look:noir"]').scrollIntoViewIfNeeded();
 		await page.until(() => !document.querySelector('#bin .tile[data-key="look:noir"] svg.kind'), "the picture of Noir", 40000);
 		const first = Date.now() - start;
 		const grey = await tab.evaluate(() => {
