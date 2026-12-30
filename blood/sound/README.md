@@ -8,7 +8,7 @@ Every message is one step. Times are seconds, loudness is decibels. `"clip"` nam
 |---|---|---|
 | `sound.kinds` | `effect` | The effects with their styles, a line each. With `effect`: its settings, their limits and what they are when not sent |
 | `sound.read` | `clip`, `clips` | How clips sound, a line each. One clip: its effects with their settings |
-| `sound.set` | clips; any of `volume`, `louder`, `fadeIn`, `fadeOut`, `pitch`, `muted` | Volume from -60 to 20 dB. `louder` moves the volume and its keys alike |
+| `sound.set` | clips; any of `volume`, `louder`, `fadeIn`, `fadeOut`, `pitch`, `muted` | Volume from -60 to 20 dB. An agent's 0 where it is 0 is refused, as it mostly means silent. `louder` moves the volume and its keys alike |
 | `sound.mute` | clips or `track`; `on` | Silent, or with `"on":false` heard again |
 | `sound.effect` | clips or `track`; `effect`; `style`, settings, `on`, `remove` | Adds an effect, changes it, switches it off, takes it out |
 | `sound.order` | clips or `track`; `order` | The order of the effects, first to last |

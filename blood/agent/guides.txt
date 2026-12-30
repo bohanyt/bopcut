@@ -217,8 +217,8 @@ Photos and videos to a song. In this order, your names and times:
 1. {"do":"new","name":"Trip","shape":"tall"} (or wide) and media.add for each file.
 2. {"do":"place","media":"song","duration":10,"id":"song"} {"do":"sound.beats","clip":"song"}
 3. The photos in a row: {"do":"place","media":["photo-1","photo-2","photo-3"],"duration":2.5,"fill":true,"id":"p"}
-A video between them: {"do":"place","media":"beach","duration":4,"start":2.5,"insert":true,"fill":true,"id":"beach"}
-4. Cuts every 4 beats ("length":15 in its place: 15 s in all; "every":2 for some more pace). One left out keeps its length: {"do":"sound.cut_to_beats","clips":["p-1","p-2","p-3"],"every":4}
+A video between them: {"do":"place","media":"beach","duration":4,"start":2.5,"insert":true,"fill":true,"muted":true,"id":"beach"}
+4. Cuts on the beat, 10 s in all ("every":4 in its place: every 4 beats). One left out keeps its length: {"do":"sound.cut_to_beats","clips":["p-1","p-2","p-3"],"length":10}
 5. Closer: {"do":"animation.zoom","clips":["p-1","p-2","p-3"],"slow":true,"amount":110}
 6. {"do":"text.title","text":"BALI 2026","start":0,"duration":2} {"do":"text.template","template":"margin-place","start":{"clip":"p-2"},"end":{"endOf":"p-2"},"fields":{"title":"Ubud","subtitle":"May"}}
 7. A dark, quiet end: {"do":"shapes.add","kind":"rectangle","area":[0,0,1,1],"color":"black","start":8,"end":{"endOf":"p-3"},"id":"dark"} {"do":"animation.animate","clip":"dark","in":"fade","inSeconds":1.5} {"do":"sound.set","clip":"song","fadeOut":3}

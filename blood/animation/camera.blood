@@ -244,7 +244,7 @@ priv fn zoom_for_a_while(ask: std.json.DocNode, p: project.Project, s: project.S
         add_changes(mut edits, s.id, old, new)
     }
     put_clips(mut v, ids)
-    if ids.len() == 1 && !off { v.text("at", time) }
+    if ids.len() == 1 && !off && feature.has(ask, "from") { v.text("at", time) }
     step(ask, p, "Zoom", move edits, v)?
 }
 

@@ -13,6 +13,8 @@ test "volume, fades, pitch and muting of several clips are one step" {
     assert send(mut c, "mute", r#"{"clip":"a"}"#) == SAME
     assert send(mut c, "mute", r#"{"clip":"a","on":false}"#) == r#"ok {"clip":"a"}"#
     assert send(mut c, "mute", r#"{"track":"music"}"#) == r#"ok {"track":"music"}"# && c.project.scenes[0].tracks.audio[0].muted
+    // Many take 0 for silent: 0 dB is as recorded.
+    assert send(mut c, "set", r#"{"clip":"a","volume":0}"#).starts_with("0 dB is as recorded, not silent, and \"a\" plays like that already.")
     assert send(mut c, "set", r#"{"clip":"a","volume":30}"#) == "\"volume\" is a number from -60 to 20 dB, as {\"volume\":-20}."
     assert send(mut c, "set", r#"{"clip":"a"}"#).starts_with("Send at least one of \"volume\"")
 }

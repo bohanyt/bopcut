@@ -329,7 +329,7 @@ test "a zoom on one clip for a while: about its own middle, in its place, and th
     assert send(mut c, "zoom", r#"{"clip":"dot","from":0,"seconds":0.5}"#) == "\"dot\" plays from 1 to 5 s, and \"from\" is a time of the timeline. Send \"from\":1, or leave it out for the whole clip."
     // After a cut the moment lies in the other piece of the same file, and goes there.
     let cut = project.Client.alone(two_pieces())
-    assert send(mut cut, "zoom", r#"{"clip":"one","from":6,"seconds":1,"amount":150}"#) == r#"ok {"note":"At 6 s \"two\" plays, not \"one\": the zoom is on \"two\".","clip":"two"}"#
+    assert send(mut cut, "zoom", r#"{"clip":"one","from":6,"seconds":1,"amount":150}"#) == r#"ok {"note":"At 6 s \"two\" plays, not \"one\": the zoom is on \"two\".","clip":"two","at":"6-7"}"#
     let .Some(first) = cut.project.scenes[0].clip("one") else { return assert false }
     assert first.effects.is_empty()
     // So it does in a picture of the file that stands still.

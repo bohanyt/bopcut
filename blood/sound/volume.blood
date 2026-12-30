@@ -52,6 +52,13 @@ priv fn louder(scene: str, c: project.Clip, by: f64) -> Vec<project.Edit> {
     out
 }
 
+priv fn is_as_recorded(c: project.Clip) -> bool { !(c.params.flag("muted") ?? false) && (c.params.number("volume") ?? 0.0) == 0.0 && volume_keys(c).is_empty() }
+
+/// What an agent is told that asks for 0 dB where it is 0 dB.
+priv fn as_recorded_line(id: str) -> str {
+    "0 dB is as recorded, not silent, and \"${id}\" plays like that already. For no sound send \"muted\":true with sound.set. Else leave this out."
+}
+
 /// `sound.set`: any of volume, louder, fadeIn, fadeOut, pitch and muted, on one clip or several.
 priv fn set(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
@@ -66,6 +73,12 @@ priv fn set(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { 
     }
     if volume.is_some() && by.is_some() { fail no("Send \"volume\" or \"louder\", not both.") }
     let picked = pick(ask, s)?
+    // Many take 0 for silent. Where it would change nothing, that is what was meant.
+    if volume == Option.Some(0.0) && !(field_flag(ask, "person")? ?? false) && muted.is_none() {
+        let same: Vec<str> = []
+        for id in picked.ids { if s.clip(id) is .Some(c) { if is_as_recorded(c) { same.push(id.clone()) } } }
+        if !same.is_empty() && same.len() == picked.ids.len() { fail no(as_recorded_line(same[0])) }
+    }
     let edits: Vec<project.Edit> = []
     for id in picked.ids {
         let c = s.clip(id) ?? continue
