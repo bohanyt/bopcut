@@ -253,6 +253,7 @@ const shapeOf = (part) => [
 	part.kind === "tile" ? (part.media ?? part.draws) : 0,
 	part.kind === "text" ? part.side : 0,
 	!!part.play,
+	!!part.opens,
 ];
 
 /** Plays a part of a recording by itself (watch.js). */
@@ -833,8 +834,8 @@ const watcher = new IntersectionObserver((seen) => {
 	wake();
 });
 
-/** `twice` is the key that a double press gives in place of its own. */
-function tile({ key, twice = key, media: id, drag, draws, shape, letters, picture: address }, { press }, feature) {
+/** `twice` is the key that a double press gives in place of its own, and `opens` says that one press does what there is to do. */
+function tile({ key, twice = key, media: id, drag, draws, shape, letters, picture: address, opens: isMissing }, { press }, feature) {
 	const picture = make("canvas", shape || address ? { width: 256, height: 144 } : { width: 128, height: 72 });
 	const corner = make("span", { className: "side" });
 	const add = make("span", { className: "add" }, sign("add"));
@@ -880,9 +881,10 @@ function tile({ key, twice = key, media: id, drag, draws, shape, letters, pictur
 	}
 	if (letters) face.prepend(make("span", { className: "letters emoji", textContent: letters }));
 	const does = (which = key) => element.ariaDisabled === "true" || press(which);
-	// A folder opens with one press. The second of a double press would fall on what is in it.
-	const opens = !!draws && !drag;
-	element.classList.toggle("opens", opens);
+	// A folder opens with one press. The second of a double press would fall on what is in it. And of a file that is gone
+	// there is nothing to take hold of: a press looks for it.
+	const opens = isMissing || (!!draws && !drag);
+	element.classList.toggle("opens", !!opens);
 	// So is a shape, an emoji or a character added with one, as a text is: there is nothing to look at first.
 	const once = opens || !!shape || !!letters || !!address;
 	element.addEventListener("click", (event) => {

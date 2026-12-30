@@ -78,6 +78,8 @@ export const media = {
 			count,
 			sound: !!url && !silent && (what === "video" || what === "sound"),
 		};
+		// Another file may take the place of one that is here.
+		files.get(id)?.film.close();
 		files.set(id, file);
 		media.changes++;
 		return file.info;

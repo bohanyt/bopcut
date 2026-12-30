@@ -59,7 +59,7 @@ export function binParts([bring, , hint, missing]) {
 		...(["video", "sound", "model"].includes(what) && { twice: `${OPEN}${info.id}` }),
 	}));
 	for (const { id, name } of only3d ? [] : media.gone)
-		tiles.push({ kind: "tile", key: id, label: name, side: missing, media: id, on: isShared() });
+		tiles.push({ kind: "tile", key: id, label: name, side: missing, media: id, opens: true, on: isShared() });
 	const parts = [{ kind: "button", key: "import", label: bring }];
 	if (canOpenFolders()) parts.push({ kind: "button", key: "folder", label: say("Open folder", "Buka folder") });
 	if (isShared()) parts.push({ kind: "field", key: "link", label: "Link", side: "" });

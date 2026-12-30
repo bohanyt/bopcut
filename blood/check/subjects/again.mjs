@@ -103,7 +103,8 @@ export default async function (first, check, { steps }) {
 			await window.waitFor();
 			equal(await window.locator("h2").textContent(), say("Which one is whistle.wav?", "Yang mana whistle.wav?"), "its title");
 		});
-		await tile("whistle.wav").click();
+		await tile("whistle.wav").focus();
+		await page.key("Enter");
 		await window.locator("li", { hasText: "9 s" }).locator("button").click();
 		await news("whistle.wav is back");
 		equal(await bin(), "whistle.wav, 0:09", "the bin after");

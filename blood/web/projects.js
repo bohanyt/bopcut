@@ -143,19 +143,20 @@ async function takeFiles() {
 	if (from !== shared) return;
 	const gone = files.filter((file) => file.missing);
 	const at = (id) => new URL(`${address}/${encodeURIComponent(id)}`, location.href).href;
+	const others = new Set();
 	if (stamped.of !== from) Object.assign(stamped, { of: from, files: new Map() });
 	const urlOf = (id) => {
 		const version = stamped.files.get(id)?.version;
 		return version ? `${at(id)}?v=${version}` : at(id);
 	};
 	if (isListed) {
-		for (const { id, stamp, light } of files) {
+		for (const { id, stamp, light, missing } of files) {
 			const known = stamped.files.get(id);
 			// The full version of a small copy is the same recording: who reads the copy goes on with it.
 			const isOther = known && known.stamp !== stamp && !(known.isLight && !light);
 			stamped.files.set(id, { stamp, isLight: !!light, version: isOther ? stamp : (known?.version ?? "") });
-			// It comes again below, with another address: nothing that was read of the old one is taken for it.
-			if (isOther) media.remove(id);
+			// It comes again below, in its place and with another address: nothing that was read of the old one is taken for it.
+			if (isOther && !missing) others.add(id);
 		}
 		shelf = shelf.map((font) => ({ ...font, url: `${at(font.id)}?v=${encodeURIComponent(font.stamp)}` }));
 		if (JSON.stringify(shelf) !== JSON.stringify(media.shelf)) {
@@ -178,7 +179,7 @@ async function takeFiles() {
 	}
 	addFiles(
 		files
-			.filter((file) => !file.missing && !media.get(file.id))
+			.filter((file) => !file.missing && (others.has(file.id) || !media.get(file.id)))
 			.map(({ words, ...file }) => ({ ...file, words: saysIn({ ...file, words }) }))
 			.map(({ id, name, kind, duration, width, height, audio, credit, words, small, family, weight, italic, for: role }) => ({
 				id,
