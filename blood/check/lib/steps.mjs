@@ -139,6 +139,12 @@ export async function startSteps(wasm) {
 			const answer = await agents.tool("do", { project: id, ops, label });
 			if (!answer.ok) throw Error(answer.text ?? answer.why);
 		},
+		/** What an agent is told by its tool "read" of the open scene, or of `scene`: `{ clips, duration, text }`. */
+		async read(id, scene) {
+			const answer = await agents.tool("read", { project: id, ...(scene && { scene }) });
+			if (!answer.ok) throw Error(answer.why);
+			return answer;
+		},
 		/**
 		 * Puts files into the bin of a project: `{ id, name, kind, duration, bytes }`, or no bytes for one that is gone.
 		 * `kept` is what else the bin knows of it, as `{ path, bytes }`, its length.

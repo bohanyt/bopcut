@@ -77,7 +77,7 @@ test("in one step: it is worked out on what the operations before it did, and un
 	assert.doesNotMatch((await agents.tool("read")).text, /hero|yard/);
 });
 
-test("what can't be worked out, takes long, or never ends is told, and nothing is half done", NEEDS, async (t) => {
+test("what can't be worked out, takes long, or never ends is told, and what stands before it stays", NEEDS, async (t) => {
 	let answer = async () => {
 		throw new Refusal("call", '"hero" has no arm.');
 	};
@@ -85,10 +85,14 @@ test("what can't be worked out, takes long, or never ends is told, and nothing i
 	const empty = (await agents.tool("read")).text;
 	const one = { one: true, ops: [...STAGE, wave("yard")] };
 	const refused = await agents.tool("do", one);
-	assert.match(refused.text, /^3 model\.act: "hero" has no arm\.$/m);
+	assert.match(refused.text, /^3 model\.act: "hero" has no arm\.\nStopped at 3 of 3\. 1 to 2 are done\.$/m);
+	// As with any other refusal: the two before it are done, in one step.
+	assert.match((await agents.tool("read")).text, /yard/);
+	assert.equal((await agents.tool("do", { ops: [{ do: "undo" }] })).ok, true);
 	assert.equal((await agents.tool("read")).text, empty);
 	answer = async () => ({ fields: {}, notes: [] });
 	assert.match((await agents.tool("do", { one: true, ops: [...STAGE, { ...wave("yard"), alive: false }] })).text, /asks for more each time/);
+	assert.equal((await agents.tool("do", { ops: [{ do: "undo" }] })).ok, true);
 	assert.equal((await agents.tool("read")).text, empty);
 	// It goes on while nobody waits, and is done once.
 	assert.equal((await agents.tool("do", { ops: STAGE })).ok, true);

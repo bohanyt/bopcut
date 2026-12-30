@@ -943,10 +943,11 @@ export class Agents {
 	/** `names` is what each operation is called, from `spread`. */
 	#told(results, names, id, late = false) {
 		const asked = names.length;
-		const lines = results.map((result, i) => `${names[i].name} ${result.do}: ${said(result)}`);
+		// What failed after the last of them has no number of its own.
+		const lines = results.map((result, i) => `${(names[i] ?? names.at(-1)).name} ${result.do}: ${said(result)}`);
 		const failed = results.some((result) => !result.ok);
 		if (failed && asked > 1) {
-			const at = names[results.length - 1];
+			const at = names[results.length - 1] ?? names.at(-1);
 			const before = results.length > 1 ? `${results.length === 2 ? `${names[0].name} is` : `${names[0].name} to ${names[results.length - 2].name} are`} done. ` : "";
 			const count = names.at(-1).of - at.of;
 			const isHalf = names[results.length]?.of === at.of;
@@ -1094,6 +1095,8 @@ export class Agents {
 		};
 		if (one) {
 			let ready = [...ops];
+			/** What the list brought in the first time it was done, by its place in the list. */
+			const added = new Map();
 			for (let attempt = 1, rounds = new Map(); ; attempt += 1) {
 				tells.length = 0;
 				// What the operations take out of the bin: for good when the step holds, back when it doesn't.
@@ -1112,7 +1115,12 @@ export class Agents {
 						holds = { i, moment };
 						break;
 					}
-					const result = this.#sendNamed(seat, project, op, step, parts);
+					let result = this.#sendNamed(seat, project, op, step, parts);
+					if (result.ok && result.do === "media.add") {
+						// The files of a list that is done again are there from the first time.
+						if (!result.got.already) added.set(i, result);
+						else if (added.has(i)) result = { ...added.get(i) };
+					}
 					if (result.ok && op?.[SHEET]) result.image = op[SHEET];
 					// The text with what the operations before this one did.
 					if (result.ok && result.got.needs) asks = { i, op, got: result.got, text: seat.host.save().text };
@@ -1143,14 +1151,10 @@ export class Agents {
 					const round = (rounds.get(asks.i) ?? 0) + 1;
 					rounds.set(asks.i, round);
 					const more = await this.#worked(project, asks.op, asks.got, asks.text, until, round);
-					if (more.why) {
-						results.length = start + asks.i;
-						results.push(more);
-						for (const result of results.slice(start, -1)) delete result.seq;
-						return false;
-					}
 					results.length = start;
-					ready[asks.i] = more.op;
+					// One that can't be worked out is refused in its turn: what stands before it is done and stays, as the
+					// answer says of every refusal.
+					ready[asks.i] = more.why ? { do: more.do, [REFUSED]: more.why, ...(more.fetching && { [FETCHING]: more.fetching }) } : more.op;
 					attempt -= 1;
 					continue;
 				}
@@ -2267,9 +2271,12 @@ export class Agents {
 		// Several files, one after the other, are over then together.
 		const each = (Number(end) - from) / (Array.isArray(rest.media) ? rest.media.length || 1 : 1);
 		const most = song?.duration > 0 ? (song.duration - Number(rest.from ?? 0)) / Number(rest.rate ?? 1) : Number.POSITIVE_INFINITY;
-		if (most > 0 && each > most + 0.05) {
+		if (most > 0 && each > most) {
 			const over = Math.round((from + most) * 1000) / 1000;
-			return { ...rest, start: from, duration: Math.round(most * 1e6) / 1e6, [NOTES]: [...(rest[NOTES] ?? []), `The file is over at ${over} s, not at ${end}. For more of it, place it once more: {"do":"place","media":${JSON.stringify(rest.media)},"start":${over},"end":${JSON.stringify(end)}}.`] };
+			const more = { do: "place", media: rest.media, start: over, end, ...(rest.scene !== undefined && { scene: rest.scene }), ...(rest.rate !== undefined && { rate: rest.rate }) };
+			// A moment less is heard by nobody.
+			const notes = each > most + 0.05 ? [`The file is over at ${over} s, not at ${end}. For more of it, place it once more, and set how loud it is: ${JSON.stringify(more)}.`] : [];
+			return { ...rest, start: from, duration: Math.floor(most * 1e6) / 1e6, [NOTES]: [...(rest[NOTES] ?? []), ...notes] };
 		}
 		return { ...rest, start: from, duration: Math.round(each * 1e6) / 1e6 };
 	}

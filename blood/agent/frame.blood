@@ -160,7 +160,7 @@ priv fn sound_after(p: project.Project, s: project.Scene, mut lines: Vec<str>) {
 priv fn borders(s: project.Scene, shapes: Vec<Shape>, frame_width: f64, frame_height: f64, mut lines: Vec<str>) {
     for c in s.tracks.main.clips {
         if covers(c, shapes, frame_width, frame_height) == .Some(false) && half_of(c, shapes, frame_width, frame_height) == .Whole {
-            lines.push("The clip \"${c.id}\" leaves a part of the frame empty. Send agent.transform with \"fill\":true to cover it, or leave it so.")
+            lines.push("The clip \"${c.id}\" leaves a part of the frame empty. Send agent.transform with \"fill\":true to cover it, {\"do\":\"scenes.background\",\"blur\":30} for itself blurred beside it, or leave it so.")
         }
     }
 }

@@ -332,8 +332,10 @@ test "bars are no problem on a background that somebody chose" {
     let files = r#"{"files":[{"id":"game","width":1920,"height":1080}]}"#
     let _ = send(mut c, "place", r#"{"media":"game","duration":10,"id":"game","width":1920,"height":1080}"#)
     assert send(mut c, "check", files).contains("leaves a part of the frame empty")
+    assert !send(mut c, "read", "{}").contains("blur behind")
     c.project.settings.background.set("type", .Text("blur"))
     assert send(mut c, "check", files).starts_with("{\"problems\":0")
+    assert send(mut c, "read", "{}").contains(", blur behind\ntrack ")
     c.project.settings.background.set("type", .Text("color"))
     assert send(mut c, "check", files).starts_with("{\"problems\":1")
     c.project.settings.background.set("color", .Text("#ffffff"))
