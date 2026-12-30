@@ -16,6 +16,10 @@ priv const LONGEST_WORD: f64 = 1.5
 /// What is left around a line, in seconds: where a voice comes and goes.
 priv const AIR_BEFORE: f64 = 0.12
 priv const AIR_AFTER: f64 = 0.25
+priv const TOO_SHORT: f64 = 0.06
+/// A recogniser often gives a word hardly any time, the last one of a recording above all. It is taken to last so long, as
+/// far as the next one leaves it that. After the last there may be nothing more, so it begins earlier.
+priv const SHORT_WORD: f64 = 0.24
 /// A word that nobody heard gets this long, in seconds.
 priv const GUESSED: f64 = 0.25
 /// Who begins a line again stopped so many words and seconds before, at most.
@@ -46,6 +50,13 @@ priv fn said_in(ask: std.json.DocNode, file: str) -> Vec<Said> {
         for i in 0..words.len() { out.push(Said { text: words[i].clone(), from: from + each * i.to_f64(), to: from + each * (i + 1).to_f64() }) }
     }
     out.sort_by({ a, b => tempo.Time.seconds(a.from).cmp(tempo.Time.seconds(b.from)) })
+    for i in 0..out.len() {
+        if out[i].to - out[i].from >= TOO_SHORT { continue }
+        if i + 1 < out.len() { out[i].to = std.f64.max(std.f64.min(out[i].from + SHORT_WORD, out[i + 1].from), out[i].to); continue }
+        let first = if i == 0 { 0.0 } else { (out[i - 1].from + out[i - 1].to) / 2.0 }
+        out[i].from = std.f64.min(std.f64.max(out[i].to - SHORT_WORD, first), out[i].from)
+        if i > 0 { out[i - 1].to = std.f64.min(out[i - 1].to, out[i].from) }
+    }
     out
 }
 

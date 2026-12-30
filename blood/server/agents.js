@@ -2446,18 +2446,28 @@ export class Agents {
 		const waits = template !== undefined && things.has("templates") ? this.templates.keep(project, template?.id, template?.file ?? null) : undefined;
 		if (name === "media.words") {
 			// The words a package checked are kept beside the project, by the id of their file.
-			if (Array.isArray(got.words)) this.outside.setWords(project, got.media, got.words.length ? got.words : null);
+			if (Array.isArray(got.words)) {
+				if (step) {
+					const were = this.outside.words(project, got.media);
+					step.back.push(() => this.outside.setWords(project, got.media, were));
+					(step.worded ??= new Set()).add(got.media);
+				}
+				this.outside.setWords(project, got.media, got.words.length ? got.words : null);
+			}
 			delete got.words;
 		}
 		if (out.length) {
 			// What was heard in a file goes with it, and its copy in the project's folder.
 			const copies = [got.copy, ...(got.drops ?? [])].filter(Boolean);
+			for (const id of out) step?.worded?.delete(id);
 			const go = () => {
+				// In one step another file may have come under the same name since, with its own words, or the same one again.
 				for (const id of out) {
-					this.outside.setWords(project, id, null);
+					if (!step?.worded?.has(id)) this.outside.setWords(project, id, null);
 					this.outside.setLoud(project, id, null);
 				}
-				for (const path of copies) this.files.drop(project, path).catch(() => {});
+				const played = (this.outside.kept(project, "media")?.files ?? []).map((file) => file.path);
+				for (const path of copies) if (!played.includes(path)) this.files.drop(project, path).catch(() => {});
 			};
 			if (step) step.gone.push(go);
 			else go();

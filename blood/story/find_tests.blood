@@ -46,6 +46,11 @@ test "a line begun again after its first words keeps them, from the first take" 
     assert found(["But one of them told."], recording("but nobody came / one of them told")) == "one of them told"
 }
 
+test "a word that got hardly any time is given some" {
+    let doc = std.json.Doc.parse(r#"{"words":{"vo":[["for",0.5,0.52],["forty",1,1.4],["years",1.5,1.52]]}}"#) catch { _bad => return assert false }
+    assert std.text.join(["${w.text} ${num(w.from)}-${num(w.to)}" for w in said_in(doc.root(), "vo")], ", ") == "for 0.5-0.74, forty 1-1.28, years 1.28-1.52"
+}
+
 test "a script in another order than the recording, and a line nobody says" {
     assert found(["Then it rained all day.", "We went home by train."], recording("we went home by train / then it rained all day")) == "then it rained all day | we went home by train"
     assert found(["We went home.", "The moon is made of cheese."], recording("we went home / then it rained")) == "we went home | -"
