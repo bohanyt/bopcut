@@ -312,6 +312,13 @@ for (const [topic, title, names, has] of [
 		/take-1 video 0-4\.9 of speech from 3\.3 .*\| take-2 video 4\.9-11\.4 of speech from 20\.5 /,
 		/text 0-1\.6 "Waktu umurku 19,"[^|]*\| cap-2 text 1\.6-4\.8 "aku tidur di lantai toko\."[^|]*\| cap-3 text 4\.9-8\.2 "Aku hampir nyerah\."/,
 	]],
+	["audio", "a recording without a video is such a list: a picture, a wave and large words", ["voice.mp3", "cover.jpg"], [
+		/say-1 audio 0-7\.5 of voice from 2 .*\| say-2 audio 7\.5-20 of voice from 14/,
+		/cover image 0-20 of cover /,
+		/wave/,
+		/text 0-20 "WHY I QUIT"/,
+		/cap-1 text 0\.1-\S+ "Nobody told me"/,
+	]],
 	["quiz", "a quiz is such a list: each picture hidden and then seen, a countdown and the answer", ["one.jpg", "two.jpg", "tick.mp3", "ding.mp3", "song.mp3"], [
 		/p-1 image 0-5 of one .* with blur.*\| p-2 image 5-8 of one .*\| p-3 image 8-13 of two .* with blur.*\| p-4 image 13-16 of two /,
 		/text 2-3 "3"[^]*text 12-13 "1"/,
@@ -337,7 +344,7 @@ for (const [topic, title, names, has] of [
 	const rooms = makeRooms(root);
 	const outside = new Outside({ root });
 	const lengths = async (path) => (/(boom|tick|ding)\.mp3$/.test(path) ? { kind: "audio", duration: 1.2, audio: 1 } : probe(path));
-	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe: lengths }) });
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe: lengths }), wave: async () => `25:${"Az".repeat(4000)}` });
 	t.after(async () => {
 		await agents.close();
 		await rooms.close();

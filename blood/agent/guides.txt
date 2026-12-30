@@ -4,26 +4,27 @@ Making one? Ask for the one guide that fits. It is the whole job as a list to se
 script: a text that a voice tells, recorded or not
 short: the best of a long recording
 talk: people
-vlog: one person to the camera, with other pictures over it
+vlog: one person to the camera, other pictures over it
 ad: a product and its price
 countdown: a top 5, or clips with a number each
 before: and after, side by side
-quote: sentences one by one over a calm picture
-green: a person cut out of a green screen, over other pictures
+quote: sentences over a calm picture
+green: a person off a green screen, over pictures
 shorts: several out of one long recording
 versions: other shapes and lengths of a video that is there
 reaction: to a film
 photos: or clips, to a song
 join: videos, one after another
 translate: subtitles in another language
+audio: a voice over one picture, with a wave
 lyrics: the words of a song
 quiz: a question, a countdown, the answer
 chat: a story in messages
 screen: a tutorial
 game: a stream with your face
-any: the rest, with zoom, pictures, a flash, slow motion
+any: the rest, with zoom, a flash, slow motion
 change: a few things in a video that is there
-joke: there too, a picture, a sound and a still at a word
+joke: there too, a picture and a sound at a word
 Changing one: read shows the timeline, do changes it, check says what is wrong.
 do runs "ops" in order and stops at the first refusal, which says what to send. "one":true: one undo takes it all back.
 {"ops":[{"do":"split","clip":"take","at":3},{"do":"delete","clip":"a1","ripple":true}]}
@@ -221,6 +222,16 @@ A video between them: {"do":"place","media":"beach","duration":4,"start":2.5,"in
 7. A dark, quiet end: {"do":"shapes.add","kind":"rectangle","area":[0,0,1,1],"color":"black","start":8,"end":{"endOf":"p-3"},"id":"dark"} {"do":"animation.animate","clip":"dark","in":"fade","inSeconds":1.5} {"do":"sound.set","clip":"song","fadeOut":3}
 8. check. The song is longer? trim it.
 9. The other size: {"do":"scenes.new","name":"Wide","size":"16:9","open":true} {"do":"scenes.fill"}
+== audio
+Only a recording and a picture: a wave moves with the voice, and what is said stands large in the middle. One list, with your names and times:
+1. {"do":"new","name":"Episode 4","shape":"tall"} and media.add for each file.
+2. What plays, from and to in seconds of the file: {"do":"place","media":"voice","parts":[[2,9.5],[14,26.5]],"id":"say"} The clips are say-1 and say-2.
+3. The picture as long as that, darker, slowly closer: {"do":"place","media":"cover","start":0,"end":{"endOf":"say-2"},"fill":true,"id":"cover"} {"do":"looks.opacity","clip":"cover","opacity":0.5} {"do":"animation.zoom","clip":"cover","slow":true,"amount":112}
+4. {"do":"shapes.wave","of":["say-1","say-2"],"y":420,"id":"wave"}
+5. What is said, in seconds of the file: {"do":"media.words","media":"voice","words":[["Nobody",2.1,2.5],["told",2.5,2.8],["me",2.8,3]]} {"do":"text.caption","media":"voice","count":3,"size":9,"y":0}
+6. {"do":"text.title","text":"WHY I QUIT","start":0,"end":{"endOf":"say-2"},"size":7,"y":-620}
+7. {"do":"check"}
+A song in place of a voice: "of" is its clip, and no 5.
 == translate
 Subtitles in another language than the one that is spoken. You translate. One list, with your names and times:
 1. {"do":"new","name":"The stranger","shape":"tall"} and media.add for each file.
