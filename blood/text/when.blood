@@ -40,7 +40,7 @@ priv fn clear_of(ask: std.json.DocNode, p: project.Project, s: project.Scene, at
 
 /// When the clips of a scene play the second `second` of a file, `"of"`: orders name a moment of a recording by its own
 /// seconds, and cuts and speeds have moved it. In the clip `"in"` when that plays it, or else where it comes first.
-/// `"of"` can be a clip too, and can be left out where only one file plays.
+/// `"of"` can be a clip too, or what the names of its clips begin with, and can be left out where only one file plays.
 priv fn second_said(ask: std.json.DocNode, s: project.Scene, second: f64, plus: f64) -> feature.Reply fails { Stop } {
     let playing = in_time(s, { c => !c.hidden && (c.content is .Video(_) || c.content is .Sound(_)) })
     let files: Vec<str> = []
@@ -52,7 +52,15 @@ priv fn second_said(ask: std.json.DocNode, s: project.Scene, second: f64, plus: 
     if file.is_empty() { if s.clip(inside) is .Some(c) && c.media() is .Some(own) { file = "${own}" } }
     if file.is_empty() && files.len() == 1 { file = files[0].clone() }
     if !files.contains(file) { if s.clip(file) is .Some(c) && !c.hidden && c.media() is .Some(own) { only = file.clone(); file = "${own}" } }
-    if !files.contains(file) { fail stop("A second of a recording needs its file, as {\"second\":${num(second)},\"of\":${feature.quoted(files[0])}}. Files that play here: ${std.text.join(files, ", ")}.") }
+    if !files.contains(file) {
+        // "film" for the clips "film-1" and "film-2", when they play one file.
+        let theirs: Vec<str> = []
+        for id in playing { if id.starts_with("${file}-") && s.clip(id) is .Some(c) && c.media() is .Some(own) { if !theirs.contains("${own}") { theirs.push("${own}") } } }
+        if theirs.len() == 1 { file = theirs[0].clone() }
+    }
+    let likely = files[0].clone()
+    if s.clip(inside) is .Some(c) && c.media() is .Some(own) { if files.contains("${own}") { likely = "${own}" } }
+    if !files.contains(file) { fail stop("A second of a recording needs its file, as {\"second\":${num(second)},\"of\":${feature.quoted(likely)}}. Files that play here: ${std.text.join(files, ", ")}.") }
     let at = tempo.Time.seconds(second)
     let near = tempo.Time.seconds(0.001)
     let parts: Vec<str> = []

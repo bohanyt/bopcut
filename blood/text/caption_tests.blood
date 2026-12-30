@@ -325,6 +325,8 @@ test "a second of a recording is a time too, wherever it plays now" {
     assert send(mut c, "when", r#"{"second":5,"of":"rec"}"#) == "{\"at\":4}\n" && send(mut c, "when", r#"{"second":5}"#) == "{\"at\":4}\n"
     assert send(mut c, "when", r#"{"second":5,"of":"take","plus":0.5}"#) == "{\"at\":4.5}\n" && send(mut c, "when", r#"{"second":7,"in":"take"}"#) == "{\"at\":6}\n"
     assert send(mut c, "when", r#"{"second":20,"of":"rec"}"#) == "No clip plays second 20 of \"rec\". What plays of it: 3 to 7 s."
+    let _ = act(mut c, [project.Edit.insert_clip("s", "voice", two_seconds("part-1", 20.0, 30.0), .None)])
+    assert send(mut c, "when", r#"{"second":5,"of":"part"}"#) == "{\"at\":4}\n"
     assert send(mut c, "when", r#"{"second":5,"of":"nobody"}"#) == "A second of a recording needs its file, as {\"second\":5,\"of\":\"rec\"}. Files that play here: rec."
 }
 
