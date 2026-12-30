@@ -13,7 +13,7 @@ priv fn with_wave() -> project.Client {
 test "the file is heard first, and then the wave goes with its clip" {
     let c = alone()
     let asks = send(mut c, "wave", r#"{"of":"song","style":"dots","color":"yellow","y":500,"id":"w"}"#)
-    assert asks.starts_with(r#"says {"needs":["wave"],"clips":["song"],"send":{"do":"shapes.wave","of":"song","style":"dots","color":"yellow","y":500,"id":"w""#)
+    assert asks.starts_with(r#"says {"needs":["wave"],"plays":{"song":"song"},"clips":["song"],"send":{"do":"shapes.wave","of":"song","style":"dots","color":"yellow","y":500,"id":"w""#)
     let said = send(mut c, "wave", "{\"of\":\"song\",\"style\":\"dots\",\"color\":\"yellow\",\"y\":500,\"id\":\"w\",${HEARD}}")
     assert said.contains(r#""clip":"w""#)
     let w = clip(c, "w")
@@ -74,6 +74,13 @@ test "a person presses a tile with the sound selected" {
     let _ = sent(mut c, "typed", r#"{"key":"style","clips":["wave-1"],"at":0}"#, "line")
     let _ = sent(mut c, "typed", r#"{"key":"color","clips":["wave-1"],"at":0}"#, "#00ff88")
     assert clip(c, "wave-1").params.text("style") == .Some("line") && clip(c, "wave-1").params.text("color") == .Some("#00ff88")
+}
+
+test "a wave without its sound says so" {
+    let c = with_wave()
+    let _ = try c.run("alone", [project.Edit.set_clip("s", "w", .CaptionOf(.None))], .Strict)
+    assert send(mut c, "read", r#"{"clip":"w"}"#).contains("of no sound, so it is flat")
+    assert sent(mut c, "panel", r#"{"place":"settings","clips":["w"],"at":0}"#, "").contains("This wave has lost its sound.")
 }
 
 test "another file is heard when somebody asks for it" {

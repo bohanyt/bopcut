@@ -162,6 +162,31 @@ export default async function (first, check, { steps }) {
 		await film.close();
 	});
 
+	await check("a marked word keeps its colour while it is said, and only where that was asked for", async () => {
+		const said = (id, start, more) => clip(id, "Hello friends.", TEXT, start, 1000, {
+			params: { content: "Hello friends.", "caption.activeEnabled": true, "caption.activeColor": "#0000ff", "caption.highlightColor": "#ff0000", ...more },
+			caption: { words: [{ text: "Hello", start: 0, end: 0.5 }, { text: "friends.", start: 0.5, end: 1, highlight: true }] },
+		});
+		const captions = track("t1", "Captions", "text", [said("k1", 0, { "caption.highlightStays": true }), said("k2", 1000, {})]);
+		const marked = await first.another({ film: true, project: project("Marked", [scene("s", "Main scene", [captions], track("m", "Video", "video", []), [], { isMain: true })]) });
+		const colours = async (seconds, name) => {
+			await marked.stillAt(seconds, name);
+			return marked.eye.evaluate((name) => {
+				const { data } = seen[name];
+				let [red, blue] = [0, 0];
+				for (let i = 0; i < data.length; i += 4) {
+					if (data[i] > 150 && data[i + 1] < 90 && data[i + 2] < 90) red += 1;
+					if (data[i] < 90 && data[i + 1] < 90 && data[i + 2] > 150) blue += 1;
+				}
+				return [red > 5, blue > 5];
+			}, name);
+		};
+		equal(String(await colours(0.2, "marked-before")), "true,true", "red already, and blue is the word before it");
+		equal(String(await colours(0.7, "marked-said")), "true,false", "red while it is said");
+		equal(String(await colours(1.7, "marked-old")), "false,true", "a caption of before gets the colour of what is said");
+		await marked.close();
+	});
+
 	await check("no errors in the page", () => page.noErrors());
 	await page.close();
 }

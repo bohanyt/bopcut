@@ -486,9 +486,9 @@ test("a joke in a video that is there is one list: the best first, a still, a pi
 	assert.match(got.text, /The pictures end at 16 s now, and the sound "song" at 14/);
 	const { text } = await agents.tool("read");
 	t.diagnostic(text);
-	assert.match(text, /first-1 video 0-2 of me from 6 .*take video 2-12\.3 of me .*image 12\.3-13\.3 of .*video 13\.3-13\.5 of me /);
+	assert.match(text, /first-1 video 0-2 of me from 6 .*take video 2-12\.3 of me .*image 12\.3-13\.3 of me-at-/);
 	assert.match(text, /image 12\.3-13\.3 of cat scale 0\.4/);
-	assert.match(text, /song audio 0-13\.5 of song/);
+	assert.match(text, /song audio 0-13\.3 of song/);
 	assert.match(text, /"that was so easy".* marked "easy" #ff3b30/);
 	assert.doesNotMatch(text, /on no track yet/);
 	const check = await agents.tool("check");

@@ -40,7 +40,7 @@ priv fn add_wave(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
             if !same { edits.push(project.Edit.set_data(key, .Some(new))) }
         } else if hears || p.data.get_view(key).is_none() { missing.push(id.clone()) }
     }
-    if !missing.is_empty() { return has_to_hear(ask, missing) }
+    if !missing.is_empty() { return has_to_hear(ask, s, missing) }
     let v = feature.Values.new()
     if hears {
         if edits.is_empty() { fail animation.stop("Nothing changes: it is so already.") }
@@ -133,7 +133,7 @@ priv fn levels_sent(ask: std.json.DocNode, id: str) -> Option<str> fails { anima
 priv const ASK_LEVELS: str = "\"wave\" is how loud the file is, and the editor measures it. Leave it out."
 
 /// The same message, to be sent again by who heard the files of these clips.
-priv fn has_to_hear(ask: std.json.DocNode, ids: Vec<str>) -> feature.Reply {
+priv fn has_to_hear(ask: std.json.DocNode, s: project.Scene, ids: Vec<str>) -> feature.Reply {
     let send = feature.Values.new()
     send.text("do", "shapes.wave")
     let fields = ask.fields()
@@ -142,8 +142,12 @@ priv fn has_to_hear(ask: std.json.DocNode, ids: Vec<str>) -> feature.Reply {
         if key == "v" || key == "do" || key == "mode" || key == "wave" { continue }
         send.json(key, std.text.from_utf8_lossy(at.value.raw_bytes()))
     }
+    // Which file each of them plays, for a video whose sound is a clip of its own.
+    let plays = feature.Values.new()
+    for id in ids { if s.clip(id) is .Some(c) { plays.text(id, picture.wave_file(c)) } }
     let v = feature.Values.new()
     v.json("needs", "[\"wave\"]")
+    v.json("plays", plays.done())
     v.json("clips", animation.names_json(ids))
     v.json("send", send.done())
     feature.says(v)
@@ -162,6 +166,9 @@ priv fn note_pieces(s: project.Scene, ids: Vec<str>, mut notes: Vec<str>) {
     }
     if !others.is_empty() { notes.push("The same recording also plays in ${std.text.join(others, ", ")}, without a wave. For one in all of them send \"of\" with a list of the clips.") }
 }
+
+/// A wave whose sound isn't there any more, as in a compound clip or a template that was made without it.
+priv fn is_alone(s: project.Scene, wave: project.Clip) -> bool { if wave.links.caption_of is .Some(of) { s.clip(of).is_none() } else { true } }
 
 /// The file of the clip that a wave shows was never heard: it is flat.
 priv fn is_unheard(p: project.Project, s: project.Scene, wave: project.Clip) -> bool {

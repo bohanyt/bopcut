@@ -235,13 +235,37 @@ test "phrases are captions of their own, and a long one becomes a few of about t
 test "lines are captions as they are, as in another language" {
     let c = tall()
     let _ = act(mut c, [project.Edit.set_clip("s", "take", .Duration(tempo.Time.seconds(5.0)))])
-    assert send(mut c, "caption", r#"{"clip":"take","lines":[["Nobody at all saw that one coming, not even me.",0,2.4],["So?",2.4,3],["It goes on after the clip",4,7],["Not here",8,9]]}"#).starts_with("ok {\"captions\":3")
+    assert send(mut c, "caption", r#"{"clip":"take","lines":[["Nobody at all saw that one coming, not even me.",0,2.4],["So?",2.4,3],["It goes on after the clip",4,7],["Not here",8,9]]}"#).contains(r#""notShown":"1 of the lines, as no clip plays that part of the file: \"Not here\"""#)
     assert texts(c.project) == "0-2.4 Nobody at all saw that one coming, not even me. | 2.4-3.2 So? | 4-5 It goes on after the clip"
     assert setting(c.project, "cap-1", "caption.activeEnabled") == "false"
     let d = tall()
     assert send(mut d, "caption", r##"{"clip":"take","lines":[["One two",0,1]],"spoken":"#ffd60a"}"##).starts_with("ok ") && setting(d.project, "cap-1", "caption.activeEnabled") == "true"
     assert send(mut d, "caption", r#"{"clip":"take","lines":[["a",0,1]],"words":[["a",0,1]]}"#).starts_with("Send \"lines\" or \"words\", not both")
     assert send(mut d, "caption", r#"{"clip":"take","lines":"a"}"#).starts_with("\"lines\" is what each caption says and when")
+}
+
+test "a line is one caption also with two sentences, and over a cut of its recording" {
+    let c = tall()
+    let _ = act(mut c, [project.Edit.set_clip("s", "take", .Duration(tempo.Time.seconds(5.0)))])
+    let two = r#"{"clip":"take","lines":[["Nobody saw that. Not even me.",0,2.4]]}"#
+    let _ = send(mut c, "caption", two)
+    assert texts(c.project) == "0-2.4 Nobody saw that. Not even me."
+    let d = tall()
+    let _ = act(mut d, [project.Edit.set_clip("s", "take", .Duration(tempo.Time.seconds(5.0)))])
+    let _ = send(mut d, "caption", r#"{"timeline":true,"lines":[["Nobody saw that. Not even me.",0,2.4]]}"#)
+    assert texts(d.project) == "0-2.4 Nobody saw that. Not even me."
+    // The recording is in two pieces, and 0.2 s of it are gone between them.
+    let p = tall()
+    assert act(mut p, [project.Edit.set_clip("s", "take", .Duration(tempo.Time.seconds(1.2)))])
+    let more = project.Clip { id: "take-b", content: .Sound("rec"), start: tempo.Time.seconds(1.2), duration: tempo.Time.seconds(3.0), trim_start: tempo.Time.seconds(1.4), source_duration: .Some(tempo.Time.seconds(60.0)) }
+    assert act(mut p, [project.Edit.insert_clip("s", "voice", move more, .None)])
+    let media = r#"{"media":"rec","lines":[["Nobody saw that. Not even me.",0,2.4]]}"#
+    let _ = send(mut p, "caption", media)
+    assert texts(p.project) == "0-2.2 Nobody saw that. Not even me."
+    // Played twice, it is there twice.
+    assert act(mut p, [project.Edit.set_clip("s", "take-b", .TrimStart(tempo.Time.ZERO))])
+    let _ = send(mut p, "caption", r#"{"media":"rec","replace":true,"lines":[["Nobody saw that. Not even me.",0,2.4]]}"#)
+    assert texts(p.project) == "0-1.2 Nobody saw that. Not even me. | 1.2-3.6 Nobody saw that. Not even me."
 }
 
 test "a word that is only half heard has no caption, and the answer names it" {

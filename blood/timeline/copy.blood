@@ -155,7 +155,8 @@ priv fn ready_to_paste(s: project.Scene, w: Work, how: How, mut ids: Ids, from: 
         if now.get_view(c.id) is .Some(new) { c.id = new[0].clone() }
         c.agent_id = .None
         c.human_fields = .None
-        if !is_named(c.links.caption_of, now) { c.links.caption_of = .None }
+        // A wave alone goes on showing the sound that is still there.
+        if !is_named(c.links.caption_of, now) && !(is_wave(c) && c.links.caption_of is .Some(of) && s.find_clip(of).is_some()) { c.links.caption_of = .None }
         if !is_named(c.links.transition_of, now) || (c.links.transition_from.is_some() && !is_named(c.links.transition_from, now)) {
             c.links.transition_of = .None
             c.links.transition_from = .None

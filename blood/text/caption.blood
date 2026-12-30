@@ -51,16 +51,53 @@ priv fn lines_asked(ask: std.json.DocNode) -> Vec<Spoken> fails { Stop } {
     [Spoken { file: "", words: read_words(list)? }]
 }
 
-/// A line in the part of a file that plays, whole: its words come sooner where the part is over before it. None when
-/// most of it is not heard there.
-priv fn line_within(words: Vec<project.Word>, from: f64, to: f64) -> Vec<project.Word> {
-    if words.is_empty() { return [] }
-    let opens = words[0].start
-    let long = words[words.len() - 1].end - opens
-    let start = std.f64.max(opens, from)
-    let left = std.f64.min(opens + long, to) - start
-    if left <= 0.0 || long <= 0.0 || left * 2.0 < long && left < 1.0 { return [] }
-    [project.Word { start: start + (w.start - opens) * left / long, end: start + (w.end - opens) * left / long, ..w.clone() } for w in words]
+/// A line as one caption, however many sentences and pauses it has.
+priv fn line_cue(words: Vec<project.Word>, of: Option<str>, limit: f64) -> Cue {
+    let from = words[0].start
+    let to = std.f64.min(limit, std.f64.max(words[words.len() - 1].end, from + SHORTEST))
+    Cue { text: joined(words), words: words.clone(), from, to, of: of.clone() }
+}
+
+/// A piece of a recording in which some of a line is heard: from when to when on the timeline, and in the file.
+priv struct LinePart { from: f64, to: f64, opens: f64, closes: f64, of: str, limit: f64 }
+
+/// The captions of one line of a recording: one for each time that it is heard. Where the file was cut inside the line
+/// and goes on right after, it is still one. None where most of the line is not heard.
+priv fn line_cues(run: Speech, voices: Vec<Voice>) -> Vec<Cue> {
+    let out: Vec<Cue> = []
+    if run.words.is_empty() { return out }
+    let first = run.words[0].start
+    let long = run.words[run.words.len() - 1].end - first
+    if long <= 0.0 { return out }
+    let parts: Vec<LinePart> = []
+    for v in voices {
+        if !run.file.is_empty() && run.file != file_of(v) { continue }
+        let opens = std.f64.max(first, v.part.from)
+        let closes = std.f64.min(first + long, v.part.to)
+        if closes - opens < 0.001 { continue }
+        let heard = voice_said(v, [project.Word { text: "x", start: opens, end: closes, highlight: false, approximate: false }])
+        for w in heard { parts.push(LinePart { from: w.start, to: w.end, opens, closes, of: owner_of(v), limit: voice_end(v) }) }
+    }
+    parts.sort_by({ a, b => ticks_of(a.from).cmp(ticks_of(b.from)) })
+    let i: u64 = 0
+    while i < parts.len() {
+        let last = i
+        let most = i
+        let left = parts[i].closes - parts[i].opens
+        while last + 1 < parts.len() && std.f64.abs(parts[last + 1].from - parts[last].to) < 0.1 && parts[last + 1].opens > parts[last].closes - 0.1 {
+            last += 1
+            left += parts[last].closes - parts[last].opens
+            if parts[last].closes - parts[last].opens > parts[most].closes - parts[most].opens { most = last }
+        }
+        if left * 2.0 >= long || left >= 1.0 {
+            let from = parts[i].from
+            let share = (parts[last].to - from) / long
+            let words = [project.Word { start: from + (w.start - first) * share, end: from + (w.end - first) * share, ..w.clone() } for w in run.words]
+            out.push(line_cue(words, .Some(parts[most].of.clone()), parts[last].limit))
+        }
+        i = last + 1
+    }
+    out
 }
 
 /// Where the last picture or sound is over, in seconds of the timeline.
@@ -109,16 +146,33 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     let cues: Vec<Cue> = []
     if voices.is_empty() {
         let joints = joints_of(s)
-        for run in runs { cues.append_move(cues_in(run.words, count, run.phrases, if whole { [] } else { joints.clone() }, .None, 1000000.0)) }
+        for run in runs {
+            if whole {
+                if !run.words.is_empty() { cues.push(line_cue(run.words, .None, 1000000.0)) }
+            } else { cues.append_move(cues_in(run.words, count, run.phrases, joints.clone(), .None, 1000000.0)) }
+        }
         // No words are left standing on black when the film is over.
         let end = film_end(s)
         for i in 0..cues.len() { if cues[i].from + 0.2 < end && cues[i].to > end { cues[i].to = end } }
     }
-    for v in voices {
+    // What is said in no clip has no caption: the answer names those lines.
+    let left: Vec<str> = []
+    let left_all: u64 = 0
+    if whole && !voices.is_empty() {
         for run in runs {
-            if !run.file.is_empty() && run.file != file_of(v) { continue }
-            let part = if whole { line_within(run.words, v.part.from, v.part.to) } else { run.words.clone() }
-            cues.append_move(cues_in(voice_said(v, part), count, run.phrases, [], .Some(owner_of(v)), voice_end(v)))
+            let some = line_cues(run, voices)
+            if some.is_empty() && !run.words.is_empty() {
+                left_all += 1
+                if left.len() < 5 { left.push(feature.quoted(joined(run.words))) }
+            }
+            cues.append_move(some)
+        }
+    } else {
+        for v in voices {
+            for run in runs {
+                if !run.file.is_empty() && run.file != file_of(v) { continue }
+                cues.append_move(cues_in(voice_said(v, run.words), count, run.phrases, [], .Some(owner_of(v)), voice_end(v)))
+            }
         }
     }
     let heard: u64 = 0
@@ -157,6 +211,7 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     v.number("to", cues[cues.len() - 1].to)
     if gone.len() > cues.len() { v.text("replaced", "${gone.len()} captions. For those of some seconds only, send \"said\" with it, as {\"said\":[[1.2,3.4]]}") }
     if voices.len() > 0 && heard < all && !whole { v.count("notHeard", all - heard) }
+    if left_all > 0 { v.text("notShown", "${left_all} of the lines, as no clip plays that part of the file: ${std.text.join(left, ", ")}") }
     let short: Vec<str> = if whole { [] } else { cut_short(voices, runs) }
     if !short.is_empty() { v.text("cutOff", std.text.join(short, ", ")) }
     if field_text(ask, "media")? is .Some(file) && !feature.has(ask, "clip") {

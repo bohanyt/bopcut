@@ -71,6 +71,7 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         for x in settings_for(kind) { if c.params.get_view(x.key) is .Some(set) { if set.to_owned() != x.rest { own.push("${said_key(x.key)} ${value_said(set.to_owned())}") } } }
         let goes = if c.links.attached is .Some(a) { if a.to.is_empty() { "" } else { ", goes with ${a.to[0]}" } } else { "" }
         if c.links.caption_of is .Some(of) && kind == picture.WAVE { goes = ", the sound of ${of}${if is_unheard(p, s, c) { " (flat: send shapes.wave with \"of\":\"${of}\" and \"hear\":true)" } else { "" }}" }
+        if kind == picture.WAVE && is_alone(s, c) { goes = ", of no sound, so it is flat: delete it, and send shapes.wave with \"of\"" }
         lines.push("${id} ${what}, ${animation.sec(c.start)} to ${animation.sec(c.end())} s${goes}${if own.is_empty() { "" } else { ": ${std.text.join(own, ", ")}" }}")
     }
     let v = feature.Values.new()

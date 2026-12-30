@@ -112,14 +112,22 @@ priv fn HeardNow.level_at(h: HeardNow, time: f64) -> f64 {
     level_of_file(h.levels, h.rate, sound.source_at(time) / TICKS) * between(sound.gain_at(time) / most, 0.0, 1.0)
 }
 
-/// The sound that was taken out of a video, where it plays along with it.
+/// So far may the sound of a video lie from its picture and still be its sound, in ticks: 10 s.
+priv const FARTHEST: f64 = 1200000.0
+
+/// The sound that was taken out of a video, as it plays at this time: the one that goes along with it best, as somebody
+/// may let it begin sooner or later than the picture.
 priv fn taken_out(s: project.Scene, video: project.Clip, time: f64) -> Option<project.ClipPlace> {
     let media = video.media() ?? return .None
     let shown = Speed.of(video).source_at(time - video.start.ticks.to_f64())
+    let best: Option<project.ClipPlace> = .None
+    let least = FARTHEST
     for at in s.clips_where({ x => x.content is .Sound(id) && id == media }) {
         let x = s.clip_at(at) ?? continue
         let (from, to) = (x.start.ticks.to_f64(), x.end().ticks.to_f64())
-        if time >= from && time < to && std.f64.abs(Speed.of(x).source_at(time - from) - shown) < LATER { return .Some(at) }
+        if time < from || time >= to { continue }
+        let far = std.f64.abs(Speed.of(x).source_at(time - from) - shown)
+        if far < least { least = far; best = .Some(at) }
     }
-    .None
+    best
 }

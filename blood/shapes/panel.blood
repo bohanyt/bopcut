@@ -109,6 +109,9 @@ priv fn settings_parts(mut sheet: animation.Sheet, p: project.Project, s: projec
         sheet.hint("flat", "The file of this sound is new, so the wave is flat.", "File suaranya baru, jadi gelombangnya datar.")
         sheet.button("hear", "Listen to the sound", "Dengarkan suaranya", true)
     }
+    if kind == picture.WAVE && ids.any({ id => if s.clip(id) is .Some(c) { is_alone(s, c) } else { false } }) {
+        sheet.hint("alone", "This wave has lost its sound. Select the sound and add a new one.", "Gelombang ini kehilangan suaranya. Pilih suaranya, lalu tambahkan yang baru.")
+    }
     if !kind.is_empty() { for x in settings_for(kind) { if !DEEP.any({ key => key == x.key }) { one_part(mut sheet, p, s, ids, kind, x, at) } } }
     sheet.setting(p, s, ids, "scale", "Size", "Ukuran", SIZE, at)
     if kind == "line" || kind == "arrow" || kind == "path" { sheet.button("draw", "Draw itself on", "Tergambar sendiri", true) }

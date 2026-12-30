@@ -209,7 +209,7 @@ priv fn find_ends(s: project.Scene, look: Look, mut out: Vec<Finding>) {
 /// Words that began over the pictures and stand on black once those are over. An end of words alone starts after them.
 priv fn find_left_alone(s: project.Scene, look: Look, mut out: Vec<Finding>) {
     let film = look.part.from
-    for x in look.shown { if is_seen(x) && x.kind != "text" { film = film.max(x.to) } }
+    for x in look.shown { if is_seen(x) && (x.kind != "text" || is_wanted(s, x.clip)) { film = film.max(x.to) } }
     let over = film
     let clip = ""
     for x in look.shown {
@@ -218,6 +218,9 @@ priv fn find_left_alone(s: project.Scene, look: Look, mut out: Vec<Finding>) {
     if over.sub(film) < look.fps.grid().frame() { return }
     out.push(Finding { kind: "left-alone", from: film, to: over, clip: clip.clone(), say: "The last picture is over at ${sec(film)} s, and the text \"${clip}\" stands on black to ${sec(over)} s. Send {\"do\":\"agent.trim\",\"clip\":\"${clip}\",\"end\":${sec(film)}}, or leave it if that is meant." })
 }
+
+/// Whether a clip is the card of a picture that is still wanted: it stands for one.
+priv fn is_wanted(s: project.Scene, id: str) -> bool { if s.clip(id) is .Some(c) { c.params.text("story.need").is_some() } else { false } }
 
 /// So long do pictures go on after a sound under all of them before it is told, and so long is a sound that counts.
 priv const SILENT: f64 = 2.0

@@ -112,6 +112,7 @@
 					"caption.noOrphan": true,
 					"caption.wordSpacing": 0,
 					"caption.highlightColor": "#ffff00ff",
+					"caption.highlightStays": false,
 					"caption.highlightScale": 1,
 					"caption.activeColor": "#ffff00ff",
 					"caption.activeEnabled": false,

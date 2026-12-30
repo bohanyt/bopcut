@@ -183,9 +183,9 @@ async function fill(got) {
 		const { wave } = await import("./sound/loud.js");
 		for (const clip of clips) {
 			fields.wave[clip] = await stoppable(goOn, say("Listening", "Mendengarkan"), async (more) => {
-				const levels = await wholeFile(clip, wave, more);
-				if (!levels) throw Error(say("Its sound is off. Turn it on first.", "Suaranya mati. Nyalakan dulu."));
-				return levels;
+				// "talk#2" is the second audio track of the file "talk".
+				const [, id, nth] = got.plays[clip].match(/^(.*?)(?:#(\d+))?$/s);
+				return soundOfFile("media", id, wave, more, nth ? { "sound.track": Number(nth) } : {});
 			});
 			if (fields.wave[clip] === null) return;
 		}

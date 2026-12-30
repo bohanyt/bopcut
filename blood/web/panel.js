@@ -215,9 +215,9 @@ export function panelIn(box, surface, act) {
 	window.addEventListener("pointerup", () => letGo(400), true);
 	window.addEventListener("pointercancel", () => letGo(0), true);
 	window.addEventListener("click", () => letGo(0), true);
-	// The list of a choice swallows the end of its press.
-	box.addEventListener("change", () => letGo(0));
-	window.addEventListener("pointermove", ({ buttons }) => !buttons && !letsGo && letGo(0), true);
+	// The list of a choice swallows the end of its press. A field that is left changes while a button is still pressed.
+	box.addEventListener("change", ({ target }) => target.localName === "select" && letGo(0));
+	window.addEventListener("keydown", () => letGo(0), true);
 
 	function show(feature, parts) {
 		const next = JSON.stringify([feature, parts.map(shapeOf)]);
