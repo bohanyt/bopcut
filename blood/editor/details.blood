@@ -11,6 +11,9 @@ fn Editor.details_parts(s: Editor) -> Vec<Part> {
         let kept = ""
         if n.text is .Some(t) { kept = "$t" }
         out.push(Part { kind: "field", key: "note $id", label: s.t("Note text"), side: s.text_of(id, kept), on: true })
+        for r in n.replies { out.push(text_part("reply ${r.id}", s.fill(if r.author == "agent" { "AI: {1}" } else { "You: {1}" }, r.text), "reply")) }
+        // Something to answer to: what an AI wrote.
+        if n.author == .Some("agent") || !n.replies.is_empty() { out.push(Part { kind: "field", key: ANSWER, label: s.t("Your answer"), side: "${s.answering}", on: true, hint: s.t("Your answer") }) }
         // An edit that waits is kept or not, and never just done.
         if s.is_staged(id) {
             out.push(press_part("keep", s.t("Keep"), true))

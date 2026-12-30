@@ -458,6 +458,7 @@ function fill(box, parts, role) {
 		const element = box.children[i];
 		if (kind === "field") {
 			if (element.ariaLabel !== label) element.ariaLabel = label;
+			if (element.placeholder !== (hint ?? "")) element.placeholder = hint ?? "";
 			// What is being typed is the page's: the interface only hears of it.
 			if (document.activeElement !== element && element.value !== side)
 				element.value = side;
@@ -534,8 +535,10 @@ function strip(box, part, surface) {
 	});
 	// Done with a text: what was typed is one step, and others see it from here on.
 	box.addEventListener("focusout", ({ target }) => {
-		if (target instanceof HTMLInputElement)
-			send({ kind: "done", key: target.dataset.key });
+		if (!(target instanceof HTMLInputElement)) return;
+		// An answer under a note has a time.
+		if (target.dataset.key === "answer") send({ kind: "known", field: "now", json: JSON.stringify(new Date().toISOString()) });
+		send({ kind: "done", key: target.dataset.key });
 	});
 	box.addEventListener("keydown", (event) => {
 		if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented)

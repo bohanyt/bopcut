@@ -69,6 +69,26 @@ test "a press on a note goes to its time, and Delete removes it" {
     assert p.app.scene().notes.is_empty() && p.app.clips == 10
 }
 
+test "what an AI answers under a note is told, stands there, and can be answered" {
+    let p = open_with(sample().replace("\"isMain\":true,", "\"isMain\":true,\"bookmarks\":[{\"id\":\"n1\",\"time\":600000,\"note\":\"Too long?\",\"author\":\"user\"}],"))
+    p.press(mark("n1"))
+    assert p.field("answer").is_none()
+    let _ = p.host("{\"v\":1,\"do\":\"review.answer\",\"note\":\"n1\",\"text\":\"I made it shorter.\"}")
+    assert p.app.lay_out().note == "AI: I made it shorter."
+    let lines: Vec<str> = [x.label.clone() for x in p.app.lay_out().details if x.side == "reply"]
+    assert std.text.join(lines, "|") == "AI: I made it shorter."
+    // The words go with the end of typing, and not a letter at a time.
+    assert p.type_in("answer", "Still ") && p.type_in("answer", "too long")
+    assert p.app.scene().notes[0].replies.len() == 1
+    p.tell("{\"kind\":\"done\",\"key\":\"answer\"}")
+    let replies = p.app.scene().notes[0].replies.clone()
+    assert replies.len() == 2 && replies[1].text == "Still too long" && replies[1].author == "user" && p.field("answer") == .Some("")
+    p.tell("{\"kind\":\"done\",\"key\":\"answer\"}")
+    assert p.app.scene().notes[0].replies.len() == 2
+    p.tool("undo")
+    assert p.app.scene().notes[0].replies.len() == 1
+}
+
 test "a note is marked as done, and open again" {
     let p = open()
     p.seek(5000)

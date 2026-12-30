@@ -7,11 +7,42 @@ struct HeldNote { id: str, x: f32, from: i64, length: Option<i64> = .None, chang
 
 /// The key under which the page sends a box that was drawn for the selected note.
 const NOTE_BOX: str = "note box"
+/// The field for the person's answer under the selected note.
+const ANSWER: str = "answer"
 /// How long a span is that nobody gave an end.
 const NOTE_SPAN: i64 = 2 * SECOND
 
 /// The selected note. Notes go by their `key`, which an old one without an id has as well.
 pub fn Editor.picked_note(s: Editor) -> Option<view project.Note> { s.scene().note(s.noted ?? return .None) }
+
+/// Whether the last word under a note is an AI's, and it is still open: the person has something to read.
+priv fn is_answered(n: project.Note) -> bool { !n.resolved && !n.replies.is_empty() && n.replies[n.replies.len() - 1].author == "agent" }
+
+/// How many answers of an AI there are in the project, and the newest of them.
+fn Editor.agent_answers(s: Editor) -> (u64, str) {
+    let count: u64 = 0
+    let last = ""
+    let newest = ""
+    for scene in s.work.project.scenes {
+        for n in scene.notes {
+            for r in n.replies {
+                if r.author != "agent" { continue }
+                count += 1
+                if r.created_at >= newest { newest = "${r.created_at}"; last = "${r.text}" }
+            }
+        }
+    }
+    (count, last)
+}
+
+/// Sends what the person typed under the selected note.
+fn Editor.send_answer(mut s: Editor) {
+    let text = std.mem.take(mut s.answering)
+    let id = s.noted.clone() ?? return
+    if text.trim().is_empty() { return }
+    let now = s.given("review.answer")
+    let _ = s.make("\"do\":\"review.answer\",\"scene\":${std.json.encode(s.scene().id)},\"note\":${std.json.encode(id)},\"person\":true,\"text\":${std.json.encode(text)}${now},\"mode\":\"forced\"", "") catch { no => { s.note = no.why.clone(); return } }
+}
 
 /// The marks lie over the ruler and take the presses there. Each has a line under it as long as its span.
 fn draw_notes(s: Editor, w: f32, mut v: ui.View<Msg>) {
@@ -39,7 +70,12 @@ priv fn draw_note(s: Editor, n: project.Note, id: str, w: f32, mut v: ui.View<Ms
             v.col("mark", ui.Box { w: px(th.note_w), h: .Fill, justify: .End }) { mut v =>
                 v.on_click(.PickNote(id.clone()))
                 v.describe(if picked { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-                tell(mut v, "Note ${one_line(n.text ?? "")}, ${clock_text(n.time.ticks)}${if n.resolved { ", done" } else { "" }}", th.note_w)
+                tell(mut v, "Note ${one_line(n.text ?? "")}, ${clock_text(n.time.ticks)}${if n.resolved { ", done" } else if is_answered(n) { ", answered" } else { "" }}", th.note_w)
+                // As the dot of an i: there is an answer to read.
+                if is_answered(n) {
+                    v.rect("answered", ui.Box { h: px(th.note_line * 2.0), style: v.style(ui.Style { bg: .Some(color), radius: 2.0 }) })
+                    v.spacer("under", .Fill, px(2.0))
+                }
                 v.rect("sign", ui.Box { h: px(th.note_h), style: v.style(ui.Style { bg: .Some(color), radius: 2.0 }) })
             }
             v.on_input({ move e => note_input(s, id, move e) })
@@ -88,6 +124,7 @@ priv fn hold_note(s: Editor, id: str, end: bool, move e: ui.InputEvent) -> ui.Re
 fn Editor.pick_note(mut s: Editor, id: str) {
     s.picked.clear()
     s.renaming = .None
+    if s.noted != .Some(id.clone()) { s.answering = "" }
     s.noted = .Some(id.clone())
 }
 

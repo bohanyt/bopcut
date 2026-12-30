@@ -31,6 +31,14 @@ priv fn call_text(data: [u8], key: str) -> str {
     text_at(n, key)
 }
 
+/// So much of an AI's answer that it can be read in passing.
+priv fn short_line(text: str) -> str {
+    let words = std.text.split_whitespace(text)
+    if words.len() <= 24 { return std.text.join(words, " ") }
+    words.truncate(24)
+    "${std.text.join(words, " ")}..."
+}
+
 /// An answer without what follows its first line.
 fn first_line(answer: str) -> str {
     let data = std.bytes.of_str(answer)
@@ -137,7 +145,10 @@ pub fn Editor.host_call(mut s: Editor, data: [u8]) -> u64 {
         s.host_open(data)
         s.lay()
     } else {
+        let (had, _) = s.agent_answers()
         s.ask(data)
+        let (count, last) = s.agent_answers()
+        if count > had { s.note = s.fill("AI: {1}", short_line(last)) }
         if name != "state" && name != "save" && name != "history" { s.heard() }
     }
     if s.reply is .Some(own) { own.len() } else { s.session.answer_len() }

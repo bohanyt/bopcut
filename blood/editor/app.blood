@@ -59,6 +59,8 @@ pub enum Msg {
     NoteTo(f32)
     DropNote, LeaveNote
     WriteNote(str)
+    /// The person's answer under the selected note, as it is typed.
+    TypeAnswer(str)
     /// The dialog: its text as it is typed, its button, and closing it without doing anything.
     DialogText(str)
     DialogDone, DialogClose
@@ -197,6 +199,8 @@ pub struct Editor {
     pub snap: Option<i64> = .None
     /// The selected note. Only clips or a note are selected.
     noted: Option<str> = .None
+    /// The answer that is typed under it, before it is sent.
+    answering: str = ""
     held_note: Option<HeldNote> = .None
     /// The text that is being typed.
     renaming: Option<Typed> = .None
@@ -352,7 +356,7 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Press { .. } => {}
         .Typed { .. } => {}
         // The kept text shows again, without the spaces at its ends.
-        .Done { .. } => s.renaming = .None
+        .Done { key } => if key == ANSWER { s.send_answer() } else { s.renaming = .None }
         .Media { list } => {
             for m in list { s.files.insert(m.id.clone(), m.clone()) }
             s.stale = true
@@ -501,6 +505,7 @@ impl ui.App<Msg> for Editor {
             .DropNote => s.drop_note()
             .LeaveNote => s.leave_note()
             .WriteNote(text) => s.write_note(text)
+            .TypeAnswer(text) => s.answering = text.clone()
             .ResolveNote => s.resolve_note()
             .SpanNote => s.span_note()
             .BoxNote => s.box_note()
