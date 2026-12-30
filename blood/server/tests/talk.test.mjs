@@ -77,8 +77,11 @@ test("the steps of the guide `talk` run as they stand, and cameras, microphones 
 	const ops = operationsIn(loadGuides().get("talk").text).flatMap((op) => {
 		if (op.do === "new") return [op, ...names.map((path) => ({ do: "media.add", path }))];
 		if (op.do === "media.words") return Object.entries(SAID).map(([media, lines]) => ({ ...op, media, words: wordsOf(lines) }));
+		if (op.do === "text.caption") return [op, { ...op, media: "mic-b", color: "#ffb347" }];
 		return [op];
 	});
+	// A cut in another shape beside it has all of it as well.
+	ops.push({ do: "scenes.new", name: "Wide", size: "16:9" });
 	assert.ok(ops.length >= 18, `${ops.length} operations`);
 	const got = await agents.tool("do", { ops });
 	assert.equal(got.ok, true, got.text ?? got.why);
@@ -110,6 +113,13 @@ test("the steps of the guide `talk` run as they stand, and cameras, microphones 
 		const end = main.at(-1).startTime + main.at(-1).duration;
 		// Before the first word 1 s, and 2.5, 3 and 7.5 s without a word are gone, but for the breath that stays.
 		assert.ok(end / SECOND < 60 - 12 && end / SECOND > 60 - 14.5, `${end / SECOND} s long: ${JSON.stringify(main.map((clip) => [clip.startTime / SECOND, clip.duration / SECOND, clip.trimStart / SECOND]))}`);
+		// Both in the picture at first, each at the second that the cameras below are at.
+		const two = scene.tracks.overlay.flatMap((track) => track.elements).filter((clip) => /^cam-[ab]$/.test(clip.mediaId ?? ""));
+		for (const at of [0.25, 2, 4]) {
+			const both = two.filter((clip) => isAt(clip, at));
+			assert.deepEqual(both.map((clip) => clip.mediaId).toSorted(), ["cam-a", "cam-b"], `two at ${at}`);
+			for (const clip of both) assert.ok(clip.params.muted === true && Math.abs(playedAt(clip, at) - playedAt(main.find((one) => isAt(one, at)), at)) < 0.001, `${clip.mediaId} at ${at}`);
+		}
 		let looked = 0;
 		for (let at = 0.25; at < end / SECOND; at += 0.5) {
 			const shown = main.find((clip) => isAt(clip, at));

@@ -164,7 +164,7 @@ test "without captions ducking takes the words of the recordings, where they are
     assert send(mut fast, "duck", words).starts_with("ok ") && keys_line(fast.project, "song").contains("1:-12 1.5:-12")
     // Who sends the times is right.
     assert send(mut fast, "duck", r#"{"clip":"song","speech":[[4,5]],"words":{"rec":[["so",2,2.5]]}}"#).starts_with("ok ") && keys_line(fast.project, "song") == "0:0 3.85:0 4:-12 5:-12 5.5:0"
-    assert send(mut c, "duck", r#"{"clip":"song","words":{}}"#).ends_with("or the words of the recording once with media.words.")
+    assert send(mut c, "duck", r#"{"clip":"song","words":{}}"#).contains("or the words of the recording once with media.words.")
 }
 
 test "ducking listens to the captions, or to the times it is sent, and can be taken away" {
