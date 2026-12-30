@@ -21,7 +21,7 @@
 
 import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
-import { readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname } from "node:path";
 import { buildingModel } from "./buildings.js";
 import { below, Files } from "./files.js";
@@ -55,6 +55,7 @@ import { SOURCES, Sounds } from "./sounds.js";
 import { renamed, Templates } from "./templates.js";
 import { loadWants } from "./wants.js";
 import { fetchPicture } from "./web-picture.js";
+import { LARGEST_LOTTIE, lottieFacts } from "../web/sources/lottie-facts.js";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 const SHAPES = { tall: [1080, 1920], wide: [1920, 1080], square: [1080, 1080] };
@@ -125,7 +126,7 @@ const HELD = Symbol("held");
  * What is brought in as one kind and kept as another. A GIF as a video has a length, so it can be trimmed and played
  * slower. A phone's photo becomes a JPEG, which every browser shows. A photo with real light becomes the picture a 3D
  * scene reads it from. A building saved in Minecraft becomes a
- * model, of all of it or of one place in it. `make` answers what an agent should hear of it, as lines, or null when the
+ * model, of all of it or of one place in it. A Lottie animation saved as `.json` gets the ending that says so. `make` answers what an agent should hear of it, as lines, or null when the
  * file stays what it is; `of` are the fields of the operation it depends on.
  */
 const OTHERS = {
@@ -137,6 +138,7 @@ const OTHERS = {
 		make: (_, from, to) => pictureOf(from, hdrPicture(from, to)),
 	},
 	heic: { is: "heic", ending: /\.hei[cf]$/i, becomes: ".jpg", make: ({ wait }, from, to) => pictureOf(from, wait((how) => heicPicture(from, to, how))) },
+	lottie: { is: "lottie", ending: /\.json$/i, becomes: ".lottie", make: async (_, from, to) => ((await stat(from)).size <= LARGEST_LOTTIE && (await lottieFacts(await readFile(from))) ? (await copyFile(from, to), []) : null) },
 	building: {
 		is: "building",
 		ending: /\.(litematic|schem|schematic|nbt)$/i,
@@ -176,7 +178,7 @@ function templateIn({ template, key }) {
 	const named = typeof template === "string" ? template : /^(?:forget-)?template:(.+)$/s.exec(typeof key === "string" ? key : "")?.[1];
 	return named?.includes(":") ? named : null;
 }
-const PICTURE = /\.(png|jpe?g|webp|gif|bmp|avif|hei[cf]|svg)$/i;
+const PICTURE = /\.(png|jpe?g|webp|gif|bmp|avif|hei[cf]|svg|lottie)$/i;
 
 /**
  * Which steps an edit is that waits for the person, of all an agent did (`done`): those of the same call as its note

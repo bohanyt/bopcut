@@ -1,6 +1,8 @@
-// Still pictures, pictures that move by themselves (GIF, animated WebP and PNG) and stickers, as sources of the
+// Still pictures, pictures that move by themselves (GIF, animated WebP and PNG, Lottie) and stickers, as sources of the
 // drawer. A file is fetched once and kept by its address; while it is on its way the answer is nothing, and
 // `changed` is called when it has come, so that the frame is drawn again.
+
+import { LARGEST_SIDE, openLottie } from "./lottie.js";
 
 /** No side of a picture is kept larger than this: larger ones are made smaller once. */
 const MOST = 4096;
@@ -8,6 +10,10 @@ const MOST = 4096;
 const KEPT_BYTES = 192 * 1024 * 1024;
 /** All pictures together are kept decoded up to this many bytes, when nothing else is said; then those go that were not seen for longest. */
 const ALL_BYTES = 384 * 1024 * 1024;
+/** What one Lottie animation is counted as. How much memory it has is not told. */
+const LOTTIE_BYTES = 8 * 1024 * 1024;
+/** An animation that grows is drawn again at steps of this. */
+const LADDER = Math.SQRT2;
 /** A frame that names no time of its own is shown this long, as browsers do. */
 const USUAL = 0.1;
 /** Kinds of file that can move. */
@@ -39,6 +45,7 @@ export class Pictures {
 	#changed;
 	#of = new Map();
 	#waits = new Set();
+	#own = new WeakMap();
 	#pass = 0;
 	#most;
 	/** Bytes of all pictures that are decoded. */
@@ -73,13 +80,14 @@ export class Pictures {
 
 	/**
 	 * The picture `name` of `kind`. `seconds` is the clock of one that moves by itself, or null: its first frame.
-	 * Nothing while it is not there. `exact`: nothing also while the frame of that moment is not decoded.
+	 * Nothing while it is not there. `exact`: nothing also while the frame of that moment is not decoded. `layer` is the
+	 * one that shows it and `scale` how many pixels a point of the frame has: an animation is drawn as large as that.
 	 */
-	source(kind, name, seconds = null, exact = false) {
+	source(kind, name, seconds = null, exact = false, layer = null, scale = 1) {
 		const key = `${kind}:${name}`;
 		let entry = this.#of.get(key);
 		if (!entry) {
-			entry = { key, name, state: "coming", still: null, moving: null, bytes: 0, pass: 0, isGone: false, source: { image: null, slot: null, version: 0 } };
+			entry = { key, name, state: "coming", still: null, moving: null, lottie: null, bytes: 0, pass: 0, isGone: false, source: { image: null, slot: null, version: 0 } };
 			entry.source.slot = entry;
 			this.#of.set(key, entry);
 			this.#wait(this.#load(entry, kind, name));
@@ -87,6 +95,7 @@ export class Pictures {
 		entry.pass = this.#pass;
 		if (entry.state === "still") return entry.source;
 		if (entry.state === "moving") return this.#moving(entry, seconds ?? 0, exact);
+		if (entry.state === "lottie") return this.#drawn(entry, seconds ?? 0, layer, scale);
 		return null;
 	}
 
@@ -133,9 +142,13 @@ export class Pictures {
 			if (bytes[0] === 0x67 && bytes[1] === 0x6c && bytes[2] === 0x54 && bytes[3] === 0x46) throw Error("it is a 3D model, and the list of files does not say so");
 			if (entry.isGone) return;
 			const type = typeOf(bytes, address) || response.headers.get("content-type") || "";
+			const lottie = await openLottie(bytes);
 			const blob = new Blob([bytes], { type });
 			const moving = CAN_MOVE.test(type) ? await this.#opened(blob, type) : null;
-			if (moving) {
+			if (lottie) {
+				entry.lottie = lottie;
+				entry.state = "lottie";
+			} else if (moving) {
 				entry.moving = moving;
 				entry.state = "moving";
 			} else {
@@ -152,9 +165,36 @@ export class Pictures {
 		}
 		// Closed or forgotten while it was on its way: nobody holds it any more.
 		if (entry.isGone) return this.#let(entry);
-		entry.bytes = entry.still ? entry.still.width * entry.still.height * 4 : (entry.moving?.bytes ?? 0);
+		entry.bytes = entry.still ? entry.still.width * entry.still.height * 4 : (entry.moving?.bytes ?? (entry.lottie ? LOTTIE_BYTES : 0));
 		this.bytes += entry.bytes;
 		this.#changed();
+	}
+
+	/** An animation at a moment. Each layer has its own picture: two can show one file at two moments. */
+	#drawn(entry, seconds, layer, scale) {
+		const { lottie } = entry;
+		const whose = layer ?? entry;
+		let one = this.#own.get(whose);
+		if (one?.of !== lottie) {
+			one = { of: lottie, key: "", source: { image: null, slot: null, version: one?.source.version ?? 0, size: [1, 1] } };
+			one.source.slot = one;
+			this.#own.set(whose, one);
+		}
+		const [w, h] = [layer?.width ?? lottie.width, layer?.height ?? lottie.height];
+		const shown = scale * Math.max(Math.abs(layer?.look?.scaleX ?? 1), Math.abs(layer?.look?.scaleY ?? 1), 0.05);
+		const sharp = Math.min(LADDER ** Math.ceil(Math.log(shown) / Math.log(LADDER) - 1e-9), LARGEST_SIDE / w, LARGEST_SIDE / h);
+		const [wide, high] = [Math.max(1, Math.round(w * sharp)), Math.max(1, Math.round(h * sharp))];
+		const key = `${seconds}|${wide}|${high}|${w}|${h}`;
+		if (one.key === key) return one.source;
+		one.key = key;
+		const image = (one.source.image ??= new OffscreenCanvas(wide, high));
+		image.width = wide;
+		image.height = high;
+		image.getContext("2d").drawImage(lottie.draw(seconds, wide, high), 0, 0);
+		one.source.version++;
+		one.source.size[0] = w;
+		one.source.size[1] = h;
+		return one.source;
 	}
 
 	/** A moving picture, opened: the times of its frames, and the frames themselves when they are few. */
@@ -263,6 +303,7 @@ export class Pictures {
 			entry.moving.one?.close();
 			entry.moving.decoder?.close();
 		}
+		entry.lottie?.close();
 	}
 }
 

@@ -10,6 +10,7 @@ Plain modules, no build step. A page needs `show.js` only.
 | `text.js`, `graphics.js`, `moving.js` | texts, shapes, hit effects and marks drawn by hand, painted when they change |
 | `emoji.js` | stickers without a file: emoji and plain shapes |
 | `pictures.js`, `video.js` | pictures, moving pictures, stickers with a file; frames of videos by time |
+| `lottie.js`, `lottie-facts.js` | a Lottie animation at a moment, as sharp as it is shown (its player loads with the first one); what one is, from its bytes |
 | `sound.js` | `Mix`: the sounds, played or mixed without a loudspeaker, through the effects of `web/sound` |
 | `files.js` | reads a file in parts, all of them from one version of it |
 | `export.js` | `exportFilm`: pictures and a mix as an MP4 or a WebM |

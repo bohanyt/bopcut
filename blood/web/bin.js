@@ -6,14 +6,14 @@ import { media, SECOND } from "./media.js";
 import { bringPicture, openLinks } from "./links.js";
 import { isPicture } from "./drop-parse.js";
 import { openModel } from "./model-view.js";
-import { FOR_SERVER } from "./open-file.js";
+import { FOR_SERVER, lottieOf } from "./open-file.js";
 import { cannotOpen, isProjectFile, isShared, openProjectFile, takeIn } from "./projects.js";
 import { isSubtitles, SUBTITLES, takeSubtitles } from "./subtitle-file.js";
 import { findAgain } from "./again.js";
 import { openTrimmer } from "./trimmer.js";
 import { say } from "./words.js";
 
-const TYPES = ["video/*", "audio/*", "image/*", ".cube", ".glb", ".ttf", ".otf", ".woff", ".woff2", ".json", ".bopcut"];
+const TYPES = ["video/*", "audio/*", "image/*", ".cube", ".glb", ".ttf", ".otf", ".woff", ".woff2", ".lottie", ".json", ".bopcut"];
 /** What stands on the tile of a file that has no length. */
 const CORNERS = { image: "", lut: "LUT", model: "3D", font: "FONT" };
 
@@ -117,7 +117,8 @@ function chooseFiles() {
 
 /** Takes files into the bin, and opens a project file. */
 export async function bringIn(files) {
-	for (const file of files) {
+	for (const one of files) {
+		const file = (await lottieOf(one)) ?? one;
 		if (isProjectFile(file)) {
 			await openProjectFile(file);
 			continue;

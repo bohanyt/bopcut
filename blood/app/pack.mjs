@@ -44,7 +44,7 @@ const { imports, used } = takePackages({ web: join(program, "web"), packages: as
 for (const { pack, version, licence } of used) {
 	// With this the server finds the same files by the same name.
 	put(join(asked.packages, pack, "package.json"), join(program, "node_modules", pack, "package.json"));
-	put(licence, join(notices, `${pack}-${version}-LICENSE.txt`));
+	put(licence, join(notices, `${pack.replace("/", "-")}-${version}-LICENSE.txt`));
 }
 const page = join(program, "web", "index.html");
 writeFileSync(page, withImports(readFileSync(page, "utf8"), Object.fromEntries(Object.entries(imports).map(([name, file]) => [name, `../node_modules/${file}`]))));

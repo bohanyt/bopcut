@@ -12,7 +12,7 @@ priv const DEVICES: [str; 22] = [
     "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
 ]
 
-priv const IMAGES: [str; 9] = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "heic", "svg"]
+priv const IMAGES: [str; 10] = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "heic", "svg", "lottie"]
 priv const SOUNDS: [str; 8] = ["mp3", "wav", "m4a", "aac", "ogg", "opus", "flac", "aiff"]
 
 /// The parts of a name between its points, without the empty ones at the end: "a.b.." gives a and b.

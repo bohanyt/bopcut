@@ -2,8 +2,9 @@
 	"name": "blood-sources",
 	"private": true,
 	"type": "module",
-	"description": "What the player of the new editor shows and plays. The one package it asks for is pinned here; pages resolve the name with an import map.",
+	"description": "What the player of the new editor shows and plays. The packages it asks for are pinned here; pages resolve the names with an import map.",
 	"dependencies": {
+		"@lottiefiles/dotlottie-web": "0.83.2",
 		"mediabunny": "1.41.0"
 	}
 }

@@ -4,7 +4,7 @@ import { ready, send } from "./bridge.js";
 import { bringIn, newDrop, placeFile, takeTicket } from "./bin.js";
 import { draggedIn, holdsFiles } from "./drop-parse.js";
 import { bringPicture, openLinks } from "./links.js";
-import { isForServer, isTable } from "./open-file.js";
+import { isForServer, isTable, lottieOf } from "./open-file.js";
 import { TILE } from "./panel.js";
 import { positionIn } from "./pointer.js";
 import { swapFor } from "./swap.js";
@@ -60,7 +60,7 @@ export function acceptDrops(surface) {
 		const subtitles = files.filter(isSubtitles);
 		const others = files.filter((file) => !projects.includes(file) && !subtitles.includes(file));
 		if (subtitles.length) bringIn(subtitles);
-		for (const file of projects) openProjectFile(file);
+		for (const file of projects) lottieOf(file).then((picture) => (picture ? take(picture, x, y, 0) : openProjectFile(file)));
 		// One file goes where it was dropped.
 		const drop = others.length > 1 ? newDrop() : 0;
 		for (const file of others) take(file, x, y, drop);

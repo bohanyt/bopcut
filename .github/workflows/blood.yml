@@ -71,6 +71,10 @@ jobs:
           cp "$three/LICENSE" web/vendor/three/
           cp "$three"/build/three.module.js "$three"/build/three.core.js web/vendor/three/build/
           cp -r "$three/examples/jsm" web/vendor/three/examples/
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/reader" "@lottiefiles/dotlottie-web@$(node -p 'JSON.parse(fs.readFileSync("web/sources/package.json", "utf8")).dependencies["@lottiefiles/dotlottie-web"]')"
+          lottie="$RUNNER_TEMP/reader/node_modules/@lottiefiles/dotlottie-web"
+          mkdir -p web/vendor/dotlottie
+          cp "$lottie/LICENSE" "$lottie/dist/index.js" "$lottie/dist/dotlottie-player.wasm" web/vendor/dotlottie/
 
       # The folder of the editor without its server, as it goes on a website. Nothing is published here.
       - name: Pack the page for a website
@@ -188,7 +192,7 @@ jobs:
           - part: server
             subjects: film cameras hearing models parts motions phone-film
           - part: daily
-            subjects: daily-film stills
+            subjects: daily-film stills lottie
           - part: soundwork
             subjects: soundwork dropped stored heard-words
           - part: upright

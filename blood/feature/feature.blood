@@ -172,3 +172,13 @@ pub fn purpose_of(p: project.Project) -> str {
     if p.data.text("scenes.purpose") is .Some(said) { return if said == "none" { "" } else { said.clone() } }
     if p.metadata.mode is .Some(said) { said.clone() } else { "" }
 }
+
+/// The same as a line for a model, empty when nobody said it.
+pub fn purpose_told(p: project.Project) -> str {
+    match purpose_of(p) {
+        "editing" => "for: the person has footage and wants finished videos of it soon",
+        "creating" => "for: a video from a script. The story comes first; you draft the pictures, the person edits them",
+        "generating" => "for: a video from a script, told with pictures that are made for it",
+        _ => "",
+    }
+}

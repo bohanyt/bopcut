@@ -18,7 +18,7 @@ const PLACES = /^project\/(project\.json|kept\/[a-z][a-z0-9]*\.json|words\/[\p{L
 const ENDINGS = {
 	video: { mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm", mkv: "video/x-matroska", avi: "", mts: "", m2ts: "", mpg: "", mpeg: "", ogv: "video/ogg", wmv: "", flv: "", "3gp": "video/3gpp" },
 	audio: { mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", ogg: "audio/ogg", opus: "audio/ogg", flac: "audio/flac", wma: "", aif: "", aiff: "" },
-	image: { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", bmp: "image/bmp", avif: "image/avif", svg: "image/svg+xml", heic: "image/heic", heif: "image/heif", hdr: "" },
+	image: { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", bmp: "image/bmp", avif: "image/avif", svg: "image/svg+xml", heic: "image/heic", heif: "image/heif", hdr: "", lottie: "application/zip" },
 	model: { glb: "model/gltf-binary", litematic: "", schem: "", schematic: "", nbt: "" },
 	lut: { cube: "" },
 	font: { ttf: "font/ttf", otf: "font/otf", woff: "font/woff", woff2: "font/woff2" },

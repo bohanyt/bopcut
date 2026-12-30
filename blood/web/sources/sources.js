@@ -112,9 +112,9 @@ export class Sources {
 			case "video":
 				return this.#whole(read, this.#frame(read.clip, read, read.width !== null && !isCutInTime(read)));
 			case "image":
-				return this.#whole(read, this.pictures.source("media", read.name, read.seconds, this.#exact));
+				return this.#whole(read, this.pictures.source("media", read.name, read.seconds, this.#exact, read, this.scale));
 			case "sticker":
-				return this.emoji.draws(read.name) ? this.emoji.source(read, this.scale) : this.pictures.source("sticker", read.name, read.seconds, this.#exact);
+				return this.emoji.draws(read.name) ? this.emoji.source(read, this.scale) : this.pictures.source("sticker", read.name, read.seconds, this.#exact, read, this.scale);
 			case "graphic":
 				return this.graphics.source(read, frame, this.scale);
 			default:

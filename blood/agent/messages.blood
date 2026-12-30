@@ -181,12 +181,7 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
     let height = if s.canvas is .Some(size) { size.height } else { p.settings.canvas.height }
     let ripple = if p.settings.ripples_main { ", gaps on main close" } else { "" }
     let lines: Vec<str> = ["scene ${s.id}: ${num(width)} x ${num(height)}, ${sec(s.duration())} s${ripple}"]
-    let aim: str = match feature.purpose_of(p) {
-        "editing" => "for: the person has footage and wants finished videos of it soon",
-        "creating" => "for: a video from a script. The story comes first; you draft the pictures, the person edits them",
-        "generating" => "for: a video from a script, told with pictures that are made for it",
-        _ => "",
-    }
+    let aim = feature.purpose_told(p)
     if !aim.is_empty() { lines.push(aim) }
     let shapes = shapes_of(ask)
     let count: u64 = 0

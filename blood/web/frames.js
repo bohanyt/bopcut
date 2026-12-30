@@ -1,4 +1,6 @@
 // Gets single frames out of videos and pictures, with one hidden video at a time.
+import { middleOf } from "./sources/lottie.js";
+
 const LOAD_TIMEOUT = 8000;
 /** How long to wait for a frame that may never be announced, because it is on the screen already. */
 const FRAME_TIMEOUT = 300;
@@ -50,10 +52,12 @@ function release() {
 
 async function openPicture(url) {
 	const response = await fetch(url);
-	const picture = createImageBitmap(await response.blob());
-	return picture.catch(() => {
+	const blob = await response.blob();
+	try {
+		return (await middleOf(blob)) ?? (await createImageBitmap(blob));
+	} catch {
 		throw Error("the browser can’t read it");
-	});
+	}
 }
 
 export async function openVideo(url) {

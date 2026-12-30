@@ -1,6 +1,7 @@
 // Looks into a picture, video, sound or table of colors the user dropped.
 import { fontIn, isFont } from "./font-names.js";
 import { lengthOf, openVideo } from "./frames.js";
+import { LARGEST_LOTTIE, lottieFacts } from "./sources/lottie-facts.js";
 
 /** A picture stays on the timeline this long, in seconds. */
 export const PICTURE = 3;
@@ -12,6 +13,14 @@ export const isTable = (file) => /\.cube$/i.test(file.name);
 export const FOR_SERVER = [".ttf", ".otf", ".woff", ".woff2", ".hdr", ".glb", ".heic", ".litematic", ".schem", ".schematic", ".nbt"];
 export const isForServer = (file) => FOR_SERVER.some((ending) => file.name.toLowerCase().endsWith(ending));
 
+const lottieIn = async (file) => (file.size > LARGEST_LOTTIE ? null : lottieFacts(new Uint8Array(await file.arrayBuffer())));
+
+/** A Lottie animation is often saved as `.json`, as projects are. Answers it under an ending of its own, or null when it is none. */
+export async function lottieOf(file) {
+	if (!/\.json$/i.test(file.name) || !(await lottieIn(file))) return null;
+	return new File([file], file.name.replace(/\.json$/i, ".lottie"), { lastModified: file.lastModified });
+}
+
 /** Answers what `media.add` needs, or throws an Error whose text the user may read. */
 export async function openFile(file) {
 	const kind = file.type.split("/")[0];
@@ -21,6 +30,11 @@ export async function openFile(file) {
 	}
 	if (isFont(file)) return { id: crypto.randomUUID(), name: file.name, what: "font", font: await fontIn(file), url: URL.createObjectURL(file) };
 	if (/\.glb$/i.test(file.name)) return { id: crypto.randomUUID(), name: file.name, what: "model", url: URL.createObjectURL(file) };
+	if (/\.lottie$/i.test(file.name)) {
+		const facts = await lottieIn(file);
+		if (!facts) throw Error("it is no Lottie animation that can be read");
+		return { id: crypto.randomUUID(), name: file.name, what: "image", seconds: PICTURE, url: URL.createObjectURL(file), width: facts.width, height: facts.height };
+	}
 	if (!["image", "video", "audio"].includes(kind))
 		throw Error("this kind of file is not supported");
 	const url = URL.createObjectURL(file);

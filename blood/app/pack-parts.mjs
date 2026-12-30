@@ -18,6 +18,10 @@ export const isLoaded = (path) => statSync(path).isDirectory() ? !["tests", "nod
 const FROM = /(?:\bfrom\s*|\bimport\s*\(?\s*)["']([^"']+)["']/g;
 /** A file with all of a package in one is one request instead of many. */
 const WHOLE = { mediabunny: "dist/bundles/mediabunny.mjs" };
+/** What a package fetches from beside its script. */
+const BESIDE = { "@lottiefiles/dotlottie-web": ["dist/dotlottie-player.wasm"] };
+/** The package that a name asks for: `three` of `three/addons/x.js`, `@who/what` of `@who/what/x.js`. */
+const packOf = (name) => name.split("/").slice(0, name.startsWith("@") ? 2 : 1).join("/");
 
 /**
  * Copies the packages that the scripts in the folder `web` ask for by name out of `packages` into `to`. Answers
@@ -35,7 +39,7 @@ export function takePackages({ web, packages, to }) {
 		for (const one of readdirSync(folder, { withFileTypes: true })) {
 			const path = join(folder, one.name);
 			if (one.isDirectory()) look(path);
-			else if (one.name.endsWith(".js")) for (const [, name] of readFileSync(path, "utf8").matchAll(FROM)) if (pinned.has(name.split("/")[0])) wanted.add(name);
+			else if (one.name.endsWith(".js")) for (const [, name] of readFileSync(path, "utf8").matchAll(FROM)) if (pinned.has(packOf(name))) wanted.add(name);
 		}
 	};
 	look(web);
@@ -48,7 +52,7 @@ export function takePackages({ web, packages, to }) {
 	const imports = {};
 	const used = new Map();
 	for (const name of [...wanted].sort()) {
-		const pack = name.split("/")[0];
+		const pack = packOf(name);
 		const about = JSON.parse(readFileSync(join(packages, pack, "package.json"), "utf8"));
 		const inside = `.${name.slice(pack.length)}`;
 		const entry = (inside === "." && WHOLE[pack]) || (entryOf(about.exports, inside) ?? (inside === "." ? (about.module ?? about.main) : inside));
@@ -56,6 +60,7 @@ export function takePackages({ web, packages, to }) {
 		if (!existsSync(file)) throw Error(`The page asks for "${name}", and there is no ${entry} in ${pack}`);
 		imports[name] = relative(packages, file).replaceAll("\\", "/");
 		reach(file);
+		for (const one of BESIDE[pack] ?? []) put(join(packages, pack, one), join(to, pack, one));
 		const licence = ["LICENSE", "LICENSE.md"].map((name) => join(packages, pack, name)).find((path) => existsSync(path));
 		if (!licence) throw Error(`${pack} has no licence with it`);
 		used.set(pack, { pack, version: about.version, licence });
