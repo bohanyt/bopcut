@@ -128,12 +128,12 @@ A person in front of a green screen, over other pictures. In this order, with yo
 7. {"do":"text.title","text":"MY REVIEW","start":0,"duration":3}
 8. check.
 == shorts
-Several shorts out of one long recording, each a cut of its own in one project. In this order, with your names and times:
+Several shorts out of one long recording, each a cut of its own. In this order, with your names and times:
 1. {"do":"new","name":"Talk","shape":"tall"} and media.add for the file.
-2. What is said in them, in seconds of the file: {"do":"media.words","media":"talk","words":[["why",61.2,61.5],["fear",61.5,62],["my",245.2,245.4],["first",245.4,245.8]]} Nobody wrote it down: {"do":"text.hear","file":"talk"} in the open editor.
-3. The first, from the start of a sentence to the end of one: {"do":"place","media":"talk","parts":[[61.2,76]],"fill":true,"id":"a"} {"do":"text.caption","media":"talk","size":6,"y":380,"spoken":"#ffd60a"} {"do":"text.title","text":"WHY FEAR IT?","start":0,"duration":2.5} {"do":"scenes.rename","scene":"Main scene","name":"Fear"}
-4. Each other one the same way: {"do":"scenes.new","name":"Money","empty":true,"open":true} {"do":"place","media":"talk","parts":[[245.2,260]],"fill":true,"id":"b"} {"do":"text.caption","media":"talk","size":6,"y":380,"spoken":"#ffd60a"} {"do":"text.title","text":"MY FIRST MONEY","start":0,"duration":2.5}
-5. Who talks is not in the middle: {"do":"place.fill","clip":"b-1","point":[0.4,0.4]}
+2. What is said in them, in its seconds: {"do":"media.words","media":"talk","words":[["why",61.2,61.5],["fear",61.5,62],["my",245.2,245.4],["first",245.4,245.8]]} Nobody wrote it down: {"do":"text.hear","file":"talk"} in the open editor.
+3. The first, from the start of a sentence to the end of one: {"do":"place","media":"talk","parts":[[61.2,76]],"fill":true,"id":"a"} {"do":"place.fill","clip":"a-1","point":[0.4,0.4]} {"do":"text.caption","media":"talk","count":1,"size":6,"y":380} {"do":"text.title","text":"WHY FEAR IT?","start":0,"duration":2.5} {"do":"scenes.rename","scene":"Main scene","name":"Fear"}
+4. Each other one the same way: {"do":"scenes.new","name":"Money","empty":true,"open":true} {"do":"place","media":"talk","parts":[[245.2,260]],"fill":true,"id":"b"} {"do":"place.fill","clip":"b-1","point":[0.4,0.4]} {"do":"text.caption","media":"talk","count":1,"size":6,"y":380} {"do":"text.title","text":"MY FIRST MONEY","start":0,"duration":2.5}
+5. "point": where who talks is, in parts of the picture. In the middle: no place.fill. "count":1 is a word at a time; 3 with "spoken":"#ffd60a" a line whose word lights up.
 6. check looks at all of them.
 == change
 A video that is there. read names its clips and tracks. Then one list of what was asked, and nothing else:

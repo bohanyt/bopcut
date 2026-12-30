@@ -115,7 +115,7 @@ const TIMES = {
 	"shapes.emoji": ["start", "end"],
 };
 /** What every clip can do, asked for under the name of a package: "text.move" is `move`. */
-const EVERY_CLIPS = /^[a-z][a-z0-9]*\.(move|trim|split|delete)$/;
+const EVERY_CLIPS = /^(?!(?:model\.move|text\.split|review\.delete|scenes\.delete)$)[a-z][a-z0-9]*\.(move|trim|split|delete)$/;
 /** Those that have a `duration` themselves: `end` in its place is worked out here, so a label stays until a clip ends. */
 const LASTS = new Set(["place", "text.title", "text.add", "text.template", "shapes.add", "shapes.emoji"]);
 /** What a message may need that is worked out by listening (hear.js) or by looking (measure.js). */
@@ -2700,6 +2700,16 @@ export class Agents {
 		return { ok: true, do: name, seq: null, got: { ...got, file }, ...(beside.length && { text: beside.join("\n") }) };
 	}
 
+	/** A clip that is not in the open cut, and is in one other: which one, and how to get there. */
+	#inAnother(seat, { scene }, why) {
+		const clip = /^There is no clip "([^"]+)"/.exec(why ?? "")?.[1];
+		if (!clip || scene !== undefined) return null;
+		const { scenes = [], currentSceneId } = JSON.parse(decoder.decode(seat.host.save().text));
+		const has = ({ id, tracks: { overlay = [], main, audio = [] } = {} }) => id !== currentSceneId && [main, ...overlay, ...audio].some((track) => track?.elements?.some((one) => one.id === clip));
+		const [there, more] = scenes.filter(has);
+		return there && !more ? `The clip "${clip}" is in "${there.name}", which is not open. Send {"do":"scenes.open","scene":"${there.id}"} before this.` : null;
+	}
+
 	/** One operation at a seat: `{ ok, do, seq, got, text }`, or `{ ok: false, do, why }`. */
 	#send(seat, project, op, inOne = null) {
 		if (!op || typeof op !== "object" || Array.isArray(op) || typeof op.do !== "string" || !op.do)
@@ -2773,6 +2783,6 @@ export class Agents {
 			const now = answer.why.slice(SAME.length).trim();
 			return { ok: true, do: name, got: { unchanged: true }, ...(now && { text: now }) };
 		}
-		return no(plainly(answer.why) ?? "The editor refused this.", { do: name, ...(op[MAY] && { may: op[MAY] }) });
+		return no(this.#inAnother(seat, fields, answer.why) ?? plainly(answer.why) ?? "The editor refused this.", { do: name, ...(op[MAY] && { may: op[MAY] }) });
 	}
 }

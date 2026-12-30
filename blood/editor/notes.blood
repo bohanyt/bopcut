@@ -23,7 +23,7 @@ fn Editor.agent_answers(s: Editor) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     for scene in s.work.project.scenes {
         for n in scene.notes {
-            for r in n.replies { if r.author == "agent" { out.push(("${n.key}/${r.id}", "${r.text}")) } }
+            for r in n.replies { if r.author == "agent" { out.push(("${scene.id}/${n.key}/${r.id}", "${r.text}")) } }
         }
     }
     out

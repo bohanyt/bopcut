@@ -305,7 +305,7 @@ for (const [topic, title, names, has] of [
 		/bg-1 image 0-6 of studio .*\| bg-2 video 6-12 of game /,
 		/me-1 video 0-6 of me .*scale 0\.8.*\| me-2 video 6-12 of me from 6 .*scale 0\.4/,
 	]],
-	["shorts", "several shorts are such a list: a cut for each, with words that light up and a title", ["talk.mp4"], [/b-1 video 0-14\.8 of talk from 245\.2 /, /"MY FIRST MONEY"/, /"my first"/]],
+	["shorts", "several shorts are such a list: a cut for each, a word at a time and a title", ["talk.mp4"], [/b-1 video 0-14\.8 of talk from 245\.2 /, /"MY FIRST MONEY"/, /"my"/, /"first"/]],
 ]) test(title, { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
 	const root = await tempRoot(t);
 	const folder = (await realpath(await mkdtemp(join(tmpdir(), `${topic}-`)))).replaceAll("\\", "/");
@@ -331,6 +331,10 @@ for (const [topic, title, names, has] of [
 	const check = await agents.tool("check");
 	assert.equal(check.problems, 0, check.text);
 	assert.equal(check.findings ?? 0, 0, check.text);
+	if (topic !== "shorts") return;
+	// The first cut is not the open one: which one has the clip is said, and how to get there.
+	const other = await agents.tool("do", { ops: [{ do: "delete", clip: "a-1" }] });
+	assert.match(other.text, /The clip "a-1" is in "Fear", which is not open\. Send \{"do":"scenes\.open","scene":"[^"]+"\} before this\./);
 });
 
 test("what people ask for on a video that is there is one list as well, and changes nothing else", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
