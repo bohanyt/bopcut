@@ -45,7 +45,7 @@ priv fn is_beep(s: project.Scene, id: str) -> bool {
 }
 
 /// Those of these clips that play at one of the moments.
-priv fn playing(s: project.Scene, ids: Vec<str>, times: Vec<(tempo.Time, tempo.Time)>) -> Vec<str> {
+priv fn heard_then(s: project.Scene, ids: Vec<str>, times: Vec<(tempo.Time, tempo.Time)>) -> Vec<str> {
     let out: Vec<str> = []
     for id in ids {
         let c = s.clip(id) ?? continue
@@ -59,7 +59,7 @@ priv fn playing(s: project.Scene, ids: Vec<str>, times: Vec<(tempo.Time, tempo.T
 priv fn under_beep(ask: std.json.DocNode, s: project.Scene, times: Vec<(tempo.Time, tempo.Time)>) -> Vec<str> fails { No } {
     if names_clips(ask) {
         let picked = pick(ask, s)?
-        let shut = playing(s, picked.stayed, times)
+        let shut = heard_then(s, picked.stayed, times)
         if !shut.is_empty() { fail no("Locked: ${some_of(shut)}. Only a person unlocks a clip or its track, and until then it is still heard there. Leave it out.") }
         return [id for id in picked.ids if !is_beep(s, id)]
     }
@@ -240,7 +240,7 @@ priv fn beep(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         v.json("send", again.done())
         return feature.says(v)
     }
-    let quiet = playing(s, whom, times)
+    let quiet = heard_then(s, whom, times)
     if quiet.is_empty() { fail no("${if whom.is_empty() { "Nothing" } else { some_of(whom) }} is not heard then. The times count on the timeline, not in the file.") }
     let there = old_beeps(s, times)
     // How loud a person made one stays.
