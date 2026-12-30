@@ -51,7 +51,7 @@ priv fn second_said(ask: std.json.DocNode, s: project.Scene, second: f64, plus: 
     let only = ""
     if file.is_empty() { if s.clip(inside) is .Some(c) && c.media() is .Some(own) { file = "${own}" } }
     if file.is_empty() && files.len() == 1 { file = files[0].clone() }
-    if !files.contains(file) { if s.clip(file) is .Some(c) && c.media() is .Some(own) { only = file.clone(); file = "${own}" } }
+    if !files.contains(file) { if s.clip(file) is .Some(c) && !c.hidden && c.media() is .Some(own) { only = file.clone(); file = "${own}" } }
     if !files.contains(file) { fail stop("A second of a recording needs its file, as {\"second\":${num(second)},\"of\":${feature.quoted(files[0])}}. Files that play here: ${std.text.join(files, ", ")}.") }
     let at = tempo.Time.seconds(second)
     let near = tempo.Time.seconds(0.001)
@@ -65,7 +65,7 @@ priv fn second_said(ask: std.json.DocNode, s: project.Scene, second: f64, plus: 
         let (from, to) = timeline.file_part(c)
         parts.push("${sec(from)} to ${sec(to)}")
         if at.add(near) < from || at > to.add(near) { continue }
-        let ends = at.add(near) >= to
+        let ends = if timeline.is_backwards(c) { at <= from.add(near) } else { at.add(near) >= to }
         let rank: u64 = if id == inside { if ends { 1 } else { 0 } } else { if ends { 3 } else { 2 } }
         if rank < best {
             best = rank
