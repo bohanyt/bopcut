@@ -361,3 +361,31 @@ test("the card of a wanted picture and a large title are clear of the captions, 
 		}
 	}
 });
+
+test("the words of a recording stay when a later message of the list fails", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	const folder = (await realpath(await mkdtemp(join(tmpdir(), "short-")))).replaceAll("\\", "/");
+	await writeFile(`${folder}/stream.mp4`, "a recording");
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe }) });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+		await rm(folder, { recursive: true, force: true });
+	});
+	const failed = await agents.tool("do", {
+		one: true,
+		ops: [
+			{ do: "new", name: "Three", shape: "tall" },
+			{ do: "media.add", path: "stream.mp4" },
+			{ do: "place", media: "stream", parts: [[60, 68], [298, 306], [697, 705]], id: "highlights" },
+			{ do: "media.words", media: "stream", words: [{ text: "wait where did he go", start: 61, end: 64 }, { text: "hahaha", start: 705.5, end: 707 }] },
+			{ do: "text.caption", media: "stream" },
+			{ do: "freeze", clip: "highlights", at: { after: "hahaha" }, duration: 2 },
+		],
+	});
+	assert.equal(failed.ok, false, failed.text);
+	const again = await agents.tool("do", { ops: [{ do: "trim", clip: "highlights-3", end: 30 }, { do: "text.caption", media: "stream", replace: true }] });
+	assert.equal(again.ok, true, again.text);
+});

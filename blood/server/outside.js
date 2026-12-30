@@ -58,7 +58,15 @@ export function put(file, text) {
 	writes += 1;
 	const beside = `${file}.${process.pid}-${writes}.new`;
 	writeFileSync(beside, text);
-	renameSync(beside, file);
+	for (let i = 0; ; i++) {
+		try {
+			return renameSync(beside, file);
+		} catch (error) {
+			// Windows lets nobody take a name that a virus scanner reads at that moment (disk.js).
+			if (process.platform !== "win32" || i === 10 || !["EPERM", "EACCES", "EBUSY"].includes(error.code)) throw error;
+			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+		}
+	}
 }
 
 /** What a list says of a template, or null when the file is none. */

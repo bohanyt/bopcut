@@ -1068,9 +1068,11 @@ export class Agents {
 					results.push(no(`The editor refused this (${ended.why}). Nothing changed. Call read, then send it again.`, { do: String(ops[0]?.do ?? "") }));
 					return false;
 				}
-				if (results.at(-1)?.ok === false) cancel();
-				else if (!ended.seq) for (const go of step.gone) go();
-				if (!ended.seq) return false;
+				// What came before a refusal stays done, in the project and beside it: the words of a file too.
+				if (!ended.seq) {
+					for (const go of step.gone) go();
+					return false;
+				}
 				const { refused, late } = await this.#answered(place);
 				if (!refused) {
 					for (const go of step.gone) go();

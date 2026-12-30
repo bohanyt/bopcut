@@ -776,27 +776,27 @@ test("newer files from a folder take the place of the old ones", TIME, async (t)
 	for (let i = 0; i < 60 && (await files.copies("renew")).length > 1; i++) await new Promise((done) => setTimeout(done, 50));
 	assert.deepEqual(await files.copies("renew"), [of("logo").path.split("/").at(-1)]);
 
-	// One step holds or it doesn't: the file that a refused one took out is there again, and so is its copy.
-	const before = JSON.stringify(bin());
+	// What came before a refusal stays done, as the answer says: the bin and the copies too.
 	await writeFile(`${at.more}/renders/in/logo.png`, "not this time");
-	for (const first of [{ do: "media.renew", path: "renders" }, { do: "media.remove", media: "logo" }]) {
-		assert.equal((await agents.tool("do", { one: true, ops: [first, { do: "media.remove", media: "nothing" }] })).results.at(-1).ok, false);
-		assert.equal(JSON.stringify(bin()), before);
-		assert.equal(await readFile(of("logo").path, "utf8"), "another picture");
-		assert.deepEqual(await files.copies("renew"), [of("logo").path.split("/").at(-1)]);
-	}
+	const stopped = await agents.tool("do", { one: true, ops: [{ do: "media.renew", path: "renders" }, { do: "media.remove", media: "nothing" }] });
+	assert.equal(stopped.ok, false);
+	assert.equal(stopped.done, 1);
+	assert.equal(await readFile(of("logo").path, "utf8"), "not this time");
+	for (let i = 0; i < 60 && (await files.copies("renew")).length > 1; i++) await new Promise((done) => setTimeout(done, 50));
+	assert.deepEqual(await files.copies("renew"), [of("logo").path.split("/").at(-1)]);
 	await writeFile(`${at.more}/renders/in/logo.png`, "another picture");
+	assert.match(await renew(), /renewed logo\.png/);
 
-	// Taken out and brought in again with its words in one step: the words are those of the new one, and a refused step leaves the old.
+	// Taken out and brought in again with its words in one step: the words are those of the new one, also when something after it is refused.
 	const again = (text, ...more) => agents.tool("do", { one: true, ops: [{ do: "media.remove", media: "note" }, { do: "media.add", path: `${at.more}/note.wav`, duration: 2 }, { do: "media.words", media: "note", words: [[text, 0, 0.5]] }, ...more] });
 	const said = () => outside.words("renew", "note").map((word) => word.text ?? word[0]);
 	await writeFile(`${at.more}/note.wav`, "sound");
 	await agents.tool("do", { ops: [{ do: "media.add", path: `${at.more}/note.wav`, duration: 2 }, { do: "media.words", media: "note", words: [["first", 0, 0.5]] }] });
 	assert.deepEqual(said(), ["first"]);
 	assert.equal((await again("second", { do: "media.remove", media: "nothing" })).ok, false);
-	assert.deepEqual(said(), ["first"]);
-	assert.ok((await again("second")).ok);
 	assert.deepEqual(said(), ["second"]);
+	assert.ok((await again("third")).ok);
+	assert.deepEqual(said(), ["third"]);
 	await agents.tool("do", { one: true, ops: [{ do: "media.remove", media: "note" }] });
 
 	// Two of one name: the folder tells which is meant, and nothing is guessed when it doesn't.
