@@ -8,6 +8,7 @@ import { isPicture } from "./drop-parse.js";
 import { openModel } from "./model-view.js";
 import { FOR_SERVER } from "./open-file.js";
 import { cannotOpen, isProjectFile, isShared, openProjectFile, takeIn } from "./projects.js";
+import { isSubtitles, SUBTITLES, takeSubtitles } from "./subtitle-file.js";
 import { findAgain } from "./tile-menu.js";
 import { openTrimmer } from "./trimmer.js";
 import { say } from "./words.js";
@@ -109,7 +110,7 @@ function chooseFiles() {
 	const input = document.createElement("input");
 	input.type = "file";
 	input.multiple = true;
-	input.accept = [...TYPES, ...(isShared() ? FOR_SERVER : [])].join();
+	input.accept = [...TYPES, ...SUBTITLES, ...(isShared() ? FOR_SERVER : [])].join();
 	input.addEventListener("change", () => bringIn([...input.files]));
 	input.click();
 }
@@ -122,7 +123,7 @@ export async function bringIn(files) {
 			continue;
 		}
 		try {
-			await takeIn(file);
+			await (isSubtitles(file) ? takeSubtitles(file) : takeIn(file));
 		} catch (error) {
 			send({ kind: "note", text: cannotOpen(file.name, error) });
 		}

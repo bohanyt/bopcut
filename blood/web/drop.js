@@ -8,6 +8,7 @@ import { isForServer, isTable } from "./open-file.js";
 import { TILE } from "./panel.js";
 import { positionIn } from "./pointer.js";
 import { cannotOpen, isProjectFile, isShared, openProjectFile, takeIn } from "./projects.js";
+import { isSubtitles } from "./subtitle-file.js";
 
 const onProjects = (event) => !!event.target.closest?.("#projects");
 /** On the timeline, or on the preview, over which the handles lie. */
@@ -55,7 +56,9 @@ export function acceptDrops(surface) {
 		if (!files.length) return;
 		// Beside the timeline and the preview they go after the end, as from the bin.
 		const [x, y] = isOn(surface, event) ? positionIn(surface, event) : [0, 0];
-		const others = files.filter((file) => !projects.includes(file));
+		const subtitles = files.filter(isSubtitles);
+		const others = files.filter((file) => !projects.includes(file) && !subtitles.includes(file));
+		if (subtitles.length) bringIn(subtitles);
 		for (const file of projects) openProjectFile(file);
 		// One file goes where it was dropped.
 		const drop = others.length > 1 ? newDrop() : 0;
