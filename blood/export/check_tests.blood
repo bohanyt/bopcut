@@ -181,7 +181,14 @@ test "a word is only cut where the recording does not go on" {
     still.content = .Image("held")
     rest.content = .Video("rec")
     rest.trim_start = at(1.0)
-    assert send_with(film(640.0, 360.0, [move first, move still, move rest], [], []), "check", "{}", r#"{"words":{"rec":[{"text":"over","start":0.8,"end":1.3}]}}"#).contains("where the clip \"rest\" starts. A picture stands still in the middle of it: take that back, and send freeze with \"at\":{\"after\":\"over\"}.")
+    let held = film(640.0, 360.0, [move first, move still, move rest], [], [])
+    assert found(held, line) == "cut-word 2 rest"
+    assert send_with(held, "check", "{}", r#"{"words":{"rec":[{"text":"over","start":0.8,"end":1.3}]}}"#).contains("where the clip \"rest\" starts. A picture stands still in the middle of it: take that back, and send {\"do\":\"freeze\",\"clip\":\"first\",\"at\":{\"after\":\"over\"}}.")
+    // The first clip can't begin earlier than the video.
+    let begins = video("begins", 0.0, 3.0)
+    begins.content = .Video("rec")
+    begins.trim_start = at(1.1)
+    assert send_with(film(640.0, 360.0, [move begins], [], []), "check", "{}", r#"{"words":{"rec":[{"text":"over","start":0.8,"end":1.3}]}}"#).contains("Send {\"do\":\"agent.trim\",\"clip\":\"begins\",\"start\":0.2} to begin after it.")
 }
 
 /// A tall film with one text of this size.

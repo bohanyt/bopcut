@@ -490,6 +490,19 @@ test("a still in the middle of a word waits for its end, unless that is meant", 
 		assert.match((await agents.tool("read")).text, new RegExp(`take video 0-${op.at} of me`));
 		assert.equal((await agents.tool("do", { ops: [{ do: "undo" }] })).ok, true);
 	}
+	// Without captions the words of the recording count, and those of the clip that is meant, not of the one before it.
+	const quiet = await agents.tool("do", { ops: [
+		{ do: "new", name: "Quiet" }, { do: "media.add", path: "me.mp4" }, { do: "media.words", media: "me", words },
+		{ do: "place", media: "me", duration: 8, id: "take" },
+		{ do: "place", media: "me", parts: [[2.9, 4.2]], start: 0, insert: true, id: "first" },
+		{ do: "freeze", clip: "take", at: 4.7, duration: 1 },
+		{ do: "place", text: "HA", start: { after: "easy", in: "take" }, duration: 1, id: "ha" },
+	] });
+	assert.equal(quiet.ok, true, quiet.text);
+	assert.match(quiet.text, /stands still from 5\.3 s on, once "easy" is said/);
+	const { text } = await agents.tool("read");
+	assert.match(text, /ha text 5\.3-6\.3 /);
+	assert.match(text, /take video 1\.3-5\.3 of me/);
 });
 
 test("the words of a song are such a list too: loops behind them, a chorus that is larger, and a title at the end", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {

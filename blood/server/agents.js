@@ -2152,7 +2152,8 @@ export class Agents {
 			const { exact, ...rest } = op;
 			timed = rest;
 			// A picture that stands still in the middle of a word cuts it, and its caption, in two.
-			const clear = exact !== true && typeof op.at === "number" && seat.message("text.when", { clear: op.at, ...(typeof op.clip === "string" && { in: op.clip }), ...(op.scene !== undefined && { scene: op.scene }) });
+			const about = { clear: op.at, ...(typeof op.clip === "string" && { in: op.clip }), ...(op.scene !== undefined && { scene: op.scene }) };
+			const clear = exact !== true && typeof op.at === "number" && seat.message("text.when", this.#given(seat, project, "text.when", about).fields ?? about);
 			if (clear?.ok && clear.got.word) timed = { ...rest, at: clear.got.at, [NOTES]: [...(op[NOTES] ?? []), `It stands still from ${clear.got.at} s on, once "${clear.got.word}" is said: ${op.at} is in the middle of the word. To cut it there: "exact":true.`] };
 		}
 		for (const key of keys) {

@@ -432,15 +432,16 @@ priv fn find_cut_words(s: project.Scene, look: Look, mut out: Vec<Finding>) {
                     let more = speed.time_between(tempo.Time.seconds(w.start), opens)
                     let start = c.start.sub(more)
                     let later = c.start.add(speed.time_between(opens, tempo.Time.seconds(w.end)))
-                    let fix = if is_on_still(s, t, file, c, opens) {
-                        "A picture stands still in the middle of it: take that back, and send freeze with \"at\":{\"after\":\"${w.text}\"}"
-                    } else if later < c.end() && t.clips.any({ x => x.start < c.start && x.end() > start }) {
-                        // No room for the whole word: a clip is right before it.
+                    let fix = if held_from(t, file, c.start, opens) is .Some(id) {
+                        "A picture stands still in the middle of it: take that back, and send {\"do\":\"freeze\",\"clip\":\"${id}\",\"at\":{\"after\":\"${w.text}\"}}"
+                    } else if later < c.end() && (start < tempo.Time.ZERO || t.clips.any({ x => x.start < c.start && x.end() > start })) {
+                        // No room for the whole word: it is the first clip, or one is right before it.
                         "Send {\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"start\":${sec(later)}} to begin after it"
                     } else if start < tempo.Time.ZERO { "Move it later first, then make its start earlier with agent.trim, or start after the word" } else { "Send {\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"start\":${sec(start)}}, or start after the word" }
                     out.push(Finding { kind: "cut-word", from: c.start, to: c.start, clip: c.id.clone(), say: "The word \"${w.text}\" is cut off at ${sec(c.start)} s, where the clip \"${c.id}\" starts. ${fix}." })
                 }
-                if from < closes && closes < to && !goes_on(s, file, c.end(), closes, true) && c.end() <= look.part.to {
+                // Where a picture stands still in the word, the clip after it says so.
+                if from < closes && closes < to && !goes_on(s, file, c.end(), closes, true) && !is_held(t, file, c.end(), closes) && c.end() <= look.part.to {
                     let end = c.end().add(speed.time_between(closes, tempo.Time.seconds(w.end)))
                     out.push(Finding { kind: "cut-word", from: c.end(), to: c.end(), clip: c.id.clone(), say: "The word \"${w.text}\" is cut off at ${sec(c.end())} s, where the clip \"${c.id}\" ends. Send {\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"end\":${sec(end)}}, or end before the word." })
                 }
@@ -449,12 +450,26 @@ priv fn find_cut_words(s: project.Scene, look: Look, mut out: Vec<Finding>) {
     }
 }
 
-/// Whether the clip before `c` is a picture that holds the file where `c` goes on with it: a freeze.
-priv fn is_on_still(s: project.Scene, t: project.Track, file: str, c: project.Clip, opens: tempo.Time) -> bool {
+/// The clip that a freeze stopped, where one that starts at `at` goes on with the file at `opens` after the still.
+priv fn held_from(t: project.Track, file: str, at: tempo.Time, opens: tempo.Time) -> Option<str> {
     let near = tempo.SECOND / 50
-    let still = t.clips.find_index({ x => x.content is .Image(_) && x.end().sub(c.start).abs().ticks <= near }) ?? return false
-    goes_on(s, file, t.clips[still].start, opens, false)
+    let still = t.clips.find_index({ x => x.content is .Image(_) && x.end().sub(at).abs().ticks <= near }) ?? return .None
+    let from = t.clips[still].start
+    for x in t.clips {
+        if is_of(x, file) && x.end().sub(from).abs().ticks <= near && timeline.media_time(x, x.end()).sub(opens).abs().ticks <= near { return .Some(x.id.clone()) }
+    }
+    .None
 }
+
+/// Whether a picture stands still from `at` on, and the file goes on at `closes` after it.
+priv fn is_held(t: project.Track, file: str, at: tempo.Time, closes: tempo.Time) -> bool {
+    let near = tempo.SECOND / 50
+    let still = t.clips.find_index({ x => x.content is .Image(_) && x.start.sub(at).abs().ticks <= near }) ?? return false
+    let end = t.clips[still].end()
+    t.clips.any({ x => is_of(x, file) && x.start.sub(end).abs().ticks <= near && x.trim_start.sub(closes).abs().ticks <= near })
+}
+
+priv fn is_of(c: project.Clip, file: str) -> bool { if c.media() is .Some(id) { id == file } else { false } }
 
 /// Whether words can be heard in it. Speech that plays backwards has none.
 priv fn speaks(t: project.Track, c: project.Clip) -> bool { is_heard(t, c) && !timeline.is_backwards(c) }

@@ -488,7 +488,9 @@ priv fn left_behind(s: project.Scene, line: tempo.Time, long: tempo.Time) -> str
     let end = last.add(long)
     for t in s.tracks.audio {
         for x in t.clips {
-            if x.links.attached.is_some() || x.end() < last || x.end() >= end || told.len() > 2 { continue }
+            // A file that is over, or a track nobody may change, can't be made longer.
+            let is_over = x.source_duration.is_some() && x.trim_end <= tempo.Time.ZERO
+            if t.locked || x.locked || is_over || x.links.attached.is_some() || x.end() < last || x.end() >= end || told.len() > 2 { continue }
             told.push("The pictures end at ${sec(end)} s now, and the sound \"${x.id}\" at ${sec(x.end())}: {\"do\":\"trim\",\"clip\":\"${x.id}\",\"end\":${sec(end)}}.")
         }
     }

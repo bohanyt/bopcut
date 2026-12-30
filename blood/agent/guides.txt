@@ -140,10 +140,10 @@ Several shorts out of one long recording, each a cut of its own. In this order, 
 == versions
 Other shapes of a video that is there, each a cut of its own beside it, which stays as it is. read names the clips. Then one list:
 1. A wide one: {"do":"scenes.new","name":"YouTube","size":"16:9","open":true} {"do":"scenes.fill"}
-2. A square one. A new cut is a copy of the open one, so first back to the whole one: {"do":"scenes.open","scene":"s"} {"do":"scenes.new","name":"Instagram","size":"1:1","open":true} {"do":"scenes.fill"}
+2. A square one. A new cut is a copy of the open one, so first back to the whole one, by the id that read says: {"do":"scenes.open","scene":"s"} {"do":"scenes.new","name":"Instagram","size":"1:1","open":true} {"do":"scenes.fill"}
 3. Shorter, only in the open cut. What follows on the main track comes along: {"do":"delete","clip":"p-3","ripple":true} {"do":"trim","clip":"me","end":6} {"do":"trim","clip":"p-1","end":{"clip":"p-1","plus":2}} {"do":"trim","clip":"p-2","end":{"clip":"p-2","plus":2}}
 What lies over it is moved, and the song ends with it: {"do":"move","clip":"hours","start":{"clip":"p-1"}} {"do":"trim","clip":"hours","end":{"endOf":"p-2"}} {"do":"trim","clip":"song","end":{"endOf":"p-2"}}
-4. {"do":"check"} looks at all cuts, also for words at the edge. read with "scene":"YouTube" shows one that is not open.
+4. Then check as a call, no operation: it looks at all cuts, also for words at the edge. read with "scene":"YouTube" shows one that is not open.
 5. The name of the file, of the open cut: {"do":"export.plan"} The person opens a cut and presses Export.
 == change
 A video that is there. read names its clips and tracks. Then one list of what was asked, and nothing else:
@@ -161,11 +161,11 @@ More: guide split,delete,move,speed,transform.
 In a video that is there: something funny at a word, here "easy". "take" is the clip it is said in, "cat" and "boom" are files (media.list), "song" the music. One list, without the lines nobody asked for:
 1. The best seconds of the file first, so that people wait for it: {"do":"place","media":"me","parts":[[6,8]],"start":0,"insert":true,"fill":true,"id":"first"}
 2. The picture stands still once the word is said: {"do":"freeze","clip":"take","at":{"after":"easy"},"duration":1}
-3. Then a picture and a sound: {"do":"place","media":"cat","start":{"after":"easy"},"duration":1,"track":"new","scale":0.4} {"do":"place","media":"boom","start":{"after":"easy"},"track":"new"}
+3. Then a picture and a sound: {"do":"place","media":"cat","start":{"after":"easy","in":"take"},"duration":1,"track":"new","scale":0.4} {"do":"place","media":"boom","start":{"after":"easy","in":"take"},"track":"new"}
 4. {"do":"text.mark","words":["easy"],"color":"#ff3b30"}
-5. Over soon after it: {"do":"cut","from":{"after":"easy","plus":1.2},"to":999}
-6. The music lower under words, and as long as the video: {"do":"sound.duck","clip":"song"} {"do":"trim","clip":"song","end":{"after":"easy","plus":1.2}} {"do":"check"}
-A word said twice: {"after":"easy","nth":2}. Bigger at the word: {"do":"animation.zoom","clip":"take","from":"easy","seconds":0.5}
+5. Over soon after it: {"do":"cut","from":{"after":"easy","in":"take","plus":1.2},"to":999}
+6. The music lower under words, and as long as the video: {"do":"sound.duck","clip":"song"} {"do":"trim","clip":"song","end":{"after":"easy","in":"take","plus":1.2}} {"do":"check"}
+Said twice in "take": "nth":2 as well. Bigger at the word: {"do":"animation.zoom","clip":"take","from":"easy","seconds":0.5}
 == reaction
 A film above and you below, both recorded at once. In this order, with your names and times:
 1. {"do":"new","name":"Reaction","shape":"tall"} and media.add for each file.
