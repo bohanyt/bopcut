@@ -8,12 +8,16 @@ vlog: one person to the camera, with other pictures over it
 ad: a product and its price
 countdown: a top 5, or clips with a number each
 before: and after, side by side, then one into the other
+quote: sentences one by one over a calm picture
+green: a person cut out of a green screen, over other pictures
+shorts: several out of one long recording
 reaction: to a film
 photos: or clips, to a song
 lyrics: the words of a song
 screen: a tutorial
 game: a stream with your face, told as a joke
 any: the rest, with zoom, pictures, a flash, slow motion
+change: a few things in a video that is there
 Changing one: read shows the timeline, do changes it, check says what is wrong.
 do runs "ops" in order and stops at the first refusal, which says what to send. "one":true: one undo takes it all back.
 {"ops":[{"do":"split","clip":"take","at":3},{"do":"delete","clip":"a1","ripple":true}]}
@@ -104,6 +108,44 @@ Before and after. In this order, with your names and times:
 5. {"do":"text.title","text":"IN 2 DAYS","start":{"clip":"is"},"end":{"endOf":"is"}}
 6. The end, and the song no longer than it: {"do":"place","media":"tour","duration":5,"insert":true,"fill":true,"id":"tour"} {"do":"trim","clip":"song","end":{"endOf":"tour"}} {"do":"sound.set","clip":"song","fadeOut":1}
 7. check.
+== quote
+Sentences, one after the other, over a calm picture. In this order, with your names and times:
+1. {"do":"new","name":"Quote","shape":"tall"} and media.add for each file.
+2. The picture, a little darker: {"do":"place","media":"rain","duration":15,"fill":true,"id":"bg"} {"do":"looks.opacity","clip":"bg","opacity":0.65}
+3. The sentences in the middle, 2 s and more each: {"do":"text.add","text":"You are not late.","start":0,"duration":4,"font":"Newsreader","size":6,"id":"q1"} {"do":"text.add","text":"You walk on a road of your own.","start":4,"duration":5,"font":"Newsreader","size":6,"id":"q2"}
+4. They come and go softly: {"do":"animation.animate","clips":["q1","q2"],"in":"fade","out":"fade","inSeconds":0.6,"outSeconds":0.4}
+5. A name below, small: {"do":"text.add","text":"@my.name","start":0,"duration":15,"size":2.5,"y":480,"opacity":0.7}
+6. {"do":"place","media":"song","duration":15,"id":"song"} {"do":"sound.set","clip":"song","volume":-12,"fadeIn":2,"fadeOut":2}
+7. check.
+== green
+A person in front of a green screen, over other pictures. In this order, with your names and times:
+1. {"do":"new","name":"Review","shape":"wide"} (or tall) and media.add for each file.
+2. What is behind, in a row: {"do":"place","media":"studio","duration":6,"fill":true,"id":"bg-1"} {"do":"place","media":"game","duration":6,"insert":true,"fill":true,"id":"bg-2"}
+3. The person over it, a part for each place they stand in: {"do":"place","media":"me","parts":[[0,6],[6,12]],"start":0,"track":"new","id":"me"}
+4. The green goes, a white line around them, and the same for the next part: {"do":"looks.greenscreen","clip":"me-1","find":true} {"do":"looks.effect","clip":"me-1","effect":"outline","color":"#ffffff","width":8} {"do":"looks.copy","clip":"me-1","to":["me-2"]}
+5. Large on the right, then small on the left: {"do":"transform","clip":"me-1","scale":0.8} {"do":"place.align","clip":"me-1","to":["right","bottom"]} {"do":"transform","clip":"me-2","scale":0.4} {"do":"place.align","clip":"me-2","to":["left","bottom"]}
+6. {"do":"looks.transition","clip":"bg-2","kind":"whip"} Its sound: sound.find "whoosh".
+7. {"do":"text.title","text":"MY REVIEW","start":0,"duration":3}
+8. check.
+== shorts
+Several shorts out of one long recording, each a cut of its own in one project. In this order, with your names and times:
+1. {"do":"new","name":"Talk","shape":"tall"} and media.add for the file.
+2. What is said in them, in seconds of the file: {"do":"media.words","media":"talk","words":[["why",61.2,61.5],["fear",61.5,62],["my",245.2,245.4],["first",245.4,245.8]]} Nobody wrote it down: {"do":"text.hear","file":"talk"} in the open editor.
+3. The first, from the start of a sentence to the end of one: {"do":"place","media":"talk","parts":[[61.2,76]],"fill":true,"id":"a"} {"do":"text.caption","media":"talk","size":6,"y":380,"spoken":"#ffd60a"} {"do":"text.title","text":"WHY FEAR IT?","start":0,"duration":2.5} {"do":"scenes.rename","scene":"Main scene","name":"Fear"}
+4. Each other one the same way: {"do":"scenes.new","name":"Money","empty":true,"open":true} {"do":"place","media":"talk","parts":[[245.2,260]],"fill":true,"id":"b"} {"do":"text.caption","media":"talk","size":6,"y":380,"spoken":"#ffd60a"} {"do":"text.title","text":"MY FIRST MONEY","start":0,"duration":2.5}
+5. Who talks is not in the middle: {"do":"place.fill","clip":"b-1","point":[0.4,0.4]}
+6. check looks at all of them.
+== change
+A video that is there. read names its clips and tracks. Then one list of what was asked, and nothing else:
+Another file in its place: media.add, then {"do":"place.swap","clip":"p-2","media":"new"}
+2 s long, and what follows comes along: {"do":"trim","clip":"p-3","end":{"clip":"p-3","plus":2}}
+Seconds 5 to 7 out of all but the music ("a1" is its track): {"do":"cut","from":5,"to":7,"keep":["a1"]}
+Other words: {"do":"text.fix","clip":"title","text":"JOGJA"} Their look: {"do":"text.style","clip":"title","size":9,"color":"#ffd60a"}
+Slowly closer: {"do":"animation.zoom","clips":["p-1","p-2"],"slow":true,"amount":110}
+Lower music, lower still while somebody talks: {"do":"sound.set","clip":"song","louder":-4} {"do":"sound.duck","clip":"song","speech":[[0,5]]}
+Between all clips: {"do":"looks.transition","all":true,"kind":"crossfade","seconds":0.4}
+At the end, when it got shorter: {"do":"trim","clip":"song","end":{"endOf":"p-3"}} {"do":"check"}
+More: guide split,delete,move,speed,transform.
 == reaction
 A film above and you below, both recorded at once. In this order, with your names and times:
 1. {"do":"new","name":"Reaction","shape":"tall"} and media.add for each file.

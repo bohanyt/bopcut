@@ -281,6 +281,9 @@ test("the guide of a vlog is one call: slips cut out, who speaks is seen in time
 
 /** The steps of a guide as one list, with the files it speaks of, and a beat every half second. */
 const listOf = (topic, names) => messagesIn(loadGuides().get(topic).text).flatMap((message) => {
+	// Nobody looks at a picture or listens here: the green is named.
+	if (message.do === "looks.greenscreen") return [{ do: message.do, clip: message.clip, color: "#00b140" }];
+	if (message.do === "text.hear") return [];
 	if (message.do === "new") return [message, ...names.map((path) => ({ do: "media.add", path }))];
 	return [message.do === "sound.beats" ? { ...message, at: Array.from({ length: 60 }, (_, i) => i / 2), bar: 0 } : message];
 });
@@ -297,6 +300,12 @@ for (const [topic, title, names, has] of [
 		/right image 0-3 of new /,
 		/text 11-14 "IN 2 DAYS"/,
 	]],
+	["quote", "a quote is such a list: sentences that come and go over a darker picture", ["rain.mp4", "song.mp3"], [/bg video 0-15 of rain /, /q1 text 0-4 "You are not late\."/, /q2 text 4-9 /, /song audio 0-15 of song volume -12/]],
+	["green", "a green screen is such a list: a person cut out, large and then small, over two pictures", ["studio.jpg", "game.mp4", "me.mp4"], [
+		/bg-1 image 0-6 of studio .*\| bg-2 video 6-12 of game /,
+		/me-1 video 0-6 of me .*scale 0\.8.*\| me-2 video 6-12 of me from 6 .*scale 0\.4/,
+	]],
+	["shorts", "several shorts are such a list: a cut for each, with words that light up and a title", ["talk.mp4"], [/b-1 video 0-14\.8 of talk from 245\.2 /, /"MY FIRST MONEY"/, /"my first"/]],
 ]) test(title, { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
 	const root = await tempRoot(t);
 	const folder = (await realpath(await mkdtemp(join(tmpdir(), `${topic}-`)))).replaceAll("\\", "/");
@@ -319,6 +328,41 @@ for (const [topic, title, names, has] of [
 	const { text } = await agents.tool("read");
 	t.diagnostic(text);
 	for (const one of has) assert.match(text, one);
+	const check = await agents.tool("check");
+	assert.equal(check.problems, 0, check.text);
+	assert.equal(check.findings ?? 0, 0, check.text);
+});
+
+test("what people ask for on a video that is there is one list as well, and changes nothing else", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	const folder = (await realpath(await mkdtemp(join(tmpdir(), "change-")))).replaceAll("\\", "/");
+	const names = ["me.mp4", "one.jpg", "two.jpg", "three.jpg", "new.jpg", "song.mp3"];
+	for (const name of names) await writeFile(`${folder}/${name}`, name);
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe }) });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+		await rm(folder, { recursive: true, force: true });
+	});
+	const there = [
+		{ do: "new", name: "Trip", shape: "tall" },
+		...names.map((path) => ({ do: "media.add", path })),
+		{ do: "place", media: "me", duration: 9, fill: true, id: "me" },
+		{ do: "place", media: ["one", "two", "three"], duration: 4, fill: true, insert: true, id: "p" },
+		{ do: "place", media: "song", duration: 21, id: "song" },
+		{ do: "text.title", text: "trip", start: 0, duration: 3, size: 4, id: "title" },
+	];
+	const made = await agents.tool("do", { ops: there });
+	assert.equal(made.ok, true, made.text);
+	const got = await agents.tool("do", { ops: listOf("change", []) });
+	assert.equal(got.ok, true, got.text);
+	const { text } = await agents.tool("read");
+	t.diagnostic(text);
+	assert.match(text, /me video 0-5 of me .*video 5-7 of me from 7 .*p-1 image 7-11 of one .*p-2 image 11-15 of new .*p-3 image 15-17 of three /);
+	assert.match(text, /song audio 0-17 of song/);
+	assert.match(text, /title text 0-3 "JOGJA" .*size 9/);
 	const check = await agents.tool("check");
 	assert.equal(check.problems, 0, check.text);
 	assert.equal(check.findings ?? 0, 0, check.text);

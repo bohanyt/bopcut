@@ -223,7 +223,9 @@ priv fn blend(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
 }
 
 priv fn opacity(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
-    let x = animation.number_in(ask, "opacity", 0.0, 1.0)? ?? fail animation.stop("Send \"opacity\" from 0 (not to be seen) to 1.")
+    let sent = animation.number_in(ask, "opacity", 0.0, 100.0)? ?? fail animation.stop("Send \"opacity\" from 0 (not to be seen) to 1.")
+    // Who sends 35 counts in percent.
+    let x = if sent > 1.0 { sent / 100.0 } else { sent }
     set_own(ask, p, "Set opacity", "opacity", .Number(x), .Number(1.0))?
 }
 

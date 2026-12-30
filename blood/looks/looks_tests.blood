@@ -186,7 +186,7 @@ test "a setting with keyframes is not overwritten without a word" {
 test "blend and opacity" {
     let c = project.Client.alone(film())
     assert send(mut c, "blend", r#"{"clips":["one","box"],"blend":"screen"}"#) == r#"ok {"clips":["one","box"]}"#
-    let _ = send(mut c, "opacity", r#"{"clip":"box","opacity":0.4}"#)
+    let _ = send(mut c, "opacity", r#"{"clip":"box","opacity":40}"#)
     assert clip(c, "box").params.text("blendMode") == .Some("screen") && opacity_at(c.project, "box", 1.0) == 0.4
     let _ = send(mut c, "blend", r#"{"clip":"one","blend":"add"}"#)
     assert clip(c, "one").params.text("blendMode") == .Some("plus-lighter")
