@@ -186,6 +186,8 @@ export async function editByTouch(page, check, as, isDrawn = false) {
 		equal(await isOpen(), true, "open after a pull that was cut off");
 		await hand.drag([x, y], [x, y + 150]);
 		await sheetIs(false, "after a swipe");
+		// The row at the bottom has come to its place, so that the press meets the button it is meant for.
+		await page.wait(300);
 		await press("bar", "beside sound").catch(() => press("bar", "beside place"));
 		await sheetIs(true, "again");
 		await beside();
