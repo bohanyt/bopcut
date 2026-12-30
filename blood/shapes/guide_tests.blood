@@ -7,7 +7,7 @@ priv const GUIDE: [str; 6] = [
     r#"{"do":"shapes.add","kind":"box","area":[0.2,0.2,0.3,0.2],"id":"mark"}"#,
     r#"{"do":"shapes.set","clip":"mark","color":"yellow","line":12}"#,
     r#"{"do":"shapes.emoji","emoji":"fire","x":300,"y":-400,"width":0.2,"start":1,"duration":1.5}"#,
-    r#"{"do":"shapes.wave","of":"song","style":"bars","color":"#ffffff","y":500}"#,
+    r##"{"do":"shapes.wave","of":"song","style":"bars","color":"#ffffff","y":500}"##,
 ]
 
 test "every line of the guides runs" {
