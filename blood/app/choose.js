@@ -8,6 +8,8 @@
 //   left          the number of a version the person went back from: nothing up to it is offered again
 //   stopping      it was told to end, so that who watches it does not take that for a fall
 
+/** Goes up when a version needs another starter than the one before had: only a setup brings one. */
+export const STARTER = 1;
 /** A version's name: the number that only grows, and the first of the sum of its files. Nothing else is ever a folder of ours. */
 export const ID = /^(?:0|[1-9]\d{0,8})-[0-9a-f]{12}$/;
 export const isId = (name) => typeof name === "string" && ID.test(name);

@@ -6,12 +6,12 @@
 //   versions/.new-12-1a2b3c…/  one that is being unpacked, with the list of what comes in it
 //   versions/.gone-12-1a2b3c…/ one that is being deleted
 //
-// `made.json`: { "v": 1, "id", "files": { "blood/core.wasm": [bytes, "sha256"], … } }, every file
-// but itself. A folder gets its name when all of it is there, so what has a name is whole.
+// `made.json`: { "v": 1, "id", "format", "files": { "blood/core.wasm": [bytes, "sha256"], … } }: the format of the
+// projects it writes (server/format.js), and every file but itself. One that was fetched has its `news` too. A folder gets its name when all of it is there, so what has a name is whole.
 //
 // Deleting is done by that list: a folder with anything else in it, a file, a folder or a link, stays as it is.
 
-import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, lstatSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { isId, readCurrent } from "./choose.js";
 
@@ -200,6 +200,11 @@ export class Shelf {
 		return this.#names().filter((name) => /^\.(?:new|gone)-/.test(name) && isId(name.replace(/^\.(?:new|gone)-/, "")));
 	}
 
+	/** Archives of an update that was cut off, by their sums (updates.js). */
+	fetched() {
+		return this.#names().filter((name) => /^\.get-[0-9a-f]{64}$/.test(name) && kindOf(this.at(name)) === "file");
+	}
+
 	/** Deletes these, and says of each that stays why. */
 	clear(names, say = () => {}) {
 		for (const name of names) {
@@ -216,11 +221,7 @@ export class Shelf {
 	/** Takes away all that is ours, for who removes the editor. The folder goes when nothing else is in it. */
 	removeAll(say) {
 		this.clear([...this.leftovers(), ...this.#names().filter(isId)], say);
-		for (const name of this.#names()) if (/^current\.json(\.part)?$|^\.get-[0-9a-f]{64}$/.test(name) && kindOf(this.at(name)) === "file") unlinkSync(this.at(name));
+		for (const name of [...this.fetched(), "current.json", "current.json.part"]) if (kindOf(this.at(name)) === "file") unlinkSync(this.at(name));
 		if (kindOf(this.folder) === "folder" && !this.#names().length) rmdirSync(this.folder);
-	}
-
-	make() {
-		mkdirSync(this.folder, { recursive: true });
 	}
 }

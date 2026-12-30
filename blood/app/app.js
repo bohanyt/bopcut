@@ -40,6 +40,7 @@ import { pagesHandler } from "./pages.js";
 import { dataFolder, lastPort, NAME, PORTS, running } from "./place.js";
 import { Tools, toolsHandler, usePaths } from "./tools.js";
 import { showIcon, showTrouble } from "./tray.js";
+import { Updates } from "./updates.js";
 
 const windows = process.platform === "win32";
 /** Without an icon nobody can stop it: it ends by itself when nobody was connected for so long, in milliseconds. */
@@ -94,9 +95,10 @@ function portsOf(data, asked) {
 /**
  * Starts the editor with its data in `data`. Answers `{ at, stop() }`, or `{ at, there: true }` when it runs already.
  * `modules` are the built modules; `program` is the folder of this program. `patience`: how long it waits for a copy
- * with the same data that does not answer. `tools` are the programs of others (tools.js).
+ * with the same data that does not answer. `tools` are the programs of others (tools.js), `updates` newer versions of this
+ * one (updates.js), null where the editor is no packed one.
  */
-export async function start({ data, tools = new Tools({ data }), port: asked, patience = PATIENCE, program = blood, modules = { core: join(program, "core.wasm"), reel: join(program, "reel.wasm"), editor: join(program, "web", "editor.wasm") }, packages = join(program, "node_modules") }) {
+export async function start({ data, tools = new Tools({ data }), updates = Updates.here({ data }), port: asked, patience = PATIENCE, program = blood, modules = { core: join(program, "core.wasm"), reel: join(program, "reel.wasm"), editor: join(program, "web", "editor.wasm") }, packages = join(program, "node_modules") }) {
 	const root = join(data, "projects").replaceAll("\\", "/");
 	mkdirSync(root, { recursive: true });
 	const mark = markOf(data);
@@ -134,10 +136,12 @@ export async function start({ data, tools = new Tools({ data }), port: asked, pa
 			tools.at = web.at;
 			// What the person agreed to before; without a word of theirs nothing is fetched.
 			tools.start().catch((error) => console.log(`The tools could not be fetched: ${error.message}`));
+			updates?.start();
 			return {
 				at: web.at,
 				server: web.server,
 				async stop() {
+					await updates?.close();
 					await web.close();
 					await letGo();
 				},

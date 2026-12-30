@@ -2,23 +2,26 @@
 //
 //   node app/pack.mjs --system windows|linux --core core.wasm --reel reel.wasm --editor editor.wasm
 //                     --packages node_modules --node FOLDER --out OUT [--number 12]
+//                     [--updates https://…/newest.json --key KEY]
 //
 // `--node` has the program of Node.js for that system (node.exe or node) and its LICENSE. `--number` is that of this
-// version, and has to grow from one to the next. Makes OUT/bopcut-next and says how large it is, with its ten largest
+// version, and has to grow from one to the next. `--updates` is where it looks for newer ones and `--key` the public key
+// they are signed with (updates.js, release.mjs); without both it never looks. Makes OUT/bopcut-next and says how large it is, with its ten largest
 // parts:
 //
 //   app/                  the starter (starter.js) and Node.js, which an update never changes
 //   versions/12-1a2b3c…/  this version (shelf.js), and versions/current.json, which names it
 
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey } from "node:crypto";
 import { chmodSync, cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { ID, isId } from "./choose.js";
+import { FORMAT } from "../server/format.js";
+import { ID, isId, STARTER } from "./choose.js";
 import { isList, NODE_NAMES } from "./shelf.js";
 import { blood, filesIn, isLoaded, NOTICES, put, takePackages, tellSize, withImports } from "./pack-parts.mjs";
 
-const { values: asked } = parseArgs({ options: Object.fromEntries(["system", "core", "reel", "editor", "packages", "node", "out", "number"].map((name) => [name, { type: "string" }])) });
+const { values: asked } = parseArgs({ options: Object.fromEntries(["system", "core", "reel", "editor", "packages", "node", "out", "number", "updates", "key"].map((name) => [name, { type: "string" }])) });
 for (const name of ["system", "core", "reel", "editor", "packages", "node", "out"]) if (!asked[name]) throw Error(`--${name} is missing`);
 const windows = asked.system === "windows";
 
@@ -40,6 +43,15 @@ for (const name of readdirSync(speech)) {
 put(asked.core, join(program, "core.wasm"));
 put(asked.reel, join(program, "reel.wasm"));
 put(asked.editor, join(program, "web", "editor.wasm"));
+
+// Where newer versions come from, and whose word on them counts.
+if (!asked.updates !== !asked.key) throw Error("--updates and --key belong together");
+if (asked.updates) {
+	const url = new URL(asked.updates);
+	if (url.protocol !== "https:" && url.hostname !== "127.0.0.1") throw Error("--updates has to be an https address");
+	if (createPublicKey({ key: Buffer.from(asked.key, "base64"), format: "der", type: "spki" }).asymmetricKeyType !== "ed25519") throw Error("--key is no public key of Ed25519");
+	writeFileSync(join(program, "updates.json"), `${JSON.stringify({ url: url.href, key: asked.key })}\n`);
+}
 
 // What a feature package tells agents, and what it wants of the server.
 for (const { name } of readdirSync(blood, { withFileTypes: true }).filter((one) => one.isDirectory())) {
@@ -72,7 +84,7 @@ if (!isList(files)) throw Error("A file has a name that no version may have");
 const number = Number(asked.number ?? 0);
 const id = `${number}-${createHash("sha256").update(JSON.stringify(files)).digest("hex").slice(0, 12)}`;
 if (!isId(id)) throw Error(`--number is wrong: ${asked.number} makes "${id}", and it has to be as ${ID}`);
-writeFileSync(join(version, "made.json"), `${JSON.stringify({ v: 1, id, files })}\n`);
+writeFileSync(join(version, "made.json"), `${JSON.stringify({ v: 1, id, format: FORMAT, files })}\n`);
 renameSync(version, join(top, "versions", id));
 writeFileSync(join(top, "versions", "current.json"), `${JSON.stringify({ now: id, before: null, good: true })}\n`);
 console.log(`version ${id}`);
@@ -80,7 +92,7 @@ console.log(`version ${id}`);
 // The starter, which hardly ever changes.
 put(join(blood, "app", "starter.js"), join(top, "app", "start.js"));
 for (const name of ["choose.js", "shelf.js", "place.js", "bopcut.ico"]) put(join(blood, "app", name), join(top, "app", name));
-writeFileSync(join(top, "app", "package.json"), '{ "private": true, "type": "module" }\n');
+writeFileSync(join(top, "app", "package.json"), `{ "private": true, "type": "module", "starter": ${STARTER} }\n`);
 put(join(asked.node, node), join(top, "app", node));
 put(join(blood, "app", "README.txt"), join(top, "README.txt"));
 if (windows) {

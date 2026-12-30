@@ -108,6 +108,12 @@ jobs:
           name: bopcut-next-linux-x64
           path: ${{ runner.temp }}
 
+      - name: Fetch a version onto a disk that fills up
+        run: |
+          mkdir "$RUNNER_TEMP/small"
+          sudo mount -t tmpfs -o size=48m,mode=777 small "$RUNNER_TEMP/small"
+          SMALL_DISK="$RUNNER_TEMP/small" node --test blood/server/tests/updates.test.mjs
+
       - name: Start it on Linux
         run: |
           sh "$GITHUB_WORKSPACE/blood/check/install.sh" ffmpeg libvulkan1
@@ -166,8 +172,16 @@ jobs:
           name: bopcut-next-windows-x64
           path: ${{ runner.temp }}/packed
 
-      - name: Choose, start and delete versions
-        run: node --test blood/server/tests/choose.test.mjs blood/server/tests/shelf.test.mjs
+      # A small disk of its own, for what happens when one is full.
+      - name: Choose, start, fetch and delete versions
+        shell: powershell
+        run: |
+          $disk = "$env:RUNNER_TEMP\small.vhd"
+          "create vdisk file=$disk maximum=64 type=fixed", "select vdisk file=$disk", "attach vdisk", "create partition primary", "format fs=ntfs quick", "assign letter=S" | Set-Content -Encoding ascii "$env:RUNNER_TEMP\small.txt"
+          diskpart /s "$env:RUNNER_TEMP\small.txt" | Out-Host
+          $env:SMALL_DISK = "S:\"
+          node --test blood/server/tests/choose.test.mjs blood/server/tests/shelf.test.mjs blood/server/tests/updates.test.mjs
+          exit $LASTEXITCODE
 
       # The Windows PowerShell that every Windows has.
       - name: Start it as a person without special rights

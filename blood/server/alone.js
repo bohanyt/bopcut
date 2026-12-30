@@ -21,10 +21,10 @@ export function markOf(folder) {
 
 /**
  * Takes `folder` for this process. Answers null when another server has it, else `{ owner, letGo() }`: `owner` is for
- * `startRooms`. Where the system has no such names (neither Windows nor Linux) only the locks of the projects guard them.
+ * `startRooms`. `what` names another thing than the projects that one process at a time has there. Where the system has no such names (neither Windows nor Linux) only the locks of the projects guard them.
  */
-export function alone(folder) {
-	const name = `bopcut-next-${markOf(folder)}`;
+export function alone(folder, what = "") {
+	const name = `bopcut-next-${markOf(folder)}${what && `-${what}`}`;
 	const at = process.platform === "win32" ? `\\\\.\\pipe\\${name}` : process.platform === "linux" ? `\0${name}` : null;
 	if (!at) return Promise.resolve({ owner: undefined, letGo: async () => {} });
 	return new Promise((done, fail) => {
