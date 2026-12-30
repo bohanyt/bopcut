@@ -572,6 +572,12 @@ test("a still in the middle of a word waits for its end, unless that is meant", 
 	assert.match(now, /mute video 70-72 of me .*muted/);
 	assert.match(now, /one-1 video 74-76 of me from 1 .*fade out 1/);
 	assert.equal((await agents.tool("do", { ops: [{ do: "undo" }] })).ok, true);
+	// Longer than the file: again from its beginning, each time as silent as asked.
+	const again = await agents.tool("do", { ops: [{ do: "place", media: "me", start: 80, duration: 3605, loop: true, muted: true, track: "new", id: "again" }] });
+	assert.equal(again.ok, true, again.text);
+	assert.doesNotMatch(again.text, /Not used/);
+	assert.match((await agents.tool("read")).text, /again-1 video 80-[\d.]+ of me .*muted.* \| again-2 video [\d.]+-[\d.]+ of me .*muted/);
+	assert.equal((await agents.tool("do", { ops: [{ do: "undo" }] })).ok, true);
 	// What became several is told by where it stood in the list that was sent.
 	const stopped = await agents.tool("do", { ops: [{ do: "undo" }, { do: "place", text: ["A", "B", "C"], start: [50, "nobody", 54], duration: 1, id: "t" }, { do: "check" }] });
 	assert.equal(stopped.ok, false);

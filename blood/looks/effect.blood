@@ -157,7 +157,8 @@ priv fn need_fitting(c: project.Clip, kind: str) fails { animation.Stop } {
 /// Why there is no effect of that name. Some of them are done at a cut.
 priv fn no_effect(sent: str) -> str {
     if mover_of(sent).is_some() { return "\"${sent}\" is a transition, it plays at a cut. Send looks.transition with \"clip\", the one after the cut, and \"kind\":\"${sent}\"." }
-    "There is no effect \"${sent}\". Send one of: ${kind_names()}."
+    let darker = if ["darken", "dark", "darker", "dim", "brightness", "darkness"].contains(sent) { " For darker send \"effect\":\"color-adjust\",\"brightness\":-30." } else { "" }
+    "There is no effect \"${sent}\".${darker} Send one of: ${kind_names()}."
 }
 
 /// Where the last clip ends, in seconds.

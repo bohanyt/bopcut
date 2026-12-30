@@ -256,10 +256,10 @@ Nobody wrote down what is said? {"do":"text.hear"}, then media.said. Other lines
 The words of a song, each lit when it is sung. In this order, with your names and times:
 1. {"do":"new","name":"Lyrics","shape":"tall"} and media.add for each file.
 2. {"do":"place","media":"song","duration":24,"id":"song"}
-3. Behind the words, as long as the song: {"do":"place","media":["clip-1","clip-2","clip-3"],"duration":8,"fill":true,"id":"bg"}
+3. Behind the words, as long as the song (one short clip: "media":"rain","duration":24,"loop":true): {"do":"place","media":["clip-1","clip-2","clip-3"],"duration":8,"fill":true,"id":"bg"}
 4. Blurred and darker, all at once: {"do":"looks.effect","effect":"blur","intensity":30} {"do":"looks.opacity","clips":["bg-1","bg-2","bg-3"],"opacity":0.5}
 5. The words, in seconds of the song's file. A full stop ends a line: {"do":"media.words","media":"song","words":[{"text":"City","start":1.2,"end":1.6},{"text":"lights.","start":1.6,"end":2.3},{"text":"Run!","start":12,"end":12.6}]}
-6. {"do":"text.caption","media":"song","count":4,"size":8,"y":0,"spoken":"#ffd60a"}
+6. {"do":"text.caption","media":"song","count":8,"size":8,"y":0,"spoken":"#ffd60a"}
 7. The chorus is larger, and moves: {"do":"text.mark","words":["run"],"size":1.6,"color":"#ff3b30","from":12,"to":20} {"do":"animation.shake","clip":"bg-2","at":4,"seconds":4} {"do":"animation.zoom","clip":"bg-2","from":12,"seconds":4,"amount":130}
 8. {"do":"text.title","text":"PAPER SUNS","start":21.5,"duration":2.5}
 9. check.
@@ -285,12 +285,12 @@ A tall tutorial from a recording of a screen. In this order, with your names and
 Makes an empty project and goes on in it. "shape": tall (1080 x 1920), wide (1920 x 1080) or square. It is the first of a list.
 {"do":"new","name":"My short","shape":"tall"}
 == place
-A new clip. A file: "media" (its id), "duration" (or all of it). A text: "text", "duration".
-More: "start", "from" (in the file), "track" ("new" is one of its own), "id", "rate", "volume", "muted":true, "insert":true (into main), "scale", "x", "y". "parts":[[95,101],[103,121]]: several. "media":["a","b"]: one by one.
+A new clip. File: "media" (its id), "duration" (or all). Text: "text", "duration".
+More: "start", "from" (in the file), "track" ("new": its own), "id", "rate", "volume", "muted":true, "insert":true (into main), "scale", "x", "y". "parts":[[95,101],[103,121]]: several. "media":["a","b"]: one by one. "loop":true: again until "duration".
 "fill":true covers the frame, "fill":"top" a half (bottom, left, right).
-A file not in media.list needs "kind" (image, audio), "length", "width", "height".
+One not in media.list needs "kind" (image, audio), "length", "width", "height".
 {"do":"place","media":"recording","duration":20,"from":95,"length":3600,"id":"take"}
-{"do":"place","text":"NOBODY SAW IT COMING","duration":2.5,"id":"hook"}
+{"do":"place","text":"WAIT","duration":2,"id":"hook"}
 == split
 Cuts a clip in two at "at", a time of the timeline. The left part keeps the id, and the answer names the right one.
 {"do":"split","clip":"take","at":3}

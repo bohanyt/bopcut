@@ -96,6 +96,20 @@ test "a track that is not there yet is made with the name that was sent, and the
     assert send(mut c, "place", r#"{"media":"rec","duration":2,"track":"take"}"#).starts_with("There is no track \"take\".")
 }
 
+test "a file that is shorter than what is asked for plays again and again" {
+    let c = project.Client.alone(empty())
+    assert send(mut c, "place", r#"{"media":"rain","duration":20,"length":7,"id":"bg"}"#) == "The file is 7 s long, and \"duration\" is 20. Send \"duration\":7 or less. To play it again and again up to there: \"loop\":true."
+    assert send(mut c, "place", r#"{"media":"rain","duration":20,"length":7,"loop":true,"muted":true,"id":"bg"}"#).starts_with("ok ")
+    assert send(mut c, "read", "{}").contains("track main (main), clips: bg-1 video 0-7 of rain") && line_of(c.project, "bg-3").starts_with("bg-3 video 14-20 of rain")
+    assert c.project.scenes[0].clips_where({ x => x.params.flag("muted") == .Some(true) }).len() == 3
+    // A song under it, from its second 2 on: the next time from its beginning.
+    assert send(mut c, "place", r#"{"media":"tune","kind":"audio","duration":10,"from":2,"length":6,"loop":true,"volume":-12,"id":"tune"}"#).starts_with("ok ")
+    assert line_of(c.project, "tune-1").starts_with("tune-1 audio 0-4 of tune from 2") && line_of(c.project, "tune-2").starts_with("tune-2 audio 4-10 of tune")
+    assert number_of(c.project, "tune-2", "volume") == -12.0
+    // One that is long enough is one clip.
+    assert send(mut c, "place", r#"{"media":"rec","duration":5,"length":60,"loop":true,"track":"new","id":"once"}"#).contains("\"clip\":\"once\"")
+}
+
 test "a refusal is one line that says what to send instead" {
     let c = with_take()
     assert send(mut c, "place", r#"{"media":"rec"}"#) == "\"duration\" is missing. Send how long the clip plays, in seconds, as {\"duration\":4.5}."

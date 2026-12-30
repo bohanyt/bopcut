@@ -133,22 +133,24 @@ function eachTime(op) {
 	return op.start.map((start, i) => ({ ...op, start, ...Object.fromEntries(lists.map((key) => [key, op[key][i]])), ...(typeof op.id === "string" && { id: `${op.id}-${i + 1}` }) }));
 }
 /** What `place` reads. */
-const PLACE_READS = new Set("do media text parts clip id name kind start end duration from rate track insert fill top bottom left right area scale x y turn scene length width height family ripple over for label".split(" "));
+const PLACE_READS = new Set("do media text parts clip id name kind start end duration from rate track insert fill top bottom left right area scale x y turn scene length width height family ripple over for label loop".split(" "));
 /** What a sound is set to, which `sound.set` reads. */
 const OF_SOUND = ["volume", "louder", "fadeIn", "fadeOut"];
 /** `place` with how loud the clip is does both; what it doesn't read is said, so that nobody takes it for done. */
 function withSound(op) {
 	if (op?.do !== "place" && op?.do !== "agent.place") return [op];
-	const unread = Object.keys(op).filter((key) => !PLACE_READS.has(key) && op[key] !== null && op[key] !== undefined);
+	// The parts of a loop get their ids there, so it reads these two itself.
+	const isLoop = op.loop === true;
+	const unread = Object.keys(op).filter((key) => !PLACE_READS.has(key) && !(isLoop && (key === "volume" || key === "muted")) && op[key] !== null && op[key] !== undefined);
 	if (!unread.length) return [op];
 	// Several parts, or several files, are called -1, -2 and so on: how loud they are goes to each, a fade to none.
 	const several = Array.isArray(op.parts) ? op.parts.length : Array.isArray(op.media) ? op.media.length : 0;
-	const isNamed = typeof op.id === "string" && op.id.trim() !== "" && (typeof op.media === "string" || several > 0);
+	const isNamed = !isLoop && typeof op.id === "string" && op.id.trim() !== "" && (typeof op.media === "string" || several > 0);
 	const clips = !isNamed ? [] : several ? Array.from({ length: several }, (_, i) => `${op.id}-${i + 1}`) : [op.id];
 	const loud = unread.filter((key) => OF_SOUND.includes(key) && clips.length && (clips.length === 1 || !key.startsWith("fade")));
 	const isMute = op.muted === true && clips.length > 0;
 	const left = unread.filter((key) => !loud.includes(key) && !(key === "muted" && (isMute || op.muted === false)));
-	const plain = Object.fromEntries(Object.entries(op).filter(([key]) => PLACE_READS.has(key)));
+	const plain = Object.fromEntries(Object.entries(op).filter(([key]) => !unread.includes(key)));
 	const names = left.map((key) => `"${key}"`).join(", ");
 	const other = op.text !== undefined && op.media === undefined ? "text.add takes how a text looks" : left.some((key) => OF_SOUND.includes(key)) ? 'sound.set takes how loud a clip is, by its "id"' : "guide place tells what it reads";
 	const placed = left.length ? { ...plain, [NOTES]: [`Not used: ${names}. ${other}.`] } : plain;

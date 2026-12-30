@@ -499,22 +499,55 @@ priv fn place_parts(ask: std.json.DocNode, body: [u8], p: project.Project) -> fe
     let list = ask.get("parts") ?? return feature.refuses(form)
     if !list.is_array() || list.len() == 0 || list.len() > 100 { return feature.refuses(form) }
     for key in ["from", "duration", "text"] { if feature.has(ask, key) { return feature.refuses("\"parts\" says what plays and for how long. Leave \"${key}\" out.") } }
-    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
     let kind = feature.text(ask, "kind")? ?? "video"
     if kind != "video" && kind != "audio" { return feature.refuses("\"parts\" are those of a video or a sound. For ${kind} send \"duration\".") }
+    let spans: Vec<(f64, f64)> = []
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        if !n.is_array() || n.len() != 2 { return feature.refuses(form) }
+        let from = if n.at(0) is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
+        let to = if n.at(1) is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
+        if !(from >= 0.0 && to > from) || !to.is_finite() { return feature.refuses(form) }
+        spans.push((from, to))
+    }
+    place_spans(ask, body, p, kind, spans)?
+}
+
+/// The parts of a file that play when it is shorter than what is asked for and `"loop"` is sent: all of it again and
+/// again, the last time as far as it is needed. None where once is enough.
+priv fn again_and_again(ask: std.json.DocNode) -> Option<Vec<(f64, f64)>> fails { feature.Wrong } {
+    let kind = feature.text(ask, "kind")? ?? "video"
+    if !(feature.flag(ask, "loop")? ?? false) || (kind != "video" && kind != "audio") { return .None }
+    let whole = time_of(ask, "length")? ?? return .None
+    let wished = time_of(ask, "duration")? ?? return .None
+    let length = whole.to_seconds()
+    let from = (time_of(ask, "from")? ?? tempo.Time.ZERO).to_seconds()
+    let rate = feature.number(ask, "rate")? ?? 1.0
+    if !(rate > 0.0) || length < 0.1 || from >= length { return .None }
+    let left = wished.to_seconds() * rate
+    if left <= length - from { return .None }
+    let out: Vec<(f64, f64)> = []
+    let at = from
+    while left > 0.04 && out.len() < 200 {
+        let long = std.f64.min(left, length - at)
+        out.push((at, at + long))
+        left -= long
+        at = 0.0
+    }
+    .Some(out)
+}
+
+/// These parts of a file, one after the other, in one step.
+priv fn place_spans(ask: std.json.DocNode, body: [u8], p: project.Project, kind: str, spans: Vec<(f64, f64)>) -> feature.Reply fails { feature.Wrong } {
+    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
     let on = feature.text(ask, "track")? ?? (if kind == "audio" { "new" } else { s.tracks.main.id.clone() })
     let lane: Option<timeline.Where> = if on == s.tracks.main.id { .None } else { .Some(track_for_new(s, on, if kind == "audio" { .Sound("") } else { .Video("") })) }
     let rate = feature.number(ask, "rate")? ?? 1.0
     let name = feature.text(ask, "id")? ?? ""
     let row = Row { work: p.clone(), next: time_of(ask, "start")? }
     if lane.is_some() && row.next.is_none() { row.next = .Some(tempo.Time.ZERO) }
-    let items = list.elems()
     let i: u64 = 0
-    while items.next(list) is .Some(n) {
-        if !n.is_array() || n.len() != 2 { return feature.refuses(form) }
-        let from = if n.at(0) is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
-        let to = if n.at(1) is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
-        if !(from >= 0.0 && to > from) || !to.is_finite() { return feature.refuses(form) }
+    for (from, to) in spans {
         i += 1
         // Rounded down, so that it does not play past the end of the file.
         let long = std.f64.floor(tempo.Time.seconds(to).sub(tempo.Time.seconds(from)).ticks.to_f64() / (if rate > 0.0 { rate } else { 1.0 }))
@@ -656,6 +689,7 @@ priv struct Part { from: tempo.Time, duration: tempo.Time, id: str, start: Optio
 priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { feature.Wrong } {
     if ask.get("media") is .Some(files) && files.is_array() { return place_files(ask, body, p)? }
     if feature.has(ask, "parts") { return place_parts(ask, body, p)? }
+    if again_and_again(ask)? is .Some(spans) { return place_spans(ask, body, p, feature.text(ask, "kind")? ?? "video", spans)? }
     place_one(ask, body, p, .None)?
 }
 
@@ -745,13 +779,22 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
     if whole is .Some(length) && !is_image {
         // The whole length of the file: the clip can then be made longer up to it, and no further.
         if length < played {
-            let sum = if rate == 1.0 { "\"from\" plus \"duration\" is ${sec(played)}" } else { "\"from\" plus \"duration\" at \"rate\" ${num(rate)} is ${sec(played)}" }
+            let sum = if from == tempo.Time.ZERO && rate == 1.0 { "\"duration\" is ${sec(played)}" } else if rate == 1.0 { "\"from\" plus \"duration\" is ${sec(played)}" } else { "\"from\" plus \"duration\" at \"rate\" ${num(rate)} is ${sec(played)}" }
             let room = std.f64.floor(length.sub(from).to_seconds() / rate * 100.0) / 100.0
             let instead = if room >= 0.1 { "Send \"duration\":${num(room)} or less." } else { "Send a smaller \"from\"." }
-            return feature.refuses("The file is ${sec(length)} s long, and ${sum}. ${instead}")
+            let more = if from == tempo.Time.ZERO { " To play it again and again up to there: \"loop\":true." } else { "" }
+            return feature.refuses("The file is ${sec(length)} s long, and ${sum}. ${instead}${more}")
         }
         c.source_duration = .Some(length)
         c.trim_end = length.sub(played)
+    }
+    // The parts of a loop have ids that who sends it doesn't know yet, so how loud they are comes with it.
+    if (feature.flag(ask, "loop")? ?? false) && c.content is .Video(_) | .Sound(_) {
+        if feature.flag(ask, "muted")? ?? false { c.params.set("muted", .Flag(true)) }
+        if feature.number(ask, "volume")? is .Some(db) {
+            if !(db >= -60.0 && db <= 20.0) { return feature.refuses("\"volume\" is dB from -60 to 20: 0 is as recorded. For no sound: \"muted\":true.") }
+            c.params.set("volume", .Number(db))
+        }
     }
     let on = feature.text(ask, "track")?
     let own_track = on.is_none() && is_only_heard
