@@ -738,10 +738,10 @@ test("newer files from a folder take the place of the old ones", TIME, async (t)
 	await writeFile(`${at.more}/renders/in/logo.png`, "another picture");
 
 	// Taken out and brought in again with its words in one step: the words are those of the new one, and a refused step leaves the old.
-	const again = (text, ...more) => agents.tool("do", { one: true, ops: [{ do: "media.remove", media: "note" }, { do: "media.add", path: `${at.more}/note.wav` }, { do: "media.words", media: "note", words: [[text, 0, 0.5]] }, ...more] });
+	const again = (text, ...more) => agents.tool("do", { one: true, ops: [{ do: "media.remove", media: "note" }, { do: "media.add", path: `${at.more}/note.wav`, duration: 2 }, { do: "media.words", media: "note", words: [[text, 0, 0.5]] }, ...more] });
 	const said = () => outside.words("renew", "note").map((word) => word.text ?? word[0]);
 	await writeFile(`${at.more}/note.wav`, "sound");
-	await agents.tool("do", { ops: [{ do: "media.add", path: `${at.more}/note.wav` }, { do: "media.words", media: "note", words: [["first", 0, 0.5]] }] });
+	await agents.tool("do", { ops: [{ do: "media.add", path: `${at.more}/note.wav`, duration: 2 }, { do: "media.words", media: "note", words: [["first", 0, 0.5]] }] });
 	assert.deepEqual(said(), ["first"]);
 	assert.equal((await again("second", { do: "media.remove", media: "nothing" })).ok, false);
 	assert.deepEqual(said(), ["first"]);
