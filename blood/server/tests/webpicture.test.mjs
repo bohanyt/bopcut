@@ -55,8 +55,8 @@ test("a picture from an address comes into the bin, and nothing else does", TIME
 	assert.equal(bin()[0].link, `${at}/My%20logo.png?size=9`);
 	assert.ok(bin()[0].copied);
 	// The same one, by both of its addresses.
-	assert.match(await add("/away"), /already="in the project"/);
-	assert.match(await add("/My%20logo.png?size=9"), /already="in the project"/);
+	assert.match(await add("/away"), /already=in the project/);
+	assert.match(await add("/My%20logo.png?size=9"), /already=in the project/);
 	// An address without a name in it. What the site calls it does not count.
 	assert.match(await add("/thumb?q=1"), /name=picture\.png/);
 	assert.match(await add("/page.png"), /There is a web page at this address/);

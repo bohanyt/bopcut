@@ -214,7 +214,7 @@ test("an agent brings a file in, and place knows how long and how large it is", 
 	assert.ok((await one(agents, { do: "media.list", folders: true })).endsWith(`"take 1.mp4"\n${near}\n${at.footage}: "logo.png", "voice.wav"\n${at.more}: "take 1.mp4"`));
 	assert.deepEqual(outside.kept("my-files", "media").files[0], { id: "take-1", name: "take 1.mp4", path: `${at.footage}/take 1.mp4`, kind: "video", duration: 62.5, width: 1920, height: 1080, fps: 30, audio: 2, bytes: 5 });
 	// The same file again is the one that is there. What a caller sends as "kept" counts for nothing.
-	assert.equal(await one(agents, { do: "media.add", path: `${at.footage}/take 1.mp4` }), '1 media.add: ok media=take-1 already="in the project"');
+	assert.equal(await one(agents, { do: "media.add", path: `${at.footage}/take 1.mp4` }), '1 media.add: ok media=take-1 already=in the project');
 	assert.match(await one(agents, { do: "media.list", kept: { files: [] } }), /ok files=1\n/);
 
 	// A file that lies wide in a tall frame covers it at 3.16, and the clip can't be longer than the file.
