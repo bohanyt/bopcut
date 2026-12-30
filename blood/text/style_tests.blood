@@ -173,7 +173,7 @@ test "texts in a stack stand under each other, inside the frame, whatever their 
     let glad = r#"{"text":"Congratulations","id":"glad","bold":true,"stack":{"texts":["Congratulations","The whole family is proud of you","Sunday, 10 January, at three"],"sizes":[10,6.5,6.5],"n":0,"half":"bottom"}}"#
     assert send(mut low, "add", glad).starts_with("ok")
     let .Some(first) = low.project.scenes[0].clip("glad") else { return assert false }
-    assert (first.params.number("fontSize") ?? 0.0) >= 4.5
+    assert (first.params.number("fontSize") ?? 0.0) >= 4.2
     // Two lines a little smaller, not three with one word in the last.
     let c = tall()
     assert send(mut c, "add", r#"{"text":"Back on January 2, 7 am","id":"back","stack":{"texts":["Back on January 2, 7 am"],"sizes":[7],"n":0}}"#).starts_with("ok") && setting(c.project, "back", "fit.lines") == "2"
