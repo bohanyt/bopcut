@@ -7,12 +7,13 @@ talk: people
 reaction: two halves
 photos: or clips, to a song
 screen: a tutorial
+any: something else
 Changing one: read shows the timeline, do changes it, check says what is wrong.
 do runs "ops" in order and stops at the first refusal, which says what to send. "one":true: one undo takes it all back.
 {"ops":[{"do":"split","clip":"take","at":3},{"do":"delete","clip":"a1","ripple":true}]}
 What no such list has: guide topics names every operation.
 == short
-A short from a recording: send these in order, with your names and times.
+A short from a recording. In this order, with your names and times:
 1. {"do":"new","name":"My short","shape":"tall"}
 [media] 2. Files, the answers name their ids: {"do":"media.add","path":"take 1.mp4"} {"do":"media.add","path":"song.mp3"}
 [no media] 2. media.list shows the files.
@@ -25,9 +26,21 @@ A short from a recording: send these in order, with your names and times.
 [text] 8. The hook: {"do":"text.title","text":"WAIT FOR IT","start":0,"duration":2}
 [no text] 8. The hook: {"do":"place","text":"WAIT FOR IT","duration":2}
 9. A time can be a word of the captions: {"do":"freeze","clip":"take-1","at":"nobody"}, or {"after":"nobody"}.
-10. check, and send what it names.
+10. check, do what it names.
 11. Another short: {"do":"scenes.new","name":"Short 2","size":"9:16","empty":true,"open":true}, then from 3 on.
-[place] A game with a face in the corner: place.halves, last, after all cuts.
+[place] A game with a face in the corner: place.halves, last, after all cuts. More: guide any.
+== any
+The usual steps, for a video that no other list fits. Send those you need in one list, with your names and times.
+1. {"do":"new","name":"My video","shape":"tall"} and media.add for each file.
+2. One above and one below, or "fill":true for the whole frame: {"do":"place","media":"game","duration":15,"fill":"top","id":"game"} {"do":"place","media":"me","duration":15,"track":"new","fill":"bottom","id":"me"}
+3. Then a part at half speed: {"do":"place","media":"game","from":30,"duration":5,"rate":0.5,"insert":true,"fill":true,"id":"slow"}
+4. A flash where it begins: {"do":"looks.transition","clip":"slow","kind":"flash"}
+5. Closer, and back: {"do":"animation.zoom","clip":"game","from":8,"seconds":4,"amount":150}
+6. A picture in a corner, it pops in and turns: {"do":"place","media":"logo","start":5,"duration":2,"track":"new","id":"logo"} {"do":"transform","clip":"logo","scale":0.25,"turn":10} {"do":"place.align","clip":"logo","to":["right","top"],"within":"safe"} {"do":"animation.animate","clip":"logo","in":"pop"}
+7. It stands still: {"do":"freeze","clip":"slow","at":18,"duration":1}
+8. {"do":"text.title","text":"3","start":0,"duration":2,"size":14}
+9. The same in another shape: {"do":"scenes.new","name":"Wide","size":"16:9"}
+10. check. More on several at once: guide split,sound.
 == talk
 People who talk, each with a camera and a microphone, all started together. In this order, with your names and times:
 1. {"do":"new","name":"Talk","shape":"tall"} and media.add for each file.

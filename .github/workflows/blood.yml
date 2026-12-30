@@ -190,7 +190,7 @@ jobs:
           - part: daily
             subjects: daily-film stills
           - part: soundwork
-            subjects: soundwork dropped
+            subjects: soundwork dropped stored
           - part: alone
             subjects: alone kept kept-list
           - part: website

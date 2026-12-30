@@ -161,6 +161,37 @@ test("the guide of a tutorial is one as well: parts, a wait that plays fast, the
 	assert.equal(check.findings ?? 0, 0, check.text);
 });
 
+test("the usual steps are a list that runs as well: two halves, a flash to a slow part, a picture in a corner, and a wide one", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	const folder = (await realpath(await mkdtemp(join(tmpdir(), "any-")))).replaceAll("\\", "/");
+	const names = ["game.mp4", "me.mp4", "logo.jpg"];
+	for (const name of names) await writeFile(`${folder}/${name}`, name);
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const still = async (_path, _seconds, to) => {
+		await writeFile(to, "a picture");
+		return true;
+	};
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe, still }) });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+		await rm(folder, { recursive: true, force: true });
+	});
+	const list = messagesIn(loadGuides().get("any").text).flatMap((message) => (message.do === "new" ? [message, ...names.map((path) => ({ do: "media.add", path }))] : [message]));
+	assert.ok(list.length >= 16, `${list.length} operations`);
+	const got = await agents.tool("do", { ops: list });
+	assert.equal(got.ok, true, got.text);
+	const { text } = await agents.tool("read");
+	t.diagnostic(text);
+	assert.match(text, /game video 0-15 of game .*moves with zoom fills the top half \| slow video 15-18 of game from 30 speed 0\.5 .*fills the frame/);
+	assert.match(text, /me video 0-15 of me .*fills the bottom half/);
+	assert.match(text, /logo image 5-7 of logo x [\d.]+ y -[\d.]+ scale 0\.25 turn 10/);
+	const check = await agents.tool("check");
+	assert.equal(check.problems, 0, check.text);
+	assert.equal(check.findings ?? 0, 0, check.text);
+});
+
 /** Words that follow each other from `from` on, one every 0.4 s. */
 const spoken = (from, line) => line.split(" ").map((text, i) => ({ text, start: from + i * 0.4, end: from + i * 0.4 + 0.3 }));
 
