@@ -78,7 +78,7 @@ test "a photo fills the frame around a point" {
     assert near(number(c, "photo", "transform.scaleX"), 2.37037) && said.contains(r#""width":2560,"height":1920"#) && !said.contains("warnings")
     let (x, y) = spot(c, "photo", (0.68, 0.38), 1.0)
     assert near(x, 0.0) && near(y, -230.4)
-    assert said.contains(r#""zoom":[{"clip":"photo","from":0,"seconds":5,"amount":120,"x":50,"y":38}]"#)
+    assert said.contains(r#""zoom":[{"clip":"photo","from":0,"seconds":5,"amount":120,"x":68,"y":38}]"#)
     assert send(mut c, "fill", r#"{"clip":"photo","point":[1,0.38]}"#).contains("too near the edge")
 }
 

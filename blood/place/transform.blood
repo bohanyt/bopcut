@@ -255,7 +255,8 @@ priv fn covers(w: Work, named: Option<str>, points: Vec<(f64, f64)>, area: Optio
         if !(sx > 0.0 && sx < 1.0 && sy > 0.0 && sy < 1.0) { notes.push("The point of \"${c.id}\" is too near the edge of its picture: it lies outside of the frame.") }
         if filled.has_gaps { notes.push(small_line(c.id)) }
         if c.masks.len() > (if crop_of(c).is_some() { 1u64 } else { 0u64 }) { notes.push("\"${c.id}\" has a mask, so parts of the frame can stay empty.") }
-        zooms.push("{\"clip\":\"${c.id}\",\"from\":${animation.sec(c.start)},\"seconds\":${animation.sec(c.duration)},\"amount\":120,\"x\":${animation.num(clamped(sx) * 100.0)},\"y\":${animation.num(clamped(sy) * 100.0)}}")
+        // Its point is counted in the picture of the clip, wherever that lies.
+        zooms.push("{\"clip\":\"${c.id}\",\"from\":${animation.sec(c.start)},\"seconds\":${animation.sec(c.duration)},\"amount\":120,\"x\":${animation.num(clamped(fx) * 100.0)},\"y\":${animation.num(clamped(fy) * 100.0)}}")
         new.push(move out)
     }
     Covers { clips: new, notes, zooms, parts }

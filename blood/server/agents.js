@@ -138,6 +138,8 @@ const PLACE_READS = new Set("do media text parts clip id name kind start end dur
 const LOOP_READS = new Set(["volume", "muted", "fadeIn", "fadeOut"]);
 /** What a sound is set to, which `sound.set` reads. */
 const OF_SOUND = ["volume", "louder", "fadeIn", "fadeOut"];
+/** Stands for the clips the last `place` of a list made, where nobody gave them a name. */
+const JUST_PLACED = "\u0001placed";
 /** `place` with how loud the clip is does both; what it doesn't read is said, so that nobody takes it for done. */
 function withSound(op) {
 	if (op?.do !== "place" && op?.do !== "agent.place") return [op];
@@ -147,16 +149,17 @@ function withSound(op) {
 	if (!unread.length) return [op];
 	// Several parts, or several files, are called -1, -2 and so on: how loud they are goes to each, a fade to none.
 	const several = Array.isArray(op.parts) ? op.parts.length : Array.isArray(op.media) ? op.media.length : 0;
-	const isNamed = !isLoop && typeof op.id === "string" && op.id.trim() !== "" && (typeof op.media === "string" || several > 0);
-	const clips = !isNamed ? [] : several ? Array.from({ length: several }, (_, i) => `${op.id}-${i + 1}`) : [op.id];
-	const loud = unread.filter((key) => OF_SOUND.includes(key) && clips.length && (clips.length === 1 || !key.startsWith("fade")));
+	const isFile = !isLoop && (typeof op.media === "string" || several > 0);
+	const isNamed = typeof op.id === "string" && op.id.trim() !== "";
+	const clips = !isFile ? [] : !isNamed ? [JUST_PLACED] : several ? Array.from({ length: several }, (_, i) => `${op.id}-${i + 1}`) : [op.id];
+	const loud = unread.filter((key) => OF_SOUND.includes(key) && clips.length && (several < 2 || !key.startsWith("fade")));
 	const isMute = op.muted === true && clips.length > 0;
 	const left = unread.filter((key) => !loud.includes(key) && !(key === "muted" && (isMute || op.muted === false)));
 	const plain = Object.fromEntries(Object.entries(op).filter(([key]) => !unread.includes(key)));
 	const names = left.map((key) => `"${key}"`).join(", ");
 	const other = op.text !== undefined && op.media === undefined ? "text.add takes how a text looks" : left.some((key) => OF_SOUND.includes(key)) ? 'sound.set takes how loud a clip is, by its "id"' : "guide place tells what it reads";
 	const placed = left.length ? { ...plain, [NOTES]: [`Not used: ${names}. ${other}.`] } : plain;
-	const to = { ...(several ? { clips } : { clip: op.id }), ...(op.scene !== undefined && { scene: op.scene }) };
+	const to = { ...(several || !isNamed ? { clips } : { clip: op.id }), ...(op.scene !== undefined && { scene: op.scene }) };
 	return [placed, ...(loud.length ? [{ do: "sound.set", ...to, ...Object.fromEntries(loud.map((key) => [key, op[key]])) }] : []), ...(isMute ? [{ do: "sound.mute", clips, ...(op.scene !== undefined && { scene: op.scene }) }] : [])];
 }
 /**
@@ -2779,7 +2782,9 @@ export class Agents {
 
 	/** As `#send`, where the right part of a cut of this list may be called "take-2" too: agents write the list before they hear its name. */
 	#sendNamed(seat, project, op, inOne, parts) {
+		if (Array.isArray(op?.clips) && op.clips[0] === JUST_PLACED) op = { ...op, clips: parts.get(JUST_PLACED) ?? [] };
 		let result = this.#send(seat, project, op, inOne);
+		if (result.ok && (op?.do === "place" || op?.do === "agent.place")) parts.set(JUST_PLACED, String(result.got.clip ?? result.got.clips ?? "").split(",").filter(Boolean));
 		const unknown = result.ok ? null : /^There is no clip "([^"]+)"/.exec(result.why)?.[1];
 		if (unknown && parts.has(unknown)) {
 			const id = parts.get(unknown);

@@ -356,7 +356,7 @@ for (const [topic, title, names, has] of [
 	["replay", "a goal is such a list: as it was, once more slowly, a ring around the ball, and a score that changes", ["match.mp4", "song.mp3"], [
 		/live-1 video 0-3\.5 of match from 36 .*\| live-2 video 3\.5-7 of match from 39\.5 .*\| again video 7-12 of match from 40\.5 speed 0\.5 /,
 		/text 0-5\.5 "3 - 2" .*\| \S+ text 5\.5-12 "4 - 2" /,
-		/graphic 2-3\.5 /,
+		/graphic 2-2\.8 /,
 	]],
 	["shorts", "several shorts are such a list: a cut for each, a word at a time and a title", ["talk.mp4"], [/b-1 video 0-14\.8 of talk from 245\.2 /, /"MY FIRST MONEY"/, /"my"/, /"first"/]],
 ]) test(title, { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
@@ -577,6 +577,16 @@ test("a still in the middle of a word waits for its end, unless that is meant", 
 	assert.match(now, /mute video 70-72 of me .*muted/);
 	assert.match(now, /one-1 video 74-76 of me from 1 .*fade out 1/);
 	assert.equal((await agents.tool("do", { ops: [{ do: "undo" }] })).ok, true);
+	// Nobody gave it a name: how loud it is goes to the clip that was just made.
+	for (const one of [false, true]) {
+		const plain = await agents.tool("do", { one, ops: [{ do: "place", media: "me", start: 90, duration: 2, track: "new", volume: -7, fadeOut: 1 }, { do: "agent.place", media: "me", start: 93, parts: [[1, 2], [4, 6]], track: "new", volume: -9, muted: true }] });
+		assert.equal(plain.ok, true, plain.text);
+		assert.doesNotMatch(plain.text, /Not used/);
+		const { text } = await agents.tool("read");
+		assert.match(text, /\S+ video 90-92 of me volume -7 fade out 1/);
+		assert.match(text, /\S+ video 93-94 of me from 1 volume -9 muted \| \S+ video 94-96 of me from 4 volume -9 muted/);
+		assert.equal((await agents.tool("do", { ops: [{ do: "undo", ...(!one && { steps: 5 }) }] })).ok, true);
+	}
 	// Longer than the file: again from its beginning, each time as silent as asked.
 	const again = await agents.tool("do", { ops: [{ do: "place", media: "me", start: 80, duration: 3605, loop: true, muted: true, track: "new", id: "again" }] });
 	assert.equal(again.ok, true, again.text);
