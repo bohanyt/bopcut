@@ -108,6 +108,11 @@ export default async function (first, check, { steps }) {
 		equal(await tab.locator("#trimmer-words p[data-first]:not([hidden])").count(), 1, "lines that are close");
 		equal(await tab.locator("#trimmer-words p.silence:not([hidden])").count(), 0, "quiet lines while searching");
 		await page.look("search-alike");
+		// These two follow each other over the end of a line: written like this all the same.
+		await search.fill("alpha beta");
+		await page.wait(900);
+		equal(await tab.locator("#trimmer-words p[data-first]:not([hidden])").count(), 1, "lines with words that go on in the next");
+		equal(await hint.count(), 0, "hints then");
 	});
 
 	await check("two words that nobody says, then Escape: all lines are back and the window stays", async () => {

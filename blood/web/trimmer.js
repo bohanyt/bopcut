@@ -392,14 +392,18 @@ function applySearch() {
 		const found = await sayMoments("moments.search", { media: mine.id, query: wanted }).catch(() => null);
 		// Another text was typed since, or another file is open.
 		if (ask !== searchAsk || now !== mine) return;
+		const long = wanted.split(/\s+/).length;
+		let isWritten = false;
 		for (const row of found?.text.split("\n") ?? []) {
 			const from = /^([\d.]+)-[\d.]+ /.exec(row)?.[1];
-			const line = from && mine.spans[firstAfter(mine.words, Number(from))]?.parentElement;
-			if (line) line.hidden = false;
-			any ||= !!line;
+			const at = from ? firstAfter(mine.words, Number(from)) : mine.words.length;
+			if (at === mine.words.length) continue;
+			mine.spans[at].parentElement.hidden = false;
+			any = true;
+			isWritten ||= mine.words.slice(at, at + long).map(([text]) => text).join(" ").toLowerCase().includes(wanted);
 		}
 		// Words that go on in the next line are written like this all the same.
-		if (found?.found) return;
+		if (isWritten) return;
 		made.lines.prepend(make("p", { className: "hint" }, any ? say("Nothing is written like this. Close to it:", "Tidak ada yang ditulis begini. Yang mirip:") : say("Nobody says this.", "Tidak ada yang bilang ini.")));
 	}, SEARCH_WAIT);
 }
