@@ -4,10 +4,15 @@ namespace sound
 priv const QUIETEST: f64 = -60.0
 priv const LOUDEST: f64 = 20.0
 
-/// The keys of a clip's volume. None when it has none, or a kind this version doesn't know.
+/// Whether this key holds a clip silent under a beep. Those on both sides of one hold the volume it has there, and are
+/// not among them.
+priv fn is_beeped(k: project.Keyframe) -> bool { k.id.contains("-beep-") && !k.id.contains("-beep-edge-") && is_quiet(k) }
+
+/// The keys of a clip's volume, without those that hold it silent under a beep: that is not how loud it is. None when it
+/// has none, or a kind this version doesn't know.
 priv fn volume_keys(c: project.Clip) -> Vec<f64> {
     for a in c.animations {
-        if a.path == "volume" && a.channels is .One(channel) { return [k.value.number() ?? 0.0 for k in channel.keys] }
+        if a.path == "volume" && a.channels is .One(channel) { return [k.value.number() ?? 0.0 for k in channel.keys if !is_beeped(k)] }
     }
     []
 }
@@ -30,7 +35,7 @@ priv fn fine(x: f64) -> f64 { std.f64.round(x * 100.0) / 100.0 + 0.0 }
 
 priv fn within(x: f64, low: f64, high: f64) -> f64 { std.f64.max(low, std.f64.min(high, x)) }
 
-/// Moves the volume of a clip and all its keys by the same decibels.
+/// Moves the volume of a clip and all its keys by the same decibels. What is silent under a beep stays silent.
 priv fn louder(scene: str, c: project.Clip, by: f64) -> Vec<project.Edit> {
     let shift = fine(by)
     if shift == 0.0 { return [] }
@@ -41,7 +46,10 @@ priv fn louder(scene: str, c: project.Clip, by: f64) -> Vec<project.Edit> {
         if a.path != "volume" { continue }
         let .One(channel) = a.channels else { continue }
         let new = channel.clone()
-        for key in mut new.keys { if key.value.number() is .Some(x) { key.value = .Number(within(fine(x + shift), QUIETEST, LOUDEST)) } }
+        for key in mut new.keys {
+            if is_beeped(key) { continue }
+            if key.value.number() is .Some(x) { key.value = .Number(within(fine(x + shift), QUIETEST, LOUDEST)) }
+        }
         if new.follow is .Some(follow) {
             let moved = follow.clone()
             moved.offset += shift
@@ -87,7 +95,8 @@ priv fn set(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { 
         if volume is .Some(x) {
             let keys = volume_keys(c)
             let rest = c.params.number("volume") ?? 0.0
-            // Music that goes down while somebody speaks: what is asked for is how loud it is the rest of the time.
+            // Music that goes down while somebody speaks, or a word under a beep: what is asked for is how loud it is the
+            // rest of the time.
             let is_ducked = !keys.is_empty() && own_keys(c).is_empty()
             if is_ducked { edits.append_move(louder(s.id, c, x - rest)) } else if !keys.is_empty() { fail no("The volume of \"${id}\" has keys. Send \"louder\" to move all of it, or sound.duck with \"off\":true to take the keys away.") }
             if !is_ducked { new.set("volume", .Number(fine(x))) }

@@ -137,13 +137,13 @@ priv fn speech_in(ask: std.json.DocNode) -> Vec<Span> fails { No } {
     out
 }
 
-/// The keys of a volume that ducking didn't make, for the line that says they are gone: "2 on a". Empty without any.
+/// The keys of a volume that neither ducking nor a beep made, for the line that says they are gone: "2 on a". Empty without any.
 priv fn own_keys(c: project.Clip) -> str {
     for a in c.animations {
         if a.path != "volume" { continue }
         let .One(channel) = a.channels else { continue }
         let count: u64 = 0
-        for k in channel.keys { if !k.id.contains("-duck-") { count += 1 } }
+        for k in channel.keys { if !k.id.contains("-duck-") && !is_of_beep(k) { count += 1 } }
         if count > 0 { return "${count} on \"${c.id}\"" }
     }
     ""
@@ -152,6 +152,14 @@ priv fn own_keys(c: project.Clip) -> str {
 /// Says which keys somebody made by hand are gone.
 priv fn say_gone(mut v: feature.Values, gone: Vec<str>) {
     if !gone.is_empty() { v.text("note", "Volume keys made by hand are gone: ${std.text.join(gone, ", ")}. undo brings them back.") }
+}
+
+/// These keys for the volume of `c`, and still nothing to hear under its beeps.
+priv fn still_beeped(c: project.Clip, move channel: project.Channel) -> project.Channel {
+    let old = volume_channel(c) ?? return channel
+    let there = silences(c, old.keys.clone())
+    if there.is_empty() { return channel }
+    silent_over(c, channel, there, [])
 }
 
 /// `sound.duck`: turns music down while somebody speaks. `"off":true` takes the keys of its volume away.
@@ -166,7 +174,11 @@ priv fn duck(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         for id in picked.ids {
             let c = s.clip(id) ?? continue
             if !own_keys(c).is_empty() { gone.push(own_keys(c)) }
-            if c.animations.any({ a => a.path == "volume" }) { edits.push(project.Edit.set_clip(s.id, id, .Animation(project.AnimationChange { path: "volume", channels: .None }))) }
+            // What a beep lies over stays silent.
+            let left = still_beeped(c, project.Channel {})
+            if !c.animations.any({ a => a.path == "volume" }) || has_channel(c, left) { continue }
+            let new: Option<project.Channels> = if left.keys.is_empty() { .None } else { .Some(.One(move left)) }
+            edits.push(project.Edit.set_clip(s.id, id, .Animation(project.AnimationChange { path: "volume", channels: move new })))
         }
         say_gone(mut v, gone)
         return answer(ask, p, "Stop ducking", move edits, v)?
@@ -195,6 +207,7 @@ priv fn duck(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             // The id says whose key it is: a key is on one clip only.
             channel.keys.push(project.Keyframe { id: "${id}-duck-${channel.keys.len() + 1}", time: tempo.Time.seconds(x.time), value: .Number(x.db), segment: .Some("linear") })
         }
+        channel = still_beeped(c, move channel)
         if has_channel(c, channel) { continue }
         if !own_keys(c).is_empty() { gone.push(own_keys(c)) }
         edits.push(project.Edit.set_clip(s.id, id, .Animation(project.AnimationChange { path: "volume", channels: .Some(.One(move channel)) })))

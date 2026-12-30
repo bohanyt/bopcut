@@ -105,23 +105,18 @@ priv fn is_quiet(k: project.Keyframe) -> bool { if k.value is .Number(x) { x <= 
 
 priv fn is_of_beep(k: project.Keyframe) -> bool { k.id.contains("-beep-") }
 
-/// When the keys of a beep silence a clip, counted from its start. A silence whose first or last key is the first or last
+/// When the keys of beeps silence a clip, counted from its start. `keys` are in order. A silence whose first or last key is the first or last
 /// of all lasts to that end of the clip.
 priv fn silences(c: project.Clip, keys: Vec<project.Keyframe>) -> Vec<(tempo.Time, tempo.Time)> {
     let out: Vec<(tempo.Time, tempo.Time)> = []
     let i: u64 = 0
     while i < keys.len() {
         let first = i
-        let is_ours = false
-        while i < keys.len() && is_quiet(keys[i]) {
-            if is_of_beep(keys[i]) { is_ours = true }
-            i += 1
-        }
+        while i < keys.len() && is_beeped(keys[i]) { i += 1 }
         if i == first {
             i += 1
             continue
         }
-        if !is_ours { continue }
         let from = if first == 0 { keys[0].time.min(tempo.Time.ZERO) } else { keys[first].time }
         let to = if i == keys.len() { keys[i - 1].time.max(c.duration) } else { keys[i - 1].time }
         out.push((from, to))
@@ -183,18 +178,33 @@ priv fn silent_at(c: project.Clip, times: Vec<(tempo.Time, tempo.Time)>, old: Ve
     spans = joined_up(spans)
     // What it would be without a beep: the keys on both sides of one hold it there.
     let base = had.clone()
-    base.keys.retain({ k => !is_quiet(k) || !there.any({ x => x.0 <= k.time && k.time <= x.1 }) })
-    let rest = with_volume_keys(c, base.clone())
+    base.keys.retain({ k => !is_beeped(k) })
     // A volume that jumps from key to key goes on doing so.
     let ways: Vec<(tempo.Time, bool)> = []
     for i in 0..had.keys.len() {
         let k = had.keys[i]
-        if is_of_beep(k) && (is_quiet(k) || i == 0 || !is_quiet(had.keys[i - 1])) { continue }
+        if is_of_beep(k) && (is_beeped(k) || i == 0 || !is_beeped(had.keys[i - 1])) { continue }
         ways.push((k.time, k.segment == Option.Some("step")))
     }
+    silent_over(c, base, spans, ways)
+}
+
+/// The volume `base` of `c` with nothing to hear during `spans`, which count from its start and are in order. `ways` says
+/// from when on it jumps from key to key.
+priv fn silent_over(c: project.Clip, base: project.Channel, spans: Vec<(tempo.Time, tempo.Time)>, ways: Vec<(tempo.Time, bool)>) -> project.Channel {
     let edge = tempo.Time.seconds(BEEP_EDGE)
-    let out = base
-    out.keys.retain({ k => !is_of_beep(k) && !spans.any({ x => x.0.sub(edge) <= k.time && k.time <= x.1.add(edge) }) })
+    let rest = with_volume_keys(c, base.clone())
+    let out = base.clone()
+    out.keys.retain({ k => !is_of_beep(k) })
+    // Where a beep was: without the keys at its sides, one of the person's own could go on past it.
+    let bare = with_volume_keys(c, out.clone())
+    if !out.keys.is_empty() {
+        for k in base.keys {
+            if !is_of_beep(k) || std.f64.abs(volume_at(bare, k.time) - (k.value.number() ?? 0.0)) < 0.05 { continue }
+            out.keys.push(project.Keyframe { id: "${c.id}-kept-${k.time.ticks}", ..k.clone() })
+        }
+    }
+    out.keys.retain({ k => !spans.any({ x => x.0.sub(edge) <= k.time && k.time <= x.1.add(edge) }) })
     let count: u64 = 0
     for x in spans {
         let (before, after) = (x.0.sub(edge), x.1.add(edge))
@@ -207,7 +217,8 @@ priv fn silent_at(c: project.Clip, times: Vec<(tempo.Time, tempo.Time)>, old: Ve
         if x.1 != c.duration { points.push((after, volume_at(rest, after))) }
         for point in points {
             count += 1
-            out.keys.push(project.Keyframe { id: "${c.id}-beep-${count}", time: point.0, value: .Number(point.1), segment: .Some(if point.0 == after && jumps { "step" } else { "linear" }) })
+            let mark = if point.0 == before || point.0 == after { "beep-edge" } else { "beep" }
+            out.keys.push(project.Keyframe { id: "${c.id}-${mark}-${count}", time: point.0, value: .Number(point.1), segment: .Some(if point.0 == after && jumps { "step" } else { "linear" }) })
         }
     }
     out.keys.sort_by({ a, b => a.time.cmp(b.time) })

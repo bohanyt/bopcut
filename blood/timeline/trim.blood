@@ -140,8 +140,8 @@ priv fn shift_keys(mut c: project.Clip, by: tempo.Time) {
     }
 }
 
-/// What ids of keys say about who made them: a beep, or the music that goes lower under words.
-priv const MADE_BY: [str; 2] = ["-beep-", "-duck-"]
+/// What ids of keys say about who made them: a beep, at its sides or in it, or the music that goes lower under words.
+priv const MADE_BY: [str; 3] = ["-beep-edge-", "-beep-", "-duck-"]
 
 /// The id `new` for a copy of the key `old`, which still says who made it.
 pub fn same_maker(old: str, new: str) -> str {

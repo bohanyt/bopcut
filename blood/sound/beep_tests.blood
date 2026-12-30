@@ -121,6 +121,51 @@ test "a volume that jumps goes on doing so after the beep" {
     assert volume_at(clip, at(7.0)) == -3.0 && volume_at(clip, at(3.0)) == -3.0
 }
 
+test "another loudness leaves what is under a beep silent" {
+    let c = talk()
+    let _ = beep_with(mut c, r#"{"from":4,"to":5}"#, r#"{"media":"t1","length":1}"#)
+    assert send(mut c, "set", r#"{"clip":"a","louder":6}"#) == r#"ok {"clip":"a"}"# && keys_line(c.project, "a") == "3.99:6 4:-60 5:-60 5.01:6"
+    // One more beep elsewhere keeps the first.
+    let _ = beep_with(mut c, r#"{"from":8,"to":9}"#, r#"{"media":"t2","length":1}"#)
+    assert keys_line(c.project, "a") == "3.99:6 4:-60 5:-60 5.01:6 7.99:6 8:-60 9:-60 9.01:6"
+    assert send(mut c, "set", r#"{"clip":"a","volume":-8}"#) == r#"ok {"clip":"a"}"#
+    assert settings(c.project, "a", "volume") == "volume -8" && keys_line(c.project, "a") == "3.99:-8 4:-60 5:-60 5.01:-8 7.99:-8 8:-60 9:-60 9.01:-8"
+    // As quiet as it gets, and back.
+    let _ = send(mut c, "set", r#"{"clip":"a","volume":-60}"#)
+    let _ = send(mut c, "set", r#"{"clip":"a","volume":0}"#)
+    assert keys_line(c.project, "a") == "3.99:0 4:-60 5:-60 5.01:0 7.99:0 8:-60 9:-60 9.01:0"
+}
+
+test "music under words goes lower, and stays silent under a beep" {
+    let c = talk()
+    let _ = beep_with(mut c, r#"{"clip":"song","from":3,"to":3.5}"#, r#"{"media":"t1","length":0.5}"#)
+    let duck = r#"{"clip":"song","speech":[[2,4]],"amount":-10}"#
+    let first = send(mut c, "duck", duck)
+    assert first.starts_with("ok ") && !first.contains("made by hand")
+    assert keys_line(c.project, "song") == "0:0 1.85:0 2:-10 2.99:-10 3:-60 3.5:-60 3.51:-10 4:-10 4.5:0"
+    assert send(mut c, "duck", duck) == SAME
+    assert send(mut c, "duck", r#"{"clip":"song","off":true}"#) == r#"ok {"clip":"song"}"# && keys_line(c.project, "song") == "2.99:0 3:-60 3.5:-60 3.51:0"
+    assert send(mut c, "duck", r#"{"clip":"song","off":true}"#) == SAME
+}
+
+test "a silence that a person made beside a beep stays theirs" {
+    let c = talk()
+    let row: Vec<(f64, f64)> = [(2.0, 0.0), (2.01, -60.0), (5.0, -60.0), (5.01, 0.0)]
+    let keys: Vec<project.Keyframe> = []
+    for x in row { keys.push(project.Keyframe { id: "k${keys.len()}", time: at(x.0), value: .Number(x.1), segment: .Some("linear") }) }
+    c.project.scenes[0].tracks.main.clips[0].animations = [project.Animation { path: "volume", channels: .One(project.Channel { keys: move keys }) }]
+    let beep = r#"{"from":4.5,"to":5.5}"#
+    let _ = beep_with(mut c, beep, r#"{"media":"t1","length":1}"#)
+    let once = "2:0 2.01:-60 4.49:-60 4.5:-60 5.5:-60 5.51:0"
+    assert keys_line(c.project, "a") == once
+    let _ = beep_with(mut c, beep, r#"{"media":"t2","length":1}"#)
+    assert keys_line(c.project, "a") == once
+    // A shorter one: what came after it is heard again.
+    let _ = beep_with(mut c, r#"{"from":4.5,"to":4.8}"#, r#"{"media":"t3","length":0.3}"#)
+    let shorter = keys_line(c.project, "a")
+    assert shorter.starts_with("2:0 2.01:-60 4.49:-60 4.5:-60 4.8:-60 4.81:") && shorter.ends_with(" 5.51:0")
+}
+
 test "a track that is muted doesn't say it" {
     let c = talk()
     c.project.scenes[0].tracks.main.muted = true
