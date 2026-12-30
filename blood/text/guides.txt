@@ -50,7 +50,7 @@ A text above the picture, in the upper part of the frame. "size", "color", "y" (
 A text in the middle. It takes the same as text.title.
 {"do":"text.add","text":"Part two","start":2.5,"duration":2}
 Several, each at its time: {"do":"text.add","text":["3","2","1"],"start":[0,1,2],"duration":1}
-Under each other, "size" one for each: {"do":"text.add","text":["CLOSED","on Friday"],"start":[0,1],"end":6,"size":[12,7],"stack":true}
+Under each other, "size" one for each: {"do":"text.add","text":["CLOSED","on Friday"],"start":[0,1],"end":6,"size":[12,7],"stack":true}, or "stack":"bottom" for the lower half, below a photo.
 == text.style
 The look of all captions, or of one text with "clip". "size" 1 is a 90th of the frame's height, no pixel: captions 4 to 8. "y" is pixels from the middle, above it with a minus; captions without it lie at the bottom. "spoken" is the colour of the word that is said now. For single words that matter: text.mark.
 {"do":"text.style","style":"Box","spoken":"#ffd60a"}

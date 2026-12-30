@@ -155,7 +155,7 @@ One photo and words: a birthday, an opening, a sale. One list, with your names, 
 2. A color behind the words: {"do":"scenes.background","color":"#ffd9e8"}
 3. The photo above them, a little closer all the time: {"do":"place","media":"photo","start":0,"duration":12,"fill":"top","id":"photo"} {"do":"animation.zoom","clip":"photo","slow":true,"amount":108}
 4. Emoji that float where the two meet: {"do":"shapes.emoji","emoji":"balloon","x":-390,"y":-30,"width":0.2,"start":0,"end":12,"id":"e-1"} {"do":"shapes.emoji","emoji":"cake","x":390,"y":-30,"width":0.2,"start":0,"end":12,"id":"e-2"} {"do":"animation.sway","clips":["e-1","e-2"],"how":"float"}
-5. What it is, when, where, under each other: {"do":"text.add","text":["MIA IS 5!","Sunday, 3 pm","12 Rose Street"],"start":[0,1.5,3.5],"end":12,"size":[10,5.5,5.5],"stack":true,"y":360,"color":"#d6336c","font":"Poppins","bold":true,"id":"t"} {"do":"animation.animate","clips":["t"],"in":"pop"}
+5. What it is, when, where, under each other in the lower half: {"do":"text.add","text":["MIA IS 5!","Sunday, 3 pm","12 Rose Street"],"start":[0,1.5,3.5],"end":12,"size":[10,5.5,5.5],"stack":"bottom","color":"#d6336c","font":"Poppins","bold":true,"id":"t"} {"do":"animation.animate","clips":["t"],"in":"pop"}
 6. {"do":"place","media":"song","start":0,"end":12,"volume":-8,"fadeOut":2}
 7. check.
 == join

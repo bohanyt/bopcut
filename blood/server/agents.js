@@ -124,14 +124,14 @@ const WITH_TIMES = ["media", "text", "end", "duration", "from", "x", "y", "size"
 /**
  * An operation with several times is one for each: `{"do":"place","media":"tick","start":[2,3,4]}`. A list of as many
  * files, texts, ends, lengths, places, sizes or colors beside it goes with them, one each, and `id` gets -1, -2 and so
- * on. With `"stack":true` the texts stand under each other: each message has all of them, to know its own place.
+ * on. With `"stack":true` the texts stand under each other, or with "top" or "bottom" in that half: each message has all of them, to know its own place.
  */
 function eachTime(op) {
-	if (op?.stack === true && Array.isArray(op.text) && op.text.length) {
+	if ((op?.stack === true || op?.stack === "top" || op?.stack === "bottom") && Array.isArray(op.text) && op.text.length) {
 		const { stack, ...rest } = op;
 		if (Array.isArray(op.y)) return [{ do: op.do, [REFUSED]: 'A stack has one "y", that of its middle: the texts get their own places from there. Send one number, or leave it out.' }];
 		const sizes = op.text.map((_, i) => (Array.isArray(op.size) ? op.size[i] : op.size) ?? null);
-		return eachTime({ ...rest, start: Array.isArray(op.start) ? op.start : op.text.map(() => op.start ?? 0) }).map((one, n) => (one[REFUSED] ? one : { ...one, stack: { texts: op.text, sizes, n } }));
+		return eachTime({ ...rest, start: Array.isArray(op.start) ? op.start : op.text.map(() => op.start ?? 0) }).map((one, n) => (one[REFUSED] ? one : { ...one, stack: { texts: op.text, sizes, n, ...(stack !== true && { half: stack }) } }));
 	}
 	if (!Array.isArray(op?.start) || !op.start.length) return [op];
 	const lists = WITH_TIMES.filter((key) => Array.isArray(op[key]));

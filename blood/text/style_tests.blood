@@ -149,6 +149,12 @@ test "texts in a stack stand under each other, inside the frame, whatever their 
     let up = tall()
     let flat = wide()
     assert is_a_pile(mut up) && is_a_pile(mut flat)
+    // Below a photo, however long they are.
+    let low = tall()
+    let long = r#"["Kila is five years old already!","Sunday, January 11, at three in the afternoon","At her grandma's house, 7 Melati Street, behind the market"]"#
+    assert send(mut low, "add", "{\"text\":\"Kila is five years old already!\",\"id\":\"t\",\"stack\":{\"texts\":${long},\"sizes\":[10,5.5,5.5],\"n\":0,\"half\":\"bottom\"}}").starts_with("ok")
+    let .Some(head) = low.project.scenes[0].clip("t") else { return assert false }
+    assert (head.params.number(DOWN) ?? 0.0) - (head.params.number("fontSize") ?? 0.0) * 1920.0 / 90.0 * 0.6 * (head.params.number("fit.lines") ?? 0.0) >= 50.0
     // Two lines a little smaller, not three with one word in the last.
     let c = tall()
     assert send(mut c, "add", r#"{"text":"Back on January 2, 7 am","id":"back","stack":{"texts":["Back on January 2, 7 am"],"sizes":[7],"n":0}}"#).starts_with("ok") && setting(c.project, "back", "fit.lines") == "2"

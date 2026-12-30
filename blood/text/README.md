@@ -14,7 +14,7 @@ Texts, their look, captions from the words of a recording, subtitle files and te
 | Message | Fields | Does |
 |---|---|---|
 | `text.add` | `text`, `start`, `duration` (3), `id`, `track`, `style`, a look | Puts a text in. Without a size it gets one that fits the frame |
-| `text.add`, `text.title` | `text`: a list, `start`: a list or one time, `stack` | With `"stack":true` the texts stand under each other as one block, in the middle or around `y`, one number for all. `size` and `color` may be lists. Without `size` all have that of `"style":{"size"}`, or the first is the largest (11, or as in the named style) and the others 0.6 of it, and all get smaller when they fill more than 0.7 of the height. For the package it is one message for each text, with `"stack":{"texts","sizes","n"}` |
+| `text.add`, `text.title` | `text`: a list, `start`: a list or one time, `stack` | With `"stack":true` the texts stand under each other as one block, in the middle or around `y`, one number for all; with `"stack":"bottom"` or `"top"` in that half of the frame. `size` and `color` may be lists. Without `size` all have that of `"style":{"size"}`, or the first is the largest (11, or as in the named style) and the others 0.6 of it, and all get smaller when they fill more than 0.7 of the height. For the package it is one message for each text, with `"stack":{"texts","sizes","n","half"}` |
 | `text.title` | the same | The same in the style Title, high in the frame |
 | `text.style` | `clip` or `track`, `style`, a look | A look for one text, a track, or all captions. A style with a name replaces the old look; size and place stay unless they are named |
 | `text.styles` | | The names there are, the one chosen for what comes, and the `fonts` that are here |

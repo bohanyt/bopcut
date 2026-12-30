@@ -69,9 +69,10 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
 }
 
 /// Texts that stand under each other, and which of them a message adds: `"stack":{"texts":["CLOSED","on Friday"],"n":0}`.
-/// `"sizes"` has one for each, or null. An agent sends `"stack":true` with a list of texts, and the server makes one
+/// `"sizes"` has one for each, or null, and `"half"` is "top" or "bottom" for those that stay in that half of the frame,
+/// as below a photo. An agent sends `"stack":true` with a list of texts, and the server makes one
 /// message of each.
-priv struct Pile { texts: Vec<str>, sizes: Vec<Option<f64>>, n: u64 }
+priv struct Pile { texts: Vec<str>, sizes: Vec<Option<f64>>, n: u64, half: str }
 
 priv const ASK_PILE: str = "\"stack\":true puts several texts under each other: send them as a list, as {\"text\":[\"CLOSED\",\"on Friday\"],\"start\":[0,1],\"end\":6,\"stack\":true}."
 
@@ -79,7 +80,7 @@ priv fn pile_of(ask: std.json.DocNode, p: project.Project) -> Option<Pile> fails
     let at = ask.get("stack") ?? return .None
     if at.as_bool() == .Some(false) { return .None }
     let all = at.get("texts") ?? fail stop(ASK_PILE)
-    let out = Pile { texts: [], sizes: [], n: 0 }
+    let out = Pile { texts: [], sizes: [], n: 0, half: field_text(at, "half")? ?? "" }
     for i in 0..all.len() {
         let one = all.at(i) ?? break
         out.texts.push((one.as_str() ?? fail stop(ASK_PILE)).clone())
@@ -113,6 +114,11 @@ priv fn put_in_pile(mut c: project.Clip, pile: Pile, own: Option<f64>, styled: O
     let rows: Vec<f64> = []
     let heights: Vec<f64> = []
     let whole = 0.0f64
+    // Clear of what a phone's app has at the top and the bottom.
+    let (top, bottom) = if is_tall(frame) { (0.0 - frame.height * 0.4, frame.height * 0.32) } else { (0.0 - frame.height * 0.45, frame.height * 0.45) }
+    if pile.half == "top" { bottom = 0.0 - frame.height * 0.03 }
+    if pile.half == "bottom" { top = frame.height * 0.03 }
+    let most = std.f64.min(frame.height * 0.7, bottom - top)
     for i in 0..sizes.len() {
         // Its longest word has to fit beside itself.
         for word in std.text.split_whitespace(pile.texts[i]) {
@@ -139,13 +145,12 @@ priv fn put_in_pile(mut c: project.Clip, pile: Pile, own: Option<f64>, styled: O
             heights.push(lines_height(one, frame))
             whole += heights[i]
         }
-        if whole <= frame.height * 0.7 { break }
+        if whole <= most { break }
         // What the texts are about stays large the longest.
         for i in 0..sizes.len() { sizes[i] = std.f64.max(1.0, std.f64.floor(sizes[i] * (if i == 0 { 9.7 } else { 9.4 })) / 10.0) }
     }
-    // Clear of what a phone's app has at the top and the bottom.
-    let (top, bottom) = if is_tall(frame) { (0.0 - frame.height * 0.4, frame.height * 0.32) } else { (0.0 - frame.height * 0.45, frame.height * 0.45) }
-    let y = std.f64.max(top, std.f64.min(bottom - whole, (c.params.number(DOWN) ?? 0.0) - whole / 2.0))
+    let middle = if pile.half.is_empty() { c.params.number(DOWN) ?? 0.0 } else { (top + bottom) / 2.0 }
+    let y = std.f64.max(top, std.f64.min(bottom - whole, middle - whole / 2.0))
     for i in 0..pile.n { y += heights[i] + gap }
     c.params.set(DOWN, .Number(std.f64.round(y + heights[pile.n] / 2.0)))
     c.params.set("fontSize", .Number(sizes[pile.n]))
