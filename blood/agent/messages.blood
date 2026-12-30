@@ -202,7 +202,7 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
             if !t.clips.is_empty() && !t.clips.any({ c => c.links.transition_of.is_none() }) { continue }
             let kind = if place == .Main { "main" } else { t.kind.name().to_owned() }
             let order: Vec<u64> = []
-            for i in 0..t.clips.len() { order.push(i) }
+            for i in 0..t.clips.len() { if t.clips[i].links.transition_of.is_none() { order.push(i) } }
             order.sort_by({ a, b => t.clips[a].start.cmp(t.clips[b].start) })
             let spans: Vec<str> = []
             for i in order {

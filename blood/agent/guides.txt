@@ -64,13 +64,13 @@ A short from a stream with your face in a corner. In this order, with your names
 9. Closer: {"do":"animation.zoom","clip":"part-2-face","from":{"after":"easy"},"seconds":1.5}
 10. check.
 == replay
-A moment of a match, then once more, slowly. With your names and times. Here the goal is at 41.5, 5.5 of the video:
+A moment, then once more, slowly. Your names and times; here the goal is at 41.5, 5.5 of the video:
 1. {"do":"new","name":"Goal","shape":"tall"} and media.add for each file.
-2. As it was, in its seconds, a part for each side of the field: {"do":"place","media":"match","parts":[[36,39.5],[39.5,43]],"fill":true,"id":"live"}
+2. As it was, a part for each side of the field: {"do":"place","media":"match","parts":[[36,39.5],[39.5,43]],"fill":true,"id":"live"}
 3. Again, 5 s long: at half speed 2.5 of the file: {"do":"place","media":"match","from":40.5,"duration":5,"rate":0.5,"insert":true,"fill":true,"id":"again"}
-4. A tall frame shows a third of a wide picture. Which, in parts of it: {"do":"place.fill","clip":"live-1","point":[0.4,0.5]} {"do":"place.fill","clip":"live-2","point":[0.9,0.5]} {"do":"place.fill","clip":"again","point":[0.9,0.5]}
+4. A tall frame shows a third of a wide picture. Which, in parts of it (media.look shows where the ball is): {"do":"place.fill","clip":"live-1","point":[0.4,0.5]} {"do":"place.fill","clip":"live-2","point":[0.9,0.5]} {"do":"place.fill","clip":"again","point":[0.9,0.5]}
 5. Closer, "x", "y" in percent of the picture: {"do":"animation.zoom","clip":"again","slow":true,"amount":140,"x":94,"y":50} {"do":"looks.transition","clip":"again","kind":"flash"}
-6. A ring around the ball: left, top, width, height of it in the picture: {"do":"shapes.add","kind":"circle","on":"live-1","area":[0.4,0.45,0.05,0.09],"start":2,"duration":0.8}
+6. A ring: left, top, width, height of the ball in the picture: {"do":"shapes.add","kind":"circle","on":"live-1","area":[0.4,0.45,0.05,0.09],"start":2,"duration":0.8}
 7. {"do":"text.title","text":"3 - 2","start":0,"duration":5.5,"size":6,"y":-650} {"do":"text.title","text":"4 - 2","start":5.5,"duration":6.5,"size":7,"y":-650,"color":"#ffd60a"}
 8. {"do":"place","media":"song","start":0,"duration":12,"volume":-18}
 9. check.
