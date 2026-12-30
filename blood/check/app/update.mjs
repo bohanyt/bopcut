@@ -198,7 +198,8 @@ try {
 	await ready("Not heard yet");
 	step(`it waited for an export${process.env.EXPORT ? "" : " (as the page tells of one)"}, and went on by itself: version ${third}`);
 
-	await until(() => !existsSync(join(versions, first)), "the oldest version to go", 40000);
+	// It has another name first, and goes file by file.
+	await until(() => !readdirSync(versions).some((name) => name.endsWith(first)), "the oldest version to go", 40000);
 	assert.deepEqual(readdirSync(versions).sort(), ["5-aaaaaaaaaaaa", "current.json", "mine", second, third].sort());
 	assert.ok(existsSync(join(far, "made.json")) && existsSync(join(versions, "mine", "deep", "dear.txt")));
 	assert.deepEqual(sums(...quiet), untouched);
