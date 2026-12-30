@@ -42,7 +42,7 @@ export default async function (first, check, { steps }) {
 	const where = () => tab.evaluate(() => editor.where());
 	const arrived = (text) => page.until((text) => editor.projectText().includes(text), `"${text}" in the page`, 8000, text);
 	const open = async (id) => {
-		await steps.make(id, JSON.stringify({ ...FILM, metadata: { id, name: "Together" } }));
+		await steps.make(id, JSON.stringify({ ...FILM, metadata: { id, name: "Together" }, settings: { ...FILM.settings, ripplesMain: true } }));
 		steps.fill(id, [
 			{ id: "v1", name: "colors.mp4", kind: "video", duration: 6, width: 320, height: 180, audio: 0, bytes: fs.readFileSync(process.env.FILM) },
 			{ id: "a1", name: "tone.wav", kind: "audio", duration: 6, bytes: wav(6, (at) => 0.05 * Math.sin(at * 220 * 2 * Math.PI)) },
@@ -198,7 +198,10 @@ export default async function (first, check, { steps }) {
 	});
 
 	await check("the cut the person sees is exported, also when the agent opened another one", async () => {
-		await tab.evaluate(() => editor.send({ kind: "openCut", scene: "blue" }));
+		await tab.evaluate(() => {
+			window.showSaveFilePicker = undefined;
+			editor.send({ kind: "openCut", scene: "blue" });
+		});
 		await steps.edit(films, [{ do: "scenes.open", scene: "s" }, { do: "text", clip: "x1", text: "IN MAIN" }]);
 		await arrived("IN MAIN");
 		equal((await where()).scene, "blue", "the cut the person sees");

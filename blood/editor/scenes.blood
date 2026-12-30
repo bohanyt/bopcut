@@ -180,7 +180,8 @@ fn Editor.play_parts(mut s: Editor, scene: str, parts: Vec<i64>) {
 /// Looks again at what changed since the last time. Call it after everything that can change the project.
 fn Editor.look(mut s: Editor) {
     if !s.stale && s.seen == s.work.project.revision { return }
-    // Undo can take away the scene somebody is in.
+    // Undo, or somebody else, can take away the scene somebody is in.
+    let way = s.path.len()
     while s.path.len() > 1 && s.work.project.scene(s.path[s.path.len() - 1].scene).is_none() { s.path.truncate(s.path.len() - 1) }
     s.here = s.work.project.scene_index(s.path[s.path.len() - 1].scene) ?? 0
     look_again(s.work.project, s.here, s.files, s.theme, s.stale, mut s.rows)
@@ -191,6 +192,18 @@ fn Editor.look(mut s: Editor) {
     for r in s.rows {
         s.length = std.num.max(s.length, r.end())
         s.clips += r.order.len()
+    }
+    // They are back where they left the scene before it, as when they press its name.
+    if s.path.len() < way {
+        let Stop { playhead, scroll, down, zoom, .. } = s.path[s.path.len() - 1]
+        s.playing = false
+        s.tour = []
+        s.playhead = std.num.clamp(playhead, 0, s.length)
+        if zoom is .Some(z) {
+            s.zoom = z
+            s.scroll_to(scroll)
+            s.down = down
+        }
     }
     let gone: Vec<str> = []
     for id in s.picked.items_view() { if s.scene().find_clip(id).is_none() { gone.push(id.clone()) } }

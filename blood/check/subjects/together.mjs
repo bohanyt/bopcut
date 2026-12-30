@@ -122,7 +122,7 @@ export default async function (page, check, { steps }) {
 		await arrived("MAIN THREE");
 		equal(await place(), before, "where the person is");
 		// The person edits the cut they see, though the project has the other one open.
-		await pick("Fast");
+		await pick("QUICK");
 		await page.key("Delete");
 		equal(await one("s1"), undefined, `the clip the person deleted (${await note()})`);
 		await page.key("Control+z");
@@ -139,11 +139,11 @@ export default async function (page, check, { steps }) {
 		const { playhead, length } = await page.report();
 		if (playhead > length) throw Error(`the playhead is at ${playhead / S} of ${length / S} s`);
 		await page.look("cut-gone");
-		await pick("Boss fight");
+		await pick("Opening");
 		await page.key("Delete");
-		equal(await one("c3"), undefined, `the clip the person deleted (${await note()})`);
+		equal(await one("c1"), undefined, `the clip the person deleted (${await note()})`);
 		await page.key("Control+z");
-		equal(!!(await one("c3")), true, "it after one undo");
+		equal(!!(await one("c1")), true, "it after one undo");
 		return allTheSame(page, steps, id);
 	});
 
@@ -241,6 +241,7 @@ export default async function (page, check, { steps }) {
 		await arrived("THE OTHER");
 		await page.wait(300);
 		await tab.keyboard.type("said");
+		await page.wait();
 		equal(await area.inputValue(), "What I really said", "the field");
 		equal((await one("c7")).params.content, "What I really said", "the film while it is typed");
 		await page.click(1000, 650);

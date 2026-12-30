@@ -186,9 +186,23 @@ export function panelIn(box, surface, act) {
 		} else if (key.length === 1 && key !== " " && target.localName !== "select") toEditor(event);
 	});
 
+	/** Other parts that came while a field was typed in, as after a step of an agent: with new elements the words would be lost. */
+	let late = null;
+	const isTyped = () => shown.some(({ typing }) => typing?.());
+	box.addEventListener("focusout", () =>
+		setTimeout(() => {
+			if (late && !isTyped()) show(...late);
+		}),
+	);
+
 	function show(feature, parts) {
 		const next = JSON.stringify([feature, parts.map(shapeOf)]);
+		late = null;
 		if (next !== shape) {
+			if (feature === of && isTyped()) {
+				late = [feature, parts];
+				return;
+			}
 			drop();
 			shape = next;
 			of = feature;
@@ -365,12 +379,13 @@ function field(input, { hold, settle, drop, back }, key, enter, isLive = false) 
 		event.stopPropagation();
 		back();
 	});
-	return (text) => {
-		const typing = document.activeElement === input && input.value !== kept;
-		if (typing) return;
+	const typing = () => document.activeElement === input && input.value !== kept;
+	const set = (text) => {
+		if (typing()) return;
 		kept = text;
 		if (input.value !== text) input.value = text;
 	};
+	return { set, typing };
 }
 
 /** Lets a heading be dragged in its list, by a mouse or a pen: a finger scrolls, and has Earlier and Later. Answers whether the click that comes now ended a drag. */
@@ -457,9 +472,10 @@ const KINDS = {
 	field({ key }, hands) {
 		const input = make("input", { type: "text", dir: "auto", autocomplete: "off", spellcheck: false });
 		const { element, name } = row("field", input);
-		const set = field(input, hands, () => key, () => true);
+		const { set, typing } = field(input, hands, () => key, () => true);
 		return {
 			element,
+			typing,
 			set({ label, side = "", on }) {
 				setText(name, label);
 				input.ariaLabel = label;
@@ -471,9 +487,10 @@ const KINDS = {
 	lines({ key }, hands) {
 		const input = make("textarea", { dir: "auto", rows: 3, spellcheck: false });
 		const element = make("div", { className: "lines" }, input);
-		const set = field(input, hands, () => key, (event) => event.ctrlKey || event.metaKey, true);
+		const { set, typing } = field(input, hands, () => key, (event) => event.ctrlKey || event.metaKey, true);
 		return {
 			element,
+			typing,
 			set({ label, side = "", on }) {
 				input.ariaLabel = label;
 				input.placeholder = label;
@@ -858,8 +875,10 @@ function number(first, hands) {
 		input.addEventListener("pointercancel", cut);
 		input.addEventListener("lostpointercapture", end, { once: true });
 	});
+	const typing = () => document.activeElement === input && isTyped();
 	return {
 		element,
+		typing,
 		set(part) {
 			step = Number(part.step ?? 1) || 1;
 			setText(name, part.label);
@@ -873,8 +892,7 @@ function number(first, hands) {
 				slider.disabled = part.on === false;
 			}
 			setMark(mark, part);
-			const typing = document.activeElement === input && isTyped();
-			if (isHeld(key) || typing) return;
+			if (isHeld(key) || typing()) return;
 			kept = String(part.side ?? "");
 			draw(kept);
 		},
