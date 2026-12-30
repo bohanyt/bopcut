@@ -219,9 +219,9 @@ test "a file covers the frame with fill, and read shows what is set on a clip" {
     assert std.f64.abs(number_of(c.project, "take", "transform.positionX") - 1166.667) < 0.01
     // Filmed on its side: put right by a quarter turn it covers the frame as it stands then, and no more than that.
     assert send(mut c, "transform", r#"{"clip":"take","turn":90,"fill":true,"x":0,"y":0,"width":1920,"height":1080}"#) == r#"ok {"clip":"take"}"#
-    assert line_of(c.project, "take") == "take video 0-10 of rec scale 1.78 turn 90"
+    assert line_of(c.project, "take") == "take video 0-10 of rec scale 1.778 turn 90"
     assert send(mut c, "place", r#"{"media":"rec","start":20,"duration":5,"id":"up","turn":-90,"fill":true,"width":1920,"height":1080}"#) == r#"ok {"clip":"up"}"#
-    assert line_of(c.project, "up").contains("scale 1.78 turn -90")
+    assert line_of(c.project, "up").contains("scale 1.778 turn -90")
     assert send(mut c, "place", r#"{"media":"rec","start":25,"duration":5,"turn":90,"fill":"top","width":1920,"height":1080}"#).contains("Leave \"turn\" out")
     // One of four that share the frame, and what is said of it afterwards.
     assert send(mut c, "place", r#"{"media":"rec","start":30,"duration":5,"id":"one","track":"new","grid":{"n":1,"of":4},"width":1920,"height":1080}"#).starts_with("ok ")
@@ -331,7 +331,7 @@ test "two halves of the frame: the game above, the face below" {
     // One that is larger than it has to be says how large.
     let _ = send(mut c, "transform", r#"{"clip":"game","scale":5}"#)
     assert send(mut c, "read", "{${files}}").contains(" scale 5 fills the frame")
-    assert send(mut c, "transform", r#"{"clip":"game","fill":"middle","width":1920,"height":1080}"#).starts_with("\"fill\" is true for the whole frame, or a half of it")
+    assert send(mut c, "transform", r#"{"clip":"game","fill":"middle","width":1920,"height":1080}"#).starts_with("\"fill\" is true for the whole frame, or a part of it")
 }
 
 test "a cut leaves the tracks that are to be kept" {

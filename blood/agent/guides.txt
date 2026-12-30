@@ -154,14 +154,13 @@ Only words on a color: no file is needed. One list, with your words and times:
 == collage
 Several videos or photos at once, each in its own part of the frame: 2 to 4. One list, with your names and times:
 1. {"do":"new","name":"Our beach day","shape":"tall"} and media.add for each file.
-2. One comes after another here; all together: "start":0. "from":[3,0,12,5] is where each begins in its file.
-{"do":"place","media":["dawn","noon","dusk","night"],"grid":true,"start":[0,1,2,3],"end":10,"muted":true,"id":"v"}
+2. One comes after another here; all together: "start":0. "from":[3,0,12,5] is where each begins in its file: {"do":"place","media":["dawn","noon","dusk","night"],"grid":true,"start":[0,1,2,3],"end":10,"muted":true,"id":"v"}
 Two lie above each other in a tall frame and side by side in a wide one, three likewise, four have a quarter each.
 3. {"do":"animation.animate","clips":["v-1","v-2","v-3","v-4"],"in":"fade","inSeconds":0.5}
 4. A label for each, in the same order: {"do":"text.add","text":["06.00","12.00","17.30","21.00"],"grid":true,"start":[0,1,2,3],"end":10,"id":"at"}
 5. In the middle, over all: {"do":"text.add","text":"A DAY AT THE BEACH","start":0,"end":10,"size":6,"id":"title"}
 6. {"do":"place","media":"song","duration":10,"id":"song"} {"do":"sound.set","clip":"song","fadeOut":2}
-7. check. Clips that are there already: {"do":"transform","clips":["a","b"],"grid":true}, at one time on two tracks.
+7. check. For clips that are there, at one time on tracks of their own: transform with "clips" and "grid":true.
 == fix
 A recording put right: turned, cut, lighter, clearer. One list, with your name and seconds:
 1. {"do":"new","name":"Grandma","shape":"tall"} ("wide" when it lies) and media.add.
@@ -350,10 +349,10 @@ A tall tutorial from a recording of a screen. In this order, with your names and
 Makes an empty project and goes on in it. "shape": tall (1080 x 1920), wide (1920 x 1080) or square. It is the first of a list.
 {"do":"new","name":"My short","shape":"tall"}
 == place
-A new clip. File: "media" (its id), "duration" (or all). Text: "text", "duration".
-More: "start", "from" (in the file), "track" ("new": its own), "id", "rate", "volume", "muted":true, "insert":true (into main), "scale", "x", "y". "parts":[[95,101],[103,121]]: several. "media":["a","b"]: one by one. "loop":true: again until "duration".
-"fill":true covers the frame, "fill":"top" a half (bottom, left, right). "media":["a","b","c"],"grid":true: at once, each in its part.
-One not in media.list needs "kind" (image, audio), "length", "width", "height".
+A new clip: "media" (id of a file) or "text", "duration".
+More: "start", "from" (in the file), "track" ("new": its own), "id", "rate", "volume", "muted":true, "insert":true (into main), "x", "y", "scale" (1: all seen), "parts":[[95,101],[103,121]], "loop":true (until "duration"). "media":["a","b"]: in a row, with "grid":true at once.
+"fill":true covers the frame, "top" a half (bottom, left, right).
+Not in media.list: also "kind" (image, audio), "length", "width", "height".
 {"do":"place","media":"recording","duration":20,"from":95,"length":3600,"id":"take"}
 {"do":"place","text":"WAIT","duration":2,"id":"hook"}
 == split

@@ -370,7 +370,7 @@ for (const [topic, title, names, has] of [
 		/audio 0-12 of song volume -8 dB fade out 2/,
 	]],
 	["fix", "a recording put right is such a list: the parts that stay, upright over the whole frame, lighter and clearer, a name in the corner", ["take.mp4"], [
-		/t-1 video 0-15 of take from 5 turn 90 volume 4 dB cleaned fills the frame with color-adjust brightness 15 .*\| t-2 video 15-29 of take from 26 turn 90 /,
+		/t-1 video 0-15 of take from 5 turn 90 volume 4 dB cleaned with color-adjust brightness 15 fills the frame .*\| t-2 video 15-29 of take from 26 turn 90 /,
 		/text 0-29 "Grandma is 80" x -475 y -7\d\d left size 3/,
 	]],
 	["collage", "videos at once are such a list: each in its own quarter with its label, one after another, and a song", ["dawn.mp4", "noon.mp4", "dusk.mp4", "night.mp4", "song.mp3"], [

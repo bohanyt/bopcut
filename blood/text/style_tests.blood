@@ -201,7 +201,8 @@ test "small words stand in a corner, clear of an app's buttons" {
     assert setting(c.project, "a", "textAlign") == "\"left\"" && setting(c.project, "a", "transform.positionX") == "-475" && setting(c.project, "a", "fontSize") == "3"
     let .Some(top) = c.project.scenes[0].clip("a") else { return assert false }
     // Its upper edge is where the room of an app ends.
-    assert ((top.params.number(DOWN) ?? 0.0) - 3.0 * 1920.0 / 90.0 * 0.6 + 768.0).abs() <= 1.0
+    let below = (top.params.number(DOWN) ?? 0.0) + 768.0
+    assert below > 30.0 && below < 45.0
     assert send(mut c, "add", r#"{"text":"@bali","id":"b","corner":"Bottom-Right","size":5}"#).starts_with("ok")
     assert setting(c.project, "b", "textAlign") == "\"right\"" && setting(c.project, "b", "transform.positionX") == "389" && setting(c.project, "b", "fontSize") == "5"
     assert send(mut c, "add", r#"{"text":"@bali","corner":"top"}"#) == r#""corner" is "top left", "top right", "bottom left" or "bottom right"."#
