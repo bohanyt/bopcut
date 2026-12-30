@@ -94,7 +94,7 @@ priv fn animate(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
             v.number("outSeconds", length_of(new, "out", true) * room / asked)
         }
     }
-    if !shortened.is_empty() { v.text("warning", "too short for both at full length, so they play shorter: ${std.text.join(shortened, ", ")}") }
+    if !shortened.is_empty() { v.text("warning", "the clip is too short for the full length, so it plays shorter: ${std.text.join(shortened, ", ")}") }
     step(ask, p, "Animation", move edits, v)?
 }
 

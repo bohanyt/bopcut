@@ -209,7 +209,7 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
                 let lies = frame_of(t.clips[i], shapes, width, height, is_larger && place == .Main)
                 let id = t.clips[i].id
                 let enters = if entries.find_index({ e => e.0 == id }) is .Some(n) { entries[n].1.clone() } else { "" }
-                spans.push("${shown}${lies}${camera}${enters}")
+                spans.push("${shown}${words_inside(p, t.clips[i])}${lies}${camera}${enters}")
             }
             count += t.clips.len()
             let locked = if t.locked { " (locked)" } else { "" }
@@ -350,6 +350,21 @@ priv fn room_beside(ask: std.json.DocNode, p: project.Project, s: project.Scene)
 priv fn inside_of(c: project.Clip) -> str {
     let .Compound { scene, .. } = c.content else { return "" }
     " of scene ${scene}"
+}
+
+/// The texts in a compound clip, such as a title made by a template: at most three of them.
+priv fn words_inside(p: project.Project, c: project.Clip) -> str {
+    let .Compound { scene, .. } = c.content else { return "" }
+    let inner = p.scene(scene) ?? return ""
+    let said: Vec<str> = []
+    for place in inner.track_places() {
+        let t = inner.track_at(place) ?? continue
+        for one in t.clips {
+            let words = one.params.text("content") ?? ""
+            if is_text(one) && !words.is_empty() && said.len() < 3 { said.push("\"${short(words)}\"") }
+        }
+    }
+    if said.is_empty() { "" } else { " with ${std.text.join(said, ", ")}" }
 }
 
 /// The speed of a clip that does not play as recorded.

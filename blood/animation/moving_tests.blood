@@ -188,7 +188,7 @@ test "a clip comes and goes: names, lengths, and what happens when it is too sho
     let before = project.save(c.project)
     assert send(mut c, "animate", r#"{"clips":["hook","word"],"in":"words-pop","out":"fade"}"#) == r#"ok {"clips":["hook","word"]}"#
     assert text(c, "hook", "animation.in") == "words-pop" && text(c, "word", "animation.out") == "fade"
-    assert send(mut c, "animate", r#"{"clip":"box","in":{"type":"pop","seconds":3},"out":"fade","outSeconds":1.5}"#) == r#"ok {"clip":"box","inSeconds":2.4,"outSeconds":1.2,"warning":"too short for both at full length, so they play shorter: box"}"#
+    assert send(mut c, "animate", r#"{"clip":"box","in":{"type":"pop","seconds":3},"out":"fade","outSeconds":1.5}"#) == r#"ok {"clip":"box","inSeconds":2.4,"outSeconds":1.2,"warning":"the clip is too short for the full length, so it plays shorter: box"}"#
     assert number(c, "box", "animation.inDuration") == 3.0
     // A side that is left out stays. Another animation takes its own time.
     assert send(mut c, "animate", r#"{"clip":"box","in":"fade"}"#) == r#"ok {"clip":"box"}"#

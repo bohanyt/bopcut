@@ -368,6 +368,7 @@ test("a template of a pack brings its files, or is refused with the reason", TIM
 	const listed = await run("two", { do: "text.templates" });
 	assert.ok(listed.indexOf("own:price (own,") < listed.indexOf("short-form:price (of Short form,") && listed.includes("own:price"), listed);
 	assert.match(await run("two", { do: "text.template", template: "short-form:price", start: 0, id: "p", title: "Rp 9.000" }), /ok clip=p/);
+	assert.match(await run("two", { do: "agent.read" }), /p compound 0-\S+ of scene \S+ with .*"Rp 9\.000"/);
 	assert.deepEqual(bin("two"), ["Wide Pen"], "its font came along");
 	assert.match(await run("two", { do: "text.forget_template", template: "short-form:price" }), /is of a pack and stays/);
 
