@@ -181,8 +181,10 @@ priv fn duck(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     if speech.is_empty() { fail no("Nobody speaks here that this scene knows of. Send \"speech\" with the times in seconds, as {\"speech\":[[0.5,3.2],[4,7.1]]}, or the words of the recording once with media.words.") }
     let places: u64 = 0
     let heard = false
+    let plays: Vec<str> = []
     for id in picked.ids {
         let c = s.clip(id) ?? continue
+        plays.push("${num(c.start.to_seconds())} to ${num(c.end().to_seconds())} s")
         let zero = c.start.to_seconds()
         let points = duck_points([Span { from: x.from - zero, to: x.to - zero } for x in speech], d, c.params.number("volume") ?? 0.0, c.duration.to_seconds())
         if points.is_empty() { continue }
@@ -197,7 +199,7 @@ priv fn duck(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         if !own_keys(c).is_empty() { gone.push(own_keys(c)) }
         edits.push(project.Edit.set_clip(s.id, id, .Animation(project.AnimationChange { path: "volume", channels: .Some(.One(move channel)) })))
     }
-    if !heard { fail no("Nobody speaks while this plays. \"speech\" counts in seconds of the timeline, not of the clip.") }
+    if !heard { fail no("Nobody speaks while this plays, from ${std.text.join(plays, ", ")}. \"speech\" counts in seconds of the timeline, not of the clip.") }
     v.text("down", "${num(0.0 - d.amount)} dB, ${places} ${if places == 1 { "time" } else { "times" }}")
     say_gone(mut v, gone)
     answer(ask, p, "Duck", move edits, v)?

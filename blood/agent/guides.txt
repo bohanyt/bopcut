@@ -203,11 +203,11 @@ Said twice in "take": "nth":2 as well. Bigger at the word: {"do":"animation.zoom
 A film above and you below, both recorded at once. In this order, with your names and times:
 1. {"do":"new","name":"Reaction","shape":"tall"} and media.add for each file.
 2. The film, from and to in seconds of its file: {"do":"place","media":"film","parts":[[18,26],[40,48]],"fill":"top","id":"film"}
-3. You at the same moments. Here your recording began 4 s earlier, so 4 more: {"do":"place","media":"me","parts":[[22,30],[44,52]],"track":"new","fill":"bottom","id":"me"}
-4. Stop the film a moment, and you with it, so that you stay together: {"do":"freeze","clip":"film-2","at":12,"duration":2} {"do":"freeze","clip":"me-2","at":12,"duration":2}
-5. A big word then: {"do":"text.title","text":"?","start":12,"duration":2}
-6. Closer to your face, "from" in seconds of the timeline: {"do":"animation.zoom","clip":"me-1","from":4,"seconds":3,"amount":140}
-7. The film lower while you talk, in seconds of the timeline: {"do":"sound.duck","clip":"film-1","speech":[[3,6]]}
+3. You at the same moments. Here your recording began 4 s earlier, so 4 more. At 22 you stopped the film and talked for 3 s: this part is 3 s longer, and after it it is 7 more: {"do":"place","media":"me","parts":[[22,33],[47,55]],"track":"new","fill":"bottom","id":"me"}
+4. The film lower while you talk over it, in seconds of the timeline: {"do":"sound.duck","clip":"film-1","speech":[[1,3]]}
+5. There the film stands still, without sound, and you talk on: {"do":"freeze","clip":"film-1","at":4,"duration":3}
+6. A big word then: {"do":"text.title","text":"?","start":4,"duration":3}
+7. Closer to your face, "from" in seconds of the timeline: {"do":"animation.zoom","clip":"me-1","from":4,"seconds":3,"amount":140}
 8. {"do":"text.title","text":"MY REACTION","start":0,"duration":2}
 9. check.
 == photos
@@ -339,7 +339,7 @@ Moves a clip between the two that touch it. They give and take the room.
 #{"do":"split","clip":"a2","at":8}
 {"do":"slide","clip":"a2","by":0.5}
 == freeze
-Holds one picture of a video from "at" on, a second of the timeline, for "duration" seconds (2 when left out). The video goes on after it. The picture is taken for you. "at" a word stops before it is said, "at":{"after":"easy"} once it is said. Seconds in the middle of a word wait for its end.
+Holds one picture of a video from "at" on, a second of the timeline, for "duration" seconds (2 when left out). The video goes on after it. The picture is taken for you. "at" a word stops before it is said, "at":{"after":"easy"} once it is said. Seconds in the middle of a word wait for its end. Nothing of this clip is heard meanwhile.
 {"do":"freeze","clip":"a2","at":6,"duration":1.5}
 == speed
 Plays a clip faster or slower. "rate": 2 is twice as fast, 0.5 half as fast, 1 as recorded, at most 100. Above 6 it has no sound.

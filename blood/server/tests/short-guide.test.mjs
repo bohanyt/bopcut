@@ -104,7 +104,7 @@ test("the guide of photos is such a list too: cuts on the beat, a video that kee
 	assert.match(missing.text, /There is no file "dragon"/);
 });
 
-test("the guide of a reaction is one as well: two recordings that stay together, also where both stand still", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+test("the guide of a reaction is one as well: two recordings that stay together, also where the film stands still and the person talks on", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
 	const root = await tempRoot(t);
 	const folder = (await realpath(await mkdtemp(join(tmpdir(), "reaction-")))).replaceAll("\\", "/");
 	for (const name of ["film.mp4", "me.mp4"]) await writeFile(`${folder}/${name}`, name);
@@ -121,15 +121,14 @@ test("the guide of a reaction is one as well: two recordings that stay together,
 		await rm(folder, { recursive: true, force: true });
 	});
 	const list = messagesIn(loadGuides().get("reaction").text).flatMap((message) => (message.do === "new" ? [message, { do: "media.add", path: "film.mp4" }, { do: "media.add", path: "me.mp4" }] : [message]));
-	assert.ok(list.length >= 11, `${list.length} operations`);
+	assert.ok(list.length >= 10, `${list.length} operations`);
 	const got = await agents.tool("do", { ops: list });
 	assert.equal(got.ok, true, got.text);
 	const { text } = await agents.tool("read");
 	t.diagnostic(text);
-	// Held for as long, each then goes on 4 s apart in its file as before.
-	for (const [name, from] of [["film", 40], ["me", 44]]) {
-		assert.match(text, new RegExp(`${name}-2 video 8-12 of ${name} from ${from} [^|]*\\| \\w+ image 12-14 of [^|]*\\| \\w+ video 14-18 of ${name} from ${from + 4} `));
-	}
+	// The film stands still for 3 s, the person is not cut there. Both go on together, now 7 s apart in their files.
+	assert.match(text, /film-1 video 0-4 of film from 18 [^|]*\| \w+ image 4-7 of [^|]*\| \w+ video 7-11 of film from 22 [^|]*\| film-2 video 11-19 of film from 40 /);
+	assert.match(text, /me-1 video 0-11 of me from 22 [^|]*\| me-2 video 11-19 of me from 47 /);
 	const check = await agents.tool("check");
 	assert.equal(check.problems, 0, check.text);
 	assert.equal(check.findings ?? 0, 0, check.text);

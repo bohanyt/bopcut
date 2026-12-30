@@ -173,7 +173,7 @@ test "ducking listens to the captions, or to the times it is sent, and can be ta
     assert send(mut c, "duck", r#"{"clip":"song","speech":[[2,4]],"amount":-10}"#) == r#"ok {"clip":"song","down":"10 dB, 1 time"}"#
     assert keys_line(c.project, "song") == "0:0 1.85:0 2:-10 4:-10 4.5:0"
     assert send(mut c, "duck", r#"{"clip":"song","speech":[[2,4]],"amount":-10}"#) == SAME
-    assert send(mut c, "duck", r#"{"clip":"song","speech":[[40,41]]}"#).starts_with("Nobody speaks while this plays.")
+    assert send(mut c, "duck", r#"{"clip":"song","speech":[[40,41]]}"#).starts_with("Nobody speaks while this plays, from ")
     assert send(mut c, "duck", r#"{"clip":"song","speech":[[4,2]]}"#).starts_with("\"speech\" is when somebody speaks")
     let words: Vec<project.Word> = [project.Word { text: "so", start: 0.5, end: 1.0 }, project.Word { text: "there", start: 1.1, end: 9.0 }]
     let caption = project.Clip { id: "cap", content: .Text(.Some(project.Caption { words: move words })), start: at(3.0), duration: at(2.0) }
