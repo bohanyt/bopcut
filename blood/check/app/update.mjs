@@ -262,7 +262,8 @@ try {
 	await home.click("dialog#update .yes");
 	await runs(third);
 	await home.waitForSelector(`a[href*="shared=${film}"]`);
-	assert.equal(await home.locator("li .shut").count(), 0);
+	// The page knows the project from before: it reads the list again.
+	await home.waitForFunction(() => !document.querySelector("li .shut"), null, { timeout: 30000 });
 	await page.goto(`${at}/web/?shared=${film}`);
 	await ready("Only in the third");
 	assert.deepEqual(sums(...quiet), untouched);

@@ -243,8 +243,8 @@ test("an agent brings a file in, and place knows how long and how large it is", 
 	assert.match(await one(agents, { do: "place", media: "take-1", duration: 100, id: "long" }), /^1 place: The file is 62\.5 s long/);
 	// Its name does as well as its id, with or without a folder.
 	for (const media of ["take 1.mp4", "Take 1.MP4", `${at.footage}/take 1.mp4`]) {
-		assert.match(await one(agents, { do: "place", media, duration: 10, id: "named", fill: true }), /^1 place: ok clip=named note=It lies over the main track/, media);
-		assert.match((await agents.tool("read")).text, /named video \d+-\d+ of take-1/);
+		assert.match(await one(agents, { do: "place", media, duration: 10, id: "named", fill: true }), /^1 place: ok clip=named start=[\d.]+ note=It goes on after the main track/, media);
+		assert.match((await agents.tool("read")).text, /named video [\d.]+-[\d.]+ of take-1/);
 		assert.match(await one(agents, { do: "undo" }), /^1 undo: ok/);
 	}
 	assert.match(await one(agents, { do: "place", media: "take 9.mp4", duration: 10 }), /^1 place: There is no file "take 9\.mp4"\. Send one of: take-1; or add it with media\.add/);

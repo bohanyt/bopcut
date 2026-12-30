@@ -284,6 +284,8 @@ test "a clip that the main track takes at another time than it was sent for says
     assert send(mut c, "place", r#"{"text":"HI","duration":2,"start":20.5,"id":"hi"}"#) == r#"ok {"clip":"hi"}"#
     // Sent without a time.
     assert send(mut c, "place", r#"{"media":"four","duration":2,"id":"four"}"#) == r#"ok {"clip":"four","note":"It lies over the main track, from 0 s on. To play after it: \"insert\":true and no \"start\"."}"#
+    // More of a file that plays there already is what comes next.
+    assert send(mut c, "place", r#"{"media":"one","duration":2,"from":1,"id":"more"}"#) == r#"ok {"clip":"more","start":12,"note":"It goes on after the main track. To lie over it: send \"start\"."}"#
     assert send(mut c, "place", r#"{"media":"over","duration":2,"start":0,"id":"over"}"#) == r#"ok {"clip":"over"}"#
     assert send(mut c, "place", r#"{"media":"song","kind":"audio","duration":2,"id":"song"}"#) == r#"ok {"clip":"song"}"#
     assert send(mut c, "place", r#"{"text":"HO","duration":2,"id":"ho"}"#) == r#"ok {"clip":"ho"}"#
@@ -503,6 +505,11 @@ test "the parts of a second recording play beside those of the first, on a track
     assert send(mut c, "place", r#"{"media":"me","length":600,"duration":2,"start":30,"track":"new","id":"late"}"#) == r#"ok {"clip":"late"}"#
     assert c.project.scenes[0].tracks.overlay.len() == 2 && line_of(c.project, "late") == "late video 30-32 of me"
     assert send(mut c, "move", r#"{"clip":"end-2","track":"new"}"#).starts_with("ok") && c.project.scenes[0].tracks.overlay.len() == 3
+    // A new track lies over the pictures that are there, and words over all.
+    let _ = send(mut c, "place", r#"{"media":"cat","kind":"image","duration":1,"track":"new","id":"cat"}"#)
+    let _ = send(mut c, "place", r#"{"text":"HA","duration":1,"track":"new","id":"ha"}"#)
+    let top = [t.clips[0].id.clone() for t in c.project.scenes[0].tracks.overlay]
+    assert top[0] == "ha" && top[1] == "cat"
 }
 
 test "several photos in one message play one after the other, and a short video in between whole" {
