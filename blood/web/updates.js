@@ -43,6 +43,8 @@ function heard(state) {
 	if (!state) return;
 	mine ??= state;
 	now = state;
+	// Before somebody presses the sign: the question would stand there without its style for a moment.
+	if (state.waits) styleTools();
 	for (const listener of listeners) listener(now);
 	// The editor changed while this page did not hear it.
 	if (state.run !== mine.run && !isChanging) changing();
