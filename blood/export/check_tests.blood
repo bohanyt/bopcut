@@ -256,6 +256,23 @@ test "captions on top of each other" {
     assert told(p, "{}") == "\"one\" (Hello there) and \"two\" (General) lie on each other from 2 to 3 s. Give one another \"y\" with text.style, or take it away with agent.delete."
 }
 
+test "a title on another text, also on one of a template, and the same words twice for a shadow" {
+    let over = [words("a", "Bali", 0.0, 3.0, 0.0, 0.0), words("b", "Ubud", 2.0, 3.0, 0.0, 10.0), words("c", "Ubud", 2.0, 3.0, 2.0, 12.0)]
+    let p = film(640.0, 360.0, [video("v", 0.0, 6.0)], [over[0].clone(), over[1].clone()], [])
+    assert found(p, "{}") == "texts-over 2-3 b"
+    assert found(film(640.0, 360.0, [video("v", 0.0, 6.0)], [over[1].clone(), over[2].clone()], []), "{}") == "nothing"
+    // The same text inside a template that comes at 1 s.
+    let q = film(640.0, 360.0, [video("v", 0.0, 6.0)], [over[0].clone()], [])
+    let inner = project.Scene { id: "card", kind: .Some("compound"), tracks: project.Tracks { main: project.Track { id: "card-main", kind: .Video, name: "Main" }, overlay: [project.Track { id: "card-text", kind: .Text, name: "Text", clips: [words("x", "Ubud", 0.5, 2.0, 0.0, 0.0)] }] } }
+    inner.template = .Some(project.Template { name: "card" })
+    q.scenes.push(move inner)
+    q.scenes[0].tracks.overlay.push(project.Track { id: "cards", kind: .Video, name: "Cards", clips: [project.Clip { id: "place", content: .Compound { scene: "card", angle: .None }, start: tempo.Time.seconds(1.0), duration: tempo.Time.seconds(3.0) }] })
+    assert found(q, "{}") == "texts-over 1.5-3 place"
+    // Moved away from it.
+    q.scenes[0].tracks.overlay[1].clips[0].params.set("transform.positionY", .Number(120.0))
+    assert found(q, "{}") == "nothing"
+}
+
 test "three alike are one line" {
     let texts = [words("t${i}", "Hello there", 1.0 + i.to_f64(), 1.0, 700.0, 0.0) for i in 0..4u64]
     let p = film(640.0, 360.0, [video("a", 0.0, 8.0)], move texts, [])

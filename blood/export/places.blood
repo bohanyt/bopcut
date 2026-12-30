@@ -1,9 +1,10 @@
 /// Texts that are not where they should be: outside the frame, under a phone app's buttons, at the edge, or over
-/// each other. Only those of the exported scene itself; what a compound clip holds was placed for its own frame.
+/// each other. Only those of the exported scene itself: what a compound clip holds was placed for its own frame. The
+/// texts of a template lie on others all the same.
 namespace export
 
 /// Where a text is on the frame, in pixels from the top left, and how far its middle is from the place of its clip (`aside`).
-priv struct Box { clip: str, words: str, from: tempo.Time, to: tempo.Time, left: f64, top: f64, right: f64, bottom: f64, size: f64, is_caption: bool, by_person: bool, aside: (f64, f64) }
+priv struct Box { clip: str, words: str, from: tempo.Time, to: tempo.Time, left: f64, top: f64, right: f64, bottom: f64, size: f64, is_caption: bool, by_person: bool, aside: (f64, f64), all: str }
 
 /// The settings that say where a text is and how large. One of them that a person set stays as it is.
 priv const PLACED: [str; 5] = ["transform.positionX", "transform.positionY", "transform.scaleX", "transform.scaleY", "fontSize"]
@@ -17,12 +18,12 @@ priv const LETTER: f64 = 0.5
 
 /// The box of a text in the middle of its time, or none for one whose place only a frame can tell: a text that
 /// follows another clip.
-priv fn box_of(look: Look, c: project.Clip) -> Option<Box> {
+priv fn box_of(frame: project.Size, measured: Vec<Measured>, c: project.Clip) -> Option<Box> {
     if c.links.attached.is_some() || c.hidden { return .None }
     let words = c.params.text("content") ?? ""
     if words.trim().is_empty() { return .None }
-    let size = drawn_size(c, words, std.f64.max(middle_of(c, "fontSize", 15.0), 1.0), look.frame)
-    let em = size * look.frame.height / 90.0
+    let size = drawn_size(c, words, std.f64.max(middle_of(c, "fontSize", 15.0), 1.0), frame)
+    let em = size * frame.height / 90.0
     let line = std.f64.max(c.params.number("lineHeight") ?? 1.2, 0.5)
     let most = std.f64.max(c.params.number("fit.width") ?? 0.0, c.params.number("caption.maxWidth") ?? 0.0)
     let width: f64 = 1.0
@@ -36,7 +37,7 @@ priv fn box_of(look: Look, c: project.Clip) -> Option<Box> {
         width = std.f64.max(width, own)
     }
     let height = rows * em * line
-    for m in look.measured { if m.clip == c.id { width = m.width; height = m.height } }
+    for m in measured { if m.clip == c.id { width = m.width; height = m.height } }
     width *= middle_of(c, "transform.scaleX", 1.0).abs()
     height *= middle_of(c, "transform.scaleY", 1.0).abs()
     let turn = middle_of(c, "transform.rotate", 0.0) * std.f64.PI / 180.0
@@ -47,12 +48,12 @@ priv fn box_of(look: Look, c: project.Clip) -> Option<Box> {
     let aside = match c.params.text("textAlign") ?? "center" { "left" => width / 2.0, "right" => 0.0 - width / 2.0, _ => 0.0 }
     let aside_x = aside * std.f64.cos(turn)
     let aside_y = aside * std.f64.sin(turn)
-    let x = look.frame.width / 2.0 + middle_of(c, "transform.positionX", 0.0) + aside_x
-    let y = look.frame.height / 2.0 + middle_of(c, "transform.positionY", 0.0) + aside_y
+    let x = frame.width / 2.0 + middle_of(c, "transform.positionX", 0.0) + aside_x
+    let y = frame.height / 2.0 + middle_of(c, "transform.positionY", 0.0) + aside_y
     // A file can have any numbers.
     if !(x + y + wide + high).is_finite() { return .None }
     .Some(Box {
-        clip: c.id.clone(), words: opening_of(words), from: c.start, to: c.end(), size, is_caption: is_caption(c), by_person: is_placed_by_person(c), aside: (aside_x, aside_y)
+        all: words.lower(), clip: c.id.clone(), words: opening_of(words), from: c.start, to: c.end(), size, is_caption: is_caption(c), by_person: is_placed_by_person(c), aside: (aside_x, aside_y)
         left: x - wide / 2.0, right: x + wide / 2.0, top: y - high / 2.0, bottom: y + high / 2.0
     })
 }
@@ -88,18 +89,56 @@ priv fn opening_of(text: str) -> str {
     "${first}..."
 }
 
-priv fn find_texts(s: project.Scene, look: Look, mut out: Vec<Finding>) {
+priv fn find_texts(p: project.Project, s: project.Scene, look: Look, mut out: Vec<Finding>) {
     if s.is_3d() { return }
     let boxes: Vec<Box> = []
     for t in s.tracks.overlay {
         if t.hidden { continue }
         for c in t.clips {
             if c.content.kind() != "text" || c.end() <= look.part.from || c.start >= look.part.to { continue }
-            if box_of(look, c) is .Some(b) { boxes.push(b) }
+            if box_of(look.frame, look.measured, c) is .Some(b) { boxes.push(b) }
         }
     }
     find_misplaced(look, boxes, are_alike(s), mut out)
+    boxes.append_move(template_boxes(p, s, look))
     find_over(look, mut boxes, mut out)
+}
+
+/// The texts of the templates of the scene where they are seen, each under the name of its template.
+priv fn template_boxes(p: project.Project, s: project.Scene, look: Look) -> Vec<Box> {
+    let out: Vec<Box> = []
+    for t in s.tracks.overlay {
+        if t.hidden { continue }
+        for c in t.clips {
+            if c.hidden || c.links.attached.is_some() || c.end() <= look.part.from || c.start >= look.part.to { continue }
+            let .Compound { scene, .. } = c.content else { continue }
+            let inner = p.scene(scene) ?? continue
+            if inner.template.is_none() { continue }
+            let own = frame_of(p, inner)
+            // As large as the frame lets it, like any picture.
+            let fit = std.f64.min(look.frame.width / own.width, look.frame.height / own.height)
+            let (wide, high) = (fit * middle_of(c, "transform.scaleX", 1.0).abs(), fit * middle_of(c, "transform.scaleY", 1.0).abs())
+            let x = look.frame.width / 2.0 + middle_of(c, "transform.positionX", 0.0)
+            let y = look.frame.height / 2.0 + middle_of(c, "transform.positionY", 0.0)
+            for row in inner.tracks.overlay {
+                if row.hidden { continue }
+                for text in row.clips {
+                    if text.content.kind() != "text" { continue }
+                    let b = box_of(own, [], text) ?? continue
+                    b.clip = c.id.clone()
+                    b.from = c.start.add(text.start)
+                    b.to = c.start.add(text.end()).min(c.end())
+                    b.by_person = is_placed_by_person(c)
+                    b.left = x + (b.left - own.width / 2.0) * wide
+                    b.right = x + (b.right - own.width / 2.0) * wide
+                    b.top = y + (b.top - own.height / 2.0) * high
+                    b.bottom = y + (b.bottom - own.height / 2.0) * high
+                    if (b.left + b.right + b.top + b.bottom).is_finite() && b.to > b.from { out.push(b) }
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The families that come with the editor (`web/fonts`), and the one everything else is drawn in. `check/fonts/list.mjs`
@@ -256,7 +295,7 @@ priv fn under(b: Box, left: f64, top: f64, right: f64, bottom: f64) -> bool {
     overlap(b.left, b.right, left, right) * overlap(b.top, b.bottom, top, bottom) > area_of(b) * 0.3
 }
 
-/// Captions that show at the same time as another text in the same place.
+/// Texts that show at the same time in the same place. The same words twice are one on purpose, as a shadow or an echo.
 priv fn find_over(look: Look, mut boxes: Vec<Box>, mut out: Vec<Finding>) {
     boxes.sort_by({ a, b => a.from.cmp(b.from) })
     let frame = look.fps.grid().frame()
@@ -265,16 +304,16 @@ priv fn find_over(look: Look, mut boxes: Vec<Box>, mut out: Vec<Finding>) {
             let a = boxes[i]
             let b = boxes[k]
             if b.from >= a.to { break }
-            if !a.is_caption && !b.is_caption { continue }
+            if a.clip == b.clip || (!a.is_caption && !b.is_caption && a.all == b.all) { continue }
             let from = b.from.max(look.part.from)
             let to = a.to.min(b.to).min(look.part.to)
             if to.sub(from) < frame { continue }
             let shared = overlap(a.left, a.right, b.left, b.right) * overlap(a.top, a.bottom, b.top, b.bottom)
             if shared <= std.f64.min(area_of(a), area_of(b)) * 0.2 { continue }
             // What a person placed is not the one to move.
-            let what = if a.by_person && b.by_person { "A person placed them so: leave them." } else if a.by_person || b.by_person { "A person placed \"${if a.by_person { a.clip } else { b.clip }}\": give \"${if a.by_person { b.clip } else { a.clip }}\" another \"y\" with text.style." } else { "Give one another \"y\" with text.style, or take it away with agent.delete." }
+            let what = if a.by_person && b.by_person { "A person placed them so: leave them." } else if a.by_person || b.by_person { "A person placed \"${if a.by_person { a.clip } else { b.clip }}\": give \"${if a.by_person { b.clip } else { a.clip }}\" another \"y\" with text.style." } else if a.is_caption || b.is_caption { "Give one another \"y\" with text.style, or take it away with agent.delete." } else { "Give one another time with agent.move or agent.trim, or another \"y\" with agent.transform." }
             let say = "\"${a.clip}\" (${a.words}) and \"${b.clip}\" (${b.words}) lie on each other from ${sec(from)} to ${sec(to)} s. ${what}"
-            out.push(Finding { kind: "captions-over", from, to, clip: b.clip.clone(), say })
+            out.push(Finding { kind: if a.is_caption || b.is_caption { "captions-over" } else { "texts-over" }, from, to, clip: b.clip.clone(), say })
         }
     }
 }

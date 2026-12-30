@@ -46,7 +46,7 @@ priv fn check(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     find_holes(look, mut timed)
     find_cut_words(s, look, mut timed)
     find_doubled(s, look, mut timed)
-    find_texts(s, look, mut timed)
+    find_texts(p, s, look, mut timed)
     find_fonts(s, look, mut timed)
     find_bars(s, look, mut timed)
     find_notes(s, look, mut timed)

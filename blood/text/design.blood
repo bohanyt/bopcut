@@ -78,6 +78,20 @@ priv fn size_in(slot: Slot, frame: project.Size) -> f64 {
     std.f64.round(std.f64.min(slot.size, std.f64.max(narrow, 1.9 + slot.size * 0.4)) * 10.0) / 10.0
 }
 
+/// How high the plate of a text is when it has all its lines, in pixels.
+priv fn height_in(slot: Slot, frame: project.Size) -> f64 { size_in(slot, frame) * frame.height / 90.0 * 1.2 * slot.lines + 28.0 }
+
+/// How far below the middle of the frame a text stands, in pixels. The second one keeps clear of the first, however many
+/// lines that has.
+priv fn down_in(d: Design, slot: Slot, frame: project.Size) -> f64 {
+    let high = frame.height * (if is_tall(frame) { 0.8 } else { 1.0 })
+    let own = slot.down * high
+    if slot.field == d.first.field { return std.f64.round(own) }
+    let first = d.first.down * high
+    let least = (height_in(d.first, frame) + height_in(slot, frame)) / 2.0 + 10.0
+    std.f64.round(if own >= first { std.f64.max(own, first + least) } else { std.f64.min(own, first - least) })
+}
+
 priv fn width_in(d: Design, frame: project.Size) -> f64 { std.f64.round(frame.width * (if is_tall(frame) { std.f64.max(d.wide, 0.75) } else { d.wide })) }
 
 /// About how many letters go in at full size, a letter being 0.55 of its size wide.
@@ -106,7 +120,7 @@ priv fn build(d: Design, frame: project.Size, length: tempo.Time, id: str, prefi
         c.params.set("fit.width", .Number(width_in(d, frame)))
         c.params.set("fit.lines", .Number(slot.lines))
         c.params.set("transform.positionX", .Number(if is_tall(frame) { 0.0 } else { std.f64.round(0.0 - d.side * frame.width) }))
-        c.params.set("transform.positionY", .Number(std.f64.round(slot.down * frame.height * (if is_tall(frame) { 0.8 } else { 1.0 }))))
+        c.params.set("transform.positionY", .Number(down_in(d, slot, frame)))
         c.params.set("animation.in", .Text(slot.comes.clone()))
         c.params.set("animation.inDuration", .Number(0.4))
         c.params.set("animation.out", .Text("fade"))

@@ -120,6 +120,8 @@ export default async function (first, check, { steps }) {
 		const here = await text();
 		const clips = (text) => JSON.stringify(JSON.parse(text).scenes);
 		equal(clips(here) === clips(before), true, "every edit was taken back");
+		// The server writes the project down a moment after the last step.
+		for (let i = 0; i < 50 && clips(steps.stored(id)) !== clips(here); i++) await page.wait(200);
 		equal(clips(steps.stored(id)) === clips(here), true, "the disk has the same");
 	});
 	await check("no errors in the long sitting", () => page.noErrors());

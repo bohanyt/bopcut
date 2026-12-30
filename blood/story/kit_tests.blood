@@ -2,7 +2,7 @@
 /// looking at the timeline in a line for each track.
 namespace story
 
-priv const FILES: str = r#"[{"id":"vo","name":"vo.wav","kind":"audio","length":60},{"id":"map","name":"map.png","kind":"image","width":1600,"height":900},{"id":"phone","name":"Phone.mp4","kind":"video","length":20,"width":1920,"height":1080},{"id":"meeting","name":"meeting.mp4","kind":"video","length":120,"width":1920,"height":1080},{"id":"calm","name":"calm.mp3","kind":"audio","length":90},{"id":"quiet","name":"quiet.mp4","kind":"video","length":30,"width":1920,"height":1080,"silent":true}]"#
+priv const FILES: str = r#"[{"id":"vo","name":"vo.wav","kind":"audio","length":60},{"id":"map","name":"map.png","kind":"image","width":1600,"height":900},{"id":"phone","name":"Phone.mp4","kind":"video","length":20,"width":1920,"height":1080},{"id":"meeting","name":"meeting.mp4","kind":"video","length":120,"width":1920,"height":1080},{"id":"calm","name":"calm.mp3","kind":"audio","length":90},{"id":"quiet","name":"quiet.mp4","kind":"video","length":30,"width":1920,"height":1080,"silent":true},{"id":"me","name":"me.mp4","kind":"video","length":60,"width":1920,"height":1080}]"#
 
 /// Words that follow each other from `from` on, one every 0.4 s, each 0.3 s long: `["they",3,3.3],["planned",3.4,3.7]`.
 priv fn words_from(from: f64, line: str) -> str {
@@ -18,7 +18,7 @@ priv fn words_from(from: f64, line: str) -> str {
 /// The narrator says something else first, breaks off a take, and says the line again.
 priv fn all_words() -> str {
     let vo = std.text.join([words_from(1.0, "so okay"), words_from(3.0, "they planned it um"), words_from(6.0, "they planned it for weeks but one of them talked"), words_from(15.0, "nobody came")], ",")
-    "{\"vo\":[${vo}],\"meeting\":[${words_from(52.6, "we go tonight")}]}"
+    "{\"vo\":[${vo}],\"meeting\":[${words_from(52.6, "we go tonight")}],\"me\":[${words_from(2.0, "today we cook")},${words_from(10.0, "first to the market then home")}]}"
 }
 
 priv const HEIST: str = r#""voice":"vo.wav","music":"calm.mp3","parts":[{"say":"They planned it for weeks. But one of them talked.","show":["map.png",{"text":"WEEKS","when":"weeks"},{"file":"phone.mp4","when":"But one"}]},{"clip":"meeting.mp4","from":52.3,"to":55,"said":[{"who":"Ann","says":"We go tonight!"}]},{"say":"Nobody came.","show":{"need":"an empty street"}}]"#

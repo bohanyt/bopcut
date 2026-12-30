@@ -223,6 +223,62 @@ test("the usual steps are a list that runs as well: two halves, a flash to a slo
 	assert.equal(check.findings ?? 0, 0, check.text);
 });
 
+test("an ad is one as well: pictures in a row, the old price struck out, and a logo in its corner", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	const folder = (await realpath(await mkdtemp(join(tmpdir(), "ad-")))).replaceAll("\\", "/");
+	const names = ["front.jpg", "side.jpg", "inside.jpg", "worn.mp4", "logo.jpg", "song.mp3"];
+	for (const name of names) await writeFile(`${folder}/${name}`, name);
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe }) });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+		await rm(folder, { recursive: true, force: true });
+	});
+	const list = messagesIn(loadGuides().get("ad").text).flatMap((message) => (message.do === "new" ? [message, ...names.map((path) => ({ do: "media.add", path }))] : [message]));
+	const got = await agents.tool("do", { ops: list });
+	assert.equal(got.ok, true, got.text);
+	const { text } = await agents.tool("read");
+	t.diagnostic(text);
+	assert.match(text, /p-1 image 0-3 of front .*\| p-2 image 3-6 of side .*\| worn video 6-10 of worn from 6 .*\| last image 10-15 of inside /);
+	const check = await agents.tool("check");
+	assert.equal(check.problems, 0, check.text);
+	assert.equal(check.findings ?? 0, 0, check.text);
+});
+
+test("the guide of a vlog is one call: slips cut out, who speaks is seen in time with the voice, a real clip, and chapters", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	const folder = (await realpath(await mkdtemp(join(tmpdir(), "vlog-")))).replaceAll("\\", "/");
+	const names = ["me.mp4", "market.mp4", "eating.mp4", "song.mp3"];
+	for (const name of names) await writeFile(`${folder}/${name}`, name);
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const clips = async ({ clips }) => Object.fromEntries(clips.map((id) => [id, { lufs: -20, peak: -3 }]));
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, clips, files: new Files({ root, outside, folders: [folder], probe }) });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+		await rm(folder, { recursive: true, force: true });
+	});
+	const { ops } = JSON.parse(/^do (\{"ops":.*\})$/m.exec(loadGuides().get("vlog").text)[1]);
+	const got = await agents.tool("do", { ops: ops.flatMap((one) => (one.do === "media.add" ? names.map((path) => ({ ...one, path })) : [one])) });
+	assert.equal(got.ok, true, got.text);
+	assert.doesNotMatch(got.text, /nothingSeen|did not fit|a guess/);
+	const { text } = await agents.tool("read");
+	t.diagnostic(text);
+	const voice = /say-2 audio ([\d.]+)-[\d.]+ of me from ([\d.]+)/.exec(text);
+	const face = /show-2\S* video ([\d.]+)-[\d.]+ of me from ([\d.]+)/.exec(text);
+	assert.ok(voice && face, text);
+	assert.deepEqual(face.slice(1), voice.slice(1), "the lips and the voice");
+	assert.match(text, /video [\d.]+-[\d.]+ of market/);
+	const chapters = (await agents.tool("do", { ops: [{ do: "export.chapters" }] })).text;
+	assert.match(chapters, /0:00 Start\n0:0\d Market/);
+	const check = await agents.tool("check");
+	assert.equal(check.problems, 0, check.text);
+	assert.equal(check.findings ?? 0, 0, check.text);
+});
+
 test("the words of a song are such a list too: loops behind them, a chorus that is larger, and a title at the end", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
 	const root = await tempRoot(t);
 	const folder = (await realpath(await mkdtemp(join(tmpdir(), "lyrics-")))).replaceAll("\\", "/");

@@ -3,7 +3,7 @@ namespace text
 
 /// The names of a look in the first line of a message. Each stands for one or more settings.
 priv const LOOK_NAMES: [str; 26] = [
-    "font", "size", "color", "align", "bold", "italic", "underline", "case", "lineHeight", "spacing",
+    "font", "size", "color", "align", "bold", "italic", "underline", "strike", "case", "lineHeight", "spacing",
     "background", "box", "radius", "outline", "outlineWidth", "glow", "shadow",
     "x", "y", "opacity", "in", "out", "spoken", "important", "importantSize", "reveal",
 ]
@@ -38,6 +38,7 @@ priv fn look_of(n: std.json.DocNode, inner: bool) -> project.Params fails { Stop
             "bold" => out.set("fontWeight", .Text(if switch_of(at, key)? { "bold" } else { "normal" })),
             "italic" => out.set("fontStyle", .Text(if switch_of(at, key)? { "italic" } else { "normal" })),
             "underline" => out.set("textDecoration", .Text(if switch_of(at, key)? { "underline" } else { "none" })),
+            "strike" => out.set("textDecoration", .Text(if switch_of(at, key)? { "line-through" } else { "none" })),
             "box" => {
                 put(mut out, "background.shape", at, key)?
                 out.set("background.enabled", .Flag(true))

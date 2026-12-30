@@ -28,8 +28,9 @@ priv const MOST_PIECES: u64 = 400
 priv const COLORS: [str; 6] = ["#ffd60a", "#7ec8e3", "#ffb347", "#9be28f", "#ff9ecd", "#c3a6ff"]
 priv const NARRATOR: str = "narrator"
 
-/// Something that begins at a time: a picture, the place of one, or a real clip, which also has an end.
-priv struct Seen { start: tempo.Time, part: u64, show: Option<u64>, end: tempo.Time }
+/// Something that begins at a time: a picture, the place of one, a real clip, which also has an end, or with `speaker` who
+/// speaks, in the video of the voice.
+priv struct Seen { start: tempo.Time, part: u64, show: Option<u64>, end: tempo.Time, speaker: bool = false }
 
 /// A line that was found: its file, and its words there.
 priv struct Spoken { file: u64, heard: Heard }
@@ -95,10 +96,10 @@ priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     }
     let end = t
 
-    let seen = pictures_of(story, placed, spoken, grid)
+    let seen = pictures_of(story, placed, spoken, files, grid)
     let black: Vec<(tempo.Time, tempo.Time)> = []
     let needed: Vec<Needed> = []
-    place_pictures(mut m, story, seen, files, frame, at, end, mut needed, mut black, mut wrongs)
+    place_pictures(mut m, story, seen, placed, files, frame, at, end, mut needed, mut black, mut wrongs)
     if !wrongs.lines.is_empty() { fail told(wrongs) }
     if story.level && !sounds.is_empty() && !feature.has(ask, "measured") { return measure_first(p, sounds) }
 
@@ -317,8 +318,8 @@ priv fn heard_at(clips: Vec<project.Clip>, w: Said) -> tempo.Time {
     next ?? end
 }
 
-/// When each picture and each real clip begins.
-priv fn pictures_of(story: Story, placed: Vec<Placed>, spoken: Vec<Option<Spoken>>, grid: tempo.Grid) -> Vec<Seen> {
+/// When each picture and each real clip begins. Where a line shows nothing and its voice is a video, that is seen.
+priv fn pictures_of(story: Story, placed: Vec<Placed>, spoken: Vec<Option<Spoken>>, files: Vec<File>, grid: tempo.Grid) -> Vec<Seen> {
     let out: Vec<Seen> = []
     for i in 0..story.parts.len() {
         let here = placed[i]
@@ -327,7 +328,15 @@ priv fn pictures_of(story: Story, placed: Vec<Placed>, spoken: Vec<Option<Spoken
             out.push(Seen { start: here.from, part: i, show: .None, end: here.to })
             continue
         }
-        for (k, start) in starts_of(story.parts[i], false, here, spoken[i], grid) { out.push(Seen { start, part: i, show: .Some(k), end: here.to }) }
+        let films = if voice_of(story, story.parts[i]) is .Some(v) { files[v].kind == "video" } else { false }
+        let mine: Vec<Seen> = []
+        for (k, start) in starts_of(story.parts[i], false, here, spoken[i], grid) {
+            let show = story.parts[i].shows[k]
+            let speaker = films && !show.has_from && show.file.is_some() && show.file == voice_of(story, story.parts[i])
+            mine.push(Seen { start, part: i, show: .Some(k), end: here.to, speaker })
+        }
+        if films && (mine.is_empty() || mine[0].start.sub(here.from) >= grid.frame()) { mine.insert(0, Seen { start: here.from, part: i, show: .None, end: here.to, speaker: true }) catch { NotFound => {} } }
+        out.append_move(move mine)
     }
     out
 }
@@ -422,12 +431,17 @@ priv fn card_size(what: str) -> f64 {
 }
 
 /// Pictures for the lines: each stays until the next one or a real clip comes.
-priv fn place_pictures(mut m: Making, story: Story, seen: Vec<Seen>, files: Vec<File>, frame: project.Size, begin: tempo.Time, end: tempo.Time, mut needed: Vec<Needed>, mut black: Vec<(tempo.Time, tempo.Time)>, mut w: Wrongs) {
+priv fn place_pictures(mut m: Making, story: Story, seen: Vec<Seen>, placed: Vec<Placed>, files: Vec<File>, frame: project.Size, begin: tempo.Time, end: tempo.Time, mut needed: Vec<Needed>, mut black: Vec<(tempo.Time, tempo.Time)>, mut w: Wrongs) {
     // Up to here something is seen.
     let shown = begin
     for i in 0..seen.len() {
         let x = seen[i]
         if x.start.sub(shown) >= m.grid.frame() { black.push((shown, x.start)) }
+        if x.speaker {
+            shown = if i + 1 < seen.len() { seen[i + 1].start } else { end }
+            place_speaker(mut m, story, x, placed[x.part].clips, shown, files, frame)
+            continue
+        }
         let k = x.show ?? {
             shown = x.end
             continue
@@ -471,6 +485,36 @@ priv fn place_pictures(mut m: Making, story: Story, seen: Vec<Seen>, files: Vec<
         let _ = settle(mut m, thing_of(show, files), move c, PICTURES)
     }
     if end.sub(shown) >= m.grid.frame() { black.push((shown, end)) }
+}
+
+/// Who speaks, from `x.start` to `until`: the video of the voice, at each moment what is heard then.
+priv fn place_speaker(mut m: Making, story: Story, x: Seen, voice: Vec<project.Clip>, until: tempo.Time, files: Vec<File>, frame: project.Size) {
+    let part = story.parts[x.part]
+    let f = files[voice_of(story, part) ?? return]
+    for i in 0..voice.len() {
+        let heard = voice[i]
+        let first = heard.start.max(x.start)
+        // The last one stays until something else comes, as any picture does.
+        let last = if i + 1 < voice.len() { voice[i + 1].start.min(until) } else { until }
+        if last.sub(first) < m.grid.frame() { continue }
+        let from = timeline.file_time(heard, first).to_seconds()
+        let c = part_of(f, false, from, from + last.sub(first).to_seconds() * (if heard.retime is .Some(r) { r.rate } else { 1.0 }), m.grid)
+        c.id = "show-${x.part + 1}"
+        c.name = f.name.clone()
+        c.start = first
+        c.duration = last.sub(first)
+        c.retime = heard.retime.clone()
+        c.params.set("muted", .Flag(true))
+        fit(mut c)
+        let whole = false
+        let area: Option<place.Area> = .None
+        if x.show is .Some(k) {
+            whole = part.shows[k].whole
+            area = part.shows[k].area.clone()
+        }
+        if !whole { c = covering(c, f, frame, area) }
+        let _ = settle(mut m, "speaker ${f.id} ${std.text.join(keys_of(part.words), " ")}", move c, PICTURES)
+    }
 }
 
 /// What the package `text` needs to make captions and texts: a project with the frame, the saved styles and nothing on it.
@@ -617,6 +661,7 @@ priv fn place_captions(ask: std.json.DocNode, mut m: Making, s: project.Scene, s
                 let color = color_for(story, who, mut people)
                 if !color.is_empty() { v.text("color", color) }
                 if !story.style.is_empty() { v.text("style", story.style) }
+                for x in story.look { if x.0 != "color" || color.is_empty() { v.json(x.0, x.1) } }
                 if story.count is .Some(n) { v.number("count", n) }
                 made.append_move(written(kit, "caption", move v, .Some(owner.clone()))?)
             }

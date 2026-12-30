@@ -45,7 +45,7 @@ Texts, their look, captions from the words of a recording, subtitle files and te
 
 Every message may name a `scene`. `"over":true` changes what a person set, `"person":true` makes the step a person's.
 
-**A look** is any of `font`, `size`, `color`, `align`, `bold`, `italic`, `underline`, `case`, `lineHeight`, `spacing`, `background`, `box`, `radius`, `outline`, `outlineWidth`, `glow`, `shadow`, `x`, `y`, `opacity`, `in`, `out`, `spoken` (the word that is said now), `important`, `importantSize`, `reveal` (words come in as they are said). A color is `"#ffd60a"`, and `false` switches it off. The settings' own names go in `style`: `{"style":{"caption.wordSpacing":0.5}}`.
+**A look** is any of `font`, `size`, `color`, `align`, `bold`, `italic`, `underline`, `strike` (a line through it, as for an old price), `case`, `lineHeight`, `spacing`, `background`, `box`, `radius`, `outline`, `outlineWidth`, `glow`, `shadow`, `x`, `y`, `opacity`, `in`, `out`, `spoken` (the word that is said now), `important`, `importantSize`, `reveal` (words come in as they are said). A color is `"#ffd60a"`, and `false` switches it off. The settings' own names go in `style`: `{"style":{"caption.wordSpacing":0.5}}`.
 
 **Words** are `[{"text","start","end","highlight"}]` or `[["Hello",0.5,0.8]]`, in seconds of the file, so they stay right for a clip that is trimmed, cut or played faster. With `timeline` they are seconds of the timeline. They may come after the first line of the message instead. This package reads no files: who has the words sends them.
 

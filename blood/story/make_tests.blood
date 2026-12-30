@@ -18,6 +18,40 @@ test "a whole story from one message" {
     assert seen(c.project) == ""
 }
 
+test "who speaks in a video is seen where nothing else is, in time with the voice" {
+    let c = empty()
+    let own = r#""voice":"me","captions":false,"parts":[{"say":"today we cook"},{"say":"first to the market then home","show":[{"file":"map","when":"market"},{"file":"me","when":"home"}]}]"#
+    assert send(mut c, own).starts_with("ok ")
+    let s = c.project.scenes[0]
+    let faces: Vec<project.Clip> = []
+    for place in s.clips_where({ x => x.content is .Video(_) }) { if s.clip_at(place) is .Some(x) { faces.push(x.to_owned()) } }
+    faces.sort_by({ a, b => a.start.cmp(b.start) })
+    assert faces.len() == 3 && !seen(c.project).contains("nothing")
+    for x in faces {
+        assert x.params.flag("muted") == .Some(true)
+        // The voice that is heard then plays the same moment of the file.
+        let heard = s.clips_where({ v => v.content is .Sound(_) && v.start <= x.start && v.end() > x.start })
+        assert heard.len() == 1
+        let voice = s.clip_at(heard[0]) ?? return assert false
+        assert voice.trim_start.add(x.start.sub(voice.start)) == x.trim_start
+    }
+    assert send(mut c, own) == SAME
+    // From another moment only when that is asked for.
+    let d = empty()
+    assert send(mut d, r#""voice":"me","captions":false,"parts":[{"say":"today we cook","show":{"file":"me","from":30}}]"#).starts_with("ok ") && seen(d.project).contains("me@30")
+}
+
+test "the captions of a story in a look of their own" {
+    let c = empty()
+    assert send(mut c, r#""voice":"me","style":{"size":4,"y":440},"parts":[{"say":"today we cook"}]"#).starts_with("ok ")
+    let s = c.project.scenes[0]
+    let place = s.clips_where({ x => x.content is .Text(.Some(_)) })
+    assert !place.is_empty()
+    let cap = s.clip_at(place[0]) ?? return assert false
+    assert cap.params.number("fontSize") == .Some(4.0) && cap.params.number("transform.positionY") == .Some(440.0)
+    assert send(mut c, r#""voice":"me","style":{"start":4},"parts":[{"say":"today we cook"}]"#).contains("is no setting of a")
+}
+
 test "a picture comes on the first of words that are said twice, and every one of them counts" {
     let words = "[${words_from(1.0, "nobody is there nobody nobody at all")}]"
     let line = "{\"voice\":\"vo\",\"captions\":false,\"parts\":[{\"say\":\"Nobody is there, nobody nobody at all.\",\"show\":[\"map\",{\"file\":\"phone\",\"when\":\"nobody nobody\"}]}],\"media\":${FILES},\"words\":{\"vo\":$words},\"measured\":{}}"

@@ -41,6 +41,8 @@ priv struct Show {
     /// The word of the line it comes on. Without one the first comes with the line, and the others share the time.
     word: Option<u64> = .None
     from: f64 = 0.0
+    /// Whether somebody said from where: the video of who speaks plays with the voice otherwise.
+    has_from: bool = false
     /// Where the wanted piece of a video ends in its file.
     to: Option<f64> = .None
     long: Option<f64> = .None
@@ -81,6 +83,8 @@ priv struct Story {
     parts: Vec<Part>
     captions: bool
     style: str
+    /// Settings of the captions, each with its value as JSON.
+    look: Vec<(str, str)>
     count: Option<f64>
     colors: Vec<(str, str)>
     level: bool
@@ -278,7 +282,9 @@ priv fn read_show(n: std.json.DocNode, files: Vec<File>, words: Vec<str>, above:
     let kinds: u64 = (if file.is_empty() { 0 } else { 1 }) + (if out.text.is_empty() { 0 } else { 1 }) + (if out.need.is_empty() { 0 } else { 1 })
     if kinds != 1 { tell(mut w, "${at}Each thing in \"show\" has one of \"file\", \"text\" (over the picture) or \"need\" (a picture nobody has yet).") }
     if !file.is_empty() { out.file = file_for(files, file, "image video", at, mut w) }
-    out.from = seconds_in(n, "from", at, mut w) ?? 0.0
+    let from = seconds_in(n, "from", at, mut w)
+    out.has_from = from.is_some()
+    out.from = from ?? 0.0
     out.to = seconds_in(n, "to", at, mut w)
     if out.to is .Some(x) { if file.is_empty() || x <= out.from { tell(mut w, "${at}\"from\" and \"to\" are the piece of a video that is seen, in seconds of its file, as {\"file\":\"phone.mp4\",\"from\":2,\"to\":5.5}.") } }
     out.long = seconds_in(n, "duration", at, mut w)
@@ -468,11 +474,22 @@ priv fn read_story(ask: std.json.DocNode, files: Vec<File>, mut w: Wrongs) -> St
         music: .None
         parts: []
         captions: flag_in(ask, "captions", "", mut w) ?? true
-        style: text_in(ask, "style", "", mut w)
+        style: ""
+        look: []
         count: number_in(ask, "count", "", mut w)
         colors: []
         level: flag_in(ask, "level", "", mut w) ?? true
         over: flag_in(ask, "over", "", mut w) ?? false
+    }
+    // How the captions look: a style by its name, or settings.
+    if ask.get("style") is .Some(style) {
+        if style.is_object() {
+            let fields = style.fields()
+            while fields.next(style) is .Some(x) {
+                let key = x.key_str()
+                if NO_LOOK.any({ one => one == key }) { tell(mut w, "\"${key}\" is no setting of a \"style\". Send one as {\"size\":4,\"y\":440}.") } else { out.look.push((key.clone(), x.value.encode())) }
+            }
+        } else { out.style = text_in(ask, "style", "", mut w) }
     }
     let voice = text_in(ask, "voice", "", mut w)
     if !voice.is_empty() { out.voice = file_for(files, voice, "audio video", "Voice: ", mut w) }

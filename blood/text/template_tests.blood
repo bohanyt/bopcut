@@ -93,6 +93,17 @@ test "what the design still says, and what is too long, is told" {
     assert send(mut c, "template", r#"{"template":"margin-name","start":9,"id":"b","title":"Professor Maria Wijayanti-Kusumaningrum","subtitle":""}"#).contains("title is 39 characters, about 25 fit at full size")
 }
 
+test "the two texts of a template never lie on each other, with all their lines, in any shape of the video" {
+    for size in [(1080.0, 1920.0), (1080.0, 1350.0), (1080.0, 1080.0), (1920.0, 1080.0)] {
+        let frame = project.Size { width: size.0, height: size.1 }
+        for d in DESIGNS {
+            let apart = std.f64.abs(down_in(d, d.first, frame) - down_in(d, d.second, frame))
+            assert apart >= (height_in(d.first, frame) + height_in(d.second, frame)) / 2.0
+            for slot in [d.first.clone(), d.second.clone()] { assert std.f64.abs(down_in(d, slot, frame)) + height_in(slot, frame) / 2.0 <= frame.height / 2.0 }
+        }
+    }
+}
+
 test "what a person filled in stays" {
     let c = wide()
     let _ = send(mut c, "template", GUEST)

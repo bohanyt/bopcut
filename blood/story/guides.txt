@@ -1,7 +1,7 @@
 A video that a narrator tells, all in one message.
 also: from a script
 == story.make
-A whole narrated video from its script: cuts, pictures on their words, captions, one loudness, music. All steps: guide script.
-"say" is what the voice says, word for word. "show": what is seen, one or a list, later ones at "when", words of it, or evenly. A "text" has "size", "color", a "need" is a card for a picture still to find. "clip": a real clip with its own sound.
+A narrated video from its script: cuts, pictures, captions, one loudness, music. Whole: guide script, vlog.
+"say" is what the voice says, word for word. "show": what is seen, one or a list, later ones at "when", words of it, or evenly. "text" has "size", "color"; "need" is a picture still to find. "clip": a real clip with its sound. A voice that is a video is seen where nothing else is.
 {"do":"story.make","voice":"vo","music":"calm","parts":[{"say":"They planned it.","show":["map",{"file":"phone","when":"planned"}]},{"clip":"meeting","from":52.3,"to":55}]}
-Sent again, what was changed on a clip since stays. "music":{"file":"calm","louder":-6} is quieter, "on":true goes on under real clips. More: "captions":false, "colors":{"Ann":"#7ec8e3"}, "style", "start"; a part: "voice" (its own file), "whole":true.
+Sent again, what was changed since stays. "music":{"file":"calm","louder":-6} is quieter, "on":true goes on. More: "captions":false, "colors":{"Ann":"#7ec8e3"}, "style":{"size":4}, "start"; a part: "voice" (its own file), "whole":true.
