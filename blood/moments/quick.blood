@@ -49,7 +49,7 @@ priv fn heard_as(ask: std.json.DocNode, p: project.Project, s: project.Scene, c:
     if c.params.get_view("voice.takes").is_some() || has_words(ask, file_of(c)) == Option.Some(true) { return .Speech }
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
-        if t.clips.any({ x => x.links.caption_of == .Some(c.id.clone()) }) { return .Speech }
+        if t.clips.any({ x => x.links.caption_of == .Some(c.id.clone()) && x.content is .Text(_) }) { return .Speech }
     }
     if is_sound(c) && has_words(ask, file_of(c)).is_some() { .Music } else { .Unread }
 }

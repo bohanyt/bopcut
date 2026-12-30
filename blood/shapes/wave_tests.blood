@@ -1,0 +1,87 @@
+/// A wave of the sound of a clip: the message, the panel, and what is kept.
+namespace shapes
+
+priv const HEARD: str = r#""wave":{"song":"25:AAzz//"}"#
+
+/// The film with its wave "w" on the song.
+priv fn with_wave() -> project.Client {
+    let c = alone()
+    let _ = send(mut c, "wave", "{\"of\":\"song\",\"id\":\"w\",${HEARD}}")
+    c
+}
+
+test "the file is heard first, and then the wave goes with its clip" {
+    let c = alone()
+    let asks = send(mut c, "wave", r#"{"of":"song","style":"dots","color":"yellow","y":500,"id":"w"}"#)
+    assert asks.starts_with(r#"says {"needs":["wave"],"clips":["song"],"send":{"do":"shapes.wave","of":"song","style":"dots","color":"yellow","y":500,"id":"w""#)
+    let said = send(mut c, "wave", "{\"of\":\"song\",\"style\":\"dots\",\"color\":\"yellow\",\"y\":500,\"id\":\"w\",${HEARD}}")
+    assert said.contains(r#""clip":"w""#)
+    let w = clip(c, "w")
+    assert w.content is .Graphic(kind) && kind == "wave" && w.links.caption_of == .Some("song") && w.start == seconds(0.0) && w.duration == seconds(10.0) && w.name == "Sound wave"
+    assert w.params.text("style") == .Some("dots") && w.params.text("color") == .Some("#ffd60a")
+    // Four fifths of the frame wide, and 500 below the middle.
+    assert box_said(c, "w", 1.0) == "-432 365 432 635"
+    assert c.project.data.text("shapes.wave.song") == .Some("25:AAzz//")
+    // A second one needs nobody to listen.
+    assert send(mut c, "wave", r#"{"of":"song"}"#).contains(r#""clip":"wave-1""#)
+}
+
+test "one undo takes the wave and what was heard" {
+    let c = alone()
+    let before = project.save(c.project)
+    let _ = send(mut c, "wave", "{\"of\":\"song\",${HEARD}}")
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
+test "without a name it is the only recording there is" {
+    let c = alone()
+    // "take" is a video that is heard, and so is "song".
+    assert send(mut c, "wave", "{}").starts_with("Send \"of\" with the clip whose sound it shows")
+    let _ = try c.run("mute", [project.Edit.set_param("s", "take", "muted", .Some(.Flag(true)))], .Strict)
+    assert send(mut c, "wave", "{}").contains(r#""clips":["song"]"#)
+}
+
+test "what can't have a wave says why" {
+    let c = alone()
+    assert send(mut c, "wave", r#"{"of":"cam"}"#).contains("plays no sound of its own. Clips with sound: ")
+    assert send(mut c, "wave", r#"{"of":"song","style":"circle"}"#) == "\"style\" is one of: bars, line, dots."
+    assert send(mut c, "wave", r#"{"of":"song","wave":{"song":"loud"}}"#) == ASK_LEVELS
+    assert send(mut c, "add", r#"{"kind":"wave"}"#).contains("shapes.wave")
+}
+
+test "its look is changed as that of a shape" {
+    let c = with_wave()
+    let _ = send(mut c, "set", r#"{"clip":"w","style":"line","count":24,"color":"red"}"#)
+    let w = clip(c, "w")
+    assert w.params.text("style") == .Some("line") && w.params.number("count") == .Some(24.0) && w.params.text("color") == .Some("#ff3b30")
+    assert send(mut c, "read", r#"{"clip":"w"}"#).contains("the sound of song")
+    assert send(mut c, "kinds", r#"{"of":"wave"}"#).contains("style bars|line|dots (bars)")
+}
+
+test "a person presses a tile with the sound selected" {
+    let c = alone()
+    let bin = sent(mut c, "panel", r#"{"place":"bin","lang":"id"}"#, "")
+    assert bin.contains("\"wave:bars\"") && bin.contains("\"wave:line\"") && bin.contains("\"wave:dots\"") && bin.contains("Gelombang dari suara yang dipilih")
+    let asks = sent(mut c, "press", r#"{"key":"wave:dots","clips":["song"],"at":0,"lang":"id"}"#, "")
+    assert asks.contains(r#""needs":["wave"]"#) && asks.contains(r#""person":true"#) && asks.contains(r#""of":["song"]"#)
+    let made = send(mut c, "wave", "{\"scene\":\"s\",\"lang\":\"id\",\"style\":\"dots\",\"of\":[\"song\"],\"person\":true,${HEARD}}")
+    assert made.contains(r#""select":["wave-1"]"#) && clip(c, "wave-1").name == "Gelombang suara"
+    // Its file is known now, so the next press makes it at once.
+    assert sent(mut c, "press", r#"{"key":"wave:bars","clips":["song"],"at":0}"#, "").contains(r#""select":["wave-2"]"#)
+    let shown = sent(mut c, "panel", r#"{"place":"settings","clips":["wave-1"],"at":0}"#, "")
+    assert shown.contains("\"key\":\"style\"") && shown.contains("\"key\":\"color\"") && shown.contains("\"key\":\"count\"") && shown.contains("\"key\":\"scale\"") && !shown.contains("\"key\":\"hear\"")
+    let _ = sent(mut c, "typed", r#"{"key":"style","clips":["wave-1"],"at":0}"#, "line")
+    let _ = sent(mut c, "typed", r#"{"key":"color","clips":["wave-1"],"at":0}"#, "#00ff88")
+    assert clip(c, "wave-1").params.text("style") == .Some("line") && clip(c, "wave-1").params.text("color") == .Some("#00ff88")
+}
+
+test "another file is heard when somebody asks for it" {
+    let c = with_wave()
+    let _ = try c.run("swap", [project.Edit.set_clip("s", "song", .Content(.Sound("other")))], .Strict)
+    assert sent(mut c, "panel", r#"{"place":"settings","clips":["w"],"at":0}"#, "").contains("\"key\":\"hear\"")
+    assert send(mut c, "read", r#"{"clip":"w"}"#).contains("flat")
+    assert sent(mut c, "press", r#"{"key":"hear","clips":["w"],"at":0}"#, "").contains(r#""hear":true"#)
+    let _ = send(mut c, "wave", "{\"of\":\"song\",\"hear\":true,${HEARD}}")
+    assert c.project.data.text("shapes.wave.other") == .Some("25:AAzz//") && c.project.scenes[0].clip("wave-1").is_none()
+}

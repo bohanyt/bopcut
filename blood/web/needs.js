@@ -17,7 +17,7 @@ const TRIES = 4;
 const RATE = 48000;
 
 /** What is worked out here. For anything else the server is asked. */
-const HERE = ["picture", "beats", "places", "path", "plate", "loud", "typing", "covered", "shake", "colors", "measured", "character", "grip"];
+const HERE = ["picture", "beats", "places", "path", "plate", "loud", "wave", "typing", "covered", "shake", "colors", "measured", "character", "grip"];
 
 /** What a page without a server can't do, and what it is called. */
 const APART = [
@@ -177,6 +177,18 @@ async function fill(got) {
 		const found = await beatsOf(clips[0]);
 		if (!found) throw Error(say("There is no steady beat in it.", "Tidak ada ketukan yang tetap."));
 		Object.assign(fields, { at: found.at, bar: found.bar });
+	}
+	if (needs.includes("wave")) {
+		fields.wave = {};
+		const { wave } = await import("./sound/loud.js");
+		for (const clip of clips) {
+			fields.wave[clip] = await stoppable(goOn, say("Listening", "Mendengarkan"), async (more) => {
+				const levels = await wholeFile(clip, wave, more);
+				if (!levels) throw Error(say("Its sound is off. Turn it on first.", "Suaranya mati. Nyalakan dulu."));
+				return levels;
+			});
+			if (fields.wave[clip] === null) return;
+		}
 	}
 	if (needs.includes("places")) {
 		note(say("Listening", "Mendengarkan"));
@@ -347,7 +359,7 @@ async function makeMulticam(clips, goOn) {
 }
 
 /** Gives `hear` the sound of the file a clip plays, from its start and piece by piece. Null when it plays none. */
-async function wholeFile(clip, hear) {
+async function wholeFile(clip, hear, more = {}) {
 	const [{ Mix }] = await ears();
 	const film = openFilm();
 	const sounds = soundsOf(film);
@@ -355,7 +367,7 @@ async function wholeFile(clip, hear) {
 	const file = sound && { source: sound.source, name: sound.name, settings: { "sound.track": sound.settings.all()["sound.track"] } };
 	sounds.close();
 	if (!file) return null;
-	return soundOfFile(file.source, file.name, hear, {}, file.settings);
+	return soundOfFile(file.source, file.name, hear, more, file.settings);
 }
 
 /** Gives `hear` the sound of a file. `more` is `signal` and `progress`, as `Mix.render` takes them. `settings`: which of its audio tracks. */

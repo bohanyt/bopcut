@@ -35,7 +35,7 @@ import { characterFile } from "./characters.js";
 import { colorsOf } from "./colors.js";
 import { behindOf } from "./behind.js";
 import { keep, known, MEASURES, rowsOf } from "./measure.js";
-import { beatsOf, clicksOf, clipsLoud, coveredIn, loudOf } from "./hear.js";
+import { beatsOf, clicksOf, clipsLoud, coveredIn, loudOf, waveOf } from "./hear.js";
 import { heicPicture } from "./heic.js";
 import { lookAt, wantedIn } from "./look.js";
 import { modelOf } from "./model-file.js";
@@ -168,7 +168,7 @@ const EVERY_CLIPS = /^(?!(?:model\.move|text\.split|review\.delete|scenes\.delet
 /** Those that have a `duration` themselves: `end` in its place is worked out here, so a label stays until a clip ends. */
 const LASTS = new Set(["place", "text.title", "text.add", "text.template", "shapes.add", "shapes.emoji"]);
 /** What a message may need that is worked out by listening (hear.js) or by looking (measure.js). */
-const HEARS = new Set(["typing", "covered", "beats", "loud", "picture", "plate", "colors", "measured", "parts", "voiced", "character", ...MEASURES]);
+const HEARS = new Set(["typing", "covered", "beats", "wave", "loud", "picture", "plate", "colors", "measured", "parts", "voiced", "character", ...MEASURES]);
 /** Messages of a page for each press of a key: nothing is measured for them. */
 const ONLY_KNOWN = new Set(["moments.press", "moments.typed"]);
 /** The picture that was taken out of a video for an operation. */
@@ -375,6 +375,7 @@ export class Agents {
 		lingers = 20000,
 		reel,
 		loud = loudOf,
+		wave = waveOf,
 		measure = rowsOf,
 		behind = behindOf,
 		covered = coveredIn,
@@ -425,6 +426,7 @@ export class Agents {
 		// Listening (hear.js): how loud a file is, and which sounds of a scene are lost under others.
 		this.reel = reel;
 		this.loud = loud;
+		this.wave = wave;
 		// Measuring pictures (measure.js): the way of a point, the shake, scene changes.
 		this.measure = measure;
 		this.behind = behind;
@@ -1280,6 +1282,10 @@ export class Agents {
 			Object.assign(fields, { at: found.at, bar: found.bar, ...(found.drop && { drop: found.drop }) });
 			if (found.strength < 0.3) notes.push("The beat is not clear, so this is a rough guess.");
 		}
+		if (lacks.includes("wave")) {
+			fields.wave = {};
+			for (const clip of got.clips) fields.wave[clip] = await this.#waveIn(project, clip, fields.scene, text, until);
+		}
 		if (lacks.includes("character")) fields.character_file = await this.#character(project, got.of);
 		if (lacks.includes("typing")) fields.typing = await this.#typed(project, got.sounds ?? []);
 		if (lacks.includes("loud")) {
@@ -1355,6 +1361,17 @@ export class Agents {
 		const found = await this.#inTime(`beats ${project} ${media} ${track} ${size} ${Math.round(mtimeMs)}`, until, (how) => this.beats(path, { track, ...how }), { holds: 60000, says: "being listened to" });
 		if (!found) throw new Refusal("call", `There is no steady beat in "${clip}". Place cuts by time, or send "at" with beats of your own.`);
 		return found;
+	}
+
+	/** How loud the file of a clip is as it goes on, for a wave on the picture (`shapes.wave`), on the audio track that it plays. */
+	async #waveIn(project, clip, scene, text, until) {
+		const { media, track } = playsOf(text, scene, clip);
+		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === media);
+		if (!file) throw new Refusal("call", `The file of "${clip}" is not here, so it can't be heard.`);
+		if (file.audio === 0) throw new Refusal("call", `"${file.name}" has no sound.`);
+		const path = await this.files.find(project, file.path);
+		const { size, mtimeMs } = await stat(path);
+		return this.#inTime(`wave ${project} ${media} ${track} ${size} ${Math.round(mtimeMs)}`, until, (how) => this.wave(path, { track, ...how }), { holds: 60000, says: "being listened to" });
 	}
 
 	/** One picture of a file, very small, with its colors (colors.js). */

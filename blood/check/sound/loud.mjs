@@ -1,7 +1,7 @@
 // How loud a recording is as it goes on: made-up speech with pauses, a shout, a hum, a bumped table, and an hour of it.
 //   node blood/check/sound/loud.mjs
 
-import { Loudly, loud } from "../../web/sound/loud.js";
+import { Loudly, loud, wave } from "../../web/sound/loud.js";
 import { check, finish, make, noise, RATE } from "./lib.mjs";
 
 /** Noise as loud as a voice from one time to another, over the noise of a room. */
@@ -55,5 +55,19 @@ const near = (a, b, by) => a.length === b.length && a.every(([from, to], i) => M
 	check("an hour keeps its times", got.levels.length === 7200 && got.quiet.length === 361 && got.quiet[180][0] === 1799, JSON.stringify(got.quiet[180]));
 	check("and takes seconds", took < 20, `${took.toFixed(1)} s`);
 	check("its answer is short", JSON.stringify(got).length < 60000, `${JSON.stringify(got).length}`);
+}
+{
+	// What `shapes.wave` keeps: 25 levels a second, each a character.
+	const levels = (text) => [...text.split(":")[1]].map((one) => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".indexOf(one) / 63);
+	const said = await wave([[spoken([[1, 3], [4, 5, 0.05]], 6, { room: 0 })]]);
+	check("a wave has 25 levels a second", said.startsWith("25:") && said.length === 3 + 150, said.slice(0, 40));
+	const at = (second) => levels(said)[Math.round(second * 25)];
+	check("it is flat where nobody speaks", at(0.5) === 0 && at(3.7) === 0 && at(5.8) === 0, said);
+	check("and high where somebody does, half as strong a little lower", at(2) > 0.85 && at(4.5) > 0.4 && at(4.5) < 0.75, `${at(2)} ${at(4.5)}`);
+	check("it falls softly", at(3.04) > 0.4 && at(3.04) < at(2.9) && at(3.16) < at(3.04), `${[2.9, 3.04, 3.16].map(at)}`);
+	const quiet = await wave([[spoken([[1, 3, 0.01]], 6, { room: 0 })]]);
+	check("a soft recording is as high as a loud one", Math.max(...levels(quiet)) > 0.9, quiet);
+	check("but the noise of an empty room is flat", Math.max(...levels(await wave([[spoken([], 2, { room: 0.0005 })]]))) === 0);
+	check("no sound at all is no error", (await wave([])) === "25:");
 }
 finish();

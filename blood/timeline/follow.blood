@@ -122,6 +122,10 @@ priv fn set_words(mut c: project.Clip, words: Vec<project.Word>) {
     c.content = .Text(.Some(move caption))
 }
 
+/// A wave of the sound of a clip (`picture.WAVE`). It goes with it as a caption does, but for its times: at a side
+/// where it is as long as the clip it stays so, also when the clip gets longer.
+priv fn is_wave(c: project.Clip) -> bool { c.content is .Graphic(kind) && kind == picture.WAVE }
+
 /// When the piece shows `media`.
 priv fn shown_at(p: Piece, speed: Speed, media: tempo.Time) -> tempo.Time { p.start.add(speed.time_between(p.trim_start, media)) }
 
@@ -133,6 +137,9 @@ priv fn share_words(s: project.Scene, w: Work, c: project.Clip, spoken: project.
     let speed = Speed.of(clip_of(s, w, part).retime)
     let from = p.trim_start
     let to = speed.media_after(from, p.duration)
+    let starts_with = is_wave(c) && c.start == spoken.start
+    let ends_with = is_wave(c) && c.end() == spoken.end()
+    if starts_with && ends_with { return .Some(Shared { start: p.start, duration: p.duration, words: .None }) }
     let kept: Vec<Said> = []
     let cut_start = false
     let cut_end = false
@@ -147,6 +154,8 @@ priv fn share_words(s: project.Scene, w: Work, c: project.Clip, spoken: project.
     if kept.is_empty() { return .None }
     let start = (if cut_start { shown_at(p, speed, kept[0].from) } else { shown_at(p, speed, media_time(spoken, c.start)) }).max(tempo.Time.ZERO)
     let end = if cut_end { shown_at(p, speed, kept[kept.len() - 1].to) } else { shown_at(p, speed, media_time(spoken, c.end())) }
+    if starts_with { start = p.start }
+    if ends_with { end = end_of(p) }
     let duration = end.sub(start)
     let old = words_of(c)
     let same = !cut_start && !cut_end && same_speed(clip_of(s, w, part).retime, spoken.retime)

@@ -88,6 +88,7 @@ priv fn bin_parts(mut sheet: animation.Sheet) {
     }
     sheet.title("shapes", "Shapes", "Bentuk")
     for x in FORMS { if !is_hit(x.kind) && x.name != "path" && x.name != "brackets" { shape_tile(mut sheet, x, false) } }
+    wave_tiles(mut sheet)
     sheet.title("emoji", "Emoji", "Emoji")
     for x in FIRST_SIGNS { if signs_for(x.0) is .Some(sign) { sign_tile(mut sheet, sign, name_of(sign), x.1) } }
     sheet.field("anyEmoji", "Another emoji", "Emoji lain", "")
@@ -104,6 +105,10 @@ priv const SIZE: animation.Slider = animation.Slider { least: 1.0, most: 200.0, 
 
 priv fn settings_parts(mut sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
     let kind = one_kind(s, ids)
+    if kind == picture.WAVE && ids.any({ id => if s.clip(id) is .Some(c) { is_unheard(p, s, c) } else { false } }) {
+        sheet.hint("flat", "The file of this sound is new, so the wave is flat.", "File suaranya baru, jadi gelombangnya datar.")
+        sheet.button("hear", "Listen to the sound", "Dengarkan suaranya", true)
+    }
     if !kind.is_empty() { for x in settings_for(kind) { if !DEEP.any({ key => key == x.key }) { one_part(mut sheet, p, s, ids, kind, x, at) } } }
     sheet.setting(p, s, ids, "scale", "Size", "Ukuran", SIZE, at)
     if kind == "line" || kind == "arrow" || kind == "path" { sheet.button("draw", "Draw itself on", "Tergambar sendiri", true) }
@@ -121,6 +126,11 @@ priv fn one_part(mut sheet: animation.Sheet, p: project.Project, s: project.Scen
     if x.key == "morph" { if animation.same_of(s, ids, { c => c.params.text("morphTo") ?? "none" }) == "none" { return } }
     let (en, id) = named(x.key)
     let choices = choices_of(kind, said_key(x.key))
+    if x.key == "style" {
+        let now = animation.same_of(s, ids, { c => c.params.text("style") ?? "bars" })
+        sheet.choice(x.key, en, id, now, [animation.item(one.0, one.1, one.2) for one in WAVE_LOOKS])
+        return
+    }
     if !choices.is_empty() {
         let rest = value_said(x.rest)
         let now = animation.same_of(s, ids, { c => c.params.text(x.key) ?? rest })
@@ -141,6 +151,8 @@ priv fn one_part(mut sheet: animation.Sheet, p: project.Project, s: project.Scen
 priv fn named(key: str) -> (str, str) {
     match key {
         "color" => ("Color", "Warna"),
+        "style" => ("Look", "Gaya"),
+        "thickness" => ("Thickness", "Tebal"),
         "dash" => ("Dashes", "Putus-putus"),
         "sides" => ("Number of sides", "Jumlah sisi"),
         "points" => ("Number of points", "Jumlah ujung"),

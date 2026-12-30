@@ -340,7 +340,7 @@ priv fn beside(after: project.Project, how: timeline.How, mut names: timeline.Id
     if !old_sounds.is_empty() { said.tell("The sound of the old file is a clip of its own and goes on: ${std.text.join(old_sounds, ", ")}. Name it in \"clips\" too when it is to change.", "The old sound goes on: it is a clip of its own.", "Suara lamanya tetap jalan: itu klip sendiri.") }
     let words: Vec<str> = []
     let kept: Vec<str> = []
-    for at in s.clips_where({ c => c.links.caption_of == Option.Some(id.clone()) }) {
+    for at in s.clips_where({ c => c.links.caption_of == Option.Some(id.clone()) && c.content is .Text(_) }) {
         let c = s.clip_at(at) ?? continue
         let is_theirs = how.by == .Agent && !how.over && timeline.is_kept(c)
         if animation.is_locked(s, c.id) || is_theirs { kept.push(c.id.clone()) } else { words.push(c.id.clone()) }

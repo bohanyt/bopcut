@@ -14,6 +14,11 @@ export async function loudOf(path, { signal, ffmpeg = FFMPEG() } = {}) {
 	return (await inThread(work, { what: "loud", path, ffmpeg }, { signal, longest: 1800000, tooLong: "This recording is too long to measure.", fell: "It can't be measured" })).loud;
 }
 
+/** How loud a file is, 25 times a second, as `shapes.wave` keeps it (`Waving` in `web/sound/loud.js`). `track`: which of its audio tracks. */
+export async function waveOf(path, { track = 0, signal, ffmpeg = FFMPEG() } = {}) {
+	return (await inThread(work, { what: "wave", path, track, ffmpeg }, { signal, longest: 1800000, tooLong: "This recording is too long to measure.", fell: "It can't be measured" })).wave;
+}
+
 /** The beats of a song, one audio track of a file: `{ at, bar, bpm, strength }` as `web/sound/beats.js` finds them, or null. */
 export async function beatsOf(path, { track = 0, signal, ffmpeg = FFMPEG() } = {}) {
 	return (await inThread(work, { what: "beats", path, track, ffmpeg }, { signal, tooLong: "Finding the beats takes too long.", fell: "The beats can't be found" })).beats;

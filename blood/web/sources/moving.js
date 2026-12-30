@@ -8,6 +8,8 @@
 // `rest` are its settings and what they are when nobody set them; `step` is a number that changes when the
 // picture does; `reach` is how far it goes past its box; `paint` draws it in a box of w by h.
 
+import { wave } from "./wave.js";
+
 const TAU = 2 * Math.PI;
 /** What wobbles changes so many times a second, as drawings on paper do. */
 const STEPS = 12;
@@ -432,4 +434,5 @@ export const MOVING = {
 	"hand-box": hand("hand-box"),
 	"hand-arrow": hand("hand-arrow", { bend: 0.3, headSize: 16 }),
 	"hand-brackets": hand("hand-brackets", { sides: "both" }),
+	wave,
 };

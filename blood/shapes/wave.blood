@@ -1,0 +1,226 @@
+/// The sound of a clip as a wave on the picture: `picture/wave.blood` says what it shows at a moment, `timeline` lets it
+/// go with its clip as a caption does. How loud a file is has to be heard once: a message that lacks it answers with
+/// `"needs":["wave"]`, and whoever can hear sends it again with `"wave"`.
+namespace shapes
+
+priv const WAVE_FIELDS: [str; 10] = ["of", "hear", "wave", "id", "area", "x", "y", "width", "height", "turn"]
+
+/// How large it is when nobody says it: a share of the width of the frame, and one of its shorter side.
+priv const WAVE_WIDE: f64 = 0.8
+priv const WAVE_HIGH: f64 = 0.25
+/// How far below the middle, as a share of the height of the frame.
+priv const WAVE_LOW: f64 = 0.25
+
+/// The looks, with their names on the page.
+priv const WAVE_LOOKS: [(str, str, str); 3] = [("bars", "Bars", "Batang"), ("line", "Wavy line", "Garis ombak"), ("dots", "Dots", "Titik")]
+
+/// A short piece of a voice, for the tiles.
+priv const TILE_LEVELS: str = "1000,780,460,700,930,640,330,180,420,610,350,120,60"
+
+priv fn add_wave(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let owners = sounding(ask, p, s)?
+    let hears = animation.flag_in(ask, "hear")? ?? false
+    let known: Vec<str> = [x.clone() for x in WAVE_FIELDS]
+    known.push("files")
+    known.push("sizes")
+    let look = project.Params.new()
+    let set = dress(ask, picture.WAVE, mut look, known)?
+    let edits: Vec<project.Edit> = []
+    let missing: Vec<str> = []
+    let keys: Vec<str> = []
+    for id in owners {
+        let c = s.clip(id) ?? continue
+        let key = "${picture.LEVELS}${picture.wave_file(c)}"
+        if keys.contains(key) { continue }
+        keys.push(key.clone())
+        if levels_sent(ask, id)? is .Some(levels) {
+            let new: project.Value = .Text(levels)
+            let same = if p.data.get_view(key) is .Some(old) { old == new } else { false }
+            if !same { edits.push(project.Edit.set_data(key, .Some(new))) }
+        } else if hears || p.data.get_view(key).is_none() { missing.push(id.clone()) }
+    }
+    if !missing.is_empty() { return has_to_hear(ask, missing) }
+    let v = feature.Values.new()
+    if hears {
+        if edits.is_empty() { fail animation.stop("Nothing changes: it is so already.") }
+        animation.put_clips(mut v, owners)
+        return .Does { label: "Listen to the sound", edits, values: v.done() }
+    }
+    let t = animation.turn_of(p)
+    if !edits.is_empty() { t.take(.Does { label: "Add sound wave", edits, values: "" })? }
+    let given = animation.field_text(ask, "id")? ?? ""
+    let name = if speaks_indonesian(ask)? { "Gelombang suara" } else { "Sound wave" }
+    let made: Vec<str> = []
+    let notes: Vec<str> = []
+    for id in owners {
+        let now = t.now.scene(s.id) ?? continue
+        let owner = now.clip(id) ?? continue
+        let own = if given.is_empty() { free_name(t.now, "wave-") } else if made.is_empty() { given.clone() } else { "${given}-${made.len() + 1}" }
+        if names_in(t.now).contains(own) { fail animation.stop("There is a clip \"${own}\" already. Send another \"id\", or shapes.set to change it.") }
+        let c = project.Clip { id: own.clone(), content: .Graphic(picture.WAVE.clone()), name: name.clone(), start: owner.start, duration: owner.duration, params: look.clone(), agent_id: .Some(own.clone()) }
+        c.links.caption_of = .Some(id.clone())
+        let frame = frame_of(t.now, now)
+        let shorter = std.f64.min(frame.width, frame.height)
+        let body = Body { kind: picture.WAVE.clone(), line: 0.0, outline: false, width: frame.width * WAVE_WIDE, height: shorter * WAVE_HIGH, bend: .None }
+        let goal = goal_of(ask, t.now, now, "", c.start, body, frame, mut notes)?
+        if !feature.has(ask, "y") && !feature.has(ask, "area") { goal.at.y = std.f64.round(frame.height * WAVE_LOW) }
+        timeline.shift_own(mut c, now.is_3d(), timeline.own_at(now, c, c.start), timeline.own_for(now, c, c.start, goal.at))
+        let ids = timeline.Ids.new("shape-track-")
+        let to = track_for(now, "", c)
+        let how = animation.how_of(ask, p)?
+        let added = timeline.add(now, how, mut ids, move c, to) catch { why => fail animation.stopped(why, now) }
+        made.append_move(timeline.new_clips(added))
+        if made.len() == 1 && !now.is_3d() { v.json("box", share_said(goal.at, frame)) }
+        t.take(.Does { label: "Add sound wave", edits: added, values: "" })?
+    }
+    let _ = set
+    animation.put_clips(mut v, made)
+    if animation.flag_in(ask, "person")? == .Some(true) { v.json("select", animation.names_json(made)) } else { note_pieces(s, owners, mut notes) }
+    put_notes(mut v, notes)
+    match t.done("Add sound wave") {
+        .Does { label, edits, .. } => .Does { label, edits, values: v.done() },
+        other => other,
+    }
+}
+
+/// The clips a wave is asked for. Without a name it is the one recording that is heard, with all its pieces.
+priv fn sounding(ask: std.json.DocNode, p: project.Project, s: project.Scene) -> Vec<str> fails { animation.Stop } {
+    let named = ["of", "clips", "clip"].find_index({ key => feature.has(ask, key) })
+    if named is .Some(i) {
+        let ids = animation.clips_under(ask, s, ["of", "clips", "clip"][i])?
+        for id in ids {
+            let c = s.clip(id) ?? continue
+            if picture.wave_file(c).is_empty() { fail animation.stop("\"${id}\" is ${c.content.a_kind()} and plays no sound of its own. ${some_sounding(s)}").told("Select a clip with sound.", "Pilih klip yang ada suaranya.") }
+        }
+        return ids
+    }
+    let all: Vec<str> = []
+    let from: Vec<str> = []
+    for at in s.clips_where({ c => is_heard(c) }) {
+        let c = s.clip_at(at) ?? continue
+        let track = s.track_of(c.id) ?? ""
+        let file = "${track} ${picture.wave_file(c)}"
+        if !from.contains(file) { from.push(file) }
+        all.push(c.id.clone())
+    }
+    if from.len() != 1 { fail animation.stop("Send \"of\" with the clip whose sound it shows, as {\"of\":\"song\"}. ${some_sounding(s)}").told("Select the clip with the sound first.", "Pilih dulu klip suaranya.") }
+    all
+}
+
+/// A clip with a sound that is on.
+priv fn is_heard(c: project.Clip) -> bool {
+    if picture.wave_file(c).is_empty() || c.hidden || c.params.flag("muted") == .Some(true) { return false }
+    if c.content is .Video(_) { c.source_audio } else { true }
+}
+
+priv fn some_sounding(s: project.Scene) -> str {
+    let out: Vec<str> = []
+    for at in s.clips_where({ c => is_heard(c) }) { if s.clip_at(at) is .Some(c) { if out.len() < 12 { out.push(c.id.clone()) } } }
+    if out.is_empty() { "No clip here plays a sound." } else { "Clips with sound: ${std.text.join(out, ", ")}." }
+}
+
+/// The levels of a clip's file, as somebody who heard it sent them.
+priv fn levels_sent(ask: std.json.DocNode, id: str) -> Option<str> fails { animation.Stop } {
+    let all = ask.get("wave") ?? return .None
+    if !all.is_object() { return .None }
+    let one = all.get(id) ?? return .None
+    let text = one.as_str() ?? fail animation.stop(ASK_LEVELS)
+    if !picture.is_levels(text) { fail animation.stop(ASK_LEVELS) }
+    .Some(text)
+}
+
+priv const ASK_LEVELS: str = "\"wave\" is how loud the file is, and the editor measures it. Leave it out."
+
+/// The same message, to be sent again by who heard the files of these clips.
+priv fn has_to_hear(ask: std.json.DocNode, ids: Vec<str>) -> feature.Reply {
+    let send = feature.Values.new()
+    send.text("do", "shapes.wave")
+    let fields = ask.fields()
+    while fields.next(ask) is .Some(at) {
+        let key = at.key_str()
+        if key == "v" || key == "do" || key == "mode" || key == "wave" { continue }
+        send.json(key, std.text.from_utf8_lossy(at.value.raw_bytes()))
+    }
+    let v = feature.Values.new()
+    v.json("needs", "[\"wave\"]")
+    v.json("clips", animation.names_json(ids))
+    v.json("send", send.done())
+    feature.says(v)
+}
+
+/// A recording that was cut has pieces nobody named.
+priv fn note_pieces(s: project.Scene, ids: Vec<str>, mut notes: Vec<str>) {
+    let others: Vec<str> = []
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        let track = s.track_of(id) ?? continue
+        for x in (s.track(track) ?? continue).clips {
+            if picture.wave_file(x) != picture.wave_file(c) || ids.contains(x.id) || others.contains(x.id) || others.len() >= 40 { continue }
+            others.push(x.id.clone())
+        }
+    }
+    if !others.is_empty() { notes.push("The same recording also plays in ${std.text.join(others, ", ")}, without a wave. For one in all of them send \"of\" with a list of the clips.") }
+}
+
+/// The file of the clip that a wave shows was never heard: it is flat.
+priv fn is_unheard(p: project.Project, s: project.Scene, wave: project.Clip) -> bool {
+    let of = wave.links.caption_of ?? return false
+    let c = s.clip(of) ?? return false
+    let file = picture.wave_file(c)
+    !file.is_empty() && p.data.get_view("${picture.LEVELS}${file}").is_none()
+}
+
+/// The tiles of the bin: a press puts the wave of the selected sound on the picture.
+priv fn wave_tiles(mut sheet: animation.Sheet) {
+    sheet.title("waves", "Wave of the selected sound", "Gelombang dari suara yang dipilih")
+    for x in WAVE_LOOKS {
+        let settings = feature.Values.new()
+        settings.text("style", x.0)
+        settings.number("count", 25.0)
+        settings.text("levels", TILE_LEVELS)
+        let shown = feature.Values.new()
+        shown.text("kind", picture.WAVE)
+        shown.json("width", animation.exact(TILE_WIDE * 0.8))
+        shown.json("height", animation.exact(TILE_HIGH * 0.6))
+        shown.json("settings", settings.done())
+        shown.json("seconds", "0")
+        shown.json("duration", animation.exact(USUAL_TIME))
+        let v = feature.Values.new()
+        v.json("shape", shown.done())
+        let label = sheet.say(x.1, x.2)
+        sheet.put("tile", "wave:${x.0}", label, v)
+    }
+}
+
+/// A press on one of them, and on the button that listens to a file that took the place of another.
+priv fn press_wave(ask: std.json.DocNode, p: project.Project, s: project.Scene, style: str) -> feature.Reply fails { animation.Stop } {
+    let ids = animation.picked(ask, s)?
+    ids.retain({ id => if s.clip(id) is .Some(c) { !picture.wave_file(c).is_empty() } else { false } })
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    keep_language(mut v, ask)?
+    v.text("style", style)
+    if !ids.is_empty() { v.json("of", animation.names_json(ids)) }
+    ask_wave(p, v)?
+}
+
+priv fn hear_again(p: project.Project, s: project.Scene, ids: Vec<str>) -> feature.Reply fails { animation.Stop } {
+    let owners: Vec<str> = []
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        if c.links.caption_of is .Some(of) && is_unheard(p, s, c) { if !owners.contains(of) { owners.push(of.clone()) } }
+    }
+    if owners.is_empty() { return feature.says(feature.Values.new()) }
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    v.json("of", animation.names_json(owners))
+    v.flag("hear", true)
+    ask_wave(p, v)?
+}
+
+/// Sends `shapes.wave` as a person's. What it answers is for the page, which may have to hear the file first.
+priv fn ask_wave(p: project.Project, fields: feature.Values) -> feature.Reply fails { animation.Stop } {
+    let doc = std.json.Doc.parse(animation.as_person(fields)) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
+    add_wave(doc.root(), p)?
+}

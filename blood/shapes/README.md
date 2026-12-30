@@ -7,6 +7,7 @@ Shapes over the picture: boxes, circles and arrows on a thing in a clip, lines a
 | `shapes.add` | `kind` (below), `hand`; where: `on` with `area` or `point`, or `x`, `y`, `width`, `height`, `turn`; `from` for an arrow or a line; `start`, `duration`, `id`; the look: `color`, `fill`, `line`, `draw`, and every setting of the kind |
 | `shapes.set` | `clip` or `clips`, and any of these but `kind`, `hand`, `start`, `duration` and `id`. A place is for one clip |
 | `shapes.emoji` | `emoji`: a word or the sign. Where and when as in `shapes.add` |
+| `shapes.wave` | `of`: the clip, or a list of clips, whose sound it shows; `style` (bars, line, dots), `color`, `count`, `thickness`; `x`, `y`, `width`, `height`, `turn` or `area`; `id`; `hear` (below) |
 | `shapes.kinds` | A line for each message and shape. With `of`: the settings of one |
 | `shapes.read` | The shapes of the scene, or those of `clip` or `clips` |
 
@@ -34,12 +35,22 @@ A shape that changes into another: `"morphTo":"star"`, and keyframes from 0 to 1
 
 An emoji is a sticker whose picture is a sign, drawn with the font of the computer. Nothing is fetched, and no set of pictures comes along, so an export has the emoji of the computer that made it. `signs.blood` has the words. The id of a sticker of another set is refused: its picture has to be brought in with `media.add`.
 
+## The wave of a sound
+
+A graphic of the kind `wave` that goes with a clip by `links.captionOf`, as a caption does: `timeline` moves, trims, splits, copies and deletes it with that clip. Where it is as long as the clip it stays so, also when the clip gets longer; one that was made shorter keeps its place in the recording.
+
+- **What it shows.** `picture/wave.blood` works out for each frame how loud the clip is heard now and in the moments just before, by its trim, its speed, its fades and its silences, and gives the graphic those few numbers as `levels`. The sound begins in the middle and goes out to both sides. `web/sources/wave.js` draws them. The volume of a whole clip says nothing about its wave; where the volume goes down for a while, the wave does too. Muted, or with the sound taken away, it is flat. The sound of a video that is a clip of its own is found by its file.
+- **How loud the file is** lies once for each file in `Project.data`, as `shapes.wave.FILE`: `25:` and a character of base64 for each 0.04 seconds, 90 kB for an hour. So nothing is decoded for a frame, and a wave that is split doesn't double it. A video whose clip plays another audio track has `FILE#1`.
+- **Who hears it.** The message answers `"needs":["wave"]` with `clips`, one for each file, and `send`. The server (`server/hear.js`) or the page (`web/needs.js`) hears those files with `web/sound/loud.js` and sends the message again with `"wave":{"song":"25:…"}`. An agent sees none of this.
+- A file that took the place of another was never heard: the wave is flat, `shapes.read` and the settings say so, and `"hear":true` hears it without adding a wave.
+
 ## The panels
 
 | Part | What it does |
 |---|---|
 | Draw on the picture: Box, Circle, Arrow, Underline | One drag over the preview draws it at the playhead (`web/drawing.js`). It comes as `typed` with `on:box` and `"x y x y"` in shares of the frame, and is one step. It goes with the video, picture or compound clip that is under it, for an arrow under its tip, and ends with that clip |
 | Bin: a tile for each shape, emoji, those drawn by hand, hit effects | At the playhead for 3 s, in the middle of the frame. `drop`: where it is let go |
+| Wave of the selected sound: Bars, Wavy line, Dots | On the clip with sound that is selected, or on the only one there is; the page listens to its file first |
 | Another emoji | A word or the sign |
 | Settings: colors, line, what the kind has, size, More | On the selected shapes, one slider for several of one kind; keyframes with `animation` |
 | Draw itself on | `draw` of 0.6 s |

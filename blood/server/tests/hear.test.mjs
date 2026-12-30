@@ -7,7 +7,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { Agents } from "../agents.js";
 import { Files } from "../files.js";
-import { beatsOf, clicksOf, clipsLoud, coveredIn, loudOf } from "../hear.js";
+import { beatsOf, clicksOf, clipsLoud, coveredIn, loudOf, waveOf } from "../hear.js";
 import { only, RATE, SECOND, soundsOf } from "../mix.js";
 import { Outside } from "../outside.js";
 import { openFilm } from "../../web/sources/film.js";
@@ -215,6 +215,36 @@ test("an agent cuts a talk of two people at each turn, shows who speaks, and mak
 	assert.ok(clips[0].params["transform.positionX"] > 100 && clips[1].params["transform.positionX"] < -100, JSON.stringify(clips.map(({ params }) => params)));
 	// As it is now, there is nothing left to move.
 	assert.match(await ask({ do: "sound.normalize", media: "talk" }), /^1 sound\.normalize: ok, nothing changed: it was so already/);
+});
+
+test("an agent puts a wave on a song, which is heard once and goes with it", WIRED, async (t) => {
+	const [root, footage] = [await tempRoot(t), await tempRoot(t)];
+	const path = sound(`${footage}/song.wav`, "sine=440:d=6", "volume='if(between(t,2,3),0,1)':eval=frame");
+	const levels = await waveOf(path);
+	assert.match(levels, /^25:[A-Za-z0-9+/]{150}$/);
+	assert.ok(levels[3 + 25] === "/" && levels[3 + 72] === "A", levels);
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	let heard = 0;
+	const wave = (...how) => (heard++, waveOf(...how));
+	const agents = new Agents({ rooms, outside, files: new Files({ root, outside, folders: [footage] }), reel: REEL, wave });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+	});
+	const ask = async (...ops) => {
+		const got = await agents.tool("do", { ops });
+		return got.text ?? got.why;
+	};
+	await ask({ do: "new", name: "Reel", shape: "tall" });
+	await ask({ do: "media.add", path: "song.wav" }, { do: "place", media: "song", start: 0, duration: 6, id: "song" });
+	assert.match(await ask({ do: "shapes.wave", of: "song", style: "bars", color: "#ffffff", y: 500, id: "w" }), /^1 shapes\.wave: ok .*clip=w\b/);
+	assert.match(await ask({ do: "shapes.wave", of: "song", style: "dots", id: "w2" }), /^1 shapes\.wave: ok .*clip=w2\b/);
+	assert.equal(heard, 1);
+	assert.match(await ask({ do: "split", clip: "song", at: 4 }, { do: "shapes.read" }), /w wave, 0 to 4 s, the sound of song/);
+	await ask({ do: "delete", clip: "song" });
+	const left = await ask({ do: "shapes.read" });
+	assert.ok(!/\bw2? wave/.test(left) && /4 to 6 s/.test(left), left);
 });
 
 test("an agent asks for the beats of a song and cuts to them", WIRED, async (t) => {

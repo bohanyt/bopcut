@@ -11,6 +11,7 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
         "add" => add_shape(ask, p)?,
         "set" => set_shapes(ask, p)?,
         "emoji" => add_emoji(ask, p)?,
+        "wave" => add_wave(ask, p)?,
         "kinds" => kinds(ask)?,
         "read" => read(ask, p)?,
         "panel" => panel(ask, p)?,
@@ -20,13 +21,14 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
     }
 }
 
-priv const LINES: [str; 7] = [
+priv const LINES: [str; 8] = [
     r#"add {"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08]}: around a part of the picture of the clip "take": left, top, width, height in shares of it from 0 to 1. It goes along when that clip zooms or moves"#,
     r#"add {"kind":"arrow","on":"take","area":[0.6,0.1,0.2,0.08],"from":"below"}: its tip is at that part; "point":[0.7,0.14] in place of "area" is one exact point"#,
     r#"add {"kind":"star","x":300,"y":-500,"width":0.2}: in the frame, in pixels from its middle; "area" without "on" is a part of the frame"#,
     r#"Also "start", "duration", "id", "color", "fill", "line" (how thick), "draw" (seconds in which it draws itself on), "hand":true for box, circle, arrow and underline drawn by hand"#,
     r#"set {"clip":"shape-1","color":"yellow","line":12}: any of these but "kind", "start" and "duration""#,
     r#"emoji {"emoji":"cat"}: a word or the sign itself, placed as a shape"#,
+    r#"wave {"of":"song","style":"bars"}: moves with the sound of that clip; the other looks are line and dots"#,
     r#"The settings of one kind: kinds {"of":"star"}. They go on the same line"#,
 ]
 
@@ -34,6 +36,10 @@ priv const LINES: [str; 7] = [
 priv fn kinds(ask: std.json.DocNode) -> feature.Reply fails { animation.Stop } {
     let v = feature.Values.new()
     if animation.field_text(ask, "of")? is .Some(name) {
+        if name == picture.WAVE {
+            v.text("of", name)
+            return .Says { values: v.done(), text: "wave: ${settings_said(name)}" }
+        }
         let is_hand = name.starts_with("hand-")
         let plain = if is_hand { name[5..].clone() } else { name.clone() }
         let i = form_named(plain) ?? fail animation.stop("There is no shape \"${name}\". Send one of: ${form_names()}.")
@@ -64,6 +70,7 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         let own: Vec<str> = []
         for x in settings_for(kind) { if c.params.get_view(x.key) is .Some(set) { if set.to_owned() != x.rest { own.push("${said_key(x.key)} ${value_said(set.to_owned())}") } } }
         let goes = if c.links.attached is .Some(a) { if a.to.is_empty() { "" } else { ", goes with ${a.to[0]}" } } else { "" }
+        if c.links.caption_of is .Some(of) && kind == picture.WAVE { goes = ", the sound of ${of}${if is_unheard(p, s, c) { " (flat: send shapes.wave with \"of\":\"${of}\" and \"hear\":true)" } else { "" }}" }
         lines.push("${id} ${what}, ${animation.sec(c.start)} to ${animation.sec(c.end())} s${goes}${if own.is_empty() { "" } else { ": ${std.text.join(own, ", ")}" }}")
     }
     let v = feature.Values.new()

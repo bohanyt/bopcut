@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { parentPort, workerData } from "node:worker_threads";
 import { findBeats, RATE as BEAT_RATE } from "../web/sound/beats.js";
-import { Loudly } from "../web/sound/loud.js";
+import { Loudly, Waving } from "../web/sound/loud.js";
 import { covered, loudness } from "../web/sound/measure.js";
 import { openFilm } from "../web/sources/film.js";
 import { apart, decoded, only, RATE, SECOND, soundsOf } from "./mix.js";
@@ -18,9 +18,8 @@ parentPort.on("message", () => {
 });
 
 /** Hours of sound pass through here, a piece at a time. */
-async function loud(path) {
-	const ear = new Loudly(RATE);
-	const child = spawn(ffmpeg, ["-v", "error", "-nostdin", "-i", path, "-map", "0:a:0", "-ac", "2", "-ar", String(RATE), "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+async function loud(path, ear, track = 0) {
+	const child = spawn(ffmpeg, ["-v", "error", "-nostdin", "-i", path, "-map", `0:a:${track}`, "-ac", "2", "-ar", String(RATE), "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
 	hearing = child;
 	await new Promise((done, fail) => child.once("spawn", done).once("error", fail));
 	let rest = Buffer.alloc(0);
@@ -96,7 +95,7 @@ async function coveredOnes({ sounds, ...rest }) {
 
 try {
 	const { path, track } = workerData;
-	parentPort.postMessage(what === "loud" ? { loud: await loud(path) } : what === "beats" ? { beats: await beats(path, track) } : what === "clips" ? { measured: await clipsMeasured(workerData) } : { covered: await coveredOnes(workerData) });
+	parentPort.postMessage(what === "loud" ? { loud: await loud(path, new Loudly(RATE)) } : what === "wave" ? { wave: await loud(path, new Waving(RATE), track) } : what === "beats" ? { beats: await beats(path, track) } : what === "clips" ? { measured: await clipsMeasured(workerData) } : { covered: await coveredOnes(workerData) });
 } catch (error) {
 	parentPort.postMessage({ why: error.code === "ENOENT" ? "Nothing can be heard here: FFmpeg is not installed." : `Nothing can be heard: ${error.message}` });
 }
