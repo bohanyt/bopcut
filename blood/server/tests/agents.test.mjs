@@ -383,13 +383,16 @@ test("two agents at once never end with one id: the second one is made again", T
 	assert.equal(ids.size, ROUNDS * 2, "two clips got one id");
 	t.diagnostic(`made again: ${agents.again} of ${ROUNDS * 2} operations`);
 	assert.ok(agents.again >= 1, "no operation met another one: the check checked nothing");
-	// Both the same id on purpose, in one list each.
+	// Both the same id on purpose, in one list each: the later one is told so, and nothing of its list is done.
+	const later = (id) => agents.tool("do", { one: true, ops: [{ do: "place", media: "song", kind: "audio", duration: 3, start: 10, id }] }, "two");
 	const [x, y] = await Promise.all([
 		agents.tool("do", { one: true, ops: [{ do: "place", media: "song", kind: "audio", duration: 3, id: "song" }, { do: "volume", clip: "song", db: -12 }] }, "one"),
-		agents.tool("do", { one: true, ops: [{ do: "place", media: "song", kind: "audio", duration: 3, start: 10, id: "song" }] }, "two"),
+		later("song"),
 	]);
-	assert.equal(x.ok && y.ok, true, `${x.text}\n${y.text}`);
-	assert.notEqual(x.results[0].got.clip, y.results[0].got.clip);
+	const refused = [x, y].filter((said) => !said.ok);
+	assert.equal(refused.length, 1, `${x.text}\n${y.text}`);
+	assert.match(refused[0].text, /There is a clip "song" already, from /);
+	assert.equal((await later("song-again")).ok, true);
 	const room = await rooms.open("both");
 	const stored = JSON.parse(textOf(room.host));
 	const all = [...stored.scenes[0].tracks.overlay, stored.scenes[0].tracks.main, ...stored.scenes[0].tracks.audio].flatMap((track) => track.elements.map((clip) => clip.id));
