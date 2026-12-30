@@ -289,6 +289,8 @@ const listOf = (topic, names) => messagesIn(loadGuides().get(topic).text).flatMa
 	if (message.do === "looks.greenscreen") return [{ do: message.do, clip: message.clip, color: "#00b140" }];
 	if (["text.hear", "sound.normalize"].includes(message.do)) return [];
 	if (message.do === "new") return [message, ...names.map((path) => ({ do: "media.add", path }))];
+	if (topic === "talk" && message.do === "text.caption") return [message, { ...message, media: "mic-b", color: "#ffb347" }];
+	if (topic === "talk" && message.do === "text.template") return [message, { ...message, y: 200, fields: { title: "Ben" } }];
 	// Ana talks up to 7.3 s, Ben from 9.5 s to the end: 2.2 s of silence between them.
 	if (topic === "talk" && message.do === "media.words") return [{ ...message, words: spoken(0.2, "so today we talk about how the two of us began this little shop") }, { ...message, media: "mic-b", words: spoken(9.5, "yes and it nearly went wrong ".repeat(17).trim()) }];
 	return [message.do === "sound.beats" ? { ...message, at: Array.from({ length: 60 }, (_, i) => i / 2), bar: 0 } : message];

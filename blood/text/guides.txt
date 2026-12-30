@@ -73,7 +73,7 @@ Captions from the text of a .srt or .vtt file.
 The designs that can be filled in, with their fields.
 {"do":"text.templates"}
 == text.template
-Puts one in. text.templates lists them.
+Puts one in. text.templates lists them. "x" and "y": where its title stands, in pixels from the middle.
 {"do":"text.template","template":"margin-name","start":3,"duration":4,"id":"card","fields":{"title":"Dewi Lestari","subtitle":"Baker"}}
 == text.save_template
 Keeps clips as a template for every project: texts, shapes, stickers and effects.

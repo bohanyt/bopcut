@@ -294,6 +294,12 @@ test "a title on another text, also on one of a template, and the same words twi
     // Moved away from it.
     q.scenes[0].tracks.overlay[1].clips[0].params.set("transform.positionY", .Number(120.0))
     assert found(q, "{}") == "nothing"
+    // Moved out of the frame, on both sides. The answer brings it back.
+    for (x, sign) in [(-330.0f64, "\"dx\":"), (330.0f64, "\"dx\":-")] {
+        q.scenes[0].tracks.overlay[1].clips[0].params.set("transform.positionX", .Number(x))
+        assert found(q, "{}") == "text-outside 1.5-3 place"
+        assert told(q, "{}").contains("goes outside the frame. Send {\"do\":\"place.set\",\"clip\":\"place\",${sign}")
+    }
 }
 
 /// A file of 400 by 400 as large as this share of the frame, with its middle here.

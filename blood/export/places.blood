@@ -1,6 +1,6 @@
 /// Texts that are not where they should be: outside the frame, under a phone app's buttons, at the edge, or over
 /// each other. Only those of the exported scene itself: what a compound clip holds was placed for its own frame. The
-/// texts of a template lie on others all the same.
+/// texts of a template lie on others all the same, and go outside of the frame when its clip is moved.
 namespace export
 
 /// Where a text is on the frame, in pixels from the top left, and how far its middle is from the place of its clip (`aside`).
@@ -122,9 +122,48 @@ priv fn find_texts(p: project.Project, s: project.Scene, look: Look, mut out: Ve
         }
     }
     find_misplaced(look, boxes, are_alike(s), mut out)
-    boxes.append_move(template_boxes(p, s, look))
+    let designs = template_boxes(p, s, look)
+    find_moved_out(look, designs, mut out)
+    boxes.append_move(designs)
     find_over(look, mut boxes, mut out)
     find_on_pictures(s, look, boxes, mut out)
+}
+
+/// Templates moved so far that a text of theirs goes outside the frame. What a person placed stays.
+priv fn find_moved_out(look: Look, boxes: Vec<Box>, mut out: Vec<Finding>) {
+    let told: Vec<str> = []
+    let slack = std.f64.min(look.frame.width, look.frame.height) * 0.02
+    for b in boxes {
+        if b.by_person || told.contains(b.clip) { continue }
+        // All that this one shows, as one box.
+        let all = b.clone()
+        for o in boxes {
+            if o.clip != b.clip { continue }
+            all.left = std.f64.min(all.left, o.left)
+            all.right = std.f64.max(all.right, o.right)
+            all.top = std.f64.min(all.top, o.top)
+            all.bottom = std.f64.max(all.bottom, o.bottom)
+        }
+        told.push(b.clip.clone())
+        let set: Vec<str> = []
+        let across = back_in(all.left, all.right, look.frame.width, slack)
+        let down = back_in(all.top, all.bottom, look.frame.height, slack)
+        if across != 0.0 { set.push("\"dx\":${num(across)}") }
+        if down != 0.0 { set.push("\"dy\":${num(down)}") }
+        if set.is_empty() { continue }
+        let say = "\"${b.clip}\" (${b.words}) at ${sec(b.from)} s goes outside the frame. Send {\"do\":\"place.set\",\"clip\":\"${b.clip}\",${std.text.join(set, ",")}}."
+        out.push(finding_of(look, all, "text-outside", say))
+    }
+}
+
+/// How far something from `low` to `high` has to move to be inside of a frame this long, with room at the edge. 0 when
+/// it is inside, or too large for it.
+priv fn back_in(low: f64, high: f64, long: f64, slack: f64) -> f64 {
+    let room = long * 0.04
+    if high - low > long - room * 2.0 { return 0.0 }
+    if low < 0.0 - slack { return std.f64.round(room - low) }
+    if high > long + slack { return std.f64.round(long - room - high) }
+    0.0
 }
 
 /// The texts of the templates of the scene where they are seen, each under the name of its template.

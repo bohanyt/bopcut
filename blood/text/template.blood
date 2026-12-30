@@ -28,7 +28,7 @@ priv const FIELD_NAMES: str = "title subtitle number label accent paper"
 
 /// Puts a template above the pictures, filled in.
 priv fn place_template(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
-    check_names(ask, "template start duration id track fields ${FIELD_NAMES}", false)?
+    check_names(ask, "template start duration id track fields x y ${FIELD_NAMES}", false)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let ids = std.text.join([d.id.clone() for d in DESIGNS], ", ")
     let wanted = field_text(ask, "template")? ?? fail stop("\"template\" is missing. Send one of: ${ids}.")
@@ -54,6 +54,8 @@ priv fn place_template(ask: std.json.DocNode, p: project.Project) -> feature.Rep
     for one in given { for change in one.changes { put_change(mut inner, change) } }
     let v = feature.Values.new()
     v.text("clip", id)
+    let across = if field_number(ask, "x")? is .Some(x) { x - title_at(inner, "transform.positionX") } else { 0.0 }
+    let down = if field_number(ask, "y")? is .Some(y) { y - title_at(inner, "transform.positionY") } else { 0.0 }
     // An agent that says one of its texts leaves the others out: nobody wants a design's own words in a video.
     let left = if made_here.is_some() && !(field_flag(ask, "person")? ?? false) { take_out_unsaid(mut inner, [x.field.clone() for x in given]) } else { [] }
     let warnings = field_warnings(inner, [x.field.clone() for x in given], left)
@@ -62,6 +64,8 @@ priv fn place_template(ask: std.json.DocNode, p: project.Project) -> feature.Rep
     let c = project.Clip { id: id.clone(), content: .Compound { scene: scene.clone(), angle: .None }, name: title, start, duration: length, source_duration: .Some(length), agent_id: .Some(id.clone()) }
     c.params.set("opacity", .Number(1.0))
     c.params.set(DESIGN, .Text(wanted.clone()))
+    if across != 0.0 { c.params.set("transform.positionX", .Number(across)) }
+    if down != 0.0 { c.params.set("transform.positionY", .Number(down)) }
     let edits: Vec<project.Edit> = [.InsertScene { scene: Box.new(move inner), before: .None }]
     let track = ""
     let on_track = field_text(ask, "track")?
@@ -88,6 +92,18 @@ priv fn place_template(ask: std.json.DocNode, p: project.Project) -> feature.Rep
         edits.append_move(timeline.trim_in(after, s.id, how, mut parts, [id.clone()], .End, wished.sub(length), []) catch { why => fail stop(refusal_line(why, s)) })
     }
     made("Add template", move edits, v)?
+}
+
+/// Where the first text that can be filled in stands in its template, in pixels from the middle.
+priv fn title_at(inner: project.Scene, key: str) -> f64 {
+    let .Some(t) = inner.template else { return 0.0 }
+    for f in t.fields {
+        for target in f.targets {
+            if target.param != "content" { continue }
+            if inner.clip(target.clip) is .Some(c) { return c.params.number(key) ?? 0.0 }
+        }
+    }
+    0.0
 }
 
 /// On the clip of a template from here: which design it is.

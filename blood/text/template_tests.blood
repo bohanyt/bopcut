@@ -46,7 +46,7 @@ test "each design fits a wide and a tall frame, and each of its fields changes s
 test "each design stays above the captions, and near the edge where there is room" {
     for d in DESIGNS {
         // Captions end at 0.3 of a tall frame and 0.45 of the others, and a row of them is a fifteenth high.
-        for (width, height, room) in [(1080.0, 1920.0, 320.0), (1920.0, 1080.0, 414.0), (1080.0, 1080.0, 342.0)] {
+        for (width, height, room) in [(1080.0f64, 1920.0f64, 320.0f64), (1920.0f64, 1080.0f64, 414.0f64), (1080.0f64, 1080.0f64, 342.0f64)] {
             let frame = project.Size { width, height }
             for slot in [d.first.clone(), d.second.clone()] {
                 let edge = down_in(d, slot, frame) - lift_in(d, frame) + height_in(slot, frame) / 2.0
@@ -54,6 +54,19 @@ test "each design stays above the captions, and near the edge where there is roo
             }
         }
         if d.id == "margin-title" { assert lift_in(d, project.Size { width: 1920.0, height: 1080.0 }) == 0.0 }
+    }
+}
+
+test "a template stands where it is asked to: its title there, and the line below it with it" {
+    let c = wide()
+    assert send(mut c, "template", r#"{"template":"margin-name","start":0,"id":"a","x":-480,"y":200,"title":"Ana"}"#).starts_with("ok {\"clip\":\"a\"")
+    assert send(mut c, "template", r#"{"template":"margin-name","start":0,"id":"b","x":480,"title":"Ben"}"#).starts_with("ok {\"clip\":\"b\"")
+    for (id, x) in [("a", -480.0f64), ("b", 480.0f64)] {
+        let .Some(clip) = c.project.scenes[0].clip(id) else { assert false; return }
+        let .Some(inner) = c.project.scene("${id}-scene") else { assert false; return }
+        assert (clip.params.number("transform.positionX") ?? 0.0) + title_at(inner, "transform.positionX") == x
+        let y = (clip.params.number("transform.positionY") ?? 0.0) + title_at(inner, "transform.positionY")
+        assert y == (if id == "a" { 200.0 } else { title_at(inner, "transform.positionY") })
     }
 }
 

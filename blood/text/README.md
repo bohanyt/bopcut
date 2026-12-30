@@ -36,7 +36,7 @@ Texts, their look, captions from the words of a recording, subtitle files and te
 | `text.subtitles` | `as` (`srt`, `vtt`), `from`, `to` | The captions as a file, after the first line of the answer |
 | `text.import` | the file as `text` or after the first line of the message; `start`, `track`, `style`, a look | A `.srt` or `.vtt` file as captions |
 | `text.templates` | `group` | The templates and their fields |
-| `text.template` | `template`, `start`, `duration`, `id`, `track`, fields | Places one, filled in |
+| `text.template` | `template`, `start`, `duration`, `id`, `track`, `x`, `y`, fields | Places one, filled in. `x` and `y`: where its title stands, from the middle |
 | `text.save_template` | `clips` or `clip`, `name`, `group`, `fields`, `id` | Keeps clips, or what is in a compound clip, as a template for every project. No step |
 | `text.forget_template` | `template` | Takes one of the person's own away. One of a pack stays |
 | `text.fields` | `clip` | What a template says now |
