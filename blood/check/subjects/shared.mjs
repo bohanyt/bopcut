@@ -627,6 +627,8 @@ export default async function (page, check, { steps }) {
 
 	agent.leave();
 	await check("no errors in the other tabs", async () => {
+		// The logo of the template that could not be placed came and went: a tab that asked for its picture in between is refused.
+		for (const one of [other, third]) one.errors = one.errors.filter((text) => !/ 404 .*\/media\/[^/]+\/logo\b/.test(text));
 		await other.noErrors();
 		// The third one wrote down its trap.
 		equal(third.errors.filter((text) => !text.includes("trap")).length, 0, third.errors.join("; ").slice(0, 200));
