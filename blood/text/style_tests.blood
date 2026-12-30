@@ -165,6 +165,10 @@ test "texts in a stack stand under each other, inside the frame, whatever their 
         let size = one.params.number("fontSize") ?? 0.0
         assert size >= 3.2 && size < 10.0
     }
+    // The largest is what they are about, also below the others: a price.
+    assert send(mut low, "add", r#"{"text":"$2","id":"price","stack":{"texts":["TWELVE LARGE HOME-MADE SAMOSAS WITH CHICKEN","$2"],"sizes":[7,16],"n":1,"half":"bottom"}}"#).starts_with("ok")
+    let .Some(price) = low.project.scenes[0].clip("price") else { return assert false }
+    assert (price.params.number("fontSize") ?? 0.0) >= 8.0
     // Two lines a little smaller, not three with one word in the last.
     let c = tall()
     assert send(mut c, "add", r#"{"text":"Back on January 2, 7 am","id":"back","stack":{"texts":["Back on January 2, 7 am"],"sizes":[7],"n":0}}"#).starts_with("ok") && setting(c.project, "back", "fit.lines") == "2"

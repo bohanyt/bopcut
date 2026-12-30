@@ -369,6 +369,12 @@ for (const [topic, title, names, has] of [
 		/t-1 text 0-12 "MIA IS 5!" y \d+ /,
 		/audio 0-12 of song volume -8 dB fade out 2/,
 	]],
+	["catalog", "a menu is such a list: each thing above with its name and a larger price below", ["cake.jpg", "samosa.jpg", "tea.jpg", "song.mp3"], [
+		/p-1 image 0-2\.5 of cake .*fills the top half.*\| p-2 image 2\.5-5 of samosa .*\| p-5 image 10-12\.5 of samosa /,
+		/text 0-2\.5 "MAMA'S KITCHEN" y \d+ /,
+		/text 2\.5-5 "SAMOSA" y \d+ .*\| \S+ text 2\.5-5 "\$2" y \d+ size 14|text 2\.5-5 "\$2" y \d+ size 14/,
+		/audio 0-12\.5 of song volume -8 dB fade out 2/,
+	]],
 	["shorts", "several shorts are such a list: a cut for each, a word at a time and a title", ["talk.mp4"], [/b-1 video 0-14\.8 of talk from 245\.2 /, /"MY FIRST MONEY"/, /"my"/, /"first"/]],
 ]) test(title, { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
 	const root = await tempRoot(t);

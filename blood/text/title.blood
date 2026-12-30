@@ -137,13 +137,15 @@ priv fn put_in_pile(mut c: project.Clip, pile: Pile, own: Option<f64>, styled: O
             }
         }
     }
-    // The others stay large enough to read, and what the texts are about gets smaller then. Only texts that fill
+    // The others stay large enough to read, and the largest, which is what they are about, gets smaller then. Only texts that fill
     // the frame even so go below that.
     let begun = sizes.clone()
+    let head: u64 = 0
+    for i in 1..begun.len() { if begun[i] > begun[head] { head = i } }
     for step in 0..60 {
         for i in 0..sizes.len() {
-            let least = std.f64.min(begun[i], if i == 0 { 5.0 } else { 3.2 })
-            let to = std.f64.max(least, begun[i] * std.f64.pow(if i == 0 { 0.97 } else { 0.94 }, step.to_f64()))
+            let least = std.f64.min(begun[i], if i == head { 5.0 } else { 3.2 })
+            let to = std.f64.max(least, begun[i] * std.f64.pow(if i == head { 0.97 } else { 0.94 }, step.to_f64()))
             if step > 30 { to = std.f64.min(to, least * std.f64.pow(0.95, step.to_f64() - 30.0)) }
             sizes[i] = std.f64.max(1.0, std.f64.floor(to * 10.0 + 0.001) / 10.0)
         }
