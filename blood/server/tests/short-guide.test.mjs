@@ -61,7 +61,7 @@ test("the guide of a short is a list that runs from its first line to its last",
 	}
 	const read = (await agents.tool("read")).text;
 	t.diagnostic(read);
-	assert.match(read, /take-1 video 0-0\.5 of take-1 from 95 scale [\d.]+ [^|]*fills the frame \| a1 image 0\.5-2\.5 of [^|]+ fills the frame \| a2 video 2\.5-8 of take-1 from 95\.5 /);
+	assert.match(read, /take-1 video 0-0\.5 of take-1 from 95 [^|]*fills the frame \| a1 image 0\.5-2\.5 of [^|]+ fills the frame \| a2 video 2\.5-8 of take-1 from 95\.5 /);
 	assert.match(read, /song audio 0-23\.5 of song/);
 	const check = await agents.tool("check");
 	assert.equal(check.problems, 0, check.text);
@@ -344,8 +344,8 @@ for (const [topic, title, names, has] of [
 		/me-1 video 0-6 of me .*scale 0\.8.*\| me-2 video 6-12 of me from 6 .*scale 0\.4/,
 	]],
 	["talk", "two people with a camera each are such a list: both in the picture at first, then whoever talks", ["cam-a.mp4", "cam-b.mp4", "mic-a.mp3", "mic-b.mp3"], [
-		/video 0-5 of cam-b y 480 scale 1.58 muted fills the bottom half/,
-		/video 0-5 of cam-a y -480 scale 1.58 muted fills the top half/,
+		/video 0-5 of cam-b y 480 muted fills the bottom half/,
+		/video 0-5 of cam-a y -480 muted fills the top half/,
 		/angle 1 of 2 .*angle 2 of 2/,
 	]],
 	["steps", "a work in steps is such a list: what came out of it first, a fast part, words on each, and a song under its own sound", ["cook.mp4", "song.mp3"], [

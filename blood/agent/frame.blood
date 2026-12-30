@@ -65,6 +65,25 @@ priv fn frame_of(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_he
     if (all || !plain) && covers(c, shapes, frame_width, frame_height) == .Some(true) { " fills the frame" } else { "" }
 }
 
+/// Whether a clip that fills the frame or a half of it is no larger than it has to be. Its scale says nothing then, and
+/// is easily taken for a wrong one: it counts from the size at which the whole picture is seen.
+priv fn is_just_filling(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_height: f64) -> bool {
+    if half_of(c, shapes, frame_width, frame_height) != .Whole { return true }
+    let media = c.media() ?? return false
+    let at = shapes.find_index({ one => one.id == media }) ?? return false
+    let fit = std.f64.min(frame_width / shapes[at].width, frame_height / shapes[at].height)
+    let scale = std.f64.abs(c.params.number("transform.scaleX") ?? 1.0)
+    let least = std.f64.max(frame_width / (shapes[at].width * fit), frame_height / (shapes[at].height * fit))
+    scale <= least * 1.01
+}
+
+/// The line of a clip without its scale.
+priv fn without_scale(line: str, c: project.Clip) -> str {
+    let scale = c.params.number("transform.scaleX") ?? 1.0
+    if scale != (c.params.number("transform.scaleY") ?? 1.0) { return line }
+    line.replace(" scale ${num(scale)}", "")
+}
+
 /// The half of the frame that a clip was made to fill, or `.Whole` for none.
 priv fn half_of(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_height: f64) -> place.Part {
     let media = c.media() ?? return .Whole

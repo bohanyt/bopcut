@@ -309,12 +309,16 @@ test "two halves of the frame: the game above, the face below" {
     let _ = send(mut c, "place", r#"{"media":"face","duration":10,"id":"face","width":1080,"height":1920}"#)
     assert send(mut c, "transform", r#"{"clip":"face","fill":"bottom","width":1080,"height":1920}"#) == r#"ok {"clip":"face","part":"bottom"}"#
     let seen = send(mut c, "read", "{${files}}")
-    assert seen.contains(" fills the top half") && seen.contains(" fills the bottom half")
+    assert seen.contains(" fills the top half") && seen.contains(" fills the bottom half") && !seen.contains(" scale ")
     assert send(mut c, "check", "{${files}}").starts_with("{\"problems\":0")
     // It stays in its half until the message names another part.
     assert send(mut c, "transform", r#"{"clip":"game","fill":true,"width":1920,"height":1080}"#) == "Nothing changes: it is so already."
     assert send(mut c, "transform", r#"{"clip":"game","fill":"whole","width":1920,"height":1080}"#) == r#"ok {"clip":"game","part":"whole"}"#
-    assert send(mut c, "read", "{${files}}").contains(" fills the frame")
+    let whole = send(mut c, "read", "{${files}}")
+    assert whole.contains(" fills the frame") && !whole.contains(" scale ")
+    // One that is larger than it has to be says how large.
+    let _ = send(mut c, "transform", r#"{"clip":"game","scale":5}"#)
+    assert send(mut c, "read", "{${files}}").contains(" scale 5 fills the frame")
     assert send(mut c, "transform", r#"{"clip":"game","fill":"middle","width":1920,"height":1080}"#).starts_with("\"fill\" is true for the whole frame, or a half of it")
 }
 

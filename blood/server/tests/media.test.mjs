@@ -234,7 +234,7 @@ test("an agent brings a file in, and place knows how long and how large it is", 
 
 	// A file that lies wide in a tall frame covers it at 3.16, and the clip can't be longer than the file.
 	assert.equal(await one(agents, { do: "place", media: "take-1", duration: 10, from: 5, id: "take", fill: true }), "1 place: ok clip=take");
-	assert.match((await agents.tool("read")).text, /take video 0-10 of take-1 from 5 scale 3\.16 fills the frame/);
+	assert.match((await agents.tool("read")).text, /take video 0-10 of take-1 from 5 fills the frame/);
 	assert.match((await agents.tool("check")).text, /^Nothing is wrong\./);
 	// A film that begins with nothing to see, and a hole that a picture above it covers.
 	await one(agents, { do: "place", media: "take-1", duration: 4, start: 2, id: "above", fill: true });
@@ -267,7 +267,7 @@ test("an agent brings a file in, and place knows how long and how large it is", 
 	assert.equal(found.problems, 1);
 	assert.equal(found.text, 'The clip "take" leaves a part of the frame empty. Send transform with "fill":true to cover it, {"do":"scenes.background","blur":30} for itself blurred beside it, or leave it so.');
 	assert.equal(await one(agents, { do: "transform", clip: "take", fill: true }), "1 transform: ok clip=take");
-	assert.match((await agents.tool("read")).text, /take video 0-10 of take-1 from 5 scale 3\.16 fills the frame/);
+	assert.match((await agents.tool("read")).text, /take video 0-10 of take-1 from 5 fills the frame/);
 	// Moved so far that the frame shows past its edge, it fills the frame no longer.
 	assert.equal(await one(agents, { do: "transform", clip: "take", x: 1500 }), "1 transform: ok clip=take");
 	assert.match((await agents.tool("read")).text, /take video 0-10 of take-1 from 5 x 1500 scale 3\.16(\n|$)/);

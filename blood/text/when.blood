@@ -86,6 +86,14 @@ priv fn second_said(ask: std.json.DocNode, s: project.Scene, second: f64, plus: 
     feature.says(v)
 }
 
+/// A clip by its id, or by the id that several parts were placed with: "a" is then "a-1", or the last of them.
+priv fn piece_of(s: project.Scene, id: str, is_end: bool) -> str {
+    if s.clip(id).is_some() || s.clip("${id}-1").is_none() { return id.clone() }
+    let n: u64 = 1
+    if is_end { while s.clip("${id}-${n + 1}").is_some() { n += 1 } }
+    "${id}-${n}"
+}
+
 /// `"word"` is what is said, one word or several, and the answer when it begins. `"after"` in its place: when it is
 /// over. `"nth"`: the second time it is said, and so on. The captions are asked first: a person may have written there
 /// what was heard wrong. `"clip"` in place of a word: when that clip begins, `"endOf"`: when it is over. `"plus"` is so
@@ -97,7 +105,7 @@ priv fn when_said(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     for key in ["clip", "endOf"] {
         let id = field_text(ask, key)? ?? continue
-        let c = s.clip(id) ?? fail stop("There is no clip ${feature.quoted(id)}. read lists them.")
+        let c = s.clip(piece_of(s, id, key == "endOf")) ?? fail stop("There is no clip ${feature.quoted(id)}. read lists them.")
         let v = feature.Values.new()
         v.number("at", std.f64.max((if key == "clip" { c.start } else { c.end() }).to_seconds() + plus, 0.0))
         return feature.says(v)

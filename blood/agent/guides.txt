@@ -105,7 +105,7 @@ Clips with a number each, the best one last. In this order, with your names and 
 2. The clips in a row, "from" in seconds of the file: {"do":"place","media":"fall","from":10,"duration":5,"insert":true,"fill":true,"id":"five"} {"do":"place","media":"win","from":12,"duration":4,"insert":true,"fill":true,"id":"one"}
 Then its seconds 16 to 17 at half speed: {"do":"place","media":"win","parts":[[16,17]],"rate":0.5,"insert":true,"fill":true,"id":"slow"}
 3. {"do":"text.title","text":"THE 5 WILDEST MOMENTS","start":0,"duration":2,"size":6,"y":400}
-4. For each clip a large number with a sound, then a small one with its name in the corner: {"do":"text.add","text":"5","start":{"clip":"five"},"duration":0.8,"size":22,"y":-100,"in":"pop"} {"do":"place","media":"boom","start":{"clip":"five"}} {"do":"text.add","text":"5  fell off a chair","start":{"clip":"five","plus":0.8},"end":{"endOf":"five"},"size":4,"x":-460,"y":-700,"align":"left","background":"#000000"} That of the last one ends with "slow-1".
+4. For each clip a large number with a sound, then a small one with its name in the corner: {"do":"text.add","text":"5","start":{"clip":"five"},"duration":0.8,"size":22,"y":-100,"in":"pop"} {"do":"place","media":"boom","start":{"clip":"five"}} {"do":"text.add","text":"5  fell off a chair","start":{"clip":"five","plus":0.8},"end":{"endOf":"five"},"size":4,"x":-460,"y":-700,"align":"left","background":"#000000"} The last text stays until {"endOf":"slow"}.
 5. {"do":"place","media":"song","start":0,"end":{"endOf":"slow-1"},"id":"song"} {"do":"sound.set","clip":"song","volume":-20,"fadeOut":2}
 6. check.
 == before
