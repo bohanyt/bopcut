@@ -97,6 +97,7 @@ priv fn frame_parts(mut sheet: Sheet, p: project.Project, s: project.Scene) {
     let whole = sheet.say("Show all of the picture", "Tampilkan seluruh gambar")
     sheet.button("whole", whole, "", has)
     background_parts(mut sheet, p)
+    rate_parts(mut sheet, p)
     sheet.title("cover", "Cover from the playhead", "Sampul dari playhead")
     let make_it = sheet.say("Make a cover", "Buat sampul")
     sheet.button("cover:same", make_it, "", true)
@@ -104,6 +105,7 @@ priv fn frame_parts(mut sheet: Sheet, p: project.Project, s: project.Scene) {
         let lying = sheet.say("Make a wide cover", "Buat sampul lebar")
         sheet.button("cover:16:9", lying, "", true)
     }
+    purpose_parts(mut sheet, p)
 }
 
 priv fn background_parts(mut sheet: Sheet, p: project.Project) {
@@ -144,6 +146,7 @@ priv fn again(p: project.Project, name: str, v: feature.Values) -> feature.Reply
         "open" => open(doc.root(), p)?,
         "new" => make(doc.root(), p)?,
         "size" => resize(doc.root(), p)?,
+        "rate" => rate(doc.root(), p)?,
         "rename" => rename(doc.root(), p)?,
         "delete" => delete(doc.root(), p)?,
         "fill" => fill(doc.root(), p)?,
@@ -182,6 +185,12 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
         v.text("size", key[5..].clone())
         return again(p, "size", v)?
     }
+    if key.starts_with("rate:") {
+        let v = order_for("rate", id)
+        v.text("fps", key[5..].clone())
+        return again(p, "rate", v)?
+    }
+    if key.starts_with("for:") { return purpose_pressed(ask, p, key[4..].clone())? }
     if key.starts_with("cover:") { return cover_pressed(ask, p, id, key[6..].clone())? }
     match key {
         "new" | "empty" => {

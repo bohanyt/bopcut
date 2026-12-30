@@ -319,7 +319,7 @@ test "what a person set stays, and a setting with keyframes is not overwritten" 
 }
 
 test "the names that chats use for an emoji are known" {
-    for (word, sign) in [("tada", "🎉"), ("thumbs_up", "👍"), ("+1", "👍"), ("exploding_head", "🤯"), ("arrow_right", "➡️"), ("shrug", "🤷")] { assert signs_for(word.replace("_", "-")) == .Some(sign) }
+    for (word, sign) in [("tada", "🎉"), ("thumbs_up", "👍"), ("+1", "👍"), ("exploding_head", "🤯"), ("arrow_right", "➡️"), ("shrug", "🤷")] { assert signs_for(word.replace("_", "-")) == .Some(sign.clone()) }
 }
 
 test "an emoji by its word or as itself" {

@@ -165,3 +165,10 @@ pub fn scene_of(ask: std.json.DocNode, p: project.Project) -> Option<view projec
     if p.main_scene() is .Some(s) { return .Some(s) }
     p.scenes.get_view(0)
 }
+
+/// What a person said that the project is for: "editing" for footage that is there, "creating" for a video from a script.
+/// Files of the editor before this one have it too, and may say "generating". Empty when nobody said it.
+pub fn purpose_of(p: project.Project) -> str {
+    if p.data.text("scenes.purpose") is .Some(said) { return if said == "none" { "" } else { said.clone() } }
+    if p.metadata.mode is .Some(said) { said.clone() } else { "" }
+}

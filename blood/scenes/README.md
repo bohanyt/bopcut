@@ -13,6 +13,7 @@ A field of the wrong kind is refused by its name. A number or a switch in quotes
 | `scenes.open` | `scene` | The scene that messages without `scene` are about, and that an interface shows |
 | `scenes.new` | `name`, `from`, `size` or `width` and `height`, `empty`, `open` | Another cut: a copy of one, or empty. A person is in it then. For an agent the open cut stays open, `"open"` in the answer says which, and `"open":true` opens the new one. In another size what filled the frame, or a half of it, fills the same part of the new one, its zooms go along, and the rest keeps its place as a share of the frame |
 | `scenes.size` | `scene`; `size` or `width` and `height` | The frame: `9:16` (`tall`), `16:9` (`wide`), `1:1` (`square`), `4:5` (`post`), or pixels |
+| `scenes.rate` | `fps` | Frames of a second, for every cut. The clips keep their times |
 | `scenes.rename` | `scene`, `name` | Names a cut, or a compound clip and all that show it |
 | `scenes.delete` | `scene` | Takes a cut away, with the insides nothing else shows |
 | `scenes.fill` | `sizes` (width and height by file, `{"rec":[1920,1080]}`); `clip`, `on` | Pictures of the main track, or every camera of a multicam clip, cover the frame; `"on":false` shows them whole |

@@ -16,6 +16,7 @@ priv fn reply_to(name: str, ask: std.json.DocNode, body: [u8], p: project.Projec
         "open" => open(ask, p)?,
         "new" => make(ask, p)?,
         "size" => resize(ask, p)?,
+        "rate" => rate(ask, p)?,
         "rename" => rename(ask, p)?,
         "delete" => delete(ask, p)?,
         "fill" => fill(ask, p)?,

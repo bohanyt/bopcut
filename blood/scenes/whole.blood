@@ -1,0 +1,60 @@
+/// What the project as a whole is: how many frames it has a second, and what a person makes it for.
+namespace scenes
+
+/// The rates that have a button.
+priv const RATES: [f64; 5] = [24.0, 25.0, 30.0, 50.0, 60.0]
+
+/// Under this name the project keeps what it is for (`feature.purpose_of`).
+priv const PURPOSE: str = "scenes.purpose"
+
+/// What a project can be for: the word that is kept, and its button.
+priv const PURPOSES: [(str, str, str); 2] = [
+    ("editing", "Cut footage I have", "Potong rekaman yang ada"),
+    ("creating", "Start from a script", "Mulai dari naskah"),
+]
+
+/// `scenes.rate`: the frames of a second, for all cuts. The clips keep their times: what is cut from then on lies on the
+/// new frames.
+priv fn rate(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let how = "Send \"fps\" from 1 to 240, as {\"fps\":60}. 30 is usual, 60 for games."
+    let wanted = field_number(ask, "fps")? ?? fail no(how)
+    if !(wanted >= 1.0 && wanted <= 240.0) { fail no(how) }
+    let found = tempo.Rate.matching(wanted) ?? fail no(how)
+    if p.settings.fps.same_speed(found) { fail no(SAME) }
+    let new = p.settings.clone()
+    new.fps = found
+    let v = feature.Values.new()
+    v.number("fps", found.per_second())
+    answer(ask, p, "Frames per second", [.SetSettings { settings: Box.new(move new) }], v)?
+}
+
+priv fn rate_parts(mut sheet: Sheet, p: project.Project) {
+    sheet.title("rates", "Frames per second", "Frame per detik")
+    let now = p.settings.fps
+    let is_there = false
+    for x in RATES {
+        let is_now = if tempo.Rate.matching(x) is .Some(r) { now.same_speed(r) } else { false }
+        if is_now { is_there = true }
+        sheet.button("rate:${num(x)}", num(x), if is_now { "now" } else { "" }, true)
+    }
+    // One that came with a file, as 29.97.
+    if !is_there { sheet.button("rate:${num(now.per_second())}", num(std.f64.round(now.per_second() * 100.0) / 100.0), "now", true) }
+}
+
+priv fn purpose_parts(mut sheet: Sheet, p: project.Project) {
+    sheet.title("purposes", "What is it for? Your AI reads this", "Buat apa? AI kamu baca ini")
+    let now = feature.purpose_of(p)
+    for x in PURPOSES {
+        let label = sheet.say(x.1, x.2)
+        sheet.button("for:${x.0}", label, if now == x.0 { "now" } else { "" }, true)
+    }
+}
+
+/// Says what the project is for. The one that is said already is taken back.
+priv fn purpose_pressed(ask: std.json.DocNode, p: project.Project, name: str) -> feature.Reply fails { No } {
+    let is_known = false
+    for x in PURPOSES { if x.0 == name { is_known = true } }
+    if !is_known { return .Unknown }
+    let to: str = if feature.purpose_of(p) == name { "none" } else { name.clone() }
+    answer(ask, p, "What it is for", [project.Edit.set_data(PURPOSE, .Some(.Text(to)))], feature.Values.new())?
+}

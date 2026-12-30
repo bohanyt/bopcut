@@ -152,6 +152,27 @@ export default async function (first, check, { steps }) {
 		await page.look("template-placed");
 		await open(id);
 	});
+	await check("60 frames a second and what the project is for are pressed in the tab of the scenes, and one undo each takes them back", async () => {
+		await page.press("Scenes", "#tabs");
+		const pressed = async (key) => {
+			const button = tab.locator(`#bin [data-key="${key}"]`);
+			await button.scrollIntoViewIfNeeded();
+			await button.click();
+		};
+		const rate = async () => {
+			const { numerator, denominator } = (await read()).settings.fps;
+			return numerator / denominator;
+		};
+		const was = await rate();
+		await pressed("rate:60");
+		await settles(async () => (await rate()) === 60, "still the old rate");
+		await pressed("for:creating");
+		await settles(async () => JSON.stringify((await read()).packageData ?? {}).includes("creating"), "it does not say what it is for");
+		await page.look("scenes-tab");
+		await page.key("Control+z");
+		await page.key("Control+z");
+		await settles(async () => (await rate()) === was && !JSON.stringify((await read()).packageData ?? {}).includes("creating"), "undo left something");
+	});
 	await check("a cover is made of the picture at the playhead, and is open then", async () => {
 		await page.go(1.5);
 		await page.press("Scenes", "#tabs");

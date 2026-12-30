@@ -12,6 +12,9 @@ Opens a cut, by its name or id. An operation without "scene" is about the open o
 == scenes.size
 The frame of the open cut, or of "scene". "size": 9:16, 16:9, 1:1 or 4:5, or "width" and "height" in pixels.
 {"do":"scenes.size","size":"4:5"}
+== scenes.rate
+How many frames a second the whole project has: 24, 25, 30, 50, 60. The clips keep their times.
+{"do":"scenes.rate","fps":60}
 == scenes.fill
 Videos and pictures of the main track cover the whole frame: no bars in a tall one. "sizes" has the pixels of each file, [width, height], under the id of the file, not of the clip.
 {"do":"scenes.fill","sizes":{"recording":[1920,1080]}}

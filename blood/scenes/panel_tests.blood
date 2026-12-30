@@ -32,7 +32,7 @@ priv fn wrote(mut c: project.Client, key: str, value: str) -> str {
 test "the tab lists the cuts, and what the open one can be" {
     let c = talk()
     let main = shown(c, r#"{"place":"bin","clips":["a"],"at":0,"lang":"en"}"#)
-    assert main == "|text cuts=title|button open:s=now|space made=|button new=|button empty=|field name=Main|text size=title|button size:9:16=|button size:16:9=now|button size:1:1=|button size:4:5=|number width=1920|number height=1080|button fill=|button whole=|text back=title|button back:black=now|button back:blur=|color back_color=#000000|text cover=title|button cover:same=|"
+    assert main == "|text cuts=title|button open:s=now|space made=|button new=|button empty=|field name=Main|text size=title|button size:9:16=|button size:16:9=now|button size:1:1=|button size:4:5=|number width=1920|number height=1080|button fill=|button whole=|text back=title|button back:black=now|button back:blur=|color back_color=#000000|text rates=title|button rate:24=|button rate:25=|button rate:30=now|button rate:50=|button rate:60=|text cover=title|button cover:same=|text purposes=title|button for:editing=|button for:creating=|"
     assert shown(c, r#"{"place":"settings","clips":["a"],"at":0}"#) == "||"
     assert push(mut c, "new").starts_with("ok ") && push(mut c, "open:s").starts_with("ok ") && push(mut c, "open:cut1").starts_with("ok ")
     let cut = shown(c, r#"{"place":"bin","clips":[],"at":0,"lang":"id"}"#)
@@ -82,4 +82,23 @@ test "a cover asks for the frame, with the message to send then" {
     // Of a picture nothing has to be saved.
     c.project.scenes[0].tracks.main.clips[0].content = .Image("photo")
     assert push(mut c, "cover:same").starts_with("ok ")
+}
+
+test "the frames of a second, and what the project is for, are pressed there" {
+    let c = talk()
+    assert push(mut c, "rate:60").starts_with("ok ") && c.project.settings.fps == tempo.Rate { numerator: 60, denominator: 1 }
+    assert shown(c, r#"{"place":"bin","clips":[],"at":0}"#).contains("|button rate:30=|button rate:50=|button rate:60=now|")
+    assert send(mut c, "rate", r#"{"fps":29.97}"#).starts_with("ok ") && c.project.settings.fps == tempo.Rate { numerator: 30000, denominator: 1001 }
+    assert shown(c, r#"{"place":"bin","clips":[],"at":0}"#).contains("|button rate:60=|button rate:29.97")
+    assert send(mut c, "rate", r#"{"fps":0}"#).starts_with("Send \"fps\" from 1 to 240")
+    assert feature.purpose_of(c.project) == ""
+    assert push(mut c, "for:creating").starts_with("ok ") && feature.purpose_of(c.project) == "creating"
+    assert shown(c, r#"{"place":"bin","clips":[],"at":0}"#).contains("|button for:editing=|button for:creating=now|")
+    // Pressed again it is taken back, also where an older file had one.
+    assert push(mut c, "for:creating").starts_with("ok ") && feature.purpose_of(c.project) == ""
+    let old = talk().project.clone()
+    old.metadata.mode = .Some("editing")
+    let d = project.Client.alone(old)
+    assert feature.purpose_of(d.project) == "editing"
+    assert push(mut d, "for:editing").starts_with("ok ") && feature.purpose_of(d.project) == ""
 }
