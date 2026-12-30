@@ -82,7 +82,18 @@ for (const [name, one] of [["editor", page], ["list", home]]) {
 }
 const text = () => page.evaluate(() => window.editor.projectText());
 const ready = (what) => page.waitForFunction((what) => window.editor?.seat?.()?.online && window.editor.projectText().includes(what), what, { timeout: 60000 });
-const picture = (name, one = home) => one.screenshot({ path: `${pictures}/update-${name}.png` });
+/** For who looks at the check afterwards: without one it goes on. */
+async function picture(name, one = home) {
+	await one.bringToFront();
+	await one.screenshot({ path: `${pictures}/update-${name}.png`, timeout: 10000 }).catch((error) => console.log(`no picture "${name}": ${error.message.split("\n")[0]}`));
+}
+/** The list as it is once its person looks at it again: of the version `id`, with the button for the newer one. */
+async function lookAtList(id) {
+	await home.bringToFront();
+	// It may be loading itself again just now.
+	await home.evaluate(() => window.dispatchEvent(new Event("focus"))).catch(() => {});
+	await home.waitForFunction((number) => document.getElementById("edition")?.textContent.includes(`Version ${number}`) && !document.getElementById("newer").hidden && !document.getElementById("line").textContent.startsWith("Updating"), id.split("-")[0]);
+}
 
 try {
 	// What there is before: two projects nobody touches from here on, and one that is open.
@@ -163,8 +174,12 @@ try {
 		await page.click("#export .go");
 		await page.waitForFunction(() => document.querySelector("#export progress").value > 0, null, { timeout: 60000 });
 	} else await page.evaluate(async () => void (window.letGo = (await import("/web/updates.js")).holdUpdate("export")));
+	// The list has not heard yet that the editor is another one: pressed, it comes along, and has the next button.
+	assert.match(await home.textContent("#edition"), new RegExp(`Version ${first.split("-")[0]}`));
 	await home.bringToFront();
-	await home.waitForSelector("#newer:not([hidden])");
+	await home.click("#newer");
+	await home.click("dialog#update .yes");
+	await lookAtList(second);
 	await home.click("#newer");
 	await home.click("dialog#update .yes");
 	await home.waitForFunction(() => /an export/.test(document.querySelector("dialog#update .line")?.textContent));
@@ -201,9 +216,7 @@ try {
 	for (const times of [1, 2]) {
 		assert.equal((await state()).waits?.id, broken);
 		const { run } = await state();
-		await home.bringToFront();
-		await home.evaluate(() => window.dispatchEvent(new Event("focus")));
-		await home.waitForSelector("#newer:not([hidden])");
+		await lookAtList(third);
 		await home.click("#newer");
 		await home.click("dialog#update .yes");
 		await until(async () => { const now = await state().catch(() => null); return now && now.run !== run && now.id === third; }, "the one before to be back");

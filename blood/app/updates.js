@@ -79,6 +79,8 @@ export class Updates {
 	#done = null;
 	#ends = new AbortController();
 	#tidying = null;
+	/** What this editor does last in `versions`: one thing after the other. */
+	#work = Promise.resolve();
 	/** The names of the system that say that this version runs. */
 	#runs = null;
 
@@ -168,6 +170,7 @@ export class Updates {
 		clearTimeout(this.#tidying);
 		this.#ends.abort(Error("the editor ends"));
 		await this.#looking;
+		await this.#work;
 		await (await this.#runs)?.letGo();
 	}
 
@@ -232,14 +235,18 @@ export class Updates {
 	}
 
 	/** One editor at a time works in `versions`: another person's data may have one of the same program. */
-	async #alone(work) {
-		const guard = await alone(this.shelf.folder);
-		if (!guard) throw Error("another editor is at it");
-		try {
-			return await work();
-		} finally {
-			await guard.letGo();
-		}
+	#alone(work) {
+		const done = this.#work.then(async () => {
+			const guard = await alone(this.shelf.folder);
+			if (!guard) throw Error("another editor is at it");
+			try {
+				return await work();
+			} finally {
+				await guard.letGo();
+			}
+		});
+		this.#work = done.catch(() => {});
+		return done;
 	}
 
 	async #ask(url) {

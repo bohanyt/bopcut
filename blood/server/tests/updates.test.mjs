@@ -251,6 +251,12 @@ test("two editors of one program: one fetches, and a version that runs is not de
 	await Promise.all([first.updates.look(), second.look()]);
 	assert.equal(second.waits(), B);
 	assert.equal([...log, ...first.log].filter((line) => /another editor is at it/.test(line)).length, 1);
+	// One that tidies up while it fetches does both.
+	site.files = release(C);
+	first.log.length = 0;
+	await Promise.all([first.updates.look(), first.updates.tidy(), first.updates.tidy()]);
+	assert.deepEqual([first.updates.waits(), first.log.filter((line) => /another editor/.test(line))], [C, []]);
+	first.shelf.clear([C], assert.fail);
 	// A runs with other data while this program is at C, with B before it.
 	makeVersion(first.home, C);
 	first.shelf.say({ now: C, before: B, good: true });

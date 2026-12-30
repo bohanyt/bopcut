@@ -187,7 +187,13 @@ export function showUpdate({ back = false } = {}) {
 		yes.disabled = true;
 		const state = await ask({ take: wanted.id });
 		yes.disabled = false;
-		if (!state) return void (line.textContent = say("The editor does not answer. Try again.", "Editornya tidak menjawab. Coba lagi."));
+		if (!state) {
+			// Another page may have changed the editor since this one asked: then this one comes along.
+			const there = await ask();
+			if (!there) return void (line.textContent = say("The editor does not answer. Try again.", "Editornya tidak menjawab. Coba lagi."));
+			dialog.close();
+			return heard(there);
+		}
 		heard(state);
 		watch();
 	});
