@@ -501,6 +501,11 @@ for (const [topic, title, names, has] of [
 		await agents.tool("do", { ops: [{ do: "text.title", text: ["SQUAT", "MOUNTAIN CLIMBER"], start: [70, 90], duration: 2, id: "name" }] });
 		const sizes = [...(await agents.tool("read")).text.matchAll(/name-\d text \S+ "[^"]*"[^|\n]*? size ([\d.]+)/g)].map((one) => one[1]);
 		assert.ok(sizes.length === 2 && sizes[0] === sizes[1], String(sizes));
+		const notes = await agents.tool("do", { ops: [{ do: "note", text: ["hook", "payoff"], start: [0, 5] }] });
+		assert.equal(notes.ok, true, notes.text);
+		// Words that change only later are not said before.
+		assert.equal((await agents.tool("do", { ops: [{ do: "animation.keys", clip: "name-1", set: "content", keys: [[1, "PLANK"]] }] })).ok, true);
+		assert.match((await agents.tool("read")).text, /name-1 text 70-72 "SQUAT" .*"PLANK" from 71/);
 		// The second half of one begins with the number it shows.
 		assert.equal((await agents.tool("do", { ops: [{ do: "split", clip: "timer-2", at: 52 }] })).ok, true);
 		assert.match((await agents.tool("read")).text, /text 52-62 "10" from 5 size 22, "9" from 53, /);

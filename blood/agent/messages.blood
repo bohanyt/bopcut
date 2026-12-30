@@ -397,7 +397,7 @@ priv fn first_words(c: project.Clip) -> str {
         if a.path != "content" { continue }
         if a.channels is .One(channel) {
             for i in 0..channel.keys.len() {
-                if i > 0 && channel.keys[i].time > tempo.Time.ZERO { break }
+                if channel.keys[i].time > tempo.Time.ZERO { break }
                 if channel.keys[i].value is .Text(words) { out = words.clone() }
             }
         }

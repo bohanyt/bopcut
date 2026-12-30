@@ -155,7 +155,7 @@ function eachTime(op) {
 	const other = lists.find((key) => op[key].length !== op.start.length);
 	if (other) return [{ do: op.do, [REFUSED]: `"start" has ${op.start.length} times and "${other}" ${op[other].length}: send as many of both, or one "${other}" for all.` }];
 	// Texts of one list look alike: without a size each would be as large as its own words allow.
-	const alike = lists.includes("text") && op.size === undefined && op.stack === undefined && op.text.every((one) => typeof one === "string") && new Set(op.text).size > 1 ? { alike: op.text } : {};
+	const alike = /^text\.(?:add|title)$/.test(op.do) && lists.includes("text") && op.size === undefined && op.stack === undefined && op.text.every((one) => typeof one === "string") && new Set(op.text).size > 1 ? { alike: op.text } : {};
 	return op.start.map((start, i) => ({ ...op, ...alike, start, ...Object.fromEntries(lists.map((key) => [key, op[key][i]])), ...(typeof op.id === "string" && { id: `${op.id}-${i + 1}` }) }));
 }
 /** Texts that may come as a list with the clips they belong to, and where that list is. */
@@ -171,7 +171,7 @@ function overClips(op) {
 	const lists = ["x", "y", "size", "color"].filter((one) => Array.isArray(op[one]));
 	const other = lists.find((one) => op[one].length !== many);
 	if (other) return [{ do: op.do, [REFUSED]: `"${key}" has ${many} and "${other}" ${op[other].length}: send as many of both, or one "${other}" for all.` }];
-	const alike = key === "text" && op.size === undefined && op.text.every((one) => typeof one === "string") && new Set(op.text).size > 1 ? { alike: op.text } : {};
+	const alike = /^text\.(?:add|title)$/.test(op.do) && op.size === undefined && op.text.every((one) => typeof one === "string") && new Set(op.text).size > 1 ? { alike: op.text } : {};
 	return names.map((clip, i) => ({ ...rest, ...alike, ...Object.fromEntries(lists.map((one) => [one, op[one][i]])), [key]: op[key][i], start: { clip }, end: { endOf: clip }, ...(typeof op.id === "string" && { id: `${op.id}-${i + 1}` }) }));
 }
 /** Those that take "grid". For a picture of a moment it means lines over it. */
