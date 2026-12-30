@@ -721,7 +721,10 @@ priv fn trim(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let v = feature.Values.new()
     v.text("clip", id)
     let first = time_of(ask, "start")?
+    // An end that is past the other one would leave a flash of the clip.
+    let past = " \"start\" and \"end\" are times of the timeline, where \"${id}\" plays from ${sec(c.start)} to ${sec(c.end())} s."
     if first is .Some(to) {
+        if to >= c.end() { return feature.refuses("It would start after it is over.${past}") }
         let edits = timeline.trim_start(s, how, mut ids, [id.clone()], to.sub(c.start)) catch { why => return refused(why, s) }
         // It stops where its file begins, and at the clip before it.
         if to < c.start && c.start.sub(to) >= how.fps.grid().frame() && start_after(c, edits).sub(to) >= how.fps.grid().frame() {
@@ -735,6 +738,7 @@ priv fn trim(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         return step(p, "Trim", move edits, v)
     }
     let to = time_of(ask, last)? ?? return feature.refuses(one)
+    if to <= c.start { return feature.refuses("It would end before it starts.${past}") }
     let edits = timeline.trim_end(s, how, mut ids, [id.clone()], to.sub(c.end())) catch { why => return refused(why, s) }
     let now = end_after(c, edits)
     if to.sub(now) >= how.fps.grid().frame() {

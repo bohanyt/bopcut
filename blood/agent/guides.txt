@@ -39,7 +39,7 @@ A short from a stream or a game with your face in a corner. One list in this ord
 4. It stands still after a word: {"do":"freeze","clip":"part-2","at":{"after":"easy"},"duration":1.5}
 5. The game above and your face below, "face" its box in the picture, [left, top, width, height] as shares: {"do":"place.halves","media":"stream","face":[0.75,0.65,0.23,0.3]}
 6. Captions between them (after a change once more, with "replace":true): {"do":"text.caption","media":"stream","count":2,"size":14,"y":0} {"do":"text.mark","words":["easy"],"color":"#ff3b30"}
-7. {"do":"text.title","text":"EARLIER","start":2,"duration":1.5}
+7. {"do":"text.title","text":"EARLIER","start":2,"duration":1.5,"size":7,"y":-600}
 8. Then a sound and a picture: {"do":"place","media":"boom","start":{"after":"easy"},"track":"new"} {"do":"place","media":"cat","start":{"after":"easy"},"duration":1,"track":"new","scale":0.4}
 9. Closer to the face: {"do":"animation.zoom","clip":"part-2-face","from":{"after":"easy"},"seconds":1.5}
 10. check.

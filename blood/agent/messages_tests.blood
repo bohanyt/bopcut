@@ -103,6 +103,10 @@ test "a refusal is one line that says what to send instead" {
     assert send(mut small, "place", r#"{"media":"cat","kind":"image","duration":1,"track":"new","fill":true,"width":800,"height":800,"scale":0.4}"#) == "\"fill\" says where the clip is and how large. Leave \"scale\" out."
     assert send(mut c, "trim", r#"{"clip":"take-face","end":9}"#) == "There is no clip \"take-face\" yet: place.halves makes it from \"take\". Send that first."
     assert send(mut c, "trim", r#"{"clip":"take","to":8,"end":9}"#) == send(mut c, "trim", r#"{"clip":"take"}"#)
+    let _ = send(mut c, "place", r#"{"media":"rec","duration":4,"start":10,"id":"later"}"#)
+    assert send(mut c, "trim", r#"{"clip":"later","end":4}"#) == "It would end before it starts. \"start\" and \"end\" are times of the timeline, where \"later\" plays from 10 to 14 s."
+    assert send(mut c, "trim", r#"{"clip":"later","start":14}"#).starts_with("It would start after it is over.")
+    let _ = send(mut c, "delete", r#"{"clip":"later"}"#)
     // Both ends at once: what was seen from 1 to 9 s stays.
     let both = project.Client.alone(empty())
     let _ = send(mut both, "place", r#"{"media":"rec","duration":10,"length":20,"id":"rec"}"#)
