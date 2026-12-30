@@ -130,6 +130,12 @@ function eachTime(op) {
 	if ((op?.stack === true || op?.stack === "top" || op?.stack === "bottom") && Array.isArray(op.text) && op.text.length) {
 		const { stack, ...rest } = op;
 		if (Array.isArray(op.y)) return [{ do: op.do, [REFUSED]: 'A stack has one "y", that of its middle: the texts get their own places from there. Send one number, or leave it out.' }];
+		// More sizes or colors than texts, as from a sample with more lines, are for lines that are not there.
+		for (const key of WITH_TIMES) {
+			if (!Array.isArray(rest[key]) || key === "text" || key === "media") continue;
+			if (rest[key].length < op.text.length) return [{ do: op.do, [REFUSED]: `"text" has ${op.text.length} lines and "${key}" ${rest[key].length}: send one for each line, or one "${key}" for all.` }];
+			rest[key] = rest[key].slice(0, op.text.length);
+		}
 		const sizes = op.text.map((_, i) => (Array.isArray(op.size) ? op.size[i] : op.size) ?? null);
 		return eachTime({ ...rest, start: Array.isArray(op.start) ? op.start : op.text.map(() => op.start ?? 0) }).map((one, n) => (one[REFUSED] ? one : { ...one, stack: { texts: op.text, sizes, n, ...(stack !== true && { half: stack }) } }));
 	}

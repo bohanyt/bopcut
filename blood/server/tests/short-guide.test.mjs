@@ -403,6 +403,14 @@ for (const [topic, title, names, has] of [
 		assert.match(text, /song audio 0-180 of song/);
 		assert.match(got.text, /The file is over at 180 s, not at 10800\. .*\{"do":"place","media":"song","start":180,"end":10800\}/);
 	}
+	if (topic === "catalog") {
+		// One line with the sizes of a sample that has two, and a line that has none.
+		const stack = (fields) => agents.tool("do", { ops: [{ do: "text.add", stack: "bottom", start: { clip: "p-3" }, end: { endOf: "p-3" }, ...fields }] });
+		const one = await stack({ text: ["TEA"], size: [6.5, 13], color: ["#3b2314", "#d6336c"], id: "tea" });
+		assert.match(one.text, /text\.add: ok clip=tea-1 .*size=6\.5/);
+		const less = await stack({ text: ["TEA", "$1", "cold"], size: [6.5, 13] });
+		assert.match(less.text ?? less.why, /"text" has 3 lines and "size" 2: send one for each line, or one "size" for all\./);
+	}
 	if (topic === "quiz") {
 		const wrong = await agents.tool("do", { ops: [{ do: "text.add", text: ["a", "b"], start: [1, 2, 3], duration: 1 }] });
 		assert.match(wrong.text ?? wrong.why, /"start" has 3 times and "text" 2/);
