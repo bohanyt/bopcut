@@ -53,7 +53,15 @@ priv fn face(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     if twin_of(s, c.id) is .Some(other) { fail animation.stop("\"${c.id}\" has its face in \"${other.id}\". Send that as \"clip\".").told("The face is in the other half. Select that clip.", "Mukanya ada di bagian satunya. Pilih klip itu.") }
     let skipped: Vec<str> = []
     let ids: Vec<str> = [c.id.clone()]
-    if !(animation.flag_in(ask, "alone")? ?? false) { ids = pieces_of(ask, s, c, mut skipped)? }
+    if !(animation.flag_in(ask, "alone")? ?? false) {
+        // Another piece that was turned stays as it is.
+        let straight: Vec<str> = []
+        for id in pieces_of(ask, s, c, mut skipped)? {
+            let is_turned = if s.clip(id) is .Some(one) { id != c.id && !is_as_filmed(one) } else { false }
+            if is_turned { skipped.push(id.clone()) } else { straight.push(id.clone()) }
+        }
+        ids = move straight
+    }
     let w = work_on(ask, p, s, ids, [])?
     need_flat(w, "A face can't be followed there.")?
     for id in ids {
@@ -61,9 +69,7 @@ priv fn face(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         if one.links.attached is .Some(_) { fail animation.stop("\"${id}\" goes with another clip. Send place.detach first.").told("This clip goes along with another one. Let it go first.", "Klip ini ikut klip lain. Lepaskan dulu.") }
         if timeline.stilled(one).animations.any({ a => a.path == "transform.rotate" && moves(a) }) { fail animation.stop(turns_line(id)).told("This clip turns by keyframes, which would show a bar. Remove those of Turn first.", "Klip ini berputar dengan keyframe, jadi pinggirnya akan kosong. Hapus keyframe Putar dulu.") }
     }
-    for id in ids {
-        if !is_as_filmed(known_clip(w, id)) { fail animation.stop("\"${id}\" was turned, and a face is followed only in a film that stands as it was filmed. Keep the face in the frame with place.set and \"x\" or \"y\".").told("A face can't be followed in a clip that was turned. Move the picture by hand.", "Muka di klip yang diputar belum bisa diikuti. Geser gambarnya sendiri.") }
-    }
+    if !is_as_filmed(c) { fail animation.stop("\"${c.id}\" was turned, and a face is followed only in a film that stands as it was filmed. Keep the face in the frame with place.set and \"x\" or \"y\".").told("A face can't be followed in a clip that was turned. Move the picture by hand.", "Muka di klip yang diputar belum bisa diikuti. Geser gambarnya sendiri.") }
     let body = need_body(w, c)?
     let size = project.Size { width: body.whole_width, height: body.whole_height }
     let stage = stage_of(c, size, w.canvas)?

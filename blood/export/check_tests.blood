@@ -251,6 +251,21 @@ test "videos that lie under another one to their end are told, those of a voice 
     for t in p.scenes[0].tracks.overlay { rows.push(t.clone()) }
     third.scenes[0].tracks.overlay = move rows
     assert told(third, files).contains("[\"a\",\"b\",\"d\"]")
+    // Two that come after each other between them have no parts to share.
+    let turns = third.clone()
+    turns.scenes[0].tracks.overlay[0].clips[0].start = at(0.0)
+    turns.scenes[0].tracks.overlay[0].clips[0].duration = at(10.0)
+    turns.scenes[0].tracks.overlay[2].clips[0].start = at(0.0)
+    turns.scenes[0].tracks.overlay[2].clips[0].duration = at(5.0)
+    let second = turns.scenes[0].tracks.overlay[2].clips[0].clone()
+    second.id = "e"
+    second.start = at(5.0)
+    turns.scenes[0].tracks.overlay[2].clips.push(move second)
+    assert told(turns, files).contains("Make the upper one smaller") && !told(turns, files).contains("grid")
+    // One that ends hard a second before it leaves it alone there.
+    let hard = p.clone()
+    hard.scenes[0].tracks.overlay[1].clips[0].duration = at(7.4)
+    assert found(hard, files) == "nothing"
     // A slow end of the upper one shows the lower one again.
     p.scenes[0].tracks.overlay[1].clips[0].params.set("animation.out", .Text("fade"))
     p.scenes[0].tracks.overlay[1].clips[0].params.set("animation.outDuration", .Number(3.0))

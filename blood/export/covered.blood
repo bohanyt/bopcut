@@ -56,7 +56,8 @@ priv fn find_covered(s: project.Scene, look: Look, mut out: Vec<Finding>) {
                     let from = x.start.add(tempo.Time.seconds(picture.preset_seconds(x, false))).max(c.start).max(look.part.from)
                     let to = whole.min(c.end()).min(look.part.to)
                     // A soft end of a second or less shows no more of the lower one than a blink.
-                    if whole.add(tempo.Time.seconds(1.0)) < gone || to.sub(from) < tempo.Time.seconds(1.0) || !is_solid(look, x) { continue }
+                    let is_over = whole < gone && (whole == x.end() || whole.add(tempo.Time.seconds(1.0)) < gone)
+                    if is_over || to.sub(from) < tempo.Time.seconds(1.0) || !is_solid(look, x) { continue }
                     let high = field_at_middle(look, x) ?? continue
                     if high.0 > low.0 + 1.0 || high.1 > low.1 + 1.0 || high.2 < low.2 - 1.0 || high.3 < low.3 - 1.0 { continue }
                     let is_first = if over is .Some(now) { from < now.from } else { true }
@@ -80,6 +81,9 @@ priv fn find_covered(s: project.Scene, look: Look, mut out: Vec<Finding>) {
     for id in above { if !ids.contains(id) { ids.push(id.clone()) } }
     let more = if found.len() > 1 { ", and ${found.len() - 1} more lie so" } else { "" }
     let named = std.text.join([feature.quoted(id) for id in ids], ",")
-    let way = if ids.len() <= 4 { "To see all of them at once, each in its own part of the frame: {\"do\":\"agent.transform\",\"clips\":[${named}],\"grid\":true}. Or end \"${first.clip}\" there with agent.trim." } else { "Make the upper one smaller, or end \"${first.clip}\" there with agent.trim." }
+    // Parts for pictures that are never there together would leave one of them empty.
+    let (last, soonest) = (tempo.Time.ZERO, first.to)
+    for id in ids { if s.clip(id) is .Some(c) { last = last.max(c.start); soonest = soonest.min(c.end()) } }
+    let way = if ids.len() <= 4 && last < soonest { "To see all of them at once, each in its own part of the frame: {\"do\":\"agent.transform\",\"clips\":[${named}],\"grid\":true}. Or end \"${first.clip}\" there with agent.trim." } else { "Make the upper one smaller, or end \"${first.clip}\" there with agent.trim." }
     out.push(Finding { kind: "covered", from: first.from, to: first.to, clip: first.clip.clone(), say: "\"${first.clip}\" lies under \"${first.by}\" from ${sec(first.from)} to ${sec(first.to)} s, where nobody sees it${more}. ${way}" })
 }
