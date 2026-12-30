@@ -31,7 +31,7 @@ priv fn levels_at(p: project.Project, second: f64) -> str {
     "no wave"
 }
 
-priv fn change(mut p: project.Project, key: str, x: project.Value) { p.scenes[0].tracks.audio[0].clips[0].params.set(key, x) }
+priv fn change(mut p: project.Project, key: str, move x: project.Value) { p.scenes[0].tracks.audio[0].clips[0].params.set(key, move x) }
 
 test "the sound of now is in the middle, and that of a little before further out" {
     let p = waved()
