@@ -67,11 +67,12 @@ export function agentHandler(agents, { prefix = "/agent", largest = LARGEST } = 
 		const results = answer.results.map((one) => {
 			if (!one.image) return one;
 			looks.set(`${++looked}.png`, Buffer.from(one.image.data, "base64"));
-			if (looks.size > MOST_LOOKS) looks.delete(looks.keys().next().value);
 			const { image, ...rest } = one;
 			at.push(`http://${request.headers.host}${base}/look/${looked}.png`);
 			return { ...rest, picture: at.at(-1) };
 		});
+		// Those of this answer all stay, however many they are.
+		while (looks.size > Math.max(MOST_LOOKS, at.length)) looks.delete(looks.keys().next().value);
 		return { ...answer, results, text: `${answer.text}\nThe picture to look at: ${at.join(" ")} (save it with curl -o, and open the file)` };
 	};
 

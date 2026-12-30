@@ -217,6 +217,18 @@ test "on a tall frame, texts under the buttons of an app" {
 test "words that are too small to read are told, a letter or two are not" {
     assert told(at_place("tiny", 1.2, 0.0, 0.0), "{}") == "The text \"tiny\" (Hello there) at 0 s is too small to read. Send {\"do\":\"text.style\",\"clip\":\"tiny\",\"size\":3}."
     assert found(at_place("fine", 1.6, 0.0, 0.0), "{}") == "nothing" && found(at_place("mark", 1.0, 0.0, 0.0), "{}") == "nothing"
+    // More words than fit are drawn smaller: a size does not help them.
+    let long = at_place("long", 1.6, 0.0, 0.0)
+    long.scenes[0].tracks.overlay[0].clips[0].params.set("content", .Text(std.text.join(["Many words of one text." for _n in 0..40], " ")))
+    long.scenes[0].tracks.overlay[0].clips[0].params.set("fit.width", .Number(800.0))
+    long.scenes[0].tracks.overlay[0].clips[0].params.set("fit.lines", .Number(3.0))
+    assert told(long, "{}").contains("It has more words than its room holds")
+    let far = at_place("far", 15.0, 0.0, 0.0)
+    for side in ["X", "Y"] { far.scenes[0].tracks.overlay[0].clips[0].params.set("transform.scale${side}", .Number(0.05)) }
+    assert told(far, "{}").contains("{\"do\":\"agent.transform\",\"clip\":\"far\",\"scale\":0.2}")
+    // Captions that are alike stay so.
+    let both = film(1080.0, 1920.0, [video("a", 0.0, 4.0)], [large("cap-1", "Hello there", 0.0, 1.2), large("cap-2", "General", 1.0, 1.2)], [])
+    assert found(both, "{}") == "text-small 0-1 cap-1" && told(both, "{}").contains("For all captions send {\"do\":\"text.style\",\"size\":3}.")
     // As it is drawn: in a clip three times as large it is.
     let p = at_place("tiny", 1.2, 0.0, 0.0)
     p.scenes[0].tracks.overlay[0].clips[0].params.set("transform.scaleX", .Number(3.0))
