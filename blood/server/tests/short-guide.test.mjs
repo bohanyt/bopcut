@@ -308,6 +308,12 @@ for (const [topic, title, names, has] of [
 		/audio 12-13\.2 of tick/,
 		/song audio 0-16 of song/,
 	]],
+	["chat", "a story in messages is such a list: theirs on the left, yours on the right, each stays", ["game.mp4", "ding.mp3", "song.mp3"], [
+		/her-1 text 0\.5-14 "where are you\?" x -450 y -600 /,
+		/me-2 text 6\.5-14 "\.\.\." x 380 y 20 /,
+		/last text 9\.5-14 /,
+		/audio 9\.5-10\.7 of ding/,
+	]],
 	["green", "a green screen is such a list: a person cut out, large and then small, over two pictures", ["studio.jpg", "game.mp4", "me.mp4"], [
 		/bg-1 image 0-6 of studio .*\| bg-2 video 6-12 of game /,
 		/me-1 video 0-6 of me .*scale 0\.8.*\| me-2 video 6-12 of me from 6 .*scale 0\.4/,

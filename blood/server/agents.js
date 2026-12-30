@@ -117,10 +117,10 @@ const TIMES = {
 /** Those that happen inside their clip: a word that is said twice is the one that is said there. */
 const IN_IT = new Set(["split", "freeze", "ramp", "angle", "animation.zoom"]);
 /** What goes with each of several times of one operation. */
-const WITH_TIMES = ["media", "text", "end", "duration", "from"];
+const WITH_TIMES = ["media", "text", "end", "duration", "from", "x", "y"];
 /**
  * An operation with several times is one for each: `{"do":"place","media":"tick","start":[2,3,4]}`. A list of as many
- * files, texts, ends or lengths beside it goes with them, one each, and `id` gets -1, -2 and so on.
+ * files, texts, ends, lengths or places beside it goes with them, one each, and `id` gets -1, -2 and so on.
  */
 function eachTime(op) {
 	if (!Array.isArray(op?.start) || !op.start.length) return [op];

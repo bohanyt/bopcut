@@ -16,6 +16,7 @@ reaction: to a film
 photos: or clips, to a song
 lyrics: the words of a song
 quiz: a question, a countdown, the answer
+chat: a story in messages
 screen: a tutorial
 game: a stream with your face, told as a joke
 any: the rest, with zoom, pictures, a flash, slow motion
@@ -130,6 +131,15 @@ Questions with a countdown and the answer. A list of times is one clip for each,
 6. {"do":"text.title","text":["ELEPHANT","CAT"],"start":[5,13],"duration":3,"size":9,"y":-560,"color":"#ffd60a","in":"pop"} {"do":"place","media":"ding","start":[5,13]}
 7. {"do":"place","media":"song","duration":16,"id":"song"} {"do":"sound.set","clip":"song","volume":-20,"fadeOut":1}
 8. check. A question at the end: one more picture and a text.title.
+== chat
+A story in messages that come one by one and stay, over a video. A list of times is one text for each, with its "y": 190 further down for one line, 290 after a message of two. One list, with your words:
+1. {"do":"new","name":"Chat","shape":"tall"} and media.add for each file.
+2. {"do":"place","media":"game","duration":14,"fill":true,"id":"bg"} {"do":"sound.mute","clip":"bg"}
+3. Theirs on the left, without a name before it: {"do":"text.add","text":["where are you?","liar. i am at your door"],"start":[0.5,4],"y":[-600,-220],"end":14,"align":"left","x":-450,"size":3.5,"color":"#111111","background":"#ffffff","radius":40,"in":"pop","id":"her"}
+4. Yours on the right: {"do":"text.add","text":["at home","..."],"start":[2,6.5],"y":[-410,20],"end":14,"align":"right","x":380,"size":3.5,"color":"#111111","background":"#8ee87a","radius":40,"in":"pop","id":"me"}
+5. The last one after a silence: {"do":"text.add","text":"then who is at your window?","start":9.5,"end":14,"y":260,"align":"left","x":-450,"size":3.5,"color":"#111111","background":"#ffffff","radius":40,"in":"pop","id":"last"}
+6. {"do":"place","media":"ding","start":[0.5,2,4,6.5,9.5]} {"do":"place","media":"song","duration":14,"id":"song"} {"do":"sound.set","clip":"song","volume":-20,"fadeOut":1}
+7. check.
 == green
 A person in front of a green screen, over other pictures. In this order, with your names and times:
 1. {"do":"new","name":"Review","shape":"wide"} (or tall) and media.add for each file.
