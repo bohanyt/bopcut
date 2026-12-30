@@ -94,11 +94,11 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             add_title(mut sheet, "cut", "Cut to the beats")
             for every in ["1", "2", "4"] { add_button(mut sheet, "cut:$every", cut_label(every), "", true) }
         }
-        if can_pulse(p, s, picked) {
-            add_title(mut sheet, "pulse", "Zoom on the beats")
-            for every in ["1", "2", "4"] { add_button(mut sheet, "pulse:$every", cut_label(every), "", true) }
-            if clips_of(s, picked).any({ c => c.effects.any({ e => is_pulse(e) }) }) { add_button(mut sheet, "pulse:off", "No zoom on the beats", "", true) }
-        }
+        let has_song = can_pulse(p, s, picked)
+        let has_pulse = !pulsed(s, picked).is_empty()
+        if has_song || has_pulse { add_title(mut sheet, "pulse", "Zoom on the beats") }
+        if has_song { for every in ["1", "2", "4"] { add_button(mut sheet, "pulse:$every", cut_label(every), "", true) } }
+        if has_pulse { add_button(mut sheet, "pulse:off", "No zoom on the beats", "", true) }
         if !readable(ask, s)?.is_empty() { add_button(mut sheet, "aloud", "Read aloud", "", true) }
     } else {
         if ask.get("recorder") is .Some(now) { recorder_sheet(mut sheet, now) }
@@ -246,6 +246,9 @@ priv fn can_cut(p: project.Project, s: project.Scene, ids: Vec<str>) -> bool {
     if t.clips.any({ c => c.start >= first && c.start <= last && !ids.contains(c.id) }) { return false }
     rhythm(p, s, timeline.How.of(p), ids).marks.any({ m => m.time > first })
 }
+
+/// Those of the clips that jump on the beats.
+priv fn pulsed(s: project.Scene, ids: Vec<str>) -> Vec<str> { [c.id.clone() for c in clips_of(s, ids) if c.effects.any({ e => is_pulse(e) })] }
 
 /// Whether a song with beats plays while one of these pictures shows.
 priv fn can_pulse(p: project.Project, s: project.Scene, ids: Vec<str>) -> bool {

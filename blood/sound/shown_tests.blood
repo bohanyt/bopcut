@@ -89,7 +89,9 @@ test "clips that follow each other are cut to the beats with a press, once a son
     assert !shown(c, there("\"a\"", "", 0.0)).contains("cut:") && !shown(c, there("\"a\",\"song\"", "", 0.0)).contains("cut:")
     assert pushed(mut c, both, "cut:1", "").starts_with("ok ") && spans(c.project, "main") == "a 0-0.7, b 0.7-1.4"
     assert pushed(mut c, both, "pulse:1", "").starts_with("ok ") && shown(c, there(both, "", 0.0)).ends_with("|button pulse:4=|button pulse:off=|")
-    assert pushed(mut c, both, "pulse:off", "").starts_with("ok ") && c.project.scenes[0].tracks.main.clips[0].effects.is_empty()
+    // Without the beats, and with the song selected too, it can still be taken away.
+    assert send(mut c, "beats", r#"{"clip":"song","hidden":true}"#).starts_with("ok ") && shown(c, there(both, "", 0.0)).ends_with("|text pulse=title|button pulse:off=|")
+    assert pushed(mut c, "\"a\",\"b\",\"song\"", "pulse:off", "").starts_with("ok ") && c.project.scenes[0].tracks.main.clips[0].effects.is_empty()
 }
 
 test "recordings that play at the same time become a multicam clip" {

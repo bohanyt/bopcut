@@ -283,6 +283,9 @@ priv fn not_placed(ask: std.json.DocNode, p: project.Project) -> str {
     "files on no track yet: ${std.text.join(out, ", ")}${more}"
 }
 
+/// A zoom on the beats whose keyframes somebody took away does nothing any more.
+priv fn is_still_pulse(c: project.Clip, e: project.Effect) -> bool { e.params.flag("pulse") == Option.Some(true) && !c.animations.any({ a => a.path.starts_with("effects.${e.id}.") }) }
+
 /// A clip in a line: its id, its kind, when it plays, and what it shows.
 priv fn span(c: project.Clip) -> str {
     let words = first_words(c)
@@ -290,7 +293,7 @@ priv fn span(c: project.Clip) -> str {
     let from = if timeline.is_backwards(c) { " backwards from ${sec(timeline.file_time(c, c.start))}" } else if c.trim_start == tempo.Time.ZERO { "" } else { " from ${sec(c.trim_start)}" }
     let pace = pace_of(c)
     let set = set_of(c)
-    let kinds: Vec<str> = [if e.params.flag("pulse") == Option.Some(true) { "pulse on the beats" } else { e.kind.clone() } for e in c.effects if e.enabled]
+    let kinds: Vec<str> = [if e.params.flag("pulse") == Option.Some(true) { "pulse on the beats" } else { e.kind.clone() } for e in c.effects if e.enabled && !is_still_pulse(c, e)]
     // How much lighter or warmer it is: only this one is asked for in numbers.
     for i in 0..kinds.len() { if kinds[i] == "color-adjust" { kinds[i] = "color-adjust${colors_of(c)}" } }
     let with = if kinds.is_empty() { "" } else { " with ${std.text.join(kinds, ", ")}" }

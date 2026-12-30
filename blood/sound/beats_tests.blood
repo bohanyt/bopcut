@@ -106,6 +106,10 @@ test "the picture jumps closer on the beats and falls back" {
     let _ = try c.undo(.Strict)
     assert send(mut c, "pulse", r#"{"off":true}"#) == r#"ok {"clips":3}"#
     assert project.save(c.project) == before
+    // A beat on the first frame: before it the picture is as it was, for when the clip gets longer there.
+    let cut = over_song(three(), 0.0, 20.0)
+    assert send(mut cut, "cut_to_beats", "{}").starts_with("ok ") && send(mut cut, "pulse", "{}").starts_with("ok ")
+    assert pulses(cut, "b").contains(":100 0:112 0.3:100")
     assert send(mut c, "pulse", r#"{"clips":["song"]}"#).starts_with("\"song\" has no picture that could jump.")
     assert send(mut c, "pulse", r#"{"clips":["c"],"from":4.5}"#).starts_with("No beat that counts plays during these clips.")
     assert send(mut c, "pulse", r#"{"every":1.5}"#).starts_with("\"every\" is on which beats it jumps")

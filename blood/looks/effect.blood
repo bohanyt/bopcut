@@ -119,9 +119,10 @@ priv fn settings_sent(ask: std.json.DocNode, kind: str) -> project.Params fails 
 priv fn effect_at(c: project.Clip, name: str) -> Option<u64> fails { animation.Stop } {
     if c.effects.find_index({ e => e.id == name }) is .Some(i) { return .Some(i) }
     let kind = kind_of(name) ?? name.clone()
-    let same: Vec<str> = [e.id.clone() for e in c.effects if e.kind == kind]
+    // The zoom on the beats of a song is only changed as one, by sound.pulse.
+    let same: Vec<str> = [e.id.clone() for e in c.effects if e.kind == kind && e.params.flag("pulse") != Option.Some(true)]
     if same.len() > 1 { fail animation.stop("\"${c.id}\" has ${same.len()} effects of the kind ${kind}. Send \"effect\" with one of their ids: ${std.text.join(same, ", ")}.") }
-    c.effects.find_index({ e => e.kind == kind })
+    c.effects.find_index({ e => e.kind == kind && e.params.flag("pulse") != Option.Some(true) })
 }
 
 priv fn need_effect(c: project.Clip, name: str) -> u64 fails { animation.Stop } {

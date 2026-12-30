@@ -62,14 +62,16 @@ priv fn pulse(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
 priv fn put_pulse(mut c: project.Clip, times: Vec<tempo.Time>, amount: f64, grid: tempo.Grid) {
     let e = project.Effect { id: animation.new_effect_id(c, PULSES), kind: "zoom" }
     picture.each_setting(.Effect, "zoom") { x => e.params.set(x.key, x.rest.clone()) }
-    e.params.set("amount", .Number(amount))
+    // Without its keyframes it does nothing.
+    e.params.set("amount", .Number(100.0))
     // The keyframes say when, so the effect itself takes no time.
     e.params.set("ease", .Number(0.0))
     e.params.set(PULSES, .Flag(true))
     let path = "effects.${e.id}.params.amount"
     let channel = project.Channel {}
     let falls: animation.Ease = .Curve { x1: 0.2, y1: 0.7, x2: 0.4, y2: 1.0 }
-    if times[0] > c.start { channel.keys.push(pulse_key(c.id, tempo.Time.ZERO, 100.0)) }
+    // Also before a beat on the first frame: the clip may get longer at its start.
+    channel.keys.push(pulse_key(c.id, if times[0] > c.start { tempo.Time.ZERO } else { tempo.Time.ZERO.sub(tempo.Time.TICK) }, 100.0))
     for i in 0..times.len() {
         let start = times[i].sub(c.start)
         let end = grid.nearest(start.add(tempo.Time.seconds(FALL))).min(c.duration)

@@ -203,7 +203,8 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
         return again(p, "cut_to_beats", v)?
     }
     if rest_after(key, "pulse:") is .Some(every) {
-        let free: Vec<str> = [x.clone() for x in picked if !is_locked(s, x)]
+        let named = if every == "off" { pulsed(s, picked) } else { picked.clone() }
+        let free: Vec<str> = [x.clone() for x in named if !is_locked(s, x)]
         if free.is_empty() { fail no(in_words("It is locked. Unlock it first.", in_indonesian(ask)?)) }
         let v = order_for("pulse", s, free)
         if every == "off" { v.flag("off", true) } else { v.text("every", every) }

@@ -148,6 +148,8 @@ export default async function (page, check) {
 		await check("a link pasted on the first page is offered at once, and what it needs is asked", async () => {
 			await tab.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: editor.at });
 			await tab.goto(home);
+			// The list comes a moment after the page.
+			await tab.locator("li").nth(1).waitFor({ timeout: 10000 });
 			equal(await tab.locator("li").count(), 2, "projects");
 			await copied(LINK);
 			await page.key("Control+v");
