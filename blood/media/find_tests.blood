@@ -1,0 +1,20 @@
+/// Finding pictures by name: the lines an agent reads, and whom to name when one is brought in.
+namespace media
+
+test "a search has each picture on a line, with what to send next" {
+    let found = r#"{"query":"panda","found":{"results":[{"ref":"File:Panda.jpg","title":"Panda","width":800,"height":600,"licence":"by","licenceUrl":"https://licences.test/by/4.0/"},{"ref":"File:Old map.png","title":"Old map","width":10,"height":20,"licence":"pdm"},{"title":"no ref","licence":"by","width":1,"height":1},7]}}"#
+    assert send("find", found) == "{\"found\":2}\n\"Panda\" 800x600, CC BY 4.0: needs a credit {\"ref\":\"File:Panda.jpg\"}\n\"Old map\" 10x20, public domain {\"ref\":\"File:Old map.png\"}"
+}
+
+test "what a search needs" {
+    assert send("find", r#"{"query":" "}"#).starts_with("\"query\" is missing")
+    assert send("find", r#"{"query":"panda","from":"maps"}"#).starts_with("\"from\" is")
+    assert send("find", r#"{"query":"panda"}"#).starts_with("This program can't look for pictures.")
+    assert send("find", r#"{"query":"panda","found":{"results":[]}}"#) == r#"{"found":0,"note":"Nothing by this name. Try other words, or fewer."}"#
+}
+
+test "a picture that comes in says whom to name, and one that is free of it doesn't" {
+    let credit = r#""credit":{"licence":"by","licenceUrl":"https://licences.test/by/4.0/","by":"Ana","title":"Panda","page":"https://commons.test/wiki/File:Panda.jpg"}"#
+    assert send("add", "{\"path\":\"/in/p.png\",\"width\":8,\"height\":8,${credit}}").contains(r#""credit":"\"Panda\" by Ana, https://commons.test/wiki/File:Panda.jpg, CC BY 4.0 https://licences.test/by/4.0/"#)
+    assert !send("add", "{\"path\":\"/in/p.png\",\"width\":8,\"height\":8,${credit.replace("\"by\",\"licenceUrl\"", "\"cc0\",\"licenceUrl\"")}}").contains("\"credit\":\"")
+}

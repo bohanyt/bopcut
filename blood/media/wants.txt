@@ -6,3 +6,4 @@ words: before
 look: look
 search: found
 renew: renew
+find: found

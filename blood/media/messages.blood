@@ -28,6 +28,7 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
         "words" => set_words(ask)?,
         "said" => said(ask)?,
         "renew" => renew(ask, p)?,
+        "find" => find_pictures(ask)?,
         _ => .Unknown,
     }
 }
@@ -159,7 +160,7 @@ priv fn no_length(name: str) -> str { "The length of \"${name}\" is not known. S
 /// the bin already is not put in twice: the answer names the one that is there.
 priv fn add_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
     let b = bin_of(ask)
-    let path = feature.text(ask, "path")? ?? return feature.refuses("\"path\" is missing: where the file is, as \"path\":\"D:/footage/take 1.mp4\". Or \"url\": the address of a picture.")
+    let path = feature.text(ask, "path")? ?? return feature.refuses("\"path\" is missing: where the file is, as \"path\":\"D:/footage/take 1.mp4\". Or \"url\": the address of a picture, or \"ref\" from media.find.")
     for f in b.files {
         if f.path == path {
             let v = feature.Values.new()
@@ -212,6 +213,7 @@ priv fn add_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong }
     let origin = feature.text(ask, "origin")?
     let light: Option<Light> = if feature.number(ask, "light")? is .Some(full) { .Some(Light { height: full, stopped: false }) } else { .None }
     b.files.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words: .None, heard: [], link, link_from, link_to, origin, credit: credit_in(ask), light, font, role })
+    credit_note(ask, mut v)
     keeps(b, mut v)
 }
 

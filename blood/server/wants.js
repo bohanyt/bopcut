@@ -43,7 +43,9 @@
 //   found    what the sources of sounds have by the name in "query" (sounds.js), for a "kind" ("effect" or
 //            "music") and in "sources": {"results":[{"source","ref","name","tags","seconds","by","page",
 //            "preview","licence","licenceUrl"}],"errors":[{"source","why"}]}. For media.search the videos a site has
-//            (links.js): {"results":[{"ref","name","seconds","by","page","views","over","preview"}],"running":1}
+//            (links.js): {"results":[{"ref","name","seconds","by","page","views","over","preview"}],"running":1}.
+//            For media.find pictures on Wikimedia (pictures.js): {"results":[{"ref","title","width","height",
+//            "licence","licenceUrl","by","page"}]}
 //   fetched  the sound that "source" and "ref" name, brought into the project's files:
 //            {"id","name","length","credit":{"licence","licenceUrl","by","title","page"}}
 //   places   where the files of the clips in "clips" belong beside each other, by what they heard:

@@ -50,6 +50,7 @@ import { LONGEST as LONGEST_APART, ownSeparate, separated } from "./separate.js"
 import { Versions } from "./versions.js";
 import { Small } from "./small.js";
 import { LONGEST_TEXT, lengthOf, Speaker } from "./speak.js";
+import { Pictures } from "./pictures.js";
 import { SOURCES, Sounds } from "./sounds.js";
 import { renamed, Templates } from "./templates.js";
 import { loadWants } from "./wants.js";
@@ -309,6 +310,7 @@ export class Agents {
 		links = new Links({ root: rooms.root }),
 		packs = new Packs({ root: rooms.root }),
 		sounds = new Sounds({ root: rooms.root, links, packs }),
+		pictures,
 		small = new Small({ folder: `${rooms.root}/.small` }),
 		patience = 25000,
 		lingers = 20000,
@@ -349,6 +351,8 @@ export class Agents {
 		this.links = links;
 		// Sounds and music by name (sounds.js).
 		this.sounds = sounds;
+		// Pictures from Wikimedia Commons (pictures.js).
+		this.pictures = pictures ?? new Pictures({ links });
 		// Small copies of large videos, for a preview that moves (small.js).
 		this.small = small;
 		this.patience = patience;
@@ -1595,6 +1599,7 @@ export class Agents {
 		try {
 			// Where a file was fetched from is the server's to say.
 			const { copy, area, sun, copied: _, origin: _o, credit: _c, link: _l, linkFrom: _f, linkTo: _t, light: _s, url, ...fields } = op;
+			if (name === "media.add" && fields.ref !== undefined && url === undefined && fields.path === undefined && fields.file === undefined) return await this.#fromCommons(seat, project, fields, until);
 			if (name === "media.add" && url !== undefined && fields.path === undefined && fields.file === undefined) return await this.#fromWeb(seat, project, url, fields, until);
 			// "file" is what other programs call it.
 			if (fields.path === undefined && typeof fields.file === "string") {
@@ -1667,19 +1672,25 @@ export class Agents {
 		}
 	}
 
+	/** `media.add` with `"ref"`: a picture of Wikimedia Commons, which brings whom to name. */
+	async #fromCommons(seat, project, { ref, width, ...fields }, until) {
+		const { url, ...known } = await this.#inTime(`where is ${JSON.stringify([ref, width])}`, until, (how) => this.pictures.whereIs(ref, width, how));
+		return this.#fromWeb(seat, project, url, { ...fields, ...known }, until, { mayAsk: this.pictures.mayAsk, called: known.credit.title });
+	}
+
 	/** `media.add` with `"url"`: a picture from the internet, kept in the project's own folder. */
-	async #fromWeb(seat, project, url, fields, until) {
+	async #fromWeb(seat, project, url, fields, until, { mayAsk, called } = {}) {
 		const { lookup, anywhere } = this.links;
 		const got = await this.#inTime(`picture ${url}`, until, ({ signal, told }) => {
 			let bytes = 0;
-			return fetchPicture(url, { lookup, anywhere, signal, heard: (more) => told({ bytes: (bytes += more) }) });
+			return fetchPicture(url, { lookup, anywhere, signal, mayAsk, heard: (more) => told({ bytes: (bytes += more) }) });
 		});
 		const there = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.link === got.url);
 		if (there && !this.files.gone({ files: [there] }).length) return { do: "media.add", path: there.path };
 		const part = await this.files.place(project);
 		try {
 			await writeFile(part, got.bytes);
-			const named = seat.message("media.name", { name: got.name, taken: await this.files.copies(project) });
+			const named = seat.message("media.name", { name: called ? `${called}${extname(got.name)}` : got.name, taken: await this.files.copies(project) });
 			if (!named.ok) throw new Refusal("call", named.why ?? "The picture can't be kept.");
 			const path = await this.files.settle(project, part, named.got.name);
 			const other = fields.kind === "image" ? null : Object.values(OTHERS).find((one) => one.ending.test(path));
@@ -1792,6 +1803,9 @@ export class Agents {
 					const [words, count] = [op.query.trim(), Math.floor(most)];
 					out.found = await this.#inTime(`videos ${JSON.stringify([words, count])}`, until, (how) => this.links.search(words, count, how), { holds: 600000, says: "being looked for" });
 				}
+			} else if (full === "media.find" && text(op.query)) {
+				const { query, from, lang, limit } = op;
+				if ([undefined, "commons", "wikipedia"].includes(from)) out.found = await this.#inTime(`pictures ${JSON.stringify([query, from, lang, limit])}`, until, (how) => this.pictures.find(query, { from, lang, limit, ...how }), { holds: 600000, says: "being looked for" });
 			} else if (things.has("found") && text(op.query) && SOURCES[kind]) {
 				const sources = Array.isArray(op.sources) && op.sources.length ? op.sources.slice(0, 8).map(String) : undefined;
 				const key = `found ${JSON.stringify([kind, op.query, sources, this.packs.mark])}`;

@@ -2,10 +2,14 @@ The files: add, list, find again.
 == media.list
 The files of the project, a line each: id, kind, length, size, name. MISSING: the file is not where it was. "folders":true also shows the files media.add can bring in; a project without files shows them by itself.
 {"do":"media.list","folders":true}
+== media.find
+Freely licensed pictures by name, from Wikimedia Commons, or from Wikipedia with "from":"wikipedia" and "lang" (left out: "en"). Each line ends with "ref" for media.add.
+{"do":"media.find","query":"red panda"}
 == media.add
-Brings a file into the project. "path" is one that media.list with "folders":true shows, or whole. The answer names its id ("media"): place takes that. "copy":true keeps a copy with the project. "url" in place of "path": the address of a picture on the internet (a video: media.fetch).
+Brings a file into the project. "path" is one that media.list with "folders":true shows, or whole. The answer names its id ("media"): place takes that. "copy":true keeps a copy with the project. "url" in place of "path": the address of a picture on the internet; "ref" from media.find (a video link: media.fetch).
 {"do":"media.add","path":"take 1.mp4"}
 {"do":"media.add","url":"https://example.com/logo.png"}
+{"do":"media.add","ref":"File:Red Panda.JPG","width":1280}
 A building saved in Minecraft (.litematic, .schem, .nbt) becomes a 3D model. The answer names its areas; one of them, lit and with room to act in:
 {"do":"media.add","path":"house.litematic","area":"inside"}
 == media.look
