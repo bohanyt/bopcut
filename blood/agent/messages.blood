@@ -226,6 +226,7 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
         }
     }
     if is_off { lines[0] = "${lines[0]}, x and y in pixels from the middle" }
+    if s.tracks.overlay.len() > 1 { lines[0] = "${lines[0]}, the first track lies on top" }
     let unused = not_placed(ask, p)
     if !unused.is_empty() { lines.push(unused) }
     // What a person or an agent left to be read, and is not done yet.

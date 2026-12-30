@@ -39,6 +39,43 @@ priv fn plan(how: timeline.How, clips: Vec<project.Clip>, named: Vec<str>, r: Rh
     out
 }
 
+/// So that all of them play about as long: each ends on the beat nearest to its share of `long`. For cuts by a count of
+/// beats that would leave the first or the last clip a blink. None where a file is too short for it, or no beat is near.
+priv fn evenly(how: timeline.How, clips: Vec<project.Clip>, r: Rhythm, long: tempo.Time) -> Option<Vec<Part>> {
+    let start = clips[0].start
+    let share = long.to_seconds() / clips.len().to_f64()
+    let at = start
+    let out: Vec<Part> = []
+    for i in 0..clips.len() {
+        let goal = start.add(tempo.Time.seconds(share * (i + 1).to_f64()))
+        let end = how.fps.grid().nearest(goal)
+        if i + 1 < clips.len() {
+            let found: Option<tempo.Time> = .None
+            for m in r.marks {
+                if m.time <= at { continue }
+                let is_nearer = if found is .Some(x) { m.time.sub(goal).abs() < x.sub(goal).abs() } else { true }
+                if is_nearer { found = .Some(m.time) }
+            }
+            end = found ?? return .None
+        }
+        let length = end.sub(at)
+        if length.to_seconds() < share * 0.6 || length > (longest(how, clips[i]) ?? tempo.Time.MOST) { return .None }
+        out.push(Part { clip: clips[i].id.clone(), length, on: true, kept: false })
+        at = end
+    }
+    .Some(out)
+}
+
+priv fn least_and_most(parts: Vec<Part>) -> (f64, f64) {
+    let least = parts[0].length
+    let most = parts[0].length
+    for x in parts { least = least.min(x.length); most = most.max(x.length) }
+    (least.to_seconds(), most.to_seconds())
+}
+
+/// The shortest of them beside the longest.
+priv fn evenness(parts: Vec<Part>) -> f64 { least_and_most(parts).0 / least_and_most(parts).1 }
+
 /// The last clip ends when all of them have played `long`: nothing is cut there, so it needs no beat. It stays as it is
 /// when that would leave it very short, or make it far longer than the others.
 priv fn end_at(how: timeline.How, clips: Vec<project.Clip>, long: tempo.Time, mut parts: Vec<Part>) {
@@ -152,6 +189,7 @@ priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply
     if beat.marks.is_empty() { fail no("No song here has beats. Send sound.beats with the song's clip first.") }
     if !beat.marks.any({ m => m.time > clips[0].start }) { fail no("The last beat is before these clips. Move them to the music.") }
     let parts = plan(how, clips, wanted, beat, every.to_i64())
+    let is_even = false
     if wished is .Some(long) {
         // Each clip plays as many beats as bring them nearest to it.
         let least = std.f64.INFINITY
@@ -160,7 +198,12 @@ priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply
             let off = (length_of(these).to_seconds() - long).abs()
             if off < least - 0.001 { least = off; every = n.to_f64(); parts = these }
         }
-        if after.is_empty() { end_at(how, clips, tempo.Time.seconds(long), mut parts) }
+        if after.is_empty() {
+            end_at(how, clips, tempo.Time.seconds(long), mut parts)
+            if !parts.any({ x => x.kept }) && evenness(parts) < 0.6 {
+                if evenly(how, clips, beat, tempo.Time.seconds(long)) is .Some(even) { if evenness(even) > evenness(parts) { parts = even; is_even = true } }
+            }
+        }
     }
 
     let closes = how.ripple == .All || (how.ripple == .Main && track == s.tracks.main.id)
@@ -208,9 +251,9 @@ priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply
     let v = feature.Values.new()
     v.count("on", wanted.len() - off.len())
     if wished.is_some() {
-        v.number("every", every)
+        if is_even { v.text("each", "${num(least_and_most(parts).0)} to ${num(least_and_most(parts).1)} s") } else { v.number("every", every) }
         // Both were sent, and the length decides: said, or it looks as if the other was not heard.
-        if feature.has(ask, "every") && every != asked { v.text("note", "The length decided how many beats each clip plays. For ${std.f64.round(asked).to_i64()} of them send \"every\" without \"length\".") }
+        if feature.has(ask, "every") && (is_even || every != asked) { v.text("note", "The length decided how many beats each clip plays. For ${std.f64.round(asked).to_i64()} of them send \"every\" without \"length\".") }
     }
     // One that was left out keeps its length and plays at another time now.
     let kept: Vec<str> = ["${x.clip} ${std.f64.round(start_on(b, x.clip).to_seconds() * 1000.0) / 1000.0}-${std.f64.round(end_on(b, x.clip).to_seconds() * 1000.0) / 1000.0}" for x in parts if x.kept]

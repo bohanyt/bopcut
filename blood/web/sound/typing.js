@@ -40,11 +40,20 @@ function stroke(out, rate, at, { wood, plastic, tick }, level, next) {
 	}
 }
 
+/** What plays over a word that nobody is to hear: 1000 Hz for so many seconds, a little under a voice. */
+function tone(seconds, rate) {
+	const out = new Float32Array(Math.round(Math.max(0, Math.min(60, seconds || 0)) * rate));
+	const soft = 0.004 * rate;
+	for (let i = 0; i < out.length; i++) out[i] = 0.2 * Math.min(1, i / soft, (out.length - 1 - i) / soft) * Math.sin((2 * Math.PI * 1000 * i) / rate);
+	return out;
+}
+
 /**
  * The sound of these keys, one channel: `keys` as `sound.typing` gives them, `[[0.1, "letter"], …]`, in seconds from
  * the start of the sound. No two of them are quite alike, as under a hand.
  */
 export function typing(keys, rate = 48000) {
+	if (keys[0]?.[1] === "tone") return tone(Number(keys[0][2]), rate);
 	const last = keys.length ? keys[keys.length - 1][0] : 0;
 	const out = new Float32Array(Math.round((last + TAIL) * rate));
 	keys.forEach(([at, name], i) => {

@@ -42,6 +42,7 @@ priv fn reply_to(name: str, ask: std.json.DocNode, body: [u8], p: project.Projec
         "credits" => credits(ask, p)?,
         "line_up" => line_up(ask, p)?,
         "typing" => typing(ask, p)?,
+        "beep" => beep(ask, p)?,
         "unheard" => unheard(ask, p)?,
         "panel" => panel(ask, p)?,
         "press" => press(ask, p)?,

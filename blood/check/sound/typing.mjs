@@ -24,5 +24,11 @@ const ten = Array.from({ length: 10 }, (_, i) => [i / 10, "letter"]);
 	check("a deleted letter is lighter", rms(sound, at(0.8), at(0.84)) < 0.8 * rms(sound, 0, at(0.04)));
 }
 check("no key is no sound", typing([]).every((one) => one === 0));
+{
+	const sound = typing([[0, "tone", 0.5]]);
+	check("a tone is as long as it is asked for", sound.length === at(0.5));
+	check("it is 1000 Hz and nothing else", Math.abs(tone(sound, 1000, at(0.1), at(0.4)) - 0.2) < 0.005 && Math.abs(rms(sound, at(0.1), at(0.4)) - 0.2 / Math.SQRT2) < 0.005);
+	check("it begins and ends without a click", Math.abs(sound[0]) < 0.001 && Math.abs(sound.at(-1)) < 0.001);
+}
 check("another rate", typing(ten, 16000).length === Math.round(1.03 * 16000));
 finish();

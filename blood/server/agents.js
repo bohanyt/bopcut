@@ -113,6 +113,7 @@ const TIMES = {
 	"text.title": ["start", "end"],
 	"text.add": ["start", "end"],
 	"text.template": ["start", "end"],
+	"sound.beep": ["from", "to"],
 	"animation.zoom": ["from"],
 	"shapes.add": ["start", "end"],
 	"shapes.emoji": ["start", "end"],
@@ -127,6 +128,7 @@ const WITH_TIMES = ["media", "text", "end", "duration", "from", "x", "y", "size"
  * on. With `"stack":true` the texts stand under each other, or with "top" or "bottom" in that half: each message has all of them, to know its own place.
  */
 function eachTime(op) {
+	if (Array.isArray(op?.clips) && op.start === undefined && LABELS.has(op.do) && Array.isArray(op[LABELS.get(op.do)])) return overClips(op);
 	if (op?.grid === true && SHARES.test(op.do)) return inGrid(op);
 	if ((op?.stack === true || op?.stack === "top" || op?.stack === "bottom") && Array.isArray(op.text) && op.text.length) {
 		const { stack, ...rest } = op;
@@ -146,6 +148,17 @@ function eachTime(op) {
 	const other = lists.find((key) => op[key].length !== op.start.length);
 	if (other) return [{ do: op.do, [REFUSED]: `"start" has ${op.start.length} times and "${other}" ${op[other].length}: send as many of both, or one "${other}" for all.` }];
 	return op.start.map((start, i) => ({ ...op, start, ...Object.fromEntries(lists.map((key) => [key, op[key][i]])), ...(typeof op.id === "string" && { id: `${op.id}-${i + 1}` }) }));
+}
+/** Texts that may come as a list with the clips they belong to, and where that list is. */
+const LABELS = new Map([["text.template", "fields"], ["text.title", "text"], ["text.add", "text"]]);
+/** A text over each of these clips, for as long as it shows: `"clips":["p"]` stands for p-1, p-2 and so on. */
+function overClips(op) {
+	const { clips, duration: _, end: _end, ...rest } = op;
+	const key = LABELS.get(op.do);
+	const many = op[key].length;
+	const names = clips.length === 1 && many > 1 ? op[key].map((_one, i) => `${clips[0]}-${i + 1}`) : clips;
+	if (names.length !== many) return [{ do: op.do, [REFUSED]: `"clips" has ${names.length} and "${key}" ${many}: send one of "${key}" for each clip, in the same order.` }];
+	return names.map((clip, i) => ({ ...rest, [key]: op[key][i], start: { clip }, end: { endOf: clip }, ...(typeof op.id === "string" && { id: `${op.id}-${i + 1}` }) }));
 }
 /** Those that take "grid". For a picture of a moment it means lines over it. */
 const SHARES = /^(?:(?:agent\.)?(?:place|transform)|text\.(?:add|title))$/;

@@ -120,7 +120,20 @@ priv fn mute(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         v.text("track", id)
         return answer(ask, p, label, move edits, v)?
     }
-    let picked = pick(ask, s)?
+    // Photos and texts make no sound, so they are silent already: in a row with videos they are passed over.
+    let silent: Vec<str> = []
+    let loud: Vec<str> = []
+    let named = field_texts(ask, "clips")?
+    for id in field_texts(ask, "clip")? { named.push(id.clone()) }
+    for id in named {
+        let has_none = if s.clip(id) is .Some(c) { !is_heard(c) && !(c.content is .Video(_)) } else { false }
+        if has_none { silent.push(id.clone()) } else { loud.push(id.clone()) }
+    }
+    if on && !silent.is_empty() && loud.is_empty() {
+        v.text("note", "Silent already, as ${if silent.len() == 1 { "it makes" } else { "they make" }} no sound: ${some_of(silent)}.")
+        return feature.says(v)
+    }
+    let picked = if silent.is_empty() || loud.is_empty() { pick(ask, s)? } else { pick_of(s, loud)? }
     // The marks of a person are added by `answer`.
     let how = how_of(ask, p)?
     let edits = timeline.set_clips_muted(s, timeline.How { by: .Agent, ..how }, picked.ids, on) catch { why => fail said(why, s) }

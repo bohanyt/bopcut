@@ -175,6 +175,20 @@ priv fn named_track(mut b: Bench, name: str, called: str, from: tempo.Time, to: 
     fail no("There is no room for this sound.")
 }
 
+/// The sounds that were made for a message, each with its file and its length.
+priv fn sounds_made(ask: std.json.DocNode) -> Vec<(str, f64)> fails { No } {
+    let made: Vec<(str, f64)> = []
+    let list = ask.get("typing") ?? return made
+    if !list.is_array() { fail no("\"typing\" is the sounds that were made, as \"typing\":[{\"media\":\"keys\",\"length\":1.03}].") }
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        let length = field_number(n, "length")? ?? 0.0
+        if word_in(n, "media").is_empty() || !(length > 0.0) { fail no("A sound of \"typing\" needs its \"media\" and its \"length\" in seconds.") }
+        made.push((word_in(n, "media"), length))
+    }
+    made
+}
+
 /// `sound.typing`: the clicks of a text that types itself, as sounds under it. Once more after the text changed: a sound
 /// that begins at the same moment is replaced and keeps its volume.
 priv fn typing(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
@@ -189,18 +203,9 @@ priv fn typing(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     if parts.is_empty() { fail no("Nothing of \"${id}\" is typed. Give it the animation typewriter first: animation.animate with \"in\":\"typewriter\", or keyframes for \"typewriter\".") }
     let count: u64 = 0
     for x in parts { count += x.keys.len() }
-    let made: Vec<(str, f64)> = []
-    if ask.get("typing") is .Some(list) {
-        if !list.is_array() { fail no("\"typing\" is the sounds that were made, as \"typing\":[{\"media\":\"keys\",\"length\":1.03}].") }
-        let items = list.elems()
-        while items.next(list) is .Some(n) {
-            let length = field_number(n, "length")? ?? 0.0
-            if word_in(n, "media").is_empty() || !(length > 0.0) { fail no("A sound of \"typing\" needs its \"media\" and its \"length\" in seconds.") }
-            made.push((word_in(n, "media"), length))
-        }
-        // The text was changed while they were made.
-        if made.len() != parts.len() { made = [] }
-    }
+    let made = sounds_made(ask)?
+    // The text was changed while they were made.
+    if made.len() != parts.len() { made = [] }
     let title = if c.name.trim().is_empty() { "Typing" } else { "Typing · ${c.name.trim()}" }
     if made.is_empty() {
         let again = feature.Values.new()

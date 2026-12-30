@@ -13,6 +13,10 @@ test "volume, fades, pitch and muting of several clips are one step" {
     assert send(mut c, "mute", r#"{"clip":"a"}"#) == SAME
     assert send(mut c, "mute", r#"{"clip":"a","on":false}"#) == r#"ok {"clip":"a"}"#
     assert send(mut c, "mute", r#"{"track":"music"}"#) == r#"ok {"track":"music"}"# && c.project.scenes[0].tracks.audio[0].muted
+    // A photo among them is silent as it is.
+    c.project.scenes[0].tracks.main.clips.push(picture_from("photo", 15.0, 2.0))
+    assert send(mut c, "mute", r#"{"clips":["a","photo"]}"#) == r#"ok {"clip":"a"}"# && send(mut c, "mute", r#"{"clip":"photo"}"#).contains("Silent already, as it makes no sound: photo.")
+    let _ = try c.undo(.Strict)
     // Many take 0 for silent: 0 dB is as recorded.
     assert send(mut c, "set", r#"{"clip":"a","volume":0}"#).starts_with("0 dB is as recorded, not silent, and \"a\" plays like that already.")
     assert send(mut c, "set", r#"{"clip":"a","volume":0,"fadeOut":1}"#) == r#"ok {"clip":"a"}"#

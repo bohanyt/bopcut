@@ -26,6 +26,8 @@ priv fn list_designs(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
 
 priv const FIELD_NAMES: str = "title subtitle number label accent paper"
 
+priv fn too_short(length: tempo.Time) -> str { "It would show for ${num(length.to_seconds())} s, and a template needs ${num(LEAST)} s or more: its start and its end take that long. Send a later \"end\" or a longer \"duration\", or text.title for so short a time." }
+
 /// Puts a template above the pictures, filled in.
 priv fn place_template(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
     check_names(ask, "template start duration id track fields x y ${FIELD_NAMES}", false)?
@@ -38,7 +40,7 @@ priv fn place_template(ask: std.json.DocNode, p: project.Project) -> feature.Rep
     let start = time_of(ask, "start")? ?? fail stop("\"start\" is missing. Send when it comes, in seconds, as {\"start\":2}.")
     if start < tempo.Time.ZERO { fail stop("\"start\" can't be below 0.") }
     let asked = time_of(ask, "duration")?
-    if asked is .Some(length) && length.to_seconds() < LEAST { fail stop("\"duration\" has to be ${num(LEAST)} s or more: its start and its end take that long.") }
+    if asked is .Some(length) && length.to_seconds() < LEAST { fail stop(too_short(length)) }
     let used = names_used(p)
     let next: u64 = 1
     let id = field_text(ask, "id")? ?? next_name(mut used, "template-", mut next)
@@ -330,7 +332,7 @@ priv fn fill_template(ask: std.json.DocNode, p: project.Project) -> feature.Repl
     let new_length = time_of(ask, "duration")?
     let how = how_of(ask, p)?
     if new_length is .Some(length) {
-        if length.to_seconds() < LEAST { fail stop("\"duration\" has to be ${num(LEAST)} s or more: its start and its end take that long.") }
+        if length.to_seconds() < LEAST { fail stop(too_short(length)) }
         let ids = timeline.Ids.new("text-part-")
         edits.append_move(timeline.trim_in(p, s.id, how, mut ids, [id.clone()], .End, length.sub(c.duration), []) catch { why => fail stop(refusal_line(why, s)) })
     }

@@ -72,7 +72,7 @@ test("the guide of a short is a list that runs from its first line to its last",
 	assert.match((await agents.tool("read")).text, /scene (?!s:)\w+: 1080 x 1920, /);
 });
 
-test("the guide of photos is such a list too: cuts on the beat, a video that keeps its length, a dark end, and a tall one", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+test("the guide of photos is such a list too: cuts on the beat, a label on each, a dark end with words over it, and a wide one", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
 	const root = await tempRoot(t);
 	const folder = (await realpath(await mkdtemp(join(tmpdir(), "photos-")))).replaceAll("\\", "/");
 	const names = ["photo 1.jpg", "photo 2.jpg", "photo 3.jpg", "beach.mp4", "song.mp3"];
@@ -96,7 +96,12 @@ test("the guide of photos is such a list too: cuts on the beat, a video that kee
 	assert.equal(got.ok, true, got.text);
 	const { text } = await agents.tool("read");
 	t.diagnostic(text);
-	assert.match(text, /p-1 image 0-2 of photo-1 .*\| beach video 2-6 of beach .*\| p-2 image 6-8 of photo-2 .*\| p-3 image 8-10 of photo-3 /);
+	assert.match(text, /p-1 image 0-2\.5 of photo-1 .*\| p-2 video 2\.5-5 of beach .*muted.*\| p-3 image 5-7\.5 of photo-2 .*\| p-4 image 7\.5-10 of photo-3 /);
+	assert.match(text, /compound 0-2\.5 .*"Ubud".*compound 5-7\.5 .*"Kuta"/);
+	// The last words lie over the dark end, which was there first.
+	assert.match(text, /the first track lies on top\n[^]*"See you in 2027"[^]*dark graphic 8\.4-10/);
+	const few = await agents.tool("do", { ops: [{ do: "text.template", template: "margin-place", clips: ["p-1", "p-2"], fields: [{ title: "Ubud" }] }] });
+	assert.match(few.text ?? few.why, /"clips" has 2 and "fields" 1: send one of "fields" for each clip/);
 	const check = await agents.tool("check");
 	assert.equal(check.problems, 0, check.text);
 	assert.equal(check.findings ?? 0, 0, check.text);
@@ -376,6 +381,9 @@ for (const [topic, title, names, has] of [
 	["collage", "videos at once are such a list: each in its own quarter with its label, one after another, and a song", ["dawn.mp4", "noon.mp4", "dusk.mp4", "night.mp4", "song.mp3"], [
 		/v-4 video 3-10 of night x 270 y 480 .*muted in "fade" .*fills the bottom right quarter/, /v-1 video 0-10 of dawn x -270 y -480 .*fills the top left quarter/,
 		/text 3-10 "21\.00" x 270 y 5\d\d size 3\.6/, /text 0-10 "06\.00" x -270 y -7\d\d size 3\.6/,
+	]],
+	["censor", "a plate and two bad words are such a list: blocks over the one, a beep in place of the others", ["take.mp4"], [
+		/t video 0-25 of take /, /audio 12-12\.8 of [^|]*\| \S+ audio 21\.5-22\.1 of /,
 	]],
 	["catalog", "a menu is such a list: each thing above with its name and a larger price below", ["cake.jpg", "samosa.jpg", "tea.jpg", "song.mp3"], [
 		/p-1 image 0-2\.5 of cake .*fills the top half.*\| p-2 image 2\.5-5 of samosa .*\| p-5 image 10-12\.5 of samosa /,

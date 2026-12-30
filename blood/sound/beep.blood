@@ -1,0 +1,150 @@
+/// A beep over what nobody is to hear: the clip that says it is silent for that long, and a tone plays in its place.
+/// The tone is made by JavaScript (`web/sound/typing.js`), by the way of the clicks of `sound.typing`.
+namespace sound
+
+/// Marks the clip of a beep, so that the same moment never beeps twice.
+priv const BEEP: str = "sound.beep"
+/// How long a beep is when nobody says when it ends: a short word.
+priv const USUAL_BEEP: f64 = 0.6
+/// A clip no longer than this may be one word, which a person beeps over with a press.
+priv const LONGEST_WORD: f64 = 3.0
+/// So long the volume takes down and up again, so that nothing clicks.
+priv const BEEP_EDGE: f64 = 0.01
+
+/// When it beeps, on whole frames and in order: `"parts":[[12,12.8]]`, or `"from"` and `"to"`. Seconds of the timeline.
+priv fn beep_times(ask: std.json.DocNode, how: timeline.How) -> Vec<(tempo.Time, tempo.Time)> fails { No } {
+    let form = "Send when it is said, in seconds of the timeline: {\"parts\":[[12,12.8],[21.5,22]]}, or one with \"from\" and \"to\"."
+    let spans: Vec<Span> = []
+    if ask.get("parts") is .Some(list) {
+        if !list.is_array() || list.len() == 0 || list.len() > 200 { fail no(form) }
+        let items = list.elems()
+        while items.next(list) is .Some(item) {
+            let pair = numbers_of(item) ?? fail no(form)
+            if pair.is_empty() || pair.len() > 2 { fail no(form) }
+            spans.push(Span { from: pair[0], to: if pair.len() == 2 { pair[1] } else { pair[0] + USUAL_BEEP } })
+        }
+    } else {
+        let from = field_number(ask, "from")? ?? fail no(form)
+        spans.push(Span { from, to: field_number(ask, "to")? ?? from + USUAL_BEEP })
+    }
+    let grid = how.fps.grid()
+    let out: Vec<(tempo.Time, tempo.Time)> = []
+    spans.sort_by({ a, b => tempo.Time.seconds(a.from).cmp(tempo.Time.seconds(b.from)) })
+    for x in spans {
+        if !(x.from >= 0.0 && x.to > x.from) || !(x.to - x.from <= 60.0) { fail no("A beep goes from an earlier to a later second, for a minute at most. ${form}") }
+        let (from, to) = (grid.floor(tempo.Time.seconds(x.from)), grid.ceil(tempo.Time.seconds(x.to)))
+        let last = out.len()
+        if last > 0 && from <= out[last - 1].1 { out[last - 1].1 = out[last - 1].1.max(to) } else { out.push((from, to)) }
+    }
+    out
+}
+
+/// Which clips say it: those that are named, or what is heard then on the main track. When nothing is, the only sound
+/// there is.
+priv fn under_beep(ask: std.json.DocNode, s: project.Scene, times: Vec<(tempo.Time, tempo.Time)>) -> Vec<str> fails { No } {
+    if names_clips(ask) { return pick(ask, s)?.ids }
+    let main: Vec<str> = []
+    let others: Vec<str> = []
+    for id in heard_clips(s) {
+        let c = s.clip(id) ?? continue
+        if c.hidden || c.params.flag("muted") == Option.Some(true) || c.params.get_view(BEEP).is_some() { continue }
+        if !times.any({ x => c.start < x.1 && x.0 < c.end() }) { continue }
+        if s.track_of(id) == .Some(s.tracks.main.id.clone()) { main.push(id.clone()) } else { others.push(id.clone()) }
+    }
+    let found = if main.is_empty() { others.clone() } else { main }
+    if found.is_empty() { fail no("Nothing is heard then. The times count on the timeline, not in the file.") }
+    if main.is_empty() && others.len() > 1 { fail no("Several sounds play then: ${some_of(others)}. Send \"clip\" with the one that says it.") }
+    for id in found { if is_locked(s, id) { fail no("The clip \"${id}\" is locked, and only a person unlocks it.") } }
+    found
+}
+
+/// The volume of `c` with nothing to hear at these moments. What moves it otherwise stays. None when it doesn't play then.
+priv fn silent_at(c: project.Clip, times: Vec<(tempo.Time, tempo.Time)>) -> Option<project.Channel> {
+    let now = c.to_owned()
+    let edge = tempo.Time.seconds(BEEP_EDGE)
+    let count: u64 = 0
+    for x in times {
+        let from = x.0.sub(c.start)
+        let to = x.1.sub(c.start)
+        if to <= tempo.Time.ZERO || from >= c.duration { continue }
+        let (before, after) = (from.sub(edge), to.add(edge))
+        let (was, then) = (volume_at(now, before.max(tempo.Time.ZERO)), volume_at(now, after.min(c.duration)))
+        let channel = volume_channel(now) ?? project.Channel {}
+        channel.keys.retain({ k => k.time < before || k.time > after })
+        let points: Vec<(tempo.Time, f64)> = []
+        if before > tempo.Time.ZERO { points.push((before, was)) }
+        points.push((from.max(tempo.Time.ZERO), QUIETEST))
+        points.push((to.min(c.duration), QUIETEST))
+        if after < c.duration { points.push((after, then)) }
+        for point in points {
+            count += 1
+            while channel.keys.any({ k => k.id == "${c.id}-beep-${count}" }) { count += 1 }
+            channel.keys.push(project.Keyframe { id: "${c.id}-beep-${count}", time: point.0, value: .Number(point.1), segment: .Some("linear") })
+        }
+        channel.keys.sort_by({ a, b => a.time.cmp(b.time) })
+        now.animations.retain({ a => a.path != "volume" })
+        now.animations.push(project.Animation { path: "volume", channels: .One(move channel) })
+    }
+    if count == 0 { .None } else { volume_channel(now) }
+}
+
+/// `sound.beep`: a tone in place of what is said.
+priv fn beep(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let volume = number_from(ask, "volume", -60.0, 20.0, " dB")?
+    let b = bench_for(ask, p, s, "beep")?
+    let times = beep_times(ask, b.how)?
+    let whom = under_beep(ask, s, times)?
+    let made = sounds_made(ask)?
+    if made.len() != times.len() {
+        let again = feature.Values.new()
+        again.text("do", "sound.beep")
+        again.text("scene", s.id)
+        again.json("clips", list_json(whom))
+        again.json("parts", "[${std.text.join(["[${num(x.0.to_seconds())},${num(x.1.to_seconds())}]" for x in times], ",")}]")
+        if volume is .Some(x) { again.number("volume", x) }
+        if is_person(ask)? { again.flag("person", true) }
+        if may_change_all(ask)? { again.flag("over", true) }
+        let v = feature.Values.new()
+        v.json("needs", "[\"typing\"]")
+        v.json("clips", list_json(whom))
+        v.json("sounds", "[${std.text.join([tone_json(x.1.sub(x.0).to_seconds()) for x in times], ",")}]")
+        v.json("send", again.done())
+        return feature.says(v)
+    }
+    let quiet: Vec<str> = []
+    for id in whom {
+        let c = s.clip(id) ?? continue
+        let channel = silent_at(c, times) ?? continue
+        quiet.push(id.clone())
+        if has_channel(c, channel) { continue }
+        use_edits(mut b, [project.Edit.set_clip(s.id, id, .Animation(project.AnimationChange { path: "volume", channels: .Some(.One(move channel)) }))])?
+    }
+    if quiet.is_empty() { fail no("${some_of(whom)} is not heard then. The times count on the timeline, not in the file.") }
+    let out: Vec<str> = []
+    for i in 0..times.len() {
+        let (from, to) = times[i]
+        // The one that was there goes: a longer or a shorter word has its own.
+        let old: Vec<str> = []
+        for at in b.p.scenes[0].clips_where({ c => c.params.get_view(BEEP).is_some() && c.start < to && from < c.end() }) { if b.p.scenes[0].clip_at(at) is .Some(c) { old.push(c.id.clone()) } }
+        if !old.is_empty() {
+            let gone = timeline.delete(b.p.scenes[0], timeline.How { ripple: .Off, ..b.how }, mut b.ids, old) catch { why => fail said(why, s) }
+            use_edits(mut b, move gone)?
+        }
+        let new = project.Clip { id: "", name: "Beep", content: .Sound(made[i].0.clone()), start: from, duration: to.sub(from), source_duration: .Some(to.sub(from)) }
+        new.params.set(BEEP, .Flag(true))
+        if volume is .Some(x) { new.params.set("volume", .Number(x)) }
+        let row = named_track(mut b, "Beep", "beep-track", from, to)?
+        let edits = timeline.add(b.p.scenes[0], b.how, mut b.ids, move new, .On(row)) catch { why => fail said(why, s) }
+        out.append_move(timeline.new_clips(edits))
+        use_edits(mut b, move edits)?
+    }
+    let v = feature.Values.new()
+    v.json("clips", list_json(out))
+    v.text("at", std.text.join(["${num(x.0.to_seconds())}-${num(x.1.to_seconds())}" for x in times], ", "))
+    v.json("silent", list_json(quiet))
+    answer(ask, p, "Beep", std.mem.take(mut b.edits), v)?
+}
+
+/// A tone of so many seconds, as `typing.js` reads it.
+priv fn tone_json(seconds: f64) -> str { "{\"name\":\"Beep\",\"length\":${num(seconds)},\"keys\":[[0,\"tone\",${num(seconds)}]]}" }

@@ -37,6 +37,7 @@ priv fn again(p: project.Project, name: str, v: feature.Values) -> feature.Reply
         "duck" => duck(doc.root(), p)?,
         "choose_take" => choose_take(doc.root(), p)?,
         "typing" => typing(doc.root(), p)?,
+        "beep" => beep(doc.root(), p)?,
         "separate" => separate(doc.root(), p)?,
         "speak" => speak(doc.root(), p)?,
         "recording" => recording(doc.root(), p)?,
@@ -211,6 +212,14 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
         v.text("clip", text)
         v.flag("person", true)
         return again(p, "typing", v)?
+    }
+    if key == "beep" {
+        if picked.len() != 1 { return .Unknown }
+        if is_locked(s, picked[0]) { fail no(in_words("It is locked. Unlock it first.", in_indonesian(ask)?)) }
+        let c = s.clip(picked[0]) ?? return .Unknown
+        let v = order_for("beep", s, picked)
+        v.json("parts", "[[${num(c.start.to_seconds())},${num(c.end().to_seconds())}]]")
+        return again(p, "beep", v)?
     }
     // The card for it is the page's.
     if key == "speak" {

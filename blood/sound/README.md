@@ -27,6 +27,7 @@ Every message is one step. Times are seconds, loudness is decibels. `"clip"` nam
 | `sound.speak` | `text` with `at`, or `clip`, `clips`; `voice`, `style`, `speed`, `track`, `anew`, `stop`, `voiced` | Words as a voice. Texts of the timeline are read where they begin, and get the times of their words from it. `text` without `at` is only a file |
 | `sound.take` | `media`, `length`, `at`; `name`, `track`, `again` | A recording on the timeline, on an audio track with room. `again` names the clip it is another take of: it gets that place, and the clip remembers both. Sent twice, it is done once |
 | `sound.typing` | `clip`; `volume`, `track`, `typing` | A click for each letter of a text that types itself, on the track `Typing` or the first of `Typing 2`, … that is free |
+| `sound.beep` | `parts`, or `from` and `to`; `clip`, `clips`, `volume`, `typing` | A tone in place of what is said then, on the track `Beep` or the first of `Beep 2`, … that is free. The clips that say it are silent for that long: those that are named, or what is heard then on the main track. Without an end it is 0.6 s |
 | `sound.unheard` | `from`, `to`; `covered` | The short sounds that others cover, a line each with what brings them out |
 | `sound.takes` | `clip` | The voices that were recorded here, each with its takes. A voice cut into pieces is one voice: "in 3 clips" |
 | `sound.choose_take` | `clip`, `take` | Another take plays, by its number from 1 or its file |
@@ -63,6 +64,7 @@ For `sound.clean` the measure is of the clip with its new effects: `"try":true` 
 | `sound.beats` | `{"at":[seconds of the file],"bar":0}`: `bar` is the first beat that begins a bar |
 | `voice.takes` | `[{"media":"voice-1","length":3.2,"name":"Voice 1"}]`: every take of a recorded voice, in the order they were made. The clip plays one of them |
 | `sound.typing` | The text whose typing this sound is, by its id |
+| `sound.beep` | This sound is a beep of `sound.beep`: another one at its moment takes its place |
 | `sound.track` | Which audio track of the recording plays, from 1. Left out for the first, 0 |
 
 A track has the same settings of effects in its `audioFx`. The project keeps the chosen audio track of a file in its settings too, `audioTracks`: `core` gives it to every clip that a message puts in (`Project.with_audio_tracks`). An interface that puts clips in with edits of its own calls the same function.
@@ -139,6 +141,10 @@ A text with the animation `typewriter`, or keyframes for `typewriter`, gets a cl
 - **Two seconds without a letter** begin another sound. Each clip begins on the frame at or before its first key.
 - **Once more** after the text changed: the sound of this text that begins at the same moment is replaced and keeps its volume, unless `volume` says another. The setting `sound.typing` of a sound's clip names its text.
 - **When the text changed while the sounds were made,** it asks for them again.
+
+## A beep
+
+`sound.beep` asks for its tones as `sound.typing` does for its clicks, with `"needs":["typing"]`: a key `[0,"tone",0.8]` is a tone of 1000 Hz for 0.8 s. The silence is keys of the volume at -60 dB, 10 ms down and 10 ms up; the keys that were there before and after stay. A person presses "Beep over it" in the settings of a clip of 3 s or less.
 
 ## The voice apart
 
