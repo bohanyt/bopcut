@@ -30,13 +30,21 @@ priv fn word_share(word: str) -> f64 {
 /// How high the lines of a caption are in the frame, in pixels. It wraps between words, as the player does.
 priv fn lines_height(c: project.Clip, frame: project.Size) -> f64 {
     let em = (c.params.number("fontSize") ?? 15.0) * frame.height / 90.0
+    let height = 0.0f64
+    for one in rows_of(c, frame) { height += one }
+    height * em * (c.params.number("lineHeight") ?? 1.2) * (c.params.number("transform.scaleY") ?? 1.0)
+}
+
+/// The rows a caption is wrapped into, each as high as its largest word: 1.0 without a marked one.
+priv fn rows_of(c: project.Clip, frame: project.Size) -> Vec<f64> {
+    let em = (c.params.number("fontSize") ?? 15.0) * frame.height / 90.0
     let most = c.params.number("caption.maxWidth") ?? 0.0
     let space = em * (0.28 + (c.params.number("caption.wordSpacing") ?? 0.0))
     let is_upper = (c.params.text("textCase") ?? "") == "upper"
     let large = c.params.number("caption.highlightScale") ?? 1.0
     let marks: Vec<bool> = []
     if c.content is .Text(.Some(caption)) { for w in caption.words { marks.push(w.highlight) } }
-    let height = 0.0f64
+    let rows: Vec<f64> = []
     let n: u64 = 0
     for line in std.text.split(words_text(c), "\n") {
         let wide = 0.0f64
@@ -46,7 +54,7 @@ priv fn lines_height(c: project.Clip, frame: project.Size) -> f64 {
             n += 1
             let own = word_share(if is_upper { word.upper() } else { word.clone() }) * em * scale
             if wide > 0.0 && most >= 1.0 && wide + space + own > most {
-                height += high
+                rows.push(high)
                 wide = own
                 high = scale
             } else {
@@ -54,9 +62,9 @@ priv fn lines_height(c: project.Clip, frame: project.Size) -> f64 {
                 high = std.f64.max(high, scale)
             }
         }
-        height += high
+        rows.push(high)
     }
-    height * em * (c.params.number("lineHeight") ?? 1.2) * (c.params.number("transform.scaleY") ?? 1.0)
+    rows
 }
 
 /// The middle of a caption whose lower edge is where captions have it.

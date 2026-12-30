@@ -254,9 +254,7 @@ priv fn in_two_rows(line: Cue, look: project.Params, frame: project.Size, size: 
     let c = project.Clip { id: "line", content: .Text(.Some(caption_of(line.words))), params: look.clone() }
     c.params.set("content", .Text(line.text.clone()))
     c.params.set("fontSize", .Number(size))
-    c.params.set("lineHeight", .Number(1.0))
-    c.params.set("transform.scaleY", .Number(1.0))
-    lines_height(c, frame) < size * frame.height / 90.0 * 2.5
+    rows_of(c, frame).len() <= 2
 }
 
 /// The words that begin or end in a clip but have their middle in none, so that no caption has them: five at most.
