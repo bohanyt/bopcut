@@ -71,8 +71,12 @@ priv fn design_named(id: str) -> Option<Design> {
     .None
 }
 
-/// Letters of a tall frame are smaller for its height, as there is less room beside them.
-priv fn size_in(slot: Slot, frame: project.Size) -> f64 { std.f64.round(slot.size * std.f64.min(1.0, frame.width / frame.height * 1.1) * 10.0) / 10.0 }
+/// Letters of a tall frame are smaller for its height, as there is less room beside them. Small ones less so: on a phone
+/// they would be too small to read.
+priv fn size_in(slot: Slot, frame: project.Size) -> f64 {
+    let narrow = slot.size * std.f64.min(1.0, frame.width / frame.height * 1.1)
+    std.f64.round(std.f64.min(slot.size, std.f64.max(narrow, 1.9 + slot.size * 0.4)) * 10.0) / 10.0
+}
 
 priv fn width_in(d: Design, frame: project.Size) -> f64 { std.f64.round(frame.width * (if is_tall(frame) { std.f64.max(d.wide, 0.75) } else { d.wide })) }
 

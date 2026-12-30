@@ -7,10 +7,22 @@ test "a title in one message: inside the frame, in its style, and undo gives the
     assert send(mut c, "title", r#"{"text":"WAIT FOR IT","start":0,"duration":2,"id":"hook"}"#) == r#"ok {"clip":"hook","style":"Title"}"#
     assert texts(c.project) == "0-2 WAIT FOR IT"
     assert setting(c.project, "hook", "transform.positionY") == "-480" && setting(c.project, "hook", "textCase") == "\"upper\""
-    assert setting(c.project, "hook", "fontSize") == "15" && setting(c.project, "hook", "fit.width") == "810"
+    assert setting(c.project, "hook", "fontSize") == "10.5" && setting(c.project, "hook", "fit.width") == "810"
     assert send(mut c, "add", r#"{"text":"An unbelievable championship","start":3}"#) == r#"ok {"clip":"text-1"}"#
     assert setting(c.project, "text-1", "fontSize") == "5.2" && texts(c.project) == "0-2 WAIT FOR IT | 3-6 An unbelievable championship"
     assert undone(mut c) == before
+}
+
+test "a title stands inside the frame, on however many lines" {
+    // The words, and the lines they are on at the most.
+    let cases: Vec<(str, f64)> = [("Wait", 1.0), ("Bali 2026", 2.0), ("Why I quit my job after ten years", 3.0), ("One two\\nthree four\\nfive six\\nseven", 4.0)]
+    for x in cases {
+        let c = tall()
+        let _ = send(mut c, "title", "{\"text\":\"${x.0}\",\"start\":0,\"duration\":2,\"id\":\"t\"}")
+        let t = c.project.scenes[0].clip("t") ?? return assert false
+        // Its middle is a quarter of the height above that of the frame.
+        assert (t.params.number("fontSize") ?? 99.0) * x.1 * 1.2 / 2.0 < 90.0 * 0.25
+    }
 }
 
 test "every short name of a look sets what the picture reads" {

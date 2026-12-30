@@ -81,7 +81,9 @@ for (const [name, one] of [["editor", page], ["list", home]]) {
 	one.on("console", (line) => heard.push(`${name} ${line.type()}: ${line.text()}`.slice(0, 400)));
 }
 const text = () => page.evaluate(() => window.editor.projectText());
-const ready = (what) => page.waitForFunction((what) => window.editor?.seat?.()?.online && window.editor.projectText().includes(what), what, { timeout: 60000 });
+const ready = (what) => page.waitForFunction((what) => !window.isLeaving && window.editor?.seat?.()?.online && window.editor.projectText().includes(what), what, { timeout: 60000 });
+/** From here on `ready` means the page that comes after this one, which has the same texts. */
+const leaving = () => page.evaluate(() => void (window.isLeaving = true));
 /** For who looks at the check afterwards: without one it goes on. */
 async function picture(name, one = home) {
 	await one.bringToFront();
@@ -141,6 +143,7 @@ try {
 	await page.waitForFunction(() => /an AI's edit/.test(document.querySelector("#update .line")?.textContent));
 	await picture("waits", page);
 	assert.equal((await state()).id, first);
+	await leaving();
 	isHeld = false;
 	assert.equal(await slow.goOn(), 200, "the list is answered whole");
 	await runs(second);
@@ -190,6 +193,7 @@ try {
 	assert.deepEqual((await say({ take: third })).taking.waits, ["export"]);
 	await sleep(1500);
 	assert.equal((await state()).id, second);
+	await leaving();
 	if (process.env.EXPORT) {
 		assert.ok(await page.evaluate(() => document.querySelector("#export progress").value > 0), "the export goes on");
 		await page.click("#export .go");

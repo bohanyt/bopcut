@@ -31,7 +31,7 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
     if !asked.name.is_empty() { c.params.set(WORN, .Text(asked.name.clone())) }
     // One that nobody gave a size starts inside the frame, and stays there when its words change.
     if look.get_view("fontSize").is_none() && look.get_view("transform.scaleX").is_none() {
-        c.params.set("fontSize", .Number(fitting_size(words, frame, 3)))
+        c.params.set("fontSize", .Number(fitting_size(words, frame, title)))
         if look.get_view("fit.width").is_none() {
             c.params.set("fit.width", .Number(std.f64.round(frame.width * width_share(frame))))
             if look.get_view("fit.lines").is_none() { c.params.set("fit.lines", .Number(3.0)) }

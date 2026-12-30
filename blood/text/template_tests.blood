@@ -109,6 +109,8 @@ test "a template is laid out again for another frame, with what is filled in" {
     assert act(mut c, [.SetSettings { settings: Box.new(move settings) }])
     assert send(mut c, "fill", r#"{"clip":"guest","fit":true}"#) == r#"ok {"clip":"guest"}"#
     assert inside(c.project, "guest") == "guest.title 0-4 Budi Santoso | guest.subtitle 0.3-4 Chef"
+    // Its small letters can be read on a phone.
+    assert inner_setting(c.project, "guest-scene", "guest.title", "fontSize") == "3.9" && inner_setting(c.project, "guest-scene", "guest.subtitle", "fontSize") == "3"
     assert inner_setting(c.project, "guest-scene", "guest.title", "fit.width") == "810" && inner_setting(c.project, "guest-scene", "guest.title", "transform.positionX") == "0"
 }
 
