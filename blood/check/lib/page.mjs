@@ -38,7 +38,9 @@ export class EditorPage {
 		this.eye = eye;
 		this.picture = picture;
 		tab.on("console", (message) => {
-			if (message.type() === "error") this.errors.push(message.text());
+			// A file that did not come: which one is in the place of the message, not in its words.
+			const where = message.text().startsWith("Failed to load resource") ? ` ${message.location().url}` : "";
+			if (message.type() === "error") this.errors.push(message.text() + where);
 			if (message.type() === "warning")
 				console.log(`  warning: ${message.text().slice(0, 200)}`);
 		});
