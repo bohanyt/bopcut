@@ -202,6 +202,8 @@ export default async function (_, check) {
 		await page.until(() => /again\.bopcut/.test(document.querySelector("#note")?.textContent), "a word about the second one", 5000);
 	});
 	await check("New project is an empty one", async () => {
+		// Who presses it before the page is ready gets a new one too, and not the one of last time.
+		equal(/id="new" href="web\/\?lang=/.test(await (await fetch(site.first)).text()), true, "the button leads to a new project from the start");
 		await tab.goto(site.first);
 		await tab.locator("#new").click();
 		await inEditor(0);
