@@ -323,6 +323,11 @@ for (const [topic, title, names, has] of [
 		/right image 0-3 of new /,
 		/text 11-14 "IN 2 DAYS"/,
 	]],
+	["day", "a day is such a list: clips in a row, a long one fast, the hour in the corner and below it what it was", ["wake.mp4", "work.mp4", "sleep.mp4", "song.mp3"], [
+		/wake video 0-4 of wake from 2 volume -14 dB .*\| work video 4-9 of work speed 8 .*\| sleep video 9-13 of sleep /,
+		/text 4-9 "09\.00" x -475 y -7\d\d left size 5/, /text 4-9 "at work" x -475 y -[56]\d\d left size 3/,
+		/dark graphic 11-13 /, /song audio 0-13 of song volume -6 dB fade out 2/,
+	]],
 	["quote", "a quote is such a list: sentences that come and go over a darker picture", ["rain.mp4", "song.mp3"], [/bg video 0-9 of rain /, /q1 text 0-4 "You are not late\."/, /q2 text 4-9 /, /song audio 0-9 of song volume -12/]],
 	["join", "several videos as one are such a list: whole, a soft cut between them, a name on each", ["one.mp4", "two.mp4", "three.mp4", "song.mp3"], [
 		/v-1 video 0-([\d.]+) of one.*\| v-2 video \1-([\d.]+) of two .*comes in by crossfade 0\.6 s \| v-3 video \2-[\d.]+ of three .*comes in by crossfade 0\.6 s/,

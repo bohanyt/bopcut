@@ -5,13 +5,14 @@ script: a text that a voice tells
 short: the best of a long recording
 talk: people
 vlog: one person, other pictures over it
+day: a day in clips, a trip
 ad: a product and its price
-catalog: a menu, things with prices
+catalog: a menu, prices
 collage: 2 to 4 at once
 countdown: a top 5, a timer
 before: and after
 quote: words over a calm picture
-green: a person off a green screen
+green: off a green screen
 shorts: several of one recording
 versions: other shapes and lengths
 reaction: to a film
@@ -19,7 +20,7 @@ photos: to a song, a recap
 steps: cooking, a craft
 fix: dark, noisy or turned
 censor: a plate, a bad word
-join: videos, one after another
+join: one after another
 translate: into another language
 audio: a voice and a wave
 lyrics: words of a song
@@ -107,6 +108,14 @@ All in one file? Read place.people, and do 1, 6, 7 and 8 of this. Here each has 
 [story] media.add for each file; its id is the name without the ending. The parts are called say-1, say-2, clip-3.
 [story] "say": the words that stay, a part for each sentence. What you leave out is cut: slips, pauses. "show": other pictures, from "when", a word of the same "say", to the end of the part; you are seen everywhere else. "clip": a video with its own sound.
 [story] "louder":0 is quiet under a voice already. A change: story.make again, whole. export.chapters lists the chapters for YouTube.
+== day
+Clips of a day or a trip in a row, each with its hour in the corner. In this order, with your names and times:
+1. {"do":"new","name":"My day","shape":"tall"} and media.add for each file.
+2. One after another, "from": a second of the file: {"do":"place","media":"wake","from":2,"duration":4,"insert":true,"fill":true,"id":"wake"} A long one faster, here 40 s in 5 s ("rate" above 6 has no sound): {"do":"place","media":"work","duration":5,"rate":8,"insert":true,"fill":true,"id":"work"} {"do":"place","media":"sleep","duration":4,"insert":true,"fill":true,"id":"sleep"}
+3. Their own sound low, and a song: {"do":"sound.set","clips":["wake","work","sleep"],"volume":-14} {"do":"place","media":"song","start":0,"end":{"endOf":"sleep"},"id":"song"} {"do":"sound.set","clip":"song","volume":-6,"fadeOut":2}
+4. The hour in the corner, then what it was. It goes below by itself: {"do":"text.title","clips":["wake","work","sleep"],"text":["05.30","09.00","22.30"],"corner":"top left","size":5} {"do":"text.title","clips":["wake","work","sleep"],"text":["waking up","at work","good night"],"corner":"top left","size":3}
+5. A slow dark end: {"do":"shapes.add","kind":"rectangle","area":[0,0,1,1],"color":"black","start":11,"end":13,"id":"dark"} {"do":"animation.animate","clip":"dark","in":"fade","inSeconds":1.8}
+6. check.
 == ad
 A product in a few seconds, to music. In this order, with your names and times:
 1. {"do":"new","name":"Bag","shape":"tall"} and media.add for each file.

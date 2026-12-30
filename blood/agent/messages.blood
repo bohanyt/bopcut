@@ -983,7 +983,10 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
         }
         return step(p, "Insert", put.edits.clone(), v)
     }
+    // Whoever counts from the upper left corner means another place.
+    let aside = shows_words && (c.params.number("transform.positionX") ?? 0.0) > 0.0 && (c.params.number("transform.positionY") ?? 0.0) > 0.0
     let edits = timeline.add(s, how, mut ids, move c, to) catch { why => return refused(why, s) }
+    if aside { v.text("note", "\"x\" and \"y\" count from the middle of the frame, so this is right of it and below. Left and up have a minus. For a corner: {\"do\":\"text.title\",\"text\":\"05.30\",\"start\":0,\"duration\":4,\"corner\":\"top left\"}.") }
     if on is .Some(track) {
         if track != "new" && s.track(track).is_none() {
             let named = called(edits, track)
