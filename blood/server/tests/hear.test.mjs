@@ -238,13 +238,13 @@ test("an agent puts a wave on a song, which is heard once and goes with it", WIR
 	};
 	await ask({ do: "new", name: "Reel", shape: "tall" });
 	await ask({ do: "media.add", path: "song.wav" }, { do: "place", media: "song", start: 0, duration: 6, id: "song" });
-	assert.match(await ask({ do: "shapes.wave", of: "song", style: "bars", color: "#ffffff", y: 500, id: "w" }), /^1 shapes\.wave: ok clip=w/);
-	assert.match(await ask({ do: "shapes.wave", of: "song", style: "dots", id: "w2" }), /ok clip=w2/);
+	assert.match(await ask({ do: "shapes.wave", of: "song", style: "bars", color: "#ffffff", y: 500, id: "w" }), /^1 shapes\.wave: ok .*clip=w\b/);
+	assert.match(await ask({ do: "shapes.wave", of: "song", style: "dots", id: "w2" }), /^1 shapes\.wave: ok .*clip=w2\b/);
 	assert.equal(heard, 1);
 	assert.match(await ask({ do: "split", clip: "song", at: 4 }, { do: "shapes.read" }), /w wave, 0 to 4 s, the sound of song/);
-	await ask({ do: "delete", clip: "song", ripple: 0 });
+	await ask({ do: "delete", clip: "song" });
 	const left = await ask({ do: "shapes.read" });
-	assert.ok(!/^w wave/m.test(left) && /4 to 6 s/.test(left), left);
+	assert.ok(!/\bw2? wave/.test(left) && /4 to 6 s/.test(left), left);
 });
 
 test("an agent asks for the beats of a song and cuts to them", WIRED, async (t) => {
