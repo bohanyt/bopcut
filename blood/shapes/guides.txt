@@ -14,4 +14,4 @@ An emoji, by a word or as itself, in the middle or where "on" with "point" or "a
 == shapes.wave
 A wave on the picture that moves with a voice or a song. "of" is the clip with the sound: it starts, ends and is cut with that clip, and is flat where nothing is heard.
 {"do":"shapes.wave","of":"song","style":"bars","color":"#ffffff","y":500}
-Style: bars, line or dots. Also count (how many, 40), thickness (0.1 to 1), width and height, x and y in pixels from the middle. Without "of" it is the only recording there is. Of a recording that was cut, name all pieces: "of":["a","b"]. shapes.set changes how it looks, delete takes it away.
+Style: bars, line or dots. Also count (how many, 41), thickness (0.1 to 1), width and height, x and y in pixels from the middle. Without "of" it is the only recording there is. Of a recording that was cut, name all pieces: "of":["a","b"]. shapes.set changes how it looks, delete takes it away.

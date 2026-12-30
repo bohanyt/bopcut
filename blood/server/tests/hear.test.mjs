@@ -222,7 +222,7 @@ test("an agent puts a wave on a song, which is heard once and goes with it", WIR
 	const path = sound(`${footage}/song.wav`, "sine=440:d=6", "volume='if(between(t,2,3),0,1)':eval=frame");
 	const levels = await waveOf(path);
 	assert.match(levels, /^25:[A-Za-z0-9+/]{150}$/);
-	assert.ok(levels[3 + 25] > "A" && levels[3 + 70] === "A", levels);
+	assert.ok(levels[3 + 25] === "/" && levels[3 + 72] === "A", levels);
 	const rooms = makeRooms(root);
 	const outside = new Outside({ root });
 	let heard = 0;

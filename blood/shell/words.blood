@@ -90,7 +90,7 @@ pub fn table() -> Vec<Word> {
         // The kinds of shapes.
         word("Rectangle", "Persegi"), word("Ellipse", "Elips"), word("Polygon", "Segi banyak"), word("Star", "Bintang"), word("Line", "Garis"), word("Arrow", "Panah"), word("Path", "Garis bebas"), word("Icon", "Ikon")
         word("Hand box", "Kotak tulisan tangan"), word("Hand circle", "Lingkaran tulisan tangan"), word("Hand arrow", "Panah tulisan tangan"), word("Hand underline", "Garis bawah tulisan tangan"), word("Hand brackets", "Kurung siku tulisan tangan")
-        word("Hit burst", "Ledakan"), word("Speed lines", "Garis cepat"), word("Sparkles", "Kilau"), word("Slash", "Sabetan"), word("Smoke puff", "Asap"), word("Smoke ring", "Cincin debu"), word("Splash", "Cipratan")
+        word("Hit burst", "Ledakan"), word("Speed lines", "Garis cepat"), word("Sparkles", "Kilau"), word("Slash", "Sabetan"), word("Smoke puff", "Asap"), word("Smoke ring", "Cincin debu"), word("Splash", "Cipratan"), word("Wave", "Gelombang")
         // News.
         word("The first clip of the main track starts at 0", "Klip pertama di trek utama mulai dari 0")
         word("This note waits for an answer", "Catatan ini menunggu jawaban")

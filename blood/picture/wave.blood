@@ -55,7 +55,7 @@ priv fn level_nth(text: str, at: u64) -> f64 { if at < text.len() { (sextet(text
 /// The levels a wave draws at `time` in thousandths, from its middle to its ends: "812,640,0". Each is a little earlier
 /// than the one before, so a sound begins in the middle. Where a recording was cut it goes on over the cut.
 priv fn wave_now(p: project.Project, s: project.Scene, media: Media, c: project.Clip, time: tempo.Time) -> str {
-    let count = between(c.params.number("count") ?? 40.0, 5.0, 120.0).to_u64()
+    let count = between(c.params.number("count") ?? 41.0, 5.0, 120.0).to_u64()
     let of = c.links.caption_of ?? return ""
     let place = s.find_clip(of) ?? return ""
     let t = s.track_at(place.track) ?? return ""

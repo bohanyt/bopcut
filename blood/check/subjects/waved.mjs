@@ -122,6 +122,7 @@ export default async function (first, check, { steps }) {
 			if (!((await heightAt(1.4, style)) > 30)) throw Error(`${style}: nothing moves`);
 			await heightAt(4.6, `${style}-silent`);
 		}
+		await page.go(1.4);
 		await page.look("panel");
 		await page.setStyle("capcut", "id");
 		await page.settle();
@@ -153,6 +154,30 @@ export default async function (first, check, { steps }) {
 		if (Math.abs(loud - shown) > 12) throw Error(`${loud} high in the file, ${shown} in the preview`);
 		if (!(silent < 16)) throw Error(`in the pause it is ${silent} high in the file`);
 		return `${loud} high in the file, ${shown} in the preview`;
+	});
+
+	await check("a copy of the sound has a wave of its own, and one undo takes both away", async () => {
+		await pick("Voice");
+		await page.key("Control+c");
+		await page.go(LONG);
+		await page.key("Control+v");
+		await settles(async () => (await waves()).length === 2, "no wave with the copy");
+		const copy = (await waves()).find((one) => one.captionOf !== "voice");
+		const { tracks } = (await read()).scenes[0];
+		const sound = tracks.audio.flatMap((row) => row.elements).find((one) => one.id === copy?.captionOf);
+		equal([sound?.startTime, copy?.startTime, copy?.duration].join(), [LONG * 120000, LONG * 120000, LONG * 120000].join(), "the copy and its wave");
+		await page.key("Control+z");
+		await settles(async () => (await waves()).length === 1, "the copy stays after undo");
+	});
+
+	await check("a second page that has the project open shows the wave too", async () => {
+		const other = await first.another({ film: true, project: null });
+		equal(await other.tab.evaluate((id) => editor.openShared(id), id), true, "opened");
+		await other.settle();
+		const shown = JSON.parse(await other.tab.evaluate(() => editor.projectText()));
+		equal(shown.scenes[0].tracks.overlay.flatMap((row) => row.elements).filter((one) => one.definitionId === "wave").length, 1, "waves");
+		equal(Object.keys(shown.packageData ?? {}).includes("shapes.wave.a1"), true, "its levels");
+		await other.tab.close();
 	});
 
 	await check("without its sound the wave goes too, and one undo brings both back", async () => {

@@ -76,12 +76,12 @@ function dots(ink, levels, w, h, slot, wide) {
 const LOOKS = { bars, line, dots };
 
 export const wave = {
-	rest: { style: "bars", color: "#ffffff", count: 40, thickness: 0.55, levels: "" },
+	rest: { style: "bars", color: "#ffffff", count: 41, thickness: 0.55, levels: "" },
 	// It is painted anew when its levels change, not with the time.
 	step: () => 0,
 	reach: () => 0,
 	paint(ink, s, w, h) {
-		const count = Math.round(clamp(number(s.count, 40), 5, 120));
+		const count = Math.round(clamp(number(s.count, 41), 5, 120));
 		const slot = w / count;
 		ink.fillStyle = ink.strokeStyle = s.color;
 		ink.lineCap = "round";
