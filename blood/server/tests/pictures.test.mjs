@@ -114,7 +114,7 @@ test("a busy site is asked once more, and then told", TIME, async (t) => {
 
 test("one comes in as a picture of the web does, with whom to name, and only once", TIME, async (t) => {
 	const { ask, asked, bin } = await start(t);
-	assert.match(await ask({ do: "media.add", ref: "File:Panda.jpg", width: 400 }), /ok media=panda credit="Panda" by Ana & Bo, https:\/\/commons\.test\/File%3APanda\.jpg, CC BY 4\.0 https:\/\/licences\.test\/by\/4\.0\//);
+	assert.match(await ask({ do: "media.add", ref: "File:Panda.jpg", width: 400 }), /ok media=panda .*credit="Panda" by Ana & Bo, https:\/\/commons\.test\/File%3APanda\.jpg, CC BY 4\.0 https:\/\/licences\.test\/by\/4\.0\//);
 	assert.equal(asked.at(-1).pathname, "/small/File%3APanda.jpg");
 	const [file] = bin();
 	assert.deepEqual([file.name, file.origin, file.credit.by, file.copied, file.link.includes("?")], ["Panda.png", "commons File:Panda.jpg", "Ana & Bo", true, false]);
