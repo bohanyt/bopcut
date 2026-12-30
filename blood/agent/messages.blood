@@ -647,7 +647,10 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
     let content: project.Content = if file is .Some(media) {
         match kind {
             "video" => .Video(media.clone()),
-            "image" => .Image(media.clone()),
+            "image" => {
+                if from > tempo.Time.ZERO { return feature.refuses("\"from\" is a second of a file, and a picture has none: leave it out. When \"${media}\" comes is \"start\", as {\"start\":${num(from.to_seconds())}}.") }
+                .Image(media.clone())
+            },
             "audio" => .Sound(media.clone()),
             "model" => return feature.refuses("\"${media}\" is a 3D model: model.add puts it on the timeline."),
             "lut" => return feature.refuses("\"${media}\" is a file of colors: looks.lut puts it on a clip."),

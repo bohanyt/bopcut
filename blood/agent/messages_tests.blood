@@ -97,6 +97,7 @@ test "a refusal is one line that says what to send instead" {
     assert send(mut c, "delete", "{}") == "\"clip\" is missing. Send the id of a clip, as {\"clip\":\"a1\"}: agent.read lists them."
     // A picture is placed as large as it is asked for, and where.
     let small = project.Client.alone(empty())
+    assert send(mut small, "place", r#"{"media":"cat","kind":"image","from":9,"duration":1,"track":"new"}"#) == "\"from\" is a second of a file, and a picture has none: leave it out. When \"cat\" comes is \"start\", as {\"start\":9}."
     let _ = send(mut small, "place", r#"{"media":"cat","kind":"image","start":1,"duration":1,"track":"new","scale":0.4,"x":100,"turn":10,"id":"cat"}"#)
     let .Some(cat) = small.project.scenes[0].clip("cat") else { return assert false }
     assert cat.params.number("transform.scaleX") == .Some(0.4) && cat.params.number("transform.scaleY") == .Some(0.4) && cat.params.number("transform.positionX") == .Some(100.0) && cat.params.number("transform.rotate") == .Some(10.0)

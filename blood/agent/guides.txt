@@ -90,12 +90,12 @@ All of them in one file? Read place.people for that, and do 1, 5, 6, 8 and 9 of 
 == ad
 A product in a few seconds, to music. In this order, with your names and times:
 1. {"do":"new","name":"Bag","shape":"tall"} and media.add for each file.
-2. What is seen, in a row, 15 s in all: {"do":"place","media":["front","side"],"duration":3,"fill":true,"id":"p"} {"do":"place","media":"worn","from":6,"duration":4,"insert":true,"fill":true,"id":"worn"} {"do":"place","media":"inside","duration":5,"insert":true,"fill":true,"id":"last"}
+2. What is seen, in a row, 15 s in all ("from": a second of the file): {"do":"place","media":["front","side"],"duration":3,"fill":true,"id":"p"} {"do":"place","media":"worn","from":2,"duration":4,"insert":true,"fill":true,"id":"worn"} {"do":"place","media":"inside","duration":5,"insert":true,"fill":true,"id":"last"}
 3. {"do":"animation.zoom","clips":["p-1","p-2","last"],"slow":true,"amount":112} {"do":"place","media":"song","duration":15,"id":"song"} {"do":"sound.set","clip":"song","fadeOut":1}
 4. One thing for each picture: {"do":"text.title","text":"KEEPS WATER OUT","start":{"clip":"p-1"},"end":{"endOf":"p-1"}}
 5. The old price struck out, the new one large: {"do":"text.add","text":"$25","start":10,"end":15,"size":6,"y":-580,"strike":true} {"do":"text.title","text":"$19","start":10.5,"end":15,"y":-300,"color":"#ffd60a","in":"pop"}
 6. What to do now: {"do":"text.add","text":"Tap the basket","start":12,"end":15,"size":5,"y":240,"background":"#e4004f"}
-7. The logo in a corner: {"do":"place","media":"logo","duration":15,"track":"new","scale":0.15,"id":"logo"} {"do":"place.align","clip":"logo","to":["left","bottom"],"within":"safe"}
+7. The logo in a corner: {"do":"place","media":"logo","start":0,"duration":15,"track":"new","scale":0.15,"id":"logo"} {"do":"place.align","clip":"logo","to":["left","bottom"],"within":"safe"}
 8. check.
 == countdown
 Clips with a number each, the best one last. In this order, with your names and times:

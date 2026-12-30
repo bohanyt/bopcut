@@ -240,7 +240,7 @@ test("an ad is one as well: pictures in a row, the old price struck out, and a l
 	assert.equal(got.ok, true, got.text);
 	const { text } = await agents.tool("read");
 	t.diagnostic(text);
-	assert.match(text, /p-1 image 0-3 of front .*\| p-2 image 3-6 of side .*\| worn video 6-10 of worn from 6 .*\| last image 10-15 of inside /);
+	assert.match(text, /p-1 image 0-3 of front .*\| p-2 image 3-6 of side .*\| worn video 6-10 of worn from 2 .*\| last image 10-15 of inside /);
 	const check = await agents.tool("check");
 	assert.equal(check.problems, 0, check.text);
 	assert.equal(check.findings ?? 0, 0, check.text);
