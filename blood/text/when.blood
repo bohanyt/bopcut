@@ -12,10 +12,17 @@ priv fn times_said(words: Vec<project.Word>, keys: Vec<str>, is_after: bool) -> 
 
 /// `"word"` is what is said, one word or several, and the answer when it begins. `"after"` in its place: when it is
 /// over. `"nth"`: the second time it is said, and so on. The captions are asked first: a person may have written there
-/// what was heard wrong. Then the recordings that are heard, with the words of the files in `"words"`.
+/// what was heard wrong. `"clip"` in place of a word: when that clip begins, `"endOf"`: when it is over. Then the recordings that are heard, with the words of the files in `"words"`.
 priv fn when_said(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
-    check_names(ask, "word after nth words", false)?
+    check_names(ask, "word after nth words clip endOf", false)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    for key in ["clip", "endOf"] {
+        let id = field_text(ask, key)? ?? continue
+        let c = s.clip(id) ?? fail stop("There is no clip ${feature.quoted(id)}. read lists them.")
+        let v = feature.Values.new()
+        v.number("at", (if key == "clip" { c.start } else { c.end() }).to_seconds())
+        return feature.says(v)
+    }
     let is_after = feature.has(ask, "after")
     let form = "A word in place of seconds is one that is said, as \"easy\" (when it begins) or {\"after\":\"easy\"} (when it is over). \"nth\":2 is the second time."
     let said = field_text(ask, if is_after { "after" } else { "word" })? ?? fail stop(form)

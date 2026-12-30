@@ -702,7 +702,8 @@ priv fn trim(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     // "to" is where it ends, as people say it.
     let last = if feature.has(ask, "end") { "end" } else { "to" }
     if feature.has(ask, "end") && feature.has(ask, "to") { return feature.refuses(one) }
-    if feature.has(ask, "start") == feature.has(ask, last) { return feature.refuses(one) }
+    if feature.has(ask, "start") && feature.has(ask, last) { return trim_both(ask, p, c, last, one) }
+    if !feature.has(ask, "start") && !feature.has(ask, last) { return feature.refuses(one) }
     let ids = timeline.Ids.new("a")
     let how = how_of(ask, p)?
     let v = feature.Values.new()
@@ -732,6 +733,44 @@ priv fn trim(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         if edits.is_empty() { return feature.refuses("\"${id}\" can't end after ${sec(now)} s: ${why}.") }
         v.text("note", "It ends at ${sec(now)} s, not at ${sec(to)} s: ${why}.")
     }
+    step(p, "Trim", move edits, v)
+}
+
+/// Both ends in one step: what plays from `"start"` to the end that is sent stays.
+priv fn trim_both(ask: std.json.DocNode, p: project.Project, c: project.Clip, last: str, one: str) -> feature.Reply fails { feature.Wrong } {
+    let from = time_of(ask, "start")? ?? return feature.refuses(one)
+    let to = time_of(ask, last)? ?? return feature.refuses(one)
+    if to <= from { return feature.refuses("\"end\" has to be after \"start\".") }
+    let work = p.clone()
+    let edits: Vec<project.Edit> = []
+    let notes: Vec<str> = []
+    for key in ["start", "end"] {
+        let now = feature.scene_of(ask, work) ?? return feature.refuses(NO_SCENE)
+        let here = now.clip(c.id) ?? return feature.refuses(one)
+        // On a main track without gaps the clip stays where it is and gets shorter: its end is earlier by as much.
+        let cut = c.duration.sub(here.duration)
+        let at = if key == "start" { from } else { to.sub(c.start.add(cut).sub(here.start)) }
+        let v = feature.Values.new()
+        v.text("clip", c.id)
+        v.number(key, at.to_seconds())
+        if feature.text(ask, "scene")? is .Some(scene) { v.text("scene", scene) }
+        for flag in ["ripple", "over"] { if feature.flag(ask, flag)? is .Some(on) { v.flag(flag, on) } }
+        let doc = std.json.Doc.parse(v.done()) catch { _bad => return feature.refuses(one) }
+        match trim(doc.root(), work)? {
+            .Does { edits: more, values, .. } => {
+                let again = more.clone()
+                let _ = work.apply_all(move again) catch { why => return feature.refuses(why.message()) }
+                edits.append_move(more)
+                let said = std.json.Doc.parse(values) catch { _bad => continue }
+                if feature.text(said.root(), "note")? is .Some(line) { notes.push(line.clone()) }
+            }
+            .Refuses { why } => if !why.starts_with(SAME) { return feature.refuses(why) },
+            _ => {}
+        }
+    }
+    let v = feature.Values.new()
+    v.text("clip", c.id)
+    if !notes.is_empty() { v.text("note", std.text.join(notes, " ")) }
     step(p, "Trim", move edits, v)
 }
 

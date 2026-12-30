@@ -102,8 +102,15 @@ test "a refusal is one line that says what to send instead" {
     assert cat.params.number("transform.scaleX") == .Some(0.4) && cat.params.number("transform.scaleY") == .Some(0.4) && cat.params.number("transform.positionX") == .Some(100.0) && cat.params.number("transform.rotate") == .Some(10.0)
     assert send(mut small, "place", r#"{"media":"cat","kind":"image","duration":1,"track":"new","fill":true,"width":800,"height":800,"scale":0.4}"#) == "\"fill\" says where the clip is and how large. Leave \"scale\" out."
     assert send(mut c, "trim", r#"{"clip":"take-face","end":9}"#) == "There is no clip \"take-face\" yet: place.halves makes it from \"take\". Send that first."
-    assert send(mut c, "trim", r#"{"clip":"take","to":8,"end":9}"#) == send(mut c, "trim", r#"{"clip":"take","start":1,"end":9}"#)
-    assert send(mut c, "trim", r#"{"clip":"take","start":1,"end":9}"#) == "The clip \"take\" plays from 0 to 10 s. Send \"start\" or \"end\", one of them, with the new time."
+    assert send(mut c, "trim", r#"{"clip":"take","to":8,"end":9}"#) == send(mut c, "trim", r#"{"clip":"take"}"#)
+    // Both ends at once: what was seen from 1 to 9 s stays.
+    let both = project.Client.alone(empty())
+    let _ = send(mut both, "place", r#"{"media":"rec","duration":10,"length":20,"id":"rec"}"#)
+    assert send(mut both, "trim", r#"{"clip":"rec","start":1,"end":9}"#) == r#"ok {"clip":"rec"}"#
+    let .Some(rec) = both.project.scenes[0].clip("rec") else { return assert false }
+    assert rec.duration == tempo.Time.seconds(8.0) && rec.trim_start == tempo.Time.seconds(1.0)
+    assert send(mut c, "trim", r#"{"clip":"take","start":9,"end":1}"#) == "\"end\" has to be after \"start\"."
+    assert send(mut c, "trim", r#"{"clip":"take"}"#) == "The clip \"take\" plays from 0 to 10 s. Send \"start\" or \"end\", one of them, with the new time."
     assert send(mut c, "cut", r#"{"from":5,"to":4}"#) == "Send \"from\" and \"to\" in seconds of the timeline, \"to\" after \"from\", as {\"from\":4.2,\"to\":5.1}."
     assert send(mut c, "move", r#"{"clip":"take"}"#) == "Send \"start\" in seconds, \"track\" with the id of a track, or both."
     assert send(mut c, "move", r#"{"clip":"take","track":"none"}"#) == "There is no track \"none\". Send one of: main, \"new\" for one of its own, or leave \"track\" out."
