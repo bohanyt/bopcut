@@ -98,7 +98,7 @@ const ENDING = "The editor is closing: nothing was done. Start it, then send thi
 const ENDS_WITHIN = 5000;
 /** The fields of an operation that are seconds of the timeline, and may name a word that is said instead. */
 const TIMES = {
-	place: ["start"],
+	place: ["start", "end"],
 	move: ["start"],
 	split: ["at"],
 	trim: ["start", "end", "to"],
@@ -107,13 +107,15 @@ const TIMES = {
 	ramp: ["at"],
 	angle: ["at"],
 	note: ["start", "end"],
-	"text.title": ["start"],
-	"text.add": ["start"],
-	"text.template": ["start"],
+	"text.title": ["start", "end"],
+	"text.add": ["start", "end"],
+	"text.template": ["start", "end"],
 	"animation.zoom": ["from"],
-	"shapes.add": ["start"],
-	"shapes.emoji": ["start"],
+	"shapes.add": ["start", "end"],
+	"shapes.emoji": ["start", "end"],
 };
+/** Those that have a `duration` themselves: `end` in its place is worked out here, so a label stays until a clip ends. */
+const LASTS = new Set(["place", "text.title", "text.add", "text.template", "shapes.add", "shapes.emoji"]);
 /** What a message may need that is worked out by listening (hear.js) or by looking (measure.js). */
 const HEARS = new Set(["typing", "covered", "beats", "loud", "picture", "plate", "colors", "measured", "parts", "voiced", "character", ...MEASURES]);
 /** Messages of a page for each press of a key: nothing is measured for them. */
@@ -2148,7 +2150,15 @@ export class Agents {
 			if (!found.ok) return { do: op.do, [REFUSED]: `"${key}": ${found.why}` };
 			timed = { ...timed, [key]: found.got.at };
 		}
-		return timed;
+		const { end, ...rest } = timed;
+		if (!LASTS.has(String(op.do).replace(/^agent\./, "")) || end === undefined || end === null) return timed;
+		if (rest.duration !== undefined && rest.duration !== null) return { do: op.do, [REFUSED]: 'Send "duration" or "end", one of them.' };
+		if (rest.start === undefined || rest.start === null || rest.start === "") return { do: op.do, [REFUSED]: '"end" needs its "start" too, or send "duration".' };
+		const from = Number(rest.start);
+		if (!(Number(end) > from)) return { do: op.do, [REFUSED]: `"end" is when it is over on the timeline, after its "start" at ${from} s: ${JSON.stringify(end)} is not.` };
+		// Several files, one after the other, are over then together.
+		const each = (Number(end) - from) / (Array.isArray(rest.media) ? rest.media.length || 1 : 1);
+		return { ...rest, start: from, duration: Math.round(each * 1e6) / 1e6 };
 	}
 
 	/** The template of this name as it is kept, `{ template, folder }` with the folder of its files; `{ why }` for one that can't be used. */

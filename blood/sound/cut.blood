@@ -199,6 +199,9 @@ priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply
         // Both were sent, and the length decides: said, or it looks as if the other was not heard.
         if feature.has(ask, "every") && every != asked { v.text("note", "The length decided how many beats each clip plays. For ${std.f64.round(asked).to_i64()} of them send \"every\" without \"length\".") }
     }
+    // One that was left out keeps its length and plays at another time now.
+    let kept: Vec<str> = ["${x.clip} ${std.f64.round(start_on(b, x.clip).to_seconds() * 1000.0) / 1000.0}-${std.f64.round(end_on(b, x.clip).to_seconds() * 1000.0) / 1000.0}" for x in parts if x.kept]
+    if !kept.is_empty() { v.text("kept", std.text.join(kept, ", ")) }
     v.number("end", ends.to_seconds())
     if !off.is_empty() { v.json("off", list_json(off)) }
     let edits = settled(s, b.edits)

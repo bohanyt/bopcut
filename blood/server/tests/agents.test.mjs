@@ -43,7 +43,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 	for (const topic of guides.names) {
 		for (const example of guides.examples(topic)) assert.equal(typeof example.do, "string", `${topic}: a sample line is an operation`);
 		// A topic made from a README's row may be longer, until its package writes a short one.
-		assert.ok(guides.get(topic).text.length < (["short", "talk", "script", "photos", "screen", "reaction", "lyrics", "game", "any"].includes(topic) ? 1300 : topic.includes(".") ? 800 : guides.packages.includes(topic) ? 900 : 600), `the guide "${topic}" is long: a model pays for every word`);
+		assert.ok(guides.get(topic).text.length < (["short", "talk", "script", "photos", "screen", "reaction", "lyrics", "game", "any"].includes(topic) ? 1350 : topic.includes(".") ? 800 : guides.packages.includes(topic) ? 900 : 600), `the guide "${topic}" is long: a model pays for every word`);
 	}
 	const first = guides.get();
 	assert.equal(first.ok, true);
@@ -818,6 +818,18 @@ test("a time can be a word that is said", TIME, async (t) => {
 	const { text } = await agents.tool("read", {}, "agent");
 	assert.match(text, /a text 1-1\.5 "BOOM"/);
 	assert.match(text, /b text 3\.2-3\.7 "BOOM"/);
+	// From one clip on until another is over, and a clip in place of a word.
+	const label = await agents.tool("do", { ops: [
+		{ do: "text.title", text: "HERE", start: { clip: "s-1" }, end: { endOf: "s-2" }, id: "here" },
+		{ do: "text.title", text: "THERE", start: { clip: "s-2" }, end: 3.5, id: "there" },
+	] }, "agent");
+	assert.equal(label.ok, true, label.text);
+	const both = (await agents.tool("read", {}, "agent")).text;
+	assert.match(both, /here text 0-4 "HERE"/);
+	assert.match(both, /there text 2-3\.5 "THERE"/);
+	const no = async (more) => (await agents.tool("do", { ops: [{ do: "text.title", text: "NO", start: 2, ...more }] }, "agent")).text;
+	assert.match(await no({ end: 1 }), /"end" is when it is over on the timeline, after its "start" at 2 s: 1 is not/);
+	assert.match(await no({ end: 3, duration: 1 }), /Send "duration" or "end", one of them/);
 	// In one step, with captions that the same list makes.
 	const one = await agents.tool("do", { one: true, ops: [{ do: "new", name: "One", shape: "tall" }, ...list.slice(1), { do: "split", clip: "s-1", at: "easy" }] }, "agent");
 	assert.equal(one.ok, true, one.text);

@@ -527,6 +527,8 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
         .Text(.None)
     }
     let id = if part is .Some(one) { one.id.clone() } else { feature.text(ask, "id")? ?? "" }
+    // A list that is sent again after it went wrong half way would show everything twice.
+    if !id.is_empty() && s.clip(id) is .Some(there) { return feature.refuses("There is a clip \"${id}\" already, from ${sec(there.start)} to ${sec(there.end())} s. trim makes it longer or shorter, place.swap gives it another file. For one more send another \"id\".") }
     let c = project.Clip { id: id.clone(), content: move content, start, duration, trim_start: from }
     let shows_words = is_text(c)
     let is_only_heard = is_sound(c)
@@ -702,7 +704,7 @@ priv fn trim(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     // "to" is where it ends, as people say it.
     let last = if feature.has(ask, "end") { "end" } else { "to" }
     if feature.has(ask, "end") && feature.has(ask, "to") { return feature.refuses(one) }
-    if feature.has(ask, "start") && feature.has(ask, last) { return trim_both(ask, p, c, last, one) }
+    if feature.has(ask, "start") && feature.has(ask, last) { return trim_both(ask, p, c, last, one)? }
     if !feature.has(ask, "start") && !feature.has(ask, last) { return feature.refuses(one) }
     let ids = timeline.Ids.new("a")
     let how = how_of(ask, p)?
