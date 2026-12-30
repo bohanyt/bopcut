@@ -110,7 +110,7 @@ priv fn halves(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     if !stay.is_empty() { v.json("stay", "[${std.text.join([feature.quoted(id) for id in stay], ",")}]") }
     let notes = made.notes.clone()
     if !stay.is_empty() { notes.push("Those of \"stay\" show only a part of their picture and are as they were. Name them in \"clips\" for two halves too.") }
-    notes.push("After a cut, a trim or a move the faces follow. A clip that comes in later gets its face when you send this again. Captions fit between the halves: text.style with \"y\":0.")
+    notes.push("After a cut, a trim or a move the faces follow. A clip that comes in later gets its face when you send this again. Captions with \"y\":0 are between the halves.")
     put_notes(mut v, notes)
     animation.step(ask, p, "Game and face", move edits, v)?
 }

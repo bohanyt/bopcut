@@ -72,7 +72,7 @@ test "times are seconds of the file: a clip that starts later in it, or plays fa
         project.Edit.set_clip("s", "take", .TrimStart(tempo.Time.seconds(30.0))), project.Edit.set_clip("s", "take", .TrimEnd(tempo.Time.seconds(10.0))),
         project.Edit.set_clip("s", "take", .Retime(.Some(project.Retime { rate: 2.0 }))),
     ])
-    assert send_with(mut c, "caption", r#"{"clip":"take"}"#, r#"[["before",29,29.5],["fast",32,34],["talk",34,35]]"#) == r#"ok {"captions":1,"track":"Captions","style":"Bold","from":1,"to":2.5,"notHeard":1}"#
+    assert send_with(mut c, "caption", r#"{"clip":"take"}"#, r#"[["before",29,29.5],["fast",32,34],["talk",34,35]]"#) == r#"ok {"captions":1,"track":"Captions","style":"Bold","from":1,"to":2.5,"wordsNotInTheCut":1}"#
     assert texts(c.project) == "1-2.5 fast talk" && times(c.project, "cap-1") == "fast 0-1, talk 1-1.5"
     assert send_with(mut c, "caption", r#"{"clip":"take","replace":true}"#, r#"[["never",1,2]]"#) == "None of these words are heard: \"take\" plays 30 to 50 s of its file. Send the times in seconds of the file."
 }
@@ -294,7 +294,7 @@ test "a word that is only half heard has no caption, and the answer names it" {
     // It plays up to second 5.7 of its file.
     assert act(mut c, [project.Edit.set_clip("s", "take", .Duration(tempo.Time.seconds(5.7)))])
     let said = send_with(mut c, "caption", r#"{"clip":"take"}"#, r#"[["is",5.2,5.6],["easy",5.6,6],["then",6,6.4]]"#)
-    assert said.contains(r#""notHeard":2"#) && said.contains(r#""cutOff":"easy""#)
+    assert said.contains(r#""wordsNotInTheCut":2"#) && said.contains(r#""cutOff":"easy""#)
 }
 
 test "when a word is said, for a time that is sent as a word" {

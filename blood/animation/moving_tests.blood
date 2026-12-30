@@ -306,7 +306,7 @@ test "a zoom on one clip for a while: about its own middle, in its place, and th
     let _ = send(mut c, "set", r#"{"clip":"box","set":"scale","value":0.5}"#)
     let _ = send(mut c, "set", r#"{"clip":"dot","set":"y","value":480}"#)
     let .Some(before) = picture.frame_at(c.project, "s", seconds(3.0), picture.Media {}) else { return assert false }
-    assert send(mut c, "zoom", r#"{"clip":"dot","from":2,"seconds":2,"amount":150,"ease":0.5}"#) == r#"ok {"clip":"dot"}"#
+    assert send(mut c, "zoom", r#"{"clip":"dot","from":2,"seconds":2,"amount":150,"ease":0.5}"#) == r#"ok {"clip":"dot","at":"2-4"}"#
     // "dot" starts at 1 s.
     assert near(closer(c, "dot", 0.5), 100.0) && near(closer(c, "dot", 1.0), 100.0) && near(closer(c, "dot", 1.25), 125.0) && near(closer(c, "dot", 1.5), 150.0) && near(closer(c, "dot", 2.9), 150.0) && near(closer(c, "dot", 3.0), 100.0)
     assert at(c, "dot", "effects.zoom.centerX", 0.0) == 50.0 && at(c, "dot", "effects.zoom.centerY", 0.0) == 50.0

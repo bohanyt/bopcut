@@ -14,7 +14,7 @@ test "words said inside a compound clip are captioned where they are heard, and 
     let c = boxed()
     // "Halo" is before the part that plays, "Jauh." after it.
     let said = send(mut c, "caption", "{\"clip\":\"box\",${TWO_VOICES}}")
-    assert said.starts_with(r#"ok {"captions":2,"#) && said.contains(r#""notHeard":2"#)
+    assert said.starts_with(r#"ok {"captions":2,"#) && said.contains(r#""wordsNotInTheCut":2"#)
     assert texts(c.project) == "10.2-11.4 semua, apa? | 12.5-13.3 Baik."
     assert c.project.scenes[0].clip("cap-1") is .Some(first) && first.links.caption_of == Option.Some("box")
     // The words the model was unsure of are found through the clip.

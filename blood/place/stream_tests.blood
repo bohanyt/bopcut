@@ -29,7 +29,7 @@ test "the clips of a stream get the game above and the face of the same moment b
     let c = alone()
     let before = project.save(c.project)
     let said = send(mut c, "halves", STREAM)
-    assert said.contains(r#""clips":["clip","next"],"faces":["clip-face","next-face"]"#) && said.contains("Captions fit between")
+    assert said.contains(r#""clips":["clip","next"],"faces":["clip-face","next-face"]"#) && said.contains("are between the halves")
     for (id, face) in [("clip", "clip-face"), ("next", "next-face")] {
         let (one, other) = (clip(c, id), clip(c, face))
         assert half_at(c, id) == .Top && half_at(c, face) == .Bottom

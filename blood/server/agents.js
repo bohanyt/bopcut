@@ -2264,7 +2264,7 @@ export class Agents {
 			// No caption has it: the words of all recordings, which are many, are sent only then.
 			if (!found.ok) found = seat.message("text.when", this.#given(seat, project, "text.when", ask).fields ?? ask);
 			if (!found.ok) return { do: op.do, [REFUSED]: `"${key}": ${found.why}` };
-			timed = { ...timed, [key]: found.got.at };
+			timed = { ...timed, [key]: found.got.at, [NOTES]: [...(timed[NOTES] ?? []), `"${key}" is ${found.got.at} s.`] };
 		}
 		const { end, ...rest } = timed;
 		if (!LASTS.has(String(op.do).replace(/^agent\./, "")) || end === undefined || end === null) return timed;

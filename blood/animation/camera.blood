@@ -192,6 +192,7 @@ priv fn zoom_for_a_while(ask: std.json.DocNode, p: project.Project, s: project.S
     let edits: Vec<project.Edit> = []
     let grid = p.settings.fps.grid()
     let v = feature.Values.new()
+    let time = ""
     // After a cut the moment often lies in another piece of the same recording. It is zoomed there then.
     if ids.len() == 1 && feature.has(ask, "from") && !off {
         if other_piece(s, ids[0], grid.nearest(from)) is .Some(piece) {
@@ -209,6 +210,7 @@ priv fn zoom_for_a_while(ask: std.json.DocNode, p: project.Project, s: project.S
         if first >= old.end() || last <= old.start { fail stop(not_then(s, old, first)) }
         let start = first.sub(old.start).max(tempo.Time.ZERO)
         let end = last.sub(old.start).min(old.duration)
+        time = "${sec(old.start.add(start))}-${sec(old.start.add(end))}"
         let new = old.to_owned()
         let gone: Vec<str> = [e.id.clone() for e in old.effects if e.kind == "zoom" && overlaps(old, e.id, start, end)]
         for effect in gone { if new.effects.find_index({ e => e.id == effect }) is .Some(i) { remove_effect(mut new, i) } }
@@ -242,6 +244,7 @@ priv fn zoom_for_a_while(ask: std.json.DocNode, p: project.Project, s: project.S
         add_changes(mut edits, s.id, old, new)
     }
     put_clips(mut v, ids)
+    if ids.len() == 1 && !off { v.text("at", time) }
     step(ask, p, "Zoom", move edits, v)?
 }
 
