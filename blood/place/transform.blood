@@ -46,10 +46,8 @@ priv fn set_place(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     }
     let new = seated(w, goals)?
     if animation.number_in(ask, "opacity", 0.0, 1.0)? is .Some(shown) {
-        for c in mut new {
-            if c.animations.any({ a => a.path == "opacity" }) { fail animation.stop("\"${c.id}\" has keyframes for \"opacity\". Send animation.set for one of them, or animation.clear with \"set\":\"opacity\" first.") }
-            c.params.set("opacity", .Number(shown))
-        }
+        for c in new { if c.animations.any({ a => a.path == "opacity" }) { fail animation.stop("\"${c.id}\" has keyframes for \"opacity\". Send animation.set for one of them, or animation.clear with \"set\":\"opacity\" first.") } }
+        for i in 0..new.len() { new[i].params.set("opacity", .Number(shown)) }
     }
     placed_step(ask, p, w, "Place clips", new, feature.Values.new())?
 }
