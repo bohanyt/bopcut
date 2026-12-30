@@ -153,10 +153,11 @@ export function panelIn(box, surface, act) {
 	};
 
 	// Let go outside the window, or back where it began: a browser says nothing of a value that ends as it was.
-	window.addEventListener("pointerup", () => {
+	const settleDragged = () => {
 		const now = held;
 		if (now && !now.typed) setTimeout(() => held && held.key === now.key && settle(held.key, held.text));
-	});
+	};
+	window.addEventListener("pointerup", settleDragged);
 	// Taken away by the system, or by the panel that is scrolled: as if it had not been touched.
 	window.addEventListener("pointercancel", () => {
 		if (!held || held.typed) return;
@@ -218,7 +219,11 @@ export function panelIn(box, surface, act) {
 	// The list of a choice swallows the end of its press. A field that is left changes while a button is still pressed.
 	box.addEventListener("change", ({ target }) => target.localName === "select" && letGo(0));
 	// The end of a press outside of the window, or in a dialog of the system, is told to nobody.
-	window.addEventListener("pointermove", ({ buttons }) => !buttons && !letsGo && letGo(0), true);
+	window.addEventListener("pointermove", ({ buttons }) => {
+		if (buttons || !isHeld || letsGo) return;
+		settleDragged();
+		letGo(0);
+	}, true);
 
 	function show(feature, parts) {
 		const next = JSON.stringify([feature, parts.map(shapeOf)]);

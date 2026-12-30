@@ -87,6 +87,10 @@ test "over a cut the wave goes on with the piece before it" {
     p.scenes[0].tracks.audio[0].clips.push(right)
     p.scenes[0].tracks.overlay[0].clips[0].links.caption_of = .Some("right")
     assert levels_at(p, 1.0) == "1000,960,920"
+    // What played before is another sound: nothing of it is in this wave.
+    p.scenes[0].tracks.audio[0].clips[0].content = .Sound("intro")
+    p.data.set("${LEVELS}intro", .Text(FILE.clone()))
+    assert levels_at(p, 1.0) == "1000,0,0"
 }
 
 test "the sound taken out of a video still moves the wave of that video" {

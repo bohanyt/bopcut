@@ -68,12 +68,13 @@ priv fn wave_now(p: project.Project, s: project.Scene, media: Media, c: project.
         if s.track_at(at.track) is .Some(other) && other.clips.get_view(at.index) is .Some(sound) { playing = heard_now(p, s, other, sound, media); row_at = at.track }
     }
     let row = s.track_at(row_at) ?? return ""
+    let file = wave_file(owner)
     let out: Vec<str> = []
     for i in 0..(count + 1) / 2 {
         let then = now - i.to_f64() * LATER
         if then < playing.from {
-            // The piece before a cut, on the same track.
-            let before = row.clips.find_index({ x => x.start.ticks.to_f64() <= then && then < x.end().ticks.to_f64() })
+            // The piece before a cut: of the same recording, on the same track.
+            let before = row.clips.find_index({ x => x.start.ticks.to_f64() <= then && then < x.end().ticks.to_f64() && wave_file(x) == file })
             playing = if before is .Some(k) { heard_now(p, s, row, row.clips.view_of()[k], media) } else { HeardNow { from: -1e18, to: -1e18 } }
         }
         out.push("${std.f64.round(playing.level_at(then) * 1000.0).to_i64()}")

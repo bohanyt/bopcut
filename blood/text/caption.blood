@@ -244,15 +244,15 @@ priv const LEAST_LINE: f64 = 3.4
 priv fn line_size(cues: Vec<Cue>, look: project.Params, frame: project.Size) -> f64 {
     let size = look.number("fontSize") ?? 5.0
     for cue in cues {
-        if !in_two_rows(cue.text, look, frame, LEAST_LINE) { continue }
-        while size > LEAST_LINE && !in_two_rows(cue.text, look, frame, size) { size = std.f64.max(LEAST_LINE, size - 0.2) }
+        if !in_two_rows(cue, look, frame, LEAST_LINE) { continue }
+        while size > LEAST_LINE && !in_two_rows(cue, look, frame, size) { size = std.f64.max(LEAST_LINE, size - 0.2) }
     }
     std.f64.round(size * 10.0) / 10.0
 }
 
-priv fn in_two_rows(line: str, look: project.Params, frame: project.Size, size: f64) -> bool {
-    let c = project.Clip { id: "line", content: .Text(.None), params: look.clone() }
-    c.params.set("content", .Text(line.clone()))
+priv fn in_two_rows(line: Cue, look: project.Params, frame: project.Size, size: f64) -> bool {
+    let c = project.Clip { id: "line", content: .Text(.Some(caption_of(line.words))), params: look.clone() }
+    c.params.set("content", .Text(line.text.clone()))
     c.params.set("fontSize", .Number(size))
     c.params.set("lineHeight", .Number(1.0))
     c.params.set("transform.scaleY", .Number(1.0))
