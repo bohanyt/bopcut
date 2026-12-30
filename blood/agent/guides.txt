@@ -170,10 +170,10 @@ One photo and words: a birthday, an opening, a sale. One list, with your names, 
 == join
 Several videos as one: a soft cut between them, a name on each, equally loud, over a song. One list, with your names:
 1. {"do":"new","name":"Trip","shape":"wide"} and media.add for each file. "tall" when most of them stand upright.
-2. In their order, each whole: {"do":"place","media":["one","two","three"],"id":"v"} The clips are v-1, v-2, v-3. No "fill": one of another shape shows whole, with itself blurred beside it: {"do":"scenes.background","blur":30}
+2. In their order, each whole: {"do":"place","media":["one","two","three"],"id":"v"} The clips are v-1, v-2, v-3. Beside it "duration":3 takes 3 s of each, "muted":true leaves their sound out. No "fill": one of another shape shows whole, with itself blurred beside it: {"do":"scenes.background","blur":30}
 3. At every cut: {"do":"looks.transition","all":true,"kind":"crossfade","seconds":0.6}
-4. A small name in the lower left when each begins: {"do":"text.title","text":["Leaving","Lunch","The beach"],"start":[{"clip":"v-1","plus":0.6},{"clip":"v-2","plus":0.6},{"clip":"v-3","plus":0.6}],"duration":3,"size":5,"align":"left","x":-860,"y":430,"in":"fade","out":"fade"}
-5. As loud as each other: {"do":"sound.normalize","clips":["v-1","v-2","v-3"]}
+4. A small name in the lower left when each begins, in a tall one at "x":-460: {"do":"text.title","text":["Leaving","Lunch","The beach"],"start":[{"clip":"v-1","plus":0.6},{"clip":"v-2","plus":0.6},{"clip":"v-3","plus":0.6}],"duration":3,"size":5,"align":"left","x":-860,"y":430,"in":"fade","out":"fade"}
+5. As loud as each other, when they are heard: {"do":"sound.normalize","clips":["v-1","v-2","v-3"]}
 6. {"do":"place","media":"song","id":"song","end":{"endOf":"v-3"}} {"do":"sound.set","clip":"song","volume":-24,"fadeOut":2}
 7. check. Too long? {"do":"trim","clip":"v-2","end":{"clip":"v-2","plus":5}} keeps 5 s of one, and what follows comes along.
 == quiz

@@ -401,6 +401,12 @@ for (const [topic, title, names, has] of [
 	if (topic === "join") {
 		// The song is shorter than the videos: it plays as far as it goes, and the answer says how it goes on.
 		assert.match(text, /song audio 0-180 of song/);
+		const quiet = await agents.tool("do", { ops: [{ do: "sound.set", clip: "v-1", mute: true }, { do: "place", media: "one", duration: 2, insert: true, mute: true, id: "still" }] });
+		assert.equal(quiet.ok, true, quiet.text);
+		assert.doesNotMatch(quiet.text, /Not used/);
+		const { text: after } = await agents.tool("read");
+		assert.match(after, /v-1 video [^|]* muted/);
+		assert.match(after, /still video [^|]* muted/);
 		assert.match(got.text, /The file is over at 180 s, not at 10800\. .*\{"do":"place","media":"song","start":180,"end":10800\}/);
 	}
 	if (topic === "catalog") {

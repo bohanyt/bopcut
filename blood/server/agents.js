@@ -156,6 +156,11 @@ const OF_SOUND = ["volume", "louder", "fadeIn", "fadeOut"];
 const JUST_PLACED = "\u0001placed";
 /** `place` with how loud the clip is does both; what it doesn't read is said, so that nobody takes it for done. */
 function withSound(op) {
+	// The word most say for it.
+	if (typeof op?.mute === "boolean" && op.muted === undefined && ["place", "agent.place", "sound.set"].includes(op.do)) {
+		const { mute, ...rest } = op;
+		return withSound({ ...rest, muted: mute });
+	}
 	if (op?.do !== "place" && op?.do !== "agent.place") return [op];
 	// The parts of a loop get their ids there, so it reads these itself.
 	const isLoop = op.loop === true;
