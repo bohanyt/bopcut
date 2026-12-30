@@ -295,7 +295,8 @@ export function loadGuides(folder = fileURLToPath(new URL("../", import.meta.url
 		.filter((entry) => entry.isDirectory())
 		.map((entry) => entry.name)
 		.sort((a, b) => (b === FIRST) - (a === FIRST) || a.localeCompare(b));
-	const features = packages.filter((name) => existsSync(`${at}/${name}/messages.blood`));
+	// The editor that people get has no `.blood` files: there the guides say which packages it is made of.
+	const features = packages.filter((name) => existsSync(`${at}/${name}/messages.blood`) || existsSync(`${at}/${name}/guides.txt`));
 	for (const name of packages) {
 		const file = `${at}/${name}/guides.txt`;
 		const pack = name === FIRST ? "" : name;

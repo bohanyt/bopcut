@@ -119,6 +119,15 @@ try {
 	console.log(`packages: ${JSON.stringify(packages)}`);
 	assert.ok(packages.mediabunny && packages.three && Object.values(packages).every(Boolean));
 
+	// The whole jobs that the first guide names are all there: the packed editor lacked three once.
+	const guide = async (topic) => (await (await fetch(`${at}/agent/guide/${topic}`)).json()).text;
+	const jobs = [...(await (await fetch(`${at}/agent`)).json()).text.matchAll(/^([a-z]+): /gm)].map(([, name]) => name);
+	assert.ok(jobs.length > 15, jobs.join());
+	for (const name of jobs) assert.ok((await guide(name)).length > 400, `the guide "${name}" is ${(await guide(name)).length} characters`);
+	assert.match(await guide("vlog"), /story\.make/);
+	assert.match(await guide("short"), /text\.caption/);
+	console.log(`guides: ${jobs.join(", ")}`);
+
 	// What an agent does is seen in the open page.
 	console.log(await agent("do", { project, ops: [{ do: "text.title", text: "From the agent", start: 0, duration: 3 }] }));
 	await page.waitForFunction(() => window.editor.projectText().includes("From the agent"), null, { timeout: 10000 });

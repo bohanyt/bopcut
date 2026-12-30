@@ -4,7 +4,7 @@
 // The processes that run.js starts take the module that ships (SHIP_WASM).
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { request } from "node:http";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -33,6 +33,21 @@ async function start(t, options = {}) {
 const TAKE = { do: "place", media: "recording", duration: 20, from: 95, length: 3600, id: "take" };
 /** What `check` says of it: nobody brought the file. */
 const unbrought = (clips) => `Worth a look before an export:\nThe file "recording" is missing: ${clips} at 0 s. Bring the file back, or take its clips away with delete.`;
+
+test("the guides are the same in the editor that people get, which has no source files", async (t) => {
+	const root = await tempRoot(t);
+	const from = fileURLToPath(new URL("../../", import.meta.url));
+	for (const { name } of readdirSync(from, { withFileTypes: true }).filter((entry) => entry.isDirectory())) {
+		for (const file of ["guides.txt", "README.md"]) {
+			if (!existsSync(`${from}/${name}/${file}`) || !existsSync(`${from}/${name}/guides.txt`)) continue;
+			mkdirSync(`${root}/${name}`, { recursive: true });
+			copyFileSync(`${from}/${name}/${file}`, `${root}/${name}/${file}`);
+		}
+	}
+	const [here, there] = [loadGuides(), loadGuides(root)];
+	for (const topic of here.names) if (!topic.startsWith("example.")) assert.equal(there.get(topic).text, here.get(topic).text, topic);
+	for (const [topic, text] of there.topics) assert.ok(text.trim(), `the guide "${topic}" is empty`);
+});
 
 test("the guides: every operation has a topic, every sample line is an operation, and all are short", () => {
 	const guides = loadGuides();
