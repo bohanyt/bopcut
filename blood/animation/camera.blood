@@ -141,9 +141,9 @@ priv fn zoom(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             for x in sent { new.params.set(x.0, .Number(x.1)) }
         } else {
             need_shown(old)?
-            let found = new.effects.find_index({ e => e.kind == "zoom" })
+            let found = new.effects.find_index({ e => is_zoom(e) })
             if off {
-                while new.effects.find_index({ e => e.kind == "zoom" }) is .Some(i) { remove_effect(mut new, i) }
+                while new.effects.find_index({ e => is_zoom(e) }) is .Some(i) { remove_effect(mut new, i) }
             } else {
                 // One that came and went holds its size from now on.
                 if found is .Some(i) && feature.has(ask, "amount") {
@@ -162,6 +162,9 @@ priv fn zoom(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     put_clips(mut v, ids)
     step(ask, p, "Zoom", move edits, v)?
 }
+
+/// A zoom, but not the one that jumps on the beats of a song (`sound.pulse`): that one lies beside it.
+priv fn is_zoom(e: project.Effect) -> bool { e.kind == "zoom" && e.params.flag("pulse") != Option.Some(true) }
 
 /// An id for a new effect of the clip. It says whose it is, so the same message gives the same one everywhere.
 pub fn new_effect_id(c: project.Clip, kind: str) -> str {
@@ -212,13 +215,13 @@ priv fn zoom_for_a_while(ask: std.json.DocNode, p: project.Project, s: project.S
         let end = last.sub(old.start).min(old.duration)
         time = "${sec(old.start.add(start))}-${sec(old.start.add(end))}"
         let new = old.to_owned()
-        let gone: Vec<str> = [e.id.clone() for e in old.effects if e.kind == "zoom" && overlaps(old, e.id, start, end)]
+        let gone: Vec<str> = [e.id.clone() for e in old.effects if is_zoom(e) && overlaps(old, e.id, start, end)]
         for effect in gone { if new.effects.find_index({ e => e.id == effect }) is .Some(i) { remove_effect(mut new, i) } }
         if !off {
             let e = project.Effect { id: new_effect_id(new, "zoom"), kind: "zoom" }
             picture.each_setting(.Effect, "zoom") { x => e.params.set(x.key, x.rest.clone()) }
             // One that gets slow keeps where it goes and how close.
-            if (flag_in(ask, "slow")? ?? false) && old.effects.find_index({ e => e.kind == "zoom" }) is .Some(was) {
+            if (flag_in(ask, "slow")? ?? false) && old.effects.find_index({ e => is_zoom(e) }) is .Some(was) {
                 for key in ["amount", "centerX", "centerY"] { if old.effects[was].params.number(key) is .Some(x) { e.params.set(key, .Number(x)) } }
             }
             for x in sent { e.params.set(x.0, .Number(x.1)) }

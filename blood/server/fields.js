@@ -151,6 +151,7 @@ export const FIELDS = {
 	"sound.order": "by clip clips media order over person ripple scene track",
 	"sound.panel": "at clips dry finding lang media over person place recorder scene tracks",
 	"sound.press": "at clips dry finding key lang media over person scene tools track",
+	"sound.pulse": "amount by clip clips every from off over person ripple scene to",
 	"sound.read": "clip clips over person scene",
 	"sound.recording": "by clip media number over person ripple scene",
 	"sound.separate": "by clip end lang media number over part parts person ripple scene start stop",

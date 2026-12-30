@@ -13,12 +13,13 @@ countdown: a top 5, a timer
 before: and after
 quote: words over a calm picture
 green: off a green screen
-shorts: several of one recording
+shorts: several of one
 versions: other shapes and lengths
 reaction: to a film
-photos: to a song, a recap
+photos: to a song
+beat: photos that jump to a song
 steps: cooking, a craft
-fix: dark, noisy or turned
+fix: dark, noisy, turned
 censor: a plate, a bad word
 join: one after another
 translate: into another language
@@ -27,7 +28,7 @@ lyrics: words of a song
 quiz: a question, the answer
 chat: a story in messages
 screen: a tutorial
-game: a stream with your face
+game: with your face
 replay: a goal again, slowly
 notice: only words
 invite: a photo with words
@@ -302,6 +303,16 @@ A film above and you below, both recorded at once. In this order, with your name
 7. Closer to your face: {"do":"animation.zoom","clip":"me-1","from":{"endOf":"film-1"},"seconds":3,"amount":140}
 8. {"do":"text.title","text":"MY REACTION","start":0,"duration":2}
 9. check.
+== beat
+A beat edit, "jedag jedug": pictures that change on a song's beats and jump on each. One list, with your names:
+1. {"do":"new","name":"Trip","shape":"tall"} and media.add for each file.
+2. {"do":"place","media":"song","duration":12,"id":"song"} {"do":"sound.beats","clip":"song"}
+3. All in a row, so many that each shows 1 to 2 s. Too few? Name them again, in another order: {"do":"place","media":["photo-1","photo-2","photo-3","photo-4","photo-2","photo-1","photo-4","photo-3"],"duration":1.5,"fill":true,"muted":true,"id":"p"}
+4. Cuts on the beat, 12 s in all: {"do":"sound.cut_to_beats","clips":["p"],"length":12}
+5. The jump on every beat: {"do":"sound.pulse","clips":["p"],"amount":115} "every":2 is calmer.
+6. A short flash at every cut: {"do":"looks.transition","all":true,"kind":"flash","seconds":0.2}
+7. {"do":"text.title","text":"BALI 2026","start":0,"duration":2} {"do":"sound.set","clip":"song","fadeOut":1}
+8. check. Videos go the same way: place them one by one, with "from" at their best second.
 == photos
 Photos and videos to a song. In this order, your names and times:
 1. {"do":"new","name":"Trip","shape":"tall"} (or wide) and media.add for each file.

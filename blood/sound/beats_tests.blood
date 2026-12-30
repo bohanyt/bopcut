@@ -70,6 +70,47 @@ test "a time snaps to the nearest beat or word" {
     assert send(mut c, "snap", r#"{"at":0.2,"to":"grid"}"#) == "\"to\" is what to snap to: beats, words, clips or notes. \"grid\" is none of them."
 }
 
+/// The zoom on the beats of a clip as "seconds:percent".
+priv fn pulses(c: project.Client, id: str) -> str {
+    let clip = c.project.scenes[0].clip(id) ?? return "no such clip"
+    let e = clip.effects.find_index({ x => is_pulse(x) }) ?? return "none"
+    let path = "effects.${clip.effects[e].id}.params.amount"
+    for a in clip.animations {
+        if a.path != path { continue }
+        let .One(channel) = a.channels else { return "lanes" }
+        return std.text.join(["${sec(k.time)}:${num(k.value.number() ?? 0.0)}" for k in channel.keys], " ")
+    }
+    "no keys"
+}
+
+test "the picture jumps closer on the beats and falls back" {
+    let c = over_song([picture_from("a", 0.0, 1.0), picture_from("b", 1.0, 2.0), picture_from("c", 3.0, 5.0)], 0.0, 4.0)
+    let before = project.save(c.project)
+    assert send(mut c, "pulse", r#"{"clips":["a","b"],"amount":120}"#) == r#"ok {"clips":2,"beats":6}"#
+    assert pulses(c, "a") == "0:100 0.267:120 0.567:100 0.767:120 1:100"
+    assert pulses(c, "b") == "0:100 0.267:120 0.567:100 0.767:120 1.067:100 1.267:120 1.567:100 1.767:120 2:100"
+    assert pulses(c, "c") == "none"
+    // Again: it takes the place of the one before. From the first bar at 1.267 s on, a bar is four beats.
+    assert send(mut c, "pulse", r#"{"every":4}"#) == r#"ok {"clips":3,"beats":2,"none_in":["a"]}"#
+    assert pulses(c, "a") == "none" && pulses(c, "b") == "0:100 0.267:112 0.567:100" && pulses(c, "c") == "0:100 0.267:112 0.567:100"
+    assert send(mut c, "pulse", r#"{"every":4}"#) == SAME
+    assert send(mut c, "pulse", r#"{"clip":"b","from":2,"to":2.5}"#) == r#"ok {"clip":"b","beats":1}"# && pulses(c, "b") == "0:100 1.267:112 1.567:100"
+    // A zoom that somebody makes beside it leaves it alone.
+    let doc = std.json.Doc.parse(r#"{"clip":"b","slow":true,"amount":130}"#)?
+    let reply = animation.call("zoom", doc.root(), "", c.project)
+    match move reply {
+        .Does { label, edits, .. } => { let _ = try c.run(label, move edits, .Strict) },
+        _ => {}
+    }
+    assert pulses(c, "b") == "0:100 1.267:112 1.567:100" && c.project.scenes[0].tracks.main.clips[1].effects.len() == 2
+    let _ = try c.undo(.Strict)
+    assert send(mut c, "pulse", r#"{"off":true}"#) == r#"ok {"clips":3}"#
+    assert project.save(c.project) == before
+    assert send(mut c, "pulse", r#"{"clips":["song"]}"#).starts_with("\"song\" has no picture that could jump.")
+    assert send(mut c, "pulse", r#"{"clips":["c"],"from":4.5}"#).starts_with("No beat that counts plays during these clips.")
+    assert send(mut c, "pulse", r#"{"every":1.5}"#).starts_with("\"every\" is on which beats it jumps")
+}
+
 priv fn three() -> Vec<project.Clip> { [picture_from("a", 0.0, 5.0), picture_from("b", 5.0, 5.0), picture_from("c", 10.0, 5.0)] }
 
 /// The main track after cutting to the beats.

@@ -1,0 +1,89 @@
+/// `sound.pulse`: the picture jumps closer on the beats of a song and falls back until the next one.
+namespace sound
+
+/// A zoom with this setting is one of these. Zooms that somebody makes otherwise lie beside it, and leave it alone.
+priv const PULSES: str = "pulse"
+
+/// It is back this many seconds after the beat, or a frame before the next one that counts.
+priv const FALL: f64 = 0.3
+
+pub fn is_pulse(e: project.Effect) -> bool { e.kind == "zoom" && e.params.flag(PULSES) == Option.Some(true) }
+
+priv fn pulse(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let off = field_flag(ask, "off")? ?? false
+    let amount = number_from(ask, "amount", 101.0, 200.0, " percent")? ?? 112.0
+    let every = field_number(ask, "every")? ?? 1.0
+    if !(every >= 1.0 && every <= 32.0) || every != std.f64.round(every) { fail no("\"every\" is on which beats it jumps: 1 for each, 2 for every second one, 4 for a bar, up to 32.") }
+    let from = number_from(ask, "from", 0.0, 1000000.0, " seconds")? ?? 0.0
+    let to = number_from(ask, "to", 0.0, 1000000.0, " seconds")? ?? 1000000.0
+    if to <= from { fail no("\"to\" is a time of the timeline after \"from\", in seconds.") }
+    let ids = field_texts(ask, "clips")?
+    if ids.is_empty() { ids = field_texts(ask, "clip")? }
+    if ids.is_empty() || (ids.len() == 1 && ids[0] == "all") { ids = [c.id.clone() for c in s.tracks.main.clips if animation.is_shown(c) && !is_locked(s, c.id)] }
+    if ids.is_empty() { fail no("The main track has no picture yet. Place the clips first, or name some of another track as \"clips\".") }
+    for id in ids {
+        let c = s.clip(id) ?? fail no("There is no clip \"${id}\". agent.read lists the clips.")
+        if !animation.is_shown(c) { fail no("\"${id}\" has no picture that could jump. Send the videos or photos over the song, as {\"clips\":[\"a1\",\"a2\"]}.") }
+        if is_locked(s, id) { fail no("The clip \"${id}\" is locked, and only a person unlocks it. Leave it out.") }
+    }
+    let how = how_of(ask, p)?
+    let grid = how.fps.grid()
+    let step = every.to_i64()
+    let marks: Vec<Mark> = if off { [] } else { rhythm(p, s, how, []).marks }
+    if !off && marks.is_empty() { fail no("No song here has beats. Send sound.beats with the song's clip first.") }
+    let first = tempo.Time.seconds(from)
+    let last = tempo.Time.seconds(to)
+    let times: Vec<tempo.Time> = [m.time for m in marks if m.count % step == 0 && m.time >= first && m.time < last]
+    let edits: Vec<project.Edit> = []
+    let on: u64 = 0
+    let still: Vec<str> = []
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        let new = old.to_owned()
+        while new.effects.find_index({ e => is_pulse(e) }) is .Some(i) { animation.remove_effect(mut new, i) }
+        // One in the last frames of a clip would be a flicker.
+        let here: Vec<tempo.Time> = [t for t in times if t >= old.start && t.add(grid.frame().times(3)) < old.end()]
+        if !here.is_empty() {
+            on += here.len()
+            put_pulse(mut new, here, amount, grid)
+        } else if !off { still.push(id.clone()) }
+        animation.add_changes(mut edits, s.id, old, new)
+    }
+    if !off && on == 0 { fail no("No beat that counts plays during these clips. sound.beats with the song's clip says when they are.") }
+    let v = feature.Values.new()
+    if ids.len() == 1 { v.text("clip", ids[0]) } else { v.count("clips", ids.len()) }
+    if !off { v.count("beats", on) }
+    if !still.is_empty() { v.json("none_in", list_json(still)) }
+    answer(ask, p, if off { "Take the pulse away" } else { "Zoom on the beats" }, move edits, v)?
+}
+
+/// A zoom of its own on the clip, which jumps to `amount` percent at each of `times`, those of the timeline.
+priv fn put_pulse(mut c: project.Clip, times: Vec<tempo.Time>, amount: f64, grid: tempo.Grid) {
+    let e = project.Effect { id: animation.new_effect_id(c, PULSES), kind: "zoom" }
+    picture.each_setting(.Effect, "zoom") { x => e.params.set(x.key, x.rest.clone()) }
+    e.params.set("amount", .Number(amount))
+    // The keyframes say when, so the effect itself takes no time.
+    e.params.set("ease", .Number(0.0))
+    e.params.set(PULSES, .Flag(true))
+    let path = "effects.${e.id}.params.amount"
+    let channel = project.Channel {}
+    let falls: animation.Ease = .Curve { x1: 0.2, y1: 0.7, x2: 0.4, y2: 1.0 }
+    if times[0] > c.start { channel.keys.push(pulse_key(c.id, tempo.Time.ZERO, 100.0)) }
+    for i in 0..times.len() {
+        let start = times[i].sub(c.start)
+        let end = grid.nearest(start.add(tempo.Time.seconds(FALL))).min(c.duration)
+        if i + 1 < times.len() { end = end.min(times[i + 1].sub(c.start).sub(grid.frame())) }
+        end = end.max(start.add(tempo.Time.TICK))
+        channel.keys.push(pulse_key(c.id, start, amount))
+        channel.keys.push(pulse_key(c.id, end, 100.0))
+        animation.shape(mut channel.keys, channel.keys.len() - 2, falls, "")
+    }
+    c.effects.push(e)
+    c.animations.push(project.Animation { path, channels: .One(channel) })
+}
+
+/// It stays until the next one.
+priv fn pulse_key(clip: str, time: tempo.Time, x: f64) -> project.Keyframe {
+    project.Keyframe { id: "${clip}:pulse:${time.ticks}", time, value: .Number(x), segment: .Some("step"), tangent: .Some("flat") }
+}

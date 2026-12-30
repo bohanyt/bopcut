@@ -52,6 +52,10 @@ You know them better? "at" is every beat in seconds of the song's file, "bar" th
 Each of the clips then plays "every" beats, one after the other, so that all cuts are on the beat. It gets shorter or longer for that. "length":30 in place of "every" picks how many beats, so that all together play 30 seconds: the last one ends there, on a beat or not. Place the clips on main first, one per piece. The song needs its beats: sound.beats.
 {"do":"sound.cut_to_beats","clips":["take","a2","a3"],"every":4,"ripple":true}
 "every": 1 to 32, 4 is a bar. "ripple":true moves what comes after along. Without "clips" it is all of the main track; with one, that one ends on a beat. One to stay as long as it is, as a video of 5 s between photos: leave it out of "clips".
+== sound.pulse
+The picture jumps closer on every beat and falls back, as in a "jedag jedug" video. After sound.beats and sound.cut_to_beats: it stays where the beats are now.
+{"do":"sound.pulse","clips":["take","a2"],"amount":115}
+Without "clips" all pictures of the main track. "amount" is 101 to 200 percent (112). "every":2 for every second beat, 4 for a bar. "from" and "to" for a part, in seconds of the timeline. "off":true takes it away.
 == sound.snap
 The beat or word nearest to a time, to put a clip or a cut there. "reach" is how far to look, in seconds (0.25 when left out).
 {"do":"sound.snap","at":2.4,"reach":0.5}

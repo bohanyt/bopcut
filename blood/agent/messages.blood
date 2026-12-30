@@ -290,7 +290,7 @@ priv fn span(c: project.Clip) -> str {
     let from = if timeline.is_backwards(c) { " backwards from ${sec(timeline.file_time(c, c.start))}" } else if c.trim_start == tempo.Time.ZERO { "" } else { " from ${sec(c.trim_start)}" }
     let pace = pace_of(c)
     let set = set_of(c)
-    let kinds: Vec<str> = [e.kind.clone() for e in c.effects if e.enabled]
+    let kinds: Vec<str> = [if e.params.flag("pulse") == Option.Some(true) { "pulse on the beats" } else { e.kind.clone() } for e in c.effects if e.enabled]
     // How much lighter or warmer it is: only this one is asked for in numbers.
     for i in 0..kinds.len() { if kinds[i] == "color-adjust" { kinds[i] = "color-adjust${colors_of(c)}" } }
     let with = if kinds.is_empty() { "" } else { " with ${std.text.join(kinds, ", ")}" }

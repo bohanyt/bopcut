@@ -323,6 +323,9 @@ for (const [topic, title, names, has] of [
 		/right image 0-3 of new /,
 		/text 11-14 "IN 2 DAYS"/,
 	]],
+	["beat", "pictures that jump to a song are such a list: cuts on the beats, a zoom on every one, a flash at every cut", ["photo-1.jpg", "photo-2.jpg", "photo-3.jpg", "photo-4.jpg", "song.mp3"], [
+		/p-1 image 0-[^|]* with pulse on the beats/, /p-8 image [\d.]+-12 of photo-3 [^|]*with pulse on the beats/, /p-2 image [^|]*comes in by flash 0\.2 s/, /song audio 0-12 of song/,
+	]],
 	["day", "a day is such a list: clips in a row, a long one fast, the hour in the corner and below it what it was", ["wake.mp4", "work.mp4", "sleep.mp4", "song.mp3"], [
 		/wake video 0-4 of wake from 2 volume -14 dB .*\| work video 4-9 of work speed 8 .*\| sleep video 9-13 of sleep /,
 		/text 4-9 "09\.00" x -475 y -7\d\d left size 5/, /text 4-9 "at work" x -475 y -[56]\d\d left size 3/,

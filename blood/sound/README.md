@@ -19,6 +19,7 @@ Every message is one step. Times are seconds, loudness is decibels. `"clip"` nam
 | `sound.duck` | clips; `speech`, `amount`, `attack`, `release`, `off` | Music down while somebody speaks: at the times in `speech`, else at the words of the captions, else at the words of the recordings that are heard (`media.words`) |
 | `sound.beats` | `clip`; `at`, `bar`, `drop`, `hidden`, `off` | Keeps the beats of a song; without them it says when they are, and has them found first when nobody did |
 | `sound.cut_to_beats` | `clips`, `every` or `length`, `ripple` | Clips one after another, each until a beat. `length` picks how many beats each plays, so that together they come nearest to so many seconds, and the last one ends there. One between them that is not named keeps its length |
+| `sound.pulse` | `clips`, `amount`, `every`, `from`, `to`, `off` | The picture jumps closer on the beats and falls back until the next one, 0.3 s at most: a zoom of its own on each clip, with `pulse` among its settings, beside any other zoom. Without `clips` all pictures of the main track. Sent again it takes the place of the one before |
 | `sound.snap` | `at`; `to`, `reach`, `clip` | The nearest beat, word, clip end or note |
 | `sound.apart`, `sound.together` | clips | The sound of a video as a clip of its own, and back |
 | `sound.recording` | `clip` or `media`; `number` | Which audio track of a recording plays, from 0, in all its clips and in those that come later |
