@@ -283,9 +283,8 @@ priv fn voices_of(ask: std.json.DocNode, p: project.Project, s: project.Scene) -
     let of_file = field_text(ask, "media")?
     if of_clip is .Some(id) {
         if s.clip(id).is_none() {
-            let out: Vec<Voice> = []
-            for one in parts_named(s, id) { if s.clip(one) is .Some(c) { if is_heard(c) && !c.hidden && !timeline.is_backwards(c) { out.append_move(voices_in(p, c)) } } }
-            if !out.is_empty() { return out }
+            let parts = voices_of_all(p, s, parts_named(s, id))
+            if !parts.is_empty() { return parts }
         }
         let c = s.clip(id) ?? fail stop("There is no clip \"${id}\". ${voices_line(p, s)}")
         if timeline.is_backwards(c) { fail stop("The clip \"${id}\" plays backwards, and nobody says words like that. ${voices_line(p, s)}") }
@@ -298,6 +297,9 @@ priv fn voices_of(ask: std.json.DocNode, p: project.Project, s: project.Scene) -
         if ids.is_empty() {
             let boxes = boxes_with(p, s, file)
             if !boxes.is_empty() { fail stop("The file \"${file}\" plays inside a compound clip: send \"clip\" with one of: ${std.text.join(boxes, ", ")}.") }
+            // The id of a clip, sent as that of its file.
+            let named = voices_of_all(p, s, if s.clip(file).is_some() { [file.clone()] } else { parts_named(s, file) })
+            if !named.is_empty() { return named }
             fail stop("No clip here plays the file \"${file}\". ${voices_line(p, s)}")
         }
         let out: Vec<Voice> = []
@@ -307,6 +309,13 @@ priv fn voices_of(ask: std.json.DocNode, p: project.Project, s: project.Scene) -
     let there = ids_of(s, { c => has_voice(p, c) })
     if !(field_flag(ask, "timeline")? ?? false) && !there.is_empty() { fail stop("Say what these words are of. ${voices_line(p, s)}") }
     []
+}
+
+/// The voices of those of these clips that are heard.
+priv fn voices_of_all(p: project.Project, s: project.Scene, ids: Vec<str>) -> Vec<Voice> {
+    let out: Vec<Voice> = []
+    for id in ids { if s.clip(id) is .Some(c) { if is_heard(c) && !c.hidden && !timeline.is_backwards(c) { out.append_move(voices_in(p, c)) } } }
+    out
 }
 
 /// The clips that "place" made of several "parts" sent under one name: "take" is take-1, take-2 and so on,

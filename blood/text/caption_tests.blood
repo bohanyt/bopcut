@@ -142,6 +142,9 @@ test "refusals of captions say what to send" {
     assert send(mut c, "caption", r#"{"clip":"take","words":[["   ",0,1],["",1,2]]}"#) == "Word 1 has no text. ${WORDS_FORM}" && project.save(c.project) == kept
     assert send(mut c, "caption", r#"{"clip":"take","words":[["a",-1,2]]}"#).starts_with("Word 1 (\"a\") plays from -1 to 2 s.")
     assert send_with(mut c, "caption", r#"{"clip":"take","count":0}"#, TALK) == r#""count" is how many words a caption has at most, from 1 to 20, as {"count":3}."#
+    // The id of a clip does for its file as well.
+    let named = tall()
+    assert send_with(mut named, "caption", r#"{"media":"take"}"#, TALK).starts_with("ok {\"captions\":")
     assert send_with(mut c, "caption", r#"{"media":"other"}"#, TALK).starts_with("No clip here plays the file \"other\". Send \"clip\" with one of: take")
     assert send_with(mut c, "caption", r#"{"clip":"take","track":"main"}"#, TALK).starts_with("The track \"main\" is for video, not for texts.")
     assert send_with(mut c, "caption", r#"{"timeline":true}"#, TALK).starts_with("ok")
