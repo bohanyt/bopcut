@@ -564,12 +564,13 @@ test("a still in the middle of a word waits for its end, unless that is meant", 
 	assert.doesNotMatch(half.text, /Not used/);
 	assert.match((await agents.tool("read")).text, /half video 40-42 of me .*volume -6 fade out 1/);
 	// Several parts are as loud as asked, each, and one is silent. A fade is for one clip.
-	const several = await agents.tool("do", { ops: [{ do: "place", media: "me", start: 60, parts: [[1, 2], [4, 6]], track: "new", id: "row", volume: -6, fadeOut: 1 }, { do: "place", media: "me", start: 70, duration: 2, track: "new", id: "mute", muted: true }] });
+	const several = await agents.tool("do", { ops: [{ do: "place", media: "me", start: 60, parts: [[1, 2], [4, 6]], track: "new", id: "row", volume: -6, fadeOut: 1 }, { do: "place", media: "me", start: 70, duration: 2, track: "new", id: "mute", muted: true }, { do: "place", media: "me", start: 74, parts: [[1, 3]], track: "new", id: "one", fadeOut: 1 }] });
 	assert.equal(several.ok, true, several.text);
 	assert.match(several.text, /Not used: "fadeOut"\. sound\.set takes/);
 	const now = (await agents.tool("read")).text;
 	assert.match(now, /row-1 video 60-61 of me from 1 volume -6 \| row-2 video 61-63 of me from 4 volume -6/);
 	assert.match(now, /mute video 70-72 of me .*muted/);
+	assert.match(now, /one-1 video 74-76 of me from 1 .*fade out 1/);
 	assert.equal((await agents.tool("do", { ops: [{ do: "undo" }] })).ok, true);
 	// What became several is told by where it stood in the list that was sent.
 	const stopped = await agents.tool("do", { ops: [{ do: "undo" }, { do: "place", text: ["A", "B", "C"], start: [50, "nobody", 54], duration: 1, id: "t" }, { do: "check" }] });

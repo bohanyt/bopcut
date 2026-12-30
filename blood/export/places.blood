@@ -139,6 +139,8 @@ priv fn find_moved_out(look: Look, boxes: Vec<Box>, mut out: Vec<Finding>) {
         let all = b.clone()
         for o in boxes {
             if o.clip != b.clip { continue }
+            // Told by the words that come first.
+            if o.from < all.from { all.from = o.from; all.words = o.words.clone() }
             all.left = std.f64.min(all.left, o.left)
             all.right = std.f64.max(all.right, o.right)
             all.top = std.f64.min(all.top, o.top)
@@ -151,7 +153,7 @@ priv fn find_moved_out(look: Look, boxes: Vec<Box>, mut out: Vec<Finding>) {
         if across != 0.0 { set.push("\"dx\":${num(across)}") }
         if down != 0.0 { set.push("\"dy\":${num(down)}") }
         if set.is_empty() { continue }
-        let say = "\"${b.clip}\" (${b.words}) at ${sec(b.from)} s goes outside the frame. Send {\"do\":\"place.set\",\"clip\":\"${b.clip}\",${std.text.join(set, ",")}}."
+        let say = "\"${b.clip}\" (${all.words}) at ${sec(all.from)} s goes outside the frame. Send {\"do\":\"place.set\",\"clip\":\"${b.clip}\",${std.text.join(set, ",")}}."
         out.push(finding_of(look, all, "text-outside", say))
     }
 }
