@@ -134,14 +134,11 @@ export default async function (first, check, { steps }) {
 		}
 		return dark / n;
 	};
-	const sceneEnd = async () => {
-		const sid = await tab.evaluate(() => editor.where().scene);
-		const scene = (await read()).scenes.find((s) => s.id === sid);
-		const { overlay, main, audio } = scene.tracks;
-		let end = 0;
-		for (const clip of [...overlay, main, ...audio].flatMap((row) => row.elements))
-			end = Math.max(end, (clip.startTime + clip.duration) / S);
-		return end;
+	/** Where the voice ends. The music plays on. */
+	const voiceEnd = async () => {
+		const { scene } = await tab.evaluate(() => editor.where());
+		const { audio } = (await read()).scenes.find(({ id }) => id === scene).tracks;
+		return Math.max(...audio.flatMap(({ elements }) => elements).filter(({ mediaId }) => mediaId === "a1").map((one) => (one.startTime + one.duration) / S));
 	};
 
 	await check("a wide cut gets a tall copy, and the first stays wide", async () => {
@@ -236,31 +233,34 @@ export default async function (first, check, { steps }) {
 		return file.suggestedFilename();
 	});
 
+	const quickTool = async (key) => {
+		const fold = tab.locator('#settings [data-key="moments"]');
+		if ((await fold.getAttribute("aria-expanded")) !== "true") await fold.click();
+		await page.look(`upright-${key}`);
+		await tab.locator(`#settings [data-key="moments tool:${key}"]`).click({ timeout: 5000 });
+	};
+
 	await check("Tighten pauses shortens a spoken clip", async () => {
-		const lenBefore = await sceneEnd();
+		const lenBefore = await voiceEnd();
 		await pick("Take");
 		await page.wait(400);
 		equal((await page.report()).selected, 1, "Take is selected");
-		await page.press("Quick tools", "#settings");
-		await page.wait(200);
-		await page.press("Tighten pauses", "#settings");
+		await quickTool("tighten");
 		let lenAfter = lenBefore;
 		for (let i = 0; i < 100 && lenAfter > lenBefore - 0.5; i++) {
 			await page.wait(100);
-			lenAfter = await sceneEnd();
+			lenAfter = await voiceEnd();
 		}
 		const note = await tab.evaluate(() => document.querySelector("#note")?.textContent ?? "");
 		if (!(lenAfter < lenBefore - 0.5))
-			throw Error(`timeline stayed ${lenBefore.toFixed(2)} s (${note})`);
+			throw Error(`the voice stayed ${lenBefore.toFixed(2)} s (${note})`);
 		return `${lenBefore.toFixed(1)}→${lenAfter.toFixed(1)} s`;
 	});
 
 	await check("Show beats draws beat lines on the music clip", async () => {
 		await pick("Song");
 		await page.wait(400);
-		await page.press("Quick tools", "#settings");
-		await page.wait(200);
-		await page.press("Show beats", "#settings");
+		await quickTool("beats");
 		for (let i = 0; i < 30; i++) {
 			const has = await tab.evaluate(() => /"sound\.beats"/.test(editor.projectText()));
 			if (has) break;
