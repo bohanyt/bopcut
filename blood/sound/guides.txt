@@ -97,7 +97,7 @@ Sounds and songs by name: from the person's own folders and from sites. "kind": 
 {"do":"sound.find","query":"vine boom"}
 Each line ends with the "source" and "ref" to send with sound.use. "needs a credit": the maker has to be named under the video.
 == sound.use
-Puts one of them on the timeline. "at" is in seconds.
+Puts one on the timeline, by the "source" and "ref" that sound.find told. "at" is in seconds.
 {"do":"sound.use","source":"library","ref":"meme/boom.mp3","at":2,"volume":-6}
 A song also takes "kind":"music", and "seconds" for how long it plays. Give the person the "credit" of the answer.
 == sound.credits

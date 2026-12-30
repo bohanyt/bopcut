@@ -60,7 +60,7 @@ priv fn under_beep(ask: std.json.DocNode, s: project.Scene, times: Vec<(tempo.Ti
 
 /// The volume of `c` with nothing to hear at these moments. What moves it otherwise stays. None when it doesn't play then.
 priv fn silent_at(c: project.Clip, times: Vec<(tempo.Time, tempo.Time)>) -> Option<project.Channel> {
-    let now = c.to_owned()
+    let now = c.clone()
     let edge = tempo.Time.seconds(BEEP_EDGE)
     let count: u64 = 0
     for x in times {

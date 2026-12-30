@@ -14,10 +14,10 @@ test "it says which tones to make, and with them it is one step" {
     let c = talk()
     let before = project.save(c.project)
     let asked = send(mut c, "beep", r#"{"parts":[[11,11.8],[4]],"volume":-3}"#)
-    assert asked == r#"{"needs":["typing"],"clips":["a","b"],"sounds":[{"name":"Beep","length":0.6,"keys":[[0,"tone",0.6]]},{"name":"Beep","length":0.8,"keys":[[0,"tone",0.8]]}],"send":{"do":"sound.beep","scene":"s","clips":["a","b"],"parts":[[4,4.6],[11,11.8]],"volume":-3}}"#, asked
+    assert asked == r#"{"needs":["typing"],"clips":["a","b"],"sounds":[{"name":"Beep","length":0.6,"keys":[[0,"tone",0.6]]},{"name":"Beep","length":0.8,"keys":[[0,"tone",0.8]]}],"send":{"do":"sound.beep","scene":"s","clips":["a","b"],"parts":[[4,4.6],[11,11.8]],"volume":-3}}"#
     assert project.save(c.project) == before
     let said = beep_with(mut c, r#"{"parts":[[11,11.8],[4]],"volume":-3}"#, r#"{"media":"t1","length":0.6},{"media":"t2","length":0.8}"#)
-    assert said.starts_with("ok {\"clips\":[") && said.ends_with("\"at\":\"4-4.6, 11-11.8\",\"silent\":[\"a\",\"b\"]}"), said
+    assert said.starts_with("ok {\"clips\":[") && said.ends_with("\"at\":\"4-4.6, 11-11.8\",\"silent\":[\"a\",\"b\"]}")
     assert beeps(c.project) == "Beep 4-4.6 t1 -3, Beep 11-11.8 t2 -3"
     // The song plays on, and each clip is silent for as long as it beeps.
     assert keys_line(c.project, "a") == "3.99:0 4:-60 4.6:-60 4.61:0" && keys_line(c.project, "b") == "0.99:0 1:-60 1.8:-60 1.81:0" && keys_line(c.project, "song") == "no keys"
@@ -30,9 +30,9 @@ test "once more beside it keeps the first, and at the same moment there is one b
     c.project.scenes[0].tracks.main.clips[0].params.set("volume", .Number(-6.0))
     let _ = beep_with(mut c, r#"{"from":4,"to":5}"#, r#"{"media":"t1","length":1}"#)
     let _ = beep_with(mut c, r#"{"clip":"a","from":0,"to":1}"#, r#"{"media":"t2","length":1}"#)
-    assert keys_line(c.project, "a") == "0:-60 1:-60 1.01:-6 3.99:-6 4:-60 5:-60 5.01:-6", keys_line(c.project, "a")
+    assert keys_line(c.project, "a") == "0:-60 1:-60 1.01:-6 3.99:-6 4:-60 5:-60 5.01:-6"
     let _ = beep_with(mut c, r#"{"from":4.5,"to":5.5}"#, r#"{"media":"t3","length":1}"#)
-    assert beeps(c.project) == "Beep 0-1 t2 0, Beep 4.5-5.5 t3 0", beeps(c.project)
+    assert beeps(c.project) == "Beep 0-1 t2 0, Beep 4.5-5.5 t3 0"
 }
 
 test "why there is no beep" {
@@ -49,7 +49,7 @@ test "a press puts one over all of a short clip" {
     let c = project.Client.alone(project_with([clip_from("a", .Video("rec"), 0.0, 4.0), clip_from("word", .Video("rec"), 4.0, 0.5)], []))
     assert !panel_line(c, "a").contains("\"beep\"") && panel_line(c, "word").contains("\"beep\"")
     let asked = send(mut c, "press", r#"{"key":"beep","clips":["word"]}"#)
-    assert asked.contains(r#""parts":[[4,4.5]]"#) && asked.contains(r#""person":true"#), asked
+    assert asked.contains(r#""parts":[[4,4.5]]"#) && asked.contains(r#""person":true"#)
 }
 
 priv fn panel_line(c: project.Client, id: str) -> str {

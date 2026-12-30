@@ -409,6 +409,8 @@ priv const ECHO: f64 = 2400.0
 /// At so many moments of the time they share two sounds are held beside each other.
 priv const MOMENTS: u64 = 9
 
+priv fn is_on_main(s: project.Scene, x: picture.Sound) -> bool { x.within.is_empty() && s.tracks.main.clips.any({ c => c.id == x.clip }) }
+
 /// The same moment of the same file from two clips at once, as when a video plays its sound and somebody puts that
 /// on an audio track too: it is only louder.
 priv fn find_doubled(s: project.Scene, look: Look, mut out: Vec<Finding>) {
@@ -424,8 +426,9 @@ priv fn find_doubled(s: project.Scene, look: Look, mut out: Vec<Finding>) {
             let to = a.start.add(a.duration).min(b.start.add(b.duration)).min(look.part.to)
             if b.start >= a.start.add(a.duration) { break }
             if to.sub(from) < TOGETHER || told.contains(all[i]) || told.contains(all[j]) || !is_same_sound(a, b, from, to) { continue }
-            // The one that is only a sound goes: nobody sees that.
-            let is_first = is_only_sound(s, a) && !is_only_sound(s, b)
+            // The one that is only a sound goes: nobody sees that. Of two pictures it is the one over the main track, as
+            // when a copy with a blur lies on a video.
+            let is_first = if is_only_sound(s, a) == is_only_sound(s, b) { is_on_main(s, b) && !is_on_main(s, a) } else { is_only_sound(s, a) }
             let (keep, drop) = if is_first { (all[j], all[i]) } else { (all[i], all[j]) }
             let stays = look.heard[keep]
             let goes = look.heard[drop]

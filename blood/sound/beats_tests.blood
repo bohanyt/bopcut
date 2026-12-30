@@ -106,8 +106,8 @@ test "with a length no clip is a blink at the start or the end: they get about t
     let c = over_song(move many, 0.0, 20.0)
     // Every four beats from the first bar on it would be 1.267 s, five times 2 s and 0.733 s.
     let said = send(mut c, "cut_to_beats", r#"{"length":12}"#)
-    assert said == r#"ok {"on":7,"each":"1.5 to 2 s","end":12}"#, said
-    assert spans(c.project, "main") == "p0 0-1.767, p1 1.767-3.267, p2 3.267-5.267, p3 5.267-6.767, p4 6.767-8.767, p5 8.767-10.267, p6 10.267-12", spans(c.project, "main")
+    assert said == r#"ok {"on":7,"each":"1.5 to 2 s","end":12}"#
+    assert spans(c.project, "main") == "p0 0-1.767, p1 1.767-3.267, p2 3.267-5.267, p3 5.267-6.767, p4 6.767-8.767, p5 8.767-10.267, p6 10.267-12"
 }
 
 test "what follows stays, closes up with ripple, and makes way where it has to" {

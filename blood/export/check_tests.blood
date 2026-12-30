@@ -54,6 +54,15 @@ test "a sound that is heard twice" {
     // Only the part that is exported counts, and a third one is told too, but none of them twice.
     assert found(film(640.0, 360.0, beach.clone(), [], [twin.clone()]), r#"{"from":2,"to":4}"#) == "doubled 2-3 waves"
     assert found(film(640.0, 360.0, beach.clone(), [], [twin.clone()]), r#"{"from":2.8,"to":4}"#) == "nothing"
+    // A copy over the video goes silent, also where the video was cut and its later part begins after the copy.
+    let copy = video("copy", 0.0, 4.0)
+    copy.content = .Video("m-beach")
+    let (first, second) = (video("beach", 0.0, 2.0), video("rest", 2.0, 2.0))
+    second.content = .Video("m-beach")
+    second.trim_start = tempo.Time.seconds(2.0)
+    let lying = film(640.0, 360.0, [move first, move second], [], [])
+    lying.scenes[0].tracks.overlay.push(project.Track { id: "t-over", kind: .Video, clips: [move copy] })
+    assert found(lying, "{}").contains("copy") && !found(lying, "{}").contains("rest") && !found(lying, "{}").contains("beach")
     let third = twin.clone()
     third.id = "third"
     let three = film(640.0, 360.0, beach.clone(), [], [twin.clone()])

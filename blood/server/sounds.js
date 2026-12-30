@@ -170,6 +170,7 @@ export class Sounds {
 			if (path) return path;
 		}
 		const [, at, inside] = /^(\d{1,3})\/(.+)$/.exec(ref) ?? [];
+		if (!at && !ref.startsWith("pack~")) throw new Refusal("gone", `There is no sound ${JSON.stringify(ref.slice(0, 80))} in the library. sound.find looks for one by its name, and tells the "source" and "ref" to send.`);
 		const dir = this.#own(kind)[Number(at)];
 		const gone = () => new Refusal("gone", "This sound is not in the library any more. Look for it again.");
 		if (!dir || !HEARD.test(inside) || inside.includes("\0")) throw gone();

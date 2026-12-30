@@ -15,7 +15,7 @@ What the file will be: size, frames, bytes, name. "as": mp4 (when left out), web
 The sizes, frame rates and qualities to choose from, for the frame of this project.
 {"do":"export.presets"}
 == export.picture
-One moment as a PNG. "at" is the second of the timeline.
+What a PNG of one moment will be. The person saves it in the editor: no file comes from this. "at" is the second of the timeline.
 {"do":"export.picture","at":1}
 == export.credits
 Whose sounds and pictures the video has to name, a line each for its description.
