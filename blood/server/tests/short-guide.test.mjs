@@ -521,7 +521,7 @@ test("a still in the middle of a word waits for its end, unless that is meant", 
 	] });
 	assert.equal(quiet.ok, true, quiet.text);
 	assert.match(quiet.text, /stands still from 5\.3 s on, once "easy" is said/);
-	const { text } = await agents.tool("read");
+	const { text } = await agents.tool("read", { project: "quiet" });
 	assert.match(text, /ha text 5\.3-6\.3 /);
 	assert.match(text, /take video 1\.3-5\.3 of me/);
 });
