@@ -11,6 +11,7 @@ before: and after, side by side, then one into the other
 quote: sentences one by one over a calm picture
 green: a person cut out of a green screen, over other pictures
 shorts: several out of one long recording
+versions: other shapes and lengths of a video that is there
 reaction: to a film
 photos: or clips, to a song
 lyrics: the words of a song
@@ -135,6 +136,14 @@ Several shorts out of one long recording, each a cut of its own. In this order, 
 4. Each other one the same way: {"do":"scenes.new","name":"Money","empty":true,"open":true} {"do":"place","media":"talk","parts":[[245.2,260]],"fill":true,"id":"b"} {"do":"place.fill","clip":"b-1","point":[0.4,0.4]} {"do":"text.caption","media":"talk","count":1,"size":6,"y":380} {"do":"text.title","text":"MY FIRST MONEY","start":0,"duration":2.5}
 5. "point": where who talks is, in parts of the picture. In the middle: no place.fill. "count":1 is a word at a time; 3 with "spoken":"#ffd60a" a line whose word lights up.
 6. check looks at all of them.
+== versions
+Other shapes of a video that is there, each a cut of its own beside it, which stays as it is. read names the clips. Then one list:
+1. A wide one: {"do":"scenes.new","name":"YouTube","size":"16:9","open":true} {"do":"scenes.fill"}
+2. A square one. A new cut is a copy of the open one, so first back to the whole one: {"do":"scenes.open","scene":"s"} {"do":"scenes.new","name":"Instagram","size":"1:1","open":true} {"do":"scenes.fill"}
+3. Shorter, only in the open cut. What follows on the main track comes along: {"do":"delete","clip":"p-3","ripple":true} {"do":"trim","clip":"me","end":6} {"do":"trim","clip":"p-1","end":{"clip":"p-1","plus":2}} {"do":"trim","clip":"p-2","end":{"clip":"p-2","plus":2}}
+What lies over it is moved, and the song ends with it: {"do":"move","clip":"hours","start":{"clip":"p-1"}} {"do":"trim","clip":"hours","end":{"endOf":"p-2"}} {"do":"trim","clip":"song","end":{"endOf":"p-2"}}
+4. {"do":"check"} looks at all cuts, also for words at the edge. read with "scene":"YouTube" shows one that is not open.
+5. The name of the file, of the open cut: {"do":"export.plan"} The person opens a cut and presses Export.
 == change
 A video that is there. read names its clips and tracks. Then one list of what was asked, and nothing else:
 Another file in its place: media.add, then {"do":"place.swap","clip":"p-2","media":"new"}
@@ -144,7 +153,8 @@ Other words: {"do":"text.fix","clip":"title","text":"JOGJA"} Their look: {"do":"
 Slowly closer: {"do":"animation.zoom","clips":["p-1","p-2"],"slow":true,"amount":110}
 Lower music, lower still while somebody talks: {"do":"sound.set","clip":"song","louder":-4} {"do":"sound.duck","clip":"song","speech":[[0,5]]}
 Between all clips: {"do":"looks.transition","all":true,"kind":"crossfade","seconds":0.4}
-At the end, when it got shorter: {"do":"trim","clip":"song","end":{"endOf":"p-3"}} {"do":"check"}
+The best part first as well, by its seconds in the file: {"do":"place","media":"me","parts":[[6,8]],"start":0,"insert":true,"fill":true,"id":"first"} Captions then once more: text.caption with "replace":true. "after" the word "easy" is said the second time: {"after":"easy","nth":2}, for freeze, a picture, a sound.
+At the end, when the length changed: {"do":"trim","clip":"song","end":{"endOf":"p-3"}} {"do":"check"}
 More: guide split,delete,move,speed,transform.
 == reaction
 A film above and you below, both recorded at once. In this order, with your names and times:

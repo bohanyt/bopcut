@@ -337,6 +337,44 @@ for (const [topic, title, names, has] of [
 	assert.match(other.text, /The clip "a-1" is in "Fear", which is not open\. Send \{"do":"scenes\.open","scene":"[^"]+"\} before this\./);
 });
 
+test("a finished video in a wide and a shorter square shape is one list, and the first one stays", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	const folder = (await realpath(await mkdtemp(join(tmpdir(), "versions-")))).replaceAll("\\", "/");
+	const names = ["me.mp4", "one.jpg", "two.jpg", "three.jpg", "song.mp3"];
+	for (const name of names) await writeFile(`${folder}/${name}`, name);
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe }) });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+		await rm(folder, { recursive: true, force: true });
+	});
+	const made = await agents.tool("do", { ops: [
+		{ do: "new", name: "Shop", shape: "tall" },
+		...names.map((path) => ({ do: "media.add", path })),
+		{ do: "place", media: "me", duration: 8, fill: true, id: "me" },
+		{ do: "place", media: ["one", "two", "three"], duration: 3, fill: true, insert: true, id: "p" },
+		{ do: "text.title", text: "MY SHOP", start: 0, duration: 3, size: 9, id: "title" },
+		{ do: "text.add", text: "Open every day\n08.00 - 21.00", start: 12, duration: 5, size: 6, y: 300, id: "hours" },
+		{ do: "place", media: "song", duration: 17, id: "song" },
+	] });
+	assert.equal(made.ok, true, made.text);
+	const { text: before } = await agents.tool("read");
+	const got = await agents.tool("do", { ops: listOf("versions", []) });
+	assert.equal(got.ok, true, got.text);
+	assert.match(got.text, /1920 x 1080|1080 x 1080/);
+	const read = async (scene) => (await agents.tool("read", { scene })).text;
+	t.diagnostic(await read("Instagram"));
+	assert.match(await read("YouTube"), /1920 x 1080, 17 s/);
+	assert.match(await read("Instagram"), /1080 x 1080, 10 s[^]*hours text 6-10 [^]*me video 0-6 of me .*p-1 image 6-8 of one .*p-2 image 8-10 of two [^]*song audio 0-10 of song/);
+	const own = (told) => told.split("\n").filter((line) => line.startsWith("track ")).join("\n");
+	assert.equal(own(await read("s")), own(before));
+	const check = await agents.tool("check");
+	assert.equal(check.problems, 0, check.text);
+	assert.equal(check.findings ?? 0, 0, check.text);
+});
+
 test("what people ask for on a video that is there is one list as well, and changes nothing else", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
 	const root = await tempRoot(t);
 	const folder = (await realpath(await mkdtemp(join(tmpdir(), "change-")))).replaceAll("\\", "/");
@@ -364,8 +402,8 @@ test("what people ask for on a video that is there is one list as well, and chan
 	assert.equal(got.ok, true, got.text);
 	const { text } = await agents.tool("read");
 	t.diagnostic(text);
-	assert.match(text, /me video 0-5 of me .*video 5-7 of me from 7 .*p-1 image 7-11 of one .*p-2 image 11-15 of new .*p-3 image 15-17 of three /);
-	assert.match(text, /song audio 0-17 of song/);
+	assert.match(text, /first-1 video 0-2 of me from 6 .*me video 2-7 of me .*video 7-9 of me from 7 .*p-1 image 9-13 of one .*p-2 image 13-17 of new .*p-3 image 17-19 of three /);
+	assert.match(text, /song audio 0-19 of song/);
 	assert.match(text, /title text 0-3 "JOGJA" .*size 9/);
 	const check = await agents.tool("check");
 	assert.equal(check.problems, 0, check.text);

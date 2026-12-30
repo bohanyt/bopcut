@@ -55,7 +55,7 @@ priv fn check(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     all.append_move(timed)
     let v = feature.Values.new()
     v.count("findings", all.len())
-    if all.is_empty() { return .Says { values: v.done(), text: "Nothing to look at. Send export.plan." } }
+    if all.is_empty() { return .Says { values: v.done(), text: "Nothing is wrong with the open cut. export.plan tells what the file will be." } }
     if !(flag_in(ask, "list")? ?? false) { return .Says { values: v.done(), text: std.text.join(folded(all), "\n") } }
     let each: Vec<str> = []
     for f in all {
@@ -431,8 +431,14 @@ priv fn find_cut_words(s: project.Scene, look: Look, mut out: Vec<Finding>) {
                     // How much earlier the clip has to start for the whole word.
                     let more = speed.time_between(tempo.Time.seconds(w.start), opens)
                     let start = c.start.sub(more)
-                    let fix = if start < tempo.Time.ZERO { "Move it later first, then make its start earlier with agent.trim" } else { "Send {\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"start\":${sec(start)}}" }
-                    out.push(Finding { kind: "cut-word", from: c.start, to: c.start, clip: c.id.clone(), say: "The word \"${w.text}\" is cut off at ${sec(c.start)} s, where the clip \"${c.id}\" starts. ${fix}, or start after the word." })
+                    let later = c.start.add(speed.time_between(opens, tempo.Time.seconds(w.end)))
+                    let fix = if is_on_still(s, t, file, c, opens) {
+                        "A picture stands still in the middle of it: take that back, and send freeze with \"at\":{\"after\":\"${w.text}\"}"
+                    } else if later < c.end() && t.clips.any({ x => x.start < c.start && x.end() > start }) {
+                        // No room for the whole word: a clip is right before it.
+                        "Send {\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"start\":${sec(later)}} to begin after it"
+                    } else if start < tempo.Time.ZERO { "Move it later first, then make its start earlier with agent.trim, or start after the word" } else { "Send {\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"start\":${sec(start)}}, or start after the word" }
+                    out.push(Finding { kind: "cut-word", from: c.start, to: c.start, clip: c.id.clone(), say: "The word \"${w.text}\" is cut off at ${sec(c.start)} s, where the clip \"${c.id}\" starts. ${fix}." })
                 }
                 if from < closes && closes < to && !goes_on(s, file, c.end(), closes, true) && c.end() <= look.part.to {
                     let end = c.end().add(speed.time_between(closes, tempo.Time.seconds(w.end)))
@@ -441,6 +447,13 @@ priv fn find_cut_words(s: project.Scene, look: Look, mut out: Vec<Finding>) {
             }
         }
     }
+}
+
+/// Whether the clip before `c` is a picture that holds the file where `c` goes on with it: a freeze.
+priv fn is_on_still(s: project.Scene, t: project.Track, file: str, c: project.Clip, opens: tempo.Time) -> bool {
+    let near = tempo.SECOND / 50
+    let still = t.clips.find_index({ x => x.content is .Image(_) && x.end().sub(c.start).abs().ticks <= near }) ?? return false
+    goes_on(s, file, t.clips[still].start, opens, false)
 }
 
 /// Whether words can be heard in it. Speech that plays backwards has none.

@@ -13,7 +13,7 @@ test "missing files come first, then gaps, cut words and texts in the order of t
     // Only a part, and what is right.
     assert found(p, r#"{"from":0,"to":3.9}"#) == "text-at-edge 1-2 edge"
     let good = film(640.0, 360.0, [video("a", 0.0, 4.0)], [], [])
-    assert send(good, "check", "{}") == "{\"findings\":0}\nNothing to look at. Send export.plan."
+    assert send(good, "check", "{}") == "{\"findings\":0}\nNothing is wrong with the open cut. export.plan tells what the file will be."
 }
 
 test "a card where a picture is still wanted is named, and its place is no gap as well" {
@@ -172,7 +172,16 @@ test "a word is only cut where the recording does not go on" {
     assert found(film(640.0, 360.0, [video("a", 0.0, 3.0)], [], [left.clone(), move turned]), line) == "cut-word 1 left"
     let q = film(640.0, 360.0, [video("a", 0.0, 3.0)], [], [move left, move right])
     assert found(q, line) == "cut-word 1 left, cut-word 1 right"
-    assert send_with(q, "check", "{}", r#"{"words":{"rec":[{"text":"late","start":1.9,"end":2.4}]}}"#).contains("The word \"late\" is cut off at 1 s, where the clip \"right\" starts. Send {\"do\":\"agent.trim\",\"clip\":\"right\",\"start\":0.8}, or start after the word.")
+    assert send_with(q, "check", "{}", r#"{"words":{"rec":[{"text":"late","start":1.9,"end":2.4}]}}"#).contains("The word \"late\" is cut off at 1 s, where the clip \"right\" starts. Send {\"do\":\"agent.trim\",\"clip\":\"right\",\"start\":1.3} to begin after it.")
+    // A freeze in the middle of it: the sound stops there, and trimming can't bring it back.
+    let first = video("first", 0.0, 1.0)
+    let still = video("still", 1.0, 1.0)
+    let rest = video("rest", 2.0, 1.0)
+    first.content = .Video("rec")
+    still.content = .Image("held")
+    rest.content = .Video("rec")
+    rest.trim_start = at(1.0)
+    assert send_with(film(640.0, 360.0, [move first, move still, move rest], [], []), "check", "{}", r#"{"words":{"rec":[{"text":"over","start":0.8,"end":1.3}]}}"#).contains("where the clip \"rest\" starts. A picture stands still in the middle of it: take that back, and send freeze with \"at\":{\"after\":\"over\"}.")
 }
 
 /// A tall film with one text of this size.

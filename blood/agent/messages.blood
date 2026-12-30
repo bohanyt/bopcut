@@ -615,7 +615,15 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
         let where_to = if put.line == tempo.Time.ZERO { "first on" } else if put.line >= last { "last on" } else { "between two clips of" }
         let is_half = if fill is .Named { part } { part != .Whole } else { false }
         if is_next { v.text("note", "It goes on after the main track. To lie over it: send \"start\".") }
-        if !in_row && is_half && put.line > tempo.Time.ZERO { v.text("note", "It plays after the clip before it, not beside it. To play at the same time: no \"insert\", and \"track\":\"new\".") } else if sent_start.is_some() && put.line.sub(start).abs() >= how.fps.grid().frame() { v.text("note", "It goes ${where_to} the main track, so it starts at ${sec(put.line)} s, not at ${sec(start)} s.") }
+        if !in_row && is_half && put.line > tempo.Time.ZERO { v.text("note", "It plays after the clip before it, not beside it. To play at the same time: no \"insert\", and \"track\":\"new\".") } else if sent_start.is_some() && put.line.sub(start).abs() >= how.fps.grid().frame() { v.text("note", "It goes ${where_to} the main track, so it starts at ${sec(put.line)} s, not at ${sec(start)} s.") } else if sent_start.is_some() && put.line < last {
+            // Captions and a video's own sound come along. A title that lay over what makes way does not.
+            let stay = [x.id.clone() for x in over_main(s) if x.start >= put.line]
+            if !stay.is_empty() {
+                let more = if stay.len() > 6 { " and ${stay.len() - 6} more" } else { "" }
+                stay.truncate(6)
+                v.text("note", "${std.text.join(stay, ", ")}${more}: at the same time as before, and what was under it plays later now. One that belongs to it: send move.")
+            }
+        }
         return step(p, "Insert", put.edits.clone(), v)
     }
     let edits = timeline.add(s, how, mut ids, move c, to) catch { why => return refused(why, s) }
@@ -668,6 +676,13 @@ priv fn track_of_new(edits: Vec<project.Edit>) -> Option<str> {
 priv fn place_of(edits: Vec<project.Edit>) -> Option<tempo.Time> {
     for e in edits { if e is .In { edit: .InsertClip { clip, .. }, .. } { return .Some(clip.view().start) } }
     .None
+}
+
+/// The texts, pictures and shapes that somebody put over the main track. Captions go with their words.
+priv fn over_main(s: project.Scene) -> Vec<project.Clip> {
+    let out: Vec<project.Clip> = []
+    for t in s.tracks.overlay { for c in t.clips { if c.links.transition_of.is_none() && c.content is .Text(.None) | .Image(_) | .Sticker { .. } | .Graphic(_) { out.push(c.clone()) } } }
+    out
 }
 
 priv const INSERTS_PICTURES: str = "\"insert\" is for a video or an image: they go between the clips of the main track. Leave it out."

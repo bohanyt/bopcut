@@ -255,6 +255,8 @@ test "a word of a recording is a time too where no caption has it" {
     assert act(mut c, [project.Edit.set_clip("s", "take", .Start(tempo.Time.seconds(2.0)))])
     assert send(mut c, "when", "{\"word\":\"easy\",${words}}") == "{\"at\":7.6}\n" && send(mut c, "when", "{\"after\":\"easy\",${words}}") == "{\"at\":8}\n"
     assert send(mut c, "when", "{\"word\":\"so\",\"nth\":2,${words}}") == "{\"at\":9}\n"
+    // In the clip that is worked on, when it is said there.
+    assert send(mut c, "when", "{\"word\":\"so\",\"in\":\"nobody\",${words}}") == send(mut c, "when", "{\"word\":\"so\",${words}}")
     assert send(mut c, "when", "{\"word\":\"so\",\"nth\":3,${words}}") == "The recordings say \"so\" 2 times. Send \"nth\" from 1 to 2, or seconds."
     assert send(mut c, "when", "{\"word\":\"later\",${words}}") == "\"later\" is said at 20 s of the file \"rec\", and no clip plays it there to its end. Make a clip longer with trim, or send seconds."
     assert send(mut c, "when", "{\"word\":\"kabar\",${words}}").starts_with("Nobody says \"kabar\". What is said: so easy so")

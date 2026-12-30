@@ -114,6 +114,8 @@ const TIMES = {
 	"shapes.add": ["start", "end"],
 	"shapes.emoji": ["start", "end"],
 };
+/** Those that happen inside their clip: a word that is said twice is the one that is said there. */
+const IN_IT = new Set(["split", "freeze", "ramp", "angle", "animation.zoom"]);
 /** What every clip can do, asked for under the name of a package: "text.move" is `move`. */
 const EVERY_CLIPS = /^(?!(?:model\.move|text\.split|review\.delete|scenes\.delete)$)[a-z][a-z0-9]*\.(move|trim|split|delete)$/;
 /** Those that have a `duration` themselves: `end` in its place is worked out here, so a label stays until a clip ends. */
@@ -2151,7 +2153,7 @@ export class Agents {
 			if (said === null || said === "" || !(typeof said === "string" || (typeof said === "object" && !Array.isArray(said)))) continue;
 			// "3.5" is a number that was sent as a text: the operation says so itself.
 			if (typeof said === "string" && Number.isFinite(Number(said))) continue;
-			const ask = { ...(typeof said === "string" ? { word: said } : said), ...(op.scene !== undefined && { scene: op.scene }) };
+			const ask = { ...(typeof said === "string" ? { word: said } : said), ...(IN_IT.has(name) && typeof op.clip === "string" && { in: op.clip }), ...(op.scene !== undefined && { scene: op.scene }) };
 			let found = seat.message("text.when", ask);
 			// No caption has it: the words of all recordings, which are many, are sent only then.
 			if (!found.ok) found = seat.message("text.when", this.#given(seat, project, "text.when", ask).fields ?? ask);

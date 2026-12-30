@@ -354,6 +354,9 @@ priv fn mark_words(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
         edits.append_move(caption_edits(s, c, new))
         edits.append_move(look_edits(s, c, look, false))
     }
+    if count == 0 && field_text(ask, "clip")? is .Some(id) && s.clip(id) is .Some(c) && c.content is .Text(.None) {
+        fail stop("\"${id}\" is a text and not a caption, so its words have no look of their own. {\"do\":\"text.style\",\"clip\":\"${id}\",\"color\":\"#ff3b30\"} colors all of it. What is said gets captions with text.caption.")
+    }
     if count == 0 { fail stop("No caption ${if to < FOREVER || from > 0.0 { "then" } else { "here" }} has these words. text.list shows what they say.") }
     let v = feature.Values.new()
     v.count("marked", count)
