@@ -75,7 +75,7 @@ export function readNewest(bytes, signature, { key, system = SYSTEM, starter = 1
 export class Updates {
 	#timer = null;
 	#looking = null;
-	/** The signature of the last list that there was nothing more to do for. */
+	/** The signature of the last list that there was nothing more to do for, with the version it names. */
 	#done = null;
 	#ends = new AbortController();
 	#tidying = null;
@@ -213,16 +213,22 @@ export class Updates {
 		if (!this.source || !(asked || (await this.isOn()))) return;
 		const list = new URL(this.source.url);
 		const signature = (await this.#get(new URL(`${list.pathname}.sig`, list), 1000)).toString("latin1").trim();
-		if (signature === this.#done) return;
+		if (signature === this.#done?.signature && !this.#lacks(this.#done.id)) return;
 		const newest = readNewest(await this.#get(list, LARGEST_LIST), signature, { key: this.source.key, system: this.system, starter: this.#starter() });
 		const current = this.shelf.current();
 		if (!current) throw Error("there is no word on which version runs");
 		if (numberOf(newest.id) < numberOf(current.now)) throw Error(`${newest.id} is older than ${current.now}`);
-		if (isWanted(newest.id, current) && !this.shelf.whole().includes(newest.id)) {
+		if (this.#lacks(newest.id)) {
 			await this.#alone(() => this.#bring(newest, list));
 			this.here();
 		}
-		this.#done = signature;
+		this.#done = { signature, id: newest.id };
+	}
+
+	/** Whether a version is wanted and not here, also when it was and somebody took its folder away. */
+	#lacks(id) {
+		const current = this.shelf.current();
+		return !!current && isWanted(id, current) && !this.shelf.whole().includes(id);
 	}
 
 	/** Which starter this program has: a version may need a newer one, which only a setup brings. */

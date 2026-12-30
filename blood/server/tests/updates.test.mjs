@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -98,6 +98,11 @@ test("a newer version is fetched, and only what is another; it waits for the per
 	await updates.look();
 	assert.equal(site.asked.length, 4);
 	assert.equal(site.asked.at(-1), "/newest.json.sig");
+	// Its folder is gone, taken away by a hand or a scanner: it is brought again.
+	rmSync(shelf.at(B), { recursive: true });
+	await updates.look();
+	assert.equal(updates.waits(), B);
+	assert.equal(shelf.stranger(B), null);
 	// Nothing of the person or the computer goes out.
 	for (const headers of site.headers) assert.deepEqual(Object.keys(headers).filter((name) => !["host", "connection", "accept", "accept-language", "accept-encoding", "sec-fetch-mode", "user-agent", "cache-control", "pragma"].includes(name)), []);
 	assert.ok(site.headers.every((headers) => headers["user-agent"] === "node" && headers["accept-language"] === "*"));
