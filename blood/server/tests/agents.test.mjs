@@ -58,13 +58,13 @@ test("the guides: every operation has a topic, every sample line is an operation
 	for (const topic of guides.names) {
 		for (const example of guides.examples(topic)) assert.equal(typeof example.do, "string", `${topic}: a sample line is an operation`);
 		// A topic made from a README's row may be longer, until its package writes a short one.
-		assert.ok(guides.get(topic).text.length < (["short", "talk", "vlog", "ad", "countdown", "before", "quote", "join", "translate", "audio", "quiz", "chat", "green", "shorts", "versions", "change", "joke", "script", "photos", "steps", "screen", "reaction", "lyrics", "game", "replay", "notice", "invite", "catalog", "fix", "collage", "censor", "any"].includes(topic) ? 1350 : topic.includes(".") ? 800 : guides.packages.includes(topic) ? 900 : 600), `the guide "${topic}" is long: a model pays for every word`);
+		assert.ok(guides.get(topic).text.length < (["short", "talk", "vlog", "ad", "countdown", "before", "quote", "join", "translate", "audio", "quiz", "chat", "green", "shorts", "versions", "change", "joke", "meme", "script", "photos", "steps", "screen", "reaction", "lyrics", "game", "replay", "notice", "invite", "catalog", "fix", "collage", "censor", "any"].includes(topic) ? 1350 : topic.includes(".") ? 800 : guides.packages.includes(topic) ? 900 : 600), `the guide "${topic}" is long: a model pays for every word`);
 	}
 	const first = guides.get();
 	assert.equal(first.ok, true);
 	assert.match(first.text, /^A video is clips on tracks/);
 	// Each whole job is named with what it is for, and not one operation to read about: a model reads every name it sees.
-	for (const list of ["script", "short", "talk", "vlog", "ad", "countdown", "before", "quote", "join", "translate", "audio", "quiz", "chat", "green", "shorts", "versions", "change", "joke", "reaction", "photos", "steps", "screen", "lyrics", "game", "replay", "notice", "invite", "catalog", "fix", "collage", "censor", "any"]) assert.match(first.text, new RegExp(`\\n${list}: .+\\n`));
+	for (const list of ["script", "short", "talk", "vlog", "ad", "countdown", "before", "quote", "join", "translate", "audio", "quiz", "chat", "green", "shorts", "versions", "change", "joke", "meme", "reaction", "photos", "steps", "screen", "lyrics", "game", "replay", "notice", "invite", "catalog", "fix", "collage", "censor", "any"]) assert.match(first.text, new RegExp(`\\n${list}: .+\\n`));
 	assert.doesNotMatch(first.text, /Topics:|\nmedia:|\nAlso:/);
 	const topics = guides.get("topics");
 	// The agent's own topics come first; other packages add theirs after them.
@@ -862,4 +862,14 @@ test("a time can be a word that is said", TIME, async (t) => {
 	const { project } = one;
 	assert.match((await agents.tool("read", { project }, "agent")).text, /s-1 video 0-1 of rec from 4/);
 	assert.match((await agents.tool("do", { project, ops: [{ do: "split", clip: "s-1", at: "dragon" }] }, "agent")).text, /^1 split: "at": Nobody says "dragon"\. What is said: so easy game over/);
+});
+
+test("a field that nobody reads stops an operation, which says what it reads", TIME, async (t) => {
+	const { agents } = await start(t);
+	const sent = await agents.tool("do", { ops: [{ do: "new", name: "Trip", shape: "tall" }, TAKE, { do: "animation.zoom", clip: "take", at: 3, seconds: 0.3, scale: 1.6 }] });
+	assert.equal(sent.ok, false);
+	assert.match(sent.text, /3 animation\.zoom: "at", "scale" mean nothing to animation\.zoom\. It reads: amount, clip, clips, ease, from, off, scene, seconds, slow, x, y\. guide animation\.zoom tells what they do\./);
+	const right = await agents.tool("do", { ops: [{ do: "animation.zoom", clip: "take", from: 3, seconds: 0.3, amount: 160 }, { do: "animation.animate", clip: "take", in: "fade", inSeconds: 0.5 }] });
+	assert.equal(right.ok, true, right.text);
+	assert.match((await agents.tool("do", { ops: [{ do: "split", clip: "take", time: 3 }] })).text, /"time" means nothing to split\. It reads: at, clip, ripple, scene\. guide split tells what they do\./);
 });

@@ -101,6 +101,12 @@ test "a clip is put in at another speed, as long on the timeline as was asked" {
     assert send(mut c, "place", r#"{"text":"HI","duration":2,"rate":2}"#) == "\"rate\" is for a video or a sound. Leave it out."
 }
 
+test "the picture of a freeze frame has the id that was sent" {
+    let c = with_take()
+    assert send(mut c, "freeze", r#"{"clip":"take","at":4,"duration":1.5,"image":"still","id":"take"}"#).starts_with("There is a clip \"take\" already.")
+    assert send(mut c, "freeze", r#"{"clip":"take","at":4,"duration":1.5,"image":"still","id":"stop"}"#) == r#"ok {"still":"stop","after":"a1","longer":1.5}"#
+}
+
 test "a freeze frame holds a picture, and the video goes on after it" {
     let c = with_take()
     assert send(mut c, "freeze", r#"{"clip":"take","at":4,"duration":1.5,"image":"still"}"#) == r#"ok {"still":"a1","after":"a2","longer":1.5}"#

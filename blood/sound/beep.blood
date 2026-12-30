@@ -61,7 +61,7 @@ priv fn under_beep(ask: std.json.DocNode, s: project.Scene, times: Vec<(tempo.Ti
         let picked = pick(ask, s)?
         let shut = heard_then(s, picked.stayed, times)
         if !shut.is_empty() { fail no("Locked: ${some_of(shut)}. Only a person unlocks a clip or its track, and until then it is still heard there. Leave it out.") }
-        return [id for id in picked.ids if !is_beep(s, id)]
+        return [id.clone() for id in picked.ids if !is_beep(s, id)]
     }
     let main: Vec<str> = []
     let others: Vec<str> = []

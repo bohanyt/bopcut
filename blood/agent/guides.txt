@@ -21,7 +21,7 @@ fix: dark, noisy or turned
 censor: a plate, a bad word
 join: videos, one after another
 translate: into another language
-audio: a voice, one picture, a wave
+audio: a voice and a wave
 lyrics: the words of a song
 quiz: a question, the answer
 chat: a story in messages
@@ -32,7 +32,8 @@ notice: only words
 invite: a photo with words
 any: the rest, a flash
 change: a video that is there
-joke: there, a picture and sound at a word
+joke: there, a sound at a word
+meme: a turn, a boom
 Changing one: read shows the timeline, do changes it, check says what is wrong. The person exports it.
 do runs "ops" in order and stops at the first refusal, which says what to send. "one":true: one undo takes it all back.
 {"ops":[{"do":"split","clip":"take","at":3},{"do":"delete","clip":"a1","ripple":true}]}
@@ -272,6 +273,15 @@ In a video that is there: something funny at a word, here "easy". read names the
 5. Over on the picture that stands still: {"do":"cut","from":{"after":"easy","in":"take","plus":1},"to":999}
 6. The music lower under words, and as long as the video: {"do":"sound.duck","clip":"song"} {"do":"trim","clip":"song","end":{"after":"easy","in":"take","plus":1}} {"do":"check"}
 Said twice in "take": "nth":2 as well. Bigger at the word: {"do":"animation.zoom","clip":"take","from":"easy","seconds":0.5}
+== meme
+Something filmed turns funny at one second, here 6 of the file. One list, with your names, words and times:
+1. {"do":"new","name":"Meme","shape":"tall"} and media.add for each file.
+2. From 3 s before it until just after: {"do":"place","media":"cat","parts":[[3,6.3]],"fill":true,"id":"cat"}
+3. A tall frame shows a third of a wide video. media.look with "of":[{"media":"cat","at":6.2}],"grid":true tells where the face is, here at 0.7 and 0.5: {"do":"place.fill","clip":"cat-1","point":[0.7,0.5]}
+4. It stands still there, without color, and that is the end: {"do":"freeze","clip":"cat-1","at":3.3,"duration":2,"id":"still"} {"do":"looks.effect","clip":"still","effect":"black-white"}
+5. Quickly closer as it turns, and so until the end, with a sound: {"do":"animation.zoom","from":3,"seconds":2.3,"amount":170,"ease":0.2} {"do":"place","media":"boom","start":3,"track":"new"}
+6. The words above, others on the still: {"do":"text.title","text":"POV: \"five more minutes\"","start":0,"duration":3.3,"y":-620} {"do":"text.title","text":"3 HOURS LATER","start":3.3,"duration":2,"y":-620}
+7. check.
 == reaction
 A film above and you below, both recorded at once. In this order, with your names and times:
 1. {"do":"new","name":"Reaction","shape":"tall"} and media.add for each file.
@@ -422,7 +432,7 @@ Moves a clip between the two that touch it. They give and take the room.
 #{"do":"split","clip":"a2","at":8}
 {"do":"slide","clip":"a2","by":0.5}
 == freeze
-Holds one picture of a video from "at" on, a second of the timeline, for "duration" seconds (2 when left out). The video goes on after it. The picture is taken for you. "at" a word stops before it is said, "at":{"after":"easy"} once it is said, "at":{"second":22,"of":"film"} at that second of the file. Seconds in the middle of a word wait for its end. Nothing of this clip is heard meanwhile.
+Holds one picture of a video from "at" on, a second of the timeline, for "duration" seconds (2 when left out). The video goes on after it. The picture is taken for you. "at" a word stops before it is said, "at":{"after":"easy"} once it is said, "at":{"second":22,"of":"film"} at that second of the file. "id" names the picture. At the end of a clip nothing goes on after it. Seconds in the middle of a word wait for its end. Nothing of this clip is heard meanwhile.
 {"do":"freeze","clip":"a2","at":6,"duration":1.5}
 == speed
 Plays a clip faster or slower. "rate": 2 is twice as fast, 0.5 half as fast, 1 as recorded, at most 100. Above 6 it has no sound.

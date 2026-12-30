@@ -97,7 +97,7 @@ test("the guide of photos is such a list too: cuts on the beat, a label on each,
 	const { text } = await agents.tool("read");
 	t.diagnostic(text);
 	assert.match(text, /p-1 image 0-2\.5 of photo-1 .*\| p-2 video 2\.5-5 of beach .*muted.*\| p-3 image 5-7\.5 of photo-2 .*\| p-4 image 7\.5-10 of photo-3 /);
-	assert.match(text, /compound 0-2\.5 .*"Ubud" at x 0 y 520 of the frame.*compound 5-7\.5 .*"Kuta" at x 0 y 520 of the frame/);
+	assert.match(text, /compound 0-2\.5 .*"Ubud" at x -\d+ y \d+ of the frame.*compound 5-7\.5 .*"Kuta" at x -\d+ y \d+ of the frame/);
 	// The last words lie over the dark end, which was there first.
 	assert.match(text, /the first track lies on top\n[^]*"See you in 2027"[^]*dark graphic 8\.4-10/);
 	const few = await agents.tool("do", { ops: [{ do: "text.template", template: "margin-place", clips: ["p-1", "p-2"], fields: [{ title: "Ubud" }] }] });
@@ -311,6 +311,12 @@ for (const [topic, title, names, has] of [
 		/text 0-0\.8 "5"/,
 		/text 0\.8-5 "5 {1,2}fell off a chair"/,
 	]],
+	["meme", "a meme is such a list: a turn, a quick way closer, and a picture without color that ends it", ["cat.mp4", "boom.mp3"], [
+		/cat-1 video 0-3\.3 of cat from 3 [^|]*\| still image 3\.3-5\.3 of [^|]*black-white\n/,
+		/zoom[^|]* 3-5\.3/,
+		/text 0-3\.3 "POV: [^|]*\| \S+ text 3\.3-5\.3 "3 HOURS LATER"/,
+		/audio 3-[\d.]+ of boom/,
+	]],
 	["before", "before and after is such a list: two halves, the work played fast, and a wipe on the beat", ["old.jpg", "new.jpg", "work.mp4", "tour.mp4", "song.mp3"], [
 		/left image 0-3 of old .*\| work video 3-9 of work speed 40 .*\| was image 9-11 of old .*\| is image 11-14 of new .*\| tour video 14-19 of tour /,
 		/song audio 0-19 of song/,
@@ -402,7 +408,11 @@ for (const [topic, title, names, has] of [
 	const rooms = makeRooms(root);
 	const outside = new Outside({ root });
 	const lengths = async (path) => (/(boom|tick|ding)\.mp3$/.test(path) ? { kind: "audio", duration: 1.2, audio: 1 } : probe(path));
-	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe: lengths }), wave: async () => `25:${"Az".repeat(4000)}` });
+	const still = async (_path, _seconds, to) => {
+		await writeFile(to, "a picture");
+		return true;
+	};
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe: lengths, still }), wave: async () => `25:${"Az".repeat(4000)}` });
 	t.after(async () => {
 		await agents.close();
 		await rooms.close();

@@ -31,11 +31,16 @@ priv fn ripples(how: How, layer: Layer) -> bool {
 
 /// Makes ids for new clips and tracks: the prefix and a number. Take a prefix nobody else uses, such as a
 /// random text; what a scene has already is skipped.
-pub struct Ids { priv prefix: str, priv next: u64 = 1 }
+pub struct Ids { priv prefix: str, priv next: u64 = 1, priv first: str = "" }
 
 pub fn Ids.new(prefix: str) -> Ids { Ids { prefix: prefix.clone() } }
 
+/// The same, and the first one is called `first`.
+pub fn Ids.named(first: str, prefix: str) -> Ids { Ids { prefix: prefix.clone(), first: first.clone() } }
+
 priv fn new_id(mut ids: Ids, taken: str -> bool) -> str {
+    let named = std.mem.replace(mut ids.first, "")
+    if !named.is_empty() && !taken(named) { return named }
     loop {
         let id = "${ids.prefix}${ids.next}"
         ids.next += 1

@@ -52,6 +52,7 @@ import { Small } from "./small.js";
 import { LONGEST_TEXT, lengthOf, Speaker } from "./speak.js";
 import { Pictures } from "./pictures.js";
 import { SOURCES, Sounds } from "./sounds.js";
+import { FIELDS } from "./fields.js";
 import { renamed, Templates } from "./templates.js";
 import { loadWants } from "./wants.js";
 import { fetchPicture } from "./web-picture.js";
@@ -244,6 +245,19 @@ function spread(sent) {
 		return parts;
 	});
 	return { ops, names };
+}
+/** Fields the server or the page fills in, which nobody is told to send. */
+const FILLED = new Set("over person files kept now needs lang things measured".split(" "));
+/** Why an operation can't be run as it was sent: it has a field that nobody reads, and would be done without it. */
+function unreadBy(name, sent, given) {
+	const reads = FIELDS[name]?.split(" ");
+	if (!reads) return undefined;
+	const isRead = (key) => reads.includes(key) || reads.some((one) => one.startsWith("*") && key.endsWith(one.slice(1)));
+	const left = Object.keys(sent).filter((key) => key in given && !["do", "project", "v", "mode"].includes(key) && sent[key] !== null && !isRead(key));
+	if (!left.length) return undefined;
+	const names = reads.filter((one) => !FILLED.has(one) && !one.startsWith("*"));
+	const plain = name.replace(/^agent\./, "");
+	return `${left.map((key) => `"${key.slice(0, 40)}"`).join(", ")} ${left.length > 1 ? "mean" : "means"} nothing to ${plain}. ${names.length <= 16 ? `It reads: ${names.join(", ")}. ` : ""}guide ${plain} tells what they do.`;
 }
 /** What every clip can do, asked for under the name of a package: "text.move" is `move`. */
 const EVERY_CLIPS = /^(?!(?:model\.move|text\.split|review\.delete|scenes\.delete)$)[a-z][a-z0-9]*\.(move|trim|split|delete)$/;
@@ -2962,6 +2976,8 @@ export class Agents {
 			return no(error.message, { do: name });
 		}
 		if (given.why) return no(given.why, { do: name });
+		const unread = unreadBy(full, fields, given.fields);
+		if (unread) return no(unread, { do: name });
 		const answer = seat.message(full, given.fields, given.body);
 		if (answer.ok) {
 			if (before && !answer.got.unchanged) before.store();
