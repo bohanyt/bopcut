@@ -102,7 +102,7 @@ priv fn halves(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let w = work_on(ask, p, s, ids, [])?
     w.at = .None
     need_flat(w, "Send place.set with \"scale\".")?
-    let made = covers(w, .Some(if under { "top" } else { "bottom" }), [(0.5, 0.5) for _ in ids], game)?
+    let made = covers(w, .Some(if under { "top" } else { "bottom" }), [(0.5, 0.5) for _ in ids], game, 1.0)?
     edits.append_move(changes(w, made.clips))
     let v = feature.Values.new()
     v.json("clips", "[${std.text.join([feature.quoted(id) for id in ids], ",")}]")

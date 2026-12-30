@@ -37,6 +37,21 @@ test "what somebody says while another one goes on is no turn" {
     assert turn_at(turns, 11.0).who == 1 && turn_at(turns, 40.0).who == 0
 }
 
+test "in a frame of the picture's own shape it goes closer to who speaks, or says why nothing moves" {
+    let p = film()
+    p.settings.canvas = project.Size { width: 1920.0, height: 1080.0 }
+    let c = project.Client.alone(p)
+    let whole = send(mut c, "people", TALK)
+    assert whole.contains("everybody is seen all the time") && whole.contains(":1.6")
+    assert send(mut c, "people", TALK).starts_with("Nothing changes. This picture has the shape of the frame")
+    let near_line = TALK.replace("\"shortest\":0.5,", "\"shortest\":0.5,\"closer\":1.6,")
+    assert !send(mut c, "people", near_line).contains("everybody")
+    let (ana, ben) = (number(c, "clip", "transform.positionX"), number(c, "a2", "transform.positionX"))
+    // The picture is 1.6 times the frame, so it can go 0.3 of the frame to each side.
+    assert near(number(c, "clip", "transform.scaleX"), 1.6) && near(ana, 576.0) && near(ben, -576.0)
+    assert !send(mut c, "people", near_line).starts_with("{")
+}
+
 test "what is wrong with the people is said" {
     let c = alone()
     let ana = r#"{"name":"Ana","point":[0.25,0.5],"said":[[5,6.5]]}"#

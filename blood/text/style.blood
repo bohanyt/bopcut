@@ -181,7 +181,7 @@ priv fn tell_size(ask: std.json.DocNode, p: project.Project, mut v: feature.Valu
     let size = n.as_f64() ?? return
     if !size.is_finite() || size <= MOST_SIZE { return }
     let part = size_one(ask, p) ?? return
-    v.text("size", "${num(size)} was taken as pixels, that is ${num(look.number("fontSize") ?? 0.0)} here: 1 is a 90th of the frame's height, ${num(std.f64.round(part))} pixels.")
+    v.text("size", "${num(size)} was taken as pixels, that is ${num(look.number("fontSize") ?? 0.0)} here: 1 is a 90th of the frame's height, ${num(std.f64.round(part))} pixels. A title is about 15, a caption about 6.")
 }
 
 /// Changes how texts look: one with `"clip"`, all of a `"track"`, or all captions of the scene. A style by its name

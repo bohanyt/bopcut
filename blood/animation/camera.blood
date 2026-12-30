@@ -191,6 +191,15 @@ priv fn zoom_for_a_while(ask: std.json.DocNode, p: project.Project, s: project.S
     let seconds = number_in(ask, "seconds", 0.01, 1000000.0)?
     let edits: Vec<project.Edit> = []
     let grid = p.settings.fps.grid()
+    let v = feature.Values.new()
+    // After a cut the moment often lies in another piece of the same recording. It is zoomed there then.
+    if ids.len() == 1 && feature.has(ask, "from") && !off {
+        if other_piece(s, ids[0], grid.nearest(from)) is .Some(piece) {
+            need_unlocked(s, [piece.clone()])?
+            v.text("note", "At ${sec(from)} s \"${piece}\" plays, not \"${ids[0]}\": the zoom is on \"${piece}\".")
+            ids[0] = piece.clone()
+        }
+    }
     for id in ids {
         let old = s.clip(id) ?? continue
         need_shown(old)?
@@ -232,9 +241,19 @@ priv fn zoom_for_a_while(ask: std.json.DocNode, p: project.Project, s: project.S
         }
         add_changes(mut edits, s.id, old, new)
     }
-    let v = feature.Values.new()
     put_clips(mut v, ids)
     step(ask, p, "Zoom", move edits, v)?
+}
+
+/// The clip of the same track and the same file that plays at a time after the clip `id` is over.
+priv fn other_piece(s: project.Scene, id: str, at: tempo.Time) -> Option<str> {
+    let c = s.clip(id) ?? return .None
+    let place = s.find_clip(id) ?? return .None
+    let t = s.track_at(place.track) ?? return .None
+    // A time that fits when it is counted from the clip may be meant that way.
+    if c.media().is_none() || at < c.end() || at < c.duration { return .None }
+    for x in t.clips { if x.id != id && x.start <= at && at < x.end() && x.media() == c.media() { return .Some(x.id.clone()) } }
+    .None
 }
 
 /// A time at which the clip does not play. One that fits when it is counted from the clip is said as a time of the timeline;

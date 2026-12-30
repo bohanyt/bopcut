@@ -200,7 +200,7 @@ priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let area = area_in(ask)?
     if area.is_some() && feature.has(ask, "point") { fail animation.stop("Send \"area\" or \"point\", one of them: the middle of the box is the point.") }
     let (fx, fy) = share_in(ask, "point")? ?? (0.5, 0.5)
-    let made = covers(w, named, [(fx, fy) for _ in w.ids], area)?
+    let made = covers(w, named, [(fx, fy) for _ in w.ids], area, 1.0)?
     let v = feature.Values.new()
     put_notes(mut v, made.notes)
     v.json("zoom", "[${std.text.join(made.zooms, ",")}]")
@@ -212,8 +212,8 @@ priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
 priv struct Covers { clips: Vec<project.Clip>, notes: Vec<str>, zooms: Vec<str>, parts: Vec<str> }
 
 /// The clips of the message over the frame or the part `named`, each with its own point near the middle, or with only
-/// a box of its picture.
-priv fn covers(w: Work, named: Option<str>, points: Vec<(f64, f64)>, area: Option<Area>) -> Covers fails { animation.Stop } {
+/// a box of its picture. `closer` is how many times larger than it has to be a clip over the whole frame gets.
+priv fn covers(w: Work, named: Option<str>, points: Vec<(f64, f64)>, area: Option<Area>, closer: f64) -> Covers fails { animation.Stop } {
     let new: Vec<project.Clip> = []
     let notes: Vec<str> = []
     let zooms: Vec<str> = []
@@ -243,7 +243,7 @@ priv fn covers(w: Work, named: Option<str>, points: Vec<(f64, f64)>, area: Optio
             continue
         }
         if body.shows.right <= body.shows.left || body.shows.bottom <= body.shows.top { fail animation.stop("Nothing of \"${c.id}\" shows. Send place.crop with \"off\":true first.").told("Everything of this clip is cut off. Take its crop off first.", "Seluruh klip ini terpotong. Lepaskan crop-nya dulu.") }
-        let filled = filling(c, body, w.canvas, (fx - 0.5) * body.whole_width, (fy - 0.5) * body.whole_height)
+        let filled = filling(c, body, w.canvas, (fx - 0.5) * body.whole_width, (fy - 0.5) * body.whole_height, closer)
         let now = timeline.own_at(w.s, at_largest(timeline.stilled(c), 0.0), c.start)
         let to = picture.Place { x: filled.x, y: filled.y, scale_x: now.scale_x * filled.times, scale_y: now.scale_y * filled.times, turn: now.turn }
         let out = c.clone()
@@ -286,7 +286,7 @@ priv fn need_share(key: str, x: f64, y: f64) fails { animation.Stop } {
 /// How many times larger the clip has to be, and where its middle goes then.
 priv struct Filled { times: f64, x: f64, y: f64, largest_x: f64, largest_y: f64, has_gaps: bool }
 
-priv fn filling(c: project.Clip, body: Body, canvas: project.Size, point_x: f64, point_y: f64) -> Filled {
+priv fn filling(c: project.Clip, body: Body, canvas: project.Size, point_x: f64, point_y: f64, closer: f64) -> Filled {
     let still = timeline.stilled(c)
     let sizes: Vec<(f64, f64)> = []
     let ticks: Vec<f64> = [0.0]
@@ -321,6 +321,7 @@ priv fn filling(c: project.Clip, body: Body, canvas: project.Size, point_x: f64,
         counted.push((x, y))
         times = std.f64.max(times, std.f64.max(2.0 * half_x / (abs(x) * (b.right - b.left)), 2.0 * half_y / (abs(y) * (b.bottom - b.top))))
     }
+    times = times * closer
     // Where the middle can be without a bar at any of the sizes.
     let (from_x, to_x, from_y, to_y) = (-FAR, FAR, -FAR, FAR)
     let (big_x, big_y) = counted[0]

@@ -154,7 +154,12 @@ pub fn scene_of(ask: std.json.DocNode, p: project.Project) -> Option<view projec
     if has(ask, "scene") {
         // A name that is no text names no scene.
         let named = text(ask, "scene") catch { _wrong => return .None }
-        if named is .Some(id) { return p.scene(id) }
+        if named is .Some(id) {
+            if p.scene(id) is .Some(s) { return .Some(s) }
+            // Its name says which one as well, as long as only one has it.
+            let same: Vec<u64> = [i for i in 0..p.scenes.len() if p.scenes[i].name == id && !p.scenes[i].is_compound()]
+            return if same.len() == 1 { p.scenes.get_view(same[0]) } else { .None }
+        }
     }
     if p.scene(p.current_scene) is .Some(s) { return .Some(s) }
     if p.main_scene() is .Some(s) { return .Some(s) }

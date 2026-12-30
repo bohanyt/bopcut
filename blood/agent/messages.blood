@@ -269,6 +269,14 @@ priv fn cover(ask: std.json.DocNode, p: project.Project, s: project.Scene) -> f6
     std.f64.max(across, down) / std.f64.min(across, down)
 }
 
+/// How far to each side a file that covers the frame can go without a bar beside it.
+priv fn room_beside(ask: std.json.DocNode, p: project.Project, s: project.Scene) -> (f64, f64) fails { feature.Wrong } {
+    let file = file_size(ask)?
+    let frame = s.canvas ?? p.settings.canvas
+    let times = std.f64.max(frame.width / file.width, frame.height / file.height)
+    (std.f64.max(file.width * times - frame.width, 0.0) / 2.0, std.f64.max(file.height * times - frame.height, 0.0) / 2.0)
+}
+
 /// The scene a compound clip shows: `read` with `"scene"` looks inside.
 priv fn inside_of(c: project.Clip) -> str {
     let .Compound { scene, .. } = c.content else { return "" }
@@ -902,6 +910,12 @@ priv fn transform(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
         let filled = cover(ask, p, s)?
         keys.push("transform.scaleX"); numbers.push(filled)
         keys.push("transform.scaleY"); numbers.push(filled)
+        // It stays where it is as far as it covers the frame there.
+        let (most_x, most_y) = room_beside(ask, p, s)?
+        let x = c.params.number("transform.positionX") ?? 0.0
+        let y = c.params.number("transform.positionY") ?? 0.0
+        if right.is_none() && std.f64.abs(x) > most_x { keys.push("transform.positionX"); numbers.push(x.clamp(-most_x, most_x)) }
+        if down.is_none() && std.f64.abs(y) > most_y { keys.push("transform.positionY"); numbers.push(y.clamp(-most_y, most_y)) }
     }
     let larger = feature.number(ask, "scale")?
     if larger is .Some(scale) {

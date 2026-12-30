@@ -186,6 +186,14 @@ test "two cameras become one multicam clip, and an angle shows from a time on" {
     assert send(mut c, "angle", ask.done()).starts_with("ok ")
 }
 
+test "a scene goes by its name as well, when only one has it" {
+    let p = empty()
+    p.scenes[0].name = "Main scene"
+    let c = project.Client.alone(p)
+    assert send(mut c, "place", r#"{"scene":"Main scene","media":"rec","duration":10,"id":"take"}"#) == r#"ok {"clip":"take"}"#
+    assert send(mut c, "place", r#"{"scene":"Other","media":"rec","duration":10}"#).starts_with("There is no such scene.")
+}
+
 test "a file covers the frame with fill, and read shows what is set on a clip" {
     let c = project.Client.alone(empty())
     assert send(mut c, "place", r#"{"media":"rec","duration":10,"id":"take","fill":true,"width":1920,"height":1080}"#) == r#"ok {"clip":"take"}"#
@@ -198,6 +206,13 @@ test "a file covers the frame with fill, and read shows what is set on a clip" {
     // A file of the frame's own shape covers it as it lies.
     assert send(mut c, "transform", r#"{"clip":"take","fill":true,"width":1080,"height":1920,"x":40,"turn":-5,"opacity":0.8}"#) == r#"ok {"clip":"take"}"#
     assert line_of(c.project, "take") == "take video 0-10 of rec x 40 turn -5 opacity 0.8"
+    // One that lies beside the middle comes back as far as it has to: a wide file has room at its sides, and none above.
+    assert send(mut c, "transform", r#"{"clip":"take","x":300,"y":200,"turn":0,"opacity":1}"#).starts_with("ok ")
+    assert send(mut c, "transform", r#"{"clip":"take","fill":true,"width":1920,"height":1080}"#) == r#"ok {"clip":"take"}"#
+    assert line_of(c.project, "take") == "take video 0-10 of rec x 300 scale 3.16"
+    assert send(mut c, "transform", r#"{"clip":"take","x":2000}"#).starts_with("ok ")
+    assert send(mut c, "transform", r#"{"clip":"take","fill":true,"width":1920,"height":1080}"#) == r#"ok {"clip":"take"}"#
+    assert std.f64.abs(number_of(c.project, "take", "transform.positionX") - 1166.667) < 0.01
     // The face in the corner of a stream, over the lower half.
     assert send(mut c, "place", r#"{"media":"rec","start":10,"duration":10,"id":"face","fill":"bottom","area":[0.75,0.6,0.25,0.4],"width":1920,"height":1080}"#).starts_with("ok ")
     // The box is 270 by 243 where the file fits the frame, and the half 1080 by 960.

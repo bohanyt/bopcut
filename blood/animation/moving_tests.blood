@@ -249,6 +249,13 @@ test "motion blur is a switch on clips, and its strength is a person's" {
     assert c.project.settings.shutter_angle.is_none()
 }
 
+/// Two pieces of one recording, and a clip of another file after them.
+priv fn two_pieces() -> project.Project {
+    let p = film()
+    p.scenes[0].tracks.main.clips = [a_clip("one", .Video("rec"), 0.0, 4.0), a_clip("two", .Video("rec"), 4.0, 4.0), a_clip("other", .Video("cat"), 8.0, 2.0)]
+    p
+}
+
 test "a zoom to a point: on a clip, and as a layer under the texts" {
     let c = project.Client.alone(film())
     let before = project.save(c.project)
@@ -320,6 +327,13 @@ test "a zoom on one clip for a while: about its own middle, in its place, and th
     assert send(mut c, "zoom", r#"{"clip":"dot","from":8,"seconds":1}"#) == "\"dot\" plays from 1 to 5 s, and \"from\" is a time of the timeline. Send one in it, or leave it out for the whole clip."
     // A time that was counted from the clip is said as one of the timeline.
     assert send(mut c, "zoom", r#"{"clip":"dot","from":0,"seconds":0.5}"#) == "\"dot\" plays from 1 to 5 s, and \"from\" is a time of the timeline. Send \"from\":1, or leave it out for the whole clip."
+    // After a cut the moment lies in the other piece of the same file, and goes there.
+    let cut = project.Client.alone(two_pieces())
+    assert send(mut cut, "zoom", r#"{"clip":"one","from":6,"seconds":1,"amount":150}"#) == r#"ok {"note":"At 6 s \"two\" plays, not \"one\": the zoom is on \"two\".","clip":"two"}"#
+    let .Some(first) = cut.project.scenes[0].clip("one") else { return assert false }
+    assert first.effects.is_empty()
+    assert send(mut cut, "zoom", r#"{"clip":"two","from":2,"seconds":1}"#).contains("plays from 4 to 8 s")
+    assert send(mut cut, "zoom", r#"{"clip":"one","from":9,"seconds":1}"#).contains("At 9 s it is \"other\".")
     // The lower half comes with the halves.
     assert send(mut c, "zoom", r#"{"clip":"dot-face"}"#) == "There is no clip \"dot-face\" yet: place.halves makes it from \"dot\". Send that first."
     let _ = send(mut c, "zoom", r#"{"clip":"dot","off":true}"#)

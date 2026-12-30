@@ -318,6 +318,10 @@ test "what a person set stays, and a setting with keyframes is not overwritten" 
     assert send(mut c, "set", r#"{"clip":"l","line":5,"over":true}"#) == r#"{"clip":"l"}"#
 }
 
+test "the names that chats use for an emoji are known" {
+    for (word, sign) in [("tada", "🎉"), ("thumbs_up", "👍"), ("+1", "👍"), ("exploding_head", "🤯"), ("arrow_right", "➡️"), ("shrug", "🤷")] { assert signs_for(word.replace("_", "-")) == .Some(sign) }
+}
+
 test "an emoji by its word or as itself" {
     let c = alone()
     let _ = send(mut c, "emoji", r#"{"emoji":"cat","id":"e"}"#)

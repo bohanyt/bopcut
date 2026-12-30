@@ -32,7 +32,7 @@ Each clip gets a second one, ID-face, without sound. After a cut, a trim or a mo
 == place.people
 Several people in one recording: its clips are cut where another one begins to speak, and who speaks fills the frame. "point" is where they are in the picture, "said" when they speak, in seconds of the file.
 {"do":"place.people","media":"talk","people":[{"name":"Ana","point":[0.25,0.5],"said":[[201,204],[212.3,213]]},{"name":"Ben","point":[0.75,0.5],"said":[[207.4,212]]}]}
-Send it once the dull parts are out, in each cut of the video. The answer has the clips of each. "shortest": who speaks less long at once than this doesn't get the picture (1 s).
+Send it once the dull parts are out, in each cut of the video. In a wide frame add "closer":1.6 to go to who speaks. "shortest": who speaks less long at once doesn't get the picture (1 s).
 After it, as loud as each other: {"do":"sound.normalize","media":"talk"}
 == place.crop
 Cuts off shares of the sides. "off":true brings them back. What is left of a clip that fills a half fills that half.

@@ -43,7 +43,7 @@ For a video that no other list fits. Send what you need in one list, with your n
 9. When all is right, a copy in another shape: {"do":"scenes.new","name":"Wide","size":"16:9"}
 10. check. More on several at once: guide split,sound.
 == talk
-People who talk, each with a camera and a microphone, all started together. In this order, with your names and times:
+All of them in one file? Read place.people for that, and do 1, 5, 6, 8 and 9 of this. Here each has a camera and a microphone, all started together. In this order, with your names and times:
 1. {"do":"new","name":"Talk","shape":"tall"} and media.add for each file.
 2. {"do":"place","media":"cam-a","duration":60,"fill":true,"id":"cam-a"} {"do":"place","media":"cam-b","duration":60,"fill":true,"id":"cam-b"} {"do":"place","media":"mic-a","duration":60,"id":"mic-a"} {"do":"place","media":"mic-b","duration":60,"id":"mic-b"}
 3. {"do":"sound.mute","clips":["cam-a","cam-b"]} {"do":"multicam","clips":["cam-a","cam-b"],"names":["Ana","Ben"]}
@@ -53,7 +53,6 @@ People who talk, each with a camera and a microphone, all started together. In t
 7. {"do":"text.template","template":"margin-name","start":1,"duration":3,"fields":{"title":"Ana"}}
 8. Pauses out of every track: {"do":"moments.tighten","shortest":1}
 9. A wide one beside it: {"do":"scenes.new","name":"Wide","size":"16:9"}
-All of them in one file? place.people.
 == reaction
 A film above and you below, both recorded at once. In this order, with your names and times:
 1. {"do":"new","name":"Reaction","shape":"tall"} and media.add for each file.

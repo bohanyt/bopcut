@@ -17,7 +17,7 @@ priv struct Turn { from: f64, who: u64, shown: u64 }
 
 /// `place.people`: cuts the clips of a recording at each change of who speaks, and fills the frame with who does.
 priv fn people(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
-    need_names(ask, ["media", "people", "shortest"])?
+    need_names(ask, ["media", "people", "shortest", "closer"])?
     let s = scene_in(ask, p)?
     let media = animation.field_text(ask, "media")? ?? fail animation.stop("\"media\" is missing: the file in which these people are. ${films_line(s)}")
     let who = people_in(ask)?
@@ -67,14 +67,32 @@ priv fn people(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let w = work_on(ask, after, now, [x.0.clone() for x in parts], [])?
     w.at = .None
     need_flat(w, "Send place.set with \"scale\".")?
-    let made = covers(w, .None, [who[x.1.shown].point for x in parts], .None)?
+    let closer = animation.number_in(ask, "closer", 1.0, 4.0)? ?? 1.0
+    let made = covers(w, .None, [who[x.1.shown].point for x in parts], .None, closer)?
+    if closer > 1.0 && !made.parts.is_empty() { made.notes.push("\"closer\" is for clips over the whole frame. One in a half stays as large as the half needs it.") }
+    // A picture of the frame's own shape has no room to go from one to the other.
+    let is_whole = closer == 1.0 && made.parts.is_empty() && all_lie_alike(made.clips)
+    if is_whole { made.notes.push(WHOLE_LINE.clone()) }
     edits.append_move(changes(w, made.clips))
+    if is_whole && edits.is_empty() { fail animation.stop("Nothing changes. ${WHOLE_LINE}") }
     let v = feature.Values.new()
     let lines: Vec<str> = []
     for i in 0..who.len() { lines.push("${feature.quoted(who[i].name)}:[${std.text.join([feature.quoted(x.0) for x in parts if x.1.who == i], ",")}]") }
     v.json("people", "{${std.text.join(lines, ",")}}")
     put_notes(mut v, made.notes)
     animation.step(ask, p, "Show who speaks", move edits, v)?
+}
+
+priv const WHOLE_LINE: str = "This picture has the shape of the frame, so everybody is seen all the time. To go to who speaks, send it again with \"closer\":1.6."
+
+/// Whether several clips all lie at the same place with the same size.
+priv fn all_lie_alike(clips: Vec<project.Clip>) -> bool {
+    if clips.len() < 2 { return false }
+    for c in clips { for key in ["transform.positionX", "transform.positionY", "transform.scaleX"] {
+        let rest = if key == "transform.scaleX" { 1.0 } else { 0.0 }
+        if abs((c.params.number(key) ?? rest) - (clips[0].params.number(key) ?? rest)) > 0.001 { return false }
+    } }
+    true
 }
 
 /// The clips that play this video in the picture and don't go with another clip.
