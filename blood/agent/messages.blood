@@ -452,6 +452,35 @@ priv fn track_named(s: project.Scene, name: str, content: project.Content) -> ti
     .New { at: .Last }
 }
 
+/// Where a new clip goes: a name that no track has is one for a new track, as `called` then calls it.
+priv fn track_for_new(s: project.Scene, name: str, content: project.Content) -> timeline.Where {
+    if name.is_empty() || s.track(name).is_some() || s.find_clip(name).is_some() { return track_named(s, name, content) }
+    track_named(s, "new", content)
+}
+
+/// The same edits, and the track that they make has this name.
+priv fn called(edits: Vec<project.Edit>, name: str) -> Vec<project.Edit> {
+    let made = ""
+    for e in edits { if e is .In { edit: .InsertTrack { track, .. }, .. } { made = track.view().id.clone() } }
+    if made.is_empty() { return edits.clone() }
+    let out: Vec<project.Edit> = []
+    for e in edits {
+        match e {
+            .In { scene, edit: .InsertTrack { track, to } } => {
+                let row = track.view().to_owned()
+                if row.id == made { row.id = name.clone() }
+                out.push(.In { scene: scene.clone(), edit: .InsertTrack { track: Box.new(move row), to: to.clone() } })
+            }
+            .In { scene, edit: .InsertClip { track, clip, hint, home } } => {
+                let on = if track == made { name.clone() } else { track.clone() }
+                out.push(.In { scene: scene.clone(), edit: .InsertClip { track: on, clip: clip.clone(), hint: hint.clone(), home: home.clone() } })
+            }
+            _ => out.push(e.clone()),
+        }
+    }
+    out
+}
+
 /// Where a sound goes that names no track: beside short ones or more of its own file. On the track of a song it would
 /// be in the way when the song is made longer.
 priv fn sound_track(s: project.Scene, c: project.Clip) -> timeline.Where {
@@ -474,7 +503,7 @@ priv fn place_parts(ask: std.json.DocNode, body: [u8], p: project.Project) -> fe
     let kind = feature.text(ask, "kind")? ?? "video"
     if kind != "video" && kind != "audio" { return feature.refuses("\"parts\" are those of a video or a sound. For ${kind} send \"duration\".") }
     let on = feature.text(ask, "track")? ?? (if kind == "audio" { "new" } else { s.tracks.main.id.clone() })
-    let lane: Option<timeline.Where> = if on == s.tracks.main.id { .None } else { .Some(track_named(s, on, if kind == "audio" { .Sound("") } else { .Video("") })) }
+    let lane: Option<timeline.Where> = if on == s.tracks.main.id { .None } else { .Some(track_for_new(s, on, if kind == "audio" { .Sound("") } else { .Video("") })) }
     let rate = feature.number(ask, "rate")? ?? 1.0
     let name = feature.text(ask, "id")? ?? ""
     let row = Row { work: p.clone(), next: time_of(ask, "start")? }
@@ -728,7 +757,7 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
     let own_track = on.is_none() && is_only_heard
     let apart: Option<timeline.Where> = if part is .Some(one) { one.to.clone() } else { .None }
     let in_row = part.is_some() && apart.is_none()
-    let to: timeline.Where = apart ?? (if on is .Some(track) { track_named(s, track, c.content) } else if own_track { sound_track(s, c) } else { .Auto })
+    let to: timeline.Where = apart ?? (if on is .Some(track) { track_for_new(s, track, c.content) } else if own_track { sound_track(s, c) } else { .Auto })
     let ids = timeline.Ids.new("a")
     let how = how_of(ask, p)?
     let v = feature.Values.new()
@@ -756,6 +785,13 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
         return step(p, "Insert", put.edits.clone(), v)
     }
     let edits = timeline.add(s, how, mut ids, move c, to) catch { why => return refused(why, s) }
+    if on is .Some(track) {
+        if track != "new" && s.track(track).is_none() {
+            let named = called(edits, track)
+            edits = move named
+            v.text("note", "There was no track ${feature.quoted(track)}, so it is a new one.")
+        }
+    }
     v.text("clip", std.text.join(timeline.new_clips(edits), ","))
     if asked.is_none() { v.number("duration", duration.to_seconds()) }
     // Sent without a time, a picture goes to 0 s, over what plays there. Often it was meant to come after it.
