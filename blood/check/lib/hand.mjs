@@ -40,7 +40,14 @@ export class Hand {
 			const found = [...document.querySelectorAll(selector)].find((one) => one.getClientRects().length && !one.closest(":disabled, [aria-disabled=true]"));
 			if (!found) throw Error(`nothing to press for ${selector}`);
 			found.scrollIntoView({ block: "nearest", inline: "center" });
-			await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+			// Something may still move under it, as after a sheet that has just gone: a finger waits for that too.
+			const frame = () => new Promise((done) => requestAnimationFrame(done));
+			await frame();
+			for (let i = 0, was = ""; i < 60; i++) {
+				await frame();
+				const { x, y } = found.getBoundingClientRect();
+				if (was === (was = `${x} ${y}`)) break;
+			}
 			const { x, y, width, height } = found.getBoundingClientRect();
 			const at = [x + width / 2, y + height / 2];
 			const there = document.elementFromPoint(...at);
