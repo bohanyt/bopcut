@@ -157,8 +157,8 @@ Several videos or photos at once, each in its own part of the frame: 2 to 4. One
 2. One comes after another here; all together: "start":0. "from":[3,0,12,5] is where each begins in its file: {"do":"place","media":["dawn","noon","dusk","night"],"grid":true,"start":[0,1,2,3],"end":10,"muted":true,"id":"v"}
 Two lie above each other in a tall frame and side by side in a wide one, three likewise, four have a quarter each.
 3. {"do":"animation.animate","clips":["v-1","v-2","v-3","v-4"],"in":"fade","inSeconds":0.5}
-4. A label for each, in the same order: {"do":"text.add","text":["06.00","12.00","17.30","21.00"],"grid":true,"start":[0,1,2,3],"end":10,"id":"at"}
-5. In the middle, over all: {"do":"text.add","text":"A DAY AT THE BEACH","start":0,"end":10,"size":6,"id":"title"}
+4. A label for each, in the same order: {"do":"text.title","text":["06.00","12.00","17.30","21.00"],"grid":true,"start":[0,1,2,3],"end":10,"id":"at"}
+5. In the middle, over all: {"do":"text.title","text":"A DAY AT THE BEACH","start":0,"end":10,"y":0,"size":6,"id":"title"}
 6. {"do":"place","media":"song","duration":10,"id":"song"} {"do":"sound.set","clip":"song","fadeOut":2}
 7. check. For clips that are there, at one time on tracks of their own: transform with "clips" and "grid":true.
 == fix
