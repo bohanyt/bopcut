@@ -209,6 +209,36 @@ test "small words stand in a corner, clear of an app's buttons" {
     assert send(mut c, "add", r#"{"text":"@bali","corner":"top left","y":3}"#).starts_with("\"corner\" says where the text is.")
 }
 
+/// The words a text changes to and when, from its start.
+priv fn counts_of(p: project.Project, id: str) -> str {
+    let c = p.scenes[0].clip(id) ?? return "no such clip"
+    let out: Vec<str> = []
+    for a in c.animations {
+        if a.path != "content" { continue }
+        let .One(channel) = a.channels else { continue }
+        for k in channel.keys { if k.value is .Text(words) { out.push("${sec(k.time)} ${words}") } }
+    }
+    std.text.join(out, ", ")
+}
+
+test "a count is one text that says another number each second, or runs" {
+    let c = tall()
+    assert send(mut c, "add", r#"{"count":[3,1],"id":"timer","start":2,"size":22}"#).contains(r#""count":"3 to 1 in 3 s""#)
+    assert counts_of(c.project, "timer") == "0 3, 1 2, 2 1" && setting(c.project, "timer", "content") == "\"3\""
+    let .Some(timer) = c.project.scenes[0].clip("timer") else { return assert false }
+    assert timer.duration == tempo.Time.seconds(3.0) && timer.start == tempo.Time.seconds(2.0)
+    assert send(mut c, "fix", r#"{"clip":"timer","text":"GO"}"#).starts_with("The words of \"timer\" change while it shows.")
+    // As long as a clip, or shorter than the count is.
+    assert send(mut c, "add", r#"{"count":[15,1],"id":"short","start":10,"duration":2}"#).contains("it stops before 1: that takes 15 s, and this shows 2 s")
+    assert counts_of(c.project, "short") == "0 15, 1 14"
+    assert send(mut c, "add", r#"{"text":"{n} people","count":[0,1000],"seconds":0.2,"id":"fans","start":20,"duration":3}"#).contains(r#""count":"0 to 1000 in 0.2 s""#)
+    assert counts_of(c.project, "fans") == "0 0 people, 0.067 333 people, 0.133 667 people, 0.2 1000 people"
+    assert send(mut c, "add", r#"{"count":15}"#).starts_with("Send \"count\" with the first and the last")
+    assert send(mut c, "add", r#"{"count":[0,5000]}"#).starts_with("That is 5001 s, a number each second.")
+    assert send(mut c, "add", r#"{"count":[0,5],"text":"people"}"#).starts_with("In \"text\" write {n}")
+    assert send(mut c, "add", r#"{"text":"people","seconds":5}"#).starts_with("\"seconds\" goes with \"count\".")
+}
+
 /// How far below the middle a text is.
 priv fn down_of(p: project.Project, id: str) -> f64 {
     let c = p.scenes[0].clip(id) ?? return -9999.0

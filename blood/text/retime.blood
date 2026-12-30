@@ -151,6 +151,8 @@ priv fn fix_words(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
     if fixes.is_empty() {
         let id = one_text(ask, s)?
         let c = s.clip(id) ?? fail stop(no_text(s, id))
+        // Its keys would show in place of the new words.
+        if !(field_flag(ask, "person")? ?? false) && c.animations.any({ a => a.path == "content" }) { fail stop("The words of \"${id}\" change while it shows. Send all of them, as {\"do\":\"animation.keys\",\"clip\":\"${id}\",\"set\":\"content\",\"keys\":[[0,\"3 - 2\"],[5,\"4 - 2\"]]}. Another timer: delete this one, and text.add with \"count\".") }
         let given = if feature.has(ask, "text") { field_text(ask, "text")? ?? "" } else { std.text.from_utf8_lossy(body) }
         if given.trim().is_empty() && ask.get("words").is_none() && !feature.has(ask, "word") { fail stop("Send \"text\" with all the words of this text, or \"heard\" and \"written\" for one word, as {\"heard\":\"rok star\",\"written\":\"Rockstar\"}.") }
         if given.trim().is_empty() && !feature.has(ask, "word") { given = words_text(c) }

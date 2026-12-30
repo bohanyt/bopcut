@@ -390,17 +390,23 @@ priv fn behind_of(p: project.Project) -> str {
     if color.is_empty() || color == "#000000" || color == "transparent" { "" } else { ", ${color} behind" }
 }
 
-/// What a text says after its first words, by its keyframes: `"4 - 2" from 5.5`, in seconds of the timeline.
+/// What a text says after its first words, by its keyframes: `"4 - 2" from 5.5`, in seconds of the timeline. Of many, as
+/// of a count, the first two and the last.
 priv fn later_words(c: project.Clip) -> Vec<str> {
     let out: Vec<str> = []
     for a in c.animations {
         if a.path != "content" { continue }
         if a.channels is .One(channel) {
             for k in channel.keys {
-                if k.time <= tempo.Time.ZERO || k.time >= c.duration || out.len() >= 12 { continue }
+                if k.time <= tempo.Time.ZERO || k.time >= c.duration { continue }
                 if k.value is .Text(words) { out.push("\"${told_words(words)}\" from ${sec(c.start.add(k.time))}") }
             }
         }
+    }
+    if out.len() > 6 {
+        let last = out[out.len() - 1].clone()
+        out.truncate(2)
+        out.push("and so on, ${last}")
     }
     out
 }
@@ -1276,6 +1282,8 @@ priv fn set_text(ask: std.json.DocNode, body: [u8], p: project.Project) -> featu
     let words = if sent is .Some(given) { given.clone() } else { std.text.from_utf8_lossy(body) }
     if words.trim().is_empty() { return feature.refuses("Send \"text\" with the words to show. To take the clip away, send agent.delete.") }
     if (c.params.text("content") ?? "") == words { return feature.refuses(SAME) }
+    // Its keys would show in place of the new words.
+    if !(feature.flag(ask, "person")? ?? false) && c.animations.any({ a => a.path == "content" }) { return feature.refuses("The words of \"${id}\" change while it shows. Send all of them, as {\"do\":\"animation.keys\",\"clip\":\"${id}\",\"set\":\"content\",\"keys\":[[0,\"3 - 2\"],[5,\"4 - 2\"]]}. Another timer: delete this one, and text.add with \"count\".") }
     let persons = timeline.is_persons(c, "params.content") || timeline.is_persons(c, "caption")
     let over = feature.flag(ask, "over")? ?? false
     if persons && !over { return feature.refuses(persons_line(id, ["the text"])) }

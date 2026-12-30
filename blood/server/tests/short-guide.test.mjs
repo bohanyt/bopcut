@@ -489,6 +489,15 @@ for (const [topic, title, names, has] of [
 	const check = await agents.tool("check");
 	assert.equal(check.problems, 0, check.text);
 	assert.equal(check.findings ?? 0, 0, check.text);
+	if (topic === "notice") {
+		// A timer is one text, also when several are asked for at once, or one in a corner.
+		const timer = await agents.tool("do", { ops: [{ do: "text.add", count: [15, 1], start: [30, 47], size: 22, id: "timer" }, { do: "text.add", count: [15, 1], start: 30, corner: "top left", id: "small" }] });
+		assert.equal(timer.ok, true, timer.text);
+		const { text: after } = await agents.tool("read");
+		assert.match(after, /timer-1 text 30-45 "15", "14" from 31, "13" from 32, and so on, "1" from 44/);
+		assert.match(after, /timer-2 text 47-62 /);
+		assert.match(after, /small text 30-45 "15".* x -475 /);
+	}
 	if (topic !== "shorts") return;
 	// The first cut is not the open one: which one has the clip is said, and how to get there.
 	const other = await agents.tool("do", { ops: [{ do: "delete", clip: "a-1" }] });

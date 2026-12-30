@@ -13,15 +13,63 @@ priv fn is_buried(s: project.Scene, from: tempo.Time, to: tempo.Time) -> bool {
     false
 }
 
+/// Numbers that count: `"count":[15,1]` shows one a second. With `"seconds"` all of them pass in that time. `"text"` may
+/// have words around the number, which stands where `{n}` is.
+priv struct Count { from: f64, to: f64, words: str, times: Vec<(f64, f64)> }
+
+/// The most numbers a count shows, and how many of them in a second where they run.
+priv const MOST_COUNTED: f64 = 600.0
+priv const COUNTED_A_SECOND: f64 = 15.0
+
+priv fn count_in(ask: std.json.DocNode) -> Option<Count> fails { Stop } {
+    let form = "Send \"count\" with the first and the last whole number: {\"count\":[15,1]} shows one a second, and with \"seconds\":2 all pass in 2 s."
+    let at = ask.get("count") ?? {
+        if feature.has(ask, "seconds") { fail stop("\"seconds\" goes with \"count\". How long a text shows is \"duration\".") }
+        return .None
+    }
+    if !at.is_array() || at.len() != 2 { fail stop(form) }
+    let ends: Vec<f64> = []
+    for i in 0..2u64 {
+        let one = at.at(i) ?? fail stop(form)
+        let x = one.as_f64() ?? fail stop(form)
+        if !x.is_finite() || x != std.f64.round(x) || std.f64.abs(x) > 1000000000000.0 { fail stop(form) }
+        ends.push(x)
+    }
+    let (from, to) = (ends[0], ends[1])
+    if from == to { fail stop(form) }
+    let words = field_text(ask, "text")? ?? "{n}"
+    if words.trim().is_empty() { words = "{n}" }
+    if !words.contains("{n}") { fail stop("In \"text\" write {n} where the number of \"count\" goes, as \"{n} people\", or leave \"text\" out.") }
+    let all = std.f64.abs(to - from) + 1.0
+    let times: Vec<(f64, f64)> = []
+    if field_number(ask, "seconds")? is .Some(long) {
+        if !(long > 0.0 && long <= 3600.0) { fail stop("\"seconds\" is how long the count takes, above 0, as {\"count\":[0,250],\"seconds\":2}.") }
+        let shown = std.f64.clamp(std.f64.floor(long * COUNTED_A_SECOND) + 1.0, 2.0, std.f64.min(all, MOST_COUNTED))
+        for i in 0..shown.to_u64() {
+            let part = i.to_f64() / (shown - 1.0)
+            times.push((long * part, std.f64.round(from + (to - from) * part)))
+        }
+    } else {
+        if all > MOST_COUNTED { fail stop("That is ${num(all)} s, a number each second. Send \"seconds\" with how long the count takes, as \"seconds\":2.") }
+        for i in 0..all.to_u64() { times.push((i.to_f64(), if to > from { from + i.to_f64() } else { from - i.to_f64() })) }
+    }
+    .Some(Count { from, to, words, times })
+}
+
+/// The words of a count with this number in them.
+priv fn counted(c: Count, x: f64) -> str { c.words.replace("{n}", num(x)) }
+
 /// Puts in a text: `"text"`, or what follows the first line. With `title` it is one in the style "Title", high in the
 /// frame, unless the message says otherwise.
 priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: bool) -> feature.Reply fails { Stop } {
-    check_names(ask, "text start duration id track style stack corner grid", true)?
+    check_names(ask, "text count seconds start duration id track style stack corner grid", true)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
-    let words = if feature.has(ask, "text") { field_text(ask, "text")? ?? "" } else { std.text.from_utf8_lossy(body) }
+    let count = count_in(ask)?
+    let words = if count is .Some(n) { counted(n, n.from) } else if feature.has(ask, "text") { field_text(ask, "text")? ?? "" } else { std.text.from_utf8_lossy(body) }
     if words.trim().is_empty() { fail stop("Send \"text\" with the words to show, as {\"text\":\"WAIT FOR IT\",\"start\":0,\"duration\":2}.") }
     let start = time_of(ask, "start")? ?? tempo.Time.ZERO
-    let duration = time_of(ask, "duration")? ?? tempo.Time.seconds(3.0)
+    let usual_time = if count is .Some(n) { n.times[n.times.len() - 1].0 + 1.0 } else { 3.0 }
+    let duration = time_of(ask, "duration")? ?? tempo.Time.seconds(usual_time)
     if start < tempo.Time.ZERO { fail stop("\"start\" can't be below 0.") }
     if duration <= tempo.Time.ZERO { fail stop("\"duration\" has to be above 0, in seconds, as {\"duration\":2}.") }
     let usual = if title { "title" } else { chosen_of(wardrobe(ask, p)) ?? "" }
@@ -36,6 +84,23 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
     }
     let c = project.Clip { id: id.clone(), content: .Text(.None), name: short(words), start, duration, agent_id: .Some(id.clone()) }
     c.params.set("content", .Text(words.clone()))
+    // The widest of them says how large the letters are: a size that changes with each number would jump.
+    let widest = words.clone()
+    let late = tempo.Time.ZERO
+    if count is .Some(n) {
+        let last = counted(n, n.to)
+        if last.char_count() > widest.char_count() { widest = last }
+        let channel = project.Channel {}
+        for x in n.times {
+            let time = tempo.Time.seconds(x.0)
+            if time >= duration {
+                late = tempo.Time.seconds(n.times[n.times.len() - 1].0 + 1.0)
+                break
+            }
+            channel.keys.push(project.Keyframe { id: "${id}:content:${time.ticks}", time, value: .Text(counted(n, x.1)) })
+        }
+        c.animations = [project.Animation { path: "content", channels: .One(move channel) }]
+    }
     if title { c.params.set("transform.positionY", .Number(0.0 - std.f64.round(frame.height * 0.25))) }
     let look = asked.look.clone()
     wear(mut look, asked.own, false)
@@ -43,7 +108,7 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
     if !asked.name.is_empty() { c.params.set(WORN, .Text(asked.name.clone())) }
     // One that nobody gave a size starts inside the frame, and stays there when its words change.
     if look.get_view("fontSize").is_none() && look.get_view("transform.scaleX").is_none() {
-        c.params.set("fontSize", .Number(fitting_size(words, frame, title)))
+        c.params.set("fontSize", .Number(fitting_size(widest, frame, title)))
         if look.get_view("fit.width").is_none() {
             c.params.set("fit.width", .Number(std.f64.round(frame.width * width_share(frame))))
             if look.get_view("fit.lines").is_none() { c.params.set("fit.lines", .Number(3.0)) }
@@ -81,6 +146,7 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
     let v = feature.Values.new()
     v.text("clip", std.text.join(timeline.new_clips(edits), ","))
     if !asked.name.is_empty() { v.text("style", asked.name) }
+    if count is .Some(n) { v.text("count", if late > tempo.Time.ZERO { "it stops before ${num(n.to)}: that takes ${sec(late)} s, and this shows ${sec(duration)} s" } else { "${num(n.from)} to ${num(n.to)} in ${num(n.times[n.times.len() - 1].0 + if feature.has(ask, "seconds") { 0.0 } else { 1.0 })} s" }) }
     tell_font(ask, mut v, look)?
     tell_size(ask, p, mut v, look)
     if (corner.is_some() || cell.is_some()) && !feature.has(ask, "size") { v.number("size", c_size) }

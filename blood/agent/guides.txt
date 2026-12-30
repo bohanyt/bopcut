@@ -8,7 +8,7 @@ vlog: one person, other pictures over it
 ad: a product and its price
 catalog: a menu, things with prices
 collage: 2 to 4 at once
-countdown: a top 5
+countdown: a top 5, a timer
 before: and after
 quote: words over a calm picture
 green: a person off a green screen
@@ -22,12 +22,12 @@ censor: a plate, a bad word
 join: videos, one after another
 translate: into another language
 audio: a voice and a wave
-lyrics: the words of a song
+lyrics: words of a song
 quiz: a question, the answer
 chat: a story in messages
 screen: a tutorial
 game: a stream with your face
-replay: a goal once more, slowly
+replay: a goal again, slowly
 notice: only words
 invite: a photo with words
 any: the rest, a flash
@@ -118,7 +118,7 @@ A product in a few seconds, to music. In this order, with your names and times:
 7. The logo in a corner: {"do":"place","media":"logo","start":0,"duration":15,"track":"new","scale":0.15,"id":"logo"} {"do":"place.align","clip":"logo","to":["left","bottom"],"within":"safe"}
 8. check.
 == countdown
-Clips with a number each, the best one last. In this order, with your names and times:
+Clips with a number each, the best one last. (Only a timer, as for sport: text.add with "count":[15,1] in place of "text".) In this order, with your names and times:
 1. {"do":"new","name":"Top 5","shape":"tall"} and media.add for each file.
 2. The clips in a row, "from" in seconds of the file: {"do":"place","media":"fall","from":10,"duration":5,"insert":true,"fill":true,"id":"five"} {"do":"place","media":"win","from":12,"duration":4,"insert":true,"fill":true,"id":"one"}
 Then its seconds 16 to 17 at half speed: {"do":"place","media":"win","parts":[[16,17]],"rate":0.5,"insert":true,"fill":true,"id":"slow"}
