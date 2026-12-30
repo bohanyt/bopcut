@@ -130,7 +130,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 	// No message of a package is without a guide, but those the server asks for itself.
 	const asked = ["media.of", "media.name", "media.lost", "media.plan", "media.full", "text.when"];
 	// Those of a panel are for the page (contracts/features.md, "A panel").
-	const page = ["panel", "press", "typed", "drop"];
+	const page = ["panel", "press", "typed", "moved", "drop"];
 	for (const pack of guides.packages) {
 		const source = readFileSync(new URL(`../../${pack}/messages.blood`, import.meta.url), "utf8");
 		for (const [, name] of source.matchAll(/^ {8}"(\w+)" => /gm)) if (!page.includes(name) && !asked.includes(`${pack}.${name}`)) assert.equal(guides.get(`${pack}.${name}`).topic, `${pack}.${name}`, `there is no guide for "${pack}.${name}"`);

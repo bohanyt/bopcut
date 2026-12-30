@@ -46,6 +46,7 @@ priv fn reply_to(name: str, ask: std.json.DocNode, body: [u8], p: project.Projec
         "panel" => panel(ask, p)?,
         "press" => press(ask, p)?,
         "typed" => typed(ask, body, p)?,
+        "moved" => moved(ask, body, p)?,
         "drop" => drop(ask, p)?,
         _ => .Unknown,
     }

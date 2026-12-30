@@ -4,6 +4,7 @@ namespace looks
 
 pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
     if name == "typed" { return typed(ask, body, p) catch { why => animation.refused(name, ask, why) } }
+    if name == "moved" { return moved(ask, body, p) catch { why => animation.refused(name, ask, why) } }
     answer(name, ask, p) catch { why => animation.refused(name, ask, why) }
 }
 

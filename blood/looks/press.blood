@@ -280,6 +280,44 @@ priv fn drop(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     put_on(sheet, p, s, key, ids, cuts, at)?
 }
 
+/// The listed effects when `name` is dragged to stand before the effect named in `before_key`, or after the last when empty.
+priv fn names_moved(names: Vec<str>, name: str, before_key: str) -> Option<Vec<str>> {
+    let from = names.find_index({ x => x == name }) ?? return .None
+    let to_idx = if before_key.is_empty() { names.len() } else {
+        let before = animation.after_word(before_key, "effects.") ?? return .None
+        names.find_index({ x => x == before }) ?? return .None
+    }
+    if before_key.is_empty() {
+        if from + 1 == names.len() { return .None }
+    } else if from + 1 == to_idx { return .None }
+    let out: Vec<str> = []
+    for i in 0..names.len() { if i != from { out.push(names[i].clone()) } }
+    let at = if before_key.is_empty() { out.len() } else if from < to_idx { to_idx - 1 } else { to_idx }
+    let item = names[from].clone()
+    out.insert(at, item.clone()) catch { NotFound => out.push(item) }
+    .Some(out)
+}
+
+/// `looks.moved`: a listed effect heading was dragged. `text` is the key it lands before, or empty after the last.
+priv fn moved(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let ids = animation.picked(ask, s)?
+    if ids.len() != 1 { return feature.says(feature.Values.new()) }
+    let key = animation.field_text(ask, "key")? ?? ""
+    let name = animation.after_word(key, "effects.") ?? return .Unknown
+    let before_key = std.text.from_utf8_lossy(body).trim().clone()
+    let names: Vec<str> = [x.name.clone() for x in listed(s, ids)]
+    let now = names_moved(names, name, before_key) ?? return feature.says(feature.Values.new())
+    let c = s.clip(ids[0]) ?? return .Unknown
+    let order: Vec<str> = now.clone()
+    for e in c.effects { if !order.contains(e.id) { order.push(e.id.clone()) } }
+    let v = animation.for_clips(s, ids)
+    v.json("effects", animation.names_json(order))
+    let t = animation.turn_of(p)
+    t.send("order", v)?
+    t.done("Order of effects")
+}
+
 priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { animation.Stop } {
     let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
     let sheet = animation.sheet_of(ask)?

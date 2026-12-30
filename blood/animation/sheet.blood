@@ -56,10 +56,12 @@ pub fn Sheet.field(mut sheet: Sheet, key: str, en: str, id: str, now: str) {
     sheet.put("field", key, label, v)
 }
 
-/// Folds what follows, up to the next one or `fold_ends`.
-pub fn Sheet.fold(mut sheet: Sheet, key: str, en: str, id: str, open: bool) {
+/// Folds what follows, up to the next one or `fold_ends`. With `reorder` the heading can be dragged among siblings.
+pub fn Sheet.fold(mut sheet: Sheet, key: str, en: str, id: str, open: bool, reorder: bool = false) {
     let label = sheet.say(en, id)
-    sheet.put("more", key, label, sided(if open { "open" } else { "" }))
+    let v = sided(if open { "open" } else { "" })
+    if reorder { v.flag("reorder", true) }
+    sheet.put("more", key, label, v)
 }
 
 pub fn Sheet.fold_ends(mut sheet: Sheet) { sheet.put("end", "end", "", feature.Values.new()) }

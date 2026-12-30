@@ -350,6 +350,54 @@ priv fn needs(what: Vec<str>, ids: Vec<str>, settings: str, send: feature.Values
     feature.says(v)
 }
 
+/// The chain when `key` is dragged to stand before `before_key`, or after the last when that is empty. None when unchanged.
+priv fn chain_moved(chain: Vec<str>, key: str, before_key: str) -> Option<Vec<str>> {
+    let id = rest_after(key, "fx:") ?? return .None
+    let from = chain.find_index({ x => x == id }) ?? return .None
+    let to_idx = if before_key.is_empty() { chain.len() } else {
+        let before = rest_after(before_key, "fx:") ?? return .None
+        chain.find_index({ x => x == before }) ?? return .None
+    }
+    if before_key.is_empty() {
+        if from + 1 == chain.len() { return .None }
+    } else if from + 1 == to_idx { return .None }
+    let out: Vec<str> = []
+    for i in 0..chain.len() { if i != from { out.push(chain[i].clone()) } }
+    let at = if before_key.is_empty() { out.len() } else if from < to_idx { to_idx - 1 } else { to_idx }
+    let item = chain[from].clone()
+    out.insert(at, item.clone()) catch { NotFound => out.push(item) }
+    .Some(out)
+}
+
+priv fn effect_moved(p: project.Project, s: project.Scene, key: str, before_key: str, params: project.Params, whom: Whom) -> feature.Reply fails { No } {
+    let chain = chain_of(params)
+    let now = chain_moved(chain, key, before_key) ?? fail no(SAME)
+    let same = Whom { ids: [c.id.clone() for c in clips_of(s, whom.ids) if chain_of(c.params) == chain], track: whom.track.clone() }
+    let v = order_to("order", s, same, "")
+    v.json("order", list_json(now))
+    again(p, "order", v)?
+}
+
+/// `sound.moved`: an effect heading was dragged in the panel. `text` is the key it lands before, or empty after the last.
+priv fn moved(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { No } {
+    unless_same(try {
+        effect_moved_answer(ask, body, p)?
+    })?
+}
+
+priv fn effect_moved_answer(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let key = field_text(ask, "key")? ?? ""
+    let before_key = std.text.from_utf8_lossy(body).trim().clone()
+    if rest_after(key, "bus:") is .Some(what) {
+        let track = track_picked(ask, s)?
+        return effect_moved(p, s, what, before_key, track_params(s, track), Whom { ids: [], track })?
+    }
+    let ids = free_ones(ask, s)?
+    let c = clips_of(s, ids)[0].clone()
+    effect_moved(p, s, key, before_key, c.params, Whom { ids: ids.clone(), track: "" })?
+}
+
 /// One effect a place earlier or later, on every clip that has the effects of the first in the same order.
 priv fn shifted(p: project.Project, s: project.Scene, params: project.Params, whom: Whom, id: str, up: bool) -> feature.Reply fails { No } {
     let chain = chain_of(params)

@@ -69,7 +69,7 @@ A track has the same settings of effects in its `audioFx`. The project keeps the
 
 ## The Sounds tab
 
-`sound.panel`, `sound.press`, `sound.typed` and `sound.drop` are for the page (`contracts/features.md`, "A panel"), not for agents. Every press is the step of a message above, as a person's.
+`sound.panel`, `sound.press`, `sound.typed`, `sound.moved` and `sound.drop` are for the page (`contracts/features.md`, "A panel"), not for agents. Every press is the step of a message above, as a person's. Dragging an effect heading sends `sound.moved` once, with the key it lands before in the body.
 
 - **In the bin:** a tile for each sound of the project, to press or to drag onto the timeline. The server gives the files (`wants.txt`). Without them it shows the sounds that clips play. A tile without a `length` is grey: a clip needs one.
 - **In the settings,** while a selected clip has a sound: volume, no sound, fades, pitch, clean voice, loudness, each effect with its styles and settings, beats. The parts are those of the first selected clip; a change goes to all of them, and one of an effect to those that have it. The slider of a volume with keys moves all its keys.

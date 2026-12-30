@@ -41,7 +41,7 @@ For a thing that moves, `"follow":true` answers `"needs":["path"]` as `place.fol
 
 ## The panels
 
-`looks.panel` answers the tabs Effects and Transitions of the bin (`"tab"` says which; without it both) and a tab of the settings. A press, a typed value and a tile let go over the timeline are made of the messages above, each as one step of a person. The keys of the settings are explained at the top of `panel.blood`; `names.blood` has what everything is called.
+`looks.panel` answers the tabs Effects and Transitions of the bin (`"tab"` says which; without it both) and a tab of the settings. A press, a typed value, a drag of a listed effect heading (`looks.moved`), and a tile let go over the timeline are made of the messages above, each as one step of a person. The keys of the settings are explained at the top of `panel.blood`; `names.blood` has what everything is called.
 
 | Part | What it does | Test |
 |---|---|---|

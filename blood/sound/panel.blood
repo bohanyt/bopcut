@@ -315,7 +315,9 @@ priv fn effect_rows(mut sheet: Sheet, p: project.Params, pre: str, of: str) {
         let off = is_off(p, id)
         let name = name_in_words(if id == "fx" { voice_kind(p) } else { e.title.clone() }, sheet.id)
         let said = in_words("off", sheet.id)
-        add_put(mut sheet, "more", "${pre}fx:$id", if off { "$name ($said)" } else { name }, feature.Values.new())
+        let fold = feature.Values.new()
+        fold.flag("reorder", true)
+        add_put(mut sheet, "more", "${pre}fx:$id", if off { "$name ($said)" } else { name }, move fold)
         add_toggle(mut sheet, "${pre}on:$id", "On", !off)
         if id == "comp" && !off {
             let v = feature.Values.new()

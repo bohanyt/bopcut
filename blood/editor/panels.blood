@@ -159,7 +159,7 @@ fn Editor.panel_did(mut s: Editor, d: Did) {
     // Back to before the drag.
     if s.sliding { s.drop_step() }
     s.sliding = false
-    if d.does != "press" && d.does != "typed" { return }
+    if d.does != "press" && d.does != "typed" && d.does != "moved" { return }
     // It stands beside the animation that types.
     if d.feature == "animation" && d.does == "press" && d.key == "typing" {
         s.panel_did(Did { place: d.place.clone(), feature: "sound", does: d.does.clone(), key: d.key.clone(), text: "", held: false })
@@ -186,7 +186,8 @@ fn Editor.panel_did(mut s: Editor, d: Did) {
     }
     let about = s.about(s.playhead)
     let was = s.work.project.current_scene.clone()
-    s.message(d.place, d.feature, d.does, "\"place\":${std.json.encode(d.place)},\"key\":${std.json.encode(d.key)},$about", d.text)
+    let body = if d.does == "moved" { d.text.clone() } else { "" }
+    s.message(d.place, d.feature, d.does, "\"place\":${std.json.encode(d.place)},\"key\":${std.json.encode(d.key)},$about", body)
     if d.feature != "scenes" { return }
     s.follow_cut(was)
     // The project may have that cut open already, by another person or a program, while this page shows another.

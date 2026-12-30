@@ -236,15 +236,16 @@ test("the right part of a cut may be called by the name an agent expects, in the
 		const began = await agents.tool("do", { ops: made });
 		assert.equal(began.ok, true, JSON.stringify(began));
 		// take is 0-4, take-2 is 4-8 and goes, take-3 is what comes after it.
-		const got = await agents.tool("do", { one, ops: [{ do: "split", clip: "take", at: 4 }, { do: "split", clip: "take-2", at: 8 }, { do: "delete", clip: "take-2" }, { do: "volume", clip: "take-3", db: -6 }] });
-		assert.equal(got.ok, true, got.text);
+		const project = one ? "parts" : "parts-by-one";
+		const got = await agents.tool("do", { project, one, ops: [{ do: "split", clip: "take", at: 4 }, { do: "split", clip: "take-2", at: 8 }, { do: "delete", clip: "take-2" }, { do: "volume", clip: "take-3", db: -6 }] });
+		assert.equal(got.ok, true, JSON.stringify(got));
 		assert.match(got.text, /"take-2" is called "[^"]+"\./);
-		const { text, why } = await agents.tool("read");
+		const { text, why } = await agents.tool("read", { project });
 		assert.ok(text, why);
 		assert.match(text, /video 0-4 of take/);
 		assert.match(text, /video 4-8 of take from 8 /);
 		// In the next list they have the names they were given: what was meant is not guessed.
-		assert.equal((await agents.tool("do", { ops: [{ do: "delete", clip: "take-9" }] })).ok, false);
+		assert.match((await agents.tool("do", { project, ops: [{ do: "delete", clip: "take-9" }] })).text, /There is no clip "take-9"/);
 	}
 });
 

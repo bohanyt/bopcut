@@ -254,7 +254,7 @@ priv fn clip_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project
 
     for own in listed(s, ids) {
         let (en, id) = called(EFFECT_NAMES, own.kind)
-        sheet.fold("effects.${own.name}", en, id, false)
+        sheet.fold("effects.${own.name}", en, id, false, true)
         sheet.toggle("on:${own.name}", "Effect is on", "Efek menyala", animation.same_of(s, ids) { c => if effect_named(c, own.name) is .Some(i) { if c.effects[i].enabled { "on" } else { "off" } } else { "off" } } == "on")
         setting_parts(mut sheet, p, s, ids, "effects", own, at)
         if ids.len() == 1 {

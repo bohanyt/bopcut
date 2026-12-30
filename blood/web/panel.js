@@ -64,6 +64,45 @@ export function panelIn(box, surface, act) {
 	let held = null;
 	let waiting = null;
 	let frame = 0;
+	/** Headings of one list can be dragged above and below each other. A line shows where the one in the hand would land. */
+	const line = make("div", { className: "lands" });
+	const order = {
+		/** The key of the heading that `key` would stand before at this height, "" after the last, or null where it stands already. */
+		at(key, y) {
+			let list = [];
+			for (const made of shown) {
+				const { kind, reorder } = made.part ?? {};
+				if (kind === "more" && reorder) list.push(made);
+				else if (kind !== "more" && kind !== "end") continue;
+				else if (list.some(({ part }) => part.key === key)) break;
+				else list = [];
+			}
+			const from = list.findIndex(({ part }) => part.key === key);
+			if (from < 0) return null;
+			const next = list.findIndex(({ element }) => {
+				const { top, height } = element.getBoundingClientRect();
+				return y < top + height / 2;
+			});
+			const to = next < 0 ? list.length : next;
+			if (to === from || to === from + 1) return null;
+			const last = list.at(-1);
+			return next < 0 ? { before: "", beside: last.inside, after: true } : { before: list[to].part.key, beside: list[to].element };
+		},
+		show(key, y) {
+			const place = order.at(key, y);
+			if (!place) line.remove();
+			else if (place.after) place.beside.after(line);
+			else place.beside.before(line);
+		},
+		done(key, y) {
+			const place = order.at(key, y);
+			line.remove();
+			if (!place) return;
+			act({ does: "moved", key, text: place.before, held: false });
+			setTimeout(refresh);
+		},
+		cancel: () => line.remove(),
+	};
 
 	/** A value on the way: told at most once a frame. `typed`: it is in a field, and stays held until that is left. */
 	function hold(key, text, typed = false) {
@@ -104,6 +143,7 @@ export function panelIn(box, surface, act) {
 		drop,
 		press,
 		find,
+		order,
 		isHeld: (key) => held?.key === key,
 		back() {
 			surface.focus({ preventScroll: true });
@@ -253,6 +293,7 @@ const shapeOf = (part) => [
 	part.kind === "tile" ? (part.media ?? part.draws) : 0,
 	part.kind === "text" ? part.side : 0,
 	!!part.play,
+	!!part.reorder,
 ];
 
 /** Plays a part of a recording by itself (watch.js). */
@@ -329,6 +370,51 @@ function field(input, { hold, settle, drop, back }, key, enter, isLive = false) 
 		kept = text;
 		if (input.value !== text) input.value = text;
 	};
+}
+
+/** Lets a heading be dragged in its list, by a mouse or a pen: a finger scrolls, and has Earlier and Later. Answers whether the click that comes now ended a drag. */
+function pullsUpAndDown(element, key, order) {
+	let from = null;
+	let moving = false;
+	let ended = false;
+	const stop = () => {
+		from = null;
+		moving = false;
+		element.classList.remove("held");
+		removeEventListener("keydown", leave, true);
+		order.cancel();
+	};
+	const leave = (event) => {
+		if (event.key !== "Escape") return;
+		event.preventDefault();
+		event.stopPropagation();
+		ended = true;
+		stop();
+	};
+	element.addEventListener("pointerdown", ({ button, pointerType, clientY }) => {
+		ended = false;
+		if (!button && pointerType !== "touch") from = clientY;
+	});
+	element.addEventListener("pointermove", ({ clientY, pointerId }) => {
+		if (from === null) return;
+		if (!moving) {
+			if (Math.abs(clientY - from) < PULL) return;
+			moving = true;
+			element.setPointerCapture(pointerId);
+			element.classList.add("held");
+			addEventListener("keydown", leave, true);
+		}
+		order.show(key, clientY);
+	});
+	element.addEventListener("pointerup", ({ clientY }) => {
+		if (moving) {
+			ended = true;
+			order.done(key, clientY);
+		}
+		stop();
+	});
+	element.addEventListener("pointercancel", stop);
+	return () => ended;
 }
 
 const KINDS = {
@@ -496,7 +582,7 @@ const KINDS = {
 			},
 		};
 	},
-	more({ key, side, play }, _, feature) {
+	more({ key, side, play, reorder }, { order }, feature) {
 		const name = make("span", { className: "label" });
 		const end = make("span", { className: "side" });
 		const element = make("button", { type: "button", className: "more" }, sign("next"), name, end);
@@ -508,7 +594,9 @@ const KINDS = {
 			element.ariaExpanded = String(open);
 			inside.hidden = !open;
 		};
+		const dragged = reorder && pullsUpAndDown(element, key, order);
 		element.addEventListener("click", () => {
+			if (dragged?.()) return;
 			folded.set(id, element.ariaExpanded !== "true");
 			show();
 		});

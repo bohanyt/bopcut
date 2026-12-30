@@ -14,7 +14,7 @@ pub enum News {
     Typed { key: str, text: str }
     /// The person left a field: its text is one step, which ends here.
     Done { key: str }
-    /// What a person did in a feature's panel, see `Did`: `does` is "press", "typed", or "leave" when a drag
+    /// What a person did in a feature's panel, see `Did`: `does` is "press", "typed", "moved", or "leave" when a drag
     /// was given up.
     Panel { place: str, feature: str, does: str, key: str, text: str, held: bool }
     /// A tile of a panel was let go at this point of the window.

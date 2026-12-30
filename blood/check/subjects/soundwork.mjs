@@ -118,7 +118,6 @@ export default async function (first, check, { steps }) {
 			return x;
 		});
 
-	let reorderFault = null;
 
 	await settles(async () => !/still starting/i.test(await note()), "the preview", 200);
 	await page.until(() => editor.picture(), "the preview", 20000);
@@ -149,7 +148,7 @@ export default async function (first, check, { steps }) {
 		await undo();
 	});
 
-	await check("two effects: the second ends up above the first in the project", async () => {
+	await check("two effects: the second ends up above the first in the project (Earlier)", async () => {
 		await clearEffects();
 		await addEffect("compressor");
 		await addEffect("reverb");
@@ -161,10 +160,42 @@ export default async function (first, check, { steps }) {
 		await part("up:rev").click();
 		await page.wait(250);
 		equal(await chain("Take"), "rev,comp", `order (was ${before})`);
-		reorderFault =
-			"The effects list has no drag: only Earlier and Later (blood/sound/panel.blood lines 330–331). This step uses Earlier on the second effect.";
 		await clearEffects();
-		return reorderFault;
+	});
+
+	await check("two effects: drag the second heading above the first", async () => {
+		await clearEffects();
+		await addEffect("compressor");
+		await addEffect("reverb");
+		equal(await chain("Take"), "comp,rev", "order after add");
+		await part("fx:rev").click();
+		await part("fx:comp").click();
+		const rev = tab.locator('#settings [data-key="fx:rev"]');
+		const comp = tab.locator('#settings [data-key="fx:comp"]');
+		const revBox = await rev.boundingBox();
+		const compBox = await comp.boundingBox();
+		if (!revBox || !compBox) throw Error("effect headings not found for drag");
+		await page.wait(150);
+		await tab.mouse.move(revBox.x + revBox.width / 2, revBox.y + revBox.height / 2);
+		await tab.mouse.down();
+		await tab.mouse.move(compBox.x + compBox.width / 2, compBox.y + 2, { steps: 12 });
+		const line = await tab.locator("#settings .lands").boundingBox();
+		if (!line || Math.abs(line.y - compBox.y) > 4) throw Error(`the line where it lands is at ${line?.y}, the heading at ${compBox.y}`);
+		// Escape lets go of it, and the heading is not folded by the click that comes after.
+		await tab.keyboard.press("Escape");
+		await tab.mouse.up();
+		await page.wait(200);
+		equal(await chain("Take"), "comp,rev", "order after Escape");
+		equal(await tab.locator("#settings .lands").count(), 0, "lines after Escape");
+		await tab.mouse.move(revBox.x + revBox.width / 2, revBox.y + revBox.height / 2);
+		await tab.mouse.down();
+		await tab.mouse.move(compBox.x + compBox.width / 2, compBox.y + 2, { steps: 12 });
+		await tab.mouse.up();
+		await page.wait(300);
+		equal(await chain("Take"), "rev,comp", "order after drag");
+		await undo();
+		equal(await chain("Take"), "comp,rev", "order after one undo from drag");
+		await clearEffects();
 	});
 
 	const clearClip = async (name) => {
@@ -231,7 +262,6 @@ export default async function (first, check, { steps }) {
 		return `${Number(format.duration).toFixed(2)} s`;
 	});
 
-	if (reorderFault) console.log(`  note  ${reorderFault}`);
 	await page.noErrors();
 	await page.close();
 }

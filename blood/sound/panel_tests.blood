@@ -15,6 +15,16 @@ priv fn shown(c: project.Client, line: str) -> str {
 priv fn at_settings(clip: str, key: str) -> str { "{\"place\":\"settings\",\"clips\":[\"${clip}\"],\"at\":0,\"lang\":\"en\",\"key\":\"${key}\"}" }
 priv fn push(mut c: project.Client, clip: str, key: str) -> str { send(mut c, "press", at_settings(clip, key)) }
 
+priv fn drag_effect(mut c: project.Client, clip: str, key: str, before: str) -> str {
+    let doc = std.json.Doc.parse(at_settings(clip, key)) catch { _bad => return "no JSON" }
+    match call("moved", doc.root(), before, c.project) {
+        .Does { label, edits, .. } => match try c.run(label, move edits, .Strict) { .Ok(_) => "ok ${label}", .Err(why) => why.message() },
+        .Says { .. } => "same",
+        .Refuses { why } => why,
+        .Unknown => "unknown",
+    }
+}
+
 priv fn wrote(mut c: project.Client, clip: str, key: str, value: str) -> str {
     let doc = std.json.Doc.parse(at_settings(clip, key)) catch { _bad => return "no JSON" }
     match call("typed", doc.root(), value, c.project) {
@@ -61,6 +71,10 @@ test "an effect is added, set, moved, switched off and taken out" {
     assert wrote(mut c, "a", "set:comp:ratio", "900") == "\"ratio\" is a number from 1 to 100."
     assert push(mut c, "a", "flip:comp:autoMakeup").starts_with("ok ") && settings(c.project, "a", "compAuto") == "compAutoMakeup true"
     assert push(mut c, "a", "up:fx").starts_with("ok ") && settings(c.project, "a", "audioChain") == "audioChain fx,comp"
+    let c2 = talk()
+    assert wrote(mut c2, "a", "add", "compressor") == "ok" && wrote(mut c2, "a", "add", "reverb") == "ok"
+    assert drag_effect(mut c2, "a", "fx:rev", "fx:comp") == "ok Order of effects" && settings(c2.project, "a", "audioChain") == "audioChain rev,comp"
+    assert drag_effect(mut c2, "a", "fx:rev", "fx:comp") == "same"
     assert push(mut c, "a", "on:fx").starts_with("ok ") && settings(c.project, "a", "audioEffectOff") == "audioEffectOff true"
     assert push(mut c, "a", "copy").starts_with("ok ") && settings(c.project, "b", "audioChain") == "audioChain fx,comp"
     assert push(mut c, "a", "out:fx").starts_with("ok ") && settings(c.project, "a", "audioChain") == "audioChain comp"
