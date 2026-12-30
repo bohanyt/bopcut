@@ -149,7 +149,8 @@ priv fn is_placed_by_hand(c: project.Clip) -> bool {
 
 priv fn stage_of(c: project.Clip, size: project.Size, canvas: project.Size) -> Stage fails { animation.Stop } {
     let one = picture.fitted(size, canvas) ?? size
-    let part = held_part(c, size, canvas)
+    // One that lies on its side has no part of its own here.
+    let part = if quarter_of(c) != 0.0 { Part.Whole } else { held_part(c, size, canvas) }
     let within = Box4 { left: 0.0, top: 0.0, right: 1.0, bottom: 1.0 }
     let is_camera = false
     if part != .Whole {

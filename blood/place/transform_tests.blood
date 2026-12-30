@@ -264,6 +264,24 @@ test "several share a frame as a page is read, and leave nothing of it empty" {
     for name in PART_NAMES { assert name_of_part(part_named(name) ?? .Whole) == name }
 }
 
+test "a film turned upright by a quarter fills its part as it stands, and stays upright" {
+    let size = project.Size { width: 1600.0, height: 1200.0 }
+    let frame = project.Size { width: 1080.0, height: 1920.0 }
+    for turn in [90.0f64, -90.0, 270.0] {
+        let c = clip(alone(), "photo")
+        c.params.set("transform.rotate", .Number(turn))
+        for name in PART_NAMES {
+            let part = part_named(name) ?? .Whole
+            let made = over_part(c, size, frame, part, (0.3, 0.9))
+            assert made.params.number("transform.rotate") == .Some(turn) && (part == .Whole || held_part(made, size, frame) == part)
+            let (left, top, right, bottom) = field_of(made, size, frame) ?? (0.0, 0.0, 0.0, 0.0)
+            let (x, y, wide, high) = span_of_part(part)
+            assert (right - left - wide * 1080.0).abs() < 1.0 && (bottom - top - high * 1920.0).abs() < 1.0
+            assert (left - (x - 0.5) * 1080.0).abs() < 1.0 && (top - (y - 0.5) * 1920.0).abs() < 1.0
+        }
+    }
+}
+
 test "a half shows only a box of the picture, and is full of it" {
     let c = alone()
     let size = project.Size { width: 1600.0, height: 1200.0 }

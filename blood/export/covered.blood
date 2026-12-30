@@ -2,35 +2,24 @@
 /// it worked out itself does this, and every clip is there when it reads the timeline.
 namespace export
 
-/// What a clip covers of the frame half way through, from its middle.
-@derive(Copy)
-priv struct Field { left: f64, top: f64, right: f64, bottom: f64 }
+/// A picture that is told: from when to when, and what lies over it.
+priv struct Under { clip: str, from: tempo.Time, to: tempo.Time, by: str }
 
-/// A picture that is told: from when on, and what lies over it.
-priv struct Under { clip: str, from: tempo.Time, to: tempo.Time, by: str, layer: u64 }
-
-/// The field of a photo or a video whose file is known, inside the frame. None for one that lies askew.
-priv fn field_of(look: Look, c: project.Clip) -> Option<Field> {
-    if c.hidden || c.links.attached.is_some() || !(c.content is .Video(_) | .Image(_)) { return .None }
+/// What a photo or a video covers of the frame half way through: left, top, right and bottom, from its middle. None for
+/// one whose file isn't known or that lies askew.
+priv fn field_at_middle(look: Look, c: project.Clip) -> Option<(f64, f64, f64, f64)> {
+    if c.hidden || !(c.content is .Video(_) | .Image(_)) { return .None }
     let file = (c.media() ?? return .None).to_owned()
     let index = look.facts.find_index({ f => f.id == file && !f.is_missing }) ?? return .None
-    let one = picture.fitted(project.Size { width: look.facts[index].width, height: look.facts[index].height }, look.frame) ?? return .None
-    let turn = middle_of(c, "transform.rotate", 0.0)
-    let on_side = picture.is_on_side(turn)
-    if turn != 0.0 && !on_side { return .None }
-    let along = one.width * middle_of(c, "transform.scaleX", 1.0).abs() / 2.0
-    let across = one.height * middle_of(c, "transform.scaleY", 1.0).abs() / 2.0
-    let (wide, high) = if on_side { (across, along) } else { (along, across) }
-    let (x, y) = (middle_of(c, "transform.positionX", 0.0), middle_of(c, "transform.positionY", 0.0))
-    let (far, low) = (look.frame.width / 2.0, look.frame.height / 2.0)
-    .Some(Field { left: std.f64.max(x - wide, 0.0 - far), top: std.f64.max(y - high, 0.0 - low), right: std.f64.min(x + wide, far), bottom: std.f64.min(y + high, low) })
+    let still = c.clone()
+    for (key, rest) in [("transform.positionX", 0.0f64), ("transform.positionY", 0.0), ("transform.scaleX", 1.0), ("transform.scaleY", 1.0), ("transform.rotate", 0.0)] { still.params.set(key, .Number(middle_of(c, key, rest))) }
+    place.field_of(still, project.Size { width: look.facts[index].width, height: look.facts[index].height }, look.frame)
 }
 
 /// Whether nothing below it shows through: a video, or a photo of a kind that has no clear parts, as it is.
 priv fn is_solid(look: Look, c: project.Clip) -> bool {
-    if !c.masks.is_empty() || !c.effects.is_empty() || !picture.masks_kept(c).is_empty() || (c.params.text("blendMode") ?? "normal") != "normal" { return false }
-    // It may come and go softly.
-    if c.animations.any({ a => a.path.starts_with("transform.") }) || middle_of(c, "opacity", 1.0) < 0.99 { return false }
+    if !place.is_only_cropped(c) || !c.effects.is_empty() || !picture.masks_kept(c).is_empty() || (c.params.text("blendMode") ?? "normal") != "normal" { return false }
+    if (c.params.number("opacity") ?? 1.0) < 0.99 || c.animations.any({ a => a.path == "opacity" || a.path.starts_with("transform.") || a.path.starts_with("masks.") }) { return false }
     let file = (c.media() ?? return false).to_owned()
     let index = look.facts.find_index({ f => f.id == file }) ?? return false
     let name = look.facts[index].name.lower()
@@ -52,32 +41,42 @@ priv fn find_covered(s: project.Scene, look: Look, mut out: Vec<Finding>) {
         if t.hidden { continue }
         for c in t.clips {
             if !is_to_be_seen(t, c, look.frame) { continue }
-            let low = field_of(look, c) ?? continue
-            if low.right - low.left < 2.0 || low.bottom - low.top < 2.0 { continue }
-            let to = c.end().min(look.part.to)
+            let low = field_at_middle(look, c) ?? continue
+            if low.2 - low.0 < 2.0 || low.3 - low.1 < 2.0 { continue }
+            // One that goes itself may go together with what lies over it.
+            let gone = c.end().sub(tempo.Time.seconds(picture.preset_seconds(c, true)))
             // The first track lies on top.
             let over: Option<Under> = .None
             for j in 0..i {
                 let above = s.tracks.overlay[j]
                 if above.hidden { continue }
                 for x in above.clips {
-                    let from = x.start.max(c.start).max(look.part.from)
-                    if x.end() < c.end() || to.sub(from) < tempo.Time.seconds(1.0) || !is_solid(look, x) { continue }
-                    let high = field_of(look, x) ?? continue
-                    if high.left > low.left + 1.0 || high.top > low.top + 1.0 || high.right < low.right - 1.0 || high.bottom < low.bottom - 1.0 { continue }
+                    // While the upper one comes and goes softly, the lower one is seen.
+                    let whole = x.end().sub(tempo.Time.seconds(picture.preset_seconds(x, true)))
+                    let from = x.start.add(tempo.Time.seconds(picture.preset_seconds(x, false))).max(c.start).max(look.part.from)
+                    let to = whole.min(c.end()).min(look.part.to)
+                    if whole < gone || to.sub(from) < tempo.Time.seconds(1.0) || !is_solid(look, x) { continue }
+                    let high = field_at_middle(look, x) ?? continue
+                    if high.0 > low.0 + 1.0 || high.1 > low.1 + 1.0 || high.2 < low.2 - 1.0 || high.3 < low.3 - 1.0 { continue }
                     let is_first = if over is .Some(now) { from < now.from } else { true }
-                    if is_first { over = .Some(Under { clip: c.id.clone(), from, to, by: x.id.clone(), layer: i }) }
+                    if is_first { over = .Some(Under { clip: c.id.clone(), from, to, by: x.id.clone() }) }
                 }
             }
             if over is .Some(one) { found.push(one) }
         }
     }
     if found.is_empty() { return }
-    // The lowest first, which is the order they were put in.
-    let ids: Vec<str> = []
-    for k in 0..found.len() { ids.push(found[found.len() - 1 - k].clip.clone()) }
-    for x in found { if !ids.contains(x.by) { ids.push(x.by.clone()) } }
+    // The lowest first, which is the order they were put in, and of the others those that lie there at the same moment.
     let first = found[found.len() - 1].clone()
+    let ids: Vec<str> = []
+    let above: Vec<str> = []
+    for k in 0..found.len() {
+        let x = found[found.len() - 1 - k].clone()
+        if x.from > first.from || x.to <= first.from { continue }
+        ids.push(x.clip.clone())
+        if !above.contains(x.by) { above.push(x.by.clone()) }
+    }
+    for id in above { if !ids.contains(id) { ids.push(id.clone()) } }
     let more = if found.len() > 1 { ", and ${found.len() - 1} more lie so" } else { "" }
     let named = std.text.join([feature.quoted(id) for id in ids], ",")
     let way = if ids.len() <= 4 { "To see all of them at once, each in its own part of the frame: {\"do\":\"agent.transform\",\"clips\":[${named}],\"grid\":true}. Or end \"${first.clip}\" there with agent.trim." } else { "Make the upper one smaller, or end \"${first.clip}\" there with agent.trim." }

@@ -69,8 +69,11 @@ priv fn reshape_track(mut t: project.Track, sizes: Map<str, project.Size>, f: Fr
 /// A photo or a video that covers the frame, or a part of it, covers the same part of the new one. False when it does
 /// neither.
 priv fn refilled(mut c: project.Clip, size: project.Size, f: Frames) -> bool {
-    let was = picture.fitted(size, f.old) ?? return false
-    let one = picture.fitted(size, f.new) ?? return false
+    let (plain_was, plain_one) = (picture.fitted(size, f.old) ?? return false, picture.fitted(size, f.new) ?? return false)
+    // As it lies in the frame: a film that was turned by a quarter is as wide as its picture is high.
+    let quarter = place.quarter_of(c)
+    let was = lying(plain_was, quarter)
+    let one = lying(plain_one, quarter)
     let sx = c.params.number("transform.scaleX") ?? 1.0
     let sy = c.params.number("transform.scaleY") ?? 1.0
     let x = c.params.number("transform.positionX") ?? 0.0
@@ -85,8 +88,9 @@ priv fn refilled(mut c: project.Clip, size: project.Size, f: Frames) -> bool {
     let k = 1.0
     if half {
         // The point of the picture that is in the middle of the part.
-        let px = 0.5 + (mx * f.old.width - x) / (sx * was.width)
-        let py = 0.5 + (my * f.old.height - y) / (sy * was.height)
+        let (far, low) = (mx * f.old.width - x, my * f.old.height - y)
+        let px = 0.5 + (if quarter == 0.0 { far } else { quarter * low }) / (sx * plain_was.width)
+        let py = 0.5 + (if quarter == 0.0 { low } else { 0.0 - quarter * far }) / (sy * plain_was.height)
         // One that shows less than it could, as only the face of a stream, shows all of that in the new part, and
         // what is beside it where the part has another shape.
         let share: (f64, f64) = (across, down)
@@ -95,7 +99,7 @@ priv fn refilled(mut c: project.Clip, size: project.Size, f: Frames) -> bool {
         let is_box = seen.0 < 0.99 && seen.1 < 0.99 && !c.animations.any({ a => a.path.starts_with("transform.") })
         let times: f64 = if is_box { std.f64.min(part_size.0 / (one.width * seen.0), part_size.1 / (one.height * seen.1)) } else { 1.0 }
         let only: (f64, f64) = (std.f64.min(1.0, part_size.0 / (one.width * times)), std.f64.min(1.0, part_size.1 / (one.height * times)))
-        let new = place.over_area(c, size, f.new, part, place.Area { point: (px, py), only: if is_box { only } else { (1.0, 1.0) } })
+        let new = place.over_area(c, size, f.new, part, place.Area { point: (px, py), only: if !is_box { (1.0, 1.0) } else if quarter == 0.0 { only } else { (only.1, only.0) } })
         k = std.f64.abs((new.params.number("transform.scaleX") ?? 1.0) / sx)
         c.masks = new.masks.clone()
     } else { k = cover_of(one, f.new) / cover_of(was, f.old) }
@@ -108,17 +112,20 @@ priv fn refilled(mut c: project.Clip, size: project.Size, f: Frames) -> bool {
     // The new part is wider or taller than the old one, so it may show past an edge of the picture.
     let wide = f.new.width * across
     let tall = f.new.height * down
-    hold_edge(mut c, "transform.positionX", "transform.scaleX", one.width, wide, mx * f.new.width)
-    hold_edge(mut c, "transform.positionY", "transform.scaleY", one.height, tall, my * f.new.height)
+    let (across_by, down_by) = if quarter == 0.0 { ("transform.scaleX", "transform.scaleY") } else { ("transform.scaleY", "transform.scaleX") }
+    hold_edge(mut c, "transform.positionX", across_by, one.width, wide, mx * f.new.width)
+    hold_edge(mut c, "transform.positionY", down_by, one.height, tall, my * f.new.height)
     true
 }
+
+priv fn lying(one: project.Size, quarter: f64) -> project.Size { if quarter == 0.0 { one } else { project.Size { width: one.height, height: one.width } } }
 
 /// How much larger than whole in the frame a picture has to be to cover it.
 priv fn cover_of(one: project.Size, frame: project.Size) -> f64 { std.f64.max(frame.width / one.width, frame.height / one.height) }
 
-/// Whether the picture, `one` large at its usual size, leaves no part of the frame empty. To a pixel.
+/// Whether the picture, `one` large as it lies there at its usual size, leaves no part of the frame empty. To a pixel.
 priv fn covers(c: project.Clip, one: project.Size, frame: project.Size) -> bool {
-    if (c.params.number("transform.rotate") ?? 0.0) != 0.0 { return false }
+    if (c.params.number("transform.rotate") ?? 0.0) != 0.0 && place.quarter_of(c) == 0.0 { return false }
     let wide = one.width * std.f64.abs(c.params.number("transform.scaleX") ?? 1.0)
     let tall = one.height * std.f64.abs(c.params.number("transform.scaleY") ?? 1.0)
     let x = std.f64.abs(c.params.number("transform.positionX") ?? 0.0)

@@ -127,7 +127,7 @@ const WITH_TIMES = ["media", "text", "end", "duration", "from", "x", "y", "size"
  * on. With `"stack":true` the texts stand under each other, or with "top" or "bottom" in that half: each message has all of them, to know its own place.
  */
 function eachTime(op) {
-	if (op?.grid === true) return inGrid(op);
+	if (op?.grid === true && SHARES.test(op.do)) return inGrid(op);
 	if ((op?.stack === true || op?.stack === "top" || op?.stack === "bottom") && Array.isArray(op.text) && op.text.length) {
 		const { stack, ...rest } = op;
 		if (Array.isArray(op.y)) return [{ do: op.do, [REFUSED]: 'A stack has one "y", that of its middle: the texts get their own places from there. Send one number, or leave it out.' }];
@@ -147,12 +147,14 @@ function eachTime(op) {
 	if (other) return [{ do: op.do, [REFUSED]: `"start" has ${op.start.length} times and "${other}" ${op[other].length}: send as many of both, or one "${other}" for all.` }];
 	return op.start.map((start, i) => ({ ...op, start, ...Object.fromEntries(lists.map((key) => [key, op[key][i]])), ...(typeof op.id === "string" && { id: `${op.id}-${i + 1}` }) }));
 }
+/** Those that take "grid". For a picture of a moment it means lines over it. */
+const SHARES = /^(?:(?:agent\.)?(?:place|transform)|text\.(?:add|title))$/;
 /**
  * Files, clips or texts that share the frame, each in its own part of it: one message for each, which has its number
  * and how many they are. Files lie on tracks of their own, or they would play one after another.
  */
 function inGrid({ grid: _, ...op }) {
-	const key = op.do === "transform" ? "clips" : /^text\.(add|title)$/.test(op.do) ? "text" : "media";
+	const key = op.do.endsWith("transform") ? "clips" : op.do.startsWith("text.") ? "text" : "media";
 	const list = Array.isArray(op[key]) ? op[key] : [];
 	if (list.length < 2 || list.length > 4) return [{ do: op.do, [REFUSED]: `"grid":true shares the frame among 2 to 4: send them as a list, as "${key}":["a","b","c","d"]${list.length > 4 ? `. Here are ${list.length}: show the others after them` : ""}.` }];
 	const cell = (n) => ({ n, of: list.length });
@@ -173,6 +175,11 @@ function turned(op) {
 /** `transform` is about one clip. For several, `place.set` and `place.fill` do the same in as few steps. */
 function ofSeveral(op) {
 	if (op?.do !== "transform" || !Array.isArray(op.clips) || op.clip !== undefined) return [op];
+	// How far one shows through is told by `transform` only, a clip at a time.
+	if (op.opacity !== undefined) {
+		const { clips, ...rest } = op;
+		return clips.map((clip) => ({ ...rest, clip }));
+	}
 	const { fill, ...set } = op;
 	const about = { clips: op.clips, ...(op.scene !== undefined && { scene: op.scene }) };
 	const sets = Object.keys(set).some((key) => !["do", "clips", "scene"].includes(key));

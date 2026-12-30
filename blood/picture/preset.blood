@@ -39,6 +39,11 @@ priv fn preset_ticks(params: project.Params, key: str, length_key: str, leaves: 
     std.f64.min(if asked > 0.0 { asked } else { usual }, LONGEST_PRESET) * TICKS
 }
 
+/// How many seconds a clip takes to come in, or to go, by the presets it has.
+pub fn preset_seconds(c: project.Clip, leaves: bool) -> f64 {
+    (if leaves { preset_ticks(c.params, "animation.out", "animation.outDuration", true) } else { preset_ticks(c.params, "animation.in", "animation.inDuration", false) }) / TICKS
+}
+
 /// What the presets do at `time`, in ticks from the start of a clip that is `duration` long.
 priv fn preset_at(params: project.Params, time: f64, duration: f64, canvas_height: f64) -> Preset {
     let p = Preset {}

@@ -432,6 +432,13 @@ for (const [topic, title, names, has] of [
 		assert.equal(back.ok, true, back.text);
 		const five = await agents.tool("do", { ops: [{ do: "place", media: ["dawn", "noon", "dusk", "night", "dawn"], grid: true, duration: 2 }] });
 		assert.match(five.text ?? five.why, /shares the frame among 2 to 4.* Here are 5/);
+		// Put upright in its part, and seen through; "grid" of a picture of a moment is something else.
+		const more = await agents.tool("do", { ops: [{ do: "transform", clips: ["v-1", "v-2"], turn: 90, grid: true }, { do: "transform", clips: ["v-1", "v-2"], opacity: 0.5 }] });
+		assert.equal(more.ok, true, more.text);
+		assert.match((await agents.tool("read")).text, /v-2 video .* turn 90 .*fills the bottom half/);
+		const lines = await agents.tool("do", { ops: [{ do: "media.look", media: "dawn", at: [1, 2], grid: true }] });
+		assert.doesNotMatch(lines.text ?? lines.why, /shares the frame/);
+		assert.equal((await agents.tool("do", { ops: [{ do: "transform", clips: ["v-1", "v-2", "v-3", "v-4"], turn: 0, grid: true }, { do: "transform", clips: ["v-1", "v-2"], opacity: 1 }] })).ok, true);
 	}
 	if (topic === "catalog") {
 		// One line with the sizes of a sample that has two, and a line that has none.

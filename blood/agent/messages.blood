@@ -406,7 +406,7 @@ priv fn later_words(c: project.Clip) -> Vec<str> {
 priv fn cover(ask: std.json.DocNode, p: project.Project, s: project.Scene, turn: f64) -> f64 fails { feature.Wrong } {
     let file = file_size(ask)?
     let frame = s.canvas ?? p.settings.canvas
-    if picture.is_on_side(turn) { return std.f64.ceil(picture.cover_scale(file, frame, turn) * 10000.0 - 0.001) / 10000.0 }
+    if turn != 0.0 { return std.f64.ceil(picture.cover_scale(file, frame, turn) * 10000.0 - 0.001) / 10000.0 }
     let across = frame.width / file.width
     let down = frame.height / file.height
     std.f64.max(across, down) / std.f64.min(across, down)
@@ -415,6 +415,8 @@ priv fn cover(ask: std.json.DocNode, p: project.Project, s: project.Scene, turn:
 /// How far to each side a file that covers the frame can go without a bar beside it.
 priv fn room_beside(ask: std.json.DocNode, p: project.Project, s: project.Scene, turn: f64) -> (f64, f64) fails { feature.Wrong } {
     let sent = file_size(ask)?
+    // One that lies askew covers the frame from its middle only.
+    if !picture.is_on_side(turn) && !picture.is_upright(turn) { return (0.0, 0.0) }
     let file = if picture.is_on_side(turn) { project.Size { width: sent.height, height: sent.width } } else { sent }
     let frame = s.canvas ?? p.settings.canvas
     let times = std.f64.max(frame.width / file.width, frame.height / file.height)
@@ -824,12 +826,15 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
     }
     let fill = fill_in(ask, s.canvas ?? p.settings.canvas)?
     if !(fill is .No) && (shows_words || is_sound(c)) { return feature.refuses("\"fill\" is for a video or an image. Leave it out.") }
+    // A quarter turn puts a film right that lay on its side, and it covers the frame, or its part, as it stands then.
+    let turn = feature.number(ask, "turn")? ?? 0.0
+    if !(fill is .No) && picture.is_on_side(turn) { c.params.set("transform.rotate", .Number(turn)) }
     let area = place.area_in(ask) catch { why => return feature.refuses(why.why) }
     if area is .Some(only) {
         if fill is .No { return feature.refuses("\"area\" is the box of the picture that fills the frame or a half of it. Send \"fill\" too, as {\"fill\":\"bottom\",\"area\":[0.75,0.65,0.23,0.3]}.") }
         c = place.over_area(c, file_size(ask)?, s.canvas ?? p.settings.canvas, if fill is .Named { part } { part } else { .Whole }, only)
     } else if fill is .Named { part } && part != .Whole { c = place.over_part(c, file_size(ask)?, s.canvas ?? p.settings.canvas, part, (0.5, 0.5)) } else if !(fill is .No) {
-        let scale = cover(ask, p, s, feature.number(ask, "turn")? ?? 0.0)?
+        let scale = cover(ask, p, s, turn)?
         c.params.set("transform.scaleX", .Number(scale))
         c.params.set("transform.scaleY", .Number(scale))
     }
@@ -837,8 +842,7 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
     if !is_sound(c) {
         for (key, path) in [("scale", "transform.scaleX"), ("scale", "transform.scaleY"), ("x", "transform.positionX"), ("y", "transform.positionY"), ("turn", "transform.rotate")] {
             let x = feature.number(ask, key)? ?? continue
-            // A quarter turn puts a film right that lay on its side, and it covers the frame as it stands then.
-            if !(fill is .No) && !(key == "turn" && c.params.number("transform.rotate").is_none() && !(area.is_some() || is_half(fill))) { return feature.refuses("\"fill\" says where the clip is and how large. Leave \"${key}\" out.") }
+            if !(fill is .No) && !(key == "turn" && (picture.is_on_side(x) || !(area.is_some() || is_half(fill)))) { return feature.refuses("\"fill\" says where the clip is and how large. Leave \"${key}\" out.") }
             if key == "scale" && !(x > 0.0 && x <= 100.0) { return feature.refuses("\"scale\" is above 0: 1 is as large as fits in the frame, 0.5 half of that.") }
             c.params.set(path, .Number(x))
         }
@@ -1270,9 +1274,13 @@ priv fn transform(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     let fill = fill_in(ask, s.canvas ?? p.settings.canvas)?
     let part = part_for(ask, p, s, c, fill)?
     if part is .Some(half) {
-        if ["x", "y", "scale", "turn"].any({ key => feature.has(ask, key) }) { return feature.refuses("\"fill\" says where the clip is and how large. Leave \"x\", \"y\", \"scale\" and \"turn\" out.") }
+        let turned = c.clone()
+        let to = feature.number(ask, "turn")?
+        if to is .Some(turn) { turned.params.set("transform.rotate", .Number(turn)) }
+        let is_askew = if to is .Some(turn) { turn != 0.0 && !picture.is_on_side(turn) } else { false }
+        if is_askew || ["x", "y", "scale"].any({ key => feature.has(ask, key) }) { return feature.refuses("\"fill\" says where the clip is and how large. Leave \"x\", \"y\" and \"scale\" out. \"turn\" is 90, -90 or 0 here.") }
         let size = file_size(ask)?
-        let made = place.cover_part(c, size, s.canvas ?? p.settings.canvas, half, (0.5, 0.5)) catch { why => return feature.refuses(why.why) }
+        let made = place.cover_part(turned, size, s.canvas ?? p.settings.canvas, half, (0.5, 0.5)) catch { why => return feature.refuses(why.why) }
         let new = made.clip.clone()
         if feature.number(ask, "opacity")? is .Some(opacity) { new.params.set("opacity", .Number(opacity.clamp(0.0, 1.0))) }
         let v = feature.Values.new()

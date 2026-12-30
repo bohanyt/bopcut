@@ -222,7 +222,10 @@ test "a file covers the frame with fill, and read shows what is set on a clip" {
     assert line_of(c.project, "take") == "take video 0-10 of rec scale 1.778 turn 90"
     assert send(mut c, "place", r#"{"media":"rec","start":20,"duration":5,"id":"up","turn":-90,"fill":true,"width":1920,"height":1080}"#) == r#"ok {"clip":"up"}"#
     assert line_of(c.project, "up").contains("scale 1.778 turn -90")
-    assert send(mut c, "place", r#"{"media":"rec","start":25,"duration":5,"turn":90,"fill":"top","width":1920,"height":1080}"#).contains("Leave \"turn\" out")
+    assert send(mut c, "place", r#"{"media":"rec","start":25,"duration":5,"turn":5,"fill":"top","width":1920,"height":1080}"#).contains("Leave \"turn\" out")
+    // Slightly askew it is so large that no corner stays empty.
+    assert send(mut c, "place", r#"{"media":"rec","start":40,"duration":5,"id":"askew","turn":5,"fill":true,"width":1920,"height":1080}"#).starts_with("ok ")
+    assert line_of(c.project, "askew").contains("scale 3.30") && line_of(c.project, "askew").contains(" turn 5")
     // One of four that share the frame, and what is said of it afterwards.
     assert send(mut c, "place", r#"{"media":"rec","start":30,"duration":5,"id":"one","track":"new","grid":{"n":1,"of":4},"width":1920,"height":1080}"#).starts_with("ok ")
     assert line_of(c.project, "one").starts_with("one video 30-35 of rec x 270 y -480 scale 1.58")

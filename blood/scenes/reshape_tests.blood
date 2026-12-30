@@ -37,6 +37,19 @@ priv fn copied(mut c: project.Client, size: str) -> str {
     send(mut c, "new", "{\"name\":\"Other\",\"size\":\"$size\",$KNOWN$end")
 }
 
+test "a film that was turned upright covers a frame of another shape as it did, and so in a part of it" {
+    let c = project.Clip { id: "side", content: .Video("rec") }
+    c.params.set("transform.rotate", .Number(90.0))
+    for part in [place.Part.Whole, place.Part.Top, place.Part.BottomRight, place.Part.MiddleThird] {
+        let one = place.over_area(c, FILM, TALL, part, place.Area { point: (0.4, 0.5), only: (1.0, 1.0) })
+        assert refilled(mut one, FILM, Frames { old: TALL, new: WIDE })
+        let (left, top, right, bottom) = place.field_of(one, FILM, WIDE) ?? (0.0, 0.0, 0.0, 0.0)
+        let (x, y, wide, high) = place.span_of_part(part)
+        assert close_to(left, (x - 0.5) * 1920.0) && close_to(top, (y - 0.5) * 1080.0) && close_to(right - left, wide * 1920.0) && close_to(bottom - top, high * 1080.0)
+        assert one.params.number("transform.rotate") == .Some(90.0)
+    }
+}
+
 test "the halves of a tall cut are halves of a wide one, around the same point of the picture" {
     let c = stacked()
     let before = project.save(c.project)

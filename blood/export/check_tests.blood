@@ -234,6 +234,19 @@ test "videos that lie under another one to their end are told, those of a voice 
     }
     assert found(p, files) == "covered 2-10 a"
     assert told(p, files) == "\"a\" lies under \"b\" from 2 to 10 s, where nobody sees it. To see all of them at once, each in its own part of the frame: {\"do\":\"agent.transform\",\"clips\":[\"a\",\"b\"],\"grid\":true}. Or end \"a\" there with agent.trim."
+    // A third one that comes after the first is over has nothing to do with it.
+    let later = p.clone()
+    let next = video("a", 6.0, 4.0)
+    next.id = "c"
+    next.params.set("transform.positionX", .Number(-90.0))
+    later.scenes[0].tracks.overlay[2].clips[0].duration = at(5.0)
+    later.scenes[0].tracks.overlay[2].clips.push(move next)
+    assert told(later, files).contains("[\"c\",\"b\"]")
+    // A slow end of the upper one shows the lower one again.
+    p.scenes[0].tracks.overlay[1].clips[0].params.set("animation.out", .Text("fade"))
+    p.scenes[0].tracks.overlay[1].clips[0].params.set("animation.outDuration", .Number(3.0))
+    assert found(p, files) == "nothing"
+    p.scenes[0].tracks.overlay[1].clips[0].params.set("animation.out", .Text("none"))
     // Seen through, or gone before the lower one ends.
     p.scenes[0].tracks.overlay[1].clips[0].params.set("opacity", .Number(0.5))
     assert found(p, files) == "nothing"

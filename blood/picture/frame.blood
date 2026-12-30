@@ -191,11 +191,19 @@ pub fn is_on_side(turn: f64) -> bool {
     (rest.abs() - 90.0).abs() < 0.01
 }
 
-/// How much larger than whole in the frame a file has to be to cover it, also one that lies on its side.
+/// How much larger than whole in the frame a file has to be to cover it, also one that lies on its side or askew.
 pub fn cover_scale(size: project.Size, canvas: project.Size, turn: f64) -> f64 {
     let one = fitted(size, canvas) ?? return 1.0
-    if is_on_side(turn) { std.f64.max(canvas.width / one.height, canvas.height / one.width) } else { std.f64.max(canvas.width / one.width, canvas.height / one.height) }
+    if is_on_side(turn) { return std.f64.max(canvas.width / one.height, canvas.height / one.width) }
+    if is_upright(turn) { return std.f64.max(canvas.width / one.width, canvas.height / one.height) }
+    // The frame as the turned picture sees it: its corners have to be inside.
+    let far = turn * std.f64.TAU / 360.0
+    let (along, across) = (std.f64.abs(std.f64.cos(far)), std.f64.abs(std.f64.sin(far)))
+    std.f64.max((canvas.width * along + canvas.height * across) / one.width, (canvas.width * across + canvas.height * along) / one.height)
 }
+
+/// Whether a clip turned so stands upright, or upside down.
+pub fn is_upright(turn: f64) -> bool { (turn - 180.0 * std.f64.round(turn / 180.0)).abs() < 0.01 }
 
 /// The box an image stands in, whatever its own shape is.
 @derive(Copy, Eq, Show)
