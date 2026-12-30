@@ -229,7 +229,7 @@ test "a clip goes in between the clips of the main track, and what comes after m
     // The last part first, as a cold open.
     assert send(mut c, "move", r#"{"clip":"a2","start":0,"insert":true}"#) == r#"ok {"clip":"a2","start":0}"#
     assert line_of(c.project, "a2") == "a2 video 0-3 of rec from 37" && line_of(c.project, "take") == "take video 3-7 of rec from 30" && line_of(c.project, "a1") == "a1 video 7-10 of rec from 34"
-    assert send(mut c, "place", r#"{"media":"photo","kind":"image","start":3,"duration":2,"id":"still","insert":true}"#) == r#"ok {"clip":"still","start":3}"#
+    assert send(mut c, "place", r#"{"media":"photo","kind":"image","start":3,"duration":2,"id":"still","insert":true}"#) == r#"ok {"clip":"still","start":3,"note":"hook: at the same time as before, and what was under it plays later now. One that belongs to it: send move."}"#
     assert line_of(c.project, "still") == "still image 3-5 of photo" && line_of(c.project, "take") == "take video 5-9 of rec from 30"
     // One in the middle of a clip goes before or after it, and says where that is.
     assert send(mut c, "place", r#"{"media":"photo","kind":"image","start":5.5,"duration":1,"id":"mid","insert":true}"#).contains("It goes between two clips of the main track, so it starts at 5 s, not at 5.5 s")
