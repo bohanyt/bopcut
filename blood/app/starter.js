@@ -1,0 +1,127 @@
+// What a shortcut, "Open the editor.cmd" and open-the-editor.sh run: it chooses a version of the editor (choose.js) and
+// starts it. In the packed folder this is app/start.js. An update never changes it: only who installs anew gets another.
+//
+//   node app/start.js              starts the editor without a window, or opens the browser at the one that runs
+//   node app/start.js --here …     starts it here, and ends when it ends; what follows goes to the editor (app.js)
+//   node app/start.js --stop       ends the one that runs, and waits until it is gone
+//   node app/start.js --takeover … copies projects of the editor before this one (takeover.js)
+//   node app/start.js --remove     ends it and deletes its versions, for who removes the editor
+//
+// After an update it stays until the new version answers. When that does not come up, the one before starts again.
+
+import { spawn, spawnSync } from "node:child_process";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { cameUp, choose, fellBack } from "./choose.js";
+import { dataFolder, HERE, lastPort } from "./place.js";
+import { Shelf } from "./shelf.js";
+
+/** So long may a new version take until it answers, in milliseconds. */
+const PATIENCE = Number(process.env.BOPCUT_NEXT_PATIENCE) || 30000;
+/** The editor ends with this to be started again. */
+const AGAIN = 75;
+
+const shelf = new Shelf(dirname(dirname(fileURLToPath(import.meta.url))));
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** The folder of the projects, when what goes to the editor names one. */
+const dataOf = (args) => dataFolder(args.includes("--data") ? args[args.indexOf("--data") + 1] : undefined);
+
+/** The version that starts now. `only`: a look, nothing is written down. */
+function chosen({ only = false } = {}) {
+	const said = shelf.current();
+	const got = choose(said, shelf.whole());
+	if (!got) throw Error("There is no version of the editor in the folder \"versions\". Install it again.");
+	// A folder that nobody may write to still starts.
+	if (!only && JSON.stringify(got.current) !== JSON.stringify(said))
+		try {
+			shelf.say(got.current);
+		} catch {}
+	return got;
+}
+const fileOf = (id, name) => shelf.at(id, "blood", "app", name);
+/** What the editor is told: that somebody waits to start it again, and that nobody has to read why it did not start. */
+const envOf = (watch, stays) => ({ ...process.env, BOPCUT_NEXT_WATCHED: watch ? "1" : "", BOPCUT_NEXT_STAYS: stays ? "1" : "" });
+
+/** Whether the editor of `child` answers and has its first page. Null when it ended because another one runs. */
+async function comesUp(child, data) {
+	for (const until = Date.now() + PATIENCE; Date.now() < until; await sleep(200)) {
+		if (child.exitCode !== null || child.signalCode !== null) return child.exitCode === 0 ? null : false;
+		try {
+			const at = `http://${HERE}:${lastPort(data)}`;
+			const ask = (path) => fetch(`${at}${path}`, { signal: AbortSignal.timeout(2000) });
+			if ((await (await ask("/alive")).json()).process === child.pid && (await ask("/")).ok) return true;
+		} catch {}
+	}
+	return false;
+}
+
+/** Looks after a version that starts for the first time. Answers false when the one before has to start in its place. */
+async function lookAfter(child, id, data) {
+	const up = await comesUp(child, data);
+	const now = shelf.current();
+	if (up === null || now?.now !== id || now.good || now.stopping) return true;
+	if (up) shelf.say(cameUp(now));
+	else {
+		child.kill("SIGKILL");
+		shelf.say(fellBack(now));
+	}
+	return up;
+}
+
+/** Starts it in this window. */
+async function here(args) {
+	let child;
+	// Ctrl+C goes to both, and the editor ends by itself.
+	process.on("SIGINT", () => {});
+	process.on("SIGTERM", () => child?.kill());
+	for (;;) {
+		const { id, watch } = chosen();
+		child = spawn(shelf.nodeOf(id), [fileOf(id, "app.js"), ...args], { stdio: "inherit", env: envOf(watch, true) });
+		const ended = new Promise((done, fail) => child.on("error", fail).on("exit", (code) => done(code ?? 1)));
+		ended.catch(() => {});
+		const back = watch && !(await lookAfter(child, id, dataOf(args)));
+		const code = await ended;
+		if (!back && code !== AGAIN) return code;
+	}
+}
+
+/** Starts it by itself. */
+async function hidden(args) {
+	for (;;) {
+		const { id, watch } = chosen();
+		const child = spawn(shelf.nodeOf(id), [fileOf(id, "app.js"), "--icon", ...args], { detached: true, windowsHide: true, stdio: "ignore", env: envOf(watch, false) });
+		child.on("error", () => {});
+		child.unref();
+		if (!watch || (await lookAfter(child, id, dataOf(args)))) return 0;
+	}
+}
+
+/** Runs another program of the version that starts. */
+function run(name, args) {
+	const { id } = chosen({ only: true });
+	return spawnSync(shelf.nodeOf(id), [fileOf(id, name), ...args], { stdio: "inherit", windowsHide: true }).status ?? 1;
+}
+
+function stop() {
+	const now = shelf.current();
+	if (now && !now.good) shelf.say({ ...now, stopping: true });
+	return run("start.js", ["--stop"]);
+}
+
+async function main([what, ...args]) {
+	if (what === "--here") return here(args);
+	if (what === "--stop") return stop();
+	if (what === "--takeover") return run("takeover.js", args);
+	if (what !== "--remove") return hidden(what === undefined ? [] : [what, ...args]);
+	if (shelf.whole().length) stop();
+	shelf.removeAll(console.log);
+	return 0;
+}
+
+try {
+	process.exitCode = await main(process.argv.slice(2));
+} catch (error) {
+	console.error(error.message);
+	process.exitCode = 1;
+}

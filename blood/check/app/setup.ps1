@@ -1,7 +1,8 @@
 # Installs the editor as a person does, opens it, installs it again, and removes it, on a machine that may be thrown away:
-#   setup.ps1 -Setup <bopcut-setup.exe> -Out <folder for pictures and logs>
+#   setup.ps1 -Setup <bopcut-setup.exe> -Older <bopcut-setup-older.exe> -Out <folder for pictures and logs>
+# -Older: a setup as it was before the versions had folders of their own (setup-older.iss). It is installed first.
 # It presses the buttons of the window itself and keeps a picture of every page, in English and in Indonesian.
-param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$Out)
+param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$Older, [Parameter(Mandatory)][string]$Out)
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\seen.ps1"
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
@@ -48,6 +49,14 @@ function Read-Log { if (Test-Path "$data\log.txt") { [string](Get-Content "$data
 
 "{0:n1} MB, signed: {1}" -f ((Get-Item $Setup).Length / 1MB), (Get-AuthenticodeSignature $Setup).Status
 
+"== an older copy is there, and runs"
+$run = Start-Process $Older -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -PassThru -Wait
+Test-That "the older one is installed, answer $($run.ExitCode)" ($run.ExitCode -eq 0 -and (Test-Path "$place\app\blood\app\app.js") -and -not (Test-Path "$place\versions"))
+Start-Process $desktop
+Test-That "it runs" (Wait-For 60 { (Read-Log) -match "The editor is at http" })
+Test-That "it is one program" (Wait-For 20 { @(Get-Nodes).Count -eq 1 })
+Clear-Content "$data\log.txt" -ErrorAction SilentlyContinue
+
 "== the first time, by hand"
 $words = @{
 	en = @{ more = "More options"; go = "Install"; open = "Open bopcut" }
@@ -79,6 +88,10 @@ foreach ($language in "en", "id") {
 	$came = @([Seen]::Now() | Where-Object { $before -notcontains $_ -and $_ -match "^(node|cmd|conhost|OpenConsole|WindowsTerminal|powershell|ffmpeg|tar|yt-dlp) \|" })
 	Test-That "no window of a console stays: $($came -join '; ')" ($came.Count -eq 0)
 	Test-That "one program runs, and $at answers" (@(Get-Nodes).Count -eq 1 -and (Invoke-WebRequest -UseBasicParsing "$at/").StatusCode -eq 200)
+	$left = (Get-ChildItem -Force "$place\app" | ForEach-Object Name) -join ", "
+	Test-That "of the older copy nothing is left beside the starter: $left" ($left -eq "bopcut.ico, choose.js, node.exe, package.json, place.js, shelf.js, start.js")
+	$versions = @(Get-ChildItem -Force "$place\versions" | ForEach-Object Name)
+	Test-That "there is one version: $($versions -join ', ')" ($versions.Count -eq 2 -and (Get-Content "$place\versions\current.json" -Raw | ConvertFrom-Json).now -eq $versions[0])
 	# The second round installs over the first while it runs: it ends by itself, and the log is new.
 	if ($language -eq "en") { Clear-Content "$data\log.txt" -ErrorAction SilentlyContinue }
 }
@@ -86,7 +99,7 @@ foreach ($language in "en", "id") {
 "== the shortcuts"
 foreach ($one in $desktop, $menu) {
 	$link = (New-Object -ComObject WScript.Shell).CreateShortcut($one)
-	Test-That "$one opens it, minimized" ((Test-Path $one) -and $link.TargetPath -eq "$place\app\node.exe" -and $link.WindowStyle -eq 7)
+	Test-That "$one opens it, minimized" ((Test-Path $one) -and $link.TargetPath -eq "$place\app\node.exe" -and $link.Arguments -eq "`"$place\app\start.js`"" -and $link.WindowStyle -eq 7)
 }
 $before = @([Seen]::Now())
 $seen = @{}
@@ -125,8 +138,21 @@ Test-That "of its folder there is left: $left" ($left -eq "mine.txt")
 $left = (Get-ChildItem -Force $data | ForEach-Object Name) -join ", "
 Test-That "of its data there is left: $left" ($left -eq "projects" -and (Test-Path "$data\projects\holiday\project.json"))
 
-"== what lies behind a link to another folder stays"
 function New-Text($path) { New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null; Set-Content -Encoding ascii $path "dear" }
+"== projects that somebody keeps inside of the program's folder stay"
+Remove-Item "$place\mine.txt"
+$null = Start-Process $Older -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -PassThru -Wait
+New-Text "$place\app\blood\data\projects\holiday\project.json"
+$run = Start-Process $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -PassThru -Wait
+$version = (Get-Content "$place\versions\current.json" -Raw | ConvertFrom-Json).now
+Test-That "installed over it, and they are there" ($run.ExitCode -eq 0 -and $version -and (Test-Path "$place\app\blood\data\projects\holiday\project.json"))
+New-Text "$place\versions\$version\data\projects\holiday\project.json"
+New-Text "$place\versions\projects\holiday\project.json"
+Remove-It "/projects"
+foreach ($one in "app\blood\data", "versions\$version\data", "versions") { Test-That "removed, and those in $one are there" (Test-Path "$place\$one\projects\holiday\project.json") }
+Remove-Item -Recurse -Force $place
+
+"== what lies behind a link to another folder stays"
 foreach ($word in "/keep", "/projects") {
 	foreach ($whole in $false, $true) {
 		$case = "$env:RUNNER_TEMP\links\$($word.Substring(1)) $whole"

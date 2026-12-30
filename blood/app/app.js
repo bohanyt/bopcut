@@ -169,6 +169,8 @@ async function main() {
 	const { values } = parseArgs({ options: { data: { type: "string" }, port: { type: "string" }, icon: { type: "boolean" } } });
 	// Started by its file there is no window to say anything in, though Windows gives it one that nobody sees.
 	const hidden = windows && values.icon;
+	// A version that starts for the first time: when it can't, the starter takes the one before, and nobody reads why.
+	const watched = !!process.env.BOPCUT_NEXT_WATCHED;
 	const data = dataFolder(values.data);
 	const log = join(data, "log.txt");
 	try {
@@ -200,7 +202,7 @@ async function main() {
 		}
 	} catch (error) {
 		console.error(error.stack ?? String(error));
-		if (hidden) await showTrouble(`${error.message}\n\n${log}`);
+		if (hidden && !watched) await showTrouble(`${error.message}\n\n${log}`);
 		process.exit(1);
 	}
 }

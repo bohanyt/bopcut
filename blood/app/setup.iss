@@ -3,6 +3,9 @@
 ;
 ;   ISCC.exe /DPacked=<folder with bopcut-next> /DOut=<folder> setup.iss
 ;
+; Versions of the editor lie in {app}\versions, and the starter in {app}\app chooses one (starter.js). A setup brings one,
+; and an update another beside it. An older copy has the editor itself in {app}\app\blood: that goes.
+;
 ; It is a trial: nothing signs it, so Windows warns about it. It is made and tried on GitHub (check/app/setup.ps1) and
 ; not kept there.
 ;
@@ -46,7 +49,7 @@ WizardStyle=modern
 SetupIconFile=bopcut.ico
 WizardSmallImageFile=setup-corner.png
 WizardImageFile=setup-side.png
-UninstallDisplayIcon={app}\app\blood\app\bopcut.ico
+UninstallDisplayIcon={app}\app\bopcut.ico
 Compression=lzma2/max
 SolidCompression=yes
 OutputDir={#Out}
@@ -103,18 +106,24 @@ id.Open=Buka bopcut
 id.Projects=Hapus proyek kamu juga? Ada %1, di%n%2%n%nYa: hilang selamanya, dengan file di dalamnya.%nTidak: tetap ada di situ.
 
 [InstallDelete]
-; An older version of this program may have files that this one does not.
-Type: filesandordirs; Name: "{app}\app"; Check: IsOurs
+; The editor of an older copy, where the versions had no folders of their own. Its shortcut leads there: one that is
+; wanted is made anew. The folder that tells it is an older copy goes last.
+Type: files; Name: "{autodesktop}\{#Name}.lnk"; Check: IsOlder('blood')
+Type: filesandordirs; Name: "{app}\app\notices"; Check: IsOlder('notices')
+Type: filesandordirs; Name: "{app}\app\blood"; Check: IsOlder('blood')
 
 [Files]
 Source: "{#Packed}\bopcut-next\app\*"; DestDir: "{app}\app"; Flags: recursesubdirs ignoreversion
+Source: "{#Packed}\bopcut-next\versions\*"; Excludes: "\current.json"; DestDir: "{app}\versions"; Flags: recursesubdirs ignoreversion
+; What starts is named when all of it is there.
+Source: "{#Packed}\bopcut-next\versions\current.json"; DestDir: "{app}\versions"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\{#Name}"; Filename: "{#Node}"; Parameters: """{app}\app\blood\app\start.js"""; WorkingDir: "{app}"; IconFilename: "{app}\app\blood\app\bopcut.ico"; Flags: runminimized
-Name: "{autodesktop}\{#Name}"; Filename: "{#Node}"; Parameters: """{app}\app\blood\app\start.js"""; WorkingDir: "{app}"; IconFilename: "{app}\app\blood\app\bopcut.ico"; Flags: runminimized; Check: WantsIcon
+Name: "{autoprograms}\{#Name}"; Filename: "{#Node}"; Parameters: """{app}\app\start.js"""; WorkingDir: "{app}"; IconFilename: "{app}\app\bopcut.ico"; Flags: runminimized
+Name: "{autodesktop}\{#Name}"; Filename: "{#Node}"; Parameters: """{app}\app\start.js"""; WorkingDir: "{app}"; IconFilename: "{app}\app\bopcut.ico"; Flags: runminimized; Check: WantsIcon
 
 [Run]
-Filename: "{#Node}"; Parameters: """{app}\app\blood\app\start.js"""; WorkingDir: "{app}"; Description: "{cm:Open}"; Flags: postinstall nowait skipifsilent runhidden
+Filename: "{#Node}"; Parameters: """{app}\app\start.js"""; WorkingDir: "{app}"; Description: "{cm:Open}"; Flags: postinstall nowait skipifsilent runhidden
 
 [Code]
 const
@@ -133,9 +142,39 @@ begin
 	if Result = '' then Result := ExpandConstant('{localappdata}\bopcut-next');
 end;
 
-function IsOurs: Boolean;
+{ Whether a folder is a link to another one: what lies behind it is not the editor's. }
+function IsLink(Path: String): Boolean;
+var
+	Found: TFindRec;
 begin
-	Result := FileExists(ExpandConstant('{app}\app\blood\app\app.js'));
+	Result := False;
+	if FindFirst(Path, Found) then begin
+		Result := (Found.Attributes and LinkFlag) <> 0;
+		FindClose(Found);
+	end;
+end;
+
+{ Whether somebody has their projects somewhere in a folder. }
+function HasProjects(Path: String): Boolean;
+var
+	Found: TFindRec;
+begin
+	Result := False;
+	if not FindFirst(Path + '\*', Found) then Exit;
+	repeat
+		if ((Found.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0) and (Found.Name <> '.') and (Found.Name <> '..') then
+			Result := (CompareText(Found.Name, 'projects') = 0) or (((Found.Attributes and LinkFlag) = 0) and HasProjects(Path + '\' + Found.Name));
+	until Result or not FindNext(Found);
+	FindClose(Found);
+end;
+
+{ Whether a folder in app is there from an older copy, and nobody's projects are in it. }
+function IsOlder(Name: String): Boolean;
+var
+	Folder: String;
+begin
+	Folder := ExpandConstant('{app}\app\');
+	Result := FileExists(Folder + 'blood\app\app.js') and not IsLink(Folder + Name) and not HasProjects(Folder + Name);
 end;
 
 function WantsIcon: Boolean;
@@ -147,9 +186,13 @@ end;
 procedure StopEditor;
 var
 	Answer: Integer;
+	Starter: String;
 begin
-	if FileExists(ExpandConstant('{app}\app\blood\app\start.js')) then
-		Exec(ExpandConstant('{#Node}'), ExpandConstant('"{app}\app\blood\app\start.js" --stop'), '', SW_HIDE, ewWaitUntilTerminated, Answer);
+	Starter := ExpandConstant('{app}\app\start.js');
+	{ An older copy. }
+	if not FileExists(Starter) then Starter := ExpandConstant('{app}\app\blood\app\start.js');
+	if FileExists(Starter) then
+		Exec(ExpandConstant('{#Node}'), '"' + Starter + '" --stop', '', SW_HIDE, ewWaitUntilTerminated, Answer);
 end;
 
 function HasTool(Name: String): Boolean;
@@ -296,16 +339,12 @@ end;
 
 { --- The uninstaller --- }
 
-{ Whether a folder is a link to another one: what lies behind it is not the editor's. }
-function IsLink(Path: String): Boolean;
+{ Its list does not have the versions that came later: the starter deletes each by the version's own. }
+procedure RemoveVersions;
 var
-	Found: TFindRec;
+	Answer: Integer;
 begin
-	Result := False;
-	if FindFirst(Path, Found) then begin
-		Result := (Found.Attributes and LinkFlag) <> 0;
-		FindClose(Found);
-	end;
+	Exec(ExpandConstant('{#Node}'), ExpandConstant('"{app}\app\start.js" --remove'), '', SW_HIDE, ewWaitUntilTerminated, Answer);
 end;
 
 function CountProjects: Integer;
@@ -366,6 +405,7 @@ begin
 		if not UninstallSilent and (Count > 0) then
 			Everything := MsgBox(FmtMessage(CustomMessage('Projects'), [IntToStr(Count), DataFolder + '\projects']), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
 		StopEditor;
+		RemoveVersions;
 	end;
 	if Step = usPostUninstall then RemoveData;
 end;

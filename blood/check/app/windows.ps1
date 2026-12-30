@@ -78,7 +78,7 @@ function Show-Trouble($first) {
 	Get-ChildItem -Recurse -Depth 1 $data -ErrorAction SilentlyContinue | ForEach-Object { "  $($_.FullName)" }
 	"the same without the script:"
 	$said = Join-Path $env:PUBLIC "said"
-	Start-ForTester "$env:SystemRoot\System32\cmd.exe" "/s /c `"`"$editor\app\node.exe`" `"$editor\app\blood\app\app.js`" > $said.txt 2>&1`"" | Out-Null
+	Start-ForTester "$env:SystemRoot\System32\cmd.exe" "/s /c `"`"$editor\app\node.exe`" `"$editor\app\start.js`" --here > $said.txt 2>&1`"" | Out-Null
 	Start-Sleep 8
 	Get-Content "$said.txt" -ErrorAction SilentlyContinue
 }
@@ -149,7 +149,7 @@ Test-That "the project is there: $list" ($list -match '"id":"untitled"')
 # It is stopped the way the installer does it, and its folder can be deleted: nothing holds it.
 Copy-Item $log "$Out\log-2.txt"
 $new.Clear()
-$end = Start-ForTester "$editor\app\node.exe" "`"$editor\app\blood\app\start.js`" --stop"
+$end = Start-ForTester "$editor\app\node.exe" "`"$editor\app\start.js`" --stop"
 Watch-Windows 20 { $end.HasExited }
 Test-That "it was stopped, answer $($end.ExitCode)" ($end.HasExited -and $end.ExitCode -eq 0)
 Start-Sleep 2

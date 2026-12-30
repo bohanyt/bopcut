@@ -68,7 +68,7 @@ jobs:
           for system in windows linux; do
             echo "== $system"
             node app/pack.mjs --system $system --core "$RUNNER_TEMP/core.wasm" --reel "$RUNNER_TEMP/reel.wasm" --editor "$RUNNER_TEMP/editor.wasm" \
-              --packages "$RUNNER_TEMP/packages/node_modules" --node "$RUNNER_TEMP/$system" --out "$RUNNER_TEMP/out-$system"
+              --packages "$RUNNER_TEMP/packages/node_modules" --node "$RUNNER_TEMP/$system" --out "$RUNNER_TEMP/out-$system" --number ${{ github.run_number }}
           done
           (cd "$RUNNER_TEMP/out-windows" && zip -qr9 "$RUNNER_TEMP/bopcut-next-windows-x64.zip" bopcut-next)
           tar -czf "$RUNNER_TEMP/bopcut-next-linux-x64.tar.gz" -C "$RUNNER_TEMP/out-linux" bopcut-next
@@ -166,6 +166,9 @@ jobs:
           name: bopcut-next-windows-x64
           path: ${{ runner.temp }}/packed
 
+      - name: Choose, start and delete versions
+        run: node --test blood/server/tests/choose.test.mjs blood/server/tests/shelf.test.mjs
+
       # The Windows PowerShell that every Windows has.
       - name: Start it as a person without special rights
         shell: powershell
@@ -210,6 +213,19 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\pictures" | Out-Null
 
+      # As it was before the versions had folders of their own, for the check of a setup over it.
+      - name: Make an older installer
+        shell: powershell
+        run: |
+          $packed = "$env:RUNNER_TEMP\packed\bopcut-next"
+          $app = "$env:RUNNER_TEMP\older\bopcut-next\app"
+          New-Item -ItemType Directory -Force $app | Out-Null
+          $version = (Get-Content "$packed\versions\current.json" -Raw | ConvertFrom-Json).now
+          Copy-Item "$packed\app\node.exe" $app
+          Copy-Item -Recurse "$packed\versions\$version\blood", "$packed\versions\$version\notices" $app
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DPacked=$env:RUNNER_TEMP\older" "/DOut=$env:RUNNER_TEMP\setup" blood\check\app\setup-older.iss
+          exit $LASTEXITCODE
+
       - name: Ask the virus scanner of Windows
         shell: powershell
         run: '& blood\check\app\defender.ps1 -Path "$env:RUNNER_TEMP\setup\bopcut-setup.exe", "$env:RUNNER_TEMP\packed\bopcut-next"'
@@ -217,7 +233,7 @@ jobs:
       - name: Install, open and remove it
         if: success() || failure()
         shell: powershell
-        run: '& blood\check\app\setup.ps1 -Setup "$env:RUNNER_TEMP\setup\bopcut-setup.exe" -Out "$env:RUNNER_TEMP\pictures"'
+        run: '& blood\check\app\setup.ps1 -Setup "$env:RUNNER_TEMP\setup\bopcut-setup.exe" -Older "$env:RUNNER_TEMP\setup\bopcut-setup-older.exe" -Out "$env:RUNNER_TEMP\pictures"'
 
       - name: Keep the pictures, not the installer
         if: always()

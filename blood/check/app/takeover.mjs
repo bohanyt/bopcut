@@ -10,7 +10,7 @@ import { join } from "node:path";
 
 const [, , program, from, data, file] = process.argv;
 const node = join(program, "app", process.platform === "win32" ? "node.exe" : "node");
-const app = (name) => join(program, "app", "blood", "app", name);
+const starter = join(program, "app", "start.js");
 const env = { ...process.env, BOPCUT_NEXT_DATA: data, BROWSER: "none" };
 
 /** Every file with what is in it and when it was written. */
@@ -22,7 +22,7 @@ const everything = () =>
 		.map((path) => `${path} ${statSync(path).mtimeMs} ${createHash("sha256").update(readFileSync(path)).digest("hex")}`);
 
 const take = (...args) => {
-	const { stdout, stderr, status } = spawnSync(node, [app("takeover.js"), "--from", from, ...args], { env, encoding: "utf8" });
+	const { stdout, stderr, status } = spawnSync(node, [starter, "--takeover", "--from", from, ...args], { env, encoding: "utf8" });
 	console.log(stdout + stderr);
 	assert.equal(status, 0);
 	return stdout;
@@ -37,7 +37,7 @@ assert.match(take("--do", "all"), new RegExp(`${many} copied, 0 not`));
 assert.match(take("--do", "all"), /0 copied, 0 not/);
 assert.deepEqual(everything(), before, "the other editor's folder is as it was");
 
-const editor = spawn(node, [app("app.js")], { env, stdio: ["ignore", "pipe", "inherit"] });
+const editor = spawn(node, [starter, "--here"], { env, stdio: ["ignore", "pipe", "inherit"] });
 try {
 	const at = await new Promise((done, fail) => {
 		let said = "";

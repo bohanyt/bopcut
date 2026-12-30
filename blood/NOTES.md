@@ -91,6 +91,13 @@ node app/takeover.js --from FOLDER                # a look, writes nothing
 node app/takeover.js --from FOLDER --do ID        # or --do all
 ```
 
+The packed folder has the editor in versions, each in a folder of its own, because a program that runs can't be replaced on Windows:
+
+- `app/` is the starter: Node.js, `start.js` (`app/starter.js`), and what it goes by. Shortcuts lead there, and an update never changes it.
+- `versions/12-1a2b3c…/` is a version: `blood/`, `notices/`, `made.json` with the size and the sum of every file, and Node.js when an update brought it. Without one the starter's own runs it, so the packed folder has it once.
+- `versions/current.json` says which one starts and which was before it. The rules are in `app/choose.js`, what is done on the disk in `app/shelf.js`.
+- A version is deleted file by file, by its own list. With anything else in it, a file, a folder or a link, it stays as it is.
+
 The **Blood app** workflow packs it for Windows and Linux, starts both and keeps the folders for five days. On Windows an account without special rights starts it (`check/app/windows.ps1`).
 
 The editor without its server, for a website, is a folder of its own:

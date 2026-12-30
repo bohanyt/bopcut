@@ -5,7 +5,7 @@
 here=$(cd "$(dirname "$0")" && pwd)
 data=${BOPCUT_NEXT_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/bopcut-next}
 projects=$data/projects
-if [ ! -f "$here/app/blood/app/app.js" ]; then
+if [ ! -f "$here/app/start.js" ]; then
 	echo "The editor is not in $here. Nothing was removed." >&2
 	exit 1
 fi
@@ -28,10 +28,12 @@ esac
 
 # What runs from here ends first. Every step of a project is on the disk since it was made.
 for one in /proc/[0-9]*; do
-	[ "$(readlink "$one/exe" 2>/dev/null)" = "$here/app/node" ] && kill "${one#/proc/}" && sleep 1
+	case "$(readlink "$one/exe" 2>/dev/null)" in "$here/app/node" | "$here/versions/"*/node) kill "${one#/proc/}" 2>/dev/null && sleep 1 ;; esac
 done
 
-# Only what the editor made: another file somebody put here stays, and so does its folder.
+# Only what the editor made: another file somebody put here stays, and so does its folder. The versions go by their own
+# lists.
+"$here/app/node" "$here/app/start.js" --remove
 rm -rf "$data/tools" "$data/log.txt" "$data/log.txt.old" "$data/port"
 linked=
 if [ -n "$everything" ]; then
@@ -40,7 +42,8 @@ if [ -n "$everything" ]; then
 elif [ ! -L "$projects" ]; then
 	rm -rf "$projects/.models" "$projects/.fetch"
 fi
-rm -rf "$here/app" "$here/README.txt" "$here/open-the-editor.sh" "$here/remove-the-editor.sh"
-rmdir "$projects" "$data" "$here" 2>/dev/null
+for one in node start.js choose.js shelf.js place.js package.json bopcut.ico; do rm -f "$here/app/$one"; done
+rm -f "$here/README.txt" "$here/open-the-editor.sh" "$here/remove-the-editor.sh"
+rmdir "$here/app" "$projects" "$data" "$here" 2>/dev/null
 if [ -d "$projects" ]; then echo "The editor is gone. Your projects are in $projects"; else echo "The editor is gone."; fi
 if [ -n "$linked" ]; then echo "There were links to other folders. Only the links were deleted: what is in those folders is still there."; fi

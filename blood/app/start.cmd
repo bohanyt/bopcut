@@ -6,4 +6,4 @@ if not exist "%~dp0app\node.exe" (
 	pause
 	exit /b 1
 )
-"%~dp0app\node.exe" "%~dp0app\blood\app\start.js"
+"%~dp0app\node.exe" "%~dp0app\start.js"
