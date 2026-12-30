@@ -44,7 +44,7 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
     let pile = pile_of(ask, p)?
     if pile is .Some(all) {
         // A size that came with a style, not beside the texts.
-        let own = if feature.has(ask, "size") { .None } else { asked.own.number("fontSize") }
+        let own: Option<f64> = if feature.has(ask, "size") { .None } else { asked.own.number("fontSize") }
         put_in_pile(mut c, all, own, look.number("fontSize"), frame)
     }
     let on_track = field_text(ask, "track")?
