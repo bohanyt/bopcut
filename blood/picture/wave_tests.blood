@@ -1,0 +1,105 @@
+/// What a wave shows of the clip it goes with, at a moment.
+namespace picture
+
+/// A level of the file for each second: silent, full, half and silent again. "f" is 31 of 63.
+priv const FILE: str = "1:A/fA/fA/"
+
+priv fn ticks(second: f64) -> tempo.Time { tempo.Time.seconds(second) }
+
+/// "song" plays its file from 0 to 8 s of the timeline, and "w" is a wave of five bars on it.
+priv fn waved() -> project.Project {
+    let song = project.Clip { id: "song", content: .Sound("m"), start: ticks(0.0), duration: ticks(8.0) }
+    let w = project.Clip { id: "w", content: .Graphic(WAVE.clone()), start: ticks(0.0), duration: ticks(8.0) }
+    w.links.caption_of = .Some("song")
+    w.params.set("count", .Number(5.0))
+    let p = project.Project {
+        metadata: project.Metadata { id: "p" }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1080.0, height: 1920.0 } }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks {
+            overlay: [project.Track { id: "g", kind: .Graphic, clips: [w] }]
+            main: project.Track { id: "m", kind: .Video }
+            audio: [project.Track { id: "a", kind: .Audio, clips: [song] }]
+        } }]
+    }
+    p.data.set("${LEVELS}m", .Text(FILE.clone()))
+    p
+}
+
+priv fn levels_at(p: project.Project, second: f64) -> str {
+    let frame = frame_at(p, "s", ticks(second), Media {}) ?? return "no frame"
+    for item in frame.items { if item is .Layer(layer) { if layer.clip == "w" { return layer.settings.text("levels") ?? "none" } } }
+    "no wave"
+}
+
+priv fn change(mut p: project.Project, key: str, x: project.Value) { p.scenes[0].tracks.audio[0].clips[0].params.set(key, x) }
+
+test "the sound of now is in the middle, and that of a little before further out" {
+    let p = waved()
+    // From silence at 0 s to full at 1 s, and three levels for five bars, 0.04 s apart.
+    assert levels_at(p, 0.0) == "0,0,0"
+    assert levels_at(p, 0.5) == "500,460,420"
+    assert levels_at(p, 1.0) == "1000,960,920"
+    assert levels_at(p, 3.0).starts_with("0,")
+}
+
+test "it follows the trim and the speed" {
+    let p = waved()
+    p.scenes[0].tracks.audio[0].clips[0].trim_start = ticks(1.0)
+    assert levels_at(p, 0.0) == "1000,0,0"
+    p.scenes[0].tracks.audio[0].clips[0].trim_start = ticks(0.0)
+    p.scenes[0].tracks.audio[0].clips[0].retime = .Some(project.Retime { rate: 2.0 })
+    assert levels_at(p, 0.5) == "1000,920,840"
+}
+
+test "fades and what is turned down show, and how loud the whole clip is does not" {
+    let p = waved()
+    change(mut p, "volume", .Number(-20.0))
+    assert levels_at(p, 1.0) == "1000,960,920"
+    change(mut p, "fadeIn", .Number(2.0))
+    assert levels_at(p, 1.0).starts_with("500,")
+    change(mut p, "volume", .Number(-60.0))
+    assert levels_at(p, 1.0) == "0,0,0"
+}
+
+test "without a sound it is flat: muted, its track off, never heard, or the clip gone" {
+    let p = waved()
+    change(mut p, "muted", .Flag(true))
+    assert levels_at(p, 1.0) == "0,0,0"
+    let off = waved()
+    off.scenes[0].tracks.audio[0].muted = true
+    assert levels_at(off, 1.0) == "0,0,0"
+    let new = waved()
+    new.scenes[0].tracks.audio[0].clips[0].content = .Sound("other")
+    assert levels_at(new, 1.0) == "0,0,0"
+    let alone = waved()
+    alone.scenes[0].tracks.audio[0].clips.clear()
+    assert levels_at(alone, 1.0) == ""
+}
+
+test "over a cut the wave goes on with the piece before it" {
+    let p = waved()
+    let right = p.scenes[0].tracks.audio[0].clips[0].clone()
+    p.scenes[0].tracks.audio[0].clips[0].duration = ticks(1.0)
+    right.id = "right"
+    right.start = ticks(1.0)
+    right.trim_start = ticks(1.0)
+    right.duration = ticks(7.0)
+    p.scenes[0].tracks.audio[0].clips.push(right)
+    p.scenes[0].tracks.overlay[0].clips[0].links.caption_of = .Some("right")
+    assert levels_at(p, 1.0) == "1000,960,920"
+}
+
+test "the sound taken out of a video still moves the wave of that video" {
+    let p = waved()
+    let film = project.Clip { id: "film", content: .Video("m"), start: ticks(0.0), duration: ticks(8.0), source_audio: false }
+    p.scenes[0].tracks.main.clips.push(film)
+    p.scenes[0].tracks.overlay[0].clips[0].links.caption_of = .Some("film")
+    assert levels_at(p, 1.0) == "1000,960,920"
+    p.scenes[0].tracks.audio[0].clips.clear()
+    assert levels_at(p, 1.0) == "0,0,0"
+}
+
+test "what is a text of levels" {
+    assert is_levels("25:") && is_levels(FILE) && is_levels("100:Az09+/")
+    assert !is_levels("") && !is_levels("AAA") && !is_levels("0:A") && !is_levels("101:A") && !is_levels("25:A A") && !is_levels(":A")
+}

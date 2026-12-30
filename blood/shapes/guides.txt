@@ -1,4 +1,4 @@
-Boxes and arrows, emoji.
+Boxes and arrows, emoji, a wave that moves with a sound.
 == shapes.add
 Points at a thing in the picture of a clip. "area" is where it is there: left, top, width, height, as shares from 0 to 1. The shape goes along when that clip zooms or moves.
 {"do":"shapes.add","kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"start":2,"duration":3}
@@ -11,3 +11,7 @@ Another look or place for one that is there. "area" is again a part of its clip.
 == shapes.emoji
 An emoji, by a word or as itself, in the middle or where "on" with "point" or "area" says. "width" is its size, 0.2 of the frame here.
 {"do":"shapes.emoji","emoji":"fire","x":300,"y":-400,"width":0.2,"start":1,"duration":1.5}
+== shapes.wave
+A wave on the picture that moves with a voice or a song. "of" is the clip with the sound: it starts, ends and is cut with that clip, and is flat where nothing is heard.
+{"do":"shapes.wave","of":"song","style":"bars","color":"#ffffff","y":500}
+Style: bars, line or dots. Also count (how many, 40), thickness (0.1 to 1), width and height, x and y in pixels from the middle. Without "of" it is the only recording there is. Of a recording that was cut, name all pieces: "of":["a","b"]. shapes.set changes how it looks, delete takes it away.

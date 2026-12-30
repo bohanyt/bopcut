@@ -1,0 +1,125 @@
+/// The wave of a sound: a graphic that shows how loud the clip it goes with (`links.caption_of`) is heard now and just
+/// before. How loud a file is lies once in the project, so a wave that is split or copied doesn't carry it along, and a
+/// frame gets only the few numbers that it draws.
+namespace picture
+
+/// The graphic, as the project calls it.
+pub const WAVE: str = "wave"
+
+/// `Project.data` has the levels of a file under this and `wave_file`: "25:AAx9…", so many a second, and for each a
+/// character of base64, from "A" for silence to "/" for as loud as the file gets.
+pub const LEVELS: str = "shapes.wave."
+
+/// So many ticks lie between a bar and the next one: the sound begins in the middle and goes to both sides.
+priv const LATER: f64 = 4800.0
+
+/// What the levels of the file that a clip plays are kept under. Empty for a clip that plays none.
+pub fn wave_file(c: project.Clip) -> str {
+    let media = match c.content { .Video(id) | .Sound(id) => id.clone(), _ => return "" }
+    let track = c.params.number("sound.track") ?? 0.0
+    if track >= 1.0 && track < 100.0 { "${media}#${track.to_i64()}" } else { media }
+}
+
+/// Whether this is a text of levels. Nothing else is kept.
+pub fn is_levels(text: str) -> bool {
+    let at = levels_from(text) ?? return false
+    for i in at.first..text.len() { if sextet(text.byte(i)) is .None { return false } }
+    true
+}
+
+@derive(Copy)
+priv struct LevelsFrom { rate: f64, first: u64 }
+
+priv fn levels_from(text: str) -> Option<LevelsFrom> {
+    let rate: u64 = 0
+    for i in 0..std.num.min(text.len(), 4) {
+        let b = text.byte(i)
+        if b == ':' { return if rate >= 1 && rate <= 100 { .Some(LevelsFrom { rate: rate.to_f64(), first: i + 1 }) } else { .None } }
+        if b < '0' || b > '9' { return .None }
+        rate = rate * 10 + (b - '0').to_u64()
+    }
+    .None
+}
+
+/// How loud the file is at a moment of it, from 0 to 1.
+priv fn level_of_file(text: str, from: LevelsFrom, second: f64) -> f64 {
+    let at = second * from.rate
+    if !(at >= 0.0 && at < 100000000.0) { return 0.0 }
+    let i = at.to_u64()
+    let one = level_nth(text, from.first + i)
+    one + (level_nth(text, from.first + i + 1) - one) * (at - i.to_f64())
+}
+
+priv fn level_nth(text: str, at: u64) -> f64 { if at < text.len() { (sextet(text.byte(at)) ?? 0).to_f64() / 63.0 } else { 0.0 } }
+
+/// The levels a wave draws at `time` in thousandths, from its middle to its ends: "812,640,0". Each is a little earlier
+/// than the one before, so a sound begins in the middle. Where a recording was cut it goes on over the cut.
+priv fn wave_now(p: project.Project, s: project.Scene, media: Media, c: project.Clip, time: tempo.Time) -> str {
+    let count = between(c.params.number("count") ?? 40.0, 5.0, 120.0).to_u64()
+    let of = c.links.caption_of ?? return ""
+    let place = s.find_clip(of) ?? return ""
+    let t = s.track_at(place.track) ?? return ""
+    let owner = t.clips.get_view(place.index) ?? return ""
+    let now = time.ticks.to_f64()
+    let playing = heard_now(p, s, t, owner, media)
+    // The sound of a video can be a clip of its own.
+    if owner.content is .Video(_) && !owner.source_audio && taken_out(s, owner, now) is .Some(at) {
+        if s.track_at(at.track) is .Some(other) && other.clips.get_view(at.index) is .Some(sound) { playing = heard_now(p, s, other, sound, media) }
+    }
+    let out: Vec<str> = []
+    for i in 0..(count + 1) / 2 {
+        let then = now - i.to_f64() * LATER
+        if then < playing.from {
+            // The piece before a cut, on the same track.
+            let before = t.clips.find_index({ x => x.start.ticks.to_f64() <= then && then < x.end().ticks.to_f64() })
+            playing = if before is .Some(k) { heard_now(p, s, t, t.clips.view_of()[k], media) } else { HeardNow { from: -1e18, to: -1e18 } }
+        }
+        out.push("${std.f64.round(playing.level_at(then) * 1000.0).to_i64()}")
+    }
+    std.text.join(out, ",")
+}
+
+/// One clip that is heard, with the levels of its file.
+priv struct HeardNow { from: f64, to: f64, sound: Option<Sound> = .None, loudest: f64 = 0.0, levels: str = "", rate: LevelsFrom = LevelsFrom { rate: 1.0, first: 0 } }
+
+priv fn heard_now(p: project.Project, s: project.Scene, t: project.Track, c: project.Clip, media: Media) -> HeardNow {
+    let out = HeardNow { from: c.start.ticks.to_f64(), to: c.end().ticks.to_f64() }
+    if c.hidden || t.muted || is_muted(c) || hides_sound(s, t) || is_off_with_clip(s, c) { return out }
+    let name = wave_file(c)
+    if name.is_empty() { return out }
+    let .Some(.Text(levels)) = p.data.get_view("${LEVELS}${name}") else { return out }
+    let .Some(rate) = levels_from(levels) else { return out }
+    out.levels = levels.clone()
+    out.rate = rate
+    out.loudest = loudest_of(c)
+    out.sound = sound_alone(c, media)
+    out
+}
+
+/// The most its volume ever is. How loud a whole clip was set says nothing about its wave, only where it goes down.
+priv fn loudest_of(c: project.Clip) -> f64 {
+    let rest = c.params.number("volume") ?? 0.0
+    let .Some(channel) = channel_of(c.animations, "volume") else { return rest }
+    let most: Option<f64> = .None
+    for k in channel.keys { if k.value.number() is .Some(x) { most = .Some(std.f64.max(most ?? x, x)) } }
+    most ?? rest
+}
+
+priv fn HeardNow.level_at(h: HeardNow, time: f64) -> f64 {
+    let .Some(sound) = h.sound else { return 0.0 }
+    if time < h.from || time >= h.to || h.loudest <= QUIETEST { return 0.0 }
+    let most = std.f64.pow(10.0, between(h.loudest, QUIETEST, LOUDEST) / 20.0)
+    level_of_file(h.levels, h.rate, sound.source_at(time) / TICKS) * between(sound.gain_at(time) / most, 0.0, 1.0)
+}
+
+/// The sound that was taken out of a video, where it plays along with it.
+priv fn taken_out(s: project.Scene, video: project.Clip, time: f64) -> Option<project.ClipPlace> {
+    let media = video.media() ?? return .None
+    let shown = Speed.of(video).source_at(time - video.start.ticks.to_f64())
+    for at in s.clips_where({ x => x.content is .Sound(id) && id == media }) {
+        let x = s.clip_at(at) ?? continue
+        let (from, to) = (x.start.ticks.to_f64(), x.end().ticks.to_f64())
+        if time >= from && time < to && std.f64.abs(Speed.of(x).source_at(time - from) - shown) < LATER { return .Some(at) }
+    }
+    .None
+}

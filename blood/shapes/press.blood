@@ -82,9 +82,11 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let key = animation.field_text(ask, "key")? ?? ""
     let at = animation.playhead(ask)?
     if key.starts_with("shape:") || key.starts_with("emoji:") { return put_tile(ask, p, s, key, at)? }
+    if animation.after_word(key, "wave:") is .Some(style) { return press_wave(ask, p, s, style)? }
     let ids = mine_in(s, animation.picked(ask, s)?)
     if ids.is_empty() { fail sheet.nothing_picked() }
     sheet.need_free(s, ids)?
+    if key == "hear" { return hear_again(p, s, ids)? }
     let t = animation.turn_of(p)
     if animation.after_word(key, "keyed ") is .Some(name) {
         let now = animation.setting_now(p, s, ids, name, at) ?? return .Unknown

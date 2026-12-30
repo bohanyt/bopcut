@@ -140,6 +140,7 @@ priv fn layer_of(work: Work, stage: Stage, c: project.Clip, time: tempo.Time, ab
     if size is .Some(natural) { size = fitted(natural, stage.canvas) }
     let look = look_at(stage, c, time.ticks.to_f64(), size, lift)
     let layer = Layer { clip: c.id.clone(), source, size, look, blend: c.params.text("blendMode") ?? "normal", settings: kind_settings(work, c, local) }
+    if c.content is .Graphic(kind) && kind == WAVE { layer.settings.set("levels", .Text(wave_now(work.p, stage.scene, work.media, c, time))) }
     if c.params.flag("motionBlur") == .Some(true) { layer.motion = moments_of(work, stage, c, time, size, lift) }
     if moves_by_itself(work, c) {
         // A file that moves plays on from its trim; its clip has no speed. A shape that moves starts with its clip.
@@ -203,6 +204,8 @@ priv fn moves_by_itself(work: Work, c: project.Clip) -> bool {
         .Image(media) => if work.media.by_id.get_view(media) is .Some(facts) { facts.moves || facts.is_model } else { false },
         .Graphic(kind) => match kind {
             "rectangle" | "ellipse" | "polygon" | "star" | "line" | "arrow" | "path" | "icon" => false,
+            // How loud it is now is in its settings.
+            "wave" => false,
             _ => !kind.ends_with("3d"),
         },
         .Other(_) => true,

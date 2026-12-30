@@ -33,6 +33,7 @@ priv fn choices_of(kind: str, key: str) -> Vec<str> {
         "morphTo" => ["none", "rectangle", "ellipse", "polygon", "star"],
         "sides" => if kind == "hand-brackets" { ["both", "left", "right"] } else { [] },
         "lines" => ["focus", "straight"],
+        "style" => if kind == picture.WAVE { [x.0.clone() for x in WAVE_LOOKS] } else { [] },
         _ => [],
     }
 }

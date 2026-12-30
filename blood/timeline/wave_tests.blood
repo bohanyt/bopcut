@@ -1,0 +1,38 @@
+/// The wave of a sound goes with its clip, from its start to its end.
+namespace timeline
+
+/// "w" shows the sound of "a", for as long as that plays.
+priv fn waving(text: str) -> project.Scene {
+    let s = scene_of(text)
+    s.tracks.overlay[0].clips[0].content = .Graphic(picture.WAVE.clone())
+    s.tracks.overlay[0].clips[0].links.caption_of = .Some("a")
+    s
+}
+
+test "a wave moves, is trimmed and gets longer with its sound" {
+    let s = waving("graphic g: w 1-5\nmain m: x 0-9\naudio s: a 1-5 +2")
+    assert look(after(s, move_clips(s, steady(), mut fresh(), ["a"], sec(3.0), .None)?)?) == "graphic g: w 3-7\nmain m: x 0-9\naudio s: a 3-7 +2"
+    assert look(after(s, trim_end(s, steady(), mut fresh(), ["a"], sec(-1.0))?)?) == "graphic g: w 1-4\nmain m: x 0-9\naudio s: a 1-4 +2"
+    assert look(after(s, trim_end(s, steady(), mut fresh(), ["a"], sec(3.0))?)?) == "graphic g: w 1-8\nmain m: x 0-9\naudio s: a 1-8 +2"
+    assert look(after(s, trim_start(s, steady(), mut fresh(), ["a"], sec(1.0))?)?) == "graphic g: w 2-5\nmain m: x 0-9\naudio s: a 2-5 +3"
+    assert look(after(s, set_speed(s, steady(), mut fresh(), ["a"], at_rate(2.0))?)?) == "graphic g: w 1-3\nmain m: x 0-9\naudio s: a 1-3 +2"
+}
+
+test "a cut sound has a wave for each piece, and a deleted one has none" {
+    let s = waving("graphic g: w 0-6\nmain m: x 0-9\naudio s: a 0-6")
+    let cut = after(s, split(s, steady(), mut fresh(), ["a"], sec(2.0), .Both)?)?
+    let waves = cut.tracks.overlay[0].clips.clone()
+    waves.sort_by({ a, b => a.start.cmp(b.start) })
+    assert waves.len() == 2 && waves[0].end() == sec(2.0) && waves[1].start == sec(2.0) && waves[1].end() == sec(6.0)
+    let owner = waves[1].links.caption_of ?? ""
+    assert waves[0].links.caption_of == .Some("a") && owner != "a" && cut.clip(owner).is_some()
+    let gone = after(s, delete(s, steady(), mut fresh(), ["a"])?)?
+    assert !gone.tracks.overlay.any({ t => t.clips.any({ c => c.id == "w" }) })
+}
+
+test "a wave that somebody made shorter stays at its place in the recording" {
+    let s = waving("graphic g: w 2-4\nmain m: x 0-9\naudio s: a 0-6")
+    assert look(after(s, move_clips(s, steady(), mut fresh(), ["a"], sec(1.0), .None)?)?).contains("w 3-5")
+    assert look(after(s, trim_end(s, steady(), mut fresh(), ["a"], sec(2.0))?)?).contains("w 2-4")
+    assert look(after(s, trim_end(s, steady(), mut fresh(), ["a"], sec(-3.0))?)?).contains("w 2-3")
+}

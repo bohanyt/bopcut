@@ -53,6 +53,7 @@ export function busy(random) {
 			clip("hat", "sticker", 5, 7, { stickerId: "icons:mdi:home", intrinsicWidth: 200, intrinsicHeight: 120, animations: { "transform.positionX": { keys: [key(0, 0), key(1, 300)] } } }),
 			clip("box", "graphic", 9, 12, { definitionId: "rectangle", params: { fill: "#ff0000" }, animations: { opacity: { keys: [key(0, 0.5)], follow: { to: ["hat"], path: "opacity", amount: 1, offset: 0, delay: 0 } } } }),
 		]),
+		track("waves", "graphic", [clip("wave", "graphic", 0, 4, { definitionId: "wave", captionOf: "take", params: { style: "dots" } })]),
 		track("words", "text", [
 			clip("said", "text", 0.5, 2.5, { captionOf: "take", params: { content: "Wait what was that" }, caption: { words } }),
 			clip("more", "text", 2.5, 3.8, { captionOf: "take", params: { content: "eh here we go" }, caption: { words: ["eh", "here", "we", "go"].map((text, i) => ({ text, start: i * 0.3, end: i * 0.3 + 0.25 })) } }),

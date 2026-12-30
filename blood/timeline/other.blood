@@ -76,7 +76,7 @@ pub fn play_other(s: project.Scene, how: How, mut ids: Ids, clip: str, to: Other
         c.retime = retime.clone()
         set_back(mut c, back)
     }
-    if is_other { for j in 0..w.old { if old_clip(s, w, j).links.caption_of is .Some(id) && id == clip { w.pieces[j].touched = true } } }
+    if is_other { for j in 0..w.old { if old_clip(s, w, j).links.caption_of is .Some(id) && id == clip && !is_wave(old_clip(s, w, j)) { w.pieces[j].touched = true } } }
     finish(s, how, mut ids, move w)?
 }
 

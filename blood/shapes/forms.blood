@@ -59,6 +59,7 @@ priv fn asked_form(ask: std.json.DocNode) -> Asked fails { animation.Stop } {
     let name = animation.field_text(ask, "kind")? ?? fail animation.stop("${ASK_KIND} There are: ${form_names()}.")
     let by_hand = animation.flag_in(ask, "hand")? ?? false
     let plain = name.trim().lower()
+    if plain == picture.WAVE { fail animation.stop("A wave shows the sound of a clip: send {\"do\":\"shapes.wave\",\"of\":\"song\"} with the id of that clip.") }
     if animation.after_word(plain, "hand-") is .Some(rest) {
         plain = rest
         by_hand = true
@@ -81,7 +82,7 @@ priv fn is_closed(kind: str) -> bool { kind == "rectangle" || kind == "ellipse" 
 priv fn is_hit(kind: str) -> bool { kind == "hit-burst" || kind == "speed-lines" || kind == "sparkles" || kind == "slash" || kind == "smoke-puff" || kind == "smoke-ring" || kind == "splash" }
 
 /// A shape this package knows: cameras, lights and what moves other clips are graphics of the project too.
-priv fn is_shape(kind: str) -> bool { kind == "icon" || FORMS.any({ x => x.kind == kind || x.hand == kind }) }
+priv fn is_shape(kind: str) -> bool { kind == "icon" || kind == picture.WAVE || FORMS.any({ x => x.kind == kind || x.hand == kind }) }
 
 /// The kind of a shape or a sticker, or None for another clip.
 priv fn kind_of(c: project.Clip) -> Option<str> {

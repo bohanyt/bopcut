@@ -80,7 +80,7 @@ priv fn is_agent(writer: str) -> bool { writer == "agent" || writer.starts_with(
 /// What a kind of clip is called in the rules. Empty for one that nobody corrects by itself.
 priv fn kind_of(c: project.Clip) -> str {
     if c.links.transition_of.is_some() { return "" }
-    if c.links.caption_of.is_some() { return "caption" }
+    if c.links.caption_of.is_some() && !(c.content is .Graphic(_)) { return "caption" }
     match c.content {
         .Video(_) => "video",
         .Image(_) => "picture",
