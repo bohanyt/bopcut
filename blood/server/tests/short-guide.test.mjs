@@ -313,7 +313,7 @@ for (const [topic, title, names, has] of [
 		/v-1 video 0-([\d.]+) of one.*\| v-2 video \1-([\d.]+) of two .*comes in by crossfade 0\.6 s \| v-3 video \2-[\d.]+ of three .*comes in by crossfade 0\.6 s/,
 		/text 0\.6-3\.6 "Leaving" x -860 y 430 left/,
 		// The parts of a transition are told with the clip that comes in by it, and are no tracks of their own.
-		/^(?![^]*~crossfade)[^]*, blur behind\n/,
+		/^(?![^]*~crossfade)[^]*, blur behind[,\n]/,
 	]],
 	["translate", "subtitles in another language are such a list: a line for each thing said, whole", ["speech.mp4"], [
 		/take-1 video 0-4\.9 of speech from 3\.3 .*\| take-2 video 4\.9-11\.4 of speech from 20\.5 /,

@@ -146,7 +146,7 @@ Only words on a color: no file is needed. One list, with your words and times:
 3. A large soft shape or two that float, so that it is not stiff: {"do":"shapes.add","kind":"ellipse","x":-420,"y":-760,"width":0.9,"color":"#93303b","start":0,"end":10,"id":"dot-1"} {"do":"shapes.add","kind":"ellipse","x":460,"y":800,"width":1.1,"color":"#93303b","start":0,"end":10,"id":"dot-2"} {"do":"animation.sway","clips":["dot-1","dot-2"],"how":"float"}
 4. The words, the news first and largest. "stack" puts them under each other, each comes at its "start" and stays: {"do":"text.add","text":["CLOSED","on January 1","Back on January 2, 7 am","Thank you for this year!"],"start":[0,1,3,5.5],"end":10,"size":[13,7,7,5],"stack":true,"color":"cream","font":"Poppins","bold":true,"id":"t"}
 5. How they come: {"do":"animation.animate","clips":["t"],"in":"pop","out":"fade","inSeconds":0.4,"outSeconds":0.4}
-6. A song, if there is a file: {"do":"place","media":"song","start":0,"end":10}
+6. A song, if there is a file for it: media.add, then place with "start":0 and "end":10.
 7. check. Each needs 1.5 s and more to be read.
 == join
 Several videos as one: a soft cut between them, a name on each, equally loud, over a song. One list, with your names:
