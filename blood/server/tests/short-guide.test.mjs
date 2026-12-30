@@ -327,7 +327,7 @@ for (const [topic, title, names, has] of [
 		/cap-1 text 0\.1-\S+ "Nobody told me"/,
 	]],
 	["quiz", "a quiz is such a list: each picture hidden and then seen, a countdown and the answer", ["one.jpg", "two.jpg", "tick.mp3", "ding.mp3", "song.mp3"], [
-		/p-1 image 0-5 of one .* with blur.*\| p-2 image 5-8 of one .*\| p-3 image 8-13 of two .* with blur.*\| p-4 image 13-16 of two /,
+		/p-1 image 0-5 of one .*with blur.*\| p-2 image 5-8 of one .*\| p-3 image 8-13 of two .*with blur.*\| p-4 image 13-16 of two /,
 		/text 2-3 "3"[^]*text 12-13 "1"/,
 		/text 13-16 "CAT"/,
 		/audio 12-13\.2 of tick/,
