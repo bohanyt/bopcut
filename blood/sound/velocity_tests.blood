@@ -52,7 +52,7 @@ test "a file with too little left makes it less fast, and one with much too litt
     let d = over_song([move tiny], 0.0, 8.0)
     assert send(mut d, "velocity", r#"{"clip":"a"}"#).contains("too little to be fast between the beats. Make it shorter first, as {\"do\":\"trim\",\"clip\":\"a\",\"end\":")
     assert send(mut c, "velocity", r#"{"clip":"song"}"#).starts_with("\"song\" is no video")
-    assert send(mut c, "velocity", r#"{"fast":1,"slow":0.9}"#).starts_with("\"fast\" and \"slow\" are speeds")
+    assert send(mut c, "velocity", r#"{"fast":1.2,"slow":0.9}"#).starts_with("\"fast\" and \"slow\" are speeds")
     // The beats of the video itself.
     c.project.scenes[0].tracks.audio[0].clips.clear()
     c.project.scenes[0].tracks.main.clips[0].params.set(BEATS, .Json("{\"at\":[1,2,3,4],\"bar\":0}"))
