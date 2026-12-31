@@ -14,7 +14,7 @@ const make = (tag, properties = {}, ...inside) => {
 	made.append(...inside);
 	return made;
 };
-const linkTo = (href, textContent) => make("a", { href, target: "_blank", rel: "noopener noreferrer", textContent });
+const linkTo = (href, textContent) => make("a", { href, target: "_blank", rel: "noopener", referrerPolicy: "no-referrer", textContent });
 
 /** `picture()` answers the picture at the playhead as a PNG. Answers what opens the window. */
 export function feedbackDialog(surface, picture) {
@@ -63,7 +63,7 @@ export function feedbackDialog(surface, picture) {
 		if (dialog.open) return;
 		const lang = document.documentElement.lang === "id" ? "id" : "en";
 		const at = (path, more = {}) => `${SITE}${path}?${new URLSearchParams({ from: "app", lang, ...more })}`;
-		title.textContent = say("Send feedback", "Kirim masukan");
+		title.textContent = say("Tell what is missing or broken", "Kasih tahu yang kurang atau rusak");
 		close.ariaLabel = close.title = say("Close", "Tutup");
 		about.textContent = say(
 			"It goes to the people who make this editor. Nothing from your project goes along unless you attach the preview picture.",

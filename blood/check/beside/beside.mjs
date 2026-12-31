@@ -187,7 +187,7 @@ async function look() {
 		await step("notes", () => press(/^Notes/));
 		await step("export", () => press(/^Export/));
 		await step("script", () => press(/script/i));
-		for (const [state, name] of [["bin-text", "Text"], ["bin-sounds", /^(Sounds|Audio)/], ["bin-effects", /^Effects/], ["bin-ai", /^(AI|Agent|Candidates)/]]) await step(state, () => press(name, "tab").catch(() => press(name)));
+		for (const [state, name] of [["bin-text", "Text"], ["bin-captions", "Captions"], ["bin-sounds", /^(Sounds|Audio)/], ["bin-effects", /^Effects/], ["bin-ai", /^(AI|Agent|Candidates)/]]) await step(state, () => press(name, "tab").catch(() => press(name)));
 		await voice(() => press("Record voice-over"));
 		await page.goto(`${EDITOR}/editor/${deep}`);
 		await page.waitForFunction(() => window.agent?.ready?.().ready, null, { timeout: 90000 });
@@ -219,7 +219,7 @@ async function look() {
 		await step("notes", () => press(/^Notes/));
 		await step("export", () => press("Export"));
 		await step("script", () => press(/script/i));
-		for (const [state, name] of [["bin-text", "Text"], ["bin-sounds", "Sounds"], ["bin-effects", "Effects"], ["bin-ai", "Scenes"]]) await step(state, () => press(name, "tab").catch(() => press(name)));
+		for (const [state, name] of [["bin-text", "Text"], ["bin-captions", "Captions"], ["bin-sounds", "Sounds"], ["bin-effects", "Effects"], ["bin-ai", "AI"]]) await step(state, () => press(name, "tab").catch(() => press(name)));
 		await voice(() => press("Record a voice"));
 		await page.goto(`${NEXT}/web/?shared=${deep}`);
 		await page.waitForFunction(() => window.editor?.stats?.drawn > 0 && window.editor.report(), null, { timeout: 60000 });

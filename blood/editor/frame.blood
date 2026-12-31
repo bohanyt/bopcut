@@ -134,7 +134,7 @@ priv fn Editor.header_parts(s: Editor) -> Vec<Part> {
     } else if waits > 0 { out.push(press_part("waiting", if waits == 1 { s.t("1 edit to check") } else { s.fill("{1} edits to check", "$waits") }, true)) } else if stays > 0 { out.push(press_part("waiting", if stays == 1 { s.t("1 rejected edit left") } else { s.fill("{1} rejected edits left", "$stays") }, true)) }
     if s.docked() {
         out.push(Part { kind: "button", key: "export", label: s.t("Export"), side: "", on: s.length > 0, sign: if s.docked() { "+export" } else { "" } })
-        out.push(Part { kind: "button", key: "feedback", label: s.t("Send feedback"), side: "", on: true, sign: "feedback" })
+        out.push(Part { kind: "button", key: "feedback", label: s.t("Feedback"), side: "", on: true, sign: "feedback" })
         out.push(Part { kind: "button", key: "gear", label: s.t("Settings"), side: "", on: true, sign: "settings" })
         return out
     }

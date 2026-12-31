@@ -43,6 +43,7 @@ import { showTrackEffects } from "./sound/ear.js";
 import { settingsList } from "./settings-list.js";
 import { setGround } from "./still.js";
 import { swapDialog } from "./swap.js";
+import { binPlaces } from "./bin-places.js";
 import { feedbackDialog } from "./feedback.js";
 import { freezeFrame } from "./freeze.js";
 import { EV } from "./ui/abi.js";
@@ -124,7 +125,8 @@ export function showPageChrome(surface, player, recordKey) {
 	const inSettings = make("div", { className: "panel" });
 	const fromLink = () => openLinks("");
 	const top = binHead({ files: chooseFiles, folder: () => binDid({ does: "press", key: "folder" }), link: fromLink }, { folder: canOpenFolders, link: isShared });
-	boxOf("bin").append(top.head, inBin);
+	const places = binPlaces((key) => press("tabs", key), () => showAgain());
+	boxOf("bin").append(places.box, top.head, inBin);
 	boxOf("settings").append(details, inSettings);
 	boxOf("player").before(angles.box);
 	scriptCard(boxOf("script"), surface);
@@ -133,6 +135,8 @@ export function showPageChrome(surface, player, recordKey) {
 	const open = { bin: "", settings: "" };
 	let words = [];
 	let guests = [];
+	/** All parts of the open panel of the bin, also those that are not shown now. */
+	let inOpen = [];
 	const did = (place) => (what) => {
 		if (sample?.place === place) return sample.act(what);
 		const guest = guestIn(what.key);
@@ -196,6 +200,7 @@ export function showPageChrome(surface, player, recordKey) {
 			if (room.key === "title") room.box.role = now.parts[0]?.kind === "tab" ? "tablist" : null;
 			if (room.key === "header") showHead = () => room.show(withUpdate(now.parts));
 			if (room.key === "header") showHead();
+			else if (room.key === "tabs") room.show(places.rail(now.parts, laid.cards.length > 0));
 			else if (room.key !== "bin" && room.key !== "settings" && room.key !== "script" && room.key !== "space") room.show(now.parts);
 		}
 		angles.show(laid.angles);
@@ -239,6 +244,7 @@ export function showPageChrome(surface, player, recordKey) {
 			field?.setSelectionRange(field.value.length, field.value.length);
 			// Or for a part of a panel. Its room is there after this frame.
 			const part = /^part (.*)$/s.exec(laid.focus)?.[1];
+			if (part) places.turnTo(laid.open, inOpen, part);
 			if (part) requestAnimationFrame(() => (drawer !== "settings" && binPanel.reveal(part)) || (drawer !== "bin" && (settingsPanel.reveal(part) || list.reveal(part))));
 		}
 		asked = laid.asked;
@@ -268,8 +274,10 @@ export function showPageChrome(surface, player, recordKey) {
 		// A tab whose feature shows nothing yet has its name.
 		const name = laid.rooms.find((room) => room.key === "bin")?.name ?? "";
 		const empty = [{ kind: "text", key: "empty", label: name, side: "empty" }];
+		places.show();
+		inOpen = inPlace;
 		if (sample?.place === "bin") binPanel.show("sample", sample.parts);
-		else if (laid.open !== "media") binPanel.show(laid.open, inPlace.length ? inPlace : empty);
+		else if (laid.open !== "media") binPanel.show(laid.open, inPlace.length ? places.only(laid.open, inPlace) : empty);
 		else showFiles();
 		const beside = (feature) => {
 			const parts = partsOf("settings", feature);

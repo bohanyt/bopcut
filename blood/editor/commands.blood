@@ -416,7 +416,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Delete => s.delete()
         .Angles => s.angles_shut = !s.angles_shut
         .TurnClip { state } => s.switch_clips(clip, state)
-        .Transitions => s.open_part(.Bin, "transitions", "")
+        .Transitions => s.open_part(.Bin, "transitions", "cuts")
         .TurnSnapping => s.settings.snaps = !s.settings.snaps
         .TurnWords => s.settings.turn_words(if track.is_empty() { s.track_id(clip) } else { track.clone() })
         // Its name is typed where the templates are.

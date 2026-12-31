@@ -454,8 +454,33 @@ export class EditorPage {
 		);
 	}
 
+	/**
+	 * A button in a part of the bin that is not shown now: with the tabs as signs a few stand in one place, and their names
+	 * over the panel (`web/bin-places.js`).
+	 */
+	async buttonElsewhere(name, inside, error) {
+		const open = (selector, i) =>
+			this.tab.evaluate(([selector, i]) => {
+				const button = document.querySelectorAll(selector)[i];
+				if (!button?.offsetParent) return false;
+				button.click();
+				return true;
+			}, [selector, i]);
+		const isTab = /#tabs/.test(inside ?? "");
+		const row = isTab ? "#tabs button" : "#bin-places button";
+		if (!(await this.tab.evaluate(() => !!document.querySelector(".cards #bin-places")))) throw error;
+		const was = await this.tab.evaluate((row) => [...document.querySelectorAll(row)].findIndex((one) => one.ariaSelected === "true"), row);
+		for (let i = 0; await open(row, i); i++) {
+			await this.wait();
+			const found = await this.button(name, isTab ? "#bin-places" : inside).catch(() => null);
+			if (found) return found;
+		}
+		if (await open(row, was)) await this.wait();
+		throw error;
+	}
+
 	async press(name, inside) {
-		const box = await this.button(name, inside);
+		const box = await this.button(name, inside).catch((error) => this.buttonElsewhere(name, inside, error));
 		await this.click(box.x + box.width / 2, box.y + box.height / 2);
 	}
 

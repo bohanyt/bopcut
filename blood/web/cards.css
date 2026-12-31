@@ -109,6 +109,13 @@
 #card-lands { position: fixed; z-index: 5; box-sizing: border-box; border: 2px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 20%, transparent); pointer-events: none; }
 @media (pointer: coarse) { .card-grip { display: none; } }
 
+/* What is in the open place of the bin (bin-places.js). */
+#bin-places { flex: none; display: flex; gap: 4px; padding: 6px; border-bottom: 1px solid var(--line); }
+#bin-places[hidden] { display: none; }
+#bin-places button { flex: 1; min-width: 0; height: 32px; padding: 0 8px; overflow: hidden; border: 0; border-radius: 5.6px; background: none; color: var(--quiet); font: 400 12.6px system-ui, sans-serif; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+#bin-places button:hover { background: var(--button); color: var(--ink); }
+#bin-places button[aria-selected="true"] { background: var(--soft); color: var(--ink); font-weight: 500; }
+
 /* Over the files of the bin (bin-head.js). */
 #bin-head { flex: none; font: 400 12.6px system-ui, sans-serif; }
 #bin-head [hidden], #bin-head[hidden] { display: none !important; }
@@ -183,6 +190,17 @@
 .settings-list .quick .panel .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .settings-list .quick .panel .buttons button { flex: none; height: 33px; padding: 0 12px; }
 .settings-list .quick .panel .text { display: none; }
+
+/* The export opens under its button and leaves the film in the light. */
+.cards #export { inset: 50px 8px auto auto; width: 340px; max-height: calc(100dvh - 62px); margin: 0; border-radius: 10px; }
+.cards #export::backdrop { background: none; }
+.cards #export footer { flex-direction: column; align-items: stretch; gap: 10px; }
+.cards #export footer .line { flex: none; text-align: center; }
+.cards #export footer .line:empty { display: none; }
+.cards #export footer progress { flex: none; width: 100%; }
+.cards #export button.go:not(.signed, .key) { height: 36px; border-radius: 8px; background: var(--ink); color: var(--panel); font-weight: 500; }
+.cards #export button.go:not(.signed, .key):hover { background: color-mix(in srgb, var(--ink) 88%, var(--panel)); }
+.cards #export button.go.stops:not(.signed, .key) { background: var(--button); color: var(--ink); }
 
 /* The form for feedback (feedback.js). */
 #feedback { box-sizing: border-box; width: min(576px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; overflow: hidden auto; border: 1px solid var(--menu-line); border-radius: 10px; background: var(--panel); color: var(--ink); font: 400 12.6px/1.45 system-ui, sans-serif; }

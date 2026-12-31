@@ -582,6 +582,12 @@ export function exportDialog(surface, view) {
 		event.preventDefault();
 		shut();
 	});
+	// A press beside it, where it hangs under its button.
+	dialog.addEventListener("pointerdown", ({ target, clientX, clientY }) => {
+		if (target !== dialog || !document.body.classList.contains("cards")) return;
+		const { left, right, top, bottom } = dialog.getBoundingClientRect();
+		if (clientX < left || clientX > right || clientY < top || clientY > bottom) shut();
+	});
 	window.addEventListener("beforeunload", (event) => {
 		if (writing) event.preventDefault();
 	});
