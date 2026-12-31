@@ -204,7 +204,7 @@ priv fn order_for(id: str) -> feature.Values {
 }
 
 /// What the server and the page filled in goes along with a message that a press makes.
-priv fn pass_on(ask: std.json.DocNode, mut v: feature.Values) { for key in ["words", "heard", "media", "at", "loud", "chat", "files", "now", "scene"] { if feature.has(ask, key) { v.json(key, raw_of(ask, key)) } } }
+priv fn pass_on(ask: std.json.DocNode, mut v: feature.Values) { for key in ["words", "loud", "chat", "files", "now", "scene"] { if feature.has(ask, key) { v.json(key, raw_of(ask, key)) } } }
 
 /// `moments.press`.
 priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
@@ -218,6 +218,8 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         v.text("lang", if is_id { "id" } else { "en" })
         v.flag("person", true)
         pass_on(ask, mut v)
+        // What was just heard, and which files have words. A search has a file of its own under "media".
+        for key in ["heard", "media", "at"] { if feature.has(ask, key) { v.json(key, raw_of(ask, key)) } }
         let doc = sent_on(v.done())?
         return quick(doc.root(), p)?
     }

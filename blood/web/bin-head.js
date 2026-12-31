@@ -29,7 +29,7 @@ const read = () => {
 		return {};
 	}
 };
-const how = { view: "grid", order: "added", down: false, ...read() };
+const how = { view: "grid", order: "name", down: false, ...read() };
 const wanted = { text: "", kind: "all", project: -1 };
 
 function keep(change) {
